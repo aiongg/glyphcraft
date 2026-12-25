@@ -60,7 +60,7 @@ each one will install:
 - **Windows 10 or newer:** run the `.msi`, or unpack the portable `.zip` and start `glyphcraft.exe`.
 - **Linux:** `sudo apt install ./glyphcraft-….deb`, `sudo dnf install ./glyphcraft-….rpm` or
   `flatpak install ./glyphcraft-….flatpak`. The `.AppImage` needs no installation: make it
-  executable and start it. All but the Flatpak need glibc 2.35 (Ubuntu 22.04) or newer.
+  executable and start it. It and the `.tar.gz` need `libxkbcommon-x11` from your system on X11. All but the Flatpak need glibc 2.35 (Ubuntu 22.04) or newer.
 - **FreeBSD:** unpack the `.tar.gz` into `/usr/local`.
 
 Removing GlyphCraft leaves your fonts and settings alone.
