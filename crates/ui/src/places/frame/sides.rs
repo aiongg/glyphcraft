@@ -16,7 +16,7 @@ use glyphcraft_window::edit::{Edit, Waits};
 use glyphcraft_window::{Action, Desk, Layout, Shown, State};
 use serde_json::Value;
 
-use super::{EDIT, Places, Slot, notes};
+use super::{EDIT, GLYPHS, Places, Slot, notes};
 use crate::app::GlyphCraftApp;
 use crate::places::shared::scripts::first_letter;
 use crate::places::shared::stand::Stand;
@@ -76,6 +76,19 @@ impl Places {
     pub(super) fn opens_pick(&self, state: &State, second: bool, at: &Value) -> bool {
         let screen = self.slot(second).is_some_and(|slot| slot.place != EDIT);
         screen && self.desk(state, second).is_some_and(Desk::picked) && !names(at) && !has(at, "line")
+    }
+
+    /// The letter Edit opens as one comes from Glyphs to the panel Batch Edit: the panel is about all that is selected there only
+    /// while Edit holds one of them. It is the letter that shows there, else the last one selected. `None` where `at` is for
+    /// something else or names a letter itself.
+    pub(super) fn leads_selection(&self, app: &GlyphCraftApp, at: &Value) -> Option<Arc<str>> {
+        let asks = at.get("batch").and_then(Value::as_bool) == Some(true) && !names(at);
+        if !asks || self.active().place != GLYPHS {
+            return None;
+        }
+        let shown = self.glyph_of(&app.view.state, self.active_side());
+        let selected = app.view.tabs().selected();
+        selected.iter().find(|name| ***name == *shown).or(selected.last()).map(|name| Arc::from(name.as_str()))
     }
 
     /// The font where a side stands once it shows `place` at `at` ([`Places::go_at`]) and nobody names a place on the axes. Edit

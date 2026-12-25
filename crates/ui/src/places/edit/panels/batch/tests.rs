@@ -506,6 +506,31 @@ fn drop_image(t: &mut TestApp) -> (usize, String) {
     (std::mem::take(&mut t.app.sent).len(), t.app.status.clone())
 }
 
+/// From Glyphs, Window > Batch Edit and Auto Space… of the menu are about what is selected there, whatever letter Edit was left at.
+#[test]
+fn every_way_from_glyphs_is_for_what_is_selected_there() {
+    let mut t = started();
+    t.frames.screen(vec2(1440.0, 1600.0));
+    let from_glyphs = |t: &mut TestApp| {
+        go(t, json!({"place": "edit", "glyph": "H"}));
+        go(t, json!({"place": "glyphs", "glyph": "n"}));
+        // Several letters that are chosen are no pick that Edit opens by itself.
+        key(t, "ArrowRight", json!({"shift": true}));
+        t.frames(4);
+        assert_eq!(t.app.view.tabs().selected(), ["n", "o"]);
+    };
+    from_glyphs(&mut t);
+    shows_panel(&mut t, true);
+    assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["place"], json!("edit"));
+    assert!(control(&mut t, "Change 2 Glyphs").is_some());
+    shows_panel(&mut t, false);
+
+    from_glyphs(&mut t);
+    t.ok("ui.menu.invoke", json!({"command": "spacing.autoSpace"}));
+    t.frames(6);
+    settles(&mut t, "Change 2 Glyphs");
+}
+
 /// A dropped image goes into the glyph of Edit also while Glyphs beside it has the keys, so the view keeps it out then too.
 #[test]
 fn a_dropped_image_waits_also_when_the_place_beside_has_the_keys() {
