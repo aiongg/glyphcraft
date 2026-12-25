@@ -85,6 +85,7 @@ fn link_of(font: &Font, glyph: &Glyph, layer: &Layer, side: Option<Side>) -> Opt
 }
 
 impl Links {
+    #[cfg(test)]
     pub fn read(font: &Font) -> Links {
         Links::read_at(font, None)
     }
