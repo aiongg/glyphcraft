@@ -10,17 +10,24 @@
 //!    the very same place where only one can be meant, or a shape at the same index that is made up alike. So the nodes keep their
 //!    ids when a command draws the outline anew, or puts that of another layer in its place. By their index in a path they are found
 //!    only when none of its nodes is known and their places don't say otherwise ([`in_step`]). Whatever is not found is new.
+//!    A super-smooth node has two places: where it was drawn, and where the outline passed it ([`Path::effective_place`]). An edit
+//!    that splits a curve beside it or draws the outline anew writes it at the second one, on the grid as the case may be. Of the
+//!    nodes at the two places it is the one with more of its handles, then a super-smooth one, then the one in the outline
+//!    ([`answer`]). One where it was drawn that has none of this, in a path that is not known to be its own, is not that node.
 //! 3. Guides, notes and hints are never looked for. One without an id of the layer is new, and what it says of nodes stands as it is.
 //!
 //! What this can't tell is a single node of another layer in a path of this one: whoever puts it there takes its id away first
 //! ([`Node::anew`]).
 
 use std::cell::OnceCell;
+use std::cmp::{Ordering as Order, Reverse};
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
+
+use glyphcraft_geom::Point;
 
 use super::{Ids, NodeId, ShapeId};
 use crate::{Annotation, Font, Glyph, Guide, Hint, Layer, LayerSide, Node, NodeKind, Path, Renamed, Shape};
@@ -28,7 +35,8 @@ use crate::{Annotation, Font, Glyph, Guide, Hint, Layer, LayerSide, Node, NodeKi
 /// Places closer than this are the same place.
 const SAME: f64 = 1e-6;
 
-/// How far from its place, along x and along y, the node can lie that one became one with ([`Kept::node`]).
+/// How far from its place, along x and along y, the node can lie that one became one with ([`Kept::node`]), and a super-smooth node
+/// that was put on the grid.
 const NEAR: f64 = 0.5;
 
 /// The most nodes of one unit square that are asked for that. More lie there only in a file made to be slow.
@@ -530,11 +538,36 @@ fn stay<T: Marked>(now: Both<&[T]>, was: Both<&[T]>, known: &[(ShapeId, Place)])
 /// A node of a layer and where it is.
 struct Spot<'a> {
     node: &'a Node,
-    /// Whether its path is none of those before ([`ShapeId::ANEW`]).
-    anew: bool,
+    path: &'a Path,
     side: usize,
     shape: usize,
     nth: usize,
+}
+
+impl Spot<'_> {
+    /// Whether its path is none of those before ([`ShapeId::ANEW`]).
+    fn is_anew(&self) -> bool {
+        self.path.id == ShapeId::ANEW
+    }
+
+    /// Where the outline passes the node, if it is super-smooth and that is another place than the one it is drawn at.
+    fn passed(&self) -> Option<Point> {
+        if !self.node.is_super_smooth() {
+            return None;
+        }
+        let place = self.path.effective_place(self.nth).ok()?;
+        (place.x.is_finite() && place.y.is_finite() && apart(self.node, place) > SAME).then_some(place)
+    }
+
+    /// Whether `now` lies where this node was drawn, or where the outline passed it.
+    fn lies_at(&self, now: &Node) -> bool {
+        key(self.node) == key(now) || (now.on_curve() && self.passed().is_some_and(|place| apart(now, place) <= NEAR))
+    }
+
+    /// The nodes before and after it in its path.
+    fn beside(&self) -> [Option<Key>; 2] {
+        [-1, 1].map(|by| self.path.beside(self.nth, by).map(key))
+    }
 }
 
 /// All nodes of a layer, path after path, as [`Numbers::nodes`] lists them.
@@ -552,8 +585,7 @@ impl<'a> Nodes<'a> {
             for (shape, of) in one.shapes.iter().enumerate() {
                 starts.push(list.len());
                 if let Shape::Path(path) = of {
-                    let anew = path.id == ShapeId::ANEW;
-                    list.extend(path.nodes.iter().enumerate().map(|(nth, node)| Spot { node, anew, side, shape, nth }));
+                    list.extend(path.nodes.iter().enumerate().map(|(nth, node)| Spot { node, path, side, shape, nth }));
                 }
             }
             starts.push(list.len());
@@ -662,7 +694,7 @@ impl<'n, 'a> Found<'n, 'a> {
 
     /// Whether node `new` can still be one of those before.
     fn is_open(&self, new: usize) -> bool {
-        self.stay.get(new).is_some_and(Option::is_none) && self.now.list.get(new).is_some_and(|spot| !spot.anew)
+        self.stay.get(new).is_some_and(Option::is_none) && self.now.list.get(new).is_some_and(|spot| !spot.is_anew())
     }
 
     fn take(&mut self, old: usize, new: usize) {
@@ -704,7 +736,7 @@ impl<'n, 'a> Found<'n, 'a> {
                     };
                     let rank = |spot: &Spot<'_>| {
                         let stays = stay.get(spot.side).and_then(|list| list.get(spot.shape)).is_some_and(Option::is_some);
-                        (spot.side == there.side, stays && home(spot), key(spot.node) == key(there.node), spot.nth == there.nth)
+                        (spot.side == there.side, stays && home(spot), there.lies_at(spot.node), spot.nth == there.nth)
                     };
                     let Some(first) = self.now.list.get(first) else { continue };
                     let better = rank(spot) > rank(first);
@@ -767,7 +799,7 @@ impl<'n, 'a> Found<'n, 'a> {
                     }
                 }
             }
-            self.match_places(self.was.of_side(side), self.now.of_side(side));
+            self.match_places(self.was.of_side(side), self.now.of_side(side), false);
         }
     }
 
@@ -793,13 +825,13 @@ impl<'n, 'a> Found<'n, 'a> {
                 self.take(old, new);
             }
         } else {
-            self.match_places(old, new);
+            self.match_places(old, new, true);
         }
     }
 
     /// The nodes of `new` that are not known yet and those of `old` that are gone, where one of each lies at a place. Of several at
-    /// one place it is the one with the same id, which a node keeps in a path that is made anew.
-    fn match_places(&mut self, old: Range<usize>, new: Range<usize>) {
+    /// one place it is the one with the same id, which a node keeps in a path that is made anew. `own`: the two are one path.
+    fn match_places(&mut self, old: Range<usize>, new: Range<usize>, own: bool) {
         let open: Vec<usize> = new.filter(|new| self.is_open(*new)).collect();
         if open.is_empty() || !old.clone().any(|old| self.is_gone(old)) {
             return;
@@ -808,12 +840,23 @@ impl<'n, 'a> Found<'n, 'a> {
             let Some(spot) = self.now.list.get(*new) else { continue };
             if let Some((_, there)) = find(&self.ids, &spot.node.id)
                 && old.contains(&there)
-                && self.was.list.get(there).is_some_and(|there| key(there.node) == key(spot.node))
+                && self.was.list.get(there).is_some_and(|there| there.lies_at(spot.node))
             {
                 self.take(there, *new);
             }
         }
-        let gone = only(old.filter(|old| self.is_gone(*old)).filter_map(|old| self.was.list.get(old).map(|there| (key(there.node), old))));
+        let (mut gone, mut super_smooth) = (Vec::new(), Vec::new());
+        for old in old.filter(|old| self.is_gone(*old)) {
+            let Some(there) = self.was.list.get(old) else { continue };
+            match there.passed() {
+                Some(place) => super_smooth.push((old, place)),
+                None => gone.push((key(there.node), old)),
+            }
+        }
+        if !super_smooth.is_empty() {
+            gone.extend(self.match_super_smooth(super_smooth, &open, own));
+        }
+        let gone = only(gone.into_iter());
         let open = only(open.into_iter().filter(|new| self.is_open(*new)).filter_map(|new| self.now.list.get(new).map(|spot| (key(spot.node), new))));
         for (place, new) in open {
             if let (Some(new), Some(Some(old))) = (new, gone.get(&place)) {
@@ -821,14 +864,139 @@ impl<'n, 'a> Found<'n, 'a> {
             }
         }
     }
+
+    /// Finds nodes that are gone, each with the place where the outline passed it, among `open`, which are all on one side. Those that
+    /// only a place speaks for come back with it, to be compared with what else was there.
+    fn match_super_smooth(&mut self, gone: Vec<(usize, Point)>, open: &[usize], own: bool) -> Vec<(Key, usize)> {
+        let (now, was) = (self.now, self.was);
+        let Some(side) = open.first().and_then(|new| now.list.get(*new)).map(|spot| spot.side) else { return Vec::new() };
+        let squares = squares(now, open.iter().copied().filter(|new| self.is_open(*new)));
+        // By the index of a node now, the one that has the best claim to it, `None` when two have the same.
+        let mut claims: HashMap<usize, (Rank, Option<usize>)> = HashMap::new();
+        let mut by_place = Vec::new();
+        for (old, passed) in gone {
+            let Some(there) = was.list.get(old) else { continue };
+            let Some(found) = answer(now, &squares, side, (there, passed), |_| own).filter(|found| found.alone) else { continue };
+            if found.is_sure() {
+                match claims.entry(found.new) {
+                    Entry::Vacant(free) => {
+                        free.insert((found.rank, Some(old)));
+                    }
+                    Entry::Occupied(mut taken) => match found.rank.cmp(&taken.get().0) {
+                        Order::Greater => {
+                            taken.insert((found.rank, Some(old)));
+                        }
+                        Order::Equal => taken.get_mut().1 = None,
+                        Order::Less => {}
+                    },
+                }
+            } else if (found.far <= SAME || (own && !found.drawn))
+                && let Some(spot) = now.list.get(found.new)
+            {
+                by_place.push((key(spot.node), old));
+            }
+        }
+        for (new, (_, old)) in claims {
+            if let Some(old) = old {
+                self.take(old, new);
+            }
+        }
+        by_place
+    }
 }
 
 /// The nodes of a layer by side, by whether they are on the curve and by the unit square they lie in.
 type Squares = HashMap<(usize, bool, i64, i64), Vec<usize>>;
 
-fn square(node: &Node) -> (i64, i64) {
+fn square(place: Point) -> (i64, i64) {
     // Coordinates are finite and bounded by the model's check; the casts saturate in any case.
-    (node.x.floor() as i64, node.y.floor() as i64)
+    (place.x.floor() as i64, place.y.floor() as i64)
+}
+
+/// The nodes `which` of `nodes`, sorted into squares.
+fn squares(nodes: &Nodes<'_>, which: impl Iterator<Item = usize>) -> Squares {
+    let mut squares = Squares::new();
+    for at in which {
+        let Some(spot) = nodes.list.get(at) else { continue };
+        let (x, y) = square(spot.node.point());
+        let there = squares.entry((spot.side, spot.node.on_curve(), x, y)).or_default();
+        if there.len() < MAX_NEAR {
+            there.push(at);
+        }
+    }
+    squares
+}
+
+/// How far a node is from a place, along x or along y, whichever is more.
+fn apart(node: &Node, place: Point) -> f64 {
+    (node.x - place.x).abs().max((node.y - place.y).abs())
+}
+
+/// The nodes in `squares` on this side, on the curve or off it, that lie within [`NEAR`] of `place`, each after how far off it is.
+fn near(nodes: &Nodes<'_>, squares: &Squares, (side, on_curve): (usize, bool), place: Point) -> impl Iterator<Item = (f64, usize)> {
+    let (x, y) = square(place);
+    let around = (-1..=1_i64).flat_map(move |dx| (-1..=1_i64).map(move |dy| (x.saturating_add(dx), y.saturating_add(dy))));
+    around.filter_map(move |(x, y)| squares.get(&(side, on_curve, x, y))).flatten().filter_map(move |at| {
+        let far = apart(nodes.list.get(*at)?.node, place);
+        (far <= NEAR).then_some((far, *at))
+    })
+}
+
+/// How well a node answers for a super-smooth one: whether it is in the same path, how many of the handles it has, and whether it is
+/// super-smooth.
+type Rank = (bool, usize, bool);
+
+/// The node that answers best for a super-smooth one.
+struct Answer {
+    new: usize,
+    rank: Rank,
+    /// Whether it was looked for where the node was drawn, and not where the outline passed it.
+    drawn: bool,
+    /// How far from that place it is.
+    far: f64,
+    /// Whether no other one answers as well.
+    alone: bool,
+}
+
+impl Answer {
+    /// Whether more than its place and its path speak for it.
+    fn is_sure(&self) -> bool {
+        self.rank.1 > 0 || self.rank.2
+    }
+}
+
+/// Which node on `side` of `now`, of those in `squares`, the super-smooth node `old` is, which the outline passed at `passed`: rule 2.
+/// `home` tells whether a node is in the path that `old` was in.
+fn answer(now: &Nodes<'_>, squares: &Squares, side: usize, (old, passed): (&Spot<'_>, Point), home: impl Fn(&Spot<'_>) -> bool) -> Option<Answer> {
+    let handles = old.beside();
+    let best = |place: Point, drawn: bool| {
+        let mut best: Option<Answer> = None;
+        for (far, new) in near(now, squares, (side, true), place) {
+            let Some(spot) = now.list.get(new) else { continue };
+            let beside = spot.beside();
+            let kept = handles.iter().flatten().filter(|handle| beside.contains(&Some(**handle))).count();
+            let rank = (home(spot), kept, spot.node.is_super_smooth());
+            let order = |rank: Rank, far: f64| (rank, Reverse((far / SAME).round() as i64));
+            let than = best.as_ref().map_or(Order::Greater, |best| order(rank, far).cmp(&order(best.rank, best.far)));
+            match than {
+                Order::Greater => best = Some(Answer { new, rank, drawn, far, alone: true }),
+                Order::Equal => {
+                    if let Some(best) = &mut best {
+                        (best.new, best.alone) = (best.new.min(new), false);
+                    }
+                }
+                Order::Less => {}
+            }
+        }
+        best
+    };
+    match (best(old.node.point(), true), best(passed, false)) {
+        // One node is near both places: the closer one counts.
+        (Some(drawn), Some(passed)) if drawn.new == passed.new => Some(if drawn.far <= passed.far { drawn } else { passed }),
+        (Some(drawn), Some(passed)) => Some(if drawn.rank > passed.rank { drawn } else { passed }),
+        (Some(drawn), None) => (drawn.rank != (false, 0, false)).then_some(drawn),
+        (None, passed) => passed,
+    }
 }
 
 /// Where the shapes and nodes of a layer are after an edit, on either side of it.
@@ -889,7 +1057,8 @@ impl<'a> Kept<'a> {
 
     /// Where the node `node` of the shape `shape` of `side` is, `None` when it is gone or never was. Two nodes that became one, as
     /// where overlapping paths are united or open ends are joined, are both where that one is: a node that is gone is the one that
-    /// was there before as well and lies at its place now, within half a unit ([`NEAR`]).
+    /// was there before as well and lies at its place now, within half a unit ([`NEAR`]). Of a super-smooth node that is the place
+    /// where the outline passed it, or the one it was drawn at, by the order of rule 2 ([`answer`]).
     pub fn node(&self, side: LayerSide, shape: usize, node: usize) -> Option<(LayerSide, usize, usize)> {
         let old = self.was.of_shape((nth(side), shape)).nth(node)?;
         let spot = self.now.list.get(self.nodes.get(old).copied().flatten().or_else(|| self.merged(old))?)?;
@@ -899,32 +1068,14 @@ impl<'a> Kept<'a> {
     /// The node of `now` that `old`, which is gone, became one with: the nearest, of several one in the same path, then the first.
     fn merged(&self, old: usize) -> Option<usize> {
         let gone = self.was.list.get(old)?;
-        let squares = self.squares.get_or_init(|| {
-            let mut squares = Squares::new();
-            for (new, (spot, _)) in self.now.list.iter().zip(&self.old).enumerate().filter(|(_, (_, old))| **old) {
-                let (x, y) = square(spot.node);
-                let there = squares.entry((spot.side, spot.node.on_curve(), x, y)).or_default();
-                if there.len() < MAX_NEAR {
-                    there.push(new);
-                }
-            }
-            squares
-        });
+        let squares = self.squares.get_or_init(|| squares(&self.now, self.old.iter().enumerate().filter(|(_, old)| **old).map(|(new, _)| new)));
         let path = self.shapes.get(gone.side).and_then(|list| list.get(gone.shape)).copied().flatten();
-        let (x, y) = square(gone.node);
-        let mut best: Option<(i64, bool, usize)> = None;
-        for (dx, dy) in (-1..=1).flat_map(|dx| (-1..=1).map(move |dy| (dx, dy))) {
-            let there = squares.get(&(gone.side, gone.node.on_curve(), x.saturating_add(dx), y.saturating_add(dy)));
-            for new in there.into_iter().flatten() {
-                let Some(spot) = self.now.list.get(*new) else { continue };
-                let far = (spot.node.x - gone.node.x).abs().max((spot.node.y - gone.node.y).abs());
-                let one = ((far / SAME).round() as i64, path != Some((spot.side, spot.shape)), *new);
-                if far <= NEAR && best.is_none_or(|best| one < best) {
-                    best = Some(one);
-                }
-            }
+        let home = |spot: &Spot<'_>| path == Some((spot.side, spot.shape));
+        if let Some(passed) = gone.passed() {
+            return answer(&self.now, squares, gone.side, (gone, passed), home).map(|found| found.new);
         }
-        best.map(|(_, _, new)| new)
+        let found = near(&self.now, squares, (gone.side, gone.node.on_curve()), gone.node.point());
+        found.filter_map(|(far, new)| Some(((far / SAME).round() as i64, !home(self.now.list.get(new)?), new))).min().map(|(_, _, new)| new)
     }
 
     /// Whether `side` had a node `node` in its shape `shape`.
@@ -1091,27 +1242,49 @@ impl<'a> Look<'a> {
         let bits = |transform: &crate::Transform| transform.numbers().into_iter().map(f64::to_bits).collect();
         match shape {
             Shape::Path(path) if path.nodes.is_empty() => None,
-            Shape::Path(path) => {
-                let mut keys: Vec<Key> = path.nodes.iter().map(key).collect();
-                keys.sort_unstable();
-                Some(Look::Path(path.closed, keys))
-            }
+            Shape::Path(path) => Some(Look::of_path(path)),
             Shape::Component(component) => Some(Look::Component(&component.glyph, bits(&component.transform))),
             Shape::Image(image) => Some(Look::Image(image.path.as_deref(), bits(&image.transform))),
             Shape::Raw(_) => None,
         }
     }
+
+    fn of_path(path: &Path) -> Look<'a> {
+        let mut keys: Vec<Key> = path.nodes.iter().map(key).collect();
+        keys.sort_unstable();
+        Look::Path(path.closed, keys)
+    }
+
+    /// A path as it looks with its super-smooth nodes where the outline passes them, if that is not how it is drawn.
+    fn passed(shape: &'a Shape) -> Option<Look<'a>> {
+        let Shape::Path(path) = shape else { return None };
+        if !path.has_super_smooth() {
+            return None;
+        }
+        Some(Look::of_path(&path.settled())).filter(|passed| *passed != Look::of_path(path))
+    }
 }
 
-/// The shapes of `now` without an id of the layer that look like one of `was` that is gone, where there is one of each.
+/// The shapes of `now` without an id of the layer that look like one of `was` that is gone, where there is one of each: as it was
+/// drawn, else as its outline was.
 fn unchanged(was: &[Shape], gone: &[bool], now: &[Shape], stay: &[Option<Place>]) -> Vec<(usize, usize)> {
-    let left = was.iter().zip(gone).enumerate().filter(|(_, (_, gone))| **gone);
-    let left = only(left.filter_map(|(i, (shape, _))| Some((Look::of(shape)?, i))));
-    let open = now.iter().zip(stay).enumerate().filter(|(_, (shape, stays))| stays.is_none() && shape.id() != ShapeId::ANEW);
-    let open = only(open.filter_map(|(i, (shape, _))| Some((Look::of(shape)?, i))));
-    let mut pairs: Vec<(usize, usize)> = open.into_iter().filter_map(|(look, new)| Some(((*left.get(&look)?)?, new?))).collect();
-    pairs.sort_unstable();
-    pairs
+    fn pairs<'a>(left: impl Iterator<Item = (Look<'a>, usize)>, open: impl Iterator<Item = (Look<'a>, usize)>) -> Vec<(usize, usize)> {
+        let left = only(left);
+        only(open).into_iter().filter_map(|(look, new)| Some(((*left.get(&look)?)?, new?))).collect()
+    }
+    let left = || was.iter().zip(gone).enumerate().filter(|(_, (_, gone))| **gone).map(|(i, (shape, _))| (i, shape));
+    let open = || {
+        let open = now.iter().zip(stay).enumerate().filter(|(_, (shape, stays))| stays.is_none() && shape.id() != ShapeId::ANEW);
+        open.filter_map(|(i, (shape, _))| Some((Look::of(shape)?, i)))
+    };
+    let mut found = pairs(left().filter_map(|(i, shape)| Some((Look::of(shape)?, i))), open());
+    let passed: Vec<(Look<'_>, usize)> = left().filter_map(|(i, shape)| Some((Look::passed(shape)?, i))).collect();
+    if !passed.is_empty() {
+        let (old, new): (HashSet<usize>, HashSet<usize>) = found.iter().copied().unzip();
+        found.extend(pairs(passed.into_iter().filter(|(_, i)| !old.contains(i)), open().filter(|(_, i)| !new.contains(i))));
+    }
+    found.sort_unstable();
+    found
 }
 
 /// Whether `new`, at the index `old` had, is made up as that was.
