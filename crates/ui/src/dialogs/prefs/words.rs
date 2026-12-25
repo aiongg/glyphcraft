@@ -42,6 +42,7 @@ craft::ui::words! {
         allow: "glyphcraftPrefs.allow" = "Allow";
         allowed: "glyphcraftPrefs.allowed" = "Allowed devices";
         remove_devices: "glyphcraftPrefs.removeDevices" = "Remove All";
+        remove_device: "glyphcraftPrefs.removeDevice" = "Remove Device";
         on_computer: "glyphcraftPrefs.onComputer" = "On this computer";
         installed: "glyphcraftPrefs.installed" = "Installed";
         manager: "glyphcraftPrefs.manager" = "Extension Manager…";

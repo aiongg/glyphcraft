@@ -275,6 +275,22 @@ fn names_and_credits_are_typed_and_emptied() {
     assert_eq!(property(&t, "designers"), "");
 }
 
+/// Commercial writes a text of its own and takes the page of the Open Font License away, in one step.
+#[test]
+fn a_commercial_license_replaces_the_open_one_in_one_step() {
+    let mut t = started();
+    t.ok("engine.execute", json!({"command": "font.info", "params": {"page": "credits"}}));
+    t.frames(5);
+    pick(&mut t, "License", "SIL Open Font License");
+    pick(&mut t, "License", "Commercial");
+    assert!(property(&t, "licenses").starts_with("This is a commercial font."));
+    assert_eq!(property(&t, "licenseURL"), "");
+    t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
+    t.frames(3);
+    assert!(property(&t, "licenses").contains("SIL Open Font License"));
+    assert!(property(&t, "licenseURL").starts_with("https://"));
+}
+
 #[test]
 fn a_style_becomes_the_bold_one_of_another() {
     let mut t = started();

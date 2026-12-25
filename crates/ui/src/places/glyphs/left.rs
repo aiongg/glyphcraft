@@ -18,6 +18,7 @@ use crate::app::notices::counted;
 use crate::app::sidebar::path_value;
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
+use crate::places::edit::checks;
 use crate::places::kit::panel::{self, HeadIcon, MenuRow, Row, Section};
 use crate::places::kit::{self, Icon, Way, icon};
 use crate::places::shared::cell;
@@ -286,6 +287,8 @@ impl Glyphs {
             (Set::Changed, words.changed.as_str(), Icon::Changed, facts.changed),
             (Set::Noted, words.noted.as_str(), Icon::Note, facts.noted),
         ];
+        // No number before the first look.
+        rows.push((Set::Issues, words.issues.as_str(), Icon::Warning, self.known.issues.as_ref().map_or(0, |issues| issues.len())));
         // It comes up once there is something in it.
         if !self.known.stale.is_empty() || self.shows(&Set::Stale) {
             rows.push((Set::Stale, words.stale.as_str(), Icon::Warning, self.known.stale.len()));
@@ -297,7 +300,8 @@ impl Glyphs {
         Section::new("glyphs.status", words.state.as_str()).show(ui, cx, |ui, _| {
             panel::list(ui, |ui| {
                 for (set, name, icon, count) in rows {
-                    let quiet = Tongue::of(ui).count(count);
+                    let unknown = set == Set::Issues && self.known.issues.is_none();
+                    let quiet = if unknown { String::new() } else { Tongue::of(ui).count(count) };
                     let id = kit::key(ui, name);
                     let (mut response, _) = Row::new(("state", &*id), name).icon(icon).quiet(&quiet).on(self.shows(&set)).show(ui);
                     if set == Set::Missing && response.hovered() && !self.known.followed().is_empty() {
@@ -330,7 +334,13 @@ impl Glyphs {
             self.set_right(&all, cx);
         }
         if let Some(set) = go {
+            let issues = set == Set::Issues;
             self.turn_set(set, ui);
+            if issues && self.shows(&Set::Issues) {
+                let font = &cx.view.doc;
+                let (at, large) = ((font.id, font.revision, font.includes), checks::found::large(&font.font));
+                cx.noted().ask(at, large);
+            }
         }
     }
 

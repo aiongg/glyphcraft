@@ -60,6 +60,7 @@ craft::ui::words! {
         glyphs: "glyphcraftBatch.glyphs" = "Glyphs";
         selected: "glyphcraftBatch.selected" = "Selected glyphs";
         all: "glyphcraftBatch.all" = "All glyphs";
+        current_set: "glyphcraftBatch.currentSet" = "Current set";
         masters: "glyphcraftBatch.masters" = "Masters";
         all_masters: "glyphcraftBatch.allMasters" = "All masters";
         // The steps.
@@ -267,6 +268,8 @@ pub enum Who {
     #[default]
     Selected,
     All,
+    /// The glyph set that Glyphs shows.
+    Set,
     Kind(Kind),
     /// One of the person's own sets, by its path.
     Own(Vec<String>),
@@ -652,13 +655,20 @@ impl Batch {
         }
     }
 
-    /// The glyphs of [`Who::Selected`] and [`Who::Own`].
+    /// The glyphs of [`Who::Selected`], [`Who::Set`] and [`Who::Own`].
     fn given<'a>(&'a self, cx: &'a mut PlaceCx<'_>) -> Cow<'a, [String]> {
         match &self.who {
             Who::All | Who::Kind(_) => Cow::Borrowed(&[]),
             Who::Own(path) => {
                 let own = self.known.own.iter().find(|own| own.path == *path);
                 Cow::Borrowed(own.map(|own| own.names.as_slice()).unwrap_or_default())
+            }
+            Who::Set => {
+                let doc = Rc::clone(&cx.view.doc);
+                match cx.old_window().view.tabs().set() {
+                    Some(set) => Cow::Borrowed(set),
+                    None => Cow::Owned(doc.order.letters().map(|e| e.name.to_string()).collect()),
+                }
             }
             Who::Selected => {
                 let held = Arc::clone(&cx.glyph);
@@ -763,7 +773,7 @@ impl Batch {
             scope: match &self.who {
                 Who::All => Scope::All,
                 Who::Kind(kind) => Scope::Kind(*kind),
-                Who::Selected | Who::Own(_) => Scope::Chosen,
+                Who::Selected | Who::Set | Who::Own(_) => Scope::Chosen,
             },
             layer: layer.clone(),
         });
@@ -776,10 +786,10 @@ impl Batch {
         }
     }
 
-    /// The glyphs the recipe is for; `given` are those of [`Who::Selected`] and [`Who::Own`].
+    /// The glyphs the recipe is for; `given` are those of [`Who::Selected`], [`Who::Set`] and [`Who::Own`].
     fn names(&self, given: &[String], doc: &Doc) -> Vec<Arc<str>> {
         match &self.who {
-            Who::Selected | Who::Own(_) => given.iter().map(|name| Arc::from(name.as_str())).collect(),
+            Who::Selected | Who::Set | Who::Own(_) => given.iter().map(|name| Arc::from(name.as_str())).collect(),
             Who::All => doc.order.letters().map(|e| Arc::clone(&e.name)).collect(),
             Who::Kind(kind) => {
                 let range = doc.order.sections.iter().find(|(k, _)| k == kind).map(|(_, range)| range.clone()).unwrap_or_default();

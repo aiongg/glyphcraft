@@ -90,6 +90,14 @@ pub fn devices(ui: &mut Ui, model: &Model, w: &PrefsWords, sent: &mut Vec<Msg>) 
         for device in &sharing.trusted {
             let cells = rows::cells(ui, rows::ROW);
             rows::label(ui, cells.label, device, None);
+            let way = Way::of(cells.control);
+            let at = way.rect(cells.control);
+            let side = rows::SLOT;
+            let trash = Rect::from_min_size(pos2(at.right() - side, at.center().y - side / 2.0), vec2(side, side));
+            let remove = panel::IconButton::new(Icon::Trash, w.remove_device.as_str());
+            if panel::salted(ui, ("prefs.trusted", device), |ui| remove.show(ui, way.rect(trash)).clicked()) {
+                sent.push(Msg::run("settings.resetTrustedDevices", json!({ "device": device })));
+            }
         }
         let cells = rows::cells(ui, rows::ROW);
         if button_at(ui, cells.control, w.remove_devices.as_str(), false) {

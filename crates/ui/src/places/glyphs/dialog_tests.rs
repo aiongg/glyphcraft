@@ -247,3 +247,12 @@ fn new_glyph_adds_to_the_font_it_was_opened_in() {
     t.frames(4);
     assert!(called(&mut t, "Add Glyph").is_empty());
 }
+
+#[test]
+fn new_glyph_says_when_a_name_has_no_unicode_value() {
+    let mut t = glyphs();
+    t.ok("ui.menu.invoke", json!({"command": "glyph.newGlyph"}));
+    t.frames(4);
+    write(&mut t, "nn.alt");
+    assert!(reads(&t, "nn.alt  No Unicode value"));
+}

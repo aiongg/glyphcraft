@@ -27,6 +27,7 @@ craft::ui::words! {
         license: "glyphcraftInfoCredits.license" = "License";
         no_license: "glyphcraftInfoCredits.noLicense" = "None";
         open_license: "glyphcraftInfoCredits.openLicense" = "SIL Open Font License";
+        commercial_license: "glyphcraftInfoCredits.commercialLicense" = "Commercial";
         own_license: "glyphcraftInfoCredits.ownLicense" = "Custom";
         copyright: "glyphcraftInfoCredits.copyright" = "Copyright";
         copyright_like: "glyphcraftInfoCredits.copyrightLike" = "Copyright 2026 Your Name";
@@ -51,6 +52,9 @@ craft::ui::words! {
 const OPEN_LICENSE: &str = "This font is licensed under the SIL Open Font License, Version 1.1. The license and answers to common questions are at https://openfontlicense.org";
 const OPEN_LICENSE_PAGE: &str = "https://openfontlicense.org";
 
+/// What a font that is sold states, and the sentence it is known by. What a maker adds after it leaves it commercial.
+const COMMERCIAL_LICENSE: &str = "This is a commercial font. Its use requires a license from its maker.";
+const COMMERCIAL: &str = "This is a commercial font.";
 /// The Open Font License by its name, as fonts of every maker state it.
 const OPEN: &str = "SIL Open Font License";
 
@@ -211,6 +215,7 @@ fn date(ui: &mut Ui, cx: &mut PlaceCx<'_>, fields: &mut Fields, words: &CreditsW
 enum License {
     None,
     Open,
+    Commercial,
     Custom,
 }
 
@@ -219,6 +224,7 @@ impl License {
         match text {
             text if text.trim().is_empty() => License::None,
             text if text.contains(OPEN) => License::Open,
+            text if text.contains(COMMERCIAL) => License::Commercial,
             _ => License::Custom,
         }
     }
@@ -229,6 +235,7 @@ fn license(ui: &mut Ui, cx: &mut PlaceCx<'_>, fields: &mut Fields, words: &Credi
     let choices = [
         Choice::new(License::None, words.no_license.as_str()),
         Choice::new(License::Open, words.open_license.as_str()),
+        Choice::new(License::Commercial, words.commercial_license.as_str()),
         Choice::new(License::Custom, words.own_license.as_str()),
     ];
     let now = License::of(&value(cx, "licenses"));
@@ -240,6 +247,14 @@ fn license(ui: &mut Ui, cx: &mut PlaceCx<'_>, fields: &mut Fields, words: &Credi
         }
         Some(License::Open) => {
             fields.run(cx, LICENSE, "font.info.set", json!({ "values": { "licenses": OPEN_LICENSE, "licenseURL": OPEN_LICENSE_PAGE } }));
+        }
+        Some(License::Commercial) => {
+            let mut steps = vec![json!({ "command": "font.info.set", "params": { "values": { "licenses": COMMERCIAL_LICENSE } } })];
+            // The page of the Open Font License says nothing of a font that is sold; a maker's own page stays.
+            if value(cx, "licenseURL") == OPEN_LICENSE_PAGE {
+                steps.push(json!({ "command": "font.info.removeField", "params": { "scope": "font", "keys": ["licenseURL"] } }));
+            }
+            fields.run(cx, LICENSE, "command.batch", json!({ "label": "Set Font Info", "steps": steps }));
         }
         Some(License::Custom) => fields.seek("licenses"),
         None => {}
@@ -265,7 +280,9 @@ fn embedding_field(ui: &mut Ui, cx: &mut PlaceCx<'_>, fields: &mut Fields, words
 
 #[cfg(test)]
 mod tests {
-    use super::{EDITABLE, INSTALLABLE, License, OPEN_LICENSE, PRINT, RESTRICTED, embedding, is_code, parse_version, with_embedding};
+    use super::{
+        COMMERCIAL_LICENSE, EDITABLE, INSTALLABLE, License, OPEN_LICENSE, PRINT, RESTRICTED, embedding, is_code, parse_version, with_embedding,
+    };
 
     #[test]
     fn a_version_reads_as_a_number_with_three_places() {
@@ -290,8 +307,8 @@ mod tests {
     fn a_license_is_known_by_its_name() {
         let ours = "This Font Software is licensed under the SIL Open Font License, Version 1.1.";
         assert_eq!(
-            ["", " ", OPEN_LICENSE, ours, "Ask us"].map(License::of),
-            [License::None, License::None, License::Open, License::Open, License::Custom]
+            ["", " ", OPEN_LICENSE, ours, COMMERCIAL_LICENSE, "Ask us"].map(License::of),
+            [License::None, License::None, License::Open, License::Open, License::Commercial, License::Custom]
         );
     }
 }

@@ -378,6 +378,8 @@ pub enum TabAct {
         selected: Vec<String>,
         anchor: Option<String>,
     },
+    /// The glyphs of the set Glyphs shows, in its order; `None`: it shows all of them.
+    Set(Option<Vec<String>>),
     /// These, one after the other. The tabs are copied once for all of them.
     All(Vec<TabAct>),
 }
@@ -397,6 +399,8 @@ pub struct Tabs {
     closed: Vec<(usize, Tab)>,
     selected: Shared<Vec<String>>,
     anchor: Option<String>,
+    /// The glyphs of the set Glyphs showed last ([`Tabs::set`]).
+    set: Option<Shared<Vec<String>>>,
     /// The font is shown as a change has it that goes on.
     open: bool,
 }
@@ -473,6 +477,11 @@ impl Tabs {
     /// The selected glyphs of Font View.
     pub fn selected(&self) -> &[String] {
         &self.selected
+    }
+
+    /// The glyphs of the current glyph set; `None` while that is all of them.
+    pub fn set(&self) -> Option<&[String]> {
+        self.set.as_ref().map(|set| set.as_slice())
     }
 
     pub fn anchor(&self) -> Option<&str> {
@@ -587,6 +596,12 @@ impl Tabs {
                 self.select(selected.iter().filter(|name| font.glyph(name).is_some()).cloned().collect());
                 self.anchor = anchor.clone().filter(|name| font.glyph(name).is_some());
             }
+            TabAct::Set(names) => {
+                let there = names.as_ref().map(|names| names.iter().filter(|name| font.glyph(name).is_some()).cloned().collect::<Vec<_>>());
+                if self.set.as_ref().map(|set| set.as_slice()) != there.as_deref() {
+                    self.set = there.map(Shared::new);
+                }
+            }
         }
         let now = edits(self.live());
         let tab = self.live_mut();
@@ -677,6 +692,12 @@ impl Tabs {
             let now = |name: &String| names.now(name).filter(|name| after.glyph(name).is_some()).map(str::to_string);
             self.select(self.selected.iter().filter_map(now).collect());
             self.anchor = self.anchor.as_ref().and_then(now);
+            if let Some(set) = &self.set {
+                let carried: Vec<String> = set.iter().filter_map(now).collect();
+                if **set != carried {
+                    self.set = Some(Shared::new(carried));
+                }
+            }
         }
     }
 }

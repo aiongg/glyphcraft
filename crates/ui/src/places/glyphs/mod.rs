@@ -38,10 +38,11 @@ use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use craft::i18n::fmt;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use craft::ui::runtime::windows::WindowHost;
-use egui::{Align, Key, Layout, PointerButton, Pos2, Response, Sense, Ui, pos2};
+use egui::{Align, Align2, Key, Layout, PointerButton, Pos2, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2};
 use glyphcraft_engine::font_changes::FontChange;
 use glyphcraft_engine::undo_steps::StepChange;
 use glyphcraft_window::tabs::TabAct;
@@ -128,6 +129,10 @@ craft::ui::words! {
         stale: "glyphcraftGlyphs.stale" = "Sidebearings out of date";
         /// Letters whose masters don't match: some styles can't be calculated.
         unmatched: "glyphcraftGlyphs.unmatched" = "Instances unavailable";
+        /// The set of the glyphs Checks found a fault in, and what stands over it while there is no answer.
+        issues: "glyphcraftGlyphs.issues" = "With issues";
+        checking: "glyphcraftGlyphs.checking" = "Checking…";
+        not_checked: "glyphcraftGlyphs.notChecked" = "Not checked";
         set_right: count "glyphcraftGlyphs.setRight" = "Update {n} Glyph" | "Update {n} Glyphs";
         set_right_tip: "glyphcraftGlyphs.setRightTip" = "Every side goes back to what it follows. A glyph can get wider or narrower with it.";
         tags: "glyphcraftGlyphs.tags" = "Tags";
@@ -183,6 +188,8 @@ craft::ui::words! {
         like_title: "glyphcraftGlyphs.likeTitle" = "Like {letter}";
         like_none: "glyphcraftGlyphs.likeNone" = "No similar glyphs";
         letters: count "glyphcraftGlyphs.letters" = "{n} glyph" | "{n} glyphs";
+        /// The line under the grid, while glyphs are selected.
+        selected_of: count "glyphcraftGlyphs.selectedOf" = "{selected} of {n} glyph selected" | "{selected} of {n} glyphs selected";
         /// Said at a side or a width of the master, while the glyph shows in its form for a range of weights.
         other_form: "glyphcraftGlyphs.otherForm" = "Value in {weight}. Shape on screen: {value}";
         open_line: "glyphcraftGlyphs.openLine" = "Open in One Line";
@@ -260,6 +267,8 @@ struct Stepped {
 
 /// The height of the row with the button that adds what Enter adds.
 const ADDS: f32 = 48.0;
+/// The height of the line under the grid.
+const STATUS: f32 = 27.0;
 
 /// The state of one instance of Glyphs.
 pub struct Glyphs {
@@ -296,6 +305,8 @@ pub struct Glyphs {
     held: Arc<str>,
     /// Font View's selection as last written or read.
     told: Vec<String>,
+    /// The font and the lay-out of the grid whose glyph set was last written to the window.
+    told_set: Option<(u64, u64)>,
     /// Font View was the showing tab in the last pass: when it no longer is, a command opened a letter.
     showed: bool,
     doc: Option<u64>,
@@ -364,6 +375,7 @@ impl Default for Glyphs {
             band: None,
             held: "".into(),
             told: Vec::new(),
+            told_set: None,
             showed: false,
             doc: None,
             seen: None,
@@ -488,6 +500,39 @@ impl Glyphs {
             app.tab(TabAct::Cells { anchor: real.last().cloned(), selected: real.clone() });
         }
         self.told = real;
+    }
+
+    /// Writes the glyph set that shows where Batch Edit reads it. A search only looks for something, so what it shows is no
+    /// set.
+    fn tell_set(&mut self, cx: &mut PlaceCx<'_>) {
+        let now = (cx.view.doc.id, self.grid.version());
+        if !self.show.find.trim().is_empty() || self.told_set.replace(now) == Some(now) {
+            return;
+        }
+        let every = self.show.set == Set::All && self.show.also.is_empty();
+        let names = (!every).then(|| self.grid.had());
+        cx.old_window().tab(TabAct::Set(names));
+    }
+
+    /// The line under the grid: how many glyphs stand in it, and how many of them are selected.
+    fn status(&self, ui: &mut Ui, row: Rect, cx: &PlaceCx<'_>, words: &GlyphsWords) {
+        let look = Look::of(ui);
+        ui.painter().rect_filled(row, 0.0, look.frame);
+        ui.painter().hline(row.x_range(), row.top() + 0.5, look.rule());
+        // Without this a click here would be one on the paper, which leaves a single glyph selected.
+        let response = ui.interact(row, cx.slot.with("glyphs.status"), Sense::click_and_drag());
+        let t = Tongue::of(ui);
+        let all = self.grid.letters();
+        let selected = self.picked.iter().filter(|name| self.grid.place_of(name).is_some()).count();
+        let text = if selected == 0 {
+            counted(&t, &words.letters, all)
+        } else {
+            fmt(&counted(&t, &words.selected_of, all), &[("selected", &t.count(selected))])
+        };
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
+        let way = kit::Way::of(row);
+        let at = way.pos(pos2(row.left() + gap::S, row.center().y));
+        kit::say(ui, at, way.anchor(Align2::LEFT_CENTER), &text, font(size::SMALL), look.quiet);
     }
 
     /// The chosen letters the font has; the one that is shown when none is chosen.
@@ -1077,6 +1122,7 @@ impl Glyphs {
             Set::Empty => words.empty.as_str().to_string(),
             Set::Stale => words.stale.as_str().to_string(),
             Set::Unmatched => words.unmatched.as_str().to_string(),
+            Set::Issues => words.issues.as_str().to_string(),
             Set::Language(key) => self.known.covers.iter().find(|c| c.key == *key).map_or_else(|| key.clone(), |c| c.called(t).into_owned()),
             Set::Ready(id) => self.known.sets_have.iter().find(|one| one.id == *id).map_or_else(|| id.clone(), |one| t.name(&one.name).into_owned()),
             Set::Own(path) => self.known.own.iter().find(|o| o.path == *path).map(|o| o.name.clone()).unwrap_or_default(),
@@ -1335,6 +1381,12 @@ impl Place for Glyphs {
             return;
         }
         self.learn(cx);
+        let waited = self.known.checking && self.known.issues.is_none();
+        self.known.check_issues(cx);
+        if waited && !self.known.checking && self.show.set == Set::Issues {
+            // The first answer came: the set is entered now ([`Glyphs::enter_set`]).
+            self.seen = Some(Showing::default());
+        }
         let dialog = crate::dialogs::windows::modal_open(ui.ctx());
         if std::mem::replace(&mut self.dialog, dialog) && !dialog {
             self.own_due = OWN_DUE;
@@ -1392,7 +1444,9 @@ impl Place for Glyphs {
             self.enter_adds = says.filter(|_| !(self.right_shows && self.adds_chosen()));
         }
         let extra = Extra { table: &self.table, kinds: &kinds, stale: &stale, unmatched: &unmatched };
-        let whole = ui.available_rect_before_wrap();
+        let room = ui.available_rect_before_wrap();
+        let told = room.with_min_y((room.bottom() - STATUS).max(room.top()));
+        let whole = room.with_max_y(told.top());
         let foot = if self.enter_adds.is_some() { ADDS } else { 0.0 };
         let paper = whole.with_max_y((whole.bottom() - foot).max(whole.top()));
         let hits = kit::part(ui, paper, "letters", Layout::top_down(Align::Min), |ui| {
@@ -1417,6 +1471,8 @@ impl Place for Glyphs {
             }
         }
         self.act(hits, cx, &words);
+        self.tell_set(cx);
+        self.status(ui, told, cx, &words);
         self.table.tend(&cx.view.doc.font);
         // With the pointer: Enter and Space on the paper that has the keyboard count as a click too.
         if canvas.clicked_by(PointerButton::Primary) {

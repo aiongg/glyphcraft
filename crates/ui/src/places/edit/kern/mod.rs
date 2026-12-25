@@ -122,6 +122,7 @@ craft::ui::words! {
         take: "glyphcraftEditKern.take" = "Copy from Master…";
         open_list: "glyphcraftEditKern.openList" = "Open Pair List…";
         shape_groups: "glyphcraftEditKern.shapeGroups" = "Groups from Shapes…";
+        copy_groups: "glyphcraftEditKern.copyGroups" = "Copy Groups from Font…";
         find_pair: "glyphcraftEditKern.findPair" = "Find pair";
         which: "glyphcraftEditKern.which" = "Which pairs";
         common: "glyphcraftEditKern.common" = "Common pairs";

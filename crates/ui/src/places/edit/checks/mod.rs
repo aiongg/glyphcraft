@@ -7,6 +7,7 @@
 //! | [`digest`] | what a repair did, for the words one reads after it |
 //! | [`found`] | a run of the checks and its answer, sorted for the list |
 //! | [`list`] | what shows: a row for each kind of fault, the strip of its glyphs, the bottom row |
+//! | [`noted`] | which glyphs the last look at a font found something in, for the set With issues in Glyphs |
 //! | [`plain`] | the common faults in few words |
 //! | [`repairs`] | the repairs one pressed for, which the window's frame puts into the font |
 //!
@@ -29,6 +30,7 @@ mod dents;
 pub mod digest;
 pub mod found;
 mod list;
+pub mod noted;
 mod plain;
 pub mod repairs;
 pub mod unattached;
@@ -303,6 +305,11 @@ impl Checks {
         if let Some(asked) = self.asked.filter(|_| goes && (!large || self.whole.fresh(&at))) {
             self.files
                 .keep(cx, ctx, &asked, "checks of the files", |session: &mut Session, desk: &Desk| found::look(session, desk, &Scope::Files, None));
+        }
+        if let Some((of, whole)) = known(&self.whole, at.0) {
+            let files = known(&self.files, at.0).filter(|(files, _)| *files == of).map(|(_, found)| found);
+            let kinds = whole.kinds.iter().chain(files.into_iter().flat_map(|files| &files.kinds));
+            cx.noted().keep(*of, files.is_some(), kinds);
         }
         self.attempt(ctx, cx, at);
         let (fresh, time) = (!goes || self.whole.fresh(&at), cx.now());

@@ -186,6 +186,8 @@ pub enum Set {
     Stale,
     /// The masters don't match, so weights between them can't be calculated.
     Unmatched,
+    /// Checks found a fault in them.
+    Issues,
     Tag(String),
     /// One of the font's own statuses, by its code.
     Status(i64),
@@ -194,14 +196,26 @@ pub enum Set {
 impl Set {
     /// Whether the list changes with facts of the letters, not only with the letters there are.
     pub fn follows_facts(&self) -> bool {
-        matches!(self, Set::Mark(_) | Set::Noted | Set::Changed | Set::Off | Set::Empty | Set::Stale | Set::Unmatched | Set::Tag(_) | Set::Status(_))
+        matches!(
+            self,
+            Set::Mark(_)
+                | Set::Noted
+                | Set::Changed
+                | Set::Off
+                | Set::Empty
+                | Set::Stale
+                | Set::Unmatched
+                | Set::Issues
+                | Set::Tag(_)
+                | Set::Status(_)
+        )
     }
 
     /// Sets of one group add up when they show together; those of several groups narrow each other.
     fn group(&self) -> u8 {
         match self {
             Set::All | Set::Kind(_) | Set::Shown(_) => 0,
-            Set::Missing | Set::Mark(_) | Set::Noted | Set::Changed | Set::Off | Set::Empty | Set::Stale | Set::Unmatched => 1,
+            Set::Missing | Set::Mark(_) | Set::Noted | Set::Changed | Set::Off | Set::Empty | Set::Stale | Set::Unmatched | Set::Issues => 1,
             Set::Status(_) => 1,
             Set::Tag(_) => 2,
             Set::Ready(_) | Set::Own(_) => 3,
@@ -717,6 +731,12 @@ pub struct Known {
     /// The letters whose masters don't match, and the font of which all were compared.
     pub unmatched: Rc<HashSet<Arc<str>>>,
     compared: Option<Arc<Font>>,
+    /// The letters Checks found a fault in, of those the font has; `None` before the first look. And what that was read from.
+    pub issues: Option<Rc<HashSet<Arc<str>>>>,
+    noted: Option<Rc<HashSet<Arc<str>>>>,
+    noted_in: Option<Arc<Font>>,
+    /// A look of Checks is under way.
+    pub checking: bool,
     /// What the rules of the own sets found, and in which font.
     filled: Vec<(RuleTree, Vec<String>)>,
     filled_in: Option<Arc<Font>>,
@@ -873,6 +893,29 @@ impl Known {
             self.epoch += 1;
         }
         false
+    }
+
+    /// Takes over what Checks found last.
+    pub fn check_issues(&mut self, cx: &mut PlaceCx<'_>) {
+        let font = Arc::clone(&cx.view.doc.font);
+        let doc = cx.view.doc.id;
+        let noted = cx.noted();
+        let (now, checking) = (noted.of(doc).cloned(), noted.looking(doc));
+        let same =
+            now.as_ref().map(Rc::as_ptr) == self.noted.as_ref().map(Rc::as_ptr) && self.noted_in.as_ref().is_some_and(|f| Arc::ptr_eq(f, &font));
+        if same && checking == self.checking {
+            return;
+        }
+        let there: Option<HashSet<Arc<str>>> = now.as_ref().map(|names| names.iter().filter(|name| font.glyph(name).is_some()).cloned().collect());
+        self.noted = now;
+        self.noted_in = Some(font);
+        let there = there.map(Rc::new);
+        // Most changes of a font leave the answer as it is, and then the grid stays as it lies.
+        if checking != self.checking || there != self.issues {
+            self.checking = checking;
+            self.issues = there;
+            self.epoch += 1;
+        }
     }
 
     /// The ready-made sets.
@@ -1246,6 +1289,11 @@ impl Known {
                 let unmatched = Rc::clone(&self.unmatched);
                 one(words.unmatched.as_str(), has(&|g| unmatched.contains(g.name.as_str())))
             }
+            Set::Issues => match &self.issues {
+                Some(issues) => one(words.issues.as_str(), has(&|g| issues.contains(g.name.as_str()))),
+                None if self.checking => vec![Section::new(words.checking.as_str(), Vec::new())],
+                None => vec![Section::new(words.not_checked.as_str(), Vec::new())],
+            },
             Set::Tag(tag) => one(tag, has(&|g| g.info.tags.iter().any(|t| t.as_str() == tag))),
             Set::Status(code) => {
                 let defs = status::definitions(&doc.font);
