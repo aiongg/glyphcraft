@@ -26,7 +26,7 @@ use super::values::{self, Alone, Pair};
 use super::wide::{At, Wide, at_of};
 use super::{Kern, KernToolWords, Target, fill, pair_of, show};
 use crate::places::kit::panel::{self, Button, Choice, HeadIcon, List, Section, Segment};
-use crate::places::kit::{self, Icon, number, press_on, say};
+use crate::places::kit::{self, Icon, Way, number, press_on, say};
 use crate::places::release::parts;
 use crate::places::shared::line::Side;
 use crate::places::shared::store::{Drawn, View};
@@ -419,9 +419,10 @@ impl Kern {
                     ui.painter().rect_filled(rect, 0.0, if on { look.soft } else { look.hover });
                 }
                 let end = pos2(rect.right() - part::SIDE, rect.center().y);
-                let said = say(ui, end, Align2::RIGHT_CENTER, &units, font(part::TEXT), if bad { look.bad } else { look.quiet });
+                let (way, ink) = (Way::of(rect), if bad { look.bad } else { look.quiet });
+                let said = way.rect(say(ui, way.pos(end), way.anchor(Align2::RIGHT_CENTER), &units, font(part::TEXT), ink));
                 let letters = Rect::from_min_max(pos2(rect.left() + part::SIDE, rect.top()), pos2(said.left() - part::M, rect.bottom()));
-                draw_pair(ui, view, cx.ink, &pair, (letters, LETTERS, false), if bad { look.bad } else { look.ink });
+                draw_pair(ui, view, cx.ink, &pair, (way.rect(letters), LETTERS, false), if bad { look.bad } else { look.ink });
                 if response.clicked() {
                     picked = Some(pair);
                 }
@@ -445,8 +446,9 @@ fn searching(ui: &mut Ui, name: &str, part_done: f32, stop: &str) -> bool {
     let at = Rect::from_center_size(pos2(line.right() - part::SIDE - size.x / 2.0, line.center().y), size);
     let bar = Rect::from_center_size(line.center(), vec2(line.width(), BAR));
     let bar = Rect::from_min_max(pos2(line.left() + part::SIDE, bar.top()), pos2(at.left() - part::M, bar.bottom()));
-    room(ui, bar, "kern.bar", |ui| parts::bar(ui, name, part_done));
-    button.show(ui, at).clicked()
+    let way = Way::of(line);
+    room(ui, way.rect(bar), "kern.bar", |ui| parts::bar(ui, name, part_done));
+    button.show(ui, way.rect(at)).clicked()
 }
 
 #[cfg(test)]

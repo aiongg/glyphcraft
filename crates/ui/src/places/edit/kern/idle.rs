@@ -117,6 +117,7 @@ impl Kern {
                 if on || response.hovered() {
                     ui.painter().rect_filled(rect, 0.0, if on { look.soft } else { look.hover });
                 }
+                // The left side of the pair stands at the left in every language.
                 let middle = rect.center().x;
                 let room = (rect.width() / 2.0 - part::SIDE - part::XS).max(0.0);
                 for (left, side) in [(rect.left() + part::SIDE, &pair.left), (middle + part::XS, &pair.right)] {

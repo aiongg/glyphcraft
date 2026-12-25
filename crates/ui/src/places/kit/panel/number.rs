@@ -531,6 +531,12 @@ impl<'a> Slider<'a> {
         Slider { dots, still: true, ..self }
     }
 
+    /// The track runs to the right in every language: its value is a distance on the canvas.
+    #[must_use]
+    pub fn still(self) -> Self {
+        Slider { still: true, ..self }
+    }
+
     /// The value the button at the end goes back to, and the name of that button.
     #[must_use]
     pub fn usual(self, usual: f64, reset: &'a str) -> Self {

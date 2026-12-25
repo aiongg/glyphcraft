@@ -13,7 +13,7 @@ use super::super::panel::{over_foot, room};
 use super::{Act, GroupWords, Page};
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, IconButton, MenuRow, Row, RowTurn, Section, Segment, Strip, StripPick};
-use crate::places::kit::{self, Icon, icon};
+use crate::places::kit::{self, Icon, Way, icon};
 use crate::places::properties::p28_groups::{Both, Group, LEAD, Pick, draw_others, others, picture};
 use crate::places::shared::line::Side;
 use crate::places::tokens::{Look, part, size};
@@ -73,7 +73,7 @@ impl Page {
         let side = Section::bare(ui, "kern.groups.find", |ui| {
             let rect = panel::one(ui);
             let sides = [Segment::words(Side::Left, words.left_side.as_str()), Segment::words(Side::Right, words.right_side.as_str())];
-            let side = panel::segments(ui, rect, Some(self.side), &sides);
+            let side = kit::way::as_it_is(|| panel::segments(ui, rect, Some(self.side), &sides));
             let rect = panel::one(ui);
             kit::find(ui, rect, cx.slot.with("kern find group"), words.find.as_str(), &mut self.find, false);
             side
@@ -239,7 +239,7 @@ impl Page {
     /// The bottom row of the list.
     fn foot(&mut self, ui: &mut Ui, all: &Both, cx: &mut PlaceCx<'_>, words: &GroupWords) -> Option<Act> {
         let (line, side) = (ui.available_rect_before_wrap(), part::slot());
-        let square = |x: f32| Rect::from_min_size(pos2(x, line.center().y - side / 2.0), vec2(side, side));
+        let square = |x: f32| Way::of(line).rect(Rect::from_min_size(pos2(x, line.center().y - side / 2.0), vec2(side, side)));
         let (left, right) = (line.left() + part::S, line.right() - part::S - side);
         // With glyphs selected in the large view it makes the group of those at once.
         let selected = if self.open { self.glyphs.len() } else { 0 };

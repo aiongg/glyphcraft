@@ -27,7 +27,7 @@ use super::tidy::Part;
 use super::values::{self, LARGEST, Pair};
 use super::{Kern, KernToolWords, has_value, locked, show, signed, value};
 use crate::places::kit::panel::{self, Button, Choice, IconButton, List as Picker, MenuRow, Number, Section, Turn};
-use crate::places::kit::{self, Icon, press_on};
+use crate::places::kit::{self, Icon, Way, press_on};
 use crate::places::shared::line::Side;
 use crate::places::shared::store::{View, WeightKey};
 use crate::places::tokens::{Look, part};
@@ -201,6 +201,7 @@ impl Kern {
         let line = panel::one(ui);
         let button = Rect::from_center_size(pos2(line.right() + part::OUT - part::slot() / 2.0, line.center().y), vec2(part::slot(), part::slot()));
         let field = Rect::from_min_max(line.min, pos2(button.left() - part::S, line.bottom()));
+        let [button, field] = [button, field].map(|at| Way::of(line).rect(at));
         if let Some(which) = Picker::new(words.which.as_str(), Some(&self.pairs.which), &choices).show(ui, field) {
             self.pairs.which = which;
             self.pairs.find.clear();
@@ -473,19 +474,21 @@ impl Kern {
     /// The bottom row: what adds and copies, how many of the list are checked, and what deletes.
     fn bottom(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, words: &KernToolWords) -> Option<Act> {
         let (line, side) = (ui.available_rect_before_wrap(), part::slot());
+        let way = Way::of(line);
         let square = |x: f32| Rect::from_min_size(pos2(x, line.center().y - side / 2.0), vec2(side, side));
         let left = line.left() + part::S;
-        let add = IconButton::new(Icon::Plus, words.add_pair.as_str()).show(ui, square(left));
+        let add = IconButton::new(Icon::Plus, words.add_pair.as_str()).show(ui, way.rect(square(left)));
         self.adding(ui, &add, canvas, cx, words);
         let idle = self.idle_shows();
         let any = if idle { self.list.idle.lead().is_some() } else { !self.chosen_pairs().is_empty() };
-        let copies = IconButton::new(Icon::Copy, words.copy_pairs.as_str()).off(idle || !any).show(ui, square(left + side)).clicked();
+        let copies = IconButton::new(Icon::Copy, words.copy_pairs.as_str()).off(idle || !any).show(ui, way.rect(square(left + side))).clicked();
         let trash = square(line.right() - part::S - side);
-        let deletes = IconButton::new(Icon::Trash, words.delete.as_str()).key("Del").off(!any).deletes(ui, trash, || self.marked(cx));
+        let deletes = IconButton::new(Icon::Trash, words.delete.as_str()).key("Del").off(!any).deletes(ui, way.rect(trash), || self.marked(cx));
         if !idle && let Some(list) = self.list.shown.clone() {
             let text = format!("{} / {}", self.count_checked(cx, &list), list.len());
-            let at = pos2(trash.left() - part::S - kit::mark_width(ui, &text), line.center().y);
-            let count = kit::mark(ui, at, Icon::Checks, &text, Look::of(ui).quiet);
+            let wide = kit::mark_width(ui, &text);
+            let at = Rect::from_min_size(pos2(trash.left() - part::S - wide, line.center().y), vec2(wide, 0.0));
+            let count = kit::mark(ui, way.rect(at).min, Icon::Checks, &text, Look::of(ui).quiet);
             let response = ui.interact(count, cx.slot.with("kern checked"), Sense::hover());
             response.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{}: {text}", words.checked.as_str())));
             response.on_hover_text(words.checked.as_str());
@@ -640,6 +643,7 @@ impl Kern {
         let check = Rect::from_min_size(pos2(rect.right() - part::S - side, rect.center().y - side / 2.0), vec2(side, side));
         let field = Rect::from_center_size(pos2(check.left() - part::XS - FIELD / 2.0, rect.center().y), vec2(FIELD, part::field()));
         let letters = Rect::from_min_max(pos2(rect.left() + part::SIDE, rect.top()), pos2(field.left() - part::M, rect.bottom()));
+        let [check, field, letters] = [check, field, letters].map(|at| Way::of(rect).rect(at));
         let checked = self.seen.state(view, pair) == State::Seen;
         draw_pair(ui, view, cx.ink, pair, (letters, LETTERS, false), if checked { look.quiet } else { look.ink });
 

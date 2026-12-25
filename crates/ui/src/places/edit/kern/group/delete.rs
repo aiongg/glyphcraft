@@ -16,7 +16,7 @@ use super::{GroupWords, Open};
 use crate::places::PlaceCx;
 use crate::places::glyphs::dialog;
 use crate::places::kit::panel::{self, Button, DialogPress, MIXED, Segment, Strip};
-use crate::places::kit::{lay_line, say};
+use crate::places::kit::{Way, lay_line, say};
 use crate::places::properties::p28_groups::group_side;
 use crate::places::shared::line::Side;
 use crate::places::shared::store::View;
@@ -171,6 +171,7 @@ fn pairs(ui: &mut Ui, state: &Deleting, view: &View, ink: &crate::places::shared
             if at.right() > line.right() {
                 break;
             }
+            let at = Way::of(line).rect(at);
             draw_pair(ui, view, ink, &entry.pair, (at, LETTERS, true), look.ink);
             say(ui, at.center_bottom(), Align2::CENTER_TOP, &signed(entry.value), font(part::OVER_LIST), look.quiet);
         }

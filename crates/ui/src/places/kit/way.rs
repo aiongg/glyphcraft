@@ -119,7 +119,7 @@ pub fn scroll_row<R>(ui: &mut Ui, id: &'static str, add: impl FnOnce(&mut Ui) ->
     if !from_right() {
         return scroll.show(ui, |ui| ui.with_layout(Layout::left_to_right(Align::Center), add).inner).inner;
     }
-    // egui scrolls to what goes over the right end only. So the row gets the width it took in the last pass.
+    // The row gets the width it took in the last pass.
     let key = ui.scope_id().with((id, "from the right"));
     let room = ui.available_size();
     let (took, before) = ui.data(|d| d.get_temp::<(f32, f32)>(key)).unwrap_or((0.0, 0.0));
@@ -127,7 +127,8 @@ pub fn scroll_row<R>(ui: &mut Ui, id: &'static str, add: impl FnOnce(&mut Ui) ->
     let scroll = if (wide - before).abs() > 0.5 { scroll.horizontal_scroll_offset(wide - room.x) } else { scroll };
     let (out, takes) = scroll
         .show(ui, |ui| {
-            let all = ui.allocate_space(vec2(wide, room.y)).1;
+            // Counted from the left: egui scrolls to what goes over the right end only, and `ui` has the layout of the part.
+            let all = ui.with_layout(Layout::left_to_right(Align::Min), |ui| ui.allocate_space(vec2(wide, room.y)).1).inner;
             let mut row = ui.new_child(UiBuilder::new().max_rect(all).layout(from_start(Align::Center)).id_salt("row"));
             let out = add(&mut row);
             (out, row.min_rect().width().ceil())

@@ -20,7 +20,7 @@ use super::values::{self, Alone, LARGEST, Pair};
 use super::{Kern, KernToolWords, Target, drawings_beside, fill, has_value, locked, signed, value, whole_units};
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, HeadIcon, IconButton, Kind, Number, Row, RowTurn, Section, Segment, Slider, Strip, StripPick};
-use crate::places::kit::{self, Icon};
+use crate::places::kit::{self, Icon, Way};
 use crate::places::shared::line::Side;
 use crate::places::shared::store::{View, WeightKey};
 use crate::places::tokens::{Look, part};
@@ -174,9 +174,10 @@ impl Kern {
             let field =
                 Rect::from_min_max(pos2(slot.left() - part::XS - part::SLIDER_FIELD, line.top()), pos2(slot.left() - part::XS, line.bottom()));
             let track = Rect::from_min_max(line.min, pos2((field.left() - part::M).max(line.left()), line.bottom()));
+            let [slot, field, track] = [slot, field, track].map(|at| Way::of(line).rect(at));
             let reach = REACH * (from.abs() / REACH).ceil().max(1.0);
             let number = Number::new(words.kerning.as_str(), Some(now)).key("← →").off(off);
-            let slid = Slider::new(number.clone().range(-reach..=reach)).track(ui, track);
+            let slid = Slider::new(number.clone().range(-reach..=reach)).still().track(ui, track);
             let typed = number.range(-LARGEST..=LARGEST).key("=").show(ui, field);
             let trash = IconButton::new(Icon::Trash, words.delete.as_str()).key("Del").off(off || !has_value(&t.view, &t.pair));
             let deletes = trash.show(ui, slot).clicked();
