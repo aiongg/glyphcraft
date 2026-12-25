@@ -130,6 +130,11 @@ impl Recipe {
         self.make == Make::Same && self.steps.iter().all(Step::idle)
     }
 
+    /// Whether a step names a glyph it cannot use: then nothing is done.
+    pub fn misfit(&self) -> bool {
+        self.steps.iter().any(Step::misfit)
+    }
+
     /// The recipe as its file has it.
     pub fn written(&self) -> String {
         format!("{:#}\n", json!({ FILE_KEY: FILE_VERSION, "recipe": self }))

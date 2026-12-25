@@ -409,8 +409,8 @@ pub struct Batch {
     unseen: bool,
     /// How many runs changed the font.
     landed: u64,
-    /// The run under way was begun with another recipe than the one that shows.
-    strays: bool,
+    /// What the run under way was begun with.
+    begun: Option<(Recipe, Who)>,
     trial: Trial,
     due: Option<File>,
     /// What came of a file window: the recipe that was opened, or why there is none.
@@ -496,7 +496,6 @@ impl Batch {
 
     /// Another recipe is there at once: nothing of the list of before is about it.
     fn start_again(&mut self) {
-        self.strays = self.work.is_some() || self.landing.is_some();
         self.turned.clear();
         self.listed = None;
     }
@@ -688,9 +687,10 @@ impl Batch {
         }
         let of_copies = self.recipe.makes_new().then_some(&self.recipe.steps).into_iter().flatten().filter(|step| !step.idle());
         let lacks = steps.iter().map(|(_, step)| step).chain(of_copies).find_map(|step| step.lacks(&doc.font)).map(str::to_string);
-        let question = (!steps.is_empty() && lacks.is_none()).then(|| Question {
+        let fit: Vec<(usize, Step)> = steps.iter().filter(|(_, step)| !step.misfit()).cloned().collect();
+        let question = (!fit.is_empty() && lacks.is_none()).then(|| Question {
             doc: at,
-            steps: steps.clone(),
+            steps: fit,
             names: Arc::new(self.names(&given, &doc)),
             scope: match &self.who {
                 Who::All => Scope::All,
@@ -819,14 +819,31 @@ impl Batch {
         self.turned.get(name).copied().unwrap_or(self.group(name).on())
     }
 
+    /// Whether [`Batch::all`] is the list for other steps, glyphs or masters than the engine is asked for now. What is pressed in
+    /// it was not meant for the list to come. A change of the font alone leaves the glyphs what they are.
+    fn is_of_before(&self) -> bool {
+        let Some(question) = self.asked.as_ref().and_then(|asked| asked.question.as_ref()).filter(|_| self.asks()) else { return false };
+        let alike = |of: &Question| {
+            let names = question.scope != Scope::Chosen || of.names == question.names;
+            names && (&of.steps, of.scope, &of.layer) == (&question.steps, question.scope, &question.layer)
+        };
+        !self.listed.as_ref().and_then(|listed| listed.of.as_ref()).is_some_and(alike)
+    }
+
     /// Switches that glyph on or off.
     pub fn turn(&mut self, name: &Arc<str>) {
+        if self.is_of_before() {
+            return;
+        }
         let on = !self.takes_part(name);
         self.turned.insert(Arc::clone(name), on);
     }
 
     /// Switches every glyph of `group` on, or off when all of them are on.
     pub fn turn_group(&mut self, group: Group) {
+        if self.is_of_before() {
+            return;
+        }
         let sections = self.sections();
         let Some(section) = sections.iter().find(|section| section.group == group) else { return };
         let all = self.all();
@@ -884,9 +901,9 @@ impl Batch {
         self.trial.left()
     }
 
-    /// Why the steps cannot be carried out.
+    /// Why the steps cannot be carried out. What the trial says is of the steps of before while the engine looks for glyphs.
     pub fn refusal(&self) -> Option<&str> {
-        self.unanswered().or_else(|| self.trial.refusal())
+        self.unanswered().or_else(|| self.trial.refusal().filter(|_| !self.asks()))
     }
 
     /// As [`Trial::fulfil`].
@@ -933,7 +950,12 @@ impl Batch {
 
     /// Whether [`Batch::go`] does something now.
     pub fn can_go(&self) -> bool {
-        self.work.is_none() && self.landing.is_none() && self.count() > 0 && !self.recipe.idle() && !self.asks() && self.lacks().is_none()
+        self.work.is_none() && self.landing.is_none() && self.count() > 0 && self.is_whole()
+    }
+
+    /// Whether the steps have what they need, and the glyphs are known for them.
+    fn is_whole(&self) -> bool {
+        !self.recipe.idle() && !self.recipe.misfit() && !self.asks() && self.lacks().is_none()
     }
 
     /// Carries the recipe out, on a thread of its own.
@@ -945,7 +967,7 @@ impl Batch {
         }
         let Some(wanted) = self.wanted(cx) else { return };
         self.last = None;
-        self.strays = false;
+        self.begun = Some((self.recipe.clone(), self.who.clone()));
         let tried = self.trial.take(&wanted, &cx.view.doc.font).filter(|_| cx.old_window().session.interaction().is_none());
         self.work = tried.or_else(|| begin(&wanted, 0, cx));
         // What the trial made lands in the next pass.
@@ -956,10 +978,7 @@ impl Batch {
 
     /// What the button would do now. `None` when it would change nothing.
     fn wanted(&self, cx: &PlaceCx<'_>) -> Option<Wanted> {
-        let listed = self.listed.as_ref().filter(|l| !l.pairs.is_empty() && !self.recipe.idle())?;
-        if self.asks() || self.lacks().is_some() {
-            return None;
-        }
+        let listed = self.listed.as_ref().filter(|l| !l.pairs.is_empty() && self.is_whole())?;
         // What the steps don't find among all glyphs nobody asked for: the report of the run has no word for it.
         let asked_for = listed.of.as_ref().is_none_or(|of| of.scope == Scope::Chosen);
         let skipped = if asked_for { Rc::clone(&listed.skipped) } else { Rc::default() };
@@ -974,9 +993,9 @@ impl Batch {
         Some(Wanted { pairs, skipped, order, label: label.to_string() })
     }
 
-    /// A run landed: the view it was begun from closes, and not one that shows another recipe by now.
+    /// A run landed: the view it was begun from closes, and not one that shows another recipe or other glyphs by now.
     fn lands(&mut self) {
-        if !std::mem::take(&mut self.strays) {
+        if self.begun.take().is_some_and(|(recipe, who)| recipe == self.recipe && who == self.who) {
             self.landed += 1;
         }
     }
@@ -1137,7 +1156,6 @@ mod tests {
         batch.turn_group(Group::OtherShape);
         within(&mut t, |cx| batch.list(cx));
         assert!(batch.takes_part("h") && batch.count() == first + 1);
-        batch.turn(&"n".into());
 
         let bare = |font: &mut Font| -> glyphcraft_engine::Result<()> {
             font.glyph_mut("h")?.layers.iter_mut().for_each(|layer| layer.info.hints.clear());
@@ -1147,11 +1165,48 @@ mod tests {
         t.app.session.execute("glyph.addShape", &json!({"shape": "_corner.slab", "height": "baseline", "glyphs": ["n"]})).unwrap();
         t.app.view_changed();
         t.frames(2);
+        // The list of before is still there to press.
+        within(&mut t, |cx| batch.list(cx));
+        assert!(batch.asks());
+        batch.turn(&"n".into());
         answered(&mut t, &mut batch);
         assert_eq!((batch.group("h"), batch.group("n")), (Group::On, Group::OtherShape));
         assert!(batch.takes_part("h") && !batch.takes_part("n"));
         batch.set(recipe(steps::Height::Ascender));
         within(&mut t, |cx| batch.list(cx));
+        assert!(batch.asks() && batch.turned.is_empty());
+        // What is pressed now is meant for the height of before.
+        batch.turn(&"n".into());
+        batch.turn_group(Group::OtherShape);
         assert!(batch.turned.is_empty());
+    }
+
+    /// The landing closes the view of the recipe and the glyphs the run was begun with, and none that shows others.
+    #[test]
+    fn a_landing_closes_only_what_it_was_begun_from() {
+        let recipe = |a| Recipe { steps: vec![Step::new(Does::Slant, a)], ..Recipe::default() };
+        let door = || Step { part: "acutecomb".into(), ..Step::new(Does::Accent, 0.0) };
+        let changes: [(&str, fn(&mut Batch, Recipe, Step), bool); 5] = [
+            ("nothing", |_, _, _| {}, true),
+            ("another number", |batch, other, _| batch.set(other), false),
+            ("other glyphs", |batch, _, _| batch.who = Who::All, false),
+            ("a command brings a step", |batch, _, door| batch.lead(door), false),
+            (
+                "a step that came and went",
+                |batch, _, door| {
+                    batch.lead(door);
+                    batch.end_lead();
+                },
+                true,
+            ),
+        ];
+        for (what, change, closes) in changes {
+            let mut batch = Batch::default();
+            batch.set(recipe(10.0));
+            batch.begun = Some((batch.recipe.clone(), batch.who.clone()));
+            change(&mut batch, recipe(20.0), door());
+            batch.lands();
+            assert_eq!(batch.landed(), u64::from(closes), "{what}");
+        }
     }
 }

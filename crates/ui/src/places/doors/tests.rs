@@ -88,6 +88,25 @@ fn opens(step: Value) -> Result<CommandRef, String> {
     Ok(CommandRef::with_params("places.go", json!({"place": "change", "step": step})))
 }
 
+/// The door's command as the window carries it out: the panel and the view are there with its step.
+#[test]
+fn the_door_opens_the_view_with_its_step() {
+    let mut t = drawn();
+    t.frames.screen(egui::vec2(1440.0, 1600.0));
+    hold(&mut t, "i", &[HEAD_LEFT]);
+    t.frames(2);
+    let done = steps(&t);
+    run(&mut t, ADD, json!({}));
+    t.frames(6);
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let all = all["elements"].as_array().unwrap();
+    let lists = |name: &str| all.iter().filter(|e| e["label"] == name && e["role"] == "comboBox").map(|e| e["value"].clone()).collect::<Vec<_>>();
+    assert!(lists("Shape").contains(&json!("_corner.serif")) && lists("Height").contains(&json!("x-height")), "{all:?}");
+    assert!(all.iter().any(|e| e["label"] == "Left" && e["toggled"] == true), "the side it hangs on here");
+    assert!(all.iter().any(|e| e["label"] == "Show Changes"), "the view lies over the canvas");
+    assert_eq!(steps(&t), done);
+}
+
 /// A corner shape goes to other glyphs at the height and the side it has here, a stroke end at its height.
 #[test]
 fn a_shape_goes_to_other_glyphs_where_it_hangs_here() {

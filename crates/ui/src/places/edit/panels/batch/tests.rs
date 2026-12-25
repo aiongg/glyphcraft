@@ -339,6 +339,7 @@ fn a_step_from_a_command_leaves_the_recipe_as_it_was() {
         json!({"kind": "accent", "part": "gravecomb.gone"}),
         json!({"kind": "shape", "part": "acutecomb"}),
         json!({"kind": "replace", "from": "acutecomb", "part": "acutecomb"}),
+        json!({"kind": "replace", "from": "acutecomb", "part": "_corner.foot"}),
     ] {
         let reply = t.call("engine.execute", json!({"command": "places.go", "params": {"place": "change", "step": bad}}));
         assert_eq!(reply["ok"], json!(false), "{reply}");
@@ -599,11 +600,7 @@ fn undo_with_the_view_open_is_the_font_s() {
 #[test]
 fn a_kept_recipe_waits_for_somebody_to_look_at_it() {
     let mut t = panel();
-    let kept = json!({"steps": [{"kind": "slant", "a": 10}]});
-    let mut places = t.app.places.take().unwrap();
-    places.with(&mut t.app, false, |place, _| place.take_work(super::WORK, &kept)).unwrap();
-    t.app.places = Some(places);
-    t.frames(6);
+    keeps(&mut t, &json!({"steps": [{"kind": "slant", "a": 10}]}));
     assert!(control(&mut t, "Change 2 Glyphs").is_some());
     assert!(!view_shows(&mut t));
     shows_panel(&mut t, false);
@@ -732,8 +729,11 @@ fn another_part_to_replace_clears_the_new_one_of_another_sort() {
     let step = kept(&mut t)["steps"][0].clone();
     assert_eq!((&step["from"], &step["part"]), (&json!("_corner.slab"), &Value::Null));
     assert!(control(&mut t, "Replace Shape").is_some() && control(&mut t, "Change 0 Glyphs").is_some());
+    // The panel Glyphs has all of them too.
+    let stand = |t: &mut TestApp| ["_corner.foot", "_corner.slab", "acutecomb"].map(|name| called(t, name).len());
+    let [foot, slab, acute] = stand(&mut t);
     press(&mut t, "To");
-    assert!(called(&mut t, "_corner.slab").is_empty() && called(&mut t, "acutecomb").is_empty());
+    assert_eq!(stand(&mut t), [foot + 1, slab, acute], "only what fits is offered");
     let row = called(&mut t, "_corner.foot").pop().unwrap().0;
     click(&mut t, &row);
     settles(&mut t, "Change 1 Glyph");
@@ -745,16 +745,43 @@ fn another_part_to_replace_clears_the_new_one_of_another_sort() {
     assert_eq!(steps(&t), before + 1);
 }
 
-/// A recipe can name a glyph this font lacks: the panel says which, and the button does nothing. Copies can't be given an
-/// accent.
+/// Escape in an open list closes the list alone, in as many presses as its search needs.
+#[test]
+fn escape_in_a_list_leaves_the_view_open() {
+    let mut t = panel_with_parts(&["n", "h"]);
+    add(&mut t, "Add Shape");
+    press(&mut t, "Shape");
+    assert!(view_shows(&mut t) && !called(&mut t, "Find Shape").is_empty());
+    for _ in 0..3 {
+        if called(&mut t, "Find Shape").is_empty() {
+            break;
+        }
+        key(&mut t, "Escape", json!({}));
+        t.frames(4);
+        assert!(view_shows(&mut t) && control(&mut t, "Add Step").is_some());
+    }
+    assert!(called(&mut t, "Find Shape").is_empty(), "the list is still open");
+}
+
+/// Gives the panel `recipe` as this computer kept it.
+fn keeps(t: &mut TestApp, recipe: &Value) {
+    let mut places = t.app.places.take().unwrap();
+    places.with(&mut t.app, false, |place, _| place.take_work(super::WORK, recipe)).unwrap();
+    t.app.places = Some(places);
+    t.frames(6);
+}
+
+/// A recipe can name a glyph this font lacks: the panel says which, and the button does nothing. So it is with a glyph of
+/// another sort, also where every glyph gets a copy. Copies can't be given an accent.
 #[test]
 fn a_step_that_does_not_fit_the_font_or_the_result_does_nothing() {
     let mut t = panel_with_parts(&["n"]);
-    let gone = json!({"steps": [{"kind": "shape", "a": 0, "part": "_corner.gone"}]});
-    let mut places = t.app.places.take().unwrap();
-    places.with(&mut t.app, false, |place, _| place.take_work(super::WORK, &gone)).unwrap();
-    t.app.places = Some(places);
-    t.frames(6);
+    keeps(&mut t, &json!({"steps": [{"kind": "shape", "a": 0, "part": "acutecomb"}]}));
+    assert_eq!(state(&mut t, "Change 0 Glyphs")["enabled"], json!(false));
+    press(&mut t, "New glyphs");
+    assert_eq!(state(&mut t, "Add 1 Glyph")["enabled"], json!(false));
+
+    keeps(&mut t, &json!({"steps": [{"kind": "shape", "a": 0, "part": "_corner.gone"}]}));
     assert!(t.frames.texts().iter().any(|run| run.text == "Not in the font: _corner.gone"));
     assert_eq!(state(&mut t, "Change 0 Glyphs")["enabled"], json!(false));
 

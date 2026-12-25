@@ -740,7 +740,7 @@ fn group(ui: &Ui, way: Way, line: Rect, title: &str, section: &Section) -> Optio
     let end = start + words.size().x;
     let press = Rect::from_min_max(line.min, pos2((end + part::S).min(line.right()), line.bottom()));
     let id = ui.scope_id().with(("batch group", section.group as u8));
-    let response = kit::press_on(ui, way.rect(press), id, title, true, section.on == Some(true));
+    let response = kit::press_check(ui, way.rect(press), id, title, true, section.on);
     if response.hovered() {
         ui.painter().rect_filled(way.rect(press), part::S, look.band);
     }

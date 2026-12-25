@@ -1,7 +1,7 @@
 //! The steps of a recipe: what each does, its numbers, and the commands it becomes.
 
 use glyphcraft_engine::components::align::is_aligned;
-use glyphcraft_model::attach::is_cap_name;
+use glyphcraft_model::attach::{is_brush_name, is_cap_name, is_segment_name};
 use glyphcraft_model::{Font, Layer};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -20,7 +20,48 @@ const LEAST_WEIGHT: f64 = 0.5;
 /// Most characters of a glyph name in a step.
 const MAX_NAME: usize = 64;
 /// What the name of a corner shape begins with.
-pub const CORNER: &str = "_corner.";
+const CORNER: &str = "_corner.";
+
+/// What a glyph is as a part: one takes only the place of another of its sort.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sort {
+    Corner,
+    Cap,
+    Segment,
+    Brush,
+    Glyph,
+}
+
+impl Sort {
+    pub fn of(name: &str) -> Sort {
+        if is_corner_name(name) {
+            Sort::Corner
+        } else if is_cap_name(name) {
+            Sort::Cap
+        } else if is_segment_name(name) {
+            Sort::Segment
+        } else if is_brush_name(name) {
+            Sort::Brush
+        } else {
+            Sort::Glyph
+        }
+    }
+}
+
+/// Whether `name` is the name of a corner shape: the prefix and at least one more character.
+pub fn is_corner_name(name: &str) -> bool {
+    name.len() > CORNER.len() && name.starts_with(CORNER)
+}
+
+/// Whether `name` is the name of a shape that hangs at the end of a stem.
+pub fn is_shape(name: &str) -> bool {
+    matches!(Sort::of(name), Sort::Corner | Sort::Cap)
+}
+
+/// Whether `name` can take the place of the part `from`.
+pub fn replaces(name: &str, from: &str) -> bool {
+    name != from && Sort::of(name) == Sort::of(from)
+}
 
 /// What a step does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -311,15 +352,19 @@ impl Step {
         if step.kind != Kind::Replace || !step.part.is_empty() {
             there("part", &step.part)?;
         }
-        if step.kind == Kind::Shape && !(is_cap_name(&step.part) || step.part.starts_with(CORNER)) {
-            return Err(format!("`{}` is not a corner shape or a cap", step.part));
+        if step.misfit() {
+            let Step { part, from, .. } = &step;
+            return Err(match step.kind {
+                Kind::Shape => format!("`{part}` is not a corner shape or a cap"),
+                _ => format!("`{part}` cannot take the place of `{from}`"),
+            });
         }
         Ok(step)
     }
 
     /// What its section and the undo step are called: a corner shape or a cap that is replaced is a shape.
     pub fn title<'w>(&self, words: &'w BatchWords) -> &'w str {
-        let shape = self.kind == Kind::Replace && (is_cap_name(&self.from) || self.from.starts_with(CORNER));
+        let shape = self.kind == Kind::Replace && is_shape(&self.from);
         if shape { words.replace_shape_step.as_str() } else { self.kind.title(words) }
     }
 
@@ -369,6 +414,16 @@ impl Step {
             Kind::OneWidth | Kind::Extremes | Kind::Overlap | Kind::Hatch => false,
             Kind::Sides | Kind::Move => self.a == 0.0 && self.b == 0.0,
             Kind::Thickness | Kind::Corners | Kind::Slant | Kind::Roughen | Kind::Outline | Kind::Extrude => self.a == 0.0,
+        }
+    }
+
+    /// Whether its glyph is of a sort it cannot use: no shape to add, or nothing that can take the place of the other part.
+    pub fn misfit(&self) -> bool {
+        match self.kind {
+            _ if self.part.is_empty() => false,
+            Kind::Shape => !is_shape(&self.part),
+            Kind::Replace => !self.from.is_empty() && !replaces(&self.part, &self.from),
+            _ => false,
         }
     }
 
@@ -614,6 +669,32 @@ mod tests {
         assert_eq!(amounts(&step(Way::Thinner), 80.0), (vec![40.0], 60.0));
         assert_eq!(amounts(&step(Way::Along), 80.0), (vec![], 40.0));
         assert_eq!(amounts(&Step { way: Way::Percent, ..Step::new(Kind::Thickness, 10.0) }, 80.0), (vec![8.0], 88.0));
+    }
+
+    /// A shape is added, and a part takes only the place of another one of its sort.
+    #[test]
+    fn a_glyph_of_another_sort_does_not_fit() {
+        let (corner, other, cap) = ("_corner.foot", "_corner.slab", "_cap.flat");
+        for (kind, from, part, fits) in [
+            (Kind::Shape, "", corner, true),
+            (Kind::Shape, "", cap, true),
+            (Kind::Shape, "", "", true),
+            (Kind::Shape, "", "acutecomb", false),
+            (Kind::Shape, "", "_corner.", false),
+            (Kind::Shape, "", "_segment.wave", false),
+            (Kind::Replace, "o", "acutecomb", true),
+            (Kind::Replace, corner, other, true),
+            (Kind::Replace, corner, "", true),
+            (Kind::Replace, "", corner, true),
+            (Kind::Replace, corner, corner, false),
+            (Kind::Replace, corner, cap, false),
+            (Kind::Replace, "o", corner, false),
+            (Kind::Replace, "_segment.wave", "_brush.wave", false),
+            (Kind::Accent, "", "acutecomb", true),
+        ] {
+            let step = Step { from: from.into(), part: part.into(), ..Step::new(kind, 0.0) };
+            assert_eq!(step.misfit(), !fits, "{kind:?} {from} {part}");
+        }
     }
 
     #[test]

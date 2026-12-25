@@ -6,11 +6,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use glyphcraft_model::Font;
-use glyphcraft_model::attach::{is_brush_name, is_cap_name, is_segment_name};
+use glyphcraft_model::attach::is_cap_name;
 
 use crate::places::PlaceCx;
 use crate::places::change::plan;
-use crate::places::change::steps::{CORNER, Kind, Step};
+use crate::places::change::steps::{Kind, Step, is_shape, replaces};
 use crate::places::kit::panel::Choice;
 use crate::places::shared::cell;
 use crate::places::shared::doc::Doc;
@@ -29,37 +29,6 @@ pub enum What<'a> {
     From,
     /// What can take the place of this part.
     To(&'a str),
-}
-
-/// What a glyph is as a part: one takes only the place of another of its sort.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Sort {
-    Corner,
-    Cap,
-    Segment,
-    Brush,
-    Glyph,
-}
-
-impl Sort {
-    pub fn of(name: &str) -> Sort {
-        if is_corner_name(name) {
-            Sort::Corner
-        } else if is_cap_name(name) {
-            Sort::Cap
-        } else if is_segment_name(name) {
-            Sort::Segment
-        } else if is_brush_name(name) {
-            Sort::Brush
-        } else {
-            Sort::Glyph
-        }
-    }
-}
-
-/// Whether `name` is the name of a corner shape: the prefix and at least one more character.
-pub fn is_corner_name(name: &str) -> bool {
-    name.len() > CORNER.len() && name.starts_with(CORNER)
 }
 
 /// What a field shows.
@@ -185,16 +154,6 @@ impl Lists {
     }
 }
 
-/// Whether `name` is the name of a shape that hangs at the end of a stem.
-fn is_shape(name: &str) -> bool {
-    is_corner_name(name) || is_cap_name(name)
-}
-
 fn is_accent(doc: &Doc, name: &str) -> bool {
     doc.order.entry(name).is_some_and(|entry| entry.kind == Letter::Mark)
-}
-
-/// Whether `name` can take the place of the part `from`.
-pub fn replaces(name: &str, from: &str) -> bool {
-    name != from && Sort::of(name) == Sort::of(from)
 }

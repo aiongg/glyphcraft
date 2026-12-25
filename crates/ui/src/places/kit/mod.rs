@@ -116,6 +116,16 @@ pub fn press_on(ui: &Ui, rect: Rect, id: Id, name: &str, enabled: bool, on: bool
     if enabled { response.on_hover_cursor(egui::CursorIcon::PointingHand) } else { response }
 }
 
+/// [`press_on`] for a check, which is neither on nor off while `on` is `None`: a screen reader says so.
+pub fn press_check(ui: &Ui, rect: Rect, id: Id, name: &str, enabled: bool, on: Option<bool>) -> Response {
+    let response = press_on(ui, rect, id, name, enabled, on == Some(true));
+    if on.is_none() {
+        // A check box without a state is a mixed one.
+        response.widget_info(|| WidgetInfo::labeled(Role::CheckBox, enabled, name));
+    }
+    response
+}
+
 /// A part of the window with a layout of its own: what `add` draws stays inside `rect`. `layout` is written for a window
 /// that reads from the left; in one that reads from the right it is turned ([`way::layout`]).
 pub fn part<R>(ui: &mut Ui, rect: Rect, name: impl std::hash::Hash + std::fmt::Debug, layout: egui::Layout, add: impl FnOnce(&mut Ui) -> R) -> R {

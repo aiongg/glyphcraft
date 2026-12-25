@@ -12,7 +12,7 @@ use egui::{Align2, Rect, Role, Sense, Ui, ViewportId, WidgetInfo, pos2, vec2};
 use glyphcraft_model::Font;
 use serde_json::Value;
 
-use self::lists::{Lists, Sort, What, is_corner_name, replaces};
+use self::lists::{Lists, What};
 use super::super::Edit;
 use super::super::frame::panels::{Body, PanelDef, Stands};
 use crate::app::plain_text;
@@ -20,7 +20,7 @@ use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::change::recipe::{Make, Recipe, ending_of};
 use crate::places::change::skipped::{Report, Why};
-use crate::places::change::steps::{Height, Kind, MAX_STEPS, Side, Step, Way};
+use crate::places::change::steps::{Height, Kind, MAX_STEPS, Side, Sort, Step, Way, is_corner_name, replaces};
 use crate::places::change::{Batch, BatchWords, File, Who};
 use crate::places::kit::panel::{
     Button, Choice, HeadIcon, IconButton, List, MenuRow, Number, Row, RowTurn, Section, Segment, Slider, Text, Turn, banner, body_and_foot, check,
@@ -361,7 +361,7 @@ fn shape(ui: &mut Ui, cx: &PlaceCx<'_>, step: &mut Step, lists: &mut Lists, word
     let heights = heights.map(|(height, words)| Choice::new(height, words.as_str()));
     let rect = row(ui, words.height.as_str());
     if let Some(height) = List::new(words.height.as_str(), Some(&step.height), &heights).show(ui, rect) {
-        // A side that somebody chose stays.
+        // The usual side goes with the height; another one stays.
         if step.side == side_at(step.height) {
             step.side = side_at(height);
         }
