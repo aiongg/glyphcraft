@@ -165,6 +165,11 @@ mod tests {
     #[test]
     fn a_name_that_was_taken_or_is_new_keeps_no_other_from_its_glyph() {
         let mut s = Session::with_document();
+        s.edit("a drawing of its own", |font| {
+            font.glyph_mut("l")?.layers[0].width = 123.0;
+            Ok(())
+        })
+        .unwrap();
         let before = Arc::clone(&s.doc().unwrap().font);
         s.execute("glyph.removeGlyph", &json!({"glyphs": ["o"], "confirm": true})).unwrap();
         s.execute("glyph.rename", &json!({"glyph": "l", "newName": "o"})).unwrap();

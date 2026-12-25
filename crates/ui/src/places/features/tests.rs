@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use crate::app::{Msg, ViewMsg};
 use crate::places::testing::{drag, element, enter, font, go, key, masters, press, rect, started, steps, typed_at_the_start};
-use crate::shell::font_info_tabs::{EntryKey, EntryKind, FeatureDraft};
+use crate::shell::font_info_tabs::{EntryKey, EntryKind, FeatureDraft, show_code};
 use crate::testing::TestApp;
 
 /// The field of the line, and those of a rule.
@@ -913,6 +913,29 @@ fn an_open_rule_comes_back_with_its_feature_after_a_choice_its_font_has_not() {
     t.frames(6);
     assert_eq!(t.app.view.font_info.features.selected, [key(EntryKind::Feature, "ss02", 1)]);
     assert_eq!(slot(&mut t, FROM).as_deref(), Some("h"), "back in its own");
+}
+
+/// A row of another place that leads to an entry, without a place in its code.
+#[test]
+fn an_open_rule_waits_while_one_goes_to_another_feature_of_its_font() {
+    let mut t = feature("ss01", "sub n by o;");
+    run(&mut t, "font.features.addFeature", json!({"tag": "ss02", "code": "sub n by o;"}));
+    let key = |name: &str, index: usize| EntryKey { kind: EntryKind::Feature, name: name.into(), index };
+    press(&mut t, "Edit Rule: n → o");
+    set(&mut t, FROM, "h");
+    t.app.sent.push(Msg::run("file.new", json!({})));
+    t.frames(4);
+    go(&mut t, json!({"place": "glyphs"}));
+    run(&mut t, "document.activate", json!({"index": 0}));
+    t.frames(4);
+    show_code(&mut t.app, key("ss02", 1), None);
+    go(&mut t, json!({"place": "features"}));
+    t.frames(4);
+    assert_eq!(t.app.view.font_info.features.selected, [key("ss02", 1)]);
+    assert_eq!(slot(&mut t, FROM), None, "it is not over the feature one went to");
+    t.app.view.font_info.features.selected = vec![key("ss01", 0)];
+    t.frames(4);
+    assert_eq!(slot(&mut t, FROM).as_deref(), Some("h"), "with its own feature");
 }
 
 #[test]

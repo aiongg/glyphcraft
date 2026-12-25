@@ -324,11 +324,11 @@ impl FeaturesPlace {
         let app = cx.old_window();
         let documents = app.session.documents();
         self.rules.only_open(|id| documents.iter().any(|doc| doc.id == id));
-        // Somebody goes to a place in the code: the rule waits until its feature is picked.
-        let view = &app.view.font_info.features;
-        let aim = view.jump.as_ref().map(|(key, ..)| key).or(view.caret.as_ref().map(|(key, _)| key));
-        let elsewhere = aim.is_some_and(|key| view.selected.contains(key));
+        let view = &mut app.view.font_info.features;
+        let went = view.went.take().filter(|(_, key)| view.selected.contains(key));
         let doc = Rc::clone(&cx.view.doc);
+        // Somebody goes to another entry: the rule waits until its feature is picked.
+        let elsewhere = went.is_some_and(|(id, _)| id == doc.id);
         let Some(entry) = self.rules.goes_to(doc.id, &doc.font.features).filter(|_| !elsewhere) else { return false };
         self.show_entries(&[entry], cx);
         true
