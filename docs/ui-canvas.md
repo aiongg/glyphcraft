@@ -687,8 +687,8 @@ list stays open for several switches; a press elsewhere or Escape closes it. `ID
 the rows of that menu that do nothing here and are left out.
 
 **Another letter** opens with a click of Select anywhere in its room, on its black or in its white, in every line and also
-with points selected (`next_spot` in `outline/mod.rs`). What belongs to the open letter goes before it: what the tool picks
-there (`sight::takes_press`). Then comes the black of another letter, then its image, then the room of the open letter,
+with points selected (`next_spot` in `outline/mod.rs`). What belongs to the open letter goes before it, for a double click
+too: what the tool picks there (`sight::takes_press`). Then comes the black of another letter, then its image, then the room of the open letter,
 where a click lets go of the points, then the room of another one. A drag draws the selection box of the open letter
 wherever it begins. With Lasso and Hint the black counts, and a double click in the room (`spot_at`). Beside all lines a
 click deselects everything.
