@@ -1375,11 +1375,12 @@ enum Body {
 /// no longer has. Linked glyphs and masters (Import Font, Import Master) are left out.
 ///
 /// What is at `path` is replaced, for a designspace with the UFOs it names. Any other file or UFO
-/// where a designspace's UFO goes is refused before anything is written.
+/// where a designspace's UFO goes is refused before anything is written. When the save fails, every file is put back as it
+/// was; the error names one that could not be.
 pub fn save(font: &Font, path: &Path, format: SaveFormat) -> Result<Saved> {
     let prepared = prepare_save(font, &*crate::glyph_data::builtin()?, path, format)?;
     prepared.check(path, &Replace::Named(&[]))?;
-    prepared.write(path)
+    crate::cmd::file_io::save_together(|| prepared.write(path)).map_err(|failed| failed.error)
 }
 
 /// Makes everything a save of `font` to `path` in `format` writes ([`save`]), and writes nothing. `data` is the glyph data
@@ -1500,7 +1501,8 @@ impl PreparedSave {
         }
     }
 
-    /// Writes the save to `path`.
+    /// Writes the save to `path`, a package, a UFO and a designspace file by file: the caller runs it in
+    /// [`crate::cmd::file_io::save_together`], which takes back what was written when it fails.
     pub(crate) fn write(self, path: &Path) -> Result<Saved> {
         let losses = self.losses;
         match self.body {
@@ -1851,7 +1853,9 @@ fn check_ufo_target(path: &Path) -> Result<()> {
     Ok(glyphcraft_format::output::check_clobber(path)?)
 }
 
-/// The files and folders a write made where nothing was, to take back when it fails.
+/// The files and folders a write made where nothing was, to take back those that stay off the disk
+/// ([`glyphcraft_format::output::diverted`]) when it fails. Those on the disk are the
+/// [`glyphcraft_format::rollback::atomic`] run's around it.
 #[derive(Default)]
 pub(crate) struct Created {
     files: Vec<PathBuf>,
@@ -1886,11 +1890,13 @@ impl Created {
 
     /// Removes the files, then the folders that are empty again. What cannot be removed stays.
     pub(crate) fn remove(self) {
-        for file in &self.files {
-            let _ = glyphcraft_format::output::remove_file(file);
+        use glyphcraft_format::output;
+        // One on the disk that the run did not put back is another program's by now.
+        for file in self.files.iter().filter(|file| output::diverted(file)) {
+            let _ = output::remove_file(file);
         }
-        for folder in self.folders.iter().rev() {
-            let _ = glyphcraft_format::output::remove_dir(folder);
+        for folder in self.folders.iter().rev().filter(|folder| output::diverted(folder)) {
+            let _ = output::remove_dir(folder);
         }
     }
 }
@@ -1898,12 +1904,12 @@ impl Created {
 /// Writes a UFO's files into `path`: only files whose bytes differ, the index files
 /// (`contents.plist`, `layercontents.plist`, `metainfo.plist`) last; then removes glyph files,
 /// layer index files and standard files the document no longer has. Refuses to write into a
-/// folder that is neither empty nor a UFO. A new UFO that cannot be written whole is taken back. Returns how many files
-/// it wrote and removed, and the other files that are there.
+/// folder that is neither empty nor a UFO. Returns how many files it wrote and removed, and the other files that are there.
+/// What it wrote before it failed is taken back by the run around it ([`PreparedSave::write`]).
 fn write_ufo(path: &Path, files: &BTreeMap<String, Vec<u8>>) -> Result<(usize, usize, UfoFiles)> {
     check_ufo_target(path)?;
-    // Without its metainfo.plist the folder would be refused by the next save. A UFO that was there keeps the new
-    // files: its index files may name them already.
+    // In memory, where no run around it takes anything back: without its metainfo.plist the folder would be refused by
+    // the next save. A UFO that was there keeps the new files: its index files may name them already.
     let new = !is_file(&path.join("metainfo.plist"));
     let mut created = Created::default();
     let written = write_ufo_files(path, files, &mut created);
@@ -2075,7 +2081,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A UFO that fails halfway leaves what was there before it, and nothing else.
+    /// A UFO that fails halfway leaves what was there before it, new or not, and nothing else.
     #[test]
     fn a_new_ufo_that_cannot_be_written_whole_is_taken_back() {
         let base = std::env::temp_dir().join(format!("glyphcraft-half-ufo-{}", std::process::id()));
@@ -2089,9 +2095,10 @@ mod tests {
         // No file system here takes a name this long; it comes after the other files and before the index files.
         let mut broken = whole.clone();
         broken.insert(format!("images/{}", "x".repeat(300)), b"new".to_vec());
+        let save = |ufo: &Path| crate::cmd::file_io::save_together(|| write_ufo(ufo, &broken)).map_err(|failed| assert!(failed.undone));
 
         for (name, stays) in [("new/deeper/one.ufo", "new"), ("empty.ufo", "empty.ufo/glyphs"), ("via/../two.ufo", "via")] {
-            assert!(write_ufo(&base.join(name), &broken).is_err(), "{name}");
+            assert!(save(&base.join(name)).is_err(), "{name}");
             assert!(!base.join(stays).exists(), "{name}: {stays} is still there");
             assert!(!base.join("two.ufo").exists());
         }
@@ -2102,9 +2109,12 @@ mod tests {
             assert_eq!((written, removed, left.len()), (4, 0, 0), "{name}: the next try works");
         }
 
-        assert!(write_ufo(&base.join("old.ufo"), &broken).is_err());
+        std::fs::create_dir_all(base.join("old.ufo/glyphs")).unwrap();
+        std::fs::write(base.join("old.ufo/glyphs/a.glif"), "old").unwrap();
+        assert!(save(&base.join("old.ufo")).is_err());
         assert_eq!(std::fs::read(base.join("old.ufo/metainfo.plist")).unwrap(), b"old");
-        assert!(base.join("old.ufo/glyphs/a.glif").is_file(), "a UFO that was there keeps the files");
+        assert_eq!(std::fs::read(base.join("old.ufo/glyphs/a.glif")).unwrap(), b"old");
+        assert!(!base.join("old.ufo/data").exists() && !base.join("old.ufo/glyphs/contents.plist").exists());
         std::fs::remove_dir_all(&base).unwrap();
     }
 

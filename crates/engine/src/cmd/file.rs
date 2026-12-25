@@ -616,24 +616,23 @@ fn write_document(
     let targets = save.targets(&path);
     let begun = not_of_others(&targets, &own);
     let version_note = keep_version(s, &path, written);
-    // The images first: a document written without them would name files that are not there.
+    // The images first: a document written without them would name files that are not there. All of it or nothing: the
+    // font info of a package says how its glyph files are read, so a part of a save beside older files is another font.
     let mut carried = io::Created::default();
     let mut ufos = save.ufos();
-    let (outcome, put) = match crate::image_carry::write(&writes, &mut carried) {
-        Ok(()) => glyphcraft_format::written::collect(|| save.write(&path)),
-        Err(e) => (Err(e), Default::default()),
-    };
+    let outcome = super::file_io::save_together(|| {
+        crate::image_carry::write(&writes, &mut carried)?;
+        save.write(&path)
+    });
     let mut saved = match outcome {
         Ok(saved) => saved,
-        Err(e) => {
-            // A package is written file by file: those in place may name the images.
-            if put.count == 0 {
-                carried.remove();
-            }
-            // A save that failed halfway may have written some of them: the next one asks before it
+        Err(failed) => {
+            carried.remove();
+            // Where not everything could be put back, some of the UFOs may be this save's: the next one asks before it
             // writes over them, as over the document's other files.
+            let stays = !failed.undone || glyphcraft_format::output::diverted(&path);
             let doc = s.doc_mut()?;
-            if doc.path.as_ref() == Some(&path) && !ufos.is_empty() {
+            if stays && doc.path.as_ref() == Some(&path) && !ufos.is_empty() {
                 // One it did not get to is not the document's when another program makes it.
                 let dir = path.parent().unwrap_or(std::path::Path::new("."));
                 ufos.retain(|name| {
@@ -644,7 +643,7 @@ fn write_document(
                 doc.set_ext(crate::WrittenUfos(ufos));
             }
             remember_files(doc, &begun, false);
-            return Err(e);
+            return Err(failed.error);
         }
     };
     saved.losses.extend(left_out);
@@ -1316,13 +1315,16 @@ fn export_ufo(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let begun = not_of_others(&targets, &kept);
     let mut created = crate::io::Created::default();
-    let folder = created.folder(&destination);
-    let mut exported = match folder.and_then(|()| crate::io::export_ufos(&named, &data, &masters, &destination, images)) {
+    let outcome = super::file_io::save_together(|| {
+        created.folder(&destination)?;
+        crate::io::export_ufos(&named, &data, &masters, &destination, images)
+    });
+    let mut exported = match outcome {
         Ok(exported) => exported,
-        Err(e) => {
+        Err(failed) => {
             created.remove();
             remember_files(s.doc_mut()?, &begun, true);
-            return Err(e);
+            return Err(failed.error);
         }
     };
     remember_files(s.doc_mut()?, &targets, true);
