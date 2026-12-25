@@ -104,6 +104,7 @@ mod glyph;
 mod glyph_alternate;
 mod glyph_info;
 mod glyph_menu;
+mod glyph_order;
 mod glyph_properties;
 mod glyph_search;
 pub mod glyph_selector;
@@ -154,7 +155,7 @@ mod language_list;
 mod layer;
 mod layer_copies;
 pub use drawing_layers::{DRAWING_GROUP, DRAWING_LAYER, drawing_group, is_drawing_layer};
-mod layers;
+pub(crate) mod layers;
 pub mod layers_menu;
 pub mod layers_rows;
 mod licences;
@@ -168,6 +169,7 @@ mod mark_places;
 mod mark_replace;
 mod master_refs;
 mod master_set;
+pub mod master_values;
 pub mod masters;
 mod match_causes;
 mod match_masters;
@@ -717,6 +719,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     shortcuts::specs,
     sharing::specs,
     glyph_info::specs,
+    glyph_order::specs,
     font_view::specs,
     font_view_rows::specs,
     new_document::specs,
@@ -738,6 +741,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     info_edit_row::specs,
     scale_upm::specs,
     masters::specs,
+    master_values::specs,
     metric_defs::specs,
     instances::specs,
     instance_names::specs,

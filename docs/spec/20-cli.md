@@ -2069,11 +2069,17 @@ the changes would alter takes only the name the file gives it. The window over
 them (`window.sourceDiff`) is M13.
 
 `document.takeFrom` takes glyphs and kerning pairs by name instead of by change: from a file (a
-compiled font too), from a version `file.listVersions` names, or from the document as it was last
-saved. One undo step, all or nothing. What it does beyond copying:
+compiled font too), from another open font (`sourceDocument`), from a version `file.listVersions` names, or
+from the document as it was last saved. One undo step, all or nothing. What it does beyond copying:
 
-- A glyph's parts that differ at a master or are missing come along (`parts`: false leaves them),
-  and the glyphs built from a taken one follow it, as after any command.
+- A glyph's parts that differ at a master or are missing come along (`parts`: false leaves them,
+  `"missing"` brings only those the document lacks), and the glyphs built from a taken one follow it, as after any command.
+- A glyph the document lacks brings from another font its smart poles, color layers and bitmaps, and its
+  intermediate and alternate layers where the axes go together; a warning names the glyphs that lost one.
+- From another font a component that is drawn from a layer of its glyph is drawn from what came of that layer, or
+  follows the layer it is on where it did not come. Component locations and interpolation curves are left out on an axis that does
+  not go together in the two fonts. A warning names the glyphs with either.
+- `onExisting`: `"keep"` leaves the glyphs the document has as they are and lists those named; the parts it has stay too.
 - From a version or the saved document, a glyph taken at every master brings its metrics keys and
   its other layers (intermediate, alternate, color), and the parts of those layers come along too.
 - Components that do not stand where automatic alignment would put them in the other font stay

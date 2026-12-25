@@ -16,13 +16,19 @@
 //! Each master is compared with its neighbour toward the default master
 //! (`audit.interpolationComparesNeighbours`): the masters' normalised locations form a minimum
 //! spanning tree, walked outward from the master at the default location. A glyph's intermediate
-//! layers are compared with the nearest master layer of the glyph.
+//! layers are compared with the nearest master layer of the glyph. A drawing that is left out between
+//! the masters ([`glyphcraft_model::sources`]) is not compared, unless a variable font setting starts from
+//! it: what followed it follows the next one toward the default master, or the nearest one when none is
+//! left there.
 
 use std::collections::VecDeque;
 
 use glyphcraft_geom::contour_match::{MAX_MATCHED_CONTOURS, Moments, Op, Stats, better_order, contour, outline_moments};
 use glyphcraft_geom::{BezPath, Point, Vec2};
+use glyphcraft_interp::sources::{has_inactive, setting_starts};
+use glyphcraft_model::alternates::{normal_layer, partner};
 use glyphcraft_model::node_width::path_stroke;
+use glyphcraft_model::sources::is_left_out;
 use glyphcraft_model::{Font, Glyph, Layer, NodeKind, Path, Shape, axes};
 
 use crate::services::{CompatIssue, CompatKind, CompatibilityReport, MAX_COMPAT_ISSUES};
@@ -63,10 +69,12 @@ const OTHER_START: f64 = 0.5;
 // Where the masters sit and which pairs are compared
 
 /// Design locations normalised around the origin master: per axis the origin's value is 0, the
-/// smallest master value -1 and the largest 1.
+/// smallest master value -1 and the largest 1. With them goes which drawings are compared at all.
 struct Space {
     /// Per axis: minimum, default, maximum (design coordinates) and whether the axis is discrete.
     axes: Vec<(f64, f64, f64, bool)>,
+    /// The ids of the masters that a variable font setting starts from; none while no layer is marked as left out.
+    starts: Vec<String>,
 }
 
 impl Space {
@@ -84,7 +92,20 @@ impl Space {
                 (lo.min(def), def, hi.max(def), discrete)
             })
             .collect();
-        Self { axes }
+        let starts = if has_inactive(font) { setting_starts(font) } else { Vec::new() };
+        Self { axes, starts }
+    }
+
+    /// Whether `layer` of `glyph` has no part in any calculation between the masters: it is left out in the font, and no
+    /// variable font starts from it, which would use it whatever its mark says.
+    fn leaves_out(&self, font: &Font, glyph: &Glyph, layer: &Layer) -> bool {
+        let starts = || self.starts.contains(&layer.master) && normal_layer(glyph, &layer.master).is_some_and(|main| main.id == layer.id);
+        is_left_out(font, glyph, layer) && !starts()
+    }
+
+    /// Whether `glyph` has a drawing at `master` that takes part in the calculation between the masters.
+    fn is_drawn_at(&self, font: &Font, glyph: &Glyph, master: &str) -> bool {
+        normal_layer(glyph, master).is_some_and(|layer| !self.leaves_out(font, glyph, layer))
     }
 
     fn normalise(&self, value: impl Fn(usize) -> f64) -> Vec<f64> {
@@ -270,9 +291,16 @@ fn participants<'a>(font: &'a Font, glyph: &'a Glyph, tree: &Tree, space: &Space
     let masters = font.masters.as_slice();
     let mut parts: Vec<Part<'a>> = Vec::new();
     let mut part_of: Vec<Option<usize>> = vec![None; masters.len()];
+    let mut left_out = false;
     for &m in &tree.order {
         let Some(master) = masters.get(m) else { continue };
-        let Some(layer) = glyph.layer(&master.id) else { continue };
+        let Some(own) = glyph.layer(&master.id) else { continue };
+        // Of a master layer with a range and the one with its normal drawing, one can be left out.
+        let Some(layer) = std::iter::once(own).chain(partner(glyph, &master.id)).find(|l| !space.leaves_out(font, glyph, l)) else {
+            left_out = true;
+            continue;
+        };
+        let norm = tree.norm.get(m).cloned().unwrap_or_default();
         let mut up = tree.parent.get(m).copied().flatten();
         let mut parent = None;
         for _ in 0..masters.len() {
@@ -283,13 +311,17 @@ fn participants<'a>(font: &'a Font, glyph: &'a Glyph, tree: &Tree, space: &Space
             }
             up = tree.parent.get(i).copied().flatten();
         }
+        if parent.is_none() && left_out {
+            let beside = parts.iter().enumerate().filter(|(_, p)| space.same_discrete(&p.norm, &norm));
+            parent = beside.min_by(|(_, a), (_, b)| dist2(&a.norm, &norm).total_cmp(&dist2(&b.norm, &norm))).map(|(i, _)| i);
+        }
         if let Some(slot) = part_of.get_mut(m) {
             *slot = Some(parts.len());
         }
-        parts.push(Part { layer, parent, norm: tree.norm.get(m).cloned().unwrap_or_default() });
+        parts.push(Part { layer, parent, norm });
     }
     let master_parts = parts.len();
-    for layer in glyph.layers.iter().filter(|l| is_intermediate(l)).take(MAX_INTERMEDIATE_LAYERS) {
+    for layer in glyph.layers.iter().filter(|l| is_intermediate(l) && !space.leaves_out(font, glyph, l)).take(MAX_INTERMEDIATE_LAYERS) {
         let own = masters.iter().find(|m| m.id == layer.master);
         let coords = &layer.info.attrs.coordinates;
         let norm = space.normalise(|i| {
@@ -373,7 +405,7 @@ pub fn structural_report(font: &Font) -> CompatibilityReport {
     for glyph in font.glyphs.as_arcs() {
         let parts = participants(font, glyph, &tree, &space);
         let mut issues = Vec::new();
-        let present = font.masters.iter().filter(|m| glyph.layer(&m.id).is_some()).count();
+        let present = font.masters.iter().filter(|m| space.is_drawn_at(font, glyph, &m.id)).count();
         if present >= 2 {
             for m in font.masters.iter().filter(|m| glyph.layer(&m.id).is_none()) {
                 issues.push(issue(
@@ -631,11 +663,12 @@ pub(crate) fn masters_share_location(ctx: &SourceCtx<'_>, _: &Params<'_>, sink: 
             }
         }
     }
+    let space = Space::new(font);
     for glyph in font.glyphs.as_arcs() {
         let layers: Vec<(&Layer, Vec<f64>)> = glyph
             .layers
             .iter()
-            .filter(|l| is_intermediate(l))
+            .filter(|l| is_intermediate(l) && !space.leaves_out(font, glyph, l))
             .take(MAX_INTERMEDIATE_LAYERS)
             .map(|l| {
                 let own = masters.iter().find(|m| m.id == l.master);
@@ -650,7 +683,7 @@ pub(crate) fn masters_share_location(ctx: &SourceCtx<'_>, _: &Params<'_>, sink: 
             let twin = masters
                 .iter()
                 .zip(&locations)
-                .find(|(m, l)| glyph.layer(&m.id).is_some() && same(l, loc))
+                .find(|(m, l)| space.is_drawn_at(font, glyph, &m.id) && same(l, loc))
                 .map(|(m, _)| (m.id.clone(), m.name.clone()))
                 .or_else(|| layers.iter().take(k).find(|(_, l)| same(l, loc)).map(|(o, _)| (o.id.clone(), label(font, o))));
             if let Some((id, name)) = twin {

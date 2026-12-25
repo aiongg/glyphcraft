@@ -11,7 +11,7 @@ use glyphcraft_interp::sources::is_inactive;
 use glyphcraft_interp::{Designspace, GlyphSources};
 use glyphcraft_model::fc_keys::LINKED_SOURCE;
 use glyphcraft_model::plist::{Array, Dict, Str, Value as Plist};
-use glyphcraft_model::{Axis, AxisRule, Component, Font, Instance, Layer, Master, MetricValue, Param, PerAxis, Shape, fc_keys};
+use glyphcraft_model::{AlignmentZone, Axis, AxisRule, Component, Font, Instance, Layer, Master, MetricValue, Param, PerAxis, Shape, fc_keys};
 use glyphcraft_testkit::temp_dir;
 use serde_json::{Value, json};
 
@@ -764,4 +764,33 @@ fn list_gives_the_colours_each_master_is_displayed_in() {
         })
     );
     assert_eq!(r["masters"][0]["colors"]["color"], Value::Null, "the other master sets none");
+}
+
+#[test]
+fn a_master_gets_the_values_of_another_one_and_nothing_else() {
+    let mut s = two_masters();
+    s.edit("values", |font| {
+        Arc::make_mut(&mut font.masters)[0].zones = vec![AlignmentZone { pos: 300.0, size: 12.0 }];
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "font.stems.add", json!({"name": "Main", "orientation": "vertical", "values": {"m01": 80, "m02": 140}}));
+    let (regular, bold) = (font(&s).masters[0].clone(), font(&s).masters[1].clone());
+
+    let copied = run(&mut s, "font.master.copyValues", json!({"from": "Regular", "masters": ["Bold"], "values": ["zones", "heights"]}));
+    assert_eq!(copied, json!({"from": "m01", "masters": ["m02"], "values": ["heights", "zones"]}));
+    let now = &font(&s).masters[1];
+    assert_eq!((&now.metric_values, &now.zones), (&regular.metric_values, &regular.zones));
+    assert_eq!((&now.stem_values, &now.location, &now.name), (&bold.stem_values, &bold.location, &bold.name));
+
+    run(&mut s, "font.master.copyValues", json!({"from": "Regular", "masters": ["Bold"]}));
+    assert_eq!(font(&s).masters[1].stem_values, regular.stem_values);
+    // The same again is no change and no step.
+    assert_eq!(run(&mut s, "font.master.copyValues", json!({"from": "Regular", "masters": ["Bold"]}))["values"], json!([]));
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(font(&s).masters[1], bold);
+
+    refused(&mut s, "font.master.copyValues", json!({"from": "Bold", "masters": ["Regular", "Bold"]}), "come from");
+    refused(&mut s, "font.master.copyValues", json!({"from": "Bold", "masters": ["Regular"], "values": ["widths"]}), "widths");
 }

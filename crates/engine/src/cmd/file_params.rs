@@ -144,6 +144,7 @@ mod tests {
         ("compareFamily.report", &["documents"], "open documents only; no file is opened"),
         ("project.*", &["project"], "an open project's id, path or title; no file is opened"),
         ("document.activate", &["path"], "an open document's path; no file is opened"),
+        ("document.takeFrom", &["sourceDocument"], "an open document's title, path or reference; no file is opened"),
         ("file.exportWithProfiles", &["fonts"], "open documents' titles, paths or references; no file is opened"),
         ("file.exportSettings", &["document"], "an open document's title, path or reference; no file is opened"),
         ("file.reviewExternalChanges", &["font"], "an open document, whose own file is read again"),
