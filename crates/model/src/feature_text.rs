@@ -54,6 +54,10 @@ pub fn label_record(l: &Localized) -> Option<String> {
     Some(format!("  name 3 1 0x{id:X} \"{}\";", escape(&l.value)))
 }
 
+/// Most words and marks of a feature's code that are read for its name. A name stands first in a feature, and panels look
+/// for it as they are drawn.
+const NAME_PIECES: usize = 1_000;
+
 /// The name a stylistic set or a character variant gives itself in its own code: `featureNames { … };`, or the
 /// `FeatUILabelNameID { … };` of `cvParameters`. Of the names for Windows the English one, else the first. A name in an
 /// included file is not seen.
@@ -63,10 +67,13 @@ pub fn written_name(code: &str) -> Option<String> {
         return None;
     }
     let mut chars = code.chars().peekable();
-    let mut tokens = std::iter::from_fn(move || token(&mut chars));
+    let mut tokens = std::iter::from_fn(move || token(&mut chars)).take(NAME_PIECES);
     while let Some(found) = tokens.next() {
-        if matches!(&found, Token::Word(w) if w == "featureNames" || w == "FeatUILabelNameID") && tokens.next() == Some(Token::Open) {
-            return chosen(tokens);
+        if matches!(&found, Token::Word(w) if w == "featureNames" || w == "FeatUILabelNameID")
+            && tokens.next() == Some(Token::Open)
+            && let Some(name) = chosen(&mut tokens)
+        {
+            return Some(name);
         }
     }
     None
@@ -240,7 +247,7 @@ pub fn write(f: &Features) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::written_name;
+    use super::{NAME_PIECES, written_name};
 
     #[test]
     fn a_name_written_in_the_code_is_read() {
@@ -256,9 +263,12 @@ mod tests {
             ("featureNames { name \"\"; };", None),
             ("featureNames { name \"Cut off", None),
             ("featureNames", None),
+            ("featureNames { name 1 0 0 \"Mac only\"; };\nfeatureNames { name \"Second\"; };", Some("Second")),
         ];
         for (code, name) in cases {
             assert_eq!(written_name(code).as_deref(), name, "{code}");
         }
+        let late = "sub a by b;\n".repeat(NAME_PIECES) + "featureNames { name \"Late\"; };";
+        assert_eq!(written_name(&late), None);
     }
 }
