@@ -661,3 +661,62 @@ fn made_up_fonts_stay_in_step_3() {
 fn made_up_fonts_stay_in_step_4() {
     search(3);
 }
+
+/// The nodes and components of a layer, whatever their order and the node a closed path begins with, and its anchors.
+fn drawing(layer: &Layer) -> Vec<String> {
+    let mut out: Vec<String> = layer.anchors.iter().map(|a| format!("{} {} {}", a.name, a.x, a.y)).collect();
+    out.extend(layer.shapes.iter().map(|shape| match shape {
+        Shape::Path(path) => {
+            let nodes: Vec<String> = path.nodes.iter().map(|n| format!("{} {} {:?}", n.x, n.y, n.kind)).collect();
+            let from = |at: usize| nodes[at..].iter().chain(&nodes[..at]).map(String::as_str).collect::<Vec<_>>().join(", ");
+            (0..if path.closed { nodes.len() } else { 1 }).map(from).min().unwrap_or_default()
+        }
+        Shape::Component(c) => format!("{} {:?}", c.glyph, c.transform),
+        other => json!(other).to_string(),
+    }));
+    out.sort_unstable();
+    out
+}
+
+/// What was cut from every master and is pasted in any one of them is in each as it was.
+#[test]
+fn made_up_fonts_get_back_what_was_cut() {
+    let blanks = [made_up::blank(2), made_up::blank(3), made_up::blank(3)];
+    let first = number("GLYPHCRAFT_SYNC_SEED").or(number("GLYPHCRAFT_SYNC_FIRST")).unwrap_or(1);
+    let count = number("GLYPHCRAFT_SYNC_SEED").map_or(number("GLYPHCRAFT_SYNC_CASES").unwrap_or(CASES) * 4, |_| 1);
+    let mut worked = 0;
+    for seed in first..first + count {
+        let mut rng = Rng(seed);
+        let blank = rng.pick(&blanks).unwrap();
+        let (font, glyphs) = made_up::font(&mut rng, &blank);
+        let name = &glyphs[0];
+        let before = font.glyph(name).unwrap().clone();
+        let plain = |layer: &Layer| layer.info.hints.is_empty() && !layer.shapes.iter().any(locked);
+        let hands: Vec<&Layer> = before.layers.iter().filter(|layer| layer.is_source_layer() && !layer.shapes.is_empty()).collect();
+        let Some(hand) = rng.pick(&hands).filter(|_| !before.info.locked && before.layers.iter().all(plain)) else { continue };
+        let shapes: Vec<usize> = (0..hand.shapes.len()).filter(|_| rng.one_in(2)).collect();
+        if shapes.is_empty() {
+            continue;
+        }
+        let mut s = Session::with_document();
+        put_font(&mut s, &Arc::new(font.clone())).unwrap();
+        let mut run = |id: &str, params: Value| {
+            s.execute("command.batch", &json!({"steps": [{"command": id, "params": params}], "everyMaster": true})).map(|reply| {
+                let now = s.font().unwrap().glyph(name).unwrap().clone();
+                (reply, now)
+            })
+        };
+        let (cut, less) = run("edit.cut", json!({"glyph": name, "layer": hand.id, "shapes": shapes})).unwrap();
+        let mut places = vec![json!(hand.id)];
+        places.extend(cut["matched"].as_array().unwrap().iter().map(|entry| entry["layer"].clone()));
+        let place = rng.pick(&places).unwrap();
+        let (paste, after) = run("edit.paste", json!({"glyph": name, "layer": place, "json": cut["results"][0]["json"]})).unwrap();
+        for ((was, less), now) in before.layers.iter().zip(&less.layers).zip(&after.layers) {
+            let said = format!("seed {seed}, {name}, {shapes:?} of {}, pasted in {place}: {}\n{cut}\n{paste}", hand.id, was.id);
+            assert_eq!(less.shapes.len() < was.shapes.len(), places.contains(&json!(was.id)), "{said}");
+            assert_eq!(drawing(now), drawing(was), "{said}");
+        }
+        worked += 1;
+    }
+    assert!(worked > 0);
+}
