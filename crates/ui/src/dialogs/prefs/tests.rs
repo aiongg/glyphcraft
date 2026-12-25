@@ -25,7 +25,7 @@ use crate::canvas::tokens::{HEIGHT_OPACITY, Tokens, color_id};
 use crate::dialogs::settings_rows::set;
 use crate::places::kit;
 use crate::places::kit::panel::Turn;
-use crate::places::testing::{element, key, press, rect, started, type_into, window, written};
+use crate::places::testing::{element, go, key, press, rect, started, type_into, window, written};
 use crate::places::tokens::{DARK, LIGHT, Look, part};
 use crate::testing::TestApp;
 
@@ -104,6 +104,8 @@ fn changes(t: &TestApp) -> Vec<(Item, Value)> {
         (Item::TextSize, json!("large")),
         (Item::ControlSpacing, json!("comfortable")),
         (Item::Motion, json!("reduced")),
+        (Item::LabelName(0), json!("To do")),
+        (Item::LabelName(4), json!("Ask Anna")),
         (Item::AppliesTo, json!(true)),
         (Item::NodeSize, json!("large")),
         (Item::Guides, json!(40)),
@@ -472,6 +474,42 @@ fn escape_in_a_field_leaves_the_field_first() {
     key(&mut t, "Escape", json!({}));
     assert!(t.app.view.settings.open, "a number");
     assert_eq!(*t.app.session.settings().stored(), stored, "what was typed goes");
+}
+
+/// A name typed for a label is the program's and shows wherever the window names the label, at once; an empty one, and Cancel,
+/// bring the usual name back. Two labels can have one name.
+#[test]
+fn a_label_has_the_name_one_gives_it() {
+    let mut t = opened(Page::Appearance);
+    let entered = |t: &mut TestApp, field: &str, text: &str| {
+        let area = page_area(t);
+        let at = controls(t, field, area).pop().unwrap();
+        t.ok("ui.click", json!({"x": at.x, "y": at.y}));
+        t.frames(3);
+        key(t, "a", json!({"cmd": true}));
+        key(t, "Backspace", json!({}));
+        if !text.is_empty() {
+            t.ok("ui.text", json!({"text": text}));
+        }
+        key(t, "Return", json!({}));
+        t.frames(4);
+    };
+    let called = |t: &TestApp| [0, 1, 4].map(|nth| t.app.labels.label(nth).to_string());
+    entered(&mut t, "To check", " To do ");
+    entered(&mut t, "Purple", "To do");
+    assert_eq!(called(&t), ["To do", "To redraw", "To do"]);
+    entered(&mut t, "Purple", "");
+    assert_eq!(called(&t), ["To do", "To redraw", "Purple"]);
+    assert_eq!(state(&t).settings.stored().get("appearance.labelName.purple"), None);
+
+    press(&mut t, "OK");
+    go(&mut t, json!({"place": "glyphs", "glyph": "n"}));
+    let named = |t: &mut TestApp, name: &str| controls(t, name, Rect::EVERYTHING).len();
+    assert!(named(&mut t, "To do") > 0 && named(&mut t, "To check") == 0, "the list at the left of Glyphs");
+    settings(&mut t, json!({"section": "appearance"}));
+    entered(&mut t, "To check", "Later");
+    press(&mut t, "Cancel");
+    assert_eq!(called(&t)[0], "To do");
 }
 
 /// A value shows as it is stored: a size in the unit that fits it, a number with its decimals, and the lines nodes can be

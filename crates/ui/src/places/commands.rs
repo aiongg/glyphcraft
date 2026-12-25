@@ -3,12 +3,13 @@
 use craft::ui::runtime::commands::CommandRef;
 use craft_ext::ui::list::{EditCommand, deliver};
 use egui::Context;
+use glyphcraft_engine::file_access;
 use glyphcraft_window::State;
 use serde_json::Value;
 
 use super::edit::layers::{Peek, differs_from_saved};
 use super::edit::ligature;
-use super::frame::{self, Places, arrange};
+use super::frame::{self, Places, arrange, work};
 use super::proof::{templates, text_file};
 use super::{moved, used};
 use crate::app::GlyphCraftApp;
@@ -45,7 +46,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Go to Place",
         menu: &[],
         shortcut: None,
-        params: "{place: start | glyphs | edit | marks | features | weights | proof | release, glyph?: name, master?: id (goes to the place it is drawn at; weights: brings Masters to the front with it selected, and beside an Edit it is linked to no line moves), fit?: bool (edit: false leaves the zoom as it is, where the glyph is otherwise shown large), line?: new (edit: the glyph, or the caret, in a new line), side?: left | right (edit), weight?: index in the row of masters and instances, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (edit), pair?: [name, name] (edit), spot?: name of an anchor (marks), tool?: id of a tool (edit; the places draw, space and kern of older versions open edit with the tool select, space or kern, and change and compare open it with the panel Batch Edit or Compare), view?: masters | styles | axes | letter | word (weights), color?: shape | layers (edit: the color of the selected shapes, the list of color layers), rows?: {layer: id, shapes: [index]} (edit: the paths and components whose rows are lit in the panel Layers, once that drawing shows), checks?: font | files (edit: what the panel Checks is about), transform?: panel | batch (edit: the panel Transform shows its first tab, or Batch Edit gets a step that scales unless one scales, slants or moves; opens no panel), batch?: bool (edit, in the first place: the view of Batch Edit opens once its panel shows, where its recipe does something), step?: {kind: shape | accent | replace | space, part: name (shape: a corner glyph or a cap; accent: a mark; replace: the new part, which may be left open), from?: name (replace: the part it takes the place of), height?: baseline | xHeight | capHeight | ascender | descender, side?: left | right | both, source?: name of the glyph the shape comes from (all three with shape), way?: optical | tight | fixed, a?: units added to each sidebearing (optical), white?: units beside a straight side where the master has none of n, o, v, H, O and V (optical), b?: percent of the em (fixed), like?: [names] of glyphs the others are spaced like beside n, o, v, H, O and V (all five with space)} (place change, in the first place: Batch Edit shows this step alone, for all glyphs in every master, or with space in the master in use and, where several glyphs are selected in Glyphs and the one in Edit is among them, for those; and one's own recipe comes back when the panel closes), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), with?: saved | id of a version, or path?: a font file (edit: the panel Compare sets the font against it), add?: true | languages | sets | font (glyphs: opens Add Glyphs there; with font it takes glyphs from the file at path, where one is given), path?: a text file in UTF-8 or UTF-16 of at most 1 MB (proof: the page shows its text), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), groups?: name of a glyph (edit, with the tool kern: the kerning groups large, at that glyph), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
+        params: "{place: start | glyphs | edit | marks | features | weights | proof | release, glyph?: name, master?: id (goes to the place it is drawn at; weights: brings Masters to the front with it selected, and beside an Edit it is linked to no line moves), fit?: bool (edit: false leaves the zoom as it is, where the glyph is otherwise shown large), line?: new (edit: the glyph, or the caret, in a new line), side?: left | right (edit), weight?: index in the row of masters and instances, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (edit), pair?: [name, name] (edit), spot?: name of an anchor (marks), tool?: id of a tool (edit; the places draw, space and kern of older versions open edit with the tool select, space or kern, and change and compare open it with the panel Batch Edit or Compare), view?: masters | styles | axes | letter | word (weights), color?: shape | layers (edit: the color of the selected shapes, the list of color layers), rows?: {layer: id, shapes: [index]} (edit: the paths and components whose rows are lit in the panel Layers, once that drawing shows), checks?: font | files (edit: what the panel Checks is about), transform?: panel | batch (edit: the panel Transform shows its first tab, or Batch Edit gets a step that scales unless one scales, slants or moves; opens no panel), batch?: bool (edit, in the first place: the view of Batch Edit opens once its panel shows, where its recipe does something), step?: {kind: shape | accent | replace | space, part: name (shape: a corner glyph or a cap; accent: a mark; replace: the new part, which may be left open), from?: name (replace: the part it takes the place of), height?: baseline | xHeight | capHeight | ascender | descender, side?: left | right | both, source?: name of the glyph the shape comes from (all three with shape), way?: optical | tight | fixed, a?: units added to each sidebearing (optical), white?: units beside a straight side where the master has none of n, o, v, H, O and V (optical), b?: percent of the em (fixed), like?: [names] of glyphs the others are spaced like beside n, o, v, H, O and V (all five with space)} (place change, in the first place: Batch Edit shows this step alone, for all glyphs in every master, or with space in the master in use and, where several glyphs are selected in Glyphs and the one in Edit is among them, for those; and one's own recipe comes back when the panel closes), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), with?: saved | id of a version, or path?: a font file (edit: the panel Compare sets the font against it), add?: true | languages | sets | font (glyphs: opens Add Glyphs there; with font it takes glyphs from the file at path, where one is given), path?: a text file in UTF-8 or UTF-16 of at most 1 MB (proof: the page shows its text once it was read, and the window says it when it cannot be), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), groups?: name of a glyph (edit, with the tool kern: the kerning groups large, at that glyph), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
     },
     UiCommand {
         id: "places.arrange",
@@ -232,6 +233,10 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             } else if let Some(p) = p.as_object_mut() {
                 p.remove("step");
             }
+            // It comes by `places.proofTemplate` alone, which looks at the file it names.
+            if let Some(p) = p.as_object_mut() {
+                p.remove("template");
+            }
             let p = &p;
             with(app, |places, app| {
                 places.read(app);
@@ -245,7 +250,8 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
                     return Err("the font has no such glyph".to_string());
                 }
                 if let Some(path) = string(p, "path")?.filter(|_| place == super::proof::DEF.id) {
-                    text_file::read(&text_file::path(path)?)?;
+                    // What stands in it is told once it was read, as with a font to compare with.
+                    text_file::path(path)?;
                 }
                 if let Some(step) = p.get("step") {
                     if second {
@@ -695,7 +701,10 @@ fn kept_workspaces(places: &mut Places, p: &Value) -> Result<Option<arrange::Arr
     }
     let window = match string(p, "name")? {
         Some(name) => Some(places.setups.find(name).ok_or("there is no workspace with this name")?),
-        None => p.get("window").map(arrange::Arrangement::read),
+        None => p.get("window").map(arrange::Arrangement::read).map(|window| {
+            let file = |second: bool| Some(places.slot(second)?.made.get(super::proof::DEF.id)?.save().get("file")?.clone());
+            work::without_outside(window, [false, true].map(file))
+        }),
     };
     if let Some(name) = string(p, "saveAs")? {
         let given = window.clone().map_or_else(|| places.arrangement(), arrange::Arrangement::without_work);
@@ -719,11 +728,15 @@ fn proof_template(places: &mut Places, app: &mut GlyphCraftApp, p: &Value) -> Re
         return Err("there is no place beside the first".into());
     }
     let mut kept = templates::read(&places.kept_work(templates::PART));
-    match (string(p, templates::TAKE)?, string(p, templates::KEEP)?, string(p, templates::DELETE)?) {
+    let name = |key: &str| string(p, key).map(|name| name.map(str::trim));
+    match (name(templates::TAKE)?, name(templates::KEEP)?, name(templates::DELETE)?) {
         (Some(name), None, None) => {
             let template = kept.remove(name).ok_or(NONE)?;
             if places.doc.is_none() {
                 return Err("no font is open".into());
+            }
+            if templates::file(&template).is_some_and(|file| file_access::check_read(file).is_err()) {
+                return Err("the text file of this template lies outside the folders this request may read".into());
             }
             places.go(app, second, place, &serde_json::json!({ "template": template }));
         }

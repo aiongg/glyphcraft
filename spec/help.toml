@@ -555,6 +555,7 @@
 "glyph.addTag" = "Adds tags to glyphs and keeps the tags they have."
 "glyph.removeTag" = "Removes one tag from the chosen glyphs."
 "glyph.setSortName" = "Sets the key that decides where glyphs fall in the default order, or restores the usual key."
+"glyph.reorder" = "Moves glyphs to another place in the order of the font and its exported files."
 "glyph.setNote" = "Replaces or clears the note on glyphs."
 "font.renameGlyphs" = "Renames glyphs in a font file on disk, either compiled or source, using lists of old and new names or names based on code points."
 "font.reorderGlyphs" = "Puts the glyphs of a font file on disk, either compiled or source, into a new order."

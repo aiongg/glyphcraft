@@ -1,28 +1,33 @@
-//! A text from a file (From File… in the list of the texts). The window keeps the path and reads the file again when it
-//! opens, and whenever one picks the file in the list.
+//! A text from a file (From File… in the list of the texts). The side of the window keeps the path and reads the file
+//! again when the window opens, and whenever one picks the file in the list.
 
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use glyphcraft_engine::file_access;
+use glyphcraft_engine::file_access::{self, Scope};
 use serde_json::{Value, json};
 
 use super::page::MAX_BLOCKS;
 use super::texts::MAX_TEXT;
+use crate::places::PlaceCx;
 use crate::places::compare::DISK;
+use crate::places::frame::work;
+use crate::places::release::work::Running;
 
 /// The endings of the files the window of the system offers.
 pub const ENDINGS: [&str; 3] = ["txt", "text", "md"];
-/// The most bytes of a file, and of its path.
+/// The most bytes of a file, and of its path as it is kept: the state of a place has room for 8 KB.
 const MAX_FILE: usize = 1 << 20;
 const MAX_PATH: usize = 4_096;
 
-/// What there is to say about the file that was read.
+/// What came of reading a file.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum News {
-    /// Only its beginning shows.
-    Long,
-    /// The file of this name cannot be read.
+pub enum Landed {
+    /// Its text is there. `picked`: it is the file one just chose. Without `whole` only the beginning shows.
+    There { picked: bool, whole: bool },
+    /// The file one just chose cannot be taken, for this reason: what was there stays.
+    Refused(String),
+    /// The file of this name, whose text was to show again, cannot be read any more.
     Lost(String),
 }
 
@@ -34,37 +39,109 @@ pub struct Contents {
     pub whole: bool,
 }
 
-/// The file one chose last.
+/// A file to be read.
+#[derive(Clone, Debug)]
+struct Due {
+    path: PathBuf,
+    /// The scope of whoever chose it.
+    scope: Scope,
+    /// It takes the place of the file that is there, once its text is.
+    picked: bool,
+}
+
+/// The file one chose last. It is read beside the window's work, for whoever chose it.
 #[derive(Default)]
 pub struct TextFile {
     path: Option<PathBuf>,
-    /// Its text as it was read; `None` before that.
+    scope: Scope,
+    /// Its text as it was read last.
     read: Option<Contents>,
-    news: Option<News>,
+    due: Option<Due>,
+    job: Option<(Due, Running<Result<Contents, String>>)>,
 }
 
 impl TextFile {
+    /// Somebody chose the file at `path`.
     pub fn choose(&mut self, path: PathBuf) {
+        self.job = None;
+        self.due = Some(Due { path, scope: file_access::scope(), picked: true });
+    }
+
+    /// Takes the file at `path` from what is kept. It is the person's, whoever has it shown, but a request that may read it
+    /// itself does.
+    pub fn keep(&mut self, path: PathBuf) {
+        let own = file_access::current().is_some() && file_access::check_read(&path).is_ok();
+        self.scope = if own { file_access::scope() } else { Scope::PERSON };
         (self.path, self.read) = (Some(path), None);
+        self.again();
     }
 
-    /// The file is to be read again.
+    /// The file is to be read again; until then its text stays.
     pub fn again(&mut self) {
-        self.read = None;
+        self.job = None;
+        self.due = self.path.clone().map(|path| Due { path, scope: self.scope.clone(), picked: false });
     }
 
-    /// Reads the file, unless that was done. Whether its text is there.
-    pub fn read_once(&mut self) -> bool {
-        if self.read.is_none()
-            && let Some(path) = &self.path
-        {
-            self.read = read(path).ok();
-            self.news = match &self.read {
-                Some(contents) => (!contents.whole).then_some(News::Long),
-                None => self.name().map(News::Lost),
-            };
+    /// Another text was chosen since: a file that is still being read does not take its place.
+    pub fn let_go(&mut self) {
+        let picked = |due: &Due| due.picked;
+        if self.due.as_ref().or(self.job.as_ref().map(|(due, _)| due)).is_some_and(picked) {
+            self.stay();
         }
-        self.read.is_some()
+    }
+
+    /// The file of before stays, and is read if that was not done.
+    fn stay(&mut self) {
+        (self.due, self.job) = (None, None);
+        if self.read.is_none() {
+            self.again();
+        }
+    }
+
+    /// Reads the file at `path` until what is given back is called with its text.
+    #[cfg(test)]
+    pub fn choose_slowly(&mut self, path: &str) -> impl FnOnce(Result<Contents, String>) + use<> {
+        let (running, land) = Running::held();
+        self.job = Some((Due { path: path.into(), scope: Scope::PERSON, picked: true }, running));
+        land
+    }
+
+    /// Goes on with the reading; `shows`: the page is to have the text of the file. A file of the person's waits while a
+    /// request confined to folders acted last: it is read once the person did something.
+    pub fn step(&mut self, shows: bool, cx: &mut PlaceCx<'_>) -> Option<Landed> {
+        if let Some((due, running)) = self.job.take() {
+            let Some(out) = running.take() else {
+                self.job = Some((due, running));
+                return None;
+            };
+            return Some(self.land(due, out.and_then(|read| read)));
+        }
+        let due = self.due.take_if(|due| (shows || due.picked) && (due.scope.is_request() || file_access::current().is_none()))?;
+        let path = due.path.clone();
+        match due.scope.run(|| Running::start(cx, "read text", move |_, _| read(&path))) {
+            Some(running) => self.job = Some((due, running)),
+            None => self.due = Some(due),
+        }
+        None
+    }
+
+    fn land(&mut self, due: Due, out: Result<Contents, String>) -> Landed {
+        let picked = due.picked;
+        match out {
+            Ok(contents) => {
+                let whole = contents.whole;
+                (self.path, self.scope, self.read) = (Some(due.path), due.scope, Some(contents));
+                Landed::There { picked, whole }
+            }
+            Err(why) if picked => {
+                self.stay();
+                Landed::Refused(why)
+            }
+            Err(_) => {
+                self.read = None;
+                Landed::Lost(name(&due.path))
+            }
+        }
     }
 
     pub fn text(&self) -> Option<&str> {
@@ -72,13 +149,7 @@ impl TextFile {
     }
 
     pub fn name(&self) -> Option<String> {
-        let path = self.path.as_ref()?;
-        Some(path.file_name().map_or_else(|| path.to_string_lossy(), |name| name.to_string_lossy()).into_owned())
-    }
-
-    /// What there is to say, once.
-    pub fn news(&mut self) -> Option<News> {
-        self.news.take()
+        self.path.as_deref().map(name)
     }
 
     /// The path, as this computer keeps it.
@@ -87,13 +158,17 @@ impl TextFile {
     }
 }
 
+fn name(path: &Path) -> String {
+    path.file_name().map_or_else(|| path.to_string_lossy(), |name| name.to_string_lossy()).into_owned()
+}
+
 /// `text` as the path of a file.
 pub fn path(text: &str) -> Result<PathBuf, String> {
     if !DISK {
         return Err("there are no files to open here".into());
     }
     let path = PathBuf::from(text);
-    if text.len() > MAX_PATH || !path.is_absolute() {
+    if work::written(text) > MAX_PATH || !path.is_absolute() {
         return Err(format!("`path` must be the whole path of a file, at most {MAX_PATH} bytes long"));
     }
     Ok(path)
@@ -102,7 +177,7 @@ pub fn path(text: &str) -> Result<PathBuf, String> {
 /// The text of the file at `path`, as far as a page takes it.
 pub fn read(path: &Path) -> Result<Contents, String> {
     file_access::check_read(path)?;
-    let bad = |why: &str| format!("{}: {why}", path.display());
+    let bad = |why: &str| format!("{}: {why}", name(path));
     // Reading a pipe would wait for whoever writes into it.
     if path.exists() && !path.is_file() {
         return Err(bad("this is not a file"));

@@ -29,7 +29,8 @@ use craft::ui::text::{NumberField, TextField};
 use egui::Ui;
 use glyphcraft_engine::extension_index::SOURCES_SETTING;
 use glyphcraft_engine::settings::{
-    COLOR_PREFIX, GUIDE_OPACITY, GUIDE_OPACITY_KINDS, Kind, MAX_TEXT_BYTES, POWER_GUIDE_KINDS, SCREEN, SETTINGS, ScreenDef, UserSettings, setting,
+    COLOR_PREFIX, GUIDE_OPACITY, GUIDE_OPACITY_KINDS, Kind, MAX_NAME_CHARS, MAX_TEXT_BYTES, POWER_GUIDE_KINDS, SCREEN, SETTINGS, ScreenDef,
+    UserSettings, setting,
 };
 use serde_json::{Value, json};
 
@@ -177,10 +178,11 @@ fn row(ui: &mut Ui, def: &'static ScreenDef, value: &Value, sent: &mut Vec<Msg>,
         }
         Kind::Text if def.id == tongue::SETTING => language(ui, def, value.as_str().unwrap_or(tongue::SYSTEM), sent, words, t),
         Kind::Text if def.id == POWER_GUIDE_KINDS => lines(ui, def, value.as_str().unwrap_or_default(), sent, words, t),
-        Kind::Text => {
+        Kind::Text | Kind::Name => {
+            let limit = if kind == Kind::Name { MAX_NAME_CHARS } else { MAX_TEXT_BYTES };
             let held = value.as_str().unwrap_or_default().to_string();
             Field::new(label.clone()).show(ui, |ui, _| {
-                let field = TextField::new(label.clone(), Bind::given(held.clone())).limit(MAX_TEXT_BYTES).id_salt(salt).sizing(Sizing::FillWidth);
+                let field = TextField::new(label.clone(), Bind::given(held.clone())).limit(limit).id_salt(salt).sizing(Sizing::FillWidth);
                 if let Some(typed) = field.show(ui).events.committed()
                     && *typed != held
                 {

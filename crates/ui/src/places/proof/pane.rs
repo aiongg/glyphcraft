@@ -323,6 +323,7 @@ impl Proof {
             self.kept.rest(cx);
         }
         if text != before {
+            self.file.let_go();
             // An emptied text stays the one that shows.
             self.mine = Some(key);
             let in_font = self.kept.shelf(&font_now, key) == Shelf::Font;

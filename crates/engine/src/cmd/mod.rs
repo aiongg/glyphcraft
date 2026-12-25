@@ -104,6 +104,7 @@ mod glyph;
 mod glyph_alternate;
 mod glyph_info;
 mod glyph_menu;
+mod glyph_order;
 mod glyph_properties;
 mod glyph_search;
 pub mod glyph_selector;
@@ -693,6 +694,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     shortcuts::specs,
     sharing::specs,
     glyph_info::specs,
+    glyph_order::specs,
     font_view::specs,
     font_view_rows::specs,
     new_document::specs,
