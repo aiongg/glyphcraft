@@ -1467,6 +1467,21 @@ observe = [
 ]
 
 [[behavior]]
+id = "autoFeature.zero"
+area = "features"
+milestone = "M8"
+summary = "zero (Slashed Zero). Trigger: a zero with a slashed form, named `.zero`, `.slash` or `.slashed` (`zero.zero`, `zero.tf.zero`). Generated: one single substitution from each zero to its slashed form. Add Glyphs generates the feature when a slashed zero is added with `ligatures`, as the window does."
+ref = "Appendix › Automatic Feature Generation"
+status = "inferred"
+notes = "Ours: the handbook's table has no row for this feature."
+guesses = [
+  "A slashed zero is named `zero.zero`, `zero.slash` or `zero.slashed`, preferred in this order, only the last suffix counting; the last two are taken on a zero alone. Update in the reference app on a font with such glyphs would settle it.",
+]
+observe = [
+  "In F1 (Latin features), add a glyph zero.zero, press Update in Font Info › Features and note whether a zero entry appears, with what code.",
+]
+
+[[behavior]]
 id = "autoFeature.ssXX"
 area = "features"
 milestone = "M8"

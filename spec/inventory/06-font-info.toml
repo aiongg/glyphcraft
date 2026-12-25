@@ -3090,6 +3090,24 @@ status = "handbook"
 notes = "Documented, not yet observed."
 
 [[command]]
+id = "font.features.setVariantName"
+label = "Set Character Variant Name"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{tag: string, index?, field: 'name'|'sample'|'form', form?: integer, language?: string, name: string}"
+area = "features"
+milestone = "M8"
+summary = "Sets or takes out one text of a character variant (cv01 to cv99) in one language: what programs call it, its sample text, or the name of one of its forms. The texts are the cvParameters block of the feature's code; Update keeps the block of an automatic feature."
+ref = "Appendix › Automatic Feature Generation"
+status = "inferred"
+notes = "Ours: the handbook names no field for these texts, the OpenType feature file syntax does."
+guesses = [
+  "The texts of a character variant are kept in a cvParameters block in front of the feature's rules, also in an automatic feature; a font of the reference app with such a block in an automatic cv feature, updated there, would settle whether it keeps it.",
+  "A form without a name that stands before a named one holds a name of one space, so the later forms keep their numbers.",
+]
+
+[[command]]
 id = "font.features.complete"
 label = "Complete Feature Code"
 menu = []
