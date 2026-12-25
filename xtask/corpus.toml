@@ -30,6 +30,16 @@ commit = "353b61b9f4430d5f420d56605a6e7993e0941470"
 licence = "OFL-1.1"
 holds = "src/Inter-Roman.glyphspackage and Inter-Italic.glyphspackage: a large real family in package form (thousands of glyphs, features, two axes)"
 
+# Added 2026-12-25. The generated instances and the build tools beside the masters are not fetched.
+# `xtask/src/suites.rs` keeps it out of the tests that walk the whole corpus.
+[[corpus]]
+name = "newsreader"
+repo = "https://github.com/productiontype/Newsreader"
+commit = "cfcb4f7af0e52c25e8df2a2431814c8e5fe2e155"
+licence = "OFL-1.1"
+holds = "sources/: a real serif family as 18 UFO masters with designspaces, two axes (weight, optical size) and an italic, letters drawn with overlapping contours"
+paths = ["/OFL.txt", "/sources/*.designspace", "/sources/*.ufo/", "/sources/features/"]
+
 # Added 2026-10-07 for M1. Licences read from each repository's licence file that day. The
 # version 4 files carry an `.appVersion` of a version 4 build (3874 to 4108).
 
