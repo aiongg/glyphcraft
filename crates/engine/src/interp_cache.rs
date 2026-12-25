@@ -63,9 +63,7 @@ use glyphcraft_interp::{
 };
 use glyphcraft_model::attach::used_glyph;
 use glyphcraft_model::smart_stuff::draw_smart_stuff;
-use glyphcraft_model::{
-    Component, Font, Glyph, GlyphTable, Instance, KernFirst, KernTable, Kerning, Layer, MAX_COMPONENT_DEPTH, Master, MasterKerning, Shape,
-};
+use glyphcraft_model::{Font, Glyph, GlyphTable, Instance, KernFirst, KernTable, Kerning, Layer, MAX_COMPONENT_DEPTH, Master, MasterKerning, Shape};
 
 use crate::EngineError;
 
@@ -1205,7 +1203,7 @@ impl SessionInterpExt for crate::Session {
 mod tests {
     use glyphcraft_geom::Shape as _;
     use glyphcraft_model::plist::Value;
-    use glyphcraft_model::{Axis, Family, PartProperty, Path, SmartPole, SmartValue, SourceFormat};
+    use glyphcraft_model::{Axis, Component, Family, PartProperty, Path, SmartPole, SmartValue, SourceFormat};
 
     use super::*;
 
