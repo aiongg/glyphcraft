@@ -172,6 +172,16 @@ pub fn only_name_drawn(t: &Tongue, master: &str) -> String {
     fmt(t.words::<EveryMasterWords>().only.as_str(), &[("master", master)])
 }
 
+/// `label`, a name of [`only_name`] or any other of a command `id`, in the language of `t`.
+pub fn label_drawn(t: &Tongue, id: &str, label: &str) -> String {
+    let words = EveryMasterWords::english();
+    let master = words.only.as_str().split_once("{master}").filter(|_| id == ONLY);
+    match master.and_then(|(before, after)| label.strip_prefix(before)?.strip_suffix(after)) {
+        Some(master) => only_name_drawn(t, master),
+        None => t.command(id, label).into_owned(),
+    }
+}
+
 /// The same after the name of a command, as in "Decompose Glyph in Regular Only".
 pub fn only_in(master: &str) -> String {
     EveryMasterWords::english().only_in.as_str().replace("{master}", master)

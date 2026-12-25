@@ -208,9 +208,7 @@ pub fn written(t: &Tongue, font: Option<&Font>, id: &str, reply: &Value) -> Opti
     if id == "color.generateDarkPalette" {
         return dark_palette(t, reply);
     }
-    crate::dialogs::font_questions::notice(id, reply)
-        .map(|said| if t.is_english() { said } else { plain_text::said(t, &said, font, names::step) })
-        .or_else(|| format_warning(t, font, reply))
+    crate::dialogs::font_questions::written(t, id, reply).or_else(|| format_warning(t, font, reply))
 }
 
 fn label(id: &str) -> &str {
