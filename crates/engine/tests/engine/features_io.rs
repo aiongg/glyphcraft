@@ -282,7 +282,7 @@ fn a_feature_the_font_has_is_asked_about_replaced_or_left_out() {
     assert!(e.contains("add, ask, replace or leaveOut"), "{e}");
 }
 
-/// What a font exported adds nothing to it, though the export runs its shared code together.
+/// What a font exported adds nothing to it.
 #[test]
 fn what_the_font_has_word_for_word_is_not_brought_in_again() {
     let mut f = Font::new("Features Test");
@@ -297,7 +297,7 @@ fn what_the_font_has_word_for_word_is_not_brought_in_again() {
     let text = run(&mut s, "file.exportFeatures", json!({}))["text"].as_str().unwrap().to_string();
     let r = run(&mut s, "file.importFeatures", json!({"text": text, "onSameTag": "ask"}));
     assert_eq!(r["counts"], json!({"prefixes": 0, "classes": 0, "features": 0}));
-    assert_eq!(r["alreadyThere"], json!({"prefixes": ["Prefix"], "classes": ["Upper", "Letters"], "features": ["liga", "smcp"]}));
+    assert_eq!(r["alreadyThere"], json!({"prefixes": ["Languagesystems", "Lookups"], "classes": ["Upper", "Letters"], "features": ["liga", "smcp"]}));
     assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "no change and no undo step");
 
     // With other glyphs in one class, whatever is built on it is other code too.
@@ -376,6 +376,78 @@ fn a_feature_is_known_with_all_its_parts_or_not_at_all() {
     let fx = features(&s);
     assert_eq!((fx.features.len(), fx.prefixes.len()), (1, 2));
     assert!(fx.prefixes[1].code.contains("lookup L") && !fx.prefixes[1].code.contains("useExtension"), "{}", fx.prefixes[1].code);
+}
+
+/// What of a file is left to import beside the font's code, whichever way the file and the font divide it among entries, blocks
+/// and shared code.
+#[test]
+fn code_added_beside_the_fonts_never_stands_in_the_font_twice() {
+    let off = |name: &str, code: &str| Snippet { disabled: true, ..snippet(name, code) };
+    let block = |code: &str| format!("feature calt useExtension {{\n  {code}\n}} calt;");
+    let font = || {
+        let mut f = Font::new("Features Test");
+        let fx = Arc::make_mut(&mut f.features);
+        fx.prefixes =
+            vec![snippet("A", "lookup A { sub a by b; } A;"), snippet("Forms", &block("sub a by b;")), snippet("B", "lookup B { sub b by a; } B;")];
+        fx.features =
+            vec![snippet("liga", "sub f i by fi;"), snippet("liga", "sub f l by fl;"), off("liga", "sub f f by ff;"), snippet("calt", "sub c by d;")];
+        f
+    };
+    let calt = block("sub a by b;");
+    // The file, what comes in, and the features that are asked about first.
+    let table = [
+        ("one of two entries", "feature liga { sub f l by fl; } liga;".to_string(), "", vec!["liga"]),
+        (
+            "another entry beside it",
+            "feature liga { sub f l by fl; } liga;\nfeature liga { sub f j by fj; } liga;".into(),
+            "liga: sub f j by fj;",
+            vec!["liga"],
+        ),
+        ("the block without the entry", calt.clone(), "", vec!["calt"]),
+        ("the block and the entry", format!("{calt}\nfeature calt {{ sub c by d; }} calt;"), "", vec![]),
+        ("shared code around a block", format!("lookup A {{ sub a by b; }} A;\n{calt}"), "", vec!["calt"]),
+        ("another lookup around it", format!("lookup C {{ sub c by a; }} C;\n{calt}"), "Prefix: lookup C { sub c by a; } C;", vec!["calt"]),
+        (
+            "another block among known code",
+            format!("lookup A {{ sub a by b; }} A;\n{}", block("sub a by c;")),
+            "Prefix: feature calt useExtension {\n  sub a by c;\n} calt;",
+            vec!["calt"],
+        ),
+        (
+            "one turned off",
+            "feature liga {\n# disabled\n#sub f f by ff;\n} liga;\n\nfeature liga {\nsub f i by fi;\n} liga;\n".into(),
+            "",
+            vec!["liga"],
+        ),
+    ];
+    for (name, text, comes, asked) in table {
+        let mut s = session(font());
+        let r = run(&mut s, "file.importFeatures", json!({"text": text, "onSameTag": "ask"}));
+        let tags: Vec<&str> = r["sameTags"].as_array().unwrap().iter().map(|one| one["tag"].as_str().unwrap()).collect();
+        assert_eq!(tags, asked, "{name}: {r}");
+        let mut s = session(font());
+        run(&mut s, "file.importFeatures", json!({"text": text, "onSameTag": "add"}));
+        let (was, is) = (font().features, features(&s));
+        let new = is.prefixes.iter().skip(was.prefixes.len()).chain(is.features.iter().skip(was.features.len()));
+        let new: Vec<String> = new.map(|entry| format!("{}: {}", entry.name, entry.code.trim())).collect();
+        assert_eq!(new.join("\n"), comes, "{name}");
+    }
+}
+
+/// The names of a stylistic set are part of it, also where they do not stand in its code.
+#[test]
+fn a_stylistic_set_with_another_name_is_another_one() {
+    let text = "feature ss01 {\nfeatureNames {\n  name \"Alt\";\n};\n# automatic\nsub a by b;\n} ss01;\n";
+    let mut s = session(Font::new("Features Test"));
+    run(&mut s, "file.importFeatures", json!({"text": text}));
+    let labels = features(&s).features[0].labels.clone();
+    assert_eq!(labels.len(), 1, "the name stands beside the code");
+    let r = run(&mut s, "file.importFeatures", json!({"text": text, "onSameTag": "ask"}));
+    assert_eq!((&r["sameTags"], &r["alreadyThere"]["features"]), (&json!([]), &json!(["ss01"])));
+    let r = run(&mut s, "file.importFeatures", json!({"text": text.replace("Alt", "Other"), "onSameTag": "replace"}));
+    assert_eq!(r["replaced"], json!(["ss01"]), "{r}");
+    let fx = features(&s);
+    assert_eq!((fx.features.len(), fx.features[0].labels[0].value.as_str()), (1, "Other"));
 }
 
 #[test]
