@@ -79,6 +79,7 @@ craft::ui::words! {
         aligned: "glyphcraftEditSpace.aligned" = "Space comes from {base}";
         /// Said when a change at a weight between drawings begins.
         changed_in: "glyphcraftEditSpace.changedIn" = "Changed in {weights}";
+        lacks: "glyphcraftEditSpace.lacks" = "{letter}: no layer at this weight";
         space_of: "glyphcraftEditSpace.spaceOf" = "Space of {letter}";
         unknown: "glyphcraftEditSpace.unknown" = "No such glyph";
         /// The switch of the small numbers under all letters.
@@ -482,15 +483,24 @@ impl Space {
                 Self::refuse(&kind, cx, words);
                 return;
             }
-            Self::tell_between(&weight, cx, words);
             let base = Base { font: Arc::clone(&cx.view.doc.font), links: self.links(cx) };
+            let at = if every { sides::every(&base.font, &weight) } else { weight.clone() };
+            let sides: &[Side] = match what {
+                What::Side(Side::Left) => &[Side::Left],
+                What::Side(Side::Right) => &[Side::Right],
+                What::Drawing => &[Side::Left, Side::Right],
+            };
+            if Self::stops(sides::stopped(&base, &kind, &at, &held.name, sides), cx, words) {
+                return;
+            }
+            Self::tell_between(&held.name, &weight, cx, words);
             cx.begin(&step_name(&cx.view.doc.show(&held.name)));
             self.change = Some(Change { name: held.name, weight: held.view.key(), what, every, delta: 0.0, pressed, base, kind });
         }
         let Some(change) = self.change.as_mut() else { return };
         (change.delta, change.pressed) = (delta, pressed);
         let label = step_name(&cx.view.doc.show(&change.name));
-        let weight = if every { sides::every(&change.base.font, &weight, &change.name) } else { weight };
+        let weight = if every { sides::every(&change.base.font, &weight) } else { weight };
         cx.preview(match what {
             What::Side(side) => sides::shift(&change.base, &change.kind, &weight, &change.name, side, delta, &label),
             What::Drawing => sides::slide(&change.base, &change.kind, &weight, &change.name, delta, &label),
@@ -521,9 +531,19 @@ impl Space {
         true
     }
 
+    /// Says why no change gives the number, where one of these stands in the way.
+    fn stops(stop: Option<sides::Stop>, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) -> bool {
+        match stop {
+            Some(sides::Stop::Locked) => cx.say(words.cannot.as_str().to_string()),
+            Some(sides::Stop::Lacks(name)) => cx.say(fill(words.lacks.as_str(), "letter", &cx.view.doc.show(&name))),
+            None => return false,
+        }
+        true
+    }
+
     /// At a weight between the drawings, says which of them a change goes to.
-    fn tell_between(weight: &Weight, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
-        let names = weight.between(&cx.view.doc.font).join(", ");
+    fn tell_between(name: &str, weight: &Weight, cx: &mut PlaceCx<'_>, words: &SpaceToolWords) {
+        let names = links::named(&cx.view.doc.font, weight, name).join(", ");
         if !names.is_empty() {
             cx.say(fill(words.changed_in.as_str(), "weights", &names));
         }
@@ -642,7 +662,10 @@ impl Space {
         };
         // A number takes the place of a multiple, also one that is the same.
         if delta.abs() > 1e-6 || base.links.of(&held.name, side).is_some_and(|link| link.scaled) {
-            Self::tell_between(&weight, cx, words);
+            if Self::stops(sides::stopped(&base, &kind, &weight, &held.name, &[side]), cx, words) {
+                return;
+            }
+            Self::tell_between(&held.name, &weight, cx, words);
             cx.edit(sides::shift(&base, &kind, &weight, &held.name, side, delta, &label));
         }
         Self::tell_kept(kept, cx, words);
@@ -682,7 +705,7 @@ impl Space {
         };
         let more = value - held.drawn.width;
         if base.links.width(&held.name).is_some() {
-            Self::tell_between(&weight, cx, words);
+            Self::tell_between(&held.name, &weight, cx, words);
             cx.edit(links::set_width(&doc.font, &base.links, &weight, &held.name, more, &label));
         } else {
             let side = self.side;

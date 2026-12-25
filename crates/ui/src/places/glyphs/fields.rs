@@ -135,7 +135,7 @@ fn command_of(field: Field) -> &'static str {
 
 fn metric(font: &Font, name: &str, master: &str, field: Field) -> Option<f64> {
     let glyph = font.glyph(name)?;
-    glyph_metric(font, glyph, glyph.layer(master)?, field).ok().flatten()
+    glyph_metric(font, glyph, links::layer(glyph, master)?, field).ok().flatten()
 }
 
 /// The letters whose `field` can be set at every one of `masters`: one made of parts that are aligned by themselves takes
@@ -143,7 +143,7 @@ fn metric(font: &Font, name: &str, master: &str, field: Field) -> Option<f64> {
 fn settable(font: &Font, names: &[Arc<str>], masters: &[&str]) -> Vec<Arc<str>> {
     let has_own = |name: &Arc<str>| {
         let glyph = font.glyph(name);
-        glyph.is_some_and(|g| masters.iter().all(|m| g.layer(m).is_some_and(|l| !derives_metrics(font, l))))
+        glyph.is_some_and(|g| masters.iter().all(|m| links::layer(g, m).is_none_or(|l| !derives_metrics(font, l))))
     };
     let own: Vec<Arc<str>> = names.iter().filter(|n| has_own(n)).cloned().collect();
     if own.is_empty() { names.to_vec() } else { own }
@@ -221,10 +221,12 @@ fn number_steps(from: &Start, weight: &Weight, names: &[Arc<str>], field: Field,
     }
     for name in &movers {
         let Some(glyph) = font.glyph(name) else { continue };
-        if !glyph.layers.iter().any(|l| sources.contains(&l.id.as_str()) && effective_key(glyph, l, field).is_some()) {
+        let own = links::sources(font, weight, name);
+        let own = |id: &str| own.iter().any(|one| one == id);
+        if !glyph.layers.iter().any(|l| own(&l.id) && effective_key(glyph, l, field).is_some()) {
             continue;
         }
-        for master in font.masters.iter().map(|m| m.id.as_str()).filter(|m| !sources.contains(m)) {
+        for master in links::layers(font, name).into_iter().filter(|id| !own(id)) {
             if let Some(now) = metric(font, name, master, field) {
                 steps.push(set(name, master, now));
             }
@@ -242,7 +244,7 @@ fn number_steps(from: &Start, weight: &Weight, names: &[Arc<str>], field: Field,
                     Field::Right => drawn.right(),
                     _ => drawn.width,
                 };
-            for master in &sources {
+            for master in &links::sources(font, weight, name) {
                 if let Some(now) = metric(font, name, master, field) {
                     let to = now + delta;
                     steps.push(set(name, master, if field == Field::Width { to.max(0.0) } else { to }));
@@ -250,7 +252,11 @@ fn number_steps(from: &Start, weight: &Weight, names: &[Arc<str>], field: Field,
             }
         }
     }
-    followers(font, all, &movers, side, &sources, &mut steps);
+    let mut on: Vec<String> = movers.iter().flat_map(|name| links::reached(font, all, weight, name)).collect();
+    on.sort();
+    on.dedup();
+    let on: Vec<&str> = on.iter().map(String::as_str).collect();
+    followers(font, all, &movers, side, &on, &mut steps);
     steps
 }
 
@@ -316,7 +322,16 @@ pub fn set_room(names: &[Arc<str>], field: Field, text: &str, cx: &mut PlaceCx<'
             steps.push(set_step(field, &strings(&there), master, json!(sum)));
         }
     }
-    followers(font, all, names, side, &masters, &mut steps);
+    // Then the intermediate layers, each the drawing of one letter.
+    for name in names {
+        for id in links::layers(font, name).into_iter().filter(|id| !masters.contains(id)) {
+            steps.push(set_step(field, &[name.to_string()], id, json!(sum)));
+        }
+    }
+    let mut on: Vec<&str> = names.iter().flat_map(|name| links::reached_anywhere(font, all, name)).collect();
+    on.sort_unstable();
+    on.dedup();
+    followers(font, all, names, side, &on, &mut steps);
     if !steps.is_empty() {
         cx.edit(batch(&label, &steps));
     }

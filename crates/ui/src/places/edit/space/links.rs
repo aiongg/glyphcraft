@@ -8,6 +8,9 @@ use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::components::metrics::side_sources;
+use glyphcraft_engine::interp::instance::source_weights;
+use glyphcraft_engine::interp::sources::GlyphSources;
+use glyphcraft_engine::interp::{Designspace, InterpOptions, Location};
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use glyphcraft_spacing::aligned::offset_amount;
 use glyphcraft_spacing::keys::{Body, Op};
@@ -229,10 +232,122 @@ fn own(font: &Font, master: &str) -> bool {
     metrics_source(font, master).is_none_or(|from| from.id == master)
 }
 
-/// The masters that have a layer of `glyph` and spacing of their own.
-fn masters<'f>(font: &'f Font, glyph: &str) -> Vec<&'f str> {
-    let glyph = font.glyph(glyph);
-    font.masters.iter().map(|m| m.id.as_str()).filter(|id| own(font, id) && glyph.is_some_and(|g| g.layer(id).is_some())).collect()
+/// The drawings of `name` that the font is made of and that have spacing of their own, by layer id: its master layers,
+/// then its intermediate and alternate layers.
+pub fn layers<'f>(font: &'f Font, name: &str) -> Vec<&'f str> {
+    let Some(glyph) = font.glyph(name) else { return Vec::new() };
+    let masters = font.masters.iter().map(|m| m.id.as_str()).filter(|id| own(font, id) && glyph.layer(id).is_some());
+    let others = glyph.layers.iter().filter(|l| !l.is_master_layer() && l.is_source_layer() && own(font, &l.master));
+    masters.chain(others.map(|l| l.id.as_str())).collect()
+}
+
+/// The drawing of `glyph` with the id `id`, a master layer or any other.
+pub fn layer<'f>(glyph: &'f Glyph, id: &str) -> Option<&'f Layer> {
+    glyph.layers.iter().find(|l| l.id == id)
+}
+
+/// The drawings of `name` that the letter at `weight` is calculated from, by layer id, each with its part. A drawn weight
+/// is its master. Between the drawings they are those the interpolation takes there, which for a glyph with an
+/// intermediate layer are not the masters of the font.
+pub fn drawings(font: &Font, weight: &Weight, name: &str) -> Vec<(String, f64)> {
+    let counts = |parts: &[(String, f64)]| parts.iter().filter(|(_, part)| part.abs() > 1e-4).cloned().collect::<Vec<_>>();
+    // A weight with neither a master nor a place lists masters: a change goes to every drawing each letter has at them.
+    if weight.drawn.is_none() && weight.location.is_empty() {
+        let Some(glyph) = font.glyph(name) else { return Vec::new() };
+        let listed = |id: &str| layer(glyph, id).is_some_and(|l| weight.blend.iter().any(|(master, _)| *master == l.master));
+        return layers(font, name).into_iter().filter(|id| listed(id)).map(|id| (id.to_string(), 1.0)).collect();
+    }
+    if weight.drawn.is_none() {
+        let location = Location(weight.location.clone());
+        let parts = Designspace::for_static(font, &location.0)
+            .and_then(|(space, _)| GlyphSources::of(font, &space, name))
+            .and_then(|sources| source_weights(font, &sources, &location, &InterpOptions::default()));
+        // A letter that cannot be interpolated shows no number of its own to reach.
+        if let Ok(parts) = parts {
+            return counts(&parts);
+        }
+    }
+    counts(&weight.blend)
+}
+
+/// The ids of [`drawings`].
+pub fn sources(font: &Font, weight: &Weight, name: &str) -> Vec<String> {
+    drawings(font, weight, name).into_iter().map(|(id, _)| id).collect()
+}
+
+/// The drawings of `name` that a change goes to when the number is typed for `typed`: those standing where the drawings
+/// `typed` is calculated from stand, so that a letter that follows gets the number. `None` when `name` lacks one.
+pub fn moved(font: &Font, weight: &Weight, typed: &str, name: &str) -> Option<Vec<String>> {
+    if typed == name || weight.drawn.is_some() || weight.location.is_empty() {
+        return Some(sources(font, weight, name));
+    }
+    let (from, to) = (font.glyph(typed)?, font.glyph(name)?);
+    let there = |id: String| {
+        let one = layer(from, &id)?;
+        if one.is_master_layer() {
+            return layer(to, &id).map(|_| id);
+        }
+        let same = |l: &&Layer| {
+            let (a, b) = (&one.info.attrs, &l.info.attrs);
+            !l.is_master_layer() && l.is_source_layer() && l.master == one.master && a.coordinates == b.coordinates && a.axis_rules == b.axis_rules
+        };
+        to.layers.iter().find(same).map(|l| l.id.clone())
+    };
+    sources(font, weight, typed).into_iter().map(there).collect()
+}
+
+/// What the drawings that a change at `weight` goes to are called, where the weight is none of them; none at a drawn one.
+pub fn named(font: &Font, weight: &Weight, name: &str) -> Vec<String> {
+    let Some(glyph) = font.glyph(name).filter(|_| weight.drawn.is_none()) else { return Vec::new() };
+    let called = |id: String| {
+        if let Ok(master) = font.master(&id) {
+            return Some(master.name.clone());
+        }
+        let layer = layer(glyph, &id)?;
+        let at = font.axes.iter().zip(&layer.info.attrs.coordinates).filter_map(|(axis, v)| Some(format!("{} {}", axis.name, (*v)?)));
+        let at = at.collect::<Vec<_>>().join(" ");
+        Some(layer.info.name.clone().filter(|n| !n.is_empty()).unwrap_or(at))
+    };
+    sources(font, weight, name).into_iter().filter_map(called).collect()
+}
+
+/// `name` and every letter that can change with its sides or its width.
+fn concerned(links: &Links, name: &str) -> Vec<Arc<str>> {
+    let mut out: Vec<Arc<str>> = vec![name.into()];
+    let mut seen: HashSet<Arc<str>> = out.iter().cloned().collect();
+    let mut at = 0;
+    while let Some(name) = out.get(at).cloned() {
+        at += 1;
+        let sides = [Side::Left, Side::Right].into_iter().flat_map(|side| links.following(&name, side)).map(|(name, _)| name);
+        let as_wide = links.as_wide.get(&name).into_iter().flatten().cloned();
+        for next in sides.chain(as_wide) {
+            if seen.insert(Arc::clone(&next)) {
+                out.push(next);
+            }
+        }
+    }
+    out
+}
+
+/// The drawings in which what follows `name` is brought in line after a change at `weight`: those each letter concerned is
+/// calculated from there.
+pub fn reached(font: &Font, links: &Links, weight: &Weight, name: &str) -> Vec<String> {
+    let mut out: Vec<String> = concerned(links, name).iter().flat_map(|name| sources(font, weight, name)).collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Every drawing of `name` and of what follows it, for a key that holds at every weight.
+pub fn reached_anywhere<'f>(font: &'f Font, links: &Links, name: &str) -> Vec<&'f str> {
+    let mut out: Vec<&str> = concerned(links, name).iter().flat_map(|name| layers(font, name)).collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+fn refs(ids: &[String]) -> Vec<&str> {
+    ids.iter().map(String::as_str).collect()
 }
 
 /// The masters on which a side has a key to bring it in line with: imported fonts have some on single drawings, and a
@@ -243,8 +358,8 @@ pub fn keyed<'f>(font: &'f Font, name: &str, side: Side) -> Vec<&'f str> {
 
 fn keyed_in<'f>(font: &'f Font, name: &str, field: Field) -> Vec<&'f str> {
     let Some(glyph) = font.glyph(name) else { return Vec::new() };
-    let has = |id: &str| glyph.layer(id).is_some_and(|layer| effective_key(glyph, layer, field).is_some());
-    font.masters.iter().filter(|m| own(font, &m.id) && has(&m.id)).map(|m| m.id.as_str()).collect()
+    let has = |id: &str| layer(glyph, id).is_some_and(|layer| effective_key(glyph, layer, field).is_some());
+    layers(font, name).into_iter().filter(|id| has(id)).collect()
 }
 
 /// The sides, and widths with no side, that `steps` let stand on their own: a number there takes the key away, and the
@@ -338,8 +453,8 @@ pub fn widths(font: &Font, links: &Links, moved: &[Arc<str>], behind: &[Edge], o
 /// Lets the width of a letter stand on its own, if it follows another one.
 pub fn free_width(font: &Font, links: &Links, name: &str, steps: &mut Vec<Value>) {
     let Some(glyph) = links.width(name).and_then(|_| font.glyph(name)) else { return };
-    for master in masters(font, name) {
-        if let Some(layer) = glyph.layer(master) {
+    for master in layers(font, name) {
+        if let Some(layer) = layer(glyph, master) {
             steps.push(step("spacing.setWidth", json!({ "glyphs": [name], "layer": master, "value": layer.width })));
         }
     }
@@ -348,8 +463,8 @@ pub fn free_width(font: &Font, links: &Links, name: &str, steps: &mut Vec<Value>
 /// Lets a side stand on its own with the room it has at each master.
 fn free_side(font: &Font, name: &str, side: Side, steps: &mut Vec<Value>) {
     let Some(glyph) = font.glyph(name) else { return };
-    for master in masters(font, name) {
-        let now = glyph.layer(master).and_then(|layer| glyph_metric(font, glyph, layer, field(side)).ok().flatten());
+    for master in layers(font, name) {
+        let now = layer(glyph, master).and_then(|layer| glyph_metric(font, glyph, layer, field(side)).ok().flatten());
         if let Some(now) = now {
             steps.push(step(set_command(side), json!({ "glyphs": [name], "layer": master, "value": now })));
         }
@@ -361,22 +476,33 @@ fn free_side(font: &Font, name: &str, side: Side, steps: &mut Vec<Value>) {
 /// new difference, at every weight; one that is a multiple of another stands on its own from then on, and so does a width
 /// that followed another one.
 pub fn shift(font: &Font, links: &Links, weight: &Weight, name: &str, side: Side, delta: f64, label: &str) -> CommandRef {
+    shift_as(font, links, weight, name, name, side, delta, label)
+}
+
+/// [`shift`] of `name` for a number typed or dragged at `typed`, which follows it.
+#[allow(clippy::too_many_arguments)]
+pub fn shift_as(font: &Font, links: &Links, weight: &Weight, typed: &str, name: &str, side: Side, delta: f64, label: &str) -> CommandRef {
     let mut steps = Vec::new();
     free_width(font, links, name, &mut steps);
-    shift_steps(font, links, weight, name, side, delta, &mut steps);
+    shift_steps(font, links, weight, typed, name, side, delta, &mut steps);
     batch(label, steps)
 }
 
 /// The steps of [`shift`] that leave the link of the width: for a side whose other side gives what it takes.
-pub fn shift_steps(font: &Font, links: &Links, weight: &Weight, name: &str, side: Side, delta: f64, steps: &mut Vec<Value>) {
+#[allow(clippy::too_many_arguments)]
+pub fn shift_steps(font: &Font, links: &Links, weight: &Weight, typed: &str, name: &str, side: Side, delta: f64, steps: &mut Vec<Value>) {
+    // A key gives each drawing a whole number. Between drawings a whole change keeps the blend of those within half a
+    // unit of what was asked, on the side that rounds to it.
+    let keyed = links.of(name, side).is_some() || !links.following(name, side).is_empty();
+    let delta = if keyed && weight.drawn.is_none() { (delta - 0.5).ceil() } else { delta };
     let behind = links.following(name, side);
     let me: Arc<str> = name.into();
     if let Some(link) = links.of(name, side).filter(|l| !l.scaled) {
         let key = key(side, &link.to, link.extra + delta);
-        let on = masters(font, name);
-        for master in &on {
+        for master in layers(font, name) {
             steps.push(step(set_command(side), json!({ "glyphs": [name], "layer": master, "value": key })));
         }
+        let on = reached_anywhere(font, links, name);
         update(font, &behind, &on, steps);
         widths(font, links, &[me], &behind, &on, steps);
         return;
@@ -384,16 +510,21 @@ pub fn shift_steps(font: &Font, links: &Links, weight: &Weight, name: &str, side
     if links.of(name, side).is_some() {
         free_side(font, name, side, steps);
     }
-    let on: Vec<&str> = weight.sources().collect();
     let command = match (side, delta >= 0.0) {
         (Side::Left, true) => "spacing.increaseLeftSidebearing",
         (Side::Left, false) => "spacing.decreaseLeftSidebearing",
         (Side::Right, true) => "spacing.increaseRightSidebearing",
         (Side::Right, false) => "spacing.decreaseRightSidebearing",
     };
-    for master in &on {
+    let own = moved(font, weight, typed, name).unwrap_or_default();
+    for master in &own {
         steps.push(step(command, json!({ "glyphs": [name], "layer": master, "amount": delta.abs() })));
     }
+    let mut on = reached(font, links, weight, name);
+    on.extend(own);
+    on.sort();
+    on.dedup();
+    let on = refs(&on);
     update(font, &behind, &on, steps);
     widths(font, links, &[me], &behind, &on, steps);
 }
@@ -402,7 +533,7 @@ pub fn shift_steps(font: &Font, links: &Links, weight: &Weight, name: &str, side
 /// that has its own room there.
 fn offset_in(font: &Font, name: &str, master: &str, side: Side) -> Option<f64> {
     let glyph = font.glyph(name)?;
-    let layer = glyph.layer(master).filter(|layer| derives_metrics(font, layer))?;
+    let layer = layer(glyph, master).filter(|layer| derives_metrics(font, layer))?;
     let own = || {
         let (scope, text) = effective_key(glyph, layer, field(side))?;
         let key = parse_stored(text, scope, field(side), |n| font.glyph(n).is_some()).ok()?;
@@ -413,14 +544,15 @@ fn offset_in(font: &Font, name: &str, master: &str, side: Side) -> Option<f64> {
 
 /// What a side of a letter made of parts has beyond the room of its parts at `weight`; `None` where no drawing of it is.
 pub fn offset(font: &Font, weight: &Weight, name: &str, side: Side) -> Option<f64> {
-    let parts = weight.blend.iter().filter(|(_, part)| part.abs() > 1e-4);
-    parts.filter_map(|(master, part)| Some(part * offset_in(font, name, master, side)?)).reduce(|sum, more| sum + more)
+    let parts = drawings(font, weight, name).into_iter();
+    parts.filter_map(|(master, part)| Some(part * offset_in(font, name, &master, side)?)).reduce(|sum, more| sum + more)
 }
 
 /// The letters whose room the left and the right side of a letter made of parts have at `weight`.
 pub fn bases(font: &Font, weight: &Weight, name: &str) -> Option<[String; 2]> {
     let glyph = font.glyph(name)?;
-    let layer = weight.sources().filter_map(|master| glyph.layer(master)).find(|layer| derives_metrics(font, layer))?;
+    let ids = sources(font, weight, name);
+    let layer = ids.iter().filter_map(|id| layer(glyph, id)).find(|layer| derives_metrics(font, layer))?;
     side_sources(font, name, &layer.id).ok().flatten()
 }
 
@@ -443,9 +575,8 @@ pub fn built_on(font: &Font, name: &str) -> Vec<Arc<str>> {
 pub fn shift_parts(font: &Font, links: &Links, weight: &Weight, name: &str, side: Side, delta: f64, label: &str) -> Option<CommandRef> {
     offset(font, weight, name, side)?;
     let all = font.glyph(name).is_some_and(|glyph| field(side).key_in(&glyph.info.metrics_keys).is_some());
-    let on: Vec<&str> = weight.sources().collect();
     let mut steps = Vec::new();
-    for master in &on {
+    for master in &sources(font, weight, name) {
         let Some(now) = offset_in(font, name, master, side) else {
             let command = if side == Side::Left { "spacing.increaseLeftSidebearing" } else { "spacing.increaseRightSidebearing" };
             steps.push(step(command, json!({ "glyphs": [name], "layer": master, "amount": delta })));
@@ -458,6 +589,8 @@ pub fn shift_parts(font: &Font, links: &Links, weight: &Weight, name: &str, side
         steps.push(step(set_command(side), json!({ "glyphs": [name], "layer": master, "value": value })));
     }
     let behind = links.following(name, side);
+    let on = reached(font, links, weight, name);
+    let on = refs(&on);
     update(font, &behind, &on, &mut steps);
     widths(font, links, &[name.into()], &behind, &on, &mut steps);
     Some(batch(label, steps))
@@ -467,7 +600,8 @@ pub fn shift_parts(font: &Font, links: &Links, weight: &Weight, name: &str, side
 pub fn agree(font: &Font, links: &Links, weight: &Weight, name: &str, side: Side, label: &str) -> CommandRef {
     let mut sides = vec![(Arc::from(name), side)];
     sides.extend(links.following(name, side));
-    let on: Vec<&str> = weight.sources().collect();
+    let on = reached(font, links, weight, name);
+    let on = refs(&on);
     let mut steps = Vec::new();
     update(font, &sides, &on, &mut steps);
     widths(font, links, &[], &sides, &on, &mut steps);
@@ -498,10 +632,10 @@ fn hold_side(font: &Font, links: &Links, me: &Edge, key: &str, steps: &mut Vec<V
     if *side == Side::Right {
         free_width(font, links, name, steps);
     }
-    let on = masters(font, name);
-    for master in &on {
+    for master in layers(font, name) {
         steps.push(step(set_command(*side), json!({ "glyphs": [&**name], "layer": master, "value": key })));
     }
+    let on = reached_anywhere(font, links, name);
     let mut behind = links.following(name, *side);
     update(font, &behind, &on, steps);
     if *side == Side::Right {
@@ -519,10 +653,10 @@ pub fn hold_width(font: &Font, links: &Links, names: &[Arc<str>], key: &str, lab
         if links.of(name, Side::Right).is_some() {
             free_side(font, name, Side::Right, &mut steps);
         }
-        let on = masters(font, name);
-        for master in &on {
+        for master in layers(font, name) {
             steps.push(step("spacing.setWidth", json!({ "glyphs": [&**name], "layer": master, "value": key })));
         }
+        let on = reached_anywhere(font, links, name);
         width_went(font, links, name, &on, &mut steps);
     }
     batch(label, steps)
@@ -535,14 +669,14 @@ pub fn set_width(font: &Font, links: &Links, weight: &Weight, name: &str, delta:
     if links.of(name, Side::Right).is_some() {
         free_side(font, name, Side::Right, &mut steps);
     }
-    let on: Vec<&str> = weight.sources().collect();
-    for master in &on {
-        if let Some(layer) = font.glyph(name).and_then(|glyph| glyph.layer(master)) {
+    for master in &sources(font, weight, name) {
+        if let Some(layer) = font.glyph(name).and_then(|glyph| layer(glyph, master)) {
             let width = tidy(layer.width + delta).max(0.0);
             steps.push(step("spacing.setWidth", json!({ "glyphs": [name], "layer": master, "value": width })));
         }
     }
-    width_went(font, links, name, &on, &mut steps);
+    let on = reached(font, links, weight, name);
+    width_went(font, links, name, &refs(&on), &mut steps);
     batch(label, steps)
 }
 
@@ -563,7 +697,7 @@ fn width_went(font: &Font, links: &Links, name: &str, on: &[&str], steps: &mut V
 pub fn release(font: &Font, sides: &[Edge], now: impl Fn(&str, &str, Side) -> Option<f64>, label: &str) -> CommandRef {
     let mut steps = Vec::new();
     for (name, side) in sides {
-        for master in masters(font, name) {
+        for master in layers(font, name) {
             if let Some(value) = now(name, master, *side) {
                 steps.push(step(set_command(*side), json!({ "glyphs": [&**name], "layer": master, "value": tidy(value) })));
             }
