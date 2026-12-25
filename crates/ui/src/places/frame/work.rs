@@ -82,7 +82,8 @@ pub const PARTS: &[Part] = &[
     part("weights.text", &[("weights", "/text")], 12 * KB, Rule::Last),
     part("weights.place", &[("weights", "/place")], KB, Rule::Last),
     part("compare.files", &[("edit", "/compare/files"), ("compare", "/files")], 28 * KB, Rule::Recent(compare::FILES)),
-    part("proof.texts", &[("proof", "/texts")], 64 * KB, Rule::Each),
+    // Five texts of 20,000 characters each, at 3 bytes a character.
+    part("proof.texts", &[("proof", "/texts")], 320 * KB, Rule::Each),
     part("release.formats", &[("release", "/files/formats")], KB, Rule::Last),
     part("release.folders", &[("release", "/files/folders")], 56 * KB, Rule::Each),
 ];
@@ -776,6 +777,17 @@ mod tests {
             let again = Places::of(Arrangement::read(&json!({ "first": { "place": "proof" } })), Setups::read(&stored));
             assert_eq!(has(&again.first), json!({ "own": "nono" }), "{begins_with}");
         }
+    }
+
+    /// Every page of Proof at its longest, in a script whose letters take 3 bytes each.
+    #[test]
+    fn the_longest_proof_texts_are_all_kept() {
+        let long = "\u{e19}".repeat(20_000);
+        let texts: Map<String, Value> = ["own", "story", "languages", "capitals", "sizes"].iter().map(|id| ((*id).into(), json!(long))).collect();
+        let mut places = Places::of(Arrangement::read(&json!({ "first": { "place": "proof" } })), Setups::default());
+        places.first.made.get_mut("proof").unwrap().take_work("proof.texts", &json!(texts));
+        assert!(places.stored_value()["work"]["proof.texts"] == json!(texts));
+        assert!(!places.work_too_large());
     }
 
     /// What two sides have of one place, and what is kept of it.
