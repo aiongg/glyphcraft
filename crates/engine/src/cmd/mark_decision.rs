@@ -31,7 +31,7 @@ use super::glyph_set::fresh_glyph;
 use super::holds::{Change, layer_name, lost_hold};
 use super::mark_giving::{Giving, ROUNDING, aligning, apart, glyph_of, goes_under_another, placing};
 use super::mark_places::{Letter, Look, State};
-use crate::base_groups::groups_of;
+use crate::base_groups::{MasterMetrics, groups_of};
 use crate::{EngineError, Result, work};
 
 /// How many times the font is made and compared for one command, at most. Each time but the last refuses a letter.
@@ -389,6 +389,7 @@ impl<'l> Decision<'l> {
     fn report(self, made: Made<'l>, verdict: Verdict, result: &Font) -> Result<Given> {
         let mut out = Given { font: made.font, added: Vec::new(), changed: Vec::new(), waiting: Vec::new(), skipped: Vec::new() };
         let mut waiting: HashMap<usize, String> = verdict.waiting.into_iter().collect();
+        let mut metrics = MasterMetrics::new();
         for (at, wanted) in self.letters.into_iter().enumerate() {
             work::check()?;
             let letter = wanted.letter;
@@ -413,7 +414,7 @@ impl<'l> Decision<'l> {
                 continue;
             }
             if let Some(drawn) = result.glyph(&letter.name) {
-                out.font.glyph_mut(&letter.name)?.kern_groups = groups_of(result, self.look.data, drawn);
+                out.font.glyph_mut(&letter.name)?.kern_groups = groups_of(result, self.look.data, drawn, &mut metrics);
             }
             out.added.push(letter.name.clone());
         }

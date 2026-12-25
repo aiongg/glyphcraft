@@ -2,7 +2,10 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use std::sync::Arc;
+
 use glyphcraft_engine::Session;
+use glyphcraft_engine::model::plist::{Number, Value as Plist};
 use glyphcraft_engine::model::{Anchor, Component, KernGroups, Path, Shape, metric};
 use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
@@ -230,4 +233,92 @@ fn a_letter_that_was_there_keeps_its_groups_and_an_empty_mark_takes_none_away() 
     .unwrap();
     check(&mut s, &[("zcaron", Some("own"), None), ("ncaron", Some("n.left"), Some("n.right"))]);
     assert_eq!(upright(&s, "ncaron")[1], "n.top");
+}
+
+/// One master of the table below: the height and the origin か states, its `typoAscender`, and how high か is drawn from 0.
+#[derive(Clone, Copy)]
+struct Tall {
+    height: Option<f64>,
+    origin: Option<f64>,
+    ascender: Option<i64>,
+    ink: f64,
+}
+
+/// か in one master as most rows have it: it states no height and is drawn 600 high, in a font with an ascender of 800 and a
+/// descender of -200.
+const PLAIN: Tall = Tall { height: None, origin: None, ascender: None, ink: 600.0 };
+
+/// The groups above and below が when its mark is drawn from `mark[0]` to `mark[1]` in both `masters`; in the second master the
+/// metrics follow the first when `linked`.
+fn groups_of_ga(masters: [Tall; 2], mark: [f64; 2], linked: bool) -> [String; 2] {
+    let mut s = Session::with_document();
+    run(&mut s, "font.axes.add", json!({}));
+    run(&mut s, "font.master.add", json!({"name": "Bold"}));
+    run(&mut s, "glyph.newGlyph", json!({"name": "uni304B", "unicodes": [0x304B]}));
+    run(&mut s, "glyph.newGlyph", json!({"name": "uni3099", "unicodes": [0x3099]}));
+    let ids: Vec<String> = s.font().unwrap().masters.iter().map(|m| m.id.clone()).collect();
+    s.edit("fixture", |f| {
+        for (at, tall) in masters.into_iter().enumerate() {
+            f.set_metric_pos(&ids[at], metric::ASCENDER, 800.0)?;
+            f.set_metric_pos(&ids[at], metric::DESCENDER, -200.0)?;
+            let params = &mut Arc::make_mut(&mut f.masters)[at].params;
+            if let Some(ascender) = tall.ascender {
+                params.set("typoAscender", Plist::Number(Number::int(ascender)));
+            }
+            if linked && at == 1 {
+                params.set("Link Metrics With First Master", Plist::Bool(true));
+            }
+            let mut base = f.glyph_mut("uni304B")?;
+            base.kern_groups = KernGroups { top: Some("above".into()), bottom: Some("below".into()), ..KernGroups::default() };
+            let layer = base.layers.iter_mut().find(|l| l.id == ids[at]).unwrap();
+            layer.width = 1000.0;
+            (layer.info.vert_width, layer.info.vert_origin) = (tall.height, tall.origin);
+            layer.anchors.push(Anchor::new("top", 700.0, 600.0));
+            layer.shapes = vec![Shape::Path(Path::rect(50.0, 0.0, 850.0, tall.ink))];
+            drop(base);
+            let mut dakuten = f.glyph_mut("uni3099")?;
+            let layer = dakuten.layers.iter_mut().find(|l| l.id == ids[at]).unwrap();
+            layer.width = 0.0;
+            layer.anchors.push(Anchor::new("_top", 0.0, 600.0));
+            layer.shapes = vec![Shape::Path(Path::rect(-60.0, mark[0], 60.0, mark[1]))];
+        }
+        Ok(())
+    })
+    .unwrap();
+    let out = run(&mut s, "glyph.addMark", json!({"mark": "uni3099", "glyphs": ["ga-hira"]}));
+    assert_eq!(out["added"], json!(["ga-hira"]), "{out}");
+    let [_, above, below] = upright(&s, "ga-hira");
+    [above, below]
+}
+
+/// Where か states a height, the mark is measured against that box, which stands where a build puts it; in a master where it
+/// states none, against what か draws.
+#[test]
+fn a_height_the_base_states_is_the_edge_above_and_below() {
+    let stated = Tall { height: Some(1000.0), ..PLAIN };
+    let (both, above, below, neither) = (["above", "below"], ["above", ""], ["", "below"], ["", ""]);
+    let inside = [650.0, 750.0];
+    let rows = [
+        ("no height: what か draws is the edge", [PLAIN; 2], inside, below),
+        ("inside the box, from 800 to -200", [stated; 2], inside, both),
+        ("8 past the box", [stated; 2], [650.0, 808.0], both),
+        ("20 past the box", [stated; 2], [650.0, 820.0], below),
+        ("stated in the first master only", [stated, PLAIN], inside, below),
+        ("stated in the second master only", [PLAIN, stated], inside, below),
+        ("stated in one, drawn as high as the mark in the other", [stated, Tall { ink: 760.0, ..PLAIN }], inside, both),
+        ("the box ends below what か draws", [Tall { height: Some(1000.0), origin: Some(150.0), ink: 760.0, ..PLAIN }; 2], inside, below),
+        ("an origin 50 above the ascender", [Tall { origin: Some(-50.0), ..stated }; 2], [650.0, 820.0], both),
+        ("an origin and no height", [Tall { origin: Some(-50.0), ..PLAIN }; 2], inside, below),
+        ("a height of 0 is none", [Tall { height: Some(0.0), ..PLAIN }; 2], inside, below),
+        ("below what か draws, inside the box", [stated; 2], [-150.0, 500.0], both),
+        ("below a box that ends at -100", [Tall { height: Some(900.0), ..PLAIN }; 2], [-150.0, 500.0], above),
+        ("past the box on both sides", [stated; 2], [-250.0, 850.0], neither),
+        ("the typographic ascender is the top, not the ascender", [Tall { ascender: Some(900), ..stated }; 2], [650.0, 880.0], both),
+        ("that of the first master only", [Tall { ascender: Some(900), ..stated }, stated], [650.0, 880.0], below),
+        ("that of the second master only", [stated, Tall { ascender: Some(900), ..stated }], [650.0, 880.0], below),
+    ];
+    for (what, masters, mark, wanted) in rows {
+        assert_eq!(groups_of_ga(masters, mark, false), wanted, "{what}");
+    }
+    assert_eq!(groups_of_ga([stated, PLAIN], inside, true), both, "the second master has the height of the first");
 }

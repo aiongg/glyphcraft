@@ -9,12 +9,19 @@
 //!   and l do, and their pairs would push the next letter into the caron. What is drawn is measured, along the italic angle
 //!   in a slanted master, and [`MAX_OVERHANG`] does not count.
 //! - Above, it gets none where a mark is drawn higher than its letters, and below none where one is drawn lower, in any
-//!   master and by more than [`MAX_OVERHANG`]: é does not end where e does, ş not where s does. Most fonts state no height
-//!   for a glyph as they do a width, so what the letters draw is the edge, also in a layer that states one.
+//!   master and by more than [`MAX_OVERHANG`]: é does not end where e does, ş not where s does.
+//! - The edges above and below are those of the vertical advance in a master where the base states a height, as a kana does in
+//!   a font for vertical text: が ends where か does while its mark stays inside. The box stands where a build puts it
+//!   ([`GlobalMetrics::vertical_box`]). It is the base's, since a letter that is added states no height of its own. In a master
+//!   where the base states none, or 0, as a UFO without one is read, the edges are those of what the base draws.
 //! - A master in which the letters or the mark have nothing drawn says nothing. So a letter whose base or mark is empty in
 //!   every master gets all groups of its base, and keeps them when the drawing comes later.
 //! - A side on which the base has no group gets none.
 
+use std::collections::HashMap;
+
+use glyphcraft_compile::drawing::stated_vertical;
+use glyphcraft_compile::info::GlobalMetrics;
 use glyphcraft_components::compose::is_mark;
 use glyphcraft_geom::{Affine, Rect, Shape as _};
 use glyphcraft_model::glyphdata::GlyphData;
@@ -24,16 +31,19 @@ use glyphcraft_spacing::measure::slant_at;
 /// How far a mark may reach past an edge and the side still counts as the base's, in ems.
 const MAX_OVERHANG: f64 = 0.01;
 
+/// The metrics of the masters of one font by their ids, each read when a letter first needs it.
+pub(crate) type MasterMetrics = HashMap<String, Option<GlobalMetrics>>;
+
 /// The groups of `letter`, a glyph of `font` as it is drawn there: none when it is not built of components alone, the first of
-/// them a letter.
-pub(crate) fn groups_of(font: &Font, data: &GlyphData, letter: &Glyph) -> KernGroups {
+/// them a letter. `metrics` is empty at first and the same for all letters of `font`.
+pub(crate) fn groups_of(font: &Font, data: &GlyphData, letter: &Glyph, metrics: &mut MasterMetrics) -> KernGroups {
     let parts = letter.layers.iter().find(|l| l.is_source_layer() && !l.shapes.is_empty()).and_then(components).unwrap_or_default();
     if parts.first().is_none_or(|c| is_mark(font, data, &c.glyph)) {
         return KernGroups::default();
     }
     let bases: Vec<&KernGroups> =
         parts.iter().filter(|c| !is_mark(font, data, &c.glyph)).filter_map(|c| font.glyph(&c.glyph)).map(|g| &g.kern_groups).collect();
-    let past = marks_reach_past(font, data, letter);
+    let past = marks_reach_past(font, data, letter, metrics);
     let only = if let [only] = bases.as_slice() { Some(*only) } else { None };
     KernGroups {
         left: bases.first().filter(|_| !past.left).and_then(|g| g.left.clone()),
@@ -57,8 +67,17 @@ struct Past {
     bottom: bool,
 }
 
-/// Where a mark of `glyph` reaches past its advance width, or past what its letters draw above and below, in any master.
-fn marks_reach_past(font: &Font, data: &GlyphData, glyph: &Glyph) -> Past {
+/// The top and the bottom of the vertical advance of the glyph `base` in the master `master`, where it states a height.
+fn stated_box(font: &Font, base: &str, master: &str, metrics: &mut MasterMetrics) -> Option<(f64, f64)> {
+    let (height, origin) = stated_vertical(font, font.glyph(base)?, master);
+    let height = height.filter(|h| *h > 0.0)?;
+    let of_master = metrics.entry(master.to_string()).or_insert_with(|| GlobalMetrics::of_master(font, master).ok());
+    Some(of_master.as_ref()?.vertical_box(Some(height), origin))
+}
+
+/// Where a mark of `glyph` reaches past its advance width, or above and below past the height its base states or what its
+/// letters draw, in any master.
+fn marks_reach_past(font: &Font, data: &GlyphData, glyph: &Glyph, metrics: &mut MasterMetrics) -> Past {
     let slack = MAX_OVERHANG * f64::from(font.units_per_em);
     let mut past = Past::default();
     for layer in glyph.layers.iter().filter(|l| l.is_source_layer()) {
@@ -73,12 +92,14 @@ fn marks_reach_past(font: &Font, data: &GlyphData, glyph: &Glyph) -> Past {
         };
         let parts = components(layer).unwrap_or_default();
         let (marks, letters): (Vec<&Component>, Vec<&Component>) = parts.into_iter().partition(|c| is_mark(font, data, &c.glyph));
-        let Some(edges) = letters.into_iter().filter_map(drawn).reduce(|a, b| a.union(b)) else { continue };
+        let Some(ink) = letters.iter().copied().filter_map(drawn).reduce(|a, b| a.union(b)) else { continue };
+        let stated = if let [base] = letters.as_slice() { stated_box(font, &base.glyph, &layer.master, metrics) } else { None };
+        let (top, bottom) = stated.unwrap_or((ink.y1, ink.y0));
         for mark in marks.into_iter().filter_map(drawn) {
             past.left |= mark.x0 < -slack;
             past.right |= mark.x1 > layer.width + slack;
-            past.top |= mark.y1 > edges.y1 + slack;
-            past.bottom |= mark.y0 < edges.y0 - slack;
+            past.top |= mark.y1 > top + slack;
+            past.bottom |= mark.y0 < bottom - slack;
         }
     }
     past
@@ -106,7 +127,7 @@ mod tests {
             let mut layer = Layer::new(font.masters.first().unwrap().id.as_str(), 1000.0);
             layer.shapes = parts.iter().map(|part| Shape::Component(Component::new(*part, 0.0, 0.0))).collect();
             glyph.layers.push(layer);
-            let groups = groups_of(&font, &data, &glyph);
+            let groups = groups_of(&font, &data, &glyph, &mut MasterMetrics::new());
             [groups.left, groups.right, groups.top, groups.bottom].map(Option::unwrap_or_default)
         };
         assert_eq!(of(&["d", "z", "caroncomb"]), ["d.left", "z.right", "", ""]);
