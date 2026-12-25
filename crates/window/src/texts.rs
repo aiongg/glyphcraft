@@ -998,6 +998,11 @@ impl Stack {
         self.measuring = None;
     }
 
+    /// Whether the size or the line spacing of a text is on its way: the next one goes on with the step ([`Stack::measured`]).
+    pub fn measuring(&self) -> bool {
+        self.measuring.is_some()
+    }
+
     /// Puts the caret of a text and the other end of its selection. It is no change of the text: nothing is laid out
     /// again and nothing is noted for a save.
     pub fn caret(&mut self, with: &mut With<'_>, id: TextId, anchor: usize, cursor: usize) {

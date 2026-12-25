@@ -1,21 +1,23 @@
 //! What the places noted about the fonts by themselves, on its way into them.
 //!
-//! A place keeps its notes ([`Place::notes`]) while the font and the place are open. Every open font gets the notes of
-//! every place of the window
+//! A place keeps its notes ([`crate::places::Place::notes`]) while the font and the place are open, and the state of the window has the texts of Edit.
+//! Every open font gets the notes of every place of the window and the texts of each side
 //!
 //! - before a command runs that can write a font ([`before_command`]), whichever font, place and side show then;
 //! - when a place goes: its side, the arrangement it stood in ([`Places::leave`]), or the window ([`give`]).
 //!
-//! Two places can note under one name. Each reads the font as the one before it left it and adds its own, and all of them
-//! are told what the font took ([`Place::noted`]).
+//! Two of them can note under one name. Each reads the font as the one before it left it and adds its own, and the texts of both sides
+//! are told what the font took ([`EditAct::Noted`]).
 
 use glyphcraft_engine::font_record;
+use glyphcraft_window::Action;
+use glyphcraft_window::edit::{Edit, EditAct};
 use serde_json::Value;
 
 use super::{Places, Slot};
 use crate::app::notices::Told;
 use crate::app::{GlyphCraftApp, plain_text};
-use crate::places::Place;
+use crate::places::edit::texts::{RECORD, joined};
 
 craft::ui::words! {
     /// What is said of notes a font does not take.
@@ -69,30 +71,17 @@ impl Places {
 
     fn give_notes(&mut self, app: &mut GlyphCraftApp) -> Option<String> {
         let mut refused = None;
-        let slots = self.leaving.iter_mut().chain([&mut self.first]).chain(self.second.as_mut());
-        let mut all: Vec<&mut Box<dyn Place>> = slots.flat_map(|slot| slot.made.values_mut()).collect();
         let fonts: Vec<u64> = app.session.documents().iter().map(|doc| doc.id).collect();
         for id in fonts {
-            for at in 0..all.len() {
+            let slots = self.leaving.iter_mut().chain([&mut self.first]).chain(self.second.as_mut());
+            for place in slots.flat_map(|slot| slot.made.values_mut()) {
                 let Some(doc) = app.session.documents().iter().find(|doc| doc.id == id) else { continue };
-                let title = doc.title.clone();
-                let notes = all.get_mut(at).map(|place| place.notes(doc)).unwrap_or_default();
-                for (name, value) in notes {
-                    let doc = app.session.documents().iter().find(|doc| doc.id == id);
-                    let before = doc.and_then(|doc| font_record::get(&doc.font, name)).map(|(_, value)| value).unwrap_or_default();
-                    match app.session.note_in_document(id, name, &value) {
-                        Ok(_) => all.iter_mut().for_each(|place| place.noted(id, name, &before, &value)),
-                        Err(error) => {
-                            log::warn!("cannot keep `{name}` in the font: {error}");
-                            let error = error.to_string();
-                            refused = Told::of(&app.tongue, |t| {
-                                let why =
-                                    if t.is_english() { plain_text::message(&error).into_owned() } else { plain_text::refusal(t, &error, None) };
-                                Some(t.words::<NotesWords>().refused.fill(&[("font", title.as_str()), ("why", why.as_str())]))
-                            });
-                        }
-                    }
+                for (name, value) in place.notes(doc) {
+                    refused = note(app, id, name, &value).or(refused);
                 }
+            }
+            for second in [false, true] {
+                refused = give_texts(app, id, second).or(refused);
             }
         }
         self.leaving.clear();
@@ -103,6 +92,36 @@ impl Places {
         app.told = Some(told);
         Some(words)
     }
+}
+
+/// Puts `value` under `name` into the font `id`. Gives what to say where the font does not take it.
+fn note(app: &mut GlyphCraftApp, id: u64, name: &str, value: &Value) -> Option<Told> {
+    let title = app.session.documents().iter().find(|doc| doc.id == id)?.title.clone();
+    let error = app.session.note_in_document(id, name, value).err()?;
+    log::warn!("cannot keep `{name}` in the font: {error}");
+    let error = error.to_string();
+    Told::of(&app.tongue, |t| {
+        let why = if t.is_english() { plain_text::message(&error).into_owned() } else { plain_text::refusal(t, &error, None) };
+        Some(t.words::<NotesWords>().refused.fill(&[("font", title.as_str()), ("why", why.as_str())]))
+    })
+}
+
+/// Gives the font `id` the texts of Edit on one side, where the person changed something about them. The state has them for as long as the
+/// font is open, whatever shows there.
+pub(super) fn give_texts(app: &mut GlyphCraftApp, id: u64, second: bool) -> Option<Told> {
+    let doc = app.session.documents().iter().find(|doc| doc.id == id)?;
+    let texts = app.view.state.doc(id)?.desk(second).edit().map(Edit::texts)?;
+    let mine = texts.noted(&doc.font)?;
+    let before = font_record::get(&doc.font, RECORD).map(|(_, value)| value).unwrap_or_default();
+    let now = joined(&texts.known, &mine, &before);
+    let refused = note(app, id, RECORD, &now);
+    if refused.is_none() {
+        for second in [false, true] {
+            let act = EditAct::Noted { before: before.clone(), now: now.clone() };
+            app.act(&Action::Edit { doc: id, second, act });
+        }
+    }
+    refused
 }
 
 #[cfg(test)]

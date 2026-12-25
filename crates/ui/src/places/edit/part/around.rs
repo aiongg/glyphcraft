@@ -10,8 +10,8 @@ use glyphcraft_engine::cmd::stroke::shown_layer_outline;
 use glyphcraft_engine::color::AssetStore;
 use glyphcraft_engine::components::placed::At;
 use glyphcraft_model::{Font, Glyph, Path, Shape};
+use glyphcraft_window::part::{Host, Part, walk};
 
-use super::{Host, Part, walk};
 use crate::canvas::color::{ColorArt, paint as color_paint, swatch};
 use crate::places::PlaceCx;
 use crate::places::edit::color::UNDER;
@@ -92,10 +92,10 @@ impl Canvas {
     }
 
     fn around(&mut self, before: Option<Around>, cx: &mut PlaceCx<'_>) -> Option<Around> {
-        let part = self.part.clone()?;
+        let part = self.mine.part().cloned()?;
         let (line, letter) = self.held()?;
         let (root, master, width) = (Arc::clone(&letter.name), line.view.weight()?.drawn.clone()?, letter.drawn.width);
-        let black = self.stack.get(line.text).is_some_and(|text| text.black);
+        let black = self.texts().get(line.text).is_some_and(|text| text.black);
         let art = self.layers.color.art();
         let key = Key { turn: art.turn(), root, master, part, black };
         if let Some(before) = before.as_ref()
@@ -105,8 +105,8 @@ impl Canvas {
         }
         let font = Arc::clone(&cx.view.doc.font);
         let assets: Arc<dyn AssetStore> = cx.old_window().session.files_seen();
-        let way = walk(&key.part, &font, &key.root, &key.master, None);
-        if way.steps.len() != key.part.steps.len() {
+        let way = walk(&key.part, &font, &key.root, &key.master);
+        if way.steps.len() != key.part.steps().len() {
             return None;
         }
         let (mut plain, mut colors) = (BezPath::new(), Vec::new());

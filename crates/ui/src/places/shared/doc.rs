@@ -367,6 +367,11 @@ impl Doc {
         parse_prefix(&self.map, text, limit).map(|(items, _)| items).unwrap_or_default()
     }
 
+    /// The letters by their characters, for what reads a text by itself.
+    pub fn charmap(&self) -> &Charmap {
+        &self.map
+    }
+
     /// The letter for one character.
     pub fn letter(&self, c: char) -> Option<&Arc<str>> {
         self.map.glyph(c)

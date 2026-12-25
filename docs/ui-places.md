@@ -117,8 +117,8 @@ one comes back to the window.
 | `weight_cluster` | glyphs that stand on each other, drawn at each stop of every axis instead of the letters |
 | `has_foot`, `foot` | the row at the bottom of the window; without them it is not there |
 | `key` | what a plain key does here. Name the key in the tooltip of the control that does the same, or in its row of a menu |
-| `read` | making ready what you keep for each font, before anybody asks for it: called whenever the window reads the font while the place shows. Another font may come before you show this one, so give nothing up here |
-| `line`, `lead` | for the place whose lines have places of their own on the axes, which is Edit: the line in use and where it stands, and what the strip, a command or the linked side asks of it (`edit/asked.rs`) |
+| `read` | making ready what you keep for each font, before anybody asks for it: called whenever the window reads the font while the place shows. Another font may come before you show this one, so give nothing up here. Edit gives the texts the state is to have of the font |
+| `lead`, `go_with_linked` | for the place whose lines have places of their own on the axes, which is Edit: what the strip or a command asks of it (`edit/asked.rs`), and that a letter of the linked side waits for it |
 | `carry` | taking along what you remember by its place on the axes, by a glyph's name or by its number in the font. Every place that was made is told of each change of the font once, in their order, with the font before and after (`FontChange`), also one that does not show. What has an id needs nothing; a row without one goes through `carry::row_in`, when `carry::moves_rows` says so |
 | `another_font` | forgetting what is picked, open or half typed in the font of before: another one came to the front. Every place that was made is told, also one that does not show, after its `settle` |
 | `open` | going to a thing of this place, from `cx.go("edit", json!({"tool": "space", "glyph": "n", "side": "left"}))` |
@@ -128,7 +128,8 @@ one comes back to the window.
 | `follow` | what was to follow a command you gave to `cx.run_then`, with what the command made |
 | `save`, `restore` | how this place looks: the page, the tool, sizes, folds. The arrangement of the window and every named workspace keep it |
 | `work`, `take_work` | the work this computer keeps, in named parts: typed texts, marks, recipes, paths. The window keeps it once |
-| `notes`, `noted` | what the place noted about a font by itself, such as the kerning pairs one checked, and what a font took |
+| `notes` | what the place noted about a font by itself, such as the kerning pairs one checked |
+| `see` | what the state of the window has of this side, for Edit, which keeps it to read |
 
 `features/` is an example of a place of its own, `edit/` and `glyphs/` of today's canvas and panels in the frame.
 
@@ -256,7 +257,7 @@ one comes back to the window.
   The window puts the notes of every place into every open font (`frame/notes.rs`) before a command that can write a font
   (a save, a close, a UFO, a batch with one of these, any macro), and when a side, an arrangement or the window goes. So
   `notes` is asked for fonts that show nowhere now, and again for the same notes. Two places may note under one name: the
-  value given takes the place of the one in the font, so join them, and learn from `noted` what another place wrote.
+  value given takes the place of the one in the font, so join them.
 - **How the place looks** (page, tool, sizes, folds, switches): `save` and `restore`, on this computer. It is part of the
   arrangement, so a named workspace has it too: nothing in it may be of a font or typed by the person. The state of one
   place has at most 8 KB.

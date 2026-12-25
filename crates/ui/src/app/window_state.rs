@@ -42,7 +42,7 @@ impl GlyphCraftApp {
 
     /// The number of the newest undo step of a font, 0 for none: where a step of the texts stands among the font's. A change that a
     /// place has open counts with the number it will have: it ends before anything else is done.
-    fn font_step(&self, doc: &DocState) -> u64 {
+    pub(crate) fn font_step(&self, doc: &DocState) -> u64 {
         let front = self.session.active().is_some_and(|active| active.id == doc.id);
         let open = self.session.interaction_step().filter(|_| front && self.change_open);
         open.unwrap_or_else(|| doc.history.undo.last().map_or(0, |step| step.step))
@@ -55,7 +55,6 @@ fn document(action: &Action) -> Option<DocId> {
         | Action::Closed { doc }
         | Action::Go { doc, .. }
         | Action::Glyph { doc, .. }
-        | Action::Line { doc, .. }
         | Action::Texts { doc, .. }
         | Action::Edit { doc, .. }
         | Action::Tabs { doc, .. }
