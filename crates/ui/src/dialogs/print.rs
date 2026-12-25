@@ -45,6 +45,7 @@ use glyphcraft_engine::file_access::{self, Scope};
 use glyphcraft_model::Font;
 use serde_json::{Map, Value, json};
 
+use super::fonts::{self, Undo};
 use super::late_text::LateText;
 use super::windows;
 use crate::app::plain_text;
@@ -556,7 +557,7 @@ fn land(app: &mut GlyphCraftApp) {
     }
     let made = if std::mem::take(&mut app.printing.again) {
         let scope = app.printing.scope.clone();
-        match crate::control::within(app, &scope, make_pages) {
+        match crate::control::within(app, &scope, |app| fonts::with(app, ID, make_pages).and_then(|made| made)) {
             Ok(()) => return,
             Err(e) => Err(e),
         }
@@ -574,6 +575,13 @@ fn show(app: &mut GlyphCraftApp, made: Result<Pages, String>) {
         Ok(pages) => (Some(pages), None),
         Err(e) => (None, Some(e)),
     };
+}
+
+/// Has the state say that no dialog is open; pages under way for it are dropped as they land.
+pub(super) fn put_away(app: &mut GlyphCraftApp) -> Undo {
+    let blank = PrintState { setup: app.printing.setup.clone(), generation: app.printing.generation, ..PrintState::default() };
+    let was = std::mem::replace(&mut app.printing, blank);
+    Box::new(move |app| app.printing = was)
 }
 
 /// One frame's look at the pages under way.
@@ -696,7 +704,7 @@ impl PrintModel {
             setup: st.setup.clone(),
             styles: masters.chain(instances).collect(),
             default_style: font.default_master().ok().and_then(|d| font.masters.iter().position(|m| m.id == d.id)).unwrap_or(0),
-            selected: app.view.font_view.selected.len(),
+            selected: crate::shell::tabs::selected(app).len(),
             pages: st.pages.clone(),
             error: st.error.clone(),
             making: st.making.is_some(),

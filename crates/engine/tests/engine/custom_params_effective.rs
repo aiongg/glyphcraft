@@ -290,7 +290,7 @@ fn a_parameter_on_a_level_its_reader_does_not_look_at_has_no_effect() {
     let out = effective(&mut s, "instance", "Thin");
     let autohint = only(&out, "Autohint");
     assert_eq!((&autohint["effect"], &autohint["from"]), (&json!("noEffect"), &json!("font")), "{out}");
-    assert!(autohint["reason"].as_str().unwrap().contains("the export itself only"), "{out}");
+    assert!(autohint["reason"].as_str().unwrap().contains("the instance itself only"), "{out}");
     let upm = only(&out, "Scale to UPM");
     assert_eq!((&upm["value"], &upm["replaces"][0]["value"]), (&json!(500), &json!(2000)), "{out}");
     assert_eq!(only(&out, "glyphOrder")["effect"], "noEffect", "the order is the font's: {out}");

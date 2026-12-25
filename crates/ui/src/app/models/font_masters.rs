@@ -7,7 +7,6 @@
 use craft::ui::contract::PlainData;
 use glyphcraft_engine::fontinfo::rows::RowKind;
 use glyphcraft_engine::fontinfo::{MAX_MASTERS, MAX_METRIC_DEFS, MAX_STEM_DEFS, Scope};
-use glyphcraft_engine::model::axes::design_value;
 use glyphcraft_engine::model::{Font, MetricId, metric};
 
 use super::font_info::{MAX_SHOWN, RowModel, builtin, rows};

@@ -154,7 +154,7 @@ fn keys(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, sent: &mu
     }
     kit::part(ui, above, "prefs.keys", Layout::top_down(egui::Align::Min), |ui| {
         ui.spacing_mut().item_spacing = vec2(part::S, part::S);
-        sent.extend(local.shortcuts.show(ui));
+        sent.extend(local.shortcuts.show(ui, model.places));
     });
     let way = Way::of(below);
     let line = Rect::from_center_size(below.center(), vec2(below.width(), part::field()));

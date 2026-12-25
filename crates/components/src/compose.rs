@@ -205,11 +205,11 @@ pub fn composite_glyph_among(pairs: &first_places::Pairs, data: &GlyphData, name
             }
         }
     }
-    first_places::as_in_other_letters(pairs, data, align_new_glyph(font, glyph)?, parts, &marks)
+    first_places::as_in_other_letters(pairs, data, align_new_glyph(font, data, glyph)?, parts, &marks)
 }
 
 /// `glyph` with its master layers aligned in a copy of `font` that holds it.
-fn align_new_glyph(font: &Font, glyph: Glyph) -> Result<Glyph, ComponentsError> {
+fn align_new_glyph(font: &Font, data: &GlyphData, glyph: Glyph) -> Result<Glyph, ComponentsError> {
     let name = glyph.name.clone();
     let mut scratch = font.clone();
     if scratch.glyphs.get(&name).is_some() {
@@ -221,7 +221,7 @@ fn align_new_glyph(font: &Font, glyph: Glyph) -> Result<Glyph, ComponentsError> 
     }
     let mut aligned: Vec<Layer> = Vec::new();
     for master in font.masters.iter() {
-        if let Some(layer) = align::align_layer(&scratch, &name, &master.id)? {
+        if let Some(layer) = align::align_layer(&scratch, data, &name, &master.id)? {
             aligned.push(layer);
         }
     }
@@ -237,7 +237,7 @@ fn align_new_glyph(font: &Font, glyph: Glyph) -> Result<Glyph, ComponentsError> 
 /// The chain of glyphs from `from` to a component that names `target`, following components on
 /// every layer; `None` when there is none. Visits each glyph once, at most
 /// [`MAX_COMPONENT_DEPTH`] deep.
-fn path_to(font: &Font, from: &str, target: &str) -> Option<Vec<String>> {
+pub fn path_to(font: &Font, from: &str, target: &str) -> Option<Vec<String>> {
     fn walk(font: &Font, at: &str, target: &str, depth: usize, seen: &mut HashSet<String>, path: &mut Vec<String>) -> bool {
         if depth > MAX_COMPONENT_DEPTH || !seen.insert(at.to_string()) {
             return false;

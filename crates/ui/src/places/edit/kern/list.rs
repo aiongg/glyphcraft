@@ -1,8 +1,9 @@
 //! The tab Pairs of the panel Kerning (card K1): a search, which pairs and their order, the pairs with a field for the
-//! value of each and whether one has checked them, and the bottom row. It works with any tool.
+//! value of each and whether one has checked them, and the bottom row. It shows whatever tool is on.
 //!
-//! A press holds a pair on the canvas; Cmd and Shift choose more of them. The list then has the keyboard: the arrows, a
-//! typed value, Delete, Copy and Paste act on the chosen pairs ([`super::many`]).
+//! A press holds a pair on the canvas with Kerning on, so that Properties has the groups of the pair and says whether it is an
+//! exception; Cmd and Shift choose more of them. The list then has the keyboard: the arrows, a typed value, Delete, Copy and
+//! Paste act on the chosen pairs ([`super::many`]).
 
 use std::collections::BTreeSet;
 use std::rc::Rc;
@@ -64,6 +65,8 @@ pub struct List {
     pub(super) going: Option<(Pair, f64)>,
     /// The pair that was chosen in the list last. While it is the held one, one goes on from it in the order of the list.
     pub(super) led: Option<Pair>,
+    /// The pair the list went to and Kerning is to be on for ([`Kern::wants_tool`]).
+    pub(super) wants: Option<Pair>,
     pub(super) chosen: Chosen<Pair>,
     pub(super) keys: Keys,
     /// The pairs as the panel showed them last.
@@ -79,6 +82,13 @@ pub struct List {
 }
 
 impl List {
+    /// Another font is in front, which may have the same pairs.
+    pub(super) fn another_font(&mut self) {
+        (self.chosen, self.idle) = (Chosen::default(), Chosen::default());
+        (self.held, self.going, self.led, self.shown, self.idle_found) = (None, None, None, None, None);
+        self.typing = false;
+    }
+
     pub fn save(&self) -> Value {
         json!({ "byValue": self.by_value })
     }
@@ -269,10 +279,7 @@ impl Kern {
         for edit in given {
             match edit {
                 EditCommand::Copy => self.act(Act::Copy, cx, words),
-                EditCommand::Cut => {
-                    self.act(Act::Copy, cx, words);
-                    self.act(Act::Delete, cx, words);
-                }
+                EditCommand::Cut => self.cut(ui, cx, words),
                 EditCommand::Paste => self.act(Act::Paste, cx, words),
                 EditCommand::Delete => self.act(Act::Delete, cx, words),
                 EditCommand::SelectAll => {
@@ -539,6 +546,21 @@ impl Kern {
         count
     }
 
+    /// As Delete, only for pairs one picked in the list: a pair can be chosen because the canvas holds it. That nothing was
+    /// cut is said, for the clipboard still has what it had.
+    fn cut(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
+        // A refused Cut leaves the pick for the next one.
+        if self.idle_shows() || self.refuses_cut(cx, words) {
+            return;
+        }
+        if !used::takes_own(ui.ctx(), self.marked(cx)) {
+            cx.say(words.cut_unpicked.as_str());
+            return;
+        }
+        let rows = self.chosen_pairs();
+        self.cut_rows(&rows, cx, words);
+    }
+
     fn act(&mut self, act: Act, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
         if self.idle_shows() {
             if matches!(act, Act::Delete | Act::DeleteAll) {
@@ -550,7 +572,9 @@ impl Kern {
         }
         let rows = self.chosen_pairs();
         match act {
-            Act::Copy => self.copy_rows(&rows, cx, words),
+            Act::Copy => {
+                self.copy_rows(&rows, cx, words);
+            }
             Act::Paste => self.paste_rows(cx, words),
             Act::Delete => self.delete_rows(&rows, false, cx, words),
             Act::DeleteAll => self.delete_rows(&rows, true, cx, words),

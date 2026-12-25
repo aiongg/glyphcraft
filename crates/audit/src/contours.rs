@@ -220,11 +220,19 @@ pub(crate) fn tiny_contour(input: &LayerInput<'_>, p: &Params<'_>, sink: &mut Si
         let area = b.width() * b.height();
         if area < min {
             sink.push(
-                Hit::new("tiny", format!("Path {} covers only {} square units.", Nth(c.shape), num(area)))
-                    .shapes(vec![c.shape])
-                    .bounds(b)
-                    .at(b.center())
-                    .data("area", area),
+                Hit::new(
+                    "tiny",
+                    format!(
+                        "Path {} covers only {} {units}.",
+                        Nth(c.shape),
+                        num(area),
+                        units = glyphcraft_model::noun(num(area), "square unit", "square units")
+                    ),
+                )
+                .shapes(vec![c.shape])
+                .bounds(b)
+                .at(b.center())
+                .data("area", area),
             );
         }
     }

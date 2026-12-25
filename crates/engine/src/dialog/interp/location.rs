@@ -174,7 +174,10 @@ fn virtual_given(session: &Session, given: &Map<String, Value>) -> Result<Map<St
     let Some(value) = stored.get(index) else {
         return Err(match stored.len() {
             0 => format!("{TITLE}: the font has no Virtual Master parameter: add it first"),
-            n => format!("{TITLE}: the font has {n} Virtual Master parameters; there is none with index {index}"),
+            n => format!(
+                "{TITLE}: the font has {n} {parameters}; there is none with index {index}",
+                parameters = glyphcraft_model::noun(n, "Virtual Master parameter", "Virtual Master parameters")
+            ),
         });
     };
     let mut out = given.clone();

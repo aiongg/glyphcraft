@@ -15,10 +15,10 @@
 //! | background | `background` `{shapes, anchors, guides, hints, annotations, backgroundImage}` | `paths` and `components` for `shapes`, `guideLines` for `guides` |
 //! | user data | `userData` | the same |
 //!
-//! A key becomes a field only when writing the field back says the same ([`crate::same_value`]); a
-//! list only when every item does; the background only as a whole. When the text differs (quotes,
-//! key order, layout), the value as read stays beside the field and is written while the field
-//! still says it. Anything else stays
+//! A key becomes a field only when writing the field back says the same ([`crate::same_value`]), and
+//! so does each item of a list, the other items being kept beside it ([`crate::unread`]); the
+//! background only as a whole. When the text differs (quotes, key order, layout), the value as read
+//! stays beside the field and is written while the field still says it. Anything else stays
 //! in the layer's `Extra` as written, and so does a value the writer leaves out (`visible = 0`, an
 //! empty list or dictionary), which the writer then writes from there. Version 2 names stay names:
 //! the attributes read from them are the model's view, and a change to the attributes that the
@@ -95,10 +95,10 @@ pub(crate) fn take_same<T>(
     Some(t)
 }
 
-/// The list under `key`, item by item, when it has from 1 to `max` items and every item writes
-/// back as the same value; when the text differs, the list as read stays beside the field
-/// ([`crate::LAYOUT_KEY`]). Otherwise empty, and the list stays in `d`.
-fn take_list<T>(
+/// The items of the list under `key` that write back as the same value; the others are kept beside
+/// them ([`crate::unread`]), and so are all of a list of more than `max`. When the text differs, the
+/// list as read stays beside the field ([`crate::LAYOUT_KEY`]). An empty list stays in `d`.
+pub(crate) fn take_list<T>(
     d: &mut Dict,
     key: &str,
     version: u32,
@@ -106,29 +106,13 @@ fn take_list<T>(
     read: impl Fn(&Value) -> Option<T>,
     write: impl Fn(&T) -> Option<Value>,
 ) -> Vec<T> {
-    let Some(Value::Array(a)) = d.get(key) else { return Vec::new() };
-    if a.items.is_empty() || a.items.len() > max {
-        return Vec::new();
-    }
-    let mut out = Vec::with_capacity(a.items.len());
-    let mut relayout = a.layout != Layout::Multiline;
-    for item in &a.items {
-        let Some(t) = read(item) else { return Vec::new() };
-        let Some(w) = write(&t) else { return Vec::new() };
-        if !same_text(&w, item, version) {
-            if !crate::same_value(&w, item) {
-                return Vec::new();
-            }
-            relayout = true;
-        }
-        out.push(t);
-    }
-    if let Some(source) = take(d, key)
-        && relayout
-    {
-        crate::keep_layout(d, key, source);
-    }
-    out
+    let fits = d.get(key).and_then(Value::as_array).is_some_and(|a| a.items.len() <= max);
+    crate::unread::take_items(d, key, true, |item| {
+        let t = read(item).filter(|_| fits)?;
+        let w = write(&t)?;
+        let same = same_text(&w, item, version);
+        (same || crate::same_value(&w, item)).then_some((t, same))
+    })
 }
 
 fn push_list<T>(e: &mut Vec<(Str, Value)>, key: &str, items: &[T], write: impl Fn(&T) -> Option<Value>, what: &str) -> Result<()> {
@@ -284,7 +268,7 @@ fn write_attrs(a: &LayerAttrs, axes: &[Axis]) -> Option<Value> {
 }
 
 /// The attributes without the smart-glyph poles, which have a key of their own.
-fn has_attr_keys(a: &LayerAttrs) -> bool {
+pub(crate) fn has_attr_keys(a: &LayerAttrs) -> bool {
     !LayerAttrs { smart_poles: Vec::new(), ..a.clone() }.is_empty()
 }
 

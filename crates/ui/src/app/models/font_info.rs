@@ -628,7 +628,7 @@ fn param_editor(name: &str, value: &Value, scope: Scope, font: &Font) -> Editor 
         ParamKind::Bool => Editor::Bool(fv::flag(value).unwrap_or(false)),
         ParamKind::Number => Editor::Number(fv::number(value)),
         ParamKind::String => plain_text(value).map_or_else(|| Editor::Summary(summary(value)), Editor::Text),
-        ParamKind::List => fv::lines(value).map_or_else(|| Editor::Summary(summary(value)), |lines| Editor::Lines(lines.join("\n"))),
+        ParamKind::List => names::editor_lines(name, value).map_or_else(|| Editor::Summary(summary(value)), Editor::Lines),
         ParamKind::Dict => dict(value),
         ParamKind::Localized => fv::localized(value).map_or_else(
             || Editor::Summary(summary(value)),

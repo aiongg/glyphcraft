@@ -156,10 +156,12 @@ fn build_variable(s: &Session, p: &Params) -> Result<(Built, At)> {
         return Err(p.bad("the font has no axes, so there is no variable font to preview"));
     }
     let place = design_location(p, font)?;
-    let (setting, compiled, mut warnings) = compile::variable_preview(s, p.bool_or("autohint", false)?)?;
+    let own = glyphcraft_compile::var::with_subspace_settings(font)?;
+    let built = own.as_ref().unwrap_or(font);
+    let (setting, compiled, mut warnings) = compile::variable_preview(s, built, p.bool_or("autohint", false)?)?;
     let space = match setting {
-        Some(i) => Designspace::for_setting(font, i),
-        None => Designspace::new(font),
+        Some(i) => Designspace::for_setting(built, i),
+        None => Designspace::new(built),
     }
     .map_err(|e| p.bad(format!("the font's axes and masters cannot interpolate: {e}")))?;
     let mut at = At { design: Map::new(), user: Vec::new() };
@@ -168,14 +170,14 @@ fn build_variable(s: &Session, p: &Params) -> Result<(Built, At)> {
             warnings.push(format!("the variable font has no axis `{}`, so its value does not apply", axis.tag));
             continue;
         };
-        let user = built.map.to_user(value);
+        let user = built.to_external(value);
         if user < built.external.minimum - 1e-6 || user > built.external.maximum + 1e-6 {
             warnings.push(format!("{value} is outside the range of axis `{}`; the preview stands at the nearest end", axis.tag));
         }
         at.design.insert(axis.tag.clone(), json!(value));
         at.user.push((axis.tag.clone(), user as f32));
     }
-    let label = setting.and_then(|i| font.instances.get(i)).map_or_else(|| "variable".to_string(), |i| i.name.clone());
+    let label = setting.and_then(|i| built.instances.get(i)).map_or_else(|| "variable".to_string(), |i| i.name.clone());
     Ok((Built { bytes: compiled.bytes.into(), glyph_order: compiled.glyph_order, label, warnings }, at))
 }
 

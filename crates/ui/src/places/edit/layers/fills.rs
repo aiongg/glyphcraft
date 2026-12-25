@@ -93,7 +93,7 @@ fn seen(scheme: &Scheme, look: &Look, color: Color) -> Rgba {
 }
 
 fn has_stroke(attrs: &ShapeAttrs) -> bool {
-    matches!(attrs.stroke_width, Some(Dimension::Number(width)) if width > 0.0)
+    attrs.stroke_width.as_ref().and_then(Dimension::number).is_some_and(|width| width > 0.0)
 }
 
 /// The color a path without a gradient is filled with; `None` for one that has only a stroke.
@@ -331,8 +331,7 @@ impl<'a> Fills<'a> {
     pub fn thickness(&self) -> Option<f64> {
         let width = |attrs: &ShapeAttrs| match &attrs.stroke_width {
             None => Some(0.0),
-            Some(Dimension::Number(width)) => Some(width.max(0.0)),
-            Some(Dimension::Expression(_)) => None,
+            Some(width) => width.number().map(|width| width.max(0.0)),
         };
         shared(self.shown().map(width)).flatten()
     }

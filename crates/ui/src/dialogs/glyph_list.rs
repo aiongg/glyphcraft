@@ -31,7 +31,7 @@ craft::ui::words! {
         value: "glyphcraftGlyphList.value" = "Glyphs";
         search: "glyphcraftGlyphList.search" = "Search";
         more: "glyphcraftGlyphList.more" = "More glyphs match. Type more of the name.";
-        none: "glyphcraftGlyphList.none" = "No glyph matches.";
+        none: "glyphcraftGlyphList.none" = "No glyph matches";
     }
 }
 

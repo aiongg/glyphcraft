@@ -181,7 +181,7 @@ fn a_shows_the_collisions_and_then_the_pairs() {
     for shows in [true, false] {
         key(&mut t, "A", json!({}));
         t.frames(3);
-        assert_eq!(found(&mut t, "Near").is_some(), shows);
+        assert_eq!(found(&mut t, "Nearly touching").is_some(), shows);
         assert!(t.app.view.panel_shows(PAIRS));
     }
 }

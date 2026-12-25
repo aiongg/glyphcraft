@@ -280,6 +280,8 @@ pub struct ManagerView {
     pub preview: Option<Shot>,
     /// The last download or install problem.
     pub problem: Option<String>,
+    /// [`Self::problem`] came from reading the indexes, so a reading that succeeds ends it.
+    pub reading_failed: bool,
     /// Moves with every change of what the window shows, so the dialog knows to take it again.
     pub revision: u64,
     /// The extensions' revision and filters the list was made for; `None`: make it again.
@@ -305,6 +307,7 @@ impl Default for ManagerView {
             indexes: IndexesModel::default(),
             preview: None,
             problem: None,
+            reading_failed: false,
             revision: 0,
             seen: None,
             reported: Vec::new(),
@@ -343,6 +346,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             // A failed reading leaves the window open with the reason under the list.
             if let Err(e) = app.run_command("pluginManager.reloadIndexes", params) {
                 app.view.extensions.manager.problem = Some(e);
+                app.view.extensions.manager.reading_failed = true;
             }
         }
         "pluginManager.enlargePreview" => match text("id") {

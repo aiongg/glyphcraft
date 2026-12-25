@@ -243,7 +243,7 @@ pub fn placed(font: &Font, glyph: &Glyph, layer: &Layer, at: usize, cache: &mut 
 
 /// Those of the components `shapes` of `layer` that are [`placed`]. The layer is laid out once for all of them.
 pub fn placed_among(font: &Font, glyph: &Glyph, layer: &Layer, shapes: &[usize], cache: &mut AnchorCache) -> Vec<usize> {
-    let aligned: HashSet<usize> = align::aligned_components(font, layer).into_iter().map(|(at, _)| at).collect();
+    let aligned: HashSet<usize> = align::aligned_components(font, cache.data(), layer).into_iter().map(|(at, _)| at).collect();
     if !shapes.iter().any(|at| aligned.contains(at)) {
         return shapes.to_vec();
     }
@@ -333,7 +333,7 @@ struct Letters<'f> {
 
 impl<'f> Letters<'f> {
     fn new(pairs: &'f Pairs<'_>, data: &'f GlyphData, name: &'f str) -> Self {
-        Self { font: pairs.font, data, pairs: pairs.all(), name, said: HashMap::new(), sides: HashMap::new(), cache: AnchorCache::new() }
+        Self { font: pairs.font, data, pairs: pairs.all(), name, said: HashMap::new(), sides: HashMap::new(), cache: AnchorCache::new(data) }
     }
 
     /// What the letters have beside `part`, in the order of the names.
@@ -467,7 +467,7 @@ fn plans(pairs: &Pairs, data: &GlyphData, name: &str, parts: &[String], marks: &
             _ if held => Plan::Anchors,
             _ => {
                 let itself = font.glyph(name).filter(|_| first);
-                let mut at = itself.and_then(|g| said_in(font, g, base, part, side.as_deref(), &mut AnchorCache::new())).map(Plan::At);
+                let mut at = itself.and_then(|g| said_in(font, g, base, part, side.as_deref(), &mut AnchorCache::new(data))).map(Plan::At);
                 if at.is_none() && first && lacks {
                     at = letters.by_other_marks(base, part).map(Plan::At);
                 }
@@ -528,7 +528,7 @@ pub(crate) fn as_in_other_letters(
     if plans.iter().all(|plan| matches!(plan, Plan::Anchors)) {
         return Ok(glyph);
     }
-    let mut cache = AnchorCache::new();
+    let mut cache = AnchorCache::new(data);
     for master in font.masters.iter() {
         let Some(built) = glyph.layer(&master.id).filter(|l| l.shapes.len() == parts.len()).cloned() else { continue };
         // The bases alone, since a mark without an attaching anchor counts as one more base.
@@ -610,7 +610,7 @@ fn usual_spot(font: &Font, data: &GlyphData, below: &[(&str, Point)], side: &str
 /// Whether a letter other than `name` that uses one of `given` has a part which a person or the font placed ([`placed`]),
 /// and which stands elsewhere in `next` than in `font`. A letter that hangs together by an anchor at the side of a turned
 /// part of `given` counts too: it was made that way.
-fn moves_placed_parts(font: &Font, data: &GlyphData, next: &Font, given: &[String], name: &str) -> bool {
+pub fn moves_placed_parts(font: &Font, data: &GlyphData, next: &Font, given: &[String], name: &str) -> bool {
     let at_side = |glyph: &&String| {
         font.masters.iter().any(|m| {
             let all = effective_anchors_with(font, Some(data), glyph, &m.id).map_or(0, |all| all.len());
@@ -619,7 +619,7 @@ fn moves_placed_parts(font: &Font, data: &GlyphData, next: &Font, given: &[Strin
     };
     let turned: Vec<&String> = given.iter().filter(at_side).collect();
     let users = ComponentIndex::new(font).dependents(given.iter().map(String::as_str));
-    let (mut before, mut after) = (AnchorCache::new(), AnchorCache::new());
+    let (mut before, mut after) = (AnchorCache::new(data), AnchorCache::new(data));
     users.iter().filter(|user| *user != name).filter_map(|user| font.glyph(user)).any(|glyph| {
         glyph.layers.iter().filter(|l| l.shapes.len() <= MAX_LAYER_COMPONENTS).any(|layer| {
             let Ok(Some(new)) = align::align_layer_cached(next, glyph, layer, &mut after) else { return false };
@@ -687,13 +687,20 @@ pub fn follow_drawings(old: &Font, new: &Font, data: &GlyphData, drawn: &[Drawn]
 }
 
 /// Whether a layer has nothing whole drawn and just the anchors [`ready_parts`] gave it while it was empty: the names and
-/// the heights are the same. Its width may have changed since, and an outline may be begun.
-fn given_empty(font: &Font, data: &GlyphData, glyph: &str, layer: &str) -> bool {
+/// the heights are the same, and none is moved sideways from the others. Its width may have changed since, which moves the
+/// places of all of them alike, and an outline may be begun.
+pub fn given_empty(font: &Font, data: &GlyphData, glyph: &str, layer: &str) -> bool {
     let Some(now) = font.glyph(glyph).and_then(|g| g.layer(layer)).filter(|l| whole_shapes(l) == 0) else { return false };
     let Some(bare) = bared(font, glyph, layer, true) else { return false };
     let usual = default_anchors(&bare, data, glyph, layer).unwrap_or_default();
-    let at: HashMap<&str, f64> = usual.iter().map(|a| (a.name.as_str(), a.y)).collect();
-    now.anchors.len() == usual.len() && now.anchors.iter().all(|a| at.get(a.name.as_str()).is_some_and(|y| (y - a.y).abs() < 1.0))
+    let at: HashMap<&str, (f64, f64)> = usual.iter().map(|a| (a.name.as_str(), (a.x, a.y))).collect();
+    let mut aside: Option<f64> = None;
+    let in_place = |a: &Anchor| {
+        let Some((x, y)) = at.get(a.name.as_str()) else { return false };
+        let off = a.x - x;
+        (y - a.y).abs() < 1.0 && (off - *aside.get_or_insert(off)).abs() < 1.0
+    };
+    now.anchors.len() == usual.len() && now.anchors.iter().all(in_place)
 }
 
 /// `font` with a layer that has no anchors, and with `empty` no shapes either.

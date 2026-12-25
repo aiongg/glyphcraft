@@ -5,8 +5,8 @@
 //! offset arithmetic), the re-alignment half of `components.liveUpdateFromBaseGlyph`.
 //!
 //! Contract:
-//! - [`derived_metrics`]: an aligned layer's width and sidebearings come from its base
-//!   components (advances summed, no kerning; marks attached by anchors do not count), plus the
+//! - [`derived_metrics`]: an aligned layer's width and sidebearings come from the bases that stand
+//!   in the row (advances summed, no kerning; marks and components placed by hand do not count), plus the
 //!   offsets of `=+N` / `=-N` metrics keys ([`parse_offset`]).
 //! - [`realign`] is the engine hook. After a font-changing command it takes the font before and
 //!   after, and re-aligns the glyphs that changed and every glyph that depends on them, in
@@ -38,7 +38,8 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use glyphcraft_geom::{BezPath, Shape as _};
-use glyphcraft_model::{Component, Font, Glyph, GlyphTable, Layer, Master, Shape, Transform};
+use glyphcraft_glyphdata::GlyphData;
+use glyphcraft_model::{Component, Font, Glyph, GlyphTable, Layer, Master, PerAxis, Shape, Transform};
 
 use crate::ComponentsError;
 use crate::align::{align_layer_cached, alignment_off, find_layer, plan_layer};
@@ -80,19 +81,19 @@ pub(crate) fn offsets(glyph: &Glyph, layer: &Layer) -> (f64, f64) {
     (side(&own.left, &shared.left), side(&own.right, &shared.right))
 }
 
-/// What alignment reads of the base parts of one layer.
+/// What alignment reads of the parts in the row of one layer.
 struct Reached<'a> {
     width: f64,
     /// Where the parts begin and end, and which glyph reaches there; `None` without outlines.
     ends: Option<[(f64, &'a str); 2]>,
 }
 
-fn reached<'a>(font: &'a Font, g: &'a Glyph, l: &'a Layer) -> Result<Option<(Reached<'a>, Vec<&'a str>)>, ComponentsError> {
-    let Some(plan) = plan_layer(font, g, l, &mut AnchorCache::new())? else { return Ok(None) };
+fn reached<'a>(font: &'a Font, data: &GlyphData, g: &'a Glyph, l: &'a Layer) -> Result<Option<(Reached<'a>, Vec<&'a str>)>, ComponentsError> {
+    let Some(plan) = plan_layer(font, g, l, &mut AnchorCache::new(data))? else { return Ok(None) };
     let Some(width) = plan.width else { return Ok(None) };
     let mut ends: Option<[(f64, &str); 2]> = None;
     let mut names = Vec::new();
-    for part in plan.parts.iter().filter(|p| p.base) {
+    for part in plan.parts.iter().filter(|p| p.in_row) {
         let Some((base, base_layer)) = &part.source else { continue };
         let Some(base_glyph) = font.glyph(base) else { continue };
         let name = base_glyph.name.as_str();
@@ -125,18 +126,18 @@ fn reached<'a>(font: &'a Font, g: &'a Glyph, l: &'a Layer) -> Result<Option<(Rea
 }
 
 /// The derived metrics of `glyph`'s layer `layer`, with the layer's offset keys applied; `None`
-/// when the layer's metrics are not derived: no component is aligned, or a path is on the layer.
-pub fn derived_metrics(font: &Font, glyph: &str, layer: &str) -> Result<Option<DerivedMetrics>, ComponentsError> {
+/// when the layer's metrics are not derived ([`glyphcraft_model::aligned_row::derives_width`]).
+pub fn derived_metrics(font: &Font, data: &GlyphData, glyph: &str, layer: &str) -> Result<Option<DerivedMetrics>, ComponentsError> {
     let (g, l) = find_layer(font, glyph, layer)?;
-    let Some((Reached { width, ends }, _)) = reached(font, g, l)? else { return Ok(None) };
+    let Some((Reached { width, ends }, _)) = reached(font, data, g, l)? else { return Ok(None) };
     Ok(Some(DerivedMetrics { width, lsb: ends.map(|[lo, _]| lo.0), rsb: ends.map(|[_, hi]| width - hi.0) }))
 }
 
 /// The glyphs the left and the right sidebearing of an aligned layer come from: the base parts that reach furthest to
 /// each side, or the first base part where none is drawn. `None` when the layer's metrics are not derived.
-pub fn side_sources(font: &Font, glyph: &str, layer: &str) -> Result<Option<[String; 2]>, ComponentsError> {
+pub fn side_sources(font: &Font, data: &GlyphData, glyph: &str, layer: &str) -> Result<Option<[String; 2]>, ComponentsError> {
     let (g, l) = find_layer(font, glyph, layer)?;
-    let Some((Reached { ends, .. }, names)) = reached(font, g, l)? else { return Ok(None) };
+    let Some((Reached { ends, .. }, names)) = reached(font, data, g, l)? else { return Ok(None) };
     let first = names.first();
     let ends = ends.map(|ends| ends.map(|(_, name)| name.to_string()));
     Ok(ends.or_else(|| first.map(|name| [name.to_string(), name.to_string()])))
@@ -195,7 +196,7 @@ fn reach(old: &Font, new: &Font) -> Reach {
     if settings {
         return Reach::Everything;
     }
-    let places = |f: &Font| f.masters.iter().map(place).map(|(id, at)| (id.to_string(), at.to_vec())).collect::<BTreeMap<String, Vec<f64>>>();
+    let places = |f: &Font| f.masters.iter().map(place).map(|(id, at)| (id.to_string(), at.clone())).collect::<BTreeMap<String, PerAxis<f64>>>();
     let masters = !Arc::ptr_eq(&old.masters, &new.masters) && places(old) != places(new);
     let axes = !old.axes.shares(&new.axes) && !old.axes.iter().map(|a| &a.tag).eq(new.axes.iter().map(|a| &a.tag));
     if masters || axes { Reach::Intermediate } else { Reach::Nothing }
@@ -206,7 +207,7 @@ fn reach(old: &Font, new: &Font) -> Reach {
 /// place anchors that have expressions over them ([`crate::expressions`]), and what stands on such an anchor follows
 /// because the anchor's glyph changes. The other fields, and the order of the masters, move nothing. A new field is
 /// sorted into one of these groups here.
-fn place(master: &Master) -> (&str, &[f64]) {
+fn place(master: &Master) -> (&str, &PerAxis<f64>) {
     let Master {
         id,
         location,
@@ -224,7 +225,7 @@ fn place(master: &Master) -> (&str, &[f64]) {
         user_data: _,
         extra: _,
     } = master;
-    (id.as_str(), location.as_slice())
+    (id.as_str(), location)
 }
 
 fn differing_glyphs(old: &Font, new: &Font) -> Vec<String> {
@@ -247,8 +248,8 @@ fn differing_glyphs(old: &Font, new: &Font) -> Vec<String> {
 }
 
 /// `font` with `changed` and every glyph that depends on them re-aligned, in dependency order.
-pub fn realign_glyphs(font: Font, changed: &[String]) -> Result<Font, ComponentsError> {
-    realign_on(font, changed, Scope::default())
+pub fn realign_glyphs(font: Font, data: &GlyphData, changed: &[String]) -> Result<Font, ComponentsError> {
+    realign_on(font, data, changed, Scope::default())
 }
 
 /// What of a glyph changed, as alignment reads it.
@@ -283,7 +284,7 @@ struct Scope<'a> {
 }
 
 /// [`realign_glyphs`] on the layers in `scope`, and those that read a re-aligned layer.
-fn realign_on(font: Font, changed: &[String], scope: Scope<'_>) -> Result<Font, ComponentsError> {
+fn realign_on(font: Font, data: &GlyphData, changed: &[String], scope: Scope<'_>) -> Result<Font, ComponentsError> {
     if changed.is_empty() || alignment_off(&font) {
         return Ok(font);
     }
@@ -292,7 +293,7 @@ fn realign_on(font: Font, changed: &[String], scope: Scope<'_>) -> Result<Font, 
     // Glyph position → the ids of its layers that did not change and are re-aligned because they read a
     // changed or re-aligned base layer. Bases come first in `order`, so one pass fills it.
     let mut followed: HashMap<usize, HashSet<String>> = HashMap::new();
-    let mut cache = take_anchor_cache();
+    let mut cache = take_anchor_cache(data);
     let out = realign_in_order(font, order, &affected, scope, &mut followed, &mut cache);
     keep_anchor_cache(cache);
     out
@@ -415,11 +416,13 @@ thread_local! {
     /// at the same address holds the same glyphs.
     static USERS: RefCell<Vec<UsersOf>> = const { RefCell::new(Vec::new()) };
     /// The anchor results of the last re-alignment, for the next one.
-    static ANCHORS: RefCell<AnchorCache> = RefCell::new(AnchorCache::new());
+    static ANCHORS: RefCell<Option<AnchorCache>> = const { RefCell::new(None) };
 }
 
-fn take_anchor_cache() -> AnchorCache {
-    ANCHORS.with(|c| c.try_borrow_mut().map(|mut c| std::mem::take(&mut *c)).unwrap_or_default())
+/// The kept results when they were read from `data`, else none.
+fn take_anchor_cache(data: &GlyphData) -> AnchorCache {
+    let kept = ANCHORS.with(|c| c.try_borrow_mut().ok().and_then(|mut c| c.take()));
+    kept.filter(|cache| cache.reads(data)).unwrap_or_else(|| AnchorCache::new(data))
 }
 
 fn keep_anchor_cache(cache: AnchorCache) {
@@ -428,7 +431,7 @@ fn keep_anchor_cache(cache: AnchorCache) {
     }
     ANCHORS.with(|c| {
         if let Ok(mut c) = c.try_borrow_mut() {
-            *c = cache;
+            *c = Some(cache);
         }
     });
 }
@@ -584,7 +587,7 @@ fn order_with(font: &Font, users: &Users, changed: &[String]) -> Vec<usize> {
 }
 
 /// The distinct base names of the components on every layer of `glyph`.
-fn component_names(glyph: &Glyph) -> impl Iterator<Item = &str> {
+pub(crate) fn component_names(glyph: &Glyph) -> impl Iterator<Item = &str> {
     let mut seen: HashSet<&str> = HashSet::new();
     glyph
         .layers
@@ -602,18 +605,18 @@ fn component_names(glyph: &Glyph) -> impl Iterator<Item = &str> {
 ///
 /// Only the layers the change touched and those that read one of them are re-aligned, so an edit
 /// leaves every other layer as stored. What a change of the masters or the font settings reaches, `reach` says.
-pub fn realign(old: &Font, new: Font) -> Result<Font, ComponentsError> {
+pub fn realign(old: &Font, new: Font, data: &GlyphData) -> Result<Font, ComponentsError> {
     let changed = changed_glyphs(old, &new);
-    realign_known(old, new, &changed)
+    realign_known(old, new, data, &changed)
 }
 
 /// [`realign`] with the glyphs that changed since `old` already known (in the order
 /// [`changed_glyphs`] gives them), so the font is not compared glyph by glyph again.
-pub(crate) fn realign_known(old: &Font, new: Font, changed: &[String]) -> Result<Font, ComponentsError> {
+pub(crate) fn realign_known(old: &Font, new: Font, data: &GlyphData, changed: &[String]) -> Result<Font, ComponentsError> {
     let reach = reach(old, &new);
     if reach == Reach::Everything {
         let all: Vec<String> = new.glyphs.iter().map(|g| g.name.clone()).collect();
-        return realign_on(new, &all, Scope::default());
+        return realign_on(new, data, &all, Scope::default());
     }
     let Touched { mut glyphs, changes, lost } = touched(old, &new, changed);
     let intermediate = reach == Reach::Intermediate;
@@ -624,7 +627,7 @@ pub(crate) fn realign_known(old: &Font, new: Font, changed: &[String]) -> Result
     if glyphs.is_empty() {
         return Ok(new);
     }
-    realign_on(new, &glyphs, Scope { changes: Some(&changes), intermediate, before: lost.then_some(old) })
+    realign_on(new, data, &glyphs, Scope { changes: Some(&changes), intermediate, before: lost.then_some(old) })
 }
 
 /// Whether `glyph` has components on a layer at a location between the masters.

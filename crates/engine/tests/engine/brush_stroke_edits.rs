@@ -343,7 +343,7 @@ fn stroke_commands_refuse_bad_targets_and_colours() {
     }
 }
 
-// ── Remove Stem ─────────────────────────────────────────────────────────────────────────────────
+// ── Delete Stem ─────────────────────────────────────────────────────────────────────────────────
 
 fn stem_session() -> Session {
     let mut s = Session::with_document();

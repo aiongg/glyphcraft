@@ -571,7 +571,7 @@ fn box_knobs_set_the_size_properties() {
     shell(&mut app, "transform.setOrigin", json!({"point": [10, 20]}));
     assert_eq!(at(&app), Some((10.0, 20.0)), "the placed point");
     shell(&mut app, "transform.setOrigin", json!({"mode": "box", "boxPoint": "left", "point": null}));
-    assert_eq!(at(&app), Some((250.0, 50.0)), "a box point puts it aside");
+    assert_eq!(at(&app), Some((0.0, 50.0)), "a box point puts it aside");
 }
 
 /// Info for Selection opens the settings of a selected smart component, the settings of a smart glyph with nothing

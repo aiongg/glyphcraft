@@ -5,7 +5,6 @@
 use craft::ui::contract::PlainData;
 use glyphcraft_engine::fontinfo::Scope;
 use glyphcraft_engine::fontinfo::rows::RowKind;
-use glyphcraft_engine::model::axes::design_value;
 use glyphcraft_engine::model::{Font, Instance, StyleClass, StyleId};
 use serde_json::{Value, json};
 

@@ -177,6 +177,7 @@ fn follow_changes_per_edit_on_inter() {
     s.add_document(font, None).unwrap();
     const EDITS: u32 = 200;
     let (mut hook, mut command, mut realign) = (std::time::Duration::ZERO, std::time::Duration::ZERO, std::time::Duration::ZERO);
+    let data = s.glyph_data().unwrap();
     for i in 0..EDITS {
         let before: Arc<Font> = s.doc().unwrap().font.clone();
         let t = std::time::Instant::now();
@@ -184,11 +185,11 @@ fn follow_changes_per_edit_on_inter() {
         command += t.elapsed();
         let after: Arc<Font> = s.doc().unwrap().font.clone();
         let t = std::time::Instant::now();
-        let out = glyphcraft_components::expressions::follow_changes(&before, Font::clone(&after)).unwrap();
+        let out = glyphcraft_components::expressions::follow_changes(&before, Font::clone(&after), &data).unwrap();
         hook += t.elapsed();
         assert!(out.same_as(&after));
         let t = std::time::Instant::now();
-        let _ = glyphcraft_components::metrics::realign(&before, Font::clone(&after)).unwrap();
+        let _ = glyphcraft_components::metrics::realign(&before, Font::clone(&after), &data).unwrap();
         realign += t.elapsed();
     }
     println!(

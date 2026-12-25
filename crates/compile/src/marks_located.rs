@@ -221,8 +221,10 @@ pub(crate) fn located<'a>(
     let found = effective_anchors_of_layers(&with_layers, data, &wanted);
     if let Some((glyph, e)) = found.failed.first() {
         warnings.push(format!(
-            "anchors were not passed on from components on {} intermediate layers, such as one of `{glyph}`, so those use their own anchors: {e}",
-            found.failed.len()
+            "anchors were not passed on from components on {} {layers} one of `{glyph}`, so {anchors}: {e}",
+            found.failed.len(),
+            layers = glyphcraft_model::noun(found.failed.len(), "intermediate layer,", "intermediate layers, such as"),
+            anchors = glyphcraft_model::noun(found.failed.len(), "it uses its own anchors", "those use their own anchors")
         ));
     }
     let at: HashMap<(&str, usize), &[EffectiveAnchor]> =
@@ -281,7 +283,7 @@ fn follows<'a>(
 
 /// A layer's anchors as stored.
 fn stored(layer: &Layer) -> Vec<EffectiveAnchor> {
-    layer.anchors.iter().map(|a| EffectiveAnchor { name: a.name.clone(), x: a.x, y: a.y, source: AnchorSource::Own }).collect()
+    layer.anchors.iter().map(|a| EffectiveAnchor { name: a.name.clone(), x: a.x, y: a.y, source: AnchorSource::Own, turned: false }).collect()
 }
 
 #[cfg(test)]

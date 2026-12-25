@@ -19,8 +19,8 @@
 //! A glyph that already exists under the new name gets new layers for the masters the command
 //! works on; its other layers stay. The substitutions go into the font's features: lines missing
 //! from a hand-written feature with the tag are appended to it, a feature with the tag is added
-//! when there is none, and an automatic feature with the tag is regenerated instead. Running a
-//! command twice does not repeat a line.
+//! when there is none, and an automatic feature with the tag is regenerated instead; the report
+//! says so when it cannot be. Running a command twice does not repeat a line.
 //!
 //! Paths are scaled node by node; components are scaled with them, and a component whose base
 //! glyph has a derived glyph (made in the same run or already in the font) points at that glyph
@@ -40,9 +40,10 @@ use glyphcraft_features::{EntryKind, EntryRef, MAX_ENTRIES, MAX_ENTRY_BYTES};
 use glyphcraft_geom::{Affine, Point, Shape as _};
 use glyphcraft_model::glyphdata::{Category, GlyphData, validate};
 use glyphcraft_model::plist::Value as PValue;
+use glyphcraft_model::shown_metrics;
 use glyphcraft_model::{
     Component, Font, Glyph, Layer, MAX_COORDINATE, MAX_GLYPHS, MAX_NAME_LEN, Master, Metrics, ModelError, NodeKind, Shape, Snippet, Transform,
-    insert_by_sort_key,
+    insert_by_sort_key, metric,
 };
 use glyphcraft_pathops::stem_filters::{self as sf, AdjustStems, ChangeWeight, CounterMode, PositionMap, StemRule, WeightMethod};
 use glyphcraft_pathops::stems::{StemDirection, StemOptions, detect_stems};
@@ -81,7 +82,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Small Caps…",
             ["Glyph", "Build"],
             None,
-            "{glyphs?: [names] (default: every glyph with a character; letters without a capital and lowercase pair, and other characters without `includeSymbols`, are left out quietly), masters?: [ids] (default: all), suffix?: string (default \".sc\", \".pc\" with `petite`; a dot is added in front when it has none), height?: units (the small-cap height; default: the master's smallCapHeight parameter, else its x-height), stemScale?: {h?: number, v?: number} (new stem width ÷ the capital's: `v` for vertical stems, `h` for horizontal ones; default `v`: the lowercase n's stem ÷ the capital H's, `h`: the same as `v`), petite?: bool (petite capitals: suffix .pc, features pcap and c2pc), includeSymbols?: bool (figures, punctuation and symbols get a scaled copy too, under their own name plus the suffix, mapped in both features)} makes, for each letter, the small capital named after the lowercase letter plus the suffix (A and a both give a.sc) from the capital's outlines: scaled from the cap height to the small-cap height, its stems thickened toward the lowercase weight. A letter built from components takes the width of its base's small capital, with its accents centered on it again. The originals stay as they are. The substitutions go into the features smcp (lowercase → small cap) and c2sc (capital → small cap), or pcap and c2pc: appended to a hand-written feature with the tag, added as a new feature, or regenerated when that feature is automatic. One undo step → {glyphs: [made or remade], created: [names], replaced: [names], skipped: [{glyph, master?, reason}], features: [{tag, action: \"added\" | \"appended\" | \"unchanged\" | \"automatic\", lines}], warnings: [text]}",
+            "{glyphs?: [names] (default: every glyph with a character; letters without a capital and lowercase pair, and other characters without `includeSymbols`, are left out quietly), masters?: [ids] (default: all), suffix?: string (default \".sc\", \".pc\" with `petite`; a dot is added in front when it has none), height?: units (the small-cap height; default: the master's smallCapHeight parameter, else its x-height), stemScale?: {h?: number, v?: number} (new stem width ÷ the capital's: `v` for vertical stems, `h` for horizontal ones; default `v`: the lowercase n's stem ÷ the capital H's, `h`: the same as `v`), petite?: bool (petite capitals: suffix .pc, features pcap and c2pc), includeSymbols?: bool (figures, punctuation and symbols get a scaled copy too, under their own name plus the suffix, mapped in both features)} makes, for each letter, the small capital named after the lowercase letter plus the suffix (A and a both give a.sc) from the capital's outlines: scaled from the cap height to the small-cap height, its stems thickened toward the lowercase weight. A letter built from components takes the width of its base's small capital, with its accents centered on it again. The originals stay as they are. The substitutions go into the features smcp (lowercase → small cap) and c2sc (capital → small cap), or pcap and c2pc: appended to a hand-written feature with the tag, added as a new feature, or regenerated when that feature is automatic. One undo step → {glyphs: [made or remade], created: [names], replaced: [names], skipped: [{glyph, master?, reason}], features: [{tag, action: \"added\" | \"appended\" | \"unchanged\" | \"automatic\" | \"notRegenerated\" (an automatic feature that could not be regenerated keeps its code, with a warning), lines}], warnings: [text]}",
             has_doc,
             add_small_caps
         )
@@ -91,7 +92,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Subscripts / Superscripts…",
             ["Glyph", "Build"],
             None,
-            "{glyphs?: [names] (default: the figures zero to nine), masters?: [ids] (default: all), suffix: string (a dot is added in front when it has none), feature: tag (four letters, digits or underscores, such as sups, subs, sinf, numr, dnom), scale?: number (default 2/3), stemScale?: number (new stem width ÷ the source's; default 0.75, so the copies look darker than plain scaling makes them), shiftY?: units (default: 450 units per 1000 of the em up for every feature but subs, sinf and dnom; 150 per 1000 down for subs and sinf; 0 for dnom)} makes a scaled and shifted copy of each glyph under the suffixed name and maps each original to its copy in the feature. A glyph built from components takes the width of its base's copy, with its accents centered on it again. The originals stay as they are. The substitutions are appended to a hand-written feature with the tag, added as a new feature, or regenerated when that feature is automatic. One undo step → {glyphs: [made or remade], created: [names], replaced: [names], skipped: [{glyph, master?, reason}], features: [{tag, action, lines}], warnings: [text]}",
+            "{glyphs?: [names] (default: the figures zero to nine), masters?: [ids] (default: all), suffix: string (a dot is added in front when it has none), feature: tag (four letters, digits or underscores, such as sups, subs, sinf, numr, dnom), scale?: number (default 2/3), stemScale?: number (new stem width ÷ the source's; default 0.75, so the copies look darker than plain scaling makes them), shiftY?: units (default: 450 units per 1000 of the em up for every feature but subs, sinf, numr and dnom; 150 per 1000 down for subs and sinf; 0 for dnom; for numr, on each master, what puts the numerators' top at the figures' top: the figures' height × (1 − scale), the height being the top of one, else of seven, else the cap height, and 450 per 1000 up without any of them)} makes a scaled and shifted copy of each glyph under the suffixed name and maps each original to its copy in the feature. A glyph built from components takes the width of its base's copy, with its accents centered on it again. The originals stay as they are. The substitutions are appended to a hand-written feature with the tag, added as a new feature, or regenerated when that feature is automatic. One undo step → {glyphs: [made or remade], created: [names], replaced: [names], skipped: [{glyph, master?, reason}], features: [{tag, action (as for glyph.addSmallCaps), lines}], warnings: [text]}",
             has_doc,
             add_sub_superscripts
         )
@@ -259,7 +260,7 @@ impl SmallCaps<'_> {
         let (lower_tag, upper_tag) = self.tags;
         if let Some((upper, lower)) = case_pair(c) {
             let Some(upper_name) = self.cps.get(&u32::from(upper)) else {
-                return Err(format!("the font has no capital {}", upper.escape_unicode()));
+                return Err(format!("the font has no uppercase {}", upper.escape_unicode()));
             };
             let lower_glyph = self.cps.get(&u32::from(lower));
             let lower_name = lower_glyph.cloned().unwrap_or_else(|| self.data.nice_name(u32::from(lower)));
@@ -275,7 +276,7 @@ impl SmallCaps<'_> {
             return Ok(Plan { name: derived, source: upper_name.clone(), lowercase: false, lines });
         }
         if !is_symbol(self.data, cp) {
-            return Err("not a letter with a capital and a lowercase form".into());
+            return Err("not a letter with an uppercase and a lowercase form".into());
         }
         if !self.symbols {
             return Err("not a letter; turn on includeSymbols for figures, punctuation and symbols".into());
@@ -510,7 +511,12 @@ fn derive_layer(
         }
     }
     if dropped > 0 {
-        warnings.push(format!("{dropped} image or unread shape(s) of layer `{}` were left out", src.id));
+        warnings.push(format!(
+            "{dropped} {image} of layer `{}` {were} left out",
+            src.id,
+            image = glyphcraft_model::noun(dropped, "image or unread shape", "images or unread shapes"),
+            were = glyphcraft_model::noun(dropped, "was", "were")
+        ));
     }
     for a in &src.anchors {
         let mut a = a.clone();
@@ -775,9 +781,9 @@ impl Settle<'_> {
         bases
     }
 
-    /// `built` with the width its derived bases give it and everything over them moved along; `None`
-    /// when it has no such base.
-    fn layer(&self, src: &Layer, built: &Layer, m: &MasterCx) -> Option<Layer> {
+    /// `built`, made from the layer `src` of `source`, with the width its derived bases give it and everything over them
+    /// moved along; `None` when it has no such base.
+    fn layer(&self, source: &Glyph, src: &Layer, built: &Layer, m: &MasterCx) -> Option<Layer> {
         let bases = self.bases(src, built, m);
         if bases.is_empty() {
             return None;
@@ -796,8 +802,12 @@ impl Settle<'_> {
             origins.insert(b.index, if b.flipped { start + b.width } else { start });
             grown += b.width - (b.hi - b.lo);
         }
-        // Accents of a slanted design stand to the right of the middle by their height.
-        let along = PositionMap::Columns { points, slope: 1.0, slant: m.metrics.italic_angle.to_radians().tan() };
+        // Accents of a slanted design stand to the right of the middle by their height. The source was drawn at the angle of
+        // its script, which need not be the master's.
+        let master = self.before.master(&m.id).ok();
+        let angle = master.and_then(|master| shown_metrics::glyph_italic_angle(self.before, master, Some(source), Some(self.data)));
+        let slant = angle.filter(|a| a.is_finite()).unwrap_or(0.0).to_radians().tan();
+        let along = PositionMap::Columns { points, slope: 1.0, slant };
 
         let mut out = built.clone();
         out.width = snap(m.scale * src.width + grown, step);
@@ -850,7 +860,7 @@ fn settle_composites(
                 continue;
             }
             let layers = source.layer(&m.id).zip(font.glyph(&name).and_then(|g| g.layer(&m.id)));
-            let Some(new) = layers.and_then(|(src, built)| settle.layer(src, built, m)) else { continue };
+            let Some(new) = layers.and_then(|(src, built)| settle.layer(source, src, built, m)) else { continue };
             if !fits(&new) {
                 warnings.push(format!(
                     "layer `{}` of `{name}` keeps its scaled width: with its base's it would lie outside ±{MAX_COORDINATE} units",
@@ -923,10 +933,15 @@ fn write_features(font: &mut Font, data: &GlyphData, command: &str, lines: &[(St
                 let updated = AutoContext::from_font(font, data, None)
                     .and_then(|cx| auto::update_entry(&font.features, EntryRef { kind: EntryKind::Feature, index: i }, &cx));
                 match updated {
-                    Ok(updated) => font.features = Arc::new(updated),
-                    Err(e) => warnings.push(format!("the automatic feature `{tag}` was not regenerated: {e}")),
+                    Ok(updated) => {
+                        font.features = Arc::new(updated);
+                        "automatic"
+                    }
+                    Err(e) => {
+                        warnings.push(format!("the automatic feature `{tag}` was not regenerated, so it lacks the new substitutions: {e}"));
+                        "notRegenerated"
+                    }
                 }
-                "automatic"
             }
             (None, None) => {
                 let f = &font.features;
@@ -1128,6 +1143,28 @@ fn add_small_caps(s: &mut Session, v: &Value) -> Result<Value> {
 
 // ── glyph.addSubSuperscripts ────────────────────────────────────────────────────────────────────
 
+/// How high the figures stand on `master`: the top of one, else of seven, which are flat where
+/// round figures overshoot. Those the copies are made from come first, then the same variant of
+/// them as another figure's (`one.lf` beside `six.lf`), then the font's own. Without any, the cap
+/// height.
+fn figure_height(font: &Font, cps: &HashMap<u32, String>, plans: &[Plan], master: &Master) -> Option<f64> {
+    let flat: Vec<&str> = ['1', '7'].iter().filter_map(|c| cps.get(&u32::from(*c))).map(String::as_str).collect();
+    let sources = || plans.iter().map(|pl| pl.source.as_str());
+    let plain = sources().filter(|s| flat.contains(s));
+    let variants = sources().filter(|s| s.split_once('.').is_some_and(|(base, _)| flat.contains(&base)));
+    let beside: Vec<String> =
+        sources().filter_map(|s| s.split_once('.')).flat_map(|(_, end)| flat.iter().map(move |f| format!("{f}.{end}"))).collect();
+    plain
+        .chain(variants)
+        .chain(beside.iter().map(String::as_str))
+        .chain(flat.iter().copied())
+        .filter_map(|name| font.outline(name, &master.id).ok())
+        .filter(|outline| !outline.elements().is_empty())
+        .map(|outline| outline.bounding_box().y1)
+        .chain(font.metric(master, metric::CAP_HEIGHT).map(|m| m.pos))
+        .find(|top| top.is_finite() && *top > 0.0)
+}
+
 fn add_sub_superscripts(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("glyph.addSubSuperscripts", v)?;
     let suffix = suffix(&p, p.str("suffix")?)?;
@@ -1140,14 +1177,14 @@ fn add_sub_superscripts(s: &mut Session, v: &Value) -> Result<Value> {
     let data = s.glyph_data()?;
     let font = s.font()?;
     let em = f64::from(font.units_per_em) / 1000.0;
-    let shift = match p.opt_f64("shiftY")? {
-        Some(y) if in_range(y) => y,
-        Some(y) => return Err(p.bad(format!("`shiftY` must be within ±{MAX_COORDINATE}, got {y}"))),
-        None => match tag {
-            "subs" | "sinf" => DEFAULT_DROP * em,
-            "dnom" => 0.0,
-            _ => DEFAULT_RAISE * em,
-        },
+    let given = match p.opt_f64("shiftY")? {
+        Some(y) if !in_range(y) => return Err(p.bad(format!("`shiftY` must be within ±{MAX_COORDINATE}, got {y}"))),
+        y => y,
+    };
+    let standard = match tag {
+        "subs" | "sinf" => DEFAULT_DROP * em,
+        "dnom" => 0.0,
+        _ => DEFAULT_RAISE * em,
     };
     let names: Vec<String> = match p.opt_glyphs("glyphs", font)? {
         Some(n) => n,
@@ -1191,6 +1228,12 @@ fn add_sub_superscripts(s: &mut Session, v: &Value) -> Result<Value> {
         let lower = lower.unwrap_or(upper);
         check_change(&p, &m.id, upper)?;
         check_change(&p, &m.id, lower)?;
+        // One raise for every numerator of a master: by each figure's own height, old-style ones
+        // would stand at different heights.
+        let shift = given.unwrap_or_else(|| {
+            let figures = (tag == "numr").then(|| figure_height(font, &cps, &plans, m)).flatten();
+            figures.map_or(standard, |height| height * (1.0 - scale))
+        });
         masters_cx.push(MasterCx { id: m.id.clone(), metrics, scale, shift, upper, lower });
     }
     let derived_name = |base: &str| format!("{base}{suffix}");

@@ -20,6 +20,7 @@ use crate::places::kit::panel::{Number, Section, Turn, follow, linked, three};
 use crate::places::kit::way::as_it_is;
 use crate::places::shared::line::Side;
 use crate::places::shared::store::WeightKey;
+use crate::places::shared::weights::Weight;
 
 /// What the fields show for `names`.
 struct Shown {
@@ -44,7 +45,7 @@ struct Shown {
 #[derive(Default)]
 pub(crate) struct Spacing {
     shown: Option<Rc<Shown>>,
-    links: Option<(Arc<Font>, Rc<Links>)>,
+    links: Option<(Arc<Font>, Option<String>, Rc<Links>)>,
     /// What a drag began from, and the glyphs it is for.
     drag: Option<(Start, Vec<Arc<str>>)>,
 }
@@ -52,20 +53,21 @@ pub(crate) struct Spacing {
 /// The glyphs that the left and the right side of `name` come from: it is made of parts that are aligned by themselves,
 /// at the held weight.
 fn bases_of(cx: &PlaceCx<'_>, name: &str) -> Option<[Arc<str>; 2]> {
-    links::bases(&cx.view.doc.font, cx.view.weight()?, name).map(|bases| bases.map(Arc::from))
+    links::bases(&cx.view.doc.font, cx.view.doc.data.as_deref(), cx.view.weight()?, name).map(|bases| bases.map(Arc::from))
 }
 
 impl Spacing {
     /// What every side follows. While a change is under way it stays as it was.
     fn links(&mut self, cx: &PlaceCx<'_>) -> Rc<Links> {
         let font = &cx.view.doc.font;
-        if let Some((of, links)) = &self.links
-            && (Arc::ptr_eq(of, font) || cx.changing())
+        let master = cx.view.weight().and_then(Weight::nearest);
+        if let Some((of, at, links)) = &self.links
+            && ((Arc::ptr_eq(of, font) && at.as_deref() == master) || cx.changing())
         {
             return Rc::clone(links);
         }
-        let links = Rc::new(Links::read(font));
-        self.links = Some((Arc::clone(font), Rc::clone(&links)));
+        let links = Rc::new(Links::read_at(font, master));
+        self.links = Some((Arc::clone(font), master.map(str::to_string), Rc::clone(&links)));
         links
     }
 

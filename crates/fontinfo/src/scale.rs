@@ -7,11 +7,11 @@
 //! | nodes of every path, in every layer and background, with their higher-order interpolation points and centres | component scales, rotations and slants, interpolation timings |
 //! | component offsets | metrics keys, italic angles, smart-component values |
 //! | anchors, layer and master guides (their positions, thickness and markers) | guide angles and magnetism (screen points) |
-//! | hint positions and widths (`place`) | hint node references |
+//! | hint positions and widths (`place`) | hint node references, the width that names a ghost hint's kind |
 //! | annotation positions and widths | number values (`Font::numbers`) |
 //! | placed images (position and size) | image crops (in image pixels) |
 //! | advance widths, vertical widths and origins | percentages and ratios |
-//! | stroke widths and heights, shadow offsets and blurs | gradients (fractions of the shape's box), raw shapes of another family, or with data that does not read |
+//! | stroke widths and heights, also those written as text, and a node's own; shadow offsets and blurs | gradients (fractions of the shape's box), raw shapes of another family, or with data that does not read |
 //! | master metric positions and overshoots, zones, stem widths | |
 //! | raw shapes as stored (shape groups, quartic, Hobby and spiral paths) | |
 //! | kerning in every direction, contextual kerning | |
@@ -38,10 +38,11 @@
 use std::cell::{Cell, OnceCell};
 use std::sync::Arc;
 
-use glyphcraft_geom::{grid_step, round_to_grid};
+use glyphcraft_geom::{Affine, grid_step, round_to_grid};
+use glyphcraft_model::drawing::{self, Change, NodeAt, NoteMut, PartAt};
 use glyphcraft_model::{
-    Anchor, Annotation, Dimension, Family, Font, Glyph, Guide, Hint, HoiCenter, HoiCurve, Image, KernTable, Layer, MetricId, Node, Params, RawShape,
-    Shape, ShapeAttrs, Transform, guide_data, metric,
+    Family, Font, Glyph, Guide, Hint, HoiCurve, KernTable, Layer, LayerSide, MetricId, Params, RawShape, ShapeAttrs, Transform, guide_data,
+    hint_place, metric, node_width,
 };
 use glyphcraft_plist::{Number, Str, Value};
 
@@ -89,7 +90,9 @@ pub fn scale_font_reporting(font: &Font, units_per_em: u16) -> Result<(Font, Vec
         for s in m.stem_values.values_mut() {
             *s = scaler.len(*s, &what)?;
         }
-        scaler.guides(&mut m.guides, &what)?;
+        for g in &mut m.guides {
+            scaler.guide(g, &what)?;
+        }
         scaler.params(&mut m.params, &what)?;
         for (_, v) in m.user_data.0.entries.iter_mut().filter(|(k, _)| k.as_str() == POST_UNDERLINE_POSITION) {
             scaler.number(v, &what, 0)?;
@@ -98,7 +101,7 @@ pub fn scale_font_reporting(font: &Font, units_per_em: u16) -> Result<(Font, Vec
 
     if !out.instances.is_empty() {
         for (i, inst) in Arc::make_mut(&mut out.instances).iter_mut().enumerate() {
-            let what = if inst.name.is_empty() { format!("export #{i}") } else { format!("export `{}`", inst.name) };
+            let what = if inst.name.is_empty() { format!("instance #{i}") } else { format!("instance `{}`", inst.name) };
             scaler.params(&mut inst.params, &what)?;
         }
     }
@@ -213,66 +216,10 @@ impl Scaler {
         Ok(())
     }
 
-    /// Everything `l` holds; `what` names the layer in a refusal.
+    /// Everything `l` holds ([`glyphcraft_model::drawing`]); `what` names the layer in a refusal.
     pub fn layer(&self, l: &mut Layer, what: &str) -> Result<(), ScaleError> {
-        l.width = self.len(l.width, what)?;
-        self.shapes(&mut l.shapes, what)?;
-        self.anchors(&mut l.anchors, what)?;
-        // Writing through an empty box would allocate one; most layers have no extra data.
-        if l.info.is_default() {
-            return Ok(());
-        }
-        let info = &mut *l.info;
-        if let Some(v) = info.vert_width.as_mut() {
-            *v = self.len(*v, what)?;
-        }
-        if let Some(v) = info.vert_origin.as_mut() {
-            *v = self.len(*v, what)?;
-        }
-        self.guides(&mut info.guides, what)?;
-        self.hints(&mut info.hints, what)?;
-        self.annotations(&mut info.annotations, what)?;
-        if let Some(image) = info.image.as_mut() {
-            self.image(image, what)?;
-        }
-        if let Some(bg) = info.background.as_mut() {
-            let what = format!("{what} (background)");
-            self.shapes(&mut bg.shapes, &what)?;
-            self.anchors(&mut bg.anchors, &what)?;
-            self.guides(&mut bg.guides, &what)?;
-            self.hints(&mut bg.hints, &what)?;
-            self.annotations(&mut bg.annotations, &what)?;
-            if let Some(image) = bg.image.as_mut() {
-                self.image(image, &what)?;
-            }
-        }
-        Ok(())
-    }
-
-    fn shapes(&self, shapes: &mut [Shape], what: &str) -> Result<(), ScaleError> {
-        for shape in shapes {
-            match shape {
-                Shape::Path(p) => {
-                    for n in &mut p.nodes {
-                        n.x = self.len(n.x, what)?;
-                        n.y = self.len(n.y, what)?;
-                        self.hoi(n, what)?;
-                    }
-                    if !p.info.is_default() {
-                        self.attrs(&mut p.info.attrs, what)?;
-                    }
-                }
-                Shape::Component(c) => {
-                    self.offset(&mut c.transform, what)?;
-                    if !c.info.is_default() {
-                        self.attrs(&mut c.info.attrs, what)?;
-                    }
-                }
-                Shape::Image(image) => self.image(image, what)?,
-                Shape::Raw(r) => self.raw(r, what)?,
-            }
-        }
-        Ok(())
+        let background = if l.info.background.is_some() { format!("{what} (background)") } else { String::new() };
+        drawing::change_layer(l, &mut Scaling { scaler: self, what, background: &background })
     }
 
     /// A raw shape scaled in its stored form, or kept whole and counted when part of it does not
@@ -385,12 +332,13 @@ impl Scaler {
         }
     }
 
-    /// `strokeWidth` and `strokeHeight` when they are numbers; an expression is kept.
+    /// `strokeWidth` and `strokeHeight` when they are numbers or text that reads as one; an
+    /// expression is kept.
     fn raw_attr(&self, v: &mut Value, what: &str) -> Result<bool, ScaleError> {
         let Value::Dict(d) = v else { return Ok(true) };
         for (key, value) in &mut d.entries {
-            if matches!(key.as_str(), "strokeWidth" | "strokeHeight") && matches!(value, Value::Number(_)) && !self.raw_number(value, what)? {
-                return Ok(false);
+            if matches!(key.as_str(), "strokeWidth" | "strokeHeight") {
+                self.raw_number(value, what)?;
             }
         }
         Ok(true)
@@ -414,36 +362,16 @@ impl Scaler {
         }
     }
 
-    /// A node's intermediate points and rotation centres; timings are fractions and percentages.
-    fn hoi(&self, n: &mut Node, what: &str) -> Result<(), ScaleError> {
-        // Writing through an empty box would allocate one.
-        if n.info.hoi.0.is_empty() {
-            return Ok(());
-        }
-        for axis in &mut n.info.hoi.0 {
-            if let HoiCurve::Point { x, y } | HoiCurve::Rotation { center: Some(HoiCenter::At { x, y }), .. } = &mut axis.curve {
-                *x = self.len(*x, what)?;
-                *y = self.len(*y, what)?;
-            }
-        }
-        Ok(())
-    }
-
     /// The stroke's width and height and the shadows of `a`; expressions are kept.
     pub fn attrs(&self, a: &mut ShapeAttrs, what: &str) -> Result<(), ScaleError> {
-        for d in [&mut a.stroke_width, &mut a.stroke_height] {
-            if let Some(Dimension::Number(v)) = d {
-                let rounded = self.len(*v, what)?;
-                *v = if rounded == 0.0 { self.exact(*v, what)? } else { rounded };
-            }
-        }
-        for shadow in [&mut a.shadow, &mut a.shadow_in].into_iter().flatten() {
-            shadow.blur = self.exact(shadow.blur, what)?;
-            for v in &mut shadow.offset {
-                *v = self.exact(*v, what)?;
-            }
-        }
-        Ok(())
+        let at = PartAt { side: LayerSide::Foreground, index: 0 };
+        drawing::change_attrs(a, at, &mut Scaling { scaler: self, what, background: what })
+    }
+
+    /// A length scaled and rounded, but not to nothing: one that would round to 0 stays exact.
+    fn thickness(&self, v: f64, what: &str) -> Result<f64, ScaleError> {
+        let rounded = self.len(v, what)?;
+        if rounded == 0.0 { self.exact(v, what) } else { Ok(rounded) }
     }
 
     /// A component's offset; its scale, rotation and slant are kept.
@@ -463,8 +391,8 @@ impl Scaler {
 
     /// A placed image keeps its place over the scaled outline: its position is scaled and its
     /// own scale multiplied by the factor.
-    fn image(&self, image: &mut Image, what: &str) -> Result<(), ScaleError> {
-        match &mut image.transform {
+    fn image(&self, t: &mut Transform, what: &str) -> Result<(), ScaleError> {
+        match t {
             Transform::Decomposed { pos, scale, .. } => {
                 pos.0 = self.len(pos.0, what)?;
                 pos.1 = self.len(pos.1, what)?;
@@ -482,68 +410,11 @@ impl Scaler {
         Ok(())
     }
 
-    fn anchors(&self, anchors: &mut [Anchor], what: &str) -> Result<(), ScaleError> {
-        for a in anchors {
-            a.x = self.len(a.x, what)?;
-            a.y = self.len(a.y, what)?;
-        }
-        Ok(())
-    }
-
-    fn guides(&self, guides: &mut [Guide], what: &str) -> Result<(), ScaleError> {
-        for g in guides {
-            g.x = self.len(g.x, what)?;
-            g.y = self.len(g.y, what)?;
-            guide_data::scale_lengths(g, self.factor, self.factor, |v| round_to_grid(v, self.grid))
-                .map_err(|_| ScaleError::OutOfRange { what: what.to_string() })?;
-        }
-        Ok(())
-    }
-
-    fn annotations(&self, annotations: &mut [Annotation], what: &str) -> Result<(), ScaleError> {
-        for a in annotations {
-            a.x = self.len(a.x, what)?;
-            a.y = self.len(a.y, what)?;
-            a.width = self.len(a.width, what)?;
-        }
-        Ok(())
-    }
-
-    /// A hint's `place` (position and width, for a hint not attached to nodes), stored as two
-    /// numbers or as format 2's brace text `{pos, width}`. Node references are kept.
-    fn hints(&self, hints: &mut [Hint], what: &str) -> Result<(), ScaleError> {
-        for h in hints {
-            let Value::Dict(d) = &mut h.value else { continue };
-            let Some(place) = d.get_mut("place") else { continue };
-            match place {
-                Value::Array(a) => {
-                    for item in &mut a.items {
-                        self.number(item, what, 1)?;
-                    }
-                }
-                Value::String(s) => {
-                    if let Some(text) = self.brace_text(s.as_str(), what)? {
-                        *s = Str::new(text);
-                    }
-                }
-                _ => {}
-            }
-        }
-        Ok(())
-    }
-
-    /// `{a, b}` with both numbers scaled, or `None` when the text is not of that form.
-    fn brace_text(&self, text: &str, what: &str) -> Result<Option<String>, ScaleError> {
-        let Some(inner) = text.trim().strip_prefix('{').and_then(|t| t.strip_suffix('}')) else { return Ok(None) };
-        let mut parts = Vec::with_capacity(2);
-        for part in inner.split(',') {
-            let Some(v) = part.trim().parse::<f64>().ok().filter(|v| v.is_finite()) else { return Ok(None) };
-            if parts.len() >= 2 {
-                return Ok(None);
-            }
-            parts.push(number_text(self.len(v, what)?));
-        }
-        Ok(Some(format!("{{{}}}", parts.join(", "))))
+    fn guide(&self, g: &mut Guide, what: &str) -> Result<(), ScaleError> {
+        g.x = self.len(g.x, what)?;
+        g.y = self.len(g.y, what)?;
+        guide_data::scale_lengths(g, self.factor, self.factor, |v| round_to_grid(v, self.grid))
+            .map_err(|_| ScaleError::OutOfRange { what: what.to_string() })
     }
 
     fn kern_table(&self, table: &mut KernTable) -> Result<(), ScaleError> {
@@ -609,6 +480,109 @@ impl Scaler {
     }
 }
 
+/// Everything a layer holds, scaled by `scaler`; `what` and `background` name its two sides in a
+/// refusal.
+struct Scaling<'a> {
+    scaler: &'a Scaler,
+    what: &'a str,
+    background: &'a str,
+}
+
+impl<'a> Scaling<'a> {
+    fn what(&self, side: LayerSide) -> &'a str {
+        match side {
+            LayerSide::Foreground => self.what,
+            LayerSide::Background => self.background,
+        }
+    }
+
+    /// Each of `values`, scaled and rounded.
+    fn lens<const N: usize>(&self, side: LayerSide, values: [&mut f64; N]) -> Result<(), ScaleError> {
+        for v in values {
+            *v = self.scaler.len(*v, self.what(side))?;
+        }
+        Ok(())
+    }
+}
+
+impl Change for Scaling<'_> {
+    type Error = ScaleError;
+
+    fn width(&mut self, width: &mut f64) -> Result<(), ScaleError> {
+        self.lens(LayerSide::Foreground, [width])
+    }
+
+    fn vert_width(&mut self, height: &mut f64) -> Result<(), ScaleError> {
+        self.lens(LayerSide::Foreground, [height])
+    }
+
+    fn vert_origin(&mut self, origin: &mut f64) -> Result<(), ScaleError> {
+        self.lens(LayerSide::Foreground, [origin])
+    }
+
+    fn node(&mut self, at: NodeAt, x: &mut f64, y: &mut f64) -> Result<(), ScaleError> {
+        self.lens(at.side, [x, y])
+    }
+
+    /// Timings are fractions and percentages.
+    fn curve(&mut self, at: NodeAt, curve: &mut HoiCurve) -> Result<(), ScaleError> {
+        curve.position_mut().map_or(Ok(()), |(x, y)| self.lens(at.side, [x, y]))
+    }
+
+    fn node_widths(&mut self, at: NodeAt, widths: &mut [f64; 2]) -> Result<(), ScaleError> {
+        let what = self.what(at.side);
+        for w in widths {
+            *w = self.scaler.thickness(*w, what)?;
+            if !node_width::valid_side(*w) {
+                return Err(ScaleError::OutOfRange { what: what.to_string() });
+            }
+        }
+        Ok(())
+    }
+
+    /// The base glyph is scaled too, so only the offset is.
+    fn component(&mut self, at: PartAt, _base: &str, placement: &mut Transform) -> Result<(), ScaleError> {
+        self.scaler.offset(placement, self.what(at.side))
+    }
+
+    fn image(&mut self, side: LayerSide, _shape: Option<usize>, placement: &mut Transform) -> Result<(), ScaleError> {
+        self.scaler.image(placement, self.what(side))
+    }
+
+    fn raw(&mut self, at: PartAt, shape: &mut RawShape) -> Result<(), ScaleError> {
+        self.scaler.raw(shape, self.what(at.side))
+    }
+
+    fn stroke(&mut self, at: PartAt, size: &mut f64) -> Result<(), ScaleError> {
+        *size = self.scaler.thickness(*size, self.what(at.side))?;
+        Ok(())
+    }
+
+    fn shadow(&mut self, at: PartAt, blur: &mut f64, offset: &mut [f64; 2]) -> Result<(), ScaleError> {
+        for v in std::iter::once(blur).chain(offset) {
+            *v = self.scaler.exact(*v, self.what(at.side))?;
+        }
+        Ok(())
+    }
+
+    fn anchor(&mut self, at: PartAt, x: &mut f64, y: &mut f64) -> Result<(), ScaleError> {
+        self.lens(at.side, [x, y])
+    }
+
+    fn guide(&mut self, at: PartAt, guide: &mut Guide) -> Result<(), ScaleError> {
+        self.scaler.guide(guide, self.what(at.side))
+    }
+
+    fn hint(&mut self, at: PartAt, hint: &mut Hint) -> Result<bool, ScaleError> {
+        let what = self.what(at.side);
+        hint_place::map(hint, Affine::scale(self.scaler.factor), |v| self.scaler.within(round_to_grid(v, self.scaler.grid), what))
+    }
+
+    fn annotation(&mut self, at: PartAt, note: NoteMut<'_>) -> Result<(), ScaleError> {
+        self.lens(at.side, [note.x, note.y, note.width])
+    }
+}
+
 /// Whole numbers beyond this are written as floats (exact integers in an `f64` end at 2^53).
 const MAX_EXACT_INTEGER: f64 = 9_007_199_254_740_992.0;
 
@@ -629,7 +603,8 @@ fn number_text(v: f64) -> String {
 mod tests {
     use super::*;
     use glyphcraft_model::{
-        AlignmentZone, Background, Color, Component, Hoi, HoiAxis, HoiTiming, KernFirst, LayerInfo, MasterKerning, Param, Path, Rare, Shadow, StemDef,
+        AlignmentZone, Anchor, Background, Color, Component, Dimension, Hoi, HoiAxis, HoiCenter, HoiTiming, KernFirst, LayerInfo, MasterKerning,
+        Param, Path, Rare, Shadow, Shape, StemDef,
     };
 
     fn font() -> Font {
@@ -752,6 +727,29 @@ mod tests {
         assert_eq!(curves[0], &HoiCurve::Point { x: 15.0, y: 21.0 });
         assert_eq!(curves[1], &HoiCurve::Rotation { center: Some(HoiCenter::At { x: 4.0, y: -6.0 }), direction: None });
         assert!(matches!(curves[2], HoiCurve::Timing(t) if t.lower_amplitude == Some(10.0)), "a percentage stays");
+    }
+
+    #[test]
+    fn a_stroke_size_written_as_text_is_scaled_and_an_expression_is_kept() {
+        let mut font = font();
+        let raw = glyphcraft_plist::openstep::parse_value("{attr = {strokeHeight = \"w * 2\"; strokeWidth = \"20\";}; nodes = ();}").unwrap();
+        {
+            let mut g = font.glyph_mut("A").unwrap();
+            let l = g.layer_mut("m01").unwrap();
+            let Shape::Path(p) = &mut l.shapes[0] else { panic!("not a path") };
+            p.info.attrs.stroke_width = Some(Dimension::Expression(" 20".into()));
+            p.info.attrs.stroke_height = Some(Dimension::Expression("w * 2".into()));
+            node_width::set(&mut p.nodes[1], Some([10.0, 0.0])).unwrap();
+            l.shapes.push(Shape::Raw(RawShape { family: Family::Glyphs, value: raw }));
+        }
+        let big = scale_font(&font, 2000).unwrap();
+        let shapes = &big.glyph("A").unwrap().layer("m01").unwrap().shapes;
+        let (Shape::Path(p), Shape::Raw(raw)) = (&shapes[0], &shapes[1]) else { panic!("a path and a raw shape") };
+        let text = |t: &str| Some(Dimension::Expression(t.into()));
+        assert_eq!((&p.info.attrs.stroke_width, &p.info.attrs.stroke_height), (&text("40"), &text("w * 2")));
+        assert_eq!(node_width::get(&p.nodes[1]), Some([20.0, 0.0]));
+        let attr = raw.value.as_dict().and_then(|d| d.get("attr")).and_then(Value::as_dict).unwrap();
+        assert_eq!((attr.get("strokeWidth").and_then(Value::as_str), attr.get("strokeHeight").and_then(Value::as_str)), (Some("40"), Some("w * 2")));
     }
 
     #[test]

@@ -2,7 +2,7 @@
 
 use glyphcraft_model::{Font, Path, Shape};
 
-use super::{Member, merge};
+use super::{MAX_FACES, Member, merge, open};
 
 /// A one-master font whose `A` is a rectangle `w` wide, named like a decompiled member.
 fn face(style: &str, w: f64) -> Font {
@@ -71,4 +71,14 @@ fn a_member_keeps_its_stems_zones_and_parameters_as_a_master() {
         warnings.iter().any(|w| w.contains("stem widths of member 1")) && warnings.iter().any(|w| w.contains("kerning groups of member 1")),
         "{warnings:?}"
     );
+}
+
+#[test]
+fn a_wrong_number_of_faces_is_refused_before_anything_is_read() {
+    let too_many: Vec<u32> = (0..=MAX_FACES as u32).collect();
+    for faces in [&[][..], &[0], &too_many] {
+        // There is no such file, so reading it first would give another message.
+        let err = open(std::path::Path::new("no-such-collection.ttc"), faces).unwrap_err().to_string();
+        assert!(err.contains("2 to 64"), "{} faces: {err}", faces.len());
+    }
 }

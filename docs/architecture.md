@@ -189,6 +189,16 @@ Rules for writing one ([decision 0004](decisions/0004-commands.md)):
   change only view and window state: zoom, panels, selection, which tab shows. They are reachable from the control channel and MCP like any other.
 - Nested commands share the outer command's transaction. `command.batch` runs a list of commands
   as one transaction and one undo step per document it changed; actions and scripts build on it.
+  A window tells its session which commands it runs itself (`Session::set_host_steps`, `runs_itself` in
+  `crates/ui/src/shell/commands.rs`), and the engine refuses a batch, macro or script with such a step before
+  the first one runs (`crates/engine/src/cmd/host_steps.rs`); hosts without a window run the engine's own.
+- **The tab that shows.** A command that works on the showing Edit View tab when its parameters name none has
+  `.on_showing_tab(…)` in its table, and asks `Session::shown_tab` for the tab, which knows none for a command without
+  that. A window keeps its tabs itself: by itself such a command gets the window's (`ON_LIVE_TAB` in
+  `crates/ui/src/canvas/text/commands.rs`, `Session::lend_tab`) or is refused with the reason (`NOT_HERE`), and as a step
+  it is refused. A new one goes on one of these two lists. No command reads the engine's tab strip in another way
+  (`Session::showing_tab`, `edit_tabs`, `text_tabs`, `DEFAULT_TAB`) but those that a window runs itself: a test in
+  `crates/engine/tests/engine/edit_tabs.rs` holds the list of the functions that do.
 
 ## Tools (L4)
 

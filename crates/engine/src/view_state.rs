@@ -358,7 +358,7 @@ impl Default for Instructor {
     }
 }
 
-/// Which fixed point the Transformations buttons use.
+/// Which fixed point the Transformations buttons and the Rotate and Scale tools use.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum OriginMode {
     /// One of the nine points of the selection's box.
@@ -391,7 +391,7 @@ pub struct TransformSettings {
     pub box_point: String,
     /// The metric of the metrics mode, by its parameter name.
     pub metric: String,
-    /// The reference point, in font units; none until one is placed. The Rotate and Scale tools turn about it.
+    /// The reference point, in font units; none until one is placed.
     pub point: Option<[f64; 2]>,
     /// The horizontal and vertical scale fields, in percent.
     pub scale: [f64; 2],
@@ -417,6 +417,18 @@ impl Default for TransformSettings {
 }
 
 impl TransformSettings {
+    /// The `origin` parameter of the transform commands, which is what the Rotate and Scale tools go about as well. The
+    /// reference mode without a placed point is the center of the box.
+    pub fn origin_param(&self) -> Value {
+        match (self.mode, self.point) {
+            (OriginMode::Box, _) => json!({"mode": "box", "boxPoint": self.box_point}),
+            (OriginMode::Reference, None) => json!({"mode": "box", "boxPoint": "center"}),
+            (OriginMode::Reference, Some(p)) => json!({"mode": "reference", "point": p}),
+            (OriginMode::Metrics, _) => json!({"mode": "metrics", "metric": self.metric}),
+            (OriginMode::Layer, _) => json!({"mode": "layer"}),
+        }
+    }
+
     /// The settings as `transform.getSettings` gives them.
     pub fn to_json(&self) -> Value {
         let [x, y] = self.scale;

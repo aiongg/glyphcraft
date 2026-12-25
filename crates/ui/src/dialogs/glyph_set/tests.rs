@@ -94,6 +94,13 @@ fn add_glyphs_generates_and_asks_about_names_the_font_has() {
     assert!(!font(&app).same_as(&before), "the question previews Keep Existing");
     call(&mut app, "ui.dialog.cancel", json!({}));
     assert!(font(&app).same_as(&before), "Cancel adds nothing at all");
+
+    // Opened by one who says what becomes of such names, it asks nothing.
+    let mut app = square_app();
+    open(&mut app, "dialog.addGlyphs", json!({"text": "A two", "onExisting": "keep"}));
+    call(&mut app, "ui.dialog.confirm", json!({}));
+    assert_eq!(inspect(&mut app)["open"], false);
+    assert!(font(&app).same_as(&direct(square_app, "glyph.addGlyphs", json!({"text": "A two", "onExisting": "keep"}))));
 }
 
 #[test]

@@ -4,15 +4,14 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::host::Host;
 use craft::i18n::Lang;
 use craft::ui::runtime::env::Env;
 use egui::{Color32, Rect, Ui, pos2, vec2};
 
 use super::stops::head;
-use super::{FOLDERS, Files, FilesWords, Outcome, breaks, label, plan, steps, varies, version};
+use super::{FOLDERS, Files, FilesWords, Outcome, STALE, breaks, label, plan, steps, varies, version};
 use crate::app::plain_text;
-use crate::app::tongue::Tongue;
+use crate::app::tongue::{Tongue, host_of};
 use crate::places::kit::panel::{self, Button, Row, Section};
 use crate::places::kit::{self, Chip, Icon, Way};
 use crate::places::release::parts;
@@ -132,7 +131,7 @@ impl Files {
                 panel::empty(ui, words.no_format.as_str());
                 return;
             }
-            if let Some(why) = failure {
+            if let Some(why) = failure.filter(|_| fresh) {
                 parts::told(ui, "check", &plain_text::refusal(&t, why, None), font(part::TEXT), Look::of(ui).bad);
                 return;
             }
@@ -144,12 +143,19 @@ impl Files {
                 panel::empty(ui, if fresh { words.no_files.as_str() } else { words.checking.as_str() });
                 return;
             }
-            if let Some(folder) = folder {
-                let there = if plan.there > 0 { words.there.fill(&[("n", t.count(plan.there).as_str())]) } else { String::new() };
-                panel::over_list(ui, &folder.to_string_lossy(), &there);
+            let said = match plan.there {
+                _ if !fresh => words.checking_again.as_str().to_string(),
+                0 => String::new(),
+                there => words.there.fill(&[("n", t.count(there).as_str())]),
+            };
+            if folder.is_some() || !fresh {
+                panel::over_list(ui, &folder.as_ref().map(|folder| folder.to_string_lossy()).unwrap_or_default(), &said);
             }
             let letters = parts::own_letters(&doc, SAMPLE).unwrap_or_else(|| vec![Arc::clone(&cx.glyph)]);
             panel::list(ui, |ui| {
+                if !fresh {
+                    ui.multiply_opacity(STALE);
+                }
                 for (nth, file) in plan.files.iter().take(SHOWN).enumerate() {
                     let of = |style: &&weights::family::Style| {
                         let instance = style.instance.and_then(|index| Some((index, doc.font.instances.get(index)?)));
@@ -212,7 +218,7 @@ fn sample(ui: &Ui, cx: &PlaceCx<'_>, weight: &Weight, letters: &[Arc<str>], room
 fn weigh(ui: &Ui, bytes: u64, words: &FilesWords) -> String {
     let kb = bytes as f64 / 1_000.0;
     let (size, decimals, unit) = if kb < 1_000.0 { (kb.max(1.0), 0, &words.kilobytes) } else { (kb / 1_000.0, 1, &words.megabytes) };
-    let host = Host::try_of_ctx(ui.ctx()).filter(|host| host.lang() != Lang::EN);
+    let host = host_of(ui).filter(|host| host.lang() != Lang::EN);
     let n = host.as_ref().and_then(|host| Some(host.i18n()?.format().number(size, decimals)));
     unit.fill(&[("n", n.unwrap_or_else(|| format!("{size:.decimals$}")).as_str())])
 }

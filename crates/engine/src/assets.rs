@@ -13,10 +13,11 @@
 //!   on disk and stays ([`crate::image_carry`] moves such files); in the document of a UFO the
 //!   path of a file on disk names a folder, `./` for the UFO's own ([`crate::image_carry::disk_path`]).
 //! - [`FsAssets`] reads regular files at most [`glyphcraft_color::MAX_ASSET_BYTES`] long and
-//!   caches their bytes by absolute path and modification time, at most [`MAX_CACHE_BYTES`] in
+//!   caches their bytes by absolute path and state ([`AssetStore::version`]), at most [`MAX_CACHE_BYTES`] in
 //!   all, least recently used evicted. The cache is shared by every store of one session.
 //! - [`Session::assets`] gives the store of the active document: the file store on the desktop
-//!   and in the CLI, the files uploaded to the session in the web build.
+//!   and in the CLI, the files uploaded to the session in the web build. What is kept for longer than one call reads
+//!   through [`Session::files_seen`] ([`crate::kept_files`]).
 //! - A path that is empty, holds a NUL, names a network share or a device, is relative in an
 //!   unsaved document or cannot be read is an [`AssetError`], never a panic. Absolute paths and
 //!   paths that climb out of the folder with `..` are read, except outside the automation read
@@ -26,7 +27,6 @@ use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
 
 use glyphcraft_color::{AssetError, AssetStore, MAX_ASSET_BYTES, MemoryAssets};
 use glyphcraft_model::{Layer, Shape};
@@ -38,9 +38,10 @@ pub const MAX_CACHE_BYTES: usize = 256 << 20;
 /// Most files one Add Image call takes.
 pub const MAX_ADD_IMAGE_FILES: usize = 10_000;
 
-type CacheKey = (PathBuf, Option<SystemTime>);
+/// A file and what [`stamp`] says of it.
+type CacheKey = (PathBuf, u64);
 
-/// File bytes by absolute path and modification time, shared by a session's stores.
+/// File bytes by absolute path and state, shared by a session's stores.
 #[derive(Debug, Default)]
 pub struct ByteCache {
     entries: Mutex<HashMap<CacheKey, CacheEntry>>,
@@ -153,8 +154,8 @@ pub fn is_network_or_device(stored: &str) -> bool {
 }
 
 impl FsAssets {
-    /// The file `path` names and its metadata, refused as [`AssetStore::read`] refuses.
-    fn checked(&self, path: &str) -> Result<(PathBuf, std::fs::Metadata), AssetError> {
+    /// The file `path` names and its metadata, whatever its size.
+    fn named(&self, path: &str) -> Result<(PathBuf, std::fs::Metadata), AssetError> {
         let file = self.resolve(path).ok_or_else(|| self.unusable(path))?;
         // An image outside the automation read root shows as missing.
         if crate::file_access::check_read(&file).is_err() {
@@ -164,11 +165,32 @@ impl FsAssets {
         if !meta.is_file() {
             return Err(AssetError::Unreadable { path: path.to_string(), message: "it is not a file".into() });
         }
+        Ok((file, meta))
+    }
+
+    /// [`FsAssets::named`], refused as [`AssetStore::read`] refuses.
+    fn checked(&self, path: &str) -> Result<(PathBuf, std::fs::Metadata), AssetError> {
+        let (file, meta) = self.named(path)?;
         if meta.len() > u64::try_from(MAX_ASSET_BYTES).unwrap_or(u64::MAX) {
             return Err(AssetError::TooLarge { path: path.to_string(), size: meta.len(), limit: MAX_ASSET_BYTES });
         }
         Ok((file, meta))
     }
+}
+
+/// Changes with the file `meta` is of: from its modification time and length, and on Unix the time of the last change of
+/// any kind, which also moves when the file becomes readable or its modification time is set back. `None` without a
+/// modification time.
+fn stamp(meta: &std::fs::Metadata) -> Option<u64> {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (meta.modified().ok()?, meta.len()).hash(&mut h);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        (meta.ctime(), meta.ctime_nsec()).hash(&mut h);
+    }
+    Some(h.finish())
 }
 
 fn unreadable(path: &str, e: std::io::Error) -> AssetError {
@@ -184,7 +206,7 @@ impl AssetStore for FsAssets {
         let (file, meta) = self.checked(path)?;
         let limit = u64::try_from(MAX_ASSET_BYTES).unwrap_or(u64::MAX);
         // A file without a modification time is read every time: nothing tells a stale copy.
-        let key = meta.modified().ok().map(|t| (file.clone(), Some(t)));
+        let key = stamp(&meta).map(|state| (file.clone(), state));
         if let Some(bytes) = key.as_ref().and_then(|k| self.cache.get(k)) {
             return Ok(bytes);
         }
@@ -204,7 +226,7 @@ impl AssetStore for FsAssets {
     fn read_head(&self, path: &str, max: usize) -> Result<Arc<[u8]>, AssetError> {
         use std::io::Read;
         let (file, meta) = self.checked(path)?;
-        if let Some(bytes) = meta.modified().ok().and_then(|t| self.cache.get(&(file.clone(), Some(t)))) {
+        if let Some(bytes) = stamp(&meta).and_then(|state| self.cache.get(&(file.clone(), state))) {
             return Ok(bytes);
         }
         let mut buf = Vec::new();
@@ -218,12 +240,9 @@ impl AssetStore for FsAssets {
     }
 
     fn version(&self, path: &str) -> Option<u64> {
-        use std::hash::{Hash, Hasher};
-        let (_, meta) = self.checked(path).ok()?;
-        let modified = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        (modified.as_secs(), modified.subsec_nanos(), meta.len()).hash(&mut h);
-        Some(h.finish())
+        // Also of a file that is too large to read, which is refused until it is another one.
+        let (_, meta) = self.named(path).ok()?;
+        stamp(&meta)
     }
 }
 
@@ -233,6 +252,7 @@ pub struct SessionAssets {
     pub cache: Arc<ByteCache>,
     /// Files added to the session in memory (the web build's uploads, tests).
     pub memory: MemoryAssets,
+    pub(crate) looks: crate::kept_files::KeptLooks,
 }
 
 impl Session {
@@ -535,7 +555,7 @@ mod tests {
     fn the_cache_evicts_the_least_recently_used_file() {
         let cache = ByteCache { limit: Some(1_000), ..ByteCache::default() };
         let chunk = 500;
-        let key = |n: &str| (PathBuf::from(n), None);
+        let key = |n: &str| (PathBuf::from(n), 1);
         cache.put(key("a"), vec![0u8; chunk].into());
         cache.put(key("b"), vec![0u8; chunk].into());
         assert!(cache.get(&key("a")).is_some());
@@ -544,7 +564,7 @@ mod tests {
         assert!(cache.get(&key("a")).is_some() && cache.get(&key("c")).is_some());
         assert!(cache.len_bytes() <= 1_000);
         // A newer version of a file replaces the older one.
-        cache.put((PathBuf::from("a"), Some(SystemTime::UNIX_EPOCH)), vec![1u8; 4].into());
+        cache.put((PathBuf::from("a"), 2), vec![1u8; 4].into());
         assert!(cache.get(&key("a")).is_none());
     }
 }

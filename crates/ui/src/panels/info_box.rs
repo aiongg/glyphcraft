@@ -82,7 +82,7 @@ craft::ui::words! {
         /// The selected point count and the layer's.
         selected: template "glyphcraftInfoBox.selected" = "Selected points {n}  Points in the layer {total}";
         /// The count of glyphs selected in text mode.
-        several: count "glyphcraftInfoBox.several" = "{n} glyphs selected" | "{n} glyphs selected";
+        several: count "glyphcraftInfoBox.several" = "{n} glyph selected" | "{n} glyphs selected";
         /// The placeholder of a field whose glyphs differ.
         multiple: "glyphcraftInfoBox.multiple" = "Multiple Values";
         /// The square of the two colour labels.

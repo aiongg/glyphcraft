@@ -13,7 +13,8 @@
 //! - A field that ends its typing in any other way, with or without a commit, gives the text ([`left`]); so does a field
 //!   that is not drawn any more, and one of a document that does not show ([`follow`]).
 //! - A person's Save, Save As, Close and Quit give every text first ([`keep`]). When one is refused they stop and ask
-//!   ([`hold`], `app/file_questions.rs`): it goes on without the text, or nothing happens.
+//!   ([`hold`], `app/file_questions.rs`): it goes on without the text, or nothing happens. Quit asks there too about the unsaved
+//!   scripts that are too large to be kept over a restart.
 //! - A text goes to the document and the entry it was typed in, also after the entry moved ([`relocate`]), and only over the
 //!   code it began from. Over newer code it is refused; the person may put it there all the same ([`put`]).
 //! - What a field reported before it saw that its text was given goes on from the text that was given ([`Given`]): while
@@ -567,7 +568,7 @@ fn reports(msg: &Msg) -> bool {
 /// refused, each once: from then on they wait for [`keep`].
 pub(super) fn follow(app: &mut GlyphCraftApp) -> Vec<String> {
     // While a save waits, so do reports from before a text was given; those that waited behind it run in this pass.
-    if !app.held.waits() && !app.sent.iter().any(reports) {
+    if !app.held.waits() && !super::front::waiting(app).any(reports) {
         app.view.typed_given.clear();
     }
     relocate(app);
@@ -599,15 +600,24 @@ pub(super) fn keep(app: &mut GlyphCraftApp, of: Option<u64>) -> Vec<Unkept> {
 }
 
 /// Before a person's `command` saves or closes the document `of`, or every one: [`keep`]. Whether it has to wait, because
-/// a text was refused; the question that opened runs it again.
+/// a text was refused, or quitting would lose unsaved scripts; the question that opened runs it again.
 pub(super) fn hold(app: &mut GlyphCraftApp, command: &CommandRef, of: Option<u64>) -> bool {
     let unkept = keep(app, of);
-    if unkept.is_empty() {
+    let scripts = if command.id == "app.quit" { super::close::scripts_to_ask(app) } else { Vec::new() };
+    if unkept.is_empty() && scripts.is_empty() {
         return false;
     }
+    let mut words = Vec::new();
+    if !unkept.is_empty() {
+        words.push(said(&unkept));
+    }
+    if !scripts.is_empty() {
+        let names = file_questions::names(&scripts).join(", ");
+        words.push(format!("there is no room to keep the unsaved scripts, so nothing was closed ({names})"));
+    }
     app.status_failed = true;
-    app.status = said(&unkept);
-    file_questions::ask_typed(app, command, of, unkept);
+    app.status = words.join("; ");
+    file_questions::ask_typed(app, command, of, unkept, scripts);
     true
 }
 

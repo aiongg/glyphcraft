@@ -72,9 +72,14 @@ const ITALIC: usize = 5;
 /// The master keys that hold the positions of [`KINDS`] (the baseline has none).
 const KEYS: [Option<&str>; 6] = [Some("ascender"), Some("capHeight"), Some("xHeight"), None, Some("descender"), Some("italicAngle")];
 
+/// The metrics version 2 has a master key for, each with its key.
+pub(crate) fn keyed_metrics() -> impl Iterator<Item = (&'static str, &'static str)> {
+    KINDS.into_iter().zip(KEYS).filter_map(|(kind, key)| Some((kind, key?)))
+}
+
 /// The master keys that hold metric positions.
 pub(crate) fn metric_keys() -> impl Iterator<Item = &'static str> {
-    KEYS.into_iter().flatten()
+    keyed_metrics().map(|(_, key)| key)
 }
 
 /// Glyph keys in the order format 2 writes them (from glyphsLib, see the module notes).
@@ -176,9 +181,9 @@ const INSTANCE_ORDER: &[&str] = &[
 /// How many axes version 2 can hold.
 const SLOTS: usize = 6;
 /// A master's axis values, axis by axis.
-const MASTER_SLOTS: [&str; SLOTS] = ["weightValue", "widthValue", "customValue", "customValue1", "customValue2", "customValue3"];
+pub(crate) const MASTER_SLOTS: [&str; SLOTS] = ["weightValue", "widthValue", "customValue", "customValue1", "customValue2", "customValue3"];
 /// An instance's axis values, axis by axis.
-const INSTANCE_SLOTS: [&str; SLOTS] =
+pub(crate) const INSTANCE_SLOTS: [&str; SLOTS] =
     ["interpolationWeight", "interpolationWidth", "interpolationCustom", "interpolationCustom1", "interpolationCustom2", "interpolationCustom3"];
 /// The value an axis has when its key is left out.
 const SLOT_DEFAULTS: [f64; SLOTS] = [100.0, 100.0, 0.0, 0.0, 0.0, 0.0];
@@ -272,11 +277,12 @@ const NAME_PARAMS: [(&str, &str); 8] = [
     ("versionString", "versionString"),
 ];
 
-/// The font's parameters as version 2 holds them: [`params_with_axes`], then the properties
-/// version 2 keeps in parameters ([`NAME_PARAMS`]) where the font has no parameter of that name,
-/// and `Color Palettes` as version 2 holds it ([`crate::palettes::for_version`]).
-fn v2_params(font: &Font) -> Result<Params> {
-    let mut params = params_with_axes(font)?.into_owned();
+/// The font's parameters as version 2 holds them: [`params_with_axes`] (which says what `stated`
+/// is), then the properties version 2 keeps in parameters ([`NAME_PARAMS`]) where the font has no
+/// parameter of that name, and `Color Palettes` as version 2 holds it
+/// ([`crate::palettes::for_version`]).
+fn v2_params(font: &Font, stated: usize) -> Result<Params> {
+    let mut params = params_with_axes(font, stated)?.into_owned();
     for (name, property) in NAME_PARAMS {
         if params.get(name).is_none()
             && let Some(v) = font.info.properties.value(property)
@@ -368,8 +374,8 @@ pub(crate) fn design_losses(font: &Font) -> Vec<String> {
 
 /// [`take_font_info`] in reverse. A property version 2 has no key for is not written
 /// ([`property_losses`]).
-fn push_font_info(e: &mut Vec<(Str, Value)>, font: &Font) -> Result<()> {
-    crate::push_font_info_common(e, font, &v2_params(font)?);
+fn push_font_info(e: &mut Vec<(Str, Value)>, font: &Font, stated: usize) -> Result<()> {
+    crate::push_font_info_common(e, font, &v2_params(font, stated)?);
     for (key, property, _) in NAMES {
         if let Some(v) = font.info.properties.get(property).and_then(crate::info::default_text) {
             e.push((key.into(), v));
@@ -555,7 +561,7 @@ fn read_master(v: Value, at: &str, axes: usize, stems: bool) -> Result<(Master, 
     Ok((master, present))
 }
 
-fn hex_code_points(v: &Value) -> Option<Vec<u32>> {
+pub(crate) fn hex_code_points(v: &Value) -> Option<Vec<u32>> {
     let text = match v {
         Value::String(s) => s.as_str().to_string(),
         Value::Number(n) => match n.value() {
@@ -631,7 +637,7 @@ fn push_shapes(e: &mut Vec<(Str, Value)>, shapes: &[Shape], anchors: &[Anchor], 
             Shape::Path(p) => paths.push(write_path(p, at)?),
             Shape::Component(c) => components.push(write_component(c, at)?),
             Shape::Raw(r) if r.family == Family::Glyphs => {
-                if r.value.as_dict().is_some_and(|d| d.get("nodes").is_some()) {
+                if crate::shape_places::in_paths(s) {
                     paths.push(r.value.clone());
                 } else {
                     components.push(r.value.clone());
@@ -711,7 +717,10 @@ fn read_node(v: &Value) -> Option<Node> {
         if !attr.starts_with('{') {
             return None;
         }
-        let value = glyphcraft_plist::openstep::parse_value(attr).ok()?;
+        let mut value = glyphcraft_plist::openstep::parse_value(attr).ok()?;
+        if let Value::Dict(d) = &mut value {
+            crate::unread::drop_records(d);
+        }
         let info = crate::shape::node_attr_fields(&value, 2).unwrap_or_else(|| {
             let mut i = NodeInfo::default();
             i.extra.push(Family::Glyphs, "attr", value);
@@ -857,13 +866,16 @@ pub(crate) fn write_font(font: &Font) -> Result<Dict> {
     e.push(("unitsPerEm".into(), int(font.units_per_em)));
     e.push(("versionMajor".into(), int(font.version_major)));
     e.push(("versionMinor".into(), int(font.version_minor)));
-    push_font_info(&mut e, font)?;
-    e.push(("fontMaster".into(), list(font.masters.iter().map(|m| write_master(font, m)).collect::<Result<_>>()?)));
+    let masters = font.masters.iter().map(|m| write_master(font, m)).collect::<Result<Vec<_>>>()?;
+    let instances = font.instances.iter().map(|i| write_instance(i, &font.axes)).collect::<Result<Vec<_>>>()?;
+    let stated = stated_axes(font, &masters, &instances);
+    push_font_info(&mut e, font, stated)?;
+    e.push(("fontMaster".into(), list(masters)));
     e.push(("glyphs".into(), list(font.glyphs.iter().map(|g| write_glyph(g).map(Value::Dict)).collect::<Result<_>>()?)));
     push_features(&mut e, font, "name");
     push_ui_and_note(&mut e, font);
-    if !font.instances.is_empty() {
-        e.push(("instances".into(), list(font.instances.iter().map(|i| write_instance(i, &font.axes)).collect::<Result<_>>()?)));
+    if !instances.is_empty() {
+        e.push(("instances".into(), list(instances)));
     }
     if !font.kerning.ltr.is_empty() {
         e.push(("kerning".into(), write_kern_table(&font.kerning.ltr)?));
@@ -1041,59 +1053,74 @@ fn axes_of(params: &Params, masters: &[Value], instances: Option<&Value>) -> Vec
     if let Some(axes) = params.get("Axes").and_then(axes_from_param) {
         return axes;
     }
-    let mut used = 0;
-    let mut look = |v: &Value, keys: &[&str; SLOTS]| {
-        if let Some(d) = v.as_dict() {
-            for (i, k) in keys.iter().enumerate() {
-                if d.get(k).is_some() {
-                    used = used.max(i + 1);
-                }
-            }
-        }
-    };
-    masters.iter().for_each(|m| look(m, &MASTER_SLOTS));
-    if let Some(Value::Array(a)) = instances {
-        a.items.iter().for_each(|i| look(i, &INSTANCE_SLOTS));
-    }
-    default_axes(used)
+    let instances = instances.and_then(Value::as_array).map(|a| a.items.as_slice()).unwrap_or_default();
+    default_axes(slots_used(masters, instances.iter()))
+}
+
+/// How many axes the masters and instances of a file state: up to the last axis key any has.
+fn slots_used<'a>(masters: &'a [Value], instances: impl Iterator<Item = &'a Value>) -> usize {
+    let stated =
+        |v: &Value, keys: &[&str; SLOTS]| -> usize { v.as_dict().and_then(|d| keys.iter().rposition(|k| d.get(k).is_some())).map_or(0, |i| i + 1) };
+    masters.iter().map(|m| stated(m, &MASTER_SLOTS)).chain(instances.map(|i| stated(i, &INSTANCE_SLOTS))).max().unwrap_or(0)
+}
+
+/// How many axes the reader finds stated in the file of `font` with these masters and instances: it
+/// counts the axis keys of the instances it cannot read as well.
+fn stated_axes(font: &Font, masters: &[Value], instances: &[Value]) -> usize {
+    let unread = crate::unread::items(&font.extra, "instances");
+    slots_used(masters, instances.iter().chain(unread.into_iter().map(|(_, v)| v)))
 }
 
 fn default_axes(n: usize) -> Vec<Axis> {
     SLOT_AXES.iter().take(n).map(|(name, tag)| Axis { name: (*name).into(), tag: (*tag).into(), ..Default::default() }).collect()
 }
 
-/// The axes an `Axes` parameter names (`{Name, Tag?, Hidden?}` each), if it can be read and has no
-/// more than version 2 can hold. A missing tag is glyphsLib's stand-in (`XXXX`, then `XXX<i>`).
+/// The axes an `Axes` parameter names (`{Name, Tag?, Hidden?}` each), if it is a list of no more
+/// than version 2 can hold. A missing tag is glyphsLib's stand-in (`XXXX`, then `XXX<i>`). The axis
+/// values follow the list's order, so an item that cannot be read is an axis too, and a key that
+/// cannot be read stays as written.
 fn axes_from_param(v: &Value) -> Option<Vec<Axis>> {
     let items = &v.as_array()?.items;
     if items.len() > SLOTS {
         return None;
     }
-    items
-        .iter()
-        .enumerate()
-        .map(|(i, a)| {
-            let mut d = a.as_dict()?.clone();
-            let name = take(&mut d, "Name")?.as_str()?.to_string();
-            let tag = match take(&mut d, "Tag") {
-                Some(t) => t.as_str()?.to_string(),
-                None if i == 0 => "XXXX".into(),
-                None => format!("XXX{i}"),
-            };
-            let hidden = match take(&mut d, "Hidden") {
-                Some(h) => crate::is_one(&h) || h.as_bool() == Some(true),
-                None => false,
-            };
-            Some(Axis { name, tag, hidden, extra: into_extra(d), ..Default::default() })
-        })
-        .collect()
+    let text = |d: &mut Dict, key: &str| -> Option<String> {
+        let text = d.get(key).and_then(crate::info::text_of)?;
+        take(d, key);
+        Some(text)
+    };
+    let read = |(i, a): (usize, &Value)| -> Axis {
+        let Some(mut d) = a.as_dict().cloned() else { return crate::unread_axis(a) };
+        let name = text(&mut d, "Name").unwrap_or_default();
+        let tag = match text(&mut d, "Tag") {
+            Some(t) => t,
+            None if d.get("Tag").is_some() => String::new(),
+            None if i == 0 => "XXXX".into(),
+            None => format!("XXX{i}"),
+        };
+        let hidden = d.get("Hidden").and_then(|h| h.as_bool().or_else(|| crate::as_bool01(h, "Hidden").ok()));
+        if hidden.is_some() {
+            take(&mut d, "Hidden");
+        }
+        Axis { name, tag, hidden: hidden.unwrap_or(false), extra: into_extra(d), ..Default::default() }
+    };
+    Some(items.iter().enumerate().map(read).collect())
 }
 
 fn axes_param_value(axes: &[Axis]) -> Value {
     let items = axes
         .iter()
         .map(|a| {
-            let mut e = vec![("Name".into(), string(&a.name)), ("Tag".into(), string(&a.tag))];
+            if let Some(raw) = crate::unread::kept_axis(a) {
+                return raw.clone();
+            }
+            let mut e = Vec::new();
+            for (key, text) in [("Name", &a.name), ("Tag", &a.tag)] {
+                // One that could not be read stays as written until it is set.
+                if !text.is_empty() || a.extra.get(Family::Glyphs, key).is_none() {
+                    e.push((key.into(), string(text)));
+                }
+            }
             if a.hidden {
                 e.push(("Hidden".into(), int(1)));
             }
@@ -1104,15 +1131,15 @@ fn axes_param_value(axes: &[Axis]) -> Value {
 }
 
 /// The font's parameters as version 2 writes them: the `Axes` parameter is rewritten only when the
-/// axes no longer match what it (or, without one, the default axes) says.
-fn params_with_axes(font: &Font) -> Result<std::borrow::Cow<'_, Params>> {
+/// axes no longer match what it says, or without one it can read the axes the reader makes of the
+/// `stated` axis keys alone ([`axes_of`]). An axis whose value every master and instance leaves out as the default
+/// has no key, so the parameter has to name it (`docs/spec/30-source-formats.md` § 2.2, Fixed axes).
+fn params_with_axes(font: &Font, stated: usize) -> Result<std::borrow::Cow<'_, Params>> {
     if font.axes.len() > SLOTS {
         return Err(GlyphsError::Unsupported(format!("{} axes in format version 2, which holds {SLOTS}", font.axes.len())));
     }
-    let expected = font.info.params.get("Axes").and_then(axes_from_param).unwrap_or_else(|| default_axes(font.axes.len()));
-    // What the parameter says of an axis; ranges, maps and labels come from elsewhere.
-    let said = |axes: &[Axis]| -> Vec<(String, String, bool)> { axes.iter().map(|a| (a.name.clone(), a.tag.clone(), a.hidden)).collect() };
-    if said(&font.axes) == said(&expected) {
+    let expected = font.info.params.get("Axes").and_then(axes_from_param).unwrap_or_else(|| default_axes(stated));
+    if same_axes(&font.axes, &expected) {
         return Ok(std::borrow::Cow::Borrowed(&font.info.params));
     }
     let mut params = font.info.params.clone();
@@ -1126,6 +1153,27 @@ fn params_with_axes(font: &Font) -> Result<std::borrow::Cow<'_, Params>> {
         }
     }
     Ok(std::borrow::Cow::Owned(params))
+}
+
+/// Whether an `Axes` parameter says the same of both; ranges, maps and labels come from elsewhere.
+fn same_axes(a: &[Axis], b: &[Axis]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (&a.name, &a.tag, a.hidden) == (&b.name, &b.tag, b.hidden))
+}
+
+/// Whether the font has an `Axes` parameter that cannot be read.
+pub(crate) fn has_unread_axes(font: &Font) -> bool {
+    font.info.params.get("Axes").is_some_and(|v| axes_from_param(v).is_none())
+}
+
+/// Whether the font's axes replace an `Axes` parameter that could not be read ([`params_with_axes`]).
+pub(crate) fn replaces_unread_axes(font: &Font) -> bool {
+    let stated = || -> Result<usize> {
+        let masters = font.masters.iter().map(|m| write_master(font, m)).collect::<Result<Vec<_>>>()?;
+        let instances = font.instances.iter().map(|i| write_instance(i, &font.axes)).collect::<Result<Vec<_>>>()?;
+        Ok(stated_axes(font, &masters, &instances))
+    };
+    // A font that cannot be written loses nothing: its save fails.
+    has_unread_axes(font) && stated().is_ok_and(|n| !same_axes(&font.axes, &default_axes(n)))
 }
 
 /// The number of horizontal and vertical stems, when every master has the same numbers and each

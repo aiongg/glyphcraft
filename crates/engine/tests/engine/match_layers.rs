@@ -493,3 +493,53 @@ fn corpus_glyphs_stay_compatible_after_random_insertions_in_all_masters() {
         assert!(broken.is_empty(), "{}: {broken:?}", path.display());
     }
 }
+
+/// The stem and the two lower arms of an E, whose room between the arms is elsewhere in every master. `room` is that of Black.
+fn stems(room: (f64, f64)) -> Session {
+    let mut s = session();
+    redraw(&mut s, 1, |w| {
+        let (low, high) = if w == 100.0 {
+            (100.0, 350.0)
+        } else if w == 300.0 {
+            room
+        } else {
+            (130.0, 340.0)
+        };
+        let line = |x, y| Node::new(x, y, NodeKind::Line);
+        let far = w + 200.0;
+        let nodes = [(0.0, 0.0), (far, 0.0), (far, low), (w, low), (w, high), (far, high), (far, 800.0), (0.0, 800.0)];
+        Path::new(true, nodes.map(|(x, y)| line(x, y)).to_vec())
+    });
+    s
+}
+
+/// The Knife's three commands with every master: a level cut is level in each, at a height between its own arms. Where a master
+/// has no such height, nothing changes in any.
+#[test]
+fn a_level_cut_is_level_in_every_master_or_there_is_none() {
+    let line = json!({"glyph": "a", "layer": "thin", "shapes": [1], "from": [-50, 200], "to": [150, 200]});
+    for id in ["path.cutWithLine", "path.openAtLine", "path.addNodesAtLine"] {
+        let step = json!({"steps": [{"command": id, "params": line}], "everyMaster": true});
+        let mut s = stems((150.0, 330.0));
+        let heights = |s: &Session, layer: &str| -> Vec<f64> {
+            let l = s.font().unwrap().glyph("a").unwrap().layers.iter().find(|l| l.id == layer).unwrap();
+            let paths = l.shapes.iter().skip(1).map(|shape| if let Shape::Path(p) = shape { p } else { panic!("{shape:?}") });
+            let mut ys: Vec<f64> = paths.flat_map(|p| p.nodes.iter().map(|n| n.y)).collect();
+            ys.sort_by(f64::total_cmp);
+            ys.dedup();
+            ys
+        };
+        let old = ["thin", "black", "brace"].map(|layer| heights(&s, layer));
+        run(&mut s, "command.batch", step.clone());
+        for (layer, old) in ["thin", "black", "brace"].iter().zip(old) {
+            let new: Vec<f64> = heights(&s, layer).into_iter().filter(|y| !old.contains(y)).collect();
+            let room = if *layer == "thin" { 199.0..201.0 } else { 151.0..329.0 };
+            assert!(matches!(new.as_slice(), [y] if room.contains(y)), "{id}, {layer}: {new:?}");
+        }
+
+        // The left side ends at 800, and the room of this one is above it.
+        let mut s = stems((900.0, 990.0));
+        let message = refused(&mut s, "command.batch", step);
+        assert!(message.contains("BLACK") && message.contains("level"), "{id}: {message}");
+    }
+}

@@ -149,7 +149,7 @@ pub(super) fn strings_field(
         if let Some([name, _]) = &captions {
             let mut out = None;
             Field::new(name.clone()).layout(FieldLayout::Above).show(ui, |ui, _| {
-                let field = TextField::new(name.clone(), Bind::given(group.name.clone())).limit(MAX_NAME_CHARS);
+                let field = TextField::new(name.clone(), Bind::given(group.name.clone())).select_on_focus().limit(MAX_NAME_CHARS);
                 out = Some(field.id_salt("settings.strings.name").edit_target(serial).sizing(Sizing::FillWidth).show(ui));
             });
             if let Some(out) = out {

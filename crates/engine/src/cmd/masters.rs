@@ -14,7 +14,7 @@ use glyphcraft_fontinfo::{MAX_MASTERS, MAX_METRIC_DEFS, MAX_STEM_DEFS, target, v
 use glyphcraft_interp::places::Places;
 use glyphcraft_interp::reach;
 use glyphcraft_interp::sources::set_inactive;
-use glyphcraft_model::axes::design_value;
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::plist::Value as Plist;
 use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, MAX_NAME_LEN, Master, MetricDef, MetricValue, metric};
 use serde_json::{Map, Value, json};
@@ -87,7 +87,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit Master",
             [],
             None,
-            "{masters: [id|name|index], name?: string, icon?: string, axes?: {tag: number}, metrics?: {metric: {position?: number, zone?: number}}, stems?: {stem: number}, numbers?: {name: number}} write the given properties on every master named, in one step. A metric is named by its name, else its kind (`ascender`, `x-height`…); `icon` is a built-in icon name or a glyph of the font; the baseline stays at 0, Italic Angle takes a position from -89 to 89 degrees and no zone, a stem is from 0 to 16384 wide. Parameters that name a master (Disable Masters, the origin, linked metrics, the source of hints) follow a new name; the warnings say where a name two masters share cannot → {masters: [id], warnings: [string]}",
+            "{masters: [id|name|index], name?: string, icon?: string, axes?: {tag: number}, metrics?: {metric: {position?: number, zone?: number}}, stems?: {stem: number}, numbers?: {name: number}} write the given properties on every master named, in one step. A metric is named by its name, else its kind (`ascender`, `x-height`…); `icon` is a built-in icon name or a glyph of the font; the baseline stays at 0, Italic Angle takes a position from -89 to 89 degrees and no zone, a stem is from 0 to 16384 wide. Parameters that name a master (Disable Masters, the origin, linked metrics, the source of hints) follow a new name, and so do stated names an export would build itself (full, PostScript, name table entries…); the warnings say where a name two masters share cannot, and which stated names stay as they are → {masters: [id], warnings: [string]}",
             has_doc,
             set
         ),
@@ -111,10 +111,10 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "font.master.remove",
-            "Remove Master",
+            "Delete Master",
             [],
             None,
-            "{masters: [id|name|index]} delete the masters with their layers in every glyph and their kerning; the last master is refused. Parameters that name a removed master and components pinned to one are kept and listed. An axis the masters left do not reach to the end of ends at the last of them: mapping points beyond it go, and the static instances that lie beyond it now stay in the list but are switched off for export. `axes` has the new ends in user coordinates (one value where a single place is left), `off` the instances switched off, `start` the master the font starts from where that is another one, and `warnings` says it in words → {removed: [id], axes: [{axis: tag, minimum?: number, maximum?: number}], off: [{index, name}], start: id|null, warnings: [string]}",
+            "{masters: [id|name|index]} delete the masters with their layers in every glyph and their kerning; the last master is refused. Parameters that name a deleted master and components pinned to one are kept and listed. An axis the masters left do not reach to the end of ends at the last of them: mapping points beyond it go, and the static instances that lie beyond it now stay in the list but are switched off for export. `axes` has the new ends in user coordinates (one value where a single place is left), `off` the instances switched off, `start` the master the font starts from where that is another one, and `warnings` says it in words → {removed: [id], axes: [{axis: tag, minimum?: number, maximum?: number}], off: [{index, name}], start: id|null, warnings: [string]}",
             has_doc,
             remove
         ),
@@ -183,7 +183,7 @@ fn stem_key(name: &str, i: usize) -> String {
 
 fn axes_json(font: &Font, m: &Master) -> Value {
     let mut out = Map::new();
-    for (i, a) in font.axes.iter().enumerate() {
+    for a in font.axes.iter() {
         out.insert(a.tag.clone(), json!(m.location.on(a.id).copied().unwrap_or(0.0)));
     }
     Value::Object(out)
@@ -345,7 +345,12 @@ fn finite_coordinate(p: &Params, what: &str, v: &Value) -> Result<f64> {
 fn read_axes(p: &Params, font: &Font) -> Result<Option<Vec<(usize, f64)>>> {
     let Some(obj) = p.opt_object("axes")? else { return Ok(None) };
     if obj.len() > font.axes.len() {
-        return Err(p.bad(format!("`axes` names {} axes; the font has {}", obj.len(), font.axes.len())));
+        return Err(p.bad(format!(
+            "`axes` names {} {axes}; the font has {}",
+            obj.len(),
+            font.axes.len(),
+            axes = glyphcraft_model::noun(obj.len(), "axis", "axes")
+        )));
     }
     let mut out = Vec::with_capacity(obj.len());
     for (tag, v) in obj {
@@ -447,9 +452,11 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
         let hints = HintLists::of(font);
         let mut warnings = Vec::new();
         if let Some(n) = name {
+            let before = font.clone();
             for &i in &indices {
                 warnings.extend(super::master_refs::rename(font, i, n));
             }
+            warnings.extend(super::made_names::follow(&before, font));
         }
         let masters = Arc::make_mut(&mut font.masters);
         for &i in &indices {
@@ -628,6 +635,7 @@ fn duplicate(s: &mut Session, p: &Value) -> Result<Value> {
         taken.insert(copy.clone());
         pairs.push((original, copy));
     }
+    let data = s.glyph_data()?;
     let (made, warnings) = s.edit("Duplicate Masters", |font| {
         let mut made = Vec::with_capacity(pairs.len());
         let mut warnings = Vec::new();
@@ -653,7 +661,7 @@ fn duplicate(s: &mut Session, p: &Value) -> Result<Value> {
                 return Err(p.bad(format!("`axes` places the copy of `{}` where master `{there}` is: give another place", label(font, original))));
             }
             made.push(json!({"index": at + 1, "id": copy, "of": original}));
-            warnings.extend(copy_layers(font, original, copy)?);
+            warnings.extend(copy_layers(font, &data, original, copy)?);
             warnings.extend(make_room(font, copy));
             copy_kerning(font, original, copy);
         }
@@ -697,10 +705,10 @@ fn label(font: &Font, id: &str) -> String {
 /// ids. An intermediate layer is not copied where the glyph has a source at the place of the copy
 /// ([`Places::crowded`]); returns what to tell the user about those. Components stay where the
 /// original has them.
-fn copy_layers(font: &mut Font, original: &str, copy: &str) -> Result<Option<String>> {
+fn copy_layers(font: &mut Font, data: &GlyphData, original: &str, copy: &str) -> Result<Option<String>> {
     let places = Places::of(font);
     let mut left: Vec<String> = Vec::new();
-    let mut copies = Copies::new(font, font);
+    let mut copies = Copies::new(font, font, data);
     for gi in 0..font.glyphs.len() {
         let has = font.glyphs.as_arcs().get(gi).is_some_and(|g| g.layers.iter().any(|l| l.master == original));
         if !has {
@@ -796,13 +804,13 @@ fn remove(s: &mut Session, p: &Value) -> Result<Value> {
     let font = s.font()?;
     let indices = targets(&p, font, None)?;
     if indices.len() >= font.masters.len() {
-        return Err(p.bad("a font needs at least one master: the last master cannot be removed"));
+        return Err(p.bad("a font needs at least one master: the last master cannot be deleted"));
     }
     let gone: Vec<&Master> = indices.iter().filter_map(|i| font.masters.get(*i)).collect();
     let ids: BTreeSet<String> = gone.iter().map(|m| m.id.clone()).collect();
     let mut warnings = super::master_refs::naming_removed(font, &gone);
     let ordered: Vec<String> = gone.iter().map(|m| m.id.clone()).collect();
-    let reach = s.edit("Remove Master", |font| {
+    let reach = s.edit("Delete Master", |font| {
         let before = font.clone();
         let hints = HintLists::of(font);
         glyphcraft_io_ufo::designspace::release_masters(font, &ids);

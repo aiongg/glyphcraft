@@ -89,7 +89,7 @@ fn wanted_strike<'f>(font: &'f Font, p: &Map<String, Value>) -> Result<&'f Bitma
         .iter()
         .filter(|s| s.ppem == ppem && depth.is_none_or(|d| s.depth == d))
         .min_by_key(|s| s.depth)
-        .ok_or_else(|| format!("the font has no strike of {ppem} pixels"))
+        .ok_or_else(|| format!("the font has no strike of {ppem} {pixels}", pixels = glyphcraft_model::noun(ppem, "pixel", "pixels")))
 }
 
 /// The fields' values for `strike`.

@@ -984,7 +984,7 @@ mod tests {
         masters[0].location = PerAxis::as_read(vec![100.0, 0.0]);
         masters[1].location = PerAxis::as_read(vec![200.0, 0.0]);
         for (id, location) in [("m03", vec![200.0, 1.0]), ("m04", vec![100.0, 1.0])] {
-            masters.push(Master { id: id.into(), name: id.into(), location, ..masters[0].clone() });
+            masters.push(Master { id: id.into(), name: id.into(), location: PerAxis::as_read(location), ..masters[0].clone() });
         }
         font
     }

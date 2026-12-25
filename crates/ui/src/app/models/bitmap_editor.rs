@@ -24,6 +24,8 @@ const MAX_GUIDE_POINTS: usize = 65_536;
 /// What the window shows.
 #[derive(PlainData, Clone, Debug, Default, PartialEq)]
 pub struct BitmapEditorModel {
+    /// The open font shown.
+    pub document: u64,
     /// The glyph shown; `None` without a font, a glyph or a strike.
     pub glyph: Option<String>,
     /// The strike shown: its size, depth and line band (`magnification` unused).
@@ -75,7 +77,8 @@ pub fn project(model: &mut Tracked<BitmapEditorModel>, cx: &mut ProjectCx<'_>) {
     if !cx.view.panel_shows(PanelId::BitmapEditor) {
         return;
     }
-    let value = cx.session.font().ok().map(|font| editor(font, cx.view)).unwrap_or_default();
+    let document = cx.session.active().map_or(0, |d| d.id);
+    let value = cx.session.font().ok().map(|font| BitmapEditorModel { document, ..editor(font, cx.view) }).unwrap_or_default();
     super::set(model, value);
 }
 

@@ -84,7 +84,7 @@ fn shell(id: &str, params: serde_json::Value) -> Msg {
 #[test]
 fn an_unchecked_cell_asks_and_an_incompatible_one_says_so() {
     let mut m = model(ViewMode::Grid, Vec::new());
-    let states = [CellCompat::Fine, CellCompat::Unchecked, CellCompat::Differs("Light and Bold differ: 1 shapes against 2".into())];
+    let states = [CellCompat::Fine, CellCompat::Unchecked, CellCompat::Differs("Light and Bold differ: 1 shape against 2".into())];
     for (row, state) in m.rows.iter_mut().zip(states) {
         row.compat = state;
     }

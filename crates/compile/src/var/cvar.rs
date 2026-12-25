@@ -167,10 +167,19 @@ pub fn build_cvar(axis_count: u16, default: &[i16], masters: &[(Vec<f64>, Vec<i1
     let mut values: Vec<Vec<f64>> = vec![default.iter().map(|v| f64::from(*v)).collect()];
     for (location, cvt) in masters {
         if location.len() != usize::from(axis_count) {
-            return Err(format!("a master location has {} axes; the font has {axis_count}", location.len()));
+            return Err(format!(
+                "a master location has {} {axes}; the font has {axis_count}",
+                location.len(),
+                axes = glyphcraft_model::noun(location.len(), "axis", "axes")
+            ));
         }
         if cvt.len() != default.len() {
-            return Err(format!("a master has {} control values; the default master has {}", cvt.len(), default.len()));
+            return Err(format!(
+                "a master has {} {values}; the default master has {}",
+                cvt.len(),
+                default.len(),
+                values = glyphcraft_model::noun(cvt.len(), "control value", "control values")
+            ));
         }
         if let Some(i) = locations.iter().position(|l| l == location) {
             let earlier = values.get(i).is_some_and(|e| e.iter().zip(cvt).all(|(a, b)| *a == f64::from(*b)));

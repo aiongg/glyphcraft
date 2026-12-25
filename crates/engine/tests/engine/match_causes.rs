@@ -275,3 +275,32 @@ fn a_bow_that_rises_over_its_ends_in_one_master_is_no_fault() {
         assert_eq!(causes(&mut session(drawings.iter().copied().map(bow).collect())), Vec::<Value>::new(), "{drawings:?}");
     }
 }
+
+#[test]
+fn a_smart_part_without_drawings_for_its_properties_names_the_masters() {
+    let part = || vec![Shape::Component(Component::new("_part.bar", 0.0, 0.0))];
+    let mut s = session((0..3).map(|_| part()).collect());
+    s.edit("setup", |font| {
+        let mut bar = Glyph::new("_part.bar");
+        let drawing = |i: usize| Layer { shapes: vec![Shape::Path(Path::rect(0.0, 0.0, 100.0, 700.0))], ..Layer::new(format!("m{i}"), 600.0) };
+        bar.layers = (0..3).map(drawing).collect();
+        // Only the first master has a second drawing, for the other end of the property.
+        let mut narrow = drawing(0);
+        narrow.id = "narrow".into();
+        narrow.info.attrs.smart_poles = vec![glyphcraft_engine::model::SmartPole { property: "Width".into(), top: false }];
+        bar.layers.push(narrow);
+        bar.info.parts = vec![glyphcraft_engine::model::PartProperty {
+            name: "Width".into(),
+            bottom_value: 0.0,
+            top_value: 100.0,
+            bottom_name: None,
+            top_name: None,
+            extra: Default::default(),
+        }];
+        font.glyphs.push(bar);
+        Ok(())
+    })
+    .unwrap();
+    let said: Vec<(Value, Value)> = causes(&mut s).iter().map(|c| (c["cause"].clone(), c["layer"].clone())).collect();
+    assert_eq!(said, [(json!("smart"), json!("m1")), (json!("smart"), json!("m2"))]);
+}

@@ -96,8 +96,11 @@ pub struct PreviewState {
     pub panel_shows: Shows,
     /// The axis both previews sweep along (`view.animateAxis`); `None` while none is animated.
     pub sweep: Option<super::axis_sweep::AxisSweep>,
-    /// The location [`Shows::Location`] draws: internal coordinates by axis tag. An axis without one is at its origin.
-    pub location: BTreeMap<String, f64>,
+    /// The location [`Shows::Location`] draws in the area: internal coordinates by axis tag. An axis without one is at
+    /// its origin.
+    pub area_location: BTreeMap<String, f64>,
+    /// The panel's own location.
+    pub panel_location: BTreeMap<String, f64>,
 }
 
 impl PreviewState {
@@ -112,6 +115,20 @@ impl PreviewState {
         match target {
             Target::Area => &mut self.area_shows,
             Target::Panel => &mut self.panel_shows,
+        }
+    }
+
+    pub fn location(&self, target: Target) -> &BTreeMap<String, f64> {
+        match target {
+            Target::Area => &self.area_location,
+            Target::Panel => &self.panel_location,
+        }
+    }
+
+    pub(super) fn location_mut(&mut self, target: Target) -> &mut BTreeMap<String, f64> {
+        match target {
+            Target::Area => &mut self.area_location,
+            Target::Panel => &mut self.panel_location,
         }
     }
 

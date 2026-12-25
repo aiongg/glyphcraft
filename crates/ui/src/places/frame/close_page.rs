@@ -14,7 +14,7 @@ pub fn closes_page(app: &mut GlyphCraftApp, command: &CommandRef, source: FireSo
     }
     let closed = lent(app, |places, app| {
         let second = places.on_second && places.second.is_some();
-        places.with(app, second, |made, _| made.close_page()).unwrap_or(false)
+        places.with(app, second, |made, cx| made.close_page(cx)).unwrap_or(false)
     });
     if closed && let Some(ctx) = &app.window {
         ctx.request_repaint();

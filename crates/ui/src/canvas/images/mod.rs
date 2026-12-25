@@ -133,6 +133,13 @@ pub struct Images {
     thumbs: cells::Thumbs,
 }
 
+impl Images {
+    /// Forgets the drag in progress; whoever calls ends its interaction.
+    pub fn let_go(&mut self) {
+        self.drag = None;
+    }
+}
+
 /// The image of `layer` on `side`.
 pub fn side_image(layer: &Layer, side: LayerSide) -> Option<&Image> {
     match side {
@@ -215,7 +222,7 @@ pub fn refresh(app: &mut GlyphCraftApp) {
     app.images.files.collect();
     let keep = app.tools.image && app.tools.selection.is_empty() && current(app).is_some_and(|(_, geom, on)| on && !geom.locked);
     if app.tools.image && !keep {
-        app.tools.image = false;
+        app.tools.drop_image();
     }
     let painted = painted(app);
     if app.tools.view.images != painted {
@@ -231,10 +238,20 @@ pub fn hide(app: &mut GlyphCraftApp, on: bool) {
     }
 }
 
-/// When the window gets the focus back, image files are read again: they may have changed on disk.
+/// When the window gets the focus back, the files beside the font and the reference font are looked at again: they may
+/// have changed on disk.
 pub fn logic(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     if ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::WindowFocused(true)))) {
         app.images.files.reread();
+        app.session.look_again();
+        let drawn = app.view.reference_font.loaded.clone();
+        let looked = crate::shell::reference_font::look_again(&mut app.view.reference_font);
+        if app.view.reference_font.loaded != drawn {
+            app.view_changed();
+        }
+        if let Err(e) = looked {
+            app.status = e;
+        }
     }
 }
 

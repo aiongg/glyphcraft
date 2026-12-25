@@ -31,7 +31,9 @@ use std::sync::Arc;
 
 use glyphcraft_model::param_names::{ITALIC_ANGLE, STYLE_FLAGS};
 use glyphcraft_model::plist::{Num, Value};
-use glyphcraft_model::{DEFAULT_LANGUAGE, Font, GlyphTable, Instance, Params, PropertyValue, Resolved, Target, is_ufo_family, language_id};
+use glyphcraft_model::{
+    DEFAULT_LANGUAGE, Font, GlyphTable, Instance, ModelError, Params, PropertyValue, Resolved, Target, is_ufo_family, language_id,
+};
 use write_fonts::tables::head::Flags;
 use write_fonts::tables::os2::SelectionFlags;
 use write_fonts::types::Tag;
@@ -96,6 +98,29 @@ pub struct GlobalMetrics {
     pub vhea_caret_offset: f64,
 }
 
+impl GlobalMetrics {
+    /// Those of a build of the master `id` of `font`, whose glyphs are not read.
+    pub fn of_master(font: &Font, id: &str) -> Result<GlobalMetrics, ModelError> {
+        let bare = Font { glyphs: GlyphTable::default(), kerning: Arc::default(), ..font.clone() };
+        let resolved = crate::drawing::resolve(&bare, &Target::Master(id.to_string()))?;
+        Ok(metrics(&resolved, stated_angle(&resolved, &mut Vec::new()), is_ufo_family(resolved.format)))
+    }
+
+    /// The y of the vertical origin of a glyph that states `origin`, which is measured down from the typographic ascender;
+    /// without one it is that ascender.
+    pub(crate) fn vertical_origin(&self, origin: Option<f64>) -> i16 {
+        crate::i16_of(origin.map_or(self.typo_ascender, |o| self.typo_ascender - o))
+    }
+
+    /// The y of the top and of the bottom of the vertical advance of a glyph that states the height `height` and the origin
+    /// `origin`, each falling back to these metrics, in the whole units `vmtx` holds (`compile.verticalMetrics`).
+    pub fn vertical_box(&self, height: Option<f64>, origin: Option<f64>) -> (f64, f64) {
+        let height = crate::u16_of(height.unwrap_or(self.typo_ascender - self.typo_descender));
+        let top = f64::from(self.vertical_origin(origin));
+        (top, top - f64::from(height))
+    }
+}
+
 /// What the tables say about the font besides its glyphs.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Info {
@@ -125,6 +150,11 @@ pub struct Info {
     pub metrics: GlobalMetrics,
     /// Whether `vhea` and `vmtx` are written.
     pub vertical: bool,
+}
+
+/// The `fsType` of `OS/2` of a font with `params`: bit 3 where they state none.
+pub(crate) fn fs_type(params: &glyphcraft_model::Params) -> u16 {
+    param(params, &["fsType", "openTypeOS2Type"], ints).map_or(1 << 3, |b| u16::try_from(bits(&b, 15)).unwrap_or(0))
 }
 
 impl Info {
@@ -582,6 +612,11 @@ fn italic_angle_param(params: &Params, warnings: &mut Vec<String>) -> Option<f64
     None
 }
 
+/// The angle the tables state, counter-clockwise: the parameter's, else the metric's.
+fn stated_angle(font: &Resolved, warnings: &mut Vec<String>) -> f64 {
+    -italic_angle_param(&font.params, warnings).unwrap_or(font.metrics.italic_angle)
+}
+
 /// Derives what the tables say about `font`. `style` is the style name used for the names when
 /// not empty (the compile option), else the resolved master's or instance's.
 pub fn derive(font: &Resolved, style: &str, warnings: &mut Vec<String>) -> Info {
@@ -596,7 +631,7 @@ pub(crate) fn derive_with_family(font: &Resolved, family: &str, style: &str, war
     // The parameter replaces the metric in the angle the tables state (`post`, `CFF `, the caret
     // slope, the sub- and superscript offsets); the style flags still follow the master.
     let metric_angle = -font.metrics.italic_angle;
-    let italic_angle = italic_angle_param(params, warnings).map_or(metric_angle, |a| -a);
+    let italic_angle = stated_angle(font, warnings);
     // A static instance of a UFO-family source states its style-map names as a designspace
     // instance does; a master's come from its font information.
     let linked = linked_names(font, family, style, warnings);
@@ -713,7 +748,7 @@ pub(crate) fn derive_with_family(font: &Resolved, family: &str, style: &str, war
     }
     .unwrap_or(5);
 
-    let fs_type = param(params, &["fsType", "openTypeOS2Type"], ints).map_or(1 << 3, |b| u16::try_from(bits(&b, 15)).unwrap_or(0));
+    let fs_type = fs_type(params);
     let family_class = param(params, &["openTypeOS2FamilyClass"], ints)
         .and_then(|v| match v.as_slice() {
             [class, sub] => Some(((*class as i16) << 8) | (*sub as i16)),
@@ -1247,47 +1282,99 @@ pub(crate) fn stamp_version(info: &mut Info, font: &Resolved) {
     }
 }
 
-/// Expands the text tokens (`{{{key}}}`) of the names the compile reads, in the context of the
-/// master and instance being built ([`glyphcraft_fontinfo::tokens::expand`]): the family and style
-/// names, every text property in every language, and every text parameter, as glyphsLib expands
-/// an instance's names and parameters. A token that names nothing stays as written, with a
-/// warning. Without the source font (a resolved font compiled alone) nothing is expanded.
-pub(crate) fn expand_tokens(source: Option<&glyphcraft_model::Font>, font: &mut Resolved, warnings: &mut Vec<String>) {
-    use glyphcraft_fontinfo::tokens::{TokenContext, expand, has_tokens};
-    let Some(source) = source else { return };
-    let instance = font.instance.and_then(|i| source.instances.get(i));
-    let master = source.masters.iter().find(|m| m.id == font.master);
-    let width = |glyph: &str, master: &str| source.glyph(glyph).and_then(|g| g.layer(master)).map(|l| l.width);
-    let ctx = TokenContext { font: source, master, instance, glyph_width: &width };
-    let mut unresolved: BTreeSet<String> = BTreeSet::new();
-    let mut run = |text: &mut String| {
-        if has_tokens(text) {
-            let out = expand(text, &ctx);
-            unresolved.extend(out.unresolved);
-            *text = out.text;
-        }
-    };
-    run(&mut font.family_name);
-    run(&mut font.style_name);
-    for p in &mut font.properties.0 {
-        match &mut p.value {
-            PropertyValue::Single(v) => run(v),
-            PropertyValue::Localized(values) => values.iter_mut().for_each(|l| run(&mut l.value)),
+/// Expands the text tokens (`{{{key}}}`) of a font's names in the context of one export of it, and
+/// keeps those that name nothing ([`glyphcraft_fontinfo::tokens::expand`]). Every name of a static and
+/// of a variable font is expanded here. A name that keeps only certain characters, such as a PostScript
+/// name, is expanded before they are picked, as the braces are not among them.
+pub(crate) struct NameTokens<'a> {
+    font: &'a glyphcraft_model::Font,
+    master: Option<&'a glyphcraft_model::Master>,
+    instance: Option<&'a glyphcraft_model::Instance>,
+    unresolved: BTreeSet<String>,
+}
+
+impl<'a> NameTokens<'a> {
+    /// For the export of `font` at `master` and, when given, of its instance or variable font setting
+    /// at `instance`.
+    pub(crate) fn new(font: &'a glyphcraft_model::Font, master: &str, instance: Option<usize>) -> Self {
+        Self {
+            font,
+            master: font.masters.iter().find(|m| m.id == master),
+            instance: instance.and_then(|i| font.instances.get(i)),
+            unresolved: BTreeSet::new(),
         }
     }
-    for p in &mut font.params.0 {
-        if let Value::String(v) = &p.value
-            && has_tokens(v.as_str())
-        {
-            let mut text = v.as_str().to_string();
-            run(&mut text);
-            p.value = Value::String(text.into());
+
+    pub(crate) fn run(&mut self, text: &mut String) {
+        use glyphcraft_fontinfo::tokens::{TokenContext, expand, has_tokens};
+        if !has_tokens(text) {
+            return;
+        }
+        let width = |glyph: &str, master: &str| self.font.glyph(glyph).and_then(|g| g.layer(master)).map(|l| l.width);
+        let out = expand(text, &TokenContext { font: self.font, master: self.master, instance: self.instance, glyph_width: &width });
+        self.unresolved.extend(out.unresolved);
+        *text = out.text;
+    }
+
+    pub(crate) fn expanded(&mut self, mut text: String) -> String {
+        self.run(&mut text);
+        text
+    }
+
+    /// The properties, in every language, and the text parameters whose key `reads` picks.
+    pub(crate) fn run_texts(
+        &mut self,
+        properties: &mut glyphcraft_model::Properties,
+        params: &mut glyphcraft_model::Params,
+        reads: impl Fn(&str) -> bool,
+    ) {
+        for p in properties.0.iter_mut().filter(|p| reads(&p.key)) {
+            match &mut p.value {
+                PropertyValue::Single(v) => self.run(v),
+                PropertyValue::Localized(values) => values.iter_mut().for_each(|l| self.run(&mut l.value)),
+            }
+        }
+        for p in params.0.iter_mut().filter(|p| reads(&p.name)) {
+            if let Value::String(v) = &p.value
+                && glyphcraft_fontinfo::tokens::has_tokens(v.as_str())
+            {
+                p.value = Value::String(self.expanded(v.as_str().to_string()).into());
+            }
         }
     }
+
+    /// The tokens that named nothing, for [`warn_unresolved`].
+    pub(crate) fn unresolved(self) -> BTreeSet<String> {
+        self.unresolved
+    }
+}
+
+/// Says that the tokens `unresolved` of `what` name nothing.
+pub(crate) fn warn_unresolved(what: &str, unresolved: BTreeSet<String>, warnings: &mut Vec<String>) {
     if !unresolved.is_empty() {
         let list: Vec<String> = unresolved.into_iter().take(MAX_LISTED_TOKENS).map(|t| format!("`{t}`")).collect();
-        warnings.push(format!("text tokens that name nothing were written as they are: {}", list.join(", ")));
+        warnings.push(format!("{what} that name nothing were written as they are: {}", list.join(", ")));
     }
+}
+
+/// Expands the text tokens of the names the compile reads, in the context of the master and instance
+/// being built: the family and style names, every text property in every language, and every text
+/// parameter, as glyphsLib expands an instance's names and parameters. A token that names nothing
+/// stays as written, with a warning. Without the source font (a resolved font compiled alone) nothing
+/// is expanded.
+pub(crate) fn expand_tokens(source: Option<&glyphcraft_model::Font>, font: &mut Resolved, warnings: &mut Vec<String>) {
+    let instance = font.instance;
+    expand_tokens_as(source, font, instance, warnings);
+}
+
+/// [`expand_tokens`] in the context of the instance or variable font setting at `instance` of `source`.
+pub(crate) fn expand_tokens_as(source: Option<&glyphcraft_model::Font>, font: &mut Resolved, instance: Option<usize>, warnings: &mut Vec<String>) {
+    let Some(source) = source else { return };
+    let mut tokens = NameTokens::new(source, &font.master, instance);
+    tokens.run(&mut font.family_name);
+    tokens.run(&mut font.style_name);
+    tokens.run_texts(&mut font.properties, &mut font.params, |_| true);
+    warn_unresolved("text tokens", tokens.unresolved(), warnings);
 }
 
 /// Expands the text tokens in the feature names (`labels`) of `entries`, the stylistic set names
@@ -1300,26 +1387,9 @@ pub(crate) fn expand_feature_labels(
     entries: &mut glyphcraft_model::Features,
     warnings: &mut Vec<String>,
 ) {
-    use glyphcraft_fontinfo::tokens::{TokenContext, expand, has_tokens};
-    if !entries.features.iter().flat_map(|f| f.labels.iter()).any(|l| has_tokens(&l.value)) {
-        return;
-    }
-    let instance = font.instance.and_then(|i| source.instances.get(i));
-    let master = source.masters.iter().find(|m| m.id == font.master);
-    let width = |glyph: &str, master: &str| source.glyph(glyph).and_then(|g| g.layer(master)).map(|l| l.width);
-    let ctx = TokenContext { font: source, master, instance, glyph_width: &width };
-    let mut unresolved: BTreeSet<String> = BTreeSet::new();
-    for label in entries.features.iter_mut().flat_map(|f| f.labels.iter_mut()) {
-        if has_tokens(&label.value) {
-            let out = expand(&label.value, &ctx);
-            unresolved.extend(out.unresolved);
-            label.value = out.text;
-        }
-    }
-    if !unresolved.is_empty() {
-        let list: Vec<String> = unresolved.into_iter().take(MAX_LISTED_TOKENS).map(|t| format!("`{t}`")).collect();
-        warnings.push(format!("text tokens in feature names that name nothing were written as they are: {}", list.join(", ")));
-    }
+    let mut tokens = NameTokens::new(source, &font.master, font.instance);
+    entries.features.iter_mut().flat_map(|f| f.labels.iter_mut()).for_each(|l| tokens.run(&mut l.value));
+    warn_unresolved("text tokens in feature names", tokens.unresolved(), warnings);
 }
 
 /// Most unresolved tokens a warning names.

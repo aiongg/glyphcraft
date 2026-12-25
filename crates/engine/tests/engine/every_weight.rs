@@ -122,7 +122,7 @@ fn a_part_is_taken_out_of_alignment_only_when_alignment_would_move_it() {
     let freed = json!([{"glyph": "held", "layer": "light", "components": [1]}, {"glyph": "held", "layer": "bold", "components": [1]}]);
     assert_eq!(reply["freed"], freed);
     let alignment = |s: &Session| [("light", 0), ("light", 1), ("bold", 1)].map(|(w, i)| part(s, "held", w, i).info.alignment);
-    assert_eq!(alignment(&s), [Alignment::Default, Alignment::Disabled, Alignment::Disabled], "the base goes on being placed");
+    assert_eq!(alignment(&s), [Alignment::Default, Alignment::Disabled, Alignment::Disabled], "only the mark is taken out");
     run(&mut s, "transform.rotateCounterclockwise", params(30.0));
     assert_eq!(alignment(&s), [Alignment::Default; 3]);
 

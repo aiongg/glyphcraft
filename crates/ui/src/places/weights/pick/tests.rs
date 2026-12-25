@@ -15,10 +15,11 @@ use super::super::lists::{Pick, Tab, Turn};
 use super::super::{Mode, Show, Weights, WeightsWords};
 use super::same_place;
 use crate::app::Msg;
+use crate::places::follow::{Made, Then};
 use crate::places::frame::arrange::Beside;
 use crate::places::properties::Thing;
 use crate::places::shared::doc::Doc;
-use crate::places::shared::pan::Move;
+use crate::places::shared::pan::{Move, Off};
 use crate::places::shared::stand::{Stand, same};
 use crate::places::testing::{go, key, optical};
 use crate::places::{Parts, Place, PlaceCx, Press};
@@ -52,7 +53,7 @@ impl Place for Shown {
     fn open(&mut self, at: &Value, cx: &mut PlaceCx<'_>) {
         self.0.borrow_mut().open(at, cx);
     }
-    fn view(&mut self, what: Move, cx: &mut PlaceCx<'_>) -> bool {
+    fn view(&mut self, what: Move, cx: &mut PlaceCx<'_>) -> Result<(), Off> {
         self.0.borrow_mut().view(what, cx)
     }
     fn undo(&mut self, redo: bool, cx: &mut PlaceCx<'_>) -> bool {
@@ -66,6 +67,9 @@ impl Place for Shown {
     }
     fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
         self.0.borrow_mut().answer(tag, out, cx);
+    }
+    fn follow(&mut self, then: Then, made: &Made, reply: &Value, cx: &mut PlaceCx<'_>) {
+        self.0.borrow_mut().follow(then, made, reply, cx);
     }
     fn returns(&self) -> bool {
         true
