@@ -10,7 +10,7 @@ use glyphcraft_engine::model::{Font, MAX_COORDINATE};
 use glyphcraft_engine::text_session::{SampleChoice, TabFeatures, TextSession, WINDOW_TAB, names_window_tab};
 pub(crate) use glyphcraft_engine::text_session::{glyph_item, parse_items as items};
 use glyphcraft_spacing::kerning::{Position, facing, members};
-use glyphcraft_textlayout::{Item, Text};
+use glyphcraft_textlayout::Text;
 use glyphcraft_window::tabs::TabAct;
 use serde_json::{Map, Value, json};
 
