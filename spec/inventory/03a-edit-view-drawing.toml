@@ -1528,6 +1528,16 @@ observe = [
 ]
 
 [[behavior]]
+id = "boundingBox.skewSides"
+area = "drawing"
+milestone = "M3"
+summary = "Holding Cmd while dragging the knob in the middle of a side of the bounding box skews the selection: the side moves along itself and the opposite side stays, with Option as well the box centre. A corner knob scales with Cmd as without."
+ref = "Edit View › Scaling & Rotating"
+status = "inferred"
+own = true
+notes = "`skew_invocation` in tools/bbox.rs: `transform.slantRight` for the top and the bottom, `transform.slantUp` for the left and the right, about the fixed point; at most 89° either way. Cmd can be pressed and released during the drag. The badge beside the pointer shows the angle, and with Cmd held the pointer over such a knob shows the way the side goes. A smart component is skewed, its Width and Height stay. Like the other knobs, not with Select All Layers."
+
+[[behavior]]
 id = "boundingBox.rotateOutside"
 area = "drawing"
 milestone = "M3"
