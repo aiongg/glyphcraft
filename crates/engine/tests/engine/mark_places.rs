@@ -411,6 +411,27 @@ fn a_form_placed_by_hand_keeps_its_place_when_it_is_exchanged() {
     }
 }
 
+/// The form that is exchanged has no anchor and is drawn over its letter at the origin. The new one is drawn elsewhere, and goes
+/// on its own anchor.
+#[test]
+fn a_form_drawn_in_its_place_gives_way_to_one_on_its_anchor() {
+    let (mut s, ids) = accent_font([Holds::Form; 2], Says::Anchors);
+    s.edit("a loose form", |f| {
+        for layer in f.glyph_mut("acutecomb.001").unwrap().layers.iter_mut() {
+            layer.anchors.clear();
+        }
+        set_parts(f, "eacute", &["e", "acutecomb.001"]);
+        Ok(())
+    })
+    .unwrap();
+    let out = run(&mut s, "glyph.addMark", json!({"mark": "acutecomb", "glyphs": ["eacute"]}));
+    assert_eq!(out["changed"], json!(["eacute"]), "{out}");
+    for (i, id) in ids.iter().enumerate() {
+        let wider = 20.0 * i as f64;
+        assert_eq!(parts(&s, "eacute", id)[1], ("acutecomb".to_string(), 50.0 + wider, 10.0 + wider), "{id}");
+    }
+}
+
 /// A letter with two marks that holds the one the recipe has last: the first one goes under it on another side, and is
 /// refused on the same.
 #[test]
@@ -782,13 +803,13 @@ fn an_accent_is_not_given_where_a_part_would_lose_its_anchor_without_moving() {
 }
 
 /// In the first master `eacute` is empty and `uacute` is not. The `flag`, which stood on nothing there, would find an anchor on
-/// the accent that `uacute` gets. The letters beside a part that stands on nothing are not set in a row; with the flag on its
-/// anchor they are, so `uacute` would move behind `eacute`.
+/// the accent that `uacute` gets. `uacute` stands where it
+/// stands behind `eacute` with its accent, so nothing else would move.
 #[test]
 fn a_part_that_stood_on_nothing_goes_only_on_a_letter_that_was_empty() {
-    // (what `late` is built of in the first master, which letters are given the accent, the first part that would move)
-    let table = [(&["uacute", "flag"][..], &["eacute"][..], "flag"), (&["eacute", "uacute", "flag"][..], &[][..], "uacute")];
-    for (first, given, moved) in table {
+    // (what `late` is built of in the first master, which letters are given the accent)
+    let table = [(&["uacute", "flag"][..], &["eacute"][..]), (&["eacute", "uacute", "flag"][..], &[][..])];
+    for (first, given) in table {
         let (mut s, ids) = accent_font([Holds::Nothing; 2], Says::Anchors);
         s.edit("two letters", |f| {
             f.add_glyph("uacute", vec![0xFA], 600.0).unwrap();
@@ -810,9 +831,11 @@ fn a_part_that_stood_on_nothing_goes_only_on_a_letter_that_was_empty() {
             hold("late", 0, first);
             hold("late", 1, &["eacute", "flag"]);
             align(f, &["eacute", "uacute", "late"], &ids);
-            each_part(f, "late", |i, _, c| {
+            each_part(f, "late", |i, k, c| {
                 if i == 0 && c.glyph == "flag" {
                     c.transform = Component::new("flag", 900.0, 0.0).transform;
+                } else if i == 0 && k == 1 {
+                    c.transform = Component::new("uacute", WIDTHS[0], 0.0).transform;
                 }
             });
             Ok(())
@@ -821,7 +844,7 @@ fn a_part_that_stood_on_nothing_goes_only_on_a_letter_that_was_empty() {
         let before = parts(&s, "late", &ids[0]);
         let out = run(&mut s, "glyph.addMark", json!({"mark": "acutecomb", "glyphs": ["eacute", "uacute"]}));
         assert_eq!(out["changed"], json!(given), "{first:?}: {out}");
-        assert!(out["skipped"].to_string().contains(&format!("`{moved}` of `late`")), "{first:?}: {out}");
+        assert!(out["skipped"].to_string().contains("`flag` of `late`"), "{first:?}: {out}");
         assert_eq!(parts(&s, "late", &ids[0]), before, "{first:?}: {out}");
     }
 }
