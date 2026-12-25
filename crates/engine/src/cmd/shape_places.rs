@@ -41,7 +41,8 @@ use super::stem_filters::with_parts;
 use super::*;
 use crate::params::Params;
 
-/// Work units one run may spend; past it the query stops and says so, and the command refuses.
+/// Work units one run may spend; past it the query stops and says so, and the command refuses. The command fits what it hangs
+/// once more, which is not counted: the search has paid for the same fit.
 pub const MAX_PLACES_WORK: usize = 4_000_000_000;
 /// Work units one glyph may take. One that needs more is listed as too complex, and the others are looked at all the same.
 /// A component is paid for once it is drawn, so that a single one can take more than this.
@@ -531,6 +532,17 @@ struct Failing {
     together: Vec<Fault>,
 }
 
+impl Failing {
+    /// The layer does not hold the new hints of `places`: a single one is to blame alone.
+    fn all(&mut self, places: &[usize], why: Why, detail: Option<String>) {
+        let list = if places.len() == 1 { &mut self.alone } else { &mut self.together };
+        list.extend(places.iter().map(|&i| (i, why, detail.clone())));
+    }
+}
+
+/// The positions of the hints of a layer that do not fit as it is, found when first asked for.
+type Unfit<'a> = LazyCell<HashSet<usize>, Box<dyn FnOnce() -> HashSet<usize> + 'a>>;
+
 // ── The search ──────────────────────────────────────────────────────────────────────────────────
 
 /// The closed paths of a layer, each with its shape index.
@@ -712,6 +724,17 @@ impl<'f> Planner<'f> {
     /// the layer as a whole or for an old one that fitted without them. A cap that takes the edge of a segment component or a
     /// brush fails too: the fitting would lay that one along the last edge of the cap.
     pub fn unfitted(&self, layer: &Layer, tried: &Layer, first: usize) -> Vec<(Option<usize>, String)> {
+        self.unfitted_beside(layer, tried, first, &LazyCell::new(Box::new(|| self.unfit(layer))))
+    }
+
+    /// The positions of the hints of `layer` that do not fit as it is.
+    fn unfit(&self, layer: &Layer) -> HashSet<usize> {
+        let fit = attach::fit_layer(self.font, layer).ok().flatten();
+        fit.iter().flat_map(|fit| &fit.failed).map(|f| f.hint).collect()
+    }
+
+    /// [`Planner::unfitted`] with what [`Planner::unfit`] says of `layer`, which is only asked for where an old hint is looked at.
+    fn unfitted_beside(&self, layer: &Layer, tried: &Layer, first: usize, unfit: &Unfit<'_>) -> Vec<(Option<usize>, String)> {
         let failed = match attach::fit_layer(self.font, tried) {
             Err(e) => return vec![(None, e.to_string())],
             Ok(fit) => fit.map(|fit| fit.failed).unwrap_or_default(),
@@ -719,11 +742,9 @@ impl<'f> Planner<'f> {
         // The positions on `tried` of the old ones that do not fit without the new ones either. The old ones are those of
         // `layer`, in their order, without those that gave way.
         let failing: LazyCell<HashSet<usize>, _> = LazyCell::new(|| {
-            let fit = attach::fit_layer(self.font, layer).ok().flatten();
-            let failed: HashSet<usize> = fit.iter().flat_map(|fit| &fit.failed).map(|f| f.hint).collect();
             let mut before = layer.info.hints.iter().enumerate();
             let old = tried.info.hints.iter().take(first).enumerate();
-            old.filter(|(_, hint)| before.find(|(_, h)| h == hint).is_some_and(|(i, _)| failed.contains(&i))).map(|(i, _)| i).collect()
+            old.filter(|(_, hint)| before.find(|(_, h)| h == hint).is_some_and(|(i, _)| unfit.contains(&i))).map(|(i, _)| i).collect()
         });
         let (old, new) = tried.info.hints.split_at_checked(first).unwrap_or((&tried.info.hints, &[]));
         let along: Vec<(usize, Attachment)> = old
@@ -759,36 +780,36 @@ impl<'f> Planner<'f> {
     fn failing(&self, layer: &Layer, places: &[Place], replace: bool, work: &mut usize) -> Option<Failing> {
         let with_free = replace.then(|| self.hung(layer, places, false).0);
         let layer = with_free.as_ref().unwrap_or(layer);
-        let without = attach::fitting_cost(self.font, layer);
-        // Fitted twice where an old hint is looked at, once with and once without the new ones.
-        let mut pay = |tried: &Layer| spend(work, attach::fitting_cost(self.font, tried).saturating_add(without).saturating_mul(FIT_WORK));
         let (tried, new) = self.hung(layer, places, replace);
         let mut out = Failing::default();
         if new.is_empty() {
             return Some(out);
         }
         if tried.info.hints.len() > MAX_LAYER_HINTS {
-            out.together.extend(new.iter().map(|&i| (i, Why::Full, None)));
+            out.all(&new, Why::Full, None);
             return Some(out);
         }
-        if !pay(&tried) {
+        // The layer without the new hints is fitted once at most, where an old hint is looked at.
+        let mut pay = |layer: &Layer| spend(work, attach::fitting_cost(self.font, layer).saturating_mul(FIT_WORK));
+        if !pay(layer) || !pay(&tried) {
             return None;
         }
+        let unfit: Unfit<'_> = LazyCell::new(Box::new(|| self.unfit(layer)));
         let mut pushed = None;
-        for (hint, message) in self.unfitted(layer, &tried, tried.info.hints.len().saturating_sub(new.len())) {
+        for (hint, message) in self.unfitted_beside(layer, &tried, tried.info.hints.len().saturating_sub(new.len()), &unfit) {
             match hint {
                 Some(hint) => out.alone.extend(new.get(hint).map(|&i| (i, Why::Unfitted, Some(message)))),
                 None => pushed = pushed.or(Some(message)),
             }
         }
         let Some(pushed) = pushed else { return Some(out) };
-        out.together.extend(new.iter().map(|&i| (i, Why::Unfitted, Some(pushed.clone()))));
+        out.all(&new, Why::Unfitted, Some(pushed));
         for &i in new.iter().filter(|_| new.len() > 1) {
             let (tried, one) = self.hung(layer, places.get(i..)?.get(..1)?, replace);
             if !pay(&tried) {
                 return None;
             }
-            let failed = self.unfitted(layer, &tried, tried.info.hints.len().saturating_sub(one.len()));
+            let failed = self.unfitted_beside(layer, &tried, tried.info.hints.len().saturating_sub(one.len()), &unfit);
             out.alone.extend(failed.into_iter().find(|(hint, _)| hint.is_none()).map(|(_, message)| (i, Why::Unfitted, Some(message))));
         }
         Some(out)

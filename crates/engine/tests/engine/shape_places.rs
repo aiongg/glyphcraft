@@ -566,17 +566,24 @@ fn only_the_place_that_pushes_a_shape_out_is_refused() {
     for master in MASTERS {
         fitted(&s, "m", master);
     }
-    // The bold layer has room for two more hints, and so for the two that the light one takes.
+    // The bold layer has room for the feet that the light one takes, and for no more. `hung`: how many feet have the cap already.
+    let cap = |foot: usize| CapHint { fit: true, ..CapHint::new("_cap.flat", foot, 3) }.to_hint();
     let other = Attachment::Segment(SegmentHint::new("_segment.gone", 0, 0)).to_hint();
-    for layer in font.glyph_mut("m").unwrap().layers.iter_mut().filter(|l| l.id == "bold") {
-        layer.info.hints = vec![other.clone(); MAX_LAYER_HINTS - 2];
+    for (hung, room, wanted) in [([0, 0], 2, ["free", "free", "no"]), ([2, 1], 1, ["has", "free", "no"])] {
+        let mut font = font.clone();
+        for (layer, hung) in font.glyph_mut("m").unwrap().layers.iter_mut().zip(hung) {
+            layer.info.hints = (0..hung).map(cap).collect();
+            if layer.id == "bold" {
+                layer.info.hints.resize(MAX_LAYER_HINTS - room, other.clone());
+            }
+        }
+        s = Session::new();
+        s.add_document(font, None).unwrap();
+        run(&mut s, "brush.add", json!({"glyph": "m", "layer": "light", "segments": [[2, 2]], "brush": "_brush.rod"}));
+        let r = run(&mut s, "glyph.shapePlaces", json!({"shape": "_cap.flat", "height": "baseline", "glyphs": ["m"]}));
+        let places = r["glyphs"][0]["places"].as_array().unwrap();
+        assert_eq!(places.iter().map(|p| &p["state"]).collect::<Vec<_>>(), wanted, "{r}");
     }
-    s = Session::new();
-    s.add_document(font, None).unwrap();
-    run(&mut s, "brush.add", json!({"glyph": "m", "layer": "light", "segments": [[2, 2]], "brush": "_brush.rod"}));
-    let r = run(&mut s, "glyph.shapePlaces", json!({"shape": "_cap.flat", "height": "baseline", "glyphs": ["m"]}));
-    let places = r["glyphs"][0]["places"].as_array().unwrap();
-    assert_eq!(places.iter().map(|p| &p["state"]).collect::<Vec<_>>(), ["free", "free", "no"], "{r}");
 }
 
 /// What cannot be fitted or has no room is no free place, and the command says the same as the query.
