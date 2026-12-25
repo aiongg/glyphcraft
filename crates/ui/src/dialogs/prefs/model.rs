@@ -7,7 +7,7 @@ use egui::Color32;
 use super::table::{COLOR_ITEMS, Page, State};
 use crate::app::models::color::{Rgba8, parse_hex};
 use crate::app::suite::{self, Suite};
-use crate::app::{GlyphCraftApp, tongue};
+use crate::app::{GlyphCraftApp, shortcuts, tongue};
 use crate::canvas::tokens::color_id;
 use crate::dialogs::languages::LanguagesModel;
 use crate::dialogs::settings::SharingModel;
@@ -74,6 +74,10 @@ pub struct Model {
     pub sharing: SharingModel,
     pub indexes: IndexesModel,
     pub colors: Colors,
+    /// A command has a shortcut of the person's own.
+    pub own_shortcuts: bool,
+    /// The commands that lost their shortcut to a reset just now.
+    pub lost_shortcut: Option<String>,
     /// Another app changed the theme while ours was on its way.
     pub conflict: bool,
     /// Why the theme could not be kept.
@@ -91,6 +95,8 @@ impl Model {
             page,
             has_font: app.session.active().is_some(),
             colors: Colors::of(app, &state),
+            own_shortcuts: shortcuts::overrides(app.catalog.custom()).iter().next().is_some(),
+            lost_shortcut: settings.lost_shortcut.clone(),
             state,
             groups: settings_state::groups(&app.session),
             group: settings.group,

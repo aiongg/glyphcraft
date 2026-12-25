@@ -58,7 +58,7 @@ craft::ui::words! {
 /// Longest text the Add field takes, in characters.
 pub const MAX_NEW_INDEX_CHARS: usize = 4_096;
 
-fn write_sources(sources: &[IndexSource], sent: &mut Vec<Msg>) {
+pub(crate) fn write_sources(sources: &[IndexSource], sent: &mut Vec<Msg>) {
     sent.push(Msg::run("settings.set", json!({ "id": SOURCES_SETTING, "value": sources_text(sources) })));
 }
 

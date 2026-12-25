@@ -27,6 +27,33 @@ craft::ui::words! {
         devices: "glyphcraftPrefs.devices" = "Device Preview";
         extensions: "glyphcraftPrefs.extensions" = "Extensions";
 
+        browser: "glyphcraftPrefs.browser" = "Preview in a browser";
+        show_devices: "glyphcraftPrefs.showDevices" = "Show on other devices";
+        same_network: "glyphcraftPrefs.sameNetwork" = "Only devices in the same network that you allow here.";
+        address: "glyphcraftPrefs.address" = "Address";
+        copy_address: "glyphcraftPrefs.copyAddress" = "Copy Address";
+        waiting: "glyphcraftPrefs.waiting" = "Waiting";
+        device: "glyphcraftPrefs.device" = "Device";
+        allow: "glyphcraftPrefs.allow" = "Allow";
+        allowed: "glyphcraftPrefs.allowed" = "Allowed devices";
+        remove_devices: "glyphcraftPrefs.removeDevices" = "Remove All";
+        on_computer: "glyphcraftPrefs.onComputer" = "On this computer";
+        installed: "glyphcraftPrefs.installed" = "Installed";
+        manager: "glyphcraftPrefs.manager" = "Extension Manager…";
+        scripts_folder: "glyphcraftPrefs.scriptsFolder" = "Scripts folder";
+        modules_folder: "glyphcraftPrefs.modulesFolder" = "Modules folder";
+        show_folder: "glyphcraftPrefs.showFolder" = "Show Folder";
+        log_terminal: "glyphcraftPrefs.logTerminal" = "Log to the terminal";
+        sources: "glyphcraftPrefs.sources" = "Sources";
+        no_sources: "glyphcraftPrefs.noSources" = "No sources";
+        source_field: "glyphcraftPrefs.sourceField" = "Web address or path of a source";
+        add_source: "glyphcraftPrefs.addSource" = "Add Source";
+        read_sources: "glyphcraftPrefs.readSources" = "Read Sources Again";
+        remove_source: "glyphcraftPrefs.removeSource" = "Remove Source";
+        changed: "glyphcraftPrefs.changed" = "Changed";
+        /// `{command}`: the name of a command.
+        lost_shortcut: template "glyphcraftPrefs.lostShortcut" = "{command} used that shortcut and has none now.";
+
         app: "glyphcraftPrefs.app" = "App";
         formats: "glyphcraftPrefs.formats" = "Opening other formats";
         saving: "glyphcraftPrefs.saving" = "Saving";

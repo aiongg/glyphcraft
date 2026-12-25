@@ -6,6 +6,7 @@ use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2, ViewportId, W
 use serde_json::{Value, json};
 
 use super::onto;
+use super::prefs::table::Page;
 use crate::app::export_results::{Group, Row};
 use crate::testing::native::NativeApp;
 
@@ -134,6 +135,37 @@ fn click(t: &mut NativeApp, id: ViewportId, pos: Pos2) {
     t.window_frame(id, vec![Event::PointerMoved(pos), button(true)]);
     t.window_frame(id, vec![button(false)]);
     t.frames(2);
+}
+
+/// Cancel and OK stand inside the window of Settings on every section, at the size it opens at and at the least one;
+/// OK keeps a change and Cancel takes it back.
+#[test]
+fn settings_keeps_its_buttons_inside_the_window() {
+    let mut t = NativeApp::places();
+    let start = |t: &NativeApp| t.app.session.settings().get("start.showAtLaunch").unwrap().as_bool().unwrap();
+    for least in [false, true] {
+        for (button, keeps) in [("OK", true), ("Cancel", false)] {
+            let window = opened(&mut t, "app.settings", json!({}));
+            if least {
+                t.put(window, Rect::from_min_size(Pos2::ZERO, vec2(360.0, 280.0)));
+            }
+            let seen = Rect::from_min_size(Pos2::ZERO, t.place(window).size());
+            for page in Page::ALL {
+                t.ok("engine.execute", json!({"command": "app.settings", "params": {"section": page.id()}}));
+                for name in ["Cancel", "OK"] {
+                    let at = bounds(&t, window, name);
+                    assert!(seen.contains_rect(at), "{page:?}: {name} at {at:?} is outside {seen:?}");
+                }
+            }
+            let before = start(&t);
+            t.ok("engine.execute", json!({"command": "settings.set", "params": {"id": "start.showAtLaunch", "value": !before}}));
+            let at = middle(&t, window, button);
+            click(&mut t, window, at);
+            t.frames(4);
+            assert!(t.windows().is_empty(), "{button} closes the window");
+            assert_eq!(start(&t), before != keeps, "{button}");
+        }
+    }
 }
 
 /// Windows one works beside, each with a field: Escape leaves the field and the next one closes the window. The key of

@@ -1,50 +1,55 @@
-//! Sample Texts, Word Lists and Languages, built alike: the list at the left with its buttons below it, what the shown one
-//! holds at the right.
+//! Sample Texts, Word Lists and Languages, built alike: the list at the left with its signs below it, what the shown one
+//! holds at the right. A press on a row shows it, and Up and Down go to the rows beside it.
+//!
+//! What stands at the right is drawn first: a field gives what was typed there before a sign or another row acts.
 
-use std::borrow::Cow;
-
-use craft::behavior::{Selection, SelectionChange, keyed};
-use craft::ui::buttons::Button;
-use craft::ui::contract::{Bind, CollectionEvent, Gap, Props as _, SelectMode, Show as _, ShowCollection as _, ShowContainer as _, Sizing};
-use craft::ui::layout_components::{Row, Stack};
-use craft::ui::list::{List, ListRow};
+use craft::ui::contract::{Bind, Gap, Props as _, Show as _, ShowContainer as _, Sizing};
+use craft::ui::layout_components::Stack;
 use craft::ui::runtime::env::Env;
 use craft::ui::text::TextField;
-use egui::{Layout, Rect, ScrollArea, Sense, Ui, pos2, vec2};
+use egui::{EventFilter, Id, Key, Layout, Modifiers, Rect, ScrollArea, Sense, Ui, Vec2, pos2, vec2};
 use serde_json::json;
 
 use super::model::Model;
 use super::shell;
+use super::words::PrefsWords;
 use crate::app::Msg;
+use crate::app::tongue::Tongue;
 use crate::dialogs::languages::{self, LanguagesWords};
 use crate::dialogs::settings::SettingsWords;
-use crate::dialogs::settings_rows::note;
 use crate::dialogs::word_lists::{self, WordListsWords};
-use crate::places::kit::{self, Way};
-use crate::places::tokens::part;
+use crate::places::kit::panel::{self, IconButton, Row, RowTurn};
+use crate::places::kit::{self, Icon, Way};
+use crate::places::tokens::{Look, part};
 
-/// The most the list takes of the width.
-const LIST_WIDE: f32 = 220.0;
-/// About the height of one row of a list, and of what stands around the rows.
-const LIST_ROW: f32 = 28.0;
-const AROUND: f32 = 120.0;
+/// How wide the list is, and the most it takes of a narrow window.
+const LIST_WIDE: f32 = 216.0;
+const LIST_SHARE: f32 = 0.45;
 
-/// The room of the list and of its contents, and how many rows the list may show.
-fn halves(ui: &mut Ui) -> (Rect, Rect, u16) {
+/// The room of the list and that of its contents, with the lines around them.
+fn halves(ui: &mut Ui) -> (Rect, Rect) {
     let room = ui.available_rect_before_wrap();
     ui.allocate_rect(room, Sense::hover());
+    let look = Look::of(ui);
     let way = Way::of(room);
-    let wide = (room.width() * 0.42).min(LIST_WIDE);
+    let wide = (room.width() * LIST_SHARE).min(LIST_WIDE);
     let list = Rect::from_min_size(room.min, vec2(wide, room.height()));
-    let rest = Rect::from_min_max(pos2((list.right() + part::L).min(room.right()), room.top()), room.max);
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let rows = ((room.height() - AROUND) / LIST_ROW).clamp(3.0, 16.0) as u16;
-    (way.rect(list), way.rect(rest), rows)
+    let rest = Rect::from_min_max(pos2(list.right(), room.top()), room.max);
+    ui.painter().hline(room.x_range(), room.top() + 0.5, look.rule());
+    ui.painter().vline(way.x(list.right()), room.y_range(), look.rule());
+    (way.rect(list), way.rect(rest))
 }
 
-/// One of the two sides, which scrolls by itself.
+/// The list's room without its bottom row, and that row.
+fn above_foot(list: Rect) -> (Rect, Rect) {
+    let split = (list.bottom() - part::foot()).max(list.top());
+    (Rect::from_min_max(list.min, pos2(list.right(), split)), Rect::from_min_max(pos2(list.left(), split), list.max))
+}
+
+/// The contents of what is shown, which scroll by themselves.
 fn column(ui: &mut Ui, at: Rect, salt: &'static str, mut add: impl FnMut(&mut Ui)) {
-    kit::part(ui, at, salt, Layout::top_down(egui::Align::Min), |ui| {
+    let inside = at.shrink2(vec2(part::DIALOG_SIDE, part::L));
+    kit::part(ui, inside, salt, Layout::top_down(egui::Align::Min), |ui| {
         ScrollArea::vertical().id_salt(salt).auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(part::M, part::M);
             let _ = Stack::new().id_salt(salt).fill_width().gap(Gap::Stack).show(ui, |ui, _| add(ui));
@@ -52,42 +57,163 @@ fn column(ui: &mut Ui, at: Rect, salt: &'static str, mut add: impl FnMut(&mut Ui
     });
 }
 
-pub fn sample_texts(ui: &mut Ui, model: &Model, sent: &mut Vec<Msg>) {
-    let words = Env::of(ui).words::<SettingsWords>();
-    let (list, contents, max_rows) = halves(ui);
-    let shown = model.group.min(model.groups.len().saturating_sub(1));
-    column(ui, list, "prefs.samples.list", |ui| {
-        if model.groups.is_empty() {
-            note(ui, &words.no_groups);
-        } else {
-            let positions: Vec<usize> = (0..model.groups.len()).collect();
-            let name = |at: usize| model.groups.get(at).map_or_else(String::new, |g| g.name.clone());
-            let source = keyed(&positions, |at| *at).with_text(|at| Cow::Owned(name(*at)));
-            let mut picked = Selection::single(shown);
-            let rows = List::<usize>::new(words.groups.clone()).max_rows(max_rows).select(SelectMode::Single).selection(Bind::bound(&mut picked));
-            let out = rows.show_items(ui, &source, &mut |at, _| ListRow::new(name(*at)));
-            for event in &out.events {
-                if let CollectionEvent::Selection { change: SelectionChange::Set(keys), .. } = event
-                    && let Some(at) = keys.last()
-                    && *at != shown
-                {
-                    sent.push(shell("app.settings", json!({ "group": at })));
+/// What one row of a list says.
+#[derive(Default)]
+struct Line {
+    name: String,
+    quiet: String,
+    /// It differs from how it came.
+    changed: bool,
+}
+
+/// What was picked in a list.
+#[derive(Clone, Copy)]
+enum Picked {
+    /// The row at this place.
+    Row(usize),
+    /// The row below the others, which is none of them.
+    Last,
+}
+
+/// What a list keeps from pass to pass.
+#[derive(Clone, Copy, Default)]
+struct Kept {
+    /// The row that was last brought into view.
+    shown: Option<usize>,
+    offset: f32,
+    /// The row Up or Down went to, which takes the keyboard once it shows.
+    follow: Option<usize>,
+}
+
+/// The rows of a list.
+struct Rows<'a> {
+    salt: &'static str,
+    count: usize,
+    /// The selected one. It comes into view when another one is selected; after that one scrolls as one likes.
+    shown: Option<usize>,
+    /// The words of a row below the others.
+    last: Option<&'a str>,
+    /// What the list says while it has no row.
+    empty: &'a str,
+    /// The name of the sign of a changed row.
+    changed: &'a str,
+}
+
+impl Rows<'_> {
+    /// Draws the rows one sees in `at`; `line` says what the one at a place holds.
+    fn show(&self, ui: &mut Ui, at: Rect, line: impl Fn(usize) -> Line) -> Option<Picked> {
+        let look = Look::of(ui);
+        let one = part::row();
+        let total = self.count + usize::from(self.last.is_some());
+        let memo = Id::unique(("prefs.rows", self.salt));
+        let mut kept: Kept = ui.ctx().data(|data| data.get_temp(memo)).unwrap_or_default();
+        let mut scroll = ScrollArea::vertical().id_salt((self.salt, "rows")).auto_shrink([false, false]);
+        if let Some(shown) = self.shown.filter(|shown| kept.shown != Some(*shown)) {
+            let top = shown as f32 * one;
+            let offset = if top < kept.offset { top } else { kept.offset.max(top + one - at.height()) };
+            scroll = scroll.vertical_scroll_offset(offset.max(0.0));
+            kept.shown = Some(shown);
+        }
+        let mut picked = None;
+        let mut held = false;
+        kit::part(ui, at, (self.salt, "list"), Layout::top_down(egui::Align::Min), |ui| {
+            if total == 0 {
+                panel::empty(ui, self.empty);
+                return;
+            }
+            kit::bare_scroll(ui);
+            let drawn = scroll.show_rows(ui, one, total, |ui, seen| {
+                for nth in seen {
+                    if nth >= self.count {
+                        let Some(last) = self.last else { continue };
+                        let (_, turn) = Row::new((self.salt, "last"), last).show(ui);
+                        if matches!(turn, Some(RowTurn::Press(_) | RowTurn::Open)) {
+                            picked = Some(Picked::Last);
+                        }
+                        continue;
+                    }
+                    let line = line(nth);
+                    let on = self.shown == Some(nth);
+                    let mut row = Row::new((self.salt, nth), &line.name).quiet(&line.quiet).on(on);
+                    if line.changed {
+                        row = row.sign(Icon::Changed, look.quiet, self.changed);
+                    }
+                    let (response, turn) = row.show(ui);
+                    if matches!(turn, Some(RowTurn::Press(_) | RowTurn::Open)) {
+                        response.request_focus();
+                        picked = Some(Picked::Row(nth));
+                    }
+                    if on && kept.follow == Some(nth) {
+                        response.request_focus();
+                        kept.follow = None;
+                    }
+                    if response.has_focus() {
+                        let arrows = EventFilter { vertical_arrows: true, ..EventFilter::default() };
+                        ui.memory_mut(|m| m.set_focus_lock_filter(response.id, arrows));
+                        kit::keep_keys(ui.ctx(), response.id);
+                        held = true;
+                    }
                 }
+            });
+            kept.offset = drawn.state.offset.y;
+        });
+        if held && let Some(now) = self.shown {
+            let (up, down) = ui.input_mut(|i| (i.consume_key(Modifiers::NONE, Key::ArrowUp), i.consume_key(Modifiers::NONE, Key::ArrowDown)));
+            let next = if down {
+                now.saturating_add(1).min(self.count.saturating_sub(1))
+            } else if up {
+                now.saturating_sub(1)
+            } else {
+                now
+            };
+            if next != now {
+                picked = Some(Picked::Row(next));
+                kept.follow = Some(next);
+                ui.ctx().request_repaint();
             }
         }
-        let _ = Row::new().show(ui, |ui, _| {
-            if Button::new(words.add_group.clone()).show(ui).clicked() {
-                sent.push(shell("settings.addSampleStringGroup", json!({})));
-            }
-            let can_remove = !model.groups.is_empty();
-            if Button::new(words.remove_group.clone()).enabled(can_remove).show(ui).clicked() && can_remove {
-                sent.push(shell("settings.removeSampleStringGroup", json!({ "group": shown })));
-            }
-        });
-        if Button::new(words.defaults.clone()).show(ui).clicked() {
-            sent.push(shell("settings.resetSampleStrings", json!({})));
+        ui.ctx().data_mut(|data| data.insert_temp(memo, kept));
+        picked
+    }
+}
+
+/// A sign below a list.
+#[derive(Clone, Copy)]
+enum Sign {
+    Add,
+    Restore,
+    Remove,
+}
+
+/// The bottom row of a list: add at one end, bring back and remove at the other. Each is what it is called and whether it
+/// can be pressed.
+fn foot(ui: &mut Ui, at: Rect, salt: &'static str, signs: [(&str, bool); 3]) -> Option<Sign> {
+    let [add, restore, remove] = signs;
+    let look = Look::of(ui);
+    ui.painter().hline(at.x_range(), at.top() + 0.5, look.rule());
+    let way = Way::of(at);
+    let side = part::slot();
+    let place = |left: f32| way.rect(Rect::from_min_size(pos2(left, at.center().y - side / 2.0), Vec2::splat(side)));
+    let trash = at.right() - part::M - side;
+    let mut pressed = None;
+    kit::part(ui, at, (salt, "foot"), Layout::top_down(egui::Align::Min), |ui| {
+        if IconButton::new(Icon::Plus, add.0).off(!add.1).show(ui, place(at.left() + part::M)).clicked() {
+            pressed = Some(Sign::Add);
+        }
+        if IconButton::new(Icon::Reset, restore.0).off(!restore.1).show(ui, place(trash - part::XS - side)).clicked() {
+            pressed = Some(Sign::Restore);
+        }
+        if IconButton::new(Icon::Trash, remove.0).off(!remove.1).show(ui, place(trash)).clicked() {
+            pressed = Some(Sign::Remove);
         }
     });
+    pressed
+}
+
+pub fn sample_texts(ui: &mut Ui, model: &Model, sent: &mut Vec<Msg>) {
+    let (words, own, t) = (Env::of(ui).words::<SettingsWords>(), Env::of(ui).words::<PrefsWords>(), Tongue::of(ui));
+    let (list, contents) = halves(ui);
+    let shown = model.group.min(model.groups.len().saturating_sub(1));
     column(ui, contents, "prefs.samples.contents", |ui| {
         let Some(group) = model.groups.get(shown) else { return };
         let text = group.strings.join("\n");
@@ -98,35 +224,127 @@ pub fn sample_texts(ui: &mut Ui, model: &Model, sent: &mut Vec<Msg>) {
             sent.push(shell("settings.setSampleStrings", json!({ "group": shown, "strings": strings })));
         }
     });
+    let (above, below) = above_foot(list);
+    let some = !model.groups.is_empty();
+    let rows = Rows {
+        salt: "prefs.samples",
+        count: model.groups.len(),
+        shown: some.then_some(shown),
+        last: None,
+        empty: words.no_groups.as_str(),
+        changed: own.changed.as_str(),
+    };
+    let picked = rows.show(ui, above, |at| {
+        let line = |g: &crate::shell::settings::Group| Line { name: g.name.clone(), quiet: t.count(g.strings.len()), changed: false };
+        model.groups.get(at).map(line).unwrap_or_default()
+    });
+    if let Some(Picked::Row(at)) = picked
+        && at != shown
+    {
+        sent.push(shell("app.settings", json!({ "group": at })));
+    }
+    let signs = [(words.add_group.as_str(), true), (words.defaults.as_str(), true), (words.remove_group.as_str(), some)];
+    match foot(ui, below, "prefs.samples", signs) {
+        Some(Sign::Add) => sent.push(shell("settings.addSampleStringGroup", json!({}))),
+        Some(Sign::Restore) => sent.push(shell("settings.resetSampleStrings", json!({}))),
+        Some(Sign::Remove) if some => sent.push(shell("settings.removeSampleStringGroup", json!({ "group": shown }))),
+        _ => {}
+    }
 }
 
 pub fn word_lists(ui: &mut Ui, model: &Model, sent: &mut Vec<Msg>) {
-    let words = Env::of(ui).words::<WordListsWords>();
-    ui.scope(word_lists::note);
-    let (list, contents, max_rows) = halves(ui);
+    let (words, own, t) = (Env::of(ui).words::<WordListsWords>(), Env::of(ui).words::<PrefsWords>(), Tongue::of(ui));
+    let (list, contents) = halves(ui);
     let lists = &model.word_lists;
-    column(ui, list, "prefs.words.list", |ui| {
-        word_lists::lists(ui, lists, max_rows, sent);
-        let _ = Row::new().show(ui, |ui, _| word_lists::add_remove(ui, lists, &words, sent));
+    column(ui, contents, "prefs.words.contents", |ui| word_lists::contents(ui, lists, sent));
+    let (above, below) = above_foot(list);
+    let shown = lists.lists.get(lists.shown);
+    let rows = Rows {
+        salt: "prefs.words",
+        count: lists.lists.len(),
+        shown: shown.map(|_| lists.shown),
+        last: None,
+        empty: "",
+        changed: own.changed.as_str(),
+    };
+    let picked = rows.show(ui, above, |at| {
+        let Some(list) = lists.lists.get(at) else { return Line::default() };
+        let quiet = if list.removed { words.removed.as_str().to_string() } else { t.count(list.words.len()) };
+        Line { name: word_lists::title(list), quiet, changed: list.changed && !list.removed }
     });
-    column(ui, contents, "prefs.words.contents", |ui| {
-        word_lists::bring_back(ui, lists, &words, sent);
-        word_lists::contents(ui, lists, sent);
-    });
+    if let Some(Picked::Row(at)) = picked
+        && at != lists.shown
+        && let Some(list) = lists.lists.get(at)
+    {
+        sent.push(word_lists::show_list(&list.id));
+    }
+    let Some(shown) = shown else { return };
+    let signs = [(words.add.as_str(), true), (words.restore.as_str(), shown.changed || shown.removed), (words.remove.as_str(), !shown.removed)];
+    match foot(ui, below, "prefs.words", signs) {
+        Some(Sign::Add) => sent.push(Msg::run("settings.addWordList", json!({}))),
+        Some(Sign::Restore) => sent.push(Msg::run("settings.resetWordLists", json!({ "list": shown.id }))),
+        Some(Sign::Remove) => sent.push(Msg::run("settings.removeWordList", json!({ "list": shown.id }))),
+        None => {}
+    }
 }
 
 pub fn languages(ui: &mut Ui, model: &Model, sent: &mut Vec<Msg>) {
-    let words = Env::of(ui).words::<LanguagesWords>();
-    ui.scope(languages::note);
-    let (list, contents, max_rows) = halves(ui);
-    let languages = &model.languages;
-    let mut shown = None;
-    column(ui, list, "prefs.languages.list", |ui| {
-        shown = languages::finder(ui, languages, max_rows, sent);
-        let _ = Row::new().show(ui, |ui, _| languages::add_remove(ui, languages, shown, &words, sent));
+    let (words, own, t) = (Env::of(ui).words::<LanguagesWords>(), Env::of(ui).words::<PrefsWords>(), Tongue::of(ui));
+    let (list, contents) = halves(ui);
+    let all = &model.languages;
+    // The search field comes before the contents: it says which language shows.
+    let inside = Rect::from_min_max(pos2(list.left() + part::L, list.top() + part::M), pos2(list.right() - part::L, list.bottom()));
+    let (searched, below_search) = kit::part(ui, inside, "prefs.languages.search", Layout::top_down(egui::Align::Min), |ui| {
+        ui.set_clip_rect(ui.clip_rect().expand(part::XS));
+        let searched = languages::search(ui, all, true);
+        (searched, ui.min_rect().bottom() + part::M)
     });
-    column(ui, contents, "prefs.languages.contents", |ui| {
-        languages::bring_back(ui, languages, shown, &words, sent);
-        languages::contents(ui, languages, shown, sent);
+    let look = Look::of(ui);
+    ui.painter().hline(list.x_range(), below_search - 0.5, look.rule());
+    column(ui, contents, "prefs.languages.contents", |ui| languages::contents(ui, all, searched.shown, sent));
+
+    let (above, below) = above_foot(Rect::from_min_max(pos2(list.left(), below_search.min(list.bottom())), list.max));
+    let language = |nth: usize| searched.places.get(nth).and_then(|at| all.languages.get(*at));
+    let shown = searched.shown.and_then(|at| searched.places.iter().position(|place| *place == at));
+    let more = searched.more_row(&words, &t);
+    let rows = Rows {
+        salt: "prefs.languages",
+        count: searched.places.len(),
+        shown,
+        last: more.as_deref(),
+        empty: words.nothing.as_str(),
+        changed: own.changed.as_str(),
+    };
+    let picked = rows.show(ui, above, |nth| {
+        let line =
+            |l: &glyphcraft_engine::language_list::Entry| Line { name: languages::title(l), quiet: String::new(), changed: l.built_in && l.changed };
+        language(nth).map(line).unwrap_or_default()
     });
+    match picked {
+        Some(Picked::Row(nth)) if shown != Some(nth) => {
+            if let Some(language) = language(nth) {
+                sent.push(languages::show_language(&language.id));
+            }
+        }
+        Some(Picked::Last) => searched.toggle(ui.ctx()),
+        _ => {}
+    }
+    let current = searched.shown.and_then(|at| all.languages.get(at));
+    let added = current.filter(|l| !l.built_in);
+    let changed = current.filter(|l| l.changed);
+    let signs = [(words.add.as_str(), true), (words.restore.as_str(), changed.is_some()), (words.remove.as_str(), added.is_some())];
+    match foot(ui, below, "prefs.languages", signs) {
+        Some(Sign::Add) => sent.push(Msg::run("settings.addLanguage", json!({}))),
+        Some(Sign::Restore) => {
+            if let Some(changed) = changed {
+                sent.push(Msg::run("settings.resetLanguages", json!({ "language": changed.id })));
+            }
+        }
+        Some(Sign::Remove) => {
+            if let Some(added) = added {
+                sent.push(Msg::run("settings.removeLanguage", json!({ "language": added.id })));
+            }
+        }
+        None => {}
+    }
 }

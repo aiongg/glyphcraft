@@ -84,6 +84,8 @@ pub struct SettingsState {
     pub noticed: Vec<String>,
     /// The Keyboard Shortcuts dialog.
     pub shortcuts: crate::dialogs::settings_shortcuts::ShortcutsState,
+    /// The commands whose shortcut the last reset gave back to another one.
+    pub lost_shortcut: Option<String>,
 }
 
 /// The sections only the window with places has; its other sections are those of [`SECTIONS`].

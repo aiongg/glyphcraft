@@ -16,10 +16,10 @@ use crate::places::looks;
 use crate::places::tokens::{Look, font, part};
 
 /// The size of a picture, the line with the name under it, and the room between tiles.
-const WIDE: f32 = 104.0;
+const WIDE: f32 = 128.0;
 const HIGH: f32 = 64.0;
 const NAME: f32 = 20.0;
-const GAP: f32 = 12.0;
+const GAP: f32 = 8.0;
 
 /// What a tile shows of one theme.
 struct Tile {
@@ -90,6 +90,8 @@ pub fn show(ui: &mut Ui, tiles: &Tiles, item: Item, state: &State, w: &PrefsWord
             let response = ui.interact(at, id, Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
             let chosen = *now == tile.id;
             response.widget_info(|| WidgetInfo::selected(Role::Button, true, chosen, &name));
+            // A long name is cut below the picture; the tooltip has all of it.
+            let response = response.on_hover_text(tile.name.as_str());
             let picture = Rect::from_min_size(at.min, vec2(WIDE, HIGH));
             paint(ui, picture, &tile.looks[usize::from(dark)], chosen, response.has_focus());
             let line = pos2(at.left(), picture.bottom() + NAME / 2.0);
