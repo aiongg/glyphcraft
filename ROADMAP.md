@@ -300,7 +300,8 @@ turns it off only where alignment would move a component (a guess on the row).
 **Automatic alignment by category (ALIGN.2).** On a layer of components only, alignment that is left to the layer places letters
 and numbers. Punctuation, marks and symbols that hang on no anchor keep their place, and so does the letter beside them, as in
 the sources the reference app saved; a forced alignment places every category. A component alone on its layer keeps its height
-and, in an italic, stands on the slant.
+and, in an italic, stands on the slant. The gaps between letters that stand side by side, such as kerning in a file of the
+reference app, stay when one of the letters is edited; the kerning itself is not looked up.
 
 **What is real: the builder packages M8.9, M8.7, M7.8 and M6.10.** Integrated and gated with the
 rest. The compiled output is measured against fontmake and fontc; the editor behaviour follows

@@ -753,8 +753,8 @@ Alignment and anchors
   horizontal scale; a 180° rotation does both (`components.verticalFlipSwapsTopBottomAnchors`).
 - **Q-5** "As if typed". **Answered (ours, corpus):** each base at the sum of the advances before
   it, width the sum, shape order for right-to-left glyphs. The reference app adds the kerning of each
-  pair (596 of 601 pairs in public sources); GlyphCraft leaves it out
-  (`components.multipleBasesSetSideBySide`).
+  pair (596 of 601 pairs in public sources). GlyphCraft looks up no kerning, and leaves a gap that is
+  already between two bases as it is when a base is edited (`components.multipleBasesSetSideBySide`).
 - **Q-6** `exit` / `entry` against `#exit` / `#entry`. **Answered (oracle, ours):** only the `#`
   names connect components; both oracles copy `#` anchors into composites and their mark writers
   ignore them, so they never reach `curs` (`components.exitEntryAnchorsConnectBases`).

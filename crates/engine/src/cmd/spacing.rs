@@ -175,6 +175,7 @@ pub(crate) fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &s
     skipped.extend(take_locked(font, &mut order));
     let data = s.glyph_data()?;
     s.edit(label, |font| {
+        let before = Font::clone(font);
         for name in &order {
             // The width field of a glyph without this master's layer gives it one.
             if field == Field::Width && is_master(font, &layer) && font.glyph(name).is_some_and(|g| !g.layers.iter().any(|l| l.id == layer)) {
@@ -182,7 +183,8 @@ pub(crate) fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &s
             }
             let (glyph, l) = find_layer(&p, font, name, &layer)?;
             if spacing::derived_field(font, &data, glyph, l, field) {
-                let value = set_offset(&p, font, &data, name, &layer, field, &entry)?;
+                set_offset(&p, font, name, &layer, field, &entry)?;
+                let value = derived_value(&before, font, &data, name, &layer, field);
                 values.insert(name.clone(), json!(value));
                 changed.push(name.clone());
                 continue;
@@ -265,9 +267,8 @@ pub(crate) fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &s
 /// Sets `field` of a layer whose metrics automatic alignment derives: only an offset key
 /// (`=+N`, `=-N`) on a sidebearing is taken, stored where it was typed for; alignment applies it
 /// when the command ends (`Session::realign_after`). A glyph-wide `=+0` or `=-0` removes the
-/// field's offset. Anything else is refused, naming the glyph. Returns the derived value with the
-/// offset, or `None` when the components cannot be aligned.
-fn set_offset(p: &Params, font: &mut Font, data: &GlyphData, name: &str, layer: &str, field: Field, entry: &Entry) -> Result<Option<f64>> {
+/// field's offset. Anything else is refused, naming the glyph.
+fn set_offset(p: &Params, font: &mut Font, name: &str, layer: &str, field: Field, entry: &Entry) -> Result<()> {
     let what = match field {
         Field::Left => "left sidebearing",
         Field::Right => "right sidebearing",
@@ -302,12 +303,18 @@ fn set_offset(p: &Params, font: &mut Font, data: &GlyphData, name: &str, layer: 
             }
         }
     }
-    let derived = glyphcraft_components::metrics::derived_metrics(font, data, name, layer).ok().flatten();
-    Ok(derived.and_then(|d| match field {
-        Field::Left => d.lsb,
-        Field::Right => d.rsb,
-        Field::Width | Field::Top | Field::Bottom | Field::VertWidth | Field::VertOrigin => Some(d.width),
-    }))
+    Ok(())
+}
+
+/// The value alignment gives `field` of `name`'s layer `layer` when a command that has brought the font from `before` to
+/// `font` ends; `None` when the components cannot be aligned.
+fn derived_value(before: &Font, font: &Font, data: &GlyphData, name: &str, layer: &str, field: Field) -> Option<f64> {
+    let derived = glyphcraft_components::metrics::derived_metrics_since(before, font, data, name, layer).ok().flatten()?;
+    match field {
+        Field::Left => derived.lsb,
+        Field::Right => derived.rsb,
+        Field::Width | Field::Top | Field::Bottom | Field::VertWidth | Field::VertOrigin => Some(derived.width),
+    }
 }
 
 /// `beam`: the height a left or right sidebearing given as a number is measured at (the metrics
