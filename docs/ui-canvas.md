@@ -229,9 +229,16 @@ says how each goes to the other masters.
   the list, which may be another shape there. A master that matches but can't take the change is left alone and named
   too; the others get it.
 - Anchors are found by their name, corner, cap and segment components and brushes by the node they sit on. A master that has
-  the added anchor already gets no second one.
+  the added anchor already gets no second one. When corners alone are deleted, a master that lacks one of them is left alone and
+  named; when nodes or shapes go with them it takes part.
 - Convert to Quadratic and Correct Path Direction are worked out once for all masters that match, so they still match afterwards.
-- With several glyphs the message counts glyphs: "Extremes added in 10 of 12 glyphs, 3 masters. Bold doesn’t match in a and b."
+- With several glyphs the message counts those that changed in every master: "Extremes added in 10 of 12 glyphs, 3 masters. Bold
+  doesn’t match: a, b.", or "Not possible in Bold: a, b." It names three at most, then "and 14 more". Its button, "Show 2 Glyphs",
+  opens Glyphs at that master with those glyphs selected. A message with a button stays 10 seconds, and as long as the pointer is
+  over it. A command that changed nothing says nothing of the masters.
+- A path or a component that is locked in the master in use is left alone in the other masters too, unless they have locks of their
+  own. One that is locked in another master only stays as it is there, and the message says which styles become unavailable.
+- Repeat Last Filter goes to all masters, but after a Batch Edit of one chosen master to one.
 - Backspace while a path is being drawn takes back its last node where it is drawn, and nothing is said of the masters.
 - The Knife with Edit All Masters cuts the same segments at the same share of their length, not along the same line.
 - "In Regular Only", with the name of the master in use, is the second way: a submenu at the end of Glyph, Path and the

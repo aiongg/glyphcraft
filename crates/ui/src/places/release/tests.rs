@@ -564,3 +564,33 @@ fn empty_letters_are_asked_about_and_can_be_left_out() {
     assert_eq!(steps(&t), before);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The axis goes on past the last master, and a style stands there: the variable font stays with the reason, and the files of
+/// the style have a warning, both before anything is written.
+#[test]
+fn an_axis_that_turns_back_stops_the_variable_font_and_a_style_there_is_warned_of() {
+    let dir = folder("turns-back");
+    let mut t = harbor();
+    let end = t.app.session.font().unwrap().masters.iter().map(|m| m.location[0]).fold(f64::MIN, f64::max);
+    t.app.session.execute("axisMappings.addPoint", &json!({"axis": "wght", "internal": end + 100.0, "external": end + 100.0})).unwrap();
+    t.app
+        .session
+        .edit("a style there", |font| {
+            let mut far = font.instances[0].clone();
+            (far.name, far.id, far.location) = ("Far".into(), None, vec![end + 50.0]);
+            Arc::make_mut(&mut font.instances).push(far);
+            Ok(())
+        })
+        .unwrap();
+    export(&mut t, &dir);
+    wait(&mut t, "Export 4 of 5 Files");
+    assert!(there(&mut t, "Stops the Export") && there(&mut t, "HarborVF.ttf"));
+    assert!(there(&mut t, "the last master on the Weight axis stands at"));
+    assert!(there(&mut t, "Far: beyond the masters on Weight"));
+    click(&mut t, "Export 4 of 5 Files");
+    click(&mut t, "Export Anyway");
+    wait(&mut t, "Files exported: 4");
+    assert!(!files(&dir).contains(&"HarborVF.ttf".to_string()));
+    assert!(there(&mut t, "instance `Far` lies outside the masters"), "a warning a screen reader finds");
+    let _ = std::fs::remove_dir_all(&dir);
+}

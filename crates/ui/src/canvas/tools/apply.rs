@@ -218,13 +218,14 @@ pub fn sync(app: &mut GlyphCraftApp) {
 /// Hands `input` to the toolbox and carries out its answer; the shortcut of a macro or a filter module runs that
 /// instead. Returns the errors, in order.
 pub fn input(app: &mut GlyphCraftApp, input: ToolInput) -> Vec<String> {
-    let drawing = app.tools.drawing();
-    app.tools.by_tool = match &input {
-        ToolInput::Key(ev) => drawing && ev.key == glyphcraft_tools::Key::Backspace,
-        _ => true,
+    let key = match &input {
+        ToolInput::Key(ev) => Some(ev.key),
+        _ => None,
     };
+    app.tools.by_key = key == Some(glyphcraft_tools::Key::Backspace) && app.tools.drawing();
+    app.tools.by_tool = key.is_none() || app.tools.by_key;
     let errors = carry_out(app, input);
-    app.tools.by_tool = false;
+    (app.tools.by_tool, app.tools.by_key) = (false, false);
     errors
 }
 

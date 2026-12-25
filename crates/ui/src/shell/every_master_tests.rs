@@ -236,8 +236,77 @@ fn the_message_counts_masters_for_one_glyph_and_glyphs_for_several() {
     let mut t = opened();
     t.app.session.execute("path.addRectangle", &json!({"glyph": "n", "layer": "m02", "x": 0, "y": 600, "width": 50, "height": 50})).unwrap();
     t.frames(2);
-    run(&mut t, CommandRef::with_params("path.addExtremes", json!({"glyphs": ["n", "o"], "layer": "m01"})));
-    assert_eq!(said(&mut t), "Extremes added in 1 of 2 glyphs, 3 masters. Bold doesn’t match in n.");
+    run(&mut t, CommandRef::with_params("transform.mirrorHorizontal", json!({"glyphs": ["n", "o"], "layer": "m01"})));
+    assert_eq!(said(&mut t), "Flipped in 1 of 2 glyphs, 3 masters. Bold doesn’t match: n.");
+}
+
+/// A long list ends with a number, and the button opens Glyphs at that master with all of them selected.
+#[test]
+fn the_glyphs_that_were_left_out_are_a_press_away() {
+    let mut t = opened();
+    for glyph in ["n", "o", "h", "H"] {
+        t.app.session.execute("path.insertNode", &json!({"glyph": glyph, "layer": "m02", "segment": [0, 1]})).unwrap();
+    }
+    t.frames(2);
+    run(&mut t, CommandRef::with_params("transform.mirrorHorizontal", json!({"glyphs": ["n", "o", "h", "H"], "layer": "m01"})));
+    assert_eq!(said(&mut t), "Flipped in 0 of 4 glyphs, 3 masters. Bold doesn’t match: n, o, h and 1 more.");
+    crate::places::testing::press(&mut t, "Show 4 Glyphs");
+    t.frames(3);
+    assert_eq!(t.app.places.as_ref().unwrap().active().place, crate::places::glyphs::DEF.id);
+    assert_eq!(t.app.view.font_view.selected, ["H", "h", "n", "o"]);
+    assert_eq!(super::in_use(&t.app).map(|(_, name)| name).as_deref(), Some("Bold"));
+}
+
+/// A locked glyph is not among those that changed, and a locked component does not take its glyph out of them.
+#[test]
+fn what_is_locked_is_not_said_to_have_changed() {
+    let lock = |t: &mut TestApp, glyph: &str| t.app.session.edit("lock", |font| Ok(font.glyph_mut(glyph)?.info.locked = true)).unwrap();
+    let flip = |glyphs: Value| CommandRef::with_params("transform.mirrorHorizontal", json!({"glyphs": glyphs, "layer": "m01"}));
+    let mut t = opened();
+    lock(&mut t, "o");
+    run(&mut t, flip(json!(["o"])));
+    let words = said(&mut t).to_string();
+    assert!(words.contains("Locked") && !words.contains("masters"), "{words}");
+    run(&mut t, flip(json!(["n", "o"])));
+    assert_eq!(said(&mut t), "Flipped in 1 of 2 glyphs, 3 masters");
+
+    let mut t = opened();
+    for master in masters(&t.app.session) {
+        for glyph in ["n", "h"] {
+            t.app.session.execute("glyph.addComponent", &json!({"glyph": glyph, "layer": master, "component": "o"})).unwrap();
+        }
+    }
+    t.app
+        .session
+        .edit("lock a component", |font| {
+            let mut glyph = font.glyph_mut("n")?;
+            let Some(Shape::Component(o)) = glyph.layers[0].shapes.last_mut() else { panic!("no component") };
+            o.info.locked = true;
+            Ok(())
+        })
+        .unwrap();
+    t.frames(2);
+    run(&mut t, CommandRef::with_params("glyph.decomposeGlyph", json!({"glyphs": ["n", "h"], "layer": "m01"})));
+    assert_eq!(said(&mut t), "2 glyphs decomposed in 3 masters");
+    assert!(calculates(&t), "the locked component stays in every master");
+}
+
+/// Backspace that takes back the only node of a path being drawn says nothing of the masters.
+#[test]
+fn taking_back_the_first_node_of_a_path_says_nothing() {
+    for on in [false, true] {
+        let mut t = opened();
+        t.ok("engine.execute", json!({"command": "edit.toggleMatchWhenEditing", "params": {"on": on}}));
+        t.ok("ui.tool.select", json!({"tool": "draw"}));
+        let event = |kind: &str| json!({"kind": kind, "x": 560, "y": 620});
+        let before = n(&t);
+        t.ok("ui.pointer", json!({"events": [event("down"), event("up")]}));
+        t.frames(2);
+        assert!(!changed(&before, &n(&t)).is_empty(), "a node is drawn");
+        crate::places::testing::key(&mut t, "Backspace", json!({}));
+        assert!(changed(&before, &n(&t)).is_empty(), "and taken back, with the switch {on}");
+        assert!(!said(&mut t).to_string().contains("Regular"), "the switch {on}: {}", t.app.status);
+    }
 }
 
 /// A batch for masters that somebody chose stays with them, also when it is a single one and whatever Edit All Masters says.
