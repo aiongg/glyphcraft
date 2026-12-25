@@ -110,6 +110,81 @@ pub(crate) fn components_by_lock(layer: &Layer) -> (Vec<usize>, Vec<usize>) {
     (free, held)
 }
 
+/// Why a command that redraws paths left one as it was.
+pub(crate) const PATH_LOCKED: &str = "the path is locked";
+/// How a command ends that changes nothing because one path, or several, are locked.
+const UNLOCK_IT: &str = "unlock it to change it";
+const UNLOCK_THEM: &str = "unlock them to change them";
+
+pub(crate) fn is_locked_path(shape: &Shape) -> bool {
+    matches!(shape, Shape::Path(path) if path.info.locked)
+}
+
+fn is_locked_shape(shape: &Shape) -> bool {
+    is_locked_path(shape) || matches!(shape, Shape::Component(component) if component.info.locked)
+}
+
+/// Why a command does nothing whose work would only change `held`, the indices of locked shapes among `shapes`.
+pub(crate) fn only_locked_shapes(shapes: &[Shape], held: &[usize]) -> String {
+    said_of_locked(shapes, held, ["is locked", "are locked"])
+}
+
+/// Why a command cannot leave the locked shapes `held` out: they lie over what it would change.
+pub(crate) fn locked_in_the_way(shapes: &[Shape], held: &[usize]) -> String {
+    said_of_locked(shapes, held, ["is locked and overlaps the others", "are locked and overlap the others"])
+}
+
+fn said_of_locked(shapes: &[Shape], held: &[usize], [one, many]: [&str; 2]) -> String {
+    match held {
+        [at] => format!("{} {at} {one}: {UNLOCK_IT}", if shapes.get(*at).is_none_or(is_path) { "path" } else { "component" }),
+        _ => {
+            let what = if held.iter().all(|at| shapes.get(*at).is_none_or(is_path)) { "paths" } else { "shapes" };
+            format!("{} {what} {many}: {UNLOCK_THEM}", held.len())
+        }
+    }
+}
+
+fn is_path(shape: &Shape) -> bool {
+    matches!(shape, Shape::Path(_))
+}
+
+/// The entries of the locked shapes `held` of `shapes` in a command's `skipped` list, by their index on the layer once the
+/// command is done, the one `path.unlockPath` and `component.unlock` take.
+pub(crate) fn locked_shapes(glyph: &str, layer: &str, shapes: &[Shape], held: &[usize]) -> Vec<Value> {
+    let entry = |at: &usize| match shapes.get(*at) {
+        Some(Shape::Component(_)) => locked_component(glyph, layer, *at),
+        _ => json!({"glyph": glyph, "layer": layer, "path": at, "reason": PATH_LOCKED}),
+    };
+    held.iter().map(entry).collect()
+}
+
+/// Whether `reason`, of an entry of a `skipped` list or of an error, says that a locked path was not changed. Locked glyphs,
+/// anchors and guides are refused with sentences that end the same way.
+pub fn tells_of_locked_path(reason: &str) -> bool {
+    let said = [UNLOCK_IT, UNLOCK_THEM].iter().find_map(|end| reason.strip_suffix(*end)?.strip_suffix(": "));
+    let what = said.and_then(|said| said.rsplit(": ").next()).unwrap_or_default();
+    reason == PATH_LOCKED || what.starts_with("path ") || what.contains(" paths are locked") || what.contains(" shapes are locked")
+}
+
+/// Puts the locked shapes among `shapes` that differ from those of `was`, the same shapes in the same order, back as they were.
+/// Returns their indices, and whether another shape differs. Fewer or more shapes count as a difference.
+pub(crate) fn put_locked_back(shapes: &mut [Shape], was: &[Shape]) -> (Vec<usize>, bool) {
+    let mut held = Vec::new();
+    let mut changed = shapes.len() != was.len();
+    for (at, (now, was)) in shapes.iter_mut().zip(was).enumerate() {
+        if *now == *was {
+            continue;
+        }
+        if is_locked_shape(was) {
+            *now = was.clone();
+            held.push(at);
+        } else {
+            changed = true;
+        }
+    }
+    (held, changed)
+}
+
 /// Whether a run left out glyphs, every one of them for being locked. Such a run changes nothing and succeeds, where
 /// one that found nothing to do for another reason may be refused.
 pub(crate) fn only_locked(skipped: &[Value]) -> bool {

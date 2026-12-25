@@ -2431,7 +2431,7 @@ milestone = "M3"
 summary = "Context-menu command on a node (right-click or Ctrl-click) that locks the node's path: its points can no longer be selected or changed in Edit View, though filters, plug-ins and scripts can still alter it."
 ref = "Edit View › Focusing & Locking"
 status = "handbook"
-notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 15:30: Lock Path is listed in the context menu of a selected corner node. Its effect is not shown."
+notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 15:30: Lock Path is listed in the context menu of a selected corner node. Its effect is not shown. GlyphCraft: the commands that redraw whole paths leave a locked one as it is, also when they are given no selection and take the whole layer: the Path menu's Remove Overlap, Correct Path Direction, Reverse Contours, extremes, inflections, Tidy up, Simplify, conversion, Round Coordinates, Harmonize, curve tension, Erase Open Corners and Expand Outline, the Knife and the Eraser, the booleans and the transformations. They list it in `skipped` where the reply has that list, and are refused when nothing else is left to change. Filters, plug-ins and commands that name a node of the path still change it, but for path.setNodes, which refuses it. An export ignores the lock."
 
 [[command]]
 id = "path.unlockPath"

@@ -19,6 +19,7 @@
 //! | the commands that rename glyphs: `stillUsed` | `glyphcraftNotice.stillUsed`: the old names, each with a place that keeps it, but for the entries Update writes |
 //! | any command: `formatWarnings`, else `warnings` | `glyphcraftNotice.firstWarning`: the first warning and how many follow |
 //! | any command, last: `skipped` (also in batch `results`) naming locked glyphs of the active font | `glyphcraftNotice.locked` |
+//! | any command, last: `skipped` (also in batch `results`) with locked paths | `glyphcraftNotice.lockedPaths`: the glyphs they are in |
 //! | New Glyph, Add Glyphs, Generate Missing Glyphs, Add to Font, Duplicate, Paste of glyphs, Paste Special | `selectGlyphs`: the glyphs it added or made |
 //!
 //! The reply is untrusted: every list is read up to a named limit and every quoted string is cut.
@@ -103,7 +104,8 @@ fn describe_result(s: &mut Session, v: &Value) -> Result<Value> {
         .or_else(|| added_with_warning(id, reply))
         .or_else(|| still_used(font, id, reply))
         .or_else(|| notice(id, reply))
-        .or_else(|| font.and_then(|f| locked(f, reply)));
+        .or_else(|| font.and_then(|f| locked(f, reply)))
+        .or_else(|| locked_paths(reply));
     let mut out = Map::new();
     if let Some(notice) = notice {
         out.insert("notice".into(), notice.to_json());
@@ -544,4 +546,22 @@ fn locked(font: &Font, reply: &Value) -> Option<Notice> {
         .filter(|name| font.glyph(name).is_some_and(|g| g.info.locked) && seen.insert(*name))
         .collect();
     (!names.is_empty()).then(|| names_notice("glyphcraftNotice.locked", "Locked, left as they were", &names))
+}
+
+/// The glyphs with a locked path that the reply (or a batch's results) lists under `skipped`.
+pub fn with_locked_paths(reply: &Value) -> Vec<&str> {
+    let mut seen = HashSet::new();
+    std::iter::once(reply)
+        .chain(list(reply, "results"))
+        .flat_map(|r| list(r, "skipped"))
+        .take(MAX_REPLY_ENTRIES)
+        .filter(|entry| entry.get("reason").and_then(Value::as_str).is_some_and(super::common::tells_of_locked_path))
+        .filter_map(|entry| entry.get("glyph").and_then(glyph_name))
+        .filter(|name| seen.insert(*name))
+        .collect()
+}
+
+fn locked_paths(reply: &Value) -> Option<Notice> {
+    let names = with_locked_paths(reply);
+    (!names.is_empty()).then(|| names_notice("glyphcraftNotice.lockedPaths", "Locked paths left as they were in", &names))
 }

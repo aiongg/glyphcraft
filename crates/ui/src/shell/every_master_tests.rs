@@ -386,6 +386,28 @@ fn a_locked_part_is_named_with_its_master() {
     assert!(layers_show(&mut t), "{}", t.app.status);
 }
 
+/// A command that is refused because the paths are locked says so as one that found nothing to do, and shows them.
+#[test]
+fn a_command_for_paths_says_that_they_are_locked() {
+    let mut t = opened();
+    let lock = |font: &mut Font| -> glyphcraft_engine::Result<()> {
+        for shape in &mut font.glyph_mut("n")?.layers[0].shapes {
+            if let Shape::Path(path) = shape {
+                path.info.locked = true;
+            }
+        }
+        Ok(())
+    };
+    t.app.session.edit("lock", lock).unwrap();
+    t.frames(2);
+    let before = n(&t);
+    run(&mut t, CommandRef::with_params("path.reverseContours", json!({"glyph": "n", "layer": "m01"})));
+    let words = said(&mut t);
+    assert!(words.starts_with("Nothing changed. ") && words.contains("locked"), "{words}");
+    assert!(*n(&t) == *before);
+    crate::places::testing::press(&mut t, "Show in Layers");
+}
+
 /// In another language the message is translated as a whole, with the name of the master as it is, and the status line keeps the
 /// English.
 #[test]

@@ -675,6 +675,28 @@ pub fn message_in(t: &Tongue, fonts: (&Font, &Font), doc: Option<&Doc>, open: &O
     })
 }
 
+/// What the window says when `asked` was refused with `error` and left `font` as it is because of locked paths: which they are, with
+/// the button that shows them. `None` for any other error, and when that is all the error says as well.
+pub fn refused(t: &Tongue, font: &Font, doc: Option<&Doc>, asked: &CommandRef, error: &str) -> Option<Told> {
+    if !glyphcraft_engine::cmd::every_master::tells_of_locked_path(error) {
+        return None;
+    }
+    let all = steps(asked);
+    let (id, ..) = first_building(asked)?;
+    let of = |t: &Tongue| {
+        let params = all.iter().filter(|(other, _)| *other == id).map(|(_, params)| *params);
+        Found::of((font, font), doc, id, false, params)?.refused(t)
+    };
+    let english = of(&Tongue::default())?;
+    let words = notices::plain(english.words);
+    let button = english.button.map(|(name, runs)| (notices::plain(name), runs));
+    let english = Told { shown: words.clone(), words, button };
+    Some(match (!t.is_english()).then(|| of(t)).flatten() {
+        Some(drawn) => Told { words: english.words, ..drawn },
+        None => english,
+    })
+}
+
 fn written(t: &Tongue, fonts: (&Font, &Font), doc: Option<&Doc>, open: &Open, asked: &CommandRef, reply: &Value) -> Option<Told> {
     // Batch Edit has its own words.
     if asked.id == BATCH && asked.params.get("everyMaster").is_some_and(|every| every.as_str() == Some(LISTED)) {

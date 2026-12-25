@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use craft::i18n::fmt;
 use craft::ui::runtime::commands::CommandRef;
-use glyphcraft_engine::cmd::every_master::{Lock, Locks, locks, respects};
+use glyphcraft_engine::cmd::every_master::{Lock, Locks, locks, respects, with_locked_paths};
 use glyphcraft_engine::interp::labels::layer_title;
 use glyphcraft_engine::model::{Font, Layer, Shape};
 use serde_json::{Map, Value, json};
@@ -17,7 +17,11 @@ use crate::places::shared::doc::Doc;
 use crate::places::shared::part_names::{Outline, Part, PartWords, Sort};
 
 /// They work at one spot: that a path is locked somewhere is said only when nothing else is there.
-const AT_A_SPOT: &[&str] = &["path.erase", "path.findIntersections"];
+const AT_A_SPOT: &[&str] = &["path.addNodesAtLine", "path.cutWithLine", "path.erase", "path.findIntersections", "path.openAtLine"];
+
+/// The commands that pass over a locked path without a word in their reply.
+const SILENT: &[&str] =
+    &["path.addNodesAtLine", "path.cutWithLine", "path.detectComponent", "path.erase", "path.findIntersections", "path.openAtLine"];
 
 craft::ui::words! {
     /// What the window says of locked parts.
@@ -66,6 +70,11 @@ pub(super) struct Found<'a> {
     named: bool,
 }
 
+/// Whether one of `replies` says that a lock kept a path as it is, or kept the command from what it was to do.
+fn names_a_lock(replies: &[&Value]) -> bool {
+    replies.iter().any(|reply| reply.get("locked") == Some(&Value::Bool(true)) || !with_locked_paths(reply).is_empty())
+}
+
 impl<'a> Found<'a> {
     /// For the steps `params` of the command `id`, which went to all masters or, with `alone`, to the one in use: then a lock in
     /// another one has nothing to do with it. `None` for a command that asks for no lock.
@@ -111,6 +120,7 @@ impl<'a> Found<'a> {
         match self.id {
             "glyph.setComponents" => false,
             "component.flatten" => !self.named && replies.iter().any(lists),
+            id if self.lock == Lock::Path && !SILENT.contains(&id) => names_a_lock(replies),
             _ => true,
         }
     }
@@ -128,7 +138,11 @@ impl<'a> Found<'a> {
         }
         let locks = self.locks.first().filter(|locks| !self.whole(&locks.glyph))?;
         // The engine says when a lock in another master alone has kept the command from what it was to do.
-        let kept = replies.iter().any(|reply| reply.get("locked") == Some(&Value::Bool(true))) && !locks.elsewhere.is_empty();
+        let kept = names_a_lock(replies) && !locks.elsewhere.is_empty();
+        // And when the paths that are free had nothing to change, but a locked one had.
+        if !kept && !locks.is_all() && !locks.here.is_empty() && names_a_lock(replies) {
+            return Some(told(&self.here(t, locks), self.show_here(t, locks)));
+        }
         if !(kept || (locks.is_all() && passed_over)) {
             return None;
         }
@@ -137,7 +151,7 @@ impl<'a> Found<'a> {
             let parts = elsewhere(locks);
             let master = self.masters(t, locks);
             let all = if paths { &words.shapes_in } else { &words.components_in };
-            let some = if self.lock == Lock::Path { &words.some_shapes_in } else { &words.some_components_in };
+            let some = if self.lock != Lock::Component { &words.some_shapes_in } else { &words.some_components_in };
             let why = match self.single(t, locks, &parts) {
                 Some(part) => words.one_in.fill(&[("part", part.as_str()), ("master", master.as_str())]),
                 None if locks.is_all() => all.fill(&[("master", master.as_str())]),
@@ -145,12 +159,35 @@ impl<'a> Found<'a> {
             };
             return Some(told(&why, self.show_master(t, locks)));
         }
-        let all = if paths { &words.shapes } else { &words.components };
-        let why = match self.single(t, locks, &locks.every()) {
-            Some(part) => words.one.fill(&[("part", part.as_str())]),
-            None => all.as_str().to_string(),
-        };
-        Some(told(&why, Some((words.show.as_str().to_string(), vec![self.rows(&locks.glyph, &locks.own, &locks.here, None), layers()]))))
+        Some(told(&self.here(t, locks), self.show_here(t, locks)))
+    }
+
+    /// After a command that was refused because of paths that are locked in the master in use.
+    pub fn refused(&self, t: &Tongue) -> Option<Told> {
+        let locks = self.locks.first().filter(|locks| self.locks.len() == 1 && !locks.here.is_empty())?;
+        let why = self.here(t, locks);
+        Some(Told::new(with_sentences(t.words::<LockedWords>().nothing.as_str(), &[("why", why.as_str())]), self.show_here(t, locks)))
+    }
+
+    /// What is locked in the master in use: the one part by its name, or that all are, or how many.
+    fn here(&self, t: &Tongue, locks: &Locks) -> String {
+        let words = t.words::<LockedWords>();
+        if let Some(part) = self.single(t, locks, &locks.here) {
+            return words.one.fill(&[("part", part.as_str())]);
+        }
+        let shapes = self.names_shapes();
+        if locks.is_all() {
+            let all = if shapes { &words.shapes } else { &words.components };
+            return all.as_str().to_string();
+        }
+        let some = if shapes { &words.some_shapes_in } else { &words.some_components_in };
+        fmt(&counted(t, some, locks.here.len()), &[("master", self.title(&locks.glyph, &locks.own).unwrap_or_default().as_str())])
+    }
+
+    /// The button that shows these parts in Layers.
+    fn show_here(&self, t: &Tongue, locks: &Locks) -> Option<Button> {
+        let show = t.words::<LockedWords>().show.as_str().to_string();
+        Some((show, vec![self.rows(&locks.glyph, &locks.own, &locks.here, None), layers()]))
     }
 
     /// The sentence after what a command did to one glyph, with its button: what stayed as it is everywhere because it is locked
@@ -163,7 +200,7 @@ impl<'a> Found<'a> {
         let said = match self.single(t, locks, &parts) {
             Some(part) => words.one_stays.fill(&[("part", part.as_str()), ("master", master.as_str())]),
             None => {
-                let many = if self.lock == Lock::Path { &words.shapes_stay } else { &words.components_stay };
+                let many = if self.lock != Lock::Component { &words.shapes_stay } else { &words.components_stay };
                 fmt(&counted(t, many, parts.len()), &[("master", master.as_str())])
             }
         };
