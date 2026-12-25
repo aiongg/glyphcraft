@@ -225,7 +225,7 @@ fn other_drawing(font: &Font, master: &str) -> Option<&'static str> {
     if made_for != master {
         return Some("the kept tables were made for another master");
     }
-    (checksum != drawing_checksum(font)).then_some("outlines or advances are no longer those the kept tables were made for")
+    (checksum != drawing_checksum(font)).then_some("the build's outlines or advances are not those the kept tables were made for")
 }
 
 /// Keeps the tables of `tables` that [`STORED_TABLES`] names in `font`'s extra data, with the
