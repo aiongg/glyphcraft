@@ -158,7 +158,10 @@ fn every_letter_has_the_ends_it_should() {
         (150.0, 100.0),
         (-20.0, 70.0),
     ]);
-    let cases: [Case; 21] = [
+    // From the stem straight to a point on the line.
+    let wedge = poly(&[(-130.0, 0.0), (280.0, 0.0), (150.0, 90.0), (150.0, 700.0), (0.0, 700.0), (0.0, 90.0)]);
+    let cases: [Case; 22] = [
+        ("a serif like a wedge, foot", std::slice::from_ref(&wedge), 0.0, false, vec![one(0, 1)]),
         ("a thin serif that reaches farther still, foot", std::slice::from_ref(&far_serif), 0.0, false, vec![one(0, 1)]),
         ("a thin serif that reaches far, foot", std::slice::from_ref(&wide_serif), 0.0, false, vec![one(0, 1)]),
         ("a dot taller than wide is no stem", &[bar(0.0, 0.0, 60.0, 100.0)], 0.0, false, vec![]),
@@ -223,6 +226,33 @@ fn an_end_that_is_none_has_its_reason() {
         &[(480.0, 610.0), (420.0, 700.0), (240.0, 700.0)],
         &[(60.0, 700.0), (0.0, 610.0), (0.0, 440.0)],
     ]);
+    // Two T upside down: thick bars, whose last step to the line is short, and that leave the stem by a curve.
+    let round_tips = drawn(&[
+        &[(210.0, 0.0)],
+        &[(220.0, 0.0), (230.0, 10.0), (230.0, 20.0)],
+        &[(230.0, 60.0)],
+        &[(230.0, 70.0), (220.0, 80.0), (210.0, 80.0)],
+        &[(80.0, 80.0)],
+        &[(80.0, 700.0)],
+        &[(0.0, 700.0)],
+        &[(0.0, 80.0)],
+        &[(-130.0, 80.0)],
+        &[(-140.0, 80.0), (-150.0, 70.0), (-150.0, 60.0)],
+        &[(-150.0, 20.0)],
+        &[(-150.0, 10.0), (-140.0, 0.0), (-130.0, 0.0)],
+    ]);
+    let bracketed = drawn(&[
+        &[(-250.0, 0.0)],
+        &[(330.0, 0.0)],
+        &[(330.0, 80.0)],
+        &[(110.0, 80.0)],
+        &[(93.0, 80.0), (80.0, 93.0), (80.0, 110.0)],
+        &[(80.0, 700.0)],
+        &[(0.0, 700.0)],
+        &[(0.0, 110.0)],
+        &[(0.0, 93.0), (-13.0, 80.0), (-30.0, 80.0)],
+        &[(-250.0, 80.0)],
+    ]);
     // Its end stands on the line, thick and far from the stem.
     let hook = drawn(&[
         &[(0.0, 0.0)],
@@ -257,13 +287,15 @@ fn an_end_that_is_none_has_its_reason() {
     ]);
     // A contour of off-curve nodes alone.
     let blob: Vec<Node> = [(0.0, 0.0), (80.0, 0.0), (80.0, 700.0), (0.0, 700.0)].map(|(x, y)| Node::new(Point::new(x, y), NodeKind::OffCurve)).into();
-    let cases: [(&str, Vec<Contour>, NoEnd); 15] = [
+    let cases: [(&str, Vec<Contour>, NoEnd); 17] = [
         ("the point of a sharp V", vec![sharp_v], NoEnd::Joined),
         ("the bar of Z is no serif of the diagonal", vec![z], NoEnd::Joined),
         ("off-curve nodes only", vec![Contour::new(true, blob)], NoEnd::Round),
         ("a narrow heavy T: its bar is no serif", vec![t], NoEnd::Joined),
         ("a bowl with straight sides", vec![straight_o, turned(bar(100.0, 150.0, 220.0, 450.0))], NoEnd::Round),
         ("the hook of J", vec![hook], NoEnd::Round),
+        ("a narrow T whose bar has round tips", vec![round_tips], NoEnd::Joined),
+        ("a T whose bar is joined by a small curve", vec![bracketed], NoEnd::Joined),
         ("a heavy bowl with a narrow counter", vec![heavy_o, counter], NoEnd::Round),
         ("the stem of ? ends above the dot", vec![bar(0.0, 0.0, 80.0, 80.0), bar(0.0, 150.0, 80.0, 700.0)], NoEnd::NoStem),
         ("nothing there", vec![bar(0.0, 300.0, 80.0, 700.0)], NoEnd::Nothing),
@@ -307,7 +339,7 @@ fn only_own_contours_have_corners() {
 fn a_seat_is_looked_at_on_the_other_master() {
     let corner = EndCorner { contour: 0, node: 1, leaves: false, drawn: None };
     let there = seat(&bar(20.0, 12.0, 220.0, 640.0), &corner, false).unwrap();
-    assert_eq!(there, Seat { at: Point::new(220.0, 12.0), side: 628.0, edge: 200.0, next: 0 });
+    assert_eq!(there, Seat { at: Point::new(220.0, 12.0), side: 628.0, edge: 200.0, next: 0, stem: Vec2::new(0.0, 1.0), toward: -1.0 });
     let slanted = poly(&[(0.0, 0.0), (80.0, 30.0), (80.0, 700.0), (0.0, 700.0)]);
     assert_eq!(seat(&slanted, &corner, false), Err(NoEnd::Slanted));
     assert_eq!(seat(&bar(20.0, 0.0, 220.0, 640.0), &corner, true), Err(NoEnd::NoStem));

@@ -17,7 +17,7 @@
 //!
 //! What is an end in one master is found by its nodes in the others: [`seat`] says whether they make a corner there too.
 
-use glyphcraft_geom::{Line, ParamCurve, PathSeg, Point, Vec2};
+use glyphcraft_geom::{BezPath, Line, ParamCurve, PathSeg, Point, Vec2};
 
 use crate::contour::Ring;
 use crate::stem_filters::{Loaded, load, path_seg};
@@ -39,8 +39,9 @@ pub const LEVEL_DEGREES: f64 = 2.0;
 pub const LEVEL_SLACK: f64 = 1.0;
 /// How far a drawing at the end of a stem reaches up the stem, as a share of the em.
 pub const DRAWING_DEPTH: f64 = 0.2;
-/// How far it reaches sideways from the stem, and how far when its end is thin: less than half as thick as the stem is wide.
-/// The bar of a `T` in a narrow face reaches as far as the serifs of a wide one, and is thicker.
+/// How far it reaches sideways from the stem, and how far when it is thin there: less than half as thick, at
+/// [`DRAWING_REACH`] from the stem, as the stem is wide. The bar of a `T` in a narrow face reaches as far as the serifs of a
+/// wide one, and is thicker.
 pub const DRAWING_REACH: f64 = 0.1;
 pub const THIN_DRAWING_REACH: f64 = 0.2;
 /// Most on-curve nodes it has.
@@ -112,6 +113,8 @@ pub struct StemEnd {
     pub right: Option<EndCorner>,
     /// Both sides of the stem end on the same level edge.
     pub whole: bool,
+    /// Why one corner is missing although the level edge closes the stem.
+    pub lacks: Option<NoEnd>,
     /// The width of the stem, measured at right angles to it.
     pub width: f64,
 }
@@ -444,30 +447,33 @@ impl Search<'_> {
         let (depth, reach) = (self.options.em * DRAWING_DEPTH, self.options.em * THIN_DRAWING_REACH);
         let width = (x_at(other, at.y) - x_at(own, at.y)).abs();
         let mut way = vec![node];
-        // What the outline does where it leaves the side counts: round the bottom of a narrow counter the way comes to the
-        // other stroke, which joins nothing.
-        let turns = Way::new(ring, node, forward).is_some_and(|step| step.line().is_none());
-        let ends_as = |step: &Way| if turns { NoEnd::Round } else { leads(step, own, other) };
+        let mut drawn: Vec<PathSeg> = Vec::new();
+        // The side turns into a curve, and no straight line leads away from the stem since: round the bottom of a narrow
+        // counter the way comes to the other stroke, which joins nothing.
+        let mut turns = Way::new(ring, node, forward).is_some_and(|step| step.line().is_none());
         for _ in 0..DRAWING_NODES {
             let Some(last) = way.last().copied() else { break };
             let Some(step) = Way::new(ring, last, forward) else { break };
+            turns &= step.line().is_none_or(|line| is_steep(line.p1 - line.p0));
             let near = |p: Point| {
                 let inside = (at.y - p.y) * self.out();
                 (p.x - x_at(own, p.y)).abs() <= reach && inside <= depth.min(ALONG) && -inside <= depth * 2.0
             };
             if !step.pieces.iter().all(|piece| [piece.start(), piece.end(), piece.eval(0.5)].into_iter().all(near)) || way.contains(&step.to) {
-                why = why.or(Some(ends_as(&step)));
+                why = why.or(Some(if turns { NoEnd::Round } else { leads(&step, own, other) }));
                 break;
             }
             way.push(step.to);
+            drawn.extend(step.pieces);
             let Some(p) = point(ring, step.to) else { break };
             if !within(p.y) {
                 continue;
             }
             match run(ring, step.to, forward) {
                 Ok(run) if run.toward == inward => {
-                    let thick = point(ring, last).map_or(0.0, |q| (q.y - p.y).abs());
-                    if (p.x - x_at(own, p.y)).abs() > self.options.em * DRAWING_REACH && thick * 2.0 >= width {
+                    let at_least = self.options.em * DRAWING_REACH;
+                    let thick = thickness(&drawn, own, at_least, p.y);
+                    if (p.x - x_at(own, p.y)).abs() > at_least && thick * 2.0 >= width {
                         why = Some(if turns { NoEnd::Round } else { NoEnd::Joined });
                         break;
                     }
@@ -475,7 +481,8 @@ impl Search<'_> {
                     return Some(Ok(Terminal { contour, run, way, stem, outward }));
                 }
                 Ok(_) => {}
-                Err(_) => why = why.or(Way::new(ring, step.to, forward).map(|step| ends_as(&step))),
+                Err(_) if turns => why = why.or(Some(NoEnd::Round)),
+                Err(_) => why = why.or(Way::new(ring, step.to, forward).map(|step| leads(&step, own, other))),
             }
         }
         Some(Err(why.unwrap_or(NoEnd::NoStem)))
@@ -484,19 +491,40 @@ impl Search<'_> {
     /// Whether `at` is a corner with ink inside and none outside: `stem` runs up or down the stem, the level edge toward
     /// `inward`.
     fn is_corner(&mut self, at: Point, stem: Vec2, inward: f64) -> Option<bool> {
-        let level = Vec2::new(inward, 0.0);
-        let down = Vec2::new(0.0, self.out() * BESIDE);
-        let ink = [at + stem * ALONG + level * ALONG];
-        let white = [at + stem * ALONG - level * BESIDE, at + level * ALONG + down, at - level * BESIDE + down];
-        for (points, wanted) in [(&ink[..], true), (&white[..], false)] {
-            for &p in points {
-                if self.ink.at(p)? != wanted {
-                    return Some(false);
-                }
+        for (p, wanted) in around(at, stem, inward, self.out()) {
+            if self.ink.at(p)? != wanted {
+                return Some(false);
             }
         }
         Some(true)
     }
+}
+
+/// Points about a corner at `at`, and whether each is ink when the corner is one. `stem` is the unit direction away from the
+/// end, `inward` the sign of x along the level edge, `out` 1 for heads and -1 for feet.
+fn around(at: Point, stem: Vec2, inward: f64, out: f64) -> [(Point, bool); 4] {
+    let level = Vec2::new(inward, 0.0);
+    let down = Vec2::new(0.0, out * BESIDE);
+    [
+        (at + stem * ALONG + level * ALONG, true),
+        (at + stem * ALONG - level * BESIDE, false),
+        (at + level * ALONG + down, false),
+        (at - level * BESIDE + down, false),
+    ]
+}
+
+/// How thick a drawing at the end of a stem is `reach` away from the side `own`: how high its way `drawn` runs there over the
+/// level edge at `y`. 0 where it does not come that far.
+fn thickness(drawn: &[PathSeg], own: &Line, reach: f64, y: f64) -> f64 {
+    let off = |p: Point| (p.x - x_at(own, p.y)).abs();
+    let steps = drawn.iter().flat_map(|piece| (0..SAMPLES).map(move |i| [i, i + 1].map(|i| piece.eval(f64::from(i) / f64::from(SAMPLES)))));
+    for [a, b] in steps {
+        let (from, to) = (off(a), off(b));
+        if from <= reach && to > reach {
+            return (a.y + (b.y - a.y) * (reach - from) / (to - from) - y).abs();
+        }
+    }
+    0.0
 }
 
 /// Which reason of the two sides of one stem counts, the greater one: where the outline is round or cut on one side, the other
@@ -541,17 +569,18 @@ fn end_of(stem: &Found, [left, right]: [Option<Terminal>; 2], found: &[Found], s
             .filter(|f| !f.stem.round && f.stem.direction == StemDirection::Horizontal)
             .any(|f| f.sides.iter().flatten().any(|side| matches!(side, Side::Edge(part) if of_run(*part))))
     };
-    let mut missed = NoEnd::Joined;
+    let mut lacks: Option<NoEnd> = None;
     let mut corner = |t: Option<Terminal>| {
         let t = t.filter(|t| whole || (bar(t) && (t.way.len() == 1 || t.outward)))?;
-        real_corner(&t, shape, real, own).map_err(|why| missed = missed.max(why)).ok()
+        real_corner(&t, shape, real, own).map_err(|why| lacks = lacks.max(Some(why))).ok()
     };
     let (left, right) = (corner(left), corner(right));
     if left.is_none() && right.is_none() {
-        return Err(missed);
+        return Err(lacks.map_or(NoEnd::Joined, |why| why.max(NoEnd::Joined)));
     }
+    let lacks = lacks.filter(|_| whole);
     let whole = whole && left.is_some() && right.is_some();
-    Ok(StemEnd { left, right, whole, width: stem.stem.width })
+    Ok(StemEnd { left, right, whole, lacks, width: stem.stem.width })
 }
 
 /// The corner `t` of the joined shape on the outline as it is drawn. Where several contours have the corner, it is the one
@@ -624,6 +653,30 @@ pub struct Seat {
     pub edge: f64,
     /// The node at the far end of the level segment.
     pub next: usize,
+    /// The unit direction of the stem's side away from the end, and the sign of x along the level edge.
+    pub stem: Vec2,
+    pub toward: f64,
+}
+
+/// What a whole layer fills, of one contour or of many.
+pub struct Fill(BezPath);
+
+impl Fill {
+    pub fn of(contours: &[Contour]) -> Result<Fill, PathOpError> {
+        Ok(Fill(load(contours)?.ink))
+    }
+
+    /// Whether the plain corner at `seat` is one on the whole drawing: ink inside it and none outside. Another contour may
+    /// cover it. `None` once `work` is spent, which is then 0.
+    pub fn is_open(&self, seat: &Seat, head: bool, work: &mut usize) -> Option<bool> {
+        let mut ink = Ink::new(&self.0, *work);
+        let mut open = true;
+        for (p, wanted) in around(seat.at, seat.stem, seat.toward, if head { 1.0 } else { -1.0 }) {
+            open &= ink.at(p) == Some(wanted);
+        }
+        *work = ink.left();
+        (*work > 0).then_some(open)
+    }
 }
 
 /// How the corner `corner`, found on another master with the same nodes, lies on `contour`; else why it is no corner there. Its
@@ -655,7 +708,7 @@ pub fn seat(contour: &Contour, corner: &EndCorner, head: bool) -> Result<Seat, N
         return Err(NoEnd::NoStem);
     }
     let next = ring.nodes.get(level.first_end).and_then(|r| r.src).ok_or(NoEnd::NoStem)?;
-    Ok(Seat { at, side: at.distance(far), edge, next })
+    Ok(Seat { at, side: at.distance(far), edge, next, stem, toward: level.toward })
 }
 
 #[cfg(test)]
