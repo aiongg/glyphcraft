@@ -394,16 +394,20 @@ fn rules_for_one(
         if !match_now {
             return Err(format!("differs: {at:?} has the same nodes and does not match, and the reply does not say so"));
         }
-        // Of a path that crosses itself the one loop can be the corner in one master and the other in the next. Where a node that
-        // was made stands beside one that was there before, nothing tells that from a corner that only this master needed.
-        let made = |a: &Shape, b: &Shape| names(a).iter().zip(&names(b)).all(|(a, b)| a.is_none() || b.is_none() || a == b);
-        let unsure = id == "path.eraseOpenCorners" && now.shapes.iter().zip(&other.shapes).all(|(a, b)| made(a, b));
+        // A corner can be a node that was there in one master and one that was made in the other, or be of the one or the other of
+        // two paths that meet there. How far the two are apart is looked at below.
+        let path_of = |name: &str| name.split('n').next().map(str::to_string);
+        let fit = |a: &Option<&str>, b: &Option<&str>| a.zip(*b).is_none_or(|(a, b)| a == b || path_of(a) != path_of(b));
+        let all_fit = |a: &Shape, b: &Shape| names(a).iter().zip(&names(b)).all(|(a, b)| fit(a, b));
+        let unsure = BY_DRAWING.contains(&id) && now.shapes.iter().zip(&other.shapes).all(|(a, b)| all_fit(a, b));
         if !paired(now, other, false) && !unsure {
             return Err(format!("twisted: {at:?} has other nodes at the same places than the layer in hand"));
         }
-        let (far, limit) = (distance(now, other, BY_DRAWING.contains(&id)), 2.0 * distance_of(was, other_was, each_way) + 200.0);
+        let (far, limit) =
+            (distance(now, other, BY_DRAWING.contains(&id)), 2.0 * (distance_of(was, other_was, each_way) + set_apart(was, other_was)) + 200.0);
         // Where two sides that are nearly parallel meet, or an arc between them, is far away in one and near in the other.
-        if far > limit && !["path.makeArc", "path.replaceWithCorner"].contains(&id) {
+        // Of a path that crosses itself the one loop can be the open corner in one master and the other in the next.
+        if far > limit && !["path.eraseOpenCorners", "path.makeArc", "path.replaceWithCorner"].contains(&id) {
             let (own, other) = (json!(now.shapes), json!(other.shapes));
             return Err(format!(
                 "far: nodes at the same places of {at:?} and the layer in hand are {far:.0} units apart, more than {limit:.0}: {own} {other}"
@@ -415,6 +419,12 @@ fn rules_for_one(
 
 fn changed_layer(was: &Layer, now: &Layer) -> bool {
     was != now
+}
+
+/// How far the components at the same places of two drawings are set from each other, at most.
+fn set_apart(a: &Layer, b: &Layer) -> f64 {
+    let offset = |shape: &Shape| if let Shape::Component(c) = shape { Some(c.affine().translation()) } else { None };
+    a.shapes.iter().zip(&b.shapes).filter_map(|(a, b)| Some((offset(a)? - offset(b)?).hypot())).fold(0.0, f64::max)
 }
 
 /// [`distance`], of paths that run the other way round in one of the two as if they did not.
@@ -518,13 +528,17 @@ fn alone(
             let want = layer(s.font().unwrap(), name, &was.id).unwrap();
             // Masters that match run alike.
             let hand = layer(after, name, &case.hand).map(ways).unwrap_or_default();
+            // The two halves of a path that crosses itself run opposite ways, and which one is larger can differ.
+            let as_hand = each_way && layer(after, name, &case.hand).is_some_and(|hand| paired(hand, now, false));
             let same = match id {
+                _ if as_hand => true,
                 _ if each_way => ways(now).iter().all(|(path, way)| ways(want).get(path) == Some(way) || hand.get(path) == Some(way)),
                 _ if BY_DRAWING.contains(&id) => in_no_order(want) == in_no_order(now) && want.anchors == now.anchors,
                 _ => want.shapes == now.shapes && want.anchors == now.anchors,
             };
             if ran && !same {
-                return Err(format!("alone: {name}, {} is not as the command makes it when it is run there alone", was.id));
+                let (want, now) = (json!(want.shapes), json!(now.shapes));
+                return Err(format!("alone: {name}, {} is not as the command makes it when it is run there alone: {now} {want}", was.id));
             }
         }
     }

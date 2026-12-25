@@ -65,6 +65,8 @@ use marks::Marks;
 
 #[path = "every_master_marks.rs"]
 mod marks;
+#[path = "every_master_order.rs"]
+mod order;
 
 /// The angle of a half and a quarter turn is a multiple of this.
 const QUARTER: f64 = 90.0;
