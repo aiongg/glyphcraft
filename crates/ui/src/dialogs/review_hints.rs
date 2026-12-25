@@ -103,8 +103,12 @@ impl Review {
     }
 }
 
-/// Keeps the dialog on its hint when the font changes. Where that is gone, the next one of the direction is reviewed, else the last.
+/// Keeps the dialog on its hint when the font changes. Where that is gone, the next one of the direction is reviewed, else the last,
+/// and where there was none, the first that comes.
 pub(crate) fn carry(state: &mut ReviewState, change: &FontChange, names: &Names<'_>) {
+    if !state.open {
+        return;
+    }
     let hints = |font: &Font, state: &ReviewState| -> Vec<(usize, ShapeId)> {
         let Ok(layer) = layer(font, &state.glyph, &state.layer) else { return Vec::new() };
         let list = hints_of(layer, state.horizontal).unwrap_or_default();
@@ -112,9 +116,10 @@ pub(crate) fn carry(state: &mut ReviewState, change: &FontChange, names: &Names<
     };
     let old = hints(&change.before, state);
     names.glyph(&mut state.glyph);
-    let Some((place, id)) = old.iter().enumerate().find(|(_, (at, _))| Some(*at) == state.hint).map(|(place, (_, id))| (place, *id)) else { return };
+    let reviewed = old.iter().enumerate().find(|(_, (at, _))| Some(*at) == state.hint).map(|(place, (_, id))| (place, *id));
     let new = hints(&change.after, state);
-    let same = new.iter().find(|(_, now)| *now == id && !id.is_none());
+    let same = reviewed.and_then(|(_, id)| new.iter().find(|(_, now)| *now == id && !id.is_none()));
+    let place = reviewed.map_or(0, |(place, _)| place);
     state.hint = same.or_else(|| new.get(place)).or_else(|| new.last()).map(|(at, _)| *at);
 }
 

@@ -116,6 +116,14 @@ fn selected_instructions_stay_selected_when_the_list_changes() {
         run(&mut s, "edit.undo", json!({}));
         assert_eq!(selected(&mut s), expected);
     }
+    // Between the steps of a batch as well.
+    run(&mut s, "hint.tt.selectInstructions", json!({"glyph": "I", "instructions": [1]}));
+    let steps = json!([
+        {"command": "hint.tt.deleteInstructions", "params": {"glyph": "I", "instructions": [0]}},
+        {"command": "hint.tt.selectInstructions", "params": {"glyph": "I", "instructions": [], "mode": "add"}},
+    ]);
+    run(&mut s, "command.batch", json!({"steps": steps}));
+    assert_eq!(selected(&mut s), json!([0]));
 }
 
 #[test]
