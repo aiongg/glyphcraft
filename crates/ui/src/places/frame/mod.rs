@@ -1333,8 +1333,8 @@ fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press:
         return;
     }
     // The menus' own undo is off until there is a step; a change still open, and what a place takes back itself, goes all
-    // the same. A step of the font comes here when a window beside the font has the keyboard: craft keeps the app's
-    // commands from a button or a list there.
+    // the same. A step of the font comes here when a window beside the font has the keyboard: craft keeps Undo
+    // and Redo from a button or a list there.
     let refused = |id: &str, can: fn(&Doc) -> bool| places.doc.as_ref().is_some_and(|doc| can(doc)) && app.catalog.custom().get(id).is_none();
     let undoes = app.session.interaction().is_some() || places.undoes() || refused("edit.undo", |doc| doc.can_undo);
     let redoes = places.redoes() || refused("edit.redo", |doc| doc.can_redo);

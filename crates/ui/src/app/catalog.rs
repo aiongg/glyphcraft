@@ -507,7 +507,15 @@ pub(crate) fn definitions() -> Vec<CommandDef> {
                 .with_icon(crate::icons::for_tool(tool.id)),
         );
     }
-    defs
+    // Close is for the dialog's own window (`dialogs::windows::closes_window`).
+    let from_dialogs = |def: &CommandDef| def.command.id.as_str() == crate::dialogs::windows::CLOSE || is_for_the_file(&def.command.id);
+    defs.into_iter().map(|def| if from_dialogs(&def) { def.with_modal(ModalRule::InDialogs) } else { def }).collect()
+}
+
+/// Whether the command `id` is about the whole file or the app, so that its key works in a window beside the font too, such as
+/// Font Info. While a dialog waits for an answer it does nothing (`GlyphCraftApp::take_fired`).
+pub(super) fn is_for_the_file(id: &str) -> bool {
+    matches!(id, "file.new" | "file.open" | "file.save" | "file.saveAs" | "app.quit")
 }
 
 fn engine_def(spec: &CommandSpec) -> CommandDef {
@@ -521,10 +529,6 @@ fn engine_def(spec: &CommandSpec) -> CommandDef {
     let shortcut = shortcut.map(|text| built_in(spec.id, text, Platform::here()));
     if let Some(binding) = shortcut.and_then(|text| Binding::parse(text).ok()) {
         def = def.with_default(binding);
-    }
-    if spec.id == crate::dialogs::windows::CLOSE {
-        // It closes the dialog's own window (`dialogs::windows::closes_window`).
-        def = def.with_modal(ModalRule::InDialogs);
     }
     def
 }

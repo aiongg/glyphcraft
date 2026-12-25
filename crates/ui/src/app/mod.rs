@@ -1270,6 +1270,10 @@ impl GlyphCraftApp {
                 }
                 continue;
             }
+            // craft lets these commands through from every dialog. While one waits for an answer they do nothing.
+            if self.dialogs.modal && catalog::is_for_the_file(&command.id) {
+                continue;
+            }
             // A held tool key fires again on release; the tool stays.
             if fired.phase != FirePhase::Release
                 && !crate::dialogs::windows::closes_window(self, &command, fired.source)
@@ -1311,6 +1315,7 @@ impl ShellApp for GlyphCraftApp {
             #[cfg(target_arch = "wasm32")]
             timing::frame(None);
         }
+        craft_ext::ui::runtime::keys::commands::install(ctx);
         // Edit says it for its own Text tool.
         craft_ext::ui::runtime::keys::gate::writing(ctx, crate::canvas::text::text_mode(&self.view));
         native_menu::run_clicks(self, ctx);
