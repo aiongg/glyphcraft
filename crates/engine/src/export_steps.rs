@@ -191,7 +191,7 @@ pub(crate) fn job_fonts<'f>(
 
 /// The font the export writes for `job` in `flavour`, made in memory from the document `font`: for
 /// what shows or checks an exported font without writing one (the audit's binary checks, a
-/// document's proof, Text Preview). The document's linked sources are taken as they were last
+/// document's proof, `textPreview.render`). The document's linked sources are taken as they were last
 /// read, and an external autohinter is not run. A filter module a Filter string names is looked
 /// for in the [`ModuleScope`] in force.
 pub(crate) fn compile_exported(font: &Font, job: &Job, flavour: Flavour, options: &Options, data: &Arc<GlyphData>) -> Result<Compiled> {

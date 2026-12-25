@@ -36,9 +36,14 @@ pub struct DrawnFont {
 impl DrawnFont {
     /// The units per em its outlines are in; `None` for a font without a usable `head` table.
     pub fn units_per_em(&self) -> Option<f64> {
-        let upm = FontRef::new(&self.bytes).ok()?.head().ok()?.units_per_em();
-        (upm > 0).then_some(f64::from(upm))
+        units_per_em(&self.bytes)
     }
+}
+
+/// The units per em of the font `bytes`; `None` without a usable `head` table.
+pub(crate) fn units_per_em(bytes: &[u8]) -> Option<f64> {
+    let upm = FontRef::new(bytes).ok()?.head().ok()?.units_per_em();
+    (upm > 0).then_some(f64::from(upm))
 }
 
 type Made = std::result::Result<Arc<DrawnFont>, String>;

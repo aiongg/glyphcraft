@@ -1341,7 +1341,13 @@ fn an_instance_takes_the_zone_and_stem_deltas_of_the_master_it_sits_at() {
         assert_eq!(built(&named, Target::Instance(i)), (light.clone(), Vec::new()), "instance {i} has a column");
     }
     let of_others = with_definitions(&[("Bold", 12)]);
-    assert_eq!(built(&of_others, Target::Instance(0)), (plain, Vec::new()), "another instance's deltas are no loss");
+    assert_eq!(built(&of_others, Target::Instance(0)), (plain.clone(), Vec::new()), "another instance's deltas are no loss");
+
+    // A name that is a master's id does not make the master's column the instance's.
+    let mut like_a_master = of_masters.clone();
+    std::sync::Arc::make_mut(&mut like_a_master.instances)[0].name = "m01".into();
+    let (between, lost) = built(&like_a_master, Target::Instance(0));
+    assert_eq!((between, lost.len()), (plain, 1), "{lost:?}");
 }
 
 /// A variable font has the default master's deltas, exported with a variable font setting or

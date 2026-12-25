@@ -53,7 +53,7 @@ use glyphcraft_interp::instance::values_master;
 use glyphcraft_model::axes::same_discrete_values;
 use glyphcraft_model::pinned::intermediate_location;
 use glyphcraft_model::plist::{Array, Dict, Number, Str, Value};
-use glyphcraft_model::{Font, Glyph, Hint, Layer, Master, Param, Resolved, ResolvedGlyph};
+use glyphcraft_model::{Font, Glyph, Hint, Instance, Layer, Master, Param, Resolved, ResolvedGlyph};
 pub use glyphcraft_ttasm::uses_font_programs;
 use glyphcraft_ttasm::{FunctionTable, ProgramLimits, analyse};
 use read_fonts::tables::glyf::CurvePoint;
@@ -917,6 +917,11 @@ fn programs_of_font(
     Some((programs, functions))
 }
 
+/// The column of zone and stem deltas named after `inst`; `None` when its name is the id of a master, whose column it is.
+fn own_column<'a>(font: &Font, inst: &'a Instance) -> Option<&'a str> {
+    (!font.masters.iter().any(|m| m.id == inst.name)).then_some(inst.name.as_str())
+}
+
 /// `settings` with a static instance's own column of zone and stem deltas in place of its master's. A
 /// variable font has those of the default master, also one a setting names.
 fn with_own_deltas<'a>(source: &Font, settings: &'a HintSettings) -> Cow<'a, HintSettings> {
@@ -925,7 +930,7 @@ fn with_own_deltas<'a>(source: &Font, settings: &'a HintSettings) -> Cow<'a, Hin
     let mut out = settings.clone();
     let zones = out.tt_zones.iter_mut().map(|z| &mut z.deltas);
     for deltas in zones.chain(out.tt_stems.iter_mut().map(|s| &mut s.deltas)) {
-        if let Some(own) = deltas.get(&inst.name).filter(|c| !c.is_empty()).cloned() {
+        if let Some(own) = own_column(source, inst).and_then(|name| deltas.get(name)).filter(|c| !c.is_empty()).cloned() {
             deltas.insert(settings.master.clone(), own);
         }
     }
@@ -1508,7 +1513,7 @@ fn settle_deltas(font: &Font, instance: usize, out: &mut Font, warnings: &mut Ve
             // Deltas that cannot be read stay, for the export to report.
             let Some(table) = d.get(DELTAS).and_then(Value::as_dict).cloned() else { continue };
             let cells = |column: &str| table.get(column).filter(|c| c.as_dict().is_none_or(|c| !c.is_empty())).cloned();
-            if let Some(own) = cells(&inst.name).or_else(|| at.and_then(cells)) {
+            if let Some(own) = own_column(font, inst).and_then(cells).or_else(|| at.and_then(cells)) {
                 let mut settled = Dict::default();
                 settled.insert(id.as_str(), own);
                 d.insert(DELTAS, Value::Dict(settled));

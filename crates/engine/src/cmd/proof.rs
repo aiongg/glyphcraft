@@ -915,7 +915,8 @@ impl Source {
     /// The colors of the letters of `built`, which was built with the parameters `p`.
     fn letters(&self, p: &Params<'_>, built: &Built) -> Result<Letters> {
         let (_, target) = document_target(&self.font, p)?;
-        Ok(Letters::new(Arc::clone(&self.font), self.revision, target, Arc::clone(&self.assets), &built.names))
+        let units_per_em = crate::preview_font::units_per_em(&built.bytes).unwrap_or_else(|| f64::from(self.font.units_per_em));
+        Ok(Letters::new(Arc::clone(&self.font), self.revision, target, Arc::clone(&self.assets), &built.names, units_per_em))
     }
 
     /// What a build at `target` is kept by; `None` when nothing tells whether it still stands.
