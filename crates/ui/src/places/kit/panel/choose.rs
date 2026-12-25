@@ -108,6 +108,12 @@ impl<'a, T: Clone + PartialEq> List<'a, T> {
         List { bad, ..self }
     }
 
+    /// The values under `opener`, a button that opens them: a list that adds to something and stands at nothing.
+    pub fn under(&self, ui: &mut Ui, opener: &Response) -> Option<T> {
+        let nth = if self.find.is_empty() { self.menu(ui, opener, None) } else { self.found(ui, opener, None) };
+        nth.and_then(|nth| self.choices.get(nth)).map(|choice| choice.value.clone())
+    }
+
     /// Shows it in `rect`. Gives the value that was picked, when it is another one.
     pub fn show(self, ui: &mut Ui, rect: Rect) -> Option<T> {
         let look = Look::of(ui);

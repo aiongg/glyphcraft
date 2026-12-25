@@ -1,4 +1,4 @@
-//! Which glyphs the steps are for that find them themselves: Add Shape, Add Accent and Replace Component. Each asks the engine
+//! Which glyphs the steps are for that find them themselves: Add Shape, Add Accent, Replace Component and Auto Space. Each asks
 //! about the glyphs the recipe is for, on a thread of its own ([`ask`]), and [`together`] makes one list of the answers.
 //!
 //! A glyph is on from the start, off until somebody switches it on, or not possible, with the reason. With several such steps
@@ -11,7 +11,8 @@ use std::sync::Arc;
 use glyphcraft_engine::Session;
 use glyphcraft_model::attach::used_glyph;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Font, Glyph, Hint, Shape};
+use glyphcraft_model::{Font, Glyph, Hint, Shape, glyph_props};
+use glyphcraft_spacing::{Field, derives_metrics, effective_key, metrics_source};
 use serde_json::{Map, Value, json};
 
 use super::BatchWords;
@@ -32,7 +33,7 @@ pub enum Group {
     OtherShape,
     /// It has another form of the accent.
     OtherAccent,
-    /// It is of another kind than the glyph the shape comes from.
+    /// It is of another kind than the glyph the shape comes from, or no letter and no figure.
     OtherGlyphs,
 }
 
@@ -104,7 +105,7 @@ pub struct Question {
     pub steps: Vec<(usize, Step)>,
     pub names: Arc<Vec<Arc<str>>>,
     pub scope: Scope,
-    /// The one master a shape is added in.
+    /// The one master that changes.
     pub layer: Option<String>,
 }
 
@@ -175,6 +176,7 @@ pub fn ask(session: &mut Session, desk: &Desk, question: &Question) -> Result<Ve
                 Answer { step: *at, found, become_letters, ..Answer::default() }
             }
             Kind::Replace => Answer { step: *at, found: asked.replace(step)?, ..Answer::default() },
+            Kind::Space => Answer { step: *at, found: asked.space()?, ..Answer::default() },
             _ => continue,
         };
         out.push(answer);
@@ -318,6 +320,57 @@ impl Asked<'_> {
         };
         Ok(users.iter().map(|name| Found { glyph: (*name).into(), does: does(name) }).collect())
     }
+
+    /// Letters and figures are on. The height at which the command measures does not fit the others. It has no question of its
+    /// own, and what it can't space is read off the font.
+    fn space(&mut self) -> Result<Vec<Found>, String> {
+        let data = self.session.glyph_data().map_err(|e| e.to_string())?;
+        let font = self.font;
+        let asked = font.masters.iter().filter(|master| self.question.layer.as_ref().is_none_or(|id| *id == master.id));
+        let own = |id: &str| metrics_source(font, id).is_none_or(|source| source.id == id);
+        let masters: Vec<&str> = asked.map(|master| master.id.as_str()).filter(|id| own(id)).collect();
+        let does = |glyph: &Glyph| {
+            if glyph.info.locked {
+                return Does::No(Why::Locked);
+            }
+            if has_no_width(glyph, &data) {
+                return Does::No(Why::Told(Stop::NoWidth, String::new()));
+            }
+            // One master it can be spaced in is enough: the run tells what it left in the others.
+            let mut whys = masters.iter().map(|master| unspaced(font, &data, glyph, master));
+            match whys.next() {
+                None => return Does::No(Why::Told(Stop::OtherWidths, String::new())),
+                Some(Some(why)) if whys.all(|why| why.is_some()) => return Does::No(why),
+                Some(_) => {}
+            }
+            let letter = glyph.export && matches!(glyph_props(glyph, &data, false).category.as_deref(), Some("Letter" | "Number"));
+            Does::In(if letter { Group::On } else { Group::OtherGlyphs })
+        };
+        // Corner shapes and the like are no glyphs of a text.
+        let names = self.question.names.iter().filter(|name| self.chosen() || !name.starts_with('_'));
+        Ok(names.filter_map(|name| Some(Found { glyph: Arc::clone(name), does: does(font.glyph(name)?) })).collect())
+    }
+}
+
+/// Whether `glyph` is an accent, which takes no room of its own.
+pub fn has_no_width(glyph: &Glyph, data: &GlyphData) -> bool {
+    let props = glyph_props(glyph, data, false);
+    (props.category.as_deref(), props.sub_category.as_deref()) == (Some("Mark"), Some("Nonspacing"))
+}
+
+/// Why no sidebearing of `glyph` can be set in `master`; `None` when one of them can, the other one being linked at most.
+fn unspaced(font: &Font, data: &GlyphData, glyph: &Glyph, master: &str) -> Option<Why> {
+    let Some(layer) = glyph.layer(master) else { return Some(Why::NoDrawing) };
+    let linked = |field: Field| effective_key(glyph, layer, field).is_some();
+    if derives_metrics(font, data, glyph, layer) {
+        Some(Why::Aligned)
+    } else if layer.shapes.is_empty() {
+        Some(Why::Empty)
+    } else if linked(Field::Width) || (linked(Field::Left) && linked(Field::Right)) {
+        Some(Why::Told(Stop::Linked, String::new()))
+    } else {
+        None
+    }
 }
 
 /// The kind a letter with an accent would be of that the font lacks: a list shows it under that once it is made.
@@ -400,8 +453,12 @@ pub fn together(answers: &[Answer], names: &[Arc<str>], turned: &BTreeMap<Arc<st
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod tests {
+    use glyphcraft_model::plist::Value as Plist;
+    use glyphcraft_model::{Param, Path};
+    use glyphcraft_spacing::LINK_WITH_FIRST_MASTER;
+
     use super::super::recipe::Recipe;
     use super::super::run::Order;
     use super::super::{Outcome, work};
@@ -573,6 +630,80 @@ mod tests {
             assert_eq!(out.changed, makes.len(), "{chosen}");
             assert_eq!(out.font.glyph(chosen), before.glyph(chosen), "{chosen}");
             assert_eq!(out.font.glyph("cacute"), before.glyph("cacute"), "{chosen}");
+        }
+    }
+
+    /// Letters and figures are on, what else has a width is off, and every glyph that can't be spaced says why. One master in
+    /// which it can be is enough.
+    #[test]
+    fn auto_space_is_on_for_letters_and_says_why_it_leaves_a_glyph() {
+        let mut session = testing::parts();
+        for (name, code) in [("one", 0x31), ("period", 0x2E)] {
+            session.execute("glyph.newGlyph", &json!({"name": name, "unicodes": [code]})).unwrap();
+        }
+        let change = |font: &mut Font| -> glyphcraft_engine::Result<()> {
+            for name in ["one", "period"] {
+                font.glyph_mut(name)?.layers.iter_mut().for_each(|layer| layer.shapes = vec![Shape::Path(Path::rect(50.0, 0.0, 130.0, 100.0))]);
+            }
+            font.glyph_mut("H")?.info.locked = true;
+            font.glyph_mut("c")?.export = false;
+            font.glyph_mut("E")?.layer_mut("m01").unwrap().shapes.clear();
+            Ok(())
+        };
+        session.edit("letters", change).unwrap();
+        for master in testing::masters(&session) {
+            for side in ["spacing.setLeftSidebearing", "spacing.setRightSidebearing"] {
+                session.execute(side, &json!({"glyphs": ["nacute"], "layer": master, "value": "=n"})).unwrap();
+            }
+        }
+        let told = |stop| Does::No(Why::Told(stop, String::new()));
+        let (on, other, no) = (|| Does::In(Group::On), || Does::In(Group::OtherGlyphs), Does::No);
+        // The glyph, what is said of it for all masters, and for the first alone.
+        let cases = [
+            ("n", on(), on()),
+            // Its left side is linked, the right one is not.
+            ("h", on(), on()),
+            ("one", on(), on()),
+            ("E", on(), no(Why::Empty)),
+            ("period", other(), other()),
+            ("_corner.foot", other(), other()),
+            // It is not exported.
+            ("c", other(), other()),
+            ("H", no(Why::Locked), no(Why::Locked)),
+            ("v", no(Why::Empty), no(Why::Empty)),
+            ("acutecomb", told(Stop::NoWidth), told(Stop::NoWidth)),
+            ("nacute", told(Stop::Linked), told(Stop::Linked)),
+            ("cacute", no(Why::Aligned), no(Why::Aligned)),
+        ];
+        let mut asks = |scope, layer: Option<&str>| -> Vec<(String, Does)> {
+            let list = names(&cases.iter().map(|(name, ..)| *name).collect::<Vec<_>>());
+            let steps = vec![(0, Step::new(Kind::Space, 0.0))];
+            let question = Question { doc: (0, 0), steps, names: Arc::new(list), scope, layer: layer.map(str::to_string) };
+            let answers = ask(&mut session, &Desk::alone(), &question).unwrap();
+            answers.into_iter().flat_map(|answer| answer.found).map(|found| (found.glyph.to_string(), found.does)).collect()
+        };
+        let all: Vec<_> = cases.iter().map(|(name, all, _)| (name.to_string(), all.clone())).collect();
+        let first: Vec<_> = cases.iter().map(|(name, _, first)| (name.to_string(), first.clone())).collect();
+        assert_eq!(asks(Scope::Chosen, None), all);
+        assert_eq!(asks(Scope::Chosen, Some("m01")), first);
+        let shown: Vec<_> = all.into_iter().filter(|(name, _)| name != "_corner.foot").collect();
+        assert_eq!(asks(Scope::All, None), shown, "a shape nobody chose is not spoken of");
+    }
+
+    /// A master that takes its widths from another one has nothing to set.
+    #[test]
+    fn auto_space_leaves_a_master_with_the_widths_of_another() {
+        let mut session = testing::font();
+        let link = |font: &mut Font| -> glyphcraft_engine::Result<()> {
+            Arc::make_mut(&mut font.masters)[1].params.0.push(Param::new(LINK_WITH_FIRST_MASTER, Plist::Bool(true)));
+            Ok(())
+        };
+        session.edit("link", link).unwrap();
+        for (layer, does) in [(None, Does::In(Group::On)), (Some("m02"), Does::No(Why::Told(Stop::OtherWidths, String::new())))] {
+            let steps = vec![(0, Step::new(Kind::Space, 0.0))];
+            let question = Question { doc: (0, 0), steps, names: Arc::new(names(&["n"])), scope: Scope::Chosen, layer: layer.map(str::to_string) };
+            let answers = ask(&mut session, &Desk::alone(), &question).unwrap();
+            assert_eq!(answers[0].found, [Found { glyph: "n".into(), does }]);
         }
     }
 }

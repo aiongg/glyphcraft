@@ -468,15 +468,35 @@ held one. The run works on a copy of the font on a thread of its own and lands w
 compatible are counted in the message, which opens them. A recipe is kept on this computer, and Save Recipe writes it as
 JSON.
 
-Three steps find their glyphs themselves, among those chosen under Glyphs (`change/plan.rs`): Add Shape, Add Accent and
-Replace Component, which is called Replace Shape once From is a corner shape or a cap. Their fields are lists with a search
+Four steps find their glyphs themselves, among those chosen under Glyphs (`change/plan.rs`): Auto Space, Add Shape, Add Accent and
+Replace Component, which is called Replace Shape once From is a corner shape or a cap. The fields of the last three are lists with a search
 (`edit/panels/batch/lists.rs`), worked out once for each state of the font. Shape has the corner shapes and caps, Accent the
 marks, From the parts in use with the number of glyphs that use each, and To what can take the place of From: a glyph of the
 same sort, never From itself. Another From clears a To that does not fit it. A new step begins with what can only be one
 thing, and otherwise empty. A field says so when the font has nothing for it. A name the font lacks, or of a glyph that does
 not fit, has a red edge, and the button is off. Side is there only for a corner shape: both sides at first, the left one at
-the x-height and the ascender. Add Accent and Replace Component work on every master, so Masters is not there with them. Add
-Accent makes the letters themselves, so it does not go with New glyphs.
+the x-height and the ascender. Add Accent and Replace Component work on every master, so Masters is not there with them, and
+neither can be added while Auto Space is for one of several masters. That holds with New glyphs too, where the choice of masters
+is kept for going back. Add Accent makes the letters themselves, so it does not go with New glyphs.
+
+Auto Space finds its glyphs in the same way: letters and figures are on, and what else has a width stands under Other Glyphs. It
+becomes one `spacing.autoSpace` (`Step::spacing`), in which the method is always named, so a recipe does the same whatever the
+settings are. With Optical the panel shows the glyphs the others follow, n, o, v, H, O and V and those one adds, each with its
+sidebearings in the master in use; a press on one opens it with the tool Spacing. Distance is a difference from what they have,
+and they move along with it; at 0 they stay, on whole units, and the report does not count them as skipped. Where none of the
+masters that change has one of them drawn, the view says Not drawn, or the panel does where the view has glyphs to show, and
+Distance is the white itself, a number of its own in the step (`Step::white`), without which the button is off. A chosen master
+without them beside one that has them stays as it is, with the reason. Another Distance or another glyph to follow leaves out
+what was left out; another method or master asks again.
+
+A glyph that is linked to one that changed is brought in line right after it (`change/linked.rs`, `glyph.updateMetrics`), also
+when it was not chosen: it gets the values of all its keys in that master; a key of another master that reads this one is left.
+A component placed by hand keeps its place in the drawing it is part of (`keepComposites`). With New glyphs every copy is
+spaced, whatever group it would be in, but those of marks; one can be pressed out in the view.
+
+A recipe that begins with this step is for the master in use, so that a finished Regular is not spaced again with the Bold. Auto
+Space… in the menu Glyph opens the view with this step alone (`auto_space` in `places/commands.rs`), for the glyphs selected in
+Glyphs where there are several and the held one is among them, else for all.
 
 The engine looks for the glyphs on a thread of its own. Until it answers, the list of before stays, the bottom row says
 Searching… and the button is off. A line over the sections says why the engine refused, or at which glyph the search ended

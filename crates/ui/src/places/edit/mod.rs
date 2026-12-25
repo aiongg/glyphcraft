@@ -3529,7 +3529,7 @@ impl Place for Edit {
             _ => {}
         }
         if at.get("batch").and_then(Value::as_bool) == Some(true) {
-            self.panels.batch.come(at.get("step"), &cx.view.doc.font);
+            self.panels.batch.come(at.get("step"), cx);
         }
         if new_line && named.is_none() {
             self.start_line(cx);
