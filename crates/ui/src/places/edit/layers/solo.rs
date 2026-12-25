@@ -7,8 +7,9 @@ use glyphcraft_engine::cmd::{drawing_group, is_drawing_layer};
 use glyphcraft_model::Glyph;
 use serde_json::json;
 
+use super::act::is_color;
 use super::tree::{Key, versions};
-use super::{Layers, PaneWords, batch, is_color_row, is_special, step};
+use super::{Layers, PaneWords, batch, is_special, step};
 use crate::places::PlaceCx;
 
 /// What one eye switches.
@@ -72,7 +73,7 @@ impl Layers {
         let own = || glyph.layers.iter().filter(|l| l.master == master);
         out.extend(own().filter(|l| is_special(l)).map(|l| (Eye::Special(l.id.clone()), l.info.visible)));
         out.extend(versions(glyph, master).iter().map(|l| (Eye::Version(l.id.clone()), self.behind.compares(&l.id))));
-        out.extend(own().filter(|l| is_color_row(l)).map(|l| (Eye::Color(l.id.clone()), !self.color.hides(&l.id))));
+        out.extend(own().filter(|l| is_color(l)).map(|l| (Eye::Color(l.id.clone()), !self.color.hides(&l.id))));
         out.extend(own().filter(|l| is_drawing_layer(l)).map(|l| (Eye::Free(l.id.clone()), !self.hidden.contains(&l.id))));
         out.extend(self.behind.entries.iter().map(|e| (Eye::Behind(e.id), e.on)));
         out
@@ -109,9 +110,17 @@ impl Layers {
         let several = matches!(of, Of::One(Eye::Background) | Of::Colors | Of::Group(_));
         let none_on = !from.iter().any(|(eye, on)| *on && inside(eye));
         let background = matches!(of, Of::Group(_)) || matches!(of, Of::One(one) if one.in_background());
+        // The other row of a layer that has two keeps what it was.
+        let twin = |eye: &Eye| matches!((of, eye), (Of::One(Eye::Color(a)), Eye::Special(b)) | (Of::One(Eye::Special(a)), Eye::Color(b)) if a == b);
         from.iter()
             .map(|(eye, on)| {
-                let on = if *eye == Eye::Background { background } else { inside(eye) && (!several || none_on || *on) };
+                let on = if *eye == Eye::Background {
+                    background
+                } else if twin(eye) {
+                    *on
+                } else {
+                    inside(eye) && (!several || none_on || *on)
+                };
                 (eye.clone(), on)
             })
             .collect()
