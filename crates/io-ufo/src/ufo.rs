@@ -3280,6 +3280,12 @@ pub(crate) fn shape_losses(font: &Font, designspace: bool) -> Vec<String> {
                         counts[3] += usize::from(!p.closed && p.nodes.first().is_some_and(|n| n.smooth));
                         counts[10] += usize::from(p.extra.get(Family::Native, CONTOUR_NAME).is_some());
                     }
+                    // A GLIF of format 1, which a UFO 3 may have too, has no object libs.
+                    let data = if in_background { background.map(|b| &b.extra) } else { Some(&l.extra) };
+                    let older = data.and_then(|x| ufo_get(x, "format")).and_then(Value::as_num).is_some_and(|n| n.as_f64() == 1.0);
+                    if !libs || older {
+                        counts[12] += p.nodes.iter().filter(|n| n.is_super_smooth()).count();
+                    }
                     counts[9] += usize::from(ufo2 && (p.info.identifier.is_some() || p.nodes.iter().any(|n| n.info.identifier.is_some())));
                 }
                 Shape::Component(c) => {
@@ -3325,7 +3331,7 @@ fn identifiers_lost(l: &Layer) -> bool {
 }
 
 /// The kinds of shape data [`shape_losses`] reports, as its lines begin.
-pub const SHAPE_LOSSES: [&str; 12] = [
+pub const SHAPE_LOSSES: [&str; 13] = [
     "the paths' locks and drawing attributes, where neither the path attributes key nor the colour layer list holds them",
     "the nodes' locks and orientations",
     "tangent nodes, written as smooth",
@@ -3338,6 +3344,7 @@ pub const SHAPE_LOSSES: [&str; 12] = [
     "shape identifiers and anchor colours, which UFO 2 has no place for",
     "the paths' contour names",
     "layers with identifiers or colours that are not valid or that another object of the glyph has, which are left out",
+    "super-smooth nodes, written as smooth nodes where the outline passes them",
 ];
 
 /// The kinds of layer data [`layer_losses`] reports, as its lines begin.
