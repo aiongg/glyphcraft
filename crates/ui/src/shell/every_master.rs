@@ -553,7 +553,7 @@ pub fn building(
         }
     }
     let own = command.params.get("label").and_then(Value::as_str).filter(|_| command.id == BATCH);
-    let label = own.or_else(|| glyphcraft_engine::find_command(&command.id).map(|spec| spec.label)).unwrap_or_default();
+    let label = own.or_else(|| glyphcraft_engine::step_names::label(&command.id, &command.params)).unwrap_or_default();
     let params = json!({ "label": label, "steps": out, "everyMaster": true });
     Some(Everywhere { command: CommandRef::with_params(BATCH, params), left_out: Vec::new() })
 }

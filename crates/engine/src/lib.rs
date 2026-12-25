@@ -77,6 +77,7 @@ pub mod slots;
 pub mod spacing_state;
 pub(crate) mod stated_placement;
 pub mod stem_width;
+pub mod step_names;
 pub mod tabs;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]

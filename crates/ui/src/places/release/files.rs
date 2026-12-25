@@ -1007,7 +1007,7 @@ pub fn exports_check(ui: &mut Ui, cx: &mut PlaceCx<'_>, index: usize) -> egui::R
     }
     kit::controls::focus_ring(ui, &response, mark, look);
     if response.clicked() {
-        cx.run("font.instance.set", json!({ "instances": [index], "active": !on }));
+        cx.run("font.instance.setActive", json!({ "instances": [index], "active": !on }));
     }
     response
 }

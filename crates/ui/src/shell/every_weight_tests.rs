@@ -192,3 +192,26 @@ fn aligning_what_is_aligned_everywhere_leaves_no_step() {
         assert_eq!(every.command.params["steps"], json!([]), "{}", command.id);
     }
 }
+
+/// A change that goes to every master is called what it is called in one: by the way it turns.
+#[test]
+fn a_switch_in_every_master_names_its_step_by_the_way_it_went() {
+    let mut t = started();
+    let ids = masters(&t.app.session);
+    go(&mut t, json!({"place": "edit", "glyph": "n"}));
+    t.ok("engine.execute", json!({"command": "edit.toggleMatchWhenEditing", "params": {"on": true}}));
+    for (id, given, name) in [
+        ("path.setMask", json!({"mask": true}), "Mask"),
+        ("path.setMask", json!({"mask": false}), "Unmask"),
+        ("path.setMask", json!({"mode": "intersect"}), "Intersecting Mask"),
+        ("path.setReversePaths", json!({"reverse": true}), "Reverse Paths"),
+        ("path.setReversePaths", json!({"reverse": false}), "Stop Reversing Paths"),
+    ] {
+        let mut params = json!({"glyph": "n", "layer": ids[0], "shapes": [0]});
+        params.as_object_mut().unwrap().extend(given.as_object().unwrap().clone());
+        let command = craft::ui::runtime::commands::CommandRef::with_params(id, params);
+        let every = super::everywhere(&t.app, &command).unwrap_or_else(|| panic!("{id} stays in one master"));
+        assert_eq!((every.command.id.as_str(), &every.command.params["label"]), (BATCH, &json!(name)), "{id} {given}");
+        assert_eq!(every.command.params["steps"].as_array().map(Vec::len), Some(2), "{id} {given}");
+    }
+}
