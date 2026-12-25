@@ -1,0 +1,43 @@
+//! What Edit is asked for from outside its canvas, and what it answers of itself.
+//!
+//! The place on the axes and the letter of a side that shows Edit are those of its line in use. The window asks for them with
+//! [`crate::places::Place::line`] and changes them with a [`Wish`], which names the line it is meant for. It keeps none of it to
+//! lead Edit by.
+
+use std::sync::Arc;
+
+use super::texts::{RowId, TextId};
+use crate::places::shared::stand::Stand;
+
+/// A line of the canvas, and the row of it that is meant.
+pub type LineRow = (TextId, RowId);
+
+/// The line in use, else the one used last.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InUse {
+    pub line: LineRow,
+    pub at: Stand,
+    /// The held letter, else the one held last. `None` where the line has none that the font has.
+    pub glyph: Option<Arc<str>>,
+}
+
+/// What a panel, the strip, a command or the linked side asks of Edit. It is done as soon as the call that asked is over, before
+/// anything else is drawn.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Wish {
+    /// Take a line to another place. `None`: the line in use. One that is gone by then moves nothing.
+    Move {
+        line: Option<LineRow>,
+        to: Stand,
+        /// The value is still being dragged ([`super::texts::Stack::drag_to`]).
+        drag: bool,
+        /// The number the going there was given ([`crate::places::frame::sides::Side::visit`]).
+        visit: u64,
+    },
+    /// The value that was dragged goes back to where it was.
+    Back,
+    /// Show this letter where one stands: in a line that has it, else in an offered one.
+    Bring(Arc<str>),
+    /// The linked side shows this letter: hold it where a line has it. Nothing is offered.
+    Follow(Arc<str>),
+}
