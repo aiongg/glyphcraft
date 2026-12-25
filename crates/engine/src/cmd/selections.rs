@@ -346,7 +346,7 @@ fn plist_pair(v: &PValue) -> Option<(usize, usize)> {
 }
 
 /// What an entry says of nodes and components, whatever form a file gives its numbers.
-#[derive(PartialEq)]
+#[derive(PartialEq, Eq, Hash)]
 struct Said {
     name: Option<String>,
     nodes: Vec<Option<(usize, usize)>>,
@@ -515,8 +515,11 @@ pub(crate) fn settle(old: &Font, next: &mut Font, source: &Source<'_>, done: &mu
         } else if glyph.layers.iter().all(|now| layer_before(now).is_some_and(|was| Kept::is_all(was, now))) {
             continue;
         }
-        let theirs = if of_file { Vec::new() } else { source.file.glyph(&glyph.name).map(|there| said(there)).unwrap_or_default() };
-        let before = source.base.and_then(|base| base.glyph(&glyph.name)).map(|there| said(there)).unwrap_or_default();
+        let theirs = source.file.glyph(&glyph.name).map(|there| said(there)).unwrap_or_default();
+        let before = source.base.and_then(|base| base.glyph(&glyph.name)).map(|there| said(there));
+        // Asked of the whole list, as `glyphcraft_hinting::remap::from_file` says.
+        let unchanged = before.is_some_and(|before| before == theirs);
+        let theirs: HashSet<Said> = theirs.into_iter().collect();
         let says = said(glyph);
         if !of_file && !says.iter().any(|one| theirs.contains(one)) {
             continue;
@@ -530,7 +533,6 @@ pub(crate) fn settle(old: &Font, next: &mut Font, source: &Source<'_>, done: &mu
             if !of_file && !theirs.contains(says) {
                 continue;
             }
-            let unchanged = before.contains(says);
             let node_on = |side, at: (usize, usize)| ways.iter().find_map(|ways| ways.node_of_file(side, at, unchanged));
             let shape_on = |side, at: usize| ways.iter().find_map(|ways| ways.shape_of_file(side, at, unchanged));
             let names_on = |side| {

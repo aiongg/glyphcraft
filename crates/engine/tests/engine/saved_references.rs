@@ -9,7 +9,7 @@ use std::sync::Arc;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::corner::{CornerHint, CornerTarget, corner_hint};
 use glyphcraft_engine::model::guide_data::{self, Link, MetricLine};
-use glyphcraft_engine::model::{Axis, Background, Component, Layer, Master, Node, NodeKind, Path, PerAxis, Shape};
+use glyphcraft_engine::model::{Axis, Background, Component, Font, Layer, Master, Node, NodeKind, Path, PerAxis, Shape};
 use glyphcraft_hinting::{
     Direction, Edge, NodeOrder, NodeRef, PsHint, TtInstruction, TtKind, TtPoint, ZoneRef, ps_hints, set_ps_hints, set_tt_instructions,
     tt_instructions,
@@ -726,7 +726,32 @@ fn changes() -> Vec<Vec<(&'static str, Value)>> {
         vec![order([0, 2, 1])],
         vec![delete([[0, 1], [2, 3]])],
         vec![delete([[0, 3], [2, 0]])],
+        // Each path has the number of the other one then, and so has each of two guides that are on the same node of theirs.
+        vec![order([2, 1, 0])],
+        vec![("path.makeNodeFirst", json!({"glyph": "A", "point": [2, 2]})), ("path.reverseContours", json!({"glyph": "A"}))],
     ]
+}
+
+/// [`letter`] with global guides and links of a metric line on nodes beside each other and on the same node of both paths, so that a
+/// change gives one of them the numbers another one had.
+fn letter_with_neighbours() -> Session {
+    let mut s = letter();
+    for (x, node) in [(200, [0, 2]), (100, [0, 3])] {
+        let guide = run(&mut s, "guide.addGlobal", json!({"x": x, "angle": 90}))["guide"].clone();
+        run(&mut s, "guide.makePowerGuide", json!({"glyph": "A", "guides": [guide], "nodes": [node]}));
+    }
+    s.edit("lines", |font| {
+        let line = MetricLine { metric: 2, zone: false };
+        let links = [(0, 1), (0, 2), (0, 3), (2, 1)].map(|(shape, node)| (line, Link::global("A", shape, node)));
+        guide_data::set_line_links(&mut Arc::make_mut(&mut font.masters)[0], &links).unwrap();
+        Ok(())
+    })
+    .unwrap();
+    let mut expected: Vec<&str> = ALL[..6].to_vec();
+    expected.extend(["global 200 700", "global 100 700", "line 200 0", "line 200 700", "line 100 700", "line 400 0"]);
+    expected.extend(&ALL[7..]);
+    assert_eq!(held(&mut s), expected);
+    s
 }
 
 /// The places of the nodes of A, and the glyphs its components show: all that [`held`] can say something is on.
@@ -744,11 +769,13 @@ type InFile = (Vec<String>, HashSet<String>);
 
 /// Takes `parts` of a file into the letter, by `take`, and checks what everything is on then. Whatever came with a part names what it
 /// named in the file, all else what it named in the document. Where that is not in the drawing the letter has then, a stem ends at its
-/// height, a stored selection is shorter, and a link is gone with a message. That is said here by places alone, without a number.
-fn check_taken(s: &mut Session, parts: &[&str], theirs: &InFile, what: &str, take: impl FnOnce(&mut Session) -> Value) {
+/// height, a stored selection is shorter, and a link is gone, with one message for each guide and each metric line. That is said here by
+/// places alone, without a number. Says whether there is a step to undo: what differed in its numbers alone makes none.
+fn check_taken(s: &mut Session, parts: &[&str], theirs: &InFile, what: &str, take: impl FnOnce(&mut Session) -> Value) -> bool {
     let own = held(s);
+    let before = Font::clone(s.font().unwrap());
     let drawn = if parts.contains(&"drawing") { theirs.1.clone() } else { places(s) };
-    let (mut expected, mut lost) = (Vec::new(), 0);
+    let (mut expected, mut lost, mut line_lost) = (Vec::new(), 0, false);
     for kind in ["stem", "snap", "corner", "guide", "global", "line", "stored"] {
         let from = if parts.iter().any(|part| kinds_with(part).contains(&kind)) { &theirs.0 } else { &own };
         for one in from {
@@ -757,27 +784,34 @@ fn check_taken(s: &mut Session, parts: &[&str], theirs: &InFile, what: &str, tak
                 expected.push(one.clone());
             } else if kind == "stem" {
                 expected.push(format!("stem at {}", place.split(' ').nth(1).unwrap()));
+            } else if kind == "line" {
+                line_lost = true;
             } else if kind != "stored" {
                 lost += 1;
             }
         }
     }
     let reply = take(s);
+    let is_step = !s.font().unwrap().same_as(&before);
+    let lost = if is_step { lost + usize::from(line_lost) } else { 0 };
     assert_eq!(places(s), drawn, "{what}: the drawing");
     assert_eq!(held(s), expected, "{what}");
     assert_eq!(reply["hintUpkeep"]["removed"].as_array().map_or(0, Vec::len), lost, "{what}: {reply}");
-    run(s, "edit.undo", json!({}));
-    assert_eq!(held(s), own, "{what}, undone");
-    run(s, "edit.redo", json!({}));
-    assert_eq!(held(s), expected, "{what}, redone");
+    if is_step {
+        run(s, "edit.undo", json!({}));
+        assert_eq!(held(s), own, "{what}, undone");
+        run(s, "edit.redo", json!({}));
+        assert_eq!(held(s), expected, "{what}, redone");
+    }
+    is_step
 }
 
-/// The letter with each of [`changes`] in a file of its own in `dir`, all made of the first one.
+/// [`letter_with_neighbours`] with each of [`changes`] in a file of its own in `dir`, all made of the first one.
 fn write_changed(dir: &std::path::Path) -> Vec<(PathBuf, InFile)> {
     let mut files: Vec<(PathBuf, InFile)> = Vec::new();
     for (n, steps) in changes().into_iter().enumerate() {
         let mut s = match files.first() {
-            None => letter(),
+            None => letter_with_neighbours(),
             Some((first, _)) => {
                 let mut s = Session::new();
                 run(&mut s, "file.open", json!({ "path": first }));
@@ -827,22 +861,27 @@ fn whatever_is_taken_from_a_file_in_whichever_order_names_what_it_named() {
         for (there, (path, theirs)) in files.iter().enumerate().filter(|(there, _)| *there != here) {
             let take = |s: &mut Session, parts: &[&str], ids: &Value| {
                 let what = format!("{parts:?} of the file with change {there} into the document with change {here}");
-                check_taken(s, parts, theirs, &what, |s| run(s, "document.mergeFromFile", json!({"path": path, "take": ids})));
+                check_taken(s, parts, theirs, &what, |s| run(s, "document.mergeFromFile", json!({"path": path, "take": ids})))
+            };
+            let undo = |s: &mut Session, is_step: bool| {
+                if is_step {
+                    run(s, "edit.undo", json!({}));
+                }
             };
             let first = differing(&mut s, path);
             let all: Vec<&str> = PARTS.into_iter().filter(|part| first.contains_key(part)).collect();
-            take(&mut s, &all, &json!("all"));
-            run(&mut s, "edit.undo", json!({}));
+            let is_step = take(&mut s, &all, &json!("all"));
+            undo(&mut s, is_step);
             for one in all {
                 taken.insert(one);
-                take(&mut s, &[one], &json!(first[one]));
+                let first_is_step = take(&mut s, &[one], &json!(first[one]));
                 let then = differing(&mut s, path);
                 for other in PARTS {
                     let Some(ids) = then.get(other) else { continue };
-                    take(&mut s, &[other], &json!(ids));
-                    run(&mut s, "edit.undo", json!({}));
+                    let is_step = take(&mut s, &[other], &json!(ids));
+                    undo(&mut s, is_step);
                 }
-                run(&mut s, "edit.undo", json!({}));
+                undo(&mut s, first_is_step);
             }
         }
     }
