@@ -447,8 +447,8 @@ pub fn tt_hinting(
     if !settings.export_tt_hints {
         return Ok(None);
     }
-    // The autohinter hints a joined glyph as any outline.
-    let by_hand = !autohinted(&settings, options);
+    // A variable font joins no components, and the autohinter hints a joined glyph as any outline.
+    let by_hand = variable.is_none() && !autohinted(&settings, options);
     let made = hinting_with(source, settings, order, outlines, options, win_metrics, fs_type, variable, warnings)?;
     if by_hand && let Some(made) = &made {
         warn_joined_without_programs(order, outlines, made, warnings);
@@ -466,13 +466,13 @@ fn warn_joined_without_programs(order: &[ResolvedGlyph], outlines: &[Prepared], 
         .map(|(gid, _)| *gid)
         .chain(made.composites.iter().map(|(gid, _)| *gid))
         .collect();
-    let joined = |gid: usize| {
-        let composite = order.get(gid).is_some_and(|g| !g.components.is_empty() && !crate::outline::must_decompose(g, crate::Flavour::TrueType));
-        composite && !matches!(outlines.get(gid), None | Some(Prepared::Empty | Prepared::Composite { .. }))
-    };
+    let joined = |gid: usize| !matches!(outlines.get(gid), None | Some(Prepared::Empty | Prepared::Composite { .. }));
     let index: HashMap<&str, usize> = order.iter().enumerate().map(|(i, g)| (g.name.as_str(), i)).collect();
     let mut reached = HashSet::new();
-    crate::overlapping::each_user(order, &index, with_program.iter().copied().collect(), |gid| reached.insert(gid));
+    crate::overlapping::each_user(order, &index, with_program.iter().copied().collect(), |gid| {
+        // A glyph that cannot be a composite passes no program on.
+        order.get(gid).is_some_and(|g| !crate::outline::must_decompose(g, crate::Flavour::TrueType)) && reached.insert(gid)
+    });
     let mut lost: Vec<usize> = reached.into_iter().filter(|gid| !with_program.contains(gid) && joined(*gid)).collect();
     lost.sort_unstable();
     let lost: Vec<&str> = lost.into_iter().filter_map(|gid| order.get(gid)).map(|g| g.name.as_str()).collect();
