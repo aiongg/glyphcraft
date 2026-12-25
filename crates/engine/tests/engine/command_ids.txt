@@ -27,6 +27,7 @@ edit.cut
 edit.copy
 edit.paste
 file.importOutlines
+file.importPlan
 edit.classifyClipboard
 edit.pasteTarget
 edit.copyAttributes

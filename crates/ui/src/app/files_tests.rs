@@ -107,8 +107,8 @@ fn every_answer_names_what_it_was_asked_about() {
     }
 }
 
-/// What a file is chosen for is done to the font that asked: with nothing in between, with another font in front, and
-/// not at all once that font was closed. No other font changes.
+/// What a file is chosen for is done to the font that asked, or shown for it: with nothing in between, with another font in
+/// front, and not at all once that font was closed. No other font changes.
 #[test]
 fn the_font_that_asked_gets_the_answer() {
     let dir = temp("times");
@@ -135,9 +135,14 @@ fn the_font_that_asked_gets_the_answer() {
                 assert_eq!(changed, [0; 0], "{told}: {}", app.status);
                 assert!(!to.exists(), "{told}");
                 assert!(app.status.contains("was closed meanwhile"), "{told}: {}", app.status);
-            } else {
+                assert!(app.importing.is_none(), "{told}");
+            } else if saves {
                 assert_eq!((changed.as_slice(), active(&app)), ([asked].as_slice(), asked), "{told}: {}", app.status);
-                assert_eq!(to.exists(), saves, "{told}: {}", app.status);
+                assert!(to.exists(), "{told}: {}", app.status);
+            } else {
+                // The window shows the file before that font changes.
+                let window = app.importing.as_ref().map(|importing| importing.doc);
+                assert_eq!((changed.as_slice(), active(&app), window), ([0; 0].as_slice(), asked, Some(asked)), "{told}: {}", app.status);
             }
         }
     }

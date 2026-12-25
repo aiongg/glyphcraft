@@ -363,6 +363,13 @@ pub(super) fn locked_notice(font: &glyphcraft_engine::model::Font, reply: &Value
     (!names.is_empty()).then(|| listed(NoticeWords::english().locked.as_str(), &names))
 }
 
+const OUTLINES: &str = "file.importOutlines";
+
+/// Whether an import of outlines made glyphs of its files, instead of drawing in glyphs of the font.
+fn own_glyphs(reply: &Value) -> bool {
+    reply.get("replaced").is_some()
+}
+
 /// The glyphs engine command `id` added or made, from its reply: they become the Font View selection. Empty for a
 /// command that adds none.
 pub fn results(id: &str, reply: &Value) -> Vec<String> {
@@ -373,6 +380,7 @@ pub fn results(id: &str, reply: &Value) -> Vec<String> {
     let mut out = match id {
         "glyph.newGlyph" => reply.get("name").and_then(Value::as_str).map(str::to_string).into_iter().collect(),
         "glyph.addGlyphs" => [names("added"), names("replaced")].concat(),
+        OUTLINES if own_glyphs(reply) => [names("added"), names("replaced")].concat(),
         "fontView.generateMissingGlyphs" => names("added"),
         "glyphInfo.addToFont" => {
             let added = names("added");
@@ -395,8 +403,15 @@ pub fn results(id: &str, reply: &Value) -> Vec<String> {
 pub fn added_notice(id: &str, reply: &Value) -> Option<String> {
     if !matches!(
         id,
-        "glyph.addGlyphs" | "fontView.generateMissingGlyphs" | "glyphInfo.addToFont" | "glyph.duplicateGlyph" | "edit.paste" | "edit.pasteSpecial"
-    ) || (id == "edit.paste" && reply.get("flavour").and_then(Value::as_str) != Some("glyphs"))
+        "glyph.addGlyphs"
+            | "fontView.generateMissingGlyphs"
+            | "glyphInfo.addToFont"
+            | "glyph.duplicateGlyph"
+            | "edit.paste"
+            | "edit.pasteSpecial"
+            | OUTLINES
+    ) || (id == OUTLINES && !own_glyphs(reply))
+        || (id == "edit.paste" && reply.get("flavour").and_then(Value::as_str) != Some("glyphs"))
     {
         return None;
     }
@@ -422,7 +437,8 @@ pub fn added_notice(id: &str, reply: &Value) -> Option<String> {
     if said.is_empty() {
         return None;
     }
-    let label = glyphcraft_engine::find_command(id).map_or(id, |spec| spec.label);
+    // The menu row says it in the submenu Import.
+    let label = if id == OUTLINES { "Import Outlines" } else { glyphcraft_engine::find_command(id).map_or(id, |spec| spec.label) };
     Some(format!("{label}: {}", said.join(", ")))
 }
 

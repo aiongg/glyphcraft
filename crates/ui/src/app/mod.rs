@@ -326,6 +326,8 @@ pub struct GlyphCraftApp {
     pub preview_host: Option<Box<dyn preview_host::PreviewHost>>,
     /// The Print dialog (`dialogs::print`).
     pub printing: crate::dialogs::print::PrintState,
+    /// The files Import Outlines is open for.
+    pub importing: Option<crate::dialogs::import_outlines::Importing>,
     /// The system's print service; `None` in tests, which print nothing.
     #[cfg(not(target_arch = "wasm32"))]
     pub print_host: Option<Arc<dyn print_host::PrintHost>>,
@@ -445,6 +447,7 @@ impl GlyphCraftApp {
             frame_hook: None,
             preview_host: None,
             printing: Default::default(),
+            importing: None,
             #[cfg(not(target_arch = "wasm32"))]
             print_host: None,
             user_store: None,
@@ -671,7 +674,7 @@ impl GlyphCraftApp {
                 about.show(self)?;
                 let inner = match *inner {
                     // The letters it goes into are those chosen in the font it is about.
-                    Msg::Run(command) => Msg::Run(crate::canvas::images::drop::picked(self, command)),
+                    Msg::Run(command) => Self::route(crate::canvas::images::drop::picked(self, command)),
                     other => other,
                 };
                 self.apply_now(inner, ask_files, origin)

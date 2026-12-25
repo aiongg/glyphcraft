@@ -210,8 +210,8 @@ fn the_glyph_dialogs_act_on_the_edited_glyph() {
     assert!(app.session.font().unwrap().glyph("A.subs").is_some(), "{}", app.status);
 }
 
-/// One file of outlines goes into the open glyph, whatever it is called; several go by their names, and so does one while
-/// Font View shows. Targets that were given stay.
+/// One file of outlines goes into the open glyph, whatever it is called; several go to the window Import Outlines, and so does
+/// one while Font View shows. Targets that were given stay.
 #[test]
 fn chosen_outlines_get_their_glyph() {
     let mut app = app();
@@ -219,15 +219,15 @@ fn chosen_outlines_get_their_glyph() {
     let one = picked(&app, import(json!({"files": ["/x/K-logo.svg"], "scale": "em"}))).params;
     let layer = app.session.font().unwrap().masters[0].id.clone();
     assert_eq!(one, json!({"files": ["/x/K-logo.svg"], "scale": "em", "glyphs": ["A"], "layer": layer}));
-    let several = json!({"files": ["/x/A.svg", "/x/B.pdf"], "layer": layer});
-    assert_eq!(picked(&app, import(json!({"files": ["/x/A.svg", "/x/B.pdf"]}))).params, several);
+    let window = |files: Value| CommandRef::with_params("dialog.importOutlines", json!({ "files": files }));
+    assert_eq!(picked(&app, import(json!({"files": ["/x/A.svg", "/x/B.pdf"]}))), window(json!(["/x/A.svg", "/x/B.pdf"])));
     let given = json!({"files": ["/x/K-logo.svg"], "glyphs": ["B"]});
     assert_eq!(picked(&app, import(given.clone())).params, given);
 
     app.sent.push(Msg::Shell(CommandRef::new("fontView.show")));
     app.sent.push(Msg::Shell(CommandRef::with_params("fontView.setSelection", json!({"glyphs": ["A"]}))));
     app.drain();
-    assert_eq!(picked(&app, import(json!({"files": ["/x/K-logo.svg"]}))).params, json!({"files": ["/x/K-logo.svg"], "layer": layer}));
+    assert_eq!(picked(&app, import(json!({"files": ["/x/K-logo.svg"]}))), window(json!(["/x/K-logo.svg"])));
 }
 
 /// Files chosen for Add Image… go on the edited glyph when it is one, and by their names when there are several; in Font

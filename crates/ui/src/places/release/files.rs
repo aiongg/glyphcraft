@@ -2,12 +2,15 @@
 //!
 //! | Module | Holds |
 //! |---|---|
-//! | [`page`] | the middle: the files, what stops them, how far an export is and what came of it |
-//! | [`pane`] | the panel Export at the right: formats, styles, options, the buttons |
+//! | [`breaks`] | the glyphs that break in calculated styles, which stop nothing |
+//! | [`page`] | the middle: the files, how far an export is and what came of it |
+//! | [`pane`] | the panel Export at the right: what stops it, formats, styles, options, the buttons |
+//! | [`stops`] | what the engine refuses, by its causes |
 //!
 //! The list of files and what stops them come from the engine's plan and check, worked out again when the font, the
-//! formats or the folder change. Writing runs `font.compile` once per kind of file; each run writes all its files or
-//! none.
+//! formats, the checks of the styles or the folder change. Those checks count for the export only: the copy of the font
+//! that is written has them as its switches, and the font keeps its own. Writing runs `font.compile` once per kind of
+//! file; each run writes all its files or none.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -29,10 +32,13 @@ use crate::places::shared::doc::Doc;
 use crate::places::tokens::{Look, size};
 use crate::places::weights::family;
 
+mod breaks;
 mod page;
 mod pane;
+mod stops;
 
-pub use pane::show_errors;
+pub use pane::show_checks;
+use stops::{Blocker, Why};
 
 craft::ui::words! {
     /// The words of Export.
@@ -43,10 +49,28 @@ craft::ui::words! {
         settings: "glyphcraftReleaseFiles.settings" = "All Settings…";
         remove: "glyphcraftReleaseFiles.remove" = "Remove Test Fonts";
         compare: "glyphcraftReleaseFiles.compare" = "Compare Versions…";
-        errors: template "glyphcraftReleaseFiles.errors" = "Errors: {n}";
-        no_errors: "glyphcraftReleaseFiles.noErrors" = "No errors";
+        /// The head over what keeps files from being written, and its rows.
+        stops: "glyphcraftReleaseFiles.stops" = "Stops the Export";
+        masters: template "glyphcraftReleaseFiles.masters" = "Masters don't match: {masters}";
+        /// Where the engine names no master.
+        masters_bare: "glyphcraftReleaseFiles.mastersBare" = "Masters don't match";
+        no_folder: "glyphcraftReleaseFiles.noFolder" = "No folder";
+        /// Leads to the cause.
+        show_cause: "glyphcraftReleaseFiles.showCause" = "Show";
+        /// The head over glyphs that break in calculated styles, and its rows.
+        warnings: "glyphcraftReleaseFiles.warnings" = "Warnings";
+        breaks: template "glyphcraftReleaseFiles.breaks" = "{glyph} breaks in {styles}: {master}";
+        /// Where the engine names no master.
+        breaks_bare: template "glyphcraftReleaseFiles.breaksBare" = "{glyph} breaks in {styles}";
+        fix_start: "glyphcraftReleaseFiles.fixStart" = "Fix Start Node";
+        fix_direction: "glyphcraftReleaseFiles.fixDirection" = "Fix Direction";
+        fix_order: "glyphcraftReleaseFiles.fixOrder" = "Fix Order";
+        /// What the checks find beside that.
+        others: template "glyphcraftReleaseFiles.others" = "{n} other findings, none stops the export";
+        other_one: "glyphcraftReleaseFiles.otherOne" = "1 other finding, it doesn't stop the export";
+        no_others: "glyphcraftReleaseFiles.noOthers" = "No other findings";
         not_checked: "glyphcraftReleaseFiles.notChecked" = "Not checked";
-        show_errors: "glyphcraftReleaseFiles.showErrors" = "Show Errors";
+        show_checks: "glyphcraftReleaseFiles.showChecks" = "Show Checks";
         formats: "glyphcraftReleaseFiles.formats" = "Formats";
         otf: "glyphcraftReleaseFiles.otf" = "OpenType (OTF)";
         ttf: "glyphcraftReleaseFiles.ttf" = "TrueType (TTF)";
@@ -56,7 +80,11 @@ craft::ui::words! {
         web_variable: "glyphcraftReleaseFiles.webVariable" = "Variable (WOFF2)";
         variable_settings: "glyphcraftReleaseFiles.variableSettings" = "Variable Font Settings";
         styles: "glyphcraftReleaseFiles.styles" = "Styles";
-        /// The check that says whether a style becomes a file, in Font Info and in the panel Styles.
+        /// Has the checks of the styles be the switches of the font again.
+        all: "glyphcraftReleaseFiles.all" = "All";
+        /// At a style that the font's own switch leaves out.
+        off: "glyphcraftReleaseFiles.off" = "Export is off in Masters";
+        /// The font's own switch, which says whether a style becomes a file.
         exports: template "glyphcraftReleaseFiles.exports" = "Becomes a file: {style}";
         options: "glyphcraftReleaseFiles.options" = "Options";
         overlaps: "glyphcraftReleaseFiles.overlaps" = "Remove overlaps";
@@ -68,6 +96,8 @@ craft::ui::words! {
         install: "glyphcraftReleaseFiles.install" = "Install Test Font";
         export: template "glyphcraftReleaseFiles.export" = "Export {n} Files";
         export_one: "glyphcraftReleaseFiles.exportOne" = "Export 1 File";
+        /// Where something stops the others.
+        export_some: template "glyphcraftReleaseFiles.exportSome" = "Export {n} of {all} Files";
         /// While there is nothing to export.
         export_none: "glyphcraftReleaseFiles.exportNone" = "Export Files";
         /// Where no folder can be written to: the button opens the dialog.
@@ -80,12 +110,14 @@ craft::ui::words! {
         no_files: "glyphcraftReleaseFiles.noFiles" = "No files";
         more: template "glyphcraftReleaseFiles.more" = "+{n}";
         left_out: template "glyphcraftReleaseFiles.leftOut" = "Not exported: {styles}";
-        problems: "glyphcraftReleaseFiles.problems" = "Problems";
-        blend: "glyphcraftReleaseFiles.blend" = "Incompatible masters";
-        /// Why a file is not written, in place of its size.
-        unmatched: template "glyphcraftReleaseFiles.unmatched" = "Incompatible masters: {glyphs}";
-        /// A glyph and what keeps it from blending.
-        why: template "glyphcraftReleaseFiles.why" = "{letter}: {why}";
+        /// Why a file is not written, in place of its size and at its style: with the glyphs of each master.
+        cant: template "glyphcraftReleaseFiles.cant" = "Unavailable: {what}";
+        unmatched: template "glyphcraftReleaseFiles.unmatched" = "{glyphs} don't match in {masters}";
+        /// For one glyph.
+        unmatched_one: template "glyphcraftReleaseFiles.unmatchedOne" = "{glyphs} doesn't match in {masters}";
+        /// Where the engine names no master.
+        unmatched_bare: template "glyphcraftReleaseFiles.unmatchedBare" = "{glyphs} don't match";
+        unmatched_one_bare: template "glyphcraftReleaseFiles.unmatchedOneBare" = "{glyphs} doesn't match";
         /// Asked before files are written: glyphs without a drawing, which show as blanks where people type them.
         empty: template "glyphcraftReleaseFiles.empty" = "Empty glyphs: {n}";
         /// Those of them that hand-written feature code names, so that the files need them.
@@ -220,36 +252,6 @@ fn steps(formats: Formats, vary: bool) -> Vec<Step> {
     out
 }
 
-/// Something that stops files from being written.
-#[derive(Clone, Debug, Default, PartialEq)]
-struct Blocker {
-    /// The letter whose drawings do not match.
-    letter: Option<Arc<str>>,
-    message: String,
-    /// The styles it was found in; none where the engine names none.
-    styles: Vec<String>,
-    /// It stops the file of all weights; else the files of single styles.
-    whole: bool,
-}
-
-/// Why a file is not written.
-#[derive(Clone, Debug, PartialEq)]
-enum Why {
-    /// The drawings of these letters do not match.
-    Letters(Vec<Arc<str>>),
-    Text(String),
-}
-
-impl Why {
-    /// It in words.
-    fn says(&self, doc: &Doc, words: &FilesWords) -> String {
-        match self {
-            Why::Letters(letters) => words.unmatched.fill(&[("glyphs", listed(doc, letters, words).as_str())]),
-            Why::Text(text) => text.clone(),
-        }
-    }
-}
-
 /// The first of `letters` as one line, and how many more there are.
 fn listed(doc: &Doc, letters: &[Arc<str>], words: &FilesWords) -> String {
     let mut out: Vec<String> = letters.iter().take(NAMED).map(|name| doc.show(name)).collect();
@@ -275,6 +277,36 @@ fn label(index: usize, style: &Instance) -> String {
     if style.name.is_empty() { format!("#{index}") } else { style.name.clone() }
 }
 
+/// The styles that become files of their own, with their places among the font's instances.
+fn statics(font: &Font) -> impl Iterator<Item = (usize, &Instance)> {
+    font.instances.iter().enumerate().filter(|(_, style)| style.kind.is_none())
+}
+
+/// What the check of the style at `index` is kept under while the font is open: its id, else its name and which of that name
+/// it is.
+fn key_of(font: &Font, index: usize) -> Option<String> {
+    let style = font.instances.get(index)?;
+    Some(style.id.clone().unwrap_or_else(|| {
+        let before = font.instances.iter().take(index).filter(|other| other.id.is_none() && other.name == style.name).count();
+        format!("{before} {}", style.name)
+    }))
+}
+
+/// Has the font of `session`, which is a copy, make files of `styles` and of no other style.
+fn choose(session: &mut Session, styles: &[usize]) -> Result<(), String> {
+    let font = session.font().map_err(|e| e.to_string())?;
+    if statics(font).all(|(index, style)| style.exports == styles.contains(&index)) {
+        return Ok(());
+    }
+    let chosen = session.edit("the styles of this export", |font| {
+        for (index, style) in Arc::make_mut(&mut font.instances).iter_mut().enumerate().filter(|(_, style)| style.kind.is_none()) {
+            style.exports = styles.contains(&index);
+        }
+        Ok(())
+    });
+    chosen.map_err(|e| e.to_string())
+}
+
 /// What would be written.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Plan {
@@ -283,6 +315,12 @@ struct Plan {
     /// The runs that can write something.
     steps: Vec<Step>,
     blockers: Vec<Blocker>,
+    /// The styles, by their places, that something besides their letters stops: a run with one of them writes nothing.
+    halted: Vec<usize>,
+    /// The masters that keep the letters among the blockers from matching, by id.
+    at_fault: BTreeMap<Arc<str>, Vec<String>>,
+    /// The other letters that break in styles which are made.
+    breaks: Vec<breaks::Break>,
     /// The letters among them that match once their shapes and first points stand in one order.
     matchable: BTreeSet<Arc<str>>,
     /// How many of the files are in the folder already.
@@ -319,9 +357,7 @@ impl Plan {
         }
         let message = |b: &&Blocker| b.letter.is_none();
         let found = kind().filter(here).find(message).map(|b| b.message.clone());
-        // A fault of one style stops the files of all styles.
-        let found = found.or((!said.is_empty()).then_some(said)).or_else(|| kind().find(message).map(|b| b.message.clone()));
-        Why::Text(found.unwrap_or_default())
+        Why::Text(found.unwrap_or(said))
     }
 
     /// The empty letters that the files can do without.
@@ -339,21 +375,6 @@ impl Plan {
         }
         out
     }
-
-    /// What else stops it, each once.
-    fn messages(&self) -> Vec<&str> {
-        let mut out: Vec<&str> = Vec::new();
-        for blocker in self.blockers.iter().filter(|b| b.letter.is_none()) {
-            if !out.contains(&blocker.message.as_str()) {
-                out.push(&blocker.message);
-            }
-        }
-        out
-    }
-
-    fn count(&self) -> usize {
-        self.letters().len() + self.messages().len()
-    }
 }
 
 fn texts(of: &Value, key: &str) -> Vec<String> {
@@ -368,30 +389,23 @@ fn text(of: &Value, key: &str) -> String {
     of.get(key).and_then(Value::as_str).unwrap_or_default().to_string()
 }
 
-/// What `asked` would write into `folder`, and what stops it.
-fn plan(session: &mut Session, desk: &Desk, asked: Vec<Step>, folder: Option<PathBuf>) -> Plan {
+/// What `asked` would write of `styles` into `folder`, and what stops it. `session` holds a copy of the font.
+fn plan(session: &mut Session, desk: &Desk, mut asked: Vec<Step>, styles: &[usize], folder: Option<PathBuf>) -> Plan {
     let mut out = Plan::default();
+    if let Err(message) = choose(session, styles) {
+        out.blockers.push(Blocker { message, ..Blocker::default() });
+        return out;
+    }
+    // A font without styles makes files of its first master; one whose styles are all left out makes none.
+    if styles.is_empty() && session.font().is_ok_and(|font| statics(font).next().is_some()) {
+        asked.retain(Step::whole);
+    }
     for whole in [false, true] {
         if !asked.iter().any(|s| s.whole() == whole) {
             continue;
         }
         match desk.run(session, "file.exportCheck", &json!({ "tab": if whole { "variable" } else { "otf" } })) {
-            Ok(reply) => {
-                for error in list(&reply, "errors") {
-                    match error.get("kind").and_then(Value::as_str) {
-                        // The compiler writes a valid name in its place and says so.
-                        Some("glyphName") => {}
-                        Some("incompatible") => {
-                            let letter = error.get("glyph").and_then(Value::as_str).map(Arc::from);
-                            out.blockers.push(Blocker { letter, message: text(error, "message"), styles: texts(error, "instances"), whole });
-                        }
-                        _ => {
-                            let (message, styles) = (text(error, "message"), texts(error, "instances"));
-                            out.blockers.push(Blocker { letter: None, message, styles, whole });
-                        }
-                    }
-                }
-            }
+            Ok(reply) => out.blockers.extend(list(&reply, "errors").filter_map(|error| Blocker::read(error, whole))),
             Err(message) => out.blockers.push(Blocker { message, whole, ..Blocker::default() }),
         }
     }
@@ -401,11 +415,20 @@ fn plan(session: &mut Session, desk: &Desk, asked: Vec<Step>, folder: Option<Pat
         // Without an answer no repair is offered.
         let reply = desk.run(session, "interpolation.checkCompatibility", &json!({ "glyphs": names, "enforceAll": true })).unwrap_or_default();
         out.matchable = texts(&reply, "matchable").into_iter().map(Arc::from).collect();
+        let glyph = |name: &Arc<str>| session.font().ok().and_then(|font| font.glyph(name)).map(|glyph| stops::at_fault(glyph, &reply));
+        out.at_fault = letters.iter().map(|name| (Arc::clone(name), glyph(name).unwrap_or_default())).collect();
+    }
+    out.breaks = breaks::find(session, desk, styles, asked.iter().any(Step::whole));
+    out.breaks.retain(|found| !out.at_fault.contains_key(&found.glyph));
+    if let Ok(font) = session.font() {
+        let halted = |(index, style): &(usize, &Instance)| styles.contains(index) && out.blockers.iter().any(|b| b.halts(&label(*index, style)));
+        out.halted = statics(font).filter(halted).map(|(index, _)| index).collect();
     }
     for step in asked {
         // Letters that do not match cost the styles between the drawings, and the file of all weights.
         let whole = step.whole();
-        let stopped = out.blockers.iter().any(|b| b.whole == whole && (whole || b.letter.is_none()));
+        let stopped = |out: &Plan, style: &str| out.blockers.iter().any(|b| if whole { b.whole } else { b.halts(style) });
+        let mut writes = false;
         let more = if whole { json!({ "sections": ["outputs"] }) } else { json!({ "sections": ["outputs"], "strict": false }) };
         match desk.run(session, "font.compilePlan", &step.params(more)) {
             Ok(reply) => {
@@ -413,7 +436,8 @@ fn plan(session: &mut Session, desk: &Desk, asked: Vec<Step>, folder: Option<Pat
                 let names = |of: &Value| -> Vec<String> { list(of, "files").map(|f| text(f, "name")).filter(|name| !name.is_empty()).collect() };
                 for output in list(&reply, "outputs") {
                     let style = style(output);
-                    let why = stopped.then(|| out.why(&style, whole, String::new()));
+                    let why = stopped(&out, &style).then(|| out.why(&style, whole, String::new()));
+                    writes |= why.is_none();
                     out.files.extend(names(output).into_iter().map(|name| Asked { name, style: style.clone(), why: why.clone() }));
                 }
                 for left in list(&reply, "skipped") {
@@ -426,7 +450,7 @@ fn plan(session: &mut Session, desk: &Desk, asked: Vec<Step>, folder: Option<Pat
                     }
                     out.files.extend(names.into_iter().map(|name| Asked { name, style: style.clone(), why: why.clone() }));
                 }
-                if !stopped && list(&reply, "outputs").next().is_some() {
+                if writes {
                     out.steps.push(step);
                 }
             }
@@ -568,19 +592,29 @@ fn list_scripts(session: &mut Session) {
     }
 }
 
-/// What is written, where, how, and without which glyphs.
+/// What is written, of which styles, where, how, and without which glyphs.
 struct Order {
     steps: Vec<Step>,
+    /// The styles that were asked for, and those of them that stay out because something stops them, by their places.
+    styles: Vec<usize>,
+    halted: Vec<usize>,
     folder: String,
     options: Options,
     without: Vec<Arc<str>>,
+    /// The letters that break and have a row that says so.
+    breaking: Vec<Arc<str>>,
 }
 
 /// Carries out `order`: `session` is a copy, so the font keeps the glyphs that are left out. A run that fails or is stopped
 /// writes nothing; the ones before it stay.
 fn write(session: &mut Session, desk: &Desk, order: &Order) -> Outcome {
-    let Order { steps, folder, options, without } = order;
+    let Order { steps, styles, halted, folder, options, without, breaking } = order;
     let mut out = Outcome::default();
+    if steps.iter().any(|step| !step.whole())
+        && let Ok(font) = session.font()
+    {
+        out.left_out = statics(font).filter(|(index, _)| halted.contains(index)).map(|(index, style)| label(index, style)).collect();
+    }
     if !without.is_empty() {
         let names: Vec<&str> = without.iter().map(|name| &**name).collect();
         if let Err(why) = session.execute("glyph.setExport", &json!({ "glyphs": names, "export": false })) {
@@ -596,18 +630,30 @@ fn write(session: &mut Session, desk: &Desk, order: &Order) -> Outcome {
         if !step.whole() {
             more.insert("strict".into(), json!(false));
         }
-        let reply = desk.run(session, "font.compile", &step.params(Value::Object(more)));
+        // One style with a fault would keep the run from writing the others.
+        let made = if step.whole() { styles.clone() } else { without_these(styles, halted) };
+        let reply = choose(session, &made).and_then(|()| desk.run(session, "font.compile", &step.params(Value::Object(more))));
         out.take(reply, desk);
         if out.stopped {
             break;
         }
     }
+    out.warnings.retain(|warning| !breaks::told(warning, breaking));
     out
 }
 
-/// Installs the styles among the fonts of this computer, for a test.
-fn install(session: &mut Session, desk: &Desk, options: Options) -> Outcome {
+/// `styles` without those in `out`.
+fn without_these(styles: &[usize], out: &[usize]) -> Vec<usize> {
+    styles.iter().filter(|index| !out.contains(index)).copied().collect()
+}
+
+/// Installs `styles` among the fonts of this computer, for a test. `session` holds a copy of the font.
+fn install(session: &mut Session, desk: &Desk, options: Options, styles: &[usize]) -> Outcome {
     let mut out = Outcome::default();
+    if let Err(why) = choose(session, styles) {
+        out.errors.push(why);
+        return out;
+    }
     list_scripts(session);
     desk.begin(0, 1);
     let mut params = Map::new();
@@ -630,6 +676,8 @@ struct Question {
     doc: (u64, u64),
     formats: Formats,
     vary: bool,
+    /// The styles that are checked, by their places among the font's instances.
+    styles: Vec<usize>,
     folder: Option<PathBuf>,
 }
 
@@ -667,6 +715,9 @@ pub struct Files {
     folders: BTreeMap<String, String>,
     /// The font's own file.
     file: Option<String>,
+    /// The checks of the styles that somebody changed, of each open font by its id. They are nobody's but this export's: the
+    /// font does not know of them.
+    picks: BTreeMap<u64, BTreeMap<String, bool>>,
     plan: Checked<Question, Plan>,
     running: Option<Writing>,
     last: Option<Last>,
@@ -678,9 +729,6 @@ pub struct Files {
     asks: Option<(u64, u64)>,
     /// What was decided: to leave them out, or not. It holds for that revision.
     decided: Option<((u64, u64), bool)>,
-    /// The letters that match only once somebody draws, with what is wrong, for one state of the font and the letters
-    /// that were looked at.
-    by_hand: Option<ByHand>,
     /// How many test fonts were taken away just now.
     removed: Option<usize>,
     /// The places of the styles on the axes, for the glyph at each file.
@@ -691,13 +739,6 @@ pub struct Files {
 
 /// Files to write, for whoever asked for them.
 struct Due(Scope);
-
-/// What is wrong with the letters that somebody has to draw.
-struct ByHand {
-    font: Arc<Font>,
-    of: Vec<Arc<str>>,
-    told: Vec<(Arc<str>, String)>,
-}
 
 /// The font and its revision.
 fn version(cx: &PlaceCx<'_>) -> (u64, u64) {
@@ -716,8 +757,10 @@ fn varies(cx: &PlaceCx<'_>) -> bool {
 }
 
 impl Files {
-    /// Another font came.
+    /// Another font came. The checks of the styles stay until their font is closed.
     pub fn enter(&mut self, cx: &mut PlaceCx<'_>) {
+        let open: Vec<u64> = cx.old_window().session.documents().iter().map(|doc| doc.id).collect();
+        self.picks.retain(|id, _| open.contains(id));
         self.plan = Checked::default();
         (self.last, self.tested) = (None, None);
         self.due = None;
@@ -821,7 +864,23 @@ impl Files {
     }
 
     fn question(&self, cx: &PlaceCx<'_>) -> Question {
-        Question { doc: version(cx), formats: self.formats, vary: varies(cx), folder: self.folder.clone() }
+        let styles = self.chosen(&cx.view.doc);
+        Question { doc: version(cx), formats: self.formats, vary: varies(cx), styles, folder: self.folder.clone() }
+    }
+
+    /// The styles this export makes, by their places among the font's instances: as somebody checked them here, else as the
+    /// font's own switches say.
+    fn chosen(&self, doc: &Doc) -> Vec<usize> {
+        let picks = self.picks.get(&doc.id);
+        let pick = |index: usize| picks.and_then(|picks| picks.get(&key_of(&doc.font, index)?)).copied();
+        statics(&doc.font).filter(|(index, style)| pick(*index).unwrap_or(style.exports)).map(|(index, _)| index).collect()
+    }
+
+    /// Checks the style at `index` for this export, or takes its check away.
+    fn check(&mut self, doc: &Doc, index: usize, on: bool) {
+        if let Some(key) = key_of(&doc.font, index) {
+            self.picks.entry(doc.id).or_default().insert(key, on);
+        }
     }
 
     fn pick(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>, then_write: bool) {
@@ -863,20 +922,22 @@ impl Files {
             return;
         }
         let without = if decided == Some(true) { plan.spare() } else { Vec::new() };
-        let steps = plan.steps.clone();
+        let (steps, halted, breaking) = (plan.steps.clone(), plan.halted.clone(), plan.breaking());
+        let order = Order { steps, styles: question.styles, halted, folder: String::new(), options: self.options, without, breaking };
         match self.folder.clone() {
-            Some(folder) => self.start(cx, steps, &folder, without),
+            Some(folder) => self.start(cx, order, &folder),
             None => self.pick(ui, cx, true),
         }
     }
 
-    fn start(&mut self, cx: &mut PlaceCx<'_>, steps: Vec<Step>, folder: &Path, without: Vec<Arc<str>>) {
+    /// Carries out `order` in `folder`.
+    fn start(&mut self, cx: &mut PlaceCx<'_>, order: Order, folder: &Path) {
         let Some(folder) = folder.to_str().map(str::to_string) else {
             cx.say(folder.to_string_lossy());
             return;
         };
         let of = version(cx);
-        let order = Order { steps, folder, options: self.options, without };
+        let order = Order { folder, ..order };
         let running = Running::start(cx, "release files", move |session, desk| write(session, desk, &order));
         // The next files ask again.
         self.decided = None;
@@ -888,14 +949,11 @@ impl Files {
         if !FOLDERS || self.running.is_some() {
             return;
         }
-        let (of, options) = (version(cx), self.options);
-        let running = Running::start(cx, "release test", move |session, desk| install(session, desk, options));
+        let (of, options, question) = (version(cx), self.options, self.question(cx));
+        let halted = self.plan.known().filter(|(of, _)| of.anywhere() == question.anywhere()).map(|(_, plan)| plan.halted.as_slice());
+        let styles = without_these(&question.styles, halted.unwrap_or_default());
+        let running = Running::start(cx, "release test", move |session, desk| install(session, desk, options, &styles));
         self.running = running.map(|running| Writing { running, of, test: true });
-    }
-
-    /// How many things stop files from being written, as far as it is known.
-    pub fn stopped_by(&self) -> usize {
-        self.plan.last().map_or(0, Plan::count)
     }
 
     /// The reply to a command the page asked for.
@@ -931,8 +989,8 @@ impl Files {
     }
 }
 
-/// The check that says whether the style `index`, by its place among the font's instances, becomes a file. A press
-/// changes it. The panel Styles and Font Info show the same one.
+/// The font's own switch that says whether the style `index`, by its place among the font's instances, becomes a file. A
+/// press changes it in the font.
 pub fn exports_check(ui: &mut Ui, cx: &mut PlaceCx<'_>, index: usize) -> egui::Response {
     let words = Env::of(ui).words::<FilesWords>();
     let look = Look::of(ui);
@@ -1053,7 +1111,54 @@ mod tests {
         assert_eq!((plan.stops("Light"), plan.stops("Book"), plan.stops("")), (Some(&light), None, None));
         assert_eq!(plan.written().count(), 1);
         plan.blockers.push(Blocker { message: "two glyphs have one name".into(), styles: vec!["Bold".into()], ..Blocker::default() });
-        assert_eq!(plan.why("Book", false, String::new()), Why::Text("two glyphs have one name".into()));
+        assert_eq!(plan.why("Bold", false, String::new()), Why::Letters(vec!["o".into()]));
+        // A fault of one style stops that style alone, and one that names no style all of them.
+        let halts = |plan: &Plan, style: &str| plan.blockers.iter().any(|blocker| blocker.halts(style));
+        assert!(halts(&plan, "Bold") && !halts(&plan, "Book"));
+        plan.blockers.push(Blocker { message: "no memory".into(), ..Blocker::default() });
+        assert!(halts(&plan, "Book"));
+    }
+
+    /// The checks hold for the copy that is written, and find their styles again after another one was put before them.
+    #[test]
+    fn the_checks_of_the_styles_change_the_copy_and_follow_their_styles() {
+        let mut s = Session::with_document();
+        let style = |name: &str, exports: bool| Instance { name: name.into(), exports, ..Instance::default() };
+        s.edit("styles", |font| {
+            font.instances = Arc::new(vec![style("Light", true), style("Bold", false)]);
+            Ok(())
+        })
+        .unwrap();
+        let bold = key_of(s.font().unwrap(), 1);
+        choose(&mut s, &[1]).unwrap();
+        assert_eq!(s.font().unwrap().instances.iter().map(|style| style.exports).collect::<Vec<_>>(), [false, true]);
+        s.edit("one more", |font| {
+            Arc::make_mut(&mut font.instances).insert(0, style("Thin", true));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(key_of(s.font().unwrap(), 2), bold);
+    }
+
+    /// The style with a fault is not in the run of the single styles, which writes the others.
+    #[test]
+    fn a_style_with_a_fault_of_its_own_stays_out_and_the_others_are_written() {
+        let dir = std::env::temp_dir().join(format!("glyphcraft-ui-tests-halted-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut s = Session::with_document();
+        s.edit("styles", |font| {
+            font.family_name = "Harbor".into();
+            font.instances = Arc::new(["Light", "Bold"].map(|name| Instance { name: name.into(), ..Instance::default() }).to_vec());
+            Ok(())
+        })
+        .unwrap();
+        let steps = steps(Formats { computers: true, print: false, whole: false, web: false, web_whole: false }, false);
+        let folder = dir.to_str().unwrap().to_string();
+        let order =
+            Order { steps, styles: vec![0, 1], halted: vec![1], folder, options: Options::default(), without: Vec::new(), breaking: Vec::new() };
+        let out = write(&mut s, &Desk::alone(), &order);
+        assert_eq!((out.files.len(), out.left_out, out.errors), (1, vec!["Bold".to_string()], Vec::new()));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// As they begin, the options ask nothing of the compiler, so the files are those of the font's own settings.
