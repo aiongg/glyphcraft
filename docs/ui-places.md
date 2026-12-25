@@ -118,10 +118,11 @@ one comes back to the window.
 | `read` | making ready what you keep for each font, before anybody asks for it: called whenever the window reads the font while the place shows. Another font may come before you show this one, so give nothing up here |
 | `line`, `lead` | for the place whose lines have places of their own on the axes, which is Edit: the line in use and where it stands, and what the strip, a command or the linked side asks of it (`edit/asked.rs`) |
 | `carry` | taking along what you remember by its place on the axes or by its number in the font. Every place that was made is told of each font that is read, also one that does not show |
+| `another_font` | forgetting what is picked, open or half typed in the font of before: another one came to the front. Every place that was made is told, also one that does not show, after its `settle` |
 | `open` | going to a thing of this place, from `cx.go("edit", json!({"tool": "space", "glyph": "n", "side": "left"}))` |
 | `settle` | forgetting your drag: the window made the change you had open an undo step |
 | `hidden` | stopping what works for you on other threads: the slot shows another place now |
-| `answer` | the reply to a command you gave to `cx.ask` |
+| `answer` | the reply to a command you gave to `cx.ask`, over the font that was in front once the command had run: a new one after `file.new`. Once that font is closed it is a refusal |
 | `save`, `restore` | how this place looks: the page, the tool, sizes, folds. The arrangement of the window and every named workspace keep it |
 | `work`, `take_work` | the work this computer keeps, in named parts: typed texts, marks, recipes, paths. The window keeps it once |
 | `notes`, `noted` | what the place noted about a font by itself, such as the kerning pairs one checked, and what a font took |
@@ -179,6 +180,10 @@ one comes back to the window.
   the whole of `ui`, so give it a room of its own with `kit::part`. It fills one pass after it first shows and needs no
   `uses_old_models`. In the right pane, which scrolls as a whole, it takes the height it has as a window. A dialog opens
   with `cx.fire(command)`. A view model asks `ViewState::panel_shows` whether its panel shows, never the layout.
+- **What is typed stays with its font.** A field of the kit gives its text only while it shows. When a script brings
+  another font to the front during the typing, the window shows the font of before for one more pass, in which the field
+  gives its text to that one (`frame::show`). With a font that is closed the typed text goes. A field that changes its text
+  with every key (`kit::find`, `typed_live`) keeps the text and the keyboard.
 - **A field for a number** is `kit::typed_number`, never `kit::typed`: Up and Down move the number and give it as entered.
   `Typed::stepped` says so: what closes after Enter stays open then, and where presses can be joined into one undo step,
   join them.
