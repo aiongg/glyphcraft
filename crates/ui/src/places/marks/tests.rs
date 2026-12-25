@@ -235,7 +235,7 @@ fn a_cell_is_high_enough_for_the_whole_of_its_mark() {
     let mut t = started();
     let before = rect(&mut t, "acutecomb on n");
     for layer in masters(&t.app.session) {
-        run(&mut t, "anchor.add", json!({"glyph": "n", "layer": layer, "name": "top", "x": 250, "y": 1400}));
+        run(&mut t, "anchor.setPosition", json!({"glyph": "n", "layer": layer, "anchor": "top", "y": 1400}));
     }
     t.frames(4);
     let cell = rect(&mut t, "acutecomb on n");
@@ -281,11 +281,13 @@ fn a_mark_stands_on_its_glyph_at_the_stops_of_a_further_axis() {
         let mut drawn: Vec<egui::Rect> = meshes.filter(|r| cell.contains(r.center())).map(|r| r.shrink(0.5)).collect();
         drawn.sort_by(|a, b| a.top().total_cmp(&b.top()));
         let [mark, base] = drawn[..] else { panic!("{stop}: {drawn:?}") };
-        // The mark is 80 units wide with its anchor in the middle; n begins 50 units from its origin.
-        let units = (mark.center().x - base.left()) * 80.0 / mark.width();
+        // The mark has its anchor in the middle; n begins 50 units from its origin and is 400 wide. The mark, two or three
+        // pixels wide, is no measure.
+        let unit = base.width() / 400.0;
+        let units = (mark.center().x - base.left()) / unit;
         // A small letter is drawn on whole pixels, so that each of the two can be off by almost one. Half of the way between
         // the two places tells them apart.
-        let near = 2.0 * 80.0 / mark.width();
+        let near = 2.0 / unit;
         assert!((units - (x - 50.0)).abs() < near && near < 100.0, "{stop}: {units}, {near}");
     }
 }

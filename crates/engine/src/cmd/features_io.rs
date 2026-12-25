@@ -684,8 +684,7 @@ fn missing_glyphs(s: &Session, new: &Features) -> Result<std::result::Result<Vec
     };
     let mut out: Vec<MissingGlyph> = Vec::new();
     let mut at: HashMap<String, usize> = HashMap::new();
-    // One the font has and does not export is there.
-    for one in found.into_iter().filter(|one| !one.not_exported) {
+    for one in found {
         let place = *at.entry(one.name.clone()).or_insert(out.len());
         if place == out.len() {
             out.push(MissingGlyph { name: one.name, entries: Vec::new() });
@@ -1139,9 +1138,9 @@ enum RuleSide {
     Class(String),
 }
 
-/// Why a pair is left out of the kern feature.
+/// How many pairs are left out of the kern feature, by reason.
 #[derive(Default)]
-struct LeftOut {
+struct LeftOutPairs {
     missing: usize,
     unspellable: usize,
     empty_groups: usize,
@@ -1156,7 +1155,7 @@ fn kern_feature_text(font: &Font, master: &str) -> (String, usize, usize, Vec<St
         GroupSide::ALL.into_iter().map(|side| (side, group_list(font, side).into_iter().collect())).collect();
     let mut classes: Vec<String> = Vec::new();
     let mut defined: HashSet<String> = HashSet::new();
-    let mut left_out = LeftOut::default();
+    let mut left_out = LeftOutPairs::default();
     let (mut horizontal, mut vertical): (Vec<String>, Vec<String>) = Default::default();
     let mut rules = 0usize;
     for direction in Direction::ALL {
