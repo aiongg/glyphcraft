@@ -283,7 +283,7 @@ impl View {
         let Some(index) = &self.doc.kerning else { return 0.0 };
         let Some(reads) = self.doc.order.reads(left, right) else { return 0.0 };
         let of = |master: &str| index.lookup(reads.direction, master, reads.first, reads.second).ok().flatten().map_or(0.0, |a| a.value);
-        weight.blend.iter().map(|(master, part)| of(master) * part).sum()
+        weight.blended(of)
     }
 
     /// Font units per em, at least 1.

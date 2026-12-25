@@ -1472,9 +1472,11 @@ pub fn item(doc: &Doc, name: &Arc<str>) -> Item {
     Item::Glyph { name: Arc::clone(name), typed: code.filter(|c| doc.letter(*c) == Some(name)) }
 }
 
-/// How many undo steps the font has: where a step of the texts stands among them.
+/// How many undo steps the font has: where a step of the texts stands among them. A change that is open is one of them: it
+/// ends before anything else is done.
 fn depth(cx: &mut PlaceCx<'_>) -> usize {
-    cx.old_window().session.active().map_or(0, |doc| doc.history.undo.len())
+    let app = cx.old_window();
+    app.session.active().map_or(0, |doc| doc.history.undo.len()) + usize::from(app.change_open)
 }
 
 /// What a press did while a field had the keyboard. It waits until every field was drawn once more for what is held, and
@@ -1567,6 +1569,12 @@ impl Edit {
         frame::bodies::kern(&mut self.tools).filter(|kern| kern.large())
     }
 
+    /// The Kerning tool while the Text tool is on: it kerns the pair at the caret.
+    fn at_caret(&mut self) -> Option<(&mut kern::Kern, &Canvas)> {
+        TOOLS.get(self.on).filter(|tool| tool.id == typing::DEF.id)?;
+        Some((frame::bodies::kern(&mut self.tools)?, &self.canvas))
+    }
+
     fn tool_on(&self) -> Option<&dyn Tool> {
         self.tools.get(self.on).map(|tool| &**tool)
     }
@@ -1588,10 +1596,11 @@ impl Edit {
         let Some(at) = TOOLS.iter().position(|tool| tool.buttons.iter().any(|b| b.id == button)) else { return };
         if at != self.on {
             cx.commit();
-            self.tool(|tool, canvas| {
+            // The change may be of a tool that works beside the one that is on, as Kerning does for the caret.
+            for tool in &mut self.tools {
                 tool.settle();
-                tool.leave(canvas, cx);
-            });
+            }
+            self.tool(|tool, canvas| tool.leave(canvas, cx));
             self.pressed = None;
             self.waits.clear();
         }
@@ -1981,6 +1990,9 @@ impl Place for Edit {
             self.canvas.bring_whole();
         }
         self.tool(|tool, canvas| tool.pass(ui, canvas, cx));
+        if let Some((kern, canvas)) = self.at_caret() {
+            kern.caret_pass(ui, canvas, cx);
+        }
         self.canvas.sweep(types, cx);
         if let Some(button) = self.tool_on().and_then(|tool| tool.button()) {
             self.turn_to(button);
@@ -2021,6 +2033,9 @@ impl Place for Edit {
         self.canvas.painted = Some((painter.layer_id(), first.0..painter.add(Shape::Noop).0));
         if !space {
             self.tool(|tool, canvas| tool.over(ui, canvas, cx));
+            if let Some((kern, canvas)) = self.at_caret() {
+                kern.caret_value(ui, canvas);
+            }
             self.lacks.signs(ui, &self.canvas, cx);
         }
         self.lacks.pass(ui, cx);
@@ -2103,6 +2118,10 @@ impl Place for Edit {
         {
             cx.uses_middle(ui.ctx());
             self.tool(|tool, canvas| tool.typed(text.encode_utf8(&mut [0; 4]), canvas, cx));
+            return true;
+        }
+        if self.at_caret().is_some_and(|(kern, canvas)| kern.caret_key(ui, press, canvas, cx)) {
+            cx.uses_middle(ui.ctx());
             return true;
         }
         // Escape lets go of something, and what has Cmd is a command: neither says that one goes on working on the canvas.

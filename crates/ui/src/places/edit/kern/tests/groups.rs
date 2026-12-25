@@ -44,7 +44,7 @@ fn click(t: &mut TestApp, rect: Rect) {
 }
 
 /// The large view of the group of n and h, with its part `part`. Gives the room under its bar.
-fn large(t: &mut TestApp, part: &str) -> Rect {
+pub(super) fn large(t: &mut TestApp, part: &str) -> Rect {
     let edge = edge(t);
     let row = left_of(t, edge, "h")[0];
     click(t, row);

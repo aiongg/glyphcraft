@@ -42,7 +42,7 @@ const FIELD: f32 = 62.0;
 /// keep a pair in four ways.
 const PICKED: usize = 5_000;
 /// How long a pair may take to stand on the canvas after its row was pressed, in seconds.
-const COMING: f64 = 0.5;
+pub(super) const COMING: f64 = 0.5;
 
 /// What a list in an order of the panel's own was made from.
 type MadeFrom = (Rc<Vec<Pair>>, Arc<Font>, usize);
@@ -61,6 +61,8 @@ pub struct List {
     pub(super) held: Option<Pair>,
     /// The pair of a pressed row on its way to the canvas, and since when.
     pub(super) going: Option<(Pair, f64)>,
+    /// The pair that was chosen in the list last. While it is the held one, one goes on from it in the order of the list.
+    pub(super) led: Option<Pair>,
     pub(super) chosen: Chosen<Pair>,
     pub(super) keys: Keys,
     /// The pairs as the panel showed them last.
@@ -309,6 +311,11 @@ impl Kern {
             Hand::Menu(row) => {
                 self.list.keys.take();
                 return match row {
+                    "check" => {
+                        self.check_rows(canvas, cx);
+                        used::picks(ui.ctx(), self.marked(cx));
+                        None
+                    }
                     "copy" => Some(Act::Copy),
                     "paste" => Some(Act::Paste),
                     "delete" => Some(Act::Delete),
@@ -632,7 +639,8 @@ impl Kern {
         let check = Rect::from_min_size(pos2(rect.right() - part::S - side, rect.center().y - side / 2.0), vec2(side, side));
         let field = Rect::from_center_size(pos2(check.left() - part::XS - FIELD / 2.0, rect.center().y), vec2(FIELD, part::field()));
         let letters = Rect::from_min_max(pos2(rect.left() + part::SIDE, rect.top()), pos2(field.left() - part::M, rect.bottom()));
-        draw_pair(ui, view, cx.ink, pair, (letters, LETTERS, false), look.ink);
+        let checked = self.seen.state(view, pair) == State::Seen;
+        draw_pair(ui, view, cx.ink, pair, (letters, LETTERS, false), if checked { look.quiet } else { look.ink });
 
         if types {
             // The field opens for typing once it has the keyboard: its name is that of [`Number`].
@@ -641,13 +649,8 @@ impl Kern {
         }
         let number = Number::new(words.kerning.as_str(), now).range(-LARGEST..=LARGEST).off(off || !kerned);
         let (turn, text) = number.show_text(ui, field);
-        let checked = self.seen.state(view, pair) == State::Seen;
-        if checked || over || chosen {
-            let name = if checked { &words.uncheck } else { &words.check };
-            if IconButton::new(Icon::Checks, name.as_str()).quiet().show(ui, check).clicked() {
-                hands.push(Hand::Check(pair.clone(), !checked));
-            }
-        }
+        let name = if checked { &words.uncheck } else { &words.check };
+        hands.extend(panel::check_in_row(ui, check, name.as_str(), checked).map(|on| Hand::Check(pair.clone(), on)));
         if response.double_clicked() && kerned {
             hands.push(Hand::Open(pair.clone()));
         } else if response.clicked() {
@@ -659,6 +662,8 @@ impl Kern {
         hands.extend(text.map(|text| Hand::Typed(pair.clone(), text)));
         let [left, right] = [Side::Left, Side::Right].map(|side| values::renames(view, pair, side));
         let rows = [
+            MenuRow::new("check", words.check_next.as_str()).key("Enter"),
+            MenuRow::Line,
             MenuRow::new("copy", words.copy_pairs.as_str()).key("Ctrl C"),
             MenuRow::new("paste", words.paste_pairs.as_str()).key("Ctrl V"),
             MenuRow::Line,

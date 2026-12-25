@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use super::super::panel::draw_pair;
 use super::super::values::{self, LARGEST, Pair};
-use super::super::{KernToolWords, fill, locked, show as called};
+use super::super::{KernToolWords, fill, locked, show as called, whole_units};
 use super::{Act, GroupWords, Page};
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{IconButton, MIXED, Number, Turn, follow};
@@ -40,7 +40,7 @@ const NAMED: usize = 40;
 pub(super) struct Entry {
     /// The glyphs it shows by; a group stands there with the one it goes by.
     pub pair: Pair,
-    /// Its value in the drawing nearest to the weight.
+    /// Its value at the weight, as the canvas has it.
     pub value: f64,
     direction: Direction,
     /// As commands spell it, the side read first as `left`.
@@ -157,7 +157,6 @@ pub(super) fn read(view: &View, side: Side, group: &Group) -> Vec<Partner> {
             }
         }
     }
-    let nearest = weight.nearest();
     let place = |name: &Arc<str>| view.doc.order.at.get(name).copied().unwrap_or(usize::MAX);
     let mut out: Vec<Partner> = Vec::with_capacity(found.len());
     for (key, Gathered { pair, entries }) in found {
@@ -167,10 +166,9 @@ pub(super) fn read(view: &View, side: Side, group: &Group) -> Vec<Partner> {
                 if !*stored {
                     *value = index.table(entry.direction, master).ok().and_then(|table| table.value(&first, &second)).unwrap_or(0.0);
                 }
-                if Some(master.as_str()) == nearest {
-                    entry.value = *value;
-                }
             }
+            let of = |master: &str| entry.values.iter().find(|(id, _, _)| id == master).map_or(0.0, |(_, value, _)| *value);
+            entry.value = whole_units(view, weight.blended(of));
             if is_whole {
                 whole = Some(entry);
             } else {
@@ -449,8 +447,7 @@ mod tests {
                 let partners = read(&view, side, &group);
                 let mut entries = partners.iter().flat_map(|partner| partner.whole.iter().chain(&partner.exceptions));
                 let entry = entries.find(|entry| (entry.left.as_str(), entry.right.as_str()) == (left, right)).unwrap();
-                let shown = if view.weight().unwrap().nearest() == Some(light.as_str()) { LIGHT } else { from };
-                assert_eq!(entry.value, shown, "{what}: the number");
+                assert!((entry.value - (LIGHT + from) / 2.0).abs() < 0.51, "{what}: the number is {}", entry.value);
 
                 let command = entry.set(entry.value + BY, "Kern");
                 s.execute(&command.id, &command.params).unwrap();
