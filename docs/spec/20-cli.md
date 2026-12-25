@@ -2056,6 +2056,8 @@ glyphcraft-cli sources merge BASE OTHER (--take ID,... | --take-all) [--parts LI
   format. A change whose place in BASE no longer matches what `diff` saw refuses the whole merge.
   Kerning pairs, and components, metrics keys and hints of other glyphs, that the chosen changes leave
   under the old name of a glyph they rename follow the glyph, except what OTHER has under the old name too.
+  Where the rename itself is not chosen, what the changes bring under the new name goes to the glyph
+  under its name in BASE.
   The merge is two-way: there is no common ancestor. BASE changes only with `--in-place`, OTHER never;
   a designspace is refused where its UFOs would replace theirs.
 - Exit status of `diff`: 1 when the sources differ.
