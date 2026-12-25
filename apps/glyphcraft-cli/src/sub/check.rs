@@ -572,7 +572,7 @@ fn audit(argv: &[String]) -> Outcome {
     let mut o = Output::read(&p)?;
     let mut s = Session::new();
     if let Some(dir) = p.value("settings-dir").filter(|v| !v.is_empty()) {
-        load_setup(&mut s, Path::new(dir))?;
+        load_setup(&mut s, Path::new(dir), p.switch("quiet-mode"))?;
     }
     if p.switch("profiles") {
         return io::out_json(&exec(&mut s, "audit.profile.list", &json!({}))?);
@@ -700,12 +700,13 @@ fn audit(argv: &[String]) -> Outcome {
 
 /// Loads the check modules and audit profiles of `--settings-dir`. A folder that is not there is refused, so that
 /// a mistyped name does not pass as a run without them.
-fn load_setup(s: &mut Session, dir: &Path) -> Outcome {
+fn load_setup(s: &mut Session, dir: &Path, quiet: bool) -> Outcome {
     if !dir.is_dir() {
         return Err(Failure::Input(format!("--settings-dir: {} is not a folder", dir.display())));
     }
-    for problem in load_check_setup(s, dir) {
-        io::warn(&format!("settings: {problem}"));
+    let problems = load_check_setup(s, dir);
+    if !quiet {
+        problems.iter().for_each(|problem| io::warn(&format!("settings: {problem}")));
     }
     Ok(())
 }
@@ -882,6 +883,7 @@ fn outlines_of(s: &mut Session, p: &args::Parsed, input: &str, mut call: Map<Str
                 }
                 kept = Some(cache);
             }
+            Err(_) if quiet => {}
             Err(why) => io::warn(&format!("{input}: {why}; every glyph is examined and no hashes are kept")),
         }
     }
@@ -904,6 +906,7 @@ fn outlines_of(s: &mut Session, p: &args::Parsed, input: &str, mut call: Map<Str
         let home = if fix { output.unwrap_or(input) } else { input };
         if check_cache::is_ufo(home)
             && let Err(e) = cache.write(Path::new(home))
+            && !quiet
         {
             io::warn(&format!("{home}: the glyph hashes were not kept: {}", e.message()));
         }

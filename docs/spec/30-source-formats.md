@@ -281,7 +281,7 @@ A package can have a `fontinfo.plist` of version 2 beside glyph files of version
 stopped halfway. It opens with a warning that names the glyphs whose shapes are not shown (`package.rs`). Versions 3 and 4
 mixed are not recognized: both keep shapes under the same key.
 
-`compile`, `convert`, `autohint`, `stems`, `run` and `check --fix` of the command line give the warnings of opening a source,
+`compile`, `convert`, `autohint` without `--reference`, `stems`, `run` and `check --fix` of the command line give the warnings of opening a source,
 among them a name that is replaced: on standard error, and in `warnings` of the JSON that `convert` and `compile --json`
 print. `compile --warnings none` leaves them out.
 
