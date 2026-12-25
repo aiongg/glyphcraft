@@ -833,10 +833,14 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
         return;
     };
     app.view.kerning.batch_open = Some(dialog.kind);
-    match dialog.request.take() {
-        Some(Ask::Preview) => dialog.preview(app),
-        Some(Ask::Apply) => dialog.apply(app),
-        None => {}
+    let Some(request) = dialog.request.take() else { return };
+    if let Err(error) = super::fonts::act(app) {
+        dialog.note = error;
+        return;
+    }
+    match request {
+        Ask::Preview => dialog.preview(app),
+        Ask::Apply => dialog.apply(app),
     }
 }
 

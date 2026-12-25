@@ -330,6 +330,8 @@ pub struct GlyphCraftApp {
     pub closing: close::ClosePrompt,
     /// The hinting dialogs' state (`dialogs::tt`).
     pub tt: crate::dialogs::tt::TtState,
+    /// The fonts of the open dialogs that stay with theirs.
+    pub(crate) dialog_fonts: crate::dialogs::fonts::Fonts,
     /// The open form dialog (`dialogs::form`).
     pub dialogs: crate::dialogs::form::DialogState,
     /// The open canvas and glyph context menus.
@@ -465,6 +467,7 @@ impl GlyphCraftApp {
             status: String::new(),
             closing: close::ClosePrompt::default(),
             tt: Default::default(),
+            dialog_fonts: Default::default(),
             dialogs: crate::dialogs::form::DialogState::default(),
             context_menus: context_menu::ContextMenus::default(),
             clipboard: clipboard::Clipboard::default(),

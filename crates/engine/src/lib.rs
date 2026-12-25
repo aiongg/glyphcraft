@@ -1337,6 +1337,17 @@ impl Session {
         &mut self.docs
     }
 
+    /// Makes the open document `id` the active one, for a host that lets a part of its window read that one while another
+    /// is in front, and returns the id of the one that was active. It is no `document.activate`: nothing is journaled or
+    /// logged, so the host puts the other one back before a command runs. `None`, changing nothing, when `id` is not open
+    /// or no document is active.
+    pub fn lend(&mut self, id: u64) -> Option<u64> {
+        let at = self.position_of(id)?;
+        let was = self.active().map(|doc| doc.id)?;
+        self.active = Some(at);
+        Some(was)
+    }
+
     pub(crate) fn set_active(&mut self, i: usize) -> Result<()> {
         if i >= self.docs.len() {
             return Err(EngineError::NoDocument);

@@ -437,6 +437,17 @@ pub(crate) fn follow_document(app: &mut GlyphCraftApp) -> bool {
     true
 }
 
+/// The glyphs selected in Font View of the session's active document, also while the window shows another one
+/// (`dialogs::fonts`).
+pub(crate) fn selected(app: &GlyphCraftApp) -> &[String] {
+    let tabs = &app.view.tabs;
+    let active = app.session.active().map(|doc| doc.id);
+    if tabs.document == active {
+        return &app.view.font_view.selected;
+    }
+    active.and_then(|id| tabs.others.get(&id)).map_or(&[], |kept| &kept.selected)
+}
+
 /// Takes the edit-view fields out of the view state, leaving fresh ones.
 fn take_live(app: &mut GlyphCraftApp) -> TabState {
     let view = &mut app.view;

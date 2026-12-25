@@ -232,6 +232,10 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
         app.sent.push(Msg::Shell(CommandRef::with_params(ID, json!({ "close": true }))));
         app.tt.preview_address.open = false;
     }
+    if !app.tt.preview_address.open && app.tt.preview_address.address.is_some() {
+        // Its font was closed: no server runs without the dialog that stops it.
+        close(app);
+    }
     let st = &app.tt.preview_address;
     match host.get_mut::<PreviewAddressDialog>() {
         Some(dialog) => {
