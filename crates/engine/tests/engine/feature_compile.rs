@@ -450,6 +450,32 @@ fn a_reused_compile_follows_includes_outside_the_folder_and_caps_what_it_reads()
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// What a linked file includes is looked for beside the link, where the compiler reads it, and not beside the file the
+/// link leads to: a change there is found.
+#[cfg(unix)]
+#[test]
+fn a_change_beside_a_linked_include_is_compiled() {
+    let root = std::env::temp_dir().join(format!("glyphcraft-feature-beside-link-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let dir = root.join("source");
+    std::fs::create_dir_all(dir.join("parts")).unwrap();
+    std::fs::create_dir_all(root.join("shared")).unwrap();
+    std::fs::write(root.join("shared/all.fea"), "include(more.fea);\n").unwrap();
+    std::os::unix::fs::symlink(root.join("shared/all.fea"), dir.join("parts/all.fea")).unwrap();
+    std::fs::write(dir.join("parts/more.fea"), "sub a by b;\n").unwrap();
+    let font = Session::with_document().font().unwrap().clone();
+    let mut s = Session::new();
+    s.add_document(font, Some(dir.join("Font.glyphcraft"))).unwrap();
+    run(&mut s, "font.features.addFeature", json!({"tag": "liga", "code": "include(parts/all.fea);"}));
+    let mut compile = || run(&mut s, "font.features.compile", json!({}));
+    assert_eq!(compile()["ok"], json!(true));
+    assert_eq!(compile()["cached"], json!(true));
+    std::fs::write(dir.join("parts/more.fea"), "sub a by nothing.like.it;\n").unwrap();
+    let after = compile();
+    assert_eq!(after["ok"], json!(false), "{after}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// Under a read root, an include whose first candidate (from the root file's folder) is outside
 /// the root and whose second (from the including file's folder) is inside reads the second.
 #[test]

@@ -502,6 +502,67 @@ fn a_failure_of_the_persons_is_not_told_to_a_request() {
     assert_eq!(confined, vec![super::TO_THE_PERSON.to_string(); whole.len()]);
 }
 
+/// Every method, asked after the person used files outside, in the engine and in the windows, some without success: no
+/// answer holds the name of their folder, or of a glyph only a file there names. What is drawn is left out: a request
+/// gets the elements and the picture of the window as the person sees them, but for the paths.
+#[cfg(unix)]
+#[test]
+fn no_method_names_a_file_outside_to_a_request() {
+    const MARK: &str = "zzsecret";
+    const DRAWN: &[&str] = &["ui.elements", "ui.screenshot"];
+    let folders = Folders::new("walk");
+    let private = folders.outside("zzsecret-folder");
+    std::fs::create_dir_all(&private).unwrap();
+    std::fs::write(private.join("rules.fea"), "sub n by zzsecretglyph;\n").unwrap();
+    std::os::unix::fs::symlink(&private, folders.0.join("root/link")).unwrap();
+    let mut t = started();
+    t.app.host = Arc::new(Host::builder(APP).files(Arc::new(ScriptedFiles::held())).build());
+    let built = private.join("Out.ttf");
+    for (command, params) in [
+        ("file.exportStatic", json!({"destination": built, "timestamp": 0})),
+        ("file.saveAs", json!({"path": private.join("Other.glyphcraft")})),
+        ("file.saveAs", json!({"path": folders.0.join("root/Mine.glyphcraft")})),
+        ("font.features.addFeature", json!({"tag": "liga", "code": "include(link/rules.fea);"})),
+        ("file.open", json!({"path": private.join("Other.glyphcraft")})),
+        ("document.activate", json!({"index": 0})),
+        ("font.features.compile", json!({})),
+        ("tableViewer.show", json!({"font": built})),
+        ("textPreview.showExportedFonts", json!({"source": "folder", "folder": private})),
+        ("audit.panel.run", json!({"profile": "outlines"})),
+        ("places.go", json!({"place": "release", "page": "files", "folder": private})),
+    ] {
+        t.ok("engine.execute", json!({"command": command, "params": params}));
+        t.frames(3);
+    }
+    t.by_person();
+    t.app.sent.push(Msg::run("file.saveAs", json!({"path": built.join("Font.glyphcraft")})));
+    t.frames(12);
+    for method in ["ui.inspect", "events.list", "document.inspect"] {
+        assert!(t.ok(method, json!({})).to_string().contains(MARK), "{method} tells the person");
+    }
+
+    folders.confine(&mut t);
+    let getters = crate::shell::commands::MODULES.iter().flat_map(|module| module.commands).map(|command| command.id);
+    let getters: Vec<&str> = getters.filter(|id| crate::shell::getters::find(id).is_some()).collect();
+    let mut found = Vec::new();
+    for place in [None, Some("features")] {
+        if let Some(place) = place {
+            go(&mut t, json!({ "place": place }));
+            t.frames(12);
+        }
+        let methods = super::method_names().into_iter().filter(|method| !DRAWN.contains(method)).map(|method| (method, json!({})));
+        let commands = getters.iter().map(|id| ("engine.execute", json!({"command": id, "params": {}})));
+        for (method, params) in methods.chain(commands).collect::<Vec<_>>() {
+            let reply = t.call(method, params.clone()).to_string();
+            if let Some(at) = reply.find(MARK) {
+                let before = reply[..at].chars().count().saturating_sub(120);
+                found.push(format!("{method} {params}: …{}…", reply.chars().skip(before).take(240).collect::<String>()));
+            }
+        }
+    }
+    assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
 /// The answer the person ticked for all documents fails in a drain that is a request's.
 #[test]
 fn a_failure_of_an_answer_is_for_whom_pressed_its_button() {
