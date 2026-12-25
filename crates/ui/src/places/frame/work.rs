@@ -212,7 +212,7 @@ pub struct Work {
     parts: BTreeMap<&'static str, Value>,
     /// The parts of which not everything fitted the last time.
     over: BTreeSet<&'static str>,
-    /// The places of those the person was not told of yet.
+    /// Those of them the person was not told of yet.
     untold: Vec<&'static str>,
 }
 
@@ -315,15 +315,12 @@ impl Work {
         }
         if whole {
             self.over.remove(part.name);
-        } else if self.over.insert(part.name)
-            && let Some((place, _)) = part.at.first()
-            && !self.untold.contains(place)
-        {
-            self.untold.push(*place);
+        } else if self.over.insert(part.name) && !self.untold.contains(&part.name) {
+            self.untold.push(part.name);
         }
     }
 
-    /// The places of which something was too large to keep, each once until everything of the part fits again.
+    /// The parts of which something was too large to keep, each once until everything of it fits again.
     pub fn untold(&mut self) -> Vec<&'static str> {
         std::mem::take(&mut self.untold)
     }
@@ -331,6 +328,11 @@ impl Work {
     pub fn tells(&self) -> bool {
         !self.untold.is_empty()
     }
+}
+
+/// The place that the part `name` is of; the first one, when several have it.
+pub fn place_of(name: &str) -> Option<&'static str> {
+    PARTS.iter().find(|part| part.name == name)?.at.first().map(|(place, _)| *place)
 }
 
 /// What one instance of a place has of a part.

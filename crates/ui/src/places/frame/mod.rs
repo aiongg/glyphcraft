@@ -112,6 +112,12 @@ craft::ui::words! {
         in_masters: "glyphcraftFrame.inMasters" = "Open in Masters";
         /// `{style}` can't be calculated, since the masters don't match; `{master}` is the one that differs, or a component.
         style_missing: template "glyphcraftFrame.styleMissing" = "{style} is unavailable: {master} doesn't match";
+        /// What of a place is too large to keep, after the place's name in `tooLarge`.
+        large_scripts: "glyphcraftFrame.largeScripts" = "unsaved scripts";
+        large_own: "glyphcraftFrame.largeOwn" = "your sample texts";
+        large_canvas: "glyphcraftFrame.largeCanvas" = "texts on the canvas";
+        large_proof: "glyphcraftFrame.largeProof" = "proof texts";
+        large_recipe: "glyphcraftFrame.largeRecipe" = "Batch Edit recipe";
         /// `{place}` is a place, or several with commas.
         too_large: template "glyphcraftFrame.tooLarge" = "{place} holds more than this computer keeps. Some of it will be missing after a restart.";
     }
@@ -399,11 +405,23 @@ impl Places {
         self.kept.borrow().work.tells()
     }
 
-    /// Says which places have more than this computer keeps, once until all of it fits again.
+    /// Says what is more than this computer keeps, once until all of it fits again.
     fn too_large(&self, ui: &Ui) -> Option<String> {
         let untold = self.kept.borrow_mut().work.untold();
-        let names: Vec<String> = untold.into_iter().filter_map(def).map(|d| (d.title)(ui)).collect();
         let words = Env::of(ui).words::<FrameWords>();
+        let name = |part: &str| {
+            let place = (def(work::place_of(part)?)?.title)(ui);
+            let what = match part {
+                work::SCRIPTS => words.large_scripts.as_str(),
+                "edit.own" => words.large_own.as_str(),
+                "edit.texts" => words.large_canvas.as_str(),
+                "proof.texts" => words.large_proof.as_str(),
+                "edit.batch" => words.large_recipe.as_str(),
+                _ => return Some(place),
+            };
+            Some(format!("{place} ({what})"))
+        };
+        let names: Vec<String> = untold.into_iter().filter_map(name).collect();
         (!names.is_empty()).then(|| words.too_large.fill(&[("place", names.join(", ").as_str())]))
     }
 
