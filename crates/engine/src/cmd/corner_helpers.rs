@@ -134,13 +134,13 @@ pub(super) fn to_path(c: &po::Contour, old: &Path) -> Path {
             };
             m.x = n.point.x;
             m.y = n.point.y;
-            m.kind = kind;
+            m.set_kind(kind);
             m.smooth = n.smooth && kind != NodeKind::OffCurve;
             m.tangent &= m.smooth;
             m
         })
         .collect();
-    Path { closed: c.closed, nodes, info: old.info.clone(), extra: old.extra.clone() }
+    Path { id: old.id, closed: c.closed, nodes, info: old.info.clone(), extra: old.extra.clone() }
 }
 
 fn op_err(p: &Params, e: po::PathOpError) -> crate::EngineError {

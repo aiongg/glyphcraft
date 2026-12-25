@@ -6,6 +6,7 @@ use glyphcraft_geom::Shape as _;
 use glyphcraft_model::{StyleClass, metric};
 use serde_json::{Map, Value, json};
 
+use super::custom_params::hidden_records;
 use super::font_fields::{
     fields_json, names_styles, params_json, params_of, properties, property_value_json, scope_of, set_field, target_of, targets_of,
 };
@@ -120,6 +121,7 @@ fn info_set(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let targets = targets_of(&p, s.font()?, scope, "targets")?;
     let names = values.keys().any(|key| names_styles(scope, key));
+    let before = s.font()?.clone();
     let mut warnings = s.edit("Set Font Info", |font| {
         let mut warnings = Vec::new();
         let links = names.then(|| StyleLinks::of(font));
@@ -133,6 +135,7 @@ fn info_set(s: &mut Session, p: &Value) -> Result<Value> {
         }
         Ok(warnings)
     })?;
+    warnings.extend(hidden_records(&before, s.font()?, scope));
     warnings.dedup();
     Ok(json!({ "changed": values.keys().collect::<Vec<_>>(), "warnings": warnings }))
 }

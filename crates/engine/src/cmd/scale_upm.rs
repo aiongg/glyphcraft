@@ -78,7 +78,7 @@ mod tests {
                 );
                 l.info = Rare::new(LayerInfo {
                     guides: vec![Guide { x: 11.0, y: 250.0, angle: 90.0, ..Default::default() }],
-                    hints: vec![Hint { family: glyphcraft_model::Family::Glyphs, value: PValue::Dict(place) }],
+                    hints: vec![Hint::new(glyphcraft_model::Family::Glyphs, PValue::Dict(place))],
                     background: Some(Background { shapes: vec![Shape::Path(Path::rect(1.0, 3.0, 5.0, 7.0))], ..Default::default() }),
                     ..Default::default()
                 });

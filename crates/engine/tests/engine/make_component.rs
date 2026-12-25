@@ -293,10 +293,10 @@ fn a_part_made_of_components_keeps_the_look() {
     /// The glyph, the shapes, the component of the part and whether its alignment is off, how many warnings.
     type Case = (&'static str, Drawn, &'static [usize], [(f64, bool); 2], usize);
     let cases: &[Case] = &[
-        // Aligned as before: the part begins at its own zero and follows the f.
+        // A part is no letter, so nothing places it: it begins at its own zero and stays beside the f.
         ("f_i", two_letters, &[1], [(600.0, false), (700.0, false)], 0),
-        // The i of the part keeps its distance; both masters of the part and of the letter say so.
-        ("f_f_i", three_letters, &[0, 2], [(0.0, true), (0.0, true)], 4),
+        // The i of the part keeps its distance, and both masters of the part say so. The part in the letter keeps its place anyway.
+        ("f_f_i", three_letters, &[0, 2], [(0.0, false), (0.0, false)], 2),
         // Beside a path nothing was aligned, and alone in the part the i would go to its zero.
         ("n", beside_a_path, &[1], [(0.0, false), (0.0, false)], 2),
     ];

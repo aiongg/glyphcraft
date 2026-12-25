@@ -48,6 +48,7 @@ mod strokes;
 use std::collections::{HashMap, HashSet};
 
 use glyphcraft_geom::BezPath;
+use glyphcraft_model::master_lists::Stated;
 use glyphcraft_model::param_names::{self, ParamKey};
 use glyphcraft_model::pinned::is_redirected;
 use glyphcraft_model::{Font, ResolvedGlyph, Shape, Target};
@@ -249,7 +250,12 @@ pub(crate) fn setting_font(font: &Font, setting: Option<usize>) -> std::borrow::
         return std::borrow::Cow::Borrowed(font);
     }
     let replaced: HashSet<ParamKey<'_>> = passed.iter().copied().map(param_names::key).collect();
-    let param_named = |p: &glyphcraft_model::Param| replaced.contains(&param_names::key(p));
+    // The code pages of the setting take the place of the other bits too, as a master's do.
+    let stated = Stated::of(replaced.iter().map(|(name, _)| &**name), false);
+    let param_named = |p: &glyphcraft_model::Param| {
+        let key = param_names::key(p);
+        stated.covers(&key.0) || replaced.contains(&key)
+    };
     let property_named = |p: &glyphcraft_model::Property| properties.iter().any(|q| q.key == p.key);
     let mut out = font.clone();
     let info = std::sync::Arc::make_mut(&mut out.info);

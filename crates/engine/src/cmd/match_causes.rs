@@ -596,7 +596,7 @@ fn repair(font: &Font, data: &GlyphData, glyph: &Glyph, kind: Kind, layer: &Laye
             let (own, others) = (parts(layer), parts(against));
             let one = lacks(&own, &others).filter(|_| own.len() + 1 == others.len() && lacks(&others, &own).is_none())?;
             // Only a component that is put into its place by itself comes to stand where it belongs.
-            let aligned = align::aligned_components(font, data, against);
+            let aligned = align::aligned_components(font, data, glyph, against);
             let is = |i: &usize| matches!(against.shapes.get(*i), Some(Shape::Component(c)) if c.glyph == one);
             aligned
                 .iter()

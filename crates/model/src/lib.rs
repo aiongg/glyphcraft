@@ -41,6 +41,7 @@ mod info;
 mod kerning;
 mod layer_info;
 pub mod link;
+pub mod master_lists;
 pub mod node_width;
 mod noun;
 mod order;
@@ -83,7 +84,7 @@ pub use glyph_props::{GlyphProps, Prop, PropSource, data_props, glyph_props};
 pub use glyphcraft_glyphdata as glyphdata;
 pub use glyphcraft_plist as plist;
 pub use hoi::{DEFAULT_HOI_TIME, Hoi, HoiAxis, HoiCenter, HoiCurve, HoiDirection, HoiTiming};
-pub use ids::{AxisId, Ids, StyleId};
+pub use ids::{AxisId, Before, Ids, Kept, NodeId, ShapeId, StyleId, guides_before, hints_before, master_guides_before};
 pub use info::{
     AS_WRITTEN, DEFAULT_LANGUAGE, HINT_LISTS, LANGUAGES, Localized, Param, Params, Properties, Property, PropertyValue, UserData, hint_list,
     language_id, param_flag,

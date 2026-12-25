@@ -787,7 +787,7 @@ summary = "'=' followed by just a number ('=64') pins the metric to that constan
 ref = "Spacing & Kerning › Spacing › Metrics Keys › Constant Metrics Keys"
 status = "handbook"
 guesses = [
-  "On a glyph that is not aligned automatically, `=-30` and `=+30` are constants; reports on the reference forum treat `=-30` as a key that should work (thread \"Build 1015 metrics keys\"). On a glyph aligned automatically the form is the offset of `metricsKey.autoAlignedOffset`, evaluated from M6.",
+  "On a glyph that is not aligned automatically, `=-30` and `=+30` are constants; reports on the reference forum treat `=-30` as a key that should work (thread \"Build 1015 metrics keys\"). On a glyph aligned automatically the form is the offset of `metricsKey.autoAlignedOffset`, evaluated from M6; on one whose components alignment leaves in their place it gives no value.",
 ]
 observe = [
   "Enter `=-30` and `=+30` in the LSB of a glyph that is not aligned automatically: note the numbers and whether the keys stay.",
@@ -903,6 +903,7 @@ status = "handbook"
 notes = "Documented, not yet observed. Built in M6.15: alignment adds the offsets (`glyphcraft_components::metrics`); the spacing setters store them and refuse every other value on an aligned layer (`cmd/spacing.rs`); evaluation, the out-of-sync scan and Update Metrics leave the left, right and width keys of aligned layers alone (`crates/spacing/src/aligned.rs`). The 1,994 key values on master layers of corpus sources that differ from the stored metric because the glyph is aligned automatically (M5 plan § 5) are the measure for this row. An offset adds to or takes from the sides; ordinary keys on an aligned glyph stay stored without effect and come back, out of sync and not applied, when alignment ends (developer's answers in the thread \"Does Glyphs store hidden SB formulas?\", forum.glyphsapp.com/t/35652, 2025-12-15 and 2025-12-16). `=|` is not accepted on an aligned glyph (thread \"Allow \\\"=|\\\" key in auto-aligned metrics keys\", forum.glyphsapp.com/t/35672, 2025-12-20)."
 guesses = [
   "Offsets apply to the left and right sidebearing keys only: a left offset moves every component right and widens the glyph, a right offset widens it; an offset typed into the width field of an aligned glyph is refused, and one stored there by a file is ignored; entering =+N in the width field of an aligned glyph in the reference app settles it.",
+  "Where the alignment of the first component is on but leaves it in its place, as in Ldot with a default periodcentered, an offset has no derived value to add to: a stored one gives no value, is not listed as out of sync and is not applied by Update Metrics, and a typed one is refused.",
 ]
 observe = [
   "Enter =+20 in the width field of an aligned glyph and note what happens; enter it in the LSB and the RSB and read the width and each component's position.",

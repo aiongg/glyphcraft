@@ -1875,7 +1875,7 @@ fn hint(horizontal: bool, kind: &str, place: (f64, f64)) -> Hint {
     }
     d.insert("place", Value::Array(Array { items: vec![number(place.0), number(place.1)], layout: Layout::Compact, ..Default::default() }));
     d.insert("type", Value::String(Str::new(kind)));
-    Hint { family: Family::Glyphs, value: Value::Dict(d) }
+    Hint::new(Family::Glyphs, Value::Dict(d))
 }
 
 /// The distinct stems of a glyph as layer hints, in first-seen order; counter hints are left out.
@@ -1986,6 +1986,7 @@ pub fn to_font(ps: &PsFont, mut warnings: Vec<String>) -> Result<Decompiled, Dec
                 };
                 for (glyph, dx, dy) in [(base, 0.0, 0.0), (accent, *adx, *ady)] {
                     layer.shapes.push(Shape::Component(Component {
+                        id: Default::default(),
                         glyph: glyph.clone(),
                         transform: Transform::Matrix([1.0, 0.0, 0.0, 1.0, dx, dy]),
                         info: Default::default(),

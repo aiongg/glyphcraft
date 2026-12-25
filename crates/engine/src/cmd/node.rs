@@ -1362,8 +1362,12 @@ fn set_lock(s: &mut Session, v: &Value, command: &'static str, locked: bool) -> 
     let data = s.glyph_data()?;
     s.edit(if locked { "Lock Path" } else { "Unlock Path" }, |font| {
         // Alignment would lay these out once no component is placed by hand any more.
-        let released =
-            if locked && t.side == LayerSide::Foreground { released_components(font, &data, t.resolve(font)?.layer) } else { HashSet::new() };
+        let released = if locked && t.side == LayerSide::Foreground {
+            let r = t.resolve(font)?;
+            released_components(font, &data, r.glyph, r.layer)
+        } else {
+            HashSet::new()
+        };
         t.edit_layer(font, |layer| {
             let parts = layer.parts_mut(t.side);
             for &i in &shapes {

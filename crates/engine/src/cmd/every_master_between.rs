@@ -62,9 +62,9 @@ type Run<'p> = Vec<(usize, &'p Pair)>;
 /// result in the other master too. `None` where the step can't be made halfway, or the shapes can't be compared.
 pub(super) fn far(s: &mut Session, before: &Arc<Font>, step: &Step, pairs: &[Pair], limit: f64) -> Result<Vec<Option<f64>>> {
     let now = Arc::clone(&s.doc()?.font);
-    let numbers = std::mem::take(&mut s.renumbered);
+    let upkeep = std::mem::take(&mut s.upkeep);
     let out = far_of(s, before, &now, step, pairs, limit);
-    s.renumbered = numbers;
+    s.upkeep = upkeep;
     put_font(s, &now)?;
     out
 }

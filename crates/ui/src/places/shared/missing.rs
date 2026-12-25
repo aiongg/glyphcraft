@@ -534,7 +534,7 @@ fn one_segment(glyph: &Glyph, named: &Layer, other: &Layer, at: usize) -> Option
 /// The steps that add the component `extra`, which `named` has, to `other`, or to every drawing that lacks it. `None` where
 /// it would not come to stand by itself, or where another component differs too.
 fn add_to_others(font: &Font, data: Option<&GlyphData>, glyph: &Glyph, named: &Layer, other: Option<&Layer>, extra: &str) -> Option<Vec<Value>> {
-    let placed = align::aligned_components_with(font, data, named);
+    let placed = align::aligned_components_with(font, data, &glyph.name, named);
     let is_extra = |i: &usize| matches!(named.shapes.get(*i), Some(Shape::Component(c)) if c.glyph == extra);
     if !placed.iter().any(|(i, _)| is_extra(i)) {
         return None;
