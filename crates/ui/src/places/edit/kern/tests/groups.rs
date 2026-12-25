@@ -264,6 +264,38 @@ fn groups_from_shapes_take_a_copy_along_with_its_letter_on_both_sides() {
     assert_eq!(steps(&t), before + 1);
 }
 
+/// ø is made of o and a stroke. It is no accented form of o that goes along with it, and is compared as other letters are.
+#[test]
+fn groups_from_shapes_compare_a_letter_made_of_another_one_and_a_stroke() {
+    let mut s = font();
+    s.edit("a letter", |font| {
+        font.add_glyph("oslash", vec![0xF8], 490.0)?;
+        Ok(())
+    })
+    .unwrap();
+    s.execute("path.addRectangle", &json!({"glyph": "oslash", "x": 30, "y": 225, "width": 440, "height": 50})).unwrap();
+    s.edit("its o", |font| {
+        let mut glyph = font.glyph_mut("oslash")?;
+        let mut shapes = vec![Shape::Component(Component::new("o", 0.0, 0.0))];
+        shapes.extend(glyph.layers.iter().flat_map(|layer| layer.shapes.clone()));
+        for layer in &mut glyph.layers {
+            layer.shapes = shapes.clone();
+        }
+        Ok(())
+    })
+    .unwrap();
+    let mut t = started(s, "n", "o");
+    key(&mut t, "G", json!({}));
+    press(&mut t, "Groups from Shapes…");
+    t.frames(4);
+    assert!(reads(&t, "4 glyphs"));
+    answer(&mut t, "Create 2 Groups");
+    let groups = |name: &str| t.app.session.font().unwrap().glyph(name).unwrap().kern_groups.clone();
+    let [letter, struck] = ["o", "oslash"].map(groups);
+    assert!(letter.left.is_some() && letter.right.is_some());
+    assert_eq!((struck.left, struck.right), (letter.left, letter.right));
+}
+
 /// All glyphs are boxes that begin at the same place, so each script has one group on the left. beh joins the next letter
 /// there at the beginning of a word, so that form is in none; the forms that end a word are free there. On the right those
 /// are joined, and have a group beside the one of the free letters.

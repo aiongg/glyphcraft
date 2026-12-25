@@ -340,13 +340,17 @@ pub fn around(doc: &Doc, reads: &Reads<'_>) -> (Beside, Beside) {
 }
 
 /// Whether a glyph is compared by shape with others when groups are looked for: a letter or a figure, or a joined form of a
-/// letter, that is not made of another glyph. One that is goes along with that glyph, except a letter of its own that looks
-/// like it: А is a copy of A, and is compared.
+/// letter, that is not made of another glyph. One that is goes along with that glyph if it is a form of it, as é is of e.
+/// Else it is a letter of its own, and is compared: ø made of o and a stroke, or А as a copy of A.
 pub fn has_own_shape(doc: &Doc, entry: &Entry) -> bool {
     let plain = matches!(entry.kind, Kind::Upper | Kind::Lower | Kind::Letter | Kind::Figure);
-    let joined = entry.kind == Kind::Alternate && entry.flow == Flow::ToLeft && form(&entry.name).is_some();
+    if entry.base == entry.name {
+        return plain || (entry.kind == Kind::Alternate && entry.flow == Flow::ToLeft && form(&entry.name).is_some());
+    }
+    // The stroke of an ø can be a mark, which makes it an accented letter in the lists.
+    let cased = entry.code.is_some() && matches!(entry.kind.plain(), Kind::Upper | Kind::Lower);
     let is_copy = || doc.font.glyph(&entry.name).is_some_and(|glyph| copy_of(&doc.font, glyph).is_some());
-    if entry.base == entry.name { plain || joined } else { plain && base_of(doc, &entry.name).is_none() && is_copy() }
+    base_of(doc, &entry.name).is_none() && (cased || (plain && is_copy()))
 }
 
 /// Whether the font has letters of `script`.
