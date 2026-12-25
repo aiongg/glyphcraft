@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Anchor, KernGroups, Path, Shape, metric};
+use glyphcraft_engine::model::{Anchor, Component, KernGroups, Path, Shape, metric};
 use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 
@@ -99,24 +99,58 @@ fn an_added_letter_gets_the_groups_of_its_base_but_none_where_the_mark_reaches_p
     );
 }
 
-/// At 12 degrees the caron, from 700 to 800, stands 96 to 117 to the right of where it does in an upright master.
+/// At 12 degrees the caron, from 700 to 800, stands 96 to 117 to the right of where it does in an upright master, at -12
+/// degrees as far to the left.
 #[test]
 fn in_a_slanted_master_the_mark_is_measured_along_the_angle() {
-    let bases: [Base; 2] =
-        [("e", "top", [500.0, 500.0], Some("e.left"), Some("e.right")), ("n", "top", [100.0, 100.0], Some("n.left"), Some("n.right"))];
-    let (mut upright, _) = session(&bases);
-    check(&mut upright, &[("ecaron", Some("e.left"), None), ("ncaron", Some("n.left"), Some("n.right"))]);
+    // The angle, where the anchor of e and of n stands, and whether each has its left and right group upright and slanted.
+    let cases = [
+        (12.0, [500.0, 100.0], [[true, false], [true, true]], [[true, true], [false, true]]),
+        (-12.0, [0.0, 400.0], [[false, true], [true, true]], [[true, true], [true, false]]),
+    ];
+    for (angle, [e, n], upright, slanted) in cases {
+        let bases: [Base; 2] = [("e", "top", [e; 2], Some("e.left"), Some("e.right")), ("n", "top", [n; 2], Some("n.left"), Some("n.right"))];
+        for (angle, [[e_left, e_right], [n_left, n_right]]) in [(0.0, upright), (angle, slanted)] {
+            let (mut s, ids) = session(&bases);
+            s.edit("slant", |f| {
+                for id in &ids {
+                    f.set_metric_pos(id, metric::ITALIC_ANGLE, angle)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+            check(
+                &mut s,
+                &[
+                    ("ecaron", e_left.then_some("e.left"), e_right.then_some("e.right")),
+                    ("ncaron", n_left.then_some("n.left"), n_right.then_some("n.right")),
+                ],
+            );
+        }
+    }
+}
 
-    let (mut slanted, ids) = session(&bases);
-    slanted
-        .edit("slant", |f| {
-            for id in &ids {
-                f.set_metric_pos(id, metric::ITALIC_ANGLE, 12.0)?;
+/// The base e is a component of o: the letter gets the groups of e, and the caron is measured against what e draws.
+#[test]
+fn a_base_that_is_a_composite_gives_its_own_groups() {
+    for (tall, top) in [(500.0, ""), (900.0, "e.top")] {
+        let (mut s, ids) =
+            session(&[("o", "top", [250.0, 250.0], Some("o.left"), Some("o.right")), ("e", "top", [250.0, 250.0], Some("e.left"), Some("e.right"))]);
+        s.edit("composite base", |f| {
+            for layer in f.glyph_mut("o")?.layers.iter_mut().filter(|l| ids.contains(&l.id)) {
+                layer.shapes = vec![Shape::Path(Path::rect(50.0, 0.0, 450.0, tall))];
+            }
+            let mut e = f.glyph_mut("e")?;
+            e.kern_groups.top = Some("e.top".into());
+            for layer in e.layers.iter_mut().filter(|l| ids.contains(&l.id)) {
+                layer.shapes = vec![Shape::Component(Component::new("o", 0.0, 0.0))];
             }
             Ok(())
         })
         .unwrap();
-    check(&mut slanted, &[("ecaron", Some("e.left"), Some("e.right")), ("ncaron", None, Some("n.right"))]);
+        check(&mut s, &[("ecaron", Some("e.left"), Some("e.right"))]);
+        assert_eq!(upright(&s, "ecaron")[1], top, "o is {tall} high");
+    }
 }
 
 /// The groups above and below `glyph`, and its left one.
