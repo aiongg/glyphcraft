@@ -455,3 +455,99 @@ fn what_is_typed_is_entered_as_one_goes_to_another_window() {
     t.frames(2);
     assert_eq!(kern(&t), Some(-40.0));
 }
+
+/// The menu bar at the top of the Mac's screen, with what is chosen in it.
+#[derive(Clone, Default)]
+struct MenuBar(std::rc::Rc<std::cell::RefCell<Vec<craft::menu::Event>>>);
+
+impl craft::menu::Backend for MenuBar {
+    fn sync(&mut self, _: &craft::menu::MenuBar) {}
+    fn drain(&mut self) -> Vec<craft::menu::Event> {
+        std::mem::take(&mut *self.0.borrow_mut())
+    }
+    fn update_while_open(&self) -> bool {
+        true
+    }
+    fn attach(&mut self, _: craft::menu::Dispatch) {}
+}
+
+/// How a command is given.
+#[derive(Clone, Copy, Debug)]
+enum Give {
+    /// Chosen in the Mac's menu bar, with the pointer or a key: the window sees neither a press nor the key.
+    Menu(&'static str),
+    /// A shortcut the window gets.
+    Shortcut(&'static str),
+}
+
+/// Before a command runs, what is typed is entered for the thing it was typed for, and the command runs once, with that in the
+/// font. A command about the text itself leaves it open.
+#[test]
+fn a_command_runs_after_what_is_typed_is_entered() {
+    let left = |t: &TestApp, name: &str| sides(t, name, 0).0;
+    let names = |t: &TestApp| -> Vec<String> { t.app.session.font().unwrap().glyphs.iter().map(|glyph| glyph.name.clone()).collect() };
+    // The field of o, what is typed, and whether a glyph shows it.
+    type Shows<'a> = &'a dyn Fn(&TestApp, &str) -> bool;
+    let table: [(&str, &str, Shows<'_>); 3] = [
+        ("Left sidebearing", "70", &|t, name| left(t, name) == 70.0),
+        ("Left sidebearing", "?", &|_, _| false),
+        ("Name", "en", &|_, name| name.starts_with("en")),
+    ];
+    // The command, how many glyphs it adds, and whether it is about the text.
+    let commands = [
+        (Give::Menu("glyph.duplicateGlyph"), 1, false),
+        (Give::Shortcut("d"), 1, false),
+        (Give::Shortcut("2"), 0, false),
+        (Give::Menu("edit.copy"), 0, true),
+    ];
+    for (field, typed, shows) in table {
+        for (give, adds, about_text) in commands {
+            let what = format!("{field} {typed}, {give:?}");
+            let mut t = opened(json!([{"text": "no", "size": 100}]), json!({"place": "glyphs", "glyph": "o"}));
+            let bar = MenuBar::default();
+            t.app.native_menu = Some(craft::menu::NativeMenu::new(Box::new(bar.clone())));
+            t.frames(2);
+            let count = |t: &TestApp| names(t).iter().filter(|name| shows(t, name)).count();
+            let (all, bold) = (names(&t).len(), sides(&t, "o", 1).0);
+            let id = if field == "Name" { id(&called(&mut t, "textInput", field)) } else { in_properties(&mut t, field) };
+            type_only(&mut t, &id, typed);
+            assert_eq!(count(&t), 0, "{what}: nothing is entered yet");
+            match give {
+                Give::Menu(id) => bar.0.borrow_mut().push(craft::menu::Event::Click(craft::menu::CommandRef::new(id))),
+                Give::Shortcut(name) => chord(&mut t, name),
+            }
+            t.frames(5);
+            let enters = usize::from(typed != "?");
+            assert_eq!(names(&t).len(), all + adds, "{what}: it runs once");
+            if about_text {
+                assert_eq!(count(&t), 0, "{what}: the text stays open");
+                key(&mut t, "Return", json!({}));
+                assert_eq!(count(&t), enters, "{what}: and is entered later");
+            } else {
+                // A copy is made of the glyph with what was typed.
+                assert_eq!(count(&t), enters * (1 + adds), "{what}");
+            }
+            if field != "Name" {
+                assert_eq!(sides(&t, "o", 1).0, bold, "{what}: the other master is as it was");
+            }
+        }
+    }
+}
+
+/// Closing a font asks about what is typed and not entered yet: the font has no other change.
+#[test]
+fn close_asks_about_what_is_typed() {
+    let mut t = opened(json!([{"text": "no", "size": 100}]), json!({"place": "glyphs", "glyph": "o"}));
+    let mut clean = glyphcraft_engine::Session::new();
+    clean.add_document(t.app.session.font().unwrap().clone(), None).unwrap();
+    t.app.session = clean;
+    t.frames(3);
+    go(&mut t, json!({"place": "glyphs", "glyph": "o"}));
+    let field = in_properties(&mut t, "Left sidebearing");
+    type_only(&mut t, &field, "70");
+    assert!(!t.app.session.active().unwrap().modified(), "nothing is entered yet");
+    chord(&mut t, "w");
+    t.frames(3);
+    assert!(t.app.closing.is_open(), "the window asks");
+    assert_eq!(sides(&t, "o", 0).0, 70.0);
+}

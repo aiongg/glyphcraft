@@ -128,6 +128,9 @@ pub fn run_clicks(app: &mut GlyphCraftApp, ctx: &Context) {
         craft_ext::ui::runtime::keys::gate::moved(ctx);
         craft_ext::ui::runtime::keys::gate::acted(ctx);
         app.control.chosen = clicks.clone();
+        if WindowHost::of(ctx).typing() && clicks.iter().any(|command| !super::clipboard::is_for_text(&command.id)) {
+            crate::places::kit::field::enter_typed(ctx);
+        }
     }
     for command in clicks {
         // Refused when the command cannot run now, as a greyed row of a drawn menu is.

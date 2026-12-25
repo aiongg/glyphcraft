@@ -131,16 +131,32 @@ fn fronts(ui: &Ui) -> (bool, bool) {
     })
 }
 
-/// Ends the typing in the field in `at` where the framework does not: at a right click beside it, and once the person goes on
-/// in another window of the app. A row chosen in either way shows its own value in the same field, and what was typed would be
-/// entered there. `key` is where [`Held`] of the field is kept; call it before the field, which then enters its text in this
-/// pass. A press comes at least one pass before its release, so no row is chosen yet. Going to another app ends nothing.
+/// Where the pass is kept in which [`enter_typed`] was called.
+fn asked() -> Id {
+    Id::unique("places.field.asked")
+}
+
+/// Has the field that has the keyboard, in whatever window, enter what is typed in its next pass and let go of the keyboard. For
+/// a command of the person's that comes past the window, from the menu bar of the Mac: the framework does it for a shortcut. A
+/// command fired beside this call reaches the app at the end of that pass, after what was typed.
+pub fn enter_typed(ctx: &Context) {
+    let pass = passes(ctx);
+    ctx.data_mut(|d| d.insert_temp(asked(), pass));
+    ctx.request_repaint();
+}
+
+/// Ends the typing in the field in `at` where the framework does not: at a right click beside it, once the person goes on in
+/// another window of the app, and for [`enter_typed`]. The thing chosen in such a way shows its own value in the same field, and
+/// what was typed would be entered there. `key` is where [`Held`] of the field is kept; call it before the field, which then
+/// enters its text in this pass. A press comes at least one pass before its release, so no row is chosen yet. Going to another
+/// app ends nothing.
 fn leave(ui: &Ui, key: Id, at: Rect) {
     let pass = passes(ui.ctx());
     let Some(held) = ui.data(|d| d.get_temp::<Held>(key)).filter(|held| pass.saturating_sub(held.pass) <= 1) else { return };
     let beside = ui.input(|i| i.pointer.button_pressed(PointerButton::Secondary) && i.pointer.interact_pos().is_some_and(|to| !at.contains(to)));
     let (front, other) = fronts(ui);
-    if beside || (held.front && !front && other) {
+    let asked = ui.data_mut(|d| d.remove_temp::<u64>(asked())).is_some_and(|at| pass.saturating_sub(at) <= 1);
+    if asked || beside || (held.front && !front && other) {
         focus::release_keyboard(ui.ctx());
     }
 }
