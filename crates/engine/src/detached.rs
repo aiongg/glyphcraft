@@ -63,6 +63,11 @@ impl Session {
 }
 
 impl Detached {
+    /// The same document with `font`, what a session of an earlier copy made of it.
+    pub fn with_font(self, font: Arc<Font>) -> Detached {
+        Detached { font, ..self }
+    }
+
     /// A session with this document alone. What it changes stays in it.
     pub fn session(self) -> Session {
         let mut s = Session::new();

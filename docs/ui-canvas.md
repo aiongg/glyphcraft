@@ -419,6 +419,23 @@ held one. The run works on a copy of the font on a thread of its own and lands w
 compatible are counted in the message, which opens them. A recipe is kept on this computer, and Save Recipe writes it as
 JSON.
 
+While there is a step, or new glyphs are to be made, a view over the canvas shows every glyph as the button would leave it
+(`edit/panels/batch/view.rs`). It draws the font of a trial run on a copy (`change/trial.rs`), and when nothing changed since,
+that run is what the button puts into the font. Grid has a cell for each glyph, and the glyphs nothing can come of under Not
+Possible, with the reason in the tooltip. Text has the line in use or a sample text, small as it is and large as it will be;
+the view begins with it when a step changes the spacing. What stays is in the color of letters, what is added blue, what is
+gone pale, also a glyph of which nothing stays, unless Show Changes is off. A press on a glyph leaves it out, and the number in the button follows.
+
+The view opens when the panel is opened with a recipe and when somebody changes the recipe, not for a panel that is there
+when the app starts, and not for coming back to Edit from another place. Escape, its cross and Close close it with the panel;
+a tool that is chosen, another place, or anything that opens on the canvas, closes it alone. Nothing is applied by that, and
+every glyph takes part again. After the button both close, but the panel stays when glyphs were skipped, for Last Run. The
+icon of the panel stays in its column. Batch Edit… in Glyphs opens the view also when the panel is open already. With Edit on
+both sides the view is the first one's, as the panels are. While the view is open no key, no menu row, no answer of Search
+and no dropped image changes the glyph under it or what is selected there (`Place::covers`, `frame/covered.rs`); all but a
+key say so. Files that were being chosen for Add Image and a paste that was being read when the view opened still arrive.
+Undo is the font's.
+
 No glyph is skipped without a word (`change/skipped.rs`). Under Result the panel counts, by their reason, the glyphs nothing
 will come of. After the run, Last Run has the number that changed or were made and the number skipped, and lists the skipped
 ones with the reason; a press on one holds it. A glyph of which only some masters were done is in both numbers, and its row
