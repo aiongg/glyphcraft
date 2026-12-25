@@ -25,6 +25,8 @@ pub enum Kind {
     Error,
     /// A literal the code makes a message of.
     Message,
+    /// Reads like a name of the window, but nothing says that it is drawn.
+    Perhaps,
 }
 
 /// The first column of a row.
@@ -63,8 +65,6 @@ pub enum Why {
     ManyWays,
     /// A piece of a sentence that the code puts together.
     Fragment,
-    /// Reads like a name of the window, but nothing says that it is drawn.
-    Unplaced,
 }
 
 #[derive(Debug, Default)]
@@ -265,9 +265,13 @@ impl Reader<'_> {
         // One row serves a name with and without it (`Tongue::name`).
         let text = text.trim_end_matches('…');
         if has_word(text, 2) && !glyphcraft_ui::app::tongue::kept(text) && !is_parameters(text) {
-            let found = Found { kind: Kind::Name, context: Context::Plain(String::new()), source: text.to_owned(), line, item: self.item.clone() };
-            self.texts.found.push(found);
+            self.add_name(Kind::Name, text, line);
         }
+    }
+
+    fn add_name(&mut self, kind: Kind, text: &str, line: usize) {
+        let found = Found { kind, context: Context::Plain(String::new()), source: text.to_owned(), line, item: self.item.clone() };
+        self.texts.found.push(found);
     }
 
     /// A literal by itself.
@@ -279,7 +283,7 @@ impl Reader<'_> {
                 self.message(Kind::Message, &[Piece::Text(text.to_owned())], role, line);
                 let looks_drawn = self.window && role == Role::Unsaid && text.starts_with(|c: char| c.is_ascii_uppercase()) && has_word(text, 3);
                 if looks_drawn && !is_message(text, role) && !glyphcraft_ui::app::tongue::kept(text) && !is_one_word_key(text) {
-                    self.texts.left.push(Left { why: Why::Unplaced, text: text.into(), line });
+                    self.add_name(Kind::Perhaps, text.trim_end_matches('…'), line);
                 }
             }
         }
