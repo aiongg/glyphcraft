@@ -108,6 +108,15 @@ pub fn some(cx: &mut PlaceCx<'_>, glyph: &Glyph, master: &str, from: &str, point
 /// Takes the version `from` as the letter, in every weight that has it. What the letter was becomes a version, except when it
 /// goes back to the file.
 pub fn all(cx: &mut PlaceCx<'_>, glyph: &Glyph, from: &str) {
+    take(cx, glyph, from, false);
+}
+
+/// [`all`], where a copy of the version stays among the versions.
+pub fn copy(cx: &mut PlaceCx<'_>, glyph: &Glyph, from: &str) {
+    take(cx, glyph, from, true);
+}
+
+fn take(cx: &mut PlaceCx<'_>, glyph: &Glyph, from: &str, keep: bool) {
     if from == SAVED {
         if let Some(saved) = saved(cx, glyph) {
             cx.run("file.revertGlyph", json!({ "glyphs": [glyph.name], "layers": changed(&saved, glyph) }));
@@ -116,14 +125,23 @@ pub fn all(cx: &mut PlaceCx<'_>, glyph: &Glyph, from: &str) {
     }
     let was = next_name(glyph);
     let one = |id: &String| step("layers.useAsMaster", json!({ "glyphs": [glyph.name], "layer": id, "name": was }));
+    let under = |id: &String| {
+        let master = &glyph.layers.iter().find(|l| l.id == *id)?.master;
+        Some(glyph.layers.iter().filter(|l| l.master == *master && !l.is_master_layer()))
+    };
+    // The copy that stays takes the version's place.
+    let stays = |id: &String| {
+        let at = under(id)?.position(|l| l.id == *id)?;
+        Some(step("layers.copy", json!({ "glyph": glyph.name, "layer": id, "toIndex": at })))
+    };
     // The version goes to the end of its master's layers first: what the glyph was then comes right under the top.
     let last = |id: &String| {
-        let master = &glyph.layers.iter().find(|l| l.id == *id)?.master;
-        let under = glyph.layers.iter().filter(|l| l.master == *master && !l.is_master_layer()).count();
-        Some(step("layers.reorder", json!({ "glyph": glyph.name, "layer": id, "toIndex": under.checked_sub(1)? })))
+        let count = under(id)?.count();
+        Some(step("layers.reorder", json!({ "glyph": glyph.name, "layer": id, "toIndex": count.checked_sub(usize::from(!keep))? })))
     };
     let ids = together(&cx.view.doc.font, glyph, from);
-    let steps = ids.iter().filter_map(last).chain(ids.iter().map(one)).collect();
+    let copies = ids.iter().filter(|_| keep).filter_map(stays);
+    let steps = copies.chain(ids.iter().filter_map(last)).chain(ids.iter().map(one)).collect();
     batch(cx, PaneWords::english().use_letter.as_str(), steps);
 }
 

@@ -23,6 +23,7 @@ mod color;
 mod fills;
 mod forms;
 mod peek;
+mod solo;
 mod special;
 mod take;
 mod trace;
@@ -129,6 +130,9 @@ craft::ui::words! {
         new_group: "glyphcraftCanvasLayers.newGroup" = "New Group";
         /// The sign of the drawing that goes into the font file.
         exported: "glyphcraftCanvasLayers.exported" = "Exported";
+        /// Beside the drawing of a color glyph, and what the pointer is told about it.
+        fallback: "glyphcraftCanvasLayers.fallback" = "Fallback";
+        fallback_told: "glyphcraftCanvasLayers.fallbackTold" = "Shown in apps without color fonts";
         add_glyph: "glyphcraftCanvasLayers.addGlyph" = "Add Glyph to Background";
         add_style: "glyphcraftCanvasLayers.addStyle" = "Add Instance to Background";
         add_picture: "glyphcraftCanvasLayers.addPicture" = "Add Picture to Background";
@@ -152,6 +156,9 @@ craft::ui::words! {
     pub struct StepWords {
         rename_version: "glyphcraftLayerSteps.renameVersion" = "Rename Version";
         rename_layer: "glyphcraftLayerSteps.renameLayer" = "Rename Layer";
+        copy_layer: "glyphcraftLayerSteps.copyLayer" = "Copy Layer";
+        move_path: "glyphcraftLayerSteps.movePath" = "Move Path";
+        copy_path: "glyphcraftLayerSteps.copyPath" = "Copy Path";
         change_range: "glyphcraftLayerSteps.changeRange" = "Change Range";
         change_place: "glyphcraftLayerSteps.changePlace" = "Change Position";
         move_picture: "glyphcraftLayerSteps.movePicture" = "Move Picture";
@@ -213,6 +220,10 @@ pub struct Layers {
     turned: HashSet<Key>,
     renaming: Option<Key>,
     dragged: Option<Key>,
+    /// The closed row something is dragged over, and since when.
+    spring: Option<(Key, f64)>,
+    /// What was on before one eye alone was.
+    solo: Option<solo::Solo>,
     /// The glyph whose users are listed under the tree.
     users: Option<Arc<str>>,
     /// The glyph can have a range or an intermediate drawing: the masters of the font blend.
@@ -264,6 +275,8 @@ impl Default for Layers {
             turned: HashSet::new(),
             renaming: None,
             dragged: None,
+            spring: None,
+            solo: None,
             users: None,
             blends: false,
             stands: None,
@@ -302,6 +315,9 @@ impl Layers {
         self.behind.forget(&new);
         self.color.forget(&new);
         self.hidden.retain(|layer| !new.contains(layer.as_str()));
+        if let Some(solo) = &mut self.solo {
+            solo.forget(&new);
+        }
     }
 
     /// What belongs to the glyph or the font one left goes.
@@ -321,6 +337,10 @@ impl Layers {
         self.shape = None;
         self.turned.clear();
         (self.new, self.selected, self.renaming, self.dragged, self.users) = (None, None, None, None, None);
+        self.spring = None;
+        if let Some(solo) = &mut self.solo {
+            solo.keep_window_wide();
+        }
         if !first && cx.old_window().view.edits_background() {
             cx.fire(CommandRef::with_params("path.editBackground", json!({ "on": false })));
         }

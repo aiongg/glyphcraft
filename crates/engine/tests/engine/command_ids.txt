@@ -179,6 +179,8 @@ layers.reorder
 layers.useAsMaster
 layers.addDrawingLayer
 layers.setDrawingGroup
+layers.copy
+layers.copyShapes
 layers.rows
 layers.rowMenu
 layers.menuAction

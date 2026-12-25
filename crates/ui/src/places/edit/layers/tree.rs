@@ -25,6 +25,8 @@ const VERSIONS: usize = 200;
 const SHAPES: usize = 64;
 const SPECIALS: usize = 32;
 const KEPT: usize = 32;
+/// Seconds a closed row is dragged over until it opens.
+const SPRING: f64 = 0.6;
 
 /// What a row stands for.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -80,6 +82,8 @@ pub(super) struct Item {
     pub key_name: &'static str,
     /// A sign that can be pressed: its id among the rows of the menu, and its name.
     pub sign: Option<(&'static str, Icon, String)>,
+    /// What the pointer is told about the row in place of its name.
+    pub told: String,
 }
 
 impl Item {
@@ -97,6 +101,7 @@ impl Item {
             renames: false,
             key_name: "",
             sign: None,
+            told: String::new(),
         }
     }
 }
@@ -249,6 +254,11 @@ impl Layers {
         top.fold = (!own.shapes.is_empty()).then(|| self.open(&Key::Drawing));
         top.lock = locked(own);
         top.thumb = self.behind.outline(font, &held, master).map_or(Thumb::None, |d| Thumb::Drawn(d, None));
+        // In a color glyph the drawing is what an app without color fonts shows.
+        if glyph.layers.iter().any(super::act::is_color) {
+            top.value = words.fallback.as_str().to_string();
+            top.told = words.fallback_told.as_str().to_string();
+        }
         let open = top.fold == Some(true);
         out.push(top);
         if open {
@@ -448,18 +458,26 @@ impl Layers {
         let on_canvas = shown(font, cx, glyph).unwrap_or_default();
         let pointer = ui.input(|i| i.pointer.interact_pos());
         let released = ui.input(|i| i.pointer.any_released());
+        // Alt: what is dragged is copied, and an eye shows its row alone.
+        let alt = ui.input(|i| i.modifiers.alt);
         let ink = cx.ink;
         let em = cx.view.em() as f32;
         let mut done = Vec::new();
         let mut menus = Vec::new();
         let mut drop = None;
+        let mut closed = None;
         panel::list(ui, |ui| {
             for item in &items {
                 let rect = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), part::layer()));
                 // Where what is dragged would go, if the pointer is here.
-                let edge = self.dragged.as_ref().zip(pointer).filter(|(_, at)| rect.contains(*at)).and_then(|(from, at)| {
-                    super::act::lands(from, &item.key, Edge::at(rect, at.y, matches!(item.key, Key::Background | Key::Group(_))))
+                let over = self.dragged.as_ref().zip(pointer).filter(|(_, at)| rect.contains(*at));
+                let edge = over.and_then(|(from, at)| {
+                    let at = Edge::at(rect, at.y, matches!(item.key, Key::Background | Key::Group(_)));
+                    super::act::lands(glyph, master, from, &item.key, at, alt)
                 });
+                if item.fold == Some(false) && over.is_some_and(|(from, _)| super::act::holds(from, &item.key)) {
+                    closed = Some(item.key.clone());
+                }
                 let letter = |ui: &Ui, rect: Rect, drawn: &Drawn, ratio: f64, color: Color32| {
                     let scale = rect.height() / (em.max(1.0) * 1.25) * ratio as f32;
                     let origin = pos2(rect.center().x - drawn.width as f32 * scale / 2.0, rect.top() + rect.height() * 0.74);
@@ -503,6 +521,7 @@ impl Layers {
                 if item.key == Key::Drawing {
                     row = row.export(true, words.exported.as_str());
                 }
+                row = row.told(&item.told);
                 let (response, turn) = row.show(ui);
                 if response.drag_started() && self.renaming.is_none() {
                     self.dragged = Some(item.key.clone());
@@ -527,9 +546,14 @@ impl Layers {
                 }
             }
         });
+        if alt && self.dragged.is_some() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Copy);
+        }
         if released {
             self.dragged = None;
+            closed = None;
         }
+        self.spring_open(ui, closed);
         for (key, renames, turn) in done {
             match turn {
                 LayerTurn::Press(keys) => {
@@ -544,6 +568,7 @@ impl Layers {
                         self.turned.insert(key);
                     }
                 }
+                LayerTurn::Eye(_) if alt => self.solo(cx, glyph, master, &key),
                 LayerTurn::Eye(on) => self.eye(cx, glyph, &key, on),
                 LayerTurn::Lock(on) => self.lock(cx, glyph, master, &key, on),
                 LayerTurn::Export(_) => {}
@@ -560,8 +585,30 @@ impl Layers {
             self.row_picked(ui, cx, glyph, master, &key, picked);
         }
         if let Some((from, to, edge)) = drop {
-            self.drop_row(ui, cx, glyph, master, &from, &to, edge);
+            self.drop_row(ui, cx, glyph, master, &from, &to, edge, alt);
         }
+    }
+
+    /// Opens the closed row `over` once something has been dragged over it for a moment.
+    fn spring_open(&mut self, ui: &Ui, over: Option<Key>) {
+        let now = ui.input(|i| i.time);
+        let Some(key) = over else {
+            self.spring = None;
+            return;
+        };
+        let since = self.spring.as_ref().filter(|(held, _)| *held == key).map_or(now, |(_, since)| *since);
+        let left = SPRING - (now - since);
+        if left > 0.0 {
+            self.spring = Some((key, since));
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(left));
+            return;
+        }
+        self.spring = None;
+        // Closed is one way of the two it can be: the other one is it turned.
+        if !self.turned.remove(&key) {
+            self.turned.insert(key);
+        }
+        ui.ctx().request_repaint();
     }
 
     /// The rows pressed last, else the shape: the canvas lights that one, once it shows its drawing.

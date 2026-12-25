@@ -386,6 +386,7 @@ pub struct LayerRow<'a> {
     icons: Vec<HeadIcon<'a>>,
     value: &'a str,
     key: &'a str,
+    told: &'a str,
     export: Option<(bool, &'a str)>,
     lock: Option<(bool, &'a str)>,
     on: bool,
@@ -411,6 +412,7 @@ impl<'a> LayerRow<'a> {
             icons: Vec::new(),
             value: "",
             key: "",
+            told: "",
             export: None,
             lock: None,
             on: false,
@@ -472,6 +474,12 @@ impl<'a> LayerRow<'a> {
     #[must_use]
     pub fn key(self, key: &'a str) -> Self {
         LayerRow { key, ..self }
+    }
+
+    /// What the tooltip says in place of the name.
+    #[must_use]
+    pub fn told(self, told: &'a str) -> Self {
+        LayerRow { told, ..self }
     }
 
     /// The sign of export, only for a layer that can be left out.
@@ -616,7 +624,9 @@ impl<'a> LayerRow<'a> {
             cut = super::super::write_line(ui, name.left_center(), self.name, face, ink, name.width());
         }
         self.dropped(ui, rect);
-        (if cut || !self.key.is_empty() { tip(ui, response, self.name, self.key) } else { response }, turn)
+        let said = if self.told.is_empty() { self.name } else { self.told };
+        let tells = cut || !self.key.is_empty() || !self.told.is_empty();
+        (if tells { tip(ui, response, said, self.key) } else { response }, turn)
     }
 
     /// The mark of where something goes.
