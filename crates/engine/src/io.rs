@@ -2100,8 +2100,7 @@ mod tests {
         // No file system here takes a name this long; it comes after the other files and before the index files.
         let mut broken = whole.clone();
         broken.insert(format!("images/{}", "x".repeat(300)), b"new".to_vec());
-        let save =
-            |ufo: &Path| crate::cmd::file_io::save_together(false, || write_ufo(ufo, &broken)).map_err(|failed| assert!(failed.left.is_empty()));
+        let save = |ufo: &Path| crate::cmd::file_io::save_together(false, || write_ufo(ufo, &broken)).map_err(|failed| assert!(failed.undone));
 
         for (name, stays) in [("new/deeper/one.ufo", "new"), ("empty.ufo", "empty.ufo/glyphs"), ("via/../two.ufo", "via")] {
             assert!(save(&base.join(name)).is_err(), "{name}");
