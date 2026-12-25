@@ -71,6 +71,7 @@ fn guest_head(ui: &mut Ui, head: Rect, places: &mut Places, app: &mut GlyphCraft
     let inside = head.shrink2(vec2(gap::S, 0.0));
     let mut go = None;
     let mut close = false;
+    let mut link = None;
     kit::part(ui, inside, "guest", Layout::left_to_right(Align::Center), |ui| {
         go = kit::pick(ui, words.place.as_str(), &now, &choices, 112.0);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -83,13 +84,16 @@ fn guest_head(ui: &mut Ui, head: Rect, places: &mut Places, app: &mut GlyphCraft
                     setup.left.open = !setup.left.open;
                 }
                 if kit::icon_button(ui, Icon::Chain, words.linked.as_str(), "", Some(setup.linked), true).clicked() {
-                    setup.linked = !setup.linked;
+                    link = Some(!setup.linked);
                 }
             }
         });
     });
     if let Some(d) = go.and_then(def) {
         places.go(app, true, d.id, &serde_json::Value::Null);
+    }
+    if let Some(link) = link {
+        places.link(link);
     }
     if close {
         places.settle(app);

@@ -193,7 +193,7 @@ impl More {
         let (count, which) = match scope {
             Scope::Font => return Some(Target::font()),
             Scope::Master => {
-                let held = cx.view.doc.weights.get(cx.focus.weight).and_then(|weight| weight.nearest());
+                let held = cx.view.doc.weights.get(cx.view.weight).and_then(|weight| weight.nearest());
                 let held = held.and_then(|id| font.masters.iter().position(|master| master.id == id));
                 (font.masters.len(), self.master.unwrap_or(Which::One(held.unwrap_or(0))))
             }

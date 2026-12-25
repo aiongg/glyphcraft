@@ -54,6 +54,7 @@ pub mod texts;
 pub mod tool;
 pub mod typing;
 mod undone;
+pub mod window;
 pub mod words;
 mod zoom;
 
@@ -2904,27 +2905,22 @@ impl Place for Edit {
         if self.take_file(at, cx) {
             return;
         }
-        // What one held in the place one comes from, before the font's text begins here with a letter of its own.
-        // The letter the window begins with by itself is nobody's choice.
-        let before = Arc::clone(&cx.focus.glyph);
-        let chosen = (scripts::first_letter(&cx.view.doc).as_ref() != Some(&before)).then_some(before);
         let weight = weight_of(at, cx);
         self.begin(cx);
         self.canvas.lay(cx);
         let (called, paired) = (at.get("glyph").is_some(), at.get("pair").is_some_and(Value::is_array));
         let new_line = at.get("line").and_then(Value::as_str) == Some(NEW_LINE);
         // Where the window was led before this, read before a tool takes hold of a line that stands elsewhere.
-        let (meant, led) = (self.canvas.meant(cx), self.canvas.is_led_away(cx).then(|| cx.view.clone()));
-        let weight = weight.or_else(|| led.clone().filter(|_| paired || (called && !new_line)));
+        let led = self.canvas.is_led_away(cx).then(|| cx.view.clone());
+        let weight = weight.or_else(|| led.filter(|_| paired || (called && !new_line)));
         self.led_to = at.get("tool").and_then(Value::as_str).and_then(tool::button).map(|(_, button)| button.id);
         if let Some(button) = self.led_to {
             self.choose(button, cx);
         }
-        // A font that shows here for the first time began with a letter of its text: the one asked for is brought.
-        let asked = at.get("glyph").and_then(Value::as_str).map(Arc::<str>::from).or(chosen);
+        let asked = at.get("glyph").and_then(Value::as_str).map(Arc::<str>::from);
         let asked = asked.filter(|name| cx.view.doc.font.glyph(name).is_some());
         self.lead = asked.as_ref().and_then(|name| Lead::read(at, name, weight.clone()));
-        let named = asked.clone().filter(|name| new_line && at.get("glyph").and_then(Value::as_str) == Some(&**name));
+        let named = asked.clone().filter(|_| new_line);
         if called {
             let fits = at.get("fit").and_then(Value::as_bool) != Some(false);
             self.canvas.opened = Some(if fits { Opened::Large } else { Opened::Whole });
@@ -2959,20 +2955,9 @@ impl Place for Edit {
             }
             // The window has the letter already. One that nobody asked for here comes with the next pass.
             if let Some(name) = asked.filter(|_| !several) {
-                if called {
-                    let held = self.canvas.held().filter(|(_, letter)| letter.name == name).map(|(line, _)| line.view.key());
-                    if held.is_none() || weight.as_ref().is_some_and(|view| held != Some(view.key())) {
-                        self.bring_at(&name, weight.as_ref(), cx);
-                    }
-                } else if meant != Some(Why::Line) && (self.canvas.held.is_none() || name != cx.focus.glyph) {
-                    // A weight that was chosen since is for the line in use, which has the letter let go of.
-                    let mut led = led.filter(|_| weight.is_none());
-                    if meant == Some(Why::Weight)
-                        && let Some(view) = led.take().filter(|_| self.canvas.in_use().is_some())
-                    {
-                        self.canvas.lead_to(&view, cx);
-                    }
-                    self.bring_at(&name, led.as_ref(), cx);
+                let held = self.canvas.held().filter(|(_, letter)| letter.name == name).map(|(line, _)| line.view.key());
+                if held.is_none() || weight.as_ref().is_some_and(|view| held != Some(view.key())) {
+                    self.bring_at(&name, weight.as_ref(), cx);
                 }
             }
             // The text goes along in the next pass, as after a press in the row of weights.

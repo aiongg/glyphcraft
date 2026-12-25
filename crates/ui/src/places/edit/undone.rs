@@ -70,7 +70,7 @@ impl Canvas {
         if changed.is_empty() || self.shows(&changed) {
             return None;
         }
-        let held = changed.iter().position(|change| change.name == cx.focus.glyph).unwrap_or(0);
+        let held = changed.iter().position(|change| change.name == cx.glyph).unwrap_or(0);
         Some(changed.swap_remove(held))
     }
 
@@ -98,7 +98,7 @@ impl Canvas {
             self.reveal(area);
         }
         if let Some(master) = changed.masters.first().filter(|_| !changed.is_in(&cx.view)) {
-            cx.hold_drawing(master);
+            cx.move_to_master(master);
         }
     }
 }

@@ -51,13 +51,13 @@ use egui::{Id, Key, Modifiers, Rect, Ui};
 use glyphcraft_engine::DocState;
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_engine::settings::UserSettings;
-use glyphcraft_model::axes;
 use serde_json::{Value, json};
 
 use crate::app::{GlyphCraftApp, Msg, Preview};
 use crate::shell::line_work::LinesNow;
 use edit::checks::repairs::{Pressed, Repairs};
 use edit::kern::groups::Gone;
+use edit::window::Focus;
 use shared::doc::Doc;
 use shared::ink::Ink;
 use shared::languages::Chosen;
@@ -66,7 +66,7 @@ use shared::pan::Move;
 use shared::rows::Rows;
 use shared::stand::Stand;
 use shared::store::View;
-use shared::weights::{Beside, Weight};
+use shared::weights::Weight;
 
 /// The places, in the order of the bar.
 pub const PLACES: &[PlaceDef] = &[start::DEF, glyphs::DEF, edit::DEF, marks::DEF, features::DEF, weights::DEF, proof::DEF, release::DEF];
@@ -180,7 +180,7 @@ pub trait Place {
 
     /// What the row of weights draws at every weight: the held letter, or the letters this place works on together.
     fn weight_letters(&self, cx: &PlaceCx<'_>) -> Vec<Arc<str>> {
-        vec![Arc::clone(&cx.focus.glyph)]
+        vec![Arc::clone(&cx.glyph)]
     }
 
     /// What the strip draws at `weight`, a stop of any axis, instead of those letters: glyphs that stand on each other.
@@ -383,12 +383,6 @@ pub trait Place {
         false
     }
 
-    /// What one looks at here, for Edit when one goes there without naming a letter: `glyph`, the form a letter shows as,
-    /// and a `word` it stands in, at its character `item`. Nothing: the letter one holds.
-    fn leads(&self) -> Value {
-        Value::Null
-    }
-
     /// The place shows parts of the old window, which read the app's view models.
     fn uses_old_models(&self) -> bool {
         false
@@ -404,30 +398,6 @@ pub struct Reads<'a> {
     pub weight: Option<&'a Weight>,
 }
 
-/// What linked places share: the letter and the weight.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Focus {
-    pub glyph: Arc<str>,
-    /// The place in the row of weights of this side of the window. Another row has another weight there: what is remembered
-    /// of the weight goes by [`View::key`].
-    pub weight: usize,
-    /// Why the window holds this letter at this weight, for a place that has several lines to show it in.
-    pub why: Why,
-    /// Counts the times a letter was asked for or a line taken into use, also where the window had both already.
-    pub asked: u64,
-}
-
-/// What last led the window to a letter or a weight.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Why {
-    /// A letter was asked for, at the weight the window has since: in the Edit of this slot, or outside Edit.
-    Letter(Option<Id>),
-    /// A weight was chosen and no letter with it: on the strip, in a list of masters, in a field for an axis.
-    Weight,
-    /// A line in Edit was taken into use, which stands there.
-    Line,
-}
-
 /// What a person looked at in a place when they ask for a letter to be drawn ([`PlaceCx::open_in_edit`]).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Seen {
@@ -441,9 +411,8 @@ pub struct Seen {
     pub layer: Option<String>,
     /// The button of the tool Edit opens with; `None`: Select.
     pub tool: Option<&'static str>,
-    /// The place on every axis, in design units, of a style that the row of weights does not have where it stands: the row
-    /// goes there. `None`: the held weight.
-    pub place: Option<Vec<f64>>,
+    /// Where it was seen on the axes. `None`: where the place that asks stands.
+    pub place: Option<Stand>,
 }
 
 impl Seen {
@@ -466,19 +435,17 @@ pub struct Question {
     pub gone: Option<Gone>,
 }
 
-/// Where an [`Ask::Go`] has the row of weights stand before the place opens ([`Seen::place`]).
-const STAND: &str = "stand";
-
 /// What a place asks of the window.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ask {
-    /// Show the place `place` in this slot, at `at` ([`Place::open`]).
+    /// Show the place `place` in this slot, at `at` ([`Place::open`]) and where on the axes `stand` says.
     Go {
         place: &'static str,
         at: Value,
+        stand: Option<Stand>,
     },
-    /// Have the row of weights stand at a place on every axis ([`PlaceCx::hold_at`]).
-    Stand(Vec<f64>),
+    /// Lead the line in use to a place that the row of weights does not have ([`PlaceCx::move_to`]).
+    Stand(Stand),
     /// Say something for a moment.
     Say(String),
     /// The same of a step that was just made, with a button that takes it back.
@@ -495,18 +462,30 @@ pub enum Ask {
     },
 }
 
-/// What a place is handed: the font at the held weight, what it shares with other places, and the ways to act.
+/// What a place is handed: the font where the place stands on the axes, the letter it shows, and the ways to act.
 pub struct PlaceCx<'a> {
     /// The place's id, and the id of the slot it stands in: ids of its controls start from it.
     pub place: &'static str,
     pub slot: Id,
     /// It stands in the slot beside the first one.
     pub second: bool,
-    /// The font at the held weight. `view.doc` has the weights, the order of the letters and what the font has.
+    /// The font where this place stands on the axes: made for this call, so nothing keeps `view.weight` past it.
+    /// [`PlaceCx::move_to`] goes elsewhere. `view.doc` has the weights, the order of the letters and what the font has.
     pub view: View,
-    /// The letter and the weight one holds. Change them with [`PlaceCx::hold`], [`PlaceCx::hold_weight`] and
-    /// [`PlaceCx::hold_view`].
-    pub focus: &'a mut Focus,
+    /// The letter this place shows; in Edit the held one. Change it with [`PlaceCx::hold`].
+    pub glyph: Arc<str>,
+    /// The place on the axes is that of a line in Edit: this is Edit, or a screen that is linked beside it.
+    led: bool,
+    /// The place on the axes where it is that of a side ([`frame::sides::Side`]).
+    at: Stand,
+    /// As [`frame::sides::Side::picked`].
+    picked: bool,
+    /// The letter goes on to the side that is linked to this one.
+    passes: bool,
+    /// The letter is the held one of Edit: this is Edit, or a window in front of it.
+    edits: bool,
+    /// What Edit follows ([`edit::window`]), for nothing outside of Edit.
+    focus: &'a mut Focus,
     pub ink: &'a Ink,
     rows: &'a Rows,
     /// The languages the person chose for the font.
@@ -670,14 +649,19 @@ impl PlaceCx<'_> {
 
     /// Goes to another place in this slot, or in the other one while it shows there, at a thing that place understands.
     pub fn go(&mut self, place: &'static str, at: Value) {
+        self.go_at(place, None, at);
+    }
+
+    /// [`PlaceCx::go`] at the place `stand` on the axes. No line of Edit moves for it.
+    pub fn go_at(&mut self, place: &'static str, stand: Option<Stand>, at: Value) {
         self.end();
-        self.asks.push(Ask::Go { place, at });
+        self.asks.push(Ask::Go { place, at, stand });
     }
 
     /// Opens letters in Edit, as they were seen: every place that leads to drawing goes through here.
     pub fn open_in_edit(&mut self, seen: Seen) {
         let Some(first) = seen.letters.first() else { return };
-        let mut at = json!({ "glyph": &**first, "weight": self.focus.weight, "tool": seen.tool.unwrap_or("select") });
+        let mut at = json!({ "glyph": &**first, "tool": seen.tool.unwrap_or("select") });
         if seen.letters.len() > 1 {
             let names: Vec<String> = seen.letters.iter().map(|name| name.to_string()).collect();
             put(&mut at, "glyphs", json!(names));
@@ -690,12 +674,8 @@ impl PlaceCx<'_> {
         if let Some(layer) = seen.layer {
             put(&mut at, "layer", json!(layer));
         }
-        // A drawing beside the row that is held in the same pass: the row goes there first, and the place in it is another one.
-        let pending = self.asks.iter().rev().find_map(|ask| if let Ask::Stand(place) = ask { Some(place.clone()) } else { None });
-        if let Some(place) = seen.place.or(pending) {
-            put(&mut at, STAND, json!(place));
-        }
-        self.go(edit::DEF.id, at);
+        let place = seen.place.unwrap_or_else(|| self.stand());
+        self.go_at(edit::DEF.id, Some(place), at);
     }
 
     /// The place Escape leads back to from here. `None` also while Escape has something to end on the canvas first: what
@@ -735,94 +715,79 @@ impl PlaceCx<'_> {
         self.app.session.active().is_some_and(|doc| doc.view_only())
     }
 
-    /// Holds the letter `name`, if the font has it.
+    /// A person picks the letter `name`, if the font has it. The side that is linked to this one follows.
     pub fn hold(&mut self, name: &str) {
+        self.pick_letter(name, true);
+    }
+
+    /// [`PlaceCx::hold`] of the first of several letters that are chosen together: Edit has no one letter to open for them.
+    pub fn hold_several(&mut self, name: &str) {
+        self.pick_letter(name, false);
+    }
+
+    fn pick_letter(&mut self, name: &str, one: bool) {
         if self.view.doc.font.glyph(name).is_none() {
             return;
         }
-        self.note(Why::Letter((self.place == edit::DEF.id).then_some(self.slot)));
-        if *self.focus.glyph != *name {
-            self.end();
-            self.focus.glyph = name.into();
+        if !self.edits {
+            self.show_letter(name);
+            (self.picked, self.passes) = (one, true);
+        }
+        if self.led {
+            self.lead_letter(name);
         }
     }
 
-    fn note(&mut self, why: Why) {
-        (self.focus.why, self.focus.asked) = (why, self.focus.asked.wrapping_add(1));
-    }
-
-    /// [`PlaceCx::hold_view`] of a line in Edit that is taken into use: nobody asked for the held letter there or chose the
-    /// weight for another line.
-    pub fn hold_line(&mut self, view: &View) {
-        self.note(Why::Line);
-        self.hold_view(view);
-    }
-
-    /// Holds a weight of the row, by its place there. [`PlaceCx::view`] is at that weight from then on.
-    pub fn hold_weight(&mut self, weight: usize) {
-        if self.focus.weight != weight && weight < self.view.doc.weights.len() {
-            self.end();
-            (self.focus.weight, self.view.weight) = (weight, weight);
+    /// Shows the letter `name` in this place alone, which nobody picked: the one before it is gone or not in the list.
+    pub fn hold_own(&mut self, name: &str) {
+        if !self.edits && self.view.doc.font.glyph(name).is_some() {
+            self.show_letter(name);
+            self.picked = false;
         }
     }
 
-    /// Holds a weight the person chose: a drawn one shows its own drawing of the letter, and none between the weights.
-    pub fn choose_weight(&mut self, weight: usize) {
-        self.choose_view(&self.view.at(weight));
+    fn show_letter(&mut self, name: &str) {
+        if *self.glyph != *name {
+            self.end();
+            self.glyph = name.into();
+        }
+    }
+
+    /// Where this place stands on the axes. A place that was asked for in this call and comes after it counts already.
+    pub fn stand(&self) -> Stand {
+        let pending = self.asks.iter().rev().find_map(|ask| if let Ask::Stand(to) = ask { Some(to.clone()) } else { None });
+        let now = || if self.led { self.view.weight().map(Stand::of).unwrap_or_default() } else { self.at.clone() };
+        pending.unwrap_or_else(now)
+    }
+
+    /// Whether the place on the axes is that of a line in Edit.
+    pub fn is_led(&self) -> bool {
+        self.led
+    }
+
+    /// Goes to another place on the axes. In Edit, and in a screen that is linked beside it, that leads the line in use.
+    pub fn move_to(&mut self, to: Stand) {
+        let to = to.settled(&self.view.doc.font);
+        if self.led {
+            self.lead_line(to);
+        } else if to != self.at {
+            self.end();
+            self.view = self.view_at(&to);
+            self.at = to;
+        }
+    }
+
+    /// [`PlaceCx::move_to`] to where the master `id` is drawn.
+    pub fn move_to_master(&mut self, id: &str) {
+        if let Some(to) = Stand::at_master(&self.view.doc.font, id) {
+            self.move_to(to);
+        }
     }
 
     /// The font at any place on its axes ([`Rows::view`]). It holds nothing: [`PlaceCx::view`] stays where it is.
-    pub fn view_at(&mut self, stand: &Stand) -> View {
+    pub fn view_at(&self, stand: &Stand) -> View {
         let (rows, View { doc, store, .. }) = (self.rows, &self.view);
         rows.view(doc, store, stand, || doc.space())
-    }
-
-    /// The font with its row of weights at `beside` ([`Doc::standing`]), the row taken from one of `known` where it can be.
-    pub fn standing(&mut self, beside: &Beside, known: &[Rc<Doc>]) -> Rc<Doc> {
-        self.view.doc.standing(beside, known)
-    }
-
-    /// Holds the weight of `view`, whose row may stand at another place on the axes: the row of the window goes there at once.
-    /// What is read and changed through [`PlaceCx::view`] from then on is of that weight, in the same pass too.
-    pub fn hold_view(&mut self, view: &View) {
-        if view.doc.id != self.view.doc.id {
-            return;
-        }
-        let doc = self.standing(view.doc.stands(), std::slice::from_ref(&view.doc));
-        // A place in the row is one of that row only.
-        let same = Rc::ptr_eq(&doc.weights, &view.doc.weights).then_some(view.weight);
-        let weight = same.or_else(|| view.weight()?.again(&doc.weights)).unwrap_or(doc.start);
-        if doc.stands_as(&self.view.doc) {
-            return self.hold_weight(weight);
-        }
-        self.end();
-        self.view.doc = doc;
-        (self.focus.weight, self.view.weight) = (weight, weight);
-    }
-
-    /// [`PlaceCx::hold_view`] of a weight the person chose, as [`PlaceCx::choose_weight`].
-    pub fn choose_view(&mut self, view: &View) {
-        if let Some(id) = view.weight().and_then(|weight| weight.drawn.clone()) {
-            edit::layers::show_own(self, &id);
-        }
-        self.hold_view(view);
-    }
-
-    /// Holds the weight at `location`, a place on every axis in design units, such as a style's: the row of weights goes to
-    /// its width, slant or size when it stands elsewhere. Happens after the pass.
-    pub fn hold_at(&mut self, location: &[f64]) {
-        self.end();
-        self.asks.push(Ask::Stand(location.to_vec()));
-    }
-
-    /// Holds the weight the master `id` is drawn at, wherever it lies on the axes.
-    pub fn hold_drawing(&mut self, id: &str) {
-        let doc = Rc::clone(&self.view.doc);
-        if let Some(weight) = doc.weights.iter().position(|w| w.drawn.as_deref() == Some(id)) {
-            self.hold_weight(weight);
-        } else if let Ok(master) = doc.font.master(id) {
-            self.hold_at(&(0..doc.font.axes.len()).map(|i| axes::design_value(&master.location, i)).collect::<Vec<_>>());
-        }
     }
 
     /// A section of a pane with its title, which folds it. `held` writes the title in the accent. `add` draws the

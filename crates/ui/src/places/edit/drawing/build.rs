@@ -125,6 +125,6 @@ pub fn show(ui: &mut Ui, cx: &mut PlaceCx<'_>, recipe: &Recipe, words: &DrawWord
             cx.say_open(words.now_draw.as_str().replace("{names}", &undrawn.join(", ")), to_draw.clone());
         }
     }
-    steps.push(step("glyph.createCompositeAllMasters", json!({ "glyph": &*cx.focus.glyph })));
+    steps.push(step("glyph.createCompositeAllMasters", json!({ "glyph": &*cx.glyph })));
     cx.edit(batch(&label, steps));
 }

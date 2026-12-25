@@ -232,7 +232,7 @@ impl Nodes {
             }
             return;
         }
-        if *cx.focus.glyph != *again.glyph {
+        if *cx.glyph != *again.glyph {
             return;
         }
         let doc = Rc::clone(&cx.view.doc);

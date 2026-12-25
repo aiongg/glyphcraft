@@ -30,7 +30,7 @@ impl Layers {
     /// Card P15.
     pub(crate) fn picture_form(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let font = Arc::clone(&cx.view.doc.font);
-        let held = Arc::clone(&cx.focus.glyph);
+        let held = Arc::clone(&cx.glyph);
         let Some(glyph) = font.glyph(&held) else { return };
         let Some(layer) = shown(&font, cx, glyph) else { return };
         what(ui, Kind::Icon(Icon::Picture), "Picture", "", vec![]);
@@ -111,7 +111,7 @@ impl Layers {
     pub(crate) fn behind_form(&mut self, ui: &mut Ui, key: &str, cx: &mut PlaceCx<'_>) {
         let Some(at) = key.parse::<usize>().ok() else { return };
         let Some(mut entry) = self.behind.entries.get(at).cloned() else { return };
-        let held = Arc::clone(&cx.focus.glyph);
+        let held = Arc::clone(&cx.glyph);
         let name: Arc<str> = entry.letter.clone().unwrap_or_else(|| Arc::clone(&held));
         let edit = (entry.from == Source::Here).then(|| HeadIcon::new("edit", Icon::Pen, "Edit Glyph"));
         if what(ui, Kind::Icon(Icon::Behind), "Background", "", edit.into_iter().collect()).is_some() {

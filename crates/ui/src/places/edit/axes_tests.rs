@@ -14,6 +14,7 @@ use super::texts::{At, RECORD, Spot, TextId};
 use super::{Canvas, Edit, Place, PlaceCx, Reads};
 use crate::places::testing::{OPTICAL, chord, found, go, key, masters, optical, press, sides, swipe, two_axes};
 use crate::testing::TestApp;
+use crate::places::shared::stand::Stand;
 
 /// Where the three lines of [`three`] stand, by weight and optical size, and the masters there.
 const PLACES: [[f64; 2]; 3] = [[100.0, 18.0], [900.0, 6.0], [100.0, 72.0]];
@@ -403,14 +404,14 @@ fn a_letter_asked_for_at_a_place_moves_no_other_line() {
             let mut places = t.app.places.take().unwrap();
             places.with(&mut t.app, false, |_, cx| {
                 cx.hold(letter);
-                cx.hold_at(&at);
+                cx.move_to(Stand::new(at.to_vec(), None));
             });
             t.app.places = Some(places);
         }),
         ("seen in another place", |t, letter, at| {
             let mut places = t.app.places.take().unwrap();
             places.with(&mut t.app, false, |_, cx| {
-                let seen = crate::places::Seen { place: Some(at.to_vec()), ..crate::places::Seen::letter(&Arc::from(letter)) };
+                let seen = crate::places::Seen { place: Some(Stand::new(at.to_vec(), None)), ..crate::places::Seen::letter(&Arc::from(letter)) };
                 cx.open_in_edit(seen);
             });
             t.app.places = Some(places);
@@ -443,7 +444,7 @@ fn of_several_lines_with_the_same_word_the_one_at_the_place_is_taken() {
         t.app.places = Some(places);
     }
     fn seen(t: &mut TestApp, item: usize, at: [f64; 2]) {
-        let seen = crate::places::Seen { place: Some(at.to_vec()), word: Some(("no".into(), item)), ..crate::places::Seen::letter(&Arc::from("n")) };
+        let seen = crate::places::Seen { place: Some(Stand::new(at.to_vec(), None)), word: Some(("no".into(), item)), ..crate::places::Seen::letter(&Arc::from("n")) };
         with(t, |cx| cx.open_in_edit(seen));
     }
     type Way = fn(&mut TestApp, [f64; 2]);
@@ -451,7 +452,7 @@ fn of_several_lines_with_the_same_word_the_one_at_the_place_is_taken() {
         ("the held letter, as in Compare", |t, at| {
             with(t, |cx| {
                 cx.hold("n");
-                cx.hold_at(&at);
+                cx.move_to(Stand::new(at.to_vec(), None));
             });
         }),
         ("a letter in its word", |t, at| seen(t, 0, at)),
@@ -520,7 +521,7 @@ fn a_drawing_beside_the_row_is_the_one_that_opens() {
     for (master, at, lines_then) in [("m05", PLACES[2], PLACES), ("m03", [100.0, 6.0], [PLACES[0], PLACES[1], [100.0, 6.0]])] {
         let mut places = t.app.places.take().unwrap();
         places.with(&mut t.app, false, |_, cx| {
-            cx.hold_drawing(master);
+            cx.move_to_master(master);
             cx.open_in_edit(crate::places::Seen::letter(&Arc::from("n")));
         });
         t.app.places = Some(places);

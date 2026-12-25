@@ -407,7 +407,7 @@ impl Batch {
                 Cow::Borrowed(own.map(|own| own.names.as_slice()).unwrap_or_default())
             }
             Who::Selected => {
-                let held = Arc::clone(&cx.focus.glyph);
+                let held = Arc::clone(&cx.glyph);
                 let there = cx.view.doc.font.glyph(&held).is_some();
                 let selected = &cx.old_window().view.font_view.selected;
                 if there && !selected.iter().any(|name| **name == *held) {

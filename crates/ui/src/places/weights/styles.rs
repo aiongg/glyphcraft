@@ -30,7 +30,7 @@ impl Weights {
     /// The button that makes a style of the calculated weight one holds, where the row has one without: beside the only
     /// drawing of another width.
     pub(super) fn style_here(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &WeightsWords) {
-        let held = cx.focus.weight;
+        let held = self.row_at(cx);
         if cx.view.doc.font.axes.is_empty() || cx.view.doc.weights.get(held).is_none_or(|w| w.drawn.is_some()) {
             return;
         }
@@ -45,7 +45,7 @@ impl Weights {
 
     /// Adds the weight `which`, and holds it once it is there.
     pub(super) fn add(&mut self, cx: &mut PlaceCx<'_>, which: (Which, Sides), words: &WeightsWords) {
-        let (plan, command) = match add::ready(&cx.view, which, cx.focus.weight, &self.stems, words) {
+        let (plan, command) = match add::ready(&cx.view, which, self.row_at(cx), &self.stems, words) {
             Some(Ok(ready)) => ready,
             Some(Err(why)) => return cx.say(why),
             None => return,

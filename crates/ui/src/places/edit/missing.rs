@@ -26,6 +26,7 @@ use crate::places::shared::part_names::{MARKER, Part, PartWords};
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, bold, font, part, size};
 use crate::places::{PlaceCx, weights};
+use crate::places::shared::stand::Stand;
 
 /// Most styles, and most parts, that are named; of more there is the number.
 const NAMED: usize = 3;
@@ -431,11 +432,11 @@ fn write_cause(ui: &Ui, room: Rect, text: &str, told: &Told, cx: &PlaceCx<'_>) -
 /// Opens Compatibility with the glyph and the master the row names.
 fn show(told: &Told, cx: &mut PlaceCx<'_>) {
     let mut at = json!({ "view": "masters", "glyph": &*told.about });
+    let to = told.cause.as_ref().and_then(|cause| Stand::at_master(&cx.view.doc.font, &cause.master));
     if let Some(cause) = &told.cause {
-        cx.hold_drawing(&cause.master);
         crate::places::put(&mut at, "master", cause.layer.as_str());
     }
-    cx.go(weights::DEF.id, at);
+    cx.go_at(weights::DEF.id, to, at);
 }
 
 /// Two masters and a weight between them, and what the masters need.

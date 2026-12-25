@@ -45,6 +45,7 @@ struct Cell {
     letter: Rc<Drawn>,
     rect: Rect,
     stage: Stage,
+    held: bool,
 }
 
 impl Cell {
@@ -69,7 +70,7 @@ fn height(view: &View, weight: &Weight, kind: &str, part: f64) -> f64 {
 
 /// The metric whose line stands above the held letter, and the part of the em it has in a font that does not say.
 fn line_of(cx: &PlaceCx<'_>) -> (&'static str, f64) {
-    match cx.view.doc.order.entry(&cx.focus.glyph).map(|e| e.kind.plain()) {
+    match cx.view.doc.order.entry(&cx.glyph).map(|e| e.kind.plain()) {
         Some(Kind::Upper | Kind::Figure) => (kinds::CAP_HEIGHT, 0.7),
         _ => (kinds::X_HEIGHT, 0.5),
     }
@@ -86,18 +87,19 @@ impl Weights {
         let look = Look::of(ui);
         let words = Env::of(ui).words::<WeightsWords>();
         let paper = ui.max_rect();
-        let name = Arc::clone(&cx.focus.glyph);
+        let name = Arc::clone(&cx.glyph);
         if cx.view.doc.font.glyph(&name).is_none() {
             say(ui, paper.center(), Align2::CENTER_CENTER, words.no_letters.as_str(), font(size::TEXT), look.quiet);
             return;
         }
         let fault = self.faults.of(&name);
         let list = columns::of(cx, self.show == Show::Every, self.place_shown(), fault.as_deref());
-        let mut cells = place(cx, &name, list, paper);
+        let held = self.column_at(&list, cx);
+        let mut cells = place(cx, &name, list, held, paper);
         let actual = cells.first().map_or(1.0, |c| 1.0 / c.stage.scale.max(f32::EPSILON));
         let zooms = self.read_view(ui, canvas, cx, actual);
         // Every column moves and zooms like the held one.
-        let held = cells.iter().position(|c| c.column.row == Some(cx.focus.weight)).unwrap_or(0);
+        let held = cells.iter().position(|c| c.held).unwrap_or(0);
         if let Some(cell) = cells.get(held) {
             let middle = |c: &Cell| c.letters().center();
             let room = cell.letters().translate(-middle(cell).to_vec2());
@@ -131,8 +133,8 @@ impl Weights {
 
     fn column(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, cell: &Cell, words: &WeightsWords) {
         let look = Look::of(ui);
-        let Cell { column, letter, rect, stage } = cell;
-        let held = column.row == Some(cx.focus.weight);
+        let Cell { column, letter, rect, stage, held } = cell;
+        let held = *held;
         let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(*rect));
         if held {
             painter.rect_filled(rect.shrink(4.0), look.radius + 2.0, look.soft.gamma_multiply(0.45));
@@ -177,7 +179,7 @@ impl Weights {
         cx.ink.letter(&painter, letter, stage.origin, stage.scale, if open { look.hover } else { look.side_rest });
         cx.ink.outline(&painter, letter, stage.origin, stage.scale, Stroke::new(1.2, if open { look.ink } else { look.between }));
         if let Some(layer) = column.layer() {
-            points(&painter, look, &cx.view.doc.font, &cx.focus.glyph, layer, stage);
+            points(&painter, look, &cx.view.doc.font, &cx.glyph, layer, stage);
         }
         self.buttons(ui, cx, cell, held, words);
         self.numbers(ui, cx, cell, words);
@@ -202,7 +204,7 @@ impl Weights {
 
     /// Gives this letter a drawing of its own at a weight nobody drew, as the undo step `label`.
     pub(super) fn draw_here(&mut self, cx: &mut PlaceCx<'_>, weight: &Weight, label: &str) {
-        let name = Arc::clone(&cx.focus.glyph);
+        let name = Arc::clone(&cx.glyph);
         let location = axis::location(&cx.view.doc, weight);
         cx.edit(batch(label, vec![step("layers.addIntermediate", json!({ "glyph": &*name, "location": location }))]));
     }
@@ -212,7 +214,7 @@ impl Weights {
     fn numbers(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, cell: &Cell, words: &WeightsWords) {
         let look = Look::of(ui);
         let Cell { column, letter, rect, .. } = cell;
-        let glyph = Arc::clone(&cx.focus.glyph);
+        let glyph = Arc::clone(&cx.glyph);
         let stem = self.stems.of(letter, cx.view.em());
         let derived = column.layer().is_some_and(|l| made_of_parts(&cx.view.doc.font, &glyph, l));
         let empty = letter.bounds.is_none();
@@ -266,9 +268,7 @@ impl Weights {
             if response.clicked() {
                 self.finish(cx);
                 self.typing = Some(Typing { key, what, fresh: true });
-                if let Some(row) = column.row {
-                    cx.hold_weight(row);
-                }
+                self.select_column(column, cx);
             }
         }
         if let Some((from, forward)) = tabbed {
@@ -288,7 +288,7 @@ impl Weights {
         if delta.abs() < 1e-6 {
             return;
         }
-        let glyph = Arc::clone(&cx.focus.glyph);
+        let glyph = Arc::clone(&cx.glyph);
         let links = self.links(cx);
         let label = fill(words.change_of.as_str(), "letter", &cx.view.doc.show(&glyph));
         let doc = Rc::clone(&cx.view.doc);
@@ -325,9 +325,7 @@ impl Weights {
             && let Some((cell, side)) = near(p)
         {
             self.finish(cx);
-            if let Some(row) = cell.column.row {
-                cx.hold_weight(row);
-            }
+            self.select_column(&cell.column, cx);
             self.drag = Some(Drag { x: p.x, scale: cell.stage.scale, side, column: cell.column.clone() });
         }
         if let Some(drag) = self.drag.clone() {
@@ -349,20 +347,16 @@ impl Weights {
         let Some(cell) = canvas.interact_pointer_pos().and_then(under) else { return };
         if canvas.clicked() || canvas.double_clicked() {
             self.finish(cx);
-            if let Some(row) = cell.column.row {
-                cx.hold_weight(row);
-            }
+            self.select_column(&cell.column, cx);
         }
         if canvas.double_clicked() {
-            let layer = cell.column.layer().map(str::to_string);
-            // A drawing that lies beside the row.
-            let place = (cell.column.row.is_none() && layer.is_some()).then(|| cell.column.weight.location.clone());
-            cx.open_in_edit(Seen { layer, place, ..Seen::letter(&cx.focus.glyph) });
+            let (layer, place) = self.selected_drawing(cx);
+            cx.open_in_edit(Seen { layer, place, ..Seen::letter(&cx.glyph) });
         }
     }
 
     fn move_side(&mut self, cx: &mut PlaceCx<'_>, drag: &Drag, delta: f64, words: &WeightsWords) {
-        let glyph = Arc::clone(&cx.focus.glyph);
+        let glyph = Arc::clone(&cx.glyph);
         let links = self.links(cx);
         let label = fill(words.change_of.as_str(), "letter", &cx.view.doc.show(&glyph));
         let doc = Rc::clone(&cx.view.doc);
@@ -376,13 +370,12 @@ impl Weights {
     }
 }
 
-/// Lays the columns out side by side, their letters at one size.
-fn place(cx: &PlaceCx<'_>, name: &str, list: Vec<Column>, paper: Rect) -> Vec<Cell> {
+/// Lays the columns out side by side, their letters at one size. `held`: the one that is selected.
+fn place(cx: &PlaceCx<'_>, name: &str, list: Vec<Column>, held: Option<usize>, paper: Rect) -> Vec<Cell> {
     let em = cx.view.em();
     let inside = paper.shrink2(vec2(gap::M, gap::XS));
     let fit = ((inside.width() / COLUMN).floor() as usize).clamp(1, list.len().max(1));
-    let held = list.iter().position(|c| c.row == Some(cx.focus.weight)).unwrap_or(0);
-    let first = held.saturating_sub(fit / 2).min(list.len().saturating_sub(fit));
+    let first = held.unwrap_or(0).saturating_sub(fit / 2).min(list.len().saturating_sub(fit));
     let shown: Vec<(Column, Rc<Drawn>)> = list
         .into_iter()
         .skip(first)
@@ -411,7 +404,7 @@ fn place(cx: &PlaceCx<'_>, name: &str, list: Vec<Column>, paper: Rect) -> Vec<Ce
         let rect = Rect::from_min_size(pos2(inside.left() + i as f32 * each, inside.top()), vec2(each, inside.height()));
         let (from, to) = reach(&letter);
         let x = rect.center().x - ((from + to) / 2.0) as f32 * scale;
-        Cell { column, letter, rect, stage: Stage { origin: pos2(x, y), scale } }
+        Cell { column, letter, rect, stage: Stage { origin: pos2(x, y), scale }, held: held == Some(first + i) }
     });
     cells.collect()
 }

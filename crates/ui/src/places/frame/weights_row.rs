@@ -28,6 +28,7 @@ use crate::places::shared::weights::{self, APART, Weight};
 use crate::places::tokens::{Look, font, gap, size};
 use crate::places::weights::{WeightsWords, add, fill, names};
 use crate::places::{Place, PlaceCx, edit};
+use crate::places::shared::stand::Stand;
 
 /// The least room of a stop at the usual size of words, and the room that is asked for it; more stops than fit scroll with
 /// the held one.
@@ -149,34 +150,29 @@ pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp
     let Some(axis) = axis else {
         places.with(app, second, |made, cx| {
             made.led();
-            cx.hold_weight(v.round().max(0.0) as usize);
+            if let Some(to) = cx.view.at(v.round().max(0.0) as usize).weight().map(Stand::of) {
+                cx.move_to(to);
+            }
         });
         return;
     };
-    let held = places.with(app, second, |_, cx| cx.view.weight().map(|w| w.location.clone()));
-    let Some(Some(mut location)) = held else { return };
+    let Some(held) = places.stand_of(second) else { return };
     // The weight of the drawing that shows is chosen while one between the weights shows in its place.
     if at.as_ref().and_then(|at| at.get(axis)).is_some_and(|at| (at - v).abs() < APART) {
         return;
     }
-    let mut there = location.clone();
-    if let Some(slot) = there.get_mut(axis) {
-        *slot = v;
-    }
+    let there = held.with(axis, v);
     places.with(app, second, |_, cx| {
-        let here = |weight: &&Weight| weight.location.iter().zip(&there).all(|(a, b)| (a - b).abs() < APART);
+        let here = |weight: &&Weight| weight.location.iter().zip(there.values()).all(|(a, b)| (a - b).abs() < APART);
         let master = cx.view.doc.weights.iter().find(here).and_then(|weight| weight.drawn.clone());
         if let Some(id) = master {
             edit::layers::show_own(cx, &id);
             ui.ctx().request_repaint();
         }
     });
-    if let Some(slot) = location.get_mut(axis)
-        && *slot != v
-    {
-        *slot = v;
+    if held.values().get(axis).is_some_and(|at| *at != v) {
         places.with(app, second, |made, _| made.led());
-        places.stand(app, second, &location);
+        places.move_to(app, second, there);
         ui.ctx().request_repaint();
     }
 }
@@ -187,7 +183,7 @@ fn strip(ui: &mut Ui, rect: Rect, bad: &[Bad], at: Option<&[f64]>, made: &dyn Pl
     let look = Look::of(ui);
     let words = Env::of(ui).words::<FrameWords>();
     let doc = std::rc::Rc::clone(&cx.view.doc);
-    let mut list = scales::of(ui, &doc, cx.focus.weight, bad, words.axis.as_str());
+    let mut list = scales::of(ui, &doc, cx.view.weight, bad, words.axis.as_str());
     for axis in list.iter_mut().filter(|axis| axis.numbers) {
         axis.scale.at = at.and_then(|at| at.get(axis.scale.axis)).copied().unwrap_or(axis.scale.at);
     }
@@ -309,7 +305,7 @@ fn columns(ui: &mut Ui, rect: Rect, id: Id, axis: &Axis, bad: &[Bad], made: &dyn
     let mut dots = Vec::with_capacity(fit);
     let stacks = made.weight_cluster(&held, cx).is_some();
     let frame = Env::of(ui).words::<FrameWords>();
-    let told = missing::of(ui.ctx(), cx.slot, &cx.focus.glyph).filter(|_| cx.place == edit::DEF.id);
+    let told = missing::of(ui.ctx(), cx.slot, &cx.glyph).filter(|_| cx.place == edit::DEF.id);
     let named_master = told.as_ref().and_then(|told| told.cause.as_ref()).map(|cause| cause.master.as_str());
     for (n, (i, stop)) in axis.stops.iter().enumerate().skip(first).take(fit).enumerate() {
         let on = on(stop.v);
@@ -494,7 +490,7 @@ fn animate(ui: &mut Ui, rect: Rect, cx: &mut PlaceCx<'_>, led: bool) -> Option<T
     let id = cx.slot.with("axes animated");
     let running: Option<Sweep> = ui.data(|d| d.get_temp(id));
     let doc = std::rc::Rc::clone(&cx.view.doc);
-    let list = scales::of(ui, &doc, cx.focus.weight, &[], "");
+    let list = scales::of(ui, &doc, cx.view.weight, &[], "");
     let far = |axis: &&Axis| {
         let (low, high) = axis.scale.ends();
         axis.numbers && high - low > APART

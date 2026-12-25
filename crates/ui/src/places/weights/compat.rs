@@ -25,6 +25,7 @@ use crate::places::kit::{self, Icon, icon, number, press};
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, font, gap, part, size};
 use crate::places::{PlaceCx, Seen};
+use crate::places::shared::stand::Stand;
 
 craft::ui::words! {
     /// The words of the panel Compatibility.
@@ -356,12 +357,12 @@ impl Weights {
 
     /// The row that stands open: the held glyph's, unless it was closed.
     fn open_row(&self, problems: &[Problem], cx: &PlaceCx<'_>) -> Option<usize> {
-        problems.iter().position(|p| p.name == cx.focus.glyph).filter(|_| !self.shut)
+        problems.iter().position(|p| p.name == cx.glyph).filter(|_| !self.shut)
     }
 
     /// What repairs `fault` of the held glyph; `None` where somebody has to draw.
     fn mend(&mut self, cx: &mut PlaceCx<'_>, fault: &Fault, words: &Telling) -> Option<Mend> {
-        let held = Arc::clone(&cx.focus.glyph);
+        let held = Arc::clone(&cx.glyph);
         if let Some(command) = fault.repair(words) {
             return Some(Mend::Now(command));
         }
@@ -377,7 +378,7 @@ impl Weights {
     /// How the drawing `layer` of the held glyph begins again, kept while neither changes.
     fn how_again(&mut self, cx: &PlaceCx<'_>, layer: &str) -> Option<Rc<Again>> {
         let doc = Rc::clone(&cx.view.doc);
-        let held = &cx.focus.glyph;
+        let held = &cx.glyph;
         if let Some((.., how)) = self.again.as_ref().filter(|(font, name, of, _)| Arc::ptr_eq(font, &doc.font) && name == held && of == layer) {
             return Some(Rc::clone(how));
         }
@@ -434,7 +435,7 @@ impl Weights {
         let listing = self.lists.read(cx);
         let looked = self.faults.settled(&doc.font);
         let ready = looked && !cx.repairs().busy(doc.id);
-        let selected = problems.iter().position(|p| p.name == cx.focus.glyph);
+        let selected = problems.iter().position(|p| p.name == cx.glyph);
         let open = self.open_row(problems, cx);
         // The engine names one of several drawings that differ; the one that is held comes first.
         let fault = selected.and_then(|i| problems.get(i)).map(|problem| {
@@ -453,7 +454,7 @@ impl Weights {
         });
         let own_rows: Vec<MenuRow> = fault.as_ref().map_or_else(Vec::new, |fault| {
             let blends = self.faults.blends(fault);
-            let there = doc.font.glyph(&cx.focus.glyph).filter(|_| blends).and_then(|glyph| fault.place(&doc, glyph));
+            let there = doc.font.glyph(&cx.glyph).filter(|_| blends).and_then(|glyph| fault.place(&doc, glyph));
             let more = [MenuRow::new("between", words.between.as_str()).off(there.is_none()), MenuRow::new("edit", words.edit.as_str())];
             mends.clone().into_iter().chain(more).collect()
         });
@@ -589,9 +590,10 @@ impl Weights {
             }
             Some(Turn::Picture(id, opens)) => {
                 self.finish(cx);
-                cx.hold_drawing(&id);
                 if opens {
                     self.open_drawing(cx, &id);
+                } else {
+                    cx.move_to_master(&id);
                 }
             }
             Some(Turn::Do("check", _)) => {
@@ -615,7 +617,6 @@ impl Weights {
                     ("edit", _) => {
                         self.finish(cx);
                         cx.hold(&problem.name);
-                        cx.hold_drawing(drawing(&fault));
                         self.open_drawing(cx, drawing(&fault));
                     }
                     ("between", _) => {
@@ -643,7 +644,8 @@ impl Weights {
 
     /// Opens the held glyph in Edit, at the drawing `layer`.
     fn open_drawing(&mut self, cx: &mut PlaceCx<'_>, layer: &str) {
-        let seen = Seen { layer: Some(layer.to_string()).filter(|id| !id.is_empty()), ..self.as_seen(cx) };
+        let place = Stand::at_master(&cx.view.doc.font, layer);
+        let seen = Seen { layer: Some(layer.to_string()).filter(|id| !id.is_empty()), place, ..self.as_seen(cx) };
         cx.open_in_edit(seen);
     }
 
@@ -652,8 +654,8 @@ impl Weights {
         let problems = self.problems(&cx.view.doc.font);
         let bad: Vec<Arc<str>> = problems.iter().filter(|p| p.stops).map(|p| Arc::clone(&p.name)).collect();
         let list: Vec<Arc<str>> = problems.into_iter().map(|p| p.name).collect();
-        let after = list.iter().position(|name| *name == cx.focus.glyph).map(|i| list.get(i + 1).or(list.first()).cloned());
-        let next = after.unwrap_or_else(|| faults::next(&bad, &cx.view.doc.font, &cx.focus.glyph).or_else(|| list.first().cloned()));
+        let after = list.iter().position(|name| *name == cx.glyph).map(|i| list.get(i + 1).or(list.first()).cloned());
+        let next = after.unwrap_or_else(|| faults::next(&bad, &cx.view.doc.font, &cx.glyph).or_else(|| list.first().cloned()));
         if let Some(name) = next {
             self.hold_fault(cx, &name);
             self.reveal = true;

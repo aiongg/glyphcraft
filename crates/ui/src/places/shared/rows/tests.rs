@@ -11,6 +11,7 @@ use serde_json::json;
 
 use super::*;
 use crate::places::testing::{font_at, n_at};
+use crate::places::shared::stand::Stand;
 
 /// The store over a font, as the window has it.
 struct Desk {

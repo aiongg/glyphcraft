@@ -46,7 +46,7 @@ impl Column {
 /// one holds. `place` is a place between the drawings that one looks at.
 pub fn of(cx: &PlaceCx<'_>, all: bool, place: Option<f64>, fault: Option<&Fault>) -> Vec<Column> {
     let doc = Rc::clone(&cx.view.doc);
-    let glyph = doc.font.glyph(&cx.focus.glyph);
+    let glyph = doc.font.glyph(&cx.glyph);
     let axis = Axis::of(&doc);
     let mut single: Vec<(f64, String)> = match (&axis, glyph) {
         (Some(axis), Some(glyph)) => glyph.layers.iter().filter_map(|l| Some((axis.of_layer(&doc, l)?, l.id.clone()))).collect(),
@@ -70,7 +70,7 @@ pub fn of(cx: &PlaceCx<'_>, all: bool, place: Option<f64>, fault: Option<&Fault>
             }
             _ => Source::Between,
         };
-        if all || i == cx.focus.weight || source != Source::Between {
+        if all || i == cx.view.weight || source != Source::Between {
             out.push(Column { weight, row: Some(i), source });
         }
     }

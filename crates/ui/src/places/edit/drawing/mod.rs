@@ -161,7 +161,7 @@ impl Draw {
         let row = Rc::clone(&cx.view.doc.weights);
         let drawn = |id: Option<&str>| row.iter().position(|w| w.drawn.is_some() && w.drawn.as_deref() == id);
         let master = cx.view.weight().and_then(|w| w.drawn.clone());
-        let want = (cx.view.doc.id, Arc::clone(&cx.focus.glyph), master);
+        let want = (cx.view.doc.id, Arc::clone(&cx.glyph), master);
         let away = std::mem::take(&mut self.away);
         let stands = self.told.as_ref() == Some(&want) && !away;
         let app = cx.old_window();
@@ -174,7 +174,7 @@ impl Draw {
         {
             // Another master came from a menu or a shortcut: the row follows, to another width too.
             self.told = None;
-            cx.hold_drawing(&on);
+            cx.move_to_master(&on);
             return;
         }
         let app = cx.old_window();
@@ -192,7 +192,7 @@ impl Draw {
             self.entry = None;
             self.told = Some(want);
         }
-        let held = Arc::clone(&cx.focus.glyph);
+        let held = Arc::clone(&cx.glyph);
         if std::mem::take(&mut self.fresh) || (arrives && cx.old_window().view.text.current() != Some(&*held)) {
             show_alone(cx, &held);
         }
@@ -270,7 +270,7 @@ impl Draw {
             }
         };
         let em = cx.view.em();
-        let told = missing::of(ui.ctx(), cx.slot, &cx.focus.glyph);
+        let told = missing::of(ui.ctx(), cx.slot, &cx.glyph);
         let GlyphCraftApp { view, models, sent, active_tool, tools, overlays, .. } = cx.old_window();
         let mut tokens = look::tokens(&models.canvas_tokens, look, view.display.rulers);
         tokens.master_canvas = None;
@@ -390,7 +390,7 @@ impl Draw {
     /// Points the canvas at the held letter. `false` while there is no drawing of it to show in this pass: a weight between two
     /// drawings has none of its own.
     pub fn point_at_held(&mut self, cx: &mut PlaceCx<'_>) -> bool {
-        if cx.view.weight().is_none_or(|weight| weight.drawn.is_none()) || cx.view.doc.font.glyph(&cx.focus.glyph).is_none() {
+        if cx.view.weight().is_none_or(|weight| weight.drawn.is_none()) || cx.view.doc.font.glyph(&cx.glyph).is_none() {
             return false;
         }
         self.follow(cx);
@@ -452,14 +452,14 @@ impl Draw {
         let Some(layer) = at.get("layer").and_then(Value::as_str) else { return };
         if cx.view.doc.font.master(layer).is_ok() {
             self.at_layer = None;
-            cx.hold_drawing(layer);
+            cx.move_to_master(layer);
             return;
         }
-        let held = Arc::clone(&cx.focus.glyph);
+        let held = Arc::clone(&cx.glyph);
         let master = cx.view.doc.font.glyph(&held).and_then(|g| g.layers.iter().find(|l| l.id == layer)).map(|l| l.master.clone());
         let Some(master) = master else { return };
         // The canvas stays at the weight the drawing belongs to.
-        cx.hold_drawing(&master);
+        cx.move_to_master(&master);
         self.at_layer = Some((held, layer.to_string()));
     }
 

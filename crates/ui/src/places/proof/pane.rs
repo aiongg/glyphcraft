@@ -187,15 +187,12 @@ impl Proof {
     fn style(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ProofWords) {
         let doc = Rc::clone(&cx.view.doc);
         let all = self.styles.of(&doc, || cx.old_window().session.designspace().ok());
-        let now = styles::held(&doc, &all, cx.focus.weight);
+        let now = styles::held(&doc, &all, cx.view.weight);
         let choices: Vec<Choice<usize>> = all.list.iter().enumerate().map(|(nth, style)| Choice::new(nth, style.name.as_str())).collect();
         let rect = panel::row(ui, words.style.as_str());
         let picked = List::new(words.style.as_str(), now.as_ref(), &choices).off(self.page == Page::Styles).show(ui, rect);
         if let Some(style) = picked.and_then(|nth| all.list.get(nth)) {
-            match styles::in_row(&doc, style) {
-                Some(row) => cx.hold_weight(row),
-                None => cx.hold_at(&style.location),
-            }
+            cx.move_to(styles::stand(&doc, style));
             self.mark = None;
         }
     }
@@ -297,7 +294,7 @@ impl Proof {
     /// The features a reader switches: first those that change something on this page.
     fn switches(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ProofWords) {
         let look = Look::of(ui);
-        let weight = cx.focus.weight;
+        let weight = cx.view.weight;
         let setting = self.shapers.of(cx, weight);
         let Some(shaper) = setting.shaper() else {
             panel::empty(ui, if setting.error.is_some() { words.no_features.as_str() } else { words.reading.as_str() });

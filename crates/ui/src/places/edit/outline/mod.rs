@@ -168,8 +168,8 @@ fn moves(cx: &mut PlaceCx<'_>) -> bool {
 /// the nearest weight that has it is held, one pass later.
 fn is_drawn(ui: &Ui, cx: &mut PlaceCx<'_>) -> bool {
     let doc = Rc::clone(&cx.view.doc);
-    let Some(glyph) = doc.font.glyph(&cx.focus.glyph) else { return false };
-    let Some(held) = doc.weights.get(cx.focus.weight) else { return false };
+    let Some(glyph) = doc.font.glyph(&cx.glyph) else { return false };
+    let Some(held) = doc.weights.get(cx.view.weight) else { return false };
     let has = |weight: &Weight| weight.drawn.as_deref().is_some_and(|id| glyph.layer(id).is_some());
     if has(held) {
         return true;
@@ -213,7 +213,7 @@ impl Outline {
     /// weight between two drawings.
     fn point(&mut self, ui: &Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>) -> bool {
         let Some((line, letter)) = canvas.held() else { return false };
-        if letter.missing.is_some() || *cx.focus.glyph != *letter.name || line.view.key() != cx.view.key() {
+        if letter.missing.is_some() || *cx.glyph != *letter.name || line.view.key() != cx.view.key() {
             return false;
         }
         if is_between(cx) {
@@ -296,7 +296,7 @@ impl Outline {
 
     /// Offers a drawing at a weight between two drawings, under the letter one tried to draw there.
     fn offer_drawing(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
-        let here = self.tried.as_ref().is_some_and(|(glyph, weight)| *glyph == cx.focus.glyph && *weight == cx.view.key());
+        let here = self.tried.as_ref().is_some_and(|(glyph, weight)| *glyph == cx.glyph && *weight == cx.view.key());
         let Some(weight) = cx.view.weight().filter(|weight| here && weight.drawn.is_none()).map(|weight| weight.name.clone()) else { return };
         let Some((line, letter)) = canvas.held() else { return };
         let area = letter_area(line, letter);
@@ -384,7 +384,7 @@ impl Tool for Outline {
         self.press(pointer, canvas, cx);
         let ends = matches!(pointer.phase, Phase::Click | Phase::Double | Phase::Drop);
         if ends && held.is_some() && canvas.held_spot() == held && is_between(cx) {
-            self.tried = Some((Arc::clone(&cx.focus.glyph), cx.view.key()));
+            self.tried = Some((Arc::clone(&cx.glyph), cx.view.key()));
         }
     }
 

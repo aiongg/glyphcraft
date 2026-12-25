@@ -29,6 +29,7 @@ use crate::places::shared::scripts;
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, part};
 use crate::places::used::{self, Thing};
+use crate::places::shared::stand::Stand;
 
 craft::ui::words! {
     /// The words of the lists of the screen Masters.
@@ -191,9 +192,6 @@ fn stands_at(row: &Weight, held: &Weight) -> bool {
     if held.location.is_empty() { row.drawn.is_some() && row.drawn == held.drawn } else { family::same(&row.location, &held.location) }
 }
 
-/// What was held in the last pass: its place, and what is drawn there.
-type Seen = (Vec<f64>, Option<String>);
-
 /// What the lists keep from pass to pass.
 #[derive(Default)]
 pub struct Lists {
@@ -206,7 +204,8 @@ pub struct Lists {
     read: Option<(Arc<Font>, Rc<Listing>)>,
     /// The letter before the names, for one state of the font.
     letter: Option<(Arc<Font>, Option<Arc<str>>)>,
-    seen: Option<Seen>,
+    /// Where one stood once a row was picked: that row counts while one stands there, whatever else lies there.
+    at: Option<Stand>,
     /// The font and its masters when one was to come: the new one is selected once it is there.
     before: Option<(u64, Vec<String>)>,
     /// The place of a style that was to come.
@@ -279,25 +278,24 @@ impl Lists {
         }
     }
 
-    /// Selects what lies where one looks, once one looks elsewhere, and what was to come once it is there.
+    /// Selects what lies where one looks, but for a row that was picked there, and what was to come once it is there.
     fn keep_up(&mut self, cx: &mut PlaceCx<'_>, listing: &Listing) {
         let doc = Rc::clone(&cx.view.doc);
         self.axis = self.axis.min(doc.font.axes.len().saturating_sub(1));
-        if let Some(held) = cx.view.weight() {
-            let now = (held.location.clone(), held.drawn.clone());
-            if self.seen.as_ref() != Some(&now) {
-                self.seen = Some(now);
-                let there = |row: &&Listed| stands_at(&row.weight, held);
-                if self.master.as_ref().and_then(|id| listing.of(&Pick::Master(id.clone()))).is_none_or(|row| !there(&row))
-                    && let Some(id) = listing.masters.iter().find(there).and_then(|row| row.weight.drawn.clone())
-                {
-                    self.master = Some(id);
-                }
-                if listing.of(&Pick::Style(self.style)).is_none_or(|row| !there(&row))
-                    && let Some(Pick::Style(i)) = listing.styles.iter().find(there).map(|row| &row.pick)
-                {
-                    self.style = *i;
-                }
+        let picked = self.at.as_ref() == Some(&cx.stand());
+        if let Some(held) = cx.view.weight().filter(|_| !picked) {
+            let there = |row: &&Listed| stands_at(&row.weight, held);
+            // Of several masters at one spot it is the one that one stands at.
+            let own = |row: &&Listed| row.weight.drawn == held.drawn;
+            let masters = || listing.masters.iter().filter(there);
+            let stays = self.master.as_ref().and_then(|id| listing.of(&Pick::Master(id.clone()))).is_some_and(|row| there(&row) && own(&row));
+            if !stays && let Some(id) = masters().find(own).or_else(|| masters().next()).and_then(|row| row.weight.drawn.clone()) {
+                self.master = Some(id);
+            }
+            if listing.of(&Pick::Style(self.style)).is_none_or(|row| !there(&row))
+                && let Some(Pick::Style(i)) = listing.styles.iter().find(there).map(|row| &row.pick)
+            {
+                self.style = *i;
             }
         }
         if self.master.as_ref().is_none_or(|id| doc.font.master(id).is_err()) {
@@ -332,13 +330,8 @@ impl Lists {
             Pick::Style(i) => (self.tab, self.style) = (Tab::Styles, *i),
         }
         let Some(row) = listing.of(pick) else { return };
-        if row.weight.location.is_empty() {
-            if let Some(id) = &row.weight.drawn {
-                cx.hold_drawing(id);
-            }
-        } else {
-            cx.hold_at(&row.weight.location);
-        }
+        cx.move_to(Stand::of(&row.weight));
+        self.at = Some(cx.stand());
     }
 
     /// The rows of the front list.
@@ -627,7 +620,7 @@ impl Weights {
     ) -> (Vec<HeadIcon<'w>>, Vec<HeadIcon<'w>>) {
         let doc = &cx.view.doc;
         let thing = self.lists.thing(&doc.font);
-        let held = cx.focus.weight;
+        let held = cx.view.weight;
         let choices = |between: bool| {
             let all = add::choices(doc, held, shared).into_iter();
             all.filter(move |((which, _), _)| (*which == Which::Between) == between).map(|(which, text)| MenuRow::new(adds(which), text))
@@ -695,7 +688,7 @@ impl Weights {
                     cx.edit(add::drawn(&command, &name));
                 }
             }
-            "between.master" => match add::ready(&cx.view, (Which::Between, Sides::Give), cx.focus.weight, &self.stems, shared) {
+            "between.master" => match add::ready(&cx.view, (Which::Between, Sides::Give), cx.view.weight, &self.stems, shared) {
                 Some(Ok((plan, command))) => {
                     self.expect_master(&doc);
                     cx.edit(add::drawn(&command, &plan.name));
@@ -715,7 +708,7 @@ impl Weights {
             "delete" => self.delete(cx, &doc, words, shared),
             "style" => {
                 let family = self.family(cx);
-                if let Some((_, command)) = add::here(&doc, &family, cx.focus.weight, shared) {
+                if let Some((_, command)) = add::here(&doc, &family, cx.view.weight, shared) {
                     self.lists.next = cx.view.weight().map(|w| w.location.clone());
                     cx.edit(command);
                 }
@@ -781,7 +774,7 @@ impl Weights {
         match self.lists.tab {
             Tab::Masters => {
                 let Some(id) = self.lists.master.take().filter(|id| master_goes(doc, id)) else { return };
-                self.lists.seen = None;
+                self.lists.at = None;
                 let remove = step("font.master.remove", json!({ "masters": [{ "id": id }] }));
                 family::edit(cx, batch(words.delete_master.as_str(), vec![remove]), shared);
             }
@@ -834,7 +827,7 @@ fn calculated<'l>(cx: &PlaceCx<'_>, listing: &'l Listing) -> Option<&'l Listed> 
 fn bare_place(cx: &PlaceCx<'_>, family: &Family, shared: &WeightsWords) -> Option<(String, CommandRef)> {
     let doc = &cx.view.doc;
     cx.view.weight().filter(|w| w.drawn.is_none() && !w.location.is_empty())?;
-    add::here(doc, family, cx.focus.weight, shared).filter(|(name, _)| !names::taken(&doc.font, name))
+    add::here(doc, family, cx.view.weight, shared).filter(|(name, _)| !names::taken(&doc.font, name))
 }
 
 /// Whether the font has calculated styles between masters, which can be spread.

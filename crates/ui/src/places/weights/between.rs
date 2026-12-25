@@ -12,6 +12,7 @@ use crate::places::edit::space::links::{self, Entered};
 use crate::places::kit::{self, number};
 use crate::places::shared::line::Side;
 use crate::places::tokens::{Look, size};
+use crate::places::shared::stand::Stand;
 
 /// The room of the slider, wide and narrow.
 const TRACK: [f32; 2] = [220.0, 120.0];
@@ -77,11 +78,11 @@ impl Weights {
     /// Holds the weight that was asked for once the row has it.
     pub(super) fn hold_asked(&mut self, cx: &mut PlaceCx<'_>) {
         let Some((v, axis)) = self.hold_next.zip(Axis::of(&cx.view.doc)) else { return };
-        let found = cx.view.doc.weights.iter().position(|w| (axis.value(w) - v).abs() < APART);
-        if let Some(i) = found {
+        let found = cx.view.doc.weights.iter().find(|w| (axis.value(w) - v).abs() < APART).map(Stand::of);
+        if let Some(to) = found {
             self.hold_next = None;
             self.lists.follow = true;
-            cx.hold_weight(i);
+            cx.move_to(to);
         }
     }
 }

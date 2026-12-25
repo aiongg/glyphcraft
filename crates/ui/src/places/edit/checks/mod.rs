@@ -50,7 +50,8 @@ use crate::app::Msg;
 use crate::places::kit::panel::MenuRow;
 use crate::places::release::work::{Checked, Desk};
 use crate::places::tokens::Look;
-use crate::places::{PlaceCx, STAND, put};
+use crate::places::shared::stand::Stand;
+use crate::places::{PlaceCx, put};
 use crate::shell::font_audit::reveal::font_info_tab;
 use crate::shell::font_audit::run::Severity;
 use crate::shell::font_info_tabs::show_code;
@@ -296,7 +297,7 @@ impl Checks {
     /// letter or a change ends that look, and while something is dragged none begins and the dot stays.
     pub fn dot(&mut self, words: &ChecksWords, ctx: &Context, cx: &mut PlaceCx<'_>) -> Option<String> {
         let at = now(cx);
-        let glyph = Arc::clone(&cx.focus.glyph);
+        let glyph = Arc::clone(&cx.glyph);
         let (key, changing) = ((at.0, at.1, Arc::clone(&glyph)), cx.changing());
         self.dot.halt(|of| changing || *of != key);
         if let Some((_, whole)) = known(&self.whole, at.0).filter(|(of, _)| **of == at) {
@@ -322,7 +323,7 @@ impl Checks {
 
     /// How many faults the dot knows of the held letter, which may be of the font before the last change.
     fn troubles(&self, cx: &PlaceCx<'_>) -> usize {
-        let said = self.said.as_ref().filter(|said| said.font.0 == cx.view.doc.id && said.glyph == cx.focus.glyph);
+        let said = self.said.as_ref().filter(|said| said.font.0 == cx.view.doc.id && said.glyph == cx.glyph);
         said.map_or(0, |said| said.count)
     }
 
@@ -335,8 +336,8 @@ impl Checks {
     /// Has the held letter looked at alone.
     fn look_at_held(&mut self, ctx: &Context, cx: &mut PlaceCx<'_>) {
         let at = now(cx);
-        let scope = Scope::Letter(Arc::clone(&cx.focus.glyph));
-        let key = (at.0, at.1, Arc::clone(&cx.focus.glyph));
+        let scope = Scope::Letter(Arc::clone(&cx.glyph));
+        let key = (at.0, at.1, Arc::clone(&cx.glyph));
         self.held.keep(cx, ctx, &key, "checks of a letter", move |session: &mut Session, desk: &Desk| found::look(session, desk, &scope, None));
     }
 
@@ -353,7 +354,7 @@ impl Checks {
     /// Whether what the list is about was looked at as it is now, but for the files.
     fn looked(&self, cx: &PlaceCx<'_>) -> bool {
         let at = now(cx);
-        self.whole.fresh(&at) || (self.alone_here(cx) && self.held.fresh(&(at.0, at.1, Arc::clone(&cx.focus.glyph))))
+        self.whole.fresh(&at) || (self.alone_here(cx) && self.held.fresh(&(at.0, at.1, Arc::clone(&cx.glyph))))
     }
 
     /// What the list is made of, but for the files: the last look at the font, or that at the held letter alone.
@@ -363,7 +364,7 @@ impl Checks {
             && !self.whole.fresh(&now(cx))
             && let Some(((doc, revision, name), Ok(found))) = self.held.known()
             && *doc == id
-            && *name == cx.focus.glyph
+            && *name == cx.glyph
         {
             return Some(((*doc, *revision), found));
         }
@@ -399,7 +400,7 @@ impl Checks {
         if !listed || large || !self.looked(cx) || self.asked.is_some_and(|asked| !self.files.fresh(&asked)) {
             return;
         }
-        let start = match self.here().then(|| Arc::clone(&cx.focus.glyph)) {
+        let start = match self.here().then(|| Arc::clone(&cx.glyph)) {
             Some(glyph) => Start { scopes: vec![Scope::Letter(glyph)], kinds: None, memory: None },
             None => {
                 let Some((_, whole)) = known(&self.whole, at.0) else { return };
@@ -450,7 +451,7 @@ impl Checks {
     fn tried(&self, cx: &PlaceCx<'_>) -> Option<(&Tried, bool)> {
         let at = now(cx);
         let ((of, _, letter), tried) = self.tried.known()?;
-        let here = letter.is_some() == self.here() && letter.as_ref().is_none_or(|letter| *letter == cx.focus.glyph);
+        let here = letter.is_some() == self.here() && letter.as_ref().is_none_or(|letter| *letter == cx.glyph);
         let tried = tried.as_ref().ok().filter(|tried| here && of.0 == at.0 && tried.fewer > 0)?;
         Some((tried, *of == at && self.looked(cx)))
     }
@@ -579,7 +580,7 @@ impl Checks {
             whole: whole.map(|(at, _)| at),
             files: files.map(|(at, _)| at),
             shows: self.shows,
-            here: self.here().then(|| Arc::clone(&cx.focus.glyph)),
+            here: self.here().then(|| Arc::clone(&cx.glyph)),
             ignored: self.ignored,
         };
         if let Some((of, list)) = &self.list
@@ -692,7 +693,7 @@ impl Checks {
                     self.asked = Some(now(cx));
                 }
             }
-            Act::Grid(title, names) => in_grid(&title, &names, cx),
+            Act::Grid(title, names) => in_grid(&title, &names, (None, None), cx),
             Act::Stops => cx.go("release", json!({ "page": "files" })),
             Act::Select(key) => self.selected = if self.selected.as_ref() == Some(&key) { None } else { Some(key) },
         }
@@ -720,56 +721,48 @@ impl Checks {
         let there = |name: &str| cx.view.doc.font.glyph(name).is_some();
         let name = letter.map(|letter| Arc::clone(&letter.name)).filter(|name| there(name));
         let master = letter.and_then(|letter| letter.master.clone());
-        if let Some(id) = &master {
-            cx.hold_drawing(id);
-        }
-        // The line that has the letter goes to that drawing: without a place it would be held at its own.
-        let stand = master.as_ref().and_then(|id| cx.view.doc.font.master(id).ok()).map(|master| {
-            let axes = 0..cx.view.doc.font.axes.len();
-            axes.map(|i| glyphcraft_model::axes::design_value(&master.location, i)).collect::<Vec<f64>>()
-        });
-        let weight = master.as_ref().and_then(|id| cx.view.doc.weights.iter().position(|w| w.drawn.as_ref() == Some(id)));
-        let with_place = |mut at: Value| {
-            match (&stand, weight) {
-                (Some(stand), _) if !stand.is_empty() => put(&mut at, STAND, json!(stand)),
-                (_, Some(weight)) => put(&mut at, "weight", weight),
-                _ => {}
+        let stand = master.as_ref().and_then(|id| Stand::at_master(&cx.view.doc.font, id));
+        // A screen that has letters shows this one.
+        let with_name = |mut at: Value| {
+            if let Some(name) = &name {
+                put(&mut at, "glyph", &**name);
             }
             at
         };
         match (kind.repair, &name) {
             (Repair::Drawing, Some(name)) => {
                 self.want(name, letter, master, cx);
-                cx.go("edit", with_place(json!({ "tool": "select", "glyph": &**name })));
+                cx.go_at("edit", stand, json!({ "tool": "select", "glyph": &**name }));
             }
-            (Repair::Spacing, Some(name)) => cx.go("edit", with_place(json!({ "tool": "space", "glyph": &**name }))),
+            (Repair::Spacing, Some(name)) => cx.go_at("edit", stand, json!({ "tool": "space", "glyph": &**name })),
             (Repair::Kerning, _) => {
                 let pair = letter.and_then(|letter| Some([&*letter.name, &**letter.second.as_ref()?]));
-                cx.go("edit", with_place(pair.map_or_else(|| json!({ "tool": "kern" }), |pair| json!({ "tool": "kern", "pair": pair }))));
+                cx.go_at("edit", stand, pair.map_or_else(|| json!({ "tool": "kern" }), |pair| json!({ "tool": "kern", "pair": pair })));
             }
             (repair, name) => {
-                if let Some(name) = name {
-                    cx.hold(name);
-                }
                 match repair {
-                    Repair::Marks => cx.go("marks", if name.is_some() { json!({ "page": "one" }) } else { json!({}) }),
+                    Repair::Marks => cx.go_at("marks", stand, with_name(if name.is_some() { json!({ "page": "one" }) } else { json!({}) })),
                     Repair::Features => {
                         let spot = letter.map_or(&kind.spot, |letter| &letter.spot);
                         let code = Arc::clone(&cx.view.doc.font.features);
-                        cx.go("features", json!({}));
+                        cx.go_at("features", stand, with_name(json!({})));
                         if let Some((entry, bytes)) = spot.as_ref().and_then(|spot| spot.now(&code)) {
                             show_code(cx.old_window(), entry, bytes);
                         }
                     }
-                    Repair::Weights => cx.go("weights", json!({ "view": if name.is_some() { "letter" } else { "styles" } })),
+                    Repair::Weights => cx.go_at("weights", stand, with_name(json!({ "view": if name.is_some() { "letter" } else { "styles" } }))),
                     Repair::Letters if name.is_some() => {
                         let names: Vec<Arc<str>> =
                             kind.letters.iter().filter(|letter| !letter.ignored).map(|letter| Arc::clone(&letter.name)).collect();
-                        in_grid(self.label(kind), &names, cx);
+                        in_grid(self.label(kind), &names, (name.as_ref(), stand), cx);
                     }
-                    Repair::Letters => cx.go("glyphs", json!({})),
+                    Repair::Letters => cx.go_at("glyphs", stand, json!({})),
                     _ if LINES.contains(&kind.check.as_str()) => cx.fire(CommandRef::with_params("font.info", json!({ "page": "lines" }))),
                     _ => {
+                        // Font Info opens over Edit, which goes on showing the letter.
+                        if let Some(name) = name {
+                            cx.hold(name);
+                        }
                         let field = kind.field.as_deref().unwrap_or_default();
                         cx.fire(CommandRef::with_params("font.info", json!({ "tab": font_info_tab(field), "field": field })));
                     }
@@ -786,9 +779,8 @@ impl Checks {
             Some((&letter.name, dent.place(&font, glyph)?, dent.at(glyph)))
         });
         let Some((name, place, at)) = there else { return self.go(kind, Some(letter), cx) };
-        cx.hold(name);
-        cx.hold_at(&place);
-        cx.go("weights", json!({ "view": "letter", "glyph": &**name, "node": { "location": place, "at": at } }));
+        let stand = Stand::new(place.clone(), None);
+        cx.go_at("weights", Some(stand), json!({ "view": "letter", "glyph": &**name, "node": { "location": place, "at": at } }));
     }
 
     /// What a kind is called: in our words where there are some.
@@ -815,7 +807,7 @@ impl Checks {
             return;
         }
         let drawn = cx.view.weight().and_then(|weight| weight.drawn.as_ref());
-        let there = draws && cx.focus.glyph == wanted.glyph && drawn == Some(&wanted.master);
+        let there = draws && cx.glyph == wanted.glyph && drawn == Some(&wanted.master);
         wanted.passes += 1;
         wanted.there += u8::from(there);
         if wanted.there < SETTLED {
@@ -843,10 +835,14 @@ impl Checks {
     }
 }
 
-/// Shows `names` in Glyphs, under `title`.
-fn in_grid(title: &str, names: &[Arc<str>], cx: &mut PlaceCx<'_>) {
+/// Shows `names` in Glyphs, under `title`, with `lead` chosen, at `stand` on the axes.
+fn in_grid(title: &str, names: &[Arc<str>], (lead, stand): (Option<&Arc<str>>, Option<Stand>), cx: &mut PlaceCx<'_>) {
     let names: Vec<&str> = names.iter().map(|name| &**name).collect();
-    cx.go("glyphs", json!({ "show": { "title": title, "names": names } }));
+    let mut at = json!({ "show": { "title": title, "names": names } });
+    if let Some(lead) = lead {
+        put(&mut at, "glyph", &**lead);
+    }
+    cx.go_at("glyphs", stand, at);
 }
 
 /// What `audit.ignoreIssue` and `audit.unignoreIssue` take: a check, in one glyph or in all.

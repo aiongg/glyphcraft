@@ -14,6 +14,7 @@ use crate::places::kit::panel::{Choice, List};
 use crate::places::kit::text::{number, say};
 use crate::places::shared::axis_names;
 use crate::places::tokens::{Look, bold, font, part, size};
+use crate::places::shared::stand::Stand;
 
 /// The map as wide as it gets, and its height.
 pub const WIDE: f32 = 430.0;
@@ -177,7 +178,7 @@ impl Map {
         }
         let to = near.map_or_else(|| frame.place(p, &held), |row| row.weight.location.clone());
         if !family::same(&to, &held) {
-            cx.hold_at(&to);
+            cx.move_to(Stand::new(to, None));
         }
         None
     }

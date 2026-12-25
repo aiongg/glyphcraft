@@ -20,6 +20,7 @@
 //! | [`again`] | beginning a drawing again from the other weights |
 //! | [`edit`] | the commands that change a letter in one weight or in every weight |
 //! | [`axis`] | places on the axis of the row of weights |
+//! | [`selected`] | the drawing that is selected in the views of a glyph and of a word |
 //! | [`stem`] | how thick a letter is |
 //! | [`steps`] | styles placed by the thickness of the held letter |
 //! | [`names`] | the usual names of weights |
@@ -40,6 +41,7 @@ pub mod map;
 pub mod names;
 pub mod pane;
 pub mod screen;
+mod selected;
 pub mod stem;
 pub mod steps;
 pub mod styles;
@@ -60,6 +62,7 @@ use self::family::Kept;
 use self::faults::Faults;
 use self::lists::{Lists, Tab};
 use self::map::Map;
+use self::selected::Selected;
 use self::stem::Stems;
 use self::steps::Proposal;
 use self::styles::ADDED;
@@ -273,7 +276,7 @@ impl Marked {
             list.iter().all(|v| v.is_finite()).then_some(list)
         };
         let [x, y] = numbers("at")?.try_into().ok()?;
-        Some(Marked { glyph: Arc::clone(cx.view.doc.font.glyph(&cx.focus.glyph)?), location: numbers("location")?, at: (x, y) })
+        Some(Marked { glyph: Arc::clone(cx.view.doc.font.glyph(&cx.glyph)?), location: numbers("location")?, at: (x, y) })
     }
 
     /// Where it is on `glyph` at `weight`; `None` at any other place, and once the glyph changed.
@@ -307,6 +310,7 @@ pub struct Weights {
     letters: Letters,
     typing: Option<Typing>,
     drag: Option<Drag>,
+    selected: Option<Selected>,
     change: Option<Change>,
     links: Option<(Arc<Font>, Rc<Links>)>,
     family: Kept,
@@ -353,6 +357,7 @@ impl Default for Weights {
             letters: Letters::default(),
             typing: None,
             drag: None,
+            selected: None,
             change: None,
             links: None,
             family: Kept::default(),
@@ -433,7 +438,7 @@ impl Weights {
         let Some((fault, glyph)) = self.faults.of(name).zip(cx.view.doc.font.glyph(name)) else { return };
         if let Some(layer) = fault.flawed() {
             (self.mode, self.show) = (Mode::Letter, Show::Drawings);
-            cx.hold_drawing(layer);
+            self.select_master(layer, cx);
             return;
         }
         if self.faults.blends(&fault)
@@ -525,7 +530,7 @@ impl Place for Weights {
             self.lists_pane(ui, cx);
             return;
         }
-        let held = Arc::clone(&cx.focus.glyph);
+        let held = Arc::clone(&cx.glyph);
         if let Some(name) = self.letters.show(ui, &cx.view, cx.ink, &held, None) {
             self.finish(cx);
             cx.hold(&name);
@@ -587,14 +592,23 @@ impl Place for Weights {
                 if along == (self.mode == Mode::Letter) {
                     self.finish(cx);
                     // Past either end it stays where it is.
-                    if let Some(to) = cx.focus.weight.checked_add_signed(by) {
-                        cx.hold_weight(to);
+                    if self.mode == Mode::Word {
+                        if let Some(to) = self.row_at(cx).checked_add_signed(by) {
+                            self.select_weight(to, cx);
+                        }
+                    } else {
+                        let fault = self.faults.of(&cx.glyph);
+                        let list = columns::of(cx, self.show == Show::Every, self.place_shown(), fault.as_deref());
+                        let to = self.column_at(&list, cx).and_then(|now| list.get(now.checked_add_signed(by)?));
+                        if let Some(column) = to {
+                            self.select_column(column, cx);
+                        }
                     }
                 } else if along {
                     self.step_in_word(cx, by);
                 } else {
                     let order = Rc::clone(&cx.view.doc.order);
-                    if let Some(next) = self.letters.next(&order, &cx.focus.glyph, by) {
+                    if let Some(next) = self.letters.next(&order, &cx.glyph, by) {
                         self.finish(cx);
                         cx.hold(&next);
                     }
@@ -647,7 +661,7 @@ impl Place for Weights {
         }
         if let Some(layer) = at.get("master").and_then(Value::as_str) {
             self.lists.follow = true;
-            cx.hold_drawing(layer);
+            self.select_master(layer, cx);
         }
     }
 

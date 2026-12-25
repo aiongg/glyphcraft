@@ -154,7 +154,7 @@ impl FeaturesPlace {
         let words = Env::of(ui).words::<FeaturesWords>();
         let look = Look::of(ui);
         let paper = ui.max_rect();
-        let weight = cx.focus.weight;
+        let weight = cx.view.weight;
         let setting = self.shapers.of(cx, weight);
         if let Some(wake) = setting.wake {
             ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(wake.clamp(0.01, 5.0)));
@@ -313,7 +313,7 @@ impl Drawing<'_> {
 
 /// The font's preview at the held weight tries the features for their examples; `true` while there are more to try.
 pub(super) fn try_features(place: &mut FeaturesPlace, model: &FeaturesModel, cx: &mut PlaceCx<'_>) -> bool {
-    let weight = cx.focus.weight;
+    let weight = cx.view.weight;
     let setting = place.shapers.of(cx, weight);
     let text = place.usual(cx);
     let tags = place.tags(model);

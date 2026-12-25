@@ -781,7 +781,7 @@ impl Tool for Space {
     fn take(&mut self, _: &'static str, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         // Keys work at once on the letter that was asked for; one no text has is offered by the next pass.
         if canvas.held().is_none() {
-            let name = Arc::clone(&cx.focus.glyph);
+            let name = Arc::clone(&cx.glyph);
             canvas.go(&name, cx);
         }
     }

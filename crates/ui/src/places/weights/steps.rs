@@ -60,7 +60,7 @@ impl Weights {
 
     /// Forgets places that were proposed for another letter or another state of the font.
     pub(super) fn check_proposal(&mut self, cx: &PlaceCx<'_>) {
-        let holds = |p: &Proposal| Arc::ptr_eq(&p.font, &cx.view.doc.font) && p.glyph == cx.focus.glyph;
+        let holds = |p: &Proposal| Arc::ptr_eq(&p.font, &cx.view.doc.font) && p.glyph == cx.glyph;
         if self.proposal.as_ref().is_some_and(|p| !holds(p)) {
             self.proposal = None;
         }
@@ -86,16 +86,16 @@ impl Weights {
     }
 
     pub(super) fn stem_at(&self, cx: &PlaceCx<'_>, weight: &Weight) -> Option<f64> {
-        self.stems.of(&cx.view.letter_at(weight, &cx.focus.glyph), cx.view.em())
+        self.stems.of(&cx.view.letter_at(weight, &cx.glyph), cx.view.em())
     }
 
     fn propose(&mut self, cx: &PlaceCx<'_>, moves: Vec<Move>) {
-        self.proposal = Some(Proposal { font: Arc::clone(&cx.view.doc.font), glyph: Arc::clone(&cx.focus.glyph), moves });
+        self.proposal = Some(Proposal { font: Arc::clone(&cx.view.doc.font), glyph: Arc::clone(&cx.glyph), moves });
     }
 
     /// Proposes the place where the style's stem is `width`.
     fn seek(&mut self, cx: &mut PlaceCx<'_>, family: &Family, style: &Style, width: f64, words: &WeightsWords) {
-        let ask = json!({ "glyph": &*cx.focus.glyph, "location": axis::location(&cx.view.doc, &style.weight), "widths": [width] });
+        let ask = json!({ "glyph": &*cx.glyph, "location": axis::location(&cx.view.doc, &style.weight), "widths": [width] });
         let out = match cx.query("interpolation.stems", &ask) {
             Ok(out) => out,
             Err(refusal) => return cx.say(refusal),
@@ -117,7 +117,7 @@ impl Weights {
 
     /// Proposes places at which the letter grows evenly from drawing to drawing.
     fn even(&mut self, cx: &mut PlaceCx<'_>, style: &Style, by: &str, words: &WeightsWords) {
-        let ask = json!({ "glyph": &*cx.focus.glyph, "location": axis::location(&cx.view.doc, &style.weight), "by": by });
+        let ask = json!({ "glyph": &*cx.glyph, "location": axis::location(&cx.view.doc, &style.weight), "by": by });
         match cx.query("interpolation.evenStems", &ask) {
             Err(refusal) => cx.say(refusal),
             Ok(out) => {
@@ -141,7 +141,7 @@ impl Weights {
         self.check_proposal(cx);
         let between = |s: &Style| s.weight.drawn.is_none() && s.instance.is_some() && family.in_line(s, style);
         if family.styles.iter().any(between) {
-            let title = fill(words.even_steps.as_str(), "letter", &cx.view.doc.show(&cx.focus.glyph));
+            let title = fill(words.even_steps.as_str(), "letter", &cx.view.doc.show(&cx.glyph));
             Section::new("masters.steps", &title).show(ui, cx, |ui, cx| {
                 self.stem_row(ui, cx, family, style, words);
                 self.even_steps(ui, cx, family, style, words);
@@ -153,7 +153,7 @@ impl Weights {
 
     /// The stem of the style. Typing another one proposes the place that has it.
     fn stem_row(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, family: &Family, style: &Style, words: &WeightsWords) {
-        let label = fill(words.stem_of.as_str(), "letter", &cx.view.doc.show(&cx.focus.glyph));
+        let label = fill(words.stem_of.as_str(), "letter", &cx.view.doc.show(&cx.glyph));
         let stem = self.proposed(family, style).map(|m| m.stem).or_else(|| self.stem_at(cx, &style.weight));
         let text = stem.map_or_else(|| "–".to_string(), |v| number(v.round()));
         let moves = style.weight.drawn.is_none() && style.instance.is_some() && stem.is_some();

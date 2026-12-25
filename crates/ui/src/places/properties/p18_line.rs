@@ -29,6 +29,7 @@ use crate::places::shared::language_list::{self, Finder, Listing, key_of};
 use crate::places::shared::turned;
 use crate::places::shared::weights::{Scale, run};
 use crate::places::tokens::part;
+use crate::places::shared::stand::Stand;
 
 /// The form shows. Until then the place shows what it did before.
 pub const READY: bool = true;
@@ -170,7 +171,7 @@ impl Form {
         if cx.changing() || ui.input(|i| i.pointer.any_down()) {
             return;
         }
-        let weight = cx.focus.weight;
+        let weight = cx.view.weight;
         let setting = self.shapers.of(cx, weight);
         if let Some(wake) = setting.wake {
             ui.ctx().request_repaint_after(Duration::from_secs_f64(wake.clamp(0.01, 5.0)));
@@ -254,7 +255,9 @@ fn places(ui: &mut Ui, id: TextId, canvas: &mut Canvas, cx: &mut PlaceCx<'_>, wo
                     text.own.values_mut().for_each(|own| own.at = None);
                 });
             }
-            cx.hold_weight(weight);
+            if let Some(to) = doc.weights.get(weight) {
+                cx.move_to(Stand::of(to));
+            }
         }
         return;
     }

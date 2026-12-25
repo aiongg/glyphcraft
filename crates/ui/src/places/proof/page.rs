@@ -498,7 +498,7 @@ impl Proof {
             let styles = self.styles.of(&doc, || cx.old_window().session.designspace().ok());
             (styles.list.iter().map(|style| self.shapers.at(cx, style)).collect(), styles.left_out)
         } else {
-            let weight = cx.focus.weight;
+            let weight = cx.view.weight;
             (vec![self.shapers.of(cx, weight)], 0)
         };
         if let Some(wake) = settings.iter().fold(None, |a, s| sooner(a, s.wake)) {
@@ -678,15 +678,9 @@ impl Proof {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         if canvas.clicked_by(egui::PointerButton::Primary) {
             let features = sheet.key.features.iter().map(|(tag, on)| if *on { tag.clone() } else { format!("-{tag}") }).collect();
-            let style = sheet.key.settings.get(setting).map(|setting| &setting.weight);
-            let row = style.and_then(|style| styles::in_row(&cx.view.doc, style));
-            // The row of weights goes to a style of another width.
-            let place = style.filter(|_| row.is_none()).map(|style| style.location.clone());
+            let place = sheet.key.settings.get(setting).map(|setting| styles::stand(&cx.view.doc, &setting.weight));
             let seen = Seen { word: sheet.word_at(mark), features, tool: self.to.tool(), place, ..Seen::letter(&name) };
             self.mark = Some(mark);
-            if let Some(row) = row {
-                cx.hold_weight(row);
-            }
             cx.open_in_edit(seen);
         }
     }

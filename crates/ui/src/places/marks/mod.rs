@@ -286,7 +286,7 @@ impl Marks {
             }
             By::Base => {
                 if known.font.glyph(&self.base).is_none() {
-                    let held = Arc::clone(&cx.focus.glyph);
+                    let held = Arc::clone(&cx.glyph);
                     self.base = if cells::is_base(known, &held) {
                         held
                     } else {
@@ -374,7 +374,7 @@ impl Marks {
             match by {
                 By::Base => {
                     self.base = base;
-                    if self.base != cx.focus.glyph {
+                    if self.base != cx.glyph {
                         cx.hold(&self.base);
                     }
                 }
@@ -385,7 +385,7 @@ impl Marks {
 
     /// The selected cell, while its base glyph is the held one.
     fn held_cell(&self, cx: &PlaceCx<'_>) -> Option<Held> {
-        self.selected.clone().filter(|held| held.base == cx.focus.glyph)
+        self.selected.clone().filter(|held| held.base == cx.glyph)
     }
 
     /// The anchor of the selected cell, to be moved.
@@ -488,7 +488,7 @@ impl Place for Marks {
                 self.mark = self.keeper.last().map_or_else(|| Arc::clone(&mark), |known| cells::plain(known, &mark));
             }
             let part = self.selected.as_ref().and_then(|held| held.part);
-            self.selected = Some(Held { base: Arc::clone(&cx.focus.glyph), mark, part });
+            self.selected = Some(Held { base: Arc::clone(&cx.glyph), mark, part });
             self.reveal = true;
         }
     }
@@ -496,7 +496,7 @@ impl Place for Marks {
     fn weight_letters(&self, cx: &PlaceCx<'_>) -> Vec<Arc<str>> {
         match self.held_cell(cx) {
             Some(held) => vec![held.base, held.mark],
-            None => vec![Arc::clone(&cx.focus.glyph)],
+            None => vec![Arc::clone(&cx.glyph)],
         }
     }
 
@@ -542,7 +542,7 @@ impl Place for Marks {
         match press.key {
             Key::Enter => {
                 // Without a cell: the mark that is chosen, while it is the held glyph.
-                let mark = (self.by == By::Mark && self.mark == cx.focus.glyph).then(|| Arc::clone(&self.mark));
+                let mark = (self.by == By::Mark && self.mark == cx.glyph).then(|| Arc::clone(&self.mark));
                 let Some(glyph) = self.held_cell(cx).map(|held| held.base).or(mark) else { return false };
                 cx.open_in_edit(Seen::letter(&glyph));
                 true
@@ -574,7 +574,7 @@ impl Place for Marks {
             return;
         }
         let Some(known) = self.known(cx) else { return };
-        let held = Arc::clone(&cx.focus.glyph);
+        let held = Arc::clone(&cx.glyph);
         if known.marks.contains(&held) {
             self.by = By::Mark;
             self.mark = held;

@@ -84,7 +84,7 @@ fn related(c: char) -> impl Iterator<Item = char> {
 /// The glyphs whose strokes are like those of the held one.
 pub(super) fn kin(cx: &PlaceCx<'_>) -> Vec<Arc<str>> {
     let doc = &cx.view.doc;
-    let entry = doc.order.entry(&cx.focus.glyph);
+    let entry = doc.order.entry(&cx.glyph);
     // An accented letter is judged by its letter.
     let base = entry.and_then(|e| doc.order.entry(&e.base)).or(entry);
     let Some(c) = base.and_then(|e| e.code).and_then(char::from_u32) else { return Vec::new() };
@@ -132,7 +132,7 @@ impl Layers {
     /// What the menu of the panel says of each [`Peek::ALL`]: whether it shows, and whether there is nothing to choose.
     pub(super) fn peeks(&self, cx: &mut PlaceCx<'_>) -> [(bool, bool); 3] {
         let kin = kin(cx);
-        let held = Arc::clone(&cx.focus.glyph);
+        let held = Arc::clone(&cx.glyph);
         let differs = cx.old_window().session.active().is_some_and(|doc| differs_from_saved(doc, &held));
         Peek::ALL.map(|peek| (self.seen(&self.rows_of(peek, &kin)), peek == Peek::Saved && !differs))
     }
@@ -178,7 +178,7 @@ impl Layers {
             cx.say(format!("{name} {}", Env::of(ui).words::<PaneWords>().unreadable.as_str()));
             return;
         }
-        let edge = behind::first_edge(cx, &cx.focus.glyph.clone());
+        let edge = behind::first_edge(cx, &cx.glyph.clone());
         if self.behind.add(Source::File(path), None, edge) {
             self.background = true;
         } else {
@@ -197,7 +197,7 @@ impl Layers {
         let words = Env::of(ui).words::<PaneWords>();
         let kin = kin(cx);
         let rows = self.rows_of(peek, &kin);
-        let held = Arc::clone(&cx.focus.glyph);
+        let held = Arc::clone(&cx.glyph);
         let differs = cx.old_window().session.active().is_some_and(|doc| differs_from_saved(doc, &held));
         if peek == Peek::Saved && !differs && !self.seen(&rows) {
             cx.say(words.same_as_saved.as_str());

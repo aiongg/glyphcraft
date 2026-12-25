@@ -315,7 +315,7 @@ impl Page {
         let had = !self.chosen.is_empty();
         self.chosen.retain(|name| there.groups.iter().any(|group| group.name == *name));
         if !self.begun || (had && self.chosen.is_empty()) {
-            let held = there.of(&cx.focus.glyph).filter(|_| !self.begun).unwrap_or(0);
+            let held = there.of(&cx.glyph).filter(|_| !self.begun).unwrap_or(0);
             self.choose(there.groups.get(held).map(|group| group.name.clone()));
         }
         let shown = self.shown().map(str::to_string);

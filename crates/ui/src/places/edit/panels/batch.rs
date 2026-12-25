@@ -190,7 +190,7 @@ fn steps(ui: &mut Ui, cx: &mut PlaceCx<'_>, recipe: &mut Recipe, begun: &mut Opt
         menu(ui, &button, words.add_step.as_str(), &kinds)
     });
     if let Some(kind) = added.and_then(Kind::of) {
-        let width = cx.view.get(&cx.focus.glyph).width;
+        let width = cx.view.get(&cx.glyph).width;
         recipe.steps.push(Step::neutral(kind, if width > 0.0 { width } else { em / 2.0 }));
     }
 }
@@ -297,7 +297,7 @@ fn last_run(ui: &mut Ui, cx: &mut PlaceCx<'_>, last: &Report, fresh: bool, words
             let Some(skipped) = last.skipped.get(nth) else { return };
             let there = cx.view.doc.font.glyph(&skipped.glyph).is_some();
             let brief = skipped.brief(words);
-            let (response, turn) = Row::new(nth, &skipped.glyph).quiet(&brief).on(there && cx.focus.glyph == skipped.glyph).off(!there).show(ui);
+            let (response, turn) = Row::new(nth, &skipped.glyph).quiet(&brief).on(there && cx.glyph == skipped.glyph).off(!there).show(ui);
             let _ = response.on_hover_text(skipped.lines(words).join("\n"));
             if matches!(turn, Some(RowTurn::Press(_) | RowTurn::Open)) {
                 hold = Some(&skipped.glyph);

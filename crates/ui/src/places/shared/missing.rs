@@ -211,7 +211,7 @@ impl Watch {
     /// What is missing of the glyph in hand; `None` when its masters match.
     pub fn follow(&mut self, ctx: &Context, cx: &mut PlaceCx<'_>) -> Option<Arc<Told>> {
         let (doc, font) = (cx.view.doc.id, Arc::clone(&cx.view.doc.font));
-        let Some(held) = font.glyph(&cx.focus.glyph).cloned() else {
+        let Some(held) = font.glyph(&cx.glyph).cloned() else {
             self.font = None;
             self.keep(ctx, cx.slot, None);
             return None;

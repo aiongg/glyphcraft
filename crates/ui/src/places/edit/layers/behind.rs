@@ -415,7 +415,7 @@ impl Behind {
 
     /// The outline of `entry`, its scale against the held letter's em, and the letter's name.
     pub(super) fn resolve(&mut self, cx: &mut PlaceCx<'_>, entry: &Entry) -> Result<(Rc<Drawn>, f64, Arc<str>), Gone> {
-        let held = Arc::clone(&cx.focus.glyph);
+        let held = Arc::clone(&cx.glyph);
         let name = entry.letter.clone().unwrap_or_else(|| Arc::clone(&held));
         let font = match &entry.from {
             Source::Here => {
@@ -451,7 +451,7 @@ impl Behind {
 
     /// Everything that is on, for the held letter.
     pub fn things(&mut self, cx: &mut PlaceCx<'_>, look: &Look) -> Vec<Thing> {
-        let held = Arc::clone(&cx.focus.glyph);
+        let held = Arc::clone(&cx.glyph);
         let em = cx.view.em();
         let own = cx.view.get(&held);
         let mut out = Vec::new();
@@ -479,7 +479,7 @@ impl Behind {
 
     /// The kept versions that show.
     pub(super) fn compared_things(&mut self, cx: &mut PlaceCx<'_>, look: &Look) -> Vec<Thing> {
-        let held = Arc::clone(&cx.focus.glyph);
+        let held = Arc::clone(&cx.glyph);
         let font = Arc::clone(&cx.view.doc.font);
         let line = |tint: u8| Some(Stroke::new(1.25, color(tint, look)));
         let mut out = Vec::new();
@@ -516,7 +516,7 @@ impl Behind {
     /// The plain glyphs of the held one's kind that are most like it on the left side, on the right side and in width.
     pub(super) fn similar(&mut self, cx: &PlaceCx<'_>) -> Alike {
         let doc = &cx.view.doc;
-        let held = &cx.focus.glyph;
+        let held = &cx.glyph;
         // In a weight that is drawn: between two of them the outlines come a pass later.
         let view = cx.view.at(doc.start);
         let weight = view.key();

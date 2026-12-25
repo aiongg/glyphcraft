@@ -48,7 +48,7 @@ impl Colors {
     /// Leads to the layer that came with its file.
     pub(super) fn take_file(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
         let Some(mut asked) = self.asked.take() else { return };
-        let held = asked.doc == cx.view.doc.id && asked.glyph == cx.focus.glyph;
+        let held = asked.doc == cx.view.doc.id && asked.glyph == cx.glyph;
         if asked.came.get() {
             if held {
                 self.expect(asked.before);
