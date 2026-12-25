@@ -36,12 +36,8 @@ fn is_locked(shape: &Shape) -> bool {
 
 /// Runs `command` on `font`, and gives the font before, the one after and the reply; `None` when it is refused.
 fn ran(font: &Arc<Font>, command: &CommandRef) -> Option<(Arc<Font>, Font, Value)> {
-    let mut s = Session::with_document();
-    s.edit("Case", |own| {
-        *own = Font::clone(font);
-        Ok(())
-    })
-    .unwrap();
+    let mut s = Session::new();
+    s.add_document(Font::clone(font), None).unwrap();
     let before = Arc::new(s.font().unwrap().clone());
     let reply = s.execute(&command.id, &command.params).ok()?;
     let after = s.font().unwrap().clone();
