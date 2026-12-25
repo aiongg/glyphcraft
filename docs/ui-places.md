@@ -219,8 +219,8 @@ one comes back to the window.
     pick is a `used::Thing`: everything that names what the pressed row stands for (the id of a master or a layer, a color
     with its palette; for several rows all of them). Say it with `used::picks(ui.ctx(), thing)` for a press on a row, once or
     twice, and with `cx.picks_in` for a key that goes along the rows.
-  - The pick is gone after the next press anywhere, typing, any change of the font (a command, Undo, an agent), another glyph
-    or weight, and the deletion itself. Where the press itself leads to another glyph after some passes, as a pair does, say
+  - The pick is gone after the next press anywhere but on the menu bar and its menus, typing, any change of the font (a
+    command, Undo, an agent), another glyph or weight, and the deletion itself. Where the press itself leads to another glyph after some passes, as a pair does, say
     `used::goes` until it is there. Don't pick for a row that is let go, for what is always selected or for what only shows
     the selection of the canvas.
   - Say which trash can the key presses, and what it deletes now: `HeadIcon::deletes(thing)`, or `IconButton::deletes` in
@@ -268,7 +268,8 @@ one comes back to the window.
   - The panel Scripts shows the one editor of the Macro Panel wherever it stands, so no place gives its texts:
     `app/script_texts.rs` has them, and `user_store` puts those the scripts folder lacks into the part `edit.scripts`.
   - A part that is too large costs only itself. Marks drop the oldest, lists of texts leave out what does not fit, and
-    of anything else the last value that fitted stays. The window says so once, except for marks.
+    of anything else the last value that fitted stays. The window says so once, until all of it fits again. Quit names the
+    unsaved scripts that are left out, each time (`app/close.rs`).
   - When both sides of the window have the part, the rule says what is kept: marks and texts are joined, lists of
     entries by name (`Rule::Each`) follow the side that changed the entry last, and of anything else the side that changed
     it last counts. A place that is made later, on either side, is handed the work as it is then. `work` gives only what

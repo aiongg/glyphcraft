@@ -73,6 +73,27 @@ fn selection(app: &GlyphCraftApp) -> Value {
     serde_json::to_value(&app.tools.selection).unwrap()
 }
 
+#[test]
+fn an_open_contour_is_not_added_to_another_font_when_a_tool_is_picked_with_the_switch() {
+    let mut app = edit_app();
+    run(&mut app, "file.new", json!({}));
+    shell(&mut app, "view.newTab", json!({"text": "A"}));
+    run(&mut app, "document.activate", json!({"index": 0}));
+    app.sent.push(Msg::View(ViewMsg::SelectTool("rapid")));
+    app.drain();
+    for (x, y) in [(400, 500), (500, 600), (600, 500)] {
+        pointer(&mut app, json!([{"kind": "down", "x": x, "y": y}, {"kind": "up", "x": x, "y": y}]));
+    }
+    app.sent.push(Msg::run("document.activate", json!({"index": 1})));
+    app.sent.push(Msg::View(ViewMsg::SelectTool("select")));
+    app.drain();
+    assert_eq!(app.status, glyphcraft_editing::selection::NOT_ADDED);
+    assert_eq!(layer(&app).shapes.len(), 0);
+    app.status.clear();
+    run(&mut app, "document.activate", json!({"index": 0}));
+    assert_eq!(layer(&app).shapes.len(), 2);
+}
+
 /// A press, a drag and a release on a node move it like `selection.move`, as one undo step; Escape in the middle
 /// of a drag leaves the font and the selection as they were.
 #[test]

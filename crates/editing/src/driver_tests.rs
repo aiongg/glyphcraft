@@ -88,6 +88,65 @@ fn an_agent_draws_h_o_n_with_the_tools_and_exports_them() {
 }
 
 #[test]
+fn a_contour_left_open_is_added_to_the_glyph_it_was_drawn_in() {
+    for tool in ["rapid", "spiro"] {
+        let (mut s, mut tools) = session();
+        call(&mut tools, &mut s, "edit.tool.select", json!({"tool": tool}));
+        call(&mut tools, &mut s, "edit.selection", json!({"glyph": "H"}));
+        for (x, y) in [(80.0, 0.0), (300.0, 500.0), (500.0, 100.0)] {
+            call(&mut tools, &mut s, "edit.pointer", events(&[("down", x, y), ("up", x, y)]));
+        }
+        assert_eq!(shapes(&s, "H"), 0, "{tool}");
+        call(&mut tools, &mut s, "edit.selection", json!({"glyph": "O"}));
+        assert_eq!((shapes(&s, "H"), shapes(&s, "O")), (1, 0), "{tool}");
+    }
+}
+
+#[test]
+fn a_contour_left_open_is_not_added_to_another_font() {
+    let (mut s, mut tools) = session();
+    run(&mut s, "file.new", json!({}));
+    run(&mut s, "glyph.addGlyphs", json!({"text": "H O n"}));
+    run(&mut s, "document.activate", json!({"index": 0}));
+    call(&mut tools, &mut s, "edit.tool.select", json!({"tool": "rapid"}));
+    call(&mut tools, &mut s, "edit.selection", json!({"glyph": "H"}));
+    for (x, y) in [(80.0, 0.0), (300.0, 500.0), (500.0, 100.0)] {
+        call(&mut tools, &mut s, "edit.pointer", events(&[("down", x, y), ("up", x, y)]));
+    }
+    // The other font shows the same glyph and layer, so only the document tells the two apart.
+    run(&mut s, "document.activate", json!({"index": 1}));
+    call(&mut tools, &mut s, "edit.selection", json!({"glyph": "H"}));
+    call(&mut tools, &mut s, "edit.selection", json!({"glyph": "O"}));
+    assert_eq!((shapes(&s, "H"), shapes(&s, "O")), (0, 0));
+    run(&mut s, "document.activate", json!({"index": 0}));
+    assert_eq!(shapes(&s, "H"), 0);
+}
+
+#[test]
+fn the_selection_is_emptied_when_another_font_shows() {
+    let (mut s, mut tools) = session();
+    run(&mut s, "file.new", json!({}));
+    run(&mut s, "glyph.addGlyphs", json!({"text": "H O n"}));
+    call(&mut tools, &mut s, "edit.tool.select", json!({"tool": "rectangle"}));
+    let layer = |s: &Session| s.font().unwrap().glyph("H").unwrap().layers[0].id.clone();
+    // Both fonts get a path in H, so that the numbers of a node in one name a node in the other too.
+    let mut layers = Vec::new();
+    for index in [1, 0] {
+        run(&mut s, "document.activate", json!({"index": index}));
+        call(&mut tools, &mut s, "edit.selection", json!({"glyph": "H"}));
+        drag(&mut tools, &mut s, (80.0, 0.0), (180.0, 700.0));
+        assert_eq!(shapes(&s, "H"), 1);
+        layers.push(layer(&s));
+    }
+    assert_eq!(layers[0], layers[1], "only the document tells the two apart");
+    let reply = call(&mut tools, &mut s, "edit.selection", json!({"selection": {"points": [[0, 0]]}}));
+    assert_eq!(reply["selection"]["points"].as_array().map(Vec::len), Some(1), "{reply}");
+    run(&mut s, "document.activate", json!({"index": 1}));
+    let reply = call(&mut tools, &mut s, "edit.selection", json!({}));
+    assert_eq!(reply["selection"], json!({}), "{reply}");
+}
+
+#[test]
 fn a_cancelled_drag_leaves_the_font_pointer_equal() {
     let (mut s, mut tools) = session();
     call(&mut tools, &mut s, "edit.tool.select", json!({"tool": "rectangle"}));

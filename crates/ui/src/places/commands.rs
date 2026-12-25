@@ -209,26 +209,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             let ask = crate::dialogs::find(crate::dialogs::workspaces::SAVE).ok_or("there is no dialog for the name")?;
             crate::dialogs::form::open(app, &ask, &serde_json::Map::new()).map(drop)
         }
-        "places.arrange" => with(app, |places, app| {
-            places.settle(app);
-            if let Some(name) = string(p, "remove")? {
-                places.setups.find(name).ok_or("there is no workspace with this name")?;
-                places.setups.remove(name);
-            }
-            if let Some(name) = string(p, "name")? {
-                let window = places.setups.find(name).ok_or("there is no workspace with this name")?;
-                places.arrange(window);
-            } else if let Some(window) = p.get("window") {
-                places.arrange(arrange::Arrangement::read(window));
-            }
-            if let Some(name) = string(p, "saveAs")? {
-                let window = places.arrangement();
-                if !places.setups.save(name, &window) {
-                    return Err("a workspace needs a name, and there is room for 64 of them, 300 KB together; delete one first".into());
-                }
-            }
-            Ok(())
-        }),
+        "places.arrange" => with(app, |places, app| arranged(places, app, p)),
         TRANSFORM => transform(app),
         "view.leftPane" | "view.rightPane" => {
             let on = flag(p, "on")?;
@@ -562,6 +543,41 @@ pub fn every_weight(app: &mut GlyphCraftApp, glyph: Option<&str>) -> Result<(), 
         places.go(app, second, super::edit::DEF.id, &serde_json::json!({ "glyph": name, "weights": true }));
         Ok(())
     })
+}
+
+/// `places.arrange` with parameters. The window changes only once nothing can fail any more.
+fn arranged(places: &mut Places, app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
+    let kept = places.setups.named.clone();
+    let window = kept_workspaces(places, p).inspect_err(|_| places.setups.named = kept)?;
+    places.settle(app);
+    if let Some(window) = window {
+        places.arrange(window);
+        if let Some(name) = string(p, "saveAs")? {
+            // As the places show it, with what the call left out. Should that be too much, the workspace stays as it was given.
+            let now = places.arrangement();
+            places.setups.save(name, &now);
+        }
+    }
+    Ok(())
+}
+
+/// What `places.arrange` does to the kept workspaces, and the arrangement the window is to take. All that can fail is here.
+fn kept_workspaces(places: &mut Places, p: &Value) -> Result<Option<arrange::Arrangement>, String> {
+    if let Some(name) = string(p, "remove")? {
+        places.setups.find(name).ok_or("there is no workspace with this name")?;
+        places.setups.remove(name);
+    }
+    let window = match string(p, "name")? {
+        Some(name) => Some(places.setups.find(name).ok_or("there is no workspace with this name")?),
+        None => p.get("window").map(arrange::Arrangement::read),
+    };
+    if let Some(name) = string(p, "saveAs")? {
+        let given = window.clone().map_or_else(|| places.arrangement(), arrange::Arrangement::without_work);
+        if !places.setups.save(name, &given) {
+            return Err("a workspace needs a name, and there is room for 64 of them, 300 KB together; delete one first".into());
+        }
+    }
+    Ok(window)
 }
 
 /// Runs `f` on the new window's state.

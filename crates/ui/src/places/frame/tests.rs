@@ -133,6 +133,37 @@ fn an_arrangement_is_kept_under_a_name_and_comes_back() {
 }
 
 #[test]
+fn a_call_that_fails_removes_no_workspace() {
+    let mut t = window();
+    t.ok("engine.execute", json!({"command": "places.arrange", "params": {"saveAs": "Two"}}));
+    for params in [json!({"remove": "Two", "name": "Typo"}), json!({"remove": "Two", "saveAs": " "})] {
+        t.error("engine.execute", json!({"command": "places.arrange", "params": params.clone()}));
+        assert!(t.app.places.as_ref().is_some_and(|places| places.setups.find("Two").is_some()), "{params}");
+    }
+}
+
+#[test]
+fn a_call_that_cannot_keep_the_window_leaves_it_as_it_is() {
+    let mut t = window();
+    go(&mut t, json!({"place": "edit", "second": true}));
+    t.ok("engine.execute", json!({"command": "places.arrange", "params": {"saveAs": "Two"}}));
+    let other = json!({"first": {"place": "marks"}});
+    let shown = |t: &TestApp| {
+        let places = t.app.places.as_ref().unwrap();
+        (places.arrangement(), places.first.id, places.setups.named.clone())
+    };
+    t.frames(4);
+    let before = shown(&t);
+    for params in [json!({"window": other, "saveAs": " "}), json!({"name": "Two", "saveAs": " "})] {
+        t.error("engine.execute", json!({"command": "places.arrange", "params": params.clone()}));
+        assert_eq!(shown(&t), before, "{params}");
+    }
+    t.ok("engine.execute", json!({"command": "places.arrange", "params": {"window": other, "saveAs": "Marks"}}));
+    let (now, _, named) = shown(&t);
+    assert_eq!((now.first.place.as_str(), now.second.is_none(), named.len()), ("marks", true, 2));
+}
+
+#[test]
 fn a_menu_command_acts_on_the_letter_and_the_weight_one_holds() {
     let mut t = started();
     go(&mut t, json!({"place": "weights", "glyph": "o", "weight": 2}));
@@ -856,7 +887,7 @@ fn the_languages_chosen_for_a_font_outlive_the_window() {
     assert_eq!(again.languages.now(), places.languages.now());
 }
 
-/// Work that is too large to keep is said once, with the place it is of.
+/// Work that is too large to keep is said once, with the place it is of and what it is.
 #[test]
 fn work_that_does_not_fit_is_said_once() {
     let mut t = window();
@@ -866,7 +897,7 @@ fn work_that_does_not_fit_is_said_once() {
         t.app.places.as_mut().unwrap().first.made.get_mut("edit").unwrap().take_work("edit.own", &own);
         let kept = t.app.places.as_ref().unwrap().stored_value()["work"]["edit.own"].as_array().unwrap().len();
         t.frames(2);
-        let said = t.ok("ui.inspect", json!({}))["places"]["said"].as_str().is_some_and(|said| said.contains("holds more than"));
+        let said = t.ok("ui.inspect", json!({}))["places"]["said"].as_str().is_some_and(|said| said.contains("(your sample texts) holds more than"));
         t.app.places.as_mut().unwrap().said = None;
         (kept, said)
     };

@@ -165,17 +165,26 @@ pub fn pick_knob(app: &mut GlyphCraftApp, pos: Point) -> bool {
     true
 }
 
-/// Brings the tools in line with the app before they see an event.
-pub fn sync(app: &mut GlyphCraftApp) {
+/// Ends what the tools have open where they no longer work, and takes up the glyph that shows. Whatever empties the
+/// toolbox comes here first, so nothing is added to another font.
+pub(crate) fn take_up(app: &mut GlyphCraftApp) {
     let target = super::target(&app.session, &app.view);
-    crate::canvas::compatibility::sync(app);
-    if target != app.tools.target {
+    let document = app.session.active().map(|d| d.id);
+    // Where the tools worked last, which a tab that comes to the front does not bring back with its selection.
+    let drawn_in = std::mem::replace(&mut app.tools.document, document);
+    let drawn_at = std::mem::replace(&mut app.tools.drawn_at, target.clone());
+    let elsewhere = drawn_in != document;
+    let moved = elsewhere || drawn_at != target;
+    let mut left = std::mem::take(&mut app.tools.ended);
+    if moved {
         // Another font, glyph, layer or side: a gesture in progress ends without touching the new one.
-        let _ = app.tools.toolbox.cancel();
+        left.extend(app.tools.toolbox.cancel());
         app.compat_press = None;
         if app.tools.before.take().is_some() && app.session.interaction().is_some() {
             let _ = app.session.cancel();
         }
+    }
+    if target != app.tools.target {
         app.tools.remember();
         app.tools.past.leave(&app.session, app.view.tabs.live());
         let old = app.tools.target.take();
@@ -185,6 +194,13 @@ pub fn sync(app: &mut GlyphCraftApp) {
         app.tools.image = false;
         app.tools.target = target;
     }
+    finish(app, left, elsewhere);
+}
+
+/// Brings the tools in line with the app before they see an event.
+pub fn sync(app: &mut GlyphCraftApp) {
+    crate::canvas::compatibility::sync(app);
+    take_up(app);
     if app.tools.before.is_some() && app.session.interaction().is_none() {
         // The interaction ended elsewhere: the gesture ends, and [`follow`] brings back what was selected when it began.
         let _ = app.tools.toolbox.cancel();
@@ -249,6 +265,29 @@ pub fn follow(app: &mut GlyphCraftApp) {
     } else {
         app.tools.past.read_steps(&app.session, tab);
     }
+}
+
+/// Adds what leaving finished, such as a contour drawn so far. Its command names the glyph and the layer but not the
+/// document, so it is not run once another one shows.
+fn finish(app: &mut GlyphCraftApp, mut left: Output, elsewhere: bool) {
+    left.actions.retain(|action| matches!(action, Action::Run { .. }));
+    if left.actions.is_empty() {
+        return;
+    }
+    if elsewhere {
+        app.status = glyphcraft_editing::selection::NOT_ADDED.to_string();
+        app.status_failed = true;
+        return;
+    }
+    // It is a tool's work, for the master it was drawn in. What it adds is not selected where one is now.
+    let by_tool = std::mem::replace(&mut app.tools.by_tool, true);
+    let selection = app.tools.selection.clone();
+    if let Some(error) = apply(app, left).pop() {
+        app.status = error;
+        app.status_failed = true;
+    }
+    app.tools.selection = selection;
+    app.tools.by_tool = by_tool;
 }
 
 /// Hands `input` to the toolbox and carries out its answer; the shortcut of a macro or a filter module runs that
@@ -497,10 +536,10 @@ pub fn preview(app: &mut GlyphCraftApp, step: Preview) -> Result<(), String> {
 
 /// Makes `tool` the toolbox's tool; a gesture in progress is cancelled.
 pub fn select_tool(app: &mut GlyphCraftApp, tool: &'static str) -> Result<(), String> {
+    take_up(app);
     // The tool that is left adds what it has drawn to the layer as it is now, which an Undo or a script in the same pass
-    // may have changed. Where another layer shows meanwhile, `sync` ends the gesture and nothing is read here.
-    if super::target(&app.session, &app.view) == app.tools.target
-        && let Ok(font) = app.session.font()
+    // may have changed. Where another layer shows meanwhile, [`take_up`] has ended the gesture.
+    if let Ok(font) = app.session.font()
         && let Some(scene) = scene(font, app.session.glyph_data().ok().as_deref(), &app.view, None)
     {
         app.tools.toolbox.follow(&scene);

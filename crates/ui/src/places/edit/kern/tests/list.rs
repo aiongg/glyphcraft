@@ -3,11 +3,14 @@
 
 use std::cell::RefCell;
 
+use glyphcraft_spacing::kerning::Direction;
 use serde_json::{Value, json};
 
-use super::{RECORD, group_of, held, kern, run, started};
+use super::{RECORD, boxes, group_of, held, kern, kern_in, run, started};
 use crate::places::edit::frame::panels::PAIRS;
-use crate::places::testing::{choose, chord, element, enter, every_row_works, font, found, go, key, masters, press, rect, said, steps, two_axes};
+use crate::places::testing::{
+    choose, choose_in_bar, chord, element, enter, every_row_works, font, found, go, key, masters, press, rect, said, steps, two_axes,
+};
 use crate::testing::TestApp;
 
 thread_local! {
@@ -132,6 +135,69 @@ fn pairs_copied_at_one_weight_are_pasted_at_another() {
     assert_eq!(values(&t, 1), [Some(-10.0), Some(-20.0), None]);
 }
 
+/// A text on the clipboard has one direction, so a cut takes away the pairs of that direction only.
+#[test]
+fn a_cut_of_both_directions_keeps_the_pairs_it_did_not_copy() {
+    let mut s = boxes(&[("n", 'n'), ("o", 'o'), ("resh-hb", 'ר'), ("alef-hb", 'א')]);
+    s.execute("font.features.update", &json!({})).unwrap();
+    let mut t = started(s, "n", "o");
+    run(&mut t, "kerning.setPair", json!({"left": "n", "right": "o", "value": -10}));
+    run(&mut t, "kerning.setPair", json!({"left": "resh-hb", "right": "alef-hb", "value": -20, "direction": "rtl"}));
+    list(&mut t, "All pairs");
+    row(&mut t, "no ", json!({}));
+    chord(&mut t, "A");
+    chord(&mut t, "X");
+    let hebrew = kern_in(&t.app.session, Direction::Rtl, "resh-hb", "alef-hb", 0);
+    assert_eq!((kern(&t, "n", "o", 0), hebrew), (None, Some(-20.0)));
+}
+
+/// A text on the clipboard has the values of one master, so a cut takes them from that one only.
+#[test]
+fn a_cut_between_the_masters_deletes_nothing_and_asks_for_one() {
+    let mut t = kerned();
+    let bold = masters(&t.app.session)[1].clone();
+    for (left, value) in [("n", -5), ("h", -6)] {
+        run(&mut t, "kerning.setPair", json!({"left": left, "right": "o", "value": value, "master": bold}));
+    }
+    let all = ([Some(-10.0), Some(-20.0), Some(-30.0)], [Some(-5.0), Some(-6.0), None]);
+    // Light, Medium, which has no drawing, and Bold.
+    go(&mut t, json!({"place": "edit", "weight": 1}));
+    row(&mut t, "no ", json!({}));
+    let before = steps(&t);
+    chord(&mut t, "X");
+    assert_eq!((values(&t, 0), values(&t, 1), steps(&t)), (all.0, all.1, before));
+    assert!(said(&mut t).as_str().is_some_and(|s| s.contains("choose a master")), "{}", said(&mut t));
+    go(&mut t, json!({"place": "edit", "weight": 2}));
+    row(&mut t, "ho ", json!({}));
+    chord(&mut t, "X");
+    assert_eq!((values(&t, 0), values(&t, 1)), (all.0, [Some(-5.0), None, None]), "in Bold");
+}
+
+/// A change of the font takes the pick away. The rows stay chosen, and the list keeps the keyboard.
+#[test]
+fn a_cut_takes_only_pairs_that_were_picked_in_the_list() {
+    let mut t = kerned();
+    row(&mut t, "no ", json!({}));
+    run(&mut t, "kerning.setPair", json!({"left": "H", "right": "o", "value": -31}));
+    chord(&mut t, "C");
+    assert!(said(&mut t).as_str().is_some_and(|s| s.ends_with(": 1")), "{}", said(&mut t));
+    chord(&mut t, "X");
+    assert_eq!(values(&t, 0), [Some(-10.0), Some(-20.0), Some(-31.0)]);
+    assert!(said(&mut t).as_str().is_some_and(|s| s.starts_with("Nothing was cut")), "{}", said(&mut t));
+    row(&mut t, "ho ", json!({}));
+    chord(&mut t, "X");
+    assert_eq!(values(&t, 0), [Some(-10.0), None, Some(-31.0)]);
+}
+
+/// The pointer goes to the menu bar for it, which is no press somewhere else.
+#[test]
+fn cut_picked_in_the_menu_bar_takes_the_chosen_pairs() {
+    let mut t = kerned();
+    row(&mut t, "ho ", json!({}));
+    choose_in_bar(&mut t, "Edit", "Cut");
+    assert_eq!(values(&t, 0), [Some(-10.0), None, Some(-30.0)], "{}", said(&mut t));
+}
+
 #[test]
 fn pairs_of_a_letter_the_font_lacks_stand_in_a_list_of_their_own() {
     let mut t = started(font(), "n", "o");
@@ -167,6 +233,19 @@ fn a_clean_up_deletes_what_the_groups_give_anyway_and_changes_no_value() {
     let left = t.app.session.execute("kerning.listPairs", &json!({"sort": "value"})).unwrap();
     let left: Vec<&str> = left["pairs"].as_array().unwrap().iter().map(|p| p["left"].as_str().unwrap()).collect();
     assert_eq!(left, ["@n", "h", "H"]);
+}
+
+#[test]
+fn a_clean_up_keeps_a_value_given_just_before_it() {
+    let mut t = started(font(), "n", "o");
+    run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n", "h"], "group": "n"}));
+    run(&mut t, "kerning.pastePairs", json!({"pairs": [{"left": "@n", "right": "o", "value": -30}, {"left": "h", "right": "o", "value": -30}]}));
+    list(&mut t, "All pairs");
+    row(&mut t, "ho ", json!({}));
+    more(&mut t, "Clean Up Kerning…");
+    key(&mut t, "ArrowLeft", json!({}));
+    press(&mut t, "Clean Up 1");
+    assert_eq!(kern(&t, "h", "o", 0), Some(-31.0));
 }
 
 #[test]

@@ -125,6 +125,12 @@ pub struct Tools {
     pub by_tool: bool,
     /// That Backspace works now.
     pub by_key: bool,
+    /// The document the tools were last brought in line with, which what they have open belongs to.
+    document: Option<u64>,
+    /// The glyph, layer and side they were brought in line with then.
+    drawn_at: Option<Target>,
+    /// What a gesture that ended with its tab ([`Tools::park`]) finished, such as a contour drawn so far: [`apply::take_up`] adds it.
+    ended: Output,
     /// The document revision the selection was last checked against.
     checked: Option<(u64, u64)>,
     /// The selection as the last check left it: another one is looked through for what is locked.
@@ -179,6 +185,9 @@ impl Default for Tools {
             left_out: None,
             by_tool: false,
             by_key: false,
+            document: None,
+            drawn_at: None,
+            ended: Output::default(),
             checked: None,
             vetted: Selection::new(),
             shown: None,
@@ -315,7 +324,8 @@ impl Tools {
     /// previews.
     pub fn park(&mut self, session: &Session, tab: Option<u64>) -> ParkedSelection {
         self.remember();
-        let _ = self.toolbox.cancel();
+        let ended = self.toolbox.cancel();
+        self.ended.extend(ended);
         self.checked = None;
         self.before = None;
         let live = Live { selection: &mut self.selection, focus: &mut self.focus, image: &mut self.image };
@@ -334,6 +344,7 @@ impl Tools {
     pub fn rename_glyph(&mut self, old: &str, new: &str) {
         rename_target(&mut self.target, old, new);
         self.past.rename_glyph(old, new);
+        rename_target(&mut self.drawn_at, old, new);
         let Some((document, _)) = self.checked else { return };
         if let Some(points) = self.nodes.remove(&(document, old.to_string())) {
             self.nodes.insert((document, new.to_string()), points);

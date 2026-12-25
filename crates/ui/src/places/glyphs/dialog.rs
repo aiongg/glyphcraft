@@ -31,6 +31,17 @@ pub(super) enum Open {
     Rename(Box<Renaming>),
 }
 
+impl Open {
+    /// Whether it asked for something and has no reply yet.
+    fn waits(&self) -> bool {
+        match self {
+            Open::Add(_) => false,
+            Open::Smart(smart) => smart.waits(),
+            Open::Rename(renaming) => renaming.waits(),
+        }
+    }
+}
+
 /// Shows the dialog called `title`, kept under `id` and `wide` points wide inside. Gives what `body` gave, and whether its
 /// cross or Escape closed it.
 pub(crate) fn show<R>(ui: &mut Ui, id: &'static str, title: &str, wide: f32, body: impl FnMut(&mut Ui) -> R) -> (Option<R>, bool) {
@@ -131,6 +142,10 @@ impl Glyphs {
 
     /// The reply to what a dialog asked for: it closes, or says why nothing happened.
     pub(super) fn dialog_answer(&mut self, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
+        // One that asked for nothing was opened after the one this answers was closed.
+        if !self.open.as_ref().is_some_and(Open::waits) {
+            return;
+        }
         match (self.open.take(), out) {
             (Some(Open::Smart(_)), Ok(reply)) => self.smart_made(reply, cx),
             (Some(Open::Rename(_)), Ok(reply)) => self.names_changed(reply, cx),

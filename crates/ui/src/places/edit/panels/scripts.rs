@@ -69,6 +69,8 @@ craft::ui::words! {
         /// What a script did, after its name.
         changed: template "glyphcraftScripts.changed" = "{script}: changed";
         same: template "glyphcraftScripts.same" = "{script}: nothing changed";
+        /// After Delete Script took only the text away.
+        file_stays: "glyphcraftScripts.fileStays" = "The script file can't be read and stays in the folder";
         /// Why the text was not saved.
         no_script: "glyphcraftScripts.noScript" = "The text is no script of the folder";
         no_folder: "glyphcraftScripts.noFolder" = "There is no script folder";
@@ -345,7 +347,7 @@ fn loose<'a>(texts: &'a ConsoleState, entries: &[MacroEntry]) -> Vec<(&'a Which,
 }
 
 /// What a text that is no script of the folder is called.
-fn title(which: &Which, header: &Macro, words: &ScriptWords) -> String {
+pub fn title(which: &Which, header: &Macro, words: &ScriptWords) -> String {
     if !header.title.trim().is_empty() {
         return header.title.clone();
     }
@@ -414,9 +416,16 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         Act::New => state.make(cx),
         Act::Delete => {
             let path = script(&app.session.extensions().macros, app.view.commands.console.scripts.on()).map(str::to_string);
-            app.view.commands.console.drop_text();
-            if let Some(path) = path {
-                cx.run("pluginManager.remove", json!({ "id": path }));
+            match path {
+                // The text goes once the file has gone, as [`State::follow`] sees it; a changed one stays.
+                Some(path) => cx.run("pluginManager.remove", json!({ "id": path })),
+                None => {
+                    let unread = matches!(app.view.commands.console.scripts.on(), Which::Script(path) if lists(app, path));
+                    app.view.commands.console.drop_text();
+                    if unread {
+                        cx.say(words.file_stays.as_str());
+                    }
+                }
             }
             Ok(())
         }
@@ -663,7 +672,7 @@ mod tests {
 
     use crate::app::Msg;
     use crate::app::user_store::UserStore;
-    use crate::places::testing::{element, enter, font, found, go, press, started};
+    use crate::places::testing::{element, enter, font, found, go, press, said, started};
     use crate::testing::TestApp;
 
     const WIDE: &str = r#"spacing.setWidth {"glyphs":["n"],"value":710}"#;
@@ -840,6 +849,37 @@ mod tests {
         press(&mut t, "Delete Script");
         t.frames(3);
         assert!(!file.exists() && text(&t).is_empty());
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    /// Delete Script takes the file, and what was changed in it and not saved stays.
+    #[test]
+    fn deleting_a_script_keeps_what_was_not_saved() {
+        let (mut t, folder) = panel("delete-changed");
+        press(&mut t, "Qa Wide");
+        let changed = format!("{WIDE}\n{WIDE}");
+        write(&mut t, &changed);
+        press(&mut t, "Delete Script");
+        t.frames(3);
+        assert!(!folder.join("Qa Wide.fcmacro").exists());
+        assert_eq!(text(&t), changed);
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    /// The text one has of a script whose file cannot be read goes, and Delete Script says that the file does not.
+    #[test]
+    fn deleting_the_text_of_an_unreadable_script_says_that_its_file_stays() {
+        let (mut t, folder) = panel("delete-unread");
+        press(&mut t, "Qa Wide");
+        write(&mut t, &format!("{WIDE}\n{WIDE}"));
+        let file = folder.join("Qa Wide.fcmacro");
+        std::fs::write(&file, "nonsense").unwrap();
+        t.ok("engine.execute", json!({"command": "script.reloadScripts", "params": {}}));
+        t.frames(3);
+        press(&mut t, "Delete Script");
+        t.frames(3);
+        assert!(file.exists() && text(&t).is_empty());
+        assert!(said(&mut t).to_string().contains("stays in the folder"));
         let _ = std::fs::remove_dir_all(folder);
     }
 

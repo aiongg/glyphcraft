@@ -7,7 +7,8 @@
 //!   different file has. The question comes first, and its answer goes into the command as `includedFiles`; a command that
 //!   gives that, or `strict`, is not asked.
 //! - Save, Save As, Close and Quit, when a text one typed can't go into its document (`app/typed.rs`): Go On Without It, which
-//!   throws the texts away and runs the command, or Cancel. It names each with the reason.
+//!   throws the texts away and runs the command, or Cancel. It names each with the reason. Quit names the unsaved scripts too
+//!   that there is no room to keep over a restart (`user_store::lost_scripts`).
 //! - Save, Save As and Export UFO, when the format cannot hold part of the document that its file does not already
 //!   leave out (the `fresh` entries of `file.lossReport`): Save Anyway or Cancel, and for a UFO format whether smart
 //!   components are drawn as outlines. Nothing is written before the answer. A command that gives `strict` has its
@@ -23,13 +24,16 @@
 use std::path::Path;
 
 use craft::ui::runtime::commands::CommandRef;
+use craft::ui::runtime::env::WordSet as _;
 use glyphcraft_engine::cmd::file_questions;
 use glyphcraft_engine::include_files::Waiting;
 use serde_json::{Map, Value, json};
 
 use super::about::About;
+use super::script_texts::Waiting as Script;
 use super::typed::Unkept;
 use super::{GlyphCraftApp, Msg};
+use crate::places::edit::panels::scripts::{ScriptWords, title};
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::params;
 
@@ -38,7 +42,7 @@ pub const COMMANDS: &[UiCommand] = &[UiCommand {
     label: "File Question",
     menu: &[],
     shortcut: None,
-    params: "{answer?: \"proceed\" | \"fontOnly\" | \"cancel\", faces?: [number], smartComponents?: \"components\" | \"outlines\"} the question a person's Save, Save As, Close, Quit, Export UFO or File › Open… of a font collection asked before running. With answer, answers it as its buttons do: proceed saves although the format leaves data out (smartComponents draws smart components as outlines in a UFO, or keeps them), opens the collection members faces lists, by index, writes the included files and then the font, or goes on without the typed texts that can't be kept, which are lost; fontOnly saves the font and leaves the included files unsaved; cancel does nothing. Refused when no question is open. ui.inspect reports it as fileQuestion: {open, kind: \"losses\" | \"collection\" | \"includes\" | \"typed\" | null, command, document?, format?, losses?: [{what, entries, details}], smartComponents?: number, file?, members?: [{index, family, style, postscriptName, glyphs}], includes?: [{include, conflict, taken?, elsewhere?}], texts?: [{name, why}], waiting: number}",
+    params: "{answer?: \"proceed\" | \"fontOnly\" | \"cancel\", faces?: [number], smartComponents?: \"components\" | \"outlines\"} the question a person's Save, Save As, Close, Quit, Export UFO or File › Open… of a font collection asked before running. With answer, answers it as its buttons do: proceed saves although the format leaves data out (smartComponents draws smart components as outlines in a UFO, or keeps them), opens the collection members faces lists, by index, writes the included files and then the font, or goes on without the typed texts and unsaved scripts that can't be kept, which are lost; fontOnly saves the font and leaves the included files unsaved; cancel does nothing. Refused when no question is open. ui.inspect reports it as fileQuestion: {open, kind: \"losses\" | \"collection\" | \"includes\" | \"typed\" | null, command, document?, format?, losses?: [{what, entries, details}], smartComponents?: number, file?, members?: [{index, family, style, postscriptName, glyphs}], includes?: [{include, conflict, taken?, elsewhere?}], texts?: [{name, why}], scripts?: [name], waiting: number}",
 }];
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
@@ -114,7 +118,7 @@ pub struct IncludesQuestion {
     pub files: Vec<Waiting>,
 }
 
-/// The question before a save or a close that typed text can't go along with.
+/// The question before a save or a close that typed text can't go along with, or before quitting loses unsaved scripts.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TypedQuestion {
     command: CommandRef,
@@ -122,6 +126,8 @@ pub struct TypedQuestion {
     doc: Option<u64>,
     title: String,
     pub texts: Vec<Unkept>,
+    /// The unsaved scripts a restart loses.
+    pub scripts: Vec<Script>,
 }
 
 impl TypedQuestion {
@@ -172,7 +178,7 @@ impl FileQuestions {
     pub(crate) fn ask_for_test(&mut self, typed: bool, doc: u64) {
         let command = CommandRef::new("file.save");
         self.push(if typed {
-            Question::Typed(TypedQuestion { command, doc: None, title: String::new(), texts: Vec::new() })
+            Question::Typed(TypedQuestion { command, doc: None, title: String::new(), texts: Vec::new(), scripts: Vec::new() })
         } else {
             let file = Waiting { name: "kern.fea".into(), conflict: false, taken: false, elsewhere: false };
             Question::Includes(IncludesQuestion { command, doc, title: String::new(), files: vec![file] })
@@ -182,6 +188,12 @@ impl FileQuestions {
     fn push(&mut self, question: Question) {
         self.last = self.last.saturating_add(1);
         self.waiting.push((self.last, question));
+    }
+
+    /// Puts `question` in the place of the one just answered, before those asked later.
+    fn ask_again(&mut self, question: Question) {
+        self.last = self.last.saturating_add(1);
+        self.waiting.insert(0, (self.last, question));
     }
 }
 
@@ -214,14 +226,20 @@ pub fn prune(app: &mut GlyphCraftApp) -> Option<String> {
     Some(words)
 }
 
-/// Asks about `texts`, which their documents refused before the person's `command` on the document `doc`, or on every one.
-/// It takes the place of an earlier question of this kind.
-pub(super) fn ask_typed(app: &mut GlyphCraftApp, command: &CommandRef, doc: Option<u64>, texts: Vec<Unkept>) {
+/// What `scripts` are called, for the control channel and the status line.
+pub(super) fn names(scripts: &[Script]) -> Vec<String> {
+    let words = ScriptWords::english();
+    scripts.iter().map(|script| title(&script.which, &script.header, &words)).collect()
+}
+
+/// Asks about `texts`, which their documents refused before the person's `command` on the document `doc`, or on every one, and
+/// about `scripts`, which quitting loses. It takes the place of an earlier question of this kind.
+pub(super) fn ask_typed(app: &mut GlyphCraftApp, command: &CommandRef, doc: Option<u64>, texts: Vec<Unkept>, scripts: Vec<Script>) {
     let title = app.session.documents().iter().find(|open| Some(open.id) == doc).map(|open| open.title.clone()).unwrap_or_default();
     let questions = &mut app.view.file_questions;
     questions.waiting.retain(|(_, q)| !matches!(q, Question::Typed(_)));
     if questions.waiting.len() < MAX_WAITING {
-        questions.push(Question::Typed(TypedQuestion { command: command.clone(), doc, title, texts }));
+        questions.push(Question::Typed(TypedQuestion { command: command.clone(), doc, title, texts, scripts }));
     }
     app.view_changed();
 }
@@ -395,6 +413,9 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let (_, question) = app.view.file_questions.waiting.remove(0);
     app.view_changed();
     if !proceed {
+        if matches!(question, Question::Typed(_)) {
+            app.closing.stay();
+        }
         app.status = match question {
             Question::Typed(q) if !q.saves() => "Nothing was closed.".into(),
             Question::Typed(_) | Question::Includes(_) | Question::Losses(_) => "Nothing was written.".into(),
@@ -415,9 +436,11 @@ fn params_of(command: &CommandRef) -> Map<String, Value> {
     command.params.as_object().cloned().unwrap_or_default()
 }
 
-/// Go On Without It: the texts are gone, and the command runs as it was fired, on the document it was fired for.
+/// Go On Without It: the texts are gone, and the command runs as it was fired, on the document it was fired for. The scripts
+/// stay until the window closes: a question that comes next can still keep it open.
 fn go_on(app: &mut GlyphCraftApp, q: TypedQuestion) -> Result<(), String> {
     super::typed::throw(app, &q.texts);
+    app.closing.leave(q.scripts);
     // It says that nothing was done.
     app.status.clear();
     app.status_failed = false;
@@ -446,6 +469,14 @@ fn save_includes(app: &mut GlyphCraftApp, q: &IncludesQuestion, font_only: bool)
 /// Save Anyway: the command as it came, with the answer, on the document it was asked about.
 fn save(app: &mut GlyphCraftApp, q: LossQuestion, smart: Option<&str>) -> Result<(), String> {
     super::close::activate(app, q.doc)?;
+    // A script can change the document while the question waits, and the answer allows only what was listed.
+    if let Some(mut now) = losses(app, &q.command).filter(|now| !now.losses.iter().all(|loss| q.losses.contains(loss))) {
+        if let Some(smart) = smart {
+            now.outlines = smart == "outlines";
+        }
+        app.view.file_questions.ask_again(Question::Losses(now));
+        return Err("nothing was written: the document changed while the question waited, and the list of what is left out is new".into());
+    }
     let mut given = params_of(&q.command);
     given.insert("strict".into(), json!(false));
     if q.smart > 0
@@ -500,7 +531,10 @@ pub fn state(app: &GlyphCraftApp) -> Value {
         Some((_, Question::Typed(q))) => {
             let title = q.doc.and_then(|id| app.session.documents().iter().find(|d| d.id == id)).map(|d| d.title.clone());
             let texts: Vec<Value> = q.texts.iter().map(|t| json!({ "name": t.name, "why": t.why })).collect();
-            json!({ "open": true, "kind": "typed", "command": q.command.id, "document": title, "texts": texts, "waiting": waiting })
+            json!({
+                "open": true, "kind": "typed", "command": q.command.id, "document": title, "texts": texts, "scripts": names(&q.scripts),
+                "waiting": waiting,
+            })
         }
         Some((_, Question::Includes(q))) => {
             let includes: Vec<Value> = told(app, q).iter().map(Waiting::json).collect();

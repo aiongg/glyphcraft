@@ -350,6 +350,24 @@ pub fn press(t: &mut TestApp, name: &str) {
 /// Opens the menu of `from` and picks `what`: a control in the window behind the menu may have the same name.
 pub fn choose(t: &mut TestApp, from: &str, what: &str) {
     press(t, from);
+    pick_row(t, what);
+}
+
+/// Opens the menu `name` of the menu bar with the pointer and picks `what`.
+pub fn choose_in_bar(t: &mut TestApp, name: &str, what: &str) {
+    open_in_bar(t, name);
+    pick_row(t, what);
+}
+
+/// Presses the title `name` of the menu bar, which opens its menu.
+pub fn open_in_bar(t: &mut TestApp, name: &str) {
+    let id = title(t, name).unwrap_or_else(|| panic!("no menu `{name}`"));
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(4);
+}
+
+/// Picks the row `what` of the menu that is open.
+fn pick_row(t: &mut TestApp, what: &str) {
     let all = t.ok("ui.elements", json!({"limit": 1000}));
     let rows = all["elements"].as_array().unwrap().iter().filter(|e| e["role"].as_str().is_some_and(|r| r.starts_with("menuItem")));
     let row = rows.clone().find(|e| e["label"] == what).unwrap_or_else(|| panic!("no `{what}` among {:?}", rows.collect::<Vec<_>>()));

@@ -628,6 +628,8 @@ impl Glyphs {
 
     /// Moves the own set at `path` to the shelf `to`; it stays the one that shows.
     fn move_set(&mut self, path: &[String], to: Shelf, cx: &mut PlaceCx<'_>) {
+        // What the computer keeps changes without the font, so it is read before it decides whether a copy is needed.
+        self.known.read_own(cx);
         if let Some((steps, there)) = self.known.moved(path) {
             self.moving = Some(there);
             cx.ask("moved", "command.batch", json!({ "label": mine::step(to), "steps": steps }));

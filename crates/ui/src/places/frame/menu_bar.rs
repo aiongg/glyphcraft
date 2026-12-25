@@ -9,13 +9,14 @@ use craft::ui::contract::Pad;
 use craft::ui::menu::bar;
 use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::shell::TitleBar;
-use egui::Ui;
+use egui::{Rect, Ui};
 
 use super::Places;
 use crate::app::GlyphCraftApp;
 use crate::app::menu_drawn::{self, BarKeys};
 use crate::dialogs::windows;
 use crate::places::tokens::size;
+use crate::places::used;
 
 /// The passes after a menu closed in which the keyboard may still come back to its title.
 const RETURNS: u8 = 5;
@@ -35,9 +36,18 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     hand_back(ui, places);
     // While a dialog waits or one searches, the keys are theirs.
     let keys = if places.search.open || windows::modal_open(ui.ctx()) { BarKeys::None } else { BarKeys::NoAlt };
-    let mut opened = false;
-    let (shown, tree) = (&mut opened, &*app);
-    let _ = TitleBar::new().edge_pad(Pad::None).show_fitted(ui, |ui, _| *shown |= menu_drawn::show(ui, tree, keys).opened, |_, _| {});
+    let (mut opened, mut titles) = (false, Rect::NOTHING);
+    let tree = &*app;
+    let _ = TitleBar::new().edge_pad(Pad::None).show_fitted(
+        ui,
+        |ui, _| {
+            let shown = menu_drawn::show(ui, tree, keys);
+            opened |= shown.opened;
+            titles = shown.titles;
+        },
+        |_, _| {},
+    );
+    used::menu_bar(ui.ctx(), titles);
     if opened {
         places.menus_open(app);
     }

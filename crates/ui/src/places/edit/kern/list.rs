@@ -279,10 +279,7 @@ impl Kern {
         for edit in given {
             match edit {
                 EditCommand::Copy => self.act(Act::Copy, cx, words),
-                EditCommand::Cut => {
-                    self.act(Act::Copy, cx, words);
-                    self.act(Act::Delete, cx, words);
-                }
+                EditCommand::Cut => self.cut(ui, cx, words),
                 EditCommand::Paste => self.act(Act::Paste, cx, words),
                 EditCommand::Delete => self.act(Act::Delete, cx, words),
                 EditCommand::SelectAll => {
@@ -549,6 +546,21 @@ impl Kern {
         count
     }
 
+    /// As Delete, only for pairs one picked in the list: a pair can be chosen because the canvas holds it. That nothing was
+    /// cut is said, for the clipboard still has what it had.
+    fn cut(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
+        // A refused Cut leaves the pick for the next one.
+        if self.idle_shows() || self.refuses_cut(cx, words) {
+            return;
+        }
+        if !used::takes_own(ui.ctx(), self.marked(cx)) {
+            cx.say(words.cut_unpicked.as_str());
+            return;
+        }
+        let rows = self.chosen_pairs();
+        self.cut_rows(&rows, cx, words);
+    }
+
     fn act(&mut self, act: Act, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
         if self.idle_shows() {
             if matches!(act, Act::Delete | Act::DeleteAll) {
@@ -560,7 +572,9 @@ impl Kern {
         }
         let rows = self.chosen_pairs();
         match act {
-            Act::Copy => self.copy_rows(&rows, cx, words),
+            Act::Copy => {
+                self.copy_rows(&rows, cx, words);
+            }
             Act::Paste => self.paste_rows(cx, words),
             Act::Delete => self.delete_rows(&rows, false, cx, words),
             Act::DeleteAll => self.delete_rows(&rows, true, cx, words),

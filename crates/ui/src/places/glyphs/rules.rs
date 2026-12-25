@@ -183,6 +183,10 @@ pub struct Smart {
 }
 
 impl Smart {
+    pub(super) fn waits(&self) -> bool {
+        self.waits
+    }
+
     pub(super) fn refused(&mut self, why: &str) {
         (self.refused, self.waits) = (Some(why.to_string()), false);
     }
@@ -651,6 +655,7 @@ impl Glyphs {
             }
             Some((path, _)) => {
                 let own = OwnSet { name, path: path.clone(), names: Vec::new(), rules: Some(smart.tree.clone()), folder: false };
+                self.known.read_own(cx);
                 let (steps, there) = self.known.moved_set(&own);
                 self.moving = Some(there);
                 cx.ask("moved", "command.batch", json!({ "label": mine::step(smart.shelf), "steps": steps }));
