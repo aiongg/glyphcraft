@@ -36,6 +36,8 @@ const MAX_QUOTED: usize = 200;
 /// Most rules one edit brings to an exception, one after the other, and most warnings of what an exception does not do.
 const MAX_STEPS: usize = 200;
 const MAX_UNHELD: usize = 5;
+/// Most rules [`join_all`] writes at once: each reads its entry anew.
+const MAX_JOINS: usize = 1_000;
 /// The maker of a rule when none is named.
 const MAKER: &str = "Features";
 
@@ -412,6 +414,87 @@ pub(super) fn store(s: &mut Session, label: &str, next: Features) -> Result<()> 
         font.features = Arc::new(next);
         Ok(())
     })
+}
+
+/// A rule that joins letters into a glyph, to be written into the code.
+#[derive(Clone, Debug)]
+pub(super) struct Join {
+    pub feature: String,
+    /// The feature entry it has to come after, or stand at the end of.
+    pub behind: Option<usize>,
+    /// The glyphs it takes at each place.
+    pub input: Vec<Vec<String>>,
+    pub glyph: String,
+}
+
+/// Where `now` is not as `was`.
+fn changed(was: &str, now: &str) -> Range<usize> {
+    let same = |a: &mut dyn Iterator<Item = (u8, u8)>| a.take_while(|(a, b)| a == b).count();
+    let start = same(&mut was.bytes().zip(now.bytes()));
+    let end = same(&mut was.bytes().rev().zip(now.bytes().rev()));
+    start..now.len().saturating_sub(end.min(was.len().min(now.len()).saturating_sub(start)))
+}
+
+/// Writes the rules `new`, made by `maker`, into code written by hand: each into the first entry of its feature that comes late
+/// enough and is on, else into a new one behind all others. The code is compiled once, and all of them are written or none.
+pub(super) fn join_all(s: &mut Session, p: &Params, label: &str, maker: &str, new: &[Join]) -> Result<()> {
+    if new.is_empty() {
+        return Ok(());
+    }
+    if new.len() > MAX_JOINS {
+        return Err(p.bad(format!("{} rules are more than the {MAX_JOINS} that are written into code at once", new.len())));
+    }
+    let mut next = s.font()?.features.as_ref().clone();
+    // The entries that change, each with its code before.
+    let mut touched: BTreeMap<usize, String> = BTreeMap::new();
+    for join in new {
+        let late = |i: usize| join.behind.is_none_or(|behind| i >= behind);
+        let fits = next.features.iter().enumerate().position(|(i, e)| e.name == join.feature && !e.automatic && !e.disabled && late(i));
+        let index = match fits {
+            Some(index) => index,
+            None => {
+                if entry_count(&next) >= MAX_ENTRIES {
+                    return Err(p.bad(format!("the font already has {MAX_ENTRIES} prefixes, classes and features")));
+                }
+                next.features.push(Snippet { name: join.feature.clone(), ..Snippet::default() });
+                next.features.len().saturating_sub(1)
+            }
+        };
+        let entry = EntryRef { kind: EntryKind::Feature, index };
+        let snippet = snippet_mut(&mut next, entry, p.command())?;
+        let spelled = |set: &Vec<String>| match set.as_slice() {
+            [one] => edit::letter(one),
+            many => Some(edit::letters(&many.iter().map(|name| edit::letter(name)).collect::<Option<Vec<_>>>()?)),
+        };
+        let (Some(input), Some(result)) = (join.input.iter().map(spelled).collect::<Option<Vec<_>>>(), edit::letter(&join.glyph)) else {
+            return Err(p.bad(format!("feature code can't write the names of `{}` and its letters", join.glyph)));
+        };
+        let parts = Parts { before: Vec::new(), input, after: Vec::new(), results: vec![result], choice: false, exception: false };
+        let read = rules::read(entry, snippet, "", MAX_RULES);
+        let everywhere = Target::Language { script: None, language: None };
+        let edited = edit::add(&snippet.code, &read, &parts, &everywhere, maker).map_err(|e| p.bad(e))?;
+        if edited.code.len() > MAX_ENTRY_BYTES {
+            return Err(p.bad(format!("the code would be longer than the {MAX_ENTRY_BYTES} bytes one entry may hold")));
+        }
+        let was = std::mem::replace(&mut snippet.code, edited.code);
+        touched.entry(index).or_insert(was);
+    }
+    let mut edits: Vec<EditedEntry> = Vec::with_capacity(touched.len());
+    for (index, was) in &touched {
+        let entry = EntryRef { kind: EntryKind::Feature, index: *index };
+        settle(s, &mut next, entry, 0, &|_| false)?;
+        let now = snippet_of(&next, entry).map(|e| e.code.as_str()).unwrap_or_default();
+        if now.len() > MAX_ENTRY_BYTES {
+            return Err(p.bad(format!("the code would be longer than the {MAX_ENTRY_BYTES} bytes one entry may hold")));
+        }
+        edits.push((entry, Some(changed(was, now))));
+    }
+    let says = match new {
+        [one] => format!("the rule for `{}` does not compile", one.glyph),
+        _ => "the new rules do not compile".to_string(),
+    };
+    accept(s, p, &next, &edits, &says)?;
+    store(s, label, next)
 }
 
 fn add_rule(s: &mut Session, raw: &Value) -> Result<Value> {

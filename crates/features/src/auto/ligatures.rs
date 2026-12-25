@@ -23,6 +23,8 @@
 
 use std::collections::HashSet;
 
+use glyphcraft_model::Glyph;
+use glyphcraft_model::glyphdata::GlyphData;
 use icu_properties::CodePointMapData;
 use icu_properties::props::JoiningType;
 
@@ -243,6 +245,20 @@ fn ligature(cx: &AutoContext, glyph: &AutoGlyph) -> Option<Ligature> {
         return None;
     }
     Some(Ligature { tag, components })
+}
+
+/// The feature that generated code puts a ligature glyph called `name` in, and the glyphs its rule joins, whether or not
+/// the font has that glyph; `None` when no rule would be written for it.
+pub fn rule_of_name(cx: &AutoContext, data: &GlyphData, name: &str) -> Option<(&'static str, Vec<String>)> {
+    let own;
+    let glyph = match cx.glyph(name) {
+        Some(glyph) => glyph,
+        None => {
+            own = AutoGlyph::of(&Glyph::new(name), data);
+            &own
+        }
+    };
+    ligature(cx, glyph).map(|l| (l.tag.tag(), l.components))
 }
 
 /// Whether the ligature `glyph`, of components of these categories, is a conjunct: the glyph's

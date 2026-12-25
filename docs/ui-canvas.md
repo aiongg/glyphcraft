@@ -142,6 +142,28 @@ do not move on the screen.
   whose color layers do not blend is black there. A text can be black throughout (`Text::black`). Proof paints the same
   drawings (`proof/colors.rs`), in the palette for its paper.
 
+### Ligatures
+
+`edit/ligature.rs` joins letters, `properties/ligature.rs` is the section of Properties. The engine makes the glyph and its rule
+(`docs/spec/05-font-view.md`).
+
+- **What is joined** (`Span`): the range of letters with Text, the pair with Kerning, else the held letter and the next one, or
+  the one before it. They stand side by side on one line. A space or an accent alone can't be among them, and the row in a
+  menu says why it is off. Where it is on, it shows the letters it takes.
+- **Four doors**: the right click, the button in Properties of a selected range, the menu Glyph and Search. All fire
+  `places.makeLigature`; `places.makeLigatureWithPrevious` takes the letter before.
+- **The ligature stands in the place of its letters** and is held, with Select. Its feature goes on in that line (`with`), because
+  the line belongs to the canvas and not to the font. The view stays where it is.
+- **A ligature that stands in the line by itself**, put there from a panel, is no letter to a rule. When it is joined with
+  others, the letters it is made of take its place (`Made::instead`), and undo puts it back.
+- **Undo brings back** the selected letters, the tool and the features of the line, and redo the ligature
+  (`Edit::follow_ligature`). A line that was written in since is left alone.
+- **The section Ligature** is the first one of a ligature: its letters, its feature, and the chip of that feature in the line.
+  While the chip is off, the letters show, and the section stays on each of them. Another feature moves the rule and goes on
+  in the line.
+- **A ligature that is put into a line** from a panel brings its feature along (`Canvas::brings`),
+  where that is one of `liga`, `dlig`, `hlig` and `rlig`. `frac` of a fraction would change the figures of the whole line.
+
 ### Texts are noted, not made
 
 Words a font is shown with are nobody's (`Text::given`) until one writes in them, and a save leaves them out beside a text

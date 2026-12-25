@@ -43,6 +43,7 @@ pub const MODULES: &[Module] = &[
     crate::places::commands::MODULE,
     crate::places::doors::MODULE,
     crate::places::make::MODULE,
+    crate::places::edit::ligature::MODULE,
     super::view::MODULE,
     super::font_view::MODULE,
     super::font_info::MODULE,

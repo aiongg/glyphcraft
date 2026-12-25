@@ -11,6 +11,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use egui::{Color32, Painter, pos2};
+pub use glyphcraft_engine::features::registry::{default_on, optional};
 use glyphcraft_model::{Features, Font};
 use glyphcraft_textlayout::preview::{self, PreviewText};
 use glyphcraft_textlayout::shaping::FeatureSetting;
@@ -26,13 +27,6 @@ use crate::places::shared::ink::Ink;
 use crate::places::shared::order::{Flow, Kind, Order};
 use crate::places::shared::store::{Drawn, View};
 
-/// Features that are on unless one switches them off.
-pub const ON: [&str; 4] = ["calt", "clig", "kern", "liga"];
-/// How a script is written, and what applications ask for by themselves: nothing a reader switches.
-const NEEDED: &str = "ccmp locl init medi fina med2 fin2 fin3 isol rlig rclt rvrn mset stch nukt akhn rphf rkrf pref blwf abvf half pstf \
-    vatu cjct pres abvs blws psts haln ljmo vjmo tjmo mark mkmk abvm blwm dist curs aalt rtlm rtla ltra ltrm vert vrt2 vkrn size";
-/// Features the shaper leaves alone until a text asks for them, although no reader switches them.
-const ASKED: [&str; 7] = ["aalt", "size", "vert", "vrt2", "vkrn", "rtlm", "rtla"];
 /// Pairs and groups that fonts join.
 const JOINED: &str = " fi fl ff ffi ffl fb fh fj fk ft tt ct st sp Th 1/2 3/4 1st 2a -> 10:20 (H) H-H ";
 /// Most characters of each text, and how wide a line of them is, in font units.
@@ -47,16 +41,6 @@ const MAX_FEATURES: usize = 200;
 /// Rules of a feature that are read for their letters, and most of them whose letters are tried.
 const RULES: usize = 60;
 const TRIED: usize = 12;
-
-/// Whether a reader switches `tag`.
-pub fn optional(tag: &str) -> bool {
-    !NEEDED.split_whitespace().any(|t| t == tag)
-}
-
-/// Whether a text has the feature `tag` unless it says otherwise.
-pub fn default_on(tag: &str) -> bool {
-    ON.contains(&tag) || (!optional(tag) && !ASKED.contains(&tag))
-}
 
 /// What the feature is called: its registered name, else the tag.
 pub fn name(tag: &str) -> &str {
