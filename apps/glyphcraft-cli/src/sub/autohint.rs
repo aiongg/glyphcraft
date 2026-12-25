@@ -911,7 +911,8 @@ pub(super) fn save(session: &mut Session, target: &Target) -> Outcome {
     Ok(())
 }
 
-/// Opens `input` (a collection member with `face`) as the session's document.
+/// Opens `input` (a collection member with `face`) as the session's document, and says what the
+/// reader left out or replaced.
 pub(super) fn open(session: &mut Session, input: &str, face: Option<&str>) -> Result<Value, Failure> {
     let mut params = Map::new();
     params.insert("path".into(), json!(input));
@@ -923,7 +924,9 @@ pub(super) fn open(session: &mut Session, input: &str, face: Option<&str>) -> Re
     if let Some(face) = face {
         params.insert("face".into(), json!(io::face_number(input, face)?));
     }
-    session.execute("file.open", &Value::Object(params)).map_err(|e| Failure::Input(format!("{input}: {e}")))
+    let opened = session.execute("file.open", &Value::Object(params)).map_err(|e| Failure::Input(format!("{input}: {e}")))?;
+    io::warn_of(input, &opened);
+    Ok(opened)
 }
 
 fn print_done(done: &Done, list_glyphs: bool) -> Outcome {

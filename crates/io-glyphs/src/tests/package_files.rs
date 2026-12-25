@@ -61,3 +61,23 @@ fn a_missing_feature_file_is_reported_and_keeps_the_other_features() {
     assert_eq!(back.features.features.iter().map(|f| f.code.as_str()).collect::<Vec<_>>(), ["", "sub a by b;"]);
     assert_eq!(file(&write_package(&back).unwrap(), "fontinfo.plist").matches("file = calt.fea;").count(), 1);
 }
+
+/// A save in another version that stopped halfway leaves a package whose glyph files are of another version than its font
+/// information. Its glyphs open without shapes.
+#[test]
+fn glyph_files_of_another_version_than_the_package_are_named() {
+    let (old, new) = (read(V2).unwrap(), read(V3).unwrap());
+    let mut old_as_new = old.clone();
+    crate::set_format_version(&mut old_as_new, 3);
+    let (old_files, new_files) = (write_package(&old).unwrap(), write_package(&old_as_new).unwrap());
+    for (info, glyphs) in [(&old_files, &new_files), (&new_files, &old_files)] {
+        let mut mixed = glyphs.clone();
+        mixed.insert("fontinfo.plist".into(), info["fontinfo.plist"].clone());
+        let (_, warnings) = read_package_reporting(&mixed).unwrap();
+        assert!(warnings.iter().any(|w| w.contains("shapes of another version") && w.contains("`A`")), "{warnings:?}");
+    }
+    for files in [old_files, new_files, write_package(&new).unwrap()] {
+        let (_, warnings) = read_package_reporting(&files).unwrap();
+        assert!(!warnings.iter().any(|w| w.contains("another version")), "{warnings:?}");
+    }
+}

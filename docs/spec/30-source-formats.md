@@ -277,6 +277,12 @@ also be an alternate).
 A `.glyphs` file or package saved in another version than it was read in holds every value, or the save report
 names it. The code is in `crates/io-glyphs/src`. Nothing here runs when the version stays the same.
 
+A package whose `fontinfo.plist` and glyph files are of different versions, as a save that stopped halfway leaves it, opens
+with a warning that names the glyphs whose shapes are not shown (`package.rs`).
+
+The command line gives the warnings of opening a source, among them a name that is replaced: on standard error, and in
+`warnings` of the JSON that `convert` and `compile --json` print. `compile --warnings none` leaves them out.
+
 **What is converted** (`convert.rs`, on every write whose kept values are in another version than the file; the document
 records that version, natively as `glyphsKeptVersion`):
 

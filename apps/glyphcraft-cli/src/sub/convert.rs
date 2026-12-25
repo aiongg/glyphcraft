@@ -4,7 +4,7 @@
 use super::Subcommand;
 use super::collection::{check_stdin, distinct_outputs, is_given, keep_inputs, report_errors, stem};
 use crate::args::{self, OptSpec, OptValue};
-use crate::io::{self, Failure, Outcome, execute, open, out, out_json_line, usage};
+use crate::io::{self, Failure, Outcome, execute, out, out_json_line, usage};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::file_io;
 use glyphcraft_engine::format::output;
@@ -248,10 +248,10 @@ fn convert(raw: &[String]) -> Outcome {
         return Err(usage("--smart-components needs components or outlines"));
     }
     let mut session = Session::new();
-    let opened = open(&mut session, input)?;
+    let opened = io::read(&mut session, input)?;
     let extension = std::path::Path::new(output).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     if parsed.switch("validate-sources") {
-        let warnings: Vec<&str> = opened.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+        let warnings: Vec<&str> = io::warnings_of(&opened).collect();
         if !warnings.is_empty() {
             return Err(Failure::Input(format!("{input} does not read cleanly (--validate-sources): {}", warnings.join("; "))));
         }
@@ -309,6 +309,8 @@ fn convert(raw: &[String]) -> Outcome {
     if let Some(map) = result.as_object_mut() {
         map.entry("outputs").or_insert_with(|| json!([output]));
     }
+    io::warn_of(input, &opened);
+    io::add_read_warnings(&mut result, &opened);
     io::with_input(input, || out_json_line(&result))
 }
 

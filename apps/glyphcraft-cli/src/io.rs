@@ -938,8 +938,39 @@ pub fn open_params(path: &str) -> Value {
     params
 }
 
-/// Opens `path` as the session's document.
+/// Opens `path` as the session's document, and says what the reader left out or replaced.
 pub fn open(session: &mut Session, path: &str) -> Result<Value, Failure> {
+    let opened = read(session, path)?;
+    warn_of(path, &opened);
+    Ok(opened)
+}
+
+/// The `warnings` of a command's result.
+pub fn warnings_of(result: &Value) -> impl Iterator<Item = &str> {
+    result.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str)
+}
+
+/// Says each of the `warnings` of `result`, with the name of its input.
+pub fn warn_of(input: &str, result: &Value) {
+    with_input(input, || warnings_of(result).for_each(warn));
+}
+
+/// Puts the warnings of `opened`, the answer to opening a source, before those of `result`, what
+/// was made of it. One that `result` has already is not repeated.
+pub fn add_read_warnings(result: &mut Value, opened: &Value) {
+    let own: Vec<&str> = warnings_of(result).collect();
+    let mut all: Vec<Value> = warnings_of(opened).filter(|w| !own.contains(w)).map(Value::from).collect();
+    if all.is_empty() {
+        return;
+    }
+    all.extend(own.into_iter().map(Value::from));
+    if let Some(map) = result.as_object_mut() {
+        map.insert("warnings".into(), Value::Array(all));
+    }
+}
+
+/// [`open`] for a command that gives the reader's warnings itself: they are in the answer.
+pub fn read(session: &mut Session, path: &str) -> Result<Value, Failure> {
     detail(&format!("opening {path}"));
     let result = stage("file.open", || session.execute("file.open", &open_params(path))).map_err(|e| Failure::Input(with_causes(&e)))?;
     FONT_NAME.with(|n| n.replace(postscript_name(session)));
@@ -1147,6 +1178,18 @@ mod place_tests {
         assert_eq!(super::mismatch("otf", b"OTTO"), None);
         assert_eq!(super::mismatch("bin", b"OTTO"), None);
         assert_eq!(super::mismatch("ttf", b"abcd"), None);
+    }
+
+    #[test]
+    fn the_warnings_of_opening_a_source_come_first_and_once() {
+        let mut result = json!({"warnings": ["b", "c"]});
+        super::add_read_warnings(&mut result, &json!({"warnings": ["a", "b"]}));
+        assert_eq!(result["warnings"], json!(["a", "b", "c"]));
+        let mut result = json!({"path": "x"});
+        super::add_read_warnings(&mut result, &json!({"warnings": []}));
+        assert_eq!(result, json!({"path": "x"}));
+        super::add_read_warnings(&mut result, &json!({"warnings": ["a"]}));
+        assert_eq!(result["warnings"], json!(["a"]));
     }
 
     #[test]
