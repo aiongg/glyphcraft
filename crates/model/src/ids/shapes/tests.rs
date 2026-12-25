@@ -1,0 +1,390 @@
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+
+use std::collections::HashMap;
+
+use super::*;
+use crate::{Background, Component, Family, NodeKind, plist};
+
+fn line(x: f64, y: f64) -> Node {
+    Node::new(x, y, NodeKind::Line)
+}
+
+/// A square `A`, a triangle `B` and a component `K` before a square `C` in the background, all of `size`.
+fn drawing(id: &str, size: f64) -> Layer {
+    let mut layer = Layer::new(id, 500.0);
+    let square = Path::rect(0.0, 0.0, size, size);
+    let triangle = Path::new(true, vec![line(2.0 * size, 0.0), line(3.0 * size, 0.0), line(2.5 * size, size)]);
+    layer.shapes = vec![Shape::Path(square), Shape::Path(triangle), Shape::Component(Component::new("dot", size, 0.0))];
+    let behind = Path::rect(size + 1.0, size + 1.0, size + 9.0, size + 9.0);
+    layer.info.background = Some(Background { shapes: vec![Shape::Path(behind)], ..Background::default() });
+    layer
+}
+
+/// A letter with two layers, whose ids are in different orders.
+fn opened() -> (Font, Ids) {
+    let mut font = Font::new("Ids");
+    let mut second = drawing("m2", 70.0);
+    second.shapes.swap(0, 1);
+    let mut glyph = Glyph::new("Q");
+    glyph.layers = vec![drawing("m1", 100.0), second];
+    font.glyphs.push(glyph);
+    let mut ids = Ids::of_opened(&mut font, false);
+    let before = font.clone();
+    font.glyphs.get_mut("Q").unwrap().layers[1].shapes.swap(0, 1);
+    ids.number(&mut font, &before, &[]);
+    (font, ids)
+}
+
+fn layer(font: &Font, nth: usize) -> &Layer {
+    &font.glyphs.get("Q").unwrap().layers[nth]
+}
+
+fn path(layer: &mut Layer, nth: usize) -> &mut Path {
+    match &mut layer.shapes[nth] {
+        Shape::Path(path) => path,
+        other => panic!("{other:?} is no path"),
+    }
+}
+
+/// The shapes of `now` by the letters of those of `was` they are, with the numbers of their nodes there; `*` for new ones.
+fn told(now: &Layer, was: &Layer) -> String {
+    let mut shapes = HashMap::new();
+    let mut nodes = HashMap::new();
+    let there = sides(was);
+    for (shape, letter) in there[0].shapes.iter().chain(there[1].shapes).zip(["A", "B", "K", "C"]) {
+        shapes.insert(shape.id(), letter);
+        if let Shape::Path(path) = shape {
+            nodes.extend(path.nodes.iter().enumerate().map(|(i, node)| (node.id, format!("{letter}{i}"))));
+        }
+    }
+    let one = |shape: &Shape| {
+        let letter = shapes.get(&shape.id()).copied().unwrap_or("*");
+        let Shape::Path(path) = shape else { return letter.to_string() };
+        let list: Vec<&str> = path.nodes.iter().map(|node| nodes.get(&node.id).map_or("*", String::as_str)).collect();
+        format!("{letter}({})", list.join(" "))
+    };
+    let side = |side: &Side<'_>| side.shapes.iter().map(one).collect::<Vec<_>>().join(" ");
+    let [front, back] = sides(now);
+    format!("{} / {}", side(&front), side(&back))
+}
+
+const AS_IT_WAS: &str = "A(A0 A1 A2 A3) B(B0 B1 B2) K / C(C0 C1 C2 C3)";
+
+#[test]
+fn a_shape_and_a_node_keep_their_ids_wherever_an_edit_puts_them() {
+    type Edit = fn(&mut Layer);
+    let cases: [(&str, Edit, &str); 21] = [
+        ("moved", |l| path(l, 0).nodes.iter_mut().for_each(|n| n.x += 5.0), AS_IT_WAS),
+        ("a node inserted", |l| path(l, 0).nodes.insert(1, line(50.0, 0.0)), "A(A0 * A1 A2 A3) B(B0 B1 B2) K / C(C0 C1 C2 C3)"),
+        (
+            "a node made of its neighbour",
+            |l| {
+                let node = Node { x: 50.0, ..path(l, 0).nodes[0].clone() };
+                path(l, 0).nodes.insert(0, node);
+            },
+            "A(* A0 A1 A2 A3) B(B0 B1 B2) K / C(C0 C1 C2 C3)",
+        ),
+        ("a node removed", |l| drop(path(l, 0).nodes.remove(1)), "A(A0 A2 A3) B(B0 B1 B2) K / C(C0 C1 C2 C3)"),
+        ("reversed", |l| path(l, 0).reverse(), "A(A0 A3 A2 A1) B(B0 B1 B2) K / C(C0 C1 C2 C3)"),
+        ("a new start", |l| path(l, 0).nodes.rotate_left(1), "A(A1 A2 A3 A0) B(B0 B1 B2) K / C(C0 C1 C2 C3)"),
+        ("reordered", |l| l.shapes.rotate_left(1), "B(B0 B1 B2) K A(A0 A1 A2 A3) / C(C0 C1 C2 C3)"),
+        ("a path removed", |l| drop(l.shapes.remove(0)), "B(B0 B1 B2) K / C(C0 C1 C2 C3)"),
+        (
+            "duplicated",
+            |l| {
+                let copy = l.shapes[0].clone();
+                l.shapes.push(copy);
+            },
+            "A(A0 A1 A2 A3) B(B0 B1 B2) K *(* * * *) / C(C0 C1 C2 C3)",
+        ),
+        (
+            "a moved copy below its original",
+            |l| {
+                let copy = l.shapes[0].clone();
+                l.shapes.insert(0, copy);
+                path(l, 0).nodes.iter_mut().for_each(|n| n.x += 5.0);
+            },
+            "*(* * * *) A(A0 A1 A2 A3) B(B0 B1 B2) K / C(C0 C1 C2 C3)",
+        ),
+        (
+            "joined",
+            |l| {
+                let mut nodes = std::mem::take(&mut path(l, 1).nodes);
+                path(l, 0).nodes.append(&mut nodes);
+                l.shapes.remove(1);
+            },
+            "A(A0 A1 A2 A3 B0 B1 B2) K / C(C0 C1 C2 C3)",
+        ),
+        (
+            "split, with a node of the cut in both halves",
+            |l| {
+                let mut half = path(l, 0).clone();
+                half.nodes.drain(..2);
+                path(l, 0).nodes.truncate(3);
+                l.shapes.push(Shape::Path(half));
+            },
+            "A(A0 A1 A2) B(B0 B1 B2) K *(* A3) / C(C0 C1 C2 C3)",
+        ),
+        (
+            "drawn anew from another node on",
+            |l| {
+                let mut nodes: Vec<Node> = path(l, 0).nodes.iter().map(|n| line(n.x, n.y)).collect();
+                nodes.rotate_left(1);
+                l.shapes[0] = Shape::Path(Path::new(true, nodes));
+            },
+            "A(A1 A2 A3 A0) B(B0 B1 B2) K / C(C0 C1 C2 C3)",
+        ),
+        (
+            "drawn anew and moved",
+            |l| {
+                let nodes = path(l, 0).nodes.iter().map(|n| line(n.x + 7.0, n.y)).collect();
+                l.shapes[0] = Shape::Path(Path::new(true, nodes));
+            },
+            AS_IT_WAS,
+        ),
+        (
+            "nodes made anew in a path that stays, one more than before",
+            |l| {
+                let mut nodes: Vec<Node> = path(l, 0).nodes.iter().map(|n| line(n.x, n.y)).collect();
+                nodes.insert(2, line(33.0, 44.0));
+                path(l, 0).nodes = nodes;
+            },
+            "A(A0 A1 * A2 A3) B(B0 B1 B2) K / C(C0 C1 C2 C3)",
+        ),
+        (
+            "one removed, the others drawn anew in their places",
+            |l| {
+                let nodes = path(l, 1).nodes.iter().map(|n| line(n.x, n.y)).collect();
+                l.shapes[1] = Shape::Path(Path::new(true, nodes));
+                l.shapes.remove(0);
+            },
+            "B(B0 B1 B2) K / C(C0 C1 C2 C3)",
+        ),
+        ("a component that stands elsewhere", |l| l.shapes[2] = Shape::Component(Component::new("dot", 1.0, 2.0)), AS_IT_WAS),
+        (
+            "swapped with the background",
+            |l| {
+                let back = l.info.background.as_mut().unwrap();
+                std::mem::swap(&mut l.shapes, &mut back.shapes);
+            },
+            "C(C0 C1 C2 C3) / A(A0 A1 A2 A3) B(B0 B1 B2) K",
+        ),
+        ("the background copied to the front", |l| l.shapes = l.info.background.as_ref().unwrap().shapes.clone(), "*(* * * *) / C(C0 C1 C2 C3)"),
+        (
+            "the front copied to the background and changed",
+            |l| {
+                l.info.background.as_mut().unwrap().shapes = l.shapes.clone();
+                path(l, 0).nodes.iter_mut().for_each(|n| n.x += 5.0);
+            },
+            "A(A0 A1 A2 A3) B(B0 B1 B2) K / *(* * * *) *(* * *) *",
+        ),
+        (
+            "a node that went off the curve",
+            |l| {
+                path(l, 0).nodes[1].set_kind(NodeKind::OffCurve);
+                path(l, 0).nodes[2].set_kind(NodeKind::QCurve);
+            },
+            "A(A0 * A2 A3) B(B0 B1 B2) K / C(C0 C1 C2 C3)",
+        ),
+    ];
+    let (before, opened) = opened();
+    assert_ne!(layer(&before, 0).shapes[0].id(), layer(&before, 1).shapes[0].id());
+    for (name, edit, expected) in cases {
+        let (mut font, mut ids) = (before.clone(), opened);
+        font.glyphs.get_mut("Q").unwrap().layers.iter_mut().for_each(edit);
+        let bare = font.clone();
+        ids.number(&mut font, &before, &[]);
+        assert_eq!(font.glyphs, bare.glyphs, "{name}: nothing else changes");
+        for nth in [0, 1] {
+            assert_eq!(told(layer(&font, nth), layer(&before, nth)), expected, "{name}, layer {nth}");
+            assert!(is_numbered(layer(&font, nth), Some(ids.document)), "{name}: {:?}", layer(&font, nth));
+        }
+    }
+}
+
+#[test]
+fn what_comes_from_elsewhere_takes_no_id_of_something_else() {
+    let (before, opened) = opened();
+    let other = self::opened().0;
+    type Edit = fn(&mut Layer, &Font);
+    let cases: [(&str, Edit, &str); 5] = [
+        // Drawn alike, so the nodes stay what they are.
+        ("the drawing of the other master", |l, f| l.shapes = layer(f, 1).shapes.clone(), AS_IT_WAS),
+        ("a path of the other master", |l, f| l.shapes.push(layer(f, 1).shapes[1].clone()), "A(A0 A1 A2 A3) B(B0 B1 B2) K *(* * *) / C(C0 C1 C2 C3)"),
+        (
+            "a node of the other master",
+            |l, f| {
+                let Shape::Path(there) = &layer(f, 1).shapes[1] else { panic!("no path") };
+                path(l, 0).nodes.push(there.nodes[0].clone().anew());
+            },
+            "A(A0 A1 A2 A3 *) B(B0 B1 B2) K / C(C0 C1 C2 C3)",
+        ),
+        (
+            "the paths of the other master, but one, among those there",
+            |l, f| {
+                l.shapes.remove(1);
+                l.shapes.insert(0, layer(f, 1).shapes[0].clone());
+            },
+            "*(* * * *) A(A0 A1 A2 A3) K / C(C0 C1 C2 C3)",
+        ),
+        ("a hint for each", |l, _| l.info.hints.push(Hint::new(Family::Glyphs, plist::Value::String("stem".into()))), AS_IT_WAS),
+    ];
+    for (document, from) in [("the same", &before), ("another", &other)] {
+        for (name, edit, expected) in cases {
+            let (mut font, mut ids) = (before.clone(), opened);
+            edit(&mut font.glyphs.get_mut("Q").unwrap().layers[0], from);
+            ids.number(&mut font, &before, &[]);
+            assert_eq!(told(layer(&font, 0), layer(&before, 0)), expected, "{name} of {document} document");
+            assert!(is_numbered(layer(&font, 0), Some(ids.document)), "{name} of {document} document");
+        }
+    }
+}
+
+#[test]
+fn a_renamed_glyph_keeps_its_ids_and_a_copy_of_it_gets_others() {
+    let (before, mut ids) = opened();
+    let mut font = before.clone();
+    let copy = Glyph { name: "Q.alt".into(), ..Glyph::clone(font.glyphs.get("Q").unwrap()) };
+    font.glyphs.push(copy);
+    font.glyphs.get_mut("Q").unwrap().name = "O".into();
+    ids.number(&mut font, &before, &[Renamed { from: "Q".into(), to: "O".into() }]);
+    let was = &before.glyphs.get("Q").unwrap().layers[0];
+    assert_eq!(told(&font.glyphs.get("O").unwrap().layers[0], was), AS_IT_WAS);
+    let copy = &font.glyphs.get("Q.alt").unwrap().layers[0];
+    assert_eq!(told(copy, was), "*(* * * *) *(* * *) * / *(* * * *)");
+    assert!(is_numbered(copy, Some(ids.document)));
+}
+
+#[test]
+fn hints_guides_and_notes_are_told_by_their_ids_alone() {
+    let hint = |text: &str| Hint::new(Family::Glyphs, plist::Value::String(text.into()));
+    let (font, mut ids) = opened();
+    let mut before = font.clone();
+    before.glyphs.get_mut("Q").unwrap().layers[0].info.hints = vec![hint("a"), hint("b")];
+    ids.number(&mut before, &font, &[]);
+    let there: Vec<ShapeId> = layer(&before, 0).info.hints.iter().map(|hint| hint.id).collect();
+    // Changed, put in another order, copied, and written anew with the very same text.
+    let mut next = before.clone();
+    let hints = &mut next.glyphs.get_mut("Q").unwrap().layers[0].info.hints;
+    let (mut a, b) = (hints[0].clone(), hints[1].clone());
+    a.value = plist::Value::String("c".into());
+    *hints = vec![b.clone(), a, b, hint("a")];
+    ids.number(&mut next, &before, &[]);
+    let now: Vec<ShapeId> = layer(&next, 0).info.hints.iter().map(|hint| hint.id).collect();
+    assert_eq!(now[..2], [there[1], there[0]]);
+    assert!(now[2..].iter().all(|id| !id.is_none() && !there.contains(id)) && now[2] != now[3], "{now:?}");
+}
+
+#[test]
+fn an_id_that_was_given_is_not_given_again_after_undo() {
+    let (before, mut ids) = opened();
+    let mut given = Vec::new();
+    for _ in 0..3 {
+        // One is added, and undo takes it back.
+        let mut next = before.clone();
+        next.glyphs.get_mut("Q").unwrap().layers.iter_mut().for_each(|l| {
+            l.shapes.push(Shape::Path(Path::rect(1.0, 2.0, 3.0, 4.0)));
+        });
+        ids.number(&mut next, &before, &[]);
+        let Shape::Path(path) = &layer(&next, 0).shapes[3] else { panic!("no path") };
+        assert!(!given.contains(&(path.id, path.nodes[0].id)));
+        given.push((path.id, path.nodes[0].id));
+        assert!(told(layer(&next, 0), layer(&before, 0)).ends_with("K *(* * * *) / C(C0 C1 C2 C3)"));
+    }
+}
+
+#[test]
+fn once_the_numbers_are_used_up_a_node_gets_one_that_is_free_in_its_layer() {
+    let (before, mut ids) = opened();
+    ids.node = NodeId::LAST - 1;
+    let mut font = before.clone();
+    font.glyphs.get_mut("Q").unwrap().layers.iter_mut().for_each(|l| {
+        path(l, 0).nodes.remove(0);
+        path(l, 1).nodes.extend([line(1.0, 1.0), line(2.0, 1.0), line(3.0, 1.0)]);
+    });
+    ids.number(&mut font, &before, &[]);
+    for nth in [0, 1] {
+        // The number of the node that went is not given to another one in the same edit.
+        let expected = "A(A1 A2 A3) B(B0 B1 B2 * * *) K / C(C0 C1 C2 C3)";
+        assert_eq!(told(layer(&font, nth), layer(&before, nth)), expected);
+        assert!(is_numbered(layer(&font, nth), Some(ids.document)));
+    }
+    assert_eq!(ids.node, NodeId::LAST);
+}
+
+#[test]
+fn a_font_read_again_becomes_a_state_of_the_document() {
+    let (known, mut ids) = opened();
+    let mut read = known.clone();
+    {
+        let mut glyph = read.glyphs.get_mut("Q").unwrap();
+        glyph.layers.iter_mut().for_each(Layer::forget_ids);
+    }
+    let mut changed = read.clone();
+    path(&mut changed.glyphs.get_mut("Q").unwrap().layers[0], 0).nodes.remove(1);
+    ids.number_state(&mut read, &known);
+    assert!(Arc::ptr_eq(read.glyphs.get("Q").unwrap(), known.glyphs.get("Q").unwrap()), "an equal glyph is the one there");
+    ids.number_state(&mut changed, &known);
+    assert_eq!(told(layer(&changed, 0), layer(&known, 0)), "A(A0 A2 A3) B(B0 B1 B2) K / C(C0 C1 C2 C3)");
+    assert_eq!(told(layer(&changed, 1), layer(&known, 1)), AS_IT_WAS);
+}
+
+#[test]
+fn a_document_alone_in_its_session_shares_the_glyphs_of_another_one() {
+    let (known, _) = opened();
+    let shared = |font: &Font| Arc::ptr_eq(font.glyphs.get("Q").unwrap(), known.glyphs.get("Q").unwrap());
+    let (mut alone, mut beside) = (known.clone(), known.clone());
+    let ids = Ids::of_opened(&mut alone, true);
+    assert!(shared(&alone));
+    assert_eq!(ids.node, known.glyphs.get("Q").unwrap().layers.iter().map(highest_node).max().unwrap(), "new nodes get higher numbers");
+    Ids::of_opened(&mut beside, false);
+    assert!(!shared(&beside));
+    assert_ne!(layer(&beside, 0).shapes[0].id(), layer(&known, 0).shapes[0].id());
+}
+
+#[test]
+fn after_hundreds_of_edits_every_id_is_there_once() {
+    let (mut font, mut ids) = opened();
+    let mut states = vec![font.clone()];
+    let mut dice = 7_u32;
+    let mut roll = |sides: usize| {
+        dice = dice.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (dice >> 16) as usize % sides.max(1)
+    };
+    for step in 0..400 {
+        let before = font.clone();
+        {
+            let mut glyph = font.glyphs.get_mut("Q").unwrap();
+            let there = glyph.layers[1].clone();
+            let l = &mut glyph.layers[roll(2)];
+            let (what, which, count) = (roll(10), roll(l.shapes.len()), l.shapes.len());
+            match (what, l.shapes.get_mut(which)) {
+                (0, Some(Shape::Path(p))) => p.nodes.insert(roll(p.nodes.len()), line(step as f64, 1.0)),
+                (1, Some(Shape::Path(p))) if p.nodes.len() > 2 => drop(p.nodes.remove(roll(p.nodes.len()))),
+                (2, Some(Shape::Path(p))) => p.reverse(),
+                (3, Some(shape)) if count < 12 => {
+                    let copy = shape.clone();
+                    l.shapes.insert(which, copy);
+                }
+                (4, Some(_)) if count > 1 => drop(l.shapes.remove(which)),
+                (5, _) => {
+                    let back = l.info.background.as_mut().unwrap();
+                    std::mem::swap(&mut l.shapes, &mut back.shapes);
+                }
+                (6, _) => l.shapes = there.shapes,
+                (7, Some(Shape::Path(p))) => *p = Path::new(p.closed, p.nodes.iter().map(|n| Node::new(n.x, n.y, n.kind)).collect()),
+                (8, _) => l.shapes.push(Shape::Path(Path::rect(step as f64, 0.0, 9.0, 9.0))),
+                (_, _) => l.shapes.rotate_left(which),
+            }
+        }
+        // Some edits are undone.
+        if roll(5) == 0 {
+            font = before.clone();
+        }
+        ids.number(&mut font, &before, &[]);
+        for nth in [0, 1] {
+            assert!(is_numbered(layer(&font, nth), Some(ids.document)), "step {step}, layer {nth}: {:?}", layer(&font, nth));
+        }
+        states.push(font.clone());
+    }
+}

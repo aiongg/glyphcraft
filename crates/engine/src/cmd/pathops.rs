@@ -989,7 +989,7 @@ fn put_in_order(shapes: &mut Vec<Shape>, order: &[Put], edited: &[Shape]) -> Op<
             };
             let node = |&(was, kind): &(Option<usize>, NodeKind)| match was {
                 Some(was) => path.nodes.get(was).cloned().map(|mut node| {
-                    node.kind = kind;
+                    node.set_kind(kind);
                     node
                 }),
                 None => start(kind),

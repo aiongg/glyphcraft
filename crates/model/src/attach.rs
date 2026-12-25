@@ -1046,10 +1046,10 @@ fn ot_round(v: f64) -> f64 {
     (v + 0.5).floor()
 }
 
-/// `node` moved by `affine` and rounded to whole units.
+/// `node`, one of another glyph, moved by `affine` and rounded to whole units.
 fn place(affine: Affine, node: &Node) -> Node {
     let p = affine * node.point();
-    let mut out = node.clone();
+    let mut out = node.clone().anew();
     (out.x, out.y) = (ot_round(p.x), ot_round(p.y));
     out
 }
@@ -1166,10 +1166,11 @@ fn fit_cap_into(
     }
     let (s, e) = (start.point(), end.point());
     let first_kind = n1.kind;
+    let (first_id, second_id) = (n1.id, n2.id);
     let mut nodes: Vec<(Node, Option<usize>)> = path.nodes.drain(..).zip(ids.drain(..)).collect();
     let mut out: Vec<(Node, Option<usize>)> = Vec::with_capacity(len + added);
-    let cap_start = |kind: NodeKind| (Node { kind, ..start.clone() }, Some(pair.0));
-    let cap_end = (end.clone(), Some(pair.1));
+    let cap_start = |kind: NodeKind| (Node { kind, id: first_id, ..start.clone() }, Some(pair.0));
+    let cap_end = (Node { id: second_id, ..end.clone() }, Some(pair.1));
     let on = |k: &usize, nodes: &[(Node, Option<usize>)]| nodes.get(*k).is_some_and(|(n, _)| n.on_curve());
     if path.closed {
         let start_id = nodes.first().and_then(|(_, id)| *id);
@@ -1468,7 +1469,7 @@ fn charge(work: &mut usize, nodes: usize) -> Result<(), String> {
 
 /// `node` moved to `p` and rounded; refused beyond the coordinate limit.
 fn moved(node: &Node, p: Point) -> Result<Node, String> {
-    let mut out = node.clone();
+    let mut out = node.clone().anew();
     (out.x, out.y) = (ot_round(p.x), ot_round(p.y));
     if !(in_range(out.x) && in_range(out.y)) {
         return Err("the bent outline is not a number or lies beyond the coordinate limit".into());

@@ -192,7 +192,7 @@ impl Change {
             let Some((shape, at)) = *origin else { return new.clone() };
             let (Some(own), Some(old)) = (node_at(there, shape, at), node_at(&self.was, shape, at)) else { return new.clone() };
             let mut own = own.clone();
-            own.kind = new.kind;
+            own.set_kind(new.kind);
             if (new.smooth, new.tangent) != (old.smooth, old.tangent) {
                 (own.smooth, own.tangent) = (new.smooth, new.tangent);
             }

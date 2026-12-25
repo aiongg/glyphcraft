@@ -646,7 +646,7 @@ fn fit(
         set_point(&mut path.nodes, point_idx, component.first_point());
     }
 
-    let new_nodes: Vec<Node> = component.corner_path.nodes.iter().skip(1).cloned().map(round_node).collect();
+    let new_nodes: Vec<Node> = component.corner_path.nodes.iter().skip(1).cloned().map(|node| round_node(node).anew()).collect();
     let added = new_nodes.len();
     if len.saturating_add(added) > MAX_OUTLINE_ELEMENTS {
         return Err(Stop::Layer(format!("the path with its corners has more than {MAX_OUTLINE_ELEMENTS} nodes")));

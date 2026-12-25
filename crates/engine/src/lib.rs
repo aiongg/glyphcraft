@@ -884,8 +884,7 @@ impl Session {
 
     /// [`Session::add_document`] for a font already known to be valid.
     pub(crate) fn push_document(&mut self, mut font: Font, path: Option<PathBuf>) {
-        let mut ids = glyphcraft_model::Ids::default();
-        ids.number(&mut font, None);
+        let ids = glyphcraft_model::Ids::of_opened(&mut font, self.docs.is_empty());
         let title = match &path {
             Some(p) => p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
             None => {
@@ -986,7 +985,7 @@ impl Session {
         if next.same_as(&doc.font) {
             return Ok(out);
         }
-        doc.ids.number(&mut next, Some(&doc.font));
+        doc.ids.number(&mut next, &doc.font, &renames);
         if let Some(name) = locked_glyph_changed(&next, &doc.font) {
             return Err(EngineError::Locked(name));
         }

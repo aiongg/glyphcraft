@@ -412,6 +412,32 @@ fn a_node_stays_32_bytes() {
 }
 
 #[test]
+fn the_ids_of_a_layer_are_in_no_file_and_no_part_of_what_it_says() {
+    let mut layer = Layer::new("m", 500.0);
+    layer.shapes = vec![
+        Shape::Path(Path::rect(0.0, 0.0, 10.0, 10.0)),
+        Shape::Component(Component::new("A", 1.0, 2.0)),
+        Shape::Image(Box::default()),
+        Shape::Raw(RawShape::new(Family::Glyphs, plist::Value::String("group".into()))),
+    ];
+    layer.info.guides = vec![Guide::default()];
+    layer.info.hints = vec![Hint::new(Family::Glyphs, plist::Value::String("hint".into()))];
+    let mut font = Font::new("Ids");
+    let mut glyph = Glyph::new("A");
+    glyph.layers = vec![layer];
+    font.glyphs.push(glyph);
+    let bare = font.clone();
+    Ids::of_opened(&mut font, false);
+    let (with, without) = (&font.glyphs[0].layers[0], &bare.glyphs[0].layers[0]);
+    let ids: Vec<ShapeId> = with.shapes.iter().map(Shape::id).chain([with.info.guides[0].id, with.info.hints[0].id]).collect();
+    assert!(ids.iter().all(|id| !id.is_none()), "{ids:?}");
+    assert_eq!(ids.iter().collect::<std::collections::HashSet<_>>().len(), ids.len(), "{ids:?}");
+    assert!(without.shapes.iter().all(|shape| shape.id().is_none()));
+    assert_eq!(with, without);
+    assert_eq!(serde_json::to_string(with).unwrap(), serde_json::to_string(without).unwrap());
+}
+
+#[test]
 fn shape_fields_survive_the_native_form() {
     let mut f = Font::new("Test");
     let mut start = Node::new(0.0, 0.0, NodeKind::Line);
