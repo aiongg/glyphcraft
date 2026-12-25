@@ -10,7 +10,7 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::components::align::{Hold, align_layer, held_by, holds_in_place};
 use glyphcraft_engine::components::auto_layer::set_layer_recipe;
 use glyphcraft_engine::components::compose::composite_glyph;
-use glyphcraft_engine::components::first_places::said_marks;
+use glyphcraft_engine::components::first_places::{Pairs, said_marks};
 use glyphcraft_engine::model::glyphdata::GlyphData;
 use glyphcraft_engine::model::{Alignment, Anchor, Component, Font, Glyph, GlyphTable, Layer, Shape, Transform};
 use serde_json::{Value, json};
@@ -331,7 +331,7 @@ fn faults(before: &Font, after: &Font, data: &GlyphData, letter: usize, mark: &s
     *apart.glyph_mut(name).unwrap() = Glyph::clone(old);
     let parts: Vec<String> = recipe.iter().map(|p| p.to_string()).collect();
     let slot = recipe.iter().position(|p| *p == mark).unwrap();
-    let said = said_marks(&apart, data, name, &parts)[slot];
+    let said = said_marks(&Pairs::of(&apart), data, name, &parts)[slot];
     let anew = composite_glyph(&apart, data, name, &parts).unwrap();
     let mut waiting: Vec<(String, usize)> = Vec::new();
     for (was, now) in old.layers.iter().zip(&new.layers) {
