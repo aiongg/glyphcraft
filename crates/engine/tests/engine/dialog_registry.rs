@@ -174,6 +174,9 @@ const NOT_DIALOGS: &[&str] = &[
     "export_tests.rs",
     "fields.rs",
     "font_data_tests.rs",
+    // Which font a dialog works on, for all of them.
+    "fonts.rs",
+    "fonts_tests.rs",
     "form.rs",
     "glyph_list.rs",
     "glyph_set/tests.rs",

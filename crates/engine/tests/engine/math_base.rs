@@ -280,7 +280,7 @@ fn refused_baselines_change_nothing() {
             "font.setBaselines",
             axis(json!({"tags": ["romn", "ideo"], "scripts": [{"script": "latn", "baseline": "romn", "values": [0]}]}))
         )
-        .contains("2 tags")
+        .contains("it has 1 for 2")
     );
     assert!(
         refused(&mut s, "font.setBaselines", axis(json!({"tags": ["romn"], "extents": [{"script": "latn", "min": 900, "max": -300}]})))
