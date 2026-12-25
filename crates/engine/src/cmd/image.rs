@@ -252,14 +252,15 @@ fn format_name(f: ImageFormat) -> &'static str {
     }
 }
 
-/// The pixel size of the image file at `path` (a PDF's first page in points), when its header states one: what the
-/// pointer tools need to hit, scale and crop a placed image without a window.
+/// The size of the image file at `path` ([`file_size`]): what the pointer tools need to hit, scale and crop a placed
+/// image without a window.
 pub fn file_pixel_size(s: &Session, path: Option<&str>) -> Option<(f64, f64)> {
-    probe(s.assets().as_ref(), path).pixels.map(|(w, h)| (f64::from(w), f64::from(h)))
+    file_size(s, path)
 }
 
-/// The width and height of the file at `path` in the units an image's transform scales: its pixels, or those of an SVG
-/// file's viewport.
+/// The width and height of the file at `path` in the units an image's transform scales: its pixels (a PDF's first page
+/// in points), or those of an SVG file's viewport. The one size of an image file: its box, crop and reported size all
+/// come from here.
 pub(crate) fn file_size(s: &Session, path: Option<&str>) -> Option<(f64, f64)> {
     let store = s.assets();
     let found = probe(store.as_ref(), path);
@@ -271,14 +272,13 @@ pub(crate) fn file_size(s: &Session, path: Option<&str>) -> Option<(f64, f64)> {
     glyphcraft_color::svg_draw::viewport(&bytes).ok().filter(|(w, h)| side(*w) && side(*h))
 }
 
-/// The pixel size of the addressed image's file, refused when it cannot be learnt.
+/// The size of the addressed image's file, refused when it cannot be learnt.
 fn pixel_size(s: &Session, p: &Params, image: &Image, why: &str) -> Result<(f64, f64)> {
-    let found = probe(s.assets().as_ref(), image.path.as_deref());
-    let (w, h) = found.pixels.ok_or_else(|| {
+    file_size(s, image.path.as_deref()).ok_or_else(|| {
+        let found = probe(s.assets().as_ref(), image.path.as_deref());
         let reason = found.problem.unwrap_or_else(|| "its file states no pixel size".into());
         p.bad(format!("{why} needs the image's pixel size: {reason}"))
-    })?;
-    Ok((f64::from(w), f64::from(h)))
+    })
 }
 
 // ── transforms ──────────────────────────────────────────────────────────────────────────────────
@@ -575,13 +575,7 @@ fn set_transform(s: &mut Session, p: &Value) -> Result<Value> {
     if image.locked {
         return Err(locked(&p, &t));
     }
-    let pixels = if width.is_none() && height.is_none() {
-        None
-    } else if let Some(size) = file_size(s, image.path.as_deref()) {
-        Some(size)
-    } else {
-        Some(pixel_size(s, &p, image, "setting the width or height")?)
-    };
+    let pixels = if width.is_none() && height.is_none() { None } else { Some(pixel_size(s, &p, image, "setting the width or height")?) };
     let only_moves = width.is_none() && height.is_none() && rotation.is_none();
     edit_image(s, &p, &t, "Set Image Transform", false, |image| {
         // A matrix with shear can still be moved.
@@ -672,8 +666,7 @@ fn set_crop(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(locked(&p, &t));
     }
     // A file that cannot be read keeps the rectangle as given.
-    if let Some((pw, ph)) = probe(s.assets().as_ref(), image.path.as_deref()).pixels {
-        let (pw, ph) = (f64::from(pw), f64::from(ph));
+    if let Some((pw, ph)) = file_size(s, image.path.as_deref()) {
         if x + w > pw || y + h > ph {
             return Err(p.bad(format!("`rect` reaches beyond the image, which is {pw} × {ph} pixels")));
         }
@@ -803,11 +796,11 @@ pub(crate) fn shown_box(s: &Session, p: &Params, t: &Targets) -> Result<Rect> {
         return Err(locked(p, t));
     }
     let affine = image.transform.affine();
-    let Some((pw, ph)) = probe(s.assets().as_ref(), image.path.as_deref()).pixels else {
+    let Some((pw, ph)) = file_size(s, image.path.as_deref()) else {
         let at = affine * Point::ZERO;
         return Ok(Rect::from_points(at, at));
     };
-    let [x, y, w, h] = image.crop.unwrap_or([0.0, 0.0, f64::from(pw), f64::from(ph)]);
+    let [x, y, w, h] = image.crop.unwrap_or([0.0, 0.0, pw, ph]);
     let [a, b, c, d] = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)].map(|(u, v)| affine * Point::new(u, v));
     Ok(Rect::from_points(a, c).union_pt(b).union_pt(d))
 }
