@@ -197,6 +197,28 @@ pub struct Designspace {
     warnings: Vec<String>,
 }
 
+/// The coordinates the model of some drawings is made in, and asked in. They are the normalized ones, except on an axis where
+/// those drawings lie on one side of the origin at most: there the longer side measures both. Normalized coordinates measure
+/// each side of the origin by its own length, and what a model carries on past the origin, to a side without a drawing, would
+/// go too far or not far enough by the ratio of the two.
+pub(crate) struct ModelSpace<'d> {
+    designspace: &'d Designspace,
+    /// For each axis the length that measures both sides, where one does.
+    longer: Vec<Option<f64>>,
+}
+
+impl ModelSpace<'_> {
+    pub(crate) fn at(&self, location: &Location) -> Result<NormLocation, InterpError> {
+        let mut out = self.designspace.to_normalized(location)?;
+        for (((slot, v), axis), longer) in out.0.iter_mut().zip(&location.0).zip(&self.designspace.axes).zip(&self.longer) {
+            if let Some(longer) = longer {
+                *slot = (axis.sign() * v - axis.oriented().1) / longer;
+            }
+        }
+        Ok(out)
+    }
+}
+
 /// What [`AxisFault`] is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AxisFaultKind {
@@ -497,25 +519,25 @@ impl Designspace {
         Ok(UserLocation(location.0.iter().zip(&self.axes).map(|(v, a)| a.to_external(*v)).collect()))
     }
 
-    /// `location` in the coordinates a model of the masters is made in. They are the normalized ones, except on an axis that has
-    /// masters on one side of the origin at most: there the longer side measures both. Each side of the normalized ones is
-    /// measured by its own length, and what a model carries on past the origin, to a side without a master, would go too far
-    /// or not far enough by the ratio of the two.
-    pub(crate) fn to_model(&self, location: &Location) -> Result<NormLocation, InterpError> {
-        let mut out = self.to_normalized(location)?;
-        for (i, ((slot, v), axis)) in out.0.iter_mut().zip(&location.0).zip(&self.axes).enumerate() {
-            let (lo, origin, hi) = axis.oriented();
-            let (mut below, mut above) = (false, false);
-            for v in self.masters.iter().filter_map(|m| m.location.0.get(i)).map(|v| axis.sign() * v).filter(|v| !same(*v, origin)) {
-                below |= v < origin;
-                above |= v > origin;
-            }
-            let longer = (origin - lo).max(hi - origin);
-            if longer > 0.0 && !(below && above) {
-                *slot = (axis.sign() * v - origin) / longer;
+    /// The coordinates for a model of drawings at `sources`; see [`ModelSpace`].
+    pub(crate) fn model_space<'l>(&self, sources: impl Iterator<Item = &'l Location>) -> ModelSpace<'_> {
+        let mut sides = vec![(false, false); self.axes.len()];
+        for location in sources {
+            for ((side, v), axis) in sides.iter_mut().zip(&location.0).zip(&self.axes) {
+                let (v, (_, origin, _)) = (axis.sign() * v, axis.oriented());
+                if !same(v, origin) {
+                    side.0 |= v < origin;
+                    side.1 |= v > origin;
+                }
             }
         }
-        Ok(out)
+        let longer = |((below, above), axis): ((bool, bool), &AxisInfo)| {
+            let (lo, origin, hi) = axis.oriented();
+            let longer = (origin - lo).max(hi - origin);
+            (longer > 0.0 && !(below && above)).then_some(longer)
+        };
+        let longer = sides.into_iter().zip(&self.axes).map(longer).collect();
+        ModelSpace { designspace: self, longer }
     }
 
     /// `location` in internal coordinates, through each axis's map.

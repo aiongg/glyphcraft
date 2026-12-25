@@ -211,9 +211,11 @@ fn bound_weights(
         return Err(InterpError::OutsideDesignspace { what: "the location".into() });
     }
     let masters = || designspace.masters().iter().zip(&bound);
-    let locations = masters().filter(|(_, b)| **b).map(|(m, _)| designspace.to_model(&m.location)).collect::<Result<Vec<_>, _>>()?;
+    let sources = || masters().filter(|(_, b)| **b).map(|(m, _)| &m.location);
+    let space = designspace.model_space(sources());
+    let locations = sources().map(|l| space.at(l)).collect::<Result<Vec<_>, _>>()?;
     let model = cache.get(&locations, options.extrapolate)?;
-    let at = designspace.to_model(location)?;
+    let at = space.at(location)?;
     let mut scalars = clean(model.master_scalars(&at.0)).into_iter();
     Ok(masters().map(|(m, b)| (m.id.clone(), if *b { scalars.next().unwrap_or(0.0) } else { 0.0 })).collect())
 }
@@ -227,9 +229,10 @@ fn master_weights_cached(
     if beyond_masters(designspace, location) && !options.extrapolate {
         return Err(InterpError::OutsideDesignspace { what: "the location".into() });
     }
-    let locations = designspace.masters().iter().map(|m| designspace.to_model(&m.location)).collect::<Result<Vec<_>, _>>()?;
+    let space = designspace.model_space(designspace.masters().iter().map(|m| &m.location));
+    let locations = designspace.masters().iter().map(|m| space.at(&m.location)).collect::<Result<Vec<_>, _>>()?;
     let model = cache.get(&locations, options.extrapolate)?;
-    let at = designspace.to_model(location)?;
+    let at = space.at(location)?;
     Ok(designspace.masters().iter().map(|m| m.id.clone()).zip(clean(model.master_scalars(&at.0))).collect())
 }
 
@@ -1120,11 +1123,12 @@ fn glyph_inputs<'g>(
             if beyond_masters(designspace, &at.x) && !options.extrapolate {
                 return Err(InterpError::OutsideDesignspace { what: format!("glyph `{}` at the instance", glyph.name) });
             }
-            let locations = chosen.iter().map(|s| designspace.to_model(&s.location)).collect::<Result<Vec<_>, _>>()?;
+            let space = designspace.model_space(chosen.iter().map(|s| &s.location));
+            let locations = chosen.iter().map(|s| space.at(&s.location)).collect::<Result<Vec<_>, _>>()?;
             let model = cache.get(&locations, options.extrapolate)?;
-            let x = clean(model.master_scalars(&designspace.to_model(&at.x)?.0));
+            let x = clean(model.master_scalars(&space.at(&at.x)?.0));
             let y = match &at.y {
-                Some(y) => clean(model.master_scalars(&designspace.to_model(y)?.0)),
+                Some(y) => clean(model.master_scalars(&space.at(y)?.0)),
                 None => x.clone(),
             };
             Weights { x, y }
@@ -1158,7 +1162,7 @@ fn apply_hoi(designspace: &Designspace, layers: &[&Layer], locations: &[Location
     }
     let resolved: Vec<Cow<Layer>> = layers.iter().map(|l| l.resolved()).collect();
     let layers: Vec<&Layer> = resolved.iter().map(|l| &**l).collect();
-    let normalized = locations.iter().map(|l| designspace.to_model(l).map(|n| n.0)).collect::<Result<Vec<_>, _>>()?;
+    let normalized = locations.iter().map(|l| designspace.to_normalized(l).map(|n| n.0)).collect::<Result<Vec<_>, _>>()?;
     let tags: Vec<&str> = designspace.axes().iter().map(|a| a.tag.as_str()).collect();
     hoi::apply(out, &layers, &normalized, &weights.x, &weights.y, &tags)
 }
@@ -2586,6 +2590,19 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A master on the other side of the origin counts for the glyphs that are drawn in it, and for no other.
+    #[test]
+    fn a_glyph_not_drawn_in_the_only_master_of_a_side_keeps_the_pace_of_the_others() {
+        let build = |lightest: Vec<Shape>| {
+            let drawn = vec![layer("thin", "thin", vec![rect(100.0)]), layer("black", "black", vec![rect(300.0)]), layer("hair", "hair", lightest)];
+            let masters = vec![master("thin", "Thin", &[200.0]), master("black", "Black", &[700.0]), master("hair", "Hair", &[100.0])];
+            let font = font_with(&[("Weight", "wght")], masters, vec![instance("I", 150.0)], vec![glyph("n", drawn)]);
+            rect_width(&instance_font(&font, 0, &InterpOptions::default()).unwrap(), "n")
+        };
+        assert!((build(Vec::new()) - 80.0).abs() < 1e-6, "from Thin and Black");
+        assert!((build(vec![rect(40.0)]) - 70.0).abs() < 1e-6, "between Hair and Thin");
     }
 
     #[test]
