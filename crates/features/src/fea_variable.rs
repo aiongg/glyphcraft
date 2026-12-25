@@ -107,6 +107,19 @@ impl FeatureAxis {
         minimum > maximum || (minimum == maximum && self.mapping().falls())
     }
 
+    /// The external range drawn out to `masters` (internal coordinates) outside it, as the axis of a font with these masters
+    /// is (`glyphcraft_interp::designspace`).
+    pub(crate) fn external_with(&self, masters: impl Iterator<Item = f64>) -> AxisRange {
+        let AxisRange { minimum: a, maximum: b, .. } = self.internal;
+        let outside = |v: &f64| (*v < a.min(b) || *v > a.max(b)) && !same(*v, a) && !same(*v, b);
+        let mapping = self.mapping();
+        masters.filter(outside).map(|v| mapping.to_user(v)).fold(self.external, |r, user| AxisRange {
+            minimum: r.minimum.min(user),
+            maximum: r.maximum.max(user),
+            ..r
+        })
+    }
+
     /// Internal coordinate `v` normalized to −1…1, clamped to the range. On an axis whose internal
     /// values fall as its external ones rise, the external minimum is still −1.
     fn normalize(&self, v: f64) -> f64 {
@@ -176,7 +189,7 @@ impl FeatureAxes {
             .take(MAX_CONDITION_AXES)
             .map(|(i, axis)| {
                 let mapping = glyphcraft_model::axes::mapping(font, i);
-                let external = reaching_masters(font, i, &mapping, glyphcraft_model::axes::range(font, i));
+                let external = glyphcraft_model::axes::range(font, i);
                 let internal = AxisRange {
                     minimum: mapping.to_design(external.minimum),
                     default: mapping.to_design(external.default),
@@ -2193,19 +2206,6 @@ fn integer_text(v: f64) -> String {
 /// A number as its shortest decimal, without a trailing `.0`.
 fn number_text(v: f64) -> String {
     if v == 0.0 { "0".into() } else { format!("{v}") }
-}
-
-/// `range`, the user range of axis `i`, drawn out to masters and virtual masters outside it, as the font's axis is
-/// (`glyphcraft_interp::designspace`).
-fn reaching_masters(font: &Font, i: usize, mapping: &Mapping, range: AxisRange) -> AxisRange {
-    let (a, b) = (mapping.to_design(range.minimum), mapping.to_design(range.maximum));
-    let outside = |v: &f64| (*v < a.min(b) || *v > a.max(b)) && !same(*v, a) && !same(*v, b);
-    let drawn = glyphcraft_model::axes::drawn_span(font, i).into_iter().flat_map(|(low, high)| [low, high]);
-    drawn.filter(outside).map(|v| mapping.to_user(v)).fold(range, |r, user| AxisRange {
-        minimum: r.minimum.min(user),
-        maximum: r.maximum.max(user),
-        ..r
-    })
 }
 
 /// Whether two coordinates are the same, to the rounding of a computed one.

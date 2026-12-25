@@ -95,13 +95,21 @@ impl VariableFeatures {
             .iter()
             .map(|tag| {
                 let text = tag.to_string();
-                let a = feature_axes.axes.iter().find(|a| a.tag == text.trim_end()).ok_or_else(|| bad(format!("the font has no axis `{text}`")))?;
+                let (i, a) = feature_axes
+                    .axes
+                    .iter()
+                    .enumerate()
+                    .find(|(_, a)| a.tag == text.trim_end())
+                    .ok_or_else(|| bad(format!("the font has no axis `{text}`")))?;
+                // The masters a setting turns off draw nothing out.
+                let kept = font.masters.iter().filter(|m| layout.masters().iter().any(|x| x.id == m.id));
+                let external = a.external_with(kept.map(|m| glyphcraft_model::axes::design_value(&m.location, i)));
                 Ok(Axis {
                     tag: *tag,
                     name: a.name.clone(),
-                    min: a.external.minimum,
-                    default: a.external.default,
-                    max: a.external.maximum,
+                    min: external.minimum,
+                    default: external.default,
+                    max: external.maximum,
                     hidden: false,
                     mapping: a.map.clone(),
                 })
@@ -133,7 +141,9 @@ impl VariableFeatures {
         let list = axes
             .axes
             .iter()
-            .map(|a| {
+            .enumerate()
+            .map(|(i, a)| {
+                let external = a.external_with(axes.masters.iter().filter_map(|m| m.location.get(i).copied()));
                 let mut bytes = [b' '; 4];
                 for (to, from) in bytes.iter_mut().zip(a.tag.bytes()) {
                     *to = from;
@@ -142,9 +152,9 @@ impl VariableFeatures {
                 Ok(Axis {
                     tag,
                     name: a.name.clone(),
-                    min: a.external.minimum,
-                    default: a.external.default,
-                    max: a.external.maximum,
+                    min: external.minimum,
+                    default: external.default,
+                    max: external.maximum,
                     hidden: false,
                     mapping: a.map.clone(),
                 })

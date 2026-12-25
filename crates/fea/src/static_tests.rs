@@ -496,6 +496,8 @@ fn feature_code_reads_every_axis_map_as_the_font_does() {
     for (map, (from, to), (plain_from, plain_to)) in cases {
         assert_eq!(compiled(map, &set(from, to), None), compiled(&[], &set(plain_from, plain_to), None), "{map:?}: {from} to {to}");
         assert_eq!(compiled(map, &pair("100d"), None), compiled(&[], &pair("0.5n"), None), "{map:?}: a value at 100d");
+        let (constant, number) = ("feature kern { pos a b (-40 wght=100d:-40); } kern;", "feature kern { pos a b -40; } kern;");
+        assert_eq!(compiled(map, constant, None), compiled(&[], number, None), "{map:?}: one value everywhere");
         assert_eq!(compiled(map, &pair("100d"), Some(100.0)), compiled(&[], &pair("550"), Some(550.0)), "{map:?}: a static font at 100");
         assert_eq!(compiled(map, &set(from, to), Some(100.0)), compiled(&[], &set(550.0, 700.0), Some(550.0)), "{map:?}: a set in a static font");
     }
