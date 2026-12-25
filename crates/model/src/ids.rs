@@ -14,19 +14,33 @@ use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_geom::variation::MAX_AXES;
+
+use crate::axis_list::{Def, DefId};
 use crate::{Axis, Font, Instance};
 
 /// Which axis of its document one is. The default is that of an axis no document has yet.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AxisId(u32);
 
-impl AxisId {
-    pub(crate) fn number(self) -> u32 {
+impl DefId for AxisId {
+    type Def = Axis;
+    const MOST: usize = MAX_AXES;
+    fn number(self) -> u32 {
         self.0
     }
-
-    pub(crate) fn of(number: u32) -> AxisId {
+    fn of(number: u32) -> AxisId {
         AxisId(number)
+    }
+}
+
+impl Def for Axis {
+    type Id = AxisId;
+    fn id(&self) -> AxisId {
+        self.id
+    }
+    fn set_id(&mut self, id: AxisId) {
+        self.id = id;
     }
 }
 
@@ -119,12 +133,12 @@ pub(crate) trait Numbered: Clone + PartialEq {
     fn set_number(&mut self, number: u32);
 }
 
-impl Numbered for Axis {
+impl<T: Def> Numbered for T {
     fn number(&self) -> u32 {
-        self.id.0
+        self.id().number()
     }
     fn set_number(&mut self, number: u32) {
-        self.id = AxisId(number);
+        self.set_id(T::Id::of(number));
     }
 }
 

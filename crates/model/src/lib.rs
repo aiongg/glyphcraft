@@ -61,7 +61,7 @@ mod variation;
 pub mod windows_language;
 
 pub use address::{LayerParts, LayerPartsMut, LayerSide};
-pub use axis_list::{Axes, AxesMut};
+pub use axis_list::{Axes, AxesMut, Defs, DefsMut};
 pub use extra::{Extra, ExtraEntry, Family};
 pub use features::{Features, Group, Snippet};
 pub use font::{
@@ -87,7 +87,7 @@ pub use order::{
     keeps_alternates, place_by_sort_key, sort_key,
 };
 pub use paint::{Color, ColorStop, Extend, Gradient, GradientKind, MAX_GRADIENT_STOPS, Shadow, add_range_stops, drop_range_stops};
-pub use per_axis::{Missing, PerAxis};
+pub use per_axis::{Keyed, Missing, PerAxis};
 pub use props_cache::PropsCache;
 pub use rare::{Rare, RareDefault};
 pub use rename::{GlyphReference, RenameReport, Renamed, rename_glyphs};
