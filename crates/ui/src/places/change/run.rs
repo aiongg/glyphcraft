@@ -6,8 +6,8 @@ use std::sync::Arc;
 use craft::behavior::kurbo::{BezPath, PathEl, Shape as _};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::every_master::goes;
-use glyphcraft_engine::components::align::is_aligned;
 use glyphcraft_model::{Font, Glyph, Shape};
+use glyphcraft_spacing::derives_metrics;
 use serde_json::{Value, json};
 
 use super::plan::Take;
@@ -364,7 +364,7 @@ fn whole_numbers(runner: &mut Runner<'_>, order: &Order, to: &[String]) -> Resul
         let mut by: BTreeMap<i64, Vec<&String>> = BTreeMap::new();
         for name in to {
             let Some(layer) = font.glyph(name).and_then(|g| g.layer(master)) else { continue };
-            if layer.width.is_finite() && layer.width.fract() != 0.0 && !is_aligned(&font, layer) {
+            if layer.width.is_finite() && layer.width.fract() != 0.0 && !derives_metrics(&font, layer) {
                 by.entry(layer.width.round() as i64).or_default().push(name);
             }
         }

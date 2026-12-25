@@ -688,7 +688,7 @@ guesses = [
   "transformations runs before components are drawn in even without pre, so a glyph it leaves out moves with a component it reaches in both outline formats; ufo2ft moves it in a TrueType font and leaves it in a CFF font, where the component is contours by then.",
   "An entry with an option the filter does not have, or a value it cannot use, is left out with a warning; ufo2ft stops the build.",
   "A slant does not change the advance; ufo2ft adds the slanted advance height to it.",
-  "A stem hint stored as a position, and interpolation curves on nodes, are left out of transformed layers; the vertical origin is kept.",
+  "A stem hint stored as a position, and the points that interpolation curves on nodes are drawn by, are transformed with the outline; a hint of a stem that ends neither upright nor level is left out. The vertical origin is kept.",
   "A dotted circle listed for one master of a font is drawn on all of them, so that they stay compatible.",
   "sortContours without pre compares the contours before the curve conversion, so TrueType and CFF fonts get the same order; ufo2ft compares the converted contours of a TrueType font.",
 ]

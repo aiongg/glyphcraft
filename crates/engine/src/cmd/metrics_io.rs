@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::guide_follow::{BothGuides, follow_width};
 use glyphcraft_model::{Alignment, Font, Glyph, KernGroups, Layer, MetricsKeys, Shape, SourceFormat};
 use glyphcraft_spacing::afm::{self, Afm};
@@ -463,6 +464,7 @@ fn import_metrics(s: &mut Session, v: &Value) -> Result<Value> {
         }
     };
     let plan = if kerning { kerning_plan(&p, &source, src_master.as_deref())? } else { Vec::new() };
+    let data = s.glyph_data()?;
     let out = s.edit("Import Metrics", |font| {
         let mut out = Map::new();
         out.insert("master".into(), json!(master));
@@ -478,7 +480,7 @@ fn import_metrics(s: &mut Session, v: &Value) -> Result<Value> {
             keep_all_own_values(p.command(), font, &before, &Along::Tables(&replaced(&master, &plan)))?;
         }
         if let Some(mode) = mode {
-            out.insert("metrics".into(), import_glyph_metrics(font, &master, &source, mode, scope.as_ref(), keep)?);
+            out.insert("metrics".into(), import_glyph_metrics(font, &data, &master, &source, mode, scope.as_ref(), keep)?);
         }
         Ok(out)
     })?;
@@ -696,7 +698,15 @@ fn plan_glyph(mode: Mode, want: &Wanted, lsb: Option<f64>, rsb: Option<f64>, wid
 /// automatically (`import.metricsBreaksAutoAlignment`) is first aligned with its new bases and the
 /// file's keys; values that differ from that switch its components' alignment off, unless `keep`
 /// (Keep Aligned Components), which leaves the glyph as it was. A locked glyph is skipped.
-fn import_glyph_metrics(font: &mut Font, master: &str, source: &Source, mode: Mode, scope: Option<&HashSet<String>>, keep: bool) -> Result<Value> {
+fn import_glyph_metrics(
+    font: &mut Font,
+    data: &GlyphData,
+    master: &str,
+    source: &Source,
+    mode: Mode,
+    scope: Option<&HashSet<String>>,
+    keep: bool,
+) -> Result<Value> {
     let wanted: Vec<Wanted> = match source {
         Source::Text(doc) => doc
             .metrics
@@ -770,7 +780,7 @@ fn import_glyph_metrics(font: &mut Font, master: &str, source: &Source, mode: Mo
                 let mut gm = font.glyph_mut(want.glyph)?;
                 set_keys(&mut gm, master, &keys);
             }
-            if let Ok(Some(realigned)) = glyphcraft_components::align::align_layer(font, want.glyph, master)
+            if let Ok(Some(realigned)) = glyphcraft_components::align::align_layer(font, data, want.glyph, master)
                 && let Some(l) = font.glyph_mut(want.glyph)?.layers.iter_mut().find(|l| l.id == master)
             {
                 *l = realigned;

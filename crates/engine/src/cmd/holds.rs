@@ -10,6 +10,7 @@
 use std::collections::HashMap;
 
 use glyphcraft_components::align::{self, Hold, Step};
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Layer, Shape};
 
 use super::mark_giving::{ROUNDING, apart};
@@ -106,16 +107,16 @@ impl Lost {
 
 /// The first aligned component of `glyph`, on a layer that counts in the font, that stood on an anchor in `before` and
 /// does not in `after`, which is `before` with `change`. The layers hold the same shapes in the same order in both.
-pub(super) fn lost_hold(change: &Change, before: &Font, after: &Font, glyph: &str) -> std::result::Result<Option<Lost>, String> {
+pub(super) fn lost_hold(change: &Change, before: &Font, after: &Font, data: &GlyphData, glyph: &str) -> std::result::Result<Option<Lost>, String> {
     let (Some(was), Some(now)) = (before.glyph(glyph), after.glyph(glyph)) else { return Ok(None) };
     for old in was.layers.iter().filter(|l| !l.is_backup_layer()) {
         let Some(new) = now.layers.iter().find(|l| l.id == old.id) else { continue };
         // A layer that could not be laid out had nothing to lose.
-        let held = align::held_by(before, was, old).unwrap_or_default();
+        let held = align::held_by(before, data, was, old).unwrap_or_default();
         if held.is_empty() {
             continue;
         }
-        let holds = align::held_by(after, now, new).map_err(|e| e.to_string())?;
+        let holds = align::held_by(after, data, now, new).map_err(|e| e.to_string())?;
         if let Some(lost) = held.iter().find_map(|hold| Lost::of(change, glyph, hold, &holds, after, old, new)) {
             return Ok(Some(lost));
         }

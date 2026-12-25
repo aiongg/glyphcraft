@@ -163,15 +163,17 @@ pub(super) fn open(s: &mut Session, p: &Value) -> Result<Value> {
         Some(name) => with_layer(&p, font, name, &mut warnings)?,
         None => font,
     };
+    // What is wrong with the files beside the source is said when the document gets them.
+    let data = crate::project::glyph_data_for(&s.user_glyph_data, &font, &path, &mut Vec::new())?;
     // A module's font cannot make the host read other files.
     let font = match &module {
         Some(_) => font,
-        None => crate::linked::resolve(&font, Some(&path), &mut warnings)?.unwrap_or(font),
+        None => crate::linked::resolve(&font, Some(&path), &data, &mut warnings)?.unwrap_or(font),
     };
     // A native file holds its composites' alignment and its glyphs' names, whatever format its
     // font was first read from.
     let as_written = native || module.is_some();
-    let (font, unaligned) = if as_written { (font, 0) } else { super::shared::keep_placement(s, font) };
+    let (font, unaligned) = if as_written { (font, 0) } else { super::shared::keep_placement(s, &data, font) };
     // A source keeps its names, so that saving it changes only what was edited.
     let keep_names = keep_names.unwrap_or(by_setting || glyphcraft_model::is_ufo_family(font.source.format));
     let glyph_data = crate::glyph_data::source_files(&path, &mut warnings);
@@ -490,6 +492,7 @@ fn write_document(
     }
     format.check_font(&s.doc()?.font)?;
     let assets = s.assets();
+    let data = s.glyph_data()?;
     let compress_above = s.settings().get(COMPRESS_ABOVE).ok().and_then(|v| v.as_f64()).unwrap_or(0.0);
     let doc = s.doc()?;
     let newer = doc.ext::<crate::NewerFile>().copied();
@@ -564,7 +567,7 @@ fn write_document(
         losses.extend(smart.dropped.iter().cloned());
         refuse_losses(p, format.name(), &losses)?;
     }
-    let save = io::prepare_save(written, &path, format)?;
+    let save = io::prepare_save(written, &data, &path, format)?;
     let mut kept = unchanged_own_files(doc);
     let mut own = kept.clone();
     own.extend(unchanged_known_files(doc, false));
@@ -682,7 +685,8 @@ fn keep_version(s: &Session, path: &std::path::Path, next: &Font) -> Option<Stri
     let own = s.active().filter(|doc| doc.path.as_deref() == Some(path));
     let through = own.and_then(|doc| doc.ext::<crate::OpenedThrough>());
     let (previous, _) = super::external_changes::read_original(s, path, through).ok()?;
-    if crate::stated_placement::comparable(&previous).same_as(&crate::stated_placement::comparable(next)) {
+    let data = crate::project::glyph_data_for(&s.user_glyph_data, &previous, path, &mut Vec::new()).ok()?;
+    if crate::stated_placement::comparable(&previous, &data).same_as(&crate::stated_placement::comparable(next, &data)) {
         return None;
     }
     crate::versions::keep(dir, path, &previous, &crate::versions::Limits::default()).err()
@@ -1061,7 +1065,7 @@ fn keep_references(font: &Font, mut drawn: Font) -> Result<(Font, Vec<String>)> 
             *slot = layer;
         }
     }
-    let (drawn, rest) = remap_after_edit(font, drawn, RemapMode::Edit, &Default::default())
+    let (drawn, rest) = remap_after_edit(font, drawn, &Default::default())
         .map_err(|e| EngineError::Disabled("file.exportUfo".into(), format!("the hints on the drawn outlines cannot be kept: {e}")))?;
     let mut removed = report.removed;
     removed.extend(rest.removed);
@@ -1110,7 +1114,7 @@ fn without_stray_handles(font: &Font) -> Result<(Option<Font>, Option<Value>)> {
             }
         }
     }
-    let (out, report) = glyphcraft_hinting::remap_after_edit(font, out, glyphcraft_hinting::RemapMode::Edit, &Default::default())
+    let (out, report) = glyphcraft_hinting::remap_after_edit(font, out, &Default::default())
         .map_err(|e| EngineError::Disabled("file.exportUfo".into(), format!("the hints on paths with stray off-curve nodes cannot be kept: {e}")))?;
     let mut items: Vec<String> = found.iter().map(|(_, name)| format!("glyph `{name}`")).collect();
     let entries = items.len();
@@ -1251,7 +1255,7 @@ fn export_ufo(s: &mut Session, p: &Value) -> Result<Value> {
     let begun = not_of_others(&targets, &kept);
     let mut created = crate::io::Created::default();
     let folder = created.folder(&destination);
-    let mut exported = match folder.and_then(|()| crate::io::export_ufos(&named, &masters, &destination, images)) {
+    let mut exported = match folder.and_then(|()| crate::io::export_ufos(&named, &data, &masters, &destination, images)) {
         Ok(exported) => exported,
         Err(e) => {
             created.remove();

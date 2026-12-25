@@ -319,14 +319,12 @@ fn read_font(mut file: FileIn<'_>, version: u32) -> Result<(Font, Vec<String>), 
 /// outside, 0.5 centred, 1 inside. An expression that is not a plain number is kept.
 fn upgrade_stroke_positions(font: &mut Font) {
     use glyphcraft_model::{Dimension, Shape};
-    let convert = |d: &mut Option<Dimension>| match d {
-        Some(Dimension::Number(p)) => *p = 1.0 - 2.0 * *p,
-        Some(Dimension::Expression(e)) => {
-            if let Some(p) = e.trim().parse::<f64>().ok().filter(|p| p.is_finite()) {
-                *e = format!("{}", 1.0 - 2.0 * p);
-            }
+    let convert = |d: &mut Option<Dimension>| {
+        if let Some(d) = d
+            && let Some(p) = d.number()
+        {
+            d.set_number(1.0 - 2.0 * p);
         }
-        None => {}
     };
     let has = |s: &Shape| match s {
         Shape::Path(p) => p.info.attrs.stroke_pos.is_some(),

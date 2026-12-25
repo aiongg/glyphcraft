@@ -511,6 +511,7 @@ fn spread(app: &GlyphCraftApp, id: &str, params: &Map<String, Value>, left_out: 
 /// already, horizontally only perhaps, stays as it is. A locked one that is off is not taken, and its weight is named.
 fn still_off(app: &GlyphCraftApp, steps: Vec<Step>, left_out: &mut Vec<LeftOut>) -> Vec<Step> {
     let Some(font) = app.session.interaction_start().or_else(|| app.session.font().ok()) else { return steps };
+    let data = app.session.glyph_data().ok();
     let off = |(id, mut params): Step| {
         let glyph = font.glyph(params.get("glyph")?.as_str()?)?;
         let on = params.get("layer")?.as_str()?;
@@ -519,7 +520,7 @@ fn still_off(app: &GlyphCraftApp, steps: Vec<Step>, left_out: &mut Vec<LeftOut>)
             Some(list) => list.iter().filter_map(|i| usize::try_from(i.as_u64()?).ok()).collect(),
             None => (0..layer.shapes.len()).collect(),
         };
-        let state = component_state(font, layer, &listed);
+        let state = component_state(font, data.as_deref(), layer, &listed);
         if state.locked.iter().any(|i| !state.aligned.contains(i)) {
             let left = (layer_title(font, layer), LOCKED_PART.to_string());
             if !left_out.contains(&left) {

@@ -134,7 +134,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Enable Automatic Alignment",
             [],
             None,
-            "{glyph: name, layer?: id, components?: [index] (default every component of the layer)} aligns the components again and places them: decided by the layer on a layer of components only, forced on a layer that has paths. A locked component whose alignment is off is refused (unlock it first), and so is a font whose Disable Automatic Alignment setting is on → {glyph, layer, components: [index]}",
+            "{glyph: name, layer?: id, components?: [index] (default every component of the layer)} aligns the components again and places them: decided by the layer on a layer of aligned components only, forced on a layer that has paths or another component placed by hand. Once no component is placed by hand any more, the letters one had kept from being aligned are laid out too; a letter after one still placed by hand keeps its place. A locked component whose alignment is off is refused (unlock it first), and so is a font whose Disable Automatic Alignment setting is on → {glyph, layer, components: [index]}",
             has_doc,
             enable_alignment
         )
@@ -156,7 +156,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Lock Component",
             [],
             None,
-            "{glyph: name, layer?: id, components?: [index] (default every component of the layer)} locks the components so nothing moves them; an aligned component is refused (disable its alignment first). The flag is the one path.lockPath sets → {glyph, layer, components: [index]}",
+            "{glyph: name, layer?: id, components?: [index] (default every component of the layer)} locks the components so nothing moves them; an aligned component is refused (disable its alignment first), and one that only another placed by hand keeps from being aligned has its alignment turned off. The flag is the one path.lockPath sets → {glyph, layer, components: [index]}",
             has_doc,
             lock
         )
@@ -500,6 +500,7 @@ fn run_add_component(s: &mut Session, v: &Value, id: &'static str, all: Option<b
     check_no_cycle(&p, &ComponentIndex::new(&font), &t.glyph, &base)?;
     let addressed = t.resolve(&font)?.layer.id.clone();
     let label = if all_masters { "Add Component (all masters)" } else { "Add Component" };
+    let data = s.glyph_data()?;
     let (layers, shape) = s.edit(label, |f| {
         let mut changed = Vec::new();
         let mut shape = None;
@@ -521,7 +522,7 @@ fn run_add_component(s: &mut Session, v: &Value, id: &'static str, all: Option<b
                 Ok(())
             })?;
         }
-        stand_on_anchors(f, &t.glyph, &changed)?;
+        stand_on_anchors(f, &data, &t.glyph, &changed)?;
         Ok((changed, shape))
     })?;
     Ok(json!({ "glyph": t.glyph, "base": base, "layers": layers, "shape": shape }))
@@ -539,11 +540,11 @@ fn append(p: &Params, layer: &mut Layer, base: &str) -> Result<usize> {
 
 /// Puts the component that stands last on each of `layers` where its anchors belong, on what each layer holds before it. One
 /// that attaches to nothing keeps its place.
-fn stand_on_anchors(f: &mut Font, glyph: &str, layers: &[String]) -> Result<()> {
+fn stand_on_anchors(f: &mut Font, data: &GlyphData, glyph: &str, layers: &[String]) -> Result<()> {
     for id in layers {
         let last = f.glyph(glyph).and_then(|g| g.layers.iter().find(|l| l.id == *id)).and_then(|l| l.shapes.len().checked_sub(1));
         // What the layer lacks for the layout is said when alignment runs after the edit.
-        let Some((shape, at)) = last.and_then(|i| Some((i, align::anchored_place(f, glyph, id, i).ok()??))) else { continue };
+        let Some((shape, at)) = last.and_then(|i| Some((i, align::anchored_place(f, data, glyph, id, i).ok()??))) else { continue };
         let mut g = f.glyph_mut(glyph)?;
         if let Some(layer) = g.layers.iter_mut().find(|l| l.id == *id)
             && let Some(Shape::Component(c)) = layer.shapes.get_mut(shape)
@@ -711,7 +712,8 @@ fn set_transform(s: &mut Session, v: &Value) -> Result<Value> {
     let (list, many) = component_or_list(&p, r.layer)?;
     let edit = TransformEdit::read(&p)?;
     let step = grid(&font);
-    let modes: HashMap<usize, AlignMode> = align::aligned_components(&font, r.layer).into_iter().collect();
+    let data = s.glyph_data()?;
+    let modes: HashMap<usize, AlignMode> = align::aligned_components(&font, &data, r.layer).into_iter().collect();
     let mut skipped = Skipped::new();
     let mut next: HashMap<usize, Transform> = HashMap::new();
     for &i in &list {
@@ -728,7 +730,7 @@ fn set_transform(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(none_taken(&p, &skipped));
     }
     let mut plan = Plan::of(&font, &p, &t)?;
-    let on_layer = |layer: &Layer| matching_transforms(&font, r.layer, layer, &edit, &next, step);
+    let on_layer = |layer: &Layer| matching_transforms(&font, &data, r.layer, layer, &edit, &next, step);
     if let Some(plan) = &mut plan {
         plan.leave_out(&font, |layer| on_layer(layer).err());
     }
@@ -767,7 +769,7 @@ fn set_transform(s: &mut Session, v: &Value) -> Result<Value> {
     let (i, mut transform) = next.iter().next().map(|(i, t)| (*i, *t)).ok_or_else(|| p.bad("the layer has no components"))?;
     // The engine places an aligned component again after an edit of the layer: reply with that place.
     if !std::sync::Arc::ptr_eq(&font, &s.doc()?.font) {
-        let placed = align::aligned_placement(s.font()?, &t.glyph, &r.layer.id).map_err(|e| components_error(&p, e))?;
+        let placed = align::aligned_placement(s.font()?, &s.glyph_data()?, &t.glyph, &r.layer.id).map_err(|e| components_error(&p, e))?;
         if let Some(a) = placed.into_iter().find(|a| a.shape == i) {
             transform = a.transform;
         }
@@ -796,13 +798,14 @@ fn within(t: &Transform) -> bool {
 /// them cannot take it.
 fn matching_transforms(
     font: &Font,
+    data: &GlyphData,
     edited: &Layer,
     layer: &Layer,
     edit: &TransformEdit,
     next: &HashMap<usize, Transform>,
     step: f64,
 ) -> std::result::Result<HashMap<usize, Transform>, String> {
-    let modes: HashMap<usize, AlignMode> = align::aligned_components(font, layer).into_iter().collect();
+    let modes: HashMap<usize, AlignMode> = align::aligned_components(font, data, layer).into_iter().collect();
     let mut out = HashMap::new();
     for (&i, now) in next {
         let (Some(was), Some(c)) = (component_at(edited, i), component_at(layer, i)) else {
@@ -863,8 +866,9 @@ fn move_components(s: &mut Session, v: &Value) -> Result<Value> {
     let font = s.doc()?.font.clone();
     let r = t.resolve(&font)?;
     let list = component_indices(&p, r.layer)?;
+    let data = s.glyph_data()?;
     // Read once for the layer: a layer may hold tens of thousands of components.
-    let modes: HashMap<usize, AlignMode> = align::aligned_components(&font, r.layer).into_iter().collect();
+    let modes: HashMap<usize, AlignMode> = align::aligned_components(&font, &data, r.layer).into_iter().collect();
     // (index, dx, dy) for each component, after the lock and alignment rules.
     let mut moves = Vec::with_capacity(list.len());
     for &i in &list {
@@ -1011,7 +1015,8 @@ fn set_flags(s: &mut Session, v: &Value, id: &'static str, label: &str, flag: Fl
     let font = s.doc()?.font.clone();
     let r = t.resolve(&font)?;
     let list = component_indices(&p, r.layer)?;
-    let aligned: HashSet<usize> = align::aligned_components(&font, r.layer).into_iter().map(|(i, _)| i).collect();
+    let data = s.glyph_data()?;
+    let aligned: HashSet<usize> = align::aligned_components(&font, &data, r.layer).into_iter().map(|(i, _)| i).collect();
     if let Flag::Lock(true) = flag
         && let Some(i) = list.iter().copied().find(|i| aligned.contains(i))
     {
@@ -1026,10 +1031,17 @@ fn set_flags(s: &mut Session, v: &Value, id: &'static str, label: &str, flag: Fl
             return Err(p.bad(format!("component {i} is locked: unlock it to align it")));
         }
     }
-    // Enabling aligns the component whatever the layer holds: a path on the layer, or a drawn
-    // shape kept as read, turns the layer's own rule off, so the component is forced there.
-    let has_paths = r.layer.shapes.iter().any(|s| matches!(s, Shape::Path(_) | Shape::Raw(_)));
-    let enabled = if has_paths { Alignment::Forced } else { Alignment::Default };
+    // Enabling aligns the component whatever the layer holds: a path on the layer, a drawn shape
+    // kept as read, or another component left placed by hand turns the layer's own rule off, so the
+    // component is forced there.
+    let chosen: HashSet<usize> = list.iter().copied().collect();
+    let released = align::released_components(&font, &data, r.layer);
+    let forced = r.layer.shapes.iter().enumerate().any(|(i, s)| match s {
+        Shape::Path(_) | Shape::Raw(_) => true,
+        Shape::Component(c) => c.info.alignment == Alignment::Disabled && !chosen.contains(&i) && !align::is_painted_pixel(c),
+        Shape::Image(_) => false,
+    });
+    let enabled = if forced { Alignment::Forced } else { Alignment::Default };
     let layer_id = r.layer.id.clone();
     s.edit(label, |f| {
         t.edit_layer(f, |layer| {
@@ -1046,6 +1058,10 @@ fn set_flags(s: &mut Session, v: &Value, id: &'static str, label: &str, flag: Fl
                         }
                     }
                     Flag::Lock(on) => {
+                        // Alignment would lay it out once no component is placed by hand any more.
+                        if on && released.contains(&i) {
+                            c.info.alignment = Alignment::Disabled;
+                        }
                         if c.info.locked != on {
                             c.info.locked = on;
                         }
@@ -1057,7 +1073,7 @@ fn set_flags(s: &mut Session, v: &Value, id: &'static str, label: &str, flag: Fl
         // The positions follow at once, also where a component was aligned already but stands
         // elsewhere.
         if let Flag::Align(true) = flag
-            && let Some(aligned) = align::align_layer(f, &t.glyph, &layer_id).map_err(|e| components_error(&p, e))?
+            && let Some(aligned) = align::align_layer(f, &data, &t.glyph, &layer_id).map_err(|e| components_error(&p, e))?
         {
             t.edit_layer(f, |layer| {
                 *layer = aligned;

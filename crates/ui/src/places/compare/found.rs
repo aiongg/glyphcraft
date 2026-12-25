@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::cmd::stroke::shown_outline;
 use glyphcraft_engine::other_font::{BLACK, Matched, What, lacking, parts, same_black};
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Axis, Font, Glyph, Instance, KernTable, Snippet, axes};
 use glyphcraft_spacing::kerning::{Direction, Position, Side};
 
@@ -178,7 +179,7 @@ fn made_of<'f>(font: &'f Font, changed: &HashSet<&str>) -> HashSet<&'f str> {
 
 /// Everything in which `now` differs from `then`. `goes` is told how many of how many letters are done and answers
 /// whether to go on; `None` when it did not.
-pub fn compare(now: &Font, then: &Font, goes: &dyn Fn(usize, usize) -> bool) -> Option<Found> {
+pub fn compare(now: &Font, then: &Font, data: &GlyphData, goes: &dyn Fn(usize, usize) -> bool) -> Option<Found> {
     let matched = Matched::of(now, then);
     let masters = matched.masters.clone();
     let total = 2 * matched.both.len();
@@ -189,7 +190,7 @@ pub fn compare(now: &Font, then: &Font, goes: &dyn Fn(usize, usize) -> bool) -> 
         if !goes(i, total) {
             return None;
         }
-        let (all, at) = matched.what(a, b, &mut black);
+        let (all, at) = matched.what(data, a, b, &mut black);
         if all.drawn || all.moved || all.space {
             changed.insert(a.name.as_str());
         }
@@ -455,7 +456,7 @@ mod tests {
     }
 
     fn off(now: &Font, then: &Font) -> Vec<(String, Kind, usize)> {
-        let found = compare(now, then, &|_, _| true).unwrap();
+        let found = compare(now, then, &GlyphData::new().unwrap(), &|_, _| true).unwrap();
         found.letters.iter().map(|l| (l.name.to_string(), l.kind, l.masters.len())).collect()
     }
 
@@ -478,7 +479,7 @@ mod tests {
         style.exports = false;
         let axis = now.axes[0].id;
         style.location.set(axis, style.location.on(axis).unwrap() + 7.0);
-        let facts = compare(&now, &then, &|_, _| true).unwrap().facts;
+        let facts = compare(&now, &then, &GlyphData::new().unwrap(), &|_, _| true).unwrap().facts;
         assert_eq!(facts.iter().map(|f| (f.about, f.what.as_str())).collect::<Vec<_>>(), [(About::Style, "Book"); 2]);
         assert_eq!((facts[0].then.as_deref(), facts[0].now.as_deref()), (Some("exported"), Some("not exported")));
     }
@@ -486,7 +487,7 @@ mod tests {
     #[test]
     fn every_way_to_differ_is_told_from_the_others() {
         let then = font();
-        assert!(compare(&then, &then.clone(), &|_, _| true).unwrap().is_empty());
+        assert!(compare(&then, &then.clone(), &GlyphData::new().unwrap(), &|_, _| true).unwrap().is_empty());
 
         let mut now = then.clone();
         now.glyph_mut("o").unwrap().layers[1].width += 12.0;
@@ -547,10 +548,10 @@ mod tests {
             Arc::make_mut(&mut then.kerning).ltr.set(master, "@MMK_L_n", "o", -20.0);
             Arc::make_mut(&mut now.kerning).ltr.set(master, "public.kern1.n", "o", -20.0);
         }
-        assert!(compare(&now, &then, &|_, _| true).unwrap().pairs.is_empty());
+        assert!(compare(&now, &then, &GlyphData::new().unwrap(), &|_, _| true).unwrap().pairs.is_empty());
         Arc::make_mut(&mut now.kerning).ltr.set(&bold, "public.kern1.n", "o", -35.0);
         Arc::make_mut(&mut now.kerning).rtl.set(&light, "o", "o", 90.0);
-        let found = compare(&now, &then, &|_, _| true).unwrap();
+        let found = compare(&now, &then, &GlyphData::new().unwrap(), &|_, _| true).unwrap();
         let told: Vec<_> = found.pairs.iter().map(|p| (p.dir, p.first.as_str(), p.values[0].then, p.values[0].now)).collect();
         assert_eq!(told, [(Dir::Rtl, "o", None, Some(90.0)), (Dir::Ltr, "@MMK_L_n", Some(-20.0), Some(-35.0))], "the largest first");
     }
@@ -558,6 +559,6 @@ mod tests {
     #[test]
     fn a_comparison_can_be_stopped() {
         let font = font();
-        assert_eq!(compare(&font, &font.clone(), &|done, _| done < 2), None);
+        assert_eq!(compare(&font, &font.clone(), &GlyphData::new().unwrap(), &|done, _| done < 2), None);
     }
 }

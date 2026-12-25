@@ -168,7 +168,7 @@ impl<'l> Decision<'l> {
                 work::check()?;
                 let (Some(was), Some(now)) = (start.glyph(&name), result.glyph(&name)) else { continue };
                 let layers: HashSet<String> = differing(was, now).map(|(was, ..)| was.id.clone()).collect();
-                if !layers.is_empty() || lost_hold(&Change::Marks(&no_marks), start, &result, &name).map_err(internal)?.is_some() {
+                if !layers.is_empty() || lost_hold(&Change::Marks(&no_marks), start, &result, self.look.data, &name).map_err(internal)?.is_some() {
                     let of = built_of(start, &name, &|part| given.iter().any(|g| g == part));
                     self.moved.insert(name, Moved { layers, of });
                 }
@@ -331,7 +331,7 @@ impl<'l> Decision<'l> {
                     Some(format!("{} of `{name}`, which is built with it, would change ({})", d.what(layer), layer_name(&result, layer)))
                 }
                 None => {
-                    let lost = lost_hold(&Change::Marks(&forms), start, &result, &name).map_err(internal)?;
+                    let lost = lost_hold(&Change::Marks(&forms), start, &result, self.look.data, &name).map_err(internal)?;
                     lost.map(|lost| format!("`{}` in `{name}`, which is built with it, {}", lost.part, lost.told()))
                 }
             };
@@ -362,7 +362,7 @@ impl<'l> Decision<'l> {
         let start = self.look.font;
         for (old, new, d) in differing(was, now) {
             let is_new = draws_with_empty(result, new, empty);
-            let stood = || match align_layer_cached(start, was, old, &mut AnchorCache::new()) {
+            let stood = || match align_layer_cached(start, was, old, &mut AnchorCache::new(self.look.data)) {
                 Ok(None) => true,
                 Ok(Some(aligned)) => difference(old, &aligned).is_none(),
                 Err(_) => false,
@@ -370,11 +370,11 @@ impl<'l> Decision<'l> {
             if d.shapes || !stood() {
                 return Ok(Some((new, d)));
             }
-            let held: HashSet<usize> = held_by(start, was, old).unwrap_or_default().iter().map(|h| h.shape).collect();
+            let held: HashSet<usize> = held_by(start, self.look.data, was, old).unwrap_or_default().iter().map(|h| h.shape).collect();
             let mut parts: Vec<usize> = d.parts.iter().copied().filter(|part| !held.contains(part)).collect();
             if is_new && !parts.is_empty() {
-                let holds = held_by(result, now, new).map_err(internal)?;
-                let by_hand = placed_among(start, was, old, &parts, &mut AnchorCache::new());
+                let holds = held_by(result, self.look.data, now, new).map_err(internal)?;
+                let by_hand = placed_among(start, was, old, &parts, &mut AnchorCache::new(self.look.data));
                 let on_another = |part: &usize| holds.iter().any(|h| h.shape == *part && !comes_from_empty(result, new, h, empty));
                 parts.retain(|part| by_hand.contains(part) || on_another(part));
             }

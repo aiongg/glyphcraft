@@ -12,6 +12,7 @@ use glyphcraft_engine::components::metrics::side_sources;
 use glyphcraft_engine::interp::instance::source_weights;
 use glyphcraft_engine::interp::sources::GlyphSources;
 use glyphcraft_engine::interp::{Designspace, InterpOptions, Location};
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use glyphcraft_spacing::aligned::offset_amount;
 use glyphcraft_spacing::keys::{Body, Op, Scope};
@@ -662,16 +663,16 @@ pub fn offset(font: &Font, weight: &Weight, name: &str, side: Side) -> Option<f6
 }
 
 /// The letters whose room the left and the right side of a letter made of parts have at `weight`.
-pub fn bases(font: &Font, weight: &Weight, name: &str) -> Option<[String; 2]> {
+pub fn bases(font: &Font, data: Option<&GlyphData>, weight: &Weight, name: &str) -> Option<[String; 2]> {
     let glyph = font.glyph(name)?;
     let ids = sources(font, weight, name);
     let layer = ids.iter().filter_map(|id| layer(glyph, id)).find(|layer| derives_metrics(font, layer))?;
-    side_sources(font, name, &layer.id).ok().flatten()
+    side_sources(font, data?, name, &layer.id).ok().flatten()
 }
 
 /// The letter whose room `side` of a letter made of parts has at `weight`.
-pub fn base(font: &Font, weight: &Weight, name: &str, side: Side) -> Option<String> {
-    bases(font, weight, name).map(|[left, right]| if side == Side::Left { left } else { right })
+pub fn base(font: &Font, data: Option<&GlyphData>, weight: &Weight, name: &str, side: Side) -> Option<String> {
+    bases(font, data, weight, name).map(|[left, right]| if side == Side::Left { left } else { right })
 }
 
 /// The letters made of parts that have the room of `name`, their first part.

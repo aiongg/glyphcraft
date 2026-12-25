@@ -454,6 +454,7 @@ fn copy_transformation(s: &mut Session, v: &Value) -> Result<Value> {
     let mut plan: Vec<Target> = Vec::with_capacity(to.len());
     let mut skipped: Vec<Value> = Vec::new();
     let mut left_out: HashSet<String> = HashSet::new();
+    let data = s.glyph_data()?;
     // What each layer's alignment holds, read once however many entries name the layer.
     let mut aligned: HashMap<(String, String), HashMap<usize, AlignMode>> = HashMap::new();
     let mut written: HashSet<(String, String, usize)> = HashSet::new();
@@ -487,7 +488,7 @@ fn copy_transformation(s: &mut Session, v: &Value) -> Result<Value> {
         }
         let key = format!("to[{n}].components");
         let place = (targets.glyph.clone(), rt.layer.id.clone());
-        let modes = aligned.entry(place.clone()).or_insert_with(|| align::aligned_components(&font, rt.layer).into_iter().collect());
+        let modes = aligned.entry(place.clone()).or_insert_with(|| align::aligned_components(&font, &data, rt.layer).into_iter().collect());
         let mut components: Vec<usize> = Vec::with_capacity(list.len());
         let mut writes = Vec::with_capacity(list.len());
         for item in list {

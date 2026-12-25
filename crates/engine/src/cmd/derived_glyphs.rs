@@ -40,6 +40,7 @@ use glyphcraft_features::{EntryKind, EntryRef, MAX_ENTRIES, MAX_ENTRY_BYTES};
 use glyphcraft_geom::{Affine, Point, Shape as _};
 use glyphcraft_model::glyphdata::{Category, GlyphData, validate};
 use glyphcraft_model::plist::Value as PValue;
+use glyphcraft_model::shown_metrics;
 use glyphcraft_model::{
     Component, Font, Glyph, Layer, MAX_COORDINATE, MAX_GLYPHS, MAX_NAME_LEN, Master, Metrics, ModelError, NodeKind, Shape, Snippet, Transform,
     insert_by_sort_key, metric,
@@ -780,9 +781,9 @@ impl Settle<'_> {
         bases
     }
 
-    /// `built` with the width its derived bases give it and everything over them moved along; `None`
-    /// when it has no such base.
-    fn layer(&self, src: &Layer, built: &Layer, m: &MasterCx) -> Option<Layer> {
+    /// `built`, made from the layer `src` of `source`, with the width its derived bases give it and everything over them
+    /// moved along; `None` when it has no such base.
+    fn layer(&self, source: &Glyph, src: &Layer, built: &Layer, m: &MasterCx) -> Option<Layer> {
         let bases = self.bases(src, built, m);
         if bases.is_empty() {
             return None;
@@ -801,8 +802,12 @@ impl Settle<'_> {
             origins.insert(b.index, if b.flipped { start + b.width } else { start });
             grown += b.width - (b.hi - b.lo);
         }
-        // Accents of a slanted design stand to the right of the middle by their height.
-        let along = PositionMap::Columns { points, slope: 1.0, slant: m.metrics.italic_angle.to_radians().tan() };
+        // Accents of a slanted design stand to the right of the middle by their height. The source was drawn at the angle of
+        // its script, which need not be the master's.
+        let master = self.before.master(&m.id).ok();
+        let angle = master.and_then(|master| shown_metrics::glyph_italic_angle(self.before, master, Some(source), Some(self.data)));
+        let slant = angle.filter(|a| a.is_finite()).unwrap_or(0.0).to_radians().tan();
+        let along = PositionMap::Columns { points, slope: 1.0, slant };
 
         let mut out = built.clone();
         out.width = snap(m.scale * src.width + grown, step);
@@ -855,7 +860,7 @@ fn settle_composites(
                 continue;
             }
             let layers = source.layer(&m.id).zip(font.glyph(&name).and_then(|g| g.layer(&m.id)));
-            let Some(new) = layers.and_then(|(src, built)| settle.layer(src, built, m)) else { continue };
+            let Some(new) = layers.and_then(|(src, built)| settle.layer(source, src, built, m)) else { continue };
             if !fits(&new) {
                 warnings.push(format!(
                     "layer `{}` of `{name}` keeps its scaled width: with its base's it would lie outside ±{MAX_COORDINATE} units",

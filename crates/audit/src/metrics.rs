@@ -2,6 +2,7 @@
 //! zone, points off the grid, coordinates out of range.
 
 use glyphcraft_model::metric;
+use glyphcraft_model::shown_metrics::glyph_italic_angle;
 
 use crate::contour::Contour;
 use crate::{Hit, LayerInput, Nth, Params, Severity, Sink, Threshold, num};
@@ -35,9 +36,10 @@ pub(crate) const MAX_EM_MULTIPLE: Threshold = Threshold {
     doc: "Coordinates farther from the origin than this many ems are reported.",
 };
 
-/// The italic angle of the layer's master, 0 when it has none.
+/// The italic angle of the layer's glyph, its script's or its master's; 0 when neither gives one.
 pub(crate) fn italic_angle(input: &LayerInput<'_>) -> f64 {
-    input.master.and_then(|m| input.ctx.font.metric(m, metric::ITALIC_ANGLE)).map(|v| v.pos).filter(|v| v.is_finite()).unwrap_or(0.0)
+    let angle = input.master.and_then(|m| glyph_italic_angle(input.ctx.font, m, Some(input.glyph), crate::data::glyphs::glyph_data()));
+    angle.filter(|v| v.is_finite()).unwrap_or(0.0)
 }
 
 #[derive(Clone, Copy, PartialEq)]

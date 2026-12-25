@@ -500,9 +500,10 @@ fn one_target(p: &Args, font: &Font, scope: Scope) -> Result<usize> {
 fn effective_command(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Args::new("font.customParameters.effective", p)?;
     let scope = scope(&p)?;
+    let data = s.glyph_data()?;
     let doc = s.doc()?;
     let mut notes = Vec::new();
-    let font = crate::export_steps::linked(&doc.font, doc.path.as_deref(), &mut notes)?;
+    let font = crate::export_steps::linked(&doc.font, doc.path.as_deref(), &data, &mut notes)?;
     let font: &Font = &font;
     let i = one_target(&p, font, scope)?;
     let (build, kind) = match scope {

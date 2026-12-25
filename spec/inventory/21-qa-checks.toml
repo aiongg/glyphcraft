@@ -140,7 +140,7 @@ scope = "source"
 fixable = false
 area = "qa"
 milestone = "M3"
-summary = "A line segment is within 0.5 degrees of horizontal or vertical without being exactly so. Skipped for italic masters and for sources with more than one master, where such lines are often intended."
+summary = "A line segment is within 0.5 degrees of horizontal or vertical without being exactly so. Skipped for glyphs with an italic angle (their script's, or their master's) and for sources with more than one master, where such lines are often intended."
 ref = "fontbakery outline_semi_vertical"
 status = "docs"
 
@@ -597,7 +597,7 @@ status = "inferred"
 notes = "Runs on the master and special layers of a source, in the profile strict; threshold `tolerance` (1 unit). Positions and width are those of components.autoAlign*. A component next to a path, or in a font with Disable Automatic Alignment on, is not reported. The fix (component.enableAutomaticAlignment) needs safeOnly: false, because the component moves and the width then follows the bases; a component aligned horizontally only is reported without a fix. Built in M12.84; tested on GlyphCraft fonts only."
 guesses = [
   "A mark whose automatic alignment was turned off by hand is reported when it is more than one unit from where its anchors put it, measured from where the glyphs before it stand; the row's source names no such exception, and the reference's own audit on a hand-placed accent would settle it.",
-  "A width is compared only where at least one component of the layer is aligned automatically; a composite with every component placed by hand keeps its own width.",
+  "A width is compared only where automatic alignment gives it, that is where the first component stands in the row (`components.autoAlignMixed`); any other composite keeps its own width.",
 ]
 
 [[check]]

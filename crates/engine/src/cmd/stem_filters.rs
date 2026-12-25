@@ -23,6 +23,7 @@ use std::sync::Arc;
 
 use glyphcraft_components::align::{self, AlignMode};
 use glyphcraft_geom::{Point, Rect, Shape as _};
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::guide_follow::{BothGuides, follow_width};
 use glyphcraft_model::{Font, Layer, MAX_OUTLINE_ELEMENTS, Metrics, ModelError, Node, NodeKind, Path, Shape, Transform};
 use glyphcraft_pathops::stem_filters::{
@@ -156,7 +157,7 @@ fn moved_to(from: Point, to: Point, grid: f64) -> Option<(f64, f64)> {
 }
 
 /// Where `map` takes the unlocked anchors and the unaligned, unlocked components of `layer`.
-fn carry(p: &Params, font: &Font, layer: &Layer, map: &PositionMap, grid: f64) -> Result<Carried> {
+fn carry(p: &Params, font: &Font, data: &GlyphData, layer: &Layer, map: &PositionMap, grid: f64) -> Result<Carried> {
     let mut out = Carried::default();
     if *map == PositionMap::Stay {
         return Ok(out);
@@ -175,12 +176,13 @@ fn carry(p: &Params, font: &Font, layer: &Layer, map: &PositionMap, grid: f64) -
         }
     }
     let origin = map.apply(Point::ZERO);
+    let modes: HashMap<usize, AlignMode> = align::aligned_components(font, data, layer).into_iter().collect();
     for (i, shape) in layer.shapes.iter().enumerate() {
         let Shape::Component(c) = shape else { continue };
         if c.info.locked {
             continue;
         }
-        let aligned = align::component_alignment(font, layer, i);
+        let aligned = modes.get(&i).copied();
         if aligned == Some(AlignMode::Full) {
             continue;
         }
@@ -228,7 +230,8 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
     let fallback = font.masters.first().map(|m| master_metrics(font, m)).unwrap_or_default();
     let unicodes: HashMap<String, Option<u32>> =
         scope.glyphs.iter().map(|g| (g.clone(), font.glyph(g).and_then(|g| g.unicodes.first().copied()))).collect();
-    let angles = super::filter::glyph_angles(font, &scope);
+    let data = s.glyph_data()?;
+    let angles = super::filter::glyph_angles(font, &scope, &data);
     let step = grid(font);
     let em = f64::from(font.units_per_em);
     let both = BothGuides::of(font);
@@ -301,11 +304,11 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
                 change.contours.clear();
                 change.rebuilt = false;
                 // An aligned composite takes its width from realignment.
-                if !align::aligned_components(&before, layer).is_empty() {
+                if glyphcraft_spacing::derives_metrics(&before, layer) {
                     change.width_change = 0.0;
                 }
             }
-            let carried = carry(p, &before, layer, &change.map, step)?;
+            let carried = carry(p, &before, &data, layer, &change.map, step)?;
             if (composite || change.contours == contours) && change.width_change == 0.0 && carried.is_empty() {
                 return Ok(Some("nothing changed".into()));
             }

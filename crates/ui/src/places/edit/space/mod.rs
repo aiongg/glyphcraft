@@ -304,7 +304,7 @@ fn moves(canvas: &Canvas, (line, letter, side): (usize, usize, Side), joined: bo
     let font = &line.view.doc.font;
     // A font of one width moves its sides as others do.
     letter.missing.is_none()
-        && sides::kind(font, weight, &letter.name, letter.stands(), false).moves(side)
+        && sides::kind(font, line.view.doc.data.as_deref(), weight, &letter.name, letter.stands(), false).moves(side)
         && (joined || !sides::joined(font, weight, &letter.name, letter.to_left, side))
 }
 
@@ -447,7 +447,9 @@ impl Space {
             return Kind::Missing;
         }
         let mono = self.mono(cx);
-        held.view.weight().map_or(Kind::Missing, |weight| sides::kind(&cx.view.doc.font, weight, &held.name, held.stands, mono))
+        held.view
+            .weight()
+            .map_or(Kind::Missing, |weight| sides::kind(&cx.view.doc.font, cx.view.doc.data.as_deref(), weight, &held.name, held.stands, mono))
     }
 
     fn joined(held: &Held, cx: &PlaceCx<'_>, side: Side) -> bool {
@@ -485,7 +487,7 @@ impl Space {
                 Self::refuse(&kind, cx, words);
                 return;
             }
-            let base = Base { font: Arc::clone(&cx.view.doc.font), links: self.links(cx) };
+            let base = Base { font: Arc::clone(&cx.view.doc.font), data: cx.view.doc.data.clone(), links: self.links(cx) };
             let at = if every { sides::every(&base.font, &weight) } else { weight.clone() };
             let sides: &[Side] = match what {
                 What::Side(Side::Left) => &[Side::Left],
@@ -648,7 +650,7 @@ impl Space {
             return;
         }
         let doc = Rc::clone(&cx.view.doc);
-        let base = Base { font: Arc::clone(&doc.font), links: self.links(cx) };
+        let base = Base { font: Arc::clone(&doc.font), data: doc.data.clone(), links: self.links(cx) };
         let label = step_name(&doc.show(&held.name));
         let now = side_of(&held.drawn, side);
         let (delta, kept) = match sides::take(&base, &weight, &held.name, Some(side), text, kind == Kind::Free, |n| letter_of(&doc, n)) {
@@ -687,7 +689,7 @@ impl Space {
         let Some(weight) = held.view.weight().cloned() else { return };
         let doc = Rc::clone(&cx.view.doc);
         let kind = self.kind(&held, cx);
-        let base = Base { font: Arc::clone(&doc.font), links: self.links(cx) };
+        let base = Base { font: Arc::clone(&doc.font), data: doc.data.clone(), links: self.links(cx) };
         let label = step_name(&doc.show(&held.name));
         let can = matches!(kind, Kind::Free | Kind::Empty);
         let taken = sides::take(&base, &weight, &held.name, None, text, can, |n| letter_of(&doc, n));
@@ -736,7 +738,7 @@ impl Space {
     fn numbers_of(&self, height: &Height, line: &Line, letter: &Letter, like: Typing, mono: bool) -> Vec<Typing> {
         let Some(weight) = line.view.weight().filter(|_| letter.missing.is_none()) else { return Vec::new() };
         let font = &line.view.doc.font;
-        let kind = sides::kind(font, weight, &letter.name, letter.stands(), mono);
+        let kind = sides::kind(font, line.view.doc.data.as_deref(), weight, &letter.name, letter.stands(), mono);
         let drawn = kind.takes(Side::Left);
         let mut both = [Side::Left, Side::Right];
         if letter.to_left {

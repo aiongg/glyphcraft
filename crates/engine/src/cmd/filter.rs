@@ -19,6 +19,7 @@
 use std::collections::{HashMap, HashSet};
 
 use glyphcraft_geom::Point;
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Layer, LayerSide, Node, NodeKind, Path, Shape, shown_metrics};
 use glyphcraft_pathops::filters::round_corners::corner_fit;
 use glyphcraft_pathops::filters::{
@@ -147,7 +148,7 @@ fn run_filter(s: &mut Session, v: &Value, f: &'static dyn Filter) -> Result<Valu
         None
     };
     let masters = master_data(font);
-    let angles = glyph_angles(font, &scope);
+    let angles = glyph_angles(font, &scope, &s.glyph_data()?);
     let step = grid(font);
     let font_quadratic = font.draws_quadratic();
     let out = s.edit(f.label(), |font| {
@@ -205,11 +206,11 @@ fn input<'a>(p: &Params, key: &str, v: &'a Value) -> Result<Input<'a>> {
 
 /// The italic angle of each glyph of `scope` in each master, which a script's `italicAngle`
 /// entry can set apart from the master's.
-pub(crate) fn glyph_angles(font: &Font, scope: &Scope) -> HashMap<(String, String), f64> {
+pub(crate) fn glyph_angles(font: &Font, scope: &Scope, data: &GlyphData) -> HashMap<(String, String), f64> {
     let mut out = HashMap::new();
     for glyph in scope.glyphs.iter().filter_map(|name| font.glyph(name)) {
         for master in font.masters.iter() {
-            if let Some(angle) = shown_metrics::glyph_italic_angle(font, master, Some(glyph), None) {
+            if let Some(angle) = shown_metrics::glyph_italic_angle(font, master, Some(glyph), Some(data)) {
                 out.insert((glyph.name.clone(), master.id.clone()), angle);
             }
         }

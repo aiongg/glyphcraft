@@ -6,7 +6,8 @@
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Anchor, Component, Family, Font, Master, Path, Shape};
+use glyphcraft_engine::model::guide_data::{self, Link};
+use glyphcraft_engine::model::{Anchor, Component, Family, Font, Guide, Master, Path, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -95,6 +96,32 @@ fn compare_fonts_use_left_copies_a_glyph_into_the_other_document_as_one_undo_ste
     // Copying again changes nothing.
     let again = run(&mut s, "compareFonts.useLeft", with(sides(), "row", json!({"category": "glyph", "key": "A"})));
     assert_eq!(again["changed"], false);
+}
+
+/// The guides that come with a drawing are linked to its nodes, not to those of the drawing that went.
+#[test]
+fn compare_fonts_use_left_keeps_the_links_of_the_guides_it_copies() {
+    let mut s = two_documents();
+    let mut guide = Guide { x: 100.0, angle: 90.0, ..Guide::default() };
+    guide_data::set_links(&mut guide, &[Link::local(0, 1)]).unwrap();
+    // The same guide in both, on drawings that have no node in common.
+    for (document, x) in [(1, 100.0), (0, 110.0)] {
+        run(&mut s, "document.activate", json!({"index": document}));
+        s.edit("guide", |font| {
+            let mut a = font.glyph_mut("A")?;
+            let layer = a.layer_mut("m01").unwrap();
+            layer.shapes = vec![Shape::Path(Path::rect(x, 0.0, x + 100.0, 700.0))];
+            layer.info.guides = vec![guide.clone()];
+            Ok(())
+        })
+        .unwrap();
+    }
+    run(&mut s, "path.insertNode", json!({"glyph": "A", "segment": [0, 3]}));
+    let out = run(&mut s, "compareFonts.useLeft", with(sides(), "row", json!({"category": "glyph", "key": "A"})));
+    let right = font_of(&s, 1);
+    let layer = right.glyph("A").unwrap().layer("m01").unwrap();
+    assert_eq!(layer.shapes, font_of(&s, 0).glyph("A").unwrap().layer("m01").unwrap().shapes);
+    assert_eq!(guide_data::links(&layer.info.guides[0]), [Link::local(0, 1)], "{out}");
 }
 
 #[test]

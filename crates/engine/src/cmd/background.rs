@@ -9,6 +9,7 @@
 use std::collections::HashSet;
 
 use glyphcraft_geom::round_to_grid;
+use glyphcraft_hinting::Renumbered;
 use glyphcraft_model::{Anchor, Background, Font, Layer, LayerSide, Shape, Transform};
 use serde_json::{Value, json};
 
@@ -212,12 +213,16 @@ fn swap_with_background(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("path.swapWithBackground", p)?;
     no_lists(&p)?;
     let scope = scope(&p, s.font()?)?;
+    // Each side's hints and guides come with its shapes, so they are on their nodes as they are.
+    let mut done = Renumbered::default();
     let out = s.edit("Swap with Background", |font| {
-        each_layer(font, &scope, "path.swapWithBackground", |_, layer| {
+        each_layer(font, &scope, "path.swapWithBackground", |glyph, layer| {
             swap(layer);
+            done.insert_replaced(glyph, &layer.id);
             Ok(None)
         })
     })?;
+    s.hints_renumbered(done);
     let mut v = out.to_json();
     if let (true, [glyph], [layer], Some(o)) = (scope.single, scope.glyphs.as_slice(), scope.layers.as_slice(), v.as_object_mut()) {
         o.insert("selection".into(), Targets::new("path.swapWithBackground", glyph.clone(), Some(layer.clone())).to_json());

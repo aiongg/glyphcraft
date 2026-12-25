@@ -149,6 +149,7 @@ fn run_steps(s: &mut Session, p: &Params, steps: &[Value], mut every: Option<&mu
             crate::EngineError::Cancelled => e,
             e => p.bad(format!("step {i} (`{id}`) failed: {e}")),
         })?;
+        s.keep_hints(id).map_err(|e| p.bad(format!("step {i} (`{id}`) failed: {e}")))?;
         crate::macros::hold_result(s.extensions_mut(), &value).map_err(|e| p.bad(format!("step {i} (`{id}`) failed: {e}")))?;
         results.push(value);
         crate::work::advance(1, id);

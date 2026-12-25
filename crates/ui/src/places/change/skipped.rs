@@ -4,8 +4,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_engine::components::align::is_aligned;
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
+use glyphcraft_spacing::derives_metrics;
 use serde_json::Value;
 
 use super::BatchWords;
@@ -256,7 +256,7 @@ fn reason(command: &str, glyph: &Glyph, font: &Font, layer: &str, (said, making)
         return Why::Locked;
     }
     let Some(layer) = glyph.layer(layer) else { return Why::NoDrawing };
-    if command.starts_with("spacing.") && is_aligned(font, layer) {
+    if command.starts_with("spacing.") && derives_metrics(font, layer) {
         return Why::Aligned;
     }
     let outlines = if on_outlines(command) { without_paths(layer) } else { None };
