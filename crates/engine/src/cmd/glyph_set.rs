@@ -1308,8 +1308,14 @@ fn paste_special(s: &mut Session, v: &Value) -> Result<Value> {
             for reason in apply(&mut g, o, &parts, background, &shown, both) {
                 notes.push(json!({"glyph": o.target, "reason": reason}));
             }
-            for layer in g.layers.iter().filter(|l| parts.all || (parts.active_layer && l.id == shown)) {
+            for layer in g.layers.iter_mut().filter(|l| parts.all || (parts.active_layer && l.id == shown)) {
+                // Its nodes have the numbers of the layer they were copied from.
+                layer.forget_ids();
                 told.done.put_back(&o.target, &layer.id);
+            }
+            if parts.all {
+                // The stored selections came with the drawing they are of.
+                told.done.put_back(&o.target, "");
             }
         }
         insert_by_sort_key(font, &data, new_glyphs)?;

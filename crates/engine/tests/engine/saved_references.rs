@@ -647,3 +647,42 @@ fn many_edits_and_their_undo_keep_everything_on_its_node() {
         }
     }
 }
+
+/// What names nodes from outside of the drawing finds them again in one that takes its place: the nodes of the backup are listed in
+/// another order, and have numbers of their own.
+#[test]
+fn a_backup_used_as_master_keeps_what_names_its_nodes_from_outside() {
+    let mut s = letter();
+    s.edit("a backup", |font| {
+        let mut g = font.glyph_mut("A")?;
+        let mut backup = g.layer_mut("m01").unwrap().clone();
+        backup.id = "kept".into();
+        backup.shapes.rotate_left(1);
+        backup.info.hints = Vec::new();
+        backup.info.guides = Vec::new();
+        g.layers.push(backup);
+        Ok(())
+    })
+    .unwrap();
+    let outside = without(&["stem 300 0", "stem 300 500", "snap 200 700", "corner 400 500", "guide 100 700"]);
+    run(&mut s, "layers.useAsMaster", json!({"glyphs": ["A"], "layer": "kept"}));
+    let mut found = held(&mut s);
+    found.sort();
+    let mut expected = outside;
+    expected.sort_unstable();
+    assert_eq!(found, expected);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(held(&mut s), ALL);
+}
+
+/// The stored selections of a pasted glyph are of the drawing they come with, also where the glyph had one that says the same.
+#[test]
+fn a_glyph_pasted_whole_brings_its_stored_selections() {
+    let mut s = letter();
+    let copied = run(&mut s, "edit.copy", json!({"glyphs": ["A"]}))["json"].clone();
+    run(&mut s, "glyph.setShapeOrder", json!({"glyph": "A", "order": [2, 1, 0]}));
+    run(&mut s, "edit.storeSelection", json!({"glyph": "A", "name": "feet", "points": [[0, 0], [2, 1]], "shapes": [1]}));
+    run(&mut s, "edit.pasteSpecial", json!({"mode": "sameName", "json": copied}));
+    let stored = |all: Vec<String>| all.into_iter().filter(|one| one.starts_with("stored")).collect::<Vec<_>>();
+    assert_eq!(stored(held(&mut s)), ["stored 100 0", "stored 400 0", "stored B"]);
+}
