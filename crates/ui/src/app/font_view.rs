@@ -7,7 +7,6 @@ use std::collections::{HashMap, HashSet};
 
 use craft::ui::contract::PlainData;
 use craft::ui::runtime::commands::CommandRef;
-use glyphcraft_engine::cmd::every_master::with_locked_paths;
 use glyphcraft_engine::model::glyph_order;
 use serde_json::{Map, Value, json};
 
@@ -285,8 +284,6 @@ craft::ui::words! {
         width_kept: template "glyphcraftNotice.widthKept" = "Width left as it was: {names}";
         /// The locked glyphs a command on several glyphs left out.
         locked: template "glyphcraftNotice.locked" = "Locked, left as they were: {names}";
-        /// The glyphs in which a command left locked paths out.
-        locked_paths: template "glyphcraftNotice.lockedPaths" = "Locked paths left as they were in: {names}";
         /// After a command that added glyphs.
         added: count "glyphcraftNotice.added" = "{n} added" | "{n} added";
         replaced: count "glyphcraftNotice.replaced" = "{n} replaced" | "{n} replaced";
@@ -389,8 +386,8 @@ pub(crate) fn listed(names: &[&str]) -> String {
     list
 }
 
-/// The status message for `reply` of a command: the locked glyphs among those it lists under `skipped`, as names or as
-/// objects with a `glyph`, else the glyphs in which it left locked paths out.
+/// The status message for `reply` of a command that ran on several glyphs: the locked ones among those it lists under
+/// `skipped`, as names or as objects with a `glyph`.
 pub(crate) fn locked_notice(t: &Tongue, font: &glyphcraft_engine::model::Font, reply: &Value) -> Option<String> {
     let batched = reply.get("results").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     let skipped = std::iter::once(reply).chain(batched).filter_map(|r| r.get("skipped").and_then(Value::as_array)).flatten();
@@ -399,12 +396,7 @@ pub(crate) fn locked_notice(t: &Tongue, font: &glyphcraft_engine::model::Font, r
         .filter_map(|entry| entry.as_str().or_else(|| entry.get("glyph").and_then(Value::as_str)))
         .filter(|name| font.glyph(name).is_some_and(|g| g.info.locked) && seen.insert(*name))
         .collect();
-    let words = t.words::<NoticeWords>();
-    if !names.is_empty() {
-        return Some(words.locked.fill(&[("names", listed(&names).as_str())]));
-    }
-    let names = with_locked_paths(reply);
-    (!names.is_empty()).then(|| words.locked_paths.fill(&[("names", listed(&names).as_str())]))
+    (!names.is_empty()).then(|| t.words::<NoticeWords>().locked.fill(&[("names", listed(&names).as_str())]))
 }
 
 const OUTLINES: &str = "file.importOutlines";

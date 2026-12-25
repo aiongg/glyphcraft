@@ -78,8 +78,6 @@ craft::ui::words! {
         space_of: template "glyphcraftDraw.spaceOf" = "Space of {letter}";
         add_guide: "glyphcraftDraw.addGuide" = "Add Guide";
         guide_locked: "glyphcraftDraw.guideLocked" = "Guide locked";
-        /// When a drag begins on a point, an anchor or a component that is locked.
-        locked: "glyphcraftDraw.locked" = "Locked";
         /// At the pointer, when a drag does not move a component: `{name}` is an anchor.
         held_by: template "glyphcraftDraw.heldBy" = "Placed by anchor {name}";
         placed: "glyphcraftDraw.placed" = "Placed automatically";

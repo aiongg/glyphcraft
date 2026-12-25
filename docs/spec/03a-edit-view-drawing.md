@@ -660,21 +660,14 @@ Definitions in `extremes.definitions`.
 | Feature | Commands | Effect |
 |---|---|---|
 | Path focus | `path.focusOnSelectedPath`, `path.clearFocusOnPaths` | View state: only paths with a selected point keep their on-canvas controls. Scripts and filters unaffected. |
-| Path lock | `path.lockPath`, `path.unlockPath` | Stored on the path: its points cannot be selected or edited in Edit View. Scripts and filters can still change it. The commands that redraw whole paths leave it out (below). The same holds for a locked component, guide, anchor and image: a press goes through it to what lies beside or under it, Select All, Invert Selection, Tab and a selection box leave it out, and what is locked while it is selected leaves the selection, so no key reaches it. |
+| Path lock | `path.lockPath`, `path.unlockPath` | Stored on the path: its points cannot be selected or edited in Edit View. Scripts and filters can still change it. The same holds for a locked component, guide, anchor and image: a press goes through it to what lies beside or under it, Select All, Invert Selection, Tab and a selection box leave it out, and what is locked while it is selected leaves the selection, so no key reaches it. |
 | Glyph lock | `glyph.toggleLocked` ("Locked" in the glyph context menu) | Stored on the glyph: **nothing** may modify it, including filters, plug-ins and scripts. Lock icon top-right in Edit View and Font View. |
 
 Path focus ends when the edited glyph, layer or side changes. A headless session reports it as `focus`.
 
 Engine consequence: every engine command must check the glyph lock and refuse or skip the glyph (§ 4,
-"Addressing", gives the rule). The path lock is enforced by the interactive tools and by the commands
-that redraw whole paths, since with nothing selected these take every path of the layer: Remove Overlap
-and the booleans, Correct Path Direction, Reverse Contours, extremes, inflections, Tidy up, Simplify,
-conversion, Round Coordinates, Harmonize, curve tension, Erase Open Corners, Expand Outline, the Knife and
-the Eraser, and the transformations. They change the other paths and leave the locked one as it is. When
-nothing else is left to change, or when the glyph would look different with the locked path left out, they
-are refused with a message naming it; a run over several glyphs lists the layer in `skipped` instead. With
-Edit All Masters a path that is locked in one master counts as locked in all. An export unlocks its copy
-of the font first. The engine checks the lock on every edit, whichever
+"Addressing", gives the rule); the path lock is
+enforced only by the interactive tools. The engine checks the lock on every edit, whichever
 command makes it, so a command that forgets the check still cannot change a locked glyph.
 
 ## 17. Strokes

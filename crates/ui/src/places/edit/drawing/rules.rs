@@ -188,9 +188,6 @@ impl Draw {
                 cx.say(Env::of(ui).words::<DrawWords>().guide_locked.as_str());
             } else if let Some(from) = from.filter(|p| !self.over && room.contains(*p)) {
                 self.tell_part(from, cx);
-                if self.stays.is_none() && matches!(cx.old_window().tools.over, Over::Thing { locked: true }) {
-                    cx.say(Env::of(ui).words::<DrawWords>().locked.as_str());
-                }
             }
         }
     }

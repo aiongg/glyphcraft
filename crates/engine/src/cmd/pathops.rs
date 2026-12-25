@@ -19,11 +19,6 @@
 //! and a layer that takes longer than [`po::TIME_LIMIT`] is left as it was. Nodes carry a tag through
 //! each operation, so a node that survives keeps its name, identifier, lock and user data, and a
 //! result path keeps the attributes of the path it comes from.
-//!
-//! A locked path (`path.lockPath`) stays as it is. The others get the operation, and the locked ones it would have changed are
-//! listed in `skipped`. The operation is refused when it would change nothing else, or when the glyph would look different with
-//! the locked path left out ([`keeping_locked`], [`combined`], [`boolean_in`]). An export unlocks its copy of the font first
-//! ([`crate::export_steps`]).
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -36,9 +31,7 @@ use glyphcraft_model::{Font, Layer, LayerPartsMut, LayerSide, MAX_COORDINATE, Ma
 use glyphcraft_pathops::{self as po, BoolOp, OpenPaths, OrderRule, OverlapOptions, PathOpError, TIME_LIMIT, run_with_time_limit};
 use serde_json::{Value, json};
 
-use super::common::{
-    Outcome, each_layer, grid, in_range, is_locked_path, locked_in_the_way, locked_shapes, only_locked_shapes, put_locked_back, scope,
-};
+use super::common::{Outcome, each_layer, grid, in_range, scope};
 use super::contour_order;
 use super::corner_helpers::handles_of;
 use super::corner_made::{self, CornerKind};
@@ -300,15 +293,6 @@ struct Picked {
     shapes: Vec<usize>,
     /// The paths were combined with each other, and that changed them ([`note_merged`]).
     merged: bool,
-    /// The locked shapes that the operation left as they are, by their indices after it.
-    held: Vec<usize>,
-}
-
-impl Picked {
-    /// The `skipped` entries of what stayed as it is because it is locked, on the side `side` of `layer`.
-    fn left(&self, glyph: &str, layer: &Layer, side: LayerSide) -> Vec<Value> {
-        locked_shapes(glyph, &layer.id, layer.parts(side).shapes, &self.held)
-    }
 }
 
 /// The form of its paths an operation reads ([`glyphcraft_model::super_smooth`]).
@@ -594,79 +578,7 @@ fn apply_ordered<T: Send + 'static>(
     let points = done.selection.iter().filter_map(|&(r, k)| index.get(r).map(|&s| (s, k))).collect();
     let mut made = index;
     made.sort_unstable();
-    Ok(Some((Picked { points, shapes: made, merged, held: Vec::new() }, more)))
-}
-
-/// Runs `op`, which changes each of `shapes` by itself, and puts the locked ones back. Fails when only locked ones changed.
-fn keeping_locked(shapes: &mut Vec<Shape>, op: impl FnOnce(&mut Vec<Shape>) -> Op<Option<Picked>>) -> Op<Option<Picked>> {
-    if !shapes.iter().any(is_locked_path) {
-        return op(shapes);
-    }
-    let was = shapes.clone();
-    let picked = op(shapes)?;
-    let (held, changed) = put_locked_back(shapes, &was);
-    if !(held.is_empty() || changed) {
-        return Err(only_locked_shapes(shapes, &held));
-    }
-    Ok(picked.map(|mut picked| {
-        let free = |at: usize| !shapes.get(at).is_some_and(is_locked_path);
-        picked.shapes.retain(|at| free(*at));
-        picked.points.retain(|(at, _)| free(*at));
-        picked.held = held;
-        picked
-    }))
-}
-
-/// The most that one pixel of a glyph may differ after its paths were merged, from 0 to 1: a crossing that is rounded to the
-/// grid changes a part of the pixels along an edge, and one that is wholly other shows that something was filled or cut out.
-const SAME_PIXEL: f64 = 0.95;
-
-/// Whether the closed paths of `a` and `b` fill the same area. Two drawings that cannot be compared count as different.
-fn fill_alike(a: &[Shape], b: &[Shape]) -> bool {
-    let closed = |shapes: &[Shape]| -> Vec<BezPath> {
-        shapes.iter().filter_map(|s| if let Shape::Path(path) = s { path.to_bez().ok().filter(|_| path.closed) } else { None }).collect()
-    };
-    po::coverage_difference(&closed(a), &closed(b)).is_ok_and(|diff| diff.max_pixel <= SAME_PIXEL)
-}
-
-/// Runs `merge`, which merges paths of `shapes` and leaves out those at `held`, which are locked. Fails when it changes nothing
-/// but would have without the lock, and when the glyph looks different afterwards: a locked counter would cut a hole
-/// into a bar over it that was merged with the letter.
-fn combined(shapes: &mut Vec<Shape>, held: &[usize], merge: impl FnOnce(&mut Vec<Shape>) -> Op<Option<Picked>>) -> Op<Option<Picked>> {
-    if held.is_empty() {
-        return merge(shapes);
-    }
-    let was = shapes.clone();
-    let picked = merge(shapes)?;
-    if same_but_for_starts(shapes, &was) {
-        *shapes = was;
-        return Err(only_locked_shapes(shapes, held));
-    }
-    if !fill_alike(&was, shapes) {
-        *shapes = was;
-        return Err(locked_in_the_way(shapes, held));
-    }
-    let mut picked = picked.unwrap_or_default();
-    picked.held = held_after(&was, shapes, held);
-    Ok(Some(picked))
-}
-
-/// Whether two lists of shapes are equal, but for the nodes that closed paths begin at.
-fn same_but_for_starts(a: &[Shape], b: &[Shape]) -> bool {
-    let turned = |a: &Path, b: &Path| {
-        let Some(first) = b.nodes.first() else { return false };
-        // More than one place only where nodes lie on each other.
-        let mut starts = a.nodes.iter().enumerate().filter(|(_, node)| *node == first).map(|(at, _)| at).take(4);
-        a.closed && b.closed && a.nodes.len() == b.nodes.len() && starts.any(|at| a.nodes.iter().cycle().skip(at).zip(&b.nodes).all(|(a, b)| a == b))
-    };
-    let same = |(a, b): (&Shape, &Shape)| a == b || matches!((a, b), (Shape::Path(a), Shape::Path(b)) if turned(a, b));
-    a.len() == b.len() && a.iter().zip(b).all(same)
-}
-
-/// The indices among `now` of the locked paths that were at `held` among `was`: they keep their order.
-fn held_after(was: &[Shape], now: &[Shape], held: &[usize]) -> Vec<usize> {
-    let locked = |shapes: &[Shape]| -> Vec<usize> { shapes.iter().enumerate().filter(|(_, s)| is_locked_path(s)).map(|(at, _)| at).collect() };
-    locked(was).into_iter().zip(locked(now)).filter(|(at, _)| held.contains(at)).map(|(_, at)| at).collect()
+    Ok(Some((Picked { points, shapes: made, merged }, more)))
 }
 
 /// Paths with their slots in the layer's path order.
@@ -696,20 +608,6 @@ fn chosen_paths(t: Option<&Targets>, shapes: &[Shape]) -> Op<Option<BTreeSet<usi
         return Err("none of `shapes` is a path".into());
     }
     Ok(Some(set))
-}
-
-/// The paths of `shapes` among `chosen` (every path without it): the free ones, then the locked ones.
-fn by_lock(shapes: &[Shape], chosen: Option<&BTreeSet<usize>>) -> (BTreeSet<usize>, Vec<usize>) {
-    let mut free = BTreeSet::new();
-    let mut held = Vec::new();
-    for (i, shape) in shapes.iter().enumerate().filter(|(i, _)| chosen.is_none_or(|c| c.contains(i))) {
-        if is_locked_path(shape) {
-            held.push(i);
-        } else if matches!(shape, Shape::Path(_)) {
-            free.insert(i);
-        }
-    }
-    (free, held)
 }
 
 /// The nodes a command acts on, path by path (`None`: the whole path); `None` without `points`
@@ -809,37 +707,31 @@ fn run_layers(
         Form::One(t) => {
             takes_only(p, &t, lists)?;
             let layer = t.layer_id(s.font()?)?;
-            let (picked, left) = s.edit_told(label, |font, told| {
-                let (picked, left) = t.edit_layer(font, |l| {
+            let picked = s.edit_told(label, |font, told| {
+                let picked = t.edit_layer(font, |l| {
                     // Editing a background the layer does not have would add an empty one.
                     if t.side == LayerSide::Background && l.info.background.is_none() {
-                        return Ok((None, Vec::new()));
+                        return Ok(None);
                     }
-                    let picked = op(l, t.side, Some(&t)).map_err(|m| p.bad(m))?;
-                    let left = picked.as_ref().map(|picked| picked.left(&t.glyph, l, t.side)).unwrap_or_default();
-                    Ok((picked, left))
+                    op(l, t.side, Some(&t)).map_err(|m| p.bad(m))
                 })?;
                 note_merged(told, picked.as_ref());
-                Ok((picked, left))
+                Ok(picked)
             })?;
             let selection = selection_json(p, &t, &layer, picked);
-            Ok(json!({"glyphs": [t.glyph], "skipped": left, "selection": selection}))
+            Ok(json!({"glyphs": [t.glyph], "skipped": [], "selection": selection}))
         }
         Form::Many(scope) => {
             let single = scope.single;
             let out = s.edit_told(label, |font, told| {
-                let mut left = Vec::new();
-                let mut out = each_layer(font, &scope, p.command(), |name, layer| match op(layer, LayerSide::Foreground, None) {
+                each_layer(font, &scope, p.command(), |_, layer| match op(layer, LayerSide::Foreground, None) {
                     Ok(picked) => {
                         note_merged(told, picked.as_ref());
-                        left.extend(picked.iter().flat_map(|picked| picked.left(name, layer, LayerSide::Foreground)));
                         Ok(None)
                     }
                     Err(why) if single => Err(p.bad(why)),
                     Err(why) => Ok(Some(why)),
-                })?;
-                out.skipped.extend(left);
-                Ok(out)
+                })
             })?;
             Ok(out.to_json())
         }
@@ -910,7 +802,6 @@ fn run_all_masters(
                 match op(layer, LayerSide::Foreground, None) {
                     Ok(picked) => {
                         note_merged(told, picked.as_ref());
-                        out.skipped.extend(picked.iter().flat_map(|picked| picked.left(name, layer, LayerSide::Foreground)));
                         changed = true;
                     }
                     Err(why) => out.skip(name, Some(layer.id.as_str()), why),
@@ -972,8 +863,7 @@ fn remove_overlap_in(
 ) -> Op<Option<Picked>> {
     let shapes = layer.parts_mut(side).shapes;
     let chosen = chosen_paths(t, shapes)?;
-    let (free, held) = by_lock(shapes, chosen.as_ref());
-    let input = Input::new(shapes, Reads::Outline, |i| free.contains(&i));
+    let input = Input::new(shapes, Reads::Outline, |i| chosen.as_ref().is_none_or(|c| c.contains(&i)));
     let job = move |c: Vec<po::Contour>| -> std::result::Result<(Done, ()), PathOpError> {
         let mut contours = c;
         let mut work = po::MAX_CORNER_WORK;
@@ -984,7 +874,7 @@ fn remove_overlap_in(
         }
         Ok((Done::merged(po::remove_overlap(&contours, options)?), ()))
     };
-    combined(shapes, &held, |shapes| Ok(apply_ordered(shapes, input, TIME_LIMIT, job, keep_order)?.map(|(picked, ())| picked)))
+    Ok(apply_ordered(shapes, input, TIME_LIMIT, job, keep_order)?.map(|(picked, ())| picked))
 }
 
 fn remove_overlap(s: &mut Session, v: &Value) -> Result<Value> {
@@ -1013,23 +903,15 @@ fn fills(c: &po::Contour) -> bool {
     c.closed && c.nodes.len() > 1
 }
 
-/// The box round all nodes of `c`.
-fn box_of(c: &po::Contour) -> Option<Rect> {
-    c.nodes.iter().map(|n| Rect::from_points(n.point, n.point)).reduce(|a, b| a.union(b))
-}
-
-fn meet(a: &Rect, b: &Rect) -> bool {
-    a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
-}
-
 /// Whether the paths `set` are combined with each other: two or more of them are closed, and none reaches a closed path
 /// outside the set.
 fn among_themselves(input: &Input, set: &BTreeSet<usize>) -> bool {
     let boxes = |inside: bool| {
         let on = input.contours.iter().zip(&input.slots).filter(move |(c, slot)| fills(c) && set.contains(*slot) == inside);
-        on.filter_map(|(c, _)| box_of(c)).collect::<Vec<Rect>>()
+        on.filter_map(|(c, _)| c.nodes.iter().map(|n| Rect::from_points(n.point, n.point)).reduce(|a, b| a.union(b))).collect::<Vec<Rect>>()
     };
     let (own, others) = (boxes(true), boxes(false));
+    let meet = |a: &Rect, b: &Rect| a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
     own.len() > 1 && !own.iter().any(|a| others.iter().any(|b| meet(a, b)))
 }
 
@@ -1037,11 +919,8 @@ fn boolean_in(layer: &mut Layer, side: LayerSide, t: Option<&Targets>, (op, amon
     let shapes = layer.parts_mut(side).shapes;
     let chosen = chosen_paths(t, shapes)?;
     if op == BoolOp::Union {
-        let (free, held) = by_lock(shapes, chosen.as_ref());
-        let input = Input::new(shapes, Reads::Outline, |i| free.contains(&i));
-        let job =
-            move |c: Vec<po::Contour>| -> std::result::Result<Done, PathOpError> { Ok(Done::merged(po::boolean(&c, &[], BoolOp::Union, grid)?)) };
-        return combined(shapes, &held, |shapes| apply(shapes, input, TIME_LIMIT, job));
+        let input = Input::new(shapes, Reads::Outline, |i| chosen.as_ref().is_none_or(|c| c.contains(&i)));
+        return apply(shapes, input, TIME_LIMIT, move |c| Ok(Done::merged(po::boolean(&c, &[], BoolOp::Union, grid)?)));
     }
     let mut input = Input::new(shapes, Reads::Outline, |_| true);
     let front = |input: &Input| -> Vec<bool> {
@@ -1050,7 +929,7 @@ fn boolean_in(layer: &mut Layer, side: LayerSide, t: Option<&Targets>, (op, amon
     };
     // The selected paths against the others. Without a selection, and with a selection that meets no other path, it is
     // the frontmost closed path against those behind it; with `among` those of the selection alone.
-    let mut selected = match &chosen {
+    let selected = match &chosen {
         Some(set) if among || among_themselves(&input, set) => {
             input = Input::new(shapes, Reads::Outline, |i| set.contains(&i));
             front(&input)
@@ -1058,33 +937,11 @@ fn boolean_in(layer: &mut Layer, side: LayerSide, t: Option<&Targets>, (op, amon
         Some(set) => input.slots.iter().map(|s| set.contains(s)).collect(),
         None => front(&input),
     };
-    // A locked path that the operation would cut or cut with refuses it. One that lies apart stays, and takes no part.
-    let locked: Vec<bool> = input.slots.iter().map(|i| shapes.get(*i).is_some_and(is_locked_path)).collect();
-    let mut held = Vec::new();
-    if locked.contains(&true) {
-        let shown = |at: usize| input.contours.get(at).filter(|c| fills(c)).and_then(box_of);
-        let front: Vec<Rect> = selected.iter().enumerate().filter(|(_, s)| **s).filter_map(|(at, _)| shown(at)).collect();
-        let takes_part = |at: usize, own: bool| shown(at).is_some_and(|own_box| own || front.iter().any(|other| meet(&own_box, other)));
-        let held_at = locked.iter().zip(&selected).enumerate().filter(|(_, (locked, _))| **locked);
-        let in_the_way: Vec<usize> =
-            held_at.filter(|(at, (_, own))| takes_part(*at, **own)).filter_map(|(at, _)| input.slots.get(at).copied()).collect();
-        if !in_the_way.is_empty() {
-            return Err(only_locked_shapes(shapes, &in_the_way));
-        }
-        let kept = |want: bool| -> BTreeSet<usize> {
-            input.slots.iter().zip(&locked).zip(&selected).filter(|((_, locked), own)| !**locked && (want || **own)).map(|((i, _), _)| *i).collect()
-        };
-        held = input.slots.iter().zip(&locked).filter(|(_, locked)| **locked).map(|(i, _)| *i).collect();
-        let (free, own) = (kept(true), kept(false));
-        input = Input::new(shapes, Reads::Outline, |i| free.contains(&i));
-        selected = input.slots.iter().map(|i| own.contains(i)).collect();
-    }
     let on = |want: bool| input.contours.iter().zip(&selected).any(|(c, &s)| s == want && fills(c));
     if !(on(true) && on(false)) {
         return Err("needs two closed shapes that lie over each other: select both, or the one in front".into());
     }
-    let was = if held.is_empty() { Vec::new() } else { shapes.clone() };
-    let picked = apply(shapes, input, TIME_LIMIT, move |contours| {
+    apply(shapes, input, TIME_LIMIT, move |contours| {
         let (mut a, mut b) = (Vec::new(), Vec::new());
         for (c, s) in contours.into_iter().zip(selected) {
             if s { a.push(c) } else { b.push(c) }
@@ -1094,8 +951,7 @@ fn boolean_in(layer: &mut Layer, side: LayerSide, t: Option<&Targets>, (op, amon
             _ => po::boolean(&a, &b, op, grid)?,
         };
         Ok(Done::merged(out))
-    })?;
-    Ok(picked.map(|picked| Picked { held: held_after(&was, shapes, &held), ..picked }))
+    })
 }
 
 fn boolean(s: &mut Session, v: &Value, id: &'static str, label: &str, op: BoolOp) -> Result<Value> {
@@ -1212,27 +1068,10 @@ fn corrected(shapes: &[Shape], master: &str, outlines: &Outlines) -> Op<Option<V
     Ok(Some(items.into_iter().map(|(_, put)| put).collect()))
 }
 
-impl Put {
-    /// Whether it turns `path`, or has it begin at another node.
-    fn turns(&self, path: &Path) -> bool {
-        let same = |(at, (was, kind)): (usize, &(Option<usize>, NodeKind))| *was == Some(at) && path.nodes.get(at).is_some_and(|n| n.kind == *kind);
-        self.nodes.len() != path.nodes.len() || !self.nodes.iter().enumerate().all(same)
-    }
-}
-
-/// The locked paths of `shapes` that `order` would turn: their places now and once they are in that order.
-fn held_in_order(shapes: &[Shape], order: &[Put]) -> (Vec<usize>, Vec<usize>) {
-    // The k-th path or component gets the k-th place of these.
-    let places = shapes.iter().enumerate().filter(|(_, s)| matches!(s, Shape::Path(_) | Shape::Component(_))).map(|(at, _)| at);
-    let held = |put: &Put| matches!(shapes.get(put.from), Some(Shape::Path(path)) if path.info.locked && put.turns(path));
-    order.iter().zip(places).filter(|(put, _)| held(put)).map(|(put, at)| (put.from, at)).unzip()
-}
-
 /// Puts `shapes`, built like `edited` (the shapes `order` was worked out for), in that order; the other shapes keep their
-/// places. A locked path keeps its nodes as they are listed. Fails, and changes nothing, when they are built differently.
+/// places. Fails, and changes nothing, when they are built differently.
 fn put_in_order(shapes: &mut Vec<Shape>, order: &[Put], edited: &[Shape]) -> Op<()> {
     let moved = |put: &Put| match (shapes.get(put.from)?, edited.get(put.from)?) {
-        (own @ Shape::Path(path), Shape::Path(like)) if path.info.locked || like.info.locked => Some(own.clone()),
         (Shape::Path(path), Shape::Path(like)) => {
             let mut path = path.clone();
             path.list_like(like);
@@ -1274,12 +1113,8 @@ fn correct_direction_in(layer: &mut Layer, side: LayerSide, outlines: &Outlines)
     let shapes = layer.parts_mut(side).shapes;
     let edited = shapes.clone();
     let Some(order) = corrected(&edited, &master, outlines)? else { return Ok(None) };
-    let (was, held) = held_in_order(&edited, &order);
     put_in_order(shapes, &order, &edited)?;
-    if !held.is_empty() && *shapes == edited {
-        return Err(only_locked_shapes(&edited, &was));
-    }
-    Ok(Some(Picked { held, ..Picked::default() }))
+    Ok(Some(Picked::default()))
 }
 
 /// Turns `path` round its start node. One of off-curve nodes only keeps its start, between its last node and its first.
@@ -1386,32 +1221,22 @@ fn correct_together(glyph: &str, layers: &mut [&mut Layer], outlines: &Outlines,
     let Some((first, others)) = layers.split_first_mut() else { return Ok(false) };
     let edited = first.shapes.clone();
     let Some(order) = corrected(&edited, &first.master, outlines)? else { return Ok(false) };
-    let (was, held) = held_in_order(&edited, &order);
     put_in_order(&mut first.shapes, &order, &edited)?;
-    let mut changed = first.shapes != edited;
     for other in others {
         let mut work = PAIRING_WORK;
         let mut shapes = other.shapes.clone();
         for pair in shapes.iter_mut().zip(&edited) {
             if let (Shape::Path(path), Shape::Path(like)) = pair
-                && !(path.info.locked || like.info.locked)
                 && let Some(listed) = listed_as(path, like, &mut work)
             {
                 *path = listed;
             }
         }
         match put_in_order(&mut shapes, &order, &edited) {
-            Ok(()) => {
-                changed |= shapes != other.shapes;
-                other.shapes = shapes;
-            }
+            Ok(()) => other.shapes = shapes,
             Err(why) => out.skip(glyph, Some(other.id.as_str()), why),
         }
     }
-    if !(held.is_empty() || changed) {
-        return Err(only_locked_shapes(&edited, &was));
-    }
-    out.skipped.extend(locked_shapes(glyph, &first.id, &first.shapes, &held));
     Ok(true)
 }
 
@@ -1444,11 +1269,10 @@ where
     let choice = chosen_nodes(t, shapes)?;
     let input = Input::new(shapes, Reads::Look(step), |i| choice.as_ref().is_none_or(|m| m.contains_key(&i)));
     let selected: Vec<Option<Vec<usize>>> = input.slots.iter().map(|s| choice.as_ref().and_then(|m| m.get(s).cloned().flatten())).collect();
-    let job = move |contours: Vec<po::Contour>| -> std::result::Result<Done, PathOpError> {
+    apply(shapes, input, TIME_LIMIT, move |contours| {
         let out = contours.iter().zip(&selected).map(|(c, sel)| f(c, sel.as_deref())).collect::<std::result::Result<Vec<_>, _>>()?;
         Ok(Done::in_place(out))
-    };
-    keeping_locked(shapes, |shapes| apply(shapes, input, TIME_LIMIT, job))
+    })
 }
 
 fn extremes(s: &mut Session, v: &Value, id: &'static str, label: &str, force: bool) -> Result<Value> {
@@ -1522,11 +1346,11 @@ fn simplify(s: &mut Session, v: &Value) -> Result<Value> {
     let out = run_layers(s, &p, "Simplify Path", &["shapes"], |layer, side, t| {
         let shapes = layer.parts_mut(side).shapes;
         let chosen = chosen_paths(t, shapes)?;
-        let input = Input::new(shapes, Reads::Outline, |i| chosen.as_ref().is_none_or(|c| c.contains(&i)));
-        let job = move |contours: Vec<po::Contour>| -> std::result::Result<Done, PathOpError> {
+        let free = |i: usize| matches!(shapes.get(i), Some(Shape::Path(path)) if !path.info.locked);
+        let input = Input::new(shapes, Reads::Outline, |i| free(i) && chosen.as_ref().is_none_or(|c| c.contains(&i)));
+        apply(shapes, input, TIME_LIMIT, move |contours| {
             Ok(Done::in_place(contours.iter().map(|c| po::simplify(c, tolerance, step)).collect::<std::result::Result<_, _>>()?))
-        };
-        keeping_locked(shapes, |shapes| apply(shapes, input, TIME_LIMIT, job))
+        })
     })?;
     Ok(note_incompatible(s, before, out))
 }
@@ -1771,11 +1595,7 @@ pub(super) fn cut_with_line_as(s: &mut Session, v: &Value, command: &'static str
             }
             let shapes = l.parts_mut(t.side).shapes;
             let chosen = chosen_paths(Some(&t), shapes).map_err(|m| p.bad(m))?;
-            let (free, held) = by_lock(shapes, chosen.as_ref());
-            if free.is_empty() && !held.is_empty() {
-                return Err(p.bad(only_locked_shapes(shapes, &held)));
-            }
-            let input = Input::new(shapes, Reads::Look(step), |i| free.contains(&i));
+            let input = Input::new(shapes, Reads::Look(step), |i| chosen.as_ref().is_none_or(|c| c.contains(&i)));
             apply_with(shapes, input, TIME_LIMIT, move |c| {
                 let cuts = po::find_cuts(&c, from, to)?;
                 Ok((Done::rewired(po::cut_at(&c, &cuts, step)?), (cuts, c)))
@@ -1786,8 +1606,7 @@ pub(super) fn cut_with_line_as(s: &mut Session, v: &Value, command: &'static str
         if let Some(plan) = &plan {
             let input = |shapes: &[Shape]| -> Op<Input> {
                 let chosen = chosen_paths(Some(&t), shapes)?;
-                let (free, _) = by_lock(shapes, chosen.as_ref());
-                Ok(Input::new(shapes, Reads::Look(step), |i| free.contains(&i)))
+                Ok(Input::new(shapes, Reads::Look(step), |i| chosen.as_ref().is_none_or(|c| c.contains(&i))))
             };
             let carried = plan.carry_cut(font, &p, |layer| {
                 let there = input(layer.parts(t.side).shapes)?.contours;
@@ -2121,27 +1940,21 @@ fn quadratic_paths(paths: &[&Path], tolerance: f64, step: f64, mixed: bool) -> O
     Some((out, count))
 }
 
-/// Converts the paths among `shapes` one by one; returns how many segments changed, and the locked paths that stay though they
-/// have some to convert.
-pub(super) fn convert_shapes(shapes: &mut [Shape], quadratic: bool, tolerance: f64, step: f64, mixed: bool) -> (usize, Vec<usize>) {
+/// Converts the paths among `shapes` one by one; returns how many segments changed.
+pub(super) fn convert_shapes(shapes: &mut [Shape], quadratic: bool, tolerance: f64, step: f64, mixed: bool) -> usize {
     let mut count = 0;
-    let mut held = Vec::new();
-    for (at, shape) in shapes.iter_mut().enumerate() {
+    for shape in shapes {
         let Shape::Path(path) = shape else { continue };
         let read = path.settled();
         let done =
             if quadratic { quadratic_paths(&[&*read], tolerance, step, mixed).and_then(|(mut v, n)| Some((v.pop()?, n))) } else { cubic_path(&read) };
-        match done {
-            Some(_) if path.info.locked => held.push(at),
-            Some((mut new, n)) => {
-                Marks::of([&*path]).put(&mut new, step);
-                *path = new;
-                count += n;
-            }
-            None => {}
+        if let Some((mut new, n)) = done {
+            Marks::of([&*path]).put(&mut new, step);
+            *path = new;
+            count += n;
         }
     }
-    (count, held)
+    count
 }
 
 /// Can the layers of one glyph be converted together: does each layer with contours have the same
@@ -2160,31 +1973,21 @@ pub(super) fn convert_together(layers: &[&Layer]) -> bool {
 }
 
 /// Converts the master layers of one glyph. For quadratic curves, layers with the same contours
-/// ([`convert_together`]) are converted together so they stay compatible, and a path that is locked
-/// in one of them stays in all; otherwise each layer alone. Adds what stayed for a lock to `left`, by layer.
-fn convert_layers(layers: &mut [&mut Layer], quadratic: bool, tolerance: f64, step: f64, mixed: bool, left: &mut Vec<(String, usize)>) -> usize {
+/// ([`convert_together`]) are converted together so they stay compatible; otherwise each layer
+/// alone.
+fn convert_layers(layers: &mut [&mut Layer], quadratic: bool, tolerance: f64, step: f64, mixed: bool) -> usize {
     let joint = quadratic && layers.len() > 1 && convert_together(&layers.iter().map(|l| &**l).collect::<Vec<&Layer>>());
     if !joint {
-        let mut count = 0;
-        for l in layers.iter_mut() {
-            let (n, held) = convert_shapes(&mut l.shapes, quadratic, tolerance, step, mixed);
-            count += n;
-            left.extend(held.into_iter().map(|at| (l.id.clone(), at)));
-        }
-        return count;
+        return layers.iter_mut().map(|l| convert_shapes(&mut l.shapes, quadratic, tolerance, step, mixed)).sum();
     }
-    // Each path with its place among the shapes.
-    let mut drawn: Vec<(String, Vec<(usize, &mut Path)>)> = layers
+    let mut drawn: Vec<Vec<&mut Path>> = layers
         .iter_mut()
-        .map(|l| {
-            let paths = l.shapes.iter_mut().enumerate().filter_map(|(at, s)| if let Shape::Path(p) = s { Some((at, p)) } else { None });
-            (l.id.clone(), paths.collect::<Vec<_>>())
-        })
-        .filter(|(_, paths)| !paths.is_empty())
+        .map(|l| l.shapes.iter_mut().filter_map(|s| if let Shape::Path(p) = s { Some(p) } else { None }).collect::<Vec<&mut Path>>())
+        .filter(|paths| !paths.is_empty())
         .collect();
     let mut count = 0;
-    for i in 0..drawn.first().map_or(0, |(_, list)| list.len()) {
-        let mut paths: Vec<Path> = drawn.iter().filter_map(|(_, list)| list.get(i).map(|(_, p)| Path::clone(p))).collect();
+    for i in 0..drawn.first().map_or(0, Vec::len) {
+        let mut paths: Vec<Path> = drawn.iter().filter_map(|list| list.get(i).map(|p| Path::clone(p))).collect();
         if let Some((first, others)) = paths.split_first_mut() {
             others.iter_mut().for_each(|p| {
                 p.list_like(first);
@@ -2192,12 +1995,8 @@ fn convert_layers(layers: &mut [&mut Layer], quadratic: bool, tolerance: f64, st
         }
         let read: Vec<Path> = paths.iter().map(|path| path.settled().into_owned()).collect();
         let Some((new, n)) = quadratic_paths(&read.iter().collect::<Vec<&Path>>(), tolerance, step, mixed) else { continue };
-        if paths.iter().any(|path| path.info.locked) {
-            left.extend(drawn.iter().filter_map(|(id, list)| list.get(i).filter(|(_, p)| p.info.locked).map(|(at, _)| (id.clone(), *at))));
-            continue;
-        }
-        for ((_, list), mut path) in drawn.iter_mut().zip(new) {
-            if let Some((_, old)) = list.get_mut(i) {
+        for (list, mut path) in drawn.iter_mut().zip(new) {
+            if let Some(old) = list.get_mut(i) {
                 Marks::of([&**old]).put(&mut path, step);
                 **old = path;
             }
@@ -2219,42 +2018,27 @@ fn convert(s: &mut Session, v: &Value, id: &'static str, label: &str, quadratic:
     let step = grid(font);
     let mixed = quadratic && p.bool_or("mixed", false)?;
     let count = Cell::new(0usize);
-    // Layers of one glyph at once: how many segments changed.
-    let on_all = |name: &str, layers: &mut [&mut Layer], out: &mut Outcome| -> Op<usize> {
-        let mut left = Vec::new();
-        let n = convert_layers(layers, quadratic, tolerance, step, mixed, &mut left);
-        count.set(count.get().saturating_add(n));
-        if n == 0 && !left.is_empty() {
-            let held: BTreeSet<usize> = left.into_iter().map(|(_, at)| at).collect();
-            return Err(only_locked_shapes(&[], &held.into_iter().collect::<Vec<_>>()));
-        }
-        out.skipped.extend(left.iter().flat_map(|(id, at)| locked_shapes(name, id, &[], &[*at])));
-        Ok(n)
-    };
     let mut out = if p.bool_or("allMasters", false)? {
         let (glyphs, single) = all_masters_glyphs(&p, font)?;
         s.edit(label, |font| {
-            each_glyph(font, &glyphs, single, master_layer, |name, mut layers, out| match on_all(name, &mut layers, out) {
-                Ok(n) => Ok(n > 0),
-                Err(why) if single => Err(p.bad(why)),
-                Err(why) => {
-                    out.skip(name, None, why);
-                    Ok(false)
-                }
+            each_glyph(font, &glyphs, single, master_layer, |_, mut layers, _| {
+                let n = convert_layers(&mut layers, quadratic, tolerance, step, mixed);
+                count.set(count.get().saturating_add(n));
+                Ok(n > 0)
             })
         })?
         .to_json()
     } else if is_together(&p) {
-        run_together(s, &p, label, |name, layers, out| on_all(name, layers, out).map(|n| n > 0))?
+        run_together(s, &p, label, |_, layers, _| {
+            let n = convert_layers(layers, quadratic, tolerance, step, mixed);
+            count.set(count.get().saturating_add(n));
+            Ok(n > 0)
+        })?
     } else {
         run_layers(s, &p, label, &[], |layer, side, _| {
-            let shapes = layer.parts_mut(side).shapes;
-            let (n, held) = convert_shapes(shapes, quadratic, tolerance, step, mixed);
+            let n = convert_shapes(layer.parts_mut(side).shapes, quadratic, tolerance, step, mixed);
             count.set(count.get().saturating_add(n));
-            if n == 0 && !held.is_empty() {
-                return Err(only_locked_shapes(shapes, &held));
-            }
-            Ok(Some(Picked { held, ..Picked::default() }))
+            Ok(None)
         })?
     };
     if let Some(o) = out.as_object_mut() {
@@ -2296,22 +2080,21 @@ fn round_selection(t: Option<&Targets>, shapes: &[Shape]) -> Option<BTreeMap<usi
     Some(map)
 }
 
-/// Rounds one side of `layer`, or what `t` names on it. What is locked stays as it is.
-fn round_in(layer: &mut Layer, side: LayerSide, step: f64, t: Option<&Targets>) -> Op<Option<Picked>> {
+fn round_in(layer: &mut Layer, side: LayerSide, step: f64, t: Option<&Targets>) {
     let r = |v: f64| round_to_grid(v, step) + 0.0;
     let LayerPartsMut { shapes, anchors, .. } = layer.parts_mut(side);
-    let was = shapes.clone();
-    let picked = round_selection(t, shapes);
-    let whole = picked.is_none();
-    for (s, nodes) in picked.into_iter().flatten() {
-        let Some(Shape::Path(path)) = shapes.get_mut(s) else { continue };
-        for k in nodes {
-            if let Some(n) = path.nodes.get_mut(k) {
-                (n.x, n.y) = (r(n.x), r(n.y));
+    if let Some(picked) = round_selection(t, shapes) {
+        for (s, nodes) in picked {
+            let Some(Shape::Path(path)) = shapes.get_mut(s) else { continue };
+            for k in nodes {
+                if let Some(n) = path.nodes.get_mut(k) {
+                    (n.x, n.y) = (r(n.x), r(n.y));
+                }
             }
         }
+        return;
     }
-    for shape in shapes.iter_mut().filter(|_| whole) {
+    for shape in shapes.iter_mut() {
         match shape {
             Shape::Path(path) => {
                 for n in &mut path.nodes {
@@ -2329,16 +2112,9 @@ fn round_in(layer: &mut Layer, side: LayerSide, step: f64, t: Option<&Targets>) 
             Shape::Image(_) | Shape::Raw(_) => {}
         }
     }
-    let (held, mut changed) = put_locked_back(shapes, &was);
-    for a in anchors.iter_mut().filter(|a| whole && !a.info.locked) {
-        let to = (r(a.x), r(a.y));
-        changed |= (a.x, a.y) != to;
-        (a.x, a.y) = to;
+    for a in anchors.iter_mut() {
+        (a.x, a.y) = (r(a.x), r(a.y));
     }
-    if !(held.is_empty() || changed) {
-        return Err(only_locked_shapes(shapes, &held));
-    }
-    Ok(Some(Picked { held, ..Picked::default() }))
 }
 
 /// The font's grid step; whole units when the font has no grid.
@@ -2351,7 +2127,10 @@ fn round_coordinates(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("path.roundCoordinates", v)?;
     let step = round_step(s.font()?);
     let before = font_before(s)?;
-    let op = |layer: &mut Layer, side: LayerSide, t: Option<&Targets>| -> Op<Option<Picked>> { round_in(layer, side, step, t) };
+    let op = |layer: &mut Layer, side: LayerSide, t: Option<&Targets>| -> Op<Option<Picked>> {
+        round_in(layer, side, step, t);
+        Ok(None)
+    };
     let out = if p.bool_or("allMasters", false)? {
         run_all_masters(s, &p, "Round Coordinates", master_layer, op)?
     } else {
@@ -2364,7 +2143,10 @@ fn round_coordinates_for_all_masters(s: &mut Session, v: &Value) -> Result<Value
     let p = Params::new("path.roundCoordinatesForAllMasters", v)?;
     let step = round_step(s.font()?);
     let before = font_before(s)?;
-    let out = run_all_masters(s, &p, "Round Coordinates for All Masters", master_layer, |layer, side, _| round_in(layer, side, step, None))?;
+    let out = run_all_masters(s, &p, "Round Coordinates for All Masters", master_layer, |layer, side, _| {
+        round_in(layer, side, step, None);
+        Ok(None)
+    })?;
     Ok(note_rounding(s, before, out))
 }
 
