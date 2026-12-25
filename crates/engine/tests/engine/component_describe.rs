@@ -125,12 +125,13 @@ fn corner_describe_reads_a_caps_scale_and_alignment_back() {
     let mut s = cap_session();
     run(&mut s, "capComponent.add", json!({"glyph": "l", "points": [[0, 3], [0, 2]], "cap": "_cap.flag"}));
     run(&mut s, "capComponent.setScale", json!({"glyph": "l", "caps": [0], "scaleX": 50, "scaleY": 120}));
-    run(&mut s, "capComponent.setAlignment", json!({"glyph": "l", "caps": [0], "mode": "both"}));
+    run(&mut s, "capComponent.setAlignment", json!({"glyph": "l", "caps": [0], "mode": "right"}));
+    run(&mut s, "capComponent.setFit", json!({"glyph": "l", "caps": [0], "fit": false}));
     let r = run(&mut s, "corner.describe", json!({"glyph": "l", "hints": [0]}));
     let cap = &r["cap"];
     assert_eq!((cap["caps"].clone(), cap["name"].clone(), cap["exists"].clone()), (json!([0]), json!("_cap.flag"), json!(true)));
     assert_eq!((cap["scale"][0].as_f64(), cap["scale"][1].as_f64()), (Some(50.0), Some(120.0)));
-    assert_eq!((cap["mode"].clone(), cap["fit"].clone()), (json!("both"), json!(false)));
+    assert_eq!((cap["mode"].clone(), cap["fit"].clone()), (json!("right"), json!(false)));
     assert_eq!((r["corner"].clone(), r["segment"].clone(), r["brush"].clone()), (Value::Null, Value::Null, Value::Null));
     // Either of its two nodes finds it; another node does not.
     for node in [2, 3] {
