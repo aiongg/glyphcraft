@@ -80,8 +80,8 @@ pub trait TargetValues {
     /// The position of anchor `anchor` of `glyph` for the target (after propagation), or `None`.
     fn anchor(&self, glyph: &str, anchor: &str) -> Option<(f64, f64)>;
 
-    /// [`TargetValues::glyph_metric`] on the master at `master`, parallel to
-    /// [`FeatureAxes::masters`]: what a property token of the variable font reads there.
+    /// [`TargetValues::glyph_metric`] on the master at `master` (its index in the font): what a property token of the
+    /// variable font reads there.
     fn master_glyph_metric(&self, _master: usize, glyph: &str, metric: GlyphMetric) -> Option<f64> {
         self.glyph_metric(glyph, metric)
     }
@@ -168,11 +168,10 @@ impl<'a> MasterValues<'a> {
         self
     }
 
-    /// [`MasterValues::for_variable_font`] of the variable font whose masters `layout` holds, so that the code is read
-    /// against the axes `crate::var_info::VariableFeatures::new` compiles it with.
-    pub fn for_layout(self, layout: &crate::var_layout::VarLayout) -> Self {
-        let (axes, location) = (FeatureAxes::of_layout(self.font, layout), self.location());
-        self.with_feature_axes(axes, location).for_variable_font()
+    /// [`MasterValues::for_variable_font`] of the variable font with these axes and masters ([`FeatureAxes::of_design`]).
+    pub fn for_design(self, axes: &FeatureAxes) -> Self {
+        let location = self.location();
+        self.with_feature_axes(axes.clone(), location).for_variable_font()
     }
 
     /// Reads anchors from `source` (propagated anchors) before the layers' stored ones.
@@ -244,9 +243,9 @@ impl TargetValues for MasterValues<'_> {
     }
 
     fn number_value(&self, name: &str) -> Option<f64> {
-        let index = self.font.numbers.iter().position(|n| n.name == name)?;
+        let number = self.font.numbers.iter().find(|n| n.name == name)?;
         // A master that stores fewer values than the font has names reads zero for the others.
-        let value = self.master.number_values.get(index).copied().unwrap_or(0.0);
+        let value = self.master.number_values.on(number.id).copied().unwrap_or(0.0);
         Some(if value.is_finite() { value } else { 0.0 })
     }
 

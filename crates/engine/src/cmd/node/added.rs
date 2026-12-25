@@ -15,12 +15,14 @@
 
 use std::sync::Arc;
 
+use glyphcraft_geom::round_point;
 use glyphcraft_interp::labels::layer_title;
 use glyphcraft_model::{Font, Glyph, Layer, LayerSide, Node, Path, Shape};
 use serde_json::{Map, Value, json};
 
 use super::{Sig, signature};
 use crate::cmd::common::grid;
+use crate::cmd::keep_marks::outline_place;
 use crate::cmd::widths::new_layer_width;
 use crate::params::Params;
 use crate::{Result, Session};
@@ -118,6 +120,7 @@ pub(in crate::cmd) fn carry(s: &mut Session, p: &Params, before: Before, reply: 
             was: old.shapes.clone(),
             now: now.shapes.clone(),
             anchors: now.anchors.iter().filter(|a| new_anchor(a)).cloned().collect(),
+            step: grid(font),
         };
         let Takers { layers, left_out } = takers(font, &was, &edited);
         for (id, name, why) in left_out {
@@ -167,6 +170,8 @@ struct Change {
     now: Vec<Shape>,
     origins: Vec<Origin>,
     anchors: Vec<glyphcraft_model::Anchor>,
+    /// The grid's.
+    step: f64,
 }
 
 impl Change {
@@ -189,19 +194,31 @@ impl Change {
     /// `path` with the points the layer with the shapes `there` had, where it is made of old ones.
     fn drawn_on(&self, path: &Path, origins: &[Option<(usize, usize)>], there: &[Shape]) -> Path {
         let node = |new: &Node, origin: &Option<(usize, usize)>| {
-            let Some((shape, at)) = *origin else { return new.clone() };
-            let (Some(own), Some(old)) = (node_at(there, shape, at), node_at(&self.was, shape, at)) else { return new.clone() };
+            // One of the edited layer would have the id of another node here.
+            let Some((shape, at)) = *origin else { return new.clone().anew() };
+            let (Some(own), Some(old)) = (node_at(there, shape, at), node_at(&self.was, shape, at)) else { return new.clone().anew() };
             let mut own = own.clone();
-            own.kind = new.kind;
+            own.set_kind(new.kind);
             if (new.smooth, new.tangent) != (old.smooth, old.tangent) {
                 (own.smooth, own.tangent) = (new.smooth, new.tangent);
+            }
+            // A node the steps made ordinary stands where the outline passed it, on each layer.
+            if old.is_super_smooth() && !new.is_super_smooth() {
+                if let Some(Shape::Path(path)) = there.get(shape)
+                    && let Some(place) = outline_place(path, at)
+                {
+                    own.move_to(round_point(place, self.step));
+                }
+                own.set_super_smooth(false);
+            } else if new.is_super_smooth() {
+                own.set_super_smooth(true);
             }
             own
         };
         let mut out = Path { nodes: path.nodes.iter().zip(origins).map(|(new, origin)| node(new, origin)).collect(), ..path.clone() };
         let first = origins.iter().flatten().next().and_then(|(shape, _)| there.get(*shape));
         if let Some(Shape::Path(own)) = first {
-            (out.info, out.extra) = (own.info.clone(), own.extra.clone());
+            (out.id, out.info, out.extra) = (own.id, own.info.clone(), own.extra.clone());
         }
         out
     }

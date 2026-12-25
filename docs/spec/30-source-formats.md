@@ -168,6 +168,7 @@ also be an alternate).
 | On-curve types | `l` line, `c` cubic curve, `q` quadratic curve; `m` is listed as a type but paths use `closed` instead; `[4]` `u` quartic, `h` Hobby, `r` spiral `[2: LINE, CURVE, QCURVE]` | `line`, `curve`, `qcurve`, `move` | v4's extra curve types have no UFO form. |
 | Off-curve | `o` `[2: OFFCURVE]` | `offcurve` (the default when `type` is absent) | A UFO `curve` may be preceded by 0, 1 or 2 off-curves (1 = a quadratic drawn as "curve"); a `qcurve` by any number, with implied on-curve points between them; a contour may consist of off-curves only. Whether Glyphs accepts all of these inside a `q` segment is not stated in the format document. |
 | Smooth | suffix `s`; `[4]` suffix `t` for a tangent connection | `smooth="yes"` | UFO does not tell smooth from tangent. glyphsLib writes no `smooth` on an open contour's `move` point (Oswald has 7 smooth first nodes of open paths); GlyphCraft does the same and reports them. |
+| Super-smooth (`path.toggleSuperSmooth`) | none known. GlyphCraft writes an ordinary smooth node where the outline passes the node, and in the node's user data `com.glyphcraft.superSmooth`: `drawn` and `place`, the drawn place and the one in the file, two numbers each, and `smooth` = 0 when the node was drawn as a corner | none. The same: an ordinary smooth point, and `com.glyphcraft.superSmooth` in the point's object lib (§ 3.1a) | The node is super-smooth again after reading only while the file agrees with the entry (§ 3.1b). |
 | Start node | closed path: the **last** entry of `nodes[]` is the start node (confirmed in `glyphs-reader` and `glyphs2fontir`) | closed contour: the first `<point>` | Rotate by one on conversion (`roundtrip.startNodeConvention`). |
 | Node flags | `R` / `C` orientation (right or centre anchored instead of left), `X` locked | none | |
 | Node name | `name` in the fourth tuple item `{name = hr00;}` `[2: a dictionary after the type, "131 250 LINE {name = hr00;}"]` (seen in fontc's test files and the format samples; not in the format documents) | `name` (used as `pointTag` by `public.postscript.hints`) | glyphsLib treats the whole dictionary as user data with `name` in it; GlyphCraft reads `name` as the name and `userData` as the user data. |
@@ -271,6 +272,94 @@ also be an alternate).
 | Placed image | layer `backgroundImage {imagePath, imageURL, pos, scale, angle, slant, crop [x, y, w, h], alpha, locked}`, `[4]` `attr`; `[4]` images may also be shapes `[2: transform, crop as strings]` | `<image fileName xScale xyScale yxScale yScale xOffset yOffset color>`; the file must be a PNG inside `images/` | Reference by relative path (any image type the reference can draw) versus an embedded PNG. UFO has no crop, alpha or lock, and one image per GLIF. `imageURL` is an application bookmark and is only written by the application itself. |
 | Image store | none (external files) | `images/` directory, flat, PNG only | |
 
+### 2.16 Saving in another format version
+
+A `.glyphs` file or package saved in another version than it was read in holds every value, or the save report
+names it. The code is in `crates/io-glyphs/src`. Nothing here runs when the version stays the same.
+
+**What is converted** (`convert.rs`, on every write whose kept values are in another version than the file; the document
+records that version, natively as `glyphsKeptVersion`):
+
+| Value | Version 2 | Version 3 | Version 4 |
+|---|---|---|---|
+| Hints | points as `"{0, 1}"`, side bearings as `"{lsb}"` | lists, `lsb` | as 3 |
+| Weight and width classes | names | numbers | numbers |
+| Instance off | `active = 0` or `exports = 0` | `exports = 0` | as 3 |
+| Metric without a value (9223372036854775808) | on the metric's key | as `pos` | as 3 |
+| Axis values | six slots (`weightValue`, …) | `axesValues` | as 3 |
+| Smart-glyph poles | user data `PartSelection` | `partSelection` | as 3 |
+| `Color Palettes` | lists of `"r,g,b,a"` strings | lists of numbers, 0 to 255 | dictionary, numbers from 0 to 1 |
+| Places of shapes in hints, guide links, stored selections | paths come before components | one list | one list |
+
+A slot beyond the font's axes is no axis value: it is kept as it was read and named. Poles or palettes that cannot be read
+stay in the older form and are named. Colors are rounded to 8 bits below version 4 and named, except one that is
+such a step written with fewer digits (`0.502`, `0.50196`).
+
+**Names** (`names.rs`). The default value of a name is the last one for `dflt`, else for `default`, else for `ENG`; an empty one states
+nothing. The export of a static instance takes the default value of the property where one is stated, else the field. An instance
+without either has its master's name.
+
+| Version | Family | Instance |
+|---|---|---|
+| 2 | `familyName` | `name`; `styleNames` among the properties, which only this app reads |
+| 3 | `familyName`, and `familyNames` among the properties | `name`, and `styleNames` among the properties |
+| 4 | `familyNames` | `styleNames`; a `name` key counts where `styleNames` has no default value, and stays as written until a rename |
+
+- A document whose version has one place has one name, and the field and the default value both say it. A document can still have
+  two: a UFO, which has both places whatever version its `.glyphs` file will get; one that took names from another font in a merge or
+  from its file on disk, where they stay in the places they came in; and one that Revert to Saved gave the names of its native file
+  back. They become one, by the default value, when the document
+  is saved as a `.glyphs` file, also in the version it has (`join_names`). A line names the name that goes.
+- After a merge a new name reaches the names made from it, but not from a field where the other font's default value says something else.
+- A native file can have two names. They become one when it is opened (`names_in`), with a line, and the document
+  counts as changed, since the file still has two. The same holds for an earlier version that comes back into the document, by the
+  version the document has.
+- Names and masks go by the version of the document, not by the one its kept values are in. They change when the version
+  does, in Font Settings or for a save (`set_format_version`).
+- When a document gets version 2 or 4, the field takes the default value, so that an export names the same as before. A line names
+  the name that goes. A version 4 document without a name takes the first one in another language, with a line.
+- When a document gets version 3, both places stay as they are.
+- In a document with one name, an edit of either place is one of both (`follow_names`). A field made empty takes the default value with
+  it. An edit of the default value leaves the other languages as they are. In version 3 the places are two: a new name in the field
+  leaves an export as it is where the property states another one.
+- Other languages stay. Version 4 gets the field as the default value beside them.
+- Version 2 has a place for one value of any other name: the default one, else the first that says something. Every other value is
+  named, and also a single one for another language, which is written as the default. An instance's `familyNames`,
+  `styleMapFamilyNames` and `styleMapStyleNames` without a default value stay among its properties: as a parameter they would hold
+  for all languages.
+
+**What is checked.** When the version changes, the document is written, read again and compared (`read_back.rs`), 200 glyphs at a time, and
+every difference is a line. The cost of a check is one write and one read of the file; a loss report asked for first and the save
+after it each make one. Both can be cancelled between the parts, before anything is on disk.
+
+**What is refused.** Where a part cannot be read again, the whole file is written and read once more. A file that does not open then, or
+lacks a glyph, is not saved: the message names the glyphs in the way, and what is on disk stays. Where the whole file opens, a line says what
+could not be compared.
+
+**What the comparison cannot see:**
+
+- Values the reader kept without reading them, and keys it does not know: each is named (`unread.rs`).
+- Keys a version lacks and this app writes and reads all the same (`version_keys.rs`, from the format documents' schemas). Other apps may
+  not read them:
+
+| Version | Object | Keys |
+|---|---|---|
+| 2 | font | `note`, `fontType`, `previewRemoveOverlap`, `snapToObjects` |
+| 2 | master | `properties` |
+| 2 | instance | `type`, `visible` |
+| 2 | path | `locked` |
+| 2 | component | `masterId`, `orientation` |
+| 2 | anchor | `locked`, `orientation`, `userData` |
+| 3 | `attr` of a path or component | `opacity`, `hidden` |
+| 4 | item of `partsSettings` | `bottomName`, `topName` |
+
+A value that states what the version assumes without it (`locked = 0`, an instance's `visible = 1`, `orientation = left`,
+`opacity = 1`) gives no line. Nor does an instance's `id`, which only version 4 has and nobody sets by hand.
+
+**Same data, other behavior.** Two things follow the rule of the file's version and are not named, because the data is the same in every
+version: a guide that refers to both side bearings when the width is edited later, and the contour order of smart components inside
+smart components.
+
 ## 3. Concepts that exist in only one format
 
 What a lossless superset has to hold, and where each item travels when written to the other family.
@@ -301,7 +390,7 @@ keys, for what none was found for (§ 3.1a), and `org.glyphcraft.*` marks ones s
 | Component alignment, `masterId`, lock, orientation; smart `piece` values | alignment in `…ComponentInfo`, locks and smart values in `com.schriftgestaltung.componentsLocked` and `…componentsSmartComponentValues` (implemented, M1.7 step 8b; smart components stay components); `masterId`, orientation, drawing attributes, user data and the placement of a background's components: the object lib key `com.glyphcraft.component` (implemented, § 3.1a) |
 | Smart glyph definition and poles | glyph lib `com.schriftgestaltung.smartComponentAxes` (implemented, M1.7 step 8b); version 2 poles travel in layer user data `PartSelection`; version 3 and 4 poles in `com.glyphcraft.layer` (implemented, § 3.1a) |
 | Corner, cap, segment, brush components; node-attached hints; TT instructions as authored | glyph lib `com.schriftgestaltung.hints` in glyphsLib's form, index paths as `.glyphs` counts them (implemented, M1.7 step 8b), hint `settings` and a background's hints in `com.glyphcraft.layer` (§ 3.1a); optionally decomposed outlines for other tools |
-| Path and component drawing attributes, gradients, shape groups, node flags, node `hoi` data, v4 curve types | node user data and other node attribute keys: glyph lib `com.schriftgestaltung.Glyphs.nodeUserData.<path>.<node>` (implemented, M1.7 step 8b); anchor user data: `public.objectLibs` under the anchor's identifier (step 8b); node locks, orientations and tangent joins, and the path attributes the key `com.glyphcraft.pathAttributes` has no form for: GlyphCraft's object libs (implemented, § 3.1a). Version 4 curve types additionally need a cubic approximation as the visible outline |
+| Path and component drawing attributes, gradients, shape groups, node flags, node `hoi` data, v4 curve types | node user data and other node attribute keys: glyph lib `com.schriftgestaltung.Glyphs.nodeUserData.<path>.<node>` (implemented, M1.7 step 8b); anchor user data: `public.objectLibs` under the anchor's identifier (step 8b); node locks, orientations, tangent joins and super-smooth nodes, and the path attributes the key `com.glyphcraft.pathAttributes` has no form for: GlyphCraft's object libs (implemented, § 3.1a). Version 4 curve types additionally need a cubic approximation as the visible outline |
 | Guide filter, measurement, lock, circle and rectangle guides | in `com.glyphcraft.layer`, a master's in `com.glyphcraft.guides` (implemented, § 3.1a); non-line guides are omitted from the visible guideline list |
 | Feature structure (`automatic`, `disabled`, `notes`, `labels`, snippet boundaries) | comment markers in `features.fea` as glyphsLib writes them (`# Prefix: <name>`, `# automatic`, `# notes:`, `# disabled`, `featureNames`; implemented, M1.7). Notes of prefixes and classes, and what else has no marker: `com.glyphcraft.features` (implemented, § 3.1a) |
 | Bitmap strikes (model only, from imported bitmap fonts) | UFO 3: `data/com.glyphcraft.bitmapStrikes/<ppem>.bdf` (`<ppem>@<depth>.bdf` when grey) with composite bitmaps drawn in, and a `.json` beside it with the strike exactly and a checksum of the BDF; a designspace uses the default master's UFO. A BDF another program changed is read instead of the JSON (implemented, H9.strike.1) |
@@ -382,6 +471,7 @@ matches. Deleting an object deletes what was kept for it.
 | Object lib key | Holds |
 |---|---|
 | `com.glyphcraft.node` | `locked`, `orientation` (`right` or `center`), `tangent`, and `smooth` for the first node of an open path |
+| `com.glyphcraft.superSmooth` | what gives a super-smooth node back: `drawn`, `place` and `smooth` = 0 (§ 3.1b) |
 | `com.glyphcraft.path` | `contourName`, and `more`: gradient, shadows and other stored attributes, as JSON |
 | `com.glyphcraft.component` | `orientation`, `masterId`, `attributes` (as in `com.glyphcraft.pathAttributes`), `more`, `userData`; in a background also `alignment`, `anchor`, `locked`, `smartValues` |
 | `com.glyphcraft.anchor` | `locked`, `orientation` |
@@ -402,12 +492,37 @@ Still lost: the data of a master stored as a layer of another source's UFO, whic
 instances of a family of which one master is exported as a UFO (`file.exportUfo`), since the UFO is not the document. An
 instance's UFO is built, not kept, and gets none of these keys.
 
+### 3.1b Super-smooth nodes
+
+A super-smooth node between two curves (docs/spec/03a-edit-view-drawing.md § 8) is drawn at one place, and the
+outline passes it at another, its effective place. `.glyphcraft` has the node as it is drawn, with `super_smooth`.
+No other format has a public key for the state, so `.glyphs` (versions 2, 3 and 4) and UFO 3 files get what any program
+draws the same: an ordinary smooth node at the effective place. What gives our node back is beside it, under
+`com.glyphcraft.superSmooth` (`crates/model/src/super_smooth_entry.rs`):
+
+| Key | Holds |
+|---|---|
+| `drawn` | x and y of the drawn place |
+| `place` | x and y of the place in the file; the drawn place when the node has no effective one |
+| `smooth` | 0 when the node was drawn as a corner; otherwise left out |
+
+- On reading, the node is super-smooth and at its drawn place again when it is at `place` and the handles in the file
+  still give that effective place, both within 0.02 units; a node without an effective place comes back when `place`
+  equals `drawn`. So a program that saves coordinates with two or three decimals changes nothing.
+- Otherwise another program changed the drawing: the node is the ordinary one the file has, the entry is dropped, and a
+  warning names the glyph. A value that is not such an entry stays, with a warning.
+- Hints, corner components and guide links name the node by its number, which is the same in both. The points of its
+  interpolation curves (`hoi`) are written as far from the node as they are drawn, and come back with it. The ids of
+  `public.postscript.hints` and of the autohinter's data are those of the outline in the file.
+- UFO 2, and a GLIF of format 1 in a UFO 3, have the ordinary smooth node only; the loss report counts them.
+
 ### 3.2 UFO / designspace only → carried in `.glyphs` as
 
 | Concept | Carrier |
 |---|---|
 | Font-info fields with no Glyphs property or parameter (WOFF metadata, FOND, `year`, PostScript legacy fields, family blues) | custom parameters under the UFO key name (the reference already accepts many UFO spellings as parameter names) or font `userData` |
 | Font-info values that differ per master where Glyphs has one font-level value | master custom parameter or master `properties[]` override |
+| Code pages, selection bits and name records that a master states otherwise than the default source | parameters of each master, since the levels of a `.glyphs` file add up (implemented, `crates/model/src/master_lists.rs`) |
 | Float `unitsPerEm` | rounded value in `unitsPerEm`, exact value in `userData` (loss report) |
 | Point `name`, object libs | a point's name as the node's `name`; object libs in `userData`/`attr` of the object |
 | Point, contour, component and anchor `identifier` | not written; the loss report counts them |
@@ -695,9 +810,9 @@ pub struct Master {
     pub id: MasterId,
     pub name: SmolStr,
     pub location: Vec<DesignCoord>,                // parallel to Font::axes; DesignCoord allows (x, y)
-    pub metric_values: Vec<MetricValue>,           // {pos, over}; parallel to MetricDefs::metrics
-    pub stem_values: Vec<f64>,
-    pub number_values: Vec<f64>,
+    pub metric_values: Vec<MetricValue>,           // {pos, over}; in a file parallel to MetricDefs::metrics, in memory by the id of the metric
+    pub stem_values: Vec<f64>,                     // likewise, by the id of the stem
+    pub number_values: Vec<f64>,                   // likewise, by the id of the number
     pub guides: Vec<Guide>,                        // global guides
     pub properties: Vec<Property>,
     pub params: Params,                            // per-master overrides, incl. differing UFO font info

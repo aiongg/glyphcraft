@@ -209,7 +209,7 @@ fn bitmap_images_in_external_files_and_colour_rows_are_refused() {
             &format!("</{form}>"),
             1,
         );
-        assert!(import_err(&colour).contains("colour bitmap"), "{form}");
+        assert!(import_err(&colour).contains("color bitmap"), "{form}");
     }
 }
 

@@ -136,7 +136,7 @@ impl fmt::Display for SpiroError {
             SpiroError::TooFew => "a spiro contour needs at least 2 points, 3 when it is closed",
             SpiroError::TooMany => "a spiro contour has too many points",
             SpiroError::BadCoordinate => "a spiro point's coordinates must be finite numbers within range",
-            SpiroError::Coincident => "two neighbouring spiro points are at the same place",
+            SpiroError::Coincident => "two neighboring spiro points are at the same place",
             SpiroError::NoSolution => "no smooth curve goes through these spiro points",
         })
     }

@@ -471,7 +471,7 @@ fn corner_hints_read_both_format_versions() {
     let v2 =
         glyphcraft_plist::openstep::parse_value("{name = _corner.cut; options = 1; origin = \"{0, 7}\"; scale = \"{1.1, 0.9}\"; type = Corner;}")
             .unwrap();
-    assert_eq!(corner_hint(&Hint { family: Family::Glyphs, value: v2 }).unwrap(), Some(hint));
+    assert_eq!(corner_hint(&Hint::new(Family::Glyphs, v2)).unwrap(), Some(hint));
 }
 
 /// Decomposing the first of two corners on a path gives the same outline as fitting both, and

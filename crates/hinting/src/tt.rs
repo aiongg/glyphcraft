@@ -26,7 +26,7 @@
 //! source's spellings survive a read and write of an unchanged instruction byte for byte.
 
 use glyphcraft_model::plist::{Dict, Str, Value};
-use glyphcraft_model::{Family, Glyph, Hint, Layer, Shape};
+use glyphcraft_model::{Family, Glyph, Hint, Layer, Shape, ShapeId};
 
 use crate::noderef::{Syntax, number, put, put_if_changed, read_flag, read_int, read_number, remove, type_is};
 use crate::ps::splice;
@@ -203,11 +203,11 @@ impl TtInstruction {
         if let (Some(v), Some(old)) = (&self.source, &old)
             && old.same_as(self)
         {
-            return Hint { family, value: v.clone() };
+            return Hint::new(family, v.clone());
         }
         let mut d = self.source.as_ref().and_then(|v| v.as_dict().cloned()).unwrap_or_default();
         self.write(&mut d, old.as_ref(), syntax, order);
-        Hint { family, value: Value::Dict(d) }
+        Hint::new(family, Value::Dict(d))
     }
 
     fn write(&self, d: &mut Dict, old: Option<&TtInstruction>, syntax: Syntax, order: &NodeOrder) {
@@ -514,6 +514,12 @@ pub fn tt_instructions(layer: &Layer) -> Result<Vec<(usize, TtInstruction)>, Hin
     Ok(out)
 }
 
+/// The ids of the layer's instructions, each at its place in [`tt_instructions`]; none when those can't be read.
+pub fn tt_instruction_ids(layer: &Layer) -> Vec<ShapeId> {
+    let list = tt_instructions(layer).unwrap_or_default();
+    list.into_iter().map(|(at, _)| layer.info.hints.get(at).map(|hint| hint.id).unwrap_or_default()).collect()
+}
+
 /// Gives the Stem instructions flagged as part of a triple hint their groups, by threes in list order.
 pub(crate) fn number_triples<'a>(list: impl Iterator<Item = &'a mut TtInstruction>) {
     let mut flagged = 0u32;
@@ -640,7 +646,7 @@ mod tests {
 
     fn hints(text: &str) -> Vec<Hint> {
         let v = openstep::parse_value(text).unwrap();
-        v.as_array().unwrap().items.iter().map(|value| Hint { family: Family::Glyphs, value: value.clone() }).collect()
+        v.as_array().unwrap().items.iter().map(|value| Hint::new(Family::Glyphs, value.clone())).collect()
     }
 
     fn text(v: &Value) -> String {

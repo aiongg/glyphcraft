@@ -278,7 +278,7 @@ fn filters_with_unusable_options_are_reported_and_change_nothing() {
 
 #[test]
 fn what_a_drawing_keeps_as_positions_goes_with_the_transformation() {
-    let hint = |text: &str| Hint { family: Family::Glyphs, value: parse_value(text).unwrap() };
+    let hint = |text: &str| Hint::new(Family::Glyphs, parse_value(text).unwrap());
     let run = |options: &str| {
         let mut f = letters();
         {

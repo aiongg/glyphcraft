@@ -651,6 +651,72 @@ fn a_copy_of_a_letter_joins_the_group_of_that_letter() {
     }
 }
 
+/// A letter that is another one with a stroke through it goes with that one on each side where the stroke reaches out by at
+/// most the allowed difference, drawn or made of parts, though its side differs by more. A stem beside the o makes no such
+/// letter, nor does a foot or a leg that begins at a stem.
+#[test]
+fn a_letter_with_a_stroke_joins_the_group_of_the_letter_without_it() {
+    let mut s = Session::with_document();
+    for name in ["oslash", "oslash.parts", "oslash.long", "Lslash"] {
+        run(&mut s, "glyph.newGlyph", json!({"name": name}));
+    }
+    let polygon = |points: [[f64; 2]; 4]| Value::from_iter(points.map(|[x, y]| json!({"x": x, "y": y})));
+    // The last two points of the slash say how far it reaches to the right.
+    let slash = |x: f64, right: f64| polygon([[x + 40.0, -20.0], [x + 95.0, -20.0], [right, 520.0], [right - 55.0, 520.0]]);
+    let bowl = [oval(250.0, 250.0, 200.0, 250.0), oval(250.0, 250.0, 130.0, -180.0)];
+    let with_bowl = |more: Value| [&bowl[..], &[more]].concat();
+    let stem = rect(60.0, 0.0, 140.0, 700.0);
+    let foot = rect(140.0, 0.0, 400.0, 80.0);
+    let arms = [rect(140.0, 620.0, 420.0, 700.0), rect(140.0, 320.0, 380.0, 400.0)];
+    let head = [rect(140.0, 350.0, 400.0, 700.0), polygon([[140.0, 430.0], [140.0, 620.0], [320.0, 620.0], [320.0, 430.0]])];
+    let leg = polygon([[180.0, 350.0], [330.0, 0.0], [410.0, 0.0], [260.0, 350.0]]);
+    let letters: [(&str, Vec<Value>); 13] = [
+        ("o", bowl.to_vec()),
+        // Its bowl stands elsewhere, and is a little wider.
+        ("oslash", vec![oval(270.0, 250.0, 203.0, 250.0), oval(270.0, 250.0, 130.0, -180.0), slash(20.0, 480.0)]),
+        ("oslash.parts", vec![slash(0.0, 460.0)]),
+        ("oslash.long", with_bowl(slash(0.0, 520.0))),
+        ("d", with_bowl(rect(380.0, 0.0, 460.0, 700.0))),
+        ("q", with_bowl(rect(380.0, -200.0, 460.0, 500.0))),
+        ("b", with_bowl(rect(40.0, 0.0, 120.0, 700.0))),
+        ("L", vec![stem.clone(), foot.clone()]),
+        ("Lslash", vec![stem.clone(), foot, polygon([[0.0, 240.0], [340.0, 440.0], [340.0, 510.0], [0.0, 310.0]])]),
+        ("F", [&arms[..], std::slice::from_ref(&stem)].concat()),
+        ("E", [&arms[..], &[stem.clone(), rect(140.0, 0.0, 425.0, 80.0)]].concat()),
+        ("P", [&head[..], std::slice::from_ref(&stem)].concat()),
+        ("R", [&head[..], &[stem, leg]].concat()),
+    ];
+    for (name, paths) in &letters {
+        draw(&mut s, name, paths, 540.0);
+    }
+    s.edit("the o of a letter made of parts", |font| {
+        for layer in &mut font.glyph_mut("oslash.parts")?.layers {
+            layer.shapes.insert(0, glyphcraft_model::Shape::Component(glyphcraft_model::Component::new("o", 0.0, 0.0)));
+        }
+        Ok(())
+    })
+    .unwrap();
+    // Those in the group of a glyph on a side, in the order of the alphabet.
+    let names = letters.each_ref().map(|(name, _)| *name);
+    let with = |out: &Value, side: &str, name: &str| -> Vec<String> {
+        let groups = out["groups"][side].as_array().unwrap();
+        let of = |group: &Value| group["glyphs"].as_array().unwrap().iter().map(|one| one.as_str().unwrap().to_string()).collect::<Vec<_>>();
+        let mut found = groups.iter().map(of).find(|group| group.iter().any(|one| one == name)).unwrap_or_default();
+        found.sort();
+        found
+    };
+    let out = run(&mut s, "kerning.buildGroups", json!({"glyphs": names}));
+    assert_eq!(with(&out, "left", "o"), ["d", "o", "oslash", "oslash.long", "oslash.parts", "q"], "{out}");
+    assert_eq!(with(&out, "right", "o"), ["b", "o", "oslash", "oslash.parts"], "{out}");
+    assert_eq!(with(&out, "left", "L"), ["E", "F", "L", "P", "R"], "the stroke of the Ł reaches far out: {out}");
+    assert_eq!(with(&out, "right", "L"), ["L", "Lslash"], "{out}");
+    for name in ["E", "F", "P", "R", "oslash.long"] {
+        assert!(with(&out, "right", name).is_empty(), "{name}: {out}");
+    }
+    let out = run(&mut s, "kerning.buildGroups", json!({"glyphs": ["o", "oslash.parts"], "maxDifference": 5}));
+    assert_eq!(out["groups"], json!({"left": [], "right": []}), "the stroke reaches out by 8");
+}
+
 /// Clipped to a small depth, all sides are alike. That tells nothing, so no group is made of them.
 #[test]
 fn groups_from_shapes_need_a_depth_that_tells_sides_apart() {

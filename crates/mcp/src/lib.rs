@@ -157,7 +157,7 @@ fn tools() -> Value {
         },
         {
             "name": "inspect_document",
-            "description": "Summarise the open fonts: id (the `document` events carry), title, file path, unsaved changes, revision number (it grows with every change), family name, glyph count, masters, the undo and redo steps, whether undo and redo are possible, whether the font is view-only, its file format and collection face; also the running interaction and the open projects.",
+            "description": "Summarize the open fonts: id (the `document` events carry), title, file path, unsaved changes, revision number (it grows with every change), family name, glyph count, masters, the undo and redo steps, whether undo and redo are possible, whether the font is view-only, its file format and collection face; also the running interaction and the open projects.",
             "inputSchema": {"type": "object", "properties": {}}
         },
         {
@@ -518,9 +518,9 @@ impl Server {
     fn facts(&mut self, id: &str) -> Result<Option<policy::CommandFacts>, String> {
         if self.catalogue.is_none() {
             let all = self.backend.commands(None)?;
-            let list = all.get("commands").and_then(Value::as_array).ok_or("the command catalogue has no `commands` list")?;
+            let list = all.get("commands").and_then(Value::as_array).ok_or("the command catalog has no `commands` list")?;
             if list.len() > MAX_CATALOGUE {
-                return Err(format!("the command catalogue has more than {MAX_CATALOGUE} entries"));
+                return Err(format!("the command catalog has more than {MAX_CATALOGUE} entries"));
             }
             self.catalogue = Some(list.iter().filter_map(policy::CommandFacts::from_entry).collect());
         }
@@ -636,7 +636,7 @@ impl Server {
     fn list_commands(&mut self, pattern: Option<&str>, detail: bool) -> Result<Value, String> {
         let mut all = self.backend.commands(pattern)?;
         if self.policy.is_restricted() || self.roots.is_some() {
-            let list = all.get_mut("commands").and_then(Value::as_array_mut).ok_or("the command catalogue has no `commands` list")?;
+            let list = all.get_mut("commands").and_then(Value::as_array_mut).ok_or("the command catalog has no `commands` list")?;
             let policy = &self.policy;
             let confined = self.roots.is_some();
             list.retain(|c| {
@@ -646,7 +646,7 @@ impl Server {
             });
         }
         if detail {
-            let list = all.get_mut("commands").and_then(Value::as_array_mut).ok_or("the command catalogue has no `commands` list")?;
+            let list = all.get_mut("commands").and_then(Value::as_array_mut).ok_or("the command catalog has no `commands` list")?;
             list.iter_mut().for_each(glyphcraft_engine::params_doc::add_detail);
         }
         Ok(all)

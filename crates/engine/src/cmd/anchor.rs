@@ -535,7 +535,7 @@ fn align_component(font: &mut Font, data: &GlyphData, p: &Params, t: &Targets, s
     if c.info.locked {
         return Err(p.bad(format!("component {shape} is locked: unlock it to move it")));
     }
-    if t.side == LayerSide::Foreground && glyphcraft_components::align::component_alignment(font, data, r.layer, shape).is_some() {
+    if t.side == LayerSide::Foreground && glyphcraft_components::align::component_alignment(font, data, r.glyph, r.layer, shape).is_some() {
         return Err(p.bad(format!("component {shape} is placed by automatic alignment: turn alignment off for it to move it")));
     }
     let pinned = font.glyph(&c.glyph).and_then(|g| c.pinned_layer(g));

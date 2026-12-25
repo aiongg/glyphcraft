@@ -49,7 +49,7 @@ use glyphcraft_features::assemble::MORX_PREFIX;
 use glyphcraft_fontinfo::glyphset::{Entry, FlagKey, GlyphFacts, GlyphList, GlyphPattern, KernSide, MetricsSide, ReencodeList, RenameList};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::param_names::FIXED_PITCH;
-use glyphcraft_model::{Features, Font, Glyph, Layer, NodeKind, PaletteEntry, Params, Resolved, ResolvedGlyph, Shape, Target, param_flag};
+use glyphcraft_model::{Family, Features, Font, Glyph, Layer, NodeKind, PaletteEntry, Params, Resolved, ResolvedGlyph, Shape, Target, param_flag};
 
 use crate::CompileError;
 use crate::info::{float, int};
@@ -319,8 +319,8 @@ pub(crate) fn fixed_pitch(font: Option<&Font>, resolved: &mut Resolved, warnings
         return;
     }
     let number = font.and_then(|f| {
-        let index = f.numbers.iter().position(|n| n.name == MONOSPACE_NUMBER)?;
-        f.master(&resolved.master).ok()?.number_values.get(index).copied()
+        let number = f.numbers.iter().find(|n| n.name == MONOSPACE_NUMBER)?;
+        f.master(&resolved.master).ok()?.number_values.on(number.id).copied()
     });
     let space = || resolved.glyphs.iter().find(|g| g.name == "space").map(|g| g.width);
     let Some(width) = number.filter(|w| *w > 0.0).or_else(space) else {
@@ -510,6 +510,15 @@ pub(crate) fn renamed_source(font: &Font, params: &Params, data: Option<&GlyphDa
     // A variation sequence, like a code point, stays with the name.
     if out.info.variation_sequences != font.info.variation_sequences {
         std::sync::Arc::make_mut(&mut out.info).variation_sequences = font.info.variation_sequences.clone();
+    }
+    // So do the rules of a designspace: an instance swaps its glyphs before their names are. An old name that no glyph has
+    // now would take its substitutions along, so there the rules have the new one.
+    let rules = |f: &Font| f.extra.get(Family::Designspace, "document").cloned();
+    if let Some(document) = rules(font).filter(|document| rules(&out).as_ref() != Some(document)) {
+        std::sync::Arc::make_mut(&mut out.extra).insert(Family::Designspace, "document", document);
+        let gone: HashMap<&str, &str> =
+            pairs.iter().filter(|(old, _)| out.glyph(old).is_none()).map(|(old, new)| (old.as_str(), new.as_str())).collect();
+        glyphcraft_model::rename_in_designspace(&mut out, &gone);
     }
     let by_data = data.filter(|_| !glyphcraft_model::is_ufo_family(font.source.format));
     for (old, new) in moved {

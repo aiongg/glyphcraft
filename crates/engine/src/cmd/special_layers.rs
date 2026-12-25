@@ -11,17 +11,16 @@
 
 use std::collections::HashSet;
 
-use glyphcraft_hinting::Renumbered;
 use glyphcraft_interp::instance::{interpolate_drawn, interpolate_layer, is_drawn, source_weights};
 use glyphcraft_interp::labels::{layer_title, special_label};
+use glyphcraft_interp::marks::put_back;
 use glyphcraft_interp::sources::set_inactive;
 use glyphcraft_interp::{Designspace, GlyphSources, InterpOptions, Location, ModelKind, RangeSet, Source};
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{AxisRule, Font, Glyph, Layer, LayerAttrs, LayerSide, Shape};
+use glyphcraft_model::{AxisRule, Font, Glyph, Layer, LayerAttrs, Shape};
 use serde_json::{Map, Value, json};
 
 use super::common::{LOCKED, Outcome, grid, in_range, layer_ids, scope, skip_locked};
-use super::shared::renumber_hints;
 use super::*;
 use crate::EngineError;
 use crate::carried_on::{self, LEAST_PART};
@@ -494,6 +493,7 @@ fn add_intermediate(s: &mut Session, value: &Value) -> Result<Value> {
     layer.shapes = new.shapes;
     layer.anchors = new.anchors;
     let weights = source_weights(font, &sources, &location, &interp_options(font)).unwrap_or_default();
+    put_back(&mut layer, &with_a_part(g, &weights));
     Copies::new(font, font, &*s.glyph_data()?).place(&glyph, with_a_part(g, &weights), &mut layer);
     layer.info.vert_width = new.info.vert_width;
     layer.info.vert_origin = new.info.vert_origin;
@@ -727,7 +727,7 @@ pub fn keeps_its_parts(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Lay
 }
 
 /// The layers of `glyph` that have a part in an interpolation, by the weight of each layer id.
-fn with_a_part<'g>(glyph: &'g Glyph, weights: &[(String, f64)]) -> Vec<&'g Layer> {
+pub(super) fn with_a_part<'g>(glyph: &'g Glyph, weights: &[(String, f64)]) -> Vec<&'g Layer> {
     glyph.layers.iter().filter(|l| weights.iter().any(|(id, part)| *id == l.id && part.abs() > LEAST_PART)).collect()
 }
 
@@ -765,6 +765,7 @@ fn reinterpolated(
     out.anchors = new.anchors;
     let near = carried_on::nearest(&weights).and_then(|id| glyph.layers.iter().find(|l| l.id == id));
     let share = near.map_or(1.0, |near| carried_on::settle(near, &mut out, grid(font), f64::from(font.units_per_em)));
+    put_back(&mut out, &with_a_part(glyph, &weights));
     copies.place(&glyph.name, with_a_part(glyph, &weights), &mut out);
     out.info.vert_width = new.info.vert_width;
     out.info.vert_origin = new.info.vert_origin;
@@ -868,40 +869,17 @@ fn set_shape_order(s: &mut Session, value: &Value) -> Result<Value> {
 
 /// Puts the target layer's shapes in `order`, a permutation of their indices, as one undo step named `label`.
 fn reorder_shapes(s: &mut Session, p: &Params, t: &Targets, label: &str, order: &[usize]) -> Result<()> {
-    let done = s.edit(label, |font| {
-        let mut done = Renumbered::default();
+    s.edit(label, |font| {
         t.edit_layer(font, |layer| {
-            let hinted = match t.side {
-                LayerSide::Foreground => !layer.info.hints.is_empty(),
-                LayerSide::Background => layer.info.background.as_ref().is_some_and(|b| !b.hints.is_empty()),
-            };
-            let before = hinted.then(|| layer.clone());
             let shapes = layer.parts_mut(t.side).shapes;
             let mut slots: Vec<Option<Shape>> = std::mem::take(shapes).into_iter().map(Some).collect();
             for &i in order {
                 let shape = slots.get_mut(i).and_then(Option::take).ok_or_else(|| p.bad(format!("shape {i} does not resolve")))?;
                 shapes.push(shape);
             }
-            // Hints follow their shapes to the new places: corner components by shape index,
-            // PostScript hints and TrueType instructions by path index.
-            if let Some(before) = before {
-                let mut new_of: Vec<usize> = (0..order.len()).collect();
-                for (new, &old) in order.iter().enumerate() {
-                    if let Some(slot) = new_of.get_mut(old) {
-                        *slot = new;
-                    }
-                }
-                // A reference past the old shapes pointed at nothing before and is left as it is.
-                let remap = |i: usize| Some(new_of.get(i).copied().unwrap_or(i));
-                renumber_hints(&before, layer, t.side, &t.glyph, &remap, &mut done.report);
-                done.insert(&t.glyph, &layer.id, t.side);
-            }
             Ok(())
-        })?;
-        Ok(done)
-    })?;
-    s.hints_renumbered(done);
-    Ok(())
+        })
+    })
 }
 
 fn swap_shapes(s: &mut Session, value: &Value) -> Result<Value> {

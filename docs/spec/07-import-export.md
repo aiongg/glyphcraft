@@ -322,6 +322,12 @@ Other rules:
 
 Pick a `.fea` file (AFDKO feature syntax); its features are added to Font Info › Features.
 
+What the font has word for word is left out. Where the font has a feature with other code, the window
+asks whether the file's takes its place, stays out or stands beside it (`onSameTag`); a block in shared
+code or in an included file can't be replaced. `file.exportFeatures` with `fea` writes the code of
+included files into the file, so it stands on its own; with `includes: "keep"` it says which files the
+written one needs.
+
 GlyphCraft also writes a master's kerning as feature code (`file.exportFeatures` with `fea-kern`)
 and reads such code back into pairs and groups (`metrics.importKerning`): horizontal pairs in
 `kern`, vertical pairs in `vkrn` with `@MMK_T_` (bottom group of the upper glyph) and `@MMK_B_`

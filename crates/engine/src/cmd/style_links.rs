@@ -22,7 +22,7 @@
 //! the static styles of the linked style's own family that have the name, else for those of other families,
 //! else for those that have it but for letter case.
 //!
-//! A copy of a linked style is a style of its own ([`unlink_copy`]).
+//! A copy of a linked style is a style of its own ([`unlink_copy`], [`own_families`]).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -99,6 +99,33 @@ pub(super) fn unlink_copy(copy: &mut Instance) {
     copy.link_style = None;
     clear_family(copy);
     copy.is_bold &= is_called_bold(&name_of(copy));
+}
+
+/// Gives each new copy at `copies` a style-linked family of its own where the font or its master states the one that the
+/// original's Link Style or name gives. `before` has the originals in the places of the copies.
+pub(super) fn own_families(before: &Font, font: &mut Font, copies: &[usize]) {
+    let (old, mut read) = (names_only(before), names_only(font));
+    for &i in copies {
+        let (Some(original), Some(copy)) = (old.instances.get(i), font.instances.get(i)) else { continue };
+        let (Some(was), Some(now)) = (style_family(&old, i), style_family(&read, i)) else { continue };
+        if now.linked == now.by_name || now.linked != family_by_link(original, &was) || is_unnamed(&now.family) {
+            continue;
+        }
+        let (mut by_field, mut by_param) = (copy.clone(), copy.clone());
+        by_field.properties.set(FAMILY_FIELD, &now.by_name, true);
+        by_param.params.set(FAMILY_PARAM, PlistValue::String(Str::new(&now.by_name)));
+        for new in [by_field, by_param] {
+            if let Some(place) = Arc::make_mut(&mut read.instances).get_mut(i) {
+                (place.properties, place.params) = (new.properties.clone(), new.params.clone());
+            }
+            if style_family(&read, i).is_some_and(|f| f.linked == now.by_name)
+                && let Some(copy) = Arc::make_mut(&mut font.instances).get_mut(i)
+            {
+                *copy = new;
+                break;
+            }
+        }
+    }
 }
 
 /// Takes the stated style-linked family out; its texts for single languages stay.
@@ -280,22 +307,32 @@ impl StyleLinks {
     /// could not stay in its family.
     #[must_use]
     pub(super) fn follow(&self, font: &mut Font, said: &[usize]) -> Vec<String> {
-        self.follow_merge(font, said, None)
+        // Without the names that do not follow.
+        let mut before = self.before.clone();
+        glyphcraft_io_glyphs::follow_names(&mut before, font);
+        self.follow_from(&before, font, said, None)
     }
 
-    /// [`Self::follow`] after a merge. `all_of` is the other font when everything of it was taken: where the
-    /// styles have the families they have there, each stays as it came.
+    /// [`Self::follow`] after a merge with `other`. With `everything`, all of it was taken: where the
+    /// styles have the families they have there, each stays as it came. Names stay in the places they came in: a document whose
+    /// format version has one place for them can have two until it is saved ([`glyphcraft_io_glyphs::join_names`]).
     ///
     /// The stated names that are made from a style name or the family name go with a new one ([`made_names::follow`]), but
     /// not where everything of the other font was taken.
     #[must_use]
-    pub(super) fn follow_merge(&self, font: &mut Font, said: &[usize], all_of: Option<&Font>) -> Vec<String> {
+    pub(super) fn follow_merge(&self, font: &mut Font, other: &Font, everything: bool) -> Vec<String> {
+        let mut before = self.before.clone();
+        glyphcraft_io_glyphs::leave_other_fields(&mut before, font, other);
+        self.follow_from(&before, font, &[], everything.then_some(other))
+    }
+
+    fn follow_from(&self, before: &Font, font: &mut Font, said: &[usize], all_of: Option<&Font>) -> Vec<String> {
         if all_of.is_none() {
-            follow_style_names(&self.before, font);
+            follow_style_names(before, font);
         }
         let mut warnings = self.link(font, said, all_of);
         if all_of.is_none() {
-            warnings.extend(made_names::follow(&self.before, font));
+            warnings.extend(made_names::follow(before, font));
         }
         warnings
     }

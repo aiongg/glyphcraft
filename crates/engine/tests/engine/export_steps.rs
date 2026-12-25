@@ -1197,3 +1197,135 @@ fn a_bad_scale_between_the_masters_is_reported() {
         assert_eq!(warned(&out, "Scale to UPM parameter was not used"), 1, "{command}: {out}");
     }
 }
+
+/// The audit's binary checks, a document's proof and Text Preview read the font the export writes: Filter and Scale to
+/// UPM run, at a master and between the masters.
+#[test]
+fn what_checks_or_shows_an_export_reads_the_font_it_writes() {
+    use glyphcraft_engine::cmd::audit_services::EngineServices;
+    use glyphcraft_engine::compile::{Flavour, Options};
+    use glyphcraft_engine::preview_font::drawn_font;
+    use glyphcraft_engine::preview_shapers::PreviewPlace;
+    let steps = || vec![("Filter", text("Transformations;OffsetX:30")), ("Scale to UPM", text("2000"))];
+    for at in [400.0, 700.0] {
+        let mut s = between_masters(vec![("One", at, steps())]);
+        let exported = shown(&built_by(&mut s, "file.exportStatic"));
+        assert_eq!((exported.upm, exported.b.1), (2000, false), "at {at}");
+
+        let (audited, notes) = EngineServices::default().compile_all(s.font().unwrap(), &Options::default(), &[Flavour::TrueType, Flavour::Cff]);
+        let of = |format: &str| &audited.iter().find(|c| c.format == format && !c.variable).unwrap_or_else(|| panic!("{format}: {notes:?}")).bytes;
+        assert_eq!(shown(of("ttf")), exported, "the audit at {at}");
+        assert_eq!(units_per_em(of("otf")), 2000, "the audit's CFF font at {at}");
+
+        let drawn = drawn_font(&mut s, &PreviewPlace::Instance(0)).unwrap().unwrap();
+        assert_eq!(shown(&drawn.bytes), exported, "Text Preview at {at}");
+
+        let head = run(&mut s, "tables.tree", json!({"document": true, "instance": "One", "table": "head", "search": "unitsPerEm"}));
+        assert!(head.to_string().contains("2000"), "the proof's font at {at}: {head}");
+    }
+
+    let s = variable_session(vec![("VF", vec![("Scale to UPM", text("2000"))])]);
+    let (audited, notes) = EngineServices::default().compile_all(s.font().unwrap(), &Options::default(), &[Flavour::TrueType]);
+    let variable = audited.iter().find(|c| c.variable).unwrap_or_else(|| panic!("{notes:?}"));
+    assert_eq!(units_per_em(&variable.bytes), 2000, "the audit's variable font");
+}
+
+/// Text Preview lays text out in the document's units, and a font of other units per em is drawn at the same size.
+#[test]
+fn a_text_preview_of_a_scaled_instance_keeps_its_size() {
+    let picture = |params: Vec<(&str, PValue)>| {
+        let mut s = between_masters(vec![("Black", 700.0, params)]);
+        let out = run(&mut s, "textPreview.render", json!({"text": "HBS", "instance": "Black", "format": "svg"}));
+        assert_eq!(out["compiled"], true, "{out}");
+        (out["svg"].clone(), out["width"].clone())
+    };
+    let plain = picture(vec![]);
+    assert_eq!(picture(vec![("Scale to UPM", text("2000"))]), plain);
+    assert_ne!(picture(vec![("Filter", text("Transformations;OffsetX:30"))]).0, plain.0, "a filter shows");
+}
+
+/// A document's proof made on another thread runs the session's filter modules.
+#[test]
+fn a_proof_on_another_thread_runs_the_filter_modules_of_the_session() {
+    use glyphcraft_engine::cmd::proof::document_proof;
+    let params = json!({"document": true, "layout": "outline", "glyphs": ["A"]});
+    let data = |r: &Value| r["proofs"][0]["dataBase64"].as_str().unwrap().to_string();
+    let plain = data(&run(&mut font_with_square(), "font.proof", params.clone()));
+
+    let mut s = font_with_square();
+    add_param(&mut s, false, "Filter", text("Square"));
+    let proof = document_proof(&mut s, params.clone()).unwrap();
+    let (made, _) = std::thread::spawn(move || proof.run()).join().unwrap();
+    let made = data(&made.unwrap());
+    assert!(made != plain, "the module ran");
+    assert!(made == data(&run(&mut s, "font.proof", params.clone())), "as in the session");
+
+    // A module turned off since is seen without an edit.
+    s.extensions_mut().registry.set_enabled("Square", false).unwrap();
+    let e = s.execute("font.proof", &params).unwrap_err().to_string();
+    assert!(e.contains("turned off"), "{e}");
+}
+
+/// A master whose layer carries a range exports the drawing of its `[]` layer, which is the normal one.
+#[test]
+fn a_master_with_a_range_exports_its_normal_drawing() {
+    use glyphcraft_engine::model::{AxisRule, PerAxis};
+    let mut s = between_masters(vec![]);
+    s.edit("a [] layer", |font| {
+        let mut h = font.glyph_mut("H")?;
+        let mut normal = h.layers[0].clone();
+        normal.id = "thinNormal".into();
+        normal.shapes = vec![Shape::Path(Contour::rect(0.0, 0.0, 300.0, 700.0))];
+        normal.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: None, max: None }]);
+        h.layers[0].info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }]);
+        h.layers.push(normal);
+        Ok(())
+    })
+    .unwrap();
+    let h = probe(&built_by(&mut s, "file.exportStatic"), 'H');
+    assert_eq!((h.x_min, h.x_max), (0.0, 300.0));
+}
+
+/// A Filter draws a glyph made only of a smart component, which keeps the anchors the component
+/// gives it: the marks attach as without the filter, at a master, between the masters and in every
+/// master of a variable font.
+#[test]
+fn a_filter_keeps_the_anchors_a_smart_component_gives() {
+    use glyphcraft_engine::model::{Glyph, Layer};
+    // The `GPOS` table of the one export, with the anchors of the smart glyph placed by `top`.
+    let gpos = |at: Option<f64>, filter: bool, top: fn(f64) -> f64| -> Vec<u8> {
+        let params = if filter { vec![("Filter", text("Transformations;OffsetX:30;include:none"))] } else { vec![] };
+        let mut s = between_masters(vec![("One", at.unwrap_or(100.0), params)]);
+        s.edit("anchors", |font| {
+            for l in &mut font.glyph_mut("_part.bar")?.layers {
+                let right = l.shapes.iter().find_map(|s| if let Shape::Path(p) = s { p.nodes.iter().map(|n| n.x).reduce(f64::max) } else { None });
+                l.anchors.push(Anchor::new("top", top(right.unwrap()), 700.0));
+            }
+            let mut mark = Glyph::new("acutecomb");
+            mark.unicodes = vec![0x301];
+            for (id, x1) in [("thin", 60.0), ("black", 120.0)] {
+                let mut l = Layer::new(id, 0.0);
+                l.id = id.into();
+                l.shapes = vec![Shape::Path(Contour::rect(0.0, 750.0, x1, 850.0))];
+                l.anchors.push(Anchor::new("_top", x1 / 2.0, 700.0));
+                mark.layers.push(l);
+            }
+            font.glyphs.push(mark);
+            if at.is_none() {
+                Arc::make_mut(&mut font.instances)[0].kind = Some("variable".into());
+            }
+            Ok(())
+        })
+        .unwrap();
+        let bytes = if at.is_some() { built_by(&mut s, "file.exportStatic") } else { export_variable(&mut s).0.remove(0).1 };
+        let font = skrifa::FontRef::new(&bytes).unwrap();
+        let table = |tag| font.table_data(skrifa::Tag::new(tag)).map(|d| d.as_bytes().to_vec()).unwrap_or_default();
+        // A variable font holds what the second master adds in `GDEF`.
+        [table(b"GPOS"), table(b"GDEF")].concat()
+    };
+    for at in [Some(100.0), Some(700.0), Some(400.0), None] {
+        let plain = gpos(at, false, |right| right / 2.0);
+        assert!(plain != gpos(at, false, |right| right / 3.0), "{at:?}: the anchors of the smart glyph reach the font");
+        assert!(plain == gpos(at, true, |right| right / 2.0), "{at:?}: the filter keeps them");
+    }
+}

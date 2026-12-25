@@ -101,7 +101,7 @@ fn read_stem(v: &Value) -> Option<StemDef> {
     let name = take_text(&mut d, "name")?;
     let horizontal = take_flag(&mut d, "horizontal");
     let filter = take_text(&mut d, "filter");
-    Some(StemDef { name, horizontal, filter, extra: into_extra(d) })
+    Some(StemDef { name, horizontal, filter, extra: into_extra(d), id: Default::default() })
 }
 
 fn write_stem(s: &StemDef) -> Option<Value> {
@@ -117,7 +117,7 @@ fn write_stem(s: &StemDef) -> Option<Value> {
 fn read_number(v: &Value) -> Option<NumberDef> {
     let mut d = v.as_dict()?.clone();
     let name = take_text(&mut d, "name")?;
-    Some(NumberDef { name, extra: into_extra(d) })
+    Some(NumberDef { name, extra: into_extra(d), id: Default::default() })
 }
 
 fn write_number(n: &NumberDef) -> Option<Value> {
@@ -210,7 +210,7 @@ pub(crate) fn push_guide_rest(e: &mut Vec<(Str, Value)>, g: &Guide, orientation:
 /// The guide's name with a UFO guideline's colour and identifier added as glyphsLib adds them
 /// (`builder/guidelines.py`, `to_glyphs_guidelines`): ` [<colour>]`, then ` [#<identifier>]`. An
 /// empty colour or identifier adds nothing.
-fn folded_name(g: &Guide) -> Option<String> {
+pub(crate) fn folded_name(g: &Guide) -> Option<String> {
     let color = g.color.as_deref().filter(|c| !c.is_empty());
     let identifier = g.identifier.as_deref().filter(|i| !i.is_empty());
     if color.is_none() && identifier.is_none() {

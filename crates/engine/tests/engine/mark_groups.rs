@@ -84,7 +84,7 @@ fn an_added_letter_gets_the_groups_of_its_base_but_none_where_the_mark_reaches_p
         ("n", "top", [250.0, 20.0], Some("n.left"), Some("n.right")),
         ("z", "top", [250.0, 250.0], Some("z.left"), Some("z.right")),
     ]);
-    // It is there, empty and in no group.
+    // It is there, but empty and in no group, so it is built like the others.
     run(&mut s, "glyph.newGlyph", json!({"name": "zcaron", "unicodes": [0x17E]}));
     check(
         &mut s,
@@ -97,7 +97,7 @@ fn an_added_letter_gets_the_groups_of_its_base_but_none_where_the_mark_reaches_p
             ("tcaron", Some("t.left"), None),
             ("rcaron", Some("r.left"), Some("r.right")),
             ("ncaron", None, Some("n.right")),
-            ("zcaron", None, None),
+            ("zcaron", Some("z.left"), Some("z.right")),
         ],
     );
 }
@@ -219,11 +219,20 @@ fn the_groups_above_and_below_go_where_the_mark_is_drawn_past_the_letter() {
 /// A letter that is there keeps its groups though its base has others, and one with an empty mark gets them all.
 #[test]
 fn a_letter_that_was_there_keeps_its_groups_and_an_empty_mark_takes_none_away() {
-    let (mut s, _) =
-        session(&[("z", "top", [250.0, 250.0], Some("z.left"), Some("z.right")), ("n", "top", [500.0; 2], Some("n.left"), Some("n.right"))]);
+    let (mut s, _) = session(&[
+        ("e", "top", [250.0, 250.0], Some("e.left"), Some("e.right")),
+        ("z", "top", [250.0, 250.0], Some("z.left"), Some("z.right")),
+        ("n", "top", [500.0; 2], Some("n.left"), Some("n.right")),
+    ]);
     run(&mut s, "glyph.newGlyph", json!({"name": "zcaron", "unicodes": [0x17E]}));
+    run(&mut s, "glyph.newGlyph", json!({"name": "ecaron", "unicodes": [0x11B]}));
     s.edit("own groups", |f| {
         f.glyph_mut("zcaron")?.kern_groups.left = Some("own".into());
+        // Built already, and in no group.
+        for layer in f.glyph_mut("ecaron")?.layers.iter_mut() {
+            layer.width = 500.0;
+            layer.shapes.push(Shape::Component(Component::new("e", 0.0, 0.0)));
+        }
         f.glyph_mut("n")?.kern_groups.top = Some("n.top".into());
         for mark in ["caroncomb", "caroncomb.alt"] {
             f.glyph_mut(mark)?.layers.iter_mut().for_each(|layer| layer.shapes.clear());
@@ -231,7 +240,7 @@ fn a_letter_that_was_there_keeps_its_groups_and_an_empty_mark_takes_none_away() 
         Ok(())
     })
     .unwrap();
-    check(&mut s, &[("zcaron", Some("own"), None), ("ncaron", Some("n.left"), Some("n.right"))]);
+    check(&mut s, &[("zcaron", Some("own"), None), ("ecaron", None, None), ("ncaron", Some("n.left"), Some("n.right"))]);
     assert_eq!(upright(&s, "ncaron")[1], "n.top");
 }
 

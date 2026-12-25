@@ -1034,6 +1034,50 @@ mod tests {
         assert!(top.y > 600.0 && top.y <= 661.0, "at most twice as far as its edges: {top:?}");
     }
 
+    /// An n: the notch between its stem and its arch is no counter, so the stem gains what the leg under the arch gains.
+    #[test]
+    fn a_stem_beside_an_arch_gains_as_much_as_the_other_leg() {
+        let o = ChangeWeight {
+            amount: 40.0,
+            level: 40.0,
+            em: 1000.0,
+            method: WeightMethod::Cjk,
+            bottom: 0.0,
+            top: 0.0,
+            serif_height: 0.0,
+            counters: CounterMode::Squish,
+            cleanup: false,
+            grid: 1.0,
+        };
+        let points = [
+            (50.0, 0.0),
+            (100.0, 0.0),
+            (100.0, 400.0),
+            (250.0, 400.0),
+            (250.0, 0.0),
+            (300.0, 0.0),
+            (300.0, 460.0),
+            (250.0, 500.0),
+            (150.0, 500.0),
+            (100.0, 455.0),
+            (100.0, 500.0),
+            (50.0, 500.0),
+        ];
+        let n = Contour::new(true, points.iter().map(|&(x, y)| crate::Node::new(Point::new(x, y), crate::NodeKind::Line)).collect());
+        let out = change_weight(std::slice::from_ref(&n), &o).unwrap();
+        let x = |i: usize| out.contours[0].nodes[i].point.x;
+        assert_eq!((x(1) - x(0), x(5) - x(4), out.share), (90.0, 90.0, 1.0));
+        assert_eq!((x(1), x(9), x(10)), (120.0, 120.0, 120.0), "the edge of the stem stays upright past the notch");
+
+        let mirrored = Contour::new(true, points.iter().rev().map(|&(x, y)| crate::Node::new(Point::new(-x, y), crate::NodeKind::Line)).collect());
+        let out = change_weight(&[mirrored], &o).unwrap();
+        let widths = |c: &Contour| {
+            let at_the_foot: Vec<f64> = c.nodes.iter().filter(|n| n.point.y < 0.0).map(|n| n.point.x).collect();
+            at_the_foot.chunks(2).map(|w| (w[1] - w[0]).abs()).collect::<Vec<_>>()
+        };
+        assert_eq!(widths(&out.contours[0]), [90.0, 90.0], "whichever way the arch leaves the stem");
+    }
+
     #[test]
     fn condense_keeps_stem_widths_and_scales_the_counter() {
         let o = CondenseExtend {

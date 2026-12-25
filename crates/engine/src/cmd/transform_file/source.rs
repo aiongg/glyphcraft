@@ -18,7 +18,9 @@ use glyphcraft_geom::{Affine, grid_step};
 use glyphcraft_hinting::ps::is_ps;
 use glyphcraft_model::drawing::{self, Change, NodeAt, NoteMut, PartAt};
 use glyphcraft_model::guide_follow::{Holder, Reference, reference};
-use glyphcraft_model::{Font, GlyphTable, Guide, Hint, HoiCurve, LayerSide, MAX_COORDINATE, RawShape, Shape, Transform, guide_data, hint_place};
+use glyphcraft_model::{
+    Font, GlyphReference, GlyphTable, Guide, Hint, HoiCurve, LayerSide, MAX_COORDINATE, RawShape, Shape, Transform, guide_data, hint_place,
+};
 use glyphcraft_tables::transform::{GlyphKey, GlyphTableEntry, TransformOptions, Widths, options_matrix, settings_by_glyph};
 use serde_json::json;
 
@@ -29,6 +31,8 @@ use crate::params::Params;
 use crate::{EngineError, Result, Session};
 
 const IDENTITY: [f64; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+/// Most places that keep an old glyph name one warning lists.
+const MAX_STILL_USED: usize = 10;
 
 /// What the transform did to a source.
 pub(super) struct Done {
@@ -449,7 +453,12 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
         }
     }
     if let Some(target) = o.units_per_em {
-        font = glyphcraft_fontinfo::scale::scale_font(&font, target).map_err(|e| p.bad(e.to_string()))?;
+        let (scaled, notes) = glyphcraft_fontinfo::scale::scale_font_reporting(&font, target).map_err(|e| p.bad(e.to_string()))?;
+        warnings.extend(notes);
+        if scaled.units_per_em != font.units_per_em {
+            warnings.extend(glyphcraft_fontinfo::scale::unscaled_texts(&scaled));
+        }
+        font = scaled;
     }
     let units_per_em = (before.units_per_em != font.units_per_em).then_some((before.units_per_em, font.units_per_em));
     // Counted among the glyphs that are written: a table drops the others below.
@@ -466,7 +475,9 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
         .filter(|g| rewritten.contains(&g.name) || before.glyph(&g.name).is_none_or(|old| old.layers != g.layers))
         .count();
     if let Some(entries) = table {
-        font = keep_listed(font, entries)?;
+        let (kept, still_used) = keep_listed(font, entries)?;
+        font = kept;
+        warnings.extend(still_used_warning(&still_used));
     }
     Ok(Done { font, matrix, units_per_em, hints_kept: !hints_removed, glyphs_changed, skipped, warnings })
 }
@@ -513,9 +524,9 @@ fn listed_names(entries: &[GlyphTableEntry]) -> BTreeSet<&str> {
     entries.iter().filter_map(|e| if let GlyphKey::Name(n) = &e.source { Some(n.as_str()) } else { None }).collect()
 }
 
-/// The font with only the glyphs the table lists, renamed as it says. A listed composite of a
+/// The font with only the glyphs the table lists, renamed as it says, and what still uses an old name. A listed composite of a
 /// glyph that goes is turned into outlines.
-fn keep_listed(font: Font, entries: &[GlyphTableEntry]) -> Result<Font> {
+fn keep_listed(font: Font, entries: &[GlyphTableEntry]) -> Result<(Font, Vec<GlyphReference>)> {
     let listed = listed_names(entries);
     let unlisted: Vec<String> = font.glyphs.iter().filter(|g| !listed.contains(g.name.as_str())).map(|g| g.name.clone()).collect();
     let settings = font.info.settings.clone();
@@ -534,6 +545,19 @@ fn keep_listed(font: Font, entries: &[GlyphTableEntry]) -> Result<Font> {
             _ => None,
         })
         .collect();
-    glyphcraft_model::rename_glyphs(&mut font, &renames)?;
-    Ok(font)
+    let report = glyphcraft_model::rename_glyphs(&mut font, &renames)?;
+    Ok((font, report.still_used))
+}
+
+/// The warning that names what keeps the old name of a renamed glyph; `None` when nothing does.
+fn still_used_warning(uses: &[GlyphReference]) -> Option<String> {
+    if uses.is_empty() {
+        return None;
+    }
+    let mut shown: Vec<String> = uses.iter().take(MAX_STILL_USED).map(|u| format!("{} ({})", u.name, u.place)).collect();
+    let more = uses.len().saturating_sub(MAX_STILL_USED);
+    if more > 0 {
+        shown.push(format!("{more} more"));
+    }
+    Some(format!("old glyph names still in use; change them by hand: {}", shown.join(", ")))
 }

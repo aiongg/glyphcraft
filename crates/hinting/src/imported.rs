@@ -60,7 +60,8 @@ fn whole(v: f64) -> i64 {
     (v + 0.5).floor() as i64
 }
 
-/// The fingerprint of the layer's outline (see the module notes).
+/// The fingerprint of the layer's outline (see the module notes). A super-smooth node counts where the
+/// outline passes it.
 pub fn outline_fingerprint(layer: &Layer) -> String {
     let mut h = Fnv(FNV_OFFSET);
     for shape in &layer.shapes {
@@ -68,7 +69,7 @@ pub fn outline_fingerprint(layer: &Layer) -> String {
             Shape::Path(p) => {
                 h.bytes(if p.closed { b"P" } else { b"p" });
                 h.int(i64::try_from(p.nodes.len()).unwrap_or(i64::MAX));
-                for n in &p.nodes {
+                for n in &p.resolved().nodes {
                     h.bytes(if n.on_curve() { b"1" } else { b"0" });
                     h.int(whole(n.x));
                     h.int(whole(n.y));
@@ -214,6 +215,7 @@ mod tests {
                     p.nodes.rotate_left(1);
                 }
                 _ => edited.shapes.push(Shape::Component(Component {
+                    id: Default::default(),
                     glyph: "a".into(),
                     transform: Transform::Matrix([1.0, 0.0, 0.0, 1.0, 10.0, 0.0]),
                     info: Default::default(),

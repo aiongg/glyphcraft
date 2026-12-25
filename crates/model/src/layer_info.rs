@@ -8,11 +8,11 @@
 
 use std::sync::LazyLock;
 
-use glyphcraft_plist::Value;
+use glyphcraft_plist::{Num, Value};
 use serde::{Deserialize, Serialize};
 
 use crate::rare::{Rare, RareDefault};
-use crate::{Anchor, ColorLabel, Extra, Family, Guide, MetricsKeys, PerAxis, Shape, Transform, UserData};
+use crate::{Anchor, ColorLabel, Extra, Family, Guide, MetricsKeys, PerAxis, Shape, ShapeId, Transform, UserData};
 
 /// A layer's data beyond its id, master, width, shapes and anchors.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -133,16 +133,43 @@ pub struct SmartPole {
 
 /// A hint, kept as the source stores it: node references by index path, interpreted later
 /// (M10). In the native file the value is property-list text in its family's syntax.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Hint {
+    /// Which one of the open document this is. It is in no file and no part of what two hints are compared by.
+    pub id: ShapeId,
     pub family: Family,
     pub value: Value,
 }
 
+impl PartialEq for Hint {
+    fn eq(&self, other: &Self) -> bool {
+        let Self { id: _, family, value } = self;
+        *family == other.family && *value == other.value
+    }
+}
+
 impl Hint {
+    /// Makes the hint say what `by` says. It stays the one it is.
+    pub fn say(&mut self, by: Hint) {
+        *self = Hint { id: self.id, ..by };
+    }
+
+    pub fn new(family: Family, value: Value) -> Self {
+        Self { id: ShapeId::default(), family, value }
+    }
+
     /// The hint's kind (`Stem`, `TTStem`, `Corner`…), when the stored value names one.
     pub fn kind(&self) -> Option<&str> {
         self.value.as_dict()?.get("type")?.as_str()
+    }
+
+    /// Whether it is a PostScript hint, by its type alone: a stem or a ghost, by its name in any case or by its number.
+    pub fn is_postscript(&self) -> bool {
+        match self.value.as_dict().and_then(|entries| entries.get("type")) {
+            Some(Value::String(name)) => ["Stem", "TopGhost", "BottomGhost"].iter().any(|one| name.as_str().eq_ignore_ascii_case(one)),
+            Some(Value::Number(number)) => matches!(number.value(), Num::Int(-1..=1)),
+            _ => false,
+        }
     }
 }
 
@@ -162,13 +189,16 @@ impl<'de> Deserialize<'de> for Hint {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let r = HintRepr::deserialize(d)?;
         let value = crate::extra::parse_value_text(r.family, &r.value).map_err(|e| <D::Error as serde::de::Error>::custom(format!("hint: {e}")))?;
-        Ok(Hint { family: r.family, value })
+        Ok(Hint::new(r.family, value))
     }
 }
 
 /// A note drawn in the editor: text, an arrow, a circle, a plus or a minus sign.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Annotation {
+    /// Which one of the open document this is. It is in no file and no part of what two notes are compared by.
+    #[serde(skip)]
+    pub id: ShapeId,
     /// `Text`, `Arrow`, `Circle`, `Plus` or `Minus`.
     pub kind: String,
     #[serde(default)]
@@ -187,13 +217,29 @@ pub struct Annotation {
     pub extra: Extra,
 }
 
+impl PartialEq for Annotation {
+    fn eq(&self, other: &Self) -> bool {
+        let Self { id: _, kind, x, y, angle, text, width, extra } = self;
+        *kind == other.kind
+            && *x == other.x
+            && *y == other.y
+            && *angle == other.angle
+            && *text == other.text
+            && *width == other.width
+            && *extra == other.extra
+    }
+}
+
 fn is_zero(v: &f64) -> bool {
     *v == 0.0
 }
 
 /// An image placed in a layer.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Image {
+    /// Which one of the open document this is. It is in no file and no part of what two images are compared by.
+    #[serde(skip)]
+    pub id: ShapeId,
     /// The image file, relative to the source (a UFO's `images/` folder holds it by name).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
@@ -211,6 +257,18 @@ pub struct Image {
     pub locked: bool,
     #[serde(default, skip_serializing_if = "Extra::is_empty")]
     pub extra: Extra,
+}
+
+impl PartialEq for Image {
+    fn eq(&self, other: &Self) -> bool {
+        let Self { id: _, path, transform, crop, alpha, locked, extra } = self;
+        *path == other.path
+            && *transform == other.transform
+            && *crop == other.crop
+            && *alpha == other.alpha
+            && *locked == other.locked
+            && *extra == other.extra
+    }
 }
 
 /// A layer's background: a drawing behind the outline, with the layer's shape types.
@@ -259,7 +317,7 @@ pub(crate) fn check_layer_info(info: &LayerInfo) -> Result<(), String> {
         return Err("a vertical metric is not a number or is out of range".into());
     }
     if info.color.is_some_and(|c| !c.is_valid()) {
-        return Err("a layer colour component is not a number from 0 to 1".into());
+        return Err("a layer color component is not a number from 0 to 1".into());
     }
     check_content(&info.guides, &info.hints, &info.annotations, info.image.as_ref())?;
     if let Some(b) = &info.background {

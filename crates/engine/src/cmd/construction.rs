@@ -9,7 +9,8 @@
 //! nothing is stored.
 //!
 //! A new glyph gets a layer for every master. An existing glyph keeps its other layers and data;
-//! the master layers built (all, or those `masters` names) are replaced. Rules marked `*` are
+//! the master layers built (all, or those `masters` names) are replaced. A new glyph, and an existing one with nothing drawn
+//! and no kerning group, joins the kerning groups of its parts (`crate::base_groups`). Rules marked `*` are
 //! decomposed as Decompose Components does it.
 
 use std::collections::HashSet;
@@ -24,6 +25,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::EngineError;
+use crate::base_groups::{MasterMetrics, blank, groups_of};
 use crate::params::{Params, kind};
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -33,7 +35,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Build Glyphs from Constructions…",
             ["Glyph", "Build"],
             None,
-            "{rules?: string, path?: path (one of the two: the rules as text, or a rules file of at most 4 MB), glyphs?: [names] (default: every rule's glyph), masters?: [ids] (master layers of existing glyphs to rebuild; default: every master), overwrite?: bool (default: the file's `# OverwriteExistingGlyphs:` line, else true), autoUnicodes?: bool (give glyphs whose rule names no code point the glyph database's one; default: the file's `# AutoUnicodes:` line, else true), markColor?: [r, g, b, a] | false (color label for built glyphs whose rule sets none; default: the file's `# MarkGlyphs:` line, else none), preview?: bool (default false: return what would be built and store nothing)} build glyphs from construction rules, one per line, in file order (a later rule sees the glyphs earlier rules built). A rule is `name = parts`: `+` places a part over the one before it, `&` starts the next base after the advance of the bases before (`&\\` kerns it against them), `@x,y` positions a part by numbers, percentages (`50%`), anchors (`top` matches the mark's `_top`), guides, metrics (`xHeight`), bounds keywords (`center`, `top`, `bottom`, `left`, `right`, `inner…`) or backtick formulas (`` `top+10` ``); `@G:pos` measures from the part `G`, `~` mirrors, six values give a matrix and a position. `| 00C1` sets code points, `! r, g, b, a` a color label, `^ width` or `^ left, right` the metrics (numbers or formulas over other glyphs: `A * 2`, `d'` for the opposite side), and `# text` the note. `*` before the name decomposes the result, `>` starts from the glyph's own drawing, `?` skips the rule when the glyph exists. `$name = value` declares a variable, `{name}` uses it. Components keep the positions the rules give them (automatic alignment off for them). Lines that are not rules and rules that cannot be built are listed in errors; locked glyphs, and existing glyphs when overwrite is off, are skipped → {built: [{glyph, line, created, layers: [{master, width, components: [{glyph, transform: [xx, xy, yx, yy, x, y]}], paths}], unicodes, note, missing: [names], warnings: [text]}], skipped: [{glyph, line, reason}], errors: [{line, text?, glyph?, message}], preview}",
+            "{rules?: string, path?: path (one of the two: the rules as text, or a rules file of at most 4 MB), glyphs?: [names] (default: every rule's glyph), masters?: [ids] (master layers of existing glyphs to rebuild; default: every master), overwrite?: bool (default: the file's `# OverwriteExistingGlyphs:` line, else true), autoUnicodes?: bool (give glyphs whose rule names no code point the glyph database's one; default: the file's `# AutoUnicodes:` line, else true), markColor?: [r, g, b, a] | false (color label for built glyphs whose rule sets none; default: the file's `# MarkGlyphs:` line, else none), preview?: bool (default false: return what would be built and store nothing)} build glyphs from construction rules, one per line, in file order (a later rule sees the glyphs earlier rules built). A new glyph joins the kerning groups of its parts. A rule is `name = parts`: `+` places a part over the one before it, `&` starts the next base after the advance of the bases before (`&\\` kerns it against them), `@x,y` positions a part by numbers, percentages (`50%`), anchors (`top` matches the mark's `_top`), guides, metrics (`xHeight`), bounds keywords (`center`, `top`, `bottom`, `left`, `right`, `inner…`) or backtick formulas (`` `top+10` ``); `@G:pos` measures from the part `G`, `~` mirrors, six values give a matrix and a position. `| 00C1` sets code points, `! r, g, b, a` a color label, `^ width` or `^ left, right` the metrics (numbers or formulas over other glyphs: `A * 2`, `d'` for the opposite side), and `# text` the note. `*` before the name decomposes the result, `>` starts from the glyph's own drawing, `?` skips the rule when the glyph exists. `$name = value` declares a variable, `{name}` uses it. Components keep the positions the rules give them (automatic alignment off for them). Lines that are not rules and rules that cannot be built are listed in errors; locked glyphs, and existing glyphs when overwrite is off, are skipped → {built: [{glyph, line, created, layers: [{master, width, components: [{glyph, transform: [xx, xy, yx, yy, x, y]}], paths}], unicodes, note, missing: [names], warnings: [text]}], skipped: [{glyph, line, reason}], errors: [{line, text?, glyph?, message}], preview}",
             has_doc,
             build_from_constructions
         )
@@ -120,6 +122,7 @@ fn master_list(p: &Params, font: &Font) -> Result<Vec<String>> {
 /// Runs every rule of the job on `font`, in order.
 fn run_rules(font: &mut Font, job: &Job<'_>) -> Result<Report> {
     let mut report = Report::default();
+    let mut metrics = MasterMetrics::new();
     for e in &job.file.errors {
         report.errors.push(json!({"line": e.line, "text": clip(&e.text), "message": e.message}));
     }
@@ -159,6 +162,10 @@ fn run_rules(font: &mut Font, job: &Job<'_>) -> Result<Report> {
             }
         };
         let mut glyph = construct_glyph(font, Some(&job.data), rule, &built, &job.apply);
+        if existing.as_ref().is_none_or(|g| blank(g)) {
+            // Before its components are decomposed.
+            glyph.kern_groups = groups_of(font, &job.data, &glyph, &mut metrics);
+        }
         if rule.decompose
             && let Err(message) = decompose_built(font, &mut glyph, &built)
         {
@@ -199,7 +206,7 @@ fn decompose_built(font: &Font, glyph: &mut Glyph, built: &Built) -> std::result
         let Some(layer) = glyph.layer_mut(&b.master) else { continue };
         let kept: Vec<Shape> = layer.shapes.iter().filter(|s| !matches!(s, Shape::Component(c) if font.glyph(&c.glyph).is_none())).cloned().collect();
         let before = layer.clone();
-        layer.shapes = super::decompose::decompose_where(font, &before, &kept, |_| true)?.0;
+        layer.shapes = super::decompose::decompose_where(font, &before, &kept, |_| true)?;
     }
     Ok(())
 }

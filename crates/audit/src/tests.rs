@@ -274,6 +274,25 @@ fn near_misses_are_not_reported() {
     assert!(run(&o(vec![rect(0.0, 10.0, 100.0, 400.0)]), "check.outlines.alignmentMiss").findings.is_empty());
 }
 
+/// A super-smooth node is checked where the outline passes it; only the grid is a matter of the drawn place.
+#[test]
+fn a_super_smooth_node_is_checked_where_the_outline_passes_it() {
+    // An `o` whose lowest node is drawn at `x`, far from the middle of its handles, at 196.5.
+    let drawn = |x: f64, marked: bool| {
+        let mut g = clean_o();
+        let Shape::Path(p) = &mut g.layers[0].shapes[0] else { panic!("a path") };
+        (p.nodes[0].x, p.nodes[1].x) = (x, 281.0);
+        p.nodes[0].set_super_smooth(marked);
+        g
+    };
+    let count = |g: &Glyph, id: &str| run(g, id).findings.len();
+    for (x, marked, breaks, off_grid) in [(250.0, false, 1, 0), (250.0, true, 0, 0), (250.5, true, 0, 1)] {
+        let g = drawn(x, marked);
+        assert_eq!(count(&g, "check.outlines.curvatureBreak"), breaks, "at {x}, marked: {marked}");
+        assert_eq!(count(&g, "check.outlines.nodesOffGrid"), off_grid, "at {x}, marked: {marked}");
+    }
+}
+
 #[test]
 fn a_glyph_that_leans_by_its_script_may_have_slightly_slanted_lines() {
     let id = "check.outlines.almostOrthogonalLine";

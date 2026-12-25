@@ -24,8 +24,9 @@ mod tests;
 use std::cell::OnceCell;
 use std::collections::HashSet;
 use std::fmt;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
+use glyphcraft_components::AnchorCache;
 use glyphcraft_glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, GlyphProps, Layer, PropsCache, glyph_props, keeps_alternates, side_group};
 
@@ -134,6 +135,8 @@ pub struct Env<'a> {
     invalid_keys: Option<&'a HashSet<String>>,
     incompatible: Option<&'a HashSet<String>>,
     anchors: Option<&'a ShownAnchors>,
+    /// The anchors and categories that automatic alignment was asked about.
+    aligning: Mutex<AnchorCache>,
 }
 
 /// The anchors of the shown master's glyphs, by glyph name: `(name, x, y)`.
@@ -196,7 +199,13 @@ impl<'a> Env<'a> {
             invalid_keys: None,
             incompatible: None,
             anchors: None,
+            aligning: Mutex::new(AnchorCache::new(data)),
         })
+    }
+
+    /// Runs `ask`, a question about automatic alignment, on the anchors kept for the font.
+    pub(crate) fn aligning<R>(&self, ask: impl FnOnce(&mut AnchorCache) -> R) -> R {
+        ask(&mut self.aligning.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
     /// Gives `name in class(X)` these members of each class instead of the font's feature

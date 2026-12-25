@@ -8,11 +8,11 @@ use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
 pub const SUBCOMMAND: Subcommand =
-    Subcommand { name: "commands", summary: "Print the command catalogue as JSON", usage: USAGE, options: OPTIONS, actions: &[], run: commands };
+    Subcommand { name: "commands", summary: "Print the command catalog as JSON", usage: USAGE, options: OPTIONS, actions: &[], run: commands };
 
 const USAGE: &str = "\
   glyphcraft-cli commands [PATTERN] [--kind engine|ui] [--area AREA] [--describe ID] [--cli [--json]]
-      Print the command catalogue as JSON (only commands whose id or label contains PATTERN).
+      Print the command catalog as JSON (only commands whose id or label contains PATTERN).
       --kind keeps the engine commands or the window's shell commands (ui); --area keeps one parity
       area (`features`, `compile`, …). --describe ID prints one command in full: its parameter
       documentation, its inventory row's summary and an example call.
@@ -26,7 +26,7 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::value("area", "AREA", "", "only the commands of one parity area"),
     OptSpec::value("describe", "ID", "", "print one command in full: parameters, summary and an example call"),
     OptSpec::switch("cli", false, "list the subcommands and the engine command each one runs"),
-    OptSpec::switch("json", false, "with --cli, print JSON instead of text (the catalogue is always JSON)"),
+    OptSpec::switch("json", false, "with --cli, print JSON instead of text (the catalog is always JSON)"),
 ];
 
 /// The engine command behind each subcommand and action that runs one: the `command` field of

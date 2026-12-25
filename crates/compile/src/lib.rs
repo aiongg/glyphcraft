@@ -921,6 +921,14 @@ pub(crate) fn layout_tables(
     variable: Option<&layout::VariableLayout<'_>>,
     warnings: &mut Vec<String>,
 ) -> Result<layout::LayoutTables, CompileError> {
+    // Said even without layout tables: a `kern` table can still carry the other kerning.
+    if let Some(font) = font {
+        let masters: Vec<&str> = match variable {
+            Some(v) => v.layout.masters().iter().map(|m| m.id.as_str()).collect(),
+            None => vec![resolved.master.as_str()],
+        };
+        kern::warn_contextual(font, &masters, warnings);
+    }
     if options.skip_features {
         return Ok(layout::LayoutTables::default());
     }

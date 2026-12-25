@@ -579,7 +579,10 @@ pub struct LayerReport {
 pub(crate) struct LayerInput<'a> {
     pub ctx: &'a AuditContext<'a>,
     pub glyph: &'a Glyph,
+    /// The layer as the outline has it ([`Layer::resolved`]), and as it is drawn: a super-smooth node
+    /// can stand elsewhere there. Shapes and nodes have the same indices in both.
     pub layer: &'a Layer,
+    pub drawn: &'a Layer,
     pub master: Option<&'a Master>,
     pub contours: Vec<contour::Contour<'a>>,
 }
@@ -620,7 +623,9 @@ pub fn audit_layer(ctx: &AuditContext<'_>, glyph: &Glyph, layer: &Layer, checks:
         report.skipped = checks.iter().map(|c| Skipped { check: c.id, reason: reason.clone() }).collect();
         return report;
     }
-    let input = LayerInput { ctx, glyph, layer, master: ctx.font.master(&layer.master).ok(), contours: contour::contours(layer) };
+    let resolved = layer.resolved();
+    let master = ctx.font.master(&layer.master).ok();
+    let input = LayerInput { ctx, glyph, layer: &resolved, drawn: layer, master, contours: contour::contours(&resolved) };
     for &spec in checks {
         if spec.skip_variable && ctx.variable {
             report.skipped.push(Skipped { check: spec.id, reason: "the source has more than one master".into() });

@@ -7,7 +7,7 @@ use glyphcraft_components::align::{AlignMode, Standing, aligned_components_with,
 use glyphcraft_components::default_anchors::EMPTY_MARK;
 use glyphcraft_geom::{Affine, BezPath, CubicBez, ParamCurve, PathEl, Point, QuadBez};
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::shown_metrics::{SHOULDER_HEIGHT, shown_metrics};
+use glyphcraft_model::shown_metrics::{SHOULDER_HEIGHT, glyph_slant, shown_metrics};
 use glyphcraft_model::{Anchor, Annotation, Component, Font, Glyph, Guide, Layer, LayerSide, Node, Path, Shape, metric};
 
 use crate::geometry::{bounds, usable, winding};
@@ -66,6 +66,8 @@ pub struct Scene<'a> {
     pub hidden_global_guides: Vec<usize>,
     /// Horizontal metric lines (baseline, x-height, cap height, ascender, descender), in font units.
     pub metric_lines: Vec<f64>,
+    /// How far sideways the layer's master leans the glyph for one unit up; 0 for an upright one.
+    pub slant: f64,
     /// The glyph is open where a copy of it stands in another glyph ([`Scene::placed_by`]): the metric lines, the zones and
     /// the global guides one sees are at their places in that one.
     pub placed: bool,
@@ -133,6 +135,7 @@ impl<'a> Scene<'a> {
             global_guides: &[],
             hidden_global_guides: Vec::new(),
             metric_lines: Vec::new(),
+            slant: 0.0,
             placed: false,
             locked: false,
             focus: None,
@@ -205,6 +208,7 @@ impl<'a> Scene<'a> {
         }
         if let Ok(master) = font.master(&layer.master) {
             scene.global_guides = &master.guides;
+            scene.slant = glyph_slant(font, master, Some(g), data);
             // The lines the canvas draws for this glyph, per-script parameters applied.
             let shown = shown_metrics(font, master, g, data);
             let snapped = [metric::DESCENDER, metric::X_HEIGHT, SHOULDER_HEIGHT, metric::CAP_HEIGHT, metric::ASCENDER];
@@ -215,7 +219,7 @@ impl<'a> Scene<'a> {
         let mut components = Vec::new();
         // Alignment reads the foreground layer; background components are not aligned.
         let modes: HashMap<usize, AlignMode> =
-            if side == LayerSide::Foreground { aligned_components_with(font, data, layer).into_iter().collect() } else { HashMap::new() };
+            if side == LayerSide::Foreground { aligned_components_with(font, data, &g.name, layer).into_iter().collect() } else { HashMap::new() };
         for (i, shape) in scene.layer.shapes.iter().enumerate() {
             let Shape::Component(c) = shape else { continue };
             let outline = font.component_outline(c, &layer.master).ok().filter(|o| !o.elements().is_empty());
@@ -378,7 +382,7 @@ impl<'a> Scene<'a> {
         }
     }
 
-    /// The background's on-curve points (of paths and components) and anchors, or with
+    /// The background's on-curve points (of paths, where the outline has them, and components) and anchors, or with
     /// `on_curve` false its off-curve points: snap targets while the background shows.
     pub fn background_points(&self, on_curve: bool) -> impl Iterator<Item = Point> + '_ {
         let background = self.layer.info.background.as_ref();
@@ -386,7 +390,10 @@ impl<'a> Scene<'a> {
             Shape::Path(p) => Some(p),
             _ => None,
         });
-        let nodes = paths.flat_map(|p| p.nodes.iter()).filter(move |n| n.on_curve() == on_curve).map(Node::point);
+        let nodes = paths.flat_map(move |p| {
+            let wanted = p.nodes.iter().enumerate().filter(move |(_, n)| n.on_curve() == on_curve);
+            wanted.map(move |(i, n)| if n.is_super_smooth() { p.effective_place(i).unwrap_or(n.point()) } else { n.point() })
+        });
         let anchors = background.into_iter().filter(move |_| on_curve).flat_map(|b| &b.anchors).map(|a| Point::new(a.x, a.y));
         let components = if on_curve { &self.background_nodes } else { &self.background_handles };
         nodes.chain(anchors).chain(components.iter().copied())

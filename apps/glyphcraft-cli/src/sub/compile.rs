@@ -74,7 +74,7 @@ const USAGE: &str = "\
       variable_ttf or variable_otf for variable fonts. -o names the one file a single SOURCE
       builds, or an existing folder. A SOURCE is never replaced by what is built from it; when two
       SOURCEs give a file one name, the later one's is kept, with a warning. Overlapping contours and components are merged in static fonts unless --keep-overlaps is given.
-      CFF charstrings are subroutinised unless --no-subroutinize is given or the source
+      CFF charstrings are subroutinized unless --no-subroutinize is given or the source
       sets Disable Subroutines. --ttfautohint PATH names the trusted ttfautohint program: a source whose TTFAutohint
       binary path parameter names that same file is autohinted by it (default: none runs).
       --cbdt also writes CBDT and CBLC bitmap tables from the iColor layers.
@@ -115,7 +115,7 @@ const USAGE: &str = "\
       that also has contours and moves the contours into a new glyph; --no-auto-use-my-metrics
       sets USE_MY_METRICS on no component.
       --cff-round-tolerance F rounds a CFF coordinate only when that moves it by at most F (0 to
-      0.5, default 0.5). --optimize-cff 1 writes no subroutines, 0 also no specialised operators.
+      0.5, default 0.5). --optimize-cff 1 writes no subroutines, 0 also no specialized operators.
       --max-subrs N caps the subroutines of one index (0: the format's limit). --optimize-widths
       chooses defaultWidthX and nominalWidthX for the smallest widths. --glyphs NAME,... builds
       only these glyphs, with .notdef and the glyphs their components use; the feature code is

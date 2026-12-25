@@ -7,6 +7,7 @@
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
+use glyphcraft_engine::font_changes::ChangeKind;
 use glyphcraft_engine::model::plist::Value as PValue;
 use glyphcraft_engine::model::{Alignment, Axis, Component, Font, Glyph, GlyphTable, Image, Instance, Layer, Master, Param, Path, PerAxis, Shape};
 use glyphcraft_engine::undo_steps::StepChange;
@@ -42,6 +43,9 @@ fn every_glyph_management_edit_is_one_undo_step() {
         ("glyph.newGlyph", json!({"name": "A.alt"})),
         ("glyph.duplicateGlyph", json!({"glyphs": ["A", "b"]})),
         ("glyph.makeAlternate", json!({"glyphs": ["A", "b"]})),
+        ("glyph.makeLigature", json!({"letters": ["A", "b"]})),
+        // `A_b` is a ligature by its name alone, so it gets its rule where it is moved.
+        ("glyph.setLigatureFeature", json!({"glyph": "A_b", "feature": "liga"})),
         ("glyph.removeGlyph", json!({"glyphs": ["b", "c"]})),
         ("glyph.updateGlyphInfo", json!({"glyphs": ["c"]})),
         ("glyphInfo.addToFont", json!({"names": ["adieresis", "eth"]})),
@@ -68,6 +72,9 @@ fn every_glyph_management_edit_is_one_undo_step() {
     ];
     for (id, params) in cases {
         let mut s = fixture();
+        if id == "glyph.setLigatureFeature" {
+            run(&mut s, "glyph.newGlyph", json!({"name": "A_b"}));
+        }
         let before = s.doc().unwrap().font.clone();
         let steps = s.doc().unwrap().history.undo.len();
         run(&mut s, id, params.clone());
@@ -501,6 +508,98 @@ fn a_document_tells_what_happened_to_its_steps() {
     s.preview("anchor.add", &json!({"glyph": "c", "x": 0, "y": 0})).unwrap();
     s.cancel().unwrap();
     assert_eq!(told(&s), []);
+}
+
+/// A host that asked is told of every change of a font once, whichever way it came: by a command with all its steps, by an edit
+/// of its own, by undo over several steps, and of an interaction each preview from its beginning, then how it ended. The
+/// fonts of the changes follow on each other, and the renames lead from the first to the second.
+#[test]
+fn a_host_is_told_of_every_change_of_a_font_once() {
+    let mut s = Session::with_document();
+    run(&mut s, "glyph.newGlyph", json!({"name": "before"}));
+    assert!(s.take_font_changes().is_empty(), "nobody asked");
+    s.report_font_changes();
+    let doc = s.doc().unwrap().id;
+    let start = Arc::clone(&s.doc().unwrap().font);
+    let mut shown = Arc::clone(&start);
+    let mut told = |s: &mut Session| {
+        let changes = s.take_font_changes();
+        for change in &changes {
+            assert_eq!(change.document, doc);
+            if !matches!(change.kind, ChangeKind::Preview | ChangeKind::Commit | ChangeKind::Cancel) {
+                assert!(Arc::ptr_eq(&change.before, &shown), "{:?}", change.kind);
+            }
+            shown = Arc::clone(&change.after);
+        }
+        assert!(Arc::ptr_eq(&shown, &s.doc().unwrap().font));
+        let names = |c: &glyphcraft_engine::font_changes::FontChange| c.renames.iter().map(|r| format!("{} {}", r.from, r.to)).collect::<Vec<_>>();
+        changes.iter().map(|c| (c.kind, names(c), c.steps.len())).collect::<Vec<_>>()
+    };
+    let none = Vec::<String>::new;
+    let one = |from: &str, to: &str| vec![format!("{from} {to}")];
+
+    run(&mut s, "glyph.rename", json!({"glyph": "a", "newName": "a.x", "updateInfo": false}));
+    run(&mut s, "glyph.rename", json!({"glyph": "a.x", "newName": "a.y", "updateInfo": false}));
+    assert_eq!(told(&mut s), [(ChangeKind::Edit, one("a", "a.x"), 1), (ChangeKind::Edit, one("a.x", "a.y"), 1)]);
+    run(&mut s, "edit.undo", json!({"steps": 2}));
+    run(&mut s, "edit.redo", json!({}));
+    assert_eq!(told(&mut s), [(ChangeKind::Undo, one("a.y", "a"), 2), (ChangeKind::Redo, one("a", "a.x"), 1)]);
+
+    let add = |glyph: &str| json!({"command": "anchor.add", "params": {"glyph": glyph, "x": 0, "y": 0}});
+    let rename = json!({"command": "glyph.rename", "params": {"glyph": "f", "newName": "f.x", "updateInfo": false}});
+    run(&mut s, "command.batch", json!({"label": "renames first", "steps": [rename, add("b"), add("c")]}));
+    assert_eq!(told(&mut s), [(ChangeKind::Edit, one("f", "f.x"), 1)]);
+    run(&mut s, "command.batch", json!({"label": "two", "steps": [add("b"), add("c")]}));
+    s.execute("command.batch", &json!({"label": "fails", "steps": [add("d"), add("no such glyph")]})).unwrap_err();
+    run(&mut s, "edit.history", json!({}));
+    s.edit("by the host", |font| {
+        font.family_name = "Another".into();
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(told(&mut s), [(ChangeKind::Edit, none(), 1), (ChangeKind::Edit, none(), 1)]);
+
+    for (glyph, keeps) in [("d", true), ("e", false)] {
+        let began = Arc::clone(&s.doc().unwrap().font);
+        s.begin("drag").unwrap();
+        for x in [1, 2] {
+            s.preview("anchor.add", &json!({"glyph": glyph, "x": x, "y": 0})).unwrap();
+        }
+        if keeps {
+            s.commit().map(drop).unwrap()
+        } else {
+            s.cancel().unwrap()
+        }
+        let changes = s.take_font_changes();
+        let kinds: Vec<_> = changes.iter().map(|c| (c.kind, c.steps.len(), Arc::ptr_eq(&c.before, &began))).collect();
+        let end = if keeps { (ChangeKind::Commit, 1, true) } else { (ChangeKind::Cancel, 0, true) };
+        assert_eq!(kinds, [(ChangeKind::Preview, 0, true), end], "the last preview says it all");
+        assert!(changes.last().is_some_and(|c| Arc::ptr_eq(&c.after, &s.doc().unwrap().font)));
+    }
+}
+
+/// An entry of a list with another value is the same entry only after one edit, also when that is undone and redone.
+#[test]
+fn a_change_says_whether_one_edit_made_it() {
+    let add = |glyph: &str| json!({"command": "anchor.add", "params": {"glyph": glyph, "x": 0, "y": 0}});
+    for (command, params, one_edit) in [
+        ("anchor.add", json!({"glyph": "a", "x": 0, "y": 0}), true),
+        ("command.batch", json!({"label": "one", "steps": [add("a")]}), true),
+        ("command.batch", json!({"label": "two", "steps": [add("a"), add("b")]}), false),
+        ("file.revertToSaved", json!({}), false),
+    ] {
+        let mut s = Session::with_document();
+        // Two steps, so that the last undo does not end at the saved font: after Revert to Saved that would be no change.
+        run(&mut s, "anchor.add", json!({"glyph": "d", "x": 0, "y": 0}));
+        run(&mut s, "anchor.add", json!({"glyph": "c", "x": 0, "y": 0}));
+        s.report_font_changes();
+        run(&mut s, command, params);
+        run(&mut s, "edit.undo", json!({}));
+        run(&mut s, "edit.redo", json!({}));
+        run(&mut s, "edit.undo", json!({"steps": 2}));
+        let told: Vec<bool> = s.take_font_changes().iter().map(|change| change.one_edit).collect();
+        assert_eq!(told, [one_edit, one_edit, one_edit, false], "{command}");
+    }
 }
 
 /// A font with something for every switch: `e` in two masters with an intermediate and a backup layer, a path, an image and

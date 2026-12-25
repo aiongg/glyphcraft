@@ -1665,7 +1665,7 @@ pub const KNOWN_VALIDATOR_ISSUES: &[KnownIssue] = &[
     KnownIssue {
         id: "rasterizerNeedsGlyf",
         codes: &["E6059"],
-        reason: "the validator rasterises glyf outlines only; a font with CFF outlines has none",
+        reason: "the validator rasterizes glyf outlines only; a font with CFF outlines has none",
         when: When::Cff,
     },
     KnownIssue {
@@ -1696,7 +1696,7 @@ pub const KNOWN_VALIDATOR_ISSUES: &[KnownIssue] = &[
     KnownIssue {
         id: "lowestRecPpemCff",
         codes: &["W1305"],
-        reason: "in a font with CFF outlines the smallest readable size is left to the rasteriser",
+        reason: "in a font with CFF outlines the smallest readable size is left to the rasterizer",
         when: When::Cff,
     },
     KnownIssue {

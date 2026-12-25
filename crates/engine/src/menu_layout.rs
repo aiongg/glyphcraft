@@ -184,6 +184,7 @@ const GLYPH: &[Entry] = &[
     Row("glyph.newGlyph"),
     Row("glyph.addGlyphs"),
     Row("glyph.duplicateGlyph"),
+    Row("places.makeLigature"),
     Row("glyph.makeAlternate"),
     Row("glyph.removeGlyph"),
     Line,
@@ -195,6 +196,7 @@ const GLYPH: &[Entry] = &[
     Row("glyph.addComponentAllMasters"),
     Row("glyph.componentFromSelection"),
     Row("glyph.decomposeGlyph"),
+    Row("places.makeShape"),
     Row("places.addToOthers"),
     Row("places.replacePart"),
     Line,
@@ -314,6 +316,7 @@ const PATH: &[Entry] = &[
     Line,
     Row("path.nameContour"),
     Row("path.togglePowerNudge"),
+    Row("path.toggleMoveAlongSlant"),
 ];
 
 const FILTER: &[Entry] = &[

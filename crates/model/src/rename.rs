@@ -5,7 +5,8 @@
 //! by name: components (in layers and their backgrounds), metrics keys (of the glyph and of its
 //! layers), corner, cap, segment and brush components, kerning pairs, UFO groups, the `glyphOrder`
 //! parameter of the font and its instances, the links of global power guides, `MATH` variants, the
-//! CID map and the lists each master keeps of its UFO ([`crate::ufo_kept`]). Text the model does not
+//! CID map, the lists each master keeps of its UFO ([`crate::ufo_kept`]), what the font keeps of its
+//! designspace (`designspace_names`) and the glyph lists of ufo2ft's filters ([`FILTERS_KEY`]). Text the model does not
 //! parse into glyph names (feature code, kerning contexts, other custom parameters, other hints,
 //! display strings) is left alone; the report lists where an old name still occurs there.
 //!
@@ -24,12 +25,27 @@ use crate::cid::CID_MAP_KEY;
 use crate::fc_keys::AUDIT;
 use crate::fc_keys::POWER_LINE_LINKS;
 use crate::{
-    Font, GLYPH_ORDER_PARAM, Glyph, GlyphTable, Hint, KernTable, MetricsKeys, ModelError, Params, Shape, UserData, check_name, guide_data, side_group,
+    Font, GLYPH_ORDER_PARAM, Glyph, GlyphTable, Hint, KernTable, MAX_NAME_LEN, MetricsKeys, ModelError, Params, Shape, UserData, check_name,
+    guide_data, side_group,
 };
 
 /// The user data of a glyph or layer that holds its `MATH` size variants and assemblies: glyph names
 /// in lists, alone or first in an assembly's part.
 const MATH_VARIANTS_KEY: &str = "com.nagwa.MATHPlugin.variants";
+
+/// The user data of a font, a master or an instance that holds ufo2ft's filter list.
+pub const FILTERS_KEY: &str = "com.github.googlei18n.ufo2ft.filters";
+/// The lists of glyph names an entry of that list may limit its filter with.
+const FILTER_LISTS: [&str; 2] = ["include", "exclude"];
+
+/// Most bytes [`shown_name`] shows.
+const MAX_SHOWN_NAME: usize = MAX_NAME_LEN;
+
+/// `name` as a [`GlyphReference::place`] shows it, cut after [`MAX_SHOWN_NAME`] bytes. A file can give a rule, an instance, a
+/// layer or a parameter a name of any length, and the place is written once for every glyph it names.
+pub fn shown_name(name: &str) -> &str {
+    name.get(..name.floor_char_boundary(MAX_SHOWN_NAME)).unwrap_or_default()
+}
 
 /// One glyph renamed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -51,7 +67,8 @@ pub struct GlyphReference {
 pub struct RenameReport {
     /// The glyphs renamed, in the order asked for.
     pub renamed: Vec<Renamed>,
-    /// References rewritten to the new names.
+    /// References rewritten to the new names, and places that had a new name before a glyph did: these mean the renamed glyph
+    /// from now on, and the place says so.
     pub updated: Vec<GlyphReference>,
     /// Places that still use an old name: text the model keeps unparsed.
     pub still_used: Vec<GlyphReference>,
@@ -59,6 +76,16 @@ pub struct RenameReport {
 
 /// Old name → new name.
 type Names<'a> = HashMap<&'a str, &'a str>;
+
+/// The new names of `map` (old name → new name) that no glyph had, each with its old one.
+pub(crate) fn free_names<'a>(map: &Names<'a>) -> Names<'a> {
+    map.iter().map(|(old, new)| (*new, *old)).filter(|(new, _)| !map.contains_key(new)).collect()
+}
+
+/// The place of a reference to `new`, a name that no glyph had before this rename.
+pub(crate) fn named_before(place: &str, new: &str) -> String {
+    format!("{place}, which already named `{new}`")
+}
 
 /// Renames glyphs (`(old, new)` pairs) and every reference to them the model holds by name.
 /// Pairs whose names are equal are ignored. Fails, changing nothing, when an old name is not a
@@ -116,6 +143,8 @@ pub fn rename_glyphs(font: &mut Font, renames: &[(String, String)]) -> Result<Re
     update_glyph_order(font, &map, &mut report.updated);
     update_ignored_findings(font, &map, &mut report.updated);
     update_variation_sequences(font, &map, &mut report.updated);
+    crate::designspace_names::rename_glyphs(font, &map, &mut report.updated);
+    update_filters(font, &map, &mut report.updated);
     if font.bitmap_strikes.iter().any(|s| s.glyphs.iter().any(|g| map.contains_key(g.glyph.as_str()))) {
         crate::strike::rename_in_strikes(Arc::make_mut(&mut font.bitmap_strikes).as_mut_slice(), &map);
     }
@@ -314,7 +343,7 @@ fn update_glyph(g: &mut Glyph, map: &Names, out: &mut Vec<GlyphReference>) {
         update_variants(&mut g.info.user_data, map, &|| format!("math variants of `{name}`"), out);
     }
     for l in &mut g.layers {
-        let id = l.id.clone();
+        let id = shown_name(&l.id).to_string();
         update_shapes(&mut l.shapes, map, &|| format!("component in `{name}`, layer `{id}`"), out);
         if keys_refer(&l.info.metrics_keys, map) {
             update_keys(&mut l.info.metrics_keys, map, &|field| format!("metrics key `{field}` of `{name}`, layer `{id}`"), out);
@@ -344,7 +373,7 @@ fn hints_using(g: &Glyph, map: &Names, out: &mut Vec<GlyphReference>) {
                 continue;
             }
             for old in strings_mentioning(&h.value, map) {
-                out.push(reference(old, format!("hint in `{}`, layer `{}`", g.name, l.id)));
+                out.push(reference(old, format!("hint in `{}`, layer `{}`", g.name, shown_name(&l.id))));
             }
         }
     }
@@ -383,7 +412,7 @@ fn update_table(t: &mut KernTable, direction: &str, map: &Names, out: &mut Vec<G
         if !m.firsts.iter().any(|f| renamed_side(&f.first, map).is_some() || f.seconds.iter().any(|(s, _)| renamed_side(s, map).is_some())) {
             continue;
         }
-        let place = format!("kerning ({direction}), master `{}`", m.master);
+        let place = format!("kerning ({direction}), master `{}`", shown_name(&m.master));
         let mut firsts: Vec<crate::KernFirst> = Vec::with_capacity(m.firsts.len());
         let mut index: HashMap<String, usize> = HashMap::with_capacity(m.firsts.len());
         for mut f in std::mem::take(&mut m.firsts) {
@@ -438,7 +467,7 @@ fn update_kerning(font: &mut Font, map: &Names, report: &mut RenameReport) {
     }
     for c in &font.kerning.context {
         for old in mentioned(&c.context, map, false) {
-            report.still_used.push(reference(old, format!("kerning context `{}`", c.context)));
+            report.still_used.push(reference(old, format!("kerning context `{}`", shown_name(&c.context))));
         }
     }
 }
@@ -450,7 +479,7 @@ fn update_groups(font: &mut Font, map: &Names, out: &mut Vec<GlyphReference>) {
     for g in Arc::make_mut(&mut font.groups) {
         for m in &mut g.members {
             if let Some(new) = map.get(m.as_str()) {
-                out.push(reference(m, format!("group `{}`", g.name)));
+                out.push(reference(m, format!("group `{}`", shown_name(&g.name))));
                 *m = new.to_string();
             }
         }
@@ -540,6 +569,62 @@ fn update_ignored_findings(font: &mut Font, map: &Names, out: &mut Vec<GlyphRefe
     }
 }
 
+/// The glyph names in the filter list of `data`.
+fn filter_names(data: &UserData) -> impl Iterator<Item = &str> {
+    let entries = data.get(FILTERS_KEY).and_then(Value::as_array);
+    let entries = entries.into_iter().flat_map(|a| &a.items).filter_map(Value::as_dict);
+    let lists = entries.flat_map(|d| FILTER_LISTS.into_iter().filter_map(move |key| d.get(key))).filter_map(Value::as_array);
+    lists.flat_map(|a| &a.items).filter_map(Value::as_str)
+}
+
+/// The glyphs the filters of the font, the masters and the instances are limited to or leave out. A new name that a list had
+/// without a glyph stays there: the filter reaches the renamed glyph, or leaves it out, from now on.
+fn update_filters(font: &mut Font, map: &Names, out: &mut Vec<GlyphReference>) {
+    let free = free_names(map);
+    let named = |data: &UserData| filter_names(data).any(|name| map.contains_key(name) || free.contains_key(name));
+    if named(&font.info.user_data) {
+        update_filter_list(&mut Arc::make_mut(&mut font.info).user_data, map, &free, "the font", out);
+    }
+    if font.masters.iter().any(|m| named(&m.user_data)) {
+        let labels: Vec<String> = font.masters.iter().map(|m| font.master_label(m).to_string()).collect();
+        for (m, label) in Arc::make_mut(&mut font.masters).iter_mut().zip(&labels) {
+            update_filter_list(&mut m.user_data, map, &free, &format!("master `{label}`"), out);
+        }
+    }
+    if font.instances.iter().any(|i| named(&i.user_data)) {
+        for i in Arc::make_mut(&mut font.instances) {
+            let whose = format!("instance `{}`", shown_name(&i.name));
+            update_filter_list(&mut i.user_data, map, &free, &whose, out);
+        }
+    }
+}
+
+/// Renames the glyphs in the filter list of `data`; `out` gets each name once.
+fn update_filter_list(data: &mut UserData, map: &Names, free: &Names, whose: &str, out: &mut Vec<GlyphReference>) {
+    let Some(Value::Array(entries)) = data.0.get_mut(FILTERS_KEY) else { return };
+    let place = format!("`{FILTERS_KEY}` of {whose}");
+    let mut seen: HashSet<&str> = HashSet::new();
+    for entry in &mut entries.items {
+        let Value::Dict(entry) = entry else { continue };
+        for key in FILTER_LISTS {
+            let Some(Value::Array(list)) = entry.get_mut(key) else { continue };
+            for item in &mut list.items {
+                let Some(name) = item.as_str() else { continue };
+                if let Some((old, new)) = map.get_key_value(name) {
+                    if seen.insert(*old) {
+                        out.push(reference(old, place.clone()));
+                    }
+                    *item = Value::String(Str::new(*new));
+                } else if let Some((new, old)) = free.get_key_value(name)
+                    && seen.insert(*new)
+                {
+                    out.push(reference(old, named_before(&place, new)));
+                }
+            }
+        }
+    }
+}
+
 /// The `glyphOrder` parameters (enabled or not) that name an old glyph.
 fn order_refers(params: &Params, map: &Names) -> bool {
     params.0.iter().filter(|p| p.name == GLYPH_ORDER_PARAM).any(|p| match &p.value {
@@ -590,7 +675,7 @@ fn update_glyph_order(font: &mut Font, map: &Names, out: &mut Vec<GlyphReference
     if font.instances.iter().any(|i| order_refers(&i.params, map)) {
         for i in Arc::make_mut(&mut font.instances) {
             if order_refers(&i.params, map) {
-                let place = format!("the glyphOrder parameter of instance `{}`", i.name);
+                let place = format!("the glyphOrder parameter of instance `{}`", shown_name(&i.name));
                 update_order(&mut i.params, map, &place, out);
             }
         }
@@ -601,7 +686,7 @@ fn update_glyph_order(font: &mut Font, map: &Names, out: &mut Vec<GlyphReference
 fn params_using(params: &Params, owner: &str, map: &Names, out: &mut Vec<GlyphReference>) {
     for p in params.0.iter().filter(|p| p.name != GLYPH_ORDER_PARAM) {
         for old in strings_mentioning(&p.value, map) {
-            out.push(reference(old, format!("parameter `{}`{owner}", p.name)));
+            out.push(reference(old, format!("parameter `{}`{owner}", shown_name(&p.name))));
         }
     }
 }
@@ -613,7 +698,7 @@ fn font_text_using(font: &Font, map: &Names, out: &mut Vec<GlyphReference>) {
     for (kind, list) in snippets {
         for s in list.iter() {
             for old in mentioned(&s.code, map, false) {
-                out.push(reference(old, format!("{kind} `{}`", s.name)));
+                out.push(reference(old, format!("{kind} `{}`", shown_name(&s.name))));
             }
         }
     }
@@ -622,7 +707,7 @@ fn font_text_using(font: &Font, map: &Names, out: &mut Vec<GlyphReference>) {
         params_using(&m.params, &format!(" of master `{}`", font.master_label(m)), map, out);
     }
     for i in font.instances.iter() {
-        params_using(&i.params, &format!(" of instance `{}`", i.name), map, out);
+        params_using(&i.params, &format!(" of instance `{}`", shown_name(&i.name)), map, out);
     }
     for (n, text) in font.display_strings.iter().enumerate() {
         for old in mentioned(text, map, true) {
@@ -754,6 +839,32 @@ mod tests {
         assert_eq!(got, [("A", 1.0), ("B.new", 2.0)], "the entry left over for the new name goes");
         assert!(r.still_used.is_empty(), "{:?}", r.still_used);
         assert_eq!(r.updated.len(), 6, "{:?}", r.updated);
+    }
+
+    /// The lists of ufo2ft's filters follow in the font, a master and an instance; a name one had without a glyph stays, and
+    /// is reported.
+    #[test]
+    fn the_glyphs_filters_are_limited_to_follow() {
+        let list = |names: &[&str]| Value::Array(Array { items: names.iter().map(|n| Value::String(Str::new(*n))).collect(), ..Default::default() });
+        let filters = |key: &str, names: &[&str]| {
+            let mut entry = glyphcraft_plist::Dict::new();
+            entry.insert("name", Value::String(Str::new("flattenComponents")));
+            entry.insert(key, list(names));
+            Value::Array(Array { items: vec![Value::Dict(entry)], ..Default::default() })
+        };
+        let mut f = font();
+        Arc::make_mut(&mut f.info).user_data.0.insert(FILTERS_KEY, filters("include", &["A", "O"]));
+        Arc::make_mut(&mut f.masters)[0].user_data.0.insert(FILTERS_KEY, filters("exclude", &["V", "A", "A"]));
+        let instance = crate::Instance { name: "Bold".into(), ..Default::default() };
+        f.instances = Arc::new(vec![instance]);
+        Arc::make_mut(&mut f.instances)[0].user_data.0.insert(FILTERS_KEY, filters("include", &["Alpha"]));
+        let r = rename_glyphs(&mut f, &names(&[("A", "Alpha")])).unwrap();
+        assert_eq!(f.info.user_data.get(FILTERS_KEY), Some(&filters("include", &["Alpha", "O"])));
+        assert_eq!(f.masters[0].user_data.get(FILTERS_KEY), Some(&filters("exclude", &["V", "Alpha", "Alpha"])));
+        assert_eq!(f.instances[0].user_data.get(FILTERS_KEY), Some(&filters("include", &["Alpha"])));
+        let place = |whose: &str| reference("A", format!("`{FILTERS_KEY}` of {whose}"));
+        let label = format!("master `{}`", f.master_label(&f.masters[0]));
+        assert_eq!(r.updated, [place("the font"), place(&label), place("instance `Bold`, which already named `Alpha`")]);
     }
 
     #[test]

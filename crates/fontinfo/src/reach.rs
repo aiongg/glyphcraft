@@ -358,7 +358,7 @@ mod tests {
         let missing: Vec<&str> = catalog::all().iter().map(|p| p.name).filter(|n| !listed.contains_key(n)).collect();
         assert!(missing.is_empty(), "state in GROUPS what the exports do with {missing:?}");
         let wrong: Vec<_> = listed.iter().filter(|(name, count)| **count > 1 || catalog::lookup(name).is_none_or(|p| p.name != **name)).collect();
-        assert!(wrong.is_empty(), "listed twice, or no name of the catalogue: {wrong:?}");
+        assert!(wrong.is_empty(), "listed twice, or no name of the catalog: {wrong:?}");
     }
 
     /// A parameter that states where it may be set is read from one of those levels, unless

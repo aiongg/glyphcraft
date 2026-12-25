@@ -255,7 +255,7 @@ fn check_outlines_skips_unchanged_ufo_glyphs() {
     s.execute("file.save", &json!({})).unwrap();
     assert!(map.exists(), "saving the UFO keeps its hash map");
     let (_, _, stderr) = run(&[]);
-    assert!(stderr.contains("1 glyphs examined, 1 unchanged"), "only the edited glyph is examined again: {stderr}");
+    assert!(stderr.contains("1 glyph examined, 1 unchanged"), "only the edited glyph is examined again: {stderr}");
 
     // Other limits than the default ones examine every glyph and leave the hashes alone.
     let kept = std::fs::read_to_string(&map).unwrap();
@@ -267,7 +267,7 @@ fn check_outlines_skips_unchanged_ufo_glyphs() {
     for _ in 0..2 {
         let (code, _, stderr) = cli(&["check", "outlines", ufo.as_str(), "-g", "A", "--fail-on", "info"]);
         assert_eq!(code, 1, "{stderr}");
-        assert!(stderr.contains("1 glyphs examined, 0 unchanged"), "{stderr}");
+        assert!(stderr.contains("1 glyph examined, 0 unchanged"), "{stderr}");
     }
 
     let (code, _, stderr) = cli(&["check", "outlines", ufo.as_str(), "--clear-cache"]);
