@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use craft::host::{Host, InlineJobs};
 use craft::ui::testing::Frames;
 use craft::ui::testing::input::key_press;
+use glyphcraft_engine::color::AssetStore as _;
 use serde_json::Value;
 
 use super::*;
@@ -94,6 +95,26 @@ fn a_change_from_outside_is_told_in_a_line_and_taken_in() {
         assert!(told(&t), "{places}: another state");
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/// What changed the font's files may have changed those beside it: they are looked at too, while the window keeps the focus.
+#[test]
+fn the_files_beside_a_font_that_changed_are_looked_at() {
+    let (dir, path, mut t) = app("beside", true);
+    let number = |t: &TestApp| {
+        let seen = t.app.session.files_seen();
+        seen.exists("mark.svg");
+        seen.number()
+    };
+    let first = number(&t);
+    std::fs::write(dir.join("mark.svg"), "<svg/>").unwrap();
+    focus(&mut t);
+    assert_eq!(number(&t), first, "the font is as it was");
+    change(&path, "o", 1234);
+    focus(&mut t);
+    assert!(told(&t));
+    assert_ne!(number(&t), first);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Review… opens the list itself. Take In opens it too when unsaved work would be lost, and what the person left out is

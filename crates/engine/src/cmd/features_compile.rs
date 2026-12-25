@@ -616,7 +616,7 @@ fn compile(s: &mut Session, raw: &Value) -> Result<Value> {
     let ahead = s.ahead_compile_of(doc_id).filter(|a| !force && same(a));
     if ahead.is_none() {
         // The person may have changed an included file in another program.
-        s.look_at_all();
+        s.look_at_all(doc);
         cx = super::features_check::check_context(s)?;
     }
     let check = match targets {

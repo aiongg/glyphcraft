@@ -239,7 +239,9 @@ impl Preview {
     /// Writes the picture that was made to the file that was chosen for it.
     pub fn write(&mut self, path: &Path, cx: &mut PlaceCx<'_>) {
         let Some(picture) = self.made.take() else { return };
-        if let Err(why) = glyphcraft_engine::file_access::write(path, &picture) {
+        let written = glyphcraft_engine::file_access::write(path, &picture);
+        cx.old_window().session.wrote_files();
+        if let Err(why) = written {
             let why = refused(cx, &why);
             let words = cx.old_window().tongue.words::<PreviewWords>();
             cx.say(words.not_saved.fill(&[("why", why.as_str())]));

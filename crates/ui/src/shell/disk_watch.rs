@@ -121,6 +121,8 @@ impl Watch {
                     }
                     self.told.retain(|t| t.doc != doc);
                     self.told.push(state);
+                    // What changed the font's files may have changed those beside it.
+                    session.look_again();
                     if !ours && !self.lines.contains(&doc) {
                         self.lines.push(doc);
                     }

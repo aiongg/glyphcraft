@@ -227,6 +227,9 @@ pub trait SessionFeaturesExt {
     /// Keeps `compile` for the `font.features.compile` of the same revision and master, in place of the one kept before.
     fn keep_ahead_compile(&mut self, compile: AheadCompile);
 
+    /// Drops the compile kept ahead: the command it was made for has run, or was refused.
+    fn drop_ahead_compile(&mut self);
+
     /// The compile kept ahead for the document with this id.
     fn ahead_compile_of(&self, doc_id: u64) -> Option<Arc<AheadCompile>>;
 
@@ -271,6 +274,10 @@ impl SessionFeaturesExt for Session {
 
     fn keep_ahead_compile(&mut self, compile: AheadCompile) {
         self.slot_mut::<FeaturesSlot>().ahead = Some(Arc::new(compile));
+    }
+
+    fn drop_ahead_compile(&mut self) {
+        self.slot_mut::<FeaturesSlot>().ahead = None;
     }
 
     fn ahead_compile_of(&self, doc_id: u64) -> Option<Arc<AheadCompile>> {

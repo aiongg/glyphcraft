@@ -340,6 +340,128 @@ fn included_files_too_large_to_follow_count_as_changed_when_a_compile_is_asked_f
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A compile that is asked for in one document says nothing of another one, nor does one that a confined request asks for of
+/// what the person's window has.
+#[test]
+fn included_files_too_large_to_follow_count_as_changed_only_for_whom_asked() {
+    let dir = folder("large-two");
+    std::fs::write(dir.join(RULES), "# filler\n".repeat(600_000)).unwrap();
+    let mut s = session(&dir);
+    let font = s.font().unwrap().clone();
+    s.add_document(font, Some(dir.join("Other.glyphcraft"))).unwrap();
+    let keys = |s: &Session| -> Vec<u64> { s.documents().iter().map(|doc| s.includes_seen(doc).key).collect() };
+    let first = keys(&s);
+    s.look_at_all(s.doc().unwrap());
+    let second = keys(&s);
+    assert!(second[0] == first[0] && second[1] != first[1], "{first:?} {second:?}");
+    let roots = AutomationRoots::new(Some(&dir), Some(&dir)).unwrap();
+    confine(roots.as_ref(), || {
+        let confined = keys(&s);
+        s.look_at_all(s.doc().unwrap());
+        assert_ne!(keys(&s)[1], confined[1]);
+    });
+    assert_eq!(keys(&s), second);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// What a command writes counts at once for every open document that reads it, whichever document it was written for and
+/// also when a job wrote it: nobody looks at the disk in between.
+#[test]
+fn a_file_one_document_writes_counts_for_another_that_includes_it() {
+    const SET: &str = "font.features.setIncluded";
+    const WRITE: &str = "font.features.writeIncluded";
+    type Write = fn(&mut Session, Value);
+    let writes: [(&str, Write); 4] = [
+        ("Write", |s, change| {
+            run(s, SET, change);
+            run(s, WRITE, json!({}));
+        }),
+        ("a step of a batch", |s, change| {
+            run(s, "command.batch", json!({"steps": [{"command": SET, "params": change}, {"command": WRITE}]}));
+        }),
+        ("a save", |s, change| {
+            run(s, SET, change);
+            let path = s.doc().unwrap().path.clone().unwrap();
+            run(s, "file.saveAs", json!({"path": path, "includedFiles": "write"}));
+        }),
+        ("a job", |s, change| {
+            let away = s.detached().unwrap();
+            let job = move || {
+                let mut own = away.session();
+                run(&mut own, SET, change);
+                run(&mut own, WRITE, json!({}));
+            };
+            std::thread::spawn(job).join().unwrap();
+        }),
+    ];
+    let dir = folder("two-documents");
+    std::fs::write(dir.join(RULES), rules(0)).unwrap();
+    let mut s = session(&dir);
+    let font = s.font().unwrap().clone();
+    s.add_document(font, Some(dir.join("Other.glyphcraft"))).unwrap();
+    let show = |s: &mut Session, index: usize| run(s, "document.activate", json!({"index": index}));
+    let ask = |s: &mut Session| kept(shaper(s, &master()).unwrap());
+    for (at, (what, write)) in writes.into_iter().enumerate() {
+        show(&mut s, 0);
+        let before = ask(&mut s);
+        assert!(before.is_ok(), "{what}: {:?}", before.as_ref().err());
+        show(&mut s, 1);
+        show(&mut s, 0);
+        assert!(same(&before, &ask(&mut s)), "{what}: showing the other document alone changes nothing");
+        show(&mut s, 1);
+        let text = String::from_utf8(rules((at + 1) % 3)).unwrap();
+        write(&mut s, json!({"include": RULES, "code": text}));
+        assert_eq!(std::fs::read_to_string(dir.join(RULES)).unwrap(), text, "{what}");
+        show(&mut s, 0);
+        let after = ask(&mut s);
+        assert!(after.is_ok() && !same(&before, &after), "{what}: the old one is served");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A save that takes the included files along into another folder replaces one there that an open document reads.
+#[test]
+fn a_file_that_goes_along_with_a_save_counts_for_the_document_that_reads_the_one_it_replaced() {
+    let dir = folder("along");
+    let away = dir.join("away");
+    std::fs::create_dir_all(&away).unwrap();
+    std::fs::write(dir.join(RULES), rules(0)).unwrap();
+    std::fs::write(away.join(RULES), rules(1)).unwrap();
+    let mut s = session(&dir);
+    let font = s.font().unwrap().clone();
+    s.add_document(font, Some(away.join("Other.glyphcraft"))).unwrap();
+    let key = |s: &Session| s.includes_seen(&s.documents()[0]).key;
+    let first = key(&s);
+    run(&mut s, "file.saveAs", json!({"path": dir.join("Moved.glyphcraft"), "replaceIncluded": [RULES]}));
+    assert_eq!(std::fs::read(dir.join(RULES)).unwrap(), rules(1));
+    assert_ne!(key(&s), first);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A picture that an export writes in the place of an image of the font counts at once, also when a job exports it.
+#[test]
+fn an_image_that_an_export_replaces_counts_as_changed() {
+    let dir = folder("exported");
+    std::fs::write(dir.join(RULES), rules(0)).unwrap();
+    let mut s = session(&dir);
+    let number = |s: &Session| {
+        s.files_seen().exists("B.png");
+        numbers(s)
+    };
+    let export = |s: &mut Session, size: u32| {
+        run(s, "glyph.exportArtwork", json!({"glyphs": ["B"], "format": "png", "directory": dir, "pixelsPerEm": size}));
+    };
+    let first = number(&s);
+    export(&mut s, 64);
+    assert!(dir.join("B.png").is_file());
+    let second = number(&s);
+    assert!(second.0 != first.0 && second.1 == first.1, "{first:?} {second:?}");
+    let mut away = s.detached().unwrap().session();
+    export(&mut away, 512);
+    assert_ne!(number(&s).0, second.0);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// A file that is refused for its size is the same file at each look, until it is another one.
 #[test]
 fn an_image_too_large_to_read_counts_as_changed_only_when_it_is_another_one() {

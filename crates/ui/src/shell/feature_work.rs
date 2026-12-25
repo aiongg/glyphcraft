@@ -158,16 +158,12 @@ pub fn want(app: &mut GlyphCraftApp) {
 }
 
 /// Compiles the active document's current master in the background now: the Features tab's Compile button. A compile
-/// of the same revision and master under way is the one asked for.
+/// of the same revision, master and included files under way is the one asked for.
 pub fn ask(app: &mut GlyphCraftApp) -> Result<(), String> {
-    // An included file may have been written a moment ago, without the window losing the focus. A compile under way stands
-    // for files that are too many to follow.
-    if app.feature_work.compile.is_none() {
-        app.session.look_at_all()
-    } else {
-        app.session.look_again()
-    }
     let doc = app.session.active().ok_or("no document is open")?;
+    // An included file may have been written a moment ago, without the window losing the focus. A compile under way that
+    // read files too many to follow is not taken then (`step_compile`).
+    app.session.look_at_all(doc);
     let id = doc.id;
     let master = crate::shell::masters::current_master_id(&doc.font, &app.view.layers).ok_or("the font has no master")?;
     check_context(&app.session).map_err(|e| e.to_string())?;
@@ -294,7 +290,7 @@ fn step_compile(app: &mut GlyphCraftApp, now: f64) -> Option<f64> {
     {
         let (key, stopped) = (key.clone(), token.is_cancelled());
         app.feature_work.compile = None;
-        // Of files that are too many to follow, and somebody else had them compiled meanwhile.
+        // Of files that are too many to follow, and a compile was asked for meanwhile.
         let files = app.session.active().map(|d| app.session.includes_seen(d).key);
         let overtaken = result.as_ref().is_some_and(|made| Some(made.state.includes) != files);
         if active != Some((key.0, key.1)) || overtaken || (stopped && app.feature_work.asked.is_none()) {
@@ -363,6 +359,8 @@ fn land_compile(app: &mut GlyphCraftApp, (doc, _, master): CompileKey, result: O
     } else {
         let _ = app.session.execute("font.features.compile", &params);
     }
+    // The command may have been refused before it took it.
+    app.session.drop_ahead_compile();
 }
 
 /// Starts the background compile of the active document: of the master the Compile button asked for, else of the

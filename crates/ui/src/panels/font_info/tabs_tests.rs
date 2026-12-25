@@ -340,7 +340,7 @@ fn a_file_that_changed_under_way_is_compiled_after_the_next_look() {
     let _ = std::fs::remove_dir_all(file.parent().expect("a folder"));
 }
 
-/// The compile of a document whose included files are too large to follow stands while its code does, whatever the disk is
+/// The compile of a document whose included files are too large to follow stands at the same revision, whatever the disk is
 /// looked at for; nothing would tell when to stop compiling it again.
 #[test]
 fn included_files_too_large_to_follow_start_no_background_compile() {
@@ -354,6 +354,31 @@ fn included_files_too_large_to_follow_start_no_background_compile() {
     }
     let state = app.session.feature_state().expect("compiled");
     assert!(Arc::ptr_eq(&state, &first) && state.is_current(&app.session, app.session.doc().expect("a document")));
+    let _ = std::fs::remove_dir_all(file.parent().expect("a folder"));
+}
+
+/// Compile, pressed while a compile is under way, gives one of the files as they are then, also when they are too large to
+/// follow.
+#[test]
+fn a_compile_asked_for_under_way_is_made_of_files_too_large_to_follow_as_they_are() {
+    use crate::shell::feature_work::{ask, step};
+    use glyphcraft_engine::feature_state::SessionFeaturesExt as _;
+    let large = |rule: &str| format!("{}{rule}\n", "# filler\n".repeat(600_000));
+    let (app, file) = compiled_with_include("large-under-way", &large("sub a by b;"));
+    let jobs = Arc::new(craft::host::ManualJobs::new());
+    let host = Host::builder(APP).jobs(Arc::<craft::host::ManualJobs>::clone(&jobs)).build();
+    let mut app = GlyphCraftApp::with_edit_tab(app.session, Arc::new(host));
+    ask(&mut app).expect("started");
+    jobs.run_all();
+    std::fs::write(&file, large("sub a by qq;")).expect("written");
+    ask(&mut app).expect("asked again");
+    for now in [10.0, 10.6, 10.7] {
+        step(&mut app, now);
+        jobs.run_all();
+    }
+    let state = app.session.feature_state().expect("compiled");
+    assert!(state.has_errors(), "the file as it is now names a glyph the font does not have");
+    assert!(!app.view.font_info.features.compiling);
     let _ = std::fs::remove_dir_all(file.parent().expect("a folder"));
 }
 
