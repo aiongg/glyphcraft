@@ -477,7 +477,7 @@ and values are cut at 500 characters.
 
 | Key | Value |
 |---|---|
-| `id` | the element's id, 16 hexadecimal digits: the same from frame to frame while it shows |
+| `id` | the element's id, 16 hexadecimal digits: the same from frame to frame while it shows, also while a number field is typed in, which turns its role from `spinButton` to `textInput` |
 | `window` | `main`, or the OS window's id |
 | `role` | such as `button`, `textInput`, `spinButton`, `checkBox`, `tab`, `label` |
 | `label` | its name, in the language of the window; `""` when it has none |
