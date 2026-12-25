@@ -32,7 +32,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "(script name)",
             [],
             None,
-            "{macro: name | path | {title?, description?, args?, requires?, steps: [{command: id, params?: object}]}, module?: id (in place of macro), args?: object, glyphs?: [name], layers?: [id] | \"active\" | \"visible\" | \"masters\", chosen?: {front, glyphs?, editedGlyph?, master?, layer?, side?, selection?, image?} (what the person has chosen, in the keys of commands.resolveTargets), dryRun?: bool} run a macro: `macro` is a macro of the Macros folder (its path there, with or without `.fcmacro`, or its title), a `.fcmacro` file, or the macro itself. Every step's command and every {\"$arg\": name} placeholder is checked first; `args` fill the declared arguments (defaults fill the rest), `glyphs` and `layers` fill the built-in arguments of the same names. In a macro of format version 2 (the version an inline macro has when it names none) a value {\"$step\": n, \"pointer\"?: JSON pointer} takes what step n, an earlier one, returned (the whole result without a pointer); it is filled in just before its step runs, a result with nothing at the pointer fails that step, and dryRun leaves it as written. In format version 3 a parameter {\"$chosen\": word} is what is chosen: `glyph` (the step runs once for each chosen letter), `glyphs`, `layer`, `layers`, `master`, or `points`, `segments`, `shapes`, `anchors` and the other parts chosen in the edited letter; `chosen` tells it, and without it `glyphs` and `layers` do. An action set saved with a `scope` takes its letters and layers from there, the selection from `chosen`; `glyphs` and `layers` given here come first. With nothing chosen, a macro that needs letters is refused. The steps then run in order as one undo step labelled with the title; if one fails, none takes effect and the error names it (steps counted from 1). A macro may run macros 8 deep and never itself. dryRun: return the filled-in steps without running them → {title, steps: count | [{command, params}], results: [value], changed: bool (whether the font did), named?: [name] (when steps name letters themselves: those of them the run changed)}. Or {module: id, args?, glyphs?, layers?, chosen?, dryRun?} run a script module: it reads the font's names, code points, categories, masters, metrics, the selection (`glyphs`, `layers`) and the layers it asks for, and returns the steps, which run the same way; `args` are its parameters. It must be turned on and may run only the commands its manifest lists, each allowed with script.allowCommands; a script that fails changes nothing → {title, module, steps, results, log: [line]}",
+            "{macro: name | path | {title?, description?, args?, requires?, steps: [{command: id, params?: object}]}, module?: id (in place of macro), args?: object, glyphs?: [name], layers?: [id] | \"active\" | \"visible\" | \"masters\", chosen?: {front, glyphs?, editedGlyph?, master?, layer?, side?, selection?, image?} (what the person has chosen, in the keys of commands.resolveTargets), dryRun?: bool} run a macro: `macro` is a macro of the Macros folder (its path there, with or without `.fcmacro`, or its title), a `.fcmacro` file, or the macro itself. Every step's command and every {\"$arg\": name} placeholder is checked first; `args` fill the declared arguments (defaults fill the rest), `glyphs` and `layers` fill the built-in arguments of the same names. In a macro of format version 2 (the version an inline macro has when it names none) a value {\"$step\": n, \"pointer\"?: JSON pointer} takes what step n, an earlier one, returned (the whole result without a pointer); it is filled in just before its step runs, a result with nothing at the pointer fails that step, and dryRun leaves it as written. In format version 3 a parameter {\"$chosen\": word} is what is chosen: `glyph` (the step runs once for each chosen letter), `glyphs`, `layer`, `layers`, `master`, or `points`, `segments`, `shapes`, `anchors` and the other parts chosen in the edited letter; `chosen` tells it, and without it `glyphs` and `layers` do. An action set saved with a `scope` takes its letters and layers from there, the selection from `chosen`; `glyphs` and `layers` given here come first. With nothing chosen, a macro that needs letters is refused. The steps then run in order as one undo step labeled with the title; if one fails, none takes effect and the error names it (steps counted from 1). A macro may run macros 8 deep and never itself. dryRun: return the filled-in steps without running them → {title, steps: count | [{command, params}], results: [value], changed: bool (whether the font did), named?: [name] (when steps name letters themselves: those of them the run changed)}. Or {module: id, args?, glyphs?, layers?, chosen?, dryRun?} run a script module: it reads the font's names, code points, categories, masters, metrics, the selection (`glyphs`, `layers`) and the layers it asks for, and returns the steps, which run the same way; `args` are its parameters. It must be turned on and may run only the commands its manifest lists, each allowed with script.allowCommands; a script that fails changes nothing → {title, module, steps, results, log: [line]}",
             always,
             run
         ),
@@ -95,7 +95,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Save Action Set",
             ["Script"],
             None,
-            "{name: string, steps: [{command: id, params?: object}], title?: string, description?: string, args?: object, requires?: [module id], scope?: {glyphs?: \"shown\" | \"selection\" | \"category\" | \"font\", category?: string, layers?: \"active\" | \"visible\" | \"masters\"} (the letters and drawings the set runs on when a run names none), path?: path, replace?: bool} write the steps as a macro file: `path`, or `name`.fcmacro in the Macros folder. Every step's command and placeholder is checked first; an existing file is replaced only with replace: true → {path}",
+            "{name: string, steps: [{command: id, params?: object}], title?: string, description?: string, args?: object, requires?: [module id], scope?: {glyphs?: \"shown\" | \"selection\" | \"category\" | \"font\", category?: string, layers?: \"active\" | \"visible\" | \"masters\"} (the letters and drawings the set runs on when a run names none), path?: path, replace?: bool} write the steps as a macro file: `path`, or `name`.fcmacro in the Macros folder. Every step's command and placeholder is checked first; an existing file is replaced only with replace: true. A step that names the active document or project by its number is written without it; one for another is refused → {path}",
             always,
             save_action_set
         ).files(const { &[FileParam::write("path")] }).writes_files(),
@@ -104,7 +104,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Record Macro",
             ["Script"],
             None,
-            "{action: \"start\" | \"stop\" | \"cancel\", name?: string, title?: string, description?: string, replace?: bool} start: record every font-changing command that succeeds from now on, from any surface (queries, undo and redo are left out); a letter, layer, weight or part that is what the person has chosen in the window is recorded as {\"$chosen\": word}, so the macro works on what is chosen as it runs, and every other target by name; stop: end the recording and return it as a macro, written as `name`.fcmacro in the Macros folder when `name` is given; cancel: drop it. A recording keeps at most 100,000 steps and 64 MiB of step parameters; past either limit it stops taking steps and stop reports full: true with a message. A command that names an open document or project by its session id is recorded without the id when that was the active one, and is not recorded otherwise: leftOut counts those → {recording: bool, macro?, steps?: count, full?: bool, leftOut?: count, message?: string, path?: path}",
+            "{action: \"start\" | \"stop\" | \"cancel\", name?: string, title?: string, description?: string, replace?: bool} start: record every font-changing command that succeeds from now on, from any surface (queries, undo and redo are left out); a letter, layer, master or part that is what the person has chosen in the window is recorded as {\"$chosen\": word}, so the macro works on what is chosen as it runs, and every other target by name; stop: end the recording and return it as a macro, written as `name`.fcmacro in the Macros folder when `name` is given; cancel: drop it. A recording keeps at most 100,000 steps and 64 MiB of step parameters; past either limit it stops taking steps and stop reports full: true with a message. A command that names an open document or project by its session id is recorded without the id when that was the active one, and is not recorded otherwise; one on the text of a tab in the window is not recorded: leftOut counts both → {recording: bool, macro?, steps?: count, full?: bool, leftOut?: count, message?: string, path?: path}",
             always,
             record_macro
         ).writes_files(),
@@ -223,7 +223,8 @@ fn rerun(s: &mut Session, p: Params) -> Result<Value> {
 }
 
 /// The macro `spec` names: one of the Macros folder, a macro file, or the macro itself. Inside a
-/// run, each named macro is read once and kept in the run's [`MacroRun`].
+/// run, each named macro is read once and kept in the run's [`MacroRun`], until it is saved anew or the listing of the
+/// Macros folder changes.
 fn load(s: &mut Session, p: &Params, spec: &Value) -> Result<Loaded> {
     match spec {
         Value::String(name) => {
@@ -246,7 +247,7 @@ fn load(s: &mut Session, p: &Params, spec: &Value) -> Result<Loaded> {
                     }
                     loaded
                 }
-                (None, None) => read_file(s, p, name, in_run)?,
+                (None, None) => read_file(p, name, if in_run { Some(&mut s.extensions_mut().macro_run.bytes_left) } else { None })?,
             };
             if in_run {
                 s.extensions_mut().macro_run.loaded.insert(by_name, loaded.clone());
@@ -258,9 +259,13 @@ fn load(s: &mut Session, p: &Params, spec: &Value) -> Result<Loaded> {
     }
 }
 
-/// Reads the macro file `name`. Inside a run its bytes count against the run's
-/// [`MAX_MACRO_RUN_BYTES`].
-fn read_file(s: &mut Session, p: &Params, name: &str, in_run: bool) -> Result<LoadedMacro> {
+/// Reads the macro file `name`. Its bytes are taken from `left`, what a run may still read of its
+/// [`MAX_MACRO_RUN_BYTES`]; once a file does not fit any more, none is read.
+pub(super) fn read_file(p: &Params, name: &str, left: Option<&mut usize>) -> Result<LoadedMacro> {
+    let over = || p.bad(format!("{name}: the macro reads more than {} MiB of macro files in all", MAX_MACRO_RUN_BYTES >> 20));
+    if left.as_ref().is_some_and(|left| **left == 0) {
+        return Err(over());
+    }
     if name.len() > MAX_MACRO_TEXT || !(macros::is_macro_file(name) || name.contains(['/', '\\'])) {
         return Err(p.bad(format!("there is no macro named {name:?} in the Macros folder")));
     }
@@ -268,20 +273,24 @@ fn read_file(s: &mut Session, p: &Params, name: &str, in_run: bool) -> Result<Lo
     // `macro` is a name or a path, so no file declaration covers it.
     crate::file_access::check_read(path).map_err(|e| p.bad(e))?;
     let bytes = macros::read_macro_file(path).map_err(|e| p.bad(format!("{name}: {e}")))?;
-    if in_run {
-        let run = &mut s.extensions_mut().macro_run;
-        run.bytes_left = run
-            .bytes_left
-            .checked_sub(bytes.len())
-            .ok_or_else(|| p.bad(format!("{name}: the macro reads more than {} MiB of macro files in all", MAX_MACRO_RUN_BYTES >> 20)))?;
+    if let Some(left) = left {
+        let rest = left.checked_sub(bytes.len());
+        *left = rest.unwrap_or(0);
+        if rest.is_none() {
+            return Err(over());
+        }
     }
     let m = Macro::parse(&bytes).map_err(|e| p.bad(format!("{name}: {e}")))?;
-    let key = std::fs::canonicalize(path).map_or_else(|_| name.to_string(), |c| c.display().to_string());
-    Ok(LoadedMacro { key: format!("file:{key}"), path: name.to_string(), m: Arc::new(m) })
+    Ok(LoadedMacro { key: file_key(path), path: name.to_string(), m: Arc::new(m) })
+}
+
+/// The key of the macro file `path` ([`LoadedMacro::key`]).
+fn file_key(path: &Path) -> String {
+    format!("file:{}", std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()).display())
 }
 
 /// The arguments of a run: `args`, with `glyphs` and `layers` given beside it.
-fn call_args(p: &Params) -> Result<Value> {
+pub(super) fn call_args(p: &Params) -> Result<Value> {
     let mut args = p.opt_object("args")?.cloned().unwrap_or_default();
     for key in BUILT_IN_ARGS {
         if let Some(v) = p.get(key) {
@@ -429,7 +438,7 @@ fn in_batch(r: &StepRef, run: usize) -> StepRef {
 }
 
 /// Runs resolved steps in order. `refs` holds each step's references to earlier results (none for
-/// a step past its end), filled in just before the step runs.
+/// a step past its end), filled in just before the step runs. A step the host runs itself fails ([`host_steps`]).
 pub(super) fn run_steps(s: &mut Session, steps: &[Step], refs: &[Vec<StepRef>], lines: Option<&[usize]>) -> Result<Vec<Value>> {
     let mut results = Vec::with_capacity(steps.len());
     let mut ran = Ok(());
@@ -450,7 +459,10 @@ pub(super) fn run_steps(s: &mut Session, steps: &[Step], refs: &[Vec<StepRef>], 
         let params = filled.as_deref().unwrap_or(&step.params);
         s.note_target(&step.command, params);
         let ran_step = match &filled {
-            Ok(params) => match s.execute(&step.command, params) {
+            Ok(params) => match host_steps::refuse(s, &step.command, params)
+                .and_then(|()| s.execute(&step.command, params))
+                .and_then(|v| s.keep_hints(&step.command).map(|()| v))
+            {
                 // A cancel stays a cancel, so the caller can tell it from a step that failed.
                 Err(EngineError::Cancelled) => return Err(EngineError::Cancelled),
                 Ok(v) => macros::hold_result(s.extensions_mut(), &v).map(|()| v),
@@ -478,7 +490,7 @@ pub(super) fn run_steps(s: &mut Session, steps: &[Step], refs: &[Vec<StepRef>], 
 }
 
 /// The macro text a `script.runText` or `script.parseText` call names, read with its header.
-fn read_text(p: &Params) -> Result<(ParsedText, Macro)> {
+pub(super) fn read_text(p: &Params) -> Result<(ParsedText, Macro)> {
     let text = p.str("text")?;
     let line = |key: &str| -> Result<Option<usize>> {
         match p.get(key) {
@@ -573,12 +585,23 @@ fn save_in_folder(s: &mut Session, p: &Params, name: &str, m: &Macro, replace: b
     let target = macros_dir(s, p)?.join(&file);
     work::seal()?;
     write_macro(p, &target, m, replace)?;
-    s.extensions_mut().put_macro(file, m.clone());
+    let ext = s.extensions_mut();
+    // A run may have read it by its path, through a link to a file elsewhere too.
+    ext.forget_loaded(&file_key(&target));
+    ext.put_macro(file, m.clone());
     Ok(target)
 }
 
 fn save_action_set(s: &mut Session, value: &Value) -> Result<Value> {
-    let p = Params::new("script.saveActionSet", value)?;
+    // Another session gives the ids of the open fonts to other fonts.
+    let mut settled = value.clone();
+    if let Some(steps) = settled.get_mut("steps").and_then(Value::as_array_mut) {
+        let (document, project) = (s.doc().ok().map(|d| d.id), s.active_project().map(|p| p.id));
+        crate::extensions::settle_steps(steps, document, project, 1)
+            .map_err(|e| Params::new("script.saveActionSet", value).map_or_else(|bad| bad, |p| p.bad(e)))?;
+    }
+    let value = crate::doc_ref::lasting(s.documents(), "script.saveActionSet", &settled);
+    let p = Params::new("script.saveActionSet", &value)?;
     let name = p.str("name")?;
     check_name(&p, name)?;
     let mut set = Map::new();
@@ -601,6 +624,13 @@ fn save_action_set(s: &mut Session, value: &Value) -> Result<Value> {
         Some(path) => {
             let target = PathBuf::from(path);
             write_macro(&p, &target, &m, replace)?;
+            let listed = s.extensions().macros_dir.as_ref().and_then(|dir| macros::path_in_folder(dir, &target));
+            let ext = s.extensions_mut();
+            ext.forget_loaded(&file_key(&target));
+            // A file outside the folder that a link in it leads to is listed anew at the next poll only.
+            if let Some(listed) = listed {
+                ext.put_macro(listed, m);
+            }
             target
         }
         None => save_in_folder(s, &p, name, &m, replace)?,
@@ -656,7 +686,10 @@ fn record_macro(s: &mut Session, value: &Value) -> Result<Value> {
                 ));
             }
             if left_out > 0 {
-                messages.push(format!("{left_out} commands on a document or project that was not the active one were not recorded"));
+                messages.push(format!(
+                    "{left_out} {commands} for a document or project that was not the active one, or for the text of a tab in the window",
+                    commands = glyphcraft_model::noun(left_out, "command was not recorded: it was", "commands were not recorded: they were")
+                ));
             }
             if !messages.is_empty()
                 && let Value::Object(map) = &mut out

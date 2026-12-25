@@ -24,7 +24,9 @@
 //!   back and listed in `skipped` with `why: "refused"`, and the others keep the edit.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 
+use glyphcraft_geom::CutAxis;
 use glyphcraft_interp::labels::layer_title;
 use glyphcraft_model::{Font, Layer, LayerParts, LayerPartsMut, LayerSide, Shape};
 use serde_json::{Value, json};
@@ -234,6 +236,29 @@ impl Plan {
         font.glyph(&self.glyph).map(|g| g.layers.iter().filter(|l| self.layers.contains(&l.id)).collect()).unwrap_or_default()
     }
 
+    /// Where a cut goes on every matched layer, by the layers' ids: what `f` finds for each. A layer on which a level or upright
+    /// cut can't stay so refuses the whole edit, since the layers would no longer match.
+    pub(in crate::cmd) fn carry_cut<T>(
+        &self,
+        font: &Font,
+        p: &Params,
+        f: impl Fn(&Layer) -> std::result::Result<std::result::Result<T, CutAxis>, String>,
+    ) -> Result<BTreeMap<String, T>> {
+        let mut out = BTreeMap::new();
+        for layer in self.layers(font) {
+            let name = layer_title(font, layer);
+            let cut = f(layer).map_err(|m| p.bad(format!("{name}: {m}")))?;
+            let cut = cut.map_err(|axis| {
+                p.bad(match axis {
+                    CutAxis::Level => format!("no level line crosses the same sides in {name}. Nothing was changed"),
+                    CutAxis::Upright => format!("no upright line crosses the same sides in {name}. Nothing was changed"),
+                })
+            })?;
+            out.insert(layer.id.clone(), cut);
+        }
+        Ok(out)
+    }
+
     /// `t` on every matched layer. Guides, annotations and hints belong to one layer: `t` without them, and nothing when
     /// it names nothing else.
     pub(in crate::cmd) fn targets(&self, t: &Targets) -> Vec<Targets> {
@@ -355,7 +380,7 @@ impl Plan {
 }
 
 fn incompatible(p: &Params, layer: &str) -> EngineError {
-    p.bad(format!("the edit would leave layer {layer} incompatible with the edited one; edit the layers one at a time"))
+    p.bad(format!("after the edit, layer {layer} would no longer match the edited one; edit the layers one at a time"))
 }
 
 /// What `e` says, without the name of the command.

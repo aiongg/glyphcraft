@@ -126,3 +126,45 @@ fn status_requests_the_definitions_do_not_allow_are_refused() {
     run(&mut s, "font.setStatusDefinitions", json!({"statuses": []}));
     assert!(definitions(s.font().unwrap()).is_empty());
 }
+
+/// Glyphs go with a status that gets another number, all at once and in the step that renumbers it; every other stored
+/// number stays.
+#[test]
+fn glyphs_take_the_new_number_of_their_status() {
+    let entry = |code: i64, name: &str, was: Option<i64>| json!({"code": code, "name": name, "color": [0, 0, 0], "was": was});
+    let define = |list: Vec<Value>| json!({"statuses": list});
+    let stored = |s: &Session| ["A", "B", "a", "b"].map(|g| stored_status(s.font().unwrap(), g).unwrap());
+    // A, B and a are in the statuses 1, 2 and 3; b keeps a 5 that no status defines. A is locked.
+    let session = || {
+        let mut s = Session::new();
+        run(&mut s, "file.new", json!({"familyName": "Status Sans"}));
+        let four = [(1, "one"), (2, "two"), (3, "three"), (5, "five")].map(|(code, name)| entry(code, name, None));
+        run(&mut s, "font.setStatusDefinitions", define(four.to_vec()));
+        for (glyph, status) in [("A", 1), ("B", 2), ("a", 3), ("b", 5)] {
+            run(&mut s, "glyph.setStatus", json!({"glyphs": [glyph], "status": status}));
+        }
+        let three = [(1, "one"), (2, "two"), (3, "three")].map(|(code, name)| entry(code, name, None));
+        run(&mut s, "font.setStatusDefinitions", define(three.to_vec()));
+        run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["A"], "locked": true}));
+        s
+    };
+    let cases: [(&str, Vec<Value>, [i64; 4]); 6] = [
+        ("a swap", vec![entry(2, "one", Some(1)), entry(1, "two", Some(2)), entry(3, "three", Some(3))], [2, 1, 3, 5]),
+        ("a chain", vec![entry(2, "one", Some(1)), entry(3, "two", Some(2)), entry(4, "three", Some(3))], [2, 3, 4, 5]),
+        ("onto a number glyphs have already", vec![entry(5, "one", Some(1))], [5, 2, 3, 5]),
+        ("a status removed", vec![entry(1, "one", Some(1)), entry(3, "three", Some(3))], [1, 2, 3, 5]),
+        ("onto the number of a removed one", vec![entry(2, "one", Some(1))], [2, 2, 3, 5]),
+        ("no `was`", vec![entry(4, "one", None)], [1, 2, 3, 5]),
+    ];
+    for (case, list, expected) in cases {
+        let mut s = session();
+        let before = (definitions(s.font().unwrap()), stored(&s));
+        run(&mut s, "font.setStatusDefinitions", define(list));
+        assert_eq!(stored(&s), expected, "{case}");
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!((definitions(s.font().unwrap()), stored(&s)), before, "{case}: one undo step");
+    }
+    let mut s = session();
+    refused(&mut s, "font.setStatusDefinitions", define(vec![entry(2, "one", Some(1)), entry(3, "two", Some(1))]));
+    refused(&mut s, "font.setStatusDefinitions", define(vec![json!({"code": 2, "name": "one", "color": [0, 0, 0], "was": "1"})]));
+}

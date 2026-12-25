@@ -102,8 +102,8 @@ pub fn influence(font: &Font, designspace: &Designspace, glyph: &str, location: 
             continue;
         }
         // Sources at another value of a discrete axis have no part in this location.
-        let master_at = font.masters.iter().find(|m| m.id == source.master).map_or(&[][..], |m| m.location.as_slice());
-        if !glyphcraft_interp::regions::same_sub_space(font, &location.0, master_at) {
+        let master_at = font.masters.iter().find(|m| m.id == source.master).map(|m| m.location.in_order(&font.axes)).unwrap_or_default();
+        if !glyphcraft_interp::regions::same_sub_space(font, &location.0, &master_at) {
             continue;
         }
         let Some(layer) = g.layers.iter().find(|l| l.id == source.layer_id) else { continue };
@@ -169,7 +169,7 @@ fn set_source_active(s: &mut Session, value: &Value) -> Result<Value> {
         return Ok(reply(false));
     }
     let readable_before = GlyphSources::of(font, &designspace, &glyph).is_ok();
-    s.edit("Use Source in Interpolation", |font| {
+    s.edit(if active { "Use Source in Interpolation" } else { "Leave Source Out of Interpolation" }, |font| {
         {
             let mut g = font.glyph_mut(&glyph)?;
             let layer = g.layers.iter_mut().find(|l| l.id == id).ok_or_else(|| p.bad(format!("glyph `{glyph}` has no layer `{id}`")))?;
@@ -194,7 +194,12 @@ pub(super) fn show_source_influence(s: &mut Session, value: &Value) -> Result<Va
     let mut location = ds.origin().map(|m| m.location.clone()).ok_or_else(|| p.bad("the font has no masters"))?;
     if let Some(given) = p.opt_object("location")? {
         if given.len() > ds.axes().len() {
-            return Err(p.bad(format!("`location` names {} axes; the font has {}", given.len(), ds.axes().len())));
+            return Err(p.bad(format!(
+                "`location` names {} {axes}; the font has {}",
+                given.len(),
+                ds.axes().len(),
+                axes = glyphcraft_model::noun(given.len(), "axis", "axes")
+            )));
         }
         for (tag, v) in given {
             let (i, _) = ds.axis(tag).ok_or_else(|| p.bad(format!("the font has no axis `{tag}`")))?;

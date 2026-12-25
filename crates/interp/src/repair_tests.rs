@@ -120,7 +120,7 @@ fn a_repair_reaches_every_set_a_master_layer_stands_in() {
     let off = |x: f64, y: f64| (x, y, OffCurve);
     let curved = [(0.0, 0.0, Line), off(100.0, -50.0), off(200.0, -50.0), (400.0, 0.0, Curve), (400.0, 600.0, Line)];
     let mut alternate = layer("black", "alt", vec![path(true, &curved)]);
-    alternate.info.attrs.axis_rules = vec![AxisRule { min: Some(600.0), max: None }];
+    alternate.info.attrs.axis_rules = glyphcraft_model::PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }]);
     let layers = vec![layer("thin", "thin", vec![path(true, &SQUARE)]), layer("black", "black", vec![path(true, &SQUARE)]), alternate];
     let font = two_masters(vec![glyph("a", layers)]);
     let (fixed, repairs) = repaired(&font).unwrap();

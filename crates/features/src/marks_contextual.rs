@@ -456,16 +456,6 @@ pub(crate) fn contextual_name(name: &str) -> Result<Option<ContextualName>, &'st
     }
 }
 
-/// The anchor name a parsed kind came from, for `*` names (which read as base or ligature
-/// anchors).
-fn kind_name(kind: &AnchorKind) -> Option<String> {
-    match kind {
-        AnchorKind::Base(g) => Some(g.clone()),
-        AnchorKind::Ligature { group, index } => Some(format!("{group}_{index}")),
-        _ => None,
-    }
-}
-
 /// One contextual anchor that takes part.
 #[derive(Clone, Debug)]
 struct Contextual {
@@ -949,9 +939,13 @@ fn write(req: &ContextualRequest, placeholders: bool) -> Result<Option<Written>,
                 }
                 _ => {}
             }
-            let Some(name) = kind_name(&a.kind).filter(|n| n.starts_with('*')) else { continue };
+            // A `*` name reads as a base or a ligature anchor.
+            if !a.name.starts_with('*') || !matches!(a.kind, AnchorKind::Base(_) | AnchorKind::Ligature { .. }) {
+                continue;
+            }
+            let name = &a.name;
             let Some(context) = req.contexts.0.get(&(glyph.to_string(), name.clone())) else { continue };
-            match contextual_name(&name) {
+            match contextual_name(name) {
                 Ok(Some(parsed)) => {
                     base_keys.insert(parsed.key.clone());
                     found.push((*gid, parsed, (a.point(), a.kind.clone()), context.as_str()));

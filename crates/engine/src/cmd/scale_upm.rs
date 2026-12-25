@@ -85,7 +85,7 @@ mod tests {
                 brace.id = "brace-1".into();
                 brace.width = 640.0;
                 brace.shapes.push(Shape::Path(Path::rect(17.0, 0.0, 351.0, 703.0)));
-                brace.info.attrs.coordinates = vec![Some(100.0)];
+                brace.info.attrs.coordinates = glyphcraft_model::PerAxis::as_read(vec![Some(100.0)]);
                 g.layers.push(brace);
             }
             {
@@ -146,7 +146,7 @@ mod tests {
             assert_eq!(place.items, vec![PValue::Number(Number::int(246)), PValue::Number(Number::int(-43))]);
             let brace = a.layers.iter().find(|l| l.id == "brace-1").unwrap();
             assert_eq!(brace.width, 1311.0); // 1310.72
-            assert_eq!(brace.info.attrs.coordinates, vec![Some(100.0)]);
+            assert_eq!(brace.info.attrs.coordinates, glyphcraft_model::PerAxis::as_read(vec![Some(100.0)]));
             let Shape::Component(c) = &font.glyph("B").unwrap().layer("m01").unwrap().shapes[0] else { panic!("component") };
             assert_eq!(c.transform, Transform::Decomposed { pos: (27.0, -18.0), scale: (0.75, 0.5), angle: 10.0, slant: (0.0, 0.0) });
             let m = &font.masters[0];

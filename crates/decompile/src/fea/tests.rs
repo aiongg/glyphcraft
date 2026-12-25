@@ -1,6 +1,6 @@
 use glyphcraft_compile::var::compile_variable;
 use glyphcraft_compile::{Options, compile_ttf};
-use glyphcraft_model::{Axis, Font, Glyph, GlyphTable, Layer, Localized, Master, Path, Shape, Snippet, Target};
+use glyphcraft_model::{Axis, Font, Glyph, GlyphTable, Layer, Localized, Master, Path, PerAxis, Shape, Snippet, Target};
 
 use super::*;
 
@@ -627,10 +627,10 @@ fn the_language_systems_stay_on_when_a_glyph_name_turns_the_other_entries_off() 
 /// Thin (wght 100) and Black (900) with the glyphs the variable feature code below names.
 pub(crate) fn variable_source() -> Font {
     let mut f = Font::new("Variable Code");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(vec![
-        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..Master::default() },
-        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..Master::default() },
+        Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..Master::default() },
+        Master { id: "black".into(), name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..Master::default() },
     ]);
     let layer = |master: &str, width: f64| {
         let mut l = Layer::new(master, width);
@@ -669,7 +669,7 @@ fn a_value_that_peaks_between_the_masters_keeps_its_value_there() {
     let mut f = variable_source();
     let mut brace = Layer::new("thin", 380.0);
     brace.id = "b-500".into();
-    brace.info.attrs.coordinates = vec![Some(500.0)];
+    brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
     brace.shapes = vec![Shape::Path(Path::rect(0.0, 0.0, 190.0, 700.0))];
     f.glyph_mut("b").unwrap().layers.push(brace);
     Arc::make_mut(&mut f.features).features.push(entry("ss01", "pos a <0 0 (50 wght=500:75 wght=900:80) 0>;"));
@@ -712,11 +712,11 @@ fn an_opened_variable_font_with_variable_feature_code_exports_static_fonts() {
     let bytes = compile_variable(&source, None, &Options::default(), &Default::default()).unwrap().compiled.bytes;
     let mut font = crate::decompile(&bytes, None).unwrap().font;
     assert!(code(&font.features.features, "cpsp").contains("wght=1n:80"), "{:#?}", font.features);
-    let middle = font.masters[0].location.iter().zip(&font.masters[1].location).map(|(a, b)| (a + b) / 2.0).collect::<Vec<f64>>();
+    let middle = font.masters[0].location.values().zip(font.masters[1].location.values()).map(|(a, b)| (a + b) / 2.0).collect::<Vec<f64>>();
     font.instances = Arc::new(vec![glyphcraft_model::Instance {
         name: "Medium".into(),
         weight_class: Some(glyphcraft_model::StyleClass::Number(500.0)),
-        location: middle,
+        location: font.axes.at(middle),
         ..Default::default()
     }]);
     let master = |i: usize| Target::Master(font.masters[i].id.clone());

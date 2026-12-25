@@ -1,6 +1,6 @@
 //! The files the work on this thread has put in place, for an error that has to say which of them stay.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 
 /// Most files kept; more are only counted.
@@ -27,11 +27,25 @@ impl Written {
 
 thread_local! {
     static WRITTEN: RefCell<Option<Written>> = const { RefCell::new(None) };
+    static MARK: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Another number than before when this thread changed files in between, or may have ([`touched`]), also when what it did
+/// ended in a panic.
+pub fn mark() -> u64 {
+    MARK.get()
+}
+
+/// Moves [`mark`] for a write that failed: a file can be in its place all the same, as when only the flush of its folder
+/// fails. Nothing is collected.
+pub fn touched() {
+    MARK.set(MARK.get().wrapping_add(1));
 }
 
 /// Notes that `path` (a file, or a folder that lost files) was changed, while something collects ([`collect`]).
 pub fn record(path: &Path) {
     crate::output::note_written(path);
+    touched();
     WRITTEN.with(|written| {
         if let Ok(mut written) = written.try_borrow_mut()
             && let Some(written) = written.as_mut()

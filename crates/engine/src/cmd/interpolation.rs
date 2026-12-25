@@ -144,9 +144,9 @@ fn incompatible_message(glyph: &str, mismatches: &[Mismatch]) -> String {
     let more = mismatches.len().saturating_sub(MAX_LISTED_MISMATCHES);
     let tail = if more > 0 { format!("; and {more} more") } else { String::new() };
     if listed.is_empty() {
-        format!("`{glyph}` has layers that are not compatible")
+        format!("`{glyph}` has layers that do not match")
     } else {
-        format!("`{glyph}` has layers that are not compatible: {}{tail}", listed.join("; "))
+        format!("`{glyph}` has layers that do not match: {}{tail}", listed.join("; "))
     }
 }
 
@@ -240,7 +240,12 @@ fn interpolate_glyph(s: &mut Session, p: &Value) -> Result<Value> {
 
     let ds = designspace_for(&p, font, None)?;
     if given.len() > ds.axes().len() {
-        return Err(p.bad(format!("`location` names {} axes; the font has {}", given.len(), ds.axes().len())));
+        return Err(p.bad(format!(
+            "`location` names {} {axes}; the font has {}",
+            given.len(),
+            ds.axes().len(),
+            axes = glyphcraft_model::noun(given.len(), "axis", "axes")
+        )));
     }
     for tag in given.keys() {
         if ds.axis(tag).is_none() {
@@ -305,8 +310,12 @@ fn sub_spaces_json(font: &Font, warnings: &mut Vec<String>) -> Vec<Value> {
     let mut out = Vec::with_capacity(combinations.len());
     for (values, at) in combinations.iter().zip(&locations) {
         let values: Map<String, Value> = values.iter().filter_map(|&(i, v)| Some((font.axes.get(i)?.tag.clone(), json!(v)))).collect();
-        let masters: Vec<&str> =
-            font.masters.iter().filter(|m| glyphcraft_interp::regions::same_sub_space(font, at, &m.location)).map(|m| m.id.as_str()).collect();
+        let masters: Vec<&str> = font
+            .masters
+            .iter()
+            .filter(|m| glyphcraft_interp::regions::same_sub_space(font, at, &m.location.in_order(&font.axes)))
+            .map(|m| m.id.as_str())
+            .collect();
         out.push(json!({"values": values, "masters": masters}));
     }
     out
@@ -486,6 +495,7 @@ fn check_compatibility(s: &mut Session, p: &Value) -> Result<Value> {
     // The start points need none of the facts an audit surveys the outlines for.
     let audit = p.bool_or("startPoints", false)?.then(|| AuditContext::with_facts(font, None, None, true));
     let leaders = audit.as_ref().and_then(|_| Leaders::new(font));
+    let data = s.glyph_data()?;
     let ds = designspace_for(&p, font, None)?;
     let mut scope = compat::scope(font, &ds);
     if let Some(raw) = p.get("masters") {
@@ -552,6 +562,7 @@ fn check_compatibility(s: &mut Session, p: &Value) -> Result<Value> {
             let starts = begun.as_ref().map(Vec::as_slice).unwrap_or_default();
             super::match_causes::causes(
                 font,
+                &data,
                 leaders,
                 glyph,
                 &Told { starts, crossings: &crossings, mismatches: &mismatches, astray: &astray },
@@ -784,7 +795,11 @@ fn suggest_point(s: &mut Session, p: &Value) -> Result<Value> {
     let font = s.font()?;
     let MappingPoints { tag, axis, base, points, .. } = mapping_points(&p, font)?;
     if selected > 0 && selected >= points.len() {
-        return Err(p.bad(format!("there is no point {selected}: the axis has {} points", points.len())));
+        return Err(p.bad(format!(
+            "there is no point {selected}: the axis has {} {points}",
+            points.len(),
+            points = glyphcraft_model::noun(points.len(), "point", "points")
+        )));
     }
     let internal = new_point_internal(&points, selected);
     let external = glyphcraft_model::axes::mapping(&base, axis).to_user(internal);

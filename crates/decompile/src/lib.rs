@@ -466,7 +466,7 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
         units_per_em,
         version_major,
         version_minor,
-        axes: Arc::default(),
+        axes: Default::default(),
         metrics: Arc::new(defs),
         stems: Arc::default(),
         numbers: Arc::default(),

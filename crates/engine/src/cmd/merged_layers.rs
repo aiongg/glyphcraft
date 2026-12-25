@@ -2,8 +2,8 @@
 //! (`font.mergeFontsToMasters`), and the intermediate layers that glyphs brought together from two
 //! fonts, or from two states of one, cannot both keep where they are.
 //!
-//! Intermediate coordinates and alternate ranges are stored in the order of the font's own axes, and
-//! component locations and interpolation curves by axis tag. An axis carries over when the merged
+//! Intermediate coordinates and alternate ranges belong to the font's own axes, and component
+//! locations and interpolation curves go by axis tag. An axis carries over when the merged
 //! font has one of its tag and the font's master is at the same design coordinate on it: only then
 //! do the other coordinates mean the same there.
 
@@ -13,9 +13,8 @@ use glyphcraft_interp::places::Places;
 use glyphcraft_interp::sources::{is_inactive, set_inactive};
 use glyphcraft_model::alternates::in_plain_form;
 use glyphcraft_model::axes::design_value;
-use glyphcraft_model::{Axis, AxisRule, Font, Glyph, Layer, LayerAttrs, Master, Shape};
+use glyphcraft_model::{Axis, AxisRule, Font, Glyph, Layer, LayerAttrs, Master, Missing, PerAxis, Shape};
 
-use super::axes::Remap;
 use super::axis_refs::{TagEdit, edit_glyphs};
 
 /// Most glyphs a warning names; the rest are counted.
@@ -39,8 +38,8 @@ pub(super) fn set_aside_crowded(places: &Places, layers: &mut [Layer]) -> usize 
     let crowded = places.crowded(layers, |_| true);
     for &i in &crowded {
         if let Some(layer) = layers.get_mut(i) {
-            layer.info.attrs.coordinates = Vec::new();
-            layer.info.attrs.axis_rules = Vec::new();
+            layer.info.attrs.coordinates.clear();
+            layer.info.attrs.axis_rules.clear();
         }
     }
     crowded.len()
@@ -119,13 +118,30 @@ pub(super) fn named_glyphs(glyphs: &[String]) -> Option<String> {
     Some(named)
 }
 
+/// What a layer has per axis said on the axes of a font being made, whose axis at each place is the one `from` gives of `axes`. An
+/// intermediate or alternate layer stays one.
+fn carried<T: Missing + PartialEq>(old: &PerAxis<T>, axes: &[Axis], from: &[Option<usize>]) -> PerAxis<T> {
+    if old.is_empty() {
+        return PerAxis::default();
+    }
+    let value = |(place, own): (usize, &Option<usize>)| own.map_or_else(|| T::missing(place), |own| old.at_place(axes, own));
+    let mut list: Vec<T> = from.iter().enumerate().map(value).collect();
+    while list.len() > 1 && list.last().is_some_and(|last| *last == T::missing(list.len() - 1)) {
+        list.pop();
+    }
+    if list.is_empty() {
+        list.push(T::missing(0));
+    }
+    PerAxis::as_read(list)
+}
+
 /// `font` with what its layers say on its own axes said on `axes`, where its master sits at
 /// `location`. A layer that sits, or applies, somewhere on an axis that does not carry over becomes a
 /// backup layer.
 pub(super) fn fit(font: &Font, axes: &[Axis], location: &[f64]) -> Fitted {
     // Each master layer holds the main design, so that only alternate layers have ranges to lose.
     let mut out = in_plain_form(font).unwrap_or_else(|| font.clone());
-    let own: Vec<f64> = font.masters.first().map(|m| m.location.clone()).unwrap_or_default();
+    let own: Vec<f64> = font.masters.first().map(|m| m.location.in_order(&font.axes).into_owned()).unwrap_or_default();
     let from: Vec<Option<usize>> = axes
         .iter()
         .zip(location)
@@ -135,11 +151,10 @@ pub(super) fn fit(font: &Font, axes: &[Axis], location: &[f64]) -> Fitted {
 
     let leaves = |attrs: &LayerAttrs| {
         (0..font.axes.len()).filter(|&i| !carries(i)).any(|i| {
-            let away = attrs.coordinates.get(i).copied().flatten().is_some_and(|v| (v - design_value(&own, i)).abs() > SAME_COORDINATE);
-            away || attrs.axis_rules.get(i).is_some_and(|r| r.min.is_some() || r.max.is_some())
+            let away = attrs.coordinates.at_place(&font.axes, i).is_some_and(|v| (v - design_value(&own, i)).abs() > SAME_COORDINATE);
+            away || attrs.axis_rules.at_place(&font.axes, i) != AxisRule::default()
         })
     };
-    let remap = Remap(from.clone());
     let mut set_aside = 0usize;
     for gi in 0..out.glyphs.len() {
         let special = |l: &Layer| !l.info.attrs.coordinates.is_empty() || !l.info.attrs.axis_rules.is_empty();
@@ -150,14 +165,14 @@ pub(super) fn fit(font: &Font, axes: &[Axis], location: &[f64]) -> Fitted {
         for layer in g.layers.iter_mut().filter(|l| special(l)) {
             let main = layer.is_master_layer();
             let attrs = &mut layer.info.attrs;
-            let (coordinates, rules): (Vec<Option<f64>>, Vec<AxisRule>) = if leaves(attrs) {
+            if leaves(attrs) {
                 set_aside = set_aside.saturating_add(usize::from(!main));
-                (Vec::new(), Vec::new())
+                attrs.coordinates.clear();
+                attrs.axis_rules.clear();
             } else {
-                (remap.coordinates(&attrs.coordinates), remap.rules(&attrs.axis_rules))
-            };
-            attrs.coordinates = coordinates;
-            attrs.axis_rules = rules;
+                attrs.coordinates = carried(&attrs.coordinates, &font.axes, &from);
+                attrs.axis_rules = carried(&attrs.axis_rules, &font.axes, &from);
+            }
         }
     }
 
