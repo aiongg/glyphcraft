@@ -2559,7 +2559,7 @@ mod tests {
         let build = |ends: &[(f64, f64)], origin: &str, brace: bool, at: f64| {
             let mut n = glyph("n", vec![layer("thin", "thin", vec![rect(100.0)]), layer("black", "black", vec![rect(300.0)])]);
             if brace {
-                let mut middle = layer("middle", "thin", vec![rect(250.0)]);
+                let mut middle = layer("thin", "middle", vec![rect(250.0)]);
                 middle.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
                 n.layers.push(middle);
             }
