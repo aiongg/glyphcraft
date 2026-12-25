@@ -29,6 +29,7 @@
 //! tool that is on.
 
 mod again;
+pub mod alone;
 pub mod asked;
 mod bar;
 pub mod checks;
@@ -369,6 +370,10 @@ pub struct Canvas {
     labelled: Vec<Rect>,
     /// How much of the lower part of the paper the row lies over that says which styles can't be used.
     covered: f32,
+    /// The held letter shows alone.
+    alone: Option<alone::Alone>,
+    /// The letter that was put behind the held one, until its line is shaped ([`Canvas::find_behind`]).
+    behind: Option<(Spot, Arc<str>)>,
     /// What has the keyboard while the paper does.
     pub paper: Option<Id>,
     /// The shapes of this pass that are the ground, the letters and what a tool shows under them.
@@ -388,7 +393,7 @@ impl Canvas {
     fn leave(&self, font: u64) -> Left {
         let stack = &self.stack;
         let (texts, made, changed) = (stack.saved(), stack.made(), stack.noted().is_some());
-        let eye = self.before.map_or(self.eye, |(eye, _)| eye);
+        let eye = self.before.map_or(self.lines_eye(), |(eye, _)| eye);
         let place = |spot: Spot| Some((stack.texts().position(|text| text.id == spot.text)?, spot));
         let held = self.held.and_then(place).or_else(|| self.before.and_then(|(_, held)| held).and_then(place));
         let used = self.line_in_use().and_then(|(id, row)| {
@@ -693,6 +698,9 @@ impl Canvas {
     /// the view stays; without one it begins a new line. `false` when the canvas is full.
     pub fn pick(&mut self, name: &Arc<str>, cx: &mut PlaceCx<'_>) -> bool {
         self.turns.clear();
+        if self.is_alone() {
+            return self.pick_alone(name, cx);
+        }
         if let Some(spot) = self.held.and_then(|spot| self.put(spot, name, cx)) {
             self.hold(spot, cx);
             return true;
@@ -975,7 +983,7 @@ impl Canvas {
     /// at the gutter again.
     fn keep_line(&mut self) {
         let desk = self.desk();
-        if !self.whole || self.fresh.is_some() || !desk.is_positive() {
+        if !self.whole || self.fresh.is_some() || self.is_apart() || !desk.is_positive() {
             return;
         }
         let Some(id) = self.text().map(|text| text.id) else { return };
@@ -1150,10 +1158,12 @@ impl Canvas {
     /// A view moved by hand goes no further than to where half of the paper is empty; what is smaller than that stays in view
     /// as a whole. A view that was further out already may stay there.
     pub fn stop_at_the_end(&mut self, before: &Eye) {
-        let areas = self.laid.lines.iter().map(Line::area);
-        let Some(all) = areas.reduce(|a, b| a.union(b)).filter(Area::is_finite) else { return };
+        let one = self.held().filter(|_| self.is_alone()).map(|(line, letter)| whole_glyph(line, letter));
+        let lines = || self.laid.lines.iter().map(Line::area).reduce(|a, b| a.union(b));
+        let Some(all) = one.or_else(lines).filter(Area::is_finite) else { return };
         let (desk, zoom, edge) = (self.desk(), self.eye.zoom, f64::from(self.edge) / self.eye.zoom);
-        let top = self.laid.blocks.first().map_or(all.y0, |block| self.top_of(block).min(all.y0));
+        let first = self.laid.blocks.first().filter(|_| !self.is_alone());
+        let top = first.map_or(all.y0, |block| self.top_of(block).min(all.y0));
         // `at` is where the paper begins on the canvas, `was` where it did.
         let one = |at: f64, was: f64, (low, high): (f64, f64), room: f32| {
             let (room, size) = (f64::from(room) / zoom, high - low);
@@ -1191,6 +1201,10 @@ impl Canvas {
         let lines = &self.laid.lines;
         let held = self.held();
         let glyph = held.and_then(|(line, letter)| self.filled(whole_glyph(line, letter), f64::INFINITY));
+        // The lines don't show.
+        if self.is_alone() {
+            return [glyph, None, None];
+        }
         let now = self.text().map(|text| text.id);
         let used = held.map(|(line, _)| line).or_else(|| lines.iter().find(|line| Some(line.text) == now)).or_else(|| lines.first());
         let line = used.and_then(|line| self.filled(line.area(), f64::INFINITY));
@@ -1245,7 +1259,7 @@ impl Canvas {
 
     fn stay_at(&mut self, sized: bool) {
         // Texts that were just opened get a view of their own, and a change that is not laid out yet goes on.
-        if self.fresh.is_some() || self.still.is_some_and(|still| (still.eye.at, still.eye.zoom) == (self.eye.at, self.eye.zoom)) {
+        if self.is_apart() || self.fresh.is_some() || self.still.is_some_and(|still| (still.eye.at, still.eye.zoom) == (self.eye.at, self.eye.zoom)) {
             return;
         }
         self.still = None;
@@ -1324,8 +1338,8 @@ impl Canvas {
 
     /// Brings a part of the canvas into view, moving as little as needed.
     pub fn reveal(&mut self, area: Area) {
-        // Texts that were just opened get a view of their own.
-        if self.fresh.is_none() {
+        // Texts that were just opened get a view of their own, and so does a letter that shows alone.
+        if self.fresh.is_none() && !self.is_apart() {
             let area = self.with_air(area);
             self.eye.show(area);
         }
@@ -1348,7 +1362,7 @@ impl Canvas {
         if !self.whole || self.fresh.is_some() || !self.desk().is_positive() {
             return;
         }
-        let Some(opened) = self.opened.take() else { return };
+        let Some(opened) = self.opened.take().filter(|_| !self.is_apart()) else { return };
         if draws && opened == Opened::Large {
             let large = self
                 .held()
@@ -1465,7 +1479,7 @@ impl Canvas {
     /// The first thing the person does to the view, or to words nobody asked for, ends that. While an offered
     /// text shows, the view is that of this one, and the others wait.
     fn fit_again(&mut self, window: Vec2) {
-        if self.fresh.is_some() || self.stack.strip().is_some() || !self.desk().is_positive() {
+        if self.fresh.is_some() || self.is_alone() || self.stack.strip().is_some() || !self.desk().is_positive() {
             return;
         }
         let Some(fitted) = self.fitted else { return };
@@ -1505,7 +1519,7 @@ impl Canvas {
     /// stay as and where they are.
     pub fn offer(&mut self, offer: Offer, cx: &mut PlaceCx<'_>) {
         if self.stack.strip().is_none() {
-            self.before = Some((self.eye, self.held));
+            self.before = Some((self.lines_eye(), self.held));
         }
         let spot = self.stack.offer(offer);
         self.lay(cx);
@@ -1650,7 +1664,9 @@ impl Canvas {
             return;
         }
         let before = self.before.take();
-        if let Some((eye, _)) = before {
+        if let Some((eye, _)) = before
+            && !self.keep_lines_eye(eye)
+        {
             self.frame(eye);
         }
         self.lay(cx);
@@ -1827,6 +1843,7 @@ impl Canvas {
     fn go_on(&mut self, types: bool, cx: &mut PlaceCx<'_>) {
         self.lay(cx);
         self.insist(cx);
+        self.find_behind(cx);
         if let Some(name) = self.follows.take() {
             self.follow(name, cx);
         }
@@ -2865,6 +2882,7 @@ impl Place for Edit {
             let draws = self.draws_letters();
             self.canvas.bring_whole(draws);
         }
+        self.canvas.settle_alone(cx);
         let margin = cx.old_window().models.canvas_tokens.fit_margin;
         self.canvas.turn_on(cx.view.em(), margin);
         if !ui.input(|i| i.pointer.any_down()) {

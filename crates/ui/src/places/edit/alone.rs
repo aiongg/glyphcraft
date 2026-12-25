@@ -1,0 +1,311 @@
+//! One glyph alone: Edit shows the held letter of a line and nothing else of the lines, which stay the only record of what one
+//! works on. All of them stay laid out; what is painted, what a click is on and what the view goes by is the held letter's.
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use craft::behavior::kurbo::{Point, Rect as Area};
+use egui::{Key, Modifiers, Pos2, Rect, pos2, vec2};
+use glyphcraft_tools::{Key as ToolKey, KeyEvent};
+
+use super::eye::{Eye, ZOOM};
+use super::hit::Hit;
+use super::lay::{Laid, Letter, Line};
+use super::texts::Spot;
+use super::{Canvas, NUMBERS, drop_inside, item, letter_area, whole_glyph};
+use crate::app::Msg;
+use crate::canvas::tools::ToolInput;
+use crate::places::shared::cell;
+use crate::places::tokens::gap;
+use crate::places::{PlaceCx, Press};
+
+/// The view of one letter ([`Canvas::is_alone`]).
+#[derive(Clone, Debug, Default)]
+pub struct Alone {
+    /// The view of the lines and the letter held in them, for the way back.
+    lines: Eye,
+    from: Option<Spot>,
+    /// The letter as it stood in the last pass; `None` until the view was fitted to it.
+    stood: Option<Stood>,
+}
+
+/// Where a letter stands on the canvas.
+#[derive(Clone, Debug)]
+struct Stood {
+    spot: Spot,
+    name: Arc<str>,
+    origin: Point,
+    /// The scale of its line.
+    scale: f64,
+}
+
+/// The letters of a line one goes through, from left to right: every glyph but spaces.
+pub(super) fn glyphs(line: &Line) -> impl DoubleEndedIterator<Item = usize> + '_ {
+    let some = |letter: &Letter| letter.missing.is_none() && !letter.is_around() && !letter.name.is_empty();
+    line.letters.iter().enumerate().filter(move |(_, l)| some(l) && !cell::is_blank(&line.view, &l.name)).map(|(i, _)| i)
+}
+
+/// Whether a key goes to the letter at the right (`true`) or the left of the held one: an arrow with Alt.
+pub(super) fn along(key: &KeyEvent) -> Option<bool> {
+    let alt = key.pressed && key.mods.alt && !(key.mods.shift || key.mods.cmd || key.mods.ctrl);
+    arrow(key).filter(|_| alt)
+}
+
+fn arrow(key: &KeyEvent) -> Option<bool> {
+    match key.key {
+        ToolKey::Left => Some(false),
+        ToolKey::Right => Some(true),
+        _ => None,
+    }
+}
+
+impl Canvas {
+    /// Whether the held letter shows alone.
+    pub fn is_alone(&self) -> bool {
+        self.alone.is_some()
+    }
+
+    /// Whether the view is that of the letter alone, and no longer the one of the lines.
+    pub(super) fn is_apart(&self) -> bool {
+        self.alone.as_ref().is_some_and(|alone| alone.stood.is_some())
+    }
+
+    /// The view of the lines, also while a letter shows alone.
+    pub(super) fn lines_eye(&self) -> Eye {
+        self.alone.as_ref().filter(|alone| alone.stood.is_some()).map_or(self.eye, |alone| alone.lines)
+    }
+
+    /// Gives the lines another view for the way back. `false` while they show.
+    pub(super) fn keep_lines_eye(&mut self, eye: Eye) -> bool {
+        let Some(alone) = self.alone.as_mut().filter(|alone| alone.stood.is_some()) else { return false };
+        alone.lines = eye;
+        true
+    }
+
+    /// Whether a letter shows, by its line and its place there: all do, or the held one alone.
+    pub fn shows_letter(&self, line: usize, letter: usize) -> bool {
+        !self.is_alone() || self.held.and_then(|spot| self.laid.find(spot)) == Some((line, letter))
+    }
+
+    /// Whether a line has a letter that shows.
+    pub fn shows_line(&self, line: usize) -> bool {
+        !self.is_alone() || self.held.and_then(|spot| self.laid.find(spot)).is_some_and(|(l, _)| l == line)
+    }
+
+    /// What a point of the screen is on, of what shows.
+    pub fn hit(&self, at: Pos2) -> Option<Hit> {
+        let hit = Hit::of(&self.laid, &self.eye, at)?;
+        let shows = |hit: &Hit| hit.letter.is_some_and(|letter| self.shows_letter(hit.line, letter));
+        (!self.is_alone() || shows(&hit)).then_some(hit)
+    }
+
+    /// The field of the held letter on the screen, with the numbers under it.
+    pub(super) fn field(&self) -> Option<Rect> {
+        let (line, letter) = self.held()?;
+        let room = self.on_screen(letter_area(line, letter).union(whole_glyph(line, letter)));
+        Some(Rect::from_min_max(room.min, pos2(room.right(), room.bottom() + NUMBERS)).expand2(vec2(gap::M, 0.0)))
+    }
+
+    /// Shows the held letter alone, else the first one of the line in use. `false` when that line has none.
+    pub fn go_alone(&mut self, cx: &mut PlaceCx<'_>) -> bool {
+        if self.is_alone() {
+            return true;
+        }
+        if self.held().is_none() {
+            let row = self.line_in_use().and_then(|(id, row)| Some((id, self.stack.get(id)?.row_with(row)?)));
+            let laid = Rc::clone(&self.laid);
+            let line = laid.lines.iter().find(|line| Some((line.text, line.row)) == row);
+            let Some(spot) = line.and_then(|line| line.spot(if line.to_left { glyphs(line).next_back() } else { glyphs(line).next() }?)) else {
+                return false;
+            };
+            self.hold(spot, cx);
+        }
+        (self.away, self.still) = (None, None);
+        self.alone = Some(Alone::default());
+        true
+    }
+
+    /// Goes back to the lines, at the zoom and place they had. A letter one went to meanwhile comes into view.
+    pub fn among_lines(&mut self) {
+        let Some(alone) = self.alone.take() else { return };
+        if alone.stood.is_none() {
+            return;
+        }
+        self.away = None;
+        self.frame(alone.lines);
+        if self.held != alone.from {
+            self.reveal_held();
+        }
+    }
+
+    /// Keeps the view with the letter that shows alone, once in a pass: the same letter stays where it is on the screen, whatever
+    /// moves it in its line, and another one comes to the middle at the same zoom.
+    pub(super) fn settle_alone(&mut self, cx: &PlaceCx<'_>) {
+        if !self.is_alone() || self.fresh.is_some() || !self.desk().is_positive() {
+            return;
+        }
+        let Some((spot, (line, letter))) = self.held.zip(self.held()) else {
+            // Lines that are still being shaped have other letters for a pass.
+            if self.whole && !cx.changing() {
+                self.among_lines();
+            }
+            return;
+        };
+        let origin = Point::new(line.left + letter.x * line.scale, line.base - letter.y * line.scale);
+        let now = Stood { spot, name: Arc::clone(&letter.name), origin, scale: line.scale };
+        let area = whole_glyph(line, letter);
+        let Some(mut alone) = self.alone.take() else { return };
+        let eye = match &alone.stood {
+            None => {
+                (alone.lines, alone.from) = (self.eye, Some(spot));
+                self.filled(area, f64::INFINITY)
+            }
+            Some(before) => {
+                let zoom = (self.eye.zoom * before.scale / now.scale).clamp(*ZOOM.start(), *ZOOM.end());
+                let same = (before.spot, &before.name) == (now.spot, &now.name);
+                Some(if same { self.anchored(before.origin, origin, zoom) } else { self.centered(area, zoom) })
+            }
+        };
+        if let Some(eye) = eye.filter(|eye| eye.zoom.is_finite() && eye.at.x.is_finite() && eye.at.y.is_finite()) {
+            self.frame(eye);
+            alone.stood = Some(now);
+        }
+        self.alone = Some(alone);
+    }
+
+    /// The view in which `to` stands on the screen where `from` does now.
+    fn anchored(&self, from: Point, to: Point, zoom: f64) -> Eye {
+        let by = (from - self.eye.at) * self.eye.zoom / zoom;
+        Eye { at: to - by, zoom, ..self.eye }
+    }
+
+    fn centered(&self, area: Area, zoom: f64) -> Eye {
+        let by = self.desk().center() - self.eye.paper.min;
+        let middle = area.center();
+        Eye { at: Point::new(middle.x - f64::from(by.x) / zoom, middle.y - f64::from(by.y) / zoom), zoom, ..self.eye }
+    }
+
+    /// The letter beside the held one in its line, spaces left out; `None` at the end of the line.
+    pub(super) fn beside_held(&self, right: bool) -> Option<Spot> {
+        let (l, i) = self.laid.find(self.held?)?;
+        let line = self.laid.lines.get(l)?;
+        let next = if right { glyphs(line).find(|n| *n > i) } else { glyphs(line).rev().find(|n| *n < i) };
+        line.spot(next?)
+    }
+
+    /// Goes to the letter at the right or the left in the line. `false` at the end of the line.
+    pub fn step_in_line(&mut self, right: bool, cx: &mut PlaceCx<'_>) -> bool {
+        let Some(spot) = self.beside_held(right) else { return false };
+        self.hold(spot, cx);
+        if !self.is_alone() {
+            self.reveal_held();
+        }
+        true
+    }
+
+    /// Where a press that no tool heard goes along the line. Without Alt an arrow does it while nothing else has a use for it: with one
+    /// letter alone (`free`: nothing in it is selected).
+    pub(super) fn step_key(&self, press: Press, free: bool) -> Option<bool> {
+        let right = match press.key {
+            Key::ArrowLeft => false,
+            Key::ArrowRight => true,
+            _ => return None,
+        };
+        let goes = press.mods == Modifiers::ALT || (press.mods == Modifiers::NONE && free && self.is_alone());
+        (goes && !press.control).then_some(right)
+    }
+
+    /// Takes the arrows that go along the line from what today's canvas heard in this pass. Whether it went anywhere.
+    pub(super) fn walk(&mut self, cx: &mut PlaceCx<'_>) -> bool {
+        let app = cx.old_window();
+        let free = self.is_alone() && app.tools.selection.is_empty() && !app.tools.image;
+        let mut steps = Vec::new();
+        app.sent.retain(|msg| {
+            let Msg::Tool(ToolInput::Key(key)) = msg else { return true };
+            let plain = || arrow(key).filter(|_| free && key.pressed && !(key.mods.shift || key.mods.alt || key.mods.cmd || key.mods.ctrl));
+            let Some(right) = along(key).or_else(plain) else { return true };
+            steps.push(right);
+            false
+        });
+        steps.into_iter().fold(false, |went, right| self.step_in_line(right, cx) | went)
+    }
+
+    /// A press on the letter `name` in Glyphs while one shows alone: the line goes to it where it has it, the next one after the
+    /// held letter before the first, and else gets it behind the held one. Nothing is replaced.
+    pub(super) fn pick_alone(&mut self, name: &Arc<str>, cx: &mut PlaceCx<'_>) -> bool {
+        let laid = Rc::clone(&self.laid);
+        let found = self.held.and_then(|spot| laid.find(spot)).and_then(|(l, i)| {
+            let line = laid.lines.get(l)?;
+            let mut same: Vec<usize> = glyphs(line).filter(|n| line.letters.get(*n).is_some_and(|letter| letter.name == *name)).collect();
+            if line.to_left {
+                same.reverse();
+            }
+            let after = |n: &&usize| if line.to_left { **n < i } else { **n > i };
+            line.spot(*same.iter().find(after).or_else(|| same.first())?)
+        });
+        match found {
+            Some(spot) => {
+                self.hold(spot, cx);
+                true
+            }
+            None => self.put_behind(name, cx),
+        }
+    }
+
+    /// The base glyph `name` of a component of the held letter comes behind that in its line and is held, so that one sees both
+    /// change. Where it stands there already it is only held. `false` when no letter is held or the line is full.
+    pub fn bring_behind(&mut self, name: &Arc<str>, cx: &mut PlaceCx<'_>) -> bool {
+        let next = self.held().map(|(line, _)| !line.to_left).and_then(|right| self.beside_held(right));
+        let there = |laid: &Laid, spot: Spot| laid.find(spot).and_then(|(l, i)| laid.lines.get(l)?.letters.get(i)).is_some_and(|l| l.name == *name);
+        if let Some(spot) = next.filter(|spot| there(&self.laid, *spot)) {
+            self.hold(spot, cx);
+            self.reveal_held();
+            return true;
+        }
+        self.put_behind(name, cx)
+    }
+
+    /// Puts the letter `name` behind the held one, as a step of its own, and holds it.
+    fn put_behind(&mut self, name: &Arc<str>, cx: &mut PlaceCx<'_>) -> bool {
+        let Some((text, items)) = self.held().map(|(line, letter)| (line.text, letter.items.clone())) else { return false };
+        if items.is_empty() {
+            return false;
+        }
+        let (at, new, mut done) = (items.end, item(&cx.view.doc, name), false);
+        let written = self.write(text, cx, |text| done = text.replace(at..at, vec![new]));
+        self.stack.rest();
+        if !(written && done) {
+            return false;
+        }
+        let spot = Spot { text, item: at, nth: 0 };
+        self.hold(spot, cx);
+        self.behind = Some((spot, Arc::clone(name)));
+        self.find_behind(cx);
+        self.reveal_held();
+        true
+    }
+
+    /// Once the line is shaped, holds the letter that was put behind another one also where it is a mark on that.
+    pub(super) fn find_behind(&mut self, cx: &mut PlaceCx<'_>) {
+        if !self.whole {
+            return;
+        }
+        let Some((spot, name)) = self.behind.take().filter(|(spot, _)| self.held == Some(*spot)) else { return };
+        let laid = Rc::clone(&self.laid);
+        let line = laid.find(spot).and_then(|(l, _)| laid.lines.get(l));
+        let mark = line.and_then(|line| line.spot(line.letters.iter().position(|l| l.name == name && l.items.contains(&spot.item))?));
+        if let Some(mark) = mark.filter(|mark| *mark != spot) {
+            self.by_itself(|canvas| canvas.hold(mark, cx));
+        }
+    }
+
+    /// A click beside the field of the letter that shows alone lets go of what is selected in it; the second of two goes back
+    /// to the lines.
+    pub(super) fn click_beside_field(&mut self, twice: bool, cx: &mut PlaceCx<'_>) {
+        if twice {
+            self.among_lines();
+        } else {
+            drop_inside(cx);
+        }
+    }
+}
