@@ -55,9 +55,7 @@ fn no_side_jumps_when_the_window_changes() {
             // The side that shows Edit says where both stand; else, or where both do, the first one.
             window(&mut t, &|places, app| places.link(app, true));
             if (first, second) == ("edit", "edit") {
-                // As the button does it. They share the letter, and each keeps its own place: it is held in a line that has it.
-                t.with_places(|places, app| places.pass_letter(app, false));
-                t.frames(3);
+                // They share the letter, and each keeps its own place: it is held in a line that has it.
                 assert_eq!((stands(&t, false), stands(&t, true).1), (there.clone(), "h".to_string()), "{note}, linked again");
                 window(&mut t, &|places, app| places.beside(app, None));
                 assert_eq!(stands(&t, false), there, "{note}, alone again");

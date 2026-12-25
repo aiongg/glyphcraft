@@ -464,6 +464,10 @@ impl DocState {
     }
 
     fn carry_places(&mut self, font: &Font, open: bool) {
+        // Each preview of a node that is dragged comes here. The states before share what is changed below.
+        if self.passed.rests(font, open) {
+            return;
+        }
         let desks = &self.desks;
         let places = || {
             let mut places = Places::default();

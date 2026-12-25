@@ -147,6 +147,10 @@ pub enum EditAct {
     },
     Wait(Waits),
     StopWaiting,
+    /// What waits is set aside for what the window does by itself, which would end it, and goes on waiting afterwards. Meanwhile a
+    /// letter of the linked side that is set aside counts as one that waits: nothing goes over there.
+    SetAside,
+    WaitAgain,
     /// The original of a copy in the held letter, or in what is open in that, opens where the copy stands. Nothing opens where
     /// neither has such a copy with a place there.
     OpenPart(PartAt),
@@ -172,7 +176,19 @@ impl EditAct {
     /// Whether the window does it by itself, beside what the person does: a drag that runs and what waits go on.
     fn is_aside(&self) -> bool {
         use EditAct::*;
-        matches!(self, Rest | Measured | Fit { .. } | Types(_) | LaidOut { .. } | Wait(_) | ForLetter(_) | ForLetterShaped { .. } | Noted { .. })
+        matches!(
+            self,
+            Rest | Measured
+                | Fit { .. }
+                | Types(_)
+                | LaidOut { .. }
+                | Wait(_)
+                | SetAside
+                | WaitAgain
+                | ForLetter(_)
+                | ForLetterShaped { .. }
+                | Noted { .. }
+        )
     }
 }
 
@@ -206,6 +222,8 @@ pub struct Edit {
     texts: Stack,
     hand: Hand,
     waits: Option<Waits>,
+    /// What waited, while it is set aside ([`EditAct::SetAside`]).
+    aside: Option<Waits>,
     /// The offered text is for this letter, and is not shaped yet ([`EditAct::ForLetter`]).
     offered_for: Option<(TextId, Arc<str>)>,
 }
@@ -317,7 +335,7 @@ impl Edit {
             EditAct::Offer(_) => self.hand.held.is_some_and(|held| Some(held.text) == self.strip_id()),
             _ => false,
         };
-        let waits = matches!(self.waits, Some(Waits::Letter(_)));
+        let waits = [&self.waits, &self.aside].into_iter().any(|waits| matches!(waits, Some(Waits::Letter(_))));
         let answers = matches!((&before.waits, &self.hand.letter), (Some(Waits::Letter(asked)), Some(now)) if asked == now);
         !waits && !answers && (picked || self.hand.letter != before.hand.letter)
     }
@@ -517,6 +535,15 @@ impl Edit {
             }
             EditAct::Wait(waits) => self.waits = Some(waits.clone()),
             EditAct::StopWaiting => {}
+            EditAct::SetAside => {
+                let now = self.waits.take();
+                self.aside = self.aside.take().or(now);
+            }
+            EditAct::WaitAgain => {
+                if let Some(waits) = self.aside.take() {
+                    self.waits = Some(waits);
+                }
+            }
             EditAct::OpenPart(wanted) => {
                 if let Some(part) = self.opened(wanted, with.font) {
                     self.hand.part = Some(part);
@@ -734,7 +761,9 @@ impl Edit {
 
     pub(crate) fn rename(&mut self, names: &Names<'_>) {
         self.texts.rename(names);
-        self.waits = self.waits.take().and_then(|waits| waits.renamed(names));
+        for waits in [&mut self.waits, &mut self.aside] {
+            *waits = waits.take().and_then(|waits| waits.renamed(names));
+        }
         self.hand.part = self.hand.part.take().and_then(|part| part.renamed(names));
         self.hand.letter = self.hand.letter.take().and_then(|letter| names.follow(letter));
         self.offered_for = self.offered_for.take().and_then(|(text, glyph)| Some((text, names.follow(glyph)?)));
@@ -748,7 +777,9 @@ impl Edit {
             self.hand.part = None;
         }
         self.tend_part(font);
-        self.waits = self.waits.take().filter(|waits| has(waits.glyph()));
+        for waits in [&mut self.waits, &mut self.aside] {
+            *waits = waits.take().filter(|waits| has(waits.glyph()));
+        }
         self.offered_for = self.offered_for.take().filter(|(_, glyph)| has(glyph));
     }
 }

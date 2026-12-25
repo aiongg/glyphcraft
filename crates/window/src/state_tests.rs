@@ -212,6 +212,30 @@ fn an_edit_whose_letter_is_gone_shows_another() {
     assert_eq!(shown(&window), ["C", "C"]);
 }
 
+/// What waits for the texts is set aside while the window does something by itself. Where that is the letter of the linked side,
+/// nothing that Edit holds meanwhile goes over there; a word that waits holds nobody back.
+#[test]
+fn what_happens_while_the_letter_of_the_linked_side_is_set_aside_leads_nobody() {
+    use Shown::{Edit, Screen};
+    let word = Waits::Word { glyph: "C".into(), word: "C".into(), item: 0, features: Vec::new(), at: None };
+    for (waits, then) in [(Waits::Letter("C".into()), "C"), (word, "B")] {
+        let mut window = window(beside(Edit, Screen, true));
+        let other = window.text(1);
+        window.act(&Action::Glyph { doc: DOC, second: true, glyph: "C".into(), one: true, passes: false });
+        window.edit(EditAct::Wait(waits.clone()));
+        window.edit(EditAct::SetAside);
+        assert_eq!(window.canvas().waits(), None);
+        window.edit(hold(other, "B"));
+        window.edit(EditAct::WaitAgain);
+        assert_eq!(window.canvas().waits(), Some(&waits));
+        assert_eq!((&**window.desk(false).glyph(), &**window.desk(true).glyph()), ("B", then));
+        // Once it ended, Edit leads again.
+        window.edit(EditAct::StopWaiting);
+        window.edit(hold(window.text(0), "A"));
+        assert_eq!(&**window.desk(true).glyph(), "A");
+    }
+}
+
 /// Until Edit has its texts it stands where one goes and shows what one picks, as any screen does.
 #[test]
 fn an_edit_without_texts_has_a_place_and_a_letter() {

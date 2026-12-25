@@ -89,6 +89,11 @@ impl Passed {
         self.now != Drawn::of(font)
     }
 
+    /// Whether [`Passed::go`] has nothing to do for `font`: no other masters or axes, and no change of them that ends.
+    pub(crate) fn rests(&self, font: &Font, open: bool) -> bool {
+        !self.differs(font) && (open || self.begun.is_none())
+    }
+
     /// The font is `font`: how the places come along, `None` where its masters and axes are the same ones. `places`: where
     /// everything stands now.
     ///

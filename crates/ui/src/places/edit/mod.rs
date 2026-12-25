@@ -395,9 +395,11 @@ impl Canvas {
         self.mine.texts()
     }
 
-    /// Reads what the state has of the side `second`, and lets go of what the view kept for something that is gone from there.
+    /// Reads what the state has of the side `second`, and lets go of what the view kept for something that is gone from there. Where
+    /// it has nothing there are no texts here either.
     fn see(&mut self, state: &State, second: bool) {
-        let Some(mine) = self.doc.and_then(|doc| state.doc(doc)).and_then(|doc| doc.desk(second).share_edit()) else { return };
+        let Some(doc) = self.doc else { return };
+        let mine = state.doc(doc).and_then(|doc| doc.desk(second).share_edit()).unwrap_or_default();
         if self.side.replace(second) != Some(second) {
             self.whole = false;
         }
@@ -880,24 +882,29 @@ impl Canvas {
         }
     }
 
-    /// What waits is taken out, to be done now or to go on waiting later ([`Canvas::wait_again`]).
+    /// What waits is taken out, to be done now.
     fn take_wait(&mut self, cx: &mut PlaceCx<'_>) -> Option<Awaited> {
         let waits = self.mine.waits().cloned()?;
         self.send(cx, EditAct::StopWaiting);
         Some(waits)
     }
 
-    fn wait_again(&mut self, waits: Option<Awaited>, cx: &mut PlaceCx<'_>) {
-        if let Some(waits) = waits {
-            self.send(cx, EditAct::Wait(waits));
+    /// What waits is set aside until [`Canvas::wait_again`], which takes whether anything was.
+    fn set_aside(&mut self, cx: &mut PlaceCx<'_>) -> bool {
+        self.mine.waits().is_some() && self.send(cx, EditAct::SetAside)
+    }
+
+    fn wait_again(&mut self, aside: bool, cx: &mut PlaceCx<'_>) {
+        if aside {
+            self.send(cx, EditAct::WaitAgain);
         }
     }
 
     /// Does what nobody asked for just now: what waits for the texts to be shaped goes on waiting.
     pub fn by_itself<R>(&mut self, cx: &mut PlaceCx<'_>, does: impl FnOnce(&mut Canvas, &mut PlaceCx<'_>) -> R) -> R {
-        let waits = self.take_wait(cx);
+        let aside = self.set_aside(cx);
         let out = does(self, cx);
-        self.wait_again(waits, cx);
+        self.wait_again(aside, cx);
         out
     }
 
@@ -2450,8 +2457,9 @@ impl Edit {
             self.canvas.fresh = Some(Fresh { size, eye: None });
         }
         cx.stands(&self.canvas.mine);
-        // The tool takes hold of its letter, and today's canvas its drawing tool. What waits is for after that.
-        let waits = self.canvas.mine.waits().cloned();
+        // The tool takes hold of its letter, and today's canvas its drawing tool. What waits is for after that, and where it is the
+        // letter of the linked side, that side does not come here first.
+        let aside = self.canvas.set_aside(cx);
         self.canvas.lay(cx);
         let laid = Rc::clone(&self.canvas.laid);
         let used = self.canvas.text().map(|text| text.id);
@@ -2460,19 +2468,14 @@ impl Edit {
         let named = || lines().find_map(|line| line.spot(line.named(letter.as_deref()?)?));
         let held = self.canvas.mine.held().filter(|spot| laid.find(*spot).is_some());
         if let Some(spot) = held.or_else(named).or_else(|| lines().find_map(|line| line.spot(line.first()?))) {
-            if matches!(waits, Some(Awaited::Letter(_))) {
-                // The linked side leads, and does not come here first.
-                self.canvas.hold_as_laid(spot, cx);
-            } else {
-                self.canvas.hold(spot, cx);
-            }
+            self.canvas.hold(spot, cx);
         }
         self.choose(self.button, cx);
         if let Some(left) = left {
             self.canvas.frame(left.eye);
             (self.canvas.before, self.canvas.fitted) = (left.before, left.fitted);
         }
-        self.canvas.wait_again(waits, cx);
+        self.canvas.wait_again(aside, cx);
     }
 
     /// Whether Escape leads back to the place one came from: with Select, and with the tool one was led to. From another
@@ -2877,9 +2880,9 @@ impl Place for Edit {
         // closes what lies over the canvas.
         if cx.old_window().view.tool == TEXT_TOOL {
             cx.run(SELECT_TOOL, json!({ "tool": "select" }));
-            let waits = self.canvas.take_wait(cx);
+            let aside = self.canvas.set_aside(cx);
             self.choose("text", cx);
-            self.canvas.wait_again(waits, cx);
+            self.canvas.wait_again(aside, cx);
         }
         if self.batch_view(ui, cx) {
             self.drag_goes_on(ui, cx);
@@ -2906,13 +2909,13 @@ impl Place for Edit {
         if let Some(changed) = self.canvas.out_of_sight(cx) {
             // A line that shows the drawing that changed is taken, else the letter comes in one that stands there.
             // A word that was opened meanwhile still comes.
-            let waits = self.canvas.take_wait(cx);
+            let aside = self.canvas.set_aside(cx);
             if !self.canvas.go_where(&changed.name, |line| changed.is_in(&line.view), cx) {
                 self.canvas.aim = changed.place(&cx.view.doc.font);
                 self.tool(|tool, canvas| tool.bring(&changed.name, canvas, cx));
                 self.canvas.aim = None;
             }
-            self.canvas.wait_again(waits, cx);
+            self.canvas.wait_again(aside, cx);
             ui.ctx().request_repaint();
         }
         self.canvas.layers.pass(ui, cx);
@@ -3540,7 +3543,7 @@ impl Place for Edit {
     /// The texts are given only once they are somebody's.
     fn work(&self) -> Vec<(&'static str, Value)> {
         let mut work: Vec<(&'static str, Value)> = self.tools.iter().flat_map(|tool| tool.work()).collect();
-        if let Some(font) = self.canvas.font().filter(|_| self.canvas.texts().made()) {
+        if let Some(font) = self.canvas.font().filter(|_| self.canvas.text().is_some() && self.canvas.texts().made()) {
             work.push(("edit.texts", self.canvas.texts().kept(font)));
         }
         work.push(("edit.own", self.text_panel.own()));

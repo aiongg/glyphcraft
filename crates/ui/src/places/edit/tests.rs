@@ -7,7 +7,7 @@ use egui::{Event, Key, Modifiers, Rect, pos2, vec2};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::{Font, Shape};
 use glyphcraft_textlayout::Item;
-
+use glyphcraft_window::edit::EditAct;
 use serde_json::{Value, json};
 
 use super::eye::Eye;
@@ -1630,6 +1630,27 @@ fn a_word_nobody_wrote_is_not_kept_beside_a_text() {
     let offered = stack.strip().unwrap().text.id;
     assert!(stack.write(&mut by.with(), offered, 0..0, items("h")));
     assert_eq!(kept(&stack), ["Told", "hnno"]);
+}
+
+/// While another font shows, a font keeps which of its texts nobody wrote, and the one that is offered.
+#[test]
+fn a_given_word_and_an_offered_text_wait_behind_another_font() {
+    let mut t = edit();
+    let offered = Offer { by: "letter", name: "h".into(), text: Text::new(items("hoh"), Stand::default(), 120.0), hold: None };
+    t.act_edit(false, EditAct::Offer(offered));
+    t.frames(4);
+    let state = |t: &TestApp| {
+        let texts = t.edit(false).texts();
+        let mine: Vec<_> = texts.mine().iter().map(|text| (text.id, text.given)).collect();
+        let strip = texts.strip().map(|offer| (offer.text.id, offer.name.clone()));
+        ((mine, words(texts)), strip, texts.made(), texts.noted(t.app.session.font().unwrap()))
+    };
+    let before = state(&t);
+    assert!(before.0.0.iter().all(|(_, given)| *given) && before.1.is_some() && !before.2, "{before:?}");
+    open_another(&mut t);
+    assert_ne!(state(&t).0.0, before.0.0, "the other font has its own");
+    run(&mut t, "document.activate", json!({"index": 0}));
+    assert_eq!(state(&t), before);
 }
 
 #[test]
