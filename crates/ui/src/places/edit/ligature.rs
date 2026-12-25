@@ -570,23 +570,25 @@ impl Edit {
     }
 
     /// Undo of the step that made a ligature gives back the selected letters, the tool and the features of the line; redo shows
-    /// the ligature again.
-    pub(super) fn follow_ligature(&mut self, cx: &mut PlaceCx<'_>) {
+    /// the ligature again. `pass`: this one of the main window.
+    pub(super) fn follow_ligature(&mut self, pass: u64, cx: &mut PlaceCx<'_>) {
         if self.ligatures.made.is_empty() || cx.changing() {
             return;
         }
         let (font, now) = (cx.view.doc.id, font_step(cx));
         let turned = |made: &Made| made.font == font && if made.undone { now == made.step } else { now < made.step };
+        let mut again = false;
         // Of several steps that were taken back at once, the last one first.
         while let Some(at) = self.ligatures.made.iter().rposition(turned) {
             let mut made = self.ligatures.made.remove(at);
             made.undone = !made.undone;
             if self.turn_ligature(&made, cx) {
-                if !made.undone {
-                    self.canvas.undone_in_line();
-                }
+                again |= !made.undone;
                 self.ligatures.made.insert(at, made);
             }
+        }
+        if again {
+            self.canvas.undone_in_line(pass);
         }
     }
 

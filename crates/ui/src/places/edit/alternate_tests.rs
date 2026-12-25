@@ -154,6 +154,23 @@ fn the_form_waits_for_the_font_that_has_it() {
     assert_eq!(texts(&t), before, "and in no other");
 }
 
+/// Who goes on with another glyph before the font with the redone one is there stays with that.
+#[test]
+fn a_glyph_picked_while_a_redone_form_waits_stays() {
+    let (mut t, jobs) = beside_the_window("hno", font());
+    make(&mut t);
+    built(&mut t, &jobs);
+    chord(&mut t, "z");
+    built(&mut t, &jobs);
+    let before = texts(&t);
+    key(&mut t, "z", json!({"cmd": true, "shift": true}));
+    t.frames(4);
+    press(&mut t, "o");
+    assert_eq!((held(&t).as_str(), line(&t).0.as_str()), ("o", "ono"), "it takes the place of the held letter");
+    built(&mut t, &jobs);
+    assert_eq!((held(&t).as_str(), line(&t).0.as_str(), texts(&t)), ("o", "ono", before), "{}", t.app.status);
+}
+
 /// A font whose set 1 never meets an h in "non": its rule stands before calt, which makes the h of an n.
 fn hidden() -> Session {
     let mut s = font();

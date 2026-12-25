@@ -82,6 +82,7 @@ use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::runtime::windows::WindowHost;
 use craft_ext::ui::runtime::clicks;
+use craft_ext::ui::runtime::shown::passes;
 use egui::layers::ShapeIdx;
 use egui::{Align2, Color32, Event, Id, Key, LayerId, Modifiers, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, Ui, Vec2, pos2, vec2};
 use glyphcraft_engine::color::layers::{GlyphColor, glyph_color};
@@ -1123,6 +1124,7 @@ impl Canvas {
     /// puts it nowhere yet.
     fn carry_out(&mut self, what: Move, em: f64, margin: f64) -> Result<(), Off> {
         self.turn_now(what, em, margin)?;
+        self.looks_elsewhere();
         let about = matches!(what, Move::In | Move::Out | Move::Actual | Move::To(Aim::Zoom { center: None, .. }));
         if !about || (self.whole && self.fresh.is_none()) {
             self.framed = typing::caret_now(self);
@@ -1184,6 +1186,7 @@ impl Canvas {
         let mut eye = self.eye;
         eye.take_back(&view, line, letter, 0.0);
         self.eye = eye;
+        self.looks_elsewhere();
     }
 
     /// Fits the held letter to the paper and remembers the view from before; where it is fitted already, with `back` set,
@@ -1205,6 +1208,9 @@ impl Canvas {
 
     /// Moves the view by hand.
     pub fn pull(&mut self, by: Vec2) {
+        if by != Vec2::ZERO {
+            self.looks_elsewhere();
+        }
         let before = self.eye;
         self.eye.pull(by);
         self.stop_at_the_end(&before);
@@ -2627,6 +2633,7 @@ impl Edit {
         let over = paper.contains_pointer();
         let at = ui.input(|i| i.pointer.latest_pos()).filter(|_| over);
         if let (Some(at), Some(by)) = (at, pan::pinch(ui, paper.rect)) {
+            self.canvas.looks_elsewhere();
             self.canvas.eye.grow(f64::from(by), at);
         } else if over {
             let by = ui.input(|i| i.smooth_scroll_delta());
@@ -3018,9 +3025,11 @@ impl Place for Edit {
             self.canvas.wait_no_more(cx);
             self.canvas.turns.clear();
         }
+        let pass = passes(ui.ctx());
+        self.canvas.undone_waits(pass);
         self.canvas.go_on(cx);
         self.arrive(cx);
-        self.follow_ligature(cx);
+        self.follow_ligature(pass, cx);
         self.settle_alternate(cx);
         if let Some(changed) = self.canvas.out_of_sight(cx) {
             // A word that was opened meanwhile still comes.

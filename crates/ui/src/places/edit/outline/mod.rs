@@ -495,6 +495,7 @@ impl Tool for Outline {
             let mut exact = after;
             exact.center.y += off;
             canvas.eye.take_back(&exact, line, letter, top);
+            canvas.looks_elsewhere();
             if after.zoom == lent.zoom {
                 canvas.stop_at_the_end(&before);
             }

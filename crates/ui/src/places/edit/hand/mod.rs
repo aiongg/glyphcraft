@@ -54,6 +54,7 @@ impl Tool for Hand {
     fn pointer(&mut self, _: &Ui, pointer: &Pointer, canvas: &mut Canvas, _: &mut PlaceCx<'_>) {
         // The second click of a double one comes as that, and zooms again.
         if self.zooms && matches!(pointer.phase, Phase::Click | Phase::Double) {
+            canvas.looks_elsewhere();
             canvas.eye.grow(if pointer.mods.alt { AWAY } else { NEARER }, pointer.at);
         }
         if let Some(at) = self.at.filter(|_| matches!(pointer.phase, Phase::Drag | Phase::Drop)) {
