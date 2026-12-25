@@ -35,6 +35,8 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 # The clipboard's PDF for a paste on the canvas, in the version the clipboard crate of eframe already pulls in.
 [target.'cfg(windows)'.dependencies]
 clipboard-win = { version = "5.4", features = ["std"] }
+# The message box of a start that fails, in the version craft-dialogs already pulls in.
+rfd = { version = "0.17.2", default-features = false }
 
 [build-dependencies]
 # Icon and VERSIONINFO for glyphcraft.exe; build.rs uses it only when targeting Windows.

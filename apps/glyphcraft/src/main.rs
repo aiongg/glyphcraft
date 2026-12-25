@@ -77,21 +77,40 @@ USAGE:
 
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> ExitCode {
-    let options = match options(std::env::args().skip(1)) {
+    let options = match options(arguments(std::env::args_os().skip(1))) {
         Ok(Some(options)) => options,
         Ok(None) => return ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("glyphcraft: {error}");
+            report(&error);
             return ExitCode::from(2);
         }
     };
     match glyphcraft_ui::run(options) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("glyphcraft: {error}");
+            report(&error.to_string());
             ExitCode::FAILURE
         }
     }
+}
+
+/// Says why the app does not start: on standard error, and in a message box where a release build has no console.
+#[cfg(not(target_arch = "wasm32"))]
+fn report(error: &str) {
+    eprintln!("glyphcraft: {error}");
+    #[cfg(all(windows, not(debug_assertions)))]
+    {
+        // Without the help text that follows the message about an unknown option: it is taller than a small screen.
+        let message = error.split("\n\n").next().unwrap_or(error);
+        rfd::MessageDialog::new().set_level(rfd::MessageLevel::Error).set_title("GlyphCraft").set_description(message).show();
+    }
+}
+
+/// The arguments as text. A file manager can hand over a file name that is not valid Unicode; its bad bytes are
+/// replaced, so that the window opens and says which file it cannot find.
+#[cfg(not(target_arch = "wasm32"))]
+fn arguments(args: impl Iterator<Item = std::ffi::OsString>) -> impl Iterator<Item = String> {
+    args.map(|arg| arg.to_string_lossy().into_owned())
 }
 
 /// The options of the command line; `None` when it only asked for the help or the version.
@@ -232,7 +251,7 @@ fn main() -> ExitCode {
 mod tests {
     use glyphcraft_ui::app::startup::Launch;
 
-    use super::launch_arg;
+    use super::{arguments, launch_arg};
 
     #[test]
     fn an_argument_names_a_url_or_a_file_and_an_unknown_option_is_refused() {
@@ -240,5 +259,13 @@ mod tests {
         assert_eq!(launch_arg(url), Ok(Launch::Url(url.to_string())));
         assert_eq!(launch_arg("fonts/a.glyphs"), Ok(Launch::File("fonts/a.glyphs".to_string())));
         assert!(launch_arg("--safe").is_err_and(|e| e.starts_with("unknown option `--safe`")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_name_that_is_not_unicode_is_an_argument_like_any_other() {
+        use std::os::unix::ffi::OsStringExt;
+        let args = arguments([std::ffi::OsString::from_vec(b"caf\xe9.ttf".to_vec()), "--safe-mode".into()].into_iter());
+        assert_eq!(args.collect::<Vec<_>>(), ["caf\u{fffd}.ttf", "--safe-mode"]);
     }
 }
