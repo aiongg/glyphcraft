@@ -480,6 +480,8 @@ struct Sweep {
     /// Where it began, 0 to 1 from the low end to the high one, and when.
     from: f64,
     since: f64,
+    /// The last frame that drew its strip.
+    seen: u64,
 }
 
 /// Where along the axis a sweep from `from` stands after `passed` seconds; `None` once it is back.
@@ -494,11 +496,13 @@ fn swept(from: f64, passed: f64) -> Option<f64> {
 }
 
 /// The button that leads the axis used last once along its whole length and back, with everything that follows the held
-/// weight. It ends where it began, or where it is as soon as something else is pressed or an axis is `led` by hand.
+/// weight. It ends where it began, or where it is as soon as something else is pressed, an axis is `led` by hand, or the
+/// strip is no longer drawn.
 fn animate(ui: &mut Ui, rect: Rect, cx: &mut PlaceCx<'_>, led: bool) -> Option<To> {
     let words = Env::of(ui).words::<FrameWords>();
     let id = cx.slot.with("axes animated");
-    let running: Option<Sweep> = ui.data(|d| d.get_temp(id));
+    let frame = ui.ctx().cumulative_frame_nr();
+    let running: Option<Sweep> = ui.data(|d| d.get_temp(id)).filter(|sweep: &Sweep| frame <= sweep.seen + 1);
     let doc = std::rc::Rc::clone(&cx.view.doc);
     let list = scales::of(ui, &doc, cx.view.weight, &[], "");
     let far = |axis: &&Axis| {
@@ -514,7 +518,7 @@ fn animate(ui: &mut Ui, rect: Rect, cx: &mut PlaceCx<'_>, led: bool) -> Option<T
     if response.clicked() {
         let next = last().filter(|_| running.is_none()).map(|axis| {
             let (low, high) = axis.scale.ends();
-            Sweep { doc: doc.id, tag: axis.scale.tag.clone(), from: (axis.scale.at - low) / (high - low), since: now }
+            Sweep { doc: doc.id, tag: axis.scale.tag.clone(), from: (axis.scale.at - low) / (high - low), since: now, seen: frame }
         });
         ui.data_mut(|d| {
             d.remove::<Sweep>(id);
@@ -533,9 +537,10 @@ fn animate(ui: &mut Ui, rect: Rect, cx: &mut PlaceCx<'_>, led: bool) -> Option<T
         return None;
     };
     let along = swept(sweep.from, now - sweep.since);
-    if along.is_none() {
-        ui.data_mut(|d| d.remove::<Sweep>(id));
-    }
+    ui.data_mut(|d| match along {
+        Some(_) => d.insert_temp(id, Sweep { seen: frame, ..sweep.clone() }),
+        None => d.remove::<Sweep>(id),
+    });
     ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(FRAME));
     let (low, high) = axis.scale.ends();
     Some(To { axis: Some(axis.scale.axis), v: low + (high - low) * along.unwrap_or(sweep.from), drag: true })

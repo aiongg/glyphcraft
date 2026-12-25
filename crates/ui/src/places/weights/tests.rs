@@ -641,6 +641,20 @@ fn an_axis_is_animated_and_ends_where_it_was() {
     assert!(there.0[0] > 100.0 && there == looks_at(&t), "{there:?}");
 }
 
+/// An animation ends with the strip it runs in: coming back, the weight stays where it was left.
+#[test]
+fn an_animation_ends_with_its_strip() {
+    let mut t = weights(0);
+    click(&mut t, "Animate Axes");
+    t.frames(20);
+    go(&mut t, json!({"place": "features"}));
+    t.frames(10);
+    let there = looks_at(&t);
+    go(&mut t, json!({"place": "weights"}));
+    t.frames(30);
+    assert_eq!(looks_at(&t), there);
+}
+
 /// The row moves the weight and the canvas is drawn after it, with letters that were made meanwhile.
 #[test]
 fn an_animated_axis_runs_its_frames_once() {
