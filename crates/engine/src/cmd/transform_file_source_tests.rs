@@ -233,6 +233,20 @@ fn a_glyph_table_keeps_and_renames_the_listed_glyphs() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Shifting `A` rewrites the offset of `B`, which the table does not list.
+#[test]
+fn a_glyph_table_counts_only_changed_glyphs_that_it_writes() {
+    let dir = scratch("table-count");
+    let input = saved(&dir, &two_masters());
+    let table = json!([
+        {"source": ".notdef", "output": ".notdef", "x": 0, "y": 0},
+        {"source": "A", "output": "A", "x": 5, "y": 0}
+    ]);
+    let r = run(&input, &dir.join("out.glyphcraft"), json!({"glyphTable": table})).unwrap();
+    assert_eq!(r["glyphsChanged"], 1, "{r}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Dropping `A` turns `B` into outlines; `C`, which uses `B`, stays where the UFO puts it.
 #[test]
 fn a_glyph_table_keeps_the_component_offsets_a_ufo_states() {
