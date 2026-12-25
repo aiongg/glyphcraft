@@ -93,6 +93,17 @@ fails puts the old font back with its old revision, so a document's revision alw
 the revision their font had; `edit.history` lists the steps with what each changed, and `document.changesSince
 {revision}` compares the font at an earlier revision with the current one. A view that caches anything keys it on `(document id, revision)`.
 
+### Files beside the font
+
+Images, SVG files and included feature files can change on disk while the revision stays. A view that keeps something made
+from them keys it on one more number (`crates/engine/src/kept_files.rs`):
+
+- `files_seen().number()` for the image and SVG files. `files_seen()` is also the store to read them through.
+- `includes_seen(doc).key` for the files the feature code includes.
+
+Both are cheap enough for every frame: the disk is asked only after `look_again()`. A host calls that when the files may
+have changed: when its window gets the focus, and before each request of an agent or a script.
+
 ### Cheap comparison by field
 
 `Font` keeps each part behind an `Arc` (`crates/model/src/font.rs`): `axes`, `metrics`, `stems`, `numbers`,

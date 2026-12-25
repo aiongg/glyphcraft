@@ -965,7 +965,7 @@ mod tests {
     fn a_pattern_tiles_from_the_origin_within_its_outline() {
         // Two by one pixels: red then green.
         let image = Arc::new(Rgba8 { width: 2, height: 1, pixels: vec![255, 0, 0, 255, 0, 255, 0, 255] });
-        let item = Item::Pattern { outline: square(0.0, 0.0, 50.0, 50.0), pattern: Pattern { image, unit: 10.0 } };
+        let item = Item::Pattern { outline: square(0.0, 0.0, 50.0, 50.0), pattern: Pattern { image, unit: 10.0, serial: 0 } };
         let img = rasterize(&[item], flip(), 100, 100).unwrap();
         assert_eq!(img.pixel(5, 95), Some([255, 0, 0, 255]));
         assert_eq!(img.pixel(15, 95), Some([0, 255, 0, 255]));

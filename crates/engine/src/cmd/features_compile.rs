@@ -348,9 +348,10 @@ pub(crate) struct Includes<'a> {
     pub texts: &'a glyphcraft_fea::IncludeTexts,
 }
 
-/// Adds what each file the code includes from `dir` holds, or the text that stands for it, to `hasher`, following the includes of included files. An include is looked up both in `dir`
-/// and next to the file that names it, and may climb out of `dir`; an absolute path, and a file
-/// the files' [`glyphcraft_fea::IncludeCheck`] refuses, are skipped, as the compiler refuses them.
+/// Adds what each file the code includes from `dir` holds, or the text that stands for it, to `hasher`, following the
+/// includes of included files. An include is looked up both in `dir` and next to the file that names it, and may climb out
+/// of `dir`; an absolute path, and a file the files' [`glyphcraft_fea::IncludeCheck`] refuses, are skipped, as the
+/// compiler refuses them.
 /// Returns `false` when there were more files or bytes than [`MAX_KEYED_INCLUDES`] and
 /// [`MAX_KEYED_INCLUDE_BYTES`] allow, so the compile is not reused. `texts` gets what stands in the files.
 fn hash_included_files(files: &glyphcraft_fea::VirtualFiles, dir: &std::path::Path, hasher: &mut DefaultHasher, texts: &mut Vec<Arc<str>>) -> bool {

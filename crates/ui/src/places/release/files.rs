@@ -668,6 +668,8 @@ fn install(session: &mut Session, desk: &Desk, options: Options, styles: &[usize
 #[derive(Clone, Debug, PartialEq)]
 struct Question {
     doc: (u64, u64),
+    /// Stand for the files the feature code includes and for the image and SVG files.
+    beside: (u64, u64),
     formats: Formats,
     vary: bool,
     /// The styles that are checked, by their places among the font's instances.
@@ -859,7 +861,14 @@ impl Files {
 
     fn question(&self, cx: &PlaceCx<'_>) -> Question {
         let styles = self.chosen(&cx.view.doc);
-        Question { doc: version(cx), formats: self.formats, vary: varies(cx), styles, folder: self.folder.clone() }
+        Question {
+            doc: version(cx),
+            beside: (cx.view.doc.includes, cx.view.doc.files),
+            formats: self.formats,
+            vary: varies(cx),
+            styles,
+            folder: self.folder.clone(),
+        }
     }
 
     /// The styles this export makes, by their places among the font's instances: as somebody checked them here, else as the

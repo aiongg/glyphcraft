@@ -46,6 +46,11 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   a usual name (it needs an index by code point), and each letter built copies the list of glyphs; Replace in Glyphs lays out all
   users of a part again for each glyph it changes; the
   note beside Automatic alignment in Properties speaks of masters, not of intermediate or alternate layers.
+- **Files beside the font: one rule for everything that is kept.** Previews, colors, drawn fonts, compiled features and checks
+  are used only while the image, SVG and included files are as they were (`crates/engine/src/kept_files.rs`). Open:
+  `font.glyphArtwork` with `since` does not notice a color file changed on disk; placed images are read again at each focus; feature
+  code with more than 256 included files, or 4 MB of them, counts as changed after each look, so there the window's compile is
+  made a second time when it lands.
 - **UI.22 (cheap edits in UFO and designspace fonts): built.** The warning about what the file cannot hold
   (`crates/engine/src/cmd/format_warnings.rs`) is worked out from the glyphs and the kerning a command changed. In Newsreader
   (designspace, 9 masters, release build) a one-glyph edit or a kerning pair takes 2 to 3 ms, against 320 to 390 ms for a

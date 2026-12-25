@@ -252,11 +252,12 @@ fn an_edit_stops_the_background_compile() {
     app.drain();
     let doc = app.session.doc().expect("a document");
     let (id, revision, master) = (doc.id, doc.revision, doc.font.masters.first().expect("a master").id.clone());
+    let includes = app.session.includes_seen(doc).key;
     app.sent.push(Msg::run("font.features.setCode", json!({ "kind": "feature", "name": "liga", "code": "sub b by a;" })));
     app.drain();
     step(&mut app, 10.0);
     jobs.run_all();
-    assert!(app.session.preview_builds().get(id, revision, &master).is_none(), "the stopped build is not kept");
+    assert!(app.session.preview_builds().get(id, revision, &master, includes).is_none(), "the stopped build is not kept");
     step(&mut app, 10.1);
     assert!(app.session.feature_state().is_none(), "nothing has landed");
     step(&mut app, 10.7);
