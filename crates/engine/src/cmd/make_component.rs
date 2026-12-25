@@ -721,7 +721,7 @@ pub(super) fn component_from_selection(s: &mut Session, value: &Value) -> Result
 /// What the command would do with `t` and answer, `params` being those of the command; the font stays as it is.
 pub(super) fn trial(font: &Font, data: &GlyphData, t: &Targets, params: &Value) -> Result<Value> {
     let p = Params::new("glyph.componentFromSelection", params)?;
-    let made = make(&mut font.clone(), data, &p, t, false, &mut Renumbered::default())?;
+    let made = make(&mut font.clone(), data, &p, t, false, &mut Told::default())?;
     Ok(json!({
         "name": made.name,
         "created": made.created,
