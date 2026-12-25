@@ -146,6 +146,7 @@ mod export_check;
 mod export_drawn;
 mod export_profiles;
 mod export_settings;
+mod export_setup;
 mod export_steps;
 mod expressions;
 mod extension_indexes;
