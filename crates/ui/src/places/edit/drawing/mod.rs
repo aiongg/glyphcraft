@@ -387,6 +387,11 @@ impl Draw {
         self.over || app.models.canvas.glyph.as_ref().is_some_and(|glyph| sight::touches(glyph, app, at))
     }
 
+    /// Whether the pointer is on something that stands on the paper, and a click is for that.
+    pub fn is_over(&self) -> bool {
+        self.over
+    }
+
     /// Gives the tool a key the canvas did not hear, as if it had come there: an arrow or Delete from the window of a panel, and
     /// Delete while a control beside the canvas has the keyboard. An arrow may be the own one of a control that has the
     /// keyboard, in the window of a panel too.

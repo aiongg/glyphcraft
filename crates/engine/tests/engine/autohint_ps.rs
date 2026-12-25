@@ -26,7 +26,7 @@ fn session() -> Session {
         font.glyph_mut("l")?.layer_mut("m01").unwrap().shapes = vec![stem];
         let master = &mut Arc::make_mut(&mut font.masters)[0];
         // A new master has overshoots at its metrics, which are zones of their own.
-        master.metric_values.iter_mut().for_each(|v| v.over = 0.0);
+        master.metric_values.values_mut().for_each(|v| v.over = 0.0);
         master.zones = vec![AlignmentZone { pos: 0.0, size: -10.0 }, AlignmentZone { pos: 700.0, size: 10.0 }];
         for key in ["postscriptStemSnapH", "postscriptStemSnapV"] {
             master.params.0.push(Param::new(key, parse_value("(80)").unwrap()));

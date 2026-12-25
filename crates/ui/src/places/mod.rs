@@ -31,6 +31,7 @@ pub mod info;
 pub mod kit;
 pub mod later;
 pub mod looks;
+pub mod make;
 pub mod marks;
 pub mod moved;
 pub mod proof;
@@ -232,6 +233,36 @@ pub trait Place {
     /// where the place has nothing of that kind, and Escape leaves it.
     fn let_go(&mut self, cx: &mut PlaceCx<'_>) -> bool {
         let _ = cx;
+        false
+    }
+
+    /// Whether one glyph of a line shows alone; `None` where the place shows no lines of text now.
+    fn one_glyph(&self) -> Option<bool> {
+        None
+    }
+
+    /// Shows one glyph of the line in use alone, or the lines again. The error says why it did not.
+    fn show_one_glyph(&mut self, on: bool, cx: &mut PlaceCx<'_>) -> Result<(), &'static str> {
+        let _ = (on, cx);
+        Ok(())
+    }
+
+    /// Whether a glyph comes after (`next`) or before the held one in its line.
+    fn has_in_line(&self, next: bool) -> bool {
+        let _ = next;
+        false
+    }
+
+    /// Goes to that glyph. `false` when there is none.
+    fn step_in_line(&mut self, next: bool, cx: &mut PlaceCx<'_>) -> bool {
+        let _ = (next, cx);
+        false
+    }
+
+    /// The base glyph `name` of a component of the held glyph is to be edited: it comes behind that in the line. `false` where
+    /// the place has no such line.
+    fn bring_behind(&mut self, name: &Arc<str>, cx: &mut PlaceCx<'_>) -> bool {
+        let _ = (name, cx);
         false
     }
 

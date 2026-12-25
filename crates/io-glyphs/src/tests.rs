@@ -563,7 +563,10 @@ fn version_3_stems_numbers_guides_and_instances_are_fields() {
     assert_eq!(names, [("stem", false), ("bar", true)]);
     assert_eq!(font.numbers[0].name, "gap");
     let m = font.default_master().unwrap();
-    assert_eq!((m.stem_values.clone(), m.number_values.clone()), (vec![80.0, 60.0], vec![40.0]));
+    assert_eq!(
+        (m.stem_values.in_order(&font.stems).into_owned(), m.number_values.in_order(&font.numbers).into_owned()),
+        (vec![80.0, 60.0], vec![40.0])
+    );
     assert_eq!(m.guides.len(), 2);
     assert_eq!((m.guides[0].x, m.guides[0].angle, m.guides[0].locked, m.guides[0].name.as_deref()), (300.0, 90.0, true, Some("center")));
     assert_eq!((m.guides[1].x, m.guides[1].y), (0.0, 500.0));
@@ -610,7 +613,7 @@ fn a_guide_colour_and_identifier_go_into_its_name() {
 fn editing_a_typed_design_field_writes_the_new_value() {
     let text = v3_design();
     let mut font = read(&text).unwrap();
-    std::sync::Arc::make_mut(&mut font.masters)[0].stem_values[0] = 85.0;
+    std::sync::Arc::make_mut(&mut font.masters)[0].stem_values.set(font.stems[0].id, 85.0);
     let i = &mut std::sync::Arc::make_mut(&mut font.instances)[0];
     i.weight_class = Some(glyphcraft_model::StyleClass::Number(600.0));
     i.visible = true;
@@ -658,7 +661,7 @@ fn version_2_axis_values_name_parts_stems_and_instances_are_fields() {
     assert!(m.extra.get(Family::Glyphs, "widthValue").is_some(), "a default written anyway stays as written");
     assert_eq!((m.name.as_str(), m.name_parts.weight.as_deref(), m.name_parts.custom.as_deref()), ("Bold Italic", Some("Bold"), Some("Italic")));
     let stems: Vec<bool> = font.stems.iter().map(|s| s.horizontal).collect();
-    assert_eq!((stems, m.stem_values.clone()), (vec![true, false, false], vec![20.0, 80.0, 90.0]));
+    assert_eq!((stems, m.stem_values.in_order(&font.stems).into_owned()), (vec![true, false, false], vec![20.0, 80.0, 90.0]));
     assert_eq!((m.guides[0].x, m.guides[0].y, m.guides[0].angle), (100.0, 0.0, 90.0));
     assert_eq!(m.zones, [glyphcraft_model::AlignmentZone { pos: 400.0, size: 8.0 }]);
     let i = &font.instances[0];
@@ -1066,7 +1069,7 @@ fn one_line_dictionaries_are_read_into_the_model_and_keep_their_layout() {
 
     // An edited value is written in the writer's layout.
     let mut edited = font.clone();
-    Arc::make_mut(&mut edited.numbers)[0].name = "space".into();
+    edited.numbers.edit()[0].name = "space".into();
     assert!(write(&edited).unwrap().contains("numbers = (\n{\nname = space;\n}\n);"));
 }
 
@@ -1087,7 +1090,7 @@ fn a_large_one_line_dictionary_is_read_and_written_in_linear_time() {
 fn a_value_kept_for_its_layout_is_left_out_once_the_field_changes() {
     let text = V3.replace("unitsPerEm = 1000;", "numbers = ({name = gap;});\nunitsPerEm = 1000;");
     let mut font = read(&text).unwrap();
-    Arc::make_mut(&mut font.numbers)[0].name = "space".into();
+    font.numbers.edit()[0].name = "space".into();
     let written = write(&font).unwrap();
     assert!(written.contains("numbers = (\n{\nname = space;\n}\n);") && !written.contains("gap") && !written.contains(LAYOUT_KEY), "{written}");
     // Written in another version, the kept value still matches while the field gives it.
@@ -1226,7 +1229,7 @@ fn kept_layouts_an_edit_made_stale_are_dropped_from_a_copy() {
 
     // A font-level value: the numbers.
     let mut edited = font.clone();
-    Arc::make_mut(&mut edited.numbers)[0].name = "space".into();
+    edited.numbers.edit()[0].name = "space".into();
     let pruned = without_stale_layouts(&edited).unwrap();
     assert_eq!(keeps_layouts(&pruned), (false, true), "the glyph's layouts still hold");
     assert_eq!(write(&pruned).unwrap(), write(&edited).unwrap());
@@ -1591,12 +1594,12 @@ fn a_kept_list_that_zones_or_stems_replace_is_not_written() {
     let kept = |version: u32, over: f64, zones: Vec<AlignmentZone>, stem: f64| {
         let mut font = Font::new("Kept");
         font.source.glyphs_version = Some(version);
-        font.stems = Arc::new(vec![StemDef { name: "bar".into(), horizontal: true, ..Default::default() }]);
+        font.stems = vec![StemDef { name: "bar".into(), horizontal: true, ..Default::default() }].into();
         let m = &mut Arc::make_mut(&mut font.masters)[0];
-        m.metric_values.iter_mut().for_each(|v| v.over = 0.0);
-        m.metric_values[0].over = over;
+        m.metric_values.values_mut().for_each(|v| v.over = 0.0);
+        m.metric_values.on_mut(font.metrics[0].id).unwrap().over = over;
         m.zones = zones;
-        m.stem_values = vec![stem];
+        m.stem_values = glyphcraft_model::Keyed::as_read(vec![stem]);
         for name in names {
             let items = vec![Value::Number(Number::int(20)), Value::Number(Number::int(10))];
             let mut p = Param::new(name, Value::Array(Array { items, ..Default::default() }));
@@ -1637,11 +1640,11 @@ fn a_kept_list_the_user_set_is_written() {
         for set in names {
             let mut font = Font::new("Kept");
             font.source.glyphs_version = Some(version);
-            font.stems = Arc::new(vec![StemDef { horizontal: true, ..Default::default() }, StemDef::default()]);
+            font.stems = vec![StemDef { horizontal: true, ..Default::default() }, StemDef::default()].into();
             let m = &mut Arc::make_mut(&mut font.masters)[0];
-            m.metric_values[0].over = 16.0;
+            m.metric_values.on_mut(font.metrics[0].id).unwrap().over = 16.0;
             m.zones = vec![AlignmentZone { pos: 650.0, size: 12.0 }];
-            m.stem_values = vec![80.0, 95.0];
+            m.stem_values = glyphcraft_model::Keyed::as_read(vec![80.0, 95.0]);
             for name in names {
                 let mut p = Param::new(name, list(20, 10));
                 p.extra.push(Family::Ufo, glyphcraft_model::AS_WRITTEN, Value::Number(Number::int(1)));

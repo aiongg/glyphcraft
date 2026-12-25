@@ -312,9 +312,9 @@ fn stem_session(tt: &[TtInstruction]) -> (Session, String) {
     let second = out["masters"][0]["id"].as_str().unwrap().to_string();
     s.edit("setup", |font| {
         let def = |name: &str, horizontal: bool| StemDef { name: name.into(), horizontal, ..StemDef::default() };
-        font.stems = Arc::new(vec![def("lc bar", true), def("lc stem", false)]);
+        font.stems = vec![def("lc bar", true), def("lc stem", false)].into();
         for m in Arc::make_mut(&mut font.masters).iter_mut() {
-            m.stem_values = vec![60.0, 80.0];
+            m.stem_values = glyphcraft_model::Keyed::as_read(vec![60.0, 80.0]);
         }
         let mut g = font.glyph_mut("I")?;
         let layer = g.layer_mut("m01").unwrap();

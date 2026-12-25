@@ -677,7 +677,7 @@ kind = "engine"
 params = "{on?: bool}"
 area = "guides-metrics"
 milestone = "M3"
-summary = "Toggles the horizontal and vertical metric lines and the alignment zones of the glyph in Edit View."
+summary = "Toggles the horizontal and vertical metric lines of the glyph in Edit View."
 ref = "Edit View › Glyph Display › View Options"
 status = "handbook"
 
@@ -693,6 +693,23 @@ milestone = "M3"
 summary = "Toggles text labels on the metric lines in Edit View."
 ref = "Edit View › Glyph Display › View Options"
 status = "handbook"
+
+[[command]]
+id = "view.showAlignmentZones"
+label = "Show Alignment Zones"
+menu = ["View"]
+shortcut = ""
+kind = "engine"
+params = "{on?: bool}"
+area = "guides-metrics"
+milestone = "M3"
+summary = "Toggles the bands of the alignment zones in Edit View, apart from the metric lines."
+ref = "Edit View › Glyph Display › View Options"
+status = "inferred"
+own = true
+guesses = [
+  "A switch of its own for the zones, on at first, is ours; the zones are hidden with the Text, Spacing and Kerning tools.",
+]
 
 [[command]]
 id = "view.showHints"

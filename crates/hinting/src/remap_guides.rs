@@ -58,21 +58,15 @@ fn line_links_renamed(master: &Master, names: &HashMap<&str, &str>) -> Vec<(Metr
     links
 }
 
-/// Where the metric at `i` of the old list is in the new one; `None` when it was removed. A definition
-/// edited where it stands keeps its place.
+/// Where the metric at `i` of the old list is in the new one; `None` when it was removed.
 pub fn metric_place(old: &Font, new: &Font, i: usize) -> Option<usize> {
-    let was = old.metrics.get(i)?;
-    if new.metrics.get(i) == Some(was) {
-        return Some(i);
-    }
-    new.metrics.iter().position(|d| d == was).or_else(|| (old.metrics.len() == new.metrics.len()).then_some(i))
+    old.metrics.get(i).and_then(|was| new.metrics.place(was.id))
 }
 
 /// Keeps each metric line's links with its metric when the font's metric list changes; the links
-/// of a removed metric go with it. A definition edited where it stands keeps its links. `done` says
-/// which glyphs the edit renamed.
+/// of a removed metric go with it. `done` says which glyphs the edit renamed.
 pub(crate) fn renumber_line_links(old: &Font, new: &mut Font, done: &Renumbered) {
-    if Arc::ptr_eq(&old.metrics, &new.metrics) {
+    if old.metrics.shares(&new.metrics) {
         return;
     }
     let names = done.names_after();
@@ -254,7 +248,7 @@ pub(crate) fn follow_in_masters(old: &Font, new: &mut Font, done: &Renumbered, c
         let lines = if done.has_lines_put_back(&master.id) { BTreeMap::new() } else { by_line(guide_data::line_links(master)) };
         if !lines.is_empty() {
             let placed = |(line, link): (MetricLine, Link)| {
-                let metric = if Arc::ptr_eq(&old.metrics, &new.metrics) { line.metric } else { metric_place(old, new, line.metric)? };
+                let metric = if old.metrics.shares(&new.metrics) { line.metric } else { metric_place(old, new, line.metric)? };
                 Some((MetricLine { metric, zone: line.zone }, link))
             };
             let mut had = by_line(line_links_renamed(before, &names).into_iter().filter_map(placed).collect());

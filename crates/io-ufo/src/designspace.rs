@@ -40,8 +40,8 @@ use std::sync::Arc;
 use glyphcraft_model::axes::{AXIS_MAPPINGS, DEFAULT_SOURCE, ORIGIN, ORIGIN_READ, default_source, named_origin, piecewise_linear_map};
 use glyphcraft_model::fc_keys::CROSS_AXIS_MAPPINGS;
 use glyphcraft_model::{
-    Axes, Extra, Family, FileStore, Font, FontInfo, Glyph, GlyphTable, Instance, KernTable, Kerning, Master, MetricDef, MetricValue, Param, PerAxis,
-    Source, SourceFormat, UserData, stated_name, ufo_kept,
+    Axes, Extra, Family, FileStore, Font, FontInfo, Glyph, GlyphTable, Instance, KernTable, Kerning, Keyed, Master, MetricDef, MetricId, MetricValue,
+    Param, PerAxis, Source, SourceFormat, UserData, stated_name, ufo_kept,
 };
 use glyphcraft_plist::xml::{self, Element, Node as XNode, Text};
 use glyphcraft_plist::{Array, Dict, Value, xmlplist};
@@ -510,7 +510,7 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
     let mut per_master_glyphs: Vec<(usize, Vec<Glyph>)> = Vec::new();
     let mut kerning = Vec::new();
     let mut files = BTreeMap::new();
-    let mut main_values: HashMap<String, Vec<MetricValue>> = HashMap::new();
+    let mut main_values: HashMap<String, Keyed<MetricId, MetricValue>> = HashMap::new();
     for (i, slot) in read.iter_mut().enumerate() {
         let Some(r) = slot.take() else { continue };
         let Some(s) = sources.get(i) else { continue };
@@ -633,9 +633,9 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
         version_major,
         version_minor,
         axes: model_axes,
-        metrics: Arc::new(kinds.iter().map(|k| MetricDef::new(k)).collect()),
-        stems: Arc::new(ufo::stem_defs(stems)),
-        numbers: Arc::default(),
+        metrics: kinds.iter().map(|k| MetricDef::new(k)).collect(),
+        stems: ufo::stem_defs(stems),
+        numbers: Default::default(),
         masters: Arc::new(masters),
         instances: Arc::new(read_instances(root, &instances::Ctx { family: &family, axes: &axes, labels: &labels, unit: &indent_unit(root) })?),
         glyphs: GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect()),
@@ -2749,7 +2749,7 @@ mod tests {
         let font = read(&doc, &ufos).unwrap();
         assert_eq!(font.stems.len(), 2);
         let (light, bold) = (&font.masters[0], &font.masters[1]);
-        assert_eq!((light.stem_values.as_slice(), bold.stem_values.as_slice()), ([30.0, 60.0].as_slice(), [50.0, 120.0].as_slice()));
+        assert_eq!((&*light.stem_values.in_order(&font.stems), &*bold.stem_values.in_order(&font.stems)), (&[30.0, 60.0][..], &[50.0, 120.0][..]));
         let x = |m: &Master| font.metric(m, glyphcraft_model::metric::X_HEIGHT).unwrap().over;
         assert_eq!((x(light), x(bold)), (16.0, 20.0));
         assert!(light.guides.is_empty());
@@ -2761,7 +2761,7 @@ mod tests {
 
         // An edit of the default master leaves the other's values alone.
         let mut edited = font.clone();
-        Arc::make_mut(&mut edited.masters)[0].stem_values = vec![32.0, 60.0];
+        Arc::make_mut(&mut edited.masters)[0].stem_values = glyphcraft_model::Keyed::as_read(vec![32.0, 60.0]);
         let out = write(&edited).unwrap();
         assert_eq!(out.ufos["Duo-Bold.ufo"], ufos["Duo-Bold.ufo"]);
         assert!(String::from_utf8_lossy(&out.ufos["Duo-Light.ufo"]["fontinfo.plist"]).contains("<integer>32</integer>"));

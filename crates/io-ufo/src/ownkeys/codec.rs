@@ -448,6 +448,7 @@ impl Def for Metric {
             name: field(d, "name", string)?,
             filter: field(d, "filter", string)?,
             extra: extra_field(d)?,
+            id: Default::default(),
         }))
     }
 
@@ -479,6 +480,7 @@ impl Def for StemDef {
             horizontal: flag(d, "horizontal")?,
             filter: field(d, "filter", string)?,
             extra: extra_field(d)?,
+            id: Default::default(),
         })
     }
 
@@ -503,7 +505,7 @@ impl Def for NumberDef {
     }
 
     fn of(d: &Dict) -> Option<Self> {
-        Some(NumberDef { name: string(d.get("name")?)?, extra: extra_field(d)? })
+        Some(NumberDef { name: string(d.get("name")?)?, extra: extra_field(d)?, id: Default::default() })
     }
 
     fn value(v: &f64) -> Value {

@@ -429,6 +429,7 @@ pub fn begin(places: &mut Places, app: &mut GlyphCraftApp) {
     let docks = places.docks();
     let tool = if docks { places.with(app, false, |made, _| made.held_tool()).unwrap_or_default() } else { "" };
     let (bare, slot) = (places.window.bare, places.first.id);
+    let strips = places.strips();
     let dock = &mut places.dock;
     let view: &mut ViewState = &mut app.view;
     let mut changed = dock.on != docks;
@@ -445,6 +446,7 @@ pub fn begin(places: &mut Places, app: &mut GlyphCraftApp) {
         changed = true;
     }
     view.lent.rail = None;
+    view.lent.bare = strips;
     if docks {
         changed |= redirect(dock, &mut view.workspace);
         dock.follow(&mut view.workspace, tool);

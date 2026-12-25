@@ -217,8 +217,10 @@ fn merge_from_file(s: &mut Session, p: &Value) -> Result<Value> {
         .map_err(|e| EngineError::Interaction(format!("the merged document would not be a consistent font ({e}): the document is unchanged")))?;
     let applied: Vec<String> = chosen.iter().map(|c| c.id.clone()).collect();
     let renamed = apply::renamed(base, &other, &chosen);
+    // Its metrics go by the numbers they have in the document.
+    let file = other.with_ids_of(&[base]);
     let source = super::shared::Source {
-        file: &other,
+        file: &file,
         masters: other.masters.iter().map(|m| (d.masters.a_id(&m.id), m.id.clone())).collect(),
         with_masters: chosen.iter().any(|c| c.part == Part::Masters),
     };

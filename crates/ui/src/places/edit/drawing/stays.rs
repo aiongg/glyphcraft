@@ -13,6 +13,7 @@ use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use glyphcraft_tools::{Item, Key as ToolKey};
 use serde_json::json;
 
+use super::super::alone;
 use super::{Draw, DrawWords, peeks};
 use crate::app::{GlyphCraftApp, Msg};
 use crate::canvas::camera::Camera;
@@ -53,14 +54,14 @@ fn keeper(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer, shape: us
 }
 
 /// Whether `msg` brings the tools an arrow that was pressed and that cannot move a part kept by `by`: one that is alone in
-/// its letter goes up and down.
+/// its letter goes up and down. One that goes along the line is none.
 fn arrow(msg: &Msg, by: Option<&str>) -> bool {
     let kept = |key: &ToolKey| match key {
         ToolKey::Left | ToolKey::Right => true,
         ToolKey::Up | ToolKey::Down => by.is_some(),
         _ => false,
     };
-    matches!(msg, Msg::Tool(ToolInput::Key(ev)) if ev.pressed && kept(&ev.key))
+    matches!(msg, Msg::Tool(ToolInput::Key(ev)) if ev.pressed && alone::along(ev).is_none() && kept(&ev.key))
 }
 
 impl Draw {

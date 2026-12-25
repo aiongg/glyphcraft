@@ -33,7 +33,7 @@ use std::sync::Arc;
 
 use glyphcraft_hinting::settings::FAMILY_ALIGNMENT_ZONES;
 use glyphcraft_model::plist::{Array, Dict, Number, Value};
-use glyphcraft_model::{AlignmentZone, Font, Hint, MAX_COORDINATE, Params, StemDef, metric};
+use glyphcraft_model::{AlignmentZone, Font, Hint, MAX_COORDINATE, MetricId, Params, StemDef, metric};
 use skrifa::raw::ps::cff::CffFontRef;
 use skrifa::raw::ps::cff::blend::BlendState;
 use skrifa::raw::ps::cff::dict::{self, Entry};
@@ -153,9 +153,9 @@ pub(crate) fn number(v: f64) -> Value {
 /// master defines the font's stems; another master's widths follow them, or are left out with a
 /// warning when its stems differ in number or direction.
 fn private_dict(p: &PrivateDict, font: &mut Font, index: usize, warnings: &mut Vec<String>) {
-    let slot = |kind: &str| font.metrics.iter().position(|d| d.kind == kind && d.name.is_none() && d.filter.is_none());
+    let slot = |kind: &str| font.metrics.iter().find(|d| d.is_plain(kind)).map(|d| d.id);
     let [baseline, descender] = [slot(metric::BASELINE), slot(metric::DESCENDER)];
-    let tops: Vec<usize> = [metric::ASCENDER, metric::CAP_HEIGHT, metric::X_HEIGHT].into_iter().filter_map(slot).collect();
+    let tops: Vec<MetricId> = [metric::ASCENDER, metric::CAP_HEIGHT, metric::X_HEIGHT].into_iter().filter_map(slot).collect();
 
     let mut stems = Vec::new();
     let mut widths = Vec::new();
@@ -174,19 +174,19 @@ fn private_dict(p: &PrivateDict, font: &mut Font, index: usize, warnings: &mut V
     for (lo, hi) in pairs(&p.blue_values) {
         if !baseline_taken && lo <= 0.0 && hi >= 0.0 {
             baseline_taken = true;
-            if let Some(v) = baseline.and_then(|i| master.metric_values.get_mut(i)).filter(|v| v.over == 0.0) {
+            if let Some(v) = baseline.and_then(|id| master.metric_values.on_mut(id)).filter(|v| v.over == 0.0) {
                 v.over = lo;
                 continue;
             }
         }
-        let at = tops.iter().copied().find(|i| master.metric_values.get(*i).is_some_and(|v| v.pos == lo && v.over == 0.0));
-        match at.and_then(|i| master.metric_values.get_mut(i)) {
+        let at = tops.iter().copied().find(|id| master.metric_values.on(*id).is_some_and(|v| v.pos == lo && v.over == 0.0));
+        match at.and_then(|id| master.metric_values.on_mut(id)) {
             Some(v) => v.over = hi - lo,
             None => zones.push(AlignmentZone { pos: lo, size: hi - lo }),
         }
     }
     for (lo, hi) in pairs(&p.other_blues) {
-        match descender.and_then(|i| master.metric_values.get_mut(i)).filter(|v| v.pos == hi && v.over == 0.0) {
+        match descender.and_then(|id| master.metric_values.on_mut(id)).filter(|v| v.pos == hi && v.over == 0.0) {
             Some(v) => v.over = lo - hi,
             None => zones.push(AlignmentZone { pos: hi, size: lo - hi }),
         }
@@ -194,12 +194,12 @@ fn private_dict(p: &PrivateDict, font: &mut Font, index: usize, warnings: &mut V
     master.zones.extend(zones);
     if !stems.is_empty() {
         if index == 0 && font.stems.is_empty() {
-            master.stem_values = widths;
-            font.stems = Arc::new(stems);
+            font.stems = stems.into();
+            master.stem_values = font.stems.at(widths);
         } else if index > 0 {
             let same = font.stems.len() == stems.len() && font.stems.iter().zip(&stems).all(|(a, b)| a.horizontal == b.horizontal);
             if same {
-                master.stem_values = widths;
+                master.stem_values = font.stems.at(widths);
             } else {
                 warnings.push(format!("the stem widths of master `{label}` do not match the default master's stems, so they were not kept"));
             }
@@ -379,11 +379,12 @@ mod tests {
             ];
             set_ps_hints(&mut l.layers[0], &hints).unwrap();
         }
-        f.stems = Arc::new(vec![
+        f.stems = vec![
             StemDef { name: "bar".into(), horizontal: true, ..Default::default() },
             StemDef { name: "stem".into(), horizontal: false, ..Default::default() },
-        ]);
-        Arc::make_mut(&mut f.masters)[0].stem_values = vec![40.0, 80.0];
+        ]
+        .into();
+        Arc::make_mut(&mut f.masters)[0].stem_values = glyphcraft_model::Keyed::as_read(vec![40.0, 80.0]);
         f
     }
 
@@ -413,7 +414,7 @@ mod tests {
         assert!(m.zones.is_empty(), "{:?}", m.zones);
 
         // Stems.
-        let stems: Vec<(bool, f64)> = f.stems.iter().zip(&m.stem_values).map(|(s, w)| (s.horizontal, *w)).collect();
+        let stems: Vec<(bool, f64)> = f.stems.with(&m.stem_values).map(|(s, w)| (s.horizontal, *w)).collect();
         assert_eq!(stems, vec![(true, 40.0), (false, 80.0)]);
         assert!(!d.warnings.iter().any(|w| w.contains("hints were not kept")), "{:?}", d.warnings);
     }
@@ -422,8 +423,8 @@ mod tests {
     fn the_standard_stems_and_force_bold_come_back_as_they_were_exported() {
         let mut source = hinted();
         let stem = |name: &str, horizontal: bool| StemDef { name: name.into(), horizontal, ..Default::default() };
-        source.stems = Arc::new(vec![stem("bar", true), stem("thin", true), stem("stem", false), stem("hairline", false)]);
-        Arc::make_mut(&mut source.masters)[0].stem_values = vec![50.0, 40.0, 80.0, 30.0];
+        source.stems = vec![stem("bar", true), stem("thin", true), stem("stem", false), stem("hairline", false)].into();
+        Arc::make_mut(&mut source.masters)[0].stem_values = glyphcraft_model::Keyed::as_read(vec![50.0, 40.0, 80.0, 30.0]);
         Arc::make_mut(&mut source.info).params.set("postscriptForceBold", Value::Number(Number::int(1)));
         let private = |font: &Font| {
             let out = compile(font, &Target::Master("m01".into()), Flavour::Cff, &Options::default()).unwrap();
@@ -435,7 +436,7 @@ mod tests {
         let (bytes, first) = private(&source);
         assert_eq!((first.std_hw, first.std_vw, first.force_bold), (Some(50.0), Some(80.0), Some(true)));
         let back = crate::decompile(&bytes, None).unwrap().font;
-        assert_eq!(back.default_master().unwrap().stem_values, [50.0, 40.0, 80.0, 30.0]);
+        assert_eq!(*back.default_master().unwrap().stem_values.in_order(&back.stems), [50.0, 40.0, 80.0, 30.0]);
         assert_eq!(private(&back).1, first);
     }
 
