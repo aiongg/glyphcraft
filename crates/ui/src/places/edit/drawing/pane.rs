@@ -7,6 +7,7 @@ use std::sync::Arc;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use craft::ui::runtime::focus::{self, FocusTarget};
+use craft_ext::ui::runtime::clicks;
 use egui::{Align, Align2, Rect, Response, Ui, pos2, vec2};
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use glyphcraft_tools::{Item, Selection};
@@ -208,7 +209,7 @@ impl Draw {
                         let room = Rect::from_min_size(response.rect.min, vec2(response.rect.width(), LETTER)).shrink(2.0);
                         cell::pale(ui.painter(), Look::of(ui), &cx.view, base, room);
                     }
-                    if response.double_clicked() {
+                    if clicks::twice(&response) {
                         opened = Some(*i);
                     } else if response.clicked() {
                         pressed = Some(*i);

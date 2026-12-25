@@ -12,6 +12,7 @@ use std::sync::Arc;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::WordSet as _;
 use craft_ext::ui::list::{EditCommand, claim_edits, take_edits};
+use craft_ext::ui::runtime::clicks;
 use egui::{Align, Key, Rect, Response, Role, Sense, Ui, Vec2, WidgetInfo, pos2, vec2};
 use glyphcraft_model::Font;
 use glyphcraft_spacing::kerning::Direction;
@@ -694,7 +695,7 @@ impl Kern {
         let (turn, text) = number.show_text(ui, field);
         let name = if checked { &words.uncheck } else { &words.check };
         hands.extend(panel::check_in_row(ui, check, name.as_str(), checked).map(|on| Hand::Check(pair.clone(), on)));
-        if response.double_clicked() && kerned {
+        if clicks::twice(&response) && kerned {
             hands.push(Hand::Open(pair.clone()));
         } else if response.clicked() {
             hands.push(Hand::Press(pair.clone()));

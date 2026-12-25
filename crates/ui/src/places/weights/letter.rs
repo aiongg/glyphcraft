@@ -4,6 +4,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::{Env, WordSet as _};
+use craft_ext::ui::runtime::clicks;
 use egui::{Align, Align2, CursorIcon, Layout, Rect, Response, Stroke, Ui, Vec2, pos2, vec2};
 use glyphcraft_model::{Font, Shape, metric as kinds};
 use serde_json::json;
@@ -351,11 +352,11 @@ impl Weights {
             return;
         }
         let Some(cell) = canvas.interact_pointer_pos().and_then(under) else { return };
-        if canvas.clicked() || canvas.double_clicked() {
+        if canvas.clicked() {
             self.finish(cx);
             self.select_column(&cell.column, cx);
         }
-        if canvas.double_clicked() {
+        if clicks::twice(canvas) {
             let (layer, place) = self.selected_drawing(cx);
             cx.open_in_edit(Seen { layer, place, ..Seen::letter(&cx.glyph) });
         }

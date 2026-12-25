@@ -7,6 +7,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
+use craft_ext::ui::runtime::clicks;
 use egui::{Align, Align2, Color32, Layout, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2};
 use glyphcraft_model::Features;
 use serde_json::{Value, json};
@@ -700,7 +701,7 @@ impl Rules {
         menu.extend([MenuRow::Line, MenuRow::new("delete", words.take_out.as_str()).key("Del").off(!own)]);
         if let Some(what) = context_menu(ui, &pressed, words.menu.as_str(), &menu) {
             act = Some(Act::Do(index, what));
-        } else if act.is_none() && response.double_clicked() {
+        } else if act.is_none() && clicks::twice(&response) {
             act = Some(Act::Do(index, "edit"));
         } else if act.is_none() && (response.clicked() || (pressed.secondary_clicked() && !stands.on)) {
             act = Some(Act::Choose(index));

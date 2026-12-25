@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
+use craft_ext::ui::runtime::clicks;
 use egui::{Align2, CursorIcon, Rect, Response, Stroke, Ui, pos2, vec2};
 use glyphcraft_textlayout::Item;
 
@@ -91,7 +92,7 @@ impl Weights {
             let from_middle = -one.center().to_vec2();
             self.pan.place_cells(zooms, one.translate(from_middle), all.translate(from_middle), under);
         }
-        let clicked = (canvas.clicked() || canvas.double_clicked()) && !self.pan.busy();
+        let clicked = canvas.clicked() && !self.pan.busy();
         let pointer = canvas.interact_pointer_pos().filter(|_| clicked);
         let mut picked: Option<(Option<usize>, Option<usize>)> = None;
         for (i, row) in rows.iter().skip(first).take(fit).enumerate() {
@@ -133,7 +134,7 @@ impl Weights {
             self.at = i;
             cx.hold(name);
         }
-        if canvas.double_clicked() {
+        if clicks::twice(canvas) {
             let seen = self.as_seen(cx);
             cx.open_in_edit(seen);
         }

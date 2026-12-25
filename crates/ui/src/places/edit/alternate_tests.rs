@@ -36,6 +36,12 @@ fn held(t: &TestApp) -> String {
     t.app.places.as_ref().unwrap().glyph_of(&t.app.view.state, false).to_string()
 }
 
+/// How many texts Edit has.
+fn texts(t: &TestApp) -> usize {
+    let state = crate::places::frame::work::whole("edit", t.app.places.as_ref().unwrap().first.made["edit"].as_ref());
+    state["texts"]["texts"].as_array().unwrap().len()
+}
+
 /// The first text: its words and its features.
 fn line(t: &TestApp) -> (String, Vec<String>) {
     let state = crate::places::frame::work::whole("edit", t.app.places.as_ref().unwrap().first.made["edit"].as_ref());
@@ -129,10 +135,12 @@ fn built(t: &mut TestApp, jobs: &ManualJobs) {
     t.frames(4);
 }
 
-/// The font with the new glyph comes some passes after the command.
+/// The font with the new glyph comes some passes after the command, and after redo. Until then Edit does not look for the glyph
+/// elsewhere.
 #[test]
 fn the_form_waits_for_the_font_that_has_it() {
     let (mut t, jobs) = beside_the_window("hno", font());
+    let before = texts(&t);
     make(&mut t);
     assert_eq!(line(&t).1, ["ss01"], "it is not given up while the font is built");
     built(&mut t, &jobs);
@@ -140,6 +148,27 @@ fn the_form_waits_for_the_font_that_has_it() {
     chord(&mut t, "z");
     built(&mut t, &jobs);
     assert_eq!((held(&t).as_str(), line(&t).1.len()), ("h", 0));
+    key(&mut t, "z", json!({"cmd": true, "shift": true}));
+    built(&mut t, &jobs);
+    assert_eq!((held(&t).as_str(), line(&t)), ("h.ss01", ("hno".to_string(), vec!["ss01".to_string()])), "redo shows it in its line");
+    assert_eq!(texts(&t), before, "and in no other");
+}
+
+/// Who goes on with another glyph before the font with the redone one is there stays with that.
+#[test]
+fn a_glyph_picked_while_a_redone_form_waits_stays() {
+    let (mut t, jobs) = beside_the_window("hno", font());
+    make(&mut t);
+    built(&mut t, &jobs);
+    chord(&mut t, "z");
+    built(&mut t, &jobs);
+    let before = texts(&t);
+    key(&mut t, "z", json!({"cmd": true, "shift": true}));
+    t.frames(4);
+    press(&mut t, "o");
+    assert_eq!((held(&t).as_str(), line(&t).0.as_str()), ("o", "ono"), "it takes the place of the held letter");
+    built(&mut t, &jobs);
+    assert_eq!((held(&t).as_str(), line(&t).0.as_str(), texts(&t)), ("o", "ono", before), "{}", t.app.status);
 }
 
 /// A font whose set 1 never meets an h in "non": its rule stands before calt, which makes the h of an n.

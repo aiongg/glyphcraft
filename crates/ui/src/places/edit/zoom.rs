@@ -60,6 +60,7 @@ impl Edit {
             (Some(1), [_, Some(eye), _]) | (Some(2), [.., Some(eye)]) => self.canvas.frame(eye),
             _ => return,
         }
+        self.canvas.looks_elsewhere();
         ui.ctx().request_repaint();
     }
 }

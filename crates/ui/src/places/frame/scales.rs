@@ -3,6 +3,7 @@
 //! A dot stands at every stop, filled where something is drawn. A press or a drag near one goes there, else to the place
 //! between; a double click goes back to where the font starts from. The arrow keys go from stop to stop.
 
+use craft_ext::ui::runtime::clicks;
 use egui::{Align, CursorIcon, EventFilter, Id, Key, Layout, Modifiers, Rect, Response, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_model::Font;
 
@@ -245,7 +246,7 @@ pub fn track(ui: &mut Ui, area: Rect, id: Id, axis: &Axis, dots: &[Dot], line: L
             to = scale.stop(true);
         }
     }
-    if response.double_clicked() {
+    if clicks::twice(&response) {
         to = Some(scale.home);
     } else if let Some(pointer) = response.interact_pointer_pos()
         && (response.dragged() || response.clicked())
