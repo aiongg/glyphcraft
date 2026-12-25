@@ -241,7 +241,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Rectangle",
             [],
             None,
-            "{glyph: name, layer?: id, side?, x: number, y: number, width: number, height: number (not 0), radius?: number >= 0 (default 0), fromCenter?: bool, holes?: bool = false} appends a closed rectangle with its corner (or with fromCenter its center) at (x, y), counter-clockwise from the bottom left, corners rounded to the grid; radius rounds its four corners with quarter circles, at most up to half the shorter side, with smooth nodes where the curves begin and end; with holes it runs against the closed path it lies wholly inside, so that it is a hole there, or filled inside a hole. A locked glyph refuses it → {shape: index, selection}",
+            "{glyph: name, layer?: id, side?, x: number, y: number, width: number, height: number (not 0), radius?: number >= 0 (default 0), fromCenter?: bool, holes?: bool = false} appends a closed rectangle with its corner (or with fromCenter its center) at (x, y), counter-clockwise from the bottom left, corners rounded to the grid; radius, itself rounded to the grid, rounds its four corners with quarter circles, at most up to half the shorter side, with smooth nodes where the curves begin and end; with holes it runs against the closed path it lies wholly inside, so that it is a hole there, or filled inside a hole. A locked glyph refuses it → {shape: index, selection}",
             has_doc,
             add_rectangle
         )
@@ -1448,8 +1448,8 @@ pub(super) fn ellipse(x0: f64, y0: f64, x1: f64, y1: f64, step: f64) -> Path {
     )
 }
 
-/// The rectangle from `a`, its bottom left corner, to `b`, with corners of `radius`. A side that the corners use up has one
-/// node in its middle. A radius below one step of the grid gives sharp corners.
+/// The rectangle from `a`, its bottom left corner, to `b`, with corners of `radius` rounded to the grid. A side that the
+/// corners use up has one node in its middle. A radius that rounds to nothing, or a side below two steps, gives sharp corners.
 fn rounded_rect(a: Point, b: Point, radius: f64, step: f64) -> Path {
     let half = Vec2::new((b.x - a.x) / 2.0, (b.y - a.y) / 2.0);
     let most = half.x.min(half.y);
@@ -1458,9 +1458,10 @@ fn rounded_rect(a: Point, b: Point, radius: f64, step: f64) -> Path {
         return Path::rect(a.x, a.y, b.x, b.y);
     }
     // Where the straight part of a side begins and ends: at one place when there is none.
+    let straight = round_to_grid(r, step);
     let ends = |low: f64, high: f64, half: f64| {
         let middle = round_to_grid(low + half, step);
-        if r >= half { (middle, middle) } else { (round_to_grid(low + r, step), round_to_grid(high - r, step)) }
+        if r >= half { (middle, middle) } else { (round_to_grid(low + straight, step), round_to_grid(high - straight, step)) }
     };
     let ((left, right), (low, high)) = (ends(a.x, b.x, half.x), ends(a.y, b.y, half.y));
     let mut nodes = Vec::with_capacity(16);

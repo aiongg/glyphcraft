@@ -603,7 +603,7 @@ fn transform_each_turns_and_scales_every_object_about_its_own_center() {
     let mut s = Session::with_document();
     run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(0.0, 0.0, 100.0, 100.0)}));
     run(&mut s, "anchor.add", json!({"glyph": "A", "name": "top", "x": 50, "y": 100}));
-    let anchor = |s: &Session| s.font().unwrap().glyph("A").unwrap().layers[0].anchor("top").map(|a| (a.x, a.y)).unwrap();
+    let anchor = |s: &Session| s.font().unwrap().glyph("A").unwrap().layers[0].anchors.iter().find(|a| a.name == "top").map(|a| (a.x, a.y)).unwrap();
     let from = anchor(&s);
     run(&mut s, "transform.each", json!({"glyph": "A", "shapes": [0], "anchors": ["top"], "moveX": 30}));
     assert_eq!(anchor(&s), (from.0 + 30.0, from.1));

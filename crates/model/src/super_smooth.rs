@@ -121,7 +121,12 @@ impl Path {
         }
         let place = harmonize_node(joint).map_err(|e| match e {
             Unchanged::NotAJoint => NoPlace::NoHandle,
-            Unchanged::StraightSide | Unchanged::NoFarHandleDirection | Unchanged::NoSolution => NoPlace::NoSolution,
+            Unchanged::StraightSide
+            | Unchanged::NoFarHandleDirection
+            | Unchanged::NoSolution
+            | Unchanged::AtExtreme
+            | Unchanged::NoExtreme
+            | Unchanged::ShapeChanges => NoPlace::NoSolution,
         })?;
         // Two curves that are both straight at the node leave it where it is, on the line or off it.
         let (at, span) = (place.node() - from, line.hypot2());

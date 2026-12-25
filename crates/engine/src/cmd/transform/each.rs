@@ -93,6 +93,7 @@ fn each(s: &mut Session, v: &Value) -> Result<Value> {
             let mirrored = t.edit_layer(font, |l| {
                 let mut whole = BTreeSet::new();
                 for (sel, m) in things.iter().filter(|(sel, _)| sel.global_guides.is_empty()) {
+                    crate::work::check()?;
                     apply(&p, l, t.side, sel, *m, step)?;
                     whole.extend(whole_paths(l.parts(t.side), sel));
                 }

@@ -578,11 +578,19 @@ fn align_nodes_to_extremes_moves_a_smooth_node_onto_the_extreme_beside_it() {
         off(190.0, 150.0),
         node(200.0, 200.0, "curve")
     ]);
-    let (mut s, _) = fixture(&[(turned, true), (rising, false)]);
+    let (mut s, _) = fixture(&[(turned.clone(), true), (rising, false)]);
     let r = run(&mut s, "path.alignNodesToExtremes", json!({"glyph": "A"}));
     assert_eq!((&r["aligned"], &r["unchanged"][0]["node"]), (&json!(1), &json!([1, 3])), "{r}");
     let steps = undo_steps(&s);
     let r = run(&mut s, "path.alignNodesToExtremes", json!({"glyph": "A"}));
     assert_eq!(r["aligned"], json!(0), "a second run finds every node in place: {r}");
     assert_eq!(undo_steps(&s), steps);
+
+    // The same node is smooth in one master and a corner in the other: the step changes the first and leaves the second.
+    let (mut s, ids) = fixture(&[(turned, true)]);
+    let corner = json!({"glyph": "A", "layer": ids[1], "points": [[0, 0]], "to": "corner"});
+    run(&mut s, "path.toggleNodeType", corner);
+    let step = |layer: &str| json!({"command": "path.alignNodesToExtremes", "params": {"glyph": "A", "layer": layer, "points": [[0, 0]]}});
+    let r = run(&mut s, "command.batch", json!({"steps": [step(&ids[0]), step(&ids[1])]}));
+    assert_eq!((&r["results"][0]["aligned"], &r["results"][1]["aligned"]), (&json!(1), &json!(0)), "{r}");
 }

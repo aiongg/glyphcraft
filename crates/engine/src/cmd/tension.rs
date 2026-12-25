@@ -3,12 +3,12 @@
 //! `path.harmonizeHandles`, `path.alignNodesToExtremes`, `path.selectTunniLines`, and the master parameter
 //! `curveTension`.
 //!
-//! The geometry is `glyphcraft_pathops::tension`, and `glyphcraft_pathops::node_to_extreme` for Align Nodes to
-//! Extremes. Tension is a handle's length as a percentage of the distance from its node to the Tunni point, where the two handle lines of a segment meet.
-//! A segment whose handle lines do not meet ahead of both nodes has no tension: Set Curve
-//! Tension leaves it as it is and lists it. Harmonizing works on smooth nodes between two curve
-//! segments, one node after the other in path order, so a node sees the changes made at the
-//! nodes before it.
+//! The geometry is `glyphcraft_pathops::tension`, and `glyphcraft_pathops::node_to_extreme` for Align
+//! Nodes to Extremes. Tension is a handle's length as a percentage of the distance from its node to
+//! the Tunni point, where the two handle lines of a segment meet. A segment whose handle lines do
+//! not meet ahead of both nodes has no tension: Set Curve Tension leaves it as it is and lists it.
+//! Harmonizing and aligning work on smooth nodes between two curve segments, one node after the
+//! other in path order, so a node sees the changes made at the nodes before it.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -69,7 +69,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Align Nodes to Extremes",
             [],
             None,
-            "{glyph: name, layer?: id, side?, points?: [[shape, node]]} or {glyphs: [names], layer?: id | layers?: [ids]}. Moves each smooth node in `points` (every smooth node of the layer when there is no list) onto the extreme beside it: the place on one of its two curves, within two fifths of the curve from the node, where the tangent is horizontal or vertical. The two handles there become exactly horizontal or vertical, and the two curves are fitted to the old outline. A node that is at an extreme stays and is not listed. One without an extreme beside it, or whose curves would run more than 2 units and 1 percent of their length from the old ones, stays and is listed. Where no node moves, the font stays as it is → {glyphs, skipped, aligned: count, unchanged: [{glyph, layer, node: [shape, node], reason}], selection?}",
+            "{glyph: name, layer?: id, side?, points?: [[shape, node]]} or {glyphs: [names], layer?: id | layers?: [ids]}. Moves each smooth node in `points` (every smooth node of the layer when there is no list) onto the extreme beside it: the place on one of its two curves, within two fifths of the curve from the node, where the tangent is horizontal or vertical. The two handles there become exactly horizontal or vertical, and the two curves are fitted to the old outline. A node that is at an extreme stays and is not listed. One without an extreme beside it, or whose curves would run more than 2 units and 1 percent of their length from the old ones, stays and is listed. A node that is not smooth is passed over. Where no node moves, the font stays as it is, and that is no failure → {glyphs, skipped, aligned: count, unchanged: [{glyph, layer, node: [shape, node], reason}], selection?}",
             has_doc,
             align_nodes_to_extremes
         )
@@ -224,14 +224,14 @@ fn write_all(path: &mut Path, moves: &[(usize, Point)], step: f64) -> bool {
 struct Done {
     changed: usize,
     unchanged: Vec<((usize, usize), String)>,
-    /// How many need no change ([`tn::Unchanged::is_usual`]).
-    usual: usize,
+    /// A layer where nothing changes is no failure.
+    may_rest: bool,
 }
 
 impl Done {
     /// Why nothing changed on a layer where something should have.
     fn refused(&self) -> Option<&String> {
-        self.unchanged.first().filter(|_| self.changed == 0 && self.usual == 0).map(|(_, why)| why)
+        self.unchanged.first().filter(|_| self.changed == 0 && !self.may_rest).map(|(_, why)| why)
     }
 }
 
@@ -393,19 +393,21 @@ fn set_curve_tension(s: &mut Session, v: &Value) -> Result<Value> {
 }
 
 /// What a command does to each joint: `f` gives the new joint and `moved` the points it moves. `key` names the count in the
-/// result.
+/// result. With `may_rest` a layer where nothing changes, or that has no such joint, is no failure: the other masters of the
+/// same step change all the same.
 fn on_joints(
     s: &mut Session,
     p: &Params,
     label: &str,
     key: &str,
+    may_rest: bool,
     f: impl Fn(Joint) -> std::result::Result<Joint, tn::Unchanged>,
     moved: impl Fn(&JointAt, &Joint) -> Vec<(usize, Point)>,
 ) -> Result<Value> {
     let step = grid(s.font()?);
     let op = move |layer: &mut Layer, side: LayerSide, t: Option<&Targets>| -> std::result::Result<Done, String> {
         let list = joints(layer.parts(side), t);
-        if list.is_empty() {
+        if list.is_empty() && !may_rest {
             return Err(if t.is_some_and(Targets::has_lists) {
                 "none of the targets is a smooth node"
             } else {
@@ -413,7 +415,7 @@ fn on_joints(
             }
             .into());
         }
-        let mut done = Done::default();
+        let mut done = Done { may_rest, ..Done::default() };
         let mut parts = layer.parts_mut(side);
         for item in list {
             let j = match item {
@@ -428,12 +430,8 @@ fn on_joints(
             match f(joint) {
                 Ok(new) if write_all(path, &moved(&j, &new), step) => done.changed += 1,
                 Ok(_) => done.unchanged.push(((j.shape, j.node), "the result is out of range".into())),
-                Err(why) => {
-                    done.usual += usize::from(why.is_usual());
-                    if why != tn::Unchanged::AtExtreme {
-                        done.unchanged.push(((j.shape, j.node), why.message().into()));
-                    }
-                }
+                Err(tn::Unchanged::AtExtreme) => {}
+                Err(why) => done.unchanged.push(((j.shape, j.node), why.message().into())),
             }
         }
         Ok(done)
@@ -443,7 +441,7 @@ fn on_joints(
 
 fn harmonize_nodes(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("path.harmonizeNodes", v)?;
-    on_joints(s, &p, "Harmonize Nodes", "nodes", tn::harmonize_node, |j, new| vec![(j.node, new.node())])
+    on_joints(s, &p, "Harmonize Nodes", "nodes", false, tn::harmonize_node, |j, new| vec![(j.node, new.node())])
 }
 
 fn harmonize_handles(s: &mut Session, v: &Value) -> Result<Value> {
@@ -458,6 +456,7 @@ fn harmonize_handles(s: &mut Session, v: &Value) -> Result<Value> {
         &p,
         "Harmonize Handles",
         "nodes",
+        false,
         move |j| tn::harmonize_handles(j, order),
         move |j, new| {
             let mut v = vec![(j.before.h2, new.before.p2), (j.after.h1, new.after.p1)];
@@ -477,6 +476,7 @@ fn align_nodes_to_extremes(s: &mut Session, v: &Value) -> Result<Value> {
         &p,
         "Align Nodes to Extremes",
         "aligned",
+        true,
         |j| node_to_extreme(j, step),
         |j, new| {
             let Joint { before, after } = new;
