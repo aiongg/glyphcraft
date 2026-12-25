@@ -21,7 +21,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::super::kerning_group_edits::{Along, Version, keep_all_own_values};
-use super::compare::{Change, Diff, Dir, List, MasterMap, Place, glyph_at, kern_pairs, map_glyph, mapped_context, to_json};
+use super::compare::{Change, Diff, Dir, List, Place, glyph_at, kern_pairs, map_glyph, mapped_context, to_json};
 use crate::cmd::merged_layers::settle_places;
 use crate::cmd::style_links::StyleLinks;
 use crate::{EngineError, Result};
@@ -126,8 +126,8 @@ pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chos
     glyphs(&mut font, b, diff, chosen)?;
     kerning(&mut font, b, diff, chosen)?;
     let kept = kept_names(a, b, diff, chosen);
-    follow_renames(&mut font, a, &renamed(a, b, chosen), b, Some(&diff.masters));
-    follow_renames(&mut font, a, &kept, a, None);
+    follow_renames(&mut font, a, b, diff, &renamed(a, b, chosen), true);
+    follow_renames(&mut font, a, b, diff, &kept, false);
 
     let sel = of(List::Prefixes);
     if !sel.is_empty() {
@@ -449,13 +449,15 @@ fn kept_names(a: &Font, b: &Font, diff: &Diff, chosen: &[&Change]) -> Vec<Rename
 
 /// Gives what has the first name of a glyph in `renames` the second: the kerning pairs, and what other glyphs use of it. A
 /// change of the name and the changes of what uses it are changes of their own, and only some may have been compared or
-/// chosen. What `stays`, one of the two fonts compared, has alike under the first name is left; `masters` maps its masters
-/// to those of `a`. A pair that a change gave the second name wins over one that `a` had under the first.
-fn follow_renames(font: &mut Font, a: &Font, renames: &[Renamed], stays: &Font, masters: Option<&MasterMap>) {
+/// chosen. The renames are from `a` to `b` when they are `taken`, else from `b` back to `a`; what the font of the second
+/// name has alike under the first is left. A pair that a change gave the second name wins over one that `a` had under the
+/// first.
+fn follow_renames(font: &mut Font, a: &Font, b: &Font, diff: &Diff, renames: &[Renamed], taken: bool) {
     if renames.is_empty() {
         return;
     }
     let names: HashMap<&str, &str> = renames.iter().map(|r| (r.from.as_str(), r.to.as_str())).collect();
+    let stays = if taken { b } else { a };
     let used_there = |name: &str| stays.glyph(name).is_some_and(|g| with_renamed_references(g, &names).is_some());
     let followed: Vec<Glyph> = font.glyphs.iter().filter_map(|g| with_renamed_references(g, &names)).filter(|g| !used_there(&g.name)).collect();
     for glyph in followed {
@@ -468,19 +470,29 @@ fn follow_renames(font: &mut Font, a: &Font, renames: &[Renamed], stays: &Font, 
     for dir in Dir::ALL {
         let here = kern_pairs(dir.table(&font.kerning), None);
         let before = kern_pairs(dir.table(&a.kerning), None);
-        let there = kern_pairs(dir.table(&stays.kerning), masters);
+        let file = kern_pairs(dir.table(&b.kerning), Some(&diff.masters));
+        let there = if taken { &file } else { &before };
         let given = |pair: &(String, String, String)| here.get(pair).is_some_and(|value| before.get(pair) != Some(value));
         let mut writes: Vec<KernWrite<'_>> = Vec::new();
         for (pair, value) in &here {
             let (master, first, second) = pair;
             let (to_first, to_second) = (new_side(first), new_side(second));
-            if (to_first.is_none() && to_second.is_none()) || there.get(pair) == Some(value) {
+            if to_first.is_none() && to_second.is_none() {
+                continue;
+            }
+            let (new_first, new_second) = (to_first.unwrap_or(first), to_second.unwrap_or(second));
+            let target = (master.clone(), new_first.to_string(), new_second.to_string());
+            let moved = KernWrite { master, first: new_first, second: new_second, value: Some(*value) };
+            if there.get(pair) == Some(value) {
+                // The pair is as the file has it, so no change was listed for it, only the loss of the one under the glyph's own name.
+                if !taken && file.get(pair) == Some(value) && before.contains_key(&target) && !here.contains_key(&target) {
+                    writes.push(moved);
+                }
                 continue;
             }
             writes.push(KernWrite { master, first, second, value: None });
-            let (first, second) = (to_first.unwrap_or(first), to_second.unwrap_or(second));
-            if given(pair) || !given(&(master.clone(), first.to_string(), second.to_string())) {
-                writes.push(KernWrite { master, first, second, value: Some(*value) });
+            if given(pair) || !given(&target) {
+                writes.push(moved);
             }
         }
         if !writes.is_empty() {
