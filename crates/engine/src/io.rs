@@ -1287,6 +1287,8 @@ pub(crate) struct PreparedSave {
 }
 
 enum Body {
+    /// A `.glyphcraft` file, made as it is written.
+    Native(Box<Font>),
     /// One file, written atomically.
     File(Vec<u8>),
     Ufoz(Vec<u8>),
@@ -1329,7 +1331,7 @@ pub(crate) fn prepare_save(font: &Font, path: &Path, format: SaveFormat) -> Resu
         SaveFormat::Native => {
             // Layouts the .glyphs reader kept for values an edit has since changed.
             let pruned = glyphcraft_io_glyphs::without_stale_layouts(font);
-            Body::File(glyphcraft_format::save(pruned.as_ref().unwrap_or(font))?)
+            Body::Native(Box::new(pruned.unwrap_or_else(|| font.clone())))
         }
         SaveFormat::Glyphs => Body::File(glyphcraft_io_glyphs::write(&crate::stated_placement::without_notes(font.clone()))?.into_bytes()),
         SaveFormat::GlyphsPackage => Body::Package(glyphcraft_io_glyphs::write_package(&crate::stated_placement::without_notes(font.clone()))?),
@@ -1405,6 +1407,11 @@ impl PreparedSave {
     pub(crate) fn write(self, path: &Path) -> Result<Saved> {
         let losses = self.losses;
         match self.body {
+            Body::Native(font) => {
+                let bytes = glyphcraft_format::write_atomic_with(path, |out| glyphcraft_format::write_to(&font, out))?;
+                let bytes = usize::try_from(bytes).unwrap_or(usize::MAX);
+                Ok(Saved { bytes, files_written: 1, files_removed: 0, losses, left: LeftFiles::default() })
+            }
             Body::File(bytes) => {
                 glyphcraft_format::write_atomic(path, &bytes)?;
                 Ok(Saved { bytes: bytes.len(), files_written: 1, files_removed: 0, losses, left: LeftFiles::default() })
@@ -1458,6 +1465,7 @@ impl PreparedSave {
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(crate) fn read_back(self, left: &LeftFiles) -> Result<(Font, bool)> {
         let ((font, _), native) = match self.body {
+            Body::Native(font) => (open_native(&glyphcraft_format::save(&font)?, None)?, true),
             Body::File(bytes) => {
                 let text = std::str::from_utf8(&bytes).ok().filter(|_| !glyphcraft_format::is_compressed(&bytes));
                 match text.filter(|text| !is_native(text)) {

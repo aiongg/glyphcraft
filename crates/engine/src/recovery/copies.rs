@@ -14,14 +14,24 @@
 //! never offers or removes the copies of another that is still open. Only plain files this app names are offered,
 //! removed or written: never a link, nor anything else in the folder. A copy that was asked about more than [`MAX_AGE`]
 //! ago and is still there is removed when the next run starts; one that was never asked about is kept whatever its age.
-//! Past [`MAX_BYTES`] in the folder nothing more is written.
+//!
+//! A copy is written piece by piece on few threads, so that the window has the others, and takes the place of the last
+//! one when it is whole; it stops when its document is saved or closed. None is written that would bring the folder
+//! past [`MAX_BYTES`] or leave the disk less than [`KEEP_FREE`]. No copy is removed to make room.
 
+use std::collections::HashMap;
 use std::ffi::OsStr;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, channel, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+use glyphcraft_format::FormatError;
+use glyphcraft_geom::{parallel, stop};
 
 use super::store::{Entry, FOLDER, Meta, Store};
 use super::{EXTENSION, Leftover, MAX_DOCUMENTS, PROJECT_EXTENSION, Problem, RecoveryHost, Snapshot};
@@ -32,8 +42,14 @@ use crate::settings_file::DIR_VARIABLE;
 pub const MAX_AGE: Duration = Duration::from_secs(14 * 24 * 60 * 60);
 /// The extension of the file beside a copy that says it was asked about.
 const OFFERED: &str = "offered";
-/// Most bytes the folder may hold.
-pub const MAX_BYTES: u64 = 2 << 30;
+/// Most bytes the folder may hold: some copies of the largest fonts, which take a gigabyte each.
+pub const MAX_BYTES: u64 = 8 << 30;
+/// What a copy leaves free on the disk, unless it is a [`SMALL`] one.
+pub const KEEP_FREE: u64 = 2 << 30;
+/// A copy of this size or less is written however little is free.
+const SMALL: u64 = 16 << 20;
+/// Most threads that make a copy.
+const MAX_THREADS: usize = 4;
 /// Most files of the folder counted.
 const MAX_FILES: usize = 100_000;
 /// Most requests waiting for the thread. A copy that does not fit is written with the document's next change.
@@ -69,8 +85,42 @@ pub fn folder(settings_dir: Option<&Path>, own: bool, env: impl Fn(&str) -> Opti
     Some(settings_dir.join(FOLDER))
 }
 
+/// A copy to write.
+struct Request {
+    snapshot: Snapshot,
+    /// Set when the document was saved or closed: the copy is not wanted any more.
+    stop: Arc<AtomicBool>,
+    /// Counted in [`Shared::open`] as long as it lives.
+    _open: Open,
+}
+
+/// What the thread tells.
+#[derive(Default)]
+struct Shared {
+    problem: Mutex<Option<Problem>>,
+    /// The copies written whole and how long each took.
+    written: Mutex<Vec<(u64, Duration)>>,
+    /// The copies asked for whose end was not told yet.
+    open: AtomicUsize,
+}
+
+struct Open(Arc<Shared>);
+
+impl Open {
+    fn new(shared: &Arc<Shared>) -> Open {
+        shared.open.fetch_add(1, Ordering::SeqCst);
+        Open(Arc::clone(shared))
+    }
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        self.0.open.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 enum Job {
-    Write(Snapshot),
+    Write(Box<Request>),
     Discard(u64),
     Remove(Box<Entry>),
     /// The copy of this key was asked about.
@@ -84,7 +134,9 @@ pub struct Copies {
     store: Arc<Store>,
     jobs: Option<SyncSender<Job>>,
     thread: Option<JoinHandle<()>>,
-    problem: Arc<Mutex<Option<Problem>>>,
+    shared: Arc<Shared>,
+    /// What stops the last copy asked for of each document.
+    stops: HashMap<u64, Arc<AtomicBool>>,
     /// What the last [`RecoveryHost::leftovers`] listed.
     listed: Vec<Entry>,
     /// The thread did not finish in [`FINISH`]: the run ends without it.
@@ -108,13 +160,13 @@ impl Copies {
     /// The copies in `dir`.
     pub fn at(dir: &Path) -> std::io::Result<Copies> {
         let store = Arc::new(Store::open(dir)?);
-        let problem = Arc::new(Mutex::new(None));
+        let shared = Arc::new(Shared::default());
         let (jobs, waiting) = sync_channel(MAX_WAITING);
         let thread = {
-            let (store, problem) = (Arc::clone(&store), Arc::clone(&problem));
-            std::thread::Builder::new().name("recovery copies".into()).spawn(move || work(&store, &waiting, &problem))?
+            let (store, shared) = (Arc::clone(&store), Arc::clone(&shared));
+            std::thread::Builder::new().name("recovery copies".into()).spawn(move || work(&store, &waiting, &shared))?
         };
-        Ok(Copies { store, jobs: Some(jobs), thread: Some(thread), problem, listed: Vec::new(), stuck: false })
+        Ok(Copies { store, jobs: Some(jobs), thread: Some(thread), shared, stops: HashMap::new(), listed: Vec::new(), stuck: false })
     }
 
     /// Asks the thread for `job`. One that is not a copy waits for room; a copy is refused when there is none.
@@ -122,15 +174,15 @@ impl Copies {
         let Some(jobs) = &self.jobs else { return };
         let lost = match jobs.try_send(job) {
             Ok(()) => false,
-            Err(TrySendError::Full(Job::Write(snapshot))) => {
-                report(&self.problem, Some(snapshot.document), "too many copies are waiting to be written".into());
+            Err(TrySendError::Full(Job::Write(request))) => {
+                report(&self.shared, Some(request.snapshot.document), "too many copies are waiting to be written".into());
                 false
             }
             Err(TrySendError::Full(job)) => jobs.send(job).is_err(),
             Err(TrySendError::Disconnected(_)) => true,
         };
         if lost {
-            report(&self.problem, None, "the thread that writes them ended".into());
+            report(&self.shared, None, "the thread that writes them ended".into());
         }
     }
 
@@ -156,8 +208,8 @@ impl Drop for Copies {
 }
 
 /// Keeps the first failure, and every document without its copy, until they are read.
-fn report(problem: &Mutex<Option<Problem>>, document: Option<u64>, text: String) {
-    let mut kept = problem.lock().unwrap_or_else(PoisonError::into_inner);
+fn report(shared: &Shared, document: Option<u64>, text: String) {
+    let mut kept = shared.problem.lock().unwrap_or_else(PoisonError::into_inner);
     let kept = kept.get_or_insert_with(|| Problem { text, documents: Vec::new() });
     if let Some(id) = document
         && !kept.documents.contains(&id)
@@ -212,12 +264,21 @@ fn mark_offered(store: &Store, key: &str) -> std::io::Result<()> {
     std::fs::write(mark, b"asked")
 }
 
-fn work(store: &Store, jobs: &Receiver<Job>, problem: &Mutex<Option<Problem>>) {
+fn work(store: &Store, jobs: &Receiver<Job>, shared: &Shared) {
     while let Ok(job) = jobs.recv() {
-        let document = if let Job::Write(snapshot) = &job { Some(snapshot.document) } else { None };
         let done = match job {
             Job::Offered(key) => mark_offered(store, &key).map_err(|e| e.to_string()),
-            Job::Write(snapshot) => write(store, &snapshot),
+            Job::Write(request) => {
+                let document = request.snapshot.document;
+                let start = Instant::now();
+                // Told before `request` goes and with it the count of open ones.
+                match write(store, &request) {
+                    Ok(true) => shared.written.lock().unwrap_or_else(PoisonError::into_inner).push((document, start.elapsed())),
+                    Ok(false) => {}
+                    Err(e) => report(shared, Some(document), e),
+                }
+                Ok(())
+            }
             Job::Discard(document) => store.discard(document).map_err(|e| e.to_string()),
             Job::Remove(entry) => store.remove(&entry).map_err(|e| e.to_string()),
             Job::Done(answer) => {
@@ -226,18 +287,62 @@ fn work(store: &Store, jobs: &Receiver<Job>, problem: &Mutex<Option<Problem>>) {
             }
         };
         if let Err(e) = done {
-            report(problem, document, e);
+            report(shared, None, e);
         }
     }
 }
 
-fn write(store: &Store, snapshot: &Snapshot) -> Result<(), String> {
-    let bytes = catch_panic(|| snapshot.content.encode())??;
-    let extension = snapshot.content.extension();
-    let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-    if folder_size(store.dir()).saturating_add(size) > MAX_BYTES {
-        return Err(format!("{} holds more than {} GB", store.dir().display(), MAX_BYTES >> 30));
+/// The most bytes a copy may have, and why it is no more.
+#[derive(Debug, PartialEq)]
+struct Room {
+    bytes: u64,
+    why: String,
+}
+
+/// The room for a copy in a folder whose other files take `others`, on a disk with `free` bytes left; `None` when the
+/// system does not say.
+fn room(others: u64, free: Option<u64>) -> Room {
+    let gb = |bytes: u64| bytes >> 30;
+    let ceiling = MAX_BYTES.saturating_sub(others);
+    match free.map(|free| free.saturating_sub(KEEP_FREE).max(SMALL)) {
+        Some(bytes) if bytes < ceiling => {
+            Room { bytes, why: format!("the disk is nearly full, and a copy this large would leave less than {} GB free", gb(KEEP_FREE)) }
+        }
+        _ => Room { bytes: ceiling, why: format!("all copies of unsaved work together would take more than {} GB", gb(MAX_BYTES)) },
     }
+}
+
+/// Takes at most `left` bytes.
+struct Capped<'a> {
+    out: &'a mut dyn Write,
+    left: u64,
+    past: bool,
+}
+
+impl Write for Capped<'_> {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        let Some(left) = self.left.checked_sub(data.len() as u64) else {
+            self.past = true;
+            return Err(std::io::ErrorKind::StorageFull.into());
+        };
+        let n = self.out.write(data)?;
+        // What was not taken is offered again.
+        self.left = left.saturating_add((data.len() - n) as u64);
+        Ok(n)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.out.flush()
+    }
+}
+
+/// Writes a copy; false when it was stopped.
+fn write(store: &Store, request: &Request) -> Result<bool, String> {
+    let snapshot = &request.snapshot;
+    let stopped = || request.stop.load(Ordering::Relaxed);
+    if stopped() {
+        return Ok(false);
+    }
+    let extension = snapshot.content.extension();
     let key = store.key(snapshot.document);
     for extension in [extension, "json"] {
         // Writing follows a link, which could lead to a file of the user's.
@@ -245,6 +350,12 @@ fn write(store: &Store, snapshot: &Snapshot) -> Result<(), String> {
         if !writable(&path) {
             return Err(format!("{} is not a plain file", path.display()));
         }
+    }
+    // The document's last copy goes when this one is there.
+    let last = std::fs::symlink_metadata(store.dir().join(format!("{key}.{extension}"))).map_or(0, |m| m.len());
+    let room = room(folder_size(store.dir()).saturating_sub(last), fs4::available_space(store.dir()).ok());
+    if snapshot.content.least_size() > room.bytes {
+        return Err(room.why);
     }
     let meta = Meta {
         name: snapshot.title.clone(),
@@ -257,7 +368,33 @@ fn write(store: &Store, snapshot: &Snapshot) -> Result<(), String> {
         // The copies open without a password.
         protected: false,
     };
-    store.write(snapshot.document, &meta, &bytes).map_err(|e| e.to_string())
+    let ask: stop::Ask = {
+        let stop = Arc::clone(&request.stop);
+        Rc::new(move || stop.load(Ordering::Relaxed))
+    };
+    let threads = (parallel::threads() / 4).clamp(1, MAX_THREADS);
+    let mut past = false;
+    let written = stop::with(Some(ask), || {
+        parallel::with(threads, || {
+            store.write(snapshot.document, &meta, |out| {
+                let mut out = Capped { out, left: room.bytes, past: false };
+                let written = catch_panic(|| snapshot.content.write_to(&mut out)).unwrap_or_else(|e| Err(FormatError::Encode(e)));
+                past = out.past;
+                written
+            })
+        })
+    });
+    match written {
+        Ok(()) => Ok(true),
+        Err(_) if stopped() => Ok(false),
+        Err(_) if past => Err(room.why),
+        Err(FormatError::Write(e)) => Err(match e.kind() {
+            ErrorKind::StorageFull | ErrorKind::QuotaExceeded => "the disk is full".into(),
+            ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => format!("nothing can be written to the folder {}", store.dir().display()),
+            _ => e.to_string(),
+        }),
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 /// The bytes of the files in `dir`; one past the limit of files counts as full.
@@ -307,10 +444,23 @@ impl RecoveryHost for Copies {
     }
 
     fn write(&mut self, snapshot: Snapshot) {
-        self.ask(Job::Write(snapshot));
+        let stop = Arc::new(AtomicBool::new(false));
+        self.stops.insert(snapshot.document, Arc::clone(&stop));
+        self.ask(Job::Write(Box::new(Request { snapshot, stop, _open: Open::new(&self.shared) })));
+    }
+
+    fn busy(&mut self) -> bool {
+        self.shared.open.load(Ordering::SeqCst) > 0
+    }
+
+    fn written(&mut self) -> Vec<(u64, Duration)> {
+        std::mem::take(&mut *self.shared.written.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
     fn discard(&mut self, document: u64) {
+        if let Some(stop) = self.stops.remove(&document) {
+            stop.store(true, Ordering::Relaxed);
+        }
         self.ask(Job::Discard(document));
     }
 
@@ -327,12 +477,55 @@ impl RecoveryHost for Copies {
     }
 
     fn problem(&mut self) -> Option<Problem> {
-        self.problem.lock().unwrap_or_else(PoisonError::into_inner).take()
+        self.shared.problem.lock().unwrap_or_else(PoisonError::into_inner).take()
     }
 
     fn finish(&mut self) {
         let (answer, done) = channel();
         self.ask(Job::Done(answer));
         self.stuck = done.recv_timeout(FINISH).is_err();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_copy_leaves_room_on_the_disk_and_in_the_folder() {
+        const GB: u64 = 1 << 30;
+        assert_eq!(room(GB, Some(100 * GB)).bytes, 7 * GB, "the ceiling of the folder");
+        assert_eq!(room(GB, None).bytes, 7 * GB);
+        assert_eq!(room(9 * GB, Some(100 * GB)).bytes, 0);
+        let tight = room(0, Some(3 * GB));
+        assert_eq!((tight.bytes, tight.why.contains("nearly full")), (GB, true));
+        assert_eq!(room(0, Some(GB)).bytes, SMALL, "a small copy is always written");
+    }
+
+    /// A copy that fails halfway, for whatever reason, leaves the last whole one and nothing beside it.
+    #[test]
+    fn the_last_copy_stays_until_the_next_is_whole() {
+        let dir = std::env::temp_dir().join(format!("glyphcraft-copies-last-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = Store::open(&dir).unwrap();
+        let meta = Meta { name: "a".into(), original: None, format: None, through: None, extension: EXTENSION.into(), revision: 1, protected: false };
+        store.write(1, &meta, |out| Ok(out.write_all(b"whole").map(|()| 5)?)).unwrap();
+        let files = || {
+            let mut names: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name()).collect();
+            names.sort();
+            names
+        };
+        let before = files();
+        let half = store.write(1, &meta, |out| {
+            let mut out = Capped { out, left: 4 << 20, past: false };
+            out.write_all(&vec![0; 3 << 20])?;
+            out.write_all(&vec![0; 3 << 20])?;
+            Ok(6 << 20)
+        });
+        assert!(matches!(half, Err(FormatError::Write(e)) if e.kind() == ErrorKind::StorageFull));
+        assert_eq!(files(), before);
+        assert_eq!(std::fs::read(dir.join(format!("{}.{EXTENSION}", store.key(1)))).unwrap(), b"whole");
+        drop(store);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

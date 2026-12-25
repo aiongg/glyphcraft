@@ -255,6 +255,8 @@ fn only_copies_of_ours_that_were_asked_about_grow_old() {
 struct Log {
     calls: Vec<String>,
     problem: Option<Problem>,
+    busy: bool,
+    written: Vec<(u64, Duration)>,
 }
 
 struct Fake(Arc<Mutex<Log>>);
@@ -286,6 +288,12 @@ impl RecoveryHost for Fake {
     }
     fn problem(&mut self) -> Option<Problem> {
         self.0.lock().unwrap().problem.take()
+    }
+    fn busy(&mut self) -> bool {
+        self.0.lock().unwrap().busy
+    }
+    fn written(&mut self) -> Vec<(u64, Duration)> {
+        std::mem::take(&mut self.0.lock().unwrap().written)
     }
     fn finish(&mut self) {
         self.call("finish".into());
@@ -337,24 +345,82 @@ fn changed_documents_are_copied_on_the_interval_and_saved_ones_are_not() {
     assert!(calls(&log).is_empty(), "nothing is copied once the run ends");
 }
 
-/// A failed copy is reported once in a run of failures and written again after the interval.
+/// A failed copy is told once until one works again, and is tried again after longer and longer; losing the focus does
+/// not hurry it.
 #[test]
 fn a_failed_copy_is_reported_once_and_written_again() {
     let mut s = edited("recoverA");
     let log = Arc::new(Mutex::new(Log::default()));
     s.recovery_start(Some(Box::new(Fake(Arc::clone(&log)))));
     let id = s.active().unwrap().id;
-    s.recovery_tick(1000.0, false);
-    s.recovery_tick(1031.0, false);
-    calls(&log);
-    for (now, reported) in [(1032.0, true), (1063.0, false), (2000.0, true)] {
-        log.lock().unwrap().problem = Some(Problem { text: "the disk is full".into(), documents: vec![id] });
-        let tick = s.recovery_tick(now, false);
-        assert_eq!((tick.failure.is_some(), tick.next), (reported, Some(INTERVAL)), "{now}");
+    let write = [format!("write {id}")];
+    let mut now = 1000.0;
+    s.recovery_tick(now, false);
+    now += 31.0;
+    s.recovery_tick(now, false);
+    assert_eq!(calls(&log), write);
+    let fail = |log: &Arc<Mutex<Log>>| log.lock().unwrap().problem = Some(Problem { text: "the disk is full".into(), documents: vec![id] });
+    for (told, wait) in [(true, 30.0), (false, 60.0), (false, 120.0), (false, 240.0), (false, 480.0), (false, 600.0), (false, 600.0)] {
+        fail(&log);
+        let tick = s.recovery_tick(now, true);
+        assert_eq!((tick.failure.is_some(), tick.next), (told, Some(Duration::from_secs_f64(wait))), "{now}");
+        assert!(calls(&log).is_empty(), "the window lost the focus");
+        now += wait + 1.0;
+        s.recovery_tick(now, false);
+        assert_eq!(calls(&log), write, "the unsaved work has no copy yet");
     }
-    calls(&log);
-    s.recovery_tick(2031.0, false);
-    assert_eq!(calls(&log), [format!("write {id}")], "the unsaved work has no copy yet");
+    log.lock().unwrap().written = vec![(id, Duration::from_millis(5))];
+    assert_eq!(s.recovery_tick(now, false).next, None, "nothing changed since");
+    s.execute("glyph.newGlyph", &json!({"name": "recoverB"})).unwrap();
+    s.recovery_tick(now + 31.0, false);
+    assert_eq!(calls(&log), write);
+    fail(&log);
+    assert!(s.recovery_tick(now + 32.0, false).failure.is_some(), "told again after one that worked");
+}
+
+/// While a copy is written no other begins and the window looks for its end, also when it is at rest; one that took long
+/// is followed by a longer pause.
+#[test]
+fn copies_that_take_long_are_made_one_at_a_time_and_less_often() {
+    let mut s = edited("recoverA");
+    let log = Arc::new(Mutex::new(Log::default()));
+    s.recovery_start(Some(Box::new(Fake(Arc::clone(&log)))));
+    let id = s.active().unwrap().id;
+    let write = [format!("write {id}")];
+    s.recovery_tick(0.0, false);
+    s.recovery_tick(31.0, false);
+    assert_eq!(calls(&log), write);
+    log.lock().unwrap().busy = true;
+    s.execute("glyph.newGlyph", &json!({"name": "recoverB"})).unwrap();
+    assert_eq!(s.recovery_tick(70.0, false).next, Some(Duration::from_secs(1)));
+    s.recovery_tick(71.0, true);
+    assert!(calls(&log).is_empty(), "one is being written");
+    {
+        let mut log = log.lock().unwrap();
+        (log.busy, log.written) = (false, vec![(id, Duration::from_secs(20))]);
+    }
+    s.recovery_tick(72.0, false);
+    assert_eq!(calls(&log), write, "the focus was lost while it was written, 40 seconds after the last began");
+    s.execute("glyph.newGlyph", &json!({"name": "recoverC"})).unwrap();
+    assert_eq!(s.recovery_tick(112.0, false).next, Some(Duration::from_secs(160)), "ten times what the last took");
+    s.recovery_tick(272.0, false);
+    assert_eq!(calls(&log), write);
+}
+
+/// An edit while the copy is written goes into the next one: a copy holds the font as it was when it was asked for.
+#[test]
+fn a_copy_holds_one_state_of_the_font() {
+    let dir = folder("state");
+    let mut s = edited("before");
+    s.recovery_start(Some(Box::new(Copies::at(&dir).unwrap())));
+    copy_now(&mut s);
+    let asked = Arc::clone(&s.active().unwrap().font);
+    s.execute("glyph.newGlyph", &json!({"name": "after"})).unwrap();
+    drop(s);
+    let copy = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|e| e == recovery::EXTENSION));
+    let read = glyphcraft_format::load(&std::fs::read(copy.unwrap()).unwrap()).unwrap();
+    assert_eq!(read, *asked);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A recovered document is copied at once under the key it came from, and its Save asks before it replaces the file it
