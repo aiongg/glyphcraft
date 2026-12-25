@@ -418,10 +418,10 @@ fn read_encodings(t: &mut Table<'_>, glyphs: usize, warnings: &mut Warnings) -> 
         }
     }
     if out_of_range > 0 {
-        warnings.push(format!("{out_of_range} codes point at glyphs the font does not have"));
+        warnings.push(format!("codes that point at glyphs the font does not have: {out_of_range}"));
     }
     if extra > 0 {
-        warnings.push(format!("{extra} codes point at a glyph that already has one; each glyph keeps its lowest"));
+        warnings.push(format!("codes that point at a glyph that already has one are left out ({extra}); each glyph keeps its lowest"));
     }
     Ok(codes)
 }

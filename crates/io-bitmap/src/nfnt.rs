@@ -113,13 +113,13 @@ pub fn read_mac(bytes: &[u8]) -> Result<Vec<Import>> {
                     picks.push((Some(size), *r));
                 }
                 if styled > 0 {
-                    warnings.push(format!("{styled} styled strikes (bold, italic and others) are left out; only the plain style is read"));
+                    warnings.push(format!("styled strikes (bold, italic and others) are left out ({styled}); only the plain style is read"));
                 }
                 if missing > 0 {
-                    warnings.push(format!("the font family lists {missing} strikes the file does not hold"));
+                    warnings.push(format!("strikes the font family lists but the file does not hold: {missing}"));
                 }
                 if too_large > 0 {
-                    warnings.push(format!("{too_large} strikes above {MAX_COORDINATE} points are left out"));
+                    warnings.push(format!("strikes above {MAX_COORDINATE} points are left out ({too_large})"));
                 }
                 // A record that lists no bitmap strike at all is read as if there were none.
                 listed = !picks.is_empty() || styled + missing + too_large > 0;
@@ -174,10 +174,10 @@ pub fn read_mac(bytes: &[u8]) -> Result<Vec<Import>> {
         out.push(Import { font, warnings: Vec::new() });
     }
     if repeated > 0 {
-        warnings.push(format!("{repeated} strikes repeat a size or a resource an earlier strike has; the first was kept"));
+        warnings.push(format!("strikes that repeat a size or a resource of an earlier strike are left out ({repeated})"));
     }
     if beyond > 0 {
-        warnings.push(format!("{beyond} strikes beyond the limit of {MAX_MAC_STRIKES} are left out"));
+        warnings.push(format!("strikes beyond the limit of {MAX_MAC_STRIKES} are left out ({beyond})"));
     }
     out.sort_by_key(|i| i.font.pixel_size);
     if let Some(first) = out.first_mut() {
@@ -318,7 +318,7 @@ fn read_nfnt(data: &[u8], size: Option<u16>, family: &str, budget: &mut PixelBud
     let (ascent, descent, _leading) = (c.i16()?, c.i16()?, c.i16()?);
     let row_words = c.u16()?;
     if (font_type >> 2) & 3 != 0 {
-        return Err(c.error("it is a grey or colour font; only black-and-white Mac bitmap fonts are read"));
+        return Err(c.error("it is a gray or color font; only black-and-white Mac bitmap fonts are read"));
     }
     if first < 0 || last > 255 || first > last {
         return Err(c.error(format!("its character range {first}..{last} is not within 0..255")));
@@ -611,7 +611,7 @@ mod tests {
         // Reading one strike says the others were left out.
         let one = crate::read(&bytes).unwrap();
         assert_eq!(one.font.pixel_size, 9);
-        assert!(one.warnings.iter().any(|w| w.contains("1 more strikes")), "{:?}", one.warnings);
+        assert!(one.warnings.iter().any(|w| w.contains("other strikes were left out (1)")), "{:?}", one.warnings);
     }
 
     #[test]
@@ -672,7 +672,7 @@ mod tests {
         let strikes = read_mac(&bytes).unwrap();
         assert_eq!(strikes.len(), 1);
         assert_eq!(strikes[0].font.pixel_size, 12);
-        assert!(strikes[0].warnings.iter().any(|w| w.starts_with("65534 strikes repeat")), "{:?}", strikes[0].warnings);
+        assert!(strikes[0].warnings.iter().any(|w| w.ends_with("of an earlier strike are left out (65534)")), "{:?}", strikes[0].warnings);
         // Distinct sizes naming one record read it once too.
         let listing: Vec<(u16, u16, i16)> = (1..=20_000u16).map(|size| (size, 0, 1000)).collect();
         let bytes = fork_of(&[(FOND, 128, Some("Tall"), fond(&listing)), (NFNT, 1000, None, tall_blank_nfnt())]);

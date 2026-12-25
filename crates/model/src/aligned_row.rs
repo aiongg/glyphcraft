@@ -1,11 +1,10 @@
-//! Which components automatic alignment sets side by side, and whether they give a layer its width
-//! (`components.autoAlignMixed`).
+//! Which components automatic alignment sets side by side, by their settings (`components.autoAlignMixed`).
 //!
-//! The components that stand side by side are the *row*: it starts at the left edge, and its end is the width. The rule
-//! needs no anchors, so everything that asks who decides a width asks here. Where the row puts its
-//! components is worked out in `glyphcraft_components::align`.
+//! The components that stand side by side are the *row*: it starts at the left edge, and its end is the width. The
+//! categories of the components and their anchors have a say too: `glyphcraft_components::align` knows them, and says who
+//! gives a layer its width and where the row puts its components.
 
-use crate::{Alignment, Component, Font, Layer, Shape};
+use crate::{Alignment, Component, Layer, Shape};
 
 /// The glyph the Pixel tool paints with.
 pub const PIXEL_GLYPH: &str = "pixel";
@@ -23,22 +22,13 @@ pub fn has_part_by_hand(layer: &Layer) -> bool {
 }
 
 /// Whether alignment sets a component with `alignment` beside the ones before it, on a layer without paths. `by_hand`:
-/// what [`has_part_by_hand`] says of the layer.
+/// a component is placed by hand or counts as such.
 pub fn joins_row(alignment: Alignment, by_hand: bool) -> bool {
     match alignment {
         Alignment::Disabled => false,
         Alignment::Default => !by_hand,
         Alignment::Forced | Alignment::Horizontal => true,
     }
-}
-
-/// Whether automatic alignment gives `layer` its width and sidebearings. If not, they are the designer's and no edit of
-/// a base changes them. It does when the font allows alignment, the layer has no drawing of its own, and its first
-/// component stands in the row.
-pub fn derives_width(font: &Font, layer: &Layer) -> bool {
-    font.info.settings.disables_automatic_alignment != Some(true)
-        && !layer.shapes.iter().any(|s| matches!(s, Shape::Path(_) | Shape::Raw(_)))
-        && parts(layer).next().is_some_and(|c| joins_row(c.info.alignment, has_part_by_hand(layer)))
 }
 
 /// The components of `layer` but for painted pixels.

@@ -18,6 +18,7 @@ use glyphcraft_compile::information::{Build, Information};
 use glyphcraft_fontinfo::catalog::{self, ParamSpec};
 use glyphcraft_fontinfo::reach::{self, Use};
 use glyphcraft_fontinfo::{Scope, Scopes, value as fv};
+use glyphcraft_model::master_lists::{ADDED_PARAMS, SELECTION_FLAGS};
 use glyphcraft_model::param_names::{self, ITALIC_ANGLE, ParamKey, catalogue_name};
 use glyphcraft_model::plist::{Num, Number, Value as Plist};
 use glyphcraft_model::{Family, Font, Param, Params, Target, is_ufo_family, param_flag};
@@ -181,6 +182,8 @@ enum Verdict<'i> {
 
 /// Why a master's row does not reach an instance of a UFO or a designspace.
 const ONLY_NUMBERS: &str = "an instance of this source takes numbers from its masters, and everything else from its default source";
+const DEFAULT_BITS: &str = "an instance of this source takes the selection bits from its default source";
+const OWN_RECORDS: &str = "the master states name records of its own, which take the place of all of the font's";
 
 fn no_effect(reason: impl Into<Cow<'static, str>>, expected: bool) -> Verdict<'static> {
     Verdict::Idle(Effect::Idle, Some(reason.into()), expected)
@@ -293,11 +296,17 @@ impl<'i> Reading<'i> {
         {
             return Verdict::Applies(Some(own));
         }
+        let from_default = self.instance && place.0 == Scope::Master && is_ufo_family(self.info.resolved.format);
         let Some(first) = first else {
+            // A master of a UFO may state that it has none ([`glyphcraft_model::master_lists`]).
+            if ADDED_PARAMS.contains(&spec.name) && !self.instance {
+                return no_effect(OWN_RECORDS, false);
+            }
             return no_effect("an instance of this source does not take it over from the font or its masters", true);
         };
         match winner(first) {
             Winner::Row((level, _)) if level == place.0 => repeated(),
+            Winner::Row((level, _)) if level < place.0 && from_default && SELECTION_FLAGS.contains(&spec.name) => no_effect(DEFAULT_BITS, true),
             // The merge lets a less specific level stand for a flag that is on there (the
             // `fsSelection` bits), and for what an instance of a UFO does not take from a master.
             Winner::Row((level, _)) if level < place.0 && param_flag(&p.value) == Some(false) => no_effect(

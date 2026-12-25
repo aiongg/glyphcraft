@@ -241,10 +241,11 @@ every command a dialog can run when it opens. In the running app `dialog.open` o
 
 | Key | Holds |
 |---|---|
-| `display` | the View toggles, by the names above: `nodes`, `nodesInBackground`, `extraNodes`, `pathDirection`, `metrics`, `metricsNames`, `info`, `background`, `guides`, `boundingBox`, `annotations`, `fillPreview`, `anchors`, `groupMembers`, `hints`, `masterCompatibility`, `keepLayerSelectionInSync`, `showImage` |
+| `display` | the View toggles, by the names above: `nodes`, `nodesInBackground`, `extraNodes`, `pathDirection`, `metrics`, `metricsNames`, `alignmentZones`, `info`, `background`, `guides`, `boundingBox`, `annotations`, `fillPreview`, `anchors`, `groupMembers`, `hints`, `masterCompatibility`, `keepLayerSelectionInSync`, `showImage` |
 | `switches` | every menu row that turns something on or off, by command id, and whether it is on (the row's check mark) |
 | `selectedGlyphs` | Font View's selection, in the order it was made |
 | `editing` | the edited glyph while an Edit View tab shows, else `null` |
+| `placed` | what is open in place inside a letter: `{in, path, glyph, by}`, the letter, the way to the component as `{shape: index}` or `{hint: index}` for each level, the glyph that is edited, and the affine (6 numbers) from its units to the letter's; else `null` |
 | `interaction` | the label of the interaction in progress (a drag, a previewing dialog), else `null` |
 | `dialog` | the open form dialog's id, else `null`; `ui.dialog.inspect` has its fields |
 | `transform` | the Transformations panel's settings, as `transform.getSettings` returns them |
@@ -484,7 +485,7 @@ and values are cut at 500 characters.
 | `label` | its name, in the language of the window; `""` when it has none |
 | `english` | only while the window shows in another language: the English of `label`, where it has one |
 | `value` | its text or number, when it has one |
-| `in` | the label of the nearest labelled element around it |
+| `in` | the label of the nearest labeled element around it |
 | `rect` | `[x0, y0, x1, y1]` in main-window points; `null` while its window has not reported where it is |
 | `visible` | whether part of it shows: `false` when it is scrolled or clipped away |
 | `enabled`, `focused`, `selected`, `expanded` | its states; the last three only where they apply |
@@ -533,7 +534,7 @@ without a leading `show`, `set` or `toggle`, first letter lower case.
 | Keys | Switch |
 |---|---|
 | `nodes`, `nodesInForeground`, `nodesInBackground`, `extraNodes`, `pathDirection` | Show Nodes and its submenu |
-| `metrics`, `metricsNames`, `info`, `background`, `guides`, `boundingBox`, `annotations`, `anchors`, `hints`, `image`, `groupMembers`, `masterCompatibility` | the View menu's Show items |
+| `metrics`, `metricsNames`, `alignmentZones`, `info`, `background`, `guides`, `boundingBox`, `annotations`, `anchors`, `hints`, `image`, `groupMembers`, `masterCompatibility` | the View menu's Show items |
 | `fillPreview`; `outline` | Fill Preview; `outline: true` is Fill Preview off |
 | `tunniLines`, `curveTension`, `curveLength`, `indexes`, `detailsAcrossGlyphs`, `lockOutline`, `metricsBeam`, `stemWidths`, `counterWidths`, `cornerAngles`, `quickMeasurement`, `measurementLine`, `spacingCutOff` | the editing aids |
 | `suggestHandles`, `suggestLines`, `suggestDistance`, `suggestStems` | the suggestions |

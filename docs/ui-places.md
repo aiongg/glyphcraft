@@ -21,7 +21,8 @@ keyboard again. Titles that do not fit are in “…”, and in a very narrow wi
 The font's name lists the open fonts and projects, to go from one to another (`frame/font_menu.rs`); with one of them open it
 is plain words.
 
-The panes go off and on together with the button in the bar, `\` and Window › Palette, and one by one with View › Left
+The panes go off and on together with F, `\`, Window › Palette and a button, which is in the bar and in Edit in the row under
+the canvas, and one by one with View › Left
 Pane and Right Pane, which are greyed out in a place without that pane. View › Split Window shows a second place beside
 the first, whose head has a list of the places and a button that closes it. View › Reset Window puts the window back to how
 it starts and stays in the place (`frame/pane_switches.rs`). Edit has a dock with panels instead of the two panes
@@ -306,6 +307,14 @@ Add to them rather than making a second one.
 | `cx.ink.letter(…)` | fills a letter at any size and keeps the fill |
 | `cx.section(…)` | a section of the right pane that folds |
 
+### Chips of features
+
+Wherever one switches features of a text, the buttons are `kit/panel/features.rs`: `feature_chips` draws them, and
+`head` and `head_pressed` are the buttons of their section. A place gives each feature's tag, the font's name for it,
+whether it is on and whether its code is out of date. The part has the order, the short names, the hint, the right click
+and the setting of "Show Codes"; a panel with chips adds `codes_row` to its menu. A chip's id comes from its tag and its
+accessible name is the full name, so both are the same while it shows the code.
+
 ### Lists of languages
 
 Every place that lists languages takes `cx.language_list()` (`shared/language_list.rs`) and keeps one `Finder`. The rule and
@@ -356,10 +365,10 @@ the ranking by speakers are the owner's decision; keep them.
   a second after another one goes on with it (`Glyphs::sign`): both go into the search field, which has the keyboard from
   there on. In such a name figures and `.` count as signs. Enter opens the first letter found of those
   that show; Escape empties the field and gives the keyboard back to the letters.
-- **A letter the font lacks** is added by Enter, over the letters and in the search field, and the line under the letters
-  says so before (`Glyphs::says_adds`), only while Enter does it where the keyboard is. What a person may not have wanted
-  is told with `PlaceCx::say_undo`: its button takes that step back while it is the last one. What a place says in
-  `Place::answer` stands in the place of the notice of the command, unless the command failed.
+- **A letter the font lacks** is added by Enter, over the letters and in the search field. While Enter does it where the
+  keyboard is, a button under the letters names what is added and does the same (`Glyphs::says_adds`). What a person may
+  not have wanted is told with `PlaceCx::say_undo`: its button takes that step back while it is the last one. What a
+  place says in `Place::answer` stands in the place of the notice of the command, unless the command failed.
 - **Enter and Space on the paper count as a click** for egui: ask `canvas.clicked_by(PointerButton::Primary)` for a press.
 - **A letter in a cell** stands where `cell::stand` says: on the line, or in the middle of the cell when it would leave it.
 - **A search field owns what is typed for it.** What comes after the press on it, or after the key that asks for it, waits

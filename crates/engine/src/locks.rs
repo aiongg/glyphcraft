@@ -24,8 +24,9 @@ const MAX_NAMED: usize = 8;
 const GONE: &str = "\0";
 
 /// Whether an edit may take the lock off a glyph.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Lock {
+    #[default]
     Stays,
     MayOpen,
 }

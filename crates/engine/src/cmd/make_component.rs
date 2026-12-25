@@ -26,10 +26,10 @@ use glyphcraft_components::first_places::{given_empty, moves_placed_parts};
 use glyphcraft_components::own_names::OwnNames;
 use glyphcraft_components::propagate::{BaseRead, base_read};
 use glyphcraft_geom::{Affine, Point, Rect, Shape as _, round_to_grid};
-use glyphcraft_hinting::Renumbered;
+use glyphcraft_hinting::{RemapMode, RemapReport, Renumbered, Upkeep, remap_layer};
 use glyphcraft_interp::labels::layer_title;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Alignment, Anchor, Component, Font, Glyph, Hint, Layer, LayerSide, MAX_GLYPHS, Shape, insertion_index};
+use glyphcraft_model::{Alignment, Anchor, Component, Font, Glyph, Layer, LayerSide, MAX_GLYPHS, Shape, insertion_index};
 use glyphcraft_pathops::Contour;
 use glyphcraft_pathops::matcher::{Match, MatchOptions, match_outline_where};
 use serde_json::{Value, json};
@@ -40,10 +40,10 @@ use super::every_master::blends_with;
 use super::make_shape::CLOSE;
 use super::node::differs;
 use super::same_look::{Look, look};
-use super::shared::{hint_shapes_on, renumber_hints};
+use super::shared::hint_shapes_on;
 use super::*;
-use crate::followed;
 use crate::params::{Params, Targets};
+use crate::{Told, followed};
 
 const PART: &str = "_part.";
 /// Most equal drawings of a glyph that are linked in one step.
@@ -340,32 +340,22 @@ struct Split {
     dropped_hints: usize,
 }
 
-/// Moves the shapes of `layer` (of glyph `glyph`) at `picked` (sorted, all present) into a new
+/// Moves the shapes of `layer` at `picked` (sorted, all present) into a new
 /// layer of glyph `name` and puts a component of `name` where the first of them was. Hints on
-/// moved shapes only go with them; the others stay, kept on their nodes ([`renumber_hints`]): a
-/// PostScript end on a moved path becomes a number, a TrueType instruction or corner component on
-/// one is removed and reported in `done`. The original layer is added to `done`, so the session's
-/// hint upkeep leaves it alone.
-fn split(layer: &Layer, picked: &BTreeSet<usize>, name: &str, glyph: &str, done: &mut Renumbered) -> Split {
+/// moved shapes only go with them, renumbered for the new layer; the others stay, and the end of the edit keeps them on their
+/// nodes.
+fn split(layer: &Layer, picked: &BTreeSet<usize>, name: &str, upkeep: &mut Upkeep) -> Split {
     let first = picked.first().copied().unwrap_or(0);
     let mut part = Layer::new(layer.master.as_str(), layer.width);
     let mut rest = layer.clone();
     rest.shapes = Vec::with_capacity(layer.shapes.len().saturating_sub(picked.len()).saturating_add(1));
-    let mut moved: Vec<Option<usize>> = vec![None; layer.shapes.len()];
-    let mut kept: Vec<Option<usize>> = vec![None; layer.shapes.len()];
     for (i, shape) in layer.shapes.iter().enumerate() {
         if i == first {
-            rest.shapes.push(Shape::Component(Component::new(name, 0.0, 0.0)));
+            rest.shapes.push(Shape::Component(Component::new(name, 0.0, 0.0)).anew());
         }
         if picked.contains(&i) {
-            if let Some(slot) = moved.get_mut(i) {
-                *slot = Some(part.shapes.len());
-            }
             part.shapes.push(shape.clone());
         } else {
-            if let Some(slot) = kept.get_mut(i) {
-                *slot = Some(rest.shapes.len());
-            }
             rest.shapes.push(shape.clone());
         }
     }
@@ -373,12 +363,11 @@ fn split(layer: &Layer, picked: &BTreeSet<usize>, name: &str, glyph: &str, done:
     if !layer.info.hints.is_empty() {
         let len = layer.shapes.len();
         let (mut stay, mut go) = (Vec::new(), Vec::new());
-        let in_map = |map: &[Option<usize>], i: usize| map.get(i).is_some_and(Option::is_some);
         for h in layer.info.hints.iter() {
             let refs = hint_shapes_on(h, &layer.shapes);
-            if refs.iter().all(|&i| i >= len || in_map(kept.as_slice(), i)) {
+            if refs.iter().all(|i| *i >= len || !picked.contains(i)) {
                 stay.push(h.clone());
-            } else if refs.iter().all(|&i| in_map(moved.as_slice(), i)) {
+            } else if refs.iter().all(|i| picked.contains(i)) {
                 go.push(h.clone());
             } else if glyphcraft_hinting::follows_nodes(h, &layer.shapes) {
                 // Kept on its nodes on the kept shapes; what sits on moved ones is unlinked or reported.
@@ -387,19 +376,14 @@ fn split(layer: &Layer, picked: &BTreeSet<usize>, name: &str, glyph: &str, done:
                 dropped_hints += 1;
             }
         }
-        // `renumber_hints` reads the hints from the layer before the edit and from the new one.
-        let with_hints = |hints: &[Hint]| {
-            let mut l = layer.clone();
-            l.info.hints = hints.to_vec();
-            l
-        };
-        // A reference past the old shapes pointed at nothing before and is left as it is.
-        rest.info.hints = stay.clone();
-        renumber_hints(&with_hints(&stay), &mut rest, LayerSide::Foreground, glyph, &|i| kept.get(i).map_or(Some(i), |m| *m), &mut done.report);
-        done.insert(glyph, &layer.id, LayerSide::Foreground);
+        rest.info.hints = stay;
         if !go.is_empty() {
-            part.info.hints = go.clone();
-            renumber_hints(&with_hints(&go), &mut part, LayerSide::Foreground, name, &|i| moved.get(i).copied().flatten(), &mut done.report);
+            part.info.hints = go;
+            let mut report = RemapReport::default();
+            if let Some(renumbered) = remap_layer(layer, &part, name, RemapMode::Edit, &mut report) {
+                part = renumbered;
+            }
+            upkeep.add(name, &part.id, report);
         }
     }
     Split { part, rest, dropped_hints }
@@ -417,17 +401,16 @@ struct Taken {
 
 /// Puts components of `part` on `layer` in place of the shapes `picked` and the paths of `places`; `k` is the layer's position
 /// in [`Place::at`]. With [`Make::Fill`] the components of it that stood there without a drawing go.
-fn take_out(layer: &Layer, k: usize, picked: &BTreeSet<usize>, glyph: &str, part: &Part, places: &[Place], done: &mut Renumbered) -> Taken {
+fn take_out(layer: &Layer, k: usize, picked: &BTreeSet<usize>, part: &Part, places: &[Place], upkeep: &mut Upkeep) -> Taken {
     let at = |at: &[Affine]| component(&part.name, at.get(k).copied().unwrap_or(Affine::IDENTITY));
     if part.make == Make::Known {
         let own = (picked.iter().copied().collect(), at(&part.at));
         let entries: Vec<(Vec<usize>, Component)> = std::iter::once(own).chain(places.iter().map(|p| (p.shapes.clone(), at(&p.at)))).collect();
-        let (layer, placed, more) = replace_paths(layer, glyph, &entries);
-        done.extend(more);
+        let (layer, placed) = replace_paths(layer, &entries);
         return Taken { layer, part: None, placed, dropped_hints: 0 };
     }
     let first = picked.first().copied().unwrap_or(0);
-    let Split { part: mut drawn, rest, dropped_hints } = split(layer, picked, &part.name, glyph, done);
+    let Split { part: mut drawn, rest, dropped_hints } = split(layer, picked, &part.name, upkeep);
     if !layer.is_master_layer() {
         drawn.id.clone_from(&layer.id);
         drawn.info.name.clone_from(&layer.info.name);
@@ -447,8 +430,7 @@ fn take_out(layer: &Layer, k: usize, picked: &BTreeSet<usize>, glyph: &str, part
     let own = (own, Component::new(part.name.as_str(), 0.0, 0.0));
     let others = places.iter().map(|p| (p.shapes.iter().map(|&i| now(i)).collect(), at(&p.at)));
     let entries: Vec<(Vec<usize>, Component)> = std::iter::once(own).chain(others).collect();
-    let (layer, placed, more) = replace_paths(&rest, glyph, &entries);
-    done.extend(more);
+    let (layer, placed) = replace_paths(&rest, &entries);
     Taken { layer, part: Some(drawn), placed, dropped_hints }
 }
 
@@ -718,12 +700,9 @@ pub(super) fn component_from_selection(s: &mut Session, value: &Value) -> Result
         Some(_) => return Err(p.bad("`masters` must be \"matching\" or \"own\"")),
     };
     let data = s.glyph_data()?;
-    let mut done = Renumbered::default();
-    let made = s.edit("Component from Selection", |font| make(font, &data, &p, &t, own, &mut done))?;
-    s.hints_renumbered(done);
+    let made = s.edit_told("Component from Selection", |font, told| make(font, &data, &p, &t, own, told))?;
     t.layer = Some(made.layer.clone());
     t.shapes = made.components.iter().take(1).copied().collect();
-    let not_linked: Vec<Value> = made.not_linked.iter().map(|(shapes, why)| json!({"shapes": shapes, "reason": why})).collect();
     Ok(json!({
         "name": made.name,
         "created": made.created,
@@ -732,11 +711,28 @@ pub(super) fn component_from_selection(s: &mut Session, value: &Value) -> Result
         "component": made.components.first(),
         "components": made.components,
         "linked": made.components.len().saturating_sub(1),
-        "notLinked": not_linked,
+        "notLinked": refusals(&made.not_linked),
         "skipped": made.skipped,
         "warnings": made.warnings,
         "selection": t.to_json(),
     }))
+}
+
+/// What the command would do with `t` and answer, `params` being those of the command; the font stays as it is.
+pub(super) fn trial(font: &Font, data: &GlyphData, t: &Targets, params: &Value) -> Result<Value> {
+    let p = Params::new("glyph.componentFromSelection", params)?;
+    let made = make(&mut font.clone(), data, &p, t, false, &mut Told::default())?;
+    Ok(json!({
+        "name": made.name,
+        "created": made.created,
+        "linked": made.components.len().saturating_sub(1),
+        "notLinked": refusals(&made.not_linked),
+        "skipped": made.skipped,
+    }))
+}
+
+fn refusals(not_linked: &[Refused]) -> Vec<Value> {
+    not_linked.iter().map(|(shapes, why)| json!({"shapes": shapes, "reason": why})).collect()
 }
 
 /// The selected shapes of `layer`: `t`'s, or every path and component.
@@ -752,7 +748,7 @@ fn picked(p: &Params, t: &Targets, layer: &Layer) -> Result<BTreeSet<usize>> {
     Ok(t.shapes.iter().copied().collect())
 }
 
-fn make(font: &mut Font, data: &GlyphData, p: &Params, t: &Targets, own: bool, done: &mut Renumbered) -> Result<Made> {
+fn make(font: &mut Font, data: &GlyphData, p: &Params, t: &Targets, own: bool, told: &mut Told) -> Result<Made> {
     let r = t.resolve(font)?;
     crate::check_unlocked(r.glyph)?;
     let id = r.layer.id.clone();
@@ -813,7 +809,7 @@ fn make(font: &mut Font, data: &GlyphData, p: &Params, t: &Targets, own: bool, d
 
     let mut taken = Vec::with_capacity(take.len());
     for (k, layer) in take.iter().enumerate() {
-        let out = take_out(layer, k, &picked, &glyph.name, &part, &places, done);
+        let out = take_out(layer, k, &picked, &part, &places, &mut told.upkeep);
         if out.dropped_hints > 0 {
             warnings.push(format!(
                 "layer `{}`: {} {hints} removed",
@@ -829,7 +825,7 @@ fn make(font: &mut Font, data: &GlyphData, p: &Params, t: &Targets, own: bool, d
         taken.push(out);
     }
     if part.make != Make::Known {
-        store(font, data, &glyph, source, &part, taken.iter_mut().filter_map(|t| t.part.take()).collect(), done)?;
+        store(font, data, &glyph, source, &part, taken.iter_mut().filter_map(|t| t.part.take()).collect(), &mut told.done)?;
     }
     {
         let mut target = font.glyph_mut(&glyph.name)?;
@@ -875,7 +871,9 @@ fn store(font: &mut Font, data: &GlyphData, from: &Glyph, source: &Layer, part: 
         glyph.export = !name.starts_with('_');
     }
     let mut glyph = font.glyph_mut(name)?;
-    for new in parts {
+    for mut new in parts {
+        // The layer it goes into numbers its own shapes and hints.
+        new.forget_ids();
         let place = |l: &Layer| l.master == new.master && l.info.attrs == new.info.attrs && l.is_master_layer() == new.is_master_layer();
         let at = glyph.layers.iter().position(|l| l.id == new.id).or_else(|| glyph.layers.iter().position(place));
         let Some(at) = at else {

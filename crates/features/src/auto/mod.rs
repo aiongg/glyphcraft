@@ -530,7 +530,7 @@ fn regenerate(entries: &Features, cx: &AutoContext, add: bool) -> Result<UpdateR
     let mut report = UpdateReport::default();
     if let Some((name, count)) = &cx.unwritable {
         let others = count.saturating_sub(1);
-        let more = if others == 0 { String::new() } else { format!(" (nor can those of {others} more glyphs)") };
+        let more = if others == 0 { String::new() } else { format!(" (the same for other glyphs: {others})") };
         report.not_generated.push((name.clone(), format!("its name cannot be written in feature code, so no generated rule uses the glyph{more}")));
     }
     let mut merged = entries.clone();

@@ -59,6 +59,11 @@ pub fn specs() -> Vec<CommandSpec> {
             always,
             |s, v| flip(s, v, "view.showMetricsNames")
         ),
+        cmd!("view.showAlignmentZones", "Show Alignment Zones", ["View"], None, "{on?: bool} (omitted: toggle) → {on: bool}", always, |s, v| flip(
+            s,
+            v,
+            "view.showAlignmentZones"
+        )),
         cmd!("view.showInfo", "Show Info", ["View"], Some("Cmd+Shift+I"), "{on?: bool} (omitted: toggle) → {on: bool}", always, |s, v| flip(
             s,
             v,

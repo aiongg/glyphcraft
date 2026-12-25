@@ -3,7 +3,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_components::align::align_layer;
+use glyphcraft_components::AnchorCache;
+use glyphcraft_components::align::{Before, align_layer_after};
 use glyphcraft_components::propagate::{EffectiveAnchor, effective_anchors_of_layers};
 use glyphcraft_features::auto::{AutoContext, refresh};
 use glyphcraft_features::glyph_refs::undefined_glyphs;
@@ -15,7 +16,6 @@ use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Anchor, Features, Font, GlyphReference, Hint, Layer, LayerSide, MAX_OUTLINE_ELEMENTS, MetricsKeys, Shape};
 use serde_json::{Value, json};
 
-use super::shared::renumber_hints;
 use super::*;
 use crate::params::{Params, TargetKind, kind};
 
@@ -233,21 +233,27 @@ struct Side<'a> {
     glyph: &'a str,
     /// The side's shapes and hints, in the layer's master.
     layer: Layer,
+    /// The whole layer as the edit found it.
+    found: &'a Layer,
     /// The layer's id in messages, marked for a background.
     place: String,
 }
 
 impl<'a> Side<'a> {
-    fn new(glyph: &'a str, layer: &Layer, side: LayerSide) -> Option<Self> {
+    fn new(glyph: &'a str, layer: &'a Layer, side: LayerSide) -> Option<Self> {
         let mut place = layer.id.clone();
         let mut own = layer.clone();
+        // On both sides each id would be there twice.
+        if own.info.background.is_some() {
+            own.info.background = None;
+        }
         if side == LayerSide::Background {
             let b = layer.info.background.as_ref()?;
             own.shapes.clone_from(&b.shapes);
             own.info.hints.clone_from(&b.hints);
             place.push_str(" (background)");
         }
-        Some(Self { glyph, layer: own, place })
+        Some(Self { glyph, found: layer, layer: own, place })
     }
 
     /// `layer` with the message name in place of its id, holding `hints`.
@@ -287,7 +293,7 @@ impl<'a> Side<'a> {
                 Some(moved) => moved.info.hints.clone(),
                 None => hints,
             };
-            self.layer = next;
+            self.take(next);
         } else {
             let next = corner::decompose_corners(font, &self.layer, &which).map_err(|e| e.to_string())?;
             self.replace_fitted(next, report);
@@ -312,6 +318,12 @@ impl<'a> Side<'a> {
                 next.info.hints = hints;
             }
         }
+        self.take(next);
+    }
+
+    /// Goes on from `next`. What was fitted gets ids, by which it is known after the next step.
+    fn take(&mut self, mut next: Layer) {
+        next.fill_ids(self.found);
         self.layer = next;
     }
 
@@ -344,20 +356,10 @@ impl<'a> Side<'a> {
         } else if attached {
             self.layer.info.hints.retain(|h| !attaches_doomed(h, doomed));
         }
-        let (shapes, map) = if decompose {
+        let shapes = if decompose {
             super::decompose::decompose_where(font, &self.layer, &self.layer.shapes, |g| every || doomed.contains(g)).map_err(refuse)?
         } else {
-            let mut kept = Vec::with_capacity(self.layer.shapes.len());
-            let mut map = Vec::with_capacity(self.layer.shapes.len());
-            for shape in &self.layer.shapes {
-                if is_doomed(shape) {
-                    map.push(None);
-                } else {
-                    map.push(Some(kept.len()));
-                    kept.push(shape.clone());
-                }
-            }
-            (kept, map)
+            self.layer.shapes.iter().filter(|shape| !is_doomed(shape)).cloned().collect()
         };
         // One budget for every layer the removal rewrites.
         let added = nodes(&shapes).saturating_sub(had);
@@ -365,9 +367,9 @@ impl<'a> Side<'a> {
         let before = self.named(&self.layer, &self.layer.info.hints);
         let mut out = before.clone();
         out.shapes = shapes;
-        // A reference past the old shapes pointed at nothing before and is left as it is.
-        let moved = |i: usize| map.get(i).map_or(Some(i), |m| *m);
-        renumber_hints(&before, &mut out, LayerSide::Foreground, glyph, &moved, report);
+        if let Some(moved) = remap_layer(&before, &out, glyph, RemapMode::Edit, report) {
+            out = moved;
+        }
         Ok(Some((out.shapes, out.info.hints.clone())))
     }
 }
@@ -453,13 +455,18 @@ fn anchors_to_keep(font: &Font, data: &GlyphData, rewrites: &[Rewrite], names: &
         let layer = trial.glyph(glyph).and_then(|g| g.layers.iter().find(|l| l.id == id));
         layer.is_some_and(|l| l.shapes.iter().any(|s| matches!(s, Shape::Component(_))))
     };
+    // The gaps between the letters of a row stay, as they do when alignment runs after the command.
+    let (mut gaps, mut cache) = (Before::new(font), AnchorCache::new(data));
+    let mut stands = |glyph: &str, id: &str| {
+        let Some(g) = trial.glyph(glyph) else { return false };
+        let Some(l) = g.layers.iter().find(|l| l.id == id) else { return false };
+        matches!(align_layer_after(&mut gaps, &trial, g, l, &mut cache), Ok(None))
+    };
     // By glyph: paths on one master and a component on another would leave the masters incompatible.
     let changed: HashSet<&str> = wanted
         .iter()
         .zip(before.anchors.iter().zip(&after.anchors))
-        .filter(|((glyph, id), (was, is))| {
-            has_parts(glyph, id) && !(same_anchors(was, is) && matches!(align_layer(&trial, data, glyph, id), Ok(None)))
-        })
+        .filter(|((glyph, id), (was, is))| has_parts(glyph, id) && !(same_anchors(was, is) && stands(glyph, id)))
         .map(|((glyph, _), _)| *glyph)
         .collect();
     let moved = wanted
@@ -617,6 +624,8 @@ fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
     }
 
     let mut rewrites: Vec<Rewrite> = Vec::new();
+    // What the hints of each of them lost, by side.
+    let mut reports: Vec<[RemapReport; 2]> = Vec::new();
     let mut done = Renumbered::default();
     let mut budget = MAX_OUTLINE_ELEMENTS;
     if let Some(decompose) = decompose {
@@ -628,15 +637,17 @@ fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
                 continue;
             }
             let Some(layer) = font.glyph(glyph).and_then(|g| g.layers.iter().find(|l| l.id == id)) else { continue };
-            let mut rewrite = |side: LayerSide| -> Result<Option<SideParts>> {
+            let mut rewrite = |side: LayerSide, report: &mut RemapReport| -> Result<Option<SideParts>> {
                 let Some(own) = Side::new(glyph, layer, side) else { return Ok(None) };
-                let parts = own.without_doomed(font, &doomed, decompose, false, &mut budget, &mut done.report)?;
+                let parts = own.without_doomed(font, &doomed, decompose, false, &mut budget, report)?;
                 if parts.is_some() {
                     done.insert(glyph, id, side);
                 }
                 Ok(parts)
             };
-            let (fg, bg) = (rewrite(LayerSide::Foreground)?, rewrite(LayerSide::Background)?);
+            let (mut front, mut back) = (RemapReport::default(), RemapReport::default());
+            let (fg, bg) = (rewrite(LayerSide::Foreground, &mut front)?, rewrite(LayerSide::Background, &mut back)?);
+            reports.push([front, back]);
             rewrites.push((glyph.to_string(), id.to_string(), fg, bg));
         }
     }
@@ -648,9 +659,11 @@ fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
         let (glyph, id) = place;
         let Some(layer) = font.glyph(glyph).and_then(|g| g.layers.iter().find(|l| l.id == *id)) else { continue };
         let Some(own) = Side::new(glyph, layer, LayerSide::Foreground) else { continue };
-        let parts = own.without_doomed(font, &doomed, true, true, &mut budget, &mut done.report)?;
-        if let Some(rewrite) = at.get(place).and_then(|&i| rewrites.get_mut(i)) {
+        let mut report = RemapReport::default();
+        let parts = own.without_doomed(font, &doomed, true, true, &mut budget, &mut report)?;
+        if let Some((rewrite, [front, _])) = at.get(place).and_then(|&i| rewrites.get_mut(i).zip(reports.get_mut(i))) {
             rewrite.2 = parts;
+            *front = report;
         }
     }
     let code = if clean_code {
@@ -669,7 +682,7 @@ fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
         None => rename_code::named_by_hand(font, &doomed),
     };
     let dissolving: Vec<&KeyUse> = if dissolve == Some(true) { keys.iter().collect() } else { Vec::new() };
-    s.edit("Remove Glyph", |font| {
+    s.edit_told("Remove Glyph", |font, told| {
         apply_rewrites(font, &rewrites, &anchors)?;
         for k in &dissolving {
             let mut g = font.glyph_mut(&k.glyph)?;
@@ -699,9 +712,13 @@ fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
             Ok(None) => {}
             Err(why) => warnings.push(format!("the generated feature code still names removed glyphs: {why}")),
         }
+        told.done = done;
+        for ((glyph, layer, ..), [front, back]) in rewrites.iter().zip(reports) {
+            told.upkeep.add(glyph, layer, front);
+            told.upkeep.add(glyph, layer, back);
+        }
         Ok(())
     })?;
-    s.hints_renumbered(done);
     let mut out =
         json!({"removed": names, "usedAsComponent": uses_json, "usedAsAttachment": attachments_json, "metricsKeys": keys_json, "needs": []});
     warnings.extend(still_named(&named));

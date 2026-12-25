@@ -504,9 +504,9 @@ fn source_zones_and_stems_are_checked_per_master() {
         master.zones.push(AlignmentZone { pos: 510.0, size: 20.0 });
         // Clear of every zone, but holds no metric line either.
         master.zones.push(AlignmentZone { pos: 300.0, size: 10.0 });
-        master.stem_values = vec![80.0, 90.0];
+        master.stem_values = glyphcraft_model::Keyed::as_read(vec![80.0, 90.0]);
     }
-    font.stems = Arc::new(vec![StemDef { horizontal: true, ..StemDef::default() }, StemDef::default()]);
+    font.stems = vec![StemDef { horizontal: true, ..StemDef::default() }, StemDef::default()].into();
     let r = run_source(&font);
     let mut zones = codes(&r, "check.hinting.zonesOverlapInSource");
     zones.sort_unstable();

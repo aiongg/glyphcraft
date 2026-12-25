@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::{Font, Glyph, glyph_props};
-use glyphcraft_spacing::{Field, derives_metrics, effective_key, metric};
+use glyphcraft_spacing::{Field, derives_metrics_with, effective_key, metric};
 use serde_json::json;
 
 fn corpus() -> PathBuf {
@@ -50,7 +50,7 @@ fn group(g: &Glyph, s: &Session) -> &'static str {
 /// not aligned automatically, not empty.
 fn compared(font: &Font, g: &Glyph, id: &str) -> Option<(f64, f64)> {
     let l = g.layers.iter().find(|l| l.id == id)?;
-    if derives_metrics(font, l) || [Field::Left, Field::Right, Field::Width].iter().any(|f| effective_key(g, l, *f).is_some()) {
+    if derives_metrics_with(font, None, g, l) || [Field::Left, Field::Right, Field::Width].iter().any(|f| effective_key(g, l, *f).is_some()) {
         return None;
     }
     Some((metric(font, l, Field::Left).ok()??, metric(font, l, Field::Right).ok()??))

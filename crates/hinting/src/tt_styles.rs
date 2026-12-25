@@ -1259,7 +1259,7 @@ mod tests {
         assert_eq!(named[1].0, 7.0, "6.19 pixels go up with the x-height scaling");
 
         let masters = std::sync::Arc::make_mut(&mut font.masters);
-        masters[0].metric_values.iter_mut().for_each(|v| v.over = 0.0);
+        masters[0].metric_values.values_mut().for_each(|v| v.over = 0.0);
         let mut settings = HintSettings::for_master(&font, "m01").unwrap();
         assert!(settings.tt_zones.is_empty());
         let measured = crate::prepare_settings(&font, &mut settings, &options);
@@ -1340,7 +1340,7 @@ mod tests {
             ]
         };
         // Zones as tall as the letters, so the top of `=` lies outside the one of the x-height.
-        std::sync::Arc::make_mut(&mut font.masters)[0].metric_values.iter_mut().for_each(|v| v.over = 0.0);
+        std::sync::Arc::make_mut(&mut font.masters)[0].metric_values.values_mut().for_each(|v| v.over = 0.0);
         // `o` gives the standard width: a ring with bars of 80 units.
         let counter = [(130.0, 80.0), (370.0, 80.0), (370.0, 436.0), (130.0, 436.0)].map(|(x, y)| Node::new(x, y, NodeKind::Line));
         let ring = name_of(&font, 'o');

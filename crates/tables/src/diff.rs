@@ -295,7 +295,7 @@ fn compare_normalized(a: &SfntFont, b: &SfntFont, tag: Tag, options: &DiffOption
         let options = crate::normalize::NormalizeOptions { tables: vec![tag], location: Vec::new() };
         crate::normalize::normalize(font, &options).unwrap_or_else(|e| {
             failed = true;
-            format!("the layout normaliser failed: {e}\n")
+            format!("the layout normalizer failed: {e}\n")
         })
     };
     let (ta, tb) = (text(a), text(b));
@@ -315,7 +315,7 @@ fn compare_normalized(a: &SfntFont, b: &SfntFont, tag: Tag, options: &DiffOption
         if failed && entry.status == DiffStatus::Same && a.get(tag) != b.get(tag) {
             entry.status = DiffStatus::Different;
             entry.similarity = None;
-            entry.lines = vec!["# the layout normaliser failed on both fonts, whose bytes differ".into()];
+            entry.lines = vec!["# the layout normalizer failed on both fonts, whose bytes differ".into()];
         }
     }
     Ok(Some(entry))

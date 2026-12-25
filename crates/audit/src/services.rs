@@ -358,7 +358,7 @@ pub trait AuditServices {
     /// Rasterises one glyph of the compiled font.
     fn rasterise(&self, bytes: &[u8], request: &RasterRequest) -> Result<Raster, Unavailable> {
         let _ = (bytes, request);
-        Err(Unavailable::new("rasterising is not available here"))
+        Err(Unavailable::new("rasterizing is not available here"))
     }
 
     /// The problems of the axes, masters, variable font settings and instances of `font`.
@@ -419,7 +419,7 @@ pub trait AuditServices {
     /// intermediate layer reads a glyph without a drawing there on the layer's master. An implementer that interpolates
     /// overrides it.
     fn metrics_sync(&self, font: &Font, glyph: &Glyph) -> Vec<glyphcraft_spacing::Finding> {
-        glyphcraft_spacing::scan_glyph(font, glyph)
+        crate::data::glyphs::glyph_data().map(|data| glyphcraft_spacing::scan_glyph(font, data, glyph)).unwrap_or_default()
     }
 
     /// Reads the files `font` was opened from again, strictly, and lists what is wrong with them

@@ -150,6 +150,7 @@ const ORDER: &[&str] = &[
     "hint.tt.addDelta",
     "path.toggleNodeType",
     "path.toggleNodeTypeInAllMasters",
+    "path.toggleSuperSmooth",
     "path.convertSegmentToCurve",
     "path.convertSegmentToCurveInAllMasters",
     "path.connectNodes",

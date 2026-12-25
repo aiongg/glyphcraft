@@ -58,6 +58,8 @@ use glyphcraft_geom::{Affine, CubicBez, ParamCurve, ParamCurveNearest, Point, Qu
 use glyphcraft_plist::{Array, Dict, Layout, Num, Number, Str, Value};
 
 use crate::corner::{ADDED_NODE_COST, CORNER_HINT, CornerAlignment, reading_cost};
+use crate::fitted_marks::Marks;
+use crate::super_smooth::resolved_shapes;
 use crate::{Family, Font, Glyph, Hint, Layer, MAX_OUTLINE_ELEMENTS, Node, NodeKind, Path, Shape, in_range};
 
 /// The hint type of a cap component.
@@ -131,7 +133,7 @@ impl CapHint {
             d.insert("scale", pair(vec![float(self.scale.x), float(self.scale.y)]));
         }
         d.insert("type", Value::String(Str::new(CAP_HINT)));
-        Hint { family: Family::Glyphs, value: Value::Dict(d) }
+        Hint::new(Family::Glyphs, Value::Dict(d))
     }
 }
 
@@ -160,7 +162,7 @@ impl SegmentHint {
         d.insert("name", Value::String(Str::new(self.name.clone())));
         d.insert("origin", Value::Array(Array { items: vec![int(self.shape), int(self.node)], layout: Layout::Compact, ..Default::default() }));
         d.insert("type", Value::String(Str::new(kind)));
-        Hint { family: Family::Glyphs, value: Value::Dict(d) }
+        Hint::new(Family::Glyphs, Value::Dict(d))
     }
 }
 
@@ -411,7 +413,8 @@ pub struct LayerFit {
 /// The attachments, then the corner components, of `layer` fitted into its paths, each on its
 /// own: one that cannot be fitted is left out and listed, and the nodes under it stay as they
 /// were. `Ok(None)` when the layer has neither a corner hint nor an attachment to fit or list,
-/// `Err` when the layer as a whole passes a work or node limit, so that nothing is fitted.
+/// `Err` when the layer as a whole passes a work or node limit, so that nothing is fitted. The
+/// shapes are as the outline has them ([`Layer::resolved`]).
 pub fn fit_layer(font: &Font, layer: &Layer) -> Result<Option<LayerFit>, AttachError> {
     let mut indices = Vec::new();
     let mut failed = Vec::new();
@@ -429,6 +432,8 @@ pub fn fit_layer(font: &Font, layer: &Layer) -> Result<Option<LayerFit>, AttachE
     if indices.is_empty() && failed.is_empty() && !layer.info.hints.iter().any(crate::corner::is_corner) {
         return Ok(None);
     }
+    let resolved = layer.resolved();
+    let layer = &*resolved;
     let attached = !indices.is_empty();
     let (fitted, unfitted) = fit_attachments(font, layer, &indices)?;
     // The positions in `layer` of the hints `fitted` still holds.
@@ -477,12 +482,22 @@ pub fn fitting_cost(font: &Font, layer: &Layer) -> usize {
 /// paths and their hints removed (Decompose Cap, Decompose Segment Component, Decompose Brush).
 /// The other corner and attachment hints keep pointing at the nodes they sat on; a hint on a
 /// cap's first node moves to the cap's start node, one on its second node to the cap's end node.
+/// A super-smooth node of a path that changes stays one where the fit left its two curves alone; a
+/// path that only carries brushes stays as it was drawn.
 pub fn decompose_attachments(font: &Font, layer: &Layer, indices: &[usize]) -> Result<Layer, AttachError> {
-    let (out, failed) = fit_attachments(font, layer, indices)?;
-    match failed.into_iter().next() {
-        Some(f) => Err(AttachError { glyph: f.glyph, message: f.message }),
-        None => Ok(out),
+    let changes = |i: &usize| match attachment(layer.info.hints.get(*i)?) {
+        Ok(Some(a @ (Attachment::Cap(_) | Attachment::Segment(_)))) => Some(a.origin().0),
+        _ => None,
+    };
+    let mut host = layer.clone();
+    let marks = Marks::take(&mut host, indices.iter().filter_map(changes).collect());
+    let (mut out, failed) = fit_attachments(font, &host, indices)?;
+    if let Some(f) = failed.into_iter().next() {
+        return Err(AttachError { glyph: f.glyph, message: f.message });
     }
+    let own: Vec<usize> = (0..layer.shapes.len()).collect();
+    marks.put_back(&mut out.shapes, &own);
+    Ok(out)
 }
 
 /// [`decompose_attachments`], each attachment fitted on its own: one that cannot be fitted keeps
@@ -543,7 +558,7 @@ fn fit_attachments(font: &Font, layer: &Layer, indices: &[usize]) -> Result<(Lay
                 }
                 Attachment::Brush(_) => {
                     let geometry = StrokeGlyph::new(glyph, &layer.master, true)?;
-                    extra.push(Shape::Path(brush_path(path, path_ids, &geometry, target, &mut work)?));
+                    extra.push(Shape::Path(brush_path(&path.resolved(), path_ids, &geometry, target, &mut work)?));
                 }
             }
             Ok(())
@@ -603,10 +618,10 @@ pub fn fit_brush(font: &Font, master: &str, shapes: &[Shape], brush: &SegmentHin
     fit_one(font, master, shapes, brush.to_hint(BRUSH_HINT))
 }
 
-/// `shapes` with the one attachment `hint` fitted in.
+/// `shapes`, as the outline has them, with the one attachment `hint` fitted in.
 fn fit_one(font: &Font, master: &str, shapes: &[Shape], hint: Hint) -> Result<Vec<Shape>, AttachError> {
     let mut layer = Layer::new(master, 0.0);
-    layer.shapes = shapes.to_vec();
+    layer.shapes = resolved_shapes(shapes).into_owned();
     layer.info.hints.push(hint);
     Ok(decompose_attachments(font, &layer, &[0])?.shapes)
 }
@@ -970,7 +985,7 @@ impl CapGlyph {
     fn new(glyph: &Glyph, master: &str) -> Result<Self, String> {
         let layer = glyph.layer(master).ok_or_else(|| format!("the cap glyph has no layer for master `{master}`"))?;
         let anchor = |name: &str| layer.anchors.iter().rfind(|a| a.name == name).map(|a| Point::new(a.x, a.y));
-        let mut paths = layer.shapes.iter().filter_map(|s| if let Shape::Path(p) = s { Some(p.clone()) } else { None });
+        let mut paths = layer.shapes.iter().filter_map(|s| if let Shape::Path(p) = s { Some(p.resolved().into_owned()) } else { None });
         let path = paths.next().ok_or("the cap glyph has no paths")?;
         if path.closed {
             return Err("the cap glyph's first path is closed; a cap is drawn with an open path".into());
@@ -1046,10 +1061,10 @@ fn ot_round(v: f64) -> f64 {
     (v + 0.5).floor()
 }
 
-/// `node` moved by `affine` and rounded to whole units.
+/// `node`, one of another glyph, moved by `affine` and rounded to whole units.
 fn place(affine: Affine, node: &Node) -> Node {
     let p = affine * node.point();
-    let mut out = node.clone();
+    let mut out = node.clone().anew();
     (out.x, out.y) = (ot_round(p.x), ot_round(p.y));
     out
 }
@@ -1143,7 +1158,7 @@ fn fit_cap_into(
         return Err("the cap's first node ends the open path; a cap needs the node after it".into());
     }
     if b == a || ids.get(b).copied().flatten() != Some(pair.1) {
-        return Err("the cap's two nodes are not neighbours on the path (or another cap sits on them)".into());
+        return Err("the cap's two nodes are not neighbors on the path (or another cap sits on them)".into());
     }
     let (Some(n1), Some(n2)) = (path.nodes.get(a), path.nodes.get(b)) else {
         return Err("the cap's nodes are not on the path".into());
@@ -1166,10 +1181,11 @@ fn fit_cap_into(
     }
     let (s, e) = (start.point(), end.point());
     let first_kind = n1.kind;
+    let (first_id, second_id) = (n1.id, n2.id);
     let mut nodes: Vec<(Node, Option<usize>)> = path.nodes.drain(..).zip(ids.drain(..)).collect();
     let mut out: Vec<(Node, Option<usize>)> = Vec::with_capacity(len + added);
-    let cap_start = |kind: NodeKind| (Node { kind, ..start.clone() }, Some(pair.0));
-    let cap_end = (end.clone(), Some(pair.1));
+    let cap_start = |kind: NodeKind| (Node { kind, id: first_id, ..start.clone() }, Some(pair.0));
+    let cap_end = (Node { id: second_id, ..end.clone() }, Some(pair.1));
     let on = |k: &usize, nodes: &[(Node, Option<usize>)]| nodes.get(*k).is_some_and(|(n, _)| n.on_curve());
     if path.closed {
         let start_id = nodes.first().and_then(|(_, id)| *id);
@@ -1281,7 +1297,7 @@ impl StrokeGlyph {
         if !length.is_finite() || length <= MIN_STEM {
             return Err(format!("the {noun} glyph's start and end lie on one point: it has zero length"));
         }
-        Ok(Self { path: path.clone(), start, dir: axis * (1.0 / length), length })
+        Ok(Self { path: path.resolved().into_owned(), start, dir: axis * (1.0 / length), length })
     }
 
     /// `p` as (distance along the start-to-end line from start, distance to its left).
@@ -1468,7 +1484,7 @@ fn charge(work: &mut usize, nodes: usize) -> Result<(), String> {
 
 /// `node` moved to `p` and rounded; refused beyond the coordinate limit.
 fn moved(node: &Node, p: Point) -> Result<Node, String> {
-    let mut out = node.clone();
+    let mut out = node.clone().anew();
     (out.x, out.y) = (ot_round(p.x), ot_round(p.y));
     if !(in_range(out.x) && in_range(out.y)) {
         return Err("the bent outline is not a number or lies beyond the coordinate limit".into());

@@ -14,9 +14,9 @@ use glyphcraft_components::compose::{is_mark, path_to};
 use glyphcraft_components::first_places::side_of;
 use glyphcraft_components::propagate::{BaseRead, base_read};
 use glyphcraft_geom::{BezPath, PathEl, Point, Rect, Shape as _};
-use glyphcraft_hinting::Renumbered;
+use glyphcraft_hinting::{RemapMode, RemapReport, remap_layer};
 use glyphcraft_model::attach::{fit_layer, fitting_cost};
-use glyphcraft_model::{Component, Font, Glyph, Layer, LayerSide, Shape};
+use glyphcraft_model::{Component, Font, Glyph, Layer, Shape};
 
 use super::drawn_shape::farthest;
 use super::holds::layer_name;
@@ -26,7 +26,6 @@ use super::mark_decision::{Given, give};
 use super::mark_places::{Letter, Look, State};
 use super::same_look::{self, compare, drawing, pieces};
 use super::shape_places::{FIT_WORK, spend};
-use super::shared::renumber_hints;
 use crate::{EngineError, Result, work};
 
 /// How far what stays may be from what was there.
@@ -46,7 +45,8 @@ pub(super) struct Plain<'l> {
     glyph: Glyph,
     /// The layers that had the drawing: the id of each, and what was on it beside the accent.
     beside: Vec<(String, Layer)>,
-    hints: Renumbered,
+    /// What became of the hints of these layers, by the id of each.
+    hints: Vec<(String, RemapReport)>,
 }
 
 /// `letter` with the letter below as a component and without its drawn accent, on each layer that has a drawing. `Err` says why
@@ -58,14 +58,14 @@ pub(super) fn without_accent<'l>(look: &Look, letter: &'l Letter, work: &mut usi
     if path_to(font, base, &letter.name).is_some() {
         return Err(format!("`{base}` is built with it"));
     }
-    let mut out = Plain { letter, glyph: Glyph::clone(glyph), beside: Vec::new(), hints: Renumbered::default() };
+    let mut out = Plain { letter, glyph: Glyph::clone(glyph), beside: Vec::new(), hints: Vec::new() };
     for (layer, slot) in glyph.layers.iter().zip(&mut out.glyph.layers) {
         if !layer.is_source_layer() || look.state(letter, layer) != State::Drawn {
             continue;
         }
-        let (plain, beside) =
-            strip(look, letter, glyph, layer, &mut out.hints, work).map_err(|why| format!("{why} ({})", layer_name(font, layer)))?;
+        let (plain, beside, report) = strip(look, letter, glyph, layer, work).map_err(|why| format!("{why} ({})", layer_name(font, layer)))?;
         *slot = plain;
+        out.hints.push((layer.id.clone(), report));
         out.beside.push((layer.id.clone(), beside));
     }
     Ok(out)
@@ -159,8 +159,8 @@ fn fills_alike(a: &BezPath, b: &BezPath, work: &mut usize) -> Option<bool> {
 }
 
 /// `layer`, which has a drawn accent, as the letter below and the other parts alone, all as components, and what it drew beside
-/// the accent.
-fn strip(look: &Look, letter: &Letter, glyph: &Glyph, layer: &Layer, hints: &mut Renumbered, work: &mut usize) -> Told<(Layer, Layer)> {
+/// the accent. Its hints are kept on their nodes, with what was removed of them.
+fn strip(look: &Look, letter: &Letter, glyph: &Glyph, layer: &Layer, work: &mut usize) -> Told<(Layer, Layer, RemapReport)> {
     let font = look.font;
     let is_drawn = has_drawn_letter(letter, layer)?;
     let base = letter.parts.first().ok_or("it is built of nothing")?;
@@ -242,21 +242,10 @@ fn strip(look: &Look, letter: &Letter, glyph: &Glyph, layer: &Layer, hints: &mut
     let mut plain = layer.clone();
     // The letter comes first in the recipe, and the other parts stand on it.
     plain.shapes = if is_drawn { vec![seat] } else { Vec::new() };
-    let mut now: Vec<Option<usize>> = Vec::with_capacity(layer.shapes.len());
-    for shape in &layer.shapes {
-        let stays = matches!(shape, Shape::Component(_));
-        now.push(stays.then_some(plain.shapes.len()));
-        if stays {
-            plain.shapes.push(shape.clone());
-        }
-    }
-    if !layer.info.hints.is_empty() {
-        // A reference past the old shapes pointed at nothing before and is left as it is.
-        let map = |i: usize| now.get(i).map_or(Some(i), |at| *at);
-        renumber_hints(layer, &mut plain, LayerSide::Foreground, &letter.name, &map, &mut hints.report);
-        hints.insert(&letter.name, &layer.id, LayerSide::Foreground);
-    }
-    Ok((plain, with(beside)))
+    plain.shapes.extend(layer.shapes.iter().filter(|shape| matches!(shape, Shape::Component(_))).cloned());
+    let mut report = RemapReport::default();
+    let plain = remap_layer(layer, &plain, &letter.name, RemapMode::Edit, &mut report).unwrap_or(plain);
+    Ok((plain, with(beside), report))
 }
 
 /// What became of the letters.
@@ -266,7 +255,8 @@ pub(super) struct Replaced {
     pub names: Vec<String>,
     /// Those that keep it, and why.
     pub kept: Vec<(String, String)>,
-    pub hints: Renumbered,
+    /// What became of the hints of the layers whose drawing gave way, by glyph and layer id.
+    pub hints: Vec<(String, String, RemapReport)>,
 }
 
 /// Gives the mark of `look` to those of `letters` that can have it. `plain` are those among them whose drawn accent gives way; one
@@ -301,10 +291,10 @@ pub(super) fn give_in_place(look: &Look, letters: &[&Letter], mut plain: Vec<Pla
             keep = changed(look, &given.font, &plain, budget)?;
         }
         if keep.is_empty() {
-            let mut out = Replaced { given, names: Vec::new(), kept, hints: Renumbered::default() };
+            let mut out = Replaced { given, names: Vec::new(), kept, hints: Vec::new() };
             for p in plain {
+                out.hints.extend(p.hints.into_iter().map(|(layer, report)| (p.letter.name.clone(), layer, report)));
                 out.names.push(p.letter.name.clone());
-                out.hints.extend(p.hints);
             }
             return Ok(out);
         }

@@ -31,7 +31,7 @@ pub(crate) fn import(sfnt: &FontRef, d: &mut Decompiled, taken: &BTreeSet<u16>) 
         return;
     }
     let (Ok(cblc), Ok(cbdt)) = (sfnt.cblc(), sfnt.cbdt()) else {
-        d.warnings.push("the `CBDT` and `CBLC` tables could not both be read: their bitmap colour glyphs open with their outlines only".into());
+        d.warnings.push("the `CBDT` and `CBLC` tables could not both be read: their bitmap color glyphs open with their outlines only".into());
         return;
     };
     let sizes = cblc.bitmap_sizes();
@@ -61,9 +61,11 @@ pub(crate) fn import(sfnt: &FontRef, d: &mut Decompiled, taken: &BTreeSet<u16>) 
             Ok((bitmaps, skipped)) => {
                 if skipped.count > 0 {
                     d.warnings.push(format!(
-                        "`CBDT` strike of {ppem} pixels per em: {} glyph images could not be used and are left out (first: {})",
+                        "`CBDT` strike of {ppem} pixels per em: {} {images} left out (first: {})",
                         skipped.count,
-                        skipped.first.as_deref().unwrap_or("unknown")
+                        skipped.first.as_deref().unwrap_or("unknown"),
+                        images =
+                            glyphcraft_model::noun(skipped.count, "glyph image could not be used and is", "glyph images could not be used and are")
                     ));
                 }
                 if !bitmaps.is_empty() {

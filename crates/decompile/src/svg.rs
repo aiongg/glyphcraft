@@ -502,11 +502,14 @@ fn import_within(sfnt: &FontRef, d: &mut Decompiled, text_limit: usize) {
     let Some(table) = sfnt.table_data(Tag::new(b"SVG ")) else { return };
     let data = table.as_bytes();
     let Some((records, missing)) = records(data) else {
-        d.warnings.push("the `SVG ` table could not be read: its SVG colour glyphs open with their outlines only".into());
+        d.warnings.push("the `SVG ` table could not be read: its SVG color glyphs open with their outlines only".into());
         return;
     };
     if missing > 0 {
-        d.warnings.push(format!("the `SVG ` table lists {missing} more documents than it holds; they are left out"));
+        d.warnings.push(format!(
+            "the `SVG ` table lists {missing} more {documents} left out",
+            documents = glyphcraft_model::noun(missing, "document than it holds; it is", "documents than it holds; they are")
+        ));
     }
     let names: Vec<String> = d.font.glyphs.as_arcs().iter().map(|g| g.name.clone()).collect();
     let masters = masters_by_id(&d.font);
@@ -584,18 +587,31 @@ fn import_within(sfnt: &FontRef, d: &mut Decompiled, text_limit: usize) {
         let shown: Vec<&str> = left_out.iter().take(5).map(String::as_str).collect();
         let more = left_out.len().saturating_sub(5);
         d.warnings.push(format!(
-            "{} documents of the `SVG ` table could not be read and are left out ({}{})",
+            "{} {documents} left out ({}{})",
             left_out.len(),
             shown.join("; "),
-            if more > 0 { format!("; and {more} more") } else { String::new() }
+            if more > 0 { format!("; and {more} more") } else { String::new() },
+            documents = glyphcraft_model::noun(
+                left_out.len(),
+                "document of the `SVG ` table could not be read and is",
+                "documents of the `SVG ` table could not be read and are"
+            )
         ));
     }
     if overlaps > 0 {
-        d.warnings.push(format!("the `SVG ` table has more than one document for {overlaps} glyphs; the first of each was read"));
+        d.warnings.push(format!(
+            "the `SVG ` table has more than one document for {overlaps} {glyphs} was read",
+            glyphs = glyphcraft_model::noun(overlaps, "glyph; the first", "glyphs; the first of each")
+        ));
     }
     if unnamed > 0 {
         d.warnings.push(format!(
-            "{unnamed} glyphs share a document of the `SVG ` table that has no element with their id (`glyph<ID>`): they open with their outlines only"
+            "{unnamed} {glyphs}",
+            glyphs = glyphcraft_model::noun(
+                unnamed,
+                "glyph uses a document of the `SVG ` table that has no element with its id (`glyph<ID>`): it opens with its outlines only",
+                "glyphs share a document of the `SVG ` table that has no element with their id (`glyph<ID>`): they open with their outlines only"
+            )
         ));
     }
     if let Some(why) = stopped {

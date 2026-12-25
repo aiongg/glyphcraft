@@ -430,13 +430,17 @@ pub(crate) fn kern_pairs(req: &KernRequest, vertical: bool, budget: &mut Budget,
     }
     if replaced > 0 {
         warnings.push(format!(
-            "{replaced} right-to-left kerning pairs have the same sides as a left-to-right pair with another value: the right-to-left value is written for both"
-        ));
+            "{replaced} right-to-left kerning {pairs} the same sides as a left-to-right pair with another value: the right-to-left value is written for both", pairs = glyphcraft_model::noun(replaced, "pair has", "pairs have")));
     }
     let flipped = flipped_ltr_glyphs(req, &rtl_glyphs, &ltr_groups);
     if flipped > 0 {
         warnings.push(format!(
-            "{flipped} glyphs with right-to-left kerning are also in left-to-right group kerning: their groups serve the other side of the pair there too"
+            "{flipped} {glyphs} serve the other side of the pair there too",
+            glyphs = glyphcraft_model::noun(
+                flipped,
+                "glyph with right-to-left kerning is also in left-to-right group kerning: its groups",
+                "glyphs with right-to-left kerning are also in left-to-right group kerning: their groups"
+            )
         ));
     }
     if kerns.is_empty() {
@@ -546,7 +550,14 @@ pub(crate) fn kern_pairs(req: &KernRequest, vertical: bool, budget: &mut Budget,
         out.push(KernPair { side1, side2, value: record });
     }
     if clamped > 0 {
-        warnings.push(format!("{clamped} kerning values do not fit the font (−32,768 to 32,767) and were written as the nearest that does"));
+        warnings.push(format!(
+            "{clamped} kerning {values} written as the nearest that does",
+            values = glyphcraft_model::noun(
+                clamped,
+                "value does not fit the font (−32,768 to 32,767) and was",
+                "values do not fit the font (−32,768 to 32,767) and were"
+            )
+        ));
     }
     Ok(out)
 }

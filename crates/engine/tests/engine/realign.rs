@@ -222,7 +222,7 @@ fn enabling_alignment_beside_a_component_placed_by_hand_forces_it() {
     assert_eq!(alignments(&s), [Alignment::Forced, Alignment::Disabled]);
     assert_eq!(placed(&s, "A.circled"), (1000.0, 0.0, 200.0), "it is laid out at once");
     run(&mut s, "component.enableAutomaticAlignment", json!({"glyph": "A.circled"}));
-    assert_eq!(alignments(&s), [Alignment::Default; 2], "nothing is left placed by hand");
+    assert_eq!(alignments(&s), [Alignment::Forced; 2], "nothing is left placed by hand, and the ring is no letter");
     assert_eq!(placed(&s, "A.circled"), (1600.0, 0.0, 1000.0));
 }
 

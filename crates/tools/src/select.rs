@@ -22,8 +22,9 @@
 //! | an open end dropped on another open end | the move and `path.connectNodes` as one step |
 //! | `Alt`+click a line segment | `path.convertSegmentToCurve`; with `Shift` one handle is horizontal and the other vertical (`orthogonal`) |
 //! | double-click a node | a corner between straight segments gets both handles (`path.convertNodes`), any other node `path.toggleNodeType` (`Alt`: `path.toggleNodeTypeKeepingOutline`) |
+//! | `Shift`+double-click an on-curve node | `path.toggleSuperSmooth` |
 //! | double-click a segment | select its whole path |
-//! | double-click a component | `component.editBaseGlyph`: its base glyph joins the tab text, edited |
+//! | double-click a component | `component.editBaseGlyph`: its base glyph is edited, an accent or a part with no place in text where it stands, any other in the text |
 //! | double-click an anchor | `anchor.editName`: its name is typed on the canvas |
 //! | drag a guide's knob, or the guide elsewhere; double-click it | see [`crate::guide_drag`] |
 //! | drag a smart handle of a selected smart component | `smartComponent.setValue` in one interaction |
@@ -652,9 +653,15 @@ impl SelectTool {
         out.handled = true;
         let Some(hit) = pick(cx, ev.pos) else { return out };
         match hit.hit {
-            Hit::Node { shape, node } if !hit.locked && !ev.mods.shift => {
+            Hit::Node { shape, node } if !hit.locked => {
                 let mut params = cx.scene.target();
-                let (id, params) = if ev.mods.alt {
+                let (id, params) = if ev.mods.shift {
+                    if ev.mods.alt || !cx.scene.path(shape).and_then(|p| p.nodes.get(node)).is_some_and(|n| n.on_curve()) {
+                        return out;
+                    }
+                    params.insert("points".into(), json!([[shape, node]]));
+                    ("path.toggleSuperSmooth", Value::Object(params))
+                } else if ev.mods.alt {
                     params.insert("points".into(), json!([[shape, node]]));
                     ("path.toggleNodeTypeKeepingOutline", Value::Object(params))
                 } else {

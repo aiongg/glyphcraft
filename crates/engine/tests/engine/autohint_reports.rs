@@ -160,18 +160,18 @@ fn autohint_ps_list_fd_dicts_lists_the_instances_between_masters() {
     let mut s = session();
     s.edit("masters", |font| {
         font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
-        font.stems = Arc::new(vec![StemDef { name: "v".into(), horizontal: false, ..StemDef::default() }]);
+        font.stems = vec![StemDef { name: "v".into(), horizontal: false, ..StemDef::default() }].into();
         let mut light = font.default_master()?.clone();
         light.location = PerAxis::as_read(vec![100.0]);
         // The only zones: a new master's metrics have overshoots, which would overlap these.
-        light.metric_values.iter_mut().for_each(|v| v.over = 0.0);
+        light.metric_values.values_mut().for_each(|v| v.over = 0.0);
         light.zones = vec![AlignmentZone { pos: 700.0, size: 10.0 }, AlignmentZone { pos: 0.0, size: -10.0 }];
-        light.stem_values = vec![40.0];
+        light.stem_values = glyphcraft_model::Keyed::as_read(vec![40.0]);
         let mut bold = light.clone();
         bold.id = "m02".into();
         bold.location = PerAxis::as_read(vec![200.0]);
         bold.zones = vec![AlignmentZone { pos: 740.0, size: 20.0 }, AlignmentZone { pos: 0.0, size: -20.0 }];
-        bold.stem_values = vec![120.0];
+        bold.stem_values = glyphcraft_model::Keyed::as_read(vec![120.0]);
         font.masters = Arc::new(vec![light, bold]);
         let at = |name: &str, wght: f64| Instance { name: name.into(), location: PerAxis::as_read(vec![wght]), ..Instance::default() };
         let hidden = Instance { exports: false, ..at("Hidden", 125.0) };
@@ -215,8 +215,9 @@ fn autohint_ps_list_fd_dicts_warns_when_the_stems_are_cut() {
     let r = run(&mut s, "autohint.ps.listFdDicts", json!({}));
     assert_eq!(r["warnings"], json!([]), "{r}");
     s.edit("stems", |font| {
-        font.stems = Arc::new((0..13).map(|i| StemDef { name: format!("v{i}"), horizontal: false, ..StemDef::default() }).collect());
-        Arc::make_mut(&mut font.masters).first_mut().unwrap().stem_values = (0..13).map(|i| 50.0 + f64::from(i)).collect();
+        font.stems = (0..13).map(|i| StemDef { name: format!("v{i}"), horizontal: false, ..StemDef::default() }).collect();
+        Arc::make_mut(&mut font.masters).first_mut().unwrap().stem_values =
+            glyphcraft_model::Keyed::as_read((0..13).map(|i| 50.0 + f64::from(i)).collect());
         Ok(())
     })
     .unwrap();

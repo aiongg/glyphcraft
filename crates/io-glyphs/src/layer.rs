@@ -393,7 +393,7 @@ fn read_annotation(v: &Value, version: u32) -> Option<Annotation> {
         Some(w) => number(&w)?,
         None => 0.0,
     };
-    Some(Annotation { kind, x, y, angle, text, width, extra: into_extra(d) })
+    Some(Annotation { id: Default::default(), kind, x, y, angle, text, width, extra: into_extra(d) })
 }
 
 fn write_annotation(a: &Annotation, version: u32) -> Option<Value> {
@@ -569,7 +569,7 @@ fn take_content(d: &mut Dict, version: u32) -> Content {
             "hints",
             version,
             MAX_LAYER_HINTS,
-            |v| Some(Hint { family: glyphcraft_model::Family::Glyphs, value: v.clone() }),
+            |v| Some(Hint::new(glyphcraft_model::Family::Glyphs, v.clone())),
             |h: &Hint| Some(h.value.clone()),
         ),
         annotations: take_list(d, "annotations", version, MAX_ANNOTATIONS, |v| read_annotation(v, version), |a| write_annotation(a, version)),
@@ -815,12 +815,12 @@ pub(crate) fn losses(glyphs: &[std::sync::Arc<glyphcraft_model::Glyph>], version
         })
         .count();
     if foreign > 0 {
-        out.push(format!("hints read from another format ({foreign} layers)"));
+        out.push(format!("hints read from another format ({foreign} {layers})", layers = glyphcraft_model::noun(foreign, "layer", "layers")));
     }
     if version < 4 {
         let n = layers().filter(|l| l.info.color.as_ref().is_some_and(crate::glyph::color_needs_floats)).count();
         if n > 0 {
-            out.push(format!("the layers' colours, rounded to 8 bits ({n})"));
+            out.push(format!("the layers' colors, rounded to 8 bits ({n})"));
         }
         let dashes = layers().filter(|l| l.info.attrs.coordinates.values().any(Option::is_none)).count();
         if dashes > 0 && version == 3 {
