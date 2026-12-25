@@ -69,3 +69,16 @@ fn an_intermediate_layer_with_too_much_to_draw_is_not_the_same() {
     assert_eq!(look(&font, &font, "x", "middle", 1.0, &mut work), Look::Unknown);
     assert!(work > 900_000_000, "it stops at the limit of the outline, not of the work: {work}");
 }
+
+/// What cannot be drawn counts against the same limit, however few components it is stored in.
+#[test]
+fn a_layer_that_loses_too_much_is_not_the_same() {
+    let many = |name: &str| (0..500).map(|i| part(name, f64::from(i))).collect::<Vec<_>>();
+    let damaged = Shape::Path(Path::new(true, vec![Node::new(f64::NAN, 0.0, NodeKind::Line); 1000]));
+    for (case, bottom) in [("glyphs that are missing", many("gone")), ("damaged paths", vec![damaged])] {
+        let font = font(&[("c", bottom), ("b", many("c")), ("x", many("b"))]);
+        let mut work = 1_000_000_000;
+        assert_eq!(look(&font, &font, "x", "m01", 1.0, &mut work), Look::Unknown, "{case}");
+        assert!(work > 900_000_000, "{case}: it stops at the limit of the drawing, not of the work: {work}");
+    }
+}

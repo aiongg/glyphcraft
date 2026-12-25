@@ -4,7 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Anchor, Component, Font, Layer, Node, NodeKind, Path, Shape};
+use glyphcraft_engine::model::{Alignment, Anchor, Component, Font, Layer, Node, NodeKind, Path, Shape};
 use glyphcraft_testkit::snapshot;
 use serde_json::{Value, json};
 
@@ -155,6 +155,8 @@ fn a_letter_keeps_its_drawing_where_it_is_not_the_letter_with_the_accent() {
     let cases = [
         ("moved by two units", with(stems(w, 2.0)), "not drawn as `n` is"),
         ("a stem is missing", with(one_stem), "not drawn as `n` is"),
+        ("a stem is there twice", with([stems(w, 0.0), stems(w, 0.0)].concat()), "not drawn as `n` is"),
+        ("a stem runs the other way", with(vec![bar(130.0 + w, 0.0, 50.0, 500.0 + w), stems(w, 0.0).remove(1)]), "not drawn as `n` is"),
         ("a bar in the letter", with([stems(w, 0.0), vec![bar(150.0, 200.0, 290.0, 240.0)]].concat()), "does not stand where `acutecomb` goes"),
         ("a bar in a component", with(vec![part("n", 0.0), bar(150.0, 200.0, 290.0, 240.0)]), "does not stand where `acutecomb` goes"),
         ("an open path", with([stems(w, 0.0), vec![Shape::Path(open)]].concat()), "an open path"),
@@ -163,11 +165,11 @@ fn a_letter_keeps_its_drawing_where_it_is_not_the_letter_with_the_accent() {
     ];
     for (case, second, reason) in cases {
         let (mut s, _) = session(|i| if i == 0 { drawn(0) } else { second.clone() });
-        let before = snapshot(&s);
+        let before = snapshot(&s)["fonts"].clone();
         let out = run(&mut s, "glyph.addMark", json!({"mark": "acutecomb", "glyphs": ["nacute"], "replace": true}));
         assert_eq!((&out["changed"], &out["replaced"]), (&json!([]), &json!([])), "{case}: {out}");
         assert!(why(&out).contains(reason) && why(&out).contains("(Bold)"), "{case}: {out}");
-        assert_eq!(snapshot(&s), before, "{case}");
+        assert_eq!(snapshot(&s)["fonts"], before, "{case}");
     }
 }
 
@@ -192,11 +194,81 @@ fn a_letter_that_cannot_have_the_mark_keeps_its_drawing() {
     }
 }
 
-/// `s` with two marks: the one that is asked for gives way only where the other one is a component.
+/// The drawing never gives way to nothing.
+#[test]
+fn a_mark_that_draws_nothing_in_a_master_replaces_no_drawing() {
+    for empty in [&[0, 1][..], &[1][..]] {
+        let (mut s, _) = session(drawn);
+        s.edit("empty", |f| {
+            let mut mark = f.glyph_mut("acutecomb")?;
+            empty.iter().for_each(|i| mark.layers[*i].shapes.clear());
+            Ok(())
+        })
+        .unwrap();
+        let before = snapshot(&s)["fonts"].clone();
+        let out = run(&mut s, "glyph.addMark", json!({"mark": "acutecomb", "glyphs": ["nacute"], "replace": true}));
+        assert!(why(&out).contains("`acutecomb` has no drawing there"), "{empty:?}: {out}");
+        assert_eq!(snapshot(&s)["fonts"], before, "{empty:?}");
+    }
+}
+
+/// A letter component that was moved by hand stays, and the mark stands on it.
+#[test]
+fn the_mark_stands_on_a_letter_that_was_moved() {
+    let (mut s, ids) = session(|i| {
+        let mut n = Component::new("n", 30.0, 0.0);
+        n.info.alignment = Alignment::Disabled;
+        vec![Shape::Component(n), stroke(WIDER[i])]
+    });
+    let out = run(&mut s, "glyph.addMark", json!({"mark": "acutecomb", "glyphs": ["nacute"], "replace": true}));
+    assert_eq!(out["replaced"], json!(["nacute"]), "{out}");
+    for (id, w) in ids.iter().zip(WIDER) {
+        let wanted = [("n", 30.0, 0.0), ("acutecomb", 105.0 + w, 10.0 + w)].map(|(part, x, y)| (part.to_string(), x, y));
+        assert_eq!(parts(&s, "nacute", id), wanted);
+        assert_eq!(layer(&s, "nacute", id).width, width(w));
+    }
+}
+
+/// In a ligature the accent is over its own letter, here the lower one. What stands on an anchor of the ligature stays there.
+#[test]
+fn a_ligature_has_its_accent_over_the_last_letter() {
+    let (mut s, ids) = session(drawn);
+    for (name, code) in [("dotaccentcomb", Some(0x307)), ("l_e_acutecomb", None), ("user", None)] {
+        run(&mut s, "glyph.newGlyph", json!({"name": name, "unicodes": code.into_iter().collect::<Vec<u32>>()}));
+    }
+    s.edit("fixture", |f| {
+        for (i, w) in WIDER.into_iter().enumerate() {
+            let mut set = |name: &str, width: f64, shapes: Vec<Shape>, anchors: Vec<Anchor>| {
+                let mut glyph = f.glyph_mut(name).unwrap();
+                let layer = &mut glyph.layers[i];
+                (layer.width, layer.shapes, layer.anchors) = (width, shapes, anchors);
+            };
+            let (l, whole) = (200.0 + w, 200.0 + w + width(w));
+            set("l", l, vec![bar(50.0, 0.0, 130.0 + w, 700.0 + w)], Vec::new());
+            let accent = bar(190.0 + l, 590.0 + w, 290.0 + w + l, 640.0 + w);
+            set("l_e_acutecomb", whole, vec![part("l", 0.0), part("e", l), accent], vec![Anchor::new("top", 400.0, 800.0 + w)]);
+            set("dotaccentcomb", 300.0, vec![bar(100.0, 560.0, 180.0, 620.0)], vec![Anchor::new("_top", 140.0, 490.0)]);
+            let dot = Shape::Component(Component::new("dotaccentcomb", 260.0, 310.0 + w));
+            set("user", whole, vec![part("l_e_acutecomb", 0.0), dot], Vec::new());
+        }
+        Ok(())
+    })
+    .unwrap();
+    let user = s.font().unwrap().glyph("user").unwrap().clone();
+    let out = run(&mut s, "glyph.addMark", json!({"mark": "acutecomb", "glyphs": ["l_e_acutecomb"], "replace": true}));
+    assert_eq!(out["replaced"], json!(["l_e_acutecomb"]), "{out}");
+    for (id, w) in ids.iter().zip(WIDER) {
+        let wanted = [("l", 0.0, 0.0), ("e", 200.0 + w, 0.0), ("acutecomb", 275.0 + 2.0 * w, 10.0 + w)];
+        assert_eq!(parts(&s, "l_e_acutecomb", id), wanted.map(|(part, x, y)| (part.to_string(), x, y)));
+    }
+    assert_eq!(s.font().unwrap().glyph("user").unwrap(), &user);
+}
+
+/// `s` with two marks: the one that is asked for, above or below, gives way only where the other one is a component.
 #[test]
 fn another_mark_on_the_letter_has_to_be_a_component() {
     let below = |w: f64| bar(160.0, -120.0 - w, 220.0, -60.0 - w);
-    for is_drawn in [true, false] {
+    for (dot_is_drawn, mark) in [(true, "dotaccentcomb"), (false, "dotaccentcomb"), (true, "dotbelowcomb")] {
         let (mut s, ids) = session(drawn);
         for (name, code) in [("dotaccentcomb", 0x307), ("dotbelowcomb", 0x323), ("sdotbelowdotaccent", 0x1E69)] {
             run(&mut s, "glyph.newGlyph", json!({"name": name, "unicodes": [code]}));
@@ -211,14 +283,15 @@ fn another_mark_on_the_letter_has_to_be_a_component() {
                 set("s", stems(w, 0.0), vec![Anchor::new("top", 215.0 + w, 500.0 + w), Anchor::new("bottom", 190.0, 0.0)]);
                 set("dotaccentcomb", vec![bar(100.0, 560.0, 180.0, 620.0)], vec![Anchor::new("_top", 140.0, 490.0)]);
                 set("dotbelowcomb", vec![below(w)], vec![Anchor::new("_bottom", 190.0, 0.0)]);
-                let dot = if is_drawn { below(w) } else { part("dotbelowcomb", 0.0) };
-                set("sdotbelowdotaccent", [vec![dot], drawn(i)].concat(), Vec::new());
+                let dot = if dot_is_drawn { below(w) } else { part("dotbelowcomb", 0.0) };
+                let accent = if mark == "dotaccentcomb" { stroke(w) } else { Shape::Component(Component::new("dotaccentcomb", 75.0 + w, 10.0 + w)) };
+                set("sdotbelowdotaccent", [vec![dot, accent], stems(w, 0.0)].concat(), Vec::new());
             }
             Ok(())
         })
         .unwrap();
-        let out = run(&mut s, "glyph.addMark", json!({"mark": "dotaccentcomb", "glyphs": ["sdotbelowdotaccent"], "replace": true}));
-        if is_drawn {
+        let out = run(&mut s, "glyph.addMark", json!({"mark": mark, "glyphs": ["sdotbelowdotaccent"], "replace": true}));
+        if dot_is_drawn && mark == "dotaccentcomb" {
             assert!(why(&out).contains("`dotbelowcomb` is drawn on it too"), "{out}");
             continue;
         }
@@ -251,11 +324,11 @@ fn a_layer_between_the_masters_gives_way_where_the_letter_has_one() {
             Ok(())
         })
         .unwrap();
-        let before = snapshot(&s);
+        let before = snapshot(&s)["fonts"].clone();
         let out = run(&mut s, "glyph.addMark", json!({"mark": "acutecomb", "glyphs": ["nacute"], "replace": true}));
         if !has_layer {
             assert!(why(&out).contains("`n` has no drawing there (a layer of"), "{out}");
-            assert_eq!(snapshot(&s), before);
+            assert_eq!(snapshot(&s)["fonts"], before);
             continue;
         }
         assert_eq!(out["replaced"], json!(["nacute"]), "{out}");

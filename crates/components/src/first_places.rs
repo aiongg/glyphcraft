@@ -695,12 +695,12 @@ pub fn given_empty(font: &Font, data: &GlyphData, glyph: &str, layer: &str) -> b
     let usual = default_anchors(&bare, data, glyph, layer).unwrap_or_default();
     let at: HashMap<&str, (f64, f64)> = usual.iter().map(|a| (a.name.as_str(), (a.x, a.y))).collect();
     let mut aside: Option<f64> = None;
-    let mut in_place = |a: &Anchor| {
+    let in_place = |a: &Anchor| {
         let Some((x, y)) = at.get(a.name.as_str()) else { return false };
         let off = a.x - x;
         (y - a.y).abs() < 1.0 && (off - *aside.get_or_insert(off)).abs() < 1.0
     };
-    now.anchors.len() == usual.len() && now.anchors.iter().all(|a| in_place(a))
+    now.anchors.len() == usual.len() && now.anchors.iter().all(in_place)
 }
 
 /// `font` with a layer that has no anchors, and with `empty` no shapes either.

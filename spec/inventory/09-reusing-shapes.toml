@@ -583,7 +583,7 @@ guesses = [
   "Another form of the mark that was placed by hand keeps its place when it is exchanged.",
   "Without `glyphs` the letters that lack the mark or are missing get it; a letter with another form of it changes only when named.",
   "A letter whose accent is drawn stays as it is, unless it is named and `replace` says that the drawing gives way.",
-  "A drawn accent gives way where, on every layer, the letter below is a component or is drawn within a unit of its own glyph at the same place, every other mark is a component, and what else is drawn are closed paths, each on the side of the letter where the mark goes. The drawn letter becomes a component too. Where the mark cannot be given afterwards the letter keeps its drawing.",
+  "A drawn accent gives way where, on every layer, the letter below is a component or is drawn within a unit of its own glyph at the same place, every other mark is a component, and what else is drawn are closed paths, each on the side of the letter where the mark goes. The mark has to draw something on that layer; one that goes across the letter replaces nothing. The drawn letter becomes a component too. Where the mark cannot be given afterwards the letter keeps its drawing.",
   "Parts without anchors to meet by get the default ones of Set Anchors, unless that would change another glyph; then the letters that need them are left as they are, and the reason names the glyph.",
   "When a letter is refused, the others are given the mark without it; if the font would then still change where it may not, nothing is given at all.",
   "The mark has to be a glyph of the font; it may still be empty.",
