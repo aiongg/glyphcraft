@@ -124,6 +124,7 @@ pub(crate) fn run(req: &CompileRequest, mode: Mode) -> Result<Output, Vec<Diagno
     let fixed = is_static.then(|| info.as_ref().zip(at.as_ref()).map(|(info, at)| info.coordinates(at)).unwrap_or_default());
     let scope = Scope {
         info: info.as_ref(),
+        overlaid: req.overlaid,
         at: at.as_ref(),
         revision: req.revision,
         lookup_per_rule_type: req.lookup_per_rule_type,
@@ -409,6 +410,18 @@ impl Job<'_> {
         }
         if let (Some(gpos), true) = (c.gpos.as_mut(), self.generated.is_some_and(crate::provider::has_claim)) {
             crate::provider::drop_claim(gpos);
+        }
+        if self.variations.is_some_and(|v| v.part().is_some()) {
+            if let Some(gsub) = c.gsub.as_mut()
+                && gsub.feature_variations.as_mut().is_some_and(|fv| crate::part::drop_never(fv))
+            {
+                gsub.feature_variations = Default::default();
+            }
+            if let Some(gpos) = c.gpos.as_mut()
+                && gpos.feature_variations.as_mut().is_some_and(|fv| crate::part::drop_never(fv))
+            {
+                gpos.feature_variations = Default::default();
+            }
         }
         let kerned = c.gpos.as_mut().map(crate::kerned_scripts::take_claim).unwrap_or_default();
         let varied = self.generated.filter(|g| !g.feature_variations.is_empty());

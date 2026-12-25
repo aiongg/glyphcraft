@@ -84,7 +84,9 @@ release notes mention only a dialog about the uses of a renamed glyph.
 - Names are found by tokens: a longer name that holds the old one, comments and quoted text stay.
 - `updated` lists the places rewritten, with their lines. `stillUsed` lists those left: automatic entries (Update writes
   them), predicate tokens that spell a glyph's name, places the new name cannot stand in, the feature parameters of
-  instances. Without the option every use is in `stillUsed`. Included files are not read.
+  instances. Without the option every use is in `stillUsed`. Included files are never
+  rewritten; a rename of glyphs reads them, as a compile does, and lists the uses in them in `stillUsed`, as in
+  ``included file `classes.fea`, line 3``.
 - A UFO master's own `features.fea` is rewritten with the entries, so it still counts afterwards. Its feature blocks are
   renamed with their feature.
 - The whole command is refused when an entry to rewrite is or would be longer than the entry limit, or when the code
@@ -1003,6 +1005,10 @@ rules.
   this feature (`f_f_i`, `t_t.liga`), so that Update writes the same rule again. Where no name does,
   as for letters of two stylistic sets, the name has no dots before the feature's ending and the rule
   is written beside the generated code.
+- **The glyph** has the glyphs that show side by side as its components. A ligature among them is one
+  component, so `t_t_e.liga` made of `t_t.liga` and `e` has what was drawn in `t_t.liga`; its rule and
+  its name go by the letters. The letters stand for a ligature that has nothing to show in some
+  master, and where all of them join by their anchors and the ligature has none.
 - **A generated entry** that can say the rule is generated again. A feature that has no entry gets a
   generated one.
 - **A written entry** gets the rule among those of the app, and the rest of its code stays.

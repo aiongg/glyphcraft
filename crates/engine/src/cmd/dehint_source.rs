@@ -31,7 +31,7 @@ pub(super) fn dehint(p: &Params<'_>, input: &Path, request: &OutputRequest, font
     if opened.get("viewOnly").and_then(Value::as_bool) == Some(true) {
         return Err(EngineError::Unsupported(format!("removing hints from {}: it is neither a font nor a source", input.display())));
     }
-    let mut warnings = Vec::new();
+    let mut warnings = crate::cmd::file::joined_names(session.doc()?);
     if font_wide {
         warnings.push("keepFontHints, hintingTables, keepFlex and gasp apply to compiled fonts; a source keeps its font-wide data".to_string());
     }

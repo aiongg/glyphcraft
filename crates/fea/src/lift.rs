@@ -73,7 +73,7 @@ const MAX_QUOTED: usize = 2_000;
 /// Most variable values in table blocks, those a later statement replaces included.
 pub(crate) const MAX_TABLE_VARIABLES: usize = 4_096;
 /// Most locations one variable value lists.
-const MAX_SCALAR_LOCATIONS: usize = 1_024;
+pub(crate) const MAX_SCALAR_LOCATIONS: usize = 1_024;
 /// Most `locationDef` names.
 const MAX_LOCATION_NAMES: usize = 1_024;
 /// Most named anchors with a variable value.
@@ -159,6 +159,9 @@ pub(crate) enum Unit {
     User,
     Design,
     Normalized,
+    /// Normalised in the axes of the font itself, `p`, where the font holds a part of a design ([`crate::Part`]) and the others
+    /// mean the design: how the crates that write feature code give a master's place there.
+    Font,
 }
 
 /// A variable value as written: the value at each location; an empty location is the default.
@@ -186,6 +189,8 @@ pub(crate) struct Coordinate {
 pub(crate) struct Scope<'a> {
     /// The design's axes; `None` for a font without axes, whose variable values fea-rs refuses.
     pub(crate) info: Option<&'a Info<'a>>,
+    /// [`crate::CompileRequest::overlaid`]
+    pub(crate) overlaid: &'a [crate::ConditionBlock],
     /// For a static font: its normalised location, at which each value is taken.
     pub(crate) at: Option<&'a Location>,
     pub(crate) revision: RevisionRule,
@@ -574,12 +579,23 @@ fn lift_spliced(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Limits,
     let marked = files.values().any(|text| MARKERS.iter().any(|m| text.contains(m)));
     let mut lifter = Lifter::new(files, order, limits, HashMap::new());
     let mut values: HashMap<String, Vec<Placed>> = HashMap::new();
-    if marked {
+    let part = scope.info.filter(|info| info.is_part());
+    if marked || part.is_some() {
         for (path, text) in files.iter().filter(|(_, text)| text.contains("locationDef")) {
             lifter.definitions(path, text, Lifter::location_def);
         }
-        for (path, text) in files.iter().filter(|(_, text)| text.contains('(')) {
-            let edits = lifter.variable_values(path, text, scope);
+        let mut sets = part.map(|info| crate::part::cut_sets(root, files, info, scope.overlaid)).unwrap_or_default();
+        for (path, text) in files.iter() {
+            let mut edits = if text.contains('(') { lifter.variable_values(path, text, scope) } else { Vec::new() };
+            if let Some(sets) = sets.remove(path) {
+                // A value in a block that goes whole goes with it. The blocks are in order and apart.
+                edits.retain(|edit| {
+                    let ahead = sets.partition_point(|(range, _)| range.start <= edit.range.start);
+                    ahead.checked_sub(1).and_then(|i| sets.get(i)).is_none_or(|(range, _)| edit.range.end > range.end)
+                });
+                edits.extend(sets.into_iter().map(|(range, with)| Edit { range, with }));
+                edits.sort_by_key(|edit| edit.range.start);
+            }
             if !edits.is_empty() {
                 let (rewritten, placed) = rewrite(text, edits);
                 lifter.texts.insert(path.clone(), Arc::from(rewritten));
@@ -639,6 +655,16 @@ pub(crate) type Place = Vec<usize>;
 /// The place each file's text goes to: of the last include statement that names it, for a value stated
 /// twice is the later one's. The includes were followed once by the reader, so there is no circle.
 pub(crate) fn include_places(root: &str, files: &Loaded) -> HashMap<String, Place> {
+    places_by(root, files, |known, place| known < place)
+}
+
+/// The place of each file's text at the first include statement that names it.
+pub(crate) fn first_include_places(root: &str, files: &Loaded) -> HashMap<String, Place> {
+    places_by(root, files, |known, place| place < known)
+}
+
+/// The place of each file's text; of two, the second where `better` says so.
+fn places_by(root: &str, files: &Loaded, better: impl Fn(&Place, &Place) -> bool) -> HashMap<String, Place> {
     let mut places: HashMap<String, Place> = HashMap::from([(root.to_string(), Place::new())]);
     if files.len() < 2 {
         return places;
@@ -665,9 +691,12 @@ pub(crate) fn include_places(root: &str, files: &Loaded) -> HashMap<String, Plac
             if let Some(from) = &from {
                 let mut place = from.clone();
                 place.push(*at);
-                let known = places.entry(target.clone()).or_default();
-                if *known < place {
-                    *known = place;
+                match places.get_mut(target) {
+                    Some(known) if better(known, &place) => *known = place,
+                    Some(_) => {}
+                    None => {
+                        places.insert(target.clone(), place);
+                    }
                 }
             }
             if let Some(left) = waiting.get_mut(target.as_str()) {
@@ -894,7 +923,7 @@ pub fn anonymous_block(code: &str, at: usize) -> Option<AnonymousSpan> {
 }
 
 /// `text` as spaces, with its line breaks.
-fn blank(text: &str) -> String {
+pub(crate) fn blank(text: &str) -> String {
     text.bytes().map(|b| if matches!(b, b'\n' | b'\r') { char::from(b) } else { ' ' }).collect()
 }
 
@@ -1746,9 +1775,14 @@ impl Lifter<'_> {
             coordinate.starts_with('@') || coordinate.ends_with(['+', '-'])
         });
         // fea-rs reads a design coordinate as the axis's converter has it ([`crate::variations::Info::converter_design`]).
-        let turned = scope.info.is_some_and(crate::variations::Info::any_falls)
+        let turned = scope.info.is_some_and(Info::any_falls)
             && inner.iter().any(|t| word(text, *t).split(':').next().is_some_and(|coordinate| coordinate.ends_with('d')));
-        if !records && !named_or_nudged && scope.at.is_none() {
+        if scope.info.is_some_and(Info::is_part) {
+            // Every value is taken over the font's own axes. What is no variable value is left for fea-rs, which refuses it.
+            if !records && !named_or_nudged && parse_scalar(text, inner, &self.locations).is_err() {
+                return Ok(None);
+            }
+        } else if !records && !named_or_nudged && scope.at.is_none() {
             // One that is the same everywhere is a plain number, as for feaLib; fea-rs 1.0.0 gives
             // it deltas of zero. What is wrong with a value is left for fea-rs to say.
             let same = scope.info.and_then(|info| {
@@ -2145,6 +2179,13 @@ fn write_scalar(scalar: &Scalar, component: bool, scope: Scope) -> Result<String
     if let Some((info, at)) = scope.info.zip(scope.at) {
         return Ok(info.resolve_scalar(scalar)?.at(&at.0).to_string());
     }
+    let native = scope.info.map(|info| info.native(scalar)).transpose()?;
+    let scalar = native.as_deref().unwrap_or(scalar);
+    if let (true, [(location, value)]) = (scope.info.is_some_and(Info::is_part), scalar.values.as_slice())
+        && location.is_empty()
+    {
+        return Ok(value.to_string());
+    }
     if let Some(info) = scope.info.filter(|_| component)
         && let Some((_, value)) = scalar.values.first()
         && scalar.values.iter().all(|(_, v)| v == value)
@@ -2171,7 +2212,7 @@ fn write_scalar(scalar: &Scalar, component: bool, scope: Scope) -> Result<String
                     match c.unit {
                         Unit::User => "u",
                         Unit::Design => "d",
-                        Unit::Normalized => "n",
+                        Unit::Normalized | Unit::Font => "n",
                     },
                 ),
             };
@@ -2245,6 +2286,7 @@ fn parse_location(text: &str, names: &HashMap<String, Coordinates>) -> Result<Co
         };
         let (number, unit) = match coordinate.as_bytes().last() {
             Some(b'n') => (coordinate.strip_suffix('n'), Unit::Normalized),
+            Some(b'p') => (coordinate.strip_suffix('p'), Unit::Font),
             Some(b'd') => (coordinate.strip_suffix('d'), Unit::Design),
             Some(b'u') => (coordinate.strip_suffix('u'), Unit::User),
             _ => (Some(coordinate), Unit::User),
@@ -2263,7 +2305,7 @@ fn parse_location(text: &str, names: &HashMap<String, Coordinates>) -> Result<Co
 }
 
 /// An axis tag of one to four characters, padded with spaces.
-fn axis_tag(text: &str) -> Option<Tag> {
+pub(crate) fn axis_tag(text: &str) -> Option<Tag> {
     if text.is_empty() || text.len() > 4 || !text.is_ascii() {
         return None;
     }

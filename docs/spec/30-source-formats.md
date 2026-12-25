@@ -272,6 +272,94 @@ also be an alternate).
 | Placed image | layer `backgroundImage {imagePath, imageURL, pos, scale, angle, slant, crop [x, y, w, h], alpha, locked}`, `[4]` `attr`; `[4]` images may also be shapes `[2: transform, crop as strings]` | `<image fileName xScale xyScale yxScale yScale xOffset yOffset color>`; the file must be a PNG inside `images/` | Reference by relative path (any image type the reference can draw) versus an embedded PNG. UFO has no crop, alpha or lock, and one image per GLIF. `imageURL` is an application bookmark and is only written by the application itself. |
 | Image store | none (external files) | `images/` directory, flat, PNG only | |
 
+### 2.16 Saving in another format version
+
+A `.glyphs` file or package saved in another version than it was read in holds every value, or the save report
+names it. The code is in `crates/io-glyphs/src`. Nothing here runs when the version stays the same.
+
+**What is converted** (`convert.rs`, on every write whose kept values are in another version than the file; the document
+records that version, natively as `glyphsKeptVersion`):
+
+| Value | Version 2 | Version 3 | Version 4 |
+|---|---|---|---|
+| Hints | points as `"{0, 1}"`, side bearings as `"{lsb}"` | lists, `lsb` | as 3 |
+| Weight and width classes | names | numbers | numbers |
+| Instance off | `active = 0` or `exports = 0` | `exports = 0` | as 3 |
+| Metric without a value (9223372036854775808) | on the metric's key | as `pos` | as 3 |
+| Axis values | six slots (`weightValue`, …) | `axesValues` | as 3 |
+| Smart-glyph poles | user data `PartSelection` | `partSelection` | as 3 |
+| `Color Palettes` | lists of `"r,g,b,a"` strings | lists of numbers, 0 to 255 | dictionary, numbers from 0 to 1 |
+| Places of shapes in hints, guide links, stored selections | paths come before components | one list | one list |
+
+A slot beyond the font's axes is no axis value: it is kept as it was read and named. Poles or palettes that cannot be read
+stay in the older form and are named. Colors are rounded to 8 bits below version 4 and named, except one that is
+such a step written with fewer digits (`0.502`, `0.50196`).
+
+**Names** (`names.rs`). The default value of a name is the last one for `dflt`, else for `default`, else for `ENG`; an empty one states
+nothing. The export of a static instance takes the default value of the property where one is stated, else the field. An instance
+without either has its master's name.
+
+| Version | Family | Instance |
+|---|---|---|
+| 2 | `familyName` | `name`; `styleNames` among the properties, which only this app reads |
+| 3 | `familyName`, and `familyNames` among the properties | `name`, and `styleNames` among the properties |
+| 4 | `familyNames` | `styleNames`; a `name` key counts where `styleNames` has no default value, and stays as written until a rename |
+
+- A document whose version has one place has one name, and the field and the default value both say it. A document can still have
+  two: a UFO, which has both places whatever version its `.glyphs` file will get; one that took names from another font in a merge or
+  from its file on disk, where they stay in the places they came in; and one that Revert to Saved gave the names of its native file
+  back. They become one, by the default value, when the document
+  is saved as a `.glyphs` file, also in the version it has (`join_names`). A line names the name that goes.
+- After a merge a new name reaches the names made from it, but not from a field where the other font's default value says something else.
+- A native file can have two names. They become one when it is opened (`names_in`), with a line, and the document
+  counts as changed, since the file still has two. The same holds for an earlier version that comes back into the document, by the
+  version the document has.
+- Names and masks go by the version of the document, not by the one its kept values are in. They change when the version
+  does, in Font Settings or for a save (`set_format_version`).
+- When a document gets version 2 or 4, the field takes the default value, so that an export names the same as before. A line names
+  the name that goes. A version 4 document without a name takes the first one in another language, with a line.
+- When a document gets version 3, both places stay as they are.
+- In a document with one name, an edit of either place is one of both (`follow_names`). A field made empty takes the default value with
+  it. An edit of the default value leaves the other languages as they are. In version 3 the places are two: a new name in the field
+  leaves an export as it is where the property states another one.
+- Other languages stay. Version 4 gets the field as the default value beside them.
+- Version 2 has a place for one value of any other name: the default one, else the first that says something. Every other value is
+  named, and also a single one for another language, which is written as the default. An instance's `familyNames`,
+  `styleMapFamilyNames` and `styleMapStyleNames` without a default value stay among its properties: as a parameter they would hold
+  for all languages.
+
+**What is checked.** When the version changes, the document is written, read again and compared (`read_back.rs`), 200 glyphs at a time, and
+every difference is a line. The cost of a check is one write and one read of the file; a loss report asked for first and the save
+after it each make one. Both can be cancelled between the parts, before anything is on disk.
+
+**What is refused.** Where a part cannot be read again, the whole file is written and read once more. A file that does not open then, or
+lacks a glyph, is not saved: the message names the glyphs in the way, and what is on disk stays. Where the whole file opens, a line says what
+could not be compared.
+
+**What the comparison cannot see:**
+
+- Values the reader kept without reading them, and keys it does not know: each is named (`unread.rs`).
+- Keys a version lacks and this app writes and reads all the same (`version_keys.rs`, from the format documents' schemas). Other apps may
+  not read them:
+
+| Version | Object | Keys |
+|---|---|---|
+| 2 | font | `note`, `fontType`, `previewRemoveOverlap`, `snapToObjects` |
+| 2 | master | `properties` |
+| 2 | instance | `type`, `visible` |
+| 2 | path | `locked` |
+| 2 | component | `masterId`, `orientation` |
+| 2 | anchor | `locked`, `orientation`, `userData` |
+| 3 | `attr` of a path or component | `opacity`, `hidden` |
+| 4 | item of `partsSettings` | `bottomName`, `topName` |
+
+A value that states what the version assumes without it (`locked = 0`, an instance's `visible = 1`, `orientation = left`,
+`opacity = 1`) gives no line. Nor does an instance's `id`, which only version 4 has and nobody sets by hand.
+
+**Same data, other behavior.** Two things follow the rule of the file's version and are not named, because the data is the same in every
+version: a guide that refers to both side bearings when the width is edited later, and the contour order of smart components inside
+smart components.
+
 ## 3. Concepts that exist in only one format
 
 What a lossless superset has to hold, and where each item travels when written to the other family.

@@ -188,6 +188,21 @@ fn a_designspaces_own_rules_do_not_swap_the_glyphs_an_intermediate_layer_is_read
     assert_eq!(at(&v, "b", &[("wght", 500.0)]), ((0.0, 0.0, 250.0, 700.0), 450.0));
 }
 
+/// Rename Glyphs leaves the names of a rule as they are, but for a name that no glyph has afterwards: the substitution would
+/// be gone with it.
+#[test]
+fn a_designspace_rule_follows_a_glyph_that_is_renamed_without_a_swap() {
+    let doc = r#"<designspace format="5.0"><rules><rule name="r"><conditionset>
+<condition name="Weight" minimum="600"/></conditionset><sub name="b" with="o"/></rule></rules></designspace>"#;
+    for (line, with) in [("o=o.heavy", "o.heavy"), ("o=a", "o")] {
+        let mut f = two_masters();
+        f.source.format = SourceFormat::Designspace;
+        Arc::make_mut(&mut f.extra).push(Family::Designspace, "document", Value::String(Str::new(doc.to_string())));
+        rename(&mut f, &[line]);
+        assert_eq!(variation_subs(&build(&f, None), 1.0), [("rvrn".to_string(), "b".to_string(), with.to_string())], "{line}");
+    }
+}
+
 #[test]
 fn more_intermediate_locations_than_a_designspace_has_sources_are_refused() {
     let f = two_masters();

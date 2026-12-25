@@ -22,6 +22,8 @@ pub struct Detached {
     user_groups: Option<Arc<glyphcraft_glyphquery::Groups>>,
     clock: Option<Clock>,
     export_outside: bool,
+    /// The files the session holds in memory; the bytes are shared.
+    memory: glyphcraft_color::MemoryAssets,
     /// Tells the session of the files that are written here.
     written: Arc<AtomicU64>,
 }
@@ -59,6 +61,7 @@ impl Session {
             user_groups: self.user_groups.clone(),
             clock: self.clock.clone(),
             export_outside: self.export_outside,
+            memory: self.assets.memory.clone(),
             written: self.assets.looks.written(),
         }
     }
@@ -78,6 +81,7 @@ impl Detached {
         s.user_groups = self.user_groups;
         s.clock = self.clock;
         s.export_outside = self.export_outside;
+        s.assets.memory = self.memory;
         s.assets.looks = crate::kept_files::KeptLooks::telling(self.written);
         s.push_numbered_document(Arc::unwrap_or_clone(self.font), self.ids, None);
         if let Ok(doc) = s.doc_mut() {

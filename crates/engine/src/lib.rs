@@ -1115,6 +1115,12 @@ impl Session {
         if !renames.is_empty() {
             self.font_changes.renamed(doc.id, &renames);
         }
+        // What earlier edits of the command took away from what is put back here is there again.
+        if stands {
+            self.upkeep = Upkeep::default();
+        } else {
+            self.upkeep.forget(&done.states);
+        }
         self.upkeep.extend(upkeep);
         match &mut self.batch {
             Some(batch) => batch.changed(doc.id, before, revision, &renames),
@@ -1615,9 +1621,19 @@ impl Session {
         self.observe_events();
     }
 
+    /// Finds the selected TrueType instructions in the font as it is now.
+    pub(crate) fn follow_instructions(&mut self) {
+        if let Some(selected) = &mut self.tool_state.instructor.selected
+            && let Some(doc) = self.docs.iter().find(|doc| doc.id == selected.doc)
+        {
+            selected.follow(&doc.font);
+        }
+    }
+
     /// Records in the event log what changed since it last looked: documents opened, saved and closed, the active
     /// document, the settings, the extensions, the glyph data and the view switches.
     fn observe_events(&mut self) {
+        self.follow_instructions();
         let marks = events::SessionMarks {
             settings: self.settings.clone(),
             extensions: (self.extensions.revision(), self.extensions.safe_mode),
@@ -2138,6 +2154,7 @@ impl Session {
             }
             self.font_changes.note(FontChange::cancelled(doc));
         }
+        self.follow_instructions();
         Ok(())
     }
 

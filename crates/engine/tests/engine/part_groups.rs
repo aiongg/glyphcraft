@@ -42,6 +42,7 @@ fn every_command_that_builds_a_glyph_puts_it_in_the_groups_of_its_parts() {
     let new = |name: &str| ("glyph.newGlyph", json!({"name": name}));
     let rules = |rules: &str| ("font.buildFromConstructions", json!({"rules": rules}));
     // The commands, the glyph, and the letters that give its left and right group.
+    #[allow(clippy::type_complexity)]
     let cases: Vec<(Vec<(&str, Value)>, &str, [&str; 2])> = vec![
         (vec![add("eacute")], "eacute", ["e", "e"]),
         (vec![add("d+e=de")], "de", ["d", "e"]),

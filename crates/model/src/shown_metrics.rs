@@ -190,6 +190,11 @@ pub fn glyph_italic_angle(font: &Font, master: &Master, glyph: Option<&Glyph>, d
     italic_angle(font, master, script.as_deref())
 }
 
+/// How far sideways `master` leans `glyph` for one unit up: the tangent of its italic angle, 0 for an upright one.
+pub fn glyph_slant(font: &Font, master: &Master, glyph: Option<&Glyph>, data: Option<&GlyphData>) -> f64 {
+    glyph_italic_angle(font, master, glyph, data).filter(|a| a.is_finite() && a.abs() < 90.0).map_or(0.0, |a| a.to_radians().tan())
+}
+
 /// [`italic_angle`] for the glyph `layer` belongs to, with the built-in glyph data. A layer that
 /// is not one of the font's own (a copy) has no script. While an entry names a script, every call
 /// searches the glyphs: what has the glyph calls [`glyph_italic_angle`].

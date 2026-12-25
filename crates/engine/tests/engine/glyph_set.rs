@@ -316,6 +316,79 @@ fn an_alternate_is_a_glyph_and_the_feature_that_switches_it_on() {
     assert!(s.execute("glyph.makeAlternate", &json!({"glyphs": ["O", "O.ss01"]})).is_err(), "two forms of one letter at once");
 }
 
+/// A form is read by its rule: what it stands for, and the set that would hide it. salt repeats the first set and is not named.
+#[test]
+fn an_alternate_is_read_by_its_glyph_and_by_its_letter() {
+    let mut s = Fixture::Drawn.session();
+    for glyph in ["O", "O.ss01"] {
+        run(&mut s, "glyph.makeAlternate", json!({"glyphs": [glyph]}));
+    }
+    run(&mut s, "font.features.addFeature", json!({"tag": "salt", "code": "sub O by O.ss01;"}));
+    run(&mut s, "font.features.addFeature", json!({"tag": "calt", "code": "sub A by O;"}));
+    let first = json!({"glyph": "O.ss01", "of": "O", "feature": "ss01", "over": []});
+    let second = json!({"glyph": "O.ss02", "of": "O", "feature": "ss02", "over": ["ss01"]});
+    assert_eq!(run(&mut s, "glyph.alternate", json!({"glyph": "O.ss01"})), json!({"alternate": first, "forms": []}));
+    assert_eq!(run(&mut s, "glyph.alternate", json!({"glyph": "O.ss02"})), json!({"alternate": second, "forms": []}));
+    assert_eq!(run(&mut s, "glyph.alternate", json!({"glyph": "O"})), json!({"alternate": null, "forms": [first, second]}), "calt is no choice");
+    assert!(s.execute("glyph.alternate", &json!({"glyph": "nothing"})).is_err());
+}
+
+/// Of rules by hand only those count that show a form wherever the letter stands: not the second glyph of a choice, nor a rule for
+/// one script. A set hides another by where its rule stands, not by its number.
+#[test]
+fn an_alternate_is_read_from_rules_written_by_hand() {
+    let mut s = Fixture::Drawn.session();
+    for name in ["O.x", "O.y", "O.z", "A.x"] {
+        run(&mut s, "glyph.newGlyph", json!({"name": name}));
+    }
+    for (tag, code) in
+        [("ss05", "script cyrl; sub O by O.z;"), ("ss02", "sub [A O] by [A.x O.x];"), ("ss01", "sub O by O.z;"), ("salt", "sub O from [O.x O.y];")]
+    {
+        run(&mut s, "font.features.addFeature", json!({"tag": tag, "code": code}));
+    }
+    let x = json!({"glyph": "O.x", "of": "O", "feature": "ss02", "over": []});
+    let z = json!({"glyph": "O.z", "of": "O", "feature": "ss01", "over": ["ss02"]});
+    assert_eq!(run(&mut s, "glyph.alternate", json!({"glyph": "O.x"}))["alternate"], x);
+    assert_eq!(run(&mut s, "glyph.alternate", json!({"glyph": "O.y"}))["alternate"], Value::Null, "salt shows O.x");
+    assert_eq!(run(&mut s, "glyph.alternate", json!({"glyph": "O"}))["forms"], json!([x, z]));
+    assert_eq!(run(&mut s, "glyph.alternate", json!({"glyph": "A.x"}))["alternate"]["of"], "A");
+}
+
+/// The lookups of one feature apply one after the other: what stands at the end is the form, and what stands between shows nowhere.
+#[test]
+fn an_alternate_is_what_the_last_lookup_of_its_set_makes() {
+    let mut s = Fixture::Drawn.session();
+    for name in ["O.x", "O.y"] {
+        run(&mut s, "glyph.newGlyph", json!({"name": name}));
+    }
+    let code = "lookup one { sub O by O.x; } one;\nlookup two { sub O.x by O.y; } two;";
+    run(&mut s, "font.features.addFeature", json!({"tag": "ss01", "code": code}));
+    let y = json!({"glyph": "O.y", "of": "O", "feature": "ss01", "over": []});
+    assert_eq!(run(&mut s, "glyph.alternate", json!({"glyph": "O"}))["forms"], json!([y]));
+    assert_eq!(run(&mut s, "glyph.alternate", json!({"glyph": "O.y"}))["alternate"], y);
+    assert_eq!(run(&mut s, "glyph.alternate", json!({"glyph": "O.x"}))["alternate"], Value::Null);
+}
+
+/// A letter that very many features change is told of with a part of them.
+#[test]
+fn the_forms_of_a_letter_have_a_limit() {
+    let mut s = Fixture::Drawn.session();
+    s.edit("features", |f| {
+        let one = |at: usize| Snippet {
+            name: format!("x{at:03}"),
+            code: format!("sub A by {};", if at % 2 == 0 { "O" } else { "H" }),
+            ..Default::default()
+        };
+        Arc::make_mut(&mut f.features).features.extend((0..900).map(one));
+        Ok(())
+    })
+    .unwrap();
+    let read = run(&mut s, "glyph.alternate", json!({"glyph": "A"}));
+    let forms = read["forms"].as_array().unwrap();
+    assert_eq!(forms.len(), 64);
+    assert!(forms.iter().all(|form| form["over"].as_array().unwrap().len() <= 64));
+}
+
 /// A set written by hand keeps its code and gets a rule; one that has a rule for the letter, one that is turned off and
 /// one with a name of its own are left alone.
 #[test]
