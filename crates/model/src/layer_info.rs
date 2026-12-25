@@ -149,6 +149,11 @@ impl PartialEq for Hint {
 }
 
 impl Hint {
+    /// Makes the hint say what `by` says. It stays the one it is.
+    pub fn say(&mut self, by: Hint) {
+        *self = Hint { id: self.id, ..by };
+    }
+
     pub fn new(family: Family, value: Value) -> Self {
         Self { id: ShapeId::default(), family, value }
     }

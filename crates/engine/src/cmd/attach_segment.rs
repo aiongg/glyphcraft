@@ -327,7 +327,7 @@ fn attach_to(p: &Params, l: &mut Layer, kind: Kind, name: &str, t: &Targets) -> 
         if let Some(i) = existing.iter().position(|c| *c == Some((shape, file)))
             && let Some(slot) = l.info.hints.get_mut(i)
         {
-            *slot = hint;
+            slot.say(hint);
             indices.push(i);
             replaced += 1;
             continue;

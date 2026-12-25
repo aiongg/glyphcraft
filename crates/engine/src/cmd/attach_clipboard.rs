@@ -315,7 +315,7 @@ pub(crate) fn paste(s: &mut Session, p: &Params) -> Result<Option<Value>> {
                 if let Some(i) = existing
                     && let Some(slot) = l.info.hints.get_mut(i)
                 {
-                    *slot = hint;
+                    slot.say(hint);
                     indices.push(i);
                     continue;
                 }
