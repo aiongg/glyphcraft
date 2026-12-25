@@ -639,10 +639,12 @@ fn a_cid_keyed_font_keeps_its_baseline_on_a_sheet_without_hints() {
     let options = Options { remove_overlap: false, skip_features: true, ..Options::default() };
     let font = compile(&f, &f.default_target().unwrap(), Flavour::Cff, &options).unwrap().bytes;
     let fonts = [font];
-    let origins = |baseline: Option<f64>| -> Vec<f64> {
+    // The boxes stand on the baseline. The glyphs of this font are at one height for either: its ascender, 1000, is
+    // the top of a tile.
+    let boxes = |baseline: Option<f64>| -> Vec<f64> {
         let doc = layout(&fonts, &ProofOptions { baseline, ..sheet(Sheet::Boxes) });
-        doc.pages[0].items.iter().filter_map(|it| if let Item::Glyph { y, .. } = it { Some(*y) } else { None }).collect()
+        doc.pages[0].items.iter().filter_map(|it| if let Item::Rect { y, .. } = it { Some(*y) } else { None }).collect()
     };
-    assert_ne!(origins(Some(-120.0)), origins(Some(0.0)));
-    assert_eq!(origins(None), origins(Some(-120.0)));
+    assert_ne!(boxes(Some(-120.0)), boxes(Some(0.0)));
+    assert_eq!(boxes(None), boxes(Some(-120.0)));
 }

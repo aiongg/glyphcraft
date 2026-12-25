@@ -238,7 +238,7 @@ fn a_strike_lower_than_its_pixel_size_keeps_the_size() {
     let low = strike(12);
     let written = write_fnt(&low).unwrap();
     assert_eq!(written.warnings.len(), 1, "{:?}", written.warnings);
-    assert!(written.warnings[0].contains("add up to 9 pixels") && written.warnings[0].contains("3 blank rows"), "{:?}", written.warnings);
+    assert!(written.warnings[0].contains("add up to 9 pixels") && written.warnings[0].contains("below the descent (3)"), "{:?}", written.warnings);
     let back = read_fnt(&written.bytes).unwrap().font;
     assert_eq!((back.pixel_size, back.ascent, back.descent), (12, 7, 5), "the baseline stays, the rows go below");
     assert_eq!(shapes(&back), shapes(&low));
