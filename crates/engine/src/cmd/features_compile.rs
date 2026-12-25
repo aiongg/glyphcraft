@@ -867,7 +867,8 @@ impl Names {
     fn of(font: &Font, replace: Option<(EntryRef, &str)>) -> Self {
         let glyphs = font.glyphs.as_arcs().iter().map(|g| g.name.clone()).collect();
         let mut definitions = Definitions::default();
-        for class in &font.features.classes {
+        // As the compiler reads them, a disabled entry defines nothing, save in the text being edited.
+        for class in font.features.classes.iter().filter(|c| !c.disabled) {
             definitions.add_class(&class.name);
         }
         let mut budget = MAX_NAME_SCAN_BYTES;
@@ -876,6 +877,7 @@ impl Names {
             for (index, e) in list.iter().enumerate() {
                 let code = match replace {
                     Some((entry, text)) if entry == (EntryRef { kind, index }) => text,
+                    _ if e.disabled => continue,
                     _ => e.code.as_str(),
                 };
                 if code.is_empty() || code.len() > budget {
