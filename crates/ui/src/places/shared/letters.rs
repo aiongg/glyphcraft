@@ -16,6 +16,7 @@ use super::doc::Doc;
 use super::ink::Ink;
 use super::order::{Kind, Order};
 use super::store::View;
+use crate::app::tongue::Tongue;
 use crate::places::kit::panel::{Choice, List, Number, Slider, Turn};
 use crate::places::kit::{self, say};
 use crate::places::tokens::{Look, font, gap, part, size};
@@ -27,7 +28,7 @@ craft::ui::words! {
         sets: "glyphcraftLetters.sets" = "Which glyphs";
         all: "glyphcraftLetters.all" = "All glyphs";
         found: "glyphcraftLetters.found" = "Found";
-        built: "glyphcraftLetters.built" = "Built with {letter}";
+        built: template "glyphcraftLetters.built" = "Built with {letter}";
         beside: "glyphcraftLetters.beside" = "On the same base glyph";
         nothing: "glyphcraftLetters.nothing" = "Nothing found";
         empty: "glyphcraftLetters.empty" = "No glyphs";
@@ -75,7 +76,7 @@ impl LetterWords {
         let found = doc.order.find(text, limit);
         let title = if found.letters.is_empty() { &self.nothing } else { &self.found };
         let of = found.of.and_then(|at| doc.order.entries.get(at)).map(|e| doc.show(&e.name)).unwrap_or_default();
-        let more = [(self.built.as_str().replace("{letter}", &of), found.built), (self.beside.as_str().to_string(), found.beside)];
+        let more = [(self.built.fill(&[("letter", of.as_str())]), found.built), (self.beside.as_str().to_string(), found.beside)];
         let mut out = vec![(title.as_str().to_string(), found.letters)];
         out.extend(more.into_iter().filter(|(_, list)| !list.is_empty()));
         out
@@ -353,8 +354,9 @@ impl Letters {
 
     fn sets(&mut self, ui: &mut Ui, field: Rect, view: &View, words: &LetterWords) {
         let order = &view.doc.order;
+        let t = Tongue::of(ui);
         let mut choices = vec![Choice::new(Set::All, words.all.as_str())];
-        choices.extend(order.sections.iter().map(|(kind, range)| Choice::new(Set::Kind(*kind), words.kind(*kind)).note(range.len().to_string())));
+        choices.extend(order.sections.iter().map(|(kind, range)| Choice::new(Set::Kind(*kind), words.kind(*kind)).note(t.count(range.len()))));
         choices.extend((0..MARK_LABELS.len()).map(|m| Choice::new(Set::Mark(m), words.mark(m))));
         if let Some(set) = List::new(words.sets.as_str(), Some(&self.set), &choices).show(ui, field) {
             self.set = set;

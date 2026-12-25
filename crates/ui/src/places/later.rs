@@ -10,7 +10,7 @@ craft::ui::words! {
     /// The words of a place that is not built yet.
     pub struct LaterWords {
         /// The page's title; `{place}` is the place's name.
-        title: "glyphcraftPlaces.laterTitle" = "{place} is not built yet";
+        title: template "glyphcraftPlaces.laterTitle" = "{place} is not built yet";
         /// Under the title.
         text: "glyphcraftPlaces.laterText" = "The window you know has everything it will do.";
     }
@@ -30,7 +30,7 @@ impl Place for Later {
         let words = craft::ui::runtime::env::Env::of(ui).words::<LaterWords>();
         let look = Look::of(ui);
         let at = ui.max_rect().center() - vec2(0.0, 40.0);
-        let title = words.title.as_str().replace("{place}", &(self.title)(ui));
+        let title = words.title.fill(&[("place", (self.title)(ui).as_str())]);
         let rect = say(ui, at, Align2::CENTER_CENTER, &title, bold(size::TITLE), look.text);
         say(ui, rect.center_bottom() + vec2(0.0, 14.0), Align2::CENTER_TOP, words.text.as_str(), font(size::TEXT), look.quiet);
     }
