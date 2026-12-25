@@ -168,7 +168,8 @@ fn several_bases_sit_side_by_side_and_marks_follow_the_base_before_them() {
 fn a_mark_without_a_matching_anchor_stays_put_and_is_reported() {
     let bare = drawn("bare", 400.0, (0.0, 0.0, 400.0, 500.0), &[]);
     let wide_mark = drawn("widecomb", 300.0, (0.0, 520.0, 300.0, 620.0), &[("_top", 150.0, 500.0)]);
-    let f = font(vec![bare, wide_mark, letter_a(), composite("barewide", vec![part("bare"), part_at("widecomb", 9.0, 9.0), part_at("A", 3.0, 0.0)])]);
+    let forced = |x, y| with_info(part_at("widecomb", x, y), ComponentInfo { alignment: Alignment::Forced, ..Default::default() });
+    let f = font(vec![bare, wide_mark, letter_a(), composite("barewide", vec![part("bare"), forced(9.0, 9.0), part_at("A", 3.0, 0.0)])]);
     let l = aligned(&f, "barewide");
     assert_eq!(pos(&l, 1), (9.0, 9.0), "the mark stays where it was");
     assert_eq!(pos(&l, 2), (400.0, 0.0), "the next base follows the first, not the mark");
@@ -178,10 +179,8 @@ fn a_mark_without_a_matching_anchor_stays_put_and_is_reported() {
     assert_eq!(found.unattached, [1]);
     assert!(found.attachments.iter().all(|a| a.shape != 1), "an unattached mark has no anchor position");
     // A mark alone on the layer is its base.
-    let alone = font(vec![
-        drawn("widecomb", 300.0, (0.0, 520.0, 300.0, 620.0), &[("_top", 150.0, 500.0)]),
-        composite("solo", vec![part_at("widecomb", 5.0, 0.0)]),
-    ]);
+    let alone =
+        font(vec![drawn("widecomb", 300.0, (0.0, 520.0, 300.0, 620.0), &[("_top", 150.0, 500.0)]), composite("solo", vec![forced(5.0, 0.0)])]);
     let solo = alone.glyph("solo").unwrap();
     assert!(layer_alignment(&alone, solo, &solo.layers[0], &mut AnchorCache::new(&built_in())).unwrap().unattached.is_empty());
     assert_eq!(aligned(&alone, "solo").width, 300.0);
@@ -376,9 +375,10 @@ fn a_single_number_component_aligns_horizontally_and_keeps_its_height() {
 #[test]
 fn a_single_flipped_component_keeps_the_base_sidebearings_mirrored() {
     let left = drawn("parenleft", 300.0, (80.0, -100.0, 260.0, 700.0), &[]);
-    let f = font(vec![left, composite("parenright", vec![scaled("parenleft", 0.0, 50.0, -1.0, 1.0)])]);
+    let forced = with_info(scaled("parenleft", 0.0, 50.0, -1.0, 1.0), ComponentInfo { alignment: Alignment::Forced, ..Default::default() });
+    let f = font(vec![left, composite("parenright", vec![forced])]);
     let l = aligned(&f, "parenright");
-    assert_eq!(pos(&l, 0), (300.0, 0.0), "outline 40–220: the sidebearings 80 and 40 swap");
+    assert_eq!(pos(&l, 0), (300.0, 50.0), "outline 40–220: the sidebearings 80 and 40 swap");
     assert_eq!(l.width, 300.0);
 }
 
@@ -519,7 +519,10 @@ fn smart_bar() -> Glyph {
 
 fn bar_at(value: f64) -> Component {
     use glyphcraft_model::SmartValue;
-    with_info(part("_smart.bar"), ComponentInfo { smart_values: vec![SmartValue { property: "Width".into(), value }], ..Default::default() })
+    with_info(
+        part("_smart.bar"),
+        ComponentInfo { smart_values: vec![SmartValue { property: "Width".into(), value }], alignment: Alignment::Forced, ..Default::default() },
+    )
 }
 
 #[test]
@@ -545,26 +548,26 @@ fn components_placed_by_hand_end_the_row_and_add_nothing_to_the_width() {
     use crate::metrics::derived_metrics;
     use Alignment::{Default as Rule, Disabled as Hand, Forced};
     let at = |c: Component, alignment| with_info(c, ComponentInfo { alignment, ..Default::default() });
-    let ring = || drawn("ring", 1000.0, (10.0, 0.0, 990.0, 900.0), &[]);
+    let ring = || drawn("O", 1000.0, (10.0, 0.0, 990.0, 900.0), &[]);
     let cases: Vec<(&str, Vec<Component>, &[f64], f64)> = vec![
-        ("nothing by hand", vec![part_at("ring", 5.0, 0.0), part_at("A", 9.0, 0.0)], &[0.0, 1000.0], 1600.0),
-        ("a letter by hand inside", vec![at(part_at("ring", 5.0, 0.0), Forced), at(part_at("A", 200.0, 0.0), Hand)], &[0.0, 200.0], 1000.0),
-        ("a letter by hand past the end", vec![at(part_at("A", 5.0, 0.0), Forced), at(part_at("ring", 300.0, 0.0), Hand)], &[0.0, 300.0], 600.0),
-        ("released by a letter", vec![at(part_at("A", 7.0, 0.0), Rule), at(part_at("ring", 300.0, 0.0), Hand)], &[7.0, 300.0], 777.0),
-        ("the first by hand", vec![at(part_at("A", 40.0, 0.0), Hand), at(part_at("ring", 300.0, 0.0), Rule)], &[40.0, 300.0], 777.0),
-        ("the first by hand, a forced one", vec![at(part_at("A", 40.0, 0.0), Hand), at(part_at("ring", 300.0, 0.0), Forced)], &[40.0, 300.0], 777.0),
-        ("all by hand", vec![at(part_at("A", 40.0, 0.0), Hand), at(part_at("ring", 300.0, 0.0), Hand)], &[40.0, 300.0], 777.0),
+        ("nothing by hand", vec![part_at("O", 5.0, 0.0), part_at("A", 9.0, 0.0)], &[0.0, 1000.0], 1600.0),
+        ("a letter by hand inside", vec![at(part_at("O", 5.0, 0.0), Forced), at(part_at("A", 200.0, 0.0), Hand)], &[0.0, 200.0], 1000.0),
+        ("a letter by hand past the end", vec![at(part_at("A", 5.0, 0.0), Forced), at(part_at("O", 300.0, 0.0), Hand)], &[0.0, 300.0], 600.0),
+        ("released by a letter", vec![at(part_at("A", 7.0, 0.0), Rule), at(part_at("O", 300.0, 0.0), Hand)], &[7.0, 300.0], 777.0),
+        ("the first by hand", vec![at(part_at("A", 40.0, 0.0), Hand), at(part_at("O", 300.0, 0.0), Rule)], &[40.0, 300.0], 777.0),
+        ("the first by hand, a forced one", vec![at(part_at("A", 40.0, 0.0), Hand), at(part_at("O", 300.0, 0.0), Forced)], &[40.0, 300.0], 777.0),
+        ("all by hand", vec![at(part_at("A", 40.0, 0.0), Hand), at(part_at("O", 300.0, 0.0), Hand)], &[40.0, 300.0], 777.0),
         ("a mark on a letter by hand", vec![at(part_at("A", 40.0, 0.0), Hand), part_at("acutecomb", 0.0, 0.0)], &[40.0, 340.0], 777.0),
         ("released by a mark", vec![part_at("A", 7.0, 0.0), at(part_at("acutecomb", 9.0, 0.0), Hand)], &[7.0, 9.0], 777.0),
         ("forced beside a mark by hand", vec![at(part_at("A", 7.0, 0.0), Forced), at(part_at("acutecomb", 9.0, 0.0), Hand)], &[0.0, 9.0], 600.0),
         (
             "a forced letter after one by hand",
-            vec![at(part_at("A", 7.0, 0.0), Forced), at(part_at("ring", 100.0, 0.0), Hand), at(part_at("A", 250.0, 0.0), Forced)],
+            vec![at(part_at("A", 7.0, 0.0), Forced), at(part_at("O", 100.0, 0.0), Hand), at(part_at("A", 250.0, 0.0), Forced)],
             &[0.0, 100.0, 250.0],
             600.0,
         ),
-        ("mirrored", vec![at(scaled("A", 7.0, 0.0, -1.0, 1.0), Forced), at(part_at("ring", 100.0, 0.0), Hand)], &[600.0, 100.0], 600.0),
-        ("half as large", vec![at(scaled("A", 7.0, 0.0, 0.5, 0.5), Forced), at(part_at("ring", 100.0, 0.0), Hand)], &[0.0, 100.0], 300.0),
+        ("mirrored", vec![at(scaled("A", 7.0, 0.0, -1.0, 1.0), Forced), at(part_at("O", 100.0, 0.0), Hand)], &[600.0, 100.0], 600.0),
+        ("half as large", vec![at(scaled("A", 7.0, 0.0, 0.5, 0.5), Forced), at(part_at("O", 100.0, 0.0), Hand)], &[0.0, 100.0], 300.0),
     ];
     for (case, parts, places, width) in cases {
         let mut mixed = composite("mixed", parts);
@@ -589,18 +592,18 @@ fn a_letter_released_by_one_placed_by_hand_is_not_aligned() {
         at(part("A"), Alignment::Forced),
         part("acutecomb"),
         part_at("A", 650.0, 0.0),
-        at(part_at("ring", 0.0, 0.0), Alignment::Disabled),
+        at(part_at("O", 0.0, 0.0), Alignment::Disabled),
         at(part_at("A", 900.0, 0.0), Alignment::Forced),
         part_at("acutecomb", 5.0, 5.0),
         part_at("lost", 5.0, 5.0),
     ];
     let lost = drawn("lost", 0.0, (0.0, 0.0, 10.0, 10.0), &[("_ogonek", 0.0, 0.0)]);
-    let ring = drawn("ring", 1000.0, (10.0, 0.0, 990.0, 900.0), &[]);
+    let ring = drawn("O", 1000.0, (10.0, 0.0, 990.0, 900.0), &[]);
     let f = font(vec![letter_a(), ring, top_mark("acutecomb"), lost, composite("mixed", parts)]);
     let g = f.glyph("mixed").unwrap();
     let l = &g.layers[0];
     assert_eq!(aligned_components(&f, &built_in(), g, l).into_iter().map(|(i, _)| i).collect::<Vec<_>>(), [0, 1, 5, 6]);
-    assert_eq!((component_alignment(&f, &built_in(), l, 2), component_alignment(&f, &built_in(), l, 1)), (None, Some(AlignMode::Full)));
+    assert_eq!((component_alignment(&f, &built_in(), g, l, 2), component_alignment(&f, &built_in(), g, l, 1)), (None, Some(AlignMode::Full)));
     let found = layer_alignment(&f, g, l, &mut AnchorCache::new(&built_in())).unwrap();
     assert_eq!((found.aligned, found.width, found.unattached), (vec![0, 1, 5, 6], Some(600.0), vec![6]));
 }
