@@ -20,7 +20,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
-use craft::host::{Host, PickRequest};
+use craft::host::PickRequest;
 use craft::i18n::{DateFormat, DateStyle, DateTime, TimeZone};
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::Ui;
@@ -35,6 +35,7 @@ use self::found::{Dir, Found, Letter, Pair};
 use self::other::{Compared, Other, With};
 use super::PlaceCx;
 use super::release::work::{Desk, Running};
+use crate::app::tongue::host_of;
 
 craft::ui::words! {
     /// The words of the panel Compare.
@@ -385,7 +386,7 @@ impl Compare {
             self.leave();
             return;
         }
-        let host = Host::try_of(ui).filter(|_| !cx.app.tongue.is_english());
+        let host = host_of(ui).filter(|_| !cx.app.tongue.is_english());
         self.dates = host.and_then(|host| Some(host.i18n()?.dates()));
         self.enter(cx);
         self.keep(ui, cx);

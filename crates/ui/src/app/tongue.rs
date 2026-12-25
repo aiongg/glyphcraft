@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use craft::host::Host;
 use craft::i18n::{Digits, Direction, Format, I18n, Lang, MessageMatch, Region, WordSet, Words};
 use craft::ui::fonts::{EmbeddedFace, I18nScripts, UiFonts};
+use craft::ui::runtime::env::Env;
 use egui::{Context, Ui};
 use glyphcraft_engine::settings::UserSettings;
 
@@ -158,6 +159,13 @@ pub(super) fn follow(app: &mut GlyphCraftApp) {
         }
         app.faces_for = Some(code.to_owned());
     }
+}
+
+/// The host the frame gave the window of `ui`, with its catalogs and how its language writes numbers and dates. `None` in views
+/// without an app. craft installs no host in the context, so `Host::try_of` finds none.
+pub fn host_of(ui: &Ui) -> Option<Arc<Host>> {
+    let env = Env::of(ui);
+    env.view().host().cloned()
 }
 
 /// The way from English to the language of the window.
@@ -332,8 +340,7 @@ impl Tongue {
         Tongue::of_ctx(ui.ctx())
     }
 
-    /// The language of the windows of `ctx`: what [`follow`] shared, and English for views without an app. craft gives the host
-    /// to the frame (`Env`) and installs none in the context, so `Host::try_of_ctx` does not know the language.
+    /// The language of the windows of `ctx`: what [`follow`] shared, and English for views without an app.
     pub fn of_ctx(ctx: &Context) -> Arc<Tongue> {
         ctx.data_mut(|d| Arc::clone(d.get_temp_mut_or_default::<Arc<Tongue>>(egui::Id::unique(IN_CONTEXT))))
     }
