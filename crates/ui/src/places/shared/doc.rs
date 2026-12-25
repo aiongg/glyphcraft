@@ -5,6 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
+use glyphcraft_engine::interp::Designspace;
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_engine::spacing_state::SessionSpacingExt as _;
 use glyphcraft_model::{Font, axes};
@@ -89,12 +90,7 @@ impl Doc {
                 (Rc::new(Order::of(&font, &props, data.as_deref())), Rc::new(Charmap::new(&font)))
             }
         };
-        let same_weights = old.filter(|o| {
-            o.beside == *beside
-                && Arc::ptr_eq(&o.font.masters, &font.masters)
-                && Arc::ptr_eq(&o.font.axes, &font.axes)
-                && Arc::ptr_eq(&o.font.instances, &font.instances)
-        });
+        let same_weights = old.filter(|o| o.beside == *beside && o.has_row_of(&font));
         let (weights, start, names, (along, passing), scales) = match same_weights {
             Some(o) => (Rc::clone(&o.weights), o.start, Rc::clone(&o.names), (o.along, o.passing), Rc::clone(&o.scales)),
             None => {
@@ -126,6 +122,68 @@ impl Doc {
             map,
             window: OnceCell::new(),
         }))
+    }
+
+    /// Whether the row of weights comes from the same masters, axes and styles as one of `font`.
+    fn has_row_of(&self, font: &Font) -> bool {
+        Arc::ptr_eq(&self.font.masters, &font.masters)
+            && Arc::ptr_eq(&self.font.axes, &font.axes)
+            && Arc::ptr_eq(&self.font.instances, &font.instances)
+    }
+
+    /// The same font with its row of weights at `beside`: what a line reads that stands at another place on the axes than
+    /// the window. All but the row is shared. The row, and where nothing changed since the whole, is that of one of `known`
+    /// which stands there; else it is made in `space`.
+    pub fn standing(self: &Rc<Doc>, beside: &Beside, known: &[Rc<Doc>], space: impl FnOnce() -> Option<Arc<Designspace>>) -> Rc<Doc> {
+        if self.beside == *beside {
+            return Rc::clone(self);
+        }
+        let there = known.iter().find(|doc| doc.id == self.id && doc.beside == *beside && doc.has_row_of(&self.font));
+        let state = |doc: &Doc| (doc.revision, doc.modified, doc.can_undo, doc.can_redo);
+        if let Some(there) = there.filter(|doc| Arc::ptr_eq(&doc.font, &self.font) && state(doc) == state(self) && doc.title == self.title) {
+            return Rc::clone(there);
+        }
+        let (weights, start, names, (along, passing), scales) = match there {
+            Some(o) => (Rc::clone(&o.weights), o.start, Rc::clone(&o.names), (o.along, o.passing), Rc::clone(&o.scales)),
+            None => {
+                let row = weights::of(&self.font, space().as_deref(), beside);
+                (Rc::new(row.weights), row.start, Rc::new(row.names), (row.along, row.passing), Rc::new(row.scales))
+            }
+        };
+        Rc::new(Doc {
+            id: self.id,
+            revision: self.revision,
+            font: Arc::clone(&self.font),
+            title: self.title.clone(),
+            modified: self.modified,
+            can_undo: self.can_undo,
+            can_redo: self.can_redo,
+            facts: Facts { weights: weights.len() > 1 || !scales.is_empty() },
+            weights,
+            start,
+            names,
+            along,
+            passing,
+            scales,
+            beside: beside.clone(),
+            order: Rc::clone(&self.order),
+            kerning: self.kerning.clone(),
+            map: Rc::clone(&self.map),
+            window: self.window.clone(),
+        })
+    }
+
+    /// Where the row stands that has a weight at `location`, a place on every axis in design units: on the further axes, and on
+    /// its own where that weight lies between the others. `None` where the font has no such place: no axes, or others.
+    pub fn stand_at(&self, location: &[f64], row: impl FnOnce(&Beside) -> Rc<Doc>) -> Option<(Beside, Rc<Doc>)> {
+        let along = self.along.filter(|_| location.len() == self.font.axes.len() && location.iter().all(|v| v.is_finite()))?;
+        let mut beside = self.beside(location);
+        let there = row(&beside);
+        let v = axes::design_value(location, along);
+        if weights::between(&there.weights, v, along) {
+            beside.insert(self.font.axes.get(along)?.tag.clone(), v);
+        }
+        Some((beside, there))
     }
 
     /// What stands for a font where none is open: no letters, no weights.
