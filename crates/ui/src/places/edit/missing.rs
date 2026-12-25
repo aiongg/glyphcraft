@@ -371,6 +371,10 @@ fn write_cause(ui: &Ui, room: Rect, text: &str, told: &Told, cx: &PlaceCx<'_>) -
         None => Vec::new(),
     };
     let of_marker = |c: char| u32::from(c).checked_sub(MARKER).and_then(|at| usize::try_from(at).ok()).and_then(|at| parts.get(at)).copied();
+    // A cause without a translation stands beside its title, as other lines from the left do.
+    if way::from_right() && !way::line_from_right(text) && !text.chars().any(|c| of_marker(c).is_some()) {
+        return kit::write_line(ui, room.left_center(), text, face(), look.text, room.width());
+    }
     let scale = 2.0 * part::TEXT / cx.view.em() as f32;
     let middle = room.center().y;
     // The pieces follow each other as the sentence is written, which without a translation is from the left.

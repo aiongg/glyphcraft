@@ -148,7 +148,8 @@ impl Lines {
             if over {
                 let side = part::slot();
                 let end = Rect::from_center_size(pos2(area.right() - part::S - side / 2.0, area.center().y), vec2(side, side));
-                let end = Way::of(area).rect(end);
+                // Away from where the text begins.
+                let end = if line.rtl { Way::of(area).rect(end) } else { end };
                 ui.painter().rect_filled(end, 0.0, if on { look.soft } else { look.hover });
                 added = ui.push_id(("add text", id, *at), |ui| IconButton::new(Icon::LineAdd, dress.add).show(ui, end).clicked()).inner;
             }

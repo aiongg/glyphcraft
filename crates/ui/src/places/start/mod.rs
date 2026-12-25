@@ -172,11 +172,13 @@ fn row(
     let family = shown.map(|(family, _)| family).filter(|family| !family.trim().is_empty()).unwrap_or(&yours.family);
     if let Some(set) = shown.and_then(|(_, line)| line) {
         let scale = high / set.em as f32;
-        let inside = rect.with_max_x(rect.right() - gap::L);
-        let clip = ui.painter().with_clip_rect(ui.clip_rect().intersect(inside));
         // The line stands where one begins to read; its letters run as their script does.
         let wide = set.letters.iter().map(|(letter, at)| (*at + letter.width) as f32 * scale).fold(0.0, f32::max);
-        let left = if Way::of(rect).turns() && wide < width { left + width - wide } else { left };
+        let at_the_right = Way::of(rect).turns() && wide < width;
+        let left = if at_the_right { left + width - wide } else { left };
+        // A last letter that ends there may reach over its width.
+        let inside = if at_the_right { rect } else { rect.with_max_x(rect.right() - gap::L) };
+        let clip = ui.painter().with_clip_rect(ui.clip_rect().intersect(inside));
         for (letter, at) in &set.letters {
             ink.letter(&clip, letter, pos2(left + *at as f32 * scale, top + line * BASELINE), scale, look.ink);
         }

@@ -19,7 +19,7 @@ use super::pane::{named, tell};
 use super::{Mode, Weights, WeightsWords, edit, fill};
 use crate::places::edit::checks::blending;
 use crate::places::kit::panel::{HeadIcon, MenuRow, Row, RowTurn, Section, body_and_foot, context_menu, empty, foot, list, tabs};
-use crate::places::kit::{self, Icon, icon, number, press};
+use crate::places::kit::{self, Icon, Way, icon, number, press};
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, font, gap, part, size};
 use crate::places::{PlaceCx, Seen};
@@ -192,7 +192,8 @@ fn mark(ui: &Ui, rect: Rect, (origin, scale): (egui::Pos2, f32), glyph: &Glyph, 
             painter.add(egui::Shape::line(line, Stroke::new(1.0, look.bad)));
         }
     }
-    icon::paint(&painter, Rect::from_min_size(rect.right_top() - vec2(16.0, -2.0), Vec2::splat(12.0)), Icon::Warning, 12.0, look.warn);
+    let sign = Way::of(rect).rect(Rect::from_min_size(rect.right_top() - vec2(16.0, -2.0), Vec2::splat(12.0)));
+    icon::paint(&painter, sign, Icon::Warning, 12.0, look.warn);
     if let Some((x, y)) = fault.at.filter(|_| fault.layer == id) {
         painter.circle_stroke(at(x, y), 5.0, Stroke::new(1.5, look.bad));
     }
