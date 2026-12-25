@@ -449,8 +449,8 @@ pub fn fit_layer(font: &Font, layer: &Layer) -> Result<Option<LayerFit>, AttachE
 }
 
 /// An estimate of what [`fit_layer`] takes for `layer`, in nodes read and moved: each attachment and corner reads every layer
-/// of its glyph and goes over its path, which the others may have made longer, and over the hints. The search for the extra
-/// nodes that corners sit on is not in it, nor is what an outline of its own takes to be bent or measured.
+/// of its glyph and goes over its path, which the others may have made longer, and over the positions of the hints. The search
+/// for the extra nodes that corners sit on is not in it, nor is what an outline of its own takes to be bent or measured.
 pub fn fitting_cost(font: &Font, layer: &Layer) -> usize {
     // Past its limits the fitting stops, and so does the reading here.
     let most = MAX_ATTACH_WORK.saturating_add(crate::corner::MAX_CORNER_WORK);
@@ -467,7 +467,8 @@ pub fn fitting_cost(font: &Font, layer: &Layer) -> usize {
     if count == 0 {
         return 0;
     }
-    let length = nodes(layer).saturating_add(added).saturating_add(layer.info.hints.len());
+    // To compare a position takes a small part of what it takes to move a node.
+    let length = nodes(layer).saturating_add(added).saturating_add(layer.info.hints.len() / 64);
     count.saturating_mul(length).saturating_add(read).min(most)
 }
 

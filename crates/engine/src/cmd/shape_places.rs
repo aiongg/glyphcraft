@@ -767,12 +767,12 @@ impl<'f> Planner<'f> {
         if new.is_empty() {
             return Some(out);
         }
-        if !pay(&tried) {
-            return None;
-        }
         if tried.info.hints.len() > MAX_LAYER_HINTS {
             out.together.extend(new.iter().map(|&i| (i, Why::Full, None)));
             return Some(out);
+        }
+        if !pay(&tried) {
+            return None;
         }
         let mut pushed = None;
         for (hint, message) in self.unfitted(layer, &tried, tried.info.hints.len().saturating_sub(new.len())) {
