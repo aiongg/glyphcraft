@@ -42,10 +42,16 @@ fn moves_of(steps: &Value) -> Vec<Move> {
     list.iter().filter_map(one).filter(|m| (m.to - m.from).abs() >= APART).collect()
 }
 
-/// Whether a style has no place to go to: then no moves does not mean that the steps are even.
-fn lost(steps: &Value) -> bool {
+/// What to say about proposed steps, when not every style goes to one.
+fn told<'w>(steps: &Value, words: &'w WeightsWords) -> Option<&'w str> {
     let list = steps.get("steps").and_then(Value::as_array);
-    list.is_some_and(|s| s.iter().any(|s| s.get("to").is_none_or(Value::is_null)))
+    let some_stay = list.is_some_and(|s| s.iter().any(|s| s.get("to").is_none_or(Value::is_null)));
+    match (moves_of(steps).is_empty(), some_stay) {
+        (true, false) => Some(words.steps_even.as_str()),
+        (true, true) => Some(words.steps_none.as_str()),
+        (false, true) => Some(words.steps_some.as_str()),
+        (false, false) => None,
+    }
 }
 
 impl Weights {
@@ -58,13 +64,12 @@ impl Weights {
             Err(refusal) => return cx.say(plain_text::refusal(&cx.app.tongue, &refusal, Some(&cx.view.doc.font))),
         };
         let moves: Vec<Value> = moves_of(&out).iter().map(|m| json!({ "from": m.from, "to": m.to })).collect();
-        let lost = lost(&out);
-        match out.get("axis") {
-            Some(tag) if !moves.is_empty() => {
-                self.proposal = None;
-                cx.edit(batch(label, vec![step("font.instance.setPlaces", json!({ "axis": tag, "moves": moves }))]));
-            }
-            _ => cx.say(if lost { words.steps_none.as_str() } else { words.steps_even.as_str() }),
+        if let Some(tag) = out.get("axis").filter(|_| !moves.is_empty()) {
+            self.proposal = None;
+            cx.edit(batch(label, vec![step("font.instance.setPlaces", json!({ "axis": tag, "moves": moves }))]));
+        }
+        if let Some(told) = told(&out, words) {
+            cx.say(told);
         }
     }
 
@@ -132,12 +137,13 @@ impl Weights {
             Err(refusal) => cx.say(plain_text::refusal(&cx.app.tongue, &refusal, Some(&cx.view.doc.font))),
             Ok(out) => {
                 let moves = moves_of(&out);
-                let lost = lost(&out);
                 if moves.is_empty() {
                     self.proposal = None;
-                    cx.say(if lost { words.steps_none.as_str() } else { words.steps_even.as_str() });
                 } else {
                     self.propose(cx, moves);
+                }
+                if let Some(told) = told(&out, words) {
+                    cx.say(told);
                 }
             }
         }
@@ -207,5 +213,27 @@ impl Weights {
         }
         self.proposal = None;
         ui.ctx().request_repaint();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn styles_that_stay_are_told_of() {
+        let words = WeightsWords::english();
+        let goes = json!({ "from": 300, "to": 200, "reached": 60 });
+        let even = json!({ "from": 500, "to": 500, "reached": 90 });
+        let stays = json!({ "from": 700, "to": null });
+        let cases = [
+            (json!([goes, even]), None),
+            (json!([even]), Some(words.steps_even.as_str())),
+            (json!([even, stays]), Some(words.steps_none.as_str())),
+            (json!([goes, stays]), Some(words.steps_some.as_str())),
+        ];
+        for (steps, wanted) in cases {
+            assert_eq!(told(&json!({ "steps": steps }), &words), wanted, "{steps}");
+        }
     }
 }
