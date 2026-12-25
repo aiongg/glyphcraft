@@ -222,15 +222,26 @@ fn rerun_last_runs_the_same_macro_on_a_new_selection() {
     assert_eq!(undo_labels(&s), ["Set 610", "Set 610"]);
 }
 
-/// A macro that is saved anew while another one runs it is run as it was saved, by its name and by its file.
+/// A macro that is saved anew while another one runs it is run as it was saved, by its name and by its file, whichever way it
+/// was saved.
 #[test]
 fn a_macro_saved_during_a_run_is_run_as_saved() {
     let dir = temp_dir("macros-saved-in-a-run");
     let mut s = Session::with_document();
     s.extensions_mut().macros_dir = Some(dir.join("Macros"));
     run(&mut s, "script.openScriptsFolder", json!({}));
-    let file = dir.join("Beside.fcmacro");
-    for (name, path) in [("Inner", None), ("Beside", Some(&file))] {
+    std::fs::create_dir_all(dir.join("Macros/Tools")).unwrap();
+    let [beside, inside, deeper] = ["Beside", "Macros/Inside", "Macros/Tools/Deeper"].map(|file| dir.join(format!("{file}.fcmacro")));
+    let own = dir.join("Macros/Own.fcmacro");
+    // The name, the file it is saved to (else the Macros folder), and what the run names it by.
+    let cases = [
+        ("Inner", None, json!("Inner")),
+        ("Beside", Some(&beside), json!(beside)),
+        ("Inside", Some(&inside), json!("Inside")),
+        ("Deeper", Some(&deeper), json!("Tools/Deeper")),
+        ("Own", None, json!(own)),
+    ];
+    for (name, path, called) in cases {
         let save = |glyph: &str| {
             let steps = json!([{"command": "glyph.newGlyph", "params": {"name": format!("{name}.{glyph}")}}]);
             let mut params = json!({"name": name, "replace": true, "steps": steps});
@@ -240,7 +251,7 @@ fn a_macro_saved_during_a_run_is_run_as_saved() {
             params
         };
         run(&mut s, "script.saveActionSet", save("one"));
-        let call = json!({"command": "script.run", "params": {"macro": path.map_or(json!(name), |path| json!(path))}});
+        let call = json!({"command": "script.run", "params": {"macro": called}});
         let outer = json!({"steps": [call, {"command": "script.saveActionSet", "params": save("two")}, call]});
         run(&mut s, "script.run", json!({"macro": outer}));
         for glyph in ["one", "two"] {

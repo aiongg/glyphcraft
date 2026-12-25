@@ -207,12 +207,13 @@ pub(crate) fn stamp_with(path: &Path, font: &Font, format: SourceFormat, written
 /// of the UFOs it names.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn stamp_unread(path: &Path) -> Option<Stamp> {
-    /// How far into a file its root element is looked for.
+    /// How far into a file without the extension of a designspace its root element is looked for.
     const HEAD: u64 = 64 << 10;
     let mut s = stamp(path)?;
     let mut head = Vec::new();
     let read = crate::file_access::unguarded(|| std::fs::File::open(path)).and_then(|f| f.take(HEAD).read_to_end(&mut head));
-    if read.is_ok() && is_designspace(String::from_utf8_lossy(&head).trim_start_matches('\u{feff}')) {
+    let named = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("designspace"));
+    if read.is_ok() && (named || is_designspace(String::from_utf8_lossy(&head).trim_start_matches('\u{feff}'))) {
         named_ufos(path).iter().filter_map(|ufo| stamp(ufo)).for_each(|ufo| s.add(ufo));
     }
     Some(s)

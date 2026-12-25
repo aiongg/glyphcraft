@@ -223,7 +223,7 @@ fn rerun(s: &mut Session, p: Params) -> Result<Value> {
 }
 
 /// The macro `spec` names: one of the Macros folder, a macro file, or the macro itself. Inside a
-/// run, each named macro is read once and kept in the run's [`MacroRun`].
+/// run, each named macro is read once and kept in the run's [`MacroRun`], until it is saved anew.
 fn load(s: &mut Session, p: &Params, spec: &Value) -> Result<Loaded> {
     match spec {
         Value::String(name) => {
@@ -604,8 +604,16 @@ fn save_action_set(s: &mut Session, value: &Value) -> Result<Value> {
     let target = match p.opt_str("path")? {
         Some(path) => {
             let target = PathBuf::from(path);
+            // Writing can put a file in the place of a link, which had the key of what it led to.
+            let before = file_key(&target);
             write_macro(&p, &target, &m, replace)?;
-            s.extensions_mut().forget_loaded(&file_key(&target));
+            let listed = s.extensions().macros_dir.as_ref().and_then(|dir| macros::path_in_folder(dir, &target));
+            let ext = s.extensions_mut();
+            ext.forget_loaded(&before);
+            ext.forget_loaded(&file_key(&target));
+            if let Some(listed) = listed {
+                ext.put_macro(listed, m);
+            }
             target
         }
         None => save_in_folder(s, &p, name, &m, replace)?,

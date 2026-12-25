@@ -18,7 +18,8 @@
 //!   nothing either while a part leads back to its glyph (a cycle), and fills in once none does.
 //! - A layer is only rewritten when its shapes differ from what the recipe gives, so a layer
 //!   that is already built keeps its components (and the positions alignment gave them).
-//! - Locked glyphs and recipes that cannot be read are left as they are.
+//! - Locked glyphs and recipes that cannot be read are left as they are. So is a layer of a file that does not hold what its
+//!   recipe gives, until its glyph changes or the recipe gives something else.
 //! - [`stops_anchor_inheritance`] is read by anchor propagation ([`crate::propagate`]).
 
 use std::collections::HashSet;
@@ -241,15 +242,15 @@ pub(crate) fn rebuild_auto_layers_for(old: &Font, mut new: Font, changed: &[Stri
     if !other_parts {
         return (new, targets);
     }
-    let mut automatic: Vec<String> = new.glyphs.iter().filter(|g| has_auto_layer(g)).map(|g| g.name.clone()).collect();
-    automatic.retain(|name| !targets.contains(name));
+    let mut known: HashSet<String> = targets.iter().cloned().collect();
+    let automatic: Vec<String> = new.glyphs.iter().filter(|g| has_auto_layer(g) && !known.contains(&g.name)).map(|g| g.name.clone()).collect();
     // A layer that is rebuilt can end or close a cycle for one looked at before it.
     for _ in 0..MAX_COMPONENT_DEPTH {
         let mut rebuilt = false;
         for name in &automatic {
             if wanted_layers(old, name) != wanted_layers(&new, name) && rebuild_glyph(&mut new, name) {
                 rebuilt = true;
-                if !targets.contains(name) {
+                if known.insert(name.clone()) {
                     targets.push(name.clone());
                 }
             }
