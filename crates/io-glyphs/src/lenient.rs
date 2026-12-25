@@ -22,7 +22,7 @@ const UNSET: f64 = 9_223_372_036_854_775_808.0;
 /// of them have no value.
 pub(crate) const METRIC_VALUES: &str = "com.glyphcraft.unsetMetricValues";
 /// The native entry beside it: which metric each of them was read for ([`metric_ids`]).
-const METRIC_IDS: &str = "com.glyphcraft.unsetMetricIds";
+pub(crate) const METRIC_IDS: &str = "com.glyphcraft.unsetMetricIds";
 /// The id of a master made for a file whose layers name none.
 const MASTER_ID: &str = "m01";
 /// Most warnings about one file's glyphs.
