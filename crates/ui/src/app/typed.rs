@@ -246,15 +246,6 @@ impl Unkept {
         Unkept { name, why, title: other.map(|doc| doc.title.clone()), nameless: None, document, of }
     }
 
-    /// The name for the window, where `word` gives what an entry without one is called.
-    pub fn named<'a>(&'a self, word: impl Fn(EntryKind) -> &'a str) -> Cow<'a, str> {
-        match (self.nameless.map(word), &self.title) {
-            (None, _) => Cow::Borrowed(&self.name),
-            (Some(own), None) => Cow::Borrowed(own),
-            (Some(own), Some(title)) => Cow::Owned(format!("{title}: {own}")),
-        }
-    }
-
     /// Whether `other` is a text of the same file or entry.
     pub(super) fn is_same(&self, other: &Unkept) -> bool {
         self.document == other.document && self.of == other.of
@@ -262,6 +253,15 @@ impl Unkept {
 
     pub(super) fn is_of(&self, document: u64) -> bool {
         self.document == document
+    }
+
+    /// The name for the window, where `word` gives what an entry without one is called.
+    pub fn named<'a>(&'a self, word: impl Fn(EntryKind) -> &'a str) -> Cow<'a, str> {
+        match (self.nameless.map(word), &self.title) {
+            (None, _) => Cow::Borrowed(&self.name),
+            (Some(own), None) => Cow::Borrowed(own),
+            (Some(own), Some(title)) => Cow::Owned(format!("{title}: {own}")),
+        }
     }
 
     fn line(&self) -> String {
