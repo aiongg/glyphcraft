@@ -12,7 +12,9 @@
 //! while that hash and the hash of the entries' stored code are unchanged
 //! ([`FeatureState::is_current`]): moving a node or editing a width keeps the diagnostics, an
 //! edit to the code or to the glyph set does not, and neither does a change of an included file on disk, once it
-//! was looked for ([`crate::kept_files`]). One compile is kept per open document.
+//! was looked for ([`crate::kept_files`]). One compile is kept per open document, for each reader
+//! ([`crate::file_access::PerReader`]): a compile made for the person may name included files, or hold their rules, that a
+//! request confined to a folder must not hear of.
 //!
 //! The code is compiled once per document revision, master and state of the included files: `font.features.compile` and
 //! Text Preview both build through [`build_previews`], which gives Edit View's font, Text
@@ -30,6 +32,7 @@ use glyphcraft_model::Font;
 
 use crate::cmd::features_targets::{TargetCheck, targets_key};
 use crate::cmd::registry::SlotInit;
+use crate::file_access::{PerReader, Reader};
 use crate::{DocState, Session};
 
 /// The result of one `font.features.compile`.
@@ -70,7 +73,7 @@ impl FeatureState {
         if self.source_hash == 0 {
             return false;
         }
-        let answers = s.slot::<FeaturesSlot>().map(|f| f.answers.clone()).unwrap_or_default();
+        let answers = found(s).map(|f| f.answers.clone()).unwrap_or_default();
         let key = (doc.revision, self.source_hash, includes);
         if let Some(known) = answers.lock().ok().and_then(|a| a.get(&doc.id).filter(|(k, _)| *k == key).map(|(_, same)| *same)) {
             return known;
@@ -99,22 +102,26 @@ pub struct SharedBuild {
     pub result: Result<Arc<PreviewBuild>, Arc<CompileError>>,
 }
 
-/// The last preview build of each document, shared by `font.features.compile` and Text Preview,
+/// The last preview build of each document, by its id.
+type Builds = HashMap<u64, Arc<SharedBuild>>;
+
+/// The last preview build of each document for each reader, shared by `font.features.compile` and Text Preview,
 /// which builds on a thread of its own: a handle to one store that every clone sees.
 #[derive(Clone, Debug, Default)]
-pub struct PreviewBuilds(Arc<Mutex<HashMap<u64, Arc<SharedBuild>>>>);
+pub struct PreviewBuilds(Arc<Mutex<PerReader<Builds>>>);
 
 impl PreviewBuilds {
     /// The build of `doc` at `revision` for `master` with the included files `includes`, if one was kept.
     pub fn get(&self, doc: u64, revision: u64, master: &str, includes: u64) -> Option<Arc<SharedBuild>> {
         let builds = self.0.lock().ok()?;
-        builds.get(&doc).filter(|b| b.revision == revision && b.master == master && b.includes == includes).cloned()
+        builds.get()?.get(&doc).filter(|b| b.revision == revision && b.master == master && b.includes == includes).cloned()
     }
 
     /// Keeps `build` as its document's last build, unless a build of a later revision is kept.
     pub fn put(&self, build: SharedBuild) {
         // A poisoned store is only a cache: the build is not kept.
         let Ok(mut builds) = self.0.lock() else { return };
+        let builds = builds.get_mut();
         if builds.get(&build.doc).is_some_and(|b| b.revision > build.revision) {
             return;
         }
@@ -124,7 +131,7 @@ impl PreviewBuilds {
     /// Drops the builds of documents not in `open`.
     fn retain(&self, open: &[u64]) {
         if let Ok(mut builds) = self.0.lock() {
-            builds.retain(|id, _| open.contains(id));
+            builds.all_mut().for_each(|builds| builds.retain(|id, _| open.contains(id)));
         }
     }
 }
@@ -147,8 +154,8 @@ pub struct AheadCompile {
     pub state: FeatureState,
     /// The compile reused the document's last one.
     pub cached: bool,
-    /// Automation roots were in force: files outside the read root count as missing.
-    pub confined: bool,
+    /// For whom it was compiled: with automation roots, files outside the read root count as missing.
+    pub reader: Reader,
     /// The check of every target, when the compile was asked to make it.
     pub targets: Option<Arc<TargetCheck>>,
 }
@@ -185,12 +192,20 @@ struct KeptTargets {
     check: Arc<TargetCheck>,
 }
 
-/// The features area's session slot.
 /// By document id: the revision checked and the one asked about, and the answer.
 type TargetAnswers = Arc<Mutex<HashMap<u64, ((u64, u64), bool)>>>;
 
+/// The features area's session slot.
 #[derive(Default)]
 struct FeaturesSlot {
+    /// What was found for each reader.
+    found: PerReader<Found>,
+    preview_builds: PreviewBuilds,
+}
+
+/// What the compiles of one reader found.
+#[derive(Default)]
+struct Found {
     states: HashMap<u64, Arc<FeatureState>>,
     /// The last check of every target of each document.
     targets: HashMap<u64, KeptTargets>,
@@ -198,9 +213,27 @@ struct FeaturesSlot {
     target_answers: TargetAnswers,
     /// The last compile done ahead of `font.features.compile`.
     ahead: Option<Arc<AheadCompile>>,
-    preview_builds: PreviewBuilds,
     /// [`FeatureState::is_current`]'s answers, kept through `&Session`.
     answers: Answers,
+}
+
+impl Found {
+    /// Drops what is of documents not in `open`.
+    fn retain(&mut self, open: &[u64]) {
+        self.states.retain(|id, _| open.contains(id));
+        self.targets.retain(|id, _| open.contains(id));
+        if let Ok(mut answers) = self.answers.lock() {
+            answers.retain(|id, _| open.contains(id));
+        }
+        if let Ok(mut answers) = self.target_answers.lock() {
+            answers.retain(|id, _| open.contains(id));
+        }
+    }
+}
+
+/// What was found for the reader this thread works for.
+fn found(s: &Session) -> Option<&Found> {
+    s.slot::<FeaturesSlot>()?.found.get()
 }
 
 /// Every session starts with the features slot, so the preview builds store exists before
@@ -209,7 +242,8 @@ pub(crate) fn slot_init() -> SlotInit {
     SlotInit::of::<FeaturesSlot>()
 }
 
-/// The last feature compile and the preview builds of each open document.
+/// The last feature compile and the preview builds of each open document, as they were made for the reader the calling
+/// thread works for.
 pub trait SessionFeaturesExt {
     /// The store of preview builds that `font.features.compile` and Text Preview share.
     fn preview_builds(&self) -> PreviewBuilds;
@@ -254,40 +288,42 @@ impl SessionFeaturesExt for Session {
     }
 
     fn feature_state_of(&self, doc_id: u64) -> Option<Arc<FeatureState>> {
-        self.slot::<FeaturesSlot>()?.states.get(&doc_id).cloned()
+        found(self)?.states.get(&doc_id).cloned()
     }
 
     fn set_feature_state(&mut self, doc_id: u64, state: FeatureState) {
         let open: Vec<u64> = self.documents().iter().map(|d| d.id).collect();
         let slot = self.slot_mut::<FeaturesSlot>();
-        // A later compile of the same revision may read changed included files.
-        slot.ahead = None;
-        slot.states.retain(|id, _| open.contains(id));
         slot.preview_builds.retain(&open);
-        if let Ok(mut answers) = slot.answers.lock() {
-            answers.retain(|id, _| open.contains(id));
-        }
+        slot.found.all_mut().for_each(|found| found.retain(&open));
+        let found = slot.found.get_mut();
+        // A later compile of the same revision may read changed included files.
+        found.ahead = None;
         if open.contains(&doc_id) {
-            slot.states.insert(doc_id, Arc::new(state));
+            found.states.insert(doc_id, Arc::new(state));
         }
     }
 
     fn keep_ahead_compile(&mut self, compile: AheadCompile) {
-        self.slot_mut::<FeaturesSlot>().ahead = Some(Arc::new(compile));
+        // Kept by its own reader: it may land while somebody else acts, and is then not found.
+        if compile.reader == Reader::here() {
+            self.slot_mut::<FeaturesSlot>().found.get_mut().ahead = Some(Arc::new(compile));
+        }
     }
 
     fn drop_ahead_compile(&mut self) {
-        self.slot_mut::<FeaturesSlot>().ahead = None;
+        self.slot_mut::<FeaturesSlot>().found.get_mut().ahead = None;
     }
 
     fn ahead_compile_of(&self, doc_id: u64) -> Option<Arc<AheadCompile>> {
-        self.slot::<FeaturesSlot>()?.ahead.as_ref().filter(|a| a.doc == doc_id).cloned()
+        found(self)?.ahead.as_ref().filter(|a| a.doc == doc_id).cloned()
     }
 
     fn clear_feature_state(&mut self, doc_id: u64) {
-        let slot = self.slot_mut::<FeaturesSlot>();
-        slot.states.remove(&doc_id);
-        slot.targets.remove(&doc_id);
+        for found in self.slot_mut::<FeaturesSlot>().found.all_mut() {
+            found.states.remove(&doc_id);
+            found.targets.remove(&doc_id);
+        }
     }
 
     fn keep_target_check(&mut self, check: Arc<TargetCheck>) {
@@ -295,17 +331,14 @@ impl SessionFeaturesExt for Session {
         let includes = self.includes_seen(doc).key;
         let (id, kept) = (doc.id, KeptTargets { revision: doc.revision, key: targets_key(&doc.font), includes, check });
         let open: Vec<u64> = self.documents().iter().map(|d| d.id).collect();
-        let slot = self.slot_mut::<FeaturesSlot>();
-        slot.targets.retain(|id, _| open.contains(id));
-        if let Ok(mut answers) = slot.target_answers.lock() {
-            answers.retain(|id, _| open.contains(id));
-        }
-        slot.targets.insert(id, kept);
+        let found = self.slot_mut::<FeaturesSlot>().found.get_mut();
+        found.retain(&open);
+        found.targets.insert(id, kept);
     }
 
     fn target_check(&self) -> Option<Arc<TargetCheck>> {
         let doc = self.active()?;
-        let slot = self.slot::<FeaturesSlot>()?;
+        let slot = found(self)?;
         let kept = slot.targets.get(&doc.id)?;
         if kept.includes != self.includes_seen(doc).key {
             return None;

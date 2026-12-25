@@ -44,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "{target: {glyph: name} | \"fpgm\" | \"prep\", master?: id (a glyph: the layer of that master, default the main master; fpgm and prep: that master's parameter, default every master, and the font-level parameter is removed), assembly: string} assemble the text and store it as the glyph's own TrueType program or as the fpgm or prep Table Assembly parameter. One instruction per line as the disassembler writes it (`SVTCA[0]`, `PUSHB[ ] 1 2`, `PUSH 1 1000`); numbers after any other instruction are pushed before it, the last on top. Points have the numbers hint.tt.getPointIndexes gives with ownProgram true. Text that assembles to nothing removes the program. A parse error changes nothing and names the line → {target, master, bytes, instructions, assembly: the stored text, changed: bool, warnings: [text] (a glyph program: the layer also has Instructor hints; the program needs font programs the master lacks, so export leaves it out; or it calls functions that the fpgm and prep Table Assembly parameters do not define)}",
         has_doc,
         run
-    )]
+    ).own_text(const { &["assembly"] })]
 }
 
 /// What a TrueType program belongs to.

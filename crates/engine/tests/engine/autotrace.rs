@@ -131,6 +131,34 @@ fn autotrace_image_leaves_locked_glyphs_out_even_when_they_are_all_there_is() {
     assert_eq!(undo_steps(&s), steps, "no undo step");
 }
 
+/// The outline one looks at first is the one the command adds, with the same settings, and asking for it changes nothing.
+#[test]
+fn the_traced_outline_is_what_autotrace_image_adds() {
+    let dir = folder("look");
+    let mut dot = BezPath::new();
+    circle(&mut dot, Point::new(60.0, 60.0), 40.0, false);
+    let file = png_of(&dir, "dot.png", &dot, 120, 120);
+    let mut s = Session::with_document();
+    run(&mut s, "glyph.addImage", json!({"files": [file], "glyphs": ["A"]}));
+    let (before, steps) = (shape_count(&s, "A"), undo_steps(&s));
+    let settings = |smoothness: f64| json!({"glyph": "A", "threshold": 0.4, "smoothness": smoothness});
+    let look = run(&mut s, "image.getTracedOutline", settings(1.0));
+    assert_eq!((look["contours"].clone(), shape_count(&s, "A"), undo_steps(&s)), (json!(1), before, steps), "{look}");
+    run(&mut s, "glyph.autotraceImage", json!({"glyphs": ["A"], "threshold": 0.4, "smoothness": 1.0}));
+    assert_eq!(look["outline"], json!(paths_of(&s, "A", before)[0].to_svg()));
+    // A locked glyph is looked at too; settings out of range and a glyph without a picture are refused.
+    run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["A"], "locked": true}));
+    run(&mut s, "image.getTracedOutline", settings(0.0));
+    run_err(&mut s, "image.getTracedOutline", settings(2.0));
+    assert!(run_err(&mut s, "image.getTracedOutline", json!({"glyph": "B"})).contains("no image"));
+    // Why there is no outline: all of the picture is lighter than ink must be, or the file is gone.
+    run(&mut s, "glyph.addImage", json!({"files": [png_of(&dir, "blank.png", &BezPath::new(), 120, 120)], "glyphs": ["B"]}));
+    let none = run(&mut s, "image.getTracedOutline", json!({"glyph": "B"}));
+    assert_eq!((&none["contours"], &none["outline"], &none["reason"]), (&json!(0), &json!(""), &json!("empty")));
+    std::fs::remove_file(dir.join("dot.png")).unwrap();
+    assert_eq!(run(&mut s, "image.getTracedOutline", settings(1.0))["reason"], "unreadable");
+}
+
 #[test]
 fn autotrace_image_places_the_outline_where_the_image_is_drawn() {
     let dir = folder("placed");

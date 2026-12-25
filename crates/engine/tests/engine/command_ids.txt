@@ -15,6 +15,10 @@ file.exportStatic
 file.exportAll
 file.exportCheck
 file.exportSettings
+font.instance.variableFontSettings
+font.instance.editVariableFontSetting
+filter.addToExport
+file.designAppsFontFolder
 file.removeTestInstalls
 editView.allMastersItems
 export.resultRows
@@ -57,6 +61,7 @@ glyph.duplicateGlyph
 glyphInfo.addToFont
 edit.pasteSpecial
 glyph.makeAlternate
+glyph.alternate
 glyph.swapUnicodes
 path.addPath
 path.setNodes
@@ -530,6 +535,7 @@ font.features.update
 font.features.updateEntry
 font.features.setLabel
 font.features.removeLabel
+font.features.setVariantName
 font.features.openSpec
 font.features.expandCode
 font.features.setDisabled
@@ -969,10 +975,12 @@ path.findOutlinePattern
 path.replaceOutlinePattern
 filter.nonLinearTransform
 glyph.autotraceImage
+image.getTracedOutline
 edit.storeSelection
 edit.removeStoredSelection
 edit.getStoredSelections
 path.togglePowerNudge
+path.toggleMoveAlongSlant
 path.setServantNode
 path.slideNode
 autometer.measure

@@ -132,7 +132,7 @@ impl Marks {
     /// which the two differ. One that is drawn wrong halfway to the layer in hand ([`between::far`]) gets back what it had before the
     /// step. Where the drawing halfway can't tell, and in a preview, so does one whose nodes don't belong for sure to those of the
     /// layer in hand ([`is_sure`]).
-    /// A layer with hints or corner components, which go by the places of nodes, keeps its order.
+    /// Hints and corner components follow their nodes into the new order ([`Session::edit_told`]).
     pub fn take_off(self, s: &mut Session) -> Result<Left> {
         let mut left = Left::default();
         let mut back: Vec<(String, Layer)> = Vec::new();
@@ -152,13 +152,6 @@ impl Marks {
                     let Some(order) = order_of(own, other, &guide) else { continue };
                     let mut ordered = other.clone();
                     if !is_as_listed(&order) {
-                        if !other.info.hints.is_empty() {
-                            // It counts as twisted only when it matches.
-                            if differs(other, own, false).is_none() {
-                                left.twisted.push((name.clone(), own.id.clone(), other.id.clone()));
-                            }
-                            continue;
-                        }
                         put_in_order(&mut ordered.shapes, &order);
                     }
                     if !same_nodes(own, &ordered, &guide) {

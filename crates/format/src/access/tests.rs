@@ -264,3 +264,30 @@ fn whatever_opens_a_file_stays_inside() {
     assert!(!outside.join("new").exists());
     let _ = std::fs::remove_dir_all(base);
 }
+
+#[test]
+fn agents_read_what_they_write_and_never_write_in_the_settings_folder() {
+    let (base, _) = folders("agents");
+    let (read, write) = (base.join("in"), base.join("out"));
+    let roots = AutomationRoots::for_agents(Some(&read), Some(&write), Some(&base.join("out/settings"))).unwrap();
+    assert_eq!(roots.check(&s(base.join("in/a.glyphs")), Access::Read), Ok(()));
+    assert_eq!(roots.check(&s(base.join("out/x.ttf")), Access::Write), Ok(()));
+    assert_eq!(roots.check(&s(base.join("out/x.ttf")), Access::Read), Ok(()), "what was saved can be opened again");
+    assert!(roots.check(&s(base.join("in/a.glyphs")), Access::Write).is_err());
+    assert!(roots.check(&s(base.join("outside/secret.glyphs")), Access::Read).is_err());
+    // The settings folder lies inside the write folder and doesn't exist yet.
+    for made in [false, true] {
+        if made {
+            std::fs::create_dir_all(base.join("out/settings")).unwrap();
+        }
+        let e = roots.check(&s(base.join("out/settings/agents.json")), Access::Write).unwrap_err();
+        assert!(e.contains("outside the write root"), "made: {made}: {e}");
+    }
+    assert_eq!(roots.check(&s(base.join("out/settings2/x.ttf")), Access::Write), Ok(()));
+    // No folder at all grants nothing, unlike `new`.
+    let none = AutomationRoots::for_agents(None, None, None).unwrap();
+    for access in [Access::Read, Access::Write] {
+        assert!(none.check(&s(base.join("in/a.glyphs")), access).unwrap_err().contains("not granted"));
+    }
+    let _ = std::fs::remove_dir_all(base);
+}

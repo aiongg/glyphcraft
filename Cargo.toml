@@ -36,6 +36,7 @@ glyphcraft-host = { path = "crates/host" }
 glyphcraft-ui = { path = "crates/ui" }
 glyphcraft-craft-ext = { path = "crates/craft-ext" }
 glyphcraft-tools = { path = "crates/tools" }
+glyphcraft-window = { path = "crates/window" }
 glyphcraft-testkit = { path = "crates/testkit" }
 glyphcraft-pathops = { path = "crates/pathops" }
 glyphcraft-render = { path = "crates/render" }
@@ -65,6 +66,11 @@ glyphcraft-io-pdf = { path = "crates/io-pdf" }
 craft-atomic = { git = "https://github.com/storytold/craft-libs", rev = "8f2543c6a62c9be51b87a37b285d5c3b8cb83083" }
 # The settings store of config.toml, for the headless settings folder of `glyphcraft-engine` (no egui).
 craft-settings = { git = "https://github.com/storytold/craft-libs", rev = "8f2543c6a62c9be51b87a37b285d5c3b8cb83083" }
+# Agents in the open window, for `glyphcraft-host`: their settings, folders, the launcher's switch and how the command
+# line tool finds the window (no egui).
+craft-control = { git = "https://github.com/storytold/craft-libs", rev = "8f2543c6a62c9be51b87a37b285d5c3b8cb83083", features = ["agents"] }
+# The client that signs in to an open window, for the command line tool (no egui without its feature `ui`).
+craft-automation = { git = "https://github.com/storytold/craft-libs", rev = "8f2543c6a62c9be51b87a37b285d5c3b8cb83083" }
 # The craft framework through its facade (`craft::ui::…`), for `glyphcraft-ui`. The egui and winit
 # `[patch.crates-io]` below must equal `craft::egui_fork::REV` at this rev.
 craft = { git = "https://github.com/storytold/craft-libs", rev = "8f2543c6a62c9be51b87a37b285d5c3b8cb83083", default-features = false }

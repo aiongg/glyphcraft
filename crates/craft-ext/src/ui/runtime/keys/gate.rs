@@ -91,13 +91,22 @@ pub fn acted(ctx: &Context) {
     });
 }
 
-/// Moves whenever the person pressed, typed or dropped something in one of the windows. The repeats of a held key do not
-/// count, and neither does what an automation client injects: it comes into the input behind this gate.
+/// Moves whenever the person pressed, typed or dropped something or turned the wheel in one of the windows. The repeats of a
+/// held key do not count, and neither does what an automation client injects: it comes into the input behind this gate.
 pub fn acts(ctx: &Context) -> u64 {
     ctx.data(|d| d.get_temp(acted_id())).unwrap_or_default()
 }
 
-/// Counts the input of a pass of `window` for [`acts`], as it came from the system.
+fn holding_id() -> Id {
+    Id::unique("craft_ext.keys.gate.holding")
+}
+
+/// Whether the person holds down the button or key they pressed last, as in a drag. What it does goes on without another act.
+pub fn holding(ctx: &Context) -> bool {
+    ctx.data(|d| d.get_temp::<ViewportId>(holding_id())).is_some()
+}
+
+/// Counts the input of a pass of `window` for [`acts`] and [`holding`], as it came from the system.
 pub fn count(ctx: &Context, window: ViewportId, events: &[Event], dropped: bool) {
     // The system does not say that a press repeats: egui finds out later, from the keys that are down.
     let repeats = |event: &Event| match event {
@@ -110,6 +119,8 @@ pub fn count(ctx: &Context, window: ViewportId, events: &[Event], dropped: bool)
         // The letter a held key types comes with each repeat.
         Event::Text(_) => !held,
         Event::PointerButton { .. }
+        // Over a number field it changes the value.
+        | Event::MouseWheel { .. }
         | Event::Paste(_)
         | Event::Copy
         | Event::Cut
@@ -120,6 +131,22 @@ pub fn count(ctx: &Context, window: ViewportId, events: &[Event], dropped: bool)
     };
     if dropped || events.iter().any(act) {
         acted(ctx);
+    }
+    for event in events {
+        let holds = match event {
+            // The Mac does not say when a key pressed with Command comes up.
+            Event::Key { pressed, modifiers, .. } => *pressed && !modifiers.command,
+            Event::PointerButton { pressed, .. } => *pressed,
+            // A press in one window can take the keyboard from another.
+            Event::WindowFocused(false) if ctx.data(|d| d.get_temp(holding_id())) == Some(window) => false,
+            _ => continue,
+        };
+        ctx.data_mut(|d| {
+            d.remove::<ViewportId>(holding_id());
+            if holds {
+                d.insert_temp(holding_id(), window);
+            }
+        });
     }
 }
 
@@ -550,12 +577,25 @@ mod tests {
             acts(&ctx) != before
         };
         assert!(counted(typed()));
-        assert!(!counted(typed()) && !counted(typed()), "held");
-        assert!(!counted(vec![key(Key::A, false, NONE)]));
+        assert!(!counted(typed()) && !counted(typed()) && holding(&ctx), "held");
+        assert!(!counted(vec![key(Key::A, false, NONE)]) && !holding(&ctx));
         assert!(counted(typed()), "pressed again");
         assert!(counted(vec![Event::Text("ä".into())]), "a letter without a key");
         assert!(!counted(vec![Event::PointerMoved(egui::Pos2::ZERO)]));
-        assert!(counted(click()));
+        let [press, release]: [Event; 2] = click().try_into().unwrap();
+        assert!(counted(vec![press]) && holding(&ctx));
+        assert!(!counted(vec![Event::PointerMoved(egui::Pos2::ZERO)]) && holding(&ctx), "a drag");
+        count(&ctx, ViewportId(egui::Id::new("another")), &[Event::WindowFocused(false)], false);
+        assert!(holding(&ctx), "the press took the keyboard from another window");
+        assert!(counted(vec![release]) && !holding(&ctx));
+        let wheel = Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: egui::vec2(0.0, 1.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: NONE,
+            source: egui::MouseWheelSource::Wheel,
+        };
+        assert!(counted(vec![wheel]) && !holding(&ctx));
     }
 
     fn click() -> Vec<Event> {

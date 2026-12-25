@@ -25,6 +25,8 @@ pub enum Kind {
     Error,
     /// A literal the code makes a message of.
     Message,
+    /// Reads like a name of the window, but nothing says that it is drawn.
+    Perhaps,
 }
 
 /// The first column of a row.
@@ -63,8 +65,6 @@ pub enum Why {
     ManyWays,
     /// A piece of a sentence that the code puts together.
     Fragment,
-    /// Reads like a name of the window, but nothing says that it is drawn.
-    Unplaced,
 }
 
 #[derive(Debug, Default)]
@@ -265,9 +265,13 @@ impl Reader<'_> {
         // One row serves a name with and without it (`Tongue::name`).
         let text = text.trim_end_matches('…');
         if has_word(text, 2) && !glyphcraft_ui::app::tongue::kept(text) && !is_parameters(text) {
-            let found = Found { kind: Kind::Name, context: Context::Plain(String::new()), source: text.to_owned(), line, item: self.item.clone() };
-            self.texts.found.push(found);
+            self.add_name(Kind::Name, text, line);
         }
+    }
+
+    fn add_name(&mut self, kind: Kind, text: &str, line: usize) {
+        let found = Found { kind, context: Context::Plain(String::new()), source: text.to_owned(), line, item: self.item.clone() };
+        self.texts.found.push(found);
     }
 
     /// A literal by itself.
@@ -279,24 +283,19 @@ impl Reader<'_> {
                 self.message(Kind::Message, &[Piece::Text(text.to_owned())], role, line);
                 let looks_drawn = self.window && role == Role::Unsaid && text.starts_with(|c: char| c.is_ascii_uppercase()) && has_word(text, 3);
                 if looks_drawn && !is_message(text, role) && !glyphcraft_ui::app::tongue::kept(text) && !is_one_word_key(text) {
-                    self.texts.left.push(Left { why: Why::Unplaced, text: text.into(), line });
+                    self.add_name(Kind::Perhaps, text.trim_end_matches('…'), line);
                 }
             }
         }
     }
 
     fn call(&mut self, owner: Option<&str>, name: &str, args: &[&Expr]) {
-        if UNDO.contains(&name)
-            && let Some((Expr::Lit(lit), rest)) = args.split_first()
-            && let Lit::Str(label) = &lit.lit
-        {
-            // An undo step, which the history shows in the words of the window.
-            self.name(&glyphcraft_ui::app::names::step(&label.value()), label.span().start().line);
-            rest.iter().for_each(|arg| self.expr(Role::Unsaid, arg));
-            return;
-        }
         let known = self.known.arguments(owner, name, args.len());
-        for (arg, known) in args.iter().zip(known) {
+        for (at, (arg, known)) in args.iter().zip(known).enumerate() {
+            if (at == 0 && UNDO.contains(&name)) || (at == 1 && name == "undo_label") {
+                self.step(known, arg);
+                continue;
+            }
             let role = match known {
                 _ if COMPARES.contains(&name) => Role::Never,
                 _ if TELLS.contains(&name) => Role::Message,
@@ -306,6 +305,46 @@ impl Reader<'_> {
                 known => known,
             };
             self.expr(role, arg);
+        }
+    }
+
+    /// The name of an undo step, which the history shows in the words of the window: every literal `expr` can come to,
+    /// through `if`, `match` and blocks. What is not a literal is read in `role`.
+    fn step(&mut self, role: Role, expr: &Expr) {
+        match expr {
+            Expr::Lit(lit) => {
+                if let Lit::Str(label) = &lit.lit {
+                    self.name(&glyphcraft_ui::app::names::step(&label.value()), label.span().start().line);
+                }
+            }
+            Expr::Paren(e) => self.step(role, &e.expr),
+            Expr::Group(e) => self.step(role, &e.expr),
+            Expr::Reference(e) => self.step(role, &e.expr),
+            Expr::Block(e) => self.step_of(role, &e.block),
+            Expr::If(e) => {
+                self.expr(Role::Unsaid, &e.cond);
+                self.step_of(role, &e.then_branch);
+                if let Some((_, other)) = &e.else_branch {
+                    self.step(role, other);
+                }
+            }
+            Expr::Match(e) => {
+                self.expr(Role::Unsaid, &e.expr);
+                for arm in &e.arms {
+                    if let Some((_, guard)) = &arm.guard {
+                        self.expr(Role::Unsaid, guard);
+                    }
+                    self.step(role, &arm.body);
+                }
+            }
+            other => self.expr(role, other),
+        }
+    }
+
+    fn step_of(&mut self, role: Role, block: &Block) {
+        match block.stmts.as_slice() {
+            [Stmt::Expr(last, None)] => self.step(role, last),
+            _ => self.in_role(role, |r| r.visit_block(block)),
         }
     }
 
@@ -914,6 +953,9 @@ mod tests {
             pub fn f(p: &Params, n: usize) -> Result<(), String> {
                 button(ui, "Add Node", "add a node");
                 s.edit("Font Audit", |f| f.change().map_err(|e| p.bad(format!("`{}`: cannot change: {e}", f.name))));
+                s.edit(if on { "Show Row" } else { "Hide Row" }, |f| f.change());
+                s.edit(match side { Side::A => "Left Row", Side::B => { "Right Row" } }, |f| f.change());
+                s.edit(&undo_label(&p, "Bend Row"), |f| f.change());
                 stop("missing");
                 log::warn!("the log is not shown");
                 if text.contains("this is a test") || text == "this is a test" {}
@@ -944,6 +986,11 @@ mod tests {
             (Kind::Name, plain("Add Node")),
             (Kind::Name, plain("Checks")),
             (Kind::Message, message("`{name}`: cannot change: {e}")),
+            (Kind::Name, plain("Show Row")),
+            (Kind::Name, plain("Hide Row")),
+            (Kind::Name, plain("Left Row")),
+            (Kind::Name, plain("Right Row")),
+            (Kind::Name, plain("Bend Row")),
             (Kind::Message, message("missing")),
             (Kind::Message, message("nothing was read")),
             (Kind::Message, message("nothing was read twice")),

@@ -433,6 +433,7 @@ mod tests {
                 "run_command",
                 "inspect_document",
                 "list_events",
+                "agent_folders",
                 "run_queries",
                 "open_font",
                 "draw_path",

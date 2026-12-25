@@ -16,7 +16,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use glyphcraft_fontinfo::made_names::follow_style_names;
+use glyphcraft_fontinfo::made_names::{FontNames, follow_style_names};
 use glyphcraft_fontinfo::{MAX_FIELD_BYTES, MAX_INSTANCES, WEIGHT_CLASS_RANGE, WIDTH_CLASS_RANGE, target, value, warnings as warn};
 use glyphcraft_model::axes::{design_value, mapping};
 use glyphcraft_model::{Axes, Font, Instance, PerAxis, PropertyValue, StyleClass};
@@ -52,7 +52,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{instance: id|name|index} one instance or variable font setting: the fields of font.instance.list plus visible, properties ({key: text, or {language: text} when localized}) and customParameters ([{name, value, enabled}]) → {instance: {…}}",
             has_doc,
             get
-        ),
+        ).own_text(const { &["properties"] }),
         cmd!(
             "font.instance.set",
             "Edit Instance",
@@ -76,7 +76,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Duplicate Instance",
             [],
             None,
-            "{instances: [id|name|index], to?: integer} copy the named instances or variable font settings as one undo step: each copy goes right after its original, or, with to, the copies go together at position to (from 0) of the list as it was. A copy keeps its original's settings, has no id of its own and is named after it with ` copy` (then ` copy 2`…); an instance with a Link Style or a stated style-linked family gives a copy without them, linked to no other; a stated name that an export would build itself (full name, PostScript name, style-linked family) becomes the one it builds for the copy, every other stays and is listed in the warnings, which also say when the copy shares a PostScript name or file name with its original → {instances: [index of each copy], names: [string], warnings: [string]}",
+            "{instances: [id|name|index], to?: integer} copy the named instances or variable font settings as one undo step: each copy goes right after its original, or, with to, the copies go together at position to (from 0) of the list as it was. A copy keeps its original's settings, has no id of its own and is named after it with ` copy` (then ` copy 2`…); an instance with a Link Style or a stated style-linked family gives a copy without them, linked to no other; a stated name that an export would build itself (full name, PostScript name, style-linked family) becomes the one it builds for the copy; another full name, PostScript name, unique identifier or file name gets the ending of the copy's name (`Chosen-Bold`, `Chosen-Boldcopy`); another family or style name stays, and the warnings list the style names among them; they also say when exports of an instance and its copy have the same PostScript name or file name, as one from the master or the font gives them → {instances: [index of each copy], names: [string], warnings: [string]}",
             has_doc,
             duplicate
         ),
@@ -621,8 +621,8 @@ fn duplicate(s: &mut Session, v: &Value) -> Result<Value> {
             let mut copy = font.instances.get(k).cloned().ok_or_else(|| p.bad(format!("there is no instance #{k}")))?;
             // An id names one entry.
             copy.id = None;
-            let name = copy_name(target::instance_name(&copy), &mut taken, &mut numbers);
-            set_copy_name(&mut copy, name);
+            let name = copy_name(target::instance_name(&copy), MAX_FIELD_BYTES, &mut taken, &mut numbers);
+            glyphcraft_io_glyphs::name_copy(&mut copy, &name);
             unlink_copy(&mut copy);
             warnings.extend(warn::style_name(font, &copy));
             copies.push((k, copy));
@@ -656,32 +656,44 @@ fn duplicate(s: &mut Session, v: &Value) -> Result<Value> {
             }
         }
         font.instances = std::sync::Arc::new(list);
-        follow_style_names(&before, font);
-        own_families(&before, font, &indexes);
-        let stay = super::made_names::follow(&before, font);
-        let shares = |i: &usize| before.instances.get(*i).zip(font.instances.get(*i)).is_some_and(|(original, copy)| shares_file(original, copy));
-        let shared = indexes.iter().zip(&names).filter(|(i, _)| shares(i));
-        let shared =
-            shared.map(|(_, name)| format!("`{name}` keeps the PostScript name or file name of its original: change one before exporting both"));
+        let follow = |font: &mut Font| {
+            follow_style_names(&before, font);
+            own_families(&before, font, &indexes);
+            super::made_names::follow(&before, font)
+        };
+        let mut followed = font.clone();
+        let mut stay = follow(&mut followed);
+        let mut names_in_use = FontNames::of(&followed);
+        let mut parted = false;
+        for &i in &indexes {
+            let (Some(original), Some(read)) = (before.instances.get(i), followed.instances.get(i)) else { continue };
+            if let Some(copy) = std::sync::Arc::make_mut(&mut font.instances).get_mut(i) {
+                parted |= names_in_use.part(original, read, copy);
+            }
+        }
+        if parted {
+            // Read again: a name that is new now is not one that stayed.
+            stay = follow(font);
+        } else {
+            *font = followed;
+        }
+        let shared = indexes.iter().zip(&names).filter_map(|(&i, name)| {
+            let (original, copy) = before.instances.get(i).zip(font.instances.get(i))?;
+            let of = target::instance_name(original);
+            let both = is_static(copy) && super::made_names::share_a_name(font, original, copy);
+            both.then(|| format!("`{name}` and `{of}` have the same PostScript name or file name. Change one of them before you export both."))
+        });
         let warnings: Vec<String> = shared.chain(warnings).chain(stay).collect();
         Ok(json!({ "instances": indexes, "names": names, "warnings": warnings }))
     })
 }
 
-/// Whether `copy` states the PostScript name or the file name that `original` states.
-fn shares_file(original: &Instance, copy: &Instance) -> bool {
-    let param = |inst: &Instance, name: &str| inst.params.get(name).and_then(|v| v.as_str()).map(str::to_string);
-    let postscript = |inst: &Instance| param(inst, "postscriptFontName").or_else(|| inst.properties.value("postscriptFontName").map(str::to_string));
-    let same = |a: Option<String>, b: Option<String>| a.is_some() && a == b;
-    same(postscript(original), postscript(copy)) || same(param(original, "fileName"), param(copy, "fileName"))
-}
-
-/// The first of `name copy`, `name copy 2`… that no entry has; `numbers` holds where to go on for
-/// a name already copied.
-fn copy_name(name: &str, taken: &mut HashSet<String>, numbers: &mut HashMap<String, usize>) -> String {
+/// The first of `name copy`, `name copy 2`… that is not in `taken`, at most `limit` bytes long; `numbers` holds where to go on
+/// for a name already copied.
+pub(super) fn copy_name(name: &str, limit: usize, taken: &mut HashSet<String>, numbers: &mut HashMap<String, usize>) -> String {
     let name = if name.is_empty() { DEFAULT_STYLE_NAME } else { name };
-    // Room for the suffix within the field limit.
-    let mut end = name.len().min(MAX_FIELD_BYTES.saturating_sub(32));
+    // Room for the suffix within the limit.
+    let mut end = name.len().min(limit.saturating_sub(32));
     while !name.is_char_boundary(end) {
         end = end.saturating_sub(1);
     }
@@ -693,18 +705,6 @@ fn copy_name(name: &str, taken: &mut HashSet<String>, numbers: &mut HashMap<Stri
         if taken.insert(candidate.clone()) {
             return candidate;
         }
-    }
-}
-
-/// Names a copy where its original's name is read from: the `styleNames` property when it has
-/// one (its default language), and the name field when that is in use.
-fn set_copy_name(inst: &mut Instance, name: String) {
-    let listed = inst.properties.get("styleNames").is_some();
-    if listed {
-        inst.properties.set("styleNames", &name, true);
-    }
-    if !listed || !inst.name.is_empty() {
-        inst.name = name;
     }
 }
 

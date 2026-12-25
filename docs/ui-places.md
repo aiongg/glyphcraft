@@ -77,8 +77,11 @@ it; the editor (`panels/font_info/code_editor.rs`) only says how its typing ende
 - While a text is held, nothing works at a place of the shown text in the code of the font: no snippet, no Replace in this
   entry, no jump to an error and no mark.
 - Escape leaves the field, and the font gets the text.
-- `file.close` from the control channel asks nothing: it closes a document without unsaved changes together with what is
-  typed for it, and its reply does not mention the text. A request that saves writes the font without the text.
+- A request (the control channel, an agent) gives no text, since the person may be in the middle of a word. For it such a text
+  is unsaved work: `file.close` and `app.quit` are refused with the entry's name, or with `discard` throw the text away and list
+  it as `discardedTyped`. `file.save` and `file.saveAs` write the font without the text, leave it in its field and list it as
+  `stillTyped`. The window tells the engine what it holds (`Session::with_held_texts`), so this also holds for these commands as
+  steps of a batch or macro.
 
 ## Included feature files
 
@@ -117,8 +120,8 @@ one comes back to the window.
 | `weight_cluster` | glyphs that stand on each other, drawn at each stop of every axis instead of the letters |
 | `has_foot`, `foot` | the row at the bottom of the window; without them it is not there |
 | `key` | what a plain key does here. Name the key in the tooltip of the control that does the same, or in its row of a menu |
-| `read` | making ready what you keep for each font, before anybody asks for it: called whenever the window reads the font while the place shows. Another font may come before you show this one, so give nothing up here |
-| `line`, `lead` | for the place whose lines have places of their own on the axes, which is Edit: the line in use and where it stands, and what the strip, a command or the linked side asks of it (`edit/asked.rs`) |
+| `read` | making ready what you keep for each font, before anybody asks for it: called whenever the window reads the font while the place shows. Another font may come before you show this one, so give nothing up here. Edit gives the texts the state is to have of the font |
+| `lead`, `go_with_linked` | for the place whose lines have places of their own on the axes, which is Edit: what the strip or a command asks of it (`edit/asked.rs`), and that a letter of the linked side waits for it |
 | `carry` | taking along what you remember by its place on the axes, by a glyph's name or by its number in the font. Every place that was made is told of each change of the font once, in their order, with the font before and after (`FontChange`), also one that does not show. What has an id needs nothing; a row without one goes through `carry::row_in`, when `carry::moves_rows` says so |
 | `another_font` | forgetting what is picked, open or half typed in the font of before: another one came to the front. Every place that was made is told, also one that does not show, after its `settle` |
 | `open` | going to a thing of this place, from `cx.go("edit", json!({"tool": "space", "glyph": "n", "side": "left"}))` |
@@ -128,7 +131,8 @@ one comes back to the window.
 | `follow` | what was to follow a command you gave to `cx.run_then`, with what the command made |
 | `save`, `restore` | how this place looks: the page, the tool, sizes, folds. The arrangement of the window and every named workspace keep it |
 | `work`, `take_work` | the work this computer keeps, in named parts: typed texts, marks, recipes, paths. The window keeps it once |
-| `notes`, `noted` | what the place noted about a font by itself, such as the kerning pairs one checked, and what a font took |
+| `notes` | what the place noted about a font by itself, such as the kerning pairs one checked |
+| `see` | what the state of the window has of this side, for Edit, which keeps it to read |
 
 `features/` is an example of a place of its own, `edit/` and `glyphs/` of today's canvas and panels in the frame.
 
@@ -165,7 +169,8 @@ one comes back to the window.
   side, and two linked screens share one. While a value is dragged, call `cx.drag_to(stand)` in every pass instead: a line has
   the place once the drag ends. `cx.visit()` is a number for the going there: what is chosen for as long as one stays keeps it,
   since somebody who goes elsewhere and back gets another one. Whatever changes what shows where goes through
-  `Places::hand_over`, so that no side jumps. `cx.go_at(place, stand, at)` opens another place at a stand and moves no line.
+  `Places::hand_over`, so that no side jumps. Place and letter of each side stand in
+  `app.view.state`, for each open font, and change through `app.act(&Action)` alone (`app/window_state.rs`). `cx.go_at(place, stand, at)` opens another place at a stand and moves no line.
 - **One row of weights.** The strip at the bottom (`frame/weights_row.rs`, its
   axes in `frame/scales.rs`) shows every axis the font has drawings along in the same way: a head with name, number and
   reset, the held letter at every stop, a track. As many axes as fit stand open, the rest with head and track only; a press
@@ -220,7 +225,8 @@ one comes back to the window.
     pick is a `used::Thing`: everything that names what the pressed row stands for (the id of a master or a layer, a color
     with its palette; for several rows all of them). Say it with `used::picks(ui.ctx(), thing)` for a press on a row, once or
     twice, and with `cx.picks_in` for a key that goes along the rows.
-  - The pick is gone after the next press anywhere but on the menu bar and its menus, typing, any change of the font (a
+  - The pick is gone after the next press anywhere but on the menu bar and its menus (one that only closes a menu
+    counts), typing, any change of the font (a
     command, Undo, an agent), another glyph or weight, and the deletion itself. Where the press itself leads to another glyph after some passes, as a pair does, say
     `used::goes` until it is there. Don't pick for a row that is let go, for what is always selected or for what only shows
     the selection of the canvas.
@@ -255,7 +261,7 @@ one comes back to the window.
   The window puts the notes of every place into every open font (`frame/notes.rs`) before a command that can write a font
   (a save, a close, a UFO, a batch with one of these, any macro), and when a side, an arrangement or the window goes. So
   `notes` is asked for fonts that show nowhere now, and again for the same notes. Two places may note under one name: the
-  value given takes the place of the one in the font, so join them, and learn from `noted` what another place wrote.
+  value given takes the place of the one in the font, so join them.
 - **How the place looks** (page, tool, sizes, folds, switches): `save` and `restore`, on this computer. It is part of the
   arrangement, so a named workspace has it too: nothing in it may be of a font or typed by the person. The state of one
   place has at most 8 KB.
@@ -366,7 +372,8 @@ the ranking by speakers are the owner's decision; keep them.
   there on. In such a name figures and `.` count as signs. Enter opens the first letter found of those
   that show; Escape empties the field and gives the keyboard back to the letters.
 - **A letter the font lacks** is added by Enter, over the letters and in the search field. While Enter does it where the
-  keyboard is, a button under the letters names what is added and does the same (`Glyphs::says_adds`). What a person may
+  keyboard is, a button under the letters names what is added and does the same (`Glyphs::says_adds`), unless Properties
+  shows with its own button for it. What a person may
   not have wanted is told with `PlaceCx::say_undo`: its button takes that step back while it is the last one. What a
   place says in `Place::answer` stands in the place of the notice of the command, unless the command failed.
 - **Enter and Space on the paper count as a click** for egui: ask `canvas.clicked_by(PointerButton::Primary)` for a press.

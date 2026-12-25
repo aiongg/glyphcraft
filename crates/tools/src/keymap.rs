@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 use crate::event::{Key, KeyEvent};
 use crate::free_parts::Freed;
 use crate::output::{Action, Invocation};
-use crate::select::{MoveMode, move_params};
+use crate::select::{By, MoveMode, move_params};
 use crate::tool::Context;
 
 /// One key binding, for `tool.list`, the keyboard-shortcut docs and tests.
@@ -45,6 +45,12 @@ pub const KEYMAP: &[KeyBinding] = &[
         when: "editView",
         command: "selection.move",
         note: "the font's increments: plain, Shift, Cmd; Alt moves only the selected points, Ctrl+Alt nudges; a component that automatic alignment sets beside others is taken out of it first, in the same step",
+    },
+    KeyBinding {
+        keys: "Up, Down",
+        when: "editView",
+        command: "selection.move",
+        note: "with Move Along Slant on, in a master with an italic angle: along that angle, with the same modifiers",
     },
     KeyBinding {
         keys: "Left, Right, Up, Down",
@@ -175,7 +181,8 @@ pub fn edit_view_key(cx: &Context<'_>, ev: &KeyEvent, every: bool) -> Option<Act
             };
             let freed = if step == 0.0 { None } else { Freed::of(scene, sel, every) };
             let moves = freed.as_ref().map_or(sel, |freed| &freed.moves);
-            let moved = Invocation::new("selection.move", move_params(scene, moves, dx, dy, mode, false));
+            let along = cx.settings.along_slant && dy != 0.0 && scene.slant != 0.0;
+            let moved = Invocation::new("selection.move", move_params(scene, moves, By { dx, dy, along }, mode, false));
             let invocation = match &freed {
                 Some(freed) => freed.before(moved),
                 None => moved,

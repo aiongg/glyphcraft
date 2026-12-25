@@ -28,7 +28,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{font?: path, face?: number|name, document?: bool, master?: id|name, instance?: name, table: tag, expanded?: [string], search?: string, from?: number, count?: number, glyphNames?: bool} the rows a table tree shows: the table's fields, and below each expanded record (a path as tables.show writes it, cmap.encodingRecords[0]) its children; with search only the records whose name or value contains the text, ignoring case, and the records above them, which open by themselves. document true reads the active document compiled in memory (its default master, or master or instance) instead of a font file. from and count (default 0 and 1000, at most 10000) pick a window of the visible rows; a path that names no record is skipped; nothing is written → {table, length, decoded, error?, rows: [{path, depth, name, type, value, hasChildren, open, hit, offset?}], total, capped}",
             always,
             tables_tree
-        ).files(const { &[FileParam::read("font")] }),
+        ).own_text(const { &["value"] }).files(const { &[FileParam::read("font")] }),
         cmd!(
             query "tables.byteRange",
             "Table Record Bytes",

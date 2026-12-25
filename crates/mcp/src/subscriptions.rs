@@ -72,7 +72,7 @@ impl Server {
 
     /// Announces the subscribed resources that changed since they were read last.
     pub(crate) fn poll_updates(&mut self) {
-        if self.client.subscriptions.is_empty() {
+        if self.client.subscriptions.is_empty() || !self.backend.at_hand() {
             return;
         }
         let roots = self.roots.clone();

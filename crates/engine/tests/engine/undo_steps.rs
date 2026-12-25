@@ -589,6 +589,8 @@ fn a_change_says_whether_one_edit_made_it() {
         ("file.revertToSaved", json!({}), false),
     ] {
         let mut s = Session::with_document();
+        // Two steps, so that the last undo does not end at the saved font: after Revert to Saved that would be no change.
+        run(&mut s, "anchor.add", json!({"glyph": "d", "x": 0, "y": 0}));
         run(&mut s, "anchor.add", json!({"glyph": "c", "x": 0, "y": 0}));
         s.report_font_changes();
         run(&mut s, command, params);

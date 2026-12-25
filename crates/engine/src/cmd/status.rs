@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use glyphcraft_model::plist::{Array, Dict, Num, Number, Str, Value as PValue};
-use glyphcraft_model::{Font, MAX_NAME_LEN, fc_keys};
+use glyphcraft_model::{Font, Glyph, MAX_NAME_LEN, fc_keys};
 use serde_json::{Map, Value, json};
 
 use super::*;
@@ -75,6 +75,16 @@ impl StatusDef {
         };
         Some(Self { code, name: name.to_string(), color, is_default })
     }
+}
+
+/// The status `glyph` is in among `defs`, the font's [`definitions`]: that of its stored code, else the default one.
+/// `None` for a stored code that `defs` lacks, and without a default for a glyph that stores none.
+pub fn status_of<'d>(defs: &'d [StatusDef], glyph: &Glyph) -> Option<&'d StatusDef> {
+    let code = match glyph.info.user_data.get(fc_keys::GLYPH_STATUS).and_then(whole) {
+        Some(code) => code,
+        None => defs.iter().find(|d| d.is_default)?.code,
+    };
+    defs.iter().find(|d| d.code == code)
 }
 
 /// A whole number from a plist value: an integer, an integral float or digits as text.
