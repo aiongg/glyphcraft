@@ -605,7 +605,7 @@ impl Panels<'_> {
         let here = Part { slot: self.places.first.id, place: self.places.first.place, name: panel.id() };
         // A panel beside its icon that was closed fades out for some passes more. No key is for it any more.
         let fades = self.app.view.workspace.layout().opens_in_flyout(panel) && self.places.dock.flyout != Some(*panel);
-        let here = Some(here).filter(|_| !fades);
+        let here = (!fades).then_some(here);
         let Some(def) = panels::def(panel.id()) else {
             in_use(ui, with_tabs, here, |ui| dock::show_panel(ui, self.app, *panel));
             return;
