@@ -406,7 +406,7 @@ fn location(ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Font, at: &At, name: &str,
 /// The heights and the slant, and after them those of some glyphs.
 fn heights(ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Font, at: &At, words: &MasterWords) {
     let lacks = KINDS.iter().filter(|kind| !font.metrics.iter().any(|def| def.is_plain(kind)));
-    let mut rows: Vec<MenuRow> = lacks.map(|kind| MenuRow::new(*kind, kind_name(*kind, words))).collect();
+    let mut rows: Vec<MenuRow> = lacks.map(|kind| MenuRow::new(kind, kind_name(kind, words))).collect();
     if !rows.is_empty() {
         rows.push(MenuRow::Line);
     }

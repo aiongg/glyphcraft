@@ -46,6 +46,7 @@ pub const MODULES: &[Module] = &[
     crate::dialogs::tt::SHELL,
     super::selection::MODULE,
     super::masters::MODULE,
+    super::every_master::MODULE,
     super::command_surfaces::MODULE,
     super::macro_editor::MODULE,
     crate::dialogs::export::MODULE,
@@ -97,6 +98,7 @@ pub const MODULES: &[Module] = &[
     crate::dialogs::axis_mappings::MODULE,
     crate::dialogs::cross_axis::MODULE,
     crate::dialogs::print::MODULE,
+    crate::dialogs::import_outlines::MODULE,
     super::encoding::MODULE,
     super::getters::MODULE,
 ];
@@ -105,6 +107,7 @@ pub const MODULES: &[Module] = &[
 /// when it lies outside the automation roots. A command that only hands its path on needs no line: the engine command that
 /// takes it is checked.
 const FILES: &[(&str, &[FileParam])] = &[
+    ("dialog.importOutlines", &[FileParam::read("files")]),
     ("file.showInFinder", &[FileParam::read("path")]),
     ("places.go", &[FileParam::write("folder"), FileParam::read("path")]),
     ("tableViewer.openFont", &[FileParam::read("path")]),

@@ -1,15 +1,14 @@
-//! The incompatibility indicators: the bar over each glyph of the edit view's text and the corner of each Font View
-//! cell whose layers cannot interpolate, with the reason the engine gives (`compatibility.editViewRedBar`,
-//! `fontView.cell.badgeIncompatible`).
+//! The incompatibility indicators: the corner of each Font View cell whose layers cannot interpolate, with the reason the
+//! engine gives (`fontView.cell.badgeIncompatible`), and that reason in the status line for the edited glyph. On the canvas
+//! the row over the axes says what is missing (`places::edit::missing`).
 //!
 //! The answers are the engine's (`SessionInterpExt`), kept there until a glyph changes. Working them out for a large
 //! font takes longer than a frame, so one projection does at most [`WORK_PER_PASS`] of it: [`scan`] runs before the
-//! models are projected and checks the cells in view first, then the rest of the font; [`project`] checks the glyphs of
-//! the edit view's text. While answers are missing the next frame is asked for, a cell without one shows no corner, and
+//! models are projected and checks the cells in view first, then the rest of the font; [`project`] checks the edited
+//! glyph. While answers are missing the next frame is asked for, a cell without one shows no corner, and
 //! the sidebar's counts and the filters take the answers there are; they are projected once more when the last one is
 //! in. Nothing is drawn while Enforce Compatibility Check is present and off.
 
-use std::collections::HashSet;
 use std::sync::Arc;
 
 use craft::ui::contract::{PlainData, Tracked};
@@ -20,7 +19,6 @@ use glyphcraft_engine::prelude::*;
 use super::ProjectCx;
 use super::compatibility::CompatibilityModel;
 use super::font_view::{FontViewModel, GlyphRow};
-use super::text::{MAX_DRAWN_GLYPHS, TextModel};
 use crate::app::GlyphCraftApp;
 use crate::shell::dock::PanelId;
 
@@ -41,19 +39,6 @@ pub enum CellCompat {
     Differs(Arc<str>),
 }
 
-/// The bar over one glyph of the text, in the edited glyph's font units.
-#[derive(PlainData, Clone, Debug, Default, PartialEq)]
-pub struct Bar {
-    pub glyph: String,
-    /// The text item; `None` for an edited glyph the text does not hold.
-    pub item: Option<usize>,
-    /// The glyph's advance and its ascender.
-    pub x0: f64,
-    pub x1: f64,
-    pub y: f64,
-    pub reason: String,
-}
-
 /// Where the checks stand.
 #[derive(Default)]
 pub struct Scan {
@@ -63,8 +48,8 @@ pub struct Scan {
     waiting: bool,
     /// The last [`scan`] worked something out.
     moved: bool,
-    /// Glyphs of the text wait for their answer.
-    text_waiting: bool,
+    /// The edited glyph waits for its answer.
+    edited_waiting: bool,
 }
 
 impl Scan {
@@ -76,7 +61,7 @@ impl Scan {
 
     /// Answers are still missing: another pass is wanted.
     pub fn waiting(&self) -> bool {
-        self.waiting || self.text_waiting || self.moved
+        self.waiting || self.edited_waiting || self.moved
     }
 }
 
@@ -122,7 +107,6 @@ pub fn project(
     scan: &mut Scan,
     font_view: &mut Tracked<FontViewModel>,
     compatibility: &mut Tracked<CompatibilityModel>,
-    text: &TextModel,
     projected: bool,
     cx: &mut ProjectCx<'_>,
 ) {
@@ -136,12 +120,11 @@ pub fn project(
             });
         }
     }
-    if !projected && !scan.text_waiting && !scan.moved {
+    if !projected && !scan.edited_waiting && !scan.moved {
         return;
     }
-    let mut bars = Vec::new();
     let mut line = String::new();
-    scan.text_waiting = false;
+    scan.edited_waiting = false;
     if cx.view.tabs.font_view_shows() {
         // The one selected glyph's reason.
         if let [row] = font_view.selected.as_slice()
@@ -149,80 +132,22 @@ pub fn project(
         {
             line = told(name, reason);
         }
-    } else if let Some((found, waiting)) = text_bars(text, cx) {
-        scan.text_waiting = waiting;
-        if let Some(bar) = found.first().filter(|b| Some(b.glyph.as_str()) == super::glyph::shown_glyph(cx).as_deref()) {
-            line = told(&bar.glyph, &bar.reason);
+    } else if let Some(name) = super::glyph::shown_glyph(cx).filter(|_| cx.session.compat_indicators()) {
+        scan.edited_waiting = cx.session.check_some_compat(std::slice::from_ref(&name), false, WORK_PER_PASS);
+        if cx.session.known_compat(&name).is_some()
+            && let Some(reason) = cx.session.compat_reason(&name)
+        {
+            line = told(&name, &reason);
         }
-        bars = found;
     }
-    if compatibility.bars != bars || compatibility.reason != line {
-        compatibility.edit(|m| {
-            m.bars = bars;
-            m.reason = line;
-        });
+    if compatibility.reason != line {
+        compatibility.edit(|m| m.reason = line);
     }
 }
 
 /// The status line's text.
 fn told(glyph: &str, reason: &str) -> String {
     format!("{glyph} cannot interpolate: {reason}")
-}
-
-/// The bars of the edit view, the edited glyph's first, and whether glyphs of the text still wait for their answer.
-fn text_bars(text: &TextModel, cx: &mut ProjectCx<'_>) -> Option<(Vec<Bar>, bool)> {
-    let edited = super::glyph::shown_glyph(cx)?;
-    if !cx.session.compat_indicators() {
-        return None;
-    }
-    let mut names = vec![edited.clone()];
-    if let Some(layout) = text.layout.as_ref().filter(|_| text.shown) {
-        let mut seen: HashSet<&str> = HashSet::from([edited.as_str()]);
-        let others = layout.placed.iter().take(MAX_DRAWN_GLYPHS).filter_map(|p| p.glyph.as_deref());
-        names.extend(others.filter(|n| seen.insert(*n)).map(str::to_string));
-    }
-    let waiting = cx.session.check_some_compat(&names, false, WORK_PER_PASS);
-    let mut reasons = std::collections::HashMap::new();
-    for name in names {
-        if cx.session.known_compat(&name).is_some()
-            && let Some(reason) = cx.session.compat_reason(&name)
-        {
-            reasons.insert(name, reason);
-        }
-    }
-    if reasons.is_empty() {
-        return Some((Vec::new(), waiting));
-    }
-    let font = cx.session.font().ok()?;
-    let glyph = font.glyph(&edited)?;
-    let mut out = Vec::new();
-    let mut push = |name: &str, item: Option<usize>, at: [f64; 2], width: f64, ascender: f64| {
-        let Some(reason) = reasons.get(name) else { return };
-        let width = if width.is_finite() { width.max(0.0) } else { 0.0 };
-        let bar = Bar { glyph: name.to_string(), item, x0: at[0], x1: at[0] + width, y: at[1] + ascender, reason: reason.to_string() };
-        if [bar.x0, bar.x1, bar.y].iter().all(|v| v.is_finite()) {
-            out.push(bar);
-        }
-    };
-    let shown = crate::shell::masters::shown_layer(font, &cx.view.layers, glyph);
-    let ascender = match (&text.layout, shown.and_then(|l| crate::shell::masters::layer_master(font, &cx.view.layers, l))) {
-        (_, Some(master)) => super::canvas::vertical_span(font, master).1,
-        (Some(layout), None) => layout.ascender,
-        (None, None) => return Some((Vec::new(), waiting)),
-    };
-    push(&edited, text.edited.filter(|_| text.shown), [0.0, 0.0], shown.map_or(0.0, |l| l.width), ascender);
-    if let Some(layout) = text.layout.as_ref().filter(|_| text.shown) {
-        for (i, p) in layout.placed.iter().enumerate().take(MAX_DRAWN_GLYPHS) {
-            if Some(i) == text.edited {
-                continue;
-            }
-            let Some(name) = p.glyph.as_deref() else { continue };
-            let own = cx.view.text.text.layer_of(i, name);
-            let width = font.glyph(name).and_then(|g| super::text::item_layer(font, cx.view, g, own)).map_or(p.advance, |l| l.width);
-            push(name, Some(i), [p.x - text.origin[0], p.y - text.origin[1]], width, layout.ascender);
-        }
-    }
-    Some((out, waiting))
 }
 
 #[cfg(test)]
@@ -234,12 +159,10 @@ mod tests {
     use craft::ui::runtime::commands::CommandRef;
     use glyphcraft_engine::Session;
     use glyphcraft_engine::model::{Glyph, Layer, Path, Shape};
-    use glyphcraft_tools::{Modifiers, PointerEvent, PointerKind};
     use serde_json::{Value, json};
 
     use super::CellCompat;
     use crate::app::{APP, GlyphCraftApp, Msg, ViewMsg};
-    use crate::canvas::tools::ToolInput;
 
     /// Masters Light (30) and Bold (120) and an instance between them; `n` has a second path on Bold, `o` matches, and
     /// `extra` more glyphs like `o`.
@@ -317,32 +240,18 @@ mod tests {
     }
 
     #[test]
-    fn a_broken_master_shows_the_bar_and_the_reason_until_it_is_mended_or_hidden() {
+    fn the_status_line_names_the_reason_of_the_edited_glyph_until_it_is_mended_or_hidden() {
         let mut app = app(0);
-        shell(&mut app, "editView.setText", json!({"glyphs": ["o", "n", "o", "n"]}));
+        shell(&mut app, "editView.setText", json!({"glyphs": ["o", "n"]}));
         shell(&mut app, "editView.setCursor", json!({"index": 0}));
         settle(&mut app);
-        let bars = app.models.compatibility.bars.clone();
-        assert_eq!(bars.iter().map(|b| (b.glyph.as_str(), b.item)).collect::<Vec<_>>(), [("n", Some(1)), ("n", Some(3))]);
-        assert_eq!((bars[0].x0, bars[0].x1), (500.0, 1_000.0), "over the glyph's advance");
-        let reason = bars[0].reason.clone();
-        assert!(reason.ends_with("differ: 1 shapes against 2"), "{reason}");
-        let masters = app.session.font().unwrap().masters.clone();
-        assert!(reason.starts_with(&format!("{} and {}", masters[0].name, masters[1].name)), "the layers' names: {reason}");
         assert_eq!(app.models.compatibility.reason, "", "the edited glyph interpolates");
-
-        // A click on the second bar edits that glyph and shows Master Compatibility.
-        app.view.canvas.rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1_280.0, 800.0));
-        let camera = crate::canvas::tools::apply::camera(&app);
-        let rect = crate::canvas::compatibility::bar_rect(&camera, &bars[0], &app.models.canvas_tokens.compat).unwrap();
-        let pos = camera.to_font(rect.center());
-        for kind in [PointerKind::Down, PointerKind::Up] {
-            app.sent.push(Msg::Tool(ToolInput::Pointer(PointerEvent { kind, pos, mods: Modifiers::NONE })));
-        }
+        shell(&mut app, "editView.setCursor", json!({"index": 1}));
         settle(&mut app);
-        assert!(app.view.display.master_compatibility, "{}", app.status);
-        assert_eq!(app.view.text.edited_index(), Some(1));
-        assert_eq!(app.models.compatibility.reason, format!("n cannot interpolate: {reason}"));
+        let masters = app.session.font().unwrap().masters.clone();
+        let reason = app.models.compatibility.reason.clone();
+        assert!(reason.starts_with(&format!("n cannot interpolate: {} and {}", masters[0].name, masters[1].name)), "the layers' names: {reason}");
+        assert!(reason.ends_with("differ: 1 shapes against 2"), "{reason}");
 
         app.session
             .edit("mend", |font| {
@@ -351,12 +260,12 @@ mod tests {
             })
             .unwrap();
         settle(&mut app);
-        assert!(app.models.compatibility.bars.is_empty() && app.models.compatibility.reason.is_empty(), "mended");
+        assert_eq!(app.models.compatibility.reason, "", "mended");
         app.session.execute("edit.undo", &json!({})).unwrap();
         settle(&mut app);
-        assert_eq!(app.models.compatibility.bars.len(), 2, "undo brings the bars back");
+        assert_eq!(app.models.compatibility.reason, reason, "undo brings it back");
         parameter_off(&mut app);
-        assert!(app.models.compatibility.bars.is_empty(), "Enforce Compatibility Check off hides them");
+        assert_eq!(app.models.compatibility.reason, "", "Enforce Compatibility Check off hides it");
     }
 
     #[test]
@@ -368,7 +277,6 @@ mod tests {
         assert_eq!(cell(&app, "o"), CellCompat::Fine);
         shell(&mut app, "fontView.setSelection", json!({"glyphs": ["n"]}));
         assert!(app.models.compatibility.reason.starts_with("n cannot interpolate: "), "{}", app.models.compatibility.reason);
-        assert!(app.models.compatibility.bars.is_empty(), "no canvas shows");
         parameter_off(&mut app);
         assert_eq!(cell(&app, "n"), CellCompat::Fine);
 

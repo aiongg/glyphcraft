@@ -3,13 +3,14 @@
 //! selected font: a ticked row is accepted, activating a row shows its glyph's stored text.
 
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 
-use craft::behavior::{ColumnKey, ColumnWidth, Selection, keyed};
+use craft::behavior::{ColumnKey, ColumnWidth, GesturePhase, keyed};
 use craft::ui::choice::Segmented;
-use craft::ui::contract::{Bind, CollectionEvent, ColumnSpec, Entry, SelectMode, Show as _, ShowCollection as _};
+use craft::ui::contract::{Bind, CollectionEvent, ColumnSpec, Entry, Show as _, ShowCollection as _, ToggleColumn};
 use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
 use craft::ui::display::{Shade, Text};
-use craft::ui::list::ListRow;
+use craft::ui::list::{ListRow, ToggleCell, ToggleState};
 use craft::ui::patterns::form_dialogs::FormDialog;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
@@ -55,6 +56,7 @@ const OK: usize = 0;
 const REJECT: usize = 1;
 const FIRST_EXTRA: usize = 2;
 
+const USE: ColumnKey = ColumnKey::new("use");
 const SECTION: ColumnKey = ColumnKey::new("section");
 const ITEM: ColumnKey = ColumnKey::new("item");
 const OP: ColumnKey = ColumnKey::new("op");
@@ -72,7 +74,7 @@ pub struct ExternalDialog {
     /// The selected font's items with the heading of each, in list order.
     items: Vec<(String, Item)>,
     /// Ticked rows, as positions in `items`.
-    ticked: Selection<usize>,
+    ticked: BTreeSet<usize>,
     font: usize,
     /// `dialog.externalChanges` parameters to post.
     requests: Vec<Value>,
@@ -87,7 +89,7 @@ impl ExternalDialog {
             id: dialog_id("glyphcraft.externalChanges"),
             state: ExternalChanges::default(),
             items: Vec::new(),
-            ticked: Selection::default(),
+            ticked: BTreeSet::new(),
             font: 0,
             requests: Vec::new(),
             closing: false,
@@ -111,20 +113,18 @@ impl ExternalDialog {
                 Line::Item(item) => Some((heading.clone(), item.clone())),
             })
             .collect();
-        let ticked: Vec<usize> =
-            self.items.iter().enumerate().filter(|(_, (_, item))| !state.unticked.contains(&item.key)).map(|(at, _)| at).collect();
-        self.ticked = Selection::new(ticked, None, None);
+        self.ticked = self.items.iter().enumerate().filter(|(_, (_, item))| !state.unticked.contains(&item.key)).map(|(at, _)| at).collect();
         self.font = state.selected;
         self.state = state.clone();
     }
 
     /// The tick actions that turn `before` into the dialog's ticked rows.
-    fn ticks(&self, before: &Selection<usize>) -> Vec<Value> {
+    fn ticks(&self, before: &BTreeSet<usize>) -> Vec<Value> {
         let keys = |on: bool| -> Vec<String> {
             self.items
                 .iter()
                 .enumerate()
-                .filter(|(at, _)| self.ticked.items.contains(at) == on && before.items.contains(at) != on)
+                .filter(|(at, _)| self.ticked.contains(at) == on && before.contains(at) != on)
                 .map(|(_, (_, item))| item.key.clone())
                 .collect()
         };
@@ -199,23 +199,37 @@ impl ExternalDialog {
                 }
                 Text::new(words.hint.clone()).shade(Shade::Muted).show(ui);
                 let columns = vec![
+                    ColumnSpec::toggle(USE, words.accept_selected.clone(), ToggleColumn::sweepable()),
                     ColumnSpec::new(SECTION, words.section.clone(), ColumnWidth::Content),
                     ColumnSpec::new(ITEM, words.item.clone(), ColumnWidth::Content),
                 ];
                 let positions: Vec<usize> = (0..list.len()).collect();
                 let source = keyed(&positions, |at| *at).with_text(|at| Cow::Owned(list.get(*at).map_or_else(String::new, |(_, i)| i.label.clone())));
-                let out = Table::<usize>::new(words.items.clone(), columns)
-                    .max_rows(rows)
-                    .select(SelectMode::Multi)
-                    .selection(Bind::bound(&mut *ticked))
-                    .empty(words.none.clone())
-                    .show_items(ui, &source, &mut |at, icx| {
+                let out = Table::<usize>::new(words.items.clone(), columns).max_rows(rows).empty(words.none.clone()).show_items(
+                    ui,
+                    &source,
+                    &mut |at, icx| {
                         let Some((section, item)) = list.get(*at) else { return ListRow::new("") };
-                        ListRow::new(section.clone()).cells(icx.cells()).cell(ITEM, item.label.clone())
-                    });
+                        ListRow::new(section.clone())
+                            .cells(icx.cells())
+                            .state(icx.row.clone())
+                            .cell(ITEM, item.label.clone())
+                            .toggle(ToggleCell::check(USE, ToggleState::of(ticked.contains(at)), words.accept_selected.clone()))
+                    },
+                );
                 for event in &out.events {
-                    if let CollectionEvent::Activate(at) = event {
-                        activated = list.get(*at).and_then(|(_, item)| item.glyph.clone());
+                    match event {
+                        CollectionEvent::Activate(at) => activated = list.get(*at).and_then(|(_, item)| item.glyph.clone()),
+                        CollectionEvent::Toggle(edit) if matches!(edit.phase(), Some(GesturePhase::Commit) | None) => {
+                            if let Some(cell) = edit.value().filter(|cell| cell.column == USE) {
+                                if cell.on {
+                                    ticked.insert(cell.key);
+                                } else {
+                                    ticked.remove(&cell.key);
+                                }
+                            }
+                        }
+                        _ => {}
                     }
                 }
                 if let Some((glyph, lines)) = &text {

@@ -186,6 +186,8 @@ pub struct PickerState {
     pub query: String,
     /// What stands over the picker in place of the title of its purpose.
     pub title: Option<String>,
+    /// The name of the master its pick is kept to ([`PickerState::keep_to`]).
+    pub only: Option<String>,
     /// The highlighted result.
     pub selected: Option<String>,
     pub results: Vec<Found>,
@@ -201,6 +203,15 @@ pub struct PickerState {
 }
 
 impl PickerState {
+    /// Has the pick change the master in use alone, `master` by its id and its name, or the layers it was opened for.
+    pub fn keep_to(&mut self, master: Option<(&str, &str)>) {
+        // `targets` is empty when there are several glyphs.
+        for targets in std::iter::once(&mut self.targets).filter(|t| !t.is_empty()).chain(&mut self.each) {
+            crate::shell::every_master::keep_params(targets, master.map(|(id, _)| id));
+        }
+        self.only = master.map(|(_, name)| name.to_string());
+    }
+
     /// The command a pick of the highlighted result runs.
     pub fn pick(&self) -> Result<Msg, String> {
         let name = self.selected.clone().ok_or("no result is highlighted")?;
@@ -302,7 +313,9 @@ fn targets(app: &GlyphCraftApp, p: &Value, purpose: Purpose) -> Result<Map<Strin
     let mut m = Map::new();
     m.insert("glyph".into(), json!(glyph));
     m.insert("layer".into(), json!(layer.id));
-    if !layer.is_master_layer() || p.as_object().is_some_and(crate::shell::every_weight::stays) {
+    // On an intermediate layer or an alternate it goes on to those that blend with it (`shell::every_master`).
+    let on_its_own = if app.places.is_some() { !layer.is_source_layer() } else { !layer.is_master_layer() };
+    if on_its_own || p.as_object().is_some_and(crate::shell::every_weight::stays) {
         m.insert("matchLayers".into(), Value::Bool(false));
     }
     // The selection belongs to the layer the canvas shows.
@@ -416,7 +429,7 @@ fn open(app: &GlyphCraftApp, p: &Value, purpose: Purpose) -> Result<PickerState,
     let names_glyph = ["glyph", "layer"].iter().any(|k| p.get(*k).is_some_and(|v| !v.is_null()));
     if adds && !names_glyph {
         let font = app.session.font().map_err(|e| e.to_string())?;
-        let groups = crate::app::targets::chosen_glyphs(font, &app.view);
+        let groups = crate::app::targets::once_each(app, purpose.command(), crate::app::targets::chosen_glyphs(font, &app.view));
         if app.font_view_shows() && groups.is_empty() {
             return Err(crate::app::select_glyph_first(purpose.command()));
         }
@@ -642,6 +655,10 @@ impl StackDialog for GlyphPicker {
             Purpose::AddBrush | Purpose::BrushGlyph => words.brush.clone(),
         };
         let title = self.shown.title.clone().map_or(own, Label::from);
+        let title = match &self.shown.only {
+            Some(master) => Label::from(format!("{} {}", title.as_str(), crate::shell::every_master::only_in(master))),
+            None => title,
+        };
         let GlyphPicker { shown, intent, open, pictures, .. } = self;
         let positions: Vec<usize> = (0..shown.results.len()).collect();
         let lead = shown.selected.as_ref().and_then(|s| shown.results.iter().position(|r| &r.name == s));

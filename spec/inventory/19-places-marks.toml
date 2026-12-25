@@ -5,7 +5,7 @@
 id = "places.marks.mark"
 area = "ui-chrome"
 milestone = "M5"
-summary = "A mark chosen at the left, under the anchor it sits at with the number of base glyphs that lack it, stands on every base glyph of the middle: capitals, small letters, other letters, and marks that carry it. A capital takes the mark's form for capitals where the font has one."
+summary = "A mark chosen at the left, under the anchor it sits at with the number of base glyphs that lack it, stands on every base glyph of the middle: capitals, small letters, other letters, and marks that carry it. A capital takes the mark's form for capitals where the font has one; the row's menu adds that form and says how many capitals took it. The name of a cell shows on hover, and a cell is high enough for the whole of its glyph and mark."
 ref = "docs/ui-places.md"
 status = "inferred"
 
@@ -76,3 +76,18 @@ summary = "Brings the generated ccmp feature up to date or adds it, after one wr
 ref = "docs/spec/12-feature-code.md"
 status = "inferred"
 own = true
+
+[[command]]
+id = "glyph.addFormForCapitals"
+label = "Add Form for Capitals"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyphs: [names]}"
+area = "components"
+milestone = "M6"
+summary = "Copies a mark to its form for capitals, NAME.case, with its anchors, and has every capital that is built with the mark refer to that form in every master and special layer, as one undo step. Nothing looks different until the form is drawn otherwise."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+notes = "Locked capitals keep the plain mark and are listed in `skipped`; backup layers stay as they are. A font that has the form already is refused: Create Composite builds its capitals anew."

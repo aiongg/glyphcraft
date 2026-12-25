@@ -27,8 +27,8 @@ use serde_json::{Map, Value, json};
 
 pub use self::added::{Takers, takers};
 pub(super) use self::added::{before as before_added, carry as carry_added};
+pub(super) use self::matching::{Differs, Plan, TOGETHER, differs, undo_label};
 pub use self::matching::{LayerMatch, layer_match};
-pub(super) use self::matching::{Plan, undo_label};
 use self::moving::Mode;
 pub(super) use self::ops::{close as close_open_path, coincide, join as join_open_paths, keep_tangents, reversed, segments_of_handles};
 use super::common::{grid, locked_entry, report_locked};
@@ -1268,7 +1268,7 @@ fn reverse_contours(s: &mut Session, v: &Value) -> Result<Value> {
         Ok((count, plans))
     })?;
     let mut out = json!({ "reversed": count });
-    if p.bool_or("matchLayers", false)? {
+    if p.get("matchLayers").is_some_and(|asked| *asked != Value::Bool(false)) {
         Plan::report(plans, &mut out);
     }
     report_locked(&mut out, locked);

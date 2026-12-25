@@ -10,10 +10,11 @@
 use craft::behavior::kurbo::Point as KPoint;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::Font;
+use glyphcraft_engine::cmd::corner_made;
+use glyphcraft_engine::model::{Font, Path};
 use glyphcraft_geom::Point;
 use glyphcraft_tools::{
-    Action, Context, Hit, Modifiers, Output, PointerEvent, PointerKind, Rulers, Selection, ToolSettings, Toolbox, View, ViewChange, guide_drag,
+    Action, Context, Hit, Item, Modifiers, Output, PointerEvent, PointerKind, Rulers, Selection, ToolSettings, Toolbox, View, ViewChange, guide_drag,
     hit_test_with_corners,
 };
 use serde_json::Value;
@@ -84,6 +85,35 @@ fn over(toolbox: &Toolbox, cx: &Context<'_>, pos: Point) -> Over {
         Hit::Node { .. } | Hit::Handle { .. } | Hit::Anchor { .. } | Hit::Component { .. } => Over::Thing { locked: found.locked || cx.scene.locked },
         _ => Over::Nothing,
     }
+}
+
+/// A segment of a path, by the nodes it begins and ends at.
+struct Segment {
+    path: Path,
+    shape: usize,
+    start: usize,
+    end: usize,
+}
+
+/// The segment a Select tool has at `pos` (font units).
+fn segment(toolbox: &Toolbox, cx: &Context<'_>, pos: Point) -> Option<Segment> {
+    if !matches!(toolbox.active_id(), "select" | glyphcraft_tools::all_layers::ID) {
+        return None;
+    }
+    let Hit::Segment { shape, node, start, .. } = hit_test_with_corners(cx.scene, &cx.view, pos, cx.settings.hit_tolerance)?.hit else { return None };
+    Some(Segment { path: cx.scene.path(shape)?.clone(), shape, start, end: node })
+}
+
+/// The first and the last node of the corner that was cut, when `segment` is a part of it: a double click on the arc of a
+/// round corner selects the corner, and not the whole path.
+fn cut_corner(app: &GlyphCraftApp, segment: &Segment) -> Option<Selection> {
+    let Segment { path, shape, start, end } = segment;
+    let corner = corner_made::corner_at(app.session.font().ok()?, path, *start)?;
+    let len = path.nodes.len();
+    // How far a node is from the first one of the corner, over the start of the path.
+    let from = |node: usize| (node + len).checked_sub(corner.start)?.checked_rem(len);
+    let (begins, ends, last) = (from(*start)?, from(*end)?, from(corner.end)?);
+    (begins < ends && ends <= last).then(|| Selection::from_items([Item::Point(*shape, corner.start), Item::Point(*shape, corner.end)]))
 }
 
 /// Runs `f` with the toolbox and the context of the edited glyph.
@@ -185,6 +215,13 @@ pub fn sync(app: &mut GlyphCraftApp) {
 /// Hands `input` to the toolbox and carries out its answer; the shortcut of a macro or a filter module runs that
 /// instead. Returns the errors, in order.
 pub fn input(app: &mut GlyphCraftApp, input: ToolInput) -> Vec<String> {
+    app.tools.by_tool = !matches!(input, ToolInput::Key(_));
+    let errors = carry_out(app, input);
+    app.tools.by_tool = false;
+    errors
+}
+
+fn carry_out(app: &mut GlyphCraftApp, input: ToolInput) -> Vec<String> {
     if let ToolInput::Key(ev) = &input
         && let Some(errors) = crate::app::shortcuts::canvas_key(app, ev)
     {
@@ -237,12 +274,21 @@ pub fn input(app: &mut GlyphCraftApp, input: ToolInput) -> Vec<String> {
                 return errors;
             }
             let looks = matches!(ev.kind, PointerKind::Move | PointerKind::Down);
+            let twice = ev.kind == PointerKind::DoubleClick;
             let done = with_tool(app, |toolbox, cx| {
+                let segment = if twice { segment(toolbox, cx, ev.pos) } else { None };
                 let out = toolbox.pointer(cx, &ev);
-                (out, looks.then(|| over(toolbox, cx, ev.pos)))
+                (out, looks.then(|| over(toolbox, cx, ev.pos)), segment)
             });
-            done.map(|(out, now)| {
+            done.map(|(mut out, now, segment)| {
                 app.tools.over = now.unwrap_or(app.tools.over);
+                if let Some(corner) = segment.and_then(|segment| cut_corner(app, &segment)) {
+                    for action in &mut out.actions {
+                        if let Action::Select { selection } = action {
+                            selection.clone_from(&corner);
+                        }
+                    }
+                }
                 out
             })
         }
@@ -292,7 +338,12 @@ pub fn key(app: &mut GlyphCraftApp, ev: glyphcraft_tools::KeyEvent) -> Option<Ve
 pub fn apply(app: &mut GlyphCraftApp, out: Output) -> Vec<String> {
     let out = crate::canvas::overlays::unless_locked(app, out);
     let mut errors = Vec::new();
-    for action in out.actions {
+    for mut action in out.actions {
+        if let Action::Run { invocation } | Action::Preview { invocation } = &mut action {
+            let mut command = CommandRef::with_params(std::mem::take(&mut invocation.id), invocation.params.take());
+            every_weight::on_this_layer(app, &mut command);
+            (invocation.id, invocation.params) = (command.id, command.params);
+        }
         let ran = match &action {
             Action::Run { invocation } => Some((invocation.id.clone(), invocation.params.clone())),
             _ => None,

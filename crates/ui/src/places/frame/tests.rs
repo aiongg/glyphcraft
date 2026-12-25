@@ -9,7 +9,7 @@ use craft::ui::testing::input::key_press;
 use egui::{Key, Modifiers, PointerButton, pos2};
 use serde_json::{Value, json};
 
-use crate::places::testing::{choose, drag, element, enter, go, key, masters, press, rect, said, started, steps, window};
+use crate::places::testing::{choose, drag, element, enter, go, hover, key, masters, press, rect, said, started, steps, window};
 use crate::places::{Place, PlaceCx};
 use crate::testing::TestApp;
 
@@ -138,6 +138,29 @@ fn a_refusal_goes_by_itself_and_a_lost_file_waits() {
     assert!(cross.bottom() <= row.top(), "{cross} over {row}");
     press(&mut t, "Close this message");
     assert_eq!(said(&mut t), Value::Null);
+}
+
+/// What is said of one font does not stand over another. A file that was not saved is said again when its font shows.
+#[test]
+fn what_is_said_of_a_font_stays_with_it() {
+    let mut t = started();
+    let first = t.app.session.doc().unwrap().id;
+    let about_the_first = |t: &mut TestApp| said(t).to_string().contains("nowhere");
+    for (command, params, waits) in
+        [("glyph.removeGlyph", json!({"glyphs": ["nowhere"]}), false), ("file.saveAs", json!({"path": "/nowhere/at/all.glyphs"}), true)]
+    {
+        t.app.sent.push(crate::app::Msg::run(command, params));
+        t.frames(2);
+        assert!(about_the_first(&mut t), "{command}");
+        t.app.sent.push(crate::app::Msg::run("file.new", json!({})));
+        t.frames(2);
+        assert_ne!(t.app.session.doc().unwrap().id, first);
+        assert!(!about_the_first(&mut t), "{command}: said over the new font");
+        t.app.session.execute("document.activate", &json!({"index": 0})).unwrap();
+        assert_eq!(t.app.session.doc().unwrap().id, first);
+        t.frames(2);
+        assert_eq!(about_the_first(&mut t), waits, "{command}: back in its font");
+    }
 }
 
 /// Saving a large font holds the window still, so the words stand before it starts. What was done after it waits its
@@ -469,15 +492,38 @@ fn answers(t: &mut TestApp, text: &str) -> Vec<String> {
     all["elements"].as_array().unwrap().iter().filter_map(|e| e["label"].as_str().map(str::to_string)).collect()
 }
 
-/// The spacing commands stand with the tool their keys work in; a kerning command, whose key works in none, shows no key.
+/// The spacing and the kerning commands stand with the tool their keys work in, Spacing and Text. A kerning command whose key
+/// is no arrow works in none and shows no key.
 #[test]
 fn search_shows_only_keys_that_work() {
     let mut t = started();
     let shown = |t: &TestApp, text: &str| t.frames.texts().iter().any(|run| run.text == text);
     let key_of = |shortcut: &str| glyphcraft_engine::shortcuts::display(shortcut, glyphcraft_engine::shortcuts::Platform::here());
-    for (name, shortcut, works) in [("Increase Left Sidebearing", "Ctrl+Left", true), ("Increase Kerning on Left Side", "Ctrl+Alt+Left", false)] {
+    t.ok("engine.execute", json!({"command": "settings.setShortcut", "params": {"command": "kerning.decreaseLeft", "shortcut": "Cmd+Alt+Shift+E"}}));
+    t.frames(2);
+    for (name, shortcut, works) in [
+        ("Increase Left Sidebearing", "Ctrl+Left", true),
+        ("Increase Kerning on Left Side", "Ctrl+Alt+Left", true),
+        ("Decrease Kerning on Left Side", "Cmd+Alt+Shift+E", false),
+    ] {
         assert!(answers(&mut t, name).iter().any(|n| n == name), "{name}");
         assert_eq!(shown(&t, &key_of(shortcut)), works, "{name}");
+        key(&mut t, "Escape", json!({}));
+        t.frames(3);
+    }
+}
+
+/// The arrow of a kerning key does not tell whether the pair gets wider or closer. The tooltip does.
+#[test]
+fn the_tooltip_of_a_kerning_command_says_wider_or_closer() {
+    let mut t = started();
+    for (name, says) in [("Increase Kerning on Left Side", "Text: wider"), ("Decrease Kerning on Left Side", "Text: closer")] {
+        answers(&mut t, name);
+        let row = rect(&mut t, name).center();
+        hover(&mut t, row);
+        t.frames.advance(2.0);
+        t.frames(3);
+        assert!(t.frames.texts().iter().any(|run| run.text == says), "{says}");
         key(&mut t, "Escape", json!({}));
         t.frames(3);
     }
@@ -551,6 +597,17 @@ fn search_finds_everything_by_the_words_people_use() {
         key(&mut t, "Escape", json!({}));
         t.frames(3);
     }
+}
+
+/// A command for all masters is found once by its name, and once more for the master in use.
+#[test]
+fn search_names_the_master_a_command_is_kept_to() {
+    let mut t = started();
+    crate::places::testing::go(&mut t, json!({"place": "edit", "glyph": "n"}));
+    let names = answers(&mut t, "decompose glyph");
+    assert!(names[0].starts_with("Decompose Glyph") && !names[0].contains("Only"), "{names:?}");
+    assert_eq!(names.iter().filter(|name| name.starts_with("Decompose Glyph in ") && name.contains(" Only")).count(), 1, "{names:?}");
+    assert!(names.iter().all(|name| !name.contains("All Masters")), "{names:?}");
 }
 
 /// Words of other font editors that mean one thing here lead to it first, and a command is found by plain words too.

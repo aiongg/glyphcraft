@@ -294,6 +294,7 @@ id = "glyph.duplicateGlyph"
 label = "Duplicate Glyph"
 menu = ["Glyph"]
 shortcut = "Cmd+D"
+when = "fontView"
 kind = "engine"
 params = "{glyphs: [names], suffix?: string} → {glyphs: [copies], copies: [{glyph, copy}]}"
 area = "font-view"
@@ -3901,6 +3902,15 @@ guesses = [
 observe = [
   "Place an image on the second master's layer only and filter Has Background Image with the first master shown: note whether the glyph is listed.",
 ]
+
+[[behavior]]
+id = "smartFilter.rule.hasKerningPairs"
+area = "spacing-kerning"
+milestone = "M5"
+summary = "Rule Has Kerning Pairs is true when the glyph, or a kerning group it is in, is a side of a horizontal kerning pair in some master."
+ref = "Font View › Filtering Font View › Smart Filters"
+status = "inferred"
+notes = "Our own rule, so that the letters still without kerning can be kept in a set. Evaluated by crates/glyphquery (property `hasKerningPairs`)."
 
 [[behavior]]
 id = "smartFilter.rule.hasKerningGroups"

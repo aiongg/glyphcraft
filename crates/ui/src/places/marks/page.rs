@@ -8,23 +8,32 @@ use egui::{Align2, CursorIcon, Key, Layout, Pos2, Rect, Response, ScrollArea, Sh
 use super::cells::{Cell, Head};
 use super::edit::{self, Grab};
 use super::known::{Known, compose_by, live};
-use super::{MOVE_ANCHOR, Marks, MarksWords, SIZES, every_master, fill};
+use super::{Groups, MOVE_ANCHOR, Marks, MarksWords, SIZES, every_master, fill};
 use crate::places::kit::controls::shortcut;
 use crate::places::kit::panel::{self, IconButton, MenuRow};
 use crate::places::kit::{self, Icon, say};
 use crate::places::shared::line::Stage;
 use crate::places::shared::pan;
+use crate::places::shared::store::{Drawn as Glyph, View, WeightKey};
 use crate::places::tokens::{Look, bold, font, gap, size};
 use crate::places::{PlaceCx, Seen};
 
 /// The room at the sides of the grid, and the height of a head.
 const SIDE: f32 = 12.0;
 const HEAD: f32 = 26.0;
-/// A cell, of the size of its glyph: how wide, how high, and where its baseline stands.
+/// A cell, of the size of its glyph: how wide, and how high at least over and under its baseline.
 const WIDE: f32 = 1.45;
-const HIGH: f32 = 1.5;
-const BASELINE: f32 = 0.74;
+const OVER: f32 = 1.11;
+const UNDER: f32 = 0.39;
 const LEAST: f32 = 64.0;
+/// How high a row gets over and under its baseline for a glyph that reaches further, of the size of its glyphs. What does
+/// not fit even then is drawn smaller.
+const MOST_OVER: f32 = 2.6;
+const MOST_UNDER: f32 = 1.6;
+/// The room between a glyph and the edge of its cell.
+const AIR: f32 = 6.0;
+/// Most cells that are measured; the rows after them have the usual height.
+const MEASURED: usize = 5_000;
 /// Points per em of a glyph in a cell, of the size that is set.
 const EM: f32 = 1.05;
 /// The half of the diamond of an anchor, and of the room that takes it.
@@ -42,7 +51,45 @@ pub(super) struct Drag {
 /// A row of the grid.
 enum Line {
     Head(usize),
-    Cells(usize, usize),
+    Cells(usize, usize, Room),
+}
+
+/// The height of a row over and under its baseline.
+#[derive(Clone, Copy)]
+struct Room {
+    over: f32,
+    under: f32,
+}
+
+/// How far the glyphs of a cell reach in all the weights it shows: over and under the baseline, and to the sides from the
+/// middle, in font units.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Reach {
+    over: f64,
+    under: f64,
+    side: f64,
+}
+
+impl Reach {
+    fn and(self, other: Reach) -> Reach {
+        Reach { over: self.over.max(other.over), under: self.under.max(other.under), side: self.side.max(other.side) }
+    }
+
+    /// How large the glyphs are drawn in a cell `wide` for each weight, at most `scale`.
+    fn fit(self, scale: f32, room: Room, wide: f32) -> f32 {
+        let least = |scale: f32, (room, reach): (f32, f64)| {
+            let reach = reach as f32;
+            if reach * scale > room - AIR { ((room - AIR) / reach).max(0.0) } else { scale }
+        };
+        [(room.over, self.over), (room.under, self.under), (wide / 2.0, self.side)].into_iter().fold(scale, least)
+    }
+}
+
+/// The reach of the first cells, group after group, with the cells and the weights they were measured at.
+pub(super) struct Measured {
+    cells: Groups,
+    at: Vec<WeightKey>,
+    reach: Rc<Vec<Reach>>,
 }
 
 /// A cell that was drawn in the last pass.
@@ -70,6 +117,44 @@ impl Marks {
         if self.all_masters && drawn.len() > 1 { drawn } else { vec![cx.view.weight] }
     }
 
+    /// How far the first [`MEASURED`] cells reach, worked out once for the cells and the weights that show.
+    fn reach(&mut self, cx: &PlaceCx<'_>, known: &Known, groups: &Groups, columns: &[usize]) -> Rc<Vec<Reach>> {
+        let views: Vec<_> = columns.iter().map(|weight| cx.view.at(*weight)).collect();
+        let at: Vec<WeightKey> = views.iter().map(View::key).collect();
+        if let Some(kept) = self.reach.as_ref().filter(|kept| Rc::ptr_eq(&kept.cells, groups) && kept.at == at) {
+            return Rc::clone(&kept.reach);
+        }
+        let mut whole = true;
+        let mut of = |one: &Cell| {
+            let mut reach = Reach::default();
+            for view in &views {
+                let Some(weight) = view.weight() else { continue };
+                whole &= view.ready(&one.base) && (one.missing || view.ready(&one.mark));
+                let base = view.get(&one.base);
+                let mut add = |glyph: &Glyph, dx: f64, dy: f64| {
+                    if let Some(b) = glyph.bounds {
+                        let side = (b.x0 + dx - base.width / 2.0).abs().max((b.x1 + dx - base.width / 2.0).abs());
+                        reach = reach.and(Reach { over: b.y1 + dy, under: -(b.y0 + dy), side });
+                    }
+                };
+                add(&base, 0.0, 0.0);
+                if one.missing {
+                    continue;
+                }
+                let spots = |glyph: &str| live(&view.doc.font, &known.data, weight, glyph);
+                let names = [Arc::clone(&one.base), Arc::clone(&one.mark)];
+                if let Some(put) = compose_by(&names, &spots).and_then(|puts| puts.into_iter().nth(1)) {
+                    add(&view.get(&put.name), put.dx, put.dy);
+                }
+            }
+            reach
+        };
+        let reach = Rc::new(groups.iter().flat_map(|(_, cells)| cells).take(MEASURED).map(&mut of).collect::<Vec<_>>());
+        // A weight between two drawings comes a pass later: it is measured again then.
+        self.reach = whole.then(|| Measured { cells: Rc::clone(groups), at, reach: Rc::clone(&reach) });
+        reach
+    }
+
     pub(super) fn page(&mut self, ui: &mut Ui, canvas: &Response, cx: &mut PlaceCx<'_>, words: &MarksWords) {
         let Some(known) = self.known(cx) else { return };
         let groups = self.cells(&known, cx);
@@ -85,21 +170,31 @@ impl Marks {
             self.size = (self.size * by).clamp(*SIZES.start(), *SIZES.end());
         }
         let columns = self.columns(cx);
-        let cell = vec2((self.size * WIDE).max(LEAST).round() * columns.len().max(1) as f32, (self.size * HIGH).round());
-        let per_row = (((area.width() - 2.0 * SIDE) / cell.x).floor() as usize).max(1);
+        let wide = (self.size * WIDE).max(LEAST).round() * columns.len().max(1) as f32;
+        let per_row = (((area.width() - 2.0 * SIDE) / wide).floor() as usize).max(1);
+        let reach = self.reach(cx, &known, &groups, &columns);
+        let scale = self.size * EM / known.em() as f32;
         let mut lines = Vec::new();
         let mut total = 0.0;
+        // The place of a cell among all of them.
+        let mut before = 0;
         for (group, (_, cells)) in groups.iter().enumerate() {
             lines.push((total, Line::Head(group)));
             total += HEAD;
             for from in (0..cells.len()).step_by(per_row) {
-                lines.push((total, Line::Cells(group, from)));
-                total += cell.y;
+                let first = (before + from).min(reach.len());
+                let last = (before + (from + per_row).min(cells.len())).min(reach.len());
+                let row = reach.get(first..last).unwrap_or_default().iter().fold(Reach::default(), |all, one| all.and(*one));
+                let high = |least: f32, most: f32, reach: f64| (reach as f32 * scale + AIR).clamp(least * self.size, most * self.size).round();
+                let room = Room { over: high(OVER, MOST_OVER, row.over), under: high(UNDER, MOST_UNDER, row.under) };
+                lines.push((total, Line::Cells(group, from, room)));
+                total += room.over + room.under;
             }
+            before += cells.len();
         }
         let top_of = |base: &str, mark: &str| {
             lines.iter().find_map(|(top, line)| {
-                let Line::Cells(group, from) = line else { return None };
+                let Line::Cells(group, from, _) = line else { return None };
                 let cells = groups.get(*group)?.1.iter().skip(*from).take(per_row);
                 cells.into_iter().any(|c| *c.base == *base && *c.mark == *mark).then_some(*top)
             })
@@ -134,7 +229,7 @@ impl Marks {
                 let origin = ui.max_rect().min;
                 let left = origin.x + SIDE;
                 for (top, line) in &lines {
-                    let high = if matches!(line, Line::Head(_)) { HEAD } else { cell.y };
+                    let high = if let Line::Cells(_, _, room) = line { room.over + room.under } else { HEAD };
                     if top + high < seen.top() || *top > seen.bottom() {
                         continue;
                     }
@@ -149,12 +244,15 @@ impl Marks {
                             let count = cells.len().to_string();
                             say(ui, pos2(end + gap::M, at.y), Align2::LEFT_CENTER, &count, font(size::SMALL), look.quiet);
                         }
-                        Line::Cells(group, from) => {
+                        Line::Cells(group, from, room) => {
                             let Some((_, cells)) = groups.get(*group) else { continue };
+                            let before: usize = groups.iter().take(*group).map(|(_, cells)| cells.len()).sum();
                             for (nth, one) in cells.iter().skip(*from).take(per_row).enumerate() {
-                                let rect = Rect::from_min_size(pos2(left + nth as f32 * cell.x, y), cell);
+                                let rect = Rect::from_min_size(pos2(left + nth as f32 * wide, y), vec2(wide, high));
+                                let reach = reach.get(before + from + nth).copied().unwrap_or_default();
+                                let fits = reach.fit(scale, *room, wide / columns.len().max(1) as f32);
                                 self.drawn.push(Drawn { base: Arc::clone(&one.base), mark: Arc::clone(&one.mark), rect });
-                                self.paint_cell(ui, canvas, cx, words, &known, one, (rect, columns.as_slice()));
+                                self.paint_cell(ui, canvas, cx, words, &known, one, (rect, y + room.over, fits, columns.as_slice()));
                             }
                         }
                     }
@@ -172,12 +270,12 @@ impl Marks {
         words: &MarksWords,
         known: &Rc<Known>,
         one: &Cell,
-        (rect, columns): (Rect, &[usize]),
+        (rect, baseline, scale, columns): (Rect, f32, f32, &[usize]),
     ) {
         let look = Look::of(ui);
         let id = cx.slot.with(("marks.cell", &one.base, &one.mark));
         let name = fill(&fill(words.on.as_str(), "mark", &one.mark), "letter", &one.base);
-        let response = kit::press(ui, rect, id, &name, true);
+        let response = kit::press(ui, rect, id, &name, true).on_hover_text(&name);
         let on = self.selected.as_ref().is_some_and(|(base, mark)| *base == one.base && *mark == one.mark);
         if on {
             ui.painter().rect(rect.shrink(1.0), look.radius_chip, look.soft, Stroke::new(1.0, look.hold), StrokeKind::Inside);
@@ -194,9 +292,9 @@ impl Marks {
         if one.missing || one.partly {
             ui.painter().rect_stroke(rect.shrink(2.0), look.radius_chip, Stroke::new(1.0, look.edge), StrokeKind::Inside);
         }
-        let scale = self.size * EM / known.em() as f32;
         let wide = rect.width() / columns.len().max(1) as f32;
-        let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+        // An anchor can be dragged out of its cell, and its mark goes along.
+        let painter = ui.painter().clone();
         for (nth, weight_at) in columns.iter().enumerate() {
             let view = cx.view.at(*weight_at);
             let Some(weight) = view.weight().cloned() else { continue };
@@ -204,7 +302,7 @@ impl Marks {
             let spots = |glyph: &str| live(&font_now, &known.data, &weight, glyph);
             let base = view.get(&one.base);
             let middle = rect.left() + (nth as f32 + 0.5) * wide;
-            let origin = pos2(middle - base.width as f32 * scale / 2.0, rect.top() + rect.height() * BASELINE);
+            let origin = pos2(middle - base.width as f32 * scale / 2.0, baseline);
             let stage = Stage { origin, scale };
             cx.ink.letter(&painter, &base, origin, scale, if one.missing { look.between } else { look.ink });
             if one.missing {

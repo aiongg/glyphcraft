@@ -7,6 +7,7 @@
 //! | [`metrics`] | alignment zones, metric lines and their names, the edited glyph's side lines |
 //! | [`outline`] | the edited side's composite outline, over the paths as drawn when strokes or masks change it |
 //! | [`components`] | components by alignment state, placeholders, corner components |
+//! | [`directions`] | the direction of the paths, an arrowhead on every segment |
 //! | [`nodes`] | nodes and handles, start and open-end marks, duplicate nodes, metric highlights, Extra Nodes |
 //! | [`anchors`] | anchors by metric position |
 //! | [`fill`] | the nonzero fill Fill Preview draws (no layer of its own) |
@@ -15,6 +16,7 @@ pub mod anchors;
 pub mod background;
 pub mod checker;
 pub mod components;
+pub mod directions;
 pub mod fill;
 pub mod metrics;
 pub mod nodes;

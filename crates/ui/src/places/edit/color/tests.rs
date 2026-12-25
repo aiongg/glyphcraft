@@ -320,7 +320,7 @@ fn a_file_layer_goes_into_the_font_that_asked() {
 }
 
 /// Artwork from a drawing program goes into the letter that is open in Edit, on the weight shown, whatever its file is called.
-/// In Proof no letter is open, and a file goes by its name.
+/// In Proof no letter is open, and the window Import Outlines shows the file first.
 #[test]
 fn artwork_goes_into_the_open_letter() {
     let dir = std::env::temp_dir().join(format!("glyphcraft-ui-artwork-{}", std::process::id()));
@@ -343,7 +343,8 @@ fn artwork_goes_into_the_open_letter() {
         go(&mut t, json!({"place": "proof"}));
     }
     let [n, o] = before;
-    assert_eq!([shapes(&t, "n"), shapes(&t, "o")], [[n[0] + 1, n[1]], [o[0] + 1, o[1]]]);
+    assert_eq!([shapes(&t, "n"), shapes(&t, "o")], [[n[0] + 1, n[1]], o]);
+    assert!(t.app.importing.is_some());
     let font = font(&t);
     let drawn = font.glyph("n").unwrap().layers.iter().find(|l| l.id == font.masters[0].id).unwrap();
     let Some(Shape::Path(path)) = drawn.shapes.last() else { panic!("no path") };

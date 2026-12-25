@@ -39,6 +39,7 @@ use super::kit::panel::{self, IconButton, Number, Slider, Turn};
 use super::kit::{self, Icon};
 use super::properties::{Of, Thing, p27_mark};
 use super::shared::line::Cluster;
+use super::shared::store::WeightKey;
 use super::shared::weights::Weight;
 use super::tokens::{Look, part};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press, Seen};
@@ -87,6 +88,11 @@ craft::ui::words! {
         no_font_places: "glyphcraftMarks.noFontPlaces" = "No anchors";
         built: "glyphcraftMarks.built" = "{count} built";
         built_none: "glyphcraftMarks.builtNone" = "Nothing built";
+        /// After Add Form for Capitals: `{mark}` is the new form, and so many capitals are built with it now.
+        taken: "glyphcraftMarks.taken" = "{count} glyphs use {mark}";
+        taken_one: "glyphcraftMarks.takenOne" = "1 glyph uses {mark}";
+        /// Behind either: so many capitals are locked and keep the plain mark.
+        left_locked: "glyphcraftMarks.leftLocked" = ", {count} locked";
         /// The sections of Properties.
         anchor_section: "glyphcraftMarks.anchorSection" = "Anchor on {glyph}";
         marks_section: "glyphcraftMarks.marksSection" = "Marks on {glyph}";
@@ -161,11 +167,12 @@ struct Asked {
     by: By,
     chosen: Arc<str>,
     only_missing: bool,
-    location: Vec<f64>,
+    weight: WeightKey,
 }
 
 type Groups = Rc<Vec<(Head, Vec<Cell>)>>;
 type Bases = Rc<Vec<(Head, Vec<Arc<str>>)>>;
+type Counts = (WeightKey, HashMap<Arc<str>, usize>);
 
 /// The state of one instance of Marks.
 pub struct Marks {
@@ -192,17 +199,21 @@ pub struct Marks {
     seen: Option<Rc<Known>>,
     cells: Option<(Asked, Groups)>,
     bases: Option<Bases>,
-    /// How many cells of each mark lack the anchor, at a place on the axes.
-    counts: Option<(Vec<f64>, HashMap<Arc<str>, usize>)>,
+    /// How many cells of each mark lack the anchor, at a weight.
+    counts: Option<Counts>,
     drawn: Vec<page::Drawn>,
     drag: Option<page::Drag>,
     adding: Option<Adding>,
-    unbuilt: Option<(Rc<Known>, Rc<Vec<Unbuilt>>)>,
+    unbuilt: Option<(Rc<Known>, WeightKey, Rc<Vec<Unbuilt>>)>,
     dots: Option<(Rc<Known>, bool)>,
     /// The new form of a mark opens in Edit once the font has it.
     open_next: Option<Arc<str>>,
     /// So many glyphs were built: to be said in the next pass.
     built: Option<usize>,
+    /// How many capitals took the new form of a mark, and how many are locked: to be said in the next pass.
+    taken: Option<(usize, usize)>,
+    /// How far the glyphs of each cell reach.
+    reach: Option<page::Measured>,
 }
 
 impl Default for Marks {
@@ -233,6 +244,8 @@ impl Default for Marks {
             dots: None,
             open_next: None,
             built: None,
+            taken: None,
+            reach: None,
         }
     }
 }
@@ -297,7 +310,7 @@ impl Marks {
     fn cells(&mut self, known: &Rc<Known>, cx: &PlaceCx<'_>) -> Groups {
         let chosen = self.chosen(known, cx);
         let Some(weight) = cx.view.weight() else { return Groups::default() };
-        let asked = Asked { by: self.by, chosen, only_missing: self.only_missing, location: weight.location.clone() };
+        let asked = Asked { by: self.by, chosen, only_missing: self.only_missing, weight: cx.view.key() };
         if let Some((was, groups)) = &self.cells
             && *was == asked
         {
@@ -427,6 +440,14 @@ impl Place for Marks {
         }
         if let Some(name) = self.open_next.take() {
             cx.open_in_edit(Seen::letter(&name));
+            if let Some((count, locked)) = self.taken.take().filter(|taken| *taken != (0, 0)) {
+                let said = if count == 1 { words.taken_one.as_str() } else { words.taken.as_str() };
+                let mut said = fill(&fill(said, "count", &count.to_string()), "mark", &name);
+                if locked > 0 {
+                    said.push_str(&fill(words.left_locked.as_str(), "count", &locked.to_string()));
+                }
+                cx.say_undo(said);
+            }
         }
         self.page(ui, canvas, cx, &words);
     }
@@ -567,6 +588,8 @@ impl Place for Marks {
             && let Ok(reply) = out
         {
             self.open_next = reply.pointer("/glyphs/0").and_then(Value::as_str).map(Arc::from);
+            let count = |key: &str| reply.get(key).and_then(Value::as_array).map_or(0, Vec::len);
+            self.taken = Some((count("capitals"), count("skipped")));
         }
         if tag == "built"
             && let Ok(reply) = out

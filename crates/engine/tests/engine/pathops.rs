@@ -395,6 +395,87 @@ fn a_cut_across_two_overlapping_rectangles_joins_them_along_the_line() {
 }
 
 #[test]
+fn the_eraser_takes_away_what_it_covers() {
+    let mut s = Session::with_document();
+    add(&mut s, "A", rect(0.0, 0.0, 90.0, 700.0));
+    add(&mut s, "A", rect(200.0, 0.0, 290.0, 700.0));
+    let across = |more: Value| {
+        let mut p = json!({"glyph": "A", "way": [[-60, 350], [350, 350]], "size": 100});
+        p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        p
+    };
+    // Only the selected stem, whose two parts are selected afterwards.
+    let r = run(&mut s, "path.erase", across(json!({"shapes": [0]})));
+    assert_eq!((&r["changed"], &r["selection"]["shapes"]), (&json!(true), &json!([0, 1])));
+    let ps = paths(&s, "A", None);
+    assert_eq!(ps.iter().map(area).collect::<Vec<_>>(), [27_000.0, 27_000.0, 63_000.0]);
+    assert!(ps.iter().all(|p| p.closed && p.nodes.len() == 4));
+
+    // Where nothing is covered the font stays as it is, without an undo step.
+    run(&mut s, "path.erase", across(json!({})));
+    assert_eq!(paths(&s, "A", None).len(), 4);
+    let revision = s.doc().unwrap().revision;
+    let r = run(&mut s, "path.erase", across(json!({"square": true})));
+    assert_eq!((&r["changed"], s.doc().unwrap().revision), (&json!(false), revision));
+}
+
+#[test]
+fn the_eraser_shortens_a_line_and_leaves_its_stroke() {
+    let mut s = Session::with_document();
+    let line = json!([{"x": 0, "y": 0}, {"x": 300, "y": 0}]);
+    run(&mut s, "path.addPath", json!({"glyph": "A", "closed": false, "nodes": line}));
+    run(&mut s, "path.setStroke", json!({"glyph": "A", "shapes": [0], "width": 60}));
+    let before = paths(&s, "A", None);
+    run(&mut s, "path.erase", json!({"glyph": "A", "way": [[150, 0]], "size": 50}));
+    let ps = paths(&s, "A", None);
+    assert_eq!(ps.iter().map(xy).collect::<Vec<_>>(), [[(0.0, 0.0), (125.0, 0.0)], [(175.0, 0.0), (300.0, 0.0)]]);
+    assert!(ps.iter().all(|p| !p.closed && p.info == before[0].info), "{ps:?}");
+}
+
+#[test]
+fn simplify_path_takes_nodes_from_curves_and_leaves_corners_and_strokes() {
+    let mut s = Session::with_document();
+    let at = |x: f64| (x, (80.0 * (x / 90.0).sin()).round());
+    let mut nodes = vec![json!({"x": 0, "y": 0})];
+    for i in 0..40 {
+        let (a, b) = (at(f64::from(i) * 20.0), at(f64::from(i + 1) * 20.0));
+        let slope = |x: f64| 80.0 / 90.0 * (x / 90.0).cos() * 7.0;
+        nodes.push(json!({"x": a.0 + 7.0, "y": (a.1 + slope(a.0)).round(), "type": "offcurve"}));
+        nodes.push(json!({"x": b.0 - 7.0, "y": (b.1 - slope(b.0)).round(), "type": "offcurve"}));
+        nodes.push(json!({"x": b.0, "y": b.1, "type": "curve", "smooth": i < 39}));
+    }
+    run(&mut s, "path.addPath", json!({"glyph": "A", "closed": false, "nodes": nodes}));
+    run(&mut s, "path.setStroke", json!({"glyph": "A", "shapes": [0], "width": 60}));
+    add(&mut s, "A", rect(0.0, 0.0, 90.0, 700.0));
+    let before = paths(&s, "A", None);
+    let r = run(&mut s, "path.simplify", json!({"glyph": "A", "smoothing": 100}));
+    assert_eq!(r["incompatible"], json!([]));
+    let after = paths(&s, "A", None);
+    assert!(after[0].nodes.len() < before[0].nodes.len() / 2, "{} of {}", after[0].nodes.len(), before[0].nodes.len());
+    assert_eq!((&after[0].info, &after[1]), (&before[0].info, &before[1]));
+    assert_eq!((xy(&after[0])[0], xy(&after[0]).last()), (xy(&before[0])[0], xy(&before[0]).last()));
+}
+
+#[test]
+fn set_nodes_gives_a_path_other_nodes_and_leaves_the_rest() {
+    let mut s = Session::with_document();
+    let line = |to: f64| json!([{"x": 0, "y": 0}, {"x": to, "y": 0.4}]);
+    run(&mut s, "path.addPath", json!({"glyph": "A", "closed": false, "nodes": line(300.0)}));
+    run(&mut s, "path.setStroke", json!({"glyph": "A", "shapes": [0], "width": 60}));
+    add(&mut s, "A", rect(0.0, 0.0, 90.0, 700.0));
+    let before = paths(&s, "A", None);
+    let r = run(&mut s, "path.setNodes", json!({"glyph": "A", "shapes": [0], "nodes": line(200.0)}));
+    assert_eq!(r["selection"]["shapes"], json!([0]));
+    let after = paths(&s, "A", None);
+    assert_eq!((xy(&after[0]), after[0].closed, &after[0].info), (vec![(0.0, 0.0), (200.0, 0.0)], false, &before[0].info));
+    // A closed path keeps its direction.
+    let other_way: Vec<Value> = [(0, 0), (0, 50), (50, 50), (50, 0)].iter().map(|(x, y)| json!({"x": x, "y": y})).collect();
+    run(&mut s, "path.setNodes", json!({"glyph": "A", "shapes": [1], "nodes": other_way}));
+    let turned = &paths(&s, "A", None)[1];
+    assert_eq!((xy(turned)[0], area(turned)), ((0.0, 0.0), 2500.0));
+}
+
+#[test]
 fn remove_overlap_leaves_no_point_where_a_descender_joins_its_stem() {
     let mut s = Session::with_document();
     add(&mut s, "A", rect(0.0, 0.0, 100.0, 500.0));
@@ -562,6 +643,15 @@ fn bad_parameters_change_nothing() {
         ("path.cutWithLine", json!({"glyph": "A", "from": [10, 10], "to": [10, 10]})),
         ("path.cutWithLine", json!({"glyph": "A", "from": [10, "x"], "to": [10, 10]})),
         ("path.cutWithLine", json!({"glyphs": ["A"], "from": [0, -10], "to": [0, 110]})),
+        ("path.simplify", json!({"glyph": "A", "smoothing": 101})),
+        ("path.simplify", json!({"glyph": "A", "smoothing": 5, "tolerance": 5})),
+        ("path.simplify", json!({"glyph": "A", "tolerance": 0})),
+        ("path.setNodes", json!({"glyph": "A", "nodes": [{"x": 0, "y": 0}]})),
+        ("path.setNodes", json!({"glyph": "A", "shapes": [99], "nodes": [{"x": 0, "y": 0}]})),
+        ("path.erase", json!({"glyph": "A", "way": [], "size": 40})),
+        ("path.erase", json!({"glyph": "A", "way": [[0, 0], [1]], "size": 40})),
+        ("path.erase", json!({"glyph": "A", "way": [[0, 0]], "size": 0})),
+        ("path.erase", json!({"glyph": "A", "way": [[0, 0]], "size": 40, "tolerance": 0})),
         ("path.reconnectNodes", json!({"glyph": "A", "points": [[0, 1]]})),
         ("path.openCorner", json!({"glyph": "A"})),
         ("path.openCorner", json!({"glyph": "A", "points": [[0, 1]], "overlap": -5})),

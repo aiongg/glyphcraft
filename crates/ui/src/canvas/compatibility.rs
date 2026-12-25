@@ -13,15 +13,10 @@
 //! | the edited layer's shapes | their number, counted from 1, beside the start node or centre |
 //!
 //! A line end dragged onto the end of another shape's line on the same layer swaps the two shapes there
-//! (`glyph.swapShapes`); the press goes to the view before the tool ([`pointer`]), as one on a bar does, while the Select
-//! or the Text tool is the active one. Another glyph, layer or document and an edit end the drag.
-//!
-//! It also paints the incompatibility bars (`compatibility.editViewRedBar`, projected by `app::models::incompatibility`
-//! whether or not the view is on) and, under the pointer, a bar's reason. A click on a bar edits its glyph and turns the
-//! view on.
+//! (`glyph.swapShapes`); the press goes to the view before the tool ([`pointer`]), while the Select or the Text tool is
+//! the active one. Another glyph, layer or document and an edit end the drag.
 
-use craft::ui::runtime::commands::CommandRef;
-use egui::{Align2, FontId, Pos2, Rect, Shape, Stroke, Vec2, vec2};
+use egui::{Align2, FontId, Pos2, Shape, Stroke, Vec2};
 use glyphcraft_geom::Point;
 use glyphcraft_tools::{Key, KeyEvent, PointerEvent, PointerKind};
 use serde_json::json;
@@ -33,17 +28,7 @@ use super::paint::{flatten, screen};
 use super::tokens::CompatTokens;
 use super::tools::tokens::ToolTokens;
 use crate::app::models::compatibility::{CompatibilityModel, EndDrag, LinkEnd, LinkKind, SegmentState};
-use crate::app::models::incompatibility::Bar;
 use crate::app::{GlyphCraftApp, Msg};
-
-/// A press this module took.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Press {
-    /// On an incompatibility bar.
-    Bar(Bar),
-    /// On the end of a shape's line.
-    End(EndDrag),
-}
 
 /// A drop swaps with the shape whose line end lies within this many end radii.
 const DROP_RADII: f32 = 3.0;
@@ -79,7 +64,7 @@ fn still_there(app: &GlyphCraftApp, drag: &EndDrag) -> bool {
 
 /// With the tools' own (`tools::apply::sync`): a line end's drag ends when what it would change is no longer there.
 pub fn sync(app: &mut GlyphCraftApp) {
-    if matches!(&app.compat_press, Some(Press::End(drag)) if !still_there(app, drag)) {
+    if app.compat_press.as_ref().is_some_and(|drag| !still_there(app, drag)) {
         app.compat_press = None;
     }
 }
@@ -100,15 +85,10 @@ pub fn refresh(app: &mut GlyphCraftApp) {
     forget_pointer(app);
     if app.models.compatibility.layers.is_empty() {
         app.compat_pointer = None;
-        if matches!(app.compat_press, Some(Press::End(_))) {
-            app.compat_press = None;
-        }
+        app.compat_press = None;
     }
     let reach = f64::from(ToolTokens::standard().hit_tolerance) / super::tools::apply::camera(app).scale();
-    let drag = match &app.compat_press {
-        Some(Press::End(drag)) => Some(drag),
-        _ => None,
-    };
+    let drag = app.compat_press.as_ref();
     crate::app::models::compatibility::project_pointer(&mut app.models.compatibility, app.compat_pointer, reach, drag);
 }
 
@@ -121,54 +101,7 @@ pub fn key(app: &mut GlyphCraftApp, ev: &KeyEvent) -> Option<Vec<String>> {
     ends.then(Vec::new)
 }
 
-/// Where a bar is drawn: above the ascender, the glyph's advance wide. `None` when it does not lie on a screen.
-pub fn bar_rect(camera: &Camera, bar: &Bar, t: &CompatTokens) -> Option<Rect> {
-    let a = camera.to_screen(Point::new(bar.x0, bar.y));
-    let b = camera.to_screen(Point::new(bar.x1, bar.y));
-    let mut rect = Rect::from_min_max(Pos2::new(a.x.min(b.x), a.y - t.bar_gap - t.bar_height), Pos2::new(a.x.max(b.x), a.y - t.bar_gap));
-    if rect.width() < t.bar_min_width {
-        rect = Rect::from_center_size(rect.center(), vec2(t.bar_min_width, rect.height()));
-    }
-    rect.is_finite().then_some(rect)
-}
-
-/// The bar at `at` (screen points), a little room around it included.
-fn bar_at<'a>(bars: &'a [Bar], camera: &Camera, t: &CompatTokens, at: Pos2) -> Option<&'a Bar> {
-    let reach = t.bar_gap / 2.0;
-    bars.iter().find(|bar| bar_rect(camera, bar, t).is_some_and(|rect| rect.expand(reach).contains(at)))
-}
-
-/// Paints the bars.
-pub fn paint_bars(cx: &PaintCx<'_>) {
-    let t = &cx.tokens.compat;
-    for bar in &cx.compatibility.bars {
-        if let Some(rect) = bar_rect(&cx.camera, bar, t).filter(|r| r.intersects(cx.rect)) {
-            cx.painter.rect_filled(rect, 0.0, t.bad);
-        }
-    }
-}
-
-/// Paints the reason of the bar under the resting pointer, as the drag badges are drawn.
-pub fn paint_reason(cx: &PaintCx<'_>) {
-    if cx.compatibility.bars.is_empty() {
-        return;
-    }
-    let (at, pressed) = cx.painter.ctx().input(|i| (i.pointer.hover_pos(), i.pointer.any_down()));
-    let Some(at) = at.filter(|at| !pressed && cx.rect.contains(*at)) else { return };
-    let Some(bar) = bar_at(&cx.compatibility.bars, &cx.camera, &cx.tokens.compat, at) else { return };
-    let t = cx.tokens.tools;
-    let galley = cx.painter.layout(bar.reason.clone(), FontId::proportional(t.badge_text_size), t.badge_text, cx.tokens.compat.reason_width);
-    let pad = vec2(t.badge_padding, t.badge_padding);
-    let size = galley.size() + pad * 2.0;
-    // Below the pointer, moved to stay on the canvas.
-    let right = (cx.rect.right() - size.x).max(cx.rect.left());
-    let bottom = (cx.rect.bottom() - size.y).max(cx.rect.top());
-    let corner = Pos2::new((at.x + t.badge_offset).min(right), (at.y + t.badge_offset).min(bottom));
-    cx.painter.rect_filled(Rect::from_min_size(corner, size), t.badge_padding, t.badge_fill);
-    cx.painter.galley(corner + pad, galley, t.badge_text);
-}
-
-/// What a pointer event does here before the tools see it: a press on a bar or a line end and what follows until the
+/// What a pointer event does here before the tools see it: a press on a line end and what follows until the
 /// release. Returns the errors; `None` when the event is the tools'.
 pub fn pointer(app: &mut GlyphCraftApp, ev: &PointerEvent) -> Option<Vec<String>> {
     if !app.models.compatibility.layers.is_empty() && ev.pos.x.is_finite() && ev.pos.y.is_finite() {
@@ -176,8 +109,7 @@ pub fn pointer(app: &mut GlyphCraftApp, ev: &PointerEvent) -> Option<Vec<String>
     }
     if app.compat_press.is_some() {
         return match ev.kind {
-            PointerKind::Up if matches!(app.compat_press, Some(Press::End(_))) => Some(drop_end(app, ev)),
-            PointerKind::Up => app.compat_press.take().map(|press| release(app, press, ev)),
+            PointerKind::Up => Some(drop_end(app, ev)),
             PointerKind::Down => {
                 app.compat_press = None;
                 down(app, ev)
@@ -203,7 +135,7 @@ fn down(app: &mut GlyphCraftApp, ev: &PointerEvent) -> Option<Vec<String>> {
     taken
 }
 
-/// Under the other tools a press near a bar or an end is the tool's: it draws, pans or zooms there.
+/// Under the other tools a press near an end is the tool's: it draws, pans or zooms there.
 fn pressed(app: &mut GlyphCraftApp, ev: &PointerEvent) -> Option<Vec<String>> {
     let pointing = super::text::text_mode(&app.view) || app.tools.toolbox.active_id() == "select";
     if !pointing || app.tools.toolbox.busy() || app.session.interaction().is_some() {
@@ -212,15 +144,11 @@ fn pressed(app: &mut GlyphCraftApp, ev: &PointerEvent) -> Option<Vec<String>> {
     let camera = super::tools::apply::camera(app);
     let at = camera.to_screen(ev.pos);
     let (model, t) = (&app.models.compatibility, &app.models.canvas_tokens.compat);
-    let press = match end_at(model, &camera, at, end_reach(t), None) {
-        Some(&LinkEnd { placed, shape: Some(shape), .. }) => {
-            let layer = model.layers.get(placed)?.layer.clone();
-            let here = [ev.pos.x, ev.pos.y];
-            let glyph = edited_glyph(app)?.to_string();
-            Press::End(EndDrag { document: document(app), glyph, layer, placed, shape, from: here, at: here, moved: false, onto: None })
-        }
-        _ => Press::Bar(bar_at(&model.bars, &camera, t, at)?.clone()),
-    };
+    let Some(&LinkEnd { placed, shape: Some(shape), .. }) = end_at(model, &camera, at, end_reach(t), None) else { return None };
+    let layer = model.layers.get(placed)?.layer.clone();
+    let here = [ev.pos.x, ev.pos.y];
+    let glyph = edited_glyph(app)?.to_string();
+    let press = EndDrag { document: document(app), glyph, layer, placed, shape, from: here, at: here, moved: false, onto: None };
     app.compat_press = Some(press);
     Some(Vec::new())
 }
@@ -228,7 +156,7 @@ fn pressed(app: &mut GlyphCraftApp, ev: &PointerEvent) -> Option<Vec<String>> {
 /// Moves a dragged line end to the pointer and finds the end it would swap with.
 fn drag_end(app: &mut GlyphCraftApp, ev: &PointerEvent) {
     let camera = super::tools::apply::camera(app);
-    let Some(Press::End(drag)) = app.compat_press.as_mut() else { return };
+    let Some(drag) = app.compat_press.as_mut() else { return };
     if !(ev.pos.x.is_finite() && ev.pos.y.is_finite()) {
         return;
     }
@@ -247,7 +175,7 @@ fn drag_end(app: &mut GlyphCraftApp, ev: &PointerEvent) {
 /// A dragged line end released: on another shape's end the two shapes of that layer swap, one undo step.
 fn drop_end(app: &mut GlyphCraftApp, ev: &PointerEvent) -> Vec<String> {
     drag_end(app, ev);
-    let Some(Press::End(drag)) = app.compat_press.take() else { return Vec::new() };
+    let Some(drag) = app.compat_press.take() else { return Vec::new() };
     let Some(onto) = drag.onto.filter(|_| drag.moved) else { return Vec::new() };
     // The glyph may have changed since the tools were last synced, by a message of the same pass.
     if !still_there(app, &drag) {
@@ -255,21 +183,6 @@ fn drop_end(app: &mut GlyphCraftApp, ev: &PointerEvent) -> Vec<String> {
     }
     let swap = json!({"glyph": drag.glyph, "layer": drag.layer, "a": drag.shape, "b": onto});
     app.apply_msg(Msg::run("glyph.swapShapes", swap)).err().into_iter().collect()
-}
-
-fn release(app: &mut GlyphCraftApp, press: Press, ev: &PointerEvent) -> Vec<String> {
-    let Press::Bar(bar) = press else { return Vec::new() };
-    let camera = super::tools::apply::camera(app);
-    let on_it = bar_rect(&camera, &bar, &app.models.canvas_tokens.compat).is_some_and(|r| r.expand(2.0).contains(camera.to_screen(ev.pos)));
-    if !on_it {
-        return Vec::new();
-    }
-    let mut commands = Vec::new();
-    if let Some(item) = bar.item.filter(|i| Some(*i) != app.view.text.edited_index()) {
-        commands.push(CommandRef::with_params("editView.setCursor", json!({"index": item})));
-    }
-    commands.push(CommandRef::with_params("view.showMasterCompatibility", json!({"on": true})));
-    commands.into_iter().filter_map(|c| app.apply_msg(Msg::Shell(c)).err()).collect()
 }
 
 pub fn paint(cx: &PaintCx<'_>) {

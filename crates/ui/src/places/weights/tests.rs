@@ -213,12 +213,10 @@ fn letters_to_repair_and_to_look_at_are_parted_as_in_checks() {
     let mut places = t.app.places.take().unwrap();
     let rule = places.with(&mut t.app, false, |_, cx| Rule::read(cx)).unwrap();
     let kink = super::faults::Kink { shape: 0, node: 0, angle: 9.0, location: vec![500.0], between: ("m01".into(), "m02".into()) };
-    for what in
-        [What::Undrawn, What::Points, What::Types, What::Shapes(1, 2), What::Parts, What::Mixed, What::Anchors(None), What::Said("why".into())]
-    {
+    for what in [What::Undrawn, What::Points, What::Types, What::Shapes(1, 2), What::Parts, What::Anchors(None), What::Said("why".into())] {
         assert!(!rule.blends(&what), "{what:?}");
     }
-    for what in [What::Order(vec![1, 0]), What::Start { shape: 0, reverse: false, node: Some(1) }, What::Kink(kink)] {
+    for what in [What::Order, What::Direction, What::Start, What::Kink(kink)] {
         assert!(rule.blends(&what), "{what:?}");
     }
 }

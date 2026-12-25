@@ -78,7 +78,7 @@ spacing. At the left are a search over every field and the pages; a sign stands 
 | `answer` | the reply to a command you gave to `cx.ask` |
 | `save`, `restore` | how this place looks: the page, the tool, sizes, folds. The arrangement of the window and every named workspace keep it |
 | `work`, `take_work` | the work this computer keeps, in named parts: typed texts, marks, recipes, paths. The window keeps it once |
-| `notes`, `noted` | what the place noted about a font by itself, such as the pairs looked at, and what a font took |
+| `notes`, `noted` | what the place noted about a font by itself, such as the kerning pairs one checked, and what a font took |
 
 `features/` is an example of a place of its own, `edit/` and `glyphs/` of today's canvas and panels in the frame.
 
@@ -139,8 +139,16 @@ spacing. At the left are a search over every field and the pages; a sign stands 
   of Edit, also in a window of its own. A press says which one it is. The options row and the tools are the middle's. The
   menus, the row of weights, the edges one drags, popovers and dialogs are no parts. The middle is used too by a command that
   selects on the canvas or pastes there (`used::SELECTS`, `used::PASTES`), and by no other, whatever it leaves selected; the
-  keys of your place that work on the middle, and a press in a panel that goes on there, say so with `cx.uses_middle`. A part
-  that is no longer drawn is forgotten, and the middle has the key. For the middle it comes to `Place::key`.
+  keys of your place that work on the middle, and a press in a panel that goes on there, say so with `cx.uses_middle`; so does
+  Enter in a field of Properties in Edit. A part that is no longer drawn is forgotten, and the middle has the key. For the
+  middle it comes to `Place::key`.
+  - Once the middle is used its canvas asks for the keyboard (`used::canvas_asks`), and so it does when a panel comes out of its
+    icon by a press or a command: the panel is not used yet. A field that is typed in, a menu, a dialog and a list with
+    `kit::keep_keys` keep it. One who opens the panel with a key on its icon goes on in the panel.
+  - Tab, F6 and the arrows use the part they lead to, as a press does. On a control reached in this way Delete never takes
+    anything of the drawing (`used::walked`).
+  - A key from the window of a panel has `Press::handed`: the canvas did not hear it, whatever has the keyboard in the main
+    window. A place that reads keys of its own from the input takes these in `Place::key` and `Place::typed`.
   - In a pane or panel the key deletes only the very thing the person picked there, while the panel shows it as selected. A
     pick is a `used::Thing`: everything that names what the pressed row stands for (the id of a master or a layer, a color
     with its palette; for several rows all of them). Say it with `used::picks(ui.ctx(), thing)` for a press on a row, once or
@@ -156,6 +164,10 @@ spacing. At the left are a search over every field and the pages; a sign stands 
   - With nothing picked, or with a trash can that is off, the key does nothing and never goes on to the canvas; the command
     Delete says so. Don't read Delete in a panel yourself. A command that names what it deletes, as Delete in All Masters,
     always runs on the canvas from a menu or Search.
+- **All masters.** A command that changes how a glyph is built goes to every master that matches by itself: send it for the
+  layer in hand and no more. For one master alone send `matchLayers: false` with it. A button for such a command takes
+  `IconButton::reach` or `HeadIcon::only`, so that Alt and a right click offer the master in use. A new command that builds gets
+  a line in `crates/engine/src/cmd/every_master.rs`.
 - **A panel nobody built into a place** opens in a window of its own from its command (the menu bar, Search, `cx.fire`)
   and closes by its cross, Escape or Close. While your place lends the same panel room, the command opens no second one.
 - **If the engine lacks something, leave the control out** and note it.
@@ -179,9 +191,11 @@ spacing. At the left are a search over every field and the pages; a sign stands 
   `take_work`, outside every arrangement. Taking, saving or deleting a workspace leaves it alone.
   - A new part needs a row in `PARTS` (`frame/work.rs`): its name `<place>.<thing>`, where `ui.inspect` shows it in the
     state of the place, its limit in bytes and its rule. The limits of all parts are added up when the app is compiled:
-    with the arrangements they must fit into the 1 MB of the settings file.
+    with the arrangements they must fit into the 2 MB of the layout file.
   - Settings kept as `change.used`, one for each ready change, are not taken over: Batch Edit keeps one recipe,
     `edit.batch`.
+  - The panel Scripts shows the one editor of the Macro Panel wherever it stands, so no place gives its texts:
+    `app/script_texts.rs` has them, and `user_store` puts those the scripts folder lacks into the part `edit.scripts`.
   - A part that is too large costs only itself. Marks drop the oldest, lists of texts leave out what does not fit, and
     of anything else the last value that fitted stays. The window says so once, except for marks.
   - When both sides of the window have the part, the rule says what is kept: marks and texts are joined, lists of
@@ -261,7 +275,8 @@ the ranking by speakers are the owner's decision; keep them.
   since and Width have no property of the engine and are kept as rules in its rule language. Empty means still to be drawn:
   it leaves out what is meant to be blank (`isBlank` there, `glyphdata::is_blank` for a character), as Checks and Export do.
 - **Sets together** (`Showing::also`): sets of one group of the left pane add up, groups narrow each other (`Set::group`).
-- **What looks at every letter** (sets that fill themselves, letters out of step) waits while a button of the pointer is down.
+- **What looks at every letter** (sets that fill themselves, letters out of step, letters whose masters don't match) waits
+  while a button of the pointer is down. The masters are compared in parts, one in each pass (`Known::check_masters`).
 - **Typing over the grid** finds a letter or a sign: `Press::text` is what a key typed, and `Place::typed` gets a character that
   came without a key the window knows. Figures are the weights; `+ / , .` keep their own work. A sign that comes less than
   a second after another one goes on with it (`Glyphs::sign`): both go into the search field, which has the keyboard from

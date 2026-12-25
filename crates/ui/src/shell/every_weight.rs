@@ -7,6 +7,7 @@
 //! | `Matches` | the command takes `matchLayers` and finds the other weights itself |
 //! | `Repeats` | a `command.batch` of the same command on each of those weights |
 //! | `Adds` | a `command.batch` that adds what the command added to each of those weights (`matchAdded`) |
+//! | `Lists` | the command takes a list of masters and changes each by its own drawing, whether they match or not |
 //! | `Itself` | it goes to every weight in any case |
 //! | `Alone` | it changes the edited weight only, and its dialog says so ([`says_alone`]) |
 //!
@@ -16,7 +17,7 @@
 //!
 //! What is changed in Properties or Transform on a drawing that is no master's, or on a background, goes to that drawing
 //! alone, whatever the switch says: [`on_its_own`] writes `matchLayers: false` into all that these panels send for one.
-//! No command that carries it goes anywhere else, here and in [`super::compatibility::parts_everywhere`]. The same holds for
+//! No command that carries it goes anywhere else, here and in [`super::every_master`]. The same holds for
 //! a dialog that was opened for such a drawing, from whatever panel or menu ([`for_dialog`]).
 
 use craft::ui::runtime::commands::CommandRef;
@@ -47,6 +48,7 @@ pub enum Follows {
     Matches,
     Repeats,
     Adds,
+    Lists,
     Itself,
     Alone,
 }
@@ -88,6 +90,7 @@ const REPEATED: &[&str] = &[
     "path.harmonizeHandles",
     "path.harmonizeNodes",
     "path.loopCorner",
+    "path.makeArc",
     "path.makeInkTrap",
     "path.makeParallel",
     "path.nameContour",
@@ -99,7 +102,9 @@ const REPEATED: &[&str] = &[
     "path.scaleToSameSize",
     "path.setCurveTension",
     "path.setMask",
+    "path.setNodes",
     "path.setReversePaths",
+    "path.simplify",
     "path.slideNode",
     "path.spacePoints",
     "path.tidyUpPaths",
@@ -120,6 +125,12 @@ const NOT_REPEATED: &[&str] = &["filter.glyphAsImage", "filter.repeatLastFilter"
 
 /// The commands that reach every weight without being asked.
 const ITSELF: &[&str] = &["component.setBaseGlyph", "glyph.addComponent", "glyph.componentFromSelection", "glyph.createComposite"];
+
+/// The commands that move a drawing in its own width: each master has its own, so none has to match.
+const LISTS: &[&str] = &["spacing.centerInWidth"];
+
+/// It spaces every master of the font unless it is told which.
+const AUTO_SPACE: &str = "spacing.autoSpace";
 
 /// The commands that add shapes to a letter. What they add is the same in each weight, whatever else is drawn there.
 const ADDS: &[&str] =
@@ -150,6 +161,8 @@ pub fn follows(id: &str) -> Option<Follows> {
         Some(Follows::Repeats)
     } else if ADDS.contains(&id) {
         Some(Follows::Adds)
+    } else if LISTS.contains(&id) {
+        Some(Follows::Lists)
     } else if ALONE.contains(&id) || (takes_param(spec, "layer") && ALONE_AREAS.iter().any(|area| id.starts_with(area))) {
         Some(Follows::Alone)
     } else {
@@ -198,32 +211,37 @@ pub fn on_its_own(app: &mut GlyphCraftApp, from: usize) {
                 Msg::Ask(question) => &mut question.command,
                 _ => continue,
             };
-            stay_all(font, command);
+            stay_all(font, command, true);
         }
     }
     app.sent = sent;
 }
 
 /// [`everywhere`] for what a dialog runs on the drawing it is about: on one that is no master's, or on a background, it stays
-/// there.
+/// there, unless it changes how the glyph is built ([`stay_all`]).
 pub fn for_dialog(app: &GlyphCraftApp, run: &CommandRef) -> Option<Everywhere> {
     let mut run = run.clone();
-    stay_all(app.session.font().ok()?, &mut run);
+    stay_all(app.session.font().ok()?, &mut run, app.places.is_some());
     everywhere(app, &run)
 }
 
-/// Has `command`, or each step of a batch, stay on the drawing it names where that is no master's, or a background.
-fn stay_all(font: &Font, command: &mut CommandRef) {
-    stay(font, &mut command.params);
+/// Has `command`, or each step of a batch, stay on the drawing it names where that is no master's, or a background. With
+/// `built`, what changes how a glyph is built goes on from an intermediate layer or an alternate to those it blends with
+/// ([`super::every_master`]).
+fn stay_all(font: &Font, command: &mut CommandRef, built: bool) {
+    stay(font, &command.id, &mut command.params, built);
     if command.id == BATCH {
         let steps = command.params.get_mut("steps").and_then(Value::as_array_mut);
-        for params in steps.into_iter().flatten().filter_map(|step| step.get_mut("params")) {
-            stay(font, params);
+        for step in steps.into_iter().flatten() {
+            let id = step.get("command").and_then(Value::as_str).unwrap_or_default().to_string();
+            if let Some(params) = step.get_mut("params") {
+                stay(font, &id, params, built);
+            }
         }
     }
 }
 
-fn stay(font: &Font, params: &mut Value) {
+fn stay(font: &Font, command: &str, params: &mut Value, built: bool) {
     let Some(params) = params.as_object_mut() else { return };
     let given: &Map<String, Value> = params;
     let text = |key: &str| given.get(key).and_then(Value::as_str);
@@ -231,7 +249,9 @@ fn stay(font: &Font, params: &mut Value) {
     let listed = given.get("glyphs").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
     let mut glyphs = text("glyph").into_iter().chain(listed).filter_map(|name| font.glyph(name));
     let Some(layer) = glyphs.find_map(|glyph| glyph.layers.iter().find(|layer| layer.id == id)) else { return };
-    if (!layer.is_master_layer() || text("side") == Some("background")) && !given.contains_key("matchLayers") {
+    let sketch = text("side") == Some("background");
+    let goes_on = built && !sketch && layer.is_source_layer() && glyphcraft_engine::cmd::every_master::goes(command, given).is_some();
+    if (!layer.is_master_layer() || sketch) && !goes_on && !given.contains_key("matchLayers") {
         params.insert("matchLayers".into(), Value::Bool(false));
     }
 }
@@ -241,6 +261,15 @@ fn stay(font: &Font, params: &mut Value) {
 /// weights are compared as they were before it.
 pub fn everywhere(app: &GlyphCraftApp, command: &CommandRef) -> Option<Everywhere> {
     if let Some(every) = adding(app, command) {
+        return Some(every);
+    }
+    if command.id == AUTO_SPACE {
+        return space_one(app, command);
+    }
+    let mut left = Vec::new();
+    let other = |id: &str, params: &Map<String, Value>| if on(app) { spread(app, id, params, &mut left) } else { None };
+    if let Some(mut every) = super::every_master::building(app, command, other) {
+        every.left_out = left;
         return Some(every);
     }
     // A point that is added changes no outline, and a weight without it would no longer blend; a corner that becomes a curve
@@ -367,6 +396,18 @@ fn added_to(font: &Font, id: &str, params: &Map<String, Value>) -> Vec<String> {
     names
 }
 
+/// Auto Space for the master in use, in Edit with the switch off. `None` leaves it to every master, as elsewhere.
+fn space_one(app: &GlyphCraftApp, command: &CommandRef) -> Option<Everywhere> {
+    let in_edit = app.places.as_ref().is_some_and(|places| places.active().place == crate::places::edit::DEF.id);
+    if !in_edit || on(app) || command.params.get("masters").is_some() {
+        return None;
+    }
+    let (master, _) = super::every_master::in_use(app)?;
+    let mut params = command.params.as_object().cloned().unwrap_or_default();
+    params.insert("masters".into(), json!([master]));
+    Some(Everywhere { command: CommandRef::with_params(command.id.clone(), Value::Object(params)), left_out: Vec::new() })
+}
+
 fn batch(label: &str, steps: &[(String, Map<String, Value>)]) -> CommandRef {
     let steps: Vec<Value> = steps.iter().map(|(id, params)| json!({ "command": id, "params": params })).collect();
     CommandRef::with_params(BATCH, json!({ "label": label, "steps": steps }))
@@ -376,6 +417,9 @@ type Step = (String, Map<String, Value>);
 
 /// The command `id` on the edited layer and wherever else it goes; `None` when it stays as it is.
 fn spread(app: &GlyphCraftApp, id: &str, params: &Map<String, Value>, left_out: &mut Vec<String>) -> Option<Vec<Step>> {
+    if between(app, params) {
+        return None;
+    }
     match follows(id)? {
         Follows::Matches if params.get("matchLayers").is_some_and(|given| given != &Value::Bool(true)) => None,
         // Its weights are chosen, as in a form that lists them, or it is for one drawing.
@@ -412,8 +456,68 @@ fn spread(app: &GlyphCraftApp, id: &str, params: &Map<String, Value>, left_out: 
             }));
             Some(steps)
         }
+        Follows::Lists if stays(params) => None,
+        Follows::Lists => {
+            let font = app.session.interaction_start().or_else(|| app.session.font().ok())?;
+            let own = params.get("layer")?.as_str()?;
+            if !font.masters.iter().any(|master| master.id == own) {
+                return None;
+            }
+            let glyphs: Vec<_> = glyphs_in(params).filter_map(|name| font.glyph(name)).collect();
+            let drawn = |id: &str| glyphs.iter().any(|glyph| glyph.layers.iter().any(|layer| layer.id == id));
+            let masters: Vec<&str> = font.masters.iter().map(|master| master.id.as_str()).filter(|id| drawn(id)).collect();
+            let mut params = params.clone();
+            params.remove("layer");
+            params.insert("layers".into(), json!(masters));
+            Some(vec![(id.to_string(), params)])
+        }
         // A step that adds takes its whole batch along ([`adding`]).
         Follows::Adds | Follows::Itself | Follows::Alone => None,
+    }
+}
+
+/// The glyphs that `params` name.
+pub(super) fn glyphs_in(params: &Map<String, Value>) -> impl Iterator<Item = &str> {
+    let listed = params.get("glyphs").and_then(Value::as_array).into_iter().flatten();
+    params.get("glyph").into_iter().chain(listed).filter_map(Value::as_str)
+}
+
+/// Whether `params` name an intermediate layer or an alternate, in the window with places: what only moves or reshapes
+/// there is for that drawing. What builds it goes on to the masters ([`super::every_master`]).
+fn between(app: &GlyphCraftApp, params: &Map<String, Value>) -> bool {
+    let text = |key: &str| params.get(key).and_then(Value::as_str);
+    let layer = || {
+        let font = app.session.interaction_start().or_else(|| app.session.font().ok())?;
+        let id = text("layer")?;
+        font.glyph(text("glyph")?)?.layers.iter().find(|layer| layer.id == id)
+    };
+    app.places.is_some() && layer().is_some_and(|layer| !layer.is_master_layer())
+}
+
+/// What a tool asked for on an intermediate layer or an alternate, without what would carry a move to the masters: with Edit
+/// All Masters on the tool names every layer itself.
+pub fn on_this_layer(app: &GlyphCraftApp, command: &mut CommandRef) {
+    let own = |id: &str, params: &mut Value| {
+        let Some(params) = params.as_object_mut() else { return };
+        if between(app, params) && glyphcraft_engine::cmd::every_master::goes(id, params).is_none() {
+            params.remove("matchLayers");
+        }
+    };
+    if command.id != BATCH {
+        return own(&command.id, &mut command.params);
+    }
+    let Some(steps) = command.params.get_mut("steps").and_then(Value::as_array_mut) else { return };
+    let layer = |step: &Value| step.pointer("/params/layer").and_then(Value::as_str).map(str::to_string);
+    // The first step is on the layer in hand; those that free components of the other layers for a move follow it.
+    let first = steps.first().filter(|step| step.get("params").and_then(Value::as_object).is_some_and(|params| between(app, params))).and_then(layer);
+    if let Some(first) = first {
+        steps.retain(|step| layer(step).is_none_or(|layer| layer == first));
+    }
+    for step in steps {
+        let id = step.get("command").and_then(Value::as_str).unwrap_or_default().to_string();
+        if let Some(params) = step.get_mut("params") {
+            own(&id, params);
+        }
     }
 }
 

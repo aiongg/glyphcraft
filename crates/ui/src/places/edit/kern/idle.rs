@@ -84,7 +84,7 @@ impl Kern {
             // It comes only when the canvas was used last.
             Key::Delete | Key::Backspace => return false,
             Key::Escape => self.list.keys.leave(),
-            Key::Num1 | Key::Num2 | Key::Num3 | Key::Num4 | Key::Num5 | Key::Num6 | Key::Num7 | Key::Num8 | Key::Num9 => return false,
+            Key::Num0 | Key::Num1 | Key::Num2 | Key::Num3 | Key::Num4 | Key::Num5 | Key::Num6 | Key::Num7 | Key::Num8 | Key::Num9 => return false,
             _ => {
                 self.list.keys.leave();
                 return false;

@@ -602,6 +602,12 @@ impl Proof {
                         // Hover only: a press goes on to the paper.
                         let response = ui.interact(area, slot.with(("proof line", p, l)), Sense::hover());
                         response.widget_info(|| WidgetInfo::labeled(Role::Label, true, line.text.as_str()));
+                        // A cell of the glyph table: its glyph's name, which the picture does not tell.
+                        if piece.cell.is_some()
+                            && let Some(Source::Glyph(name)) = line.letters.first().map(|letter| &letter.source)
+                        {
+                            response.on_hover_text(&**name);
+                        }
                     }
                     if piece.cell.is_some() {
                         painter.rect_stroke(area, 0.0, Stroke::new(1.0, paper.note.gamma_multiply(part::OFF)), StrokeKind::Middle);

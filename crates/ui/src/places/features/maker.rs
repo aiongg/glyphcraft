@@ -445,7 +445,7 @@ impl Rules {
         let command = draft.command(doc, tag);
         self.want = command.as_ref().ok().map(|(name, params)| Want {
             doc: (doc.id, doc.revision),
-            weight: cx.focus.weight,
+            weight: cx.view.at(cx.focus.weight).key(),
             command: name,
             params: params.clone(),
         });

@@ -216,7 +216,7 @@ fn what_cannot_be_spaced_says_why() {
     assert_eq!(kind(font, "nothing", true, false), Kind::Missing);
     s.execute("glyph.newGlyph", &json!({"name": "a.alt"})).unwrap();
     s.execute("glyph.addComponent", &json!({"glyph": "a.alt", "component": "uni0061"})).unwrap();
-    assert_eq!(kind(s.font().unwrap(), "a.alt", true, false), Kind::Aligned("uni0061".into()));
+    assert_eq!(kind(s.font().unwrap(), "a.alt", true, false), Kind::Aligned(vec!["uni0061".into()]));
 }
 
 /// The window over the test font with `nmod`, a letter made of the n alone, in every weight.
@@ -271,7 +271,7 @@ fn a_change_between_the_drawings_names_them() {
     key(&mut t, "ArrowRight", json!({}));
     assert!(!said(&mut t).to_string().contains("Changed in"), "at a drawn weight");
     run_over(&mut t);
-    key(&mut t, "2", json!({}));
+    go(&mut t, json!({"place": "edit", "weight": 1}));
     for how in ["arrow", "typed"] {
         let before = [0, 1].map(|master| sides(&t, "o", master).0);
         if how == "arrow" {
@@ -318,8 +318,8 @@ fn mono() -> TestApp {
 fn a_monospaced_letter_keeps_its_width() {
     let mut t = mono();
     go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "uni0061"}));
-    for (weight, moved) in [("1", [1.0, 0.0]), ("2", [1.0, 1.0]), ("3", [0.0, 1.0])] {
-        key(&mut t, weight, json!({}));
+    for (weight, moved) in [(0, [1.0, 0.0]), (1, [1.0, 1.0]), (2, [0.0, 1.0])] {
+        go(&mut t, json!({"place": "edit", "weight": weight}));
         let before = [0, 1].map(|master| sides(&t, "uni0061", master));
         key(&mut t, "ArrowRight", json!({}));
         run_over(&mut t);
@@ -377,7 +377,9 @@ fn a_drag_on_the_held_letter_moves_its_drawing_inside_the_width() {
     assert_eq!(steps(&t), before + 1);
     chord(&mut t, "z");
     assert_eq!(sides(&t, "o", 0), o);
-    let from = pos2(from.x - wide, from.y);
+    // The middle of the letter before it, as far as that stands on the paper.
+    let from = pos2(from.x - 0.88 * wide, from.y);
+    assert!(rect(&mut t, "Paper").shrink(20.0).contains(from), "{from:?}");
     drag(&mut t, PointerButton::Primary, from, pos2(from.x + 40.0, from.y));
     assert_eq!((sides(&t, "n", 0), sides(&t, "o", 0)), (n, o));
     assert!(found(&mut t, "Left of o").is_none(), "the press held the letter before it");
@@ -577,7 +579,7 @@ fn a_drawing_moves_inside_a_width_that_follows() {
 fn a_change_goes_to_the_weight_of_the_line() {
     let mut t = opened("o");
     let (light, bold) = (sides(&t, "o", 0), sides(&t, "o", 1));
-    key(&mut t, "3", json!({}));
+    chord(&mut t, "2");
     key(&mut t, "ArrowRight", json!({}));
     run_over(&mut t);
     assert_eq!((sides(&t, "o", 0), sides(&t, "o", 1).0), (light, bold.0 + 1.0));

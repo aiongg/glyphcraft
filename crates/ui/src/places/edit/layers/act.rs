@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use craft::host::PickRequest;
 use craft::ui::runtime::commands::CommandRef;
 use egui::{Rect, Ui, pos2, vec2};
 use glyphcraft_engine::cmd::drawing_group;
@@ -704,6 +705,7 @@ impl Layers {
             Glyph(Arc<str>),
             Typed(String),
             From(Source),
+            File,
         }
         let open = opener.clicked();
         if open {
@@ -737,10 +739,16 @@ impl Layers {
                 if saved && panel::Row::new("saved", &saved_name).show(ui).0.clicked() {
                     picked = Some(Pick::From(Source::Saved));
                 }
+            });
+            note(ui, words.other_fonts.as_str());
+            panel::list(ui, |ui| {
                 for (id, title) in &others {
                     if panel::Row::new(("font", id), title).show(ui).0.clicked() {
                         picked = Some(Pick::From(Source::Open(*id)));
                     }
+                }
+                if panel::Row::new("font file", words.font_file.as_str()).show(ui).0.clicked() {
+                    picked = Some(Pick::File);
                 }
             });
             picked
@@ -763,6 +771,13 @@ impl Layers {
                 (Source::Here, Some(named))
             }
             Pick::From(from) => (from, None),
+            Pick::File => {
+                let title = words.font_file.as_str().trim_end_matches('\u{2026}');
+                let request = PickRequest::open("document").title(title).filter(words.fonts.as_str(), crate::app::open::OPEN_EXTENSIONS);
+                cx.pick_for(request, words.no_window.as_str(), crate::places::edit::BACKGROUND_FONT, json!({}));
+                panel::shut(ui, opener);
+                return;
+            }
         };
         let edge = behind::first_edge(cx, letter.as_deref().unwrap_or(&cx.focus.glyph.clone()));
         if !self.behind.add(from, letter, edge) {

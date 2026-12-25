@@ -8,13 +8,14 @@ use std::sync::Arc;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Align, Align2, Layout, Rect, ScrollArea, Stroke, Ui, Vec2, pos2, vec2};
+use glyphcraft_geom::Affine;
 use glyphcraft_model::{Glyph, Shape};
 use serde_json::{Value, json};
 
 use super::again::{self, AGAIN, Again, Why};
 use super::faults::{self, Fault, Kink, What, outline};
 use super::lists::Listing;
-use super::pane::named;
+use super::pane::{named, tell};
 use super::{Mode, Weights, WeightsWords, edit, fill};
 use crate::places::edit::checks::blending;
 use crate::places::kit::panel::{HeadIcon, MenuRow, Row, RowTurn, Section, body_and_foot, context_menu, empty, foot, list, tabs};
@@ -70,8 +71,6 @@ const ACROSS: usize = 5;
 const BASE: f32 = 0.26;
 /// Most paths of a picture that have a number or a start.
 const MAX_STARTS: usize = 40;
-/// Most numbers of an order a row has.
-const MAX_ORDER: usize = 6;
 /// The most of the pane that the panel takes.
 const SHARE: f32 = 0.45;
 
@@ -106,9 +105,9 @@ fn label(fault: &Fault, words: &CompatWords) -> String {
         What::Types => &words.types,
         What::Shapes(..) => &words.shapes,
         What::Parts => &words.parts,
-        What::Mixed | What::Order(_) => &words.order,
-        What::Start { reverse: true, .. } => &words.reverse,
-        What::Start { .. } => &words.start,
+        What::Order => &words.order,
+        What::Direction => &words.reverse,
+        What::Start => &words.start,
         What::Anchors(_) => &words.anchors,
         What::Kink(_) => &words.kink,
         What::Said(text) => return text.clone(),
@@ -116,19 +115,15 @@ fn label(fault: &Fault, words: &CompatWords) -> String {
     text.as_str().to_string()
 }
 
-fn value(fault: &Fault) -> String {
+/// The master at fault, both where either may be, with what can be said in a number or a name.
+fn value(fault: &Fault, name: impl Fn(&str) -> String) -> String {
+    let at_fault = if fault.either { format!("{}, {}", name(&fault.against), name(&fault.layer)) } else { name(&fault.layer) };
     match &fault.what {
-        What::Shapes(own, others) => format!("{own} / {others}"),
-        What::Order(order) => {
-            let mut out: Vec<String> = order.iter().take(MAX_ORDER).map(|i| (i + 1).to_string()).collect();
-            if order.len() > MAX_ORDER {
-                out.push("…".to_string());
-            }
-            out.join(" ")
-        }
+        What::Shapes(own, others) if fault.either => format!("{at_fault}: {others} / {own}"),
+        What::Shapes(own, others) => format!("{at_fault}: {own} / {others}"),
         What::Anchors(Some(anchor)) => anchor.clone(),
         What::Kink(kink) => format!("{}\u{b0}", number(kink.angle.round())),
-        _ => String::new(),
+        _ => at_fault,
     }
 }
 
@@ -173,8 +168,8 @@ fn mark(ui: &Ui, rect: Rect, (origin, scale): (egui::Pos2, f32), glyph: &Glyph, 
     let look = Look::of(ui);
     let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(rect));
     let at = |x: f64, y: f64| origin + vec2(x as f32 * scale, -y as f32 * scale);
-    let numbers = matches!(fault.what, What::Order(_) | What::Mixed);
-    if let Some(layer) = glyph.layer(id).filter(|_| numbers || matches!(fault.what, What::Start { .. })) {
+    let numbers = fault.what == What::Order;
+    if let Some(layer) = glyph.layer(id).filter(|_| numbers || matches!(fault.what, What::Start | What::Direction)) {
         for (nth, shape) in outline(layer).enumerate().take(MAX_STARTS) {
             let Shape::Path(path) = shape else { continue };
             let Some(first) = path.nodes.first().map(|n| at(n.x, n.y)) else { continue };
@@ -185,11 +180,20 @@ fn mark(ui: &Ui, rect: Rect, (origin, scale): (egui::Pos2, f32), glyph: &Glyph, 
             }
         }
     }
-    if fault.layer != id {
+    if fault.layer != id && !(fault.either && fault.against == id) {
         return;
     }
+    // The whole path, where one is at fault.
+    if fault.layer == id
+        && let Some(path) = fault.path(glyph).and_then(|path| path.to_bez().ok())
+    {
+        let (scale, x, y) = (f64::from(scale), f64::from(origin.x), f64::from(origin.y));
+        for line in crate::canvas::paint::flatten(&path, Affine::new([scale, 0.0, 0.0, -scale, x, y])) {
+            painter.add(egui::Shape::line(line, Stroke::new(1.0, look.bad)));
+        }
+    }
     icon::paint(&painter, Rect::from_min_size(rect.right_top() - vec2(16.0, -2.0), Vec2::splat(12.0)), Icon::Warning, 12.0, look.warn);
-    if let Some((x, y)) = fault.at {
+    if let Some((x, y)) = fault.at.filter(|_| fault.layer == id) {
         painter.circle_stroke(at(x, y), 5.0, Stroke::new(1.5, look.bad));
     }
 }
@@ -285,7 +289,7 @@ impl Weights {
     /// What repairs `fault` of the held glyph; `None` where somebody has to draw.
     fn mend(&mut self, cx: &mut PlaceCx<'_>, fault: &Fault, words: &WeightsWords) -> Option<Mend> {
         let held = Arc::clone(&cx.focus.glyph);
-        if let Some(command) = fault.repair(&held, words) {
+        if let Some(command) = fault.repair(words) {
             return Some(Mend::Now(command));
         }
         if let What::Kink(kink) = &fault.what {
@@ -335,7 +339,7 @@ impl Weights {
     /// kinks stay for the person, glyph by glyph.
     fn calls(&self, problems: &[Problem]) -> Vec<Value> {
         let mixed = self.faults.matchable();
-        let turned = |p: &&Problem| matches!(p.fault.what, What::Order(_) | What::Start { node: Some(_), .. });
+        let turned = |p: &&Problem| matches!(p.fault.what, What::Order | What::Direction | What::Start) && !p.fault.is_matchable();
         let turned: Vec<&str> = problems.iter().filter(turned).map(|p| &*p.name).collect();
         let mut calls = Vec::new();
         if !mixed.is_empty() {
@@ -396,10 +400,10 @@ impl Weights {
         let reveal = std::mem::take(&mut self.reveal);
         let redraw = shared.repair_again.as_str();
         // The icon of a row; a drawing that is lost by its repair has the repair in a menu, which says what comes instead.
-        let icons = |nth: usize, fault: &Fault, name: &str| -> Vec<HeadIcon<'_>> {
+        let icons = |nth: usize, fault: &Fault| -> Vec<HeadIcon<'_>> {
             let fix = || HeadIcon::new("fix", Icon::Fix, words.fix.as_str());
             match (&mend, &mends) {
-                _ if selected != Some(nth) => fault.repair(name, &shared).map(|_| fix().off(!ready)).into_iter().collect(),
+                _ if selected != Some(nth) => fault.repair(&shared).map(|_| fix().off(!ready)).into_iter().collect(),
                 (Some(Mend::Now(_)), _) => vec![fix().off(!ready)],
                 (Some(Mend::Again(how)), row) => match (&**how, row) {
                     // It says why instead of what it would do.
@@ -422,7 +426,7 @@ impl Weights {
         let mut turn = None;
         let mut row = |ui: &mut Ui, nth: usize| {
             let Some(problem) = problems.get(nth) else { return };
-            let (name, value) = (label(&problem.fault, &words), value(&problem.fault));
+            let (name, value) = (label(&problem.fault, &words), value(&problem.fault, |id| named(&shared, &doc, id)));
             // The glyph as it stands in the master that the wrong one differs from.
             let stands = |id: &str| listing.masters.iter().find(|m| m.weight.drawn.as_deref() == Some(id));
             let master = stands(&problem.fault.against).or(listing.masters.first());
@@ -432,11 +436,13 @@ impl Weights {
                 }
             };
             let mut row = Row::new(("compatibility", &*problem.name), &name).paint(LETTER, &letter).quiet(&value);
-            row = row.on(selected == Some(nth)).icons(icons(nth, &problem.fault, &problem.name));
+            row = row.on(selected == Some(nth)).icons(icons(nth, &problem.fault));
             if problem.stops {
                 row = row.sign(Icon::Warning, look.warn, words.stops.as_str());
             }
             let (response, did) = row.show(ui);
+            // The whole name: the glyph, what is wrong with it, and in which master.
+            let response = response.on_hover_text(format!("{}: {}", doc.show(&problem.name), tell(&shared, &doc, &problem.fault)));
             if reveal && selected == Some(nth) {
                 ui.scroll_to_rect(response.rect, None);
             }
@@ -522,7 +528,7 @@ impl Weights {
                         cx.edit(command);
                     }
                     ("fix", _) if selected != Some(nth) => {
-                        if let Some(command) = fault.repair(&problem.name, &shared) {
+                        if let Some(command) = fault.repair(&shared) {
                             self.finish(cx);
                             cx.edit(command);
                         }

@@ -13,7 +13,7 @@ status = "inferred"
 id = "places.edit.view"
 area = "ui-chrome"
 milestone = "M5"
-summary = "When a text gets another size, line spacing, weight, features or language, the caret one types at or the held letter stays where it is on the screen; without either, the middle of what shows of the text does. Ctrl 0 shows the held letter, then its whole line, then all texts."
+summary = "When a text gets another size, line spacing, weight, features or language, the held letter, or the caret one types at for another look, stays where it is on the screen; without either, the line stays where it begins for another size or line spacing, and else the middle of what shows of the text does. Ctrl 0 fits the held letter to the canvas, and once more goes back to the view before."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 
@@ -22,6 +22,14 @@ id = "places.edit.signs"
 area = "ui-chrome"
 milestone = "M5"
 summary = "A letter that is not drawn has a pale sign on the baseline, as high as the x-height of the font for small letters and its cap height for all others, at every zoom; the lists show it the same way. A letter whose drawings do not blend has a warning sign in its place at the weights between them."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.edit.unavailable"
+area = "ui-chrome"
+milestone = "M5"
+summary = "While the masters of the held letter don't match, a row over the axes says which styles are unavailable and the first cause, with the part one sees first and its technical name in brackets: The accent ´ (acutecomb) is missing in Bold. It names the master that differs from most of the others, else the one changed last, else both. A button repairs that master in one undo step where the repair is certain, Show opens Compatibility at the glyph and the master, and a small window explains how weights are calculated. The row waits until a drag has ended or a path is closed, and the view does not move when it comes or goes. Where a path begins at another node, runs the other way or stands in another order in a master, and styles are calculated all the same but come out broken, the row calls them distorted. Anchors alone are no cause."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 
@@ -45,7 +53,7 @@ status = "inferred"
 id = "places.edit.dock"
 area = "ui-chrome"
 milestone = "M5"
-summary = "Panels stand around the canvas of Edit: the tools in a rail of one or more columns, the others docked left or right, floating as windows of the system, joined as tabs or collapsed to icons. At first Glyphs and Kerning stand at the left, Properties over Layers at the right, and beside them a column of icons, each of which opens its one panel over the canvas. The three dots at the end of the row of the tabs have the rows of the panel in front, Collapse to Icons and Close Panel. The Window menu has a check row for each. A panel stays open when the tool changes, and Close pressed in a floating one closes that panel. With the rail closed the options row has the tools. Related tools share a button, which shows the one that was on last; a right click or a long press opens the others."
+summary = "Panels stand around the canvas of Edit: the tools in a rail of one or more columns, the others docked left or right, floating as windows of the system, joined as tabs or collapsed to icons. At first Glyphs and Kerning stand at the left, Properties over Layers at the right, and beside them a column of icons, each of which opens its one panel over the canvas. An icon has a dot while its panel has something to tell, and says it in its tooltip. The three dots at the end of the row of the tabs have the rows of the panel in front, Collapse to Icons and Close Panel. The Window menu has a check row for each. A panel stays open when the tool changes, and Close pressed in a floating one closes that panel. With the rail closed the options row has the tools. Related tools share a button, which shows the one that was on last; a right click or a long press opens the others."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 
@@ -245,7 +253,15 @@ guesses = ["A letter to look at is shown halfway between the two drawings that d
 id = "places.edit.pairsMany"
 area = "ui-chrome"
 milestone = "M5"
-summary = "In the tab Pairs of the panel Kerning a press holds a pair, Cmd adds or takes out a row and Shift chooses the rows up to one. The list then has the keyboard, whatever tool is on: Up and Down go through the rows, Left and Right and 0 go to every chosen pair at the held weight, Delete takes them out and Alt with Delete does so in every weight. A value dragged or typed (-20, +=5, *0.9) in the field of a chosen row goes to all of them. Copy, Cut, Paste and Select All of the Edit menu act on the rows; Paste asks about pairs with another value. A right click has the same. Each is one undo step. A check marks a pair one has looked at, and the bottom row counts them; a pair one leaves for another is checked too. Add Pair gives a pair that is typed a value of 0."
+summary = "In the tab Pairs of the panel Kerning a press holds a pair, Cmd adds or takes out a row and Shift chooses the rows up to one. The list then has the keyboard, whatever tool is on: Up and Down go through the rows, Left and Right and 0 go to every chosen pair at the held weight, Delete takes them out and Alt with Delete does so in every weight. A value dragged or typed (-20, +=5, *0.9) in the field of a chosen row goes to all of them. Copy, Cut, Paste and Select All of the Edit menu act on the rows; Paste asks about pairs with another value. A right click has the same. Each is one undo step. Each row has a box that checks the pair, and the bottom row counts the checked ones. Return checks the chosen pair and goes to the next one; nothing else checks a pair. Previous Pair, Next Pair and the arrows only move: through the list when the pair was chosen there, along the line when it was chosen on the canvas. Add Pair gives a pair that is typed a value of 0."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+
+[[behavior]]
+id = "places.edit.kernCaret"
+area = "ui-chrome"
+milestone = "M5"
+summary = "With the Text tool and the caret between two letters Alt with Left or Right moves the letter after the caret by 1 unit where the arrow points, with Shift by 10, by the rules of the Kerning tool: for the groups or an exception, at the weight of the line, a run of presses as one undo step. The caret stays, and the value stands under the gap until 1.5 seconds after the last press. The keys of the engine's kerning commands work there as well. At the ends of a line and with letters selected these keys do nothing."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 
@@ -333,6 +349,20 @@ params = "{}"
 area = "layers"
 milestone = "M5"
 summary = "Shows and hides a glyph with strokes like those of the held one behind the drawing in Edit, as the eye of its row in Layers does. The first time it adds that row. When the font has no such glyph, the window says so."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+own = true
+
+[[command]]
+id = "glyph.inThisMasterOnly"
+label = "In This Master Only"
+menu = []
+shortcut = ""
+kind = "ui"
+params = "{command: id, params?: object}"
+area = "interpolation"
+milestone = "M5"
+summary = "Runs a command that changes how a glyph is built, such as Decompose Glyph, on the master in use alone; without it the window sends such a command to every master of the glyph that matches. The submenu \"In Regular Only\", with the name of that master, stands at the end of the menus Glyph and Path and of the context menu while the font has several masters, and Search names its rows in full. A button in a panel or the options bar does the same with Alt held, and on a right click."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 own = true

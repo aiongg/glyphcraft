@@ -93,7 +93,9 @@ fn leading(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     }
     let name = lay_in(ui.painter(), &title, bold(size::TEXT), look.text, width - 34.0);
     let end = rect.left() + gap::S + name.size().x;
-    ui.painter().galley(Align2::LEFT_CENTER.anchor_size(pos2(rect.left() + gap::S, rect.center().y), name.size()).min, name, look.text);
+    let at = Align2::LEFT_CENTER.anchor_size(pos2(rect.left() + gap::S, rect.center().y), name.size());
+    kit::tell_cut(ui, at, &name, &title);
+    ui.painter().galley(at.min, name, look.text);
     if let Some(button) = &button {
         let arrow = Rect::from_center_size(pos2(end + 12.0, rect.center().y), Vec2::splat(16.0));
         icon::paint(ui.painter(), arrow, Icon::Down, size::icon(), look.quiet);

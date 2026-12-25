@@ -43,6 +43,7 @@ pub mod preview_host;
 pub mod print_host;
 pub mod recovery;
 pub mod saving;
+pub mod script_texts;
 pub mod shortcuts;
 pub mod sidebar;
 pub mod startup;
@@ -287,7 +288,7 @@ pub struct GlyphCraftApp {
     /// The gradient knob drag in progress (`canvas::color::knobs`).
     pub knobs: crate::canvas::color::knobs::KnobDrag,
     /// The press on an incompatibility bar or a line end of the Master Compatibility view (`canvas::compatibility`).
-    pub compat_press: Option<crate::canvas::compatibility::Press>,
+    pub compat_press: Option<crate::app::models::compatibility::EndDrag>,
     /// The last press on the canvas was such a one: what follows it up to the next press is not the tool's.
     pub compat_taken: bool,
     /// Where the pointer last was over the canvas, in the edited glyph's font units, while the Master Compatibility view
@@ -326,6 +327,8 @@ pub struct GlyphCraftApp {
     pub preview_host: Option<Box<dyn preview_host::PreviewHost>>,
     /// The Print dialog (`dialogs::print`).
     pub printing: crate::dialogs::print::PrintState,
+    /// The files Import Outlines is open for.
+    pub importing: Option<crate::dialogs::import_outlines::Importing>,
     /// The system's print service; `None` in tests, which print nothing.
     #[cfg(not(target_arch = "wasm32"))]
     pub print_host: Option<Arc<dyn print_host::PrintHost>>,
@@ -451,6 +454,7 @@ impl GlyphCraftApp {
             frame_hook: None,
             preview_host: None,
             printing: Default::default(),
+            importing: None,
             #[cfg(not(target_arch = "wasm32"))]
             print_host: None,
             user_store: None,
@@ -680,7 +684,7 @@ impl GlyphCraftApp {
                 about.show(self)?;
                 let inner = match *inner {
                     // The letters it goes into are those chosen in the font it is about.
-                    Msg::Run(command) => Msg::Run(crate::canvas::images::drop::picked(self, command)),
+                    Msg::Run(command) => Self::route(crate::canvas::images::drop::picked(self, command)),
                     other => other,
                 };
                 self.apply_now(inner, ask_files, origin)
@@ -705,16 +709,7 @@ impl GlyphCraftApp {
                 {
                     return Ok(asked);
                 }
-                if origin == Origin::Person
-                    && let Some(every) = crate::shell::compatibility::parts_everywhere(self, &command)
-                {
-                    let reply = self.apply_now(Msg::Run(every), false, origin)?;
-                    if command.id == "edit.delete" {
-                        // What is left has other places in the letter.
-                        self.tools.selection = glyphcraft_tools::Selection::new();
-                    }
-                    return Ok(reply);
-                }
+                let of_masters = (origin == Origin::Person && self.places.is_some()).then(|| command.clone());
                 let every = if origin == Origin::Person { every_weight::everywhere(self, &command) } else { None };
                 let left_out = every.as_ref().and_then(every_weight::Everywhere::notice);
                 let asked = command.id.clone();
@@ -729,6 +724,7 @@ impl GlyphCraftApp {
                 let began = self.session.active().map(|d| d.revision);
                 let window_text = crate::canvas::text::commands::before_engine(self, &command.id, &mut params);
                 let before = self.session.active().map(|d| (d.id, Arc::clone(&d.font)));
+                let font_before = of_masters.as_ref().and(before.as_ref()).map(|(_, font)| Arc::clone(font));
                 let was = crate::canvas::tools::undone::Was::before(self, &command.id);
                 let work = if origin == Origin::Control { self.control.work.take() } else { None };
                 let result = match work {
@@ -767,8 +763,11 @@ impl GlyphCraftApp {
                         return Err(listed.unwrap_or(error));
                     }
                 };
-                if in_places && let (Some(began), Some(name)) = (began, names::said(&command.id, &params)) {
-                    self.session.name_newest_step(began, &name);
+                if in_places && let Some(began) = began {
+                    let name = || crate::shell::every_master::step_name(self.session.font().ok()?, of_masters.as_ref()?);
+                    if let Some(name) = names::said(&command.id, &params).or_else(name) {
+                        self.session.name_newest_step(began, &name);
+                    }
                 }
                 crate::shell::switches::mirror(self);
                 let reply = match command.id.as_str() {
@@ -815,7 +814,16 @@ impl GlyphCraftApp {
                 let notice = told.or_else(|| self.after_command(&command, &reply)).or_else(|| notices::notice(&command.id, &reply));
                 let notice = notice.or(locked).or(left_out);
                 let exported = if origin == Origin::Person { export_results::after_run(self, &command.id, &reply) } else { None };
-                if let Some(notice) = opened.pop().or(exported).or(notice) {
+                let told = of_masters.zip(font_before).zip(self.session.font().ok());
+                let told = told.and_then(|((asked, before), font)| crate::shell::every_master::message(&before, font, &asked, &reply));
+                if let Some(mut told) = told {
+                    // What the command itself warns of. The layers it left alone are in the message.
+                    let warns = own.as_ref().filter(|(_, own)| own.get("matched").is_none()).and_then(|(one, own)| notices::notice(&one.id, own));
+                    if let Some(warns) = warns {
+                        told.words = format!("{}. {warns}", told.words.trim_end_matches('.'));
+                    }
+                    self.tell(told);
+                } else if let Some(notice) = opened.pop().or(exported).or(notice) {
                     self.status = notice;
                 }
                 if let Some(name) = first_name {
@@ -859,6 +867,14 @@ impl GlyphCraftApp {
                 Ok(json!({ "tool": self.view.tool, "previous": previous }))
             }
             Msg::View(view) => self.apply_view(view).map(|()| Value::Null),
+        }
+    }
+
+    /// Says what a command did to the masters, with its button.
+    pub(crate) fn tell(&mut self, told: crate::shell::every_master::Told) {
+        self.status.clone_from(&told.words);
+        if let Some(places) = &mut self.places {
+            places.told = Some(told);
         }
     }
 
@@ -917,6 +933,7 @@ impl GlyphCraftApp {
                     // The Mac's bar takes new rows only while it is closed, so they are made before it opens.
                     document_menu::refresh(self);
                     crate::shell::window::refresh_menu(self);
+                    menu_states::refresh_master(self);
                 }
                 return;
             }
@@ -1161,7 +1178,8 @@ fn ends_change(msg: &Msg) -> bool {
         Msg::Run(command) | Msg::Shell(command) => {
             glyphcraft_engine::find_command(&command.id).is_none_or(|spec| spec.journal) && crate::shell::getters::find(&command.id).is_none()
         }
-        Msg::Preview(_) | Msg::Tool(_) | Msg::For(..) | Msg::Show(_) => true,
+        Msg::Tool(input) => !input.passes_by(),
+        Msg::Preview(_) | Msg::For(..) | Msg::Show(_) => true,
         // An `Ask` runs its command as one of the first two; `Change` looks after itself.
         Msg::Ask(_) | Msg::Change(_) | Msg::View(_) => false,
     }
@@ -1232,9 +1250,13 @@ impl GlyphCraftApp {
                 continue;
             }
             // A key fires only the commands whose shortcut works where the window is (a tool's keys not in Font View).
-            if by_key && !catalog::shortcut_works(&command.id, self.font_view_shows(), self.view.tool) {
-                continue;
-            }
+            // Another one may have the same key there.
+            let command = if by_key && !catalog::shortcut_works(&command.id, self.font_view_shows(), self.view.tool) {
+                let Some(other) = shortcuts::instead(self, &command) else { continue };
+                other
+            } else {
+                command
+            };
             // A spacing or kerning key pressed while a button has the keyboard acts on the text as it does on the canvas.
             if by_key && let Some(id) = crate::canvas::text::input::side_shortcut(&command.id) {
                 if fired.phase != FirePhase::Release

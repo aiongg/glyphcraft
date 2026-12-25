@@ -16,7 +16,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use craft::keymap::keymap::Overrides;
-use craft::menu::{ItemKind, MenuBar, Row};
+use craft::menu::{Alternate, ItemKind, MenuBar, Row};
 use craft::ui::canvas::ViewCommands;
 use craft::ui::contract::{Revision, Tracked};
 use craft::ui::runtime::commands::{
@@ -34,6 +34,7 @@ use super::shortcuts::ModuleKey;
 use super::tongue::Tongue;
 use crate::places::edit::shows::{IDLE_ROWS, ShowWords, menu_name};
 use crate::shell::commands::{self as shell_commands, UiCommand};
+use crate::shell::every_master;
 
 /// The menus of the menu bar, in order. A row whose path starts elsewhere is not shown.
 pub use glyphcraft_engine::menu_tables::MENU_ORDER;
@@ -129,6 +130,8 @@ pub struct Catalog {
     greyed_key: Option<u64>,
     /// The window with places shows, not the one with panels.
     places: bool,
+    /// The name of the master in use, where a command can be kept to it.
+    master: Option<String>,
     /// The commands that open a dialog when fired without parameters (`dialogs::for_command`), asked once.
     dialogs: Vec<&'static str>,
 }
@@ -169,6 +172,7 @@ impl Catalog {
             greyed: Vec::new(),
             greyed_key: None,
             places: false,
+            master: None,
             dialogs,
         }
     }
@@ -358,6 +362,20 @@ impl Catalog {
         }
     }
 
+    /// Says which master is in use, by name, for the submenu of the commands kept to it; `None`: they can't be. The menu bar
+    /// is rebuilt only when it changed.
+    pub fn set_master(&mut self, master: Option<String>) {
+        if self.master != master {
+            self.master = master;
+            self.rebuild_menu();
+        }
+    }
+
+    /// The name of the master in use, where a command can be kept to it.
+    pub fn master(&self) -> Option<&str> {
+        self.master.as_deref()
+    }
+
     /// Whether the window with places shows, which calls things by its own names ([`names`]).
     pub fn in_places(&self) -> bool {
         self.places
@@ -394,6 +412,7 @@ impl Catalog {
             dialogs: &self.dialogs,
             places: self.places,
             own_select_all: self.custom.iter().any(|(id, _)| id == SELECT_ALL),
+            master: self.master.as_deref(),
         };
         let rebuilt = menu(|at| enabled.get(at).copied().unwrap_or(true), &states, &self.lists, &recent, &self.panels, &extra);
         if *self.menu != rebuilt {
@@ -542,7 +561,12 @@ struct MenuStates<'a> {
     places: bool,
     /// The user gave Select All a shortcut of their own, which is the app's command's.
     own_select_all: bool,
+    /// The name of the master in use, where a command can be kept to it (`shell::every_master`).
+    master: Option<&'a str>,
 }
+
+/// The menus that end in the submenu of the commands for the master in use alone.
+const WITH_ONLY: [&str; 2] = ["Glyph", "Path"];
 
 impl MenuStates<'_> {
     /// `row` with its check mark when it is a switch's.
@@ -562,10 +586,45 @@ impl MenuStates<'_> {
     fn has_row(&self, id: &str) -> bool {
         use crate::places::commands::{PANELS_ROW, ROWS};
         if self.places {
-            id != PANELS_ROW && !crate::places::edit::frame::REPLACED_ROWS.contains(&id) && !IDLE_ROWS.contains(&id)
+            id != PANELS_ROW && !every_master::left_out(id) && !crate::places::edit::frame::REPLACED_ROWS.contains(&id) && !IDLE_ROWS.contains(&id)
         } else {
             !ROWS.contains(&id)
         }
+    }
+
+    /// The command the row of `id` runs while Alt is held.
+    fn alternate(&self, id: &str) -> Option<Alternate> {
+        super::menu_alternates::menu_alternate(id).filter(|alt| !(self.places && every_master::left_out(&alt.command.id)))
+    }
+
+    /// The rows of the submenu for the master in use, each like its own among `rows`, without a key; none where the font
+    /// has one master.
+    fn only(&self, rows: &[(&'static str, &'static [&'static str], Row)]) -> Vec<Row> {
+        let Some(master) = self.master.filter(|_| self.places) else { return Vec::new() };
+        let name = every_master::only_name(master);
+        let mut out = Vec::new();
+        for top in WITH_ONLY {
+            let mut own: Vec<Row> = Vec::new();
+            for (_, _, row) in rows.iter().filter(|(_, menu, _)| menu.first() == Some(&top)) {
+                if !every_master::offered(&row.command.id, &row.command.params) {
+                    continue;
+                }
+                let mut params = serde_json::json!({ "command": row.command.id });
+                if let (Some(params), false) = (params.as_object_mut(), row.command.params.is_null()) {
+                    params.insert("params".into(), row.command.params.clone());
+                }
+                let mut row = row.clone();
+                row.path = vec![top.to_string(), name.clone()];
+                row.command = CommandRef::with_params(every_master::ONLY, params);
+                (row.alternate, row.shortcut) = (None, None);
+                own.push(row);
+            }
+            if !own.is_empty() {
+                out.push(Row::separator(&[top]));
+                out.append(&mut own);
+            }
+        }
+        out
     }
 
     /// Why the selection greys out the row of `id`, if it does.
@@ -596,7 +655,7 @@ fn menu(enabled: impl Fn(usize) -> bool, states: &MenuStates<'_>, lists: &[Row],
             row.enabled = false;
             row.tooltip = Some(why.to_string());
         }
-        row.alternate = super::menu_alternates::menu_alternate(spec.id);
+        row.alternate = states.alternate(spec.id);
         match super::menu_variants::rows(&row) {
             Some(variants) => listed.extend(variants.into_iter().map(|mut row| {
                 if states.places {
@@ -618,7 +677,7 @@ fn menu(enabled: impl Fn(usize) -> bool, states: &MenuStates<'_>, lists: &[Row],
             row.enabled = false;
             row.tooltip = Some(why.to_string());
         }
-        row.alternate = super::menu_alternates::menu_alternate(command.id);
+        row.alternate = states.alternate(command.id);
         listed.push((command.id, command.menu, row));
     }
     for row in lists {
@@ -632,6 +691,7 @@ fn menu(enabled: impl Fn(usize) -> bool, states: &MenuStates<'_>, lists: &[Row],
             row.label = names::words(&row.label).into_owned();
         }
     }
+    let only = states.only(&listed);
     let mut rows: Vec<Row> = arrange(listed, recent.to_vec(), panels)
         .into_iter()
         .map(|placed| match placed {
@@ -643,9 +703,10 @@ fn menu(enabled: impl Fn(usize) -> bool, states: &MenuStates<'_>, lists: &[Row],
         rows.extend(extra.iter().cloned());
         return craft::menu::from_items(MENU_ORDER, &rows);
     }
-    // The names of macros, of their folders and of open fonts are their own.
+    // The names of macros, of their folders, of masters and of open fonts are their own.
     let own = rows.len();
     rows.extend(extra.iter().cloned());
+    rows.extend(only);
     for (at, row) in rows.iter_mut().enumerate() {
         for part in row.path.iter_mut().take(if at < own { usize::MAX } else { 1 }) {
             let ours = names::words(part).into_owned();

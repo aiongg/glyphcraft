@@ -180,6 +180,11 @@ impl Look {
         super::looks::of(ui)
     }
 
+    /// The look of the window `painter` draws in, for a drawing that is handed no `Ui`.
+    pub fn of_painter(painter: &egui::Painter) -> &'static Look {
+        super::looks::of_painter(painter)
+    }
+
     /// A line between two parts of the window.
     pub fn rule(&self) -> Stroke {
         Stroke::new(1.0, self.line)
@@ -388,6 +393,8 @@ pub mod part {
     pub const WORDS: f32 = 118.0;
     pub const DIALOG_WORDS: f32 = 180.0;
     pub const AFTER_WORDS: f32 = 10.0;
+    /// The least of its body a dialog shows over its buttons, however small its window.
+    pub const DIALOG_LEAST: f32 = 64.0;
     /// The room in a field before its text, that of its chevron, of its arrows, and the side of a sign and of a chevron.
     pub const INSET: f32 = 8.0;
     pub const CHEVRON_ROOM: f32 = 18.0;

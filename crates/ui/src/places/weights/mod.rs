@@ -66,7 +66,7 @@ use super::kit::{self, panel};
 use super::properties::{Of, Properties, Thing};
 use super::shared::letters::Letters;
 use super::shared::line::Side;
-use super::shared::pan::{Move, Pan, Sizes};
+use super::shared::pan::{self, Move, Pan, Sizes};
 use super::shared::words::{Words, typed};
 use super::tokens::{gap, size};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press, used};
@@ -126,6 +126,9 @@ craft::ui::words! {
         smooth: "glyphcraftWeights.smooth" = "Smooth Node between Masters";
         repair_start: "glyphcraftWeights.repairStart" = "Match Start Node";
         repair_order: "glyphcraftWeights.repairOrder" = "Match Path Order";
+        repair_direction: "glyphcraftWeights.repairDirection" = "Match Path Direction";
+        /// Components on one side and paths on the other, or a component that is missing.
+        repair_parts: "glyphcraftWeights.repairParts" = "Match Components";
         repair_again: "glyphcraftWeights.repairAgain" = "Redraw from Other Masters";
         /// Said once a drawing began again as a copy.
         copied_lighter: "glyphcraftWeights.copiedLighter" = "Copied from {other}: make it lighter now.";
@@ -318,7 +321,7 @@ impl Weights {
     /// before and after it.
     fn read_view(&mut self, ui: &Ui, canvas: &Response, cx: &PlaceCx<'_>, actual: f32) -> (f32, f32) {
         let here = ui.ctx().memory(|m| m.focused()).is_none_or(|id| id == canvas.id);
-        let space = here && cx.active && self.typing.is_none() && ui.input(|i| i.key_down(Key::Space));
+        let space = here && cx.active && self.typing.is_none() && pan::space(ui.ctx());
         let was = self.zoom;
         self.pan.read(ui, canvas, space, &mut self.zoom, &Sizes { range: ZOOM, usual: 1.0, actual });
         (was, self.zoom)

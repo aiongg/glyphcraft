@@ -211,7 +211,7 @@ fn the_plan_reads_inside_the_automation_roots() {
     wait(&mut t, "Export 3 Files");
     t.app.control.roots = AutomationRoots::new(Some(&root), Some(&root)).unwrap();
     t.ok("engine.execute", json!({"command": "spacing.setWidth", "params": {"glyphs": ["n"], "value": 600}}));
-    wait(&mut t, "Problems");
+    wait(&mut t, "Stops the Export");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -257,11 +257,11 @@ fn letters_in_another_order_are_repaired_by_one_button() {
     let mut t = turned();
     let drawn = t.app.session.font().unwrap().glyph("o").unwrap().layers.clone();
     export(&mut t, &dir);
-    wait(&mut t, "Problems");
-    assert!(!there(&mut t, "o: "), "nobody has to draw it");
+    wait(&mut t, "Masters don't match: Regular, Bold");
     let before = steps(&t);
     click(&mut t, "Fix 1 Glyph");
     wait(&mut t, "Export 3 Files");
+    assert!(!there(&mut t, "Stops the Export"), "the row goes with its cause");
     assert_eq!(steps(&t), before + 1);
     let o = t.app.session.font().unwrap().glyph("o").unwrap().clone();
     assert_eq!(o.layers.len(), drawn.len(), "no copy is kept");
@@ -271,7 +271,7 @@ fn letters_in_another_order_are_repaired_by_one_button() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The space is there, the no-break space is not.
+/// The space is there, the no-break space is not. That is a fault of the files, which stands under Files.
 #[test]
 fn the_space_that_is_missing_is_named() {
     let mut t = started();
@@ -286,30 +286,48 @@ fn the_space_that_is_missing_is_named() {
         })
         .unwrap();
     go(&mut t, json!({"place": "release", "page": "checks"}));
+    wait(&mut t, "Files");
+    click(&mut t, "Files");
     wait(&mut t, "Missing no-break space");
     assert!(!there(&mut t, "Missing space"));
 }
 
-/// The bar over the panel counts what the checks find, the files among it, and its button leads to them.
+/// An open path draws nothing in the files, and they are made all the same: it is counted beside what stops the export, and
+/// the button of that row leads to the checks.
 #[test]
-fn errors_are_counted_and_lead_to_the_checks() {
-    let mut t = unmatched();
-    go(&mut t, json!({"place": "release"}));
-    wait(&mut t, "Show Errors");
-    assert!(t.frames.texts().iter().any(|run| run.text.starts_with("Errors: ")));
-    click(&mut t, "Show Errors");
+fn an_open_path_is_another_finding_and_leads_to_the_checks() {
+    let dir = folder("open");
+    let mut t = started();
+    t.app
+        .session
+        .edit("open paths", |font| {
+            for layer in &mut font.glyph_mut("o")?.layers {
+                if let Some(glyphcraft_model::Shape::Path(path)) = layer.shapes.first_mut() {
+                    path.closed = false;
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+    export(&mut t, &dir);
+    wait(&mut t, "Export 3 Files");
+    wait(&mut t, "Show Checks");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(!there(&mut t, "Stops the Export"));
+    assert!(t.frames.texts().iter().any(|run| run.text.contains("other finding")));
+    click(&mut t, "Show Checks");
     let places = t.app.places.as_ref().unwrap();
     assert_eq!(places.first.place, "edit");
     assert!(places.dock.is_open(PanelId::Own("edit.checks")));
 }
 
-/// The row of the errors is there before they are known: what stands under it stays where it is.
+/// The row of the other findings is there before they are counted: what stands under it stays where it is.
 #[test]
-fn the_panel_does_not_move_when_the_errors_come() {
-    let mut t = unmatched();
+fn the_panel_does_not_move_when_the_findings_are_counted() {
+    let mut t = harbor();
     go(&mut t, json!({"place": "release"}));
     let before = rect(&mut t, "Formats");
-    wait(&mut t, "Show Errors");
+    wait(&mut t, "Show Checks");
     assert_eq!(rect(&mut t, "Formats"), before);
 }
 
@@ -327,9 +345,9 @@ fn a_file_that_is_not_written_stays_with_the_reason() {
     go(&mut t, json!({"place": "release"}));
     wait(&mut t, "Harbor-Medium.ttf");
     assert!(there(&mut t, "Harbor-Medium.woff2") && there(&mut t, "HarborVF.ttf"));
-    let reads = |t: &TestApp, words: &str| t.frames.texts().iter().filter(|run| run.text == words).count();
-    let why = "Incompatible masters: o";
-    assert_eq!(reads(&t, why), 3, "one for each file");
+    // Of two masters nobody can say which one is at fault.
+    let why = "Unavailable: o doesn't match";
+    assert_eq!(t.frames.texts().iter().filter(|run| run.text.starts_with(why)).count(), 3, "one for each file");
     let button = element(&mut t, "Export Files");
     let all = t.ok("ui.elements", json!({"prefix": "Export Files"}));
     assert_eq!((&all["elements"][0]["id"], &all["elements"][0]["enabled"]), (&json!(button), &json!(false)));
@@ -361,40 +379,117 @@ fn the_folder_begins_beside_the_font() {
     }
 }
 
+/// The row names the masters, a glyph leads to its drawing, and "Show" to Masters with the first glyph held.
 #[test]
-fn letters_that_do_not_match_are_named_with_what_is_wrong_and_lead_to_the_repair() {
+fn letters_that_do_not_match_lead_to_their_drawing_and_to_masters() {
     let dir = folder("stops");
     let mut t = unmatched();
     export(&mut t, &dir);
-    wait(&mut t, "Problems");
-    let why = "o: Bold has other nodes than Regular";
-    assert!(there(&mut t, why) && !there(&mut t, "Fix"), "no order makes them match");
-    // The letter leads to its drawing.
+    let cause = "Masters don't match: Regular, Bold";
+    wait(&mut t, cause);
+    assert!(!there(&mut t, "Fix"), "no order makes them match");
     click(&mut t, "o");
     let shown = t.ok("ui.inspect", json!({}))["places"]["first"].clone();
     assert_eq!((&shown["place"], &shown["glyph"]), (&json!("edit"), &json!("o")));
     key(&mut t, "Escape", json!({}));
     // Escape leads back to the page.
-    wait(&mut t, why);
-    click(&mut t, why);
+    wait(&mut t, cause);
+    let show =
+        t.ok("ui.elements", json!({"limit": 1000}))["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Show").unwrap()["id"].clone();
+    t.ok("ui.click", json!({"element": show}));
+    t.frames(3);
     let shown = t.ok("ui.inspect", json!({}))["places"]["first"].clone();
     assert_eq!((&shown["place"], &shown["glyph"]), (&json!("weights"), &json!("o")));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The check at a style leaves its files out and brings them back; the variable font stays.
+/// The check at a style leaves its files out of this export: the variable font stays, and the font does not change. The check
+/// is as one left it after another place showed, until "All" brings back the switch of the font.
 #[test]
-fn the_check_at_a_style_leaves_it_out_of_the_files() {
-    let mut t = started();
-    go(&mut t, json!({"place": "release"}));
+fn the_check_at_a_style_counts_for_the_export_only() {
+    let dir = folder("checks");
+    let mut t = harbor();
+    export(&mut t, &dir);
     wait(&mut t, "Export 3 Files");
-    let before = steps(&t);
+    let before = (t.app.session.active().unwrap().revision, steps(&t));
     click(&mut t, "Medium");
-    assert!(!t.app.session.font().unwrap().instances[0].exports);
-    assert_eq!(steps(&t), before + 1);
+    wait(&mut t, "Export 1 File");
+    click(&mut t, "Export 1 File");
+    click(&mut t, "Export Anyway");
+    wait(&mut t, "Files exported: 1");
+    assert_eq!(files(&dir), ["HarborVF.ttf"]);
+    go(&mut t, json!({"place": "weights"}));
+    go(&mut t, json!({"place": "release"}));
+    wait(&mut t, "Export 1 File");
+    assert!(t.app.session.font().unwrap().instances[0].exports, "the switch in Masters stays");
+    assert_eq!((t.app.session.active().unwrap().revision, steps(&t)), before);
+    click(&mut t, "All");
+    wait(&mut t, "Export 3 Files");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A style that the font's own switch leaves out begins without a check, and can be checked for this export.
+#[test]
+fn a_style_that_is_off_in_the_font_can_be_checked_for_the_export() {
+    let mut t = harbor();
+    t.app.session.execute("font.instance.set", &json!({"instances": [0], "active": false})).unwrap();
+    go(&mut t, json!({"place": "release"}));
     wait(&mut t, "Export 1 File");
     click(&mut t, "Medium");
-    assert!(t.app.session.font().unwrap().instances[0].exports);
+    wait(&mut t, "Export 3 Files");
+    assert!(!t.app.session.font().unwrap().instances[0].exports);
+}
+
+/// Bold is the odd one of three masters. The style drawn in another of them can be made, and the button counts it.
+#[test]
+fn a_file_that_can_be_made_is_made_beside_one_that_can_not() {
+    let mut t = unmatched();
+    t.app
+        .session
+        .edit("a third weight", |font| {
+            font.family_name = "Harbor".into();
+            let mut black = font.masters[1].clone();
+            black.id = "m03".into();
+            black.name = "Black".into();
+            black.location = vec![1000.0];
+            Arc::make_mut(&mut font.masters).push(black);
+            let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
+            for name in names {
+                let mut glyph = font.glyph_mut(&name)?;
+                let mut layer = glyph.layers[0].clone();
+                layer.id = "m03".into();
+                layer.master = "m03".into();
+                glyph.layers.push(layer);
+            }
+            let mut regular = font.instances[0].clone();
+            regular.name = "Text".into();
+            regular.id = None;
+            regular.location = vec![100.0];
+            Arc::make_mut(&mut font.instances).push(regular);
+            Ok(())
+        })
+        .unwrap();
+    go(&mut t, json!({"place": "release"}));
+    wait(&mut t, "Masters don't match: Bold");
+    // Text and Medium, each as TTF and for the web, and the variable font.
+    wait(&mut t, "Export 2 of 5 Files");
+}
+
+/// Without a folder the section says so, and its button asks for one. The files can be made: the main button asks too.
+#[test]
+fn a_missing_folder_is_a_row_with_the_button_that_chooses_one() {
+    let dir = folder("missing");
+    let mut t = harbor();
+    let chooser = Arc::new(ScriptedFiles::held());
+    t.app.host = Arc::new(Host::builder(APP).files(chooser.clone()).build());
+    go(&mut t, json!({"place": "release"}));
+    assert!(there(&mut t, "No folder"));
+    click(&mut t, "Choose Folder…");
+    assert_eq!(chooser.open(), 1);
+    chooser.answer(Picked::Paths(vec![dir.clone()])).unwrap();
+    t.frames(4);
+    assert!(!there(&mut t, "No folder") && !there(&mut t, "Stops the Export"));
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The options reach the compiler: a hinted TTF has a font program.

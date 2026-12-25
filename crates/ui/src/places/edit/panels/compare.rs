@@ -21,6 +21,7 @@ use crate::places::kit::Icon;
 use crate::places::kit::panel::{
     Button, Choice, HeadIcon, List, MenuRow, Row, RowTurn, Section, banner, body_and_foot, context_menu, empty, foot, long_list, one, row,
 };
+use crate::places::shared::pan;
 use crate::places::tokens::{Look, part};
 use crate::places::{PlaceCx, Press, Seen, features, inset, weights};
 
@@ -515,7 +516,7 @@ impl State {
 
     /// Covers the canvas with the texts in the other font alone, while that is asked for or Space is held on the list.
     pub fn over(&mut self, ui: &Ui, canvas: &Canvas, cx: &PlaceCx<'_>) {
-        let held = self.keys.here(cx.now()) && ui.input(|i| i.key_down(Key::Space));
+        let held = self.keys.here(cx.now()) && pan::space(ui.ctx());
         if (self.alone || held) && is_recent(ui.ctx(), self.seen) && self.compare.answer(cx).is_some() {
             let look = Look::of(ui);
             ui.painter().rect_filled(canvas.eye.paper, 0.0, look.paper);

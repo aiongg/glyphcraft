@@ -6,7 +6,8 @@ use std::sync::Arc;
 use glyphcraft_model::{Alignment, Anchor, Component, ComponentInfo, ComponentInfoBox, Font, Glyph, GlyphTable, Layer, Path, Shape, Transform};
 
 use crate::align::{
-    AlignMode, Standing, align_layer, aligned_components, aligned_placement, component_alignment, is_aligned, layer_alignment, standing,
+    AlignMode, Standing, align_layer, aligned_components, aligned_placement, anchored_place, component_alignment, is_aligned, layer_alignment,
+    standing,
 };
 use crate::propagate::AnchorCache;
 
@@ -208,6 +209,34 @@ fn what_holds_a_component_is_known_by_name() {
     assert!(of("A").is_empty());
 }
 
+/// Pixels of the Pixel tool, whatever their glyph's width, are drawing on top of the letters: width, places, marks and
+/// what holds a component stay as they are without them.
+#[test]
+fn painted_pixels_take_no_part_in_the_alignment() {
+    let pixel = |x: f64| with_info(part_at("pixel", x, 200.0), ComponentInfo { alignment: Alignment::Disabled, ..ComponentInfo::default() });
+    let mut one = drawn("one", 500.0, (0.0, 0.0, 100.0, 700.0), &[]);
+    one.info.category = Some("Number".into());
+    let f = font(vec![
+        letter_a(),
+        top_mark("acutecomb"),
+        one,
+        drawn("pixel", 600.0, (0.0, 0.0, 100.0, 100.0), &[]),
+        composite("AAacute", vec![part("A"), part("A"), pixel(300.0), pixel(800.0), part("acutecomb")]),
+        composite("AAplain", vec![part("A"), part("A"), part("acutecomb")]),
+        composite("onesuperior", vec![part_at("one", 0.0, 300.0), pixel(400.0)]),
+        composite("dots", vec![pixel(100.0), pixel(300.0)]),
+    ]);
+    let with = aligned(&f, "AAacute");
+    assert_eq!(with.width, 1200.0);
+    assert_eq!([pos(&with, 1), pos(&with, 2), pos(&with, 3)], [(600.0, 0.0), (300.0, 200.0), (800.0, 200.0)]);
+    let number = aligned(&f, "onesuperior");
+    assert_eq!((number.width, pos(&number, 0)), (500.0, (0.0, 300.0)), "a number alone keeps its height");
+    assert!(align_layer(&f, "dots", M).unwrap().is_none(), "a glyph of pixels keeps its width");
+    let g = f.glyph("onesuperior").unwrap();
+    assert!(standing(&f, g, g.layer(M).unwrap()).unwrap().is_empty());
+    assert_eq!(pos(&aligned(&f, "AAplain"), 2), pos(&with, 4), "the mark sits where it sits without the pixels");
+}
+
 #[test]
 fn exit_and_entry_anchors_connect_bases() {
     let stem = drawn("_part.stem", 120.0, (20.0, 0.0, 100.0, 500.0), &[("#exit", 100.0, 400.0)]);
@@ -374,6 +403,31 @@ fn each_stored_alignment_value_decides_the_component() {
     assert_eq!(pos(&l, 1), (0.0, 0.0), "the default base next to a path keeps its place");
     assert_eq!(pos(&l, 2), (300.0, 200.0));
     assert_eq!(l.width, 1.0, "a layer with a path keeps its width");
+}
+
+/// On a layer with paths the layer's own anchors hold the marks: above and below, one on the other, right to left alike.
+#[test]
+fn a_mark_beside_a_drawing_stands_on_the_anchors_of_the_layer() {
+    let forced = |glyph: &str| with_info(part_at(glyph, 5.0, 6.0), ComponentInfo { alignment: Alignment::Forced, ..Default::default() });
+    let dot = |name: &str, own: &str, next: &str| drawn(name, 140.0, (0.0, 0.0, 140.0, 140.0), &[(own, 70.0, 20.0), (next, 70.0, 180.0)]);
+    let mut beh = drawn("beh-ar", 900.0, (60.0, 0.0, 840.0, 300.0), &[("m2", 378.0, -31.0), ("m1", 400.0, 350.0)]);
+    beh.layers[0].shapes.extend(["dotbelow-ar", "dotabove-ar", "dotabove-ar", "acutecomb", "letter"].map(|name| Shape::Component(forced(name))));
+    let f = font(vec![
+        dot("dotbelow-ar", "_m2", "other"),
+        dot("dotabove-ar", "_m1", "m1"),
+        top_mark("acutecomb"),
+        drawn("letter", 500.0, (0.0, 0.0, 10.0, 10.0), &[]),
+        beh,
+    ]);
+    let l = aligned(&f, "beh-ar");
+    assert_eq!(pos(&l, 1), (308.0, -51.0), "the dot below on m2");
+    assert_eq!(pos(&l, 2), (330.0, 330.0), "the dot above on m1");
+    assert_eq!(pos(&l, 3), (330.0, 490.0), "the next one on the m1 of the dot before it");
+    assert_eq!(pos(&l, 4), (5.0, 6.0), "a mark without a counterpart stays where it is");
+    assert_eq!(pos(&l, 5), (0.0, 0.0), "a letter is no mark");
+    assert_eq!(l.width, 900.0);
+    assert_eq!(anchored_place(&f, "beh-ar", M, 1).unwrap().map(|p| (p.x, p.y)), Some((308.0, -51.0)));
+    assert_eq!(anchored_place(&f, "beh-ar", M, 4).unwrap(), None);
 }
 
 #[test]

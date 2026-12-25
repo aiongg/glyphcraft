@@ -53,7 +53,14 @@ const COMMANDS: &[UiCommand] = &[
         "Zoom to Active Layer",
         &["View"],
         Some("Cmd+0"),
-        "{} fit the descender-to-ascender span of the edited glyph in the window; in the window with places, back to the usual view of the place that has the keys; in Edit the held letter, then its line, then all texts, each filling the canvas",
+        "{} fit the descender-to-ascender span of the edited glyph in the window; in the window with places, back to the usual view of the place that has the keys; in Edit the held letter fills the canvas, and once more goes back to the view before",
+    ),
+    command(
+        "view.fitAllLines",
+        "Fit All Lines",
+        &["View"],
+        Some("Cmd+Shift+0"),
+        "{} show all lines of the canvas in Edit; elsewhere as view.zoomToActiveLayer",
     ),
     command("view.zoomToActualSize", "Zoom to Actual Size", &["View"], Some("Cmd+Alt+0"), "{} one font unit per screen point (zoom 1000)"),
     command(
@@ -132,6 +139,7 @@ pub(crate) fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), S
         "view.zoomIn" => Some(Move::In),
         "view.zoomOut" => Some(Move::Out),
         "view.zoomToActiveLayer" => Some(Move::Back),
+        "view.fitAllLines" => Some(Move::All),
         "view.zoomToActualSize" => Some(Move::Actual),
         _ => None,
     };
@@ -148,7 +156,7 @@ pub(crate) fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), S
         "view.zoomIn" => view.zoom = clamped(view.zoom * ZOOM_STEP),
         "view.zoomOut" => view.zoom = clamped(view.zoom / ZOOM_STEP),
         "view.zoomToActualSize" => view.zoom = 1.0,
-        "view.zoomToActiveLayer" => fit(view, [0.0, span.0, width.max(1.0), span.1 - span.0], top, margin),
+        "view.zoomToActiveLayer" | "view.fitAllLines" => fit(view, [0.0, span.0, width.max(1.0), span.1 - span.0], top, margin),
         "view.setZoom" => {
             let size = args.number("size")?.ok_or_else(|| args.err("`size` (screen points per 1000 units) is required"))?;
             if size <= 0.0 {

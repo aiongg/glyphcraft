@@ -6,23 +6,23 @@ use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
 use egui::{Rect, Ui};
-use glyphcraft_model::{Font, Shape};
-use glyphcraft_spacing::{Field, derives_metrics};
+use glyphcraft_model::Font;
+use glyphcraft_spacing::Field;
 
 use crate::places::PlaceCx;
-use crate::places::edit::space::links::Links;
+use crate::places::edit::space::links::{self, Links};
 use crate::places::glyphs::GlyphsWords;
 use crate::places::glyphs::fields::{self, Start, same};
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{Number, Section, Turn, follow, linked, three};
 use crate::places::shared::line::Side;
+use crate::places::shared::store::WeightKey;
 
 /// What the fields show for `names`.
 struct Shown {
     font: Arc<Font>,
     names: Vec<Arc<str>>,
-    /// The place of the weight.
-    weight: usize,
+    weight: WeightKey,
     /// The left side, the width and the right side.
     room: [Option<f64>; 3],
     /// The parts give the room of every one of them.
@@ -42,16 +42,10 @@ pub(crate) struct Spacing {
     drag: Option<(Start, Vec<Arc<str>>)>,
 }
 
-/// The glyph that the sides of `name` come from: it is made of parts that are aligned by themselves, at the held weight.
-fn base_of(cx: &PlaceCx<'_>, name: &str) -> Option<Arc<str>> {
-    let font = &cx.view.doc.font;
-    let glyph = font.glyph(name)?;
-    let layer = cx.view.weight()?.sources().find_map(|master| glyph.layer(master))?;
-    let first = layer.shapes.iter().find_map(|shape| match shape {
-        Shape::Component(part) => Some(Arc::from(part.glyph.as_str())),
-        _ => None,
-    });
-    first.filter(|_| derives_metrics(font, layer))
+/// The glyphs that the left and the right side of `name` come from: it is made of parts that are aligned by themselves,
+/// at the held weight.
+fn bases_of(cx: &PlaceCx<'_>, name: &str) -> Option<[Arc<str>; 2]> {
+    links::bases(&cx.view.doc.font, cx.view.weight()?, name).map(|bases| bases.map(Arc::from))
 }
 
 impl Spacing {
@@ -69,10 +63,10 @@ impl Spacing {
     }
 
     /// What `side` of `names` follows, as its key says; empty where it follows nothing or they differ.
-    fn follows(&mut self, cx: &PlaceCx<'_>, names: &[Arc<str>], bases: &[Option<Arc<str>>], side: Side) -> String {
+    fn follows(&mut self, cx: &PlaceCx<'_>, names: &[Arc<str>], bases: &[Option<[Arc<str>; 2]>], side: Side) -> String {
         let links = self.links(cx);
-        let one = |(name, base): (&Arc<str>, &Option<Arc<str>>)| match base {
-            Some(base) => cx.view.doc.show(base),
+        let one = |(name, base): (&Arc<str>, &Option<[Arc<str>; 2]>)| match base {
+            Some([left, right]) => cx.view.doc.show(if side == Side::Left { left } else { right }),
             None => links.of(name, side).map(|link| link.key.trim_start_matches('=').trim().to_string()).unwrap_or_default(),
         };
         same(names.iter().zip(bases).map(one)).unwrap_or_default()
@@ -80,7 +74,7 @@ impl Spacing {
 
     /// What the fields show for `names`, worked out when they, the font or the weight change: there may be thousands.
     fn shown(&mut self, cx: &PlaceCx<'_>, names: &[Arc<str>]) -> Rc<Shown> {
-        let (font, weight) = (&cx.view.doc.font, cx.view.weight);
+        let (font, weight) = (&cx.view.doc.font, cx.view.key());
         if let Some(shown) = &self.shown
             && Arc::ptr_eq(&shown.font, font)
             && shown.weight == weight
@@ -88,7 +82,7 @@ impl Spacing {
         {
             return Rc::clone(shown);
         }
-        let bases: Vec<Option<Arc<str>>> = names.iter().map(|name| base_of(cx, name)).collect();
+        let bases: Vec<Option<[Arc<str>; 2]>> = names.iter().map(|name| bases_of(cx, name)).collect();
         let shown = Rc::new(Shown {
             font: Arc::clone(font),
             names: names.to_vec(),
@@ -112,7 +106,9 @@ impl Spacing {
             // A drawing with nothing in it has no sides.
             let no_sides = fixed || shown.empty;
             let [at_left, at_width, at_right] = three(ui);
-            let rows: [(Field, &str, Icon, Option<f64>, Rect, bool); 3] = [
+            // The field, its name and icon, the value, the room and whether it is off.
+            type SideRow<'a> = (Field, &'a str, Icon, Option<f64>, Rect, bool);
+            let rows: [SideRow<'_>; 3] = [
                 (Field::Left, "Left sidebearing", Icon::SideLeft, left, at_left, no_sides),
                 (Field::Width, "Advance width", Icon::Advance, width, at_width, fixed),
                 (Field::Right, "Right sidebearing", Icon::SideRight, right, at_right, no_sides),

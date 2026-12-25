@@ -29,6 +29,7 @@ use serde_json::{Map, Value, json};
 
 use super::commands::{Module, UiCommand};
 use crate::app::GlyphCraftApp;
+use crate::app::script_texts::Which;
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
 
@@ -68,7 +69,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Open Macro…",
         menu: &[],
         shortcut: None,
-        params: "{path?: path} read a .fcmacro file into the Macro Panel's editor in place of its text, one step per line; its title, description, arguments and required modules are kept for running and saving. Without path the window asks for the file",
+        params: "{path?: path} read a .fcmacro file into the Macro Panel's editor in place of its text, one step per line; a text no file has is put aside, and the panel Scripts lists it; its title, description, arguments and required modules are kept for running and saving. Without path the window asks for the file",
     },
     UiCommand {
         id: "macroPanel.save",
@@ -183,7 +184,7 @@ fn run_lines(app: &mut GlyphCraftApp, range: Option<(usize, usize)>) -> Result<(
     Ok(())
 }
 
-/// Reads the macro file at `path` into the editor.
+/// Reads the macro file at `path` into the editor. The text that was there waits, unless a file has it.
 fn open(app: &mut GlyphCraftApp, path: &str) -> Result<(), String> {
     let bytes = macros::read_macro_file(Path::new(path)).map_err(|e| format!("{path}: {e}"))?;
     let mut m = Macro::parse(&bytes).map_err(|e| format!("{path}: {e}"))?;
@@ -193,10 +194,7 @@ fn open(app: &mut GlyphCraftApp, path: &str) -> Result<(), String> {
         return Err(format!("{path}: its steps take more than the editor's {} MiB", MAX_EDITOR_BYTES >> 20));
     }
     m.steps.clear();
-    let state = &mut app.view.commands.console;
-    state.editor = text;
-    state.editor_macro = m;
-    Ok(())
+    app.view.commands.console.open_text(text, m)
 }
 
 /// Writes the editor to `path` as a macro file.
@@ -212,7 +210,11 @@ pub fn save(app: &mut GlyphCraftApp, path: &str) -> Result<(), String> {
     p.insert("path".into(), json!(path));
     // The file picker asked before replacing a file.
     p.insert("replace".into(), json!(true));
-    app.session.execute("script.saveActionSet", &Value::Object(p)).map(|_| ()).map_err(|e| e.to_string())
+    app.session.execute("script.saveActionSet", &Value::Object(p)).map_err(|e| e.to_string())?;
+    if matches!(app.view.commands.console.scripts.on(), Which::Loose(_)) {
+        app.view.commands.console.wrote_file();
+    }
+    Ok(())
 }
 
 /// Stops recording and adds the recorded steps to the end of the editor. A recording too large for the editor keeps

@@ -257,8 +257,7 @@ fn an_old_panel_opens_as_the_one_that_took_its_place() {
 /// An arrangement kept before the column of icons gives way to the one Edit begins with.
 #[test]
 fn an_arrangement_without_a_version_leads_to_the_default() {
-    let mut dock = Dock::default();
-    dock.weights = false;
+    let dock = Dock { weights: false, ..Dock::default() };
     let mut kept = dock.stored().unwrap();
     kept.as_object_mut().unwrap().remove("version");
     let mut taken = Dock::default();
@@ -424,6 +423,38 @@ fn the_three_dots_of_a_panel_beside_its_icon_stand_once() {
         let over = |e: &Value| (side(e, 2) - end.x).abs() < 1.0 && (side(e, 3) - end.y).abs() < 1.0;
         assert!(dots.any(over), "{panel}: {end:?}");
     }
+}
+
+/// The icon of a panel with something to tell has a dot at its upper right and says it in its name. The open panel keeps its
+/// title, and the dot goes with its reason.
+#[test]
+fn the_dot_on_an_icon_says_why_and_goes_with_its_reason() {
+    let dots = |t: &mut TestApp, at: egui::Rect| -> Vec<egui::Pos2> {
+        t.frames.record_paint();
+        t.frame();
+        let mut paint = t.frames.take_paint().unwrap();
+        paint.textures_delta.clear();
+        let warn = [crate::places::tokens::LIGHT.warn, crate::places::tokens::DARK.warn];
+        let dot = |shape: egui::Shape| match shape {
+            egui::Shape::Circle(c) if c.radius == 3.0 && warn.contains(&c.fill) && at.contains(c.center) => Some(c.center),
+            _ => None,
+        };
+        paint.shapes.into_iter().filter_map(|s| dot(s.shape)).collect()
+    };
+    let mut t = edit();
+    t.app.places.as_mut().unwrap().dock.dotted = vec![("edit.checks", "2 findings".into())];
+    t.frames(2);
+    let icon = crate::places::testing::rect(&mut t, "Checks: 2 findings");
+    let at = dots(&mut t, icon);
+    assert!(matches!(at[..], [at] if at.x > icon.center().x && at.y < icon.center().y), "{at:?} in {icon:?}");
+    toggle(&mut t, "edit.checks");
+    t.frames(3);
+    assert!(is_open(&t, "edit.checks"));
+    assert_eq!(crate::places::testing::found(&mut t, "Checks: 2 findings"), None, "the title of the open panel");
+    assert_eq!(dots(&mut t, icon).len(), 1);
+    t.app.places.as_mut().unwrap().dock.dotted.clear();
+    t.frames(2);
+    assert!(dots(&mut t, icon).is_empty());
 }
 
 /// The dock at the smallest usual window: every panel of the start shows, and the canvas keeps its least width.
