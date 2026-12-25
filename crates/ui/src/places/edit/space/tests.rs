@@ -691,6 +691,39 @@ fn a_key_of_one_drawing_is_no_link_of_another() {
     assert_eq!((&*followed(&ids[0]), &*followed(&ids[1])), ("n", "h"));
 }
 
+/// A change at a weight reaches a drawing through its own key alone, whichever of the drawings has one.
+#[test]
+fn a_drag_keeps_to_the_key_of_the_drawing() {
+    for keyed in 0..2 {
+        for dragged in 0..2 {
+            let mut s = font();
+            let ids = masters(&s);
+            s.edit("no key", |font| {
+                font.glyph_mut("h")?.info.metrics_keys = Default::default();
+                Ok(())
+            })
+            .unwrap();
+            s.execute("spacing.setLeftSidebearing", &json!({"glyphs": ["h"], "layer": ids[keyed], "value": "==n"})).unwrap();
+            let left = |s: &Session, master: &str| {
+                let font = s.font().unwrap();
+                let glyph = font.glyph("h").unwrap();
+                let layer = links::layer(glyph, master).unwrap();
+                glyphcraft_spacing::glyph_metric(font, glyph, layer, links::field(Side::Left)).unwrap().unwrap()
+            };
+            let before = [left(&s, &ids[0]), left(&s, &ids[1])];
+            let font = s.font().unwrap();
+            let found = links::Links::read_at(font, Some(&ids[dragged]));
+            let change = links::shift(font, &found, &weight(&ids[dragged]), "h", Side::Left, 10.0, "drag");
+            s.execute("command.batch", &change.params).unwrap();
+            for master in 0..2 {
+                let more = if master == dragged { 10.0 } else { 0.0 };
+                assert_eq!(left(&s, &ids[master]), before[master] + more, "key {keyed}, drag {dragged}, drawing {master}");
+            }
+            assert_eq!(links::keyed(s.font().unwrap(), "h", Side::Left), [ids[keyed].as_str()], "key {keyed}, drag {dragged}");
+        }
+    }
+}
+
 /// Tab ends one number and goes to the next, over the end of the letter to the one after it; Shift with Tab goes back.
 #[test]
 fn tab_goes_from_number_to_number_through_the_word() {

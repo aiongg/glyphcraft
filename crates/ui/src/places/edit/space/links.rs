@@ -14,7 +14,7 @@ use glyphcraft_engine::interp::sources::GlyphSources;
 use glyphcraft_engine::interp::{Designspace, InterpOptions, Location};
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use glyphcraft_spacing::aligned::offset_amount;
-use glyphcraft_spacing::keys::{Body, Op};
+use glyphcraft_spacing::keys::{Body, Op, Scope};
 use glyphcraft_spacing::{
     Entry, Field, Referenced, derives_metrics, effective_key, evaluate_key_with, evaluate_with, glyph_metric, metrics_source, parse_field,
     parse_stored, reference,
@@ -36,6 +36,8 @@ pub struct Link {
     pub scaled: bool,
     /// The key as it is kept.
     pub key: String,
+    /// The key is one drawing's own, not the letter's.
+    pub local: bool,
 }
 
 /// Every link of a font.
@@ -81,7 +83,7 @@ fn link_of(font: &Font, glyph: &Glyph, layer: &Layer, side: Option<Side>) -> Opt
     let scaled = scaled || (side.is_none() && key.master.is_some());
     let side = side.unwrap_or(Side::Right);
     let to: Edge = (name.as_str().into(), if *mirrored { side.other() } else { side });
-    Some(Link { to, extra, scaled, key: text.to_string() })
+    Some(Link { to, extra, scaled, key: text.to_string(), local: scope == Scope::Local })
 }
 
 impl Links {
@@ -498,21 +500,32 @@ pub fn free_width(font: &Font, links: &Links, name: &str, steps: &mut Vec<Value>
     }
 }
 
+/// Whether the drawing `id` of `name` has a key of its own on a side, which the letter's key does not reach.
+fn own_key(font: &Font, name: &str, id: &str, side: Side) -> bool {
+    let drawing = font.glyph(name).and_then(|glyph| Some((glyph, layer(glyph, id)?)));
+    drawing.is_some_and(|(glyph, layer)| matches!(effective_key(glyph, layer, field(side)), Some((Scope::Local, _))))
+}
+
+/// Lets a side of the drawing `id` stand on its own with the room it has.
+fn free_drawing(font: &Font, name: &str, id: &str, side: Side, steps: &mut Vec<Value>) {
+    let Some(glyph) = font.glyph(name) else { return };
+    let now = layer(glyph, id).and_then(|layer| glyph_metric(font, glyph, layer, field(side)).ok().flatten());
+    if let Some(now) = now {
+        steps.push(step(set_command(side), json!({ "glyphs": [name], "layer": id, "value": now })));
+    }
+}
+
 /// Lets a side stand on its own with the room it has at each master.
 fn free_side(font: &Font, name: &str, side: Side, steps: &mut Vec<Value>) {
-    let Some(glyph) = font.glyph(name) else { return };
-    for master in writable(font, name) {
-        let now = layer(glyph, master).and_then(|layer| glyph_metric(font, glyph, layer, field(side)).ok().flatten());
-        if let Some(now) = now {
-            steps.push(step(set_command(side), json!({ "glyphs": [name], "layer": master, "value": now })));
-        }
+    for id in writable(font, name) {
+        free_drawing(font, name, id, side, steps);
     }
 }
 
 /// Moves a side by `delta` units at `weight`. A drawn weight changes its master; one between masters changes each master
 /// it is made of by as much, which is what moves it by `delta`. A side that follows another keeps following it with a
-/// new difference, at every weight; one that is a multiple of another stands on its own from then on, and so does a width
-/// that followed another one.
+/// new difference: at every weight by the letter's key, at this weight alone by the key of a drawing. One that is a
+/// multiple of another stands on its own from then on, and so does a width that followed another one.
 pub fn shift(font: &Font, links: &Links, weight: &Weight, name: &str, side: Side, delta: f64, label: &str) -> CommandRef {
     shift_as(font, links, weight, name, name, side, delta, label)
 }
@@ -529,40 +542,78 @@ pub fn shift_as(font: &Font, links: &Links, weight: &Weight, typed: &str, name: 
 /// The steps of [`shift`] that leave the link of the width: for a side whose other side gives what it takes.
 #[allow(clippy::too_many_arguments)]
 pub fn shift_steps(font: &Font, links: &Links, weight: &Weight, typed: &str, name: &str, side: Side, delta: f64, steps: &mut Vec<Value>) {
+    let own = moved(font, weight, typed, name).unwrap_or_default();
+    // The key a drawing goes by, where a difference can be added to it.
+    let theirs = |id: &str| {
+        let glyph = font.glyph(name)?;
+        let drawing = layer(glyph, id).filter(|layer| !derives_metrics(font, layer))?;
+        link_of(font, glyph, drawing, Some(side)).filter(|link| !link.scaled)
+    };
+    let held = links.of(name, side).filter(|link| !link.scaled);
+    let local = own.iter().any(|id| theirs(id).is_some_and(|link| link.local));
     // A key gives each drawing a whole number. Between drawings a whole change keeps the blend of those within half a
     // unit of what was asked, on the side that rounds to it.
-    let keyed = links.of(name, side).is_some() || !links.following(name, side).is_empty();
+    let keyed = local || links.of(name, side).is_some() || !links.following(name, side).is_empty();
     let delta = if keyed && weight.drawn.is_none() { (delta - 0.5).ceil() } else { delta };
     let behind = links.following(name, side);
     let me: Arc<str> = name.into();
-    if let Some(link) = links.of(name, side).filter(|l| !l.scaled) {
-        let key = key(side, &link.to, link.extra + delta);
-        for master in keyable(font, name, field(side), &key) {
-            steps.push(step(set_command(side), json!({ "glyphs": [name], "layer": master, "value": key })));
-        }
-        let on = reached_anywhere(font, links, name);
-        update(font, &behind, &on, steps);
-        widths(font, links, &[me], &behind, &on, steps);
-        return;
-    }
-    if links.of(name, side).is_some() {
-        free_side(font, name, side, steps);
-    }
     let command = match (side, delta >= 0.0) {
         (Side::Left, true) => "spacing.increaseLeftSidebearing",
         (Side::Left, false) => "spacing.decreaseLeftSidebearing",
         (Side::Right, true) => "spacing.increaseRightSidebearing",
         (Side::Right, false) => "spacing.decreaseRightSidebearing",
     };
-    let own = moved(font, weight, typed, name).unwrap_or_default();
-    for master in &own {
-        steps.push(step(command, json!({ "glyphs": [name], "layer": master, "amount": delta.abs() })));
+    let nudge = |id: &str| step(command, json!({ "glyphs": [name], "layer": id, "amount": delta.abs() }));
+    let mut at_every_weight = false;
+    if held.is_some() || local {
+        let shared = held.filter(|link| !link.local).cloned();
+        if let Some(link) = shared.or_else(|| own.iter().find_map(|id| theirs(id).filter(|link| !link.local))) {
+            let key = key(side, &link.to, link.extra + delta);
+            for id in keyable(font, name, field(side), &key).into_iter().filter(|id| !own_key(font, name, id, side)) {
+                steps.push(step(set_command(side), json!({ "glyphs": [name], "layer": id, "value": key })));
+            }
+            at_every_weight = true;
+        }
+        for id in own.iter().filter(|id| font.glyph(name).is_some_and(|glyph| layer(glyph, id).is_some())) {
+            match theirs(id) {
+                Some(link) if link.local => {
+                    // Two signs: the key of this drawing.
+                    let key = format!("={}", key(side, &link.to, link.extra + delta));
+                    if keyable(font, name, field(side), &key).contains(&id.as_str()) {
+                        steps.push(step(set_command(side), json!({ "glyphs": [name], "layer": id, "value": key })));
+                    }
+                }
+                // The letter's key has it.
+                Some(_) => {}
+                None => {
+                    if own_key(font, name, id, side) {
+                        free_drawing(font, name, id, side, steps);
+                    }
+                    steps.push(nudge(id));
+                }
+            }
+        }
+    } else {
+        // A multiple is released on the drawings at this weight, and the letter's on all that take it.
+        if let Some(link) = links.of(name, side) {
+            let released = |id: &&str| own.iter().any(|o| o == id) || (!link.local && !own_key(font, name, id, side));
+            for id in writable(font, name).into_iter().filter(released) {
+                free_drawing(font, name, id, side, steps);
+            }
+        }
+        steps.extend(own.iter().map(|id| nudge(id)));
     }
-    let mut on = reached(font, links, weight, name);
-    on.extend(own);
-    on.sort();
-    on.dedup();
-    let on = refs(&on);
+    let changed;
+    let on = if at_every_weight {
+        reached_anywhere(font, links, name)
+    } else {
+        let mut ids = reached(font, links, weight, name);
+        ids.extend(own.iter().cloned());
+        ids.sort();
+        ids.dedup();
+        changed = ids;
+        refs(&changed)
+    };
     update(font, &behind, &on, steps);
     widths(font, links, &[me], &behind, &on, steps);
 }
