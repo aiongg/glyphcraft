@@ -15,7 +15,7 @@ use super::nodes::{self, NodeWords, Nodes, matched, node_of};
 use crate::places::PlaceCx;
 use crate::places::edit::drawing::change_every;
 use crate::places::kit::panel::{HeadIcon, MIXED, Number, Section, banner, check_at, follow, list, pair, salted};
-use crate::places::kit::{self, Icon, number};
+use crate::places::kit::{self, Icon, Way, number};
 use crate::places::tokens::{Look, font, part};
 
 /// The form shows. Until then the place shows what it did before.
@@ -137,11 +137,11 @@ fn lines(hand: &Hand, at: (usize, usize), unchecked: &BTreeSet<String>) -> Vec<L
     lines
 }
 
-/// The two values at the end of `rect`. Gives where they begin.
+/// The two values at the end of `rect`. Gives where they begin, counted from the left.
 fn values(ui: &Ui, rect: Rect, [x, y]: [&str; 2]) -> f32 {
-    let quiet = Look::of(ui).quiet;
+    let (quiet, way) = (Look::of(ui).quiet, Way::of(rect));
     for (text, right) in [(x, rect.right() - COLUMN), (y, rect.right())] {
-        kit::say(ui, pos2(right, rect.center().y), Align2::RIGHT_CENTER, text, font(part::TEXT), quiet);
+        kit::say(ui, way.pos(pos2(right, rect.center().y)), way.anchor(Align2::RIGHT_CENTER), text, font(part::TEXT), quiet);
     }
     rect.right() - 2.0 * COLUMN
 }
@@ -151,11 +151,13 @@ fn row(ui: &mut Ui, line: &Line, last: bool) -> Option<bool> {
     let rect = ui.allocate_space(vec2(ui.available_width(), part::row())).1;
     let look = Look::of(ui);
     let square = Rect::from_min_size(rect.min, vec2(part::BOX, rect.height()));
-    let turned = salted(ui, &line.id, |ui| check_at(ui, square, &line.name, Some(line.on), line.at.is_none() || (line.on && last)));
+    let way = Way::of(rect);
+    let turned = salted(ui, &line.id, |ui| check_at(ui, way.rect(square), &line.name, Some(line.on), line.at.is_none() || (line.on && last)));
     let [x, y] = line.at.map_or_else(|| [MIXED.to_string(), MIXED.to_string()], |(x, y)| [number(x), number(y)]);
     let end = values(ui, rect, [&x, &y]);
     let left = square.right() + part::M;
     let colour = if line.at.is_some() { look.text } else { look.quiet };
-    kit::lay_line(ui, pos2(left, rect.center().y), &line.name, font(part::TEXT), colour, end - left);
+    let name = way.rect(Rect::from_min_max(pos2(left, rect.top()), pos2(end, rect.bottom())));
+    kit::lay_line(ui, name.left_center(), &line.name, font(part::TEXT), colour, name.width());
     turned
 }

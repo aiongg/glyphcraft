@@ -15,6 +15,7 @@ use crate::places::glyphs::GlyphsWords;
 use crate::places::glyphs::fields::{self, Start, same};
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{Number, Section, Turn, follow, linked, three};
+use crate::places::kit::way::as_it_is;
 use crate::places::shared::line::Side;
 use crate::places::shared::store::WeightKey;
 
@@ -105,7 +106,8 @@ impl Spacing {
             let ([left, width, right], fixed) = (shown.room, shown.fixed);
             // A drawing with nothing in it has no sides.
             let no_sides = fixed || shown.empty;
-            let [at_left, at_width, at_right] = three(ui);
+            // The left side stays at the left in every language: it is that of the glyph.
+            let [at_left, at_width, at_right] = as_it_is(|| three(ui));
             // The field, its name and icon, the value, the room and whether it is off.
             type SideRow<'a> = (Field, &'a str, Icon, Option<f64>, Rect, bool);
             let rows: [SideRow<'_>; 3] = [

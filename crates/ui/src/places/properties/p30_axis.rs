@@ -16,6 +16,7 @@ use crate::places::kit::Icon;
 use crate::places::kit::controls::focus_ring;
 use crate::places::kit::lay_line;
 use crate::places::kit::panel::{HeadIcon, IconButton, Kind, Number, Section, Text, Turn, follow, pair, row, switch, three, what};
+use crate::places::kit::way::as_it_is;
 use crate::places::tokens::{Look, font as face, part};
 
 craft::ui::words! {
@@ -191,7 +192,8 @@ impl Form {
         let range = axes::range(font, index);
         let names = [words.minimum.as_str(), words.default.as_str(), words.maximum.as_str()];
         let over = ui.allocate_space(vec2(ui.available_width(), OVER)).1;
-        let rects = three(ui);
+        // In the order of the map under them.
+        let rects = as_it_is(|| three(ui));
         // A range that a file states, and a list of values, are not made from the map.
         let stated = axis.range.is_some() || !axis.values.is_empty();
         let single = range.maximum - range.minimum < APART;

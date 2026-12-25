@@ -18,7 +18,7 @@ use crate::places::glyphs::fields::{self, Common, same};
 use crate::places::glyphs::pane::{KindOf, codes_of};
 use crate::places::kit::icon::{self, Icon};
 use crate::places::kit::panel::{Choice, IconButton, List, Section, Tag, Text, labels, one, row, switch, tags};
-use crate::places::kit::say;
+use crate::places::kit::{Way, say};
 use crate::places::tokens::{Look, font, part, size};
 use crate::places::{Ask, PlaceCx};
 
@@ -241,15 +241,16 @@ impl Facts {
         let Some(taken) = &self.taken else { return };
         let look = Look::of(ui);
         let rect = row(ui, "");
-        let middle = rect.center().y;
+        let (way, middle) = (Way::of(rect), rect.center().y);
         let sign = Rect::from_center_size(pos2(rect.left() + size::icon() / 2.0, middle), Vec2::splat(size::icon()));
-        icon::paint(ui.painter(), sign, Icon::Warning, size::icon(), look.bad);
+        icon::paint(ui.painter(), way.rect(sign), Icon::Warning, size::icon(), look.bad);
         let at = Rect::from_min_size(pos2(sign.right() + part::XS, rect.top()), Vec2::new(part::STRIP_LEAST, rect.height()));
-        picture(ui, &cx.view, cx.ink, &taken.by, (at, part::STRIP_GLYPH));
+        picture(ui, &cx.view, cx.ink, &taken.by, (way.rect(at), part::STRIP_GLYPH));
         let has: Vec<u32> = doc.font.glyph(&taken.by).map(|other| other.unicodes.clone()).unwrap_or_default();
-        say(ui, pos2(at.right() + part::S, middle), Align2::LEFT_CENTER, &hex(&has), font(part::TEXT), look.quiet);
+        let after = way.pos(pos2(at.right() + part::S, middle));
+        say(ui, after, way.anchor(Align2::LEFT_CENTER), &hex(&has), font(part::TEXT), look.quiet);
         let button = Rect::from_center_size(pos2(rect.right() + part::OUT - part::slot() / 2.0, middle), Vec2::splat(part::slot()));
-        if IconButton::new(Icon::SwapCode, "Swap Unicode Values").show(ui, button).clicked() {
+        if IconButton::new(Icon::SwapCode, "Swap Unicode Values").show(ui, way.rect(button)).clicked() {
             cx.run("glyph.swapUnicodes", json!({ "glyph": &**name, "unicodes": taken.codes }));
             self.taken = None;
         }

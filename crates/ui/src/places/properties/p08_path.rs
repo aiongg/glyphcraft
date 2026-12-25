@@ -15,6 +15,7 @@ use super::{Of, nodes, stroke};
 use crate::places::PlaceCx;
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{Kind, Section, Segment, row, segments, switch, what};
+use crate::places::kit::way::as_it_is;
 
 craft::ui::words! {
     /// The words of the forms of nodes and paths.
@@ -73,7 +74,7 @@ impl Form {
             }
             let rect = row(ui, words.direction.as_str());
             let turns = [Segment::icon(true, Icon::DirCcw, words.ccw.as_str()), Segment::icon(false, Icon::DirCw, words.cw.as_str())];
-            if segments(ui, rect, counterclockwise(path), &turns).is_some() {
+            if as_it_is(|| segments(ui, rect, counterclockwise(path), &turns)).is_some() {
                 // Masters that run the other way round no longer blend.
                 cx.run("path.reverseContours", nodes::everywhere(&hand, json!({ "shapes": [shape] })));
             }

@@ -14,7 +14,7 @@ use super::Of;
 use crate::places::kit::panel::{
     Choice, HeadIcon, IconButton, Kind, List, MenuRow, Number, Row, Section, Text, context_menu, follow, list, one, row, salted, what,
 };
-use crate::places::kit::{Icon, lay_line, number};
+use crate::places::kit::{Icon, Way, lay_line, number};
 use crate::places::shared::{axis_names, scripts};
 use crate::places::tokens::{Look, font, part};
 use crate::places::{PlaceCx, weights};
@@ -181,22 +181,24 @@ pub struct Form {
 
 /// The room of the words before `field`, a room [`row`] gave.
 fn label(ui: &Ui, field: Rect) -> Rect {
-    let left = ui.max_rect().left();
-    Rect::from_min_max(pos2(left, field.top()), pos2((field.left() - part::AFTER_WORDS).max(left), field.bottom()))
+    let (left, way) = (ui.max_rect().left(), Way::of(ui.max_rect()));
+    let field = way.rect(field);
+    way.rect(Rect::from_min_max(pos2(left, field.top()), pos2((field.left() - part::AFTER_WORDS).max(left), field.bottom())))
 }
 
-/// Two fields in the room of one.
+/// Two fields in the room of one, in the order one reads.
 fn halves(room: Rect) -> [Rect; 2] {
     let wide = ((room.width() - part::M) / 2.0).max(0.0);
     let first = Rect::from_min_size(room.min, vec2(wide, room.height()));
-    [first, first.translate(vec2(wide + part::M, 0.0))]
+    [first, first.translate(vec2(wide + part::M, 0.0))].map(|field| Way::of(room).rect(field))
 }
 
 /// A field and the icon after it, whose place is that of the slot of two fields.
 fn with_slot(room: Rect) -> (Rect, Rect) {
     let middle = pos2(room.right() + part::OUT - part::slot() / 2.0, room.center().y);
     let slot = Rect::from_center_size(middle, vec2(part::slot(), part::slot()));
-    (Rect::from_min_max(room.min, pos2(slot.left() - part::XS, room.bottom())), slot)
+    let field = Rect::from_min_max(room.min, pos2(slot.left() - part::XS, room.bottom()));
+    (Way::of(room).rect(field), Way::of(room).rect(slot))
 }
 
 impl Form {

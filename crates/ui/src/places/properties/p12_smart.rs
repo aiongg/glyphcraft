@@ -12,7 +12,7 @@ use crate::app::models::components::{SmartModel, SmartRow};
 use crate::panels::smart_component::value_command;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{HeadIcon, Number, Section, Slider, follow, switch};
-use crate::places::kit::{Icon, say};
+use crate::places::kit::{Icon, Way, say};
 use crate::places::tokens::{Look, font, part};
 
 /// The form shows. Until then the place shows what it did before.
@@ -75,7 +75,8 @@ fn value(ui: &mut Ui, cx: &mut PlaceCx<'_>, model: &SmartModel, property: &Smart
         return;
     }
     let line = ui.allocate_space(vec2(ui.available_width(), part::over_list())).1;
-    say(ui, line.left_center(), Align2::LEFT_CENTER, &property.name, font(part::TEXT), Look::of(ui).quiet);
+    let way = Way::of(line);
+    say(ui, way.pos(line.left_center()), way.anchor(Align2::LEFT_CENTER), &property.name, font(part::TEXT), Look::of(ui).quiet);
     let (low, high) = (property.min.min(property.max), property.min.max(property.max));
     let number = Number::new(&property.name, property.value).range(low..=high);
     let number = if high - low >= WHOLE { number } else { number.step((high - low).max(0.0) / STEPS).decimals(3) };

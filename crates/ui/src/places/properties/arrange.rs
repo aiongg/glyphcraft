@@ -18,8 +18,8 @@ use super::hand::Hand;
 use crate::app::models::palette::SelectionKind;
 use crate::panels::widgets::BOX_POINTS;
 use crate::places::PlaceCx;
-use crate::places::kit::Icon;
 use crate::places::kit::panel::{self, IconButton, Number, Turn, follow};
+use crate::places::kit::{Icon, Way};
 use crate::places::tokens::{Look, part};
 
 craft::ui::words! {
@@ -221,13 +221,15 @@ pub fn position(ui: &mut Ui, hand: Option<&Hand>, cx: &mut PlaceCx<'_>) {
     }
 }
 
-/// Icons beside each other, each with its name and whether it is off; `None` is a thin line between two groups. Gives the
-/// place of the one that was pressed.
+/// Icons beside each other, each with its name and whether it is off; `None` is a thin line between two groups. They stand
+/// from left to right in every language, since they name sides of the drawing. Gives the place of the one that was pressed.
 pub fn icons(ui: &mut Ui, all: &[Option<(Icon, &str, bool)>]) -> Option<usize> {
     let side = part::icon();
     let row = ui.allocate_space(vec2(ui.available_width(), side)).1;
     let look = Look::of(ui);
-    let mut left = row.left() - part::OUT;
+    let wide: f32 = all.iter().map(|one| if one.is_some() { side + part::XS / 2.0 } else { 2.0 * part::XS }).sum();
+    // All of them together begin where one begins to read.
+    let mut left = Way::of(row).rect(Rect::from_min_size(pos2(row.left() - part::OUT, row.top()), vec2(wide, side))).left();
     let mut pressed = None;
     for (nth, one) in all.iter().enumerate() {
         let Some((icon, name, off)) = one else {

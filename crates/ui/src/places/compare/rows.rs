@@ -8,7 +8,7 @@ use super::found::{About, Fact, Kind, Letter, Pair};
 use super::kerning::{DOWN, signed};
 use super::{Answer, Compare, CompareWords};
 use crate::places::PlaceCx;
-use crate::places::kit::number;
+use crate::places::kit::{Way, number};
 use crate::places::shared::cell::{self, Cell};
 use crate::places::shared::store::Drawn;
 use crate::places::shared::weights::Weight;
@@ -110,7 +110,9 @@ impl Compare {
     /// Draws both glyphs, or both pairs, of the row at `nth` in `room`.
     pub fn draw(&self, ui: &Ui, room: Rect, answer: &Answer, nth: usize, there: Option<&Weight>, cx: &PlaceCx<'_>) {
         let look = Look::of(ui);
+        // The other font stands first, as one reads.
         let (left, right) = room.split_left_right_at_x(room.center().x);
+        let (then, now) = (Way::of(room).rect(left), Way::of(room).rect(right));
         let em = cx.view.em() as f32;
         let painter = ui.painter();
         if let Some(letter) = answer.letter(nth) {
@@ -120,15 +122,15 @@ impl Compare {
                 cx.ink.letter(painter, drawn, at, scale, colour);
             };
             if let Some((name, weight)) = letter.there.as_deref().zip(there) {
-                glyph(&answer.other.letter(weight, name), left, look.between);
+                glyph(&answer.other.letter(weight, name), then, look.between);
             }
             if letter.here {
-                glyph(&cx.view.get(&letter.name), right, look.ink);
+                glyph(&cx.view.get(&letter.name), now, look.ink);
             }
         } else if let Some(pair) = answer.pair(nth) {
-            let [then, now] = self.both_pairs(answer, &cx.view, there, pair);
-            then.draw(painter, cx.ink, (left.shrink(1.0), SIZE / em, em), look.between);
-            now.draw(painter, cx.ink, (right.shrink(1.0), SIZE / em, em), look.ink);
+            let [old, new] = self.both_pairs(answer, &cx.view, there, pair);
+            old.draw(painter, cx.ink, (then.shrink(1.0), SIZE / em, em), look.between);
+            new.draw(painter, cx.ink, (now.shrink(1.0), SIZE / em, em), look.ink);
         }
     }
 

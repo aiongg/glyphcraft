@@ -16,10 +16,10 @@ use serde_json::{Value, json};
 use crate::places::PlaceCx;
 use crate::places::edit::kern::groups;
 use crate::places::glyphs::fields::same;
-use crate::places::kit::Icon;
 use crate::places::kit::panel::{
     Button, FindPick, HeadIcon, MIXED, Row, RowTurn, Section, Strip, StripPick, empty, find_list, long_list, over_list, row, salted,
 };
+use crate::places::kit::{Icon, Way, way};
 use crate::places::shared::cell::{self, Cell};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::ink::Ink;
@@ -171,10 +171,11 @@ pub(crate) fn picture(ui: &Ui, view: &View, ink: &Ink, name: &str, (rect, high):
     cell::letter(ui.painter(), look, view, ink, name, Cell { room: rect, base, scale }, look.ink);
 }
 
-/// Draws `add` from the left end of `rect` on, a room that a row of the form has taken, and takes the room it needs below it.
+/// Draws `add` from where one begins to read in `rect`, a room that a row of the form has taken, and takes the room it needs
+/// below it.
 pub(crate) fn down_from<R>(ui: &mut Ui, rect: Rect, add: impl FnOnce(&mut Ui) -> R) -> R {
     let room = Rect::from_min_max(rect.min, pos2(rect.right(), ui.max_rect().bottom().max(rect.bottom())));
-    let mut child = ui.new_child(UiBuilder::new().max_rect(room).layout(Layout::top_down(egui::Align::Min)));
+    let mut child = ui.new_child(UiBuilder::new().max_rect(room).layout(way::layout(Layout::top_down(egui::Align::Min))));
     let out = add(&mut child);
     let more = child.min_rect().bottom() - rect.bottom() - ui.spacing().item_spacing.y;
     if more > 0.0 {
@@ -299,7 +300,7 @@ impl Groups {
             let opener = Button::new(&words).list(if lead.is_some() { part::SIGN } else { 0.0 }).show(ui, rect).on_hover_text(name);
             if let Some(lead) = lead {
                 let at = Rect::from_min_size(rect.min + vec2(part::INSET, 0.0), vec2(part::SIGN, rect.height()));
-                picture(ui, &cx.view, cx.ink, lead, (at, part::STRIP_GLYPH));
+                picture(ui, &cx.view, cx.ink, lead, (Way::of(rect).rect(at), part::STRIP_GLYPH));
             }
             self.choose(ui, &opener, name, cx, (glyphs, side, now))
         })
@@ -321,7 +322,8 @@ impl Groups {
         // Nearer than the next row of the form stands. The row that is taken ends a gap above what comes next.
         let next = ui.available_rect_before_wrap();
         let taken = next.top() - ui.spacing().item_spacing.y;
-        let line = Rect::from_min_max(pos2(field.left(), field.bottom() + part::XS), pos2(next.right(), taken));
+        let way = Way::of(next);
+        let line = way.rect(Rect::from_min_max(pos2(way.rect(field).left(), field.bottom() + part::XS), pos2(next.right(), taken)));
         let strip = Strip::new(("members", side == Side::Left), &names).on(held.map(|held| &**held));
         let strip = match (whole, names.len() > FEW) {
             (true, _) => strip.wrap(),

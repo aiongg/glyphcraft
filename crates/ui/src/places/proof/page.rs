@@ -21,7 +21,7 @@ use super::lacking::{self, Lacking};
 use super::set::{self, Letter, Room, SetLine, Setting, sooner};
 use super::{Made, MadeKey, Page, Paper, Proof, ProofWords, Wording, colors, language, pairs, styles, texts};
 use crate::places::kit::text::say_on;
-use crate::places::kit::{self, lay_line, number};
+use crate::places::kit::{self, Way, lay_line, number};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::pan;
 use crate::places::shared::store::View;
@@ -669,7 +669,8 @@ impl Proof {
             // The page scrolls under it, and its bar beside it.
             let rect = Rect::from_min_size(room.left_top() + vec2(0.0, i as f32 * NOTICE), vec2(room.width() - 16.0, NOTICE));
             ui.painter().rect_filled(rect, 0.0, look.pane);
-            lay_line(ui, rect.left_center() + vec2(16.0, 0.0), &line, font(size::SMALL), look.warn, rect.width() - 16.0);
+            let words = Way::of(rect).rect(rect.with_min_x(rect.left() + 16.0));
+            lay_line(ui, words.left_center(), &line, font(size::SMALL), look.warn, words.width());
             let response = ui.interact(rect, slot.with(("proof notice", i)), Sense::hover());
             response.widget_info(|| WidgetInfo::labeled(Role::Label, true, line.as_str()));
             response.on_hover_text(line.as_str());
