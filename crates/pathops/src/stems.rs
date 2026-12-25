@@ -387,14 +387,20 @@ pub(crate) fn find(parts: &[Part], ink: &BezPath, options: &StemOptions) -> Vec<
 /// [`find`] drawing its segment visits from `work` as well (at most [`MAX_WORK`] of them). When
 /// `work` runs out it is left at 0 and the stems found so far are returned.
 pub(crate) fn find_within(parts: &[Part], ink: &BezPath, options: &StemOptions, work: &mut usize) -> Vec<Found> {
+    find_short(parts, ink, options, 1.0, work)
+}
+
+/// [`find_within`] for stems whose two sides run beside each other for at least `ratio` times their width: a crossbar cuts
+/// the side of a heavy stem into pieces shorter than the stem is wide.
+pub(crate) fn find_short(parts: &[Part], ink: &BezPath, options: &StemOptions, ratio: f64, work: &mut usize) -> Vec<Found> {
     let start = (*work).min(MAX_WORK);
     let mut ink = Ink::new(ink, start);
-    let found = find_with(parts, &mut ink, options);
+    let found = find_with(parts, &mut ink, options, ratio);
     *work = if ink.short && start == *work { 0 } else { work.saturating_sub(start.saturating_sub(ink.left)) };
     found
 }
 
-fn find_with(parts: &[Part], ink: &mut Ink, options: &StemOptions) -> Vec<Found> {
+fn find_with(parts: &[Part], ink: &mut Ink, options: &StemOptions, ratio: f64) -> Vec<Found> {
     let Some(o) = sane(options) else { return Vec::new() };
     let sin_tol = o.angle_tolerance.to_radians().sin();
 
@@ -415,7 +421,7 @@ fn find_with(parts: &[Part], ink: &mut Ink, options: &StemOptions) -> Vec<Found>
     let mut pairs = Vec::new();
     'outer: for (i, a) in edges.iter().enumerate() {
         for b in edges.iter().skip(i + 1) {
-            match pair(a, b, &o, sin_tol, ink) {
+            match pair(a, b, &o, ratio, sin_tol, ink) {
                 Ok(Some(p)) => pairs.push(p),
                 Ok(None) => {}
                 Err(()) => break 'outer,
@@ -480,7 +486,7 @@ fn classify(u: Vec2, sin_tol: f64) -> StemDirection {
 }
 
 /// The stem between edges `a` and `b`, if they make one. `Err` when the work budget is spent.
-fn pair(a: &Edge, b: &Edge, o: &StemOptions, sin_tol: f64, ink: &mut Ink) -> Result<Option<Pair>, ()> {
+fn pair(a: &Edge, b: &Edge, o: &StemOptions, ratio: f64, sin_tol: f64, ink: &mut Ink) -> Result<Option<Pair>, ()> {
     if a.u.cross(b.u).abs() > sin_tol {
         return Ok(None);
     }
@@ -518,7 +524,7 @@ fn pair(a: &Edge, b: &Edge, o: &StemOptions, sin_tol: f64, ink: &mut Ink) -> Res
         return Ok(None);
     }
     let width = (w0.abs() + w1.abs()) / 2.0;
-    if width < o.min_width || width > o.max_width || width > overlap {
+    if width < o.min_width || width > o.max_width || width * ratio > overlap {
         return Ok(None);
     }
     for f in [0.25, 0.5, 0.75] {

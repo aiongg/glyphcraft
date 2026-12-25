@@ -99,8 +99,55 @@ fn every_letter_has_the_ends_it_should() {
     ]);
     let leaning = poly(&[(0.0, 0.0), (80.0, 0.0), (230.0, 700.0), (150.0, 700.0)]);
     let i = [bar(0.0, 0.0, 80.0, 500.0), bar(0.0, 600.0, 80.0, 700.0)];
+    // Heavy weights: the crossbar leaves sides shorter than the stem is wide, and an arm is nearly half as thick as it is long.
+    let heavy_h = poly(&[
+        (0.0, 0.0),
+        (300.0, 0.0),
+        (300.0, 290.0),
+        (500.0, 290.0),
+        (500.0, 0.0),
+        (800.0, 0.0),
+        (800.0, 700.0),
+        (500.0, 700.0),
+        (500.0, 410.0),
+        (300.0, 410.0),
+        (300.0, 700.0),
+        (0.0, 700.0),
+    ]);
+    let heavy_e = poly(&[
+        (0.0, 0.0),
+        (400.0, 0.0),
+        (400.0, 160.0),
+        (160.0, 160.0),
+        (160.0, 270.0),
+        (400.0, 270.0),
+        (400.0, 430.0),
+        (160.0, 430.0),
+        (160.0, 540.0),
+        (400.0, 540.0),
+        (400.0, 700.0),
+        (0.0, 700.0),
+    ]);
+    // An i without its dot, with a flag and serifs, as in Newsreader 6pt ExtraBold.
+    let heavy_i = poly(&[
+        (46.0, 0.0),
+        (406.0, 0.0),
+        (406.0, 60.0),
+        (345.0, 76.0),
+        (345.0, 352.0),
+        (358.0, 537.0),
+        (300.0, 537.0),
+        (30.0, 474.0),
+        (30.0, 422.0),
+        (107.0, 348.0),
+        (107.0, 76.0),
+        (46.0, 60.0),
+    ]);
     type Case<'a> = (&'a str, &'a [Contour], f64, bool, Vec<Told>);
-    let cases: [Case; 15] = [
+    let cases: [Case; 18] = [
+        ("a heavy H, feet", std::slice::from_ref(&heavy_h), 0.0, false, vec![one(0, 1), one(4, 5)]),
+        ("a heavy E, foot", std::slice::from_ref(&heavy_e), 0.0, false, vec![(Some((0, 0)), None, false)]),
+        ("a heavy dotless i with serifs, foot", std::slice::from_ref(&heavy_i), 0.0, false, vec![one(0, 1)]),
         ("n, feet", &[letter_n()], 0.0, false, vec![one(0, 1), one(9, 10)]),
         ("n, head", &[letter_n()], 500.0, true, vec![one(19, 18)]),
         ("I, foot", &[bar(0.0, 0.0, 80.0, 700.0)], 0.0, false, vec![one(0, 1)]),
@@ -139,7 +186,21 @@ fn an_end_that_is_none_has_its_reason() {
         &[(0.0, 700.0)],
     ]);
     let v = poly(&[(200.0, 0.0), (300.0, 0.0), (500.0, 700.0), (400.0, 700.0), (250.0, 160.0), (100.0, 700.0), (0.0, 700.0)]);
-    let cases: [(&str, Vec<Contour>, NoEnd); 7] = [
+    let t = poly(&[(120.0, 0.0), (300.0, 0.0), (300.0, 570.0), (420.0, 570.0), (420.0, 700.0), (0.0, 700.0), (0.0, 570.0), (120.0, 570.0)]);
+    // Turned upside down, so that its bar lies at the height looked at.
+    let t = Contour::new(true, t.nodes.iter().map(|n| Node::new(Point::new(420.0 - n.point.x, 700.0 - n.point.y), n.kind)).collect());
+    let straight_o = drawn(&[
+        &[(0.0, 180.0)],
+        &[(0.0, 60.0), (60.0, 0.0), (160.0, 0.0)],
+        &[(260.0, 0.0), (320.0, 60.0), (320.0, 180.0)],
+        &[(320.0, 420.0)],
+        &[(320.0, 540.0), (260.0, 600.0), (160.0, 600.0)],
+        &[(60.0, 600.0), (0.0, 540.0), (0.0, 420.0)],
+    ]);
+    let cases: [(&str, Vec<Contour>, NoEnd); 10] = [
+        ("a narrow heavy T: its bar is no serif", vec![t], NoEnd::Joined),
+        ("a bowl with straight sides", vec![straight_o, turned(bar(100.0, 150.0, 220.0, 450.0))], NoEnd::Round),
+        ("the stem of ? ends above the dot", vec![bar(0.0, 0.0, 80.0, 80.0), bar(0.0, 150.0, 80.0, 700.0)], NoEnd::NoStem),
         ("nothing there", vec![bar(0.0, 300.0, 80.0, 700.0)], NoEnd::Nothing),
         ("a round end", vec![round], NoEnd::Round),
         ("cut at an angle", vec![poly(&[(0.0, 0.0), (80.0, 30.0), (80.0, 700.0), (0.0, 700.0)])], NoEnd::Slanted),
