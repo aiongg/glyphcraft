@@ -100,8 +100,8 @@ fn a_search_finds_a_group_by_any_of_its_glyphs() {
     assert_eq!(left_of(&mut t, edge, "h").len(), 1, "the row of the group n names its other glyph");
 }
 
-/// The group n goes by its glyph n. Under a name that no glyph of it has, the row shows that name, cut to a third of the row,
-/// and the search finds it.
+/// The group n goes by its glyph n. Under a name that no glyph of it has it goes by the first, h, and the row shows that
+/// name, cut to a third of the row, and the search finds it.
 #[test]
 fn a_row_shows_the_name_of_a_group_only_where_it_is_not_that_of_the_glyph_it_goes_by() {
     let mut t = grouped();
@@ -112,13 +112,13 @@ fn a_row_shows_the_name_of_a_group_only_where_it_is_not_that_of_the_glyph_it_goe
     for to in ["n.2", name] {
         let from = group_of(&t, "n").unwrap();
         run(&mut t, "kerning.renameGroup", json!({"side": "left", "from": from, "to": to, "scope": "font"}));
-        let row = left_of(&mut t, edge, &format!("{to}  h"))[0];
+        let row = left_of(&mut t, edge, &format!("{to}  n"))[0];
         let said = t.frames.texts().iter().find(|run| row.contains(run.rect.center()) && run.text == to).unwrap();
         assert!(said.rect.width() <= row.width() / 3.0 + 0.5, "{to}: {:?} in {row:?}", said.rect);
         assert!(written(&t, row).contains(&"2".to_string()), "{to}");
     }
     enter(&mut t, "Find group or glyph", "round");
-    assert_eq!((left_of(&mut t, edge, &format!("{name}  h")).len(), left_of(&mut t, edge, "H").len()), (1, 1), "H stands under the list only");
+    assert_eq!((left_of(&mut t, edge, &format!("{name}  n")).len(), left_of(&mut t, edge, "H").len()), (1, 1), "H stands under the list only");
 }
 
 /// Esc closes the view, and the canvas is there again.
