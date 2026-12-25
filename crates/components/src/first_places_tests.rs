@@ -155,6 +155,39 @@ fn a_mark_placed_by_hand_in_another_letter_does_not_move() {
     assert_eq!(build(&mut font, "oacute", &["o", "acutecomb"]), strings(&["o"]), "o is in no other letter");
 }
 
+/// A mark without an anchor at the origin of its letter, with alignment left on. Drawn above or below the letter, it has its
+/// place there: a new letter of the same parts has it there too, and one of another base does not move it. Drawn into the
+/// letter it lies where adding it put it, and gets its anchors.
+#[test]
+fn a_mark_at_the_origin_is_placed_when_it_is_drawn_beyond_its_letter() {
+    for (mark, drawn, placed) in [
+        ("acutecomb", (200.0, 560.0, 280.0, 640.0), true),
+        ("dotbelowcomb", (200.0, -160.0, 280.0, -80.0), true),
+        // Touches the letter.
+        ("cedillacomb", (200.0, -160.0, 280.0, 10.0), true),
+        ("acutecomb", (200.0, 420.0, 280.0, 500.0), false),
+        // Beside it, as marks without an advance are drawn.
+        ("acutecomb", (-280.0, 560.0, -200.0, 640.0), false),
+    ] {
+        let mut font = font(&[("e", Some(O), &[]), ("c", Some(O), &[]), (mark, Some(drawn), &[])]);
+        font.add_glyph("first", Vec::new(), 600.0).unwrap();
+        let parts = ["e", mark].iter().map(|part| Shape::Component(Component::new(*part, 0.0, 0.0))).collect();
+        shapes(&mut font, "first", parts);
+        let before = font.glyph("first").cloned();
+        for (name, base) in [("same", "e"), ("other", "c")] {
+            let mut font = font.clone();
+            let given = build(&mut font, name, &[base, mark]);
+            assert_eq!(!given.contains(&mark.to_string()), placed, "{mark} {drawn:?} {name}");
+            if placed {
+                assert_eq!(font.glyph("first").cloned(), before, "{mark} {drawn:?} {name}");
+            }
+            if placed && name == "same" {
+                assert_eq!(part(&font, name, 1), drawn, "{mark} {drawn:?}");
+            }
+        }
+    }
+}
+
 /// `name` in `font`, made of `parts` where each is put, as a letter of an opened font whose places alignment does not know.
 fn stated(font: &mut Font, name: &str, parts: &[(&str, f64, f64)]) {
     font.add_glyph(name, Vec::new(), 600.0).unwrap();

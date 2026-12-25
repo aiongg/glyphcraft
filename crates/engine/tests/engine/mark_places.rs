@@ -782,12 +782,13 @@ fn an_accent_is_not_given_where_a_part_would_lose_its_anchor_without_moving() {
 }
 
 /// In the first master `eacute` is empty and `uacute` is not. The `flag`, which stood on nothing there, would find an anchor on
-/// the accent that `uacute` gets.
+/// the accent that `uacute` gets. The letters beside a part that stands on nothing are not set in a row; with the flag on its
+/// anchor they are, so `uacute` would move behind `eacute`.
 #[test]
 fn a_part_that_stood_on_nothing_goes_only_on_a_letter_that_was_empty() {
-    // (what `late` is built of in the first master, which letters are given the accent)
-    let table = [(&["uacute", "flag"][..], &["eacute"][..]), (&["eacute", "uacute", "flag"][..], &[][..])];
-    for (first, given) in table {
+    // (what `late` is built of in the first master, which letters are given the accent, the first part that would move)
+    let table = [(&["uacute", "flag"][..], &["eacute"][..], "flag"), (&["eacute", "uacute", "flag"][..], &[][..], "uacute")];
+    for (first, given, moved) in table {
         let (mut s, ids) = accent_font([Holds::Nothing; 2], Says::Anchors);
         s.edit("two letters", |f| {
             f.add_glyph("uacute", vec![0xFA], 600.0).unwrap();
@@ -820,7 +821,7 @@ fn a_part_that_stood_on_nothing_goes_only_on_a_letter_that_was_empty() {
         let before = parts(&s, "late", &ids[0]);
         let out = run(&mut s, "glyph.addMark", json!({"mark": "acutecomb", "glyphs": ["eacute", "uacute"]}));
         assert_eq!(out["changed"], json!(given), "{first:?}: {out}");
-        assert!(out["skipped"].to_string().contains("`flag` of `late`"), "{first:?}: {out}");
+        assert!(out["skipped"].to_string().contains(&format!("`{moved}` of `late`")), "{first:?}: {out}");
         assert_eq!(parts(&s, "late", &ids[0]), before, "{first:?}: {out}");
     }
 }
