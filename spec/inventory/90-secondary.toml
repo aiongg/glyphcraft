@@ -2656,7 +2656,7 @@ summary = "Shows a location of the design space in a preview and the views that 
 ref = "Fontra reference › Editor › Panels › Designspace"
 status = "docs"
 origin = "fontra"
-notes = "Built (M9.52) in crates/ui/src/shell/axis_sweep.rs. The location is kept per window, as internal coordinates by axis tag; the preview's choice becomes Location (preview.setInstance). A location may lie between instances and masters; the line draws at most 200 different glyphs, as while an axis is animated. The Text Preview has no such choice: it draws built fonts."
+notes = "Built (M9.52) in crates/ui/src/shell/axis_sweep.rs. Each preview keeps its own location in the window, as internal coordinates by axis tag; the preview's choice becomes Location (preview.setInstance). A location may lie between instances and masters; the line draws at most 200 different glyphs, as while an axis is animated. The Text Preview has no such choice: it draws built fonts."
 guesses = [
   "A slider runs over the axis' external range, and a typed coordinate beyond it is held to its end; the secondary reference's sliders would settle both.",
   "Without a target the preview the Glyph Sources panel follows changes: the Preview Area, or the Preview Panel while only that is open.",

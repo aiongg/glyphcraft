@@ -104,9 +104,10 @@ pub fn has_range(axis: &AxisInfo) -> bool {
     (axis.internal.maximum - axis.internal.minimum).abs() > f64::EPSILON
 }
 
-/// The location a preview that shows `shows` is at, one internal coordinate per font axis: its instance's, the
-/// location the sliders set, else the current master's. While the sweep runs, its axis is where the sweep is.
-pub fn location_of(font: &Font, designspace: &Designspace, view: &ViewState, shows: &Shows) -> Vec<f64> {
+/// The location the preview `target` is at, one internal coordinate per font axis: its instance's, the location set
+/// for it, else the current master's. While the sweep runs, its axis is where the sweep is.
+pub fn location_of(font: &Font, designspace: &Designspace, view: &ViewState, target: Target) -> Vec<f64> {
+    let shows = view.preview.shows(target);
     let instance = match shows {
         Shows::Instance(key) => instance_index(font, key).filter(|i| is_static(font, *i)).and_then(|i| font.instances.get(i)),
         Shows::Master | Shows::All | Shows::Location => None,
@@ -119,7 +120,7 @@ pub fn location_of(font: &Font, designspace: &Designspace, view: &ViewState, sho
     if *shows == Shows::Location {
         for axis in designspace.axes() {
             if let Some(slot) = out.get_mut(axis.font_axis) {
-                *slot = view.preview.location.get(&axis.tag).copied().unwrap_or(axis.internal.default);
+                *slot = view.preview.location(target).get(&axis.tag).copied().unwrap_or(axis.internal.default);
             }
         }
     }
@@ -135,7 +136,7 @@ pub fn location_of(font: &Font, designspace: &Designspace, view: &ViewState, sho
 /// The location the previews show, for the views that follow them: the Preview Area's while it is open, else the
 /// Preview Panel's.
 pub fn previewed_location(font: &Font, designspace: &Designspace, view: &ViewState) -> Vec<f64> {
-    location_of(font, designspace, view, view.preview.shows(followed_target(view)))
+    location_of(font, designspace, view, followed_target(view))
 }
 
 /// The preview [`previewed_location`] reads.
@@ -189,7 +190,7 @@ fn set_location(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), Str
     let designspace = app.session.designspace()?;
     let axis_of = |tag: &str| designspace.axis(tag).map(|(_, axis)| axis).ok_or_else(|| format!("the font has no axis `{tag}`"));
     let font = app.session.font().map_err(|e| e.to_string())?;
-    let here = location_of(font, &designspace, &app.view, app.view.preview.shows(target));
+    let here = location_of(font, &designspace, &app.view, target);
     let mut location: BTreeMap<String, f64> = designspace
         .axes()
         .iter()
@@ -229,7 +230,7 @@ fn set_location(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), Str
     if preview.sweep.as_ref().is_some_and(|s| set.contains(&s.axis)) {
         preview.sweep = None;
     }
-    preview.location = location;
+    *preview.location_mut(target) = location;
     *preview.shows_mut(target) = Shows::Location;
     Ok(())
 }
