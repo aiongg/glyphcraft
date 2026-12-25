@@ -1376,6 +1376,7 @@ How each row is known. `handbook` and `docs` come from public documentation, `in
 | `glyph.addSubSuperscripts` | Add Subscripts / Superscripts… | M13 | `spec/inventory/90-secondary.toml` |
 | `filter.nonLinearTransform` | Non-Linear Transform… | M13 | `spec/inventory/90-secondary.toml` |
 | `glyph.autotraceImage` | Autotrace Image | M13 | `spec/inventory/90-secondary.toml` |
+| `image.getTracedOutline` | Get Traced Outline | M13 | `spec/inventory/90-secondary.toml` |
 | `font.compareGlyphs` | Compare Glyphs of Two Fonts… | M12 | `spec/inventory/90-secondary.toml` |
 | `font.compareLayers` | Compare Layers… | M13 | `spec/inventory/90-secondary.toml` |
 | `font.interpolateFonts` | Interpolate Fonts… | M13 | `spec/inventory/90-secondary.toml` |

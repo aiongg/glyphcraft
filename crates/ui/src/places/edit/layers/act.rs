@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use super::behind::{self, Source};
 use super::special::{self, TAG};
 use super::tree::{Item, Key, versions};
-use super::{Layers, PaneWords, Peek, StepWords, batch, edit_sketch, joined, name_of, note, shown, step, take};
+use super::{Layers, PaneWords, Peek, StepWords, batch, edit_sketch, joined, name_of, note, shown, step, take, trace};
 use crate::app::targets::no_drawing;
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
@@ -619,9 +619,9 @@ impl Layers {
                 batch(cx, PaneWords::english().outline.as_str(), across(glyph, master, true, &shapes_of(glyph, master, true)));
             }
             ("trace", _) => {
-                if let Some(on) = shown(&font, cx, glyph) {
-                    cx.run("glyph.autotraceImage", json!({ "glyphs": [glyph.name], "layer": on }));
-                }
+                self.press(cx, glyph, master, &[], Key::Picture, egui::Modifiers::NONE);
+                trace::unfold(cx);
+                cx.fire(CommandRef::with_params("window.togglePanel", json!({ "panel": "edit.properties", "show": true })));
             }
             ("replace", _) => {
                 if let Some(on) = shown(&font, cx, glyph) {
