@@ -112,8 +112,8 @@ Input: the source model plus export options. Output: a list of errors and warnin
   glyphsLib does. A smart component that cannot be interpolated passes on its glyph's layer
   anchors instead, with a warning. A glyph
   whose anchors cannot be worked out keeps its own, with a warning; the rest of the master
-  propagates. For a static instance between masters the anchors that smart components and
-  components pinned to a layer pass on are worked out in each master and then interpolated, so
+  propagates. For a static instance between masters the anchors that smart components
+  drawn as paths alone and components pinned to a layer pass on are worked out in each master and then interpolated, so
   marks stand on the part that is drawn; other components, and those pinned to a location, pass
   theirs on at the instance. This needs the same components, pinned to the same layer, in every
   layer the composite is made from (backup layers do not count), and in each of them the anchor
