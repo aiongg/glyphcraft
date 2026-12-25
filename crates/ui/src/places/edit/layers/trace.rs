@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use super::behind::Thing;
 use super::forms::FormWords;
 use crate::places::PlaceCx;
-use crate::places::kit::panel::{Button, Number, Section, Slider, buttons};
+use crate::places::kit::panel::{Button, Number, Section, Slider, buttons, over_list};
 use crate::places::release::work::{Desk, Running};
 use crate::places::shared::store::Drawn;
 use crate::places::shared::turned;
@@ -121,12 +121,14 @@ impl Trace {
         };
         Section::new(SECTION, words.trace.as_str()).shut().show(ui, cx, |ui, cx| {
             open = true;
+            over_list(ui, words.threshold.as_str(), "");
             let threshold = Number::new(words.threshold.as_str(), Some(self.threshold)).range(INK.0..=INK.1).step(0.01).decimals(2);
             if let Some(turn) = Slider::new(threshold).usual(TRACE_THRESHOLD, words.reset.as_str()).show(ui)
                 && let Some(to) = turned::value(ui, cx.slot.with("trace threshold"), self.threshold, turn)
             {
                 self.threshold = to;
             }
+            over_list(ui, words.smoothness.as_str(), "");
             let smoothness = Number::new(words.smoothness.as_str(), Some(self.smoothness)).range(0.0..=1.0).step(0.01).decimals(2);
             if let Some(turn) = Slider::new(smoothness).usual(TRACE_SMOOTHNESS, words.reset.as_str()).show(ui)
                 && let Some(to) = turned::value(ui, cx.slot.with("trace smoothness"), self.smoothness, turn)

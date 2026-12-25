@@ -995,6 +995,9 @@ fn a_picture_is_looked_at_as_an_outline_before_it_is_traced() {
     assert!(traced(&mut t, false), "the section begins folded");
     tap(&mut t, "Trace");
     assert!(traced(&mut t, true), "the outline shows");
+    for name in ["Threshold", "Smoothness"] {
+        assert!(t.frames.texts().iter().any(|run| run.text == name), "{name} stands over its slider");
+    }
     // The picture is of one color, of a darkness of about two thirds.
     set(&mut t, "Threshold", "0.95");
     assert!(traced(&mut t, false), "nothing is that dark");
