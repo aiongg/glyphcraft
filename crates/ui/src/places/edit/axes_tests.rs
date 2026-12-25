@@ -9,8 +9,7 @@ use egui::{Rect, pos2, vec2};
 use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
-use super::stands::carried;
-use super::texts::{At, RECORD, Spot, TextId};
+use super::texts::{RECORD, Spot, TextId};
 use super::{Canvas, Edit, Place, PlaceCx, Reads};
 use crate::places::shared::stand::Stand;
 use crate::places::testing::{OPTICAL, chord, found, go, key, masters, optical, press, sides, swipe, two_axes};
@@ -121,7 +120,7 @@ fn canvas(texts: &Value) -> (TestApp, Canvas, Vec<TextId>) {
 }
 
 fn of(canvas: &Canvas) -> Vec<Vec<f64>> {
-    canvas.stack.texts().map(|text| text.at.location.clone()).collect()
+    canvas.stack.texts().map(|text| text.at().values().to_vec()).collect()
 }
 
 fn first(text: TextId) -> Spot {
@@ -139,16 +138,21 @@ fn expected(nth: usize, t: &TestApp) -> (Vec<f64>, Option<String>, f64) {
     (PLACES[nth].to_vec(), Some(masters(&t.app.session)[master].clone()), OPTICAL[master].1)
 }
 
-/// The strip leads the window to `at`, as [`crate::places::Place::led`] and the window do it.
-fn strip(canvas: &mut Canvas, at: [f64; 2], cx: &mut PlaceCx<'_>) {
-    canvas.take_up();
-    elsewhere(canvas, at, cx);
+/// The strip takes the line in use to `to`, as [`Place::lead`] does it.
+fn strip(canvas: &mut Canvas, to: [f64; 2], cx: &mut PlaceCx<'_>) {
+    let line = canvas.line_in_use().unwrap();
+    canvas.move_to(line, Stand::new(to.to_vec(), None), false, cx);
 }
 
-/// The window goes to `at` for another reason, such as a master pressed in Glyphs.
-fn elsewhere(canvas: &mut Canvas, at: [f64; 2], cx: &mut PlaceCx<'_>) {
-    let view = canvas.stands.view(&At { name: String::new(), location: at.to_vec() }, cx);
-    cx.hold_view(&view);
+/// The label of the line `id` takes it to `to` on one axis.
+fn at_label(canvas: &mut Canvas, id: TextId, axis: usize, to: f64, cx: &mut PlaceCx<'_>) {
+    let to = canvas.stand_in(id).unwrap().with(axis, to);
+    canvas.lead_line(id, to, false, cx);
+}
+
+/// Where the rows of a line stand.
+fn rows(canvas: &Canvas, id: TextId) -> Vec<Vec<f64>> {
+    canvas.stack.get(id).unwrap().places().map(|at| at.values().to_vec()).collect()
 }
 
 /// A line that comes into use has the window at its place in the same pass, whatever brings it: its letter, the line as a whole, a
@@ -171,7 +175,7 @@ fn the_window_is_at_once_where_the_line_in_use_stands() {
         assert!(canvas.undo(false, cx));
         assert_eq!((of(&canvas)[0].as_slice(), here(cx)), (PLACES[0].as_slice(), expected[1].clone()));
         let copy = canvas.double_text(ids[2], cx).unwrap();
-        canvas.set_axis(copy, 1, 6.0, cx);
+        at_label(&mut canvas, copy, 1, 6.0, cx);
         assert_eq!(here(cx).0, [100.0, 6.0]);
         assert!(canvas.undo(false, cx));
         assert_eq!((canvas.in_use(), here(cx)), (Some(ids[2]), expected[2].clone()), "after Undo took the copy away");
@@ -186,22 +190,23 @@ fn an_axis_moves_one_line_and_leaves_its_weight() {
     let (mut t, mut canvas, ids) = canvas(&three());
     pass(&mut t, |cx| {
         canvas.hold(first(ids[0]), cx);
-        canvas.set_axis(ids[1], 1, 72.0, cx);
+        at_label(&mut canvas, ids[1], 1, 72.0, cx);
         assert_eq!(here(cx).0, [900.0, 72.0]);
         canvas.adopt(ids[2], cx);
+        assert_eq!(here(cx).0, PLACES[2]);
     });
     for _ in 0..2 {
-        pass(&mut t, |cx| canvas.follow(false, false, cx));
+        pass(&mut t, |cx| canvas.go_on(false, cx));
         assert_eq!(of(&canvas), [[100.0, 18.0], [900.0, 72.0], [100.0, 72.0]]);
         assert_eq!(canvas.in_use(), Some(ids[2]));
     }
     // Between the drawings, on either axis.
     pass(&mut t, |cx| {
-        canvas.set_axis(ids[0], 1, 40.0, cx);
-        canvas.set_axis(ids[0], 0, 450.0, cx);
+        at_label(&mut canvas, ids[0], 1, 40.0, cx);
+        at_label(&mut canvas, ids[0], 0, 450.0, cx);
         canvas.adopt(ids[1], cx);
     });
-    pass(&mut t, |cx| canvas.follow(false, false, cx));
+    pass(&mut t, |cx| canvas.go_on(false, cx));
     assert_eq!(of(&canvas), [[450.0, 40.0], [900.0, 72.0], [100.0, 72.0]]);
     pass(&mut t, |cx| {
         canvas.adopt(ids[0], cx);
@@ -212,38 +217,34 @@ fn an_axis_moves_one_line_and_leaves_its_weight() {
     });
 }
 
-/// With no line in use the strip acts on the one that was last, which comes into use and has no letter held. What happens to
-/// the weight elsewhere moves no line.
+/// With no line in use the strip acts on the one that was last, which comes into use and has no letter held.
 #[test]
 fn with_no_line_in_use_the_strip_moves_the_last_one() {
     let (mut t, mut canvas, ids) = canvas(&three());
     pass(&mut t, |cx| canvas.hold(first(ids[1]), cx));
-    pass(&mut t, |cx| canvas.follow(false, false, cx));
+    pass(&mut t, |cx| canvas.go_on(false, cx));
     pass(&mut t, |cx| canvas.deselect(cx));
     pass(&mut t, |cx| {
-        canvas.follow(false, false, cx);
-        assert_eq!(here(cx).0, PLACES[1], "the strip goes on showing it");
-        elsewhere(&mut canvas, [100.0, 18.0], cx);
+        canvas.go_on(false, cx);
+        assert_eq!((canvas.in_use(), here(cx).0), (None, PLACES[1].to_vec()), "the strip goes on showing it");
+        strip(&mut canvas, [100.0, 72.0], cx);
     });
-    pass(&mut t, |cx| canvas.follow(false, false, cx));
-    assert_eq!((of(&canvas), canvas.in_use()), (PLACES.map(|at| at.to_vec()).to_vec(), None), "a master pressed in Glyphs");
-    pass(&mut t, |cx| strip(&mut canvas, [100.0, 72.0], cx));
-    pass(&mut t, |cx| canvas.follow(false, false, cx));
+    pass(&mut t, |cx| canvas.go_on(false, cx));
     assert_eq!(of(&canvas), [[100.0, 18.0], [100.0, 72.0], [100.0, 72.0]]);
     assert_eq!((canvas.in_use(), canvas.held_spot().is_none()), (Some(ids[1]), true));
 
     // The last one is gone: the line that stands in its place is meant from then on.
     pass(&mut t, |cx| {
-        canvas.set_axis(ids[1], 1, 6.0, cx);
+        at_label(&mut canvas, ids[1], 1, 6.0, cx);
         canvas.deselect(cx);
         canvas.stack.remove(0, ids[1]);
     });
     pass(&mut t, |cx| {
-        canvas.follow(false, false, cx);
+        canvas.go_on(false, cx);
         assert_eq!((canvas.in_use(), here(cx).0), (None, PLACES[2].to_vec()));
         strip(&mut canvas, [100.0, 6.0], cx);
     });
-    pass(&mut t, |cx| canvas.follow(false, false, cx));
+    pass(&mut t, |cx| canvas.go_on(false, cx));
     assert_eq!((of(&canvas), canvas.in_use()), (vec![vec![100.0, 18.0], vec![100.0, 6.0]], Some(ids[2])));
 }
 
@@ -258,22 +259,22 @@ fn a_new_line_stands_where_the_one_it_comes_from_does() {
         canvas.deselect(cx);
         let new = canvas.new_text(cx).unwrap();
         let text = canvas.stack.get(new).unwrap();
-        assert_eq!((text.at.location.as_slice(), text.size, text.lead), (PLACES[1].as_slice(), 90.0, 1.5));
+        assert_eq!((text.at().values(), text.size, text.lead), (PLACES[1].as_slice(), 90.0, 1.5));
         canvas.adopt(new, cx);
         assert_eq!(here(cx).0, PLACES[1]);
         canvas.remove_text(new, cx);
 
         canvas.hold(first(ids[2]), cx);
         canvas.offer_letter(&Arc::from("n"), cx);
-        assert_eq!(canvas.stack.strip().unwrap().text.at.location, PLACES[2]);
+        assert_eq!(canvas.stack.strip().unwrap().text.at().values(), PLACES[2]);
         assert_eq!(here(cx).0, PLACES[2]);
         canvas.close(cx);
 
-        canvas.set_axis(ids[0], 1, 6.0, cx);
+        at_label(&mut canvas, ids[0], 1, 6.0, cx);
         canvas.stack.caret(ids[0], 1, 1);
         let under = canvas.split_text(ids[0], cx).unwrap();
         assert_eq!(of(&canvas)[..2], [[100.0, 6.0], [100.0, 6.0]]);
-        canvas.set_axis(under, 1, 72.0, cx);
+        at_label(&mut canvas, under, 1, 72.0, cx);
         let (over, _) = canvas.join_text(under, cx).unwrap();
         canvas.adopt(over, cx);
         assert_eq!((of(&canvas)[0].as_slice(), here(cx).0.as_slice()), ([100.0, 6.0].as_slice(), [100.0, 6.0].as_slice()));
@@ -289,23 +290,22 @@ fn the_rows_of_a_line_go_along_on_the_further_axes_and_keep_their_weights() {
     texts["texts"][0]["text"] = json!("n\nn");
     texts["texts"][0]["lines"] = json!({"0": weight(100.0), "1": weight(900.0)});
     let (mut t, mut canvas, ids) = canvas(&texts);
-    let rows = |canvas: &Canvas| [0, 1].map(|row| canvas.stack.get(ids[0]).unwrap().at_of(row).location.clone());
     pass(&mut t, |cx| canvas.hold(first(ids[0]), cx));
     pass(&mut t, |cx| strip(&mut canvas, [100.0, 72.0], cx));
-    pass(&mut t, |cx| canvas.follow(false, false, cx));
-    assert_eq!(rows(&canvas), [[100.0, 72.0], [900.0, 72.0]]);
+    pass(&mut t, |cx| canvas.go_on(false, cx));
+    assert_eq!(rows(&canvas, ids[0]), [[100.0, 72.0], [900.0, 72.0]]);
     pass(&mut t, |cx| strip(&mut canvas, [900.0, 72.0], cx));
-    pass(&mut t, |cx| canvas.follow(false, false, cx));
-    assert_eq!(rows(&canvas), [[100.0, 72.0], [900.0, 72.0]], "no row goes to the weight of another");
+    pass(&mut t, |cx| canvas.go_on(false, cx));
+    assert_eq!(rows(&canvas, ids[0]), [[100.0, 72.0], [900.0, 72.0]], "no row goes to the weight of another, and all together to no other weight");
     assert_eq!(canvas.held_spot().map(|spot| spot.item), Some(2), "the n of the second row");
     assert_eq!(of(&canvas)[1..], PLACES[1..]);
     // Also from the label, with another line in use.
     pass(&mut t, |cx| {
         canvas.hold(first(ids[1]), cx);
-        canvas.set_axis(ids[0], 1, 6.0, cx);
+        at_label(&mut canvas, ids[0], 1, 6.0, cx);
     });
-    pass(&mut t, |cx| canvas.follow(false, false, cx));
-    assert_eq!(rows(&canvas), [[100.0, 6.0], [900.0, 6.0]]);
+    pass(&mut t, |cx| canvas.go_on(false, cx));
+    assert_eq!(rows(&canvas, ids[0]), [[100.0, 6.0], [900.0, 6.0]]);
 }
 
 /// A place on the axes is no step: rows that Undo and Redo bring back stand where their line does now.
@@ -316,15 +316,14 @@ fn rows_that_undo_brings_back_stand_where_their_line_does() {
     texts["texts"][0]["text"] = json!("n\nn");
     texts["texts"][0]["lines"] = json!({"0": weight(100.0), "1": weight(900.0)});
     let (mut t, mut canvas, ids) = canvas(&texts);
-    let rows = |canvas: &Canvas| [0, 1].map(|row| canvas.stack.get(ids[0]).unwrap().at_of(row).location.clone());
     pass(&mut t, |cx| {
         canvas.hold(first(ids[0]), cx);
         canvas.put(first(ids[0]), &Arc::from("o"), cx).unwrap();
-        canvas.set_axis(ids[0], 1, 72.0, cx);
-        assert_eq!(rows(&canvas), [[100.0, 72.0], [900.0, 72.0]]);
+        at_label(&mut canvas, ids[0], 1, 72.0, cx);
+        assert_eq!(rows(&canvas, ids[0]), [[100.0, 72.0], [900.0, 72.0]]);
         for redo in [false, true] {
             assert!(canvas.undo(redo, cx));
-            assert_eq!((rows(&canvas), here(cx).0), ([vec![100.0, 72.0], vec![900.0, 72.0]], vec![100.0, 72.0]), "redo: {redo}");
+            assert_eq!((rows(&canvas, ids[0]), here(cx).0), (vec![vec![100.0, 72.0], vec![900.0, 72.0]], vec![100.0, 72.0]), "redo: {redo}");
         }
     });
 }
@@ -341,7 +340,7 @@ fn a_line_with_rows_takes_no_weight_from_the_line_before() {
     let (mut t, mut canvas, ids) = canvas(&texts);
     pass(&mut t, |cx| {
         canvas.hold(first(ids[0]), cx);
-        canvas.set_axis(ids[1], 1, 72.0, cx);
+        at_label(&mut canvas, ids[1], 1, 72.0, cx);
         assert_eq!((of(&canvas)[1].clone(), here(cx).0), (vec![100.0, 72.0], vec![100.0, 72.0]));
     });
 }
@@ -354,9 +353,8 @@ fn every_weight_is_offered_at_the_place_of_the_line_in_use() {
         canvas.hold(first(ids[1]), cx);
         canvas.offer_weights(&Arc::from("n"), cx);
         let text = &canvas.stack.strip().unwrap().text;
-        let rows: Vec<_> = text.own.values().map(|own| own.at.clone().unwrap().location).collect();
-        assert_eq!(rows, [[100.0, 6.0], [900.0, 6.0]]);
-        assert_eq!((text.at.location.as_slice(), here(cx).0.as_slice()), (PLACES[1].as_slice(), PLACES[1].as_slice()));
+        assert_eq!(rows(&canvas, text.id), [[100.0, 6.0], [900.0, 6.0]]);
+        assert_eq!((canvas.held_spot().map(|spot| text.row_of(spot.item)), here(cx).0), (Some(1), PLACES[1].to_vec()));
     });
 }
 
@@ -368,7 +366,11 @@ fn a_line_goes_along_with_its_master() {
         pass(&mut t, |cx| canvas.hold(first(ids[nth]), cx));
         let to = [60.0, 0.0, 66.0][nth];
         t.app.session.execute("font.master.set", &json!({"masters": [{"id": "m05"}], "axes": {"opsz": to}})).unwrap();
-        pass(&mut t, |cx| canvas.follow(false, false, cx));
+        pass(&mut t, |cx| {
+            canvas.stack.carry(&cx.view.doc.font, false);
+            canvas.go_on(false, cx);
+            assert_eq!(here(cx).0, if nth == 2 { [100.0, to] } else { PLACES[0] });
+        });
         assert_eq!(of(&canvas), [vec![100.0, 18.0], vec![900.0, 6.0], vec![100.0, to]], "with line {nth} in use");
         assert!(canvas.stack.noted().is_some(), "a save notes it");
     }
@@ -379,35 +381,27 @@ fn a_line_goes_along_with_its_master() {
 fn a_line_keeps_its_place_on_the_axes_there_still_are() {
     let two = optical().font().unwrap().clone();
     let one = crate::places::testing::font().font().unwrap().clone();
-    let at = |location: &[f64]| At { name: String::new(), location: location.to_vec() };
-    assert_eq!(carried(&at(&[450.0, 40.0]), &two, &one), Some(at(&[450.0])));
-    assert_eq!(carried(&at(&[450.0]), &one, &two), Some(at(&[450.0, 18.0])));
-    assert_eq!(carried(&at(&[450.0, 40.0]), &two, &two), None);
+    let at = |values: &[f64]| Stand::new(values.to_vec(), None);
+    assert_eq!(at(&[450.0, 40.0]).carried(&two, &one), at(&[450.0]));
+    assert_eq!(at(&[450.0]).carried(&one, &two), at(&[450.0, 18.0]));
+    assert_eq!(at(&[450.0, 40.0]).carried(&two, &two), at(&[450.0, 40.0]));
 }
 
-/// Every way that leads to a letter at a place: a line that stands there and has the letter is taken, else the one with the letter
-/// goes there. The line one comes from stays, and so does every other.
+/// Every way that leads to a letter at a place: a line that stands there and has the letter is taken, else it comes in an offered
+/// line there. No line moves.
 #[test]
-fn a_letter_asked_for_at_a_place_moves_no_other_line() {
+fn a_letter_asked_for_at_a_place_moves_no_line() {
     let line = |text: &str, at: [f64; 2]| json!({"text": text, "size": 30.0, "weight": {"name": "", "at": at, "axes": true}});
     let texts = json!({"texts": [line("no", [100.0, 18.0]), line("H", [100.0, 72.0]), line("n", [900.0, 6.0])]});
-    let start = [vec![100.0, 18.0], vec![100.0, 72.0], vec![900.0, 6.0]];
-    let with = |nth: usize, at: [f64; 2]| {
-        let mut all = start.to_vec();
-        all[nth] = at.to_vec();
-        all
-    };
+    let start = [[100.0, 18.0], [100.0, 72.0], [900.0, 6.0]];
     type Way = fn(&mut TestApp, &str, [f64; 2]);
     let ways: [(&str, Way); 3] = [
         ("a command", |t, letter, at| {
             go(t, json!({"place": "edit", "glyph": letter, "fit": false, "axes": {"wght": at[0], "opsz": at[1]}}));
         }),
-        ("the letter and the place in one pass, as in Compare", |t, letter, at| {
+        ("a row of a panel, as in Compare", |t, letter, at| {
             let mut places = t.app.places.take().unwrap();
-            places.with(&mut t.app, false, |_, cx| {
-                cx.hold(letter);
-                cx.move_to(Stand::new(at.to_vec(), None));
-            });
+            places.with(&mut t.app, false, |_, cx| cx.hold_at(&Arc::from(letter), Stand::new(at.to_vec(), None)));
             t.app.places = Some(places);
         }),
         ("seen in another place", |t, letter, at| {
@@ -420,21 +414,19 @@ fn a_letter_asked_for_at_a_place_moves_no_other_line() {
         }),
     ];
     for (name, way) in ways {
-        for (letter, at, lines_then) in
-            [("H", [900.0, 6.0], with(1, [900.0, 6.0])), ("n", [900.0, 6.0], start.to_vec()), ("n", [100.0, 72.0], with(0, [100.0, 72.0]))]
-        {
+        for (letter, at) in [("H", [900.0, 6.0]), ("n", [900.0, 6.0]), ("n", [100.0, 72.0])] {
             let from = if letter == "H" { "o" } else { "n" };
             let mut t = opened(optical(), &texts, json!({"glyph": from}));
             way(&mut t, letter, at);
             t.frames(8);
-            assert_eq!((lines(&t), window(&t)), (lines_then, at.to_vec()), "{name}, {letter} at {at:?}");
+            assert_eq!((lines(&t), window(&t)), (start.map(|at| at.to_vec()).to_vec(), at.to_vec()), "{name}, {letter} at {at:?}");
             assert_eq!(&*t.app.places.as_ref().unwrap().glyph_of(false), letter, "{name}");
         }
     }
 }
 
 /// The same where every line has what is asked for: the held letter itself, a letter in its word, a word without that letter, a
-/// pair. The line that stands at the place is taken. Where none does, the one in use goes there, or the last one that was.
+/// pair. The line that stands at the place is taken. Where none does, an offered one stands there.
 #[test]
 fn of_several_lines_with_the_same_word_the_one_at_the_place_is_taken() {
     let line = |at: [f64; 2]| json!({"text": "no", "size": 30.0, "weight": {"name": "", "at": at, "axes": true}});
@@ -456,10 +448,7 @@ fn of_several_lines_with_the_same_word_the_one_at_the_place_is_taken() {
     type Way = fn(&mut TestApp, [f64; 2]);
     let ways: [(&str, Way); 4] = [
         ("the held letter, as in Compare", |t, at| {
-            with(t, |cx| {
-                cx.hold("n");
-                cx.move_to(Stand::new(at.to_vec(), None));
-            });
+            with(t, |cx| cx.hold_at(&Arc::from("n"), Stand::new(at.to_vec(), None)));
         }),
         ("a letter in its word", |t, at| seen(t, 0, at)),
         ("a word without the letter", |t, at| seen(t, 7, at)),
@@ -469,11 +458,7 @@ fn of_several_lines_with_the_same_word_the_one_at_the_place_is_taken() {
         let ask = |t: &mut TestApp, at: [f64; 2]| {
             way(t, at);
             t.frames(8);
-            let mut then = PLACES;
-            if at == nowhere {
-                then[0] = at;
-            }
-            assert_eq!((lines(t), window(t)), (then.map(|at| at.to_vec()).to_vec(), at.to_vec()), "{name} at {at:?}");
+            assert_eq!((lines(t), window(t)), (PLACES.map(|at| at.to_vec()).to_vec(), at.to_vec()), "{name} at {at:?}");
         };
         let mut t = opened(optical(), &texts, json!({"glyph": "n"}));
         for at in [PLACES[1], PLACES[2], PLACES[0], nowhere] {
@@ -521,90 +506,88 @@ fn a_master_chosen_in_another_place_moves_no_line() {
 fn a_drawing_beside_the_row_is_the_one_that_opens() {
     let line = |at: [f64; 2]| json!({"text": "no", "size": 30.0, "weight": {"name": "", "at": at, "axes": true}});
     let mut t = opened(optical(), &json!({"texts": PLACES.map(line)}), json!({"glyph": "n"}));
-    for (master, at, lines_then) in [("m05", PLACES[2], PLACES), ("m03", [100.0, 6.0], [PLACES[0], PLACES[1], [100.0, 6.0]])] {
+    for (master, at) in [("m05", PLACES[2]), ("m03", [100.0, 6.0])] {
         let mut places = t.app.places.take().unwrap();
         places.with(&mut t.app, false, |_, cx| {
-            cx.move_to_master(master);
-            cx.open_in_edit(crate::places::Seen::letter(&Arc::from("n")));
+            let place = Stand::at_master(&cx.view.doc.font, master);
+            cx.open_in_edit(crate::places::Seen { place, ..crate::places::Seen::letter(&Arc::from("n")) });
         });
         t.app.places = Some(places);
         t.frames(8);
-        assert_eq!((window(&t), lines(&t)), (at.to_vec(), lines_then.map(|at| at.to_vec()).to_vec()), "{master}");
+        assert_eq!((window(&t), lines(&t)), (at.to_vec(), PLACES.map(|at| at.to_vec()).to_vec()), "{master}");
     }
 }
 
-/// A line taken into use, or a letter held, in the Edit of the other side: this one shows the letter there too, in a line of its
-/// own or in one that is offered, and moves no line. It gives the other side nothing to follow.
+/// The linked side went over to another letter: it is held here in the row in use, else in a line that has it. Where none does
+/// nothing changes. No line moves and nothing is offered.
 #[test]
-fn a_line_taken_into_use_on_the_other_side_moves_none_here() {
+fn a_letter_held_on_the_other_side_is_held_here_where_a_line_has_it() {
     let mut texts = three();
     texts["texts"][2]["text"] = json!("nH");
     let (mut t, mut canvas, ids) = canvas(&texts);
     pass(&mut t, |cx| canvas.hold(first(ids[0]), cx));
-    for nth in [1, 2, 0, 0] {
-        pass(&mut t, |cx| {
-            let view = canvas.stands.view(&At { name: String::new(), location: PLACES[nth].to_vec() }, cx);
-            cx.hold_line(&view);
-        });
-        for _ in 0..3 {
+    for (letter, nth, item) in [("h", 1, 0), ("H", 2, 1), ("n", 2, 0), ("o", 0, 1), ("n", 0, 0), ("g", 0, 0)] {
+        pass(&mut t, |cx| canvas.follow(Arc::from(letter), cx));
+        for _ in 0..2 {
             pass(&mut t, |cx| {
-                let asked = cx.focus.asked;
-                canvas.follow(false, false, cx);
-                assert_eq!((here(cx).0, &*cx.focus.glyph, cx.focus.asked), (PLACES[nth].to_vec(), "n", asked), "line {nth}");
+                canvas.go_on(false, cx);
+                assert_eq!((canvas.held_spot(), here(cx).0), (Some(Spot { item, ..first(ids[nth]) }), PLACES[nth].to_vec()), "{letter}");
             });
         }
-        assert_eq!(of(&canvas)[..3], PLACES.map(|at| at.to_vec()), "line {nth}");
-        // The second line has no n.
-        assert_eq!(canvas.in_use(), if nth == 1 { canvas.strip_id() } else { Some(ids[nth]) }, "line {nth}");
+        assert_eq!((of(&canvas), canvas.stack.strip().is_none()), (PLACES.map(|at| at.to_vec()).to_vec(), true), "{letter}");
     }
 }
 
-/// Two linked sides that both show Edit hold the same letter at the same place, each in its own line there.
+/// Two linked sides that both show Edit share the letter and not the place: the other side stays where its own line stands.
 #[test]
 fn two_linked_sides_with_edit_move_no_line_of_each_other() {
     let line = |at: [f64; 2]| json!({"text": "no", "size": 30.0, "weight": {"name": "", "at": at, "axes": true}});
     let mut t = opened(optical(), &json!({"texts": PLACES.map(line)}), json!({"glyph": "n"}));
     go(&mut t, json!({"place": "edit", "glyph": "n", "fit": false, "second": true}));
     t.frames(6);
-    for (at, second) in [(PLACES[1], false), (PLACES[2], false), (PLACES[0], true), (PLACES[2], true)] {
-        go(&mut t, json!({"place": "edit", "glyph": "n", "fit": false, "second": second, "axes": {"wght": at[0], "opsz": at[1]}}));
+    let mut stands = [PLACES[0], PLACES[0]];
+    for (at, second, letter) in [(PLACES[1], false, "n"), (PLACES[2], false, "o"), (PLACES[1], true, "n"), (PLACES[2], true, "o")] {
+        go(&mut t, json!({"place": "edit", "glyph": letter, "fit": false, "second": second, "axes": {"wght": at[0], "opsz": at[1]}}));
         t.frames(8);
+        stands[usize::from(second)] = at;
         let places = t.app.places.as_ref().unwrap();
         assert_eq!(
             (lines(&t), lines_in(places.second.as_ref().unwrap())),
             (PLACES.map(|at| at.to_vec()).to_vec(), PLACES.map(|at| at.to_vec()).to_vec())
         );
-        assert_eq!(window(&t), at, "second: {second}");
+        let now = [false, true].map(|second| places.view_of(second).unwrap().weight().unwrap().location.clone());
+        let held = [false, true].map(|second| places.glyph_of(second).to_string());
+        assert_eq!((now, held), (stands.map(|at| at.to_vec()), [letter, letter].map(String::from)), "second: {second}");
     }
 }
 
-/// The row of the letter that was asked for goes to the place, also where another row of its line stands there with another letter.
-/// The letter one holds stays the held one where its line stands there already.
+/// Of a line whose rows stand at several places the row counts that stands where a letter is asked for. The letter one holds stays
+/// the held one where its row stands there already.
 #[test]
-fn a_line_that_is_led_somewhere_keeps_the_held_letter() {
+fn a_letter_asked_for_at_a_place_is_held_in_the_row_there() {
     let weight = |v: f64| json!({"weight": {"name": "", "at": [v, 18.0], "axes": true}});
     let mut texts = three();
     texts["texts"][0]["lines"] = json!({"0": weight(100.0), "1": weight(900.0)});
     texts["texts"][1]["text"] = json!("hh");
-    // The other row has another letter there, or the same one in another word.
-    for text in ["n\nh", "no\nnh"] {
+    // The other row has the letter in another word, or lacks it.
+    for (text, item) in [("no\nhn", Some(4)), ("n\nh", None)] {
         texts["texts"][0]["text"] = json!(text);
         let (mut t, mut canvas, ids) = canvas(&texts);
-        pass(&mut t, |cx| led(&mut canvas, &ids, cx));
-    }
-    fn led(canvas: &mut Canvas, ids: &[TextId], cx: &mut PlaceCx<'_>) {
-        canvas.hold(first(ids[0]), cx);
-        let there = canvas.stands.view(&At { name: String::new(), location: vec![900.0, 18.0] }, cx);
-        canvas.lead_to(&there, cx);
-        let rows = [0, 1].map(|row| canvas.stack.get(ids[0]).unwrap().at_of(row).location.clone());
-        assert_eq!(rows, [[900.0, 18.0], [900.0, 18.0]]);
-        assert_eq!((canvas.held_spot(), here(cx).0), (Some(first(ids[0])), vec![900.0, 18.0]));
+        pass(&mut t, |cx| {
+            canvas.hold(first(ids[0]), cx);
+            canvas.aim = Some(Stand::new(vec![900.0, 18.0], None));
+            assert_eq!(canvas.go("n", cx), item.is_some(), "{text}");
+            assert_eq!(canvas.held_spot(), Some(Spot { item: item.unwrap_or(0), ..first(ids[0]) }), "{text}");
+            assert_eq!(here(cx).0, [if item.is_some() { 900.0 } else { 100.0 }, 18.0], "{text}");
+            assert_eq!(rows(&canvas, ids[0]), [[100.0, 18.0], [900.0, 18.0]], "{text}");
 
-        let second = Spot { item: 1, ..first(ids[1]) };
-        canvas.hold(second, cx);
-        let here = cx.view.clone();
-        assert!(canvas.go_at("h", &here, cx));
-        assert_eq!(canvas.held_spot(), Some(second), "not the first h of the line");
+            let second = Spot { item: 1, ..first(ids[1]) };
+            canvas.aim = None;
+            canvas.hold(second, cx);
+            canvas.aim = Some(cx.stand());
+            assert!(canvas.go("h", cx));
+            assert_eq!(canvas.held_spot(), Some(second), "not the first h of the line");
+        });
     }
 }
 
@@ -835,7 +818,7 @@ fn the_lines_of_a_font_are_there_before_edit_shows_them() {
     fn read(t: &mut TestApp, edit: &mut Edit) -> u64 {
         pass(t, |cx| {
             let doc = Rc::clone(&cx.view.doc);
-            edit.read(&doc, &Reads { settings: cx.app.session.settings(), languages: None, weight: cx.view.weight() });
+            edit.read(&doc, &Reads { settings: cx.app.session.settings(), languages: None, at: &cx.stand(), glyph: &cx.glyph });
             doc.id
         })
     }
@@ -896,7 +879,7 @@ fn the_word_that_shows_is_chosen_for_the_font_as_it_is_then() {
     let ready = |t: &mut TestApp, edit: &mut Edit, languages: Option<&[String]>| {
         pass(t, |cx| {
             let doc = Rc::clone(&cx.view.doc);
-            edit.read(&doc, &Reads { settings: cx.app.session.settings(), languages, weight: cx.view.weight() });
+            edit.read(&doc, &Reads { settings: cx.app.session.settings(), languages, at: &cx.stand(), glyph: &cx.glyph });
         });
         edit.arrived.as_ref().map(|waits| (word(&waits.canvas), waits.canvas.stack.mine()[0].id))
     };
