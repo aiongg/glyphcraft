@@ -323,6 +323,19 @@ fn a_part_made_of_components_keeps_the_look() {
     }
 }
 
+/// Beside a component of a glyph that the font lacks, the layer cannot be drawn. What becomes a part keeps its place all the same.
+#[test]
+fn a_part_beside_a_missing_glyph_keeps_its_place() {
+    let mut s = session(&[("i", |m| vec![hook(m, 40.0, 0.0, 1.0)]), ("n", |m| [beside_a_path(m), vec![part("gone", 300.0)]].concat())]);
+    let r = run(&mut s, MAKE, json!({"glyph": "n", "shapes": [1]}));
+    assert_eq!(r["name"], json!("_part.n"), "{r}");
+    for layer in ["light", "bold"] {
+        assert_eq!(parts(&s, "_part.n", layer), [("i".to_string(), 200.0, false, true)], "{layer}: {r}");
+        let places: Vec<(String, f64)> = parts(&s, "n", layer).into_iter().map(|p| (p.0, p.1)).collect();
+        assert_eq!(places, [("_part.n".to_string(), 0.0), ("gone".to_string(), 300.0)], "{layer}: {r}");
+    }
+}
+
 /// An anchor that was placed on an empty accent by hand stays, and the accent gets the one it lacks. The reply says that the
 /// accent does not hang by it.
 #[test]
@@ -358,6 +371,30 @@ fn other_letters_that_show_the_new_accent_out_of_place_are_named() {
         let named = r["warnings"].as_array().unwrap().iter().filter(|w| w.as_str().unwrap().contains("aacute")).count();
         assert_eq!((named, r["warnings"].as_array().unwrap().len()), if held { (0, 0) } else { (1, 1) }, "{held}: {r}");
     }
+}
+
+/// The new accent has an anchor of its own, which holds the next accent in a letter built on this one: the reply names that letter.
+#[test]
+fn a_letter_whose_accent_follows_the_new_one_is_named() {
+    let glyphs: &[(&str, Drawn)] = &[
+        ("e", letter),
+        ("acutecomb", accent_beside),
+        ("ecircumflex", accented),
+        ("ecircumflexacute", |_| vec![part("ecircumflex", 0.0), part("acutecomb", 0.0)]),
+    ];
+    let mut s = changed(glyphs, |font| {
+        for (glyph, name) in [("e", "top"), ("acutecomb", "_top")] {
+            for layer in &mut font.glyph_mut(glyph).unwrap().layers {
+                layer.anchors = vec![Anchor::new(name, 200.0, 480.0)];
+            }
+        }
+    });
+    let was = drawn(&s, "ecircumflex");
+    let r = run(&mut s, MAKE, json!({"glyph": "ecircumflex", "shapes": [1]}));
+    assert_eq!(r["name"], json!("circumflexcomb"), "{r}");
+    assert_eq!(drawn(&s, "ecircumflex"), was);
+    let named = r["warnings"].as_array().unwrap().iter().filter(|w| w.as_str().unwrap().contains("ecircumflexacute")).count();
+    assert_eq!(named, 1, "{r}");
 }
 
 #[test]

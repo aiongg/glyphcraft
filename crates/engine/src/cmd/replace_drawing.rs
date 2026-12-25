@@ -4,6 +4,8 @@
 //!   edge, on each layer its own.
 //! - The glyph without its drawings is then searched again ([`Planner::look`]), so that such a corner is held to the same rules
 //!   as any other one: room, ink, and what hangs beside it.
+//! - A drawing goes only where every layer has the same one, by its nodes ([`Place::unlike`]): the nodes that are a serif in one
+//!   master are a part of the stem in another.
 //! - Where the shape would not hang afterwards, on any layer, the drawing stays, and the others are tried without it.
 //! - All layers that blend with each other change together, or none.
 
@@ -126,7 +128,8 @@ fn fault(glyph: &Glyph, layers: &[String], place: &Place) -> Option<(Why, String
             None
         }
     };
-    layers.iter().find_map(|id| Some((of_layer(id)?, id.clone())))
+    let found = layers.iter().find_map(|id| Some((of_layer(id)?, id.clone())));
+    found.or_else(|| place.unlike.clone().map(|id| (Why::Unlike, id)))
 }
 
 /// `glyph` with plain corners in place of the drawings of `chosen`.

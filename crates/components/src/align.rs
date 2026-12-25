@@ -137,8 +137,13 @@ pub fn aligned_placement(font: &Font, glyph: &str, layer: &str) -> Result<Vec<Pl
 /// attaches to nothing before it.
 pub fn anchored_place(font: &Font, glyph: &str, layer: &str, shape: usize) -> Result<Option<Point>, ComponentsError> {
     let (g, l) = find_layer(font, glyph, layer)?;
-    let plan = layout(font, g, l, &mut AnchorCache::new(), true)?;
-    Ok(plan.and_then(|plan| plan.parts.into_iter().find(|p| p.shape == shape)).and_then(|p| p.attached))
+    Ok(anchored_places(font, g, l, &mut AnchorCache::new())?.into_iter().find(|(at, _)| *at == shape).map(|(_, place)| place))
+}
+
+/// [`anchored_place`] for each component of a layer in hand that attaches to one before it, by shape index.
+pub fn anchored_places(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache) -> Result<Vec<(usize, Point)>, ComponentsError> {
+    let plan = layout(font, glyph, layer, cache, true)?;
+    Ok(plan.into_iter().flat_map(|plan| plan.parts).filter_map(|p| Some((p.shape, p.attached?))).collect())
 }
 
 /// Why a component aligned in both directions stands where it does.

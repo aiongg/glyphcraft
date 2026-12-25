@@ -6,6 +6,7 @@
 //!   ([`glyphcraft_pathops::stem_ends`]). A place counts when one master has it, so a stem that stands a little off the line
 //!   in another one is not lost. Its nodes must make a corner in all of them, else there is no place, and the reply names
 //!   the layer that lacks it.
+//! - What is drawn at a corner counts as one drawing where it has the same nodes in every layer ([`Spot::unlike`]).
 //! - The layers that take part are the first master that is drawn and the layers that blend with it and are built the same.
 //!   The others are listed in `skipped`.
 //! - A corner shape is drawn for the left foot of a stem. The right foot and the left head are its mirror image, and the
@@ -29,7 +30,7 @@ use glyphcraft_model::corner::{self, CornerAlignment, CornerHint, CornerTarget};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::shown_metrics::{SHOULDER_HEIGHT, shown_metrics};
 use glyphcraft_model::{Font, Glyph, Hint, Layer, MAX_LAYER_HINTS, Master, Shape, glyph_props, metric};
-use glyphcraft_pathops::stem_ends::{EndCorner, EndOptions, Fill, NoEnd, Seat, seat, stem_ends};
+use glyphcraft_pathops::stem_ends::{EndCorner, EndOptions, Fill, NoEnd, Seat, begins_on_stem, seat, stem_ends};
 use glyphcraft_pathops::{Contour, PathOpError};
 use serde_json::{Value, json};
 
@@ -61,7 +62,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Find Places for Shape",
         [],
         None,
-        "{shape: name, height: \"baseline\" | \"xHeight\" | \"capHeight\" | \"ascender\" | \"descender\", side?: \"left\" | \"right\" | \"both\" (default both; corner shapes only), glyphs?: [names] (default: every glyph that has paths of its own and whose name does not start with _), layer?: master id (default: every master), source?: name} finds where the corner glyph (_corner.) or cap glyph (_cap.) `shape` fits: the ends of straight stems at that height, in every master, with the nodes at their corners. Baseline and descender mean the lower ends of stems, the others the upper ones; an end counts within 1 percent of the em around the line and its overshoot. A corner shape goes onto one corner, a cap onto both corners of an end with nothing beside it. `group` says what `glyph.addShape` makes of the glyph: included (a place is free or has the shape, and the glyph is a letter, or of the category and case of `source` when that is given), otherGlyphs (the same in a glyph of another kind), otherShape (another shape sits at each place), ownDrawing (a serif or a cut corner is drawn at each place) or notPossible, with `why` and `reason`. `state` of a place: free, has, otherShape, ownDrawing or no. A place counts when one master has it, and is `no` when its nodes make no corner in another one, which `layer` then names. `mirrored`: a corner shape is mirrored there. `add` counts the places that are free. `skipped`: layers that are left alone, being built differently from the glyph's first drawn master (`why`: empty, start, shapes) or an alternate for a part of the range (`why`: alternate). `why` is unfitted where the shape cannot be fitted, or would push out another one that hangs on the layer; `detail` says more. `drawings` gives the first and the last node of what is drawn at each corner of an ownDrawing place, in the direction of the path. A run past the work limit ends early: `stopped` is the glyph it stopped at → {shape, height, glyphs: [{glyph, group, why?, reason?, add: count, places: [{nodes: [[shape, node]], side: \"left\" | \"right\" | \"both\", mirrored: bool, state, why?, reason?, detail?, layer?, drawings?: [{first: [shape, node], last: [shape, node]}], width: number, layers: [{layer, at: [[x, y]]}]}], skipped: [{layer, why, reason}]}], stopped: name | null}",
+        "{shape: name, height: \"baseline\" | \"xHeight\" | \"capHeight\" | \"ascender\" | \"descender\", side?: \"left\" | \"right\" | \"both\" (default both; corner shapes only), glyphs?: [names] (default: every glyph that has paths of its own and whose name does not start with _), layer?: master id (default: every master), source?: name} finds where the corner glyph (_corner.) or cap glyph (_cap.) `shape` fits: the ends of straight stems at that height, in every master, with the nodes at their corners. Baseline and descender mean the lower ends of stems, the others the upper ones; an end counts within 1 percent of the em around the line and its overshoot. A corner shape goes onto one corner, a cap onto both corners of an end with nothing beside it. `group` says what `glyph.addShape` makes of the glyph: included (a place is free or has the shape, and the glyph is a letter, or of the category and case of `source` when that is given), otherGlyphs (the same in a glyph of another kind), otherShape (another shape sits at each place), ownDrawing (a serif or a cut corner is drawn at each place) or notPossible, with `why` and `reason`. `state` of a place: free, has, otherShape, ownDrawing or no. A place counts when one master has it, and is `no` when its nodes make no corner in another one, which `layer` then names. `mirrored`: a corner shape is mirrored there. `add` counts the places that are free. `skipped`: layers that are left alone, being built differently from the glyph's first drawn master (`why`: empty, start, shapes) or an alternate for a part of the range (`why`: alternate). `why` is unfitted where the shape cannot be fitted, or would push out another one that hangs on the layer; `detail` says more. `drawings` gives the first and the last node of what is drawn at each corner of an ownDrawing place, in the direction of the path; `unlike` is there too where a layer has the drawing begin at another node, and names that layer: such a drawing cannot give way. A run past the work limit ends early: `stopped` is the glyph it stopped at → {shape, height, glyphs: [{glyph, group, why?, reason?, add: count, places: [{nodes: [[shape, node]], side: \"left\" | \"right\" | \"both\", mirrored: bool, state, why?, reason?, detail?, layer?, drawings?: [{first: [shape, node], last: [shape, node]}], unlike?: layer id, width: number, layers: [{layer, at: [[x, y]]}]}], skipped: [{layer, why, reason}]}], stopped: name | null}",
         has_doc,
         shape_places
     )]
@@ -185,6 +186,8 @@ pub(super) enum Why {
     Full,
     /// A drawing cannot give way: another layer would no longer match this one.
     Unmatched,
+    /// Or it has other nodes on one of the layers.
+    Unlike,
     /// Or the side of the stem is a curve there.
     Bent,
     /// Or one of its nodes is locked.
@@ -219,6 +222,7 @@ impl Why {
             Why::Unfitted => "unfitted",
             Why::Full => "full",
             Why::Unmatched => "unmatched",
+            Why::Unlike => "unlike",
             Why::Bent => "bent",
             Why::LockedNode => "lockedNode",
             Why::LockedPath => "lockedPath",
@@ -251,6 +255,7 @@ impl Why {
             Why::Unfitted => "The shape cannot be fitted there",
             Why::Full => "The layer has no room for more hints",
             Why::Unmatched => "What is drawn there stays, or another layer would no longer match this one",
+            Why::Unlike => "What is drawn there stays: it does not begin at the same point in every layer",
             Why::Bent => "What is drawn there stays: the side of the stem is not straight",
             Why::LockedNode => "What is drawn there stays: one of its points is locked",
             Why::LockedPath => "The path is locked",
@@ -301,6 +306,8 @@ pub(super) struct Place {
     pub nodes: Vec<usize>,
     /// The nodes of the drawing at each of them, from the one side of the corner to the other; `None` at a plain corner.
     pub drawn: Vec<Option<Run>>,
+    /// The layer on which the drawing has other nodes ([`Spot::unlike`]).
+    pub unlike: Option<String>,
     side: &'static str,
     /// The level edge begins at the node of the corner.
     leaves: bool,
@@ -369,6 +376,9 @@ impl Place {
         if let (State::OwnDrawing, Some(o)) = (&self.state, out.as_object_mut()) {
             let ends = |run: &Run| json!({"first": [run.shape, run.first], "last": [run.shape, run.last(self.len)]});
             o.insert("drawings".into(), json!(self.drawn.iter().flatten().map(ends).collect::<Vec<_>>()));
+            if let Some(layer) = &self.unlike {
+                o.insert("unlike".into(), json!(layer));
+            }
         }
         if let (State::No(why, layer), Some(o)) = (&self.state, out.as_object_mut()) {
             o.insert("why".into(), json!(why.word()));
@@ -644,6 +654,30 @@ struct Spot {
     /// The other corner of the same end.
     partner: Option<EndCorner>,
     width: f64,
+    /// Where the drawing begins at each of the corners, on each master that has the end ([`EndCorner::drawn`]).
+    seen: Vec<(String, Vec<Option<usize>>)>,
+}
+
+impl Spot {
+    fn new(master: &str, corners: Vec<EndCorner>, left: bool, partner: Option<EndCorner>, width: f64) -> Spot {
+        let seen = vec![(master.to_string(), corners.iter().map(|c| c.drawn).collect())];
+        Spot { corners, left, partner, width, seen }
+    }
+
+    /// The first layer of `drawings` on which what is drawn at the corners has other nodes than on the one it was found on: the
+    /// end there says so, or, where the layer has none, the side of the stem does.
+    fn unlike(&self, drawings: &[Drawing<'_>], em: f64) -> Option<String> {
+        let own: Vec<Option<usize>> = self.corners.iter().map(|c| c.drawn).collect();
+        let alike = |drawing: &Drawing<'_>| {
+            let mut seen = self.seen.iter().filter(|(id, _)| *id == drawing.layer.id).peekable();
+            if seen.peek().is_some() {
+                return seen.all(|(_, drawn)| *drawn == own);
+            }
+            let mut drawn = self.corners.iter().filter(|c| c.drawn.is_some());
+            drawn.all(|c| drawing.contours.get(c.contour).is_some_and(|contour| begins_on_stem(contour, c, em)))
+        };
+        drawings.iter().find(|d| !alike(d)).map(|d| d.layer.id.clone())
+    }
 }
 
 pub(super) struct Planner<'f> {
@@ -951,12 +985,12 @@ impl<'f> Planner<'f> {
                     (Kind::Cap, Some(a), Some(b)) if end.whole && a.contour != b.contour => missed = missed.max(Some(Why::TwoPaths)),
                     (Kind::Cap, Some(a), Some(b)) if end.whole => {
                         let corners = if a.leaves { vec![a, b] } else { vec![b, a] };
-                        found.push(Spot { corners, left: true, partner: None, width: end.width });
+                        found.push(Spot::new(&drawing.layer.id, corners, true, None, end.width));
                     }
                     (Kind::Cap, ..) => {}
                     (Kind::Corner, a, b) => {
                         let one = |own: Option<EndCorner>, other: Option<EndCorner>, left: bool| {
-                            own.map(|c| Spot { corners: vec![c], left, partner: other.filter(|_| end.whole), width: end.width })
+                            own.map(|c| Spot::new(&drawing.layer.id, vec![c], left, other.filter(|_| end.whole), end.width))
                         };
                         found.extend(one(a, b, true).filter(|_| self.wanted.left));
                         found.extend(one(b, a, false).filter(|_| self.wanted.right));
@@ -969,6 +1003,7 @@ impl<'f> Planner<'f> {
                     let place = |s: &Spot| s.corners.iter().map(|c| (c.contour, c.node, c.leaves)).collect::<Vec<_>>();
                     match spots.iter_mut().find(|s| place(s) == place(&spot)) {
                         Some(known) => {
+                            known.seen.extend(spot.seen);
                             // One that is drawn in one master only is no plain corner.
                             if known.corners.iter().all(|c| c.drawn.is_none()) {
                                 known.corners = spot.corners;
@@ -994,6 +1029,7 @@ impl<'f> Planner<'f> {
             len,
             nodes: spot.corners.iter().map(|c| c.node).collect(),
             drawn: spot.corners.iter().map(|c| drawing_at(c, path, len)).collect(),
+            unlike: None,
             side: match self.wanted.kind {
                 Kind::Cap => "both",
                 Kind::Corner if spot.left => "left",
@@ -1034,6 +1070,12 @@ impl<'f> Planner<'f> {
         } else {
             State::Free
         };
+        if place.state == State::OwnDrawing {
+            if !spend(work, len.saturating_mul(spot.corners.len()).saturating_mul(drawings.len())) {
+                return None;
+            }
+            place.unlike = spot.unlike(drawings, f64::from(self.font.units_per_em.max(1)));
+        }
         Some(place)
     }
 

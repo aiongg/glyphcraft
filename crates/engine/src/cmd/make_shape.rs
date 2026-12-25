@@ -20,7 +20,9 @@ use glyphcraft_interp::labels::layer_title;
 use glyphcraft_model::attach::{self, CAP_PREFIX, CapHint};
 use glyphcraft_model::corner::{CornerAlignment, CornerHint};
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Anchor, Font, Glyph, Layer, LayerSide, MAX_GLYPHS, MAX_LAYER_HINTS, MAX_NAME_LEN, Path, Shape, insertion_index};
+use glyphcraft_model::{
+    Anchor, Font, Glyph, Layer, LayerSide, MAX_GLYPHS, MAX_LAYER_HINTS, MAX_NAME_LEN, MAX_OUTLINE_ELEMENTS, Path, Shape, insertion_index,
+};
 use glyphcraft_pathops::direction::correct_direction;
 use glyphcraft_pathops::matcher::{MAX_PATTERN_NODES, MatchOptions, match_outline_where};
 use glyphcraft_pathops::{Contour, contours_from_bez};
@@ -30,7 +32,7 @@ use super::corner::{CORNER_PREFIX, file_index, level_edge_leaves};
 use super::detect::contour;
 use super::drawn_shape::{Compared, Drawn, Kind, Run, ahead, without};
 use super::node::Differs;
-use super::shape_places::{FIT_WORK, alignment, drawn_for_right, mirrored, taking_part};
+use super::shape_places::{FIT_WORK, alignment, drawn_for_right, mirrored, spend, taking_part};
 use super::*;
 use crate::EngineError;
 use crate::params::{Params, TargetKind, Targets};
@@ -177,8 +179,10 @@ impl<'f> Making<'f> {
         if kind == Kind::Corner {
             out.runs = vec![Run { leaves: out.leaves(&run), ..run }];
         }
-        if let Some(part) = out.parts.iter().find(|part| runs_wrong(font, part.layer, run.shape)) {
-            return Err(part.unfit("the path runs in the wrong direction: Correct Path Direction turns it round"));
+        for part in &out.parts {
+            if runs_wrong(font, part.layer, run.shape, &mut out.work).ok_or(Stop::Spent)? {
+                return Err(part.unfit("the path runs in the wrong direction: Correct Path Direction turns it round"));
+            }
         }
         out.find_equal()?;
         Ok(out)
@@ -295,15 +299,16 @@ impl<'f> Making<'f> {
         let pattern = [contour(&Path::new(false, nodes))];
         let options = MatchOptions { tolerance: CLOSE, flips: true, max_matches: MAX_EQUAL, ..MatchOptions::default() };
         let kind = self.kind;
-        // Drawn like the selected one, and one of its nodes goes with that: the one that divides its level edge.
+        // Drawn like the selected one, and one of its nodes goes with that.
         let mut shared: Vec<Run> = Vec::new();
         let run_of = |m: &glyphcraft_pathops::matcher::Match| {
             let run = m.runs.first()?;
             let mirrored = m.transform.determinant() < 0.0;
             let len = *lengths.get(run.contour)?;
             let found = Run { shape: *paths.get(run.contour)?, first: run.start, count: run.len, leaves: own.leaves != mirrored };
-            // A drawing equal to its own mirror image is found on its own nodes too.
-            (!found.meets(&short, len) && !(mirrored && kind == Kind::Cap)).then(|| (found, found.meets(&own, len)))
+            // The selected one is found too, and once more where it is equal to its own mirror image.
+            let itself = (found.shape, found.first, found.count) == (short.shape, short.first, short.count);
+            (!itself && !(mirrored && kind == Kind::Cap)).then(|| (found, found.meets(&own, len)))
         };
         let mut work = self.work;
         let found = match_outline_where(&pattern, &target, &options, &mut work, &mut |m| match run_of(m) {
@@ -622,14 +627,23 @@ impl<'f> Making<'f> {
 
 /// Whether the path `shape` of a layer runs clockwise where it is filled, or the other way where it is a hole, also one in a
 /// component. An outward corner of such a path would be stored as an inward one is, and its shape would fit inward corners
-/// only. False when a component cannot be drawn, since the path may be a hole in it.
-fn runs_wrong(font: &Font, layer: &Layer, shape: usize) -> bool {
+/// only. False when a component cannot be drawn, since the path may be a hole in it, and when the components draw more
+/// than [`MAX_OUTLINE_ELEMENTS`]. `None` when `work` is spent.
+fn runs_wrong(font: &Font, layer: &Layer, shape: usize, work: &mut usize) -> Option<bool> {
     let (mut shapes, mut contours): (Vec<usize>, Vec<Contour>) = (Vec::new(), Vec::new());
+    let mut room = MAX_OUTLINE_ELEMENTS;
     for (i, s) in layer.shapes.iter().enumerate() {
         let drawn = match s {
-            Shape::Path(p) => vec![contour(p)],
+            Shape::Path(p) => {
+                spend(work, p.nodes.len().saturating_add(1)).then_some(())?;
+                vec![contour(p)]
+            }
             Shape::Component(c) => {
-                let Ok(outline) = font.component_outline(c, &layer.master) else { return false };
+                let (outline, cost) = font.component_outline_counted(c, &layer.master);
+                spend(work, cost.saturating_add(1)).then_some(())?;
+                let Ok(outline) = outline else { return Some(false) };
+                let Some(left) = room.checked_sub(outline.elements().len()) else { return Some(false) };
+                room = left;
                 contours_from_bez(&outline)
             }
             Shape::Image(_) | Shape::Raw(_) => continue,
@@ -647,7 +661,7 @@ fn runs_wrong(font: &Font, layer: &Layer, shape: usize) -> bool {
         let after = right.contours.get(right.order.iter().position(|from| *from == at)?)?;
         Some(turn(contours.get(at)?) * turn(after) < 0.0)
     };
-    turned().unwrap_or(false)
+    Some(turned().unwrap_or(false))
 }
 
 /// How many lines have no length.
