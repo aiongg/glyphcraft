@@ -830,6 +830,12 @@ pub fn sections(app: &GlyphCraftApp, kinds: &[&'static str]) -> Vec<Section> {
 /// it, and that one takes it from the click ([`unlock_params`]).
 fn sections_on(app: &GlyphCraftApp, kinds: &[&'static str], hit: Option<&HitResult>) -> Vec<Section> {
     let mut out = sections(app, kinds);
+    // It means the clicked component before the selected one.
+    if matches!(hit.map(|h| &h.hit), Some(Hit::Component { .. })) {
+        for item in out.iter_mut().flat_map(|section| &mut section.items).filter(|item| item.command == EDIT_BASE_GLYPH) {
+            (item.enabled, item.disabled_reason) = (true, None);
+        }
+    }
     if kinds.contains(&LOCKED)
         && let Some((scene, _)) = scene_of(app)
         && let Some(spec) = hit.and_then(|h| unlocks(&scene, &h.hit)).and_then(find_command)
@@ -1102,8 +1108,7 @@ fn ui_enabled(app: &GlyphCraftApp, id: &str) -> Result<(), String> {
         "path.clearFocusOnPaths" if app.view.selected().focus.is_none() => Err("no path has the focus".into()),
         GUIDE_PROPERTIES if selection.guides.len() != 1 => Err("select one guide first".into()),
         EDIT_ANCHOR_NAME if selection.anchors.len() != 1 => Err("select one anchor first".into()),
-        // With nothing selected the section shows for a clicked component alone, such as a locked one.
-        EDIT_BASE_GLYPH if !selection.shapes.is_empty() && selected_component(app).is_none() => Err("select one component first".into()),
+        EDIT_BASE_GLYPH if selected_component(app).is_none() => Err("select one component first".into()),
         EDIT_ANCHOR_NAME if scene_of(app).is_some_and(|(scene, _)| scene.locked) => Err("the glyph is locked: unlock it first".into()),
         _ => Ok(()),
     }
