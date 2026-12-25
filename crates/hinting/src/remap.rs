@@ -20,6 +20,10 @@
 //! keeps its links on the nodes that moved rather than on the nodes that landed on their old
 //! places.
 //!
+//! A super-smooth node counts as being where the outline passes it when an on-curve node is there after
+//! the edit and none at the place it was drawn at: an edit that splits a curve beside it, or replaces the
+//! outline, writes the node there.
+//!
 //! A node not found is gone. A PostScript end on a gone node becomes a number, the node's last y
 //! (horizontal hints) or x (vertical hints). A TrueType instruction on a gone node is removed and
 //! reported; with [`RemapMode::OverlapRemoval`] it moves to the nearest on-curve node the removal
@@ -322,7 +326,8 @@ pub(crate) fn node_moves(old: &[Shape], new: &[Shape], wanted: &BTreeSet<ShapeNo
     if old_slots == new_slots && old_paths.len() == new_paths.len() && old_paths.iter().zip(&new_paths).all(|(a, b)| same_nodes(a, b)) {
         return BTreeMap::new();
     }
-    let mut m = Matcher::of(old_paths, new_paths, None);
+    let old_paths = at_found_places(&old_paths, &new_paths);
+    let mut m = Matcher::of(old_paths.iter().map(|p| &**p).collect(), new_paths, None);
     wanted
         .iter()
         .filter_map(|&(shape, node)| {
@@ -343,7 +348,9 @@ pub fn certain_nodes(old: &[Shape], new: &[Shape], wanted: &BTreeSet<ShapeNode>)
         return BTreeMap::new();
     }
     let (old_slots, new_slots) = (slots(old), slots(new));
-    let mut m = Matcher::of(shape_paths(old), shape_paths(new), None);
+    let new_paths = shape_paths(new);
+    let old_paths = at_found_places(&shape_paths(old), &new_paths);
+    let mut m = Matcher::of(old_paths.iter().map(|p| &**p).collect(), new_paths, None);
     wanted
         .iter()
         .filter_map(|&(shape, node)| {
@@ -525,7 +532,8 @@ fn remap_hints(
     if refs.is_empty() {
         return None;
     }
-    let mut m = Matcher::of(old_paths, new_paths, known);
+    let old_paths = at_found_places(&old_paths, &new_paths);
+    let mut m = Matcher::of(old_paths.iter().map(|p| &**p).collect(), new_paths, known);
     // `None`: the node is gone. References that dangled before the edit are not in the map.
     let map: BTreeMap<NodeRef, Option<NodeRef>> = refs.iter().filter_map(|r| m.locate(*r).map(|found| (*r, found))).collect();
     let overlap = mode == RemapMode::OverlapRemoval;
@@ -585,7 +593,7 @@ fn remap_hints(
                     changed = true;
                 }
                 Some(None) => {
-                    if let Some(node) = r.resolve(old) {
+                    if let Some(node) = r.resolve(&old.resolved()) {
                         *edge = Edge::Value(if horizontal { node.y } else { node.x });
                         local.unlinked += 1;
                         changed = true;
@@ -790,6 +798,39 @@ fn same_place(a: &Node, b: &Node) -> bool {
 
 fn same_nodes(a: &Path, b: &Path) -> bool {
     std::ptr::eq(a, b) || (a.nodes.len() == b.nodes.len() && a.nodes.iter().zip(&b.nodes).all(|(m, n)| m.kind == n.kind && same_place(m, n)))
+}
+
+/// `old` with each super-smooth node at its effective place where an on-curve node of `new` is there
+/// and none is where the node was drawn (module doc).
+fn at_found_places<'a>(old: &[&'a Path], new: &[&Path]) -> Vec<Cow<'a, Path>> {
+    if !old.iter().any(|p| p.has_super_smooth()) {
+        return old.iter().map(|p| Cow::Borrowed(*p)).collect();
+    }
+    let grid = grid_of(new);
+    let found = |x: f64, y: f64, within: f64| {
+        let (cx, cy) = cell(x, y);
+        let mut cells = (-1..=1i64).flat_map(|dx| (-1..=1i64).map(move |dy| (cx.saturating_add(dx), cy.saturating_add(dy))));
+        cells.any(|at| {
+            grid.get(&at).into_iter().flatten().any(|r| {
+                let node = new.get(r.path).and_then(|p| p.nodes.get(r.node));
+                node.is_some_and(|n| on_curve(n) && (n.x - x).abs() <= within && (n.y - y).abs() <= within)
+            })
+        })
+    };
+    let placed = |path: &&'a Path| {
+        let mut out = Cow::Borrowed(*path);
+        for (at, node) in path.nodes.iter().enumerate().filter(|(_, n)| n.is_super_smooth()) {
+            let Ok(to) = path.effective_place(at) else { continue };
+            if !found(node.x, node.y, SAME)
+                && found(to.x, to.y, NEAR)
+                && let Some(node) = out.to_mut().nodes.get_mut(at)
+            {
+                node.move_to(to);
+            }
+        }
+        out
+    };
+    old.iter().map(placed).collect()
 }
 
 /// The new index of each path of `old` where `new` has more paths, those of `old` with the same nodes

@@ -300,7 +300,7 @@ impl Drawing<'_> {
             Shape::Path(path) => {
                 self.count(path.nodes.len());
                 self.nodes_left = self.nodes_left.checked_sub(path.nodes.len()).ok_or_else(|| "the drawing would hold too many nodes".to_string())?;
-                let mut path = path.clone();
+                let mut path = path.resolved().into_owned();
                 for n in &mut path.nodes {
                     let at = affine * Point::new(n.x, n.y);
                     (n.x, n.y) = (at.x, at.y);

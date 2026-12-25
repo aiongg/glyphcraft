@@ -320,7 +320,7 @@ pub fn stem_hint(layer: &Layer, horizontal: bool, lb: f64, rt: f64) -> PsHint {
     }
 }
 
-/// The layer's on-curve node at `v` (its y for a horizontal hint, else its x), the nearest within
+/// The layer's on-curve node that the outline has at `v` (its y for a horizontal hint, else its x), the nearest within
 /// [`EDGE_TOLERANCE`] and of equally near ones the first; else the number.
 pub fn edge_on(layer: &Layer, horizontal: bool, v: f64) -> Edge {
     let mut best: Option<(f64, NodeRef)> = None;
@@ -329,7 +329,7 @@ pub fn edge_on(layer: &Layer, horizontal: bool, v: f64) -> Edge {
         _ => None,
     });
     for (pi, path) in paths.enumerate() {
-        for (ni, node) in path.nodes.iter().enumerate().filter(|(_, n)| n.on_curve()) {
+        for (ni, node) in path.resolved().nodes.iter().enumerate().filter(|(_, n)| n.on_curve()) {
             let d = ((if horizontal { node.y } else { node.x }) - v).abs();
             if d <= EDGE_TOLERANCE && best.is_none_or(|(b, _)| d < b) {
                 best = Some((d, NodeRef::new(pi, ni)));

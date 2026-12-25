@@ -281,7 +281,7 @@ fn matched_shapes(font: &Font, layer: &Layer) -> Option<Vec<Matched>> {
         return None;
     }
     let paths = shapes.iter().filter_map(|&(outline, raw, s)| match s {
-        Shape::Path(p) => Some(Matched { outline, raw, moments: contour(&p.node_points()).moments() }),
+        Shape::Path(p) => Some(Matched { outline, raw, moments: contour(&p.resolved().node_points()).moments() }),
         _ => None,
     });
     let components = shapes.iter().filter_map(|&(outline, raw, s)| match s {
@@ -530,6 +530,7 @@ fn responsible(a: &Layer, b: &Layer, difference: &MismatchKind) -> Option<Placed
 fn angle_warnings(a: &Layer, sa: &[&Shape], b: &Layer, sb: &[&Shape], out: &mut Vec<AngleWarning>) {
     for (shape, (x, y)) in sa.iter().zip(sb).enumerate() {
         let (Shape::Path(p), Shape::Path(q)) = (x, y) else { continue };
+        let (p, q) = (p.resolved(), q.resolved());
         let (of_p, of_q): (Vec<&Node>, Vec<&Node>) = (p.from_start().collect(), q.from_start().collect());
         // The on-curve nodes, by their place from the start, each with its index in `p`.
         let on: Vec<(usize, usize)> =
