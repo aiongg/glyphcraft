@@ -476,7 +476,7 @@ kind = "engine"
 params = "{glyphs?: [name], masters?: [id], includeSpecialLayers?: bool, enforceAll?: bool, startPoints?: bool}"
 area = "interpolation"
 milestone = "M9"
-summary = "Query: reports per glyph whether its layers are compatible and, if not, the first mismatch per layer pair (path count, node count or segment type at path/segment index, anchor set, component count or reference, shape order), plus warnings for segments whose angle differs by more than 20° and for crossing shape correspondences. `matchable` names the incompatible glyphs whose outlines match once their shapes and first nodes stand in one order. With startPoints, `causes` says why the masters do not match (one cause for each master that differs, with the steps that repair it where no new drawing is needed). Alternate layers are compared among themselves, not with master layers."
+summary = "Query: reports per glyph whether its layers are compatible and, if not, the first mismatch per layer pair (path count, node count or segment type at path/segment index, anchor set, component count or reference, shape order), plus warnings for segments whose angle differs by more than 20° and for crossing shape correspondences. `matchable` names the incompatible glyphs whose outlines match once their shapes and first nodes stand in one order. With startPoints, `causes` says why the masters do not match (one cause for each master that differs, with the steps that repair it where no new drawing is needed). It also names a master that matches and is torn (it crosses itself, has closed up or has a handle that points back), and the static instances that come out wrong because a path begins elsewhere, runs the other way or stands in another order. Alternate layers are compared among themselves, not with master layers."
 ref = "Interpolation › Outline Compatibility"
 status = "inferred"
 guesses = [
@@ -484,6 +484,8 @@ guesses = [
   "The 20° warning measures the angle of each segment's chord from its start node to its end node; settle with the Master Compatibility view on a segment that turns by 19° and 21°.",
   "Causes: the master at fault is the one that differs from most of the others; without a majority the first master the others follow is taken as right, and both are named.",
   "Causes: a path runs the other way when its area has the other sign; a path of the same direction whose nodes lie nearer in reverse only begins elsewhere.",
+  "An instance counts as coming out wrong when a path loses 15% of the area that the mean of its drawings has.",
+  "A torn master is looked for only in a glyph that has no other cause and no mismatch, and only a flaw the other masters do not have counts.",
 ]
 notes = "GlyphCraft: the command reports shape count and kind, node count, segment type, component glyph and anchor differences, the angle warnings, and crossing shape correspondences: compatible layers whose shapes match better in another order (the matching of check.variations.contourOrder, from fontTools), with that order. `startPoints` adds the paths that begin at another node or run the other way, by the test of check.variations.wrongStartPoint, with the node to begin at."
 observe = [
@@ -1232,6 +1234,7 @@ guesses = [
   "With no location given, a master layer uses its master's location and an intermediate layer its coordinates; a backup layer needs a location and is refused without one.",
   "An alternate layer is interpolated from the other layers of its range set at its location, the way static instances switch to that set; settle with the reference app's item, if it has one.",
   "The interpolation uses the font's Font Type model and extrapolates beyond the masters, as static instances do; settle with the reference app's item, if it has one.",
+  "Beyond the masters the drawing is kept whole: handles that would point back are stretched with their segments, and a drawing that would cross itself or close up goes only a part of the way from the nearest layer, or none of it, and is named with that share.",
 ]
 observe = [
   "In any font, look for a Re-Interpolate item in the Layers palette's context menu and actions menu: note where it exists.",

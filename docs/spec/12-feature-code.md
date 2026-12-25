@@ -477,6 +477,14 @@ loses marks or kerning by it: one with Hebrew letters that has no `hebr` record,
 writes rules for a script without listing it. Release in the window with places writes its files from a copy of the
 font, to which it gives the automatic prefix when the code lists no language systems.
 
+Figures without a suffix (`autoFeature.onum`, `autoFeature.lnum`): where a font has `.lf` forms, the
+drawings say what the plain figures are. When most of them are drawn like the forms of one suffix in
+every master, they have that height, and that width too where the widths agree. So a font whose plain
+figures are tabular lining ones gets `tnum` and `pnum`, and no `onum` or `lnum`
+(`crates/features/src/auto/likeness.rs`). By the same comparison `font.features.listAvailable` leaves
+out a feature whose rules all lead to a glyph drawn like the one they take; for features about
+spacing another width is enough.
+
 Update's merge rules: manual entries stay as they are; an automatic entry takes its regenerated
 code, or is removed when its glyphs are gone; a missing entry is added in the reference's feature
 order, unless it is optional (cpsp, the classes); aalt and the Languagesystems prefix are computed

@@ -252,6 +252,9 @@ next tool puts Glyphs back. Whoever goes back to Glyphs while Kern is on keeps t
 themselves.
 Masters, styles and axes have a screen of their own (`weights/`); `places.go {place: weights, view: axes}` opens one of its
 lists. Under Properties it has the glyphs whose masters are not compatible, with what repairs them (`weights/compat.rs`).
+With `problems: [glyph]` in the same call that list shows only these glyphs, with Show All over them; `glyph` opens the row
+of one, and `master: layer id` holds the drawing at fault. The causes and their words are those of every other place
+(`shared/missing.rs`, `edit/missing.rs`).
 
 **Batch Edit** (`edit/panels/batch.rs`, the recipe and its run in `places/change/`) carries steps out on many glyphs, or on
 copies of them, as one undo step. Selected glyphs are the ones selected in Glyphs while the held glyph is among them, else the
