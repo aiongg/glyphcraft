@@ -414,9 +414,10 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         Act::New => state.make(cx),
         Act::Delete => {
             let path = script(&app.session.extensions().macros, app.view.commands.console.scripts.on()).map(str::to_string);
-            app.view.commands.console.drop_text();
-            if let Some(path) = path {
-                cx.run("pluginManager.remove", json!({ "id": path }));
+            match path {
+                // The text goes once the file has gone, as [`State::follow`] sees it; a changed one stays.
+                Some(path) => cx.run("pluginManager.remove", json!({ "id": path })),
+                None => app.view.commands.console.drop_text(),
             }
             Ok(())
         }
@@ -840,6 +841,20 @@ mod tests {
         press(&mut t, "Delete Script");
         t.frames(3);
         assert!(!file.exists() && text(&t).is_empty());
+        let _ = std::fs::remove_dir_all(folder);
+    }
+
+    /// Delete Script takes the file, and what was changed in it and not saved stays.
+    #[test]
+    fn deleting_a_script_keeps_what_was_not_saved() {
+        let (mut t, folder) = panel("delete-changed");
+        press(&mut t, "Qa Wide");
+        let changed = format!("{WIDE}\n{WIDE}");
+        write(&mut t, &changed);
+        press(&mut t, "Delete Script");
+        t.frames(3);
+        assert!(!folder.join("Qa Wide.fcmacro").exists());
+        assert_eq!(text(&t), changed);
         let _ = std::fs::remove_dir_all(folder);
     }
 
