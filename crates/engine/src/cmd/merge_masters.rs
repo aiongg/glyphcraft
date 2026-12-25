@@ -252,11 +252,12 @@ mod native {
             return Err(p.bad("`dropImpliedOncurves` applies to TrueType outlines, and the masters are CFF fonts"));
         }
         let cross_axis = avar::cross_axis_mappings(font, &ds, &mut warnings);
-        let instances = fvar::named_instances(font, &ds, &mut warnings)?;
+        let named = var::names::with_instance_names(font, &mut warnings);
+        let instances = fvar::named_instances(&named, &ds, &mut warnings)?;
         // The labels a designspace states win over the default master's own table.
         let default = masters.iter().find(|m| m.location.iter().all(|v| *v == 0.0));
         let labelled = !font.info.location_labels.is_empty() || font.axes.iter().any(|a| !a.labels.is_empty());
-        let stat = if labelled || default.is_none_or(|m| m.font.get(*b"STAT").is_none()) { stat::stat_input(font, &ds)? } else { None };
+        let stat = if labelled || default.is_none_or(|m| m.font.get(*b"STAT").is_none()) { stat::stat_input(&named, &ds)? } else { None };
         warnings.extend(stat.iter().flat_map(|s| s.warnings.iter().cloned()));
         let rules = rules(p, font, &ds, &mut warnings)?;
         let features = if rules.is_empty() { Vec::new() } else { featvar::feature_tags(font, &mut warnings) };

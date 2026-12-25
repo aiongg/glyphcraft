@@ -1669,7 +1669,8 @@ mod tests {
         let with = |instances: &str| {
             let (start, end) = (read.find("<instances>").unwrap(), read.find("</instances>").unwrap());
             let (head, tail) = (&read[..start], &read[end..]);
-            let medium = r#"<source filename="Medium.ufo" name="Medium"><location><dimension name="Weight" xvalue="500"/></location></source></sources>"#;
+            let medium =
+                r#"<source filename="Medium.ufo" name="Medium"><location><dimension name="Weight" xvalue="500"/></location></source></sources>"#;
             std::fs::write(&ds, format!("{}<instances>{instances}{tail}", head.replace("</sources>", medium))).unwrap();
         };
         let mut s = Session::new();

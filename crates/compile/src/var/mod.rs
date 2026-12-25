@@ -791,7 +791,8 @@ fn variable_font(font: &Font, setting: Option<usize>, options: &Options, var: &V
         .map_err(|e| CompileError::Table { table: "GPOS", message: e.to_string() })?;
 
     let mut resolved = crate::drawing::resolve(&expanded, &Target::Master(origin.id.clone()))?;
-    vnames.apply(&designspace, &mut resolved);
+    vnames.apply(font, setting, &designspace, &mut resolved);
+    notes.append(&mut vnames.warnings);
     // The overrides are laid over the finished font, as ufo2ft's `InfoCompiler` does (MIT): the
     // metrics vary as they do between the masters, whose own values the overrides do not touch.
     let own_metrics =
@@ -1158,6 +1159,8 @@ pub(crate) fn name_tables(
             axis.translations = names::translations(&source.label_names, &mut warnings);
         }
     }
+    let named = names::with_instance_names(font, &mut warnings);
+    let font: &Font = &named;
     let instances = fvar::named_instances(font, designspace, &mut warnings)?;
     let (english, other): (Vec<_>, Vec<_>) = static_names.into_iter().partition(|(_, language, _)| *language == names::ENGLISH);
     let mut allocator = names::NameAllocator::with_static(english.into_iter().map(|(id, _, text)| (id, text)));

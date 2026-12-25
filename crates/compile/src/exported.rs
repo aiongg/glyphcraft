@@ -168,16 +168,23 @@ impl<'a> ExportedNames<'a> {
         }
     }
 
-    /// What [`crate::compile`] writes for the static instance at `index`.
-    pub fn static_instance(&self, index: usize, options: &Options) -> Result<ExportedStatic, CompileError> {
+    /// The font the static instance at `index` is compiled from, with the glyphs its tokens read, and
+    /// the instance resolved without its glyphs, its tokens as written.
+    pub(crate) fn instance_source(&self, index: usize, options: &Options, warnings: &mut Vec<String>) -> Result<(Font, Resolved), CompileError> {
         let target = Target::Instance(index);
-        let mut warnings = Vec::new();
         let source = match crate::needs_instance_font(self.font, &target) {
-            Some(index) => crate::instance_source(&self.reduced, index, options, &mut warnings)?,
+            Some(index) => crate::instance_source(&self.reduced, index, options, warnings)?,
             None => self.reduced.clone(),
         };
         let bare = Font { glyphs: GlyphTable::default(), ..source.clone() };
         let resolved = crate::drawing::resolve(&bare, &target)?;
+        Ok((source, resolved))
+    }
+
+    /// What [`crate::compile`] writes for the static instance at `index`.
+    pub fn static_instance(&self, index: usize, options: &Options) -> Result<ExportedStatic, CompileError> {
+        let mut warnings = Vec::new();
+        let (source, resolved) = self.instance_source(index, options, &mut warnings)?;
         let mut named = resolved.clone();
         info::expand_tokens(Some(&source), &mut named, &mut warnings);
         let mut info = info::derive(&named, &options.style_name, &mut warnings);
@@ -203,14 +210,7 @@ impl<'a> ExportedNames<'a> {
         let mut warnings = Vec::new();
         let font = var::setting_font(&self.reduced, Some(setting));
         let font: &Font = &font;
-        let designspace = var::variable_designspace(font, Some(setting))?;
-        let origin = designspace.origin().cloned().ok_or(CompileError::NotYetImplemented("a designspace without an origin"))?;
-        let mut names = var::names::variable_names(font, Some(setting))?;
-        let public = var::public_names(font, Some(setting), &origin.id, &mut names)?;
-        let bare = Font { glyphs: GlyphTable::default(), ..font.clone() };
-        let mut resolved = crate::drawing::resolve(&bare, &Target::Master(origin.id))?;
-        names.apply(&designspace, &mut resolved);
-        warnings.extend(crate::drawing::public_info_note(public.apply(&mut resolved)));
+        let (designspace, names, mut resolved) = named_variable(font, Some(setting), &mut warnings)?;
         let axes = VarAxes::from_designspace(&designspace)?;
         let tables = var::name_tables(font, &designspace, &axes, &names, var::static_names(&resolved, &names.style), &resolved)?;
         info::expand_tokens(Some(font), &mut resolved, &mut warnings);
@@ -237,10 +237,39 @@ impl<'a> ExportedNames<'a> {
             axes: axes.axes.iter().map(|a| a.tag.to_string()).collect(),
             instances: tables.instances,
             stat: tables.stat_input,
-            tokens: token_problems(font, &resolved.master, None),
+            tokens: token_problems(font, &resolved.master, Some(setting)),
             warnings,
         })
     }
+}
+
+/// The variable font of `font`, which has the values of its `setting` ([`var::setting_font`]): its designspace, its names,
+/// and its origin with those names, resolved without glyphs.
+fn named_variable(
+    font: &Font,
+    setting: Option<usize>,
+    warnings: &mut Vec<String>,
+) -> Result<(glyphcraft_interp::Designspace, var::names::VariableNames, Resolved), CompileError> {
+    let designspace = var::variable_designspace(font, setting)?;
+    let origin = designspace.origin().cloned().ok_or(CompileError::NotYetImplemented("a designspace without an origin"))?;
+    let mut names = var::names::variable_names(font, setting)?;
+    let public = var::public_names(font, setting, &origin.id, &mut names)?;
+    let bare = Font { glyphs: GlyphTable::default(), ..font.clone() };
+    let mut resolved = crate::drawing::resolve(&bare, &Target::Master(origin.id))?;
+    names.apply(font, setting, &designspace, &mut resolved);
+    warnings.append(&mut names.warnings);
+    warnings.extend(crate::drawing::public_info_note(public.apply(&mut resolved)));
+    Ok((designspace, names, resolved))
+}
+
+/// The PostScript name (name ID 6) of the variable font of `font` at `setting`, as its file has it; `None` when it has none.
+pub fn variable_postscript_name(font: &Font, setting: Option<usize>) -> Result<Option<String>, CompileError> {
+    let reduced = ExportedNames::new(font).reduced;
+    let font = var::setting_font(&reduced, setting);
+    let mut quiet = Vec::new();
+    let (_, names, mut resolved) = named_variable(&font, setting, &mut quiet)?;
+    info::expand_tokens(Some(&font), &mut resolved, &mut quiet);
+    Ok(info::derive(&resolved, &names.style, &mut quiet).name(6))
 }
 
 /// Most glyph names the feature code is compiled against.
