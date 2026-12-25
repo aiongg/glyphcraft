@@ -814,7 +814,7 @@
 "source.merge" = "Applies chosen differences from one font source file to a copy of another and writes the result."
 "document.compareWithFile" = "Compares the open font with another version of it in a file, and offers to merge the differences you choose."
 "document.mergeFromFile" = "Brings chosen differences from a font file into the open document, as one undo step."
-"document.takeFrom" = "Takes glyphs and kerning pairs from another font file, or from an earlier state of this font, as one undo step."
+"document.takeFrom" = "Takes glyphs and kerning pairs from another font, open or a file, or from an earlier state of this font, as one undo step."
 "font.compareGlyphs" = "Compares two fonts glyph by glyph and reports what differs, such as outlines, code points or missing glyphs."
 "spaceCenter.setValue" = "Sets a glyph's width or sidebearing from a number or a formula typed into the spacing table."
 "spacing.setLeftSidebearing" = "Sets the left sidebearing of glyphs, to a number or a metrics key."
