@@ -416,6 +416,50 @@ fn a_disabled_master_does_not_shape_the_sources_at_intermediate_layers() {
     }
 }
 
+/// Overlaps stay in a variable font, those between components too, and the flags say so.
+#[test]
+fn every_glyph_of_a_variable_font_has_its_overlap_flag() {
+    use skrifa::raw::tables::glyf::{CompositeGlyphFlags, Glyph};
+    let mut f = two_masters();
+    for layer in &mut f.glyph_mut("d").unwrap().layers {
+        layer.shapes.push(Shape::Component(Component::new("b", 40.0, 0.0)));
+    }
+    // Each component's flag, or the one flag of a simple glyph.
+    let flags = |bytes: &[u8], order: &[String], name: &str| -> Vec<bool> {
+        let font = FontRef::new(bytes).unwrap();
+        let gid = GlyphId::new(order.iter().position(|g| g == name).unwrap() as u32);
+        match font.loca(None).unwrap().get_glyf(gid, &font.glyf().unwrap()).unwrap().unwrap() {
+            Glyph::Simple(simple) => vec![simple.has_overlapping_contours()],
+            Glyph::Composite(c) => c.components().map(|c| c.flags.contains(CompositeGlyphFlags::OVERLAP_COMPOUND)).collect(),
+        }
+    };
+    let v = build(&f, None).compiled;
+    assert_eq!((flags(&v.bytes, &v.glyph_order, "a"), flags(&v.bytes, &v.glyph_order, "d")), (vec![true], vec![true, false]));
+    // In a static font the two components of `d`, which overlap, are joined, or marked where overlaps are kept.
+    let thin = |options: &Options| {
+        let out = crate::compile(&f, &Target::Master("thin".into()), Flavour::TrueType, options).unwrap();
+        (flags(&out.bytes, &out.glyph_order, "a"), flags(&out.bytes, &out.glyph_order, "d"))
+    };
+    assert_eq!(thin(&Options::default()), (vec![false], vec![false]));
+    assert_eq!(thin(&Options { remove_overlap: false, ..Options::default() }), (vec![false], vec![true, false]));
+}
+
+/// The glyph order that TTFAutohint control text reads is the one of the font it is for, a setting's too.
+#[test]
+fn the_exported_order_of_a_setting_is_the_one_of_its_variable_font() {
+    use glyphcraft_model::plist::{Array, Value};
+    let mut f = with_settings();
+    let list = Value::Array(Array { items: vec![Value::String("o".into())], ..Default::default() });
+    Arc::make_mut(&mut f.instances)[1].params.0.push(Param::new("Remove Glyphs", list));
+    let order = |setting: usize| -> Vec<String> {
+        let order = crate::export_params::exported_order(&f, &Target::Instance(setting), &Options::default()).unwrap();
+        order.into_iter().map(|(name, _)| name).collect()
+    };
+    assert_eq!(order(0), build(&f, Some(0)).compiled.glyph_order);
+    assert_eq!(order(1), build(&f, Some(1)).compiled.glyph_order);
+    assert!(order(0).iter().any(|g| g == "o") && !order(1).iter().any(|g| g == "o"));
+}
+
 #[test]
 fn each_setting_is_a_font_and_disable_masters_narrows_it() {
     let f = with_settings();
@@ -525,7 +569,7 @@ fn a_virtual_master_extends_an_axis_for_intermediate_layers() {
     for m in Arc::make_mut(&mut f.masters) {
         m.location.set(f.axes[1].id, 700.0);
     }
-    let entry = glyphcraft_interp::params::VirtualMasterEntry { coordinates: vec![("Cap".into(), 800.0)] };
+    let entry = glyphcraft_interp::params::VirtualMasterEntry { coordinates: PerAxis::as_read(vec![("Cap".into(), 800.0)]) };
     let params = glyphcraft_interp::params::set_virtual_masters(&f.info.params, &[entry]).unwrap();
     Arc::make_mut(&mut f.info).params = params;
     {
@@ -1935,6 +1979,37 @@ fn variable_values_in_table_blocks_vary_and_static_fonts_read_them() {
     }
 }
 
+/// A range that is wider than the axis map: feature code and the font's axis go on past the end of the map alike, so a
+/// condition starts to hold at the user value it names.
+#[test]
+fn a_condition_past_the_end_of_the_axis_map_holds_from_its_user_value() {
+    use glyphcraft_model::plist::{Dict, Number, Value};
+    let mut f = two_masters();
+    // User 200 is design 40, so user 100 is -60.
+    let masters = Arc::make_mut(&mut f.masters);
+    masters[0].location = PerAxis::as_read(vec![-60.0]);
+    masters[1].location = PerAxis::as_read(vec![640.0]);
+    f.glyphs = GlyphTable::from_glyphs(f.glyphs.as_arcs().iter().filter(|g| matches!(g.name.as_str(), "a" | "o")).cloned().collect());
+    f.axes.edit()[0].range = Some(glyphcraft_model::AxisRange { minimum: 100.0, default: 100.0, maximum: 900.0 });
+    let mut points = Dict::new();
+    points.insert("200", Value::Number(Number::int(40)));
+    points.insert("900", Value::Number(Number::int(640)));
+    let mut map = Dict::new();
+    map.insert("wght", Value::Dict(points));
+    Arc::make_mut(&mut f.info).params.set("Axis Mappings", Value::Dict(map));
+    Arc::make_mut(&mut f.features).prefixes.push(glyphcraft_model::Snippet {
+        name: "Conditions".into(),
+        code: "conditionset heavy { wght 150 900; } heavy;\nvariation rvrn heavy { sub a by o; } rvrn;".into(),
+        ..Default::default()
+    });
+    let v = build(&f, None);
+    let font = FontRef::new(&v.compiled.bytes).unwrap();
+    for (user, holds) in [(100.0, false), (149.0, false), (151.0, true), (200.0, true), (900.0, true)] {
+        let place = font.axes().location([("wght", user)]).coords()[0].to_f32();
+        assert_eq!(!variation_subs(&v, place).is_empty(), holds, "at {user}, normalized {place}");
+    }
+}
+
 /// P12.layout.1: the standard variable syntax in rules, in static fonts: a master and an instance
 /// get what the variable font has at their location.
 #[test]
@@ -2481,6 +2556,143 @@ fn kerning_groups_that_differ_between_masters_are_read_per_master() {
             let compiled = crate::compile(&f, &Target::Master(origin.into()), Flavour::TrueType, &Options::default()).unwrap();
             assert_kerning(&compiled.bytes, &compiled.glyph_order, groups, pairs, &format!("static {origin}"));
         }
+    }
+}
+
+/// The English text of name ID `id`.
+fn name_text(bytes: &[u8], id: skrifa::string::StringId) -> Option<String> {
+    FontRef::new(bytes).unwrap().localized_strings(id).english_or_first().map(|s| s.to_string())
+}
+
+/// Every name of a variable font has its text tokens expanded as a static font has: for the setting, and for each named
+/// instance as that instance's own font has them, a glyph's width at the instance included.
+#[test]
+fn the_names_of_a_variable_font_have_their_tokens_expanded_as_in_a_static_font() {
+    use glyphcraft_model::plist::Value;
+    use skrifa::string::StringId;
+    let mut f = two_masters();
+    let text = |name: &str, v: &str| Param::new(name, Value::String(v.into()));
+    Arc::make_mut(&mut f.info).properties.set("designers", "Ada of {{{name}}}", true);
+    let mut mid = Instance { name: "Mid".into(), location: PerAxis::as_read(vec![500.0]), exports: true, ..Instance::default() };
+    mid.properties.set("postscriptFontName", "W{{{a:width}}}-{{{name}}}", false);
+    let mut wide = Instance { name: "Wide {{{a:width}}}".into(), location: PerAxis::as_read(vec![700.0]), exports: true, ..Instance::default() };
+    wide.properties.set("postscriptFontName", "Plain-Wide", false);
+    let mut setting = Instance { name: "Roman".into(), kind: Some("variable".into()), exports: true, ..Instance::default() };
+    setting.params.0.extend([
+        text("variablePostscriptFontName", "{{{familyName}}}PS-{{{name}}}"),
+        text("variationsPostScriptNamePrefix", "{{{familyName}}}Pre"),
+        text("Variable Font Style Name", "{{{name}}} One"),
+    ]);
+    f.instances = Arc::new(vec![mid, wide, setting]);
+    let v = build(&f, Some(2));
+    let bytes = &v.compiled.bytes;
+    assert_eq!(name_text(bytes, StringId::POSTSCRIPT_NAME).as_deref(), Some("VarTestPS-Roman"));
+    assert_eq!(name_text(bytes, StringId::VARIATIONS_POSTSCRIPT_NAME_PREFIX).as_deref(), Some("VarTestPre"));
+    assert_eq!(name_text(bytes, StringId::DESIGNER).as_deref(), Some("Ada of Roman"));
+    assert_eq!(crate::exported::variable_postscript_name(&f, Some(2)).unwrap().as_deref(), Some("VarTestPS-Roman"));
+    let font = FontRef::new(bytes).unwrap();
+    let records: Vec<String> =
+        font.name().unwrap().name_record().iter().map(|r| r.string(font.name().unwrap().string_data()).unwrap().to_string()).collect();
+    assert!(!records.iter().any(|r| r.contains("{{{") || r.contains("familyName") || r.contains("width")), "{records:?}");
+
+    let named: Vec<(Option<String>, Option<String>)> = font
+        .named_instances()
+        .iter()
+        .map(|i| (name_text(bytes, i.subfamily_name_id()), i.postscript_name_id().and_then(|id| name_text(bytes, id))))
+        .collect();
+    let some = |s: &str| Some(s.to_string());
+    assert_eq!(named, [(some("Mid"), some("W400-Mid")), (some("Wide 450"), some("Plain-Wide"))]);
+    for (index, (_, postscript)) in named.iter().enumerate() {
+        let out = crate::compile(&f, &Target::Instance(index), Flavour::TrueType, &Options::default()).unwrap();
+        assert_eq!(name_text(&out.bytes, StringId::POSTSCRIPT_NAME), *postscript, "the static font of instance {index}");
+    }
+
+    // A token that names nothing is reported once, and a PostScript name has no braces.
+    Arc::make_mut(&mut f.instances)[2].params.set("variablePostscriptFontName", Value::String("A{{{nothing}}}".into()));
+    let v = build(&f, Some(2));
+    assert_eq!(name_text(&v.compiled.bytes, StringId::POSTSCRIPT_NAME).as_deref(), Some("Anothing"));
+    assert_eq!(v.compiled.warnings.iter().filter(|w| w.contains("`nothing`")).count(), 1, "{:?}", v.compiled.warnings);
+    // So too where the font states the names, and an entry that is not exported has no name to warn of.
+    for key in ["variablePostscriptFontName", "variationsPostScriptNamePrefix"] {
+        Arc::make_mut(&mut f.instances)[2].params.remove(key);
+    }
+    let params = &mut Arc::make_mut(&mut f.info).params;
+    params.set("variablePostscriptFontName", Value::String("B{{{nothing}}}".into()));
+    params.set("variationsPostScriptNamePrefix", Value::String("C{{{nothing}}}".into()));
+    let off = Instance { name: "Off {{{absent}}}".into(), location: PerAxis::as_read(vec![450.0]), exports: false, ..Instance::default() };
+    Arc::make_mut(&mut f.instances).push(off);
+    let v = build(&f, Some(2));
+    assert_eq!(name_text(&v.compiled.bytes, StringId::VARIATIONS_POSTSCRIPT_NAME_PREFIX).as_deref(), Some("Cnothing"));
+    assert_eq!(v.compiled.warnings.iter().filter(|w| w.contains("`nothing`")).count(), 1, "{:?}", v.compiled.warnings);
+    assert!(!v.compiled.warnings.iter().any(|w| w.contains("absent")), "{:?}", v.compiled.warnings);
+    // A second parameter of the name is not read, and a prefix without a character a PostScript name can have is none: its
+    // token is reported once too.
+    let info = Arc::make_mut(&mut f.info);
+    info.params.0.push(text("variationsPostScriptNamePrefix", "D{{{nothing}}}"));
+    let v = build(&f, Some(2));
+    assert_eq!(v.compiled.warnings.iter().filter(|w| w.contains("`nothing`")).count(), 1, "{:?}", v.compiled.warnings);
+    let info = Arc::make_mut(&mut f.info);
+    info.params.remove("variationsPostScriptNamePrefix");
+    info.properties.set("variationsPostScriptNamePrefix", "{{{\u{e4}}}}", false);
+    let v = build(&f, Some(2));
+    assert_eq!(name_text(&v.compiled.bytes, StringId::VARIATIONS_POSTSCRIPT_NAME_PREFIX), None);
+    assert_eq!(v.compiled.warnings.iter().filter(|w| w.contains("`\u{e4}`")).count(), 1, "{:?}", v.compiled.warnings);
+}
+
+/// A master with *Link Metrics* counts with the width and the kerning of the master it follows, in the variable font
+/// and in a static instance at that master, beside it and beyond it.
+#[test]
+fn a_static_instance_follows_linked_metrics_as_the_variable_font_does() {
+    use glyphcraft_features::evaluate::PairEvaluator;
+    use glyphcraft_model::plist::Value;
+    let mut f = two_masters();
+    let drawn = |medium: f64| {
+        vec![layer("thin", 300.0, vec![rect(100.0)]), layer("medium", medium, vec![rect(180.0)]), layer("black", 500.0, vec![rect(300.0)])]
+    };
+    f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(glyph("a", 0x61, drawn(990.0))), Arc::new(glyph("o", 0x6F, drawn(10.0)))]);
+    let mut medium = Master { id: "medium".into(), name: "Medium".into(), location: PerAxis::as_read(vec![500.0]), ..Master::default() };
+    medium.params.0.push(Param::new("Link Metrics With Master", Value::String("Black".into())));
+    Arc::make_mut(&mut f.masters).insert(1, medium);
+    let kerning = Arc::make_mut(&mut f.kerning);
+    for (master, value) in [("thin", -100.0), ("medium", 40.0), ("black", -300.0)] {
+        kerning.ltr.set(master, "a", "o", value);
+    }
+    let places = [(300.0, 400.0, -200), (500.0, 500.0, -300), (700.0, 500.0, -300)];
+    f.instances = Arc::new(
+        places.iter().map(|(at, ..)| Instance { name: format!("W{at}"), location: PerAxis::as_read(vec![*at]), ..Instance::default() }).collect(),
+    );
+    let kern = |out: &crate::Compiled| {
+        let gid = |n: &str| out.glyph_order.iter().position(|g| g == n).unwrap() as u16;
+        PairEvaluator::new(&out.bytes).unwrap().value(skrifa::raw::types::Tag::new(b"DFLT"), gid("a"), gid("o"))
+    };
+    let v = build(&f, None);
+    for (i, (wght, width, kerned)) in places.into_iter().enumerate() {
+        let out = crate::compile(&f, &Target::Instance(i), Flavour::TrueType, &Options::default()).unwrap();
+        let gid = GlyphId::new(out.glyph_order.iter().position(|g| g == "a").unwrap() as u32);
+        let font = FontRef::new(&out.bytes).unwrap();
+        let advance = font.glyph_metrics(Size::unscaled(), skrifa::instance::LocationRef::default()).advance_width(gid).unwrap();
+        assert_eq!((advance, at(&v, "a", &[("wght", wght as f32)]).1), (width, width), "the advance at {wght}, static and variable");
+        assert_eq!(kern(&out), kerned, "the static kerning at {wght}");
+    }
+    // The variable font's kerning is read at its default: at each master in turn.
+    for (origin, kerned) in [("Thin", -100), ("Medium", -300), ("Black", -300)] {
+        let mut f = f.clone();
+        Arc::make_mut(&mut f.info).params.0.push(Param::new("Variable Font Origin", Value::String(origin.into())));
+        assert_eq!(kern(&build(&f, None).compiled), kerned, "the variable font's kerning at {origin}");
+    }
+}
+
+/// The followed master's groups come with its pairs.
+#[test]
+fn a_static_instance_reads_linked_kerning_with_the_groups_of_the_master_it_follows() {
+    use glyphcraft_model::plist::{Number, Value};
+    let mut f = divergent(false);
+    let link = Param::new("Link Metrics With First Master", Value::Number(Number::int(1)));
+    Arc::make_mut(&mut f.masters)[1].params.0.push(link);
+    f.instances = Arc::new(vec![Instance { name: "Medium".into(), location: PerAxis::as_read(vec![500.0]), ..Instance::default() }]);
+    for target in [Target::Instance(0), Target::Master("bold".into())] {
+        let out = crate::compile(&f, &target, Flavour::TrueType, &Options::default()).unwrap();
+        assert_kerning(&out.bytes, &out.glyph_order, REGULAR_GROUPS, REGULAR_PAIRS, &format!("{target:?}"));
     }
 }
 

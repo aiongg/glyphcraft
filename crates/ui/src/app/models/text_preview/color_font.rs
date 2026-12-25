@@ -87,6 +87,7 @@ fn colour_options(session: &Session) -> Options {
     options.assets = AssetsRef(Some(session.files_seen()));
     options.skip_features = true;
     options.remove_overlap = false;
+    options.components.leave_overlapping = true;
     options
 }
 

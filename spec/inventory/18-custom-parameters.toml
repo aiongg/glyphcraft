@@ -1267,7 +1267,7 @@ effect = "export-filter"
 summary = "When set, composites with overlapping components (such as a letter with an attached cedilla) stay as components in TrueType export. No effect on CFF output."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Neither oracle reads this parameter (searched by the M6 planning pass); both keep overlapping and transformed components in TrueType output by default, which is what GlyphCraft does since M2 and M3. The owner's answer to M6 plan § 7 question 5 (a) keeps that default. It departs from what the parameter's text implies, that the reference decomposes them unless the parameter is set, so the parameter changes nothing (docs/spec/40-compile.md § 4a). A compile test checks that a build with it set is byte for byte the build without it."
+notes = "Neither oracle reads this parameter (searched by the M6 planning pass). In a static TrueType font it keeps the composites that Remove Overlap would turn into contours and marks them with the overlap flag; without Remove Overlap they stay composites with or without it. It changes nothing in a variable font, which keeps every composite it can. The rule is compile.overlappingComponents (docs/spec/40-compile.md § 3.8)."
 
 [[parameter]]
 name = "Keep Transformed Components"
@@ -1279,7 +1279,7 @@ effect = "export-filter"
 summary = "When set, composites whose components are scaled horizontally or vertically, or shifted vertically, stay as components in TrueType export. May disturb TrueType hinting of those glyphs; no effect on CFF output."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Neither oracle reads this parameter (searched by the M6 planning pass); both keep overlapping and transformed components in TrueType output by default, which is what GlyphCraft does since M2 and M3. The owner's answer to M6 plan § 7 question 5 (a) keeps that default. It departs from what the parameter's text implies, that the reference decomposes them unless the parameter is set, so the parameter changes nothing (docs/spec/40-compile.md § 4a). A compile test checks that a build with it set is byte for byte the build without it."
+notes = "Neither oracle reads this parameter (searched by the M6 planning pass); both keep transformed components in TrueType output by default, and so does GlyphCraft (the owner's answer to M6 plan § 7 question 5). It departs from what the parameter's text implies, that the reference decomposes them unless the parameter is set, so the parameter changes nothing (docs/spec/40-compile.md § 4a). A compile test checks that a build with it set is byte for byte the build without it."
 
 [[parameter]]
 name = "Keep UI-Font Bounding Box"

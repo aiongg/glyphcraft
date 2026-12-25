@@ -58,6 +58,7 @@ pub fn options(s: &Session) -> Result<Options> {
     options.assets = AssetsRef(Some(s.files_seen()));
     options.skip_features = true;
     options.remove_overlap = false;
+    options.components.leave_overlapping = true;
     Ok(options)
 }
 

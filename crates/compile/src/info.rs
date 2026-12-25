@@ -1277,47 +1277,99 @@ pub(crate) fn stamp_version(info: &mut Info, font: &Resolved) {
     }
 }
 
-/// Expands the text tokens (`{{{key}}}`) of the names the compile reads, in the context of the
-/// master and instance being built ([`glyphcraft_fontinfo::tokens::expand`]): the family and style
-/// names, every text property in every language, and every text parameter, as glyphsLib expands
-/// an instance's names and parameters. A token that names nothing stays as written, with a
-/// warning. Without the source font (a resolved font compiled alone) nothing is expanded.
-pub(crate) fn expand_tokens(source: Option<&glyphcraft_model::Font>, font: &mut Resolved, warnings: &mut Vec<String>) {
-    use glyphcraft_fontinfo::tokens::{TokenContext, expand, has_tokens};
-    let Some(source) = source else { return };
-    let instance = font.instance.and_then(|i| source.instances.get(i));
-    let master = source.masters.iter().find(|m| m.id == font.master);
-    let width = |glyph: &str, master: &str| source.glyph(glyph).and_then(|g| g.layer(master)).map(|l| l.width);
-    let ctx = TokenContext { font: source, master, instance, glyph_width: &width };
-    let mut unresolved: BTreeSet<String> = BTreeSet::new();
-    let mut run = |text: &mut String| {
-        if has_tokens(text) {
-            let out = expand(text, &ctx);
-            unresolved.extend(out.unresolved);
-            *text = out.text;
-        }
-    };
-    run(&mut font.family_name);
-    run(&mut font.style_name);
-    for p in &mut font.properties.0 {
-        match &mut p.value {
-            PropertyValue::Single(v) => run(v),
-            PropertyValue::Localized(values) => values.iter_mut().for_each(|l| run(&mut l.value)),
+/// Expands the text tokens (`{{{key}}}`) of a font's names in the context of one export of it, and
+/// keeps those that name nothing ([`glyphcraft_fontinfo::tokens::expand`]). Every name of a static and
+/// of a variable font is expanded here. A name that keeps only certain characters, such as a PostScript
+/// name, is expanded before they are picked, as the braces are not among them.
+pub(crate) struct NameTokens<'a> {
+    font: &'a glyphcraft_model::Font,
+    master: Option<&'a glyphcraft_model::Master>,
+    instance: Option<&'a glyphcraft_model::Instance>,
+    unresolved: BTreeSet<String>,
+}
+
+impl<'a> NameTokens<'a> {
+    /// For the export of `font` at `master` and, when given, of its instance or variable font setting
+    /// at `instance`.
+    pub(crate) fn new(font: &'a glyphcraft_model::Font, master: &str, instance: Option<usize>) -> Self {
+        Self {
+            font,
+            master: font.masters.iter().find(|m| m.id == master),
+            instance: instance.and_then(|i| font.instances.get(i)),
+            unresolved: BTreeSet::new(),
         }
     }
-    for p in &mut font.params.0 {
-        if let Value::String(v) = &p.value
-            && has_tokens(v.as_str())
-        {
-            let mut text = v.as_str().to_string();
-            run(&mut text);
-            p.value = Value::String(text.into());
+
+    pub(crate) fn run(&mut self, text: &mut String) {
+        use glyphcraft_fontinfo::tokens::{TokenContext, expand, has_tokens};
+        if !has_tokens(text) {
+            return;
+        }
+        let width = |glyph: &str, master: &str| self.font.glyph(glyph).and_then(|g| g.layer(master)).map(|l| l.width);
+        let out = expand(text, &TokenContext { font: self.font, master: self.master, instance: self.instance, glyph_width: &width });
+        self.unresolved.extend(out.unresolved);
+        *text = out.text;
+    }
+
+    pub(crate) fn expanded(&mut self, mut text: String) -> String {
+        self.run(&mut text);
+        text
+    }
+
+    /// The properties, in every language, and the text parameters whose key `reads` picks.
+    pub(crate) fn run_texts(
+        &mut self,
+        properties: &mut glyphcraft_model::Properties,
+        params: &mut glyphcraft_model::Params,
+        reads: impl Fn(&str) -> bool,
+    ) {
+        for p in properties.0.iter_mut().filter(|p| reads(&p.key)) {
+            match &mut p.value {
+                PropertyValue::Single(v) => self.run(v),
+                PropertyValue::Localized(values) => values.iter_mut().for_each(|l| self.run(&mut l.value)),
+            }
+        }
+        for p in params.0.iter_mut().filter(|p| reads(&p.name)) {
+            if let Value::String(v) = &p.value
+                && glyphcraft_fontinfo::tokens::has_tokens(v.as_str())
+            {
+                p.value = Value::String(self.expanded(v.as_str().to_string()).into());
+            }
         }
     }
+
+    /// The tokens that named nothing, for [`warn_unresolved`].
+    pub(crate) fn unresolved(self) -> BTreeSet<String> {
+        self.unresolved
+    }
+}
+
+/// Says that the tokens `unresolved` of `what` name nothing.
+pub(crate) fn warn_unresolved(what: &str, unresolved: BTreeSet<String>, warnings: &mut Vec<String>) {
     if !unresolved.is_empty() {
         let list: Vec<String> = unresolved.into_iter().take(MAX_LISTED_TOKENS).map(|t| format!("`{t}`")).collect();
-        warnings.push(format!("text tokens that name nothing were written as they are: {}", list.join(", ")));
+        warnings.push(format!("{what} that name nothing were written as they are: {}", list.join(", ")));
     }
+}
+
+/// Expands the text tokens of the names the compile reads, in the context of the master and instance
+/// being built: the family and style names, every text property in every language, and every text
+/// parameter, as glyphsLib expands an instance's names and parameters. A token that names nothing
+/// stays as written, with a warning. Without the source font (a resolved font compiled alone) nothing
+/// is expanded.
+pub(crate) fn expand_tokens(source: Option<&glyphcraft_model::Font>, font: &mut Resolved, warnings: &mut Vec<String>) {
+    let instance = font.instance;
+    expand_tokens_as(source, font, instance, warnings);
+}
+
+/// [`expand_tokens`] in the context of the instance or variable font setting at `instance` of `source`.
+pub(crate) fn expand_tokens_as(source: Option<&glyphcraft_model::Font>, font: &mut Resolved, instance: Option<usize>, warnings: &mut Vec<String>) {
+    let Some(source) = source else { return };
+    let mut tokens = NameTokens::new(source, &font.master, instance);
+    tokens.run(&mut font.family_name);
+    tokens.run(&mut font.style_name);
+    tokens.run_texts(&mut font.properties, &mut font.params, |_| true);
+    warn_unresolved("text tokens", tokens.unresolved(), warnings);
 }
 
 /// Expands the text tokens in the feature names (`labels`) of `entries`, the stylistic set names
@@ -1330,26 +1382,9 @@ pub(crate) fn expand_feature_labels(
     entries: &mut glyphcraft_model::Features,
     warnings: &mut Vec<String>,
 ) {
-    use glyphcraft_fontinfo::tokens::{TokenContext, expand, has_tokens};
-    if !entries.features.iter().flat_map(|f| f.labels.iter()).any(|l| has_tokens(&l.value)) {
-        return;
-    }
-    let instance = font.instance.and_then(|i| source.instances.get(i));
-    let master = source.masters.iter().find(|m| m.id == font.master);
-    let width = |glyph: &str, master: &str| source.glyph(glyph).and_then(|g| g.layer(master)).map(|l| l.width);
-    let ctx = TokenContext { font: source, master, instance, glyph_width: &width };
-    let mut unresolved: BTreeSet<String> = BTreeSet::new();
-    for label in entries.features.iter_mut().flat_map(|f| f.labels.iter_mut()) {
-        if has_tokens(&label.value) {
-            let out = expand(&label.value, &ctx);
-            unresolved.extend(out.unresolved);
-            label.value = out.text;
-        }
-    }
-    if !unresolved.is_empty() {
-        let list: Vec<String> = unresolved.into_iter().take(MAX_LISTED_TOKENS).map(|t| format!("`{t}`")).collect();
-        warnings.push(format!("text tokens in feature names that name nothing were written as they are: {}", list.join(", ")));
-    }
+    let mut tokens = NameTokens::new(source, &font.master, font.instance);
+    entries.features.iter_mut().flat_map(|f| f.labels.iter_mut()).for_each(|l| tokens.run(&mut l.value));
+    warn_unresolved("text tokens in feature names", tokens.unresolved(), warnings);
 }
 
 /// Most unresolved tokens a warning names.

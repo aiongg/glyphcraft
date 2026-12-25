@@ -17,9 +17,9 @@
 //!    options keep them: every glyph that has contours after step 1 becomes the nonzero union of
 //!    its closed contours, as Path › Remove Overlap makes it ([`glyphcraft_pathops::remove_overlap`];
 //!    result points stay unrounded until the glyph is written, as in fontmake). Open paths take
-//!    no part and are left out, with a warning. A composite keeps its components, so components
-//!    that overlap each other stay as they are (fontmake's `RemoveOverlapsFilter` skips glyphs
-//!    without contours the same way). Each glyph runs on a worker thread under
+//!    no part and are left out, with a warning. A composite whose components overlap each other
+//!    becomes the union of them, or keeps them and is marked ([`crate::overlapping`]); every other
+//!    composite keeps its components. Each glyph runs on a worker thread under
 //!    [`Settings::overlap_time_limit`] (docs/plans/M3.md › M3.6, rule 8): a glyph that runs out
 //!    of time or fails keeps its overlaps, with a warning naming it. In the browser the union
 //!    runs inline.
@@ -50,15 +50,16 @@
 //! point half up, and the table builders round component offsets and advances the same way
 //! ([`crate::ot_round`]).
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::time::Duration;
 
 use glyphcraft_geom::{Affine, BezPath, CubicBez, PathEl, Point, cubics_to_quadratic_splines};
 use glyphcraft_model::{MAX_COMPONENT_DEPTH, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, ModelError, ResolvedComponent, ResolvedGlyph};
 use glyphcraft_pathops::{OpenPaths, OverlapOptions, PathOpError, contours_from_bez, remove_overlap, run_with_time_limit};
 
+use crate::overlapping::{self, OverlappingComponents, Settled};
 use crate::source_filters::OutlineFilters;
-use crate::{CompileError, Expansion, MAX_COMPONENTS, MAX_TT_COORDINATE, preflight::transformed};
+use crate::{CompileError, Expansion, MAX_COMPONENTS, MAX_EXPANDED_ELEMENTS, MAX_TT_COORDINATE, MAX_TT_POINTS, preflight::transformed};
 
 /// The outline format of the font.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,6 +122,8 @@ pub struct Settings {
     /// ([`crate::MAX_EXPANDED_ELEMENTS`] in a compile).
     pub max_expanded: usize,
     pub remove_overlap: bool,
+    /// What becomes of composites whose components overlap.
+    pub overlapping: OverlappingComponents,
     /// How long one glyph's overlap removal may run.
     pub overlap_time_limit: Duration,
     /// Components are drawn in with single-precision arithmetic, as the reference's UFO reader
@@ -136,8 +139,9 @@ pub enum Prepared {
     /// Contours: quadratic and in TrueType direction for TrueType, as drawn for CFF. Coordinates
     /// are not rounded yet.
     Simple(BezPath),
-    /// Components, by glyph name, each with its transform.
-    Composite(Vec<ResolvedComponent>),
+    /// Components, by glyph name, each with its transform. `overlaps`: the glyph is written with
+    /// the mark of overlapping components, `OVERLAP_COMPOUND`.
+    Composite { components: Vec<ResolvedComponent>, overlaps: bool },
     /// Rounded quadratic points made with the other sources of a variable font, so every source
     /// keeps the same points; written as they are (TrueType only).
     Points(write_fonts::tables::glyf::SimpleGlyph),
@@ -179,20 +183,24 @@ pub fn must_decompose(g: &ResolvedGlyph, flavour: Flavour) -> bool {
 
 /// Prepares every glyph of the final order.
 pub fn prepare(glyphs: &[ResolvedGlyph], s: &Settings, warnings: &mut Vec<String>) -> Result<Vec<Prepared>, CompileError> {
-    prepare_filtered(glyphs, s, &OutlineFilters::default(), warnings)
+    prepare_filtered(glyphs, s, &OutlineFilters::default(), &HashSet::new(), warnings)
 }
 
-/// [`prepare`] with the source's filters for the final contours.
+/// [`prepare`] with the source's filters for the final contours. The composites `held` names stay
+/// composites when their components overlap ([`overlapping::held`]).
 pub(crate) fn prepare_filtered(
     glyphs: &[ResolvedGlyph],
     s: &Settings,
     filters: &OutlineFilters,
+    held: &HashSet<String>,
     warnings: &mut Vec<String>,
 ) -> Result<Vec<Prepared>, CompileError> {
     let index: HashMap<&str, usize> = glyphs.iter().enumerate().map(|(i, g)| (g.name.as_str(), i)).collect();
     let decompose: Vec<bool> = glyphs.iter().map(|g| must_decompose(g, s.flavour)).collect();
     let mut memo: HashMap<usize, Vec<BezPath>> = HashMap::new();
     let mut expansion = Expansion::new(s.max_expanded);
+    let mut parts = overlapping::Components::new(glyphs, &index, &decompose, MAX_EXPANDED_ELEMENTS);
+    let mut untested: Vec<&str> = Vec::new();
     // Decomposition shares one budget over the glyphs, so it runs first, in glyph order, up to the
     // first glyph it refuses; a glyph before that one may still fail below, and is then the first.
     let mut drawn = Vec::with_capacity(glyphs.len());
@@ -216,7 +224,21 @@ pub(crate) fn prepare_filtered(
             } else if decompose.get(i) == Some(&true) {
                 Drawn::Contours(decomposed(glyphs, &index, &decompose, i, 0, &mut memo, &mut expansion)?)
             } else if !g.components.is_empty() {
-                Drawn::Done(composite(g)?)
+                let done = composite(g)?;
+                if s.overlapping == OverlappingComponents::Leave {
+                    Drawn::Done(done)
+                } else {
+                    match parts.meet(g) {
+                        Some(false) => Drawn::Done(done),
+                        Some(true) => Drawn::Meeting(done),
+                        None => {
+                            if !held.contains(&g.name) {
+                                untested.push(&g.name);
+                            }
+                            Drawn::Done(overlapping::marked(&done))
+                        }
+                    }
+                }
             } else {
                 Drawn::Contours(g.contours.clone())
             })
@@ -229,32 +251,121 @@ pub(crate) fn prepare_filtered(
             }
         }
     }
-    let out = crate::parallel::per_glyph(
+    let done = crate::parallel::per_glyph(
         &drawn,
         |(g, _)| g.name.as_str(),
         || (),
         |(), (g, drawn), warnings| match drawn {
-            Drawn::Done(done) => Ok(done.clone()),
+            Drawn::Done(done) => Ok((done.clone(), Note::Nothing)),
+            Drawn::Meeting(done) => {
+                let join = s.overlapping == OverlappingComponents::Join && !held.contains(&g.name);
+                Ok(settled(g, done, parts.drawn(g), join, s, filters, warnings))
+            }
             Drawn::Contours(contours) => {
                 let contours = contours.clone();
                 let mut contours = if s.remove_overlap { without_overlaps(g, contours, s.overlap_time_limit, warnings) } else { contours };
                 filters.run(&g.name, std::slice::from_mut(&mut contours));
-                simple(g, contours, s, warnings)
+                Ok((simple(g, contours, s, warnings)?, Note::Nothing))
             }
         },
         warnings,
     )?;
-    match refused {
-        Some(e) => Err(e),
-        None => Ok(out),
+    if let Some(e) = refused {
+        return Err(e);
     }
+    if s.overlapping == OverlappingComponents::Join && !untested.is_empty() {
+        warnings.push(format!(
+            "the components of {} were not tested for overlaps, since their outlines are too large together; they stay components, marked as overlapping",
+            crate::tt_hints::names(&untested)
+        ));
+    }
+    let (mut out, notes): (Vec<Prepared>, Vec<Note>) = done.into_iter().unzip();
+    let mut open: Vec<&str> = Vec::new();
+    let mut kept: BTreeMap<String, Vec<&str>> = BTreeMap::new();
+    for (g, note) in glyphs.iter().zip(notes) {
+        match note {
+            Note::Nothing => {}
+            Note::OpenPaths => open.push(&g.name),
+            Note::Kept(why) => kept.entry(why).or_default().push(&g.name),
+        }
+    }
+    if !open.is_empty() {
+        warnings.push(format!(
+            "open paths were left out where the overlapping components of these glyphs were joined, since overlap removal takes closed paths only: {}",
+            crate::tt_hints::names(&open)
+        ));
+    }
+    for (why, glyphs) in kept {
+        warnings
+            .push(format!("overlapping components were not joined but kept, marked as overlapping, in {}: {why}", crate::tt_hints::names(&glyphs)));
+    }
+    overlapping::mark_users(glyphs, &index, &mut out);
+    Ok(out)
 }
 
 /// A glyph after decomposition.
 enum Drawn {
     Done(Prepared),
+    /// A composite two of whose components may overlap.
+    Meeting(Prepared),
     /// Contours still to have their overlaps removed and their curves converted.
     Contours(Vec<BezPath>),
+}
+
+/// What the build is to say about a composite that was tested for overlaps, for all such glyphs
+/// together.
+enum Note {
+    Nothing,
+    /// It was joined without its open paths.
+    OpenPaths,
+    /// It was to be joined and keeps its components, for this reason.
+    Kept(String),
+}
+
+/// The composite `done` of glyph `g` after the test for overlaps between `parts`, the contours of
+/// its components: joined into one outline when they overlap and `join` asks for it, else marked.
+/// A glyph that cannot be tested or joined, or whose joined outline `glyf` cannot store, keeps its
+/// components, so that no font fails for it.
+fn settled(
+    g: &ResolvedGlyph,
+    done: &Prepared,
+    parts: Vec<Vec<BezPath>>,
+    join: bool,
+    s: &Settings,
+    filters: &OutlineFilters,
+    warnings: &mut Vec<String>,
+) -> (Prepared, Note) {
+    let failed = match overlapping::settle(parts, s.overlap_time_limit, join, s.remove_overlap) {
+        Ok(Settled::Apart) => return (done.clone(), Note::Nothing),
+        Ok(Settled::Overlapping) => return (overlapping::marked(done), Note::Nothing),
+        Ok(Settled::Joined { mut contours, open }) => {
+            filters.run(&g.name, std::slice::from_mut(&mut contours));
+            let mut notes = Vec::new();
+            match simple(g, contours, s, &mut notes) {
+                Ok(outline) if point_limit_kept(&outline) => {
+                    warnings.append(&mut notes);
+                    return (outline, if open > 0 { Note::OpenPaths } else { Note::Nothing });
+                }
+                Ok(_) => format!("their joined outline has more points than the {MAX_TT_POINTS} a TrueType glyph holds"),
+                Err(CompileError::Glyph { message, .. }) => message,
+                Err(e) => e.to_string(),
+            }
+        }
+        Err(why) => why,
+    };
+    (overlapping::marked(done), if join { Note::Kept(failed) } else { Note::Nothing })
+}
+
+/// Does `outline` have at most the points a TrueType glyph holds? A path is counted by its
+/// elements, each of which has two points at most.
+fn point_limit_kept(outline: &Prepared) -> bool {
+    match outline {
+        Prepared::Simple(path) => path.elements().len().saturating_mul(2) <= MAX_TT_POINTS,
+        Prepared::Points(g) | Prepared::Cubic(crate::cubic::CubicGlyph { glyph: g, .. }) => {
+            g.contours.iter().map(|c| c.len()).sum::<usize>() <= MAX_TT_POINTS
+        }
+        Prepared::Empty | Prepared::Composite { .. } => true,
+    }
 }
 
 /// A composite as it is written, after the checks `glyf` needs.
@@ -269,7 +380,7 @@ pub(crate) fn composite(g: &ResolvedGlyph) -> Result<Prepared, CompileError> {
             return Err(bad(format!("the component `{}` is placed more than {MAX_TT_COORDINATE} units from the origin", c.base)));
         }
     }
-    Ok(Prepared::Composite(g.components.clone()))
+    Ok(Prepared::Composite { components: g.components.clone(), overlaps: false })
 }
 
 /// The contours of glyph `i` with all its components drawn in.
@@ -461,13 +572,7 @@ fn without_overlaps(g: &ResolvedGlyph, contours: Vec<BezPath>, limit: Duration, 
         return contours;
     }
     let input = contours.clone();
-    let job = move || -> Result<(Vec<BezPath>, usize), PathOpError> {
-        let nodes: Vec<_> = input.iter().flat_map(contours_from_bez).collect();
-        let open = nodes.iter().filter(|c| !c.closed && c.nodes.len() > 1).count();
-        let merged = remove_overlap(&nodes, OverlapOptions { grid: 0.0, open_paths: OpenPaths::Remove })?;
-        let paths = merged.iter().map(|c| c.to_bez().map(with_closing_line)).collect::<Result<_, _>>()?;
-        Ok((paths, open))
-    };
+    let job = move || merged(&input);
     let kept = |why: String| format!("glyph `{}` keeps its overlapping contours: {why}", g.name);
     match run_with_time_limit(limit, job) {
         Ok(Ok((paths, open))) => {
@@ -485,6 +590,15 @@ fn without_overlaps(g: &ResolvedGlyph, contours: Vec<BezPath>, limit: Duration, 
             contours
         }
     }
+}
+
+/// The union of the closed contours among `input`, and how many open paths it leaves out.
+pub(crate) fn merged(input: &[BezPath]) -> Result<(Vec<BezPath>, usize), PathOpError> {
+    let nodes: Vec<_> = input.iter().flat_map(contours_from_bez).collect();
+    let open = nodes.iter().filter(|c| !c.closed && c.nodes.len() > 1).count();
+    let merged = remove_overlap(&nodes, OverlapOptions { grid: 0.0, open_paths: OpenPaths::Remove })?;
+    let paths = merged.iter().map(|c| c.to_bez().map(with_closing_line)).collect::<Result<_, _>>()?;
+    Ok((paths, open))
 }
 
 /// `path` with an explicit line back to the start of each closed subpath that does not end
@@ -522,7 +636,7 @@ pub(crate) fn points(path: &BezPath) -> impl Iterator<Item = Point> + '_ {
 }
 
 /// Does `path` have a contour that is not closed? (TrueType contours are always closed.)
-fn has_open_contour(path: &BezPath) -> bool {
+pub(crate) fn has_open_contour(path: &BezPath) -> bool {
     let mut open = false;
     for el in path.elements() {
         match el {

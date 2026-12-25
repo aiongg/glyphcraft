@@ -796,6 +796,119 @@ fn compile_builds_static_and_variable_formats_into_by_format_folders() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// `nameBy: postscript-name` names static and variable files alike by name ID 6 of the font in them, and the plan
+/// lists the same files. A variable font whose name ID 6 is a static font's keeps its file name beside other fonts.
+#[test]
+fn files_named_by_postscript_name_have_the_name_of_their_font() {
+    let dir = temp("by-postscript-name");
+    let mut s = two_masters(&dir, TWO_MASTERS);
+    let mut compile = |request: Value| -> Vec<(String, String, String)> {
+        let out = dir.join("out");
+        let _ = std::fs::remove_dir_all(&out);
+        let mut request = request;
+        request["nameBy"] = json!("postscript-name");
+        request["destination"] = json!(out);
+        let plan = run(&mut s, "font.compilePlan", request.clone());
+        let mut planned: Vec<String> = Vec::new();
+        for o in plan["outputs"].as_array().unwrap() {
+            planned.extend(o["files"].as_array().unwrap().iter().map(|f| f["name"].as_str().unwrap().to_string()));
+        }
+        planned.sort();
+        let built = run(&mut s, "font.compile", request);
+        assert_eq!(names(&out), planned, "the plan lists the files written");
+        let mut files = Vec::new();
+        for f in built["fonts"].as_array().unwrap() {
+            let path = PathBuf::from(f["files"][0]["path"].as_str().unwrap());
+            let bytes = std::fs::read(&path).unwrap();
+            let font = skrifa::FontRef::new(&bytes).unwrap();
+            let name = font.localized_strings(skrifa::string::StringId::POSTSCRIPT_NAME).english_or_first().unwrap().to_string();
+            files.push((f["source"].as_str().unwrap().to_string(), path.file_stem().unwrap().to_string_lossy().into_owned(), name));
+        }
+        files
+    };
+    let own = |files: &[(String, String, String)]| files.iter().all(|(_, file, name)| file == name);
+
+    // Alone in its folder.
+    let alone = compile(json!({"formats": ["variable"]}));
+    assert!(alone.len() == 1 && own(&alone), "{alone:?}");
+    let split = compile(json!({"formats": ["ttf", "variable"], "outputLayout": "by-format"}));
+    assert!(split.len() == 4 && own(&split), "{split:?}");
+    // Beside the static font of its name, none is lost.
+    let beside = compile(json!({"formats": ["ttf", "variable"]}));
+    let (variable, statics): (Vec<_>, Vec<_>) = beside.into_iter().partition(|(source, ..)| source == "variable");
+    assert!(statics.len() == 3 && own(&statics), "{statics:?}");
+    assert_eq!(variable.iter().map(|(_, file, _)| file.as_str()).collect::<Vec<_>>(), ["TestSansVF"]);
+    assert!(statics.iter().any(|(.., name)| *name == variable[0].2), "the case is about two fonts of one name");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// With a PostScript name of its own a variable font takes it, beside static fonts and past its file name.
+#[test]
+fn a_variable_font_with_its_own_postscript_name_gives_it_to_its_file() {
+    let dir = temp("own-postscript-name");
+    let source = TWO_MASTERS.replacen(
+        "familyName = \"Test Sans\";",
+        "customParameters = (\n{\nname = variablePostscriptFontName;\nvalue = \"TestSans-Whole\";\n},\n{\nname = \"Variable Font File Name\";\nvalue = Stated;\n}\n);\nfamilyName = \"Test Sans\";",
+        1,
+    );
+    let mut s = two_masters(&dir, &source);
+    let mut file = |request: Value| {
+        let built = run(&mut s, "font.compile", request);
+        let fonts = built["fonts"].as_array().unwrap().clone();
+        let v = fonts.iter().find(|f| f["source"] == "variable").unwrap();
+        (v["fileName"].as_str().unwrap().to_string(), v["files"][0]["name"].as_str().unwrap().to_string())
+    };
+    let pair = |stem: &str| (stem.to_string(), format!("{stem}.ttf"));
+    assert_eq!(file(json!({"formats": ["ttf", "variable"]})), pair("Stated"));
+    assert_eq!(file(json!({"formats": ["ttf", "variable"], "nameBy": "postscript-name"})), pair("TestSans-Whole"));
+    // `variableFonts` matches the file name the font states, whatever names the file.
+    assert_eq!(file(json!({"formats": ["variable"], "nameBy": "postscript-name", "variableFonts": "Stated"})), pair("TestSans-Whole"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// `nameBy: postscript-name` puts no variable font in the place of another font: where two would have one name, each
+/// variable font keeps its file name. The plan says the same.
+#[test]
+fn a_postscript_name_that_two_fonts_have_names_no_variable_file() {
+    let dir = temp("shared-postscript-name");
+    let named = |name: &str| format!("customParameters = (\n{{\nname = variablePostscriptFontName;\nvalue = \"{name}\";\n}}\n);\n");
+    let setting = |name: &str, own: &str| format!("{{\n{own}name = {name};\ntype = variable;\n}},\n");
+    // The files of the variable fonts when `font` is stated for the whole font and `one` and `two` by its settings.
+    let files = |case: &str, font: &str, one: &str, two: &str, request: Value| -> Vec<String> {
+        let own = |name: &str| if name.is_empty() { String::new() } else { named(name) };
+        let source = TWO_MASTERS.replacen("familyName = \"Test Sans\";", &format!("{}familyName = \"Test Sans\";", own(font)), 1).replacen(
+            "instances = (\n",
+            &format!("instances = (\n{}{}", setting("One", &own(one)), setting("Two", &own(two))),
+            1,
+        );
+        let mut s = two_masters(&dir, &source);
+        let out = dir.join(case);
+        let mut request = request;
+        request["nameBy"] = json!("postscript-name");
+        request["destination"] = json!(out);
+        let list = |r: &Value, key: &str| -> Vec<(bool, String)> {
+            let fonts = r[key].as_array().unwrap().iter();
+            fonts.map(|f| (f["source"] == "variable", f["files"][0]["name"].as_str().unwrap().to_string())).collect()
+        };
+        let planned = list(&run(&mut s, "font.compilePlan", request.clone()), "outputs");
+        let built = list(&run(&mut s, "font.compile", request), "fonts");
+        assert_eq!(planned, built, "{case}");
+        assert_eq!(names(&out).len(), built.len(), "{case}: every font has a file");
+        built.into_iter().filter(|(variable, _)| *variable).map(|(_, name)| name).collect()
+    };
+    let variable = json!({"formats": ["variable"]});
+    let both = json!({"formats": ["ttf", "variable"]});
+    let kept = ["TestSans-OneVF.ttf", "TestSans-TwoVF.ttf"];
+    assert_eq!(files("whole-font", "TestSans-Whole", "", "", variable.clone()), kept, "one name for both settings");
+    assert_eq!(files("equal", "", "TestSans-Whole", "testsans-whole", variable.clone()), kept, "file names that differ in case only");
+    assert_eq!(files("file-name", "", "TestSans-TwoVF", "TestSans-Whole", variable.clone()), ["TestSans-OneVF.ttf", "TestSans-Whole.ttf"]);
+    assert_eq!(files("static", "", "TestSans-BOLD", "TestSans-Whole", both), ["TestSans-OneVF.ttf", "TestSans-Whole.ttf"], "a static font's file");
+    let mut one = variable;
+    one["variableFonts"] = json!("One");
+    assert_eq!(files("alone", "TestSans-Whole", "", "", one), ["TestSans-Whole.ttf"]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// `instances` as a pattern matches a whole name, or the family and style name, among the exported
 /// instances; `familyName` names the masters and keeps only the instances of that family (M2.8).
 #[test]

@@ -1435,7 +1435,7 @@ Requests the integrations left for the builder packages:
 | M9.8 | M11 sorts alternate and colour glyphs together; brace sources for composites of non-exported brace glyphs |
 | M9.20 | the Exports tab preview draws interpolated instances; update the `fontInfo.exports.instancePreview` row |
 | M9.14 | kerning and mark variations are not read from variable fonts |
-| M9.4, M9.5 | vertical phantom points and `VVAR`; `OVERLAP_COMPOUND`; the avar version 2 build (M12.33) |
+| M9.4, M9.5 | vertical phantom points and `VVAR`; the avar version 2 build (M12.33) |
 | M10.2 | the Alignment Zones master parameter is not read |
 | M10.19 | the hinted-preview measures of the M10 plan (§ 5) can run against instructed exports; they have not been run. Left in M10.19: instruction deltas for variable fonts, `showPointIndexes` drawing, special layers' own instructions |
 | X.suite2, X.suite3 | `craft-quit` is adopted with M14.3 (native macOS quit and window-close handling; the save prompts are ours); `craft-settings` (`config.toml` with backup and recovery, one-time import of the JSON settings file; pairs with the settings window), after the builder packages above (decision 0008) |
@@ -1544,7 +1544,7 @@ M3, Edit View drawing (`docs/plans/M3.md`), as built:
 | Wave 3 | M3.6 path-operation commands (each layer under a time limit) and the Knife; M3.11 strokes, masks and shape order in the engine; M3.12 the filter framework (`filter.apply`, `filter.list`, Repeat Last Filter) and the six filters |
 | Wave 4 | M3.13 Draw, Pencil, Rectangle, Ellipse and shared tool letters; M3.5 Rotate and Scale tools and the bounding box; M3.9, M3.10, M3.16 on the canvas: guides, grid, measurement, the Measurement tool, background, annotations and the Annotation tools; M3.15 Info box, Palette (Dimensions, Fit Curve, Layers, Transformations), bottom bar |
 | M3.14 | the dialog framework: a form over a command's parameters with a live preview, OK one undo step, Cancel restores the font; run-on-OK mode, follow-up questions, shaped fields, "…" actions, reorderable lists, multi-choice and folder fields, tabs. Dialogs: each filter, Transformations, Shape Order, Interpolate with Background, Primitive Measurements, Guide Properties, the missing-glyph and pasted-outline questions, Export (OTF and UFO tabs) |
-| M3.7 | overlap removal at export: the compiler's outline stage, each glyph under a time limit, the `removeOverlap` option, coverage-equal comparison in the oracle |
+| M3.7 | overlap removal at export: the compiler's outline stage, each glyph under a time limit, the `removeOverlap` option, coverage-equal comparison in the oracle; composites of a static TrueType font whose components overlap are joined, or marked where they stay composites |
 | M3.8 (window) | the system clipboard in Edit View; system choosers for the export folder and File › Import › Outlines |
 | M3.9 (window) | guides dragged and edited on the canvas, guide context menu items |
 | M3.10 (window) | the active layer (`layers.select`), the tab's master (`view.selectMaster`, Cmd+1 to Cmd+9), Edit Background (Cmd+B) |
