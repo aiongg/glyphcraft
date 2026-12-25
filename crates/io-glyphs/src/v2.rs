@@ -636,7 +636,7 @@ fn push_shapes(e: &mut Vec<(Str, Value)>, shapes: &[Shape], anchors: &[Anchor], 
             Shape::Path(p) => paths.push(write_path(p, at)?),
             Shape::Component(c) => components.push(write_component(c, at)?),
             Shape::Raw(r) if r.family == Family::Glyphs => {
-                if r.value.as_dict().is_some_and(|d| d.get("nodes").is_some()) {
+                if crate::shape_places::in_paths(s) {
                     paths.push(r.value.clone());
                 } else {
                     components.push(r.value.clone());

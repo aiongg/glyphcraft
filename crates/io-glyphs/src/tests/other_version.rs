@@ -216,3 +216,138 @@ fn a_class_name_other_sources_use_is_the_number_it_stands_for() {
     assert!(out.contains("weightClass = Grade;"), "{out}");
     assert_eq!(lines, ["instance `Odd`: weight class `Grade`, which has no number in version 3 (written as the name)"]);
 }
+
+/// What names a shape of glyph `A` by its place, as the kind of the shape named: `P` a path, `C` a
+/// component, `-` none. In turn: a corner, a cap on a crossing, a guide of the layer, one of the
+/// master, a metric line, a stored selection's node and component, and a corner of the background.
+fn named_shapes(font: &Font) -> String {
+    use glyphcraft_model::guide_data;
+    let layer = &font.glyph("A").unwrap().layers[0];
+    let bg = layer.info.background.as_ref().unwrap();
+    let kind = |shapes: &[Shape], i: usize| match shapes.get(i) {
+        Some(Shape::Path(_)) => 'P',
+        Some(Shape::Component(_)) => 'C',
+        _ => '-',
+    };
+    let point = |h: &glyphcraft_model::Hint, shape: usize| {
+        let v = h.value.as_dict().unwrap().get("origin").unwrap().clone();
+        let text = glyphcraft_plist::openstep::write(&glyphcraft_plist::openstep::Document::new(v), Dialect::Glyphs3);
+        let numbers: Vec<usize> = text.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).collect();
+        numbers[shape]
+    };
+    let selection = |key: &str| {
+        let list = layer_data(font).get(glyphcraft_model::fc_keys::STORED_SELECTIONS).unwrap().as_array().unwrap().items[0].clone();
+        let first = list.as_dict().unwrap().get(key).unwrap().as_array().unwrap().items[0].clone();
+        let shape = first.as_array().map_or(first.clone(), |pair| pair.items[0].clone());
+        shape.as_num().unwrap().as_f64() as usize
+    };
+    let link = |g: &glyphcraft_model::Guide| guide_data::links(g)[0].shape;
+    let master = &font.masters[0];
+    let shapes = [
+        point(&layer.info.hints[0], 0),
+        point(&layer.info.hints[1], 0),
+        point(&layer.info.hints[1], 2),
+        link(&layer.info.guides[0]),
+        link(&master.guides[0]),
+        guide_data::line_links(master)[0].1.shape,
+        selection("nodes"),
+        selection("components"),
+    ];
+    let mut out: String = shapes.iter().map(|i| kind(&layer.shapes, *i)).collect();
+    out.push(kind(&bg.shapes, point(&bg.hints[0], 0)));
+    out
+}
+
+fn layer_data(font: &Font) -> &glyphcraft_model::UserData {
+    &font.glyph("A").unwrap().info.user_data
+}
+
+/// `font` with the names [`named_shapes`] reads: paths at place `path`, a component at `component`.
+fn name_shapes(font: &mut Font, path: usize, component: usize) {
+    use glyphcraft_model::guide_data::{self, Link, MetricLine};
+    use glyphcraft_model::{Background, Guide, Hint};
+    let hint = |text: String| Hint { family: Family::Glyphs, value: glyphcraft_plist::openstep::parse(&text).unwrap().root };
+    let corner = || hint(format!("{{name = _corner.a; origin = ({path},1); type = Corner;}}"));
+    let guide = |link: Link| {
+        let mut g = Guide { x: 10.0, ..Default::default() };
+        guide_data::set_links(&mut g, &[link]).unwrap();
+        g
+    };
+    let m = &mut Arc::make_mut(&mut font.masters)[0];
+    m.guides.push(guide(Link::global("A", path, 1)));
+    guide_data::set_line_links(m, &[(MetricLine { metric: 0, zone: false }, Link::global("A", path, 1))]).unwrap();
+    let mut g = font.glyph_mut("A").unwrap();
+    let stored = format!("({{components = ({component}); name = a; nodes = (({path},1));}})");
+    g.info.user_data.0.insert(glyphcraft_model::fc_keys::STORED_SELECTIONS, glyphcraft_plist::openstep::parse(&stored).unwrap().root);
+    let l = &mut g.layers[0];
+    let shapes = l.shapes.clone();
+    l.info.hints = vec![corner(), hint(format!("{{name = _cap.a; origin = ({path},0,{path},1); type = Cap;}}"))];
+    l.info.guides.push(guide(Link::local(path, 1)));
+    l.info.background = Some(Background { shapes, hints: vec![corner()], ..Default::default() });
+}
+
+#[test]
+fn what_names_a_shape_by_its_place_names_it_in_every_version() {
+    let raw =
+        || Shape::Raw(glyphcraft_model::RawShape { family: Family::Glyphs, value: glyphcraft_plist::openstep::parse("{odd = 1;}").unwrap().root });
+    let image = || Shape::Image(Box::new(glyphcraft_model::Image { path: Some("a.png".into()), ..Default::default() }));
+    // (from, to, what stands before the component and the path)
+    let cases: [(u32, u32, Option<Shape>); 9] = [
+        (3, 2, None),
+        (4, 2, None),
+        (2, 2, None),
+        (3, 4, None),
+        (2, 3, Some(raw())),
+        (3, 2, Some(raw())),
+        (4, 3, Some(raw())),
+        (4, 3, Some(image())),
+        (4, 2, Some(image())),
+    ];
+    for (from, to, first) in cases {
+        let what = format!("{from} to {to} after {first:?}");
+        let mut font = read(V3).unwrap();
+        let place = usize::from(first.is_some());
+        {
+            let mut g = font.glyph_mut("A").unwrap();
+            g.layers[0].shapes.reverse();
+            g.layers[0].shapes.splice(0..0, first);
+        }
+        name_shapes(&mut font, place + 1, place);
+        assert_eq!(named_shapes(&font), "PPPPPPPCP", "{what}");
+        font.source.glyphs_version = Some(to);
+        convert(&mut font, from);
+        if to < 4 {
+            crate::images_to_layer_images(&mut font);
+        }
+        assert_eq!(named_shapes(&font), "PPPPPPPCP", "{what}, converted");
+        let before = font.clone();
+        let out = write(&font).unwrap();
+        assert_eq!(font, before, "writing changes nothing");
+        assert_eq!(named_shapes(&read(&out).unwrap()), "PPPPPPPCP", "{what}: {out}");
+    }
+}
+
+#[test]
+fn what_names_a_shape_that_is_left_out_goes_with_it_and_is_named() {
+    let mut font = read(V3).unwrap();
+    let raw = Shape::Raw(glyphcraft_model::RawShape { family: Family::Glyphs, value: glyphcraft_plist::openstep::parse("{odd = 1;}").unwrap().root });
+    font.glyph_mut("A").unwrap().layers[0].shapes.push(raw);
+    name_shapes(&mut font, 2, 2);
+    font.source.glyphs_version = Some(2);
+    let lines = convert(&mut font, 3);
+    let expected = [
+        "shapes kept as the version 3 file wrote them, which version 2 cannot read (2)",
+        "corners, caps, segments and brushes on shapes that are left out (3)",
+        "guide links and stored selections of shapes that are left out (5)",
+    ];
+    assert_eq!(lines, expected);
+    let layer = &font.glyph("A").unwrap().layers[0];
+    assert!(layer.info.hints.is_empty() && layer.info.background.as_ref().unwrap().hints.is_empty());
+    // A place that never named a shape stays.
+    let mut font = read(V3).unwrap();
+    font.glyph_mut("A").unwrap().layers[0].shapes.reverse();
+    name_shapes(&mut font, 7, 7);
+    font.source.glyphs_version = Some(2);
+    assert!(convert(&mut font, 3).is_empty());
+    assert!(write(&font).unwrap().contains("origin = \"{7, 1}\";"));
+}

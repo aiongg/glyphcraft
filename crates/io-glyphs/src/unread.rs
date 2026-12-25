@@ -737,6 +737,8 @@ impl NotRead<'_> {
             ("masters", _) => number && (crate::v2::MASTER_SLOTS.contains(&key) || crate::v2::metric_keys().any(|k| k == key)),
             ("instances", "active" | "exports") => crate::is_one(value) || crate::is_zero(value),
             ("instances", _) => number && crate::v2::INSTANCE_SLOTS.contains(&key),
+            // What this app keeps on a guide, which it reads in every version.
+            ("guides", "userData") => value.as_dict().is_some_and(|d| d.entries.iter().all(|(k, _)| k.as_str().starts_with("com.glyphcraft."))),
             ("params" | "properties" | "localized", "name" | "value" | "key" | "language") => text,
             _ => false,
         }

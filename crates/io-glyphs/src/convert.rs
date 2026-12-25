@@ -20,6 +20,7 @@
 use std::sync::Arc;
 
 use crate::shape::MASK_MODE;
+use crate::shape_places;
 use glyphcraft_model::{Anchor, Extra, Family, Font, Glyph, Hint, Image, Layer, Shape, ShapeAttrs, StyleClass};
 use glyphcraft_plist::{Array, Dict, Number, Str, Value};
 
@@ -73,24 +74,24 @@ pub fn convert(font: &mut Font, from: u32) -> Vec<String> {
         out.extend(crate::lenient::convert_unset(font, to));
     }
     let rule = Rule { hints: (from == 2) != (to == 2), raw: from == 2 || to == 2 || from > to, to };
-    let (mut hints, mut shapes) = (0usize, 0usize);
+    let mut hints = 0usize;
     for i in 0..font.glyphs.len() {
         if !font.glyphs.as_arcs().get(i).is_some_and(|g| g.layers.iter().any(|l| rule.touches(l))) {
             continue;
         }
         let Some(mut g) = font.glyphs.get_mut_at(i) else { continue };
         for l in g.layers.iter_mut() {
-            let (h, s) = rule.apply(l);
-            hints += h;
-            shapes += s;
+            hints += rule.hints_of(l);
         }
     }
+    let gone = if rule.raw { shape_places::arrange(font, |shapes| shape_places::without(shapes, is_raw)) } else { shape_places::Gone::default() };
     if hints > 0 {
         out.push(format!("hints that version {to} has no form for, kept from the version {from} file ({hints})"));
     }
-    if shapes > 0 {
-        out.push(format!("shapes kept as the version {from} file wrote them, which version {to} cannot read ({shapes})"));
+    if gone.shapes > 0 {
+        out.push(format!("shapes kept as the version {from} file wrote them, which version {to} cannot read ({})", gone.shapes));
     }
+    out.extend(gone.lines());
     out
 }
 
@@ -300,16 +301,20 @@ pub fn images_to_layer_images(font: &mut Font) -> Vec<String> {
         }
         let Some(mut g) = font.glyphs.get_mut_at(i) else { continue };
         for l in g.layers.iter_mut() {
-            let (m, d) = take_image_shapes(&mut l.shapes, &mut l.info.image);
+            let (m, d) = image_of_shapes(&l.shapes, &mut l.info.image);
             moved += m;
             dropped += d;
             if let Some(b) = l.info.background.as_mut() {
-                let (m, d) = take_image_shapes(&mut b.shapes, &mut b.image);
+                let (m, d) = image_of_shapes(&b.shapes, &mut b.image);
                 moved += m;
                 dropped += d;
             }
         }
     }
+    if moved + dropped == 0 {
+        return Vec::new();
+    }
+    let gone = shape_places::arrange(font, |shapes| shape_places::without(shapes, |s| matches!(s, Shape::Image(_))));
     let mut out = Vec::new();
     if moved > 0 {
         out.push(format!("images among the shapes, written as the layer image, which reads back as a layer image and not as a shape ({moved})"));
@@ -317,6 +322,7 @@ pub fn images_to_layer_images(font: &mut Font) -> Vec<String> {
     if dropped > 0 {
         out.push(format!("images among the shapes beyond the one the layer image holds, left out ({dropped})"));
     }
+    out.extend(gone.lines());
     out
 }
 
@@ -325,23 +331,19 @@ fn has_image_shape(l: &Layer) -> bool {
     l.shapes.iter().chain(bg.into_iter().flat_map(|b| b.shapes.iter())).any(|s| matches!(s, Shape::Image(_)))
 }
 
-/// Takes the image shapes out of `shapes`: the first goes into `slot` when it is empty; how many
-/// went there and how many were left out.
-fn take_image_shapes(shapes: &mut Vec<Shape>, slot: &mut Option<Image>) -> (usize, usize) {
-    let (mut moved, mut dropped) = (0, 0);
-    let mut kept = Vec::with_capacity(shapes.len());
-    for s in std::mem::take(shapes) {
-        match s {
-            Shape::Image(i) if slot.is_none() => {
-                *slot = Some(*i);
-                moved += 1;
-            }
-            Shape::Image(_) => dropped += 1,
-            other => kept.push(other),
-        }
-    }
-    *shapes = kept;
-    (moved, dropped)
+/// Puts the first image shape into `slot` when that is empty; how many go there and how many are
+/// left out.
+fn image_of_shapes(shapes: &[Shape], slot: &mut Option<Image>) -> (usize, usize) {
+    let mut images = shapes.iter().filter_map(|s| if let Shape::Image(i) = s { Some(i) } else { None });
+    let moved = if slot.is_none()
+        && let Some(first) = images.next()
+    {
+        *slot = Some((**first).clone());
+        1
+    } else {
+        0
+    };
+    (moved, images.count())
 }
 
 struct Rule {
@@ -355,31 +357,14 @@ struct Rule {
 impl Rule {
     fn touches(&self, l: &Layer) -> bool {
         let bg = l.info.background.as_ref();
-        let hints = l.info.hints.iter().chain(bg.into_iter().flat_map(|b| b.hints.iter()));
-        let shapes = l.shapes.iter().chain(bg.into_iter().flat_map(|b| b.shapes.iter()));
-        (self.hints && hints.into_iter().any(|h| h.family == Family::Glyphs)) || (self.raw && shapes.into_iter().any(is_raw))
+        let mut hints = l.info.hints.iter().chain(bg.into_iter().flat_map(|b| b.hints.iter()));
+        self.hints && hints.any(|h| h.family == Family::Glyphs)
     }
 
-    /// Converts the layer's hints and drops its raw shapes; how many of each it left out.
-    fn apply(&self, l: &mut Layer) -> (usize, usize) {
-        let (mut hints, mut shapes) = (0, 0);
-        if self.hints {
-            hints += self.hints_in(&mut l.info.hints);
-            if let Some(b) = l.info.background.as_mut() {
-                hints += self.hints_in(&mut b.hints);
-            }
-        }
-        if self.raw {
-            let before = l.shapes.len();
-            l.shapes.retain(|s| !is_raw(s));
-            shapes += before - l.shapes.len();
-            if let Some(b) = l.info.background.as_mut() {
-                let before = b.shapes.len();
-                b.shapes.retain(|s| !is_raw(s));
-                shapes += before - b.shapes.len();
-            }
-        }
-        (hints, shapes)
+    /// Converts the hints of the layer and its background; how many have no form and were left out.
+    fn hints_of(&self, l: &mut Layer) -> usize {
+        let hints = self.hints_in(&mut l.info.hints);
+        hints.saturating_add(l.info.background.as_mut().map_or(0, |b| self.hints_in(&mut b.hints)))
     }
 
     /// A hint in the version's form. Its `settings`, a dictionary in every version, stay as they are.
