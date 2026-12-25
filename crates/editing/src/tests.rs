@@ -461,6 +461,14 @@ fn a_change_that_ends_where_it_began_keeps_the_selection() {
         ("cancelled without its anchor", anchor(), vec![remove()], false, anchor(), None),
         ("another node, committed", node(), vec![delete(), nothing(), other()], true, points(&[(0, 2)]), None),
         ("another node, cancelled", node(), vec![nothing(), other()], false, points(&[(0, 2)]), None),
+        (
+            "another node, which a preview takes away",
+            node(),
+            vec![other(), Preview("edit.delete", json!({"glyph": "A", "points": [[0, 2]]}))],
+            false,
+            points(&[(0, 2)]),
+            None,
+        ),
         ("a focus", node(), vec![nothing(), Focus(vec![0])], true, node(), Some(vec![0])),
         ("another glyph and back", node(), vec![nothing(), Show("B"), Show("A")], true, Selection::new(), None),
     ];

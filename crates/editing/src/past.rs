@@ -171,9 +171,10 @@ pub struct Past {
     now: Option<Seen>,
     /// [`Past::now`] as it was when the running interaction began.
     began: Option<Seen>,
-    /// Something else was selected while it runs, or another target was shown: its end leaves what is selected then.
-    chosen: bool,
-    /// [`Past::began`] of an interaction that ended without a step, until the next [`Past::follow`].
+    /// What is selected again if it ends without a step: [`Past::began`], or what was selected since by a person or in
+    /// another target.
+    held: Option<Seen>,
+    /// [`Past::held`] of an interaction that ended without a step, until the next [`Past::follow`].
     ended: Option<Seen>,
     back: Option<Back>,
     /// The newest step, while what is selected after it is not known yet.
@@ -184,8 +185,8 @@ impl Past {
     /// Brings `live`, which is of `target`, in line with the font as it is now. Call it before a command
     /// or an interaction and after it. `target` is what is edited now, or `None` for nothing; `tab` is the tab that shows.
     ///
-    /// - An interaction ended without a step: they are what they were when it began, unless something else was selected
-    ///   or another target shown while it ran. What its previews took away or returned is not a choice.
+    /// - An interaction ended without a step: they are what they were when it began, or what was selected last while it
+    ///   ran. What its previews took away or returned is not a choice.
     /// - The glyph and its global guides are as before: they stay.
     /// - Undo or redo changed them: they are what they were then, when that is known.
     /// - A command changed them and said what is selected ([`Past::expect_next`]): the selection is that.
@@ -208,11 +209,11 @@ impl Past {
         let given = was.as_ref().is_some_and(|was| was.next.as_ref() == Some(&*selection));
         let back = back.filter(|back| back.document == seen.document && back.selected.target == seen.target);
         let kept = was.as_ref().is_some_and(|was| given || (untouched && was.focus == *focus && was.image == *image));
-        self.chosen |= self.began.is_some() && !kept;
+        let chosen = self.began.is_some() && !kept;
         // The last preview may have looked as at the start, and what an earlier one took away is not selected any more. A
         // tab that was parked when the interaction began may have been seen in an older drawing.
-        let ended = ended.filter(|began| kept && began.document == seen.document && began.target == seen.target);
-        let ended = ended.map(|began| (began.brought_to(&seen), began.image));
+        let ended = ended.filter(|held| kept && held.document == seen.document && held.target == seen.target);
+        let ended = ended.map(|held| (held.brought_to(&seen), held.image));
         match (was, back) {
             (Some(was), _) if given && was.is_drawn_as(&seen) => {
                 // Still waiting for the command: what was selected until now is kept.
@@ -267,6 +268,9 @@ impl Past {
             record.after = Some(seen.selected());
             self.limit();
         }
+        if chosen {
+            self.held = Some(seen.clone());
+        }
         self.now = Some(seen);
         changed
     }
@@ -277,11 +281,11 @@ impl Past {
         if session.interaction().is_some() {
             if self.began.is_none() {
                 self.began.clone_from(&self.now);
-                self.chosen = false;
+                self.held.clone_from(&self.now);
             }
             return;
         }
-        let began = self.began.take();
+        let (began, held) = (self.began.take(), self.held.take());
         let start = began.as_ref().or(self.now.as_ref()).map(|seen| (seen.document, seen.read, seen.selected()));
         let active = session.active().map(|doc| doc.id);
         let (after, mut last) = (self.read, self.read);
@@ -307,8 +311,8 @@ impl Past {
             }
             self.records.retain(|&step, record| session.documents().iter().any(|doc| doc.id == record.document && doc.history.has_step(step)));
             self.limit();
-        } else if self.back.is_none() && !self.chosen && began.is_some() {
-            self.ended = began;
+        } else if self.back.is_none() && held.is_some() {
+            self.ended = held;
         }
     }
 
@@ -394,11 +398,29 @@ impl Past {
         self.now = None;
     }
 
-    /// Another tab is about to show than `tab`, in which the steps up to now were made.
-    pub fn park(&mut self, session: &Session, tab: Option<u64>) -> Parked {
+    /// Another tab is about to show than `tab`, in which the steps up to now were made. `live` is what `tab` has selected;
+    /// while an interaction runs it becomes what was selected before the previews.
+    pub fn park(&mut self, session: &Session, tab: Option<u64>, live: Live<'_>) -> Parked {
         self.read_steps(session, tab);
+        let held = self.held.take().or(self.ended.take());
         (self.began, self.ended, self.back, self.open) = (None, None, None, None);
-        Parked(self.now.take())
+        let now = self.now.take();
+        let held = held.filter(|held| {
+            let same = |now: &Seen| now.document == held.document && now.target == held.target;
+            now.as_ref().is_some_and(|now| same(now) && now.next.is_none() && now.selection == *live.selection && now.focus == *live.focus)
+        });
+        let Some(held) = held else { return Parked(now) };
+        live.selection.clone_from(&held.selection);
+        live.focus.clone_from(&held.focus);
+        *live.image = held.image;
+        Parked(Some(held))
+    }
+
+    /// The placed image can't be selected any more: nobody selected something else.
+    pub fn image_gone(&mut self) {
+        if let Some(now) = &mut self.now {
+            now.image = false;
+        }
     }
 
     /// The tab that `parked` was taken from shows again.
