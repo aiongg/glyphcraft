@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use craft::host::{Host, ManualJobs};
 use craft::ui::testing::Frames;
+use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
 use super::texts::RECORD;
@@ -103,10 +104,9 @@ fn a_form_in_the_line_gives_its_place_to_the_letter() {
     assert_eq!(line(&t), before);
 }
 
-/// Edit over "hno" in an app that builds fonts beside the window, as on the desktop.
-fn beside_the_window() -> (TestApp, Arc<ManualJobs>) {
-    let mut s = font();
-    s.execute("font.record.note", &json!({"name": RECORD, "value": {"texts": [{"text": "hno", "size": 60.0}]}})).unwrap();
+/// Edit over `text`, at its letter h, in an app that builds fonts beside the window, as on the desktop.
+fn beside_the_window(text: &str, mut s: Session) -> (TestApp, Arc<ManualJobs>) {
+    s.execute("font.record.note", &json!({"name": RECORD, "value": {"texts": [{"text": text, "size": 60.0}]}})).unwrap();
     let jobs = Arc::new(ManualJobs::new());
     let i18n = crate::app::tongue::only(Vec::new());
     let host = Host::builder(APP).jobs(Arc::<ManualJobs>::clone(&jobs)).i18n(Arc::new(i18n)).lang(craft::i18n::Lang::EN).build();
@@ -130,7 +130,7 @@ fn built(t: &mut TestApp, jobs: &ManualJobs) {
 /// The font with the new glyph comes some passes after the command.
 #[test]
 fn the_form_waits_for_the_font_that_has_it() {
-    let (mut t, jobs) = beside_the_window();
+    let (mut t, jobs) = beside_the_window("hno", font());
     make(&mut t);
     assert_eq!(line(&t).1, ["ss01"], "it is not given up while the font is built");
     built(&mut t, &jobs);
@@ -140,22 +140,35 @@ fn the_form_waits_for_the_font_that_has_it() {
     assert_eq!((held(&t).as_str(), line(&t).1.len()), ("h", 0));
 }
 
-/// The rule of the set stands before calt, which makes the h of an n: the set never meets an h there. The line stays as it was,
-/// and Edit goes to the form.
-#[test]
-fn where_the_letter_does_not_become_the_form_edit_goes_to_it() {
+/// A font whose set 1 never meets an h in "non": its rule stands before calt, which makes the h of an n.
+fn hidden() -> Session {
     let mut s = font();
     for (tag, code) in [("ss01", "sub o by H;"), ("calt", "sub n by h;")] {
         s.execute("font.features.addFeature", &json!({"tag": tag, "code": code})).unwrap();
     }
-    s.execute("font.record.note", &json!({"name": RECORD, "value": {"texts": [{"text": "non", "size": 60.0}]}})).unwrap();
-    let mut t = TestApp::with(s);
-    t.ok("engine.execute", json!({"command": "window.newWindow", "params": {"on": true}}));
-    t.frames(2);
-    go(&mut t, json!({"place": "edit", "glyph": "h", "fit": false}));
-    t.frames(4);
-    assert_eq!(held(&t), "h");
-    make(&mut t);
-    assert_eq!(held(&t), "h.ss01", "{}", t.app.status);
-    assert!(line(&t).1.is_empty(), "the set stays off");
+    s
+}
+
+/// The line stays as it was, and Edit goes to the form, once the font that has it is there. Whatever one does until then
+/// changes nothing about that.
+#[test]
+fn where_the_letter_does_not_become_the_form_edit_goes_to_it() {
+    let kern = |t: &mut TestApp| {
+        t.ok("engine.execute", json!({"command": "kerning.setPair", "params": {"left": "n", "right": "o", "value": -30}}));
+    };
+    let twice = |t: &mut TestApp| {
+        chord(t, "z");
+        key(t, "z", json!({"cmd": true, "shift": true}));
+    };
+    let meanwhile: [(&str, &dyn Fn(&mut TestApp)); 3] = [("nothing", &|_| {}), ("another step", &kern), ("undo and redo", &twice)];
+    for (what, act) in meanwhile {
+        let (mut t, jobs) = beside_the_window("non", hidden());
+        assert_eq!(held(&t), "h", "{what}");
+        make(&mut t);
+        assert_eq!(line(&t).1, ["ss01"], "{what}: it waits for the font");
+        act(&mut t);
+        built(&mut t, &jobs);
+        assert_eq!(held(&t), "h.ss01", "{what}: {}", t.app.status);
+        assert!(line(&t).1.is_empty(), "{what}: the set stays off");
+    }
 }

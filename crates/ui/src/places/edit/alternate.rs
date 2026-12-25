@@ -113,23 +113,27 @@ impl Edit {
     /// beside the window. Where another rule has the letter first, the line is put back as it was, and Edit goes to the form.
     pub(super) fn settle_alternate(&mut self, cx: &mut PlaceCx<'_>) {
         let Some(doubt) = self.ligatures.doubt.take() else { return };
-        // The step was undone, or one went on to something else.
-        if cx.view.doc.id != doubt.font || font_step(cx) != doubt.step || self.canvas.held_spot() != Some(doubt.spot) {
+        if cx.view.doc.id != doubt.font {
             return;
         }
-        if !self.canvas.whole {
+        // While the step is undone, redo may bring the form back. A change that still runs belongs to no step yet.
+        let runs = cx.changing() || cx.old_window().change_open;
+        if runs || font_step(cx) < doubt.step || !self.canvas.whole {
             self.ligatures.doubt = Some(doubt);
             return;
         }
-        if self.canvas.held().is_some_and(|(_, letter)| letter.name == doubt.made) {
+        // One went on to another letter.
+        if self.canvas.held_spot() != Some(doubt.spot) || self.canvas.held().is_some_and(|(_, letter)| letter.name == doubt.made) {
             return;
         }
-        let Some(mut done) = self.ligatures.made.pop_if(|made| made.font == doubt.font && made.step == doubt.step && !made.undone) else { return };
+        let of_doubt = |made: &Made| made.font == doubt.font && made.step == doubt.step && !made.undone;
+        let Some(at) = self.ligatures.made.iter().rposition(of_doubt) else { return };
         // Somebody switched a feature meanwhile, or wrote in the line.
-        if self.canvas.features_of((done.span.text, done.span.row)) != done.features.as_slice() {
-            self.ligatures.made.push(done);
+        let as_made = |done: &Made| self.canvas.features_of((done.span.text, done.span.row)) == done.features.as_slice();
+        if !self.ligatures.made.get(at).is_some_and(as_made) {
             return;
         }
+        let mut done = self.ligatures.made.remove(at);
         done.undone = true;
         if self.turn_ligature(&done, cx) {
             self.lead(Wish::Bring { name: doubt.made, at: None }, cx);
