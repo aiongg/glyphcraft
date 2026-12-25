@@ -1543,6 +1543,36 @@ guesses = [
 ]
 
 [[command]]
+id = "cornerComponent.fromSelection"
+label = "Make Corner Shape"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: master id, points: [[shape, node]], name?: string} → {name, created, glyph, layer, corners, linked, notLinked: [{nodes, reason}], layers, skipped: [{layer, why, reason}], selection}"
+area = "components"
+milestone = "M6"
+summary = "Makes a corner glyph of what is drawn at a corner: the drawing moves into the glyph, the outline gets its plain corner, and the glyph hangs there, in every master, with the look unchanged. Equal and mirrored drawings of the glyph get it in the same step, and a corner glyph that draws the same already is used. Our own command."
+ref = "Reusing Shapes › Corner Components › Creating Corner Glyphs"
+status = "inferred"
+own = true
+notes = "ENG.2: `crates/engine/src/cmd/make_shape.rs`, `drawn_shape.rs`. Every layer is fitted before and after, and more than 1 unit of difference refuses the command. The shape is stored as for a left foot, since the fitting cannot mirror one drawn for the right foot. Where the drawing ends before the corner, at the tip of a serif, the shape gets one more node on the level edge, at most 10 units ahead. An intermediate layer takes the shape of its master and refuses the command where it is drawn otherwise."
+
+[[command]]
+id = "capComponent.fromSelection"
+label = "Make Stroke End"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: master id, points: [[shape, node]], name?: string} → {name, created, glyph, layer, caps, linked, notLinked: [{nodes, reason}], layers, skipped: [{layer, why, reason}], selection}"
+area = "components"
+milestone = "M6"
+summary = "Makes a cap glyph of what is drawn at the end of a stroke, a whole foot or a round end: the drawing moves into the glyph, the stroke gets a flat end, and the glyph hangs there with Fit on, in every master, with the look unchanged. Equal ends of the glyph, also turned half round, get it in the same step, and a cap glyph that draws the same already is used. Our own command."
+ref = "Reusing Shapes › Cap Components › Creating Cap Glyphs"
+status = "inferred"
+own = true
+notes = "ENG.2: `crates/engine/src/cmd/make_shape.rs`, `drawn_shape.rs`, with the comparison of `cornerComponent.fromSelection`. Known gap, not the wanted behaviour: a mirrored end is not linked and not listed, because the fitting (`crates/model/src/attach.rs`) cannot mirror a cap."
+
+[[command]]
 id = "cornerComponent.decompose"
 label = "Decompose Corner"
 menu = []

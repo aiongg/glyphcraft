@@ -911,6 +911,8 @@ font.detectComposites
 path.detectComponent
 glyph.shapePlaces
 glyph.addShape
+cornerComponent.fromSelection
+capComponent.fromSelection
 anchor.setExpressions
 anchor.removeExpressions
 glyph.setAutoLayerRecipe

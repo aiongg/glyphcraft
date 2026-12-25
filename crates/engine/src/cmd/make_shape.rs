@@ -1,0 +1,672 @@
+//! Making a shared shape of what is drawn: `cornerComponent.fromSelection` and `capComponent.fromSelection`. The nodes of a
+//! drawing become a corner or cap glyph, the outline gets its plain corner or flat end back, and the shape hangs there.
+//!
+//! - **The glyph looks the same afterwards**, and the command proves it: each layer is fitted as it was and as it would be, and
+//!   where the two are more than [`CLOSE`] apart anywhere the command refuses and nothing changes.
+//! - The layers that take part are those of [`taking_part`]: every master and intermediate layer built like the edited one. The
+//!   shape is drawn anew in each master. An intermediate layer takes the shape of its master, as the fitting reads it.
+//! - Corners and ends of the glyph with the same drawing, moved, mirrored or turned half round, get the shape in the same step.
+//!   One that would look different is left as it is and listed. A cap is not mirrored: the fitting would put its second node on
+//!   the wrong side.
+//! - Without a name, a shape of the font that draws the same is used, the nearest one of several, and no glyph is made.
+//! - [`super::drawn_shape`] has the geometry.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use glyphcraft_geom::{Piece, Point};
+use glyphcraft_hinting::{RemapMode, RemapReport, Renumbered, remap_layer};
+use glyphcraft_interp::labels::layer_title;
+use glyphcraft_model::attach::{self, CAP_PREFIX, CapHint};
+use glyphcraft_model::corner::{CornerAlignment, CornerHint};
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Font, Glyph, Layer, LayerSide, MAX_GLYPHS, MAX_LAYER_HINTS, MAX_NAME_LEN, Path, Shape, insertion_index};
+use glyphcraft_pathops::Contour;
+use glyphcraft_pathops::matcher::{MAX_PATTERN_NODES, MatchOptions, match_outline_where};
+use serde_json::{Value, json};
+
+use super::corner::{CORNER_PREFIX, file_index, level_edge_leaves};
+use super::detect::contour;
+use super::drawn_shape::{Drawn, Kind, Run, ahead, distance, without};
+use super::shape_places::{FIT_WORK, alignment, drawn_for_right, mirrored, taking_part};
+use super::*;
+use crate::params::{Params, TargetKind, Targets};
+
+/// Work units one call may spend, in the measure of [`super::shape_places::MAX_PLACES_WORK`].
+const MAX_MAKE_WORK: usize = 1_000_000_000;
+/// How far the outline may lie from the drawing afterwards, in font units: the fitting rounds the nodes it puts in.
+pub(super) const CLOSE: f64 = 1.0;
+/// Most equal drawings of a glyph that are linked in one step.
+const MAX_EQUAL: usize = 256;
+/// An equal corner whose level edge has less room than this for the end of the shape is left as it is.
+const LEAST_ROOM: f64 = 4.0;
+const NO_NUMBER: &str = "a coordinate is not a number";
+
+pub fn specs() -> Vec<CommandSpec> {
+    vec![
+        cmd!(
+            "cornerComponent.fromSelection",
+            "Make Corner Shape",
+            [],
+            None,
+            "{glyph: name, layer?: id (a master layer), points: [[shape, node]], name?: string (starts with _corner.)} make a corner glyph of what is drawn at a corner, such as half a serif. `points` are the nodes of the drawing, from the one where it leaves the outline to the one where it comes back; the outline beside them has to be straight and to meet in a corner. The drawing moves into the corner glyph, the outline gets its plain corner, and the corner glyph hangs there. It is drawn as for the left foot of a stem and mirrored where it was drawn for a right one. This happens in every master and intermediate layer that is built like the layer, as one undo step, and the glyph looks the same: where any layer would come out more than 1 unit different, the command is refused with that layer and nothing changes. Corners of the glyph with the same drawing, mirrored ones too, get the corner glyph as well (`linked` counts them); `notLinked` lists those that would look different. Without `name` a corner glyph that draws the same already is used (`created` false); else the new one is _corner. and the glyph's name, with .001, .002… while that is taken. With `name` a new one is always made; a name that is taken is an error. Hints on the outline stay on their nodes; those on nodes of the drawing go → {name, created: bool, glyph, layer, corners: [hint indices, the selected place first], linked: count, notLinked: [{nodes: [[shape, first], [shape, last]], reason}], layers: [ids changed], skipped: [{layer, why, reason}], selection: {glyph, layer, corners}}",
+            has_doc,
+            corner_from_selection
+        )
+        .targets(&[TargetKind::Layer, TargetKind::Points]),
+        cmd!(
+            "capComponent.fromSelection",
+            "Make Stroke End",
+            [],
+            None,
+            "{glyph: name, layer?: id (a master layer), points: [[shape, node]], name?: string (starts with _cap.)} make a cap glyph of what is drawn at the end of a stroke, such as a whole foot or a round end. `points` are the nodes of the drawing, from the one where it leaves the one side of the stroke to the one where it comes back to the other; the two sides have to run alike. The drawing moves into the cap glyph, the stroke gets a flat end with one node on each side, and the cap glyph hangs there with Fit on. This happens in every master and intermediate layer that is built like the layer, as one undo step, and the glyph looks the same: where any layer would come out more than 1 unit different, the command is refused with that layer and nothing changes. Ends of the glyph with the same drawing, also turned half round, get the cap glyph as well (`linked` counts them); a mirrored one does not, since a cap cannot be mirrored. `notLinked` lists those that would look different. Without `name` a cap glyph that draws the same already is used (`created` false); else the new one is _cap. and the glyph's name, with .001, .002… while that is taken. With `name` a new one is always made; a name that is taken is an error. Hints on the outline stay on their nodes; those on nodes of the drawing go → {name, created: bool, glyph, layer, caps: [hint indices, the selected place first], linked: count, notLinked: [{nodes: [[shape, first], [shape, last]], reason}], layers: [ids changed], skipped: [{layer, why, reason}], selection: {glyph, layer, caps}}",
+            has_doc,
+            cap_from_selection
+        )
+        .targets(&[TargetKind::Layer, TargetKind::Points]),
+    ]
+}
+
+/// Why a shape is not hung.
+#[derive(Debug)]
+enum Stop {
+    /// It does not work out on a layer, by its title.
+    Unfit { layer: String, why: String },
+    /// The work is spent.
+    Spent,
+}
+
+type Tried<T> = std::result::Result<T, Stop>;
+
+/// One layer that takes part.
+struct Part<'f> {
+    layer: &'f Layer,
+    title: String,
+    /// Its paths that hold a drawing, by their shape index.
+    drawn: BTreeMap<usize, Drawn<'f>>,
+    /// The plain nodes of each run of [`Making::runs`].
+    hosts: Vec<Vec<Point>>,
+    /// The layer as it is drawn now, corners and attachments fitted in.
+    before: Vec<Shape>,
+}
+
+impl Part<'_> {
+    fn unfit(&self, why: impl Into<String>) -> Stop {
+        Stop::Unfit { layer: self.title.clone(), why: why.into() }
+    }
+
+    /// The plain nodes of run `k`, on whole units if `whole`.
+    fn hosts(&self, k: usize, whole: bool) -> Option<Vec<Point>> {
+        // Rounded as the fitting rounds.
+        let round = |v: f64| (v + 0.5).floor();
+        Some(self.hosts.get(k)?.iter().map(|p| if whole { Point::new(round(p.x), round(p.y)) } else { *p }).collect())
+    }
+
+    /// The ways to place the plain nodes of `runs`, `first` tried first: on whole units, or where the lines meet exactly. A
+    /// corner between slanted lines comes out closer the one way or the other.
+    fn ways(&self, runs: &[usize], first: bool) -> Vec<bool> {
+        let whole = |k: &usize| self.hosts.get(*k).is_some_and(|h| h.iter().all(|p| p.x.fract() == 0.0 && p.y.fract() == 0.0));
+        if runs.iter().all(whole) { vec![true] } else { vec![first, !first] }
+    }
+}
+
+/// A layer with the shape on it.
+struct Hung {
+    layer: Layer,
+    /// The position of the first new hint.
+    first: usize,
+    report: RemapReport,
+    /// How far it is from the layer as it was.
+    off: f64,
+}
+
+struct Making<'f> {
+    font: &'f Font,
+    glyph: &'f Glyph,
+    kind: Kind,
+    /// The layer the selection is on comes first.
+    parts: Vec<Part<'f>>,
+    /// The selected drawing, then those equal to it.
+    runs: Vec<Run>,
+    not_linked: Vec<(Run, String)>,
+    work: usize,
+}
+
+/// A new shape in a copy of the font.
+struct Made {
+    font: Font,
+    /// How the plain nodes of the selected drawing are placed on each layer ([`Part::ways`]).
+    whole: Vec<bool>,
+}
+
+impl<'f> Making<'f> {
+    fn of(font: &'f Font, glyph: &'f Glyph, kind: Kind, layers: &[&'f Layer], run: Run) -> Tried<Making<'f>> {
+        let mut out = Making { font, glyph, kind, parts: Vec::new(), runs: vec![run], not_linked: Vec::new(), work: MAX_MAKE_WORK };
+        for layer in layers {
+            let part = Part { layer, title: layer_title(font, layer), drawn: BTreeMap::new(), hosts: Vec::new(), before: Vec::new() };
+            out.pay(attach::fitting_cost(font, layer).saturating_mul(FIT_WORK))?;
+            let before = match attach::fit_layer(font, layer) {
+                Ok(Some(fit)) => fit.shapes,
+                Ok(None) => layer.shapes.clone(),
+                Err(e) => return Err(part.unfit(e.to_string())),
+            };
+            out.parts.push(Part { before, ..part });
+        }
+        for at in 0..out.parts.len() {
+            if let Err(why) = out.seat(at, &run) {
+                return Err(out.parts.get(at).map_or(Stop::Spent, |part| part.unfit(why)));
+            }
+        }
+        if kind == Kind::Corner {
+            out.runs = vec![Run { leaves: out.leaves(&run), ..run }];
+            out.take_divider();
+        }
+        out.find_equal()?;
+        Ok(out)
+    }
+
+    fn pay(&mut self, units: usize) -> Tried<()> {
+        match self.work.checked_sub(units).filter(|left| *left > 0) {
+            Some(left) => {
+                self.work = left;
+                Ok(())
+            }
+            None => {
+                self.work = 0;
+                Err(Stop::Spent)
+            }
+        }
+    }
+
+    /// Finds the plain nodes of `run` on layer `at`, which come after those of the runs before it.
+    fn seat(&mut self, at: usize, run: &Run) -> std::result::Result<(), String> {
+        let kind = self.kind;
+        let part = self.parts.get_mut(at).ok_or(NO_NUMBER)?;
+        let Some(Shape::Path(path)) = part.layer.shapes.get(run.shape) else { return Err("the drawing is on no path there".into()) };
+        if path.info.locked {
+            return Err("the path is locked".into());
+        }
+        if run.nodes(path.nodes.len()).filter_map(|n| path.nodes.get(n)).any(|n| n.locked) {
+            return Err("a node of the drawing is locked".into());
+        }
+        let drawn = part.drawn.entry(run.shape).or_insert_with(|| Drawn::of(path));
+        part.hosts.push(drawn.plain(run, kind)?);
+        Ok(())
+    }
+
+    /// Takes the node that divides the level edge close to the corner into the selected run, where every layer has a corner then.
+    fn take_divider(&mut self) {
+        let longer = self
+            .parts
+            .first()
+            .zip(self.runs.first())
+            .and_then(|(part, run)| part.drawn.get(&run.shape)?.with_divider(run, *part.hosts.first()?.first()?));
+        let Some(longer) = longer else { return };
+        let count = self.parts.len();
+        if (0..count).all(|at| self.seat(at, &longer).is_ok()) {
+            self.parts.iter_mut().for_each(|p| drop(p.hosts.remove(0)));
+            self.runs = vec![longer];
+        } else {
+            self.parts.iter_mut().for_each(|p| p.hosts.truncate(1));
+        }
+    }
+
+    /// Whether the level edge of the plain corner that takes the place of `run` begins there.
+    fn leaves(&self, run: &Run) -> bool {
+        let found = self.parts.first().and_then(|part| {
+            let (layer, first) = without(part.layer, &[*run], &[part.hosts(0, false)?])?;
+            let Some(Shape::Path(path)) = layer.shapes.get(run.shape) else { return None };
+            level_edge_leaves(&path.segments(), *first.first()?)
+        });
+        found.unwrap_or(true)
+    }
+
+    /// Adds the runs of the edited layer that are drawn like the selected one and have a plain corner or end on every layer.
+    fn find_equal(&mut self) -> Tried<()> {
+        let (Some(part), Some(&own)) = (self.parts.first(), self.runs.first()) else { return Ok(()) };
+        let mut paths = Vec::new();
+        let mut target: Vec<Contour> = Vec::new();
+        for (i, shape) in part.layer.shapes.iter().enumerate() {
+            if let Shape::Path(path) = shape {
+                paths.push(i);
+                target.push(contour(path));
+            }
+        }
+        let lengths: Vec<usize> = target.iter().map(|c| c.nodes.len()).collect();
+        let Some(Shape::Path(path)) = part.layer.shapes.get(own.shape) else { return Ok(()) };
+        if own.count > MAX_PATTERN_NODES {
+            return Ok(());
+        }
+        let nodes = own.nodes(path.nodes.len()).filter_map(|n| path.nodes.get(n).cloned()).collect();
+        let pattern = [contour(&Path::new(false, nodes))];
+        let options = MatchOptions { tolerance: CLOSE, flips: true, max_matches: MAX_EQUAL, ..MatchOptions::default() };
+        let kind = self.kind;
+        let run_of = |m: &glyphcraft_pathops::matcher::Match| {
+            let run = m.runs.first()?;
+            let mirrored = m.transform.determinant() < 0.0;
+            let len = *lengths.get(run.contour)?;
+            let found = Run { shape: *paths.get(run.contour)?, first: run.start, count: run.len, leaves: own.leaves != mirrored };
+            // A drawing equal to its own mirror image is found on its own nodes too.
+            (!found.meets(&own, len) && !(mirrored && kind == Kind::Cap)).then_some(found)
+        };
+        let mut work = self.work;
+        let found = match_outline_where(&pattern, &target, &options, &mut work, &mut |m| run_of(m).is_some());
+        self.work = work;
+        if work == 0 {
+            return Err(Stop::Spent);
+        }
+        'runs: for run in found.iter().filter_map(run_of) {
+            for at in 0..self.parts.len() {
+                self.pay(run.count)?;
+                if let Err(why) = self.seat(at, &run) {
+                    let title = self.parts.get(at).map_or_else(String::new, |p| p.title.clone());
+                    self.leave(run, format!("{title}: {why}"));
+                    let known = self.runs.len();
+                    self.parts.iter_mut().for_each(|p| p.hosts.truncate(known));
+                    continue 'runs;
+                }
+            }
+            self.runs.push(run);
+        }
+        Ok(())
+    }
+
+    fn leave(&mut self, run: Run, why: String) {
+        self.not_linked.push((run, why));
+    }
+
+    /// How much room the level edge of run `k` has on layer `at` beyond the drawing, also where an equal drawing on that edge
+    /// becomes a plain corner.
+    fn room(&self, at: usize, k: usize) -> Option<f64> {
+        let part = self.parts.get(at)?;
+        let run = self.runs.get(k)?;
+        let host = *part.hosts.get(k)?.first()?;
+        let drawn = part.drawn.get(&run.shape)?;
+        let next = drawn.next(run)?;
+        let mut room = drawn.room(run, host, drawn.path.nodes.get(next)?.point())?;
+        let len = drawn.path.nodes.len();
+        for (other, hosts) in self.runs.iter().zip(&part.hosts) {
+            if other.shape == run.shape && other.nodes(len).any(|n| n == next) {
+                room = room.min(drawn.room(run, host, *hosts.first()?)?);
+            }
+        }
+        Some(room)
+    }
+
+    /// Whether the shape gets a node ahead of its corner in every master, because the drawing ends before it in one.
+    fn falls_short(&self) -> bool {
+        let short = |part: &Part<'_>| {
+            let run = self.runs.first()?;
+            part.drawn.get(&run.shape)?.falls_short(run, *part.hosts.first()?.first()?)
+        };
+        self.kind == Kind::Corner && self.parts.iter().any(|part| short(part).unwrap_or(false))
+    }
+
+    /// Leaves out the equal corners whose level edge is too short for the end of the shape.
+    fn drop_crowded(&mut self) {
+        for k in (1..self.runs.len()).rev() {
+            let tight = (0..self.parts.len()).find(|&at| self.room(at, k).is_none_or(|room| room < LEAST_ROOM));
+            if let Some(part) = tight.and_then(|at| self.parts.get(at)) {
+                let why = format!("{}: the level edge is too short for the shape", part.title);
+                let run = self.runs.remove(k);
+                self.parts.iter_mut().filter(|p| k < p.hosts.len()).for_each(|p| {
+                    p.hosts.remove(k);
+                });
+                self.leave(run, why);
+            }
+        }
+    }
+
+    /// Layer `at` with the glyph `name` of `font` on the plain nodes of the runs `picks`. `whole` says how those are placed,
+    /// for the selected run and for the others; `made`: the shape was made by this command, as for a left foot.
+    fn hang(&mut self, font: &Font, at: usize, name: &str, picks: &[usize], whole: (bool, bool), made: bool) -> Tried<Hung> {
+        let nodes = self.parts.get(at).map_or(0, |p| p.drawn.values().fold(p.layer.shapes.len(), |n, d| n.saturating_add(d.path.nodes.len())));
+        self.pay(nodes.saturating_add(1))?;
+        let part = self.parts.get(at).ok_or(Stop::Spent)?;
+        let runs: Vec<Run> = picks.iter().filter_map(|k| self.runs.get(*k).copied()).collect();
+        let hosts: Vec<Vec<Point>> = picks.iter().filter_map(|&k| part.hosts(k, if k == 0 { whole.0 } else { whole.1 })).collect();
+        let (mut layer, nodes) = without(part.layer, &runs, &hosts).ok_or_else(|| part.unfit("two of the drawings share a node"))?;
+        let mut report = RemapReport::default();
+        if let Some(moved) = remap_layer(part.layer, &layer, &self.glyph.name, RemapMode::Edit, &mut report) {
+            layer = moved;
+        }
+        let first = layer.info.hints.len();
+        if first.saturating_add(runs.len()) > MAX_LAYER_HINTS {
+            return Err(part.unfit("the layer has no room for more hints"));
+        }
+        let for_right = !made && self.kind == Kind::Corner && drawn_for_right(font, name, &layer.master);
+        for (run, &node) in runs.iter().zip(&nodes) {
+            let Some(Shape::Path(path)) = layer.shapes.get(run.shape) else { return Err(part.unfit("the drawing is on no path there")) };
+            let node = file_index(path.closed, path.nodes.len(), node);
+            let hint = match self.kind {
+                Kind::Corner => {
+                    let mut hint = CornerHint { alignment: alignment(run.leaves), ..CornerHint::new(name, run.shape, node) };
+                    if mirrored(for_right, run.leaves).map_err(|why| part.unfit(why.reason()))? {
+                        hint.scale.x = -1.0;
+                    }
+                    hint.to_hint()
+                }
+                Kind::Cap => CapHint { alignment: CornerAlignment::Both, fit: true, ..CapHint::new(name, run.shape, node) }.to_hint(),
+            };
+            layer.info.hints.push(hint);
+        }
+        self.pay(attach::fitting_cost(font, &layer).saturating_mul(FIT_WORK))?;
+        let part = self.parts.get(at).ok_or(Stop::Spent)?;
+        let fit = attach::fit_layer(font, &layer).map_err(|e| part.unfit(e.to_string()))?;
+        if let Some(f) = fit.iter().flat_map(|fit| &fit.failed).find(|f| f.hint >= first) {
+            return Err(part.unfit(f.message.clone()));
+        }
+        let after = fit.as_ref().map_or(&layer.shapes, |fit| &fit.shapes);
+        if doubled(after) > doubled(&part.before) {
+            return Err(part.unfit("the shape would end on the next node of the outline"));
+        }
+        let mut work = self.work;
+        let off = distance(&part.before, after, &mut work);
+        let out = match off {
+            Some(off) if off <= CLOSE => Ok(Hung { layer, first, report, off }),
+            Some(off) => Err(part.unfit(format!("the outline would come out {off:.1} units different"))),
+            None if work == 0 => Err(Stop::Spent),
+            None => Err(part.unfit(NO_NUMBER)),
+        };
+        self.work = work;
+        out
+    }
+
+    /// [`Making::hang`] with the first way to place the plain nodes that works out; the reason is that of the first.
+    fn hang_some_way(&mut self, font: &Font, at: usize, name: &str, picks: &[usize], own: Option<bool>, made: bool) -> Tried<(Hung, bool)> {
+        let ways = self.parts.get(at).map(|p| p.ways(picks, own.unwrap_or(true))).unwrap_or_default();
+        let mut failed = None;
+        for way in ways {
+            match self.hang(font, at, name, picks, (own.unwrap_or(way), way), made) {
+                Ok(hung) => return Ok((hung, own.unwrap_or(way))),
+                Err(Stop::Spent) => return Err(Stop::Spent),
+                Err(why) => failed = failed.or(Some(why)),
+            }
+        }
+        Err(failed.unwrap_or(Stop::Spent))
+    }
+
+    /// The shape of the font that draws the selected run on every layer, the nearest one of several, and how its plain nodes
+    /// are placed.
+    fn known(&mut self) -> Result<Tried<Option<(String, Vec<bool>)>>> {
+        let prefix = prefix(self.kind);
+        let mut best: Option<(f64, String, Vec<bool>)> = None;
+        let font = self.font;
+        'shapes: for glyph in font.glyphs.iter().filter(|g| g.name.starts_with(prefix) && g.name.len() > prefix.len()) {
+            crate::work::check()?;
+            let mut off = 0.0f64;
+            let mut whole = Vec::new();
+            for at in 0..self.parts.len() {
+                match self.hang_some_way(font, at, &glyph.name, &[0], None, false) {
+                    Ok((hung, way)) => {
+                        off = off.max(hung.off);
+                        whole.push(way);
+                    }
+                    Err(Stop::Spent) => return Ok(Err(Stop::Spent)),
+                    Err(Stop::Unfit { .. }) => continue 'shapes,
+                }
+            }
+            if best.as_ref().is_none_or(|(least, ..)| off < *least) {
+                best = Some((off, glyph.name.clone(), whole));
+            }
+        }
+        Ok(Ok(best.map(|(_, name, whole)| (name, whole))))
+    }
+
+    /// The font with the selected run as the new glyph `name`, drawn in every master that takes part.
+    fn made(&mut self, name: &str, data: &GlyphData) -> Result<Tried<Made>> {
+        let short = self.falls_short();
+        if short {
+            self.drop_crowded();
+        }
+        let mut font = self.font.clone();
+        let index = insertion_index(&font, data, &Glyph::new(name));
+        let width = |master: &str| self.glyph.layer(master).or_else(|| self.parts.first().map(|p| p.layer)).map_or(0.0, |l| l.width);
+        let layers: Vec<Layer> = font.masters.iter().map(|m| Layer::new(m.id.as_str(), width(&m.id))).collect();
+        font.add_glyph_at(index, name, Vec::new(), 0.0)?;
+        {
+            let mut glyph = font.glyph_mut(name)?;
+            glyph.layers = layers;
+            // Its name starts with an underscore (`components.underscoreNameNotExported`).
+            glyph.export = false;
+        }
+        let mut whole = vec![true; self.parts.len()];
+        let is_master = |making: &Self, at: usize| making.parts.get(at).is_some_and(|p| p.layer.is_master_layer());
+        for at in (0..self.parts.len()).filter(|&at| is_master(self, at)).collect::<Vec<_>>() {
+            let ways = self.parts.get(at).map(|p| p.ways(&[0], true)).unwrap_or_default();
+            let mut failed = None;
+            let mut done = false;
+            for way in ways {
+                let Some((path, anchors)) = self.drawing(at, short, way) else {
+                    failed = failed.or_else(|| self.parts.get(at).map(|p| p.unfit(NO_NUMBER)));
+                    continue;
+                };
+                let master = self.parts.get(at).map_or("", |p| p.layer.master.as_str());
+                if let Some(layer) = font.glyph_mut(name)?.layer_mut(master) {
+                    (layer.shapes, layer.anchors) = (vec![Shape::Path(path)], anchors);
+                }
+                match self.hang(&font, at, name, &[0], (way, way), true) {
+                    Ok(_) => {
+                        done = true;
+                        if let Some(slot) = whole.get_mut(at) {
+                            *slot = way;
+                        }
+                        break;
+                    }
+                    Err(Stop::Spent) => return Ok(Err(Stop::Spent)),
+                    Err(why) => failed = failed.or(Some(why)),
+                }
+            }
+            if !done {
+                return Ok(Err(failed.unwrap_or(Stop::Spent)));
+            }
+        }
+        for at in (0..self.parts.len()).filter(|&at| !is_master(self, at)).collect::<Vec<_>>() {
+            match self.hang_some_way(&font, at, name, &[0], None, true) {
+                Ok((_, way)) => {
+                    if let Some(slot) = whole.get_mut(at) {
+                        *slot = way;
+                    }
+                }
+                Err(why) => return Ok(Err(why)),
+            }
+        }
+        Ok(Ok(Made { font, whole }))
+    }
+
+    /// The selected run of layer `at` as the drawing of the shape in the master of that layer.
+    fn drawing(&self, at: usize, short: bool, whole: bool) -> Option<(Path, Vec<glyphcraft_model::Anchor>)> {
+        let part = self.parts.get(at)?;
+        let run = self.runs.first()?;
+        let beside: Vec<usize> = self.parts.iter().enumerate().filter(|(_, p)| p.layer.master == part.layer.master).map(|(i, _)| i).collect();
+        let rooms = beside.iter().flat_map(|&at| (0..self.runs.len()).map(move |k| self.room(at, k)));
+        let least = if short { Some(rooms.collect::<Option<Vec<f64>>>()?.into_iter().fold(f64::INFINITY, f64::min)) } else { None };
+        if least.is_some_and(|room| room <= 0.0) {
+            return None;
+        }
+        part.drawn.get(&run.shape)?.stored(run, self.kind, &part.hosts(0, whole)?, least.map(ahead))
+    }
+
+    /// Every layer with the shape on the runs `picks`.
+    fn everywhere(&mut self, font: &Font, name: &str, picks: &[usize], whole: &[bool], made: bool) -> Tried<Vec<Hung>> {
+        (0..self.parts.len()).map(|at| Ok(self.hang_some_way(font, at, name, picks, whole.get(at).copied(), made)?.0)).collect()
+    }
+
+    /// Every layer with the shape on the selected run and on all equal ones that keep their look, and how many those are.
+    fn linked(&mut self, font: &Font, name: &str, whole: &[bool], made: bool) -> Result<Tried<(Vec<Hung>, usize)>> {
+        let all: Vec<usize> = (0..self.runs.len()).collect();
+        match self.everywhere(font, name, &all, whole, made) {
+            Ok(done) => return Ok(Ok((done, all.len() - 1))),
+            Err(Stop::Unfit { .. }) if all.len() > 1 => {}
+            Err(why) => return Ok(Err(why)),
+        }
+        let mut picks = vec![0];
+        let mut done = match self.everywhere(font, name, &picks, whole, made) {
+            Ok(done) => done,
+            Err(why) => return Ok(Err(why)),
+        };
+        for k in all.into_iter().skip(1) {
+            crate::work::check()?;
+            picks.push(k);
+            match self.everywhere(font, name, &picks, whole, made) {
+                Ok(more) => done = more,
+                Err(Stop::Spent) => return Ok(Err(Stop::Spent)),
+                Err(Stop::Unfit { layer, why }) => {
+                    picks.pop();
+                    if let Some(&run) = self.runs.get(k) {
+                        self.leave(run, format!("{layer}: {why}"));
+                    }
+                }
+            }
+        }
+        Ok(Ok((done, picks.len() - 1)))
+    }
+}
+
+/// How many lines have no length.
+fn doubled(shapes: &[Shape]) -> usize {
+    let paths = shapes.iter().filter_map(|s| if let Shape::Path(p) = s { Some(p) } else { None });
+    paths.flat_map(|p| p.segments()).filter(|s| matches!(s.pieces.as_slice(), [Piece::Line(line)] if line.p0 == line.p1)).count()
+}
+
+fn prefix(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Corner => CORNER_PREFIX,
+        Kind::Cap => CAP_PREFIX,
+    }
+}
+
+/// The name for the shape made in `glyph`: the prefix and the glyph's name, with `.001`, `.002`… while that is taken.
+fn free_name(font: &Font, kind: Kind, glyph: &str) -> Option<String> {
+    let base = format!("{}{glyph}", prefix(kind));
+    std::iter::once(base.clone())
+        .chain((1..=MAX_GLYPHS).map(|n| format!("{base}.{n:03}")))
+        .find(|name| font.glyph(name).is_none())
+        .filter(|name| name.len() <= MAX_NAME_LEN)
+}
+
+/// The name a caller gives the new shape.
+fn wanted_name(p: &Params, font: &Font, kind: Kind) -> Result<Option<String>> {
+    let Some(name) = p.opt_str("name")? else { return Ok(None) };
+    let prefix = prefix(kind);
+    if name.len() <= prefix.len() || !name.starts_with(prefix) {
+        return Err(p.bad(format!("`name`: `{name}` has to start with {prefix} and go on after it")));
+    }
+    if name.len() > MAX_NAME_LEN {
+        return Err(p.bad(format!("`name` is longer than {MAX_NAME_LEN} bytes")));
+    }
+    if font.glyph(name).is_some() {
+        return Err(p.bad(format!("`name`: there is already a glyph `{name}`")));
+    }
+    Ok(Some(name.to_string()))
+}
+
+fn corner_from_selection(s: &mut Session, v: &Value) -> Result<Value> {
+    make(s, &Params::new("cornerComponent.fromSelection", v)?, Kind::Corner, "Make Corner Shape")
+}
+
+fn cap_from_selection(s: &mut Session, v: &Value) -> Result<Value> {
+    make(s, &Params::new("capComponent.fromSelection", v)?, Kind::Cap, "Make Stroke End")
+}
+
+/// The run of nodes that `t` names on the edited layer.
+fn selected(p: &Params, t: &Targets, layer: &Layer) -> Result<Run> {
+    let others = !(t.segments.is_empty() && t.shapes.is_empty() && t.anchors.is_empty() && t.guides.is_empty() && t.annotations.is_empty());
+    if t.side != LayerSide::Foreground || others {
+        return Err(p.bad("takes nodes of the foreground as `points` and no other target list"));
+    }
+    let Some(&(shape, _)) = t.points.first() else { return Err(p.bad("give the nodes of the drawing as `points`")) };
+    if t.points.iter().any(|(other, _)| *other != shape) {
+        return Err(p.bad("the nodes have to be on one path"));
+    }
+    let Some(Shape::Path(path)) = layer.shapes.get(shape) else { return Err(p.bad(format!("shape {shape} is not a path"))) };
+    let chosen: BTreeSet<usize> = t.points.iter().map(|(_, node)| *node).collect();
+    Run::of(path, shape, &chosen).map_err(|why| p.bad(why))
+}
+
+fn make(s: &mut Session, p: &Params, kind: Kind, label: &str) -> Result<Value> {
+    let mut t = Targets::parse(p)?;
+    let font = s.font()?;
+    let wanted = wanted_name(p, font, kind)?;
+    let r = t.resolve(font)?;
+    crate::check_unlocked(r.glyph)?;
+    let (glyph, own) = (r.glyph, r.layer);
+    if !own.is_master_layer() {
+        return Err(p.bad(format!("layer `{}` is not a master layer", own.id)));
+    }
+    // The fitting reads a shape as it is drawn: what hangs on it does not show.
+    if [CORNER_PREFIX, CAP_PREFIX, attach::SEGMENT_PREFIX, attach::BRUSH_PREFIX].iter().any(|prefix| glyph.name.starts_with(prefix)) {
+        return Err(p.bad(format!("`{}` is a shape itself and can hold none", glyph.name)));
+    }
+    let run = selected(p, &t, own)?;
+    let (layers, skipped) = taking_part(font, glyph, own);
+    let stopped = |stop: Stop| match stop {
+        Stop::Spent => p.bad("the glyph has too many points to try the shape on"),
+        Stop::Unfit { layer, why } => p.bad(format!("{layer}: {why}")),
+    };
+    crate::work::check()?;
+    let mut making = Making::of(font, glyph, kind, &layers, run).map_err(stopped)?;
+    let known = if wanted.is_none() { making.known()?.map_err(stopped)? } else { None };
+    let created = known.is_none();
+    let (name, made, done, linked) = match known {
+        Some((name, whole)) => {
+            let (done, linked) = making.linked(font, &name, &whole, false)?.map_err(stopped)?;
+            (name, None, done, linked)
+        }
+        None => {
+            let name = wanted
+                .or_else(|| free_name(font, kind, &glyph.name))
+                .ok_or_else(|| p.bad("no name of the right length is free for the shape: give `name`"))?;
+            let made = making.made(&name, &s.glyph_data()?)?.map_err(stopped)?;
+            let (done, linked) = making.linked(&made.font, &name, &made.whole, true)?.map_err(stopped)?;
+            (name, Some(made.font), done, linked)
+        }
+    };
+    let list = match kind {
+        Kind::Corner => "corners",
+        Kind::Cap => "caps",
+    };
+    let hints: Vec<usize> = done.first().map(|hung| (hung.first..hung.layer.info.hints.len()).collect()).unwrap_or_default();
+    let not_linked: Vec<Value> = making
+        .not_linked
+        .iter()
+        .map(|(run, why)| {
+            let len = making
+                .parts
+                .first()
+                .and_then(|p| p.layer.shapes.get(run.shape))
+                .map_or(0, |s| if let Shape::Path(p) = s { p.nodes.len() } else { 0 });
+            json!({"nodes": [[run.shape, run.first], [run.shape, run.last(len)]], "reason": why})
+        })
+        .collect();
+    let (glyph, own) = (glyph.name.clone(), own.id.clone());
+    let ids: Vec<String> = done.iter().map(|hung| hung.layer.id.clone()).collect();
+    let renumbered = s.edit(label, |font| {
+        let mut out = Renumbered::default();
+        if let Some(shape) = made.as_ref().and_then(|made| Some((made.glyphs.iter().position(|g| g.name == name)?, made.glyph(&name)?))) {
+            font.add_glyph_at(shape.0, &name, Vec::new(), 0.0)?;
+            *font.glyph_mut(&name)? = Glyph::clone(shape.1);
+        }
+        let mut target = font.glyph_mut(&glyph)?;
+        for hung in done {
+            out.insert(&glyph, &hung.layer.id, LayerSide::Foreground);
+            out.report.removed.extend(hung.report.removed);
+            out.report.unlinked += hung.report.unlinked;
+            out.report.moved += hung.report.moved;
+            if let Some(slot) = target.layers.iter_mut().find(|l| l.id == hung.layer.id) {
+                *slot = hung.layer;
+            }
+        }
+        Ok(out)
+    })?;
+    s.hints_renumbered(renumbered);
+    t.layer = Some(own.clone());
+    t.points = Vec::new();
+    let mut selection = t.to_json();
+    if let Some(o) = selection.as_object_mut() {
+        o.insert(list.into(), json!(hints));
+    }
+    Ok(json!({
+        "name": name, "created": created, "glyph": glyph, "layer": own, list: hints, "linked": linked, "notLinked": not_linked,
+        "layers": ids, "skipped": skipped, "selection": selection,
+    }))
+}

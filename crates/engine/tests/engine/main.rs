@@ -259,6 +259,7 @@ mod m7_end_to_end;
 mod m9_end_to_end;
 mod macro_chosen;
 mod macros;
+mod make_shape;
 mod makeotf_expected;
 mod masters;
 mod match_causes;

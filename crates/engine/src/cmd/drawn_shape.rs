@@ -63,7 +63,7 @@ impl Run {
         (0..self.count).filter_map(move |k| first.checked_add(k)?.checked_rem(len))
     }
 
-    fn last(&self, len: usize) -> Option<usize> {
+    pub fn last(&self, len: usize) -> Option<usize> {
         self.nodes(len).last()
     }
 
@@ -132,7 +132,7 @@ impl<'l> Drawn<'l> {
         let start = self.point(run.first).ok_or(LOST)?;
         let end = run.last(len).and_then(|n| self.point(n)).ok_or(LOST)?;
         let sides = (straight(arrives), straight(leaves));
-        let points: Vec<Point> = run.nodes(len).filter_map(|n| self.path.nodes.get(n)).map(Node::point).collect();
+        let mut points: Vec<Point> = run.nodes(len).filter_map(|n| self.path.nodes.get(n)).map(Node::point).collect();
         if !points.iter().all(|p| p.x.is_finite() && p.y.is_finite()) {
             return Err("a coordinate is not a number");
         }
@@ -149,11 +149,35 @@ impl<'l> Drawn<'l> {
         let mut line = vec![start];
         line.extend(&hosts);
         line.push(end);
-        let near = |p: &Point| line.windows(2).any(|w| matches!(w, [a, b] if Piece::Line(Line::new(*a, *b)).nearest(*p).is_some_and(|(d, _)| d <= NOTHING)));
+        // What lies between two nodes counts too: a slanted cut has both of its own on the sides.
+        let before_last = run.nodes(len).take(run.count.saturating_sub(1));
+        let pieces = before_last.filter_map(|n| self.segments.get(*self.starting.get(&n)?)).flat_map(|s| &s.pieces);
+        points.extend(pieces.flat_map(|piece| [0.25, 0.5, 0.75].map(|t| piece.eval(t))));
+        let near =
+            |p: &Point| line.windows(2).any(|w| matches!(w, [a, b] if Piece::Line(Line::new(*a, *b)).nearest(*p).is_some_and(|(d, _)| d <= NOTHING)));
         if points.iter().all(near) {
             return Err("nothing is drawn there: the outline is plain already");
         }
         Ok(hosts)
+    }
+
+    /// Whether the corner drawn by `run` ends before its level edge goes on ahead of `host`, so that its shape needs one more
+    /// node there. The shape has it in all masters or in none.
+    pub fn falls_short(&self, run: &Run, host: Point) -> Option<bool> {
+        Some(self.end_ahead(run, host)? < LEAST_AHEAD)
+    }
+
+    /// How far the end of the drawing on the level edge lies ahead of `host`.
+    fn end_ahead(&self, run: &Run, host: Point) -> Option<f64> {
+        let end = if run.leaves { run.last(self.path.nodes.len())? } else { run.first };
+        let x = (self.point(end)? - host).dot(self.level(run, host)?);
+        Some(if run.leaves { x } else { -x })
+    }
+
+    /// How long the level edge of a corner is from the end of its drawing, or from `host`, on to the point `next`.
+    pub fn room(&self, run: &Run, host: Point, next: Point) -> Option<f64> {
+        let x = (next - host).dot(self.level(run, host)?);
+        Some(if run.leaves { x } else { -x } - self.end_ahead(run, host)?.max(0.0))
     }
 
     /// The unit vector along the level edge of the corner at `host`, in the direction of the path.
@@ -163,15 +187,33 @@ impl<'l> Drawn<'l> {
         unit(along)
     }
 
+    /// `run` with the next node of the level edge, where that only divides the edge, no farther than [`AHEAD`] from the corner
+    /// at `host`: Decompose Corner leaves the end of a shape there.
+    pub fn with_divider(&self, run: &Run, host: Point) -> Option<Run> {
+        let len = self.path.nodes.len();
+        let node = self.next(run)?;
+        let (arrives, leaves) = (self.segments.get(*self.ending.get(&node)?)?, self.segments.get(*self.starting.get(&node)?)?);
+        let (a, b) = (straight(arrives)?, straight(leaves)?);
+        let divides = (a.p1 - a.p0).cross(b.p1 - b.p0).abs() <= NOTHING * (a.p1 - a.p0).hypot().max((b.p1 - b.p0).hypot())
+            && (a.p1 - a.p0).dot(b.p1 - b.p0) > 0.0;
+        let outside = |n: usize| run.nodes(len).all(|own| own != n);
+        if !divides || !outside(node) || self.point(node)?.distance(host) > AHEAD + NOTHING {
+            return None;
+        }
+        let edge = if run.leaves { arrives } else { leaves };
+        let count = run.count.checked_add(edge.handles.len())?.checked_add(1)?;
+        Some(Run { first: if run.leaves { run.first } else { node }, count, ..*run })
+    }
+
     /// The node at the far end of the level edge.
     pub fn next(&self, run: &Run) -> Option<usize> {
         let (arrives, leaves) = self.sides(run)?;
         Some(if run.leaves { leaves.end } else { arrives.start })
     }
 
-    /// `run` as the glyph of a shape, with its anchors; `hosts` are the nodes that take its place, and `ahead` is how far the
-    /// node lies that a corner may need ([`ahead`]).
-    pub fn stored(&self, run: &Run, kind: Kind, hosts: &[Point], ahead: f64) -> Option<(Path, Vec<Anchor>)> {
+    /// `run` as the glyph of a shape, with its anchors; `hosts` are the nodes that take its place, and `ahead` is how far beyond
+    /// the drawing the node lies that a corner needs where it falls short ([`Drawn::falls_short`]).
+    pub fn stored(&self, run: &Run, kind: Kind, hosts: &[Point], ahead: Option<f64>) -> Option<(Path, Vec<Anchor>)> {
         let host = *hosts.first()?;
         let along = match kind {
             Kind::Corner => self.level(run, host)?,
@@ -196,8 +238,9 @@ impl<'l> Drawn<'l> {
         }
         let anchors = match kind {
             Kind::Corner => {
-                if path.nodes.last()?.x < LEAST_AHEAD {
-                    path.nodes.push(Node::new(part(ahead), 0.0, NodeKind::Line));
+                if let Some(ahead) = ahead {
+                    let end = path.nodes.last()?.x.max(0.0);
+                    path.nodes.push(Node::new(part(end + ahead), 0.0, NodeKind::Line));
                 }
                 vec![Anchor::new("origin", 0.0, 0.0)]
             }
@@ -207,7 +250,7 @@ impl<'l> Drawn<'l> {
     }
 }
 
-/// How far ahead of its corner the shape made of a corner may end, by the length of the shortest level edge it sits on.
+/// How far beyond its drawing the shape of a corner ends, by the least room it has on a level edge ([`Drawn::room`]).
 pub(super) fn ahead(edge: f64) -> f64 {
     if edge >= 4.0 { (edge / 4.0).min(AHEAD).floor() } else { edge / 2.0 }
 }
