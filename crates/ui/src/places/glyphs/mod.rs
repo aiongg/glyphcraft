@@ -1593,12 +1593,14 @@ impl Place for Glyphs {
         if let Some(names) = at.get("choose").and_then(Value::as_array) {
             self.arrived = names.iter().filter_map(Value::as_str).map(Arc::from).collect();
         }
-        // `{"add": true}` opens Add Glyphs, `"languages"` and `"sets"` at that tab of it.
+        // `{"add": true}` opens Add Glyphs, `"languages"`, `"sets"` and `"font"` at that tab of it. With `"font"` the glyphs
+        // can come from the font file at `path`.
         self.asked = at.get("add").is_some();
         match at.get("add") {
             Some(Value::Bool(true)) => self.open_add(Source::Type),
             Some(Value::String(tab)) if tab == "languages" => self.open_add(Source::Languages),
             Some(Value::String(tab)) if tab == "sets" => self.open_add(Source::Sets),
+            Some(Value::String(tab)) if tab == "font" => self.open_from_font(at.get("path").and_then(Value::as_str)),
             _ => {}
         }
         // Search sends a list by its id: `{"set": "latin-core"}`, `{"language": "latin/de"}`, or an own set by its path,

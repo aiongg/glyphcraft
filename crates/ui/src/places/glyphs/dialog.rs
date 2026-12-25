@@ -19,10 +19,10 @@ use crate::app::appearance::in_window;
 use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::dialogs::windows;
-use crate::places::PlaceCx;
 use crate::places::kit::panel::{Text, in_dialog_room};
 use crate::places::kit::{self, Typed, Way};
 use crate::places::tokens::{Look, font, part};
+use crate::places::{Place, PlaceCx};
 
 /// The dialog that is open.
 pub(super) enum Open {
@@ -35,7 +35,7 @@ impl Open {
     /// Whether it asked for something and has no reply yet.
     fn waits(&self) -> bool {
         match self {
-            Open::Add(_) => false,
+            Open::Add(adding) => adding.waits(),
             Open::Smart(smart) => smart.waits(),
             Open::Rename(renaming) => renaming.waits(),
         }
@@ -147,8 +147,14 @@ impl Glyphs {
             return;
         }
         match (self.open.take(), out) {
+            // It says what came and chooses it, as after a press on the plus of a missing glyph.
+            (Some(Open::Add(_)), Ok(_)) => self.answer("made", out, cx),
             (Some(Open::Smart(_)), Ok(reply)) => self.smart_made(reply, cx),
             (Some(Open::Rename(_)), Ok(reply)) => self.names_changed(reply, cx),
+            (Some(Open::Add(mut adding)), Err(why)) => {
+                adding.refused(why);
+                self.open = Some(Open::Add(adding));
+            }
             (Some(Open::Smart(mut smart)), Err(why)) => {
                 smart.refused(why);
                 self.open = Some(Open::Smart(smart));

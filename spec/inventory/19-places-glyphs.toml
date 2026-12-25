@@ -2,6 +2,14 @@
 # Date:   2026-12-24
 
 [[behavior]]
+id = "places.glyphs.fromFont"
+area = "ui-chrome"
+milestone = "M5"
+summary = "From Font in the dialog Add Glyphs shows the glyphs another font has and this one lacks, by name and by character, and adds them in one undo step with document.takeFrom. The other font is one of the open ones, or a file. The list has the kinds of these glyphs, each with a check and how many there are, and the preview draws them as the other font does; a press on a kind or on a glyph leaves it out or takes it in again. A glyph comes with its drawings, sidebearings, anchors and characters, and with the components it is made of where the font lacks those too; the button counts them. A glyph the font has stays as it is, also where a new one is built from it. Drawings are scaled to the units per em of the font, which the dialog says. Masters go together by place and name; one that goes with none in the other font gets the drawings of the master that font starts from, and the dialog names it. Kerning groups come along, so the font's own kerning of a group of that name applies; pairs and features do not."
+ref = "docs/ui-places.md"
+status = "inferred"
+
+[[behavior]]
 id = "places.glyphs.grid"
 area = "ui-chrome"
 milestone = "M5"
