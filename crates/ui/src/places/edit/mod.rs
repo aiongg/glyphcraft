@@ -2556,6 +2556,8 @@ impl Place for Edit {
             let fits = at.get("fit").and_then(Value::as_bool) != Some(false);
             self.canvas.opened = Some(if fits { Opened::Large } else { Opened::Whole });
         }
+        // The weight that was asked for with a thing to show.
+        let mut held_at = None;
         if let Some(name) = named.as_ref() {
             self.lead = None;
             if !self.draws_letters() {
@@ -2581,12 +2583,17 @@ impl Place for Edit {
                 self.tool(|tool, canvas| tool.bring(&name, canvas, cx));
             }
             // The text goes along in the next pass, as after a press in the row of weights.
-            if let Some(weight) = weight_of(at) {
+            held_at = weight_of(at);
+            if let Some(weight) = held_at {
                 cx.hold_weight(weight);
             }
         }
         self.led(cx);
         self.tool(|tool, canvas| tool.open(at, canvas, cx));
+        // A tool that holds what it was opened at, such as a gap, takes the weight its line still has.
+        if let Some(weight) = held_at {
+            cx.hold_weight(weight);
+        }
         if let Some(lead) = at.get("color").and_then(Value::as_str).and_then(color::Lead::of) {
             self.canvas.layers.color.lead_to(lead);
         }
