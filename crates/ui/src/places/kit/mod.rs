@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use craft::host::Host;
 use craft::i18n::{CalendarDate, DateStyle, DateTime, Lang};
 use craft::ui::runtime::env::Env;
-use egui::{Event, Id, Key, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo};
+use egui::{Event, Id, Key, Modifiers, Rect, Response, Role, Sense, Ui, UiBuilder, WidgetInfo};
 
 use crate::app::tongue::Tongue;
 
@@ -139,14 +139,15 @@ pub fn keeps_keys(ctx: &egui::Context, id: egui::Id) -> bool {
     ctx.data(|d| d.get_temp::<egui::Id>(keeper())) == Some(id)
 }
 
-/// Hands the keys that went down to `takes`, for a control that has the keyboard and reads them itself. A key it says `true` to
-/// is the control's own: neither it nor what it types is heard by anything else, such as the canvas.
-pub fn take_keys(ui: &Ui, mut takes: impl FnMut(Key) -> bool) {
+/// Hands the keys that went down to `takes`, for a control that has the keyboard and reads them itself, each with what was held
+/// as it went down: by the end of a slow pass Shift may be up again. A key it says `true` to is the control's own: neither it
+/// nor what it types is heard by anything else, such as the canvas.
+pub fn take_keys(ui: &Ui, mut takes: impl FnMut(Key, Modifiers) -> bool) {
     ui.input_mut(|i| {
         let mut taken = false;
         i.events.retain(|event| match event {
-            Event::Key { key, pressed: true, .. } => {
-                taken = takes(*key);
+            Event::Key { key, pressed: true, modifiers, .. } => {
+                taken = takes(*key, *modifiers);
                 !taken
             }
             // What a key types comes right after it.
@@ -170,7 +171,7 @@ mod tests {
 
     use super::take_keys;
 
-    /// With a key goes the character it types, and nothing else.
+    /// With a key goes the character it types, and nothing else. Shift counts as it was when the key went down.
     #[test]
     fn a_key_a_control_takes_is_heard_by_nothing_else() {
         let down = |key, modifiers| Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
@@ -179,15 +180,20 @@ mod tests {
         let mut events = vec![down(Key::Space, Modifiers::NONE), text(" ")];
         events.extend(others.clone());
         events.push(down(Key::ArrowLeft, Modifiers::SHIFT));
+        let up = Event::ModifiersChanged(Modifiers::NONE);
+        events.push(up.clone());
         let (mut heard, mut left) = (Vec::new(), Vec::new());
-        let _ = Context::default().run_ui(RawInput { events, ..RawInput::default() }, |ui| {
-            take_keys(ui, |key| {
-                heard.push(key);
+        let mut output = Context::default().run_ui(RawInput { events, ..RawInput::default() }, |ui| {
+            // egui may run a pass twice.
+            (heard, left) = (Vec::new(), Vec::new());
+            take_keys(ui, |key, held| {
+                heard.push((key, held.shift));
                 key != Key::A
             });
             left.extend(ui.input(|i| i.events.clone()));
         });
-        assert_eq!(heard, [Key::Space, Key::A, Key::ArrowLeft]);
-        assert_eq!(left, others);
+        output.textures_delta.clear();
+        assert_eq!(heard, [(Key::Space, false), (Key::A, false), (Key::ArrowLeft, true)]);
+        assert_eq!(left, others.into_iter().chain([up]).collect::<Vec<_>>());
     }
 }
