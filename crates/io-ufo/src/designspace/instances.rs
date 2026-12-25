@@ -606,14 +606,42 @@ fn default_vf_filename(inst: &Instance, family: &str) -> String {
     f.replace(' ', "")
 }
 
-/// A `<variable-font>` element as a variable instance.
+/// The endings a `<variable-font>`'s file name may have that are no part of the font's name: fontmake and varLib put
+/// the ending of the format they build in their place, varLib also for a written `{ext}`.
+const FONT_ENDINGS: [&str; 5] = [".ttf", ".otf", ".woff", ".woff2", ".{ext}"];
+
+/// The `filename` of a `<variable-font>` as its folder, the name of the file and its ending ([`FONT_ENDINGS`], else none).
+fn split_filename(filename: &str) -> (&str, &str, &str) {
+    let at = filename.rfind(['/', '\\']).map_or(0, |i| i + 1);
+    let (folder, file) = filename.split_at_checked(at).unwrap_or(("", filename));
+    let ending = FONT_ENDINGS.iter().find_map(|e| {
+        let (name, end) = file.split_at_checked(file.len().checked_sub(e.len())?)?;
+        (!name.is_empty() && end.eq_ignore_ascii_case(e)).then_some((name, end))
+    });
+    let (name, ending) = ending.unwrap_or((file, ""));
+    (folder, name, ending)
+}
+
+/// The file name of a variable font without folder and ending: its parameter's, else glyphsLib's.
+fn vf_name(inst: &Instance, family: &str) -> String {
+    match inst.params.get(FILE_NAME).and_then(Value::as_str) {
+        Some(f) => split_filename(f).1.to_string(),
+        None => default_vf_filename(inst, family),
+    }
+}
+
+/// A `<variable-font>` element as a variable instance. Its `fileName` is the name of the file alone, as an export adds
+/// the ending of the format it writes.
 pub(super) fn read_variable(el: &Element, ctx: &Ctx<'_>) -> Result<Instance> {
     let mut inst = Instance { name: el.attr("name").unwrap_or("").to_string(), kind: Some("variable".into()), ..Default::default() };
     read_lib(el, ctx.unit, &mut inst)?;
     if let Some(f) = el.attr("filename")
         && inst.params.get(FILE_NAME).and_then(Value::as_str).map_or_else(|| default_vf_filename(&inst, ctx.family), str::to_string) != f
     {
-        inst.params.set(FILE_NAME, text(f));
+        let (_, name, _) = split_filename(f);
+        if !name.is_empty() {
+            inst.params.set(FILE_NAME, text(name));
+        }
     }
     Ok(inst)
 }
@@ -837,15 +865,16 @@ pub(super) fn patch_static(el: &mut Element, kept: &Instance, model: &Instance, 
     patch_lib(el, model, &derived_classes(axes, &model.location), unit, level)
 }
 
-/// Brings a kept `<variable-font>` to the model's variable instance.
+/// Brings a kept `<variable-font>` to the model's variable instance. Another file name keeps the folder and the ending.
 pub(super) fn patch_variable(el: &mut Element, kept: &Instance, model: &Instance, font: &Font, unit: &str) -> Result<()> {
     if kept.name != model.name {
         el.set_attr("name", &model.name);
     }
-    let file =
-        |i: &Instance| i.params.get(FILE_NAME).and_then(Value::as_str).map_or_else(|| default_vf_filename(i, &font.family_name), str::to_string);
-    if file(kept) != file(model) {
-        el.set_attr("filename", file(model));
+    let name = vf_name(model, &font.family_name);
+    if vf_name(kept, &font.family_name) != name {
+        let (folder, _, ending) = split_filename(el.attr("filename").unwrap_or(""));
+        let filename = format!("{folder}{name}{ending}");
+        el.set_attr("filename", filename);
     }
     // The file name parameter is the attribute; the lib does not repeat it.
     let strip = |i: &Instance| {
@@ -875,6 +904,28 @@ mod tests {
         assert_eq!(stylemap(&thin, "Fam").1, "thin");
         thin.is_bold = true;
         assert_eq!(stylemap(&thin, "Fam").1, "bold");
+    }
+
+    #[test]
+    fn a_variable_font_s_file_name_has_a_folder_a_name_and_an_ending() {
+        for (filename, parts) in [
+            ("DuoVF", ("", "DuoVF", "")),
+            ("DuoVF.ttf", ("", "DuoVF", ".ttf")),
+            ("DuoVF.OTF", ("", "DuoVF", ".OTF")),
+            ("DuoVF.woff2", ("", "DuoVF", ".woff2")),
+            ("DuoVF.{ext}", ("", "DuoVF", ".{ext}")),
+            ("out/vf/DuoVF.ttf", ("out/vf/", "DuoVF", ".ttf")),
+            ("out\\DuoVF.ttf", ("out\\", "DuoVF", ".ttf")),
+            // Only an ending of a font file is one.
+            ("Duo1.5VF", ("", "Duo1.5VF", "")),
+            ("Duo[wght].ttf", ("", "Duo[wght]", ".ttf")),
+            ("Düo.é", ("", "Düo.é", "")),
+            (".ttf", ("", ".ttf", "")),
+            ("out/", ("out/", "", "")),
+            ("", ("", "", "")),
+        ] {
+            assert_eq!(split_filename(filename), parts, "{filename}");
+        }
     }
 
     #[test]
