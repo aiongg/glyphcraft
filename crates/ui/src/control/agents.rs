@@ -73,6 +73,16 @@ pub fn opened(app: &mut GlyphCraftApp) {
     let _ = app;
 }
 
+/// Whether Cancel in Settings can put everything back. It can't for a request where the person changed what agents may do.
+pub fn may_cancel(app: &mut GlyphCraftApp) -> Result<(), String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(agents) = &mut app.control.agents {
+        return agents.may_cancel();
+    }
+    let _ = app;
+    Ok(())
+}
+
 /// Settings closed. With `cancel` everything is as it was when they opened, and agents let in since then are out.
 pub fn closed(app: &mut GlyphCraftApp, cancel: bool) -> Result<(), String> {
     #[cfg(not(target_arch = "wasm32"))]
@@ -145,13 +155,14 @@ mod link {
 
     impl Opened {
         /// `now` with the changes of this window taken back. What another one changed after it stays.
-        fn taken_back(self, now: &Saved) -> Saved {
+        fn taken_back(&self, now: &Saved) -> Saved {
             fn back<T: PartialEq>(before: T, left: &T, now: &mut T) {
                 if now == left {
                     *now = before;
                 }
             }
             let Opened { before, left } = self;
+            let before = before.clone();
             let mut next = now.clone();
             back(before.consent, &left.consent, &mut next.consent);
             let (to, was, from) = (&mut next.settings, &left.settings, before.settings);
@@ -265,15 +276,27 @@ mod link {
             Ok(())
         }
 
+        /// Whether `next` only turns agents off, which a request may do too. Anything else is refused to it.
+        fn may_put(&self, next: &Saved) -> Result<bool, String> {
+            let only_off = !next.consent && next.settings == self.saved.settings;
+            if file_access::scope().is_request() && !only_off && *next != self.saved {
+                return Err(PERSON_ONLY.into());
+            }
+            Ok(only_off)
+        }
+
+        pub(super) fn may_cancel(&mut self) -> Result<(), String> {
+            self.read();
+            let Some(opened) = &self.opened else { return Ok(()) };
+            self.may_put(&opened.taken_back(&self.saved)).map(|_| ())
+        }
+
         /// Saves `next`, which was made of what [`Self::read`] just read.
         fn put(&mut self, next: Saved) -> Result<(), String> {
             if next == self.saved {
                 return Ok(());
             }
-            let only_off = !next.consent && next.settings == self.saved.settings;
-            if file_access::scope().is_request() && !only_off {
-                return Err(PERSON_ONLY.into());
-            }
+            let only_off = self.may_put(&next)?;
             let dir = self.dir.as_deref().ok_or("the app has no settings folder, so agents can't be let in")?;
             let written = next.write(dir);
             if written.is_ok() || only_off {
@@ -303,8 +326,12 @@ mod link {
             if now.saturating_duration_since(self.read_at) >= READ_AGAIN {
                 self.read();
             }
-            if self.unsure.as_ref().is_some_and(|(_, since)| now.saturating_duration_since(*since) >= TRY_AGAIN) {
-                self.unsure = None;
+            if let Some((_, since)) = &self.unsure {
+                match TRY_AGAIN.checked_sub(now.saturating_duration_since(*since)).filter(|left| !left.is_zero()) {
+                    // Each frame asks again: a window at rest forgets it with the next one.
+                    Some(left) => ctx.request_repaint_after(left),
+                    None => self.unsure = None,
+                }
             }
             let allowed = self.allowed() && has_page && self.unsure.is_none();
             let Some(link) = &mut self.link else { return };
@@ -339,7 +366,6 @@ mod link {
                         control.close();
                         self.unsure = Some((why, now));
                         ctx.request_repaint();
-                        ctx.request_repaint_after(TRY_AGAIN);
                         return;
                     }
                 }

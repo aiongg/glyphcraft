@@ -191,6 +191,10 @@ fn settings(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
         language => language.map(str::to_string),
     };
     let design = params::flag(p, "newWindow")?;
+    if cancel && app.view.settings.open {
+        // Refused, Settings stay open: closed, nothing could be put back any more.
+        crate::control::agents::may_cancel(app)?;
+    }
     let st = &mut app.view.settings;
     if let Some(list) = list {
         st.word_list = list;

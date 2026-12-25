@@ -145,6 +145,8 @@ pub(super) fn forward(requests: &Receiver<ControlRequest>, to_ui: &Sender<Incomi
             }
             continue;
         }
+        // The window looks at whether agents are still let in, also when it is at rest.
+        ctx.request_repaint();
         // Claimed before it is answered, or the server could withdraw a call that starts.
         if request.dispatch.start() {
             let _ = request.reply.send(reply(calls.answer(&request.method, &request.params, motion::now(), send)));

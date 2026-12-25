@@ -215,7 +215,12 @@ impl Backend for Live {
         if !Saved::read(&self.dir).allows() {
             return Err(not_let_in());
         }
-        let held = self.settled().ok_or("nothing runs: no window of GlyphCraft is open for agents")?;
+        let held = match self.settled() {
+            Some(held) => held,
+            // Something an earlier session began may run there.
+            None if self.window_is_open() => self.route()?,
+            None => return Err("nothing runs: no window of GlyphCraft is open for agents".into()),
+        };
         held.run(|b| b.interaction(method, params))
     }
 

@@ -1,12 +1,17 @@
 //! Dialogs and panels in windows of the operating system, over the stand-in for the window system.
 
+use std::time::{Duration, Instant};
+
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::overlay;
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2, ViewportId, WindowLevel, pos2, vec2};
+use glyphcraft_host::agents::Saved;
 use serde_json::{Value, json};
 
 use super::onto;
 use crate::app::export_results::{Group, Row};
+use crate::control::agents::Agents;
+use crate::control::agents_tests::Folder;
 use crate::dialogs::prefs::table::Page;
 use crate::testing::native::NativeApp;
 
@@ -730,5 +735,54 @@ fn tooltips_are_off_over_a_window_beside_the_font() {
     for frame in 0..90 {
         t.window_frame(window, vec![Event::PointerMoved(step + vec2((frame % 2) as f32, 0.0))]);
         assert!(!t.app.tooltips.show, "after {frame} frames");
+    }
+}
+
+/// The person goes on in the main window while Settings hold what an agent typed there, by its title or by a click right into
+/// it: the agent's text is not entered, then or later.
+#[test]
+fn what_an_agent_typed_in_settings_is_not_entered_from_another_window() {
+    const SAVE_TO: &str = "Folder agents can save to";
+    for title in [true, false] {
+        let folder = Folder::new(if title { "by-title" } else { "by-click" });
+        let dir = folder.at("settings");
+        let mut t = NativeApp::gated();
+        t.app.control.agents = Some(Agents::new(Some(dir.clone()), None, &t.ctx).with_default_folder(folder.at("agents")));
+        let settings = opened(&mut t, "app.settings", json!({"section": "agents"}));
+        t.focus(settings);
+        t.frames(8);
+        let switch = middle(&t, settings, "Let AI agents use this window");
+        click(&mut t, settings, switch);
+        let end = Instant::now() + Duration::from_secs(20);
+        while t.app.control.roots.is_none() {
+            assert!(Instant::now() < end, "the server starts");
+            t.frame();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let before = Saved::read(&dir);
+        assert!(before.consent);
+
+        let field = |t: &mut NativeApp| {
+            let all = t.ok("ui.elements", json!({"limit": 2000}));
+            all["elements"].as_array().unwrap().iter().find(|e| e["label"] == SAVE_TO).unwrap_or_else(|| panic!("{all}")).clone()
+        };
+        let id = field(&mut t)["id"].clone();
+        t.ok("ui.click", json!({"element": id}));
+        t.frames(8);
+        t.ok("ui.text", json!({"text": "/"}));
+        t.frames(8);
+        assert_eq!(field(&mut t)["value"], "/", "it stands there");
+
+        if title {
+            t.focus(ViewportId::ROOT);
+        }
+        click(&mut t, ViewportId::ROOT, pos2(640.0, 400.0));
+        t.frames(8);
+        assert_eq!(Saved::read(&dir), before, "by title: {title}");
+        t.focus(settings);
+        let other = middle(&t, settings, "Control Port");
+        click(&mut t, settings, other);
+        t.frames(8);
+        assert_eq!(Saved::read(&dir), before, "by title: {title}, later");
     }
 }

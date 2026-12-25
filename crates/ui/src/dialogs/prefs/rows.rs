@@ -121,12 +121,12 @@ pub fn path_field(at: Rect) -> Rect {
     way.rect(Rect::from_min_max(logical.min, pos2(right, logical.bottom())))
 }
 
-/// A path to type, with the button `choose` behind it. Gives the path that was entered, and whether the button was pressed.
+/// The path of a folder requests may reach, to type, with the button `choose` behind it. Gives the path that was entered, and whether the button was pressed.
 pub fn path(ui: &mut Ui, at: Rect, id: egui::Id, name: &str, text: &str, placeholder: &str, choose: &str) -> (Option<String>, bool) {
     let way = Way::of(at);
     let logical = way.rect(at);
     let sign = Rect::from_min_size(pos2(logical.right() - PATH_BUTTON, logical.top()), vec2(PATH_BUTTON, logical.height()));
-    let entered = panel::salted(ui, id, |ui| Text::new(name, Some(text)).placeholder(placeholder).show(ui, path_field(at)));
+    let entered = panel::salted(ui, id, |ui| Text::new(name, Some(text)).placeholder(placeholder).guarded().show(ui, path_field(at)));
     let pressed = panel::salted(ui, (id, "choose"), |ui| panel::IconButton::new(Icon::Folder, choose).show(ui, way.rect(sign)));
     (entered, pressed.clicked())
 }

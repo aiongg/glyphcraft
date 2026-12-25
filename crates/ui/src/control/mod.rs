@@ -65,7 +65,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use craft::ui::runtime::commands::{CommandRef, FirePhase, FireSource, Fired};
-use craft::ui::runtime::focus;
 use craft::ui::runtime::motion;
 use craft::ui::runtime::windows::WindowHost;
 use craft_ext::ui::runtime::keys::gate;
@@ -144,6 +143,9 @@ const POINTS: &[&str] = &["ui.click", "ui.drag", "ui.move", "ui.wheel"];
 /// a command, and the command runs in the frame after.
 pub(crate) const SETTLES: u64 = 4;
 
+/// Most frames from the pass in which a field enters its text to the one in which the command it posts runs.
+const POSTS: u64 = 2;
+
 /// Most drains for messages that post further messages.
 const MOST_DRAINS: usize = 8;
 
@@ -198,8 +200,6 @@ pub struct Control {
     input: Input,
     /// The window input of a request that has not settled presses keys.
     keys: bool,
-    /// A request typed since the person last acted: a field may hold a text of it that is not entered yet.
-    typed: bool,
     /// What the person chose in the Mac's menu bar since the last frame.
     pub(crate) chosen: Vec<CommandRef>,
     by: By,
@@ -256,6 +256,16 @@ impl Control {
     fn scope(&self) -> Scope {
         let request = if self.roots.is_some() { self.by == By::Request } else { self.input != Input::Idle };
         if request { Scope::request(self.roots.clone()) } else { Scope::PERSON }
+    }
+
+    /// What the requests do in the pass of `now`, for the fields that take text.
+    fn in_pass(&self, now: Moment) -> field::Requests {
+        if self.roots.is_none() || self.by == By::Person {
+            return field::Requests::default();
+        }
+        let typing = self.input != Input::Idle;
+        let recent = |at: Moment| now.frame.saturating_sub(at.frame) + POSTS < SETTLES;
+        field::Requests { typing, acting: typing || self.request_at.is_some_and(recent) }
     }
 
     /// The scope of what the window works out by itself, such as previews, checks and pictures: inside the automation roots
@@ -435,7 +445,6 @@ fn run_method(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<V
     if app.control.queued > 0 {
         app.control.input = Input::InFlight;
         app.control.keys |= !POINTS.contains(&method) || !window_input::modifiers(method, params).is_ok_and(|mods| mods == Modifiers::NONE);
-        app.control.typed |= !POINTS.contains(&method);
     }
     match result {
         Ok(result) => result,
@@ -572,16 +581,6 @@ fn note(app: &mut GlyphCraftApp) {
     }
     if control.input != Input::Idle || control.window.as_ref().is_some_and(|host| !host.injected_idle()) {
         control.request_at = Some(now);
-    } else if control.person_waits && std::mem::take(&mut control.typed) && control.roots.is_some() {
-        // A field enters its text when the keyboard leaves it, which the person's press may bring about. The text is the
-        // request's, so it is entered before anything counts as the person's.
-        if let Some(host) = control.window.as_ref().filter(|host| host.typing()) {
-            field::enter_typed(&ctx);
-            if host.key_window() == ctx.viewport_id() {
-                focus::release_keyboard(&ctx);
-            }
-            control.request_at = Some(now);
-        }
     }
     if control.request_at.is_none_or(|at| at.settled(now)) {
         control.keys = false;
@@ -695,6 +694,9 @@ pub fn drain(app: &mut GlyphCraftApp) {
 /// dialog may act in the pass itself, before any drain.
 pub fn act<T>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut GlyphCraftApp) -> T) -> T {
     note(app);
+    if let Some(ctx) = &app.window {
+        field::requests(ctx, app.control.in_pass(now(app)));
+    }
     let scope = app.control.scope();
     within(app, &scope, f)
 }

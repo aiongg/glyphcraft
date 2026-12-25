@@ -4,13 +4,16 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use craft::ui::testing::input::key_press;
+use egui::{Event, Key, Modifiers, PointerButton};
+use glyphcraft_engine::file_access::AutomationRoots;
 use glyphcraft_engine::fontinfo::Scope;
 use glyphcraft_model::Instance;
 use glyphcraft_model::PerAxis;
 use serde_json::{Value, json};
 
 use super::{OWN, Page, Where, asked};
-use crate::places::testing::{chord, element, enter, found, go, key, press, started, steps};
+use crate::places::testing::{chord, element, enter, found, go, key, press, rect, started, steps};
 use crate::testing::TestApp;
 
 fn open(params: Value) -> TestApp {
@@ -112,6 +115,38 @@ fn a_name_typed_in_the_window_is_one_step() {
     chord(&mut t, "z");
     assert_eq!(t.app.session.font().unwrap().family_name, name);
     assert!(shows(&t));
+}
+
+/// Under automation roots a text a request typed is entered by the request's own input, or by the person once they changed it.
+#[test]
+fn a_name_a_request_typed_is_entered_as_the_requests_or_not_at_all() {
+    let root = std::env::temp_dir().join(format!("glyphcraft-ui-info-typed-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let button = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    for (ends, entered) in [("a press", None), ("an edit", Some("Harbors")), ("Tab of the request", Some("Harbor"))] {
+        let mut t = open(json!({"page": "names"}));
+        t.app.control.roots = AutomationRoots::new(Some(&root), Some(&root)).unwrap();
+        let before = t.app.session.font().unwrap().family_name.clone();
+        click(&mut t, "textInput", "Family name");
+        chord(&mut t, "a");
+        t.ok("ui.text", json!({"text": "Harbor"}));
+        t.frames(8);
+        match ends {
+            "a press" => {
+                let at = rect(&mut t, "Designer").center();
+                t.frame_with(vec![Event::PointerMoved(at), button(at, true)]);
+                t.frame_with(vec![button(at, false)]);
+            }
+            "an edit" => {
+                t.frame_with(vec![Event::Text("s".into())]);
+                t.frame_with(vec![key_press(Key::Enter, Modifiers::NONE)]);
+            }
+            _ => key(&mut t, "Tab", json!({})),
+        }
+        t.frames(8);
+        assert_eq!(t.app.session.font().unwrap().family_name, entered.unwrap_or(before.as_str()), "{ends}");
+    }
+    std::fs::remove_dir_all(&root).unwrap();
 }
 
 /// Whatever has the keyboard in the window, Undo takes back what was entered there and Redo brings it again: after Tab the

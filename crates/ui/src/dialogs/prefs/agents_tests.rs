@@ -110,7 +110,24 @@ fn a_request_that_presses_the_page_lets_nobody_in_and_opens_no_folder() {
     assert!(!saved(&t).consent, "and not on");
 }
 
-/// What a request typed and did not enter is the request's, also when the keyboard leaves the field by the person's press.
+/// The person presses `at` as one taps: the button goes up in the frame after.
+fn tap(t: &mut TestApp, at: egui::Pos2) {
+    let button = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    t.frame_with(vec![Event::PointerMoved(at), button(true)]);
+    t.frame_with(vec![button(false)]);
+    t.frames(8);
+}
+
+/// A request types `text` into the field called `name` and leaves it there.
+fn leaves(t: &mut TestApp, name: &str, text: &str) {
+    let field = element(t, name);
+    t.ok("ui.click", json!({"element": field}));
+    t.frames(3);
+    t.ok("ui.text", json!({"text": text}));
+    t.frames(8);
+}
+
+/// What a request typed and did not enter never counts, whether the person's press ends the typing or they go on in the field.
 #[test]
 fn a_press_of_the_person_does_not_enter_what_a_request_typed() {
     let folder = Folder::new("left");
@@ -120,21 +137,42 @@ fn a_press_of_the_person_does_not_enter_what_a_request_typed() {
     until(&mut t, "the server starts", |t| port(t).is_some());
     let before = saved(&t);
     for (name, text, other) in [(OPEN_FROM, "/", SAVE_TO), (SAVE_TO, "/", PORT), (PORT, "7990", OPEN_FROM)] {
-        let field = element(&mut t, name);
-        t.ok("ui.click", json!({"element": field}));
-        t.frames(3);
-        t.ok("ui.text", json!({"text": text}));
-        t.frames(8);
+        leaves(&mut t, name, text);
         let at = rect(&mut t, other).center();
-        let button = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
-        t.frame_with(vec![Event::PointerMoved(at), button(true)]);
-        t.frame_with(vec![button(false)]);
-        t.frames(8);
+        tap(&mut t, at);
         assert_eq!(saved(&t), before, "{name}");
     }
+    leaves(&mut t, SAVE_TO, "/");
+    t.frame_with(vec![Event::Text(" ".into())]);
+    t.frame_with(vec![key_press(Key::Enter, Modifiers::NONE)]);
+    t.frames(8);
+    assert_eq!(saved(&t), before, "a key of the person's does not make it theirs");
+
     let fonts = folder.at("outside").to_string_lossy().into_owned();
-    enter(&mut t, SAVE_TO, &fonts);
-    assert_eq!(saved(&t).settings.write_root, fonts, "the person's own typing counts");
+    leaves(&mut t, SAVE_TO, "/");
+    t.frame_with(vec![key_press(Key::A, Modifiers::COMMAND)]);
+    t.frame_with(vec![Event::Text(fonts.clone())]);
+    t.frame_with(vec![key_press(Key::Enter, Modifiers::NONE)]);
+    t.frames(8);
+    assert_eq!(saved(&t).settings.write_root, fonts, "nothing of the request's text is left");
+}
+
+#[test]
+fn a_quick_cancel_takes_everything_back_after_a_request_typed() {
+    let folder = Folder::new("tap");
+    let mut t = window(&folder, None);
+    settings(&mut t, json!({"section": "agents"}));
+    click(&mut t, SWITCH);
+    until(&mut t, "the server starts", |t| port(t).is_some());
+    enter(&mut t, OPEN_FROM, &folder.at("outside").to_string_lossy());
+    let before = saved(&t);
+    leaves(&mut t, SAVE_TO, "/");
+    t.error("engine.execute", json!({"command": "app.settings", "params": {"cancel": true}}));
+    assert_eq!((saved(&t), t.app.view.settings.open), (before, true), "a request can't, and the person still can");
+    t.frames(8);
+    let at = rect(&mut t, "Cancel").center();
+    tap(&mut t, at);
+    assert_eq!((saved(&t), t.app.view.settings.open), (Saved::default(), false));
 }
 
 /// A name that is wider than its column stands on several lines, whole, and the control beside the first one.

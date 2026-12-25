@@ -304,6 +304,12 @@ impl<'a> Text<'a> {
         Text { shape: Shape { limit, ..self.shape }, ..self }
     }
 
+    /// What is entered in it decides what a request may do ([`Shape::guarded`]).
+    #[must_use]
+    pub fn guarded(self) -> Self {
+        Text { shape: Shape { guarded: true, ..self.shape }, ..self }
+    }
+
     /// Its characters are equally wide, as in code.
     #[must_use]
     pub fn mono(self) -> Self {
