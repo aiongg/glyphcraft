@@ -164,6 +164,7 @@ mod tests {
     /// The names that are changed, each with the renames made in the same edit, and whether the lock of `A` refuses it.
     #[test]
     fn a_locked_glyph_is_followed_through_renames() {
+        #[allow(clippy::type_complexity)]
         let cases: &[(&[(&str, &str)], &str, bool)] = &[
             (&[], "A", true),
             (&[], "B", false),

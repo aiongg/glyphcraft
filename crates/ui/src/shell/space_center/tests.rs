@@ -228,7 +228,7 @@ fn the_selected_column_stays_on_its_glyph() {
         let mut app = app();
         ok(&mut app, "window.spaceCenter", json!({"text": "noe", "select": at}));
         for (id, params) in &steps {
-            app.run_now(Msg::run(*id, params.clone()), false).unwrap();
+            app.run_now(Msg::run(id, params.clone()), false).unwrap();
         }
         assert_eq!(app.view.space_center.selected, want, "{at}: {steps:?}");
     }

@@ -104,6 +104,7 @@ pub struct Effects {
     tried: Option<Tried>,
     /// The letters the rules of a feature take, as words, for the code they were read from and the order, which says what
     /// character each glyph is.
+    #[allow(clippy::type_complexity)]
     letters: Option<(Arc<Features>, Rc<Order>, HashMap<String, String>)>,
 }
 

@@ -743,7 +743,7 @@ impl Batch {
         let all = Rc::new(list);
         let stays = |pair: &&Pair| self.turned.get(&pair.to) != Some(&false);
         let pairs = if self.turned.is_empty() { Rc::clone(&all) } else { Rc::new(all.iter().filter(stays).cloned().collect()) };
-        let on = if pairs.len() == all.len() { Some(true) } else { Some(false).filter(|_| pairs.is_empty()) };
+        let on = if pairs.len() == all.len() { Some(true) } else { pairs.is_empty().then_some(false) };
         let sections = if all.is_empty() { Vec::new() } else { vec![Section { group: Group::On, on, range: 0..all.len() }] };
         Listed {
             doc: Some(asked.doc),

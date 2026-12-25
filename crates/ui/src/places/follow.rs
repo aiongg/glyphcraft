@@ -101,7 +101,7 @@ impl Then {
 
 /// The reply of the step `n` of `command`.
 fn step<'a>(command: &CommandRef, reply: &'a Value, n: usize) -> Option<&'a Value> {
-    if command.id == BATCH { reply.get("results")?.get(n) } else { Some(reply).filter(|_| n == 0) }
+    if command.id == BATCH { reply.get("results")?.get(n) } else { (n == 0).then_some(reply) }
 }
 
 fn index(reply: &Value, at: &str) -> Option<usize> {

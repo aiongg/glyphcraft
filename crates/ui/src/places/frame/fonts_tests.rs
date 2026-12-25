@@ -15,6 +15,7 @@ use crate::places::{PLACES, Place, PlaceCx, info};
 use crate::testing::TestApp;
 
 /// A field for the left side of o, by the way it is found: one of a panel, and the one on the paper.
+#[allow(clippy::type_complexity)]
 const FIELDS: [(&str, fn(&mut TestApp) -> String); 2] =
     [("the panel", |t| numbers(t, "Left sidebearing").remove(0)), ("the paper", |t| element(t, "Left of o"))];
 
