@@ -762,11 +762,18 @@ fn widened(font: &Font, before: &Font, i: usize) -> Option<(AxisRange, Vec<(f64,
         if wider.maximum > range.maximum && wider.maximum > last.0 {
             points.push((wider.maximum, last.1 - (wider.maximum - last.0)));
         }
+        // A full map takes no point, and an end without its point would lead to another place.
         if map.pairs.len() + points.len() > MAX_MAPPING_POINTS {
-            points.clear();
+            for (user, _) in points.drain(..) {
+                if user < range.minimum {
+                    wider.minimum = range.minimum;
+                } else {
+                    wider.maximum = range.maximum;
+                }
+            }
         }
     }
-    Some((wider, points))
+    (wider != range).then_some((wider, points))
 }
 
 /// Adds `points` (`(user, design)`) to the `Axis Mappings` of the axis tagged `tag`, which has some.
@@ -1047,6 +1054,22 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn a_stated_range_stays_where_its_full_falling_map_takes_no_new_end() {
+        for (len, widens) in [(MAX_MAPPING_POINTS - 1, true), (MAX_MAPPING_POINTS, false)] {
+            let users: Vec<String> = (0..len).map(|k| (400 + k).to_string()).collect();
+            let map: Vec<(&str, f64)> = users.iter().zip(0i32..).map(|(u, k)| (u.as_str(), 1000.0 - f64::from(k))).collect();
+            let low = map.last().unwrap().1;
+            let last = 400.0 + (1000.0 - low);
+            let before = stated((400.0, 400.0, last), &map, &[1000.0, low]);
+            let mut f = stated((400.0, 400.0, last), &map, &[1000.0, 700.0]);
+            widen_stated_ranges(&mut f, &before);
+            let maximum = if widens { last + (low - 700.0) } else { last };
+            assert_eq!(ends_of(&f), (400.0, 400.0, maximum), "{len} points");
+            assert_eq!(stated_map(&f, 0).pairs().len(), MAX_MAPPING_POINTS, "{len} points");
+        }
     }
 
     #[test]
