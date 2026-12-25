@@ -2785,6 +2785,93 @@ mod tests {
         assert_eq!(write(&font).unwrap().ufos, ufos);
     }
 
+    /// A master's UFO states the master's value wherever a reader would take another without it, whichever side changed.
+    #[test]
+    fn each_masters_file_states_its_own_value() {
+        #[derive(Clone, Copy, Debug)]
+        enum Do {
+            Leave,
+            Clear,
+            Set(i64),
+        }
+        use Do::{Clear, Leave, Set};
+        const ASCENDER: (&str, &str) = ("openTypeOS2TypoAscender", "typoAscender");
+        // A file without this key says 50.
+        const THICKNESS: (&str, &str) = ("postscriptUnderlineThickness", "underlineThickness");
+        // The key, what the files of Light (the default) and Bold state, what is done to each, then what Bold's file states
+        // and the value Bold has once it is read again.
+        type Row = ((&'static str, &'static str), [Option<i64>; 2], [Do; 2], Option<i64>, Option<i64>);
+        let table: &[Row] = &[
+            (ASCENDER, [Some(750), Some(750)], [Leave, Leave], Some(750), Some(750)),
+            (ASCENDER, [Some(750), Some(700)], [Leave, Leave], Some(700), Some(700)),
+            (ASCENDER, [Some(750), None], [Leave, Leave], None, Some(750)),
+            (ASCENDER, [None, Some(700)], [Leave, Leave], Some(700), Some(700)),
+            // Bold changes.
+            (ASCENDER, [Some(750), Some(700)], [Leave, Set(750)], Some(750), Some(750)),
+            (ASCENDER, [Some(750), Some(700)], [Leave, Set(650)], Some(650), Some(650)),
+            (ASCENDER, [Some(750), Some(700)], [Leave, Clear], Some(750), Some(750)),
+            (ASCENDER, [Some(750), Some(750)], [Leave, Set(700)], Some(700), Some(700)),
+            (ASCENDER, [Some(750), None], [Leave, Set(750)], Some(750), Some(750)),
+            (ASCENDER, [Some(750), None], [Leave, Set(700)], Some(700), Some(700)),
+            (ASCENDER, [None, Some(700)], [Leave, Clear], None, None),
+            // Light changes.
+            (ASCENDER, [Some(750), Some(700)], [Set(700), Leave], Some(700), Some(700)),
+            (ASCENDER, [Some(750), Some(700)], [Set(800), Leave], Some(700), Some(700)),
+            (ASCENDER, [Some(750), Some(700)], [Clear, Leave], Some(700), Some(700)),
+            (ASCENDER, [Some(750), Some(750)], [Set(800), Leave], Some(800), Some(800)),
+            (ASCENDER, [Some(750), None], [Set(800), Leave], None, Some(800)),
+            (ASCENDER, [None, None], [Set(800), Leave], Some(800), Some(800)),
+            // Both change.
+            (ASCENDER, [Some(750), Some(700)], [Set(800), Set(800)], Some(800), Some(800)),
+            (ASCENDER, [Some(750), Some(700)], [Set(800), Clear], Some(800), Some(800)),
+            (ASCENDER, [Some(750), Some(750)], [Set(800), Set(750)], Some(750), Some(750)),
+            (ASCENDER, [Some(750), None], [Set(800), Set(750)], Some(750), Some(750)),
+            // A key whose absence says a value.
+            (THICKNESS, [Some(100), Some(70)], [Leave, Set(100)], Some(100), Some(100)),
+            (THICKNESS, [Some(100), Some(50)], [Leave, Leave], Some(50), Some(50)),
+            (THICKNESS, [Some(100), Some(50)], [Leave, Set(100)], Some(100), Some(100)),
+            (THICKNESS, [Some(100), Some(50)], [Set(80), Leave], Some(50), Some(50)),
+            (THICKNESS, [Some(100), None], [Leave, Leave], None, Some(50)),
+            (THICKNESS, [Some(100), None], [Leave, Set(100)], Some(100), Some(100)),
+            (THICKNESS, [Some(100), None], [Set(80), Leave], None, Some(50)),
+            (THICKNESS, [Some(100), Some(70)], [Set(70), Leave], Some(70), Some(70)),
+            (THICKNESS, [Some(100), Some(70)], [Leave, Clear], Some(100), Some(100)),
+        ];
+        fn change(params: &mut glyphcraft_model::Params, name: &str, what: Do) {
+            match what {
+                Leave => {}
+                Clear => {
+                    params.remove(name);
+                }
+                Set(v) => params.set(name, Value::Number(glyphcraft_plist::Number::int(v))),
+            }
+        }
+        for row @ ((key, name), files, [light, bold], in_file, value) in table {
+            let (doc, mut ufos) = two_masters();
+            for (style, stated) in ["Light", "Bold"].into_iter().zip(files) {
+                let stated = stated.map(|v| format!("<key>{key}</key><integer>{v}</integer>")).unwrap_or_default();
+                let info = format!(
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\"?><plist version=\"1.0\"><dict><key>familyName</key><string>Duo</string>\
+<key>styleName</key><string>{style}</string><key>unitsPerEm</key><integer>1000</integer>{stated}</dict></plist>"
+                );
+                ufos.get_mut(&format!("Duo-{style}.ufo")).unwrap().insert("fontinfo.plist".into(), info.into_bytes());
+            }
+            let mut font = read(&doc, &ufos).unwrap();
+            change(&mut Arc::make_mut(&mut font.info).params, name, *light);
+            change(&mut Arc::make_mut(&mut font.masters)[1].params, name, *bold);
+            let out = write(&font).unwrap();
+            let info = String::from_utf8(out.ufos["Duo-Bold.ufo"]["fontinfo.plist"].clone()).unwrap();
+            let info: String = info.split_whitespace().collect();
+            match in_file {
+                Some(v) => assert!(info.contains(&format!("<key>{key}</key><integer>{v}</integer>")), "{row:?}: {info}"),
+                None => assert!(!info.contains(key), "{row:?}: {info}"),
+            }
+            let back = read(&out.document, &out.ufos).unwrap();
+            let read = back.masters[1].params.get(name).or_else(|| back.info.params.get(name)).and_then(Value::as_num).map(|v| v.as_f64());
+            assert_eq!(read, value.map(|v| v as f64), "{row:?}");
+        }
+    }
+
     /// [`two_masters`] with a second instance, one the model holds nothing of but its name and
     /// place, and an unmodelled child in the first.
     fn two_instances() -> (String, BTreeMap<String, Files>) {
