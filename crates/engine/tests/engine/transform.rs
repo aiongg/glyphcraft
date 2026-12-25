@@ -851,3 +851,20 @@ fn a_quarter_turn_about_a_half_unit_keeps_the_size() {
         assert_eq!(turned(), ((0.0, 101.0), (0.0, 300.0)), "{id}, twice");
     }
 }
+
+/// A base and its composite turned together: the component stays on its base, on the grid, though the center of both is between two
+/// units.
+#[test]
+fn a_quarter_turn_of_a_base_and_its_composite_leaves_the_component_in_place() {
+    let mut s = Session::with_document();
+    run(&mut s, "path.addRectangle", json!({"glyph": "A", "x": 0, "y": 0, "width": 101, "height": 300}));
+    s.edit("component", |font| {
+        let mut c = Component::new("A", 0.0, 0.0);
+        c.info.alignment = Alignment::Disabled;
+        font.glyph_mut("B")?.layers[0].shapes.push(Shape::Component(c));
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "transform.rotateClockwise", json!({"glyphs": ["A", "B"], "angle": 90}));
+    assert_eq!(placement(&s), [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+}
