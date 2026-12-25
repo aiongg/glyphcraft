@@ -395,10 +395,8 @@ fn hash_included_files(files: &glyphcraft_fea::VirtualFiles, dir: &std::path::Pa
                     continue;
                 }
                 let Some(real) = candidate.canonicalize().ok().filter(|real| allowed(real)) else {
-                    // A refused file is as if it were not there. The compiler's message then says
-                    // less than without a check, so the two compiles don't stand for each other.
+                    // A refused file is as if it were not there.
                     false.hash(hasher);
-                    files.include_check().is_some().hash(hasher);
                     continue;
                 };
                 let Ok(meta) = std::fs::metadata(&real) else {
@@ -447,6 +445,7 @@ pub(crate) fn included(font: &Font, from: &Includes<'_>) -> Option<Included> {
     }
     files = files.with_include_texts(from.texts.clone());
     let (mut hasher, mut texts) = (DefaultHasher::new(), Vec::new());
+    files.include_check().is_some().hash(&mut hasher);
     hash_included_files(&files, dir, &mut hasher, &mut texts).then(|| Included { key: hasher.finish(), code: texts })
 }
 
@@ -552,11 +551,16 @@ pub(crate) fn prepare(
     if let Some(at) = StaticLocation::of_target(values) {
         at.hash(&mut hasher);
     }
+    // The entries are virtual files the assembly includes; only other files count.
+    let includes = includes_others(&files);
+    // With a check the compiler says less of a file it does not read, whatever the reason and also without a folder, so
+    // a compile with one and a compile without one don't stand for each other.
+    if includes {
+        files.include_check().is_some().hash(&mut hasher);
+    }
     let keyed = include_dir.is_none_or(|dir| hash_included_files(&files, dir, &mut hasher, &mut Vec::new()));
     // Zero marks a state that compiled nothing.
     let hash = hasher.finish().max(1);
-    // The entries are virtual files the assembly includes; only other files count.
-    let includes = includes_others(&files);
     let mut stored = DefaultHasher::new();
     for entry in features.prefixes.iter().chain(&features.classes).chain(&features.features) {
         entry.code.hash(&mut stored);

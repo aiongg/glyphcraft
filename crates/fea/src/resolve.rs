@@ -74,6 +74,9 @@ pub struct IncludedFile {
     pub text: Result<Arc<str>, String>,
     /// The file is not UTF-8: `text` has U+FFFD where it could not be read.
     pub lossy: bool,
+    /// Where it was looked for when no file was found that may be read: paths from the include
+    /// folder, as `name` is for a file that was found. Empty otherwise.
+    pub tried: BTreeSet<String>,
 }
 
 /// The files on disk `files` includes, each once: those of a file in the order it names them,
@@ -86,6 +89,8 @@ pub fn included_files(files: &VirtualFiles, limits: &Limits) -> Vec<IncludedFile
     let most = limits.include_files.min(crate::MAX_INCLUDE_FILES);
     let mut out = Vec::new();
     let mut seen = BTreeSet::from([root.clone()]);
+    // Where in `out` the files are that were not found, by what the code calls them.
+    let mut unread: HashMap<String, usize> = HashMap::new();
     // The files to look into with how deep they lie, the next one last.
     let mut pending: Vec<(String, Arc<str>, usize)> = vec![(root, Arc::from(files.root_text()), 1)];
     while let Some((from, text, at)) = pending.pop() {
@@ -99,7 +104,13 @@ pub fn included_files(files: &VirtualFiles, limits: &Limits) -> Vec<IncludedFile
             }
             let Some(name) = loader.target(&from, raw) else {
                 if seen.insert(raw.to_string()) {
-                    out.push(IncludedFile { name: raw.to_string(), path: None, text: Err(loader.not_found(raw)), lossy: false });
+                    unread.insert(raw.to_string(), out.len());
+                    let text = Err(loader.not_found(raw));
+                    out.push(IncludedFile { name: raw.to_string(), path: None, text, lossy: false, tried: BTreeSet::new() });
+                }
+                // Another file that names it so is looked in from its own folder.
+                if let Some(file) = unread.get(raw).and_then(|i| out.get_mut(*i)) {
+                    file.tried.extend(candidates(&loader.root_dir, &from, raw));
                 }
                 continue;
             };
@@ -111,12 +122,12 @@ pub fn included_files(files: &VirtualFiles, limits: &Limits) -> Vec<IncludedFile
                 continue;
             }
             let file = match loader.from_disk(&name) {
-                Err(why) => IncludedFile { name, path: None, text: Err(why), lossy: false },
-                Ok((real, Contents::Text(text))) => IncludedFile { name, path: Some(real), text: Ok(text), lossy: false },
+                Err(why) => IncludedFile { name, path: None, text: Err(why), lossy: false, tried: BTreeSet::new() },
+                Ok((real, Contents::Text(text))) => IncludedFile { name, path: Some(real), text: Ok(text), lossy: false, tried: BTreeSet::new() },
                 Ok((real, Contents::Bytes(bytes))) => {
                     let text = String::from_utf8_lossy(&bytes);
                     let lossy = matches!(text, std::borrow::Cow::Owned(_));
-                    IncludedFile { name, path: Some(real), text: Ok(Arc::from(&*text)), lossy }
+                    IncludedFile { name, path: Some(real), text: Ok(Arc::from(&*text)), lossy, tried: BTreeSet::new() }
                 }
             };
             if let Ok(text) = &file.text {
@@ -313,8 +324,12 @@ impl<'a> Loader<'a> {
 /// The first of the candidate paths for `raw`, included from `from`, that `exists`; `None`
 /// when the path is refused or names no file.
 pub(crate) fn resolve(root_dir: &str, from: &str, raw: &str, exists: impl Fn(&str) -> bool) -> Option<String> {
-    let candidates = [normalize(root_dir, raw), normalize(parent(from), raw)];
-    candidates.into_iter().flatten().find(|p| exists(p))
+    candidates(root_dir, from, raw).find(|p| exists(p))
+}
+
+/// Where `raw`, included from `from`, is looked for, the first place first.
+fn candidates(root_dir: &str, from: &str, raw: &str) -> impl Iterator<Item = String> {
+    [normalize(root_dir, raw), normalize(parent(from), raw)].into_iter().flatten()
 }
 
 pub(crate) fn parent(path: &str) -> &str {
