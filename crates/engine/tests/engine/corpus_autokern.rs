@@ -58,7 +58,9 @@ fn correlation(pairs: &[(f64, f64)]) -> f64 {
     if vx == 0.0 || vy == 0.0 { 0.0 } else { cov / (vx * vy).sqrt() }
 }
 
-/// The clipping depths the sweeps try, as shares of the x-height.
+/// The most one height counts in the sweep of auto-kerning, in x-heights.
+const KERN_DEPTHS: [f64; 5] = [0.50, 0.75, 1.00, 1.50, 2.00];
+/// The clipping depths the sweep of Build Kerning Groups tries, as shares of the x-height.
 const DEPTH_SHARES: [f64; 7] = [0.10, 0.15, 0.20, 0.25, 0.30, 0.40, 0.50];
 /// The largest difference the sweep of Build Kerning Groups allows, at 1,000 units per em.
 const MAX_DIFFERENCE: f64 = 10.0;
@@ -237,7 +239,7 @@ fn measure(path: &Path, speed: bool) -> Vec<String> {
         if off > 20.0 {
             failures.push(format!("{name} / {}: median difference {off:.1} > 20 units per 1,000", m.name));
         }
-        for depth in DEPTH_SHARES {
+        for depth in KERN_DEPTHS {
             let both = proposals(&mut s, &m.id, &pairs, &stored, depth);
             println!(
                 "    depth share {depth:.2}: sign agrees {:5.1}%  median {:.1} units per 1,000 off",

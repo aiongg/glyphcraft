@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use glyphcraft_model::{Font, MAX_NAME_LEN, metric};
 use glyphcraft_spacing::kerning::pairs::{ListedPair, stored_pairs};
-use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing, group_list, members};
+use glyphcraft_spacing::kerning::{Direction, GroupSide, KernIndex, Position, Side, facing, group_list, members};
 use glyphcraft_spacing::metrics_source;
 use serde_json::{Map, Value, json};
 
@@ -417,12 +417,6 @@ fn review_rows(s: &mut Session, p: &Value) -> Result<Value> {
     let direction = direction_param(&p)?;
     let font = s.font()?;
     let master = super::shared::master(&p, font)?;
-    let source_master = source_of(font, &master);
-    // Of two spellings of one pair the first stored applies, as in lookup.
-    let mut stored: HashMap<(String, String), f64> = HashMap::new();
-    for pair in stored_pairs(font, direction, &source_master) {
-        stored.entry((pair.left().command(), pair.right().command())).or_insert(pair.value);
-    }
     let map = char_map(font);
     let sides: Vec<Option<std::result::Result<(String, String), String>>> = rows.iter().map(|r| row_pair(font, &map, r)).collect();
     // The text of each `#KPL:W` row's marked line: what a window draws around the pair.
@@ -434,6 +428,12 @@ fn review_rows(s: &mut Session, p: &Value) -> Result<Value> {
             Some((glyphs, mark?))
         })
         .collect();
+
+    // The value the pair has on the canvas: its own, else its groups'.
+    let index = KernIndex::new(font);
+    let table = index.table(direction, &master).map_err(|e| p.bad(e.to_string()))?;
+    let stored = |left: &str, right: &str| table.value(&Side::parse(left).ok()?, &Side::parse(right).ok()?);
+    let values: Vec<Option<f64>> = sides.iter().map(|found| found.as_ref()?.as_ref().ok().and_then(|(l, r)| stored(l, r))).collect();
 
     let propose = match p.get("propose") {
         None | Some(Value::Null) | Some(Value::Bool(false)) => None,
@@ -482,9 +482,12 @@ fn review_rows(s: &mut Session, p: &Value) -> Result<Value> {
         params.insert("apply".into(), json!(false));
         let reply = super::autokern::auto_kern(s, &Value::Object(params))?;
         for v in reply.get("pairs").and_then(Value::as_array).into_iter().flatten() {
-            let side = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
-            if let (Some(l), Some(r)) = (side("left"), side("right")) {
-                proposed.insert((l, r), json!({ "value": v.get("value"), "previous": v.get("previous"), "result": v.get("result") }));
+            let found = json!({ "value": v.get("value"), "previous": v.get("previous"), "result": v.get("result") });
+            for asked in v.get("for").and_then(Value::as_array).into_iter().flatten() {
+                let side = |at: usize| asked.get(at).and_then(Value::as_str).map(str::to_string);
+                if let (Some(l), Some(r)) = (side(0), side(1)) {
+                    proposed.insert((l, r), found.clone());
+                }
             }
         }
         proposal = json!({ "pairs": reply.get("pairs"), "targets": reply.get("targets"), "skipped": reply.get("skipped") });
@@ -507,7 +510,7 @@ fn review_rows(s: &mut Session, p: &Value) -> Result<Value> {
                         let key = (l.clone(), r.clone());
                         map.insert("left".into(), json!(l));
                         map.insert("right".into(), json!(r));
-                        map.insert("value".into(), json!(stored.get(&key)));
+                        map.insert("value".into(), json!(values.get(i).copied().flatten()));
                         if let Some(found) = proposed.get(&key).filter(|_| covered.contains(&i)) {
                             map.insert("proposed".into(), found.clone());
                         }
