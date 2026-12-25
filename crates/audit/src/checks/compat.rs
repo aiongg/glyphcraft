@@ -889,8 +889,18 @@ fn start_point(g0: &[Item], g1: &[Item], ix: usize, tolerance: f64, matching: &[
     let costs = |c0: &[Vec2], fwd: &[Vec2], rev: &[Vec2]| -> Vec<f64> {
         ib.rots.iter().map(|&(r, i, _)| rotated_cost(c0, if r { rev } else { fwd }, i)).collect()
     };
+    // Only a path that encloses its shape the other way round is turned: of one that runs as its partner does, some nodes
+    // may lie nearer to the partner's in the other direction.
+    let (area, other) = (a.green[0], b.green[0]);
+    let turned = (area != 0.0 && other != 0.0).then_some((area < 0.0) != (other < 0.0));
+    let least = |costs: &[f64]| {
+        let ways = ib.rots.iter().map(|rot| rot.0);
+        let allowed: Vec<f64> =
+            costs.iter().zip(ways).map(|(cost, way)| if turned.is_none_or(|t| t == way) { *cost } else { f64::INFINITY }).collect();
+        argmin(&allowed).filter(|(_, cost)| cost.is_finite())
+    };
     let first = costs(&ia.fwd, &ib.fwd, &ib.rev);
-    let (best, mut min_cost) = argmin(&first)?;
+    let (best, mut min_cost) = least(&first)?;
     let mut first_cost = *first.first()?;
     let &(reverse, _, proposed) = ib.rots.get(best)?;
     if min_cost < first_cost * tolerance {
@@ -905,7 +915,7 @@ fn start_point(g0: &[Item], g1: &[Item], ix: usize, tolerance: f64, matching: &[
             let fwd: Vec<Vec2> = ib.fwd.iter().map(|p| t1(*p)).collect();
             let rev: Vec<Vec2> = ib.rev.iter().map(|p| t1(*p)).collect();
             let again = costs(&c0, &fwd, &rev);
-            if let (Some((_, m)), Some(f)) = (argmin(&again), again.first()) {
+            if let (Some((_, m)), Some(f)) = (least(&again), again.first()) {
                 min_cost = m;
                 first_cost = *f;
             }

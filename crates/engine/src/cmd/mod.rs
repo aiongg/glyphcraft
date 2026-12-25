@@ -32,6 +32,7 @@ pub mod bitmap_edit;
 mod bitmap_region;
 pub(crate) mod bitmap_strikes;
 mod bitmap_view;
+mod capital_marks;
 mod cell_marks;
 mod clipboard;
 mod clipboard_route;
@@ -151,6 +152,7 @@ mod loss_report;
 mod master_refs;
 mod master_set;
 pub mod masters;
+mod match_causes;
 mod match_masters;
 mod measure;
 mod measure_line;
@@ -328,7 +330,7 @@ mod segment_reshape;
 mod selections;
 mod stat_labels;
 pub mod status;
-mod stem_filters;
+pub(crate) mod stem_filters;
 mod tab_previews;
 mod tabs;
 pub mod tension;
@@ -681,6 +683,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     features_rules::specs,
     features_rules_edit::specs,
     features_dots::specs,
+    capital_marks::specs,
     axes::specs,
     shape_order_view::specs,
     menus::specs,
