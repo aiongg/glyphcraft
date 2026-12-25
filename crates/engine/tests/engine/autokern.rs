@@ -681,9 +681,9 @@ fn a_letter_with_a_stroke_joins_the_group_of_the_letter_without_it() {
         ("b", with_bowl(rect(40.0, 0.0, 120.0, 700.0))),
         ("L", vec![stem.clone(), foot.clone()]),
         ("Lslash", vec![stem.clone(), foot, polygon([[0.0, 240.0], [340.0, 440.0], [340.0, 510.0], [0.0, 310.0]])]),
-        ("F", [&arms[..], &[stem.clone()]].concat()),
+        ("F", [&arms[..], std::slice::from_ref(&stem)].concat()),
         ("E", [&arms[..], &[stem.clone(), rect(140.0, 0.0, 425.0, 80.0)]].concat()),
-        ("P", [&head[..], &[stem.clone()]].concat()),
+        ("P", [&head[..], std::slice::from_ref(&stem)].concat()),
         ("R", [&head[..], &[stem, leg]].concat()),
     ];
     for (name, paths) in &letters {

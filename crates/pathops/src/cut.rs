@@ -78,7 +78,7 @@ impl Cuts {
             }
         }
         let (paired, splits) = crossings.split_at(self.pairs.len().saturating_mul(2));
-        let pairs = paired.chunks_exact(2).filter_map(|pair| if let [a, b] = pair { Some((*a, *b)) } else { None }).collect();
+        let pairs = paired.as_chunks::<2>().0.iter().map(|[a, b]| (*a, *b)).collect();
         Ok(Ok(Cuts { pairs, splits: splits.to_vec() }))
     }
 }
