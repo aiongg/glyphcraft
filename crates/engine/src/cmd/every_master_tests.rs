@@ -3,7 +3,8 @@
 
 use std::sync::Arc;
 
-use glyphcraft_model::{Axis, Glyph};
+use glyphcraft_model::corner::{CornerHint, CornerTarget, corner_hint};
+use glyphcraft_model::{Anchor, Axis, Glyph, Layer, Node, NodeKind, Path, Shape};
 use serde_json::{Value, json};
 
 use crate::Session;
@@ -88,11 +89,11 @@ fn a_step_that_names_nodes_needs_lists_that_begin_alike() {
     s.edit("begins with a handle", |f| {
         let mut glyph = f.glyph_mut("n")?;
         for (nth, layer) in glyph.layers.iter_mut().enumerate() {
-            let glyphcraft_model::Shape::Path(path) = &mut layer.shapes[0] else { panic!("no path") };
+            let Shape::Path(path) = &mut layer.shapes[0] else { panic!("no path") };
             let mut handle = path.nodes[1].clone();
-            handle.kind = glyphcraft_model::NodeKind::OffCurve;
+            handle.kind = NodeKind::OffCurve;
             let other = handle.clone();
-            path.nodes[2].kind = glyphcraft_model::NodeKind::Curve;
+            path.nodes[2].kind = NodeKind::Curve;
             path.nodes.splice(2..2, [handle, other]);
             if nth == 1 {
                 path.nodes.rotate_left(2);
@@ -164,6 +165,166 @@ fn results_that_differ_stay_and_are_named() {
     assert_eq!(reply["apart"][0]["layer"], "m02", "{reply}");
 }
 
+/// Changes each layer of n, by its number.
+fn each(s: &mut Session, change: impl Fn(usize, &mut Layer)) {
+    s.edit("each", |font| {
+        font.glyph_mut("n")?.layers.iter_mut().enumerate().for_each(|(nth, layer)| change(nth, layer));
+        Ok(())
+    })
+    .unwrap();
+}
+
+/// A master that cannot take a step is named and stays as it was; the others get it.
+#[test]
+fn a_master_that_refuses_a_step_keeps_no_other_from_it() {
+    let mut s = font(4);
+    // In Master 2 the node lies on the line between its neighbours, so there is no corner to open.
+    each(&mut s, |nth, layer| {
+        let Shape::Path(path) = &mut layer.shapes[0] else { panic!("no path") };
+        let middle = path.nodes[0].point().midpoint(path.nodes[2].point());
+        if nth == 1 {
+            (path.nodes[1].x, path.nodes[1].y) = (middle.x, middle.y);
+        }
+    });
+    let (changed, skipped, reply) = every(&mut s, "path.openCorner", json!({"glyph": "n", "layer": "m01", "points": [[0, 1]]}));
+    assert_eq!(changed, ["m01", "m03", "m04"], "{reply}");
+    assert_eq!(skipped, [("m02".to_string(), "refused".to_string())]);
+    assert_eq!(reply["skipped"][0]["name"], "Master 2");
+}
+
+/// An anchor is found by its name: a master that has the one a step adds gets no second one, and one that lacks the one a step
+/// removes takes all the rest.
+#[test]
+fn anchors_go_by_their_names() {
+    let all = ["m01", "m02", "m03"];
+    let but_second = ["m01", "m03"];
+    let add = json!({"name": "top", "x": 50, "y": 500});
+    let rename = json!({"anchor": "top", "name": "above"});
+    // The step, the anchors of Master 2 and of the others before, the masters that change, and the anchor all have after.
+    type Case<'a> = (&'a str, Value, &'a [&'a str], &'a [&'a str], &'a [&'a str], &'a [&'a str]);
+    let cases: [Case<'_>; 6] = [
+        ("anchor.add", add.clone(), &["top"], &[], &but_second, &["top"]),
+        ("anchor.add", add, &[], &["top"], &all, &["top_"]),
+        ("anchor.rename", rename, &["above"], &["top"], &but_second, &["above"]),
+        ("anchor.remove", json!({"anchors": ["top"]}), &[], &["top"], &but_second, &[]),
+        ("edit.delete", json!({"anchors": ["top"]}), &[], &["top"], &but_second, &[]),
+        ("edit.delete", json!({"points": [[0, 0]], "anchors": ["top"]}), &[], &["top"], &all, &[]),
+    ];
+    for (id, extra, second, others, changes, after) in cases {
+        let mut s = font(3);
+        each(&mut s, |nth, layer| {
+            let names = if nth == 1 { second } else { others };
+            layer.anchors.extend(names.iter().map(|name| Anchor::new(*name, 10.0, 20.0)));
+        });
+        let mut params = extra.clone();
+        params["glyph"] = json!("n");
+        params["layer"] = json!("m01");
+        let (changed, skipped, reply) = every(&mut s, id, params);
+        let case = format!("{id} {extra}: {reply}");
+        assert_eq!(changed, changes, "{case}");
+        assert!(skipped.is_empty(), "{case}");
+        assert_eq!(reply["apart"], json!([]), "{case}");
+        for layer in &n(&s).layers {
+            assert!(after.iter().all(|name| layer.anchors.iter().any(|a| a.name == *name)), "{case}: {}", layer.id);
+            assert!(!after.is_empty() || layer.anchors.is_empty(), "{case}: {}", layer.id);
+        }
+    }
+}
+
+/// A corner component is found by its node, wherever it stands in the list of another master. A master without one there is
+/// named and keeps those it has.
+#[test]
+fn corner_components_go_by_the_node_they_sit_on() {
+    let steps = [("cornerComponent.decompose", "corners"), ("edit.delete", "hints")];
+    for (id, key) in steps {
+        let mut s = font(4);
+        s.edit("corner", |font| {
+            font.add_glyph("_corner.one", Vec::new(), 200.0)?;
+            let points = [(0.0, 50.0), (-50.0, 50.0), (-50.0, 0.0), (25.0, 0.0)];
+            let corner = Path::new(false, points.iter().map(|&(x, y)| Node::new(x, y, NodeKind::Line)).collect());
+            for layer in &mut font.glyph_mut("_corner.one")?.layers {
+                layer.shapes = vec![Shape::Path(corner.clone())];
+            }
+            Ok(())
+        })
+        .unwrap();
+        each(&mut s, |nth, layer| {
+            let nodes: &[usize] = [&[0, 2][..], &[2, 0], &[0, 2], &[2]][nth];
+            layer.info.hints.extend(nodes.iter().map(|node| CornerHint::new("_corner.one", 0, *node).to_hint()));
+        });
+        let (changed, skipped, reply) = every(&mut s, id, json!({"glyph": "n", "layer": "m01", key: [0]}));
+        assert_eq!(changed, ["m01", "m02", "m03"], "{id}: {reply}");
+        assert_eq!(skipped, [("m04".to_string(), "refused".to_string())], "{id}");
+        let left = |layer: &Layer| -> Vec<CornerTarget> { layer.info.hints.iter().filter_map(|h| Some(corner_hint(h).ok()??.target)).collect() };
+        let glyph = n(&s);
+        assert_eq!(left(&glyph.layers[0]).len(), 1, "{id}");
+        assert!(left(&glyph.layers[1]) == left(&glyph.layers[0]) && left(&glyph.layers[2]) == left(&glyph.layers[0]), "{id}: the other corner stays");
+    }
+}
+
+/// What is worked out for all masters at once keeps them alike where each by itself would come out in another way.
+#[test]
+fn curves_become_quadratic_with_as_many_nodes_in_every_master() {
+    let mut s = font(3);
+    for (layer, size) in [("m01", 60), ("m02", 9000), ("m03", 600)] {
+        s.execute("path.addEllipse", &json!({"glyph": "n", "layer": layer, "x": 0, "y": 0, "width": size, "height": size})).unwrap();
+    }
+    let (changed, skipped, reply) = every(&mut s, "path.convertToQuadratic", json!({"glyphs": ["n"], "layer": "m01", "tolerance": 0.5}));
+    assert_eq!((changed.len(), skipped.len()), (3, 0), "{reply}");
+    assert_eq!(reply["apart"], json!([]));
+}
+
+/// The order, the direction and the start of the paths are those of the master in hand, also where another one stands elsewhere.
+#[test]
+fn paths_are_put_in_the_order_of_the_master_in_hand() {
+    let mut s = font(2);
+    // The narrow path lies to the left of the other one in Master 1 and to the right of it in Master 2.
+    for (layer, x) in [("m01", -400), ("m02", 900)] {
+        s.execute("path.addRectangle", &json!({"glyph": "n", "layer": layer, "x": x, "y": 0, "width": 30, "height": 100})).unwrap();
+    }
+    s.execute("path.reverseContours", &json!({"glyph": "n", "layer": "m02", "shapes": [1]})).unwrap();
+    let (changed, _, reply) = every(&mut s, "path.correctPathDirection", json!({"glyph": "n", "layer": "m01"}));
+    assert_eq!(changed, ["m01", "m02"], "{reply}");
+    let widths = |layer: &Layer| -> Vec<f64> {
+        let width = |path: &Path| {
+            let xs = || path.nodes.iter().map(|node| node.x);
+            xs().fold(f64::MIN, f64::max) - xs().fold(f64::MAX, f64::min)
+        };
+        layer.shapes.iter().filter_map(|shape| if let Shape::Path(path) = shape { Some(width(path)) } else { None }).collect()
+    };
+    for layer in &n(&s).layers {
+        assert_eq!(widths(layer), [30.0, 100.0], "{}", layer.id);
+    }
+}
+
+/// Anchors alone make no drawing: a master the glyph has none for gets no empty one.
+#[test]
+fn anchors_are_not_set_where_nothing_is_drawn() {
+    let mut s = font(3);
+    s.edit("no Master 3", |f| Ok(f.glyph_mut("n")?.layers.truncate(2))).unwrap();
+    let (_, skipped, _) = every(&mut s, "glyph.setAnchors", json!({"glyphs": ["n"], "layer": "m01"}));
+    assert_eq!(skipped, [("m03".to_string(), "empty".to_string())]);
+    assert_eq!(n(&s).layers.len(), 2);
+}
+
+/// A glyph the command leaves alone on the layer in hand is left alone in the other masters and not counted.
+#[test]
+fn a_locked_glyph_is_left_alone_in_every_master() {
+    let mut s = font(2);
+    let drawn = n(&s);
+    s.edit("locked", |font| {
+        font.add_glyph("o", Vec::new(), 500.0)?;
+        let mut o = font.glyph_mut("o")?;
+        o.layers = drawn.layers.clone();
+        o.info.locked = true;
+        Ok(())
+    })
+    .unwrap();
+    let steps = json!([{"command": "path.addExtremes", "params": {"glyphs": ["n", "o"], "layer": "m01"}}]);
+    let reply = s.execute("command.batch", &json!({"steps": steps, "everyMaster": true})).unwrap();
+    assert_eq!(reply["matched"], json!([{"glyph": "n", "layer": "m02"}]), "{reply}");
+}
+
 /// Create Composite draws every master anew, and names those that were drawn in another way. An empty one is not among them.
 #[test]
 fn create_composite_names_the_masters_whose_own_drawing_it_replaced() {
@@ -197,6 +358,12 @@ fn repeating_a_filter_that_builds_goes_to_all_masters() {
     s.execute("edit.undo", &json!({})).unwrap();
     let (changed, skipped, _) = every(&mut s, "filter.repeatLastFilter", json!({"glyph": "n", "layer": "m01"}));
     assert_eq!((changed.len(), skipped.len()), (3, 0));
+
+    // Kept to one master, it is repeated on one.
+    s.execute("edit.undo", &json!({})).unwrap();
+    s.execute("filter.roundCorners", &json!({"glyph": "n", "layer": "m01", "radius": 10, "matchLayers": false})).unwrap();
+    s.execute("edit.undo", &json!({})).unwrap();
+    assert_eq!(every(&mut s, "filter.repeatLastFilter", json!({"glyph": "n", "layer": "m01"})).0, ["m01"]);
 }
 
 /// Component from Selection takes nothing by its place in the list from a master that is built differently.

@@ -27,7 +27,7 @@ use serde_json::{Map, Value, json};
 
 pub use self::added::{Takers, takers};
 pub(super) use self::added::{before as before_added, carry as carry_added};
-pub(super) use self::matching::{Differs, Plan, TOGETHER, differs, undo_label};
+pub(super) use self::matching::{Differs, Plan, TOGETHER, differs, is_together, undo_label};
 pub use self::matching::{LayerMatch, layer_match};
 use self::moving::Mode;
 pub(super) use self::ops::{close as close_open_path, coincide, join as join_open_paths, keep_tangents, reversed, segments_of_handles};
@@ -107,7 +107,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Delete",
             [],
             Some("Delete"),
-            "{glyph: name, layer?: id, side?, points?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope, index}], annotations?: [index], hints?: [hint index], image?: bool, matchLayers?: bool} removes what the targets name; `image: true` removes the layer's placed image on that side (a locked image, or none, refuses it). `hints` are positions in the layer's hint list (corner components and other hints of the foreground); with `side: background` they are refused. A deleted node leaves the path closed: the segments it joined become one, refitted to the old curve; a curve segment that loses a handle becomes a line; a path with every point named, or fewer than two nodes left, is removed. `matchLayers: true` makes the same edit on every other master, intermediate and alternate layer of the glyph with the same shapes and node types, in the same undo step; a master or intermediate layer that differs is left alone and listed in `skipped`, and an edit one of them cannot take is refused (`points` and `shapes` only) → {selection, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
+            "{glyph: name, layer?: id, side?, points?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope, index}], annotations?: [index], hints?: [hint index], image?: bool, matchLayers?: bool} removes what the targets name; `image: true` removes the layer's placed image on that side (a locked image, or none, refuses it). `hints` are positions in the layer's hint list (corner components and other hints of the foreground); with `side: background` they are refused. A deleted node leaves the path closed: the segments it joined become one, refitted to the old curve; a curve segment that loses a handle becomes a line; a path with every point named, or fewer than two nodes left, is removed. `matchLayers: true` makes the same edit on every other master, intermediate and alternate layer of the glyph with the same shapes and node types, in the same undo step; a master or intermediate layer that differs is left alone and listed in `skipped`, and an edit one of them cannot take is refused (`points` and `shapes` only). `everyMaster` of `command.batch` also takes the anchors of these names, and the corner, cap and segment components and brushes on the same nodes → {selection, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             delete
         )
@@ -843,7 +843,13 @@ fn remove_targets(s: &mut Session, v: &Value, command: &'static str) -> Result<V
         return Err(p.bad("give what to delete: `points`, `shapes`, `anchors`, `guides`, `annotations`, `hints` or `image`"));
     }
     let step = grid(s.font()?);
-    let plan = if t.points.is_empty() && t.shapes.is_empty() { None } else { Plan::of(s.font()?, &p, &t)? };
+    // With `"together"` an anchor goes by its name and a corner, cap, segment component or brush by its place on the
+    // path, in every layer that has it.
+    let together = is_together(&p);
+    let source = if together { t.resolve(s.font()?)?.layer.info.hints.clone() } else { Vec::new() };
+    let attached = super::attachment_match::attached(&source, &hints);
+    let built = !(t.points.is_empty() && t.shapes.is_empty()) || !attached.is_empty() || (together && !t.anchors.is_empty());
+    let plan = if built { Plan::of(s.font()?, &p, &t)? } else { None };
     s.edit(&undo_label(&p, "Delete"), |font| {
         let master = t.resolve(font)?.master.id.clone();
         t.edit_layer(font, |layer| {
@@ -863,7 +869,17 @@ fn remove_targets(s: &mut Session, v: &Value, command: &'static str) -> Result<V
             let mut outline = none_selected(&t);
             outline.points.clone_from(&t.points);
             outline.shapes.clone_from(&t.shapes);
-            plan.apply(font, &p, |_, parts| delete_in(parts, &outline, step))?;
+            if together {
+                outline.anchors.clone_from(&t.anchors);
+            }
+            plan.apply_layers(font, &p, |layer| {
+                let there = super::attachment_match::present(&source, &attached, &layer.info.hints);
+                if there.is_empty() && !attached.is_empty() && !outline.has_lists() {
+                    return Err("it has no such component there".into());
+                }
+                remove_at(&mut layer.info.hints, &there);
+                delete_in(&mut layer.parts_mut(t.side), &outline, step)
+            })?;
         }
         let global: BTreeSet<usize> = t.guides.iter().filter(|g| g.scope == GuideScope::Global).map(|g| g.index).collect();
         if !global.is_empty()
