@@ -2249,7 +2249,7 @@ impl Place for Edit {
         } else if let Some(name) = went {
             self.tool(|tool, canvas| tool.bring(&name, canvas, cx));
             if self.draws_letters() {
-                self.canvas.opened = Some(Opened::Large);
+                self.canvas.opened = self.canvas.opened.or(Some(Opened::Large));
             }
         }
         if let Some(changed) = self.canvas.out_of_sight(cx) {
@@ -2528,7 +2528,8 @@ impl Place for Edit {
         let new_line = at.get("line").and_then(Value::as_str) == Some(NEW_LINE);
         let named = asked.clone().filter(|name| new_line && at.get("glyph").and_then(Value::as_str) == Some(&**name));
         if at.get("glyph").is_some() {
-            self.canvas.opened = Some(Opened::Large);
+            let fits = at.get("fit").and_then(Value::as_bool) != Some(false);
+            self.canvas.opened = Some(if fits { Opened::Large } else { Opened::Whole });
         }
         if let Some(name) = named.as_ref() {
             self.lead = None;

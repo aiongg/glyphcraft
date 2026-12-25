@@ -328,6 +328,7 @@ impl Layers {
                 layers.foot(ui, cx, here.as_ref().map(|(g, m)| (&**g, m.as_str())), &words);
             },
         );
+        back.get()
     }
 }
 
