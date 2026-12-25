@@ -1,10 +1,11 @@
 //! Undo and Redo show what they change: a letter that changed out of sight comes into view and is held.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use craft::behavior::kurbo::Point;
 use egui::Rect;
-use glyphcraft_model::Font;
+use glyphcraft_model::{Font, Renamed, rename_glyphs};
 
 use super::Canvas;
 use crate::places::PlaceCx;
@@ -18,6 +19,25 @@ const WAIT: u8 = 8;
 pub struct Undone {
     font: Arc<Font>,
     waits: u8,
+}
+
+impl Undone {
+    /// The step gave glyphs other names, which changes no drawing: the font from before gets them too.
+    pub fn rename(&mut self, renames: &[Renamed]) {
+        // One step can also add a glyph and rename it, or remove one whose name another takes.
+        let known = renames.iter().filter(|renamed| self.font.glyphs.get(&renamed.from).is_some());
+        let pairs: Vec<(String, String)> = known.map(|renamed| (renamed.from.clone(), renamed.to.clone())).collect();
+        if pairs.is_empty() {
+            return;
+        }
+        let from: HashSet<&str> = pairs.iter().map(|(from, _)| from.as_str()).collect();
+        let to: HashSet<&str> = pairs.iter().map(|(_, to)| to.as_str()).collect();
+        let mut font = Font::clone(&self.font);
+        font.glyphs.retain(|glyph| from.contains(glyph.name.as_str()) || !to.contains(glyph.name.as_str()));
+        if rename_glyphs(&mut font, &pairs).is_ok() {
+            self.font = Arc::new(font);
+        }
+    }
 }
 
 /// A letter with drawings that a step changed.
@@ -108,5 +128,54 @@ impl Canvas {
                     && self.shows_letter(first + l, i)
             })
         })
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
+mod tests {
+    use glyphcraft_engine::Session;
+    use glyphcraft_model::{Component, Shape};
+    use serde_json::json;
+
+    use super::*;
+
+    /// Neither the letter nor one made of it is drawn anew by another name.
+    #[test]
+    fn a_new_name_changes_no_drawing() {
+        let mut s = Session::with_document();
+        s.edit("a component", |font| {
+            let mut glyph = font.glyph_mut("a")?;
+            glyph.layers[0].shapes.push(Shape::Component(Component::new("l", 0.0, 0.0)));
+            Ok(())
+        })
+        .unwrap();
+        s.report_font_changes();
+        let mut undone = Undone { font: Arc::clone(&s.doc().unwrap().font), waits: 0 };
+        s.execute("glyph.rename", &json!({"glyph": "l", "newName": "ell.x"})).unwrap();
+        s.execute("anchor.add", &json!({"glyph": "c", "x": 0, "y": 0})).unwrap();
+        for change in s.take_font_changes() {
+            undone.rename(&change.renames);
+        }
+        let changed = changes(&undone.font, &s.doc().unwrap().font);
+        assert_eq!(changed.iter().map(|change| &*change.name).collect::<Vec<_>>(), ["c"]);
+    }
+
+    /// Steps taken together: one glyph goes and another takes its name, and one is new and gets a name at once.
+    #[test]
+    fn a_name_that_was_taken_or_is_new_keeps_no_other_from_its_glyph() {
+        let mut s = Session::with_document();
+        s.edit("a drawing of its own", |font| {
+            font.glyph_mut("l")?.layers[0].width = 123.0;
+            Ok(())
+        })
+        .unwrap();
+        let before = Arc::clone(&s.doc().unwrap().font);
+        s.execute("glyph.removeGlyph", &json!({"glyphs": ["o"], "confirm": true})).unwrap();
+        s.execute("glyph.rename", &json!({"glyph": "l", "newName": "o"})).unwrap();
+        let mut undone = Undone { font: before, waits: 0 };
+        let renamed = |from: &str, to: &str| Renamed { from: from.into(), to: to.into() };
+        undone.rename(&[renamed("l", "o"), renamed("added", "added.x")]);
+        assert!(changes(&undone.font, &s.doc().unwrap().font).is_empty());
     }
 }

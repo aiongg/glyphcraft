@@ -3304,6 +3304,9 @@ impl Place for Edit {
             if let Some(names) = Names::of(change).filter(|names| !names.same_glyphs()) {
                 self.canvas.rename(&names);
             }
+            if let Some(undone) = &mut self.canvas.undone {
+                undone.rename(&change.renames);
+            }
             self.canvas.stack.carry(&change.after, change.kind == ChangeKind::Preview);
             if let Some(spelled) = spelled {
                 self.canvas.stack.respell(&spelled);

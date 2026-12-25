@@ -665,6 +665,33 @@ fn undo_of_an_added_letter_chooses_what_was_chosen_before_it() {
     t.frames(3);
     assert!(!has(&t, "eacute"));
     assert_eq!((first(&mut t)["glyph"].clone(), chosen(&t)), before);
+    t.ok("ui.menu.invoke", json!({"command": "edit.redo"}));
+    t.frames(3);
+    assert_eq!(chosen(&t), ["eacute"], "it is back, and chosen as it was");
+}
+
+/// A Redo that Glyphs was not asked for uses up its own step only.
+#[test]
+fn redo_chooses_what_its_own_step_brings_back() {
+    let mut t = glyphs();
+    for copy in ["n.001", "n.002"] {
+        run(&mut t, "glyph.newGlyph", json!({"name": copy}));
+        t.frames(3);
+        go(&mut t, json!({"place": "glyphs", "glyph": copy}));
+        t.frames(3);
+        assert_eq!(chosen(&t), [copy]);
+    }
+    for _ in 0..2 {
+        t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
+        t.frames(3);
+    }
+    assert!(!has(&t, "n.001") && !has(&t, "n.002"));
+    t.app.session.execute("edit.redo", &json!({})).unwrap();
+    t.frames(3);
+    assert!(has(&t, "n.001"));
+    t.ok("ui.menu.invoke", json!({"command": "edit.redo"}));
+    t.frames(3);
+    assert_eq!(chosen(&t), ["n.002"]);
 }
 
 /// The languages a font with the letters `drawn` and the empty ones `empty` suggests.
