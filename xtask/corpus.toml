@@ -31,6 +31,7 @@ licence = "OFL-1.1"
 holds = "src/Inter-Roman.glyphspackage and Inter-Italic.glyphspackage: a large real family in package form (thousands of glyphs, features, two axes)"
 
 # Added 2026-12-25. The generated instances and the build tools beside the masters are not fetched.
+# `xtask/src/suites.rs` keeps it out of the tests that walk the whole corpus.
 [[corpus]]
 name = "newsreader"
 repo = "https://github.com/productiontype/Newsreader"
