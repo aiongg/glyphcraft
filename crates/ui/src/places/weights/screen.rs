@@ -4,6 +4,7 @@
 use std::rc::Rc;
 
 use craft::ui::runtime::env::Env;
+use craft_ext::ui::runtime::clicks;
 use egui::{Align, Align2, Layout, Rect, ScrollArea, Stroke, Ui, Vec2, pos2, vec2};
 
 use super::lists::{Listed, Listing, MastersWords, Pick, Tab};
@@ -143,8 +144,8 @@ impl Weights {
             let from = if way.turns() { room.left() + SIDE } else { room.left() };
             let clip = ui.painter().with_clip_rect(ui.clip_rect().intersect(room));
             Stage { origin: pos2(from, y + TEXT_SIZE * BASE), scale }.draw(&clip, look, cx.ink, &line, look.ink);
-            if response.clicked() || response.double_clicked() {
-                picked = Some((row.pick.clone(), response.double_clicked()));
+            if response.clicked() {
+                picked = Some((row.pick.clone(), clicks::twice(&response)));
             }
         }
         if rows.is_empty() {

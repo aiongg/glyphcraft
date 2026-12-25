@@ -7,6 +7,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
+use craft_ext::ui::runtime::clicks;
 use egui::{Align2, Key, Pos2, Rect, Response, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 use glyphcraft_model::Font;
 
@@ -776,7 +777,7 @@ fn letter(
     }
     if plus.is_some_and(|plus| plus.clicked()) {
         hits.push(Hit::Add(i));
-    } else if response.double_clicked() {
+    } else if clicks::twice(&response) {
         hits.push(Hit::Open(i));
     } else if response.clicked() {
         hits.push(Hit::Press(i, How::of(ui)));

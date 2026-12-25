@@ -81,6 +81,7 @@ use craft::keymap::{Chord, Mods};
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::{self, FocusTarget};
 use craft::ui::runtime::windows::WindowHost;
+use craft_ext::ui::runtime::clicks;
 use egui::layers::ShapeIdx;
 use egui::{Align2, Color32, Event, Id, Key, LayerId, Modifiers, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, Ui, Vec2, pos2, vec2};
 use glyphcraft_engine::color::layers::{GlyphColor, glyph_color};
@@ -2652,7 +2653,7 @@ impl Edit {
         }
         if tap || again || (down && paper.is_pointer_button_down_on()) {
             let press = Pointer { phase: Phase::Press, at, from: at, mods, hit: self.canvas.hit(at) };
-            let phase = if paper.double_clicked() { Phase::Double } else { Phase::Click };
+            let phase = if clicks::twice(paper) { Phase::Double } else { Phase::Click };
             let up = tap.then(|| Pointer { phase, ..press.clone() });
             // The caret of a tool that types is no field: a press there acts at once.
             let waits = WindowHost::of(ui.ctx()).typing();
@@ -2677,7 +2678,7 @@ impl Edit {
                 Phase::Drop
             } else if paper.dragged_by(PointerButton::Primary) {
                 Phase::Drag
-            } else if paper.double_clicked() {
+            } else if clicks::twice(paper) {
                 Phase::Double
             } else if paper.clicked() {
                 Phase::Click

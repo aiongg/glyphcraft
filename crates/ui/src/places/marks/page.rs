@@ -4,6 +4,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::WordSet as _;
+use craft_ext::ui::runtime::clicks;
 use egui::{Align2, CursorIcon, Key, Layout, Pos2, Rect, Response, ScrollArea, Shape as Painted, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use super::cells::{Cell, Head};
@@ -295,7 +296,7 @@ impl Marks {
             self.select(one, cx);
             canvas.request_focus();
         }
-        if response.double_clicked() {
+        if clicks::twice(&response) {
             cx.open_in_edit(Seen::letter(&one.base));
         }
         if one.missing || one.partly {
