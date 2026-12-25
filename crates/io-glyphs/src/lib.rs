@@ -40,6 +40,7 @@ mod palettes;
 mod path_attributes;
 mod replaced_lists;
 mod shape;
+mod shape_places;
 mod ufo_records;
 mod unread;
 mod uvs;
@@ -162,7 +163,8 @@ fn write_root(font: &Font) -> Result<(Dict, Dialect)> {
         4 => Dialect::Glyphs4,
         v => return Err(GlyphsError::Unsupported(format!("writing format version {v}"))),
     };
-    let font = replaced_lists::without(font, version);
+    let font = if version == 2 { shape_places::paths_first(font) } else { std::borrow::Cow::Borrowed(font) };
+    let font = replaced_lists::without(&font, version);
     let font = unread::for_version(&font, version);
     let font = ufo_records::with_records(path_attributes::with_keys(&font, version));
     let root = if version == 2 { v2::write_font(&font)? } else { write_font(&font, version)? };
