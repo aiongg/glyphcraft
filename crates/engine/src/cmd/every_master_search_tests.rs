@@ -403,6 +403,9 @@ fn rules_for_one(
         if !paired(now, other, false) && !unsure {
             return Err(format!("twisted: {at:?} has other nodes at the same places than the layer in hand"));
         }
+        if let Some(shape) = listed_elsewhere(now, other).filter(|_| BY_DRAWING.contains(&id) && id != "path.eraseOpenCorners") {
+            return Err(format!("listed: shape {shape} of {at:?} is another one, or begins elsewhere, by where it stands"));
+        }
         let (far, limit) =
             (distance(now, other, BY_DRAWING.contains(&id)), 2.0 * (distance_of(was, other_was, each_way) + set_apart(was, other_was)) + 200.0);
         // Where two sides that are nearly parallel meet, or an arc between them, is far away in one and near in the other.
@@ -419,6 +422,30 @@ fn rules_for_one(
 
 fn changed_layer(was: &Layer, now: &Layer) -> bool {
     was != now
+}
+
+/// A path of `own` whose fellow in `other` is another one, or begins elsewhere, by where it stands: the path at another place, or a
+/// list that begins at another node, is much nearer. Both are looked at in the box round their layer.
+fn listed_elsewhere(own: &Layer, other: &Layer) -> Option<usize> {
+    let spots = |layer: &Layer| -> Vec<(usize, Vec<(f64, f64)>)> {
+        let paths: Vec<(usize, &Path)> = (0..layer.shapes.len()).filter_map(|at| Some((at, path_at(layer, at)?))).collect();
+        let all = || paths.iter().flat_map(|(_, path)| &path.nodes);
+        let (low_x, high_x) = all().fold((f64::MAX, f64::MIN), |(low, high), n| (low.min(n.x), high.max(n.x)));
+        let (low_y, high_y) = all().fold((f64::MAX, f64::MIN), |(low, high), n| (low.min(n.y), high.max(n.y)));
+        let place = |n: &Node| ((n.x - low_x) / (high_x - low_x).max(1.0), (n.y - low_y) / (high_y - low_y).max(1.0));
+        paths.iter().map(|(at, path)| (*at, path.from_start().filter(|n| n.on_curve()).map(place).collect())).collect()
+    };
+    let far = |a: &[(f64, f64)], b: &[(f64, f64)], by: usize| {
+        a.iter().zip(b.iter().cycle().skip(by)).map(|(a, b)| (a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)).sum::<f64>() / a.len() as f64
+    };
+    let (own_spots, other_spots) = (spots(own), spots(other));
+    own_spots.iter().zip(&other_spots).find_map(|((at, a), (_, b))| {
+        let listed = far(a, b, 0);
+        let alike = |place: usize| path_at(own, *at).zip(path_at(other, place)).is_some_and(|(a, b)| a.closed && a.same_structure(b));
+        let others = other_spots.iter().filter(|(place, _)| alike(*place));
+        let best = others.flat_map(|(_, b)| (0..b.len()).map(|by| far(a, b, by)).collect::<Vec<_>>()).fold(f64::MAX, f64::min);
+        (listed > 0.01 && best < listed * 0.1).then_some(*at)
+    })
 }
 
 /// How far the components at the same places of two drawings are set from each other, at most.
