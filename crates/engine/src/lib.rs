@@ -633,6 +633,12 @@ impl DocState {
         self.path.as_deref().map_or_else(Vec::new, |path| io::stamped_files(path, &self.saved, self.file_format(), self.written_ufos()))
     }
 
+    /// Whether this thread may be told what became of the document's files since they were read or written: a confined
+    /// request only when all of them lie inside its folders, since [`DocState::stamp_now`] is one for all.
+    pub(crate) fn tells_of_files(&self) -> bool {
+        crate::file_access::current().is_none() || self.stamped_files().iter().all(|file| crate::file_access::may_tell(file))
+    }
+
     /// The names of the UFOs saves of this designspace wrote, beside those its masters name.
     pub(crate) fn written_ufos(&self) -> &[String] {
         self.ext::<WrittenUfos>().map_or(&[], |w| w.0.as_slice())

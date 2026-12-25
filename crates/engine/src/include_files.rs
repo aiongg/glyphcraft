@@ -967,12 +967,12 @@ fn fate(file: &IncludedFile, to: &IncludeFolder, up: usize) -> std::result::Resu
     Ok(Fate::Goes { from: from.clone(), to: path, bytes, there })
 }
 
-/// What stands at `path`, where a file with `bytes` goes.
+/// What stands at `path`, where a file with `bytes` goes. Whether a file has these bytes is told only to who may read it.
 fn there(path: &Path, bytes: &[u8]) -> std::result::Result<There, String> {
     if !glyphcraft_format::output::exists(path) {
         return Ok(There::Nothing);
     }
-    let same = io::read_file(path).map_err(|e| e.to_string())? == bytes;
+    let same = file_access::check_read(path).is_ok() && io::read_file(path).map_err(|e| e.to_string())? == bytes;
     Ok(if same { There::Same } else { There::Another })
 }
 

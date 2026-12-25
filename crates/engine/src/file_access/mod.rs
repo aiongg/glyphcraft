@@ -17,7 +17,7 @@
 //! - the files a document links to are read only inside the read root ([`check_read`]): Import
 //!   Font and Import Master sources, images, glyph data files and feature includes. A link that
 //!   points outside it is treated as a missing file.
-//! - every answer passes through [`told`], which leaves out the paths outside the roots, and what is kept knows for whom it
+//! - every answer passes through [`tell`], which leaves out the paths outside the roots, and what is kept knows for whom it
 //!   was made ([`PerReader`], [`Reader`]).
 
 pub mod command;

@@ -67,7 +67,8 @@ pub fn find_text(s: &Session, text: &str) -> Result<Option<u64>, String> {
         .documents()
         .iter()
         .filter(|d| {
-            let saved_there = |p: &Path| p == path || (place.is_some() && real(p) == place);
+            // Nor is a request told that its guess at a path was right.
+            let saved_there = |p: &Path| (p == path && may_be_told(p)) || (place.is_some() && real(p) == place);
             d.title == text || d.path.as_deref().is_some_and(saved_there)
         })
         .collect();

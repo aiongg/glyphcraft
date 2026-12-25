@@ -194,9 +194,9 @@ fn files_the_person_asked_for_are_written_while_a_request_is_carried() {
     }
 }
 
-/// What the page says of the files is worked out inside the automation roots: a request can read it.
+/// What the page says of the files is the person's: it reads what their export reads, also after a request.
 #[test]
-fn the_plan_reads_inside_the_automation_roots() {
+fn the_plan_reads_what_the_person_may_read() {
     let dir = folder("plan");
     let root = dir.join("root");
     std::fs::create_dir_all(&root).unwrap();
@@ -212,7 +212,9 @@ fn the_plan_reads_inside_the_automation_roots() {
     wait(&mut t, "Export 3 Files");
     t.app.control.roots = AutomationRoots::new(Some(&root), Some(&root)).unwrap();
     t.ok("engine.execute", json!({"command": "spacing.setWidth", "params": {"glyphs": ["n"], "value": 600}}));
-    wait(&mut t, "Stops the Export");
+    t.frames(40);
+    wait(&mut t, "Export 3 Files");
+    assert_eq!(told(&mut t, "Stops the Export"), 0);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

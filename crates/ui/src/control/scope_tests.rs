@@ -511,7 +511,8 @@ fn a_failure_of_an_answer_is_for_whom_pressed_its_button() {
     let mut locked = std::fs::metadata(&file).unwrap().permissions();
     locked.set_readonly(true);
     std::fs::set_permissions(&file, locked).unwrap();
-    for (whose, hidden) in [(Scope::PERSON, true), (Scope::request(t.app.control.roots.clone()), false)] {
+    let request = Scope::request(t.app.control.roots.clone());
+    for (whose, hidden) in [(Scope::PERSON, true), (request.clone(), false)] {
         assert_eq!(t.app.close_requested(), CloseDecision::Hold);
         t.ok("events.clear", json!({}));
         t.app.closing.pressed_for = t.app.closing.asked();
@@ -525,7 +526,8 @@ fn a_failure_of_an_answer_is_for_whom_pressed_its_button() {
         let failed: Vec<&str> = events.as_array().unwrap().iter().filter_map(|e| e["error"].as_str()).collect();
         assert!(failed.len() >= 2 && failed.iter().all(|error| (*error == super::TO_THE_PERSON) == hidden), "{events}");
         let status = t.ok("ui.inspect", json!({}))["status"].clone();
-        assert_eq!(status, if hidden { json!(super::TO_THE_PERSON) } else { json!(said) });
+        let own = request.run(|| glyphcraft_engine::file_access::told_error(said));
+        assert_eq!(status, if hidden { json!(super::TO_THE_PERSON) } else { json!(own) });
     }
 }
 
