@@ -9,7 +9,7 @@
 //! | `dialog.pasteSpecial` (Edit › Paste Special) | `edit.pasteSpecial` | pastes copied glyphs over glyphs of the font, previewed live |
 //! | `dialog.pastedOutlineBounds` | `selection.move` | asked when `edit.paste` put the outline outside the glyph box: Move or Keep Position |
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use glyphcraft_engine::Session;
 use glyphcraft_model::{MAX_COORDINATE, MAX_NAME_LEN};
