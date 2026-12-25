@@ -411,7 +411,9 @@ impl Difference {
                 format!("{here}: shape {shape} has other segments than on {there} from node {} on", node.saturating_add(1))
             }
             Difference::Closed => format!("{here}: shape {shape} is open on one layer and closed on the other, {there}"),
-            Difference::Nodes { here: a, there: b } => format!("{here}: shape {shape} has {a} nodes against {b} on {there}"),
+            Difference::Nodes { here: a, there: b } => {
+                format!("{here}: shape {shape} has {a} {nodes} against {b} on {there}", nodes = glyphcraft_model::noun(a, "node", "nodes"))
+            }
             Difference::Turns(degrees) => format!("{here}: this segment of shape {shape} turns by {}° against {there}", degrees.round()),
         }
     }

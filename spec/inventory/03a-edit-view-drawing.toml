@@ -3327,7 +3327,7 @@ status = "handbook"
 
 [[command]]
 id = "guide.lock"
-label = "Lock Guides"
+label = "Lock Guide"
 menu = []
 context = ["canvas.guide"]
 shortcut = ""

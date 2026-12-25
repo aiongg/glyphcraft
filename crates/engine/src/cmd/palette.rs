@@ -182,7 +182,12 @@ fn add_color(s: &mut Session, raw: &Value) -> Result<Value> {
             }
             let texts = p.strings("colors")?;
             if texts.len() != wanted {
-                return Err(p.bad(format!("`colors` holds {} colors; give one for each of the {wanted} palettes", texts.len())));
+                return Err(p.bad(format!(
+                    "`colors` holds {} {colors}; give one for each of the {wanted} {palettes}",
+                    texts.len(),
+                    colors = glyphcraft_model::noun(texts.len(), "color", "colors"),
+                    palettes = glyphcraft_model::noun(wanted, "palette", "palettes")
+                )));
             }
             texts.iter().map(|t| colour(&p, "colors", t)).collect::<Result<Vec<_>>>()?
         }
@@ -245,7 +250,11 @@ fn remove_color(s: &mut Session, raw: &Value) -> Result<Value> {
     if !users.is_empty() {
         let named = users.iter().take(MAX_NAMED_GLYPHS).copied().collect::<Vec<_>>().join(", ");
         let more = users.len().saturating_sub(MAX_NAMED_GLYPHS);
-        let more = if more > 0 { format!(" and {more} more glyphs") } else { String::new() };
+        let more = if more > 0 {
+            format!(" and {more} {glyphs}", glyphs = glyphcraft_model::noun(more, "more glyph", "more glyphs"))
+        } else {
+            String::new()
+        };
         return Err(p.bad(format!("color {row} is used by {named}{more}: give those layers another color first")));
     }
     let later: Vec<String> =

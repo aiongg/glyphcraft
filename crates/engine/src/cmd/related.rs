@@ -431,7 +431,13 @@ fn copy_transformation(s: &mut Session, v: &Value) -> Result<Value> {
     let transform = match r.layer.shapes.get(i) {
         Some(Shape::Component(c)) => c.transform,
         Some(_) => return Err(p.bad(format!("`component`: shape {i} is not a component"))),
-        None => return Err(p.bad(format!("`component`: {i} does not resolve: the layer has {} shapes", r.layer.shapes.len()))),
+        None => {
+            return Err(p.bad(format!(
+                "`component`: {i} does not resolve: the layer has {} {shapes}",
+                r.layer.shapes.len(),
+                shapes = glyphcraft_model::noun(r.layer.shapes.len(), "shape", "shapes")
+            )));
+        }
     };
     if !transform.numbers().iter().all(|v| in_range(*v)) {
         return Err(p.bad(format!("the transform of component {i} is out of range")));

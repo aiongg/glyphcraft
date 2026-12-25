@@ -316,7 +316,11 @@ fn read_location(p: &Params, font: &Font) -> Result<Vec<(usize, f64)>> {
         Value::Object(map) => {
             let map: &Map<String, Value> = map;
             if map.len() > n {
-                return Err(p.bad(format!("`location` names {} axes; the font has {n}", map.len())));
+                return Err(p.bad(format!(
+                    "`location` names {} {axes}; the font has {n}",
+                    map.len(),
+                    axes = glyphcraft_model::noun(map.len(), "axis", "axes")
+                )));
             }
             for (tag, v) in map {
                 out.push((tag_position(p, font, tag)?, coordinate(p, &format!(".{tag}"), v)?));
@@ -324,7 +328,12 @@ fn read_location(p: &Params, font: &Font) -> Result<Vec<(usize, f64)>> {
         }
         Value::Array(list) => {
             if list.len() > n {
-                return Err(p.bad(format!("`location` has {} entries; the font has {n} axes", list.len())));
+                return Err(p.bad(format!(
+                    "`location` has {} {entries}; the font has {n} {axes}",
+                    list.len(),
+                    entries = glyphcraft_model::noun(list.len(), "entry", "entries"),
+                    axes = glyphcraft_model::noun(n, "axis", "axes")
+                )));
             }
             for (i, v) in list.iter().enumerate() {
                 if !v.is_null() {
@@ -818,7 +827,12 @@ fn reorder(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let n = font.axes.len();
     if order.len() != n {
-        return Err(p.bad(format!("`order` must list each of the font's {n} axes once; it has {} entries", order.len())));
+        return Err(p.bad(format!(
+            "`order` must list each of the font's {n} {axes} once; it has {} {entries}",
+            order.len(),
+            entries = glyphcraft_model::noun(order.len(), "entry", "entries"),
+            axes = glyphcraft_model::noun(n, "axis", "axes")
+        )));
     }
     let mut perm: Vec<usize> = Vec::with_capacity(n);
     for entry in order {
@@ -895,7 +909,14 @@ fn set_instance_location(s: &mut Session, v: &Value) -> Result<Value> {
     if warnings.len() > MAX_NAMED_IN_WARNING {
         let more = warnings.len() - MAX_NAMED_IN_WARNING;
         warnings.truncate(MAX_NAMED_IN_WARNING);
-        warnings.push(format!("and {more} more instances lie beyond the masters; they are extrapolated"));
+        warnings.push(format!(
+            "and {more} {instances}",
+            instances = glyphcraft_model::noun(
+                more,
+                "more instance lies beyond the masters; it is extrapolated",
+                "more instances lie beyond the masters; they are extrapolated"
+            )
+        ));
     }
     Ok(json!({"instances": indices, "warnings": warnings}))
 }

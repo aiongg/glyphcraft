@@ -82,7 +82,7 @@ pub fn specs() -> Vec<CommandSpec> {
         .context(&["canvas.guide"]),
         cmd!(
             "guide.lock",
-            "Lock Guides",
+            "Lock Guide",
             [],
             None,
             "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", guides: [{scope: \"local\" | \"global\", index}…]} lock guides: a locked guide cannot be selected, and every command that changes a guide refuses it until it is unlocked. A locked glyph refuses its local guides → {guides: count}",
@@ -517,7 +517,7 @@ fn relink(g: &mut Guide, to: GuideScope, glyph: &str, shared: bool) -> std::resu
 // ── changing guides ─────────────────────────────────────────────────────────────────────────────
 
 fn lock(s: &mut Session, p: &Value) -> Result<Value> {
-    set_locked(s, p, "guide.lock", "Lock Guides", true)
+    set_locked(s, p, "guide.lock", "Lock Guide", true)
 }
 
 fn unlock(s: &mut Session, p: &Value) -> Result<Value> {

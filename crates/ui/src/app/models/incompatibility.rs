@@ -251,7 +251,7 @@ mod tests {
         let masters = app.session.font().unwrap().masters.clone();
         let reason = app.models.compatibility.reason.clone();
         assert!(reason.starts_with(&format!("n cannot interpolate: {} and {}", masters[0].name, masters[1].name)), "the layers' names: {reason}");
-        assert!(reason.ends_with("differ: 1 shapes against 2"), "{reason}");
+        assert!(reason.ends_with("differ: 1 shape against 2"), "{reason}");
 
         app.session
             .edit("mend", |font| {
@@ -273,7 +273,7 @@ mod tests {
         let mut app = app(0);
         shell(&mut app, "fontView.show", json!({}));
         settle(&mut app);
-        assert!(matches!(cell(&app, "n"), CellCompat::Differs(r) if r.contains("1 shapes against 2")));
+        assert!(matches!(cell(&app, "n"), CellCompat::Differs(r) if r.contains("1 shape against 2")));
         assert_eq!(cell(&app, "o"), CellCompat::Fine);
         shell(&mut app, "fontView.setSelection", json!({"glyphs": ["n"]}));
         assert!(app.models.compatibility.reason.starts_with("n cannot interpolate: "), "{}", app.models.compatibility.reason);

@@ -63,7 +63,11 @@ impl Folds {
         let (first, then): (Vec<Told>, Vec<Told>) = self.0.into_iter().partition(|t| t.opposite);
         let mut told: Vec<String> = first.into_iter().chain(then).map(|t| t.text).take(MAX_TOLD).collect();
         if more > 0 {
-            told.push(format!("{more} more glyphs turn inside out or fold between their drawings"));
+            told.push(format!(
+                "{more} {glyphs} inside out {or} between their drawings",
+                glyphs = glyphcraft_model::noun(more, "more glyph turns", "more glyphs turn"),
+                or = glyphcraft_model::noun(more, "or folds", "or fold")
+            ));
         }
         told.retain(|text| !warnings.contains(text));
         warnings.splice(0..0, told);

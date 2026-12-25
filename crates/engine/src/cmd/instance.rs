@@ -263,7 +263,13 @@ fn jobs(p: &Params<'_>, font: &SfntFont) -> Result<Vec<Job>> {
         let mut out = Vec::with_capacity(indices.len());
         for v in indices {
             let i = v.as_u64().and_then(|i| usize::try_from(i).ok()).ok_or_else(|| p.bad("`indices` holds zero-based whole numbers"))?;
-            let n = list.get(i).ok_or_else(|| p.bad(format!("the font has {} named instances; there is no index {i}", list.len())))?;
+            let n = list.get(i).ok_or_else(|| {
+                p.bad(format!(
+                    "the font has {} {instances}; there is no index {i}",
+                    list.len(),
+                    instances = glyphcraft_model::noun(list.len(), "named instance", "named instances")
+                ))
+            })?;
             out.push(n.clone());
         }
         out

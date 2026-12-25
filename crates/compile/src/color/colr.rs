@@ -140,7 +140,14 @@ pub fn build_variable(
             })
             .collect();
         if refs.len() != gids.len() {
-            return Err(table_error(format!("glyph `{}` has {} colour layers but {} layer glyphs", g.glyph, refs.len(), gids.len())));
+            return Err(table_error(format!(
+                "glyph `{}` has {} {layers} but {} {glyphs}",
+                g.glyph,
+                refs.len(),
+                gids.len(),
+                layers = glyphcraft_model::noun(refs.len(), "colour layer", "colour layers"),
+                glyphs = glyphcraft_model::noun(gids.len(), "layer glyph", "layer glyphs")
+            )));
         }
         layer_gids.insert(g.glyph.as_str(), gids);
     }

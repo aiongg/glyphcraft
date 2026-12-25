@@ -520,7 +520,12 @@ fn read_entry_file(p: &Params, entry: &Entry, index: Option<&Location>) -> Resul
 fn verify_download(entry: &Entry, bytes: &[u8]) -> std::result::Result<(), String> {
     let mismatch = |what: String| format!("the file of {:?} does not match its index entry ({what}); nothing was installed", entry.id);
     if u64::try_from(bytes.len()).unwrap_or(u64::MAX) != entry.size {
-        return Err(mismatch(format!("{} bytes, the entry says {}", bytes.len(), entry.size)));
+        return Err(mismatch(format!(
+            "{} {bytes}, the entry says {}",
+            bytes.len(),
+            entry.size,
+            bytes = glyphcraft_model::noun(bytes.len(), "byte", "bytes")
+        )));
     }
     let sum = sha256::hex(bytes);
     if !sum.eq_ignore_ascii_case(entry.sha256.trim()) {
@@ -990,9 +995,10 @@ fn compute(font: &Font, plugin: &Arc<Plugin>, params: &Map<String, Value>, scope
 fn keep_selected(result: &FilterOutput, layer: &Layer, selection: &[NodeRef]) -> std::result::Result<Layer, String> {
     if result.shapes.len() != layer.shapes.len() {
         return Err(format!(
-            "with selectionOnly the module must return the layer's {} shapes in their order; it returned {}",
+            "with selectionOnly the module must return the layer's {} {shapes} in their order; it returned {}",
             layer.shapes.len(),
-            result.shapes.len()
+            result.shapes.len(),
+            shapes = glyphcraft_model::noun(layer.shapes.len(), "shape", "shapes")
         ));
     }
     let selected: BTreeSet<usize> = selection.iter().map(|r| r.shape).collect();

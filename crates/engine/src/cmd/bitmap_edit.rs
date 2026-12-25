@@ -330,7 +330,12 @@ pub(super) fn parse_levels(p: &Params<'_>, rows: &[Value], depth: u8, limit: u8)
         let w = text.len() / per;
         match width {
             None => width = Some(w),
-            Some(first) if first != w => return Err(p.bad(format!("`rows`: row {i} is {w} pixels long and row 0 is {first}"))),
+            Some(first) if first != w => {
+                return Err(p.bad(format!(
+                    "`rows`: row {i} is {w} {pixels} long and row 0 is {first}",
+                    pixels = glyphcraft_model::noun(w, "pixel", "pixels")
+                )));
+            }
             Some(_) => {}
         }
         texts.push(text.as_bytes());

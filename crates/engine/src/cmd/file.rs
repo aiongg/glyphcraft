@@ -284,9 +284,14 @@ fn without_newer(p: &Params, newer: crate::NewerFile, font: &Font) -> Result<(Fo
     let (bare, dropped) = glyphcraft_format::without_unknown_keys(font)?;
     if dropped > 0 && !newer.drop_accepted && !p.bool_or("dropNewer", false)? {
         return Err(p.bad(format!(
-            "{}. Saving writes version {} and drops {dropped} keys this build does not know; pass dropNewer: true to save without them",
+            "{}. Saving writes version {} and drops {dropped} {keys}",
             crate::io::newer_than_this(newer.version),
-            glyphcraft_format::VERSION
+            glyphcraft_format::VERSION,
+            keys = glyphcraft_model::noun(
+                dropped,
+                "key this build does not know; pass dropNewer: true to save without it",
+                "keys this build does not know; pass dropNewer: true to save without them"
+            )
         )));
     }
     let loss = (dropped > 0).then(|| newer_entry(dropped));
@@ -343,7 +348,7 @@ pub(super) fn with_layer(p: &Params, mut font: Font, name: &str, warnings: &mut 
     }
     if unhinted > 0 {
         warnings.push(format!(
-            "the default layer's hints were left out of {unhinted} glyphs: they are for its outlines, and the layer `{wanted}` draws others and has no hints"
+            "the default layer's hints were left out of {unhinted} {glyphs}: they are for its outlines, and the layer `{wanted}` draws others and has no hints", glyphs = glyphcraft_model::noun(unhinted, "glyph", "glyphs")
         ));
     }
     if !found && name != "processed" {

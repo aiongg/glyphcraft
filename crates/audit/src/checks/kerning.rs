@@ -283,8 +283,9 @@ pub(crate) fn groups_differ_between_masters(ctx: &SourceCtx<'_>, _: &Params<'_>,
                     let only_here = b.difference(a).count();
                     let only_default = a.difference(b).count();
                     format!(
-                        "The kerning group `{name}` of master `{}` differs from the default master's: {only_here} glyphs only here, {only_default} only in the default master.",
-                        font.master_label(master)
+                        "The kerning group `{name}` of master `{}` differs from the default master's: {only_here} {glyphs} only here, {only_default} only in the default master.",
+                        font.master_label(master),
+                        glyphs = glyphcraft_model::noun(only_here, "glyph", "glyphs")
                     )
                 }
                 (Some(_), None) => format!("Master `{}` has no kerning group `{name}`, which the default master has.", font.master_label(master)),
@@ -918,7 +919,11 @@ pub(crate) fn tabular_kerning(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Si
         return;
     }
     if fitting < locations.len() {
-        sink.skip(format!("only the first {fitting} of the font's {} locations were shaped: it maps too many characters", locations.len()));
+        sink.skip(format!(
+            "only the first {fitting} of the font's {} {locations} shaped: it maps too many characters",
+            locations.len(),
+            locations = glyphcraft_model::noun(fitting, "location was", "locations were")
+        ));
     }
     let locations = locations.get(..fitting.min(locations.len())).unwrap_or(&locations);
     // Without a shaper every pair is read from the lookups.

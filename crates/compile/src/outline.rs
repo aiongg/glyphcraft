@@ -472,7 +472,11 @@ fn without_overlaps(g: &ResolvedGlyph, contours: Vec<BezPath>, limit: Duration, 
     match run_with_time_limit(limit, job) {
         Ok(Ok((paths, open))) => {
             if open > 0 {
-                warnings.push(format!("glyph `{}`: {open} open paths were left out; overlap removal takes closed paths only", g.name));
+                warnings.push(format!(
+                    "glyph `{}`: {open} {paths} left out; overlap removal takes closed paths only",
+                    g.name,
+                    paths = glyphcraft_model::noun(open, "open path was", "open paths were")
+                ));
             }
             paths
         }

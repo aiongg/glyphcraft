@@ -402,7 +402,11 @@ fn format_warning(reply: &Value) -> Option<Notice> {
     let mut texts = entries.iter().take(MAX_REPLY_ENTRIES).filter_map(Value::as_str);
     let first = cut(texts.next()?, MAX_NOTICE_TEXT);
     let more = texts.count();
-    let text = if more == 0 { first.clone() } else { format!("{first} (+{more} more warnings)") };
+    let text = if more == 0 {
+        first.clone()
+    } else {
+        format!("{first} (+{more} {warnings})", warnings = glyphcraft_model::noun(more, "more warning", "more warnings"))
+    };
     Some(Notice { key: "glyphcraftNotice.firstWarning", args: json!({"first": first, "more": more}), text })
 }
 

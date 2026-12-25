@@ -656,7 +656,14 @@ fn record_macro(s: &mut Session, value: &Value) -> Result<Value> {
                 ));
             }
             if left_out > 0 {
-                messages.push(format!("{left_out} commands on a document or project that was not the active one were not recorded"));
+                messages.push(format!(
+                    "{left_out} {commands} not recorded",
+                    commands = glyphcraft_model::noun(
+                        left_out,
+                        "command on a document or project that was not the active one was",
+                        "commands on a document or project that was not the active one were"
+                    )
+                ));
             }
             if !messages.is_empty()
                 && let Value::Object(map) = &mut out

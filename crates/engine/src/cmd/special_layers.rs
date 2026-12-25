@@ -829,11 +829,20 @@ fn set_shape_order(s: &mut Session, value: &Value) -> Result<Value> {
         match seen.get_mut(i) {
             Some(slot) if !*slot => *slot = true,
             Some(_) => return Err(p.bad(format!("`order` is not a permutation: it names shape {i} twice"))),
-            None => return Err(p.bad(format!("`order` is not a permutation: shape {i} does not resolve, the layer has {count} shapes"))),
+            None => {
+                return Err(p.bad(format!(
+                    "`order` is not a permutation: shape {i} does not resolve, the layer has {count} {shapes}",
+                    shapes = glyphcraft_model::noun(count, "shape", "shapes")
+                )));
+            }
         }
     }
     if order.len() != count {
-        return Err(p.bad(format!("`order` is not a permutation: it must name all {count} shapes of the layer, got {}", order.len())));
+        return Err(p.bad(format!(
+            "`order` is not a permutation: it must name all {count} {shapes} of the layer, got {}",
+            order.len(),
+            shapes = glyphcraft_model::noun(count, "shape", "shapes")
+        )));
     }
     reorder_shapes(s, &p, &t, "Set Shape Order", &order)?;
     t.layer = Some(t.layer_id(s.font()?)?);
@@ -888,7 +897,9 @@ fn swap_shapes(s: &mut Session, value: &Value) -> Result<Value> {
     let b = shape_index(&p, "b", p.get("b").ok_or_else(|| p.bad("`b` is required"))?)?;
     let count = t.resolve(s.font()?)?.parts.shapes.len();
     if let Some(i) = [a, b].into_iter().find(|i| *i >= count) {
-        return Err(p.bad(format!("shape {i} does not resolve: the layer has {count} shapes")));
+        return Err(
+            p.bad(format!("shape {i} does not resolve: the layer has {count} {shapes}", shapes = glyphcraft_model::noun(count, "shape", "shapes")))
+        );
     }
     if a == b {
         return Err(p.bad(format!("`a` and `b` are both shape {a}: there is nothing to swap")));

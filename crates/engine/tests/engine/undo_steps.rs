@@ -550,7 +550,7 @@ fn a_switch_names_its_step_by_the_way_it_went() {
         ],
         [("image.lock", json!({"glyph": "e"}), "Lock Image"), ("image.unlock", json!({"glyph": "e"}), "Unlock Image")],
         [
-            ("guide.lock", json!({"glyph": "e", "guides": [guide]}), "Lock Guides"),
+            ("guide.lock", json!({"glyph": "e", "guides": [guide]}), "Lock Guide"),
             ("guide.unlock", json!({"glyph": "e", "guides": [guide]}), "Unlock Guide"),
         ],
         [("component.lock", json!({"glyph": "part"}), "Lock Component"), ("component.unlock", json!({"glyph": "part"}), "Unlock Component")],

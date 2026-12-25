@@ -756,7 +756,14 @@ fn leave_glyphs_out(s: &Session, new: &mut Features, missing: &[MissingGlyph]) -
         missing = left;
     }
     if !missing.is_empty() {
-        report(&mut out.warnings, &format!("the code still names {} glyphs the font does not have", missing.len()));
+        report(
+            &mut out.warnings,
+            &format!(
+                "the code still names {} {glyphs} the font does not have",
+                missing.len(),
+                glyphs = glyphcraft_model::noun(missing.len(), "glyph", "glyphs")
+            ),
+        );
     }
     Ok(out)
 }
@@ -1235,14 +1242,19 @@ fn kern_feature_text(font: &Font, master: &str) -> (String, usize, usize, Vec<St
         lookups.push(format!("lookup {name} {{\n{}\n}} {name};", body.join("\n")));
     }
     let mut warnings = Vec::new();
-    for (n, what) in [
-        (left_out.missing, "name glyphs the font does not have"),
-        (left_out.empty_groups, "name kerning groups without members"),
-        (left_out.unspellable, "name glyphs or groups that feature code cannot spell"),
-        (left_out.values, "have values outside -32768 to 32767"),
+    for (n, one, many) in [
+        (left_out.missing, "it names a glyph the font does not have", "they name glyphs the font does not have"),
+        (left_out.empty_groups, "it names a kerning group without members", "they name kerning groups without members"),
+        (
+            left_out.unspellable,
+            "it names a glyph or group that feature code cannot spell",
+            "they name glyphs or groups that feature code cannot spell",
+        ),
+        (left_out.values, "its value is outside -32768 to 32767", "they have values outside -32768 to 32767"),
     ] {
         if n > 0 {
-            warnings.push(format!("{n} kerning pairs were left out: they {what}"));
+            let why = glyphcraft_model::noun(n, one, many);
+            warnings.push(format!("{n} kerning {pairs} left out: {why}", pairs = glyphcraft_model::noun(n, "pair was", "pairs were")));
         }
     }
     if horizontal.is_empty() && vertical.is_empty() {

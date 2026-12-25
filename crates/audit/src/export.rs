@@ -199,12 +199,22 @@ impl ReportDoc {
 
     fn summary_line(&self) -> String {
         let s = &self.summary;
-        let mut line = format!("{} failed, {} warnings, {} notes; {} checks passed, {} skipped", s.fail, s.warn, s.info, s.passed, s.skipped);
+        let mut line = format!(
+            "{} failed, {} {warnings}, {} {notes}; {} {checks} passed, {} skipped",
+            s.fail,
+            s.warn,
+            s.info,
+            s.passed,
+            s.skipped,
+            warnings = glyphcraft_model::noun(s.warn, "warning", "warnings"),
+            notes = glyphcraft_model::noun(s.info, "note", "notes"),
+            checks = glyphcraft_model::noun(s.passed, "check", "checks")
+        );
         if s.errors > 0 {
             let _ = write!(line, ", {} failed to run", s.errors);
         }
         if s.stale > 0 {
-            let _ = write!(line, "; {} results out of date", s.stale);
+            let _ = write!(line, "; {} {results} out of date", s.stale, results = glyphcraft_model::noun(s.stale, "result", "results"));
         }
         line
     }

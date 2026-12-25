@@ -826,7 +826,16 @@ pub fn cff2_font(
                 return Ok((Cff2Glyph { name: g.glyph.clone(), vsindex: 0, path: blend_ops(shape, &values, &[]), hints }, notes));
             }
             if g.locations.len() != ops.len() {
-                return Err(bad(&g.glyph, format!("it has {} source locations but {} source outlines", g.locations.len(), ops.len())));
+                return Err(bad(
+                    &g.glyph,
+                    format!(
+                        "it has {} {locations} but {} {outlines}",
+                        g.locations.len(),
+                        ops.len(),
+                        locations = glyphcraft_model::noun(g.locations.len(), "source location", "source locations"),
+                        outlines = glyphcraft_model::noun(ops.len(), "source outline", "source outlines")
+                    ),
+                ));
             }
             let model = models.get(&g.locations).map_err(|e| bad(&g.glyph, e))?;
             let values: Vec<Vec<f64>> = ops.iter().map(|o| flat(o, rounding)).collect();

@@ -143,7 +143,10 @@ pub fn cross_axis_mappings(font: &Font, designspace: &Designspace, notes: &mut V
         }
     }
     if dropped > 0 {
-        notes.push(format!("{dropped} cross-axis mapping(s) name an axis this variable font leaves out; avar is written without them"));
+        notes.push(format!(
+            "{dropped} {cross} an axis this variable font leaves out; avar is written without them",
+            cross = glyphcraft_model::noun(dropped, "cross-axis mapping names", "cross-axis mapping(s) name")
+        ));
     }
     out
 }

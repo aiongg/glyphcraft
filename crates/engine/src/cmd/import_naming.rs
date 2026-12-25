@@ -67,9 +67,14 @@ pub(crate) fn name_imported(s: &mut Session, warnings: &mut Vec<String>) -> usiz
     }
     if !renamed.held.is_empty() {
         warnings.push(format!(
-            "{} glyphs keep the names the file gives them because feature code or other text uses those names: {}",
+            "{} {glyphs}: {}",
             renamed.held.len(),
-            listed(&renamed.held)
+            listed(&renamed.held),
+            glyphs = glyphcraft_model::noun(
+                renamed.held.len(),
+                "glyph keeps the name the file gives it because feature code or other text uses that name",
+                "glyphs keep the names the file gives them because feature code or other text uses those names"
+            )
         ));
     }
     let count = renamed.report.renamed.len();

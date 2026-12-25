@@ -270,7 +270,11 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
             }
         }
         if !skipped.is_empty() {
-            warnings.push(format!("{} locked glyphs are left as they are", skipped.len()));
+            warnings.push(format!(
+                "{} {glyphs}",
+                skipped.len(),
+                glyphs = glyphcraft_model::noun(skipped.len(), "locked glyph is left as it is", "locked glyphs are left as they are")
+            ));
         }
         let whole = own.len() == font.glyphs.len() && table.is_none();
         let upem = font.units_per_em;
@@ -342,10 +346,20 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
             }
         }
         if negative > 0 {
-            warnings.push(format!("{negative} advance widths would be negative and are set to 0"));
+            warnings.push(format!(
+                "{negative} {widths} set to 0",
+                widths = glyphcraft_model::noun(negative, "advance width would be negative and is", "advance widths would be negative and are")
+            ));
         }
         if left > 0 {
-            warnings.push(format!("{left} images or shapes the editor cannot read are left as they were"));
+            warnings.push(format!(
+                "{left} {images}",
+                images = glyphcraft_model::noun(
+                    left,
+                    "image or shape the editor cannot read is left as it was",
+                    "images or shapes the editor cannot read are left as they were"
+                )
+            ));
         }
         if whole && m != IDENTITY {
             let follow = matches!(o.widths, Widths::Transform) || (matches!(o.widths, Widths::Auto) && m[1] == 0.0);
@@ -365,7 +379,9 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
             }
             if unsettled > 0 {
                 warnings.push(format!(
-                    "{unsettled} of the masters' guides count from the right sidebearing or the middle of the width, which this transform moves differently in each glyph: they are placed as for a width of 0, so check them"
+                    "{unsettled} of the masters' {guides} from the right sidebearing or the middle of the width, which this transform moves differently in each glyph: {they}",
+            guides = glyphcraft_model::noun(unsettled, "guides counts", "guides count"),
+            they = glyphcraft_model::noun(unsettled, "it is placed as for a width of 0, so check it", "they are placed as for a width of 0, so check them"),
                 ));
             }
         }
