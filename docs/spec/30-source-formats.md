@@ -305,11 +305,13 @@ without either has its master's name.
 | 3 | `familyName`, and `familyNames` among the properties | `name`, and `styleNames` among the properties |
 | 4 | `familyNames` | `styleNames`; a `name` key counts where `styleNames` has no default value, and stays as written until a rename |
 
-- A document whose version has one place has one name, and the field and the default value both say it. Two kinds of document can still
-  have two: a UFO, which has both places whatever version its `.glyphs` file will get, and one that took names from another font in a
-  merge or from its file on disk, where they stay in the places they came in. They become one, by the default value, when the document
+- A document whose version has one place has one name, and the field and the default value both say it. A document can still have
+  two: a UFO, which has both places whatever version its `.glyphs` file will get; one that took names from another font in a merge or
+  from its file on disk, where they stay in the places they came in; and one that Revert to Saved gave the names of its native file
+  back. They become one, by the default value, when the document
   is saved as a `.glyphs` file, also in the version it has (`join_names`). A line names the name that goes.
-- A native file of an earlier build can have two names. They become one when it is opened (`names_in`), with a line, and the document
+- After a merge a new name reaches the names made from it, but not from a field where the other font's default value says something else.
+- A native file can have two names. They become one when it is opened (`names_in`), with a line, and the document
   counts as changed, since the file still has two. The same holds for an earlier version that comes back into the document, by the
   version the document has.
 - Names and masks go by the version of the document, not by the one its kept values are in. They change when the version

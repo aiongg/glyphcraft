@@ -409,6 +409,50 @@ fn two_names_taken_from_another_file_are_one_after_the_save_with_a_line() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Taking a part of a file whose fields say something else than its default values leaves the default values, which both export.
+#[test]
+fn a_field_that_is_no_name_in_its_file_replaces_no_default_value() {
+    let dir = temp("part");
+    let (path, saved) = (dir.join("Test.glyphs"), dir.join("Saved.glyphs"));
+    let font = two_names(SourceFormat::Glyphs, 3);
+    let mut changed = font.clone();
+    changed.version_minor = 7;
+    changed.note = "Another program".into();
+    for from_disk in [false, true] {
+        std::fs::write(&path, glyphs::write(&font).unwrap()).unwrap();
+        let mut s = Session::new();
+        run(&mut s, "file.open", json!({"path": path}));
+        run(&mut s, "font.settings.set", json!({"fileFormatVersion": 4}));
+        std::fs::write(&path, glyphs::write(&changed).unwrap()).unwrap();
+        if from_disk {
+            let answer = run(&mut s, "file.reviewExternalChanges", json!({"accept": [{"part": "info"}]}));
+            assert_eq!(answer["rejected"], 1, "{answer}");
+        } else {
+            let listed = run(&mut s, "document.compareWithFile", json!({"path": path}));
+            let changes = listed["changes"].as_array().unwrap();
+            let take: Vec<&Value> = changes.iter().filter(|c| c["field"] != "note").map(|c| &c["id"]).collect();
+            assert!(take.len() < changes.len(), "{listed}");
+            run(&mut s, "document.mergeFromFile", json!({"path": path, "take": take}));
+        }
+        assert_eq!(exported(s.font().unwrap()), names("Anna", "Heavy"), "from disk: {from_disk}");
+        let lines = name_lines(&run(&mut s, "file.saveAs", json!({"path": saved, "version": 4}))).join("; ");
+        assert!(lines.contains("`Foon` is replaced by `Anna`"), "from disk: {from_disk}: {lines}");
+        assert_eq!(exported(s.font().unwrap()), names("Anna", "Heavy"), "from disk: {from_disk}");
+        std::fs::remove_file(&saved).unwrap();
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The name a version 4 file keeps under the key of the older versions has no place in version 3, also when it came in a merge.
+#[test]
+fn the_key_of_the_older_versions_is_named_in_a_version_3_document_it_came_to() {
+    let mut font = Name::Style.document("Heavy", Some(&localized(&[("dflt", "Heavy")])), 3);
+    Arc::make_mut(&mut font.instances)[0].extra.insert(Family::Glyphs, "name", Plist::String(Str::new("Bold")));
+    let lines = glyphs::join_names(&mut font);
+    assert_eq!(lines, ["instance `Heavy`: another name the version 4 file had for it, `Bold`"]);
+    assert!(glyphs::join_names(&mut font).is_empty());
+}
+
 /// A native file of an earlier build can have two names in version 4. The document has the one an export takes from the start, says
 /// so once and counts as changed until it is saved.
 #[test]

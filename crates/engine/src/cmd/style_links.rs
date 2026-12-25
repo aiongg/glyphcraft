@@ -313,15 +313,17 @@ impl StyleLinks {
         self.follow_from(&before, font, said, None)
     }
 
-    /// [`Self::follow`] after a merge. `all_of` is the other font when everything of it was taken: where the
+    /// [`Self::follow`] after a merge with `other`. With `everything`, all of it was taken: where the
     /// styles have the families they have there, each stays as it came. Names stay in the places they came in: a document whose
     /// format version has one place for them can have two until it is saved ([`glyphcraft_io_glyphs::join_names`]).
     ///
     /// The stated names that are made from a style name or the family name go with a new one ([`made_names::follow`]), but
     /// not where everything of the other font was taken.
     #[must_use]
-    pub(super) fn follow_merge(&self, font: &mut Font, all_of: Option<&Font>) -> Vec<String> {
-        self.follow_from(&self.before, font, &[], all_of)
+    pub(super) fn follow_merge(&self, font: &mut Font, other: &Font, everything: bool) -> Vec<String> {
+        let mut before = self.before.clone();
+        glyphcraft_io_glyphs::leave_other_fields(&mut before, font, other);
+        self.follow_from(&before, font, &[], everything.then_some(other))
     }
 
     fn follow_from(&self, before: &Font, font: &mut Font, said: &[usize], all_of: Option<&Font>) -> Vec<String> {
