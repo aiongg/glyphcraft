@@ -325,9 +325,9 @@ fn another_font_shows_all_its_problems() {
 
 #[test]
 fn glyphs_without_room_are_found_in_the_replies_of_commands_within_commands() {
-    let one = |glyph: &str| json!({"glyph": glyph, "layer": "m02", "share": 0.5});
-    let within = json!({"master": {}, "results": [{"glyphs": ["a", "g"], "limited": [one("a"), one("g")]}, {"limited": [one("a")]}]});
-    assert_eq!(super::limited(&json!({"results": [{}, within, null]})), ["a", "g"]);
+    let one = |glyph: &str, share: f64| json!({"glyph": glyph, "layer": "m02", "share": share});
+    let within = json!({"master": {}, "results": [{"glyphs": ["a", "g"], "limited": [one("a", 0.5), one("g", 0.0)]}, {"limited": [one("a", 0.5)]}]});
+    assert_eq!(super::limited(&json!({"results": [{}, within, null]})), [("a".to_string(), false), ("g".to_string(), true)]);
     assert!(super::limited(&json!({"results": [{"glyphs": ["a"]}]})).is_empty());
 }
 
