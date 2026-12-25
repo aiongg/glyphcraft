@@ -96,6 +96,9 @@ as a user, or in a container, that can reach only those files.
   code outside the read root count as missing there. So Export may offer no button to write, to the
   person either, for a font whose code includes files outside the read root: its own check cannot
   read them. File › Export… writes such a font for the person.
+- What the window says to the person may name files outside the roots. While a root is set, a request gets
+  a fixed sentence in place of such a message: in `status` of `ui.inspect` and `app.state`, and in `error`
+  and `message` of an event. A request still gets its own failures in full, in its reply.
 - A link in an open document that points outside the read root is treated as a missing file when
   a request reads it.
 

@@ -578,6 +578,30 @@ fn an_included_file_takes_no_typing_and_shows_what_another_program_wrote() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// A request can read the window, so the text of a file outside the automation roots does not show, also after the person
+/// acted.
+#[test]
+fn an_included_file_outside_the_roots_does_not_show_once_the_person_acted() {
+    use glyphcraft_engine::file_access::{AutomationRoots, current};
+    let (mut t, folder) = including("told", "# Private words\nfeature smcp { sub n by n.sc; } smcp;\n");
+    press(&mut t, "Small Capitals");
+    press(&mut t, "Show File");
+    let shown = |t: &mut TestApp| t.ok("ui.elements", json!({"limit": 2000})).to_string().contains("Private words");
+    assert!(shown(&mut t));
+    let root = folder.join("root");
+    std::fs::create_dir_all(&root).unwrap();
+    t.app.control.roots = AutomationRoots::new(Some(&root), Some(&root)).unwrap();
+    t.by_person();
+    t.frames(4);
+    assert!(crate::control::act(&mut t.app, |_| current().is_none()), "the person acted last");
+    // The files are read again when one comes back to the window.
+    t.frame_with(vec![egui::Event::WindowFocused(false)]);
+    t.frame_with(vec![egui::Event::WindowFocused(true)]);
+    t.frames(4);
+    assert!(!shown(&mut t));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// Cmd+S while one types: the question comes, and Write writes what stands in the field.
 #[test]
 fn a_save_while_one_types_in_an_included_file_has_what_is_typed() {
@@ -747,8 +771,8 @@ fn a_save_while_one_types_in_an_entry_has_what_is_typed() {
     let _ = std::fs::remove_file(&path);
 }
 
-/// A request that quits and discards is not asked about a font it discards because somebody types in it.
-/// With other unsaved changes and with none: a saved font is changed only by what is typed.
+/// A request that quits and discards is not asked about a font it discards because somebody types in it, with other
+/// unsaved changes and with none: a saved font is changed only by what is typed.
 #[test]
 fn quitting_with_discard_closes_the_window_while_one_types() {
     for saved in [false, true] {
@@ -763,6 +787,26 @@ fn quitting_with_discard_closes_the_window_while_one_types() {
         t.app.run_now(Msg::Shell(CommandRef::with_params("app.quit", json!({"discard": true}))), false).unwrap();
         assert!(matches!(crate::app::close::close_requested(&mut t.app), CloseDecision::Close), "saved: {saved}, {}", t.app.status);
         let _ = std::fs::remove_file(&path);
+    }
+}
+
+/// Typed code its entry refuses is asked about also with `discard`, and the reply says so; the answer quits.
+#[test]
+fn quitting_with_discard_says_that_a_refused_text_is_asked_about() {
+    for go_on in ["cancel", "proceed"] {
+        let mut t = feature("ss01", "sub n by o;");
+        type_in_code(&mut t, "# typed");
+        from_elsewhere(&mut t, "ss01", "sub h by o;");
+        let quit = Msg::Shell(CommandRef::with_params("app.quit", json!({"discard": true})));
+        let error = t.app.run_request(quit).unwrap_err();
+        assert!(error.contains("ss01") && error.contains("window.fileQuestion"), "{error}");
+        assert!(!t.app.closing.quitting());
+        assert_eq!((&question(&t)["kind"], held(&t).len()), (&json!("typed"), 1), "nothing is lost before the answer");
+        answer(&mut t, go_on);
+        assert_eq!((t.app.closing.quitting(), held(&t).len()), if go_on == "proceed" { (true, 0) } else { (false, 1) });
+        if go_on == "proceed" {
+            assert!(matches!(crate::app::close::close_requested(&mut t.app), CloseDecision::Close), "{}", t.app.status);
+        }
     }
 }
 

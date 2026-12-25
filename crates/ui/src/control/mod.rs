@@ -62,7 +62,7 @@ use craft::ui::runtime::commands::{CommandRef, FirePhase, FireSource, Fired};
 use craft::ui::runtime::motion;
 use craft::ui::runtime::windows::WindowHost;
 use craft_ext::ui::runtime::keys::gate;
-use glyphcraft_engine::file_access::{AutomationRoots, Scope};
+use glyphcraft_engine::file_access::{self, AutomationRoots, Scope};
 use glyphcraft_engine::guard;
 use glyphcraft_tools::Modifiers;
 use serde_json::{Value, json};
@@ -118,6 +118,10 @@ const READS: &[&str] = &[
     "ui.times",
     "ui.wait",
 ];
+
+/// What a request the automation roots confine gets in place of a message to the person, which may name files outside them
+/// and say what became of them.
+const TO_THE_PERSON: &str = "a message for the person at the computer: it is not told to requests confined to folders";
 
 /// Methods whose window input is the pointer's. No key of theirs fires a command, unless they hold modifiers.
 const POINTS: &[&str] = &["ui.click", "ui.drag", "ui.move", "ui.wheel"];
@@ -197,6 +201,8 @@ pub struct Control {
     pub work: Option<Work>,
     /// What happened, for `events.list`.
     pub events: events::Events,
+    /// The status line as last seen, and whether it was said to the person ([`status`]).
+    said: (String, bool),
     #[cfg(not(target_arch = "wasm32"))]
     server: Option<server::Server>,
 }
@@ -309,8 +315,9 @@ fn with_id(reply: Value, id: &Value) -> Value {
 /// names, whatever the app allows the user.
 fn answer(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Answer {
     app.control.queued = 0;
+    note_status(app);
     request_acts(app, method, params);
-    Scope::request(app.control.roots.clone()).run(|| {
+    within(app, &Scope::request(app.control.roots.clone()), |app| {
         #[cfg(not(target_arch = "wasm32"))]
         if method == "ui.screenshot" {
             return match screenshot::path(params).and_then(|path| Ok((path, window_input::named(app, params)?))) {
@@ -366,8 +373,9 @@ pub(crate) fn unfinished(app: &GlyphCraftApp) -> bool {
 /// Runs a request [`answer`] put off, in the scope of a request.
 fn run(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<Value, String> {
     app.control.queued = 0;
+    note_status(app);
     request_acts(app, method, params);
-    Scope::request(app.control.roots.clone()).run(|| run_method(app, method, params))
+    within(app, &Scope::request(app.control.roots.clone()), |app| run_method(app, method, params))
 }
 
 fn run_method(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<Value, String> {
@@ -458,7 +466,7 @@ fn run_sent(app: &mut GlyphCraftApp, scope: &Scope) -> bool {
         if app.sent.is_empty() {
             return true;
         }
-        scope.run(|| app.drain_frame());
+        within(app, scope, GlyphCraftApp::drain_frame);
     }
     app.sent.is_empty()
 }
@@ -530,7 +538,7 @@ pub(crate) fn fired(app: &mut GlyphCraftApp, fired: Vec<Fired>, take: fn(&mut Gl
         if fired.iter().any(|fired| fired.phase != FirePhase::Release) {
             run_sent(app, &scope);
         }
-        scope.run(|| take(app, fired));
+        within(app, &scope, |app| take(app, fired));
         return;
     }
     let (keys, scope) = (app.control.keys, app.control.scope());
@@ -539,17 +547,17 @@ pub(crate) fn fired(app: &mut GlyphCraftApp, fired: Vec<Fired>, take: fn(&mut Gl
         FireSource::Menu => chosen.contains(&fired.command),
         _ => false,
     });
-    scope.run(|| take(app, rest));
+    within(app, &scope, |app| take(app, rest));
     if persons.is_empty() {
         return;
     }
     person_acts(app);
     if !run_sent(app, &scope) {
         // What is left of the request's would run as the person's.
-        scope.run(|| take(app, persons));
+        within(app, &scope, |app| take(app, persons));
         return;
     }
-    Scope::PERSON.run(|| take(app, persons));
+    within(app, &Scope::PERSON, |app| take(app, persons));
     run_sent(app, &Scope::PERSON);
 }
 
@@ -585,19 +593,44 @@ pub fn drain(app: &mut GlyphCraftApp) {
         app.control.input = Input::Idle;
     }
     // A request does not wait until the window said that a save takes long.
-    scope.run(|| if input == Input::Idle { app.drain_frame() } else { app.drain() });
+    within(app, &scope, |app| if input == Input::Idle { app.drain_frame() } else { app.drain() });
 }
 
 /// Runs `f`, a part of the frame in which what was pressed takes effect, in the scope of whoever acted last. A place or a
 /// dialog may act in the pass itself, before any drain.
 pub fn act<T>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut GlyphCraftApp) -> T) -> T {
     note(app);
-    app.control.scope().run(|| f(app))
+    let scope = app.control.scope();
+    within(app, &scope, f)
 }
 
 /// Runs `f`, something the window works out by itself ([`Control::own_scope`]).
 pub fn own<T>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut GlyphCraftApp) -> T) -> T {
-    app.control.own_scope().run(|| f(app))
+    let scope = app.control.own_scope();
+    within(app, &scope, f)
+}
+
+/// Runs `f` in `scope`. What the status line says by then is for whom the thread worked when it was set.
+pub(crate) fn within<T>(app: &mut GlyphCraftApp, scope: &Scope, f: impl FnOnce(&mut GlyphCraftApp) -> T) -> T {
+    note_status(app);
+    scope.run(|| {
+        let out = f(app);
+        note_status(app);
+        out
+    })
+}
+
+/// Notes for whom a new text of the status line is: for the person, unless the automation roots confine this thread.
+pub(crate) fn note_status(app: &mut GlyphCraftApp) {
+    if app.status != app.control.said.0 {
+        app.control.said = (app.status.clone(), file_access::current().is_none());
+    }
+}
+
+/// The status line for a request: its text, or [`TO_THE_PERSON`].
+fn status(app: &mut GlyphCraftApp) -> String {
+    note_status(app);
+    if app.control.said.1 && !app.status.is_empty() && file_access::current().is_some() { TO_THE_PERSON.into() } else { app.status.clone() }
 }
 
 /// Sets `key` on a JSON object (and does nothing to anything else).

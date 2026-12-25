@@ -36,7 +36,7 @@ pub const COMMANDS: &[UiCommand] = &[
         label: "Quit GlyphCraft",
         menu: &["File"],
         shortcut: Some("Cmd+Q"),
-        params: "{discard?: bool} close the window and quit. Refused while a document or project has unsaved changes, unless discard is true; in the window the menu item and Cmd+Q ask about each one instead (window.closePrompt)",
+        params: "{discard?: bool} close the window and quit. Refused while a document or project has unsaved changes, unless discard is true, and while typed feature code can't go into its font: then a question about it opens (window.fileQuestion; proceed quits without it). In the window the menu item and Cmd+Q ask about each one instead (window.closePrompt)",
     },
     UiCommand {
         id: "window.closePrompt",
@@ -167,8 +167,11 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
                 return Err(format!("{} unsaved changes: save first, or pass discard: true", named(&app.session, &left)));
             }
             // Before the window closes the documents get what is typed ([`close_requested`]). `discard` is also for a
-            // document that has no other change than that; without it the question comes.
-            super::typed::keep(app, None);
+            // document that has no other change than that; without it the question comes. A text its font can't take is
+            // asked about either way: the answer quits.
+            if super::typed::hold(app, command, None) {
+                return Err(format!("{}. The window asks about it: answer with window.fileQuestion", app.status));
+            }
             let left = if discard { unsaved(&app.session) } else { left };
             app.closing.discarded = left.into_iter().filter_map(|item| Some((item, revision(&app.session, item)?))).collect();
             quit(app);

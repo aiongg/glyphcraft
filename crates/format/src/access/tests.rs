@@ -137,6 +137,49 @@ fn a_refusal_does_not_tell_what_is_outside() {
     let _ = std::fs::remove_dir_all(base);
 }
 
+/// A path that comes back into the root through `..` tells nothing of the folders outside it names.
+#[cfg(unix)]
+#[test]
+fn a_way_back_into_the_root_does_not_tell_what_is_outside() {
+    use std::os::unix::fs::symlink;
+    let (base, roots) = folders("way-back");
+    let base = base.canonicalize().unwrap();
+    std::fs::create_dir_all(base.join("in/deep/er")).unwrap();
+    symlink(base.join("in/deep/er"), base.join("in/alias")).unwrap();
+    symlink(base.join("outside"), base.join("in/out")).unwrap();
+    let check = |path: &str| roots.check(&format!("{}/{path}", base.display()), Access::Read);
+    let away = base.join("away");
+    let states: [&dyn Fn(); 7] = [
+        &|| {},
+        &|| std::fs::write(&away, "x").unwrap(),
+        &|| std::fs::create_dir(&away).unwrap(),
+        &|| symlink(base.join("outside"), &away).unwrap(),
+        &|| symlink(&base, &away).unwrap(),
+        &|| symlink(base.join("in"), &away).unwrap(),
+        &|| symlink(base.join("gone"), &away).unwrap(),
+    ];
+    let name = base.file_name().unwrap().to_str().unwrap();
+    let through = ["away/../in/a.glyphs".to_string(), "in/../away/../in/a.glyphs".into(), format!("away/../{name}/in/a.glyphs")];
+    for (i, put) in states.into_iter().enumerate() {
+        put();
+        for path in &through {
+            // A link into the root is a name of the root itself, as `in-link` is one a person may give for it.
+            let refused = check(path).is_err_and(|e| e.contains("outside the read root"));
+            assert!(refused || i == 5, "state {i}: {path}");
+        }
+        let _ = std::fs::remove_dir(&away).or_else(|_| std::fs::remove_file(&away));
+    }
+    assert!(check("in/out/../in/a.glyphs").is_err(), "a link out, and back");
+    // What stays inside, and what climbs from folders that are there for certain.
+    std::fs::write(base.join("in/deep/x.fea"), "x").unwrap();
+    for path in ["in/sub/../a.glyphs", "in/../in/a.glyphs", "in/sub/../../in/sub/../a.glyphs", "in/alias/../x.fea"] {
+        assert_eq!(check(path), Ok(()), "{path}");
+    }
+    let up = "../".repeat(std::env::current_dir().unwrap().components().count());
+    assert_eq!(roots.check(&format!("{up}{}/in/a.glyphs", base.strip_prefix("/").unwrap().display()), Access::Read), Ok(()));
+    let _ = std::fs::remove_dir_all(base);
+}
+
 #[cfg(windows)]
 #[test]
 fn windows_ignores_case_and_refuses_devices() {

@@ -553,7 +553,8 @@ fn land(app: &mut GlyphCraftApp) {
         return;
     }
     let made = if std::mem::take(&mut app.printing.again) {
-        match app.printing.scope.clone().run(|| make_pages(app)) {
+        let scope = app.printing.scope.clone();
+        match crate::control::within(app, &scope, make_pages) {
             Ok(()) => return,
             Err(e) => Err(e),
         }

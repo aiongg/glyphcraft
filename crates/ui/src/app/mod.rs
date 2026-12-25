@@ -552,6 +552,7 @@ impl GlyphCraftApp {
     }
 
     fn drain_with(&mut self, saves: fn(&mut GlyphCraftApp)) {
+        crate::control::note_status(self);
         // Before the messages: the click that closed the field may have changed what is edited.
         crate::canvas::anchor_editor::finish(self);
         let mut failed = typed::follow(self);
@@ -586,6 +587,8 @@ impl GlyphCraftApp {
             self.status_failed = true;
             self.status = last;
         }
+        // A save that waited runs in the scope it was asked for in, inside another one.
+        crate::control::note_status(self);
         crate::canvas::anchor_editor::drop_stale(self);
         // A shell command may have switched or closed the active document: its tab set shows before anything reads
         // the tabs, and again after a close the drain answered.
