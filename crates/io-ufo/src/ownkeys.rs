@@ -1034,7 +1034,7 @@ fn restore(font: &mut Font, doc: Doc<'_>, bad: &mut Vec<String>) {
     if doc == Doc::Designspace
         && let Some(kept) = claim(font, default, AXIS_EXTRA, bad, |_, v| axes_of(v))
     {
-        give_axis_extras(Arc::make_mut(&mut font.axes), kept);
+        give_axis_extras(Arc::make_mut(&mut font.axes).as_mut_slice(), kept);
     }
     if holds_family(font, doc) {
         if let Some(a) = claim(font, default, AXES, bad, |_, v| axes_of(v)) {

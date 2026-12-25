@@ -166,6 +166,20 @@ fn key_in(key: &str, of_font: bool, version: u32) -> Option<&str> {
     }
 }
 
+/// Whether `version` reads a value kept whole under `key`, where another version reads that key.
+/// `of_font_or_master`: of the font or a master, which in version 2 have no `properties`.
+fn reads(key: &str, of_font_or_master: bool, version: u32) -> bool {
+    let v2 = version == 2;
+    match key {
+        "horizontalStems" | "verticalStems" | "guideLines" | "Name" | "Tag" | "Hidden" | "kerning" | "vertKerning" => v2,
+        "axes" | "stems" | "numbers" | "axesValues" | "metricValues" | "stemValues" | "numberValues" | "guides" | "attr" | "partSelection"
+        | "tags" | "name" | "tag" | "hidden" | "kerningLTR" | "kerningRTL" | "kerningVertical" => !v2,
+        "properties" => !(v2 && of_font_or_master),
+        KERNING_CONTEXT => version >= 4,
+        _ => true,
+    }
+}
+
 /// Whether `version` has not every unread part of `extra` under the key it is kept for.
 fn moves(extra: &Extra, of_font: bool, version: u32) -> bool {
     parts(extra).any(|(key, _)| key_in(key, of_font, version) != Some(key))
@@ -566,6 +580,16 @@ pub(crate) fn losses(font: &Font, version: u32) -> Vec<String> {
     let mut more = 0usize;
     let mut add = |line: String| if out.len() < MAX_WARNINGS { out.push(line) } else { more = more.saturating_add(1) };
     let counts = definitions(font);
+    // What stays whole under a key the file's version reads and the written one does not.
+    let from = font.source.glyphs_version.unwrap_or(3);
+    each(font, from, &mut |place, extra, keys| {
+        let of_font_or_master = matches!(place, Place::Font | Place::Master(_));
+        for (key, _) in keys {
+            if !reads(key, of_font_or_master, version) && extra.get(Family::Glyphs, key).is_some_and(says_something) {
+                add(format!("{place}: `{key}` as the file had it, which could not be read and which format version {version} does not read"));
+            }
+        }
+    });
     each(font, version, &mut |place, extra, keys| {
         let of_font = matches!(place, Place::Font);
         for (key, _) in parts(extra).filter(|(key, _)| key_in(key, of_font, version).is_none()) {
