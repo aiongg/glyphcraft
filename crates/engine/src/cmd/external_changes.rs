@@ -33,6 +33,7 @@ use serde_json::{Value, json};
 
 use super::{CommandSpec, cmd};
 use crate::io::{LeftFiles, SaveFormat};
+use crate::locks::{self, Lock};
 use crate::params::Params;
 use crate::{DocState, EngineError, Result, Session};
 
@@ -53,7 +54,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Review External Changes",
         [],
         None,
-        "{font?: number | string, accept?: [{glyph: name, layer?: id, attributes?: bool} | {part: name}] | \"all\" | \"none\", glyph?: name} read the file of an open document again (font: its position among the open documents, its title, the path it was opened from or its reference; default the active one) and list what the file changed since the document last read or wrote it, where the document does not already match: glyphs added, removed or changed (by layer, and attributes for the glyph's own data apart from its layers) and the font-level parts info, axes, masters, instances, kerning, features, groups, glyphOrder, bitmapStrikes and other. What only the document changed is not listed; conflict marks what both changed. Without accept it only reports. accept takes the named items from the file as one undo step and keeps the document's version of the rest: {glyph} every listed item of the glyph, {glyph, layer} one layer, {glyph, attributes: true} the glyph's own data, {part} a font-level part; \"all\" takes everything, \"none\" nothing. A locked glyph whose layers or metrics keys an accepted item would change stays as it is, is listed under skipped and counts as rejected; when the masters or the axes are accepted too, it refuses the review. When nothing listed is left out, a later save writes without asking; after a refusal, file.save refuses until force: true. glyph: also return that glyph's stored text as a line difference, the file's lines as additions and the document's as removals → {index, title, path, modified, changed, glyphs: [{glyph, change: \"added\"|\"removed\"|\"changed\", locked, conflict, attributes, layers: [{layer, name, change}]}], parts: [{part, conflict}], accepted?, rejected?, skipped?: [{glyph, reason}] (with accept), saveNeedsForce, text?: [{op: \" \"|\"-\"|\"+\", text}] (at most 20000 lines), textTruncated?: bool (lines past 20000 left out), warnings: [what reading the file reported, such as parts it could not read, the glyphs with an intermediate layer left out of interpolation since another source stands at its place now, the masters that came to one place, the styles that could not stay in their style-linked family, and whether the text was cut]}",
+        "{font?: number | string, accept?: [{glyph: name, layer?: id, attributes?: bool} | {part: name}] | \"all\" | \"none\", glyph?: name} read the file of an open document again (font: its position among the open documents, its title, the path it was opened from or its reference; default the active one) and list what the file changed since the document last read or wrote it, where the document does not already match: glyphs added, removed or changed (by layer, and attributes for the glyph's own data apart from its layers) and the font-level parts info, axes, masters, instances, kerning, features, groups, glyphOrder, bitmapStrikes and other. What only the document changed is not listed; conflict marks what both changed. Without accept it only reports. accept takes the named items from the file as one undo step and keeps the document's version of the rest: {glyph} every listed item of the glyph, {glyph, layer} one layer, {glyph, attributes: true} the glyph's own data, {part} a font-level part; \"all\" takes everything, \"none\" nothing. A locked glyph whose layers or metrics keys an accepted item would change stays as it is, is listed under skipped and counts as rejected; when the masters or the axes are accepted too, it refuses the review. The document's locks stay on: a glyph the file has unlocked is named in warnings. When nothing listed is left out, a later save writes without asking; after a refusal, file.save refuses until force: true. glyph: also return that glyph's stored text as a line difference, the file's lines as additions and the document's as removals → {index, title, path, modified, changed, glyphs: [{glyph, change: \"added\"|\"removed\"|\"changed\", locked, conflict, attributes, layers: [{layer, name, change}]}], parts: [{part, conflict}], accepted?, rejected?, skipped?: [{glyph, reason}] (with accept), saveNeedsForce, text?: [{op: \" \"|\"-\"|\"+\", text}] (at most 20000 lines), textTruncated?: bool (lines past 20000 left out), warnings: [what reading the file reported, such as parts it could not read, the glyphs with an intermediate layer left out of interpolation since another source stands at its place now, the masters that came to one place, the styles that could not stay in their style-linked family, and whether the text was cut]}",
         has_file,
         review
     )]
@@ -284,6 +285,8 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
         Some(picks) => {
             let mut next = merge(&cur, &disk, &diff, picks);
             warnings.extend(super::merged_layers::settle_places(&cur, &mut next));
+            // The file does not say what another program renamed.
+            warnings.extend(locks::keep(&mut next, &cur, &[]));
             // A list of styles taken from the file counts as it is.
             if picks.parts.contains("info") && !picks.parts.contains("instances") {
                 let everything = picks.count(&diff) == diff.items();
@@ -877,7 +880,7 @@ fn replace_font(s: &mut Session, i: usize, label: &str, next: Font) -> Result<()
         if next.same_as(&doc.font) {
             return Ok(());
         }
-        if let Some(name) = crate::locked_glyph_changed(&next, &doc.font) {
+        if let Some(name) = locks::broken(&next, &doc.font, &[], Lock::Stays) {
             return Err(EngineError::Locked(name));
         }
         next.check_changed(&doc.font)?;

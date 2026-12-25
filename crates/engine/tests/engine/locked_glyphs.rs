@@ -6,10 +6,10 @@
 
 use std::sync::{Arc, OnceLock};
 
-use glyphcraft_engine::Session;
 use glyphcraft_engine::model::plist::openstep::parse_value;
-use glyphcraft_engine::model::{AlignmentZone, Glyph, Param};
-use glyphcraft_testkit::{snapshot, temp_dir};
+use glyphcraft_engine::model::{AlignmentZone, Component, Font, Glyph, Guide, Param, Shape};
+use glyphcraft_engine::{Session, command_specs};
+use glyphcraft_testkit::{param_keys, snapshot, temp_dir};
 use serde_json::{Value, json};
 
 const LOCKED: &str = "the glyph is locked";
@@ -300,6 +300,128 @@ fn a_run_over_the_whole_font_skips_the_locked_glyphs() {
         assert!(lists_locked(&r, "B"), "{id}: {r}");
         assert!(glyph(&s, "A") != a && glyph(&s, "B") == b, "{id}: {r}");
     }
+}
+
+/// What needs every glyph is refused for a locked one, by name.
+#[test]
+fn a_command_that_needs_every_glyph_is_refused_for_a_locked_one() {
+    for (id, p) in [("font.info.scaleToUnitsPerEm", json!({"unitsPerEm": 2000})), ("font.master.add", json!({"name": "Black"}))] {
+        let (mut s, _) = session();
+        run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["B"], "locked": true}));
+        let before = Arc::clone(&s.doc().unwrap().font);
+        let e = s.execute(id, &p).unwrap_err().to_string();
+        assert!(e.contains("glyph `B` is locked"), "{id}: {e}");
+        assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "{id}");
+    }
+}
+
+/// A value that suits most commands with a parameter of this name; `None` leaves the parameter out.
+fn usual(key: &str) -> Option<Value> {
+    Some(match key {
+        "glyph" => json!("B"),
+        "glyphs" | "targets" => json!(["B"]),
+        "layer" | "from" | "master" => json!("m01"),
+        "to" => json!("m02"),
+        "masters" | "layers" => json!(["m01"]),
+        "point" | "node" => json!([0, 0]),
+        "points" | "nodes" => json!([[0, 0], [0, 1]]),
+        "segment" => json!([0, 1]),
+        "segments" => json!([[0, 1]]),
+        "shape" | "path" | "index" | "hint" | "guide" | "annotation" => json!(0),
+        "component" => json!(1),
+        "shapes" | "paths" | "hints" | "annotations" => json!([0]),
+        "components" => json!([1]),
+        "anchor" => json!("top"),
+        "anchors" => json!(["top"]),
+        "guides" => json!([{"scope": "local", "index": 0}]),
+        "name" | "newName" => json!("fresh"),
+        "base" | "newBase" => json!("A"),
+        "x" | "y" | "dx" | "dy" | "value" | "distance" | "radius" | "size" | "position" | "origin" => json!(30),
+        "angle" | "slant" => json!(10),
+        "width" | "height" => json!(500),
+        "text" => json!("30"),
+        "key" => json!("=A"),
+        "color" => json!(3),
+        "scope" => json!("local"),
+        _ => return None,
+    })
+}
+
+/// Every command that takes glyphs, tried with usual values on a glyph that has something of each kind. Those that change
+/// its drawing are run again with the glyph locked: refused for the lock, or done with the glyph named as left out.
+#[test]
+fn every_command_that_redraws_a_glyph_heeds_its_lock() {
+    /// Takes the lock off; go back to a whole earlier font.
+    const MAY: [&str; 3] = ["glyph.toggleLocked", "file.revertTo", "file.revertToSaved"];
+    let (mut s, _) = session();
+    run(&mut s, "anchor.add", json!({"glyph": "B", "name": "top", "x": 200, "y": 700}));
+    s.edit("one of each", |font| {
+        let mut glyph = font.glyph_mut("B")?;
+        for layer in glyph.layers.iter_mut() {
+            layer.shapes.push(Shape::Component(Component::new("A", 40.0, 10.0)));
+            layer.guides.push(Guide { x: 10.0, y: 20.0, ..Guide::default() });
+        }
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "hint.ps.addVerticalHint", json!({"glyph": "B", "origin": 100, "size": 50}));
+    let open = s.font().unwrap().clone();
+    run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["B"], "locked": true}));
+    let locked = s.font().unwrap().clone();
+    let with = |font: &Font| {
+        let mut s = Session::new();
+        s.add_document(font.clone(), None).unwrap();
+        s
+    };
+    let drawing = |s: &Session| {
+        let font = &s.documents()[0].font;
+        font.glyph("B").map(|g| (g.layers.clone(), g.info.metrics_keys.clone()))
+    };
+    let left_out = |reply: &Value| reply["skipped"].as_array().is_some_and(|list| list.iter().any(|e| *e == json!("B") || e["glyph"] == "B"));
+    let before = drawing(&with(&open));
+    let (mut redraw, mut wrong) = (0, Vec::new());
+    for spec in command_specs().iter().filter(|spec| spec.journal && !MAY.contains(&spec.id)) {
+        let keys = param_keys(spec.params);
+        // A command that reads or writes files is not given one.
+        let known: Vec<(String, Value)> =
+            keys.iter().filter(|key| spec.files.iter().all(|f| f.name != **key)).filter_map(|key| Some((key.clone(), usual(key)?))).collect();
+        let (glyphs, others): (Vec<_>, Vec<_>) = known.into_iter().partition(|(key, _)| key == "glyph" || key == "glyphs" || key == "targets");
+        for (key, name) in glyphs {
+            // Alone, with each of the others, with each and a layer, and with all of them.
+            let mut sets: Vec<Vec<&(String, Value)>> = vec![vec![], others.iter().collect()];
+            for other in &others {
+                sets.push(vec![other]);
+                sets.push(others.iter().filter(|o| o.0 == "layer" || o.0 == other.0).collect());
+                sets.push(others.iter().filter(|o| matches!(o.0.as_str(), "x" | "y" | "dx" | "dy" | "value" | "name") || o.0 == other.0).collect());
+            }
+            let calls = sets.into_iter().map(|set| {
+                let mut p = serde_json::Map::from_iter(set.into_iter().cloned());
+                p.insert(key.clone(), name.clone());
+                Value::Object(p)
+            });
+            let suits = |p: &Value| {
+                let mut s = with(&open);
+                s.execute(spec.id, p).is_ok() && drawing(&s).is_some_and(|now| Some(now) != before)
+            };
+            let Some(p) = calls.into_iter().find(suits) else { continue };
+            redraw += 1;
+            let mut s = with(&locked);
+            let said = match s.execute(spec.id, &p) {
+                Ok(reply) if left_out(&reply) => None,
+                Ok(reply) => Some(format!("does not say it left the glyph out: {reply}")),
+                Err(e) if e.to_string().contains("locked") => None,
+                Err(e) => Some(format!("refuses for another reason: {e}")),
+            };
+            if drawing(&s) != before || !s.documents()[0].font.glyph("B").is_some_and(|g| g.info.locked) {
+                wrong.push(format!("{} {p} changes the locked glyph", spec.id));
+            } else if let Some(said) = said {
+                wrong.push(format!("{} {p} {said}", spec.id));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {redraw} commands:\n{}", wrong.len(), wrong.join("\n"));
+    // Fewer would mean that the values above no longer suit the commands.
+    assert!(redraw >= 60, "only {redraw} commands redraw the glyph");
 }
 
 /// The copied glyph meant for a locked target is not pasted elsewhere.
