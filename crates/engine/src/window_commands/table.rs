@@ -888,7 +888,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Compare Fonts…",
         &["Edit", "Compare"],
         None,
-        "{left?: {document?: index|title|path, master?: id|name}, right?: {document?, master?}} show the Compare Fonts panel on two masters of one or two open documents. A side not given keeps the panel's last one (the first time: the active document on the left, the next open document on the right, or the active document's second master when no other document is open); a document given without a master takes its first master. The rows are compareFonts.diff's for the two sides; ui.inspect reports the panel under compareFonts",
+        "{left?: {document?: index|title|path|reference, master?: id|name}, right?: {document?, master?}} show the Compare Fonts panel on two masters of one or two open documents. A side not given keeps the panel's last one (the first time: the active document on the left, the next open document on the right, or the active document's second master when no other document is open); a document given without a master takes its first master. The rows are compareFonts.diff's for the two sides; ui.inspect reports the panel under compareFonts",
     ),
     window(
         "compareFonts.setView",
@@ -937,14 +937,14 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Open Glyph from Compare Family",
         &[],
         None,
-        "{document: index|title|path, glyph: name} make the open document active and show the glyph there; refused when the document has no such glyph",
+        "{document: index|title|path|reference, glyph: name} make the open document active and show the glyph there; refused when the document has no such glyph",
     ),
     window(
         "font.compareInTable",
         "Compare Fonts in List",
         &["Window"],
         None,
-        "{fonts?: [fontRef] (positions in the open-document list, titles or paths; default every open document), property?: \"width\" | \"lsb\" | \"rsb\" | \"nodes\" | \"paths\" | \"components\" | \"anchors\" | \"unicodes\" (default the last one shown, else width), onlyDifferences?: bool (default the last choice, else false)} shows a table with one row per glyph and one column per font, showing the property in each font's first master; rows whose values differ are marked, and onlyDifferences hides the others. ui.inspect reports it under compareInList",
+        "{fonts?: [fontRef] (positions in the open-document list, titles, paths or references; default every open document), property?: \"width\" | \"lsb\" | \"rsb\" | \"nodes\" | \"paths\" | \"components\" | \"anchors\" | \"unicodes\" (default the last one shown, else width), onlyDifferences?: bool (default the last choice, else false)} shows a table with one row per glyph and one column per font, showing the property in each font's first master; rows whose values differ are marked, and onlyDifferences hides the others. ui.inspect reports it under compareInList",
     ),
     window(
         "annotation.selectAll",
@@ -1332,7 +1332,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Review External Changes…",
         &["File"],
         None,
-        "{font?: number, action?: \"review\" | \"updateAll\" | \"takeIn\" | \"rejectAll\" | \"acceptSelected\" | \"showText\" | \"selectFont\" | \"tick\" | \"close\", glyph?: name, index?: number, keys?: [item key], on?: bool} without action: show the External Changes dialog for the open documents whose files changed on disk (else the active document), or the list of changed items of document font (its position among the open documents); refused when nothing changed. The actions answer the dialog as its buttons do: review lists the changed items, updateAll takes every change of every listed font, takeIn takes every change of document font without the dialog, or shows its list when unsaved edits changed the same things, rejectAll keeps the documents as they are, close leaves the dialog without an answer, acceptSelected takes the ticked items of the selected font, showText shows the stored text of glyph, selectFont shows the items of the listed font at index, tick ticks (on, the default) or unticks the items with these keys",
+        "{font?: index|title|path|reference, action?: \"review\" | \"updateAll\" | \"takeIn\" | \"rejectAll\" | \"acceptSelected\" | \"showText\" | \"selectFont\" | \"tick\" | \"close\", glyph?: name, index?: number, keys?: [item key], on?: bool} without action: show the External Changes dialog for the open documents whose files changed on disk (else the active document), or the list of changed items of the open document font; refused when nothing changed. The actions answer the dialog as its buttons do: review lists the changed items, updateAll takes every change of every listed font, takeIn takes every change of document font without the dialog, or shows its list when unsaved edits changed the same things, rejectAll keeps the documents as they are, close leaves the dialog without an answer, acceptSelected takes the ticked items of the selected font, showText shows the stored text of glyph, selectFont shows the items of the listed font at index, tick ticks (on, the default) or unticks the items with these keys",
     ),
     window(
         "window.pluginManager",
@@ -1446,7 +1446,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Overlay Fonts…",
         &["Font"],
         None,
-        "{layers?: [{font: index|title|path, master?, color?: \"#RRGGBBAA\", opacity?: 0 to 1, offset?: [x, y], scale?}] (default: one per open document, bottom first), output?: \"colorLayers\"|\"masters\" (default colorLayers), glyphs?: [names] (the preview's glyphs; default the shown glyph, else the font's first three), run?: bool} without run, open the dialog with these settings and preview them with font.overlayPreview; with run, run font.overlayFonts with the dialog's settings (or the ones given) and close it",
+        "{layers?: [{font: index|title|path|reference, master?, color?: \"#RRGGBBAA\", opacity?: 0 to 1, offset?: [x, y], scale?}] (default: one per open document, bottom first), output?: \"colorLayers\"|\"masters\" (default colorLayers), glyphs?: [names] (the preview's glyphs; default the shown glyph, else the font's first three), run?: bool} without run, open the dialog with these settings and preview them with font.overlayPreview; with run, run font.overlayFonts with the dialog's settings (or the ones given) and close it",
     ),
     window(
         "window.shapeOrder",
