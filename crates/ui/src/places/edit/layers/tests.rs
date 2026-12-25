@@ -965,6 +965,22 @@ fn a_style_behind_gets_its_look_in_properties_without_a_step_of_the_font() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Properties stays with the style that is selected when one before it in the list goes.
+#[test]
+fn a_selected_style_behind_stays_selected_when_one_before_it_goes() {
+    let mut t = at(LIGHT);
+    let dir = filed(&mut t, "before");
+    put_style_behind(&mut t, "Medium");
+    put_style_behind(&mut t, "Bold");
+    choose(&mut t, "Bold");
+    put_style_behind(&mut t, "Medium");
+    set(&mut t, "Offset", "30");
+    let all = behind(&t);
+    assert_eq!(all.len(), 1, "a second press takes it away: {all:?}");
+    assert_eq!((&all[0]["from"]["style"], &all[0]["offset"]), (&json!("Bold"), &json!(30.0)));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// What one puts behind in a font shows in no other one, also for a glyph of the same name, and is there again with its font.
 #[test]
 fn what_stands_behind_stays_with_its_font() {

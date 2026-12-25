@@ -70,7 +70,7 @@ pub fn compat_ends(font: &Font, edit: &EditTarget) -> Vec<CompatEnd> {
         .filter_map(|end| {
             let shape = end.shape?;
             let beside = placed.layers.get(end.placed).filter(|l| !l.current && !l.layer.is_empty())?;
-            Some(CompatEnd { at: end.at, placed: end.placed, layer: beside.layer.clone(), shape })
+            Some(CompatEnd { at: end.at, layer: beside.layer.clone(), shape })
         })
         .collect()
 }
