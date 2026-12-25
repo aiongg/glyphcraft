@@ -478,7 +478,9 @@ A per-node state whose effect depends on the neighbouring segments:
   on-curve position differs from the drawn node; the drawn path shows grey underneath and a
   small grey dot marks the effective node. Built: the two handles stay, and the outline passes
   the node on the line between them where both curvatures are equal (`crates/model/src/super_smooth.rs`).
-  A node for which there is no such place is drawn as the ordinary node it is.
+  A node for which there is no such place is drawn as the ordinary node it is, with a gray star
+  outline behind it; Properties says why. It keeps its state and works again once the handles
+  allow it.
 - **Line–curve** (half square / half circle icon, `nodes.superSmoothBetweenLineAndCurve`): a
   curvature-continuous blend from the straight into the curve. Consumes part of the straight
   segment, so that segment must be long enough; grey dots on the line show the consumed length,
@@ -490,7 +492,8 @@ A per-node state whose effect depends on the neighbouring segments:
 
 - **Bounding box** (`view.showBoundingBox`, `Cmd+Alt+Shift+B`): shown for multi-node selections,
   eight knobs. Drag a knob: scale about the opposite knob; `Shift` proportional; `Alt` about the
-  box centre (`boundingBox.scaleKnobs`). Drag just outside the box: rotate about the opposite
+  box centre (`boundingBox.scaleKnobs`). `Cmd` on the knob of a side: skew, the opposite side stays,
+  with `Alt` the box centre (`boundingBox.skewSides`). Drag just outside the box: rotate about the opposite
   knob; `Alt` about the selection centre (`boundingBox.rotateOutside`).
 - **Rotate tool** (`rotate`, `R`) and **Scale tool** (`scale`, `S`): click sets the origin, drag
   transforms the selection. `Shift` = 90° steps (rotate) or proportional (scale).

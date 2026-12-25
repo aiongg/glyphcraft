@@ -99,7 +99,7 @@ impl Window {
 
     /// Whether the action changed anything.
     pub fn act(&mut self, action: &Action) -> bool {
-        let facts = Facts { layout: self.layout, font: Some(&*self.font), font_step: self.step };
+        let facts = Facts { layout: self.layout, font: Some(&*self.font), data: None, font_step: self.step };
         let new = reduce(&self.state, action, &facts);
         let changed = new.is_some();
         self.state = new.unwrap_or_else(|| self.state.clone());

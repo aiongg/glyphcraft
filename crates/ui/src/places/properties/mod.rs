@@ -22,6 +22,7 @@
 //! What follows the form of anything drawn ([`between`], [`color`]) comes by itself.
 //! Another kind of thing is a variant of [`Thing`], a file, and a line in `forms!`.
 
+pub mod alternate;
 pub mod arrange;
 pub mod between;
 pub mod color;

@@ -377,7 +377,7 @@ fn a_change_counts_for_its_font_alone() {
         for (font, renames) in &steps {
             let renames = renames.iter().map(|(from, to)| ((*from).to_string(), (*to).to_string())).collect();
             let change = crate::Change { before, after: Arc::clone(font), renames, open: false, first: "A".into() };
-            let facts = Facts { layout: window.layout, font: None, font_step: 0 };
+            let facts = Facts { layout: window.layout, font: None, data: None, font_step: 0 };
             let action = Action::Changed { doc: DOC, change };
             window.state = reduce(&window.state, &action, &facts).unwrap_or_else(|| window.state.clone());
             assert_eq!(window.state.doc(FRONT), Some(&front), "{what}");

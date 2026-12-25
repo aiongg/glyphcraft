@@ -117,6 +117,7 @@ fn panes(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftApp, 
     let left = take(parts.left && setup.left.open, setup.left.width);
     let panel = places.with(app, second, |made, _| made.right_panel()).flatten();
     let right = take(parts.right && setup.right.open, setup.right.width.max(panel.unwrap_or(0.0)));
+    places.with(app, second, |made, _| made.right_shows(right > 0.0));
     // The left pane is the first one: from the right it stands at the right, and the right one at the left.
     let way = Way::of(rect);
     let left_rect = Rect::from_min_max(rect.min, pos2(rect.left() + left, rect.bottom()));

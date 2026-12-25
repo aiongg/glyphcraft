@@ -164,7 +164,7 @@ impl Run {
     /// Carries an action out, and looks at what has to hold between the state before and the one after.
     fn act(&mut self, nth: usize, action: Action) {
         let doc = &self.docs[nth];
-        let facts = Facts { layout: self.layout, font: Some(&*doc.font), font_step: doc.step };
+        let facts = Facts { layout: self.layout, font: Some(&*doc.font), data: None, font_step: doc.step };
         self.told.push(format!("{action:?}").chars().filter(|c| !c.is_whitespace()).take(300).collect());
         let Some(new) = reduce(&self.state, &action, &facts) else { return };
         assert!(new.next_id() >= self.state.next_id(), "{self}");

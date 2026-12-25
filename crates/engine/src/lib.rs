@@ -1115,6 +1115,12 @@ impl Session {
         if !renames.is_empty() {
             self.font_changes.renamed(doc.id, &renames);
         }
+        // What earlier edits of the command took away from what is put back here is there again.
+        if stands {
+            self.upkeep = Upkeep::default();
+        } else {
+            self.upkeep.forget(&done.states);
+        }
         self.upkeep.extend(upkeep);
         match &mut self.batch {
             Some(batch) => batch.changed(doc.id, before, revision, &renames),

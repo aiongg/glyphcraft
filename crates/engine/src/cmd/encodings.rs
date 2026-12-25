@@ -709,8 +709,9 @@ fn rename_by_namelist(s: &mut Session, v: &Value) -> Result<Value> {
     if pairs.is_empty() && missing.is_empty() {
         return Ok(json!({"renamed": [], "created": [], "updated": [], "stillUsed": []}));
     }
+    let files = crate::include_files::active_texts(s)?;
     let report = s.edit_renaming("Rename Glyphs by Name List", |font, renames| {
-        let report = rename_code::glyphs(command, font, &pairs, scope, |font| {
+        let report = rename_code::glyphs(command, font, &pairs, scope, &files, |font| {
             Ok(if pairs.is_empty() {
                 RenameReport::default()
             } else if update {

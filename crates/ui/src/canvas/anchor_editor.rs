@@ -19,8 +19,9 @@ use serde_json::{Map, Value, json};
 
 use super::overlays::OverlayWords;
 use crate::app::appearance::in_window;
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
-use crate::app::{GlyphCraftApp, Msg, notices};
+use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::commands::{Module, UiCommand};
 use crate::shell::params::{quoted, string};
 
@@ -239,7 +240,7 @@ pub fn show(ui: &mut Ui, props: EditorProps<'_>) {
     let problem = edit.problem.as_ref().map(|p| match p {
         Problem::Empty => words.anchor_empty.as_str().to_string(),
         Problem::Taken => words.anchor_taken.as_str().to_string(),
-        Problem::Other(message) => notices::why(&t, None, message),
+        Problem::Other(message) => plain_text::refusal(&t, message, None),
     });
     let (text, open) = (&mut edit.text, &mut edit.open);
     let popover = Popover::new(words.anchor.clone(), Bind::bound(open)).at_point(props.at);

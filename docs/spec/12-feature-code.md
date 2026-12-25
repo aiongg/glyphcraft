@@ -84,7 +84,9 @@ release notes mention only a dialog about the uses of a renamed glyph.
 - Names are found by tokens: a longer name that holds the old one, comments and quoted text stay.
 - `updated` lists the places rewritten, with their lines. `stillUsed` lists those left: automatic entries (Update writes
   them), predicate tokens that spell a glyph's name, places the new name cannot stand in, the feature parameters of
-  instances. Without the option every use is in `stillUsed`. Included files are not read.
+  instances. Without the option every use is in `stillUsed`. Included files are never
+  rewritten; a rename of glyphs reads them, as a compile does, and lists the uses in them in `stillUsed`, as in
+  ``included file `classes.fea`, line 3``.
 - A UFO master's own `features.fea` is rewritten with the entries, so it still counts afterwards. Its feature blocks are
   renamed with their feature.
 - The whole command is refused when an entry to rewrite is or would be longer than the entry limit, or when the code
@@ -385,6 +387,7 @@ against the reference's output.
 | `cpsp` | Capital Spacing | Uppercase letters exist and the user adds the feature by choosing Capital Spacing from the plus menu at the bottom left of the Features tab. Update never adds it by itself. | A single positioning rule on the uppercase class that widens both sides, of the form `pos @Uppercase <n 0 2n 0>;`; the amount is not documented †. | yes |
 | `locl` | Localized Forms | Glyphs ending in `.loclXXX` where XXX is an OpenType language tag (`.loclENG`, `.loclSVE`). Built-in triggers: idotaccent, i.TRK or i.loclTRK with i (TRK, AZE, CRT, KAZ, TAT); Scommaaccent, Tcommaaccent and their lowercase with the cedilla forms present (ROM, MOL); periodcentered.loclCAT (plus `.case`), L_periodcentered_L.loclCAT, l_periodcentered_l.loclCAT or legacy Ldot, ldot with periodcentered and L or l (CAT); Iacute_J.loclNLD, iacute_j.loclNLD or Jacute, jacute with Iacute and J, or iacute and j (NLD); six-ar and `.urdu` figures such as four-persian.urdu (URD). | Per script and language, a `script`/`language` section holding single substitutions to the localised glyphs (ligature or contextual rules for the Catalan and Dutch cases); languages sharing rules are listed together †. | yes |
 | `cv01-cv99` | Character Variants | Glyphs ending in `.cv01` to `.cv99`. | One feature per number with single substitutions from base to variant. Several variants of one glyph belong in one feature and need manual code such as `sub k from [k.loop k.open k.tall];`. | yes |
+| `zero` | Slashed Zero | Zeros with a form ending in `.zero`, `.slash` or `.slashed` (ours, not in the reference documentation). | One single substitution from each zero to its slashed form. | yes |
 | `ss01-ss20` | Stylistic Sets | Glyphs ending in `.ss01` to `.ss20`. | One feature per number with single substitutions `sub g by g.ss01;`; each set can carry localised names, written as a featureNames block. | yes |
 | `salt` | Stylistic Alternates | An ss01 feature exists. | A copy of the ss01 rules; Adobe Illustrator and Photoshop read this feature for their OpenType panels. | yes |
 | `swsh` | Swashes | Glyphs ending in `.swsh`. | Single substitutions from base to `.swsh` form †. | yes |
@@ -1002,6 +1005,10 @@ rules.
   this feature (`f_f_i`, `t_t.liga`), so that Update writes the same rule again. Where no name does,
   as for letters of two stylistic sets, the name has no dots before the feature's ending and the rule
   is written beside the generated code.
+- **The glyph** has the glyphs that show side by side as its components. A ligature among them is one
+  component, so `t_t_e.liga` made of `t_t.liga` and `e` has what was drawn in `t_t.liga`; its rule and
+  its name go by the letters. The letters stand for a ligature that has nothing to show in some
+  master, and where all of them join by their anchors and the ligature has none.
 - **A generated entry** that can say the rule is generated again. A feature that has no entry gets a
   generated one.
 - **A written entry** gets the rule among those of the app, and the rest of its code stays.

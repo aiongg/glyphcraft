@@ -4,12 +4,12 @@
 use std::sync::Arc;
 
 use glyphcraft_components::placed::At;
-use glyphcraft_model::{Component, Font, Glyph, Shape};
+use glyphcraft_model::{Component, Font, Glyph, Shape, Transform};
 
 use crate::edit::EditAct;
 use crate::part::PartAt;
 use crate::stand::Stand;
-use crate::testing::{Window, alone, font, letters, with_glyphs};
+use crate::testing::{Window, alone, each_layer, font, letters, with_glyphs};
 use crate::texts::{Spot, Text};
 use crate::{Action, Layout, Shown};
 
@@ -65,11 +65,11 @@ fn a_copy_opens_in_its_letter_level_by_level_and_closes_the_same_way() {
     let shows = |window: &Window| window.desk(false).glyph().to_string();
     assert_eq!((seen(&window), shows(&window)), (("A".into(), "B D".into()), "D".into()));
     for nowhere in [copy("D", 0, "A"), copy("E", 0, "B"), copy("A", 5, "D")] {
-        assert!(!window.canvas().can_open(&nowhere, &both()) && !window.edit(EditAct::OpenPart(nowhere.clone())), "{nowhere:?}");
+        assert!(!window.canvas().can_open(&nowhere, &both(), None) && !window.edit(EditAct::OpenPart(nowhere.clone())), "{nowhere:?}");
     }
     window.edit(EditAct::ClosePart);
     assert_eq!((seen(&window), shows(&window)), (("A".into(), "B".into()), "B".into()));
-    assert!(window.canvas().can_open(&copy("A", 1, "C"), &both()));
+    assert!(window.canvas().can_open(&copy("A", 1, "C"), &both(), None));
     window.edit(EditAct::OpenPart(copy("A", 1, "C")));
     assert_eq!(seen(&window), ("A".into(), "C".into()), "another copy of the letter takes its place");
     window.edit(EditAct::LeavePart);
@@ -124,4 +124,41 @@ fn what_is_open_follows_the_font() {
         let (letter, open) = seen(&window);
         assert_eq!((letter.as_str(), open.as_str()), now, "{what}");
     }
+}
+
+/// [`both`] with the copies in the layers of `master` scaled to nothing.
+fn shrunk(master: &str) -> Arc<Font> {
+    Arc::new(each_layer(&both(), |layer| {
+        for shape in layer.shapes.iter_mut().filter(|_| layer.master == master) {
+            if let Shape::Component(component) = shape {
+                component.transform = Transform::Matrix([0.0, 0.0, 0.0, 0.0, 10.0, 0.0]);
+            }
+        }
+    }))
+}
+
+/// A copy that shows nothing of its original opens alone. Which of the two it is, is asked as it opens and at another weight, and not
+/// while the copy changes at this one.
+#[test]
+fn a_copy_stays_open_as_it_opened_until_the_weight_is_another_one() {
+    let open = |font: &Arc<Font>| {
+        let mut window = Window::new(font);
+        window.texts(vec![Text::new(letters("A"), Stand::at_master(font, "m0").unwrap(), 80.0)]);
+        window.edit(hold(&window, 0, "A"));
+        window.edit(EditAct::OpenPart(copy("A", 0, "B")));
+        window
+    };
+    let alone = |window: &Window| window.canvas().part().map(|part| part.is_alone());
+    for (opens_in, shrinks, then) in [(both(), shrunk("m0"), false), (shrunk("m0"), both(), true)] {
+        let mut window = open(&opens_in);
+        assert_eq!(alone(&window), Some(then));
+        window.tell(&opens_in, &shrinks, &[], false);
+        assert_eq!((alone(&window), window.canvas().part().unwrap().asked()), (Some(then), "m0"), "it changed at the same weight");
+    }
+    let half = shrunk("m0");
+    let mut window = open(&half);
+    let (text, to) = (window.text(0), Stand::at_master(&half, "m1").unwrap());
+    let row = window.row(text, 0);
+    window.edit(EditAct::Move { text, row, to, visit: None });
+    assert_eq!((alone(&window), window.canvas().part().unwrap().asked()), (Some(false), "m1"), "at another weight");
 }

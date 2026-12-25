@@ -203,7 +203,7 @@ pub fn run(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
     let result = act(app, params);
     let st = &mut app.view.extensions.external;
     match &result {
-        Err(e) => st.note = Some(crate::app::plain_text::message(e).into_owned()),
+        Err(e) => st.note = Some(crate::app::plain_text::without_command(e).into_owned()),
         Ok(()) => listed.extend(taken_in),
     }
     // What left the list was dealt with and is not told any more, also when another font failed. Closed without an

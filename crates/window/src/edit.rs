@@ -4,6 +4,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use glyphcraft_model::Font;
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_textlayout::Item;
 
 use crate::names::Names;
@@ -150,8 +151,8 @@ pub enum EditAct {
     /// letter of the linked side that is set aside counts as one that waits: nothing goes over there.
     SetAside,
     WaitAgain,
-    /// The original of a copy in the held letter, or in what is open in that, opens where the copy stands. Nothing opens where
-    /// neither has such a copy with a place there.
+    /// The original of a copy in the held letter, or in what is open in that, opens where the copy stands, or alone. Nothing opens where
+    /// neither has such a copy that opens inside the letter at the weight of the line.
     OpenPart(PartAt),
     /// What is open closes, and the glyph over it is edited again.
     ClosePart,
@@ -350,7 +351,8 @@ impl Edit {
         self.waits = (!there).then(|| Waits::Letter(Arc::clone(name)));
     }
 
-    pub(crate) fn act(&mut self, act: &EditAct, with: &mut With<'_>) {
+    /// `data`: the glyph data of the font, for how a copy opens in its letter.
+    pub(crate) fn act(&mut self, act: &EditAct, with: &mut With<'_>, data: Option<&GlyphData>) {
         let goes_on = matches!(act, EditAct::Drag { text, row, .. } if self.texts.dragged() == Some((*text, *row)));
         // The window sends these in every pass, and mostly they have nothing to do.
         let idle = match act {
@@ -368,7 +370,7 @@ impl Edit {
         }
         let before = self.hand.held.and_then(|spot| self.item_at(spot)).cloned();
         let inside = (self.hand.held, self.hand.letter.clone());
-        self.run(act, with);
+        self.run(act, with, data);
         self.keep_held();
         let now = self.hand.held.and_then(|spot| self.item_at(spot));
         if !matches!(act, EditAct::Hold { .. } | EditAct::LaidOut { .. })
@@ -378,13 +380,13 @@ impl Edit {
             let name = Arc::clone(name);
             self.show_letter(Some(&name), with.font);
         }
-        self.keep_part(act, &inside, with.font);
+        self.keep_part(act, &inside, with.font, data);
         self.note_use();
     }
 
     /// What is open stays while its letter is held, also where the texts change around that or the line goes elsewhere. It closes with
     /// any other letter, though it be the same one at another place.
-    fn keep_part(&mut self, act: &EditAct, (spot, letter): &(Option<Spot>, Option<Arc<str>>), font: &Font) {
+    fn keep_part(&mut self, act: &EditAct, (spot, letter): &(Option<Spot>, Option<Arc<str>>), font: &Font, data: Option<&GlyphData>) {
         use EditAct::*;
         if self.hand.part.is_none() {
             return;
@@ -393,7 +395,7 @@ impl Edit {
         if self.hand.held.is_none() || self.hand.letter != *letter || (picks && self.hand.held != *spot) {
             self.hand.part = None;
         }
-        self.tend_part(font);
+        self.tend_part(font, data);
     }
 
     /// The master the line in use stands at; `None` between two of them.
@@ -402,28 +404,29 @@ impl Edit {
     }
 
     /// Of what is open the levels stay that the font still has where the line stands now. Between two drawings all of them do.
-    fn tend_part(&mut self, font: &Font) {
+    fn tend_part(&mut self, font: &Font, data: Option<&GlyphData>) {
         self.hand.part = self.hand.part.take().and_then(|part| part.known(font));
         if self.hand.part.is_none() {
             return;
         }
         let (Some(master), Some(letter)) = (self.master(font), self.hand.letter.clone()) else { return };
         if font.glyph(&letter).is_some() {
-            self.hand.part = self.hand.part.take().and_then(|part| part.tended(font, &letter, &master));
+            self.hand.part = self.hand.part.take().and_then(|part| part.tended(font, &letter, &master, data));
         }
     }
 
-    fn opened(&self, wanted: &PartAt, font: &Font) -> Option<Part> {
+    fn opened(&self, wanted: &PartAt, font: &Font, data: Option<&GlyphData>) -> Option<Part> {
         let (Some(_), Some(master), Some(letter)) = (self.hand.held, self.master(font), &self.hand.letter) else { return None };
-        Part::opened(self.hand.part.as_ref(), wanted, font, letter, &master)
+        Part::opened(self.hand.part.as_ref(), wanted, font, letter, &master, data)
     }
 
-    /// Whether [`EditAct::OpenPart`] would open the copy: it is in the held letter, or in what is open in that.
-    pub fn can_open(&self, wanted: &PartAt, font: &Font) -> bool {
-        self.opened(wanted, font).is_some()
+    /// Whether [`EditAct::OpenPart`] would open the copy: it is in the held letter, or in what is open in that, and opens inside it by
+    /// the glyph data of the font.
+    pub fn can_open(&self, wanted: &PartAt, font: &Font, data: Option<&GlyphData>) -> bool {
+        self.opened(wanted, font, data).is_some()
     }
 
-    fn run(&mut self, act: &EditAct, with: &mut With<'_>) {
+    fn run(&mut self, act: &EditAct, with: &mut With<'_>, data: Option<&GlyphData>) {
         match act {
             EditAct::Write { text, range, items } => {
                 self.write(*text, range.clone(), items.clone(), with);
@@ -541,7 +544,7 @@ impl Edit {
                 }
             }
             EditAct::OpenPart(wanted) => {
-                if let Some(part) = self.opened(wanted, with.font) {
+                if let Some(part) = self.opened(wanted, with.font, data) {
                     self.hand.part = Some(part);
                 }
             }
@@ -766,13 +769,13 @@ impl Edit {
     }
 
     /// The font is `font`: the letter of the side and what waits are ones it has.
-    pub(crate) fn drop_gone(&mut self, font: &Font) {
+    pub(crate) fn drop_gone(&mut self, font: &Font, data: Option<&GlyphData>) {
         let has = |name: &Arc<str>| font.glyph(name).is_some();
         self.hand.letter = self.hand.letter.take().filter(has);
         if self.hand.letter.is_none() {
             self.hand.part = None;
         }
-        self.tend_part(font);
+        self.tend_part(font, data);
         for waits in [&mut self.waits, &mut self.aside] {
             *waits = waits.take().filter(|waits| has(waits.glyph()));
         }

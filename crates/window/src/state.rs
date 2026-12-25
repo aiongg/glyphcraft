@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use glyphcraft_model::Font;
+use glyphcraft_model::glyphdata::GlyphData;
 use serde_json::Value;
 
 use crate::edit::{Edit, EditAct};
@@ -264,6 +265,8 @@ pub struct Facts<'a> {
     pub layout: Layout,
     /// The font the action is for, as it is now. Not needed for [`Action::Changed`].
     pub font: Option<&'a Font>,
+    /// Its glyph data, which says whether a copy of a glyph opens in its letter: for [`Action::Edit`] and [`Action::Changed`].
+    pub data: Option<&'a GlyphData>,
     /// The number of its newest undo step.
     pub font_step: u64,
 }
@@ -353,7 +356,7 @@ impl State {
                 let Some(edit) = &mut doc.desk_mut(*second).edit else { return };
                 let before = Shared::clone(edit);
                 let goes = edit.goes(act);
-                Shared::make_mut(edit).act(act, &mut With { ids: &mut *ids, font, font_step: facts.font_step });
+                Shared::make_mut(edit).act(act, &mut With { ids: &mut *ids, font, font_step: facts.font_step }, facts.data);
                 let passes = edit.leads(&before, act);
                 if !layout.edits(*second) {
                     return;
@@ -373,7 +376,7 @@ impl State {
             }
             Action::Changed { doc, change } => {
                 let Some(doc) = docs.get_mut(doc) else { return };
-                doc.carry(change);
+                doc.carry(change, facts.data);
                 doc.follow(layout, ids, false);
             }
         }
@@ -432,7 +435,7 @@ impl DocState {
     }
 
     /// Brings all that is of the font in line with it. This is the one place that does.
-    fn carry(&mut self, change: &Change) {
+    fn carry(&mut self, change: &Change, data: Option<&GlyphData>) {
         let (after, names) = (&*change.after, Names::of(change));
         // A drag remembers its text as it was, with the places and the names of the font from before.
         if self.passed.differs(after) || !(change.open || names.is_empty()) {
@@ -458,7 +461,7 @@ impl DocState {
                 if !names.is_empty() {
                     edit.rename(&names);
                 }
-                edit.drop_gone(after);
+                edit.drop_gone(after, data);
             }
         }
         Shared::make_mut(&mut self.tabs).carry(change, &names);

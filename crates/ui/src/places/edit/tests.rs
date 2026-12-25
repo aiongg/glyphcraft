@@ -202,7 +202,7 @@ fn a_letter_keeps_its_place_through_a_change_before_it() {
     assert_eq!(followed(&items("ho"), &[], 1), 0);
 }
 
-/// The other form one asked for is what one wants to draw: Edit goes to it, and one undo takes it back.
+/// The other form one asked for is what one wants to draw: Edit holds it, and one undo takes it back.
 #[test]
 fn edit_goes_to_the_alternate_one_makes() {
     let mut t = edit();
@@ -2282,6 +2282,21 @@ fn the_bar_ends_with_the_same_buttons_for_every_tool() {
         t.frames(3);
         assert_eq!(rect(&mut t, "Snap to Outlines"), at, "{tool}");
     }
+}
+
+/// The button that turns the up and down keys along the italic angle is there only in a master that has one.
+#[test]
+fn a_slanted_master_has_a_button_for_moving_along_its_slant() {
+    let mut t = edit();
+    assert!(found(&mut t, "Move Along Slant").is_none());
+    let master = t.app.session.font().unwrap().masters[0].id.clone();
+    t.app.session.edit("lean", |font| Ok(font.set_metric_pos(&master, glyphcraft_model::metric::ITALIC_ANGLE, 12.0)?)).unwrap();
+    t.frames(3);
+    let on = |t: &TestApp| t.app.session.settings().get_bool("editing.moveAlongSlant");
+    press(&mut t, "Move Along Slant");
+    assert_eq!(on(&t), Some(true));
+    press(&mut t, "Move Along Slant");
+    assert_eq!(on(&t), Some(false));
 }
 
 /// The menu calls a switch what the eye calls it, and has no rows for tabs, which this window lacks.

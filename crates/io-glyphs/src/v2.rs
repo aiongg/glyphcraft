@@ -45,6 +45,7 @@
 
 use std::sync::Arc;
 
+use glyphcraft_model::master_lists::{FAMILY_NAMES, default_text};
 use glyphcraft_model::{
     AlignmentZone, Anchor, Axes, Axis, Component, Extra, Family, Font, FontInfo, Glyph, GlyphTable, Guide, Instance, Keyed, Layer, MAX_COORDINATE,
     Master, MetricDef, MetricValue, NameParts, Node, NodeInfo, NodeKind, Param, Params, Path, PathInfo, PerAxis, Properties, RawShape, Settings,
@@ -55,6 +56,7 @@ use glyphcraft_plist::openstep::canonical_number;
 use glyphcraft_plist::{Array, Dict, Layout, Num, Number, Str, Value};
 
 use crate::design::{self, same_text, take_text};
+use crate::names::{one_text, other_values};
 use crate::usable_name;
 use crate::{
     GlyphsError, Result, as_f64, as_items, as_u16, bad, finish, int, into_extra, list, num, opt_string, push_features, push_kern_groups,
@@ -285,7 +287,7 @@ fn v2_params(font: &Font, stated: usize) -> Result<Params> {
     let mut params = params_with_axes(font, stated)?.into_owned();
     for (name, property) in NAME_PARAMS {
         if params.get(name).is_none()
-            && let Some(v) = font.info.properties.value(property)
+            && let Some(v) = font.info.properties.get(property).and_then(one_text)
         {
             params.0.push(Param::new(name, string(v)));
         }
@@ -321,7 +323,9 @@ pub(crate) fn palettes_v2(v: &Value) -> Option<Value> {
 pub(crate) fn property_losses(font: &Font) -> Vec<String> {
     let mut out = Vec::new();
     for p in &font.info.properties.0 {
-        let top = NAMES.iter().any(|(_, k, _)| *k == p.key);
+        // The family name has a key of its own.
+        let family = p.key == FAMILY_NAMES && default_text(p) == Some(font.family_name.as_str());
+        let top = family || NAMES.iter().any(|(_, k, _)| *k == p.key);
         let param = NAME_PARAMS.iter().find(|(_, k)| *k == p.key).map(|(n, _)| *n);
         if !top && param.is_none() {
             out.push(format!("property `{}` (no key in format version 2)", p.key));
@@ -333,10 +337,9 @@ pub(crate) fn property_losses(font: &Font) -> Vec<String> {
             out.push(format!("property `{}` (the `{n}` parameter is already set)", p.key));
             continue;
         }
-        if let glyphcraft_model::PropertyValue::Localized(values) = &p.value
-            && values.len() > 1
-        {
-            out.push(format!("property `{}`: languages other than the default ({})", p.key, values.len() - 1));
+        let others = other_values(p);
+        if others > 0 {
+            out.push(format!("property `{}`: values other than the default one ({others})", p.key));
         }
     }
     out
@@ -377,7 +380,7 @@ pub(crate) fn design_losses(font: &Font) -> Vec<String> {
 fn push_font_info(e: &mut Vec<(Str, Value)>, font: &Font, stated: usize) -> Result<()> {
     crate::push_font_info_common(e, font, &v2_params(font, stated)?);
     for (key, property, _) in NAMES {
-        if let Some(v) = font.info.properties.get(property).and_then(crate::info::default_text) {
+        if let Some(v) = font.info.properties.get(property).and_then(crate::info::one_text) {
             e.push((key.into(), v));
         }
     }
@@ -1322,15 +1325,20 @@ const INSTANCE_NAME_PARAMS: [(&str, &str); 10] = [
     ("WWSSubfamilyName", "WWSSubfamilyName"),
 ];
 
+/// Those of [`INSTANCE_NAME_PARAMS`] of which an export takes the default value alone: one in another language names nothing
+/// for all languages, which a parameter would.
+const DEFAULT_ALONE: [&str; 3] = ["familyNames", "styleMapFamilyNames", "styleMapStyleNames"];
+
 /// An instance's properties and parameters as version 2 writes them: the names of
-/// [`INSTANCE_NAME_PARAMS`] (their default value) as parameters, where the instance has no
+/// [`INSTANCE_NAME_PARAMS`] (their one value, [`one_text`]) as parameters, where the instance has no
 /// parameter of that name; other properties stay a `properties` list, which only this app reads.
 fn instance_names_v2(i: &Instance) -> (Properties, Params) {
     let mut params = i.params.clone();
     let mut properties = Properties::default();
     for p in &i.properties.0 {
         let name = INSTANCE_NAME_PARAMS.iter().find(|(k, _)| *k == p.key).map(|(_, n)| *n).filter(|n| params.get(n).is_none());
-        match (name, p.default_value()) {
+        let text = if DEFAULT_ALONE.contains(&p.key.as_str()) { default_text(p) } else { one_text(p) };
+        match (name, text) {
             (Some(name), Some(v)) => params.0.push(Param::new(name, string(v))),
             _ => properties.0.push(p.clone()),
         }
@@ -1348,12 +1356,94 @@ pub(crate) fn instance_property_losses(font: &Font) -> Vec<String> {
             out.push(format!("instance `{}`: property `{}` (no parameter in format version 2)", i.name, p.key));
         }
         for p in i.properties.0.iter().filter(|p| !properties.0.iter().any(|q| q.key == p.key)) {
-            if let glyphcraft_model::PropertyValue::Localized(values) = &p.value
-                && values.len() > 1
-            {
-                out.push(format!("instance `{}`: property `{}`: languages other than the default ({})", i.name, p.key, values.len() - 1));
+            let others = other_values(p);
+            if others > 0 {
+                out.push(format!("instance `{}`: property `{}`: values other than the default one ({others})", i.name, p.key));
             }
         }
     }
     out
+}
+
+// ── reading back ───────────────────────────────────────────────────────────────────────────────
+
+/// Makes the font data of a document (`w`) and of the version 2 file written of it as read back (`r`)
+/// equal where version 2 says the same in another way, or a report names the difference already
+/// ([`property_losses`], [`design_losses`], [`instance_property_losses`]). A value without a
+/// definition stays, so that it is a difference: version 2 has no place for it.
+pub(crate) fn settle_read_back(w: &mut Font, r: &mut Font) {
+    let axes = w.axes.len();
+    // The axes themselves are compared.
+    let own_axes = !has_unread_axes(w);
+    {
+        let info = Arc::make_mut(&mut w.info);
+        for (name, property) in NAME_PARAMS {
+            if info.params.get(name).is_none()
+                && let Some(v) = info.properties.get(property).and_then(one_text)
+            {
+                let param = Param::new(name, string(v));
+                info.params.0.push(param);
+            }
+        }
+        info.properties.0.retain(|p| NAMES.iter().any(|(_, key, _)| *key == p.key));
+        for info in [info, Arc::make_mut(&mut r.info)] {
+            if own_axes {
+                info.params.0.retain(|p| p.name != "Axes" || p.disabled);
+            }
+            for p in &mut info.properties.0 {
+                p.value = glyphcraft_model::PropertyValue::Single(one_text(p).unwrap_or_default().to_string());
+            }
+        }
+    }
+    let stems = std::mem::take(&mut w.stems);
+    let of = |horizontal: bool| stems.iter().enumerate().filter(move |(_, s)| s.horizontal == horizontal).map(|(i, _)| i);
+    let order: Vec<usize> = of(true).chain(of(false)).collect();
+    let bare = |i: &usize| stems.get(*i).map(|s| StemDef { horizontal: s.horizontal, ..Default::default() });
+    w.stems = order.iter().filter_map(bare).collect();
+    let numbers = std::mem::take(&mut w.numbers);
+    for m in Arc::make_mut(&mut w.masters) {
+        let widths = m.stem_values.in_order(&stems).into_owned();
+        let placed = order.iter().filter_map(|i| widths.get(*i));
+        m.stem_values = Keyed::as_read(placed.chain(widths.iter().skip(stems.len())).copied().collect());
+        m.number_values = Keyed::as_read(m.number_values.in_order(&numbers).iter().skip(numbers.len()).copied().collect());
+    }
+    for i in Arc::make_mut(&mut w.instances) {
+        (i.properties, i.params) = instance_names_v2(i);
+    }
+    // A master without a name reads back with the one its name parts make.
+    for (w, r) in w.masters.iter().zip(Arc::make_mut(&mut r.masters)) {
+        if w.name.is_empty() {
+            r.name = String::new();
+        }
+    }
+    for font in [w, r] {
+        settle_metrics(font);
+        let defs = font.axes.clone();
+        let masters = Arc::make_mut(&mut font.masters).iter_mut().map(|m| &mut m.location);
+        for location in masters.chain(Arc::make_mut(&mut font.instances).iter_mut().map(|i| &mut i.location)) {
+            let mut values = location.in_order(&defs).into_owned();
+            values.extend((values.len()..axes).map(|i| glyphcraft_model::axes::design_value(&[], i)));
+            *location = PerAxis::as_read(values);
+        }
+    }
+}
+
+/// The metrics as version 2 states them: a position for each of [`KINDS`], and the overshoots among
+/// the zones. Values without a definition go last, and the links of metrics without a key keep a
+/// place no key has.
+fn settle_metrics(font: &mut Font) {
+    let metrics = std::mem::take(&mut font.metrics);
+    let places: Vec<Option<usize>> = KINDS.iter().map(|kind| metrics.iter().position(|d| d.is_plain(kind))).collect();
+    for m in Arc::make_mut(&mut font.masters) {
+        guide_data::renumber_lines(m, |i| Some(places.iter().position(|p| *p == Some(i)).unwrap_or(KINDS.len().saturating_add(i))));
+        let given = std::mem::take(&mut m.metric_values).in_order(&metrics).into_owned();
+        let mut values: Vec<MetricValue> = places.iter().map(|p| p.and_then(|i| given.get(i).copied()).unwrap_or_default()).collect();
+        for (_, v) in values.iter_mut().enumerate().filter(|(i, v)| *i != ITALIC && v.over != 0.0) {
+            m.zones.push(AlignmentZone { pos: v.pos, size: v.over });
+            v.over = 0.0;
+        }
+        m.zones.sort_by(|a, b| a.pos.total_cmp(&b.pos).then(a.size.total_cmp(&b.size)));
+        values.extend(given.iter().skip(metrics.len()));
+        m.metric_values = Keyed::as_read(values);
+    }
 }

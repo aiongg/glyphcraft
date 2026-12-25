@@ -193,7 +193,7 @@ pub fn unkept(ui: &mut Ui, list: &[UnkeptModel], shown: Option<&EntryKey>, sent:
     let mut wanted = None;
     for text in list.iter().filter(|text| text.gone || shown != Some(&text.key)) {
         let name = if text.key.name.trim().is_empty() { unnamed(&words, text.key.kind) } else { &text.key.name };
-        Text::new(format!("{name}: {}", plain_text::refusal(&t, &text.why, None))).tone(Tone::Bad).show(ui);
+        Text::new(format!("{name}: {}", plain_text::reason(&t, &text.why, None))).tone(Tone::Bad).show(ui);
         Row::new().id_salt(("glyphcraftFeatureCode.unkept", text.id)).show(ui, |ui, _| {
             if Button::new(words.discard.clone()).id_salt(("glyphcraftFeatureCode.discardOther", text.id)).show(ui).clicked() {
                 sent.push(Msg::View(ViewMsg::FeatureDiscard(text.id)));
@@ -996,7 +996,13 @@ fn gutter(
         if mark.fixable {
             paint_wrench(&painter, icon.translate(vec2(side, 0.0)), muted, stroke);
         }
-        message_painter.text(pos2(pos.x + span.end + 2.0 * gap, top), Align2::LEFT_TOP, t.message(mark.message), font.clone(), muted);
+        message_painter.text(
+            pos2(pos.x + span.end + 2.0 * gap, top),
+            Align2::LEFT_TOP,
+            plain_text::refusal(&t, mark.message, None),
+            font.clone(),
+            muted,
+        );
         let line = mark.line.to_string();
         let label = if mark.fixable { words.fixable.fill(&[("line", &line)]) } else { words.problems.fill(&[("line", &line)]) };
         let response = ui.interact(icon.intersect(clip), field.id.with(("glyphcraftFeatureCode.mark", mark.line)), Sense::click());
@@ -1055,10 +1061,12 @@ fn details(ui: &mut Ui, field: &Response, opener: Option<Response>, diagnostics:
         let t = Tongue::of(ui);
         let mut fixed = false;
         for d in &here {
-            let text = Text::new(words.line.fill(&[("line", d.line.to_string().as_str()), ("problem", &t.message(&d.message))]));
+            let text = Text::new(words.line.fill(&[("line", d.line.to_string().as_str()), ("problem", &plain_text::reason(&t, &d.message, None))]));
             if d.error { text.tone(Tone::Bad) } else { text.shade(Shade::Muted) }.show(ui);
             for (at, label) in d.fixes.iter().enumerate() {
-                let button = Button::new(words.fix.fill(&[("label", &t.message(label))])).tooltip(words.fix_tip.clone()).id_salt(("fix", d.id, at));
+                let button = Button::new(words.fix.fill(&[("label", &plain_text::reason(&t, label, None))]))
+                    .tooltip(words.fix_tip.clone())
+                    .id_salt(("fix", d.id, at));
                 if button.show(ui).clicked() {
                     sent.push(Msg::run("font.features.applyFix", json!({ "error": d.id, "fix": at })));
                     fixed = true;

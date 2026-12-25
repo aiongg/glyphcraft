@@ -55,6 +55,7 @@ use super::settings_rows::{self, Values, group, named, note, set};
 use super::settings_shortcuts::ShortcutsEditor;
 use super::windows;
 use super::word_lists::{self, WordListsModel};
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::shell::extension_manager::{self, IndexesModel};
@@ -404,7 +405,7 @@ pub(super) fn sharing_section(ui: &mut Ui, model: &SharingModel, sent: &mut Vec<
         });
     }
     if let Some(problem) = &model.problem {
-        Text::new(t.message(problem).into_owned()).shade(Shade::Muted).show(ui);
+        Text::new(plain_text::refusal(&t, problem, None)).shade(Shade::Muted).show(ui);
     }
     if !model.pending.is_empty() {
         Text::new(words.waiting.clone()).role(TypeRole::BodyStrong).show(ui);

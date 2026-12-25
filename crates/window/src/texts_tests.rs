@@ -4,14 +4,14 @@
 
 use std::sync::Arc;
 
-use glyphcraft_model::Font;
-use glyphcraft_textlayout::Item;
+use glyphcraft_model::{Font, Glyph};
+use glyphcraft_textlayout::{Charmap, Item};
 use serde_json::{Value, json};
 
 use crate::edit::EditAct;
 use crate::stand::Stand;
 use crate::testing::{DOC, Window, alone, at, font, letters, with_glyphs};
-use crate::texts::{Offer, Own, RowId, Text, TextId};
+use crate::texts::{Codes, Offer, Own, Reader, RowId, Spot, Text, TextId, read_texts};
 use crate::{Action, Layout, Shown};
 
 /// Edit over `font` with one line, whose rows stand at `places`: a letter each.
@@ -279,7 +279,7 @@ fn a_line_changed_on_one_side_is_not_brought_back_by_the_other() {
                 // The other line, taken out in the other side.
                 let other = window.desk(true).edit().unwrap().texts().mine()[1].id;
                 window.act(&Action::Edit { doc: DOC, second: true, act: EditAct::Remove(other) });
-                let line = window.stack().mine().last().unwrap().saved(&after);
+                let line = window.stack().mine().last().unwrap().saved(&Codes::of(&after));
                 let now = saved(&mut window, &there);
                 assert_eq!(sorted(&now).len(), sorted(&there).len() - 1, "{what}, and the other line goes");
                 assert!(!sorted(&now).contains(&line.to_string()), "{what}, and the other line goes");
@@ -368,4 +368,94 @@ fn a_size_that_fits_is_not_saved_with_another_change() {
     window.tell(&before, &after, &[("A", "B")], false);
     let line = saved(&mut window, &own)["texts"][0].clone();
     assert_eq!((&line["size"], line["text"] == own["texts"][0]["text"]), (&json!(80.0), false));
+}
+
+/// `font` with glyphs of these names, each with the character it stands for.
+fn encoded(font: &Font, glyphs: &[(&str, Option<char>)]) -> Arc<Font> {
+    let mut new = font.clone();
+    new.glyphs.retain(|_| false);
+    for (name, code) in glyphs {
+        let mut glyph = Glyph::new(*name);
+        glyph.unicodes = code.map(u32::from).into_iter().collect();
+        new.glyphs.push(glyph);
+    }
+    Arc::new(new)
+}
+
+fn typed(name: &str, c: char) -> Item {
+    Item::Glyph { name: name.into(), typed: Some(c) }
+}
+
+/// The words go on showing a glyph that gets another name, one entered by its name and a typed one, also after Undo of the rename and
+/// in the steps from before it. A rename is no step, and nothing was typed.
+#[test]
+fn words_keep_a_renamed_glyph() {
+    let of = |name| encoded(&font(&["wght"], &[&[100.0]]), &[(name, Some('n')), ("o", Some('o'))]);
+    let (before, after) = (of("n"), of("n.new"));
+    let mut window = Window::new(&before);
+    window.texts(vec![Text::new(vec![Item::glyph("n"), typed("n", 'n'), Item::glyph("o")], Stand::home(&before), 80.0)]);
+    let text = window.text(0);
+    window.edit(EditAct::Write { text, range: 2..3, items: Vec::new() });
+    let written = window.stack().rewritten();
+    let words = |window: &Window| window.stack().get(text).unwrap().items.items().to_vec();
+    window.tell(&before, &after, &[("n", "n.new")], false);
+    assert_eq!(words(&window), [Item::glyph("n.new"), typed("n.new", 'n')]);
+    window.tell(&after, &before, &[("n.new", "n")], false);
+    assert_eq!(words(&window), [Item::glyph("n"), typed("n", 'n')]);
+    window.tell(&before, &after, &[("n", "n.new")], false);
+    assert_eq!(window.stack().rewritten(), written, "the view does not go to the caret");
+    window.edit(EditAct::Step { redo: false, alone: false });
+    assert_eq!(words(&window), [Item::glyph("n.new"), typed("n.new", 'n'), Item::glyph("o")], "the step from before the rename");
+}
+
+/// Another glyph takes the name of one that is removed: a typed letter is what its character says then, and one that was entered by its
+/// name means the glyph that has it.
+#[test]
+fn a_typed_letter_does_not_go_over_to_a_glyph_that_takes_its_name() {
+    let of = |glyphs: &[(&str, Option<char>)]| encoded(&font(&["wght"], &[&[100.0]]), glyphs);
+    let (before, after) = (of(&[("n", Some('n')), ("o", Some('o'))]), of(&[("n", Some('o'))]));
+    let mut window = Window::new(&before);
+    window.texts(vec![Text::new(vec![Item::glyph("n"), typed("n", 'n'), typed("o", 'o')], Stand::home(&before), 80.0)]);
+    window.tell(&before, &after, &[("o", "n")], false);
+    assert_eq!(window.stack().mine()[0].items.items(), [Item::glyph("n"), Item::Missing('n'), typed("n", 'o')]);
+}
+
+/// A typed letter stays its glyph when the texts are read again, also where a rename gave its character to nobody, or another glyph
+/// has it since. So it does in a text that nobody changed, where only the character goes over.
+#[test]
+fn a_renamed_glyph_comes_back_with_the_texts() {
+    let of = |glyphs: &[(&str, Option<char>)]| encoded(&font(&["wght"], &[&[100.0]]), glyphs);
+    let before = of(&[("n", Some('n')), ("o", Some('o'))]);
+    let cases: [(Arc<Font>, &[(&str, &str)], &str); 3] = [
+        (of(&[("eng", None), ("o", Some('o'))]), &[("n", "eng")], "eng"),
+        (of(&[("n.old", None), ("o", Some('o')), ("n", Some('n'))]), &[("n", "n.old")], "n.old"),
+        (of(&[("n", None), ("o", Some('o')), ("m", Some('n'))]), &[], "n"),
+    ];
+    for (after, renames, name) in cases {
+        let mut window = Window::new(&before);
+        let texts = vec![Text::new(vec![typed("n", 'n'), typed("o", 'o')], Stand::home(&before), 80.0)];
+        window.texts(texts.clone());
+        let own = window.stack().kept(&before);
+        window.act(&Action::Texts { doc: DOC, second: false, texts, own: Some(own.clone()), given: false });
+        window.tell(&before, &after, renames, false);
+        let map = Charmap::new(&after);
+        let with = Reader { font: &after, map: &map, along: None };
+        for value in [window.stack().kept(&after), window.stack().joined(&after, &own).now] {
+            let back = read_texts(&value, &with);
+            assert_eq!(back[0].items.items(), [Item::glyph(name), typed("o", 'o')], "{name}");
+        }
+    }
+}
+
+/// Of several letters that a step brings back, the first that is no space is held while one shows alone.
+#[test]
+fn a_step_holds_the_first_letter_that_is_no_space() {
+    let font = encoded(&font(&["wght"], &[&[100.0]]), &[("space", Some(' ')), ("n", Some('n')), ("o", Some('o'))]);
+    let mut window = Window::new(&font);
+    window.texts(vec![Text::new(vec![typed("o", 'o')], Stand::home(&font), 80.0)]);
+    let text = window.text(0);
+    window.edit(EditAct::Write { text, range: 1..1, items: vec![typed("space", ' '), typed("n", 'n'), typed("space", ' ')] });
+    window.edit(EditAct::Step { redo: false, alone: true });
+    window.edit(EditAct::Step { redo: true, alone: true });
+    assert_eq!(window.canvas().held(), Some(Spot { text, item: 2, nth: 0 }));
 }

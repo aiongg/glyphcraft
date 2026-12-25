@@ -63,6 +63,7 @@ use super::{Place, PlaceCx, PlaceDef, Press, Seen, put};
 use crate::app::GlyphCraftApp;
 use crate::app::carry::{NO_GLYPH, Names};
 use crate::app::notices::counted;
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 
 craft::ui::words! {
@@ -114,6 +115,8 @@ craft::ui::words! {
         new_folder: "glyphcraftGlyphs.newFolder" = "New Folder";
         my_sets: "glyphcraftGlyphs.mySets" = "My sets";
         labels: "glyphcraftGlyphs.labels" = "Labels";
+        label_head: "glyphcraftGlyphs.labelHead" = "Label";
+        no_status: "glyphcraftGlyphs.noStatus" = "No Status";
         state: "glyphcraftGlyphs.state" = "Status";
         noted: "glyphcraftGlyphs.noted" = "With note";
         changed: "glyphcraftGlyphs.changed" = "Changed";
@@ -291,6 +294,8 @@ pub struct Glyphs {
     focus_find: bool,
     /// The left pane with the search field showed in the last pass.
     left_showed: bool,
+    /// Properties shows in this pass.
+    right_shows: bool,
     /// The search field has the keyboard, and Enter was pressed in it in this pass.
     in_find: bool,
     enter_find: bool,
@@ -348,6 +353,7 @@ impl Default for Glyphs {
             dialog: false,
             focus_find: false,
             left_showed: false,
+            right_shows: false,
             in_find: false,
             enter_find: false,
             run: None,
@@ -377,7 +383,9 @@ pub fn dialog_titles() -> [String; 3] {
 
 impl Glyphs {
     fn style(&self) -> Style {
-        Style { size: self.size, caption: self.caption, way: self.way, turn: self.table.turn, colors: self.colors }
+        // A status stands under the letters only in a font that has statuses of its own.
+        let caption = Caption { status: self.caption.status && !self.known.facts.own.is_empty(), ..self.caption };
+        Style { size: self.size, caption, way: self.way, turn: self.table.turn, colors: self.colors }
     }
 
     /// Brings what is known of the font, and the languages shown, in line with it.
@@ -552,6 +560,11 @@ impl Glyphs {
         }
     }
 
+    /// Whether Enter adds the chosen letters, for which Properties has a button too. The sign of the search need not be chosen.
+    fn adds_chosen(&self) -> bool {
+        !self.in_find || self.sought_lacks().is_some_and(|wish| matches!(self.picked.as_slice(), [name] if *name == wish.name))
+    }
+
     /// What Enter adds where the keyboard is: over the letters the chosen ones, when the font lacks them all, and in the
     /// search field the sign it has ([`Glyphs::open_found`]). In any other field (`typing`) Enter adds nothing.
     fn says_adds(&mut self, typing: bool, cx: &mut PlaceCx<'_>, words: &GlyphsWords) -> Option<String> {
@@ -597,7 +610,7 @@ impl Glyphs {
         };
         // Such as a feature that does not lead to the new joined forms, or what a save in the font's format leaves out.
         if let Some(warning) = crate::app::notices::written(&cx.app.tongue, None, "glyph.addGlyphs", reply) {
-            line = format!("{line}. {warning}");
+            line = format!("{line}. {}", plain_text::notice(&cx.app.tongue, &warning, Some(&cx.view.doc.font)));
         }
         cx.say_undo(line);
     }
@@ -1033,6 +1046,7 @@ impl Glyphs {
             Set::Own(path) => self.known.own.iter().find(|o| o.path == *path).map(|o| o.name.clone()).unwrap_or_default(),
             Set::Shown(shown) => t.message(&shown.title).into_owned(),
             Set::Tag(tag) => tag.clone(),
+            Set::Status(code) => self.known.facts.own.iter().find(|(def, _)| def.code == *code).map(|(def, _)| def.name.clone()).unwrap_or_default(),
         }
     }
 
@@ -1054,6 +1068,7 @@ impl Glyphs {
         let (sort, beside, missing, colors, caption) = (self.show.sort, self.show.beside, !self.show.hide_missing, self.colors, self.caption);
         // The heads sort the table, and its columns say what stands under the letters elsewhere.
         let (table, lines) = (self.way == Way::Table, self.way == Way::Lines);
+        let statuses = !self.known.facts.own.is_empty();
         let turned = panel::popover(ui, &opener, words.display.as_str(), part::POPOVER, |ui| {
             let mut turned = (sort, beside, missing, colors, caption);
             let field = panel::row(ui, words.sort_label.as_str());
@@ -1083,6 +1098,9 @@ impl Glyphs {
             }
             if let Some(on) = panel::check(ui, words.sidebearings.as_str(), Some(caption.sides), off) {
                 turned.4.sides = on;
+            }
+            if statuses && let Some(on) = panel::check(ui, words.state.as_str(), Some(caption.status), off) {
+                turned.4.status = on;
             }
             turned
         });
@@ -1309,7 +1327,8 @@ impl Place for Glyphs {
         self.adds_held = !up && (self.adds_held || pressed.zip(self.adds_at).is_some_and(|(at, button)| button.contains(at)));
         if !self.adds_held || self.enter_adds.is_none() {
             self.adds_found = self.in_find;
-            self.enter_adds = self.says_adds(WindowHost::of(ui.ctx()).typing(), cx, &words);
+            let says = self.says_adds(WindowHost::of(ui.ctx()).typing(), cx, &words);
+            self.enter_adds = says.filter(|_| !(self.right_shows && self.adds_chosen()));
         }
         let extra = Extra { table: &self.table, kinds: &kinds, stale: &stale, unmatched: &unmatched };
         let whole = ui.available_rect_before_wrap();
@@ -1345,6 +1364,10 @@ impl Place for Glyphs {
         }
         self.letter_menu(ui, canvas, cx, &words);
         self.table_menus(ui, canvas, cx, &words, &kinds);
+    }
+
+    fn right_shows(&mut self, shows: bool) {
+        self.right_shows = shows;
     }
 
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
@@ -1564,7 +1587,13 @@ impl Place for Glyphs {
                 if name != typed
                     && let Some(words) = &self.words
                 {
-                    cx.say(fill(&fill(words.usual_name.as_str(), "name", name), "typed", typed));
+                    let usual = fill(&fill(words.usual_name.as_str(), "name", name), "typed", typed);
+                    // This stands in the place of the command's own notice.
+                    let said = match cx.app.notice("glyph.rename", reply) {
+                        Some(told) => format!("{usual} · {}", told.shown),
+                        None => usual,
+                    };
+                    cx.say(said);
                 }
             }
             "made" => {
@@ -1599,7 +1628,7 @@ impl Place for Glyphs {
         let caption = self.caption;
         json!({
             "points": self.size,
-            "below": { "name": caption.name, "code": caption.code, "width": caption.width, "sides": caption.sides },
+            "below": { "name": caption.name, "code": caption.code, "width": caption.width, "sides": caption.sides, "status": caption.status },
             "sort": sort,
             "beside": self.show.beside,
             "hideMissing": self.show.hide_missing,
@@ -1614,7 +1643,8 @@ impl Place for Glyphs {
             self.size = (size as f32).clamp(*SIZES.start(), *SIZES.end());
         }
         let below = |key: &str, else_: bool| state.get("below").and_then(|b| b.get(key)).and_then(Value::as_bool).unwrap_or(else_);
-        self.caption = Caption { name: below("name", true), code: below("code", false), width: below("width", false), sides: below("sides", false) };
+        let (name, code, width) = (below("name", true), below("code", false), below("width", false));
+        self.caption = Caption { name, code, width, sides: below("sides", false), status: below("status", false) };
         let on = |key: &str| state.get(key).and_then(Value::as_bool).unwrap_or(false);
         self.show.sort = match state.get("sort").and_then(Value::as_str) {
             Some("unicode") => Sort::Unicode,

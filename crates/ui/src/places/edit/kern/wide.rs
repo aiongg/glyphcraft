@@ -10,8 +10,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use glyphcraft_engine::Session;
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Position, Side as Stored, facing};
 
-use super::gaps::{Gaps, touch};
-use super::near::Rooms;
+use super::gaps::{Gaps, Measured, far_from, touch};
+use super::near::{Near, Rooms};
 use crate::places::PlaceCx;
 use crate::places::release::work::{Checked, Desk};
 use crate::places::shared::doc::Doc;
@@ -39,11 +39,13 @@ struct Key {
     doc: u64,
     revision: u64,
     at: At,
+    /// Pairs far apart were looked for.
+    far: bool,
 }
 
 impl Key {
-    fn of(cx: &PlaceCx<'_>, view: &View) -> Key {
-        Key { doc: cx.view.doc.id, revision: cx.view.doc.revision, at: at_of(view) }
+    fn of(cx: &PlaceCx<'_>, view: &View, far: bool) -> Key {
+        Key { doc: cx.view.doc.id, revision: cx.view.doc.revision, at: at_of(view), far }
     }
 
     /// Whether `other` is about the same weight of the same font, which may have changed.
@@ -67,6 +69,8 @@ pub struct Wide {
     asked: Option<Key>,
     /// Somebody pressed Stop.
     enough: Arc<AtomicBool>,
+    /// Pairs far apart are looked for as well. Then no pair can be passed over, which takes longer.
+    far: bool,
 }
 
 impl Wide {
@@ -74,7 +78,7 @@ impl Wide {
     /// while a change is open. After Stop nothing is looked for again at this weight.
     pub fn keep(&mut self, cx: &mut PlaceCx<'_>, ctx: &egui::Context, view: &View) {
         let Some(weight) = view.weight().cloned() else { return };
-        let now = Key::of(cx, view);
+        let now = Key::of(cx, view, self.far);
         let key = match &self.asked {
             Some(asked) if self.stopped() && asked.beside(&now) => asked.clone(),
             _ => {
@@ -86,8 +90,17 @@ impl Wide {
         };
         self.asked = Some(key.clone());
         let (beside, enough) = (view.doc.stands().clone(), Arc::clone(&self.enough));
-        self.looked
-            .keep(cx, ctx, &key, "collisions of the font", move |session: &mut Session, desk: &Desk| look(session, desk, &enough, &weight, &beside));
+        let far = key.far;
+        self.looked.keep(cx, ctx, &key, "collisions of the font", move |session: &mut Session, desk: &Desk| {
+            look(session, desk, &enough, &weight, &beside, far)
+        });
+    }
+
+    /// Has pairs far apart looked for from now on, also after Stop.
+    pub fn with_far(&mut self) {
+        if !self.far {
+            (self.far, self.enough, self.asked) = (true, Arc::default(), None);
+        }
     }
 
     pub fn stop(&self) {
@@ -106,7 +119,7 @@ impl Wide {
     /// What was found at the weight of `view`, which may be from before the last change, and whether that is all there is in
     /// the font as it is now.
     pub fn found(&self, cx: &PlaceCx<'_>, view: &View) -> Option<(&Gaps, bool)> {
-        let now = Key::of(cx, view);
+        let now = Key::of(cx, view, self.far);
         let (key, looked) = self.looked.known().filter(|(key, _)| key.beside(&now))?;
         Some((&looked.gaps, looked.whole && *key == now))
     }
@@ -256,7 +269,8 @@ impl Plan {
                     let Some(Some(b)) = letters.get(*second) else { continue };
                     let kern: f64 = tables.iter().map(|(table, part)| table.lookup(a.id, b.id).map_or(0.0, |got| got.value) * part).sum();
                     let ((l, left), (r, right)) = if to_left { ((*second, b), (*first, a)) } else { ((*first, a), (*second, b)) };
-                    if left.rooms.at_least(&right.rooms, kern) > gaps.far {
+                    // One that can only be further apart than all that are kept is passed over, unless the far ones are wanted.
+                    if gaps.apart_from.is_infinite() && left.rooms.at_least(&right.rooms, kern) > gaps.far {
                         gaps.cut = true;
                         continue;
                     }
@@ -309,7 +323,7 @@ struct Letter {
 }
 
 /// Measures the kerned pairs of the font of `session` at `weight`, where its row of weights stands at `beside`.
-fn look(session: &mut Session, desk: &Desk, enough: &AtomicBool, weight: &Weight, beside: &Beside) -> Looked {
+fn look(session: &mut Session, desk: &Desk, enough: &AtomicBool, weight: &Weight, beside: &Beside, far: bool) -> Looked {
     let Some(doc) = Doc::read_at(session, None, beside) else { return Looked::default() };
     let (Some(index), Some(at)) = (doc.kerning.clone(), weight.again(&doc.weights)) else { return Looked::default() };
     let view = View { doc: Rc::clone(&doc), weight: at, store: Rc::new(Store::default()) };
@@ -318,16 +332,23 @@ fn look(session: &mut Session, desk: &Desk, enough: &AtomicBool, weight: &Weight
     let all = plans.iter().map(Plan::cost).fold(0, usize::saturating_add);
     let mut work = Work { desk, enough, done: 0, all, told: 0 };
     let mut found = Gaps::default();
+    if far {
+        found.apart_from = far_from(&Near::default(), &view);
+    }
     let whole = work.goes(0) && plans.iter().all(|plan| plan.measure(session, &view, &index, &mut found, &mut work));
     found.settle();
     // The places are those of this copy's list: what leaves here has the names.
     let name = |at: usize| doc.order.entries.get(at).map(|entry| Arc::clone(&entry.name)).unwrap_or_default();
-    let mut gaps = Gaps { cut: found.cut, ..Gaps::default() };
-    for (nth, (gap, left, right, touches)) in found.nearest.into_iter().enumerate() {
+    let mut gaps = Gaps { cut: found.cut, apart_cut: found.apart_cut, ..Gaps::default() };
+    let mut named = |(gap, left, right, touches): Measured| {
+        let nth = gaps.lefts.len();
         gaps.lefts.push(name(left));
         gaps.rights.push(name(right));
-        gaps.nearest.push((gap, nth, nth, touches));
-    }
+        (gap, nth, nth, touches)
+    };
+    let nearest: Vec<Measured> = found.nearest.into_iter().map(&mut named).collect();
+    let apart: Vec<Measured> = found.apart.into_iter().map(&mut named).collect();
+    (gaps.nearest, gaps.apart) = (nearest, apart);
     Looked { gaps, whole }
 }
 
@@ -353,7 +374,7 @@ mod tests {
         let mut s = session();
         let doc = Doc::read(&mut s, None).unwrap();
         let weight = doc.weights[0].clone();
-        look(&mut s, &Desk::alone(), &AtomicBool::new(enough), &weight, doc.stands())
+        look(&mut s, &Desk::alone(), &AtomicBool::new(enough), &weight, doc.stands(), false)
     }
 
     /// The pair of the group is measured for each of its glyphs, and one with a pair of its own once, with the value of that.

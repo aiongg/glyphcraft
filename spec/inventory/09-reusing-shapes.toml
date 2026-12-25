@@ -255,6 +255,20 @@ guesses = [
 ]
 
 [[behavior]]
+id = "components.figureComposites"
+area = "components"
+milestone = "M6"
+summary = "Circled numbers (0 to 50) and ready fractions are composed from the figures: a fraction is its numerator figures, the fraction slash and its denominator figures; a circled number is a circle glyph with its figures in the middle, as wide as the circle. A missing part leaves the glyph empty."
+ref = "Reusing Shapes › Components"
+status = "inferred"
+notes = "Ours. Implemented in `components::figures`; Add Glyphs and Create Composite use it."
+guesses = [
+  "A numerator takes the .numr figures, else the superior ones, else .sups; a denominator .dnom, else the inferior ones, else .sinf, else .subs; a circled number .numr, else superior, else the plain figures; all figures of one number come from one of these sets.",
+  "The circle of a circled number is _part.circle, else the glyph of U+25EF or U+25CB (not the combining circle, which has no width); the black circled numbers are not composed.",
+  "The figures of a circled number stand side by side in the middle of the circle, scaled down to at most 70 % of its width and 60 % of its height, as components with alignment off; it is not composed while the circle or a figure has no drawing in a master, and a later change of the circle does not move the figures.",
+]
+
+[[behavior]]
 id = "components.recipeSingleComponent"
 area = "components"
 milestone = "M6"
@@ -545,10 +559,10 @@ label = "Letters That Take a Mark"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{mark: name} → {mark, letters: [{glyph, group, form, holds?, locked?, reason?, waits?}]}"
+params = "{mark: name} → {mark, letters: [{glyph, group, form, holds?, locked?, reason?, waits?, onto?: [names]}]}"
 area = "components"
 milestone = "M6"
-summary = "Query: the letters known to carry a mark, those of the font and those it lacks, each with the form of the mark it would get and whether it lacks it, is missing, holds another form, is drawn its own way, lacks its letter, cannot be given it or has it already. Our own command."
+summary = "Query: the letters known to carry a mark, those of the font and those it lacks, each with the form of the mark it would get and whether it lacks it, is missing, holds another form, is drawn its own way, lacks its letter, cannot be given it or has it already, and with the glyphs of the font that become the letter when the mark is put on them. Our own command."
 ref = "Reusing Shapes › Components › Building Composites"
 status = "inferred"
 own = true
@@ -1773,15 +1787,21 @@ label = "Edit Corner Glyph"
 menu = []
 shortcut = ""
 kind = "ui"
-params = "{glyph?: name, layer?: id, corner: index}"
+params = "{corner?: index, glyph?: name, layer?: id}"
 area = "components"
 milestone = "M6"
-summary = "The arrow button of the corner Info box: adds the corner glyph to the Edit View text and activates it."
+summary = "Edits the glyph of a corner or cap component. It goes into the Edit View text and becomes the glyph being edited; in Edit of the window with places it opens where the copy stands when the copy is only moved, scaled, turned or mirrored, else alone at the node the copy is on."
 ref = "Reusing Shapes › Corner Components › Using Corner Components"
 status = "handbook"
-notes = "Documented, not yet observed. M6.11: a shell command in `crates/ui/src/shell/components.rs`; the corner glyph goes in just before the edited glyph, as component.editBaseGlyph does, and becomes the edited glyph. A hint that is not a corner, or a corner glyph that does not exist, is refused."
+notes = "Documented, not yet observed. M6.11: a shell command in `crates/ui/src/shell/components.rs`; the corner glyph goes in just before the edited glyph, as component.editBaseGlyph does, and becomes the edited glyph. CANVAS.2: in Edit of the window with places the corner or cap glyph opens over the glyph that has it, where the copy stands (`crates/ui/src/places/edit/part.rs`), when every node of the copy lies within a unit of where moving, scaling, turning and mirroring alone would put it (`crates/components/src/placed.rs`). One that is cut or stretched to a leaning or curved stem, bent along a curve, calculated for its size, scaled to nothing or not fitted at all opens alone at the node it is on: as it is drawn, with a cross at its origin, two short lines for the sides of the stem, and without the letters of the text. Only one whose hint names no node opens in the text. A double click on the fitted outline, the canvas context menu (Edit Shape), the Info box, Properties and Search run this command; without `corner` it takes the only selected one. A hint that is neither a corner nor a cap, and a glyph that does not exist, are refused."
 guesses = [
   "The corner glyph joins the text left of the current glyph, as the base glyph of a component does; the reference app settles it.",
+  "No source says that the reference app edits a corner, cap, segment component or brush over the glyph it is attached to; there its glyph always joins the text. Opening it in place is our difference, for each of the four.",
+  "One unit is how far a node of the copy may lie from where its place alone puts it. It is asked when the shape opens and again at each other weight, not while one draws, so a corner whose end is dragged off the stem stays open.",
+  "The glyph around it is pale and keeps the copy, which follows while one draws. While a node is dragged that the place of the copy hangs on, such as the end of a corner, the place stands still until the button is up.",
+  "At a weight where the shape does not open in place it shows alone, and in place again at one where it does; it stays open.",
+  "A shape that is fitted to its stem shows alone, unscaled and unturned, with the letters of the text hidden. The two short lines that stand for the stem are upright over the ends of a cap; a corner has one upright at its first node and one level at its last.",
+  "A shape that shows alone comes with no list of the glyphs that use it, only with their number in the bar.",
 ]
 
 [[panel]]
@@ -2055,7 +2075,7 @@ notes = "Moved from M6 to M13 by the M6 plan, which the owner accepted (docs/pla
 guesses = [
   "The cap glyph's first path is open; it replaces the host segment between the two nodes, its start joins the side before the first node and its end the side after the second, and those sides are cut where the cap's ends meet them, as a corner's ends are fitted; left and right anchors act as for corners. The sources agree on the joining; an export of the cap test font settles the cut points.",
   "Each side is cut at its point nearest the cap's end node and then ends at that node, so a cap end that is off the side's line bends the side to it; the cap glyph's other paths are added to the layer, placed as the cap is.",
-  "A new cap is stored with Fit off; adding a cap in the reference app and reading its Info box settles it.",
+  "A new cap is stored with Fit on, so that it is as wide as the stroke end in every master; adding a cap in the reference app and reading its Info box settles it.",
 ]
 observe = [
   "In the cap test font (a `_cap.flag` glyph with an `origin` anchor and an open path, an `l` with an 80-unit stem), select the two top nodes of the stem, choose Add Cap Component from the context menu, pick `_cap.flag`, then export an OTF and send it back: its `l` outline shows where the cap's path goes and whether the stem's top segment is replaced.",
@@ -2164,7 +2184,7 @@ notes = "Moved from M6 to M13 by the M6 plan, which the owner accepted (docs/pla
 guesses = [
   "On a path that runs clockwise, left and right turn the cap so that it still spans the stem end from its first node to its second, as centre does, and point into the filled side of an outer contour; adding a cap to a counter and to a reversed outer contour in the reference app settles it.",
   "For a cap, left turns it to the side before the first node and right to the side after the second, as corners do; centre (both) follows the line between the two nodes and none keeps it unrotated, as staff answers say. Exporting the slanted-stem cap with each mode settles left and right.",
-  "A new cap is stored with options 0 (left), as a new corner is; the 3.0.3 screenshot shows four caps in centre alignment, which may have been set by hand. Adding a cap in the reference app and reading its Info box settles it.",
+  "A new cap is stored in centre alignment, as the four caps in the 3.0.3 screenshot are, which may have been set by hand. Adding a cap in the reference app and reading its Info box settles it.",
 ]
 observe = [
   "Add `_cap.flag` to the slanted stem of `slash` and export once per alignment mode the Info box offers: note the cap's rotation in each export.",
@@ -2358,13 +2378,16 @@ label = "Edit Segment Glyph"
 menu = []
 shortcut = ""
 kind = "ui"
-params = "{glyph?: name, layer?: id, segmentComponent: index}"
+params = "{segmentComponent?: index, glyph?: name, layer?: id}"
 area = "components"
 milestone = "M13"
-summary = "The arrow button of the segment Info box: adds the segment glyph to the Edit View text and activates it."
+summary = "Edits the glyph of a segment component. It goes into the Edit View text and becomes the glyph being edited; in Edit of the window with places it opens where the copy stands when the copy is only moved, scaled or turned."
 ref = "Reusing Shapes › Segment Components › Using Segment Components"
 status = "handbook"
-notes = "Moved from M6 to M13 by the M6 plan, which the owner accepted (docs/plans/M6.md § 7 question 4 (b)). The M13 plan (docs/plans/M13.md, packages M13.40 to M13.42) builds it after the checks of its § 8 have been made in the reference app; neither oracle supports it and no corpus source uses it, so a font exported by the reference app from our synthetic test font is the only comparison."
+notes = "Moved from M6 to M13 by the M6 plan, which the owner accepted (docs/plans/M6.md § 7 question 4 (b)). The M13 plan (docs/plans/M13.md, packages M13.40 to M13.42) builds it after the checks of its § 8 have been made in the reference app; neither oracle supports it and no corpus source uses it, so a font exported by the reference app from our synthetic test font is the only comparison. CANVAS.2: in Edit of the window with places the segment glyph opens over the glyph that has it, where the copy stands (`crates/ui/src/places/edit/part.rs`), when every node of the copy lies within a unit of where moving, scaling, turning and mirroring alone would put it (`crates/components/src/placed.rs`). One that is cut or stretched to a leaning or curved stem, bent along a curve, calculated for its size, scaled to nothing or not fitted at all opens alone at the node it is on: as it is drawn, with a cross at its origin and without the letters of the text. Only one whose hint names no node opens in the text. A double click on the fitted outline, the canvas context menu (Edit Shape), the Info box and Search run this command; without `segmentComponent` it takes the only selected one."
+guesses = [
+  "A segment component on a straight line opens in place, since one rule holds for every kind of attachment (`cornerComponent.editGlyph`).",
+]
 observe = [
   "Click the arrow button in a segment component's Info box: note whether the segment glyph opens in the same tab after the current glyph or in a new tab.",
 ]
@@ -2548,13 +2571,16 @@ label = "Edit Brush Glyph"
 menu = []
 shortcut = ""
 kind = "ui"
-params = "{glyph?: name, layer?: id, brush: index}"
+params = "{brush?: index, glyph?: name, layer?: id}"
 area = "components"
 milestone = "M13"
-summary = "The arrow button of the brush Info box: adds the brush glyph to the Edit View text and activates it."
+summary = "Edits the glyph of a brush. It goes into the Edit View text and becomes the glyph being edited; in Edit of the window with places it opens where the copy stands when the copy is only moved, scaled or turned."
 ref = "Reusing Shapes › Brushes › Using Brushes"
 status = "handbook"
-notes = "Moved from M6 to M13 by the M6 plan, which the owner accepted (docs/plans/M6.md § 7 question 4 (b)). The M13 plan (docs/plans/M13.md, packages M13.40 to M13.42) builds it after the checks of its § 8 have been made in the reference app; neither oracle supports it and no corpus source uses it, so a font exported by the reference app from our synthetic test font is the only comparison."
+notes = "Moved from M6 to M13 by the M6 plan, which the owner accepted (docs/plans/M6.md § 7 question 4 (b)). The M13 plan (docs/plans/M13.md, packages M13.40 to M13.42) builds it after the checks of its § 8 have been made in the reference app; neither oracle supports it and no corpus source uses it, so a font exported by the reference app from our synthetic test font is the only comparison. CANVAS.2: in Edit of the window with places the brush glyph opens over the glyph that has it, where the copy stands (`crates/ui/src/places/edit/part.rs`), when every node of the copy lies within a unit of where moving, scaling, turning and mirroring alone would put it (`crates/components/src/placed.rs`). One that is cut or stretched to a leaning or curved stem, bent along a curve, calculated for its size, scaled to nothing or not fitted at all opens alone at the node it is on: as it is drawn, with a cross at its origin and without the letters of the text. Only one whose hint names no node opens in the text. A double click on the fitted outline, the canvas context menu (Edit Shape), the Info box and Search run this command; without `brush` it takes the only selected one."
+guesses = [
+  "A brush on a straight line opens in place, since one rule holds for every kind of attachment (`cornerComponent.editGlyph`); one with a head, which keeps its length while the rest is stretched, does not.",
+]
 observe = [
   "Click the arrow button in a brush's Info box: note where the brush glyph opens.",
 ]

@@ -126,7 +126,8 @@ fn a_refused_value_shows_its_message() {
     let field = fixture.by_label(name).expect("the field");
     fixture.click(&field).type_text("much too long").key(Key::Enter, Modifiers::NONE).settle();
     assert!(posted.borrow().is_empty(), "{:?}", posted.borrow());
-    let first: String = message.chars().take(12).collect();
+    // The window begins it with a capital.
+    let first: String = message.chars().skip(1).take(12).collect();
     assert!(fixture.texts().iter().any(|t| t.text.contains(&first)), "`{message}` shows");
 }
 

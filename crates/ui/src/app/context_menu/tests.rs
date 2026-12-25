@@ -95,6 +95,23 @@ fn a_click_on_a_node_lists_the_node_commands_and_runs_them_like_the_command() {
     assert_ne!(layer(&app), layer(&edit_app()), "the corner was opened");
 }
 
+/// A ligature is made of linked letters: the menu takes them all apart at once, wherever in the glyph one clicks.
+#[test]
+fn a_glyph_with_components_offers_to_decompose_it() {
+    let mut app = edit_app();
+    let offers = |app: &mut GlyphCraftApp| {
+        let menu = call(app, "ui.contextMenu.list", json!({"x": 700, "y": 700}));
+        menu["sections"].as_array().unwrap().iter().flat_map(|s| s["items"].as_array().unwrap()).any(|i| i["command"] == "glyph.decomposeGlyph")
+    };
+    assert!(!offers(&mut app));
+    app.session.execute("path.addRectangle", &json!({"glyph": "B", "x": 0, "y": 500, "width": 100, "height": 100})).unwrap();
+    app.session.execute("glyph.addComponent", &json!({"glyph": "A", "component": "B"})).unwrap();
+    app.drain();
+    assert!(offers(&mut app));
+    call(&mut app, "ui.contextMenu.invoke", json!({"command": "glyph.decomposeGlyph"}));
+    assert!(layer(&app).shapes.iter().all(|shape| matches!(shape, glyphcraft_engine::model::Shape::Path(_))));
+}
+
 /// The component items act on the selected components, show by their state, and Change Component Glyph opens the picker
 /// on them; Reverse Contours is named by what it reverses.
 #[test]

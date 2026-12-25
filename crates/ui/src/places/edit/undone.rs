@@ -80,7 +80,7 @@ impl Canvas {
             {
                 cx.move_to(to);
             }
-            self.show_open();
+            self.show_open(cx);
             return None;
         }
         if changed.is_empty() || self.shows(&changed) {
@@ -92,6 +92,10 @@ impl Canvas {
 
     /// Whether the paper shows one of these drawings, or a letter made from one between two weights.
     fn shows(&self, changed: &[Changed]) -> bool {
+        // Around a shape that shows alone no letter of the lines shows.
+        if self.shows_shape_alone() {
+            return false;
+        }
         let desk = self.desk();
         let lines = self.laid.lines.get(self.laid.seen(&self.eye)).unwrap_or_default();
         let first = self.laid.seen(&self.eye).start;

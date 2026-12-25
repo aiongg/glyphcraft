@@ -2218,7 +2218,7 @@ impl Transformations {
 }
 
 /// Reads the settings of `path.transformations` and its copy commands from parameters.
-fn transformations_from_params(p: &Params) -> Result<Transformations> {
+pub(super) fn transformations_from_params(p: &Params) -> Result<Transformations> {
     let num = |o: &Map<String, Value>, key: &str, name: &str| -> Result<Option<f64>> {
         match o.get(key).filter(|v| !v.is_null()) {
             None => Ok(None),
@@ -2407,8 +2407,8 @@ const ORDER_DIFFERS: &str = "the export slants before it scales, Transformations
 /// layer centre), in the advance (scaled against kept) and in the order of scale and slant. A
 /// filter parameter runs on every exported glyph, so one string can make up for the origin and
 /// the advance only when the correction is the same on each of their layers. When it is not, `t`
-/// comes back as it is, with the reason.
-fn matching_export(s: &Session, t: &Transformations) -> (Transformations, Option<&'static str>) {
+/// comes back as it is, with the reason. `only`: the glyphs the string is limited to.
+pub(super) fn matching_export(s: &Session, t: &Transformations, only: Option<&HashSet<&str>>) -> (Transformations, Option<&'static str>) {
     let as_is = |why| (t.clone(), why);
     let Origin::Metric(height) = t.origin else { return as_is(None) };
     let (shown, exported) = (t.linear(), t.linear_export());
@@ -2422,7 +2422,7 @@ fn matching_export(s: &Session, t: &Transformations) -> (Transformations, Option
     let Ok(font) = s.font() else { return as_is(scales_advance.then_some(WIDTHS_DIFFER)) };
     let data = s.glyph_data().ok();
     let (mut advance, mut offset): (Option<f64>, Option<Vec2>) = (None, None);
-    for g in font.glyphs.as_arcs().iter().filter(|g| g.export) {
+    for g in font.glyphs.as_arcs().iter().filter(|g| g.export && only.is_none_or(|only| only.contains(g.name.as_str()))) {
         let origin = origin_for(t.origin, font, data.as_deref(), &g.name);
         for l in g.layers.iter().filter(|l| l.is_master_layer() || crate::export_steps::is_special(l)) {
             if scales_advance && (*advance.get_or_insert(l.width) - l.width).abs() > 1e-6 {
@@ -2439,8 +2439,8 @@ fn matching_export(s: &Session, t: &Transformations) -> (Transformations, Option
             }
         }
     }
-    // Nothing drawn: there is no outline whose place could differ.
-    let Some(offset) = offset else { return as_is(None) };
+    // Nothing drawn: there is no outline whose place could differ, only the advance to keep.
+    let Some(offset) = offset.or(advance.map(|_| Vec2::ZERO)) else { return as_is(None) };
     let micro = |v: f64| (v * 1e6).round() / 1e6;
     let mut out = t.clone();
     out.translate = (micro(t.translate.0 + offset.x), micro(t.translate.1 + offset.y));
@@ -2453,7 +2453,7 @@ fn matching_export(s: &Session, t: &Transformations) -> (Transformations, Option
 
 fn copy_parameter(s: &Session, v: &Value, id: &'static str, parameter: &str) -> Result<Value> {
     let p = Params::new(id, v)?;
-    let (args, warning) = matching_export(s, &transformations_from_params(&p)?);
+    let (args, warning) = matching_export(s, &transformations_from_params(&p)?, None);
     let text = write_transformations(&args).map_err(|e| p.bad(e))?;
     let warnings: Vec<&str> = warning.into_iter().collect();
     Ok(json!({"text": text, "parameter": parameter, "warnings": warnings}))

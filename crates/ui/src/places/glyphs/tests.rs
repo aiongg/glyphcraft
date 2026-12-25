@@ -25,6 +25,12 @@ fn glyphs() -> TestApp {
     t
 }
 
+/// Closes Properties, which has a button of its own that adds the chosen letters.
+fn without_properties(t: &mut TestApp) {
+    t.app.places.as_mut().unwrap().window.first.right.open = false;
+    t.frames(3);
+}
+
 fn first(t: &mut TestApp) -> Value {
     t.ok("ui.inspect", json!({}))["places"]["first"].clone()
 }
@@ -287,7 +293,7 @@ fn what_display_says_shows_and_is_saved() {
     let kept = saved(&t, "glyphs");
     let of = |key: &str| kept[key].clone();
     assert_eq!((of("sort"), of("beside"), of("hideMissing"), of("labelColors")), (json!("font"), json!(true), json!(true), json!(false)));
-    assert_eq!(kept["below"], json!({"name": true, "code": false, "width": false, "sides": true}));
+    assert_eq!(kept["below"], json!({"name": true, "code": false, "width": false, "sides": true, "status": false}));
     let mut other = super::Glyphs::default();
     other.restore(&kept);
     assert_eq!(other.save(), kept);
@@ -425,6 +431,7 @@ fn a_typed_name_is_taken_or_the_window_says_why_not() {
 #[test]
 fn enter_says_that_it_adds_a_letter_before_and_after() {
     let mut t = glyphs();
+    without_properties(&mut t);
     t.frame_with(typed_sign('&'));
     t.frames(3);
     assert!(reads(&t, "Add &"));
@@ -443,6 +450,7 @@ fn enter_says_that_it_adds_a_letter_before_and_after() {
 fn a_click_on_add_adds_the_letter_as_enter_does() {
     for in_search in [false, true] {
         let mut t = glyphs();
+        without_properties(&mut t);
         if in_search {
             let field = element(&mut t, "Find glyph");
             click(&mut t, &field);
@@ -458,12 +466,40 @@ fn a_click_on_add_adds_the_letter_as_enter_does() {
     }
 }
 
+/// The chosen letters have one button that adds them: that of Properties while it shows, else the one under the letters.
+/// Enter adds them in both cases.
+#[test]
+fn the_chosen_letters_have_one_button_that_adds_them() {
+    for properties in [true, false] {
+        for (more, beside, under) in [(0, "Add Glyph", "Add \u{10D}"), (2, "Add Glyphs", "Add 3 Glyphs")] {
+            let mut t = glyphs();
+            go(&mut t, json!({"place": "glyphs", "language": "latin/cs"}));
+            if !properties {
+                without_properties(&mut t);
+            }
+            let cell = called(&mut t, "ccaron, not in the font").remove(0);
+            click(&mut t, &cell);
+            for _ in 0..more {
+                key(&mut t, "ArrowRight", json!({"shift": true}));
+            }
+            t.frames(3);
+            let shown = (called(&mut t, beside).len(), called(&mut t, under).len());
+            assert_eq!(shown, if properties { (1, 0) } else { (0, 1) }, "{under}, Properties: {properties}");
+            let before = steps(&t);
+            key(&mut t, "Enter", json!({}));
+            t.frames(3);
+            assert_eq!((has(&t, "ccaron"), steps(&t)), (true, before + 1), "{under}, Properties: {properties}");
+        }
+    }
+}
+
 /// The letters behind the button take no press on it: held too long for a click it adds nothing and chooses nothing else.
 #[test]
 fn a_press_held_on_add_leaves_the_chosen_letters() {
     let mut t = glyphs();
     go(&mut t, json!({"place": "glyphs", "language": "latin/cs"}));
-    let cell = called(&mut t, "ccaron").remove(0);
+    without_properties(&mut t);
+    let cell = called(&mut t, "ccaron, not in the font").remove(0);
     click(&mut t, &cell);
     for _ in 0..2 {
         key(&mut t, "ArrowRight", json!({"shift": true}));
@@ -487,6 +523,7 @@ fn a_press_held_on_add_leaves_the_chosen_letters() {
 #[test]
 fn add_names_a_mark_on_its_ring() {
     let mut t = glyphs();
+    without_properties(&mut t);
     let field = element(&mut t, "Find glyph");
     click(&mut t, &field);
     t.ok("ui.text", json!({"text": "\u{301}"}));
@@ -506,6 +543,7 @@ fn enter_in_the_search_does_what_the_line_says() {
         (&["&", "\u{8}"][..], false, "glyphs", "A", false),
     ] {
         let mut t = glyphs();
+        without_properties(&mut t);
         let before = steps(&t);
         let field = element(&mut t, "Find glyph");
         click(&mut t, &field);
@@ -1577,4 +1615,38 @@ fn a_folder_of_sets_is_made_takes_a_dragged_set_and_goes_without_it() {
     assert_eq!(called(&mut t, "Remove Filter: Forms").len(), 1, "and goes on showing");
     row_menu(&mut t, "Forms", "Delete Folder");
     assert_eq!(on_computer(&t), ["Rounds"], "and stays when the folder goes");
+}
+
+/// A font's own statuses stand at the left, each with the glyphs in it; a font without any has no such rows.
+#[test]
+fn the_fonts_own_statuses_stand_at_the_left_and_filter() {
+    let mut t = glyphs();
+    assert!(called(&mut t, "Proofread").is_empty());
+    let run = |t: &mut TestApp, command: &str, params: Value| {
+        t.ok("engine.execute", json!({"command": command, "params": params}));
+        t.frames(3);
+    };
+    let statuses = json!({"statuses": [{"code": 1, "name": "Proofread", "color": [0.2, 0.6, 0.2, 1]}]});
+    run(&mut t, "font.setStatusDefinitions", statuses);
+    run(&mut t, "glyph.setStatus", json!({"glyphs": ["o"], "status": "Proofread"}));
+    press_row(&mut t, "Proofread");
+    assert_eq!((called(&mut t, "o").len(), called(&mut t, "n").len()), (1, 0));
+    // The set goes with its status: all glyphs show again.
+    run(&mut t, "font.setStatusDefinitions", json!({"statuses": []}));
+    assert!(called(&mut t, "Proofread").is_empty());
+    assert_eq!(called(&mut t, "n").len(), 1);
+}
+
+/// The find field finds the words of a note too.
+#[test]
+fn the_find_field_finds_words_of_notes() {
+    let mut t = glyphs();
+    let note = json!({"command": "glyph.setNote", "params": {"glyphs": ["o"], "note": "Redraw the Bowl"}});
+    t.ok("engine.execute", note);
+    t.frames(3);
+    let field = element(&mut t, "Find glyph");
+    click(&mut t, &field);
+    t.ok("ui.text", json!({"text": "bowl redraw"}));
+    t.frames(3);
+    assert_eq!((called(&mut t, "o").len(), called(&mut t, "n").len()), (1, 0));
 }

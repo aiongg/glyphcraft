@@ -84,6 +84,33 @@ fn the_arrows_go_to_the_canvas_after_a_pick_in_a_menu() {
     assert!(kern(&t, "n", "o", 0).is_some_and(|value| value < 0.0));
 }
 
+/// With a pair held, Copy, Cut, Paste and Delete are about its value: the drawings of its letters stay.
+#[test]
+fn the_edit_menu_leaves_the_drawings_of_a_held_pair() {
+    let mut t = started(font(), "n", "o");
+    run(&mut t, "kerning.setPair", json!({"left": "n", "right": "o", "value": -10}));
+    let drawn = |t: &TestApp| ["n", "o"].map(|name| format!("{:?}", t.app.session.font().unwrap().glyph(name).unwrap().layers));
+    let before = drawn(&t);
+    let mut choose = |command: &str| {
+        t.ok("ui.menu.invoke", json!({"command": command}));
+        t.frames(3);
+        (kern(&t, "n", "o", 0), drawn(&t))
+    };
+    assert_eq!(choose("edit.copy"), (Some(-10.0), before.clone()));
+    assert_eq!(choose("edit.cut"), (None, before.clone()));
+    t.ok("engine.execute", json!({"command": "edit.undo"}));
+    t.frames(2);
+    assert_eq!(kern(&t, "n", "o", 0), Some(-10.0));
+    t.ok("ui.menu.invoke", json!({"command": "edit.delete"}));
+    t.frames(3);
+    assert_eq!((kern(&t, "n", "o", 0), drawn(&t)), (None, before.clone()));
+    // Paste asks for kerning, and never for something to draw.
+    t.ok("ui.menu.invoke", json!({"command": "edit.paste"}));
+    t.frames(3);
+    assert!(t.app.clipboard.request.is_none());
+    assert_eq!(drawn(&t), before);
+}
+
 #[test]
 fn arrows_kern_the_gap_in_the_weight_of_its_line_as_one_step() {
     let mut t = started(font(), "n", "o");

@@ -3,7 +3,7 @@
 //! handle at the lower edge of the line in use is dragged for its line spacing, and under the last line stands Add Line.
 //!
 //! What one changes about a line brings it into use. A click on its label beside the fields selects the line as a whole; a drag there is
-//! that of the canvas under it.
+//! that of the canvas under it. Where the held letter reaches into the label, as with an accent, the pointer is on the letter.
 //! Size and line spacing are undo steps, a whole drag one.
 
 use std::rc::Rc;
@@ -15,6 +15,7 @@ use craft::ui::runtime::windows::WindowHost;
 use egui::{Align, Align2, Color32, CursorIcon, Id, Layout, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, pos2, vec2};
 use glyphcraft_model::axes;
 
+use super::drawing::touches;
 use super::lay::Block;
 use super::texts::{LEADS, SIZES, TextId};
 use super::{EDGE, Edit, EditWords, Waits, typing};
@@ -83,6 +84,8 @@ struct Stand {
     color: Color32,
     /// The arrow of the choices shows.
     arrow: bool,
+    /// The pointer is there on the held letter, which has it before the field.
+    ink: Option<Pos2>,
 }
 
 /// The ground of a field the pointer is on.
@@ -105,9 +108,11 @@ fn weight_field(ui: &mut Ui, name: &str, (now, called): (Option<usize>, Option<&
     let laid = lay_in(ui.painter(), words, font(part::TEXT), stand.color, size::line(WEIGHT));
     let height = size::line(HEIGHT);
     let rect = Rect::from_min_size(pos2(stand.at.x, stand.at.y - height / 2.0), vec2(part::INSET + laid.size().x + part::CHEVRON_ROOM, height));
-    let response = ui.interact(rect, stand.id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+    let passed = stand.ink.is_some_and(|at| rect.contains(at));
+    let response = ui.interact(rect, stand.id, if passed { Sense::hover() } else { Sense::click() });
+    let response = if passed { response } else { response.on_hover_cursor(CursorIcon::PointingHand) };
     told(&response, Role::ComboBox, name, words);
-    if response.hovered() {
+    if response.hovered() && !passed {
         ground(ui, rect, look);
     }
     ui.painter().galley(Align2::LEFT_CENTER.anchor_size(pos2(rect.left() + part::INSET, stand.at.y), laid.size()).min, laid, stand.color);
@@ -118,7 +123,9 @@ fn weight_field(ui: &mut Ui, name: &str, (now, called): (Option<usize>, Option<&
     let entries: Vec<Entry<usize>> = names.iter().enumerate().map(|(i, name)| Entry::new(i, name.clone())).collect();
     let menu = Menu::new(name.to_string()).opened_by(&response, Trigger::Click);
     let picked = in_window(ui, response.id.with("menu"), |ui| menu.pick(ui, &entries).picked);
-    response.on_hover_text(name);
+    if !passed {
+        response.on_hover_text(name);
+    }
     (rect.right(), kit::picked(picked, ui))
 }
 
@@ -132,7 +139,9 @@ impl Edit {
         if !ui.input(|i| i.pointer.any_down()) {
             self.canvas.measured(cx);
         }
+        self.find_ink(ui, cx);
         self.canvas.labelled.clear();
+        self.canvas.heads.clear();
         for (at, block) in laid.blocks.iter().enumerate() {
             if let Some(y) = self.canvas.head_of(block) {
                 act = self.label(ui, block, y, &mut typed, cx).or(act);
@@ -154,6 +163,20 @@ impl Edit {
         }
     }
 
+    /// Finds out whether the pointer is on the held letter where that reaches into a label, for a tool that draws. A press keeps to
+    /// what it began on.
+    fn find_ink(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
+        let (at, goes_on) = ui.input(|i| (i.pointer.latest_pos(), i.pointer.any_released() || (i.pointer.any_down() && !i.pointer.any_pressed())));
+        if goes_on {
+            return;
+        }
+        let draws = self.draws_letters() && !WindowHost::of(ui.ctx()).typing();
+        let heads = &self.canvas.heads;
+        let at = at.filter(|at| draws && heads.iter().any(|head| head.contains(*at)) && ui.ctx().layer_id_at(*at) == Some(ui.layer_id()));
+        let app = cx.old_window();
+        self.canvas.on_ink = at.filter(|at| app.models.canvas.glyph.as_ref().is_some_and(|glyph| touches(glyph, app, *at)));
+    }
+
     /// The fields of a line and its two buttons, with their middle at the height `y`. `typed` gets the number that a field
     /// was given.
     fn label(&mut self, ui: &mut Ui, block: &Block, y: f32, typed: &mut Option<Act>, cx: &mut PlaceCx<'_>) -> Option<Act> {
@@ -171,7 +194,13 @@ impl Edit {
         let used = self.canvas.in_use() == Some(id);
         // Where the line begins above the paper, its label has left its place to stay in sight and lies over the letters. In its
         // place it leaves in view what reaches into it, as an accent of its line or the foot of a letter over it.
-        if used && y > self.canvas.head_place(block) + 0.5 {
+        let moved = used && y > self.canvas.head_place(block) + 0.5;
+        if !moved {
+            self.canvas.heads.push(row);
+        }
+        let ink = self.canvas.on_ink.filter(|at| !moved && row.contains(*at));
+        let on_ink = |rect: Rect| ink.is_some_and(|at| rect.contains(at));
+        if moved {
             let ground = Rect::from_min_max(pos2(desk.left() + EDGE, row.top() - AROUND), pos2(desk.right(), row.bottom() + AROUND));
             ui.painter().rect_filled(ground, 0.0, look.pane);
         }
@@ -231,6 +260,7 @@ impl Edit {
             // The room of the chevron stays where it does not show, so that nothing moves under the pointer.
             let rect = Rect::from_min_size(pos2(x, y - height / 2.0), vec2(number.width(ui), height));
             let number = if arrow { number } else { number.common(&[]) };
+            let number = number.passed_over(on_ink(rect));
             let show = |ui: &mut Ui| number.show_text(ui, rect);
             let (turn, other) = kit::part(ui, rect, ("line number", id, part), Layout::left_to_right(Align::Center), show);
             if let Some(value) = turn.and_then(|turn| turned::value(ui, slot.with(part), now, turn)) {
@@ -242,7 +272,7 @@ impl Edit {
             }
             x = rect.right() + gap::S;
             if at == 0 && doc.weights.len() > 1 && x + TYPING <= end {
-                let stand = Stand { at: pos2(x, y), id: slot.with("weight"), color, arrow };
+                let stand = Stand { at: pos2(x, y), id: slot.with("weight"), color, arrow, ink };
                 let (right, new) = weight_field(ui, words.weight.as_str(), (weight, between.as_deref()), &doc.names, &stand);
                 act = new.and_then(|weight| doc.weights.get(weight)).map(|weight| Act::Weight(id, Place::of(weight))).or(act);
                 x = right + gap::S;
@@ -250,7 +280,11 @@ impl Edit {
         }
         // A press on a field brings its line into use, so that a list opened there stays while the pointer is on another line.
         let fields = Rect::from_min_max(pos2(first.right(), row.top()), pos2(x, row.bottom()));
-        let on_field = |at: &Pos2| fields.contains(*at) && ui.ctx().layer_id_at(*at) == Some(ui.layer_id());
+        // The bar over a glyph that is open inside a letter can lie on the label: a press there is the bar's. One on the held letter,
+        // where that reaches into the label, is the letter's.
+        let time = ui.input(|i| i.time);
+        let on_label = |at: Pos2| ink.is_none() && ui.ctx().layer_id_at(at) == Some(ui.layer_id()) && !self.canvas.is_on_part_bar(at, time);
+        let on_field = |at: &Pos2| fields.contains(*at) && on_label(*at);
         if !used && ui.input(|i| i.pointer.press_origin().filter(|_| i.pointer.primary_pressed())).as_ref().is_some_and(on_field) {
             act = act.or(Some(Act::Use(id)));
         }
@@ -259,16 +293,17 @@ impl Edit {
             from.or_else(|| i.pointer.interact_pos().filter(|_| i.pointer.primary_clicked() && i.modifiers.is_none()))
         });
         let free = Rect::from_min_max(pos2(x, row.top()), pos2(end, row.bottom()));
-        if clicked.is_some_and(|at| free.contains(at) && ui.ctx().layer_id_at(at) == Some(ui.layer_id())) {
+        if clicked.is_some_and(|at| free.contains(at) && on_label(at)) {
             act = act.or(Some(Act::Choose(id)));
         }
         if arrow {
             let buttons = Rect::from_min_max(pos2(end, row.top()), pos2(desk.right() - gap::S, row.bottom()));
+            let free = !on_ink(buttons);
             kit::part(ui, buttons, ("line buttons", id), Layout::left_to_right(Align::Center), |ui| {
-                if kit::icon_button(ui, Icon::Copy, words.duplicate_line.as_str(), "", None, true).clicked() {
+                if kit::icon_button(ui, Icon::Copy, words.duplicate_line.as_str(), "", None, free).clicked() {
                     act = Some(Act::Double(id));
                 }
-                if kit::icon_button(ui, Icon::Trash, words.delete_line.as_str(), "", None, true).clicked() {
+                if kit::icon_button(ui, Icon::Trash, words.delete_line.as_str(), "", None, free).clicked() {
                     act = Some(Act::Delete(id));
                 }
             });

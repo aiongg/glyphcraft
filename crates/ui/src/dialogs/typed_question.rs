@@ -99,7 +99,7 @@ impl StackDialog for TypedDialog {
                 }
                 for text in texts.iter().take(NAMED) {
                     let name = text.named(|kind| unnamed(&kinds, kind));
-                    Text::new(format!("{name}: {}", plain_text::refusal(&t, &text.why, None))).tone(Tone::Bad).show(ui);
+                    Text::new(format!("{name}: {}", plain_text::reason(&t, &text.why, None))).tone(Tone::Bad).show(ui);
                 }
                 more(ui, texts.len());
                 if !scripts.is_empty() {

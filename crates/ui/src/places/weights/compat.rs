@@ -18,6 +18,7 @@ use super::faults::{self, Fault, Flaw, Kink, What, outline};
 use super::lists::{Listing, Pick};
 use super::pane::{Telling, named, tell};
 use super::{Mode, Weights, WeightsWords, edit, fill};
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::canvas::paint::nodes::{dashed_ring, start_mark};
 use crate::places::edit::checks::blending;
@@ -71,6 +72,8 @@ craft::ui::words! {
         would_be: template "glyphcraftCompatibility.wouldBe" = "{heavy} would be no bolder than {light}";
         unlike: "glyphcraftCompatibility.unlike" = "No letter shows how it should change";
         no_part: template "glyphcraftCompatibility.noPart" = "{part} is not drawn in {weight}";
+        /// Why one of many glyphs is not redrawn: it would lose its drawing for a plain copy.
+        copy_only: template "glyphcraftCompatibility.copyOnly" = "Would only copy {name}";
         check: "glyphcraftCompatibility.check" = "Check Again";
         grid: "glyphcraftCompatibility.grid" = "Show in Grid";
         next: "glyphcraftCompatibility.next" = "Next Problem";
@@ -127,7 +130,7 @@ enum Turn {
 }
 
 /// Why a drawing cannot begin again, in the words of the window; `name` gives the name of a drawing.
-fn reason(why: &Why, words: &CompatWords, name: impl Fn(&str) -> String) -> String {
+pub fn reason(why: &Why, words: &CompatWords, name: impl Fn(&str) -> String) -> String {
     let two = |light: &str, heavy: &str| [name(light), name(heavy)];
     match why {
         Why::Alone => words.alone.as_str().to_string(),
@@ -145,6 +148,7 @@ fn reason(why: &Why, words: &CompatWords, name: impl Fn(&str) -> String) -> Stri
             words.would_be.fill(&[("light", &light), ("heavy", &heavy)])
         }
         Why::Part { part, weight } => words.no_part.fill(&[("part", part), ("weight", &name(weight))]),
+        Why::CopyOnly { of } => words.copy_only.fill(&[("name", &name(of))]),
     }
 }
 
@@ -163,7 +167,7 @@ fn label(t: &Tongue, fault: &Fault, words: &CompatWords) -> String {
         What::Broken(Flaw::Crosses) => &words.crosses,
         What::Broken(Flaw::Closed) => &words.closed,
         What::Broken(Flaw::Handle) => &words.handle,
-        What::Said(text) => return t.message(text).into_owned(),
+        What::Said(text) => return plain_text::refusal(t, text, None),
     };
     text.as_str().to_string()
 }
@@ -443,6 +447,15 @@ impl Weights {
         cx.ask(AGAIN, &command.id, command.params);
     }
 
+    /// Opens Batch Edit in Edit with the step that redraws the selected glyphs in the drawing of `fault`.
+    fn redraw_several(&mut self, cx: &mut PlaceCx<'_>, fault: &Fault) {
+        self.finish(cx);
+        // The field "Masters" of the panel takes the master that is held.
+        self.select_master(&fault.layer, cx);
+        let step = json!({ "kind": "redraw" });
+        cx.go_at(crate::places::edit::DEF.id, Stand::at_master(&cx.view.doc.font, &fault.layer), json!({ "batch": true, "step": step }));
+    }
+
     /// The calls of `audit.fix` that repair every glyph of `problems` which needs no new drawing. None of them moves a node:
     /// kinks stay for the person, glyph by glyph.
     fn calls(&self, problems: &[Problem]) -> Vec<Value> {
@@ -478,12 +491,21 @@ impl Weights {
             own.map_or_else(|| Rc::clone(&problem.fault), Rc::new)
         });
         let mend = fault.as_ref().and_then(|fault| self.mend(cx, fault));
+        // Whether the held glyph is one of several that are selected, and the drawing at fault is a master's: Batch Edit redraws
+        // those only.
+        let of_master = fault.as_ref().is_some_and(|fault| doc.font.master(&fault.layer).is_ok());
+        let several = of_master && {
+            let held = Arc::clone(&cx.glyph);
+            let chosen = cx.old_window().view.tabs().selected();
+            chosen.len() > 1 && chosen.iter().any(|name| **name == *held)
+        };
         let again = |how: &Again| match how {
             Again::Copy { of, asks: true, .. } => fill(words.copy.as_str(), "name", &named(&shared, &doc, of)),
             _ => shared.repair_again.as_str().to_string(),
         };
         let mends: Option<MenuRow> = mend.as_ref().map(|mend| match mend {
             Mend::Now(_) => MenuRow::new("fix", words.fix.as_str()).off(!ready),
+            Mend::Again(_) if several => MenuRow::new("redraw", shared.repair_several.as_str()).off(!ready),
             Mend::Again(how) => MenuRow::new("redraw", again(how)).off(!ready || matches!(**how, Again::Not(_))),
         });
         let own_rows: Vec<MenuRow> = fault.as_ref().map_or_else(Vec::new, |fault| {
@@ -510,6 +532,7 @@ impl Weights {
         let past = self.past(cx);
         let reveal = std::mem::take(&mut self.reveal);
         let redraw = shared.repair_again.as_str();
+        let redraw_several = shared.repair_several.as_str();
         // The row over the others takes the first place where only some glyphs are shown.
         let part_only = self.only.is_some() && !problems.is_empty();
         // Why it cannot be drawn again.
@@ -526,6 +549,8 @@ impl Weights {
             match (&mend, &mends) {
                 _ if selected != Some(nth) => fault.repair(&english).map(|_| fix().off(!ready)).into_iter().collect(),
                 (Some(Mend::Now(_)), _) => vec![fix().off(!ready)],
+                // Several are redrawn in Batch Edit, which says of each what it cannot do.
+                (Some(Mend::Again(_)), _) if several => vec![HeadIcon::new("redraw", Icon::Fix, redraw_several).off(!ready)],
                 (Some(Mend::Again(how)), row) => match (&**how, row) {
                     // It says why instead of what it would do.
                     (Again::Not(_), _) => vec![HeadIcon::new("redraw", Icon::Fix, &why).off(true)],
@@ -661,6 +686,7 @@ impl Weights {
                         self.mode = Mode::Letter;
                         self.show_fault(cx, &problem.name);
                     }
+                    ("redraw", Some(Mend::Again(_))) if several => self.redraw_several(cx, &fault),
                     ("redraw", Some(Mend::Again(how))) => self.redraw(cx, &fault, &how, held.as_deref(), &shared),
                     ("fix", Some(Mend::Now(command))) if selected == Some(nth) => {
                         self.finish(cx);

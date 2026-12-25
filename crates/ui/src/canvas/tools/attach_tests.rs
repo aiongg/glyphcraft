@@ -83,7 +83,6 @@ fn attach_app() -> GlyphCraftApp {
     app.drain();
     run(&mut app, "path.addRectangle", json!({"glyph": "A", "x": 100, "y": 100, "width": 200, "height": 200}));
     run(&mut app, "capComponent.add", json!({"glyph": "A", "points": [[0, 2], [0, 3]], "cap": "_cap.flag"}));
-    run(&mut app, "capComponent.setFit", json!({"glyph": "A", "caps": [CAP], "fit": true}));
     run(&mut app, "segmentComponent.add", json!({"glyph": "A", "segments": [[0, 1]], "segmentGlyph": "_segment.wave"}));
     run(&mut app, "brush.add", json!({"glyph": "A", "segments": [[0, 2]], "brush": "_brush.bar"}));
     app.view.canvas = CanvasView::new(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 800.0)), KPoint::new(400.0, 400.0), 1.0);

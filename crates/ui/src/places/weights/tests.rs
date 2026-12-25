@@ -325,9 +325,9 @@ fn another_font_shows_all_its_problems() {
 
 #[test]
 fn glyphs_without_room_are_found_in_the_replies_of_commands_within_commands() {
-    let one = |glyph: &str| json!({"glyph": glyph, "layer": "m02", "share": 0.5});
-    let within = json!({"master": {}, "results": [{"glyphs": ["a", "g"], "limited": [one("a"), one("g")]}, {"limited": [one("a")]}]});
-    assert_eq!(super::limited(&json!({"results": [{}, within, null]})), ["a", "g"]);
+    let one = |glyph: &str, share: f64| json!({"glyph": glyph, "layer": "m02", "share": share});
+    let within = json!({"master": {}, "results": [{"glyphs": ["a", "g"], "limited": [one("a", 0.5), one("g", 0.0)]}, {"limited": [one("a", 0.5)]}]});
+    assert_eq!(super::limited(&json!({"results": [{}, within, null]})), [("a".to_string(), false), ("g".to_string(), true)]);
     assert!(super::limited(&json!({"results": [{"glyphs": ["a"]}]})).is_empty());
 }
 
@@ -1856,4 +1856,30 @@ fn the_sample_text_follows_the_typing() {
     t.frames(3);
     let kept = t.app.places.as_ref().unwrap().stored_value()["work"]["weights.text"].to_string();
     assert!(kept.contains("hon"), "{kept}");
+}
+
+/// A master gets another place in its list by dragging and by ⌥↑ ⌥↓. It is found by its id, each move is one step in Undo,
+/// and it stays selected.
+#[test]
+fn masters_are_put_in_another_order() {
+    let mut t = started();
+    go(&mut t, json!({"place": "weights", "view": "masters"}));
+    let (first, second) = ("m01".to_string(), "m02".to_string());
+    let before = (masters(&t.app.session), steps(&t));
+    assert_eq!(before.0, [first.clone(), second.clone()]);
+    let (from, to) = (row(&mut t, "Bold"), row(&mut t, "Regular"));
+    drag(&mut t, PointerButton::Primary, from.center(), pos2(to.center().x, to.top() + 2.0));
+    t.frames(4);
+    assert_eq!((masters(&t.app.session), steps(&t)), (vec![second.clone(), first.clone()], before.1 + 1));
+    // The dragged one is selected: the key moves it back.
+    key(&mut t, "ArrowDown", json!({"alt": true}));
+    t.frames(4);
+    assert_eq!((masters(&t.app.session), steps(&t)), (before.0.clone(), before.1 + 2));
+    // At the end of the list it stays.
+    key(&mut t, "ArrowDown", json!({"alt": true}));
+    assert_eq!((masters(&t.app.session), steps(&t)), (before.0.clone(), before.1 + 2));
+    key(&mut t, "ArrowUp", json!({"alt": true}));
+    assert_eq!(masters(&t.app.session), [second, first]);
+    t.app.session.execute("edit.undo", &json!({})).unwrap();
+    assert_eq!(masters(&t.app.session), before.0);
 }

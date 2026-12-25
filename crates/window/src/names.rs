@@ -60,7 +60,8 @@ impl<'a> Names<'a> {
 /// What becomes of the letters of a text that are gone and whose names other ones took ([`Names::now`]).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Taken {
-    /// They stay as they are written.
+    /// They stay as they are written: a typed one is what its character says, which nobody has now, and one that was entered by its
+    /// name means the glyph that has it.
     Stay,
     Leave,
 }
@@ -68,22 +69,27 @@ pub(crate) enum Taken {
 /// Gives the letters of `text` the names they have now. Whether any left it.
 pub(crate) fn rename(text: &mut Text, names: &Names<'_>, taken: Taken) -> bool {
     let stay = taken == Taken::Stay;
-    let same = |name: &str| names.now(name).map_or(stay, |now| now == name);
-    let goes = |name: &str| !stay && names.now(name).is_none();
-    let any = |text: &Text, is: &dyn Fn(&str) -> bool| {
-        text.items().iter().any(|item| matches!(item, Item::Glyph { name, .. } if is(name))) || text.current_glyph().is_some_and(is)
-    };
-    if !any(text, &|name| !same(name)) {
-        return false;
-    }
-    let left = any(text, &goes);
-    let current = text.current_glyph().filter(|name| !goes(name)).map(|name| names.now(name).unwrap_or(name).to_string());
     let new = |item: &Item| match item {
-        Item::Glyph { name, .. } if goes(name) => None,
-        Item::Glyph { name, typed } => Some(Item::Glyph { name: Arc::from(names.now(name).unwrap_or(name)), typed: *typed }),
+        Item::Glyph { name, typed } => match (names.now(name), typed) {
+            (Some(now), _) if now == &**name => Some(item.clone()),
+            (Some(now), typed) => Some(Item::Glyph { name: Arc::from(now), typed: *typed }),
+            (None, _) if !stay => None,
+            (None, Some(c)) => Some(Item::Missing(*c)),
+            (None, None) => Some(item.clone()),
+        },
         other => Some(other.clone()),
     };
-    rebuild(text, new, current.as_deref());
+    let current = text.current_glyph().and_then(|name| names.now(name).or(Some(name).filter(|_| stay))).map(str::to_string);
+    let mut same = current.as_deref() == text.current_glyph();
+    let mut left = text.current_glyph().is_some() && current.is_none();
+    for item in text.items() {
+        let now = new(item);
+        same &= now.as_ref() == Some(item);
+        left |= now.is_none();
+    }
+    if !same {
+        rebuild(text, new, current.as_deref());
+    }
     left
 }
 

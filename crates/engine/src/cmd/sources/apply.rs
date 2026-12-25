@@ -151,7 +151,7 @@ pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chos
     if let Some(from) = styles {
         links = links.in_order(&from, &font);
     }
-    warnings.extend(links.follow_merge(&mut font, &[], (chosen.len() == diff.changes.len()).then_some(b)));
+    warnings.extend(links.follow_merge(&mut font, b, chosen.len() == diff.changes.len()));
     let masters = b.masters.iter().map(|m| (diff.masters.a_id(&m.id), m.id.clone())).collect();
     let version = Version { font: b, masters, names: HashMap::new() };
     keep_all_own_values(command, &mut font, a, &Along::Version(&version))?;
@@ -261,8 +261,11 @@ fn set_info(font: &mut Font, b: &Font, name: &str) -> std::result::Result<(), ()
 }
 
 /// `template`'s shapes with its paths (and images, raw shapes) taken from `paths` and its
-/// components from `components`, in `template`'s interleaving; extra shapes go at the end.
-fn recombine(template: &[Shape], paths: Vec<Shape>, components: Vec<Shape>) -> Vec<Shape> {
+/// components from `components`, in `template`'s interleaving; extra shapes go at the end. When all of them are those of `theirs`,
+/// the layer they are taken from, they stand in its order: what is taken along names them by their place there.
+fn recombine(template: &[Shape], paths: Vec<Shape>, components: Vec<Shape>, theirs: &[Shape]) -> Vec<Shape> {
+    let (their_paths, their_components) = split(theirs);
+    let template = if paths == their_paths && components == their_components { theirs } else { template };
     let mut p = paths.into_iter();
     let mut c = components.into_iter();
     let mut out: Vec<Shape> = template.iter().filter_map(|s| if matches!(s, Shape::Component(_)) { c.next() } else { p.next() }).collect();
@@ -381,11 +384,11 @@ fn glyphs(font: &mut Font, b: &Font, diff: &Diff, chosen: &[&Change]) -> Result<
                             "width" => la.width = lb.width,
                             "outlines" => {
                                 let (_, components) = split(&la.shapes);
-                                la.shapes = recombine(&la.shapes, split(&lb.shapes).0, components);
+                                la.shapes = recombine(&la.shapes, split(&lb.shapes).0, components, &lb.shapes);
                             }
                             "components" => {
                                 let (paths, _) = split(&la.shapes);
-                                la.shapes = recombine(&la.shapes, paths, split(&lb.shapes).1);
+                                la.shapes = recombine(&la.shapes, paths, split(&lb.shapes).1, &lb.shapes);
                             }
                             "anchors" => la.anchors = lb.anchors.clone(),
                             "info" => la.info = lb.info.clone(),

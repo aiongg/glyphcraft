@@ -15,6 +15,12 @@
 //! Another version would take that spelling for a key of its own or for something else, so
 //! [`convert`] takes it out and the field alone is written.
 //!
+//! `Color Palettes` takes the later version's form ([`crate::palettes::to_newer`]), and smart-glyph
+//! poles left in version 2's user data for their spelling become a field ([`crate::layer::convert_poles`]).
+//!
+//! Masks ([`keep_mask_modes`]) and the names of the family and the instances ([`crate::names`]) go by the version the document has
+//! instead, and change with it ([`crate::set_format_version`]).
+//!
 //! What the reader kept without reading it cannot be rewritten: [`convert`] names each such value.
 
 use std::sync::Arc;
@@ -64,20 +70,21 @@ const WIDTHS: [(&str, f64); 11] = [
 /// for each value the file had that no field holds, and one per kind of value left out.
 pub fn convert(font: &mut Font, from: u32) -> Vec<String> {
     let to = font.source.glyphs_version.unwrap_or(3);
+    font.source.glyphs_kept_version = None;
     if from == to {
         return Vec::new();
     }
     let mut out = crate::unread::not_read(font, from, to);
-    if from >= 4 && font.instances.iter().any(|i| has_entry(&i.extra, |key, _| key == "name")) {
-        // It says that a version 4 file has the name under this key and not among the properties.
-        for i in Arc::make_mut(&mut font.instances) {
-            drop_entries(&mut i.extra, |key, _| key == "name");
-        }
-    }
     if (from == 2) != (to == 2) {
         out.extend(convert_classes(font, to));
         drop_spellings(font, from);
+        if from == 2 {
+            out.extend(crate::layer::convert_poles(font));
+        }
         out.extend(crate::lenient::convert_unset(font, to));
+    }
+    if from < to {
+        out.extend(crate::palettes::to_newer(font, to));
     }
     let rule = Rule { hints: (from == 2) != (to == 2), raw: from == 2 || to == 2 || from > to, to };
     let mut hints = 0usize;
@@ -94,6 +101,10 @@ pub fn convert(font: &mut Font, from: u32) -> Vec<String> {
     if hints > 0 {
         out.push(format!("hints that version {to} has no form for, kept from the version {from} file ({hints})"));
     }
+    let kept = if rule.raw { 0 } else { raw_shapes(font) };
+    if kept > 0 {
+        out.push(format!("shapes kept as the version {from} file wrote them, which version {to} may read as something else ({kept})"));
+    }
     if gone.shapes > 0 {
         out.push(format!("shapes kept as the version {from} file wrote them, which version {to} cannot read ({})", gone.shapes));
     }
@@ -107,8 +118,8 @@ fn drop_spellings(font: &mut Font, from: u32) {
     let v2 = from == 2;
     if v2 {
         // A master's name stays beside the field where its name parts give the same one.
-        // A slot without an axis is in no field, and stays.
-        let axes = font.axes.len();
+        // A slot the file has no axis for is in no field, and stays.
+        let axes = crate::unread::slots_read(font);
         let slot = |keys: &[&str], key: &str, v: &Value| v.as_num().is_some() && keys.iter().take(axes).any(|k| *k == key);
         for m in Arc::make_mut(&mut font.masters) {
             drop_entries(&mut m.extra, |key, v| {
@@ -412,6 +423,12 @@ impl Rule {
         });
         before - hints.len()
     }
+}
+
+/// How many shapes are kept as their file wrote them.
+fn raw_shapes(font: &Font) -> usize {
+    let layers = font.glyphs.iter().flat_map(|g| g.layers.iter());
+    layers.flat_map(|l| l.shapes.iter().chain(l.info.background.iter().flat_map(|b| b.shapes.iter()))).filter(|s| is_raw(s)).count()
 }
 
 fn is_raw(s: &Shape) -> bool {

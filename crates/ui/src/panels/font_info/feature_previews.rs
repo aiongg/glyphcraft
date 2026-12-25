@@ -32,6 +32,7 @@ use serde_json::json;
 
 use crate::app::models::font_features::{EntryPane, PreviewModel};
 use crate::app::notices::counted;
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::app::{Msg, ViewMsg};
 use crate::panels::kerning_tools::paint_run;
@@ -162,7 +163,7 @@ fn body(ui: &mut Ui, p: &PreviewModel, words: &PreviewWords) -> Option<String> {
         });
     }
     if let Some(problem) = &p.problem {
-        Text::new(t.message(problem).into_owned()).shade(Shade::Muted).show(ui);
+        Text::new(plain_text::refusal(&t, problem, None)).shade(Shade::Muted).show(ui);
     }
     match p.kind.as_str() {
         "class" | "glyphs" => drawings(ui, p, words),
@@ -262,7 +263,7 @@ pub(super) fn preview_lines(p: &PreviewModel, words: &PreviewWords, t: &Tongue) 
         "number" => {
             out.push(format!("{} = {}", p.name, p.value));
             for (name, value, problem) in &p.values {
-                let (name, problem) = (t.message(name), t.message(problem));
+                let (name, problem) = (t.message(name), plain_text::reason(t, problem, None));
                 out.push(match value {
                     Some(value) => format!("{name}: {value}"),
                     None => format!("{name}: {problem}"),

@@ -42,7 +42,15 @@ impl GlyphCraftApp {
         }
         let was = Was::of(&self.view);
         let doc = of.and_then(|doc| self.document(doc));
-        let facts = Facts { layout: self.view.layout, font: doc.map(|doc| &*doc.font), font_step: doc.map_or(0, |doc| self.font_step(doc)) };
+        // Only what is open inside a letter asks for the glyph data.
+        let asks = matches!(action, Action::Edit { .. } | Action::Changed { .. });
+        let data = doc.filter(|_| asks).and_then(|doc| self.session.glyph_data_of(doc).ok());
+        let facts = Facts {
+            layout: self.view.layout,
+            font: doc.map(|doc| &*doc.font),
+            data: data.as_deref(),
+            font_step: doc.map_or(0, |doc| self.font_step(doc)),
+        };
         let Some(state) = reduce(&self.view.state, action, &facts) else { return false };
         self.view.state = state;
         match action {
