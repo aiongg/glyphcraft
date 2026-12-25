@@ -42,7 +42,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{scope: \"font\"|\"master\"|\"instance\", target?: id|name|index (needed when the font has more than one master or instance)} the custom parameters of the font, of one master or of one instance, in row order → {scope, target?: {index, id, name}, parameters: [{row, name, index (among the rows of this name), value, enabled, known, canonical? (the catalog's spelling when the row uses another), kind?, duplicate? (another row of a parameter that takes one value counts instead)}]}",
             has_doc,
             list
-        ),
+        ).own_text(const { &["value"] }),
         cmd!(
             query "font.customParameters.describe",
             "Describe Custom Parameters",
@@ -60,7 +60,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{scope: \"font\"|\"master\"|\"instance\", targets?: id|name|index or a list of them (needed when the font has more than one master or instance), name: string, value?: any} add a parameter row at the end of each target's list, as one undo step. A known parameter's value is checked against its kind and syntax and stored normalized (numbers in text read as numbers, a text for a list is split into lines); without value it gets its kind's empty value. Another spelling is stored under the catalog's name. A name property (designers, versionString…) is written to the target's properties instead and refused where it is already set, and on a master where font.info.listFields does not offer it. An unknown name is kept as given and needs a value. In a UFO or designspace the first name record of a master (a Name Table Entry, or another language of a name) takes the place of all of the font's, and its first Prevent Name ID row that of the font's rows, with a warning. A value naming a master or palette the font lacks is kept with a warning → {scope, targets, name, property, value, warnings?: [string]}",
             has_doc,
             add
-        ),
+        ).own_text(const { &["value"] }),
         cmd!(
             "font.customParameters.set",
             "Set Custom Parameter",
@@ -69,7 +69,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{scope: \"font\"|\"master\"|\"instance\", targets?: id|name|index or a list, name: string, index?: integer (which of the rows called name, from 0; needed when there are several), value?: any, enabled?: bool, addMissing?: bool} change the value and/or the checkbox of an existing row on each target, as one undo step; the value is checked as for add. addMissing: a target without the row gets it with `value`, which is then required; otherwise a target without it refuses the whole command. A name property that is not a row changes the property's value. A value naming a master or palette the font lacks is kept with a warning → {scope, targets, name, property, value?, enabled?, warnings?: [string]}",
             has_doc,
             set
-        ),
+        ).own_text(const { &["value"] }),
         cmd!(
             "font.customParameters.remove",
             "Remove Custom Parameter",

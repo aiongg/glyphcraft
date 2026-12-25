@@ -38,7 +38,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{tab?: id (default: the showing tab's, else \"1\")} the tab's selected items as clipboard text, as Edit › Copy in text mode puts them: characters as typed, a glyph without one as `/name`, a placeholder as `/Placeholder` → {tab, text: string | null (null with nothing selected)}",
             has_doc,
             copy_text
-        ).on_showing_tab(no_tab),
+        ).own_text(const { &["text"] }).on_showing_tab(no_tab),
         cmd!(
             "editView.pasteText",
             "Paste Tab Text",

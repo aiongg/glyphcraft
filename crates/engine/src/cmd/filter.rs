@@ -81,6 +81,7 @@ pub fn specs() -> Vec<CommandSpec> {
             files: &[],
             writes_files: false,
             showing_tab: None,
+            own_text: &[],
         })
         .collect();
     v.extend([

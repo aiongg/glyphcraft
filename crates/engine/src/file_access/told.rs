@@ -1,9 +1,14 @@
 //! What an answer may tell a confined request: [`told`], which every answer to one passes through.
 //!
 //! A path is told only when it lies inside the automation roots. Any other is left out: a value that is a path becomes
-//! `null` (in a list it goes), and a message ends where such a path begins, with [`ELSEWHERE`] in its place, since nothing
-//! says where a path in a sentence stops and what follows it is news of the file. The words are the same whatever stands
-//! at the path, or whether anything does.
+//! `null` (in a list of paths it goes), and a message ends where such a path begins, with [`ELSEWHERE`] in its place, since
+//! nothing says where a path in a sentence stops and what follows it is news of the file. The words are the same whatever
+//! stands at the path, or whether anything does.
+//!
+//! What is a path is told by the name or the kind of the value that holds it, and elsewhere by the look of the text, never by
+//! asking the disk: a text that is cut only where its folder exists would tell that it does. So `/work/out` in a value whose
+//! name says nothing of paths stays, for it could be two glyphs. The font's own texts are handed back as they are
+//! ([`CommandSpec::own_text`](crate::cmd::CommandSpec::own_text)).
 //!
 //! This is the last look at an answer, not the first. Whether a file outside exists, was read or has changed is no path: what
 //! knows such a thing asks [`may_tell`] or keeps its [`Reader`](super::Reader), and says nothing.
@@ -24,21 +29,10 @@ pub const ELSEWHERE: &str = "(a path outside the folders this request may use)";
 /// Deepest nesting of an answer looked through; what lies deeper is left out. Beyond the depth `serde_json` reads.
 const MAX_DEPTH: usize = 200;
 
-/// The values of an answer that are the font's own code, which is given back as it is written, with the names of the files
-/// it includes: an agent that changes the code and hands it back must not lose them.
-const CODE: &[(&str, &[&str])] = &[
-    // The steps' answers do not say which command gave them.
-    ("command.batch", &["code", "include", "notes"]),
-    ("editView.getFeatures", &["code"]),
-    ("font.features.copyEntries", &["text"]),
-    ("font.features.expandCode", &["code"]),
-    ("font.features.get", &["code", "notes"]),
-    ("font.features.includedFiles", &["include", "code"]),
-    ("font.features.rules", &["code"]),
-    ("font.features.setIncluded", &["include"]),
-];
+/// [`CommandSpec::own_text`](crate::cmd::CommandSpec::own_text) of the window's commands, which have no such mark.
+const WINDOW_OWN_TEXT: &[(&str, &[&str])] = &[("editView.getFeatures", &["code"])];
 
-/// The same in every answer: the font's custom parameters, some of which name files, are handed back whole as well.
+/// The font's custom parameters, some of which name files, are the font's own text in every answer.
 const PARAMETERS: &str = "customParameters";
 
 /// The names of values that hold a path, or a list or map of paths, whatever the path looks like.
@@ -59,6 +53,14 @@ const PATH_KEYS: &[&str] = &[
     "savePath",
     "written",
 ];
+
+/// The names of values that are sentences, or lists of them. No glyphs are written there, so an absolute path of two names is
+/// one, whatever its folders are called.
+const MESSAGE_KEYS: &[&str] =
+    &["error", "errors", "message", "messages", "problem", "problems", "reason", "refused", "status", "warning", "warnings", "why"];
+
+/// The kinds of a dialog's fields that hold a path, in `value` and `default`.
+const PATH_KINDS: &[&str] = &["folder", "openFile", "saveFile"];
 
 /// The folders at the top of a disk, by which an absolute path is told from glyphs written with slashes (`/A/B.sc`).
 const TOPS: &[&str] = &[
@@ -151,14 +153,22 @@ pub fn as_told<'a>(text: &'a str, to: &Reader) -> &'a str {
     if text.is_empty() || to.tells_here() { text } else { TO_THE_PERSON }
 }
 
+/// Whether `text`, which is no message, names a path outside a confined request's folders.
+pub fn names_outside(text: &str) -> bool {
+    current().is_some() && path_outside(text, false).is_some()
+}
+
 /// The answer of `command` as the reader this thread works for may know it. `command` is an engine command's id, or a method's
 /// name.
 pub fn told(command: &str, answer: Value) -> Value {
     if current().is_none() {
         return answer;
     }
-    let spared = CODE.iter().find(|(id, _)| *id == command).map_or(&[][..], |(_, keys)| *keys);
-    value(answer, false, spared, 0)
+    let own_text = crate::find_command(command)
+        .map_or(WINDOW_OWN_TEXT.iter().find(|(id, _)| *id == command).map_or(&[][..], |(_, names)| names), |spec| spec.own_text);
+    let mut filter = Filter { own_text, named: Vec::new() };
+    filter.note_fields(&answer, 0);
+    filter.value(answer, Holds::Anything, 0)
 }
 
 /// The answer of `command`, or its error, as the reader this thread works for may know it: what a host sends to a request.
@@ -168,62 +178,112 @@ pub fn tell(command: &str, answer: Result<Value, String>) -> Result<Value, Strin
 
 /// [`told`] for an error.
 pub fn told_error(error: String) -> String {
-    if current().is_none() { error } else { message(error) }
+    if current().is_none() { error } else { message(error, true) }
 }
 
-fn value(answer: Value, holds_paths: bool, spared: &[&str], depth: usize) -> Value {
-    if depth > MAX_DEPTH {
-        return Value::Null;
+/// What the name of a value says of it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Holds {
+    Paths,
+    Messages,
+    Anything,
+}
+
+struct Filter {
+    /// The names of values that are the font's own text.
+    own_text: &'static [&'static str],
+    /// The paths outside that fields of a dialog hold: the same text stands in its parameters under any name.
+    named: Vec<String>,
+}
+
+impl Filter {
+    /// Notes the paths outside in the fields of dialogs ([`PATH_KINDS`]).
+    fn note_fields(&mut self, answer: &Value, depth: usize) {
+        let deeper = depth.saturating_add(1);
+        match answer {
+            _ if depth > MAX_DEPTH => {}
+            Value::Array(items) => items.iter().for_each(|item| self.note_fields(item, deeper)),
+            Value::Object(map) => {
+                if map.get("kind").and_then(Value::as_str).is_some_and(|kind| PATH_KINDS.contains(&kind)) {
+                    let texts = ["value", "default"].iter().filter_map(|key| map.get(*key)).filter_map(Value::as_str);
+                    self.named.extend(texts.filter(|text| is_absolute(text) && outside(text)).map(str::to_string));
+                }
+                map.values().for_each(|item| self.note_fields(item, deeper));
+            }
+            _ => {}
+        }
     }
-    match answer {
-        Value::String(text) => string(text, holds_paths),
-        Value::Array(items) => Value::Array(
-            items
-                .into_iter()
-                .filter_map(|item| {
-                    let was_text = item.is_string();
-                    let item = value(item, holds_paths, spared, depth.saturating_add(1));
-                    (!was_text || !item.is_null()).then_some(item)
-                })
-                .collect(),
-        ),
-        Value::Object(map) => Value::Object(
-            map.into_iter()
-                .filter(|(key, _)| !((holds_paths && is_absolute(key) || starts_path(key)) && outside(key)))
-                .map(|(key, item)| {
-                    if key == PARAMETERS || spared.contains(&key.as_str()) {
-                        return (key, item);
-                    }
-                    let paths = holds_paths && is_absolute(&key) || PATH_KEYS.contains(&key.as_str());
-                    let item = value(item, paths, spared, depth.saturating_add(1));
-                    (key, item)
-                })
-                .collect(),
-        ),
-        other => other,
+
+    fn value(&self, answer: Value, holds: Holds, depth: usize) -> Value {
+        if depth > MAX_DEPTH {
+            return Value::Null;
+        }
+        let deeper = depth.saturating_add(1);
+        match answer {
+            Value::String(text) => self.text(text, holds),
+            // A list of paths is shorter by those left out; in any other the places of the rest count.
+            Value::Array(items) => Value::Array(
+                items
+                    .into_iter()
+                    .filter_map(|item| {
+                        let was_text = item.is_string();
+                        let item = self.value(item, holds, deeper);
+                        (holds != Holds::Paths || !was_text || !item.is_null()).then_some(item)
+                    })
+                    .collect(),
+            ),
+            Value::Object(map) => Value::Object(
+                map.into_iter()
+                    .filter(|(key, _)| !((holds == Holds::Paths && is_absolute(key) || starts_path(key, false)) && outside(key)))
+                    .map(|(key, item)| {
+                        if key == PARAMETERS || self.own_text.contains(&key.as_str()) {
+                            return (key, item);
+                        }
+                        let holds = if holds == Holds::Paths && is_absolute(&key) || PATH_KEYS.contains(&key.as_str()) {
+                            Holds::Paths
+                        } else if MESSAGE_KEYS.contains(&key.as_str()) {
+                            Holds::Messages
+                        } else {
+                            Holds::Anything
+                        };
+                        let item = self.value(item, holds, deeper);
+                        (key, item)
+                    })
+                    .collect(),
+            ),
+            other => other,
+        }
+    }
+
+    fn text(&self, text: String, holds: Holds) -> Value {
+        // Outside the values that hold paths, one with a space may be a sentence that begins with a path.
+        let path = match holds {
+            Holds::Paths => is_absolute(&text),
+            Holds::Messages => false,
+            Holds::Anything => starts_path(&text, false) && !text.contains(char::is_whitespace),
+        };
+        if path && outside(&text) || self.named.contains(&text) {
+            return Value::Null;
+        }
+        Value::String(message(text, holds == Holds::Messages))
     }
 }
 
-fn string(text: String, holds_paths: bool) -> Value {
-    // Outside the values that hold paths, one with a space may be a sentence that begins with a path.
-    let path = holds_paths && is_absolute(&text) || starts_path(&text) && !text.contains(char::is_whitespace);
-    if path && outside(&text) {
-        return Value::Null;
-    }
-    Value::String(message(text))
-}
-
-/// `text` up to the first path in it that lies outside, and [`ELSEWHERE`].
-fn message(mut text: String) -> String {
-    let at = beginnings(&text).find(|&at| {
-        let rest = text.get(at..).unwrap_or_default();
-        starts_path(rest) && !named_inside(rest)
-    });
-    if let Some(at) = at {
+/// `text` up to the first path in it that lies outside, and [`ELSEWHERE`]. `sentence`: as [`starts_path`] takes it.
+fn message(mut text: String, sentence: bool) -> String {
+    if let Some(at) = path_outside(&text, sentence) {
         text.truncate(at);
         text.push_str(ELSEWHERE);
     }
     text
+}
+
+/// Where in `text` the first path that lies outside begins.
+fn path_outside(text: &str, sentence: bool) -> Option<usize> {
+    beginnings(text).find(|&at| {
+        let rest = text.get(at..).unwrap_or_default();
+        starts_path(rest, sentence) && !named_inside(rest)
+    })
 }
 
 /// Where in `text` a path can begin: at its start, and after a character that ends a word.
@@ -240,7 +300,7 @@ fn beginnings(text: &str) -> impl Iterator<Item = usize> {
 /// quotes and its line first, then up to its first space or colon.
 fn named_inside(rest: &str) -> bool {
     let rest = bare(rest);
-    let line = rest.split(['\n', '`', '"', '”', '“', '»']).next().unwrap_or_default();
+    let line = rest.split(ENDS).next().unwrap_or_default();
     let word = line.split([' ', '\t', ':', ',', ';', ')']).next().unwrap_or_default();
     // A drive's colon belongs to the path.
     let word = if word.len() == 1 { line } else { word };
@@ -269,20 +329,35 @@ fn on_a_drive(text: &str) -> bool {
     matches!(text.as_bytes(), [letter, b':', b'\\' | b'/', ..] if letter.is_ascii_alphabetic()) && !text.get(2..).is_some_and(|t| t.starts_with("//"))
 }
 
-/// Whether what `text` begins with is a path by its look, and not glyphs written with slashes.
-fn starts_path(text: &str) -> bool {
+/// What no path in a text goes beyond: the end of its line or its quotes, or markup.
+const ENDS: [char; 8] = ['\n', '`', '"', '”', '“', '»', '<', '>'];
+
+/// Whether what `text` begins with is a path by its look, and not glyphs written with slashes. In a `sentence` two names are
+/// enough, but for places in JSON (`/steps/0`).
+fn starts_path(text: &str, sentence: bool) -> bool {
     if !is_absolute(text) {
         return false;
     }
-    let text = bare(text);
-    let Some(inner) = text.strip_prefix('/') else { return true };
-    let line = inner.split('\n').next().unwrap_or_default();
-    let top = line.split(['/', ' ', '`', '"', '\'', ':', ',', ')']).next().unwrap_or_default();
-    if TOPS.contains(&top) {
+    let Some(inner) = bare(text).strip_prefix('/') else { return true };
+    let path = inner.split(ENDS).next().unwrap_or_default();
+    let path = path.split(": ").next().unwrap_or_default();
+    let mut names = path.split('/');
+    let first = names.next().unwrap_or_default();
+    if first.is_empty() || first.starts_with(char::is_whitespace) {
+        return false;
+    }
+    let word = |name: &str| name.split([' ', '\t', '\'', ':', ',', ';', ')']).next().unwrap_or_default().to_string();
+    let top = word(first);
+    if TOPS.contains(&top.as_str()) {
+        return true;
+    }
+    let second = word(names.next().unwrap_or_default());
+    let number = |name: &str| name.bytes().all(|b| b.is_ascii_digit());
+    if sentence && !first.ends_with(char::is_whitespace) && !second.is_empty() && !number(&top) && !number(&second) {
         return true;
     }
     // Below another folder only a file's ending tells: `/work/Mine.glyphs`.
-    line.split(['`', '"', ':', ',', ')', ' ', '/'])
+    path.split([':', ',', ')', ' ', '/'])
         .filter_map(|name| name.rsplit_once('.'))
         .any(|(name, ending)| !name.is_empty() && ENDINGS.contains(&ending.trim_end_matches('.').to_ascii_lowercase().as_str()))
 }

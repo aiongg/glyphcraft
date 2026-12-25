@@ -44,6 +44,7 @@ macro_rules! nudge_spec {
             files: &[],
             writes_files: false,
             showing_tab: None,
+            own_text: &[],
         }
     };
 }
