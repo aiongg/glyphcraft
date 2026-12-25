@@ -109,10 +109,6 @@ pub struct Held {
     left: String,
     right: String,
     value: f64,
-    /// A pair applies there now.
-    stored: bool,
-    /// Neither side is on its own: without this pair nothing applies.
-    whole: bool,
 }
 
 impl Held {
@@ -151,8 +147,6 @@ fn opened(view: &View, pair: &Pair, only: Alone) -> Vec<Held> {
             left: left.command(),
             right: right.command(),
             value: applied.as_ref().map_or(0.0, |a| a.value),
-            stored: applied.is_some(),
-            whole: locks.first != Lock::Open && locks.second != Lock::Open,
         })
     };
     weight.sources().filter_map(of).collect()
