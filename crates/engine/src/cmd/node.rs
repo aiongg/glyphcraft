@@ -46,7 +46,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Move",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index], image?: bool, dx: number, dy: number, mode?: \"normal\" | \"pointsOnly\" | \"nudge\" | \"mirror\" (default normal), duplicate?: bool, matchLayers?: bool or [master id] (a move reaches only those masters), others?: [{layer: id, points?, segments?, shapes?, anchors?}]} moves what the targets name by (dx, dy) font units, within ±2,000,000. `image: true` moves the layer's placed image on that side too, unrounded; a locked image, or none, refuses it, and it cannot be duplicated. normal: the handles of moved nodes go with them, and the opposite handle of a smooth node turns to stay in line with a moved handle. In every mode but pointsOnly, the handle of a smooth node next to a line turns onto the line when the node or the line's other end moves. pointsOnly: only the named points move, and a handle alone keeps its angle. nudge: the handles of each segment with one moved end are scaled between its ends. mirror: as normal, but the opposite handle of a smooth node takes the same length as a moved handle, at the opposite angle. A segment moves its two end nodes. A locked component, or one aligned automatically, stays; one aligned only horizontally takes only dy; when nothing named moves, the command fails with a message naming the components. duplicate: the original stays and a copy moves (part of a path is copied as open paths of its selected segments), with the corner, cap and segment components and brushes that sit on it. Moved points are rounded to the grid. The intermediate interpolation point of a moved node moves with it, and the hints stored as positions move when every path of the side does. matchLayers: the same nodes, segments, shapes and anchors move (with duplicate, are copied) by the same offset on every other master, intermediate and alternate layer whose side has this layer's shapes and node types, in the same undo step; each layer's handles follow its own smooth nodes by the mode's rules; guides, annotations and the image move on this layer only; the master and intermediate layers that differ are listed in `skipped` and left alone. others: these things of other layers of the glyph move by the same offset, in the same undo step, each layer's by its own lists, on its foreground; at most 1024 layers, each once and none this one, and not with duplicate or matchLayers → {selection, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index], image?: bool, dx: number, dy: number, mode?: \"normal\" | \"pointsOnly\" | \"nudge\" | \"mirror\" (default normal), duplicate?: bool, alongSlant?: bool, matchLayers?: bool or [master id] (a move reaches only those masters), others?: [{layer: id, points?, segments?, shapes?, anchors?}]} moves what the targets name by (dx, dy) font units, within ±2,000,000. `image: true` moves the layer's placed image on that side too, unrounded; a locked image, or none, refuses it, and it cannot be duplicated. normal: the handles of moved nodes go with them, and the opposite handle of a smooth node turns to stay in line with a moved handle. In every mode but pointsOnly, the handle of a smooth node next to a line turns onto the line when the node or the line's other end moves. pointsOnly: only the named points move, and a handle alone keeps its angle. nudge: the handles of each segment with one moved end are scaled between its ends. mirror: as normal, but the opposite handle of a smooth node takes the same length as a moved handle, at the opposite angle. A segment moves its two end nodes. A locked component, or one aligned automatically, stays; one aligned only horizontally takes only dy; when nothing named moves, the command fails with a message naming the components. duplicate: the original stays and a copy moves (part of a path is copied as open paths of its selected segments), with the corner, cap and segment components and brushes that sit on it. Moved points are rounded to the grid. The intermediate interpolation point of a moved node moves with it, and the hints stored as positions move when every path of the side does. alongSlant: what moves up or down also moves sideways along the italic angle, on each layer that of its own master, so that many small steps add up to the exact slant; dx is added to that, and a master without a slant moves by (dx, dy) alone; not with `image`. matchLayers: the same nodes, segments, shapes and anchors move (with duplicate, are copied) by the same offset on every other master, intermediate and alternate layer whose side has this layer's shapes and node types, in the same undo step; each layer's handles follow its own smooth nodes by the mode's rules; guides, annotations and the image move on this layer only; the master and intermediate layers that differ are listed in `skipped` and left alone. others: these things of other layers of the glyph move by the same offset, in the same undo step, each layer's by its own lists, on its foreground; at most 1024 layers, each once and none this one, and not with duplicate or matchLayers → {selection, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             selection_move
         )
@@ -369,6 +369,10 @@ fn selection_move(s: &mut Session, v: &Value) -> Result<Value> {
     if image && duplicate {
         return Err(p.bad("a placed image cannot be duplicated: leave out `duplicate` or `image`"));
     }
+    let by = moving::By { offset: d, along_slant: p.bool_or("alongSlant", false)? };
+    if by.along_slant && image {
+        return Err(p.bad("a placed image does not follow the slant: leave out `alongSlant` or `image`"));
+    }
     let others = other_targets(s.font()?, &p, &t)?;
     if duplicate && !others.is_empty() {
         return Err(p.bad("`others` move, they are not copied: leave out `duplicate`"));
@@ -377,16 +381,16 @@ fn selection_move(s: &mut Session, v: &Value) -> Result<Value> {
     let plan = if t.has_lists() { Plan::of(s.font()?, &p, &t)? } else { None };
     let data = s.glyph_data()?;
     let sel = s.edit(if duplicate { "Duplicate" } else { "Move" }, |font| {
-        let sel = if t.has_lists() { moving::apply(font, &data, &t, d, mode, duplicate, step, !image)? } else { none_selected(&t) };
+        let sel = if t.has_lists() { moving::apply(font, &data, &t, by, mode, duplicate, step, !image)? } else { none_selected(&t) };
         if let Some(plan) = &plan {
             if duplicate {
-                moving::duplicate_matched(font, &data, plan, &p, &t, d, step)?;
+                moving::duplicate_matched(font, &data, plan, &p, &t, by, step)?;
             } else {
-                moving::apply_matched(font, &data, plan, &p, &t, d, mode, step)?;
+                moving::apply_matched(font, &data, plan, &p, &t, by, mode, step)?;
             }
         }
         for other in &others {
-            moving::apply(font, &data, other, d, mode, false, step, false)?;
+            moving::apply(font, &data, other, by, mode, false, step, false)?;
         }
         if image {
             t.edit_layer(font, |l| super::image::move_by(&p, &t, l, d))?;
