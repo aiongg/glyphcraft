@@ -13,7 +13,7 @@ use glyphcraft_engine::components::placed::{At, stands_alone};
 use glyphcraft_model::attach::used_glyph;
 use glyphcraft_model::{Font, Glyph, Node, Path, Shape};
 
-use super::{Host, Part, walk};
+use super::{Asked, Host, Part, walk};
 use crate::canvas::color::{ColorArt, paint as color_paint, swatch};
 use crate::places::PlaceCx;
 use crate::places::edit::color::UNDER;
@@ -169,7 +169,9 @@ impl Canvas {
         }
         let font = Arc::clone(&cx.view.doc.font);
         let assets: Arc<dyn AssetStore> = cx.old_window().session.files_seen();
-        let way = walk(&key.part, &font, &key.root, &key.master, None, self.kept(), &self.part_view.fits);
+        // Only this field is borrowed: the colors above are still in hand.
+        let asked = Asked { kept: &self.part_view.alone, data: None };
+        let way = walk(&key.part, &font, &key.root, &key.master, None, asked, &self.part_view.fits);
         if way.steps.len() != key.part.steps.len() {
             // Halfway through a drag, or emptied to be drawn again, a serif may fit nowhere: the letter stays as it was shown.
             let kept = cx.old_window().tools.changes() || self.keeps_place();

@@ -2976,6 +2976,10 @@ impl Place for Edit {
         self.canvas.go_on(types, cx);
         self.arrive(cx);
         if let Some(changed) = self.canvas.out_of_sight(cx) {
+            // What is open alone closes, so that the letter that changed shows.
+            if self.canvas.shows_shape_alone() {
+                self.canvas.leave_part(cx);
+            }
             // A line that shows the drawing that changed is taken, else the letter comes in one that stands there.
             // A word that was opened meanwhile still comes.
             let waits = (self.canvas.lead.take(), self.canvas.follows.take());

@@ -337,6 +337,18 @@ fn a_drag_in_a_serif_alone_changes_the_serif_and_not_the_letter() {
     assert_eq!(t.app.session.font().unwrap().glyph(LETTER).unwrap().layers, letter);
 }
 
+#[test]
+fn undo_of_a_change_in_a_hidden_letter_shows_that_letter() {
+    let mut t = serif_open([&LEANING; 2]);
+    let layer = masters(&t.app.session).remove(0);
+    run(&mut t, "edit.delete", json!({"glyph": "h", "layer": layer, "shapes": [0]}));
+    t.frames(4);
+    assert_eq!(now(&t), inside("_corner.serif"));
+    key(&mut t, "z", json!({"cmd": true}));
+    t.frames(8);
+    assert_eq!(now(&t), itself("h"));
+}
+
 /// The two sides of the stem are all that stands for the letter, and the letters beside it don't show either. In place they do.
 #[test]
 fn no_letter_shows_around_a_serif_alone() {

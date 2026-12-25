@@ -193,8 +193,12 @@ fn host_node(layer: &Layer, shape: usize, node: usize) -> Option<(&Path, usize)>
 fn crossing((a, a_end): (&Path, usize), (b, b_end): (&Path, usize)) -> Option<Point> {
     let (a, b) = (a.segment_ending_at(a_end)?, b.segment_ending_at(b_end)?);
     let mut work = MAX_CROSSING_WORK;
-    let found = segment_crossing_pairs_within(&[a.pieces.clone(), b.pieces], &mut work).ok()?;
-    a.eval(found.first()?.ta)
+    let found = segment_crossing_pairs_within(&[a.pieces.clone(), b.pieces.clone()], &mut work).ok()?;
+    // Two segments that cross twice: the fitting takes the crossing nearest to where their chords cross.
+    let (p1, p2, p3, p4) = (a.eval(0.0)?, a.eval(1.0)?, b.eval(0.0)?, b.eval(1.0)?);
+    let d = (p1.x - p2.x) * (p3.y - p4.y) - (p1.y - p2.y) * (p3.x - p4.x);
+    let chords = if d.abs() < 1e-9 { p2.midpoint(p4) } else { p1.lerp(p2, ((p1.x - p3.x) * (p3.y - p4.y) - (p1.y - p3.y) * (p3.x - p4.x)) / d) };
+    found.iter().filter_map(|c| a.eval(c.ta)).min_by(|x, y| chords.distance(*x).total_cmp(&chords.distance(*y)))
 }
 
 /// How the original of the copy at `at` in `layer` opens. What is no copy opens nothing in place.
