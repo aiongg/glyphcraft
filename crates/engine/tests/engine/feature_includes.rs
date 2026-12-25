@@ -288,12 +288,15 @@ fn a_save_elsewhere_does_not_tell_what_became_of_the_folder_the_font_was_in() {
 #[test]
 fn a_save_in_place_leaves_no_file_behind_also_where_nothing_may_be_read() {
     let (mut s, dir) = including("includes-in-place", "rules.fea");
+    // The font is opened by the path a request gets for it, with links followed.
+    let dir = dir.canonicalize().unwrap();
+    run(&mut s, "file.saveAs", json!({"path": dir.join("Font.glyphcraft"), "force": true}));
     let read = dir.parent().unwrap().join("read");
     std::fs::create_dir_all(&read).unwrap();
     let roots = AutomationRoots::new(Some(&read), Some(&dir)).unwrap().unwrap();
     for file in ["Font.glyphcraft", "Font.designspace", "Font.designspace"] {
         let params = json!({"path": dir.join(file), "force": true});
-        if file == "Font.designspace" && s.active().unwrap().path.as_deref() != Some(&dir.join(file)) {
+        if file == "Font.designspace" && s.active().unwrap().path.as_deref() != Some(dir.join(file).as_path()) {
             run(&mut s, "file.saveAs", params);
             continue;
         }

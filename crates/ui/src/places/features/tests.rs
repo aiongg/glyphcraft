@@ -748,13 +748,36 @@ fn a_save_while_one_types_in_an_entry_has_what_is_typed() {
 }
 
 /// A request that quits and discards is not asked about a font it discards because somebody types in it.
+/// With other unsaved changes and with none: a saved font is changed only by what is typed.
 #[test]
 fn quitting_with_discard_closes_the_window_while_one_types() {
+    for saved in [false, true] {
+        let mut t = feature("ss01", "sub n by o;");
+        let path = saved_as("quit-discard");
+        if saved {
+            t.app.session.execute("file.saveAs", &json!({"path": path})).unwrap();
+        }
+        assert_eq!(t.app.session.active().unwrap().modified(), !saved);
+        type_in_code(&mut t, "# typed");
+        assert_eq!(t.app.session.active().unwrap().modified(), !saved, "the text is in the field only");
+        t.app.run_now(Msg::Shell(CommandRef::with_params("app.quit", json!({"discard": true}))), false).unwrap();
+        assert!(matches!(crate::app::close::close_requested(&mut t.app), CloseDecision::Close), "saved: {saved}, {}", t.app.status);
+        let _ = std::fs::remove_file(&path);
+    }
+}
+
+/// Without `discard` the typed text of a saved font is asked about.
+#[test]
+fn quitting_without_discard_asks_about_what_is_only_typed() {
     let mut t = feature("ss01", "sub n by o;");
-    assert!(t.app.session.active().unwrap().modified());
+    let path = saved_as("quit-typed");
+    t.app.session.execute("file.saveAs", &json!({"path": path})).unwrap();
     type_in_code(&mut t, "# typed");
-    t.app.run_now(Msg::Shell(CommandRef::with_params("app.quit", json!({"discard": true}))), false).unwrap();
-    assert!(matches!(crate::app::close::close_requested(&mut t.app), CloseDecision::Close), "{}", t.app.status);
+    t.app.run_now(Msg::Shell(CommandRef::new("app.quit")), false).unwrap();
+    assert!(matches!(crate::app::close::close_requested(&mut t.app), CloseDecision::Hold));
+    assert!(t.app.closing.is_open());
+    assert!(t.app.session.active().unwrap().font.features.features[0].code.contains("# typed"));
+    let _ = std::fs::remove_file(&path);
 }
 
 #[test]

@@ -162,13 +162,15 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     match command.id.as_str() {
         "app.quit" => {
             let discard = params::flag(p, "discard")?.unwrap_or(false);
-            let unsaved = unsaved(&app.session);
-            if !discard && !unsaved.is_empty() {
-                return Err(format!("{} unsaved changes: save first, or pass discard: true", named(&app.session, &unsaved)));
+            let left = unsaved(&app.session);
+            if !discard && !left.is_empty() {
+                return Err(format!("{} unsaved changes: save first, or pass discard: true", named(&app.session, &left)));
             }
-            // Before the window closes the documents get what is typed ([`close_requested`]). That is no change since.
+            // Before the window closes the documents get what is typed ([`close_requested`]). `discard` is also for a
+            // document that has no other change than that; without it the question comes.
             super::typed::keep(app, None);
-            app.closing.discarded = unsaved.into_iter().filter_map(|item| Some((item, revision(&app.session, item)?))).collect();
+            let left = if discard { unsaved(&app.session) } else { left };
+            app.closing.discarded = left.into_iter().filter_map(|item| Some((item, revision(&app.session, item)?))).collect();
             quit(app);
             Ok(())
         }
