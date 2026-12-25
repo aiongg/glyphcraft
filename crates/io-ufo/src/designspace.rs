@@ -39,7 +39,7 @@ use std::sync::Arc;
 use glyphcraft_model::axes::{AXIS_MAPPINGS, DEFAULT_SOURCE, ORIGIN, ORIGIN_READ, default_source, named_origin, piecewise_linear_map};
 use glyphcraft_model::fc_keys::CROSS_AXIS_MAPPINGS;
 use glyphcraft_model::{
-    Extra, Family, FileStore, Font, FontInfo, Glyph, GlyphTable, Instance, KernTable, Kerning, Master, MetricDef, MetricValue, Param, PerAxis,
+    Axes, Extra, Family, FileStore, Font, FontInfo, Glyph, GlyphTable, Instance, KernTable, Kerning, Master, MetricDef, MetricValue, Param, PerAxis,
     Source, SourceFormat, UserData, stated_name, ufo_kept,
 };
 use glyphcraft_plist::xml::{self, Element, Node as XNode, Text};
@@ -610,12 +610,12 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
     ds(&mut extra, DEFAULT_SOURCE, Value::String(default_id.as_str().into()));
     ds(&mut extra, ufo_kept::READ_FROM, Value::String(default_id.as_str().into()));
     let family = family_name.unwrap_or_default();
-    let model_axes = model_axes(root)?;
+    let model_axes = Axes::from(model_axes(root)?);
     // The axes' maps, as the `Axis Mappings` parameter.
     let mut params = font_info.params;
     // The sources' locations, intermediate layers' included.
     let braced = sources.iter().zip(&intermediate).filter(|(_, b)| **b).map(|(s, _)| s.location.as_slice());
-    let places: Vec<Cow<'_, [f64]>> = masters.iter().map(|m| m.location.as_written()).collect();
+    let places: Vec<Cow<'_, [f64]>> = masters.iter().map(|m| m.location.in_order(&model_axes)).collect();
     let sources: Vec<&[f64]> = places.iter().map(|place| &**place).chain(braced).collect();
     if let Some(v) = doc_mappings(root, &model_axes, &sources)? {
         params.0.push(Param::new(AXIS_MAPPINGS, v));
@@ -630,7 +630,7 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
         units_per_em: ufo::units_per_em(units_per_em)?,
         version_major,
         version_minor,
-        axes: model_axes.into(),
+        axes: model_axes,
         metrics: Arc::new(kinds.iter().map(|k| MetricDef::new(k)).collect()),
         stems: Arc::new(ufo::stem_defs(stems)),
         numbers: Arc::default(),
@@ -2251,7 +2251,7 @@ fn patch_sources(
         match kind {
             Kept::Master(id) => {
                 if let Some(m) = font.masters.iter().find(|m| &m.id == id) {
-                    patch_location(el, axes, &no_labels, names, &m.location.as_written(), unit, 2);
+                    patch_location(el, axes, &no_labels, names, &m.location.in_order(&font.axes), unit, 2);
                     patch_source_names(el, font, m);
                     match source_layer(m) {
                         Some(l) if el.attr("layer") != Some(l) => el.set_attr("layer", l),
@@ -2509,7 +2509,10 @@ mod tests {
         assert!(!again.document.contains("<location"), "{}", again.document);
         assert!(again.document.contains("<axis-subsets/>"), "{}", again.document);
         let same = read(&again.document, &again.ufos).unwrap();
-        assert_eq!((&*same.masters[0].location.as_written(), &*same.instances[0].location.as_written()), (&[400.0][..], &[700.0][..]));
+        assert_eq!(
+            (&*same.masters[0].location.in_order(&same.axes), &*same.instances[0].location.in_order(&same.axes)),
+            (&[400.0][..], &[700.0][..])
+        );
     }
 
     fn two_masters() -> (String, BTreeMap<String, Files>) {
@@ -2580,8 +2583,11 @@ mod tests {
         assert!(out.document.contains("<map input=\"300\" output=\"0\"/>"), "the Weight axis stays as written");
         let back = read(&out.document, &out.ufos).unwrap();
         assert_eq!(back.axes.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["Weight", "Width"]);
-        assert_eq!(back.masters.iter().map(|m| m.location.as_written().into_owned()).collect::<Vec<_>>(), [vec![0.0, 100.0], vec![1000.0, 125.0]]);
-        assert_eq!(*back.instances[0].location.as_written(), [500.0, 90.0]);
+        assert_eq!(
+            back.masters.iter().map(|m| m.location.in_order(&back.axes).into_owned()).collect::<Vec<_>>(),
+            [vec![0.0, 100.0], vec![1000.0, 125.0]]
+        );
+        assert_eq!(*back.instances[0].location.in_order(&back.axes), [500.0, 90.0]);
 
         // Removing the first axis leaves the second, with no dimension of the removed one.
         let mut font = back;
@@ -2592,8 +2598,8 @@ mod tests {
         assert!(!out.document.contains("Weight"), "{}", out.document);
         let back = read(&out.document, &out.ufos).unwrap();
         assert_eq!(back.axes.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["Width"]);
-        assert_eq!(back.masters.iter().map(|m| m.location.as_written().into_owned()).collect::<Vec<_>>(), [vec![100.0], vec![125.0]]);
-        assert_eq!(*back.instances[0].location.as_written(), [90.0]);
+        assert_eq!(back.masters.iter().map(|m| m.location.in_order(&back.axes).into_owned()).collect::<Vec<_>>(), [vec![100.0], vec![125.0]]);
+        assert_eq!(*back.instances[0].location.in_order(&back.axes), [90.0]);
     }
 
     /// Removing the last axis takes `<axes>` and every location with it.
@@ -2636,9 +2642,9 @@ mod tests {
         assert_eq!(ufo_paths(&doc).unwrap(), ["Duo-Light.ufo", "Duo-Bold.ufo"]);
         let font = read(&doc, &ufos).unwrap();
         assert_eq!(font.masters.len(), 2);
-        assert_eq!(*font.masters[1].location.as_written(), [1000.0], "user coordinates map to design coordinates");
+        assert_eq!(*font.masters[1].location.in_order(&font.axes), [1000.0], "user coordinates map to design coordinates");
         assert_eq!(font.axes[0].tag, "wght");
-        assert_eq!(*font.instances[0].location.as_written(), [500.0]);
+        assert_eq!(*font.instances[0].location.in_order(&font.axes), [500.0]);
         assert_eq!(font.glyph("a").unwrap().layer("bold").unwrap().width, 650.0);
         let out = write(&font).unwrap();
         assert_eq!(out.document, doc);
@@ -2800,7 +2806,7 @@ mod tests {
     fn an_instance_keeps_its_own_element_when_others_go_or_move() {
         let (doc, ufos) = two_instances();
         let font = read(&doc, &ufos).unwrap();
-        assert_eq!(*font.instances[1].location.as_written(), [1000.0], "the label's place");
+        assert_eq!(*font.instances[1].location.in_order(&font.axes), [1000.0], "the label's place");
         assert_eq!(write(&font).unwrap().document, doc);
         let mut one = font.clone();
         Arc::make_mut(&mut one.instances).remove(0);
@@ -3714,7 +3720,7 @@ mod tests {
         assert_eq!(glyphcraft_model::axes::mapping_parameter(&font, "ital").unwrap(), [(0.0, 0.0), (1.0, 1.0)]);
         // Instances: attributes, lib keys, user data, derived classes.
         let (medium, bold, vf) = (&font.instances[0], &font.instances[1], &font.instances[2]);
-        assert_eq!((medium.name.as_str(), medium.exports, &*medium.location.as_written()), ("Medium", false, [500.0, 0.0].as_slice()));
+        assert_eq!((medium.name.as_str(), medium.exports, &*medium.location.in_order(&font.axes)), ("Medium", false, [500.0, 0.0].as_slice()));
         assert_eq!(medium.params.0.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Remove Glyphs", "UFO Filename"]);
         assert_eq!(medium.properties.get("postscriptFontName").map(|p| p.value.clone()), Some(PropertyValue::Single("Duo-Medium".into())));
         assert!(medium.properties.get("familyNames").is_none(), "the font's family name is not repeated");
@@ -3722,7 +3728,7 @@ mod tests {
         assert_eq!((medium.weight_class.clone(), medium.link_style.clone()), (Some(StyleClass::Number(500.0)), None));
         assert_eq!(bold.properties.get("familyNames").and_then(|p| p.default_value()), Some("Other"));
         assert_eq!((bold.is_bold, bold.is_italic, bold.link_style.clone()), (true, false, None));
-        assert_eq!((&*bold.location.as_written(), bold.weight_class.clone()), ([1000.0, 0.0].as_slice(), Some(StyleClass::Number(700.0))));
+        assert_eq!((&*bold.location.in_order(&font.axes), bold.weight_class.clone()), ([1000.0, 0.0].as_slice(), Some(StyleClass::Number(700.0))));
         assert_eq!((vf.name.as_str(), vf.kind.as_deref()), ("Upright", Some("variable")));
         assert_eq!(vf.params.get("fileName").and_then(Value::as_str), Some("DuoVF"), "not the default, Duo-UprightVF");
         assert_eq!(write(&font).unwrap().document, doc);
@@ -3874,9 +3880,9 @@ mod tests {
         // As designspaceLib's `map_forward` does: 800 is 100 beyond the 700 that is 1000.
         let (doc, ufos) = two_masters();
         let font = read(&doc.replace("uservalue=\"700\"", "uservalue=\"800\""), &ufos).unwrap();
-        assert_eq!(*font.masters[1].location.as_written(), [1100.0]);
+        assert_eq!(*font.masters[1].location.in_order(&font.axes), [1100.0]);
         let font = read(&doc.replace("uservalue=\"700\"", "uservalue=\"400\""), &ufos).unwrap();
-        assert_eq!(*font.masters[1].location.as_written(), [250.0]);
+        assert_eq!(*font.masters[1].location.in_order(&font.axes), [250.0]);
     }
 
     #[test]

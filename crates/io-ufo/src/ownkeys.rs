@@ -29,8 +29,8 @@ use std::sync::Arc;
 
 use glyphcraft_model::axes::{AXIS_MAPPINGS, ORIGIN, ORIGIN_BY_NAME, ORIGIN_READ, design_value, named_origin};
 use glyphcraft_model::{
-    Family, Font, Glyph, GlyphTable, Instance, KernContext, KernFirst, KernTable, Master, MasterKerning, MetricDef, MetricValue, NumberDef, Param,
-    PerAxis, Property, StemDef, metric, side_group, ufo_side,
+    Axis, Family, Font, Glyph, GlyphTable, Instance, KernContext, KernFirst, KernTable, Master, MasterKerning, MetricDef, MetricValue, NumberDef,
+    Param, PerAxis, Property, StemDef, metric, side_group, ufo_side,
 };
 use glyphcraft_plist::{Dict, Str, Value};
 
@@ -321,12 +321,12 @@ fn metric_defs(defs: &[MetricDef]) -> Vec<Metric> {
 
 /// A master's fields with no list of their own: its flag, and the name parts and icon a lib key
 /// reads back as not stated.
-fn master_fields(m: &Master, axes: Option<usize>) -> Fields {
+fn master_fields(m: &Master, axes: Option<&[Axis]>) -> Fields {
     let mut f = Fields::default();
     f.opt("extra", extra_value(&m.extra));
     f.opt("customName", m.name_parts.custom.as_deref().map(text));
     f.opt("iconName", m.icon.as_deref().map(text));
-    f.opt("location", axes.map(|n| location_value(&m.location.as_written(), n)));
+    f.opt("location", axes.map(|axes| location_value(&m.location.in_order(axes), axes.len())));
     f.flag("visible", m.visible);
     f.opt("weight", m.name_parts.weight.as_deref().map(text));
     f.opt("width", m.name_parts.width.as_deref().map(text));
@@ -342,8 +342,8 @@ fn document_order(instances: &[Instance]) -> Vec<usize> {
 }
 
 /// An instance's entry, given what the files say of it; `None` when they say everything.
-fn instance_record(i: &Instance, back: &Instance, axes: usize, place: Option<usize>, in_element: bool) -> Option<Value> {
-    let mut mine = differing(instance_fields(i, axes), &instance_fields(back, axes));
+fn instance_record(i: &Instance, back: &Instance, (axes, whole): (&[Axis], bool), place: Option<usize>, in_element: bool) -> Option<Value> {
+    let mut mine = differing(instance_fields(i, axes, whole), &instance_fields(back, axes, whole));
     if in_element {
         // The element's lib is the user data.
         mine.0.remove("userData");
@@ -384,7 +384,10 @@ fn records(font: &Font, back: &Font, doc: Doc<'_>) -> Records {
         }
         if !font.instances.is_empty() && font.instances.len() <= MAX_LIST {
             let plain = Instance::default();
-            let items = font.instances.iter().map(|i| instance_record(i, &plain, 0, None, false).unwrap_or_else(|| Fields::default().value()));
+            let items = font
+                .instances
+                .iter()
+                .map(|i| instance_record(i, &plain, (&font.axes, false), None, false).unwrap_or_else(|| Fields::default().value()));
             out.put(default, INSTANCES, Some(list(items.collect())));
         }
     }
@@ -394,11 +397,11 @@ fn records(font: &Font, back: &Font, doc: Doc<'_>) -> Records {
     let stems_differ = !same_defs(&font.stems, &back.stems) || masters.iter().any(|(_, m, b)| m.stem_values != b.stem_values);
     let numbers_differ = !same_defs(&font.numbers, &back.numbers) || masters.iter().any(|(_, m, b)| m.number_values != b.number_values);
     for (i, m, b) in masters {
-        let axes = (family || doc == Doc::Designspace).then_some(font.axes.len()).filter(|n| *n > 0);
+        let axes = (family || doc == Doc::Designspace).then_some(&*font.axes).filter(|axes| !axes.is_empty());
         let mut fields = differing(master_fields(m, axes), &master_fields(b, axes));
         // The files give no location: a UFO never, a designspace without axes neither.
         if (family || doc == Doc::Designspace) && b.location.is_empty() && !m.location.is_empty() {
-            fields.put("location", location_value(&m.location.as_written(), 0));
+            fields.put("location", location_value(&m.location.in_order(&font.axes), 0));
         }
         out.put(i, MASTER, (!fields.0.is_empty()).then(|| fields.value()));
         out.put(i, MASTER_PARAMS, params_record(&m.params.0, &b.params.0, doc));
@@ -425,7 +428,7 @@ fn records(font: &Font, back: &Font, doc: Doc<'_>) -> Records {
         let moved = order.iter().enumerate().any(|(n, i)| n != *i);
         for (n, i) in order.iter().enumerate() {
             let (Some(inst), Some(b)) = (font.instances.get(*i), back.instances.get(n)) else { continue };
-            if let Some(v) = instance_record(inst, b, font.axes.len(), moved.then_some(*i), true) {
+            if let Some(v) = instance_record(inst, b, (&font.axes, true), moved.then_some(*i), true) {
                 out.instances.insert(*i, v);
             }
         }
@@ -1199,7 +1202,7 @@ fn take_edits(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>, moved: bo
         } else {
             Vec::new()
         };
-        let moved = doc == Doc::Designspace && !same_place(&b.location.as_written(), &f.location.as_written(), ours.axes.len());
+        let moved = doc == Doc::Designspace && !same_place(&b.location.in_order(&ours.axes), &f.location.in_order(&ours.axes), ours.axes.len());
         // One source without stems beside others that have them.
         let unstemmed = same_stems && f.stem_values.is_empty() && !b.stem_values.is_empty();
         let lists = params.is_empty() && retaken.is_empty() && properties.is_empty() && metrics.is_empty() && stem_values.is_empty() && !unstemmed;
@@ -1264,9 +1267,9 @@ fn take_edits(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>, moved: bo
     }
     share_with_layers(ours);
     if doc == Doc::Designspace {
-        let axes = ours.axes.len();
+        let axes = ours.axes.clone();
         for (k, (b, f)) in base.instances.iter().zip(file.instances.iter()).enumerate() {
-            let (was, now) = (instance_fields(b, axes), instance_fields(f, axes));
+            let (was, now) = (instance_fields(b, &axes, true), instance_fields(f, &axes, true));
             let fields: Vec<(&str, &Value)> =
                 now.0.iter().filter(|(key, v)| **key != "userData" && was.0.get(*key) != Some(*v)).map(|(k, v)| (*k, v)).collect();
             let params = changed_names(&b.params.0, &f.params.0, &[]);
@@ -1564,7 +1567,7 @@ pub(crate) fn carried(font: &Font, files: FilesFrom) -> Carried {
         out.info &= !left.any(&[FONT_PARAMS, FONT_PROPERTIES, DATE, MASTER_PARAMS, MASTER_PROPERTIES]);
         out.settings &= !left.any(&[SETTINGS, FONT_EXTRA, MASTER]);
         out.design &= !left.any(&[METRICS, ZONES, STEMS, NUMBERS, GUIDES]);
-        let same = |a: &Instance, b: &Instance| instance_record(a, b, bare.axes.len(), None, false).is_none();
+        let same = |a: &Instance, b: &Instance| instance_record(a, b, (&bare.axes, true), None, false).is_none();
         out.instances &= !matches!(doc, Doc::Part(_))
             && bare.instances.len() == back.instances.len()
             && bare.instances.iter().zip(back.instances.iter()).all(|(a, b)| same(a, b))

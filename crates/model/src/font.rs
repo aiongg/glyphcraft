@@ -628,6 +628,7 @@ impl Settings {
 /// The parts are behind [`Arc`]s, so cloning a font (an undo snapshot, a background save) copies a
 /// handful of pointers, and an edit copies only what it changes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self")]
 pub struct Font {
     #[serde(default)]
     pub source: Source,
@@ -675,6 +676,20 @@ pub struct Font {
     pub bitmap_strikes: Arc<Vec<BitmapStrike>>,
     #[serde(default, skip_serializing_if = "Extra::is_empty")]
     pub extra: Arc<Extra>,
+}
+
+/// A font is written as a file has it ([`Font::as_file`]), whatever happened to its axes since it was read.
+impl Serialize for Font {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        // The derived function, which writes the fields as they are.
+        Font::serialize(&*self.as_file(), s)
+    }
+}
+
+impl<'de> Deserialize<'de> for Font {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Font, D::Error> {
+        Font::deserialize(d)
+    }
 }
 
 /// Relative path (with `/`) → contents. In the native file each file is base64 text.

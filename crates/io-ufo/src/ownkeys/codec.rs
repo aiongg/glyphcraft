@@ -704,8 +704,8 @@ pub(super) const INSTANCE_PROPERTIES: &str = "properties";
 pub(super) const INSTANCE_ORDER: &str = "order";
 
 /// Every field of an instance but its parameters and properties; `false` stands for one that is
-/// not set. Its location has a value for each of `axes` axes.
-pub(super) fn instance_fields(i: &Instance, axes: usize) -> Fields {
+/// not set. Its location, in the order of `axes`, has a value for each of them if it is to be `whole`.
+pub(super) fn instance_fields(i: &Instance, axes: &[Axis], whole: bool) -> Fields {
     let mut f = Fields::default();
     let unset = || Value::Bool(false);
     let class = |c: &Option<StyleClass>| match c {
@@ -723,7 +723,7 @@ pub(super) fn instance_fields(i: &Instance, axes: usize) -> Fields {
     f.put("isBold", Value::Bool(i.is_bold));
     f.put("isItalic", Value::Bool(i.is_italic));
     f.put("linkStyle", optional(&i.link_style));
-    f.put("location", location_value(&i.location.as_written(), axes));
+    f.put("location", location_value(&i.location.in_order(axes), if whole { axes.len() } else { 0 }));
     f.put("manualInterpolation", Value::Bool(i.manual_interpolation));
     f.put("name", text(&i.name));
     f.put("styleMapStated", i.style_map_stated.map_or_else(unset, |s| list(vec![Value::Bool(s.family), Value::Bool(s.style)])));

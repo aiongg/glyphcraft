@@ -318,7 +318,7 @@ fn a_sub_space_takes_its_default_sources_glyph_classes() {
             assert_eq!(class(&made.compiled), want, "{name}, {anchor}");
         }
         let instance = |name: &str| Target::Instance(font.instances.iter().position(|i| i.name == name).unwrap());
-        let master = |at: [f64; 3]| Target::Master(font.masters.iter().find(|m| *m.location.as_written() == at).unwrap().id.clone());
+        let master = |at: [f64; 3]| Target::Master(font.masters.iter().find(|m| *m.location.in_order(&font.axes) == at).unwrap().id.clone());
         for (target, want) in
             [(instance("Medium"), 1), (instance("Medium Italic"), 2), (master([700.0, 75.0, 0.0]), 1), (master([700.0, 75.0, 1.0]), 2)]
         {
@@ -337,7 +337,7 @@ fn an_added_axis_is_not_pinned_by_the_documents_subsets() {
     font.axes.edit().push(glyphcraft_model::Axis { name: "Grade".into(), tag: "GRAD".into(), ..Default::default() });
     for m in std::sync::Arc::make_mut(&mut font.masters) {
         // Regular becomes the light master at another grade.
-        let place = m.location.as_written().into_owned();
+        let place = m.location.in_order(&font.axes).into_owned();
         let graded = place == [500.0, 75.0, 0.0];
         m.location = PerAxis::as_read(if graded { vec![300.0, 75.0, 0.0, 20.0] } else { place.into_iter().chain([0.0]).collect() });
     }

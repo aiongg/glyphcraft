@@ -127,7 +127,7 @@ fn add_instance_for_each_master_places_one_instance_on_every_master() {
     let f = font(&s);
     assert_eq!(f.instances.len(), before + 2);
     let bold = &f.instances[before + 1];
-    assert_eq!((bold.name.as_str(), &*bold.location.as_written(), bold.kind.as_deref()), ("Bold", &[700.0][..], None));
+    assert_eq!((bold.name.as_str(), &*bold.location.in_order(&f.axes), bold.kind.as_deref()), ("Bold", &[700.0][..], None));
     // Both names were taken already: each addition says so.
     assert_eq!(out["warnings"].as_array().unwrap().len(), 2);
 
@@ -152,7 +152,7 @@ fn instance_as_master_matches_the_handbook_thin_regular_bold_example() {
     let f = Arc::clone(&s.doc().unwrap().font);
     assert_eq!(f.masters.len(), 3);
     let regular = f.masters.iter().position(|m| m.id == id).unwrap();
-    assert_eq!(*f.masters[regular].location.as_written(), [400.0]);
+    assert_eq!(*f.masters[regular].location.in_order(&f.axes), [400.0]);
     // Halfway between Thin and Bold: outlines, width, metrics and kerning.
     assert!((right_edge(&f, "a", &id) - 250.0).abs() < 1e-9);
     assert!((f.glyph("a").unwrap().layers.iter().find(|l| l.id == id).unwrap().width - 300.0).abs() < 1e-9);
@@ -294,7 +294,7 @@ fn fonts_open_as_masters_through_add_other_font() {
     assert_eq!(f.family_name, "Sans");
     assert_eq!(f.masters.len(), 2);
     let m = f.masters.iter().position(|m| m.id == id).unwrap();
-    assert_eq!(*f.masters[m].location.as_written(), [900.0]);
+    assert_eq!(*f.masters[m].location.in_order(&f.axes), [900.0]);
     assert!((x_height(f, m) - 530.0).abs() < 1e-9);
     assert_eq!(f.glyph("A").unwrap().layers.iter().find(|l| l.id == id).unwrap().shapes.len(), 1);
     // A glyph the other font lacks gets an empty layer; one only it has is not added.

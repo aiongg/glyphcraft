@@ -191,7 +191,7 @@ fn assert_same(back: &Font, font: &Font) {
     }
     assert_eq!(back.instances.len(), font.instances.len());
     for (b, i) in back.instances.iter().zip(font.instances.iter()) {
-        assert_eq!(instance_fields(b, font.axes.len()).0, instance_fields(i, font.axes.len()).0, "instance `{}`", i.name);
+        assert_eq!(instance_fields(b, &font.axes, true).0, instance_fields(i, &font.axes, true).0, "instance `{}`", i.name);
         assert_eq!((params(&b.params), &b.properties), (params(&i.params), &i.properties), "instance `{}`", i.name);
     }
     assert_eq!(back.kerning, font.kerning);
@@ -225,7 +225,7 @@ fn two_masters() -> Font {
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     f.instances = Arc::new(instances());
     for i in Arc::make_mut(&mut f.instances) {
-        i.location = PerAxis::as_read(i.location.as_written()[..1].to_vec());
+        i.location = PerAxis::as_read(i.location.in_order(&f.axes)[..1].to_vec());
     }
     Arc::make_mut(&mut f.masters)[0].location = PerAxis::as_read(vec![400.0]);
     let mut bold = f.masters[0].clone();
