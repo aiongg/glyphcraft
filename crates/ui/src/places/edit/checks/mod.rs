@@ -661,7 +661,12 @@ impl Checks {
                 self.wait(&kind, name, cx);
                 self.each(cx, "audit.ignoreIssue", entries, |words| words.ignore.as_str());
             }
-            Act::Unignore(kind, letter) if blending::by_cause(&kind.check) => {
+            // A row of the whole font takes back all of its check.
+            Act::Unignore(kind, None) if !blending::by_cause(&kind.check) => {
+                cx.run("audit.unignoreIssue", entry(&kind.check, None));
+            }
+            // The row of a letter, or of a cause, takes back what is its own and leaves what other letters have.
+            Act::Unignore(kind, letter) => {
                 let name = letter.and_then(|i| kind.letters.get(i)).map(|letter| &*letter.name);
                 let ours = |glyph: &str| name.map_or_else(|| kind.letters.iter().any(|l| *l.name == *glyph), |name| name == glyph);
                 let listed = cx.query("audit.listIgnored", &json!({})).unwrap_or_default();
@@ -672,23 +677,12 @@ impl Checks {
                 // Without an entry of its own a letter is ignored with all that a check finds.
                 let own = all.iter().any(|(_, glyph)| !glyph.is_empty() && ours(glyph));
                 all.retain(|(_, glyph)| if own { !glyph.is_empty() && ours(glyph) } else { glyph.is_empty() });
-                let entries = all.iter().map(|(check, glyph)| entry(check, Some(glyph.as_str()).filter(|g| !g.is_empty()))).collect();
+                let one = |(check, glyph): &(String, String)| match glyph.as_str() {
+                    "" => json!({ "check": check, "fontWide": true }),
+                    glyph => entry(check, Some(glyph)),
+                };
+                let entries = all.iter().map(one).collect();
                 self.each(cx, "audit.unignoreIssue", entries, |words| words.unignore.as_str());
-            }
-            Act::Unignore(kind, letter) => {
-                let name = letter.and_then(|i| kind.letters.get(i)).map(|letter| Arc::clone(&letter.name));
-                // One that was ignored with all of its kind has no entry of its own.
-                let entries = cx.query("audit.listIgnored", &json!({})).unwrap_or_default();
-                let own = |name: &Arc<str>| {
-                    let list = entries.get("entries").and_then(Value::as_array).into_iter().flatten();
-                    let text = |entry: &Value, key: &str| entry.get(key).and_then(Value::as_str).map(str::to_string);
-                    list.into_iter().any(|e| text(e, "check").as_deref() == Some(kind.check.as_str()) && text(e, "glyph").as_deref() == Some(&**name))
-                };
-                let params = match name.filter(|name| own(name)) {
-                    Some(name) => json!({ "check": kind.check, "glyph": &*name }),
-                    None => json!({ "check": kind.check }),
-                };
-                cx.run("audit.unignoreIssue", params);
             }
             Act::Show(shows) => {
                 self.shows = shows;
