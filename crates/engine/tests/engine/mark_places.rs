@@ -389,6 +389,9 @@ fn a_mark_goes_under_one_that_is_there_only_on_another_side() {
     for (name, code) in [("udieresismacron", 0x1D6), ("sdotbelowdotaccent", 0x1E69)] {
         run(&mut s, "glyph.newGlyph", json!({"name": name, "unicodes": [code]}));
     }
+    for name in ["u", "s"] {
+        run(&mut s, "path.addRectangle", json!({"glyph": name, "x": 50, "y": 0, "width": 400, "height": 500}));
+    }
     s.edit("fixture", |f| {
         for name in ["u", "s"] {
             let mut glyph = f.glyph_mut(name).unwrap();
@@ -409,9 +412,6 @@ fn a_mark_goes_under_one_that_is_there_only_on_another_side() {
         Ok(())
     })
     .unwrap();
-    for name in ["u", "s"] {
-        run(&mut s, "path.addRectangle", json!({"glyph": name, "x": 50, "y": 0, "width": 400, "height": 500}));
-    }
     let id = s.font().unwrap().masters[0].id.clone();
     let out = run(&mut s, "glyph.addMark", json!({"mark": "dieresiscomb", "glyphs": ["udieresismacron"]}));
     assert!(out["skipped"][0]["reason"].as_str().unwrap().contains("`macroncomb` is on it already"), "{out}");
