@@ -57,30 +57,39 @@ pub(in crate::places) fn note(app: &mut GlyphCraftApp) {
 
 /// The message is over. `watches`: what [`watch`] said before it.
 pub(crate) fn go_along(app: &mut GlyphCraftApp, watches: bool) {
-    if !watches {
-        return;
+    if watches {
+        let _ = go(app);
     }
-    let (Some(before), now) = (app.watched.take(), Shown::of(app)) else { return };
-    if now == before || now.doc != before.doc || now.font_view {
-        return;
+}
+
+/// Edit goes to what the message brought to the old window. `false` when it did not: another font came to the front, Font View did,
+/// or no Edit was at the letter before.
+fn go(app: &mut GlyphCraftApp) -> bool {
+    let (Some(before), now) = (app.watched.take(), Shown::of(app)) else { return true };
+    if now == before {
+        return true;
+    }
+    if now.doc != before.doc || now.font_view {
+        return false;
     }
     let Some(mut places) = app.places.take() else {
         log::warn!("the old window went to {now:?} while the places were lent out");
-        return;
+        return false;
     };
     places.read(app);
-    places.follow_canvas(app, &before, &now);
+    let went = places.follow_canvas(app, &before, &now);
     app.places = Some(places);
+    went
 }
 
-/// Has Edit go along now with what the message that runs did so far, for the rest of it. `false` when it brought another font to
-/// the front: Edit goes to none of its letters before the message is over.
+/// Has Edit go along now with what the message that runs did so far, for the rest of it ([`go`]).
 pub(super) fn catch_up(app: &mut GlyphCraftApp) -> bool {
-    let Some(before) = &app.watched else { return true };
-    let same = before.doc == app.session.active().map(|doc| doc.id);
-    go_along(app, true);
+    if app.watched.is_none() {
+        return true;
+    }
+    let went = go(app);
     app.watched = Some(Shown::of(app));
-    same
+    went
 }
 
 impl Places {
@@ -91,6 +100,13 @@ impl Places {
         [active, !active].into_iter().find(draws)
     }
 
+    /// The side whose Edit goes to a letter that a command opens, and has the view in numbers: the one that has the keys, else the
+    /// one beside.
+    pub(super) fn side_that_edits(&self) -> Option<bool> {
+        let active = self.active_side();
+        if self.edits(active) { Some(active) } else { (self.other(active) == Some(super::EDIT)).then_some(!active) }
+    }
+
     /// Whether the canvas was pointed at what a side shows. Else it is behind, and what a command did there says nothing.
     fn was_pointed(&self, second: bool, shown: &Shown) -> bool {
         let view = self.view_of(second);
@@ -99,20 +115,22 @@ impl Places {
         shown.is(&self.glyph_of(second), weight.drawn.as_deref().or(shown.master.as_deref()))
     }
 
-    /// A command took the canvas from `before` to `now`: Edit goes to the letter and to the master that are others now. It may have
-    /// begun at the letter chosen in the place beside Edit ([`super::take_old_window`]) or in Font View.
-    fn follow_canvas(&mut self, app: &mut GlyphCraftApp, before: &Shown, now: &Shown) {
-        let Some(second) = self.side_that_draws() else { return };
+    /// A command took the canvas from `before` to `now`: Edit goes to the letter, whatever tool is on, and while one draws to the
+    /// master that are others now. It may have begun at the letter chosen in the place beside Edit ([`super::take_old_window`]) or
+    /// in Font View. `false` when Edit has no part in it.
+    fn follow_canvas(&mut self, app: &mut GlyphCraftApp, before: &Shown, now: &Shown) -> bool {
+        let Some(second) = self.side_that_edits() else { return false };
         if !before.font_view && ![second, self.active_side()].into_iter().any(|side| self.was_pointed(side, before)) {
-            return;
+            return false;
         }
-        let (Some(view), held) = (self.view_of(second), self.glyph_of(second)) else { return };
-        let Some(weight) = view.weight() else { return };
+        let (Some(view), held) = (self.view_of(second), self.glyph_of(second)) else { return false };
+        let Some(weight) = view.weight() else { return false };
+        let draws = self.side_that_draws() == Some(second);
         let font = Arc::clone(&view.doc.font);
         // The canvas goes to something else by itself when its letter or master is taken out.
         let left = before.font_view || (now.glyph != before.glyph && before.glyph.as_deref().is_some_and(|name| font.glyph(name).is_some()));
         let glyph = now.glyph.as_deref().filter(|name| left && **name != *held && font.glyph(name).is_some());
-        let left = now.master != before.master && before.master.as_deref().is_none_or(|id| font.master(id).is_ok());
+        let left = draws && now.master != before.master && before.master.as_deref().is_none_or(|id| font.master(id).is_ok());
         let master = now.master.as_deref().filter(|id| left && weight.drawn.is_some() && weight.drawn.as_deref() != Some(*id));
         let to = master.and_then(|id| Stand::at_master(&font, id));
         self.with(app, second, |_, cx| match (glyph, to) {
@@ -121,6 +139,7 @@ impl Places {
             (None, Some(to)) => cx.move_to(to),
             (None, None) => {}
         });
+        true
     }
 }
 

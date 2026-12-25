@@ -3014,28 +3014,92 @@ fn view_commands_and_the_hand_go_on_from_each_other() {
     }
 }
 
-/// A view asked for together with a letter is that letter's, wherever it comes from: it gets its own view first.
-#[test]
-fn a_view_asked_for_waits_for_the_letter_opened_before_it() {
-    for (text, name) in [("no", "o"), ("n", "h")] {
-        let mut t = edit_of(with_text(text, 200.0));
-        for (id, params) in [
-            ("view.editSelectedGlyphs", json!({"glyphs": [name]})),
-            ("view.zoomToRect", json!({"rect": [0, 400, 100, 100]})),
-            ("view.scrollTo", json!({"dx": 12})),
-        ] {
-            t.app.sent.push(crate::app::Msg::Shell(craft::ui::runtime::commands::CommandRef::with_params(id, params)));
-        }
-        t.frames(10);
-        assert_eq!(held(&t), name);
-        let (at, middle) = (on_screen(&t, 50.0, 450.0), t.app.view.canvas.rect.center());
-        assert!((at - middle - vec2(12.0, 0.0)).length() < 1.5, "{name}: {at:?}, not beside {middle:?}");
+/// Posts commands that run in one go, before the next pass.
+fn post(t: &mut TestApp, commands: &[(&str, Value)]) {
+    for (id, params) in commands {
+        let command = craft::ui::runtime::commands::CommandRef::with_params(*id, params.clone());
+        t.app.sent.push(crate::app::GlyphCraftApp::route(command));
     }
 }
 
-/// A result of Font Audit opens its glyph with the fault in the middle, also after one went to another glyph by hand.
+/// Whether a point of the held letter stands in the middle of the paper, `aside` it.
+fn in_the_middle(t: &TestApp, (x, y): (f64, f64), aside: egui::Vec2) -> bool {
+    (on_screen(t, x, y) - t.app.view.canvas.rect.center() - aside).length() < 1.5
+}
+
+/// A view asked for after a letter is that letter's, wherever it comes from and whatever tool is on, in one go or one by one: the
+/// letter gets its own view first.
 #[test]
-fn a_fault_of_font_audit_is_brought_to_the_middle() {
+fn a_view_asked_for_waits_for_the_letter_opened_before_it() {
+    for (tool, text, name) in [("v", "no", "o"), ("v", "n", "h"), ("z", "no", "o"), ("z", "n", "h")] {
+        for at_once in [true, false] {
+            let mut t = edit_of(with_text(text, 200.0));
+            key(&mut t, tool, json!({}));
+            let commands = [
+                ("view.editSelectedGlyphs", json!({"glyphs": [name]})),
+                ("view.zoomToRect", json!({"rect": [0, 400, 100, 100]})),
+                ("view.scrollTo", json!({"dx": 12})),
+            ];
+            if at_once {
+                post(&mut t, &commands);
+            } else {
+                commands.into_iter().for_each(|(id, params)| command(&mut t, id, params));
+            }
+            t.frames(10);
+            assert_eq!(held(&t), name, "{tool}, at once: {at_once}");
+            assert!(in_the_middle(&t, (50.0, 450.0), vec2(12.0, 0.0)), "{tool}, {name}, at once: {at_once}");
+        }
+    }
+}
+
+/// What a command does between a view that waits and the pass leaves the view, but for one that goes to another letter.
+#[test]
+fn a_view_that_waits_is_dropped_by_another_letter_alone() {
+    let rect = json!({"rect": [0, 400, 100, 100]});
+    for (id, params) in [
+        ("view.selectMaster", json!({"master": "m02"})),
+        ("tool.draw", json!({})),
+        ("tool.text", json!({})),
+        ("spacing.setWidth", json!({"glyphs": ["n"], "value": 900})),
+        ("path.addRectangle", json!({"glyph": "h", "x": 0, "y": 600, "width": 50, "height": 50})),
+        ("view.scrollTo", json!({"dx": 0})),
+    ] {
+        for text in ["nh", "n"] {
+            let mut t = edit_of(with_text(text, 200.0));
+            post(&mut t, &[("view.editSelectedGlyphs", json!({"glyphs": ["h"]})), ("view.zoomToRect", rect.clone()), (id, params.clone())]);
+            t.frames(10);
+            assert_eq!(held(&t), "h", "{id}");
+            assert!(in_the_middle(&t, (50.0, 450.0), vec2(0.0, 0.0)), "{id} in {text}: {:?}", on_screen(&t, 50.0, 450.0));
+        }
+    }
+    for (id, params) in [
+        ("view.editSelectedGlyphs", json!({"glyphs": ["o"]})),
+        ("places.go", json!({"place": "edit", "glyph": "o"})),
+        ("places.go", json!({"place": "edit", "glyph": "h"})),
+    ] {
+        let mut t = edit_of(with_text("nho", 200.0));
+        post(&mut t, &[("view.editSelectedGlyphs", json!({"glyphs": ["h"]})), ("view.zoomToRect", rect.clone()), (id, params)]);
+        t.frames(10);
+        let (_, left, right) = stands(&t);
+        assert!(left > 0.0 && right < 1.0, "{id}: the letter has its own view, {left} to {right}");
+    }
+}
+
+/// More view commands than can wait are refused, and the message says so.
+#[test]
+fn a_view_command_that_finds_no_room_to_wait_says_so() {
+    let mut t = edit_of(with_text("n", 200.0));
+    let mut commands = vec![("view.editSelectedGlyphs", json!({"glyphs": ["h"]}))];
+    commands.extend((0..=super::MAX_TURNS).map(|_| ("view.scrollTo", json!({"dx": 1}))));
+    post(&mut t, &commands);
+    t.app.drain();
+    assert!(t.app.status.contains("wait already"), "{}", t.app.status);
+    t.frames(10);
+    assert_eq!(held(&t), "h");
+}
+
+/// A font whose h has an open path in both masters, and what Font Audit found in it, open in Edit at n.
+fn audited() -> TestApp {
     let mut s = with_text("n", 200.0);
     for master in masters(&s) {
         let nodes = json!([{"x": 400, "y": 600}, {"x": 500, "y": 600}]);
@@ -3043,19 +3107,59 @@ fn a_fault_of_font_audit_is_brought_to_the_middle() {
     }
     let mut t = edit_of(s);
     command(&mut t, "audit.panel.run", json!({"profile": "outlines"}));
+    t
+}
+
+/// The id of a fault of h, and the middle of it.
+fn fault(t: &TestApp) -> (String, (f64, f64)) {
     let run = t.app.view.font_audit.run.clone().unwrap();
     let fault = run.items.iter().find(|i| i.check == "check.outlines.openPath" && i.glyph.as_deref() == Some("h")).unwrap();
     let [x0, y0, x1, y1] = fault.bounds().unwrap();
-    for _ in 0..2 {
-        command(&mut t, "audit.revealIssue", json!({"result": fault.id}));
-        t.frames(10);
-        assert_eq!(held(&t), "h");
-        let (at, middle) = (on_screen(&t, (x0 + x1) / 2.0, (y0 + y1) / 2.0), t.app.view.canvas.rect.center());
-        assert!((at - middle).length() < 1.5, "{at:?}, not {middle:?}");
-        go(&mut t, json!({"place": "edit", "glyph": "n"}));
-        t.frames(6);
-        assert_eq!(held(&t), "n");
+    (fault.id.clone(), ((x0 + x1) / 2.0, (y0 + y1) / 2.0))
+}
+
+/// A result of Font Audit opens its glyph with the fault in the middle: with every tool, from every place, also when another
+/// font is in front, and again after one went to another glyph by hand.
+#[test]
+fn a_fault_of_font_audit_is_brought_to_the_middle() {
+    for from in ["v", "z", "s", "k", "glyphs", "weights", "proof", "font"] {
+        let mut t = audited();
+        let (id, middle) = fault(&t);
+        for turn in 0..2 {
+            match from {
+                "font" => {
+                    let other = glyphcraft_model::Font::clone(with_text("o", 100.0).font().unwrap());
+                    t.app.session.add_document(other, None).unwrap();
+                    t.frames(6);
+                }
+                "glyphs" | "weights" | "proof" => go(&mut t, json!({"place": from})),
+                tool => {
+                    go(&mut t, json!({"place": "edit", "glyph": "n"}));
+                    key(&mut t, tool, json!({}));
+                }
+            }
+            command(&mut t, "audit.revealIssue", json!({"result": id}));
+            t.frames(10);
+            assert_eq!((held(&t).as_str(), t.app.places.as_ref().unwrap().first.place), ("h", "edit"), "{from}, {turn}");
+            assert!(in_the_middle(&t, middle, vec2(0.0, 0.0)), "{from}, {turn}: {:?}", on_screen(&t, middle.0, middle.1));
+            assert_eq!(t.app.view.font_audit.current.as_ref(), Some(&id), "{from}, {turn}");
+        }
     }
+}
+
+/// Next goes from one result to the next also where Edit does not show.
+#[test]
+fn the_next_fault_counts_on_from_every_place() {
+    let mut t = audited();
+    let mut seen = Vec::new();
+    for _ in 0..2 {
+        go(&mut t, json!({"place": "glyphs"}));
+        command(&mut t, "audit.nextIssue", json!({}));
+        t.frames(6);
+        seen.push(t.app.view.font_audit.current.clone().unwrap());
+        assert_eq!(t.app.view.font_audit.selected, seen[seen.len() - 1..]);
+    }
+    assert_ne!(seen[0], seen[1]);
 }
 
 /// Numbers that make no sense, no glyph and another place are refused and change nothing; numbers past every range stop at its end.
@@ -3107,7 +3211,7 @@ fn a_view_that_cannot_be_is_refused() {
         for (id, params) in
             [("view.setZoom", json!({"size": 500})), ("view.zoomToRect", json!({"rect": [0, 0, 100, 100]})), ("view.scrollTo", json!({"dx": 5}))]
         {
-            assert!(refused(&mut t, id, params).contains("no glyph is open"), "{place}: {id}");
+            assert!(refused(&mut t, id, params).contains("Edit does not show"), "{place}: {id}");
         }
         command(&mut t, "view.zoomIn", json!({}));
     }

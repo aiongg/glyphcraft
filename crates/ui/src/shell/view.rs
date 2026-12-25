@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use super::commands::{Module, UiCommand};
 use crate::app::GlyphCraftApp;
-use crate::places::shared::pan::{Aim, Move};
+use crate::places::shared::pan::{Aim, Move, Off};
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
 
@@ -138,9 +138,9 @@ pub(crate) fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), S
     }
     let what = asked(&args)?;
     match crate::places::frame::view(app, what) {
-        // Zoom In and the others of the menu do nothing in a place without a view to zoom.
-        Some(took) if took || !matches!(what, Move::To(_)) => return Ok(()),
-        Some(_) => return Err(args.err("no glyph is open on the canvas of Edit")),
+        // Zoom In and the others of the menu do nothing in a place without a view to zoom, or without a letter.
+        Some(Err(Off::NoView | Off::NoLetter)) if !matches!(what, Move::To(_)) => return Ok(()),
+        Some(done) => return done.map_err(|why| args.err(why)),
         None => {}
     }
     let glyph = app.models.canvas.glyph.as_ref().ok_or_else(|| args.err("no glyph is open in the canvas"))?;
@@ -203,7 +203,8 @@ pub(crate) fn turn(view: &mut CanvasView, aim: Aim, top: f64, margin: f64) {
         }
         Aim::Rect(rect) => fit(view, rect, top, margin),
         Aim::Scroll { x, y, by: [dx, dy] } => {
-            let z = clamped(view.zoom);
+            // Edit zooms out further than a zoom value can be set.
+            let z = if view.zoom.is_finite() && view.zoom > 0.0 { view.zoom } else { 1.0 };
             let cx = x.unwrap_or(view.center.x) - dx / z;
             let cy = y.map_or(view.center.y, |y| top - y) - dy / z;
             view.center = Point::new(scroll_limit(cx), scroll_limit(cy));
@@ -228,4 +229,22 @@ pub(crate) fn fit(view: &mut CanvasView, [x, y, w, h]: [f64; 4], top: f64, margi
         view.zoom = clamped((rw * room / w).min(rh * room / h));
     }
     view.center = Point::new(scroll_limit(x + w / 2.0), scroll_limit(top - (y + h / 2.0)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Also of a view that is zoomed out further than a zoom value can be set.
+    #[test]
+    fn a_distance_is_in_points_at_every_zoom() {
+        for zoom in [0.002, 0.05, 1.0, 64.0] {
+            let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+            let mut view = CanvasView::new(rect, Point::new(300.0, 400.0), zoom);
+            let before = view.to_screen(Point::new(100.0, 200.0));
+            turn(&mut view, Aim::Scroll { x: None, y: None, by: [30.0, -20.0] }, 800.0, 0.08);
+            let by = view.to_screen(Point::new(100.0, 200.0)) - before;
+            assert!((by - egui::vec2(30.0, -20.0)).length() < 0.1 && view.zoom == zoom, "{zoom}: {by:?}");
+        }
+    }
 }

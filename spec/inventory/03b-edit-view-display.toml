@@ -503,7 +503,7 @@ milestone = "M3"
 summary = "Sets the zoom numerically, as typing into the field between the zoom buttons at the bottom right of the window does. `size` is the number of display points that 1000 font units occupy, so 300 draws a 500-unit stem 150 points long."
 ref = "Edit View › Glyph Display › Zooming"
 status = "handbook"
-notes = "Built in M3.2: `center` is in the edited glyph's font units; without it the window's centre stays where it is. In the window with places the canvas of Edit has the view, whose zoom goes from 5 to 6400 % of a line's size (`crates/ui/src/places/edit/eye.rs`); without `center` it zooms around the held letter, as Zoom to Actual Size does there. It is refused while Edit does not show."
+notes = "Built in M3.2: `center` is in the edited glyph's font units; without it the window's centre stays where it is. In the window with places the canvas of Edit has the view, whose zoom goes from 5 to 6400 % of a line's size (`crates/ui/src/places/edit/eye.rs`); without `center` it zooms around the held letter, as Zoom to Actual Size does there. It is refused while Edit does not show, and while the large view of the kerning groups covers it, as are Zoom to Rectangle and Scroll Canvas."
 
 [[command]]
 id = "view.zoomToRect"

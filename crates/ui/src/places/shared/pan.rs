@@ -46,7 +46,39 @@ pub enum Aim {
     Scroll { x: Option<f64>, y: Option<f64>, by: [f64; 2] },
 }
 
+/// Why a place did not carry out a view command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Off {
+    /// It has no view for this command.
+    NoView,
+    /// The command is about a letter or a line, and none is there.
+    NoLetter,
+    /// The command is about another letter than the one that is open.
+    OtherLetter,
+    /// Something lies over the whole canvas.
+    Covered,
+    /// So many commands wait already for a letter that is on its way.
+    Full(usize),
+}
+
+impl std::fmt::Display for Off {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Off::NoView => f.write_str("Edit does not show"),
+            Off::NoLetter => f.write_str("no glyph is open on the canvas of Edit"),
+            Off::OtherLetter => f.write_str("Edit did not open the glyph this is about"),
+            Off::Covered => f.write_str("the large view of the kerning groups covers the canvas of Edit"),
+            Off::Full(many) => write!(f, "{many} view commands wait already for the glyph that is being opened"),
+        }
+    }
+}
+
 impl Aim {
+    /// Whether it names a place in the letter.
+    pub fn names_place(self) -> bool {
+        !matches!(self, Aim::Zoom { center: None, .. } | Aim::Scroll { x: None, y: None, .. })
+    }
+
     /// Whether nothing of the view before is left in it.
     pub fn is_whole(self) -> bool {
         matches!(self, Aim::Zoom { center: Some(_), .. } | Aim::Rect(_))
@@ -54,6 +86,11 @@ impl Aim {
 }
 
 impl Move {
+    /// Whether it names a place in the letter that is open.
+    pub fn names_place(self) -> bool {
+        matches!(self, Move::To(aim) if aim.names_place())
+    }
+
     /// The factor of one step in or out; `None` for the others.
     pub fn factor(self) -> Option<f32> {
         let step = crate::shell::view::ZOOM_STEP as f32;

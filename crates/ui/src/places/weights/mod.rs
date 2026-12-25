@@ -74,7 +74,7 @@ use super::properties::{Of, Properties};
 use super::shared::doc::Doc;
 use super::shared::letters::Letters;
 use super::shared::line::Side;
-use super::shared::pan::{self, Move, Pan, Sizes};
+use super::shared::pan::{self, Move, Off, Pan, Sizes};
 use super::shared::weights::{APART, Weight};
 use super::shared::words::{Words, typed};
 use super::tokens::{gap, size};
@@ -679,12 +679,12 @@ impl Place for Weights {
         }
     }
 
-    fn view(&mut self, what: Move, _: &mut PlaceCx<'_>) -> bool {
-        let letters = self.mode != Mode::Masters && !matches!(what, Move::To(_));
-        if letters {
-            self.pan.ask(what);
+    fn view(&mut self, what: Move, _: &mut PlaceCx<'_>) -> Result<(), Off> {
+        if self.mode == Mode::Masters || matches!(what, Move::To(_)) {
+            return Err(Off::NoView);
         }
-        letters
+        self.pan.ask(what);
+        Ok(())
     }
 
     /// Places that are only proposed go first; the font is as it was before them.
