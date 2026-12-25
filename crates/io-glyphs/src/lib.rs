@@ -138,7 +138,11 @@ pub fn info_losses(font: &Font) -> Vec<String> {
     // Contextual kerning is version 4's; feature labels are not in version 2.
     let version = font.source.glyphs_version.unwrap_or(3);
     if version < 4 && !font.kerning.context.is_empty() {
-        out.push(format!("contextual kerning ({} contexts)", font.kerning.context.len()));
+        out.push(format!(
+            "contextual kerning ({} {contexts})",
+            font.kerning.context.len(),
+            contexts = glyphcraft_model::noun(font.kerning.context.len(), "context", "contexts")
+        ));
     }
     if version == 2 {
         out.extend(v2::property_losses(font));
@@ -146,7 +150,7 @@ pub fn info_losses(font: &Font) -> Vec<String> {
         out.extend(v2::instance_property_losses(font));
         let labelled = font.features.features.iter().filter(|f| !f.labels.is_empty()).count();
         if labelled > 0 {
-            out.push(format!("feature labels ({labelled} features)"));
+            out.push(format!("feature labels ({labelled} {features})", features = glyphcraft_model::noun(labelled, "feature", "features")));
         }
     }
     if version >= 4 {

@@ -97,7 +97,10 @@ fn read_table(bytes: &[u8], warnings: &mut Vec<String>) -> Vec<Value> {
     let too_long = format!("holds more than {MAX_DATA} bytes");
     for (n, what) in [(outside, "points outside the table"), (long, too_long.as_str()), (unreadable, "has a tag or text that cannot be read")] {
         if n > 0 {
-            warnings.push(format!("{n} records of the `meta` table were left out: each {what}"));
+            warnings.push(format!(
+                "{n} {records} left out: each {what}",
+                records = glyphcraft_model::noun(n, "record of the `meta` table was", "records of the `meta` table were")
+            ));
         }
     }
     entries
@@ -178,7 +181,7 @@ pub(crate) mod tests {
             })
             .collect();
         assert_eq!(read, [("dlng", "Latn"), ("bild", "0102ff")]);
-        assert!(warnings.iter().any(|w| w.contains("1 records") && w.contains("outside the table")), "{warnings:?}");
+        assert!(warnings.iter().any(|w| w.contains("1 record of") && w.contains("outside the table")), "{warnings:?}");
     }
 
     #[test]

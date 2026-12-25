@@ -339,10 +339,18 @@ pub fn read_type1_with(bytes: &[u8], warnings: &mut Vec<String>, max_ops: usize,
         });
     }
     if !failed.is_empty() {
-        warnings.push(format!("{} glyphs could not be read in full: {}", failed.len(), list(&failed)));
+        warnings.push(format!(
+            "{} {glyphs} could not be read in full: {}",
+            failed.len(),
+            list(&failed),
+            glyphs = glyphcraft_model::noun(failed.len(), "glyph", "glyphs")
+        ));
     }
     if uncountered > 0 {
-        warnings.push(format!("the counter hints of {uncountered} glyphs were not kept"));
+        warnings.push(format!(
+            "the counter hints of {uncountered} {glyphs} were not kept",
+            glyphs = glyphcraft_model::noun(uncountered, "glyph", "glyphs")
+        ));
     }
     Ok(font)
 }
@@ -2003,7 +2011,14 @@ pub fn to_font(ps: &PsFont, mut warnings: Vec<String>) -> Result<Decompiled, Dec
         glyphs.push(glyph);
     }
     if seac_missing > 0 {
-        warnings.push(format!("{seac_missing} accented glyphs name a base or accent the font lacks; they were left empty"));
+        warnings.push(format!(
+            "{seac_missing} accented {glyphs} left empty",
+            glyphs = glyphcraft_model::noun(
+                seac_missing,
+                "glyph names a base or accent the font lacks; it was",
+                "glyphs name a base or accent the font lacks; they were"
+            )
+        ));
     }
 
     let top = &ps.top;

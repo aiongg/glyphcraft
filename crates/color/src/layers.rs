@@ -176,7 +176,7 @@ mod tests {
 
         let layers = color_layers(&g, "m1");
         let ids: Vec<&str> = layers.iter().map(|(l, _)| l.id.as_str()).collect();
-        assert_eq!(ids, ["c1", "c3", "c4"], "file order, this master's colour layers only");
+        assert_eq!(ids, ["c1", "c3", "c4"], "file order, this master's color layers only");
         let labels: Vec<String> = layers.iter().map(|(_, k)| label(k)).collect();
         assert_eq!(labels, ["Color 2", "Color *", "iColor 64"]);
         assert_eq!(label(&ColorLayerKind::FullColor), "Color");

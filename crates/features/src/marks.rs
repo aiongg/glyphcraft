@@ -580,14 +580,24 @@ fn read_anchors(req: &MarkRequest, budget: &mut Budget, warnings: &mut Vec<Strin
     let LeftOut { refused, refused_count, unplaced, unplaced_count } = left_out;
     if refused_count > 0 {
         warnings.push(format!(
-            "{refused_count} anchors were left out of mark attachment, their names are not valid: {}",
-            listed(&refused, refused_count)
+            "{refused_count} {anchors} not valid: {}",
+            listed(&refused, refused_count),
+            anchors = glyphcraft_model::noun(
+                refused_count,
+                "anchor was left out of mark attachment, its name is",
+                "anchors were left out of mark attachment, their names are"
+            )
         ));
     }
     if unplaced_count > 0 {
         warnings.push(format!(
-            "{unplaced_count} anchors were left out of mark attachment, their positions do not fit the font: {}",
-            listed(&unplaced, unplaced_count)
+            "{unplaced_count} {anchors} fit the font: {}",
+            listed(&unplaced, unplaced_count),
+            anchors = glyphcraft_model::noun(
+                unplaced_count,
+                "anchor was left out of mark attachment, its position does not",
+                "anchors were left out of mark attachment, their positions do not"
+            )
         ));
     }
     Ok(out)
@@ -1228,8 +1238,9 @@ fn warn_two_attachments(writer: &MarkWriter, names: &[MarkGlyph], budget: &mut B
     }
     if count > 0 {
         warnings.push(format!(
-            "{count} glyphs offer a mark two anchors to attach by, so the later lookup decides where it goes: {}",
-            listed(&named, count)
+            "{count} {glyphs} a mark two anchors to attach by, so the later lookup decides where it goes: {}",
+            listed(&named, count),
+            glyphs = glyphcraft_model::noun(count, "glyph offers", "glyphs offer")
         ));
     }
     Ok(())

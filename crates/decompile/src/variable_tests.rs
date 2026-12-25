@@ -398,7 +398,7 @@ fn avar_version_2_mappings_at_the_edges_of_the_axes() {
     );
     let d = open_variable(&bytes, None).unwrap();
     assert_eq!(cross_axis(&d.font), [("wdth 125", "wdth 125"), ("wdth 75", "opsz 15")].map(|(i, o)| (i.to_string(), o.to_string())));
-    assert!(d.warnings.iter().any(|w| w.starts_with("1 cross-axis mapping values beyond")), "{:?}", d.warnings);
+    assert!(d.warnings.iter().any(|w| w.starts_with("1 cross-axis mapping value beyond")), "{:?}", d.warnings);
 
     // A location where the deltas cancel out bounds the mapping before it: it stays, mapped to itself.
     let axes: &[(&[u8; 4], f64, f64, f64)] = &[(b"wght", 100.0, 400.0, 900.0), (b"wdth", 75.0, 100.0, 125.0)];

@@ -563,7 +563,7 @@ fn draw(font: &FontRef, gid: u16, kind: ColorKind, options: &ColorOptions, sourc
         return draw_colr(font, gid, options);
     }
     let ppem = options.scale * units_per_em(font);
-    let Some(strike) = strike_of(font, gid, kind, ppem) else { return Err(Refusal::new("the glyph has no colour image", 0)) };
+    let Some(strike) = strike_of(font, gid, kind, ppem) else { return Err(Refusal::new("the glyph has no color image", 0)) };
     let (source, read) = sources.get((gid, kind, strike), tick, || prepare(font, gid, kind, ppem));
     let source = source.map_err(|e| Refusal::new(e.to_string(), read))?;
     let drawn = match kind {
@@ -660,7 +660,7 @@ fn sprite(rect: Rect, scale: f64) -> Result<Sprite, Refusal> {
 /// [`sprite`] with the drawing moved `shift` pixels right and down, under one pixel each.
 fn sprite_at(rect: Rect, scale: f64, shift: (f64, f64)) -> Result<Sprite, Refusal> {
     if !has_area(rect) {
-        return Err(Refusal::new("the colour glyph draws nothing", 0));
+        return Err(Refusal::new("the color glyph draws nothing", 0));
     }
     let (dx, dy) = shift;
     let left = (rect.x0 * scale + dx).floor() - 1.0;
@@ -672,7 +672,7 @@ fn sprite_at(rect: Rect, scale: f64, shift: (f64, f64)) -> Result<Sprite, Refusa
     let range = f64::from(i32::MAX / 2);
     if !(w.is_finite() && h.is_finite() && left.abs() < range && top.abs() < range) || w > side || h > side || w * h > MAX_GLYPH_PIXELS as f64 {
         return Err(Refusal::new(
-            format!("the colour glyph would be {w} × {h} pixels; at most {MAX_GLYPH_SIDE} on a side and {MAX_GLYPH_PIXELS} in all"),
+            format!("the color glyph would be {w} × {h} pixels; at most {MAX_GLYPH_SIDE} on a side and {MAX_GLYPH_PIXELS} in all"),
             0,
         ));
     }
@@ -1177,7 +1177,7 @@ impl<'a, 'f> Raster<'a, 'f> {
     fn spend(&mut self, n: u64) -> bool {
         self.work = self.work.saturating_add(n);
         if self.work > self.budget {
-            self.refuse(format!("the colour glyph takes more than {} pixel operations to draw", self.budget));
+            self.refuse(format!("the color glyph takes more than {} pixel operations to draw", self.budget));
             return false;
         }
         true
@@ -1230,7 +1230,7 @@ impl<'a, 'f> Raster<'a, 'f> {
     /// Pushes the clip covering the union of `paths`, within the current clip.
     fn push_clip_union(&mut self, paths: &[&BezPath]) {
         if self.clips.len() >= MAX_CLIP_DEPTH {
-            self.refuse(format!("the colour glyph nests clips more than {MAX_CLIP_DEPTH} deep"));
+            self.refuse(format!("the color glyph nests clips more than {MAX_CLIP_DEPTH} deep"));
         }
         let paths: Vec<&BezPath> = paths.iter().copied().filter(|p| !p.elements().is_empty()).collect();
         if self.refused.is_some() || paths.is_empty() {
@@ -1463,7 +1463,7 @@ impl<'a, 'f> Raster<'a, 'f> {
     /// refused, nests layers too deep or runs out of work.
     fn open_layer(&mut self) -> bool {
         if self.layers.len() > MAX_LAYER_DEPTH {
-            self.refuse(format!("the colour glyph nests layers more than {MAX_LAYER_DEPTH} deep"));
+            self.refuse(format!("the color glyph nests layers more than {MAX_LAYER_DEPTH} deep"));
         }
         let area = self.area();
         if self.refused.is_some() || !self.spend(area) {
@@ -1677,7 +1677,7 @@ impl ColorPainter for Raster<'_, '_> {
 
     fn push_layer(&mut self, _composite_mode: CompositeMode) {
         if self.layers.len() > MAX_LAYER_DEPTH {
-            self.refuse(format!("the colour glyph nests layers more than {MAX_LAYER_DEPTH} deep"));
+            self.refuse(format!("the color glyph nests layers more than {MAX_LAYER_DEPTH} deep"));
         }
         let area = self.area();
         if self.refused.is_some() || !self.spend(area) {
@@ -1799,7 +1799,7 @@ fn draw_colr(font: &FontRef, gid: u16, options: &ColorOptions) -> Result<Done, R
     glyph.paint(LocationRef::default(), &mut bounds).map_err(|e| Refusal::new(format!("the COLR glyph cannot be drawn: {e}"), 0))?;
     let Bounds { total, unbounded, work: measured, .. } = bounds;
     if measured > MIN_GLYPH_WORK {
-        return Err(Refusal::new(format!("the outlines of the colour glyph take more than {MIN_GLYPH_WORK} pixel operations to measure"), measured));
+        return Err(Refusal::new(format!("the outlines of the color glyph take more than {MIN_GLYPH_WORK} pixel operations to measure"), measured));
     }
     let rect = match (total, unbounded) {
         (Some(t), true) => t.union(em_box(font, gid)),
@@ -2861,7 +2861,7 @@ mod tests {
         let options = ColorOptions { scale, palette: 0, text_color: [0, 0, 0, 255] };
         match r.glyph(1, &options, &mut FrameBudget::frame()) {
             Painted::Color(raster) => raster,
-            other => panic!("glyph 1 is not drawn in colour: {other:?}"),
+            other => panic!("glyph 1 is not drawn in color: {other:?}"),
         }
     }
 

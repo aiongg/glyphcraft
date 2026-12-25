@@ -481,7 +481,7 @@ fn fea_cid_and_ranges_name_the_glyphs_of_a_cid_keyed_font() {
     same("feature ss01 { sub \\1 by \\101; } ss01;", "feature ss01 { sub a by e; } ss01;");
     same("feature ss01 { sub [\\1-\\3] by \\101; } ss01;", "feature ss01 { sub [a b c] by e; } ss01;");
     let gap = same("@x = [\\2 - \\5]; feature ss01 { sub @x by \\1; } ss01;", "feature ss01 { sub [b c d] by a; } ss01;");
-    assert!(warns(&gap, "leaves out 1 CID(s)"), "{:#?}", gap.warnings);
+    assert!(warns(&gap, "leaves out CIDs the font does not have (1)"), "{:#?}", gap.warnings);
     // A value after a CID is no range.
     for code in ["pos \\1 \\2 -20;", "pos \\1 \\2-20;", "pos \\1 -20;", "enum pos [\\1-\\2] \\3 -20;"] {
         let named = code.replace("\\1", "a").replace("\\2", "b").replace("\\3", "c").replace("b-20", "b -20").replace("[a-b]", "[a b]");

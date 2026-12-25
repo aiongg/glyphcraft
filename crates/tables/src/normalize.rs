@@ -204,9 +204,9 @@ pub(crate) struct Out {
 
 impl Out {
     pub(crate) fn put(&mut self, args: fmt::Arguments<'_>) -> Result<()> {
-        fmt::Write::write_fmt(&mut self.text, args).map_err(|_| TablesError::invalid("the normalised text could not be written"))?;
+        fmt::Write::write_fmt(&mut self.text, args).map_err(|_| TablesError::invalid("the normalized text could not be written"))?;
         if self.text.len() > MAX_OUTPUT {
-            return Err(TablesError::TooLarge { what: "the normalised text", limit: MAX_OUTPUT });
+            return Err(TablesError::TooLarge { what: "the normalized text", limit: MAX_OUTPUT });
         }
         Ok(())
     }

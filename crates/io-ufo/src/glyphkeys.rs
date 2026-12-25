@@ -882,12 +882,12 @@ pub(crate) fn read_warnings(font: &Font) -> Vec<String> {
     let glyphs = font.glyphs.iter().filter(|g| has_untyped_mapping(g)).count();
     if glyphs > 0 {
         out.push(format!(
-            "the colour layer mappings of some glyphs stay user data, so those glyphs have no colour palette layers: a mapping names a UFO layer that the glyph is not in, names one twice, names one other than `color.<index>`, or has an order that the glyph's stated layer order contradicts ({glyphs})"
+            "the color layer mappings of some glyphs stay user data, so those glyphs have no color palette layers: a mapping names a UFO layer that the glyph is not in, names one twice, names one other than `color.<index>`, or has an order that the glyph's stated layer order contradicts ({glyphs})"
         ));
     }
     if font.masters.iter().any(|m| m.user_data.get(COLOR_LAYER_MAPPING).is_some_and(maps_layers)) {
         out.push(
-            "the colour layer mapping in lib.plist, which some compilers use for every glyph without one of its own, stays user data: it gives no glyph colour palette layers"
+            "the color layer mapping in lib.plist, which some compilers use for every glyph without one of its own, stays user data: it gives no glyph color palette layers"
                 .to_string(),
         );
     }
@@ -1653,14 +1653,14 @@ mod tests {
         let mut files = mapped_ufo([1, 0], true);
         files.insert("glyphs/A_.glif".into(), mapped_ufo([0, 1], true)["glyphs/A_.glif"].clone());
         let (font, warnings) = ufo::read_reporting(&files).unwrap();
-        assert!(warnings.iter().any(|w| w.starts_with("the colour layer mappings of some glyphs") && w.ends_with("(1)")), "{warnings:?}");
+        assert!(warnings.iter().any(|w| w.starts_with("the color layer mappings of some glyphs") && w.ends_with("(1)")), "{warnings:?}");
         assert!(font.glyph("A").unwrap().layers.iter().all(|l| l.info.attrs.color_palette.is_none()));
         // The mapping for every glyph in `lib.plist`.
         let mut font = Font::new("Mapped");
         Arc::make_mut(&mut font.masters)[0].user_data.0.insert(COLOR_LAYER_MAPPING, array(vec![array(vec![string("color.1"), int(1)])]));
         let files = ufo::write(&font).unwrap();
         let (font, warnings) = ufo::read_reporting(&files).unwrap();
-        assert!(warnings.iter().any(|w| w.starts_with("the colour layer mapping in lib.plist")), "{warnings:?}");
+        assert!(warnings.iter().any(|w| w.starts_with("the color layer mapping in lib.plist")), "{warnings:?}");
         assert_eq!(ufo::write(&font).unwrap(), files);
     }
 

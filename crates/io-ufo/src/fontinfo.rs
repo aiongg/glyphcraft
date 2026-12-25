@@ -1070,7 +1070,7 @@ pub(crate) fn write(info: &Info, upm: f64, mine: Option<&Dict>) -> Written {
     }
     if !records.is_empty() {
         let items = records.iter().map(record_value).collect();
-        set(&mut out, &mut lost, RECORDS, Value::Array(Array { items, ..Default::default() }), "localised names");
+        set(&mut out, &mut lost, RECORDS, Value::Array(Array { items, ..Default::default() }), "localized names");
     }
     // Guides added beside a list the reader could not take follow it.
     let mut raw_guides: Vec<Value> = Vec::new();

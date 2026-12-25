@@ -190,7 +190,7 @@ fn add_for_each_master(s: &mut Session, v: &Value) -> Result<Value> {
         }
     };
     if font.instances.len().saturating_add(indices.len()) > MAX_INSTANCES {
-        return Err(p.bad(format!("a font holds at most {MAX_INSTANCES} export entries")));
+        return Err(p.bad(format!("a font holds at most {MAX_INSTANCES} instances and variable font settings")));
     }
     let axis_count = font.axes.len();
     let mut made = Vec::with_capacity(indices.len());
@@ -334,7 +334,7 @@ fn add_variable_font_setting(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let font = s.font()?;
     if font.instances.len() >= MAX_INSTANCES {
-        return Err(p.bad(format!("a font holds at most {MAX_INSTANCES} export entries")));
+        return Err(p.bad(format!("a font holds at most {MAX_INSTANCES} instances and variable font settings")));
     }
     let mut warnings = Vec::new();
     if font.instances.iter().any(|inst| is_variable_setting(inst) && target::instance_name(inst) == name) {

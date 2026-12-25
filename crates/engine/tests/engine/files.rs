@@ -1338,7 +1338,7 @@ fn contextual_kerning_is_reported_going_from_version_4_to_3() {
             .filter_map(|i| i.as_str().map(str::to_string))
             .collect()
     };
-    assert!(items(&report).iter().any(|i| i == "contextual kerning (1 contexts)"), "{report}");
+    assert!(items(&report).iter().any(|i| i == "contextual kerning (1 context)"), "{report}");
     assert!(!items(&run(&mut s, "file.lossReport", json!({ "format": "glyphs", "version": 4 }))).iter().any(|i| i.starts_with("contextual")));
     let saved = run(&mut s, "file.saveAs", json!({ "path": dir.join("Three.glyphs"), "version": 3 }));
     assert_eq!(saved["losses"], report["losses"]);

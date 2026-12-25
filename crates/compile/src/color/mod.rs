@@ -680,7 +680,7 @@ mod tests {
             assert!(labels[1] >= 256, "{flavour:?}: {labels:?}");
             let name = font.localized_strings(skrifa::string::StringId::new(labels[1])).english_or_first().map(|s| s.to_string());
             assert_eq!(name.as_deref(), Some("Night"), "{flavour:?}");
-            assert!(cpal.palette_entry_labels_array().is_none(), "{flavour:?}: no colour names");
+            assert!(cpal.palette_entry_labels_array().is_none(), "{flavour:?}: no color names");
             assert_eq!(cpal_palettes(&out), [vec![(1, 2, 3, 255), (5, 6, 7, 255)], vec![(250, 250, 250, 255), (200, 200, 200, 255)]], "{flavour:?}");
         }
     }

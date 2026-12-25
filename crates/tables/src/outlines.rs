@@ -583,7 +583,7 @@ fn delta(d: i32, short: u8, same_or_positive: u8, out: &mut Vec<u8>) -> std::res
         Ok(short | if d > 0 { same_or_positive } else { 0 })
     } else {
         let step = i16::try_from(d)
-            .map_err(|_| format!("two neighbouring points are {} units apart, more than a TrueType glyph can hold (32,767)", d.unsigned_abs()))?;
+            .map_err(|_| format!("two neighboring points are {} units apart, more than a TrueType glyph can hold (32,767)", d.unsigned_abs()))?;
         out.extend_from_slice(&step.to_be_bytes());
         Ok(0)
     }

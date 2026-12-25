@@ -16,7 +16,7 @@ use super::collection::check_stdin;
 
 pub const SUBCOMMAND: Subcommand = Subcommand {
     name: "features",
-    summary: "List, compile, decompile, check, convert, normalise and freeze layout features",
+    summary: "List, compile, decompile, check, convert, normalize and freeze layout features",
     usage: USAGE,
     options: OPTIONS,
     actions: &["list", "compile", "decompile", "lint", "convert", "normalize", "freeze"],

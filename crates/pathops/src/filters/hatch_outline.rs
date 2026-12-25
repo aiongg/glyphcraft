@@ -68,7 +68,7 @@ const PARAMS: &[Param] = &[
         default: Value::Number(20.0),
         required: false,
         slot: Slot::Key("StepWidth"),
-        doc: "distance between neighbouring hatch lines, in units",
+        doc: "distance between neighboring hatch lines, in units",
     },
     Param {
         key: "angle",
