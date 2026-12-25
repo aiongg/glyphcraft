@@ -11,10 +11,10 @@ use std::sync::Arc;
 use glyphcraft_interp::places::Places;
 use glyphcraft_model::guide_follow::BothGuides;
 use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, MAX_GLYPHS, ModelError, Shape};
-use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::common::locked_entry;
+use super::glyph_set::GlyphClip;
 use super::kerning_group_edits::{Along, Version, keep_all_own_values};
 use super::merged_layers::{leave_out_crowded, left_out};
 use super::paste_scale::{self, PasteScale};
@@ -26,12 +26,6 @@ use crate::stated_placement::Copies;
 
 /// Most layer ids one `file.revertGlyph` call takes.
 const MAX_LAYER_IDS: usize = 4096;
-/// Largest copied-glyphs text `edit.pasteAfter` reads, in bytes (as `edit.paste` allows).
-const MAX_CLIP_BYTES: usize = 64 << 20;
-/// Most masters the copied-glyphs text may describe.
-const MAX_CLIP_MASTERS: usize = 4096;
-/// The newest copied-glyphs version `edit.pasteAfter` reads.
-const CLIP_VERSION: u32 = 1;
 /// Most differences `font.compareLayers` describes in `details`; `different` lists them all.
 const MAX_DETAILS: usize = 10_000;
 /// Two transform coefficients (scale, rotation, slant) closer than this are equal.
@@ -64,7 +58,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Paste After",
             ["Edit", "Copy and Paste"],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), json?: string, text?: string, scale?: bool (default true)} pastes copied glyphs (the text edit.copy returns with `glyphs`) into the layer after its content: each copied glyph's paths and components are moved right by the layer's advance width, then the advance grows by that glyph's width, so several copied glyphs line up as a word. Each copied glyph gives its layer of the same master (by id, else by name), else of the master shown when copying, else its first master layer. Images and shapes the model keeps unread are left out. Glyphs copied in a font of other units per em are scaled to this font's, as edit.paste scales them; `scale: false` pastes the numbers as they are. A component of the glyph itself, a component loop, or a locked glyph refuses it; a drawing fragment is refused: copy whole glyphs → {pasted: [names], width: the new advance, skipped?: shapes left out, scaled?: {from, to} (units per em), selection}",
+            "{glyph: name, layer?: id (default: the first master's layer), json?: string, text?: string, scale?: bool (default true)} pastes copied glyphs (the text edit.copy returns with `glyphs`) into the layer after its content: each copied glyph's paths and components are moved right by the layer's advance width, then the advance grows by that glyph's width, so several copied glyphs line up as a word. Each copied glyph gives its layer of the same master (by place on the axes, else by name; in the font it was copied in, by id), else of the master shown when copying, else its first master layer. Images and shapes the model keeps unread are left out. Glyphs copied in a font of other units per em are scaled to this font's, as edit.paste scales them; `scale: false` pastes the numbers as they are. A component of the glyph itself, a component loop, or a locked glyph refuses it; a drawing fragment is refused: copy whole glyphs → {pasted: [names], width: the new advance, skipped?: shapes left out, scaled?: {from, to} (units per em), selection}",
             has_doc,
             paste_after
         )
@@ -458,71 +452,20 @@ fn copy_layer_to_layer(s: &mut Session, p: &Value) -> Result<Value> {
 
 // ── Paste After ─────────────────────────────────────────────────────────────────────────────────
 
-/// The part of the copied-glyphs text (`edit.copy` with `glyphs`) that Paste After reads.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Clip {
-    format: String,
-    version: u32,
-    #[serde(default)]
-    units_per_em: Option<u16>,
-    #[serde(default)]
-    glyphs_version: Option<u32>,
-    #[serde(default)]
-    masters: Vec<ClipMaster>,
-    #[serde(default)]
-    active_master: Option<String>,
-    glyphs: Vec<ClipGlyph>,
-}
-
-#[derive(Deserialize)]
-struct ClipMaster {
-    id: String,
-    #[serde(default)]
-    name: String,
-}
-
-#[derive(Deserialize)]
-struct ClipGlyph {
-    glyph: Glyph,
-}
-
-fn read_clip(p: &Params) -> Result<Clip> {
-    let text = match super::glyph_set::glyphs_text(p)? {
-        Some(t) => t,
+fn read_clip(p: &Params) -> Result<GlyphClip> {
+    match super::glyph_set::glyphs_text(p)? {
+        Some(text) => super::glyph_set::decode(p, text),
         None if p.get("json").is_some() || p.get("text").is_some() => {
-            return Err(p.bad("Paste After takes whole copied glyphs (edit.copy with `glyphs`), not a drawing"));
+            Err(p.bad("Paste After takes whole copied glyphs (edit.copy with `glyphs`), not a drawing"))
         }
-        None => return Err(p.bad("nothing to paste: give the copied glyphs in `json` or `text`")),
-    };
-    if text.len() > MAX_CLIP_BYTES {
-        return Err(p.bad(format!("the copied glyphs are {} bytes; at most {MAX_CLIP_BYTES} are allowed", text.len())));
+        None => Err(p.bad("nothing to paste: give the copied glyphs in `json` or `text`")),
     }
-    let clip: Clip = serde_json::from_str(text).map_err(|e| p.bad(format!("the copied glyphs cannot be read: {e}")))?;
-    if clip.format != super::glyph_set::GLYPHS_FORMAT {
-        return Err(p.bad("the clipboard text does not hold copied glyphs"));
-    }
-    if clip.version > CLIP_VERSION {
-        return Err(p.bad(format!("the copied glyphs are version {}; this build reads up to {CLIP_VERSION}", clip.version)));
-    }
-    if clip.glyphs.is_empty() {
-        return Err(p.bad("the clipboard text holds no glyphs"));
-    }
-    if clip.glyphs.len() > MAX_GLYPHS {
-        return Err(p.bad(format!("the clipboard text holds {} glyphs; at most {MAX_GLYPHS} are allowed", clip.glyphs.len())));
-    }
-    if clip.masters.len() > MAX_CLIP_MASTERS {
-        return Err(p.bad(format!("the clipboard text describes {} masters; at most {MAX_CLIP_MASTERS} are allowed", clip.masters.len())));
-    }
-    Ok(clip)
 }
 
-/// The layer of a copied glyph that pastes into a layer of `master_id` (named `master_name`).
-fn source_layer<'g>(clip: &Clip, glyph: &'g Glyph, master_id: &str, master_name: &str) -> Option<&'g Layer> {
+/// The layer of a copied glyph that pastes into a layer of the master that is `same` in the copy.
+fn source_layer<'g>(clip: &GlyphClip, glyph: &'g Glyph, same: Option<&str>) -> Option<&'g Layer> {
     let master_layer = |id: &str| glyph.layers.iter().find(|l| l.is_master_layer() && l.id == id);
-    let same_id = clip.masters.iter().any(|m| m.id == master_id).then_some(master_id);
-    let same_name = clip.masters.iter().find(|m| !m.name.is_empty() && m.name == master_name).map(|m| m.id.as_str());
-    [same_id, same_name, clip.active_master.as_deref()]
+    [same, clip.active_master.as_deref()]
         .into_iter()
         .flatten()
         .find_map(master_layer)
@@ -542,13 +485,15 @@ fn paste_after(s: &mut Session, p: &Value) -> Result<Value> {
     let (layer_id, master_id) = (r.layer.id.clone(), r.layer.master.clone());
     let mut width = r.layer.width;
     let first_shape = r.layer.shapes.len();
+    let common = clip.masters_in_common(s)?;
+    let same = common.iter().find(|(here, _)| *here == master_id).map(|(_, copied)| copied.as_str());
 
     let scale = PasteScale::new(&p, clip.units_per_em, font)?;
     let mut added: Vec<Shape> = Vec::new();
     let mut pasted = Vec::with_capacity(clip.glyphs.len());
     let mut skipped = 0usize;
     for c in &clip.glyphs {
-        let Some(src) = source_layer(&clip, &c.glyph, &master_id, &r.master.name) else {
+        let Some(src) = source_layer(&clip, &c.glyph, same) else {
             skipped = skipped.saturating_add(1);
             continue;
         };

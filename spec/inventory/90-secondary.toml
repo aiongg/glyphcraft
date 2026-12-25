@@ -4132,7 +4132,7 @@ guesses = [
   "Glyphs copied in a font of other units per em are scaled to this font's, advance widths included, as edit.paste scales them; `scale: false` pastes the numbers as they are.",
   "Only whole copied glyphs paste after; a drawing fragment copied from a layer has no advance width and is refused. Pasting a selection from an outline window in the secondary reference would settle it.",
   "Paths and components are pasted; anchors are not, so a word glyph does not get several anchors of one name. The secondary reference's result with anchored glyphs would settle it.",
-  "Each copied glyph gives its layer of the target's master (by id, else by name, else the master shown when copying), as edit.paste matches masters.",
+  "Each copied glyph gives its layer of the target's master, matched as edit.pasteSpecial matches masters, else that of the master shown when copying.",
 ]
 
 [[command]]

@@ -95,6 +95,11 @@ impl CopiedFrom {
     pub fn active(s: &Session) -> crate::Result<Self> {
         Ok(Self { document: Some(s.doc()?.id), session: s.mark.0.clone() })
     }
+
+    /// Whether it is the active document of `s`. In the browser, where sessions have no mark, that is not known.
+    pub fn is_active(&self, s: &Session) -> bool {
+        self.session.is_some() && self.session == s.mark.0 && self.document.is_some() && self.document == s.active().map(|doc| doc.id)
+    }
 }
 
 /// Most masters and other layers, and parts in these, that are taken.

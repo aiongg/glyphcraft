@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Component, Glyph, Localized, Shape, Snippet, Transform};
+use glyphcraft_engine::model::{Axis, Component, Glyph, Layer, Localized, Master, Path, Shape, Snippet, Transform};
 use glyphcraft_testkit::{Fixture, rect};
 use serde_json::{Value, json};
 
@@ -520,6 +520,82 @@ fn copy_and_paste_whole_glyphs_into_a_font_that_has_the_names() {
     // Damaged text is refused.
     let broken = text.replace("\"glyphs\":[", "\"glyphs\":7,\"x\":[");
     assert!(s.execute("edit.paste", &json!({"json": broken})).is_err());
+}
+
+/// A font with these masters, (id, name, place on the weight axis), in which the A of each is a bar as wide as its place.
+fn weights(masters: &[(&str, &str, f64)]) -> Session {
+    let mut s = Session::with_document();
+    s.edit("masters", |font| {
+        Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+        let first = font.default_master()?.clone();
+        let master = |(id, name, at): &(&str, &str, f64)| Master { id: (*id).into(), name: (*name).into(), location: vec![*at], ..first.clone() };
+        *Arc::make_mut(&mut font.masters) = masters.iter().map(master).collect();
+        for i in 0..font.glyphs.len() {
+            let mut g = font.glyphs.get_mut_at(i).unwrap();
+            g.layers = masters.iter().map(|(id, ..)| Layer::new(*id, 600.0)).collect();
+            if g.name == "A" {
+                for (layer, (.., at)) in g.layers.iter_mut().zip(masters) {
+                    layer.shapes = vec![Shape::Path(Path::rect(0.0, 0.0, *at, 700.0))];
+                }
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    s
+}
+
+/// How wide the first shape is on the layer of each master of the font; 0 where there is none.
+fn bars(s: &Session, name: &str) -> Vec<(String, f64)> {
+    let g = glyph(s, name);
+    let wide = |id: &str| match g.layers.iter().find(|l| l.id == id).and_then(|l| l.shapes.first()) {
+        Some(Shape::Path(p)) => p.nodes.iter().map(|n| n.x).fold(0.0, f64::max),
+        _ => 0.0,
+    };
+    s.font().unwrap().masters.iter().map(|m| (m.name.clone(), wide(&m.id))).collect()
+}
+
+/// Fonts that have nothing to do with each other all call their masters m01, m02 and so on.
+#[test]
+fn a_glyph_from_another_font_goes_by_the_place_and_name_of_the_masters_and_not_by_their_ids() {
+    let copy = |s: &mut Session| run(s, "edit.copy", json!({"glyphs": ["A"]}))["json"].clone();
+    let text = copy(&mut weights(&[("m01", "Light", 100.0), ("m02", "Bold", 700.0)]));
+    type Case<'a> = (&'a str, &'a [(&'a str, &'a str, f64)], &'a [(&'a str, f64)]);
+    let cases: [Case; 5] = [
+        ("the other order", &[("m01", "Bold", 700.0), ("m02", "Light", 100.0)], &[("Bold", 700.0), ("Light", 100.0)]),
+        ("the same places under other names", &[("m01", "Fat", 700.0), ("m02", "Fine", 100.0)], &[("Fat", 700.0), ("Fine", 100.0)]),
+        ("the same names at other places", &[("m01", "Bold", 720.0), ("m02", "Light", 90.0)], &[("Bold", 700.0), ("Light", 100.0)]),
+        ("one of them alone", &[("m01", "Bold", 700.0)], &[("Bold", 700.0)]),
+        ("nothing in common", &[("a", "Thin", 50.0), ("b", "Black", 900.0)], &[("Thin", 100.0), ("Black", 700.0)]),
+    ];
+    for (what, masters, expected) in cases {
+        let expected: Vec<(String, f64)> = expected.iter().map(|(name, wide)| (name.to_string(), *wide)).collect();
+        let mut s = weights(masters);
+        let r = run(&mut s, "edit.paste", json!({"json": text}));
+        assert_eq!(bars(&s, r["glyphs"][0].as_str().unwrap()), expected, "Paste: {what}");
+        run(&mut s, "edit.pasteSpecial", json!({"json": text, "mode": "selected", "targets": ["B"]}));
+        assert_eq!(bars(&s, "B"), expected, "Paste Special: {what}");
+    }
+
+    // Paste After gives one layer its own.
+    let mut s = weights(&[("m01", "Bold", 700.0), ("m02", "Light", 100.0)]);
+    run(&mut s, "edit.pasteAfter", json!({"glyph": "B", "layer": "m02", "json": text}));
+    run(&mut s, "edit.pasteAfter", json!({"glyph": "C", "layer": "m01", "json": text}));
+    let right = |s: &Session, name: &str, nth: usize| bars(s, name)[nth].1 - 600.0;
+    assert_eq!((right(&s, "B", 1), right(&s, "C", 0)), (100.0, 700.0));
+
+    // In the document it was copied in a master is the same one wherever it stands and whatever it is called by now.
+    let mut s = weights(&[("m01", "Light", 100.0), ("m02", "Bold", 700.0)]);
+    let text = copy(&mut s);
+    s.edit("swap", |font| {
+        for (master, (name, at)) in Arc::make_mut(&mut font.masters).iter_mut().zip([("Bold", 700.0), ("Light", 100.0)]) {
+            (master.name, master.location) = (name.into(), vec![at]);
+        }
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "edit.pasteSpecial", json!({"json": text, "mode": "selected", "targets": ["B"]}));
+    assert_eq!(bars(&s, "B"), bars(&s, "A"));
 }
 
 #[test]
