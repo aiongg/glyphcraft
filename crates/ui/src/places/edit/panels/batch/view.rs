@@ -216,9 +216,14 @@ impl State {
         if cx.second {
             view.asked = false;
         }
+        let showed = view.showed.replace(shows);
+        let came = showed == Some(false);
+        // The panel closed: a step that a command brought goes with it. One that comes before the panel shows waits for it.
+        if showed == Some(true) && !shows {
+            self.batch.end_lead();
+        }
         let now = (self.batch.recipe().clone(), self.batch.who.clone());
         let does = does(&now.0);
-        let came = view.showed.replace(shows) == Some(false);
         let turned = view.was.as_ref().is_some_and(|was| *was != now);
         let asked = shows && std::mem::take(&mut view.asked);
         let began = Began { landed: self.batch.landed(), doc: cx.view.doc.id };

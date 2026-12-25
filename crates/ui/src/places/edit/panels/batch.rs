@@ -6,6 +6,7 @@ mod view;
 use craft::ui::runtime::env::Env;
 use craft_ext::ui::runtime::shown::{is_recent, passes};
 use egui::{Align2, Rect, Ui, ViewportId, pos2, vec2};
+use glyphcraft_model::Font;
 use serde_json::Value;
 
 use super::super::Edit;
@@ -51,6 +52,15 @@ impl State {
     /// Somebody comes to the panel: the view opens as soon as the panel shows, also when it is there already.
     pub fn ask(&mut self) {
         self.view.ask();
+    }
+
+    /// Somebody comes to the panel with `step`, which a command brought, or for the recipe that is their own.
+    pub fn come(&mut self, step: Option<&Value>, font: &Font) {
+        match step.and_then(|step| Step::handed(step, font).ok()) {
+            Some(step) => self.batch.lead(step),
+            None => self.batch.end_lead(),
+        }
+        self.ask();
     }
 
     /// Adds a step that scales, unless one that scales, slants or moves is there, and has the view open.

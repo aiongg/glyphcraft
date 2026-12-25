@@ -457,15 +457,21 @@ impl Batch {
         let recipe = std::mem::replace(&mut self.recipe, Recipe { steps: vec![step], ..Recipe::default() }.sound());
         let who = std::mem::replace(&mut self.who, Who::All);
         self.aside.get_or_insert(Aside { recipe, who });
-        self.turned.clear();
+        self.start_again();
     }
 
     /// Somebody's own recipe and choice of glyphs are back.
     pub fn end_lead(&mut self) {
         if let Some(Aside { recipe, who }) = self.aside.take() {
             (self.recipe, self.who) = (recipe, who);
-            self.turned.clear();
+            self.start_again();
         }
+    }
+
+    /// Another recipe is there at once: nothing of the list of before is about it.
+    fn start_again(&mut self) {
+        self.turned.clear();
+        self.listed = None;
     }
 
     /// The recipe as this computer keeps it, which is never one that a command brought; nothing until somebody made one.
