@@ -40,8 +40,9 @@ A message no template fits is tried in parts: its lines, what `; ` joins, and wh
 `: `. So `{file}: {why}` needs no row. The report leaves out templates with no words of their own, such as `{a} and {b}`
 (`tongue::own_words`), which would catch each other's messages and the names of files. A part that nobody knows to be the
 app's, as in front of a colon, counts by a template that catches a name only when that has two words of its own: `Add {name}`
-would change a file called `Add on.json`. A value of digits alone is no name. A placeholder for a number, such as `{count}`,
-fits only a number, or a sentence where it ends the template after `: `. A message that takes 400 lookups or more shows in English.
+would change a file called `Add on.json`. Digits are no name in a template with more than one value. A placeholder for a
+number, such as `{count}`, fits a number, one with its word (`2 links`) beside another value, a key in backticks, or a
+sentence where it ends the template after `: `. A message that takes 400 lookups or more shows in English.
 
 A part of a message can read like a name of the app: `Bold` is a word of the window, and a style of the font. So a
 text with a plain row, the kind that names have, counts only where the code knows that it is the app's: for a whole
