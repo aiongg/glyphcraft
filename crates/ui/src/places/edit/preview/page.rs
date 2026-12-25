@@ -9,7 +9,6 @@ use glyphcraft_model::Font;
 use glyphcraft_textlayout::Item;
 
 use super::super::lay::{self, Laid, Line};
-use super::super::stands::Rows;
 use super::super::texts::{Offer, Stack, Text, TextId};
 use super::{Source, Style};
 use crate::places::PlaceCx;
@@ -50,8 +49,6 @@ pub struct Page {
     of: Of,
     font: Option<(Arc<Font>, Rc<Vec<Weight>>)>,
     text: Option<Text>,
-    /// The rows of weights of its lines.
-    stands: Rows,
     /// The lines as they were typed.
     flat: Rc<Laid>,
     /// They need not be laid out again in the next pass.
@@ -86,7 +83,7 @@ impl Page {
     /// Lays the text out for lines `room` font units long, where something changed.
     pub fn lay(&mut self, room: f64, cx: &mut PlaceCx<'_>) {
         if !self.whole {
-            let (laid, shaped) = self.text.clone().map_or_else(|| (Laid::default(), true), |text| of_text(text, &mut self.stands, cx));
+            let (laid, shaped) = self.text.clone().map_or_else(|| (Laid::default(), true), |text| of_text(text, cx));
             let later = laid.lines.iter().any(|line| line.view.weight().is_some_and(|w| w.drawn.is_none()));
             // Letters between two drawings are made after the pass that asked for them.
             self.whole = shaped && (self.shaped || !later);
@@ -104,7 +101,7 @@ impl Page {
             return;
         }
         self.laid = match self.text.clone().filter(|_| !breaks.is_empty()) {
-            Some(text) => Rc::new(of_text(broken(text, &breaks, &self.flat), &mut self.stands, cx).0),
+            Some(text) => Rc::new(of_text(broken(text, &breaks, &self.flat), cx).0),
             None => Rc::clone(&self.flat),
         };
         self.breaks = breaks;
@@ -138,10 +135,10 @@ impl Page {
 const MAX_SPOKEN: usize = 200;
 
 /// A text alone on a canvas of its own.
-fn of_text(text: Text, stands: &mut Rows, cx: &mut PlaceCx<'_>) -> (Laid, bool) {
+fn of_text(text: Text, cx: &mut PlaceCx<'_>) -> (Laid, bool) {
     let mut stack = Stack::default();
     let _ = stack.offer(Offer { by: "preview", name: String::new(), text, hold: None });
-    lay::lay(&stack, stands, None, cx)
+    lay::lay(&stack, None, cx)
 }
 
 /// `text` with its lines ended at `breaks`, which go up. A line goes on in the direction it began in.

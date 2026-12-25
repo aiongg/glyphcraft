@@ -72,7 +72,7 @@ pub struct Spot {
 }
 
 /// A place as a file holds it. Older builds find it by the name.
-fn write_at(at: &Stand, font: Option<&Font>) -> Value {
+pub fn write_at(at: &Stand, font: Option<&Font>) -> Value {
     let master = at.master().and_then(|id| font?.master(id).ok());
     let name = master.zip(font).map_or("", |(master, font)| font.master_name(master));
     let mut out = json!({ "name": name, "at": at.values() });
@@ -193,6 +193,13 @@ impl Text {
         self
     }
 
+    /// The same text with every line at `at`. For a text that is made to be shown.
+    pub fn standing(mut self, at: Stand) -> Text {
+        self.own.values_mut().for_each(|own| own.at = None);
+        self.own.retain(|_, own| !own.is_empty());
+        Text { at, ..self }
+    }
+
     /// The items of each line, without its break. There is always one line.
     pub fn rows(&self) -> Vec<Range<usize>> {
         let mut rows = Vec::new();
@@ -293,6 +300,14 @@ impl Text {
 
     pub fn features_of(&self, row: usize) -> &[String] {
         self.own.get(&row).and_then(|own| own.features.as_ref()).unwrap_or(&self.features)
+    }
+
+    /// Gives a line other features: its own where it has some, else those of the text.
+    pub fn set_features_of(&mut self, row: usize, new: Vec<String>) {
+        match self.own.get_mut(&row).and_then(|own| own.features.as_mut()) {
+            Some(own) => *own = new,
+            None => self.features = new,
+        }
     }
 
     /// Puts `items` in the place of `range`, with the caret after them. A new line has what the line it was made in has of
@@ -1386,6 +1401,7 @@ impl Stack {
         self.read(value, doc);
         // Those with words are the ones that were read, in this order.
         let there = list(value).iter().filter(|text| text.get("text").is_some_and(Value::is_string));
-        self.known = there.zip(&self.mine).map(|(there, text)| Known { there: there.clone(), here: text.saved(Some(&doc.font)), gone: false }).collect();
+        self.known =
+            there.zip(&self.mine).map(|(there, text)| Known { there: there.clone(), here: text.saved(Some(&doc.font)), gone: false }).collect();
     }
 }

@@ -156,10 +156,7 @@ impl Form {
             _ => {}
         }
         if let Some(new) = new {
-            canvas.look(text.id, |text| match text.own.get_mut(&row).and_then(|own| own.features.as_mut()) {
-                Some(own) => *own = new,
-                None => text.features = new,
-            });
+            canvas.look(text.id, |text| text.set_features_of(row, new));
         }
     }
 
