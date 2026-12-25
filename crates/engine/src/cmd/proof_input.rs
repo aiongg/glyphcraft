@@ -71,10 +71,10 @@ pub(super) fn compile(env: &Env, p: &Params<'_>, path: &Path, location: &[([u8; 
     let mut native = false;
     let (font, _) = crate::io::open_source(path, None, &mut native)?;
     let mut warnings = Vec::new();
-    let font = crate::linked::resolve(&font, Some(path), &mut warnings)?.unwrap_or(font);
-    let mut font = if native { font } else { crate::stated_placement::keep(env.alignment_off, font).0 };
-    let at = if location.is_empty() { None } else { Some(add_instance(&mut font, p, location)?) };
     let glyph_data = crate::project::glyph_data_for(&env.glyph_data, &font, path, &mut warnings)?;
+    let font = crate::linked::resolve(&font, Some(path), &glyph_data, &mut warnings)?.unwrap_or(font);
+    let mut font = if native { font } else { crate::stated_placement::keep(env.alignment_off, &glyph_data, font).0 };
+    let at = if location.is_empty() { None } else { Some(add_instance(&mut font, p, location)?) };
     let source = Source::from_file(path.to_path_buf(), font, glyph_data, Arc::clone(&env.assets));
     match at {
         Some((label, target)) => source.build_target(&mut Default::default(), label, target, shaped),

@@ -10,6 +10,10 @@ use crate::align::align_layer;
 use crate::metrics::{derived_metrics, realign, realign_glyphs};
 use crate::propagate::effective_anchors;
 
+fn built_in() -> glyphcraft_glyphdata::GlyphData {
+    glyphcraft_glyphdata::GlyphData::new().unwrap()
+}
+
 fn layer(master: &str, width: f64, rect: Option<(f64, f64)>, anchors: &[(&str, f64, f64)]) -> Layer {
     let mut l = Layer::new(master, width);
     if let Some((x0, x1)) = rect {
@@ -128,15 +132,15 @@ fn intermediate_layer_without_a_base_layer_there_reads_the_base_interpolated() {
 #[test]
 fn aligned_intermediate_layer_takes_the_base_width_and_anchors_at_its_location() {
     let f = font();
-    let out = align_layer(&f, "Aacute", "Aacute-500").unwrap().unwrap();
+    let out = align_layer(&f, &built_in(), "Aacute", "Aacute-500").unwrap().unwrap();
     assert_eq!(out.width, 500.0);
     // A's `top` at 500 is (260, 720); acutecomb's `_top` there is (70, 700).
     assert_eq!(translation(&out, 1), (190.0, 20.0));
-    let m = derived_metrics(&f, "Aacute", "Aacute-500").unwrap().unwrap();
+    let m = derived_metrics(&f, &built_in(), "Aacute", "Aacute-500").unwrap().unwrap();
     assert_eq!((m.width, m.lsb, m.rsb), (500.0, Some(25.0), Some(25.0)));
 
     // Between A's layer at 500 and Bold: width, and the outline interpolated for the sidebearings.
-    let m = derived_metrics(&f, "Aalt", "Aalt-650").unwrap().unwrap();
+    let m = derived_metrics(&f, &built_in(), "Aalt", "Aalt-650").unwrap().unwrap();
     assert!((m.width - 537.5).abs() < 1e-9, "{m:?}");
     assert!(m.lsb.is_some_and(|l| (l - 26.875).abs() < 1e-9), "{m:?}");
 }
@@ -147,11 +151,11 @@ fn aligned_intermediate_layer_takes_the_base_width_and_anchors_at_its_location()
 fn an_edit_of_the_base_on_one_master_moves_intermediate_layers_under_another() {
     let f = font();
     let all: Vec<String> = f.glyphs.iter().map(|g| g.name.clone()).collect();
-    let mut f = realign_glyphs(f, &all).unwrap();
+    let mut f = realign_glyphs(f, &built_in(), &all).unwrap();
     f.glyphs.get_mut("Aalt").unwrap().layers[0].width = 999.0;
     let mut new = f.clone();
     new.glyphs.get_mut("A").unwrap().layers[2].width = 700.0;
-    let out = realign(&f, new).unwrap();
+    let out = realign(&f, new, &built_in()).unwrap();
     let width = |id: &str| out.glyph("Aalt").unwrap().layers.iter().find(|l| l.id == id).unwrap().width;
     // Three eighths of the way from A's layer at 500 (500 wide) to its Bold master.
     assert!((width("Aalt-650") - 575.0).abs() < 1e-9, "{}", width("Aalt-650"));
@@ -161,7 +165,7 @@ fn an_edit_of_the_base_on_one_master_moves_intermediate_layers_under_another() {
     // The base's intermediate layer is on Light; the composite's layer reading it is on Bold.
     let mut new = f.clone();
     new.glyphs.get_mut("A").unwrap().layers[1].width = 520.0;
-    let out = realign(&f, new).unwrap();
+    let out = realign(&f, new, &built_in()).unwrap();
     assert_eq!(out.glyph("Aalt").unwrap().layers[1].width, 520.0);
 }
 
@@ -179,7 +183,7 @@ fn derived_sidebearings_count_corners_on_an_intermediate_base_layer() {
         l
     };
     f.glyphs.push(glyph("_corner.serif", "Corner", vec![serif("light"), serif("bold")]));
-    let lsb = |f: &Font| derived_metrics(f, "Aalt", "Aalt-500").unwrap().unwrap().lsb;
+    let lsb = |f: &Font| derived_metrics(f, &built_in(), "Aalt", "Aalt-500").unwrap().unwrap().lsb;
     assert_eq!(lsb(&f), Some(25.0));
     // On the bottom left node: a hint counts a closed path's nodes with the start node last.
     f.glyphs.get_mut("A").unwrap().layers[1].info.hints.push(CornerHint::new("_corner.serif", 0, 3).to_hint());
@@ -191,11 +195,11 @@ fn derived_sidebearings_count_corners_on_an_intermediate_base_layer() {
 fn a_moved_master_moves_only_intermediate_layers() {
     let f = font();
     let all: Vec<String> = f.glyphs.iter().map(|g| g.name.clone()).collect();
-    let mut f = realign_glyphs(f, &all).unwrap();
+    let mut f = realign_glyphs(f, &built_in(), &all).unwrap();
     f.glyphs.get_mut("Aalt").unwrap().layers[0].width = 999.0;
     let mut new = f.clone();
     Arc::make_mut(&mut new.masters)[1].location = vec![800.0];
-    let out = realign(&f, new).unwrap();
+    let out = realign(&f, new, &built_in()).unwrap();
     let width = |id: &str| out.glyph("Aalt").unwrap().layers.iter().find(|l| l.id == id).unwrap().width;
     // Halfway now from A's layer at 500 (500 wide) to its Bold master (600).
     assert!((width("Aalt-650") - 550.0).abs() < 1e-9, "{}", width("Aalt-650"));

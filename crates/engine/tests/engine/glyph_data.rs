@@ -5,7 +5,7 @@
 use glyphcraft_engine::Session;
 use glyphcraft_engine::clock::fixed_clock;
 use glyphcraft_engine::model::plist::{Str, Value as Plist};
-use glyphcraft_engine::model::{PropSource, glyph_props};
+use glyphcraft_engine::model::{Anchor, Component, PropSource, Shape, glyph_props};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -71,6 +71,39 @@ fn custom_glyph_data_and_the_ignore_parameter() {
     set_param(&mut s, "Ignore custom GlyphData file", Plist::Bool(true));
     assert_eq!(cp(&s), Some(0xE100), "the parameter turns the source's file off");
     assert_eq!(run(&mut s, "glyph.newGlyph", json!({"name": "myStar"}))["unicodes"], json!(["E100"]));
+}
+
+/// A mark keeps only its own anchors, so what it is built of gives it none to attach by. Alignment after a command knows from
+/// the file beside the source that `zzhat` is one; the built-in data does not.
+#[test]
+fn alignment_reads_what_a_mark_is_from_the_documents_data() {
+    let own = br#"<glyphData><glyph name="zzhat" unicode="E300" category="Mark" subCategory="Nonspacing"/></glyphData>"#;
+    for (file, x) in [(None, 250.0), (Some(&own[..]), 500.0)] {
+        let mut s = Session::with_document();
+        if let Some(file) = file {
+            assert!(s.set_source_glyph_data(&[("GlyphData.xml", file)]).unwrap().is_empty());
+        }
+        s.edit("letter", |f| {
+            for (name, width, anchors, parts) in [
+                ("zzbase", 480.0, vec![("top", 250.0, 500.0)], vec![]),
+                ("zztick", 100.0, vec![("_top", 0.0, 500.0)], vec![]),
+                ("zzhat", 100.0, vec![("top", 0.0, 700.0)], vec!["zztick"]),
+                ("zzletter", 480.0, vec![], vec!["zzbase", "zzhat"]),
+            ] {
+                f.add_glyph(name, vec![], width)?;
+                let mut glyph = f.glyph_mut(name)?;
+                let layer = &mut glyph.layers[0];
+                layer.anchors.extend(anchors.into_iter().map(|(name, x, y)| Anchor::new(name, x, y)));
+                layer.shapes.extend(parts.into_iter().map(|part: &str| Shape::Component(Component::new(part, 0.0, 0.0))));
+            }
+            Ok(())
+        })
+        .unwrap();
+        run(&mut s, "spacing.setWidth", json!({"glyphs": ["zzbase"], "value": 500}));
+        let letter = s.font().unwrap().glyph("zzletter").unwrap().clone();
+        let Some(Shape::Component(hat)) = letter.layers[0].shapes.get(1) else { panic!("{letter:?}") };
+        assert_eq!(hat.affine().as_coeffs()[4..], [x, 0.0], "with a file: {}", file.is_some());
+    }
 }
 
 #[test]

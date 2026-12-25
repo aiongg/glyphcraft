@@ -1982,13 +1982,14 @@ fn follow_realigned(s: &mut Session, realigned: &[(String, String)]) -> Result<(
         return Ok(());
     }
     alignment_of_file(s, true)?;
+    let data = s.glyph_data()?;
     // A composite of composites settles one level a pass.
     for _ in 0..MAX_DECOMPOSE_LEVELS {
         work::check()?;
         let font = s.font()?;
         // One that cannot be aligned any more stays where its own step put it.
         let moved: Vec<(&(String, String), Layer)> =
-            realigned.iter().filter_map(|at| Some((at, glyphcraft_components::align::align_layer(font, &at.0, &at.1).ok()??))).collect();
+            realigned.iter().filter_map(|at| Some((at, glyphcraft_components::align::align_layer(font, &data, &at.0, &at.1).ok()??))).collect();
         if moved.is_empty() {
             break;
         }
@@ -2661,10 +2662,12 @@ fn fix_glyph(s: &mut Session, run: &Run, groups: &[Group], how: &How, guard: &Gu
             work::check()?;
             let font = s.doc()?.font.clone();
             let earlier: Vec<Done> = layers.iter().map(|w| w.done.clone()).collect();
+            let hints = s.begin_hint_step();
             for layer in &mut layers {
                 fix_step(s, run, n, layer, how, report)?;
             }
             if how.dry || layers.iter().zip(&earlier).all(|(w, then)| w.done.steps.len() == then.steps.len()) {
+                s.end_hint_step(hints, true);
                 continue;
             }
             let now = s.doc()?.font.clone();
@@ -2681,12 +2684,14 @@ fn fix_glyph(s: &mut Session, run: &Run, groups: &[Group], how: &How, guard: &Gu
                     harms.remove(fix);
                     seen = Some(after);
                     changed = true;
+                    s.end_hint_step(hints, true);
                     continue;
                 }
                 seen = Some(then);
                 harm
             };
             s.doc_mut()?.font = font;
+            s.end_hint_step(hints, false);
             for (layer, then) in layers.iter_mut().zip(earlier) {
                 layer.done = then;
             }
@@ -2743,17 +2748,22 @@ fn fix_step(s: &mut Session, run: &Run, n: usize, layer: &mut LayerWork, how: &H
         return Ok(());
     }
     let (font, done) = (s.doc()?.font.clone(), layer.done.clone());
+    let hints = s.begin_hint_step();
     match run_step(s, run, fix, &checks, layer, how, report) {
         Err(EngineError::Cancelled) => Err(EngineError::Cancelled),
         Err(e) => {
             s.doc_mut()?.font = font;
+            s.end_hint_step(hints, false);
             layer.done = done;
             layer.checks.clear();
             let (g, l) = (layer.group.glyph.as_str(), layer.group.layer.as_str());
             report.skip(Some(g), Some(l), None, Some(fix), format!("the fix failed and changed nothing: {e}"));
             Ok(())
         }
-        Ok(()) => Ok(()),
+        Ok(()) => {
+            s.end_hint_step(hints, true);
+            Ok(())
+        }
     }
 }
 

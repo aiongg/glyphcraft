@@ -113,9 +113,10 @@ fn written_base(s: &Session, path: &std::path::Path, font: &Font, format: SaveFo
     if super::format_module::claimed(s, path)?.is_some() {
         return Ok(None);
     }
-    let (font, native) = crate::io::prepare_save(font, path, format)?.read_back(left)?;
-    let font = crate::linked::resolve(&font, Some(path), &mut Vec::new())?.unwrap_or(font);
-    Ok(Some(if native { font } else { super::shared::keep_placement(s, font).0 }))
+    let data = crate::project::glyph_data_for(&s.user_glyph_data, font, path, &mut Vec::new())?;
+    let (font, native) = crate::io::prepare_save(font, &data, path, format)?.read_back(left)?;
+    let font = crate::linked::resolve(&font, Some(path), &data, &mut Vec::new())?.unwrap_or(font);
+    Ok(Some(if native { font } else { super::shared::keep_placement(s, &data, font).0 }))
 }
 
 fn has_file(s: &Session) -> std::result::Result<(), String> {
@@ -269,7 +270,8 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
     let (saved, cur) = (doc.saved.clone(), doc.font.clone());
     use super::kerning_group_edits::{Along, Version, keep_all_own_values};
     use crate::font_record::same_font_but_notes;
-    let alike = crate::stated_placement::comparable;
+    let data = s.glyph_data_of(doc)?;
+    let alike = |font: &Font| crate::stated_placement::comparable(font, &data);
     let (saved_read, cur_read, disk_read) = (alike(&saved), alike(&cur), alike(&disk));
     let base_read = file_base(s, doc, &path).map(|base| alike(&base));
     let base_read = base_read.as_ref().unwrap_or(&saved_read);
@@ -390,11 +392,12 @@ fn read_source(s: &Session, path: &std::path::Path, face: Option<u32>, through: 
     }
     let mut native = false;
     let (font, mut warnings) = crate::io::open_source(path, face, &mut native)?;
-    let font = crate::linked::resolve(&font, Some(path), &mut warnings)?.unwrap_or(font);
+    let data = crate::project::glyph_data_for(&s.user_glyph_data, &font, path, &mut Vec::new())?;
+    let font = crate::linked::resolve(&font, Some(path), &data, &mut warnings)?.unwrap_or(font);
     if native {
         return Ok((font, true, warnings));
     }
-    let (font, _) = super::shared::keep_placement(s, font);
+    let (font, _) = super::shared::keep_placement(s, &data, font);
     Ok((font, false, warnings))
 }
 

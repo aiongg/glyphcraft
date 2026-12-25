@@ -433,7 +433,8 @@ pub(crate) fn read_font(path: &Path) -> Result<(Font, Vec<String>)> {
     let broken = |e: EngineError| EngineError::Io(format!("the linked font {} cannot be read ({e}); choose the font again", path.display()));
     crate::file_access::check_read(path).map_err(|e| EngineError::Io(format!("the linked font {} cannot be read: {e}", path.display())))?;
     let (font, mut warnings) = crate::io::open(path, None).map_err(broken)?;
-    let font = crate::linked::resolve(&font, Some(path), &mut warnings).map_err(broken)?.unwrap_or(font);
+    let data = glyph_data_for(&Default::default(), &font, path, &mut Vec::new()).map_err(broken)?;
+    let font = crate::linked::resolve(&font, Some(path), &data, &mut warnings).map_err(broken)?.unwrap_or(font);
     Ok((font, warnings))
 }
 

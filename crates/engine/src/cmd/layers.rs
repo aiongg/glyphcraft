@@ -295,8 +295,9 @@ fn add_backup_layer(s: &mut Session, p: &Value) -> Result<Value> {
     let from = p.opt_str("from")?.map(str::to_string);
     let name = layer_name(&p, "name")?.unwrap_or_else(now_name);
     let id = fresh_id(&p, font, &glyphs, from.as_deref().unwrap_or(&master))?;
+    let data = s.glyph_data()?;
     s.edit("New Backup Layer", |font| {
-        let mut copies = Copies::new(font, font);
+        let mut copies = Copies::new(font, font, &data);
         for glyph in &glyphs {
             let mut g = font.glyph_mut(glyph)?;
             if g.layers.len() >= MAX_LAYERS {
@@ -439,9 +440,10 @@ fn use_as_master(s: &mut Session, p: &Value) -> Result<Value> {
     let id = p.str("layer")?.to_string();
     let name = layer_name(&p, "name")?.unwrap_or_else(now_name);
     let backup = fresh_id(&p, font, &glyphs, &id)?;
+    let data = s.glyph_data()?;
     let kept_any = s.edit("Use as Master", |font| {
         let mut kept_any = false;
-        let mut copies = Copies::new(font, font);
+        let mut copies = Copies::new(font, font, &data);
         for glyph in &glyphs {
             let mut g = font.glyph_mut(glyph)?;
             let li = g.layers.iter().position(|l| l.id == id).ok_or_else(|| no_layer(&p, glyph, &id))?;
