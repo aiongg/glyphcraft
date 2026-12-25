@@ -54,6 +54,8 @@ use std::sync::Arc;
 use glyphcraft_color::export::has_color_layers;
 use glyphcraft_compile::CompileError;
 use glyphcraft_compile::color::variable::interpolate_color_layers;
+use glyphcraft_components::auto_layer::{NO_ANCHORS, set_layer_recipe};
+use glyphcraft_components::propagate::{EffectiveAnchor, effective_anchors_of_layers};
 use glyphcraft_interp::compat::{check_glyph, scope};
 use glyphcraft_interp::doc_rules::DocRules;
 use glyphcraft_interp::instance::{instance_font_with_notes, instance_glyphs, instance_rules, is_drawn, options_for};
@@ -64,7 +66,7 @@ use glyphcraft_model::attach::used_glyph;
 use glyphcraft_model::pinned::is_redirected;
 use glyphcraft_model::smart_stuff::draw_smart_stuff;
 use glyphcraft_model::{
-    Component, Font, Glyph, GlyphTable, Instance, KernFirst, KernTable, Kerning, Layer, MAX_COMPONENT_DEPTH, Master, MasterKerning, Shape,
+    Anchor, Component, Font, Glyph, GlyphTable, Instance, KernFirst, KernTable, Kerning, Layer, MAX_COMPONENT_DEPTH, Master, MasterKerning, Shape,
 };
 
 use crate::EngineError;
@@ -964,9 +966,32 @@ fn parts_drawn(font: &Font, names: &[String]) -> Option<Font> {
     let glyphs = read.iter().filter(|n| seen.insert(n.as_str())).filter_map(|n| font.glyphs.get(n).cloned()).collect();
     let reduced = Font { glyphs: GlyphTable::from_glyphs(glyphs), kerning: Arc::default(), ..Font::clone(font) };
     let (drawn, _) = draw_smart_stuff(&reduced);
+    let mut drawn = drawn.into_owned();
+    pass_anchors_on(&reduced, &mut drawn, &hosts_in_order);
     let one = |name: &String| if hosts.contains(name.as_str()) { drawn.glyphs.get(name) } else { font.glyphs.get(name) };
     let glyphs = GlyphTable::from_glyphs(names.iter().filter_map(|n| one(n).cloned()).collect());
     Some(Font { glyphs, ..Font::clone(font) })
+}
+
+/// Gives the layers of `hosts` in `drawn` the anchors they have in `font`, where their components still pass them on. The
+/// components that are left pass nothing on: beside paths they would give a letter the `_top` of its accent, say.
+fn pass_anchors_on(font: &Font, drawn: &mut Font, hosts: &[String]) {
+    let layers = |name: &String| font.glyphs.get(name).map(|g| g.layers.iter().map(|l| (g.name.as_str(), l.id.as_str())));
+    let wanted: Vec<(&str, &str)> = hosts.iter().filter_map(layers).flatten().collect();
+    let data = crate::glyph_data::builtin().ok();
+    let found = effective_anchors_of_layers(font, data.as_deref(), &wanted);
+    let own_only = format!("#?{NO_ANCHORS}");
+    for ((name, id), anchors) in wanted.into_iter().zip(found.anchors) {
+        let Ok(glyph) = drawn.glyph_mut(name) else { continue };
+        let Some(layer) = glyph.layers.iter_mut().find(|l| l.id == id) else { continue };
+        let own = std::mem::take(&mut layer.anchors);
+        let placed = |a: EffectiveAnchor| {
+            let known = own.iter().rfind(|o| o.name == a.name).cloned();
+            Anchor { x: a.x, y: a.y, ..known.unwrap_or_else(|| Anchor::new(a.name, a.x, a.y)) }
+        };
+        layer.anchors = anchors.into_iter().map(placed).collect();
+        set_layer_recipe(layer, Some(&own_only));
+    }
 }
 
 /// The glyphs `names` of `font` as they are interpolated ([`parts_drawn`]).
@@ -978,8 +1003,8 @@ fn subset(font: &Font, names: &[String]) -> GlyphTable {
 }
 
 /// What drawing the parts of `hosts` reads: the hosts, their components, and what the hints of all of those attach with its
-/// components. A glyph can be there twice.
-fn parts_read(font: &Font, hosts: &[String]) -> Vec<String> {
+/// components. A glyph can be there twice. A picture of a letter between masters is out of date once one of them changed.
+pub fn parts_read(font: &Font, hosts: &[String]) -> Vec<String> {
     let mut read = with_components(font, hosts);
     let hints = read.iter().filter_map(|n| font.glyphs.get(n)).flat_map(|g| &g.layers).flat_map(|l| l.info.hints.iter());
     let attached: Vec<String> = hints.filter_map(used_glyph).map(|(_, name)| name.to_string()).collect();
