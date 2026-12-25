@@ -210,17 +210,13 @@ fn window_tab(tab: Option<u64>) -> String {
 
 /// Before an engine text command that names no tab: the live tab's text, made to show the edited glyph, goes to the
 /// engine under the window's tab id, which `params` gets, and Font View's list goes into a visible-glyph step. Returns
-/// that tab id, for [`after_engine`]. A command that names its own `tab` works on the engine's text of that tab alone.
+/// that tab id, for [`after_engine`]. The tab's own text changes only there, so a refused command changes nothing.
+/// A command that names its own `tab` works on the engine's text of that tab alone.
 pub fn before_engine(app: &mut GlyphCraftApp, id: &str, params: &mut Value) -> Option<String> {
     if !ENGINE_TEXT.contains(&id) || params.get("tab").is_some_and(|t| !t.is_null()) {
         return None;
     }
-    if id != "editView.getText"
-        && let Ok(font) = app.session.font()
-        && !super::shows_text(font, &app.view)
-    {
-        super::hold_shown_glyph(app);
-    }
+    let held = if id == "editView.getText" { None } else { super::text_of_shown_glyph(app) };
     let tab = window_tab(app.view.tabs.live());
     let map = params.as_object_mut()?;
     map.insert("tab".into(), json!(tab));
@@ -229,7 +225,12 @@ pub fn before_engine(app: &mut GlyphCraftApp, id: &str, params: &mut Value) -> O
         map.insert("listed".into(), json!(listed));
     }
     let state = &app.view.text;
-    let session = TextSession { text: state.text.clone(), direction: state.direction, kerning: state.kerning, ..TextSession::default() };
+    let session = TextSession {
+        text: held.unwrap_or_else(|| state.text.clone()),
+        direction: state.direction,
+        kerning: state.kerning,
+        ..TextSession::default()
+    };
     app.session.put_text_session(&tab, session).ok()?;
     Some(tab)
 }

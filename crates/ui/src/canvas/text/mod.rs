@@ -259,21 +259,26 @@ pub(crate) fn set_direction(app: &mut GlyphCraftApp, direction: Direction) {
     }
 }
 
-/// Makes the text show the shown glyph: an empty text, or one whose current glyph is another, becomes that glyph
-/// alone, the cursor before it. Entering text mode does this.
-pub fn hold_shown_glyph(app: &mut GlyphCraftApp) {
-    let Ok(font) = app.session.font() else { return };
-    let Some(shown) = crate::canvas::tools::edited_glyph(font, &app.view).map(str::to_string) else { return };
+/// The text that shows the shown glyph, where the tab's text does not: that glyph alone, the cursor before it.
+/// `None` where the text shows it already, or no glyph is shown.
+fn text_of_shown_glyph(app: &GlyphCraftApp) -> Option<Text> {
+    let font = app.session.font().ok()?;
+    let shown = crate::canvas::tools::edited_glyph(font, &app.view)?;
     if shows_text(font, &app.view) {
-        return;
+        return None;
     }
-    let typed = font.glyph(&shown).and_then(|g| g.unicodes.first().copied()).and_then(char::from_u32);
-    let text = &mut app.view.text;
+    let typed = font.glyph(shown).and_then(|g| g.unicodes.first().copied()).and_then(char::from_u32);
     let mut next = Text::new();
-    if next.replace(0..0, vec![Item::Glyph { name: shown.as_str().into(), typed }]).is_ok() {
-        next.set_cursor(0);
-        text.text = next;
-        text.touch();
+    next.replace(0..0, vec![Item::Glyph { name: shown.into(), typed }]).ok()?;
+    next.set_cursor(0);
+    Some(next)
+}
+
+/// Makes the text show the shown glyph ([`text_of_shown_glyph`]). Entering text mode does this.
+pub fn hold_shown_glyph(app: &mut GlyphCraftApp) {
+    if let Some(next) = text_of_shown_glyph(app) {
+        app.view.text.text = next;
+        app.view.text.touch();
     }
 }
 
