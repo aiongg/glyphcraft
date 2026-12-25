@@ -138,6 +138,11 @@ fn languages(t: &Tongue, font: &Font, usual: impl Fn(&str) -> Option<usize>) -> 
             held.extend(all.iter().map(|l| l.language.as_str()));
         }
     }
+    languages_holding(t, &held, usual)
+}
+
+/// [`languages`] where the names are in the languages `held`.
+pub(crate) fn languages_holding(t: &Tongue, held: &[&str], usual: impl Fn(&str) -> Option<usize>) -> Vec<(&'static str, String)> {
     // English is what every language gets.
     let tags = LANGUAGES.iter().map(|(tag, _)| *tag).filter(|tag| *tag != "ENG");
     let mut out: Vec<(&'static str, &str)> = tags.map(|tag| (tag, glyphcraft_engine::language_name(tag).unwrap_or(tag))).collect();

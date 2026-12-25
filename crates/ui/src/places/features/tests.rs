@@ -446,6 +446,23 @@ fn a_set_gets_the_name_apps_show() {
     assert_eq!(t.app.session.font().unwrap().features.features[0].labels[0].value, "Round n");
 }
 
+#[test]
+fn a_variant_and_its_forms_get_the_names_apps_show() {
+    let mut t = feature("cv01", "sub n from [o h];");
+    for (field, text) in [("Name", "Round n"), ("Form 2", "Open")] {
+        let field = control(&mut t, field, true);
+        t.ok("ui.click", json!({"element": field}));
+        t.frames(3);
+        t.ok("ui.text", json!({"text": text}));
+        key(&mut t, "Return", json!({}));
+        t.frames(3);
+    }
+    let names = glyphcraft_engine::features::variant_names::read(&code(&t));
+    assert_eq!(names.name[0].text, "Round n");
+    assert_eq!(names.forms[1][0].text, "Open");
+    assert!(names.forms[0].is_empty(), "the first form has none: {}", code(&t));
+}
+
 /// Features over a font whose code is one line that includes `caps.fea`, which holds `code`, in a folder of its own.
 fn including(name: &str, code: &str) -> (TestApp, PathBuf) {
     let folder = std::env::temp_dir().join(format!("glyphcraft-included-{name}-{}", std::process::id()));

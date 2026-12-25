@@ -255,6 +255,20 @@ guesses = [
 ]
 
 [[behavior]]
+id = "components.figureComposites"
+area = "components"
+milestone = "M6"
+summary = "Circled numbers (0 to 50) and ready fractions are composed from the figures: a fraction is its numerator figures, the fraction slash and its denominator figures; a circled number is a circle glyph with its figures in the middle, as wide as the circle. A missing part leaves the glyph empty."
+ref = "Reusing Shapes › Components"
+status = "inferred"
+notes = "Ours. Implemented in `components::figures`; Add Glyphs and Create Composite use it."
+guesses = [
+  "A numerator takes the .numr figures, else the superior ones, else .sups; a denominator .dnom, else the inferior ones, else .sinf, else .subs; a circled number .numr, else superior, else the plain figures; all figures of one number come from one of these sets.",
+  "The circle of a circled number is _part.circle, else the glyph of U+25EF, U+20DD or U+25CB; the black circled numbers are not composed.",
+  "The figures of a circled number stand side by side in the middle of the circle, scaled down to at most 70 % of its width and 60 % of its height, as components with alignment off.",
+]
+
+[[behavior]]
 id = "components.recipeSingleComponent"
 area = "components"
 milestone = "M6"

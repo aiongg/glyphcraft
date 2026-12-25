@@ -12,7 +12,8 @@ use std::sync::Arc;
 
 use egui::{Color32, Painter, pos2};
 pub use glyphcraft_engine::features::registry::{default_on, optional};
-use glyphcraft_model::{Features, Font};
+use glyphcraft_engine::features::variant_names;
+use glyphcraft_model::{DEFAULT_LANGUAGE, Features, Font, Localized, Snippet};
 use glyphcraft_textlayout::preview::{self, PreviewText};
 use glyphcraft_textlayout::shaping::FeatureSetting;
 use glyphcraft_textlayout::{Layout, Placed, PreviewShaper, Text, shape_line_with, tag};
@@ -53,15 +54,36 @@ pub fn name_in<'a>(t: &'a Tongue, tag: &'a str) -> Cow<'a, str> {
     if name == tag { Cow::Borrowed(tag) } else { t.name(name) }
 }
 
-/// The name `tag` was given in this font.
+/// The name a stylistic set was given in this font.
 pub fn own_name<'a>(doc: &'a Doc, tag: &str) -> Option<&'a str> {
-    let own = doc.font.features.features.iter().filter(|entry| entry.name.trim() == tag).filter_map(|entry| entry.labels.first());
-    own.map(|label| label.value.trim()).find(|name| !name.is_empty())
+    let own = doc.font.features.features.iter().filter(|entry| entry.name.trim() == tag).filter_map(|entry| usual(&entry.labels));
+    own.map(|label| label.value.trim()).next()
+}
+
+/// Of the names of one thing the one to show: for every program, else English, else the first.
+fn usual(labels: &[Localized]) -> Option<&Localized> {
+    let held = || labels.iter().filter(|label| !label.value.trim().is_empty());
+    let of = |tag: &str| held().find(|label| label.language == tag);
+    of(DEFAULT_LANGUAGE).or_else(|| of("ENG")).or_else(|| held().next())
+}
+
+/// The name one entry gives its feature: a stylistic set keeps its names beside the code, a character variant in it.
+pub fn entry_name(entry: &Snippet) -> Option<String> {
+    let tag = entry.name.trim();
+    if variant_names::is_variant(tag) && entry.code.contains("cvParameters") {
+        let names = variant_names::read(&entry.code).name;
+        let of = |language: &str| names.iter().find(|name| name.language == language);
+        if let Some(name) = of(DEFAULT_LANGUAGE).or_else(|| of("ENG")).or_else(|| names.first()) {
+            return Some(name.text.trim().to_string());
+        }
+    }
+    usual(&entry.labels).map(|label| label.value.trim().to_string())
 }
 
 /// What a feature is called in this font: the name it was given there, else [`name`].
 pub fn title(doc: &Doc, tag: &str) -> String {
-    own_name(doc, tag).unwrap_or_else(|| name(tag)).to_string()
+    let own = doc.font.features.features.iter().filter(|entry| entry.name.trim() == tag).find_map(entry_name);
+    own.unwrap_or_else(|| name(tag).to_string())
 }
 
 /// [`title`] in the language of `t`: a name the font gives stays.
