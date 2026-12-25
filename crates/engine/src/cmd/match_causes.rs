@@ -345,6 +345,13 @@ fn written(font: &Font, glyph: &Glyph, kind: Kind, apart: Apart<'_>, extra: Extr
     put("count", extra.counts.map(|(own, _)| json!(own)));
     put("others", extra.counts.map(|(_, others)| json!(others)));
     put("name", extra.name.map(|name| json!(name)));
+    if let Some(shape) = extra.shape.filter(|_| kind == Kind::Start) {
+        let nth = paths(layer).position(|(own, _)| own == shape);
+        put("begin", nth.and_then(|nth| begin(layer, against, nth)).map(|node| json!(node)));
+        if !majority {
+            put("beginAgainst", nth.and_then(|nth| begin(against, layer, nth)).map(|node| json!(node)));
+        }
+    }
     if glyph.info.locked {
         return Value::Object(out);
     }
@@ -354,6 +361,14 @@ fn written(font: &Font, glyph: &Glyph, kind: Kind, apart: Apart<'_>, extra: Extr
         put("repairAgainst", repair(font, glyph, kind, against, layer).map(Value::Array));
     }
     Value::Object(out)
+}
+
+/// The node of path `nth` of `layer` at which that path begins in `against`.
+fn begin(layer: &Layer, against: &Layer, nth: usize) -> Option<usize> {
+    let there = Layer { shapes: match_layer(against, layer).ok()??, ..layer.clone() };
+    let (now, then) = (paths(layer).nth(nth)?.1, paths(&there).nth(nth)?.1);
+    let start = then.nodes.get(then.start())?;
+    now.nodes.iter().position(|node| node.on_curve() && (node.x, node.y) == (start.x, start.y))
 }
 
 fn step(command: &str, mut params: Value) -> Value {
