@@ -94,7 +94,11 @@ fn entry_list(p: &Params, f: &Features) -> Result<Vec<EntryRef>> {
         return Err(p.bad("`entries` is empty"));
     }
     if list.len() > entry_count(f) {
-        return Err(p.bad(format!("`entries` names {} entries, more than the font has", list.len())));
+        return Err(p.bad(format!(
+            "`entries` names {} {entries}, more than the font has",
+            list.len(),
+            entries = glyphcraft_model::noun(list.len(), "entry", "entries")
+        )));
     }
     let mut seen = HashSet::new();
     let mut refs = Vec::new();

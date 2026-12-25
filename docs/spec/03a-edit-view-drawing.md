@@ -929,7 +929,7 @@ guide is deleted; `guide.remove` is our inferred command for it.
 - `Tab` / `Shift+Tab` step through guides; arrow keys move (1 / 10 / 100) (`guides.keyboard`).
 - `Alt`+drag duplicates (`guides.optionDragDuplicates`).
 - `guide.makeGlobal` / `guide.makeLocal` (context menu) convert between the kinds.
-- `guide.lock` ("Lock Guides"): not selectable, lock icon instead of knob. `guide.unlock`
+- `guide.lock` ("Lock Guide"): not selectable, lock icon instead of knob. `guide.unlock`
   ("Unlock Guide") from the context menu on that icon.
 
 Info box fields for a selected guide (`guides.infoBoxFields`; headless `guide.setProperties`):

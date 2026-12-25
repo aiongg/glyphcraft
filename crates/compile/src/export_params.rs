@@ -212,7 +212,14 @@ pub fn apply(font: Option<&Font>, resolved: &mut Resolved, warnings: &mut Vec<St
                 dropped = dropped.saturating_add(before.saturating_sub(g.components.len()));
             }
             if dropped > 0 {
-                warnings.push(format!("`{REMOVE_GLYPHS}` `export=0`: {dropped} components of glyphs that do not export were left out"));
+                warnings.push(format!(
+                    "`{REMOVE_GLYPHS}` `export=0`: {dropped} {components} left out",
+                    components = glyphcraft_model::noun(
+                        dropped,
+                        "component of a glyph that does not export was",
+                        "components of glyphs that do not export were"
+                    )
+                ));
             }
         }
     }

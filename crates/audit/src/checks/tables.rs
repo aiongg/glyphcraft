@@ -504,13 +504,19 @@ pub(crate) fn glyf_integrity(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sin
     let entries = loca.len() / width;
     let wanted = num_glyphs.saturating_add(1);
     if entries < wanted {
-        let msg = format!("The loca table has {entries} entries; maxp.numGlyphs of {num_glyphs} needs {wanted}.");
+        let msg = format!(
+            "The loca table has {entries} {entries_word}; maxp.numGlyphs of {num_glyphs} needs {wanted}.",
+            entries_word = glyphcraft_model::noun(entries, "entry", "entries")
+        );
         sink.push(Hit::new("loca-too-short", msg).data("entries", entries as f64).data("expected", wanted as f64).place(table_at(*b"loca")));
     }
     // A short table with an odd number of entries may hold the two bytes that pad it.
     let padding = usize::from(!long && wanted % 2 == 1);
     if entries > wanted.saturating_add(padding) {
-        let msg = format!("The loca table has {entries} entries; maxp.numGlyphs of {num_glyphs} needs only {wanted}.");
+        let msg = format!(
+            "The loca table has {entries} {entries_word}; maxp.numGlyphs of {num_glyphs} needs only {wanted}.",
+            entries_word = glyphcraft_model::noun(entries, "entry", "entries")
+        );
         sink.push(Hit::new("loca-too-long", msg).data("entries", entries as f64).data("expected", wanted as f64).place(table_at(*b"loca")));
     }
     let offset = |i: usize| -> Option<usize> {
@@ -543,9 +549,10 @@ pub(crate) fn glyf_integrity(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sin
     }
     if let Some((i, end)) = beyond {
         let msg = format!(
-            "The loca table points past the end of the glyf table ({} bytes) for {missing} glyph(s), first {}, which ends at byte {end}.",
+            "The loca table points past the end of the glyf table ({} bytes) for {missing} {glyph}, first {}, which ends at byte {end}.",
             glyf.len(),
-            namer.name(i as u32)
+            namer.name(i as u32),
+            glyph = glyphcraft_model::noun(missing, "glyph", "glyphs")
         );
         sink.push(Hit::new("missing-data", msg).data("glyphs", missing as f64).place(glyph_at(namer.name(i as u32), "glyf")));
     }
@@ -554,7 +561,10 @@ pub(crate) fn glyf_integrity(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sin
         && glyf.len() > last.saturating_add(3)
     {
         let unused = glyf.len().saturating_sub(last);
-        let msg = format!("The glyf table has {unused} bytes after the last glyph that no loca entry reaches.");
+        let msg = format!(
+            "The glyf table has {unused} {bytes} after the last glyph that no loca entry reaches.",
+            bytes = glyphcraft_model::noun(unused, "byte", "bytes")
+        );
         sink.push(Hit::new("unreachable-data", msg).data("bytes", unused as f64).place(table_at(*b"glyf")));
     }
 }
@@ -1590,10 +1600,12 @@ pub(crate) fn base_table(ctx: &BinaryCtx<'_>, params: &Params<'_>, sink: &mut Si
             };
             if values.base_coord_count() != tag_list.base_tag_count() {
                 let msg = format!(
-                    "The BASE {axis_name} values of script '{}' have {} coordinates for {} baseline tags.",
+                    "The BASE {axis_name} values of script '{}' have {} {coordinates} for {} {tags}.",
                     text(stag),
                     values.base_coord_count(),
-                    tag_list.base_tag_count()
+                    tag_list.base_tag_count(),
+                    coordinates = glyphcraft_model::noun(values.base_coord_count(), "coordinate", "coordinates"),
+                    tags = glyphcraft_model::noun(tag_list.base_tag_count(), "baseline tag", "baseline tags")
                 );
                 sink.push(Hit::new("coord-count-mismatch", msg).place(script_place()));
                 continue;

@@ -218,8 +218,13 @@ fn pack(_: &mut Session, p: &Value) -> Result<Value> {
         }
     }
     for (tag, index) in &forced {
-        let source =
-            fonts.get(*index).ok_or_else(|| p.bad(format!("`shareTables` names font {index}, but the inputs hold {} fonts", fonts.len())))?;
+        let source = fonts.get(*index).ok_or_else(|| {
+            p.bad(format!(
+                "`shareTables` names font {index}, but the inputs hold {} {fonts}",
+                fonts.len(),
+                fonts = glyphcraft_model::noun(fonts.len(), "font", "fonts")
+            ))
+        })?;
         let data = source.get(*tag).map(<[u8]>::to_vec).ok_or_else(|| p.bad(format!("font {index} has no '{}' table to share", tag_text(*tag))))?;
         // Every member gets its own copy of the table before the packer stores it once.
         total = fonts.iter().filter_map(|f| f.get(*tag)).fold(total, |sum, old| sum.saturating_add(data.len()).saturating_sub(old.len()));
@@ -292,7 +297,11 @@ fn unpack(_: &mut Session, p: &Value) -> Result<Value> {
         Some(v) => {
             let face = v.as_u64().and_then(|f| usize::try_from(f).ok()).ok_or_else(|| p.bad("`face` must be a member index or a PostScript name"))?;
             if face >= fonts.len() {
-                return Err(p.bad(format!("the file holds {} fonts; face {face} does not exist", fonts.len())));
+                return Err(p.bad(format!(
+                    "the file holds {} {fonts}; face {face} does not exist",
+                    fonts.len(),
+                    fonts = glyphcraft_model::noun(fonts.len(), "font", "fonts")
+                )));
             }
             vec![face]
         }
@@ -388,7 +397,10 @@ pub(super) fn write_all(files: &[(&Path, &[u8])], req: &OutputRequest) -> Result
                 }
             }
             if removed > 0 {
-                message.push_str(&format!("; the {removed} files written before it were removed"));
+                message.push_str(&format!(
+                    "; the {removed} {files} removed",
+                    files = glyphcraft_model::noun(removed, "file written before it was", "files written before it were")
+                ));
             }
             if !kept.is_empty() {
                 message.push_str(&format!("; these were written and remain: {}", kept.join(", ")));

@@ -74,7 +74,7 @@ fn pixels_rows_and_origin_are_set_with_undo_and_the_bitmap_grows_to_a_set_pixel(
     let e = refused(&mut s, "bitmap.setPixels", json!({"glyph": "A", "strike": {"ppem": 16}, "pixels": [{"x": 0, "y": 0, "value": 2}]}));
     assert!(e.contains("`value` from 0 to 1"), "{e}");
     let e = refused(&mut s, "bitmap.setPixels", json!({"glyph": "A", "strike": {"ppem": 16}, "rows": ["#.", "#"]}));
-    assert!(e.contains("row 1 is 1 pixels long"), "{e}");
+    assert!(e.contains("row 1 is 1 pixel long"), "{e}");
     let e = refused(&mut s, "bitmap.setPixels", json!({"glyph": "A", "strike": {"ppem": 16}, "advance": 3}));
     assert!(e.contains("follows its glyph's width"), "{e}");
     refused(&mut s, "bitmap.setPixels", json!({"glyph": "A", "strike": {"ppem": 12}, "rows": ["#"]}));

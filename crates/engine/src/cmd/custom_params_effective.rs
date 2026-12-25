@@ -475,7 +475,14 @@ pub(super) fn warnings(font: &Font, builds: &[Build]) -> Result<Vec<String>> {
     if out.len() > MAX_WARNINGS {
         let more = out.len() - MAX_WARNINGS;
         out.truncate(MAX_WARNINGS);
-        out.push(format!("{more} more custom parameters have no effect; font.customParameters.effective lists them"));
+        out.push(format!(
+            "{more} {parameters}",
+            parameters = glyphcraft_model::noun(
+                more,
+                "more custom parameter has no effect; font.customParameters.effective lists it",
+                "more custom parameters have no effect; font.customParameters.effective lists them"
+            )
+        ));
     }
     Ok(out)
 }

@@ -591,7 +591,13 @@ fn decompose_components(s: &mut Session, value: &Value) -> Result<Value> {
                             }
                             Some(Shape::Component(_)) => {}
                             Some(_) => return Err(p.bad(format!("shape {i} is not a component"))),
-                            None => return Err(p.bad(format!("shape {i} does not resolve: the layer has {} shapes", layer.shapes.len()))),
+                            None => {
+                                return Err(p.bad(format!(
+                                    "shape {i} does not resolve: the layer has {} {shapes}",
+                                    layer.shapes.len(),
+                                    shapes = glyphcraft_model::noun(layer.shapes.len(), "shape", "shapes")
+                                )));
+                            }
                         }
                     }
                     (list.clone(), Vec::new())
@@ -876,7 +882,16 @@ fn component_from_selection(s: &mut Session, value: &Value) -> Result<Value> {
                 }
                 let sp = split(layer, &picked, &name, &t.glyph, &mut done);
                 if sp.dropped_hints > 0 {
-                    warnings.push(format!("layer `{}`: {} hints linked moved and kept shapes and were removed", m.id, sp.dropped_hints));
+                    warnings.push(format!(
+                        "layer `{}`: {} {hints} removed",
+                        m.id,
+                        sp.dropped_hints,
+                        hints = glyphcraft_model::noun(
+                            sp.dropped_hints,
+                            "hint linked moved and kept shapes and was",
+                            "hints linked moved and kept shapes and were"
+                        )
+                    ));
                 }
                 part_layers.push(sp.part);
                 rewrites.push(sp.rest);

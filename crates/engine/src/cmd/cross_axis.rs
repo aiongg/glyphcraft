@@ -245,7 +245,13 @@ fn parse_side(p: &Params, font: &Font, at: &str, v: Option<&Value>) -> Result<Ve
 /// The cells of a draft card's side (`[{axis, on, value}]`) as the object [`parse_side`] reads: the cells that are on.
 fn card_side(p: &Params, font: &Font, at: &str, list: &[Value]) -> Result<Value> {
     if list.len() > font.axes.len() {
-        return Err(p.bad(format!("`{at}` lists {} cells; the font has {} axes", list.len(), font.axes.len())));
+        return Err(p.bad(format!(
+            "`{at}` lists {} {cells}; the font has {} {axes}",
+            list.len(),
+            font.axes.len(),
+            cells = glyphcraft_model::noun(list.len(), "cell", "cells"),
+            axes = glyphcraft_model::noun(font.axes.len(), "axis", "axes")
+        )));
     }
     let mut out = Map::new();
     for (n, cell) in list.iter().enumerate() {
@@ -473,7 +479,12 @@ fn path_difference(n: usize, a: &Path, b: &Path) -> Option<String> {
         return Some(format!("shape {n} is {} in the first font and {} in the second", c(a), c(b)));
     }
     if a.nodes.len() != b.nodes.len() {
-        return Some(format!("shape {n} has {} nodes in the first font and {} in the second", a.nodes.len(), b.nodes.len()));
+        return Some(format!(
+            "shape {n} has {} {nodes} in the first font and {} in the second",
+            a.nodes.len(),
+            b.nodes.len(),
+            nodes = glyphcraft_model::noun(a.nodes.len(), "node", "nodes")
+        ));
     }
     let (i, (x, y)) = a.indices_from_start().zip(a.from_start().zip(b.from_start())).find(|(_, (x, y))| x.kind != y.kind)?;
     Some(format!("node {} of shape {n} is {} in the first font and {} in the second", i + 1, node_kind(x.kind), node_kind(y.kind)))
@@ -514,7 +525,12 @@ fn anchors_by_name(layer: &Layer) -> HashMap<&str, &Anchor> {
 /// correspond. Images and shapes the model keeps unread stay as `a` has them.
 fn interpolate_layer(a: &Layer, b: &Layer, t: f64) -> std::result::Result<Layer, String> {
     if a.shapes.len() != b.shapes.len() {
-        return Err(format!("it has {} shapes in the first font and {} in the second", a.shapes.len(), b.shapes.len()));
+        return Err(format!(
+            "it has {} {shapes} in the first font and {} in the second",
+            a.shapes.len(),
+            b.shapes.len(),
+            shapes = glyphcraft_model::noun(a.shapes.len(), "shape", "shapes")
+        ));
     }
     let (anchors_a, anchors_b) = (anchors_by_name(a), anchors_by_name(b));
     if let Some(name) = a.anchors.iter().map(|x| x.name.as_str()).find(|n| !anchors_b.contains_key(n)) {

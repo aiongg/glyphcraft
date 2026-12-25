@@ -343,7 +343,10 @@ fn link_glyphs(font: &mut Font, linked: &Font, source: &str, warnings: &mut Vec<
 /// Warns that `count` intermediate layers of a linked file are not added.
 fn warn_crowded(param: &str, source: &str, count: usize, warnings: &mut Vec<String>) {
     if count > 0 {
-        warnings.push(format!("{param} `{source}`: {count} intermediate layers left out: their glyphs have a source at the same place already"));
+        warnings.push(format!(
+            "{param} `{source}`: {count} {layers} a source at the same place already",
+            layers = glyphcraft_model::noun(count, "intermediate layer left out: its glyph has", "intermediate layers left out: their glyphs have")
+        ));
     }
 }
 
@@ -450,7 +453,12 @@ fn link_master(font: &mut Font, linked: &Font, which: Option<&str>, source: &str
     warn_crowded(IMPORT_MASTER, source, crowded, warnings);
     if stopped > 0 {
         warnings.push(format!(
-            "{IMPORT_MASTER} `{source}`: {stopped} glyphs have an intermediate layer where the imported master is, so they do not interpolate until that layer is left out of interpolation or deleted"
+            "{IMPORT_MASTER} `{source}`: {stopped} {glyphs} until that layer is left out of interpolation or deleted",
+            glyphs = glyphcraft_model::noun(
+                stopped,
+                "glyph has an intermediate layer where the imported master is, so it does not interpolate",
+                "glyphs have an intermediate layer where the imported master is, so they do not interpolate"
+            )
         ));
     }
 

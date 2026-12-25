@@ -879,7 +879,12 @@ fn merge_fonts_to_masters(s: &mut Session, v: &Value) -> Result<Value> {
         let (font, unfiled) = font_ref(s, r)?;
         if unfiled > 0 {
             warnings.push(format!(
-                "`{r}`: {unfiled} image files are in a compressed or unsaved UFO, so its images of them name no file here; save that font as a .ufo folder or a .designspace first"
+                "`{r}`: {unfiled} {files} no file here; save that font as a .ufo folder or a .designspace first",
+                files = glyphcraft_model::noun(
+                    unfiled,
+                    "image file is in a compressed or unsaved UFO, so its images of it name",
+                    "image files are in a compressed or unsaved UFO, so its images of them name"
+                )
             ));
         }
         fonts.push((r.to_string(), font));
@@ -1032,7 +1037,13 @@ fn merge_sources(fonts: &[(String, Arc<Font>)]) -> std::result::Result<(&Font, V
     for (label, font) in fonts {
         let master = match font.masters.as_slice() {
             [m] => m,
-            list => return Err(format!("`{label}` has {} masters: each font to merge needs exactly one", list.len())),
+            list => {
+                return Err(format!(
+                    "`{label}` has {} {masters}: each font to merge needs exactly one",
+                    list.len(),
+                    masters = glyphcraft_model::noun(list.len(), "master", "masters")
+                ));
+            }
         };
         if font.units_per_em != base.units_per_em {
             return Err(format!("`{label}` has {} units per em and the first font {}", font.units_per_em, base.units_per_em));
@@ -1078,14 +1089,21 @@ fn merge_by_style(base: &Font, sources: Vec<MergeSource<'_>>) -> std::result::Re
         let own = super::merged_layers::fit(s.font, &axes, &location(s));
         if own.set_aside > 0 {
             notes.push(format!(
-                "`{label}`: {} intermediate and alternate layers are on an axis the merged font does not have, or has at another place for this font; they are backup layers now",
-                own.set_aside
+                "`{label}`: {} {layers} on an axis the merged font does not have, or has at another place for this font; {layers_word}",
+                own.set_aside,
+                layers = glyphcraft_model::noun(own.set_aside, "intermediate or alternate layer is", "intermediate and alternate layers are"),
+                layers_word = glyphcraft_model::noun(own.set_aside, "it is a backup layer now", "they are backup layers now")
             ));
         }
         if own.moved_components > 0 {
             notes.push(format!(
-                "`{label}`: components of {} layers were drawn at a location on such an axis; they are drawn at the master now",
-                own.moved_components
+                "`{label}`: components of {} {layers} drawn at the master now",
+                own.moved_components,
+                layers = glyphcraft_model::noun(
+                    own.moved_components,
+                    "layer were drawn at a location on such an axis; they are",
+                    "layers were drawn at a location on such an axis; they are"
+                )
             ));
         }
         if glyphcraft_interp::doc_rules::document_rules(s.font).is_some() {
@@ -1112,7 +1130,12 @@ fn merge_by_style(base: &Font, sources: Vec<MergeSource<'_>>) -> std::result::Re
     }
     if crowded > 0 {
         notes.push(format!(
-            "{crowded} intermediate layers stand where a master or an intermediate layer of another font does; they are backup layers now"
+            "{crowded} {layers}",
+            layers = glyphcraft_model::noun(
+                crowded,
+                "intermediate layer stands where a master or an intermediate layer of another font does; it is a backup layer now",
+                "intermediate layers stand where a master or an intermediate layer of another font does; they are backup layers now"
+            )
         ));
     }
     leave_designspaces(&mut out);

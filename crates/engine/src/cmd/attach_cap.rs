@@ -148,12 +148,23 @@ fn cap_target(p: &Params, layer: &glyphcraft_model::Layer, (sa, a): (usize, usiz
     let path = match layer.shapes.get(sa) {
         Some(Shape::Path(path)) => path,
         Some(_) => return Err(p.bad(format!("`points`: shape {sa} is not a path"))),
-        None => return Err(p.bad(format!("`points`: shape {sa} does not resolve: the layer has {} shapes", layer.shapes.len()))),
+        None => {
+            return Err(p.bad(format!(
+                "`points`: shape {sa} does not resolve: the layer has {} {shapes}",
+                layer.shapes.len(),
+                shapes = glyphcraft_model::noun(layer.shapes.len(), "shape", "shapes")
+            )));
+        }
     };
     let len = path.nodes.len();
     for n in [a, b] {
         match path.nodes.get(n) {
-            None => return Err(p.bad(format!("`points`: [{sa}, {n}] does not resolve: path {sa} has {len} nodes"))),
+            None => {
+                return Err(p.bad(format!(
+                    "`points`: [{sa}, {n}] does not resolve: path {sa} has {len} {nodes}",
+                    nodes = glyphcraft_model::noun(len, "node", "nodes")
+                )));
+            }
             Some(node) if !node.on_curve() => return Err(p.bad(format!("`points`: [{sa}, {n}] is an off-curve node; a cap sits on on-curve nodes"))),
             Some(_) => {}
         }
@@ -264,7 +275,13 @@ fn decompose(s: &mut Session, v: &Value) -> Result<Value> {
                 Some(list) => {
                     // The model's decompose takes segment components and brushes too.
                     for &i in list {
-                        let hint = hints.get(i).ok_or_else(|| p.bad(format!("`caps`: {i} does not resolve: the layer has {} hints", hints.len())))?;
+                        let hint = hints.get(i).ok_or_else(|| {
+                            p.bad(format!(
+                                "`caps`: {i} does not resolve: the layer has {} {hints}",
+                                hints.len(),
+                                hints = glyphcraft_model::noun(hints.len(), "hint", "hints")
+                            ))
+                        })?;
                         if !attach::is_cap(hint) {
                             return Err(p.bad(format!("`caps`: hint {i} is not a cap component")));
                         }
@@ -293,7 +310,9 @@ fn decompose(s: &mut Session, v: &Value) -> Result<Value> {
 fn change_caps(p: &Params, l: &mut glyphcraft_model::Layer, caps: &[usize], f: impl Fn(&CapHint, &mut Dict) -> Result<()>) -> Result<()> {
     let count = l.info.hints.len();
     for &i in caps {
-        let hint = l.info.hints.get_mut(i).ok_or_else(|| p.bad(format!("`caps`: {i} does not resolve: the layer has {count} hints")))?;
+        let hint = l.info.hints.get_mut(i).ok_or_else(|| {
+            p.bad(format!("`caps`: {i} does not resolve: the layer has {count} {hints}", hints = glyphcraft_model::noun(count, "hint", "hints")))
+        })?;
         let cap = attach::cap_hint(hint)
             .map_err(|m| p.bad(format!("`caps`: hint {i}: {m}")))?
             .ok_or_else(|| p.bad(format!("`caps`: hint {i} is not a cap component")))?;

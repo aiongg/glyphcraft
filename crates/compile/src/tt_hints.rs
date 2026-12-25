@@ -726,9 +726,14 @@ fn hinting_with(
         let instructions = if variable.is_some() && instructions.iter().any(extra) {
             on_regular_nodes = instructions.iter().filter(|t| !extra(t)).cloned().collect::<Vec<_>>();
             warnings.push(format!(
-                "glyph `{}`: {} TrueType instructions on extra nodes were left out, since a variable font keeps its overlaps",
+                "glyph `{}`: {} {instructions} left out, since a variable font keeps its overlaps",
                 g.name,
-                instructions.len().saturating_sub(on_regular_nodes.len())
+                instructions.len().saturating_sub(on_regular_nodes.len()),
+                instructions = glyphcraft_model::noun(
+                    instructions.len().saturating_sub(on_regular_nodes.len()),
+                    "TrueType instruction on extra nodes was",
+                    "TrueType instructions on extra nodes were"
+                )
             ));
             on_regular_nodes.as_slice()
         } else {
@@ -1162,7 +1167,10 @@ fn imported_glyph_programs(
         ));
     }
     if dropped > 0 {
-        warnings.push(format!("{dropped} imported glyph programs were left out of an instance away from its master"));
+        warnings.push(format!(
+            "{dropped} {programs} left out of an instance away from its master",
+            programs = glyphcraft_model::noun(dropped, "imported glyph program was", "imported glyph programs were")
+        ));
     }
     if !dependent.is_empty() {
         dependent.sort();

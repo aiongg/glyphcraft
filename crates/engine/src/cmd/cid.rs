@@ -512,9 +512,10 @@ fn insert_subfont(s: &mut Session, p: &Params, mut state: CidFont) -> Result<Val
     let font = s.font()?;
     if other.masters.len() != font.masters.len() {
         return Err(p.bad(format!(
-            "{source} has {} masters and the font {}; a sub-font's glyphs need one layer for each master",
+            "{source} has {} {masters} and the font {}; a sub-font's glyphs need one layer for each master",
             other.masters.len(),
-            font.masters.len()
+            font.masters.len(),
+            masters = glyphcraft_model::noun(other.masters.len(), "master", "masters")
         )));
     }
     if other.units_per_em != font.units_per_em {

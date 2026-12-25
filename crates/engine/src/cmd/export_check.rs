@@ -326,7 +326,7 @@ pub(super) struct Subject<'a> {
 
 /// The warning of a check that looked at `checked` of an export's `all` fonts.
 fn not_all_checked(checked: usize, all: usize) -> String {
-    format!("only the first {checked} of the export's {all} fonts were checked")
+    format!("only the first {checked} of the export's {all} {fonts} checked", fonts = glyphcraft_model::noun(all, "font was", "fonts were"))
 }
 
 /// What a check of one font found besides its problems.

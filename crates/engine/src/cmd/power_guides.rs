@@ -1090,7 +1090,11 @@ fn band_to_hint(s: &mut Session, p: &Params, t: &Targets, r: GuideRef) -> Result
     let g = placed(&stored, Holder::Layer, layer.width);
     let horizontal = parallel(&g, &level(0.0));
     if !horizontal && !parallel(&g, &Guide { angle: 90.0, ..Guide::default() }) {
-        return Err(p.bad(format!("`toHint` takes a horizontal or vertical guide, this one is at {} degrees", g.angle)));
+        return Err(p.bad(format!(
+            "`toHint` takes a horizontal or vertical guide, this one is at {} {degrees}",
+            g.angle,
+            degrees = glyphcraft_model::noun(g.angle, "degree", "degrees")
+        )));
     }
     let (at, across) = if horizontal { (g.y, normal(&g).y) } else { (g.x, normal(&g).x) };
     let other = at + thickness * across.signum();

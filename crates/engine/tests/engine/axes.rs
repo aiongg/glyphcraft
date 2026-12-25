@@ -852,7 +852,7 @@ fn a_removed_axis_leaves_nothing_behind() {
     assert_eq!(ignored_axes(&s), ["wght"]);
     assert_eq!(rule_sets(&s), [vec![range(Some(600.0), None)]], "the set about the width alone goes");
     let w = warnings(&out);
-    assert!(w.iter().any(|w| w.starts_with("2 cross-axis mapping(s)")), "{w:?}");
+    assert!(w.iter().any(|w| w.starts_with("2 cross-axis mappings")), "{w:?}");
     assert!(w.iter().any(|w| w.contains("feature `kern`")), "{w:?}");
 
     run(&mut s, "font.axes.remove", json!({"axis": "wght"}));

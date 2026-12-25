@@ -35,6 +35,7 @@ mod info;
 mod kerning;
 mod layer_info;
 pub mod node_width;
+mod noun;
 mod order;
 pub mod paint;
 pub mod param_names;
@@ -77,6 +78,7 @@ pub use info::{
 };
 pub use kerning::{KernContext, KernFirst, KernGroups, KernTable, KernWrite, Kerning, MasterKerning, glyphs_side, side_group, ufo_side};
 pub use layer_info::{Annotation, AxisRule, Background, Hint, Image, LayerAttrs, LayerInfo, LayerInfoBox, PaletteEntry, SmartPole};
+pub use noun::noun;
 pub use order::{
     GLYPH_ORDER_PARAM, Placement, glyph_order, glyph_order_names, glyph_order_sections, insert_by_sort_key, insertion_index, is_section_header,
     keeps_alternates, place_by_sort_key, sort_key,

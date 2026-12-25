@@ -298,7 +298,13 @@ fn flatten_components(s: &mut Session, v: &Value) -> Result<Value> {
                         }
                         Some(Shape::Component(_)) => {}
                         Some(_) => return Err(p.bad(format!("shape {i} is not a component"))),
-                        None => return Err(p.bad(format!("shape {i} does not resolve: the layer has {} shapes", layer.shapes.len()))),
+                        None => {
+                            return Err(p.bad(format!(
+                                "shape {i} does not resolve: the layer has {} {shapes}",
+                                layer.shapes.len(),
+                                shapes = glyphcraft_model::noun(layer.shapes.len(), "shape", "shapes")
+                            )));
+                        }
                     }
                 }
             }

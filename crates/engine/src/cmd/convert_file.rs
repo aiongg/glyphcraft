@@ -1065,7 +1065,10 @@ impl Staging {
             let mut kept = if replaced == 0 {
                 "nothing was written".to_string()
             } else {
-                format!("{replaced} existing outputs before it were already replaced; the new files were removed")
+                format!(
+                    "{replaced} {outputs} already replaced; the new files were removed",
+                    outputs = glyphcraft_model::noun(replaced, "existing output before it was", "existing outputs before it were")
+                )
             };
             if !kept_aside.is_empty() {
                 kept.push_str(&format!("; the previous content of {}", kept_aside.join(", of ")));

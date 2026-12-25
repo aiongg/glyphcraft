@@ -449,7 +449,15 @@ impl Designspace {
     /// Checks that a location has one usable value per axis.
     fn check_location(&self, values: &[f64]) -> Result<(), InterpError> {
         if values.len() != self.axes.len() {
-            return Err(InterpError::BadNumber { what: format!("a location with {} values for {} axes", values.len(), self.axes.len()) });
+            return Err(InterpError::BadNumber {
+                what: format!(
+                    "a location with {} {values} for {} {axes}",
+                    values.len(),
+                    self.axes.len(),
+                    values = glyphcraft_model::noun(values.len(), "value", "values"),
+                    axes = glyphcraft_model::noun(self.axes.len(), "axis", "axes")
+                ),
+            });
         }
         for (v, a) in values.iter().zip(&self.axes) {
             usable(*v, || format!("the {} coordinate {v}", a.name))?;

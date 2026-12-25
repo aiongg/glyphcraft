@@ -621,7 +621,11 @@ fn find_pattern(s: &mut Session, value: &Value) -> Result<Value> {
             let where_: Vec<String> = f
                 .runs
                 .iter()
-                .filter_map(|r| hit.outline.slots.get(r.contour).map(|shape| format!("path {shape} from node {} ({} nodes)", r.start, r.len)))
+                .filter_map(|r| {
+                    hit.outline.slots.get(r.contour).map(|shape| {
+                        format!("path {shape} from node {} ({} {nodes})", r.start, r.len, nodes = glyphcraft_model::noun(r.len, "node", "nodes"))
+                    })
+                })
                 .collect();
             let [a, b, c, d, dx, dy] = f.transform.as_coeffs();
             let scale = round2((a * d - b * c).abs().sqrt());

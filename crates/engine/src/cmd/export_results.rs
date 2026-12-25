@@ -76,7 +76,7 @@ fn status(command: &str, written: u64, skipped: usize, warnings: usize) -> Value
         text.push_str(&format!(", {skipped} skipped"));
     }
     if warnings > 0 {
-        text.push_str(&format!(", {warnings} warnings"));
+        text.push_str(&format!(", {warnings} {warnings_word}", warnings_word = glyphcraft_model::noun(warnings, "warning", "warnings")));
     }
     json!({
         "key": "glyphcraftExportStatus.wrote",

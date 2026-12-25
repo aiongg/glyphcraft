@@ -1322,16 +1322,26 @@ impl Project {
         }
         if !replaced.is_empty() {
             warnings.push(format!(
-                "{} glyphs get the code points their names and the GlyphOrderAndAliasDB give, not the source's: {}",
+                "{} {glyphs}, not the source's: {}",
                 replaced.len(),
-                listed(&replaced.iter().map(|n| shown(n)).collect::<Vec<_>>())
+                listed(&replaced.iter().map(|n| shown(n)).collect::<Vec<_>>()),
+                glyphs = glyphcraft_model::noun(
+                    replaced.len(),
+                    "glyph gets the code point its name and the GlyphOrderAndAliasDB give",
+                    "glyphs get the code points their names and the GlyphOrderAndAliasDB give"
+                )
             ));
         }
         if !overridden.is_empty() {
             warnings.push(format!(
-                "{} glyphs do not get the code point their names give, because a glyph named `uniXXXX` for it is there: {}",
+                "{} {glyphs}: {}",
                 overridden.len(),
-                listed(&overridden.iter().map(|n| shown(n)).collect::<Vec<_>>())
+                listed(&overridden.iter().map(|n| shown(n)).collect::<Vec<_>>()),
+                glyphs = glyphcraft_model::noun(
+                    overridden.len(),
+                    "glyph does not get the code point its name gives, because a glyph named `uniXXXX` for it is there",
+                    "glyphs do not get the code point their names give, because a glyph named `uniXXXX` for it is there"
+                )
             ));
         }
         for (name, cps, _) in codes {
@@ -1371,7 +1381,16 @@ impl Project {
                 }
             }
             if !dropped.is_empty() {
-                warnings.push(format!("{} glyphs the GlyphOrderAndAliasDB does not list are left out: {}", dropped.len(), listed(&dropped)));
+                warnings.push(format!(
+                    "{} {glyphs} left out: {}",
+                    dropped.len(),
+                    listed(&dropped),
+                    glyphs = glyphcraft_model::noun(
+                        dropped.len(),
+                        "glyph the GlyphOrderAndAliasDB does not list is",
+                        "glyphs the GlyphOrderAndAliasDB does not list are"
+                    )
+                ));
             }
             set_master_param(&mut font, DONT_USE_PRODUCTION_NAMES, Value::Bool(false));
             Arc::make_mut(&mut font.info).settings.disables_nice_names = None;

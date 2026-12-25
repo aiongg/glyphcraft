@@ -33,7 +33,12 @@ fn side_values(p: &Params, key: &str, count: usize) -> Result<Option<Vec<f64>>> 
         Value::Number(_) => vec![p.f64(key)?; count],
         Value::Array(items) => {
             if items.len() != count {
-                return Err(p.bad(format!("`{key}` holds {} values for {count} points; give one per point or a single number", items.len())));
+                return Err(p.bad(format!(
+                    "`{key}` holds {} {values} for {count} {points}; give one per point or a single number",
+                    items.len(),
+                    values = glyphcraft_model::noun(items.len(), "value", "values"),
+                    points = glyphcraft_model::noun(count, "point", "points")
+                )));
             }
             items.iter().map(|i| i.as_f64().ok_or_else(|| p.bad(format!("`{key}` must hold numbers, found {i}")))).collect::<Result<_>>()?
         }

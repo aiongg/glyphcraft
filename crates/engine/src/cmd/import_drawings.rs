@@ -771,7 +771,13 @@ fn settings(p: &Params, drawings: &Drawings, font: &Font) -> Result<Settings> {
         }
     }
     let count = drawings.files.len();
-    let long = |key: &str, len: usize| p.bad(format!("`{key}` has {len} entries for {count} files: give one for each file"));
+    let long = |key: &str, len: usize| {
+        p.bad(format!(
+            "`{key}` has {len} {entries} for {count} {files}: give one for each file",
+            entries = glyphcraft_model::noun(len, "entry", "entries"),
+            files = glyphcraft_model::noun(count, "file", "files")
+        ))
+    };
     if let Some(names) = p.opt_array("names")? {
         if names.len() != count {
             return Err(long("names", names.len()));
@@ -932,7 +938,11 @@ pub(super) fn import(s: &mut Session, p: &Params) -> Result<Value> {
     if jobs.is_empty()
         && let Some((file, why)) = failed.first()
     {
-        let more = if failed.len() > 1 { format!(" ({} more files failed)", failed.len() - 1) } else { String::new() };
+        let more = if failed.len() > 1 {
+            format!(" ({} {files} failed)", failed.len() - 1, files = glyphcraft_model::noun(failed.len() - 1, "more file", "more files"))
+        } else {
+            String::new()
+        };
         return Err(p.bad(format!("nothing was imported: {file}: {why}{more}")));
     }
 

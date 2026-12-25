@@ -194,7 +194,12 @@ pub(super) fn show_source_influence(s: &mut Session, value: &Value) -> Result<Va
     let mut location = ds.origin().map(|m| m.location.clone()).ok_or_else(|| p.bad("the font has no masters"))?;
     if let Some(given) = p.opt_object("location")? {
         if given.len() > ds.axes().len() {
-            return Err(p.bad(format!("`location` names {} axes; the font has {}", given.len(), ds.axes().len())));
+            return Err(p.bad(format!(
+                "`location` names {} {axes}; the font has {}",
+                given.len(),
+                ds.axes().len(),
+                axes = glyphcraft_model::noun(given.len(), "axis", "axes")
+            )));
         }
         for (tag, v) in given {
             let (i, _) = ds.axis(tag).ok_or_else(|| p.bad(format!("the font has no axis `{tag}`")))?;

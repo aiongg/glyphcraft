@@ -1369,7 +1369,13 @@ fn detect_component(s: &mut Session, value: &Value) -> Result<Value> {
                 Some(Shape::Path(path)) if path.closed && !path.nodes.is_empty() => contours.push(contour(path)),
                 Some(Shape::Path(_)) => return Err(p.bad(format!("path {i} is open or empty; only closed paths make a component"))),
                 Some(_) => return Err(p.bad(format!("shape {i} is not a path"))),
-                None => return Err(p.bad(format!("shape {i} does not resolve: the layer has {} shapes", layer.shapes.len()))),
+                None => {
+                    return Err(p.bad(format!(
+                        "shape {i} does not resolve: the layer has {} {shapes}",
+                        layer.shapes.len(),
+                        shapes = glyphcraft_model::noun(layer.shapes.len(), "shape", "shapes")
+                    )));
+                }
             }
         }
         let sigs = sorted_sigs(&contours);

@@ -504,7 +504,11 @@ fn refuse_failed(p: &Params, failed: &[Value], ignore: bool) -> Result<()> {
         return Ok(());
     }
     let first = failed.first().map(Value::to_string).unwrap_or_default();
-    Err(p.bad(format!("{} glyphs could not be done, the first {first}; pass ignoreErrors to write the rest", failed.len())))
+    Err(p.bad(format!(
+        "{} {glyphs} could not be done, the first {first}; pass ignoreErrors to write the rest",
+        failed.len(),
+        glyphs = glyphcraft_model::noun(failed.len(), "glyph", "glyphs")
+    )))
 }
 
 /// A source: open it, run the document command on the glyphs in a session of its own, keep the
