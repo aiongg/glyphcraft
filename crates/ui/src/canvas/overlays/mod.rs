@@ -173,6 +173,8 @@ pub struct OverlayData {
     pub global_guides: Vec<Guide>,
     /// The global guides whose filter leaves out the edited glyph, or the letter it is open inside.
     pub out_of_scope: Vec<usize>,
+    /// The width of the letter that the edited glyph is open inside, from which the global guides count then.
+    pub letter_width: Option<f64>,
     /// The crossings of each measurement guide with the outline.
     pub guide_rulers: Vec<(glyphcraft_tools::GuideRef, guides::Ruler)>,
     /// The Measurement tool's coordinates of the edited layer.
@@ -325,6 +327,12 @@ fn read_base(session: &mut Session, key: &BaseKey, data: &mut OverlayData, audit
         if let Ok(font) = session.font() {
             data.out_of_scope = guides::out_of_scope(session, font, &key.target, key.root.as_deref());
             let master = key.target.layer_in(font).map(|l| l.master.clone());
+            data.letter_width = key
+                .root
+                .as_deref()
+                .and_then(|root| font.glyph(root))
+                .zip(master.as_deref())
+                .and_then(|(root, master)| Some(root.layer(master)?.width));
             data.global_guides = font.masters.iter().find(|m| Some(&m.id) == master.as_ref()).map(|m| m.guides.clone()).unwrap_or_default();
         }
         data.lines = query(session, "guide.displayLines", Value::Object(target.clone())).map(|v| guides::DisplayLines::read(&v));

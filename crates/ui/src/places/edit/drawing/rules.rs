@@ -46,6 +46,9 @@ enum At {
 impl Draw {
     /// Draws both rulers where they show, whatever tool is on; a press on one pulls a guide for the letter `edited` onto the paper. Returns
     /// whether the pointer is theirs.
+    ///
+    /// They count in the units of the glyph that is edited, as Properties does, also where it is open inside a letter. A place that
+    /// turns or slants it leaves no level numbers of its own: there they count in the letter's units and give no guide.
     pub(super) fn rulers(&mut self, ui: &Ui, room: Rect, cx: &mut PlaceCx<'_>, edited: Option<&Edited>) -> bool {
         if !cx.old_window().view.display.rulers {
             if self.guide.is_some() {
@@ -56,15 +59,16 @@ impl Draw {
         }
         let app = cx.old_window();
         let camera = apply::camera(app);
-        // They measure the letter in the line, also while a glyph is open inside it.
-        let letter = camera.letter();
-        let rulers = shared::Rulers::new(room, letter.affine() * KPoint::ZERO, letter.scale());
+        let along = camera.along();
+        let counts = if along.is_some() { camera } else { camera.letter() };
+        let rulers = shared::Rulers::new(room, counts.affine() * KPoint::ZERO, counts.scale());
+        let rulers = along.map_or(rulers, |along| rulers.with_scale(along));
         rulers.paint(ui);
         let part = |rect: Rect, name: &str| ui.interact(rect, cx.slot.with(name), Sense::click_and_drag());
         let (corner, across, down) = (part(rulers.corner, "ruler corner"), part(rulers.top, "ruler top"), part(rulers.left, "ruler left"));
         let hovered = corner.hovered() || across.hovered() || down.hovered();
-        let Some(edited) = edited else {
-            // There is no letter a guide could go to.
+        let Some(edited) = edited.filter(|_| along.is_some()) else {
+            // There is no letter a guide could go to, or the numbers are not those of the one that is edited.
             self.put_back(cx);
             self.guide = None;
             return hovered;
@@ -108,11 +112,11 @@ impl Draw {
             } else if font.x.is_finite() && font.y.is_finite() {
                 let (mut x, mut y) = (font.x.round(), font.y.round());
                 if !free {
-                    let nodes = nodes(cx);
+                    let ([across, up], nodes) = (camera.along().unwrap_or([camera.scale(); 2]), nodes(cx));
                     if pull.angle == LIES {
-                        y = near(nodes.iter().map(|n| n.1), font.y, camera.scale()).unwrap_or(y);
+                        y = near(nodes.iter().map(|n| n.1), font.y, up.abs()).unwrap_or(y);
                     } else {
-                        x = near(nodes.iter().map(|n| n.0), font.x, camera.scale()).unwrap_or(x);
+                        x = near(nodes.iter().map(|n| n.0), font.x, across.abs()).unwrap_or(x);
                     }
                 }
                 if pull.at != At::Paper([x, y]) {

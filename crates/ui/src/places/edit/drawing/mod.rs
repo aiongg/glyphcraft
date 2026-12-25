@@ -181,7 +181,8 @@ impl Draw {
 
 impl Draw {
     /// What stands at the letter over the canvas: the numbers and the thickness of the strokes. They can be pressed while a
-    /// Select tool is on; the other tools draw there. Returns what they say.
+    /// Select tool is on; the other tools draw there. Returns what they say. A glyph that is open inside the letter has no numbers
+    /// under it, where the letter stands, and none at its strokes where its place turns it.
     fn on_top(&mut self, ui: &mut Ui, room: Rect, cx: &mut PlaceCx<'_>) -> Option<Edited> {
         let em = cx.view.em();
         let app = cx.old_window();
@@ -191,10 +192,10 @@ impl Draw {
         let edited = Edited::of(app, em)?;
         // Measure Stems is about them, whether they show with other tools or not.
         let measures = app.view.tool == "measurement" && app.tools.options.measure == Measures::Stems;
-        if self.stems || measures {
+        if (self.stems || measures) && camera.along().is_some() {
             self.stems(ui, cx, &edited, &camera, free);
         }
-        if cx.old_window().view.display.info {
+        if cx.old_window().view.display.info && camera.by.is_none() {
             // They are typed in whatever tool is on.
             self.numbers(ui, room, cx, &edited, &camera, !edited.beside);
         }
@@ -238,8 +239,11 @@ impl Draw {
         let glyph = layers.glyph_under(cx, look);
         let under = |painter: &Painter, camera: &Camera| {
             painter.extend(below.take());
-            layers::paint(glyph.as_slice(), ink, painter, camera);
-            layers::paint(&chosen, ink, painter, camera);
+            // These are painted upright: at a glyph that is open inside a letter where it is turned they would lie elsewhere.
+            if camera.is_upright() {
+                layers::paint(glyph.as_slice(), ink, painter, camera);
+                layers::paint(&chosen, ink, painter, camera);
+            }
             if let Some(colors) = &colors {
                 colors.paint(painter, camera);
             }

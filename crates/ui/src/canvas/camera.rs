@@ -15,6 +15,9 @@ use glyphcraft_engine::components::placed::{At, has_inverse};
 /// Why a point is refused before the canvas has been drawn.
 const NO_PLACE: &str = "the canvas has no size yet, so this point has no place on the screen; show a glyph in Edit and try again";
 
+/// The most a place may turn or slant an axis, in units across per unit along, for the axis to count as straight.
+const STRAIGHT: f64 = 1e-9;
+
 /// A glyph that is edited where a copy of it stands inside the letter in the line.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Placed {
@@ -91,6 +94,19 @@ impl Camera {
     pub fn scale(&self) -> f64 {
         self.by.map_or(self.view.zoom, |by| self.view.zoom * by.determinant().abs().sqrt())
     }
+
+    /// Screen points per font unit to the right and upwards, less than none along an axis that is mirrored. `None` for a glyph
+    /// whose place turns or slants it.
+    pub fn along(&self) -> Option<[f64; 2]> {
+        let Some(by) = self.by else { return Some([self.view.zoom; 2]) };
+        let [across, tilt, slant, up, ..] = by.as_coeffs();
+        (tilt.abs() < STRAIGHT && slant.abs() < STRAIGHT).then_some([self.view.zoom * across, self.view.zoom * up])
+    }
+
+    /// Whether the glyph stands as it is drawn: moved, or scaled by the same both ways, at most.
+    pub fn is_upright(&self) -> bool {
+        self.along().is_some_and(|[across, up]| across > 0.0 && (across - up).abs() <= across * STRAIGHT)
+    }
 }
 
 #[cfg(test)]
@@ -143,6 +159,24 @@ mod tests {
             assert_eq!(camera.letter(), plain);
         }
         assert_eq!(plain.placed(Some(Affine::scale(0.0))), plain, "without a way back there is no place");
+    }
+
+    #[test]
+    fn a_ruler_and_what_stands_behind_ask_how_a_glyph_stands() {
+        let camera = |by: Affine| plain().placed(Some(by));
+        let turned = Affine::rotate(30f64.to_radians());
+        let table = [
+            ("moved", Affine::translate((120.0, 30.0)), Some([0.5, 0.5]), true),
+            ("scaled", Affine::translate((120.0, 30.0)) * Affine::scale(0.4), Some([0.2, 0.2]), true),
+            ("mirrored", Affine::new([-1.0, 0.0, 0.0, 1.0, 400.0, 0.0]), Some([-0.5, 0.5]), false),
+            ("stretched", Affine::new([1.0, 0.0, 0.0, 2.0, 0.0, 0.0]), Some([0.5, 1.0]), false),
+            ("turned", turned, None, false),
+            ("slanted", Affine::new([1.0, 0.0, 0.3, 1.0, 0.0, 0.0]), None, false),
+        ];
+        for (name, by, along, upright) in table {
+            assert_eq!((camera(by).along(), camera(by).is_upright()), (along, upright), "{name}");
+        }
+        assert_eq!((plain().along(), plain().is_upright()), (Some([0.5, 0.5]), true));
     }
 
     /// The canvas asks for a place and never for what kind of copy it is of: this one is of no component.

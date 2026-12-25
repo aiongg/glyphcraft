@@ -20,8 +20,10 @@ use super::hit::Hit;
 use super::texts::Spot;
 use super::tool::{Button, Phase, Pointer, Tool, ToolDef};
 use super::{Canvas, EditWords, letter_area};
+use crate::app::Msg;
 use crate::app::catalog::SELECT_TOOL;
 use crate::canvas::hinting::INSTRUCTOR;
+use crate::canvas::tools::ToolInput;
 use crate::canvas::tools::tokens::ToolTokens;
 use crate::places::edit::drawing::{Draw, is_select, on_image, select_tool, selects, takes_press};
 use crate::places::kit::{self, Icon};
@@ -466,6 +468,19 @@ impl Tool for Outline {
         let at = at.filter(|at| paper.contains(*at) && ui.ctx().layer_id_at(*at).is_none_or(|l| l.order == Order::Background));
         // The tool begins its selection box sooner than the window calls a press a drag.
         let dragged = |at: Pos2| from.filter(|from| from.distance(at) >= ToolTokens::standard().drag_threshold);
+        if let Some(at) = at
+            && twice
+            && canvas.has_part()
+            && !canvas.is_covered(at)
+            && !self.draw.takes_click(app, at)
+        {
+            // Beside what is open inside the letter. The tool would take the click for one on the glyph that comes back, whose units are
+            // others.
+            app.sent.retain(|msg| !matches!(msg, Msg::Tool(ToolInput::Pointer(_))));
+            canvas.close_part(cx);
+            ui.ctx().request_repaint();
+            return;
+        }
         let Some(at) = at.filter(|at| !canvas.is_covered(*at) && !self.draw.takes_click(app, *at)) else { return };
         if canvas.is_beside(at) {
             canvas.click_beside(at, cx);

@@ -238,7 +238,7 @@ impl Draw {
                 add_part(cx);
             }
             if let Some(i) = opened {
-                cx.run("component.editBaseGlyph", json!({ "in": &*held, "layer": layer.id, "component": i }));
+                cx.run("component.editBaseGlyph", json!({ "in": &*held, "layer": layer.id, "side": "foreground", "component": i }));
             }
         });
     }

@@ -519,7 +519,13 @@ impl Canvas {
     }
 
     /// A click where [`Canvas::is_beside`] says so: in the band of a line it selects that line, elsewhere it deselects.
+    ///
+    /// While a glyph is open inside the held letter it does nothing: the second click closes one level ([`Canvas::close_part`]), and
+    /// this one would close them all.
     pub fn click_beside(&mut self, at: Pos2, cx: &mut PlaceCx<'_>) {
+        if self.has_part() {
+            return;
+        }
         let y = |y: f64| self.eye.to_screen((0.0, y).into()).y;
         let line = self.laid.blocks.iter().find(|block| at.y >= y(self.top_of(block)) && at.y < y(block.bottom)).map(|block| block.text);
         match line {
@@ -1979,7 +1985,8 @@ impl Canvas {
         })
     }
 
-    /// The letters that show, without the one today's canvas draws (`skip`). Those of the line in use lie on top.
+    /// The letters that show, without the one today's canvas draws (`skip`). The one that has a glyph open inside shows without that
+    /// ([`Canvas::paint_around`]). Those of the line in use lie on top.
     fn paint_letters(&self, painter: &Painter, look: &Look, ink: &Ink, skip: Option<Spot>) {
         self.paint_lines(painter, look, ink, skip, false);
         self.paint_lines(painter, look, ink, skip, true);
@@ -2004,7 +2011,8 @@ impl Canvas {
                 if letter.missing.is_none() && letter.drawn.bounds.is_none() && !cell::stands(&line.view, &letter.name) {
                     self.paint_undrawn(painter, look, (line, letter), &stage, (held == Some((l, i)), near.is_some()));
                 }
-                if skip == Some((l, i)) {
+                if skip == Some((l, i)) || (held == Some((l, i)) && self.paint_around(painter, look, ink, (stage.point(0.0, letter.y), stage.scale)))
+                {
                     continue;
                 }
                 if letter.missing.is_none()
@@ -2025,11 +2033,7 @@ impl Canvas {
                     continue;
                 }
                 match letter.missing {
-                    // The glyph that is open inside it is drawn over it.
-                    None => {
-                        let color = if self.has_part() && held == Some((l, i)) { look.pale } else { look.ink };
-                        ink.letter(painter, &letter.drawn, stage.point(0.0, letter.y), stage.scale, color);
-                    }
+                    None => ink.letter(painter, &letter.drawn, stage.point(0.0, letter.y), stage.scale, look.ink),
                     Some(c) => {
                         let Some(sign) = self.sign_of(c) else { continue };
                         let foot = stage.point(letter.drawn.width / 2.0, 0.0);
@@ -2597,7 +2601,9 @@ impl Edit {
         let hand = matches!(self.button, "hand" | "zoom");
         let types = self.tool_on().is_some_and(|tool| tool.types());
         if matches!(phase, Phase::Click | Phase::Double) && !types && !hand && self.canvas.is_beside(at) {
-            self.canvas.click_beside(at, cx);
+            if phase != Phase::Double || !self.canvas.close_part(cx) {
+                self.canvas.click_beside(at, cx);
+            }
             return;
         }
         self.tool(|tool, canvas| {
@@ -2901,7 +2907,7 @@ impl Place for Edit {
             let (draws, comes) = (self.draws_letters(), self.canvas.opened.is_some());
             self.canvas.bring_whole(draws);
             if comes && self.canvas.opened.is_none() {
-                self.canvas.came_whole();
+                self.canvas.came_whole(cx);
             }
         }
         self.open_wanted(cx);
@@ -2962,7 +2968,10 @@ impl Place for Edit {
             tool.behind(&painter, look, ink, &self.canvas);
         }
         self.panels.compare.behind(ui, &painter, &self.canvas, cx);
-        time("colors", || self.canvas.find_colors(look, cx));
+        time("colors", || {
+            self.canvas.find_colors(look, cx);
+            self.canvas.find_around(draws, cx);
+        });
         self.canvas.find_signs(cx);
         time("letters", || self.canvas.paint_letters(&painter, look, ink, open));
         self.canvas.painted = Some((painter.layer_id(), first.0..painter.add(Shape::Noop).0));
@@ -2988,6 +2997,7 @@ impl Place for Edit {
         self.checks.arrive(ui.ctx(), draws, cx);
         self.panels.compare.over(ui, &self.canvas, cx);
         self.missing_row(ui, space, cx);
+        self.part_bar(ui, space, cx);
     }
 
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {

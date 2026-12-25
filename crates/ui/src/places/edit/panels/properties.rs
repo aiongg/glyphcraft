@@ -105,7 +105,7 @@ fn selected(edit: &Edit, cx: &mut PlaceCx<'_>) -> Thing {
     if let Some(lacks) = letter.missing {
         return Thing::Missing(lacks.to_string().into());
     }
-    let name = Arc::clone(&letter.name);
+    let name = Arc::clone(edit.canvas.open_name().unwrap_or(&letter.name));
     // Paths selected on a full-color layer have their own forms, also while the row of the layer is selected.
     if let Some(row) = &edit.canvas.layers.selected
         && !on_color_path(row, &name, cx)

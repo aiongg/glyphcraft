@@ -61,7 +61,7 @@ pub fn power_guide_shapes(cx: &PaintCx<'_>) -> Drawn {
     let layer = &glyph.layer;
     for g in &layer.info.guides {
         let color = g.color.as_deref().and_then(parse_color).unwrap_or(t.guide_local).gamma_multiply(cx.tokens.guide_opacity);
-        guide(cx, &t, layer, (Holder::Layer, g), color, |l| l.glyph.is_none(), &mut out);
+        guide(cx, &t, layer, (Holder::Layer, g, layer.width), color, |l| l.glyph.is_none(), &mut out);
     }
     let data = cx.overlays.data;
     // As in `guides`: the global ones are those of the letter in the line, which hold no node of a glyph open inside it.
@@ -72,21 +72,23 @@ pub fn power_guide_shapes(cx: &PaintCx<'_>) -> Drawn {
             continue;
         }
         let color = g.color.as_deref().and_then(parse_color).unwrap_or(t.guide_global).gamma_multiply(cx.tokens.guide_opacity);
-        guide(&letter, &t, layer, (Holder::Master, g), color, |l| own && l.glyph.as_deref() == Some(glyph.name.as_str()), &mut out);
+        let held = (Holder::Master, g, data.letter_width.unwrap_or(layer.width));
+        guide(&letter, &t, layer, held, color, |l| own && l.glyph.as_deref() == Some(glyph.name.as_str()), &mut out);
     }
     out
 }
 
+/// Paints the guide `g` of a holder in a glyph so many units wide.
 fn guide(
     cx: &PaintCx<'_>,
     t: &OverlayTokens,
     layer: &Layer,
-    (holder, g): (Holder, &Guide),
+    (holder, g, width): (Holder, &Guide, f64),
     color: Color32,
     mine: impl Fn(&Link) -> bool,
     out: &mut Drawn,
 ) {
-    let knob = Point::new(placed_x(g, holder, layer.width), g.y);
+    let knob = Point::new(placed_x(g, holder, width), g.y);
     if !(knob.x.is_finite() && knob.y.is_finite()) {
         return;
     }

@@ -411,8 +411,9 @@ pub fn guide_shapes(cx: &PaintCx<'_>) -> Drawn {
             })
             .gamma_multiply(cx.tokens.guide_opacity);
         colors.insert(r, color);
-        let on = if r.scope == GuideScope::Global { &letter } else { cx };
-        let Some((left, right, knob)) = guide_line(on, g, r.scope.into(), glyph.layer.width) else { continue };
+        let own = glyph.layer.width;
+        let (on, width) = if r.scope == GuideScope::Global { (&letter, data.letter_width.unwrap_or(own)) } else { (cx, own) };
+        let Some((left, right, knob)) = guide_line(on, g, r.scope.into(), width) else { continue };
         let picked = cx.tools.selection.guides.contains(&r);
         let stroke = if picked && cx.tokens.hollow.is_some() {
             Stroke::new(t.guide_width * 1.5, cx.tokens.tools.selection)

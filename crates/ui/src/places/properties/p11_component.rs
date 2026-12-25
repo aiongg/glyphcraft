@@ -180,7 +180,10 @@ impl Parts {
     /// Opens the base glyph the components have in common, where the first of them stands.
     fn open_base(&self, cx: &mut PlaceCx<'_>) {
         if let Some(first) = self.part.components.first() {
-            cx.run("component.editBaseGlyph", json!({ "in": self.hand.glyph, "layer": self.hand.layer_id, "component": first }));
+            cx.run(
+                "component.editBaseGlyph",
+                json!({ "in": self.hand.glyph, "layer": self.hand.layer_id, "side": self.hand.side.as_str(), "component": first }),
+            );
         }
     }
 

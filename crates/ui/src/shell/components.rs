@@ -39,7 +39,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Edit Base Glyph",
         menu: &[],
         shortcut: None,
-        params: "{component?: index, glyph?: name, in?: name (default the edited glyph), layer?: id (default the layer shown)} edit a base glyph. `in` and `layer` name the layer that has the component. `component` is an index among its shapes; `glyph` names the base instead, for the selected component of that base, else the first; without both it is the only selected component. In Edit of the window with places the base opens where the component stands when it is a mark, but not a spacing combining one, or neither exported nor encoded; any other base, one the layer has no component of, and one scaled to nothing open as a letter of the text",
+        params: "{component?: index, glyph?: name, in?: name (default the edited glyph), layer?: id (default the layer shown), side?: \"foreground\" | \"background\" (default the side that is edited)} edit a base glyph. `in`, `layer` and `side` name the drawing that has the component. `component` is an index among its shapes; `glyph` names the base instead, for the selected component of that base, else the first; without both it is the only selected component. In Edit of the window with places the base opens where the component stands when it is a mark, but not a spacing combining one, or neither exported nor encoded; any other base, one the layer has no component of, and one scaled to nothing open as a letter of the text",
     },
     UiCommand {
         id: "cornerComponent.editGlyph",
@@ -206,13 +206,17 @@ fn base_asked(app: &GlyphCraftApp, p: &Value) -> Result<(String, Option<CopyIn>)
     };
     let layer = layer_of(app, font, &host, on)?;
     // The side that is edited, and what is selected, are of the layer that shows.
-    let side = shown.ok().filter(|(glyph, id, _)| *glyph == host && *id == layer.id).map(|(_, _, side)| side);
-    let shapes = layer.parts(side.unwrap_or_default()).shapes;
+    let edits = shown.ok().filter(|(glyph, id, _)| *glyph == host && *id == layer.id).map(|(_, _, side)| side);
+    let side = match string(p, "side")? {
+        Some(name) => LayerSide::parse(name).ok_or("`side` is \"foreground\" or \"background\"")?,
+        None => edits.unwrap_or_default(),
+    };
+    let shapes = layer.parts(side).shapes;
     let base_of = |i: usize| match shapes.get(i) {
         Some(Shape::Component(c)) => Some(c.glyph.as_str()),
         _ => None,
     };
-    let selected: Vec<usize> = app.tools.selection.shapes.iter().copied().filter(|&i| side.is_some() && base_of(i).is_some()).collect();
+    let selected: Vec<usize> = app.tools.selection.shapes.iter().copied().filter(|&i| edits == Some(side) && base_of(i).is_some()).collect();
     let component = match (given, named) {
         (Some(i), _) => {
             let base = base_of(i).ok_or_else(|| format!("shape {i} is not a component of the edited layer"))?;
@@ -232,8 +236,7 @@ fn base_asked(app: &GlyphCraftApp, p: &Value) -> Result<(String, Option<CopyIn>)
         None => return Err("select exactly one component, or give `component` or `glyph`".into()),
     };
     // What stands in the background is no part of the letter.
-    let foreground = side.unwrap_or_default() == LayerSide::Foreground;
-    let copy = component.filter(|_| foreground).map(|i| CopyIn { host, layer: layer.id.clone(), at: At::Shape(i) });
+    let copy = component.filter(|_| side == LayerSide::Foreground).map(|i| CopyIn { host, layer: layer.id.clone(), at: At::Shape(i) });
     Ok((base, copy))
 }
 

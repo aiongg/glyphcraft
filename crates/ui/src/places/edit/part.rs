@@ -5,6 +5,14 @@
 //! [`Part`] says what is open and [`PartView`] how one looks at it. The place is worked out anew in every pass ([`walk`]) and
 //! handed to the canvas with the glyph ([`Canvas::place_view`]). A copy in what is open opens one level deeper, and Escape leads
 //! back level by level ([`Canvas::close_part`]).
+//!
+//! | Module | Holds |
+//! |---|---|
+//! | [`around`] | the letter pale around what is open, and coming near to that |
+//! | [`bar`] | the bar over it: its name, how many glyphs use it, and the way back |
+
+mod around;
+mod bar;
 
 use std::sync::Arc;
 
@@ -14,7 +22,7 @@ use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use glyphcraft_tools::{Item, Selection};
 
 use super::eye::Eye;
-use super::{Canvas, Edit, Opened, drawing, letter_area, outline};
+use super::{Canvas, Edit, Opened, drawing, letter_area};
 use crate::canvas::camera::Placed;
 use crate::canvas::tools::apply;
 use crate::places::PlaceCx;
@@ -94,10 +102,25 @@ pub(super) struct PartView {
     still: Option<Affine>,
     /// A copy whose letter is still on its way.
     pub wanted: Option<PartAt>,
+    /// The letter without what is open in it, while the canvas draws that.
+    around: Option<around::Around>,
+    /// The glyphs that use what is open.
+    users: Option<bar::Users>,
+}
+
+/// A glyph on the way, with the copy in it that is open.
+struct Host<'f> {
+    glyph: &'f Glyph,
+    layer: &'f Layer,
+    at: At,
+    /// Its units to those of the letter.
+    by: Affine,
 }
 
 /// The way from a letter through the copies of a [`Part`], as far as the font has them.
-struct Walk {
+struct Walk<'f> {
+    /// The letter, then each original that has a further one open in it.
+    hosts: Vec<Host<'f>>,
     /// Those that were found, where they are now.
     steps: Vec<Step>,
     /// The units of the last original to those of the letter.
@@ -121,11 +144,12 @@ fn drawn<'f>(font: &'f Font, layer: &Layer, at: At, original: &str) -> Option<&'
     pinned.or_else(|| original.layer(&layer.master))
 }
 
-fn walk(part: &Part, font: &Font, root: &str, master: &str, before: Option<&Font>) -> Walk {
-    let mut walk = Walk { steps: Vec::with_capacity(part.steps.len()), by: Affine::IDENTITY, hangs: Vec::new(), lacks: false };
-    let mut host = font.glyph(root).and_then(|root| part.layer_in(root, master));
+fn walk<'f>(part: &Part, font: &'f Font, root: &str, master: &str, before: Option<&Font>) -> Walk<'f> {
+    let (hosts, steps) = (Vec::with_capacity(part.steps.len()), Vec::with_capacity(part.steps.len()));
+    let mut walk = Walk { hosts, steps, by: Affine::IDENTITY, hangs: Vec::new(), lacks: false };
+    let mut host = font.glyph(root).and_then(|root| Some((&**root, part.layer_in(root, master)?)));
     for step in &part.steps {
-        let Some(layer) = host else {
+        let Some((glyph, layer)) = host else {
             walk.lacks = true;
             break;
         };
@@ -135,7 +159,8 @@ fn walk(part: &Part, font: &Font, root: &str, master: &str, before: Option<&Font
         if !has_inverse(by) {
             break;
         }
-        host = drawn(font, layer, at, &copy.glyph);
+        walk.hosts.push(Host { glyph, layer, at, by: walk.by });
+        host = font.glyph(&copy.glyph).and_then(|original| Some((&**original, drawn(font, layer, at, &copy.glyph)?)));
         (walk.by, walk.hangs) = (by, copy.hangs);
         walk.steps.push(Step { at, base: Arc::from(copy.glyph) });
     }
@@ -151,6 +176,11 @@ impl Canvas {
     pub fn open_name(&self) -> Option<&Arc<str>> {
         self.held_spot()?;
         self.part.as_ref()?.steps.last().map(|step| &step.base)
+    }
+
+    /// The glyph one works on: what is open inside the held letter, else that letter.
+    pub fn edited_name(&self) -> Option<&Arc<str>> {
+        self.open_name().or_else(|| self.held().map(|(_, letter)| &letter.name))
     }
 
     /// Where what is open stands in the held letter; `None` also between two drawings, and where one on the way has none.
@@ -206,7 +236,6 @@ impl Canvas {
         if !deeper && letter.name != wanted.host {
             return false;
         }
-        let small = self.points(line) < outline::AIM;
         let own = line.view.weight().and_then(|weight| weight.drawn.as_deref()) != Some(wanted.layer.as_str());
         let mut part = match &self.part {
             Some(part) if deeper => part.clone(),
@@ -231,10 +260,7 @@ impl Canvas {
         self.part_view.still = None;
         self.tell(cx);
         self.point_canvas(cx);
-        // Points and handles show from a size on, and only then can one work on them.
-        if small {
-            self.approach();
-        }
+        self.come_near(cx);
         true
     }
 
@@ -252,8 +278,10 @@ impl Canvas {
         }
         self.tell(cx);
         self.point_canvas(cx);
-        // What is locked drops out of the selection in the next pass, whoever selects it.
-        cx.old_window().tools.selection = Selection::from_items(step.map(|step| match step.at {
+        // The copy is no shape of the background, which the canvas may show. What is locked drops out of the selection in the next
+        // pass, whoever selects it.
+        let app = cx.old_window();
+        app.tools.selection = Selection::from_items(step.filter(|_| !app.view.edit_background).map(|step| match step.at {
             At::Shape(shape) => Item::Shape(shape),
             At::Hint(hint) => Item::Hint(hint),
         }));
@@ -333,9 +361,10 @@ impl Canvas {
     }
 
     /// A letter that was opened has its view now: that is the one to go back to from what is open in it.
-    pub(super) fn came_whole(&mut self) {
+    pub(super) fn came_whole(&mut self, cx: &PlaceCx<'_>) {
         if let Some(eye) = self.part_view.eyes.first_mut() {
             *eye = self.eye;
+            self.come_near(cx);
         }
     }
 }

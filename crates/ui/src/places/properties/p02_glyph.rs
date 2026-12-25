@@ -207,7 +207,7 @@ impl Way {
                 let Some(drawn) = doc.font.glyph(&host).and_then(|glyph| glyph.layers.iter().find(|own| own.id == layer)) else { return };
                 let Some(copy) = copy_at(&doc.font, drawn, at) else { return };
                 if doc.data.as_deref().is_some_and(|data| opens(&doc.font, data, drawn, at) == Opens::InPlace) {
-                    cx.run("component.editBaseGlyph", json!({ "in": host, "layer": layer, "component": shape }));
+                    cx.run("component.editBaseGlyph", json!({ "in": host, "layer": layer, "side": "foreground", "component": shape }));
                 } else {
                     Way::Open(copy.glyph.into()).go(canvas, cx);
                 }
