@@ -48,7 +48,6 @@ pub const TRACK: egui::Vec2 = vec2(26.0, 16.0);
 /// Draws an example at the end of `room` one begins to read at, no wider than the room: the letters before a feature and,
 /// after an arrow, what they become. The letters of each side stand as the font sets them.
 pub fn example(ui: &Ui, view: &View, ink: &Ink, sample: &Sample, room: Rect, letters: f32, colour: Color32) {
-    let look = Look::of(ui);
     let (at, most, way) = (room.left_center(), room.width(), Way::of(room));
     let arrow = if sample.after.is_empty() { 0.0 } else { 26.0 };
     let one = letters / view.em() as f32;
@@ -66,7 +65,7 @@ pub fn example(ui: &Ui, view: &View, ink: &Ink, sample: &Sample, room: Rect, let
         return;
     }
     let (x, sign) = if way.turns() { (way.x(first), "←") } else { (end, "→") };
-    say(ui, way.pos(pos2(x + arrow / 2.0, at.y)), Align2::CENTER_CENTER, sign, font(size::SMALL), look.quiet);
+    say(ui, way.pos(pos2(x + arrow / 2.0, at.y)), Align2::CENTER_CENTER, sign, font(size::SMALL), colour);
     effects::draw(&painter, view, ink, &after, (begins(x + arrow, &after), y), scale, colour);
 }
 
