@@ -213,7 +213,7 @@ const PICKS: &[(&str, &str)] = &[
 const MASTER: &str = "canvas.master";
 
 /// Engine commands the glyph section shows, whose registry entries list no context.
-const GLYPH_ITEMS: &[&str] = &["glyph.setExport"];
+const GLYPH_ITEMS: &[&str] = &["glyph.setExport", "glyph.decomposeGlyph"];
 
 /// The glyph section's Show Glyph in Font View: selects the edited glyph in Font View and shows Font View.
 pub const SHOW_IN_FONT_VIEW: &str = "contextMenu.showGlyphInFontView";
@@ -273,6 +273,7 @@ const ORDER: &[&str] = &[
     ligature::MAKE,
     ligature::WITH_PREVIOUS,
     "glyph.makeAlternate",
+    "glyph.decomposeGlyph",
     SHOW_IN_FONT_VIEW,
     "path.expandOutline",
     "path.expandOutlineForAllMasters",

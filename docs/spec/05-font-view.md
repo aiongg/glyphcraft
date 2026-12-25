@@ -191,9 +191,10 @@ generated again; one written by hand gets a rule. An alternate of `O.ss01` is `O
 glyph is a form of, the forms it has, and which features would hide each.
 
 `glyph.makeLigature` is ours too: it makes one glyph of letters that stand side by side, with the
-letters as its components, gives it their kerning and writes the rule that joins them, in one undo
-step. A ligature that a rule already makes is left as it is. `glyph.setLigatureFeature` moves one
-to another feature and `glyph.ligature` reads one (12-feature-code.md › Ligatures).
+letters, or the shorter ligatures that show for them, as its components, gives it their kerning and
+writes the rule that joins them, in one undo step. A ligature that a rule already makes is left as it
+is. `glyph.setLigatureFeature` moves one to another feature and `glyph.ligature` reads one
+(12-feature-code.md › Ligatures).
 
 ### 3.3 Copy and paste between fonts
 

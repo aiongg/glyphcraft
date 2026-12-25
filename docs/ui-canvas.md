@@ -149,14 +149,16 @@ do not move on the screen.
 
 - **What is joined** (`Span`): the range of letters with Text, the pair with Kerning, else the held letter and the next one, or
   the one before it. They stand side by side on one line. A space or an accent alone can't be among them, and the row in a
-  menu says why it is off. Where it is on, it shows the letters it takes; a ligature among them goes by its own letters.
+  menu says why it is off. Where it is on, it shows the letters it takes; a ligature among them goes by its own letters, and the
+  longer one is built from it as it is drawn.
 - **Four doors**: the right click, the button in Properties of a selected range, the menu Glyph and Search. All fire
   `places.makeLigature`; `places.makeLigatureWithPrevious` takes the letter before. With a tool that draws, a right click on a
   letter that is too small to draw, or between two drawings, holds it and offers it with each neighbor (`Edit::letters_menu`).
 - **The ligature stands in the place of its letters** and is held, with Select. Its feature goes on in that line (`with`), because
-  the line belongs to the canvas and not to the font. The view stays where it is.
+  the line belongs to the canvas and not to the font. The line stays where the ligature begins (`Canvas::stay_before`).
 - **A ligature that stands in the line by itself**, put there from a panel, is no letter to a rule. When it is joined with
   others, the letters it is made of take its place (`Made::instead`), and undo puts it back.
+- **Its parts are linked**: Decompose Glyph, in the right click on any glyph with components, turns them into outlines.
 - **Undo brings back** the selected letters, the tool and the features of the line, and redo the ligature
   (`Edit::follow_ligature`). A line that was written in since is left alone.
 - **The section Ligature** is the first one of a ligature: its letters, its feature, and the chip of that feature in the line.

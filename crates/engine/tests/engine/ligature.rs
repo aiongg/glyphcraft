@@ -121,11 +121,36 @@ fn the_name_says_the_letters_and_a_ligature_counts_as_its_letters() {
     let r = make(&mut s, &["t_t.liga", "t"]);
     assert_eq!(r["letters"], json!(["t", "t", "t"]));
     assert_eq!(r["glyph"], "t_t_t.liga");
-    assert_eq!(component_names(&s, "t_t_t.liga"), ["t", "t", "t"]);
 
     let mut s = font(&["odieresis"]);
     assert_eq!(make(&mut s, &["f", "odieresis"])["glyph"], "f_odieresis.liga");
     assert_eq!(component_names(&s, "f_odieresis.liga"), ["f", "odieresis"]);
+}
+
+/// What was drawn in a ligature shows in a longer one that is made with it, and the rule still takes the letters.
+#[test]
+fn a_longer_ligature_is_built_from_the_drawn_shorter_one() {
+    let mut s = font(&[]);
+    for (name, width) in [("t", 300), ("e", 400)] {
+        run(&mut s, "path.addRectangle", json!({"glyph": name, "x": 50, "y": 0, "width": width, "height": 500}));
+    }
+    make(&mut s, &["t", "t"]);
+    run(&mut s, "path.addRectangle", json!({"glyph": "t_t.liga", "x": 100, "y": 400, "width": 900, "height": 40}));
+    let r = one_step(&mut s, "glyph.makeLigature", json!({"letters": ["t_t.liga", "e"]}));
+    assert_eq!((&r["glyph"], &r["letters"]), (&json!("t_t_e.liga"), &json!(["t", "t", "e"])));
+    assert_eq!(parts(&s, "t_t_e.liga", "m01"), (vec![("t_t.liga".to_string(), 0.0), ("e".to_string(), 1200.0)], 1800.0));
+    assert!(all_code(&s, "liga").contains("sub t t e by t_t_e.liga;"), "{:?}", code(&s, "liga"));
+    assert_eq!(shaped(&s, "tte", &[b"liga"]), ["t_t_e.liga"]);
+}
+
+/// A ligature nobody has drawn would leave a gap: its letters stand for it.
+#[test]
+fn a_ligature_with_nothing_to_show_gives_its_letters() {
+    let mut s = font(&["t_t.liga"]);
+    run(&mut s, "path.addRectangle", json!({"glyph": "t", "x": 50, "y": 0, "width": 300, "height": 500}));
+    make(&mut s, &["t", "t"]);
+    make(&mut s, &["t_t.liga", "e"]);
+    assert_eq!(component_names(&s, "t_t_e.liga"), ["t", "t", "e"]);
 }
 
 #[test]

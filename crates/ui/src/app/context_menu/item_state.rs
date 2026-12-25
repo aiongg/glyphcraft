@@ -97,6 +97,7 @@ pub fn visible(scene: &Scene, selection: &Selection, id: &str) -> bool {
     let guides: Vec<_> = selection.guides.iter().filter_map(|&r| guide_drag::guide(scene, r).map(|g| (r, g))).collect();
     let guides_locked = !guides.is_empty() && guides.iter().all(|(_, g)| g.locked);
     match one_layer(id) {
+        "glyph.decomposeGlyph" => scene.layer.shapes.iter().any(|shape| matches!(shape, glyphcraft_engine::model::Shape::Component(_))),
         "path.lockPath" => !all_locked,
         "path.unlockPath" => all_locked,
         "guide.unlock" => guides_locked,
