@@ -282,25 +282,30 @@ fn describe(entries: &Features, d: &EntryDiagnostic) -> String {
     format!("feature code: {}{}", d.message(), place.unwrap_or_default())
 }
 
-/// The words after the count in the warning of [`rules_left_out`].
-const LEFT_OUT: [&str; 2] = [" rule left out: it needs glyphs that aren't exported", " rules left out: they need glyphs that aren't exported"];
 /// Most rules that warning lists.
 const MAX_LISTED_RULES: usize = 100;
 
 /// Whether `warning` is the one about the rules a font lost with the glyphs it is made without.
 pub fn tells_rules_left_out(warning: &str) -> bool {
-    LEFT_OUT.iter().any(|words| warning.lines().next().is_some_and(|line| line.ends_with(words)))
+    let line = warning.lines().next().unwrap_or_default();
+    line.split(' ').next().and_then(|count| count.parse().ok()).is_some_and(|count| left_out_line(count) == line)
+}
+
+/// The first line of the warning of [`rules_left_out`], each form a whole text for the translators.
+fn left_out_line(count: usize) -> String {
+    match count {
+        1 => "1 rule left out: it needs glyphs that aren't exported".to_string(),
+        n => format!("{n} rules left out: they need glyphs that aren't exported"),
+    }
 }
 
 /// One warning about `rules`, which the tables do not have: how many, then a line for each with its
 /// place and what it lacks.
 fn rules_left_out(entries: &Features, map: &SourceMap, rules: &[LeftOutRule]) -> Option<String> {
-    let [one, many] = LEFT_OUT;
-    let mut text = match rules.len() {
-        0 => return None,
-        1 => format!("1{one}"),
-        n => format!("{n}{many}"),
-    };
+    if rules.is_empty() {
+        return None;
+    }
+    let mut text = left_out_line(rules.len());
     for rule in rules.iter().take(MAX_LISTED_RULES) {
         text.push('\n');
         // Text a pass wrote has no place in the entries.
