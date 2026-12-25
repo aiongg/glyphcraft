@@ -319,19 +319,21 @@ fn placed(id: &str, reply: &Value) -> Option<Placed> {
 /// tab's list, so what is typed next goes to them. One that is removed stays selected by its id: Undo brings it back so, and the first
 /// entry shows while no selected one is there.
 pub fn after_run(app: &mut GlyphCraftApp, id: &str, reply: &Value) {
-    match placed(id, reply) {
-        Some(Placed::Masters(places)) => {
+    let Some(placed) = placed(id, reply) else { return };
+    match placed {
+        Placed::Masters(places) => {
             if let Ok(selected) = super::font_info_masters::masters_at(app, &places) {
                 app.view.font_info.masters.selected = selected;
             }
         }
-        Some(Placed::Exports(places)) => {
+        Placed::Exports(places) => {
             if let Ok(selected) = super::font_info_tabs::exports_at(app, &places) {
                 app.view.font_info.exports.selected = selected;
             }
         }
-        None => {}
     }
+    // A move to where the entries stand already changes no font, but what is selected.
+    app.view_changed();
 }
 
 fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
