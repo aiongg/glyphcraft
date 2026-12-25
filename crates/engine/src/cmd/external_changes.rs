@@ -296,7 +296,8 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
         Ok(font)
     };
     let (base_named, saved_named, disk_named) = (by_lists(base_read)?, by_lists(&saved_read)?, by_lists(&disk_read)?);
-    let diff = compare(&base_named, &saved_named, &cur_read, &disk_named);
+    let mut diff = compare(&base_named, &saved_named, &cur_read, &disk_named);
+    diff.leave_out_gone(base_read, &disk_read);
     let text = match p.opt_str("glyph")? {
         Some(name) => Some(glyph_text(&p, &cur_read, &disk_named, name)?),
         None => None,
@@ -526,6 +527,22 @@ impl Diff {
 
     fn items(&self) -> usize {
         self.glyphs.iter().map(GlyphDiff::items).sum::<usize>() + self.parts.len()
+    }
+
+    /// Leaves out the glyphs and layers that the document no longer has and the file stores as before, though their instructions name other
+    /// zones or stems now: there is nothing left that could take those.
+    fn leave_out_gone(&mut self, base: &Font, disk: &Font) {
+        self.glyphs.retain_mut(|g| {
+            let name = g.name.as_str();
+            match g.change {
+                Change::Added => base.glyphs.get(name) != disk.glyphs.get(name),
+                Change::Removed => true,
+                Change::Changed => {
+                    g.layers.retain(|(id, change)| *change != Change::Added || layer_in(base, name, id) != layer_in(disk, name, id));
+                    g.attributes || !g.layers.is_empty()
+                }
+            }
+        });
     }
 
     fn glyph(&self, name: &str) -> Option<&GlyphDiff> {

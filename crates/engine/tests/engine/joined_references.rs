@@ -291,6 +291,37 @@ fn paths_of_a(s: &Session) -> usize {
     s.font().unwrap().glyph("A").unwrap().layers[0].shapes.len()
 }
 
+/// Makes `theirs` the font at `mine` with another name for thin and one stem more. All glyphs are stored as in `mine`.
+fn rename_first_stem(mine: &Path, theirs: &Path) {
+    let mut other = open(mine, false);
+    run(&mut other, "font.stems.set", json!({ "stem": "thin", "name": "hair" }));
+    stem(&mut other, "extra", "vertical");
+    run(&mut other, "file.saveAs", json!({ "path": theirs, "force": true }));
+}
+
+#[test]
+fn a_letter_or_layer_removed_here_stays_away_when_only_its_stem_changed_in_the_file() {
+    let (dir, mine, theirs) = same_number("review-removed");
+    let mut font = open(&mine, false);
+    let backup = run(&mut font, "layers.addBackupLayer", json!({ "glyphs": ["A"] }))["layer"].clone();
+    run(&mut font, "file.save", json!({}));
+    rename_first_stem(&mine, &theirs);
+    let before = std::fs::read(&mine).unwrap();
+    let layers = |s: &Session| s.font().unwrap().glyph("A").map(|g| g.layers.len());
+    let edits = [("glyph.removeGlyph", json!({ "glyphs": ["A"] }), None), ("layers.delete", json!({ "glyphs": ["A"], "layers": [backup] }), Some(1))];
+    for (command, params, left) in edits {
+        std::fs::write(&mine, &before).unwrap();
+        let mut s = reviewed(&mine, &theirs, false, |s| {
+            run(s, command, params.clone());
+        });
+        assert_eq!(layers(&s), left, "{command}");
+        let reply = run(&mut s, "file.reviewExternalChanges", json!({ "accept": "all" }));
+        assert_eq!(layers(&s), left, "{command}: {reply}");
+        assert_eq!(reply["rejected"], 0, "{command}: {reply}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_stem_of_the_file_comes_without_the_drawing_it_did_not_change() {
     let draw = |s: &mut Session| square(s, "A", 600, 50);
@@ -307,10 +338,7 @@ fn a_stem_of_the_file_comes_without_the_drawing_it_did_not_change() {
     }
     // The file has another name for thin, and one stem more.
     let (dir, mine, theirs) = same_number("review-renamed");
-    let mut other = open(&mine, false);
-    run(&mut other, "font.stems.set", json!({ "stem": "thin", "name": "hair" }));
-    stem(&mut other, "extra", "vertical");
-    run(&mut other, "file.saveAs", json!({ "path": theirs }));
+    rename_first_stem(&mine, &theirs);
     let mut s = reviewed(&mine, &theirs, false, draw);
     accept_the_rest(&mut s, &mine, "hair", "renamed there");
     assert_eq!(paths_of_a(&s), 2, "the path that was not saved");
