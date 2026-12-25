@@ -67,6 +67,27 @@ fn the_rules_of_a_file_are_those_of_its_changed_text() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The compiler goes on to the next file of that name too.
+#[cfg(unix)]
+#[test]
+fn the_rules_of_a_file_that_may_not_be_read_are_those_of_the_next_one_of_its_name() {
+    let (mut s, dir) = including("includes-rules-refused", "parts/all.fea");
+    std::fs::create_dir_all(dir.join("parts")).unwrap();
+    std::fs::write(dir.join("parts/all.fea"), "include(rules.fea);\n").unwrap();
+    let secret = dir.parent().unwrap().join("secret.fea");
+    std::fs::write(&secret, "sub a by b;\n").unwrap();
+    std::fs::remove_file(dir.join("rules.fea")).unwrap();
+    std::os::unix::fs::symlink(&secret, dir.join("rules.fea")).unwrap();
+    let roots = AutomationRoots::new(Some(&dir), Some(&dir)).unwrap().unwrap();
+    confine(Some(&roots), || {
+        refused(&mut s, "font.features.rules", json!({"included": true}));
+        std::fs::write(dir.join("parts/rules.fea"), "sub a by b;\nsub b by a;\n").unwrap();
+        let rules = run(&mut s, "font.features.rules", json!({"included": true}));
+        assert_eq!(rules["rules"].as_array().unwrap().len(), 2, "{rules}");
+    });
+    std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+}
+
 #[test]
 fn a_file_changed_on_disk_is_not_overwritten_unasked() {
     let (mut s, dir) = including("includes-conflict", "rules.fea");

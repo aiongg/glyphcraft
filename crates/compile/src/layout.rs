@@ -339,6 +339,7 @@ pub(crate) fn rules_left_out_of(font: &Font, resolved: &Resolved, glyphs: Vec<Re
         first_name_id: 256,
         include_dir: options.feature_dir.as_deref(),
         include_check: options.include_check.as_ref(),
+        include_texts: &options.include_texts,
         variable: None,
         feature_axes: None,
     };
