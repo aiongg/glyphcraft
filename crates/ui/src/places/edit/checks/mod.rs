@@ -102,6 +102,8 @@ craft::ui::words! {
         fixed_font: "glyphcraftChecks.fixedFont" = "Fixed.";
         /// With how many of its faults are left.
         fixed_part: template "glyphcraftChecks.fixedPart" = "Fixed in part: {n} left.";
+        /// Behind the number of glyphs: how many faults of the font or of pairs are left.
+        font_left: template "glyphcraftChecks.fontLeft" = "Left in the font: {n}.";
         /// Behind that: in how many glyphs some of the faults are left, and in how many the repair was not made, and why.
         stay_part: template "glyphcraftChecks.stayPart" = "Faults left in {n}.";
         stay_faults: template "glyphcraftChecks.stayFaults" = "Not fixed in {n}: that would make more faults than it repairs.";
