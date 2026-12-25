@@ -392,7 +392,7 @@ impl Places {
         let untold = self.kept.borrow_mut().work.untold();
         let names: Vec<String> = untold.into_iter().filter_map(def).map(|d| (d.title)(ui)).collect();
         let words = Env::of(ui).words::<FrameWords>();
-        (!names.is_empty()).then(|| words.too_large.as_str().replace("{place}", &names.join(", ")))
+        (!names.is_empty()).then(|| words.too_large.fill(&[("place", names.join(", ").as_str())]))
     }
 
     /// The window as it was left last.

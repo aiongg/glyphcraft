@@ -11,7 +11,7 @@ use crate::app::{GlyphCraftApp, document_menu};
 /// The open fonts and projects, the active font with a check mark.
 fn open_fonts(app: &GlyphCraftApp) -> Vec<Node> {
     let open = document_menu::open_documents(&app.session);
-    open.into_iter().map(|font| Node::Item(Item::new(font.command, font.label).check(font.active))).collect()
+    open.into_iter().map(|font| Node::Item(Item::new(font.command, document_menu::drawn(&app.tongue, &font.label)).check(font.active))).collect()
 }
 
 /// Whether the font's name has a menu to open.

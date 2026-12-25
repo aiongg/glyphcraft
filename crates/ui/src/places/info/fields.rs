@@ -42,7 +42,7 @@ impl Fields {
         cx.ask(FIELD, command, params);
     }
 
-    /// Carries out `turn` for the field `key` as one undo step, which a drag calls `label`: `command` states the whole change
+    /// Carries out `turn` for the field `key` as one undo step, which a drag calls `label`, in English: `command` states the whole change
     /// for a value.
     pub fn turn<T>(&mut self, cx: &mut PlaceCx<'_>, key: &str, label: &str, turn: Turn<T>, command: impl Fn(T) -> CommandRef) {
         match turn {

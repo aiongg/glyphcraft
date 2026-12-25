@@ -83,7 +83,7 @@ impl<'a, T: Clone + PartialEq> List<'a, T> {
         List { icon: Some(icon), ..self }
     }
 
-    /// It opens with a search called `find`, for a list with more than one sees at once. It finds the words and the notes.
+    /// It opens with a search called `find`, for a list with more than one sees at once. It finds the words, also in English, and the notes.
     #[must_use]
     pub fn find(self, find: &'a str) -> Self {
         List { find, ..self }
@@ -167,7 +167,8 @@ impl<'a, T: Clone + PartialEq> List<'a, T> {
             let find = find.trim().to_lowercase();
             let rank = |choice: &Choice<T>| {
                 let words = choice.words.to_lowercase();
-                (words.contains(&find) || choice.note.to_lowercase().contains(&find)).then(|| !words.starts_with(&find))
+                let english = || super::super::key(ui, &choice.words).to_lowercase().contains(&find);
+                (words.contains(&find) || choice.note.to_lowercase().contains(&find) || english()).then(|| !words.starts_with(&find))
             };
             let mut some: Vec<(bool, usize, &Choice<T>)> =
                 self.choices.iter().enumerate().filter_map(|(nth, choice)| Some((rank(choice)?, nth, choice))).collect();

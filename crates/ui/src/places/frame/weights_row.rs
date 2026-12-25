@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Align, Align2, Galley, Id, Painter, Rect, ScrollArea, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use glyphcraft_model::{Font, axes};
 use serde_json::json;
@@ -422,7 +422,7 @@ fn around(painter: &Painter, cell: Rect, stroke: Stroke) {
 }
 
 /// The command that makes the held place a style; `None` where one is, and in a font without axes.
-fn style_here(doc: &Doc, held: &Weight, words: &WeightsWords) -> Option<CommandRef> {
+fn style_here(doc: &Doc, held: &Weight) -> Option<CommandRef> {
     let font = &doc.font;
     let here = |location: &[f64]| held.location.iter().enumerate().all(|(i, v)| (axes::design_value(location, i) - v).abs() < APART);
     if font.axes.is_empty() || font.instances.iter().any(|style| style.kind.is_none() && here(&style.location)) {
@@ -436,14 +436,13 @@ fn style_here(doc: &Doc, held: &Weight, words: &WeightsWords) -> Option<CommandR
     if steps.is_empty() || held.drawn.is_none() {
         steps.push(add::style(font, &name, add::places(font, &held.location), class));
     }
-    let label = fill(words.add_step.as_str(), "name", &name);
+    let label = fill(WeightsWords::english().add_step.as_str(), "name", &name);
     Some(CommandRef::with_params("command.batch", json!({ "label": label, "steps": steps })))
 }
 
 /// The command that makes the held place a style, for a button elsewhere; `None` where it is one.
-pub fn new_style(ui: &Ui, cx: &PlaceCx<'_>) -> Option<CommandRef> {
-    let words = Env::of(ui).words::<WeightsWords>();
-    cx.view.weight().and_then(|held| style_here(&cx.view.doc, held, &words))
+pub fn new_style(_: &Ui, cx: &PlaceCx<'_>) -> Option<CommandRef> {
+    cx.view.weight().and_then(|held| style_here(&cx.view.doc, held))
 }
 
 /// The button at the right end that makes a style of the held weight. Gives the room under it.

@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use craft::behavior::kurbo::Shape as _;
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Rect, Ui, pos2, vec2};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::stroke::{outward, shown_outline};
@@ -181,7 +181,7 @@ pub fn open(cx: &PlaceCx<'_>, reach: Option<&Reach>, words: &LinesWords) -> Opti
         return Some(words.to_string());
     }
     let cut = reach.zip(all.first()).map_or(0, |(reach, (lines, _))| reach.cut(lines).len());
-    (cut > 0).then(|| words.open_cut.fill(&[("n", cut.to_string().as_str())]))
+    (cut > 0).then(|| words.open_cut.fill(&[("n", cx.app.tongue.count(cut).as_str())]))
 }
 
 /// The lines of every master, and whether its programs get the same.
@@ -202,7 +202,7 @@ fn unlike<'a>(all: &[(Lines, bool)], words: &'a LinesWords) -> Option<&'a str> {
 }
 
 /// The command that makes `change` to the lines of every master and states them for every kind of program, as one step.
-fn change(font: &Font, label: &str, change: impl Fn(&mut Lines)) -> CommandRef {
+fn change(font: &Font, change: impl Fn(&mut Lines)) -> CommandRef {
     let mut groups: Vec<(Lines, Vec<&str>)> = Vec::new();
     for master in font.masters.iter() {
         let (mut lines, _) = Lines::of(font, master);
@@ -222,7 +222,7 @@ fn change(font: &Font, label: &str, change: impl Fn(&mut Lines)) -> CommandRef {
     }
     // Without it Windows programs take the lines where glyphs are cut.
     steps.push(one(json!({ "scope": "font", "name": "Use Typo Metrics", "value": true, "addMissing": true })));
-    CommandRef::with_params("command.batch", json!({ "label": label, "steps": steps }))
+    CommandRef::with_params("command.batch", json!({ "label": LinesWords::english().step.as_str(), "steps": steps }))
 }
 
 /// A value of the lines that has a field: the parameter it is found by, from where to where it goes, and how it is read and
@@ -261,7 +261,7 @@ fn value_row(
     let now = first.filter(|first| all.iter().all(|(lines, _)| (of.get)(lines) == *first));
     let number = Number::new(name, now).range(of.range.0..=of.range.1).decimals(0);
     if let Some(turn) = fields.number(ui, of.key, number, rect, words.wrong.as_str()) {
-        fields.turn(cx, of.key, words.step.as_str(), turn, |to| change(font, words.step.as_str(), |lines| (of.put)(lines, to)));
+        fields.turn(cx, of.key, LinesWords::english().step.as_str(), turn, |to| change(font, |lines| (of.put)(lines, to)));
     }
     fields.fault(ui, of.key);
 }
@@ -277,7 +277,7 @@ pub fn page(ui: &mut Ui, cx: &mut PlaceCx<'_>, measured: &mut Measured, fields: 
     if let Some(unlike) = unlike(&all, &words)
         && panel::banner(ui, Icon::Warning, unlike, vec![HeadIcon::new("same", Icon::Fix, words.same.as_str())]).is_some()
     {
-        let command = change(&doc.font, words.step.as_str(), |lines| *lines = first);
+        let command = change(&doc.font, |lines| *lines = first);
         fields.run(cx, ABOVE.key, &command.id, command.params);
     }
     if doc.font.instances.iter().any(|style| KEYS.iter().any(|key| style.params.get(key).is_some())) {
@@ -300,7 +300,7 @@ pub fn page(ui: &mut Ui, cx: &mut PlaceCx<'_>, measured: &mut Measured, fields: 
         if fields::button(ui, Button::new(words.fit.as_str()).off(fits)).clicked()
             && let Some((top, bottom)) = fit
         {
-            let command = change(&doc.font, words.step.as_str(), |lines| (lines.top, lines.bottom) = (top, bottom));
+            let command = change(&doc.font, |lines| (lines.top, lines.bottom) = (top, bottom));
             fields.run(cx, FIT, &command.id, command.params);
         }
         fields.fault(ui, FIT);

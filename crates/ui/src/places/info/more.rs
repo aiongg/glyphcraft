@@ -5,6 +5,7 @@
 //! values that are more than a word or a number. With all masters or styles chosen a row edits all of them, and one whose
 //! values differ says so.
 
+use std::borrow::Cow;
 use std::rc::Rc;
 
 use craft::ui::contract::{Entry, Props as _, ShowContainer as _};
@@ -24,6 +25,8 @@ use crate::app::Msg;
 use crate::app::models::font_exports::sentence;
 use crate::app::models::font_info::{Editor, RowModel, RowSort, builtin, rows as rows_of};
 use crate::app::models::font_lists::{self, FontLists};
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::panels::font_info::param_value::{self, Edit, number_json};
 use crate::panels::font_info::rows::{self, RowAction};
 use crate::panels::font_info::{font_lists as lists_view, tools_menu};
@@ -77,8 +80,9 @@ enum Which {
 /// Something that can be added.
 struct Add {
     key: &'static str,
-    name: &'static str,
-    about: &'static str,
+    /// As it is drawn; the name of a parameter stays English.
+    name: String,
+    about: String,
     /// It may be there more than once.
     often: bool,
     thing: Thing,
@@ -101,7 +105,8 @@ pub struct More {
     /// The chosen master and style. Without a choice it is the held master, and the first style.
     master: Option<Which>,
     style: Option<Which>,
-    adds: Option<(Scope, Rc<Vec<Add>>)>,
+    /// For a scope and a language.
+    adds: Option<((Scope, Option<u64>), Rc<Vec<Add>>)>,
     shown: Option<Rc<Rows>>,
     /// What one was led to and the font does not have yet: it stands over the rows with a button that adds it.
     offer: Option<String>,
@@ -109,10 +114,11 @@ pub struct More {
     adding: Option<String>,
 }
 
-/// Everything `scope` takes, by name.
-fn all(scope: Scope) -> Vec<Add> {
-    let entry = |name: &'static str, key: &'static str, others: Vec<String>, about: &'static str| super::Entry {
+/// Everything `scope` takes, by name in the language of `t`.
+fn all(t: &Tongue, scope: Scope) -> Vec<Add> {
+    let entry = |name: &str, english: &'static str, key: &'static str, others: Vec<String>, about: &'static str| super::Entry {
         name: name.to_string(),
+        english: english.to_string(),
         others: std::iter::once(key.to_string()).chain(others).collect(),
         about: about.to_string(),
         page: super::Page::More,
@@ -123,24 +129,20 @@ fn all(scope: Scope) -> Vec<Add> {
     for field in known::fields(scope).iter().filter(|field| !field.built_in) {
         let spec = catalog::lookup(field.key);
         let about = spec.map_or("", |spec| spec.summary);
-        out.push(Add {
-            key: field.key,
-            name: field.label,
-            about,
-            often: false,
-            thing: field_of(&entry(field.label, field.key, others(spec.map(|spec| spec.aliases).unwrap_or_default()), about), String::new()),
-        });
+        let name = t.name(field.label).into_owned();
+        let known = entry(&name, field.label, field.key, others(spec.map(|spec| spec.aliases).unwrap_or_default()), about);
+        out.push(Add { key: field.key, name, about: t.name(about).into_owned(), often: false, thing: field_of(t, &known, String::new()) });
     }
     for spec in catalog::all().iter().filter(|spec| spec.scopes.allows(scope) && known::field(scope, spec.name).is_none()) {
         out.push(Add {
             key: spec.name,
-            name: spec.name,
-            about: spec.summary,
+            name: spec.name.to_string(),
+            about: t.name(spec.summary).into_owned(),
             often: spec.repeatable,
-            thing: field_of(&entry(spec.name, spec.name, others(spec.aliases), spec.summary), String::new()),
+            thing: field_of(t, &entry(spec.name, spec.name, spec.name, others(spec.aliases), spec.summary), String::new()),
         });
     }
-    out.sort_by_cached_key(|add| folded(add.name));
+    out.sort_by_cached_key(|add| folded(&add.name));
     out
 }
 
@@ -160,6 +162,11 @@ fn read(doc: u64, font: &Font, target: &Target) -> Vec<RowModel> {
     let mut rows: Vec<RowModel> = built_in.chain(rows_of(font, target, RowKind::Field)).chain(rows_of(font, target, RowKind::Param)).collect();
     rows.iter_mut().for_each(|row| row.of.doc = doc);
     rows
+}
+
+/// The name of `row` as it is drawn: a field has one of ours, a parameter the one it has in the file.
+fn label_of<'a>(t: &'a Tongue, row: &'a RowModel) -> Cow<'a, str> {
+    if row.sort == RowSort::Param { Cow::Borrowed(&row.label) } else { t.name(&row.label) }
 }
 
 /// What a row is called on this page: rows of one name are told apart by their number.
@@ -228,12 +235,13 @@ impl More {
         shown
     }
 
-    fn adds(&mut self, scope: Scope) -> Rc<Vec<Add>> {
-        if let Some((_, adds)) = self.adds.as_ref().filter(|(of, _)| *of == scope) {
+    fn adds(&mut self, t: &Tongue, scope: Scope) -> Rc<Vec<Add>> {
+        let now = (scope, t.generation());
+        if let Some((_, adds)) = self.adds.as_ref().filter(|(of, _)| *of == now) {
             return Rc::clone(adds);
         }
-        let adds = Rc::new(all(scope));
-        self.adds = Some((scope, Rc::clone(&adds)));
+        let adds = Rc::new(all(t, scope));
+        self.adds = Some((now, Rc::clone(&adds)));
         adds
     }
 
@@ -259,7 +267,7 @@ impl More {
             };
             match pick {
                 Some(FindPick::Row(nth)) => {
-                    if let Some(add) = self.adds(scope).get(nth) {
+                    if let Some(add) = self.adds(&Tongue::of(ui), scope).get(nth) {
                         self.add(cx, fields, shown, add.key);
                     }
                 }
@@ -307,7 +315,7 @@ impl More {
             Scope::Master => tools_menu::masters(ui, sent),
             Scope::Instance => tools_menu::exports(ui, shown.own_profiles, sent),
         });
-        let adds = self.adds(scope);
+        let adds = self.adds(&Tongue::of(ui), scope);
         let rows = |ui: &mut Ui, find: &str| {
             let (typed, all) = (Typed::new(find), find.trim().is_empty());
             let free = adds.iter().enumerate().filter(|(_, add)| add.often || shown.held(add.key) == 0);
@@ -316,9 +324,9 @@ impl More {
             list.sort_by_key(|(rank, ..)| *rank);
             let mut picked = None;
             for (_, nth, add) in list {
-                let (response, turn) = Row::new(add.key, add.name).plain().show(ui);
+                let (response, turn) = Row::new(add.key, &add.name).plain().show(ui);
                 if !add.about.is_empty() {
-                    let _ = response.on_hover_text(add.about);
+                    let _ = response.on_hover_text(add.about.as_str());
                 }
                 if turn.is_some() {
                     picked = Some(nth);
@@ -372,7 +380,7 @@ impl More {
 
     /// What one was led to and the font lacks, with the button that adds it; and why it was refused.
     fn offered(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, fields: &mut Fields, shown: &Rows, words: &MoreWords) {
-        let adds = self.adds(shown.target.scope);
+        let adds = self.adds(&Tongue::of(ui), shown.target.scope);
         if let Some(sought) = fields.sought().filter(|sought| self.adding.as_deref() != Some(*sought))
             && shown.held(sought) == 0
             && adds.iter().any(|add| add.key == sought)
@@ -392,13 +400,13 @@ impl More {
         if fields.reach(ui, add.key, row) {
             fields.found();
         }
-        let name = words.add_named.fill(&[("name", add.name)]);
+        let name = words.add_named.fill(&[("name", add.name.as_str())]);
         let button = Button::new(&name);
         let at = Rect::from_min_max(pos2((row.right() - button.width(ui)).max(row.center().x), row.top()), row.max);
-        kit::lay_line(ui, row.left_center(), add.name, font(part::TEXT), look.text, at.left() - row.left() - part::M);
+        kit::lay_line(ui, row.left_center(), &add.name, font(part::TEXT), look.text, at.left() - row.left() - part::M);
         let pressed = button.show(ui, at).clicked();
         if !add.about.is_empty() {
-            fields::lines(ui, add.about, look.quiet);
+            fields::lines(ui, &add.about, look.quiet);
         }
         if pressed {
             self.add(cx, fields, shown, add.key);
@@ -414,6 +422,7 @@ impl More {
         let masters: Vec<(String, String)> = doc.font.masters.iter().map(|m| (m.id.clone(), m.name.clone())).collect();
         let several = shown.rows.iter().any(|row| matches!(row.editor, Editor::Languages(_)));
         let languages = if several { rows::language_entries() } else { Vec::new() };
+        let t = Tongue::of(ui);
         let of = RowsOf { target: &shown.target, masters: &masters, languages: &languages, words };
         for row in &shown.rows {
             let key = key_of(&row.key, row.occurrence);
@@ -422,7 +431,7 @@ impl More {
             }
             ui.push_id((row.sort == RowSort::Param, row.key.as_str(), row.occurrence), |ui| of.show(ui, cx, fields, row, &key));
             for warning in &row.warnings {
-                fields::lines(ui, &sentence(warning), Look::of(ui).warn);
+                fields::lines(ui, &sentence(&plain_text::refusal(&t, warning, None)), Look::of(ui).warn);
             }
             fields.fault(ui, &key);
         }
@@ -449,7 +458,8 @@ impl RowsOf<'_> {
     /// A row: whether a parameter is used, its name, its value, and the trash can. A value that needs more room has it under
     /// the row.
     fn show(&self, ui: &mut Ui, cx: &mut PlaceCx<'_>, fields: &mut Fields, row: &RowModel, key: &str) {
-        let (look, label) = (Look::of(ui), row.label.as_str());
+        let t = Tongue::of(ui);
+        let (look, label) = (Look::of(ui), &*label_of(&t, row));
         let line = panel::one(ui);
         let short = !matches!(
             row.editor,
@@ -500,7 +510,8 @@ impl RowsOf<'_> {
 
     /// The field for a value of one word or number. Gives what is to be done; a number does it itself, for it is dragged.
     fn value(&self, ui: &mut Ui, cx: &mut PlaceCx<'_>, fields: &mut Fields, (row, key): (&RowModel, &str), rect: Rect) -> Option<Edit> {
-        let label = row.label.as_str();
+        let t = Tongue::of(ui);
+        let label = &*label_of(&t, row);
         // A number or a text takes the keyboard when the way leads to it.
         if !matches!(row.editor, Editor::Number(_) | Editor::Text(_)) && fields.reach(ui, key, rect) {
             fields.found();
