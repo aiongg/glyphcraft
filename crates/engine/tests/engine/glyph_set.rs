@@ -561,11 +561,12 @@ fn a_glyph_from_another_font_goes_by_the_place_and_name_of_the_masters_and_not_b
     let copy = |s: &mut Session| run(s, "edit.copy", json!({"glyphs": ["A"]}))["json"].clone();
     let text = copy(&mut weights(&[("m01", "Light", 100.0), ("m02", "Bold", 700.0)]));
     type Case<'a> = (&'a str, &'a [(&'a str, &'a str, f64)], &'a [(&'a str, f64)]);
-    let cases: [Case; 5] = [
+    let cases: [Case; 6] = [
         ("the other order", &[("m01", "Bold", 700.0), ("m02", "Light", 100.0)], &[("Bold", 700.0), ("Light", 100.0)]),
         ("the same places under other names", &[("m01", "Fat", 700.0), ("m02", "Fine", 100.0)], &[("Fat", 700.0), ("Fine", 100.0)]),
         ("the same names at other places", &[("m01", "Bold", 720.0), ("m02", "Light", 90.0)], &[("Bold", 700.0), ("Light", 100.0)]),
         ("one of them alone", &[("m01", "Bold", 700.0)], &[("Bold", 700.0)]),
+        ("a place that means another weight there", &[("m01", "Light", 700.0), ("m02", "Bold", 1300.0)], &[("Light", 100.0), ("Bold", 700.0)]),
         ("nothing in common", &[("a", "Thin", 50.0), ("b", "Black", 900.0)], &[("Thin", 100.0), ("Black", 700.0)]),
     ];
     for (what, masters, expected) in cases {

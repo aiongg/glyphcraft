@@ -501,7 +501,9 @@ impl GlyphClip {
     /// A font with the masters of the one it was copied from, and their axes where the text names them.
     fn font(&self) -> Font {
         let axes = self.axes.as_deref().filter(|axes| axes.len() <= MAX_AXES).unwrap_or_default();
-        let master = |m: &ClipMaster| Master { id: m.id.clone(), name: m.name.clone(), location: m.location.clone(), ..Master::default() };
+        // A master without a name goes by what it was called there; a font without metrics would call it otherwise.
+        let called = |m: &ClipMaster| m.label.clone().filter(|_| m.name.is_empty()).unwrap_or_else(|| m.name.clone());
+        let master = |m: &ClipMaster| Master { id: m.id.clone(), name: called(m), location: m.location.clone(), ..Master::default() };
         let mut font = Font::new("");
         font.axes = Arc::new(axes.iter().map(|tag| Axis { tag: tag.clone(), ..Axis::default() }).collect());
         font.masters = Arc::new(self.masters.iter().map(master).collect());

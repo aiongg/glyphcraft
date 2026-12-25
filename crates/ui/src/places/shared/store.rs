@@ -562,6 +562,20 @@ mod tests {
         assert_eq!((view.level(metric::CAP_HEIGHT, 0.0), exported), (850.0, 850.0));
     }
 
+    /// The window keeps its map of characters through edits; the Export flag is one of the things it is made of.
+    #[test]
+    fn a_character_follows_the_export_flag_of_its_glyphs() {
+        let mut s = font();
+        for name in ["a.old", "a.new"] {
+            s.execute("glyph.newGlyph", &serde_json::json!({"name": name, "unicodes": [0xE000]})).unwrap();
+        }
+        let first = Doc::read(&mut s, None).unwrap();
+        assert_eq!(first.letter('\u{e000}').map(|n| n.as_ref()), Some("a.old"));
+        s.execute("glyph.setExport", &serde_json::json!({"glyphs": ["a.old"], "export": false})).unwrap();
+        let then = Doc::read(&mut s, Some(&first)).unwrap();
+        assert_eq!(then.letter('\u{e000}').map(|n| n.as_ref()), Some("a.new"));
+    }
+
     /// Light has the first place in the row at every breadth.
     #[test]
     fn a_weight_has_another_key_at_another_stop_and_keeps_it_through_an_edit() {

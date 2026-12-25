@@ -681,7 +681,8 @@ fn set_visible_scripts(s: &mut Session, v: &Value) -> Result<Value> {
         ids.unwrap_or_default().into_iter().map(|id| gq::check_script_id(id, &data).map_err(|e| bad(&p, key, e))).collect()
     };
     let show = checked("show", show)?;
-    let hide = checked("hide", hide)?;
+    // A script that is only to be hidden needs no checking: the dialog sends all it offers, whatever data names them.
+    let hide: Vec<String> = hide.unwrap_or_default().into_iter().map(str::to_string).collect();
     let mut scripts = visible_scripts(s)?;
     scripts.retain(|id| !hide.contains(id) || show.contains(id));
     for id in show {
