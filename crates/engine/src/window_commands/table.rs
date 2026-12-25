@@ -1526,6 +1526,13 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "{on?: bool (default: the other one)} shows the window with places, or the one with panels; the choice is kept in the setting `appearance.newWindow`",
     ),
     window(
+        "view.featureCodes",
+        "Show Feature Codes",
+        &[],
+        None,
+        "{on?: bool (default: the other one)} shows every chip of a feature with its code of four letters, or with its name; the choice is kept in the setting `appearance.featureCodes`",
+    ),
+    window(
         "places.go",
         "Go to Place",
         &[],
