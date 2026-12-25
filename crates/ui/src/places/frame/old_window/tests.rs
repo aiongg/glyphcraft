@@ -187,7 +187,9 @@ fn a_macro_recorded_while_typing_has_the_other_steps() {
     assert_eq!(t.ok("engine.execute", set(&reply["tab"]))["items"], json!(["n"]));
     assert!(t.error("engine.execute", set(&json!("window:9999"))).contains("not the tab that shows"));
     let paste = json!({"command": "editView.pasteText", "params": {"text": "h", "tab": reply["tab"]}});
-    assert!(t.error("engine.execute", paste).contains("does not reach"));
+    assert_eq!(t.ok("engine.execute", paste)["tab"], reply["tab"]);
+    let press = json!({"command": "editView.pointer", "params": {"events": [], "tab": reply["tab"]}});
+    assert!(t.error("engine.execute", press).contains("does not reach"));
     assert!(t.app.session.text_tabs().is_empty());
 }
 

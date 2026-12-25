@@ -3552,4 +3552,4 @@ summary = "Command replacing the document's display strings with the texts of it
 ref = "GlyphsSDK file-format specification › DisplayStrings; GlyphCraft design"
 status = "inferred"
 own = true
-notes = "Stores at most 16 MB over all tabs. A stored string that opened no tab, because it could not be read, is not kept."
+notes = "Stores at most 16 MB over all tabs. A stored string that opened no tab, because it could not be read, is not kept. In the window it is refused without `tabs`: the window stores the texts of its own tabs as it saves."
