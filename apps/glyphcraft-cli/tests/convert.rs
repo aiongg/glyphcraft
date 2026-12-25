@@ -5,8 +5,10 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 
 use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Extra, Localized, Properties, Property, PropertyValue};
 use serde_json::{Value, json};
 
 fn cli(args: &[&str]) -> (i32, String, String) {
@@ -149,5 +151,54 @@ fn lines_that_cannot_be_run_are_usage_errors() {
     assert_eq!(cli(&["convert", ttf_s, "--to", "otf", "--normalize"]).0, 2, "a source option on a compiled font");
     assert_eq!(cli(&["convert", ttf_s, dir.join("Out.txt").to_str().unwrap()]).0, 2);
     assert_eq!(cli(&["convert", dir.join("missing.ttf").to_str().unwrap(), "--to", "otf"]).0, 3, "an input that cannot be read");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A native file of an earlier build can have two family names where its version has one place. Whatever opens it says which name goes.
+#[test]
+fn a_name_that_opening_a_source_replaces_is_said_once_by_each_command() {
+    let dir = scratch("two-names");
+    let mut s = Session::new();
+    s.execute("file.open", &json!({"path": source(&dir)})).unwrap();
+    let mut font = s.font().unwrap().clone();
+    font.family_name = "Foon".into();
+    font.source.glyphs_version = Some(4);
+    let names = vec![Localized { language: "dflt".into(), value: "Anna".into(), extra: Extra::new() }];
+    let names = Property { key: "familyNames".into(), value: PropertyValue::Localized(names), extra: Extra::new() };
+    Arc::make_mut(&mut font.info).properties = Properties(vec![names]);
+    let path = dir.join("Two.glyphcraft");
+    std::fs::write(&path, glyphcraft_engine::format::save(&font).unwrap()).unwrap();
+    let src = path.to_str().unwrap();
+    let said = |text: &str| text.lines().filter(|l| l.contains("Foon") && l.contains("Anna")).count();
+    let out = |name: &str| dir.join(name).to_string_lossy().into_owned();
+    let listed = |stdout: &str| {
+        let answer: Value = serde_json::from_str(stdout.trim()).unwrap();
+        answer["warnings"].as_array().unwrap().iter().filter(|w| said(w.as_str().unwrap()) == 1).count()
+    };
+
+    let (code, stdout, stderr) = cli(&["convert", src, &out("Two.glyphs")]);
+    assert_eq!((code, said(&stderr), listed(&stdout)), (0, 1, 1), "{stdout}{stderr}");
+    let (code, _, stderr) = cli(&["convert", src, &out("Checked.glyphs"), "--validate-sources"]);
+    assert_eq!((code, said(&stderr)), (3, 1), "{stderr}");
+    let (code, _, stderr) = cli(&["compile", src, "-o", &out("Two.ttf")]);
+    assert_eq!((code, said(&stderr)), (0, 1), "{stderr}");
+    let (code, stdout, stderr) = cli(&["compile", src, "-o", &out("Json.ttf"), "--json"]);
+    assert_eq!((code, said(&stderr), listed(&stdout)), (0, 0, 1), "{stdout}{stderr}");
+    let (code, _, stderr) = cli(&["compile", src, "-o", &out("Quiet.ttf"), "--warnings", "none"]);
+    assert_eq!((code, said(&stderr)), (0, 0), "{stderr}");
+    // A compile that fails says it too: the output is a folder.
+    std::fs::create_dir_all(dir.join("Folder.ttf/in")).unwrap();
+    let folder = out("Folder.ttf");
+    for (warnings, times) in [("default", 1), ("none", 0)] {
+        let (code, _, stderr) = cli(&["compile", src, "-o", &folder, "--warnings", warnings]);
+        assert!(code != 0 && said(&stderr) == times, "{code} {stderr}");
+    }
+    let other = out("Src.glyphcraft");
+    let (code, _, stderr) = cli(&["autohint", &other, "--reference", src, "--glyphs", "l", "--report-only"]);
+    assert_eq!((code, said(&stderr)), (0, 1), "{stderr}");
+    let (code, _, stderr) = cli(&["autohint", src, "-o", &out("Hinted.glyphcraft")]);
+    assert_eq!((code, said(&stderr)), (0, 1), "{stderr}");
+    let (code, _, stderr) = cli(&["run", "--settings-dir", "", "--in", src, "--save", &out("Run.glyphcraft")]);
+    assert_eq!((code, said(&stderr)), (0, 1), "{stderr}");
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -2,7 +2,7 @@
 
 use super::{Subcommand, compile_opts};
 use crate::args;
-use crate::io::{self, Failure, Outcome, batch, batch_outcome, error, execute, open, out, out_json_line, stage, usage, warn, with_input};
+use crate::io::{self, Failure, Outcome, batch, batch_outcome, error, execute, out, out_json_line, stage, usage, warn, with_input};
 use crate::options_file;
 use glyphcraft_engine::Session;
 use serde_json::{Value, json};
@@ -286,11 +286,15 @@ fn compile(args: &[String]) -> Outcome {
         if is_project {
             session.settings_mut().set(DISABLE_ALIGNMENT_FOR_IMPORTED, json!(true)).map_err(|e| usage(e.to_string()))?;
         }
-        open(&mut session, source)?;
-        if !plan {
-            check_own_source(&mut session, source, &params)?;
+        let opened = io::read(&mut session, source)?;
+        let checked = if plan { Ok(()) } else { check_own_source(&mut session, source, &params) };
+        let built = checked.and_then(|()| stage("compile", || execute(&mut session, command, &params)));
+        if params.get("warnings") == Some(&json!("none")) {
+            return built;
         }
-        let result = stage("compile", || execute(&mut session, command, &params))?;
+        // What the reader left out can be why a compile fails.
+        let mut result = built.inspect_err(|_| io::warn_of(source, &opened))?;
+        io::add_read_warnings(&mut result, &opened);
         Ok(result)
     };
     if let [source] = sources.as_slice() {

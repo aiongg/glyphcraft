@@ -1,4 +1,4 @@
-//! The list of what opening a document left out or could not read (`app/open_report.rs`).
+//! The list of the warnings that came with opening a document (`app/open_report.rs`).
 
 use craft::behavior::{ColumnKey, ColumnWidth};
 use craft::ui::contract::{Bind, ColumnSpec, Show as _};
@@ -18,7 +18,7 @@ craft::ui::words! {
     /// The words of the open warnings' list.
     pub struct OpenReportWords {
         title: "glyphcraftOpenReport.title" = "Open Warnings";
-        message: template "glyphcraftOpenReport.message" = "{title} was opened, but not everything in its file could be read:";
+        message: template "glyphcraftOpenReport.message" = "Opening {title} gave these warnings:";
         warnings: "glyphcraftOpenReport.warnings" = "Warnings";
         number: "glyphcraftOpenReport.number" = "No.";
         warning: "glyphcraftOpenReport.warning" = "Warning";

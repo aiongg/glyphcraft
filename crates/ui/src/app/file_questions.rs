@@ -54,8 +54,10 @@ pub const MAX_WAITING: usize = 64;
 pub const MAX_MEMBERS: usize = 2_000;
 /// Most kinds of loss the question lists.
 pub const MAX_LOSSES: usize = 500;
-/// Most glyphs, items or files one kind names in the question.
+/// Most glyphs, items or files one kind names in what `ui.inspect` reports.
 const MAX_DETAILS: usize = 12;
+/// Most glyphs, items or files one kind names in the window.
+const MAX_NAMED: usize = 100;
 
 /// The format names of the save commands that are UFOs, whose smart components can be drawn as outlines.
 const UFO_FORMATS: [&str; 3] = ["ufo", "ufoz", "designspace"];
@@ -67,6 +69,12 @@ pub struct Loss {
     pub entries: u64,
     /// The glyphs, items or files, at most [`MAX_DETAILS`] and then an ellipsis.
     pub details: String,
+    /// The same for the window, at most [`MAX_NAMED`].
+    pub named: Vec<String>,
+    /// Whether each of `named` is an item, which says by itself what is lost; else they are glyphs or files.
+    pub items: bool,
+    /// How many there are besides `named`.
+    pub more: usize,
 }
 
 /// The question before a save that leaves data out.
@@ -77,6 +85,8 @@ pub struct LossQuestion {
     pub title: String,
     /// The format's name as the save commands give it.
     pub format: String,
+    /// The version of the format it is written in, for a format that has several.
+    pub version: Option<u64>,
     pub losses: Vec<Loss>,
     /// How many smart components the person can choose to draw as outlines; 0 offers no choice.
     pub smart: u64,
@@ -85,6 +95,11 @@ pub struct LossQuestion {
 }
 
 impl LossQuestion {
+    /// The session id of the document that is saved.
+    pub fn doc(&self) -> u64 {
+        self.doc
+    }
+
     /// Whether it asks about an export, not a save.
     pub fn export(&self) -> bool {
         self.command.id == "file.exportUfo"
@@ -389,6 +404,7 @@ fn losses(app: &mut GlyphCraftApp, command: &CommandRef) -> Option<LossQuestion>
         losses: fresh.iter().take(MAX_LOSSES).map(loss).collect(),
         smart: if choice { report.get("smartComponents").and_then(Value::as_u64).unwrap_or(0) } else { 0 },
         outlines: given(command, "smartComponents").and_then(Value::as_str) == Some("outlines"),
+        version: report.get("version").and_then(Value::as_u64),
         format,
         command: command.clone(),
     })
@@ -396,8 +412,12 @@ fn losses(app: &mut GlyphCraftApp, command: &CommandRef) -> Option<LossQuestion>
 
 /// One entry of the loss report as the question shows it.
 fn loss(entry: &Value) -> Loss {
-    let list = ["items", "files", "glyphs"].iter().find_map(|key| entry.get(*key).and_then(Value::as_array).filter(|l| !l.is_empty()));
+    let of = |key: &'static str| entry.get(key).and_then(Value::as_array).filter(|l| !l.is_empty()).map(|l| (key, l));
+    let (key, list) = ["items", "files", "glyphs"].into_iter().find_map(of).unzip();
     let names: Vec<&str> = list.into_iter().flatten().filter_map(Value::as_str).collect();
+    // The report names only some of very many glyphs.
+    let counted = entry.get("glyphCount").and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok()).filter(|_| key == Some("glyphs"));
+    let total = counted.unwrap_or(0).max(names.len());
     let mut details = names.iter().take(MAX_DETAILS).copied().collect::<Vec<_>>().join(", ");
     if names.len() > MAX_DETAILS {
         details.push_str(", …");
@@ -406,6 +426,9 @@ fn loss(entry: &Value) -> Loss {
         what: entry.get("what").and_then(Value::as_str).unwrap_or_default().to_string(),
         entries: entry.get("entries").and_then(Value::as_u64).unwrap_or(0),
         details,
+        named: names.iter().take(MAX_NAMED).map(|name| (*name).to_owned()).collect(),
+        items: key == Some("items"),
+        more: total.saturating_sub(names.len().min(MAX_NAMED)),
     }
 }
 
