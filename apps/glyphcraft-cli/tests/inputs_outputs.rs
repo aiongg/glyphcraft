@@ -279,13 +279,18 @@ fn an_instance_says_which_glyphs_it_leaves_out() {
     let dir = fixture("instance");
     let mut s = Session::with_document();
     s.execute("font.axes.add", &json!({"name": "Weight"})).unwrap();
-    s.execute("font.master.add", &json!({"name": "Bold", "axes": {"wght": 700}})).unwrap();
-    // Drawn in one master only.
+    let added = s.execute("font.master.add", &json!({"name": "Bold", "axes": {"wght": 700}})).unwrap();
+    let bold = added["master"]["id"].as_str().unwrap();
+    // `l` has another shape in Bold. `i` is drawn in Regular alone: that drawing stands in for the empty one.
     let nodes = json!([{"x": 100, "y": 0}, {"x": 180, "y": 0}, {"x": 180, "y": 700}, {"x": 100, "y": 700}]);
+    let other = json!([{"x": 100, "y": 0}, {"x": 220, "y": 0}, {"x": 160, "y": 700}]);
+    s.execute("path.addPath", &json!({"glyph": "i", "nodes": nodes})).unwrap();
     s.execute("path.addPath", &json!({"glyph": "l", "nodes": nodes})).unwrap();
+    s.execute("path.addPath", &json!({"glyph": "l", "layer": bold, "nodes": other})).unwrap();
     s.execute("file.saveAs", &json!({"path": dir.join("Two.glyphcraft")})).unwrap();
     let ran = cli(&dir, &["instance", "Two.glyphcraft", "wght=550", "--no-autohint", "-o", "Mid.ufo"]);
     assert_eq!(ran.code, 0, "{}", ran.stderr);
     assert!(ran.stderr.contains("warning: ") && ran.stderr.contains("`l` cannot be interpolated"), "{}", ran.stderr);
+    assert!(!ran.stderr.contains("`i`"), "{}", ran.stderr);
     let _ = std::fs::remove_dir_all(&dir);
 }

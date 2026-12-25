@@ -126,8 +126,11 @@ fn components_and_anchors_draw_by_state() {
     shell(&mut app, "view.showAnchors", json!({"on": false}));
     assert!(painted(&app, paint::anchors::shapes).is_empty(), "View › Show Anchors off hides them");
 
-    // An aligned composite is green; a component of an empty glyph is a crossed box.
+    // One alone in its glyph goes up and down, and has the color for that; beside another one it is aligned in both directions, and
+    // green. A component of an empty glyph is a crossed box.
     edit(&mut app, "comp");
+    assert!(count(&painted(&app, paint::components::shapes), t.component_shiftable) >= 1);
+    run(&mut app, "glyph.addComponent", json!({"glyph": "comp", "component": "base"}));
     assert!(count(&painted(&app, paint::components::shapes), t.component_aligned) >= 1);
     run(&mut app, "glyph.addComponent", json!({"glyph": "comp", "component": "empty"}));
     let marks = &app.models.canvas.glyph.as_ref().unwrap().components;

@@ -904,8 +904,14 @@ fn locked_and_fully_aligned_components_are_not_dragged() {
     };
     let moves = |a: &Action| matches!(a, Action::Begin { .. } | Action::Preview { .. } | Action::Run { .. });
 
-    // Alone on the layer, with the default alignment: aligned in both directions.
-    let font = font_with(Alignment::Default, false);
+    // Held by an anchor of the letter before it: aligned in both directions.
+    let mut font = font_with(Alignment::Default, false);
+    font.glyph_mut("B").unwrap().layer_mut("m01").unwrap().anchors.push(Anchor::new("_top", 50.0, 0.0));
+    if let Some(letter) = font.glyph_mut("E").unwrap().layer_mut("m01") {
+        letter.shapes.push(Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0)));
+        letter.anchors.push(Anchor::new("top", 250.0, 0.0));
+    }
+    font.glyph_mut("A").unwrap().layer_mut("m01").unwrap().shapes.insert(0, Shape::Component(Component::new("E", 0.0, 0.0)));
     let scene = Scene::from_font(&font, "A", None).unwrap();
     assert!(hit_test(&scene, &View::default(), Point::new(250.0, 50.0), 6.0).unwrap().locked);
     assert!(!drag_component(&scene).iter().any(moves), "an aligned component stays put");
@@ -914,10 +920,13 @@ fn locked_and_fully_aligned_components_are_not_dragged() {
     let scene = Scene::from_font(&font, "A", None).unwrap();
     assert!(!drag_component(&scene).iter().any(moves), "a locked component stays put");
 
-    // Aligned horizontally only: the drag goes ahead, and `selection.move` keeps its x.
-    let font = font_with(Alignment::Horizontal, false);
-    let scene = Scene::from_font(&font, "A", None).unwrap();
-    assert!(drag_component(&scene).iter().any(|a| matches!(a, Action::Preview { invocation } if invocation.id == "selection.move")));
+    // Aligned horizontally only, as the default has a component alone on its layer: the drag goes ahead, and
+    // `selection.move` keeps its x.
+    for alignment in [Alignment::Horizontal, Alignment::Default] {
+        let font = font_with(alignment, false);
+        let scene = Scene::from_font(&font, "A", None).unwrap();
+        assert!(drag_component(&scene).iter().any(|a| matches!(a, Action::Preview { invocation } if invocation.id == "selection.move")));
+    }
 }
 
 /// What a drag of the component in front at (250, 50) asks for, as (command, its components or shapes) of the last preview.

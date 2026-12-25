@@ -286,6 +286,7 @@ impl Properties {
     /// again.
     pub fn tend(&mut self, ui: &Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>) {
         self.p05_smooth.tend(ui, cx);
+        self.p06_nodes.tend(ui, cx);
         self.p07_handle.tend(ui, cx);
         self.p21_every_master.tend(ui, cx);
         self.p13_anchor.tend(canvas, cx);

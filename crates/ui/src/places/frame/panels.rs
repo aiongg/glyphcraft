@@ -41,6 +41,8 @@ pub struct Lent {
     pub(in crate::places) rail: Option<egui::Id>,
     /// The panels are hidden, and the bars with them where the row at the bottom has the button that brings them back.
     pub(in crate::places) bare: bool,
+    /// The panel that is open beside its icon in Edit's dock as the pass begins.
+    pub(in crate::places) flyout: Option<PanelId>,
 }
 
 impl ViewState {
@@ -56,6 +58,11 @@ impl ViewState {
         } else {
             self.workspace.layout().panel_state(&standing(&self.workspace, panel)) == PanelState::Front
         }
+    }
+
+    /// Whether `panel` is open beside its icon. One that was closed fades, so it is still drawn for some passes.
+    pub fn panel_beside_icon(&self, panel: PanelId) -> bool {
+        self.lent.flyout == Some(panel)
     }
 }
 

@@ -738,7 +738,7 @@ mod tests {
         assert_eq!(code(&report.features.features, "ss01"), "sub a by a.ss01;\nsub ka-deva by ka-deva.ss01;\n");
         assert_eq!(code(&report.features.classes, "All"), "a\na.ss01\nmark.ss01\nka-deva\nka-deva.ss01\n_x\n");
         assert_eq!(report.not_generated.len(), 1);
-        assert!(report.not_generated.iter().any(|(n, why)| n == "A copy" && why.contains("5 more")), "{:?}", report.not_generated);
+        assert!(report.not_generated.iter().any(|(n, why)| n == "A copy" && why.contains("other glyphs: 5")), "{:?}", report.not_generated);
     }
 
     /// The compiler refuses a second `languagesystem DFLT dflt;`, so a font whose own prefix has

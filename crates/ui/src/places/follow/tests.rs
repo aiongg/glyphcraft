@@ -13,6 +13,8 @@ use crate::places::testing::{font, go, started, steps};
 use crate::places::{Place, PlaceCx};
 use crate::testing::TestApp;
 
+/// What comes after the command: its name in this table, and the messages.
+type Between = (&'static str, fn() -> Vec<Msg>);
 /// What followed, each with the id of the font it came over.
 type Heard = Rc<RefCell<Vec<(u64, Then, Made)>>>;
 
@@ -167,7 +169,7 @@ fn what_follows_comes_over_the_font_that_asked_when_another_is_in_front() {
 #[test]
 fn nothing_follows_a_command_that_was_refused_or_that_something_came_after() {
     let front = |index: usize| vec![message("document.activate", json!({"index": index}))];
-    let between: [(&str, fn() -> Vec<Msg>); 5] = [
+    let between: [Between; 5] = [
         ("refused", Vec::new),
         ("the font is closed", || vec![message("file.close", json!({"discard": true}))]),
         ("Undo", || vec![message("edit.undo", json!({}))]),
