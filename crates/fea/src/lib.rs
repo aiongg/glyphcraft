@@ -130,10 +130,10 @@ pub use limits::{
     MAX_INCLUDE_FILES, MAX_LOCATIONS, MAX_NESTING_DEPTH, MAX_OVERLAID_CONDITIONS, MAX_PATH_BYTES, STACK_SIZE,
 };
 pub use output::{AnonymousBlock, Compiled, FeatureSummary, FirstPass, HeadValues, LayoutTable, MetricsValues, Os2Values, VmtxValues};
+pub use part::defines;
 pub use resolve::{IncludedFile, included_files};
 pub use revision::{MAX_REVISION, RevisionRule, VersionBump};
 pub use split::lookup_break;
-pub use part::defines;
 pub use variations::{Axis, FeaVariations, Instance, Location, Part};
 pub use write_fonts_052::types::{GlyphId16, Tag};
 

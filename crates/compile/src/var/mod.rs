@@ -54,8 +54,8 @@ use glyphcraft_model::{Font, ResolvedGlyph, Shape, Target};
 use write_fonts::tables::glyf::SimpleGlyph;
 use write_fonts::types::{NameId, Tag};
 
-pub use glyphcraft_features::var_layout::VarValue;
 use glyphcraft_features::fea_variable::FeatureAxes;
+pub use glyphcraft_features::var_layout::VarValue;
 use glyphcraft_features::var_layout::{VarLayout, VarMaster};
 pub use glyphcraft_geom::variation::{Region, RegionAxis};
 
