@@ -744,7 +744,11 @@ fn press_in(t: &mut NativeApp, id: ViewportId) {
 
 /// Opens a panel in a window of its own.
 fn own_window(t: &mut NativeApp) -> ViewportId {
-    t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": "edit.tables"}}));
+    own_window_of(t, "edit.tables")
+}
+
+fn own_window_of(t: &mut NativeApp, panel: &str) -> ViewportId {
+    t.ok("engine.execute", json!({"command": "window.togglePanel", "params": {"panel": panel}}));
     t.frames(8);
     t.windows()[0]
 }
@@ -771,6 +775,52 @@ fn keys_in_the_window_of_a_panel_reach_the_canvas_that_was_used_last() {
         if key == Key::ArrowRight {
             assert_eq!(corner(&t.app), before.map(|x| x + 1.0), "one step");
         }
+    }
+}
+
+/// The nodes of n are selected, the canvas is what was used last, and one goes with Tab to the control `name` in the window of
+/// Bitmaps. A key that control has a use for is its own, and Delete is nobody's there.
+#[test]
+fn a_control_one_went_to_in_the_window_of_a_panel_has_its_keys_alone() {
+    let open = |name: &str| {
+        let mut t = NativeApp::places();
+        t.app.session = crate::places::testing::font();
+        t.frames(2);
+        t.ok("engine.execute", json!({"command": "bitmap.setStrikes", "params": {"add": [{"ppem": 12, "depth": 4}]}}));
+        t.ok("engine.execute", json!({"command": "places.go", "params": {"place": "edit", "glyph": "n"}}));
+        let window = own_window_of(&mut t, "edit.bitmaps");
+        t.app.tools.selection = Selection::from_items((0..4).map(|node| Item::Point(0, node)));
+        t.frames(4);
+        let focused = |t: &NativeApp| t.window(window, |w| w.tree.as_ref().and_then(|tree| tree.name_of(tree.focused_key()).map(str::to_string)));
+        for _ in 0..12 {
+            if focused(&t).as_deref() == Some(name) {
+                return (t, window);
+            }
+            t.press(window, Key::Tab, Modifiers::NONE);
+        }
+        panic!("Tab does not lead to {name}");
+    };
+    let (mut t, window) = open("Shade");
+    let before = corner(&t.app);
+    let steps = [
+        (Key::ArrowLeft, Modifiers::NONE, 14),
+        (Key::ArrowDown, Modifiers::NONE, 13),
+        (Key::ArrowLeft, Modifiers::SHIFT, 3),
+        (Key::ArrowUp, Modifiers::NONE, 4),
+        (Key::ArrowRight, Modifiers::SHIFT, 14),
+        (Key::ArrowRight, Modifiers::NONE, 15),
+        (Key::ArrowRight, Modifiers::NONE, 15),
+    ];
+    for (key, modifiers, shade) in steps {
+        t.press(window, key, modifiers);
+        assert_eq!(t.app.view.bitmap_editor.level, Some(shade), "{key:?} {modifiers:?}");
+        assert_eq!(corner(&t.app), before, "{key:?} {modifiers:?}: the nodes stay");
+    }
+    drop(t);
+    for key in [Key::Delete, Key::Backspace, Key::ArrowRight] {
+        let (mut t, window) = open("Redraw from Outline");
+        t.press(window, key, Modifiers::NONE);
+        assert_eq!((shapes_in(&t.app)[0], corner(&t.app)), (1, before), "{key:?} on a button");
     }
 }
 

@@ -111,6 +111,8 @@ pub struct Press {
     pub text: Option<char>,
     /// It came in the window of a panel: nothing in the main window heard it, whatever has the keyboard there.
     pub handed: bool,
+    /// With `handed`: a control in that window had the keyboard, and may have a use for the key.
+    pub control: bool,
 }
 
 /// A place: one instance per slot of the window. Every method has a default, so a place says only what it has.
