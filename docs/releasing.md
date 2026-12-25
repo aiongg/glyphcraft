@@ -27,8 +27,8 @@ Windows x86 is not in a release either: the shared workflow has no job for it. O
 `package.ps1 -Arch x86` makes one.
 
 **The command line** ships with the app on Windows, Linux and FreeBSD: `glyphcraft-cli` sits beside
-`glyphcraft`. On macOS it is a download of its own, because a program inside an app bundle is hard to
-reach from a terminal. The AppImage runs it with `--cli` as the first argument, or through a link named
+`glyphcraft`. On macOS it is in the app too (`GlyphCraft.app/Contents/MacOS/glyphcraft-cli`), where agent programs start it and
+where it finds the app, and a download of its own for the terminal. The AppImage runs it with `--cli` as the first argument, or through a link named
 `glyphcraft-cli`; the Flatpak with
 `flatpak run --command=glyphcraft-cli ai.storyteller.glyphcraft`. The Windows installer does not
 change `PATH`.
@@ -185,7 +185,7 @@ Each needs the platform. Do them on the first draft.
 | macOS: Quit from the Dock asks about unsaved work | Change a font, right-click the Dock icon, choose Quit: the question appears; Cancel keeps the window |
 | macOS: fonts keep their default app | Double-click a `.ttf`: Font Book opens, and GlyphCraft is under Open With |
 | macOS: the disk image's window | Open the `.dmg`: the ibis on the left, the app and Applications beside the arrow |
-| macOS: the command line runs | Unzip it, run `./glyphcraft-cli --version` |
+| macOS: the command line runs | Unzip it, run `./glyphcraft-cli --version`; run `/Applications/GlyphCraft.app/Contents/MacOS/glyphcraft-cli --version` |
 | Windows: no console window | Start GlyphCraft from the Start menu: one window opens |
 | Windows: the installer | `packaging/windows/test-msi.ps1 <msi>` prints "ok MSI"; then install, start, uninstall: `%APPDATA%\GlyphCraft` is still there |
 | Windows: an update replaces the old version | Install one `.msi`, then the next: Installed apps lists GlyphCraft once |

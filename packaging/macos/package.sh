@@ -102,6 +102,8 @@ echo "==> assembling $APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # Executable and icon carry the display name (CFBundleExecutable / CFBundleIconFile).
 cp "$WORK/bin/glyphcraft" "$APP/Contents/MacOS/GlyphCraft"
+# Agent programs start the command line from here, and from here it finds the app to open.
+cp "$WORK/bin/glyphcraft-cli" "$APP/Contents/MacOS/glyphcraft-cli"
 cp "$ROOT/assets/app-icon/glyphcraft.icns" "$APP/Contents/Resources/GlyphCraft.icns"
 # The standard About panel (GlyphCraft menu > About GlyphCraft) shows Credits.rtf under the version.
 cp "$HERE/Credits.rtf" "$APP/Contents/Resources/Credits.rtf"
@@ -114,10 +116,11 @@ plutil -lint "$APP/Contents/Info.plist"
 printf 'APPL????' >"$APP/Contents/PkgInfo"
 
 # Sign inside-out: nested code first, then the bundle itself (no --deep on the final signature).
-# Today the only nested code is the main executable; frameworks/helpers would be signed here too.
+sign --options runtime "$APP/Contents/MacOS/glyphcraft-cli"
 sign --options runtime --entitlements "$HERE/entitlements.plist" "$APP/Contents/MacOS/GlyphCraft"
 sign --options runtime --entitlements "$HERE/entitlements.plist" "$APP"
 codesign --verify --strict --deep --verbose=2 "$APP"
+"$APP/Contents/MacOS/glyphcraft-cli" --version
 
 if [[ "$NOTARIZE" = 1 ]]; then
   ditto -c -k --keepParent "$APP" "$WORK/GlyphCraft-notarize.zip"

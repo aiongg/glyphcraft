@@ -2,7 +2,8 @@
 //!
 //! The changes come from comparing the same two fonts, so their indices point into A and B as
 //! they are. Parts are applied in an order that keeps the font consistent: axes (moving the
-//! master and instance locations with them), masters, instances, Font Info, glyphs, kerning,
+//! master and instance locations with them), masters, instances, Font Info, glyphs, kerning
+//! (then what names a renamed glyph gets the name it has in the result, [`follow_renames`]),
 //! features; the layers and kerning of removed masters go last, and then the glyphs that would have
 //! two sources at one place are settled ([`settle_places`]) and the styles of a family that got another
 //! name stay together ([`StyleLinks::follow_merge`]). The caller checks that the result is a
@@ -12,14 +13,18 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_hinting::Source;
-use glyphcraft_model::{Axis, AxisId, Font, Glyph, GlyphTable, Instance, KernWrite, Master, MetricId, NumberId, PerAxis, Renamed, Shape, StemId};
+use glyphcraft_model::{
+    Axis, AxisId, Font, Glyph, GlyphTable, Instance, KernWrite, Layer, Master, MetricId, NumberId, PerAxis, Renamed, Shape, StemId, side_group,
+    with_renamed_references,
+};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::super::kerning_group_edits::{Along, Version, keep_all_own_values};
-use super::compare::{Change, Diff, Dir, List, Place, glyph_at, map_glyph, mapped_context, to_json};
+use super::compare::{Change, Diff, Dir, List, Place, glyph_at, kern_pairs, map_glyph, mapped_context, to_json};
 use crate::cmd::merged_layers::settle_places;
+use crate::cmd::metric_defs::{JoinedReferences, ReferenceLists, take_unlisted};
 use crate::cmd::style_links::StyleLinks;
 use crate::{EngineError, Result};
 
@@ -29,9 +34,19 @@ fn stale(c: &Change) -> EngineError {
 
 /// A copy of `a` with the `chosen` changes of `diff` (a comparison of `a` with `b`) applied, and what
 /// to tell the user about it. A glyph that comes into another kerning group keeps what its own pairs gave it, as with
-/// every other command, unless the value is the one `b` has; `command` is the one that asks.
-pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chosen: &[&Change]) -> Result<(Font, Vec<String>)> {
-    let b = &*b.with_ids_of(&[a]);
+/// every other command, unless the value is the one `b` has; `command` is the one that asks. Also `b` as it was taken from: with the
+/// numbers of `a`, and with TrueType instructions that name zones and stems of the result. `everything`: the result is to be `b`, so a
+/// layer that stores the same instructions in both means by them what it means in `b`.
+pub(super) fn apply(
+    command: &'static str,
+    a: &Font,
+    b: &Font,
+    diff: &Diff,
+    chosen: &[&Change],
+    everything: bool,
+) -> Result<(Font, Vec<String>, Font)> {
+    let mut file = b.with_ids_of(&[a]).into_owned();
+    let b = &file.clone();
     let mut font = a.clone();
     let of = |list: List| -> Vec<&Change> {
         chosen
@@ -120,8 +135,30 @@ pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chos
         Arc::make_mut(&mut font.info).params.0 = list;
     }
 
-    glyphs(&mut font, b, diff, chosen)?;
+    // The masters, the parameters and the lists are the result's by now, and the glyphs still those of `a`.
+    let mut references = JoinedReferences::default();
+    let lists = ReferenceLists::of(&font);
+    references.point(&mut font, &ReferenceLists::of(a), &lists)?;
+    references.point(&mut file, &ReferenceLists::of(b), &lists)?;
+    if everything {
+        let places: HashMap<usize, usize> = pairs(List::Glyphs).into_iter().filter_map(|(a, b)| Some((a?, b?))).collect();
+        take_unlisted(&mut font, a, |i, layer| {
+            let j = *places.get(&i)?;
+            let same = |other: &Layer| {
+                let alike = layer.is_master_layer() == other.is_master_layer() && (layer.is_master_layer() || layer.id == other.id);
+                alike && layer.master == diff.masters.a_id(&other.master)
+            };
+            let stored = b.glyphs.as_arcs().get(j)?;
+            let l = stored.layers.iter().position(same)?;
+            Some((stored.layers.get(l)?, file.glyphs.as_arcs().get(j)?.layers.get(l)?))
+        })?;
+    }
+    glyphs(&mut font, &file, diff, chosen)?;
+    let missing = references.finish(&mut font, &mut file)?;
     kerning(&mut font, b, diff, chosen)?;
+    let kept = kept_names(a, b, diff, chosen);
+    follow_renames(&mut font, a, b, diff, &renamed(a, b, chosen), true);
+    follow_renames(&mut font, a, b, diff, &kept, false);
 
     let sel = of(List::Prefixes);
     if !sel.is_empty() {
@@ -146,16 +183,18 @@ pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chos
     if !removed_masters.is_empty() {
         drop_masters(&mut font, &removed_masters);
     }
-    let mut warnings = settle_places(a, &mut font);
+    let mut warnings = missing;
+    warnings.extend(settle_places(a, &mut font));
     let mut links = StyleLinks::of(a);
     if let Some(from) = styles {
         links = links.in_order(&from, &font);
     }
     warnings.extend(links.follow_merge(&mut font, b, chosen.len() == diff.changes.len()));
     let masters = b.masters.iter().map(|m| (diff.masters.a_id(&m.id), m.id.clone())).collect();
-    let version = Version { font: b, masters, names: HashMap::new() };
+    let names = kept.iter().map(|r| (r.to.as_str(), r.from.as_str())).collect();
+    let version = Version { font: b, masters, names };
     keep_all_own_values(command, &mut font, a, &Along::Version(&version))?;
-    Ok((font, warnings))
+    Ok((font, warnings, file))
 }
 
 /// `item` with its field `field` taken from `from` (left out when `from` has none, which is the
@@ -450,6 +489,78 @@ fn kerning(font: &mut Font, b: &Font, diff: &Diff, chosen: &[&Change]) -> Result
         }
     }
     Ok(())
+}
+
+/// The glyphs whose rename is not among the `chosen` changes: from the name in `b` to the one they keep.
+fn kept_names(a: &Font, b: &Font, diff: &Diff, chosen: &[&Change]) -> Vec<Renamed> {
+    let taken: BTreeSet<usize> = chosen
+        .iter()
+        .filter_map(|c| match &c.place {
+            Place::GlyphField { a: i, field: "name", .. } => Some(*i),
+            _ => None,
+        })
+        .collect();
+    let pairs = diff.pairs.get(&List::Glyphs).into_iter().flatten().filter_map(|&(i, j)| Some((i?, j?)));
+    pairs
+        .filter(|(i, _)| !taken.contains(i))
+        .filter_map(|(i, j)| Some((glyph_at(a, i)?, glyph_at(b, j)?)))
+        .filter(|(mine, theirs)| mine.name != theirs.name)
+        .map(|(mine, theirs)| Renamed { from: theirs.name.clone(), to: mine.name.clone() })
+        .collect()
+}
+
+/// Gives what has the first name of a glyph in `renames` the second: the kerning pairs, and what other glyphs use of it. A
+/// change of the name and the changes of what uses it are changes of their own, and only some may have been compared or
+/// chosen. The renames are from `a` to `b` when they are `taken`, else from `b` back to `a`; what the font of the second
+/// name has alike under the first is left. A pair that a change gave the second name wins over one that `a` had under the
+/// first.
+fn follow_renames(font: &mut Font, a: &Font, b: &Font, diff: &Diff, renames: &[Renamed], taken: bool) {
+    if renames.is_empty() {
+        return;
+    }
+    let names: HashMap<&str, &str> = renames.iter().map(|r| (r.from.as_str(), r.to.as_str())).collect();
+    let stays = if taken { b } else { a };
+    let used_there = |name: &str| stays.glyph(name).is_some_and(|g| with_renamed_references(g, &names).is_some());
+    let followed: Vec<Glyph> = font.glyphs.iter().filter_map(|g| with_renamed_references(g, &names)).filter(|g| !used_there(&g.name)).collect();
+    for glyph in followed {
+        let name = glyph.name.clone();
+        if let Ok(mut g) = font.glyph_mut(&name) {
+            *g = glyph;
+        }
+    }
+    let new_side = |side: &str| if side_group(side).is_some() { None } else { names.get(side).copied() };
+    for dir in Dir::ALL {
+        let here = kern_pairs(dir.table(&font.kerning), None);
+        let before = kern_pairs(dir.table(&a.kerning), None);
+        let file = kern_pairs(dir.table(&b.kerning), Some(&diff.masters));
+        let there = if taken { &file } else { &before };
+        let given = |pair: &(String, String, String)| here.get(pair).is_some_and(|value| before.get(pair) != Some(value));
+        let mut writes: Vec<KernWrite<'_>> = Vec::new();
+        for (pair, value) in &here {
+            let (master, first, second) = pair;
+            let (to_first, to_second) = (new_side(first), new_side(second));
+            if to_first.is_none() && to_second.is_none() {
+                continue;
+            }
+            let (new_first, new_second) = (to_first.unwrap_or(first), to_second.unwrap_or(second));
+            let target = (master.clone(), new_first.to_string(), new_second.to_string());
+            let moved = KernWrite { master, first: new_first, second: new_second, value: Some(*value) };
+            if there.get(pair) == Some(value) {
+                // The pair is as the file has it, so no change was listed for it, only the loss of the one under the glyph's own name.
+                if !taken && file.get(pair) == Some(value) && before.contains_key(&target) && !here.contains_key(&target) {
+                    writes.push(moved);
+                }
+                continue;
+            }
+            writes.push(KernWrite { master, first, second, value: None });
+            if given(pair) || !given(&target) {
+                writes.push(moved);
+            }
+        }
+        if !writes.is_empty() {
+            dir.table_mut(Arc::make_mut(&mut font.kerning)).apply(writes);
+        }
+    }
 }
 
 /// Drops the layers and kerning of masters that were removed.

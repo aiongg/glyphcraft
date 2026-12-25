@@ -9,7 +9,8 @@ line, one JSON reply per line:
 ← {"id": 1, "ok": false, "error": "glyph `A.alt` already exists"}
 ```
 
-The shapes are the sibling Crafting Apps'. There is no default: the app listens only when started with `--control`. The conventional
+The shapes are the sibling Crafting Apps'. There is no default: the app listens only when started with `--control`, or for agents
+when the person lets them in ([Agents in the open window](#agents-in-the-open-window)). The conventional
 port is **7985** (the siblings use 7979), so one agent can drive two apps. If the app logs that it could not bind the port, another program holds
 it: pick another, or your requests reach that program.
 
@@ -68,8 +69,8 @@ as a user, or in a container, that can reach only those files.
   nowhere and Windows device names are refused.
 - Macros, recent documents and URLs (`script.run`, `file.openRecent`, `url.open`, `url.show`…) are
   refused while a root is set: the steps they run cannot be checked first. So is
-  `app.recoverDocuments`, since the copies of unsaved work lie outside the roots; `ui.inspect`
-  gives a copy's `original` as null when it lies outside the read root.
+  `app.recoverDocuments`, since the copies of unsaved work lie outside the roots. `recovery` of `ui.inspect` leaves out
+  the copy of a font whose file lies outside; one of work that was never saved is listed.
 - While a root is set, a request cannot set the list of extension indexes, since the app reads it and
   installs from it by itself, nor choose the autohinter program, nor turn on External Preview or
   Test Install for agents.
@@ -90,22 +91,98 @@ as a user, or in a container, that can reach only those files.
   typed keys or held a modifier key. A window that is hidden cannot go on with the window input of a
   request: when the person acts meanwhile, what is left of it is dropped after about a quarter of a
   second, and the request fails with `input cancelled`.
-- One thing is confined for the person too while a root is set, because a request can read it in the
-  window: what the window works out by itself, such as previews, placed pictures, the check of feature
-  code, what stops the files in Export and the results in Checks. Linked files and included feature
-  code outside the read root count as missing there. So Export may offer no button to write, to the
-  person either, for a font whose code includes files outside the read root: its own check cannot
-  read them. File › Export… writes such a font for the person.
-- What the window says to the person may name files outside the roots. While a root is set, a request gets
-  a fixed sentence in place of such a message: in `status` of `ui.inspect` and `app.state`, in `places.said`, in
-  `subject` and `text` of the rows of `exportResults`, in `error` of `print` and of `ui.dialog.inspect`, and in `error` and
-  `message` of an event. It cannot reveal a row of the person's `exportResults` either.
-  A request still gets its own failures in full, in its reply.
+- What the window works out by itself is the person's: previews, placed pictures, the check of feature code, what stops
+  the files in Export and the results in Checks read linked files and included feature code wherever they lie, whoever
+  acted last. Each of these results is kept for the one it was made for: a request compiles, previews and audits for
+  itself, and finds nothing of the person's.
+- An answer names a file or folder only when it lies inside the read root or the write root. Elsewhere the value is
+  `null` (`path` of a document; its `title` stays), an entry of a list of paths is left out, and a message, also an error,
+  ends where the path begins, with `(a path outside the folders this request may use)`. That holds for a path the request
+  itself named too, and the reply is the same whether or not something is there. The font's own texts (feature code,
+  notes, custom parameters, Font Info…) are given whole in the replies of the commands that read or write them, with the
+  files they name, so that a request can write back what it read. `ui.inspect` shows them cut like any other text, and
+  `script.readText` refuses a macro that names a file outside.
+- What became of a file outside is not told either:
+  - The recent documents (`file.recentDocuments`, `startWindow` of `ui.inspect`, `settings.get`, the menu) list only
+    files inside. `settings.exportText` leaves out a setting that names one outside.
+  - `file.changedOnDisk` leaves out a font of which any file lies outside, and `file.save` of such a font always needs
+    `force`, without saying whether anything changed.
+  - `file.listVersions` and `file.revertTo` are refused for a font whose file lies outside.
+- How something the person did came out tells of the files too, also by a count or by there being an error at all. While a
+  root is set, a request finds the same whatever it was:
+  - `status` of `ui.inspect` and `app.state`, `places.said`, `warnings` of `openReport`, `why` of `fileQuestion` and
+    `error` of `print` hold one fixed sentence. `print` has no `pages`, `font` and `making`.
+  - `exportResults` is as before the first export, `file.exportResults` is refused, and its row in `ui.menu.list` is greyed
+    out. The table viewer is empty, and `fontAudit` has no run.
+  - `actions` has no preview, and neither the person's action set nor the scope that came with it: a set can come from a
+    file. A request can neither change, run nor save that set.
+  - `events.list` says which commands of the person's ran, without `ok` and `error`. An `error` event has the fixed
+    sentence. That a font was saved shows in its `document` event and its title.
+
+  A request still gets its own failures, in its reply.
+- A dialog the person opened or changed is theirs: a request can cancel it, and neither set nor confirm it. `ui.text`,
+  `ui.key` and `ui.set` are refused while it is open. `ui.dialog.inspect` gives its name and no fields. What the person
+  enters in a dialog while a request's clicks or keys are still at work in the window is not taken: the dialog shows what it
+  held and says so. A macro
+  recording with a step of the person's cannot be stopped by a request, only dropped with `action` `cancel`.
+- Two things a request can still see:
+  - `ui.elements` and `ui.screenshot` show the window as the person sees it. The first leaves out paths outside, a
+    picture does not. So a request can see the titles of open fonts, the names under Recent Files, and the text of an
+    included file that is on screen. A path below a top folder of an unusual name (`/work/out`) stays where nothing marks
+    the text as a path.
+  - Glyphs a font has already taken in from a linked font (Import Font) belong to the open font, and are read like its
+    others.
 - A link in an open document that points outside the read root is treated as a missing file when
   a request reads it.
 
 [MCP › Confining file access](mcp.md#confining-file-access) has the details of what each command
 is checked for.
+
+## Agents in the open window
+
+An app that was started without `--control` takes requests too once the person turns on Settings › AI Agents › Let AI
+agents use this window. The page is in the window with places (`window.newWindow`); the window with
+panels takes no agents. The methods and replies are the same; who may connect, what files they reach and how long calls
+are made differ. `glyphcraft-cli mcp` ([`mcp.md`](mcp.md)) and `glyphcraft-cli run --connect` do all of this by themselves.
+Started with `--control`, the app keeps that channel, and the page says so.
+
+**Connecting.** The app listens on `127.0.0.1`, on the port chosen on the page or any free one. In its settings folder it writes
+`agent-connection.json` (the port) and `agent-control.token` (a secret only the person's account can read). A client signs in by
+a challenge, in which each side proves that it holds the token without sending it. Until then no request is read. A file that
+a crashed window left is recognized, since nothing there can prove it. The protocol is the suite's: use
+`craft_automation::client::ControlClient::connect_challenged`. A port that is taken is shown on the page and tried again every
+five seconds. Turning the switch off, or closing the window, ends every connection. The switch is one for all windows that
+share the settings folder: another one stops within a second, or at the next request when nothing
+moves in it. The settings are in `agents.json` there.
+
+**Files.** Requests are confined as under [Confining file access](#confining-file-access), to the two folders on the page:
+files are read from both and written to the second. Each is a whole path; with a part of a path no file is reached.
+The app's settings folder is never written to, also when it lies inside. The folders go on holding for what a request began
+after the switch is off. `agent.folders` gives them.
+
+**What a request can't do.** No command changes these settings. While Settings are open in the window with places, and until the
+window was drawn without them, every method that presses, types or chooses in the window (`ui.click`, `ui.text`, `ui.set`,
+`ui.menu.invoke`…) is refused, and input that is still on its way is dropped: only the person uses Settings. Pictures and lists of the
+window still work, and so do commands; `settings.set` changes the other settings. A request can open Settings, and close them with
+`app.settings` and `{"open": false}` as long as the person has done nothing since. Settings that the person opened or used are
+theirs: `app.settings` and `window.newWindow` are refused until they close them. The same holds under `--automation-read-root` and `--automation-write-root`.
+
+**Long calls.** A request gets one reply, within a minute, and `cancelKey` and `progress` are not read. For a command that may
+take longer:
+
+| Method | Params | Result |
+|---|---|---|
+| `call.start` | `{method, params?}` | `{call}`: starts it |
+| `call.wait` | `{call}` | `{done: false, progress}` while it runs, else `{done: true, reply}`, once; `reply` is the whole reply line. It never waits: ask again after a pause |
+| `call.cancel` | `{call}` | `{cancelled}`; `call.wait` still gives the reply |
+
+They are answered while the window is busy. Every client that signed in can ask about every call: the token is one for all.
+A call that says nothing for a minute, neither progress nor its end, is given up.
+At most 64 are kept; one nobody asks about for five minutes is forgotten.
+
+**Limits.** 16 connections; 1 MiB a request; 8 MiB a reply, so ask for a large screenshot with `path`. A request that no frame
+takes up within two seconds fails and has not run: the window was busy, so send it again. What `call.start` names waits up to a
+minute. A connection without a request for 30 seconds is closed: sign in again.
 
 ## Without a window
 
@@ -198,8 +275,9 @@ every command a dialog can run when it opens. In the running app `dialog.open` o
 |---|---|---|
 | `engine.execute` | `{command, params?}` | runs any engine or UI command; the command's own result. The steps of a `command.batch`, macro, action set, macro text or script module, and the `commands` of `font.addVariation`, are engine commands only. A run with a step that the window runs itself is refused before its first step, also when the step stands in a batch or macro among the steps, and the error names the step; send that one by itself. These are `view.selectMaster`, `layers.select`, `view.newTab`, `path.editBackground`, `preview.setInstance` and the other settings of the previews, `tabs.list`, `view.getDisplayOptions`, any UI command but the on/off switches and the sample strings, and every command that works on the tab that shows because its parameters name none: `editView.insertText`, `editView.pasteText`, `editView.layout`, `kerning.setMode` and the others that take a `tab`, sent without it, and `preview.line` and `preview.render` without the text (`text`, `glyphs`) or without what it is drawn in (`master`, `instance`, `location` …). By themselves these get the window's tab, with its text, master, layers, features and previews. Four are refused by themselves too, with the reason: `editView.pointer` and `editView.key` (send `ui.pointer` and `ui.key`), `editView.storeDisplayStrings` without `tabs` (the window stores its tabs' texts as it saves) and `editView.openDisplayStrings` (the window opens them with their file). With a `tab` the text commands work on a text that the engine keeps under that name and the window does not show, as they do by themselves. The `window:…` ids in their replies are the window's own tabs: by itself a text command takes that of the tab that shows and is refused for another, and in a run such a step is refused. A step that only shows as the run goes on (an earlier step's result names it, an earlier step writes the macro, or a script module inside the run gives it) is refused at its turn, and the run is undone |
 | `engine.commands` | `{pattern?, detail?}` | `{commands: [{id, label, menu, shortcut, params, query, enabled, disabled_reason?}]}`; UI commands carry `ui: true`. With `detail: true` each entry also has `paramKeys: [{name, optional, type, alternative?, choices?, default?}]` (`alternative: true`: a call gives one of the keys the doc joins with `|` or `or`), `resultKeys: [{name, optional}]` and `inputSchema` (JSON Schema, draft 2020-12; `required` lists the keys without `?` that have no alternative, `additionalProperties` is true) |
+| `agent.folders` | | `{read_folder, write_folder}`: where requests open and save files, `null` for a folder there is not; `unrestricted: true` and a `note` when they are not confined |
 | `document.inspect` | | `{documents: [{index, id, active, title, path, modified, revision, familyName, glyphs, masters, undo, redo, undoCount, redoCount, canUndo, canRedo, viewOnly, format, face}], active, interaction: {label, document} \| null, dialog: {session, id, title, document} \| null, projects, activeProject}`: `id` is the `document` of the events, and `document:<id>` the reference that commands take ([Naming an open font](#naming-an-open-font)); `format` is `glyphcraft`, `glyphs`, `glyphspackage`, `ufo`, `ufoz`, `designspace` or `binary` (as `file.open` gives it); `undo` and `redo` hold at most the newest 100 labels, `undoCount` and `redoCount` the full numbers of steps (`edit.history` lists more); `viewOnly` is true when Save has no format to write back (a compiled font); `face` is the collection member a document was opened from, else null; `interaction` is the running live preview or drag; `projects` and `activeProject` are `project.list`'s `projects` and `active` |
-| `ui.inspect` | | the UI state: `selected_glyphs`, `tabs` (each `{id, glyphs, edited, view: {scale, center}, selection, focus, selection_glyph}`: `selection` and the path `focus` belong to the glyph `selection_glyph`), `active_tab` (an index into `tabs`; `null` while Font View shows), `editing` (the edited glyph's name), `closed_tabs`, `display` (the View toggles), `show_palette`, `canvas_size`, `status`, `pendingInput` (window input events not yet drawn), `windows` (the app's OS windows with their rects in main-window points; see [Window input](#window-input)) |
+| `ui.inspect` | | the UI state: `selected_glyphs`, `tabs` (each `{id, glyphs, edited, view: {scale, center}, selection, focus, selection_glyph}`: `selection` and the path `focus` belong to the glyph `selection_glyph`), `active_tab` (an index into `tabs`; `null` while Font View shows), `editing` (the edited glyph's name), `closed_tabs`, `display` (the View toggles), `show_palette`, `canvas_size`, `status`, `closing` (the question on closing: `{open, document: title, remaining: n, saving, quitting}`), `pendingInput` (window input events not yet drawn), `windows` (the app's OS windows with their rects in main-window points; see [Window input](#window-input)) |
 | `ui.menu.list` | | the menu tree: `[{title, items: [{command, params?, label, path, shortcut, enabled, disabled_reason?, checked?, alternate?, alternateOf?}]}]`. `params` is there for a row that gives its command some: pass it on to `ui.menu.invoke`. A row with an Option alternate names its command in `alternate`; the alternate follows as an item of its own, with `alternateOf` naming the row: what the row reads and runs while Alt is held |
 | `ui.menu.invoke` | `{command, params?}` | runs a menu item as a click on it does, and returns the command's result: a command with a dialog fired without parameters opens the dialog on the selection and returns `{dialog}`; Close and Quit with unsaved work ask about it and return null; the follow-up question its result asks (a pasted outline outside the glyph, imported files without a glyph) opens as a dialog; an Option alternate (`alternateOf` in `ui.menu.list`) is invoked by its own id, as a click with Alt held; an id that is in no menu is an error |
 | `ui.screenshot` | `{path?, window?}` | captures a window as PNG, written to `path` or returned as base64 `png`; `{width, height, pixelsPerPoint, path?, png?}`. Sizes are in pixels. The reply comes after the next frame is drawn. The image is the main window only: dialogs and panels in OS windows of their own are not in it. `window` captures one of those instead, by its name from `windows` of `ui.inspect`. Headless hosts (tests, MCP) answer with an error |
@@ -613,8 +691,13 @@ build on it. Each expects the app started with `glyphcraft --control 7985`.
 
 `engine.execute` runs any command; `engine.commands` lists them with their parameters. For the
 reference app's usual script tasks, [`porting.md`](porting.md) names the commands to use. An
-agent that speaks MCP can use `glyphcraft-cli mcp` instead ([`mcp.md`](mcp.md)); a script that
-works on files without the app can use `glyphcraft-cli run`.
+agent that speaks MCP can use `glyphcraft-cli mcp` instead ([`mcp.md`](mcp.md)). `glyphcraft-cli run` runs a list or a file of
+commands on files without the app, and with `--connect` in the open window that lets agents in:
+
+```sh
+glyphcraft-cli run --connect --cmd glyph.newGlyph --params '{"name": "A.alt"}'
+glyphcraft-cli run --connect --script steps.txt --undo-group "Set up the font"
+```
 
 ### Python
 
@@ -810,7 +893,20 @@ subscribed connection is not closed for sending nothing. The window app does not
 The sibling apps' `app.open`, `app.save`, `app.export` and `app.quit` methods have no counterpart here: they are
 commands, run through `engine.execute` (or `ui.menu.invoke` for the click with its file dialog): `file.open`,
 `file.save`, `file.saveAs`, `file.exportStatic`, `file.exportVariable`, `file.close`. Quitting is the window's;
-`ui.menu.invoke` on its Quit row asks about unsaved work as a click does.
+`ui.menu.invoke` on its Quit row asks about unsaved work as a click does, and `engine.execute` of `app.quit`
+refuses it unless `discard` is true.
+
+Feature code a person is typing is in its field only, until they leave it. Saving, closing and quitting by
+`engine.execute` never put it into the font:
+
+- `file.save` and `file.saveAs` write the font without it. The reply names the entries in `stillTyped`.
+- `file.close` and `app.quit` count it as unsaved work: they are refused and name the entries. With `discard` they
+  throw it away, and the reply names it in `discardedTyped`.
+
+It is the same when the command is a step of a batch or macro. `window.fileQuestion` with `proceed` names in `discardedTyped`
+what that answer throws away, and is refused when the person typed something the question does not name. The font does get the
+text when a request brings another font to the front, and when it presses Close or Quit as a person does (`ui.menu.invoke`): then the
+question about unsaved changes covers it.
 
 Check drawing with `ui.screenshot` on the running app, or with a headless frame test
 (`crates/ui/src/testing.rs`). Without a display the app runs on a virtual one

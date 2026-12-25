@@ -214,12 +214,13 @@ fn replace_names(text: &str, map: &Names) -> Option<String> {
 /// `after_slash`, only tokens right after a `/` count (glyph names in a display string).
 fn mentioned<'m>(text: &str, map: &Names<'m>, after_slash: bool) -> Vec<&'m str> {
     let mut out: Vec<&'m str> = Vec::new();
+    let mut seen: HashSet<&str> = HashSet::new();
     for (s, e) in tokens(text) {
         if after_slash && text.get(..s).and_then(|p| p.chars().next_back()) != Some('/') {
             continue;
         }
         if let Some((&old, _)) = text.get(s..e).and_then(|t| map.get_key_value(t))
-            && !out.contains(&old)
+            && seen.insert(old)
         {
             out.push(old);
         }
@@ -382,10 +383,11 @@ fn hints_using(g: &Glyph, map: &Names, out: &mut Vec<GlyphReference>) {
 /// The old names the strings inside a property-list value mention.
 fn strings_mentioning<'m>(v: &Value, map: &Names<'m>) -> Vec<&'m str> {
     let mut out: Vec<&'m str> = Vec::new();
+    let mut seen: HashSet<&str> = HashSet::new();
     v.visit(&mut |x| {
         if let Some(s) = x.as_str() {
             for old in mentioned(s, map, false) {
-                if !out.contains(&old) {
+                if seen.insert(old) {
                     out.push(old);
                 }
             }

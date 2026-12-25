@@ -1,5 +1,64 @@
 # MCP server
 
+An AI agent (Claude, or any program that speaks MCP) can work in GlyphCraft with you: it reads and changes the font you
+have open, looks at the window and exports. [Let an agent work in the open window](#let-an-agent-work-in-the-open-window)
+says how to set that up; the rest of this page is the reference.
+
+## Let an agent work in the open window
+
+1. In GlyphCraft open Settings › AI Agents and turn on **Let AI agents use this window**. It is off until you do. (No such
+   page? It is in the new window: Settings › Appearance › New Window Design, then OK.) The line below the
+   switch says when agents can connect, or why they can't.
+2. Give your agent program this command, once. It needs no port and no password:
+
+   | System | The command line tool |
+   |---|---|
+   | macOS | `/Applications/GlyphCraft.app/Contents/MacOS/glyphcraft-cli` |
+   | Windows | `glyphcraft-cli.exe` in the folder of `glyphcraft.exe` |
+   | Linux | `glyphcraft-cli` |
+
+   In Claude Code:
+
+   ```sh
+   claude mcp add glyphcraft -- /Applications/GlyphCraft.app/Contents/MacOS/glyphcraft-cli mcp
+   ```
+
+   Other programs have a settings file for it:
+
+   ```json
+   {"mcpServers": {"glyphcraft": {"command": "/Applications/GlyphCraft.app/Contents/MacOS/glyphcraft-cli", "args": ["mcp"]}}}
+   ```
+
+3. Put the fonts the agent should open by itself into `Documents/ArtCraft/Agents/GlyphCraft`. It saves and exports there
+   too. Settings › AI Agents has both folders, if you want others.
+
+Then ask for something, such as "add the glyphs for Polish to the open font and show me the result".
+
+**If the agent works, but nothing happens in your window,** its program was started before you turned the switch on. It then
+works on a font of its own, without a window, until you restart it (or reconnect GlyphCraft in it).
+
+What to know:
+
+- **You see everything it does, and can undo it.** Each change to a font is a step in Edit › Undo, as if you had made it. Files
+  it saved or exported stay as they are.
+- **It sees what the window shows,** as pictures and as text. That includes feature code your font takes from files outside
+  the agent's folders.
+- **It works in the fonts you have open,** wherever they are stored. It opens, saves and exports only in the folders on the
+  page, so it can't save such a font in its place: you do that.
+- **It leaves alone what you are typing.** Feature code that is still only in its field is not saved by the agent, and the
+  agent is told so. It can close the font or quit over it only by saying that it gives the text up, as with unsaved changes.
+- **It can't change these settings,** and it can't run macros or open recent files. While Settings are open it can't press or
+  type anything in the window, and it can't close Settings that you opened or used.
+- **Turning the switch off stops it at once.** Any other GlyphCraft window stops too, within about a second or
+  when the agent next asks it something after that. Closing the window stops it too. Cancel in Settings puts the switch back
+  to how it was when you opened them.
+- **While GlyphCraft is closed,** the page decides: open GlyphCraft (the usual choice), work without a window in the same
+  folders, or have the agent ask you to open it.
+
+If the ArtCraft Launcher looks after AI agents on your computer, the page says so and the switch is in the launcher.
+
+## Ways to run it
+
 `glyphcraft-cli mcp` runs a [Model Context Protocol](https://modelcontextprotocol.io) server on
 stdio (or over HTTP: [HTTP transport](#http-transport)): newline-delimited JSON-RPC 2.0, protocol revision `2025-06-18` (`2024-11-05` is also accepted; `initialize` answers with the one
 the client asked for when it is one of the two, else with the newest). Logs go
@@ -7,10 +66,22 @@ to stderr; stdout carries only protocol messages.
 
 | Mode | How | What works |
 |---|---|---|
+| **Open window** | `glyphcraft-cli mcp`, while Settings › AI Agents lets agents in | Everything, in the window the person works in, inside the folders chosen there |
 | **Attached** | `glyphcraft-cli mcp --connect 127.0.0.1:7985` (the app must run with `glyphcraft --control 7985`) | Everything: calls are forwarded over the [control protocol](control-protocol.md), and you see the app change. The [window tools](#window-tools) are listed too |
 | **Headless** | `glyphcraft-cli mcp --headless` | An engine session inside the process, starting with a new font. Everything except window and view commands and the window tools, which answer that they need the running app |
 
-With no flag the server tries `127.0.0.1:7985` and falls back to headless.
+With no flag the server looks at the settings when it starts:
+
+- Agents are let in: it works in the open window. It looks for the window before each call, so GlyphCraft may be closed and
+  opened again meanwhile. While it is closed, the choice on the page decides, or `--when-closed launch|headless|error` in its
+  place. `launch` finds the app beside the command line tool, as the packages install the two. A session that began without a
+  window stays without one, so that its fonts don't move. In this mode an app started with `glyphcraft --control 7985` is not
+  looked for: name it with `--connect`.
+- They are not: it tries `127.0.0.1:7985` and falls back to headless, with no folders to keep to. It stays so when agents are
+  let in later. With `--when-closed` given it never does this: every call is refused until agents are let in.
+
+When agents are turned off while a server works in the window or in the folders of the page, its calls are refused from then
+on; it does not go on without folders.
 
 A headless session reads the app's settings folder, as the window does: the user's settings, the
 custom glyph data in `Info/GlyphData*.xml` and the groups in `Info/Groups*.plist` apply (with those
@@ -19,7 +90,7 @@ setting an agent changes is written back to `config.toml` after the command. `--
 (or `GLYPHCRAFT_SETTINGS_DIR`) names another folder; an empty `DIR` keeps the settings in memory.
 With `--connect` the running app uses its own folder, and `--settings-dir` is refused.
 
-## Register it
+## Register a build of your own
 
 ```sh
 cargo build --release -p glyphcraft-cli
@@ -40,6 +111,7 @@ Other clients take the same command in their configuration:
 | `run_command` | `{command, params?}` | the command's JSON result. A failed command is a result with `isError: true` and the reason; it changes nothing |
 | `inspect_document` | `{}` | the open fonts: title, path, unsaved changes, revision, family name, glyph count, masters, undo and redo steps |
 | `list_events` | `{since?, kinds?, document?, limit?}` | `{events, last, dropped, more}`: what happened after sequence number `since` (default 0), oldest first: commands run, documents opened, saved and closed, refused requests; only the `kinds` named, only events about the `document` with that id, at most `limit` (1 to 1,000; `more: true` says the page was cut and `last` is its last event). Pass `last` as `since` next time. Headless, the session keeps the ring; attached, the app's `events.list` answers (`docs/control-protocol.md`, Events) |
+| `agent_folders` | `{}` | `{read_folder, write_folder}`: where files are opened and saved for the agent; `null` for one there is not. `unrestricted: true` when files are not kept to folders |
 | `run_queries` | `{queries: [{command, params?}]}` | up to 64 read-only queries from one state, in order: `{revision, document, results: [{ok: true, result} \| {ok: false, error}]}`, where `document` is the active document's index and `revision` its revision. A failing query, one the server's restrictions refuse, or a command that changes something fails in its own result; the others still run |
 | `interaction_begin` | `{label}` | headless only: starts a live preview on the active document, as a dialog or a drag does; `label` names the undo step. Every interaction tool's reply holds `running`, `label`, and the active document's index and `revision` |
 | `interaction_preview` | `{command, params?}` | runs an editing command on the font as it was at `interaction_begin`, replacing the previous preview, with no undo step: `{result}`. The restrictions check the command as for `run_command` |
@@ -144,8 +216,11 @@ headless, so both give the same image for the same arguments.
 | `--allow PATTERN` | Only commands whose id matches a pattern run. Repeatable |
 | `--deny PATTERN` | Commands whose id matches are refused, even when an allow pattern matches. Repeatable |
 
-Without any of these options nothing is restricted: commands read and write anywhere, and macros
-run.
+In the open window, and in a session without a window that takes its place, the folders of Settings › AI Agents hold as if
+they were given as roots, and the options for roots are not used. Files are opened from both folders and saved to the second.
+
+Without any of these options nothing else is restricted: a headless server that nobody let in through the settings reads and
+writes anywhere and runs macros.
 
 ### Confining file access
 
@@ -164,7 +239,7 @@ glyphcraft-cli mcp --automation-read-root /work/fonts --automation-write-root /w
 - Each root must be an existing folder; a missing one, or a file, stops the server with an error.
   Each flag is given once, as `--flag DIR` or `--flag=DIR`.
 - The roots confine the headless server and imply `--headless`. With `--connect` they are an
-  error: a running app confines itself. Start it as `glyphcraft --control 7985
+  error: a running app confines itself. Let agents in through Settings › AI Agents, or start it as `glyphcraft --control 7985
   --automation-read-root DIR --automation-write-root DIR`. There the roots also hold for what a
   request presses in the window (see
   [Control protocol](control-protocol.md#confining-file-access)).
@@ -219,6 +294,20 @@ glyphcraft-cli mcp --automation-read-root /work/fonts --automation-write-root /w
   - `app.recoverDocuments` is refused and left out too: the copies of unsaved work lie in the
     app's own folder and name the files they came from. The person at the computer answers for
     them.
+- What an answer tells, results, errors, resources and progress messages alike:
+  - A file or folder is named only when it lies inside the read root or the write root. Elsewhere the value is `null`, an
+    entry of a list of paths is left out, and a message ends where the path begins, with `(a path outside the folders this
+    request may use)`. The font's own texts (feature code, notes, custom parameters, Font Info…) are given whole by the
+    tools that read or write them, with the files they name, so that an agent can write back what it read.
+    `script.readText` refuses a macro that names a file outside.
+  - Nothing tells whether a file outside exists or has changed: it is missing from the recent documents and from
+    `file.changedOnDisk`, a font with a file outside is saved over its own file only with `force`, whether or not it
+    changed, and its versions are neither listed nor brought back. `settings.get` and
+    `settings.schema` leave such places out of a setting, and `settings.exportText` leaves out the whole setting.
+  - In the desktop app, how the person's own exports, previews and dialogs came out is not told either: see
+    [Control protocol](control-protocol.md#confining-file-access).
+  - Glyphs an open font has already taken in from a linked font outside (Import Font) are part of that font, and are read
+    like its others.
 - How a path is compared:
   - It is made absolute against the server's working directory, and its links are followed. A
     file or folder link that leads out of a root is outside it.
@@ -305,7 +394,7 @@ to except `command/…` and `parameter/…`, which do not change. The resource m
 
 `notifications/resources/updated {uri}` says that the resource reads differently than before. It
 is sent once for each request that changed it, before that request's reply. Attached to a running
-app, the server also looks once a second while it waits for requests, so the person's changes are
+app, the server also looks once a second while it waits for requests (and never opens the app for it), so the person's changes are
 announced too; several changes within that second are one notification. Over HTTP a session hears
 of changes, its own and other sessions', with the reply to its next request, when the client
 accepts a stream.
@@ -361,6 +450,7 @@ commands report:
 - A `command.batch` or a macro that fails or is cancelled after a step wrote files undoes the
   documents; the files stay, and the error names them. A client that cancelled reads it in the
   [logging](#logging) message, as its request gets no reply of its own.
+- In the open window a command that says nothing for a minute, neither progress nor its end, is given up with an error.
 - Exported files are written under temporary names and moved into place at the end. A cancel
   before that removes them. Once files are written the request stands.
 - A cancelled request gets no reply on stdio, and error `-32800` over HTTP. A cancel that comes
@@ -437,6 +527,7 @@ Errors carry a JSON-RPC error without an id in the body, so a client can show th
 
 A connection stays open for further requests (HTTP/1.1 keep-alive) and closes after 60 seconds
 without one, or after the first reply once it has been open for 10 minutes. There is no authentication: a `--listen` address that is not loopback lets anyone who
-can reach the port edit the document, and the server warns about it at start.
+can reach the port edit the document, and the server warns about it at start. This also holds for the open window: over HTTP
+whoever reaches the port gets what the window gives an agent, without its token.
 
 Transport: `crates/mcp/src/http.rs`, with the limits as named constants at the top.

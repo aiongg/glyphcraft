@@ -44,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{name: string} the value the font keeps under a name → {name, kind: \"made\"|\"noted\"|null, value} (kind and value are null when there is none, or none that can be read)",
             has_doc,
             get
-        ),
+        ).own_text(const { &["value"] }),
         cmd!(
             query "font.record.list",
             "Font Record",

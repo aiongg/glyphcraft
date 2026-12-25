@@ -32,7 +32,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{glyphs: [names], master?: id (default: the first master)} what the inspector and Selection Info show for these glyphs together. A field shows `text` only when every glyph gives the same text; otherwise `mixed` is true and `text` is empty. `source` says where the shared value comes from: stored (set on the glyph), glyphData (the glyph data gives it; `dataSource` is custom, database, synthesised or default), none, or mixed when the glyphs differ. Each field names the command an edit runs and the parameter that takes the value; the edit goes to every glyph (`single`: only with one glyph; `perLayer`: pass `layer: master`). Metric fields read each glyph's layer in `master`: the metrics key that applies, else the measured value to two decimals; a vertical width no layer stores is the master's ascender to descender → {glyphs, master, missing: [glyphs without the master's layer], fields: {name|unicode|productionName|script|category|subCategory|case|direction|sortName|note|leftGroup|rightGroup|topGroup|bottomGroup|leftKey|rightKey|widthKey|color|layerColor: {text, mixed, source, dataSource?, command, param, single?, perLayer?}}, metrics: {left|right|width|top|bottom|vertOrigin|vertWidth: {text, mixed, value: number | null, key: text | null, source: \"metricsKey\" | \"measured\" | \"default\" | \"none\" | \"mixed\", derived: bool, command, param, perLayer}}, export: {value: bool | null, mixed, command, param}, tags: {value: [tags] | null, mixed, add, remove, param}, sortNameStored: bool | null}",
             has_doc,
             properties
-        )
+        ).own_text(const { &["text"] })
         .targets(&[TargetKind::Glyphs]),
     ]
 }

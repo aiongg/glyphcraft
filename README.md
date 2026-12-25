@@ -101,7 +101,7 @@ cargo build --release -p glyphcraft-cli
 claude mcp add glyphcraft -- "$PWD/target/release/glyphcraft-cli" mcp
 ```
 
-The MCP server runs headless, or drives the window when that was started with `--control 7985`.
+An agent works in the open window once Settings › AI Agents › Let AI agents use this window is on, else without a window.
 Details: [`docs/mcp.md`](docs/mcp.md), [`docs/control-protocol.md`](docs/control-protocol.md).
 
 Found a fault? Please [open an issue](https://github.com/aiongg/glyphcraft/issues) with the steps and,

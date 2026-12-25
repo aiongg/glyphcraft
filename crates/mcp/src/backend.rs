@@ -6,6 +6,7 @@ use std::time::Duration;
 use glyphcraft_editing::ToolSession;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::events::ListQuery;
+use glyphcraft_engine::file_access::tell;
 #[cfg(not(target_arch = "wasm32"))]
 use glyphcraft_engine::work;
 use serde_json::{Value, json};
@@ -33,6 +34,11 @@ pub trait Backend {
     /// Whether a running app answers [`Backend::control`]: the window tools are offered only then.
     fn has_app(&self) -> bool {
         false
+    }
+    /// Whether a call nobody asked for may go out now. The subscribed resources are read again once a second, and that
+    /// must not open an app the person closed.
+    fn at_hand(&self) -> bool {
+        true
     }
     /// Calls a control method of the running app (`docs/control-protocol.md`), such as
     /// `ui.screenshot`. Without an app it fails with [`NEEDS_APP`].
@@ -64,6 +70,11 @@ pub trait Backend {
     fn interaction(&mut self, method: &str, _params: &Value) -> Result<Value, String> {
         Err(format!("`{method}` needs a headless session: the running app drives its own previews from its dialogs and drags"))
     }
+    /// The folders files are opened from and saved to: `{read_folder, write_folder, unrestricted?}`, a folder `null` when
+    /// there is none. A running app answers its `agent.folders` method.
+    fn folders(&mut self) -> Result<Value, String> {
+        self.control("agent.folders", &json!({}))
+    }
     /// Records a failure that was not a command run in the event log. A running app keeps its own
     /// log of what reaches it, so only the in-process session records here.
     fn record_error(&mut self, _message: &str) {}
@@ -78,8 +89,7 @@ pub trait Backend {
 }
 
 /// Why a window tool fails without the app; it follows the tool's or method's name.
-pub const NEEDS_APP: &str =
-    "needs the running app: start it with `glyphcraft --control 7985` and attach with `glyphcraft-cli mcp --connect 127.0.0.1:7985`";
+pub const NEEDS_APP: &str = "needs the running app: turn on Settings › AI Agents › Let AI agents use this window there and start `glyphcraft-cli mcp` again, or start the app with `glyphcraft --control 7985` and attach with `glyphcraft-cli mcp --connect 127.0.0.1:7985`";
 
 /// An engine session inside this process: everything except UI-only commands.
 pub struct Headless(pub Session, pub ToolSession);
@@ -102,31 +112,39 @@ impl Default for Headless {
 impl Backend for Headless {
     fn execute(&mut self, command: &str, params: &Value) -> Result<Value, String> {
         self.0.look_again();
-        self.0.execute(command, params).map_err(|e| match e {
+        let reply = self.0.execute(command, params).map_err(|e| match e {
             // Commands that only change the window live in the app, not in the engine.
             glyphcraft_engine::EngineError::UnknownCommand(_) => {
-                format!(
-                    "{e} (if it is a window or view command, it needs the running app: start the app with --control and attach with `mcp --connect`)"
-                )
+                format!("{e} (if it is a window or view command, it needs the open window: see `glyphcraft-cli mcp --help`)")
             }
             other => other.to_string(),
-        })
+        });
+        tell(command, reply)
     }
     fn query(&mut self, command: &str, params: &Value) -> Result<Value, String> {
         self.0.look_again();
-        self.0.query(command, params).map_err(|e| e.to_string())
+        let reply = self.0.query(command, params).map_err(|e| e.to_string());
+        tell(command, reply)
     }
     fn commands(&mut self, pattern: Option<&str>) -> Result<Value, String> {
         self.execute("commands.list", &json!({"pattern": pattern}))
     }
     fn inspect(&mut self) -> Result<Value, String> {
-        Ok(self.0.inspect())
+        tell("document.inspect", Ok(self.0.inspect()))
     }
     fn events(&mut self, query: &ListQuery) -> Result<Value, String> {
-        Ok(self.0.events_filtered(query).to_json())
+        tell("events.list", Ok(self.0.events_filtered(query).to_json()))
     }
     fn clear_events(&mut self) -> Result<Value, String> {
         Ok(json!({"cleared": self.0.clear_events()}))
+    }
+    fn folders(&mut self) -> Result<Value, String> {
+        let scope = glyphcraft_engine::file_access::scope();
+        let shown = |path: Option<&std::path::Path>| path.map(|p| p.to_string_lossy().into_owned());
+        Ok(match scope.roots() {
+            Some(roots) => json!({"read_folder": shown(roots.read_root()), "write_folder": shown(roots.write_root())}),
+            None => json!({"read_folder": null, "write_folder": null, "unrestricted": true}),
+        })
     }
     fn record_error(&mut self, message: &str) {
         self.0.record_error(message);
@@ -136,9 +154,18 @@ impl Backend for Headless {
     }
     fn edit(&mut self, method: &str, params: &Value) -> Result<Value, String> {
         let Headless(session, tools) = self;
-        tools.call(session, method, params).unwrap_or_else(|| Err(format!("unknown editing method `{method}`")))
+        tell(method, tools.call(session, method, params).unwrap_or_else(|| Err(format!("unknown editing method `{method}`"))))
     }
     fn interaction(&mut self, method: &str, params: &Value) -> Result<Value, String> {
+        tell(method, self.interact(method, params))
+    }
+    fn describe(&self) -> String {
+        "headless session".into()
+    }
+}
+
+impl Headless {
+    fn interact(&mut self, method: &str, params: &Value) -> Result<Value, String> {
         let session = &mut self.0;
         let error = |e: glyphcraft_engine::EngineError| format!("{method}: {e}");
         let mut reply = match method {
@@ -166,9 +193,6 @@ impl Backend for Headless {
             reply.extend(state);
         }
         Ok(reply)
-    }
-    fn describe(&self) -> String {
-        "headless session".into()
     }
 }
 
@@ -312,9 +336,19 @@ impl Remote {
     }
 }
 
+/// The catalogue `all` with only the commands whose id or label holds `pattern`.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn matching(mut all: Value, pattern: Option<&str>) -> Value {
+    if let (Some(pattern), Some(list)) = (pattern.map(str::to_lowercase), all.get_mut("commands").and_then(Value::as_array_mut)) {
+        let has = |c: &Value, key: &str| c.get(key).and_then(Value::as_str).is_some_and(|s| s.to_lowercase().contains(&pattern));
+        list.retain(|c| has(c, "id") || has(c, "label"));
+    }
+    all
+}
+
 /// The methods a request makes before the one it is for.
 #[cfg(not(target_arch = "wasm32"))]
-const READS: &[&str] = &["engine.commands", "document.inspect", "ui.dialog.inspect", "ui.elements"];
+pub(crate) const READS: &[&str] = &["engine.commands", "document.inspect", "ui.dialog.inspect", "ui.elements"];
 /// Most bytes of one reply, so a wrong peer cannot fill memory.
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_REPLY: u64 = 64 << 20;
@@ -366,12 +400,7 @@ impl Backend for Remote {
         self.call("engine.execute", json!({"command": command, "params": params}))
     }
     fn commands(&mut self, pattern: Option<&str>) -> Result<Value, String> {
-        let mut all = self.call("engine.commands", json!({}))?;
-        if let (Some(pattern), Some(list)) = (pattern.map(str::to_lowercase), all.get_mut("commands").and_then(Value::as_array_mut)) {
-            let has = |c: &Value, key: &str| c.get(key).and_then(Value::as_str).is_some_and(|s| s.to_lowercase().contains(&pattern));
-            list.retain(|c| has(c, "id") || has(c, "label"));
-        }
-        Ok(all)
+        self.call("engine.commands", json!({})).map(|all| matching(all, pattern))
     }
     fn inspect(&mut self) -> Result<Value, String> {
         self.call("document.inspect", json!({}))

@@ -4,7 +4,7 @@
 //! a request of an agent, which the roots confine. Whatever opens a file asks here, at the place where it opens it:
 //! every write goes through [`crate::output`], and reads through [`open`], [`read`], [`read_to_string`] and [`read_dir`].
 //! Work that goes on later, or on another thread, takes along the scope it was asked for under ([`scope`],
-//! [`Scope::run`]).
+//! [`Scope::run`]), and what is kept for a later look knows for whom it was made ([`Reader`]).
 //!
 //! The app's own folders (settings, modules, macros, recovery copies, kept versions) are outside of this: a request
 //! changes them only through commands that say what goes there. [`unguarded`] marks where the app does so.
@@ -25,8 +25,11 @@
 //! win that race. The roots keep an agent to the files it was given; they don't guard against other
 //! programs on the computer.
 
+mod reader;
 #[cfg(test)]
 mod tests;
+
+pub use reader::{PerReader, Reader};
 
 use std::cell::RefCell;
 use std::ffi::OsString;
@@ -49,14 +52,17 @@ impl Access {
     }
 }
 
-/// The folders automation may read and write; a root left out grants no access of its kind.
-#[derive(Debug)]
+/// The folders automation may read and write; a kind without a root grants no access of its kind.
+#[derive(Debug, PartialEq, Eq)]
 pub struct AutomationRoots {
-    read: Option<Root>,
+    /// Folders files may be read from; the first is the one people chose for it.
+    read: Vec<Root>,
     write: Option<Root>,
+    /// A folder nothing may be written in, also inside the write root (links followed).
+    kept: Option<PathBuf>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 struct Root {
     /// The folder made absolute, links followed: what paths are compared with.
     resolved: PathBuf,
@@ -82,14 +88,36 @@ impl AutomationRoots {
         if read.is_none() && write.is_none() {
             return Ok(None);
         }
-        let read = read.map(|p| Root::open(p, Access::Read)).transpose()?;
+        let read = read.map(|p| Root::open(p, Access::Read)).transpose()?.into_iter().collect();
         let write = write.map(|p| Root::open(p, Access::Write)).transpose()?;
-        Ok(Some(Arc::new(Self { read, write })))
+        Ok(Some(Arc::new(Self { read, write, kept: None })))
     }
 
-    /// The read root, absolute with its links followed.
+    /// The roots of agents a person let in: `read` for reading, `write` for writing and for reading what was written
+    /// there. Without a folder they grant nothing, never everything. Nothing may be written in `kept`, the app's settings
+    /// folder, also when `write` holds it: what agents may do is saved there.
+    pub fn for_agents(read: Option<&Path>, write: Option<&Path>, kept: Option<&Path>) -> Result<Arc<Self>, String> {
+        let mut folders = read.map(|p| Root::open(p, Access::Read)).transpose()?.into_iter().collect::<Vec<_>>();
+        let write = write.map(|p| Root::open(p, Access::Write)).transpose()?;
+        if let Some(root) = &write
+            && !folders.iter().any(|folder| inside(&root.resolved, &folder.resolved))
+        {
+            folders.push(Root { resolved: root.resolved.clone(), shown: root.shown.clone() });
+        }
+        let kept = match kept {
+            // A folder that doesn't exist yet counts as it will once it is made.
+            Some(dir) => {
+                let unsure = || format!("the settings folder {} cannot be kept from agents", dir.display());
+                Some(dir.to_str().and_then(|text| resolve(text).ok().flatten()).ok_or_else(unsure)?)
+            }
+            None => None,
+        };
+        Ok(Arc::new(Self { read: folders, write, kept }))
+    }
+
+    /// The first read root, absolute with its links followed.
     pub fn read_root(&self) -> Option<&Path> {
-        self.read.as_ref().map(|r| r.shown.as_path())
+        self.read.first().map(|r| r.shown.as_path())
     }
 
     /// The write root, absolute with its links followed.
@@ -110,16 +138,23 @@ impl AutomationRoots {
 
     /// `path` absolute with its links followed, when it lies inside the root of `access`.
     pub fn resolved(&self, path: &str, access: Access) -> Result<PathBuf, String> {
-        let root = match access {
-            Access::Read => self.read.as_ref(),
-            Access::Write => self.write.as_ref(),
+        let roots = match access {
+            Access::Read => self.read.as_slice(),
+            Access::Write => self.write.as_slice(),
         };
-        let Some(Root { resolved: folder, shown }) = root else {
+        let Some(first) = roots.first() else {
             return Err(format!("automation filesystem access is not granted: {} authority is absent: {path}", access.word()));
         };
+        let kept =
+            |resolved: &Path| access == Access::Write && self.kept.as_ref().is_some_and(|kept| inside(resolved, kept) || within(resolved, kept));
         match resolve(path)? {
-            Some(resolved) if inside(&resolved, folder) && self.climbs_from_known(path) => Ok(resolved),
-            _ => Err(format!("automation path rejected: outside the {} root {}, or it cannot be followed: {path}", access.word(), shown.display())),
+            Some(resolved) if roots.iter().any(|root| inside(&resolved, &root.resolved)) && !kept(&resolved) && self.climbs_from_known(path) => {
+                Ok(resolved)
+            }
+            _ => {
+                let shown = first.shown.display();
+                Err(format!("automation path rejected: outside the {} root {shown}, or it cannot be followed: {path}", access.word()))
+            }
         }
     }
 
@@ -183,6 +218,11 @@ impl Scope {
 
     pub fn is_request(&self) -> bool {
         self.request
+    }
+
+    /// The folders it is confined to; `None` when files are not confined.
+    pub fn roots(&self) -> Option<&Arc<AutomationRoots>> {
+        self.roots.as_ref()
     }
 
     /// Runs `f` in this scope and no other, also inside another one.
@@ -337,6 +377,20 @@ fn resolve(path: &str) -> Result<Option<PathBuf>, String> {
 fn inside(path: &Path, root: &Path) -> bool {
     let mut path = path.components();
     root.components().all(|r| path.next().is_some_and(|p| same_component(p, r)))
+}
+
+/// Whether `path`, or a folder above it, is the folder `dir` under another name, as a second mount gives it.
+#[cfg(unix)]
+fn within(path: &Path, dir: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    let of = |path: &Path| std::fs::metadata(path).ok().map(|m| (m.dev(), m.ino()));
+    of(dir).is_some_and(|dir| path.ancestors().any(|above| of(above) == Some(dir)))
+}
+
+/// Following links gives a folder one name here.
+#[cfg(not(unix))]
+fn within(_: &Path, _: &Path) -> bool {
+    false
 }
 
 fn same_component(a: Component, b: Component) -> bool {

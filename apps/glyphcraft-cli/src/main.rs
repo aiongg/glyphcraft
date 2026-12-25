@@ -2,13 +2,13 @@
 //!
 //! ```text
 //! glyphcraft-cli commands [PATTERN] [--cli [--json]]
-//! glyphcraft-cli run [--in FILE]... [--cmd ID [--params JSON | --params-file FILE]]... [--script FILE [--keep-going]] [--undo-group LABEL] [--session] [--save [FILE]] [--export FILE]... [--settings-dir DIR]
+//! glyphcraft-cli run [--connect] [--in FILE]... [--cmd ID [--params JSON | --params-file FILE]]... [--script FILE [--keep-going]] [--undo-group LABEL] [--session] [--save [FILE]] [--export FILE]... [--settings-dir DIR]
 //! glyphcraft-cli convert IN OUT [--smart-components components|outlines]
 //! glyphcraft-cli compile SOURCE... [--format ttf|otf]... [--container plain|woff|woff2]... [-o FILE | --output-dir DIR] …
 //! glyphcraft-cli info INPUT... [--section NAME,...] [--all-names] [--face N] [--json]
 //! glyphcraft-cli tables list FONT... [--sort file|tag|size] [--face N|all] [--json]
 //! glyphcraft-cli glyphs list FONT [--one-per-line | --columns COLS] [--glyphs SELECTOR] [--json]
-//! glyphcraft-cli mcp [--connect ADDR | --headless] [--transport stdio|http] [--listen ADDR] [--automation-read-root DIR] [--automation-write-root DIR] [--read-only] [--allow P]... [--deny P]... [--settings-dir DIR]
+//! glyphcraft-cli mcp [--connect ADDR | --headless | --when-closed launch|headless|error] [--transport stdio|http] [--listen ADDR] [--automation-read-root DIR] [--automation-write-root DIR] [--read-only] [--allow P]... [--deny P]... [--settings-dir DIR]
 //! glyphcraft-cli control [--listen PORT|ADDR] [--headless] [--automation-read-root DIR] [--automation-write-root DIR] [--read-only] [--allow P]... [--deny P]...
 //! glyphcraft-cli oracle (SOURCE... | --corpus [DIR]) [--against fontc|fontmake] [--format ttf|otf] [--variable | --instances] [--json] …
 //! ```
@@ -23,6 +23,7 @@
 //! subcommand name, like a long option, may be shortened to a prefix that names one only.
 #![forbid(unsafe_code)]
 
+mod agents;
 mod args;
 mod behaviours;
 mod io;
@@ -43,7 +44,7 @@ USAGE:
       Print the command catalog as JSON (only commands whose id or label contains PATTERN).
       --cli lists the subcommands instead, with the engine command each one runs.
 
-  glyphcraft-cli run [--in FILE]... [--cmd ID [--params JSON | --params-file FILE]]...
+  glyphcraft-cli run [--connect] [--in FILE]... [--cmd ID [--params JSON | --params-file FILE]]...
                     [--script FILE [--keep-going]] [--undo-group LABEL] [--session]
                     [--automation-read-root DIR] [--automation-write-root DIR]
                     [--save [FILE]] [--export FILE]... [--settings-dir DIR]
@@ -52,6 +53,7 @@ USAGE:
       command that fails. --script runs a file of steps. --undo-group makes the steps one undo
       step. --session then answers JSON-lines requests on standard input. --save writes the
       document (to FILE, or back to the file it was opened from); --export compiles it to a font.
+      --connect runs the steps in the open GlyphCraft window, when it lets agents in.
       --settings-dir names the settings folder (below).
 
   glyphcraft-cli convert IN OUT [--smart-components components|outlines]
@@ -84,11 +86,13 @@ USAGE:
   glyphcraft-cli glyphs list FONT [--one-per-line | --columns COLS] [--glyphs SELECTOR] [--json]
       List the glyphs of FONT (a compiled font or a source) in glyph order.
 
-  glyphcraft-cli mcp [--connect ADDR | --headless] [--transport stdio|http] [--listen ADDR]
-                    [--automation-read-root DIR] [--automation-write-root DIR] [--read-only]
+  glyphcraft-cli mcp [--connect ADDR | --headless | --when-closed launch|headless|error]
+                    [--transport stdio|http] [--listen ADDR] [--automation-read-root DIR]
+                    [--automation-write-root DIR] [--read-only]
                     [--allow PATTERN]... [--deny PATTERN]... [--settings-dir DIR] [--recovery]
-      Run the MCP server on stdio. Default: attach to a running app at 127.0.0.1:7985
-      (glyphcraft --control 7985), falling back to a headless session with a new font.
+      Run the MCP server on stdio. It works in the open GlyphCraft window while Settings › AI
+      Agents lets agents in, and as that page says while the app is closed. Else it attaches to
+      an app at 127.0.0.1:7985 (glyphcraft --control 7985), or runs a headless session.
       --transport http --listen ADDR serves HTTP instead (default 127.0.0.1:7986).
       --automation-read-root and --automation-write-root confine the files commands read and
       write (headless only); --read-only, --allow and --deny restrict the commands an agent may run.
