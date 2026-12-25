@@ -20,7 +20,7 @@ use glyphcraft_geom::{BezPath, Shape as _};
 use glyphcraft_hinting::Renumbered;
 use glyphcraft_interp::places::Places;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Font, Glyph, KernGroups, KernWrite, Layer, Master, Shape, SourceFormat, axes};
+use glyphcraft_model::{Font, Glyph, KernGroups, KernWrite, Layer, Master, Shape, SourceFormat};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing, members};
 
 use crate::cmd::merged_layers::leave_out_crowded;

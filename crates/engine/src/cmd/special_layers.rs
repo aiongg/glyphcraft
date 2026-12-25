@@ -494,7 +494,7 @@ fn add_intermediate(s: &mut Session, value: &Value) -> Result<Value> {
     layer.shapes = new.shapes;
     layer.anchors = new.anchors;
     let weights = source_weights(font, &sources, &location, &interp_options(font)).unwrap_or_default();
-    Copies::new(font, font, &s.glyph_data()?).place(&glyph, with_a_part(g, &weights), &mut layer);
+    Copies::new(font, font, &*s.glyph_data()?).place(&glyph, with_a_part(g, &weights), &mut layer);
     layer.info.vert_width = new.info.vert_width;
     layer.info.vert_origin = new.info.vert_origin;
     let mut coords: Vec<Option<f64>> = vec![None; font.axes.len()];
