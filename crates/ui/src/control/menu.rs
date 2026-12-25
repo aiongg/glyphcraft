@@ -144,6 +144,9 @@ fn invoke(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
     if !app.catalog.menu.menus.iter().any(|menu| in_menu(&menu.children, &command.id, 0)) {
         return Err(format!("{M}: `{}` is not a menu item", command.id));
     }
+    if command.id == "app.quit" {
+        crate::app::close::under_dialog(app)?;
+    }
     // What views posted before the click applies first, as the click's frame would.
     app.drain();
     let before = app.dialogs.open.as_ref().map(|d| d.id.clone());
