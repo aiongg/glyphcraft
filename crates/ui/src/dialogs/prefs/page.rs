@@ -29,7 +29,7 @@ pub fn show(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, sent:
         return;
     }
     match model.page {
-        Page::Keys => keys(ui, local, sent),
+        Page::Keys => keys(ui, model, local, w, sent),
         Page::SampleTexts => lists::sample_texts(ui, model, sent),
         Page::WordLists => lists::word_lists(ui, model, sent),
         Page::Languages => lists::languages(ui, model, sent),
@@ -130,13 +130,22 @@ fn theme_notices(ui: &mut Ui, model: &Model, asked: &mut Vec<Asked>) {
 }
 
 /// The Keyboard Shortcuts page, with Import and Export below it.
-fn keys(ui: &mut Ui, local: &mut Local, sent: &mut Vec<Msg>) {
+fn keys(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, sent: &mut Vec<Msg>) {
     let words = Env::of(ui).words::<ShortcutSettingsWords>();
     let room = ui.available_rect_before_wrap();
     ui.allocate_rect(room, egui::Sense::hover());
     let bar = part::field() + 2.0 * part::S;
-    let above = Rect::from_min_max(room.min, pos2(room.right(), (room.bottom() - bar).max(room.top())));
-    let below = Rect::from_min_max(pos2(room.left(), above.bottom()), room.max);
+    let below = Rect::from_min_max(pos2(room.left(), (room.bottom() - bar).max(room.top())), room.max);
+    // The command a reset just took a shortcut from is named under the table.
+    let note = if model.lost_shortcut.is_some() { part::field() } else { 0.0 };
+    let above = Rect::from_min_max(room.min, pos2(room.right(), (below.top() - note).max(room.top())));
+    if let Some(command) = &model.lost_shortcut {
+        let t = Tongue::of(ui);
+        let said = w.lost_shortcut.fill(&[("command", &t.name(command))]);
+        let line = Rect::from_min_max(pos2(room.left(), above.bottom()), pos2(room.right(), below.top()));
+        let look = Look::of(ui);
+        kit::lay_line(ui, line.left_center(), &said, font(part::TEXT), look.text, line.width());
+    }
     kit::part(ui, above, "prefs.keys", Layout::top_down(egui::Align::Min), |ui| {
         ui.spacing_mut().item_spacing = vec2(part::S, part::S);
         sent.extend(local.shortcuts.show(ui));

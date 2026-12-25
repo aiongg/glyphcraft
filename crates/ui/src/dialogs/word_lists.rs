@@ -1,5 +1,6 @@
-//! Settings › Word Lists: the words Space, Kern and Proof show a letter in. The lists stand above, each language with
-//! its words' number; below are the words of the list one picks. Every edit is a command of the engine
+//! Settings › Word Lists: the words that show a glyph in spacing, kerning and proofs. The lists stand above, each
+//! language with its words' number; below are the words of the list one picks. The window with places lays the same out
+//! in two columns (`prefs/lists.rs`). Every edit is a command of the engine
 //! (`settings.*WordList*`) and holds at once, for every font on this computer.
 //!
 //! | Control | Does |
@@ -44,7 +45,7 @@ const MAX_TEXT: usize = MAX_WORDS * (MAX_WORD_CHARS + 1);
 craft::ui::words! {
     /// The words of the Word Lists section.
     pub struct WordListsWords {
-        note: "glyphcraftWordLists.note" = "Space, Kern and Proof show the glyph you hold in these words. What you change here holds for every font on this computer.";
+        note: "glyphcraftWordLists.note" = "Words shown around the glyph you work on, in spacing, kerning and proofs. What you change here holds for every font on this computer.";
         lists: "glyphcraftWordLists.lists" = "Languages and lists";
         count: count "glyphcraftWordLists.count" = "{n} word" | "{n} words";
         /// `{count}`: how many words, such as `12 words`.
@@ -100,7 +101,7 @@ pub fn read(text: &str) -> Vec<&str> {
     parts.filter(|w| !w.is_empty() && w.chars().count() <= MAX_WORD_CHARS).take(MAX_WORDS).collect()
 }
 
-fn show_list(id: &str) -> Msg {
+pub(super) fn show_list(id: &str) -> Msg {
     Msg::Shell(CommandRef::with_params("app.settings", json!({ "section": SECTION, "list": id })))
 }
 

@@ -425,6 +425,7 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
             }
             None if super::queued(app, "app.settings") => {}
             None => {
+                app.view.settings.lost_shortcut = None;
                 let mut dialog = PrefsDialog::new(Model::of(app));
                 dialog.sync(app);
                 host.open(dialog);

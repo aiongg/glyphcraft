@@ -50,6 +50,7 @@ craft::ui::words! {
         add_source: "glyphcraftPrefs.addSource" = "Add Source";
         read_sources: "glyphcraftPrefs.readSources" = "Read Sources Again";
         remove_source: "glyphcraftPrefs.removeSource" = "Remove Source";
+        changed: "glyphcraftPrefs.changed" = "Changed";
         /// `{command}`: the name of a command.
         lost_shortcut: template "glyphcraftPrefs.lostShortcut" = "{command} used that shortcut and has none now.";
 

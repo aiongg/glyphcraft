@@ -551,3 +551,25 @@ fn escape_cancels() {
     assert!(!t.app.view.settings.open);
     assert_eq!(*t.app.session.settings().stored(), stored);
 }
+
+#[test]
+fn a_reset_that_takes_a_shortcut_back_names_who_lost_it() {
+    let mut t = opened(Page::Keys);
+    post(&mut t, [Msg::run("settings.setShortcut", json!({"command": "edit.redo", "shortcut": "Cmd+Z", "replace": true}))]);
+    assert_eq!(t.app.view.settings.lost_shortcut, None);
+    post(&mut t, [Msg::run("settings.resetShortcut", json!({"command": "edit.undo", "replace": true}))]);
+    assert!(t.app.view.settings.lost_shortcut.as_deref().is_some_and(|lost| lost.contains("Redo")));
+    post(&mut t, [Msg::run("settings.removeShortcut", json!({"command": "edit.undo"}))]);
+    assert_eq!(t.app.view.settings.lost_shortcut, None);
+}
+
+#[test]
+fn the_signs_under_a_list_add_to_it_and_bring_it_back() {
+    let mut t = opened(Page::SampleTexts);
+    let groups = |t: &TestApp| Model::of(&t.app).groups.len();
+    let before = groups(&t);
+    press(&mut t, "Add Group");
+    assert_eq!(groups(&t), before + 1);
+    press(&mut t, "Default");
+    assert_eq!(groups(&t), before);
+}
