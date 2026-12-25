@@ -295,6 +295,24 @@ fn a_ligature_is_read_by_its_glyph_or_its_letters() {
     assert_eq!(run(&mut s, "glyph.ligature", json!({"letters": ["f", "t"]}))["ligature"], Value::Null);
 }
 
+/// A letter in a line where the feature is off: the longest ligature around it that a rule makes.
+#[test]
+fn a_letter_of_a_line_finds_the_longest_ligature_around_it() {
+    let mut s = font(&[]);
+    make(&mut s, &["t", "t"]);
+    make(&mut s, &["o", "t", "t"]);
+    let mut at = |letters: &[&str], at: usize| run(&mut s, "glyph.ligature", json!({"letters": letters, "at": at}))["ligature"]["glyph"].clone();
+    for place in 1..4 {
+        assert_eq!(at(&["p", "o", "t", "t", "e"], place), "o_t_t.liga", "{place}");
+    }
+    assert_eq!(at(&["i", "t", "t", "l"], 2), "t_t.liga");
+    for (letters, place) in
+        [(&["p", "o", "t", "t", "e"], 0), (&["p", "o", "t", "t", "e"], 4), (&["o", "t", "", "t", "e"], 1), (&["o", "t", "t", "e", "e"], 9)]
+    {
+        assert_eq!(at(letters, place), Value::Null, "{letters:?} {place}");
+    }
+}
+
 #[test]
 fn added_glyphs_get_their_ligature_rules_when_asked() {
     let mut s = font(&[]);
