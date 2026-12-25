@@ -145,11 +145,12 @@ stops when one is missing. The commits are in:
 
 - `craft-i18n.rev`, which the shared workflow reads
 - `craft-fonts.rev`, and again as `craft-fonts-ref` in `.github/workflows/release.yml`: change both together;
-  `packaging/lint.sh` fails when they differ
+  a test in `packaging/licenses` fails when they differ
 
 A package made by hand has neither unless `CRAFT_FONTS_DIR` and `CRAFT_I18N_DIR` name the checkouts. It then
 leaves every script but Latin, Greek and Cyrillic to the system's fonts and shows the shared texts in English.
-`CRAFT_FONTS_REQUIRED=1` and `CRAFT_I18N_REQUIRED=1` make a missing checkout an error.
+`CRAFT_FONTS_REQUIRED=1` and `CRAFT_I18N_REQUIRED=1` make a missing checkout an error. Every build needs a C++
+compiler, which cuts the faces and leaves nothing in the program.
 
 ## Checking the scripts
 

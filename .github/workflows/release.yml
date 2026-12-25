@@ -37,8 +37,8 @@ jobs:
       has-web: false
       has-arch: false
       has-riscv64: false
-      # The commit in craft-fonts.rev (packaging/lint.sh compares them). The shared workflow reads
-      # craft-i18n.rev by itself, but not that file.
+      # The commit in craft-fonts.rev (a test in packaging/licenses compares them). The shared
+      # workflow reads craft-i18n.rev by itself, but not that file.
       craft-fonts-ref: 0979481178612d08f4a2b9a3b316f401196b69b2
     secrets:
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
