@@ -115,7 +115,7 @@ impl ViewState {
         use glyphcraft_window::{Facts, reduce};
         const DOC: DocId = 1;
         let mut view = ViewState::default();
-        let facts = Facts { layout: view.layout, font: Some(font), font_step: 0 };
+        let facts = Facts { layout: view.layout, font: Some(font), font_step: 0, data: None };
         let acts = acts.iter().map(|act| Action::Tabs { doc: DOC, act: act.clone() });
         for action in std::iter::once(Action::Opened { doc: DOC, first: "".into() }).chain(acts) {
             if let Some(state) = reduce(&view.state, &action, &facts) {

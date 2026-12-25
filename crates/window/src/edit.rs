@@ -683,10 +683,6 @@ impl Edit {
         if !done {
             return;
         }
-        if let Some(spot) = written.and_then(|before| self.texts.changed_since(&before)) {
-            self.hold(spot);
-            return;
-        }
         // A line that was broken in two or joined: the letters are the same ones in the same order, in other lines.
         if let Some((spot, all)) = self.hand.held.zip(all) {
             let now = self.texts.letters_in_order();
@@ -696,6 +692,10 @@ impl Edit {
                 self.hand.held = Some(Spot { text: *text, item: *item, nth: spot.nth });
                 return;
             }
+        }
+        if let Some(spot) = written.and_then(|before| self.texts.changed_since(&before)) {
+            self.hold(spot);
+            return;
         }
         // The held letter is known by its place in the text, which the step may have moved.
         if let Some((spot, before)) = before

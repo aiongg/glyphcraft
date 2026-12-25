@@ -515,6 +515,26 @@ fn a_renamed_glyph_comes_back_with_the_texts() {
     }
 }
 
+/// A step that breaks a line in two or joins it changes no letter: the one that shows alone stays.
+#[test]
+fn a_letter_alone_stays_as_its_line_is_broken_and_joined() {
+    let font = encoded(&font(&["wght"], &[&[100.0]]), &[("n", Some('n')), ("o", Some('o'))]);
+    for lower in [false, true] {
+        let mut window = Window::new(&font);
+        window.texts(vec![Text::new(vec![typed("n", 'n'), typed("o", 'o')], Stand::home(&font), 80.0)]);
+        let text = window.text(0);
+        window.edit(EditAct::Caret { text, anchor: 1, cursor: 1 });
+        window.edit(EditAct::Split(text));
+        let joined = Spot { text, item: usize::from(lower), nth: 0 };
+        let broken = if lower { Spot { text: window.text(1), item: 0, nth: 0 } } else { joined };
+        window.edit(EditAct::Hold { spot: broken, letter: Some(if lower { "o" } else { "n" }.into()) });
+        for (redo, held) in [(false, joined), (true, broken), (false, joined)] {
+            assert!(window.edit(EditAct::Step { redo, alone: true }));
+            assert_eq!(window.canvas().held(), Some(held), "lower: {lower}, redo: {redo}");
+        }
+    }
+}
+
 /// Of several letters that a step brings back, the first that is no space is held while one shows alone.
 #[test]
 fn a_step_holds_the_first_letter_that_is_no_space() {

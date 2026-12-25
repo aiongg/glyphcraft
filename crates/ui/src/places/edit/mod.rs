@@ -3022,14 +3022,14 @@ impl Place for Edit {
         self.follow_ligature(cx);
         self.settle_alternate(cx);
         if let Some(changed) = self.canvas.out_of_sight(cx) {
+            // A word that was opened meanwhile still comes.
+            let aside = self.canvas.set_aside(cx);
             // What is open alone closes, so that the letter that changed shows.
             if self.canvas.shows_shape_alone() {
                 self.canvas.leave_part(cx);
             }
             cx.old_window().tools.go_to_changed();
             // A line that shows the drawing that changed is taken, else the letter comes in one that stands there.
-            // A word that was opened meanwhile still comes.
-            let aside = self.canvas.set_aside(cx);
             if !self.canvas.go_where(&changed.name, |line| changed.is_in(&line.view), cx) {
                 self.canvas.aim = changed.place(&cx.view.doc.font);
                 self.tool(|tool, canvas| tool.bring(&changed.name, canvas, cx));
