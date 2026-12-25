@@ -164,7 +164,7 @@ fn upright(s: &Session, glyph: &str) -> [String; 3] {
 #[test]
 fn the_groups_above_and_below_go_where_the_mark_is_drawn_past_the_letter() {
     // How high the letter's box reaches in each master; the caron's reaches 800.
-    let heights = [("e", [500.0, 500.0]), ("h", [810.0, 700.0]), ("k", [810.0, 795.0]), ("n", [900.0, 900.0])];
+    let heights = [("e", [500.0, 500.0]), ("h", [810.0, 700.0]), ("k", [810.0, 790.0]), ("n", [900.0, 900.0])];
     let bases = heights.map(|(name, _)| (name, "top", [250.0, 250.0], Some("side"), None));
     let (mut s, ids) = session(&bases);
     s.edit("heights and groups", |f| {
@@ -184,7 +184,8 @@ fn the_groups_above_and_below_go_where_the_mark_is_drawn_past_the_letter() {
     assert_eq!(names.map(|name| upright(&s, name)[1].clone()), ["", "", "above", "above"]);
     assert_eq!(names.map(|name| upright(&s, name)[2].clone()), ["below"; 4]);
 
-    // A dot from 40 to 100 below the letters.
+    // A dot from 40 to 100 below the baseline, and how low the letter's box reaches in each master.
+    let depths = [("e", [0.0, 0.0]), ("h", [-100.0, 0.0]), ("k", [-100.0, -90.0]), ("n", [-200.0, -200.0])];
     let (mut s, ids) = session(&bases);
     run(&mut s, "glyph.newGlyph", json!({"name": "dotbelowcomb", "unicodes": [0x323]}));
     s.edit("below", |f| {
@@ -193,19 +194,23 @@ fn the_groups_above_and_below_go_where_the_mark_is_drawn_past_the_letter() {
             layer.anchors.push(Anchor::new("_bottom", 0.0, 0.0));
             layer.shapes = vec![Shape::Path(Path::rect(-30.0, -100.0, 30.0, -40.0))];
         }
-        for name in ["e", "n"] {
+        for (name, low) in depths {
             let mut g = f.glyph_mut(name)?;
             (g.kern_groups.top, g.kern_groups.bottom) = (Some("above".into()), Some("below".into()));
-            for layer in g.layers.iter_mut().filter(|l| ids.contains(&l.id)) {
+            for (id, y) in ids.iter().zip(low) {
+                let layer = g.layers.iter_mut().find(|l| l.id == *id).unwrap();
                 layer.anchors.push(Anchor::new("bottom", 250.0, 0.0));
+                layer.shapes = vec![Shape::Path(Path::rect(50.0, y, 450.0, 500.0))];
             }
         }
         Ok(())
     })
     .unwrap();
-    let out = run(&mut s, "glyph.addMark", json!({"mark": "dotbelowcomb", "glyphs": ["edotbelow", "ndotbelow"]}));
+    let names = ["edotbelow", "hdotbelow", "kdotbelow", "ndotbelow"];
+    let out = run(&mut s, "glyph.addMark", json!({"mark": "dotbelowcomb", "glyphs": names}));
     assert_eq!(out["skipped"], json!([]), "{out}");
-    assert_eq!(["edotbelow", "ndotbelow"].map(|name| upright(&s, name)), [["side", "above", ""]; 2]);
+    assert_eq!(names.map(|name| upright(&s, name)[2].clone()), ["", "", "below", "below"]);
+    assert_eq!(names.map(|name| upright(&s, name)[1].clone()), ["above"; 4]);
 }
 
 /// A letter that is there keeps its groups though its base has others, and one with an empty mark gets them all.
