@@ -2245,10 +2245,10 @@ scope = "source"
 fixable = false
 area = "qa"
 milestone = "M12"
-summary = "A node that is smooth in both masters turns into a visible corner halfway between them, because the handle length ratios differ. Sensitivity is set by `kinkiness` (default 0.5); deviations under 0.2% of the em are ignored. Nothing is told of a path that runs the other way in the second master, has other nodes there or starts at another node: its nodes are not each other's counterparts, and the check for that fault names it."
+summary = "A node that is smooth in both masters turns into a visible corner halfway between them, because the handle length ratios differ. Sensitivity is set by `kinkiness` (default 0.5); deviations under 0.2% of the em are ignored. Nothing is told of a path that runs the other way in the second master, has other nodes there or clearly starts at another node: its nodes are not each other's counterparts, and the check for that fault names it."
 ref = "fontTools varLib.interpolatable kink (--kinkiness); fontbakery interpolation_issues"
 status = "docs"
-notes = "Ported from fontTools 4.66.1, with the reference's defaults (kinkiness 0.5, 0.2% of the em); the node and score equal the reference's on our test outline. Leaving out paths that do not match is ours: the reference compares the nodes by their number whatever way the paths run. Masters are compared with their neighbours in the spanning tree, as the fontTools command does; FontBakery passes no locations, so its test compares masters in list order, which can pair two that are not neighbours."
+notes = "Ported from fontTools 4.66.1, with the reference's defaults (kinkiness 0.5, 0.2% of the em); the node and score equal the reference's on our test outline. Leaving out paths that do not match is ours: the reference compares the nodes by their number whatever way the paths run. Another start counts below a start-point score of 0.5, as a letter that turns a lot between two masters can score 0.66 with the right one; paths of more than 2,000 nodes are not asked for their start. Masters are compared with their neighbours in the spanning tree, as the fontTools command does; FontBakery passes no locations, so its test compares masters in list order, which can pair two that are not neighbours."
 
 [[check]]
 id = "check.variations.underweight"

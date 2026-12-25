@@ -14,6 +14,7 @@ use crate::{AuditContext, AuditServices, CompatibilityReport, Config, LayerRepor
 const L: NodeKind = NodeKind::Line;
 const C: NodeKind = NodeKind::Curve;
 const O: NodeKind = NodeKind::OffCurve;
+const Q: NodeKind = NodeKind::QCurve;
 
 type Pts = Vec<(f64, f64, NodeKind)>;
 
@@ -198,7 +199,7 @@ fn heuristic_tests_match_the_reference() {
 }
 
 /// A kink is told only of two contours that go node for node into each other. Compared by their number alone, the nodes of
-/// `kinds`, `start` and `direction` make corners, though the same outlines have none where they match.
+/// `quadratic`, `kinds`, `start` and `direction` make corners, though the outlines of the last two have none where they match.
 #[test]
 fn a_kink_is_told_only_of_contours_that_match() {
     let (from, to) = (kinky((-10.0, 0.0), (200.0, 0.0)), kinky((-187.9385, -68.404), (9.396926, 3.420201)));
@@ -236,8 +237,65 @@ fn a_kink_is_told_only_of_contours_that_match() {
     let mut reversed = nodes(&larger);
     reversed.reverse();
 
+    // The same quadratic segments, with other on-curve points left out.
+    let quads: [Pts; 2] = [
+        vec![
+            (462.0, 277.0, Q),
+            (462.0, 441.0, O),
+            (238.0, 528.0, O),
+            (100.0, 300.0, O),
+            (168.0, 188.0, Q),
+            (238.0, 72.0, O),
+            (329.0, 107.0, Q),
+            (462.0, 159.0, O),
+        ],
+        vec![
+            (470.0, 297.0, Q),
+            (470.0, 448.0, O),
+            (328.0, 503.0, Q),
+            (235.0, 540.0, O),
+            (195.0, 473.0, Q),
+            (90.0, 300.0, O),
+            (235.0, 60.0, O),
+            (470.0, 152.0, O),
+        ],
+    ];
+    // An oval that turns by 40 degrees, with the right start.
+    let oval: [Pts; 2] = [
+        vec![
+            (542.0, 300.0, C),
+            (542.0, 346.0, O),
+            (477.0, 383.0, O),
+            (300.0, 383.0, C),
+            (206.0, 383.0, O),
+            (58.0, 365.0, O),
+            (58.0, 300.0, C),
+            (58.0, 249.0, O),
+            (113.0, 217.0, O),
+            (300.0, 217.0, C),
+            (408.0, 217.0, O),
+            (542.0, 273.0, O),
+        ],
+        vec![
+            (442.0, 417.0, C),
+            (343.0, 538.0, O),
+            (206.0, 509.0, O),
+            (159.0, 471.0, C),
+            (52.0, 383.0, O),
+            (50.0, 313.0, O),
+            (158.0, 183.0, C),
+            (256.0, 63.0, O),
+            (340.0, 46.0, O),
+            (441.0, 129.0, C),
+            (524.0, 198.0, O),
+            (501.0, 346.0, O),
+        ],
+    ];
+
     let path = |points: &Pts| Shape::Path(nodes(points));
-    let cases: [(&str, Shape, Shape, Vec<usize>); 7] = [
+    let cases: [(&str, Shape, Shape, Vec<usize>); 9] = [
+        ("quadratic", path(&quads[0]), path(&quads[1]), vec![]),
+        ("turning", path(&oval[0]), path(&oval[1]), vec![3]),
         ("real", path(&from), path(&to), vec![0]),
         ("fewer", path(&from), path(&fewer), vec![]),
         ("kinds", path(&from), path(&straight), vec![]),
