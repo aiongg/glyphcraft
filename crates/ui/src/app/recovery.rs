@@ -6,7 +6,7 @@
 //! and why, and asks about each leftover in the Recover dialog: Recover opens the copy as a document with unsaved
 //! changes, Discard removes it, Escape keeps it for the next start.
 //!
-//! Projects have no copies. Rows: `app.recoverDocuments`, `app.crashReportOnNextLaunch`.
+//! Rows: `app.recoverDocuments`, `app.crashReportOnNextLaunch`.
 
 use std::time::Duration;
 
@@ -29,6 +29,8 @@ pub struct Recovery {
     focused: bool,
     /// The copy the open dialog asks about: its answer is for that one, whatever was answered meanwhile.
     asked: Option<String>,
+    /// That the folder of copies is in disorder was shown once; the log has every case.
+    trouble_shown: bool,
 }
 
 /// Lists what an earlier run left, when the window opens.
@@ -54,7 +56,7 @@ fn tick_at(app: &mut GlyphCraftApp, now: f64, focused: bool) -> Option<Duration>
         app.status_failed = true;
     } else if tick.works_again && app.status.starts_with(NOT_COPIED) {
         app.status.clear();
-    } else if let Some(text) = tick.trouble {
+    } else if let Some(text) = tick.trouble.filter(|_| !std::mem::replace(&mut app.recovery.trouble_shown, true)) {
         app.status = format!("The folder of safety copies could not be put in order. The reason: {text}");
     }
     tick.next
@@ -198,6 +200,10 @@ mod tests {
         t.app.status_failed = false;
         tick_at(&mut t.app, 1102.0, false);
         assert!(!t.app.status.contains(NOT_COPIED) && t.app.status.ends_with("in use") && !t.app.status_failed);
+        t.app.status.clear();
+        log.lock().unwrap().trouble = Some("in use".into());
+        tick_at(&mut t.app, 1103.0, false);
+        assert_eq!(t.app.status, "", "shown once");
     }
 
     /// The copy of an earlier run opens as a document with unsaved changes; saving over its file asks first. A hostile

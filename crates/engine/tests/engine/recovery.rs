@@ -2,6 +2,7 @@
 //! and `app.recoverDocuments`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -438,7 +439,7 @@ fn the_end_of_a_copy_is_always_asked_for() {
 }
 
 /// The shorter pause of a lost focus holds until the copy is made, and one that can only fail again waits for a change.
-/// What is no copy of unsaved work is told apart from it, once.
+/// What is no copy of unsaved work is told apart from it.
 #[test]
 fn a_lost_focus_a_lasting_failure_and_other_trouble_are_kept_apart() {
     let mut s = edited("recoverA");
@@ -463,11 +464,9 @@ fn a_lost_focus_a_lasting_failure_and_other_trouble_are_kept_apart() {
     s.recovery_tick(9001.0, false);
     assert_eq!(calls(&log), [format!("write {id}")]);
 
-    for told in [true, false] {
-        log.lock().unwrap().trouble = Some("a copy is in use".into());
-        let tick = s.recovery_tick(9002.0, false);
-        assert_eq!((tick.trouble.is_some(), tick.failure), (told, None));
-    }
+    log.lock().unwrap().trouble = Some("a copy is in use".into());
+    let tick = s.recovery_tick(9002.0, false);
+    assert_eq!((tick.trouble.is_some(), tick.failure), (true, None));
 }
 
 /// A document whose copies fail keeps no other one hurried: after a lost focus each gets one copy sooner, not all that follow.
@@ -495,6 +494,211 @@ fn a_lost_focus_hurries_one_copy_of_each_document() {
     }
     s.recovery_tick(33.0, false);
     assert!(calls(&log).contains(&format!("write {good}")));
+}
+
+/// What the thread of a [`Worker`] does, in order.
+enum Work {
+    Copy { document: u64, revision: u64, stopped: bool },
+    Discard(u64),
+}
+
+/// A host whose thread works when the test says so, with an end drawn for each copy.
+#[derive(Default)]
+struct Worker {
+    dice: u64,
+    /// Every copy works.
+    calm: bool,
+    work: VecDeque<Work>,
+    /// The revision each document's copy on disk holds.
+    kept: BTreeMap<u64, u64>,
+    /// The revisions whose copies can only fail again.
+    lasting: BTreeSet<(u64, u64)>,
+    written: Vec<(u64, Duration)>,
+    problem: Option<Problem>,
+    /// The next question whether a copy is written is followed by the end of one.
+    ends: bool,
+    /// What the session was answered and what it asked for since the test looked.
+    busy: bool,
+    told_written: Vec<u64>,
+    told_failed: Vec<u64>,
+    asked: Vec<(u64, u64)>,
+    discarded: Vec<u64>,
+}
+
+impl Worker {
+    /// A number below `n`; the same ones on every run (xorshift64).
+    fn roll(&mut self, n: u64) -> u64 {
+        self.dice ^= self.dice << 13;
+        self.dice ^= self.dice >> 7;
+        self.dice ^= self.dice << 17;
+        (self.dice >> 20) % n
+    }
+
+    fn step(&mut self) {
+        match self.work.pop_front() {
+            None => {}
+            Some(Work::Discard(document)) => {
+                self.kept.remove(&document);
+            }
+            Some(Work::Copy { document, revision, stopped }) => match if self.calm { 0 } else { self.roll(8) } {
+                0..4 => {
+                    self.kept.insert(document, revision);
+                    let took = Duration::from_secs(self.roll(60));
+                    self.written.push((document, took));
+                }
+                4..6 if stopped => {}
+                end => {
+                    let problem = self.problem.get_or_insert_with(|| Problem { text: "no room".into(), documents: vec![], lasting: vec![] });
+                    problem.documents.push(document);
+                    if end == 7 {
+                        problem.lasting.push(document);
+                        self.lasting.insert((document, revision));
+                    }
+                }
+            },
+        }
+    }
+}
+
+struct Working(Arc<Mutex<Worker>>);
+
+impl RecoveryHost for Working {
+    fn leftovers(&mut self) -> Vec<Leftover> {
+        Vec::new()
+    }
+    fn offered(&mut self, _: &str) {}
+    fn write(&mut self, snapshot: Snapshot) {
+        let (document, revision) = (snapshot.document, snapshot.revision);
+        let mut w = self.0.lock().unwrap();
+        w.asked.push((document, revision));
+        w.work.push_back(Work::Copy { document, revision, stopped: false });
+    }
+    fn discard(&mut self, id: u64) {
+        let mut w = self.0.lock().unwrap();
+        for work in &mut w.work {
+            if let Work::Copy { document, stopped, .. } = work {
+                *stopped |= *document == id;
+            }
+        }
+        w.discarded.push(id);
+        w.work.push_back(Work::Discard(id));
+    }
+    fn adopt(&mut self, _: u64, _: &str) {}
+    fn remove(&mut self, _: &str) {}
+    fn problem(&mut self) -> Option<Problem> {
+        let mut w = self.0.lock().unwrap();
+        let problem = w.problem.take();
+        w.told_failed = problem.iter().flat_map(|p| p.documents.clone()).collect();
+        problem
+    }
+    fn busy(&mut self) -> bool {
+        let mut w = self.0.lock().unwrap();
+        w.busy = w.work.iter().any(|w| matches!(w, Work::Copy { .. }));
+        if std::mem::take(&mut w.ends) {
+            w.step();
+        }
+        w.busy
+    }
+    fn written(&mut self) -> Vec<(u64, Duration)> {
+        let mut w = self.0.lock().unwrap();
+        let written = std::mem::take(&mut w.written);
+        w.told_written = written.iter().map(|(id, _)| *id).collect();
+        written
+    }
+    fn finish(&mut self) {}
+}
+
+/// The rules of the copies over drawn sequences of edits, undos, saves, closes, lost focuses and ends of copies, with up
+/// to four documents:
+/// - a copy is asked for only while none is written, for unsaved work, and not again for a state that has one or can have none;
+/// - only a saved or closed document's copy is taken away;
+/// - a failure is told when unsaved work loses its copy to it and none was told since its last whole one, and its end is told;
+/// - once copies work, all unsaved work gets one, no other stays, and the session comes to rest.
+#[test]
+fn copies_keep_their_rules_in_any_order_of_events() {
+    let dir = folder("order");
+    std::fs::create_dir_all(&dir).unwrap();
+    let (mut names, mut told) = (0, 0);
+    for run in 1..=150u64 {
+        let worker = Arc::new(Mutex::new(Worker { dice: run.wrapping_mul(0x9E37_79B9_7F4A_7C15), ..Worker::default() }));
+        let mut s = Session::with_document();
+        s.recovery_start(Some(Box::new(Working(Arc::clone(&worker)))));
+        let roll = |n: u64| worker.lock().unwrap().roll(n);
+        let (mut now, mut known, mut failing) = (0.0, BTreeSet::new(), BTreeSet::new());
+        for step in 0..100 {
+            let calm = step >= 60;
+            let mut lost = false;
+            if calm {
+                let mut w = worker.lock().unwrap();
+                w.calm = true;
+                w.step();
+                w.step();
+            } else {
+                match roll(12) {
+                    0..4 => {
+                        names += 1;
+                        let _ = s.execute("glyph.newGlyph", &json!({"name": format!("g{names}")}));
+                    }
+                    4 => drop(s.execute("edit.undo", &json!({}))),
+                    5 => {
+                        let id = s.active().map(|d| d.id);
+                        if let Some(id) = id {
+                            s.execute("file.saveAs", &json!({"path": dir.join(format!("{id}.glyphcraft")), "force": true})).unwrap();
+                        }
+                    }
+                    6 => drop(s.execute("file.close", &json!({"discard": true}))),
+                    7 if s.documents().len() < 4 => drop(s.execute("file.new", &json!({})).unwrap()),
+                    8 => lost = true,
+                    9 => worker.lock().unwrap().ends = true,
+                    10 => drop(s.execute("document.showNext", &json!({}))),
+                    _ => worker.lock().unwrap().step(),
+                }
+                // Some events fall between the same two ticks.
+                if roll(4) == 0 {
+                    continue;
+                }
+            }
+            now += if calm { 700.0 } else { [0.0, 1.0, 20.0, 300.0][roll(4) as usize] };
+            let kept = worker.lock().unwrap().kept.clone();
+            let tick = s.recovery_tick(now, lost);
+            let unsaved: BTreeMap<u64, u64> = s.documents().iter().filter(|d| d.font_modified()).map(|d| (d.id, d.revision)).collect();
+            let mut w = worker.lock().unwrap();
+            let at = format!("run {run}, step {step}");
+
+            let failed_before = !failing.is_empty();
+            failing.retain(|id| !w.told_written.contains(id));
+            let mut untold = false;
+            for id in std::mem::take(&mut w.told_failed) {
+                if unsaved.contains_key(&id) && known.contains(&id) {
+                    untold |= failing.insert(id);
+                }
+            }
+            failing.retain(|id| unsaved.contains_key(id));
+            known.retain(|id| unsaved.contains_key(id));
+            assert_eq!(tick.failure.is_some(), untold, "{at}: a failure");
+            assert_eq!(tick.works_again, failed_before && failing.is_empty(), "{at}: the end of the failures");
+            told += u32::from(untold);
+
+            for id in std::mem::take(&mut w.discarded) {
+                assert!(!unsaved.contains_key(&id), "{at}: the copy of unsaved work goes");
+            }
+            for (id, revision) in std::mem::take(&mut w.asked) {
+                assert!(!w.busy, "{at}: two at a time");
+                assert_eq!(unsaved.get(&id), Some(&revision), "{at}");
+                assert!(kept.get(&id) != Some(&revision) && !w.lasting.contains(&(id, revision)), "{at}: once more for nothing");
+                known.insert(id);
+            }
+            if step == 99 {
+                let wanted: BTreeMap<u64, u64> = unsaved.into_iter().filter(|(id, revision)| !w.lasting.contains(&(*id, *revision))).collect();
+                let kept: BTreeMap<u64, u64> = w.kept.iter().map(|(id, r)| (*id, *r)).filter(|(id, _)| wanted.contains_key(id)).collect();
+                assert_eq!(kept, wanted, "{at}: work without a copy");
+                let stray = w.kept.keys().find(|id| !s.documents().iter().any(|d| d.id == **id && d.font_modified()));
+                assert_eq!((stray, tick.next), (None, None), "{at}: a copy nobody needs, or no rest");
+            }
+        }
+    }
+    assert!(told > 50, "{told} failures were told");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// An edit while the copy is written goes into the next one: a copy holds the font as it was when it was asked for.

@@ -223,9 +223,7 @@ pub struct State {
     copied: BTreeMap<u64, Copied>,
     /// When each changed document without a copy was first seen changed, in seconds.
     changed: BTreeMap<u64, f64>,
-    /// What [`RecoveryHost::trouble`] gave was told once.
-    trouble_told: bool,
-    /// The documents that had changes without a copy as the window lost the focus, and have none since.
+    /// The documents that had changes without a copy as the window lost the focus, until a copy is asked for.
     hurried: BTreeSet<u64>,
     /// The copies still to ask about.
     pending: Vec<Leftover>,
@@ -240,7 +238,7 @@ pub struct Tick {
     pub failure: Option<String>,
     /// Every document [`failure`](Self::failure) was told for has a copy again, or needs none.
     pub works_again: bool,
-    /// Something else went wrong with the copies; no work is without one. Told once in a run.
+    /// Something else went wrong with the copies; no work is without one for it.
     pub trouble: Option<String>,
 }
 
@@ -268,13 +266,18 @@ impl Session {
         }
     }
 
-    /// Hands the host what changed. `now` is in seconds on a steady clock; `focus_lost` asks for every changed document
-    /// to be copied now.
+    /// Hands the host what changed. `now` is in seconds on a steady clock; `focus_lost` asks for a
+    /// copy of every changed document sooner: at once for the first, and else [`PAUSE_UNFOCUSED`] times as long after the
+    /// last one as that took. One whose copy failed keeps its wait.
     pub fn recovery_tick(&mut self, now: f64, focus_lost: bool) -> Tick {
         let state = &mut self.recovery;
         let Some(host) = state.host.as_mut() else { return Tick::default() };
         let documents = &self.docs;
         let projects = &self.projects.docs;
+        let unsaved = |id: u64| match id.checked_sub(PROJECT_BASE) {
+            Some(project) => projects.iter().any(|d| d.id == project && d.modified()),
+            None => documents.iter().any(|d| d.id == id && d.font_modified()),
+        };
         // Asked before the results are taken: when nothing is busy they are complete.
         let busy = host.busy();
         let failing = |state: &BTreeMap<u64, Copied>| state.values().any(|c| c.failures > 0);
@@ -287,7 +290,8 @@ impl Session {
         let mut failure = None;
         if let Some(problem) = host.problem() {
             let mut untold = false;
-            for id in problem.documents {
+            // A document saved or closed while its copy was written needs none.
+            for id in problem.documents.into_iter().filter(|id| unsaved(*id)) {
                 if let Some(copied) = state.copied.get_mut(&id) {
                     untold |= copied.failures == 0;
                     let revision = if problem.lasting.contains(&id) { copied.revision } else { NONE };
@@ -296,12 +300,8 @@ impl Session {
             }
             failure = untold.then_some(problem.text);
         }
-        let trouble = host.trouble().filter(|_| !std::mem::replace(&mut state.trouble_told, true));
+        let trouble = host.trouble();
         let mut asked = false;
-        let unsaved = |id: u64| match id.checked_sub(PROJECT_BASE) {
-            Some(project) => projects.iter().any(|d| d.id == project && d.modified()),
-            None => documents.iter().any(|d| d.id == id && d.font_modified()),
-        };
         let done: Vec<u64> = state.copied.keys().copied().filter(|id| !unsaved(*id)).collect();
         for id in done {
             state.copied.remove(&id);
