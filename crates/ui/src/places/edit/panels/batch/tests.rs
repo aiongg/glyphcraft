@@ -9,6 +9,7 @@ use egui::{Rect, pos2, vec2};
 use serde_json::{Value, json};
 
 use crate::app::APP;
+use crate::places::change::plan::uses;
 use crate::places::change::recipe::{Make, Recipe};
 use crate::places::change::steps::{Kind, Step};
 use crate::places::testing::{chord, go, key, masters, parts, sides, started, started_with, steps};
@@ -600,4 +601,158 @@ fn a_kept_recipe_waits_for_somebody_to_look_at_it() {
     shows_panel(&mut t, false);
     shows_panel(&mut t, true);
     assert!(view_shows(&mut t));
+}
+
+/// Edit at the first of `selected` in the font of [`parts`], with those glyphs selected and the panel open.
+fn panel_with_parts(selected: &[&str]) -> TestApp {
+    let mut t = started_with(parts());
+    t.frames.screen(vec2(1440.0, 1600.0));
+    go(&mut t, json!({"place": "edit", "glyph": selected[0]}));
+    t.app.view.font_view.selected = selected.iter().map(|name| (*name).into()).collect();
+    shows_panel(&mut t, true);
+    t
+}
+
+/// Opens the list `field` of the panel and takes `value`.
+fn pick(t: &mut TestApp, field: &str, value: &str) {
+    press(t, field);
+    let row = called(t, value).pop().unwrap_or_else(|| panic!("no `{value}` in `{field}`")).0;
+    click(t, &row);
+}
+
+/// What `ui.elements` tells of the control of the panel called `name`.
+fn state(t: &mut TestApp, name: &str) -> Value {
+    let id = control(t, name).unwrap_or_else(|| panic!("no `{name}` in the panel"));
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    all["elements"].as_array().unwrap().iter().find(|e| e["id"] == id.as_str()).unwrap().clone()
+}
+
+/// Whether a list called `name` stands in the panel; the bar of the window has some of the same names.
+fn has_list(t: &mut TestApp, name: &str) -> bool {
+    control(t, name).is_some() && state(t, name)["role"] == "comboBox"
+}
+
+/// Waits until the glyphs of the steps are known and the main button is called `name`.
+fn settles(t: &mut TestApp, name: &str) {
+    for _ in 0..600 {
+        if control(t, name).is_some() && state(t, name)["enabled"] == true {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+        t.frames(2);
+    }
+    panic!("the button is not `{name}`");
+}
+
+/// An accent is chosen in the panel. The letters with another form of it are off until the check over them is pressed, and
+/// the number in the button follows. They change with the others in one step; a drawn accent stays.
+#[test]
+fn the_check_of_a_group_takes_its_glyphs_in() {
+    let mut t = panel_with_parts(&["cacute", "Eacute", "nacute"]);
+    assert!(has_list(&mut t, "Masters"));
+    add(&mut t, "Add Accent");
+    assert_eq!(state(&mut t, "Change 0 Glyphs")["enabled"], json!(false), "the font has two accents, and none is chosen");
+    assert!(!has_list(&mut t, "Masters"), "an accent goes into every master");
+    assert_eq!(state(&mut t, "New glyphs")["enabled"], json!(false));
+
+    pick(&mut t, "Accent", "acutecomb");
+    settles(&mut t, "Change 1 Glyph");
+    assert!(in_view(&mut t, "cacute").2 && !in_view(&mut t, "Eacute").2 && !in_view(&mut t, "Other Accent").2);
+    turn(&mut t, "Other Accent");
+    assert!(in_view(&mut t, "Eacute").2 && in_view(&mut t, "Other Accent").2);
+    let (font, before) = (t.app.session.font().unwrap().clone(), steps(&t));
+    run(&mut t, "Change 2 Glyphs");
+    let after = t.app.session.font().unwrap().clone();
+    let has = |name: &str, part: &str| uses(after.glyph(name).unwrap(), part);
+    assert!(has("cacute", "acutecomb") && has("Eacute", "acutecomb") && !has("Eacute", "acutecomb.001"));
+    assert_eq!(after.glyph("nacute"), font.glyph("nacute"));
+    assert_eq!(steps(&t), before + 1);
+    chord(&mut t, "z");
+    assert!(*t.app.session.font().unwrap() == font);
+}
+
+/// The side goes with the height until somebody chooses one, and is there only for a corner shape. Another shape gives way
+/// once its group is switched on.
+#[test]
+fn a_shape_is_added_with_its_height_and_side() {
+    let mut t = panel_with_parts(&["n", "h", "H"]);
+    add(&mut t, "Add Shape");
+    assert!(has_list(&mut t, "Masters") && control(&mut t, "Both").is_none());
+    pick(&mut t, "Shape", "_corner.foot");
+    assert_eq!(state(&mut t, "Both")["toggled"], json!(true));
+    pick(&mut t, "Height", "x-height");
+    assert_eq!(state(&mut t, "Left")["toggled"], json!(true));
+    pick(&mut t, "Height", "Baseline");
+    assert_eq!(state(&mut t, "Both")["toggled"], json!(true));
+    press(&mut t, "Right");
+    pick(&mut t, "Height", "x-height");
+    assert_eq!(state(&mut t, "Right")["toggled"], json!(true), "somebody chose it");
+    press(&mut t, "Both");
+    pick(&mut t, "Height", "Baseline");
+
+    settles(&mut t, "Change 2 Glyphs");
+    turn(&mut t, "Other Shape");
+    let (font, before) = (t.app.session.font().unwrap().clone(), steps(&t));
+    run(&mut t, "Change 3 Glyphs");
+    let after = t.app.session.font().unwrap().clone();
+    for name in ["n", "h", "H"] {
+        let glyph = after.glyph(name).unwrap();
+        assert!(uses(glyph, "_corner.foot") && !uses(glyph, "_corner.slab"), "{name}");
+    }
+    assert_eq!(steps(&t), before + 1);
+    chord(&mut t, "z");
+    assert!(*t.app.session.font().unwrap() == font);
+}
+
+/// A part takes only the place of one of its sort: another From clears a To that does not fit. The step works in every
+/// master, also where one alone was chosen before.
+#[test]
+fn another_part_to_replace_clears_the_new_one_of_another_sort() {
+    let mut t = panel_with_parts(&["h", "Eacute"]);
+    let id = t.app.session.font().unwrap().masters[0].clone();
+    let master = t.app.session.font().unwrap().master_name(&id).to_string();
+    pick(&mut t, "Masters", &master);
+    assert_eq!(kept(&mut t)["one_weight"], json!(true));
+    add(&mut t, "Replace Component");
+    assert!(!has_list(&mut t, "Masters"));
+    assert_eq!(state(&mut t, "To")["enabled"], json!(false), "nothing is chosen to replace");
+    pick(&mut t, "From", "acutecomb.001");
+    pick(&mut t, "To", "acutecomb");
+    settles(&mut t, "Change 1 Glyph");
+
+    pick(&mut t, "From", "_corner.slab");
+    let step = kept(&mut t)["steps"][0].clone();
+    assert_eq!((&step["from"], &step["part"]), (&json!("_corner.slab"), &Value::Null));
+    assert!(control(&mut t, "Replace Shape").is_some() && control(&mut t, "Change 0 Glyphs").is_some());
+    press(&mut t, "To");
+    assert!(called(&mut t, "_corner.slab").is_empty() && called(&mut t, "acutecomb").is_empty());
+    let row = called(&mut t, "_corner.foot").pop().unwrap().0;
+    click(&mut t, &row);
+    settles(&mut t, "Change 1 Glyph");
+    let before = steps(&t);
+    run(&mut t, "Change 1 Glyph");
+    let after = t.app.session.font().unwrap().clone();
+    let h = after.glyph("h").unwrap();
+    assert!(uses(h, "_corner.foot") && !uses(h, "_corner.slab"), "no master has the old one");
+    assert_eq!(steps(&t), before + 1);
+}
+
+/// A recipe can name a glyph this font lacks: the panel says which, and the button does nothing. Copies can't be given an
+/// accent.
+#[test]
+fn a_step_that_does_not_fit_the_font_or_the_result_does_nothing() {
+    let mut t = panel_with_parts(&["n"]);
+    let gone = json!({"steps": [{"kind": "shape", "a": 0, "part": "_corner.gone"}]});
+    let mut places = t.app.places.take().unwrap();
+    places.with(&mut t.app, false, |place, _| place.take_work(super::WORK, &gone)).unwrap();
+    t.app.places = Some(places);
+    t.frames(6);
+    assert!(t.frames.texts().iter().any(|run| run.text == "Not in the font: _corner.gone"));
+    assert_eq!(state(&mut t, "Change 0 Glyphs")["enabled"], json!(false));
+
+    press(&mut t, "New glyphs");
+    press(&mut t, "Add Step");
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let rows: Vec<&Value> = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Add Accent").collect();
+    assert!(!rows.is_empty() && rows.iter().all(|row| row["enabled"] == false));
 }
