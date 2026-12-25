@@ -239,14 +239,7 @@ fn vertical_line(font: &Font, g: &Glyph, layer: &Layer) -> Option<VerticalMetric
 
 /// The key a metrics field of `layer` shows, as the field shows it (`=H`, `==n`).
 fn shown_key(font: &Font, glyph: &Glyph, layer: &Layer, field: Field) -> Option<String> {
-    let (scope, text) = spacing::effective_key(glyph, layer, field)?;
-    Some(match spacing::parse_stored(text, scope, field, |n| font.glyph(n).is_some()) {
-        Ok(k) => k.display(),
-        Err(_) => match scope {
-            Scope::Local => format!("=={}", text.trim_start_matches('=')),
-            Scope::Glyph => text.to_string(),
-        },
-    })
+    super::metrics_keys::shown_key(font, glyph, layer, field).map(|(_, _, shown)| shown)
 }
 
 /// Where the export goes: `path`, or `destination` joined with `fileName` and the format's

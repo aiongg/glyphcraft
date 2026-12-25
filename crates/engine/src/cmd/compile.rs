@@ -2128,9 +2128,10 @@ pub(super) fn picked_settings(p: &Params, font: &Font) -> Result<Vec<Option<usiz
     Ok(picked)
 }
 
-/// The TrueType variable font `file.exportVariable` writes for the font's first variable font
-/// setting, built in memory for a preview, with that setting and the build's warnings.
-pub(super) fn variable_preview(s: &Session, autohint: bool) -> Result<(Option<usize>, glyphcraft_compile::Compiled, Vec<String>)> {
+/// The TrueType variable font `file.exportVariable` writes for the first variable font setting of
+/// `font`, built in memory for a preview, with that setting and the build's warnings. `font` is
+/// the open font with the settings export adds where it has none (`with_subspace_settings`).
+pub(super) fn variable_preview(s: &Session, font: &Font, autohint: bool) -> Result<(Option<usize>, glyphcraft_compile::Compiled, Vec<String>)> {
     use glyphcraft_compile::var::{self, VariableOptions};
     let data = s.glyph_data()?;
     let mut options = Options {
@@ -2141,9 +2142,9 @@ pub(super) fn variable_preview(s: &Session, autohint: bool) -> Result<(Option<us
     };
     let doc = s.doc()?;
     source_includes(&mut options, doc.path.as_deref(), doc.changed_includes());
-    let setting = var::variable_targets(&doc.font).first().copied().flatten();
+    let setting = var::variable_targets(font).first().copied().flatten();
     let mut warnings = Vec::new();
-    let linked = crate::export_steps::linked(&doc.font, doc.path.as_deref(), &mut warnings)?;
+    let linked = crate::export_steps::linked(font, doc.path.as_deref(), &mut warnings)?;
     let ctx = crate::export_steps::StepContext { data: &data };
     let filtered = crate::export_steps::prepare_variable(&linked, setting, &[], &ctx, &mut warnings)?;
     let mut built = var::compile_variable(&filtered, setting, &options, &VariableOptions::default())?.compiled;
