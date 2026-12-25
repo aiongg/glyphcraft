@@ -812,7 +812,8 @@ impl GlyphCraftApp {
                 let exported = if origin == Origin::Person { export_results::after_run(self, &command.id, &reply) } else { None };
                 let drawing = drew || (self.tools.by_tool && self.tools.drawing());
                 let told = of_masters.filter(|_| !drawing).zip(font_before).zip(self.session.font().ok());
-                let told = told.and_then(|((asked, before), font)| crate::shell::every_master::message(&before, font, &asked, &reply));
+                let doc = self.places.as_ref().and_then(|places| places.doc.as_deref());
+                let told = told.and_then(|((asked, before), font)| crate::shell::every_master::message((&before, font), doc, &asked, &reply));
                 if let Some(mut told) = told {
                     // What the command itself warns of. The layers it left alone are in the message.
                     let warns = own.as_ref().filter(|(_, own)| own.get("matched").is_none()).and_then(|(one, own)| notices::notice(&one.id, own));

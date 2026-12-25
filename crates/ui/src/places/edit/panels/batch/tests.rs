@@ -125,6 +125,25 @@ fn a_step_that_builds_stays_with_the_one_master_that_was_chosen() {
     assert_eq!(changed, [true, false]);
 }
 
+/// A run for all masters is sent so that those that match stay alike, and says nothing of masters in the words of other commands.
+#[test]
+fn a_run_for_all_masters_says_so_to_the_engine() {
+    let mut t = panel();
+    for master in masters(&t.app.session) {
+        let half = json!({"glyph": "n", "layer": master, "x": 100, "y": -40, "width": 300, "height": 90});
+        t.app.session.execute("path.addRectangle", &half).unwrap();
+    }
+    t.frames(4);
+    add(&mut t, "Remove Overlap");
+    run(&mut t, "Change 2 Glyphs");
+    let (id, params) = t.app.session.journal().iter().rfind(|(id, _)| id == "command.batch").unwrap();
+    assert_eq!(params["everyMaster"], "listed", "{id}");
+    let layers = &t.app.session.font().unwrap().glyph("n").unwrap().layers;
+    assert!(layers.iter().all(|layer| layer.shapes.len() == 1));
+    let words = crate::places::testing::said(&mut t).to_string();
+    assert!(!words.contains("masters"), "{words}");
+}
+
 /// The panel says how many glyphs changed and which ones did not, with the reason; a press on one holds it. Undone, it says
 /// nothing of the run.
 #[test]

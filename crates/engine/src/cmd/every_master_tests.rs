@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use glyphcraft_model::corner::{CornerHint, CornerTarget, corner_hint};
-use glyphcraft_model::{Anchor, Axis, Glyph, Layer, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Alignment, Anchor, Axis, Component, Glyph, Layer, Node, NodeKind, Path, Shape};
 use serde_json::{Value, json};
 
 use crate::Session;
@@ -340,74 +340,278 @@ fn a_locked_glyph_is_left_alone_in_every_master() {
         Ok(())
     })
     .unwrap();
-    let steps = json!([{"command": "path.addExtremes", "params": {"glyphs": ["n", "o"], "layer": "m01"}}]);
+    let steps = json!([{"command": "filter.roundCorners", "params": {"glyphs": ["n", "o"], "layer": "m01", "radius": 10}}]);
     let reply = s.execute("command.batch", &json!({"steps": steps, "everyMaster": true})).unwrap();
     assert_eq!(reply["matched"], json!([{"glyph": "n", "layer": "m02"}]), "{reply}");
 }
 
-/// What is locked in one master, in any of them: a master is named exactly when it did not change, nothing changes anywhere
-/// when the one in hand stays as it is, what is locked in hand is left alone in the others, and every lock stays where it was.
-#[test]
-fn a_lock_keeps_no_master_from_a_step_that_changes_the_one_in_hand() {
-    let commands = [
-        ("component.decompose", json!({"glyph": "n"})),
-        ("edit.delete", json!({"glyph": "n", "points": [[0, 1]]})),
-        ("filter.roundCorners", json!({"glyphs": ["n"], "radius": 10})),
-        ("glyph.addComponent", json!({"glyph": "n", "component": "part"})),
-        ("glyph.decomposeGlyph", json!({"glyphs": ["n"]})),
-        ("glyph.swapShapes", json!({"glyph": "n", "a": 0, "b": 2})),
-        ("path.reverseContours", json!({"glyph": "n", "shapes": [0]})),
-        ("transform.mirrorHorizontal", json!({"glyph": "n"})),
-        ("transform.mirrorVertical", json!({"glyphs": ["n"]})),
-    ];
-    // The masters that have locks, and the components that are locked there.
-    let locked: [(&[usize], &[usize]); 6] = [(&[0], &[1]), (&[0], &[1, 2]), (&[1], &[1]), (&[1], &[1, 2]), (&[0, 1, 2], &[1]), (&[0, 1, 2], &[1, 2])];
-    for (id, params) in commands {
-        for (masters, parts) in locked {
-            let mut s = font(3);
-            let drawn = n(&s);
-            s.edit("part", |font| {
-                font.add_glyph("part", Vec::new(), 500.0)?;
-                font.glyph_mut("part")?.layers = drawn.layers.clone();
-                Ok(())
-            })
-            .unwrap();
-            for layer in ["m01", "m02", "m03"] {
-                for _ in 0..2 {
-                    s.execute("glyph.addComponent", &json!({"glyph": "n", "layer": layer, "component": "part"})).unwrap();
-                }
+/// What a drawing of [`locks_font`] has: the rectangle and two components, of a glyph that is drawn or of one that has a
+/// component itself, or three paths.
+#[derive(Clone, Copy, PartialEq)]
+enum Parts {
+    Components,
+    Nested,
+    Paths,
+}
+
+/// A path with a curve at its right side and a node in the middle of it. Simplify takes that node away, unless the side is
+/// drawn `inward`.
+fn curved(x: f64, inward: bool) -> Shape {
+    let middle = if inward { 60.0 } else { 145.0 };
+    let line = |dx: f64, y: f64| Node::new(x + dx, y, NodeKind::Line);
+    let off = |dx: f64, y: f64| Node::new(x + dx, y, NodeKind::OffCurve);
+    let curve = |dx: f64, y: f64| Node::new(x + dx, y, NodeKind::Curve);
+    let mut nodes = vec![line(0.0, 0.0), line(100.0, 0.0), off(130.0, 10.0), off(middle, 30.0), curve(middle, 50.0)];
+    nodes[4].smooth = true;
+    nodes.extend([off(middle, 70.0), off(130.0, 90.0), curve(100.0, 100.0), line(0.0, 100.0)]);
+    Shape::Path(Path::new(true, nodes))
+}
+
+/// Three masters that match, drawn a little apart. `locked` are the masters and the places in the list that are locked there.
+fn locks_font(parts: Parts, locked: &[(usize, usize)]) -> Session {
+    let mut s = font(3);
+    let drawn = n(&s);
+    s.edit("bases", |font| {
+        for name in ["part", "nested"] {
+            font.add_glyph(name, Vec::new(), 500.0)?;
+            font.glyph_mut(name)?.layers = drawn.layers.clone();
+        }
+        for layer in &mut font.glyph_mut("nested")?.layers {
+            layer.shapes = vec![Shape::Component(Component::new("part", 5.0, 0.0))];
+        }
+        Ok(())
+    })
+    .unwrap();
+    each(&mut s, |nth, layer| {
+        let more = 10.0 * nth as f64;
+        let component = |name: &str, x: f64| {
+            let mut component = Component::new(name, x + more, 0.0);
+            component.info.alignment = Alignment::Disabled;
+            Shape::Component(component)
+        };
+        match parts {
+            Parts::Components => layer.shapes.extend([component("part", 300.0), component("part", 600.0)]),
+            Parts::Nested => layer.shapes.extend([component("nested", 300.0), component("nested", 600.0)]),
+            Parts::Paths => layer.shapes = [0.0, 250.0, 500.0].map(|x| curved(x + more, false)).to_vec(),
+        }
+        for (at, shape) in layer.shapes.iter_mut().enumerate() {
+            let on = locked.contains(&(nth, at));
+            match shape {
+                Shape::Path(path) => path.info.locked = on,
+                Shape::Component(component) => component.info.locked = on,
+                _ => {}
             }
-            each(&mut s, |nth, layer| {
-                for (at, shape) in layer.shapes.iter_mut().enumerate() {
-                    let Shape::Component(component) = shape else { continue };
-                    component.info.locked = masters.contains(&nth) && parts.contains(&at);
-                }
-            });
-            let locks = |s: &Session| -> Vec<usize> {
-                let locked = |shape: &&Shape| matches!(shape, Shape::Component(component) if component.info.locked);
-                n(s).layers.iter().map(|layer| layer.shapes.iter().filter(locked).count()).collect()
-            };
-            let before = locks(&s);
+        }
+    });
+    s
+}
+
+fn is_locked(shape: &Shape) -> bool {
+    match shape {
+        Shape::Path(path) => path.info.locked,
+        Shape::Component(component) => component.info.locked,
+        _ => false,
+    }
+}
+
+/// How a command treats what is locked.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Treats {
+    /// Works on the whole glyph and leaves a locked part alone.
+    Whole,
+    /// Names the first of the parts and refuses a locked one.
+    Named,
+    /// Changes it like any other.
+    Ignores,
+}
+
+/// The table of `Locks`: a part that is locked in one master, in any of them, is left alone in all by a command that respects locks,
+/// and by the others in none. The rest changes in every master, all of them still match, no lock is lost or left behind, one undo
+/// brings everything back, and a master is in `matched` exactly when it changed.
+#[test]
+fn what_is_locked_in_one_master_is_locked_in_all() {
+    use Parts::{Components, Nested, Paths};
+    let commands: Vec<(&str, Value, Parts, Treats)> = vec![
+        ("component.decompose", json!({"glyph": "n"}), Components, Treats::Whole),
+        ("component.decompose", json!({"glyph": "n", "components": [1]}), Components, Treats::Named),
+        ("component.flatten", json!({"glyph": "n"}), Nested, Treats::Whole),
+        ("glyph.decomposeGlyph", json!({"glyphs": ["n"]}), Components, Treats::Whole),
+        ("transform.mirrorHorizontal", json!({"glyph": "n"}), Components, Treats::Whole),
+        ("transform.mirrorHorizontal", json!({"glyph": "n", "shapes": [1]}), Components, Treats::Named),
+        ("transform.mirrorVertical", json!({"glyphs": ["n"]}), Components, Treats::Whole),
+        ("transform.rotateClockwise", json!({"glyph": "n", "angle": 90}), Components, Treats::Whole),
+        ("transform.scale", json!({"glyph": "n", "x": -100, "y": 100}), Components, Treats::Whole),
+        ("glyph.addComponent", json!({"glyph": "n", "component": "part"}), Components, Treats::Ignores),
+        ("glyph.swapShapes", json!({"glyph": "n", "a": 0, "b": 2}), Components, Treats::Ignores),
+        ("edit.delete", json!({"glyph": "n", "points": [[0, 1]]}), Components, Treats::Ignores),
+        ("path.simplify", json!({"glyph": "n"}), Paths, Treats::Whole),
+        ("path.erase", json!({"glyph": "n", "way": [[-50, 50], [800, 50]], "size": 20}), Paths, Treats::Whole),
+        ("path.reverseContours", json!({"glyph": "n", "shapes": [1]}), Paths, Treats::Ignores),
+        ("edit.delete", json!({"glyph": "n", "shapes": [1]}), Paths, Treats::Ignores),
+        ("filter.roundCorners", json!({"glyphs": ["n"], "radius": 10}), Paths, Treats::Ignores),
+    ];
+    // The masters and the parts that are locked there: none, one in the master in use, one in another, a different one in two, all
+    // in the one in use, all in another, all in each.
+    let locked: [&[(usize, usize)]; 7] =
+        [&[], &[(0, 1)], &[(1, 1)], &[(0, 1), (1, 2)], &[(0, 1), (0, 2)], &[(1, 1), (1, 2)], &[(0, 1), (0, 2), (1, 1), (1, 2), (2, 1), (2, 2)]];
+    for (id, params, parts, treats) in commands {
+        for locked in locked {
+            let mut s = locks_font(parts, locked);
+            let before = n(&s);
             let mut params = params.clone();
             params["layer"] = json!("m01");
-            let (changed, skipped, reply) = every(&mut s, id, params);
-            let case = format!("{id}, {parts:?} locked in {masters:?}: {reply}");
-            assert_eq!(locks(&s), before, "{case}");
-            if !changed.contains(&"m01".to_string()) {
-                assert_eq!((changed.len(), skipped.len(), reply["matched"].as_array().unwrap().len()), (0, 0, 0), "{case}");
+            let case = format!("{id} {params}, locked {locked:?}");
+            let steps = json!({"steps": [{"command": id, "params": params}], "everyMaster": true});
+            let result = s.execute("command.batch", &steps);
+            if treats == Treats::Named && locked.contains(&(0, 1)) {
+                assert!(result.is_err(), "{case}: refused as with one master");
+                assert!(*n(&s) == *before, "{case}");
                 continue;
             }
-            for other in ["m02", "m03"] {
-                let took = changed.iter().any(|id| id == other);
-                let matched = reply["matched"].as_array().unwrap().iter().any(|entry| entry["layer"] == other);
-                let refused = skipped.contains(&(other.to_string(), "refused".to_string()));
-                assert_eq!((matched, refused), (took, !took), "{case}: {other}");
+            let reply = result.unwrap_or_else(|e| panic!("{case}: {e}"));
+            let after = n(&s);
+            let changed: Vec<bool> = before.layers.iter().zip(&after.layers).map(|(a, b)| a != b).collect();
+            assert!(changed.iter().all(|one| *one == changed[0]), "{case}: {changed:?} {reply}");
+            assert_eq!(reply["matched"].as_array().unwrap().len(), if changed[0] { 2 } else { 0 }, "{case}: {reply}");
+            assert_eq!((&reply["skipped"], &reply["apart"]), (&json!([]), &json!([])), "{case}");
+            if treats == Treats::Named && locked.iter().any(|(_, at)| *at == 1) {
+                assert!(!changed[0], "{case}: it is locked in another master");
+            } else {
+                // A command for components has nothing left when both are locked; the others have the first path.
+                let only_components = matches!(id, "component.decompose" | "component.flatten" | "glyph.decomposeGlyph");
+                let free = (1..3).any(|at| !locked.iter().any(|(_, other)| *other == at));
+                assert_eq!(changed[0], free || !only_components, "{case}: {reply}");
             }
-            if masters.contains(&0) {
-                assert_eq!((changed.len(), &reply["apart"]), (3, &json!([])), "{case}");
+            for (nth, (was, now)) in before.layers.iter().zip(&after.layers).enumerate() {
+                let count = |layer: &Layer| layer.shapes.iter().filter(|shape| is_locked(shape)).count();
+                if treats != Treats::Ignores {
+                    assert_eq!(count(now), count(was), "{case}: the locks of master {nth}");
+                    // Every part that is locked anywhere is there as it was, the locked and the free one alike.
+                    for (_, at) in locked {
+                        assert!(now.shapes.contains(&was.shapes[*at]), "{case}: part {at} of master {nth}");
+                    }
+                }
+            }
+            if changed[0] {
+                s.execute("edit.undo", &json!({})).unwrap();
+                assert!(*n(&s) == *before, "{case}: one undo");
             }
         }
     }
+}
+
+/// A lock counts for the masters that match: in one that is built differently it holds nothing back in the others.
+#[test]
+fn a_lock_in_a_master_that_does_not_match_counts_only_there() {
+    let mut s = locks_font(Parts::Components, &[(1, 1)]);
+    s.execute("path.insertNode", &json!({"glyph": "n", "layer": "m02", "segment": [0, 1]})).unwrap();
+    let (changed, skipped, reply) = every(&mut s, "glyph.decomposeGlyph", json!({"glyphs": ["n"], "layer": "m01"}));
+    assert_eq!((changed, skipped), (vec!["m01".into(), "m03".into()], vec![("m02".into(), "shapes".into())]), "{reply}");
+    let whole = |layer: &Layer| layer.shapes.iter().all(|shape| matches!(shape, Shape::Path(_)));
+    assert_eq!(n(&s).layers.iter().map(whole).collect::<Vec<_>>(), [true, false, true]);
+}
+
+/// Decomposing a base glyph with a locked path gives the same lock in every master, and lent locks don't come with it.
+#[test]
+fn a_lock_that_the_step_makes_stays_in_every_master() {
+    for locked in [&[][..], &[(1, 2)]] {
+        let mut s = locks_font(Parts::Components, locked);
+        s.edit("a locked path", |font| {
+            for layer in &mut font.glyph_mut("part")?.layers {
+                let Some(Shape::Path(path)) = layer.shapes.first_mut() else { panic!("no path") };
+                path.info.locked = true;
+            }
+            Ok(())
+        })
+        .unwrap();
+        every(&mut s, "glyph.decomposeGlyph", json!({"glyphs": ["n"], "layer": "m01"}));
+        let locks = |layer: &Layer| {
+            let of = |path: bool| layer.shapes.iter().filter(|shape| is_locked(shape) && matches!(shape, Shape::Path(_)) == path).count();
+            (of(true), of(false))
+        };
+        let found: Vec<(usize, usize)> = n(&s).layers.iter().map(locks).collect();
+        assert!(found[0].0 > 0 && found.iter().all(|(paths, _)| *paths == found[0].0), "{locked:?}: {found:?}");
+        assert_eq!(found.iter().map(|(_, parts)| *parts).collect::<Vec<_>>(), if locked.is_empty() { [0, 0, 0] } else { [0, 1, 0] });
+    }
+}
+
+/// The others get only what the step did to the master in hand: where that has nothing to do, one that has keeps it. The other way
+/// round it is named.
+#[test]
+fn a_master_in_hand_that_stays_as_it_is_leaves_the_others_alone() {
+    // The masters in which Simplify finds a node to take away.
+    let font = |spare: &'static [usize]| {
+        let mut s = locks_font(Parts::Paths, &[]);
+        each(&mut s, |nth, layer| layer.shapes = [0.0, 250.0].map(|x| curved(x, !spare.contains(&nth))).to_vec());
+        s
+    };
+    let simplify = || json!({"glyph": "n", "layer": "m01"});
+    let mut s = font(&[1]);
+    let before = n(&s);
+    let steps = undo_steps(&s);
+    let (changed, skipped, reply) = every(&mut s, "path.simplify", simplify());
+    assert_eq!((changed.len(), skipped.len(), &reply["matched"]), (0, 0, &json!([])), "{reply}");
+    assert!(*n(&s) == *before && undo_steps(&s) == steps, "no undo step for nothing");
+
+    let mut s = font(&[0, 2]);
+    let (changed, skipped, reply) = every(&mut s, "path.simplify", simplify());
+    assert_eq!(changed, ["m01", "m03"], "{reply}");
+    assert_eq!(skipped, [("m02".to_string(), "refused".to_string())]);
+    assert_eq!(reply["apart"][0]["layer"], "m02", "{reply}");
+}
+
+fn undo_steps(s: &Session) -> usize {
+    s.active().unwrap().history.undo.len()
+}
+
+/// Each glyph goes by its own locks: one that is all locked in another master stays in all, one with a locked part changes around it.
+#[test]
+fn several_glyphs_go_each_by_its_own_locks() {
+    let mut s = locks_font(Parts::Components, &[(1, 1), (1, 2)]);
+    let drawn = n(&s);
+    s.edit("two more", |font| {
+        for (name, locked) in [("o", &[1][..]), ("p", &[])] {
+            font.add_glyph(name, Vec::new(), 500.0)?;
+            let mut glyph = font.glyph_mut(name)?;
+            glyph.layers = drawn.layers.clone();
+            for (nth, layer) in glyph.layers.iter_mut().enumerate() {
+                for (at, shape) in layer.shapes.iter_mut().enumerate() {
+                    let Shape::Component(component) = shape else { continue };
+                    component.info.locked = nth == 1 && locked.contains(&at);
+                }
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    let steps = json!([{"command": "glyph.decomposeGlyph", "params": {"glyphs": ["n", "o", "p"], "layer": "m01"}}]);
+    let reply = s.execute("command.batch", &json!({"steps": steps, "everyMaster": true})).unwrap();
+    for (name, components) in [("n", 2), ("o", 1), ("p", 0)] {
+        let glyph = Arc::clone(s.font().unwrap().glyph(name).unwrap());
+        for layer in &glyph.layers {
+            let count = layer.shapes.iter().filter(|shape| matches!(shape, Shape::Component(_))).count();
+            assert_eq!(count, components, "{name} {}: {reply}", layer.id);
+        }
+    }
+    assert_eq!((reply["matched"].as_array().unwrap().len(), &reply["apart"]), (4, &json!([])), "{reply}");
+}
+
+/// Steps that name their layers stay on these. Those that match go by the same rules; without `listed` each goes by itself.
+#[test]
+fn listed_layers_that_match_stay_alike() {
+    let layers = json!(["m01", "m02", "m03"]);
+    for (every, components) in [(json!("listed"), [1, 1, 1]), (json!(false), [0, 1, 0])] {
+        let mut s = locks_font(Parts::Components, &[(1, 1)]);
+        let steps = json!([{"command": "glyph.decomposeGlyph", "params": {"glyphs": ["n"], "layers": layers}}]);
+        let reply = s.execute("command.batch", &json!({"steps": steps, "everyMaster": every})).unwrap();
+        let count = |layer: &Layer| layer.shapes.iter().filter(|shape| matches!(shape, Shape::Component(_))).count();
+        assert_eq!(n(&s).layers.iter().map(count).collect::<Vec<_>>(), components, "{every}: {reply}");
+    }
+    let mut s = locks_font(Parts::Components, &[]);
+    let before = n(&s);
+    let steps = json!([{"command": "glyph.decomposeGlyph", "params": {"glyphs": ["n"], "layers": ["m01", "m03"]}}]);
+    s.execute("command.batch", &json!({"steps": steps, "everyMaster": "listed"})).unwrap();
+    assert!(n(&s).layers[1] == before.layers[1], "it goes to no layer that is not named");
 }
 
 /// Create Composite draws every master anew, and names those that were drawn in another way. An empty one is not among them.
@@ -450,8 +654,8 @@ fn repeating_a_filter_that_builds_goes_to_all_masters() {
     s.execute("edit.undo", &json!({})).unwrap();
     assert_eq!(every(&mut s, "filter.repeatLastFilter", json!({"glyph": "n", "layer": "m01"})).0, ["m01"]);
 
-    // After a batch for chosen masters it goes to one when that was for one.
-    let chosen: [(&[&str], usize); 2] = [(&["m01"], 1), (&["m01", "m02", "m03"], 3)];
+    // After a batch for chosen masters it goes to all when that was for all, else to one.
+    let chosen: [(&[&str], usize); 3] = [(&["m01"], 1), (&["m01", "m02"], 1), (&["m01", "m02", "m03"], 3)];
     for (layers, count) in chosen {
         s.execute("edit.undo", &json!({})).unwrap();
         let steps = json!([{"command": "filter.roundCorners", "params": {"glyphs": ["n"], "layers": layers, "radius": 10}}]);

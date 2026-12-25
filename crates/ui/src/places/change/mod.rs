@@ -36,6 +36,8 @@ use super::PlaceCx;
 use super::glyphs::data::Known;
 use super::release::work::{Desk, Running};
 use super::shared::order::{Entry, Kind};
+use crate::app::targets::BATCH;
+use crate::shell::every_master::LISTED;
 
 craft::ui::words! {
     /// The words of the panel Batch Edit.
@@ -575,8 +577,9 @@ impl Batch {
             // The same commands again, so that they can be recorded and repeated like any others.
             let steps: Vec<Value> = out.ran.iter().map(|(id, params)| json!({ "command": id, "params": params })).collect();
             self.landing = Some(said);
-            // Its own choice of masters counts, also when it is a single one.
-            cx.ask(TAG, "command.batch", json!({ "label": work.label, "steps": steps, "everyMaster": false }));
+            // Its own choice of masters counts, also when it is a single one. Of several those that match stay alike.
+            let every = if work.order.masters.len() > 1 { json!(LISTED) } else { json!(false) };
+            cx.ask(TAG, BATCH, json!({ "label": work.label, "steps": steps, "everyMaster": every }));
             return;
         }
         let font = out.font;

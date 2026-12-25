@@ -6,7 +6,7 @@ use std::sync::Arc;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::interp::{Designspace, missing};
-use glyphcraft_engine::model::{Glyph, Shape};
+use glyphcraft_engine::model::{Font, Glyph, Shape};
 use serde_json::{Value, json};
 
 use super::{ONLY, for_chosen, keep, left_out, offered};
@@ -268,7 +268,7 @@ fn what_is_locked_is_not_said_to_have_changed() {
     let words = said(&mut t).to_string();
     assert!(words.contains("Locked") && !words.contains("masters"), "{words}");
     run(&mut t, flip(json!(["n", "o"])));
-    assert_eq!(said(&mut t), "Flipped in 1 of 2 glyphs, 3 masters");
+    assert_eq!(said(&mut t), "Flipped in 1 of 2 glyphs, 3 masters. Locked: o.");
 
     let mut t = opened();
     for master in masters(&t.app.session) {
@@ -289,6 +289,75 @@ fn what_is_locked_is_not_said_to_have_changed() {
     run(&mut t, CommandRef::with_params("glyph.decomposeGlyph", json!({"glyphs": ["n", "h"], "layer": "m01"})));
     assert_eq!(said(&mut t), "2 glyphs decomposed in 3 masters");
     assert!(calculates(&t), "the locked component stays in every master");
+}
+
+/// A part that is locked in another master is named with it, and so is one that keeps a command from doing anything. The button
+/// shows its row in Layers, at that master.
+#[test]
+fn a_locked_part_is_named_with_its_master() {
+    let lock = |t: &mut TestApp, layer: usize| {
+        let edit = |font: &mut Font| -> glyphcraft_engine::Result<()> {
+            let mut glyph = font.glyph_mut("n")?;
+            let Some(Shape::Component(o)) = glyph.layers[layer].shapes.last_mut() else { panic!("no component") };
+            o.info.locked = true;
+            Ok(())
+        };
+        t.app.session.edit("lock", edit).unwrap();
+        t.frames(2);
+    };
+    let decompose = || CommandRef::with_params("glyph.decomposeGlyph", json!({"glyphs": ["n"], "layer": "m01"}));
+    let flip = |glyphs: Value| CommandRef::with_params("transform.mirrorHorizontal", json!({"glyphs": glyphs, "layer": "m01"}));
+    // Its row there has the sign that unlocks it.
+    let layers_show = |t: &mut TestApp| {
+        let all = t.ok("ui.elements", json!({"limit": 2000}));
+        all["elements"].as_array().unwrap().iter().any(|e| e["label"] == "Unlock Layer")
+    };
+    let mut t = opened();
+    lock(&mut t, 1);
+    run(&mut t, flip(json!(["n"])));
+    assert_eq!(said(&mut t), "Flipped in 3 masters. The letter o is locked in Bold and stays as it is.");
+    assert!(calculates(&t));
+    run(&mut t, flip(json!(["n", "h"])));
+    assert_eq!(said(&mut t), "Flipped in 1 of 2 glyphs, 3 masters. Locked in Bold: n.");
+    let before = n(&t);
+    run(&mut t, decompose());
+    assert_eq!(said(&mut t), "Nothing changed. The letter o is locked in Bold.");
+    assert!(*n(&t) == *before);
+    crate::places::testing::press(&mut t, "Show Bold");
+    t.frames(3);
+    assert_eq!(super::in_use(&t.app).map(|(_, name)| name).as_deref(), Some("Bold"));
+    assert!(layers_show(&mut t), "{}", t.app.status);
+
+    let mut t = opened();
+    lock(&mut t, 0);
+    run(&mut t, decompose());
+    assert_eq!(said(&mut t), "Nothing changed. The letter o is locked.");
+    crate::places::testing::press(&mut t, "Show in Layers");
+    t.frames(3);
+    assert!(layers_show(&mut t), "{}", t.app.status);
+}
+
+/// Also in a font with one master a command says that all it could change is locked.
+#[test]
+fn a_font_with_one_master_says_that_everything_is_locked() {
+    let mut t = opened();
+    let one = |font: &mut Font| -> glyphcraft_engine::Result<()> {
+        Arc::make_mut(&mut font.masters).truncate(1);
+        let mut glyph = font.glyph_mut("n")?;
+        glyph.layers.truncate(1);
+        let o = glyph.layers[0].shapes[2].clone();
+        glyph.layers[0].shapes.push(o);
+        for shape in &mut glyph.layers[0].shapes {
+            if let Shape::Component(component) = shape {
+                component.info.locked = true;
+            }
+        }
+        Ok(())
+    };
+    t.app.session.edit("one master", one).unwrap();
+    t.frames(2);
+    run(&mut t, CommandRef::with_params("glyph.decomposeGlyph", json!({"glyphs": ["n"], "layer": "m01"})));
+    assert_eq!(said(&mut t), "Nothing changed. All components are locked.");
 }
 
 /// Backspace that takes back the only node of a path being drawn says nothing of the masters.
