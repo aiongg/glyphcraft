@@ -126,10 +126,13 @@ as a user, or in a container, that can reach only those files.
   held and says so. A macro recording with a step of the person's cannot be stopped by a request, only dropped with `action` `cancel`.
 - A text or value that a request typed or set stays the request's until the person changes that field, also after the client
   has gone. A preview, a list and the person's own OK, Run or Open then reach only the folders the request may use, and the
-  message says which field to change. This holds in dialogs and in the Actions window with its action set; clearing the set
-  makes it the person's again. In a dialog opened with parameters that no field shows, the person opens the dialog again.
+  message says which field to change. This holds in dialogs, in the questions a save asks, in the Actions window with its
+  action set, for the text of a script and for the console line. Clearing the set makes it the person's again. A script that
+  a request wrote does not run or save for the person before they change it. In a dialog opened with parameters that no field shows, the person opens the dialog again.
   A text that a request typed and did not enter is entered as its own when the person goes on elsewhere. Once the person
   types in the field, the whole text is theirs.
+- While a root is set, a request installs no macro (`plugin.installFromFile` of a `.fcmacro` file, or one from an index): the
+  person would run it as their own. A script module can be installed.
 - Two things a request can still see:
   - `ui.elements` and `ui.screenshot` show the window as the person sees it. The first leaves out paths outside, a
     picture does not. So a request can see the titles of open fonts, the names under Recent Files, and the text of an

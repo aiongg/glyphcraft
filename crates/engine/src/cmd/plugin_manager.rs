@@ -67,7 +67,10 @@ const MAX_FETCHED_CHARS: usize = MAX_INDEX_BYTES / 3 * 4 + 4;
 
 fn reload_indexes(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("pluginManager.reloadIndexes", v)?;
-    let sources = match p.opt_strings("indexes")? {
+    let given = p.opt_strings("indexes")?;
+    // The person may install from the list later: what a request put in it names no file that the request may not read.
+    let confined = given.is_some() && crate::file_access::current().is_some();
+    let sources = match given {
         Some(lines) if lines.len() > MAX_INDEXES => return Err(p.bad(format!("at most {MAX_INDEXES} indexes"))),
         Some(lines) => parse_sources(&lines.join("\n")),
         None => extension_sync::user_sources(s),
@@ -83,7 +86,14 @@ fn reload_indexes(s: &mut Session, v: &Value) -> Result<Value> {
     for (i, source) in sources.into_iter().enumerate() {
         let shown = redact(&source.location);
         match read_index(&source.location, fetched.get(i)) {
-            Ok(index) => {
+            Ok(mut index) => {
+                if confined && let Ok(base) = Location::of_source(&source.location) {
+                    let inside = |reference: &str| match base.resolve(reference) {
+                        Location::Local(path) => crate::file_access::check_read(&path).is_ok(),
+                        Location::Https(_) => true,
+                    };
+                    index.entries.retain(|entry| inside(&entry.url) && entry.screenshot.as_deref().is_none_or(inside));
+                }
                 report.push(json!({"source": shown, "entries": index.entries.len(), "automaticUpdates": source.automatic_updates}));
                 // A file:// line is kept as its path, which entry files are found beside.
                 let location = match Location::of_source(&source.location) {
