@@ -60,6 +60,7 @@ mod hint_tools;
 mod host;
 pub mod import;
 pub mod import_outlines;
+pub mod include_question;
 pub mod interp;
 pub mod kerning_audit;
 pub mod kerning_batch;
@@ -103,6 +104,7 @@ pub mod status_definitions;
 mod stem_width;
 pub mod strike_properties;
 pub mod tt;
+pub mod typed_question;
 pub mod unsaved;
 pub mod windows;
 pub mod word_lists;
@@ -136,6 +138,8 @@ pub const MODULES: &[Module] = &[
     settings::run,
     settings_shortcuts::run,
     changed_on_disk::run,
+    typed_question::run,
+    include_question::run,
     loss_question::run,
     collection_members::run,
     open_report::run,

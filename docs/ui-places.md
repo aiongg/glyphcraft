@@ -59,6 +59,44 @@ spacing. At the left are a search over every field and the pages; a sign stands 
 - The panel with tabs opens for `tab: masters`, `exports` and `features`, and from Window › More. It alone has the order of
   parameters, copying and pasting of rows, and As Exported.
 
+## Typed feature code
+
+What is typed in the code of an entry stays in the window until the font has it. `app/typed.rs` states the rule and has all of
+it; the editor (`panels/font_info/code_editor.rs`) only says how its typing ended.
+
+- The field is bound to what the text began from, never to newer code of the font. The text goes only when the font has it, its
+  document was closed, or the person threw it away or came back to what it began from.
+- It goes to its own document and entry (`FeaturesView::drafts`), also when the entry moved: when its field is left, when
+  another entry or document shows, and before a person's Save, Save As, Close or Quit.
+- It never goes over code that came meanwhile. Refused, it stays in its field with the reason, Discard and Use Mine. One whose
+  entry is gone or does not show is listed over the code. Save, Save As, Close and Quit then ask: Go On Without It, which
+  throws the text away, or Cancel.
+- `file.close` from the control channel asks nothing: it closes a document without unsaved changes together with what is
+  typed for it, and its reply does not mention the text. A request that saves writes the font without the text.
+
+## Included feature files
+
+The group Files of Features lists the files the code includes, also those a file includes. A press shows the text in the code
+editor (`features/included.rs`). One reads it, selects and copies; the tooltip says that the file is changed in another program.
+The files are read again when one comes back to the window.
+
+- Typing in files is built and switched off: `EDITS_FILES` in `features/included.rs`. With it on, a typed text is kept with its
+  document (`ViewState::typed_files`) by the rule above, and shows with Discard also when its file is gone. A test turns it on
+  for its window with `typed_files.edits`. The rest holds either way.
+- A text changed with `font.features.setIncluded` stays with the document, beside the font (`DocState::changed_includes`).
+  Every compile reads it before the disk, so the letters, Proof, the checks and every export follow it. It is unsaved work,
+  and a change is one step of the font's undo. What is remembered of a file, and the rules for it, stand at the top of
+  `include_files.rs`.
+- Save asks: Write, Font Only (the texts stay unsaved) or Cancel (`app/file_questions.rs`). A file that changed on disk too is
+  named as such, and only Write replaces it. The files are checked before the font is saved and written after it.
+- A save into another folder takes the files along (`include_files::bring_along`): each to the place it has beside the font,
+  with its text as changed here. It asks only about those that stay unwritten and those whose place a different file has. A
+  file outside the font's folder stays where it is; the message after the save names it. A change in a file that stayed is
+  asked about by the next save, which names the file by its whole path.
+- A file that can't be read shows the reason in place of its text. One that is not UTF-8 or
+  can't be written can't be changed by a command either.
+- Texts that are not written are lost in a crash: the recovery copy holds the font alone. Revert to Saved leaves them.
+
 ## Build a place
 
 1. Work in `places/<id>/`. `change/` and `compare/` are no places: they hold what the panels Batch Edit and Compare run.

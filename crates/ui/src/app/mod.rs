@@ -51,6 +51,7 @@ pub mod suite;
 pub(crate) mod targets;
 pub mod timing;
 pub mod tooltips;
+pub mod typed;
 pub mod user_store;
 pub mod web_store;
 
@@ -151,6 +152,10 @@ pub struct ViewState {
     pub changed_on_disk: Option<crate::dialogs::changed_on_disk::Asked>,
     /// The questions asked before a save that leaves data out and before opening a font collection.
     pub file_questions: file_questions::FileQuestions,
+    /// The texts typed in included feature files and not in their documents yet.
+    pub typed_files: typed::FileTexts,
+    /// The typed codes the font got whose fields may still speak of the code before.
+    pub typed_given: Vec<typed::Given>,
     /// What the person's last export reported, and whether its window shows.
     pub export_results: export_results::ExportResults,
     /// What opening the documents reported, and whether the notice and the list show.
@@ -238,6 +243,8 @@ impl Default for ViewState {
             settings: Default::default(),
             changed_on_disk: None,
             file_questions: Default::default(),
+            typed_files: Default::default(),
+            typed_given: Default::default(),
             export_results: Default::default(),
             open_report: Default::default(),
             unsaved_shown: Default::default(),
@@ -531,7 +538,7 @@ impl GlyphCraftApp {
     fn drain_with(&mut self, saves: fn(&mut GlyphCraftApp)) {
         // Before the messages: the click that closed the field may have changed what is edited.
         crate::canvas::anchor_editor::finish(self);
-        let mut failed = Vec::new();
+        let mut failed = typed::follow(self);
         // No other font can come to the front during a drag or over a dialog with a preview: answers wait for its end.
         // A change a place has open ends with the message.
         let settled = self.session.interaction().is_none() || self.change_open;
@@ -704,6 +711,22 @@ impl GlyphCraftApp {
                 {
                     return self.apply_now(install, false, origin);
                 }
+                if origin == Origin::Person
+                    && matches!(command.id.as_str(), "file.save" | "file.saveAs")
+                    && let Some(doc) = self.session.active().map(|doc| doc.id)
+                {
+                    // A command that has its answers already is not asked.
+                    if ask_files && command.params.get("strict").is_none_or(Value::is_null) {
+                        if typed::hold(self, &command, Some(doc)) {
+                            return Ok(json!({ "question": "typed" }));
+                        }
+                    } else {
+                        let unkept = typed::keep(self, Some(doc));
+                        if !unkept.is_empty() {
+                            return Err(typed::said(&unkept));
+                        }
+                    }
+                }
                 if ask_files && self.picks.ask(&self.host, &self.session, &command) {
                     return Ok(json!({ "picker": true }));
                 }
@@ -777,6 +800,9 @@ impl GlyphCraftApp {
                     }
                 }
                 crate::shell::switches::mirror(self);
+                if command.id == "font.features.setCode" {
+                    typed::settled(self);
+                }
                 let reply = match command.id.as_str() {
                     "view.getDisplayOptions" => crate::shell::getters::display_options(self, reply),
                     "tabs.list" => crate::shell::getters::tabs(self),
@@ -836,6 +862,9 @@ impl GlyphCraftApp {
                 }
                 if let Some(name) = first_name {
                     self.status = first_name::says(&name);
+                }
+                if let Some(left_out) = self.session.extensions_mut().take_left_out() {
+                    self.status = left_out;
                 }
                 if let Some(refused) = refused {
                     // The command did its work, but what somebody typed is not in the font.
@@ -1081,7 +1110,10 @@ impl GlyphCraftApp {
             ViewMsg::TextPreviewArea(area) => self.view.text_preview.area = area,
             ViewMsg::SidebarMenu(path) => self.view.sidebar.menu_row = path,
             ViewMsg::FeatureCompletion(ask) => self.view.font_info.features.completion = ask,
-            ViewMsg::FeatureDraft(draft) => self.view.font_info.features.draft = draft,
+            ViewMsg::FeatureDraft(draft) => typed::drafted(self, draft),
+            ViewMsg::FeatureLeft(draft) => return typed::left(self, draft),
+            ViewMsg::FeaturePut(id) => return typed::put(self, id),
+            ViewMsg::FeatureDiscard(id) => typed::discard(self, id),
             ViewMsg::FeatureCaretPlaced => self.view.font_info.features.caret = None,
             ViewMsg::FeatureJumped => self.view.font_info.features.jump = None,
             ViewMsg::FeatureFilter(filter) => self.view.font_info.features.filter = filter,
