@@ -23,7 +23,7 @@
 //! nodes and handles, the curves of whole paths, the outlines of components, then anchors, guides
 //! and annotations; for an empty selection (the whole layer), its shapes, or its anchors when it
 //! has none. Here a component's outline is measured from its nodes and handles, which can give a
-//! larger box than its curves, and locked components count. The Rotate and Scale tools take their
+//! larger box than its curves, what is locked counts, and a path of one node brings in the font origin. The Rotate and Scale tools take their
 //! point from the engine ([`FixedPoint::Found`]), so theirs is the one its commands go about.
 
 use glyphcraft_geom::{Point, Rect, Shape as _};
@@ -197,12 +197,13 @@ impl Default for FixedPoint {
 }
 
 impl FixedPoint {
-    /// Where the point is for `selection` in `scene`; `None` with nothing to transform.
+    /// Where the point is for `selection` in `scene`. A placed point is there whatever is selected; any other is `None` with
+    /// nothing to transform.
     pub fn at(self, scene: &Scene, selection: &Selection) -> Option<Point> {
         match self {
             Self::Box(point) => selection_box(scene, selection).map(|r| point.point_in(r)),
             Self::At(at) => Some(at),
-            Self::Found(at, _) => at,
+            Self::Found(at, _) => at.filter(|p| finite(*p)),
         }
     }
 
@@ -679,7 +680,9 @@ impl Freehand {
                 let mut out = self.cancel();
                 out.handled = true;
                 if ev.kind == PointerKind::Down {
-                    let origin = self.origin(cx);
+                    // Hints alone are nothing to transform, and a command without targets would take the whole layer.
+                    let something = cx.selection.is_empty() || selection_box(cx.scene, cx.selection).is_some();
+                    let origin = self.origin(cx).filter(|_| something);
                     self.drag = Some(FreeDrag {
                         down: ev.pos,
                         fixed: cx.settings.origin,
