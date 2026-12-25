@@ -203,6 +203,13 @@ pub trait Tool {
         None
     }
 
+    /// Copy, Cut, Paste or Delete (`id`), for a tool that holds something else than a drawing or a text
+    /// ([`crate::places::Place::edit_held`]).
+    fn edit_held(&mut self, id: &str, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {
+        let _ = (id, canvas, cx);
+        false
+    }
+
     /// The held letter shows on today's canvas with its points instead of filled ([`super::outline`]).
     fn draws(&self) -> bool {
         false

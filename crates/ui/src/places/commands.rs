@@ -495,6 +495,11 @@ fn edits_text(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
         }
         return pastes;
     }
+    // A held kerning pair comes before the drawing of its letters.
+    let held = matches!(id, "edit.copy" | "edit.cut" | "edit.paste" | DELETE) && bare(command);
+    if held && at_keys(app, |place, cx| place.edit_held(id, cx)) == Some(true) {
+        return true;
+    }
     match id {
         "edit.copy" | "edit.cut" | DELETE => {
             let Some(text) = at_keys(app, |place, cx| place.copy_text(id != "edit.copy", cx)).flatten() else { return false };
