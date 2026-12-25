@@ -153,8 +153,8 @@ Applies to points, paths, components, anchors, guides and images. Scope follows 
 selected segments or paths in Edit View, else whole layers, including all glyphs selected in
 Font View. The session holds the section's origin, scale, lock, rotate and slant values
 (`transform.setOrigin`, `transform.setSettings`, `transform.setScaleLock`); `transform.getSettings` reads
-them. The transform commands take what they apply as parameters. The pointer tools take the reference
-point, one value with `transform.setOrigin`'s.
+them. The transform commands take what they apply as parameters. The Rotate and Scale tools
+go about the same origin as the buttons.
 
 ### Origin (`transform.setOrigin`)
 
@@ -211,13 +211,14 @@ separate command that does respect the origin setting (see the path editing note
 
 **How GlyphCraft applies them (our design).**
 
-- Every button is one affine map about the origin. A tool or the bounding box passes its own
-  point as `origin` (`{mode: "reference", point: [x, y]}`) and runs the same command inside an
-  interaction, so a drag is one undo step.
+- Every button is one affine map about the origin. The Rotate and Scale tools go about the same
+  origin: a point of the box is sent as such (`{mode: "box", boxPoint}`), so that with Edit All
+  Masters each master takes its own box, and any other origin as `[x, y]`. The knobs of the bounding
+  box send their own point. A drag runs the command inside an interaction, so it is one undo step.
 - `origin` takes the four modes of the table above. The shell keeps the chosen mode
   (`transform.setOrigin` is a shell command); the engine command receives it each time.
   Default: the centre of the selection's box. In the window the nine points of the panel Transform choose it, and a click
-  with the Rotate or Scale tool makes the clicked point the origin. The nine points in Properties are for X, Y, W and H alone.
+  with the Rotate or Scale tool makes the clicked point the origin. The ring of those tools marks it. The nine points in Properties are for X, Y, W and H alone.
 - The selection's box is measured from the addressed nodes and handles, the curves of whole
   paths, the outlines of components, and the anchors, guides and annotations named. For a whole
   layer it is the box of its shapes, or of its anchors when it has none.

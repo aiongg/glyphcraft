@@ -16,8 +16,8 @@
 //!
 //! An object under the pointer in the band outside the box belongs to the Select tool.
 //!
-//! Every drag is one interaction. Its previews pass the fixed point as `origin: [x, y]` and the
-//! factors or the angle measured from the press, so each preview replaces the last one.
+//! Every drag is one interaction. Its previews pass the fixed point as `origin` (`[x, y]`, or the point
+//! of the box a Rotate or Scale drag is about) and the factors or the angle measured from the press, so each preview replaces the last one.
 //!
 //! The box is the one the engine measures for a box origin (`docs/spec/04-palette.md`): selected
 //! nodes and handles, the curves of whole paths, the outlines of components, then anchors, guides
@@ -27,6 +27,7 @@
 
 use glyphcraft_geom::{Point, Rect, Shape as _};
 use glyphcraft_model::{Node, Shape};
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::event::{Modifiers, PointerEvent, PointerKind};
@@ -107,6 +108,96 @@ fn coordinate(lo: f64, hi: f64, side: i8) -> f64 {
 /// The centre of `r`, as the engine's box origin `center`.
 pub fn center(r: Rect) -> Point {
     Point::new((r.x0 + r.x1) / 2.0, (r.y0 + r.y1) / 2.0)
+}
+
+/// One of the nine points of a selection's box.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BoxPoint {
+    TopLeft,
+    Top,
+    TopRight,
+    Left,
+    Center,
+    Right,
+    BottomLeft,
+    Bottom,
+    BottomRight,
+}
+
+impl BoxPoint {
+    const NAMES: [(&'static str, BoxPoint); 9] = [
+        ("topLeft", BoxPoint::TopLeft),
+        ("top", BoxPoint::Top),
+        ("topRight", BoxPoint::TopRight),
+        ("left", BoxPoint::Left),
+        ("center", BoxPoint::Center),
+        ("right", BoxPoint::Right),
+        ("bottomLeft", BoxPoint::BottomLeft),
+        ("bottom", BoxPoint::Bottom),
+        ("bottomRight", BoxPoint::BottomRight),
+    ];
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::NAMES.iter().find(|(n, _)| *n == s).map(|(_, b)| *b)
+    }
+
+    pub fn name(self) -> &'static str {
+        Self::NAMES.iter().find(|(_, b)| *b == self).map_or("center", |(n, _)| n)
+    }
+
+    /// The point in `r`. Centres are computed as the mean of the two edges, so a box mapped onto
+    /// itself (a mirror, a quarter turn) keeps the same centre to the last bit.
+    pub fn point_in(self, r: Rect) -> Point {
+        use BoxPoint::*;
+        let x = match self {
+            TopLeft | Left | BottomLeft => r.x0,
+            Top | Center | Bottom => (r.x0 + r.x1) / 2.0,
+            TopRight | Right | BottomRight => r.x1,
+        };
+        let y = match self {
+            BottomLeft | Bottom | BottomRight => r.y0,
+            Left | Center | Right => (r.y0 + r.y1) / 2.0,
+            TopLeft | Top | TopRight => r.y1,
+        };
+        Point::new(x, y)
+    }
+}
+
+/// What the Rotate and Scale tools turn and scale about: the origin the shell keeps (`transform.setOrigin`), as far as it
+/// can be told without the font. A drag, the ring on the canvas and `selection.describe` all find the point with [`Self::at`].
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FixedPoint {
+    /// A point of the selection's box.
+    Box(BoxPoint),
+    /// A place on the layer, whatever is selected.
+    At(Point),
+}
+
+impl Default for FixedPoint {
+    fn default() -> Self {
+        Self::Box(BoxPoint::Center)
+    }
+}
+
+impl FixedPoint {
+    /// Where the point is for `selection` in `scene`; `None` for a box around nothing.
+    pub fn at(self, scene: &Scene, selection: &Selection) -> Option<Point> {
+        match self {
+            Self::Box(point) => selection_box(scene, selection).map(|r| point.point_in(r)),
+            Self::At(at) => Some(at),
+        }
+    }
+
+    /// The `origin` parameter of the transform commands. A box point goes as such, so that a command that runs on several
+    /// masters finds it in the box of each.
+    pub fn param(self) -> Value {
+        match self {
+            Self::Box(point) => json!({"mode": "box", "boxPoint": point.name()}),
+            Self::At(at) => json!([at.x, at.y]),
+        }
+    }
 }
 
 /// The box of `selection` in `scene`; for an empty selection, the box of the whole layer.
@@ -231,19 +322,19 @@ pub fn snap_angle(angle: f64, step: f64) -> f64 {
 }
 
 /// `transform.scale` of `selection` by the factors about `origin`.
-pub fn scale_invocation(scene: &Scene, selection: &Selection, (fx, fy): (f64, f64), origin: Point) -> Invocation {
+pub fn scale_invocation(scene: &Scene, selection: &Selection, (fx, fy): (f64, f64), origin: FixedPoint) -> Invocation {
     let mut m = selection.targets(scene);
     m.insert("x".into(), json!(percent(fx)));
     m.insert("y".into(), json!(percent(fy)));
-    m.insert("origin".into(), json!([origin.x, origin.y]));
+    m.insert("origin".into(), origin.param());
     Invocation::new("transform.scale", Value::Object(m))
 }
 
 /// `transform.rotateCounterclockwise` of `selection` by `degrees` about `origin`.
-pub fn rotate_invocation(scene: &Scene, selection: &Selection, degrees: f64, origin: Point) -> Invocation {
+pub fn rotate_invocation(scene: &Scene, selection: &Selection, degrees: f64, origin: FixedPoint) -> Invocation {
     let mut m = selection.targets(scene);
     m.insert("angle".into(), json!(degrees));
-    m.insert("origin".into(), json!([origin.x, origin.y]));
+    m.insert("origin".into(), origin.param());
     Invocation::new("transform.rotateCounterclockwise", Value::Object(m))
 }
 
@@ -371,10 +462,10 @@ impl BoxDrag {
                 let factors = scale_factors(fixed, from, to, (sx != 0, sy != 0), mods.shift, 0.0);
                 match smart_size(cx.scene, &self.selection) {
                     Some(smart) => smart_invocation(cx.scene, smart, self.rect, factors, (sx != 0, sy != 0)),
-                    None => Some(scale_invocation(cx.scene, &self.selection, factors, fixed)),
+                    None => Some(scale_invocation(cx.scene, &self.selection, factors, FixedPoint::At(fixed))),
                 }
             }
-            Grab::Outside(_) => Some(rotate_invocation(cx.scene, &self.selection, rotation_angle(fixed, self.down, pos), fixed)),
+            Grab::Outside(_) => Some(rotate_invocation(cx.scene, &self.selection, rotation_angle(fixed, self.down, pos), FixedPoint::At(fixed))),
         }
     }
 
@@ -492,7 +583,8 @@ pub enum FreeKind {
 #[derive(Clone, Debug)]
 struct FreeDrag {
     down: Point,
-    /// The fixed point, taken at the press.
+    /// The fixed point, and where it is, taken at the press.
+    fixed: FixedPoint,
     origin: Option<Point>,
     selection: Selection,
     started: bool,
@@ -500,9 +592,9 @@ struct FreeDrag {
     last_sent: Option<Invocation>,
 }
 
-/// The Rotate and Scale tools' shared state machine: a click places the reference point
-/// (`transform.setOrigin` with `point`) and makes it the origin of every transformation, a drag transforms the selection about it, or about the
-/// centre of the selection's box while no point is placed.
+/// The Rotate and Scale tools' shared state machine: a click places the reference point and makes it the origin of every
+/// transformation (`transform.setOrigin` with `point`), a drag transforms the selection about that origin
+/// ([`ToolSettings::origin`](crate::ToolSettings::origin)).
 #[derive(Clone, Debug)]
 pub struct Freehand {
     kind: FreeKind,
@@ -516,7 +608,7 @@ impl Freehand {
 
     /// The point a drag would transform about now.
     pub fn origin(&self, cx: &Context<'_>) -> Option<Point> {
-        cx.settings.reference.or_else(|| selection_box(cx.scene, cx.selection).map(center))
+        cx.settings.origin.at(cx.scene, cx.selection)
     }
 
     fn invocation(&self, cx: &Context<'_>, drag: &FreeDrag, origin: Point, pos: Point, mods: Modifiers) -> Invocation {
@@ -526,12 +618,12 @@ impl Freehand {
                 if mods.shift {
                     angle = snap_angle(angle, 90.0);
                 }
-                rotate_invocation(cx.scene, &drag.selection, angle, origin)
+                rotate_invocation(cx.scene, &drag.selection, angle, drag.fixed)
             }
             FreeKind::Scale => {
                 let min = cx.view.units(cx.settings.drag_threshold);
                 let factors = scale_factors(origin, drag.down, pos, (true, true), mods.shift, min);
-                scale_invocation(cx.scene, &drag.selection, factors, origin)
+                scale_invocation(cx.scene, &drag.selection, factors, drag.fixed)
             }
         }
     }
@@ -570,8 +662,15 @@ impl Freehand {
                 out.handled = true;
                 if ev.kind == PointerKind::Down {
                     let origin = self.origin(cx);
-                    self.drag =
-                        Some(FreeDrag { down: ev.pos, origin, selection: cx.selection.clone(), started: false, last_pos: ev.pos, last_sent: None });
+                    self.drag = Some(FreeDrag {
+                        down: ev.pos,
+                        fixed: cx.settings.origin,
+                        origin,
+                        selection: cx.selection.clone(),
+                        started: false,
+                        last_pos: ev.pos,
+                        last_sent: None,
+                    });
                 }
                 out
             }

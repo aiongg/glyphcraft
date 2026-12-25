@@ -11,11 +11,12 @@ use craft::behavior::kurbo::Point as KPoint;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::corner_made;
+use glyphcraft_engine::cmd::transform::tool_origin;
 use glyphcraft_engine::model::{Font, Path};
 use glyphcraft_geom::Point;
 use glyphcraft_tools::{
-    Action, Context, Hit, Item, Modifiers, Output, PointerEvent, PointerKind, Rulers, Selection, ToolSettings, Toolbox, View, ViewChange, guide_drag,
-    hit_test_with_corners, pick_test,
+    Action, Context, Hit, Item, Modifiers, Output, PointerEvent, PointerKind, Rulers, Scene, Selection, ToolSettings, Toolbox, View, ViewChange,
+    guide_drag, hit_test_with_corners, pick_test,
 };
 use serde_json::Value;
 
@@ -41,9 +42,9 @@ pub fn tools_view(camera: &Camera) -> View {
     View::new(camera.scale(), Point::new(f64::from(origin.x), f64::from(origin.y)))
 }
 
-/// The settings the tools work with: distances from the tokens, arrow steps and curve tension from the font, drag
-/// aids from the user settings.
-fn settings(session: &Session, font: &Font, app: &GlyphCraftApp) -> ToolSettings {
+/// The settings the tools work with on `scene`: distances from the tokens, arrow steps and curve tension from the font, drag
+/// aids from the user settings, and the origin of the transformations.
+fn settings(session: &Session, font: &Font, app: &GlyphCraftApp, scene: &Scene<'_>) -> ToolSettings {
     let t = ToolTokens::standard();
     let curve_tension = super::active_master(font, &app.view)
         .map_or(glyphcraft_tools::rapid::DEFAULT_TENSION, |m| glyphcraft_engine::cmd::tension::master_tension(font, &m.id));
@@ -52,7 +53,7 @@ fn settings(session: &Session, font: &Font, app: &GlyphCraftApp) -> ToolSettings
         snap_distance: if app.tools.options.snap { f64::from(t.snap_distance) } else { 0.0 },
         drag_threshold: f64::from(t.drag_threshold),
         bounding_box: app.view.display.bounding_box,
-        reference: app.view.palette.transform.point.filter(|p| p.iter().all(|v| v.is_finite())).map(|[x, y]| Point::new(x, y)),
+        origin: tool_origin(&app.view.palette.transform.origin_param(), font, session.glyph_data().ok().as_deref(), scene),
         tunni_lines: app.overlays.switches.tunni_lines,
         curve_tension,
         tt_direction: app.view.hinting.instructor.direction,
@@ -132,7 +133,7 @@ fn with_tool<R>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut Toolbox, &Context<'
     scene.hoi = crate::app::models::hoi::marks(font, &app.view);
     super::hide_handles(&mut scene, app);
     scene.suggest = crate::canvas::overlays::suggest::suggest(&app.session, font, &app.view, app.overlays.switches.suggest);
-    let settings = settings(&app.session, font, app);
+    let settings = settings(&app.session, font, app, &scene);
     let cx = Context { scene: &scene, view, selection: &app.tools.selection, settings };
     Ok(f(&mut app.tools.toolbox, &cx))
 }

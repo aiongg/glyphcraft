@@ -4,23 +4,24 @@
 //! |---|---|---|
 //! | bounding box | a rectangle a few points outside the selection, `bounding_box` | the Select tool, View › Show Bounding Box on, more than one item or a whole shape selected |
 //! | knobs | eight filled squares on its corners and side centres | with the box, unless the glyph is locked |
-//! | origin | a ring with a crosshair, `transform_origin` | the Rotate and Scale tools: the point a drag turns or scales about |
-//! | reference point | a crosshair, `transform_origin` | other tools, while the Transformations section works about the reference point |
+//! | origin | a ring with a crosshair, `transform_origin` | the Rotate and Scale tools: the point that a drag, the buttons and the menu turn or scale about |
+//! | reference point | a crosshair, `transform_origin` | other tools, while the origin is a placed point |
 //!
 //! [`refresh`] works out what to draw when the document, the selection, the tool or the origin changed; positions come
 //! from [`glyphcraft_tools::bbox`], so the box and its knobs are where the Select tool finds them. Text mode draws none.
 //! A selected image has a box of its own (`canvas::images`).
 
 use egui::{Pos2, Rect as ScreenRect, Shape, Stroke, Vec2};
+use glyphcraft_engine::cmd::transform::tool_origin;
 use glyphcraft_geom::{Point, Rect};
 use glyphcraft_tools::Selection;
-use glyphcraft_tools::bbox::{center, drawn_box, knob_points, selection_box, shown_box};
+use glyphcraft_tools::bbox::{drawn_box, knob_points, shown_box};
 
 use super::layers::PaintCx;
 use super::paint::screen;
 use super::tools::{Target, scene, target};
 use crate::app::GlyphCraftApp;
-use crate::shell::palette::OriginMode;
+use crate::shell::palette::{OriginMode, TransformSettings};
 
 /// The point a transformation is about.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -51,8 +52,7 @@ pub struct MarksKey {
     tool: &'static str,
     boxed: bool,
     image: bool,
-    point: Option<[f64; 2]>,
-    mode: OriginMode,
+    transform: TransformSettings,
     interaction: bool,
 }
 
@@ -66,7 +66,6 @@ pub fn refresh(app: &mut GlyphCraftApp) {
         }
         return;
     };
-    let transform = &app.view.palette.transform;
     let key = MarksKey {
         doc: app.session.active().map(|d| (d.id, d.revision)),
         target,
@@ -75,8 +74,7 @@ pub fn refresh(app: &mut GlyphCraftApp) {
         tool: app.tools.toolbox.base_id(),
         boxed: app.view.display.bounding_box,
         image: app.tools.image,
-        point: transform.point.filter(|p| p.iter().all(|v| v.is_finite())),
-        mode: transform.mode,
+        transform: app.view.palette.transform.clone(),
         interaction: app.session.interaction().is_some(),
     };
     if app.tools.marks_key.as_ref() == Some(&key) {
@@ -92,26 +90,30 @@ fn marks(app: &mut GlyphCraftApp, key: &MarksKey) -> Marks {
     let mut out = Marks { handles: app.tools.smart.handles.iter().map(|h| h.at).collect(), ..Marks::default() };
     let freehand = matches!(key.tool, "rotate" | "scale");
     let boxed = key.boxed && key.tool == "select" && !key.image && (key.selection.len() > 1 || !key.selection.shapes.is_empty());
-    let placed = key.point.map(|[x, y]| Point::new(x, y));
-    let centred = freehand && placed.is_none() && !key.image;
-    if (boxed || centred)
+    let placed = key.transform.mode == OriginMode::Reference && key.transform.point.is_some();
+    // A placed image is no part of the box, so a point of the box is none of it.
+    let marked = placed || (freehand && !key.image);
+    let data = app.session.glyph_data().ok();
+    if (boxed || marked)
         && let Ok(font) = app.session.font()
-        && let Some(scene) = scene(font, app.session.glyph_data().ok().as_deref(), &app.view, app.tools.focus.as_ref())
+        && let Some(scene) = scene(font, data.as_deref(), &app.view, app.tools.focus.as_ref())
     {
         if boxed {
             out.frame = shown_box(&scene, &key.selection);
             out.knobs = !scene.locked;
         }
-        if centred {
-            out.origin = selection_box(&scene, &key.selection).map(|r| Origin { at: center(r), active: true });
+        if marked {
+            let fixed = tool_origin(&key.transform.origin_param(), font, data.as_deref(), &scene);
+            out.origin = fixed.at(&scene, &key.selection).map(|at| Origin { at, active: freehand });
         }
     }
-    match placed {
-        Some(at) if freehand => out.origin = Some(Origin { at, active: true }),
-        Some(at) if key.mode == OriginMode::Reference => out.origin = Some(Origin { at, active: false }),
-        // A drag is about the centre the selection had when it began.
-        None if centred && key.interaction && app.tools.view.marks.origin.is_some() => out.origin = app.tools.view.marks.origin,
-        _ => {}
+    // A drag is about the point the origin had when it began.
+    if freehand
+        && marked
+        && key.interaction
+        && let Some(began) = app.tools.view.marks.origin.filter(|o| o.active)
+    {
+        out.origin = Some(began);
     }
     out
 }

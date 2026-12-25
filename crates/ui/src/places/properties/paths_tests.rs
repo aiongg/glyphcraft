@@ -286,6 +286,57 @@ fn the_nine_points_of_transform_are_the_origin() {
     assert_eq!(t.app.view.palette.reference_point, "topRight");
 }
 
+/// Drags on the canvas with the tool in use, from one point of the glyph to another.
+fn pull(t: &mut TestApp, from: (i32, i32), to: (i32, i32)) {
+    let event = |kind: &str, (x, y): (i32, i32)| json!({"kind": kind, "x": x, "y": y});
+    let done = t.ok("ui.pointer", json!({"events": [event("down", from), event("drag", to), event("up", to)]}));
+    assert_eq!(done["errors"], json!([]), "{done}");
+    t.frames(4);
+}
+
+/// The ring of the Rotate and Scale tools, a drag with them and the buttons of the panel go about one point: a point of the box, a
+/// placed point, and a point of the box again.
+#[test]
+fn the_ring_a_drag_and_the_buttons_share_the_origin() {
+    let nine = |nth: usize| format!("Center for Rotate, Scale, Slant and Reflect {nth}");
+    let ring = |t: &TestApp| t.app.tools.view.marks.origin.map(|o| (o.at.x, o.at.y, o.active));
+    let mut t = panel("Transform");
+    t.ok("ui.tool.select", json!({"tool": "scale"}));
+    hold(&mut t, [Item::Shape(0)]);
+    assert_eq!(ring(&t), Some((250.0, 250.0, true)), "the center at first");
+
+    tap(&mut t, &nine(7));
+    assert_eq!(ring(&t), Some((50.0, 0.0, true)));
+    pull(&mut t, (150, 100), (250, 200));
+    assert_eq!(boxed(&t, 0, 0), (50.0, 0.0, 800.0, 1000.0));
+    pull(&mut t, (250, 200), (150, 100));
+    tap(&mut t, "Scale Up");
+    assert_eq!(boxed(&t, 0, 0), (50.0, 0.0, 440.0, 550.0));
+    tap(&mut t, "Scale Down");
+
+    pull(&mut t, (450, 500), (450, 500));
+    assert_eq!(ring(&t), Some((450.0, 500.0, true)), "a click places the point");
+    pull(&mut t, (350, 400), (250, 300));
+    assert_eq!(boxed(&t, 0, 0), (-350.0, -500.0, 800.0, 1000.0));
+    pull(&mut t, (250, 300), (350, 400));
+    tap(&mut t, "Scale Up");
+    assert_eq!(boxed(&t, 0, 0), (10.0, -50.0, 440.0, 550.0));
+    tap(&mut t, "Scale Down");
+
+    tap(&mut t, &nine(9));
+    t.ok("ui.tool.select", json!({"tool": "rotate"}));
+    hold(&mut t, [Item::Shape(0)]);
+    assert_eq!(ring(&t), Some((450.0, 0.0, true)));
+    pull(&mut t, (350, 0), (450, -100));
+    let turned = (-50.0, -400.0, 500.0, 400.0);
+    assert_eq!(boxed(&t, 0, 0), turned);
+    assert_eq!(ring(&t), Some((450.0, -400.0, true)), "the bottom right of the turned box");
+    run(&mut t, "edit.undo", json!({}));
+    hold(&mut t, [Item::Shape(0)]);
+    tap(&mut t, "Rotate Counterclockwise");
+    assert_eq!(boxed(&t, 0, 0), turned);
+}
+
 #[test]
 fn one_path_aligns_to_the_glyph_and_three_are_distributed() {
     let mut t = panel("Align");
@@ -376,6 +427,11 @@ fn a_flip_and_a_turn_leave_a_path_where_it_stands() {
     hold(&mut t, [Item::Shape(1)]);
     tap(&mut t, "Rotate Counterclockwise");
     assert_eq!(both(&t), lying);
+    // A drag with the tool turns the path of each master about the center of its own box as well.
+    t.ok("ui.tool.select", json!({"tool": "rotate"}));
+    hold(&mut t, [Item::Shape(1)]);
+    pull(&mut t, (650, 250), (550, 350));
+    assert_eq!(both(&t), upright);
 }
 
 /// Transform Again and Duplicate Glyph have one key. It stands with the row it runs in the place that shows, in the menus and

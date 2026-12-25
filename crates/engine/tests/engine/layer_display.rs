@@ -195,6 +195,17 @@ fn selection_describe_frame_shows_the_box_for_two_items_with_the_select_tool() {
     let rotate = s.execute("selection.describe", &json!({"glyph": "probe", "points": [[0, 0], [0, 2]], "frame": {"tool": "rotate"}})).unwrap();
     assert_eq!(rotate["frame"]["show"], json!(false));
     assert_eq!(rotate["frame"]["origin"], json!({"at": [50.0, 50.0], "active": true}));
+    let mut origin = |tool: &str, origin: Value| {
+        let params = json!({"glyph": "probe", "points": [[0, 0], [0, 2]], "frame": {"tool": tool, "origin": origin}});
+        s.execute("selection.describe", &params).map(|r| r["frame"]["origin"].clone())
+    };
+    let corner = json!({"mode": "box", "boxPoint": "bottomLeft"});
+    assert_eq!(origin("scale", corner.clone()).unwrap(), json!({"at": [0.0, 0.0], "active": true}));
+    assert_eq!(origin("select", corner).unwrap(), Value::Null);
+    let placed = json!({"mode": "reference", "point": [7, 9]});
+    assert_eq!(origin("scale", placed.clone()).unwrap(), json!({"at": [7.0, 9.0], "active": true}));
+    assert_eq!(origin("select", placed).unwrap(), json!({"at": [7.0, 9.0], "active": false}));
+    assert!(origin("scale", json!({"mode": "box", "boxPoint": "middle"})).is_err());
 }
 
 /// With the font parameter `unfilledLoops`, Fill Preview leaves out a loop of any size.

@@ -6,7 +6,7 @@ Each entry is a choice GlyphCraft made where no written source says what the ref
 
 To add a guess, append a sentence to the row's `guesses` list and run `cargo xtask guesses`. A live command whose status is `inferred` or `memory` must have at least one entry, unless its row says `own = true` (no counterpart in the reference app). **Live** is yes when the row is a command registered in the engine or the shell; it is – for other row kinds.
 
-**4728 guesses on 2187 rows (941 of them live commands).**
+**4729 guesses on 2187 rows (941 of them live commands).**
 
 ## `00-app-basics.toml`
 
@@ -405,7 +405,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `infoBox.setReferencePoint` | M3 | handbook | yes | The reference point starts at bottom left; the handbook gives no default. |
 | `selection.getInfo` | M3 | inferred | yes | Its default reference point, bottom left, is ours; the handbook gives none for the Info box. |
 | `selection.describe` | M3 | inferred | yes | The strokes of several paths show a value only when every selected path has a stroke with that value; no source says what the reference shows for paths that differ. |
-| `selection.describe` | M3 | inferred | yes | The bounding box shows with the Select tool only when more than one item or a whole shape is selected, and the Rotate and Scale tools turn about the selection's centre until a point is placed; ported from the window (`crates/ui/src/canvas/bounding_box.rs`, H11.disp.1). |
+| `selection.describe` | M3 | inferred | yes | The bounding box shows with the Select tool only when more than one item or a whole shape is selected, and the Rotate and Scale tools turn about the origin of the transformations, the selection's centre at first; ported from the window (`crates/ui/src/canvas/bounding_box.rs`, H11.disp.1). |
 | `selection.setHandleVector` | M3 | inferred | yes | A length typed for a handle that lies on its node is refused, since it has no direction to keep. |
 | `selection.setBoxSize` | M3 | inferred | yes | A size of 0 aligns points with each other, handles moving with their nodes and the lock without effect, rather than being refused. |
 | `selection.setBoxSize` | M3 | inferred | yes | With the lock closed, giving both width and height is refused rather than one of them winning. |
@@ -715,6 +715,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `transform.oppositeButtonsExact` (behavior) | M3 | handbook | – | Exactness comes from a remembered pre-state: the next Palette mirror, scale, rotation or slant whose map undoes the last one (product within 1e-9 of the identity), on the same targets and origin with no edit in between, puts back the layers from before it (Palette question 5). |
 | `transform.oppositeButtonsExact` (behavior) | M3 | handbook | – | Any edit in between, an undo included, breaks the link; a drag with the Rotate or Scale tool keeps no memory. |
 | `transform.originIndicator` (behavior) | M3 | handbook | – | A placed reference point serves the Rotate and Scale tools in every glyph and document until another is placed, or until a box point is chosen in the Palette or Reference Point is pressed while it is on, which take it away; rotating in a second glyph after a click in the first settles it. |
+| `transform.originIndicator` (behavior) | M3 | handbook | – | The Rotate and Scale tools go about the origin chosen in the Palette, a box point or a metric too, and their ring shows it; choosing the bottom left point and dragging with the Rotate tool settles it. |
 | `transform.originIndicator` (behavior) | M3 | handbook | – | A click with the Rotate or Scale tool also makes the point the origin of the other transformations, and with other tools the crosshair shows only while it is; placing a point and switching to the Select tool in the reference app settles it. |
 | `transform.originCjkLayerCenter` (behavior) | M3 | handbook | – | A glyph counts as CJK when its script, as stored or from the glyph data, is han, hangul, kana or bopomofo, the scripts that also get the 1000-unit default width. |
 | `transform.originCjkLayerCenter` (behavior) | M3 | handbook | – | Path › Transformations treats a metrics origin of a CJK glyph the same way. |

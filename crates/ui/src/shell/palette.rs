@@ -30,7 +30,7 @@ pub const MODULE: Module = Module { commands: COMMANDS, run };
 
 const COMMANDS: &[UiCommand] = &[];
 
-/// Which fixed point the Transformations buttons use.
+/// Which fixed point the Transformations buttons and the Rotate and Scale tools use.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum OriginMode {
     /// One of the nine points of the selection's box.
@@ -78,7 +78,7 @@ impl Default for TransformSettings {
 }
 
 impl TransformSettings {
-    /// The `origin` parameter of the engine's transform commands. The reference mode without a placed point falls
+    /// The `origin` parameter of the engine's transform commands, which is what the Rotate and Scale tools go about as well. The reference mode without a placed point falls
     /// back to the box centre.
     pub fn origin_param(&self) -> Value {
         match (self.mode, self.point) {
@@ -214,6 +214,7 @@ pub fn set_origin(t: &TransformSettings, p: &Value) -> Result<TransformSettings,
     let placed = point(p, "point")?;
     if let Some(placed) = placed {
         s.point = Some(placed);
+        s.mode = OriginMode::Reference;
     }
     let cleared = p.get("point").is_some_and(Value::is_null);
     if cleared {
