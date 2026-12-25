@@ -7,16 +7,17 @@
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::Ui;
 use glyphcraft_engine::interp::Designspace;
 use glyphcraft_model::{AxisRule, Font, Glyph, Layer, axes};
 use glyphcraft_tools::Selection;
 use serde_json::{Map, Value, json};
 
-use super::{Chosen, Layers, PaneWords, act, batch, step};
+use super::{Chosen, Layers, PaneWords, StepWords, act, batch, step};
 use super::{edit_sketch, is_special, is_version, name_of};
 use crate::places::PlaceCx;
+use crate::places::edit::refused;
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{Kind, Number, Section, Turn, follow, row, what};
 use crate::places::kit::text::number;
@@ -140,11 +141,11 @@ fn same_rules(a: &[AxisRule], b: &[AxisRule]) -> bool {
     (0..a.len().max(b.len())).all(|i| at(a, i) == at(b, i))
 }
 
-/// What an alternate or in-between drawing is called: its kind and where it applies.
-pub fn name(font: &Font, reaches: &[Reach], layer: &Layer, words: &PaneWords) -> String {
+/// What an alternate or in-between drawing is called: its kind, and where it applies.
+pub fn name(font: &Font, reaches: &[Reach], layer: &Layer, words: &PaneWords) -> (String, String) {
     let attrs = &layer.info.attrs;
     let reach = |axis: usize| reaches.iter().find(|r| r.axis == axis);
-    let mut kinds: Vec<String> = Vec::new();
+    let (mut kind, mut applies) = (String::new(), String::new());
     if !attrs.axis_rules.is_empty() {
         let ranges = attrs.axis_rules.iter().enumerate().filter_map(|(i, rule)| {
             let span = reach(i).map_or_else(|| (rule.min.map(number), rule.max.map(number)), |r| r.span(*rule));
@@ -156,22 +157,21 @@ pub fn name(font: &Font, reaches: &[Reach], layer: &Layer, words: &PaneWords) ->
             };
             Some(format!("{} {range}", axis_name(font, i)))
         });
-        let ranges = ranges.collect::<Vec<_>>().join(", ");
-        kinds.push(words.alternate.as_str().replace("{where}", &ranges));
+        (kind, applies) = (words.range.as_str().to_string(), ranges.collect::<Vec<_>>().join(", "));
     }
     if !attrs.coordinates.is_empty() {
         let places = attrs.coordinates.iter().enumerate().filter_map(|(i, v)| {
             let shown = v.map(|v| reach(i).map_or_else(|| number(v), |r| r.shown(v)))?;
             Some(format!("{} {shown}", axis_name(font, i)))
         });
-        kinds.push(words.between.as_str().replace("{where}", &places.collect::<Vec<_>>().join(", ")));
+        let places = places.collect::<Vec<_>>().join(", ");
+        if kind.is_empty() {
+            (kind, applies) = (words.intermediate.as_str().to_string(), places);
+        } else {
+            applies = format!("{applies} \u{00B7} {}", words.between.fill(&[("where", places.as_str())]));
+        }
     }
-    kinds.join(" \u{00B7} ")
-}
-
-/// The kind of drawing `named` begins with: "Range: {where}" is a Range.
-fn kind(named: &str) -> &str {
-    named.split(':').next().unwrap_or_default().trim()
+    (kind, applies)
 }
 
 /// Whether `layer` is the in-between drawing at `place`, a design value for each axis of the font.
@@ -201,10 +201,10 @@ pub fn together(glyph: &Glyph, id: &str) -> Vec<String> {
     glyph.layers.iter().filter(fits).map(|l| l.id.clone()).collect()
 }
 
-/// The name of a version kept now.
-pub fn next_name(glyph: &Glyph, words: &PaneWords) -> String {
+/// The name of a version kept now, in English like every name the app gives in the font.
+pub fn next_name(glyph: &Glyph) -> String {
     let now = crate::app::clock::local_day_and_minute();
-    version_name(words.version.as_str(), now.as_deref(), |name| glyph.layers.iter().any(|l| name_of(l) == name))
+    version_name(PaneWords::english().version.as_str(), now.as_deref(), |name| glyph.layers.iter().any(|l| name_of(l) == name))
 }
 
 /// `word` with the time `when` for its `{when}`, and a number after it when that name is `taken`: versions of one name go
@@ -269,7 +269,8 @@ impl Layers {
         let reply = match out {
             Ok(reply) => reply,
             Err(why) => {
-                cx.say(why.clone());
+                let why = refused(cx, why);
+                cx.say(why);
                 return;
             }
         };
@@ -384,8 +385,8 @@ impl Layers {
         let reaches = reaches(&font);
         let off = glyph.info.locked;
         let (ranged, placed) = (!layer.info.attrs.axis_rules.is_empty(), !layer.info.attrs.coordinates.is_empty());
-        let (icon, title) = if ranged { (Icon::Range, words.alternate.as_str()) } else { (Icon::Axis, words.between.as_str()) };
-        what(ui, Kind::Icon(icon), kind(title), "", Vec::new());
+        let (icon, title) = if ranged { (Icon::Range, words.range.as_str()) } else { (Icon::Axis, words.intermediate.as_str()) };
+        what(ui, Kind::Icon(icon), title, "", Vec::new());
         if ranged {
             for reach in &reaches {
                 let mut turned = None;
@@ -396,7 +397,7 @@ impl Layers {
                 let Some((first, turn)) = turned else { continue };
                 // On its way the range may become that of another drawing, which stays what it is.
                 let before = self.counted(&turn, &glyph);
-                follow(cx, "Change Range", turn, |v| set_range(&font, &before, id, reach, first, v));
+                follow(cx, StepWords::english().change_range.as_str(), turn, |v| set_range(&font, &before, id, reach, first, v));
             }
         }
         if placed {
@@ -404,7 +405,7 @@ impl Layers {
                 let mut turned = None;
                 for reach in &reaches {
                     let field = row(ui, &reach.name);
-                    let name = words.place_on.as_str().replace("{axis}", &reach.name);
+                    let name = words.place_on.fill(&[("axis", reach.name.as_str())]);
                     let now = place_on(&font, layer, reach.axis).map(|at| reach.map.to_user(at));
                     let (least, most) = reach.ends();
                     if let Some(turn) = Number::new(&name, now).range(least..=most).off(off).show(ui, field) {
@@ -414,7 +415,7 @@ impl Layers {
                 turned
             });
             if let Some((reach, turn)) = turned {
-                follow(cx, "Change Place", turn, |v| {
+                follow(cx, StepWords::english().change_place.as_str(), turn, |v| {
                     let own = |axis: usize| layer.info.attrs.coordinates.get(axis).copied().flatten();
                     let at = |axis: usize| if axis == reach.axis { reach.design(v) } else { own(axis) };
                     let places: Map<String, Value> = font.axes.iter().enumerate().map(|(axis, a)| (a.tag.clone(), json!(at(axis)))).collect();
@@ -439,7 +440,7 @@ fn from_to(ui: &mut Ui, reach: &Reach, rule: AxisRule, off: bool, words: &PaneWo
     for (first, label, title, now, ends) in [(true, &words.from, &words.from_on, from, least..=to), (false, &words.to, &words.to_on, to, from..=most)]
     {
         let field = row(ui, label.as_str());
-        let name = title.as_str().replace("{axis}", &reach.name);
+        let name = title.fill(&[("axis", reach.name.as_str())]);
         if let Some(turn) = Number::new(&name, Some(now)).range(ends).off(off).show(ui, field) {
             turned = Some((first, turn));
         }
@@ -459,7 +460,7 @@ fn set_range(font: &Font, glyph: &Glyph, id: &str, reach: &Reach, first: bool, v
 
 /// Makes versions of the drawings that go together with `layer`. Those without a name get the next one, the same in every
 /// weight.
-pub(super) fn back_to_version(cx: &mut PlaceCx<'_>, glyph: &Glyph, layer: &Layer, words: &PaneWords) {
+pub(super) fn back_to_version(cx: &mut PlaceCx<'_>, glyph: &Glyph, layer: &Layer) {
     let ids = together(glyph, &layer.id);
     let all: Vec<&Layer> = glyph.layers.iter().filter(|l| ids.contains(&l.id)).collect();
     let on = json!({ "glyph": glyph.name, "layers": ids });
@@ -470,8 +471,8 @@ pub(super) fn back_to_version(cx: &mut PlaceCx<'_>, glyph: &Glyph, layer: &Layer
     if all.iter().any(|l| !l.info.attrs.coordinates.is_empty()) {
         steps.push(step("layers.clearIntermediate", on));
     }
-    let name = next_name(glyph, words);
+    let name = next_name(glyph);
     let unnamed = all.iter().filter(|l| name_of(l).is_empty());
     steps.extend(unnamed.map(|l| step("layers.rename", json!({ "glyph": glyph.name, "layer": l.id, "name": name }))));
-    batch(cx, words.to_version.as_str(), steps);
+    batch(cx, PaneWords::english().to_version.as_str(), steps);
 }

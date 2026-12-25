@@ -16,7 +16,7 @@ pub mod panels;
 pub mod rail;
 
 use std::collections::{BTreeSet, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use craft::behavior::CancelReason;
 use craft::behavior::dock::{Action, PanelPlace, PanelState, Permissions, Workspace};
@@ -56,14 +56,14 @@ craft::ui::words! {
     /// The words of Edit's panels.
     pub struct EditPanelWords {
         /// `{place}` is the place it goes to.
-        go_to: "glyphcraftEditPanel.goTo" = "Open {place}";
+        go_to: template "glyphcraftEditPanel.goTo" = "Open {place}";
         save_workspace: "glyphcraftEditPanel.saveWorkspace" = "Save Workspace…";
         reset_workspace: "glyphcraftEditPanel.resetWorkspace" = "Reset Workspace";
         panel_menu: "glyphcraftEditPanel.panelMenu" = "Panel Menu";
         close_panel: "glyphcraftEditPanel.closePanel" = "Close Panel";
         collapse: "glyphcraftEditPanel.collapse" = "Collapse to Icons";
         /// The name of an icon with a dot: `{panel}` is the panel's title, `{why}` what the dot says ("Checks: 2 findings").
-        dotted: "glyphcraftEditPanel.dotted" = "{panel}: {why}";
+        dotted: template "glyphcraftEditPanel.dotted" = "{panel}: {why}";
     }
 }
 
@@ -496,9 +496,11 @@ impl MemoProps for PanelDef {
     }
 }
 
-/// The title of `panel`.
+/// The title of `panel`. The English one is in the words of the window; those stand for nothing in another language.
 fn title(panel: PanelId, words: &PanelWords) -> String {
-    names::words(panel.title(words).as_str()).into_owned()
+    static ENGLISH: LazyLock<PanelWords> = LazyLock::new(PanelWords::english);
+    let (shown, english) = (panel.title(words), panel.title(&ENGLISH));
+    if shown.as_str() == english.as_str() { names::words(english.as_str()).into_owned() } else { shown.as_str().to_string() }
 }
 
 /// Asks every panel that stands as an icon in `layout` whether it has a dot.

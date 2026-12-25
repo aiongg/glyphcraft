@@ -7,6 +7,7 @@
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::Ui;
 use glyphcraft_engine::color::layers::{ColorLayerKind, ICOLOR_SIZES};
 use glyphcraft_model::{Font, Layer};
@@ -14,8 +15,18 @@ use serde_json::{Value, json};
 
 use super::{Colors, Here};
 use crate::places::PlaceCx;
-use crate::places::edit::layers::step;
+use crate::places::edit::layers::{StepWords, step};
 use crate::places::kit::panel::{Number, Section, follow, pair};
+
+craft::ui::words! {
+    /// The words of the place and the size of a file.
+    pub struct PlaceWords {
+        across: "glyphcraftColorPlace.across" = "Horizontal position";
+        down: "glyphcraftColorPlace.down" = "Vertical position";
+        width: "glyphcraftColorPlace.width" = "Width";
+        height: "glyphcraftColorPlace.height" = "Height";
+    }
+}
 
 /// The largest number the fields take, and the smallest side.
 const FAR: f64 = 100_000.0;
@@ -46,18 +57,19 @@ impl Colors {
         }
         let Some(([x, y], sides)) = self.placed.as_ref().map(|p| (p.corner, p.size)) else { return };
         let off = here.glyph.info.locked || image.locked;
+        let (words, steps) = (Env::of(ui).words::<PlaceWords>(), StepWords::english());
         let (x, y, w, h) = Section::bare(ui, "color.place", |ui| {
             let ([left, right], _) = pair(ui);
             let at = |name, letter, now| Number::new(name, Some(now)).letter(letter).range(-FAR..=FAR).off(off);
-            let x = at("Horizontal position", "X", x).show(ui, left);
-            let y = at("Vertical position", "Y", y).show(ui, right);
+            let x = at(words.across.as_str(), "X", x).show(ui, left);
+            let y = at(words.down.as_str(), "Y", y).show(ui, right);
             let ([left, right], _) = pair(ui);
             let side = |name, letter, nth: usize| {
                 let now = sides.and_then(|sides| sides.get(nth).copied());
                 Number::new(name, now).letter(letter).range(LEAST..=FAR).off(off || now.is_none())
             };
-            let w = side("Width", "W", 0).show(ui, left);
-            let h = side("Height", "H", 1).show(ui, right);
+            let w = side(words.width.as_str(), "W", 0).show(ui, left);
+            let h = side(words.height.as_str(), "H", 1).show(ui, right);
             (x, y, w, h)
         });
         let kin: Vec<String> = here.kin(&layer.id).iter().map(|l| l.id.clone()).collect();
@@ -69,26 +81,26 @@ impl Colors {
                 }
                 step(command, params)
             };
-            let steps: Vec<Value> = kin.iter().map(one).collect();
-            CommandRef::with_params("command.batch", json!({ "label": label, "steps": steps }))
+            let all: Vec<Value> = kin.iter().map(one).collect();
+            CommandRef::with_params("command.batch", json!({ "label": label, "steps": all }))
         };
         for (turn, key) in [(x, "x"), (y, "y")] {
             if let Some(turn) = turn {
-                follow(cx, "Move Picture", turn, |to| every("Move Picture", "image.setTransform", &json!({ key: to })));
+                follow(cx, steps.move_picture.as_str(), turn, |to| every(steps.move_picture.as_str(), "image.setTransform", &json!({ key: to })));
             }
         }
         let Some([width, height]) = sides else { return };
         for (turn, now) in [(w, width), (h, height)] {
             let Some(turn) = turn else { continue };
-            follow(cx, "Scale Picture", turn, |to| {
+            follow(cx, steps.scale_picture.as_str(), turn, |to| {
                 let by = to / now;
                 match kind {
                     ColorLayerKind::IColor(pixels) => {
                         let (least, most) = (f64::from(*ICOLOR_SIZES.start()), f64::from(*ICOLOR_SIZES.end()));
                         let pixels = (f64::from(*pixels) / by).round().clamp(least, most) as u16;
-                        every("Scale Picture", "layer.setIColorSize", &json!({ "size": pixels }))
+                        every(steps.scale_picture.as_str(), "layer.setIColorSize", &json!({ "size": pixels }))
                     }
-                    _ => every("Scale Picture", "image.setTransform", &json!({ "width": width * by, "height": height * by })),
+                    _ => every(steps.scale_picture.as_str(), "image.setTransform", &json!({ "width": width * by, "height": height * by })),
                 }
             });
         }

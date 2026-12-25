@@ -39,7 +39,7 @@ pub fn opens(ui: &mut Ui, place: &'static str, cx: &mut PlaceCx<'_>) {
     let Some(title) = def(place).map(|def| (def.title)(ui)) else { return };
     inset(ui, gap::L, |ui| {
         ui.add_space(gap::L);
-        if kit::button(ui, &words.go_to.as_str().replace("{place}", &title), true, true).clicked() {
+        if kit::button(ui, &words.go_to.fill(&[("place", title.as_str())]), true, true).clicked() {
             cx.go(place, Value::Null);
         }
     });
