@@ -166,6 +166,8 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             if !discard && !unsaved.is_empty() {
                 return Err(format!("{} unsaved changes: save first, or pass discard: true", named(&app.session, &unsaved)));
             }
+            // Before the window closes the documents get what is typed ([`close_requested`]). That is no change since.
+            super::typed::keep(app, None);
             app.closing.discarded = unsaved.into_iter().filter_map(|item| Some((item, revision(&app.session, item)?))).collect();
             quit(app);
             Ok(())

@@ -747,6 +747,16 @@ fn a_save_while_one_types_in_an_entry_has_what_is_typed() {
     let _ = std::fs::remove_file(&path);
 }
 
+/// A request that quits and discards is not asked about a font it discards because somebody types in it.
+#[test]
+fn quitting_with_discard_closes_the_window_while_one_types() {
+    let mut t = feature("ss01", "sub n by o;");
+    assert!(t.app.session.active().unwrap().modified());
+    type_in_code(&mut t, "# typed");
+    t.app.run_now(Msg::Shell(CommandRef::with_params("app.quit", json!({"discard": true}))), false).unwrap();
+    assert!(matches!(crate::app::close::close_requested(&mut t.app), CloseDecision::Close), "{}", t.app.status);
+}
+
 #[test]
 fn what_is_typed_in_an_entry_goes_to_its_own_document_and_not_to_the_same_entry_of_another() {
     let mut t = feature("ss01", "sub n by o;");

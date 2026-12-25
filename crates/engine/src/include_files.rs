@@ -885,12 +885,21 @@ fn next_folder(s: &Session, p: &Params) -> Option<(IncludeFolder, IncludeFolder)
     }
     let text = |key: &str| p.opt_str(key).ok().flatten();
     let doc = s.active()?;
+    let (path, target) = (doc.path.as_deref()?, Path::new(text("path")?));
+    // In place, and the disk may not be asked for the folder.
+    if file_access::check_read(path).is_err() && glyphcraft_format::output::absolute(target).is_ok_and(|target| target == path) {
+        return None;
+    }
     // Also a folder that may not be read: the code included files from there, and each says that it was not read. The source
     // that lies there is not asked for the folder.
-    let now = IncludeFolder::at(doc.path.as_deref()?, |path| {
-        if file_access::check_read(path).is_ok() { io::feature_dir(path) } else { path.parent().map(Path::to_path_buf) }
-    })?;
-    let next = IncludeFolder::at(Path::new(text("path")?), |path| {
+    let now =
+        IncludeFolder::at(
+            path,
+            |path| {
+                if file_access::check_read(path).is_ok() { io::feature_dir(path) } else { path.parent().map(Path::to_path_buf) }
+            },
+        )?;
+    let next = IncludeFolder::at(target, |path| {
         let folder = path.parent()?;
         if text("format").map_or_else(|| SaveFormat::of_path(path), SaveFormat::parse) != Some(SaveFormat::Designspace) {
             return Some(folder.to_path_buf());
