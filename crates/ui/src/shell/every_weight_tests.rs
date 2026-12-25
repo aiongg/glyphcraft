@@ -282,6 +282,7 @@ const MOVED: &[&str] = &[
     "component.setTransform",
     "cornerComponent.setScale",
     "filter.adjustStems",
+    "filter.changeWeight",
     "filter.changeXHeight",
     "filter.condenseExtend",
     "fitCurve.applyStep",
@@ -370,6 +371,11 @@ fn a_drawing_that_is_left_out_takes_only_what_keeps_it_matching() {
         ("transform.each", json!({"scaleX": 120}), false),
         ("transform.each", json!({"scaleY": -100}), true),
         ("transform.each", json!({"rotate": 90}), true),
+        ("path.transformations", json!({"string": "Transformations;ScaleX:-100;"}), true),
+        ("filter.changeWeight", json!({"amount": 5}), false),
+        ("filter.changeWeight", json!({"amount": 5, "cleanup": true}), true),
+        ("cornerComponent.setScale", json!({"corners": [0], "scaleX": 80}), false),
+        ("cornerComponent.setScale", json!({"corners": [0], "flip": "horizontal"}), true),
     ] {
         assert_eq!(reaches(id, &given), goes, "{id} {given}");
     }

@@ -710,7 +710,10 @@ fn checked(app: &GlyphCraftApp, id: &str, params: &Map<String, Value>) -> Option
     }
     let font = app.session.interaction_start().or_else(|| app.session.font().ok())?;
     let mut names = glyphs_in(params);
-    let (Some(name), None) = (names.next(), names.next()) else { return None };
+    let name = names.next()?;
+    if names.any(|other| other != name) {
+        return None;
+    }
     movers(app, font, font.glyph(name)?, params.get("layer")?.as_str()?)
 }
 

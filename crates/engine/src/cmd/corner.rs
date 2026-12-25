@@ -15,6 +15,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use glyphcraft_geom::{Point, Segment, Vec2};
+use glyphcraft_model::attach;
 use glyphcraft_model::corner::{self, CornerAlignment, CornerHint, CornerTarget, MAX_CORNER_SCALE};
 use glyphcraft_model::plist::{Array, Dict, Layout, Number, Str, Value as Plist};
 use glyphcraft_model::{Font, Hint, Layer, LayerSide, MAX_COORDINATE, MAX_LAYER_HINTS, MAX_NAME_LEN, Shape};
@@ -538,6 +539,21 @@ fn rescale(p: &Params, c: &CornerHint, d: &mut Dict, x: Option<f64>, y: Option<f
     let value = (sx != 1.0 || sy != 1.0).then(|| pair(d, sx, sy));
     set_entry(d, "scale", value);
     Ok(())
+}
+
+/// Whether `params` of `cornerComponent.setScale` or `capComponent.setScale` flip one of the corners or caps of `layer` they name.
+/// The scales say how it is to stand, so what it has now counts too.
+pub(super) fn turns_over(layer: &Layer, params: &serde_json::Map<String, Value>) -> bool {
+    let flips = |key: &str, now: f64| params.get(key).and_then(Value::as_f64).is_some_and(|to| (to < 0.0) != (now < 0.0));
+    let turned = |x: f64, y: f64| flips("scaleX", x) || flips("scaleY", y);
+    let named = |key: &str| -> HashSet<u64> { params.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_u64).collect() };
+    let (corners, caps) = (named("corners"), named("caps"));
+    params.get("flip").is_some_and(Value::is_string)
+        || (0_u64..).zip(&layer.info.hints).any(|(i, hint)| {
+            let corner = || corner::corner_hint(hint).ok().flatten().is_some_and(|c| turned(c.scale.x, c.scale.y));
+            let cap = || attach::cap_hint(hint).ok().flatten().is_some_and(|c| turned(c.scale.x, c.scale.y));
+            (corners.contains(&i) && corner()) || (caps.contains(&i) && cap())
+        })
 }
 
 /// Mirrors the listed corners of `l` in place, left to right (`horizontal`) or top to bottom.

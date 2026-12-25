@@ -108,6 +108,7 @@ const MOVES: &[&str] = &[
     "component.setTransform",
     "cornerComponent.setScale",
     "filter.adjustStems",
+    "filter.changeWeight",
     "filter.changeXHeight",
     "filter.condenseExtend",
     "fitCurve.applyStep",
