@@ -418,6 +418,8 @@ Each row says whose font its dialog works on (`fonts::Whose`). A dialog asked fo
 `Kept`: it stays with that font when another one comes to the front, and closes with it. Its row names the
 commands that open it. The module reads `app.session` as ever and gets its own font there; what it posts is run
 in that font. Call `fonts::act` before a module changes the font itself instead of posting.
+A dialog that writes to masters, styles or a parameter's row, which it knows by their numbers, says so with
+`font_info_rows::opened` and asks `font_info_rows::answered` at OK where they are now.
 
 ## Framework pieces staged in craft-ext
 
