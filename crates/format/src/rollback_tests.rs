@@ -24,7 +24,8 @@ fn write(path: &Path, text: &str) {
     write_atomic(path, text.as_bytes()).unwrap();
 }
 
-/// Everything under `dir`: a file's mode and text, where a link leads. Originals kept beside a path are left out.
+/// Everything under `dir`: a file's mode and text, where a link leads. Originals kept beside a path are left out, a
+/// folder with everything in it.
 fn listing(dir: &Path) -> BTreeMap<PathBuf, String> {
     let Stamp::Tree(all) = tree(dir).unwrap() else { return BTreeMap::from([(PathBuf::new(), text(dir))]) };
     let shown = |rel: PathBuf, at: Stamp| match at {
@@ -35,7 +36,8 @@ fn listing(dir: &Path) -> BTreeMap<PathBuf, String> {
         }
         _ => (rel, "folder".into()),
     };
-    all.into_iter().filter(|(rel, _)| !rel.to_string_lossy().ends_with(".old")).map(|(rel, at)| shown(rel, at)).collect()
+    let kept = |rel: &Path| rel.iter().any(|name| name.to_string_lossy().ends_with(".old"));
+    all.into_iter().filter(|(rel, _)| !kept(rel)).map(|(rel, at)| shown(rel, at)).collect()
 }
 
 fn text(path: &Path) -> String {

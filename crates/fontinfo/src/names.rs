@@ -177,7 +177,7 @@ mod tests {
         let of = |param: &str, s: &str| unknown(&font, param, &text(s)).0;
         assert_eq!(of("Remove Glyphs", "e\nq.sc\n*.sc\ncategory=Mark"), ["q.sc"]);
         assert_eq!(of("Remove Glyphs", "e,g"), ["e,g"], "one name, as the export reads it");
-        assert_eq!(of("Decompose Glyphs", "e,g q"), ["q"]);
+        assert_eq!(of("Decompose Glyphs", "e,g q.sc"), ["q.sc"]);
         assert_eq!(of("Rename Glyphs", "g.alt=g, zz=e\nyy=new"), ["zz", "yy"], "the new name may be new");
         assert_eq!(of("Reencode Glyphs", "space.x=0020,00A0\ne="), ["space.x"]);
         assert_eq!(of("Local Interpolation", "95; include: e, o.x, g"), ["o.x"]);
