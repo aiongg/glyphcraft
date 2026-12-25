@@ -1,0 +1,146 @@
+//! Automatic alignment places letters and numbers; punctuation, marks and symbols whose alignment is left to the layer
+//! keep their place (`components.autoAlignMixed`): an edit of a base through commands, compared on every glyph with it.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+use std::sync::Arc;
+
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Alignment, Anchor, Component, Glyph, Layer, Path, Shape};
+use serde_json::{Value, json};
+
+fn run(s: &mut Session, id: &str, p: Value) -> Value {
+    s.execute(id, &p).unwrap_or_else(|e| panic!("{id}: {e}"))
+}
+
+type Part = (&'static str, f64, f64, Alignment);
+
+/// Adds `name`, made of `parts`, with the width 777.
+fn add(s: &mut Session, name: &str, parts: &[Part]) {
+    s.edit("fixture", |f| {
+        let mut l = Layer::new("m01", 777.0);
+        for &(glyph, x, y, alignment) in parts {
+            let mut c = Component::new(glyph, x, y);
+            c.info.alignment = alignment;
+            l.shapes.push(Shape::Component(c));
+        }
+        let mut g = Glyph::new(name);
+        g.layers.push(l);
+        f.glyphs.push(g);
+        Ok(())
+    })
+    .unwrap();
+}
+
+/// The width of `glyph` and the places of its components.
+fn placed(s: &Session, glyph: &str) -> (f64, Vec<(f64, f64)>) {
+    let l = &s.font().unwrap().glyph(glyph).unwrap().layers[0];
+    let at = |shape: &Shape| {
+        let Shape::Component(c) = shape else { panic!("not a component") };
+        let k = c.affine().as_coeffs();
+        (k[4], k[5])
+    };
+    (l.width, l.shapes.iter().map(at).collect())
+}
+
+/// Drawn bases: 400 wide, the outline 50 to 350.
+fn session() -> Session {
+    let mut s = Session::with_document();
+    s.edit("bases", |f| {
+        for name in ["n", "L", "a", "period", "comma", "hyphen", "quoteright", "periodcentered", "six", "acutecomb"] {
+            if f.glyph(name).is_none() {
+                f.glyphs.push(Glyph::new(name));
+            }
+            let mut g = f.glyph_mut(name)?;
+            let mut l = Layer::new("m01", 400.0);
+            l.shapes.push(Shape::Path(Path::rect(50.0, 0.0, 350.0, 100.0)));
+            l.anchors.push(if name == "acutecomb" { Anchor::new("_top", 200.0, 500.0) } else { Anchor::new("top", 200.0, 500.0) });
+            g.layers = vec![l];
+        }
+        Ok(())
+    })
+    .unwrap();
+    s
+}
+
+#[test]
+fn an_edit_of_a_base_moves_letters_and_leaves_punctuation() {
+    use Alignment::{Default as Rule, Forced};
+    let mut s = session();
+    let period_users: [(&str, Vec<Part>); 4] = [
+        ("colon", vec![("period", 5.0, 0.0, Rule), ("period", 5.0, 300.0, Rule)]),
+        ("ellipsis", vec![("period", 5.0, 0.0, Rule), ("period", 300.0, 0.0, Rule), ("period", 600.0, 0.0, Rule)]),
+        ("period.case", vec![("period", 5.0, 80.0, Rule)]),
+        ("twodots", vec![("period", 0.0, 0.0, Forced), ("period", 400.0, 0.0, Forced)]),
+    ];
+    let letter_users: [(&str, Vec<Part>); 5] = [
+        ("napostrophe", vec![("quoteright", -30.0, 0.0, Rule), ("n", 150.0, 0.0, Rule)]),
+        ("n.subs", vec![("n", 0.0, -150.0, Rule)]),
+        ("nacute", vec![("n", 0.0, 0.0, Rule), ("acutecomb", 0.0, 0.0, Rule)]),
+        ("nn", vec![("n", 0.0, 0.0, Rule), ("n", 400.0, 0.0, Rule)]),
+        ("n.locked", vec![("n", 0.0, 0.0, Rule)]),
+    ];
+    for (name, parts) in period_users.iter().chain(&letter_users) {
+        add(&mut s, name, parts);
+    }
+    s.edit("lock", |f| {
+        f.glyph_mut("n.locked")?.info.locked = true;
+        Ok(())
+    })
+    .unwrap();
+    let before = s.doc().unwrap().font.clone();
+    run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["period", "n"], "value": 60}));
+    // Every glyph that has a base that was edited.
+    assert_eq!(placed(&s, "colon"), (777.0, vec![(5.0, 0.0), (5.0, 300.0)]));
+    assert_eq!(placed(&s, "ellipsis"), (777.0, vec![(5.0, 0.0), (300.0, 0.0), (600.0, 0.0)]));
+    assert_eq!(placed(&s, "period.case"), (777.0, vec![(5.0, 80.0)]));
+    assert_eq!(placed(&s, "twodots"), (820.0, vec![(0.0, 0.0), (410.0, 0.0)]), "forced periods stand in the row");
+    assert_eq!(placed(&s, "napostrophe"), (777.0, vec![(-30.0, 0.0), (150.0, 0.0)]), "the quote releases the letter");
+    assert_eq!(placed(&s, "n.subs"), (410.0, vec![(0.0, -150.0)]), "a letter alone gives the width and keeps its height");
+    assert_eq!(placed(&s, "nacute"), (410.0, vec![(0.0, 0.0), (10.0, 0.0)]));
+    assert_eq!(placed(&s, "nn"), (820.0, vec![(0.0, 0.0), (410.0, 0.0)]));
+    assert_eq!(placed(&s, "n.locked"), (777.0, vec![(0.0, 0.0)]));
+    run(&mut s, "edit.undo", json!({}));
+    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "one step takes everything back");
+}
+
+/// The font's own category decides, and a change of it is followed at once, in one undo step.
+#[test]
+fn a_category_set_in_the_font_decides_what_follows() {
+    let mut s = session();
+    add(&mut s, "colon", &[("period", 5.0, 0.0, Alignment::Default), ("period", 5.0, 300.0, Alignment::Default)]);
+    run(&mut s, "glyph.setCategory", json!({"glyphs": ["period"], "category": "Letter"}));
+    assert_eq!(placed(&s, "colon"), (800.0, vec![(0.0, 0.0), (400.0, 0.0)]), "two letters of this font");
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(placed(&s, "colon"), (777.0, vec![(5.0, 0.0), (5.0, 300.0)]));
+}
+
+/// Added punctuation begins where the layer ends; Enable Automatic Alignment sets it in the row for good.
+#[test]
+fn added_punctuation_stands_beside_the_rest_and_can_be_aligned() {
+    let mut s = session();
+    s.edit("empty", |f| {
+        for name in ["ellipsis", "ndot"] {
+            let mut g = Glyph::new(name);
+            g.layers.push(Layer::new("m01", 600.0));
+            f.glyphs.push(g);
+        }
+        Ok(())
+    })
+    .unwrap();
+    for _ in 0..3 {
+        run(&mut s, "glyph.addComponent", json!({"glyph": "ellipsis", "component": "period"}));
+    }
+    let row = (1200.0, vec![(0.0, 0.0), (400.0, 0.0), (800.0, 0.0)]);
+    assert_eq!(placed(&s, "ellipsis"), row);
+    run(&mut s, "glyph.setComponents", json!({"glyph": "ndot", "components": ["n", "period", "period"]}));
+    assert_eq!(placed(&s, "ndot"), row);
+
+    run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["period"], "value": 60}));
+    assert_eq!(placed(&s, "ellipsis"), row, "it stays where it was put");
+    run(&mut s, "component.enableAutomaticAlignment", json!({"glyph": "ellipsis"}));
+    let l = &s.font().unwrap().glyph("ellipsis").unwrap().layers[0];
+    assert!(l.shapes.iter().all(|shape| matches!(shape, Shape::Component(c) if c.info.alignment == Alignment::Forced)));
+    assert_eq!(placed(&s, "ellipsis"), (1230.0, vec![(0.0, 0.0), (410.0, 0.0), (820.0, 0.0)]));
+    run(&mut s, "component.enableAutomaticAlignment", json!({"glyph": "ndot", "components": [2]}));
+    assert_eq!(placed(&s, "ndot"), (1200.0, vec![(0.0, 0.0), (400.0, 0.0), (800.0, 0.0)]), "the first two are still placed by hand");
+}

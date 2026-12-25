@@ -24,8 +24,9 @@
 //!   layer keeps its stored positions, also when its glyph gains, loses or reorders layers.
 //! - Only a change of something alignment reads moves a part: the fields of a glyph and a layer
 //!   that `same_glyph_facts` and `same_layer_facts` name (not a note, a color, a guide or a hint),
-//!   the location of a master (the intermediate layers follow, `place`), and the alignment
-//!   setting and Propagate Anchors (every layer follows).
+//!   the location of a master (the intermediate layers follow, `place`), the italic angle and the grid (the
+//!   layers follow whose only component stands above or below the baseline, `leaning_layers`), and the
+//!   alignment setting and Propagate Anchors (every layer follows).
 //! - Locked glyphs are skipped: a lock keeps the glyph's drawing as it is.
 //! - The dependency order is worked out for the affected glyphs only, from an index of each base
 //!   glyph's users. The index of the last glyph tables seen is kept per thread and brought up to
@@ -42,7 +43,7 @@ use glyphcraft_glyphdata::GlyphData;
 use glyphcraft_model::{Component, Font, Glyph, GlyphTable, Layer, Master, Shape, Transform};
 
 use crate::ComponentsError;
-use crate::align::{align_layer_cached, alignment_off, find_layer, plan_layer};
+use crate::align::{align_layer_cached, alignment_off, find_layer, lone_lean, plan_layer};
 use crate::propagate::{AnchorCache, BaseRead, base_read, propagate_anchors_enabled};
 
 /// The width and sidebearings automatic alignment gives a layer.
@@ -214,7 +215,8 @@ fn reach(old: &Font, new: &Font) -> Reach {
 }
 
 /// What alignment reads of a master: its id and where it is. Only the parts of an intermediate layer are read by location
-/// ([`base_read`]); those of a master layer come from the layers of the same master. The metrics, numbers and guides
+/// ([`base_read`]); those of a master layer come from the layers of the same master. The italic angle, a metric or a
+/// parameter, has a rule of its own ([`leaning_layers`]). The other metrics, numbers and guides
 /// place anchors that have expressions over them ([`crate::expressions`]), and what stands on such an anchor follows
 /// because the anchor's glyph changes. The other fields, and the order of the masters, move nothing. A new field is
 /// sorted into one of these groups here.
@@ -629,7 +631,17 @@ pub(crate) fn realign_known(old: &Font, new: Font, data: &GlyphData, changed: &[
         let all: Vec<String> = new.glyphs.iter().map(|g| g.name.clone()).collect();
         return realign_on(new, data, &all, Scope::default());
     }
-    let Touched { mut glyphs, changes, lost } = touched(old, &new, changed);
+    let Touched { mut glyphs, mut changes, lost } = touched(old, &new, changed);
+    for (glyph, layers) in leaning_layers(old, &new, data) {
+        match changes.get_mut(&glyph) {
+            Some(Change::Whole) => {}
+            Some(Change::Layers(ids)) => ids.extend(layers),
+            None => {
+                glyphs.push(glyph.clone());
+                changes.insert(glyph, Change::Layers(layers));
+            }
+        }
+    }
     let intermediate = reach == Reach::Intermediate;
     if intermediate {
         let known: HashSet<String> = glyphs.iter().cloned().collect();
@@ -639,6 +651,23 @@ pub(crate) fn realign_known(old: &Font, new: Font, data: &GlyphData, changed: &[
         return Ok(new);
     }
     realign_on(new, data, &glyphs, Scope { changes: Some(&changes), intermediate, before: lost.then_some(old) })
+}
+
+/// The layers of `new` whose only component a change of the italic angle, or of the grid it is rounded to, brings to
+/// another place: the glyph's name and the layers' ids. Only one that stands above or below the baseline leans.
+fn leaning_layers(old: &Font, new: &Font, data: &GlyphData) -> Vec<(String, HashSet<String>)> {
+    if Arc::ptr_eq(&old.info, &new.info) && Arc::ptr_eq(&old.masters, &new.masters) && Arc::ptr_eq(&old.metrics, &new.metrics) {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for glyph in new.glyphs.iter() {
+        let leans = |l: &&Layer| lone_lean(old, data, glyph, l) != lone_lean(new, data, glyph, l);
+        let ids: HashSet<String> = glyph.layers.iter().filter(leans).map(|l| l.id.clone()).collect();
+        if !ids.is_empty() {
+            out.push((glyph.name.clone(), ids));
+        }
+    }
+    out
 }
 
 /// Whether `glyph` has components on a layer at a location between the masters.
@@ -689,11 +718,13 @@ fn loses_a_layer(was: &Glyph, now: &Glyph) -> bool {
 }
 
 /// Whether what alignment reads of a glyph beside its layers is the same: what makes it a mark, a ligature or a
-/// number, its offset keys, its smart properties, and the lock, which holds its own parts.
+/// number, its script, which may have an italic angle of its own, its metrics keys, its smart properties, and the lock,
+/// which holds its own parts. A renamed glyph counts as a new one.
 fn same_glyph_facts(a: &Glyph, b: &Glyph) -> bool {
     a.unicodes == b.unicodes
         && a.info.category == b.info.category
         && a.info.sub_category == b.info.sub_category
+        && a.info.script == b.info.script
         && a.info.metrics_keys == b.info.metrics_keys
         && a.info.parts == b.info.parts
         && a.info.locked == b.info.locked

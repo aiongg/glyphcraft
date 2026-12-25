@@ -71,7 +71,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Component",
             ["Glyph"],
             Some("Cmd+Shift+C"),
-            "{glyph: name, layer?: id (default the first master's layer), component: name | unicode (a code point as a number or \"U+00C1\"), allMasters?: bool = false} appends a component of that glyph at offset zero (aligned when the layer allows it), or, for a mark whose underscore anchor has its counterpart on the layer or on a component before it, on that anchor; allMasters adds it on every master layer. A component that would make a glyph contain itself is refused → {glyph, base, layers: [ids], shape: index on the addressed layer}",
+            "{glyph: name, layer?: id (default the first master's layer), component: name | unicode (a code point as a number or \"U+00C1\"), allMasters?: bool = false} appends a component of that glyph, aligned when the layer allows it, and at offset zero otherwise. A mark whose underscore anchor has its counterpart on the layer or on a component before it goes on that anchor. One that alignment leaves in its place, such as a period, begins where the layer ends and widens it, unless something is drawn or placed by hand there; allMasters adds it on every master layer. A component that would make a glyph contain itself is refused → {glyph, base, layers: [ids], shape: index on the addressed layer}",
             has_doc,
             add_component
         )
@@ -134,7 +134,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Enable Automatic Alignment",
             [],
             None,
-            "{glyph: name, layer?: id, components?: [index] (default every component of the layer)} aligns the components again and places them: decided by the layer on a layer of aligned components only, forced on a layer that has paths or another component placed by hand. Once no component is placed by hand any more, the letters one had kept from being aligned are laid out too; a letter after one still placed by hand keeps its place. A locked component whose alignment is off is refused (unlock it first), and so is a font whose Disable Automatic Alignment setting is on → {glyph, layer, components: [index]}",
+            "{glyph: name, layer?: id, components?: [index] (default every component of the layer)} aligns the components again and places them: decided by the layer on a layer of aligned components only, forced on a layer that has paths or another component placed by hand, and for one that the layer's rule leaves in its place, such as a period or a hyphen. Once no component is placed by hand any more, the letters one had kept from being aligned are laid out too; a letter after one still placed by hand keeps its place. A locked component whose alignment is off is refused (unlock it first), and so is a font whose Disable Automatic Alignment setting is on → {glyph, layer, components: [index]}",
             has_doc,
             enable_alignment
         )
@@ -156,7 +156,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Lock Component",
             [],
             None,
-            "{glyph: name, layer?: id, components?: [index] (default every component of the layer)} locks the components so nothing moves them; an aligned component is refused (disable its alignment first), and one that only another placed by hand keeps from being aligned has its alignment turned off. The flag is the one path.lockPath sets → {glyph, layer, components: [index]}",
+            "{glyph: name, layer?: id, components?: [index] (default every component of the layer)} locks the components so nothing moves them; an aligned component is refused (disable its alignment first), and one that is not aligned although its alignment is on, such as a period or a letter beside a component placed by hand, has it turned off. The flag is the one path.lockPath sets → {glyph, layer, components: [index]}",
             has_doc,
             lock
         )
@@ -187,7 +187,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit Components List",
             [],
             None,
-            "{glyph: name, layer?: id (default the first master's layer), components: [names] | \"a, b\"} makes the layer's components match the list: a name the list has more often than the layer appends a component at offset zero; a name the layer has more often loses its last components. Paths stay → {glyph, layer, components: [names]}",
+            "{glyph: name, layer?: id (default the first master's layer), components: [names] | \"a, b\"} makes the layer's components match the list: a name the list has more often than the layer appends a component as glyph.addComponent does; a name the layer has more often loses its last components. Paths stay → {glyph, layer, components: [names]}",
             has_doc,
             set_components
         )
@@ -519,6 +519,12 @@ fn run_add_component(s: &mut Session, v: &Value, id: &'static str, all: Option<b
             })?;
         }
         stand_on_anchors(f, &data, &t.glyph, &changed)?;
+        for id in &changed {
+            let last = f.glyph(&t.glyph).and_then(|g| g.layers.iter().find(|l| l.id == *id)).and_then(|l| l.shapes.len().checked_sub(1));
+            if let Some(last) = last {
+                set_side_by_side(f, &data, &t.glyph, id, last)?;
+            }
+        }
         Ok((changed, shape))
     })?;
     Ok(json!({ "glyph": t.glyph, "base": base, "layers": layers, "shape": shape }))
@@ -547,6 +553,21 @@ fn stand_on_anchors(f: &mut Font, data: &GlyphData, glyph: &str, layers: &[Strin
         {
             c.transform = Transform::translate(at.x, at.y);
         }
+    }
+    Ok(())
+}
+
+/// Sets the components of a layer from shape index `from` on, just added, beside what was there, where automatic alignment
+/// does not ([`align::beside_the_rest`]).
+fn set_side_by_side(f: &mut Font, data: &GlyphData, glyph: &str, layer: &str, from: usize) -> Result<()> {
+    let placed = f.glyph(glyph).and_then(|g| {
+        let l = g.layers.iter().find(|l| l.id == layer)?;
+        align::beside_the_rest(f, data, g, l, from)
+    });
+    let Some(placed) = placed else { return Ok(()) };
+    let mut g = f.glyph_mut(glyph)?;
+    if let Some(slot) = g.layers.iter_mut().find(|l| l.id == layer) {
+        *slot = placed;
     }
     Ok(())
 }
@@ -1030,7 +1051,7 @@ fn set_flags(s: &mut Session, v: &Value, id: &'static str, label: &str, flag: Fl
     }
     // Enabling aligns the component whatever the layer holds: a path on the layer, a drawn shape
     // kept as read, or another component left placed by hand turns the layer's own rule off, so the
-    // component is forced there.
+    // component is forced there. So is one that the rule leaves in its place, such as a period.
     let chosen: HashSet<usize> = list.iter().copied().collect();
     let released = align::released_components(&font, &data, r.glyph, r.layer);
     let forced = r.layer.shapes.iter().enumerate().any(|(i, s)| match s {
@@ -1038,7 +1059,14 @@ fn set_flags(s: &mut Session, v: &Value, id: &'static str, label: &str, flag: Fl
         Shape::Component(c) => c.info.alignment == Alignment::Disabled && !chosen.contains(&i) && !align::is_painted_pixel(c),
         Shape::Image(_) => false,
     });
-    let enabled = if forced { Alignment::Forced } else { Alignment::Default };
+    let mut usual = r.layer.clone();
+    for &i in &list {
+        if let Some(c) = component_at_mut(&mut usual, i) {
+            c.info.alignment = Alignment::Default;
+        }
+    }
+    let left = align::released_components(&font, &data, r.glyph, &usual);
+    let enabled = |i: usize| if forced || left.contains(&i) { Alignment::Forced } else { Alignment::Default };
     let layer_id = r.layer.id.clone();
     s.edit(label, |f| {
         t.edit_layer(f, |layer| {
@@ -1049,7 +1077,7 @@ fn set_flags(s: &mut Session, v: &Value, id: &'static str, label: &str, flag: Fl
                 let Some(c) = component_at_mut(layer, i) else { continue };
                 match flag {
                     Flag::Align(on) => {
-                        let want = if on { enabled } else { Alignment::Disabled };
+                        let want = if on { enabled(i) } else { Alignment::Disabled };
                         if c.info.alignment != want {
                             c.info.alignment = want;
                         }
@@ -1128,9 +1156,11 @@ fn set_components(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let r = t.resolve(&font)?;
     let layer_id = r.layer.id.clone();
+    let data = s.glyph_data()?;
     let (result, done) = s.edit("Edit Components List", |f| {
         let mut done = Renumbered::default();
-        let result = t.edit_layer(f, |layer| match_components(layer, &wanted, &t.glyph, &mut done).map_err(|m| p.bad(m)))?;
+        let (result, added) = t.edit_layer(f, |layer| match_components(layer, &wanted, &t.glyph, &mut done).map_err(|m| p.bad(m)))?;
+        set_side_by_side(f, &data, &t.glyph, &layer_id, added)?;
         Ok((result, done))
     })?;
     s.hints_renumbered(done);
@@ -1142,8 +1172,8 @@ fn set_components(s: &mut Session, v: &Value) -> Result<Value> {
 /// shapes to their new places ([`renumber_hints`]: paths keep their indices, so PostScript hints
 /// and TrueType instructions stay as they are); a hint on a removed component goes with it, and the
 /// layer of glyph `glyph` is added to `done`. A locked component that would go refuses the change.
-/// The component names after.
-fn match_components(layer: &mut Layer, wanted: &[String], glyph: &str, done: &mut Renumbered) -> std::result::Result<Vec<String>, String> {
+/// The component names after, and the shape index where the added ones begin.
+fn match_components(layer: &mut Layer, wanted: &[String], glyph: &str, done: &mut Renumbered) -> std::result::Result<(Vec<String>, usize), String> {
     let mut want: HashMap<&str, usize> = HashMap::new();
     for n in wanted {
         *want.entry(n.as_str()).or_default() += 1;
@@ -1198,6 +1228,7 @@ fn match_components(layer: &mut Layer, wanted: &[String], glyph: &str, done: &mu
         renumber_hints(&before, layer, LayerSide::Foreground, glyph, &to, &mut done.report);
         done.insert(glyph, &layer.id, LayerSide::Foreground);
     }
+    let added = layer.shapes.len();
     let mut seen: HashMap<&str, usize> = HashMap::new();
     for n in wanted {
         let k = seen.entry(n.as_str()).or_default();
@@ -1206,14 +1237,11 @@ fn match_components(layer: &mut Layer, wanted: &[String], glyph: &str, done: &mu
             layer.shapes.push(Shape::Component(Component::new(n.as_str(), 0.0, 0.0)));
         }
     }
-    Ok(layer
-        .shapes
-        .iter()
-        .filter_map(|s| match s {
-            Shape::Component(c) => Some(c.glyph.clone()),
-            _ => None,
-        })
-        .collect())
+    let names = layer.shapes.iter().filter_map(|s| match s {
+        Shape::Component(c) => Some(c.glyph.clone()),
+        _ => None,
+    });
+    Ok((names.collect(), added))
 }
 
 #[cfg(test)]

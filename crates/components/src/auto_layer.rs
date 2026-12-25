@@ -14,7 +14,8 @@
 //! - [`rebuild_auto_layers`] runs after every font-changing command, before re-alignment. An
 //!   automatic layer whose components all exist holds exactly one component per recipe part, in
 //!   order; until every part exists it holds nothing (pending), and it fills in once the missing
-//!   glyph is added. Positions and width come from automatic alignment, which runs next.
+//!   glyph is added. Positions and width come from automatic alignment, which runs next; the
+//!   alignment of the components is forced, so it places those of every category.
 //! - A layer is only rewritten when its shapes differ from what the recipe gives, so a layer
 //!   that is already built keeps its components (and the positions alignment gave them).
 //! - Locked glyphs, recipes that cannot be read and recipes whose parts lead back to the glyph
@@ -25,7 +26,7 @@ use std::collections::HashSet;
 
 use glyphcraft_model::fc_keys::AUTO_LAYER_RECIPE;
 use glyphcraft_model::plist::{Str, Value};
-use glyphcraft_model::{Component, Font, Glyph, Layer, Shape};
+use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, Shape};
 
 use crate::recipe::parse_recipe;
 use crate::{ComponentsError, MAX_COMPONENT_DEPTH, MAX_RECIPE_BYTES};
@@ -165,6 +166,14 @@ fn holds(layer: &Layer, parts: &[String]) -> bool {
     layer.shapes.len() == parts.len() && layer.shapes.iter().zip(parts).all(|(s, p)| matches!(s, Shape::Component(c) if c.glyph == *p))
 }
 
+/// The component an automatic layer gets for `part`. Its alignment is forced: the recipe is all that says where it stands,
+/// so a period of it stands in the row too, which the usual rules leave where it is.
+fn recipe_part(part: &str) -> Component {
+    let mut c = Component::new(part, 0.0, 0.0);
+    c.info.alignment = Alignment::Forced;
+    c
+}
+
 /// `glyph`'s automatic layers rebuilt in `font` where they differ from their recipes; whether
 /// anything changed.
 pub fn rebuild_glyph(font: &mut Font, glyph: &str) -> bool {
@@ -186,7 +195,7 @@ pub fn rebuild_glyph(font: &mut Font, glyph: &str) -> bool {
     let Ok(mut g) = font.glyph_mut(glyph) else { return false };
     for (i, parts) in plans {
         if let Some(layer) = g.layers.get_mut(i) {
-            layer.shapes = parts.iter().map(|p| Shape::Component(Component::new(p.as_str(), 0.0, 0.0))).collect();
+            layer.shapes = parts.iter().map(|p| Shape::Component(recipe_part(p))).collect();
         }
     }
     true

@@ -86,7 +86,9 @@ blocks A and B), with their suffixed variants.
   the Text tool uses.
 - Each row of the picker shows its glyph at the weight one holds. A glyph without a drawing shows the sign of its
   character pale. `editView.chooseGlyph` takes a `title`: the words of the button that opened the picker.
-- The component is appended to the layer's shapes; order matters for alignment (section 5).
+- The component is appended to the layer's shapes; order matters for alignment (section 5). One that
+  alignment leaves in its place (AA-9), such as a second period, begins where the layer ends, and the
+  layer grows by its width.
 
 ### 2.4 Component from Selection (`glyph.componentFromSelection`, `dialog.componentFromSelection`)
 
@@ -249,7 +251,16 @@ is listed under Open questions and cross-referenced as (Q-n).
   and the window says so; one that stands where alignment has it stays aligned.
 - **AA-8** Exception to AA-7: if the composite has exactly one component and that component's glyph
   has category Number, the component can be moved vertically; its horizontal placement stays
-  automatic. (`components.singleNumberComponentShiftsVertically`)
+  automatic. (`components.singleNumberComponentShiftsVertically`) In the reference app's files a letter
+  alone, and a forced component of any category, keep their height the same way. In an italic the
+  component stands on the slant: x is its height times the tangent of the italic angle, rounded to the
+  grid, and the width does not include it.
+- **AA-9** Alignment 0 covers letters and numbers (measured on public sources, not stated by the
+  handbook; `components.autoAlignMixed`). A component of any other category that hangs on no anchor
+  counts as placed by hand: colon, quotedblleft, hyphen.case. Only alignment 1 or 3 places it. The
+  category set in the font counts before the glyph data. A number alone on its layer counts as placed by
+  hand too when its glyph has a metrics key other than an offset or is named as a tabular or full-width
+  figure (`.tf`, `.tosf`, `.tnum`, `.full`).
 
 ### 5.2 Metrics of an auto-aligned composite (AM)
 
@@ -268,7 +279,7 @@ is listed under Open questions and cross-referenced as (Q-n).
   - The aligned bases stand side by side from the left edge, and the end of that row is the width. A
     component placed by hand adds nothing to it, and a base placed by hand ends the row: a later base
     stays where it is.
-  - Beside a component placed by hand, a base with alignment 0 is not in the row. Only one with 1
+  - Beside a component placed by hand, or one that counts as such (AA-9), a base with alignment 0 is not in the row. Only one with 1
     (forced) or 3 (horizontal) is.
   - When the first component is not in the row, the width is the designer's: no edit of a base changes
     it, it can be typed, and metrics keys apply. A key such as `=+20` is then a number and no offset

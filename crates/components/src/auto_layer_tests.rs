@@ -117,6 +117,16 @@ fn an_automatic_layer_is_pending_until_its_missing_part_is_added() {
     assert!(components(&waiting, "aacute").is_empty(), "removing a part makes the layer pending again");
 }
 
+/// The recipe places every part, also punctuation, which the usual rules leave where it is.
+#[test]
+fn an_automatic_layer_of_punctuation_stands_in_a_row() {
+    let mut base = accent_font();
+    base.glyphs.push(glyph("period", 220.0, &[]));
+    let built = follow_changes(&base, edit(&base, "aacute", |l| set_layer_recipe(l, Some("a+period+period"))), &built_in()).unwrap();
+    let row = [("a".to_string(), 0.0, 0.0), ("period".to_string(), 500.0, 0.0), ("period".to_string(), 720.0, 0.0)];
+    assert_eq!((components(&built, "aacute"), built.glyph("aacute").unwrap().layers[0].width), (row.to_vec(), 940.0));
+}
+
 #[test]
 fn no_anchors_stops_anchor_inheritance() {
     let mut start = accent_font();
