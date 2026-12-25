@@ -2,7 +2,7 @@
 //!
 //! | Dialog | Command | Does |
 //! |---|---|---|
-//! | `dialog.addGlyphs` (Glyph › Add Glyphs…) | `glyph.addGlyphs` | a box of names, characters, uniXXXX names and ranges; Generate runs the command with `onExisting: "ask"` |
+//! | `dialog.addGlyphs` (Glyph › Add Glyphs…) | `glyph.addGlyphs` | a box of names, characters, uniXXXX names and ranges; Generate runs the command with `onExisting: "ask"`, unless it was opened with another |
 //! | `dialog.addGlyphsExisting` | `glyph.addGlyphs` | asked when that run found names the font has: Keep Existing, Replace or Cancel, previewed live |
 //! | `dialog.removeGlyph` (Glyph › Remove Glyph) | `glyph.removeGlyph` | the confirmation; asks about components, metrics keys and feature rules that use a removed glyph |
 //! | `dialog.findAndReplaceGlyphNames` (Edit › Find › Find and Replace…) | `edit.findAndReplace` | renames the selected glyphs on Replace, all or none |

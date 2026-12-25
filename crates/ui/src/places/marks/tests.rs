@@ -324,12 +324,13 @@ fn named(t: &TestApp, code: u32) -> String {
 #[test]
 fn a_new_mark_is_chosen_and_in_view_and_pressed_twice_it_opens_in_edit() {
     let mut t = started();
-    // More marks than the list shows at once.
-    let many: Vec<String> = (0x1DC4..=0x1DF5).map(|code| format!("uni{code:04X}")).collect();
+    // More marks than the list shows at once. They stand by script and name: zigzagbelowcomb goes behind all of them, then
+    // Gcomb before them.
+    let ends = [0x1DCF, 0x1DDB];
+    let many: Vec<String> = (0x1DC4..=0x1DF5).filter(|code| !ends.contains(code)).map(|code| format!("uni{code:04X}")).collect();
     run(&mut t, "glyph.addGlyphs", json!({"text": many.join(" ")}));
     t.frames(3);
-    // One goes before all of them, one behind them.
-    let ends = [0x302, 0x20F0].map(|code| {
+    let ends = ends.map(|code| {
         add(&mut t, &format!("uni{code:04X}"), OK);
         let name = named(&t, code);
         assert_eq!(chosen(&mut t, &name), (true, true), "{name}");
