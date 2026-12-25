@@ -180,6 +180,7 @@ The head of `edit/panels/mod.rs` says how to fill one.
 | `replaces` | the panels of that window whose place it takes: a command that opens one of them opens this one |
 | `reads` | the panels of that window it shows in a body of its own: it draws their view models, and their commands open and close it |
 | `menu` | the rows behind the three dots at the end of the row of the tabs, over Collapse to Icons and Close Panel, and what a press on one does |
+| `dot` | why its icon in a column of icons has a dot, in a few words for the tooltip and the control channel; asked in every pass, so it must be cheap |
 
 Nothing a panel of that window could do is lost. One whose replacement lacks a part of it is also the content of an entry
 of its own in Window › More, or of one that the menu of the replacement opens; the entry goes once the new panel does all
