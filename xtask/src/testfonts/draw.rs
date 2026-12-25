@@ -98,7 +98,7 @@ pub fn hint(text: &str) -> Hint {
 }
 
 pub fn instance(name: &str, location: &[f64]) -> Instance {
-    Instance { name: name.into(), location: location.to_vec(), ..Default::default() }
+    Instance { name: name.into(), location: PerAxis::as_read(location.to_vec()), ..Default::default() }
 }
 
 // ---------------------------------------------------------------------------------------------

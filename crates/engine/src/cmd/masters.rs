@@ -14,7 +14,6 @@ use glyphcraft_fontinfo::{MAX_MASTERS, MAX_METRIC_DEFS, MAX_STEM_DEFS, target, v
 use glyphcraft_interp::places::Places;
 use glyphcraft_interp::reach;
 use glyphcraft_interp::sources::set_inactive;
-use glyphcraft_model::axes::design_value;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::plist::Value as Plist;
 use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, MAX_NAME_LEN, Master, MetricDef, MetricValue, metric};
@@ -184,7 +183,7 @@ fn stem_key(name: &str, i: usize) -> String {
 
 fn axes_json(font: &Font, m: &Master) -> Value {
     let mut out = Map::new();
-    for (i, a) in font.axes.iter().enumerate() {
+    for a in font.axes.iter() {
         out.insert(a.tag.clone(), json!(m.location.on(a.id).copied().unwrap_or(0.0)));
     }
     Value::Object(out)

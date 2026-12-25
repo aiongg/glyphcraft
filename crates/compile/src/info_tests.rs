@@ -45,7 +45,7 @@ fn the_metrics_of_a_master_are_those_of_its_build() {
     second.params.set("typoAscender", number(880.0));
     second.params.set(ITALIC_ANGLE, number(12.0));
     Arc::make_mut(&mut f.masters).push(second);
-    f.info.params.set("typoAscender", number(910.0));
+    Arc::make_mut(&mut f.info).params.set("typoAscender", number(910.0));
     f.add_glyph("a", vec![0x61], 500.0).unwrap();
     let ids: Vec<String> = f.masters.iter().map(|m| m.id.clone()).collect();
     for (id, ascender) in ids.iter().zip([910.0, 880.0]) {
