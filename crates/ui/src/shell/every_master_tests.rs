@@ -254,7 +254,7 @@ fn a_master_whose_nodes_no_longer_pair_up_is_named() {
         let rough = json!({"glyphs": ["n"], "layer": "m01", "segmentLength": 60, "horizontal": 5, "vertical": 5, "seed": 1});
         run(&mut t, CommandRef::with_params("filter.roughen", rough));
         let words = said(&mut t);
-        assert!(words.ends_with(&format!("{first} The nodes in Bold no longer pair up, so weights in between are distorted.")), "{words}");
+        assert!(words.ends_with(&format!("{first} The nodes in Bold no longer match, so weights in between are distorted.")), "{words}");
         crate::places::testing::press(&mut t, "Undo");
         assert!(changed(&before, &n(&t)).is_empty());
     }
@@ -641,9 +641,9 @@ fn a_cut_in_one_master_brings_nothing_to_the_others() {
 fn in_another_glyph_the_switch_fills_the_masters_that_match() {
     // The masters of H that are empty, from this one on; the switch; which masters of H change; and the message.
     let cases: [(usize, bool, &[&str], &str); 5] = [
-        (0, true, &["m01", "m02", "m03"], "Pasted in 3 masters. Black got the same as Regular."),
+        (0, true, &["m01", "m02", "m03"], "Pasted in 3 masters. Black got the same drawing as Regular."),
         (0, false, &["m01", "m02"], "Pasted in 2 of 3 masters. The copy has nothing for Black."),
-        (3, true, &["m01", "m02", "m03"], "Pasted in 3 masters. Black got the same as Regular."),
+        (3, true, &["m01", "m02", "m03"], "Pasted in 3 masters. Black got the same drawing as Regular."),
         (3, false, &["m01", "m02"], "Pasted in 2 of 3 masters. The copy has nothing for Black."),
         (1, true, &["m01"], "Pasted in 1 of 3 masters. Nothing is drawn in Bold yet."),
     ];
@@ -668,7 +668,7 @@ fn in_another_glyph_the_switch_fills_the_masters_that_match() {
 #[test]
 fn a_filled_master_keeps_its_anchor() {
     for (parts, words) in [
-        (json!({"shapes": [1], "anchors": ["top"]}), "Pasted in 3 masters. Black got the same as Regular."),
+        (json!({"shapes": [1], "anchors": ["top"]}), "Pasted in 3 masters. Black got the same drawing as Regular."),
         (json!({"anchors": ["top"]}), "Pasted in 2 masters"),
     ] {
         let mut t = opened();
@@ -723,7 +723,7 @@ fn a_paste_of_what_is_there_says_that_nothing_changed() {
 #[test]
 fn a_paste_goes_by_the_switch_as_it_is() {
     for (on, words) in
-        [(true, "Pasted in 3 masters. Black got the same as Regular."), (false, "Pasted in 2 of 3 masters. The copy has nothing for Black.")]
+        [(true, "Pasted in 3 masters. Black got the same drawing as Regular."), (false, "Pasted in 2 of 3 masters. The copy has nothing for Black.")]
     {
         let mut t = opened();
         clear(&mut t, "n", 2);
@@ -735,7 +735,7 @@ fn a_paste_goes_by_the_switch_as_it_is() {
     }
 }
 
-/// Which masters got the same as Regular is said whatever else there is to say.
+/// Which masters got the same drawing as Regular is said whatever else there is to say.
 #[test]
 fn the_message_names_the_filled_masters_beside_anything_else() {
     // Regular and Black change, Bold no longer matches them, and in Bold a component is locked.
@@ -756,7 +756,7 @@ fn the_message_names_the_filled_masters_beside_anything_else() {
             "edit.paste",
             "apart",
             json!({"glyph": "n", "layer": "m02", "name": "Bold", "why": "twisted"}),
-            "The nodes in Bold no longer pair up, so weights in between are distorted.",
+            "The nodes in Bold no longer match, so weights in between are distorted.",
         ),
         ("edit.paste", "replaced", json!({"glyph": "n", "layer": "m02", "name": "Bold"}), "The drawing in Bold was replaced."),
         ("transform.mirrorHorizontal", "matched", json!({"glyph": "n", "layer": "m03"}), "stays as it is."),
@@ -765,7 +765,7 @@ fn the_message_names_the_filled_masters_beside_anything_else() {
         reply[key] = json!([entry]);
         let asked = CommandRef::with_params(id, step.clone());
         let words = message((&start, &after), None, &Open::default(), &asked, &reply).unwrap().words;
-        assert!(words.contains(". Black got the same as Regular.") && words.ends_with(more), "{id}, {key}: {words}");
+        assert!(words.contains(". Black got the same drawing as Regular.") && words.ends_with(more), "{id}, {key}: {words}");
     }
 }
 
@@ -779,17 +779,17 @@ fn the_message_names_the_masters_that_were_put_back() {
         after.glyph_mut(glyph).unwrap().layers[0].shapes.remove(0);
     }
     for (glyphs, skipped, ends, button) in [
-        (json!(["n"]), json!([entry("n", "m02", "Bold", "unsure")]), "Unchanged in Bold, because the nodes might no longer pair up.", "Undo"),
+        (json!(["n"]), json!([entry("n", "m02", "Bold", "unsure")]), "Unchanged in Bold, because the nodes might no longer match.", "Undo"),
         (
             json!(["n"]),
             json!([entry("n", "m02", "Bold", "unsure"), entry("n", "m03", "Black", "unsure")]),
-            "Unchanged in Bold and Black, because the nodes might no longer pair up.",
+            "Unchanged in Bold and Black, because the nodes might no longer match.",
             "Undo",
         ),
         (
             json!(["n", "o"]),
             json!([entry("n", "m02", "Bold", "refused"), entry("n", "m03", "Black", "unsure"), entry("o", "m03", "Black", "unsure")]),
-            "Unchanged in Black, because the nodes might no longer pair up: n, o.",
+            "Unchanged in Black, because the nodes might no longer match: n, o.",
             "Show 2 Glyphs",
         ),
     ] {
@@ -968,7 +968,7 @@ fn a_whole_glyph_pastes_by_where_the_paste_is_made() {
     let from_glyphs = t.app.session.execute("edit.copy", &from_glyphs).unwrap()["json"].as_str().unwrap().to_string();
     let big = |t: &TestApp| Arc::clone(t.app.session.font().unwrap().glyph("H").unwrap());
     let cases: [(bool, bool, &[&str], &str); 3] = [
-        (true, false, &["m01", "m02", "m03"], "Pasted in 3 masters. Black got the same as Regular."),
+        (true, false, &["m01", "m02", "m03"], "Pasted in 3 masters. Black got the same drawing as Regular."),
         (false, false, &["m01", "m02"], "Pasted in 2 of 3 masters. The copy has nothing for Black."),
         (true, true, &["m01"], "Pasted in Regular only. Medium is unavailable."),
     ];
@@ -1041,7 +1041,8 @@ fn the_menus_offer_the_second_way_for_the_master_in_use() {
     t.frames(2);
     assert_eq!(in_edit(&mut t), Vec::<String>::new());
     let refused = t.app.run_now(Msg::Shell(CommandRef::with_params(ONLY, json!({"command": "edit.paste"}))), false);
-    assert!(refused.is_err() && t.app.clipboard.request.is_none(), "{refused:?}");
+    assert!(t.app.clipboard.request.is_none());
+    assert_eq!(refused.err().as_deref(), Some("Open a glyph in Edit to cut or paste in Regular only."));
     go(&mut t, json!({"place": "edit", "glyph": "n"}));
     t.app.clipboard.only = Some("m01".into());
     let glyphs = t.app.session.execute("edit.copy", &json!({"glyphs": ["n", "o"]})).unwrap()["json"].as_str().unwrap().to_string();
