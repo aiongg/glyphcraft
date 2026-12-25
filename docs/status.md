@@ -31,9 +31,11 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
     selected nodes, Delete does nothing until the canvas is used. On the canvas, a drag on an intermediate drawing moves the
     matching masters too while Edit All Masters is on.
 - **ENG.3 (one part in many glyphs): built in the engine.** `component.replaceInGlyphs` (`cmd/replace_part.rs`), `glyph.markPlaces`
-  and `glyph.addMark` (`cmd/mark_places.rs`, `cmd/mark_giving.rs`), and `distance` on `spacing.autoSpace`. The replacing and
-  the adding command judge a glyph by its result: `cmd/holds.rs` compares what stands on an anchor before and after, also in glyphs built
-  with the changed one. Nothing in the window calls them yet. Open: a mark ligature counts only where it is named itself; the
+  and `glyph.addMark` (`cmd/mark_places.rs`, `cmd/mark_decision.rs`, `cmd/mark_giving.rs`), and `distance` on `spacing.autoSpace`. The
+  replacing and the adding command judge a glyph by its result: `cmd/holds.rs` compares what stands on an anchor before and after, also in
+  glyphs built with the changed one, and Add Accent compares the whole font that would be stored with the one before. Nothing in the
+  window calls them yet. Open: a mark ligature counts only where it is named itself; as a step of a batch, Add Accent judges the
+  font at that step, while composites follow the steps before it only when the batch ends; the
   note beside Automatic alignment in Properties speaks of masters, not of intermediate or alternate layers.
 - **UI.22 (cheap edits in UFO and designspace fonts): built.** The warning about what the file cannot hold
   (`crates/engine/src/cmd/format_warnings.rs`) is worked out from the glyphs and the kerning a command changed. In Newsreader

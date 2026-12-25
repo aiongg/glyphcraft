@@ -4,7 +4,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Alignment, Anchor, Component, Font, Shape, Transform};
+use glyphcraft_engine::components::auto_layer::set_layer_recipe;
+use glyphcraft_engine::model::{Alignment, Anchor, Component, Font, Layer, Shape, Transform};
 use glyphcraft_testkit::{rect, snapshot, temp_dir};
 use serde_json::{Value, json};
 
@@ -256,7 +257,7 @@ fn an_accent_that_would_stand_beside_its_letters_is_not_given() {
     let places = run(&mut s, "glyph.markPlaces", json!({"mark": "acutecomb"}));
     let cacute = places["letters"].as_array().unwrap().iter().find(|l| l["glyph"] == "cacute").unwrap().clone();
     assert_eq!(cacute["group"], "notPossible", "{cacute}");
-    assert!(cacute["reason"].as_str().unwrap().contains("`eacute` uses it"), "{cacute}");
+    assert!(cacute["reason"].as_str().unwrap().contains("would change `eacute`"), "{cacute}");
     for params in [json!({"mark": "acutecomb"}), json!({"mark": "acutecomb", "glyphs": ["cacute"]})] {
         let out = run(&mut s, "glyph.addMark", params);
         assert_eq!((&out["added"], &out["changed"]), (&json!([]), &json!([])), "{out}");
@@ -621,4 +622,124 @@ fn a_form_that_does_not_hold_the_mark_over_it_is_not_given() {
     let out = run(&mut s, "glyph.addMark", json!({"mark": "dieresiscomb", "glyphs": ["udieresismacron"]}));
     assert!(out["skipped"][0]["reason"].as_str().unwrap().contains("`macroncomb` would stand on `top` of `u` instead"), "{out}");
     assert_eq!(s.font().unwrap(), &before);
+}
+
+/// The width `eacute` and its like are stored at, where alignment has 600.
+const STORED: f64 = 620.0;
+
+/// `eacute` and `cacute` hold their letter alone in the first master and have the accent in the second, `cacute` there at a
+/// width of its own. The accent has no anchor yet.
+#[test]
+fn a_width_stays_when_another_letter_of_the_command_brings_the_anchor() {
+    for glyphs in [["eacute", "cacute"], ["cacute", "eacute"]] {
+        let (mut s, ids) = accent_font([Holds::Letter(0.0); 2], Says::Anchors);
+        run(&mut s, "glyph.newGlyph", json!({"name": "cacute", "unicodes": [0x107]}));
+        for id in &ids {
+            run(&mut s, "path.addRectangle", json!({"glyph": "c", "layer": id, "x": 50, "y": 0, "width": 400, "height": 500}));
+        }
+        s.edit("fixture", |f| {
+            for layer in f.glyph_mut("acutecomb").unwrap().layers.iter_mut() {
+                layer.anchors.clear();
+            }
+            for (i, layer) in f.glyph_mut("c").unwrap().layers.iter_mut().enumerate() {
+                (layer.width, layer.anchors) = (WIDTHS[i], vec![Anchor::new("top", 250.0, 500.0)]);
+            }
+            for (i, layer) in f.glyph_mut("cacute").unwrap().layers.iter_mut().enumerate() {
+                let names = if i == 0 { &["c"][..] } else { &["c", "acutecomb"][..] };
+                layer.shapes = names.iter().map(|n| Shape::Component(Component::new(*n, 0.0, 0.0))).collect();
+                layer.width = if i == 0 { WIDTHS[0] } else { STORED };
+            }
+            Ok(())
+        })
+        .unwrap();
+        // As a file has it: the edit above aligned nothing that the stored width does not say.
+        let mut font = s.font().unwrap().clone();
+        font.glyph_mut("cacute").unwrap().layers[1].width = STORED;
+        let mut s = Session::new();
+        s.add_document(font, None).unwrap();
+        let out = run(&mut s, "glyph.addMark", json!({"mark": "acutecomb", "glyphs": glyphs}));
+        assert_eq!(s.font().unwrap().glyph("cacute").unwrap().layers[1].width, STORED, "{glyphs:?}: {out}");
+        assert!(out["changed"].as_array().unwrap().contains(&json!("eacute")), "{glyphs:?}: {out}");
+    }
+}
+
+/// The second master of `eacute` is an automatic layer, which its recipe builds anew after every change.
+#[test]
+fn an_automatic_layer_gets_no_accent_its_recipe_does_not_have() {
+    for (holds, recipe, given) in [
+        (Holds::Letter(0.0), "e", false),
+        (Holds::Form, "e+acutecomb.001", false),
+        (Holds::Form, "e+acutecomb", true),
+        (Holds::Nothing, "e+acutecomb", true),
+    ] {
+        let (s, ids) = accent_font([holds; 2], Says::Anchors);
+        let mut font = s.font().unwrap().clone();
+        set_layer_recipe(&mut font.glyph_mut("eacute").unwrap().layers[1], Some(recipe));
+        let mut s = Session::new();
+        s.add_document(font.clone(), None).unwrap();
+        let out = run(&mut s, "glyph.addMark", json!({"mark": "acutecomb", "glyphs": ["eacute"]}));
+        assert_eq!(names(&out["skipped"]).is_empty(), given, "{recipe}: {out}");
+        if given {
+            assert_eq!(held(&s, "eacute", &ids[1]), ["e", "acutecomb"], "{recipe}");
+        } else {
+            assert!(out["skipped"][0]["reason"].as_str().unwrap().contains("recipe"), "{out}");
+            assert_eq!(s.font().unwrap(), &font, "{recipe}");
+        }
+    }
+}
+
+/// `e.alt` is `e` alone, stored at another width than alignment has. `e` lacks the anchor the accent needs.
+#[test]
+fn a_letter_gets_no_anchor_that_would_change_another_glyph() {
+    for (width, given) in [(STORED, false), (WIDTHS[0], true)] {
+        let (mut s, _) = accent_font([Holds::Letter(0.0); 2], Says::Anchors);
+        run(&mut s, "glyph.newGlyph", json!({"name": "e.alt", "unicodes": []}));
+        let mut font = s.font().unwrap().clone();
+        for layer in font.glyph_mut("e").unwrap().layers.iter_mut() {
+            layer.anchors.clear();
+        }
+        for (i, layer) in font.glyph_mut("e.alt").unwrap().layers.iter_mut().enumerate() {
+            layer.shapes = vec![Shape::Component(Component::new("e", 0.0, 0.0))];
+            layer.width = if i == 0 { width } else { WIDTHS[1] };
+        }
+        let mut s = Session::new();
+        s.add_document(font.clone(), None).unwrap();
+        let out = run(&mut s, "glyph.addMark", json!({"mark": "acutecomb", "glyphs": ["eacute"]}));
+        assert_eq!(names(&out["skipped"]).is_empty(), given, "{width}: {out}");
+        assert_eq!(s.font().unwrap().glyph("e.alt"), font.glyph("e.alt"), "{width}: {out}");
+        if !given {
+            assert!(out["skipped"][0]["reason"].as_str().unwrap().contains("`e.alt`"), "{out}");
+            assert_eq!(s.font().unwrap(), &font);
+        }
+    }
+}
+
+/// `c_e_acutecomb` has two letters under the accent and an empty layer halfway between the masters, whose letters are as
+/// wide there as halfway between theirs.
+#[test]
+fn an_empty_layer_between_the_masters_gets_the_letters_side_by_side() {
+    let (mut s, ids) = accent_font([Holds::Nothing; 2], Says::Anchors);
+    run(&mut s, "glyph.newGlyph", json!({"name": "c_e_acutecomb", "unicodes": []}));
+    let mut font = s.font().unwrap().clone();
+    for (master, at) in std::sync::Arc::make_mut(&mut font.masters).iter_mut().zip([100.0, 900.0]) {
+        master.location = vec![at];
+    }
+    let of_e = font.glyph("e").unwrap().layers.clone();
+    for (layer, from) in font.glyph_mut("c").unwrap().layers.iter_mut().zip(of_e) {
+        (layer.width, layer.shapes, layer.anchors) = (from.width, from.shapes, from.anchors);
+    }
+    let mut between = Layer::new(ids[0].as_str(), 500.0);
+    between.id = "between".to_string();
+    between.info.attrs.coordinates = vec![Some(500.0)];
+    font.glyph_mut("c_e_acutecomb").unwrap().layers.push(between);
+    let mut s = Session::new();
+    s.add_document(font, None).unwrap();
+    let out = run(&mut s, "glyph.addMark", json!({"mark": "acutecomb", "glyphs": ["c_e_acutecomb"]}));
+    assert_eq!(out["changed"], json!(["c_e_acutecomb"]), "{out}");
+    for (id, width, x, y) in [(ids[0].as_str(), 600.0, 50.0, 10.0), ("between", 620.0, 60.0, 20.0), (ids[1].as_str(), 640.0, 70.0, 30.0)] {
+        let wanted = [("c", 0.0, 0.0), ("e", width, 0.0), ("acutecomb", width + x, y)].map(|(part, x, y)| (part.to_string(), x, y));
+        assert_eq!(parts(&s, "c_e_acutecomb", id), wanted, "{id}: {out}");
+        let glyph = s.font().unwrap().glyph("c_e_acutecomb").unwrap();
+        assert_eq!(glyph.layers.iter().find(|l| l.id == id).unwrap().width, 2.0 * width, "{id}");
+    }
 }

@@ -1,33 +1,35 @@
 //! How `glyph.addMark` puts a mark on one letter, and the rule its result is held to.
 //!
-//! [`Giving::fill`] puts the mark on a copy, and [`Giving::check`] decides: the font is aligned as after any command, and
-//! the letter in it is compared with the one that was there, on every layer. It is refused with the reason, and nothing
-//! changes, unless
+//! [`Giving::fill`] puts the mark on a copy of the letter. [`Giving::check`] judges the letter in the font as it will be
+//! stored, against the one that was there, on every layer; what happens to the other glyphs, and to a letter that is
+//! refused, is decided for the whole command ([`super::mark_decision`]). It is refused with the reason unless
+//! - its layers hold the parts they were given. An automatic layer is built anew from its recipe, which may have others;
 //! - every mark that was added, or exchanged for another form, stands on an anchor of what is before it, or as far from its
 //!   base as in a letter built anew of the same parts ([`compose::composite_glyph`]) where the other letters of the font say
 //!   so. A mark whose base has nothing drawn yet may wait instead, if the base gets the anchor with its first outline and
 //!   alignment then moves the mark; the answer names the letter and what it waits for;
 //! - the parts that stood on another form of the mark stand on the new one;
 //! - every other part and the width are where they were, on the layers that had the mark already too, whose parts may have
-//!   got anchors. A form a person placed is such a part: it is exchanged in its place;
-//! - no component of a glyph built with the letter loses the anchor it stands on ([`super::holds`]).
+//!   got anchors. A form a person placed is such a part: it is exchanged in its place.
 //!
 //! To get there, anchors are read with every part where it stands ([`align::holds_in_place`]), so that a letter off its
 //! aligned place has its mark along with it, and alignment is turned off for the parts of a layer where it would change what
 //! has to stay, as in a letter built anew. A mark that belongs under one that is there, on the same side, is refused: the
 //! other one would have to move.
 
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_components::align::{self, Hold, component_alignment, with_translation};
+use glyphcraft_components::auto_layer::layer_recipe;
 use glyphcraft_components::default_anchors::default_anchor_names;
-use glyphcraft_components::first_places::{placed, said_marks, side_of};
+use glyphcraft_components::first_places::{placed_among, said_marks, side_of};
 use glyphcraft_components::propagate::upright_anchors;
-use glyphcraft_components::{AnchorCache, ComponentIndex, compose, metrics};
+use glyphcraft_components::{AnchorCache, compose};
 use glyphcraft_geom::Point;
 use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, Shape};
 
-use super::holds::{Change, Lost, layer_name, lost_hold};
+use super::holds::{Change, Lost, layer_name};
 use super::mark_places::{Letter, Look, State};
 
 type Told<T> = std::result::Result<T, String>;
@@ -35,20 +37,18 @@ type Told<T> = std::result::Result<T, String>;
 /// Two places this close are the same.
 const SAME: f64 = 0.01;
 /// How far a part or the width may be from where alignment has it before that counts: files round.
-const ROUNDING: f64 = 1.0;
+pub(super) const ROUNDING: f64 = 1.0;
+/// Most components on a layer whose mark is exchanged: more are no letter with its marks.
+const MAX_EXCHANGED: usize = 256;
 
 pub(super) struct Giving<'l> {
     look: &'l Look<'l>,
     letter: &'l Letter,
-    /// The font without the change, not even the anchors on the parts.
-    before: &'l Font,
     /// Which parts of the letter are marks, and which of those stand where other letters say.
     marks: Vec<bool>,
     said: Vec<bool>,
     /// The letter built anew.
     built: Glyph,
-    /// The font with its parts ready and automatic alignment on, to ask where anchors put a mark.
-    aligning: Font,
     filled: Vec<Filled>,
 }
 
@@ -63,22 +63,51 @@ enum Off {
 /// A layer that got the mark.
 struct Filled {
     id: String,
+    master: String,
+    /// The glyphs of its shapes, in order.
+    parts: Vec<String>,
     /// The marks it got: their shape and their part of the letter.
     given: Vec<(usize, usize)>,
+    /// Nothing was on it.
+    was_empty: bool,
     /// Those of them that are new shapes, not other forms of a shape that was there.
     inserted: Vec<usize>,
     /// The parts that stood on another form of the mark, or on one of these, each with what held it.
     followers: Vec<Hold>,
 }
 
+/// Why `letter` cannot get the mark whatever anchors its parts have: a mark that is on it would come over the new one.
+pub(super) fn goes_under_another(look: &Look, letter: &Letter) -> Option<String> {
+    let (font, data) = (look.font, look.data);
+    let bare = |l: &Layer| l.is_source_layer() && look.state(letter, l) == State::Bare;
+    if !font.glyph(&letter.name).is_some_and(|g| g.layers.iter().any(bare)) {
+        return None;
+    }
+    letter.slots.iter().find_map(|&slot| {
+        let mark = letter.parts.get(slot)?;
+        let side = side_of(font, data, mark);
+        let over = letter.parts.iter().enumerate().skip(slot.saturating_add(1)).take_while(|(_, p)| compose::is_mark(font, data, p));
+        let mut others = over.filter(|(i, _)| !letter.slots.contains(i)).map(|(_, p)| p);
+        let on = others.find(|other| {
+            let its = side_of(font, data, other);
+            side.is_none() || its.is_none() || side == its
+        })?;
+        Some(format!("`{on}` is on it already and would have to move, since it goes over `{mark}`"))
+    })
+}
+
 impl<'l> Giving<'l> {
-    /// For `letter`, which is in `font` as its parts are ([`glyphcraft_components::first_places::ready_parts`]).
-    pub fn new(look: &'l Look<'l>, before: &'l Font, font: &Font, letter: &'l Letter) -> Told<Self> {
+    /// For `letter`; its parts have in `font` the anchors they are to get.
+    pub fn new(look: &'l Look<'l>, font: &Font, letter: &'l Letter) -> Told<Self> {
         let data = look.data;
         let marks = letter.parts.iter().enumerate().map(|(i, p)| i > 0 && compose::is_mark(font, data, p)).collect();
         let said = said_marks(font, data, &letter.name, &letter.parts);
         let built = compose::composite_glyph(font, data, &letter.name, &letter.parts).map_err(|e| e.to_string())?;
-        Ok(Giving { look, letter, before, marks, said, built, aligning: aligning(font), filled: Vec::new() })
+        Ok(Giving { look, letter, marks, said, built, filled: Vec::new() })
+    }
+
+    pub fn letter(&self) -> &'l Letter {
+        self.letter
     }
 
     fn part(&self, at: usize) -> &str {
@@ -94,8 +123,14 @@ impl<'l> Giving<'l> {
         (0..part).rev().find(|i| !self.is_mark(*i)).unwrap_or(0)
     }
 
-    /// Gives `layer` of `glyph` the mark where it lacks it, each at its place.
-    pub fn fill(&mut self, font: &Font, glyph: &Glyph, layer: &mut Layer) -> Told<()> {
+    /// The masters of the layers that got the mark and held nothing before: the letter has a width there that it had not.
+    pub fn had_nothing(&self) -> HashSet<String> {
+        self.filled.iter().filter(|f| f.was_empty).map(|f| f.master.clone()).collect()
+    }
+
+    /// Gives `layer` of `glyph` the mark where it lacks it, each at its place. `aligning` is `font` with automatic alignment
+    /// on ([`aligning`]), to ask where anchors put a part.
+    pub fn fill(&mut self, font: &Font, aligning: &Font, glyph: &Glyph, layer: &mut Layer) -> Told<()> {
         let Some(composite) = self.built.layer(&layer.master) else { return Ok(()) };
         let state = self.look.state(self.letter, layer);
         let was = layer.clone();
@@ -104,18 +139,19 @@ impl<'l> Giving<'l> {
             State::Has | State::Drawn => return Ok(()),
             State::Empty => {
                 layer.shapes.clone_from(&composite.shapes);
-                if layer.is_master_layer() {
-                    layer.width = composite.width;
+                layer.width = composite.width;
+                if !layer.is_master_layer() {
+                    self.stand_side_by_side(aligning, glyph, layer)?;
                 }
                 (0..layer.shapes.len()).filter(|i| self.is_mark(*i)).map(|i| (i, i)).collect()
             }
             State::Bare => {
-                self.insert(font, layer)?;
+                self.insert(layer);
                 let seats = seats(&self.letter.parts, &layer.shapes);
                 self.letter.slots.iter().filter_map(|&slot| Some((seats.get(slot).copied().flatten()?, slot))).collect()
             }
             State::Other => {
-                let given = self.exchange(glyph, layer);
+                let given = self.exchange(glyph, layer)?;
                 followers = self.followers(glyph, &was, layer);
                 given
             }
@@ -132,11 +168,34 @@ impl<'l> Giving<'l> {
             }
             on_anchors.push(shape);
         }
-        self.put_on_anchors(glyph, layer, &on_anchors)?;
+        put_on_anchors(aligning, glyph, layer, &on_anchors)?;
         let moves: Vec<usize> = on_anchors.iter().copied().chain(given.iter().map(|(shape, _)| *shape)).collect();
         settle(font, glyph, layer, &was, &moves);
         let inserted = if state == State::Bare { given.iter().map(|(shape, _)| *shape).collect() } else { Vec::new() };
-        self.filled.push(Filled { id: layer.id.clone(), given, inserted, followers });
+        let (parts, was_empty) = (part_names(layer), state == State::Empty);
+        self.filled.push(Filled { id: layer.id.clone(), master: layer.master.clone(), parts, was_empty, given, inserted, followers });
+        Ok(())
+    }
+
+    /// Puts the parts of `layer` that are no marks where alignment has them, one after the other, and gives it their width: a
+    /// layer between the masters is not as wide as one of them.
+    fn stand_side_by_side(&self, aligning: &Font, glyph: &Glyph, layer: &mut Layer) -> Told<()> {
+        let bases: Vec<usize> = (0..layer.shapes.len()).filter(|i| !self.is_mark(*i)).collect();
+        let mut alone = layer.clone();
+        alone.shapes = bases.iter().filter_map(|i| layer.shapes.get(*i).cloned()).collect();
+        for shape in &mut alone.shapes {
+            if let Shape::Component(c) = shape {
+                c.info.alignment = Alignment::Default;
+            }
+        }
+        let aligned = align::align_layer_cached(aligning, glyph, &alone, &mut AnchorCache::new()).map_err(|e| e.to_string())?;
+        let aligned = aligned.unwrap_or(alone);
+        layer.width = aligned.width;
+        for (at, from) in bases.into_iter().zip(&aligned.shapes) {
+            if let (Some(Shape::Component(to)), Shape::Component(from)) = (layer.shapes.get_mut(at), from) {
+                to.transform = from.transform;
+            }
+        }
         Ok(())
     }
 
@@ -144,7 +203,7 @@ impl<'l> Giving<'l> {
     fn followers(&self, glyph: &Glyph, was: &Layer, layer: &Layer) -> Vec<Hold> {
         let mut on: Vec<usize> = was.shapes.iter().zip(&layer.shapes).enumerate().filter(|(_, (a, b))| a != b).map(|(i, _)| i).collect();
         let mut out = Vec::new();
-        for hold in align::held_by(self.before, glyph, was).unwrap_or_default() {
+        for hold in align::held_by(self.look.font, glyph, was).unwrap_or_default() {
             let stands = hold.by.first().is_some_and(|step| on.contains(&step.shape));
             // Another form is given its place itself, or keeps the one it has.
             if stands && !on.contains(&hold.shape) {
@@ -155,69 +214,38 @@ impl<'l> Giving<'l> {
         out
     }
 
-    /// Puts those of `shapes` that find an anchor on it, each after what is before it, and leaves every other part of `layer`
-    /// where it stands.
-    fn put_on_anchors(&self, glyph: &Glyph, layer: &mut Layer, shapes: &[usize]) -> Told<()> {
-        let mut still = layer.clone();
-        for (i, shape) in still.shapes.iter_mut().enumerate() {
-            if let Shape::Component(c) = shape
-                && !shapes.contains(&i)
-                && c.glyph != align::PIXEL_GLYPH
-            {
-                c.info.alignment = Alignment::Disabled;
-            }
-        }
-        let aligned = align::align_layer_cached(&self.aligning, glyph, &still, &mut AnchorCache::new()).map_err(|e| e.to_string())?;
-        let aligned = aligned.unwrap_or(still);
-        for hold in align::held_by(&self.aligning, glyph, &aligned).map_err(|e| e.to_string())? {
-            if let (Some(Shape::Component(to)), Some(Shape::Component(from))) = (layer.shapes.get_mut(hold.shape), aligned.shapes.get(hold.shape)) {
-                to.transform = from.transform;
-            }
-        }
-        Ok(())
-    }
-
     /// Puts the mark among the components of a layer that holds the rest of the letter, after the part it follows.
-    fn insert(&self, font: &Font, layer: &mut Layer) -> Told<()> {
-        let parts = &self.letter.parts;
+    fn insert(&self, layer: &mut Layer) {
         for &slot in &self.letter.slots {
-            let mark = self.part(slot);
-            let side = side_of(font, self.look.data, mark);
-            let over = (slot.saturating_add(1)..parts.len()).take_while(|i| self.is_mark(*i)).filter(|i| !self.letter.slots.contains(i));
-            for other in over.map(|i| self.part(i)) {
-                let its = side_of(font, self.look.data, other);
-                if side.is_none() || its.is_none() || side == its {
-                    return Err(format!("`{other}` is on it already and would have to move, since it goes over `{mark}`"));
-                }
-            }
-            let before = seats(parts.get(..slot).unwrap_or_default(), &layer.shapes).last().copied().flatten();
+            let before = seats(self.letter.parts.get(..slot).unwrap_or_default(), &layer.shapes).last().copied().flatten();
             let at = before.map_or(layer.shapes.len(), |i| i.saturating_add(1)).min(layer.shapes.len());
-            layer.shapes.insert(at, Shape::Component(Component::new(mark, 0.0, 0.0)));
+            layer.shapes.insert(at, Shape::Component(Component::new(self.part(slot), 0.0, 0.0)));
         }
-        Ok(())
     }
 
     /// Points the other forms of the mark on `layer`, one of `glyph`, at the form of this letter. Gives those that nobody
     /// placed by hand.
-    fn exchange(&self, glyph: &Glyph, layer: &mut Layer) -> Vec<(usize, usize)> {
+    fn exchange(&self, glyph: &Glyph, layer: &mut Layer) -> Told<Vec<(usize, usize)>> {
         let mut slots = self.letter.slots.iter().copied();
-        let Some(mut slot) = slots.next() else { return Vec::new() };
-        let form = self.part(slot).to_string();
-        let mut cache = AnchorCache::new();
-        let free: Vec<bool> = (0..layer.shapes.len()).map(|i| !placed(self.before, glyph, layer, i, &mut cache)).collect();
-        let mut given = Vec::new();
-        for (i, (shape, free)) in layer.shapes.iter_mut().zip(free).enumerate() {
-            if let Shape::Component(c) = shape
-                && self.look.is_form(&c.glyph)
-            {
-                c.glyph.clone_from(&form);
-                if free {
-                    given.push((i, slot));
-                }
-                slot = slots.next().unwrap_or(slot);
-            }
+        let Some(mut slot) = slots.next() else { return Ok(Vec::new()) };
+        if layer.shapes.len() > MAX_EXCHANGED {
+            return Err(format!("it has more than {MAX_EXCHANGED} parts"));
         }
-        given
+        let form = self.part(slot).to_string();
+        let is_form = |shape: &Shape| matches!(shape, Shape::Component(c) if self.look.is_form(&c.glyph));
+        let forms: Vec<usize> = layer.shapes.iter().enumerate().filter(|(_, shape)| is_form(shape)).map(|(i, _)| i).collect();
+        let by_hand = placed_among(self.look.font, glyph, layer, &forms, &mut AnchorCache::new());
+        let mut given = Vec::new();
+        for i in forms {
+            if let Some(Shape::Component(c)) = layer.shapes.get_mut(i) {
+                c.glyph.clone_from(&form);
+            }
+            if !by_hand.contains(&i) {
+                given.push((i, slot));
+            }
+            slot = slots.next().unwrap_or(slot);
+        }
+        Ok(given)
     }
 
     /// Whether the other letters say where the mark `part` goes on `layer`: they say it for the masters, not for a place
@@ -240,24 +268,12 @@ impl<'l> Giving<'l> {
         (same(linear, turned) && same(its, given)).then(|| Point::new(here.x + mark.x - from.x, here.y + mark.y - from.y))
     }
 
-    /// Turns alignment off on the layers of the letter in `font` that were not given the mark, where `result`, `font`
-    /// aligned, has a part or the width otherwise than before. Whether there is one.
-    fn keep_the_rest(&self, font: &mut Font, result: &Font) -> Told<bool> {
-        let name = &self.letter.name;
-        let (Some(old), Some(new)) = (self.before.glyph(name), result.glyph(name)) else { return Ok(false) };
-        let changed = |was: &&Layer| {
-            let now = new.layers.iter().find(|l| l.id == was.id);
-            now.is_some_and(|now| self.filled(&was.id).is_none() && self.first_change(was, now).is_some())
-        };
-        let ids: Vec<&str> = old.layers.iter().filter(changed).map(|l| l.id.as_str()).collect();
-        if ids.is_empty() {
-            return Ok(false);
-        }
-        let mut glyph = font.glyph_mut(name).map_err(|e| e.to_string())?;
-        for layer in glyph.layers.iter_mut().filter(|l| ids.contains(&l.id.as_str())) {
+    /// Turns alignment off on those of the layers `ids` of `glyph`, the letter, that were not given the mark: the anchors its
+    /// parts got would move something there.
+    pub fn keep_the_rest(&self, glyph: &mut Glyph, ids: &HashSet<String>) {
+        for layer in glyph.layers.iter_mut().filter(|l| ids.contains(&l.id) && self.filled(&l.id).is_none()) {
             turn_off(layer);
         }
-        Ok(true)
     }
 
     fn filled(&self, id: &str) -> Option<&Filled> {
@@ -283,62 +299,56 @@ impl<'l> Giving<'l> {
         ((now.width - was.width).abs() > ROUNDING).then(|| "the width".to_string())
     }
 
-    /// Refuses the letter, now in `font` with the mark, where it is not as the module doc says once it is aligned. Else says
-    /// what drawing it waits for, if it does.
-    pub fn check(&self, font: &mut Font) -> Told<Option<String>> {
-        let (name, before) = (&self.letter.name, self.before);
-        let mut result = metrics::realign(before, font.clone()).map_err(|e| e.to_string())?;
-        if self.keep_the_rest(font, &result)? {
-            result = metrics::realign(before, font.clone()).map_err(|e| e.to_string())?;
-        }
-        let form = self.letter.slots.first().map_or("", |slot| self.part(*slot));
-        let change = Change::Mark { letter: name, form };
-        let aligning = aligning(&result);
+    /// Refuses the letter where it is not as the module doc says in `result`, the font with the marks as it will be stored.
+    /// Else says what drawing it waits for, if it does. `aligning` is `result` with automatic alignment on, and `forms` the
+    /// letters that got the mark with the form each has.
+    pub fn check(&self, result: &Font, aligning: &Font, forms: &HashMap<String, String>) -> Told<Option<String>> {
+        let name = &self.letter.name;
+        let change = Change::Marks(forms);
         let Some(glyph) = result.glyph(name) else { return Err(format!("there is no glyph `{name}`")) };
-        let old = |id: &str| before.glyph(name).and_then(|g| g.layers.iter().find(|l| l.id == id));
+        let old = |id: &str| self.look.font.glyph(name).and_then(|g| g.layers.iter().find(|l| l.id == id));
         let mut waits: Vec<(&str, String)> = Vec::new();
         for layer in &glyph.layers {
+            let wanted = self.filled(&layer.id).map(|f| f.parts.clone()).or_else(|| old(&layer.id).map(part_names));
+            if wanted.is_some_and(|wanted| !wanted.is_empty() && wanted != part_names(layer)) {
+                let at = layer_name(result, layer);
+                return Err(match layer_recipe(layer) {
+                    Some(_) => format!("it has an automatic layer whose recipe has other parts ({at})"),
+                    None => format!("its parts would change ({at})"),
+                });
+            }
             if let Some(filled) = self.filled(&layer.id) {
-                let mut on = align::holds_in_place(&aligning, glyph, layer).map_err(|e| e.to_string())?;
+                let mut on = align::holds_in_place(aligning, glyph, layer).map_err(|e| e.to_string())?;
                 on.retain(|h| placing(layer, h.shape).is_some_and(|(at, _)| !apart(at, h.at, SAME)));
                 for &(shape, part) in &filled.given {
                     if on.iter().any(|h| h.shape == shape) {
                         continue;
                     }
-                    match self.off_anchors(&result, layer, shape, part) {
+                    match self.off_anchors(result, layer, shape, part) {
                         Some(Off::AsOthers) => {}
                         Some(Off::Waits) => {
-                            let wait = (self.part(self.base_of(part)), layer_name(&result, layer));
+                            let wait = (self.part(self.base_of(part)), layer_name(result, layer));
                             if !waits.contains(&wait) {
                                 waits.push(wait);
                             }
                         }
-                        None => return Err(self.why(&result, layer, part)),
+                        None => return Err(self.why(result, layer, part)),
                     }
                 }
                 if let Some(was) = old(&layer.id)
-                    && let Some(lost) = filled.followers.iter().find_map(|h| Lost::of(&change, name, h, &on, &result, was, layer))
+                    && let Some(lost) = filled.followers.iter().find_map(|h| Lost::of(&change, name, h, &on, result, was, layer))
                 {
                     return Err(format!("`{}` {}", lost.part, lost.told()));
                 }
             }
             if let Some(what) = old(&layer.id).and_then(|was| self.first_change(was, layer)) {
-                return Err(format!("{what} would change ({})", layer_name(&result, layer)));
+                return Err(format!("{what} would change ({})", layer_name(result, layer)));
             }
         }
         let waits = waits.first().map(|(base, _)| {
             let layers: Vec<&str> = waits.iter().filter(|(b, _)| b == base).map(|(_, layer)| layer.as_str()).collect();
             format!("it waits for the drawing of `{base}` ({})", layers.join(", "))
         });
-        // Most letters are part of nothing, and an index of the font costs more than this look.
-        if before.glyph(name).is_none() || user_of(&result, name, name).is_none() {
-            return Ok(waits);
-        }
-        for user in ComponentIndex::new(&result).users(name) {
-            if let Some(lost) = lost_hold(&change, before, &result, &user)? {
-                return Err(format!("`{}` in `{user}`, which is built with it, {}", lost.part, lost.told()));
-            }
-        }
         Ok(waits)
     }
 
@@ -393,26 +403,39 @@ impl<'l> Giving<'l> {
         if locked(mark) {
             return format!("`{mark}` has no anchor of its own and is locked: give it its anchor first");
         }
-        match user_of(font, mark, &self.letter.name) {
-            Some(user) => format!("`{mark}` has no anchor of its own, and `{user}` uses it: give it its anchor first"),
-            None => format!("`{mark}` has no anchor of its own: give it its anchor first"),
-        }
+        format!("`{mark}` has no anchor of its own: give it its anchor first")
     }
 }
 
+/// Puts those of `shapes` that find an anchor on it, each after what is before it, and leaves every other part of `layer`
+/// where it stands. `aligning` is the font with automatic alignment on.
+fn put_on_anchors(aligning: &Font, glyph: &Glyph, layer: &mut Layer, shapes: &[usize]) -> Told<()> {
+    let mut still = layer.clone();
+    for (i, shape) in still.shapes.iter_mut().enumerate() {
+        if let Shape::Component(c) = shape
+            && !shapes.contains(&i)
+            && c.glyph != align::PIXEL_GLYPH
+        {
+            c.info.alignment = Alignment::Disabled;
+        }
+    }
+    let aligned = align::align_layer_cached(aligning, glyph, &still, &mut AnchorCache::new()).map_err(|e| e.to_string())?;
+    let aligned = aligned.unwrap_or(still);
+    for hold in align::held_by(aligning, glyph, &aligned).map_err(|e| e.to_string())? {
+        if let (Some(Shape::Component(to)), Some(Shape::Component(from))) = (layer.shapes.get_mut(hold.shape), aligned.shapes.get(hold.shape)) {
+            to.transform = from.transform;
+        }
+    }
+    Ok(())
+}
+
 /// `font` with automatic alignment on.
-fn aligning(font: &Font) -> Font {
+pub(super) fn aligning(font: &Font) -> Font {
     let mut out = font.clone();
     if out.info.settings.disables_automatic_alignment == Some(true) {
         Arc::make_mut(&mut out.info).settings.disables_automatic_alignment = None;
     }
     out
-}
-
-/// The first glyph but `not` that has `part` as a component.
-fn user_of<'f>(font: &'f Font, part: &str, not: &str) -> Option<&'f str> {
-    let has = |glyph: &Glyph| glyph.layers.iter().flat_map(|l| &l.shapes).any(|s| matches!(s, Shape::Component(c) if c.glyph == part));
-    font.glyphs.iter().find(|g| g.name != not && has(g)).map(|g| g.name.as_str())
 }
 
 /// Turns alignment off for the parts of `layer`.
@@ -441,8 +464,14 @@ fn seats(parts: &[String], shapes: &[Shape]) -> Vec<Option<usize>> {
     parts.iter().map(&mut seat).collect()
 }
 
+/// The glyphs of the shapes of `layer`, in order; nothing for a shape that is no component.
+fn part_names(layer: &Layer) -> Vec<String> {
+    let name = |shape: &Shape| if let Shape::Component(c) = shape { c.glyph.clone() } else { String::new() };
+    layer.shapes.iter().map(name).collect()
+}
+
 /// Where the component `shape` of `layer` is, and how it is turned and scaled.
-fn placing(layer: &Layer, shape: usize) -> Option<(Point, [f64; 4])> {
+pub(super) fn placing(layer: &Layer, shape: usize) -> Option<(Point, [f64; 4])> {
     let Some(Shape::Component(c)) = layer.shapes.get(shape) else { return None };
     let [a, b, c, d, x, y] = c.affine().as_coeffs();
     Some((Point::new(x, y), [a, b, c, d]))
@@ -463,11 +492,11 @@ fn settle(font: &Font, glyph: &Glyph, layer: &mut Layer, was: &Layer, moves: &[u
 }
 
 /// The glyph of the component `shape`, for messages.
-fn glyph_of(layer: &Layer, shape: usize) -> &str {
+pub(super) fn glyph_of(layer: &Layer, shape: usize) -> &str {
     if let Some(Shape::Component(c)) = layer.shapes.get(shape) { &c.glyph } else { "a component" }
 }
 
 /// Whether two places are more than `by` from each other, across or up.
-fn apart(a: Point, b: Point, by: f64) -> bool {
+pub(super) fn apart(a: Point, b: Point, by: f64) -> bool {
     (a.x - b.x).abs() > by || (a.y - b.y).abs() > by
 }
