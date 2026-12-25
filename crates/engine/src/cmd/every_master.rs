@@ -43,7 +43,8 @@
 //!   after a paste, as when all of the one in hand was cut, is not listed.
 //! - A layer for which a paste has nothing is listed with `why: "nothing"`.
 //! - A layer that would come out of a step with as many nodes as the one in hand, but of which it isn't sure that they pair up
-//!   ([`order::is_sure`]), is put back as it was and listed with `why: "unsure"`.
+//!   ([`order::is_sure`]), is put back as it was before that step and listed with `why: "unsure"`. What other steps of the batch did to
+//!   it stays, and it may still have as many nodes as the one in hand.
 //! - `apart` lists the layers that were built the same before the batch and do not match after it: those that are built
 //!   differently now, and those that have as many nodes of the same kinds but not the same ones ([`marks`]), which would twist the
 //!   weights between. `replaced` lists those that were built differently and whose drawing was made anew.

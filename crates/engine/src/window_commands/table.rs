@@ -429,6 +429,13 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "{open?: bool, line?: string, input?: string, clear?: bool, copy?: bool} show or hide the Command Console (with no parameters: show it). line: run it as Return in the console does: a command id then JSON parameters (`glyph.newGlyph {\"name\": \"a.alt\"}`), or a run-style line (`run --cmd ID --params JSON`, the pair repeated for several engine commands, which run as one step: if one fails, none takes effect); at most 1 MiB. The line joins the history, and each command it runs, with its result or error, joins the log. input: put this text in the input line. clear: empty the log pane (the session's command log keeps its entries). copy: put the log pane's text on the clipboard",
     ),
     window(
+        "glyph.inThisMasterOnly",
+        "In This Master Only",
+        &[],
+        None,
+        "{command: id (a command that changes how a glyph is built, such as glyph.decomposeGlyph), params?: object (what its row gives it)} run it as its menu row does, on the master in use alone; without this it goes to every master of the glyph that matches",
+    ),
+    window(
         "app.commandPalette",
         "Commands…",
         &["Help"],

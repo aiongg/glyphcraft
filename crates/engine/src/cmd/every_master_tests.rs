@@ -687,7 +687,32 @@ fn a_master_whose_nodes_may_not_pair_up_stays_as_it_was() {
         assert_eq!(reply["matched"], json!([]), "{what}: {reply}");
         assert!(n(&s).layers[1] == before.layers[1], "{what}");
         assert!(!json!(n(&s).layers).to_string().contains(super::marks::KEY), "{what}");
+        let after = n(&s);
+        s.execute("edit.undo", &json!({})).unwrap();
+        assert!(n(&s) == before, "{what}");
+        s.execute("edit.redo", &json!({})).unwrap();
+        assert!(n(&s) == after, "{what}");
     }
+}
+
+/// What an earlier step of the batch did to a master that is put back stays.
+#[test]
+fn only_what_the_step_did_is_put_back() {
+    let bars = |bars: &[[f64; 4]]| -> Vec<Shape> {
+        let bar = |&[x, y, w, h]: &[f64; 4]| [(x, y), (x + w, y), (x + w, y + h), (x, y + h)].map(|(x, y)| Node::new(x, y, NodeKind::Line));
+        bars.iter().map(|at| Shape::Path(Path::new(true, bar(at).to_vec()))).collect()
+    };
+    let mut s = font(2);
+    let regular = bars(&[[60.0, 620.0, 480.0, 80.0], [60.0, 0.0, 480.0, 80.0], [460.0, 0.0, 80.0, 700.0], [60.0, 0.0, 80.0, 700.0]]);
+    let bold = bars(&[[130.0, 530.0, 1060.0, 170.0], [130.0, 0.0, 1060.0, 170.0], [910.0, 0.0, 370.0, 700.0], [30.0, 0.0, 370.0, 700.0]]);
+    each(&mut s, |nth, layer| layer.shapes = [&regular, &bold][nth].clone());
+    let own = json!({"glyph": "n", "layer": "m01"});
+    let steps = json!([{"command": "path.reverseContours", "params": own}, {"command": "path.removeOverlap", "params": own}]);
+    let reply = s.execute("command.batch", &json!({"steps": steps, "everyMaster": true})).unwrap();
+    let now = n(&s);
+    assert_eq!((&reply["skipped"][0]["layer"], &reply["skipped"][0]["why"]), (&json!("m02"), &json!("unsure")), "{reply}");
+    assert_eq!(reply["matched"], json!([{"glyph": "n", "layer": "m02"}]), "{reply}");
+    assert!(now.layers[1].shapes.len() == 4 && now.layers[1].shapes != bold, "{:?}", now.layers[1].shapes);
 }
 
 /// Nodes that no longer pair up are not spoken of when a later step of the same batch took the paths away.
