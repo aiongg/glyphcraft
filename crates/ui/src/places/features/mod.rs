@@ -351,10 +351,10 @@ impl Place for FeaturesPlace {
         }
         let choices: Vec<Choice<usize>> = cx.view.doc.names.iter().enumerate().map(|(at, name)| Choice::new(at, name.clone())).collect();
         let now = cx.view.weight;
-        if let Some(to) = List::new(words.weight.as_str(), Some(&now), &choices).off(choices.len() < 2).show(ui, weight) {
-            if let Some(to) = cx.view.at(to).weight().map(Stand::of) {
-                cx.move_to(to);
-            }
+        if let Some(to) = List::new(words.weight.as_str(), Some(&now), &choices).off(choices.len() < 2).show(ui, weight)
+            && let Some(to) = cx.view.at(to).weight().map(Stand::of)
+        {
+            cx.move_to(to);
         }
     }
 

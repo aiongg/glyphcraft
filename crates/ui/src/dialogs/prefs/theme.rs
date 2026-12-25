@@ -93,7 +93,7 @@ pub fn show(ui: &mut Ui, tiles: &Tiles, item: Item, state: &State, w: &PrefsWord
             .iter()
             .map(|tile| {
                 let chosen = *now == tile.id;
-                let (face, colour) = if chosen { (bold(part::SMALL), here.text) } else { (font(part::SMALL), here.quiet) };
+                let (face, colour) = if chosen { (bold(part::TEXT), here.text) } else { (font(part::TEXT), here.quiet) };
                 let room = each - if chosen { SIGN } else { 0.0 };
                 kit::lay_lines(ui.painter(), &tile.name, face, colour, room)
             })

@@ -343,7 +343,7 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
     let plan = Plan::of(s.font()?, &p, &t)?.filter(|_| !points.is_empty());
     let turn = Turn::parse(&p)?;
     // Settled on this layer and repeated on the others, as every choice of a matched edit is.
-    let leaves = turn.level_edges(&t.resolve(s.font()?)?.layer, &points);
+    let leaves = turn.level_edges(t.resolve(s.font()?)?.layer, &points);
     let (corners, added, replaced) = s.edit("Add Corner Component", |font| {
         let turns = turn.of(&p, font, &t, &name, &points, &leaves)?;
         let out = t.edit_layer(font, |l| add_corners(&p, l, &name, &points, &turns, &extra))?;

@@ -191,7 +191,7 @@ impl Edit {
             (Some(a), Some(b)) => (a - b).abs() < APART,
             _ => at.meets(&shown),
         });
-        let weight = Some(view.weight).filter(|_| one);
+        let weight = one.then_some(view.weight);
         // While a drawing between the weights is open in this line, its name says so.
         let holds = self.canvas.held_spot().is_some_and(|spot| spot.text == id);
         let between = if holds { self.drawn_at(cx) } else { None };
