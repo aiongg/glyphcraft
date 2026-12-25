@@ -16,7 +16,7 @@ use glyphcraft_model::{Font, Layer, Node, Path, Shape};
 
 use super::super::node::differs;
 use super::super::pathops::{PAIRING_WORK, pairs_up};
-use super::order::{Guide, Order, is_as_listed, order_of, put_in_order, spots};
+use super::order::{Guide, Order, is_as_listed, is_sure, order_of, put_in_order, spots};
 use super::{Part, layer_of};
 use crate::{Result, Session};
 
@@ -65,6 +65,19 @@ pub(super) struct Marks {
     of: Vec<(String, String, Vec<String>)>,
     /// The font without them, before the step.
     before: Option<Arc<Font>>,
+    /// The step's command.
+    id: String,
+}
+
+/// What a step left, by glyph and layer.
+#[derive(Default)]
+pub(super) struct Left {
+    /// The layers that have as many nodes of the same kinds as the one in hand but not the same ones: the glyph, the layer in hand and
+    /// the layer.
+    pub twisted: Vec<(String, String, String)>,
+    /// The layers that were put back as they were before the step: it isn't sure which of their nodes belong to those of the layer in
+    /// hand.
+    pub unsure: Vec<(String, String)>,
 }
 
 impl Marks {
@@ -72,7 +85,8 @@ impl Marks {
     /// layer in hand before the step gets none.
     pub fn put(s: &mut Session, id: &str, parts: &[Part]) -> Result<Marks> {
         let last = (id == super::REPEAT).then(|| crate::cmd::filter::last_filter(s)).flatten();
-        if !BY_DRAWING.contains(&last.as_ref().map_or(id, |(id, _)| id.as_str())) {
+        let id = last.as_ref().map_or(id, |(id, _)| id.as_str());
+        if !BY_DRAWING.contains(&id) {
             return Ok(Marks::default());
         }
         let mut seen = HashSet::new();
@@ -89,17 +103,18 @@ impl Marks {
                     out.push((part.glyph.clone(), part.own.clone(), take));
                 }
             }
-            Marks { of: out, before: Some(Arc::clone(&s.doc()?.font)) }
+            Marks { of: out, before: Some(Arc::clone(&s.doc()?.font)), id: id.to_string() }
         };
         marks.on_each(s, "Mark", mark)?;
         Ok(marks)
     }
 
     /// Takes the marks off, and puts the shapes and nodes of each layer in the order of the layer in hand where that is all in
-    /// which the two differ. Gives the layers that have as many nodes of the same kinds as the one in hand but not the same ones: the
-    /// glyph, the layer in hand and the layer. A layer with hints or corner components, which go by the places of nodes, keeps its order.
-    pub fn take_off(self, s: &mut Session) -> Result<Vec<(String, String, String)>> {
-        let mut twisted = Vec::new();
+    /// which the two differ. One whose nodes don't belong for sure to those of the layer in hand gets back what it had before the step.
+    /// A layer with hints or corner components, which go by the places of nodes, keeps its order.
+    pub fn take_off(self, s: &mut Session) -> Result<Left> {
+        let mut left = Left::default();
+        let mut back: Vec<(String, Layer)> = Vec::new();
         let mut orders: Vec<(String, String, Order)> = Vec::new();
         {
             let font = s.font()?;
@@ -112,19 +127,25 @@ impl Marks {
                     let guide = Guide::new(own_was, other_was);
                     // Without an order the two are built differently.
                     let Some(order) = order_of(own, other, &guide) else { continue };
-                    let fits = if is_as_listed(&order) {
-                        same_nodes(own, other, &guide)
-                    } else if other.info.hints.is_empty() {
-                        let mut ordered = other.clone();
+                    let mut ordered = other.clone();
+                    if !is_as_listed(&order) {
+                        if !other.info.hints.is_empty() {
+                            // It counts as twisted only when it matches.
+                            if differs(other, own, false).is_none() {
+                                left.twisted.push((name.clone(), own.id.clone(), other.id.clone()));
+                            }
+                            continue;
+                        }
                         put_in_order(&mut ordered.shapes, &order);
+                    }
+                    if !same_nodes(own, &ordered, &guide) {
+                        left.twisted.push((name.clone(), own.id.clone(), other.id.clone()));
+                    } else if other != other_was && !is_sure(&self.id, (own, &ordered), (own_was, other_was)) {
+                        back.push((name.clone(), other_was.clone()));
+                        continue;
+                    }
+                    if !is_as_listed(&order) {
                         orders.push((name.clone(), other.id.clone(), order));
-                        same_nodes(own, &ordered, &guide)
-                    } else {
-                        // It counts as twisted only when it matches.
-                        differs(other, own, false).is_some()
-                    };
-                    if !fits {
-                        twisted.push((name.clone(), own.id.clone(), other.id.clone()));
                     }
                 }
             }
@@ -141,7 +162,19 @@ impl Marks {
             })?;
         }
         self.on_each(s, "Unmark", unmark)?;
-        Ok(twisted)
+        if !back.is_empty() {
+            left.unsure = back.iter().map(|(name, layer)| (name.clone(), layer.id.clone())).collect();
+            s.edit("Keep Layers", |font| {
+                for (name, was) in back {
+                    let mut glyph = font.glyph_mut(&name)?;
+                    if let Some(layer) = glyph.layers.iter_mut().find(|layer| layer.id == was.id) {
+                        *layer = was;
+                    }
+                }
+                Ok(())
+            })?;
+        }
+        Ok(left)
     }
 
     fn on_each(&self, s: &mut Session, label: &str, change: fn(&mut Layer)) -> Result<()> {

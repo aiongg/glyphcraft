@@ -42,6 +42,8 @@
 //!   corner component, does not come back. A paste of anything else is made on the layer it names. A layer that matches again
 //!   after a paste, as when all of the one in hand was cut, is not listed.
 //! - A layer for which a paste has nothing is listed with `why: "nothing"`.
+//! - A layer that would come out of a step with as many nodes as the one in hand, but of which it isn't sure that they pair up
+//!   ([`order::is_sure`]), is put back as it was and listed with `why: "unsure"`.
 //! - `apart` lists the layers that were built the same before the batch and do not match after it: those that are built
 //!   differently now, and those that have as many nodes of the same kinds but not the same ones ([`marks`]), which would twist the
 //!   weights between. `replaced` lists those that were built differently and whose drawing was made anew.
@@ -448,6 +450,9 @@ impl Part {
     }
 }
 
+/// Why a layer gets nothing of a step that would leave it with nodes of which it isn't sure that they pair up.
+const UNSURE: &str = "it isn't sure which of its nodes would belong to those of the edited layer";
+
 impl EveryMaster {
     /// `listed`: the steps name all the layers they are for.
     pub fn new(s: &Session, listed: bool) -> Result<Self> {
@@ -503,9 +508,9 @@ impl EveryMaster {
         };
         let parts: Vec<Part> = place.glyphs.iter().map(|glyph| Part::of(&font, glyph, &place.layer, lists, goes == Goes::EachWay)).collect();
         let lent = if lists.is_some() { Lent::to(s, id, &parts)? } else { Lent::default() };
-        let marks = Marks::put(s, id, &parts)?;
-        // What the step is compared with has the lent locks and the marks too.
+        // What the step is compared with has the lent locks too.
         let was = Arc::clone(&s.doc()?.font);
+        let marks = Marks::put(s, id, &parts)?;
         let reply = match goes {
             Goes::Settled(all) => self.settled(s, (id, all), &alone, &parts),
             Goes::Together => self.together(s, id, alone.clone(), place, parts.iter()),
@@ -523,8 +528,8 @@ impl EveryMaster {
             }
             reply => reply?,
         };
+        self.unmark(s, marks)?;
         self.settle(s, &was, &parts, goes)?;
-        self.twisted.extend(marks.take_off(s)?);
         lent.take_back(s)?;
         Ok(reply)
     }
@@ -540,6 +545,17 @@ impl EveryMaster {
         s.renumbered = Renumbered::default();
         self.reasons.clear();
         Ok(if changes { json!({ "glyphs": [], "skipped": [], "locked": true }) } else { reply })
+    }
+
+    /// Takes the marks off after a step, and keeps what they say. A layer that was put back is one the step refused.
+    fn unmark(&mut self, s: &mut Session, marks: Marks) -> Result<()> {
+        let left = marks.take_off(s)?;
+        self.twisted.extend(left.twisted);
+        for (glyph, layer) in left.unsure {
+            s.renumbered.forget(&glyph, &layer);
+            self.keep_reason(&glyph, &layer, UNSURE);
+        }
+        Ok(())
     }
 
     fn touch(&mut self, places: impl Iterator<Item = (String, String)>) {
@@ -571,8 +587,8 @@ impl EveryMaster {
         let parts: Vec<Part> = glyphs.iter().flat_map(|glyph| Part::listed(&font, glyph, layers, names_parts(map), each_way)).collect();
         self.touch(parts.iter().map(|part| (part.glyph.clone(), part.own.clone())));
         let lent = Lent::to(s, id, &parts)?;
-        let marks = Marks::put(s, id, &parts)?;
         let was = Arc::clone(&s.doc()?.font);
+        let marks = Marks::put(s, id, &parts)?;
         let reply = if matches!(goes, Goes::Together | Goes::EachWay) && !parts.is_empty() {
             self.together_listed(s, id, map, &parts, unmatched(&font, glyphs, layers))
         } else {
@@ -585,8 +601,8 @@ impl EveryMaster {
             reply => reply?,
         };
         self.because(&reply);
+        self.unmark(s, marks)?;
         self.settle(s, &was, &parts, goes)?;
-        self.twisted.extend(marks.take_off(s)?);
         lent.take_back(s)?;
         Ok(reply)
     }
@@ -776,7 +792,12 @@ impl EveryMaster {
         let master = || font.masters.iter().find(|m| m.id == id).map_or_else(|| id.to_string(), |m| font.master_label(m).to_string());
         let title = layer.map_or_else(master, |l| layer_title(font, l));
         let nothing = self.nothing.remove(&(glyph.to_string(), id.to_string()));
-        self.skip(glyph, id, &title, if nothing { "nothing" } else { "refused" }, reason);
+        let why = match reason {
+            _ if nothing => "nothing",
+            UNSURE => "unsure",
+            _ => "refused",
+        };
+        self.skip(glyph, id, &title, why, reason);
     }
 
     /// Makes the step with the command that finds the matching layers itself, `all`.

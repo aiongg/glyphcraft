@@ -142,6 +142,9 @@ craft::ui::words! {
         differs: "glyphcraftEveryMaster.differs" = "{master} doesn’t match.";
         /// It matches, but the command can't be done with its own drawing.
         refused: "glyphcraftEveryMaster.refused" = "It can’t be done in {master}.";
+        /// It was put back, since it isn't sure that its nodes would pair up after the command.
+        unsure: "glyphcraftEveryMaster.unsure" = "{master} stays as it was, because its nodes might no longer pair up.";
+        unsure_in: "glyphcraftEveryMaster.unsureIn" = "{master} stays as it was, because its nodes might no longer pair up: {names}.";
         show: "glyphcraftEveryMaster.show" = "Show {master}";
         in_all: "glyphcraftEveryMaster.inAll" = "{command} in All Masters";
         undo: "glyphcraftEveryMaster.undo" = "Undo";
@@ -547,6 +550,11 @@ fn is_twisted(entry: &Value) -> bool {
     entry.get("why").and_then(Value::as_str) == Some("twisted")
 }
 
+/// Whether a layer was put back because its nodes might not pair up.
+fn is_unsure(entry: &Value) -> bool {
+    entry.get("why").and_then(Value::as_str) == Some("unsure")
+}
+
 /// [`message`] but for nodes that no longer pair up.
 fn done_in((before, font): (&Font, &Font), doc: Option<&Doc>, open: &Open, asked: &CommandRef, reply: &Value) -> Option<Told> {
     let total = font.masters.len();
@@ -645,13 +653,15 @@ fn done_in((before, font): (&Font, &Font), doc: Option<&Doc>, open: &Open, asked
     }
     let filled = filled(&words, font, own, reply);
     // The row over the axes says already that they don't match.
-    if let Some(left) = list("skipped").filter(|_| !quiet).find(|entry| id == FROM_SELECTION || entry.get("why").is_some()) {
+    let left = || list("skipped").filter(|_| !quiet).filter(|entry| id == FROM_SELECTION || entry.get("why").is_some());
+    if let Some(left) = left().find(|entry| is_unsure(entry)).or_else(|| left().next()) {
         let of_master = || left.get("layer").and_then(Value::as_str).and_then(name);
         let who = &left.get("name").and_then(Value::as_str).map(str::to_string).or_else(of_master).unwrap_or_default();
         let why = match left.get("why").and_then(Value::as_str) {
             Some("empty") => words.empty.as_str(),
             Some("start") => words.start.as_str(),
             Some("refused") => words.refused.as_str(),
+            Some("unsure") => words.unsure.as_str(),
             Some("nothing") => words.nothing.as_str(),
             _ => words.differs.as_str(),
         };
@@ -662,7 +672,7 @@ fn done_in((before, font): (&Font, &Font), doc: Option<&Doc>, open: &Open, asked
         let shows = left.get("layer").and_then(Value::as_str).filter(|id| name(id).is_some());
         let show =
             |id: &str| (words.show.as_str().replace("{master}", who), vec![CommandRef::with_params("view.selectMaster", json!({ "master": id }))]);
-        return Some(Told { words: said, button: shows.map(show) });
+        return Some(Told { words: said, button: if is_unsure(left) { undo() } else { shows.map(show) } });
     }
     let pattern = match id {
         _ if glyphs < 2 => &words.all,
@@ -791,7 +801,9 @@ fn several(
         return None;
     }
     let text = |entry: &Value, key: &str| entry.get(key).and_then(Value::as_str).map(str::to_string);
-    let left: Vec<&Value> = reply.get("skipped").and_then(Value::as_array).into_iter().flatten().collect();
+    let mut left: Vec<&Value> = reply.get("skipped").and_then(Value::as_array).into_iter().flatten().collect();
+    // What the step itself has left alone is said before what didn't match to begin with.
+    left.sort_by_key(|entry| !is_unsure(entry));
     out.extend(left.iter().filter_map(|entry| text(entry, "glyph")));
     if out.is_empty() {
         return None;
@@ -814,6 +826,7 @@ fn several(
     };
     let pattern = |entry: &Value| match entry.get("why").and_then(Value::as_str) {
         Some("refused") => words.refused_in.as_str(),
+        Some("unsure") => words.unsure_in.as_str(),
         Some("nothing") => words.nothing_in.as_str(),
         _ => words.differs_in.as_str(),
     };
