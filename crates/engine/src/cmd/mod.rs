@@ -331,7 +331,7 @@ mod kerning_audit;
 pub mod layer_display;
 pub(crate) mod macro_chosen;
 pub mod make_component;
-mod make_shape;
+pub mod make_shape;
 pub mod math_base;
 pub mod measurements;
 pub(crate) mod metrics_files;
