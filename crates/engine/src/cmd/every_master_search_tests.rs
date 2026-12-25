@@ -378,8 +378,12 @@ fn rules_for_one(
             return Err(format!("twisted: {at:?} has other nodes at the same places than the layer in hand"));
         }
         let (far, limit) = (distance(now, other), 2.0 * distance_of(was, other_was, each_way) + 120.0);
-        if far > limit {
-            return Err(format!("far: nodes at the same places of {at:?} and the layer in hand are {far:.0} units apart, more than {limit:.0}"));
+        // Where two sides that are nearly parallel meet, or an arc between them, is far away in one and near in the other.
+        if far > limit && !["path.makeArc", "path.replaceWithCorner"].contains(&id) {
+            let (own, other) = (json!(now.shapes), json!(other.shapes));
+            return Err(format!(
+                "far: nodes at the same places of {at:?} and the layer in hand are {far:.0} units apart, more than {limit:.0}: {own} {other}"
+            ));
         }
     }
     Ok(())

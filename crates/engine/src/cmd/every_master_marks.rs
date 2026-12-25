@@ -13,6 +13,7 @@ use std::collections::HashSet;
 use glyphcraft_model::plist::{Number, Value};
 use glyphcraft_model::{Layer, Node, Path, Shape};
 
+use super::super::match_masters::direction;
 use super::super::node::differs;
 use super::{Part, layer_of};
 use crate::{Result, Session};
@@ -38,6 +39,7 @@ pub(super) const BY_DRAWING: &[&str] = &[
     "path.findIntersections",
     "path.forceExtremes",
     "path.insertNodeAt",
+    "path.makeArc",
     "path.openAtLine",
     "path.removeOverlap",
     "path.simplify",
@@ -62,7 +64,8 @@ pub(super) struct Marks(Vec<(String, String, Vec<String>)>);
 type Order = Vec<(usize, usize)>;
 
 impl Marks {
-    /// Marks the nodes of the layers of `parts`, for a step by the command `id`.
+    /// Marks the nodes of the layers of `parts`, for a step by the command `id`. A layer with a path that runs the other way than in
+    /// the layer in hand gets none: its nodes did not pair up before the step either.
     pub fn put(s: &mut Session, id: &str, parts: &[Part]) -> Result<Marks> {
         let last = (id == super::REPEAT).then(|| crate::cmd::filter::last_filter(s)).flatten();
         if !BY_DRAWING.contains(&last.as_ref().map_or(id, |(id, _)| id.as_str())) {
@@ -71,10 +74,18 @@ impl Marks {
         let mut seen = HashSet::new();
         let marks = {
             let font = s.font()?;
-            // A locked glyph takes no edit, and no step changes it.
-            let open = |part: &&Part| !part.take.is_empty() && font.glyph(&part.glyph).is_some_and(|glyph| !glyph.info.locked);
-            let once = parts.iter().filter(open).filter(|part| seen.insert((part.glyph.as_str(), part.own.as_str())));
-            Marks(once.map(|part| (part.glyph.clone(), part.own.clone(), part.take.clone())).collect())
+            let mut out = Vec::new();
+            for part in parts {
+                // A locked glyph takes no edit, and no step changes it.
+                let Some(glyph) = font.glyph(&part.glyph).filter(|glyph| !glyph.info.locked) else { continue };
+                let Some(own) = layer_of(glyph, &part.own) else { continue };
+                let take = part.take.iter().filter(|id| layer_of(glyph, id).is_some_and(|other| run_alike(own, other)));
+                let take: Vec<String> = take.cloned().collect();
+                if !take.is_empty() && seen.insert((part.glyph.as_str(), part.own.as_str())) {
+                    out.push((part.glyph.clone(), part.own.clone(), take));
+                }
+            }
+            Marks(out)
         };
         marks.on_each(s, "Mark", mark)?;
         Ok(marks)
@@ -129,6 +140,14 @@ impl Marks {
     }
 }
 
+/// Whether the closed paths at the same places of two layers run the same way round.
+fn run_alike(own: &Layer, other: &Layer) -> bool {
+    own.shapes.iter().zip(&other.shapes).all(|pair| match pair {
+        (Shape::Path(own), Shape::Path(other)) => direction(own).zip(direction(other)).is_none_or(|(own, other)| own == other),
+        _ => true,
+    })
+}
+
 fn mark(layer: &mut Layer) {
     for (nth, shape) in layer.shapes.iter_mut().enumerate() {
         let Shape::Path(path) = shape else { continue };
@@ -140,8 +159,22 @@ fn mark(layer: &mut Layer) {
     }
 }
 
+/// Also in the background, where a step may have kept what was drawn.
 fn unmark(layer: &mut Layer) {
-    let paths = layer.shapes.iter_mut().filter_map(|shape| if let Shape::Path(path) = shape { Some(path) } else { None });
+    if has_marks(layer.info.background.as_ref().map_or(&[], |back| &back.shapes))
+        && let Some(back) = &mut layer.info.background
+    {
+        unmark_in(&mut back.shapes);
+    }
+    unmark_in(&mut layer.shapes);
+}
+
+fn has_marks(shapes: &[Shape]) -> bool {
+    shapes.iter().any(|shape| matches!(shape, Shape::Path(path) if path.nodes.iter().any(|node| node.info.user_data.0.get(KEY).is_some())))
+}
+
+fn unmark_in(shapes: &mut [Shape]) {
+    let paths = shapes.iter_mut().filter_map(|shape| if let Shape::Path(path) = shape { Some(path) } else { None });
     for node in paths.flat_map(|path| &mut path.nodes).filter(|node| node.info.user_data.0.get(KEY).is_some()) {
         node.info.user_data.0.retain(|key, _| key != KEY);
         node.info.tidy();
