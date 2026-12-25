@@ -313,6 +313,7 @@ fn other_pair<'k>(old: &'k [KernFirst], new: &'k [KernFirst]) -> Option<[&'k str
 const BY_COMMAND: &[(&str, Icon)] = &[
     ("path.toggleNodeType", Icon::NodeSmooth),
     ("path.convertNodes", Icon::NodeSmooth),
+    ("path.toggleSuperSmooth", Icon::NodeStar),
     ("path.insertNode", Icon::NodeAdd),
     ("path.removeOverlap", Icon::Unite),
     ("path.addRectangle", Icon::Rectangle),
