@@ -8,7 +8,7 @@ use glyphcraft_tools::selection::{GuideRef, GuideScope};
 use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
 
-use crate::places::testing::{drag, found, go, key, masters, press, reveal, started, steps, two_axes};
+use crate::places::testing::{drag, found, go, key, masters, parts, press, reveal, started, started_with, steps, two_axes};
 use crate::testing::TestApp;
 
 /// Edit at `glyph`, in a window high enough for the whole of Properties.
@@ -527,4 +527,16 @@ fn a_picture_selected_on_the_canvas_has_its_form() {
     let at = t.app.session.query("image.getInfo", &json!({"glyph": "n", "layer": master})).unwrap()["image"]["x"].clone();
     let _ = std::fs::remove_file(&file);
     assert_eq!(at.as_f64(), Some(70.0));
+}
+
+/// Properties of a corner shape adds a smart property.
+#[test]
+fn a_corner_shape_gets_a_smart_property_from_properties() {
+    let mut t = started_with(parts());
+    go(&mut t, json!({"place": "edit", "glyph": "_corner.foot"}));
+    t.frames.screen(vec2(1440.0, 2400.0));
+    t.frames(6);
+    tap(&mut t, "Add Smart Property");
+    let font = t.app.session.font().unwrap();
+    assert_eq!(font.glyph("_corner.foot").unwrap().info.parts.len(), 1, "{}", t.app.status);
 }
