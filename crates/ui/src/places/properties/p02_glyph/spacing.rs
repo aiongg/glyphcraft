@@ -10,6 +10,7 @@ use glyphcraft_model::Font;
 use glyphcraft_spacing::Field;
 
 use super::GlyphFormWords;
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::edit::space::links::{self, Links};
 use crate::places::glyphs::GlyphsWords;
@@ -24,6 +25,8 @@ struct Shown {
     font: Arc<Font>,
     names: Vec<Arc<str>>,
     weight: WeightKey,
+    /// The language of the notes, as [`Tongue::generation`] has it.
+    language: Option<u64>,
     /// The left side, the width and the right side.
     room: [Option<f64>; 3],
     /// What to know of each of them.
@@ -75,12 +78,14 @@ impl Spacing {
         same(names.iter().zip(bases).map(one)).unwrap_or_default()
     }
 
-    /// What the fields show for `names`, worked out when they, the font or the weight change: there may be thousands.
-    fn shown(&mut self, cx: &PlaceCx<'_>, names: &[Arc<str>], words: &GlyphsWords) -> Rc<Shown> {
+    /// What the fields show for `names`, worked out when they, the font, the weight or the language
+    /// change: there may be thousands.
+    fn shown(&mut self, cx: &PlaceCx<'_>, names: &[Arc<str>], (words, language): (&GlyphsWords, Option<u64>)) -> Rc<Shown> {
         let (font, weight) = (&cx.view.doc.font, cx.view.key());
         if let Some(shown) = &self.shown
             && Arc::ptr_eq(&shown.font, font)
             && shown.weight == weight
+            && shown.language == language
             && shown.names == names
         {
             return Rc::clone(shown);
@@ -90,6 +95,7 @@ impl Spacing {
             font: Arc::clone(font),
             names: names.to_vec(),
             weight,
+            language,
             room: fields::room_of(names, cx),
             notes: fields::notes_of(names, &cx.view, words),
             fixed: bases.iter().all(Option::is_some),
@@ -107,7 +113,7 @@ impl Spacing {
     pub fn section(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, names: &[Arc<str>], to: &[Arc<str>]) {
         let form = Env::of(ui).words::<GlyphFormWords>();
         Section::new("glyph.spacing", form.spacing.as_str()).show(ui, cx, |ui, cx| {
-            let shown = self.shown(cx, names, &Env::of(ui).words::<GlyphsWords>());
+            let shown = self.shown(cx, names, (&Env::of(ui).words::<GlyphsWords>(), Tongue::of(ui).generation()));
             let ([left, width, right], fixed) = (shown.room, shown.fixed);
             // A drawing with nothing in it has no sides.
             let no_sides = fixed || shown.empty;

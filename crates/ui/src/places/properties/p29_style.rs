@@ -96,14 +96,14 @@ impl Form {
         }
 
         if !font.axes.is_empty() {
-            Section::new("style.location", words.location.as_str()).show(ui, cx, |ui, cx| place(ui, cx, font, index, &location, &words));
+            Section::new("style.location", words.location.as_str()).show(ui, cx, |ui, cx| place(ui, cx, font, index, &location));
         }
         Section::new("style.apps", words.apps.as_str()).show(ui, cx, |ui, cx| apps(ui, cx, font, index, &words));
     }
 }
 
 /// The place on every axis, in design units. A style lies between the masters: there it can be calculated.
-fn place(ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Font, index: usize, location: &[f64], words: &StyleWords) {
+fn place(ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Font, index: usize, location: &[f64]) {
     let others = || font.instances.iter().enumerate().filter(|(i, other)| *i != index && other.kind.is_none()).map(|(_, other)| other);
     // Two styles at one place are one font twice.
     let taken = others().any(|other| family::same(&family::full(font, &other.location), location));
