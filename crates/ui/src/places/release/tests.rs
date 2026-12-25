@@ -729,5 +729,6 @@ fn the_font_folder_of_design_apps_is_offered_and_never_made() {
     wait(&mut t, "Export 3 Files");
     click(&mut t, "Export 3 Files");
     assert_eq!((said(&mut t), fonts.exists()), (json!("No folder"), false));
+    assert!(!there(&mut t, "Export Anyway"), "refused before anything is asked");
     let _ = std::fs::remove_dir_all(&dir);
 }
