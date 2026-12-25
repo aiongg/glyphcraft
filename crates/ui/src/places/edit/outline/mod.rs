@@ -364,6 +364,8 @@ impl Tool for Outline {
         self.draw.settle();
         (self.button, self.seen, self.ready, self.waits) = (None, None, false, 0);
         (self.tried, self.left, self.parts, self.pressed) = (None, None, None, None);
+        // The marks on the letter this tool holds: another tool can hold another one.
+        cx.old_window().tools.cloud.beside.clear();
     }
 
     fn button(&self) -> Option<&'static str> {
