@@ -5,7 +5,7 @@ use serde_json::json;
 
 use super::ligature::{MAKE, WITH_PREVIOUS};
 use super::texts::RECORD;
-use crate::places::testing::{choose, chord, font, go, key, press, rect, steps};
+use crate::places::testing::{choose, chord, font, go, key, press, rect, said, steps};
 use crate::testing::TestApp;
 
 /// Edit over the letters n, o, h and H in two weights, at the first letter of `text`.
@@ -126,7 +126,8 @@ fn a_space_an_accent_and_one_letter_make_none() {
         let _ = t.call("engine.execute", json!({"command": MAKE, "params": {}}));
         t.frames(4);
         assert_eq!(steps(&t), before, "{text:?}");
-        assert!(t.app.status.contains(why), "{text:?}: {}", t.app.status);
+        let shown = said(&mut t).to_string();
+        assert!(shown.contains(why), "{text:?}: {shown}");
     }
 }
 
@@ -155,10 +156,10 @@ fn properties_switches_a_ligature_and_moves_it() {
     let mut t = at("hno");
     invoke(&mut t, MAKE);
     // Off in the line: its letters show, and the section stays.
-    press(&mut t, "Ligatures");
+    press(&mut t, "Standard Ligatures");
     t.frames(4);
     assert_eq!((held(&t).as_str(), features(&t)), ("h", vec!["-liga".to_string()]));
-    press(&mut t, "Ligatures");
+    press(&mut t, "Standard Ligatures");
     t.frames(4);
     assert_eq!((held(&t).as_str(), features(&t).len()), ("h_n.liga", 0));
     let before = steps(&t);

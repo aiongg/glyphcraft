@@ -12,6 +12,9 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   nothing outside `storytold` and has never run. The version is
   0.1.0-alpha.1. The window's id is `ai.storyteller.glyphcraft`, files opened from the Finder reach the app, and a release
   build for Windows opens no console window; the last two are not tried on their platforms.
+- **LIG.1 (Make Ligature): engine and window.** `crates/engine/src/cmd/ligature.rs`, `crates/ui/src/places/edit/ligature.rs` and
+  `places/properties/ligature.rs`; how it behaves is in `docs/spec/12-feature-code.md` and `docs/ui-canvas.md` › Ligatures. Not done:
+  caret positions, and Make Alternate that shows the new form in its line.
 - **ENG.1 (one shape in many glyphs): engine part done.** `glyph.shapePlaces` and `glyph.addShape`
   (`crates/engine/src/cmd/shape_places.rs`, `add_shape.rs`, on `crates/pathops/src/stem_ends.rs`). Not done: the window, and
   mirroring a corner glyph that is drawn for the right foot (the fitting in
