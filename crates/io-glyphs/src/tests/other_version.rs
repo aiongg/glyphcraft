@@ -351,3 +351,25 @@ fn what_names_a_shape_that_is_left_out_goes_with_it_and_is_named() {
     assert!(convert(&mut font, 3).is_empty());
     assert!(write(&font).unwrap().contains("origin = \"{7, 1}\";"));
 }
+
+#[test]
+fn a_file_is_written_in_one_version_whoever_changed_it() {
+    let text = replaced(V2, "unicode = 0041;", "unicode = 41;");
+    let mut font = read(&text).unwrap();
+    font.source.set_glyphs_version(3);
+    // The native file keeps which version the kept values are in; one without the entry opens as before.
+    let saved = serde_json::to_string(&font).unwrap();
+    let font: Font = serde_json::from_str(&saved).unwrap();
+    assert_eq!((font.source.glyphs_version, font.source.kept_version()), (Some(3), 2));
+    let old: Font = serde_json::from_str(&replaced(&saved, "\"glyphsKeptVersion\":2,", "")).unwrap();
+    assert_eq!(old.source.kept_version(), 3);
+    let out = write(&font).unwrap();
+    assert!(out.contains("unicode = 65;") && !out.contains("weightValue"), "{out}");
+    let (converted, lines) = crate::in_written_version(&font);
+    assert!(lines.is_empty(), "{lines:?}");
+    assert_eq!((converted.source.kept_version(), write(&converted).unwrap()), (3, out));
+    // Back in the version it was read in, the file is as it was.
+    let mut font = font.clone();
+    font.source.set_glyphs_version(2);
+    assert_eq!((font.source.glyphs_kept_version, write(&font).unwrap()), (None, text));
+}

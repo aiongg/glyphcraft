@@ -1320,6 +1320,32 @@ fn save_as_converts_a_glyphs_file_between_format_versions() {
 }
 
 #[test]
+fn a_version_set_in_the_font_settings_converts_after_a_native_save_too() {
+    let dir = temp("set-version");
+    let path = dir.join("Test.glyphs");
+    std::fs::write(&path, v3_with_hint_and_background()).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": path }));
+    let original = fingerprint(&s);
+    run(&mut s, "font.settings.set", json!({ "fileFormatVersion": 2 }));
+    let native = dir.join("Test.glyphcraft");
+    run(&mut s, "file.saveAs", json!({ "path": native }));
+    let mut again = Session::new();
+    run(&mut again, "file.open", json!({ "path": native }));
+    let source = &again.font().unwrap().source;
+    assert_eq!((source.glyphs_version, source.kept_version()), (Some(2), 3));
+    let v2 = dir.join("Two.glyphs");
+    run(&mut again, "file.saveAs", json!({ "path": v2 }));
+    assert!(std::fs::read_to_string(&v2).unwrap().contains("origin = \"{0, 1}\";"));
+    assert_eq!(fingerprint(&again), original);
+    assert_eq!(again.font().unwrap().source.kept_version(), 2, "the document goes on in the form of the file");
+    // Set back, nothing is left to convert.
+    run(&mut s, "font.settings.set", json!({ "fileFormatVersion": 3 }));
+    assert_eq!(s.font().unwrap().source.glyphs_kept_version, None);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn contextual_kerning_is_reported_going_from_version_4_to_3() {
     let dir = temp("version4");
     let mut font = glyphcraft_model::Font::new("Context");
