@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::asked::Wish;
 use super::axes_tests::{PLACES, at_labels, canvas, fields, first, here, lines, of, opened, pass, rows, three, window};
-use super::texts::Spot;
+use super::texts::{Spot, TextId};
 use super::{Edit, Hit, Lead, Phase, Place, PlaceCx, Pointer};
 use crate::places::frame::arrange::Beside;
 use crate::places::shared::stand::Stand;
@@ -311,6 +311,67 @@ fn a_press_on_a_line_ends_the_wait_for_a_word() {
         });
         assert_eq!(of(&edit.canvas)[..3], PLACES.map(|at| at.to_vec()));
     }
+}
+
+/// While a word waits for the lines to be shaped the person goes on: the word does not lead away from there. What the canvas does by
+/// itself meanwhile, or a drag that was under way, leaves it waiting.
+#[test]
+fn a_word_waits_until_the_person_goes_on() {
+    type Does = fn(&mut Edit, TextId, &mut PlaceCx<'_>);
+    let elsewhere = || Stand::new(vec![300.0, 40.0], None);
+    let cases: [(&str, bool, Does); 13] = [
+        ("nothing", true, |_, _, _| {}),
+        ("the letter that is held already", true, |edit, _, cx| edit.canvas.hold(edit.canvas.held_spot().unwrap(), cx)),
+        ("the letter of the word in the linked side", true, |edit, _, cx| edit.canvas.follow(Arc::from("h"), cx)),
+        ("a letter nobody has in the linked side", true, |edit, _, cx| edit.canvas.follow(Arc::from("H"), cx)),
+        ("the neighbour of a letter that is gone", true, |edit, second, cx| edit.canvas.by_itself(|canvas| canvas.hold(first(second), cx))),
+        ("another letter", false, |edit, second, cx| edit.canvas.hold(first(second), cx)),
+        ("the letter that is held already in the linked side", false, |edit, _, cx| edit.canvas.follow(Arc::from("n"), cx)),
+        ("the line moves", false, |edit, _, cx| {
+            let line = edit.canvas.line_in_use().unwrap();
+            edit.canvas.move_to(line, Stand::new(vec![300.0, 40.0], None), false, cx);
+        }),
+        ("a drag begins", false, |edit, _, cx| {
+            let line = edit.canvas.line_in_use().unwrap();
+            edit.canvas.move_to(line, Stand::new(vec![300.0, 40.0], None), true, cx);
+        }),
+        ("another line as a whole", false, |edit, second, cx| edit.canvas.choose_line(second, cx)),
+        ("nothing is selected", false, |edit, _, cx| edit.canvas.deselect(cx)),
+        ("the letter is let go of", false, |edit, _, _| edit.canvas.let_go()),
+        ("another tool", false, |edit, _, cx| edit.choose("text", cx)),
+    ];
+    for (what, comes, does) in cases {
+        let texts = json!({"texts": PLACES.map(|at| line("n", &at))});
+        let mut t = opened(optical(), &texts, json!({"glyph": "n"}));
+        let mut edit = Edit::default();
+        pass(&mut t, |cx| {
+            edit.begin(cx);
+            edit.canvas.go_on(false, cx);
+            let ids: Vec<_> = edit.canvas.stack.mine().iter().map(|text| text.id).collect();
+            edit.canvas.hold(first(ids[0]), cx);
+            // Not yet shaped again.
+            edit.canvas.whole = false;
+            let word = json!({"glyph": "h", "word": "noh", "item": 2});
+            edit.canvas.lead = Lead::read(&word, &Arc::from("h"), Some(Stand::new(vec![900.0, 72.0], None)));
+            does(&mut edit, ids[1], cx);
+            edit.canvas.whole = true;
+            edit.canvas.go_on(false, cx);
+            edit.arrive(cx);
+            assert_eq!(edit.canvas.stack.strip().is_some(), comes, "{what}: the word");
+        });
+    }
+    // The drag was under way as the word was opened.
+    let mut t = opened(optical(), &json!({"texts": [line("n", &PLACES[0])]}), json!({"glyph": "n"}));
+    let mut edit = Edit::default();
+    pass(&mut t, |cx| {
+        edit.begin(cx);
+        edit.canvas.go_on(false, cx);
+        let row = edit.canvas.line_in_use().unwrap();
+        edit.canvas.move_to(row, elsewhere(), true, cx);
+        edit.canvas.lead = Lead::read(&json!({"glyph": "h", "word": "noh", "item": 2}), &Arc::from("h"), None);
+        edit.canvas.move_to(row, Stand::new(vec![310.0, 40.0], None), true, cx);
+        assert!(edit.canvas.lead.is_some());
+    });
 }
 
 /// While the lines are being shaped, the letters the linked side goes to and those one holds here come in any order: the last one is

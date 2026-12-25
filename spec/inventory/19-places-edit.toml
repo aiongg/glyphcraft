@@ -245,10 +245,10 @@ guesses = ["Opening something at a place where no line stands adds an offered li
 id = "places.weights.picked"
 area = "interpolation"
 milestone = "M5"
-summary = "In Masters the marked row, Properties, the drawing that shows and what Rename, Duplicate and the trash can act on are always one thing: the master, style or drawing one picked, for as long as one stays at the place where it was picked. Going elsewhere on the axes ends the pick, and then the master or style that stands there counts. Undo, another order of the list or a drag in Properties keep it."
+summary = "In Masters the marked row, Properties, the drawing that shows and what Rename, Duplicate and the trash can act on are always one thing: the master, style, axis or drawing one picked. A master, style or drawing stays picked for as long as one stays at the place where it was picked. Going elsewhere on the axes ends the pick, and then the master or style that stands there counts. An axis stays picked wherever one goes. Undo, another order of the list or a drag in Properties keep the pick; it ends when its thing is gone, and Undo does not bring it back."
 ref = "docs/ui-places.md"
 status = "inferred"
-guesses = ["Between two masters, with nothing picked, no row is marked, and Rename, Duplicate and the trash can are off."]
+guesses = ["Between two masters, with nothing picked, no row is marked, and Rename, Duplicate and the trash can are off.", "In the list of the axes no row is marked until one is picked or added, and the trash can is off."]
 
 [[behavior]]
 id = "places.weights.sign"

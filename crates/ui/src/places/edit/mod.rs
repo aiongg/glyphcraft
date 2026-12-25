@@ -474,6 +474,7 @@ impl Canvas {
 
     /// Nothing is selected any more: no letter and no line.
     pub fn deselect(&mut self, cx: &mut PlaceCx<'_>) {
+        self.wait_no_more();
         self.note_use();
         (self.held, self.last, self.chosen) = (None, None, None);
         drop_inside(cx);
@@ -527,6 +528,7 @@ impl Canvas {
 
     /// Works in a line without holding one of its letters, at its place on the axes.
     fn work_in(&mut self, id: TextId, cx: &mut PlaceCx<'_>) {
+        self.wait_no_more();
         if self.in_use() == Some(id) {
             return;
         }
@@ -541,7 +543,12 @@ impl Canvas {
         if self.stack.get(id).is_none_or(|text| text.row_with(row).is_none()) {
             return;
         }
-        self.work_in(id, cx);
+        if drag && self.stack.dragged() == Some((id, row)) {
+            // Nobody goes on with something new: an axis that is animated moves in every pass.
+            self.by_itself(|canvas| canvas.work_in(id, cx));
+        } else {
+            self.work_in(id, cx);
+        }
         self.stay();
         let to = to.settled(&cx.view.doc.font);
         if let Some(master) = to.master() {
@@ -720,13 +727,14 @@ impl Canvas {
             self.stack.sweep(stays);
             self.lay(cx);
             if let Some(spot) = over.filter(|spot| self.laid.find(*spot).is_some()) {
-                self.hold(spot, cx);
+                self.by_itself(|canvas| canvas.hold(spot, cx));
             }
         }
     }
 
     /// Holds no letter, until one is pressed or asked for.
     fn let_go(&mut self) {
+        self.wait_no_more();
         self.note_use();
         self.last = self.held.take().map(|spot| spot.text).or(self.last);
         self.chosen = None;
@@ -738,8 +746,7 @@ impl Canvas {
         let another = self.held != Some(spot);
         if another {
             self.finish_drag(cx);
-            // The linked side goes along with this letter; the one it showed before is no longer waited for.
-            self.follows = None;
+            self.wait_no_more();
         }
         let before = self.letter.clone();
         (self.held, self.was, self.chosen) = (Some(spot), Some(spot), None);
@@ -779,6 +786,7 @@ impl Canvas {
     /// Opens the letter `name` from a panel of Edit: where a line that stands at the place of the one in use has it, else in an
     /// offered one there. No line moves.
     pub fn open_letter(&mut self, name: &Arc<str>, cx: &mut PlaceCx<'_>) {
+        self.wait_no_more();
         let before = self.aim.clone();
         self.aim.get_or_insert_with(|| cx.stand());
         if !self.go(name, cx) {
@@ -812,7 +820,12 @@ impl Canvas {
     fn follow(&mut self, name: Arc<str>, cx: &mut PlaceCx<'_>) {
         // Of several letters that came during a wait the last one counts, also when it is the held one.
         self.follows = None;
+        if self.lead.as_ref().is_some_and(|lead| lead.glyph == name) {
+            // The press that opened the word chose this letter too.
+            return;
+        }
         if self.held().is_some_and(|(_, letter)| letter.name == name) {
+            self.lead = None;
             return;
         }
         if self.whole {
@@ -823,9 +836,19 @@ impl Canvas {
         }
     }
 
-    /// What waited for the texts to be shaped is over: the person goes on with something else.
+    /// What waited for the texts to be shaped is over: the person goes on with something else. Holding another letter, working in
+    /// a line, moving it, letting go and another tool all end the wait.
     fn wait_no_more(&mut self) {
         (self.lead, self.follows) = (None, None);
+    }
+
+    /// Does what nobody asked for just now, as holding the neighbour of a letter that is gone: what waits for the texts to be
+    /// shaped goes on waiting.
+    pub fn by_itself<R>(&mut self, does: impl FnOnce(&mut Canvas) -> R) -> R {
+        let waits = (self.lead.take(), self.follows.take());
+        let out = does(self);
+        (self.lead, self.follows) = waits;
+        out
     }
 
     /// Holds the letter `name` where a text has the word `items` with it at `item`, in the text one works in before others. As for
@@ -1430,7 +1453,7 @@ impl Canvas {
         if let Some(spot) = self.held.filter(|_| other && self.strip_id() == Some(id)) {
             self.stack.look(id, |text| text.plain = true);
             self.lay(cx);
-            self.hold(spot, cx);
+            self.by_itself(|canvas| canvas.hold(spot, cx));
         }
     }
 
@@ -1626,7 +1649,7 @@ impl Canvas {
         let Some(spot) = self.held else { return };
         if let Some(name) = self.held().map(|(_, letter)| &letter.name) {
             if !name.is_empty() && self.letter.as_ref() != Some(name) {
-                self.hold(spot, cx);
+                self.by_itself(|canvas| canvas.hold(spot, cx));
             }
             return;
         }
@@ -1642,7 +1665,7 @@ impl Canvas {
         });
         let next = if there { near.min_by_key(|to| to.item.abs_diff(spot.item)) } else { near.next() };
         if let Some(next) = next {
-            self.hold(next, cx);
+            self.by_itself(|canvas| canvas.hold(next, cx));
         }
     }
 
@@ -2104,8 +2127,9 @@ impl Edit {
         }
     }
 
-    /// Chooses the tool behind a button.
+    /// Chooses the tool behind a button. What is to wait for the texts to be shaped is set after this.
     fn choose(&mut self, button: &'static str, cx: &mut PlaceCx<'_>) {
+        self.canvas.wait_no_more();
         if let Some(kern) = self.large_groups() {
             kern.close_large();
         }
@@ -2537,15 +2561,22 @@ impl Place for Edit {
         if types {
             craft_ext::ui::runtime::keys::gate::writing(ui.ctx(), true);
         }
+        // With a tool that draws, the press goes to the drawing and not to [`Edit::pressed_at`].
+        if paper.contains_pointer() && ui.input(|i| i.pointer.any_pressed()) {
+            self.canvas.wait_no_more();
+        }
         self.canvas.go_on(types, cx);
         self.arrive(cx);
         if let Some(changed) = self.canvas.out_of_sight(cx) {
             // A line that shows the drawing that changed is taken, else the letter comes in one that stands there.
+            // A word that was opened meanwhile still comes.
+            let waits = (self.canvas.lead.take(), self.canvas.follows.take());
             if !self.canvas.go_where(&changed.name, |line| changed.is_in(&line.view), cx) {
                 self.canvas.aim = changed.place(&cx.view.doc.font);
                 self.tool(|tool, canvas| tool.bring(&changed.name, canvas, cx));
                 self.canvas.aim = None;
             }
+            (self.canvas.lead, self.canvas.follows) = waits;
             ui.ctx().request_repaint();
         }
         self.canvas.layers.pass(ui, cx);

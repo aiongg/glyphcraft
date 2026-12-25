@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use super::again::{self, AGAIN, Again, Why};
 use super::ends::{self, Did, Past};
 use super::faults::{self, Fault, Flaw, Kink, What, outline};
-use super::lists::{Listing, Pick, Tab};
+use super::lists::{Listing, Pick};
 use super::pane::{Telling, named, tell};
 use super::{Mode, Weights, WeightsWords, edit, fill};
 use crate::app::tongue::Tongue;
@@ -332,7 +332,7 @@ impl Weights {
         self.finish(cx);
         self.mode = Mode::Masters;
         match one {
-            Past::Axis { axis, .. } => (self.lists.tab, self.lists.axis) = (Tab::Axes, *axis),
+            Past::Axis { axis, .. } => self.pick_row(&Pick::Axis(*axis), cx, listing),
             Past::Style(i) => self.pick_row(&Pick::Style(*i), cx, listing),
         }
         self.lists.follow = true;

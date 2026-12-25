@@ -1,4 +1,4 @@
-//! What is selected in Masters: a master, a style, or a drawing of the glyph.
+//! What is selected in Masters: a master, a style, an axis, or a drawing of the glyph.
 //!
 //! What the window marks, what Properties writes to, what Open opens and what Delete, Duplicate, Rename and Calculate act on
 //! are one thing. That is so because [`Chosen`] is the one place it is kept in, and because the functions here are the only
@@ -10,23 +10,24 @@
 //! | What Properties shows and writes to | [`Weights::shown`] |
 //! | Where that row lies, for opening it | [`Weights::place_of_row`] |
 //! | The drawing that is selected in the views of a glyph and of a word | [`Weights::chosen_drawing`], by way of [`super::selected`] |
-//! | Select a row and go there, or keep the marked one | [`Weights::pick_row`], [`Weights::keep`] |
+//! | Select a row and go there, if it has a place, or keep the marked one | [`Weights::pick_row`], [`Weights::keep`] |
 //!
 //! A pick names the thing itself. It counts in the font it was made in, and until one goes to another place on the axes
 //! ([`PlaceCx::visit`]): who comes back later has picked nothing. Beside an Edit that this screen is linked to one can pick a
 //! thing without going there, so it need not lie where one stands. With nothing picked it is what lies where one stands
-//! ([`standing`]).
+//! ([`standing`]). An axis lies nowhere: it stays picked wherever one goes, and none is marked until one is picked.
 
 use std::sync::Arc;
 
-use glyphcraft_model::{Font, Instance};
+use glyphcraft_model::{Axis, Font, Instance};
 
 use super::lists::{Listing, Pick, Tab};
 use super::{Mode, Weights, family};
 use crate::places::PlaceCx;
 use crate::places::properties::Thing;
 use crate::places::shared::doc::Doc;
-use crate::places::shared::stand::Stand;
+use crate::places::shared::followed::{followed, only};
+use crate::places::shared::stand::{Stand, same};
 use crate::places::shared::weights::Weight;
 
 /// What a person picked.
@@ -37,8 +38,10 @@ pub(super) enum What {
     /// A style, by its place among the instances of the font it is read with. [`Chosen::carry`] goes along with it from one
     /// state of the font to the next, so it is never the place it had before.
     Style(usize),
+    /// An axis, by its place among those of the font it is read with, kept as that of a style is.
+    Axis(usize),
     /// A drawing in the views of a glyph and of a word. The place says which one it is, so it stays selected when one draws or
-    /// deletes it. `layer` is what it had then, for a glyph that has two drawings of its own at one place.
+    /// deletes it, and not when its place goes. `layer` is what it had then, for a glyph that has two drawings of its own at one place.
     Drawing { place: Stand, layer: Option<String> },
 }
 
@@ -47,6 +50,7 @@ impl What {
         match row {
             Pick::Master(id) => What::Master(id.clone()),
             Pick::Style(i) => What::Style(*i),
+            Pick::Axis(i) => What::Axis(*i),
         }
     }
 
@@ -54,37 +58,56 @@ impl What {
     fn carried(&self, before: &Font, now: &Font) -> Option<What> {
         match self {
             What::Master(id) => now.master(id).is_ok().then(|| self.clone()),
-            What::Style(i) => followed(&before.instances, &now.instances, *i).map(What::Style),
-            What::Drawing { place, layer } => Some(What::Drawing { place: place.carried(before, now), layer: layer.clone() }),
+            What::Style(i) => same_style(&before.instances, &now.instances, *i).map(What::Style),
+            What::Axis(i) => same_axis(&before.axes, &now.axes, *i).map(What::Axis),
+            What::Drawing { place, layer } => same_place(place, before, now).map(|place| What::Drawing { place, layer: layer.clone() }),
+        }
+    }
+
+    /// Whether it stays picked only until one goes elsewhere on the axes.
+    fn has_place(&self) -> bool {
+        match self {
+            What::Master(_) | What::Style(_) | What::Drawing { .. } => true,
+            What::Axis(_) => false,
         }
     }
 }
 
-/// The place in `list` of the one that `is` says, if there is one only.
-fn only(list: &[Instance], is: impl Fn(&Instance) -> bool) -> Option<usize> {
-    let mut found = list.iter().enumerate().filter(|(_, one)| is(one)).map(|(i, _)| i);
-    let first = found.next()?;
-    found.next().is_none().then_some(first)
-}
-
-/// Where the style at the place `i` of `before` stands in `now`. Few formats give a style an id. Without one it is, in this
-/// order: the one at the same place, where no other style changed; the only equal one; the only one with its name. `None`
-/// when none of these tells which one it is.
-fn followed(before: &Arc<Vec<Instance>>, now: &Arc<Vec<Instance>>, i: usize) -> Option<usize> {
+/// Where the style at the place `i` of `before` stands in `now`. Few formats give a style an id; without one it is told as
+/// [`followed`] says.
+fn same_style(before: &Arc<Vec<Instance>>, now: &Arc<Vec<Instance>>, i: usize) -> Option<usize> {
     let own = before.get(i)?;
     if Arc::ptr_eq(before, now) {
         return Some(i);
     }
-    // One that is like another says nothing, in either font.
-    let known = |is: &dyn Fn(&Instance) -> bool| only(before, is).and_then(|_| only(now, is));
     if own.id.is_some() && only(before, |one| one.id == own.id).is_some() {
         return only(now, |one| one.id == own.id);
     }
-    let others_stay = before.len() == now.len() && before.iter().zip(now.iter()).enumerate().all(|(nth, (a, b))| nth == i || a == b);
-    if others_stay {
+    followed(before, now, i, |one, own| !own.name.trim().is_empty() && one.name == own.name)
+}
+
+/// Where the axis at the place `i` of `before` stands in `now`.
+fn same_axis(before: &Arc<Vec<Axis>>, now: &Arc<Vec<Axis>>, i: usize) -> Option<usize> {
+    let own = before.get(i)?;
+    if Arc::ptr_eq(before, now) {
         return Some(i);
     }
-    known(&|one| one == own).or_else(|| known(&|one| !own.name.trim().is_empty() && one.name == own.name))
+    // Two axes that are equal may have changed places, and the masters stand elsewhere on each.
+    if before == now && only(before, |one| one == own).is_none() {
+        return None;
+    }
+    followed(before, now, i, |one, own| one.tag == own.tag && one.name == own.name)
+}
+
+/// The place of a drawing once the font `before` became `now`. A drawing at a master goes along with it and is gone with it. One
+/// between masters is gone when the font has its place no longer: the nearest one it still has is that of another drawing.
+fn same_place(place: &Stand, before: &Font, now: &Font) -> Option<Stand> {
+    let there = place.carried(before, now);
+    let stays = match place.master() {
+        Some(id) => now.master(id).is_ok(),
+        None => same(there.carried(now, before).values(), place.values()),
+    };
+    stays.then_some(there)
 }
 
 /// The one thing that is picked, if there is one. Only [`Chosen::set`] picks, and only [`Chosen::now`] says what is picked.
@@ -110,12 +133,12 @@ impl Chosen {
         self.one = Some(One { doc: doc.id, visit: cx.visit(), began: (Arc::clone(font), what.clone()), now: (Arc::clone(font), Some(what)) });
     }
 
-    /// What is picked, while it counts: in its font, and as long as one stays where it was picked.
+    /// What is picked, while it counts: in its font, and as long as one stays where it was picked, unless it has no place.
     pub(super) fn now(&self, cx: &PlaceCx<'_>) -> Option<&What> {
         let one = self.one.as_ref()?;
         let doc = &cx.view.doc;
-        let counts = one.doc == doc.id && one.visit == cx.visit() && Arc::ptr_eq(&one.now.0, &doc.font);
-        one.now.1.as_ref().filter(|_| counts)
+        let counts = one.doc == doc.id && Arc::ptr_eq(&one.now.0, &doc.font);
+        one.now.1.as_ref().filter(|what| counts && (!what.has_place() || one.visit == cx.visit()))
     }
 
     /// The window read the font `doc`: the pick goes along with its thing. One that is gone, or is no longer told from others,
@@ -139,7 +162,7 @@ fn lies_at(row: &Weight, held: &Weight) -> bool {
 }
 
 /// The row of a list that is marked while nothing is picked in it: the master one stands at, or the first style there. Between
-/// them no row is marked, and Rename, Duplicate and Delete are off. This is the only place that says so.
+/// them, and among the axes, no row is marked, and Rename, Duplicate and Delete are off. This is the only place that says so.
 fn standing(tab: Tab, cx: &PlaceCx<'_>, listing: &Listing) -> Option<Pick> {
     let held = cx.view.weight()?;
     let row = match tab {
@@ -153,27 +176,33 @@ fn standing(tab: Tab, cx: &PlaceCx<'_>, listing: &Listing) -> Option<Pick> {
 impl Weights {
     /// The row of the list in front that a person picked. One picked in another list or view is none here.
     fn picked(&self, cx: &PlaceCx<'_>, listing: &Listing) -> Option<Pick> {
-        let row = match (self.lists.tab, self.chosen.now(cx)?) {
-            (Tab::Masters, What::Master(id)) => Pick::Master(id.clone()),
-            (Tab::Styles, What::Style(i)) => Pick::Style(*i),
-            _ => return None,
+        let (tab, row) = match self.chosen.now(cx)? {
+            What::Master(id) => (Tab::Masters, Pick::Master(id.clone())),
+            What::Style(i) => (Tab::Styles, Pick::Style(*i)),
+            What::Axis(i) => (Tab::Axes, Pick::Axis(*i)),
+            What::Drawing { .. } => return None,
         };
-        listing.of(&row).map(|row| row.pick.clone())
+        let listed = match &row {
+            Pick::Master(_) | Pick::Style(_) => listing.of(&row).is_some(),
+            Pick::Axis(i) => cx.view.doc.font.axes.get(*i).is_some(),
+        };
+        (tab == self.lists.tab && listed).then_some(row)
     }
 
-    /// The row of the list in front that is marked, and that all commands on a row are for. `None` also for the axes, which
-    /// have no place.
+    /// The row of the list in front that is marked, and that all commands on a row are for.
     pub(super) fn marked(&self, cx: &PlaceCx<'_>, listing: &Listing) -> Option<Pick> {
         self.picked(cx, listing).or_else(|| standing(self.lists.tab, cx, listing))
     }
 
-    /// Where the marked row lies. `None` where one stands at it, and where no row is marked: then it is the place that counts.
+    /// Where the marked row lies. `None` where one stands at it, for an axis, and where no row is marked: then it is the place that
+    /// counts.
     pub(super) fn place_of_row(&self, cx: &PlaceCx<'_>, listing: &Listing) -> Option<Stand> {
         let marked = self.marked(cx, listing)?;
         // One who was carried to where a master is drawn stands at none by name.
         let stands = match &marked {
             Pick::Master(id) => cx.stand().master() == Some(id.as_str()),
             Pick::Style(_) => true,
+            Pick::Axis(_) => return None,
         };
         if stands && self.picked(cx, listing).is_none() {
             return None;
@@ -187,8 +216,8 @@ impl Weights {
         match (self.lists.tab, self.marked(cx, listing)) {
             (Tab::Masters, _) => Some((Thing::Master, self.place_of_row(cx, listing))),
             (Tab::Styles, Some(Pick::Style(i))) => Some((Thing::Style(i), None)),
-            (Tab::Styles, _) => None,
-            (Tab::Axes, _) => cx.view.doc.font.axes.get(self.lists.axis).map(|_| (Thing::Axis(self.lists.axis), None)),
+            (Tab::Axes, Some(Pick::Axis(i))) => Some((Thing::Axis(i), None)),
+            (Tab::Styles | Tab::Axes, _) => None,
         }
     }
 
@@ -215,15 +244,25 @@ impl Weights {
             // A master may stand there by now, or none any more.
             What::Drawing { place, layer } => Some((place.clone().settled(font), layer.as_deref())),
             What::Master(id) => Some((Stand::at_master(font, id)?, Some(id.as_str()))),
-            What::Style(_) => None,
+            What::Style(_) | What::Axis(_) => None,
         }
     }
 
-    /// Selects a master or a style, whose list comes to the front, and goes to its place.
+    /// Selects a row, whose list comes to the front, and goes to the place of a master or a style.
     pub(super) fn pick_row(&mut self, row: &Pick, cx: &mut PlaceCx<'_>, listing: &Listing) {
-        self.lists.tab = if let Pick::Master(_) = row { Tab::Masters } else { Tab::Styles };
-        let Some(listed) = listing.of(row) else { return };
-        cx.move_to(Stand::of(&listed.weight));
+        self.lists.tab = match row {
+            Pick::Master(_) => Tab::Masters,
+            Pick::Style(_) => Tab::Styles,
+            Pick::Axis(_) => Tab::Axes,
+        };
+        match row {
+            Pick::Master(_) | Pick::Style(_) => {
+                let Some(listed) = listing.of(row) else { return };
+                cx.move_to(Stand::of(&listed.weight));
+            }
+            Pick::Axis(i) if cx.view.doc.font.axes.get(*i).is_none() => return,
+            Pick::Axis(_) => {}
+        }
         self.chosen.set(What::of(row), cx);
     }
 
