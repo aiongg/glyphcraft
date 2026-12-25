@@ -263,7 +263,7 @@ const STAYS: &[(&str, &str)] = &[
 
 /// The name in front of its value, as in "n Left: 50".
 fn head(name: &str) -> &str {
-    name.find(':').map_or(name, |end| &name[..=end])
+    name.split_inclusive(':').next().unwrap_or(name)
 }
 
 /// The head of the name of the control on the other side of `name` in `view`.
