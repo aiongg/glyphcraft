@@ -988,6 +988,44 @@ stands in the lookup of the exception and keeps to it.
   those by hand included, and brings them into its lookup. It refuses where the exception would
   still have no effect.
 
+## Ligatures
+
+A ligature is a glyph and the rule that joins its letters into it. The feature code says what is a
+ligature. A glyph that no rule makes is one when generated code would read its name as one.
+`glyph.makeLigature`, `glyph.setLigatureFeature` and `glyph.addGlyphs` with `ligatures` write the
+rules.
+
+- **The feature** is `liga`, `dlig`, `hlig` or `rlig`. A new ligature goes into `liga`, and a lam
+  with an alef into `rlig`, unless another one is asked for. `dlig` and `hlig` are off until
+  somebody turns them on.
+- **The name** of a new ligature is the plainest one that generated code reads as these letters in
+  this feature (`f_f_i`, `t_t.liga`), so that Update writes the same rule again. Where no name does,
+  as for letters of two stylistic sets, the name has no dots before the feature's ending and the rule
+  is written beside the generated code.
+- **A generated entry** that can say the rule is generated again. A feature that has no entry gets a
+  generated one.
+- **A written entry** gets the rule from `font.features.addRule`, and the rest of its code stays.
+  Generated code is never taken over: a rule it can't say goes into a second, written entry of the
+  same feature, behind the generated one.
+- **Alternates.** Generated `liga` and `dlig` stand before the features that make alternates, such
+  as `ss01`, so a rule there for alternate letters would never apply. It goes into a written entry
+  of the feature behind the one that makes the letters. Where a feature that is on joins the plain
+  letters before the alternates are made, no rule can work, and the ligature is refused.
+- **Letters that are joined already.** Lookups apply one after the other. Where an earlier one makes
+  `t_t` of `t t`, a rule for `t t t` never meets three letters. Such a ligature gets a further rule
+  for `t_t t`, behind the one that makes `t_t`. This holds for a new ligature, for one that moves,
+  and for the longer ones either of them comes before. In one lookup the longest rule applies, and
+  no further one is needed.
+- **A rule that is there** for the same letters wins, in whatever feature it stands, and nothing is
+  written. Added glyphs whose letters a rule joins already get none either.
+- **Moving** a ligature to another feature takes its rules out of the code of the old one, renames
+  the glyph where its name decides the feature (`t_t.liga` is `t_t` in `dlig`) and writes the rule
+  into the new one as above. A generated entry that is left empty is taken out. A rule in shared or
+  included code is not moved, and neither is a ligature that a rule of the same feature makes for
+  one language, under a condition or beside certain letters only. Every glyph a rule takes goes
+  with it.
+- **A feature that is turned off** takes no rule.
+
 ## Open questions
 
 Editor
