@@ -35,7 +35,7 @@ const PARALLEL: f64 = 1e-9;
 /// A ribbon or result contour with less area than this, in square units, is dropped.
 const MIN_AREA: f64 = 1e-9;
 /// How far from one line the nodes of a path may lie, in units, for a path that encloses nothing.
-const FLAT: f64 = 1e-6;
+const FLAT: f64 = 0.001;
 
 pub struct Extrude;
 
@@ -492,7 +492,10 @@ mod tests {
     fn a_closed_path_on_one_line_casts_no_shadow_and_stays() {
         let on_line = |points: &[(f64, f64)]| Contour::new(true, points.iter().map(|&(x, y)| Node::new(Point::new(x, y), NodeKind::Line)).collect());
         let square = rect(0.0, 0.0, 100.0, 100.0);
-        for line in [on_line(&[(300.0, 0.0), (300.0, 200.0)]), on_line(&[(1062.0, 172.0), (242.0, 992.0), (652.0, 582.0)])] {
+        // The last one has a rounded coordinate.
+        let lines: [&[(f64, f64)]; 3] =
+            [&[(300.0, 0.0), (300.0, 200.0)], &[(1062.0, 172.0), (242.0, 992.0), (652.0, 582.0)], &[(300.0, 0.0), (400.0, 300.0), (333.3333, 100.0)]];
+        for line in lines.map(on_line) {
             for keep in [false, true] {
                 assert_eq!(extrude(std::slice::from_ref(&line), 50.0, 0.0, keep, 1.0).unwrap(), std::slice::from_ref(&line));
                 let mut expected = extrude(std::slice::from_ref(&square), 50.0, 0.0, keep, 1.0).unwrap();
