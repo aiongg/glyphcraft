@@ -15,8 +15,6 @@ const MAX_PAIRS: usize = 100_000;
 const MAX_FACTS: usize = 2_000;
 /// The longest text shown of a value.
 const MAX_SHOWN: usize = 160;
-/// How deep parts are followed.
-const DEPTH: usize = 12;
 
 /// The group a letter is listed in: the one that says most.
 fn kind(what: What) -> Option<Kind> {
@@ -156,22 +154,26 @@ impl Found {
     }
 }
 
-/// Whether `glyph` is made of a letter in `changed`, at any depth.
-fn made_of<'f>(font: &'f Font, glyph: &'f Glyph, changed: &HashSet<&str>, known: &mut HashMap<&'f str, bool>, depth: usize) -> bool {
-    if depth > DEPTH {
-        return false;
+/// The letters of `font` made of one in `changed`, at any depth. Told from the parts up, so that no depth has to stop it
+/// and the order of the letters does not count.
+fn made_of<'f>(font: &'f Font, changed: &HashSet<&str>) -> HashSet<&'f str> {
+    let mut users: HashMap<&str, Vec<&'f str>> = HashMap::new();
+    for glyph in font.glyphs.iter() {
+        for part in parts(glyph) {
+            users.entry(part).or_default().push(glyph.name.as_str());
+        }
     }
-    if let Some(known) = known.get(glyph.name.as_str()) {
-        return *known;
+    let mut made = HashSet::new();
+    let mut open: Vec<&str> = changed.iter().copied().collect();
+    while let Some(part) = open.pop() {
+        for &user in users.get(part).into_iter().flatten() {
+            // Once each, so that letters made of each other end.
+            if made.insert(user) {
+                open.push(user);
+            }
+        }
     }
-    // Set first, so that letters made of each other end.
-    known.insert(glyph.name.as_str(), false);
-    let mut found = false;
-    for part in parts(glyph) {
-        found |= changed.contains(part) || font.glyph(part).is_some_and(|g| made_of(font, g, changed, known, depth + 1));
-    }
-    known.insert(glyph.name.as_str(), found);
-    found
+    made
 }
 
 /// Everything in which `now` differs from `then`. `goes` is told how many of how many letters are done and answers
@@ -197,12 +199,12 @@ pub fn compare(now: &Font, then: &Font, goes: &dyn Fn(usize, usize) -> bool) -> 
     let gone: HashSet<&str> = matched.gone.iter().map(|g| g.name.as_str()).collect();
     let new: HashSet<&str> = matched.new.iter().map(|g| g.name.as_str()).collect();
     changed.extend(gone.iter().chain(&new));
-    let mut known = HashMap::new();
+    let made = made_of(now, &changed);
     for (i, ((a, b), (what, at))) in matched.both.iter().zip(&mut whats).enumerate() {
         if !goes(matched.both.len() + i, total) {
             return None;
         }
-        if what.drawn || !made_of(now, a, &changed, &mut known, 0) {
+        if what.drawn || !made.contains(a.name.as_str()) {
             continue;
         }
         for (here, there) in &masters {
@@ -508,6 +510,28 @@ mod tests {
         now.glyphs.remove("H");
         now.add_glyph("eng", vec![0x14B], 500.0).unwrap();
         assert_eq!(off(&now, &then), [("eng".into(), Kind::New, 0), ("H".into(), Kind::Gone, 0)]);
+    }
+
+    #[test]
+    fn a_change_is_told_of_every_letter_built_on_it() {
+        let mut then = font();
+        let ids: Vec<String> = then.masters.iter().map(|m| m.id.clone()).collect();
+        // Each made of the next, many deep, and the outermost first in the font.
+        let names: Vec<String> = (0..20).map(|i| format!("deep{i}")).collect();
+        for name in &names {
+            then.add_glyph(name, vec![], 900.0).unwrap();
+        }
+        for (i, name) in names.iter().enumerate() {
+            let part = names.get(i + 1).map_or("n", String::as_str);
+            then.glyph_mut(name).unwrap().layers = ids
+                .iter()
+                .map(|id| Layer { shapes: vec![Shape::Component(Component::new(part, 0.0, 0.0))], ..Layer::new(id.as_str(), 900.0) })
+                .collect();
+        }
+        let mut now = then.clone();
+        nodes(&mut now, "n", 0, |n| n.x *= 1.5);
+        let told = off(&now, &then).into_iter().filter(|(name, kind, _)| name.starts_with("deep") && *kind == Kind::Parts).count();
+        assert_eq!(told, names.len());
     }
 
     #[test]
