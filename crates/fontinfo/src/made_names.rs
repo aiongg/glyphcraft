@@ -335,9 +335,11 @@ impl Edit<'_> {
                 return renamed(name.form, &name.text, from, to);
             }
             let kind = kind_of(name.key, name.id)?;
-            built |= next(kind, &name.text, self.before, self.after).is_some();
+            let was_built = self.was_built(kind, &name.text);
+            // One that was right and has no new form stays, also where the one above changes.
+            built |= was_built || next(kind, &name.text, self.before, self.after).is_some();
             let new = self.rename(kind, name.form, &name.text);
-            if new.is_none() && self.was_built(kind, &name.text) && self.passes_by(kind, &name.text) {
+            if new.is_none() && was_built && self.passes_by(kind, &name.text) {
                 said.stay.add(name, self.of);
             }
             new
