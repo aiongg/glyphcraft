@@ -363,7 +363,7 @@ fn the_canvas_draws_a_pinned_component_from_its_layer_or_location() {
     use glyphcraft_engine::model::{Axis, Font, GlyphTable, Master, Transform};
     let mut font = Font::new("Pinned");
     font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
-    let master = |id: &str, at: f64| Master { id: id.into(), name: id.into(), location: vec![at], ..Master::default() };
+    let master = |id: &str, at: f64| Master { id: id.into(), name: id.into(), location: PerAxis::as_read(vec![at]), ..Master::default() };
     font.masters = Arc::new(vec![master("thin", 100.0), master("black", 900.0)]);
     let mut part = Glyph::new("part");
     let mut whole = Glyph::new("whole");

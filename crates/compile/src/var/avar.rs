@@ -294,7 +294,7 @@ mod tests {
             masters
                 .iter()
                 .enumerate()
-                .map(|(k, v)| Master { id: format!("m{k}"), name: format!("M{k}"), location: vec![*v], ..Master::default() })
+                .map(|(k, v)| Master { id: format!("m{k}"), name: format!("M{k}"), location: PerAxis::as_read(vec![*v]), ..Master::default() })
                 .collect(),
         );
         let info = Arc::make_mut(&mut f.info);

@@ -142,8 +142,8 @@ fn weight_session() -> Session {
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let template = f.masters[0].clone();
     f.masters = Arc::new(vec![
-        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..template.clone() },
-        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..template },
+        Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..template.clone() },
+        Master { id: "black".into(), name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..template },
     ]);
     // The starter glyphs have layers for the starter master; give them one for each new master.
     for i in 0..f.glyphs.len() {

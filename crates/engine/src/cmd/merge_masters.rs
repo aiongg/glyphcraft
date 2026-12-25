@@ -328,7 +328,7 @@ mod native {
     fn region(p: &Params<'_>, font: &Font, ds: &Designspace, set: &[AxisRule]) -> Result<Option<RegionBox>> {
         let origin = ds.origin().and_then(|m| font.masters.get(m.index));
         for (i, r) in set.iter().enumerate().filter(|(i, _)| !ds.axes().iter().any(|a| a.font_axis == *i)) {
-            let at = origin.map_or(0.0, |m| glyphcraft_model::axes::design_value(&m.location, i));
+            let at = origin.map_or(0.0, |m| m.location.design(&font.axes, i));
             if r.min.is_some_and(|min| at < min) || r.max.is_some_and(|max| at > max) {
                 return Ok(None);
             }

@@ -504,7 +504,7 @@ pub(crate) fn entries(c: &Ctx<'_>) -> Entries {
     c.key(&mut out, WIDTH, part(&m.name_parts.width), Some(string(REGULAR)), true, "the master's width name");
     c.key(&mut out, CUSTOM, m.name_parts.custom.as_deref().filter(|s| !s.is_empty()).map(string), None, false, "the master's custom name");
     for (i, name) in AXIS_VALUES.iter().enumerate() {
-        let v = axes::design_value(&m.location, i);
+        let v = m.location.design(&font.axes, i);
         c.key(&mut out, &format!("{MASTER_PARAM}{name}"), None, Some(fontinfo::number(v)), true, "a design coordinate");
         // glyphsLib writes the weight always, the others when not zero.
         c.key(&mut out, &format!("{PLAIN}{name}"), None, (i == 0 || v != 0.0).then(|| fontinfo::number(v)), true, "a design coordinate");
@@ -1038,10 +1038,10 @@ mod tests {
         let mut bold = font.masters[0].clone();
         bold.id = "m02".into();
         bold.name = "Bold".into();
-        bold.location = vec![700.0];
+        bold.location = PerAxis::as_read(vec![700.0]);
         bold.icon = None;
         bold.params.0.push(Param::new("Color Palettes", array(vec![array(vec![array(vec![int(0), int(255)])])])));
-        Arc::make_mut(&mut font.masters)[0].location = vec![400.0];
+        Arc::make_mut(&mut font.masters)[0].location = PerAxis::as_read(vec![400.0]);
         Arc::make_mut(&mut font.masters).push(bold);
         let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
         for n in names {

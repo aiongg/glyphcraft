@@ -365,7 +365,7 @@ fn a_change_of_a_master_moves_no_part_placed_by_hand() {
             extra.insert(Family::Ufo, "kept", Value::Bool(true));
             m.extra = extra;
         }),
-        ("location", |m| m.location = vec![640.0]),
+        ("location", |m| m.location = PerAxis::as_read(vec![640.0])),
         ("names", |m| m.properties.set("familyNames", "Other", false)),
     ];
     let old = placed_by_hand();

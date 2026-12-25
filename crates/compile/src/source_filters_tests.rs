@@ -200,7 +200,7 @@ type TwoLayers<'a> = (&'a str, u32, [(f64, Vec<Shape>); 2]);
 fn two_masters(glyphs: Vec<TwoLayers<'_>>) -> Font {
     let mut f = Font::new("Two Masters");
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
-    let master = |id: &str, wght: f64| Master { id: id.into(), name: id.into(), location: vec![wght], ..Master::default() };
+    let master = |id: &str, wght: f64| Master { id: id.into(), name: id.into(), location: PerAxis::as_read(vec![wght]), ..Master::default() };
     f.masters = Arc::new(vec![master("thin", 100.0), master("black", 900.0)]);
     let glyphs = glyphs.into_iter().map(|(name, code, layers)| {
         let mut g = Glyph::new(name);
@@ -211,7 +211,7 @@ fn two_masters(glyphs: Vec<TwoLayers<'_>>) -> Font {
     f.glyphs = GlyphTable::from_glyphs(glyphs.collect());
     // Without its class the instance is 400, which would put wght 400 at 500.
     let class = Some(StyleClass::Number(500.0));
-    f.instances = Arc::new(vec![Instance { name: "Medium".into(), location: vec![500.0], weight_class: class, ..Instance::default() }]);
+    f.instances = Arc::new(vec![Instance { name: "Medium".into(), location: PerAxis::as_read(vec![500.0]), weight_class: class, ..Instance::default() }]);
     f
 }
 

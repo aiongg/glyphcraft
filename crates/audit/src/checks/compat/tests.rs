@@ -60,9 +60,9 @@ fn font() -> Font {
     font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     let masters = Arc::make_mut(&mut font.masters);
     if let Some(m) = masters.first_mut() {
-        m.location = vec![400.0];
+        m.location = PerAxis::as_read(vec![400.0]);
     }
-    masters.push(Master { id: "m02".into(), name: "Bold".into(), location: vec![700.0], ..Default::default() });
+    masters.push(Master { id: "m02".into(), name: "Bold".into(), location: PerAxis::as_read(vec![700.0]), ..Default::default() });
     font
 }
 
@@ -225,7 +225,7 @@ fn structural_checks_report_each_mismatch_once() {
     font.glyphs.push(acute);
     // Present in two of three masters, so the third master lacks it.
     let masters = Arc::make_mut(&mut font.masters);
-    masters.push(Master { id: "m03".into(), name: "Light".into(), location: vec![300.0], ..Default::default() });
+    masters.push(Master { id: "m03".into(), name: "Light".into(), location: PerAxis::as_read(vec![300.0]), ..Default::default() });
     for g in ["A", "O", "n", "t", "Aacute", "acute"] {
         if g == "acute" {
             continue;
@@ -282,8 +282,8 @@ fn structural_checks_report_each_mismatch_once() {
 fn masters_are_compared_with_their_neighbour_toward_the_default() {
     let mut font = font();
     let masters = Arc::make_mut(&mut font.masters);
-    masters.push(Master { id: "m03".into(), name: "Light".into(), location: vec![300.0], ..Default::default() });
-    masters.push(Master { id: "m04".into(), name: "Black".into(), location: vec![900.0], ..Default::default() });
+    masters.push(Master { id: "m03".into(), name: "Light".into(), location: PerAxis::as_read(vec![300.0]), ..Default::default() });
+    masters.push(Master { id: "m04".into(), name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..Default::default() });
     let r = |x: f64| shape(&rect(x, 0.0, x + 100.0, 100.0));
     let mut g = Glyph::new("x");
     for m in ["m01", "m02", "m03"] {
@@ -307,9 +307,9 @@ fn the_master_graph_lists_every_master_after_its_neighbour_with_its_place() {
     for m in masters.iter_mut() {
         m.location.push(0.0);
     }
-    masters.push(Master { id: "m03".into(), name: "Light".into(), location: vec![300.0, 0.0], ..Default::default() });
-    masters.push(Master { id: "m04".into(), name: "Medium".into(), location: vec![550.0, 0.0], ..Default::default() });
-    masters.push(Master { id: "m05".into(), name: "Italic".into(), location: vec![400.0, 1.0], ..Default::default() });
+    masters.push(Master { id: "m03".into(), name: "Light".into(), location: PerAxis::as_read(vec![300.0, 0.0]), ..Default::default() });
+    masters.push(Master { id: "m04".into(), name: "Medium".into(), location: PerAxis::as_read(vec![550.0, 0.0]), ..Default::default() });
+    masters.push(Master { id: "m05".into(), name: "Italic".into(), location: PerAxis::as_read(vec![400.0, 1.0]), ..Default::default() });
     let graph = master_graph(&font).unwrap();
     let at = |id: &str| graph.iter().position(|m| m.id == id).unwrap();
     let up = |id: &str| graph[at(id)].compared_with.clone();
@@ -369,7 +369,7 @@ fn the_designspace_setup_check_reports_what_the_engine_finds() {
 fn designspace_checks_find_shared_locations_and_extrapolated_instances() {
     let mut font = font();
     let masters = Arc::make_mut(&mut font.masters);
-    masters.push(Master { id: "m03".into(), name: "Bold Copy".into(), location: vec![700.0], ..Default::default() });
+    masters.push(Master { id: "m03".into(), name: "Bold Copy".into(), location: PerAxis::as_read(vec![700.0]), ..Default::default() });
     let mut g = glyph("a", vec![shape(&rect(0.0, 0.0, 100.0, 100.0))], vec![shape(&rect(0.0, 0.0, 120.0, 100.0))]);
     let mut brace = layer("m01", vec![shape(&rect(0.0, 0.0, 110.0, 100.0))]);
     brace.id = "brace".into();
@@ -382,9 +382,9 @@ fn designspace_checks_find_shared_locations_and_extrapolated_instances() {
     assert_eq!(r.findings[0].location.masters, vec!["m02".to_string(), "m03".to_string()]);
 
     let instances = Arc::make_mut(&mut font.instances);
-    instances.push(Instance { name: "Regular".into(), location: vec![400.0], ..Default::default() });
-    instances.push(Instance { name: "Black".into(), location: vec![900.0], ..Default::default() });
-    instances.push(Instance { name: "Hidden".into(), location: vec![100.0], exports: false, ..Default::default() });
+    instances.push(Instance { name: "Regular".into(), location: PerAxis::as_read(vec![400.0]), ..Default::default() });
+    instances.push(Instance { name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..Default::default() });
+    instances.push(Instance { name: "Hidden".into(), location: PerAxis::as_read(vec![100.0]), exports: false, ..Default::default() });
     let r = run_source(&font, "check.variations.instanceOutsideAxisRange", &NoServices);
     assert_eq!(r.findings.len(), 1, "{:#?}", r.findings);
     let f = &r.findings[0];
@@ -396,9 +396,9 @@ fn designspace_checks_find_shared_locations_and_extrapolated_instances() {
 fn instances_outside_the_axis_range_follow_the_static_exports_test() {
     let mut font = font();
     let instances = Arc::make_mut(&mut font.instances);
-    instances.push(Instance { name: "Regular".into(), location: vec![400.0], ..Default::default() });
-    instances.push(Instance { name: "Hair".into(), location: vec![400.0 - 1e-12], ..Default::default() });
-    instances.push(Instance { name: "Setting".into(), kind: Some("variable".into()), location: vec![900.0], ..Default::default() });
+    instances.push(Instance { name: "Regular".into(), location: PerAxis::as_read(vec![400.0]), ..Default::default() });
+    instances.push(Instance { name: "Hair".into(), location: PerAxis::as_read(vec![400.0 - 1e-12]), ..Default::default() });
+    instances.push(Instance { name: "Setting".into(), kind: Some("variable".into()), location: PerAxis::as_read(vec![900.0]), ..Default::default() });
     // Without the engine, the masters' range with no tolerance: the export extrapolates Hair.
     let r = run_source(&font, "check.variations.instanceOutsideAxisRange", &NoServices);
     let names: Vec<Option<&str>> = r.findings.iter().map(|f| f.location.instance.as_deref()).collect();
@@ -496,7 +496,7 @@ fn a_glyph_too_costly_to_compare_is_skipped_with_a_reason() {
     let mut font = font();
     let masters = Arc::make_mut(&mut font.masters);
     for i in 3..=64 {
-        masters.push(Master { id: format!("m{i:02}"), name: format!("M{i}"), location: vec![400.0 + f64::from(i) * 5.0], ..Default::default() });
+        masters.push(Master { id: format!("m{i:02}"), name: format!("M{i}"), location: PerAxis::as_read(vec![400.0 + f64::from(i) * 5.0]), ..Default::default() });
     }
     let ids: Vec<String> = font.masters.iter().map(|m| m.id.clone()).collect();
     let mut g = Glyph::new("many");

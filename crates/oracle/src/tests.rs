@@ -582,8 +582,8 @@ pub(crate) fn variable_layout_font() -> Font {
     let mut f = Font::new("Var Layout");
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(vec![
-        Master { id: "light".into(), name: "Light".into(), location: vec![100.0], ..Master::default() },
-        Master { id: "bold".into(), name: "Bold".into(), location: vec![900.0], ..Master::default() },
+        Master { id: "light".into(), name: "Light".into(), location: PerAxis::as_read(vec![100.0]), ..Master::default() },
+        Master { id: "bold".into(), name: "Bold".into(), location: PerAxis::as_read(vec![900.0]), ..Master::default() },
     ]);
     let layer = |master: &str, width: f64, anchors: Vec<Anchor>| {
         let mut l = Layer::new(master, width);
@@ -656,7 +656,7 @@ fn a_master_without_kerning_takes_the_interpolated_value() {
     use skrifa::raw::types::F2Dot14;
     let mut font = variable_layout_font();
     let mut masters = (*font.masters).clone();
-    masters.push(glyphcraft_model::Master { id: "mid".into(), name: "Medium".into(), location: vec![500.0], ..glyphcraft_model::Master::default() });
+    masters.push(glyphcraft_model::Master { id: "mid".into(), name: "Medium".into(), location: PerAxis::as_read(vec![500.0]), ..glyphcraft_model::Master::default() });
     font.masters = Arc::new(masters);
     let glyphs: Vec<Arc<glyphcraft_model::Glyph>> = font
         .glyphs

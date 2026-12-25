@@ -339,8 +339,9 @@ impl Font {
     /// interpolation.
     pub fn master_at(&self, location: &[f64]) -> Option<&Master> {
         self.masters.iter().find(|m| {
-            (0..self.axes.len().max(m.location.len()).max(location.len()))
-                .all(|a| (axis_value(&m.location, a) - axis_value(location, a)).abs() <= SAME_LOCATION)
+            let place = m.location.in_order(&self.axes);
+            (0..self.axes.len().max(place.len()).max(location.len()))
+                .all(|a| (axis_value(&place, a) - axis_value(location, a)).abs() <= SAME_LOCATION)
         })
     }
 
@@ -366,7 +367,7 @@ impl Font {
                 if inst.kind.is_some() {
                     return Err(ModelError::NotStatic(label));
                 }
-                let master = self.master_at(&inst.location).ok_or(ModelError::BetweenMasters(label))?;
+                let master = self.master_at(&inst.location.in_order(&self.axes)).ok_or(ModelError::BetweenMasters(label))?;
                 (master, Some(inst))
             }
         };
@@ -413,7 +414,7 @@ impl Font {
             if is_ufo_family(self.source.format) {
                 strip_instance_info(&mut properties, &mut params, lone);
                 for (tag, name) in [("wght", WEIGHT_CLASS), ("wdth", WIDTH_CLASS)] {
-                    if let Some(class) = location_class(self, &inst.location, tag) {
+                    if let Some(class) = location_class(self, &inst.location.in_order(&self.axes), tag) {
                         params.set(name, glyphcraft_plist::Value::Number(glyphcraft_plist::Number::int(class)));
                     }
                 }
@@ -445,7 +446,7 @@ impl Font {
                 let axis = self.axes.get(i)?;
                 let user = match instance {
                     Some(inst) => crate::axes::instance_axis_value(self, i, inst),
-                    None => crate::axes::mapping(self, i).to_user(axis_value(&master.location, i)),
+                    None => crate::axes::mapping(self, i).to_user(master.location.design(&self.axes, i)),
                 };
                 let range = crate::axes::range(self, i);
                 Some(ResolvedAxis { tag: axis.tag.chars().take(4).collect(), user, variable: range.minimum < range.maximum })
@@ -559,7 +560,7 @@ impl Font {
             version_major: self.version_major,
             version_minor: self.version_minor,
             master: master.id.clone(),
-            location: instance.map_or_else(|| master.location.clone(), |i| i.location.clone()),
+            location: instance.map_or(&master.location, |i| &i.location).in_order(&self.axes).into_owned(),
             axes,
             metrics,
             zones: self.alignment_zones(master),
@@ -788,7 +789,7 @@ mod tests {
     use glyphcraft_plist::Value;
 
     use super::*;
-    use crate::{AxisRule, Component, Instance, Layer, Param, Path};
+    use crate::{AxisRule, Component, Instance, Layer, Param, Path, PerAxis};
 
     fn int(i: i64) -> Value {
         Value::Number(glyphcraft_plist::Number::int(i))
@@ -869,11 +870,11 @@ mod tests {
         let panose = |first: i64| Value::Array(glyphcraft_plist::Array { items: (first..first + 10).map(int).collect(), ..Default::default() });
         Arc::make_mut(&mut f.info).params.0.push(Param::new("panose", panose(2)));
         let masters = Arc::make_mut(&mut f.masters);
-        masters[0].location = vec![100.0];
+        masters[0].location = PerAxis::as_read(vec![100.0]);
         let mut bold = masters[0].clone();
         bold.id = "m02".into();
         bold.name = "Bold".into();
-        bold.location = vec![400.0];
+        bold.location = PerAxis::as_read(vec![400.0]);
         bold.params.0.push(Param::new("vendorID", Value::String("RODS".into())));
         bold.params.0.push(Param::new("panose", panose(3)));
         bold.params.0.push(Param::new("hheaAscender", int(950)));
@@ -891,7 +892,7 @@ mod tests {
         masters[0].params.0.push(list("postscriptStemSnapH", 40));
         masters.push(bold);
         Arc::make_mut(&mut f.extra).insert(crate::Family::Designspace, "defaultSource", Value::String("m01".into()));
-        Arc::make_mut(&mut f.instances).push(Instance { name: "Bold".into(), location: vec![400.0], ..Default::default() });
+        Arc::make_mut(&mut f.instances).push(Instance { name: "Bold".into(), location: PerAxis::as_read(vec![400.0]), ..Default::default() });
         let r = f.resolve(&Target::Instance(0)).unwrap();
         assert_eq!(r.params.get("vendorID"), None, "text comes from the default source");
         assert_eq!(r.params.get("hheaAscender"), Some(&int(950)), "numbers are the master's");
@@ -907,12 +908,12 @@ mod tests {
         // A layer of the bold source's UFO has the lists of that UFO, and one of its own first.
         let masters = Arc::make_mut(&mut f.masters);
         masters[1].extra.insert(crate::Family::Designspace, "filename", Value::String("Bold.ufo".into()));
-        let mut medium = Master { id: "m03".into(), name: "Medium".into(), location: vec![200.0], ..Default::default() };
+        let mut medium = Master { id: "m03".into(), name: "Medium".into(), location: PerAxis::as_read(vec![200.0]), ..Default::default() };
         medium.extra.insert(crate::Family::Designspace, "filename", Value::String("./Bold.ufo".into()));
         medium.extra.insert(crate::Family::Designspace, "layer", Value::String("medium".into()));
         medium.params.0.push(list("postscriptStemSnapV", 90));
         masters.push(medium);
-        Arc::make_mut(&mut f.instances)[0].location = vec![200.0];
+        Arc::make_mut(&mut f.instances)[0].location = PerAxis::as_read(vec![200.0]);
         let r = f.resolve(&Target::Instance(0)).unwrap();
         assert_eq!(r.params.get("postscriptOtherBlues"), Some(&list("postscriptOtherBlues", -200).value));
         assert_eq!(r.params.get("postscriptStemSnapV"), Some(&list("postscriptStemSnapV", 90).value));
@@ -922,7 +923,7 @@ mod tests {
     fn axes_resolve_to_the_targets_user_location() {
         let mut f = font();
         f.axes.edit().push(crate::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
-        Arc::make_mut(&mut f.masters)[0].location = vec![700.0];
+        Arc::make_mut(&mut f.masters)[0].location = PerAxis::as_read(vec![700.0]);
         let r = f.resolve(&f.default_target().unwrap()).unwrap();
         assert_eq!(r.axes, [ResolvedAxis { tag: "wght".into(), user: 700.0, variable: false }]);
     }

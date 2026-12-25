@@ -244,7 +244,7 @@ fn check_refuses_numbers_that_are_not_finite_anywhere_in_the_font() {
         assert!(matches!(f.check_changed(&ok), Err(ModelError::NotFinite(_))), "{what} after an edit");
     };
     let master = |f: &mut Font, edit: &dyn Fn(&mut Master)| edit(&mut Arc::make_mut(&mut f.masters)[0]);
-    refused("master location", &|f| master(f, &|m| m.location = vec![f64::INFINITY]));
+    refused("master location", &|f| master(f, &|m| m.location = PerAxis::as_read(vec![f64::INFINITY])));
     refused("stem value", &|f| master(f, &|m| m.stem_values = vec![nan]));
     refused("number value", &|f| master(f, &|m| m.number_values = vec![nan]));
     refused("zone", &|f| master(f, &|m| m.zones = vec![AlignmentZone { pos: 0.0, size: nan }]));
@@ -254,7 +254,7 @@ fn check_refuses_numbers_that_are_not_finite_anywhere_in_the_font() {
     refused("axis value", &axis(Axis { values: vec![nan], ..Default::default() }));
     refused("axis label", &axis(Axis { labels: vec![AxisLabel { user_maximum: Some(nan), ..Default::default() }], ..Default::default() }));
     let instance = |i: Instance| move |f: &mut Font| f.instances = Arc::new(vec![i.clone()]);
-    refused("instance location", &instance(Instance { location: vec![nan], ..Default::default() }));
+    refused("instance location", &instance(Instance { location: PerAxis::as_read(vec![nan]), ..Default::default() }));
     refused("master weight", &instance(Instance { interpolation: vec![("m01".into(), nan)], ..Default::default() }));
     refused("width class", &instance(Instance { width_class: Some(StyleClass::Number(nan)), ..Default::default() }));
     refused("grid", &|f| Arc::make_mut(&mut f.info).settings.grid_length = Some(nan));

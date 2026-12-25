@@ -76,8 +76,8 @@ fn two_masters() -> Font {
     let mut f = Font::new("Var Test");
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(vec![
-        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..Master::default() },
-        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..Master::default() },
+        Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..Master::default() },
+        Master { id: "black".into(), name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..Master::default() },
     ]);
     let mut brace = layer("thin", 450.0, vec![rect(250.0)]);
     brace.id = "brace".into();
@@ -178,8 +178,8 @@ fn two_masters_vary_outlines_and_advances() {
 /// that it begins `turns` nodes before the first one; and the instance Half at 650.
 fn listed(closed: bool, nodes: &dyn Fn(f64) -> Vec<Node>, turns: [usize; 3]) -> Font {
     let mut f = two_masters();
-    Arc::make_mut(&mut f.masters).insert(1, Master { id: "regular".into(), name: "Regular".into(), location: vec![400.0], ..Master::default() });
-    Arc::make_mut(&mut f.instances).push(Instance { name: "Half".into(), location: vec![650.0], ..Instance::default() });
+    Arc::make_mut(&mut f.masters).insert(1, Master { id: "regular".into(), name: "Regular".into(), location: PerAxis::as_read(vec![400.0]), ..Master::default() });
+    Arc::make_mut(&mut f.instances).push(Instance { name: "Half".into(), location: PerAxis::as_read(vec![650.0]), ..Instance::default() });
     let drawn = |(master, (width, turn)): (&str, (f64, usize))| {
         let mut list = nodes(width);
         list.rotate_right(turn);
@@ -280,7 +280,7 @@ fn inactive_sources_are_left_out_of_their_glyph_and_of_its_composites() {
     // The decomposed composite draws `a` as it interpolates, not its inactive Black drawing.
     assert_eq!(at(&v, "c", &[("wght", 900.0)]).0, (0.0, 0.0, 150.0, 1050.0));
 
-    std::sync::Arc::make_mut(&mut f.instances).push(Instance { name: "Black".into(), location: vec![900.0], ..Instance::default() });
+    std::sync::Arc::make_mut(&mut f.instances).push(Instance { name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..Instance::default() });
     assert_eq!(crate::needs_instance_font(&f, &glyphcraft_model::Target::Instance(0)), Some(0), "an instance at the master interpolates too");
 }
 
@@ -373,7 +373,7 @@ fn advance_deltas_past_16_bits_are_refused() {
 /// disabling Black.
 fn with_settings() -> Font {
     let mut f = two_masters();
-    Arc::make_mut(&mut f.masters).insert(1, Master { id: "regular".into(), name: "Regular".into(), location: vec![400.0], ..Master::default() });
+    Arc::make_mut(&mut f.masters).insert(1, Master { id: "regular".into(), name: "Regular".into(), location: PerAxis::as_read(vec![400.0]), ..Master::default() });
     for i in 0..f.glyphs.len() {
         let mut g = f.glyphs.get_mut_at(i).unwrap();
         if let Some(thin) = g.layers.iter().find(|l| l.id == "thin").cloned()
@@ -448,8 +448,8 @@ fn a_ufo_variable_font_states_the_slant_axis_default_in_post() {
     f.source.format = glyphcraft_model::SourceFormat::Ufo;
     f.axes = vec![Axis { name: "Slant".into(), tag: "slnt".into(), ..Axis::default() }].into();
     let masters = Arc::make_mut(&mut f.masters);
-    masters[0].location = vec![-12.0];
-    masters[1].location = vec![0.0];
+    masters[0].location = PerAxis::as_read(vec![-12.0]);
+    masters[1].location = PerAxis::as_read(vec![0.0]);
     // The intermediate layer's weight is no place on this axis.
     f.glyph_mut("b").unwrap().layers.retain(|l| l.id != "brace");
     let bytes = build(&f, None).compiled.bytes;
@@ -744,7 +744,7 @@ fn touching_alternate_ranges_switch_as_the_oracles_do() {
 fn feature_code_names_start_above_the_axis_and_instance_names() {
     use glyphcraft_model::Snippet;
     let mut f = two_masters();
-    Arc::make_mut(&mut f.instances).push(Instance { name: "Medium".into(), location: vec![500.0], ..Instance::default() });
+    Arc::make_mut(&mut f.instances).push(Instance { name: "Medium".into(), location: PerAxis::as_read(vec![500.0]), ..Instance::default() });
     let code = "featureNames { name \"Swash\"; };\nsub a by b;".to_string();
     Arc::make_mut(&mut f.features).features.push(Snippet { name: "ss01".into(), code, ..Default::default() });
     let v = build(&f, None);
@@ -792,7 +792,7 @@ fn an_axis_that_goes_on_past_its_last_master_is_not_built() {
     let family = |map: &[(f64, f64)]| {
         let mut f = Font::new("Reach");
         f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
-        let master = |id: &str, at: f64| Master { id: id.into(), name: id.into(), location: vec![at], ..Master::default() };
+        let master = |id: &str, at: f64| Master { id: id.into(), name: id.into(), location: PerAxis::as_read(vec![at]), ..Master::default() };
         f.masters = Arc::new(vec![master("regular", 80.0), master("bold", 200.0)]);
         let layers = vec![layer("regular", 200.0, vec![rect(100.0)]), layer("bold", 300.0, vec![rect(200.0)])];
         f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(glyph("a", 0x61, layers))]);
@@ -1888,7 +1888,7 @@ fn variable_values_in_table_blocks_vary_and_static_fonts_read_them() {
     // at another user value would make the axis map from the instances).
     let medium = Instance {
         name: "Medium".into(),
-        location: vec![500.0],
+        location: PerAxis::as_read(vec![500.0]),
         weight_class: Some(glyphcraft_model::StyleClass::Number(500.0)),
         ..Instance::default()
     };
@@ -1946,7 +1946,7 @@ fn static_fonts_get_variable_rules_at_their_location() {
     features.features.push(snippet("ss01", "sub o by b;"));
     let instance = |name: &str, wght: f64| Instance {
         name: name.into(),
-        location: vec![wght],
+        location: PerAxis::as_read(vec![wght]),
         weight_class: Some(glyphcraft_model::StyleClass::Number(wght)),
         ..Instance::default()
     };
@@ -2074,8 +2074,8 @@ fn brace_composites() -> Font {
     let mut f = Font::new("Brace Composites");
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(vec![
-        Master { id: "light".into(), name: "Regular".into(), location: vec![400.0], ..Master::default() },
-        Master { id: "bold".into(), name: "Bold".into(), location: vec![900.0], ..Master::default() },
+        Master { id: "light".into(), name: "Regular".into(), location: PerAxis::as_read(vec![400.0]), ..Master::default() },
+        Master { id: "bold".into(), name: "Bold".into(), location: PerAxis::as_read(vec![900.0]), ..Master::default() },
     ]);
     let brace = |width: f64, shapes: Vec<Shape>| {
         let mut l = layer("light", width, shapes);
@@ -2353,7 +2353,7 @@ fn instances_compile_the_file_of_the_master_they_lie_on() {
     use glyphcraft_features::evaluate::PairEvaluator;
     use skrifa::raw::types::Tag;
     let mut f = with_feature_files("feature kern { pos a o -40; } kern;", "feature kern { pos a o -80; } kern;");
-    let instance = |name: &str, wght: f64| Instance { name: name.into(), location: vec![wght], ..Instance::default() };
+    let instance = |name: &str, wght: f64| Instance { name: name.into(), location: PerAxis::as_read(vec![wght]), ..Instance::default() };
     Arc::make_mut(&mut f.instances).extend([instance("Medium", 500.0), instance("Black", 900.0)]);
     for (index, want) in [(0, -40), (1, -80)] {
         let compiled = crate::compile(&f, &Target::Instance(index), Flavour::TrueType, &Options::default()).unwrap();
@@ -2413,7 +2413,7 @@ fn divergent(medium: bool) -> Font {
             let items = members.iter().map(|m| Value::String((*m).into())).collect();
             dict.insert(*name, Value::Array(Array { items, ..Default::default() }));
         }
-        let mut m = Master { id: id.into(), name: id.into(), location: vec![at], ..Master::default() };
+        let mut m = Master { id: id.into(), name: id.into(), location: PerAxis::as_read(vec![at]), ..Master::default() };
         m.extra.push(glyphcraft_model::Family::Ufo, "groups.plist", Value::Dict(dict));
         m
     };

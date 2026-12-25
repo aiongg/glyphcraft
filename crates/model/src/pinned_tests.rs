@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use super::*;
-use crate::{Component, Glyph, Layer, Path};
+use crate::{Component, Glyph, Layer, Path, PerAxis};
 use glyphcraft_geom::Shape as _;
 
 /// Two masters; `bar` is 100 wide in the first and 300 in the second, `wide` holds a `bar`, and
@@ -103,7 +103,7 @@ fn what_a_component_reads_is_counted() {
     let mut font = font();
     font.axes = vec![crate::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     for (m, at) in std::sync::Arc::make_mut(&mut font.masters).iter_mut().zip([0.0, 100.0]) {
-        m.location = vec![at];
+        m.location = PerAxis::as_read(vec![at]);
     }
     let line = |i: u32| crate::Node::new(f64::from(i), f64::from(i % 7), crate::NodeKind::Line);
     let long = || Shape::Path(Path::new(true, (0..2000).map(line).collect()));

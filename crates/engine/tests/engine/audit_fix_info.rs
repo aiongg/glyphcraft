@@ -239,10 +239,10 @@ fn font_instance_clean_up_sorts_by_weight_and_drops_repeats() {
     let mut s = document();
     s.edit("setup", |font| {
         font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
-        Arc::make_mut(&mut font.masters)[0].location = vec![400.0];
+        Arc::make_mut(&mut font.masters)[0].location = PerAxis::as_read(vec![400.0]);
         let list = Arc::make_mut(&mut font.instances);
         for (name, w) in [("Bold", 700.0), ("Regular", 400.0), ("Light", 300.0), ("Regular", 400.0)] {
-            list.push(Instance { location: vec![w], ..instance(name) });
+            list.push(Instance { location: PerAxis::as_read(vec![w]), ..instance(name) });
         }
         Ok(())
     })
@@ -282,10 +282,10 @@ fn font_instance_clean_up_orders_the_weights_of_each_width_where_they_stand() {
             second.id = "second".into();
             masters.push(second);
             for (master, at) in masters.iter_mut().zip(ends) {
-                master.location = vec![at, 100.0];
+                master.location = PerAxis::as_read(vec![at, 100.0]);
             }
             let class = |c: f64| Some(glyphcraft_engine::model::StyleClass::Number(c));
-            let one = |(name, wght, wdth, number): &Style| Instance { location: vec![*wght, *wdth], weight_class: class(*number), ..instance(name) };
+            let one = |(name, wght, wdth, number): &Style| Instance { location: PerAxis::as_read(vec![*wght, *wdth]), weight_class: class(*number), ..instance(name) };
             font.instances = Arc::new(styles.iter().map(one).collect());
             Ok(())
         })
@@ -447,10 +447,10 @@ fn font_instance_clean_up_sorts_instances_that_share_a_name() {
     let mut s = document();
     s.edit("setup", |font| {
         font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
-        Arc::make_mut(&mut font.masters)[0].location = vec![400.0];
+        Arc::make_mut(&mut font.masters)[0].location = PerAxis::as_read(vec![400.0]);
         let list = Arc::make_mut(&mut font.instances);
         for w in [700.0, 400.0] {
-            list.push(Instance { location: vec![w], ..instance("Regular") });
+            list.push(Instance { location: PerAxis::as_read(vec![w]), ..instance("Regular") });
         }
         Ok(())
     })

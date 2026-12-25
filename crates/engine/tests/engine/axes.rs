@@ -71,7 +71,7 @@ fn two_axes() -> Session {
         ];
         let masters = Arc::make_mut(&mut font.masters);
         let regular = masters.get_mut(0).unwrap();
-        regular.location = vec![400.0, 100.0];
+        regular.location = PerAxis::as_read(vec![400.0, 100.0]);
         let entries = [AxisLocationEntry { axis: "Weight".into(), location: 400.0 }, AxisLocationEntry { axis: "Width".into(), location: 100.0 }];
         regular.params = set_axis_location(&regular.params, &entries).unwrap();
         let metric_values = regular.metric_values.clone();
@@ -84,7 +84,7 @@ fn two_axes() -> Session {
                 ..Default::default()
             });
         }
-        Arc::make_mut(&mut font.instances).push(Instance { name: "Medium".into(), location: vec![550.0, 100.0], ..Default::default() });
+        Arc::make_mut(&mut font.instances).push(Instance { name: "Medium".into(), location: PerAxis::as_read(vec![550.0, 100.0]), ..Default::default() });
         let info = Arc::make_mut(&mut font.info);
         info.params = set_axis_mappings(&info.params, "wght", &[(300.0, 400.0), (700.0, 700.0)]).unwrap();
         info.params = set_axis_mappings(&info.params, "wdth", &[(75.0, 75.0), (100.0, 100.0)]).unwrap();
@@ -358,7 +358,7 @@ fn font_instance_placement_names_the_axes_an_export_extrapolates_on() {
         let list = Arc::make_mut(&mut font.instances);
         list.push(Instance { name: "VF".into(), kind: Some("variable".into()), ..Default::default() });
         for k in 0..12 {
-            list.push(Instance { name: format!("Far {k}"), location: vec![400.0, 100.0], ..Default::default() });
+            list.push(Instance { name: format!("Far {k}"), location: PerAxis::as_read(vec![400.0, 100.0]), ..Default::default() });
         }
         Ok(())
     })
@@ -381,7 +381,7 @@ fn font_instance_placement_names_the_axes_an_export_extrapolates_on() {
 fn ignore_out_of_bounds_instances_leaves_extrapolated_instances_out_of_the_export() {
     let mut s = two_axes();
     s.edit("ultra", |font| {
-        Arc::make_mut(&mut font.instances).push(Instance { name: "Ultra".into(), location: vec![1000.0, 100.0], ..Default::default() });
+        Arc::make_mut(&mut font.instances).push(Instance { name: "Ultra".into(), location: PerAxis::as_read(vec![1000.0, 100.0]), ..Default::default() });
         Ok(())
     })
     .unwrap();
@@ -422,7 +422,7 @@ fn ignore_out_of_bounds_instances_leaves_extrapolated_instances_out_of_the_expor
 fn export_all_lists_the_instances_ignore_out_of_bounds_leaves_out() {
     let mut s = two_axes();
     s.edit("ultra and ignore", |font| {
-        Arc::make_mut(&mut font.instances).push(Instance { name: "Ultra".into(), location: vec![1000.0, 100.0], ..Default::default() });
+        Arc::make_mut(&mut font.instances).push(Instance { name: "Ultra".into(), location: PerAxis::as_read(vec![1000.0, 100.0]), ..Default::default() });
         Arc::make_mut(&mut font.info).params.set(glyphcraft_interp::params::IGNORE_OUT_OF_BOUNDS, glyphcraft_model::plist::Value::Bool(true));
         Ok(())
     })
@@ -460,10 +460,10 @@ fn shared_tag() -> Session {
             Axis { name: "Weight Too".into(), tag: "wght".into(), ..Default::default() },
         ];
         let masters = Arc::make_mut(&mut font.masters);
-        masters[0].location = vec![400.0, 10.0];
+        masters[0].location = PerAxis::as_read(vec![400.0, 10.0]);
         let metric_values = masters[0].metric_values.clone();
-        masters.push(Master { id: "m02".into(), name: "Bold".into(), location: vec![700.0, 90.0], metric_values, ..Default::default() });
-        Arc::make_mut(&mut font.instances).push(Instance { name: "Medium".into(), location: vec![550.0, 50.0], ..Default::default() });
+        masters.push(Master { id: "m02".into(), name: "Bold".into(), location: PerAxis::as_read(vec![700.0, 90.0]), metric_values, ..Default::default() });
+        Arc::make_mut(&mut font.instances).push(Instance { name: "Medium".into(), location: PerAxis::as_read(vec![550.0, 50.0]), ..Default::default() });
         Ok(())
     })
     .unwrap();
@@ -523,7 +523,7 @@ fn drawn() -> Session {
                 l.shapes = vec![Shape::Path(Path::rect(0.0, 0.0, w, h))];
             }
         }
-        Arc::make_mut(&mut font.instances).push(Instance { name: "Medium Narrow".into(), location: vec![550.0, 80.0], ..Default::default() });
+        Arc::make_mut(&mut font.instances).push(Instance { name: "Medium Narrow".into(), location: PerAxis::as_read(vec![550.0, 80.0]), ..Default::default() });
         Ok(())
     })
     .unwrap();

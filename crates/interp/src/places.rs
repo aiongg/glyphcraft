@@ -51,7 +51,7 @@ impl Places {
             Ok(ds) => ds.axes().iter().map(AxisInfo::internal_span).collect(),
             Err(_) => design_spans(font),
         };
-        Places { masters: font.masters.iter().map(|m| (m.id.clone(), place(&m.location))).collect(), spans }
+        Places { masters: font.masters.iter().map(|m| (m.id.clone(), place(&m.location.in_order(&font.axes)))).collect(), spans }
     }
 
     /// The indices in `layers`, all of one glyph, of the intermediate layers among the `copied` ones that stand where

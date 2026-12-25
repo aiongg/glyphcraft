@@ -22,11 +22,11 @@ fn family() -> Font {
     let mut f = Font::new("Slice Sans");
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     let mut masters = (*f.masters).clone();
-    masters[0].location = vec![400.0];
+    masters[0].location = PerAxis::as_read(vec![400.0]);
     let mut bold = masters[0].clone();
     bold.id = "m02".into();
     bold.name = "Bold".into();
-    bold.location = vec![700.0];
+    bold.location = PerAxis::as_read(vec![700.0]);
     masters.push(bold);
     f.masters = Arc::new(masters);
     let glyphs = f
@@ -44,7 +44,7 @@ fn family() -> Font {
         .collect();
     f.glyphs = GlyphTable::from_glyphs(glyphs);
     let instance =
-        |name: &str, at: f64, bold: bool| Instance { name: name.into(), exports: true, location: vec![at], is_bold: bold, ..Default::default() };
+        |name: &str, at: f64, bold: bool| Instance { name: name.into(), exports: true, location: PerAxis::as_read(vec![at]), is_bold: bold, ..Default::default() };
     let mut medium = instance("Medium", 550.0, false);
     medium.properties.set("descriptions", "{{{A:width}}} {{{nothing}}}", true);
     f.instances = Arc::new(vec![

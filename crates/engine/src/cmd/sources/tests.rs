@@ -50,11 +50,11 @@ fn version_a() -> Font {
     let mut f = Font::new("Sample");
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let mut masters = (*f.masters).clone();
-    masters[0].location = vec![400.0];
+    masters[0].location = PerAxis::as_read(vec![400.0]);
     let mut bold = masters[0].clone();
     bold.id = "m02".into();
     bold.name = "Bold".into();
-    bold.location = vec![700.0];
+    bold.location = PerAxis::as_read(vec![700.0]);
     masters.push(bold);
     f.masters = Arc::new(masters);
     f.instances = Arc::new(vec![instance("Regular", 400.0)]);
@@ -90,7 +90,7 @@ fn version_b() -> Font {
     let mut black = masters[1].clone();
     black.id = "m03".into();
     black.name = "Black".into();
-    black.location = vec![900.0];
+    black.location = PerAxis::as_read(vec![900.0]);
     masters.push(black);
     Arc::make_mut(&mut f.instances).push(instance("Bold", 700.0));
     set_glyph(&mut f, "A", |g| {

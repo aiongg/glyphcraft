@@ -32,8 +32,8 @@ fn font() -> Font {
     let mut font = Font::new("Fewer");
     font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let mut light = font.masters[0].clone();
-    light.location = vec![100.0];
-    let bold = Master { id: "bold".into(), name: "Bold".into(), location: vec![900.0], ..light.clone() };
+    light.location = PerAxis::as_read(vec![100.0]);
+    let bold = Master { id: "bold".into(), name: "Bold".into(), location: PerAxis::as_read(vec![900.0]), ..light.clone() };
     let id = light.id.clone();
     font.masters = Arc::new(vec![light, bold]);
     font.glyphs = Default::default();

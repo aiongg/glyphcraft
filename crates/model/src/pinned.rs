@@ -341,7 +341,7 @@ pub fn intermediate_location(font: &Font, layer: &Layer) -> Option<Vec<f64>> {
     }
     let master = font.master(&layer.master).ok()?;
     let own = |i: usize| coords.get(i).copied().flatten().filter(|v| v.is_finite());
-    Some((0..font.axes.len()).map(|i| own(i).unwrap_or_else(|| axes::design_value(&master.location, i))).collect())
+    Some((0..font.axes.len()).map(|i| own(i).unwrap_or_else(|| master.location.design(&font.axes, i))).collect())
 }
 
 impl<'a> LocationSources<'a> {
@@ -352,7 +352,7 @@ impl<'a> LocationSources<'a> {
         if count > MAX_AXES {
             return Err(format!("the font has more than {MAX_AXES} axes"));
         }
-        let place = |m: &crate::Master| (0..count).map(|i| axes::design_value(&m.location, i)).collect::<Vec<f64>>();
+        let place = |m: &crate::Master| (0..count).map(|i| m.location.design(&font.axes, i)).collect::<Vec<f64>>();
         let origin = axes::origin(font).ok_or("the font has no masters")?;
         let home = font.master(master).unwrap_or(origin);
         let masters: Vec<(&str, Vec<f64>)> = font.masters.iter().map(|m| (m.id.as_str(), place(m))).collect();

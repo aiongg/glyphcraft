@@ -18,10 +18,10 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 fn opened() -> Session {
     let mut f = Font::new("Test Sans");
     let axis = |name: &str, tag: &str| Axis { name: name.into(), tag: tag.into(), ..Axis::default() };
-    let style = |name: &str, at: f64| Instance { name: name.into(), location: vec![at, 100.0], ..Instance::default() };
+    let style = |name: &str, at: f64| Instance { name: name.into(), location: PerAxis::as_read(vec![at, 100.0]), ..Instance::default() };
     f.axes = vec![axis("Weight", "wght"), axis("Width", "wdth")].into();
     for m in Arc::make_mut(&mut f.masters) {
-        m.location = vec![400.0, 100.0];
+        m.location = PerAxis::as_read(vec![400.0, 100.0]);
     }
     f.instances = Arc::new(vec![style("Light", 300.0), style("Bold", 700.0)]);
     let mut s = Session::new();

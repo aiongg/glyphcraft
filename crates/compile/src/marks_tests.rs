@@ -331,11 +331,11 @@ fn a_variable_font_attaches_contextual_anchors_with_their_deltas() {
     let mut f = font();
     f.axes = vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     let masters = Arc::make_mut(&mut f.masters);
-    masters[0].location = vec![100.0];
+    masters[0].location = PerAxis::as_read(vec![100.0]);
     let mut bold = masters[0].clone();
     bold.id = "m02".into();
     bold.name = "Bold".into();
-    bold.location = vec![200.0];
+    bold.location = PerAxis::as_read(vec![200.0]);
     masters.push(bold);
     for i in 0..f.glyphs.len() {
         let mut g = f.glyphs.get_mut_at(i).unwrap();
@@ -453,7 +453,7 @@ fn the_automatic_code_marker_places_the_generated_mark_lookups() {
 #[test]
 fn an_instance_attaches_marks_at_the_parts_that_are_drawn() {
     use glyphcraft_model::{Axis, AxisRule, Instance, Layer, Master};
-    let master = |id: &str, at: f64| Master { id: id.into(), name: id.into(), location: vec![at], ..Master::default() };
+    let master = |id: &str, at: f64| Master { id: id.into(), name: id.into(), location: PerAxis::as_read(vec![at]), ..Master::default() };
     let layer = |id: &str, master: &str, shapes: Vec<Shape>, anchors: &[(&str, f64, f64)]| {
         let mut l = Layer::new(master, 600.0);
         l.id = id.into();
@@ -487,7 +487,7 @@ fn an_instance_attaches_marks_at_the_parts_that_are_drawn() {
         let mut f = Font::new("Parts");
         f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         f.masters = Arc::new(vec![master("thin", 100.0), master("black", 900.0)]);
-        f.instances = Arc::new(vec![Instance { name: "Medium".into(), location: vec![500.0], ..Instance::default() }]);
+        f.instances = Arc::new(vec![Instance { name: "Medium".into(), location: PerAxis::as_read(vec![500.0]), ..Instance::default() }]);
         f.glyphs = glyphcraft_model::GlyphTable::from_glyphs(Vec::new());
         for (name, code) in [("A", 0x41), ("Adieresis", 0xC4), ("acutecomb", 0x301)] {
             f.add_glyph(name, vec![code], 600.0).unwrap();

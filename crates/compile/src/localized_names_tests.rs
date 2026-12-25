@@ -24,8 +24,8 @@ fn font() -> Font {
     let mut f = Font::new("Lang Test");
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), label_names: vec![german("Gewicht")], ..Axis::default() }].into();
     f.masters = Arc::new(vec![
-        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..Master::default() },
-        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..Master::default() },
+        Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..Master::default() },
+        Master { id: "black".into(), name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..Master::default() },
     ]);
     let mut a = Glyph::new("a");
     a.unicodes = vec![0x61];
@@ -53,7 +53,7 @@ fn german(name: &str) -> LangName {
 }
 
 fn instance(name: &str, weight: f64, deu: Option<&str>) -> Instance {
-    let mut out = Instance { name: name.into(), location: vec![weight], exports: true, ..Instance::default() };
+    let mut out = Instance { name: name.into(), location: PerAxis::as_read(vec![weight]), exports: true, ..Instance::default() };
     if let Some(deu) = deu {
         out.properties.0.push(Property {
             key: "styleNames".into(),

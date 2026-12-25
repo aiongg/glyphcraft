@@ -540,8 +540,8 @@ fn a_setting_filter_reaches_the_intermediate_layers_of_a_variable_font() {
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let template = f.masters[0].clone();
     f.masters = Arc::new(vec![
-        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..template.clone() },
-        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..template },
+        Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..template.clone() },
+        Master { id: "black".into(), name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..template },
     ]);
     let filter = Params(vec![Param::new("Filter", text("RoundCorner; 20"))]);
     f.instances = Arc::new(vec![Instance { name: "VF".into(), kind: Some("variable".into()), params: filter, ..Instance::default() }]);
@@ -604,8 +604,8 @@ fn variable_session(settings: Vec<(&str, Vec<(&str, PValue)>)>) -> Session {
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let template = f.masters[0].clone();
     f.masters = Arc::new(vec![
-        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..template.clone() },
-        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..template },
+        Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..template.clone() },
+        Master { id: "black".into(), name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..template },
     ]);
     let mut brace = layer("thin", "h500", 640.0, 260.0);
     brace.info.attrs.coordinates = vec![Some(500.0)];
@@ -870,8 +870,8 @@ fn a_filter_shifts_every_source_of_a_composite_by_its_bases_origin() {
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let template = f.masters[0].clone();
     f.masters = Arc::new(vec![
-        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..template.clone() },
-        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..template },
+        Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..template.clone() },
+        Master { id: "black".into(), name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..template },
     ]);
     let filter = Params(vec![Param::new("Filter", text("Transformations;OffsetX:20;"))]);
     f.instances = Arc::new(vec![Instance { name: "VF".into(), kind: Some("variable".into()), params: filter, ..Instance::default() }]);
@@ -959,8 +959,8 @@ fn between_masters(instances: Vec<Placed<'_>>) -> Session {
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let template = f.masters[0].clone();
     f.masters = Arc::new(vec![
-        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..template.clone() },
-        Master { id: "black".into(), name: "Black".into(), location: vec![700.0], ..template },
+        Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..template.clone() },
+        Master { id: "black".into(), name: "Black".into(), location: PerAxis::as_read(vec![700.0]), ..template },
     ]);
     f.glyphs = GlyphTable::from_glyphs(vec![
         Arc::new(glyph("H", Some('H'), vec![layer("thin", 600.0, bar(30.0, 330.0)), layer("black", 900.0, bar(90.0, 690.0))])),
@@ -973,7 +973,7 @@ fn between_masters(instances: Vec<Placed<'_>>) -> Session {
     kerning.ltr.set("black", "H", "H", -90.0);
     let instance = |(name, at, params): (&str, f64, Vec<(&str, PValue)>)| {
         let params = Params(params.into_iter().map(|(k, v)| Param::new(k, v)).collect());
-        Instance { name: name.into(), location: vec![at], params, exports: true, ..Instance::default() }
+        Instance { name: name.into(), location: PerAxis::as_read(vec![at]), params, exports: true, ..Instance::default() }
     };
     f.instances = Arc::new(instances.into_iter().map(instance).collect());
     let mut s = Session::new();

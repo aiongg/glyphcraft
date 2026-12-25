@@ -142,7 +142,7 @@ mod tests {
     use crate::sources::tests::{font_with, glyph, layer, master, rect};
 
     fn style(name: &str, at: f64) -> Instance {
-        Instance { name: name.into(), location: vec![at], ..Instance::default() }
+        Instance { name: name.into(), location: PerAxis::as_read(vec![at]), ..Instance::default() }
     }
 
     /// Light (100), Regular (400) and Bold (900) with a style at each and one between each two.

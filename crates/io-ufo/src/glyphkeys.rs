@@ -1731,7 +1731,7 @@ mod tests {
         font.axes.edit().push(glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
         let mut bold = font.masters[0].clone();
         (bold.id, bold.name, bold.location) = ("m02".into(), "Bold".into(), vec![700.0]);
-        Arc::make_mut(&mut font.masters)[0].location = vec![400.0];
+        Arc::make_mut(&mut font.masters)[0].location = PerAxis::as_read(vec![400.0]);
         Arc::make_mut(&mut font.masters).push(bold);
         let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
         for n in names {

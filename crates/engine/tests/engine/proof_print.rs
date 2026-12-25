@@ -153,7 +153,7 @@ fn placed_pages_at_a_master_have_the_form_for_a_range_of_weights() {
     use glyphcraft_model::{Axis, AxisRule, Font, Glyph, GlyphTable, Master, Path, Shape};
     let mut font = Font::new("Ranges");
     font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
-    let master = |id: &str, at: f64| Master { id: id.into(), name: id.into(), location: vec![at], ..Master::default() };
+    let master = |id: &str, at: f64| Master { id: id.into(), name: id.into(), location: PerAxis::as_read(vec![at]), ..Master::default() };
     font.masters = Arc::new(vec![master("thin", 100.0), master("black", 900.0)]);
     let mut e = Glyph::new("e");
     for (id, master, x, from) in

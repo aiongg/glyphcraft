@@ -399,7 +399,7 @@ mod tests {
         let vendor = |name: &str| Param::new("woffMetadataVendor", dict(&[("name", text(name))]));
         let master = |id: &str, weight: f64| {
             let params = Params(vec![vendor(id), Param::new("woffMetadataUniqueID", dict(&[("id", text(id))]))]);
-            Master { id: id.into(), name: id.into(), location: vec![weight], params, ..Master::default() }
+            Master { id: id.into(), name: id.into(), location: PerAxis::as_read(vec![weight]), params, ..Master::default() }
         };
         let mut font = Font::new("Web");
         font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();

@@ -198,7 +198,7 @@ fn add_for_each_master(s: &mut Session, v: &Value) -> Result<Value> {
     for &i in &indices {
         let m = font.masters.get(i).ok_or_else(|| p.bad(format!("there is no master #{i}")))?;
         let name = if m.name.trim().is_empty() { m.id.clone() } else { m.name.clone() };
-        let location: Vec<f64> = (0..axis_count).map(|a| design_value(&m.location, a)).collect();
+        let location: Vec<f64> = (0..axis_count).map(|a| m.location.design(&font.axes, a)).collect();
         if font.instances.iter().any(|inst| !is_variable_setting(inst) && target::instance_name(inst) == name) {
             warnings.push(format!("another instance is already called `{name}`"));
         }
@@ -409,7 +409,7 @@ fn imported_master(font: &Font, other: &Font, m: &Master, id: &str) -> Result<Ma
         .axes
         .iter()
         .map(|a| match other.axes.iter().position(|o| o.tag == a.tag) {
-            Some(j) => design_value(&m.location, j),
+            Some(j) => m.location.design(&font.axes, j),
             None => 0.0,
         })
         .collect();

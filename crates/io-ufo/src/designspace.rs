@@ -856,7 +856,7 @@ fn mappings_come_back(font: &Font) -> bool {
         })
         .collect();
     let locations: Vec<Vec<f64>> =
-        font.masters.iter().map(|m| (0..font.axes.len()).map(|i| glyphcraft_model::axes::design_value(&m.location, i)).collect()).collect();
+        font.masters.iter().map(|m| (0..font.axes.len()).map(|i| m.location.design(&font.axes, i)).collect()).collect();
     let extents = axes::extents(locations.iter().map(Vec::as_slice), font.axes.len());
     let sources: Vec<axes::MapSource<'_>> =
         written.iter().zip(extents).map(|((axis, map), extent)| axes::MapSource { axis, map: map.clone(), extent }).collect();
@@ -2376,7 +2376,7 @@ fn source_element(font: &Font, m: &Master, file_of: &HashMap<&str, String>, name
     if let Some(l) = source_layer(m) {
         el.set_attr("layer", l);
     }
-    let loc: Vec<f64> = (0..names.len()).map(|i| glyphcraft_model::axes::design_value(&m.location, i)).collect();
+    let loc: Vec<f64> = (0..names.len()).map(|i| m.location.design(&font.axes, i)).collect();
     if let Some(l) = location_element(names, &loc) {
         el.children.push(XNode::Element(l));
     }
@@ -2500,8 +2500,8 @@ mod tests {
 
         // A location the model holds without axes gets no element in the kept document either: our lib
         // keys have it.
-        Arc::make_mut(&mut back.masters)[0].location = vec![400.0];
-        Arc::make_mut(&mut back.instances)[0].location = vec![700.0];
+        Arc::make_mut(&mut back.masters)[0].location = PerAxis::as_read(vec![400.0]);
+        Arc::make_mut(&mut back.instances)[0].location = PerAxis::as_read(vec![700.0]);
         let again = write(&back).unwrap();
         assert!(!again.document.contains("<location"), "{}", again.document);
         assert!(again.document.contains("<axis-subsets/>"), "{}", again.document);
@@ -2736,7 +2736,7 @@ mod tests {
     fn edits_change_only_what_they_touch() {
         let (doc, ufos) = two_masters();
         let mut font = read(&doc, &ufos).unwrap();
-        Arc::make_mut(&mut font.masters)[1].location = vec![900.0];
+        Arc::make_mut(&mut font.masters)[1].location = PerAxis::as_read(vec![900.0]);
         font.glyph_mut("b").unwrap().layer_mut("light").unwrap().width = 1.0;
         let out = write(&font).unwrap();
         assert!(out.document.contains("<dimension name=\"Weight\" xvalue=\"900\"/>"), "{}", out.document);
@@ -2853,7 +2853,7 @@ mod tests {
         let mut font = read(&doc, &ufos).unwrap();
         let mut copy = font.masters[1].clone();
         copy.id = "copy".into();
-        copy.location = vec![800.0];
+        copy.location = PerAxis::as_read(vec![800.0]);
         Arc::make_mut(&mut font.masters).insert(0, copy);
         for i in 0..font.glyphs.len() {
             let mut g = font.glyphs.get_mut_at(i).unwrap();
@@ -2875,7 +2875,7 @@ mod tests {
     fn a_new_master_does_not_take_the_file_of_a_later_one() {
         let (doc, ufos) = two_masters();
         let mut font = read(&doc, &ufos).unwrap();
-        let new = Master { id: "new".into(), name: "BOLD".into(), location: vec![400.0], ..Default::default() };
+        let new = Master { id: "new".into(), name: "BOLD".into(), location: PerAxis::as_read(vec![400.0]), ..Default::default() };
         Arc::make_mut(&mut font.masters).insert(0, new);
         for i in 0..font.glyphs.len() {
             font.glyphs.get_mut_at(i).unwrap().layers.push(glyphcraft_model::Layer::new("new", 500.0));
@@ -3286,7 +3286,7 @@ mod tests {
             });
         }
         let mut font = read(&doc, &ufos).unwrap();
-        Arc::make_mut(&mut font.masters).push(Master { id: "mid".into(), name: "Mid".into(), location: vec![500.0], ..Default::default() });
+        Arc::make_mut(&mut font.masters).push(Master { id: "mid".into(), name: "Mid".into(), location: PerAxis::as_read(vec![500.0]), ..Default::default() });
         for i in 0..font.glyphs.len() {
             font.glyphs.get_mut_at(i).unwrap().layers.push(glyphcraft_model::Layer::new("mid", 500.0));
         }
@@ -3352,8 +3352,8 @@ mod tests {
         let mut bold = font.masters[0].clone();
         bold.id = "m02".into();
         bold.name = "Bold".into();
-        bold.location = vec![700.0];
-        Arc::make_mut(&mut font.masters)[0].location = vec![400.0];
+        bold.location = PerAxis::as_read(vec![700.0]);
+        Arc::make_mut(&mut font.masters)[0].location = PerAxis::as_read(vec![400.0]);
         Arc::make_mut(&mut font.masters).push(bold);
         let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
         for n in names {
@@ -3731,7 +3731,7 @@ mod tests {
             masters.push(Master { id: "m02".into(), ..masters[0].clone() });
             for (m, (name, at)) in masters.iter_mut().zip(names.into_iter().zip([300.0, 400.0])) {
                 m.name = name.into();
-                m.location = vec![at];
+                m.location = PerAxis::as_read(vec![at]);
             }
             for i in 0..f.glyphs.len() {
                 f.glyphs.get_mut_at(i).unwrap().layers.push(glyphcraft_model::Layer::new("m02", 500.0));
@@ -3782,7 +3782,7 @@ mod tests {
             m.interpolation = vec![("light".into(), 0.5), ("bold".into(), 0.5)];
             m.params.0.retain(|p| p.name != "UFO Filename");
             m.user_data.0.insert("com.example.more", Value::Bool(true));
-            m.location = vec![600.0, 0.0];
+            m.location = PerAxis::as_read(vec![600.0, 0.0]);
             let b = &mut list[1];
             b.is_italic = true;
             b.link_style = Some("Light".into());
@@ -3790,7 +3790,7 @@ mod tests {
             list[2].params.set("fileName", Value::String("Other-VF".into()));
             let mut extra = list[0].clone();
             extra.name = "Black".into();
-            extra.location = vec![1000.0, 1.0];
+            extra.location = PerAxis::as_read(vec![1000.0, 1.0]);
             // Instances come before variable fonts in the document.
             list.insert(2, extra);
         }
@@ -3890,8 +3890,8 @@ mod tests {
         let font = |map: &[(&str, f64)], at: f64| {
             let mut f = duo();
             let masters = Arc::make_mut(&mut f.masters);
-            masters[0].location = vec![80.0];
-            masters[1].location = vec![at];
+            masters[0].location = PerAxis::as_read(vec![80.0]);
+            masters[1].location = PerAxis::as_read(vec![at]);
             let mut pairs = Dict::new();
             for (user, design) in map {
                 pairs.insert(*user, glyphcraft_model::axes::number_value(*design).unwrap());
@@ -3981,8 +3981,8 @@ mod tests {
         let mut bold = font.masters[0].clone();
         bold.id = "m02".into();
         bold.name = "Bold".into();
-        bold.location = vec![1000.0];
-        Arc::make_mut(&mut font.masters)[0].location = vec![400.0];
+        bold.location = PerAxis::as_read(vec![1000.0]);
+        Arc::make_mut(&mut font.masters)[0].location = PerAxis::as_read(vec![400.0]);
         Arc::make_mut(&mut font.masters).push(bold);
         let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
         for n in names {

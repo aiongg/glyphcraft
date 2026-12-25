@@ -160,7 +160,7 @@ fn exported_past_ends(font: &Font, i: usize) -> Vec<usize> {
         .iter()
         .enumerate()
         .filter(|(_, inst)| inst.exports && is_static(inst))
-        .map(|(at, inst)| (at, axes::design_value(&inst.location, i)))
+        .map(|(at, inst)| (at, inst.location.design(&font.axes, i)))
         .unzip();
     let own = axes::mapping_parameter(font, &axis.tag).is_some_and(|points| !points.is_empty());
     let (values, low, high) = if own || axis.range.is_some() {
@@ -396,7 +396,7 @@ fn onward(font: &Font, i: usize, points: &[Point], end: f64, high: bool) -> Opti
         .iter()
         .filter(|inst| is_static(inst))
         .filter_map(|inst| {
-            let design = axes::design_value(&inst.location, i);
+            let design = inst.location.design(&font.axes, i);
             let within = out(design) > SAME_PLACE && out(design) <= reach + SAME_PLACE;
             Some(((axes::instance_stated_value(font, i, inst).filter(|_| within)?, design), !inst.exports))
         })
@@ -415,7 +415,7 @@ fn onward(font: &Font, i: usize, points: &[Point], end: f64, high: bool) -> Opti
     let last = new.last().copied().unwrap_or(edge);
     let mut guessed = false;
     if (last.1 - end).abs() > SAME_PLACE {
-        let there = |m: &&glyphcraft_model::Master| (axes::design_value(&m.location, i) - end).abs() <= SAME_PLACE;
+        let there = |m: &&glyphcraft_model::Master| (m.location.design(&font.axes, i) - end).abs() <= SAME_PLACE;
         let stated = font.masters.iter().filter(there).find_map(|m| axes::master_stated_value(font, i, m)).filter(|user| on(last.0, *user));
         let inner = new.len().checked_sub(2).and_then(|at| new.get(at)).copied().or(if new.is_empty() { before_edge } else { Some(edge) });
         let user = stated.unwrap_or_else(|| {

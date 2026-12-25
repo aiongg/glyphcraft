@@ -28,10 +28,10 @@ fn font(glyphs: Vec<Glyph>) -> Font {
     f.masters = Arc::new(
         [("thin", 100.0), ("black", 900.0)]
             .iter()
-            .map(|(id, w)| Master { id: (*id).into(), name: (*id).into(), location: vec![*w], ..Master::default() })
+            .map(|(id, w)| Master { id: (*id).into(), name: (*id).into(), location: PerAxis::as_read(vec![*w]), ..Master::default() })
             .collect(),
     );
-    f.instances = Arc::new(vec![Instance { name: "Regular".into(), location: vec![400.0], ..Instance::default() }]);
+    f.instances = Arc::new(vec![Instance { name: "Regular".into(), location: PerAxis::as_read(vec![400.0]), ..Instance::default() }]);
     f.glyphs = GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect());
     f
 }

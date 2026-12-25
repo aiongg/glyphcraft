@@ -202,7 +202,7 @@ fn add_master(font: &mut Font, warnings: &mut Vec<String>) {
     let master = Master {
         id,
         name: "Regular".into(),
-        location: vec![origin; font.axes.len()],
+        location: PerAxis::as_read(vec![origin; font.axes.len()]),
         metric_values: vec![MetricValue::default(); font.metrics.len()],
         ..Default::default()
     };

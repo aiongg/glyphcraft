@@ -47,9 +47,9 @@ fn two_masters() -> Session {
         font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
         let masters = Arc::make_mut(&mut font.masters);
         let regular = masters.get_mut(0).unwrap();
-        regular.location = vec![400.0];
+        regular.location = PerAxis::as_read(vec![400.0]);
         regular.params.0.push(Param::new("Get Hints From Master", Plist::String(Str::new("Bold"))));
-        let mut bold = Master { id: "m02".into(), name: "Bold".into(), location: vec![700.0], ..Default::default() };
+        let mut bold = Master { id: "m02".into(), name: "Bold".into(), location: PerAxis::as_read(vec![700.0]), ..Default::default() };
         bold.metric_values = regular.metric_values.clone();
         if let Some(v) = bold.metric_values.first_mut() {
             *v = MetricValue { pos: 820.0, over: 16.0 };
@@ -217,7 +217,7 @@ fn places(s: &Session, glyph: &str) -> Vec<(String, f64, bool)> {
 fn others(bold: f64, brace: f64) -> Font {
     let mut s = two_masters();
     s.edit("other places", |font| {
-        Arc::make_mut(&mut font.masters)[1].location = vec![bold];
+        Arc::make_mut(&mut font.masters)[1].location = PerAxis::as_read(vec![bold]);
         let mut a = font.glyph_mut("a")?;
         let layer = a.layers.iter_mut().find(|l| l.id == "brace-a").unwrap();
         layer.id = "brace-b".into();

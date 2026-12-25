@@ -264,8 +264,8 @@ fn marks_attach_in_a_kerned_script_of_a_variable_font() {
     s.edit("a second master", |font| {
         font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         let masters = Arc::make_mut(&mut font.masters);
-        masters[0].location = vec![100.0];
-        let (light, bold) = (masters[0].id.clone(), Master { id: "bold".into(), name: "Bold".into(), location: vec![900.0], ..masters[0].clone() });
+        masters[0].location = PerAxis::as_read(vec![100.0]);
+        let (light, bold) = (masters[0].id.clone(), Master { id: "bold".into(), name: "Bold".into(), location: PerAxis::as_read(vec![900.0]), ..masters[0].clone() });
         masters.push(bold);
         for at in 0..font.glyphs.len() {
             let mut glyph = font.glyphs.get_mut_at(at).unwrap();

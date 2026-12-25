@@ -178,7 +178,7 @@ fn size(shapes: &[FragmentShape]) -> usize {
 
 /// Where `master` stands on each axis.
 fn location_of(font: &Font, master: &Master) -> Vec<f64> {
-    (0..font.axes.len()).map(|axis| design_value(&master.location, axis)).collect()
+    (0..font.axes.len()).map(|axis| master.location.design(&font.axes, axis)).collect()
 }
 
 /// Where `layer` stands among the layers of its glyph; `None` when the font has no such master.

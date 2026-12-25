@@ -178,7 +178,7 @@ fn a_width_key_gives_a_sidebearing_key_one_unit_of_room() {
 fn brace_session() -> Session {
     let mut f = Font::new("Brace");
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
-    let master = |id: &str, wght: f64| Master { id: id.into(), name: id.into(), location: vec![wght], ..Master::default() };
+    let master = |id: &str, wght: f64| Master { id: id.into(), name: id.into(), location: PerAxis::as_read(vec![wght]), ..Master::default() };
     f.masters = Arc::new(vec![master("light", 100.0), master("bold", 900.0)]);
     let layer = |master: &str, id: &str, left: f64| {
         let mut l = Layer::new(master, 500.0);

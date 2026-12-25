@@ -28,7 +28,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use glyphcraft_model::{Font, Glyph, GlyphTable, Layer};
+use glyphcraft_model::{AxisId, Font, Glyph, GlyphTable, Layer};
 use serde_json::{Value, json};
 
 use super::{CommandSpec, cmd};
@@ -102,7 +102,10 @@ fn file_base(s: &Session, doc: &DocState, path: &std::path::Path) -> Option<Arc<
     match doc.ext::<FileBase>()? {
         FileBase::Read(font) => Some(Arc::clone(font)),
         // Files that do not read back leave the document's own font to compare with.
-        FileBase::Written { font, format, left } => written_base(s, path, font, *format, left).ok().flatten().map(Arc::new),
+        FileBase::Written { font, format, left } => written_base(s, path, font, *format, left)
+            .ok()
+            .flatten()
+            .map(|base| Arc::new(doc.ids.of_document(&base, &[&doc.saved, &doc.font]).into_owned())),
     }
 }
 
@@ -263,15 +266,19 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
     }
     // Taken before the read: a change made while reading shows on the next check.
     let stamp = doc.stamp_now();
-    let (disk, mut warnings) = read_disk(s, &path, doc.collection_face(), doc.ext::<crate::OpenedThrough>())?;
+    let (read, mut warnings) = read_disk(s, &path, doc.collection_face(), doc.ext::<crate::OpenedThrough>())?;
     let doc = s.documents().get(i).ok_or(EngineError::NoDocument)?;
     let (title, was_modified) = (doc.title.clone(), doc.modified());
     let (saved, cur) = (doc.saved.clone(), doc.font.clone());
     use super::kerning_group_edits::{Along, Version, keep_all_own_values};
     use crate::font_record::same_font_but_notes;
     let alike = crate::stated_placement::comparable;
+    let base = file_base(s, doc, &path);
+    // The file names its axes by its own numbers. In those of the document its places can be compared and taken.
+    let states: Vec<&Font> = base.as_deref().into_iter().chain([&*saved, &*cur]).collect();
+    let disk = doc.ids.of_document(&read, &states).into_owned();
     let (saved_read, cur_read, disk_read) = (alike(&saved), alike(&cur), alike(&disk));
-    let base_read = file_base(s, doc, &path).map(|base| alike(&base));
+    let base_read = base.map(|base| alike(&base));
     let base_read = base_read.as_ref().unwrap_or(&saved_read);
     let diff = compare(base_read, &saved_read, &cur_read, &disk_read);
     let text = match p.opt_str("glyph")? {
@@ -615,7 +622,7 @@ fn take_part(next: &mut Font, disk: &Font, part: &str) {
             next.version_minor = disk.version_minor;
             next.info = disk.info.clone();
         }
-        "axes" => next.axes.take_from(&disk.axes),
+        "axes" => next.axes = disk.axes.clone(),
         "masters" => {
             next.masters = disk.masters.clone();
             next.metrics = disk.metrics.clone();
@@ -837,6 +844,8 @@ fn merge(cur: &Font, disk: &Font, diff: &Diff, picks: &Picks) -> Font {
             take_part(&mut next, disk, part);
         }
     }
+    let gone: Vec<AxisId> = cur.axes.iter().map(|axis| axis.id).filter(|id| next.axes.place(*id).is_none()).collect();
+    gone.into_iter().for_each(|axis| next.forget_axis(axis));
     next
 }
 

@@ -156,10 +156,10 @@ mod tests {
         let mut f = Font::new("Astray");
         f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         let masters = [("light", 100.0), ("regular", 400.0), ("bold", 700.0)];
-        let master = |(id, at): (&str, f64)| Master { id: id.into(), name: id.into(), location: vec![at], ..Master::default() };
+        let master = |(id, at): (&str, f64)| Master { id: id.into(), name: id.into(), location: PerAxis::as_read(vec![at]), ..Master::default() };
         f.masters = Arc::new(masters.into_iter().map(master).collect());
         f.instances =
-            Arc::new((1..=7).map(|i| Instance { name: format!("{i}00"), location: vec![f64::from(i) * 100.0], ..Instance::default() }).collect());
+            Arc::new((1..=7).map(|i| Instance { name: format!("{i}00"), location: PerAxis::as_read(vec![f64::from(i) * 100.0]), ..Instance::default() }).collect());
         let mut e = Glyph::new("E");
         let mut u = Glyph::new("u");
         for ((id, at), stored) in masters.into_iter().zip(stored) {

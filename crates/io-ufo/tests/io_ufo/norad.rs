@@ -80,8 +80,8 @@ fn norad_reads_a_designspace_we_wrote() {
     let mut bold = font.masters[0].clone();
     bold.id = "bold".into();
     bold.name = "Bold".into();
-    bold.location = vec![700.0];
-    Arc::make_mut(&mut font.masters)[0].location = vec![400.0];
+    bold.location = PerAxis::as_read(vec![700.0]);
+    Arc::make_mut(&mut font.masters)[0].location = PerAxis::as_read(vec![400.0]);
     Arc::make_mut(&mut font.masters).push(bold);
     let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
     for name in names {

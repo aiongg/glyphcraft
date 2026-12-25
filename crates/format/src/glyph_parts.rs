@@ -146,6 +146,8 @@ fn glyphs(font: &Font, out: &mut dyn FnMut(&str) -> Result<(), FormatError>) -> 
 
 /// `font` without the keys of a newer build it holds, and their number.
 pub fn without_unknown(font: &Font) -> Result<(Font, usize), FormatError> {
+    let open = font;
+    let font = &*font.as_file();
     let mut rest = font.clone();
     rest.glyphs = GlyphTable::default();
     let (mut out, mut dropped) = unknown::without(&rest).map_err(encode)?.unwrap_or((rest, 0));
@@ -160,7 +162,7 @@ pub fn without_unknown(font: &Font) -> Result<(Font, usize), FormatError> {
     out.glyphs = GlyphTable::from_glyphs(glyphs.collect());
     // Not part of the JSON.
     out.source.compressed = font.source.compressed;
-    Ok((out, dropped))
+    Ok((out.with_ids_of(&[open]).into_owned(), dropped))
 }
 
 /// Fields of the font that can be very large (`files` holds images), and are optional. Past [`LARGE`] bytes one is read by

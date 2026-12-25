@@ -35,10 +35,10 @@ fn session() -> Session {
     f.masters = Arc::new(
         [("thin", 100.0), ("black", 900.0)]
             .iter()
-            .map(|(id, w)| Master { id: (*id).into(), name: (*id).into(), location: vec![*w], ..Master::default() })
+            .map(|(id, w)| Master { id: (*id).into(), name: (*id).into(), location: PerAxis::as_read(vec![*w]), ..Master::default() })
             .collect(),
     );
-    f.instances = Arc::new(vec![Instance { name: "Regular".into(), location: vec![500.0], ..Instance::default() }]);
+    f.instances = Arc::new(vec![Instance { name: "Regular".into(), location: PerAxis::as_read(vec![500.0]), ..Instance::default() }]);
     f.glyphs = GlyphTable::from_glyphs(vec![
         glyph("space", 0x20, 100.0, 100.0),
         glyph("A", 0x41, 100.0, 300.0),

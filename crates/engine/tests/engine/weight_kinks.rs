@@ -43,8 +43,8 @@ fn session() -> Session {
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let template = f.masters[0].clone();
     f.masters = Arc::new(vec![
-        Master { id: "light".into(), name: "Light".into(), location: vec![100.0], ..template.clone() },
-        Master { id: "bold".into(), name: "Bold".into(), location: vec![900.0], ..template },
+        Master { id: "light".into(), name: "Light".into(), location: PerAxis::as_read(vec![100.0]), ..template.clone() },
+        Master { id: "bold".into(), name: "Bold".into(), location: PerAxis::as_read(vec![900.0]), ..template },
     ]);
     let glyph = |name: &str, light: [(f64, f64); 2], bold: [(f64, f64); 2]| {
         let mut g = Glyph::new(name);

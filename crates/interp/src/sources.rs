@@ -367,7 +367,7 @@ pub(crate) mod tests {
 
     /// Thin (wght 100) and Black (900) with an instance at 400.
     pub(crate) fn two_masters(glyphs: Vec<Glyph>) -> Font {
-        let regular = Instance { name: "Regular".into(), location: vec![400.0], ..Instance::default() };
+        let regular = Instance { name: "Regular".into(), location: PerAxis::as_read(vec![400.0]), ..Instance::default() };
         font_with(&[("Weight", "wght")], vec![master("thin", "Thin", &[100.0]), master("black", "Black", &[900.0])], vec![regular], glyphs)
     }
 

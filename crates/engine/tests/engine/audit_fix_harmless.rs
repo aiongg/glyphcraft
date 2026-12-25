@@ -223,8 +223,8 @@ fn a_repair_that_stops_the_weights_from_blending_is_taken_back() {
             font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
             let masters = Arc::make_mut(&mut font.masters);
             masters.truncate(1);
-            masters[0].location = vec![400.0];
-            masters.push(Master { id: "m02".into(), name: "Bold".into(), location: vec![700.0], ..Default::default() });
+            masters[0].location = PerAxis::as_read(vec![400.0]);
+            masters.push(Master { id: "m02".into(), name: "Bold".into(), location: PerAxis::as_read(vec![700.0]), ..Default::default() });
             // Both masters count when a style between them, or the variable font, needs them.
             let first = masters[0].id.clone();
             let mut glyph = font.glyph_mut("o")?;

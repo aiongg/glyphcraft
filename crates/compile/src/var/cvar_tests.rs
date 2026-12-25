@@ -130,11 +130,11 @@ fn two_masters(bold_cap_height: f64) -> Font {
     let mut f = Font::new("Cvar Sans");
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     let masters = std::sync::Arc::make_mut(&mut f.masters);
-    masters[0].location = vec![100.0];
+    masters[0].location = PerAxis::as_read(vec![100.0]);
     let mut bold = masters[0].clone();
     bold.id = "m02".into();
     bold.name = "Bold".into();
-    bold.location = vec![200.0];
+    bold.location = PerAxis::as_read(vec![200.0]);
     bold.metric_values[1].pos = bold_cap_height;
     masters.push(bold);
     {
@@ -165,7 +165,7 @@ fn three_masters(medium_options: Option<&str>) -> Font {
     let mut medium = masters[0].clone();
     medium.id = "m03".into();
     medium.name = "Medium".into();
-    medium.location = vec![150.0];
+    medium.location = PerAxis::as_read(vec![150.0]);
     medium.metric_values[1].pos = 705.0;
     if let Some(text) = medium_options {
         medium.params.0.push(Param::new(glyphcraft_hinting::settings::TTF_AUTOHINT_OPTIONS, Value::String(Str::new(text))));

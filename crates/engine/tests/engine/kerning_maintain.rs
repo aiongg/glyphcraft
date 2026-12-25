@@ -375,7 +375,7 @@ fn a_renamed_group_and_a_copied_glyph_reach_the_groups_each_ufo_has_of_its_own()
     s.edit("axis", |font| {
         font.axes.edit().push(glyphcraft_engine::model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
         for (m, at) in Arc::make_mut(&mut font.masters).iter_mut().zip([400.0, 700.0]) {
-            m.location = vec![at];
+            m.location = PerAxis::as_read(vec![at]);
         }
         Ok(())
     })

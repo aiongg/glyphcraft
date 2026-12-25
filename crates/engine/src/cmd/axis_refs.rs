@@ -254,7 +254,7 @@ pub(super) fn origin_value(font: &Font, i: usize) -> f64 {
         let k = d.axes().iter().position(|a| a.font_axis == i)?;
         d.origin()?.location.0.get(k).copied()
     });
-    exact.unwrap_or_else(|| glyphcraft_model::axes::origin(font).map_or(0.0, |m| design_value(&m.location, i)))
+    exact.unwrap_or_else(|| glyphcraft_model::axes::origin(font).map_or(0.0, |m| m.location.design(&font.axes, i)))
 }
 
 /// Edits the cross-axis mappings, the ignored audit results, the interpolation curves and the

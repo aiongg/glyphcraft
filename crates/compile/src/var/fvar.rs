@@ -116,8 +116,8 @@ pub fn named_instances(font: &Font, designspace: &Designspace, warnings: &mut Ve
     let reached = |instance: &Instance| {
         origin.is_none_or(|m| {
             dropped.iter().all(|&i| {
-                let at = design_value(&m.location, i);
-                (design_value(&instance.location, i) - at).abs() <= SAME * (1.0 + at.abs())
+                let at = m.location.design(&font.axes, i);
+                (instance.location.design(&font.axes, i) - at).abs() <= SAME * (1.0 + at.abs())
             })
         })
     };

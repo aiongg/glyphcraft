@@ -187,7 +187,7 @@ fn removing_the_hints_of_a_source_clears_the_hint_master_of_each_discrete_value(
     s.edit("italic", |font| {
         font.axes = vec![Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Default::default() }].into();
         let masters = Arc::make_mut(&mut font.masters);
-        masters[0].location = vec![0.0];
+        masters[0].location = PerAxis::as_read(vec![0.0]);
         let mut italic = masters[0].clone();
         (italic.id, italic.name, italic.location) = ("m02".into(), "Italic".into(), vec![1.0]);
         masters.push(italic);

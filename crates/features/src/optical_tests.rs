@@ -151,9 +151,9 @@ fn variable_font_bounds_that_differ_between_masters_are_variable_values() {
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     {
         let masters = Arc::make_mut(&mut f.masters);
-        masters[0].location = vec![100.0];
+        masters[0].location = PerAxis::as_read(vec![100.0]);
         masters[0].params.set(OPTICAL_OFFSET, offset(int(20), int(15)));
-        let mut bold = Master { id: "m02".into(), name: "Bold".into(), location: vec![900.0], ..Default::default() };
+        let mut bold = Master { id: "m02".into(), name: "Bold".into(), location: PerAxis::as_read(vec![900.0]), ..Default::default() };
         bold.params.set(OPTICAL_OFFSET, offset(int(30), int(15)));
         masters.push(bold);
     }

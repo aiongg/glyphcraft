@@ -108,7 +108,7 @@ fn autohint_tt_run_reads_options_and_control_instructions_and_refuses_bad_ones()
 
     // The instance's parameters are read when no option is given.
     s.edit("instance", |font| {
-        let mut inst = Instance { name: "Regular".into(), location: vec![400.0], ..Instance::default() };
+        let mut inst = Instance { name: "Regular".into(), location: PerAxis::as_read(vec![400.0]), ..Instance::default() };
         inst.params.0.push(Param::new("TTFAutohint options", Plist::String("--dehint".into())));
         Arc::make_mut(&mut font.instances).push(inst);
         Ok(())
@@ -244,11 +244,11 @@ fn hint_tt_autohint_glyph_hints_a_special_layer_and_leaves_the_master_layers() {
     s.edit("special layers", |font| {
         font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
         let masters = Arc::make_mut(&mut font.masters);
-        masters[0].location = vec![100.0];
+        masters[0].location = PerAxis::as_read(vec![100.0]);
         let mut bold = masters[0].clone();
         bold.id = "m02".into();
         bold.name = "Bold".into();
-        bold.location = vec![900.0];
+        bold.location = PerAxis::as_read(vec![900.0]);
         masters.push(bold);
         let mut g = font.glyph_mut("l")?;
         let layer = |id: &str| {
@@ -288,7 +288,7 @@ fn autohinting_for_an_italic_instance_hints_the_italic_hint_master() {
     s.edit("italic", |font| {
         font.axes = vec![Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Default::default() }].into();
         let masters = Arc::make_mut(&mut font.masters);
-        masters[0].location = vec![0.0];
+        masters[0].location = PerAxis::as_read(vec![0.0]);
         let mut italic = masters[0].clone();
         (italic.id, italic.name, italic.location) = ("m02".into(), "Italic".into(), vec![1.0]);
         masters.push(italic);
@@ -298,7 +298,7 @@ fn autohinting_for_an_italic_instance_hints_the_italic_hint_master() {
             (layer.id, layer.master) = ("m02".into(), "m02".into());
             g.layers.push(layer);
         }
-        let instance = |name: &str, at: f64| Instance { name: name.into(), location: vec![at], ..Instance::default() };
+        let instance = |name: &str, at: f64| Instance { name: name.into(), location: PerAxis::as_read(vec![at]), ..Instance::default() };
         font.instances = Arc::new(vec![instance("Regular", 0.0), instance("Italic", 1.0)]);
         Ok(())
     })
@@ -346,11 +346,11 @@ fn hint_tt_autohint_glyph_interpolates_zones_only_between_masters_that_state_as_
         s.edit("masters", |font| {
             font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
             let masters = Arc::make_mut(&mut font.masters);
-            masters[0].location = vec![100.0];
+            masters[0].location = PerAxis::as_read(vec![100.0]);
             let mut bold = masters[0].clone();
             bold.id = "m02".into();
             bold.name = "Bold".into();
-            bold.location = vec![900.0];
+            bold.location = PerAxis::as_read(vec![900.0]);
             masters[0].params.0.push(zones(&[base, light_top]));
             bold.params.0.push(zones(&bold_zones));
             masters.push(bold);

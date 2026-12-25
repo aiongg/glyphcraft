@@ -45,7 +45,7 @@ fn session(masters: &[(&str, f64)], layers: Vec<Layer>) -> Session {
     let mut f = Font::new("Special");
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters =
-        Arc::new(masters.iter().map(|(id, w)| Master { id: (*id).into(), name: (*id).into(), location: vec![*w], ..Master::default() }).collect());
+        Arc::new(masters.iter().map(|(id, w)| Master { id: (*id).into(), name: (*id).into(), location: PerAxis::as_read(vec![*w]), ..Master::default() }).collect());
     let mut e = Glyph::new("e");
     e.layers = layers;
     f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(e)]);
@@ -126,7 +126,7 @@ fn six_masters() -> (Session, Vec<String>) {
     let mut f = Font::new("Special");
     let axis = |name: &str, tag: &str| Axis { name: name.into(), tag: tag.into(), ..Axis::default() };
     f.axes = vec![axis("Weight", "wght"), axis("Width", "wdth")].into();
-    let master = |(id, wg, wd): &(String, f64, f64)| Master { id: id.clone(), name: id.clone(), location: vec![*wg, *wd], ..Master::default() };
+    let master = |(id, wg, wd): &(String, f64, f64)| Master { id: id.clone(), name: id.clone(), location: PerAxis::as_read(vec![*wg, *wd]), ..Master::default() };
     f.masters = Arc::new(places.iter().map(master).collect());
     let mut e = Glyph::new("e");
     e.layers = places.iter().map(|(id, wg, wd)| layer(id, id, vec![rect(0.0, wg / 4.0 + wd)])).collect();

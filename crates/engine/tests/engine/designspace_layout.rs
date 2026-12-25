@@ -80,9 +80,9 @@ fn master_dir_takes_a_layer_source_with_its_ufo() {
     let mut heavy = font.masters[0].clone();
     heavy.id = "m02".into();
     heavy.name = "Heavy".into();
-    heavy.location = vec![1000.0];
+    heavy.location = PerAxis::as_read(vec![1000.0]);
     let list = Arc::make_mut(&mut font.masters);
-    list[0].location = vec![400.0];
+    list[0].location = PerAxis::as_read(vec![400.0]);
     list.push(heavy);
     let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
     for name in names {

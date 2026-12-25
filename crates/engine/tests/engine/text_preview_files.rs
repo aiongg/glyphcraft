@@ -41,7 +41,7 @@ fn font(tag: &str, ends: [f64; 2]) -> Font {
         ["low", "high"]
             .iter()
             .zip(ends)
-            .map(|(id, at)| Master { id: (*id).into(), name: (*id).into(), location: vec![at], ..Master::default() })
+            .map(|(id, at)| Master { id: (*id).into(), name: (*id).into(), location: PerAxis::as_read(vec![at]), ..Master::default() })
             .collect(),
     );
     for id in ["low", "high"] {
@@ -49,7 +49,7 @@ fn font(tag: &str, ends: [f64; 2]) -> Font {
         f.set_metric_pos(id, metric::DESCENDER, -200.0).unwrap();
     }
     f.instances = Arc::new(
-        ["Low", "High"].iter().zip(ends).map(|(name, at)| Instance { name: (*name).into(), location: vec![at], ..Instance::default() }).collect(),
+        ["Low", "High"].iter().zip(ends).map(|(name, at)| Instance { name: (*name).into(), location: PerAxis::as_read(vec![at]), ..Instance::default() }).collect(),
     );
     let ids = ["low", "high"];
     f.glyphs = GlyphTable::from_glyphs(vec![
@@ -278,7 +278,7 @@ fn palette_font() -> Session {
     let mut glyphs: Vec<Arc<Glyph>> = f.glyphs.iter().cloned().collect();
     glyphs[1] = Arc::new(a);
     f.glyphs = GlyphTable::from_glyphs(glyphs);
-    let at = |name: &str| Instance { name: name.into(), location: vec![500.0], ..Instance::default() };
+    let at = |name: &str| Instance { name: name.into(), location: PerAxis::as_read(vec![500.0]), ..Instance::default() };
     let mut off = at("NoColr");
     off.params.set("Export COLR Table", PlistValue::Bool(false));
     f.instances = Arc::new(vec![at("Middle"), off, Instance { kind: Some("variable".into()), ..at("Variable") }]);

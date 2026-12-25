@@ -503,9 +503,9 @@ pub(super) fn is_static(inst: &Instance) -> bool {
 /// The order static instances stand in: those that differ in weight alone rise in weight, since some applications show a
 /// family in stored order (`check.variations.instancesInOrder`). A new instance and Clean Up Instances both go by it.
 pub(super) struct WeightOrder {
-    /// The weight axis, among `axes` axes.
+    /// The weight axis, by its place among `axes`.
     weight: usize,
-    axes: usize,
+    axes: Axes,
     /// The design values of the axis fall while the weights rise.
     falls: bool,
 }
@@ -517,18 +517,18 @@ impl WeightOrder {
         let weight = font.axes.iter().position(|a| a.tag == "wght")?;
         let map = mapping(font, weight);
         let falls = map.pairs().first().zip(map.pairs().last()).is_some_and(|(light, heavy)| heavy.1 < light.1);
-        Some(Self { weight, axes: font.axes.len(), falls })
+        Some(Self { weight, axes: font.axes.clone(), falls })
     }
 
     /// A number that rises with the weight of `inst`.
     fn weight_of(&self, inst: &Instance) -> f64 {
-        let at = design_value(&inst.location, self.weight);
+        let at = inst.location.design(&self.axes, self.weight);
         if self.falls { -at } else { at }
     }
 
     fn differ_in_weight_alone(&self, a: &Instance, b: &Instance) -> bool {
-        let apart = |i: usize| (design_value(&a.location, i) - design_value(&b.location, i)).abs();
-        (0..self.axes).all(|i| i == self.weight || apart(i) < SAME_PLACE)
+        let apart = |i: usize| (a.location.design(&self.axes, i) - b.location.design(&self.axes, i)).abs();
+        (0..self.axes.len()).all(|i| i == self.weight || apart(i) < SAME_PLACE)
     }
 
     /// The index `new` goes to in `list`: behind the last of its line that is not heavier, else before the first of the
@@ -584,7 +584,7 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
         }
         let axis_count = font.axes.len();
         let mut location: Vec<f64> = match font.masters.first() {
-            Some(m) => (0..axis_count).map(|i| design_value(&m.location, i)).collect(),
+            Some(m) => (0..axis_count).map(|i| m.location.design(&font.axes, i)).collect(),
             None => (0..axis_count).map(|i| design_value(&[], i)).collect(),
         };
         place(&mut location, axis_count, &axes);

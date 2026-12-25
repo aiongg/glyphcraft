@@ -4,6 +4,7 @@
 //! read. So the list is read as a slice, and changed through [`Axes::edit`] only, which gives a new axis, or a copy, the next
 //! number.
 
+use std::collections::BTreeMap;
 use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 
@@ -41,30 +42,20 @@ impl Axes {
         self.list.iter().position(|axis| axis.id == id)
     }
 
-    /// Takes the axes of another font, whose numbers say nothing here: one with the tag of an axis of this list is that axis, any
-    /// other is new.
-    pub fn take_from(&mut self, other: &[Axis]) {
-        let mut own: Vec<(String, AxisId)> = self.list.iter().map(|axis| (axis.tag.clone(), axis.id)).collect();
-        let taken = other.iter().map(|axis| {
-            let known = own.iter().position(|(tag, _)| *tag == axis.tag).map(|i| own.remove(i).1);
-            Axis { id: known.unwrap_or_default(), ..axis.clone() }
-        });
-        let taken = taken.collect();
-        *self.edit() = taken;
-    }
-
     /// The highest number an axis of this list has or had.
     pub(crate) fn highest(&self) -> u32 {
         self.highest
     }
 
-    /// Gives axes other numbers, by pairs of the one it has and the one it gets.
-    pub(crate) fn renumber(&mut self, pairs: &[(AxisId, AxisId)]) {
-        if pairs.is_empty() {
-            return;
-        }
+    /// Lets the next axis get a number above `number`.
+    pub(crate) fn count_from(&mut self, number: u32) {
+        self.highest = self.highest.max(number);
+    }
+
+    /// Gives axes other numbers. Only [`crate::Font::renumber_axes`] does it, which takes the positions along.
+    pub(crate) fn renumber(&mut self, numbers: &BTreeMap<AxisId, AxisId>) {
         for axis in Arc::make_mut(&mut self.list) {
-            if let Some((_, to)) = pairs.iter().find(|(from, _)| *from == axis.id) {
+            if let Some(to) = numbers.get(&axis.id) {
                 axis.id = *to;
             }
             self.highest = self.highest.max(axis.id.number());
@@ -79,10 +70,11 @@ impl Deref for Axes {
     }
 }
 
-/// Two lists are equal when their axes say the same in the same order, whichever numbers they have.
+/// Two lists are equal when their axes say the same in the same order and are the same axes: a position means the same in both. A
+/// list of another font has other numbers ([`crate::Font::with_ids_of`]).
 impl PartialEq for Axes {
     fn eq(&self, other: &Axes) -> bool {
-        self.shares(other) || self.list == other.list
+        self.shares(other) || self.list == other.list && self.list.iter().zip(other.list.iter()).all(|(a, b)| a.id == b.id)
     }
 }
 
@@ -173,14 +165,5 @@ mod tests {
         let before = axes.clone();
         assert_eq!(axes.edit().len(), 4);
         assert!(axes.shares(&before), "looking at it changes nothing");
-    }
-
-    #[test]
-    fn the_axes_of_another_font_are_told_by_their_tags() {
-        let mut axes = Axes::from(vec![axis("wght"), axis("wdth"), axis("twin"), axis("twin")]);
-        let other = Axes::from(vec![axis("opsz"), axis("twin"), Axis { hidden: true, ..axis("wght") }, axis("twin"), axis("twin")]);
-        axes.take_from(&other);
-        assert_eq!(numbers(&axes), [("opsz", 5), ("twin", 3), ("wght", 1), ("twin", 4), ("twin", 6)]);
-        assert_eq!(axes, other);
     }
 }

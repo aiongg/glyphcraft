@@ -47,15 +47,15 @@ fn weight_font(family: &str, glyphs: Vec<Arc<Glyph>>, kern: (&str, &str, f64, f6
     let mut f = Font::new(family);
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(vec![
-        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..Master::default() },
-        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..Master::default() },
+        Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..Master::default() },
+        Master { id: "black".into(), name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..Master::default() },
     ]);
     f.glyphs = GlyphTable::from_glyphs(glyphs);
     let kerning = Arc::make_mut(&mut f.kerning);
     kerning.ltr.set("thin", kern.0, kern.1, kern.2);
     kerning.ltr.set("black", kern.0, kern.1, kern.3);
     f.instances = Arc::new(
-        instances.iter().map(|(name, w)| Instance { name: (*name).into(), location: vec![*w], exports: true, ..Instance::default() }).collect(),
+        instances.iter().map(|(name, w)| Instance { name: (*name).into(), location: PerAxis::as_read(vec![*w]), exports: true, ..Instance::default() }).collect(),
     );
     let built = compile_variable(&f, None, &Options::default(), &VariableOptions { flavour, ..VariableOptions::default() }).unwrap();
     read(&built.compiled.bytes, 0).unwrap()
@@ -241,8 +241,8 @@ fn fonts_with_different_axes_or_a_static_font_are_refused() {
         let mut f = Font::new("Narrow");
         f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         f.masters = Arc::new(vec![
-            Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..Master::default() },
-            Master { id: "bold".into(), name: "Bold".into(), location: vec![700.0], ..Master::default() },
+            Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..Master::default() },
+            Master { id: "bold".into(), name: "Bold".into(), location: PerAxis::as_read(vec![700.0]), ..Master::default() },
         ]);
         f.glyphs = GlyphTable::from_glyphs(vec![glyph(
             "x",

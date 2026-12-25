@@ -646,7 +646,7 @@ fn keys_on_brace_layers_read_the_interpolated_glyph_and_the_cache_follows_it() {
     let mut f = font();
     f.axes = vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     for (m, w) in Arc::make_mut(&mut f.masters).iter_mut().zip([100.0, 900.0]) {
-        m.location = vec![w];
+        m.location = PerAxis::as_read(vec![w]);
     }
     set_glyph_key(&mut f, "o", Field::Left, "=n");
     {

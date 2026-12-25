@@ -194,8 +194,8 @@ fn a_variable_font_opens_with_each_masters_anchor_positions() {
     let mut f = Font::new("Var Anchors");
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(vec![
-        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..Master::default() },
-        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..Master::default() },
+        Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..Master::default() },
+        Master { id: "black".into(), name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..Master::default() },
     ]);
     let layer = |master: &str, w: f64, anchors: Vec<Anchor>| {
         let mut l = Layer::new(master, 600.0);
@@ -341,8 +341,8 @@ fn an_anchor_that_peaks_between_the_layers_is_warned_about() {
         let mut f = Font::new("Bent Anchor");
         f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         f.masters = Arc::new(vec![
-            Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..Master::default() },
-            Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..Master::default() },
+            Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..Master::default() },
+            Master { id: "black".into(), name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..Master::default() },
         ]);
         let glyph = |name: &str, unicode: u32| {
             let mut g = Glyph::new(name);

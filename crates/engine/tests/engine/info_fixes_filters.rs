@@ -142,12 +142,12 @@ fn weight_font() -> Session {
     let mut s = Session::with_document();
     s.edit("setup", |font| {
         font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
-        Arc::make_mut(&mut font.masters)[0].location = vec![400.0];
+        Arc::make_mut(&mut font.masters)[0].location = PerAxis::as_read(vec![400.0]);
         let list = Arc::make_mut(&mut font.instances);
         for (name, w, exports) in
             [("Bold", 700.0, true), ("Regular", 400.0, true), ("Regular", 400.0, false), ("Light", 300.0, true), ("Regular", 400.0, true)]
         {
-            list.push(Instance { location: vec![w], exports, ..instance(name) });
+            list.push(Instance { location: PerAxis::as_read(vec![w]), exports, ..instance(name) });
         }
         Ok(())
     })

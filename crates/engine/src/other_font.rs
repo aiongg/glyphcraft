@@ -147,7 +147,7 @@ impl What {
 pub fn masters(now: &Font, then: &Font) -> Vec<(String, String)> {
     let axes_alike = !now.axes.is_empty() && now.axes.len() == then.axes.len() && now.axes.iter().zip(then.axes.iter()).all(|(a, b)| a.tag == b.tag);
     let place = |a: &Master, b: &Master| {
-        axes_alike && (0..now.axes.len()).all(|i| (axes::design_value(&a.location, i) - axes::design_value(&b.location, i)).abs() < EXACT)
+        axes_alike && (0..now.axes.len()).all(|i| (a.location.design(&now.axes, i) - b.location.design(&then.axes, i)).abs() < EXACT)
     };
     let name = |a: &Master, b: &Master| now.master_name(a).eq_ignore_ascii_case(then.master_name(b));
     let mut used: HashSet<&str> = HashSet::new();

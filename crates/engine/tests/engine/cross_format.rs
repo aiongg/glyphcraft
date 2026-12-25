@@ -206,7 +206,7 @@ fn instances_trip(font: &Font, back: &Font, diffs: &mut Vec<String>) {
         }
         for (x, y) in a.into_iter().zip(b) {
             let what = format!("instance `{}`", x.name);
-            let loc = |f: &Font, i: &Instance| (0..f.axes.len()).map(|k| axes::design_value(&i.location, k)).collect::<Vec<_>>();
+            let loc = |f: &Font, i: &Instance| (0..f.axes.len()).map(|k| i.location.design(&f.axes, k)).collect::<Vec<_>>();
             let sorted = |i: &Instance| {
                 let mut w = i.interpolation.clone();
                 w.sort_by(|p, q| p.0.cmp(&q.0));

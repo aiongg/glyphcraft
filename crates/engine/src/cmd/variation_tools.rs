@@ -647,7 +647,7 @@ fn add_styles(s: &mut Session, copy: &str, original: &str, tag: &str) -> Result<
         // The class a master's place on the axis `of` stands for; the one of the instance beside it, on another axis.
         let class = |of: &str, usual: f64| {
             let known = like.map(|i| axes::instance_class_value(i, of)).filter(|_| tag != of);
-            let there = || font.axes.iter().position(|a| a.tag == of).map(|i| axes::mapping(font, i).to_user(axes::design_value(&m.location, i)));
+            let there = || font.axes.iter().position(|a| a.tag == of).map(|i| axes::mapping(font, i).to_user(m.location.design(&font.axes, i)));
             known.or_else(there).filter(|v| v.is_finite()).unwrap_or(usual)
         };
         let name = if m.name.trim().is_empty() { &m.id } else { &m.name };
@@ -791,7 +791,7 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
                 if m.id == id {
                     state_location(&p, m, &axis_label, external)?;
                 } else if existing.is_none() {
-                    let own = axes::design_value(&m.location, at);
+                    let own = m.location.design(&font.axes, at);
                     state_location(&p, m, &axis_label, own)?;
                 }
             }
