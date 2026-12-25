@@ -35,7 +35,8 @@ neither. Both are tested in `crates/pathops` (`exact_fill_tests.rs`).
 - `Topology::can_merge` (`src/topology.rs`) joins the two pieces of a curve that was split at its
   highest or lowest point. It also joined pieces of two different curves that meet at such a point,
   such as a side two contours share, and lost a curve. `Topology::is_split_point` checks that both
-  pieces are the two sides of one split.
+  pieces are the two sides of one split. `can_merge` also takes each output segment for a single
+  piece, which holds for `Correctness::GoodEnough`, the mode used here, and not for the other mode.
 
 ### Files
 

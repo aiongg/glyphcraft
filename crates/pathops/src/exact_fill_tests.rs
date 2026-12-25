@@ -1,6 +1,6 @@
 //! Results of the boolean operations that must fill what their input fills, checked against a fill of
-//! the input that does not use the engine: every curve of a result, not only its nodes, is where the
-//! input drew it.
+//! the input that does not use the engine. A difference shows when it is more than about six units
+//! wide, so a curve that is lost or bent fails, and a hairline or a rounded point does not.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use glyphcraft_geom::{BezPath, Point, Shape};
@@ -11,6 +11,11 @@ use crate::boolean::{BoolOp, binary};
 const SHARED_SIDE: [&str; 2] = [
     "M162,342 C220,164 235,77 419,94 C603,110 581,467 527,547 C474,627 105,520 162,342 Z",
     "M491,588 C438,668 69,561 126,383 L162,342 C105,520 474,627 527,547 L491,588 Z",
+];
+/// A round shape, and a band along the outside of its left half that has that side in common with it.
+const BAND: [&str; 2] = [
+    "M480,491 C355,629 103,560 94,422 C86,284 252,-4 410,81 C567,166 604,353 480,491 Z",
+    "M60,397 C52,259 218,-29 376,56 L410,81 C252,-4 86,284 94,422 L60,397 Z",
 ];
 /// The section sign of Newsreader 6pt ExtraBold (OFL).
 const SECTION: [&str; 2] = [
@@ -26,17 +31,18 @@ fn paths(svg: &[&str]) -> Vec<BezPath> {
     svg.iter().map(|s| BezPath::from_svg(s).unwrap()).collect()
 }
 
-/// Places, `step` units apart, where the union of `input` and `result` differ together with all
-/// eight places around them.
-fn differing(input: &[BezPath], result: &[BezPath], step: f64) -> Vec<(f64, f64)> {
-    let mut all = BezPath::new();
-    input.iter().for_each(|p| all.extend(p.elements().iter().copied()));
-    let mut out = BezPath::new();
-    result.iter().for_each(|p| out.extend(p.elements().iter().copied()));
-    let area = all.bounding_box().union(out.bounding_box()).inflate(step, step);
+fn joined(paths: &[BezPath]) -> BezPath {
+    paths.iter().flat_map(|p| p.elements().iter().copied()).collect()
+}
+
+/// Places, `step` units apart, that `result` fills and `a` without `b` does not, or the other way
+/// round, together with all eight places around them.
+fn differing(a: &[BezPath], b: &[BezPath], result: &[BezPath], step: f64) -> Vec<(f64, f64)> {
+    let (a, b, out) = (joined(a), joined(b), joined(result));
+    let area = a.bounding_box().union(out.bounding_box()).inflate(step, step);
     let (w, h) = ((area.width() / step) as usize + 1, (area.height() / step) as usize + 1);
     let at = |x: usize, y: usize| Point::new(area.x0 + (x as f64 + 0.37) * step, area.y0 + (y as f64 + 0.41) * step);
-    let wrong: Vec<bool> = (0..w * h).map(|i| at(i % w, i / w)).map(|p| (all.winding(p) != 0) != (out.winding(p) != 0)).collect();
+    let wrong: Vec<bool> = (0..w * h).map(|i| at(i % w, i / w)).map(|p| (a.winding(p) != 0 && b.winding(p) == 0) != (out.winding(p) != 0)).collect();
     (0..w * h)
         .filter(|i| {
             let (x, y) = (i % w, i / w);
@@ -48,9 +54,13 @@ fn differing(input: &[BezPath], result: &[BezPath], step: f64) -> Vec<(f64, f64)
 }
 
 fn union_fills_the_same(svg: &[&str]) {
-    let input = paths(svg);
-    let result = binary(&input, &[], BoolOp::Union).unwrap();
-    let wrong = differing(&input, &result, 3.0);
+    fills_the_same(&paths(svg), &[], BoolOp::Union);
+}
+
+/// `op` is the union with nothing or the difference.
+fn fills_the_same(a: &[BezPath], b: &[BezPath], op: BoolOp) {
+    let result = binary(a, b, op).unwrap();
+    let wrong = differing(a, b, &result, 2.0);
     let drawn: Vec<String> = result.iter().map(BezPath::to_svg).collect();
     assert!(wrong.is_empty(), "{} places differ, first {:?}\n{}", wrong.len(), wrong.first(), drawn.join("\n"));
 }
@@ -58,6 +68,16 @@ fn union_fills_the_same(svg: &[&str]) {
 #[test]
 fn a_side_drawn_twice_keeps_its_whole_curve() {
     union_fills_the_same(&SHARED_SIDE);
+}
+
+#[test]
+fn subtracting_a_shape_that_shares_a_side_keeps_the_whole_curve() {
+    let (shape, band) = (paths(&BAND[..1]), paths(&BAND[1..]));
+    let turned: Vec<BezPath> = band.iter().map(BezPath::reverse_subpaths).collect();
+    for b in [band, turned] {
+        fills_the_same(&shape, &b, BoolOp::Difference);
+        fills_the_same(&b, &shape, BoolOp::Difference);
+    }
 }
 
 #[test]

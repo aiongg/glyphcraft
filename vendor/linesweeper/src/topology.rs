@@ -1179,7 +1179,8 @@ impl<W: WindingNumber> Topology<W> {
     ///
     /// Two input segments with their extrema at the same point also meet there, for example a
     /// side that two contours share, drawn in opposite directions. Their parameters have nothing
-    /// to do with each other, so they can't be merged.
+    /// to do with each other, so they can't be merged. Input segments are compared by value: of two
+    /// identical ones, `merge_coincident` can keep one piece of each, and those do merge.
     fn is_split_point(&self, idx: HalfOutputSegIdx) -> bool {
         // The input segment, the parameter of `idx` in it, and whether the monotonic piece
         // starts (rather than ends) there.
