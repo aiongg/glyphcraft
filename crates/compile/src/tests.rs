@@ -468,6 +468,27 @@ fn two_masters() -> Font {
     f
 }
 
+/// Contextual kerning is kept in the model and written by no export: each export names the
+/// contexts that have a value in the masters it writes, and counts those it does not name.
+#[test]
+fn an_export_says_that_contextual_kerning_is_left_out() {
+    let mut f = two_masters();
+    let context = |name: &str, master: &str| glyphcraft_model::KernContext { context: name.into(), values: vec![(master.into(), -20.0)] };
+    let kerning = Arc::make_mut(&mut f.kerning);
+    kerning.context = vec![context("A V | T", "m01"), context("T o | period", "m02")];
+    let lost = |warnings: &[String]| -> Vec<String> { warnings.iter().filter(|w| w.contains("contextual kerning")).cloned().collect() };
+
+    let out = compile_ttf(&f, &Options::default()).unwrap();
+    assert_eq!(lost(&out.warnings), ["1 contextual kerning pair was left out of the font: `A V | T`"]);
+    let var = crate::var::compile_variable(&f, None, &Options::default(), &crate::var::VariableOptions::default()).unwrap();
+    assert_eq!(lost(&var.compiled.warnings), ["2 contextual kerning pairs were left out of the font: `A V | T`, `T o | period`"]);
+
+    Arc::make_mut(&mut f.kerning).context = (0..12).map(|i| context(&format!("context {i}"), "m01")).collect();
+    let out = compile_ttf(&f, &Options::default()).unwrap();
+    let said = lost(&out.warnings);
+    assert!(said.len() == 1 && said[0].starts_with("12 contextual kerning pairs") && said[0].ends_with("`context 9` and 2 more"), "{said:?}");
+}
+
 fn master_param(f: &mut Font, master: usize, name: &str, v: glyphcraft_model::plist::Value) {
     Arc::make_mut(&mut f.masters)[master].params.0.push(glyphcraft_model::Param::new(name, v));
 }
