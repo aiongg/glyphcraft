@@ -28,20 +28,32 @@ settings. The window without places keeps the one above.
 - Sections: General, Theme, Appearance, Canvas, Editing, Export, Keyboard Shortcuts; Sample Texts, Word Lists,
   Languages; Device Preview, Extensions. `app.settings {section}` takes `theme` and `canvas` here too.
 - A change applies at once. OK keeps the changes; Cancel, Escape and the close box put everything back.
+- Escape while one types leaves the field, and the next one is Cancel. During a drag of a slider, a number or a colour it
+  gives up the drag: what the row writes is stored as it was before, and a setting nobody set is unset again.
 - A row whose value differs from its default has Reset beside it, and the sign beside the section's title resets the
-  section. Keyboard Shortcuts is reset as a whole.
-- Search finds rows by title, group and keywords, in the window's language and in English. A section that holds a list
-  is found as one row that opens it.
+  section. The two sets of themes have no Reset of their own: one picks another, or resets the section. In Keyboard
+  Shortcuts a command's default is taken back from another command that has it by now.
+- Search finds rows by title, group, section and keywords, in the window's language and in English. A section that holds a
+  list is found as one row that opens it. The search of the window leads to the same sections and rows, by the names of the
+  window without places too.
+- `settings.editShortcuts` while this window is open shows its section Keyboard Shortcuts, at the command it names.
+- Files compressed above another size than the ones offered show it in MB, KB or bytes; Slow drag and Sidebearings show the
+  decimals that are stored.
 - Theme holds mode, contrast, which apps the choice is for, the themes as pictures (one for light, one for dark) and
   import. Appearance holds text size, control spacing and motion.
 - Canvas holds node size, one opacity for guides and hints, marks at the selected anchor, Paper in dark mode and seven
-  colours: Canvas, Outline, Corner nodes, Smooth nodes, Height lines, Background, Other layers. A colour field shows
-  what Edit draws with; Reset takes the choice away for light and dark together.
+  colours: Canvas, Outline, Corner nodes, Smooth nodes, Height lines, Background, Other layers. A colour field and the
+  drawing below show what Edit draws with, for light and for dark; Reset takes the choice away for light and dark together.
+- The height lines show with `appearance.guideOpacity.metricLines`. A colour picked for them is drawn as picked: the opacity
+  goes into the colours of both sets and its setting is cleared. Reset clears it too, and is offered for it alone.
 - Guides and hints writes `appearance.guideOpacity` and clears its values for local guides, global guides and hint
   bands.
 - Paper in dark mode writes both `appearance.alwaysLightModeEditView` and `…FontView`; neither choice is marked while
-  they differ. It keeps the middle of Edit and of Glyphs light under a dark window.
-- General ends with New window design while the window without places exists. It takes effect with OK and has no Reset.
+  they differ. It keeps the middle of Edit and of Glyphs light under a dark window: the paper and what is drawn on it, in
+  the theme chosen for light, or in GlyphCraft's own light look where that theme has no light side. Menus, popovers and
+  dialogs opened there stay as dark as the window.
+- General ends with New window design while the window without places exists. It shows the window that is up, takes effect
+  with OK and has no Reset.
 - Not in this window: Display Unicode Value and Power Nudge (they stand in Glyphs' display options and the Path menu),
   Text View Width, the opacity of each kind of line, the colours of alignment zones and of the old Kerning window, and
   the settings stored without effect.
