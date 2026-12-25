@@ -56,9 +56,7 @@ const INSTRUCTOR: &str = "trueTypeInstructor";
 #[derive(Clone, Debug, PartialEq)]
 pub struct CompatEnd {
     pub at: Point,
-    /// The layer, as an index into the view's layers: ends swap only with ends of the same layer.
-    pub placed: usize,
-    /// That layer's id, for `glyph.swapShapes`.
+    /// The layer's id: ends swap only with ends of the same layer.
     pub layer: String,
     /// The shape's index in that layer's shapes.
     pub shape: usize,
@@ -499,8 +497,10 @@ impl Handles {
         }
         let at = cx.view.to_screen(ev.pos);
         press.moved |= (at - press.from).hypot() > cx.settings.drag_threshold;
-        let found = nearest_end(&cx.scene.compat_ends, &cx.view, at, COMPAT_END_RADIUS * COMPAT_DROP_RADII, Some(press.end.placed));
-        press.onto = found.map(|end| end.shape).filter(|shape| *shape != press.end.shape);
+        let found = nearest_end(&cx.scene.compat_ends, &cx.view, at, COMPAT_END_RADIUS * COMPAT_DROP_RADII, Some(&press.end.layer));
+        // A script can change the shapes meanwhile: their numbers then stand for others.
+        let there = cx.scene.compat_ends.iter().any(|end| (&end.layer, end.shape, end.at) == (&press.end.layer, press.end.shape, press.end.at));
+        press.onto = found.map(|end| end.shape).filter(|shape| there && *shape != press.end.shape);
     }
 
     fn press_badge(&mut self, cx: &Context<'_>, tool: &str, ev: &PointerEvent, busy: bool) -> Option<Output> {
@@ -577,9 +577,9 @@ impl Handles {
 }
 
 /// The end nearest to `at` (screen points) within `reach`, on layer `only` when given.
-fn nearest_end<'e>(ends: &'e [CompatEnd], view: &View, at: Point, reach: f64, only: Option<usize>) -> Option<&'e CompatEnd> {
+fn nearest_end<'e>(ends: &'e [CompatEnd], view: &View, at: Point, reach: f64, only: Option<&str>) -> Option<&'e CompatEnd> {
     ends.iter()
-        .filter(|end| only.is_none_or(|placed| end.placed == placed))
+        .filter(|end| only.is_none_or(|layer| end.layer == layer))
         .map(|end| ((view.to_screen(end.at) - at).hypot(), end))
         .filter(|(d, _)| d.is_finite() && *d <= reach)
         .min_by(|a, b| a.0.total_cmp(&b.0))

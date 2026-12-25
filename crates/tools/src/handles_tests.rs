@@ -181,12 +181,9 @@ fn runs_of(shell: &Shell) -> Vec<&Invocation> {
         .collect()
 }
 
-/// Line ends of the shapes 0, 1 and 2 of layer `m02`, placed second in the view.
+/// Line ends of the shapes 0, 1 and 2 of layer `m02`.
 fn compat_ends() -> Vec<CompatEnd> {
-    [(500.0, 0), (520.0, 1), (800.0, 2)]
-        .into_iter()
-        .map(|(x, shape)| CompatEnd { at: Point::new(x, 0.0), placed: 1, layer: "m02".into(), shape })
-        .collect()
+    [(500.0, 0), (520.0, 1), (800.0, 2)].into_iter().map(|(x, shape)| CompatEnd { at: Point::new(x, 0.0), layer: "m02".into(), shape }).collect()
 }
 
 #[test]
@@ -214,6 +211,22 @@ fn a_line_end_dropped_on_another_swaps_the_two_shapes_and_beyond_reach_does_noth
     let busy = shell.with(|h, cx| h.pointer(cx, "select", &PointerEvent::new(Down, 500.0, 0.0, NONE), true));
     assert!(busy.is_none());
     assert!(shell.pointer("draw", Down, 500.0, 0.0, NONE).is_none());
+}
+
+/// While a line end is held, a script removes its layer or a shape before it.
+#[test]
+fn a_line_end_whose_layer_or_shape_changed_meanwhile_swaps_nothing() {
+    let end = |layer: &str, x: f64, shape: usize| CompatEnd { at: Point::new(x, 0.0), layer: layer.into(), shape };
+    let cases = [("another layer", vec![end("m03", 500.0, 0), end("m03", 520.0, 1)]), ("a shape before it", vec![end("m02", 520.0, 0)])];
+    for (what, now) in cases {
+        let mut shell = Shell::new((1000.0, 0.0));
+        shell.compat_ends = compat_ends();
+        shell.pointer("select", Down, 500.0, 0.0, NONE);
+        shell.compat_ends = now;
+        shell.pointer("select", Drag, 521.0, 0.0, NONE);
+        shell.pointer("select", Up, 521.0, 0.0, NONE);
+        assert!(runs_of(&shell).is_empty(), "{what}: {:?}", shell.actions);
+    }
 }
 
 #[test]
