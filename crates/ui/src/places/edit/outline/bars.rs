@@ -395,13 +395,21 @@ fn pencil(ui: &mut Ui, canvas: &Canvas, cx: &mut PlaceCx<'_>, words: &ToolBarWor
                 None if matches!(turn, Turn::Done(_)) => cx.commit(),
                 None => {}
             }
-        } else if going && matches!(turn, Turn::Done(_)) {
-            // Another path is selected by now: what was dragged ends as it is.
-            cx.commit();
+        } else if going {
+            end_dragged(cx, &turn);
         }
     }
     line(ui);
     stroke_width(ui, cx, words, selected.as_ref(), 0.0, false, |options| &mut options.pencil_stroke);
+}
+
+/// Ends a drag whose path is selected no longer: what was dragged stays as it is, or is given up.
+fn end_dragged<T>(cx: &mut PlaceCx<'_>, turn: &Turn<T>) {
+    match turn {
+        Turn::Done(_) => cx.commit(),
+        Turn::Back => cx.cancel(),
+        _ => {}
+    }
 }
 
 /// Remembers the path a value is dragged on, and forgets it with the drag.
@@ -450,8 +458,8 @@ fn stroke_width(
         keep_dragged(ui, held, line.which(cx), matches!(turn, Turn::Begin | Turn::To(_)));
         let width = |to: f64| if to > 0.0 { json!(to) } else { Value::Null };
         follow(cx, ToolBarWords::english().thickness.as_str(), turn, |to| line.command("path.setStroke", json!({ "width": width(to) })));
-    } else if going && matches!(turn, Turn::Done(_)) {
-        cx.commit();
+    } else if going {
+        end_dragged(cx, &turn);
     }
 }
 
