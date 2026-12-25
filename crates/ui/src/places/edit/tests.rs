@@ -553,6 +553,33 @@ fn a_letter_stays_open_after_an_undone_line_break() {
     assert!(draws(&mut t));
 }
 
+/// Undo takes the font's change back before the older one of the text, also when the history is full and drops a step for
+/// each new one.
+#[test]
+fn undo_keeps_its_order_when_the_history_is_trimmed() {
+    let mut t = edit();
+    t.app.session.set_undo_budget_for_tests(0);
+    let bar = |t: &mut TestApp, x: f64| {
+        let master = masters(&t.app.session)[0].clone();
+        let bar = json!({"glyph": "n", "layer": master, "x": x, "y": 600, "width": 50, "height": 50});
+        t.ok("engine.execute", json!({"command": "path.addRectangle", "params": bar}));
+        t.frames(3);
+    };
+    let shapes = |t: &TestApp| {
+        let font = t.app.session.font().unwrap();
+        font.glyph("n").unwrap().layer(&font.masters[0].id).unwrap().shapes.len()
+    };
+    bar(&mut t, 0.0);
+    key(&mut t, "t", json!({}));
+    key(&mut t, "Enter", json!({}));
+    let before = shapes(&t);
+    bar(&mut t, 100.0);
+    assert_eq!((steps(&t), shapes(&t)), (1, before + 1));
+    chord(&mut t, "z");
+    t.frames(4);
+    assert_eq!(shapes(&t), before);
+}
+
 /// An empty line has no letter to hold: with a drawing tool the nearest one of the text opens.
 #[test]
 fn a_letter_opens_after_the_caret_stood_on_an_empty_line() {

@@ -309,8 +309,8 @@ impl Kern {
         let items = pairs.iter().take(SHOWN).flat_map(read).collect();
         canvas.keep(cx);
         let text = canvas.like(items, cx);
-        let depth = super::super::depth(cx);
-        let Some(id) = canvas.stack.add(depth, text, None) else {
+        let font_step = super::super::font_step(cx);
+        let Some(id) = canvas.stack.add(font_step, text, None) else {
             cx.say(words.no_line.as_str());
             return;
         };

@@ -439,6 +439,7 @@ pub(crate) fn follow_document(app: &mut GlyphCraftApp) -> bool {
 
 /// Takes the edit-view fields out of the view state, leaving fresh ones.
 fn take_live(app: &mut GlyphCraftApp) -> TabState {
+    let selection = app.tools.park(&app.session, app.view.tabs.live());
     let view = &mut app.view;
     view.layers.item = None;
     TabState {
@@ -450,7 +451,7 @@ fn take_live(app: &mut GlyphCraftApp) -> TabState {
         layer_selection: std::mem::take(&mut view.layers.selection),
         edit_background: std::mem::take(&mut view.edit_background),
         preview_area: std::mem::take(&mut view.preview.area_open),
-        selection: app.tools.park(),
+        selection,
     }
 }
 
