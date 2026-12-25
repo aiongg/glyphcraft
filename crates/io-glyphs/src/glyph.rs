@@ -118,8 +118,10 @@ pub(crate) fn color_needs_floats(c: &ColorLabel) -> bool {
 /// [`color_needs_floats`].
 pub(crate) fn component_rounds(c: f64) -> bool {
     let step = f64::from(u8::try_from(to_byte(c)).unwrap_or(u8::MAX)) / 255.0;
-    let digits = |scale: f64| (step * scale).round() / scale;
-    ![step, digits(1e3), digits(1e4), digits(1e5), digits(1e6)].contains(&c)
+    let written = |scale: f64| (step * scale).round() / scale == c;
+    // From nine digits on the difference is that of the arithmetic.
+    let same = (c - step).abs() <= 1e-9 || [1e3, 1e4, 1e5, 1e6, 1e7, 1e8].into_iter().any(written);
+    !same
 }
 
 /// [`component_rounds`] for any component of a color.
@@ -379,10 +381,10 @@ mod tests {
 
     #[test]
     fn a_step_written_with_fewer_digits_does_not_round() {
-        for step in [0.0, 1.0, 128.0 / 255.0, 0.502, 0.50196, 0.2, 0.004] {
+        for step in [0.0, 1.0, 128.0 / 255.0, 0.502, 0.50196, 0.5019608, 0.50196078, 0.5019607843, 0.2, 0.004] {
             assert!(!component_rounds(step), "{step}");
         }
-        for finer in [0.5, 0.5021, 0.5015, 0.001, 0.999, -0.1, 1.1, f64::NAN] {
+        for finer in [0.5, 0.5021, 0.5015, 0.5019609, 0.001, 0.999, -0.1, 1.1, f64::NAN] {
             assert!(component_rounds(finer), "{finer}");
         }
     }
