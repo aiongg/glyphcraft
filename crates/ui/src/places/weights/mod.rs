@@ -603,10 +603,13 @@ impl Place for Weights {
     }
 
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
+        let lists = self.mode == Mode::Masters;
+        if lists && press.mods == egui::Modifiers::ALT && matches!(press.key, Key::ArrowUp | Key::ArrowDown) {
+            return self.nudge_master(ui, cx, press.key == Key::ArrowUp);
+        }
         if press.mods.command || press.mods.ctrl || press.mods.alt {
             return false;
         }
-        let lists = self.mode == Mode::Masters;
         if !lists && self.pan.key(press) {
             return true;
         }

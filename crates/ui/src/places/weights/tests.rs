@@ -1857,3 +1857,29 @@ fn the_sample_text_follows_the_typing() {
     let kept = t.app.places.as_ref().unwrap().stored_value()["work"]["weights.text"].to_string();
     assert!(kept.contains("hon"), "{kept}");
 }
+
+/// A master gets another place in its list by dragging and by ⌥↑ ⌥↓. It is found by its id, each move is one step in Undo,
+/// and it stays selected.
+#[test]
+fn masters_are_put_in_another_order() {
+    let mut t = started();
+    go(&mut t, json!({"place": "weights", "view": "masters"}));
+    let (first, second) = ("m01".to_string(), "m02".to_string());
+    let before = (masters(&t.app.session), steps(&t));
+    assert_eq!(before.0, [first.clone(), second.clone()]);
+    let (from, to) = (row(&mut t, "Bold"), row(&mut t, "Regular"));
+    drag(&mut t, PointerButton::Primary, from.center(), pos2(to.center().x, to.top() + 2.0));
+    t.frames(4);
+    assert_eq!((masters(&t.app.session), steps(&t)), (vec![second.clone(), first.clone()], before.1 + 1));
+    // The dragged one is selected: the key moves it back.
+    key(&mut t, "ArrowDown", json!({"alt": true}));
+    t.frames(4);
+    assert_eq!((masters(&t.app.session), steps(&t)), (before.0.clone(), before.1 + 2));
+    // At the end of the list it stays.
+    key(&mut t, "ArrowDown", json!({"alt": true}));
+    assert_eq!((masters(&t.app.session), steps(&t)), (before.0.clone(), before.1 + 2));
+    key(&mut t, "ArrowUp", json!({"alt": true}));
+    assert_eq!(masters(&t.app.session), [second, first]);
+    t.app.session.execute("edit.undo", &json!({})).unwrap();
+    assert_eq!(masters(&t.app.session), before.0);
+}
