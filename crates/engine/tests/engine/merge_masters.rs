@@ -219,6 +219,14 @@ fn rules_switch_glyphs_and_a_listed_variable_font_names_its_file() {
     let tags: Vec<String> = gsub.feature_list().unwrap().feature_records().iter().map(|r| r.feature_tag().to_string()).collect();
     assert_eq!(tags, ["rclt"], "processing=\"last\"");
 
+    // A stated file name, also the one a variable font would have without: its folder and ending are not the font's name.
+    for (filename, file) in [("Stated.TTF", "Stated.ttf"), ("vf/Stated.{ext}", "Stated.ttf"), ("Stated1.5", "Stated1.5.ttf")] {
+        let named = fonts.replace("name=\"MergeWeight\"", &format!("name=\"MergeWeight\" filename=\"{filename}\""));
+        let input = designspace(&dir, &[WEIGHT, rules, SOURCES, &named]);
+        let made = run(json!({ "input": input, "masterFinder": FINDER, "outputDir": dir.join("named") }));
+        assert_eq!(made["fonts"][0]["files"][0]["name"], file, "{filename}");
+    }
+
     let missing = rules.replace("with=\"b\"", "with=\"b.heavy\"");
     let input = designspace(&dir, &[WEIGHT, &missing, SOURCES]);
     let e = refused(json!({ "input": input, "masterFinder": FINDER }));
