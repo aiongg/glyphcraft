@@ -49,6 +49,7 @@ use crate::source_map::{EntryKind, EntryRef};
 
 pub use aalt::listed_feature;
 pub use ccmp::{LacksForm, SoftDottedLetter, is_soft_dotted, soft_dotted_letters};
+pub use fractions::FIGURES;
 pub use joining::{POSITIONAL_SUFFIXES, positional_forms};
 pub use locl::locl_languages;
 
