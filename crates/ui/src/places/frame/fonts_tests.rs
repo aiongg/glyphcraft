@@ -221,6 +221,31 @@ const ROWS: &[Row] = &[
         is: types,
     },
     Row {
+        place: "edit",
+        what: "the question before a kerning group goes",
+        pick: |t| {
+            go(t, json!({"place": "edit", "tool": "kern", "pair": ["n", "o"]}));
+            key(t, "G", json!({}));
+            press(t, "Right side");
+            press(t, "Delete Group…");
+        },
+        is: |t| found(t, "Cancel").is_some(),
+    },
+    Row {
+        place: "edit",
+        what: "the row of Palettes",
+        pick: |t| {
+            go(t, json!({"place": "edit", "tool": "select", "glyph": "n"}));
+            run(t, "window.togglePanel", json!({"panel": "edit.palettes", "show": true}));
+            // The color that was added is selected.
+            press(t, "Add Color");
+        },
+        is: |t| {
+            let id = element(t, "Delete Color");
+            elements(t).iter().any(|e| e["id"] == id.as_str() && e["enabled"] == true)
+        },
+    },
+    Row {
         place: "marks",
         what: "the selected cell",
         pick: |t| {
@@ -372,11 +397,14 @@ fn line_colours(t: &mut TestApp) -> Vec<Color32> {
     colours
 }
 
-/// Gives the font what the rows pick: two kerned pairs, a mark, a feature with rules, and glyphs with a problem.
+/// Gives the font what the rows pick: two kerned pairs, a kerning group, a color, a mark, a feature with rules, and glyphs with a problem.
 fn furnish(s: &mut Session) {
     let mut run = |command: &str, params: Value| _ = s.execute(command, &params).unwrap();
     run("kerning.setPair", json!({"left": "n", "right": "o", "value": -10}));
     run("kerning.setPair", json!({"left": "h", "right": "o", "value": -20}));
+    // The one group there is, so that it shows; its glyph is in neither pair.
+    run("kerning.setRightGroup", json!({"glyphs": ["H"], "group": "H"}));
+    run("colorPalette.addColor", json!({"colors": ["#00AA55FF"]}));
     run("font.features.addFeature", json!({"tag": "ss01", "code": "sub n by o;\nsub h by o;"}));
     run("glyph.addGlyphs", json!({"text": "acutecomb"}));
     for master in ["m01", "m02"] {

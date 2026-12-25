@@ -233,6 +233,7 @@ impl Rules {
     /// Another font is in front, which may have the same entry with the same rules.
     pub fn another_font(&mut self) {
         self.cancel();
+        self.warned.clear();
         (self.of, self.chosen, self.next, self.caret) = (None, None, None, None);
         self.wish = 0;
     }
