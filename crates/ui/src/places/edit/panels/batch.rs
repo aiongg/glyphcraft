@@ -77,12 +77,13 @@ impl State {
     }
 
     /// Somebody comes to the panel with `step`, which a command brought, or for the recipe that is their own. A redraw is for
-    /// the glyphs selected in Glyphs, Auto Space too where there are several, and any other step for all glyphs.
-    pub fn come(&mut self, step: Option<&Value>, cx: &PlaceCx<'_>) {
+    /// the glyphs selected in Glyphs, Auto Space too where there are several, and any other step for all glyphs. `held`: the
+    /// letter Edit holds, also when it is only on its way there.
+    pub fn come(&mut self, step: Option<&Value>, held: &str, cx: &PlaceCx<'_>) {
         match step.and_then(|step| Step::handed(step, &cx.view.doc.font).ok()) {
             Some(step) => {
                 let selected = cx.app.view.tabs().selected();
-                let several = selected.len() > 1 && selected.iter().any(|name| **name == *cx.glyph);
+                let several = selected.len() > 1 && selected.iter().any(|name| name == held);
                 // A redraw takes the place of what is drawn: never of glyphs nobody chose.
                 let chosen = step.kind == Kind::Redraw || (step.kind == Kind::Space && several);
                 let who = if chosen { Who::Selected } else { Who::All };

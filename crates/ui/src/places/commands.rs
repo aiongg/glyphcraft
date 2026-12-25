@@ -459,10 +459,18 @@ fn transform(app: &mut GlyphCraftApp) -> Result<(), String> {
 /// before anything changes.
 const AUTO_SPACE: &str = "spacing.autoSpace";
 
-/// Opens Batch Edit with the step Auto Space as the settings have it.
-fn auto_space(app: &mut GlyphCraftApp) -> Result<(), String> {
-    let step = serde_json::to_value(Step::space(app.session.settings())).map_err(|e| e.to_string())?;
-    run(app, &super::doors::batch_edit(&step))
+/// The command that opens the panel a row of the menus leads to, for a `command` that is for scripts when it has parameters:
+/// Transform, or Batch Edit with the step Auto Space as the settings have it.
+pub fn door(app: &GlyphCraftApp, command: &CommandRef) -> Option<CommandRef> {
+    if !bare(command) {
+        return None;
+    }
+    match command.id.as_str() {
+        TRANSFORMATIONS => Some(CommandRef::new(TRANSFORM)),
+        // A step that could not be written is refused there.
+        AUTO_SPACE => Some(super::doors::batch_edit(&serde_json::to_value(Step::space(app.session.settings())).unwrap_or_default())),
+        _ => None,
+    }
 }
 
 const DELETE: &str = "edit.delete";
@@ -614,14 +622,10 @@ pub fn fired(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
     if done || (app.places.is_some() && edits_text(app, command)) {
         return true;
     }
-    #[allow(clippy::type_complexity)]
-    let door: Option<fn(&mut GlyphCraftApp) -> Result<(), String>> = match command.id.as_str() {
-        TRANSFORMATIONS => Some(transform),
-        AUTO_SPACE => Some(auto_space),
-        _ => None,
-    };
-    if let Some(open) = door.filter(|_| bare(command) && app.places.is_some()) {
-        if let Err(error) = open(app) {
+    if app.places.is_some()
+        && let Some(door) = door(app, command)
+    {
+        if let Err(error) = run(app, &door) {
             app.status = error;
         }
         return true;
