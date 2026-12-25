@@ -93,7 +93,10 @@ craft::ui::words! {
         /// The fields of one setting.
         name: "glyphcraftReleaseFiles.name" = "Name";
         file_name: "glyphcraftReleaseFiles.fileName" = "File name";
+        master_checks: "glyphcraftReleaseFiles.masterChecks" = "Masters";
         outlines: "glyphcraftReleaseFiles.outlines" = "Outlines";
+        /// The outlines of several variable fonts, chosen once for all.
+        variable_outlines: "glyphcraftReleaseFiles.variableOutlines" = "Variable outlines";
         true_type: "glyphcraftReleaseFiles.trueType" = "TrueType";
         cff2: "glyphcraftReleaseFiles.cff2" = "CFF2";
         styles: "glyphcraftReleaseFiles.styles" = "Instances";

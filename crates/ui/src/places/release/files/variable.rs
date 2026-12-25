@@ -2,13 +2,14 @@
 
 use std::collections::BTreeSet;
 
-use egui::{Rect, Ui};
+use egui::{Rect, Ui, UiBuilder, vec2};
 use serde_json::{Map, Value, json};
 
 use super::{Files, FilesWords, list, text, version};
 use crate::places::PlaceCx;
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{self, HeadIcon, Row, RowTurn, Segment, Text};
+use crate::places::tokens::part;
 
 const EDIT: &str = "font.instance.editVariableFontSetting";
 
@@ -105,12 +106,26 @@ pub(super) fn rows(
             unfolded.insert(nth);
         }
         if unfolded.contains(&nth) {
-            ui.push_id(("export.variable", nth), |ui| fields(ui, cx, words, nth, setting, cff2));
+            // With one setting the outlines stand with its fields.
+            let own = (settings.len() == 1).then_some(&mut *cff2);
+            ui.push_id(("export.variable", nth), |ui| fields(ui, cx, words, nth, setting, own));
         }
+    }
+    if settings.len() > 1 {
+        outlines(ui, words, words.variable_outlines.as_str(), cff2);
     }
 }
 
-fn fields(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &FilesWords, nth: usize, setting: &Setting, cff2: &mut bool) {
+/// The kind of outlines. It is of the export and not of the font, the same for every setting.
+fn outlines(ui: &mut Ui, words: &FilesWords, label: &str, cff2: &mut bool) {
+    let row = panel::row(ui, label);
+    let kinds = [Segment::words(false, words.true_type.as_str()), Segment::words(true, words.cff2.as_str())];
+    if let Some(picked) = panel::segments(ui, row, Some(*cff2), &kinds) {
+        *cff2 = picked;
+    }
+}
+
+fn fields(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &FilesWords, nth: usize, setting: &Setting, cff2: Option<&mut bool>) {
     if !setting.masters.is_empty() {
         let row = panel::row(ui, words.name.as_str());
         if let Some(typed) = Text::new(words.name.as_str(), Some(&setting.name)).show(ui, row)
@@ -126,7 +141,11 @@ fn fields(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &FilesWords, nth: usize, set
         for (at, (id, name, on)) in setting.masters.iter().enumerate() {
             // One master at least takes part.
             let alone = *on && taking == 1;
-            let turned = ui.push_id(at, |ui| panel::check(ui, name, Some(*on), alone)).inner;
+            // The label stands beside the first check, the checks in the column of the fields.
+            let row = panel::row(ui, if at == 0 { words.master_checks.as_str() } else { "" });
+            let room = Rect::from_center_size(row.center(), vec2(row.width(), part::check()));
+            let mut beside = ui.new_child(UiBuilder::new().max_rect(room).id_salt(("master", at)));
+            let turned = panel::check(&mut beside, name, Some(*on), alone);
             if let Some(turned) = turned {
                 let on = setting.masters.iter().filter(|(other, _, on)| if other == id { turned } else { *on });
                 let on: Vec<&str> = on.map(|(id, _, _)| id.as_str()).collect();
@@ -134,10 +153,7 @@ fn fields(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &FilesWords, nth: usize, set
             }
         }
     }
-    // Of this export, not of the font: the same for every setting.
-    let row = panel::row(ui, words.outlines.as_str());
-    let kinds = [Segment::words(false, words.true_type.as_str()), Segment::words(true, words.cff2.as_str())];
-    if let Some(picked) = panel::segments(ui, row, Some(*cff2), &kinds) {
-        *cff2 = picked;
+    if let Some(cff2) = cff2 {
+        outlines(ui, words, words.outlines.as_str(), cff2);
     }
 }

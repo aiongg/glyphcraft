@@ -709,6 +709,21 @@ fn the_gear_unfolds_the_settings_of_the_variable_font_and_they_reach_its_file() 
 }
 
 #[test]
+fn with_several_variable_fonts_the_outlines_stand_once_below_their_rows() {
+    let dir = folder("several");
+    let mut t = harbor();
+    export(&mut t, &dir);
+    wait(&mut t, "Export 3 Files");
+    assert!(!there(&mut t, "CFF2"), "folded away with the one setting");
+    for name in ["Upright", "Slanted"] {
+        t.ok("engine.execute", json!({"command": "font.instance.addVariableFontSetting", "params": {"name": name}}));
+    }
+    t.frames(6);
+    assert!(there(&mut t, "CFF2") && !there(&mut t, "File name"), "once, with no gear pressed");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_font_folder_of_design_apps_is_offered_and_never_made() {
     let dir = folder("design");
     let fonts = dir.join("Fonts");
