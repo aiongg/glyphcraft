@@ -1,0 +1,248 @@
+//! What the reader cannot read inside a list or table is named on opening and written back, also
+//! after an edit of what stands beside it.
+
+use super::as_read::replaced;
+use super::*;
+
+/// A list with one item the reader cannot read between two it can.
+struct Case {
+    text: &'static str,
+    /// The text the list goes before, so that the keys are sorted.
+    before: &'static str,
+    key: &'static str,
+    items: [&'static str; 3],
+    /// Adds an item with `Added` in it, or for guides one at 77.
+    add: fn(&mut Font),
+}
+
+fn snippet() -> Snippet {
+    Snippet { name: "Added".into(), code: "X".into(), ..Default::default() }
+}
+
+fn param() -> glyphcraft_model::Param {
+    glyphcraft_model::Param::new("Added", int(9))
+}
+
+fn add_guide(font: &mut Font) {
+    let guide = glyphcraft_model::Guide { x: 77.0, ..Default::default() };
+    font.glyph_mut("A").unwrap().layers[0].info.guides.push(guide);
+}
+
+const CLASSES: [&str; 3] = ["{\ncode = A;\nname = One;\n}", "{\ncode = B;\n}", "{\ncode = C;\nname = Three;\n}"];
+const FEATURES: [&str; 3] = ["{\ncode = A;\ntag = aaaa;\n}", "{\ncode = B;\n}", "{\ncode = C;\ntag = cccc;\n}"];
+const PARAMS: [&str; 3] = ["{\nname = One;\nvalue = 1;\n}", "{\nname = Two;\n}", "{\nname = Three;\nvalue = 3;\n}"];
+
+fn cases() -> Vec<Case> {
+    let add_class = |f: &mut Font| Arc::make_mut(&mut f.features).classes.push(snippet());
+    let add_prefix = |f: &mut Font| Arc::make_mut(&mut f.features).prefixes.push(snippet());
+    let add_feature = |f: &mut Font| Arc::make_mut(&mut f.features).features.push(snippet());
+    let add_param = |f: &mut Font| Arc::make_mut(&mut f.info).params.0.push(param());
+    let add_string = |f: &mut Font| Arc::make_mut(&mut f.display_strings).push("Added".into());
+    let add_instance = |f: &mut Font| Arc::make_mut(&mut f.instances).push(Instance { name: "Added".into(), exports: true, ..Default::default() });
+    let strings = ["one", "5", "three"];
+    let mut out = vec![
+        Case {
+            text: V3,
+            before: "metrics = (",
+            key: "instances",
+            items: ["{\nname = Light;\n}", "{\nexports = 2;\nname = Odd;\n}", "{\nname = Black;\n}"],
+            add: add_instance,
+        },
+        Case { text: V2, before: "unitsPerEm", key: "instances", items: ["{\nname = Light;\n}", "Odd", "{\nname = Black;\n}"], add: add_instance },
+        Case { text: V3, before: "fontMaster", key: "features", items: FEATURES, add: add_feature },
+        Case { text: V2, before: "fontMaster", key: "features", items: CLASSES, add: add_feature },
+        Case { text: V3, before: "axes = (", key: "DisplayStrings", items: strings, add: add_string },
+        Case { text: V2, before: "familyName", key: "DisplayStrings", items: strings, add: add_string },
+        Case {
+            text: V3,
+            before: "unitsPerEm",
+            key: "properties",
+            items: ["{\nkey = vendorID;\nvalue = ABCD;\n}", "{\nkey = designers;\n}", "{\nkey = licenseURL;\nvalue = x;\n}"],
+            add: |f| Arc::make_mut(&mut f.info).properties.set("Added", "x", false),
+        },
+        Case {
+            text: V3,
+            before: "id = m01;",
+            key: "customParameters",
+            items: PARAMS,
+            add: |f| Arc::make_mut(&mut f.masters)[0].params.0.push(param()),
+        },
+        Case {
+            text: V3,
+            before: "layerId = m01;",
+            key: "guides",
+            items: ["{\npos = (10,0);\n}", "{\npos = 5;\n}", "{\npos = (30,0);\n}"],
+            add: add_guide,
+        },
+        Case {
+            text: V2,
+            before: "layerId = ",
+            key: "guideLines",
+            items: ["{\nposition = \"{10, 0}\";\n}", "{\nposition = 5;\n}", "{\nposition = \"{30, 0}\";\n}"],
+            add: add_guide,
+        },
+        Case { text: V3, before: "unicode = 65;", key: "tags", items: strings, add: |f| f.glyph_mut("A").unwrap().info.tags.push("Added".into()) },
+    ];
+    for text in [V2, V3] {
+        out.push(Case { text, before: "familyName", key: "classes", items: CLASSES, add: add_class });
+        out.push(Case { text, before: "familyName", key: "customParameters", items: PARAMS, add: add_param });
+        out.push(Case { text, before: "fontMaster", key: "featurePrefixes", items: CLASSES, add: add_prefix });
+    }
+    out
+}
+
+#[test]
+fn an_item_that_cannot_be_read_stays_in_its_list_when_the_list_is_edited() {
+    for Case { text, before, key, items, add } in cases() {
+        let case = format!("{key} in {}", if text == V2 { "version 2" } else { "version 3" });
+        let list = items.join(",\n");
+        let text = replaced(text, before, &format!("{key} = (\n{list}\n);\n{before}"));
+        let (mut font, warnings) = read_reporting(&text).unwrap();
+        assert!(warnings.len() == 1 && warnings[0].contains(&format!("`{key}`")) && warnings[0].contains("number 2"), "{case}: {warnings:?}");
+        assert_eq!(write(&font).unwrap(), text, "{case}: nothing was edited");
+
+        add(&mut font);
+        assert!(!info_losses(&font).iter().any(|l| l.contains(key)), "{case}: {:?}", info_losses(&font));
+        let out = write(&font).unwrap();
+        assert!(out.contains(&format!("{key} = (\n{list},\n")), "{case}: {out}");
+        assert!(out.contains("Added") || out.contains("77"), "{case}: {out}");
+        assert!(!out.contains("glyphsUnread"), "{case}: {out}");
+        assert_eq!(write(&read(&out).unwrap()).unwrap(), out, "{case}: a second save");
+    }
+}
+
+#[test]
+fn an_unread_item_outlives_the_items_beside_it_and_a_save_in_another_version() {
+    let text =
+        replaced(V3, "metrics = (", "instances = (\n{\nname = Light;\n},\n{\nname = Black;\n},\n{\nexports = 2;\nname = Odd;\n}\n);\nmetrics = (");
+    let mut font = read(&text).unwrap();
+    assert_eq!(font.instances.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["Light", "Black"]);
+    Arc::make_mut(&mut font.instances).remove(0);
+    assert!(write(&font).unwrap().contains("instances = (\n{\nname = Black;\n},\n{\nexports = 2;\nname = Odd;\n}\n);"));
+    font.source.glyphs_version = Some(2);
+    assert!(write(&font).unwrap().contains("{\nexports = 2;\nname = Odd;\n}"));
+    font.source.glyphs_version = Some(3);
+    Arc::make_mut(&mut font.instances).clear();
+    assert!(write(&font).unwrap().contains("instances = (\n{\nexports = 2;\nname = Odd;\n}\n);"));
+}
+
+#[test]
+fn kerning_that_cannot_be_read_stays_beside_the_pairs() {
+    let table = "kerningLTR = {\nm01 = {\nA = {\nT = -30;\nV = odd;\n};\nB = 5;\n};\nm02 = none;\n};\n";
+    let text = replaced(V3, "metrics = (", &format!("{table}metrics = ("));
+    let (mut font, warnings) = read_reporting(&text).unwrap();
+    assert!(warnings.len() == 1 && warnings[0].contains("`kerningLTR`"), "{warnings:?}");
+    assert_eq!(font.kerning.ltr.get("m01", "A", "T"), Some(-30.0));
+    assert_eq!(write(&font).unwrap(), text);
+    Arc::make_mut(&mut font.kerning).ltr.set("m01", "A", "Y", -7.0);
+    let out = write(&font).unwrap();
+    for kept in ["T = -30;", "Y = -7;", "V = odd;", "B = 5;", "m02 = none;"] {
+        assert!(out.contains(kept), "{kept}: {out}");
+    }
+    let mut back = read(&out).unwrap();
+    assert_eq!(write(&back).unwrap(), out);
+    // A pair set in place of the value replaces that value alone.
+    Arc::make_mut(&mut back.kerning).ltr.set("m01", "A", "V", -8.0);
+    let out = write(&back).unwrap();
+    assert!(out.contains("V = -8;") && !out.contains("odd") && out.contains("B = 5;"), "{out}");
+}
+
+#[test]
+fn contextual_kerning_that_cannot_be_read_stays_beside_new_contexts() {
+    let mut font = read(&replaced(V4_CONTEXT, "m02 = -8;", "m02 = odd;")).unwrap();
+    let new = KernContext { context: "B".into(), values: vec![("m01".into(), 4.0)] };
+    Arc::make_mut(&mut font.kerning).context.push(new);
+    let out = write(&font).unwrap();
+    for kept in ["m01 = -20;", "m02 = odd;", "B = {\nm01 = 4;\n};"] {
+        assert!(out.contains(kept), "{kept}: {out}");
+    }
+}
+
+#[test]
+fn an_axis_or_stem_that_cannot_be_read_keeps_its_place() {
+    let axes = "{\nname = Weight;\ntag = wght;\n}";
+    let text = replaced(V3, axes, &format!("{axes},\nOdd,\n{{\nhidden = 2;\nname = Slant;\n}}"));
+    let text = replaced(&text, "400\n);", "400,\n50,\n7\n);");
+    let text = replaced(&text, "name = Regular;\n", "name = Regular;\nstemValues = (\n10,\n20\n);\n");
+    let text = replaced(&text, "unitsPerEm", "stems = (\n{\nhorizontal = 1;\n},\n{\nname = stem;\n}\n);\nunitsPerEm");
+    let (mut font, warnings) = read_reporting(&text).unwrap();
+    assert!(warnings.iter().any(|w| w.contains("number 2") && w.contains("`axes`")), "{warnings:?}");
+    assert!(warnings.iter().any(|w| w.contains("number 1") && w.contains("`stems`")), "{warnings:?}");
+    assert_eq!(font.axes.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), ["Weight", "", "Slant"]);
+    assert_eq!(font.stems.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["", "stem"]);
+    assert_eq!(write(&font).unwrap(), text);
+
+    Arc::make_mut(&mut font.axes).push(Axis { name: "Width".into(), tag: "wdth".into(), ..Default::default() });
+    Arc::make_mut(&mut font.stems)[1].name = "renamed".into();
+    assert!(!info_losses(&font).iter().any(|l| l.contains("could not be read")), "{:?}", info_losses(&font));
+    let out = write(&font).unwrap();
+    assert!(out.contains("},\nOdd,\n{\nhidden = 2;\nname = Slant;\n},\n{\nname = Width;"), "{out}");
+    assert!(out.contains("stems = (\n{\nhorizontal = 1;\n},\n{\nname = renamed;"), "{out}");
+    let back = read(&out).unwrap();
+    assert_eq!((back.axes.len(), back.stems.len()), (4, 2));
+
+    // A name in place of the item replaces it, and the save says so.
+    Arc::make_mut(&mut font.stems)[0].name = "new".into();
+    assert!(info_losses(&font).iter().any(|l| l.contains("number 1 in the list `stems`")), "{:?}", info_losses(&font));
+}
+
+#[test]
+fn a_value_list_that_cannot_be_read_is_named_before_values_replace_it() {
+    let text = replaced(V3, "name = Regular;\n", "name = Regular;\nstemValues = (\n10,\nodd\n);\n");
+    let (mut font, warnings) = read_reporting(&text).unwrap();
+    assert!(warnings.len() == 1 && warnings[0].contains("master `Regular`: `stemValues`"), "{warnings:?}");
+    assert!(!info_losses(&font).iter().any(|l| l.contains("could not be read")), "{:?}", info_losses(&font));
+    assert_eq!(write(&font).unwrap(), text);
+    Arc::make_mut(&mut font.masters)[0].stem_values = vec![1.0, 2.0];
+    assert!(info_losses(&font).iter().any(|l| l.contains("master `Regular`: `stemValues`")), "{:?}", info_losses(&font));
+}
+
+#[test]
+fn a_package_gives_each_feature_file_to_its_own_feature() {
+    let features = "features = (\n{\ncode = \"sub a by b;\";\ntag = aaaa;\n},\n{\ncode = \"sub b by c;\";\n},\n{\ncode = \"sub c by d;\";\ntag = cccc;\n},\n);\n";
+    let font = read(&replaced(V4_CONTEXT, "fontMaster", &format!("{features}fontMaster"))).unwrap();
+    let files = write_package(&font).unwrap();
+    let file = |path: &str| std::str::from_utf8(&files[path]).unwrap();
+    assert_eq!((file("features/aaaa.fea"), file("features/cccc.fea")), ("sub a by b;", "sub c by d;"));
+    assert!(file("fontinfo.plist").contains("sub b by c;"));
+    let back = read_package(&files).unwrap();
+    assert_eq!(back.features, font.features);
+    assert_eq!(write_package(&back).unwrap(), files);
+}
+
+#[test]
+fn a_version_2_axis_left_at_its_defaults_is_there_when_the_file_is_read_again() {
+    let axes = |f: &Font| f.axes.iter().map(|a| format!("{} {}", a.name, a.tag)).collect::<Vec<_>>();
+    let add = |f: &mut Font, name: &str, tag: &str, value: f64| {
+        Arc::make_mut(&mut f.axes).push(Axis { name: name.into(), tag: tag.into(), ..Default::default() });
+        Arc::make_mut(&mut f.masters)[0].location.push(value);
+    };
+    let two = replaced(V2, "weightValue = 180;\n", "weightValue = 180;\nwidthValue = 120;\n");
+    // (the file, the axis added, its default value)
+    for (text, name, tag, value) in [(two.as_str(), "Custom", "XXXX", 0.0), (V2, "Width", "wdth", 100.0)] {
+        let mut font = read(text).unwrap();
+        assert!(!write(&font).unwrap().contains("name = Axes;"));
+        add(&mut font, name, tag, value);
+        let out = write(&font).unwrap();
+        let back = read(&out).unwrap();
+        assert_eq!(axes(&back), axes(&font), "{out}");
+        assert_eq!(back.masters[0].location, font.masters[0].location);
+        assert_eq!(write(&back).unwrap(), out, "a second save");
+        // A value of its own names the axis without the parameter.
+        Arc::make_mut(&mut font.masters)[0].location.pop();
+        Arc::make_mut(&mut font.masters)[0].location.push(value + 12.0);
+        let out = write(&font).unwrap();
+        assert!(!out.contains("name = Axes;"), "{out}");
+        assert_eq!(axes(&read(&out).unwrap()), axes(&font));
+    }
+}
+
+#[test]
+fn a_version_2_axes_parameter_keeps_an_item_that_cannot_be_read() {
+    let param = "customParameters = (\n{\nname = Axes;\nvalue = (\n{\nName = Optical;\nTag = opsz;\n},\nOdd\n);\n}\n);\n";
+    let mut font = read(&replaced(V2, "familyName", &format!("{param}familyName"))).unwrap();
+    assert_eq!(font.axes.len(), 2);
+    Arc::make_mut(&mut font.axes)[0].tag = "OPTI".into();
+    let out = write(&font).unwrap();
+    assert!(out.contains("Name = Optical;\nTag = OPTI;\n},\nOdd\n"), "{out}");
+}

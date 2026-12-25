@@ -95,10 +95,10 @@ pub(crate) fn take_same<T>(
     Some(t)
 }
 
-/// The list under `key`, item by item, when it has from 1 to `max` items and every item writes
-/// back as the same value; when the text differs, the list as read stays beside the field
-/// ([`crate::LAYOUT_KEY`]). Otherwise empty, and the list stays in `d`.
-fn take_list<T>(
+/// The items of the list under `key` that write back as the same value; the others are kept beside
+/// them ([`crate::unread`]), and so are all of a list of more than `max`. When the text differs, the
+/// list as read stays beside the field ([`crate::LAYOUT_KEY`]). An empty list stays in `d`.
+pub(crate) fn take_list<T>(
     d: &mut Dict,
     key: &str,
     version: u32,
@@ -106,29 +106,13 @@ fn take_list<T>(
     read: impl Fn(&Value) -> Option<T>,
     write: impl Fn(&T) -> Option<Value>,
 ) -> Vec<T> {
-    let Some(Value::Array(a)) = d.get(key) else { return Vec::new() };
-    if a.items.is_empty() || a.items.len() > max {
-        return Vec::new();
-    }
-    let mut out = Vec::with_capacity(a.items.len());
-    let mut relayout = a.layout != Layout::Multiline;
-    for item in &a.items {
-        let Some(t) = read(item) else { return Vec::new() };
-        let Some(w) = write(&t) else { return Vec::new() };
-        if !same_text(&w, item, version) {
-            if !crate::same_value(&w, item) {
-                return Vec::new();
-            }
-            relayout = true;
-        }
-        out.push(t);
-    }
-    if let Some(source) = take(d, key)
-        && relayout
-    {
-        crate::keep_layout(d, key, source);
-    }
-    out
+    let fits = d.get(key).and_then(Value::as_array).is_some_and(|a| a.items.len() <= max);
+    crate::unread::take_items(d, key, true, |item| {
+        let t = read(item).filter(|_| fits)?;
+        let w = write(&t)?;
+        let same = same_text(&w, item, version);
+        (same || crate::same_value(&w, item)).then_some((t, same))
+    })
 }
 
 fn push_list<T>(e: &mut Vec<(Str, Value)>, key: &str, items: &[T], write: impl Fn(&T) -> Option<Value>, what: &str) -> Result<()> {
@@ -280,7 +264,7 @@ fn write_attrs(a: &LayerAttrs) -> Option<Value> {
 }
 
 /// The attributes without the smart-glyph poles, which have a key of their own.
-fn has_attr_keys(a: &LayerAttrs) -> bool {
+pub(crate) fn has_attr_keys(a: &LayerAttrs) -> bool {
     !LayerAttrs { smart_poles: Vec::new(), ..a.clone() }.is_empty()
 }
 
