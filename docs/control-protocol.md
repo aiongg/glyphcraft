@@ -894,8 +894,9 @@ The sibling apps' `app.open`, `app.save`, `app.export` and `app.quit` methods ha
 commands, run through `engine.execute` (or `ui.menu.invoke` for the click with its file dialog): `file.open`,
 `file.save`, `file.saveAs`, `file.exportStatic`, `file.exportVariable`, `file.close`. Quitting is the window's;
 `ui.menu.invoke` on its Quit row asks about unsaved work as a click does, and `engine.execute` of `app.quit`
-refuses it unless `discard` is true. A request can't quit while Settings or another dialog is open, also not with
-`discard` or through the menu, and nothing is given up then. A quit that the window doesn't follow at once is off, and the next close
+refuses it unless `discard` is true. A request can't quit while Settings or another dialog than the question about
+unsaved changes is open, also not with `discard`, through the menu or, under Settings, by `window.fileQuestion` with `proceed`. Nothing is
+given up then. A quit that the window doesn't follow at once is off, and the next close
 asks about unsaved work again.
 
 Feature code a person is typing is in its field only, until they leave it. Saving, closing and quitting by
