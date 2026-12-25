@@ -113,8 +113,8 @@ impl<'a> FigureSet<'a> {
     }
 }
 
-/// The figure sets of `cx`'s glyphs, in the order their first suffixed form appears.
-pub(super) fn figure_sets(cx: &AutoContext) -> Vec<FigureSet<'_>> {
+/// The suffixed forms of `cx`'s figures by base name, in the order the first of each appears.
+fn suffixed_sets(cx: &AutoContext) -> Vec<(&str, FigureSet<'_>)> {
     let mut sets: Vec<(&str, FigureSet<'_>)> = Vec::new();
     let mut by_base: HashMap<&str, usize> = HashMap::new();
     for (index, glyph) in cx.glyphs().iter().enumerate() {
@@ -137,6 +137,28 @@ pub(super) fn figure_sets(cx: &AutoContext) -> Vec<FigureSet<'_>> {
             *slot = Some(Form { name: &glyph.name, index, default: false });
         }
     }
+    sets
+}
+
+/// The sets whose drawings say in which style the unsuffixed figures are drawn.
+fn compared<'s, 'a>(cx: &AutoContext, sets: &'s [(&'a str, FigureSet<'a>)]) -> Vec<&'s (&'a str, FigureSet<'a>)> {
+    sets.iter().filter(|(base, set)| cx.has(base) && set.form(Style::Lf).is_some()).take(MAX_SETS_READ).collect()
+}
+
+/// The glyphs whose drawings and widths the figure features go by ([`drawn_like`]).
+pub(super) fn measured(cx: &AutoContext) -> Vec<&str> {
+    let sets = suffixed_sets(cx);
+    let mut out = Vec::new();
+    for (base, set) in compared(cx, &sets) {
+        out.push(*base);
+        out.extend(set.forms.iter().flatten().map(|form| form.name));
+    }
+    out
+}
+
+/// The figure sets of `cx`'s glyphs, in the order their first suffixed form appears.
+pub(super) fn figure_sets(cx: &AutoContext) -> Vec<FigureSet<'_>> {
+    let sets = suffixed_sets(cx);
     if sets.is_empty() {
         return Vec::new();
     }
@@ -165,7 +187,7 @@ pub(super) fn figure_sets(cx: &AutoContext) -> Vec<FigureSet<'_>> {
 /// suffix whose figures are the same drawings and as wide, else the other width of the suffix whose figures are the same
 /// drawings. `None` where the drawings tell nothing: the figures are drawn like no other, or not drawn yet.
 fn drawn_like(cx: &AutoContext, sets: &[(&str, FigureSet<'_>)]) -> Option<Style> {
-    let read: Vec<_> = sets.iter().filter(|(base, set)| cx.has(base) && set.form(Style::Lf).is_some()).take(MAX_SETS_READ).collect();
+    let read = compared(cx, sets);
     let mut by_height = None;
     for style in Style::ALL {
         let seen: Vec<Likeness> = read.iter().filter_map(|(base, set)| cx.likeness(base, set.form(style)?.name)).collect();
