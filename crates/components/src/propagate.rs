@@ -744,8 +744,12 @@ impl<'a> Run<'a> {
             None => {
                 let lists: HashMap<&str, Vec<Anchor>> =
                     propagated.iter().map(|(id, list)| (*id, list.iter().map(|a| Anchor::new(a.name.clone(), a.x, a.y)).collect())).collect();
+                // An interpolated anchor is turned when a pole layer had it through a turned part.
+                let turned: HashSet<&str> =
+                    propagated.iter().flat_map(|(_, list)| list.iter()).filter(|a| a.turned).map(|a| a.name.as_str()).collect();
+                let anchor = |a: Anchor| EffectiveAnchor { turned: turned.contains(a.name.as_str()), ..own_anchor(a.name, a.x, a.y) };
                 let r: SmartResult = smart::interpolate_anchors(base, comp, master, |l| lists.get(l.id.as_str()).map_or(&[][..], Vec::as_slice))
-                    .map(|found| found.map(|list| list.into_iter().map(|a| own_anchor(a.name, a.x, a.y)).collect()));
+                    .map(|found| found.map(|list| list.into_iter().map(anchor).collect()));
                 self.smart.insert(key, r.clone());
                 r
             }
