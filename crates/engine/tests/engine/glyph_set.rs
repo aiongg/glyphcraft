@@ -587,6 +587,17 @@ fn paste_special_modes_and_parts() {
     assert_eq!(comps(&s, "B"), ["A", "O", "extra"]);
     assert_eq!(comps(&s, "A"), ["O", "extra"], "A does not get a component of itself");
 
+    // A target without a layer for the master gets nothing, and the report says so.
+    let mut s = Session::with_document();
+    s.edit("no layer", |f| {
+        f.glyph_mut("B")?.layers.clear();
+        Ok(())
+    })
+    .unwrap();
+    let r = special(&mut s, json!({"mode": "asComponents", "targets": ["B", "A"]}));
+    assert_eq!(strings(&r["glyphs"]), ["A"], "{r}");
+    assert!(r["skipped"].as_array().unwrap().iter().any(|k| k["glyph"] == "B" && k["reason"].as_str().unwrap().contains("no layer")), "{r}");
+
     // Refusals change nothing.
     let mut s = Session::with_document();
     let before = s.doc().unwrap().font.clone();
