@@ -447,3 +447,56 @@ fn a_new_family_name_reaches_the_names_the_masters_state() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// What only the default master's file states stays there after a change, unless leaving it out of another master's file
+/// would say another value: the format's default, or not what the user gave that master.
+#[test]
+fn a_value_the_default_master_alone_stated_is_written_where_leaving_it_out_says_another() {
+    use std::sync::Arc;
+
+    use glyphcraft_engine::Session;
+    use glyphcraft_model::plist::{Number, Value};
+    use serde_json::json;
+
+    let dir = std::env::temp_dir().join(format!("glyphcraft-stated-by-the-default-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for (style, stem) in [("Light", 100), ("Bold", 300)] {
+        let info = "<key>postscriptUnderlinePosition</key><integer>-75</integer><key>openTypeOS2TypoAscender</key><integer>750</integer>\
+<key>openTypeOS2TypoDescender</key><integer>-250</integer>";
+        put(&dir.join(format!("Slice-{style}.ufo")), &ufo(style, stem, if style == "Light" { info } else { "" }));
+    }
+    let path = dir.join("Slice.designspace");
+    std::fs::write(&path, DOC).unwrap();
+    let mut s = Session::new();
+    s.execute("file.open", &json!({ "path": path })).unwrap();
+    let number = |v: i64| Value::Number(Number::int(v));
+    s.edit("Values", |font| {
+        let info = Arc::make_mut(&mut font.info);
+        info.params.set("underlinePosition", number(-120));
+        info.params.set("typoDescender", number(-260));
+        for m in Arc::make_mut(&mut font.masters) {
+            m.params.remove("underlinePosition");
+            m.params.remove("typoDescender");
+            m.params.set("typoAscender", number(800));
+        }
+        Ok(())
+    })
+    .unwrap();
+    s.execute("file.save", &json!({})).unwrap();
+    for style in ["Light", "Bold"] {
+        let info = std::fs::read_to_string(dir.join(format!("Slice-{style}.ufo/fontinfo.plist"))).unwrap();
+        let info: String = info.split_whitespace().collect();
+        assert!(info.contains("<key>postscriptUnderlinePosition</key><integer>-120</integer>"), "{style}: {info}");
+        assert!(info.contains("<key>openTypeOS2TypoAscender</key><integer>800</integer>"), "{style}: {info}");
+        assert_eq!(info.contains("<key>openTypeOS2TypoDescender</key><integer>-260</integer>"), style == "Light", "{style}: {info}");
+        assert_eq!(info.contains("openTypeOS2TypoDescender"), style == "Light", "{style}: {info}");
+    }
+    let mut again = Session::new();
+    again.execute("file.open", &json!({ "path": path })).unwrap();
+    let font = again.font().unwrap();
+    for m in font.masters.iter() {
+        let value = |name: &str| m.params.get(name).or_else(|| font.info.params.get(name)).and_then(Value::as_num).map(|v| v.as_f64());
+        assert_eq!((value("underlinePosition"), value("typoAscender")), (Some(-120.0), Some(800.0)), "{}", m.name);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

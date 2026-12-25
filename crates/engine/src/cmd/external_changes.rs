@@ -284,7 +284,8 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
         Some(picks) => {
             let mut next = merge(&cur, &disk, &diff, picks);
             warnings.extend(super::merged_layers::settle_places(&cur, &mut next));
-            // A list of styles taken from the file counts as it is.
+            // A list of styles taken from the file keeps its links as they are. Its names are the file's own only when everything is
+            // taken; else they follow the family name with the rest of the document.
             let everything = picks.count(&diff) == diff.items();
             if picks.parts.contains("info") && !picks.parts.contains("instances") {
                 let links = super::style_links::StyleLinks::of(&cur);

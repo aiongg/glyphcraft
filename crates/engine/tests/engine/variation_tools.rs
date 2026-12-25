@@ -376,6 +376,19 @@ fn table(bytes: &[u8], tag: &[u8; 4]) -> Vec<u8> {
     FontRef::new(bytes).unwrap().table_data(Tag::new(tag)).unwrap().as_bytes().to_vec()
 }
 
+/// A new family name given to the merged font reaches the names the fonts state.
+#[test]
+fn the_names_of_merged_fonts_go_with_the_family_name_they_get() {
+    let mut s = Session::new();
+    for (style, weight, right, width) in [("Light", 300, 160.0, 260.0), ("Bold", 700, 320.0, 420.0)] {
+        let mut f = static_font(style, weight, right, width);
+        Arc::make_mut(&mut f.info).properties.set("postscriptFontName", "MergeSans-VF", false);
+        s.add_document(f, None).unwrap();
+    }
+    run(&mut s, "font.mergeFontsToMasters", json!({"fonts": ["Untitled", "Untitled 2"], "family": "Lector Pro"}));
+    assert_eq!(s.font().unwrap().info.properties.value("postscriptFontName"), Some("LectorPro-VF"));
+}
+
 #[test]
 fn merged_fonts_compile_to_the_inputs_at_the_masters() {
     let inputs = [static_font("Light", 300, 160.0, 260.0), static_font("Bold", 700, 320.0, 420.0)];

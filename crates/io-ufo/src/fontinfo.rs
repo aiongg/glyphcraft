@@ -250,7 +250,8 @@ fn defaults(ufo_key: &str, upm: f64) -> Option<(Value, Value)> {
         _ => return None,
     })
 }
-const DEFAULTED: [&str; 3] = ["openTypeOS2Type", "postscriptUnderlineThickness", "postscriptUnderlinePosition"];
+/// The keys [`defaults`] knows: a file without one of them still says a value.
+pub(crate) const DEFAULTED: [&str; 3] = ["openTypeOS2Type", "postscriptUnderlineThickness", "postscriptUnderlinePosition"];
 
 fn int(i: i64) -> Value {
     Value::Number(Number::int(i))
