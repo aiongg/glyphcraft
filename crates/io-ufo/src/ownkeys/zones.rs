@@ -16,7 +16,7 @@
 
 use std::sync::Arc;
 
-use glyphcraft_model::{AlignmentZone, Font, Master, MetricDef, Param, blue_values, metric};
+use glyphcraft_model::{AlignmentZone, Font, Master, MetricDef, MetricId, Param, blue_values, metric};
 
 use crate::design::{self, BLUES, OTHER_BLUES, STEMS_H, STEMS_V};
 use crate::{fontinfo, valid};
@@ -152,29 +152,30 @@ impl Edit {
     /// the one the file (`f` of `file`) shows for it. What is left becomes other zones.
     pub(super) fn settle(mut self, defs: &[MetricDef], m: &mut Master, (file, f): (&Font, &Master)) {
         // The files hold the plain metric of each kind.
-        let plain = |kind: &str| defs.iter().position(|d| d.is_plain(kind));
-        let moved: Vec<usize> = self.moved.iter().filter_map(|k| plain(k)).collect();
-        let mut lost: Vec<usize> = Vec::new();
+        let plain = |kind: &str| defs.iter().find(|d| d.is_plain(kind)).map(|d| d.id);
+        let moved: Vec<MetricId> = self.moved.iter().filter_map(|k| plain(k)).collect();
+        let mut lost: Vec<MetricId> = Vec::new();
         for of_moved in [false, true] {
-            for (i, (d, v)) in defs.iter().zip(m.metric_values.iter_mut()).enumerate() {
-                if d.kind == metric::ITALIC_ANGLE || v.over == 0.0 || moved.contains(&i) != of_moved {
+            for d in defs {
+                let Some(v) = m.metric_values.on_mut(d.id) else { continue };
+                if d.kind == metric::ITALIC_ANGLE || v.over == 0.0 || moved.contains(&d.id) != of_moved {
                     continue;
                 }
                 if !take(&mut self.wanted, as_read(AlignmentZone { pos: v.pos, size: v.over })) {
                     v.over = 0.0;
-                    lost.push(i);
+                    lost.push(d.id);
                 }
             }
         }
-        for (d, now) in file.metrics.iter().zip(f.metric_values.iter()) {
+        for (d, now) in file.metrics.with(&f.metric_values) {
             if d.kind == metric::ITALIC_ANGLE || now.over == 0.0 {
                 continue;
             }
-            let Some(i) = plain(&d.kind) else { continue };
-            if !(moved.contains(&i) || lost.contains(&i) || self.adds(now.pos, now.over)) {
+            let Some(own) = plain(&d.kind) else { continue };
+            if !(moved.contains(&own) || lost.contains(&own) || self.adds(now.pos, now.over)) {
                 continue;
             }
-            if let Some(v) = m.metric_values.get_mut(i)
+            if let Some(v) = m.metric_values.on_mut(own)
                 && v.over == 0.0
                 && v.pos == now.pos
                 && take(&mut self.wanted, AlignmentZone { pos: now.pos, size: now.over })

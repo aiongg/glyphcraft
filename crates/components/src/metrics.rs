@@ -730,7 +730,7 @@ fn hold_freed_numbers(old: &Font, mut new: Font, data: &GlyphData, changed: &[St
 /// The layers of `new` whose only component a change of the italic angle, or of the grid it is rounded to, brings to
 /// another place: the glyph's name and the layers' ids. Only one that stands above or below the baseline leans.
 fn leaning_layers(old: &Font, new: &Font, data: &GlyphData) -> Vec<(String, HashSet<String>)> {
-    if Arc::ptr_eq(&old.info, &new.info) && Arc::ptr_eq(&old.masters, &new.masters) && Arc::ptr_eq(&old.metrics, &new.metrics) {
+    if Arc::ptr_eq(&old.info, &new.info) && Arc::ptr_eq(&old.masters, &new.masters) && old.metrics.shares(&new.metrics) {
         return Vec::new();
     }
     let mut out = Vec::new();

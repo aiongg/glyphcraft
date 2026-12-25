@@ -101,7 +101,7 @@ fn read_stem(v: &Value) -> Option<StemDef> {
     let name = take_text(&mut d, "name")?;
     let horizontal = take_flag(&mut d, "horizontal");
     let filter = take_text(&mut d, "filter");
-    Some(StemDef { name, horizontal, filter, extra: into_extra(d) })
+    Some(StemDef { name, horizontal, filter, extra: into_extra(d), id: Default::default() })
 }
 
 fn write_stem(s: &StemDef) -> Option<Value> {
@@ -117,7 +117,7 @@ fn write_stem(s: &StemDef) -> Option<Value> {
 fn read_number(v: &Value) -> Option<NumberDef> {
     let mut d = v.as_dict()?.clone();
     let name = take_text(&mut d, "name")?;
-    Some(NumberDef { name, extra: into_extra(d) })
+    Some(NumberDef { name, extra: into_extra(d), id: Default::default() })
 }
 
 fn write_number(n: &NumberDef) -> Option<Value> {

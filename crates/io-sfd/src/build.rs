@@ -125,7 +125,7 @@ pub(crate) fn build(mut raw: RawFont, report: &mut Report, sort_by_gid: bool) ->
         if let Some(m) = masters.first_mut() {
             m.name = master_name;
             // Font::new defines ascender, cap height, x-height, baseline and descender, in this order.
-            m.metric_values = [ascent, cap, x_height, 0.0, -descent].iter().map(|&pos| MetricValue { pos, over: 0.0 }).collect();
+            m.metric_values = font.metrics.at([ascent, cap, x_height, 0.0, -descent].map(|pos| MetricValue { pos, over: 0.0 }));
             m.params = master_params(&h, &hn, report);
         }
     }

@@ -78,7 +78,7 @@ fn uses(font: &Font, key: &str) -> bool {
             "note" => !font.note.is_empty(),
             "versionMajor" => font.version_major != 0,
             "versionMinor" => font.version_minor != 0,
-            "ascender" | "capHeight" | "xHeight" | "descender" | "italicAngle" => m.metric_values.iter().any(|v| v.pos != 0.0),
+            "ascender" | "capHeight" | "xHeight" | "descender" | "italicAngle" => m.metric_values.values().any(|v| v.pos != 0.0),
             _ => false,
         }
 }
