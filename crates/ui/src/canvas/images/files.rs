@@ -82,8 +82,8 @@ impl Loaded {
     }
 }
 
-/// A job's answer: the path, the read revision it was started at, and what it found.
-type Landing = Arc<Mutex<Vec<(String, u64, Loaded)>>>;
+/// A job's answer: the document it was started for, the path, the read revision then, and what it found.
+type Landing = Arc<Mutex<Vec<(Option<u64>, String, u64, Loaded)>>>;
 
 #[derive(Default)]
 pub struct ImageFiles {
@@ -92,7 +92,8 @@ pub struct ImageFiles {
     revision: u64,
     entries: HashMap<String, (u64, Loaded)>,
     bytes: usize,
-    running: HashSet<String>,
+    /// The files being decoded, each for the document it was asked for: two documents can name other files alike.
+    running: HashSet<(Option<u64>, String)>,
     landing: Landing,
     /// Moves whenever an entry is made.
     generation: u64,
@@ -118,9 +119,11 @@ impl ImageFiles {
     pub fn collect(&mut self) -> bool {
         let landed = std::mem::take(&mut *self.landing.lock().unwrap_or_else(PoisonError::into_inner));
         let any = !landed.is_empty();
-        for (path, revision, loaded) in landed {
-            self.running.remove(&path);
-            self.keep(path, revision, loaded);
+        for (doc, path, revision, loaded) in landed {
+            self.running.remove(&(doc, path.clone()));
+            if doc == self.doc {
+                self.keep(path, revision, loaded);
+            }
         }
         any
     }
@@ -158,9 +161,14 @@ impl ImageFiles {
     /// decoded.
     pub fn fresh(&self, path: &str) -> Option<&Loaded> {
         match self.entries.get(path) {
-            Some((r, loaded)) if *r == self.revision || self.running.contains(path) => Some(loaded),
+            Some((r, loaded)) if *r == self.revision || self.decoding(path) => Some(loaded),
             _ => None,
         }
+    }
+
+    /// Whether a job is decoding `path` for the document the cache follows.
+    fn decoding(&self, path: &str) -> bool {
+        self.running.iter().any(|(doc, p)| *doc == self.doc && p == path)
     }
 
     /// What is known of the file at `path` without reading it.
@@ -174,7 +182,7 @@ impl ImageFiles {
         let revision = self.revision;
         match self.entries.get(path) {
             Some((r, loaded)) if *r == revision => return loaded.clone(),
-            Some((_, loaded)) if self.running.contains(path) => return loaded.clone(),
+            Some((_, loaded)) if self.decoding(path) => return loaded.clone(),
             _ => {}
         }
         let header = match head(assets.as_ref(), path) {
@@ -193,17 +201,18 @@ impl ImageFiles {
             self.keep(path.to_string(), revision, loaded.clone());
             return loaded;
         }
-        if self.running.len() >= MAX_JOBS {
+        if self.decoding(path) || self.running.len() >= MAX_JOBS {
             // Asked again on a later pass, once a running job has landed.
             return self.entries.get(path).map_or(Loaded::Pending { size }, |(_, l)| l.clone());
         }
         let Some(host) = host else { return Loaded::Pending { size } };
-        self.running.insert(path.to_string());
+        let doc = self.doc;
+        self.running.insert((doc, path.to_string()));
         let (store, file, out, wake) = (Arc::clone(assets), path.to_string(), Arc::clone(&self.landing), wake.cloned());
         let job = move || {
             let loaded = glyphcraft_engine::guard::catch_panic(|| decode(store.as_ref(), &file))
                 .unwrap_or_else(|e| Loaded::Failed(format!("the image could not be decoded ({e})")));
-            out.lock().unwrap_or_else(PoisonError::into_inner).push((file, revision, loaded));
+            out.lock().unwrap_or_else(PoisonError::into_inner).push((doc, file, revision, loaded));
             if let Some(ctx) = wake {
                 ctx.request_repaint();
             }
@@ -332,4 +341,43 @@ pub fn shrunk(image: &Rgba8, max_side: u32) -> Option<Rgba8> {
         }
     }
     Some(Rgba8 { width: u32::try_from(nw).unwrap_or(u32::MAX), height: u32::try_from(nh).unwrap_or(u32::MAX), pixels })
+}
+
+#[cfg(test)]
+mod tests {
+    use craft::host::{Host, ManualJobs};
+    use glyphcraft_engine::Session;
+
+    use super::*;
+    use crate::canvas::images::tests::{png, temp_dir};
+
+    /// A file being decoded is not decoded a second time, and what a job finds goes to its own document only.
+    #[test]
+    fn one_job_for_a_file_of_a_document() {
+        let dir = temp_dir("one-job");
+        // Past the size decoded at once.
+        let path = png(&dir, "big.png", 2049, 2048).to_string_lossy().into_owned();
+        let assets = Session::with_document().assets();
+        let jobs = Arc::new(ManualJobs::new());
+        let host = Host::builder(crate::app::APP).jobs(Arc::<ManualJobs>::clone(&jobs)).build();
+        let mut cache = ImageFiles::default();
+        cache.follow(Some(1));
+        for _ in 0..2 {
+            assert!(matches!(cache.get(&assets, &path, Some(&host), None), Loaded::Pending { .. }));
+        }
+        assert_eq!(jobs.waiting(), 1);
+
+        // Another document names a file the same way.
+        cache.follow(Some(2));
+        cache.get(&assets, &path, Some(&host), None);
+        assert_eq!(jobs.waiting(), 2);
+        assert!(jobs.run_next());
+        cache.collect();
+        assert!(cache.peek(&path).is_none(), "the first document's picture is not this one's");
+        assert!(jobs.run_next());
+        cache.collect();
+        assert!(matches!(cache.peek(&path), Some(Loaded::Ready { .. })));
+        assert!(!cache.busy());
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
