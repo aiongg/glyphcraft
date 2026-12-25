@@ -832,3 +832,22 @@ fn aligning_moves_a_handle_shared_by_two_nodes_once() {
     // The handle goes with the first of its nodes, which moves by -100.
     assert_eq!(nodes(&mut s, "A")[0], [(0.0, 0.0), (0.0, 0.0), (50.0, 50.0), (0.0, 0.0), (200.0, 300.0)]);
 }
+
+/// The center of a box 101 wide and 300 high lies between two units. A quarter turn about it, which brings the box across the
+/// axis, keeps its size, and the next one brings it back.
+#[test]
+fn a_quarter_turn_about_a_half_unit_keeps_the_size() {
+    for id in ["transform.rotateClockwise", "transform.rotateCounterclockwise"] {
+        let mut s = Session::with_document();
+        run(&mut s, "path.addRectangle", json!({"glyph": "A", "x": 0, "y": 0, "width": 101, "height": 300}));
+        let mut turned = || {
+            run(&mut s, id, json!({"glyph": "A", "shapes": [0], "angle": 90}));
+            let nodes = nodes(&mut s, "A").remove(0);
+            let (xs, ys): (Vec<f64>, Vec<f64>) = nodes.into_iter().unzip();
+            let ends = |v: &[f64]| (v.iter().copied().fold(f64::INFINITY, f64::min), v.iter().copied().fold(f64::NEG_INFINITY, f64::max));
+            (ends(&xs), ends(&ys))
+        };
+        assert_eq!(turned(), ((-100.0, 200.0), (99.0, 200.0)), "{id}");
+        assert_eq!(turned(), ((0.0, 101.0), (0.0, 300.0)), "{id}, twice");
+    }
+}

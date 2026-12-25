@@ -168,7 +168,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `path.alignSelectionInAllMasters` | M3 | docs | yes | The edited layer's axis is used on every layer. |
 | `path.cutWithLineInAllMasters` | M3 | docs | yes | The release note's word is Cut; it is read as the Knife's cut. |
 | `path.cutWithLineInAllMasters` | M3 | docs | yes | Holding Alt at the end of a Knife drag cuts all masters. |
-| `path.cutWithLineInAllMasters` | M3 | docs | yes | The other layers are cut at the same places of the same segments, not along the same line. |
+| `path.cutWithLineInAllMasters` | M3 | docs | yes | The other layers are cut on the same segments, not along the same line: at the same share of each, or where a level or upright line crosses them when the cut is level or upright. |
 | `path.cutWithLine` | M3 | inferred | yes | A cut through overlapping paths pairs each exit with the last open entry, so the joined pieces lie on either side of the cut; no source shows the Knife on overlapping paths. |
 | `path.openCorner` | M3 | handbook | yes | A master with stems of one direction only uses that stem for both directions, and a master without stems uses an overlap of 4% of the em. |
 | `path.openCorner` | M3 | handbook | yes | Each end node moves along its own segment's direction, so the handles keep their directions. |

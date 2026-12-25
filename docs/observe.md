@@ -302,7 +302,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `path.cutWithLineInAllMasters` (M3, docs, live): Cut with Line in All Masters
   - Guess: The release note's word is Cut; it is read as the Knife's cut.
   - Guess: Holding Alt at the end of a Knife drag cuts all masters.
-  - Guess: The other layers are cut at the same places of the same segments, not along the same line.
+  - Guess: The other layers are cut on the same segments, not along the same line: at the same share of each, or where a level or upright line crosses them when the cut is level or upright.
   - Observe: Cut a stem with the Knife holding Option at the release, and note whether the other masters are cut, and along which line.
 - [ ] `path.openCorner` (M3, handbook, live): Open Corner
   - Guess: A master with stems of one direction only uses that stem for both directions, and a master without stems uses an overlap of 4% of the em.

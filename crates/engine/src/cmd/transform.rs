@@ -664,6 +664,22 @@ fn about(o: Point, lin: Affine) -> Affine {
     Affine::translate(o.to_vec2()) * lin * Affine::translate(-o.to_vec2())
 }
 
+/// `m`, a map about `o`, moved by half a step where it is a quarter turn that puts the nodes of the grid halfway between two
+/// steps, as one about the center of a box 101 wide and 300 high does. Rounded one by one, nodes on either side of an axis would
+/// move apart. The way it moves depends on which coordinate of `o` is the half one, so that the next turn moves it back.
+fn quarter_on_grid(o: Point, m: Affine, step: f64) -> Affine {
+    const NEAR: f64 = 1e-6;
+    let [a, b, c, d, e, f] = m.as_coeffs();
+    let quarter = a.abs() < NEAR && d.abs() < NEAR && (b.abs() - 1.0).abs() < NEAR && (c.abs() - 1.0).abs() < NEAR && b * c < 0.0;
+    if !quarter || step <= 0.0 {
+        return m;
+    }
+    let half = |v: f64| ((v / step).rem_euclid(1.0) - 0.5).abs() < NEAR;
+    let by = if half(o.x) { -0.5 * step } else { 0.5 * step };
+    let on = |v: f64| if half(v) { v + by } else { v };
+    Affine::new([a, b, c, d, on(e), on(f)])
+}
+
 /// A counterclockwise rotation. Quarter turns use exact sines and cosines, so four of them, or
 /// one each way, give back the start coordinates.
 fn rotation(degrees: f64) -> Affine {
@@ -1066,9 +1082,12 @@ fn run_jobs(
             };
             let r = t.resolve(font)?;
             crate::check_unlocked(r.glyph)?;
-            let bounds = if matches!(origin, Origin::Box(_)) { union(selection_box(font, r.master, r.parts, &chosen(t, &r)?), image) } else { None };
+            let sel = chosen(t, &r)?;
+            let bounds = if matches!(origin, Origin::Box(_)) { union(selection_box(font, r.master, r.parts, &sel), image) } else { None };
             let o = origin_point(origin, bounds, font, r.master, r.layer.width);
-            maps.push((o, Affine::translate(shift) * about(o, lin)));
+            let m = Affine::translate(shift) * about(o, lin);
+            let nodes = !sel.points.is_empty() || sel.shapes.iter().any(|i| r.parts.path(*i).is_some());
+            maps.push((o, if nodes { quarter_on_grid(o, m, step) } else { m }));
         }
         let bases = BaseMaps::of(font, jobs, &maps)?;
         let (mut inexact, mut freed) = (Vec::new(), Vec::new());
