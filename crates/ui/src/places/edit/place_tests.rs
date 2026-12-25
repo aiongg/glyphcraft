@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::asked::Wish;
 use super::axes_tests::{PLACES, at_labels, canvas, fields, first, here, lines, of, opened, pass, rows, three, window};
-use super::{Place, PlaceCx};
+use super::{Edit, Hit, Lead, Phase, Place, PlaceCx, Pointer};
 use crate::places::frame::arrange::Beside;
 use crate::places::shared::stand::Stand;
 use crate::places::testing::{font_at, found, go, n_at, optical, sides, type_into};
@@ -275,24 +275,41 @@ fn a_place_asked_for_as_another_font_comes_moves_no_line_of_the_first() {
     assert_eq!((window(&t), lines(&t)), (PLACES[0].to_vec(), PLACES.map(|at| at.to_vec()).to_vec()), "the first font");
 }
 
-/// A word is opened, and before it is there somebody presses another line: that line is in use then, and nothing leads away from it.
+/// A word is opened while the lines are still being shaped, and before it is there somebody presses another line: that line is in
+/// use then, and nothing leads away from it. Without a press the word comes.
 #[test]
 fn a_press_on_a_line_ends_the_wait_for_a_word() {
-    let mut t = opened(optical(), &json!({"texts": PLACES.map(|at| line("n", &at))}), json!({"glyph": "n"}));
-    let (y, x) = (at_labels(&mut t, "Optical size")[1].1.center().y, crate::places::testing::rect(&mut t, "Move Line").left());
-    let seen = crate::places::Seen {
-        place: Some(Stand::new(vec![900.0, 72.0], None)),
-        word: Some(("noh".into(), 2)),
-        ..crate::places::Seen::letter(&Arc::from("h"))
-    };
-    let at = pos2(x + 56.0, y + 50.0);
-    let press = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
-    on_side(&mut t, false, |_, cx| cx.open_in_edit(seen));
-    t.frame_with(vec![Event::PointerMoved(at), press(true)]);
-    t.frame_with(vec![press(false)]);
-    t.frames(6);
-    assert_eq!((window(&t), lines(&t)), (PLACES[1].to_vec(), PLACES.map(|at| at.to_vec()).to_vec()));
-    assert_eq!(&*t.app.places.as_ref().unwrap().glyph_of(false), "n");
+    for presses in [true, false] {
+        let texts = json!({"texts": PLACES.map(|at| line("n", &at))});
+        let mut t = opened(optical(), &texts, json!({"glyph": "n"}));
+        let mut edit = Edit::default();
+        pass(&mut t, |cx| edit.begin(cx));
+        let second = edit.canvas.stack.mine()[1].id;
+        // Not yet shaped.
+        edit.canvas.whole = false;
+        let word = json!({"glyph": "h", "word": "noh", "item": 2});
+        edit.canvas.lead = Lead::read(&word, &Arc::from("h"), Some(Stand::new(vec![900.0, 72.0], None)));
+        edit.canvas.follows = Some(Arc::from("H"));
+        pass(&mut t, |cx| edit.arrive(cx));
+        assert!(edit.canvas.lead.is_some(), "it waits");
+        if presses {
+            pass(&mut t, |cx| {
+                let at = pos2(0.0, 0.0);
+                let hit = Hit::of(&edit.canvas.laid, &edit.canvas.eye, at);
+                let pointer = Pointer { phase: Phase::Press, at, from: at, mods: Modifiers::NONE, hit };
+                edit.pressed_at(&pointer);
+                edit.canvas.hold(first(second), cx);
+            });
+        }
+        pass(&mut t, |cx| {
+            edit.canvas.go_on(false, cx);
+            assert!(edit.canvas.whole);
+            edit.arrive(cx);
+            let stands = if presses { PLACES[1] } else { [900.0, 72.0] };
+            assert_eq!((here(cx).0, edit.canvas.stack.strip().is_some()), (stands.to_vec(), !presses), "presses: {presses}");
+        });
+        assert_eq!(of(&edit.canvas)[..3], PLACES.map(|at| at.to_vec()));
+    }
 }
 
 /// Letters that are opened one after the other at a place where no line stands come in one offered line.

@@ -391,9 +391,17 @@ impl Draw {
 
     /// Points the canvas at the held letter. `false` while there is no drawing of it to show in this pass: a weight between two
     /// drawings has none of its own.
+    ///
+    /// Where both sides of the window show Edit there is still one canvas. It goes with the side that was used last, which alone
+    /// follows what a menu or a shortcut shows in it. The other side has it too while its own letter is the same drawing.
     pub fn point_at_held(&mut self, cx: &mut PlaceCx<'_>) -> bool {
         if cx.view.weight().is_none_or(|weight| weight.drawn.is_none()) || cx.view.doc.font.glyph(&cx.glyph).is_none() {
             return false;
+        }
+        if !cx.active && cx.other == Some(cx.place) {
+            // Once this side is used again it points the canvas anew, and takes nothing over from the other one.
+            self.told = None;
+            return shows_held(cx);
         }
         self.follow(cx);
         true
@@ -484,6 +492,14 @@ impl Draw {
             self.stems = on;
         }
     }
+}
+
+/// Whether the canvas shows the held letter in the master of its line.
+fn shows_held(cx: &mut PlaceCx<'_>) -> bool {
+    let (glyph, master) = (Arc::clone(&cx.glyph), cx.view.weight().and_then(|weight| weight.drawn.clone()));
+    let app = cx.old_window();
+    let shown = app.session.font().ok().and_then(|font| masters::shown_glyph(font, &app.view)).is_some_and(|shown| *shown.name == *glyph);
+    shown && !app.view.tabs.font_view_shows() && app.view.layers.master == master
 }
 
 /// Puts the letter `held` alone on the canvas, without the text the old window had.

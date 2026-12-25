@@ -53,6 +53,17 @@ fn no_side_jumps_when_the_window_changes() {
             assert_eq!(both(&t), (there.clone(), elsewhere.clone()), "{note}, arranged");
             // The side that shows Edit says where both stand; else, or where both do, the first one.
             window(&mut t, &|places| places.link(true));
+            if (first, second) == ("edit", "edit") {
+                // As the button does it. They share the letter, and each keeps its own place: it is held in a line that has it.
+                let mut places = t.app.places.take().unwrap();
+                places.pass_letter(&mut t.app, false);
+                t.app.places = Some(places);
+                t.frames(3);
+                assert_eq!((stands(&t, false), stands(&t, true).1), (there.clone(), "h".to_string()), "{note}, linked again");
+                window(&mut t, &|places| places.beside(None));
+                assert_eq!(stands(&t, false), there, "{note}, alone again");
+                continue;
+            }
             let one = if second == "edit" && first != "edit" { &elsewhere } else { &there };
             assert_eq!(both(&t), (one.clone(), one.clone()), "{note}, linked again");
             window(&mut t, &|places| places.arrange(places.arrangement()));
@@ -129,7 +140,11 @@ fn a_hidden_edit_is_as_it_was_left_after_another_font() {
     for (keeps, edited) in [(true, false), (false, false), (true, true)] {
         for axes in [json!(null), json!({"wght": 500})] {
             let note = format!("the letter is there: {keeps}, Edit showed it: {edited}, {axes}");
-            let mut t = on(optical());
+            let mut s = optical();
+            let line = |text: &str, at: [f64; 2]| json!({"text": text, "size": 30.0, "weight": {"name": "", "at": at, "axes": true}});
+            let texts = json!({"texts": [line("h", [100.0, 6.0]), line("n", [900.0, 72.0])]});
+            s.execute("font.record.note", &json!({"name": "edit.texts", "value": texts})).unwrap();
+            let mut t = on(s);
             go(&mut t, json!({"place": "edit", "glyph": "n", "axes": {"wght": 900, "opsz": 72}}));
             t.frames(4);
             let (left, before) = (stands(&t, false), lines(&t));

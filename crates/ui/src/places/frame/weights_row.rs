@@ -175,14 +175,14 @@ pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp
         }
     });
     if held.values().get(axis).is_some_and(|at| drag || *at != v) {
+        // Edit lays its lines out as soon as one moves, and the canvas is drawn after the row: the letters there are made first.
+        places.store.follow(&mut app.session, places.held_places_with(second, &there));
         if drag {
             places.settle(app);
             places.with(app, second, |_, cx| cx.drag_to(there));
         } else {
             places.move_to(app, second, there);
         }
-        // The canvas is drawn after the row, at the new place.
-        places.store.follow(&mut app.session, places.held_places());
         ui.ctx().request_repaint();
     }
 }

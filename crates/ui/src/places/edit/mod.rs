@@ -2325,14 +2325,17 @@ impl Edit {
         self.tell(ui, Pointer { phase, at, from, mods, hit }, cx);
     }
 
+    /// The button went down on the paper: what is still being shaped does not lead away from there.
+    fn pressed_at(&mut self, pointer: &Pointer) {
+        self.canvas.wait_no_more();
+        self.pressed = Some((pointer.at, pointer.hit.clone()));
+    }
+
     /// Tells the tool what the pointer did.
     fn tell(&mut self, ui: &Ui, pointer: Pointer, cx: &mut PlaceCx<'_>) {
         let Pointer { phase, at, .. } = pointer;
         match phase {
-            Phase::Press => {
-                self.canvas.wait_no_more();
-                self.pressed = Some((at, pointer.hit.clone()));
-            }
+            Phase::Press => self.pressed_at(&pointer),
             Phase::Drop | Phase::Click | Phase::Double => self.pressed = None,
             Phase::Hover | Phase::Drag => {}
         }

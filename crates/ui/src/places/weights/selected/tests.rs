@@ -8,7 +8,7 @@ use super::super::lists::{Pick, Tab};
 use super::super::pick::tests::{View as Screen, pass, put};
 use super::*;
 use crate::places::frame::arrange::Beside;
-use crate::places::testing::{go, optical};
+use crate::places::testing::{chord, go, optical};
 use crate::testing::TestApp;
 
 /// Masters beside Edit, at Light 18. The letter n has a drawing of its own at 500, which is a weight of the row, and at 650,
@@ -329,7 +329,7 @@ fn choosing_the_master_of_the_line_shows_that_one() {
         };
         assert!(sizes(&mut t).contains(&"72".to_string()), "second: {second}");
         t.app.places.as_mut().unwrap().on_second = second;
-        t.ok("engine.execute", json!({"command": "view.selectMaster", "params": {"master": "m01"}}));
+        chord(&mut t, "1");
         t.frames(4);
         let sizes = sizes(&mut t);
         assert!(!sizes.is_empty() && !sizes.contains(&"72".to_string()), "second: {second}, {sizes:?}");

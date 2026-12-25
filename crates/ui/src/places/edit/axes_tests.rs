@@ -550,15 +550,31 @@ fn two_linked_sides_with_edit_move_no_line_of_each_other() {
         go(&mut t, json!({"place": "edit", "glyph": letter, "fit": false, "second": second, "axes": {"wght": at[0], "opsz": at[1]}}));
         t.frames(8);
         stands[usize::from(second)] = at;
-        let places = t.app.places.as_ref().unwrap();
-        assert_eq!(
-            (lines(&t), lines_in(places.second.as_ref().unwrap())),
-            (PLACES.map(|at| at.to_vec()).to_vec(), PLACES.map(|at| at.to_vec()).to_vec())
-        );
-        let now = [false, true].map(|second| places.view_of(second).unwrap().weight().unwrap().location.clone());
-        let held = [false, true].map(|second| places.glyph_of(second).to_string());
-        assert_eq!((now, held), (stands.map(|at| at.to_vec()), [letter, letter].map(String::from)), "second: {second}");
+        // One canvas is drawn on for both. Whichever side is used, neither takes the other's master for one that was chosen.
+        for used in [second, !second, second] {
+            t.app.places.as_mut().unwrap().on_second = used;
+            t.frames(6);
+            let places = t.app.places.as_ref().unwrap();
+            assert_eq!(
+                (lines(&t), lines_in(places.second.as_ref().unwrap())),
+                (PLACES.map(|at| at.to_vec()).to_vec(), PLACES.map(|at| at.to_vec()).to_vec())
+            );
+            let now = [false, true].map(|second| places.view_of(second).unwrap().weight().unwrap().location.clone());
+            let held = [false, true].map(|second| places.glyph_of(second).to_string());
+            assert_eq!((now, held), (stands.map(|at| at.to_vec()), [letter, letter].map(String::from)), "second: {second}, used: {used}");
+            let master = PLACES.iter().position(|at| *at == stands[usize::from(used)]).unwrap();
+            assert_eq!(t.app.view.layers.master, Some(masters(&t.app.session)[DRAWN[master]].clone()), "second: {second}, used: {used}");
+        }
     }
+    // A master chosen for the side in use moves the line there, and no other.
+    t.app.places.as_mut().unwrap().on_second = false;
+    t.frames(4);
+    chord(&mut t, "1");
+    t.frames(8);
+    let places = t.app.places.as_ref().unwrap();
+    let now = [false, true].map(|second| places.view_of(second).unwrap().weight().unwrap().location.clone());
+    assert_eq!(now, [PLACES[0].to_vec(), stands[1].to_vec()]);
+    assert_eq!(lines_in(places.second.as_ref().unwrap()), PLACES);
 }
 
 /// Of a line whose rows stand at several places the row counts that stands where a letter is asked for. The letter one holds stays
@@ -600,7 +616,7 @@ fn undo_goes_to_the_line_at_the_drawing_that_changed() {
     // Many rows under them: the view goes no further than to where half the paper is empty.
     let under = format!("h{}", "\nh".repeat(25));
     let texts = json!({"texts": [line("H", places[0]), line("nH", places[1]), line(&under, places[2])]});
-    let mut t = opened(optical(), &texts, json!({"glyph": "n"}));
+    let mut t = opened(optical(), &texts, json!({"glyph": "n", "axes": {"wght": 100, "opsz": 18}}));
     assert_eq!(window(&t), places[1]);
     t.ok(
         "engine.execute",
@@ -644,7 +660,7 @@ fn the_strip_shows_and_moves_the_line_in_use() {
     let mut t = opened(optical(), &three(), json!({"glyph": "n"}));
     let strip = |t: &mut TestApp| fields(t, "Optical size").last().unwrap().2;
     for (nth, letter) in [(1, "h"), (2, "H"), (0, "n"), (1, "h")] {
-        go(&mut t, json!({"place": "edit", "glyph": letter, "fit": false}));
+        go(&mut t, json!({"place": "edit", "glyph": letter, "fit": false, "axes": {"wght": PLACES[nth][0], "opsz": PLACES[nth][1]}}));
         t.frames(4);
         assert_eq!((window(&t), strip(&mut t)), (PLACES[nth].to_vec(), PLACES[nth][1]), "{letter}");
         assert_eq!(lines(&t), PLACES);
@@ -742,7 +758,7 @@ fn between_two_optical_sizes_no_master_changes() {
 fn proof_and_masters_go_where_the_line_in_use_stands() {
     for place in ["proof", "glyphs", "weights"] {
         let mut t = opened(optical(), &three(), json!({"glyph": "n"}));
-        go(&mut t, json!({"place": "edit", "glyph": "h", "fit": false}));
+        go(&mut t, json!({"place": "edit", "glyph": "h", "fit": false, "axes": {"wght": 900, "opsz": 6}}));
         t.frames(3);
         go(&mut t, json!({"place": place}));
         assert_eq!(window(&t), PLACES[1], "{place}");
@@ -763,7 +779,7 @@ fn an_unlinked_side_stands_by_itself() {
         places.view_of(true).unwrap().weight().unwrap().location.clone()
     };
     assert_eq!((window(&t), second(&t)), (PLACES[0].to_vec(), vec![100.0, 72.0]));
-    go(&mut t, json!({"place": "edit", "glyph": "h", "fit": false}));
+    go(&mut t, json!({"place": "edit", "glyph": "h", "fit": false, "axes": {"wght": 900, "opsz": 6}}));
     t.frames(4);
     assert_eq!((window(&t), second(&t)), (PLACES[1].to_vec(), vec![100.0, 72.0]));
     assert_eq!(lines(&t), PLACES);

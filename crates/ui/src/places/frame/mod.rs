@@ -1021,6 +1021,13 @@ impl Places {
         let sides = [false, true].into_iter().filter(|second| self.slot(*second).is_some());
         sides.map(|second| self.stand_of(second).map(|at| at.values().to_vec()).unwrap_or_default()).collect()
     }
+
+    /// [`Places::held_places`] once the side `moved` goes to `to`.
+    fn held_places_with(&self, moved: bool, to: &Stand) -> Vec<Vec<f64>> {
+        let sides = [false, true].into_iter().filter(|second| self.slot(*second).is_some());
+        let goes = sides.map(|second| self.owner(second) == self.owner(moved));
+        goes.zip(self.held_places()).map(|(goes, at)| if goes { to.values().to_vec() } else { at }).collect()
+    }
 }
 
 /// What a place has of its side once a call returned ([`Places::with_place`]).
