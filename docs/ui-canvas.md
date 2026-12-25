@@ -686,15 +686,18 @@ click deselects everything.
 **An accent is edited where it stands** (`part.rs`). `component.editBaseGlyph` (a double click on a component, Info,
 Properties, Layers, Search) opens a mark, or a glyph that is neither exported nor encoded, over the letter that has it: é
 stays in its line and the canvas edits `acutecomb`. A component that is a letter and a Spacing Combining mark open as a
-letter of the text (`placed::opens` in `crates/components`). The letter lies pale around what
-is open (`part/around.rs`). A bar at the top names it, says "In 89 glyphs", which shows them in Glyphs, and has × to close
-(`part/bar.rs`). A component in what is open opens one level deeper. Escape, after the chosen points, the × and a double
-click beside lead back one level, to the view one came from and with the component selected. That view goes by where the letter
-stood in it (`Back`), so it finds the letter also when Undo gave the line another line spacing meanwhile. Beside is all but
-what is open and the black of the other letters: one click on that black opens the letter and leaves the view, one in its white
-or on a space does nothing. Text, Spacing, Kerning and Hint close all levels; Hand and Zoom keep them. Whatever closes a level
-goes back to that view (`Canvas::close_to`), also Next Glyph in Line, Undo and Delete Line, and what is held or in use then is in
-sight. Only the click on another letter leaves the view.
+letter of the text (`placed::opens` in `crates/components`). The letter lies pale around what is open (`part/around.rs`). A
+bar at the top of the canvas, in the middle, names it, says "In 89 glyphs", which shows them in Glyphs, and has × to close
+(`part/bar.rs`). It covers no control of a line: at its height a label shows only the fields that end before it, one
+somebody types in, and the grip and buttons it doesn't reach, and over one glyph alone it has the place of the row of
+glyphs. What opens at the upper edge comes down from under the bar as far as there is room for its lower end (`clear_of_bar`
+in `part/around.rs`); a scroll can still bring it there. A component in what is open opens one level deeper. Escape, after
+the chosen points, the × and a double click beside lead back one level, to the view one came from and with the component
+selected. That view goes by where the letter stood in it (`Back`), so it finds the letter also when Undo gave the line
+another line spacing meanwhile. Beside is all but what is open and the black of the other letters: one click on that black
+opens the letter and leaves the view, one in its white or on a space does nothing. Text, Spacing, Kerning and Hint close all
+levels; Hand and Zoom keep them. Whatever closes a level goes back to that view (`Canvas::close_to`), also Next Glyph in
+Line, Undo and Delete Line, and what is held or in use then is in sight. Only the click on another letter leaves the view.
 
 **So is a corner shape, a stroke end, a segment or a brush**, by `cornerComponent.editGlyph`, `segmentComponent.editGlyph` and
 `brush.editGlyph` (a double click on its line, Edit Shape in the context menu, Info, Search, for the first two kinds also Edit
