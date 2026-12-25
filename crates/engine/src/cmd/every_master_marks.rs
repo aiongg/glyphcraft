@@ -161,7 +161,7 @@ fn mark(layer: &mut Layer) {
 
 /// Also in the background, where a step may have kept what was drawn.
 fn unmark(layer: &mut Layer) {
-    if has_marks(layer.info.background.as_ref().map_or(&[], |back| &back.shapes))
+    if layer.info.background.as_ref().is_some_and(|back| has_marks(&back.shapes))
         && let Some(back) = &mut layer.info.background
     {
         unmark_in(&mut back.shapes);
