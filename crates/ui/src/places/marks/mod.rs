@@ -28,6 +28,7 @@ use std::sync::Arc;
 use craft::keymap::{Chord, Key as CKey, Mods};
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Key, Response, Ui, vec2};
+use glyphcraft_engine::font_changes::FontChange;
 use serde_json::{Value, json};
 
 use self::cells::{By, Cell, Head, Lacking};
@@ -44,6 +45,7 @@ use super::shared::store::WeightKey;
 use super::shared::weights::Weight;
 use super::tokens::{Look, part};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press, Seen};
+use crate::app::carry::Names;
 use crate::app::notices::counted;
 
 craft::ui::words! {
@@ -330,12 +332,23 @@ impl Marks {
         cx.hold(&cell.base);
     }
 
-    /// The selected cell as the font has it now: on its part of a ligature, else on the first one its mark sits on.
+    /// Selects `mark` on `base`: on `part` of a ligature where it sits there too, else on the first one it sits on.
+    fn select_mark(&mut self, base: Arc<str>, mark: Arc<str>, part: Option<usize>, cx: &PlaceCx<'_>) {
+        let known = self.keeper.last().map(Rc::clone);
+        let cells = known.zip(cx.view.weight()).map(|(known, weight)| cells::on(&known, weight, &mut self.lacking, &base, &mark));
+        let parts: Vec<_> = cells.iter().flatten().map(Cell::part).collect();
+        let part = if parts.contains(&part) { part } else { parts.first().copied().unwrap_or(part) };
+        self.selected = Some(Held { base, mark, part });
+        self.reveal = true;
+    }
+
+    /// The selected cell as the font has it now. `None` when its part of a ligature has no place for the mark any more: what one
+    /// does next must not go to another part.
     fn selected_cell(&mut self, known: &Known, cx: &PlaceCx<'_>) -> Option<Cell> {
         let Held { base, mark, part } = self.selected.clone()?;
         let mut cells = cells::on(known, cx.view.weight()?, &mut self.lacking, &base, &mark);
-        let at = cells.iter().position(|cell| cell.part() == part).unwrap_or(0);
-        (at < cells.len()).then(|| cells.swap_remove(at))
+        let at = cells.iter().position(|cell| cell.part() == part)?;
+        Some(cells.swap_remove(at))
     }
 
     /// Chooses a mark or a base glyph at the left.
@@ -344,11 +357,11 @@ impl Marks {
             By::Mark => {
                 self.mark = Arc::clone(name);
                 // The selected base glyph stays selected, with the new mark.
-                if let Some(held) = &mut self.selected
-                    && let Some(known) = self.keeper.last()
+                if let Some(known) = self.keeper.last()
+                    && let Some(Held { base, part, .. }) = self.selected.clone()
                 {
-                    held.mark = cells::form(known, name, &held.base);
-                    self.reveal = true;
+                    let mark = cells::form(known, name, &base);
+                    self.select_mark(base, mark, part, cx);
                 }
             }
             By::Base => {
@@ -394,6 +407,12 @@ impl Marks {
 }
 
 impl Place for Marks {
+    fn carry(&mut self, change: &FontChange) {
+        let Some(names) = Names::of(change) else { return };
+        let held = self.selected.iter_mut().flat_map(|held| [&mut held.base, &mut held.mark]);
+        held.chain([&mut self.mark, &mut self.base]).chain(&mut self.open_next).for_each(|name| names.shared(name));
+    }
+
     fn another_font(&mut self) {
         self.form = p27_mark::Form::default();
         (self.selected, self.adding) = (None, None);
@@ -474,8 +493,7 @@ impl Place for Marks {
                 self.mark = self.keeper.last().map_or_else(|| Arc::clone(&mark), |known| cells::plain(known, &mark));
             }
             let part = self.selected.as_ref().and_then(|held| held.part);
-            self.selected = Some(Held { base: Arc::clone(&cx.glyph), mark, part });
-            self.reveal = true;
+            self.select_mark(Arc::clone(&cx.glyph), mark, part, cx);
         }
     }
 

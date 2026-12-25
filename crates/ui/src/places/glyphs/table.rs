@@ -24,6 +24,7 @@ use super::menu::parts_of;
 use super::pane::{DIRECTIONS, KindOf};
 use super::{Glyphs, GlyphsWords, fill};
 use crate::app::appearance::in_window;
+use crate::app::carry::Names;
 use crate::places::PlaceCx;
 use crate::places::edit::missing;
 use crate::places::kit::way::{self, Way as Reads};
@@ -219,6 +220,8 @@ pub struct Writing {
     /// field gives its text.
     name: Arc<str>,
     names: Vec<Arc<str>>,
+    /// The letter's name when the writing began, which the field is known by: another id would lose what is typed.
+    begun: Arc<str>,
     /// The field does not have the keyboard yet.
     fresh: bool,
 }
@@ -444,10 +447,18 @@ impl Table {
         self.taken.take_if(|taken| !taken.stands(font));
     }
 
+    /// A cell that is written in stays with its letters, and what is typed in it stays.
+    pub fn carry(&mut self, names: &Names<'_>) {
+        if let Some(writing) = &mut self.writing {
+            std::iter::once(&mut writing.name).chain(&mut writing.names).for_each(|name| names.shared(name));
+        }
+    }
+
     /// The letter `from` is called `to` now: a cell of it that is written in goes along.
     pub fn renamed(&mut self, from: &str, to: &str) {
         if let Some(writing) = self.writing.as_mut().filter(|w| *w.name == *from) {
             writing.name = to.into();
+            writing.begun = Arc::clone(&writing.name);
             writing.names = vec![Arc::clone(&writing.name)];
             writing.fresh = true;
         }
@@ -638,7 +649,7 @@ impl Table {
         }
         let enter = ui.input(|input| input.key_pressed(Key::Enter));
         let name = format!("{} {}", writing.name, writing.col.words(words));
-        let id = cx.slot.with(("table cell", writing.col, &writing.name));
+        let id = cx.slot.with(("table cell", writing.col, &writing.begun));
         let typed = kit::typed(ui, cell.shrink2(vec2(1.0, 0.0)), id, &name, shown, "", writing.fresh);
         let to = match (writing.fresh, typed.has_focus) {
             (true, false) => return,
@@ -763,7 +774,8 @@ impl Glyphs {
                 self.set_export(!on, cx);
             }
             Way::Text | Way::Choice => {
-                self.table.writing = Some(Writing { col, name: Arc::clone(&self.lead), names, fresh: true });
+                let name = Arc::clone(&self.lead);
+                self.table.writing = Some(Writing { col, begun: Arc::clone(&name), name, names, fresh: true });
             }
         }
         true

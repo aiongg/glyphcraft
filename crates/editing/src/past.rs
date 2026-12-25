@@ -156,8 +156,8 @@ pub struct Parked(Option<Seen>);
 
 impl Parked {
     /// [`Past::rename_glyph`], for a tab that does not show.
-    pub fn rename_glyph(&mut self, old: &str, new: &str) {
-        rename(self.0.as_mut(), old, new);
+    pub fn rename_glyph(&mut self, new_name: impl Fn(&str) -> Option<String>) {
+        rename(self.0.as_mut(), new_name);
     }
 }
 
@@ -433,10 +433,10 @@ impl Past {
         self.now.as_ref().map(|now| &now.glyph)
     }
 
-    /// Keeps the selection on glyph `old`, which the command that just ran renamed `new`. What was selected before that
-    /// command's step keeps the old name, under which undo brings the glyph back.
-    pub fn rename_glyph(&mut self, old: &str, new: &str) {
-        rename(self.now.as_mut(), old, new);
+    /// Keeps the selection on its glyph, to which the command that just ran gave the name `new_name` answers for the old one.
+    /// What was selected before that command's step keeps the old name, under which undo brings the glyph back.
+    pub fn rename_glyph(&mut self, new_name: impl Fn(&str) -> Option<String>) {
+        rename(self.now.as_mut(), new_name);
     }
 
     /// Drops the records of the oldest steps while there are too many.
@@ -451,11 +451,11 @@ impl Past {
     }
 }
 
-fn rename(seen: Option<&mut Seen>, old: &str, new: &str) {
+fn rename(seen: Option<&mut Seen>, new_name: impl Fn(&str) -> Option<String>) {
     if let Some(seen) = seen
-        && seen.target.glyph == old
+        && let Some(new) = new_name(&seen.target.glyph)
     {
-        let was = std::mem::replace(&mut seen.target.glyph, new.to_string());
+        let was = std::mem::replace(&mut seen.target.glyph, new);
         seen.old_name.get_or_insert(was);
     }
 }

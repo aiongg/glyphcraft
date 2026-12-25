@@ -2,6 +2,7 @@
 //! styles, the glyph as saved, and kept versions. A glyph named stays when one goes to the next one; the rest follow the
 //! glyph one holds. What was put behind in a font belongs to that font ([`Behind::show_font`]).
 
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -245,6 +246,11 @@ impl Behind {
 
     pub fn compares(&self, layer: &str) -> bool {
         self.compare.iter().any(|l| l == layer)
+    }
+
+    /// The layers `new` came just now: a version shown behind before that is another one.
+    pub(super) fn forget(&mut self, new: &HashSet<&str>) {
+        self.compare.retain(|layer| !new.contains(layer.as_str()));
     }
 
     /// Shows a version behind the drawing or takes it away. One too many takes the place of the first.

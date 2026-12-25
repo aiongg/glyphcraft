@@ -9,7 +9,8 @@
 //! | `font.info.rows.copy`, `.cut`, `.paste`, `.delete` | act on the selected rows of the shown tab; paste asks the window for the clipboard's text and pastes it into what the tab shows |
 //!
 //! The row selection is view state: it names rows by kind, key and place among the rows of that key, and the projection
-//! marks those the shown tab has, so it stays when other masters or exports are picked. Another document has none of it.
+//! marks those the shown tab has, so it stays when other masters or exports are picked. Another document has none of it. It goes along
+//! with each change of the font ([`super::font_info_rows`]).
 //!
 //! The dialogs module (`dialogs::field_picker`, `custom_parameter_picker`, `os2_bits`, `panose`, `feature_picker`) takes the request
 //! on its next pass and opens the dialog.
@@ -100,7 +101,7 @@ pub const DELETE_ROWS: &str = "font.info.rows.delete";
 const MAX_SELECTED_ROWS: usize = 512;
 
 /// One row of a tab: a General field or a parameter, its key and its place among the rows of that key and kind.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct RowKey {
     pub param: bool,
     pub key: String,
@@ -264,6 +265,7 @@ pub struct FontInfoView {
     pub exports: super::font_info_tabs::ExportsView,
     pub masters: super::font_info_masters::MastersTabView,
     pub rows: RowsView,
+    pub(super) writes_to: super::font_info_rows::WritesTo,
 }
 
 /// The `font.info.openDialog` parameters that ask for `dialog`.
@@ -305,18 +307,17 @@ fn placed(id: &str, reply: &Value) -> Option<Placed> {
         "font.master.add" | "font.instance.toMaster" => Placed::Masters(one(reply.get("master"))?),
         "font.master.duplicate" | "font.master.addFromOtherFont" => Placed::Masters(list("masters")?),
         "font.master.reorder" => Placed::Masters(moved()?),
-        "font.master.remove" => Placed::Masters(Vec::new()),
         "font.instance.add" | "font.instance.addVariableFontSetting" => Placed::Exports(one(Some(reply))?),
         "font.instance.addForEachMaster" => Placed::Exports(list("instances")?),
         "font.instance.reorder" => Placed::Exports(moved()?),
         "font.instance.duplicate" => Placed::Exports(reply.get("instances")?.as_array()?.iter().take(MAX_TARGETS).filter_map(index).collect()),
-        "font.instance.remove" | "font.instance.cleanUp" => Placed::Exports(Vec::new()),
         _ => return None,
     })
 }
 
 /// After a run of `id` the person asked for: the masters or exports it added or moved become the selection of their
-/// tab's list, so what is typed next goes to them. A removal leaves nothing selected, which shows the first entry.
+/// tab's list, so what is typed next goes to them. One that is removed stays selected by its id: Undo brings it back so, and the first
+/// entry shows while no selected one is there.
 pub fn after_run(app: &mut GlyphCraftApp, id: &str, reply: &Value) {
     match placed(id, reply) {
         Some(Placed::Masters(places)) => {

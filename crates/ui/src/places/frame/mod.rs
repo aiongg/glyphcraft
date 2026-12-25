@@ -59,6 +59,8 @@ use craft::ui::runtime::windows::WindowHost;
 use craft::ui::shell::{AppShell, ShellDialogsCx as _, Slot as ShellSlot};
 use craft_ext::ui::runtime::keys::gate::writes;
 use egui::{Event, Id, Key, Modifiers, Rect, Ui, pos2, vec2};
+use glyphcraft_engine::font_changes::{ChangeKind, FontChange};
+use glyphcraft_model::Font;
 use glyphcraft_tools::ViewChange;
 use serde_json::{Value, json};
 
@@ -82,6 +84,7 @@ use super::tokens::{Look, gap, size};
 use super::{Ask, Parts, Place, PlaceCx, PlaceDef, Press, Reads, def};
 use super::{info, moved, used};
 use crate::app::about::About;
+use crate::app::carry::Names;
 use crate::app::{GlyphCraftApp, Msg, Preview, timing};
 
 craft::ui::words! {
@@ -253,6 +256,8 @@ pub struct Places {
     /// The font, with its row of weights where it starts from. Without a font the window shows Start. Where a side stands is
     /// what [`Places::view_of`] says.
     pub doc: Option<Rc<Doc>>,
+    /// The font the places were told of last, and its document.
+    carried: Option<(u64, Arc<Font>)>,
     /// What Start reads in place of a font.
     nothing: Rc<Doc>,
     /// The place Start stands in for while no font is open.
@@ -261,9 +266,9 @@ pub struct Places {
     visits: Visits,
     /// The fonts the window has shown, by their documents.
     met: Vec<u64>,
-    /// Where Escape leads from the places of the letters: the place one came from ([`Place::returns`]), and whether that
-    /// was in the second slot.
-    back: Option<(bool, &'static str)>,
+    /// Where Escape leads from the places of the letters: the place one came from ([`Place::returns`]), and the
+    /// slot it was in. Another arrangement has other slots, which lead nowhere.
+    back: Option<(Id, &'static str)>,
     pub store: Rc<Store>,
     /// The font at each place that something in the window stands at ([`Places::view_at`]).
     rows: Rows,
@@ -334,6 +339,7 @@ impl Places {
             languages,
             on_second: false,
             doc: None,
+            carried: None,
             nothing: Rc::new(Doc::none()),
             before: None,
             back: None,
@@ -689,8 +695,8 @@ impl Places {
 
     /// The place Escape leads to from the one that has the keys, when it is not the letters.
     pub(super) fn back(&self) -> Option<&'static PlaceDef> {
-        let second = self.on_second && self.second.is_some();
-        self.back.filter(|(slot, place)| *slot == second && self.active().place != *place).and_then(|(_, place)| def(place))
+        let active = self.active();
+        self.back.filter(|(slot, place)| *slot == active.id && active.place != *place).and_then(|(_, place)| def(place))
     }
 
     /// Says something for a moment.
@@ -860,9 +866,9 @@ impl Places {
         };
         let active = self.on_second == second;
         let other = self.other(second);
-        let back = self.back.filter(|(slot, from)| *slot == second && *from != place).map(|(_, from)| from);
+        let id = self.slot(second)?.id;
+        let back = self.back.filter(|(slot, from)| *slot == id && *from != place).map(|(_, from)| from);
         let slot = self.slot_mut(second)?;
-        let id = slot.id;
         let held = line.as_ref().filter(|_| edits).and_then(|line| line.glyph.as_ref());
         let glyph = Arc::clone(held.unwrap_or(&slot.side.glyph));
         let picked = slot.side.picked;
@@ -937,7 +943,7 @@ impl Places {
                     }
                     self.go_at(app, second != beside, to, &at, stand.as_ref());
                     if to == super::edit::DEF.id && to != place && !beside && self.returns_to(second, place) {
-                        self.back = Some((second, place));
+                        self.back = self.slot(second).map(|slot| (slot.id, place));
                     }
                 }
                 Ask::Lead(wish) => self.lead(app, owner, wish),
@@ -1042,8 +1048,42 @@ impl Places {
         }
     }
 
+    /// Tells the places of a change of the font they show. One of a font behind it is none of theirs: what they pick is let go of
+    /// when another font comes to the front.
+    pub(crate) fn carry(&mut self, change: &FontChange) {
+        if self.doc.as_ref().map(|doc| doc.id) != Some(change.document) {
+            return;
+        }
+        let names = Names::of(change);
+        for slot in self.slots_mut() {
+            if let Some(new) = names.as_ref().and_then(|names| names.new_name(&slot.side.glyph)) {
+                slot.side.glyph = new.into();
+            }
+            slot.made.values_mut().for_each(|place| place.carry(change));
+        }
+        self.carried = Some((change.document, Arc::clone(&change.after)));
+    }
+
+    /// Has the places at the font `doc`, which was read, where what brought it was not told: it came to the front, or only
+    /// something no place shows was written into it.
+    fn catch_up(&mut self, app: &GlyphCraftApp, doc: &Doc) {
+        let known = self.carried.take_if(|(id, font)| *id != doc.id || !Arc::ptr_eq(font, &doc.font));
+        if self.carried.is_some() {
+            return;
+        }
+        let before = known.filter(|(id, _)| *id == doc.id).map_or_else(|| Arc::clone(&doc.font), |(_, font)| font);
+        let kind = if app.session.interaction().is_some() { ChangeKind::Preview } else { ChangeKind::Edit };
+        let after = Arc::clone(&doc.font);
+        self.carry(&FontChange { document: doc.id, before, after, renames: Arc::default(), one_edit: false, steps: Vec::new(), kind });
+    }
+
     /// Reads the font again when it changed. Where every side stands goes along with it, before anything asks for that.
     pub fn read(&mut self, app: &mut GlyphCraftApp) {
+        // Of the font that was read last.
+        crate::app::carry::follow(app);
+        for change in std::mem::take(&mut app.for_places) {
+            self.carry(&change);
+        }
         let other = self.doc.as_ref().map(|d| d.id) != app.session.active().map(|d| d.id);
         let doc = Doc::read(&mut app.session, self.doc.as_ref());
         if let (Some(doc), Some(window)) = (&doc, &app.window) {
@@ -1060,12 +1100,10 @@ impl Places {
             None => self.rows = Rows::default(),
             Some(doc) => {
                 self.rows.go_on(&doc);
+                self.catch_up(app, &doc);
+                self.slots_mut().for_each(|slot| slot.side.read(old.as_ref(), &doc));
                 // A change that a place shows while it is made, whatever began it.
                 let open = app.change_open;
-                for slot in self.slots_mut() {
-                    slot.made.values_mut().for_each(|place| place.carry(&doc, open));
-                    slot.side.read(old.as_ref(), &doc);
-                }
                 [false, true].into_iter().for_each(|second| self.note_line(second, None, open));
             }
         }
