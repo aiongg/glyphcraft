@@ -11,7 +11,9 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use glyphcraft_model::{Axis, AxisId, Font, Glyph, GlyphTable, Instance, KernWrite, Master, MetricId, NumberId, PerAxis, Renamed, Shape, StemId};
+use glyphcraft_model::{
+    Axis, AxisId, Font, Glyph, GlyphTable, Instance, KernWrite, Layer, Master, MetricId, NumberId, PerAxis, Renamed, Shape, StemId,
+};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -19,7 +21,7 @@ use serde_json::Value;
 use super::super::kerning_group_edits::{Along, Version, keep_all_own_values};
 use super::compare::{Change, Diff, Dir, List, Place, glyph_at, map_glyph, mapped_context, to_json};
 use crate::cmd::merged_layers::settle_places;
-use crate::cmd::metric_defs::{JoinedReferences, ReferenceLists};
+use crate::cmd::metric_defs::{JoinedReferences, ReferenceLists, take_unlisted};
 use crate::cmd::style_links::StyleLinks;
 use crate::{EngineError, Result};
 
@@ -30,8 +32,16 @@ fn stale(c: &Change) -> EngineError {
 /// A copy of `a` with the `chosen` changes of `diff` (a comparison of `a` with `b`) applied, and what
 /// to tell the user about it. A glyph that comes into another kerning group keeps what its own pairs gave it, as with
 /// every other command, unless the value is the one `b` has; `command` is the one that asks. Also `b` as it was taken from: with the
-/// numbers of `a`, and with TrueType instructions that name zones and stems of the result.
-pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chosen: &[&Change]) -> Result<(Font, Vec<String>, Font)> {
+/// numbers of `a`, and with TrueType instructions that name zones and stems of the result. `everything`: the result is to be `b`, so a
+/// layer that stores the same instructions in both means by them what it means in `b`.
+pub(super) fn apply(
+    command: &'static str,
+    a: &Font,
+    b: &Font,
+    diff: &Diff,
+    chosen: &[&Change],
+    everything: bool,
+) -> Result<(Font, Vec<String>, Font)> {
     let mut file = b.with_ids_of(&[a]).into_owned();
     let b = &file.clone();
     let mut font = a.clone();
@@ -127,6 +137,19 @@ pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chos
     let lists = ReferenceLists::of(&font);
     references.point(&mut font, &ReferenceLists::of(a), &lists)?;
     references.point(&mut file, &ReferenceLists::of(b), &lists)?;
+    if everything {
+        let places: HashMap<usize, usize> = pairs(List::Glyphs).into_iter().filter_map(|(a, b)| Some((a?, b?))).collect();
+        take_unlisted(&mut font, a, |i, _, layer| {
+            let j = *places.get(&i)?;
+            let same = |other: &Layer| {
+                let alike = layer.is_master_layer() == other.is_master_layer() && (layer.is_master_layer() || layer.id == other.id);
+                alike && layer.master == diff.masters.a_id(&other.master)
+            };
+            let stored = b.glyphs.as_arcs().get(j)?;
+            let l = stored.layers.iter().position(same)?;
+            Some((stored.layers.get(l)?, file.glyphs.as_arcs().get(j)?.layers.get(l)?))
+        })?;
+    }
     glyphs(&mut font, &file, diff, chosen)?;
     let missing = references.finish(&mut font, &mut file)?;
     kerning(&mut font, b, diff, chosen)?;

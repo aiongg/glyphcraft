@@ -71,19 +71,19 @@ fn files(name: &str) -> (PathBuf, PathBuf, PathBuf) {
     (dir, mine, theirs)
 }
 
-/// What the instructions of `A` and `B` name, and the points of each.
+/// What the instructions of `glyph` name, and the points of each.
+fn named_in(s: &mut Session, glyph: &str) -> Value {
+    let r = run(s, "hint.tt.listInstructions", json!({ "glyph": glyph }));
+    let list = r["instructions"].as_array().unwrap().iter();
+    list.map(|i| match i.get("zone") {
+        Some(zone) => json!([zone, i["target"]]),
+        None => json!([i["stem"], i["origin"], i["target"]]),
+    })
+    .collect()
+}
+
 fn named(s: &mut Session) -> Value {
-    let mut of = |glyph: &str| -> Vec<Value> {
-        let r = run(s, "hint.tt.listInstructions", json!({ "glyph": glyph }));
-        let list = r["instructions"].as_array().unwrap().clone();
-        list.iter()
-            .map(|i| match i.get("zone") {
-                Some(zone) => json!([zone, i["target"]]),
-                None => json!([i["stem"], i["origin"], i["target"]]),
-            })
-            .collect()
-    };
-    json!([of("A"), of("B")])
+    json!([named_in(s, "A"), named_in(s, "B")])
 }
 
 /// `A` as its second path has it, and as its only one has it.
@@ -152,4 +152,97 @@ fn a_part_of_an_external_change_goes_on_naming_its_stems_and_zones() {
         accept("everything", json!("all"), json!([a_theirs(), b("fresh")]), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/// Two fonts in which `A` stores the same instruction: `mine` with the stems thin and thick, `A` naming thin, and `theirs`, the same font
+/// with the stem thick only, `A` naming that, and one more path in `B`.
+fn same_number(name: &str) -> (PathBuf, PathBuf, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-same-number-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (mine, theirs) = (dir.join("mine.glyphcraft"), dir.join("theirs.glyphcraft"));
+    let mut s = Session::new();
+    run(&mut s, "file.new", json!({}));
+    stem(&mut s, "thin", "vertical");
+    stem(&mut s, "thick", "vertical");
+    square(&mut s, "A", 100, 300);
+    square(&mut s, "B", 100, 300);
+    run(&mut s, "hint.tt.addStemHint", json!({ "glyph": "A", "nodes": [[0, 0], [0, 3]], "direction": "horizontal", "stem": "thin" }));
+    run(&mut s, "file.saveAs", json!({ "path": mine }));
+    first_stem_to_thick(&mut s);
+    square(&mut s, "B", 600, 50);
+    run(&mut s, "file.saveAs", json!({ "path": theirs }));
+    (dir, mine, theirs)
+}
+
+/// Removes the stem thin and has `A` name thick, which has its number then.
+fn first_stem_to_thick(s: &mut Session) {
+    run(s, "font.stems.remove", json!({ "stem": "thin" }));
+    run(s, "hint.tt.setStemReference", json!({ "glyph": "A", "instructions": [0], "stem": "thick" }));
+}
+
+fn open(path: &Path, locked: bool) -> Session {
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": path }));
+    if locked {
+        run(&mut s, "glyph.toggleLocked", json!({ "glyph": "A", "locked": true }));
+    }
+    s
+}
+
+#[test]
+fn everything_of_a_file_brings_what_its_instructions_mean_by_an_unchanged_number() {
+    let (dir, mine, theirs) = same_number("merge");
+    for locked in [false, true] {
+        let mut s = open(&mine, locked);
+        let changes = run(&mut s, "document.compareWithFile", json!({ "path": theirs }))["changes"].clone();
+        let hints_of_a = |c: &Value| c["glyph"] == "A" && c["master"].is_string();
+        assert!(!changes.as_array().unwrap().iter().any(hints_of_a), "the case is one the comparison does not list: {changes}");
+        let reply = run(&mut s, "document.mergeFromFile", json!({ "path": theirs, "take": "all" }));
+        assert_eq!(named_in(&mut s, "A"), b("thick"), "locked: {locked}, {reply}");
+        assert!(!reply["warnings"].to_string().contains("TrueType"), "locked: {locked}, {reply}");
+    }
+    // Only Font Info was compared, so nothing says that `A` of the file means another stem.
+    let mut s = open(&mine, false);
+    let reply = run(&mut s, "document.mergeFromFile", json!({ "path": theirs, "take": "all", "parts": ["info"] }));
+    assert_eq!(named_in(&mut s, "A"), b("auto"), "{reply}");
+    assert!(reply["warnings"].to_string().contains("the stem `thin`"), "{reply}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_lists_of_an_external_change_bring_what_its_instructions_mean_by_an_unchanged_number() {
+    // At once, or the lists first and then the rest.
+    for (locked, steps) in [(false, vec![json!("all")]), (true, vec![json!("all")]), (false, vec![json!([{ "part": "masters" }]), json!("all")])] {
+        let (dir, mine, theirs) = same_number("review");
+        let mut s = open(&mine, locked);
+        std::fs::copy(&theirs, &mine).unwrap();
+        let listed = run(&mut s, "file.reviewExternalChanges", json!({}));
+        assert!(!listed["glyphs"].as_array().unwrap().iter().any(|g| g["glyph"] == "A"), "the case is one the review does not list: {listed}");
+        for step in &steps {
+            let reply = run(&mut s, "file.reviewExternalChanges", json!({ "accept": step }));
+            assert_eq!(named_in(&mut s, "A"), b("thick"), "locked: {locked}, {step}: {reply}");
+            assert!(!reply["warnings"].to_string().contains("TrueType"), "locked: {locked}, {step}: {reply}");
+        }
+        assert_eq!(run(&mut s, "file.reviewExternalChanges", json!({}))["changed"], false, "locked: {locked}, {steps:?}");
+        run(&mut s, "file.save", json!({}));
+        assert_eq!(named_in(&mut open(&mine, false), "A"), b("thick"), "locked: {locked}, {steps:?}, saved");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
+fn an_external_change_leaves_what_only_the_document_changed_by_the_same_number() {
+    let (dir, mine, theirs) = same_number("mine");
+    // Another program adds a path to `B` and nothing else.
+    let mut other = open(&mine, false);
+    square(&mut other, "B", 600, 50);
+    run(&mut other, "file.saveAs", json!({ "path": theirs }));
+    let mut s = open(&mine, false);
+    first_stem_to_thick(&mut s);
+    std::fs::copy(&theirs, &mine).unwrap();
+    let reply = run(&mut s, "file.reviewExternalChanges", json!({ "accept": "all" }));
+    assert_eq!(reply["rejected"], 0, "{reply}");
+    assert_eq!(named_in(&mut s, "A"), b("thick"), "{reply}");
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -19,9 +19,10 @@ use std::sync::Arc;
 use glyphcraft_fontinfo::target::{self, TargetRef};
 use glyphcraft_fontinfo::{MAX_METRIC_DEFS, MAX_STEM_DEFS};
 use glyphcraft_hinting::settings::{TTF_STEMS, TTF_ZONES, derived_tt_stems, derived_tt_zones, main_master};
+use glyphcraft_hinting::tt::has_tt_instructions;
 use glyphcraft_hinting::{StemRef, TtInstruction, TtKind, ZoneRef, set_tt_instructions, tt_instructions};
 use glyphcraft_model::plist::Value as Plist;
-use glyphcraft_model::{Font, MAX_NAME_LEN, Master, MetricDef, MetricId, MetricValue, StemDef, StemId, metric};
+use glyphcraft_model::{AlignmentZone, Font, Glyph, Hint, Layer, MAX_NAME_LEN, Master, MetricDef, MetricId, MetricValue, StemDef, StemId, metric};
 use serde_json::{Map, Value, json};
 
 use super::*;
@@ -699,7 +700,8 @@ impl HintLists {
                 *stem = to.map_or(StemRef::Auto, StemRef::Index);
                 true
             }
-        })
+        })?;
+        Ok(())
     }
 }
 
@@ -711,7 +713,9 @@ enum Named<'a> {
 
 /// Runs `change` on the zone or stem of every instruction of `font`, with the glyph's name; it says whether it changed it.
 /// Instructions that cannot be read are left alone. Those that cannot be written are an error of `command`, or without one left alone too.
-fn change_references(command: Option<&str>, font: &mut Font, mut change: impl FnMut(&str, Named<'_>) -> bool) -> Result<()> {
+/// Returns the glyph's name and the hints of each layer left alone.
+fn change_references(command: Option<&str>, font: &mut Font, mut change: impl FnMut(&str, Named<'_>) -> bool) -> Result<Vec<(String, Vec<Hint>)>> {
+    let mut left = Vec::new();
     for at in 0..font.glyphs.len() {
         crate::work::check()?;
         let Some(glyph) = font.glyphs.as_arcs().get(at) else { continue };
@@ -720,7 +724,12 @@ fn change_references(command: Option<&str>, font: &mut Font, mut change: impl Fn
             if layer.info.hints.is_empty() {
                 continue;
             }
-            let Ok(read) = tt_instructions(layer) else { continue };
+            let Ok(read) = tt_instructions(layer) else {
+                if has_tt_instructions(layer) {
+                    left.push((glyph.name.clone(), layer.info.hints.clone()));
+                }
+                continue;
+            };
             let mut list: Vec<TtInstruction> = read.into_iter().map(|(_, t)| t).collect();
             let mut changed = false;
             for t in &mut list {
@@ -741,17 +750,21 @@ fn change_references(command: Option<&str>, font: &mut Font, mut change: impl Fn
         let name = glyph.name.clone();
         for (l, list) in changes {
             if let Some(layer) = glyph.layers.get_mut(l) {
-                let written = set_tt_instructions(layer, &list);
-                if let (Err(e), Some(command)) = (written, command) {
-                    return Err(EngineError::BadParams { command: command.into(), message: format!("glyph `{name}`: {e}") });
+                match (set_tt_instructions(layer, &list), command) {
+                    (Ok(()), _) => {}
+                    (Err(e), Some(command)) => {
+                        return Err(EngineError::BadParams { command: command.into(), message: format!("glyph `{name}`: {e}") });
+                    }
+                    (Err(_), None) => left.push((name.clone(), layer.info.hints.clone())),
                 }
             }
         }
     }
-    Ok(())
+    Ok(left)
 }
 
 /// A list of zones or stems: the definitions of its entries, where the font's make it, and their names.
+#[derive(PartialEq)]
 struct NamedList<T> {
     ids: Option<Vec<T>>,
     names: Vec<String>,
@@ -762,23 +775,56 @@ impl<T: PartialEq> NamedList<T> {
         self.ids.as_ref().map_or(self.names.len(), Vec::len)
     }
 
-    /// Where each entry stands in `to`: that of the same definition, or, where a master of either font lists its own, the one of the same
-    /// name. The names of derived lists are no help between two of them: those of unnamed stems are made from their places.
-    fn places(&self, to: &Self) -> Vec<Option<usize>> {
+    /// Where each entry stands in `to`: that of the same definition, which `same` finds, or, where a master of either font lists its own,
+    /// the one of the same name. The names of derived lists are no help between two of them: those of unnamed stems are made from their
+    /// places.
+    fn places(&self, to: &Self, same: fn(&[T], &[T]) -> Vec<Option<usize>>) -> Vec<Option<usize>> {
         if let (Some(was), Some(now)) = (&self.ids, &to.ids) {
-            return places(was, now);
+            return same(was, now);
         }
+        let once = |list: &[String], name: &str| !name.is_empty() && list.iter().filter(|other| *other == name).count() == 1;
         let place = |(i, name): (usize, &String)| {
-            // Of several with one name, and of those without, the one at the same place is the same.
-            if to.names.get(i) == Some(name) { Some(i) } else { to.names.iter().position(|other| other == name && !name.is_empty()) }
+            if once(&self.names, name) && once(&to.names, name) {
+                return to.names.iter().position(|other| other == name);
+            }
+            // Nothing tells several with one name apart, or those without, but their places, and these only while none came or went.
+            (self.names.len() == to.names.len() && to.names.get(i) == Some(name)).then_some(i)
         };
         self.names.iter().enumerate().map(place).collect()
     }
 }
 
+/// A zone of a derived list, as it can be found in the list of another font.
+#[derive(Clone, Copy, PartialEq)]
+enum ZoneKey {
+    Metric(MetricId),
+    Own(AlignmentZone),
+}
+
+/// Where each zone of `was` stands in `now`. One of a master's own is the one at the same position with the same size, or, where both
+/// masters have as many, the one in its turn that `was` does not have: it was edited there.
+fn zone_places(was: &[ZoneKey], now: &[ZoneKey]) -> Vec<Option<usize>> {
+    let mut found = places(was, now);
+    let own =
+        |list: &[ZoneKey]| -> Vec<usize> { list.iter().enumerate().filter(|(_, zone)| matches!(zone, ZoneKey::Own(_))).map(|(i, _)| i).collect() };
+    let (before, after) = (own(was), own(now));
+    if before.len() == after.len() {
+        for (i, to) in before.into_iter().zip(after) {
+            if let Some(place) = found.get_mut(i)
+                && place.is_none()
+                && now.get(to).is_some_and(|zone| !was.contains(zone))
+            {
+                *place = Some(to);
+            }
+        }
+    }
+    found
+}
+
 /// The two lists that the TrueType instructions of a font name by place, for fonts whose glyphs come together ([`JoinedReferences`]).
+#[derive(PartialEq)]
 pub(super) struct ReferenceLists {
-    zones: NamedList<ZoneSource>,
+    zones: NamedList<ZoneKey>,
     stems: NamedList<StemId>,
 }
 
@@ -787,8 +833,53 @@ impl ReferenceLists {
         let HintLists { main, zones, stems, .. } = HintLists::of(font);
         let main = font.masters.iter().find(|m| m.id == main);
         let names = |key: &str| main.map(|m| list_names(font, m, key)).unwrap_or_default();
+        let key = |zone: ZoneSource| match zone {
+            ZoneSource::Metric(id) => ZoneKey::Metric(id),
+            ZoneSource::Own(i) => ZoneKey::Own(main.and_then(|m| m.zones.get(i)).copied().unwrap_or_default()),
+        };
+        let zones = zones.map(|zones| zones.into_iter().map(key).collect());
         Self { zones: NamedList { ids: zones, names: names(TTF_ZONES) }, stems: NamedList { ids: stems, names: names(TTF_STEMS) } }
     }
+}
+
+/// Gives the layers of `font` the instructions of the file where they store the same hints as there: a comparison by what is stored does
+/// not list such a layer, though the file can mean another zone or stem by the same number. `font` is `stored` with its instructions
+/// pointed at other lists, and `counterpart` returns the file's layer for one of `stored` (by the index of its glyph), as it is stored
+/// and as it was pointed at those lists. A locked glyph takes only what leaves it as it is stored.
+pub(super) fn take_unlisted<'f>(
+    font: &mut Font,
+    stored: &Font,
+    counterpart: impl Fn(usize, &Glyph, &Layer) -> Option<(&'f Layer, &'f Layer)>,
+) -> Result<()> {
+    for at in 0..stored.glyphs.len() {
+        crate::work::check()?;
+        let Some((was, now)) = stored.glyphs.as_arcs().get(at).zip(font.glyphs.as_arcs().get(at)) else { continue };
+        let mut changes: Vec<(usize, Vec<Hint>)> = Vec::new();
+        for (l, (layer, now)) in was.layers.iter().zip(&now.layers).enumerate() {
+            if layer.info.hints.is_empty() {
+                continue;
+            }
+            let Some((theirs, pointed)) = counterpart(at, was, layer) else { continue };
+            let pointed = &pointed.info.hints;
+            let held = was.info.locked && *pointed != layer.info.hints;
+            if held || theirs.info.hints != layer.info.hints || now.info.hints == *pointed {
+                continue;
+            }
+            let mut hints = layer.info.hints.clone();
+            hints.iter_mut().zip(pointed).for_each(|(hint, by)| hint.say(by.clone()));
+            changes.push((l, hints));
+        }
+        if changes.is_empty() {
+            continue;
+        }
+        let Some(mut glyph) = font.glyphs.get_mut_at(at) else { continue };
+        for (l, hints) in changes {
+            if let Some(layer) = glyph.layers.get_mut(l) {
+                layer.info.hints = hints;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The first of the places that stand for a zone or stem the joined font does not have, until [`JoinedReferences::finish`].
@@ -800,18 +891,20 @@ const NO_PLACE: usize = 1 << 24;
 /// matter which side an instruction is from.
 #[derive(Default)]
 pub(super) struct JoinedReferences {
-    /// What the places from [`NO_PLACE`] on stand for: "zone" or "stem", and the name.
-    missing: Vec<(&'static str, String)>,
+    /// What the places from [`NO_PLACE`] on stand for: "zone" or "stem", and the name; `None` for a number that named nothing.
+    missing: Vec<(&'static str, Option<String>)>,
     /// Whether an instruction has such a place.
     used: bool,
+    /// The glyph's name and the hints of each layer whose instructions could not be pointed at other lists.
+    left: Vec<(String, Vec<Hint>)>,
 }
 
 impl JoinedReferences {
     /// Points the instructions of the glyphs of `font`, which count by the lists `from`, at the lists `to`. Whether that can have
     /// changed any.
     pub(super) fn point(&mut self, font: &mut Font, from: &ReferenceLists, to: &ReferenceLists) -> Result<bool> {
-        let zones = self.targets("zone", &from.zones, &to.zones);
-        let stems = self.targets("stem", &from.stems, &to.stems);
+        let zones = self.targets("zone", from.zones.places(&to.zones, zone_places), &from.zones.names);
+        let stems = self.targets("stem", from.stems.places(&to.stems, places), &from.stems.names);
         let stays = |(targets, _): &(Vec<usize>, usize), was: usize, now: usize| now <= was && targets.iter().enumerate().all(|(i, to)| *to == i);
         if stays(&zones, from.zones.len(), to.zones.len()) && stays(&stems, from.stems.len(), to.stems.len()) {
             return Ok(false);
@@ -825,7 +918,7 @@ impl JoinedReferences {
             *used |= to >= NO_PLACE;
             std::mem::replace(place, to) != to
         };
-        change_references(None, font, |_, named| match named {
+        let left = change_references(None, font, |_, named| match named {
             Named::Zone(ZoneRef::Index(i)) => {
                 let to = target(&zones, to.zones.len(), *i);
                 repoint(i, to)
@@ -836,27 +929,29 @@ impl JoinedReferences {
             }
             _ => false,
         })?;
+        self.left.extend(left);
         Ok(true)
     }
 
-    /// The place in `to` of each entry of `from`, and the place for what is in neither.
-    fn targets<T: PartialEq>(&mut self, kind: &'static str, from: &NamedList<T>, to: &NamedList<T>) -> (Vec<usize>, usize) {
-        let mut missing = |name: String| {
+    /// The places of the entries of a list, called `names`, with one that stands for its entry where there is none, and the place for what
+    /// named nothing.
+    fn targets(&mut self, kind: &'static str, places: Vec<Option<usize>>, names: &[String]) -> (Vec<usize>, usize) {
+        let mut missing = |name: Option<String>| {
             self.missing.push((kind, name));
             NO_PLACE.saturating_add(self.missing.len()).saturating_sub(1)
         };
-        let places = from.places(to).into_iter().enumerate();
-        let targets = places.map(|(i, to)| to.unwrap_or_else(|| missing(from.names.get(i).cloned().unwrap_or_default()))).collect();
-        (targets, missing(String::new()))
+        let to = |(i, to): (usize, Option<usize>)| to.unwrap_or_else(|| missing(Some(names.get(i).cloned().unwrap_or_default())));
+        let targets = places.into_iter().enumerate().map(to).collect();
+        (targets, missing(None))
     }
 
     /// Sets the instructions of `font`, the result, that name a zone or stem it does not have to Auto, and returns what to tell the user.
     /// Those of `file`, the font it took glyphs from, change alike, so that the two can still be compared.
     pub(super) fn finish(self, font: &mut Font, file: &mut Font) -> Result<Vec<String>> {
-        if !self.used {
+        if !self.used && self.left.is_empty() {
             return Ok(Vec::new());
         }
-        let mut glyphs: BTreeMap<(&'static str, &str), BTreeSet<String>> = BTreeMap::new();
+        let mut glyphs: BTreeMap<(&'static str, Option<&str>), BTreeSet<String>> = BTreeMap::new();
         let mut to_auto = |glyph: &str, named: Named<'_>, told: bool| {
             let i = match &named {
                 Named::Zone(ZoneRef::Index(i)) | Named::Stem(StemRef::Index(i)) => *i,
@@ -864,7 +959,7 @@ impl JoinedReferences {
             };
             let Some((kind, name)) = i.checked_sub(NO_PLACE).and_then(|nth| self.missing.get(nth)) else { return false };
             if told {
-                glyphs.entry((*kind, name.as_str())).or_default().insert(glyph.to_string());
+                glyphs.entry((*kind, name.as_deref())).or_default().insert(glyph.to_string());
             }
             match named {
                 Named::Zone(zone) => *zone = ZoneRef::Auto,
@@ -874,17 +969,22 @@ impl JoinedReferences {
         };
         change_references(None, font, |glyph, named| to_auto(glyph, named, true))?;
         change_references(None, file, |glyph, named| to_auto(glyph, named, false))?;
-        let say = |((kind, name), glyphs): (&(&'static str, &str), &BTreeSet<String>)| {
-            let first = glyphs.first().map(String::as_str).unwrap_or_default();
-            let others = match glyphs.len().saturating_sub(1) {
-                0 => String::new(),
-                1 => " and 1 more glyph".to_string(),
-                n => format!(" and {n} more glyphs"),
+        let say = |((kind, name), glyphs): (&(&'static str, Option<&str>), &BTreeSet<String>)| {
+            let which = match name {
+                None => format!("a {kind} by a number that stood for none"),
+                Some("") => format!("a {kind} without a name, which the font does not have now"),
+                Some(name) => format!("the {kind} `{name}`, which the font does not have now"),
             };
-            let which = if name.is_empty() { format!("a {kind} without a name") } else { format!("the {kind} `{name}`") };
-            format!("the TrueType instructions of `{first}`{others} name {which}, which the font does not have now: they are set to Auto")
+            format!("the TrueType instructions of {} name {which}: they are set to Auto", first_and_more(glyphs.iter().map(String::as_str)))
         };
-        Ok(glyphs.iter().map(say).collect())
+        let mut told: Vec<String> = glyphs.iter().map(say).collect();
+        let stays = |(name, hints): &&(String, Vec<Hint>)| font.glyph(name).is_some_and(|g| g.layers.iter().any(|l| l.info.hints == *hints));
+        let left: BTreeSet<&str> = self.left.iter().filter(stays).map(|(name, _)| name.as_str()).collect();
+        if !left.is_empty() {
+            let of = first_and_more(left.into_iter());
+            told.push(format!("the TrueType instructions of {of} cannot be read and stay as they are: they can name other zones and stems now"));
+        }
+        Ok(told)
     }
 }
 
@@ -904,6 +1004,16 @@ fn list_names(font: &Font, m: &Master, key: &str) -> Vec<String> {
         None if font.metrics.len().saturating_add(m.zones.len()).max(font.stems.len()) > MAX_LIST_NAMES => Vec::new(),
         None if key == TTF_ZONES => derived_tt_zones(font, m).into_iter().map(|z| z.name).collect(),
         None => derived_tt_stems(font, m).into_iter().map(|s| s.name).collect(),
+    }
+}
+
+/// "`A`", "`A` and 2 more glyphs".
+fn first_and_more<'a>(mut glyphs: impl ExactSizeIterator<Item = &'a str>) -> String {
+    let first = glyphs.next().unwrap_or_default();
+    match glyphs.len() {
+        0 => format!("`{first}`"),
+        1 => format!("`{first}` and 1 more glyph"),
+        n => format!("`{first}` and {n} more glyphs"),
     }
 }
 
@@ -999,5 +1109,29 @@ pub(crate) fn script_defaults<'a>(font: &mut Font, scripts: impl IntoIterator<It
     } else if !font.metrics.iter().any(|d| d.kind == metric::ITALIC_ANGLE) {
         font.metrics.edit().push(MetricDef::new(metric::ITALIC_ANGLE));
         write_down_metrics(font);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_zone_of_a_master_is_found_by_what_it_is_and_an_edited_one_in_its_turn() {
+        let own = |pos: f64, size: f64| ZoneKey::Own(AlignmentZone { pos, size });
+        let metric = ZoneKey::Metric(MetricId::default());
+        let was = [metric, own(-16.0, -10.0), own(500.0, 10.0)];
+        assert_eq!(zone_places(&was, &[own(-200.0, -10.0), own(-16.0, -10.0), own(500.0, 10.0)]), [None, Some(1), Some(2)]);
+        assert_eq!(zone_places(&was, &[own(500.0, 10.0), own(-16.0, -10.0)]), [None, Some(1), Some(0)]);
+        assert_eq!(zone_places(&was, &[metric, own(-18.0, -10.0), own(500.0, 10.0)]), [Some(0), Some(1), Some(2)]);
+        assert_eq!(zone_places(&was, &[metric, own(500.0, 10.0), own(700.0, 10.0)]), [Some(0), None, Some(1)]);
+    }
+
+    #[test]
+    fn entries_without_a_name_of_their_own_go_by_place_only_while_none_came_or_went() {
+        let list = |names: &[&str]| NamedList::<StemId> { ids: None, names: names.iter().map(|name| name.to_string()).collect() };
+        let was = list(&["", "thin", "bar", "bar"]);
+        assert_eq!(was.places(&list(&["", "bar", "thin", "bar"]), places), [Some(0), Some(2), None, Some(3)]);
+        assert_eq!(was.places(&list(&["", "", "thin", "bar", "bar"]), places), [None, Some(2), None, None]);
     }
 }
