@@ -13,6 +13,7 @@ use glyphcraft_model::{Features, Font, Glyph, Snippet, is_ufo_family};
 use crate::MAX_ENTRY_BYTES;
 use crate::assemble::{MORX_PREFIX, ROOT_FILE, entry_path};
 use crate::glyph_refs::{Kind, tokenize};
+use crate::params::compatibility_mode;
 use crate::source_map::{EntryDiagnostic, EntryKind, EntryRef};
 
 /// Most characters of a rule a report quotes.
@@ -88,7 +89,8 @@ pub struct TakenRule {
 
 /// The feature code of `font` without what needs one of `gone`, in the entries written by hand, those
 /// that are off among them. An entry of which nothing is left goes. What the glyphs' names do inside
-/// `$…` tokens, included files and instance parameters stays. `Err` says why the code cannot be read.
+/// `$…` tokens, included files and instance parameters stays. The rules left keep to the lookups that a font
+/// of the default master puts them in ([`compatibility_mode`]). `Err` says why the code cannot be read.
 pub fn take_out(font: &Font, data: Option<&GlyphData>, gone: &HashSet<&str>) -> Result<TakenOut, String> {
     let kept: Vec<&Glyph> = font.glyphs.iter().filter(|g| !gone.contains(g.name.as_str())).map(|g| &**g).collect();
     let mut names: Vec<String> = kept.iter().map(|g| g.name.clone()).collect();
@@ -119,7 +121,9 @@ pub fn take_out(font: &Font, data: Option<&GlyphData>, gone: &HashSet<&str>) -> 
     for piece in &pieces {
         files.insert(&piece.path, &piece.text).map_err(|d| d.message)?;
     }
-    let cut = glyphcraft_fea::left_out_rules(&files, &order, &Limits::default())
+    let bare = Font { glyphs: Default::default(), ..font.clone() };
+    let apart = bare.default_target().and_then(|target| bare.resolve(&target)).is_ok_and(|font| compatibility_mode(&font.params));
+    let cut = glyphcraft_fea::left_out_rules(&files, &order, &Limits::default(), apart)
         .map_err(|found| found.into_iter().next().map(|d| d.message).unwrap_or_default())?;
 
     // Automatic entries are written anew without the glyphs.

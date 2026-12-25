@@ -144,7 +144,7 @@ fn rules_stay_in_the_lookups_they_were_in() {
     }
 
     // With a lookup for each type the ligature stood between two single substitutions, without it among them.
-    let files = |code| VirtualFiles::new("features.fea", code).unwrap();
+    let files = |code: &str| VirtualFiles::new("features.fea", code).unwrap();
     let order = order();
     let gsub = |code: &str, lookup_per_rule_type| {
         compile(&CompileRequest { lookup_per_rule_type, ..CompileRequest::new(&files(code), &order) }).unwrap().gsub
@@ -152,6 +152,102 @@ fn rules_stay_in_the_lookups_they_were_in() {
     let code = "feature liga { sub a by b; sub f i by f_i; sub b by c; } liga;";
     assert_eq!(gsub(code, true), gsub("feature liga { lookup x { sub a by b; } x; lookup y { sub b by c; } y; } liga;", true));
     assert_eq!(gsub(code, false), gsub("feature liga { sub a by b; sub b by c; } liga;", false));
+}
+
+/// A lookup block's name stands for its last lookup, also when nothing of that is left: not for the one before it.
+#[test]
+fn the_name_of_a_lookup_block_keeps_to_its_last_lookup() {
+    let latn = "languagesystem DFLT dflt; languagesystem latn dflt;";
+    let cases = [
+        // A block outside a feature, called by a feature and in context.
+        (
+            "lookup l { sub a by b; sub b by c c; sub f i by f_i; } l; feature ss01 { lookup l; } ss01;".to_string(),
+            "lookup x { sub b by c c; sub a by b; } x; lookup l { ignore sub .notdef'; } l; feature ss01 { lookup l; } ss01;".to_string(),
+        ),
+        (
+            "lookup l { sub a by b; sub b by c c; sub f i by f_i; } l; feature calt { sub a' lookup l c; } calt;".into(),
+            "lookup x { sub b by c c; sub a by b; } x; lookup l { ignore sub .notdef'; } l; feature calt { sub a' lookup l c; } calt;".into(),
+        ),
+        // A block in a feature.
+        (
+            "feature ss01 { lookup l { sub a by b; sub b by c c; sub f i by f_i; } l; } ss01; feature ss02 { lookup l; } ss02;".into(),
+            "feature ss01 { lookup x { sub b by c c; sub a by b; } x; lookup l { ignore sub .notdef'; } l; } ss01; feature ss02 { lookup l; } ss02;"
+                .into(),
+        ),
+        // An `ignore` rule, in both tables.
+        (
+            "lookup l { sub a by b; ignore sub b.sc' c; } l; feature ss01 { lookup l; } ss01;".into(),
+            "lookup x { sub a by b; } x; lookup l { ignore sub .notdef'; } l; feature ss01 { lookup l; } ss01;".into(),
+        ),
+        (
+            "lookup l { pos a 5; ignore pos b.sc' c; } l; feature kern { lookup l; } kern;".into(),
+            "lookup x { pos a 5; } x; lookup l { ignore pos .notdef'; } l; feature kern { lookup l; } kern;".into(),
+        ),
+        // The last script part, with a rule and with a call.
+        (
+            format!("{latn} feature ss01 {{ lookup l {{ sub a by b; script latn; sub f i by f_i; }} l; }} ss01; feature ss02 {{ lookup l; }} ss02;"),
+            format!(
+                "{latn} feature ss01 {{ lookup x {{ sub a by b; }} x; script latn; lookup l {{ ignore sub .notdef'; }} l; }} ss01; \
+                 feature ss02 {{ lookup l; }} ss02;"
+            ),
+        ),
+        (
+            format!(
+                "{latn} lookup m {{ sub f i by f_i; }} m; feature ss01 {{ lookup l {{ sub a by b; script latn; lookup m; }} l; }} ss01; \
+                 feature ss02 {{ lookup l; }} ss02;"
+            ),
+            format!(
+                "{latn} feature ss01 {{ lookup x {{ sub a by b; }} x; script latn; lookup l {{ ignore sub .notdef'; }} l; }} ss01; \
+                 feature ss02 {{ lookup l; }} ss02;"
+            ),
+        ),
+        // A block outside a feature may have any name.
+        (
+            "lookup size { sub a by b; sub b by c c; sub f i by f_i; } size; feature ss01 { lookup size; } ss01;".into(),
+            "lookup x { sub b by c c; sub a by b; } x; lookup l { ignore sub .notdef'; } l; feature ss01 { lookup l; } ss01;".into(),
+        ),
+        // The last lookup is still there.
+        (
+            "lookup l { sub a by b; sub b by c c; sub f i by f_i; sub f i by c; } l; feature ss01 { lookup l; } ss01;".into(),
+            "lookup x { sub b by c c; sub a by b; } x; lookup l { sub f i by c; } l; feature ss01 { lookup l; } ss01;".into(),
+        ),
+    ];
+    for (code, same_as) in &cases {
+        let got = compiled(code).unwrap_or_else(|d| panic!("{code}: {d:#?}"));
+        let want = compiled(same_as).unwrap_or_else(|d| panic!("{same_as}: {d:#?}"));
+        assert_eq!((&got.gsub, &got.gpos), (&want.gsub, &want.gpos), "{code}");
+    }
+}
+
+/// Where lookups are kept apart in code that is written back to the source: only a feature block's own rules go by type,
+/// and what an include statement in a block brings is not known.
+#[test]
+fn lookups_are_kept_apart_in_the_source() {
+    let ends = |code: &str, lookup_per_rule_type: bool| {
+        let mut files = VirtualFiles::new("features.fea", code).unwrap();
+        files.insert("x.fea", "sub c by d;").unwrap();
+        let cut = left_out_rules(&files, &order(), &Limits::default(), lookup_per_rule_type).unwrap_or_else(|d| panic!("{code}: {d:#?}"));
+        cut.edits.iter().flat_map(|(_, edits)| edits).filter(|(_, with)| with.contains("lookup_end_") || with.contains("ignore")).count()
+    };
+    let body = "sub a by b; sub f i by f_i; sub b by c;";
+    let types = [
+        (format!("feature ss01 {{ {body} }} ss01;"), 1),
+        (format!("variation ss01 heavy {{ {body} }} ss01;"), 0),
+        (format!("feature ss01 {{ lookup l {{ {body} }} l; }} ss01;"), 0),
+    ];
+    for (code, count) in &types {
+        assert_eq!((ends(code, true), ends(code, false)), (*count, 0), "{code}");
+    }
+    for (body, count) in [
+        ("sub a by b; sub b' c by b.sc; include(x.fea); sub b by c;", 1),
+        ("sub a by b; include(x.fea); sub b' c by b.sc; sub b by c;", 1),
+        ("sub a by b; include(x.fea); sub b by b.sc; sub b by c;", 0),
+        ("sub a by b; include(x.fea); sub b by c;", 0),
+        ("lookup l { sub a by b; ignore sub b.sc' c; include(x.fea); sub b by c; } l;", 1),
+        ("lookup l { sub a by b; include(x.fea); ignore sub b.sc' c; sub b by c; } l;", 1),
+    ] {
+        assert_eq!(ends(&format!("feature ss01 {{ {body} }} ss01;"), false), count, "{body}");
+    }
 }
 
 /// Where kerned classes overlap, a rule kerns the first glyphs it did, and in the same subtable.
@@ -168,6 +264,8 @@ fn kerned_classes_gain_no_pairs() {
         // One subtable without the glyph, and a rule behind that would not fit in it.
         ("pos [a b.sc] [c] 10; pos [b a] [d] 5; pos [b a] [c f] 7;", "pos [a] [c] 10; pos [b] [c f] 7; pos [b] [d] 5;"),
         ("pos [a b.sc] [c] 10; pos [b] [d] 5; pos [i a] [c f] 7;", "pos [a] [c] 10; pos [b] [d] 5; pos [i] [c f] 7;"),
+        // A value that might be an error keeps a rule that nothing reaches, for no pair.
+        ("pos [a b.sc] c 10; pos [a] d <0 0 5 0>;", "pos [a] c 10;"),
         // Another lookup begins anew.
         ("pos [a b.sc] c 10; lookupflag IgnoreMarks; pos [a] d 5;", "pos [a] c 10; lookupflag IgnoreMarks; pos [a] d 5;"),
     ];
@@ -196,6 +294,17 @@ fn a_rule_that_stays_keeps_its_errors() {
         "feature smcp { sub [a b c]' f by [a.sc b.sc]; } smcp;",
         "feature smcp { sub a by [b.sc c]; } smcp;",
         "feature smcp { sub [a b.sc] by [a.sc b c]; } smcp;",
+        // Beside another place of the result a class of one glyph is a class.
+        "feature ccmp { sub [a b.sc] by [c] d; } ccmp;",
+        "feature ccmp { sub [a b.sc]' f by [c] d; } ccmp;",
+        // Names of values and anchors.
+        "feature kern { pos [a b.sc] c 10; pos [a] d <NOSUCH>; } kern;",
+        "markClass acute <anchor 0 0> @TOP; markClass grave <anchor 0 0> @LOW; feature mark { pos base a <anchor 1 1> mark @TOP <anchor NOSUCH> \
+         mark @LOW; } mark;",
+        // Statements that cannot be read, in a block that has lost its rule.
+        "feature ss01 { sub f i by f_i; nonsense a; } ss01;",
+        "feature ss01 { sub f i by f_i; except a b; } ss01;",
+        "feature ss01 { sub f i by f_i; feature liga; } ss01; feature liga { sub f i by f_i; } liga;",
     ] {
         let found = compiled(code).expect_err(code);
         assert!(found.iter().all(|d| d.glyph.is_none()), "{code}: {found:#?}");
@@ -213,7 +322,8 @@ fn what_is_written_stays_within_the_limits() {
     let code = format!("@x = [{}];\n@y = [{}];\nfeature ss01 {{\n{rules}}} ss01;", names('x', 100).join(" "), names('y', 100).join(" "));
     let files = VirtualFiles::new("features.fea", &code).unwrap();
     let cut = |limits: Limits| {
-        left_out_rules(&files, &order, &limits).map(|cut| cut.edits.iter().flat_map(|(_, edits)| edits).map(|(_, with)| with.len()).sum::<usize>())
+        left_out_rules(&files, &order, &limits, false)
+            .map(|cut| cut.edits.iter().flat_map(|(_, edits)| edits).map(|(_, with)| with.len()).sum::<usize>())
     };
     let few = cut(Limits { class_members: 1_000, ..Limits::NATIVE }).unwrap_err();
     assert_eq!(few[0].message, "glyph classes expand to more than 1000 glyphs in all");

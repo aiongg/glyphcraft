@@ -79,16 +79,13 @@ fn err<T>(message: impl Into<String>) -> Result<T> {
     Err(ProjectError(message.into()))
 }
 
-/// The custom parameter that gives an ordinary export the project compile's layout rules.
-const COMPATIBILITY_MODE: &str = "MakeOTF Compatibility Mode"; // brand-ok: the file-format key
-
 /// The target's MakeOTF Compatibility Mode parameter is on: its feature code is compiled with
 /// the project compile's layout rules, so each run of a feature block's substitutions of one
 /// type gets its own lookup ([`crate::layout::LayoutOptions::lookup_per_rule_type`]). Pair
 /// kerning needs nothing more, since the project compile builds its classes as the ordinary
 /// compile does.
 pub(crate) fn compatibility_mode(target: &Resolved) -> bool {
-    target.params.get(COMPATIBILITY_MODE).and_then(glyphcraft_model::param_flag).unwrap_or(false)
+    glyphcraft_features::params::compatibility_mode(&target.params)
 }
 
 /// One GlyphOrderAndAliasDB line: the name in the compiled font, the name in the source, and
@@ -2099,7 +2096,7 @@ mod tests {
         let with = |flag: Option<bool>| {
             let mut font = base.clone();
             if let Some(flag) = flag {
-                Arc::make_mut(&mut font.info).params.0.push(Param::new(COMPATIBILITY_MODE, Value::Bool(flag)));
+                Arc::make_mut(&mut font.info).params.0.push(Param::new("MakeOTF Compatibility Mode", Value::Bool(flag))); // brand-ok: the file-format key
             }
             crate::compile(&font, &font.default_target().unwrap(), crate::Flavour::TrueType, &Options::default()).unwrap().bytes
         };

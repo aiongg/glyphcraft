@@ -510,7 +510,7 @@ fn os2_field<'a>(values: &'a mut Os2Values, keyword: &str) -> Option<&'a mut Opt
 /// variable values read with `scope`. Errors name the files as written.
 pub(crate) fn lift(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Limits, scope: Scope) -> Result<Lifted, Vec<Diagnostic>> {
     let Spliced { files, map, warnings } = crate::splice::splice(root, files, order, limits)?;
-    let cut = crate::left_out::cut(root, &files, order, limits, Purpose::Compile { lookup_per_rule_type: scope.lookup_per_rule_type })?;
+    let cut = crate::left_out::cut(root, &files, order, limits, Purpose { source: false, lookup_per_rule_type: scope.lookup_per_rule_type })?;
     let (mut texts, mut cuts) = (BTreeMap::new(), HashMap::new());
     for (path, edits) in cut.edits {
         let Some(text) = files.get(&path) else { continue };

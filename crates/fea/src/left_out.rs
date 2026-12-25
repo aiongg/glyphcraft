@@ -23,12 +23,16 @@
 //! - Rules of two lookups that would come to be in one are kept apart by a lookup block without rules
 //!   ([`lookup_break`]), in a lookup block by an `ignore` rule of the other kind, which does nothing. Rules
 //!   of one lookup that would come apart are held together by `sub [] by NULL;` before them.
+//! - The name of a lookup block stands for its last lookup. When that goes, an `ignore` rule that does nothing
+//!   takes its place, so that the name does not come to stand for the one before it.
 //! - Where kerned classes overlap, the first subtable that has the first glyph settles the pair. A first glyph
 //!   that never reached a rule for that reason goes from the rule, or the rule would begin to apply when
 //!   the one before it goes; and a pair without a value keeps two subtables apart.
 //!
-//! A rule that stays keeps its errors: a name neither the font nor its source has, and classes whose sizes do
-//! not fit each other, which are left as long as they were. A rule that goes takes its own with it.
+//! A rule that stays keeps its errors: a name neither the font nor its source has, an anchor that is not
+//! defined, and classes whose sizes do not fit each other, which are left as long as they were. A rule that goes
+//! for a missing glyph takes its own with it. One that goes because nothing ever reached it does so only when its
+//! value is a number, else it stays as a rule for no pair. What the pass cannot read stays, and its block with it.
 //!
 //! What the classes hold together and what is written are counted against [`Limits::class_members`] and
 //! [`Limits::text_bytes`], before it is made.
@@ -129,19 +133,21 @@ pub struct Cut {
 }
 
 /// What `files` lose without the glyphs `order` leaves out ([`GlyphOrder::with_left_out`]), with
-/// places in the files as written. A file included in a block is not read.
-pub fn left_out_rules(files: &VirtualFiles, order: &GlyphOrder, limits: &Limits) -> Result<Cut, Vec<Diagnostic>> {
+/// places in the files as written, for code that is compiled with
+/// [`crate::CompileRequest::lookup_per_rule_type`] or without. A file included in a block is not read.
+pub fn left_out_rules(files: &VirtualFiles, order: &GlyphOrder, limits: &Limits, lookup_per_rule_type: bool) -> Result<Cut, Vec<Diagnostic>> {
     let (root, files) = crate::resolve::load(files, limits)?;
-    cut(&root, &files, order, limits, Purpose::Source)
+    cut(&root, &files, order, limits, Purpose { source: true, lookup_per_rule_type })
 }
 
 /// What the rewritten code is for.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Purpose {
-    /// To stand in the source. It may use classes of code that is not among the files.
-    Source,
-    /// To be compiled, with [`crate::CompileRequest::lookup_per_rule_type`] or without.
-    Compile { lookup_per_rule_type: bool },
+#[derive(Clone, Copy)]
+pub(crate) struct Purpose {
+    /// It is to stand in the source, else to be compiled. The source may use classes of code that is not among
+    /// the files.
+    pub(crate) source: bool,
+    /// [`crate::CompileRequest::lookup_per_rule_type`]
+    pub(crate) lookup_per_rule_type: bool,
 }
 
 /// A glyph name as code.
@@ -173,6 +179,7 @@ pub(crate) fn cut(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Limit
         written: 0,
         reported: 0,
         others: HashMap::new(),
+        anchors: HashSet::new(),
         lookup_names: HashSet::new(),
         grouped: false,
         noted: false,
@@ -270,6 +277,10 @@ struct Item {
 /// `<anchor …> mark @CLASS` in a rule.
 struct Attached {
     range: Range<usize>,
+    /// The name of its class.
+    name: Range<usize>,
+    /// Its anchor has a name that is not defined, which is an error.
+    undefined: bool,
     /// Which component of a ligature it is at.
     component: usize,
     class: Rc<Class>,
@@ -388,7 +399,6 @@ struct Block {
     cut: bool,
     marker: bool,
     /// The definitions in it, which hold behind it too.
-    /// The definitions in it, which hold behind it too.
     definitions: Vec<Range<usize>>,
     /// The `script`, `language` and `lookupflag` statements of a lookup block, in order, with whether each is
     /// a `lookupflag`: in a feature they hold behind the block.
@@ -439,6 +449,8 @@ struct Pass<'a> {
     reported: usize,
     /// The numbers of the names that are no glyph of the font.
     others: HashMap<Rc<str>, u32>,
+    /// The names of the anchors defined so far.
+    anchors: HashSet<String>,
     /// The names of all lookup blocks.
     lookup_names: HashSet<String>,
     /// The rules being read are put into lookups; those of `aalt` are not.
@@ -510,7 +522,7 @@ impl<'a> Pass<'a> {
                 Kind::Punct(b')') if statement.first().is_some_and(|t| word(text, *t) == "include") => {
                     let raw = statement.get(2).and_then(|t| text.get(t.start..tok.start)).unwrap_or_default().trim();
                     if !self.stack.is_empty() {
-                        self.effect();
+                        self.included(file, statement.first().map_or(tok.start, |t| t.start));
                     } else if let Some(target) = resolve(self.root_dir, path, raw, |p| files.contains_key(p)) {
                         self.file(&target, depth.saturating_add(1));
                     }
@@ -552,7 +564,11 @@ impl<'a> Pass<'a> {
         let start = head.first().map_or(0, |t| t.start);
         let number = self.blocks.len();
         if self.stack.is_empty() {
-            self.grouped = kind != BlockKind::Other && !matches!(name.as_str(), "aalt" | "size");
+            self.grouped = match kind {
+                BlockKind::Feature => !matches!(name.as_str(), "aalt" | "size"),
+                BlockKind::Variation | BlockKind::Lookup => true,
+                BlockKind::Other => false,
+            };
             self.flags = (0, 0);
             self.system = self.first_system.clone().unwrap_or_else(|| ("DFLT".into(), true));
             self.ends(file, start, What::Root(number));
@@ -598,7 +614,7 @@ impl<'a> Pass<'a> {
         } else if is_lookup {
             self.lookups.remove(&block.name);
         }
-        if is_lookup && in_block {
+        if is_lookup {
             self.ends(file, end, What::Close(at));
         }
         if let Some(around) = self.around() {
@@ -631,13 +647,36 @@ impl<'a> Pass<'a> {
         if !self.grouped {
             return;
         }
-        let inside = self.around().is_some_and(|block| block.kind == BlockKind::Lookup);
-        let apart = !inside && self.purpose == Purpose::Compile { lookup_per_rule_type: true };
+        let inside = self.in_lookup();
+        // `split.rs` keeps the types apart that stand in a feature block itself.
+        let apart = self.purpose.lookup_per_rule_type && self.around().is_some_and(|block| block.kind == BlockKind::Feature);
         let (group, begins) = self.grouping.rule(kind, self.flags.0, apart);
         if begins && kind == RuleKind::PosPair {
             self.pairs = Pairs::default();
         }
         self.steps.push(Step { file, at: start, what: What::Rule { kind, kept: true, group, flags: self.flags.1, apart, inside } });
+    }
+
+    /// Whether the statement being read is in a lookup block.
+    fn in_lookup(&mut self) -> bool {
+        self.around().is_some_and(|block| block.kind == BlockKind::Lookup)
+    }
+
+    /// An include statement in a block, at `start`. Its file is not read, so what is in it stays unknown.
+    fn included(&mut self, file: usize, start: usize) {
+        self.effect();
+        if self.grouped {
+            let (group, inside) = (self.grouping.other(), self.in_lookup());
+            self.ends(file, start, What::Included { group, inside });
+        }
+    }
+
+    /// `lookup NAME;` at `at`, whose lookup is there or gone.
+    fn call(&mut self, at: &At<'_>, kept: bool) {
+        if self.grouped && self.in_lookup() && !self.grouping.is_open() {
+            let group = self.grouping.other();
+            self.steps.push(Step { file: at.file, at: at.span.start, what: What::Calls { group, kept } });
+        }
     }
 
     /// The rule noted last goes.
@@ -783,7 +822,12 @@ impl<'a> Pass<'a> {
         match word(at.text, *first) {
             name if name.starts_with('@') => self.class_definition(at, name, rest),
             "markClass" => self.mark_class(at, rest),
-            "anchorDef" | "valueRecordDef" | "locationDef" => self.define(at.span.clone()),
+            "anchorDef" | "valueRecordDef" | "locationDef" => {
+                if let Some(name) = rest.last().filter(|_| word(at.text, *first) == "anchorDef") {
+                    self.anchors.insert(word(at.text, *name).to_string());
+                }
+                self.define(at.span.clone());
+            }
             "languagesystem" if self.first_system.is_none() => {
                 let tag = |i: usize| rest.get(i).and_then(|t| at.text.get(t.start..t.end)).unwrap_or_default().trim_matches('"');
                 self.first_system = Some((tag(0).to_string(), tag(1) == "dflt"));
@@ -793,7 +837,9 @@ impl<'a> Pass<'a> {
             "subtable" => self.pairs.subtable(),
             "lookup" => {
                 let name = rest.first().map_or("", |t| word(at.text, *t));
-                if self.lookups.contains(name) {
+                let gone = self.lookups.contains(name);
+                self.call(at, !gone);
+                if gone {
                     self.edit(at.file, at.span.clone(), " ");
                     if let Some(block) = self.around() {
                         block.cut = true;
@@ -804,11 +850,12 @@ impl<'a> Pass<'a> {
             }
             "feature" => {
                 let tag = rest.first().map_or("", |t| word(at.text, *t)).to_string();
-                if let Some(block) = self.around() {
-                    block.features.push((tag, at.span.clone()));
+                // Only `aalt` names features; elsewhere this is an error.
+                match self.around().filter(|block| block.name == "aalt") {
+                    Some(block) => block.features.push((tag, at.span.clone())),
+                    None => self.effect(),
                 }
             }
-            "parameters" => self.effect(),
             "sub" | "substitute" | "rsub" | "reversesub" => self.substitution(at, *first, rest, Excepted::No),
             "pos" | "position" => self.position(at, *first, rest, false),
             "enum" | "enumerate" if is_second(&["pos", "position"]) => {
@@ -843,13 +890,14 @@ impl<'a> Pass<'a> {
                     }
                 }
             }
-            _ => {}
+            // Nothing is known of it, and it may be an error: it stays, and its block with it.
+            _ => self.effect(),
         }
     }
 
     /// `@NAME = …;`, `rest` from its `=` on.
     fn class_definition(&mut self, at: &At<'_>, name: &str, rest: &[Tok]) {
-        let Some((_, value)) = rest.split_first().filter(|(t, _)| t.is(b'=')) else { return };
+        let Some((_, value)) = rest.split_first().filter(|(t, _)| t.is(b'=')) else { return self.effect() };
         let value = match value.first() {
             Some(open) if open.is(b'[') => value.get(1..).unwrap_or_default(),
             _ => value,
@@ -868,8 +916,8 @@ impl<'a> Pass<'a> {
 
     /// `markClass glyphs <anchor …> @NAME;`: adds to the class.
     fn mark_class(&mut self, at: &At<'_>, rest: &[Tok]) {
-        let Some((item, _)) = self.item(at.text, rest, 0) else { return };
-        let Some(name) = rest.last().map(|t| word(at.text, *t)).filter(|name| name.starts_with('@')) else { return };
+        let Some((item, _)) = self.item(at.text, rest, 0) else { return self.effect() };
+        let Some(name) = rest.last().map(|t| word(at.text, *t)).filter(|name| name.starts_with('@')) else { return self.effect() };
         if item.class.lost() {
             self.edit(at.file, at.span.clone(), " ");
         } else {
@@ -903,7 +951,13 @@ impl<'a> Pass<'a> {
                 "UseMarkFilteringSet" => false,
                 _ => continue,
             };
-            let Some((item, _)) = self.item(at.text, rest, i.saturating_add(1)) else { continue };
+            let Some((item, _)) = self.item(at.text, rest, i.saturating_add(1)) else {
+                self.effect();
+                continue;
+            };
+            if item.class.unknown {
+                self.effect();
+            }
             let keys = self.keys(&item.class);
             let lost = item.class.lost();
             if lost {
@@ -1000,14 +1054,27 @@ impl<'a> Pass<'a> {
         if marks_lost || rule.items().any(|item| item.class.lost()) {
             return self.goes(at, rule.needs());
         }
-        if kerned.as_ref().is_some_and(Vec::is_empty) {
-            // No glyph reaches it in the full font either.
-            self.leaves();
-            self.edit(at.file, at.span.clone(), " ");
-            if let Some(block) = self.around() {
-                block.cut = true;
+        if kerned.as_ref().is_some_and(Vec::is_empty)
+            && let [first, second] = rule.input.as_slice()
+        {
+            // No glyph reaches it in the full font either. A value that is more than a number may be an error,
+            // which a rule for no pair keeps.
+            let value = at.text.get(second.range.end..at.span.end).unwrap_or_default().trim_end_matches(';').trim();
+            let between = at.text.get(first.range.end..second.range.start).unwrap_or_default().trim();
+            if value.parse::<i16>().is_ok() && between.is_empty() {
+                self.leaves();
+                self.edit(at.file, at.span.clone(), " ");
+                if let Some(block) = self.around() {
+                    block.cut = true;
+                }
+                return;
             }
-            return;
+            if !enumerated {
+                self.edit(at.file, head.start..head.start, "enum ");
+            }
+            self.edit(at.file, first.range.clone(), "[]");
+            self.trim(at.file, second);
+            return self.effect();
         }
         for (i, item) in rule.items().enumerate() {
             match &kerned {
@@ -1016,7 +1083,13 @@ impl<'a> Pass<'a> {
             }
         }
         let mut emptied: HashSet<usize> = HashSet::new();
+        let left = rule.attached.iter().find(|a| !a.class.lost()).and_then(|a| at.text.get(a.name.clone()));
         for lost in rule.attached.iter().filter(|a| a.class.lost()) {
+            if let Some(left) = left.filter(|_| lost.undefined) {
+                // The rule stays, and its error with it.
+                self.edit(at.file, lost.name.clone(), left);
+                continue;
+            }
             // A component of a ligature keeps its place.
             let held = rule.attached.iter().any(|a| a.component == lost.component && !a.class.lost());
             let null = rule.ligature && !held && emptied.insert(lost.component);
@@ -1052,6 +1125,9 @@ impl<'a> Pass<'a> {
     fn patterns(&mut self, at: &At<'_>, tokens: &[Tok]) -> Patterns {
         let read: Vec<(Range<usize>, Option<Rule>)> =
             tokens.split(|t| t.is(b',')).filter_map(|p| Some((p.first()?.start..p.last()?.end, self.rule(at.text, p, false)))).collect();
+        if read.iter().any(|(_, rule)| rule.is_none()) {
+            self.effect();
+        }
         let lost = |rule: &Option<Rule>| rule.as_ref().is_some_and(Rule::lost);
         let Some(kept) = read.iter().position(|(_, rule)| !lost(rule)) else {
             let missing = (!read.is_empty()).then(|| needs(read.iter().flat_map(|(_, rule)| rule).flat_map(Rule::classes)));
@@ -1085,9 +1161,11 @@ impl<'a> Pass<'a> {
 
     /// `except patterns sub …;`: an `ignore` rule of the patterns, then the rule.
     fn except(&mut self, at: &At<'_>, head: Tok, rest: &[Tok]) {
-        let Some(verb) = rest.iter().position(|t| matches!(word(at.text, *t), "sub" | "substitute" | "rsub" | "reversesub")) else { return };
+        let Some(verb) = rest.iter().position(|t| matches!(word(at.text, *t), "sub" | "substitute" | "rsub" | "reversesub")) else {
+            return self.effect();
+        };
         let (patterns, rule) = rest.split_at(verb);
-        let Some((verb, body)) = rule.split_first() else { return };
+        let Some((verb, body)) = rule.split_first() else { return self.effect() };
         self.note(at.file, head.start, RuleKind::Context);
         let ignored = self.patterns(at, patterns);
         if ignored.lost.is_some() {
@@ -1117,6 +1195,7 @@ impl<'a> Pass<'a> {
     fn rule(&mut self, text: &str, tokens: &[Tok], positions: bool) -> Option<Rule> {
         let mut rule = Rule::default();
         let mut anchor: Option<usize> = None;
+        let mut undefined = false;
         let mut component = 0usize;
         let mut i = 0usize;
         while let Some(tok) = tokens.get(i).copied() {
@@ -1125,7 +1204,15 @@ impl<'a> Pass<'a> {
                 Kind::Punct(open @ (b'<' | b'(')) => {
                     rule.values = true;
                     anchor = Some(tok.start);
-                    i = group_end(tokens, i, open)?;
+                    let end = group_end(tokens, i, open)?;
+                    undefined = match tokens.get(behind..end).unwrap_or_default() {
+                        [keyword, name, _] if word(text, *keyword) == "anchor" => {
+                            let name = word(text, *name);
+                            !self.purpose.source && name != "NULL" && !self.anchors.contains(name)
+                        }
+                        _ => false,
+                    };
+                    i = end;
                 }
                 Kind::Punct(b'\'') => {
                     if let Some(item) = rule.input.last_mut().filter(|_| !(rule.by || rule.from)) {
@@ -1155,7 +1242,13 @@ impl<'a> Pass<'a> {
                             let class = self.named(next_word);
                             self.charge(class.members.len());
                             let range = anchor.take().unwrap_or(tok.start)..next.map_or(tok.end, |t| t.end);
-                            rule.attached.push(Attached { range, component, class });
+                            rule.attached.push(Attached {
+                                range,
+                                name: next.map_or(tok.start..tok.end, |t| t.start..t.end),
+                                undefined,
+                                component,
+                                class,
+                            });
                             i = behind.saturating_add(1);
                         }
                         "ligComponent" if positions => component = component.saturating_add(1),
@@ -1223,7 +1316,7 @@ impl<'a> Pass<'a> {
 
     /// The class called `name`; one that is not defined is left to the compiler.
     fn named(&self, name: &str) -> Rc<Class> {
-        let undefined = || Rc::new(Class { unknown: self.purpose != Purpose::Source, ..Class::unread() });
+        let undefined = || Rc::new(Class { unknown: !self.purpose.source, ..Class::unread() });
         self.classes.get(name).cloned().unwrap_or_else(undefined)
     }
 
@@ -1368,7 +1461,7 @@ impl<'a> Pass<'a> {
     }
 
     fn held(&mut self, class: &Class) -> String {
-        let stand_in = self.order.names().first().map(String::as_str).filter(|_| self.purpose != Purpose::Source);
+        let stand_in = self.order.names().first().map(String::as_str).filter(|_| !self.purpose.source);
         self.list(class.members.iter().map(move |m| stand_in.filter(|_| m.gone).unwrap_or(&m.name)))
     }
 
@@ -1382,9 +1475,10 @@ impl<'a> Pass<'a> {
                     break lookup_break(&name);
                 }
             },
-            Insert::Ignore { positioning } => {
+            Insert::Ignore { positioning, parted } => {
                 let glyph = self.order.names().first().map(|name| plain(name)).unwrap_or_default();
-                format!("ignore {} {glyph}'; ", if positioning { "pos" } else { "sub" })
+                let rule = |positioning: bool| format!("ignore {} {glyph}'; ", if positioning { "pos" } else { "sub" });
+                if parted { rule(!positioning) + &rule(positioning) } else { rule(positioning) }
             }
             Insert::OneToMany => "sub [] by NULL; ".into(),
         }
@@ -1489,7 +1583,9 @@ enum Pairing<'r> {
 }
 
 fn pairing(rule: &Rule) -> Pairing<'_> {
-    let is_class = |item: &&Item| item.class.members.len() != 1 || item.class.unread;
+    // One place that holds one glyph is the same for all; beside other places a class is one also then.
+    let several = rule.output.len() > 1;
+    let is_class = |item: &&Item| item.class.members.len() != 1 || item.class.unread || several && item.is_class;
     if !rule.by || !rule.output.iter().any(|item| is_class(&item)) {
         return Pairing::None;
     }
