@@ -542,12 +542,14 @@ fn every_source_shows_in_assign_background() {
     t.frames(20);
     let list = t.window(window, |window| {
         let tree = window.tree.as_ref().unwrap();
-        let is = |key: &_| tree.name_of(*key) == Some("Source") && tree.value_of(*key).is_some();
+        // The caption over the list has the same name, and its own words as its value.
+        let is = |key: &_| tree.name_of(*key) == Some("Source") && tree.value_of(*key) == Some("This Font");
         let key = tree.keys().into_iter().find(is).expect("a list called Source");
         tree.bounds_of(key).unwrap().center()
     });
     click(&mut t, window, list);
     t.frames(20);
+    assert!(names(&t, window, "Find"), "the list opens");
     let inside = Rect::from_min_size(Pos2::ZERO, t.place(window).size());
     for source in ["This Font", "The File Below"] {
         let at = bounds(&t, window, source);
