@@ -249,7 +249,7 @@ impl Swap<'_> {
 
     fn all_held(&self, next: &Font, name: &str) -> std::result::Result<(), String> {
         let (from, to) = (self.from, self.to);
-        if let Some(lost) = lost_hold(&Change::Part { to }, self.font, next, name)? {
+        if let Some(lost) = lost_hold(&Change::Part { to }, self.font, next, self.data, name)? {
             return Err(if lost.swapped && lost.is_free() {
                 format!("`{to}` has no anchor to stand on `{}` with, as `{from}` does ({})", lost.anchor, lost.layer)
             } else {
@@ -257,7 +257,7 @@ impl Swap<'_> {
             });
         }
         for user in self.index.users(name) {
-            if let Some(lost) = lost_hold(&Change::Part { to }, self.font, next, &user)? {
+            if let Some(lost) = lost_hold(&Change::Part { to }, self.font, next, self.data, &user)? {
                 return Err(format!("`{}` in `{user}`, which is built with it, {}", lost.part, lost.told()));
             }
         }

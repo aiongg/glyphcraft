@@ -8,7 +8,9 @@ use std::sync::Arc;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::compile::{Options, compile_ttf};
 use glyphcraft_engine::model::plist::{Array, Str, Value as Plist};
-use glyphcraft_engine::model::{Alignment, ColorLabel, Component, ComponentInfo, ComponentInfoBox, Features, GLYPH_ORDER_PARAM, Shape, Snippet};
+use glyphcraft_engine::model::{
+    Alignment, ColorLabel, Component, ComponentInfo, ComponentInfoBox, Features, GLYPH_ORDER_PARAM, Glyph, Shape, Snippet,
+};
 use glyphcraft_testkit::{check_session, rect};
 use serde_json::{Value, json};
 
@@ -163,12 +165,48 @@ fn a_glyph_with_the_usual_name_takes_another_name_of_its_letter() {
     assert!(e.contains("already a glyph `C`, the usual name of `uni0043`"), "{e}");
 }
 
+/// The component and the metrics key of a locked glyph name the same glyph after a rename; nothing else of it changes.
 #[test]
-fn rename_refuses_when_a_locked_glyph_uses_the_glyph() {
+fn a_locked_glyph_follows_the_glyphs_it_uses() {
+    let renames = [
+        ("glyph.rename", json!({"glyph": "part", "newName": "piece", "dryRun": true}), "B"),
+        ("glyph.rename", json!({"glyph": "part", "newName": "piece"}), "B"),
+        ("edit.findAndReplace", json!({"glyphs": ["part"], "find": "part", "replace": "piece"}), "B"),
+        // The locked glyph and its base in one edit.
+        ("font.renameGlyphsByNamelist", json!({"text": "0xE000 piece\n0x0042 B.new\n", "glyphs": ["part", "B"]}), "B.new"),
+    ];
+    let encoded = || {
+        let mut s = built("part");
+        run(&mut s, "glyph.setUnicodes", json!({"glyphs": ["part"], "unicodes": ["E000"]}));
+        run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["B"], "locked": true}));
+        s
+    };
+    for (id, p, name) in renames {
+        let mut s = encoded();
+        let was = s.font().unwrap().glyph("B").unwrap().clone();
+        run(&mut s, id, p.clone());
+        if p["dryRun"] == true {
+            assert_eq!(**s.font().unwrap().glyph("B").unwrap(), *was, "{id}: nothing is done yet");
+            continue;
+        }
+        let mut wanted = Glyph::clone(&was);
+        wanted.name = name.into();
+        for shape in &mut wanted.layers[0].shapes {
+            if let Shape::Component(c) = shape {
+                c.glyph = "piece".into();
+            }
+        }
+        wanted.info.metrics_keys.left = Some("==piece+10".into());
+        assert_eq!(**s.font().unwrap().glyph(name).unwrap(), wanted, "{id}");
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(**s.font().unwrap().glyph("B").unwrap(), *was, "{id}: undone");
+    }
+    // Renamed without its references, the locked glyph would lose what it draws.
+    let names_only = json!({"text": "0xE000 piece\n", "glyphs": ["part"], "updateReferences": false});
+    let e = refused(&mut encoded(), "font.renameGlyphsByNamelist", names_only);
+    assert!(e.contains("glyph `B` is locked"), "{e}");
+
     let mut s = built("part");
-    run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["B"], "locked": true}));
-    assert!(refused(&mut s, "glyph.rename", json!({"glyph": "part", "newName": "piece"})).contains("locked"));
-    assert!(refused(&mut s, "glyph.rename", json!({"glyph": "part", "newName": "piece", "dryRun": true})).contains("locked"));
     // A locked glyph itself may be renamed.
     run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["C"], "locked": true}));
     run(&mut s, "glyph.rename", json!({"glyph": "C", "newName": "C.alt"}));

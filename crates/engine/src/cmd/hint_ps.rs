@@ -229,7 +229,11 @@ fn hint_index(p: &Params, key: &str, list: &[PsHint]) -> Result<usize> {
     let v = p.get(key).ok_or_else(|| p.bad(format!("`{key}` is required")))?;
     let i = v.as_u64().and_then(|i| usize::try_from(i).ok()).ok_or_else(|| p.bad(format!("`{key}` must be a hint index, found {}", kind(v))))?;
     if i >= list.len() {
-        return Err(p.bad(format!("`{key}`: {i} does not resolve: the layer has {} PostScript hints", list.len())));
+        return Err(p.bad(format!(
+            "`{key}`: {i} does not resolve: the layer has {} {hints}",
+            list.len(),
+            hints = glyphcraft_model::noun(list.len(), "PostScript hint", "PostScript hints")
+        )));
     }
     Ok(i)
 }
@@ -248,7 +252,11 @@ fn hint_indexes(p: &Params, list: &[PsHint]) -> Result<Vec<usize>> {
     for v in values {
         let i = v.as_u64().and_then(|i| usize::try_from(i).ok()).ok_or_else(|| p.bad(format!("`hints` must hold indexes, found {}", kind(v))))?;
         if i >= list.len() {
-            return Err(p.bad(format!("`hints`: {i} does not resolve: the layer has {} PostScript hints", list.len())));
+            return Err(p.bad(format!(
+                "`hints`: {i} does not resolve: the layer has {} {hints}",
+                list.len(),
+                hints = glyphcraft_model::noun(list.len(), "PostScript hint", "PostScript hints")
+            )));
         }
         if seen.insert(i) {
             out.push(i);
@@ -487,11 +495,8 @@ fn add(s: &mut Session, v: &Value, id: &'static str, label: &str, horizontal: bo
         }
         Selection::Pairs(pairs) => pairs.into_iter().map(|(a, b)| PsHint::stem(horizontal, Edge::Node(a), Edge::Node(b))).collect(),
         Selection::Nothing => {
-            let size = size.unwrap_or_else(|| {
-                let settings = HintSettings::for_master(font, &layer.master).ok();
-                let first = settings.and_then(|s| if horizontal { s.stems_h.first().copied() } else { s.stems_v.first().copied() });
-                first.filter(|w| w.is_finite() && *w != 0.0).unwrap_or(DEFAULT_HINT_SIZE)
-            });
+            let size =
+                size.unwrap_or_else(|| font.master(&layer.master).ok().and_then(|m| font.first_stem(m, horizontal)).unwrap_or(DEFAULT_HINT_SIZE));
             let origin = origin.unwrap_or_else(|| {
                 let centre = match node_bounds(layer) {
                     Some((x0, y0, x1, y1)) => (if horizontal { y0 + y1 } else { x0 + x1 }) / 2.0,

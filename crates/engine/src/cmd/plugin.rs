@@ -295,6 +295,8 @@ fn install_module(
         ext.forget_module(other);
     }
     ext.registry = registry;
+    // So is one that failed to load from it: removing it by the file's name would move the new module's file out.
+    ext.forget_failed_module(&file);
     ext.module_switches.insert(file.clone(), on);
     // The error was the replaced copy's.
     ext.module_errors.remove(&id);
@@ -520,7 +522,12 @@ fn read_entry_file(p: &Params, entry: &Entry, index: Option<&Location>) -> Resul
 fn verify_download(entry: &Entry, bytes: &[u8]) -> std::result::Result<(), String> {
     let mismatch = |what: String| format!("the file of {:?} does not match its index entry ({what}); nothing was installed", entry.id);
     if u64::try_from(bytes.len()).unwrap_or(u64::MAX) != entry.size {
-        return Err(mismatch(format!("{} bytes, the entry says {}", bytes.len(), entry.size)));
+        return Err(mismatch(format!(
+            "{} {bytes}, the entry says {}",
+            bytes.len(),
+            entry.size,
+            bytes = glyphcraft_model::noun(bytes.len(), "byte", "bytes")
+        )));
     }
     let sum = sha256::hex(bytes);
     if !sum.eq_ignore_ascii_case(entry.sha256.trim()) {
@@ -990,9 +997,9 @@ fn compute(font: &Font, plugin: &Arc<Plugin>, params: &Map<String, Value>, scope
 fn keep_selected(result: &FilterOutput, layer: &Layer, selection: &[NodeRef]) -> std::result::Result<Layer, String> {
     if result.shapes.len() != layer.shapes.len() {
         return Err(format!(
-            "with selectionOnly the module must return the layer's {} shapes in their order; it returned {}",
-            layer.shapes.len(),
-            result.shapes.len()
+            "with selectionOnly the module must return every shape of the layer, in the order they have: it returned {} for {}",
+            result.shapes.len(),
+            layer.shapes.len()
         ));
     }
     let selected: BTreeSet<usize> = selection.iter().map(|r| r.shape).collect();

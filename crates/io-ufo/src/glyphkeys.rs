@@ -1432,7 +1432,7 @@ pub(crate) fn untyped_user_data(lib: &Dict, typed: impl Fn(&str) -> bool) -> Use
 mod tests {
     use super::*;
     use crate::{designspace, ufo};
-    use glyphcraft_model::{Background, Image, Path, Shape};
+    use glyphcraft_model::{Background, Image, Path, PerAxis, Shape};
     use std::sync::Arc;
 
     fn text(files: &crate::Files, path: &str) -> String {
@@ -1730,8 +1730,8 @@ mod tests {
         let mut font = glyphs_font();
         font.axes.edit().push(glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
         let mut bold = font.masters[0].clone();
-        (bold.id, bold.name, bold.location) = ("m02".into(), "Bold".into(), vec![700.0]);
-        Arc::make_mut(&mut font.masters)[0].location = vec![400.0];
+        (bold.id, bold.name, bold.location) = ("m02".into(), "Bold".into(), PerAxis::as_read(vec![700.0]));
+        Arc::make_mut(&mut font.masters)[0].location = PerAxis::as_read(vec![400.0]);
         Arc::make_mut(&mut font.masters).push(bold);
         let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
         for n in names {

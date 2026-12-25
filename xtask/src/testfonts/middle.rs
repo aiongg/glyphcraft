@@ -390,7 +390,7 @@ fn m9_f2() -> Built {
             "m01",
             "e-400",
             "{400}",
-            LayerAttrs { coordinates: vec![Some(400.0)], ..Default::default() },
+            LayerAttrs { coordinates: glyphcraft_engine::model::PerAxis::as_read(vec![Some(400.0)]), ..Default::default() },
         ),
     );
     add(&mut f, &styles, "dollar", &[0x24], |s| letter("dollar", s));
@@ -400,7 +400,10 @@ fn m9_f2() -> Built {
         let d = Draw::new(0.0)
             .paths(vec![rect(0.0, 0.0, 480.0, alt.cap), super::draw::rect_cw(alt.stem, alt.bar, 480.0 - alt.stem, alt.cap - alt.bar)])
             .spaced(50.0, 480.0, 50.0);
-        let attrs = LayerAttrs { axis_rules: vec![AxisRule { min: Some(600.0), max: None }], ..Default::default() };
+        let attrs = LayerAttrs {
+            axis_rules: glyphcraft_engine::model::PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }]),
+            ..Default::default()
+        };
         push_layer(&mut f, "dollar", extra_layer(d, &s.id, &format!("dollar-alt-{}", s.id), "[600‹wg]", attrs));
     }
     add(&mut f, &styles, "Hcomp", &[], |_| Draw::new(0.0).comp("e", 0.0, 0.0));

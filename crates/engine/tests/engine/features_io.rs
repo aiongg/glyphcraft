@@ -667,7 +667,7 @@ fn export_features_writes_kerning_as_a_kern_feature() {
     assert_eq!(r["text"], expected);
     assert_eq!(r["pairs"], 5);
     assert_eq!(r["classes"], 2);
-    assert_eq!(r["warnings"], json!(["1 kerning pairs were left out: they name glyphs the font does not have"]));
+    assert_eq!(r["warnings"], json!(["1 kerning pair was left out: it names a glyph the font does not have"]));
 
     let dir = temp("kern");
     let r = run(&mut s, "file.exportFeatures", json!({"format": "fea-kern", "destination": dir}));

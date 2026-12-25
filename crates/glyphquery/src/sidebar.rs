@@ -6,7 +6,8 @@
 //! `categories/Letter`, `categories/Letter/Uppercase`, `languages/latin`, `languages/latin/de`,
 //! `filters/Folder/My filter`, `fileFilters/Title/My filter` (a filter file beside the source; read only). The CJK Unicode blocks are entries under the Han script
 //! (`languages/han/cjk-ext-a`, [`CJK_BLOCKS`]). Entries of a `Groups*.plist` file follow the built-in ones in
-//! Categories and Languages, by name.
+//! Categories and Languages, by name. Where an entry before it on the same row, or a built-in entry
+//! there, has that name, a group entry is addressed as `name 2`, `name 3`…
 //!
 //! Combination: entries of Categories add up (union), and so do entries of Languages; entries of
 //! Filters narrow each other (intersection); sections narrow each other; a folder is the union of
@@ -798,16 +799,20 @@ impl<'a> Catalog<'a> {
             return Ok((Member::Pred(category_expr(&value)?), self.category_expected(cat, child)));
         }
         match self.groups {
-            Some(g) => group_lookup(&g.categories, rest),
+            Some(g) => group_lookup(&g.categories, rest, |n| Category::parse(n).is_some()),
             None => fail(format!("there is no category `{}`", short(&rest.join("/")))),
         }
     }
 
     fn language(&self, rest: &[String]) -> Result<(Member, Option<Vec<Expected>>), QueryError> {
         if let Some(g) = self.groups
-            && rest.first().is_some_and(|n| g.languages.iter().any(|e| &e.name == n))
+            && !g.languages.is_empty()
         {
-            return group_lookup(&g.languages, rest);
+            let shown = self.shown_scripts();
+            let built_in = |n: &str| shown.iter().any(|s| s == n);
+            if rest.first().is_some_and(|n| path_names(&g.languages, built_in).contains(n)) {
+                return group_lookup(&g.languages, rest, built_in);
+            }
         }
         match rest {
             [script] => {
@@ -960,12 +965,15 @@ impl<'a> Catalog<'a> {
         let mut categories = item(vec!["categories".into()], "Categories".into(), "section", total);
         categories.children = self.category_items();
         if let Some(g) = self.groups {
-            categories.children.extend(g.categories.iter().map(|e| self.group_item(e, vec!["categories".into()])));
+            let names = path_names(&g.categories, |n| Category::parse(n).is_some());
+            categories.children.extend(g.categories.iter().zip(names).map(|(e, n)| self.group_item(e, n, vec!["categories".into()])));
         }
         let mut languages = item(vec!["languages".into()], "Languages".into(), "section", total);
         languages.children = self.script_items();
         if let Some(g) = self.groups {
-            languages.children.extend(g.languages.iter().map(|e| self.group_item(e, vec!["languages".into()])));
+            let shown = self.shown_scripts();
+            let names = path_names(&g.languages, |n| shown.iter().any(|s| s == n));
+            languages.children.extend(g.languages.iter().zip(names).map(|(e, n)| self.group_item(e, n, vec!["languages".into()])));
         }
         let mut filters = item(vec!["filters".into()], "Filters".into(), "section", total);
         filters.children = self.filters.iter().map(|f| self.filter_item(f, vec!["filters".into()])).collect();
@@ -1150,9 +1158,9 @@ impl<'a> Catalog<'a> {
             .collect()
     }
 
-    fn group_item(&self, e: &GroupEntry, parent: Vec<String>) -> SidebarItem {
+    fn group_item(&self, e: &GroupEntry, segment: String, parent: Vec<String>) -> SidebarItem {
         let mut path = parent;
-        path.push(e.name.clone());
+        path.push(segment);
         let (member, expected) = group_member(e);
         let mut it = SidebarItem {
             path: path.clone(),
@@ -1165,7 +1173,8 @@ impl<'a> Catalog<'a> {
             problem: None,
         };
         self.badge(&mut it, expected.iter().flatten());
-        it.children = e.children.iter().map(|c| self.group_item(c, path.clone())).collect();
+        let names = path_names(&e.children, |_| false);
+        it.children = e.children.iter().zip(names).map(|(c, n)| self.group_item(c, n, path.clone())).collect();
         it
     }
 
@@ -1237,11 +1246,45 @@ fn group_member(e: &GroupEntry) -> (Member, Option<Vec<Expected>>) {
     }
 }
 
-fn group_lookup(entries: &[GroupEntry], path: &[String]) -> Result<(Member, Option<Vec<Expected>>), QueryError> {
+/// The path segment of each group entry of one row, unique on the row: its name, or `name 2`,
+/// `name 3`… when an entry before it, or a built-in one, answers to the name. The name is cut
+/// short where the number would not fit a path part.
+fn path_names(entries: &[GroupEntry], built_in: impl Fn(&str) -> bool) -> Vec<String> {
+    // A name some entry has is never given to another as its numbered form.
+    let mut used: HashSet<String> = entries.iter().map(|e| e.name.clone()).collect();
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut next: HashMap<&str, usize> = HashMap::new();
+    entries
+        .iter()
+        .map(|e| {
+            let name = e.name.as_str();
+            if seen.insert(name) && !built_in(name) {
+                return e.name.clone();
+            }
+            let number = next.entry(name).or_insert(2);
+            loop {
+                let suffix = format!(" {number}");
+                *number += 1;
+                let mut end = name.len().min(MAX_FILTER_NAME_BYTES.saturating_sub(suffix.len()));
+                while !name.is_char_boundary(end) {
+                    end -= 1;
+                }
+                let segment = format!("{}{suffix}", name.get(..end).unwrap_or_default());
+                if !built_in(&segment) && used.insert(segment.clone()) {
+                    return segment;
+                }
+            }
+        })
+        .collect()
+}
+
+fn group_lookup(entries: &[GroupEntry], path: &[String], built_in: impl Fn(&str) -> bool) -> Result<(Member, Option<Vec<Expected>>), QueryError> {
     let mut level = entries;
     let mut found = None;
-    for segment in path {
-        let Some(e) = level.iter().find(|e| &e.name == segment) else {
+    for (depth, segment) in path.iter().enumerate() {
+        // Built-in entries stand only beside the top row of groups.
+        let names = path_names(level, |n| depth == 0 && built_in(n));
+        let Some(e) = names.iter().position(|n| n == segment).and_then(|i| level.get(i)) else {
             return fail(format!("there is no sidebar entry `{}`", short(&path.join("/"))));
         };
         level = &e.children;

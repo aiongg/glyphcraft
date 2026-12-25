@@ -27,7 +27,7 @@
 use glyphcraft_model::plist::Value;
 use glyphcraft_model::{Font, Glyph, ModelError, Params, Target, param_flag};
 
-use crate::layers::{ColorLayerKind, ICOLOR_SIZES, color_layers, export_kind};
+use crate::layers::{ColorLayerKind, ICOLOR_SIZES, export_kind, static_color_layers};
 use crate::paint::{ColorRef, MasterPaints, Paint, PaintVariation, ShapeRef, drawn_shapes};
 use crate::palette::{self, FOREGROUND_INDEX, PaletteInfo};
 use crate::strike::{self, Strike};
@@ -147,7 +147,7 @@ pub fn read_switches(font: &Font, target: &Target) -> Result<Switches, ColorErro
         }
         Target::Instance(i) => {
             let inst = font.instances.get(*i).ok_or(ColorError::Model(ModelError::NoSuchInstance(*i)))?;
-            if let Some(master) = font.master_at(&inst.location) {
+            if let Some(master) = font.master_at(&inst.location.in_order(&font.axes)) {
                 out.apply(&master.params);
             }
             out.apply(&inst.params);
@@ -312,7 +312,7 @@ pub fn plan(font: &Font, target: &Target) -> ExportPlan {
         Target::Master(id) => plan_master(font, id, &switches),
         Target::Instance(i) => {
             let Some(inst) = font.instances.get(*i) else { return ExportPlan::default() };
-            match font.master_at(&inst.location) {
+            match font.master_at(&inst.location.in_order(&font.axes)) {
                 Some(master) => plan_master(font, &master.id, &switches),
                 None => {
                     let label = if inst.name.is_empty() { format!("#{i}") } else { inst.name.clone() };
@@ -530,9 +530,8 @@ fn layered_paint(glyph: &Glyph, layered: &[(String, Rgba)]) -> Option<Paint> {
 /// Where `glyph`'s SVG document comes from, if it has one: its svg layer wins over a conversion
 /// (`color.fourKinds`); then `vector`, the paint Color Layers to SVG converts; then SBIX to SVG.
 fn svg_source(glyph: &Glyph, master_id: &str, switches: &Switches, vector: Option<Paint>, problems: &mut Vec<Problem>) -> Option<SvgSource> {
-    let layers = color_layers(glyph, master_id);
-    let static_layers = || layers.iter().filter(|(l, _)| l.info.attrs.coordinates.is_empty());
-    if let Some((layer, _)) = static_layers().find(|(_, k)| *k == ColorLayerKind::Svg) {
+    let layers = static_color_layers(glyph, master_id);
+    if let Some((layer, _)) = layers.iter().find(|(_, k)| *k == ColorLayerKind::Svg) {
         match layer.info.image.as_ref().and_then(|i| i.path.clone()) {
             Some(path) => return Some(SvgSource::SvgLayer { layer: layer.id.clone(), path }),
             None => problems.push(warning(Some(&glyph.name), "its svg layer has no SVG file, so it has no SVG document".to_string())),
@@ -542,7 +541,8 @@ fn svg_source(glyph: &Glyph, master_id: &str, switches: &Switches, vector: Optio
         return Some(SvgSource::Paint(paint));
     }
     let wanted = switches.sbix_to_svg?;
-    let sized: Vec<(u16, &str)> = static_layers()
+    let sized: Vec<(u16, &str)> = layers
+        .iter()
         .filter(|(l, _)| l.info.image.as_ref().is_some_and(|i| i.path.is_some()))
         .filter_map(|(l, k)| match k {
             ColorLayerKind::IColor(size) => Some((*size, l.id.as_str())),
@@ -611,7 +611,7 @@ mod tests {
     use std::sync::Arc;
 
     use glyphcraft_model::plist::{Number, Str, Value};
-    use glyphcraft_model::{Font, Instance, Layer, LayerAttrs, Master, PaletteEntry, Param, Path, Shape, Target};
+    use glyphcraft_model::{Font, Instance, Layer, LayerAttrs, Master, PaletteEntry, Param, Path, PerAxis, Shape, Target};
 
     use super::*;
     use crate::layers::with_kind;
@@ -740,7 +740,7 @@ mod tests {
     #[test]
     fn an_instance_between_masters_plans_the_origin_masters_tables() {
         let mut f = palette_font();
-        Arc::make_mut(&mut f.instances).push(Instance { name: "Between".into(), location: vec![500.0], ..Default::default() });
+        Arc::make_mut(&mut f.instances).push(Instance { name: "Between".into(), location: PerAxis::as_read(vec![500.0]), ..Default::default() });
         let between = plan(&f, &Target::Instance(0));
         assert!(!between.refused(), "{:?}", between.problems);
         assert_eq!(between.tables(), ["COLR", "CPAL"]);
@@ -755,7 +755,7 @@ mod tests {
         let mut full = Font::new("Full");
         full.glyph_mut("A").unwrap().layers[0].info.attrs.full_color = true;
         full.glyph_mut("A").unwrap().layers[0].shapes.push(Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0)));
-        Arc::make_mut(&mut full.instances).push(Instance { name: "Between".into(), location: vec![500.0], ..Default::default() });
+        Arc::make_mut(&mut full.instances).push(Instance { name: "Between".into(), location: PerAxis::as_read(vec![500.0]), ..Default::default() });
         assert!(has_color_layers(&full));
         assert_eq!(plan(&full, &Target::Instance(0)).tables(), ["COLR", "CPAL"]);
     }

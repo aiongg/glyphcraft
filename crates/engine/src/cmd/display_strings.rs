@@ -51,7 +51,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{} make one Edit View tab from each of the active document's display strings, in order, at the end of the tab strip and with the cursor at the start; what shows stays showing. The new tabs' ids are the whole numbers after the highest one in use; tabs that exist stay as they are. A string of more than 10,000 items is cut to the first 10,000, one that cannot be read (a glyph name over the length limit) makes no tab, and strings past 256 tabs per document make none → {tabs: [{tab, string: its place among the display strings, from 0}], warnings: [string]}",
             has_doc,
             open_strings
-        ),
+        ).on_showing_tab(|_| true),
         cmd!(
             "editView.storeDisplayStrings",
             "Store Display Strings",
@@ -60,7 +60,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{tabs?: [id] (default: every tab with a text, ids that are whole numbers first and by value, then the others by name)} replace the active document's display strings with the texts of these tabs, one string per tab in the order given; a tab without a text is refused. It is document state the file keeps, not an undo step, and an unmodified document stays unmodified. When the Write DisplayStrings parameter is off, the document is left with no display strings → {strings: [string], changed: bool, written: bool}",
             has_doc,
             store_strings
-        ),
+        ).on_showing_tab(no_tabs),
     ]
 }
 
@@ -91,6 +91,8 @@ fn get_strings(s: &mut Session, v: &Value) -> Result<Value> {
 
 fn open_strings(s: &mut Session, v: &Value) -> Result<Value> {
     Params::new("editView.openDisplayStrings", v)?;
+    // A window opens tabs of its own: the strip here is not the one that shows.
+    s.shown_tab("editView.openDisplayStrings")?;
     let (tabs, warnings) = open_tabs(s)?;
     let tabs: Vec<Value> = tabs.into_iter().map(|(tab, string)| json!({"tab": tab.to_string(), "string": string})).collect();
     Ok(json!({"tabs": tabs, "warnings": warnings}))
@@ -134,10 +136,19 @@ pub(super) fn open_tabs(s: &mut Session) -> Result<OpenedTabs> {
     Ok((tabs, warnings))
 }
 
+/// Whether the parameters leave out which tabs are meant ([`CommandSpec::showing_tab`]).
+fn no_tabs(params: &Value) -> bool {
+    params.get("tabs").is_none_or(Value::is_null)
+}
+
 fn store_strings(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("editView.storeDisplayStrings", v)?;
     let tabs = match p.opt_array("tabs")? {
-        None => s.text_tabs(),
+        None => {
+            // A window has the texts of its tabs itself.
+            s.shown_tab("editView.storeDisplayStrings")?;
+            s.text_tabs()
+        }
         Some(list) if list.len() > MAX_TEXT_SESSIONS => return Err(p.bad(format!("`tabs` holds at most {MAX_TEXT_SESSIONS} ids"))),
         Some(list) => list.iter().map(|id| tab_id(&p, "tabs", id)).collect::<Result<Vec<String>>>()?,
     };

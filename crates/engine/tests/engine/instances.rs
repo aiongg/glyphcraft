@@ -11,7 +11,7 @@ use glyphcraft_compile::Options;
 use glyphcraft_compile::exported::ExportedNames;
 use glyphcraft_engine::{EngineError, Session};
 use glyphcraft_model::plist::{Str, Value as Plist};
-use glyphcraft_model::{Axis, Font, Instance, Master, SourceFormat};
+use glyphcraft_model::{Axis, Font, Instance, Master, PerAxis, SourceFormat};
 use glyphcraft_testkit::temp_dir;
 use serde_json::{Value, json};
 use skrifa::MetadataProvider;
@@ -35,7 +35,7 @@ fn font(instances: Vec<Instance>) -> Session {
     let mut f = Font::new("Test Sans");
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     for m in Arc::make_mut(&mut f.masters) {
-        m.location = vec![400.0];
+        m.location = PerAxis::as_read(vec![400.0]);
     }
     f.instances = Arc::new(instances);
     let mut s = Session::new();
@@ -44,7 +44,7 @@ fn font(instances: Vec<Instance>) -> Session {
 }
 
 fn instance(name: &str) -> Instance {
-    Instance { name: name.into(), location: vec![400.0], ..Instance::default() }
+    Instance { name: name.into(), location: PerAxis::as_read(vec![400.0]), ..Instance::default() }
 }
 
 fn list(s: &mut Session) -> Vec<Value> {
@@ -104,7 +104,7 @@ fn family(tags: &[&str], places: &[(&str, &[f64])]) -> Session {
     let master = |(i, (name, at)): (usize, &(&str, &[f64]))| Master {
         id: format!("m{:02}", i + 1),
         name: (*name).into(),
-        location: at.to_vec(),
+        location: PerAxis::as_read(at.to_vec()),
         ..first.clone()
     };
     f.masters = Arc::new(places.iter().enumerate().map(master).collect());
@@ -156,7 +156,7 @@ fn font_instance_add_puts_every_weight_in_its_place() {
 
 #[test]
 fn font_instance_add_keeps_to_the_styles_that_differ_in_weight_alone() {
-    let at = |name: &str, wght: f64, wdth: f64| Instance { name: name.into(), location: vec![wght, wdth], ..Instance::default() };
+    let at = |name: &str, wght: f64, wdth: f64| Instance { name: name.into(), location: PerAxis::as_read(vec![wght, wdth]), ..Instance::default() };
     let setting = || Instance { kind: Some("variable".into()), ..at("VF", 100.0, 100.0) };
     let bold = || at("Bold", 700.0, 100.0);
     let narrow = || at("Narrow Bold", 700.0, 75.0);
@@ -306,12 +306,13 @@ fn font_instance_style_name_warnings() {
     assert!(w[0].contains("styleNames"), "{w:?}");
     assert_eq!(names(&mut s), ["Extra Condensed Bold", "Grâce"]);
 
-    // An abbreviated PostScript name silences the length warning.
+    // An abbreviated PostScript name silences the length warning; the reply says that it stays.
     let mut long = instance("Regular");
     long.properties.set("postscriptFontName", "TestSans-XCnBd", false);
     let mut s = font(vec![long]);
     let out = run(&mut s, "font.instance.set", json!({"instances": ["Regular"], "styleName": "Extra Condensed Bold"}));
-    assert!(warnings(&out).is_empty());
+    let w = warnings(&out);
+    assert!(matches!(&w[..], [one] if one.contains("stay as they are") && one.contains("postscriptFontName `TestSans-XCnBd`")), "{w:?}");
 }
 
 /// The queries give each entry's warnings by field, in the words the edits return them.
@@ -354,7 +355,7 @@ fn font_instance_queries_carry_the_edit_warnings() {
 fn font_instance_duplicate_names_each_copy_and_undoes_in_one_step() {
     let mut bold = instance("Bold");
     bold.id = Some("i-bold".into());
-    bold.location = vec![700.0];
+    bold.location = PerAxis::as_read(vec![700.0]);
     bold.is_bold = true;
     // Its name is taken, so the copy of Bold is the second.
     let mut s = font(vec![instance("Regular"), bold, instance("Bold copy")]);
@@ -1056,6 +1057,27 @@ fn a_merge_keeps_the_style_linked_families_unless_it_takes_everything() {
         run(&mut s, "file.reviewExternalChanges", json!({"accept": "all"}));
         assert_eq!(families(&mut s), wanted, "renamed here: {renamed}");
     }
+
+    // The family name and the styles of that program, without its drawings: the names the styles state go with the family too.
+    let path = dir.join("Partly.glyphcraft");
+    let mut stated = three("Test Sans", "Bold", false);
+    Arc::make_mut(&mut stated.instances)[2].properties.set("postscriptFontName", "TestSans-Light", false);
+    run(&mut opened(stated), "file.saveAs", json!({"path": path}));
+    let (mut s, mut other) = (Session::new(), Session::new());
+    run(&mut s, "file.open", json!({"path": path}));
+    run(&mut other, "file.open", json!({"path": path}));
+    other
+        .edit("Another program", |font| {
+            font.family_name = "Port".into();
+            Arc::make_mut(&mut font.instances)[2].is_italic = true;
+            font.glyph_mut("space").unwrap().layers[0].width += 10.0;
+            Ok(())
+        })
+        .unwrap();
+    run(&mut other, "file.save", json!({}));
+    run(&mut s, "file.reviewExternalChanges", json!({"accept": [{"part": "info"}, {"part": "instances"}]}));
+    let light = &s.font().unwrap().instances[2];
+    assert_eq!((light.is_italic, light.properties.value("postscriptFontName")), (true, Some("Port-Light")));
 
     // The new name of the regular without the new link of its bold.
     let mut book = opened(three("Test Sans", "Bold", false));

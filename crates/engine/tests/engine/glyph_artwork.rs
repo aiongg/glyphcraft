@@ -171,7 +171,7 @@ fn colour_drawings_are_held_up_to_a_limit() {
     use glyphcraft_engine::color_drawing::{Bitmap, Content, Held};
     let image = |side: u32| {
         let pixels = glyphcraft_engine::imagery::Rgba8 { width: side, height: side, pixels: vec![255; (side * side * 4) as usize] };
-        Content::Bitmap { bitmap: Bitmap { image: std::sync::Arc::new(pixels), step: (1.0, 1.0) }, place: Default::default() }
+        Content::Bitmap { bitmap: Bitmap { image: std::sync::Arc::new(pixels), step: (1.0, 1.0), serial: 0 }, place: Default::default() }
     };
     let (one, two, small) = (image(10), image(10), image(2));
     let mut held = Held::up_to(500);

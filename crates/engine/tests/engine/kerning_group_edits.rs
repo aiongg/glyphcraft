@@ -10,7 +10,7 @@ use glyphcraft_compile::var::{VariableOptions, compile_variable};
 use glyphcraft_engine::Session;
 use glyphcraft_interp::instance::{InterpOptions, instance_font};
 use glyphcraft_model::plist::{Array, Dict, Value as Plist};
-use glyphcraft_model::{Axis, Family, Font, Instance, KernTable, Layer, Master};
+use glyphcraft_model::{Axis, Family, Font, Instance, KernTable, Layer, Master, PerAxis};
 use glyphcraft_shaping::{Direction as Run, ShapeRequest, ShapingFont, Tag, shape};
 use glyphcraft_spacing::kerning::{Direction, KernIndex};
 use serde_json::{Value, json};
@@ -50,16 +50,16 @@ fn masters(instances: &[f64]) -> Session {
     s.edit("masters", |font| {
         font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         let masters = Arc::make_mut(&mut font.masters);
-        masters[0].location = vec![100.0];
+        masters[0].location = PerAxis::as_read(vec![100.0]);
         let light = masters[0].id.clone();
-        let bold = Master { id: "bold".into(), name: "Bold".into(), location: vec![900.0], ..masters[0].clone() };
+        let bold = Master { id: "bold".into(), name: "Bold".into(), location: PerAxis::as_read(vec![900.0]), ..masters[0].clone() };
         masters.push(bold);
         for at in 0..font.glyphs.len() {
             let mut glyph = font.glyphs.get_mut_at(at).unwrap();
             let layer = glyph.layer_mut(&light).unwrap().clone();
             glyph.layers.push(Layer { id: "bold".into(), master: "bold".into(), ..layer });
         }
-        let at = |place: &f64| Instance { name: format!("At {place}"), location: vec![*place], ..Instance::default() };
+        let at = |place: &f64| Instance { name: format!("At {place}"), location: PerAxis::as_read(vec![*place]), ..Instance::default() };
         font.instances = Arc::new(instances.iter().map(at).collect());
         Ok(())
     })
@@ -316,7 +316,8 @@ fn joined_groups_keep_the_kerning_between_any_two_masters() {
         let mut s = masters(&[300.0, 700.0]);
         s.edit("a master in the middle", |font| {
             let light = font.masters[0].clone();
-            Arc::make_mut(&mut font.masters).insert(1, Master { id: "medium".into(), name: "Medium".into(), location: vec![500.0], ..light.clone() });
+            Arc::make_mut(&mut font.masters)
+                .insert(1, Master { id: "medium".into(), name: "Medium".into(), location: PerAxis::as_read(vec![500.0]), ..light.clone() });
             for at in 0..font.glyphs.len() {
                 let mut glyph = font.glyphs.get_mut_at(at).unwrap();
                 let layer = glyph.layer_mut(&light.id).unwrap().clone();

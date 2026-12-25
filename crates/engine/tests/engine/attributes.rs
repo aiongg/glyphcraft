@@ -4,7 +4,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Color, Dimension, Extend, GradientKind, Layer, Shadow, Shape, ShapeAttrs};
+use glyphcraft_engine::model::plist::Value as Plist;
+use glyphcraft_engine::model::{Color, Dimension, Extend, Family, GradientKind, Layer, Shadow, Shape, ShapeAttrs};
 use glyphcraft_geom::Point;
 use serde_json::{Value, json};
 
@@ -445,6 +446,28 @@ fn remove_attribute_removes_one_style_and_refuses_paths_without_it() {
     refused(&mut s, "attributes.removeAttribute", on(&[0], json!({"attribute": "stroke"})));
     run(&mut s, "edit.undo", json!({}));
     assert!(run(&mut s, "attributes.describe", on(&[0], json!({})))["shared"]["patternImage"].is_string());
+}
+
+#[test]
+fn a_style_kept_as_the_file_had_it_is_not_added_over() {
+    for (attribute, key) in [("gradient", "gradient"), ("shadow", "shadow"), ("innerShadow", "shadowIn")] {
+        let mut s = colour_session();
+        s.edit("Keep", |font| {
+            let mut g = font.glyph_mut("A")?;
+            if let Some(Shape::Path(p)) = g.layers.iter_mut().find(|l| l.id == "color").and_then(|l| l.shapes.get_mut(0)) {
+                p.info.attrs.extra.insert(Family::Glyphs, key, Plist::Bool(true));
+            }
+            Ok(())
+        })
+        .unwrap();
+        // The other path is named too: neither changes.
+        refused(&mut s, "attributes.addAttribute", on(&[1, 0], json!({"attribute": attribute})));
+        if attribute == "gradient" {
+            refused(&mut s, "attributes.addGradient", on(&[0], json!({})));
+        }
+        run(&mut s, "attributes.removeAttribute", on(&[0], json!({"attribute": attribute})));
+        run(&mut s, "attributes.addAttribute", on(&[0], json!({"attribute": attribute})));
+    }
 }
 
 #[test]

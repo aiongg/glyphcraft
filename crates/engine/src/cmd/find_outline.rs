@@ -621,7 +621,11 @@ fn find_pattern(s: &mut Session, value: &Value) -> Result<Value> {
             let where_: Vec<String> = f
                 .runs
                 .iter()
-                .filter_map(|r| hit.outline.slots.get(r.contour).map(|shape| format!("path {shape} from node {} ({} nodes)", r.start, r.len)))
+                .filter_map(|r| {
+                    hit.outline.slots.get(r.contour).map(|shape| {
+                        format!("path {shape} from node {} ({} {nodes})", r.start, r.len, nodes = glyphcraft_model::noun(r.len, "node", "nodes"))
+                    })
+                })
                 .collect();
             let [a, b, c, d, dx, dy] = f.transform.as_coeffs();
             let scale = round2((a * d - b * c).abs().sqrt());
@@ -675,7 +679,8 @@ fn placed(r: &Path, t: Affine, step: f64, like: Option<&Path>) -> std::result::R
         if !in_range(q.x) || !in_range(q.y) {
             return Err("the replacement would fall outside the coordinate range".into());
         }
-        (n.x, n.y) = (q.x, q.y);
+        n.map(t);
+        n.move_to(q);
     }
     if t.determinant() < 0.0 {
         path.reverse();

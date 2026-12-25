@@ -22,9 +22,10 @@ pub(super) struct Env {
 
 impl Env {
     pub(super) fn of(s: &Session) -> Env {
+        s.look_again();
         Env {
             glyph_data: s.user_glyph_data.clone(),
-            assets: s.assets(),
+            assets: s.files_seen(),
             alignment_off: s.settings().get_bool(super::shared::DISABLE_ALIGNMENT_FOR_IMPORTED) == Some(true),
         }
     }
@@ -71,10 +72,10 @@ pub(super) fn compile(env: &Env, p: &Params<'_>, path: &Path, location: &[([u8; 
     let mut native = false;
     let (font, _) = crate::io::open_source(path, None, &mut native)?;
     let mut warnings = Vec::new();
-    let font = crate::linked::resolve(&font, Some(path), &mut warnings)?.unwrap_or(font);
-    let mut font = if native { font } else { crate::stated_placement::keep(env.alignment_off, font).0 };
-    let at = if location.is_empty() { None } else { Some(add_instance(&mut font, p, location)?) };
     let glyph_data = crate::project::glyph_data_for(&env.glyph_data, &font, path, &mut warnings)?;
+    let font = crate::linked::resolve(&font, Some(path), &glyph_data, &mut warnings)?.unwrap_or(font);
+    let mut font = if native { font } else { crate::stated_placement::keep(env.alignment_off, &glyph_data, font).0 };
+    let at = if location.is_empty() { None } else { Some(add_instance(&mut font, p, location)?) };
     let source = Source::from_file(path.to_path_buf(), font, glyph_data, Arc::clone(&env.assets));
     match at {
         Some((label, target)) => source.build_target(&mut Default::default(), label, target, shaped),
@@ -90,7 +91,7 @@ fn add_instance(font: &mut Font, p: &Params<'_>, location: &[([u8; 4], f64)]) ->
         return Err(p.bad("the source has no axes: leave `location` out"));
     }
     let default = axes::origin(font).or_else(|| font.masters.first()).map(|m| m.location.clone()).unwrap_or_default();
-    let mut design: Vec<f64> = (0..font.axes.len()).map(|i| axes::design_value(&default, i)).collect();
+    let mut design: Vec<f64> = (0..font.axes.len()).map(|i| default.design(&font.axes, i)).collect();
     let mut parts = Vec::with_capacity(location.len());
     for (tag, value) in location {
         let name = String::from_utf8_lossy(tag).trim_end().to_string();
@@ -106,7 +107,7 @@ fn add_instance(font: &mut Font, p: &Params<'_>, location: &[([u8; 4], f64)]) ->
     }
     let label = parts.join(" ");
     let index = font.instances.len();
-    Arc::make_mut(&mut font.instances).push(Instance { name: label.clone(), location: design, ..Instance::default() });
+    Arc::make_mut(&mut font.instances).push(Instance { name: label.clone(), location: font.axes.at(design), ..Instance::default() });
     Ok((label, Target::Instance(index)))
 }
 

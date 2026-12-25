@@ -146,6 +146,8 @@ fn glyphs(font: &Font, out: &mut dyn FnMut(&str) -> Result<(), FormatError>) -> 
 
 /// `font` without the keys of a newer build it holds, and their number.
 pub fn without_unknown(font: &Font) -> Result<(Font, usize), FormatError> {
+    let open = font;
+    let font = &*font.as_file();
     let mut rest = font.clone();
     rest.glyphs = GlyphTable::default();
     let (mut out, mut dropped) = unknown::without(&rest).map_err(encode)?.unwrap_or((rest, 0));
@@ -160,6 +162,11 @@ pub fn without_unknown(font: &Font) -> Result<(Font, usize), FormatError> {
     out.glyphs = GlyphTable::from_glyphs(glyphs.collect());
     // Not part of the JSON.
     out.source.compressed = font.source.compressed;
+    let mut out = out.with_ids_of(&[open]).into_owned();
+    // What was read again has the styles of `open` in their order, without their numbers.
+    for (style, was) in Arc::make_mut(&mut out.instances).iter_mut().zip(open.instances.iter()) {
+        style.style_id = was.style_id;
+    }
     Ok((out, dropped))
 }
 

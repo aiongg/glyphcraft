@@ -82,7 +82,7 @@ pub fn specs() -> Vec<CommandSpec> {
         .context(&["canvas.guide"]),
         cmd!(
             "guide.lock",
-            "Lock Guides",
+            "Lock Guide",
             [],
             None,
             "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", guides: [{scope: \"local\" | \"global\", index}…]} lock guides: a locked guide cannot be selected, and every command that changes a guide refuses it until it is unlocked. A locked glyph refuses its local guides → {guides: count}",
@@ -114,10 +114,10 @@ pub fn specs() -> Vec<CommandSpec> {
         .targets(&[TargetKind::Layer]),
         cmd!(
             "guide.remove",
-            "Remove",
+            "Delete",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", guides: [{scope: \"local\" | \"global\", index}…]} remove guides. A locked guide refuses it; a locked glyph refuses its local guides → {removed: count, selection: {glyph, layer}}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", guides: [{scope: \"local\" | \"global\", index}…]} delete guides. A locked guide refuses it; a locked glyph refuses its local guides → {removed: count, selection: {glyph, layer}}",
             has_doc,
             remove
         )
@@ -517,7 +517,7 @@ fn relink(g: &mut Guide, to: GuideScope, glyph: &str, shared: bool) -> std::resu
 // ── changing guides ─────────────────────────────────────────────────────────────────────────────
 
 fn lock(s: &mut Session, p: &Value) -> Result<Value> {
-    set_locked(s, p, "guide.lock", "Lock Guides", true)
+    set_locked(s, p, "guide.lock", "Lock Guide", true)
 }
 
 fn unlock(s: &mut Session, p: &Value) -> Result<Value> {
@@ -636,7 +636,7 @@ fn toggle_measurement(s: &mut Session, p: &Value) -> Result<Value> {
             !list.get(r.index).is_some_and(|g| g.show_measurement)
         }
     };
-    s.edit("Measurement Guide", |font| {
+    s.edit(if on { "Show Guide Measurements" } else { "Hide Guide Measurements" }, |font| {
         let master = t.resolve(font)?.master.id.clone();
         apply(font, &t, &master, &p, |g| {
             if g.locked {
@@ -653,7 +653,7 @@ fn remove(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("guide.remove", p)?;
     let mut t = guide_targets(&p)?;
     t.layer = Some(t.layer_id(s.font()?)?);
-    let removed = s.edit("Remove Guides", |font| {
+    let removed = s.edit("Delete Guides", |font| {
         let master = t.resolve(font)?.master.id.clone();
         let local = take(font, &t, &master, &p, GuideScope::Local)?;
         let global = take(font, &t, &master, &p, GuideScope::Global)?;

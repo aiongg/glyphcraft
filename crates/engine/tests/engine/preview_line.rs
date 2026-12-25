@@ -2,6 +2,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
@@ -30,13 +31,13 @@ fn session() -> Session {
     f.masters = Arc::new(
         [("thin", 100.0), ("black", 900.0)]
             .iter()
-            .map(|(id, w)| Master { id: (*id).into(), name: (*id).into(), location: vec![*w], ..Master::default() })
+            .map(|(id, w)| Master { id: (*id).into(), name: (*id).into(), location: PerAxis::as_read(vec![*w]), ..Master::default() })
             .collect(),
     );
     f.instances = Arc::new(vec![
-        Instance { name: "Light".into(), location: vec![300.0], ..Instance::default() },
-        Instance { name: "Regular".into(), location: vec![500.0], ..Instance::default() },
-        Instance { name: "Hidden".into(), location: vec![700.0], visible: false, ..Instance::default() },
+        Instance { name: "Light".into(), location: PerAxis::as_read(vec![300.0]), ..Instance::default() },
+        Instance { name: "Regular".into(), location: PerAxis::as_read(vec![500.0]), ..Instance::default() },
+        Instance { name: "Hidden".into(), location: PerAxis::as_read(vec![700.0]), visible: false, ..Instance::default() },
         Instance { name: "Variable".into(), kind: Some("variable".into()), ..Instance::default() },
     ]);
     f.glyphs = GlyphTable::from_glyphs(vec![glyph("a", 0x61, 100.0, 300.0), glyph("b", 0x62, 200.0, 600.0)]);

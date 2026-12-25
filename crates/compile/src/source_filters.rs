@@ -5,7 +5,7 @@
 //!
 //! | Filter | Where it runs |
 //! |---|---|
-//! | `transformations` | on the source, before anything is drawn ([`apply`]): outlines, components, anchors and advances of the glyphs it names |
+//! | `transformations` | on the source, before anything is drawn ([`apply`]): outlines, components, anchors, stored hint positions and advances of the glyphs it names |
 //! | `dottedCircle` | on the source ([`apply`]): draws U+25CC when the font has none and gives it an anchor for every mark |
 //! | `sortContours`, `reverseContourDirection` | on the outlines ([`OutlineFilters`]): with `pre`, on each glyph's own contours before components are drawn in, else on the final contours, after overlap removal and before the curve conversion |
 //!
@@ -17,13 +17,15 @@
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use std::convert::Infallible;
 use std::sync::Arc;
 
 use glyphcraft_geom::{Affine, BezPath, Point, Shape as _};
+use glyphcraft_model::drawing::{self, Change, NodeAt, NoteMut, PartAt};
 use glyphcraft_model::plist::{Dict, Value};
 use glyphcraft_model::{
-    Anchor, Family, Font, GlyphTable, Layer, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Metrics, Node, NodeKind, Path, ResolvedGlyph, Shape, Target,
-    Transform, is_ufo_family, ufo_classes,
+    Anchor, Family, Font, GlyphTable, Guide, Hint, HoiCurve, Layer, LayerSide, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Metrics, Node, NodeKind, Path,
+    RawShape, ResolvedGlyph, Shape, Target, Transform, hint_place, is_ufo_family, ufo_classes,
 };
 
 use crate::components_opt::{FILTERS_KEY, FilterEntry, MAX_FILTERS, Scope, filter_entries, filter_key, filter_setting, in_ufo2ft};
@@ -149,7 +151,7 @@ fn not_applied(key: &str, namespace: Option<&Value>) -> Option<&'static str> {
         SORT_CONTOURS | REVERSE_DIRECTION => None,
         "removeOverlaps" => Some("the export's own setting says whether overlaps are removed"),
         "cubicToQuadratic" => Some("the export's own settings say how curves are converted"),
-        "explodeColorLayerGlyphs" => Some("the export's own colour settings say which layers become glyphs"),
+        "explodeColorLayerGlyphs" => Some("the export's own color settings say which layers become glyphs"),
         "explicitClosingLine" => Some("closing lines are written as the outline format needs them"),
         "skipExportGlyphs" => Some("a glyph's own setting says whether it is exported"),
         _ => Some("only the built-in filters are known"),
@@ -279,42 +281,12 @@ impl Transformation {
         }
     }
 
+    /// Transforms what an export reads of `layer`: its foreground and its advances. The vertical
+    /// origin counts from the ascender, which stays.
     fn layer(&self, layer: &mut Layer, inside: &HashSet<String>) {
-        let [xx, _, _, yy, _, _] = self.matrix.as_coeffs();
-        for shape in &mut layer.shapes {
-            match shape {
-                Shape::Path(path) => {
-                    for node in &mut path.nodes {
-                        let p = self.matrix * node.point();
-                        (node.x, node.y) = (p.x, p.y);
-                        // A curve the node follows between masters is given in positions of its own.
-                        if !node.info.hoi.is_empty() {
-                            node.info.hoi.0.clear();
-                        }
-                    }
-                }
-                Shape::Component(c) => {
-                    let before = c.affine();
-                    let after = self.component(before, inside.contains(&c.glyph));
-                    if after != before {
-                        c.transform = Transform::Matrix(after.as_coeffs());
-                    }
-                }
-                Shape::Image(_) | Shape::Raw(_) => {}
-            }
-        }
-        for a in &mut layer.anchors {
-            let p = self.matrix * Point::new(a.x, a.y);
-            (a.x, a.y) = (p.x, p.y);
-        }
-        layer.width *= xx;
-        if let Some(height) = layer.info.vert_width {
-            layer.info.vert_width = Some(height * yy);
-        }
-        // A stem hint stored as a position is no longer where its stem is.
-        if layer.info.hints.iter().any(placed) {
-            layer.info.hints.retain(|h| !placed(h));
-        }
+        let mut change = Filtered { by: self, inside };
+        let Ok(()) = drawing::change_advances(layer, &mut change);
+        let Ok(()) = drawing::change_side(layer, LayerSide::Foreground, &mut change);
     }
 
     /// The transform of a component placed by `t` in a transformed glyph. When its base glyph is
@@ -333,9 +305,102 @@ impl Transformation {
     }
 }
 
-/// Is the hint stored as a position and a width, not by its nodes?
-fn placed(hint: &glyphcraft_model::Hint) -> bool {
-    hint.value.as_dict().is_some_and(|d| d.get("place").is_some())
+/// What a `transformations` filter does with each part of a drawing: `inside` are the glyphs it
+/// transforms.
+struct Filtered<'a> {
+    by: &'a Transformation,
+    inside: &'a HashSet<String>,
+}
+
+impl Filtered<'_> {
+    fn point(&self, x: &mut f64, y: &mut f64) {
+        let p = self.by.matrix * Point::new(*x, *y);
+        (*x, *y) = (p.x, p.y);
+    }
+}
+
+impl Change for Filtered<'_> {
+    type Error = Infallible;
+
+    fn width(&mut self, width: &mut f64) -> Result<(), Infallible> {
+        let [xx, ..] = self.by.matrix.as_coeffs();
+        *width *= xx;
+        Ok(())
+    }
+
+    fn vert_width(&mut self, height: &mut f64) -> Result<(), Infallible> {
+        let [_, _, _, yy, _, _] = self.by.matrix.as_coeffs();
+        *height *= yy;
+        Ok(())
+    }
+
+    fn vert_origin(&mut self, _origin: &mut f64) -> Result<(), Infallible> {
+        Ok(())
+    }
+
+    fn node(&mut self, _at: NodeAt, x: &mut f64, y: &mut f64) -> Result<(), Infallible> {
+        self.point(x, y);
+        Ok(())
+    }
+
+    fn curve(&mut self, _at: NodeAt, curve: &mut HoiCurve) -> Result<(), Infallible> {
+        if let Some((x, y)) = curve.position_mut() {
+            self.point(x, y);
+        }
+        if self.by.matrix.determinant() < 0.0 {
+            curve.mirror();
+        }
+        Ok(())
+    }
+
+    /// ufo2ft knows no strokes; they keep their weight, as the editor's transformations leave it.
+    fn node_widths(&mut self, _at: NodeAt, _widths: &mut [f64; 2]) -> Result<(), Infallible> {
+        Ok(())
+    }
+
+    fn component(&mut self, _at: PartAt, base: &str, placement: &mut Transform) -> Result<(), Infallible> {
+        let before = placement.affine();
+        let after = self.by.component(before, self.inside.contains(base));
+        if after != before {
+            *placement = Transform::Matrix(after.as_coeffs());
+        }
+        Ok(())
+    }
+
+    /// No outline: an export leaves images and unread shapes out.
+    fn image(&mut self, _side: LayerSide, _shape: Option<usize>, _placement: &mut Transform) -> Result<(), Infallible> {
+        Ok(())
+    }
+
+    fn raw(&mut self, _at: PartAt, _shape: &mut RawShape) -> Result<(), Infallible> {
+        Ok(())
+    }
+
+    fn stroke(&mut self, _at: PartAt, _size: &mut f64) -> Result<(), Infallible> {
+        Ok(())
+    }
+
+    fn shadow(&mut self, _at: PartAt, _blur: &mut f64, _offset: &mut [f64; 2]) -> Result<(), Infallible> {
+        Ok(())
+    }
+
+    fn anchor(&mut self, _at: PartAt, x: &mut f64, y: &mut f64) -> Result<(), Infallible> {
+        self.point(x, y);
+        Ok(())
+    }
+
+    /// Guides and annotations are no part of a font.
+    fn guide(&mut self, _at: PartAt, _guide: &mut Guide) -> Result<(), Infallible> {
+        Ok(())
+    }
+
+    fn hint(&mut self, _at: PartAt, hint: &mut Hint) -> Result<bool, Infallible> {
+        hint_place::map(hint, self.by.matrix, Ok)
+    }
+
+    fn annotation(&mut self, _at: PartAt, _note: NoteMut<'_>) -> Result<(), Infallible> {
+        Ok(())
+    }
 }
 
 /// A `dottedCircle` entry: how the circle is drawn when the font has none.

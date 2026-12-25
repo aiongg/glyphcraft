@@ -3,6 +3,7 @@
 //! (`font.customParameters.move`).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::sync::Arc;
 
 use base64::Engine as _;
@@ -55,14 +56,19 @@ fn family(rows: Rows, format: SourceFormat) -> Session {
     let master = |id: &str, name: &str, at: f64, rows| Master {
         id: id.into(),
         name: name.into(),
-        location: vec![at],
+        location: PerAxis::as_read(vec![at]),
         params: params(rows),
         ..template.clone()
     };
     f.masters = Arc::new(vec![master("thin", "Thin", 100.0, rows.thin), master("black", "Black", 900.0, rows.black)]);
     Arc::make_mut(&mut f.info).params = params(rows.font);
-    let instance =
-        |name: &str, at: f64, rows| Instance { name: name.into(), location: vec![at], params: params(rows), exports: true, ..Instance::default() };
+    let instance = |name: &str, at: f64, rows| Instance {
+        name: name.into(),
+        location: PerAxis::as_read(vec![at]),
+        params: params(rows),
+        exports: true,
+        ..Instance::default()
+    };
     f.instances = Arc::new(vec![
         instance("Thin", 100.0, Vec::new()),
         instance("Medium", 500.0, rows.medium),
@@ -284,7 +290,7 @@ fn a_parameter_on_a_level_its_reader_does_not_look_at_has_no_effect() {
     let out = effective(&mut s, "instance", "Thin");
     let autohint = only(&out, "Autohint");
     assert_eq!((&autohint["effect"], &autohint["from"]), (&json!("noEffect"), &json!("font")), "{out}");
-    assert!(autohint["reason"].as_str().unwrap().contains("the export itself only"), "{out}");
+    assert!(autohint["reason"].as_str().unwrap().contains("the instance itself only"), "{out}");
     let upm = only(&out, "Scale to UPM");
     assert_eq!((&upm["value"], &upm["replaces"][0]["value"]), (&json!(500), &json!(2000)), "{out}");
     assert_eq!(only(&out, "glyphOrder")["effect"], "noEffect", "the order is the font's: {out}");

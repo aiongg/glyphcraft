@@ -34,6 +34,7 @@ use std::path::{Component, Path, PathBuf};
 #[cfg(not(target_arch = "wasm32"))]
 use glyphcraft_format::output;
 use glyphcraft_interp::compat::{self, MasterPairs};
+use glyphcraft_interp::instance::{instance_font_with_stand_ins, options_for};
 use glyphcraft_interp::{Designspace, GlyphSources, UserLocation, doc_rules};
 use glyphcraft_model::attach::used_glyph;
 use glyphcraft_model::plist::xml;
@@ -134,10 +135,10 @@ pub(super) fn instantiate(p: &Params<'_>, input: &Path, req: &OutputRequest) -> 
     if jobs.len() > 1 && req.output.is_some() {
         return Err(p.bad("`output` names one file, and this run builds several instances: give `outputDir`"));
     }
-    let left_out = if strict { Vec::new() } else { set_aside_incompatible(p, &mut font, &designspace, kind)? };
+    let left_out = if strict { Vec::new() } else { set_aside_incompatible(p, &mut font, &designspace, &jobs, kind)? };
     warnings.extend(left_out.iter().map(|g| match &g.draws {
-        None => format!("glyph `{}` cannot be interpolated: its layers are not compatible, so the instances leave it out", g.name),
-        Some(base) => format!("glyph `{}` draws `{base}`, whose layers are not compatible, so the instances leave it out", g.name),
+        None => format!("glyph `{}` cannot be interpolated: its layers do not match, so the instances leave it out", g.name),
+        Some(base) => format!("glyph `{}` draws `{base}`, whose layers do not match, so the instances leave it out", g.name),
     }));
     let skipped: Vec<String> = left_out.into_iter().map(|g| g.name).collect();
     let results = match kind {
@@ -274,8 +275,13 @@ pub(super) fn jobs(p: &Params<'_>, font: &mut Font, ds: &Designspace, clamp: boo
         let mut out = Vec::with_capacity(indices.len());
         for v in indices {
             let i = v.as_u64().and_then(|i| usize::try_from(i).ok()).ok_or_else(|| p.bad("`indices` holds zero-based whole numbers"))?;
-            let inst =
-                font.instances.get(i).ok_or_else(|| p.bad(format!("the source has {} instances; there is no index {i}", font.instances.len())))?;
+            let inst = font.instances.get(i).ok_or_else(|| {
+                p.bad(format!(
+                    "the source has {} {instances}; there is no index {i}",
+                    font.instances.len(),
+                    instances = glyphcraft_model::noun(font.instances.len(), "instance", "instances")
+                ))
+            })?;
             if !is_static(inst) {
                 return Err(p.bad(format!("instance {i} (`{}`) is a variable font setting, not a static instance", inst.name)));
             }
@@ -348,7 +354,8 @@ fn location_job(p: &Params<'_>, font: &mut Font, ds: &Designspace, clamp: bool) 
     let user = UserLocation(user);
     let internal = ds.to_internal(&user).map_err(|e| p.bad(e.to_string()))?;
     let default_master = font.default_master()?;
-    let mut location: Vec<f64> = (0..font.axes.len()).map(|i| default_master.location.get(i).copied().unwrap_or(0.0)).collect();
+    let place = default_master.location.in_order(&font.axes);
+    let mut location: Vec<f64> = (0..font.axes.len()).map(|i| place.get(i).copied().unwrap_or(0.0)).collect();
     for (a, v) in ds.axes().iter().zip(&internal.0) {
         if let Some(slot) = location.get_mut(a.font_axis) {
             *slot = *v;
@@ -362,7 +369,7 @@ fn location_job(p: &Params<'_>, font: &mut Font, ds: &Designspace, clamp: bool) 
         .find(|n| !taken(n))
         .unwrap_or(base);
     let instances = std::sync::Arc::make_mut(&mut font.instances);
-    instances.push(Instance { name, location, ..Instance::default() });
+    instances.push(Instance { name, location: font.axes.at(location), ..Instance::default() });
     let index = instances.len().saturating_sub(1);
     Ok(Job { index, from_location: true, location: user_json(ds, &user) })
 }
@@ -384,11 +391,11 @@ struct LeftOut {
     draws: Option<String>,
 }
 
-/// Marks every exporting glyph whose master layers are not compatible as not exporting, and with it
-/// the glyphs drawn from it at any depth, so the interpolation keeps going without them and no
-/// instance names a glyph it lacks; answers them. For a compiled instance only the exporting ones
-/// are listed, as the others are not in it anyway.
-fn set_aside_incompatible(p: &Params<'_>, font: &mut Font, ds: &Designspace, kind: Kind) -> Result<Vec<LeftOut>> {
+/// Marks every exporting glyph that cannot be interpolated for one of `jobs` as not exporting, and
+/// with it the glyphs drawn from it at any depth, so the interpolation keeps going without them and
+/// no instance names a glyph it lacks; answers them. For a compiled instance only the exporting ones
+/// are listed, as the others are not in it anyway. The instances of a run leave out the same glyphs.
+fn set_aside_incompatible(p: &Params<'_>, font: &mut Font, ds: &Designspace, jobs: &[Job], kind: Kind) -> Result<Vec<LeftOut>> {
     let scope = MasterPairs { masters: ds.masters().iter().map(|m| m.id.clone()).collect(), indicators: true };
     let mut names = Vec::new();
     for g in font.glyphs.as_arcs().iter().filter(|g| g.export) {
@@ -397,6 +404,7 @@ fn set_aside_incompatible(p: &Params<'_>, font: &mut Font, ds: &Designspace, kin
             names.push(g.name.clone());
         }
     }
+    keep_failing(font, jobs, &mut names);
     let out = if names.is_empty() { Vec::new() } else { with_users(font, names, kind) };
     for left in &out {
         if let Some(mut g) = font.glyphs.get_mut(&left.name) {
@@ -404,6 +412,23 @@ fn set_aside_incompatible(p: &Params<'_>, font: &mut Font, ds: &Designspace, kin
         }
     }
     Ok(out)
+}
+
+/// Keeps of `names`, glyphs whose layers differ somewhere in the font, those that one of `jobs`
+/// cannot interpolate. A master without weight at an instance has no say in it, so the instance's own
+/// interpolation decides, as in an export ([`instance_font_with_stand_ins`]). When an instance cannot
+/// be made at all, `names` stays as it is, and building that instance says why.
+fn keep_failing(font: &Font, jobs: &[Job], names: &mut Vec<String>) {
+    let mut failing: HashSet<String> = HashSet::new();
+    for job in jobs {
+        if names.iter().all(|n| failing.contains(n)) {
+            return;
+        }
+        let made = options_for(font, job.index).and_then(|options| instance_font_with_stand_ins(font, job.index, &options));
+        let Ok((_, _, stand_ins)) = made else { return };
+        failing.extend(stand_ins.into_iter().map(|s| s.source));
+    }
+    names.retain(|n| failing.contains(n));
 }
 
 /// The glyphs `names`, then the glyphs that use one of them, directly or through another.
@@ -510,7 +535,7 @@ fn build_ufos(
             )));
         }
         file_io::check_write(&out)?;
-        plans.push((job, inst, names, out, same_file_key(&at)));
+        plans.push((job, inst, names, out, file_io::same_file_key(&at)));
     }
     let mut results = Vec::with_capacity(jobs.len());
     for (k, (job, inst, names, out, key)) in plans.iter().enumerate() {
@@ -558,12 +583,6 @@ fn build_ufos(
         results.push(entry);
     }
     Ok(results)
-}
-
-/// The key under which two output paths that can name the same file meet: some file systems
-/// ignore case (as font.compile compares its outputs).
-fn same_file_key(path: &Path) -> String {
-    path.to_string_lossy().to_lowercase()
 }
 
 /// Where a UFO instance goes: `output`; else a location's `<stem>.instance.ufo` beside the
@@ -666,7 +685,7 @@ fn finish(
     remove_glyphs(&mut made, &names_in_instance(font, inst, skipped));
     let mut made = run_steps(made, steps, label, warnings)?;
     made.source.ufo_version = Some(steps.ufo_version);
-    let lone = font.masters.len() == 1 && font.master_at(&inst.location).is_some();
+    let lone = font.masters.len() == 1 && font.master_at(&inst.location.in_order(&font.axes)).is_some();
     let info = std::sync::Arc::make_mut(&mut made.info);
     let has = |params: &glyphcraft_model::Params, keys: &[&str]| keys.iter().any(|k| params.get(k).is_some());
     let font_weight = has(&info.params, &["weightClass", "openTypeOS2WeightClass"]);
@@ -710,7 +729,7 @@ fn finish(
     // instance's own class when the masters state none.
     let class = |tag: &str, param: &str, known: bool| {
         inst.params.get(param).cloned().or_else(|| {
-            let value = glyphcraft_model::location_class(font, &inst.location, tag).or_else(|| {
+            let value = glyphcraft_model::location_class(font, &inst.location.in_order(&font.axes), tag).or_else(|| {
                 let own = if tag == "wght" { inst.weight_class.is_some() } else { inst.width_class.is_some() };
                 (own && !known).then(|| glyphcraft_model::user_class(tag, glyphcraft_model::axes::instance_class_value(inst, tag))).flatten()
             });
@@ -736,12 +755,13 @@ fn names_in_instance(font: &Font, inst: &Instance, skipped: &[String]) -> HashSe
     let renamed = match rules {
         Some(rules) if !skipped.is_empty() => {
             // As the interpolation swapped them, among the glyphs of the default source.
-            let origin =
-                Designspace::for_static(font, &inst.location).ok().and_then(|(ds, declared)| declared.or_else(|| Some(ds.origin()?.id.clone())));
+            let origin = Designspace::for_static(font, &inst.location.in_order(&font.axes))
+                .ok()
+                .and_then(|(ds, declared)| declared.or_else(|| Some(ds.origin()?.id.clone())));
             let mut glyphs: Vec<std::sync::Arc<glyphcraft_model::Glyph>> =
                 font.glyphs.iter().filter(|g| origin.as_deref().is_none_or(|id| g.layer(id).is_some())).cloned().collect();
             let names: HashSet<String> = glyphs.iter().map(|g| g.name.clone()).collect();
-            let swaps = doc_rules::swaps_at(&rules, &inst.location, |n| names.contains(n));
+            let swaps = doc_rules::swaps_at(&rules, &inst.location.in_order(&font.axes), |n| names.contains(n));
             doc_rules::apply_swaps(&mut glyphs, &swaps).renamed
         }
         _ => HashMap::new(),
@@ -1092,10 +1112,6 @@ fn compile_fonts(
     warnings: &mut Vec<String>,
 ) -> Result<Vec<Value>> {
     let mut font = font;
-    let labels: Vec<String> = jobs
-        .iter()
-        .map(|j| font.instances.get(j.index).map(|i| if i.name.is_empty() { format!("#{}", j.index) } else { i.name.clone() }).unwrap_or_default())
-        .collect();
     // font.compile chooses instances by name, and two instances can share one, so the jobs are
     // chosen by index instead: they alone export, and font.compile builds every exporting one.
     let instances = std::sync::Arc::make_mut(&mut font.instances);
@@ -1176,19 +1192,12 @@ fn compile_fonts(
         let reason = skip.get("reason").and_then(Value::as_str).unwrap_or("skipped");
         warnings.push(format!("instance `{name}` was not built: {reason}"));
     }
-    // font.compile reports its fonts in the font's order, so the n-th font labelled `label`
-    // belongs to the n-th job, by index, with that label.
-    let mut by_index: Vec<(&Job, &String)> = jobs.iter().zip(&labels).collect();
-    by_index.sort_by_key(|(j, _)| j.index);
-    let mut taken = vec![false; by_index.len()];
     // Each entry: the job's place, the result entry, the file's key, and where font.compile wrote it.
     let mut built: Vec<(usize, Value, String, PathBuf)> = Vec::new();
     for f in r.get("fonts").and_then(Value::as_array).into_iter().flatten() {
         let label = f.get("instance").and_then(Value::as_str).unwrap_or_default();
-        let found = by_index.iter().zip(taken.iter_mut()).find(|((_, l), taken)| !**taken && l.as_str() == label);
-        let Some(((job, _), taken)) = found else { continue };
-        *taken = true;
-        let order = jobs.iter().position(|j| j.index == job.index).unwrap_or(usize::MAX);
+        let index = f.get("instanceIndex").and_then(Value::as_u64).and_then(|i| usize::try_from(i).ok());
+        let Some((order, job)) = jobs.iter().enumerate().find(|(_, j)| Some(j.index) == index) else { continue };
         let entry_warnings = f.get("warnings").cloned().unwrap_or_else(|| json!([]));
         for file in f.get("files").and_then(Value::as_array).into_iter().flatten() {
             let written = PathBuf::from(file.get("path").and_then(Value::as_str).unwrap_or_default());
@@ -1197,7 +1206,7 @@ fn compile_fonts(
             let path = out.display().to_string();
             // font.compile writes the fonts in order and keeps the later of two with one file,
             // as fontmake does; the earlier one's entry goes.
-            let key = same_file_key(&out);
+            let key = file_io::same_file_key(&out);
             if let Some(k) = built.iter().position(|(_, _, other, _)| *other == key) {
                 let (_, earlier, ..) = built.remove(k);
                 let name = earlier.get("name").and_then(Value::as_str).unwrap_or("?");
@@ -1318,6 +1327,7 @@ impl Drop for Scratch {
 #[cfg(not(target_arch = "wasm32"))]
 mod tests {
     use super::*;
+    use glyphcraft_model::PerAxis;
 
     /// glyphsLib's `test_rename_glyphs_components` and `test_rename_glyphs_missing_glyph_warns_and_skips`.
     #[test]
@@ -1596,7 +1606,7 @@ mod tests {
         let document = r#"<designspace format="5.0"><rules><rule name="r"><conditionset><condition name="Weight" minimum="600" maximum="700"/></conditionset><sub name="A" with="B"/></rule></rules></designspace>"#;
         std::sync::Arc::make_mut(&mut font.extra).push(Family::Designspace, "document", PValue::String(document.into()));
         for (at, want) in [(500.0, "A"), (650.0, "B")] {
-            let inst = Instance { location: vec![at], ..Default::default() };
+            let inst = Instance { location: PerAxis::as_read(vec![at]), ..Default::default() };
             assert_eq!(names_in_instance(&font, &inst, &["A".to_string()]), HashSet::from([want.to_string()]), "at {at}");
         }
     }
@@ -1632,6 +1642,47 @@ mod tests {
         let out = dir.join("instances").join("Test-Regular.ufo");
         let lc = std::fs::read_to_string(out.join("layercontents.plist")).unwrap();
         assert!(lc.contains("<string>glyphs</string>") && !lc.contains("{600}"), "a layer the default source lists but does not have: {lc}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `B` has another shape in Bold alone. An instance between Light and Medium has nothing of Bold, so it has `B`; a run
+    /// that also makes an instance between Medium and Bold leaves it out of both.
+    #[test]
+    fn a_glyph_is_left_out_only_where_a_master_that_counts_differs() {
+        let (dir, ds) = source("unused-master");
+        ufo(&dir.join("Medium.ufo"), "Medium", (80, 480, 560), &rect(80, 480));
+        let instance = |style: &str, at: i32| {
+            format!(
+                r#"<instance familyname="Test" stylename="{style}" filename="instances/Test-{style}.ufo"><location><dimension name="Weight" xvalue="{at}"/></location></instance>"#
+            )
+        };
+        let read = std::fs::read_to_string(&ds).unwrap();
+        let with = |instances: &str| {
+            let (head, rest) = read.split_once("<instances>").unwrap();
+            let (_, tail) = rest.split_once("</instances>").unwrap();
+            let medium =
+                r#"<source filename="Medium.ufo" name="Medium"><location><dimension name="Weight" xvalue="500"/></location></source></sources>"#;
+            std::fs::write(&ds, format!("{}<instances>{instances}</instances>{tail}", head.replace("</sources>", medium))).unwrap();
+        };
+        let mut s = Session::new();
+        let has_b = |style: &str| dir.join(format!("instances/Test-{style}.ufo/glyphs/B_.glif")).exists();
+
+        with(&instance("Book", 400));
+        let out = s.execute("font.instantiate", &json!({ "input": ds, "autohint": false })).unwrap();
+        assert!(has_b("Book"), "{out}");
+        assert!(!out["warnings"].to_string().contains("`B`"), "{out}");
+        let glif = std::fs::read_to_string(dir.join("instances/Test-Book.ufo/glyphs/B_.glif")).unwrap();
+        assert!(glif.contains("x=\"90\"") && glif.contains("x=\"440\""), "halfway from Light to Medium: {glif}");
+        // An export of the same place agrees.
+        let ttf = dir.join("Book.ttf");
+        s.execute("font.instantiate", &json!({ "input": ds, "to": "ttf", "output": ttf })).unwrap();
+        let bytes = std::fs::read(&ttf).unwrap();
+        assert!(skrifa::MetadataProvider::charmap(&skrifa::FontRef::new(&bytes).unwrap()).map('B').is_some(), "the compiled instance has it too");
+
+        with(&format!("{}{}", instance("Text", 400), instance("Semibold", 600)));
+        let out = s.execute("font.instantiate", &json!({ "input": ds, "autohint": false })).unwrap();
+        assert!(!has_b("Text") && !has_b("Semibold"), "{out}");
+        assert!(out["warnings"].to_string().contains("`B`"), "{out}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
