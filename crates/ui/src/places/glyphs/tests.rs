@@ -427,7 +427,7 @@ fn enter_says_that_it_adds_a_letter_before_and_after() {
     let mut t = glyphs();
     t.frame_with(typed_sign('&'));
     t.frames(3);
-    assert!(reads(&t, "& is not in the font. Enter adds it."));
+    assert!(reads(&t, "Add &"));
     let before = steps(&t);
     key(&mut t, "Enter", json!({}));
     t.frames(3);
@@ -438,10 +438,66 @@ fn enter_says_that_it_adds_a_letter_before_and_after() {
     assert_eq!((has(&t, "ampersand"), steps(&t), said(&mut t)), (false, before, Value::Null));
 }
 
+/// The button that names what Enter adds does the same, also while the search field has the keyboard.
+#[test]
+fn a_click_on_add_adds_the_letter_as_enter_does() {
+    for in_search in [false, true] {
+        let mut t = glyphs();
+        if in_search {
+            let field = element(&mut t, "Find glyph");
+            click(&mut t, &field);
+            t.ok("ui.text", json!({"text": "&"}));
+        } else {
+            t.frame_with(typed_sign('&'));
+        }
+        t.frames(3);
+        let button = element(&mut t, "Add &");
+        click(&mut t, &button);
+        t.frames(3);
+        assert_eq!((has(&t, "ampersand"), first(&mut t)["place"].clone()), (true, json!("edit")), "in the search: {in_search}");
+    }
+}
+
+/// The letters behind the button take no press on it: held too long for a click it adds nothing and chooses nothing else.
+#[test]
+fn a_press_held_on_add_leaves_the_chosen_letters() {
+    let mut t = glyphs();
+    go(&mut t, json!({"place": "glyphs", "language": "latin/cs"}));
+    let cell = called(&mut t, "ccaron").remove(0);
+    click(&mut t, &cell);
+    for _ in 0..2 {
+        key(&mut t, "ArrowRight", json!({"shift": true}));
+    }
+    let button = element(&mut t, "Add 3 Glyphs");
+    let (at, before) = (rect_of(&mut t, &button).center(), steps(&t));
+    let press = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    t.frame_with(vec![Event::PointerMoved(at)]);
+    t.frame_with(vec![press(true)]);
+    t.frames.advance(1.0);
+    t.frames(3);
+    t.frame_with(vec![press(false)]);
+    t.frames(3);
+    assert_eq!(steps(&t), before);
+    let button = element(&mut t, "Add 3 Glyphs");
+    click(&mut t, &button);
+    assert_eq!((has(&t, "ccaron"), steps(&t)), (true, before + 1));
+}
+
+/// A mark stands on the ring in the name of the button, as it does in Edit.
+#[test]
+fn add_names_a_mark_on_its_ring() {
+    let mut t = glyphs();
+    let field = element(&mut t, "Find glyph");
+    click(&mut t, &field);
+    t.ok("ui.text", json!({"text": "\u{301}"}));
+    t.frames(3);
+    element(&mut t, "Add \u{25CC}\u{301}");
+}
+
 /// With the keyboard in the search the line says what the first Enter does there, whatever was chosen before.
 #[test]
 fn enter_in_the_search_does_what_the_line_says() {
-    let line = "& is not in the font. Enter adds it.";
+    let line = "Add &";
     // What is typed, one part after another; whether the line shows then; what one Enter leads to, and whether it adds.
     for (parts, says, place, glyph, adds) in [
         (&["&"][..], true, "edit", "ampersand", true),
@@ -644,7 +700,7 @@ fn a_language_found_by_its_own_name_is_added_and_what_it_lacks_is_missing() {
     t.ok("engine.execute", json!({"command": "file.new", "params": {}}));
     go(&mut t, json!({"place": "glyphs"}));
     press_row(&mut t, "Missing");
-    assert!(reads(&t, "Nothing is missing"));
+    assert!(reads(&t, "No missing glyphs"));
     enter(&mut t, "Find glyph", "Čeština");
     row_menu(&mut t, "Czech", "Add Language");
     press_row(&mut t, "Missing");

@@ -1007,13 +1007,14 @@ fn keeping_tangents<T>(
 }
 
 /// Where Cursivy puts the nodes of `sel` that it moves off the place the map `m` gives them,
-/// unrounded.
+/// unrounded. It reads the outline, and a super-smooth node goes as far from where it is drawn as its place in the outline goes.
 fn cursivy_places(p: &Params, parts: LayerParts, sel: &Selection, m: Affine, options: po::CursivyOptions) -> Result<Vec<(usize, usize, Point)>> {
     let moves = |s: usize, n: usize| sel.shapes.contains(&s) || sel.points.contains(&(s, n));
     let (mut contours, mut shapes) = (Vec::new(), Vec::new());
     for (i, shape) in parts.shapes.iter().enumerate() {
         let Shape::Path(path) = shape else { continue };
-        let nodes = path
+        let read = path.settled();
+        let nodes = read
             .nodes
             .iter()
             .enumerate()
@@ -1038,7 +1039,13 @@ fn cursivy_places(p: &Params, parts: LayerParts, sel: &Selection, m: Affine, opt
     }
     let shape = |c: usize| shapes.get(c).copied();
     let places = po::cursivy(&contours, |c, n| shape(c).is_some_and(|s| moves(s, n)), options).map_err(|e| p.bad(e.to_string()))?;
-    Ok(places.into_iter().filter_map(|(c, n, at)| Some((shape(c)?, n, at))).collect())
+    let off = |s: usize, n: usize| {
+        let path = parts.path(s).filter(|path| path.nodes.get(n).is_some_and(Node::is_super_smooth))?;
+        let (drawn, place) = (path.nodes.get(n)?.point(), path.effective_place(n).ok()?);
+        Some(m * drawn - m * place)
+    };
+    let at_node = |(c, n, at): (usize, usize, Point)| shape(c).map(|s| (s, n, at + off(s, n).unwrap_or(Vec2::ZERO)));
+    Ok(places.into_iter().filter_map(at_node).collect())
 }
 
 // ── Running a transformation ───────────────────────────────────────────────────────────────────

@@ -7,7 +7,7 @@ use craft::ui::runtime::env::WordSet as _;
 use craft_ext::ui::runtime::shown::passes;
 use egui::{CursorIcon, Id, Key, LayerId, Modifiers, Order, Rect, Shape, Stroke, StrokeKind, Ui, Vec2, vec2};
 
-use super::super::groups::{self, Families};
+use super::super::groups::{self, Families, Going};
 use super::{GroupWords, Page};
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
@@ -30,33 +30,39 @@ pub struct Dragged {
     held: Arc<str>,
     glyphs: Vec<Arc<str>>,
     /// The same with their accented forms.
-    along: Vec<Arc<str>>,
+    along: Going,
     /// Where they go when the button comes up here, and the pass that was found in.
     pub(super) onto: Option<(Pick, u64)>,
 }
 
 impl Page {
     /// `glyphs`, with their accented forms where those go along.
-    pub(super) fn along(&mut self, view: &View, glyphs: &[Arc<str>]) -> Vec<Arc<str>> {
+    pub(super) fn along(&mut self, view: &View, glyphs: &[Arc<str>]) -> Going {
         if !self.accents {
-            return glyphs.to_vec();
+            return Going::alone(glyphs);
         }
         let font = &view.doc.font;
         let kept = self.families.take().filter(|(of, _)| Arc::ptr_eq(of, font));
         let (_, families) = self.families.insert(kept.unwrap_or_else(|| (Arc::clone(font), Families::read(&view.doc))));
-        groups::along(view, families, group_side(self.side), glyphs)
+        Going::with_forms(view, families, group_side(self.side), glyphs)
     }
 
-    /// Puts exactly `glyphs` where `to` says, as the undo step `label`.
-    pub(super) fn put(&mut self, glyphs: &[Arc<str>], to: &Pick, label: &str, cx: &mut PlaceCx<'_>) {
-        let Some(change) = groups::moved(&cx.view, group_side(self.side), glyphs, to, label) else { return };
+    /// Puts the glyphs of `going` where `to` says, as the undo step `label`. The window names the forms that stay in another
+    /// group than that.
+    pub(super) fn put(&mut self, going: &Going, to: &Pick, label: &str, cx: &mut PlaceCx<'_>) {
+        let side = group_side(self.side);
+        let Some(change) = groups::moved(&cx.view, side, &going.glyphs, to, label) else { return };
         if *to == Pick::New
-            && let Some(first) = glyphs.first()
+            && let Some(first) = going.glyphs.first()
         {
             self.want_after(first, cx);
         }
         self.glyphs.clear();
-        change.make(cx);
+        let font = &cx.view.doc.font;
+        let is_there =
+            |name: &str| matches!(to, Pick::Into(into) if font.glyph(name).and_then(|glyph| side.of(&glyph.kern_groups)) == Some(into.as_str()));
+        let stay: Vec<Arc<str>> = going.stay.iter().filter(|name| !is_there(name)).cloned().collect();
+        change.make_without(stay, cx);
     }
 
     /// [`Page::put`] for `glyphs` and the accented forms that go along.
@@ -68,8 +74,8 @@ impl Page {
             Pick::Into(name) if self.shown() == Some(name.as_str()) => &words.add_glyph,
             Pick::Into(_) => &words.moved,
         };
-        let glyphs = self.along(&cx.view, glyphs);
-        self.put(&glyphs, to, label.as_str(), cx);
+        let going = self.along(&cx.view, glyphs);
+        self.put(&going, to, label.as_str(), cx);
     }
 
     pub(super) fn put_selected(&mut self, to: &Pick, cx: &mut PlaceCx<'_>) {
@@ -134,11 +140,12 @@ impl Page {
             if let Some(pick) = onto {
                 let words = GroupWords::english();
                 let label = if pick == Pick::New { &words.new_group } else { &words.moved };
-                self.put(if alone { &dragged.glyphs } else { &dragged.along }, &pick, label.as_str(), cx);
+                let going = if alone { Going::alone(&dragged.glyphs) } else { dragged.along };
+                self.put(&going, &pick, label.as_str(), cx);
             }
             return;
         }
-        dragged.draw(ui, cx, if alone { dragged.glyphs.len() } else { dragged.along.len() });
+        dragged.draw(ui, cx, if alone { dragged.glyphs.len() } else { dragged.along.glyphs.len() });
         ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
         ui.ctx().request_repaint();
     }

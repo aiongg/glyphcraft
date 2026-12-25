@@ -466,9 +466,9 @@ fn segment_states(font: &Font, layer: &Layer, others: &[&Layer], notes: &mut usi
     out
 }
 
-/// `path` with its nodes listed from its start node on, as the nodes of two layers correspond.
+/// `path` as the outline has it, with its nodes listed from its start node on, as the nodes of two layers correspond.
 fn from_start(path: &Path) -> Path {
-    let mut out = path.clone();
+    let mut out = path.resolved().into_owned();
     out.nodes.rotate_left(path.start());
     out
 }

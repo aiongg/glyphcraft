@@ -187,7 +187,7 @@ fn text_preview_draws_colour_glyphs_from_the_compiled_font() {
     set_now(&mut app.models.text_preview, 1.0);
     app.drain();
     let p = page(&app);
-    let Some(Some(a)) = p.colors.rasters.get("A") else { panic!("A draws in colour: {:?}", app.models.text_preview.view.message) };
+    let Some(Some(a)) = p.colors.rasters.get("A") else { panic!("A draws in color: {:?}", app.models.text_preview.view.message) };
     assert!((p.colors.pixel_scale - p.scale).abs() < 1e-9, "drawn at one pixel per point until the view reports its own");
     let red = a.image.pixels.as_chunks::<4>().0.iter().filter(|px| **px == [255, 0, 0, 255]).count();
     assert!(red > 0, "palette row 0 fills the square");

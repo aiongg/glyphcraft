@@ -9,7 +9,7 @@ use serde_json::json;
 
 use super::corners::Corners;
 use super::hand::Hand;
-use super::nodes::{self, NodeWords};
+use super::nodes::{self, Bends, NodeWords};
 use super::p05_smooth::curvature;
 use super::p08_path::{PathWords, align, pathfinder, place};
 use super::{Of, arrange};
@@ -38,6 +38,7 @@ struct Held {
     on: Vec<At>,
     /// `None` while they differ.
     smooth: Option<bool>,
+    bends: Bends,
     /// The lines and the handles of the curves that are meant.
     lines: Vec<At>,
     handles: Vec<At>,
@@ -55,6 +56,7 @@ impl Held {
                 if let Some(node) = path.nodes.get(*nth).filter(|node| node.on_curve()) {
                     held.on.push((*shape, *nth));
                     kinds.insert(node.smooth);
+                    held.bends.add(path, (*shape, *nth));
                 }
             }
             for seg in path.segments() {
@@ -128,11 +130,12 @@ impl Form {
     }
 }
 
-/// Corner or smooth, line or curve. The start node is one node's.
+/// Corner or smooth, line or curve, and super-smooth. The start node is one node's.
 fn kinds(ui: &mut Ui, hand: &Hand, cx: &mut PlaceCx<'_>, held: &Held, off: bool) {
     let words = Env::of(ui).words::<NodeWords>();
     let (none, bare) = (off || held.on.is_empty(), off || (held.lines.is_empty() && held.handles.is_empty()));
-    let (smooth, curve) = Section::bare(ui, "node.kind", |ui| {
+    let tongue = &cx.app.tongue;
+    let (smooth, curve, bent) = Section::bare(ui, "node.kind", |ui| {
         let ([left, right], slot) = pair(ui);
         let smooth = segments(
             ui,
@@ -150,8 +153,11 @@ fn kinds(ui: &mut Ui, hand: &Hand, cx: &mut PlaceCx<'_>, held: &Held, off: bool)
             &[Segment::icon(false, Icon::Straight, words.line.as_str()).off(bare), Segment::icon(true, Icon::Curved, words.curve.as_str()).off(bare)],
         );
         let _ = IconButton::new(Icon::NodeStart, words.start.as_str()).off(true).show(ui, slot);
-        (smooth, curve)
+        (smooth, curve, if held.on.is_empty() { None } else { held.bends.show(ui, tongue, off) })
     });
+    if let Some(on) = bent {
+        cx.run("path.toggleSuperSmooth", hand.own(&held.bends.change(on)));
+    }
     if let Some(smooth) = smooth {
         let to = if smooth { "smooth" } else { "corner" };
         cx.run("path.toggleNodeType", hand.own(&json!({ "points": held.on, "to": to })));
@@ -167,6 +173,7 @@ fn kinds(ui: &mut Ui, hand: &Hand, cx: &mut PlaceCx<'_>, held: &Held, off: bool)
 }
 
 #[cfg(test)]
+#[allow(clippy::indexing_slicing)]
 mod tests {
     use glyphcraft_model::{Node, NodeKind};
 
@@ -193,5 +200,31 @@ mod tests {
         let line = held(&[0, 1]);
         assert_eq!((line.smooth, line.curved(), line.lines), (None, Some(false), vec![(0, 1)]));
         assert_eq!(held(&[1]).curved(), None, "a line before it and a curve after it");
+    }
+
+    #[test]
+    fn the_switch_counts_the_nodes_between_two_curves() {
+        // Three curves, and a line back: the nodes 3 and 6 are between two curves.
+        let path = |marked: &[usize]| {
+            let mut nodes: Vec<Node> =
+                (0..10u8).map(|n| Node::new(f64::from(n), f64::from(n * n), if n % 3 == 0 { NodeKind::Curve } else { NodeKind::OffCurve })).collect();
+            nodes[0].kind = NodeKind::Line;
+            marked.iter().for_each(|&n| nodes[n].set_super_smooth(true));
+            Path::new(true, nodes)
+        };
+        let table: [(&[usize], &[usize], Option<bool>); 7] = [
+            (&[], &[0], Some(false)),
+            (&[], &[3, 6], Some(false)),
+            (&[3], &[3, 6], None),
+            (&[3], &[0, 3], Some(true)),
+            (&[3], &[0, 6], Some(false)),
+            (&[3, 6], &[0, 3, 6], Some(true)),
+            (&[0], &[0], Some(true)),
+        ];
+        for (marked, held, on) in table {
+            let path = path(marked);
+            let bends = Held::of(&BTreeMap::from([(0, held.iter().copied().collect())]), |_| Some(&path)).bends;
+            assert_eq!(bends.on(), on, "marked {marked:?}, selected {held:?}");
+        }
     }
 }

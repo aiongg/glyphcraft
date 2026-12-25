@@ -59,6 +59,12 @@ pub struct LayerInput {
 }
 
 impl LayerInput {
+    /// The input for a module that reads the outline of `layer` and doesn't edit it, a reporter or a check: as
+    /// [`LayerInput::from_layer`], each super-smooth node an ordinary one where the outline passes it.
+    pub fn of_outline(font: &Font, glyph: &Glyph, layer: &Layer) -> Result<LayerInput> {
+        Self::from_layer(font, glyph, &layer.resolved())
+    }
+
     /// The input for `layer` of `glyph` in `font`, its place given in the order of the font's axes, without selection or view data. A layer whose
     /// master is missing gets no metrics.
     pub fn from_layer(font: &Font, glyph: &Glyph, layer: &Layer) -> Result<LayerInput> {

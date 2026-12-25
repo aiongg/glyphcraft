@@ -228,6 +228,7 @@ fn edge_nodes(parts: &LayerParts, edge: &Line) -> Vec<(usize, usize)> {
     let len = d.hypot();
     for (si, shape) in parts.shapes.iter().enumerate() {
         let Shape::Path(path) = shape else { continue };
+        let path = path.settled();
         if len < ON_EDGE {
             for (ni, node) in path.nodes.iter().enumerate() {
                 if node.on_curve() && node.point().distance(edge.p0) <= ON_EDGE {
@@ -443,6 +444,7 @@ pub fn measure_parts(font: &Font, master: &Master, parts: &LayerParts, options: 
     if want_corners {
         'shapes: for (si, shape) in parts.shapes.iter().enumerate() {
             let Shape::Path(path) = shape else { continue };
+            let path = path.settled();
             for (ni, node) in path.nodes.iter().enumerate() {
                 if corners.len() >= MAX_CORNERS {
                     break 'shapes;
@@ -647,10 +649,10 @@ pub fn quick_measure_parts(font: &Font, master: &str, parts: &LayerParts, at: Po
 
 // ── autometer.setStemWidth ──────────────────────────────────────────────────────────────────────
 
-/// Where the node `(shape, node)` of the side's paths lies.
+/// Where the outline has the node `(shape, node)` of the side's paths.
 fn node_at(parts: &LayerParts, (shape, node): (usize, usize)) -> Option<Point> {
     match parts.shapes.get(shape)? {
-        Shape::Path(path) => path.nodes.get(node).map(Node::point),
+        Shape::Path(path) => path.settled().nodes.get(node).map(Node::point),
         _ => None,
     }
 }
@@ -727,7 +729,7 @@ fn set_stem_width(s: &mut Session, v: &Value) -> Result<Value> {
             // In a letter made of overlapping shapes, what ends inside the stem stays inside.
             let outside: Vec<Point> = joined.elements().iter().filter_map(PathEl::end_point).collect();
             for (si, path) in (0..r.parts.shapes.len()).filter_map(|i| Some((i, r.parts.path(i)?))) {
-                for (ni, at) in path.nodes.iter().enumerate().filter(|(_, node)| node.on_curve()).map(|(ni, node)| (ni, node.point())) {
+                for (ni, at) in path.settled().nodes.iter().enumerate().filter(|(_, node)| node.on_curve()).map(|(ni, node)| (ni, node.point())) {
                     if moves.contains_key(&(si, ni)) || outside.iter().any(|q| q.distance(at) <= ON_EDGE) {
                         continue;
                     }

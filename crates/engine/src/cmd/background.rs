@@ -10,6 +10,7 @@ use std::collections::HashSet;
 
 use glyphcraft_geom::round_to_grid;
 use glyphcraft_hinting::Renumbered;
+use glyphcraft_model::super_smooth::resolved_shapes;
 use glyphcraft_model::{Anchor, Background, Font, Layer, LayerSide, Shape, Transform};
 use serde_json::{Value, json};
 
@@ -428,10 +429,12 @@ fn interpolate_with_background(s: &mut Session, p: &Value) -> Result<Value> {
     let out = s.edit("Interpolate with Background", |font| {
         each_layer(font, &scope, "path.interpolateWithBackground", |_, layer| {
             let bg = layer.parts(LayerSide::Background);
-            let shapes = match blend_shapes(&layer.shapes, bg.shapes, t, step) {
+            let shapes = match blend_shapes(&resolved_shapes(&layer.shapes), &resolved_shapes(bg.shapes), t, step) {
                 Ok(shapes) => shapes,
                 Err(reason) => return Ok(Some(reason)),
             };
+            let of = |shapes: &[Shape]| Layer { shapes: shapes.to_vec(), ..Layer::new(layer.master.as_str(), 0.0) };
+            let drawn = [of(&layer.shapes), of(bg.shapes)];
             let anchors: Vec<Anchor> = layer
                 .anchors
                 .iter()
@@ -442,6 +445,7 @@ fn interpolate_with_background(s: &mut Session, p: &Value) -> Result<Value> {
                 .collect();
             layer.shapes = shapes;
             layer.anchors = anchors;
+            glyphcraft_interp::marks::put_back(layer, &drawn.iter().collect::<Vec<_>>());
             Ok(None)
         })
     })?;

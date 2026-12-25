@@ -74,7 +74,7 @@ fn the_window_says_that_the_pairs_of_a_group_went_and_brings_them_back() {
         moves(&mut t);
         assert_eq!((group_of_h(&t).as_deref(), steps(&t)), (Some("n"), before + 1), "{way}");
         assert!(!kerning(&t).to_string().contains("@MMK_L_H"), "{way}: no pair names a group without glyphs");
-        assert_eq!(said(&mut t), json!("Group H is gone, with its 1 pair. Undo brings them back."), "{way}");
+        assert_eq!(said(&mut t), json!("Group H deleted, with its 1 pair. Press Undo to restore."), "{way}");
         t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
         t.frames(3);
         assert_eq!((group_of_h(&t).as_deref(), kerning(&t), steps(&t)), (Some("H"), was, before), "{way}");

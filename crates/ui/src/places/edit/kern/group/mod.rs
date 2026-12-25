@@ -39,11 +39,11 @@ use serde_json::{Value, json};
 
 use self::moving::Dragged;
 use super::super::Canvas;
-use super::groups::{Families, base_of};
+use super::groups::{Families, Going, base_of};
 use super::values::Pair;
 use super::{Kern, KernToolWords};
 use crate::app::tongue::Tongue;
-use crate::places::properties::p28_groups::{Both, Group, Groups, Pick, group_side};
+use crate::places::properties::p28_groups::{Both, Group, Groups, Pick, group_side, lead_of};
 use crate::places::shared::line::Side;
 use crate::places::shared::order::Kind;
 use crate::places::shared::store::View;
@@ -188,7 +188,7 @@ pub struct Page {
     free: Option<Free>,
     /// The selected ones of the glyphs that show; the first is where Shift counts from.
     glyphs: Vec<Arc<str>>,
-    /// Accented forms go with their letter, and which those are.
+    /// Accented forms go with their letter unless they are in another group than it, and which those are.
     accents: bool,
     families: Option<(Arc<Font>, Families)>,
     dragged: Option<Dragged>,
@@ -407,7 +407,7 @@ fn partner(view: &View, side: Side, group: &str) -> Option<Arc<str>> {
     let (_, other) = most?;
     if other.is_group() {
         let across = group_side(side.other());
-        return view.doc.kerning.as_ref()?.members(across, other.name()).next().map(Arc::from);
+        return lead_of(&view.doc, across, other.name());
     }
     font.glyph(other.name()).map(|glyph| Arc::from(glyph.name.as_str()))
 }
@@ -482,7 +482,7 @@ impl Kern {
             Act::OtherSide => {
                 let Some(members) = self.group.group(&all).map(|group| group.members.clone()) else { return };
                 self.group.side = self.group.side.other();
-                self.group.put(&members, &Pick::New, GroupWords::english().other_side.as_str(), cx);
+                self.group.put(&Going::alone(&members), &Pick::New, GroupWords::english().other_side.as_str(), cx);
             }
             Act::Join => join::ask(self, cx),
             Act::Delete => delete::ask(self, cx),

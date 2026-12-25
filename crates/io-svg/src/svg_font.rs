@@ -275,10 +275,16 @@ pub fn read_svg_font(data: &[u8]) -> Result<SvgFont, SvgError> {
         }
     }
     if bad_paths > 0 {
-        warnings.push(format!("{bad_paths} glyph outlines could not be read and were left empty"));
+        warnings.push(format!(
+            "{bad_paths} glyph {outlines} left empty",
+            outlines = glyphcraft_model::noun(bad_paths, "outline could not be read and was", "outlines could not be read and were")
+        ));
     }
     if extra_missing > 0 {
-        warnings.push(format!("{extra_missing} further missing-glyph elements were not read: the first one is the font's .notdef"));
+        warnings.push(format!(
+            "{extra_missing} further missing-glyph {elements} not read: the first one is the font's .notdef",
+            elements = glyphcraft_model::noun(extra_missing, "element was", "elements were")
+        ));
     }
 
     // Glyphs by the code point of a one-character `unicode`, for `U+` ranges in `u1` and `u2`.

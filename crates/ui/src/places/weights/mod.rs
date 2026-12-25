@@ -175,7 +175,7 @@ craft::ui::words! {
         by_units_tip: "glyphcraftWeights.byUnitsTip" = "From instance to instance the stem grows by as many units";
         by_ratio: "glyphcraftWeights.byRatio" = "Same ratio";
         by_ratio_tip: "glyphcraftWeights.byRatioTip" = "From instance to instance the stem grows by the same ratio";
-        steps_even: "glyphcraftWeights.stepsEven" = "The steps are even already";
+        steps_even: "glyphcraftWeights.stepsEven" = "Steps already even";
         steps_none: "glyphcraftWeights.stepsNone" =
             "The instances stay: there is no position for even steps, or something on the axis is in the way";
         /// Said when the other styles go to even steps.
@@ -186,7 +186,7 @@ craft::ui::words! {
         start_stays: "glyphcraftWeights.startStays" = "The font starts from this master, so it stays";
         /// Said when drawings went with a style or an axis, or a style is calculated from now on.
         gone: count "glyphcraftWeights.gone" =
-            "{n} drawing of {weight} is gone. Undo brings it back." | "{n} drawings of {weight} are gone. Undo brings them back.";
+            "{n} drawing of {weight} deleted. Press Undo to restore." | "{n} drawings of {weight} deleted. Press Undo to restore.";
         /// Instead of the names of more weights than fit there.
         gone_weights: count "glyphcraftWeights.goneWeights" = "{n} master" | "{n} masters";
         /// Said when an axis ends elsewhere, because a master went or somebody typed another end.

@@ -500,7 +500,7 @@ fn a_counting_range_has_its_last_member() {
     }
     // A member the font lacks is left out of a range with spaces as of one without.
     let c = compile_text("feature test { sub [x.7 - x.9] by a; } test;", &order).unwrap();
-    assert!(c.warnings.iter().any(|d| d.message.contains("leaves out 1 glyph")), "{:#?}", c.warnings);
+    assert!(c.warnings.iter().any(|d| d.message.contains("leaves out glyphs the font does not have (1)")), "{:#?}", c.warnings);
     assert_eq!(substitutions(&c)[0].len(), 2);
     // Ends that name one glyph are no range.
     assert!(compile_text("@A = [h1 - h1];", &order).is_err());

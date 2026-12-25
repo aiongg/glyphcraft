@@ -413,9 +413,10 @@ fn place(cx: &PlaceCx<'_>, name: &str, list: Vec<Column>, held: Option<usize>, p
     cells.collect()
 }
 
-/// The points of a drawing with their handles.
+/// The points of the outline of a drawing with their handles.
 fn points(painter: &egui::Painter, look: &Look, font: &Font, glyph: &str, layer: &str, stage: &Stage) {
     let Some(layer) = font.glyph(glyph).and_then(|g| g.layers.iter().find(|l| l.id == layer)) else { return };
+    let layer = layer.resolved();
     let paths = || layer.shapes.iter().filter_map(|s| if let Shape::Path(p) = s { Some(p) } else { None });
     if paths().map(|p| p.nodes.len()).sum::<usize>() > MAX_POINTS {
         return;

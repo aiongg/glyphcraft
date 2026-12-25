@@ -35,7 +35,7 @@ mod tests;
 
 pub use choose::{
     Choice, List, Segment, Tag, Text, check, check_at, check_box, check_in_row, chips, labels, reference, segments, swatch, switch, switch_noted,
-    tags,
+    switch_off_for, tags,
 };
 pub use form::{Position, linked, long, long_row, one, pair, position, row, sides, three};
 pub use frame::{HeadIcon, Kind, Section, banner, body, body_and_foot, flow, foot, tabs, tabs_over, what};

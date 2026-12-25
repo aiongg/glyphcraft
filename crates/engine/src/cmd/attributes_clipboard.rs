@@ -42,7 +42,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Copy Attributes",
             ["Edit", "Copy and Paste"],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", points?: [[shape, node]], shapes?: [index], tags?: bool} the attributes of the first path in `shapes`, or of the first path whose on-curve nodes are all in `points`: stroke, fill, colors, gradient, shadows and mask. Else, with one on-curve node in `points`, the node's type and name; else the attributes of the first point's path. With `tags: true` (and no `points`, `shapes`, `layer` or `side`) the glyph's tags instead → {text: string (for edit.pasteAttributes), kind: \"path\" | \"node\" | \"tags\", tags?: [string]}",
+            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", points?: [[shape, node]], shapes?: [index], tags?: bool} the attributes of the first path in `shapes`, or of the first path whose on-curve nodes are all in `points`: stroke, fill, colors, gradient, shadows and mask. Else, with one on-curve node in `points`, the node's type, whether it is super-smooth, and its name; else the attributes of the first point's path. With `tags: true` (and no `points`, `shapes`, `layer` or `side`) the glyph's tags instead → {text: string (for edit.pasteAttributes), kind: \"path\" | \"node\" | \"tags\", tags?: [string]}",
             has_doc,
             copy
         )
@@ -52,7 +52,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Paste Attributes",
             ["Edit", "Copy and Paste"],
             None,
-            "{glyph?: name (needed for a copied path or node), layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", points?: [[shape, node]], shapes?: [index], glyphs?: [names], text: string (from edit.copyAttributes), scale?: bool (default true)} with copied tags and `glyphs`, adds the tags to every glyph in `glyphs` (those it has stay; no `points` or `shapes`) → {glyphs, kind: \"tags\", changed: count of glyphs that gained a tag, tags}. Otherwise gives the copied attributes to what the targets name, replacing what it has: a path's to every path in `shapes` and of `points` (colors, gradient and shadows on a full-color layer only), a node's type to every on-curve node in `points`, with its name when it has one. Stroke widths and shadows copied in a font of other units per em are scaled to this font's; `scale: false` keeps the numbers. No point moves → {glyph, kind: \"path\" | \"node\", changed: count, selection, scaled?: {from, to} (units per em)}",
+            "{glyph?: name (needed for a copied path or node), layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", points?: [[shape, node]], shapes?: [index], glyphs?: [names], text: string (from edit.copyAttributes), scale?: bool (default true)} with copied tags and `glyphs`, adds the tags to every glyph in `glyphs` (those it has stay; no `points` or `shapes`) → {glyphs, kind: \"tags\", changed: count of glyphs that gained a tag, tags}. Otherwise gives the copied attributes to what the targets name, replacing what it has: a path's to every path in `shapes` and of `points` (colors, gradient and shadows on a full-color layer only), a node's type to every on-curve node in `points`, with its name when it has one, and whether it is super-smooth (a node that is not between two curves never gets that). Stroke widths and shadows copied in a font of other units per em are scaled to this font's; `scale: false` keeps the numbers. No point moves → {glyph, kind: \"path\" | \"node\", changed: count, selection, scaled?: {from, to} (units per em)}",
             has_doc,
             paste
         )
@@ -82,6 +82,8 @@ struct Clip {
 #[derive(Clone, Serialize, Deserialize)]
 struct NodeAttrs {
     smooth: bool,
+    #[serde(default, rename = "superSmooth", skip_serializing_if = "std::ops::Not::not")]
+    super_smooth: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     name: Option<String>,
 }
@@ -169,7 +171,7 @@ fn copy(s: &mut Session, v: &Value) -> Result<Value> {
         tags: None,
     };
     if let (None, [node]) = (whole_path(r.parts, &t), on_curve.as_slice()) {
-        clip.node = Some(NodeAttrs { smooth: node.smooth, name: node.info.name.clone() });
+        clip.node = Some(NodeAttrs { smooth: node.smooth, super_smooth: node.is_super_smooth(), name: node.info.name.clone() });
     } else {
         let first = || {
             t.points.first().and_then(|&(i, _)| match r.parts.shapes.get(i) {
@@ -325,7 +327,11 @@ fn paste(s: &mut Session, v: &Value) -> Result<Value> {
             }
             if let Some(node) = &clip.node {
                 for &(i, k) in &t.points {
-                    let Some(n) = parts.path_mut(i).and_then(|path| path.nodes.get_mut(k)).filter(|n| n.on_curve()) else { continue };
+                    let Some(path) = parts.path_mut(i) else { continue };
+                    // Only a node between two curves can be super-smooth.
+                    let super_smooth = node.super_smooth && path.joint(k).is_some();
+                    let Some(n) = path.nodes.get_mut(k).filter(|n| n.on_curve()) else { continue };
+                    n.set_super_smooth(super_smooth);
                     n.smooth = node.smooth;
                     n.tangent = n.tangent && node.smooth;
                     if node.name.is_some() && n.info.name != node.name {

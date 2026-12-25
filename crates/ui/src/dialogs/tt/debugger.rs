@@ -76,7 +76,7 @@ craft::ui::words! {
         /// The program list's title.
         program: "glyphcraftTtDebugger.program" = "Glyph program";
         /// An empty glyph program.
-        no_program: "glyphcraftTtDebugger.noProgram" = "The glyph has no instructions.";
+        no_program: "glyphcraftTtDebugger.noProgram" = "No instructions";
         /// The tooltip of an instruction line.
         breakpoint_tip: "glyphcraftTtDebugger.breakpointTip" = "Click to set or clear a breakpoint";
         /// The glyph pane's name.

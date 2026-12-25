@@ -101,7 +101,7 @@ fn a_shown_full_colour_layer_draws_its_artwork() {
     app.view.layers.layers.insert("A".into(), layer.clone());
     app.view_changed();
     app.project();
-    let picture = app.models.canvas.color.clone().expect("the colour layer is drawn");
+    let picture = app.models.canvas.color.clone().expect("the color layer is drawn");
     let to_pixels = Affine::new([0.1, 0.0, 0.0, -0.1, -10.0, 30.0]);
     let (pixels, drawn) = rasterise(items(&picture.art.content), to_pixels, 20, 20, TEXT);
     assert!(drawn);
@@ -123,7 +123,7 @@ fn a_master_color_fills_the_master_layer() {
     run(&mut app, "path.addRectangle", json!({"glyph": "A", "x": 0, "y": 0, "width": 100, "height": 100}));
     run(&mut app, "font.customParameters.add", json!({"scope": "master", "targets": master, "name": "Master Color", "value": "0,0,255,255"}));
     app.project();
-    let picture = app.models.canvas.color.clone().expect("a layered font draws in colour");
+    let picture = app.models.canvas.color.clone().expect("a layered font draws in color");
     let blue = Leaf::Solid([0.0, 0.0, 1.0, 1.0]);
     assert!(items(&picture.art.content).iter().any(|i| matches!(i, Item::Fill(d) if d.leaf == blue)));
 }
@@ -201,5 +201,5 @@ fn knobs_follow_the_gradient_and_drag_its_ends() {
     let params = invocation("A", "m01", &list[1], Point::new(250.0, 200.0));
     assert_eq!(params, json!({"glyph": "A", "layer": "m01", "shapes": [0], "start": [100.0, 150.0], "end": [250.0, 200.0]}));
     layer.info.attrs.full_color = false;
-    assert!(knobs(&layer, &[0], false).is_empty(), "a layer that is not full colour has none");
+    assert!(knobs(&layer, &[0], false).is_empty(), "a layer that is not full color has none");
 }

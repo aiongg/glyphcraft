@@ -314,13 +314,13 @@ fn m11_full_colour() -> Built {
     );
     push_layer(&mut f, "D", extra_layer(Draw::new(700.0).path(attrs_path(oval(350.0, 350.0, 300.0, 350.0), rad)), "m01", "D-color", "Color", full()));
     let _ = &styles;
-    Built::font("m11-full-colour.glyphs", "M11 § 8", "full-colour font", f)
+    Built::font("m11-full-colour.glyphs", "M11 § 8", "full-color font", f)
         .about(
             "One master. C with a Color layer holding three paths: a solid red fill, a linear gradient (red to blue, corner to corner) \
              and an open path with a 20-unit green stroke; D with a Color layer holding a radial gradient (yellow to magenta); master \
              layers keep plain outlines.",
         )
-        .checks("M11 Attributes inspector and full-colour export checks")
+        .checks("M11 Attributes inspector and full-color export checks")
 }
 
 fn sbix_layer(master: &str, id: &str, size: u16, image: Option<&str>) -> glyphcraft_engine::model::Layer {

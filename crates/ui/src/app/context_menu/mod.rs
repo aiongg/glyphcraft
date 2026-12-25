@@ -241,6 +241,7 @@ const ORDER: &[&str] = &[
     "hint.tt.addDelta",
     "path.toggleNodeType",
     "path.toggleNodeTypeInAllMasters",
+    "path.toggleSuperSmooth",
     "path.convertSegmentToCurve",
     "path.convertSegmentToCurveInAllMasters",
     "path.connectNodes",
@@ -1174,6 +1175,11 @@ pub fn params_for(app: &mut GlyphCraftApp, menu: &CanvasMenu, id: &str) -> Value
         "path.setReversePaths" => {
             let reversed = scene_says(&|scene, selection| json!(item_state::paths_reversed(scene, selection)));
             m.insert("reverse".into(), json!(reversed != Some(Value::Bool(true))));
+        }
+        // One step for all of them, as the check mark has it. The command by itself switches each node.
+        "path.toggleSuperSmooth" => {
+            let marked = scene_says(&|scene, selection| json!(item_state::super_smooth(scene, selection)));
+            m.insert("on".into(), json!(marked != Some(Value::Bool(true))));
         }
         "path.setMask" => {
             let shapes: Vec<usize> = m

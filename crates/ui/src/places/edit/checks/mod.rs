@@ -110,8 +110,8 @@ craft::ui::words! {
         stay_shape: template "glyphcraftChecks.stayShape" = "Not fixed in {n}: the glyph would look different.";
         stay_blend: template "glyphcraftChecks.stayBlend" = "Not fixed in {n}: the masters would no longer match.";
         stay_locked: template "glyphcraftChecks.stayLocked" = "Not fixed in {n}: locked.";
-        stay_components: template "glyphcraftChecks.stayComponents" = "Not fixed in {n}: Fix All leaves components together.";
-        stay_drawing: template "glyphcraftChecks.stayDrawing" = "Not fixed in {n}: Fix can’t repair that.";
+        stay_components: template "glyphcraftChecks.stayComponents" = "Not fixed in {n}: components aren’t decomposed with Fix All.";
+        stay_drawing: template "glyphcraftChecks.stayDrawing" = "Not fixed in {n}: no automatic fix.";
         /// Last: faults the repair brought up, each with how many more there are.
         raised: template "glyphcraftChecks.raised" = "New: {faults}.";
         /// A repair was not taken: the font is another one than at the press.

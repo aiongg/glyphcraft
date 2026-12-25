@@ -138,7 +138,7 @@ fn an_anchor_follows_the_intermediate_layer_of_its_own_glyph() {
     // The layer has no `bottom`, and `o` has no layer there: both are halfway.
     assert_eq!(along(&v, "e", "dotbelowcomb"), [(200.0, 0.0), (220.0, -10.0), (240.0, -20.0)]);
     assert_eq!(along(&v, "o", "acutecomb"), [(210.0, 500.0), (250.0, 530.0), (290.0, 560.0)]);
-    assert!(!v.compiled.warnings.iter().any(|w| w.contains("anchors")), "{:?}", v.compiled.warnings);
+    assert!(!v.compiled.warnings.iter().any(|w| w.contains("anchor")), "{:?}", v.compiled.warnings);
 }
 
 #[test]

@@ -346,6 +346,7 @@ mod stroke;
 mod stroke_instances;
 mod subset_file;
 mod subset_varc;
+mod super_smooth;
 mod table_tree;
 mod tables_file;
 mod tables_fixes;

@@ -144,14 +144,14 @@ fn colour_glyphs_draw_in_the_strip_inverted_turned_and_for_all_instances() {
     app.view_changed();
     app.project();
     assert_eq!(app.models.preview_area.colors.len(), 1);
-    assert!(!app.models.preview_area.outline.elements().is_empty(), "`b` has no colour layers: it draws in ink");
+    assert!(!app.models.preview_area.outline.elements().is_empty(), "`b` has no color layers: it draws in ink");
     for id in ["preview.setOffset", "preview.invert", "preview.flip"] {
         shell(&mut app, id, if id == "preview.setOffset" { json!({"x": 0}) } else { json!({"on": true}) });
         assert!(shows(&app, red) && shows(&app, blue), "{id}");
     }
 
     shell(&mut app, "preview.setInstance", json!({"instance": "Light"}));
-    assert_eq!(app.models.preview_area.colors.len(), 1, "the instance's colour layers");
+    assert_eq!(app.models.preview_area.colors.len(), 1, "the instance's color layers");
     shell(&mut app, "preview.showAllInstances", json!({}));
     assert_eq!(app.models.preview_area.colors.len(), 2, "one per instance");
     assert!(shows(&app, red) && shows(&app, blue));

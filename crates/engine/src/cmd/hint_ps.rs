@@ -363,7 +363,7 @@ fn is_extreme(layer: &Layer, r: NodeRef, horizontal: bool) -> bool {
 }
 
 /// What is doubtful about hint `i` on `layer`: a linked node that is gone or is not an extreme,
-/// a numeric edge of a horizontal hint that no node lies on.
+/// a numeric edge of a horizontal hint that no node lies on. `layer` is the layer as its outline has it ([`Layer::resolved`]).
 pub(super) fn hint_warnings(layer: &Layer, i: usize, h: &PsHint) -> Vec<String> {
     let mut out = Vec::new();
     let axis = if h.horizontal { "y" } else { "x" };
@@ -478,7 +478,7 @@ fn add(s: &mut Session, v: &Value, id: &'static str, label: &str, horizontal: bo
     let p = Params::new(id, v)?;
     let font = s.font()?;
     let mut r = read(&p, font)?;
-    let layer = r.target.resolve(font)?.layer;
+    let layer = &*r.target.resolve(font)?.layer.resolved();
     let sel = selection(&p, layer)?;
     let origin = coordinate(&p, "origin")?;
     let size = coordinate(&p, "size")?;
@@ -523,7 +523,7 @@ fn make_ghost(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("hint.ps.makeGhostHint", v)?;
     let font = s.font()?;
     let mut r = read(&p, font)?;
-    let layer = r.target.resolve(font)?.layer;
+    let layer = &*r.target.resolve(font)?.layer.resolved();
     let ix = hint_indexes(&p, &r.list)?;
     let direction = ghost_direction(&p)?;
     let zones = zones(font, layer);
@@ -569,7 +569,7 @@ fn set_values(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("hint.ps.setHintValues", v)?;
     let font = s.font()?;
     let mut r = read(&p, font)?;
-    let layer = r.target.resolve(font)?.layer;
+    let layer = &*r.target.resolve(font)?.layer.resolved();
     let i = hint_index(&p, "hint", &r.list)?;
     let origin = coordinate(&p, "origin")?;
     let size = coordinate(&p, "size")?;
@@ -601,7 +601,7 @@ fn move_hints(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("hint.ps.moveHints", v)?;
     let font = s.font()?;
     let mut r = read(&p, font)?;
-    let layer = r.target.resolve(font)?.layer;
+    let layer = &*r.target.resolve(font)?.layer.resolved();
     let ix = hint_indexes(&p, &r.list)?;
     let dx = coordinate(&p, "dx")?.unwrap_or(0.0);
     let dy = coordinate(&p, "dy")?.unwrap_or(0.0);
@@ -637,7 +637,7 @@ fn attach(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("hint.ps.attachHintToNode", v)?;
     let font = s.font()?;
     let mut r = read(&p, font)?;
-    let layer = r.target.resolve(font)?.layer;
+    let layer = &*r.target.resolve(font)?.layer.resolved();
     let i = hint_index(&p, "hint", &r.list)?;
     let target_end = match p.str("end")? {
         "origin" => false,
@@ -737,10 +737,10 @@ pub(super) fn list(s: &mut Session, v: &Value) -> Result<Value> {
     let font = s.font()?;
     let r = read(&p, font)?;
     let res = r.target.resolve(font)?;
-    let layer = res.layer;
+    let layer = &*res.layer.resolved();
     let mut warnings = Vec::new();
     let source = match HintSettings::for_master(font, &layer.master) {
-        Ok(settings) => ps_hint_layer(font, res.glyph, &settings, layer).map(|l| l.id.clone()),
+        Ok(settings) => ps_hint_layer(font, res.glyph, &settings, res.layer).map(|l| l.id.clone()),
         Err(e) => {
             warnings.push(format!("the hint settings cannot be read ({e}), so the layer the export takes hints from is unknown"));
             None

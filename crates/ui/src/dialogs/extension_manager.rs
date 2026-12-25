@@ -67,7 +67,7 @@ craft::ui::words! {
         new_module: "glyphcraftExtensionManager.newModule" = "New, off";
         /// `{version}`: the one that is installed.
         update_to: template "glyphcraftExtensionManager.updateTo" = "Update offered, installed: {version}";
-        none: "glyphcraftExtensionManager.none" = "No extension matches. Install a module or macro from a file, or add an extension index.";
+        none: "glyphcraftExtensionManager.none" = "No matching extensions";
         website: "glyphcraftExtensionManager.website" = "Website";
         website_tip: "glyphcraftExtensionManager.websiteTip" = "Open the extension's website in the browser";
         donate: "glyphcraftExtensionManager.donate" = "Donate";
@@ -82,7 +82,7 @@ craft::ui::words! {
         close: "glyphcraftExtensionManager.close" = "Close";
         safe_mode: "glyphcraftExtensionManager.safeMode" = "Safe mode: modules are listed but none runs until Help › Load Extensions.";
         failed: "glyphcraftExtensionManager.failed" = "Module files that could not be loaded:";
-        select_hint: "glyphcraftExtensionManager.selectHint" = "Select an extension to install, update, remove or turn it on or off.";
+        select_hint: "glyphcraftExtensionManager.selectHint" = "No extension selected";
     }
 }
 

@@ -1,5 +1,5 @@
 //! The tab Pairs of the panel Kerning (card K1): a search, which pairs and their order, the pairs with a field for the
-//! value of each and whether one has checked them, and the bottom row. It shows whatever tool is on.
+//! value of each, a sign at exceptions and whether one has checked them, and the bottom row. It shows whatever tool is on.
 //!
 //! A press holds a pair on the canvas with Kerning on, so that Properties has the groups of the pair and says whether it is an
 //! exception; Cmd and Shift choose more of them. The list then has the keyboard: the arrows, a typed value, Delete, Copy and
@@ -12,7 +12,7 @@ use std::sync::Arc;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::WordSet as _;
 use craft_ext::ui::list::{EditCommand, claim_edits, take_edits};
-use egui::{Align, Key, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
+use egui::{Align, Key, Rect, Response, Role, Sense, Ui, Vec2, WidgetInfo, pos2, vec2};
 use glyphcraft_model::Font;
 use glyphcraft_spacing::kerning::Direction;
 use serde_json::{Value, json};
@@ -29,10 +29,10 @@ use super::tidy::Part;
 use super::values::{self, LARGEST, Pair};
 use super::{Kern, KernToolWords, has_value, locked, show, signed, value};
 use crate::places::kit::panel::{self, Button, Choice, IconButton, List as Picker, MenuRow, Number, Section, Turn};
-use crate::places::kit::{self, Icon, Way, press_on};
+use crate::places::kit::{self, Icon, Way, icon, press_on};
 use crate::places::shared::line::Side;
 use crate::places::shared::store::{View, WeightKey};
-use crate::places::tokens::{Look, part};
+use crate::places::tokens::{Look, part, size};
 use crate::places::used::{self, Thing};
 use crate::places::{PlaceCx, put};
 
@@ -644,7 +644,7 @@ impl Kern {
         hands
     }
 
-    /// One pair: its letters, its value and its check.
+    /// One pair: its letters, a sign where it is an exception, its value and its check.
     fn row_of(
         &self,
         ui: &mut Ui,
@@ -659,7 +659,12 @@ impl Kern {
         let kerned = reading::reads(view, pair).is_some();
         // A pair the font has no kerning for is not one that is kerned by 0.
         let now = (kerned && has_value(view, pair)).then(|| value(view, pair));
-        let name = format!("{} {}", show(view, pair), if kerned { signed(value(view, pair)) } else { String::new() });
+        let alone = values::alone(view, pair);
+        let exception = alone.left || alone.right;
+        let mut name = format!("{} {}", show(view, pair), if kerned { signed(value(view, pair)) } else { String::new() });
+        if exception {
+            name = format!("{name}  {}", words.exception.as_str());
+        }
         let chosen = self.list.chosen.has(pair);
         let response = press_on(ui, rect, ui.scope_id().with("row"), &name, true, chosen);
         let over = ui.rect_contains_pointer(rect);
@@ -669,10 +674,16 @@ impl Kern {
         let side = part::row_icon();
         let check = Rect::from_min_size(pos2(rect.right() - part::S - side, rect.center().y - side / 2.0), vec2(side, side));
         let field = Rect::from_center_size(pos2(check.left() - part::XS - FIELD / 2.0, rect.center().y), vec2(FIELD, part::field()));
-        let letters = Rect::from_min_max(pos2(rect.left() + part::SIDE, rect.top()), pos2(field.left() - part::M, rect.bottom()));
-        let [check, field, letters] = [check, field, letters].map(|at| Way::of(rect).rect(at));
+        let sign = Rect::from_min_size(pos2(field.left() - part::M - size::icon(), rect.center().y - size::icon() / 2.0), Vec2::splat(size::icon()));
+        let end = if exception { sign.left() } else { field.left() } - part::M;
+        let letters = Rect::from_min_max(pos2(rect.left() + part::SIDE, rect.top()), pos2(end, rect.bottom()));
+        let [check, field, sign, letters] = [check, field, sign, letters].map(|at| Way::of(rect).rect(at));
         let checked = self.seen.state(view, pair) == State::Seen;
         draw_pair(ui, view, cx.ink, pair, (letters, LETTERS, false), if checked { look.quiet } else { look.ink });
+        if exception {
+            icon::paint(ui.painter(), sign, Icon::Exception, size::icon(), look.quiet);
+            kit::tip(ui, "exception", sign, words.exception.as_str());
+        }
 
         if types {
             // The field opens for typing once it has the keyboard: its name is that of [`Number`].

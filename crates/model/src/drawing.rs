@@ -295,7 +295,7 @@ fn change_node<C: Change>(node: &mut Node, at: NodeAt, change: &mut C) -> Result
         return Ok(());
     }
     // The node's stroke widths are in its user data.
-    let NodeInfo { name: _, identifier: _, user_data: _, hoi, extra: _ } = &mut **info;
+    let NodeInfo { name: _, identifier: _, user_data: _, hoi, super_smooth: _, extra: _ } = &mut **info;
     let Hoi(axes) = hoi;
     for HoiAxis { axis: _, curve } in axes {
         change.curve(at, curve)?;

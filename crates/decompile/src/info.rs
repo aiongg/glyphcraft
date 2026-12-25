@@ -323,10 +323,17 @@ pub(crate) fn read(font: &FontRef, basics: &Basics<'_>, warnings: &mut Vec<Strin
         }
     }
     if cut > 0 {
-        warnings.push(format!("{cut} name strings were cut at {MAX_NAME_TEXT} characters"));
+        warnings.push(format!(
+            "{cut} {strings} cut at {MAX_NAME_TEXT} characters",
+            strings = glyphcraft_model::noun(cut, "name string was", "name strings were")
+        ));
     }
     if !untagged.is_empty() {
-        warnings.push(format!("name strings in {} Windows languages with no OpenType language tag were not read", untagged.len()));
+        warnings.push(format!(
+            "name strings in {} Windows {languages} with no OpenType language tag were not read",
+            untagged.len(),
+            languages = glyphcraft_model::noun(untagged.len(), "language", "languages")
+        ));
     }
 
     let english = |id: u16| by_id.get(&id).and_then(|s| s.default.as_ref()).map(|(_, t)| t.as_str());

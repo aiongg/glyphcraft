@@ -105,7 +105,7 @@ craft::ui::words! {
         loops: "glyphcraftEditSpace.loops" = "Already follows this glyph";
         /// Said of a sum with letters in it that no side can follow.
         kept: "glyphcraftEditSpace.kept" = "Not linked, set to {value}";
-        cannot: "glyphcraftEditSpace.cannot" = "This side is locked";
+        cannot: "glyphcraftEditSpace.cannot" = "Side locked";
     }
 }
 

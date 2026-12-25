@@ -61,7 +61,7 @@ craft::ui::words! {
         value: template "glyphcraftStrikeProperties.value" = "Value {n}";
         remove: "glyphcraftStrikeProperties.remove" = "Remove";
         add: "glyphcraftStrikeProperties.add" = "Add Property";
-        none: "glyphcraftStrikeProperties.none" = "The strike has no properties";
+        none: "glyphcraftStrikeProperties.none" = "No properties";
         more: template "glyphcraftStrikeProperties.more" = "{n} more";
     }
 }

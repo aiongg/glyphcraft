@@ -175,7 +175,7 @@ fn a_ufo_colour_layer_paint_exports_colr_version_1_with_the_ufo_s_layer_glyphs()
             _ => None,
         })
         .collect();
-    assert_eq!(full, ["a.color0", "a.color1"], "full-colour layers of the UFO's layer glyphs");
+    assert_eq!(full, ["a.color0", "a.color1"], "full-color layers of the UFO's layer glyphs");
 
     let out = compile(&font, &font.default_target().unwrap(), Flavour::TrueType, &Options::default()).unwrap();
     let order: Vec<&str> = out.glyph_order.iter().map(String::as_str).filter(|n| *n != ".notdef").collect();

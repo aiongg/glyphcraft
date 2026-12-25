@@ -134,7 +134,7 @@ pub fn read_gf(bytes: &[u8]) -> Result<Import> {
         }
     }
     if unlocated > 0 {
-        warnings.push(format!("{unlocated} characters have no locator in the postamble; they advance by their bitmap's right edge"));
+        warnings.push(format!("characters without a locator in the postamble advance by their bitmap's right edge ({unlocated})"));
     }
     widths.warn(&mut warnings);
     Ok(Import { font: tex_font(glyphs, &scale), warnings: warnings.finish() })

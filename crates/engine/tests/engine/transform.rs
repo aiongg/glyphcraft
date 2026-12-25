@@ -60,7 +60,7 @@ fn mirror_twice_and_four_quarter_turns_give_the_start_back() {
     let sel = json!({"glyph": "A", "points": all_points(6)});
 
     let v = run(&mut s, "transform.mirrorHorizontal", sel.clone());
-    assert_eq!(v["origin"], json!([150.0, 100.0]), "the default origin is the centre of the selection's box");
+    assert_eq!(v["origin"], json!([150.0, 100.0]), "the default origin is the center of the selection's box");
     assert_eq!(nodes(&mut s, "A")[0][0], (300.0, 0.0));
     run(&mut s, "transform.mirrorHorizontal", sel.clone());
     assert_eq!(nodes(&mut s, "A"), start);

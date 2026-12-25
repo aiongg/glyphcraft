@@ -61,7 +61,7 @@ craft::ui::words! {
         /// One style, and why: the cause goes on in the sentence.
         style: template "glyphcraftMissing.style" = "{style} is unavailable: {cause}";
         smart: template "glyphcraftMissing.smart" = "{part} has no drawings for its properties in {master}";
-        empty: template "glyphcraftMissing.empty" = "Nothing is drawn in {master} yet";
+        empty: template "glyphcraftMissing.empty" = "No drawing in {master}";
         drawn_rest: template "glyphcraftMissing.drawnRest" = "{master} is one drawing, the other masters are built from {parts}";
         drawn_one: template "glyphcraftMissing.drawnOne" = "{master} is one drawing, {other} is built from {parts}";
         made_rest: template "glyphcraftMissing.madeRest" = "{master} is built from {parts}, the other masters are one drawing";

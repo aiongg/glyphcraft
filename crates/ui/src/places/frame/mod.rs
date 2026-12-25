@@ -68,7 +68,7 @@ use self::sides::Side;
 use super::edit::asked::Wish;
 use super::edit::checks::repairs::Repairs;
 use super::edit::frame::{self as edit_frame, Dock, Handed};
-use super::edit::kern::groups::GoneWords;
+use super::edit::kern::groups::RegroupWords;
 use super::follow::Answer;
 use super::kit::{self, Way, field};
 use super::shared::doc::Doc;
@@ -771,9 +771,9 @@ impl Places {
             let gone = elsewhere(&answer);
             let Answer { question, out, ran } = answer;
             let out = if gone { Err(GONE.into()) } else { out };
-            if let Some(gone) = question.gone {
+            if let Some(regrouped) = question.regrouped {
                 if out.is_ok() {
-                    let words = gone.told(&Env::of(ui).words::<GoneWords>(), &app.tongue);
+                    let words = regrouped.told(&Env::of(ui).words::<RegroupWords>(), &app.tongue);
                     self.tell(app, said::Said::undoable(words, said::step_of(app), ui.input(|i| i.time)));
                 }
                 continue;

@@ -49,7 +49,7 @@ craft::ui::words! {
         /// The title over the control value program.
         prep_title: "glyphcraftTtInstructions.prepTitle" = "TrueType Instructions: control value program (prep)";
         /// A program with no instructions.
-        none: "glyphcraftTtInstructions.none" = "No instructions.";
+        none: "glyphcraftTtInstructions.none" = "No instructions";
         /// A glyph program whose outline changed since it was stored.
         stale: "glyphcraftTtInstructions.stale" = "The outline changed since these instructions were stored, so export leaves them out.";
         /// The stored text does not assemble.
