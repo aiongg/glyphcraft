@@ -260,7 +260,7 @@ says how each goes to the other masters.
   Layers", or "… is locked in Bold." With several glyphs: "Locked in Bold: a, b.", and "Locked: a." for glyphs that are locked
   as a whole (`shell/every_master/locked.rs`).
 - A command that works out on each drawing how many nodes there are (Remove Overlap, Roughen, Extrude) can leave Bold with as many
-  nodes as Regular, but not the same ones. Then the message says: "The nodes in Bold no longer pair up, so weights in between are
+  nodes as Regular, but not the same ones. Then the message says after whatever else there is to say: "The nodes in Bold no longer pair up, so weights in between are
   distorted.", with Undo.
 - After Correct Path Direction the paths of masters that match run alike, as the drawing in use needs it: a counter that reaches
   over the edge in Bold only stays a counter there. A master that is built differently goes by its own drawing.

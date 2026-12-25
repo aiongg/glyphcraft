@@ -226,7 +226,8 @@ fn names(shape: &Shape) -> Vec<Option<&str>> {
     }
 }
 
-/// Whether the same nodes stand at the same places in two drawings. With `turned`, also where a path runs the other way in one.
+/// Whether the same nodes stand at the same places in two drawings. With `turned`, also where a closed path runs the other way in one or
+/// begins at another node.
 fn paired(a: &Layer, b: &Layer, turned: bool) -> bool {
     let same = |a: &Shape, b: &Shape| {
         let round = |shape: &Shape| {
@@ -239,7 +240,12 @@ fn paired(a: &Layer, b: &Layer, turned: bool) -> bool {
             }
             shape
         };
-        names(a) == names(b) || (turned && names(&round(a)) == names(b))
+        let closed = matches!((a, b), (Shape::Path(a), Shape::Path(b)) if a.closed && b.closed);
+        let begun = |a: &Shape| {
+            let (a, b) = (names(a), names(b));
+            a.len() == b.len() && (0..a.len()).any(|at| a[at..].iter().chain(&a[..at]).eq(&b))
+        };
+        names(a) == names(b) || (turned && closed && (begun(a) || begun(&round(a))))
     };
     a.shapes.len() == b.shapes.len() && a.shapes.iter().zip(&b.shapes).all(|(a, b)| same(a, b))
 }
