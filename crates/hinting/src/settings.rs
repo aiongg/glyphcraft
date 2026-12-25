@@ -427,7 +427,7 @@ pub fn family_tt_zones(font: &Font) -> Result<Vec<TtZone>, HintingError> {
 /// our choice (guess on `hinting.tt.zones.defaultFromAlignmentZones`).
 pub fn derived_tt_zones(font: &Font, master: &Master) -> Vec<TtZone> {
     let mut out: Vec<TtZone> = Vec::new();
-    let mut taken = reserved_names();
+    let mut taken = HashSet::new();
     for (def, v) in font.metrics.iter().zip(master.metric_values.iter()) {
         if def.kind == metric::ITALIC_ANGLE || v.over == 0.0 {
             continue;
@@ -446,7 +446,7 @@ pub fn derived_tt_zones(font: &Font, master: &Master) -> Vec<TtZone> {
 /// names (`stem 1`, `stem 2`… for unnamed ones, as format 2 has), directions and filters.
 pub fn derived_tt_stems(font: &Font, master: &Master) -> Vec<TtStem> {
     let mut out: Vec<TtStem> = Vec::new();
-    let mut taken = reserved_names();
+    let mut taken = HashSet::new();
     for (i, (def, size)) in font.stems.iter().zip(master.stem_values.iter()).enumerate() {
         let base = if def.name.is_empty() { format!("stem {}", i + 1) } else { def.name.clone() };
         let name = unique(&mut taken, base);
@@ -479,12 +479,6 @@ fn zone_name(def: &MetricDef) -> String {
         metric::CAP_HEIGHT => "capHeight".to_string(),
         other => other.to_string(),
     }
-}
-
-/// What the commands take for the automatic choice and for none: no zone or stem is listed under these names, or
-/// choosing it would be choosing the word.
-fn reserved_names() -> HashSet<String> {
-    ["auto", "none"].into_iter().map(String::from).collect()
 }
 
 /// `base`, or `base 2`, `base 3`… when an earlier entry has that name; the name returned is
@@ -642,11 +636,11 @@ fn read_tt_zones(v: &Value) -> Result<Vec<TtZone>, HintingError> {
     }
     items
         .iter()
-        .zip(entry_names(items, "zone"))
-        .map(|(z, name)| {
+        .enumerate()
+        .map(|(i, z)| {
             let d = z.as_dict().ok_or_else(|| bad("an entry is not a dictionary"))?;
             Ok(TtZone {
-                name: name.ok_or_else(|| bad("a zone name is not text"))?,
+                name: entry_name(d, i, "zone").ok_or_else(|| bad("a zone name is not text"))?,
                 position: d
                     .get("position")
                     .or_else(|| d.get("pos"))
@@ -670,11 +664,11 @@ fn read_tt_stems(v: &Value) -> Result<Vec<TtStem>, HintingError> {
     }
     items
         .iter()
-        .zip(entry_names(items, "stem"))
-        .map(|(s, name)| {
+        .enumerate()
+        .map(|(i, s)| {
             let d = s.as_dict().ok_or_else(|| bad("an entry is not a dictionary"))?;
             Ok(TtStem {
-                name: name.ok_or_else(|| bad("a stem name is not text"))?,
+                name: entry_name(d, i, "stem").ok_or_else(|| bad("a stem name is not text"))?,
                 horizontal: d.get("horizontal").map(read_flag).unwrap_or(Some(false)).ok_or_else(|| bad("a stem orientation is not a flag"))?,
                 size: d
                     .get("width")
@@ -689,37 +683,11 @@ fn read_tt_stems(v: &Value) -> Result<Vec<TtStem>, HintingError> {
         .collect()
 }
 
-/// The names the entries of a stored TTFZones or TTFStems list are listed under, in order: an entry's own, or `what`
-/// and its place when it has none; `None` for an entry that is not a dictionary or whose name is not text. An entry
-/// named as the words for no entry is numbered past the names the list states. Entries are matched by these names, so
-/// every reader of a stored list takes them from here.
-pub fn entry_names(items: &[Value], what: &str) -> Vec<Option<String>> {
-    let own = |d: &Dict, index: usize| match d.get("name") {
-        Some(v) => v.as_str().map(|n| n.chars().take(glyphcraft_model::MAX_NAME_LEN).collect::<String>()),
-        None => Some(format!("{what} {}", index.saturating_add(1))),
-    };
-    let names: Vec<Option<String>> = items.iter().enumerate().map(|(i, v)| v.as_dict().and_then(|d| own(d, i))).collect();
-    let reserved = reserved_names();
-    let stated: HashSet<&String> = names.iter().flatten().collect();
-    // The next number to try, by reserved word, so that one word's numbers do not depend on the other's entries.
-    let mut next: BTreeMap<&String, usize> = BTreeMap::new();
-    names
-        .iter()
-        .map(|name| {
-            let name = name.as_ref()?;
-            if !reserved.contains(name) {
-                return Some(name.clone());
-            }
-            let number = next.entry(name).or_insert(2);
-            loop {
-                let numbered = format!("{name} {number}");
-                *number = number.saturating_add(1);
-                if !stated.contains(&numbered) {
-                    return Some(numbered);
-                }
-            }
-        })
-        .collect()
+fn entry_name(d: &Dict, index: usize, what: &str) -> Option<String> {
+    match d.get("name") {
+        Some(v) => v.as_str().map(|n| n.chars().take(glyphcraft_model::MAX_NAME_LEN).collect()),
+        None => Some(format!("{what} {}", index + 1)),
+    }
 }
 
 /// `deltas` of a TT zone or stem: {column: {PPM: shift}}, a positive shift up.
@@ -930,21 +898,6 @@ mod tests {
         assert_eq!((s.stems_h.as_slice(), s.stems_v.as_slice()), ([20.0].as_slice(), [80.0].as_slice()));
         let stems: Vec<(&str, bool, f64)> = s.tt_stems.iter().map(|t| (t.name.as_str(), t.horizontal, t.size)).collect();
         assert_eq!(stems, [("hStem", true, 20.0), ("stem 2", false, 80.0)]);
-    }
-
-    #[test]
-    fn no_stem_is_listed_under_a_word_of_the_commands() {
-        let names = |font: &Font| -> Vec<String> { HintSettings::for_master(font, "m01").unwrap().tt_stems.iter().map(|t| t.name.clone()).collect() };
-        let mut font = Font::new("T");
-        Arc::make_mut(&mut font.stems).extend(["none", "auto"].map(|n| StemDef { name: n.into(), horizontal: true, ..StemDef::default() }));
-        master_mut(&mut font, 0).stem_values = vec![20.0, 80.0];
-        assert_eq!(names(&font), ["none 2", "auto 2"]);
-        master_mut(&mut font, 0).params.set(TTF_STEMS, value("({name = none; width = 20;}, {name = auto; width = 80;})"));
-        assert_eq!(names(&font), ["none 2", "auto 2"]);
-        // Past the names the list states, so that no two entries answer to one.
-        let stated = value(r#"({name = none; width = 20;}, {name = "none 2"; width = 80;}, {name = none; width = 90;})"#);
-        master_mut(&mut font, 0).params.set(TTF_STEMS, stated);
-        assert_eq!(names(&font), ["none 3", "none 2", "none 4"]);
     }
 
     #[test]

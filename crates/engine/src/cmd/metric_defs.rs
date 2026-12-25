@@ -17,8 +17,9 @@ use std::sync::Arc;
 
 use glyphcraft_fontinfo::target::{self, TargetRef};
 use glyphcraft_fontinfo::{MAX_METRIC_DEFS, MAX_STEM_DEFS};
-use glyphcraft_hinting::settings::{TTF_STEMS, TTF_ZONES, derived_tt_stems, derived_tt_zones, entry_names, main_master};
+use glyphcraft_hinting::settings::{TTF_STEMS, TTF_ZONES, derived_tt_stems, derived_tt_zones, main_master};
 use glyphcraft_hinting::{StemRef, TtInstruction, TtKind, ZoneRef, set_tt_instructions, tt_instructions};
+use glyphcraft_model::plist::Value as Plist;
 use glyphcraft_model::{Font, MAX_NAME_LEN, Master, MetricDef, MetricValue, StemDef, metric};
 use serde_json::{Map, Value, json};
 
@@ -774,9 +775,11 @@ const MAX_LIST_NAMES: usize = 1_024;
 fn list_names(font: &Font, m: &Master, key: &str) -> Vec<String> {
     match m.params.get(key) {
         Some(list) => {
-            let items = list.as_array().map(|a| a.items.get(..MAX_LIST_NAMES).unwrap_or(&a.items)).unwrap_or_default();
-            let what = if key == TTF_ZONES { "zone" } else { "stem" };
-            entry_names(items, what).into_iter().map(Option::unwrap_or_default).collect()
+            let name = |entry: &Plist| match entry {
+                Plist::Dict(d) => d.get("name").and_then(Plist::as_str).unwrap_or_default().to_string(),
+                _ => String::new(),
+            };
+            list.as_array().map(|a| a.items.iter().take(MAX_LIST_NAMES).map(name).collect()).unwrap_or_default()
         }
         None if font.metrics.len().saturating_add(m.zones.len()).max(font.stems.len()) > MAX_LIST_NAMES => Vec::new(),
         None if key == TTF_ZONES => derived_tt_zones(font, m).into_iter().map(|z| z.name).collect(),
