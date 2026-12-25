@@ -49,7 +49,8 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
 - **Files beside the font: one rule for everything that is kept.** Previews, colors, drawn fonts, compiled features and checks
   are used only while the image, SVG and included files are as they were (`crates/engine/src/kept_files.rs`). Open:
   `font.glyphArtwork` with `since` does not notice a color file changed on disk; placed images are read again at each focus
-  and with another document, so one the app itself replaces stays as it was on the canvas until then; with
+  and with another document, so one the app itself replaces stays as it was on the canvas until then; a hidden window draws nothing, so what it wrote without a command
+  counts once it is shown; with
   more than 256 included files, or 4 MB of them, every edit makes the last compile out of date, and a change on disk counts
   only once the code changes or the font is compiled
   (`font.features.compile`), and a proof with layout tables is compiled each time.

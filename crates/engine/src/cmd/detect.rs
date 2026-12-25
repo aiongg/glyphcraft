@@ -30,9 +30,9 @@
 //! a base is a composite is worked out once per run, when a glyph needs it. All the work of one
 //! run is capped by [`MAX_DETECT_WORK`].
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
@@ -243,6 +243,9 @@ struct Bases<'f> {
     parts: Vec<Option<usize>>,
     /// What detection made of each base's own layer, once worked out.
     found: Vec<Option<Detected>>,
+    /// The bases [`Bases::composite_for`] was asked about before they were worked out. What was decided meanwhile does
+    /// not count: whether another glyph was searched before must not matter.
+    asked: RefCell<BTreeSet<usize>>,
 }
 
 impl<'f> Bases<'f> {
@@ -286,7 +289,7 @@ impl<'f> Bases<'f> {
             });
         }
         let (parts, found) = (vec![None; list.len()], (0..list.len()).map(|_| None).collect());
-        Self { font, data, list, by_key, by_name, by_unicode, edges: OnceCell::new(), parts, found }
+        Self { font, data, list, by_key, by_name, by_unicode, edges: OnceCell::new(), parts, found, asked: RefCell::default() }
     }
 
     /// Whether base `b` holds at least [`COMPOSITE_PARTS`] components itself, so it does not
@@ -295,13 +298,22 @@ impl<'f> Bases<'f> {
     /// other marks), and so does a glyph whose whole outline the base is, and one made of marks
     /// and other glyphs that the glyph database does not decompose (`i` of `idotless` and
     /// `dotaccentcomb` in `tworoman`; `Abreve` decomposes and is not used in `Abrevedotbelow`).
+    /// A base that is not worked out yet is noted in [`Bases::asked`].
     fn composite_for(&self, b: usize, nodes: usize) -> bool {
         let Some(base) = self.list.get(b) else { return false };
-        base.nodes < nodes
-            && !base.comb
-            && !base.mark
-            && self.parts.get(b).copied().flatten().unwrap_or(0) >= COMPOSITE_PARTS
-            && !self.undecomposed_with_mark(b)
+        if base.nodes >= nodes || base.comb || base.mark {
+            return false;
+        }
+        let Some(parts) = self.parts.get(b).copied().flatten() else {
+            self.asked.borrow_mut().insert(b);
+            return false;
+        };
+        parts >= COMPOSITE_PARTS && !self.undecomposed_with_mark(b)
+    }
+
+    /// Whether a base has to be worked out before anything can be decided.
+    fn waits(&self) -> bool {
+        !self.asked.borrow().is_empty()
     }
 
     /// The glyph whose whole outline detection found base `b`'s own layer to be, if any.
@@ -684,7 +696,8 @@ fn unknown_parts(t: &Target, bases: &Bases) -> Vec<usize> {
 
 /// Works out what detection makes of the layers of the bases in `roots`, and of the bases they
 /// need first, without recursion: a base is detected once every candidate whose composite
-/// status it needs is known, and candidates always rank lower, so this ends. Past the work
+/// status it needs is known, and again for those only the search showed ([`Bases::asked`]). All of
+/// them rank lower than the glyph that needs them, so this ends. Past the work
 /// limit the remaining bases count as having no components.
 fn work_out(bases: &mut Bases, roots: Vec<usize>, opts: &MatchOptions, grid: f64, work: &mut usize) {
     let mut stack = roots;
@@ -712,7 +725,13 @@ fn work_out(bases: &mut Bases, roots: Vec<usize>, opts: &MatchOptions, grid: f64
         };
         let unknown = unknown_parts(&t, bases);
         if unknown.is_empty() || !spend(work, unknown.len()) {
-            let found = if *work > 0 { finish(layer, name, t, bases, opts, grid, work) } else { None };
+            let found = if *work > 0 { finish(layer, name, &t, bases, opts, grid, work) } else { None };
+            let asked = bases.asked.take();
+            if !asked.is_empty() && *work > 0 {
+                pending.insert(b, t);
+                stack.extend(asked);
+                continue;
+            }
             let count = bases.parts_of(found.as_ref());
             if let Some(slot) = bases.parts.get_mut(b) {
                 *slot = Some(count);
@@ -1029,7 +1048,11 @@ fn fused(
     let whole = node_box(alive, Vec2::ZERO)?;
     let boxes: Vec<Option<(Point, Point)>> = alive.iter().map(|c| node_box(std::slice::from_ref(c), Vec2::ZERO)).collect();
     let suffixes: HashSet<&str> = name.split('.').skip(1).collect();
-    for b in fused_bases(bases, name, own, recipe) {
+    let first = fused_bases(bases, name, own, recipe);
+    if bases.waits() {
+        return None;
+    }
+    for b in first {
         let Some(base) = bases.list.get(b) else { continue };
         let total = base.contours.iter().flat_map(|c| &c.nodes).filter(|n| n.on_curve()).count();
         let Some((at, count)) = partial_offset(&base.contours, alive, tol, work) else { continue };
@@ -1091,6 +1114,9 @@ fn fused(
                     .then(|| (Reverse(n), preference(mark, false, anchor_fit(bases, mark, s, &with_base, tol), name, &suffixes, recipe, s), m, s))
             })
             .collect();
+        if bases.waits() {
+            return None;
+        }
         tries.sort_by(|x, y| x.0.cmp(&y.0).then(pref_cmp(&x.1, &y.1)));
         for (_, _, m, s) in tries.into_iter().take(MAX_FUSED_TRIES) {
             let Some(mark) = bases.list.get(m) else { continue };
@@ -1126,16 +1152,17 @@ fn fused(
 /// Finds base outlines in the paths of `t` (from `layer` of glyph `name`): bases from the
 /// largest down; a base that is itself a composite of several glyphs is left out where it
 /// would cover only part of the glyph ([`Bases::composite_for`]); of the bases with the same
-/// outline that match the same paths, the one [`preference`] puts first is used.
-fn finish(layer: &Layer, name: &str, t: Target, bases: &Bases, opts: &MatchOptions, grid: f64, work: &mut usize) -> Option<Detected> {
+/// outline that match the same paths, the one [`preference`] puts first is used. What it gives counts
+/// only while no base was asked for that is not worked out ([`Bases::asked`]).
+fn finish(layer: &Layer, name: &str, t: &Target, bases: &Bases, opts: &MatchOptions, grid: f64, work: &mut usize) -> Option<Detected> {
     let Target { slots, contours, nodes, rank, candidates } = t;
-    let mut list: Vec<&Base> = candidates.iter().filter(|&&b| !bases.composite_for(b, nodes)).filter_map(|&b| bases.list.get(b)).collect();
+    let mut list: Vec<&Base> = candidates.iter().filter(|&&b| !bases.composite_for(b, *nodes)).filter_map(|&b| bases.list.get(b)).collect();
     let mut recipe_of: Option<Recipe> = None;
     list.sort_by_cached_key(|b| (Reverse(b.nodes), Reverse(named_len(b.name, name)), !b.comb, b.rank));
     let mut tried = vec![false; list.len()];
 
     // The contours not claimed yet, and their positions in `contours`.
-    let mut sigs = sorted_sigs(&contours);
+    let mut sigs = sorted_sigs(contours);
     let mut alive: Vec<Contour> = contours.clone();
     let mut alive_at: Vec<usize> = (0..contours.len()).collect();
     let mut entries: Vec<(Vec<usize>, Component)> = Vec::new();
@@ -1222,7 +1249,7 @@ fn finish(layer: &Layer, name: &str, t: Target, bases: &Bases, opts: &MatchOptio
             break;
         }
         let r = recipe_of.get_or_insert_with(|| recipe(bases.font, bases.data, name));
-        let Some(group) = fused(name, rank, &alive, bases, r, &entries, opts, grid, work) else { break };
+        let Some(group) = fused(name, *rank, &alive, bases, r, &entries, opts, grid, work) else { break };
         let shapes: Vec<usize> = group.covered.iter().filter_map(|&c| alive_at.get(c).and_then(|&at| slots.get(at)).copied()).collect();
         entries.push((shapes.clone(), group.base));
         entries.push((shapes, group.attachment));
@@ -1253,12 +1280,18 @@ fn detect_layer(layer: &Layer, name: &str, order: usize, bases: &mut Bases, opts
         return bases.found.get(b).cloned().flatten();
     }
     let t = target(layer, name, order, bases, work)?;
-    let unknown = unknown_parts(&t, bases);
-    work_out(bases, unknown, opts, grid, work);
-    if *work == 0 {
-        return None;
+    let mut unknown = unknown_parts(&t, bases);
+    loop {
+        work_out(bases, unknown, opts, grid, work);
+        if *work == 0 {
+            return None;
+        }
+        let found = finish(layer, name, &t, bases, opts, grid, work);
+        unknown = bases.asked.take().into_iter().collect();
+        if unknown.is_empty() || *work == 0 {
+            return found;
+        }
     }
-    finish(layer, name, t, bases, opts, grid, work)
 }
 
 fn detect_composites(s: &mut Session, value: &Value) -> Result<Value> {
