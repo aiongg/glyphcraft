@@ -119,8 +119,9 @@ impl Upkeep {
 pub struct Renumbered {
     /// The layer sides whose hints stand as the edit left them: (glyph, layer id, background).
     sides: HashSet<(String, String, bool)>,
-    /// The layers put back as an earlier state of the document has them, (glyph, layer id): what their hints and guides name is
-    /// right as it is. With an empty layer id: the glyph's own data.
+    /// The layers put back as an earlier state of the document or a file has them, (glyph, layer id): what their hints and guides
+    /// name is right as it is. With an empty layer id, the glyph's own data. With an empty glyph, the global guides of the master
+    /// of that id; with both empty, the metric lines of all masters.
     pub states: HashSet<(String, String)>,
     /// Whether the edit removes overlaps, so that what was on a node it took away moves to the nearest one it made.
     pub overlap: bool,
@@ -192,7 +193,8 @@ impl Renumbered {
         }
     }
 
-    /// Lists a layer the edit put back as an earlier state of the document has it.
+    /// Lists a layer, or one of the others of [`Renumbered::states`], that the edit put back as an earlier state of the document or
+    /// a file has it.
     pub fn put_back(&mut self, glyph: &str, layer: &str) {
         self.states.insert((glyph.to_string(), layer.to_string()));
     }
@@ -221,8 +223,8 @@ pub enum RemapMode {
 }
 
 /// The glyph of `old` that `new`, at index `i` of the edited font, was before the edit that renamed
-/// what `done` says; `None` for a glyph the edit added or left as it was.
-pub(crate) fn changed_from<'a>(old: &'a Font, i: usize, new: &Arc<Glyph>, done: &Renumbered) -> Option<&'a Arc<Glyph>> {
+/// what `done` says; `None` for a glyph the edit added or left as it was. One that both fonts share costs one comparison.
+pub fn changed_from<'a>(old: &'a Font, i: usize, new: &Arc<Glyph>, done: &Renumbered) -> Option<&'a Arc<Glyph>> {
     // Most edits rename nothing and leave the glyph where it was: skip the lookup by name, and do not
     // even look into the glyphs both fonts share.
     let prev = match old.glyphs.as_arcs().get(i) {

@@ -6,11 +6,16 @@
 //!
 //! An entry is `{name, nodes: [[shape, node]…], anchors: [names], components: [shape indices]}`.
 //! Indexes are kept, not positions, so on another master the nodes with the same indexes are
-//! selected; entries a file holds in another shape are skipped, never an error.
+//! selected; entries a file holds in another shape are skipped, never an error. After an edit they are rewritten, so that they
+//! name the same nodes and components ([`follow`]).
 
+use std::cell::OnceCell;
+use std::collections::{HashMap, HashSet};
+
+use glyphcraft_hinting::Renumbered;
 use glyphcraft_model::fc_keys::STORED_SELECTIONS;
 use glyphcraft_model::plist::{Array, Dict, Num, Number, Str, Value as PValue};
-use glyphcraft_model::{Font, MAX_NAME_LEN};
+use glyphcraft_model::{Font, Glyph, Kept, Layer, LayerParts, LayerSide, MAX_NAME_LEN};
 use serde_json::{Map, json};
 
 use super::*;
@@ -232,6 +237,147 @@ fn write(font: &mut Font, glyph: &str, name: &str, entry: Option<&Stored>) -> Re
     }
     g.info.tidy();
     Ok(())
+}
+
+/// The layers of a glyph before an edit and after it, those that decide first in front.
+struct Layers<'a>(Vec<Pair<'a>>);
+
+struct Pair<'a> {
+    was: &'a Layer,
+    now: &'a Layer,
+    /// What went where; `None` when every number still names the same. Worked out when it is asked for.
+    kept: OnceCell<Option<Kept<'a>>>,
+}
+
+/// Where something a stored selection names is after an edit.
+enum Went<T> {
+    /// Where it was, or it named nothing before either.
+    Nowhere,
+    To(T),
+    Away,
+}
+
+impl<'a> Layers<'a> {
+    fn of(was: &'a Glyph, now: &'a Glyph, first: Option<&str>) -> Layers<'a> {
+        let pair = |layer: &'a Layer| {
+            let now = now.layers.iter().find(|now| now.id == layer.id)?;
+            Some(Pair { was: layer, now, kept: OnceCell::new() })
+        };
+        let mut pairs: Vec<Pair<'a>> = was.layers.iter().filter_map(pair).collect();
+        pairs.sort_by_key(|pair| Some(pair.was.id.as_str()) != first);
+        Layers(pairs)
+    }
+
+    /// Asks the first layer that had it, in its foreground or else any in its background.
+    fn went<T>(&self, had: impl Fn(LayerParts<'_>) -> bool, at: impl Fn(&Kept<'a>, LayerSide) -> Option<T>) -> Went<T> {
+        for side in [LayerSide::Foreground, LayerSide::Background] {
+            let Some(pair) = self.0.iter().find(|pair| had(pair.was.parts(side))) else { continue };
+            let kept = pair.kept.get_or_init(|| (!Kept::is_all(pair.was, pair.now)).then(|| Kept::numbered(pair.was, pair.now)));
+            return kept.as_ref().map_or(Went::Nowhere, |kept| at(kept, side).map_or(Went::Away, Went::To));
+        }
+        Went::Nowhere
+    }
+}
+
+/// The items of the list `key` of an entry as a file holds them.
+fn listed<'v>(entry: &'v PValue, key: &str) -> &'v [PValue] {
+    entry.as_dict().and_then(|d| d.get(key)).and_then(PValue::as_array).map(|a| a.items.as_slice()).unwrap_or_default()
+}
+
+fn plist_pair(v: &PValue) -> Option<(usize, usize)> {
+    match v.as_array()?.items.as_slice() {
+        [shape, node] => Some((plist_index(shape)?, plist_index(node)?)),
+        _ => None,
+    }
+}
+
+/// `items` after an edit, with `had` those before it: each that was there goes where `went` says. In a list as long as it was,
+/// another item at a place is one the edit wrote there. Items that can't be read stay. `None` when all stay as they are.
+fn followed<T: Copy + Eq + std::hash::Hash>(
+    items: &[PValue],
+    had: &[PValue],
+    read: impl Fn(&PValue) -> Option<T>,
+    went: impl Fn(T) -> Went<T>,
+    write: impl Fn(T) -> PValue,
+) -> Option<Vec<PValue>> {
+    let before: Vec<Option<T>> = had.iter().map(&read).collect();
+    let all: HashSet<T> = before.iter().copied().flatten().collect();
+    let was_there = |k: usize, item: T| if items.len() == had.len() { before.get(k) == Some(&Some(item)) } else { all.contains(&item) };
+    let mut changed = false;
+    let mut out = Vec::with_capacity(items.len());
+    for (k, value) in items.iter().enumerate() {
+        match read(value).filter(|item| was_there(k, *item)).map(|item| (item, went(item))) {
+            Some((item, Went::To(now))) if now != item => {
+                changed = true;
+                out.push(write(now));
+            }
+            Some((_, Went::Away)) => changed = true,
+            _ => out.push(value.clone()),
+        }
+    }
+    changed.then_some(out)
+}
+
+/// Keeps the stored selections of `next`, which an edit made of `old`, on the nodes and components they name; both are numbered
+/// states of one document. A selection belongs to the glyph and names no layer: the first master's layer decides where something
+/// went, else the first that had it. What is gone leaves the entry.
+pub(crate) fn follow(old: &Font, next: &mut Font, done: &Renumbered) {
+    if std::ptr::eq(old.glyphs.as_arcs(), next.glyphs.as_arcs()) {
+        return;
+    }
+    let first = old.masters.first().map(|master| master.id.as_str());
+    let index = |i: usize| PValue::Number(Number::int(i64::try_from(i).unwrap_or(i64::MAX)));
+    let entries = |glyph: &'_ Glyph| -> Option<Vec<PValue>> {
+        let list = glyph.info.user_data.get(STORED_SELECTIONS).and_then(PValue::as_array)?;
+        (!list.items.is_empty()).then(|| list.items.clone())
+    };
+    let mut edits: Vec<(usize, Vec<PValue>)> = Vec::new();
+    for (i, glyph) in next.glyphs.as_arcs().iter().enumerate() {
+        let Some(was) = glyphcraft_hinting::changed_from(old, i, glyph, done) else { continue };
+        let Some(mut items) = entries(glyph).filter(|_| !done.is_put_back(&glyph.name, "")) else { continue };
+        let Some(had) = entries(was) else { continue };
+        let name = |entry: &PValue| entry.as_dict()?.get("name")?.as_str().map(str::to_string);
+        // The first of a name is the one that is read.
+        let mut by_name: HashMap<String, &PValue> = HashMap::new();
+        for entry in &had {
+            if let Some(name) = name(entry) {
+                by_name.entry(name).or_insert(entry);
+            }
+        }
+        let layers = Layers::of(was, glyph, first);
+        let mut changed = false;
+        for entry in &mut items {
+            let Some(before) = name(entry).and_then(|name| by_name.get(&name).copied()) else { continue };
+            let node = |(shape, node): (usize, usize)| {
+                let had = |parts: LayerParts<'_>| parts.node(shape, node).is_some();
+                layers.went(had, |kept, side| kept.node(side, shape, node).map(|(_, shape, node)| (shape, node)))
+            };
+            let shape = |shape: usize| {
+                let had = |parts: LayerParts<'_>| parts.shapes.get(shape).is_some();
+                layers.went(had, |kept, side| kept.shape(side, shape).map(|(_, shape)| shape))
+            };
+            let pair = |(shape, node): (usize, usize)| PValue::Array(Array { items: vec![index(shape), index(node)], ..Array::default() });
+            let nodes = followed(listed(entry, "nodes"), listed(before, "nodes"), plist_pair, node, pair);
+            let components = followed(listed(entry, "components"), listed(before, "components"), plist_index, shape, index);
+            for (key, list) in [("nodes", nodes), ("components", components)] {
+                let (Some(list), PValue::Dict(d)) = (list, &mut *entry) else { continue };
+                changed = true;
+                if !list.is_empty() {
+                    d.insert(key, PValue::Array(Array { items: list, ..Array::default() }));
+                } else if let Some(at) = d.entries.iter().position(|(k, _)| k.as_str() == key) {
+                    d.remove_at(at);
+                }
+            }
+        }
+        if changed {
+            edits.push((i, items));
+        }
+    }
+    for (i, items) in edits {
+        if let Some(mut glyph) = next.glyphs.get_mut_at(i) {
+            glyph.info.user_data.0.insert(STORED_SELECTIONS, PValue::Array(Array { items, ..Array::default() }));
+        }
+    }
 }
 
 fn store(s: &mut Session, v: &Value) -> Result<Value> {

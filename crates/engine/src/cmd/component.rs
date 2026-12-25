@@ -24,14 +24,12 @@ use glyphcraft_components::propagate::{base_layer, effective_anchors_with};
 use glyphcraft_components::{AttachmentIndex, ComponentIndex, MAX_ANCHOR_NAME_LEN, MAX_LAYER_COMPONENTS};
 use glyphcraft_components::{compose, first_places};
 use glyphcraft_geom::round_to_grid;
-use glyphcraft_hinting::Renumbered;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Alignment, Component, Font, Layer, LayerSide, MAX_COORDINATE, Shape, Transform};
+use glyphcraft_model::{Alignment, Component, Font, Layer, MAX_COORDINATE, Shape, Transform};
 use serde_json::{Value, json};
 
 use super::common::{grid, in_range};
 use super::node::{Plan, with_matched};
-use super::shared::renumber_hints;
 use super::*;
 use crate::params::{MAX_TARGETS, Params, TargetKind as K, Targets, codepoint, kind};
 
@@ -411,8 +409,7 @@ fn run_create_composite(s: &mut Session, v: &Value, id: &'static str, all: Optio
     }
     let first_master = all_masters || font.default_master().is_ok_and(|m| m.id == layer_id);
     let mut warnings = Vec::new();
-    let done = s.edit(if all_masters { "Create Composite (all masters)" } else { "Create Composite" }, |f| {
-        let mut done = Renumbered::default();
+    s.edit(if all_masters { "Create Composite (all masters)" } else { "Create Composite" }, |f| {
         for part in &given {
             let Some(from) = ready.glyph(part) else { continue };
             for layer in f.glyph_mut(part)?.layers.iter_mut() {
@@ -427,7 +424,7 @@ fn run_create_composite(s: &mut Session, v: &Value, id: &'static str, all: Optio
                 for new in composite.layers.iter().filter(|l| l.is_master_layer()) {
                     match g.layers.iter_mut().find(|l| l.id == new.id) {
                         Some(layer) => {
-                            replace_all_shapes(layer, new.shapes.clone(), name, &mut done);
+                            replace_all_shapes(layer, &new.shapes);
                             layer.width = new.width;
                         }
                         None => g.layers.push(new.clone()),
@@ -437,7 +434,7 @@ fn run_create_composite(s: &mut Session, v: &Value, id: &'static str, all: Optio
                 let layer =
                     g.layers.iter_mut().find(|l| l.id == layer_id).ok_or_else(|| p.bad(format!("glyph `{name}` has no layer `{layer_id}`")))?;
                 let new = composite.layer(&layer.master).ok_or_else(|| p.bad(format!("`{name}` has no composite for master `{}`", layer.master)))?;
-                replace_all_shapes(layer, new.shapes.clone(), name, &mut done);
+                replace_all_shapes(layer, &new.shapes);
                 layer.width = new.width;
             }
         }
@@ -445,9 +442,8 @@ fn run_create_composite(s: &mut Session, v: &Value, id: &'static str, all: Optio
         if first_master {
             warnings = super::bitmap_region::reference_composites(f, &names);
         }
-        Ok(done)
+        Ok(())
     })?;
-    s.hints_renumbered(done);
     let out: Vec<Value> = built.iter().map(|(name, parts, _)| json!({"glyph": name, "components": parts})).collect();
     let mut result = json!({ "glyphs": out, "skipped": skipped });
     if !warnings.is_empty()
@@ -458,20 +454,10 @@ fn run_create_composite(s: &mut Session, v: &Value, id: &'static str, all: Optio
     Ok(result)
 }
 
-/// Puts `shapes` in place of every shape of `layer` (of glyph `glyph`), with its hints kept where
-/// they can be ([`renumber_hints`]): a PostScript end on an old path becomes a number at its node's
-/// place, a TrueType instruction or corner component on one is removed and reported in `done`,
-/// other hints on old shapes are dropped, and hints without node references stay. The layer is
-/// added to `done`, so the session's hint upkeep leaves it alone.
-fn replace_all_shapes(layer: &mut Layer, shapes: Vec<Shape>, glyph: &str, done: &mut Renumbered) {
-    if layer.info.hints.is_empty() {
-        layer.shapes = shapes;
-        return;
-    }
-    let before = layer.clone();
-    layer.shapes = shapes;
-    renumber_hints(&before, layer, LayerSide::Foreground, glyph, &|_| None, &mut done.report);
-    done.insert(glyph, &layer.id, LayerSide::Foreground);
+/// Puts `shapes` in place of every shape of `layer`. None of them is one of those before, so what was on these goes at the end of
+/// the edit, or becomes a number.
+fn replace_all_shapes(layer: &mut Layer, shapes: &[Shape]) {
+    layer.shapes = shapes.iter().map(|shape| shape.clone().anew()).collect();
 }
 
 // ── Add Component ───────────────────────────────────────────────────────────────────────────────
@@ -1111,22 +1097,14 @@ fn set_components(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let r = t.resolve(&font)?;
     let layer_id = r.layer.id.clone();
-    let (result, done) = s.edit("Edit Components List", |f| {
-        let mut done = Renumbered::default();
-        let result = t.edit_layer(f, |layer| match_components(layer, &wanted, &t.glyph, &mut done).map_err(|m| p.bad(m)))?;
-        Ok((result, done))
-    })?;
-    s.hints_renumbered(done);
+    let result = s.edit("Edit Components List", |f| t.edit_layer(f, |layer| match_components(layer, &wanted).map_err(|m| p.bad(m))))?;
     Ok(json!({ "glyph": t.glyph, "layer": layer_id, "components": result }))
 }
 
 /// Makes the components of `layer` match `wanted` by count per name: extra components of a name
-/// go from the end, missing ones are appended in the list's order. The layer's hints follow their
-/// shapes to their new places ([`renumber_hints`]: paths keep their indices, so PostScript hints
-/// and TrueType instructions stay as they are); a hint on a removed component goes with it, and the
-/// layer of glyph `glyph` is added to `done`. A locked component that would go refuses the change.
+/// go from the end, missing ones are appended in the list's order. A locked component that would go refuses the change.
 /// The component names after.
-fn match_components(layer: &mut Layer, wanted: &[String], glyph: &str, done: &mut Renumbered) -> std::result::Result<Vec<String>, String> {
+fn match_components(layer: &mut Layer, wanted: &[String]) -> std::result::Result<Vec<String>, String> {
     let mut want: HashMap<&str, usize> = HashMap::new();
     for n in wanted {
         *want.entry(n.as_str()).or_default() += 1;
@@ -1163,24 +1141,8 @@ fn match_components(layer: &mut Layer, wanted: &[String], glyph: &str, done: &mu
     if !locked.is_empty() {
         return Err(format!("the locked components {} would be removed: unlock them first", locked.join(", ")));
     }
-    // The new index of every old shape; `None` for a removed one.
-    let map: Vec<Option<usize>> = keep
-        .iter()
-        .scan(0usize, |next, &k| {
-            let at = k.then_some(*next);
-            *next += usize::from(k);
-            Some(at)
-        })
-        .collect();
-    let before = (!layer.info.hints.is_empty() && map.iter().any(Option::is_none)).then(|| layer.clone());
     let mut flags = keep.into_iter();
     layer.shapes.retain(|_| flags.next().unwrap_or(true));
-    if let Some(before) = before {
-        // A reference past the old shapes pointed at nothing before and is left as it is.
-        let to = |i: usize| map.get(i).map_or(Some(i), |m| *m);
-        renumber_hints(&before, layer, LayerSide::Foreground, glyph, &to, &mut done.report);
-        done.insert(glyph, &layer.id, LayerSide::Foreground);
-    }
     let mut seen: HashMap<&str, usize> = HashMap::new();
     for n in wanted {
         let k = seen.entry(n.as_str()).or_default();

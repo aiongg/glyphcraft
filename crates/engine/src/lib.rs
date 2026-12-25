@@ -110,6 +110,7 @@ pub use glyphcraft_features as features;
 pub use glyphcraft_fontinfo as fontinfo;
 pub use glyphcraft_format as format;
 pub use glyphcraft_hinting as hinting;
+use glyphcraft_hinting::{Renumbered, Upkeep};
 pub use glyphcraft_imagery as imagery;
 pub use glyphcraft_interp as interp;
 pub use glyphcraft_model as model;
@@ -180,8 +181,16 @@ const MAX_DEPTH: u32 = 16;
 /// since `old` brought up to date (`glyphcraft_components::expressions::follow_changes`, which
 /// ends in `glyphcraft_components::metrics::realign`), checked as every edit is; `None` when nothing
 /// moves. `what` names the command or interaction in the error. The glyphs re-aligned get
-/// `stamp` as their last change, as edited glyphs do, and what is made anew in them its numbers from `ids`.
-fn realigned(what: &str, old: &Arc<Font>, new: &Arc<Font>, ids: &mut glyphcraft_model::Ids, stamp: Option<&str>) -> Result<Option<Arc<Font>>> {
+/// `stamp` as their last change, as edited glyphs do, and what is made anew in them its numbers from `ids`. What names nodes
+/// follows them ([`follow_nodes`]).
+fn realigned(
+    what: &str,
+    old: &Arc<Font>,
+    new: &Arc<Font>,
+    ids: &mut glyphcraft_model::Ids,
+    stamp: Option<&str>,
+    upkeep: &mut Upkeep,
+) -> Result<Option<Arc<Font>>> {
     if Arc::ptr_eq(old, new) {
         return Ok(None);
     }
@@ -191,6 +200,7 @@ fn realigned(what: &str, old: &Arc<Font>, new: &Arc<Font>, ids: &mut glyphcraft_
         return Ok(None);
     }
     ids.number(&mut next, new, &[]);
+    follow_nodes(new, &mut next, &Renumbered::default(), true, upkeep);
     if let Some(stamp) = stamp
         && clock::writes_last_change(&next)
     {
@@ -251,37 +261,33 @@ fn since_saves(old: &Arc<Font>, doc: u64, saves: &[SavedFont]) -> Arc<Font> {
     from
 }
 
-/// `new` with the hint node references and power-guide links of each layer whose nodes changed
-/// since `old` kept on the same nodes (`glyphcraft_hinting::remap`); `None` when none needs to
-/// change. Remove Overlap moves TrueType instructions on removed nodes to the nearest node it created.
-fn hint_upkeep(
-    what: &str,
-    old: &Arc<Font>,
-    new: &Arc<Font>,
-    skip: &glyphcraft_hinting::Renumbered,
-    report: &mut glyphcraft_hinting::RemapReport,
-) -> Result<Option<Arc<Font>>> {
-    if Arc::ptr_eq(old, new) {
-        return Ok(None);
+/// What an edit says of itself besides the font it leaves ([`Session::edit_told`]).
+#[derive(Default)]
+pub(crate) struct Told {
+    /// Every rename the edit made.
+    pub renames: Vec<Renamed>,
+    /// The hints it kept on their nodes itself, the layers it put back, and whether it removes overlaps.
+    pub done: Renumbered,
+    /// What it removed or unlinked of the hints it kept itself.
+    pub upkeep: Upkeep,
+    /// The whole font is another state of the document: whatever names a node in it names the right one.
+    pub stands: bool,
+}
+
+/// Keeps what names shapes and nodes by number in `next`, which an edit made of `old`, on the same ones
+/// (`glyphcraft_hinting::remap`): the hints and guide links of the layers and, with `outside`, what lies outside of them
+/// ([`follow_outside`]). Both are numbered states of one document. What was removed or unlinked goes into `upkeep`.
+fn follow_nodes(old: &Font, next: &mut Font, done: &Renumbered, outside: bool, upkeep: &mut Upkeep) {
+    glyphcraft_hinting::follow_layers(old, next, done, upkeep);
+    if outside {
+        follow_outside(old, next, done, upkeep);
     }
-    let mode = match what {
-        "path.removeOverlap" | "path.removeOverlapForAllMasters" => glyphcraft_hinting::RemapMode::OverlapRemoval,
-        _ => glyphcraft_hinting::RemapMode::Edit,
-    };
-    let (next, found) = glyphcraft_hinting::remap_after_edit(old, Font::clone(new), mode, skip)
-        .map_err(|e| EngineError::Disabled(what.to_string(), format!("the hints on the changed nodes cannot be kept: {e}")))?;
-    // The masters hold the global guides, whose links follow the nodes too.
-    if found.is_empty()
-        && Arc::ptr_eq(&next.masters, &new.masters)
-        && next.glyphs.as_arcs().iter().zip(new.glyphs.as_arcs()).all(|(a, b)| Arc::ptr_eq(a, b))
-    {
-        return Ok(None);
-    }
-    next.check_changed(new)?;
-    report.removed.extend(found.removed);
-    report.unlinked += found.unlinked;
-    report.moved += found.moved;
-    Ok(Some(Arc::new(next)))
+}
+
+/// [`follow_nodes`] for the global guides and metric lines of the masters and for the stored selections of the glyphs.
+fn follow_outside(old: &Font, next: &mut Font, done: &Renumbered, upkeep: &mut Upkeep) {
+    glyphcraft_hinting::follow_masters(old, next, done, upkeep);
+    cmd::selections::follow(old, next, done);
 }
 
 /// A command's result with what the hint upkeep did added as `hintUpkeep` (`removed`: one
@@ -678,12 +684,12 @@ pub struct Session {
     active: Option<usize>,
     journal: Vec<(String, Value)>,
     depth: u32,
-    /// The layer sides the running command renumbered the hints of itself
-    /// ([`Session::hints_renumbered`]); the hint upkeep leaves them alone.
-    renumbered: glyphcraft_hinting::Renumbered,
-    /// The glyphs the running command renamed so far, by document id; the hint upkeep compares each with the one
-    /// it was.
-    renamed: HashMap<u64, GlyphRenames>,
+    /// What the edits of the running command removed or unlinked of the hints and links on nodes that went.
+    pub(crate) upkeep: Upkeep,
+    /// While a step of several edits runs that may put layers back as they were: the document's id and its font before the step.
+    /// What names nodes from outside their layer follows them once from there ([`Session::with_hold`]), since a layer that is
+    /// put back can't bring back the link that a guide lost to it.
+    hold: Option<(u64, Arc<Font>)>,
     /// What the running command wrote to files or took back from them ([`Session::note_file`]).
     saves: Vec<SavedFont>,
     untitled: u32,
@@ -976,6 +982,13 @@ impl Session {
     /// text sessions show renamed glyphs under their new names and lose removed ones, and undo goes by the list too;
     /// a rename missing from it counts as a glyph removed and another added.
     pub(crate) fn edit_renaming<T>(&mut self, label: &str, f: impl FnOnce(&mut Font, &mut Vec<Renamed>) -> Result<T>) -> Result<T> {
+        self.edit_told(label, |font, told| f(font, &mut told.renames))
+    }
+
+    /// [`Session::edit`] for an edit that has more to say of what it did ([`Told`]). Every edit numbers what it made, and then the
+    /// hints, guide links and stored selections go with the nodes they are on, so the next edit of the same command finds them
+    /// right.
+    pub(crate) fn edit_told<T>(&mut self, label: &str, f: impl FnOnce(&mut Font, &mut Told) -> Result<T>) -> Result<T> {
         let i = self.active.filter(|i| *i < self.docs.len()).ok_or(EngineError::NoDocument)?;
         let stamp = self.stamp();
         let budget = self.undo_budget();
@@ -983,15 +996,21 @@ impl Session {
         let previewing = self.interaction.is_some();
         let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
         let mut next = Font::clone(&doc.font);
-        let mut renames = Vec::new();
-        let out = f(&mut next, &mut renames)?;
+        let mut told = Told::default();
+        let out = f(&mut next, &mut told)?;
+        let Told { renames, mut done, mut upkeep, stands } = told;
         cmd::color_layers_follow_master(&mut next, &doc.font);
         glyphcraft_interp::reach::go_on_to_masters(&mut next, &doc.font);
         glyphcraft_model::axes::widen_stated_ranges(&mut next, &doc.font);
         if next.same_as(&doc.font) {
             return Ok(out);
         }
-        doc.ids.number(&mut next, &doc.font, &renames);
+        doc.ids.number_with(&mut next, &doc.font, &renames, &done.states);
+        if !stands {
+            done.set_renames(&renames);
+            let outside = self.hold.as_ref().is_none_or(|(held, _)| *held != doc.id);
+            follow_nodes(&doc.font, &mut next, &done, outside, &mut upkeep);
+        }
         if let Some(name) = locked_glyph_changed(&next, &doc.font) {
             return Err(EngineError::Locked(name));
         }
@@ -1006,10 +1025,7 @@ impl Session {
         if !previewing {
             text_session::follow_glyphs(doc, &before, &renames);
         }
-        if !renames.is_empty() {
-            self.renumbered.rename_sides(&renames);
-            self.renamed.entry(doc.id).or_default().add(&renames);
-        }
+        self.upkeep.extend(upkeep);
         match &mut self.batch {
             Some(batch) => batch.changed(doc.id, before, revision, &renames),
             None => {
@@ -1019,6 +1035,43 @@ impl Session {
             }
         }
         Ok(out)
+    }
+
+    /// Runs `step`, which may put layers back as they were before it, and has what names nodes from outside their layer follow them
+    /// once it is over. The step begins with an empty [`Session::upkeep`], so that what it takes back of its own is not that of an
+    /// earlier one.
+    pub(crate) fn with_hold<T>(&mut self, step: impl FnOnce(&mut Session) -> Result<T>) -> Result<T> {
+        let doc = self.doc()?;
+        let first = self.hold.is_none();
+        if first {
+            self.hold = Some((doc.id, Arc::clone(&doc.font)));
+        }
+        let earlier = std::mem::take(&mut self.upkeep);
+        let out = step(self);
+        let own = std::mem::replace(&mut self.upkeep, earlier);
+        self.upkeep.extend(own);
+        let held = if first { self.hold.take() } else { None };
+        // Also after a failure: the caller may go on with the edits that succeeded.
+        let followed = held.map_or(Ok(()), |(doc, from)| self.follow_from(doc, &from));
+        let out = out?;
+        followed.map(|()| out)
+    }
+
+    /// Has what names nodes of document `doc` from outside their layer follow them from the font `from` to the one it has, in place.
+    fn follow_from(&mut self, doc: u64, from: &Arc<Font>) -> Result<()> {
+        let Some(doc) = self.docs.iter_mut().find(|open| open.id == doc) else { return Ok(()) };
+        if Arc::ptr_eq(&doc.font, from) {
+            return Ok(());
+        }
+        let mut next = Font::clone(&doc.font);
+        follow_outside(from, &mut next, &Renumbered::default(), &mut self.upkeep);
+        if next.same_as(&doc.font) {
+            return Ok(());
+        }
+        next.check_changed(&doc.font)?;
+        doc.font = Arc::new(next);
+        doc.bump_revision();
+        Ok(())
     }
 
     /// The active document's newest undo step, when it is the last thing that happened: no batch is running and no
@@ -1512,8 +1565,8 @@ impl Session {
         });
         let _modules = extensions::ModuleScope::enter(&self.extensions);
         self.depth = 1;
-        self.renumbered = glyphcraft_hinting::Renumbered::default();
-        self.renamed.clear();
+        self.upkeep = Upkeep::default();
+        self.hold = None;
         self.saves.clear();
         self.dropped_steps.clear();
         self.elsewhere = false;
@@ -1585,30 +1638,24 @@ impl Session {
     /// [`Session::run_command`], so each preview is aligned too. What a save made of the font to
     /// write it, and a version of the file put back, is no change to follow ([`since_saves`]).
     ///
-    /// Then the hint node references of every layer whose nodes the command changed are kept on
-    /// the same nodes ([`hint_upkeep`]); what that removed or unlinked is returned.
+    /// Returned is what all edits of the command removed or unlinked of the hints and links on nodes that went.
     fn realign_after(&mut self, id: &str, before: Option<&[DocState]>) -> Result<glyphcraft_hinting::RemapReport> {
-        let mut skip = std::mem::take(&mut self.renumbered);
-        let renamed = std::mem::take(&mut self.renamed);
+        let mut upkeep = std::mem::take(&mut self.upkeep);
         let saves = std::mem::take(&mut self.saves);
-        let mut upkeep = skip.report.clone();
-        let Some(before) = before else { return Ok(upkeep) };
+        let Some(before) = before else { return Ok(upkeep.total()) };
         if matches!(id, "edit.undo" | "edit.redo") {
-            return Ok(upkeep);
+            return Ok(upkeep.total());
         }
         self.follow_first_drawings(before);
         let stamp = self.stamp();
         for doc in &mut self.docs {
             let Some(old) = before.iter().find(|d| d.id == doc.id) else { continue };
-            if let Some(font) = realigned(id, &since_saves(&old.font, doc.id, &saves), &doc.font, &mut doc.ids, stamp.as_deref())? {
-                doc.font = font;
-            }
-            skip.set_renames(&renamed.get(&doc.id).map(GlyphRenames::pairs).unwrap_or_default());
-            if let Some(font) = hint_upkeep(id, &old.font, &doc.font, &skip, &mut upkeep)? {
+            let from = since_saves(&old.font, doc.id, &saves);
+            if let Some(font) = realigned(id, &from, &doc.font, &mut doc.ids, stamp.as_deref(), &mut upkeep)? {
                 doc.font = font;
             }
         }
-        Ok(upkeep)
+        Ok(upkeep.total())
     }
 
     /// Gives the parts of built letters that command `id` drew first their default anchors
@@ -1635,13 +1682,6 @@ impl Session {
     /// was `before` until then and is `after` as that file reads.
     pub(crate) fn note_file(&mut self, doc: u64, before: Arc<Font>, after: Arc<Font>) {
         self.saves.push(SavedFont { doc, before, after });
-    }
-
-    /// Tells the session that the running command renumbered the hints of the layer sides in
-    /// `done` itself, for the edit it made: the hint upkeep after the command leaves them alone,
-    /// and `done.report` is returned with its own. Steps of a command add to the same list.
-    pub(crate) fn hints_renumbered(&mut self, done: glyphcraft_hinting::Renumbered) {
-        self.renumbered.extend(done);
     }
 
     /// Starts an interaction on the active document: a drag, or a dialog with a live preview.
@@ -1821,7 +1861,9 @@ impl Session {
         }
         // Each preview was aligned as it ran (`run_command`); this catches a font changed by
         // other means meanwhile. A failure ends the interaction as a cancel would.
-        match realigned(&it.label, &it.before, &doc.font, &mut doc.ids, stamp.as_deref()) {
+        // What it would unlink has nobody to be told to: the reply of the preview is out.
+        let mut upkeep = Upkeep::default();
+        match realigned(&it.label, &it.before, &doc.font, &mut doc.ids, stamp.as_deref(), &mut upkeep) {
             Ok(Some(font)) => {
                 doc.font = font;
                 doc.bump_revision();

@@ -25,14 +25,12 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use glyphcraft_geom::{Affine, round_point};
-use glyphcraft_hinting::Renumbered;
-use glyphcraft_model::{Font, Glyph, Layer, LayerSide, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Node, NodeKind, Path, Shape};
 use glyphcraft_pathops::matcher::{MAX_MATCHES, MAX_PATTERN_NODES, MatchOptions, MatchedRun, match_outline_where, match_outline_within};
 use glyphcraft_pathops::{Contour, Node as PNode, NodeKind as PKind};
 use serde_json::{Value, json};
 
 use super::common::{Outcome, grid, in_range};
-use super::shared::renumber_hints;
 use super::*;
 use crate::params::{Params, TargetKind, kind};
 
@@ -746,20 +744,17 @@ fn splice(nodes: &[Node], closed: bool, runs: &[(MatchedRun, Vec<Node>)]) -> Vec
 }
 
 /// The layer with every match replaced, and the nodes written. A closed pattern replaces whole
-/// paths, so the layer's hints follow their shapes ([`renumber_hints`]): a PostScript end on a
-/// replaced path becomes a number at its node's place, a TrueType instruction or corner component
-/// on one is removed, and both are reported in `done`, which also lists the layer so the session's
-/// hint upkeep leaves it alone. An open pattern edits nodes inside paths that keep their indices;
-/// the session's hint upkeep finds the referenced nodes again, as after any node edit.
-fn apply(hit: &Hit, tol: f64, step: f64, done: &mut Renumbered) -> std::result::Result<(Layer, usize), String> {
+/// paths, and the new ones are none of those: the end of the edit has a PostScript end on a replaced path become a number at its
+/// node's place, and removes a TrueType instruction or corner component on one. An open pattern edits nodes inside paths, which
+/// stay the ones they are.
+fn apply(hit: &Hit, tol: f64, step: f64) -> std::result::Result<(Layer, usize), String> {
     // Checked before the nodes are made: many matches of a small pattern can ask for more than fit in memory.
     let too_large = || format!("the layer would hold more than {MAX_OUTLINE_ELEMENTS} nodes");
     let layer = hit.layer;
     let replacement = hit.prep.replacement.as_deref().unwrap_or(&[]);
     let mut out = layer.clone();
     let mut written = 0usize;
-    // The new index of each old shape, `None` for a replaced one; only closed patterns replace.
-    let map: Option<Vec<Option<usize>>> = if hit.prep.closed {
+    if hit.prep.closed {
         let mut first_of: BTreeMap<usize, usize> = BTreeMap::new();
         let mut gone: HashSet<usize> = HashSet::new();
         for (k, f) in hit.found.iter().enumerate() {
@@ -770,7 +765,6 @@ fn apply(hit: &Hit, tol: f64, step: f64, done: &mut Renumbered) -> std::result::
             gone.extend(shapes);
         }
         let mut shapes = Vec::with_capacity(layer.shapes.len());
-        let mut moved = Vec::with_capacity(layer.shapes.len());
         for (i, shape) in layer.shapes.iter().enumerate() {
             if let Some(f) = first_of.get(&i).and_then(|&k| hit.found.get(k)) {
                 let like = match shape {
@@ -783,18 +777,14 @@ fn apply(hit: &Hit, tol: f64, step: f64, done: &mut Renumbered) -> std::result::
                         return Err(too_large());
                     }
                     let path = placed(r, f.transform, step, like)?;
-                    shapes.push(Shape::Path(path));
+                    shapes.push(Shape::Path(path).anew());
                 }
             }
-            if gone.contains(&i) {
-                moved.push(None);
-            } else {
-                moved.push(Some(shapes.len()));
+            if !gone.contains(&i) {
                 shapes.push(shape.clone());
             }
         }
         out.shapes = shapes;
-        Some(moved)
     } else {
         let Some(rep) = replacement.first() else { return Err("the replacement has no path".into()) };
         if hit.found.len().saturating_mul(rep.nodes.len()) > MAX_OUTLINE_ELEMENTS {
@@ -814,21 +804,13 @@ fn apply(hit: &Hit, tol: f64, step: f64, done: &mut Renumbered) -> std::result::
             path.to_bez().map_err(|why| format!("path {slot} would become invalid: {why}"))?;
             written = written.saturating_add(path.nodes.len());
         }
-        None
-    };
+    }
     let total = out.shapes.iter().fold(0usize, |n, s| match s {
         Shape::Path(p) => n.saturating_add(p.nodes.len()),
         _ => n,
     });
     if total > MAX_OUTLINE_ELEMENTS {
         return Err(too_large());
-    }
-    if let Some(map) = map
-        && !layer.info.hints.is_empty()
-    {
-        let at = |i: usize| map.get(i).copied().flatten();
-        renumber_hints(layer, &mut out, LayerSide::Foreground, &hit.glyph.name, &at, &mut done.report);
-        done.insert(&hit.glyph.name, &layer.id, LayerSide::Foreground);
     }
     Ok((out, written))
 }
@@ -839,7 +821,6 @@ fn replace_pattern(s: &mut Session, value: &Value) -> Result<Value> {
     let mut changes: Vec<(String, Layer)> = Vec::new();
     let mut glyphs: Vec<String> = Vec::new();
     let mut replaced = 0usize;
-    let mut done = Renumbered::default();
     let stopped = {
         let font = s.font()?;
         let req = request(&p, font, true)?;
@@ -857,8 +838,7 @@ fn replace_pattern(s: &mut Session, value: &Value) -> Result<Value> {
                 }
             }
             let name = &hit.glyph.name;
-            let (layer, nodes) =
-                apply(&hit, tol, step, &mut done).map_err(|why| p.bad(format!("glyph `{name}`, layer `{}`: {why}", hit.layer.id)))?;
+            let (layer, nodes) = apply(&hit, tol, step).map_err(|why| p.bad(format!("glyph `{name}`, layer `{}`: {why}", hit.layer.id)))?;
             written = written.saturating_add(nodes);
             if written > MAX_WRITTEN_NODES {
                 return Err(p.bad(format!("the replacements would write more than {MAX_WRITTEN_NODES} nodes; replace in fewer glyphs at a time")));
@@ -889,7 +869,6 @@ fn replace_pattern(s: &mut Session, value: &Value) -> Result<Value> {
             }
             Ok(())
         })?;
-        s.hints_renumbered(done);
     }
     Ok(json!({"glyphs": glyphs, "replaced": replaced, "skipped": out.skipped, "stopped": stopped}))
 }
