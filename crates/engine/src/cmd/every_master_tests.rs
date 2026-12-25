@@ -576,9 +576,10 @@ fn a_list_that_is_off_by_one_node_is_put_right() {
 }
 
 /// What is made of crossings alone, meets itself, or begins at a node that is left over in one master only: the shapes and nodes are
-/// listed as they stand in the layer in hand.
+/// listed as they stand in the layer in hand. A stem hint on a layer stays on its nodes.
 #[test]
 fn shapes_and_nodes_are_listed_by_where_they_stand() {
+    use glyphcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
     let lines = |points: &[(f64, f64)]| Path::new(true, points.iter().map(|&(x, y)| Node::new(x, y, NodeKind::Line)).collect());
     let bar = |x: f64, y: f64, w: f64, h: f64| lines(&[(x, y), (x + w, y), (x + w, y + h), (x, y + h)]);
     let ring = |end: f64| {
@@ -637,19 +638,37 @@ fn shapes_and_nodes_are_listed_by_where_they_stand() {
             ],
         ),
     ];
+    let stem = PsHint::stem(true, Edge::Node(NodeRef::new(0, 0)), Edge::Node(NodeRef::new(0, 1)));
     for (what, regular, bold) in cases {
-        for hand in 0..2 {
+        for (hand, hinted) in [(0, false), (1, false), (0, true), (1, true)] {
+            let case = format!("{what}, hand {hand}, hinted {hinted}");
             let mut s = font(2);
-            each(&mut s, |nth, layer| layer.shapes = [&regular, &bold][nth].iter().cloned().map(Shape::Path).collect());
+            each(&mut s, |nth, layer| {
+                layer.shapes = [&regular, &bold][nth].iter().cloned().map(Shape::Path).collect();
+                if hinted {
+                    set_ps_hints(layer, std::slice::from_ref(&stem)).unwrap();
+                }
+            });
             let (_, _, reply) = every(&mut s, "path.removeOverlap", json!({"glyph": "n", "layer": format!("m{:02}", hand + 1)}));
-            assert_eq!(reply["apart"], json!([]), "{what}, hand {hand}");
+            assert_eq!(reply["apart"], json!([]), "{case}");
             let glyph = n(&s);
             let nodes = |nth: usize| {
                 let paths = glyph.layers[nth].shapes.iter().map(|shape| if let Shape::Path(path) = shape { path } else { panic!("no path") });
                 paths.flat_map(|path| path.from_start().map(Node::point).collect::<Vec<_>>()).collect::<Vec<_>>()
             };
             let far = nodes(0).iter().zip(nodes(1)).filter(|(a, b)| a.distance(*b) > 90.0).count();
-            assert_eq!(far, 0, "{what}, hand {hand}: {:?} {:?}", nodes(0), nodes(1));
+            assert_eq!(far, 0, "{case}: {:?} {:?}", nodes(0), nodes(1));
+            // An end whose node went is a number now.
+            for (layer, was) in glyph.layers.iter().zip([&regular, &bold]) {
+                let hints = ps_hints(layer).unwrap();
+                assert_eq!(hints.len(), usize::from(hinted), "{case}");
+                let ends = hints.iter().flat_map(|(_, hint)| [Some(hint.origin), hint.other]).zip([0, 1]);
+                for (end, node) in ends {
+                    let Some(Edge::Node(on)) = end else { continue };
+                    let Shape::Path(path) = &layer.shapes[on.path] else { panic!("{on:?}") };
+                    assert_eq!(path.nodes[on.node].point(), was[0].nodes[node].point(), "{case}");
+                }
+            }
         }
     }
 }
