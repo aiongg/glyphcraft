@@ -1294,16 +1294,17 @@ status = "handbook"
 id = "path.toggleSuperSmooth"
 label = "Toggle Super Smooth"
 menu = []
+context = ["canvas.node"]
 shortcut = "Alt+Shift+Return"
 when = "editView"
 kind = "engine"
-params = "{glyph: name, layer?: id, points: [[shape, node]], on?: bool}"
+params = "{glyph: name, layer?: id, side?, points: [[shape, node]], on?: bool, matchLayers?: bool} → {selection, refused?: [{point, why}], ordinary?: [{point, why}]}"
 area = "drawing"
 milestone = "fidelity"
 summary = "Turns the selected nodes into super-smooth nodes, or back into ordinary ones (also run by Shift+double-click on a node)."
 ref = "Edit View › Super-smooth Nodes"
 status = "handbook"
-notes = "Deferred to the interaction-fidelity pass: the handbook gives no construction for the G2 join or for the points export emits (03a open question 12), and a guess would change exported outlines."
+notes = "Works on nodes between two curves (nodes.superSmoothBetweenCurves). A node beside a straight line is refused with the reason, since the construction for it is unknown (nodes.superSmoothBetweenLineAndCurve). `ordinary` lists marked nodes that are drawn as ordinary ones for want of a solution. `crates/engine/src/cmd/node/super_smooth.rs`."
 
 [[command]]
 id = "path.convertSegmentToCurve"
@@ -1385,7 +1386,16 @@ milestone = "fidelity"
 summary = "A super-smooth node between two curve segments is drawn with a star icon and gives curvature (G2) continuity: both segments share tangent and curvature radius at the join. To achieve this the effective node position is shifted; the path as drawn is shown in grey behind the smoothed result and a small grey dot marks where the effective node is."
 ref = "Edit View › Super-smooth Nodes"
 status = "handbook"
-notes = "Deferred to the interaction-fidelity pass: the handbook gives no construction for the G2 join or for the points export emits (03a open question 12), and a guess would change exported outlines."
+notes = "Built from the public description: equal tangent and equal curvature at the join, and the effective node moves. GlyphCraft: the node keeps the place it was drawn at, and the place the outline takes is worked out from the handles each time (`crates/model/src/super_smooth.rs`, `crates/geom/src/joint.rs`), in each master before interpolation. Where there is no such place (a handle without length, curves that bend to opposite sides at the node, a curve straight there or nearly so beside one that is not) the node is drawn as the ordinary one it is and keeps its state."
+guesses = [
+  "A node at which the two curves bend to opposite sides is drawn as an ordinary one, since no place on the line between its handles gives both sides one curvature.",
+  "A place nearer to a handle than a tenth of the line between the two handles counts as no solution.",
+  "The reference slides the node along the line between its two handles, which stay put, to where both curvatures are equal; the public description says only that the node moves and that both sides then share tangent and curvature radius.",
+]
+observe = [
+  "Mark a node super-smooth at which the two curves bend to opposite sides, and note whether the outline moves and which icon shows.",
+  "Open our own test font with a super-smooth node between two curves of unequal handles, note the coordinates of the small gray dot and of the node in the exported font, and compare them with GlyphCraft's; check that the handles did not move.",
+]
 
 [[behavior]]
 id = "nodes.superSmoothBetweenLineAndCurve"
@@ -1394,7 +1404,7 @@ milestone = "fidelity"
 summary = "A super-smooth node between a straight and a curved segment is drawn with a half-square/half-circle (raindrop) icon and blends the line into the curve without a curvature jump (squircle-like corners). It needs a long enough straight segment; small grey dots on the line show the length it consumes and grey dots near the curve show the points that will be generated at export."
 ref = "Edit View › Super-smooth Nodes"
 status = "handbook"
-notes = "Deferred to the interaction-fidelity pass: the handbook gives no construction for the G2 join or for the points export emits (03a open question 12), and a guess would change exported outlines."
+notes = "Not built: how much of the straight segment the blend uses and which points export makes are unknown (03a open question 12), and a guess would change exported outlines. path.toggleSuperSmooth refuses such a node."
 
 [[behavior]]
 id = "nodes.superSmoothResolvedAtExport"
@@ -1403,7 +1413,7 @@ milestone = "fidelity"
 summary = "Super-smooth nodes are a source-level construct: the exported outline contains ordinary points computed from them (the grey preview dots), not the nodes as drawn."
 ref = "Edit View › Super-smooth Nodes"
 status = "handbook"
-notes = "Deferred to the interaction-fidelity pass: the handbook gives no construction for the G2 join or for the points export emits (03a open question 12), and a guess would change exported outlines."
+notes = "Built for nodes between two curves: the font gets the same points, with the node at its effective place, in static instances and variable fonts alike. Files of other formats get an ordinary smooth node there, with the state and the drawn place in GlyphCraft's own data of the node; the reference's key for the state is unknown."
 
 [[behavior]]
 id = "nodes.metricLineHighlight"

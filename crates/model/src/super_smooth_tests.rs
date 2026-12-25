@@ -34,27 +34,25 @@ fn curvatures(p: &Path, at: usize) -> (f64, f64) {
 
 #[test]
 fn a_joint_is_drawn_where_both_curvatures_are_equal() {
-    // What the joint is, its points, and whether the curvatures have the same sign.
+    // What the joint is and its points.
     let table = [
-        ("a bowl", [(-300.0, 300.0), (-300.0, 120.0), (-100.0, 0.0), (0.0, 0.0), (250.0, 0.0), (400.0, 150.0), (400.0, 400.0)], true),
-        ("an inflection", [(-300.0, -300.0), (-300.0, -120.0), (-100.0, 0.0), (0.0, 0.0), (250.0, 0.0), (400.0, 150.0), (400.0, 400.0)], false),
-        ("very unequal handles", [(-300.0, 300.0), (-300.0, 290.0), (-1.0, 0.0), (0.0, 0.0), (399.0, 0.0), (400.0, 2.0), (400.0, 400.0)], true),
-        ("a slanted tangent", [(-300.0, 0.0), (-250.0, 90.0), (-60.0, -45.0), (0.0, 0.0), (80.0, 60.0), (90.0, 300.0), (0.0, 400.0)], true),
+        ("a bowl", [(-300.0, 300.0), (-300.0, 120.0), (-100.0, 0.0), (0.0, 0.0), (250.0, 0.0), (400.0, 150.0), (400.0, 400.0)]),
+        ("very unequal handles", [(-300.0, 300.0), (-300.0, 290.0), (-1.0, 0.0), (0.0, 0.0), (399.0, 0.0), (400.0, 8.0), (400.0, 400.0)]),
+        ("a slanted tangent", [(-300.0, 0.0), (-250.0, 90.0), (-60.0, -45.0), (0.0, 0.0), (80.0, 60.0), (90.0, 300.0), (0.0, 400.0)]),
         (
             "a node off the line of its handles",
             [(-300.0, 300.0), (-300.0, 120.0), (-100.0, 0.0), (0.0, -20.0), (250.0, 0.0), (400.0, 150.0), (400.0, 400.0)],
             true,
         ),
     ];
-    for (what, points, same_sign) in table {
+    for (what, points) in table {
         let path = two(points);
         let before = path.clone();
         let (a, b) = curvatures(&path, 3);
         assert!((a.abs() - b.abs()).abs() > 1e-3 * a.abs(), "{what}: the fixture starts unbalanced");
         let out = path.resolved();
         let (a, b) = curvatures(&out, 3);
-        assert!((a.abs() - b.abs()).abs() <= 1e-9 * a.abs(), "{what}: {a} {b}");
-        assert_eq!(a * b > 0.0, same_sign, "{what}");
+        assert!((a - b).abs() <= 1e-9 * a.abs(), "{what}: {a} {b}");
         assert_eq!(path, before, "{what}: the drawn place stays");
         for i in [0, 1, 2, 4, 5, 6] {
             assert_eq!(out.nodes[i], path.nodes[i], "{what}: node {i}");
@@ -70,6 +68,9 @@ fn a_joint_is_drawn_where_both_curvatures_are_equal() {
 fn a_joint_without_a_solution_is_drawn_as_it_is() {
     let straight = two([(-300.0, 0.0), (-200.0, 0.0), (-100.0, 0.0), (0.0, 0.0), (250.0, 0.0), (400.0, 150.0), (400.0, 400.0)]);
     let no_handle = two([(-300.0, 300.0), (-300.0, 120.0), (0.0, 0.0), (0.0, 0.0), (250.0, 0.0), (400.0, 150.0), (400.0, 400.0)]);
+    let nearly_straight = two([(-300.0, 0.5), (-200.0, 0.5), (-100.0, 0.0), (0.0, 0.0), (250.0, 0.0), (400.0, 150.0), (400.0, 400.0)]);
+    let inflection = two([(-300.0, -300.0), (-300.0, -120.0), (-100.0, 0.0), (0.0, 0.0), (250.0, 0.0), (400.0, 150.0), (400.0, 400.0)]);
+    let off_a_straight_line = two([(-300.0, 0.0), (-200.0, 0.0), (-100.0, 0.0), (0.0, 30.0), (250.0, 0.0), (300.0, 0.0), (400.0, 0.0)]);
     let mut line = bowl();
     line.nodes.drain(1..3);
     line.nodes[1].kind = NodeKind::Line;
@@ -80,6 +81,9 @@ fn a_joint_without_a_solution_is_drawn_as_it_is() {
     quadratic.nodes[6].kind = NodeKind::QCurve;
     let table = [
         ("a curve straight at the node", straight, 3, NoPlace::NoSolution),
+        ("a curve nearly straight at the node", nearly_straight, 3, NoPlace::NoSolution),
+        ("curves that bend to opposite sides", inflection, 3, NoPlace::Inflection),
+        ("a corner whose handles are all on one line", off_a_straight_line, 3, NoPlace::NoSolution),
         ("a handle without a length", no_handle, 3, NoPlace::NoHandle),
         ("a line beside it", line, 1, NoPlace::NotBetweenCurves),
         ("the end of an open path", end, 6, NoPlace::NotBetweenCurves),
