@@ -84,7 +84,9 @@ release notes mention only a dialog about the uses of a renamed glyph.
 - Names are found by tokens: a longer name that holds the old one, comments and quoted text stay.
 - `updated` lists the places rewritten, with their lines. `stillUsed` lists those left: automatic entries (Update writes
   them), predicate tokens that spell a glyph's name, places the new name cannot stand in, the feature parameters of
-  instances. Without the option every use is in `stillUsed`. Included files are not read.
+  instances. Without the option every use is in `stillUsed`. Included files are never
+  rewritten; a rename of glyphs reads them, as a compile does, and lists the uses in them in `stillUsed`, as in
+  ``included file `classes.fea`, line 3``.
 - A UFO master's own `features.fea` is rewritten with the entries, so it still counts afterwards. Its feature blocks are
   renamed with their feature.
 - The whole command is refused when an entry to rewrite is or would be longer than the entry limit, or when the code
