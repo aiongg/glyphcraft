@@ -180,7 +180,8 @@ do not move on the screen.
 - **Whether the letter became the form** shows once the font with the new glyph is built, which happens beside the window
   (`shell/line_work.rs`): `Edit::settle_alternate` looks in the first pass that has it. Where another rule has the letter first, the
   line is put back as it was, and Edit goes to the new glyph. So it does with another tool, and for glyphs of which none is held.
-- **Undo and redo** change the line with the font, by the same list as for ligatures (`ligature::Made`).
+- **Undo and redo** change the line with the font, by the same list as for ligatures (`ligature::Made`). After redo the glyph is looked
+  for elsewhere (`Canvas::out_of_sight`) only once that line is laid out with the font that has it.
 - **The section Alternate** has the letter it is a form of and the chip of its feature in the line. A letter that has forms shows
   itself in that row and the chips of all their features, so that the place that switched a form off switches it on again. A form that shows while its
   feature is off, as one put into the line by itself, has the name of the feature and no chip. Features a reader doesn't
