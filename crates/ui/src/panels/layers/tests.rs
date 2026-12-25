@@ -84,6 +84,18 @@ fn drops_reorder_within_a_master_and_refuse_others() {
     assert_eq!(app.models.layers.shown, ["m01", three.as_str(), one.as_str(), two.as_str(), "m02", other.as_str()]);
 }
 
+/// A selected row the filters hide is out of the selection the buttons act on, and back when it shows again.
+#[test]
+fn a_hidden_row_is_not_selected() {
+    let (mut app, [one, ..]) = two_masters();
+    shell(&mut app, "layers.select", json!({"layer": one}));
+    assert_eq!(app.models.layers.selection, [one.as_str()]);
+    shell(&mut app, "layers.hideBackupLayers", json!({"on": true}));
+    assert!(!app.models.layers.selection.contains(&one), "{:?}", app.models.layers.selection);
+    shell(&mut app, "layers.hideBackupLayers", json!({"on": false}));
+    assert_eq!(app.models.layers.selection, [one.as_str()]);
+}
+
 /// A click picks the active layer, Shift and Cmd extend the row selection from it, a master switch draws the glyph
 /// in that master, the filters hide rows, and a command that fails changes nothing.
 #[test]
