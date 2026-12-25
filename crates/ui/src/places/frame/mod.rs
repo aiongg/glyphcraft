@@ -1419,9 +1419,9 @@ pub(crate) fn go_to_made(app: &mut GlyphCraftApp, name: &str) {
     }
 }
 
-/// Letters came into the font from outside the places, and are chosen: Glyphs shows them, or Font View in the window with
-/// panels.
-pub(crate) fn show_letters(app: &mut GlyphCraftApp) {
+/// The letters `names` came into the font from outside the places, and are chosen: Glyphs shows them, or Font View in the
+/// window with panels.
+pub(crate) fn show_letters(app: &mut GlyphCraftApp, names: &[&str]) {
     let command = match &app.places {
         None if app.font_view_shows() => return,
         None => CommandRef::new("fontView.show"),
@@ -1430,7 +1430,8 @@ pub(crate) fn show_letters(app: &mut GlyphCraftApp) {
             if places.first.place == glyphs || places.second.as_ref().is_some_and(|slot| slot.place == glyphs) {
                 return;
             }
-            CommandRef::with_params("places.go", json!({ "place": glyphs, "second": places.on_second && places.second.is_some() }))
+            let second = places.on_second && places.second.is_some();
+            CommandRef::with_params("places.go", json!({ "place": glyphs, "second": second, "choose": names }))
         }
     };
     app.sent.push(Msg::Shell(command));

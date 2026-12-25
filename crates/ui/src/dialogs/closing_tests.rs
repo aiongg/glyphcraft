@@ -296,6 +296,8 @@ fn modules(dir: &Path) -> Vec<Row> {
         })),
         shell("ManagerDialog", "window.pluginManager", json!({})),
         shell("ImportOutlinesDialog", "dialog.importOutlines", json!({"files": [svg]})),
+        row("TypedDialog", |t| t.app.view.file_questions.ask_for_test(true)),
+        row("IncludeDialog", |t| t.app.view.file_questions.ask_for_test(false)),
         shell("AxisMappingsDialog", "axisMappings.showDialog", json!({})),
         tool_window(shell("CrossAxisDialog", "window.crossAxisMappings", json!({}))),
         shell("PrintDialog", "file.print", json!({})),

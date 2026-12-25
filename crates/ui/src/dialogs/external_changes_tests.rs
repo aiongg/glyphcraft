@@ -36,17 +36,18 @@ fn the_review_opens_with_its_list_in_view() {
         external.revision += 1;
         t.frames(4);
 
-        let buttons = in_view(&t, "Accept Selected");
-        let foot = buttons.first().expect("the button is in view").1.top();
-        let above = in_view(&t, "changed").iter().filter(|(_, rect)| rect.bottom() <= foot).count();
+        // The column of boxes has the button's words as its heading, so the button is the lowest of them.
+        let foot = |t: &TestApp| in_view(t, "Accept Selected").iter().map(|(_, rect)| rect.top()).reduce(f32::max);
+        let below = foot(&t).expect("the button is in view");
+        let above = in_view(&t, "changed").iter().filter(|(_, rect)| rect.bottom() <= below).count();
         assert!(above >= rows, "{above} of {count} rows above the buttons");
 
         let external = &mut t.app.view.extensions.external;
         external.text = Some(("changed000".into(), (0..300).map(|n| ("+".into(), format!("line{n:03}"))).collect()));
         external.revision += 1;
         t.frames(4);
-        let foot = in_view(&t, "Accept Selected").first().expect("the button stays in view").1.top();
-        let lines = in_view(&t, "line").iter().filter(|(_, rect)| rect.bottom() <= foot).count();
+        let below = foot(&t).expect("the button stays in view");
+        let lines = in_view(&t, "line").iter().filter(|(_, rect)| rect.bottom() <= below).count();
         assert!(lines >= 3, "{lines} lines of the glyph's text");
     }
 }

@@ -125,16 +125,17 @@ fn remove_glyph_confirms_and_asks_about_components_and_metrics_keys() {
     assert!(font(&app).glyph("C").is_none());
 }
 
-/// The rules that name the letter stand in the question, and go nowhere with the answer.
+/// The rules that name the letter stand in the question, and the answer as it stands takes them out with the letter.
 #[test]
 fn remove_glyph_shows_the_rules_that_name_it() {
     let mut app = referenced_app();
     app.session.execute("font.features.addFeature", &json!({"tag": "ss01", "code": "sub C by B;"})).unwrap();
     let asked = open(&mut app, "dialog.removeGlyph", json!({"glyphs": ["C"]}));
     assert_eq!(asked["fields"][0]["value"], json!(["C: feature `ss01`, line 1"]), "{asked}");
-    assert_eq!(asked["params"], json!({"glyphs": ["C"]}));
+    assert_eq!(asked["params"], json!({"glyphs": ["C"], "featureCode": "remove"}));
     call(&mut app, "ui.dialog.confirm", json!({}));
     assert!(font(&app).glyph("C").is_none());
+    assert!(!font(&app).features.features.iter().any(|entry| entry.code.contains("sub C by B;")));
 }
 
 #[test]
