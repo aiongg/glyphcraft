@@ -6,7 +6,8 @@ use std::sync::Arc;
 use glyphcraft_model::{Alignment, Anchor, Axis, AxisRule, Background, Component, Glyph, Guide, Layer, Node, NodeKind, Path, Shape};
 use serde_json::{Value, json};
 
-use super::{MAX_OTHER_PARTS, Open, differs};
+use super::super::node::differs;
+use super::{MAX_OTHER_PARTS, Open};
 use crate::Session;
 use crate::cmd::every_master::pastes_into_others;
 
@@ -470,7 +471,11 @@ fn in_another_glyph_the_others_can_get_the_shape_in_hand() {
             let again = s.font().unwrap().clone();
             s.add_document(again, None).unwrap();
         }
-        s.edit("prepare", |font| Ok(prepare(&mut font.glyph_mut(name)?))).unwrap();
+        s.edit("prepare", |font| {
+            prepare(&mut *font.glyph_mut(name)?);
+            Ok(())
+        })
+        .unwrap();
         let before = glyph(&s, name);
         let steps = json!([{"command": "edit.paste", "params": on(name, "m01", &json!({"json": text, "fillOthers": fill}))}]);
         let reply = s.execute("command.batch", &json!({"steps": steps, "everyMaster": true})).unwrap();
