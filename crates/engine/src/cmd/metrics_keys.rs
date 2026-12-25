@@ -184,7 +184,7 @@ pub(super) fn shown_key(font: &Font, g: &Glyph, l: &Layer, f: Field) -> Option<(
         let parsed = parse_stored(text, scope, f, |n| font.glyph(n).is_some());
         let shown = match (&parsed, scope) {
             (Ok(k), _) => k.display(),
-            (Err(_), Scope::Local) => format!("=={}", text.strip_prefix('=').unwrap_or(text)),
+            (Err(_), Scope::Local) => format!("=={}", text.trim_start_matches('=')),
             (Err(_), Scope::Glyph) => text.to_string(),
         };
         (scope, parsed, shown)
@@ -301,7 +301,7 @@ fn apply(layer: &mut Layer, change: &Change, both: BothGuides) -> std::result::R
 }
 
 /// Sets one metric to its key's value; with `keep`, glyphs that hold a shape of this one keep their drawing
-/// ([`hold_parts`]). `Ok(None)`: no key applies, or the metric is in sync.
+/// ([`hold_parts`]). `Ok(None)`: no key applies, or the metric is in sync. An error leaves `font` as it was.
 fn update_slot(font: &mut Font, data: &GlyphData, slot: &Slot, keep: bool) -> std::result::Result<Option<(f64, f64)>, String> {
     let value = match glyphcraft_spacing::evaluate_with(font, data, Some(&KeyInterp::default()), &slot.glyph, &slot.layer, slot.field) {
         Ok(Some(v)) => v,
@@ -319,19 +319,23 @@ fn update_slot(font: &mut Font, data: &GlyphData, slot: &Slot, keep: bool) -> st
         return Ok(None);
     }
     let change = plan(font, glyph, layer, slot.field, value, actual)?;
-    let both = BothGuides::of(font);
-    let mut g = font.glyph_mut(&slot.glyph).map_err(|e| e.to_string())?;
-    let layer = g.layers.iter_mut().find(|l| l.id == slot.layer).ok_or_else(|| format!("glyph `{}` has no layer `{}`", slot.glyph, slot.layer))?;
-    apply(layer, &change, both)?;
-    drop(g);
     let moved = match change {
         Change::Left(dx) => dx,
         Change::InWidth { field: Field::Left, delta } => delta,
         Change::InWidth { field: Field::Right, delta } => -delta,
         _ => 0.0,
     };
-    if keep {
-        hold_parts(font, data, &slot.glyph, &slot.layer, moved)?;
+    let both = BothGuides::of(font);
+    let before = (keep && moved != 0.0).then(|| font.clone());
+    let mut g = font.glyph_mut(&slot.glyph).map_err(|e| e.to_string())?;
+    let layer = g.layers.iter_mut().find(|l| l.id == slot.layer).ok_or_else(|| format!("glyph `{}` has no layer `{}`", slot.glyph, slot.layer))?;
+    apply(layer, &change, both)?;
+    drop(g);
+    if let Some(before) = before
+        && let Err(e) = hold_parts(font, data, &slot.glyph, &slot.layer, moved)
+    {
+        *font = before;
+        return Err(e);
     }
     Ok(Some((actual, value)))
 }

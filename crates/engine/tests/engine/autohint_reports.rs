@@ -3,6 +3,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use glyphcraft_model::PerAxis;
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
@@ -161,18 +162,18 @@ fn autohint_ps_list_fd_dicts_lists_the_instances_between_masters() {
         font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         font.stems = Arc::new(vec![StemDef { name: "v".into(), horizontal: false, ..StemDef::default() }]);
         let mut light = font.default_master()?.clone();
-        light.location = vec![100.0];
+        light.location = PerAxis::as_read(vec![100.0]);
         // The only zones: a new master's metrics have overshoots, which would overlap these.
         light.metric_values.iter_mut().for_each(|v| v.over = 0.0);
         light.zones = vec![AlignmentZone { pos: 700.0, size: 10.0 }, AlignmentZone { pos: 0.0, size: -10.0 }];
         light.stem_values = vec![40.0];
         let mut bold = light.clone();
         bold.id = "m02".into();
-        bold.location = vec![200.0];
+        bold.location = PerAxis::as_read(vec![200.0]);
         bold.zones = vec![AlignmentZone { pos: 740.0, size: 20.0 }, AlignmentZone { pos: 0.0, size: -20.0 }];
         bold.stem_values = vec![120.0];
         font.masters = Arc::new(vec![light, bold]);
-        let at = |name: &str, wght: f64| Instance { name: name.into(), location: vec![wght], ..Instance::default() };
+        let at = |name: &str, wght: f64| Instance { name: name.into(), location: PerAxis::as_read(vec![wght]), ..Instance::default() };
         let hidden = Instance { exports: false, ..at("Hidden", 125.0) };
         let variable = Instance { kind: Some("variable".into()), ..at("VF", 100.0) };
         font.instances = Arc::new(vec![hidden, at("Medium", 150.0), variable]);
@@ -195,7 +196,8 @@ fn autohint_ps_list_fd_dicts_lists_the_instances_between_masters() {
 
     // An instance no master setup gives is named in a warning; the others are still listed.
     s.edit("bad", |font| {
-        Arc::make_mut(&mut font.instances).insert(0, Instance { name: "Nowhere".into(), location: vec![1e12], ..Instance::default() });
+        Arc::make_mut(&mut font.instances)
+            .insert(0, Instance { name: "Nowhere".into(), location: PerAxis::as_read(vec![1e12]), ..Instance::default() });
         Ok(())
     })
     .unwrap();

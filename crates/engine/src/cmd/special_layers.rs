@@ -362,7 +362,8 @@ fn set_intermediate(s: &mut Session, value: &Value) -> Result<Value> {
         changes = something_to_do(&p, &targets, changes)?;
     }
     let echo: Map<String, Value> = font.axes.iter().zip(&coords).map(|(a, c)| (a.tag.clone(), json!(c))).collect();
-    let rows = edit_attrs(s, &p, "Intermediate", changes, |layer| layer.info.attrs.coordinates.clone_from(&coords))?;
+    let place = font.axes.at(coords);
+    let rows = edit_attrs(s, &p, "Intermediate", changes, |layer| layer.info.attrs.coordinates.clone_from(&place))?;
     Ok(special_reply(rows, Some(("coordinates", echo, targets.skipped))))
 }
 
@@ -411,7 +412,7 @@ fn intermediates_of_masters(
             continue;
         }
         let mut layer = copy_of(p, &mut copies, g, &added, master_layer, "intermediate")?;
-        layer.info.attrs.coordinates = coords.to_vec();
+        layer.info.attrs.coordinates = font.axes.at(coords.iter().copied());
         added.push(layer);
         taken.push(location);
     }
@@ -503,7 +504,7 @@ fn add_intermediate(s: &mut Session, value: &Value) -> Result<Value> {
         }
     }
     let echo: Map<String, Value> = font.axes.iter().zip(&coords).filter_map(|(a, c)| c.map(|c| (a.tag.clone(), json!(c)))).collect();
-    layer.info.attrs.coordinates = coords;
+    layer.info.attrs.coordinates = font.axes.at(coords);
     let master = master.id.clone();
     let label = special_label(font, &layer);
     s.edit("Add Source", |font| {
@@ -575,7 +576,8 @@ fn set_alternate(s: &mut Session, value: &Value) -> Result<Value> {
         }
         changes = something_to_do(&p, &targets, changes)?;
     }
-    let rows = edit_attrs(s, &p, "Alternate", changes, |layer| layer.info.attrs.axis_rules.clone_from(&rules))?;
+    let ranges = font.axes.at(rules);
+    let rows = edit_attrs(s, &p, "Alternate", changes, |layer| layer.info.attrs.axis_rules.clone_from(&ranges))?;
     Ok(special_reply(rows, Some(("ranges", echo, targets.skipped))))
 }
 
@@ -590,7 +592,8 @@ fn alternates_of_masters(
 ) -> Result<Vec<Layer>> {
     let glyph = &change.glyph;
     let g = font.glyph(glyph).ok_or_else(|| p.bad(format!("there is no glyph `{glyph}`")))?;
-    let has_bound = |rules: &[AxisRule]| rules.iter().any(|r| r.min.is_some() || r.max.is_some());
+    let is_bound = |r: &AxisRule| r.min.is_some() || r.max.is_some();
+    let bounded = rules.iter().any(is_bound);
     let wanted = RangeSet::from_rules(designspace, rules).map_err(|e| p.bad(e.to_string()))?;
     let carries = |l: &Layer| {
         let a = &l.info.attrs;
@@ -600,18 +603,18 @@ fn alternates_of_masters(
         if change.set.contains(&l.id) {
             return true;
         }
-        !a.axis_rules.is_empty() && RangeSet::from_rules(designspace, &a.axis_rules).is_ok_and(|r| r == wanted)
+        !a.axis_rules.is_empty() && RangeSet::from_rules(designspace, &a.axis_rules.in_order(&font.axes)).is_ok_and(|r| r == wanted)
     };
     let mut copies = Copies::new(font, font, data);
     let mut added: Vec<Layer> = Vec::new();
     for m in designspace.masters() {
         let Some(master_layer) = g.layer(&m.id) else { continue };
-        let partner_of_none = !has_bound(rules) && !has_bound(&master_layer.info.attrs.axis_rules);
+        let partner_of_none = !bounded && !master_layer.info.attrs.axis_rules.values().any(is_bound);
         if partner_of_none || g.layers.iter().any(|l| l.master == m.id && carries(l)) {
             continue;
         }
         let mut layer = copy_of(p, &mut copies, g, &added, master_layer, "alternate")?;
-        layer.info.attrs.axis_rules = rules.to_vec();
+        layer.info.attrs.axis_rules = font.axes.at(rules.iter().copied());
         added.push(layer);
     }
     Ok(added)
@@ -845,11 +848,18 @@ fn set_shape_order(s: &mut Session, value: &Value) -> Result<Value> {
         match seen.get_mut(i) {
             Some(slot) if !*slot => *slot = true,
             Some(_) => return Err(p.bad(format!("`order` is not a permutation: it names shape {i} twice"))),
-            None => return Err(p.bad(format!("`order` is not a permutation: shape {i} does not resolve, the layer has {count} shapes"))),
+            None => {
+                return Err(p.bad(format!(
+                    "`order` is not a permutation: shape {i} does not resolve, the layer has {count} {shapes}",
+                    shapes = glyphcraft_model::noun(count, "shape", "shapes")
+                )));
+            }
         }
     }
     if order.len() != count {
-        return Err(p.bad(format!("`order` is not a permutation: it must name all {count} shapes of the layer, got {}", order.len())));
+        return Err(
+            p.bad(format!("`order` is not a permutation: it needs one entry for each shape of the layer, and has {} for {count}", order.len()))
+        );
     }
     reorder_shapes(s, &p, &t, "Set Shape Order", &order)?;
     t.layer = Some(t.layer_id(s.font()?)?);
@@ -904,7 +914,9 @@ fn swap_shapes(s: &mut Session, value: &Value) -> Result<Value> {
     let b = shape_index(&p, "b", p.get("b").ok_or_else(|| p.bad("`b` is required"))?)?;
     let count = t.resolve(s.font()?)?.parts.shapes.len();
     if let Some(i) = [a, b].into_iter().find(|i| *i >= count) {
-        return Err(p.bad(format!("shape {i} does not resolve: the layer has {count} shapes")));
+        return Err(
+            p.bad(format!("shape {i} does not resolve: the layer has {count} {shapes}", shapes = glyphcraft_model::noun(count, "shape", "shapes")))
+        );
     }
     if a == b {
         return Err(p.bad(format!("`a` and `b` are both shape {a}: there is nothing to swap")));

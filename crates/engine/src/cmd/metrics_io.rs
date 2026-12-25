@@ -48,7 +48,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Metrics…",
             ["File", "Import"],
             None,
-            "{file?: path | text?: the contents of a kerning-text or AFM file | sourceDocument?: index of another open document (exactly one of the three), master?: id (default: the first master), sourceMaster?: id or name of a master of a font source (default: its first master), importKerning?: bool (default true; refused for a .glyphs file or package, where it defaults to false), importKerningGroups?: bool (default true), importMetrics?: false|true|\"lsbAndWidth\"|\"rsbAndWidth\"|\"bothSidebearings\"|\"widthCentered\" (default false; true is lsbAndWidth; kerning-text and AFM only), keepAlignedComponents?: bool (default false: a composite aligned automatically whose imported metrics differ from what alignment derives, its offset keys from the file included, has alignment switched off for that layer's components so the values hold, and is listed in unaligned; true keeps it aligned with its derived metrics and lists it in skipped), glyphs?: [names] (metrics and groups of these glyphs only; empty or absent: every glyph)} imports spacing and kerning into one master as one undo step. A file is kerning-text, AFM, or a font source (.glyphs, .glyphspackage, UFO, designspace, .glyphcraft, a compiled font). Kerning replaces the master's pairs in each direction the source holds (kerning-text: each direction it names, left to right for pairs without one, none for a text with neither a direction line nor pairs; AFM: left to right; a font source: each direction its master has pairs in), with the values as given. Kerning groups: kerning-text sets each glyph's groups on the sides its group lines name (a glyph in no group line of such a side loses its group there); a font source copies the groups of the glyphs of the same name; AFM has none. Metrics: lsbAndWidth takes LSB and width (RSB follows), rsbAndWidth RSB and width (LSB follows), bothSidebearings both sidebearings (width follows), widthCentered the width with the outline centered (LSB rounded half up); kerning-text also sets the left, right and width keys as the file gives them, and an empty key field removes the key that field shows. In every mode, a vertical metrics line of a kerning-text sets the layer's vertical width, vertical origin and the four vertical keys as given, after the horizontal metrics: an empty key field removes the key, and where the width or the origin is empty the layer keeps none of its own, unless BSB or TSB then differs from the line's, which sets the width or the origin that gives it. Glyphs without such a line keep their vertical metrics. Glyphs and groups the font lacks are listed. A locked glyph keeps its metrics and keys and is listed in skipped; its kerning and kerning groups are imported → {master, source, kerning?: {directions, pairs, unknownGlyphs, unknownGroups}, groups?: {glyphs, unknownGlyphs}, metrics?: {mode, glyphs, verticalGlyphs, keys, skipped: [{glyph, reason}], unaligned: [names], unknownGlyphs, badKeys: [{glyph, field, key, error}]}}",
+            "{file?: path | text?: the contents of a kerning-text or AFM file | sourceDocument?: index|title|path|reference of another open document (exactly one of the three), master?: id (default: the first master), sourceMaster?: id or name of a master of a font source (default: its first master), importKerning?: bool (default true; refused for a .glyphs file or package, where it defaults to false), importKerningGroups?: bool (default true), importMetrics?: false|true|\"lsbAndWidth\"|\"rsbAndWidth\"|\"bothSidebearings\"|\"widthCentered\" (default false; true is lsbAndWidth; kerning-text and AFM only), keepAlignedComponents?: bool (default false: a composite aligned automatically whose imported metrics differ from what alignment derives, its offset keys from the file included, has alignment switched off for that layer's components so the values hold, and is listed in unaligned; true keeps it aligned with its derived metrics and lists it in skipped), glyphs?: [names] (metrics and groups of these glyphs only; empty or absent: every glyph)} imports spacing and kerning into one master as one undo step. A file is kerning-text, AFM, or a font source (.glyphs, .glyphspackage, UFO, designspace, .glyphcraft, a compiled font). Kerning replaces the master's pairs in each direction the source holds (kerning-text: each direction it names, left to right for pairs without one, none for a text with neither a direction line nor pairs; AFM: left to right; a font source: each direction its master has pairs in), with the values as given. Kerning groups: kerning-text sets each glyph's groups on the sides its group lines name (a glyph in no group line of such a side loses its group there); a font source copies the groups of the glyphs of the same name; AFM has none. Metrics: lsbAndWidth takes LSB and width (RSB follows), rsbAndWidth RSB and width (LSB follows), bothSidebearings both sidebearings (width follows), widthCentered the width with the outline centered (LSB rounded half up); kerning-text also sets the left, right and width keys as the file gives them, and an empty key field removes the key that field shows. In every mode, a vertical metrics line of a kerning-text sets the layer's vertical width, vertical origin and the four vertical keys as given, after the horizontal metrics: an empty key field removes the key, and where the width or the origin is empty the layer keeps none of its own, unless BSB or TSB then differs from the line's, which sets the width or the origin that gives it. Glyphs without such a line keep their vertical metrics. Glyphs and groups the font lacks are listed. A locked glyph keeps its metrics and keys and is listed in skipped; its kerning and kerning groups are imported → {master, source, kerning?: {directions, pairs, unknownGlyphs, unknownGroups}, groups?: {glyphs, unknownGlyphs}, metrics?: {mode, glyphs, verticalGlyphs, keys, skipped: [{glyph, reason}], unaligned: [names], unknownGlyphs, badKeys: [{glyph, field, key, error}]}}",
             has_doc,
             import_metrics
         ).files(const { &[FileParam::read("file")] }),
@@ -240,14 +240,7 @@ fn vertical_line(font: &Font, g: &Glyph, layer: &Layer) -> Option<VerticalMetric
 
 /// The key a metrics field of `layer` shows, as the field shows it (`=H`, `==n`).
 fn shown_key(font: &Font, glyph: &Glyph, layer: &Layer, field: Field) -> Option<String> {
-    let (scope, text) = spacing::effective_key(glyph, layer, field)?;
-    Some(match spacing::parse_stored(text, scope, field, |n| font.glyph(n).is_some()) {
-        Ok(k) => k.display(),
-        Err(_) => match scope {
-            Scope::Local => format!("=={}", text.trim_start_matches('=')),
-            Scope::Glyph => text.to_string(),
-        },
-    })
+    super::metrics_keys::shown_key(font, glyph, layer, field).map(|(_, _, shown)| shown)
 }
 
 /// Where the export goes: `path`, or `destination` joined with `fileName` and the format's
@@ -400,7 +393,7 @@ fn read_file(p: &Params, path: &str) -> Result<Source> {
 fn load_source(s: &Session, p: &Params) -> Result<Source> {
     let file = p.opt_str("file")?;
     let text = p.opt_str("text")?;
-    let doc = p.opt_int("sourceDocument", 0, i64::from(u32::MAX))?;
+    let doc = p.get("sourceDocument");
     match (file, text, doc) {
         (Some(f), None, None) => read_file(p, f),
         (None, Some(t), None) => {
@@ -410,9 +403,9 @@ fn load_source(s: &Session, p: &Params) -> Result<Source> {
             }
             parse_text(p, "text", t)
         }
-        (None, None, Some(i)) => {
+        (None, None, Some(named)) => {
             let active = s.doc()?.id;
-            let doc = usize::try_from(i).ok().and_then(|i| s.documents().get(i)).ok_or_else(|| p.bad(format!("there is no open document {i}")))?;
+            let doc = s.documents().get(super::shared::document_index(s, p, "sourceDocument", named)?).ok_or(EngineError::NoDocument)?;
             if doc.id == active {
                 return Err(p.bad("`sourceDocument` is the document the metrics go into; pick another open document"));
             }

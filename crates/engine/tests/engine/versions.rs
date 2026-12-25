@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Component, Shape};
 use glyphcraft_engine::versions::{self, Limits};
 use serde_json::{Value, json};
 
@@ -60,6 +61,157 @@ fn three_saves_list_two_versions_and_revert_is_one_undo_step() {
     assert!(on_disk.glyphs.get("second").is_some());
     s.execute("file.revertToSaved", &json!({})).unwrap();
     assert!(has_glyph(&s, "second") && !s.doc().unwrap().modified());
+}
+
+/// A locked glyph that followed its base to other names is the same drawing in the version from before the renames; one
+/// drawn otherwise there refuses the version.
+#[test]
+fn a_version_from_before_a_rename_keeps_the_locked_glyphs() {
+    let dir = folder("locked");
+    let mut s = saved(&dir, true);
+    let place = |s: &mut Session, base: &str, x: f64| {
+        s.edit("a component", |font| {
+            font.glyph_mut("B")?.layers[0].shapes = vec![Shape::Component(Component::new(base, x, 0.0))];
+            Ok(())
+        })
+        .unwrap();
+    };
+    let base_of = |s: &Session| match s.font().unwrap().glyph("B").unwrap().layers[0].shapes.first() {
+        Some(Shape::Component(c)) => c.glyph.clone(),
+        other => panic!("B has no component: {other:?}"),
+    };
+    let run = |s: &mut Session, id: &str, p: Value| s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"));
+    place(&mut s, "A", 40.0);
+    run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["B"], "locked": true}));
+    run(&mut s, "file.save", json!({}));
+    for (from, to) in [("A", "A.one"), ("A.one", "A.two")] {
+        run(&mut s, "glyph.rename", json!({"glyph": from, "newName": to}));
+    }
+    run(&mut s, "file.save", json!({}));
+    let version = json!({"version": versions_of(&mut s)[0]["version"]});
+    assert_eq!(base_of(&s), "A.two");
+    run(&mut s, "file.revertTo", version.clone());
+    assert_eq!(base_of(&s), "A");
+    assert!(s.font().unwrap().glyph("B").unwrap().info.locked);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(base_of(&s), "A.two");
+
+    run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["B"], "locked": false}));
+    place(&mut s, "A.two", 77.0);
+    run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["B"], "locked": true}));
+    let e = s.execute("file.revertTo", &version).unwrap_err().to_string();
+    assert!(e.contains("glyph `B` is locked") && base_of(&s) == "A.two", "{e}");
+}
+
+/// Going back to a version finds every glyph again, whatever names the glyphs exchanged since: the locked glyphs are
+/// recognised and the text shows the same glyphs as when the version was saved.
+#[test]
+fn a_version_knows_the_glyphs_through_any_renames() {
+    let rename = |from: &str, to: &str| ("glyph.rename", json!({"glyph": from, "newName": to, "updateInfo": false}));
+    // Several names at once, by the code points of the glyphs.
+    let at_once = |text: &str| ("font.renameGlyphsByNamelist", json!({"text": text, "glyphs": ["A", "B"]}));
+    let new = |name: &str| ("glyph.newGlyph", json!({"name": name}));
+    let remove = |name: &str| ("glyph.removeGlyph", json!({"glyphs": [name]}));
+    let add = |to: &str, base: &str| ("glyph.addComponent", json!({"glyph": to, "component": base}));
+    let lock = |name: &str| ("glyph.toggleLocked", json!({"glyphs": [name], "locked": true}));
+    // What is done before the version is saved, and what after.
+    let table = [
+        ("nothing renamed", vec![], vec![new("fresh")]),
+        ("one after the other", vec![], vec![rename("A", "A.one"), rename("A.one", "A.two")]),
+        ("a name taken over and left", vec![], vec![rename("B", "B.old"), rename("A", "B"), rename("B", "B.new")]),
+        ("swapped through a third name", vec![], vec![rename("A", "third"), rename("B", "A"), rename("third", "B")]),
+        ("swapped at once", vec![], vec![at_once("0x0041 B\n0x0042 A\n")]),
+        ("handed on at once", vec![], vec![at_once("0x0041 B\n0x0042 B.new\n")]),
+        ("the name of a removed glyph", vec![], vec![remove("E"), rename("A", "E"), rename("E", "A.two")]),
+        (
+            "renamed before the version",
+            vec![new("part"), rename("part", "part.old"), new("part"), remove("part.old"), add("E", "part"), lock("E")],
+            vec![new("part.old")],
+        ),
+        ("renamed before and after", vec![rename("C", "C.old")], vec![rename("C.old", "C"), rename("A", "C.old")]),
+    ];
+    for (i, (what, earlier, later)) in table.into_iter().enumerate() {
+        let dir = folder(&format!("renames-{i}"));
+        let mut s = saved(&dir, true);
+        let run = |s: &mut Session, id: &str, p: Value| s.execute(id, &p).unwrap_or_else(|e| panic!("{what}: {id} {p}: {e}"));
+        // `A` and `D`, a composite of `B`, are locked; `B` is drawn unlike `A`.
+        s.edit("drawings", |font| {
+            font.glyph_mut("A")?.layers[0].width = 710.0;
+            font.glyph_mut("B")?.layers[0].width = 420.0;
+            font.glyph_mut("D")?.layers[0].shapes = vec![Shape::Component(Component::new("B", 40.0, 0.0))];
+            Ok(())
+        })
+        .unwrap();
+        run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["A", "D"], "locked": true}));
+        for (id, p) in earlier {
+            run(&mut s, id, p);
+        }
+        run(&mut s, "editView.setText", json!({"text": "ABD"}));
+        run(&mut s, "file.save", json!({}));
+        let was: Vec<_> = s.font().unwrap().glyphs.iter().cloned().collect();
+        for (id, p) in later {
+            run(&mut s, id, p);
+        }
+        run(&mut s, "file.save", json!({}));
+        let version = versions_of(&mut s)[0]["version"].clone();
+        run(&mut s, "file.revertTo", json!({"version": version}));
+        let now: Vec<_> = s.font().unwrap().glyphs.iter().cloned().collect();
+        assert!(now == was, "{what}");
+        assert_eq!(run(&mut s, "editView.getText", json!({}))["items"], json!(["A", "B", "D"]), "{what}");
+    }
+}
+
+/// When the glyph a locked one uses is another one now, going back changes what is drawn.
+#[test]
+fn a_version_is_refused_when_a_locked_glyph_uses_another_glyph_there() {
+    let dir = folder("other-base");
+    let mut s = saved(&dir, true);
+    let run = |s: &mut Session, id: &str, p: Value| s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"));
+    let compose = |s: &mut Session, base: &str| {
+        run(s, "glyph.toggleLocked", json!({"glyphs": ["D"], "locked": false}));
+        s.edit("a component", |font| {
+            font.glyph_mut("D")?.layers[0].shapes = vec![Shape::Component(Component::new(base, 40.0, 0.0))];
+            Ok(())
+        })
+        .unwrap();
+        run(s, "glyph.toggleLocked", json!({"glyphs": ["D"], "locked": true}));
+    };
+    compose(&mut s, "B");
+    run(&mut s, "file.save", json!({}));
+    for (from, to) in [("B", "B.old"), ("A", "B"), ("B", "B.new")] {
+        run(&mut s, "glyph.rename", json!({"glyph": from, "newName": to}));
+    }
+    // `B.new` was `A` in the version.
+    compose(&mut s, "B.new");
+    run(&mut s, "file.save", json!({}));
+    let version = versions_of(&mut s)[0]["version"].clone();
+    let e = s.execute("file.revertTo", &json!({"version": version})).unwrap_err().to_string();
+    assert!(e.contains("glyph `D` is locked"), "{e}");
+}
+
+#[test]
+fn a_save_that_changes_nothing_keeps_no_version_after_a_removal() {
+    let named = |name: &str| json!({"name": name});
+    let cases = [
+        ("font.axes", json!({"name": "Weight", "tag": "wght"}), json!({"name": "Width", "tag": "wdth"}), json!({"axis": 0})),
+        ("font.metrics", json!({"category": "x-height", "name": "Small"}), json!({"category": "x-height", "name": "Large"}), json!({"metric": 0})),
+        ("font.stems", json!({"orientation": "vertical", "name": "thin"}), json!({"orientation": "vertical", "name": "thick"}), json!({"stem": 0})),
+        ("font.numbers", named("gap"), named("shift"), json!({"number": 0})),
+    ];
+    for (list, first, second, gone) in cases {
+        let dir = folder(&format!("removal-{list}"));
+        let mut s = saved(&dir, true);
+        s.execute(&format!("{list}.add"), &first).unwrap();
+        s.execute(&format!("{list}.add"), &second).unwrap();
+        s.execute("file.save", &json!({})).unwrap();
+        s.execute("file.save", &json!({})).unwrap();
+        assert_eq!(versions_of(&mut s).len(), 1, "{list}: the second save changes nothing");
+        s.execute(&format!("{list}.remove"), &gone).unwrap();
+        s.execute("file.save", &json!({})).unwrap();
+        assert_eq!(versions_of(&mut s).len(), 2, "{list}: the removal is a change");
+        s.execute("file.save", &json!({})).unwrap();
+        assert_eq!(versions_of(&mut s).len(), 2, "{list}: the save after it is none");
+    }
 }
 
 #[test]

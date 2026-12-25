@@ -38,15 +38,7 @@ pub(crate) fn comes_back(font: &Font, l: &Layer) -> bool {
 fn location(font: &Font, l: &Layer) -> Vec<f64> {
     let master = font.masters.iter().find(|m| m.id == l.master);
     (0..font.axes.len())
-        .map(|i| {
-            l.info
-                .attrs
-                .coordinates
-                .get(i)
-                .copied()
-                .flatten()
-                .unwrap_or_else(|| master.map_or(0.0, |m| glyphcraft_model::axes::design_value(&m.location, i)))
-        })
+        .map(|i| l.info.attrs.coordinates.at_place(&font.axes, i).unwrap_or_else(|| master.map_or(0.0, |m| m.location.design(&font.axes, i))))
         .collect()
 }
 
@@ -100,5 +92,5 @@ pub(crate) fn element(b: &Brace, filename: &str, names: &[String]) -> Element {
 /// How many intermediate layers that become sparse sources take a master's value on an axis
 /// (format version 4's `-`), which comes back as the value.
 pub(crate) fn master_values(font: &Font) -> usize {
-    font.glyphs.iter().flat_map(|g| g.layers.iter()).filter(|l| comes_back(font, l) && l.info.attrs.coordinates.iter().any(Option::is_none)).count()
+    font.glyphs.iter().flat_map(|g| g.layers.iter()).filter(|l| comes_back(font, l) && l.info.attrs.coordinates.values().any(Option::is_none)).count()
 }

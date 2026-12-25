@@ -201,7 +201,7 @@ fn export_window(s: &mut Session, v: &Value) -> Result<Value> {
             layered @ Mode::Layered { .. } => (doc_font.as_ref(), layered),
             Mode::Layers { kind, .. } => (font, Mode::Layers { master: master.id.clone(), kind }),
         };
-        let assets = s.assets();
+        let assets: Arc<dyn glyphcraft_color::AssetStore> = s.files_seen();
         let mut files = ColorFiles::default();
         let mut held = Held::default();
         let mut looked_at = HashSet::new();

@@ -143,24 +143,42 @@ impl What {
     }
 }
 
-/// The drawings both fonts have, in the order of the font: by place and name, by place, by name; a single drawing goes
+/// The drawings both fonts have, in the order of the font: by place and name, by a single name, by place, by name; a drawing alone goes
 /// with a single one, and with nothing in common the ones both fonts start from do. The id here, the id there.
 pub fn masters(now: &Font, then: &Font) -> Vec<(String, String)> {
+    let found = masters_in_common(now, then, false);
+    if found.is_empty()
+        && let (Ok(a), Ok(b)) = (now.default_master(), then.default_master())
+    {
+        return vec![(a.id.clone(), b.id.clone())];
+    }
+    found
+}
+
+/// The masters both fonts have, each once, in the order of `now`: by place and name, by a name each font has once, by place, by
+/// name: two fonts need not measure their places alike. The id here, the id there. An id says something only when both are one document, where it comes first: fonts that have nothing to do with each
+/// other all begin at `m01`.
+pub(crate) fn masters_in_common(now: &Font, then: &Font, one_document: bool) -> Vec<(String, String)> {
     let axes_alike = !now.axes.is_empty() && now.axes.len() == then.axes.len() && now.axes.iter().zip(then.axes.iter()).all(|(a, b)| a.tag == b.tag);
     let place = |a: &Master, b: &Master| {
-        axes_alike && (0..now.axes.len()).all(|i| (axes::design_value(&a.location, i) - axes::design_value(&b.location, i)).abs() < EXACT)
+        axes_alike && (0..now.axes.len()).all(|i| (a.location.design(&now.axes, i) - b.location.design(&then.axes, i)).abs() < EXACT)
     };
     let name = |a: &Master, b: &Master| now.master_name(a).eq_ignore_ascii_case(then.master_name(b));
     let mut used: HashSet<&str> = HashSet::new();
     let mut found: HashMap<&str, &str> = HashMap::new();
-    for pass in 0..3 {
+    let once = |a: &Master, b: &Master| {
+        name(a, b) && now.masters.iter().filter(|x| name(x, b)).count() == 1 && then.masters.iter().filter(|x| name(a, x)).count() == 1
+    };
+    for pass in usize::from(!one_document)..5 {
         for a in now.masters.iter() {
             if found.contains_key(a.id.as_str()) {
                 continue;
             }
             let fits = |b: &Master| match pass {
-                0 => place(a, b) && name(a, b),
-                1 => place(a, b),
+                0 => a.id == b.id,
+                1 => place(a, b) && name(a, b),
+                2 => once(a, b),
+                3 => place(a, b),
                 _ => name(a, b),
             };
             let b = then.masters.iter().find(|b| !used.contains(b.id.as_str()) && fits(b));
@@ -169,11 +187,6 @@ pub fn masters(now: &Font, then: &Font) -> Vec<(String, String)> {
                 found.insert(a.id.as_str(), b.id.as_str());
             }
         }
-    }
-    if found.is_empty()
-        && let (Ok(a), Ok(b)) = (now.default_master(), then.default_master())
-    {
-        found.insert(a.id.as_str(), b.id.as_str());
     }
     now.masters.iter().filter_map(|a| found.get(a.id.as_str()).map(|b| (a.id.clone(), (*b).to_string()))).collect()
 }
@@ -510,7 +523,8 @@ impl Matched<'_> {
         plan.along.iter().chain(&plan.letters).filter(|n| self.here(n).is_none()).cloned().collect()
     }
 
-    /// Takes the letters of `plan` over into `font`, the font [`Matched::now`] on its way to change: at the drawing `only`
+    /// Takes the letters of `plan` over into `font`, the font [`Matched::now`] on its way to change, whose numbers the axes of
+    /// [`Matched::then`] have: at the drawing `only`
     /// of it, or at all of them. `kin` says that both are the same font at different times, so that everything else a
     /// letter holds comes back with it. Returns the layers whose hints and guides came with them, and the letters with a layer that
     /// comes back where another source of the letter stands by now: that layer is left out of interpolation.

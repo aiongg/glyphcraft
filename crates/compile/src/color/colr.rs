@@ -140,7 +140,12 @@ pub fn build_variable(
             })
             .collect();
         if refs.len() != gids.len() {
-            return Err(table_error(format!("glyph `{}` has {} colour layers but {} layer glyphs", g.glyph, refs.len(), gids.len())));
+            return Err(table_error(format!(
+                "glyph `{}` needs one layer glyph for each color layer: it has {} for {}",
+                g.glyph,
+                gids.len(),
+                refs.len()
+            )));
         }
         layer_gids.insert(g.glyph.as_str(), gids);
     }

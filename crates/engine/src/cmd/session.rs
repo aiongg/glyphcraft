@@ -121,13 +121,7 @@ fn run_naming_files<T>(s: &mut Session, label: &str, command: &str, f: impl FnOn
                 crate::EngineError::BadParams { message, .. } => message,
                 e => e.to_string(),
             };
-            let names: Vec<String> = left.iter().take(20).map(|f| f.display().to_string()).collect();
-            let more = left.len().saturating_sub(names.len());
-            let more = if more > 0 { format!(", {more} more") } else { String::new() };
-            Err(crate::EngineError::BadParams {
-                command: command.into(),
-                message: format!("{why}; these files could not be put back: {}{more}", names.join(", ")),
-            })
+            Err(crate::EngineError::BadParams { command: command.into(), message: format!("{why}; {}", glyphcraft_format::rollback::names(&left)) })
         }
     }
 }
@@ -144,6 +138,7 @@ fn run_steps(s: &mut Session, p: &Params, steps: &[Value], mut every: Option<&mu
         if let (Some(roots), Some(spec)) = (crate::file_access::current(), super::registry::find(id)) {
             params = crate::file_access::command::check(s, spec, &params, &roots).map_err(|e| p.bad(format!("step {i} (`{id}`) failed: {e}")))?;
         }
+        super::host_steps::refuse(s, id, &params).map_err(|e| p.bad(format!("step {i} (`{id}`) failed: {e}")))?;
         s.note_target(id, &params);
         // A cancel stays a cancel, so the caller can tell it from a step that failed.
         let run = match every.as_deref_mut() {

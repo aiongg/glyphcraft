@@ -826,7 +826,10 @@ pub fn cff2_font(
                 return Ok((Cff2Glyph { name: g.glyph.clone(), vsindex: 0, path: blend_ops(shape, &values, &[]), hints }, notes));
             }
             if g.locations.len() != ops.len() {
-                return Err(bad(&g.glyph, format!("it has {} source locations but {} source outlines", g.locations.len(), ops.len())));
+                return Err(bad(
+                    &g.glyph,
+                    format!("it needs one source outline for each source location: it has {} for {}", ops.len(), g.locations.len()),
+                ));
             }
             let model = models.get(&g.locations).map_err(|e| bad(&g.glyph, e))?;
             let values: Vec<Vec<f64>> = ops.iter().map(|o| flat(o, rounding)).collect();

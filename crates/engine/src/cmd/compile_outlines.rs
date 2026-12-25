@@ -375,7 +375,11 @@ fn with_lines_repaired(font: &Font, warnings: &mut Vec<String>) -> Result<Font> 
     let Some((repaired, repairs)) = glyphcraft_interp::repair::lines_to_curves(font, &designspace) else { return Ok(font.clone()) };
     warnings.extend(repairs.iter().take(MAX_REPAIR_NOTES).map(|r| r.describe(font)));
     if repairs.len() > MAX_REPAIR_NOTES {
-        warnings.push(format!("lines of {} more shapes became curves, as other layers have them", repairs.len() - MAX_REPAIR_NOTES));
+        warnings.push(format!(
+            "lines of {} {shapes} became curves, as other layers have them",
+            repairs.len() - MAX_REPAIR_NOTES,
+            shapes = glyphcraft_model::noun(repairs.len() - MAX_REPAIR_NOTES, "more shape", "more shapes")
+        ));
     }
     let (repaired, hints) = glyphcraft_hinting::remap_after_edit(font, repaired, &glyphcraft_hinting::Renumbered::default())
         .map_err(|e| EngineError::Internal(format!("moving the hints of the repaired glyphs: {e}")))?;
@@ -613,6 +617,7 @@ fn glyph_data(p: &Params, s: &Session, paths: &[&str], notes: &mut Vec<String>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glyphcraft_model::PerAxis;
 
     #[test]
     fn a_bump_is_read_from_its_text() {
@@ -653,7 +658,7 @@ mod tests {
         );
         let mut font = Font::new("Fix");
         font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
-        let master = |id: &str, at: f64| Master { id: id.into(), name: id.into(), location: vec![at], ..Master::default() };
+        let master = |id: &str, at: f64| Master { id: id.into(), name: id.into(), location: PerAxis::as_read(vec![at]), ..Master::default() };
         font.masters = Arc::new(vec![master("thin", 100.0), master("black", 900.0)]);
         let mut a = Glyph::new("a");
         a.layers = vec![thin, black];

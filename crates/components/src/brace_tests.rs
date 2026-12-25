@@ -4,11 +4,11 @@
 
 use std::sync::Arc;
 
-use glyphcraft_model::{Anchor, Axis, Component, Font, Glyph, GlyphTable, Layer, Master, Path, Shape};
+use glyphcraft_model::{Anchor, Axis, Component, Font, Glyph, GlyphTable, Layer, Master, Path, PerAxis, Shape};
 
 use crate::align::align_layer;
 use crate::metrics::{derived_metrics, realign, realign_glyphs};
-use crate::propagate::effective_anchors;
+use crate::propagate::{effective_anchors, effective_anchors_of_layers};
 
 fn built_in() -> glyphcraft_glyphdata::GlyphData {
     glyphcraft_glyphdata::GlyphData::new().unwrap()
@@ -25,7 +25,7 @@ fn layer(master: &str, width: f64, rect: Option<(f64, f64)>, anchors: &[(&str, f
 
 fn brace(mut l: Layer, id: &str, wght: f64) -> Layer {
     l.id = id.into();
-    l.info.attrs.coordinates = vec![Some(wght)];
+    l.info.attrs.coordinates = PerAxis::as_read(vec![Some(wght)]);
     l
 }
 
@@ -49,8 +49,8 @@ fn font() -> Font {
     let mut f = Font::new("Brace");
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(vec![
-        Master { id: "light".into(), name: "Light".into(), location: vec![400.0], ..Master::default() },
-        Master { id: "bold".into(), name: "Bold".into(), location: vec![900.0], ..Master::default() },
+        Master { id: "light".into(), name: "Light".into(), location: PerAxis::as_read(vec![400.0]), ..Master::default() },
+        Master { id: "bold".into(), name: "Bold".into(), location: PerAxis::as_read(vec![900.0]), ..Master::default() },
     ]);
     let a = glyph(
         "A",
@@ -129,6 +129,38 @@ fn intermediate_layer_without_a_base_layer_there_reads_the_base_interpolated() {
     assert_anchors(&f, "acutealt", "acutealt-650", &[("_top", 100.0, 700.0), ("top", 100.0, 900.0)]);
 }
 
+/// A base with more layers than are read has another drawing at the location than its master layer: nothing is taken
+/// from it, and the failure is reported.
+#[test]
+fn an_intermediate_layer_does_not_take_the_master_layer_of_a_base_with_too_many_layers() {
+    let mut f = font();
+    let mut add = |count: usize| {
+        let mut g = f.glyph_mut("A").unwrap();
+        for i in 0..count {
+            let at = 501.0 + g.layers.len() as f64;
+            g.layers.push(brace(layer("light", 500.0, Some((25.0, 475.0)), &[("top", 260.0, 720.0)]), &format!("more {at} {i}"), at));
+        }
+        drop(g);
+        f.clone()
+    };
+    let width = |f: &Font, id: &str| f.glyph("Aalt").unwrap().layers.iter().find(|l| l.id == id).unwrap().width;
+    // The two masters, the layer at 500 and these are the most that are read.
+    let most = add(61);
+    assert!(effective_anchors(&most, "Aalt", "Aalt-650").is_ok());
+    assert!(width(&realign_glyphs(most, &built_in(), &["A".into()]).unwrap(), "Aalt-650") > 400.0);
+
+    let past = add(1);
+    let limit = |e: crate::ComponentsError| matches!(e, crate::ComponentsError::LimitExceeded { limit: 64, .. });
+    assert!(limit(effective_anchors(&past, "Aalt", "Aalt-650").unwrap_err()));
+    assert!(limit(align_layer(&past, &built_in(), "Aalt", "Aalt-650").unwrap_err()));
+    let found = effective_anchors_of_layers(&past, None, &[("Aalt", "Aalt-650")]);
+    assert!(found.anchors[0].is_empty() && found.failed.len() == 1, "{:?}", found.failed);
+    // A layer of the base at the very location needs no others, and the master layers follow as before.
+    assert_anchors(&past, "Aalt", "Aalt-500", &[("top", 260.0, 720.0)]);
+    let realigned = realign_glyphs(past, &built_in(), &["A".into()]).unwrap();
+    assert_eq!([width(&realigned, "Aalt-650"), width(&realigned, "light")], [1.0, 400.0]);
+}
+
 #[test]
 fn aligned_intermediate_layer_takes_the_base_width_and_anchors_at_its_location() {
     let f = font();
@@ -198,7 +230,7 @@ fn a_moved_master_moves_only_intermediate_layers() {
     let mut f = realign_glyphs(f, &built_in(), &all).unwrap();
     f.glyphs.get_mut("Aalt").unwrap().layers[0].width = 999.0;
     let mut new = f.clone();
-    Arc::make_mut(&mut new.masters)[1].location = vec![800.0];
+    Arc::make_mut(&mut new.masters)[1].location = PerAxis::as_read(vec![800.0]);
     let out = realign(&f, new, &built_in()).unwrap();
     let width = |id: &str| out.glyph("Aalt").unwrap().layers.iter().find(|l| l.id == id).unwrap().width;
     // Halfway now from A's layer at 500 (500 wide) to its Bold master (600).

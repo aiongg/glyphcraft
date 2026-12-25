@@ -168,11 +168,12 @@ fn plan_pfm(p: &Params, font: &Font, doc: &pfm::Pfm) -> Result<Plan> {
         let value = round_half_up(f64::from(k.value) * scale);
         if !VALUE_RANGE.contains(&value) {
             return Err(p.bad(format!(
-                "the pair of codes {} and {} is {value} units at the font's units per em; kerning values run from {} to {}",
+                "the pair of codes {} and {} is {value} {units} at the font's units per em; kerning values run from {} to {}",
                 k.first,
                 k.second,
                 VALUE_RANGE.start(),
-                VALUE_RANGE.end()
+                VALUE_RANGE.end(),
+                units = glyphcraft_model::noun(value, "unit", "units")
             )));
         }
         out.pairs.push(NewPair { left: Side::Glyph(left.to_string()), right: Side::Glyph(right.to_string()), value });
@@ -232,7 +233,12 @@ pub(crate) fn import_beside(path: &std::path::Path, font: &mut Font, warnings: &
     }
     let missing = plan.unknown_glyphs.len() + plan.unknown_codes.len();
     if missing > 0 {
-        warnings.push(format!("{missing} glyphs or codes of the kerning in `{}` are not in the font, so their pairs were left out", clip(&name)));
+        warnings.push(format!(
+            "{missing} {glyphs} of the kerning in `{}` {are} pairs were left out",
+            clip(&name),
+            glyphs = glyphcraft_model::noun(missing, "glyph or code", "glyphs or codes"),
+            are = glyphcraft_model::noun(missing, "is not in the font, so its", "are not in the font, so their")
+        ));
     }
     Some(name)
 }

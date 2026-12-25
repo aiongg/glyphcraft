@@ -33,9 +33,10 @@ use glyphcraft_geom::{Affine, Point, Vec2, round_point, round_to_grid};
 use glyphcraft_model::attach::{is_attachment, is_cap};
 use glyphcraft_model::corner::is_corner;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::guide_follow::{Holder, place_x, placed_x};
+use glyphcraft_model::guide_follow::{Holder, can_place, place_x, placed_x};
 use glyphcraft_model::{
-    Component, Font, Guide, Hint, Layer, LayerParts, LayerPartsMut, LayerSide, MAX_LAYER_HINTS, Node, NodeKind, Path, Shape, Transform, hint_place,
+    Component, Font, Guide, Hint, Layer, LayerParts, LayerPartsMut, LayerSide, MAX_COORDINATE, MAX_LAYER_HINTS, Node, NodeKind, Path, Shape,
+    Transform, hint_place,
 };
 
 use super::matching::Plan;
@@ -446,6 +447,23 @@ fn check_something_moves(t: &Targets, points: &BTreeMap<usize, BTreeSet<usize>>,
     Err(t.bad(message))
 }
 
+/// Fails when the move would take a guide further from what its x counts from than it can be stored.
+fn check_guides_fit(t: &Targets, local: &[Guide], global: &[Guide], width: f64, d: Vec2, step: f64) -> Result<()> {
+    for at in &t.guides {
+        let (guides, holder) = match at.scope {
+            GuideScope::Local => (local, Holder::Layer),
+            GuideScope::Global => (global, Holder::Master),
+        };
+        let Some(g) = guides.get(at.index) else { continue };
+        let now = placed_x(g, holder, width);
+        let x = round_to_grid(now + d.x, step);
+        if x != now && !can_place(g, x, holder, width) {
+            return Err(t.bad(format!("a guide would be further than {MAX_COORDINATE} from what its x counts from")));
+        }
+    }
+    Ok(())
+}
+
 /// Moves (or, with `duplicate`, copies and moves the copies of) what `t` names in `font` by
 /// `d`. Returns the selection afterwards: the same targets, or the copies. A move leaves locked
 /// and automatically aligned components where they are (see the module notes); `alone` says the
@@ -454,6 +472,7 @@ pub(super) fn apply(font: &mut Font, data: &GlyphData, t: &Targets, d: Vec2, mod
     let (master, width, points, held) = {
         let r = t.resolve(font)?;
         let held = if duplicate { BTreeMap::new() } else { held_components(font, data, t, &r) };
+        check_guides_fit(t, &r.parts.guides, &r.master.guides, r.layer.width, d, step)?;
         (r.master.id.clone(), r.layer.width, points_by_shape(t, r.parts), held)
     };
     if alone {

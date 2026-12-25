@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use glyphcraft_compile::Options;
 use glyphcraft_compile::var::{VarFlavour, VariableOptions, compile_variable};
-use glyphcraft_model::{Axis, Component, Font, Glyph, GlyphTable, Instance, Layer, Master, Path, Shape};
+use glyphcraft_model::{Axis, Component, Font, Glyph, GlyphTable, Instance, Layer, Master, Path, PerAxis, Shape};
 use read_fonts::tables::glyf::Glyph as RGlyph;
 use read_fonts::types::{F2Dot14, GlyphId};
 use read_fonts::{FontData, FontRead, FontRef, TableProvider};
@@ -47,15 +47,18 @@ fn weight_font(family: &str, glyphs: Vec<Arc<Glyph>>, kern: (&str, &str, f64, f6
     let mut f = Font::new(family);
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(vec![
-        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..Master::default() },
-        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..Master::default() },
+        Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..Master::default() },
+        Master { id: "black".into(), name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..Master::default() },
     ]);
     f.glyphs = GlyphTable::from_glyphs(glyphs);
     let kerning = Arc::make_mut(&mut f.kerning);
     kerning.ltr.set("thin", kern.0, kern.1, kern.2);
     kerning.ltr.set("black", kern.0, kern.1, kern.3);
     f.instances = Arc::new(
-        instances.iter().map(|(name, w)| Instance { name: (*name).into(), location: vec![*w], exports: true, ..Instance::default() }).collect(),
+        instances
+            .iter()
+            .map(|(name, w)| Instance { name: (*name).into(), location: PerAxis::as_read(vec![*w]), exports: true, ..Instance::default() })
+            .collect(),
     );
     let built = compile_variable(&f, None, &Options::default(), &VariableOptions { flavour, ..VariableOptions::default() }).unwrap();
     read(&built.compiled.bytes, 0).unwrap()
@@ -98,7 +101,7 @@ fn two() -> SfntFont {
 pub(super) fn two_in(flavour: VarFlavour) -> SfntFont {
     let mut brace = layer("thin", 450.0, vec![rect(0.0, 260.0)]);
     brace.id = "brace".into();
-    brace.info.attrs.coordinates = vec![Some(500.0)];
+    brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
     let glyphs = vec![
         glyph("b", 0x62, vec![layer("thin", 320.0, vec![rect(0.0, 120.0)]), layer("black", 520.0, vec![rect(0.0, 320.0)])]),
         glyph("c", 0x63, vec![layer("thin", 300.0, vec![rect(0.0, 100.0)]), layer("black", 500.0, vec![rect(0.0, 300.0)]), brace]),
@@ -241,8 +244,8 @@ fn fonts_with_different_axes_or_a_static_font_are_refused() {
         let mut f = Font::new("Narrow");
         f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         f.masters = Arc::new(vec![
-            Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..Master::default() },
-            Master { id: "bold".into(), name: "Bold".into(), location: vec![700.0], ..Master::default() },
+            Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..Master::default() },
+            Master { id: "bold".into(), name: "Bold".into(), location: PerAxis::as_read(vec![700.0]), ..Master::default() },
         ]);
         f.glyphs = GlyphTable::from_glyphs(vec![glyph(
             "x",

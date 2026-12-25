@@ -2,6 +2,7 @@
 //! File › Export and `font.compile` run them (`engine/src/export_steps.rs`).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -540,15 +541,15 @@ fn a_setting_filter_reaches_the_intermediate_layers_of_a_variable_font() {
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let template = f.masters[0].clone();
     f.masters = Arc::new(vec![
-        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..template.clone() },
-        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..template },
+        Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..template.clone() },
+        Master { id: "black".into(), name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..template },
     ]);
     let filter = Params(vec![Param::new("Filter", text("RoundCorner; 20"))]);
     f.instances = Arc::new(vec![Instance { name: "VF".into(), kind: Some("variable".into()), params: filter, ..Instance::default() }]);
     let mut brace = layer("thin", "n500", 600.0, vec![rect(260.0)]);
-    brace.info.attrs.coordinates = vec![Some(500.0)];
+    brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
     let mut composite_brace = layer("thin", "m500", 600.0, vec![component()]);
-    composite_brace.info.attrs.coordinates = vec![Some(500.0)];
+    composite_brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
     let mut n = Glyph::new("n");
     n.unicodes = vec![0x6E];
     n.layers = vec![layer("thin", "thin", 500.0, vec![rect(100.0)]), layer("black", "black", 700.0, vec![rect(300.0)]), brace];
@@ -604,11 +605,11 @@ fn variable_session(settings: Vec<(&str, Vec<(&str, PValue)>)>) -> Session {
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let template = f.masters[0].clone();
     f.masters = Arc::new(vec![
-        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..template.clone() },
-        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..template },
+        Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..template.clone() },
+        Master { id: "black".into(), name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..template },
     ]);
     let mut brace = layer("thin", "h500", 640.0, 260.0);
-    brace.info.attrs.coordinates = vec![Some(500.0)];
+    brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
     let mut h = Glyph::new("H");
     h.unicodes = vec![0x48];
     h.layers = vec![layer("thin", "thin", 501.0, 100.0), layer("black", "black", 700.0, 300.0), brace];
@@ -810,7 +811,7 @@ fn disable_masters_takes_a_master_id_at_export() {
     let mut s = variable_session(vec![("Full", vec![]), ("Reduced", vec![("Disable Masters", text("mid"))])]);
     s.edit("third master", |font| {
         let mut mid = font.masters[1].clone();
-        (mid.id, mid.name, mid.location) = ("mid".into(), "Ultra".into(), vec![1000.0]);
+        (mid.id, mid.name, mid.location) = ("mid".into(), "Ultra".into(), PerAxis::as_read(vec![1000.0]));
         Arc::make_mut(&mut font.masters).push(mid);
         let mut h = font.glyph_mut("H")?;
         let mut layer = h.layers[1].clone();
@@ -870,8 +871,8 @@ fn a_filter_shifts_every_source_of_a_composite_by_its_bases_origin() {
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let template = f.masters[0].clone();
     f.masters = Arc::new(vec![
-        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..template.clone() },
-        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..template },
+        Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..template.clone() },
+        Master { id: "black".into(), name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..template },
     ]);
     let filter = Params(vec![Param::new("Filter", text("Transformations;OffsetX:20;"))]);
     f.instances = Arc::new(vec![Instance { name: "VF".into(), kind: Some("variable".into()), params: filter, ..Instance::default() }]);
@@ -882,7 +883,7 @@ fn a_filter_shifts_every_source_of_a_composite_by_its_bases_origin() {
     m.unicodes = vec![0x6D];
     m.layers = vec![layer("thin", "thin", component()), layer("black", "black", component()), layer("thin", "m500", component())];
     for g in [&mut n, &mut m] {
-        g.layers[2].info.attrs.coordinates = vec![Some(500.0)];
+        g.layers[2].info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
     }
     for l in &mut n.layers {
         l.anchors.push(Anchor::new("*origin", 40.0, 0.0));
@@ -959,8 +960,8 @@ fn between_masters(instances: Vec<Placed<'_>>) -> Session {
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let template = f.masters[0].clone();
     f.masters = Arc::new(vec![
-        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..template.clone() },
-        Master { id: "black".into(), name: "Black".into(), location: vec![700.0], ..template },
+        Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..template.clone() },
+        Master { id: "black".into(), name: "Black".into(), location: PerAxis::as_read(vec![700.0]), ..template },
     ]);
     f.glyphs = GlyphTable::from_glyphs(vec![
         Arc::new(glyph("H", Some('H'), vec![layer("thin", 600.0, bar(30.0, 330.0)), layer("black", 900.0, bar(90.0, 690.0))])),
@@ -973,7 +974,7 @@ fn between_masters(instances: Vec<Placed<'_>>) -> Session {
     kerning.ltr.set("black", "H", "H", -90.0);
     let instance = |(name, at, params): (&str, f64, Vec<(&str, PValue)>)| {
         let params = Params(params.into_iter().map(|(k, v)| Param::new(k, v)).collect());
-        Instance { name: name.into(), location: vec![at], params, exports: true, ..Instance::default() }
+        Instance { name: name.into(), location: PerAxis::as_read(vec![at]), params, exports: true, ..Instance::default() }
     };
     f.instances = Arc::new(instances.into_iter().map(instance).collect());
     let mut s = Session::new();
@@ -1091,7 +1092,7 @@ fn a_filter_runs_on_the_drawing_an_instance_at_a_master_takes() {
                 let mut l = h.layers[i].clone();
                 l.id = id.into();
                 l.shapes = vec![Shape::Path(Contour::rect(x0, 0.0, x1, 700.0))];
-                l.info.attrs.axis_rules = vec![AxisRule { min: Some(600.0), max: None }];
+                l.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }]);
                 h.layers.push(l);
             }
             Ok(())
@@ -1126,7 +1127,7 @@ fn an_interpolated_instance_at_a_master_runs_the_steps_of_that_master() {
                 for (i, id) in ["thinAlternate", "blackAlternate"].into_iter().enumerate() {
                     let mut l = b.layers[i].clone();
                     l.id = id.into();
-                    l.info.attrs.axis_rules = vec![AxisRule { min: Some(600.0), max: None }];
+                    l.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }]);
                     b.layers.push(l);
                 }
             }

@@ -34,3 +34,24 @@ fn metric_parameters_with_a_fraction_are_rounded_not_ignored() {
     assert_eq!((m.vhea_ascender, m.vhea_descender, m.vhea_line_gap), (513.0, -512.0, 1.0));
     assert!(info.vertical, "all three `vhea` values are stated");
 }
+
+/// A master's metrics read on their own are those a build of it writes, its parameters before the font's.
+#[test]
+fn the_metrics_of_a_master_are_those_of_its_build() {
+    let number = |v: f64| Value::Number(Number::float(v).unwrap());
+    let mut f = Font::new("Two");
+    let mut second = f.masters[0].clone();
+    second.id = "second".into();
+    second.params.set("typoAscender", number(880.0));
+    second.params.set(ITALIC_ANGLE, number(12.0));
+    Arc::make_mut(&mut f.masters).push(second);
+    f.info.params.set("typoAscender", number(910.0));
+    f.add_glyph("a", vec![0x61], 500.0).unwrap();
+    let ids: Vec<String> = f.masters.iter().map(|m| m.id.clone()).collect();
+    for (id, ascender) in ids.iter().zip([910.0, 880.0]) {
+        let of_master = GlobalMetrics::of_master(&f, id).unwrap();
+        let built = derive(&f.resolve(&Target::Master(id.clone())).unwrap(), "", &mut Vec::new()).metrics;
+        assert_eq!((of_master, of_master.typo_ascender), (built, ascender));
+    }
+    assert!(GlobalMetrics::of_master(&f, "none").is_err());
+}

@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use glyphcraft_model::{Anchor, Axis, Component, Font, Glyph, Instance, Layer, Master, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Anchor, Axis, Component, Font, Glyph, Instance, Layer, Master, Node, NodeKind, Path, PerAxis, Shape};
 
 use glyphcraft_geom::contour_match::min_cost_matching;
 
@@ -14,6 +14,7 @@ use crate::{AuditContext, AuditServices, CompatibilityReport, Config, LayerRepor
 const L: NodeKind = NodeKind::Line;
 const C: NodeKind = NodeKind::Curve;
 const O: NodeKind = NodeKind::OffCurve;
+const Q: NodeKind = NodeKind::QCurve;
 
 type Pts = Vec<(f64, f64, NodeKind)>;
 
@@ -60,9 +61,9 @@ fn font() -> Font {
     font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     let masters = Arc::make_mut(&mut font.masters);
     if let Some(m) = masters.first_mut() {
-        m.location = vec![400.0];
+        m.location = PerAxis::as_read(vec![400.0]);
     }
-    masters.push(Master { id: "m02".into(), name: "Bold".into(), location: vec![700.0], ..Default::default() });
+    masters.push(Master { id: "m02".into(), name: "Bold".into(), location: PerAxis::as_read(vec![700.0]), ..Default::default() });
     font
 }
 
@@ -197,6 +198,124 @@ fn heuristic_tests_match_the_reference() {
     assert!(run_glyph(&font, "kink", "check.variations.kink", &config).findings.is_empty());
 }
 
+/// A kink is told only of two contours that go node for node into each other. Compared by their number alone, the nodes of
+/// `quadratic`, `kinds`, `start` and `direction` make corners, though the outlines of the last two have none where they match.
+#[test]
+fn a_kink_is_told_only_of_contours_that_match() {
+    let (from, to) = (kinky((-10.0, 0.0), (200.0, 0.0)), kinky((-187.9385, -68.404), (9.396926, 3.420201)));
+    let mut fewer = to.clone();
+    fewer.remove(4);
+    let mut straight = to.clone();
+    for (node, kind) in [(0, L), (5, L), (6, L)] {
+        straight[node].2 = kind;
+    }
+    // A round shape with uneven handles at its top, and the same a tenth larger, from its top on.
+    let round = |r: f64, at: f64| {
+        let (k, m) = (r * 0.55, r * 0.275);
+        let half = [(at + r, at, C), (at + r, at + k, O), (at + m, at + r, O), (at, at + r, C), (at - k, at + r, O), (at - r, at + k, O)];
+        let rest = [(at - r, at, C), (at - r, at - k, O), (at - k, at - r, O), (at, at - r, C), (at + k, at - r, O), (at + r, at - k, O)];
+        half.into_iter().chain(rest).collect::<Pts>()
+    };
+    let mut turned = round(220.0, 300.0);
+    turned.rotate_left(3);
+    // An uneven shape, and the same a tenth larger, which matches it node for node before it is reversed.
+    let uneven: Pts = vec![
+        (500.0, 300.0, C),
+        (500.0, 410.0, O),
+        (445.0, 447.0, O),
+        (300.0, 500.0, C),
+        (279.0, 508.0, O),
+        (100.0, 410.0, O),
+        (100.0, 300.0, C),
+        (100.0, 190.0, O),
+        (146.0, 100.0, O),
+        (300.0, 100.0, C),
+        (322.0, 100.0, O),
+        (500.0, 190.0, O),
+    ];
+    let larger: Pts = uneven.iter().map(|&(x, y, kind)| (300.0 + (x - 300.0) * 1.1, 300.0 + (y - 300.0) * 1.1, kind)).collect();
+    let mut reversed = nodes(&larger);
+    reversed.reverse();
+
+    // The same quadratic segments, with other on-curve points left out.
+    let quads: [Pts; 2] = [
+        vec![
+            (462.0, 277.0, Q),
+            (462.0, 441.0, O),
+            (238.0, 528.0, O),
+            (100.0, 300.0, O),
+            (168.0, 188.0, Q),
+            (238.0, 72.0, O),
+            (329.0, 107.0, Q),
+            (462.0, 159.0, O),
+        ],
+        vec![
+            (470.0, 297.0, Q),
+            (470.0, 448.0, O),
+            (328.0, 503.0, Q),
+            (235.0, 540.0, O),
+            (195.0, 473.0, Q),
+            (90.0, 300.0, O),
+            (235.0, 60.0, O),
+            (470.0, 152.0, O),
+        ],
+    ];
+    // An oval that turns by 40 degrees, with the right start.
+    let oval: [Pts; 2] = [
+        vec![
+            (542.0, 300.0, C),
+            (542.0, 346.0, O),
+            (477.0, 383.0, O),
+            (300.0, 383.0, C),
+            (206.0, 383.0, O),
+            (58.0, 365.0, O),
+            (58.0, 300.0, C),
+            (58.0, 249.0, O),
+            (113.0, 217.0, O),
+            (300.0, 217.0, C),
+            (408.0, 217.0, O),
+            (542.0, 273.0, O),
+        ],
+        vec![
+            (442.0, 417.0, C),
+            (343.0, 538.0, O),
+            (206.0, 509.0, O),
+            (159.0, 471.0, C),
+            (52.0, 383.0, O),
+            (50.0, 313.0, O),
+            (158.0, 183.0, C),
+            (256.0, 63.0, O),
+            (340.0, 46.0, O),
+            (441.0, 129.0, C),
+            (524.0, 198.0, O),
+            (501.0, 346.0, O),
+        ],
+    ];
+
+    let path = |points: &Pts| Shape::Path(nodes(points));
+    let cases: [(&str, Shape, Shape, Vec<usize>); 9] = [
+        ("quadratic", path(&quads[0]), path(&quads[1]), vec![]),
+        ("turning", path(&oval[0]), path(&oval[1]), vec![3]),
+        ("real", path(&from), path(&to), vec![0]),
+        ("fewer", path(&from), path(&fewer), vec![]),
+        ("kinds", path(&from), path(&straight), vec![]),
+        ("start", path(&round(200.0, 300.0)), path(&turned), vec![]),
+        ("startSame", path(&round(200.0, 300.0)), path(&round(220.0, 300.0)), vec![]),
+        ("direction", path(&uneven), Shape::Path(reversed), vec![]),
+        ("directionSame", path(&uneven), path(&larger), vec![]),
+    ];
+    let mut font = font();
+    for (name, a, b, _) in &cases {
+        font.glyphs.push(glyph(name, vec![a.clone()], vec![b.clone()]));
+    }
+    for (name, .., want) in &cases {
+        let r = run_glyph(&font, name, "check.variations.kink", &Config::default());
+        assert!(r.skipped.is_empty(), "{name}: {:?}", r.skipped);
+        let told: Vec<usize> = r.findings.iter().map(|f| f.data["node"] as usize).collect();
+        assert_eq!(&told, want, "{name}: {:#?}", r.findings);
+    }
+}
+
 #[test]
 fn overweight_reports_a_halfway_contour_heavier_than_both_masters() {
     let mut font = font();
@@ -225,7 +344,7 @@ fn structural_checks_report_each_mismatch_once() {
     font.glyphs.push(acute);
     // Present in two of three masters, so the third master lacks it.
     let masters = Arc::make_mut(&mut font.masters);
-    masters.push(Master { id: "m03".into(), name: "Light".into(), location: vec![300.0], ..Default::default() });
+    masters.push(Master { id: "m03".into(), name: "Light".into(), location: PerAxis::as_read(vec![300.0]), ..Default::default() });
     for g in ["A", "O", "n", "t", "Aacute", "acute"] {
         if g == "acute" {
             continue;
@@ -282,8 +401,8 @@ fn structural_checks_report_each_mismatch_once() {
 fn masters_are_compared_with_their_neighbour_toward_the_default() {
     let mut font = font();
     let masters = Arc::make_mut(&mut font.masters);
-    masters.push(Master { id: "m03".into(), name: "Light".into(), location: vec![300.0], ..Default::default() });
-    masters.push(Master { id: "m04".into(), name: "Black".into(), location: vec![900.0], ..Default::default() });
+    masters.push(Master { id: "m03".into(), name: "Light".into(), location: PerAxis::as_read(vec![300.0]), ..Default::default() });
+    masters.push(Master { id: "m04".into(), name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..Default::default() });
     let r = |x: f64| shape(&rect(x, 0.0, x + 100.0, 100.0));
     let mut g = Glyph::new("x");
     for m in ["m01", "m02", "m03"] {
@@ -303,13 +422,14 @@ fn masters_are_compared_with_their_neighbour_toward_the_default() {
 fn the_master_graph_lists_every_master_after_its_neighbour_with_its_place() {
     let mut font = font();
     font.axes.edit().push(Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Default::default() });
+    let slope = font.axes[1].id;
     let masters = Arc::make_mut(&mut font.masters);
     for m in masters.iter_mut() {
-        m.location.push(0.0);
+        m.location.set(slope, 0.0);
     }
-    masters.push(Master { id: "m03".into(), name: "Light".into(), location: vec![300.0, 0.0], ..Default::default() });
-    masters.push(Master { id: "m04".into(), name: "Medium".into(), location: vec![550.0, 0.0], ..Default::default() });
-    masters.push(Master { id: "m05".into(), name: "Italic".into(), location: vec![400.0, 1.0], ..Default::default() });
+    masters.push(Master { id: "m03".into(), name: "Light".into(), location: PerAxis::as_read(vec![300.0, 0.0]), ..Default::default() });
+    masters.push(Master { id: "m04".into(), name: "Medium".into(), location: PerAxis::as_read(vec![550.0, 0.0]), ..Default::default() });
+    masters.push(Master { id: "m05".into(), name: "Italic".into(), location: PerAxis::as_read(vec![400.0, 1.0]), ..Default::default() });
     let graph = master_graph(&font).unwrap();
     let at = |id: &str| graph.iter().position(|m| m.id == id).unwrap();
     let up = |id: &str| graph[at(id)].compared_with.clone();
@@ -369,11 +489,11 @@ fn the_designspace_setup_check_reports_what_the_engine_finds() {
 fn designspace_checks_find_shared_locations_and_extrapolated_instances() {
     let mut font = font();
     let masters = Arc::make_mut(&mut font.masters);
-    masters.push(Master { id: "m03".into(), name: "Bold Copy".into(), location: vec![700.0], ..Default::default() });
+    masters.push(Master { id: "m03".into(), name: "Bold Copy".into(), location: PerAxis::as_read(vec![700.0]), ..Default::default() });
     let mut g = glyph("a", vec![shape(&rect(0.0, 0.0, 100.0, 100.0))], vec![shape(&rect(0.0, 0.0, 120.0, 100.0))]);
     let mut brace = layer("m01", vec![shape(&rect(0.0, 0.0, 110.0, 100.0))]);
     brace.id = "brace".into();
-    brace.info.attrs.coordinates = vec![Some(400.0)];
+    brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(400.0)]);
     g.layers.push(brace);
     font.glyphs.push(g);
     let r = run_source(&font, "check.variations.mastersShareLocation", &NoServices);
@@ -382,9 +502,9 @@ fn designspace_checks_find_shared_locations_and_extrapolated_instances() {
     assert_eq!(r.findings[0].location.masters, vec!["m02".to_string(), "m03".to_string()]);
 
     let instances = Arc::make_mut(&mut font.instances);
-    instances.push(Instance { name: "Regular".into(), location: vec![400.0], ..Default::default() });
-    instances.push(Instance { name: "Black".into(), location: vec![900.0], ..Default::default() });
-    instances.push(Instance { name: "Hidden".into(), location: vec![100.0], exports: false, ..Default::default() });
+    instances.push(Instance { name: "Regular".into(), location: PerAxis::as_read(vec![400.0]), ..Default::default() });
+    instances.push(Instance { name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..Default::default() });
+    instances.push(Instance { name: "Hidden".into(), location: PerAxis::as_read(vec![100.0]), exports: false, ..Default::default() });
     let r = run_source(&font, "check.variations.instanceOutsideAxisRange", &NoServices);
     assert_eq!(r.findings.len(), 1, "{:#?}", r.findings);
     let f = &r.findings[0];
@@ -396,9 +516,9 @@ fn designspace_checks_find_shared_locations_and_extrapolated_instances() {
 fn instances_outside_the_axis_range_follow_the_static_exports_test() {
     let mut font = font();
     let instances = Arc::make_mut(&mut font.instances);
-    instances.push(Instance { name: "Regular".into(), location: vec![400.0], ..Default::default() });
-    instances.push(Instance { name: "Hair".into(), location: vec![400.0 - 1e-12], ..Default::default() });
-    instances.push(Instance { name: "Setting".into(), kind: Some("variable".into()), location: vec![900.0], ..Default::default() });
+    instances.push(Instance { name: "Regular".into(), location: PerAxis::as_read(vec![400.0]), ..Default::default() });
+    instances.push(Instance { name: "Hair".into(), location: PerAxis::as_read(vec![400.0 - 1e-12]), ..Default::default() });
+    instances.push(Instance { name: "Setting".into(), kind: Some("variable".into()), location: PerAxis::as_read(vec![900.0]), ..Default::default() });
     // Without the engine, the masters' range with no tolerance: the export extrapolates Hair.
     let r = run_source(&font, "check.variations.instanceOutsideAxisRange", &NoServices);
     let names: Vec<Option<&str>> = r.findings.iter().map(|f| f.location.instance.as_deref()).collect();
@@ -496,7 +616,12 @@ fn a_glyph_too_costly_to_compare_is_skipped_with_a_reason() {
     let mut font = font();
     let masters = Arc::make_mut(&mut font.masters);
     for i in 3..=64 {
-        masters.push(Master { id: format!("m{i:02}"), name: format!("M{i}"), location: vec![400.0 + f64::from(i) * 5.0], ..Default::default() });
+        masters.push(Master {
+            id: format!("m{i:02}"),
+            name: format!("M{i}"),
+            location: PerAxis::as_read(vec![400.0 + f64::from(i) * 5.0]),
+            ..Default::default()
+        });
     }
     let ids: Vec<String> = font.masters.iter().map(|m| m.id.clone()).collect();
     let mut g = Glyph::new("many");

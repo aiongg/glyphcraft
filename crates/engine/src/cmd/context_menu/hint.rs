@@ -273,7 +273,11 @@ impl Menu<'_> {
                     return Err("select two points first".into());
                 }
                 if !points.len().is_multiple_of(2) {
-                    return Err(format!("{} points are selected: Stem pairs them, so select an even number first", points.len()));
+                    return Err(format!(
+                        "{} {points} selected: Stem pairs them, so select an even number first",
+                        points.len(),
+                        points = glyphcraft_model::noun(points.len(), "point is", "points are")
+                    ));
                 }
                 for pair in points.chunks(2) {
                     let [a, b] = pair else { continue };

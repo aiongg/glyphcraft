@@ -358,6 +358,7 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
     use super::*;
     use glyphcraft_model::Family;
+    use glyphcraft_model::PerAxis;
     use glyphcraft_model::plist::{Str, Value as Plist};
 
     /// Puts the key `key` of another format on an anchor of `glyph`, where a UFO has no place for it.
@@ -551,13 +552,13 @@ mod tests {
         after.source.format = SourceFormat::Designspace;
         let range = glyphcraft_model::AxisRange { minimum: 400.0, default: 400.0, maximum: 700.0 };
         after.axes = vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), range: Some(range), ..Default::default() }].into();
-        Arc::make_mut(&mut after.masters)[0].location = vec![400.0];
-        let bold = glyphcraft_model::Master { id: "m02".into(), name: "Bold".into(), location: vec![700.0], ..Default::default() };
+        Arc::make_mut(&mut after.masters)[0].location = PerAxis::as_read(vec![400.0]);
+        let bold = glyphcraft_model::Master { id: "m02".into(), name: "Bold".into(), location: PerAxis::as_read(vec![700.0]), ..Default::default() };
         Arc::make_mut(&mut after.masters).push(bold);
         let mut alternate = glyphcraft_model::Layer::new("m01", 500.0);
         alternate.id = "alternate".into();
         alternate.info.name = Some("Regular [500]".into());
-        alternate.info.attrs.axis_rules = vec![glyphcraft_model::AxisRule { min: Some(500.0), max: None }];
+        alternate.info.attrs.axis_rules = PerAxis::as_read(vec![glyphcraft_model::AxisRule { min: Some(500.0), max: None }]);
         let mut g = after.glyph_mut("g0500").unwrap();
         g.export = false;
         g.layers.push(alternate);

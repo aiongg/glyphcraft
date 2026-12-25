@@ -873,11 +873,11 @@ Pixel tool
 
 Export
 
-- **Q-38** How overlap is tested for keeping TrueType components. **Answered (oracle):** neither
-  oracle tests overlap; both keep every component that is not mixed with contours, not out of the
-  F2Dot14 range and not different between masters, transformed and nested ones included. GlyphCraft
-  does the same since M2 and M3, and keeps that default (the owner's answer to
-  `docs/plans/M6.md` § 7, question 5), which departs from what the texts of Keep Overlapping
-  Components and Keep Transformed Components imply (`docs/spec/40-compile.md` § 4a).
+- **Q-38** How overlap is tested for keeping TrueType components. **Ours:** two components overlap
+  when they share more than one square unit, each drawn in full (`compile.overlappingComponents`,
+  `docs/spec/40-compile.md` § 3.8). Neither oracle tests overlap; both keep every component that is
+  not mixed with contours, not out of the F2Dot14 range and not different between masters,
+  transformed and nested ones included. GlyphCraft keeps the same ones but for those that overlap
+  under Remove Overlap. What the handbook says of the other cases differs (§ 4a there).
 - **Q-39** Composites referencing a non-exporting glyph. **Answered (oracle, M2):** that component
   is inlined with its transform composed (`export.underscoreGlyphsOmitted`).

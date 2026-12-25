@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use glyphcraft_engine::model::{
-    Anchor, Axis, Component, Font, GlyphTable, Hint, Instance, Layer, Master, MetricDef, MetricValue, Node, NodeKind, Param, Path, Shape,
+    Anchor, Axis, Component, Font, GlyphTable, Hint, Instance, Layer, Master, MetricDef, MetricValue, Node, NodeKind, Param, Path, PerAxis, Shape,
     SourceFormat, Transform, metric,
 };
 use glyphcraft_plist::{Value, openstep};
@@ -71,7 +71,7 @@ pub fn font(family: &str, axes: &[(&str, &str)], masters: &[MasterSpec]) -> (Fon
             .map(|(ms, s)| Master {
                 id: ms.id.into(),
                 name: ms.name.into(),
-                location: ms.location.clone(),
+                location: PerAxis::as_read(ms.location.clone()),
                 metric_values: [(s.asc, s.over), (s.cap, s.over), (s.xh, s.over), (0.0, -s.over), (s.desc, -s.over)]
                     .map(|(pos, over)| MetricValue { pos, over })
                     .to_vec(),

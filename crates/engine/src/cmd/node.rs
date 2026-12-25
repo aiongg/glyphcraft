@@ -872,7 +872,10 @@ fn remove_targets(s: &mut Session, v: &Value, command: &'static str) -> Result<V
             }
             let count = layer.info.hints.len();
             if let Some(&i) = hints.iter().find(|&&i| i >= count) {
-                return Err(p.bad(format!("`hints`: {i} does not resolve: the layer has {count} hints")));
+                return Err(p.bad(format!(
+                    "`hints`: {i} does not resolve: the layer has {count} {hints}",
+                    hints = glyphcraft_model::noun(count, "hint", "hints")
+                )));
             }
             // Hints first: their indices name the layer as it was given.
             remove_at(&mut layer.info.hints, &hints);

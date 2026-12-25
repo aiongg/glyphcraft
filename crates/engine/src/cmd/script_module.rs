@@ -273,6 +273,7 @@ pub(super) fn run(s: &mut Session, p: &Params) -> Result<Value> {
     if dry_run {
         return Ok(json!({ "title": title, "module": id, "steps": steps, "log": out.log }));
     }
+    super::host_steps::check(s, "script.run", &steps)?;
     let (results, outermost) = run_steps(s, &title, &steps)?;
     if outermost {
         work::seal()?;
@@ -365,7 +366,7 @@ fn summary(s: &mut Session, selection: Selection) -> Result<FontSummary> {
                     metrics.entry(def.kind.clone()).or_insert(v.pos);
                 }
             }
-            MasterSummary { id: m.id.clone(), name: m.name.clone(), location: m.location.clone(), metrics }
+            MasterSummary { id: m.id.clone(), name: m.name.clone(), location: m.location.in_order(&font.axes).into_owned(), metrics }
         })
         .collect();
     let glyphs = font

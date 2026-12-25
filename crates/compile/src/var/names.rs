@@ -20,14 +20,17 @@
 //! location takes ID 2 or 17 when that record holds its name; `STAT` labels may reuse any static
 //! record ([`NameAllocator::id_for_any`]).
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
+use glyphcraft_fontinfo::tokens::has_tokens;
 use glyphcraft_interp::{Designspace, InterpError};
 use glyphcraft_model::plist::{Number, Value};
-use glyphcraft_model::{Font, Instance, LangName, PropertyValue, Resolved, is_ufo_family, language_id};
+use glyphcraft_model::{Font, Instance, LangName, Master, PropertyValue, Resolved, is_ufo_family, language_id};
 use write_fonts::types::NameId;
 
 use crate::CompileError;
+use crate::info::{NameTokens, warn_unresolved};
 
 /// The first name ID free for font-specific names.
 pub const FIRST_FONT_NAME_ID: u16 = 256;
@@ -248,6 +251,8 @@ pub struct VariableNames {
     pub postscript_prefix: Option<String>,
     /// The file name without extension.
     pub file_stem: String,
+    /// The text tokens of the PostScript name and prefix that name nothing.
+    pub warnings: Vec<String>,
 }
 
 impl VariableNames {
@@ -256,7 +261,25 @@ impl VariableNames {
     /// repeats; and the weight and width classes, which are the axes' defaults in `fvar` (a
     /// setting's Axis Mappings can move those). For a UFO source the classes take the place of the
     /// file's own, as fontTools' `varLib` sets them (`set_default_weight_width_slant`, MIT).
-    pub(crate) fn apply(&self, designspace: &Designspace, resolved: &mut Resolved) {
+    ///
+    /// The text tokens of every other name are expanded for the setting of `font` at `setting`. Those
+    /// that name nothing stay, for the compile to warn of. In the PostScript names of variable fonts (their default language) they are gone, and
+    /// [`Self::warnings`] has them.
+    pub(crate) fn apply(&self, font: &Font, setting: Option<usize>, designspace: &Designspace, resolved: &mut Resolved) {
+        for (key, read) in [(VARIABLE_POSTSCRIPT_NAME, &self.postscript_name), (VARIATIONS_POSTSCRIPT_PREFIX, &self.postscript_prefix)] {
+            // Every parameter of the name, also a second one, is read or passed over by now.
+            resolved.params.remove(key);
+            if let Some(read) = read
+                && resolved.properties.value(key).is_some()
+            {
+                resolved.properties.set(key, read, false);
+            }
+        }
+        crate::info::expand_tokens_as(Some(font), resolved, setting, &mut Vec::new());
+        // A prefix none of whose characters a PostScript name can have is no name.
+        if resolved.properties.value(VARIATIONS_POSTSCRIPT_PREFIX).is_some_and(|v| !v.contains(|c: char| c.is_ascii_alphanumeric())) {
+            resolved.properties.remove(VARIATIONS_POSTSCRIPT_PREFIX);
+        }
         resolved.family_name.clone_from(&self.family);
         if let Some(name) = &self.postscript_name {
             resolved.properties.set(POSTSCRIPT_FONT_NAME, name, false);
@@ -341,29 +364,39 @@ fn setting_instance(font: &Font, setting: usize) -> Result<&Instance, CompileErr
 /// - File name: Variable Font File Name (or the setting's `fileName`), else the oracles' default:
 ///   the font's family name, `-` and the setting's name unless it is Regular, then `VF`, spaces
 ///   removed.
+///
+/// Text tokens are expanded as in a static font, for the setting at the origin master. A file name that
+/// is stated keeps them as written, as a static font's does.
 pub fn variable_names(font: &Font, setting: Option<usize>) -> Result<VariableNames, CompileError> {
     let inst = setting.map(|s| setting_instance(font, s)).transpose()?;
     // The setting's value first, then the font's.
     let param = |name: &str| inst.and_then(|i| param_text(&i.params, name)).or_else(|| param_text(&font.info.params, name));
     let property = |key: &str| inst.and_then(|i| property_text(&i.properties, key));
+    let origin = origin_master(font, setting);
+    let expander = || NameTokens::new(font, origin.map_or("", |m| m.id.as_str()), setting);
+    // The compile warns of the tokens left in the family and style names; the PostScript names lose
+    // theirs with their braces, so those are listed here.
+    let (mut tokens, mut stripped) = (expander(), expander());
 
     let family = param(VARIABLE_FAMILY_NAME).or_else(|| property("familyNames")).unwrap_or_else(|| font.family_name.trim().to_string());
+    let family = tokens.expanded(family);
 
     let style = match param(VARIABLE_SUBFAMILY_NAME).or_else(|| param(VARIABLE_STYLE_NAME)).or_else(|| param(VARIABLE_STYLE_NAME_KEY)) {
         Some(s) => s,
-        None => origin_name(font, setting),
+        None => origin.map_or_else(|| "Regular".to_string(), |m| m.name.clone()),
     };
+    let style = tokens.expanded(style);
 
     let postscript_name = property(VARIABLE_POSTSCRIPT_NAME)
         .or_else(|| param(VARIABLE_POSTSCRIPT_NAME))
         .or_else(|| property(POSTSCRIPT_FONT_NAME))
-        .map(|s| postscript_safe(&s))
+        .map(|s| postscript_safe(&stripped.expanded(s)))
         .filter(|s| !s.is_empty());
 
     let postscript_prefix = param(VARIATIONS_POSTSCRIPT_PREFIX)
         .or_else(|| property(VARIATIONS_POSTSCRIPT_PREFIX))
         .or_else(|| property_text(&font.info.properties, VARIATIONS_POSTSCRIPT_PREFIX))
-        .map(|s| s.chars().filter(char::is_ascii_alphanumeric).take(MAX_POSTSCRIPT_LEN).collect::<String>())
+        .map(|s| stripped.expanded(s).chars().filter(char::is_ascii_alphanumeric).take(MAX_POSTSCRIPT_LEN).collect::<String>())
         .filter(|s| !s.is_empty());
 
     let explicit = inst
@@ -374,31 +407,75 @@ pub fn variable_names(font: &Font, setting: Option<usize>) -> Result<VariableNam
     let file_stem = match explicit {
         Some(s) => s,
         None => {
-            let mut stem = font.family_name.clone();
+            let mut stem = tokens.expanded(font.family_name.clone());
             if let Some(name) = inst.map(|i| i.name.trim()).filter(|n| !n.is_empty() && *n != "Regular") {
                 stem.push('-');
-                stem.push_str(name);
+                stem.push_str(&tokens.expanded(name.to_string()));
             }
             stem.push_str("VF");
             file_safe(&stem.replace(' ', ""))
         }
     };
 
-    Ok(VariableNames { family, style, postscript_name, postscript_prefix, file_stem })
+    let mut warnings = Vec::new();
+    warn_unresolved("text tokens in the PostScript names of the variable font", stripped.unresolved(), &mut warnings);
+    Ok(VariableNames { family, style, postscript_name, postscript_prefix, file_stem, warnings })
 }
 
-/// The name of the variable font's origin master; the first master's when the designspace cannot
-/// be built (the compile reports that error itself).
-fn origin_name(font: &Font, setting: Option<usize>) -> String {
+/// The variable font's origin master; the first master when the designspace cannot be built (the
+/// compile reports that error itself).
+fn origin_master(font: &Font, setting: Option<usize>) -> Option<&Master> {
     let designspace = match setting {
         Some(s) => Designspace::for_setting(font, s),
         None => Designspace::new(font),
     };
-    designspace
-        .ok()
-        .and_then(|d| d.origin().map(|m| m.name.clone()))
-        .or_else(|| font.masters.first().map(|m| m.name.clone()))
-        .unwrap_or_else(|| "Regular".to_string())
+    designspace.ok().and_then(|d| d.origin().and_then(|o| font.masters.iter().find(|m| m.id == o.id))).or_else(|| font.masters.first())
+}
+
+/// The keys of an instance's properties and parameters that `fvar` reads.
+const INSTANCE_NAME_KEYS: [&str; 6] =
+    [VARIABLE_STYLE_NAMES, VARIABLE_STYLE_NAME_KEY, VARIABLE_STYLE_NAME, "styleNames", VARIABLE_POSTSCRIPT_NAME, POSTSCRIPT_FONT_NAME];
+
+/// `font` with the text tokens in the names of its static instances that `fvar` and `STAT` read
+/// expanded, each as the instance's own export expands them: a number or a glyph's width is the one at
+/// the instance. The names of an instance that cannot be made keep their tokens, with a warning. `fvar` and `STAT` read
+/// only instances that are exported.
+pub fn with_instance_names<'a>(font: &'a Font, warnings: &mut Vec<String>) -> Cow<'a, Font> {
+    let reads = |key: &str| INSTANCE_NAME_KEYS.contains(&key);
+    let holds = |i: &Instance| {
+        let in_property = |value: &PropertyValue| match value {
+            PropertyValue::Single(v) => has_tokens(v),
+            PropertyValue::Localized(values) => values.iter().any(|l| has_tokens(&l.value)),
+        };
+        has_tokens(&i.name)
+            || i.properties.0.iter().any(|p| reads(&p.key) && in_property(&p.value))
+            || i.params.0.iter().any(|p| reads(&p.name) && p.value.as_str().is_some_and(has_tokens))
+    };
+    let picked: Vec<usize> =
+        font.instances.iter().enumerate().filter(|(_, i)| i.kind.is_none() && i.exports && holds(i)).map(|(index, _)| index).collect();
+    if picked.is_empty() {
+        return Cow::Borrowed(font);
+    }
+    let exported = crate::exported::ExportedNames::new(font);
+    let mut out = font.clone();
+    let instances = std::sync::Arc::make_mut(&mut out.instances);
+    let mut unresolved = BTreeSet::new();
+    for index in picked {
+        let Some(instance) = instances.get_mut(index) else { continue };
+        let (source, resolved) = match exported.instance_source(index, &crate::Options::default(), &mut Vec::new()) {
+            Ok(made) => made,
+            Err(e) => {
+                warnings.push(format!("the names of instance `{}` keep their text tokens: {e}", instance.name));
+                continue;
+            }
+        };
+        let mut tokens = NameTokens::new(&source, &resolved.master, Some(index));
+        tokens.run(&mut instance.name);
+        tokens.run_texts(&mut instance.properties, &mut instance.params, reads);
+        unresolved.extend(tokens.unresolved());
+    }
+    warn_unresolved("text tokens in the names of instances", unresolved, warnings);
+    Cow::Owned(out)
 }
 
 /// The name a static instance has in `fvar`: its `variableStyleNames` property, else its

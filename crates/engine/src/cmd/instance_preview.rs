@@ -76,7 +76,7 @@ fn listing(font: &Font, index: usize, asked: Option<Vec<&str>>) -> Listing {
     };
     let mut source = source;
     if names.is_empty() && source != "request" {
-        let of = |c: char| font.glyphs.iter().find(|g| g.unicodes.contains(&u32::from(c))).map(|g| g.name.clone());
+        let of = |c: char| font.encoded_glyph(u32::from(c)).map(|g| g.name.clone());
         names = DEFAULT_PREVIEW.chars().filter_map(of).collect();
         source = "default";
     }

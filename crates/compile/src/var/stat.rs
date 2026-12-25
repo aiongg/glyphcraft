@@ -30,9 +30,9 @@
 //!   instances of `fvar` without names in `STAT`.
 //! - Italic Style Linking forces or removes the link on the `ital` axis (fontc ignores it).
 
-use glyphcraft_interp::Designspace;
 use glyphcraft_interp::error::{MAX_AXES, MAX_INSTANCES};
-use glyphcraft_model::axes::{Mapping, design_value, mapping, range};
+use glyphcraft_interp::{AxisInfo, Designspace};
+use glyphcraft_model::axes::{Mapping, mapping, range};
 use glyphcraft_model::plist::{Value, xml};
 use glyphcraft_model::{Family, Font, Instance, MAX_LOCATION_LABELS, Params, SourceFormat, param_flag};
 use write_fonts::tables::stat::{AxisRecord, AxisValue, AxisValueRecord, AxisValueTableFlags, Stat};
@@ -117,6 +117,15 @@ struct SourceAxis {
     default: f64,
     max: f64,
     map: Mapping,
+    /// The axis of the variable font this is.
+    varies: Option<AxisInfo>,
+}
+
+impl SourceAxis {
+    /// The user value of `design`: on an axis of the variable font the one `fvar` has for it.
+    fn user_value(&self, design: f64) -> f64 {
+        self.varies.as_ref().map_or_else(|| self.map.to_user(design), |a| a.to_external(design))
+    }
 }
 
 /// What the derivation reads of an instance.
@@ -181,7 +190,7 @@ fn axis_values(font: &Font, designspace: &Designspace, setting: Option<&Instance
     let instances: Vec<StatInstance> = if font.source.format == SourceFormat::Designspace {
         Vec::new()
     } else {
-        font.instances.iter().take(MAX_INSTANCES).map(|inst| stat_instance(inst, axes)).collect()
+        font.instances.iter().take(MAX_INSTANCES).map(|inst| stat_instance(font, inst, axes)).collect()
     };
     let Some(mut stat_axes) = derive_stat_axes(&instances, axes) else {
         // Location labels have a value on every axis of the font, so the table lists them all, as
@@ -226,7 +235,10 @@ fn axis_values(font: &Font, designspace: &Designspace, setting: Option<&Instance
 /// The location labels inside the region of the variable font, each with a value on every axis of
 /// the font. A label that names an axis the font does not have is left out with a warning.
 fn location_values(font: &Font, axes: &[SourceAxis], warnings: &mut Vec<String>) -> Vec<StatLocation> {
-    let homes: Vec<f64> = (0..axes.len()).map(|i| mapping(font, i).default).collect();
+    let origin = glyphcraft_model::axes::origin(font);
+    let home =
+        |(i, axis): (usize, &SourceAxis)| origin.map_or_else(|| mapping(font, i).default, |m| axis.user_value(m.location.design(&font.axes, i)));
+    let homes: Vec<f64> = axes.iter().enumerate().map(home).collect();
     let mut out = Vec::new();
     for label in font.info.location_labels.iter().take(MAX_LOCATION_LABELS) {
         if let Some((tag, _)) = label.location.iter().find(|(t, _)| !font.axes.iter().any(|a| a.tag == *t)) {
@@ -345,11 +357,12 @@ fn source_axes(font: &Font, designspace: &Designspace) -> Result<Vec<SourceAxis>
         .take(MAX_AXES)
         .enumerate()
         .map(|(i, axis)| {
-            let (map, min, default, max) = match designspace.axes().iter().find(|a| a.font_axis == i) {
+            let varies = designspace.axes().iter().find(|a| a.font_axis == i).cloned();
+            let (map, min, default, max) = match &varies {
                 Some(info) => (info.map.clone(), info.external.minimum, info.external.default, info.external.maximum),
                 None if designspace.setting().is_some() || !designspace.pinned().is_empty() => {
                     let map = mapping(font, i);
-                    let at = origin.map(|m| map.to_user(design_value(&m.location, i))).filter(|v| v.is_finite()).unwrap_or(map.default);
+                    let at = origin.map(|m| map.to_user(m.location.design(&font.axes, i))).filter(|v| v.is_finite()).unwrap_or(map.default);
                     (map, at, at, at)
                 }
                 None => {
@@ -357,12 +370,12 @@ fn source_axes(font: &Font, designspace: &Designspace) -> Result<Vec<SourceAxis>
                     (mapping(font, i), r.minimum, r.default, r.maximum)
                 }
             };
-            Ok(SourceAxis { tag: tag_of(&axis.tag)?, name: glyphcraft_interp::designspace::exported_axis_name(axis), min, default, max, map })
+            Ok(SourceAxis { tag: tag_of(&axis.tag)?, name: glyphcraft_interp::designspace::exported_axis_name(axis), min, default, max, map, varies })
         })
         .collect()
 }
 
-fn stat_instance(inst: &Instance, axes: &[SourceAxis]) -> StatInstance {
+fn stat_instance(font: &Font, inst: &Instance, axes: &[SourceAxis]) -> StatInstance {
     let tags = |name: &str| inst.params.all(name).filter_map(|v| v.as_str()).map(str::to_string).collect::<Vec<_>>();
     StatInstance {
         name: inst.name.clone(),
@@ -372,7 +385,7 @@ fn stat_instance(inst: &Instance, axes: &[SourceAxis]) -> StatInstance {
         user_locations: axes
             .iter()
             .enumerate()
-            .map(|(i, a)| Some(a.map.to_user(design_value(&inst.location, i)) + 0.0).filter(|v| v.is_finite()))
+            .map(|(i, a)| Some(a.user_value(inst.location.design(&font.axes, i)) + 0.0).filter(|v| v.is_finite()))
             .collect(),
         is_bold: inst.is_bold,
         is_italic: inst.is_italic,
@@ -649,7 +662,7 @@ fn strip_italic(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use glyphcraft_model::plist::{Dict, Number, Value};
-    use glyphcraft_model::{Axis, AxisLabel, LocationLabel, Master, Param};
+    use glyphcraft_model::{Axis, AxisLabel, AxisRange, LocationLabel, Master, Param, PerAxis};
     use std::sync::Arc;
 
     use skrifa::raw::tables::stat::AxisValue as ReadAxisValue;
@@ -677,7 +690,7 @@ mod tests {
 
     fn axis(tag: &str, name: &str, min: f64, default: f64, max: f64) -> SourceAxis {
         let tag = tag_of(tag).unwrap();
-        SourceAxis { tag, name: name.to_string(), min, default, max, map: Mapping::new(vec![(min, min), (max, max)], default) }
+        SourceAxis { tag, name: name.to_string(), min, default, max, map: Mapping::new(vec![(min, min), (max, max)], default), varies: None }
     }
 
     fn stat(axes: Vec<SourceAxis>, mut instances: Vec<StatInstance>) -> Vec<StatAxis> {
@@ -843,7 +856,7 @@ mod tests {
     }
 
     fn instance(name: &str, weight: f64) -> Instance {
-        Instance { name: name.to_string(), location: vec![weight], ..Instance::default() }
+        Instance { name: name.to_string(), location: PerAxis::as_read(vec![weight]), ..Instance::default() }
     }
 
     /// fontc's `StatLabels` and `StatAxisMappings` sources, rebuilt.
@@ -851,8 +864,8 @@ mod tests {
         let mut font = Font::new("Test");
         font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         font.masters = Arc::new(vec![
-            Master { id: "m01".into(), name: "Regular".into(), location: vec![400.0], ..Master::default() },
-            Master { id: "m02".into(), name: "Bold".into(), location: vec![700.0], ..Master::default() },
+            Master { id: "m01".into(), name: "Regular".into(), location: PerAxis::as_read(vec![400.0]), ..Master::default() },
+            Master { id: "m02".into(), name: "Bold".into(), location: PerAxis::as_read(vec![700.0]), ..Master::default() },
         ]);
         let bold = Instance { is_bold: true, ..instance("Bold", 700.0) };
         let third = if mappings { instance("Medium", 550.0) } else { instance("Black", 900.0) };
@@ -904,6 +917,31 @@ mod tests {
     fn stat_axis_mappings_source() {
         let input = derived(&source(true), Some(3)).unwrap();
         assert_labels(&input.axes, "wght", &[("Regular", 300.0, true, Some(800.0)), ("Medium", 550.0, false, None), ("Bold", 800.0, false, None)]);
+    }
+
+    /// The map reads 400 back as 300, a value outside the stated range; the style at the default source stands at the default, in
+    /// `fvar` as in `STAT`, and so does a location label that leaves the axis out.
+    #[test]
+    fn a_style_at_a_default_on_a_flat_piece_of_the_map_stands_at_the_default() {
+        let mut font = source(true);
+        let mut map = Dict::new();
+        for (user, design) in [("300", 400), ("400", 400), ("800", 700)] {
+            map.insert(user, Value::Number(Number::int(design)));
+        }
+        let mut param = Dict::new();
+        param.insert("wght", Value::Dict(map));
+        Arc::make_mut(&mut font.info).params.set("Axis Mappings", Value::Dict(param));
+        font.axes.edit()[0].range = Some(AxisRange { minimum: 350.0, default: 350.0, maximum: 800.0 });
+        let input = derived(&font, Some(3)).unwrap();
+        assert_labels(&input.axes, "wght", &[("Regular", 350.0, true, Some(800.0)), ("Medium", 600.0, false, None), ("Bold", 800.0, false, None)]);
+        let designspace = Designspace::for_setting(&font, 3).unwrap();
+        let named = super::super::fvar::named_instances(&font, &designspace, &mut Vec::new()).unwrap();
+        assert_eq!(named.iter().map(|i| i.coordinates.clone()).collect::<Vec<_>>(), [[350.0], [800.0], [600.0]]);
+
+        let label = LocationLabel { name: "Text".into(), ..LocationLabel::default() };
+        Arc::make_mut(&mut font.info).location_labels = vec![label];
+        let input = derived(&font, Some(3)).unwrap();
+        assert_eq!(input.locations.iter().map(|l| l.values.clone()).collect::<Vec<_>>(), [[(0, 350.0)]]);
     }
 
     #[test]
@@ -1001,8 +1039,9 @@ mod tests {
         let mut font = source(false);
         font.source.format = SourceFormat::Designspace;
         font.axes.edit().insert(0, Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Axis::default() });
+        let slope = font.axes[0].id;
         for m in Arc::make_mut(&mut font.masters) {
-            m.location.insert(0, 0.0);
+            m.location.set(slope, 0.0);
         }
         font.instances = Arc::new(Vec::new());
         let tags = |input: &StatInput| input.axes.iter().map(|a| a.tag.to_string()).collect::<Vec<_>>();

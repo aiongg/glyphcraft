@@ -3,6 +3,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -449,7 +450,11 @@ fn a_copied_drawing_looks_like_the_original() {
         ("a style as a master", |s, _| {
             weight(s);
             s.edit("Style", |f| {
-                Arc::make_mut(&mut f.instances).push(Instance { name: "Middle".into(), location: vec![550.0], ..Instance::default() });
+                Arc::make_mut(&mut f.instances).push(Instance {
+                    name: "Middle".into(),
+                    location: PerAxis::as_read(vec![550.0]),
+                    ..Instance::default()
+                });
                 Ok(())
             })
             .unwrap();

@@ -7,7 +7,9 @@ use std::sync::Arc;
 use glyphcraft_model::plist::Value;
 use glyphcraft_model::{Anchor, Component, Font, Glyph, GlyphTable, Layer, Param, Shape, Transform};
 
-use crate::propagate::{AnchorCache, AnchorSource, effective_anchors, effective_anchors_for_master, master_anchors, propagate_anchors_enabled};
+use crate::propagate::{
+    AnchorCache, AnchorSource, effective_anchors, effective_anchors_for_master, master_anchors, propagate_anchors_enabled, upright_anchors,
+};
 use crate::{ComponentsError, MAX_COMPONENT_DEPTH};
 
 fn built_in() -> glyphcraft_glyphdata::GlyphData {
@@ -199,6 +201,56 @@ fn a_decomposed_180_degree_rotation_renames_like_the_matrix() {
     }
     f.glyphs.push(g);
     assert_anchors(&f, "arrow.turned", &[("bottom", -10.0, -20.0), ("right", -16.0, -26.0)]);
+}
+
+/// Two anchors can lie at one place: what says whether one came through a turned part is the way it took.
+#[test]
+fn an_anchor_of_a_turned_part_is_not_upright_where_another_lies_on_it() {
+    let f = font(vec![
+        letter("upright", &[("dot", -20.0, 10.0)], &[]),
+        letter("turned", &[("center", 10.0, 20.0)], &[]),
+        letter("both", &[], &[("upright", ID, None), ("turned", [0.0, 1.0, -1.0, 0.0, 0.0, 0.0], None)]),
+        letter("above", &[], &[("both", ID, None)]),
+    ]);
+    let names: Vec<String> = upright_anchors(&f, None, "above", M).unwrap().into_iter().map(|a| a.name).collect();
+    assert_eq!(names, ["dot"]);
+}
+
+/// A smart component's anchors are interpolated from its pole layers: one a pole layer had through a turned part
+/// stays turned.
+#[test]
+fn an_anchor_a_smart_component_has_from_a_turned_part_is_not_upright() {
+    use glyphcraft_model::{ComponentInfo, ComponentInfoBox, LayerAttrs, LayerInfo, LayerInfoBox, PartProperty, SmartPole, SmartValue};
+    let quarter = [0.0, 1.0, -1.0, 0.0, 0.0, 0.0];
+    let mut part = letter("_part.turned", &[("dot", -20.0, 10.0)], &[("turned", quarter, None)]);
+    part.info.parts = vec![PartProperty {
+        name: "width".into(),
+        bottom_value: 0.0,
+        top_value: 100.0,
+        bottom_name: None,
+        top_name: None,
+        extra: Default::default(),
+    }];
+    let pole = |top: bool| {
+        LayerInfoBox::new(LayerInfo {
+            attrs: LayerAttrs { smart_poles: vec![SmartPole { property: "width".into(), top }], ..Default::default() },
+            ..Default::default()
+        })
+    };
+    part.layers[0].info = pole(true);
+    let mut narrow = part.layers[0].clone();
+    narrow.id = "narrow".into();
+    narrow.info = pole(false);
+    narrow.anchors = vec![Anchor::new("dot", -40.0, 10.0)];
+    part.layers.push(narrow);
+    let mut c = Component::new("_part.turned", 0.0, 0.0);
+    c.info = ComponentInfoBox::new(ComponentInfo { smart_values: vec![SmartValue { property: "width".into(), value: 50.0 }], ..Default::default() });
+    let mut used = letter("used", &[], &[]);
+    used.layers[0].shapes.push(Shape::Component(c));
+    let f = font(vec![letter("turned", &[("center", 10.0, 20.0)], &[]), part, used]);
+    assert!(effective_anchors(&f, "used", M).unwrap().iter().any(|a| a.name == "center"));
+    let upright: Vec<(String, f64)> = upright_anchors(&f, None, "used", M).unwrap().into_iter().map(|a| (a.name, a.x)).collect();
+    assert_eq!(upright, [("dot".to_string(), -30.0)]);
 }
 
 #[test]

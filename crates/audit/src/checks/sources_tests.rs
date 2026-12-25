@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use glyphcraft_model::plist::{Array, Number, Value};
-use glyphcraft_model::{Axis, AxisRange, Family, Font, Glyph, Layer, Master, SourceFormat};
+use glyphcraft_model::{Axis, AxisRange, Family, Font, Glyph, Layer, Master, PerAxis, SourceFormat};
 
 use crate::services::{AuditServices, SourceFileIssue, SourceFileProblem, Unavailable};
 use crate::{AuditContext, Config, LayerReport, NoServices, Severity, SourceCtx, audit_source, find};
@@ -38,9 +38,9 @@ fn two_masters() -> Font {
     .into();
     let masters = Arc::make_mut(&mut font.masters);
     if let Some(regular) = masters.first_mut() {
-        regular.location = vec![400.0];
+        regular.location = PerAxis::as_read(vec![400.0]);
     }
-    let bold = Master { id: "m02".into(), name: "Bold".into(), location: vec![700.0], ..masters[0].clone() };
+    let bold = Master { id: "m02".into(), name: "Bold".into(), location: PerAxis::as_read(vec![700.0]), ..masters[0].clone() };
     masters.push(bold);
     Arc::make_mut(&mut font.extra).push(Family::Designspace, "defaultSource", Value::String("m01".into()));
     font
