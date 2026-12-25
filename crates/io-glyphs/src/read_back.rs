@@ -47,6 +47,8 @@ pub enum NoComparison {
 /// `stop` is asked before each part. A font that cannot be written has no line: its save
 /// fails with the reason.
 pub fn read_back_losses(font: &Font, stop: &dyn Fn() -> bool) -> Result<Vec<String>, NoComparison> {
+    // Numbered as the file read back is, so that a value goes by the same definition in both.
+    let font = &*font.as_file();
     let version = font.source.glyphs_version.unwrap_or(3);
     let mut found = Found { version, lines: Vec::new() };
     let mut unread = Found { version, lines: Vec::new() };
@@ -124,10 +126,10 @@ fn frame(mut font: Font) -> Font {
     font.masters = Arc::new(font.masters.iter().map(bare).collect());
     font.source.app_version = None;
     font.source.glyphs_v2_kerning = false;
-    font.axes = Arc::default();
-    font.metrics = Arc::default();
-    font.stems = Arc::default();
-    font.numbers = Arc::default();
+    font.axes = Default::default();
+    font.metrics = Default::default();
+    font.stems = Default::default();
+    font.numbers = Default::default();
     font.instances = Arc::default();
     font.info = Arc::default();
     font.kerning = Arc::default();
@@ -435,7 +437,7 @@ fn settle_glyph(w: &mut Glyph, r: &mut Glyph, version: u32) {
                 i.metrics_keys = MetricsKeys { left: keys.left, right: keys.right, width: keys.width, ..Default::default() };
             }
         }
-        if version == 3 && w.info.attrs.coordinates.iter().any(Option::is_none) {
+        if version == 3 && w.info.attrs.coordinates.values().any(Option::is_none) {
             r.info.attrs.coordinates = w.info.attrs.coordinates.clone();
         }
         settle_color(&w.info.color, &mut r.info.color, version);
@@ -559,7 +561,7 @@ fn settle_guides(w: &mut [Guide], r: &mut [Guide]) {
 
 /// The hints as the version writes them; `layer::losses` names those it has no form for.
 fn settle_hints(w: &mut Vec<Hint>, r: &mut Vec<Hint>, version: u32) {
-    *w = w.iter().filter_map(|h| Some(Hint { family: Family::Glyphs, value: crate::layer::hint_value(h, version)? })).collect();
+    *w = w.iter().filter_map(|h| Some(Hint::new(Family::Glyphs, crate::layer::hint_value(h, version)?))).collect();
     if w.len() == r.len() && w.iter().zip(r.iter()).all(|(w, r)| crate::same_value(&w.value, &r.value)) {
         *r = w.clone();
     }

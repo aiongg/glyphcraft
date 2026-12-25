@@ -1400,16 +1400,17 @@ pub(crate) fn settle_read_back(w: &mut Font, r: &mut Font) {
             }
         }
     }
-    let stems = std::mem::take(Arc::make_mut(&mut w.stems));
+    let stems = std::mem::take(&mut w.stems);
     let of = |horizontal: bool| stems.iter().enumerate().filter(move |(_, s)| s.horizontal == horizontal).map(|(i, _)| i);
     let order: Vec<usize> = of(true).chain(of(false)).collect();
     let bare = |i: &usize| stems.get(*i).map(|s| StemDef { horizontal: s.horizontal, ..Default::default() });
-    w.stems = Arc::new(order.iter().filter_map(bare).collect());
-    let numbers = std::mem::take(Arc::make_mut(&mut w.numbers)).len();
+    w.stems = order.iter().filter_map(bare).collect();
+    let numbers = std::mem::take(&mut w.numbers);
     for m in Arc::make_mut(&mut w.masters) {
-        let placed = order.iter().filter_map(|i| m.stem_values.get(*i));
-        m.stem_values = placed.chain(m.stem_values.iter().skip(stems.len())).copied().collect();
-        m.number_values = m.number_values.iter().skip(numbers).copied().collect();
+        let widths = m.stem_values.in_order(&stems).into_owned();
+        let placed = order.iter().filter_map(|i| widths.get(*i));
+        m.stem_values = Keyed::as_read(placed.chain(widths.iter().skip(stems.len())).copied().collect());
+        m.number_values = Keyed::as_read(m.number_values.in_order(&numbers).iter().skip(numbers.len()).copied().collect());
     }
     for i in Arc::make_mut(&mut w.instances) {
         (i.properties, i.params) = instance_names_v2(i);
@@ -1422,11 +1423,12 @@ pub(crate) fn settle_read_back(w: &mut Font, r: &mut Font) {
     }
     for font in [w, r] {
         settle_metrics(font);
+        let defs = font.axes.clone();
         let masters = Arc::make_mut(&mut font.masters).iter_mut().map(|m| &mut m.location);
         for location in masters.chain(Arc::make_mut(&mut font.instances).iter_mut().map(|i| &mut i.location)) {
-            for i in location.len()..axes {
-                location.push(glyphcraft_model::axes::design_value(&[], i));
-            }
+            let mut values = location.in_order(&defs).into_owned();
+            values.extend((values.len()..axes).map(|i| glyphcraft_model::axes::design_value(&[], i)));
+            *location = PerAxis::as_read(values);
         }
     }
 }
@@ -1435,11 +1437,11 @@ pub(crate) fn settle_read_back(w: &mut Font, r: &mut Font) {
 /// the zones. Values without a definition go last, and the links of metrics without a key keep a
 /// place no key has.
 fn settle_metrics(font: &mut Font) {
-    let metrics = std::mem::take(Arc::make_mut(&mut font.metrics));
+    let metrics = std::mem::take(&mut font.metrics);
     let places: Vec<Option<usize>> = KINDS.iter().map(|kind| metrics.iter().position(|d| d.is_plain(kind))).collect();
     for m in Arc::make_mut(&mut font.masters) {
         guide_data::renumber_lines(m, |i| Some(places.iter().position(|p| *p == Some(i)).unwrap_or(KINDS.len().saturating_add(i))));
-        let given = std::mem::take(&mut m.metric_values);
+        let given = std::mem::take(&mut m.metric_values).in_order(&metrics).into_owned();
         let mut values: Vec<MetricValue> = places.iter().map(|p| p.and_then(|i| given.get(i).copied()).unwrap_or_default()).collect();
         for (_, v) in values.iter_mut().enumerate().filter(|(i, v)| *i != ITALIC && v.over != 0.0) {
             m.zones.push(AlignmentZone { pos: v.pos, size: v.over });
@@ -1447,6 +1449,6 @@ fn settle_metrics(font: &mut Font) {
         }
         m.zones.sort_by(|a, b| a.pos.total_cmp(&b.pos).then(a.size.total_cmp(&b.size)));
         values.extend(given.iter().skip(metrics.len()));
-        m.metric_values = values;
+        m.metric_values = Keyed::as_read(values);
     }
 }

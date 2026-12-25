@@ -24,6 +24,15 @@ pub(super) fn v4(text: &str) -> String {
     replaced(&replaced(text, ".formatVersion = 3;", ".formatVersion = 4;"), "familyName = \"Test Sans\";\n", "")
 }
 
+/// A value after the last one, of a font as read from a file.
+macro_rules! one_more {
+    ($values:expr, $value:expr) => {{
+        let values = &mut $values;
+        *values = Keyed::as_read(values.values().cloned().chain([$value]).collect());
+    }};
+}
+pub(super) use one_more;
+
 #[test]
 fn a_font_every_version_can_say_reads_back_without_a_difference() {
     let design = v3_design();
@@ -46,10 +55,10 @@ fn a_value_the_version_drops_is_named_with_what_it_belongs_to() {
     let master = |f: &mut Font, edit: fn(&mut Master)| edit(&mut Arc::make_mut(&mut f.masters)[0]);
     // (the version written, what no definition is for, the kind the line starts with)
     let cases: [(u32, Edit, &str); 4] = [
-        (2, |f| Arc::make_mut(&mut f.masters)[0].stem_values.push(7.0), "stems"),
-        (2, |f| Arc::make_mut(&mut f.masters)[0].number_values.push(7.0), "numbers"),
-        (2, |f| Arc::make_mut(&mut f.masters)[0].location.push(7.0), "axis values"),
-        (2, |f| Arc::make_mut(&mut f.masters)[0].metric_values.push(glyphcraft_model::MetricValue { pos: 7.0, over: 0.0 }), "metrics"),
+        (2, |f| one_more!(Arc::make_mut(&mut f.masters)[0].stem_values, 7.0), "stems"),
+        (2, |f| one_more!(Arc::make_mut(&mut f.masters)[0].number_values, 7.0), "numbers"),
+        (2, |f| one_more!(Arc::make_mut(&mut f.masters)[0].location, 7.0), "axis values"),
+        (2, |f| one_more!(Arc::make_mut(&mut f.masters)[0].metric_values, glyphcraft_model::MetricValue { pos: 7.0, over: 0.0 }), "metrics"),
     ];
     for (to, edit, what) in cases {
         let expected = format!("{what}: different when the version {to} file is opened (master `Regular`)");
@@ -61,7 +70,7 @@ fn a_value_the_version_drops_is_named_with_what_it_belongs_to() {
     let unnamed = different(lines(&v3_design(), 2, |f| {
         master(f, |m| {
             m.name.clear();
-            m.number_values.push(7.0);
+            one_more!(m.number_values, 7.0);
         });
     }));
     assert_eq!(unnamed, ["numbers: different when the version 2 file is opened (master `m01`)"]);

@@ -5,7 +5,7 @@ use glyphcraft_model::{MetricValue, Path, Properties, SmartPole, UserData};
 
 use super::as_read::{replaced, v3_instance};
 use super::other_version::v2_instance;
-use super::read_back::v4;
+use super::read_back::{one_more, v4};
 use super::*;
 
 /// What an export in version `to` writes, made ready as the engine does it, with every line it gives.
@@ -68,7 +68,7 @@ fn plain(v: &Value) -> String {
 /// The axes with the first master's values.
 fn axes(f: &Font) -> String {
     assert_eq!(f.axes.len(), f.masters[0].location.len());
-    f.axes.iter().zip(&f.masters[0].location).map(|(a, v)| format!("{} {v}", a.name)).collect::<Vec<_>>().join(", ")
+    f.axes.iter().zip(&*f.masters[0].location.in_order(&f.axes)).map(|(a, v)| format!("{} {v}", a.name)).collect::<Vec<_>>().join(", ")
 }
 
 fn poles(f: &Font) -> String {
@@ -144,8 +144,8 @@ fn from_2() -> Vec<Kind> {
             from: 2,
             text: surplus,
             edit: |f| {
-                Arc::make_mut(&mut f.axes).push(Axis { name: "Width".into(), tag: "wdth".into(), ..Default::default() });
-                Arc::make_mut(&mut f.masters)[0].location.push(105.0);
+                f.axes.edit().push(Axis { name: "Width".into(), tag: "wdth".into(), ..Default::default() });
+                one_more!(Arc::make_mut(&mut f.masters)[0].location, 105.0);
             },
             seen: axes,
             to: [("Optical 180, Width 105", &["`widthValue`"]), ("Optical 180, Width 105", &["`widthValue`"])],
@@ -155,8 +155,9 @@ fn from_2() -> Vec<Kind> {
             from: 2,
             text: stated,
             edit: |f| {
-                Arc::make_mut(&mut f.axes).pop();
-                Arc::make_mut(&mut f.masters)[0].location.pop();
+                let gone = f.axes.last().unwrap().id;
+                f.forget_axis(gone);
+                f.axes.edit().pop();
             },
             seen: |f| format!("{} {}", axes(f), f.masters[0].extra.get(Family::Glyphs, "widthValue").is_some()),
             to: [("Weight 180 false", &[]), ("Weight 180 false", &[])],
@@ -321,8 +322,8 @@ fn from_3_and_4() -> Vec<Kind> {
         "a stem value without a stem",
         stems,
         no_edit,
-        |f| format!("{:?}", f.masters[0].stem_values),
-        ("[10.0]", &["the stems' names and filters (1 stems)", "stems: different when the version 2 file is opened (master `Regular`)"]),
+        |f| format!("{:?}", f.masters[0].stem_values.in_order(&f.stems)),
+        ("[10.0]", &["the stems' names and filters (1 stem)", "stems: different when the version 2 file is opened (master `Regular`)"]),
         "[10.0, 20.0]",
     );
     add(
@@ -355,8 +356,8 @@ fn from_3_and_4() -> Vec<Kind> {
     add(
         "a metric value without a metric",
         V3.to_string(),
-        |f| Arc::make_mut(&mut f.masters)[0].metric_values.push(MetricValue { pos: 7.0, over: 0.0 }),
-        |f| f.masters[0].metric_values.iter().any(|v| v.pos == 7.0).to_string(),
+        |f| one_more!(Arc::make_mut(&mut f.masters)[0].metric_values, MetricValue { pos: 7.0, over: 0.0 }),
+        |f| f.masters[0].metric_values.values().any(|v| v.pos == 7.0).to_string(),
         ("false", &["metrics: different when the version 2 file is opened (master `Regular`)"]),
         "true",
     );
@@ -544,7 +545,7 @@ fn from_4() -> Vec<Kind> {
             text: replaced(&base, "metrics = (", "kerningContext = {\nT = {\nm01 = -8;\n};\n};\nmetrics = ("),
             edit: no_edit,
             seen: |f| f.kerning.context.len().to_string(),
-            to: [("0", &["contextual kerning (1 contexts)"]), ("0", &["contextual kerning (1 contexts)"])],
+            to: [("0", &["contextual kerning (1 context)"]), ("0", &["contextual kerning (1 context)"])],
         },
         Kind {
             what: "the family name among the properties",
