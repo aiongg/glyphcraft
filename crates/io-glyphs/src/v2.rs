@@ -321,7 +321,9 @@ pub(crate) fn palettes_v2(v: &Value) -> Option<Value> {
 pub(crate) fn property_losses(font: &Font) -> Vec<String> {
     let mut out = Vec::new();
     for p in &font.info.properties.0 {
-        let top = NAMES.iter().any(|(_, k, _)| *k == p.key);
+        // The family name has a key of its own.
+        let family = p.key == "familyNames" && p.default_value() == Some(font.family_name.as_str());
+        let top = family || NAMES.iter().any(|(_, k, _)| *k == p.key);
         let param = NAME_PARAMS.iter().find(|(_, k)| *k == p.key).map(|(n, _)| *n);
         if !top && param.is_none() {
             out.push(format!("property `{}` (no key in format version 2)", p.key));

@@ -27,8 +27,8 @@
 //! Written from the GlyphsSDK format documents (Apache-2.0).
 
 use glyphcraft_model::{
-    Anchor, Annotation, AxisRule, Background, Extra, Guide, Hint, Image, LayerAttrs, LayerInfo, MAX_ANNOTATIONS, MAX_AXIS_VALUES, MAX_COORDINATE,
-    MAX_LAYER_GUIDES, MAX_LAYER_HINTS, MAX_PART_PROPERTIES, MetricsKeys, PaletteEntry, Shape, SmartPole, Transform,
+    Anchor, Annotation, AxisRule, Background, Extra, Font, Guide, Hint, Image, LayerAttrs, LayerInfo, MAX_ANNOTATIONS, MAX_AXIS_VALUES,
+    MAX_COORDINATE, MAX_LAYER_GUIDES, MAX_LAYER_HINTS, MAX_PART_PROPERTIES, MetricsKeys, PaletteEntry, Shape, SmartPole, Transform,
 };
 use glyphcraft_plist::openstep::{self, Dialect};
 use glyphcraft_plist::{Array, Dict, Layout, Num, Str, Value};
@@ -701,6 +701,34 @@ fn user_data_with_poles(rest: &Dict, poles: &[SmartPole]) -> Dict {
     let at = d.entries.iter().position(|(k, _)| k.as_str().as_bytes() > PART_SELECTION.as_bytes()).unwrap_or(d.entries.len());
     d.insert_at(at, PART_SELECTION, write_poles(poles));
     d
+}
+
+/// Takes the smart-glyph poles that are still in the layers' user data of a version 2 document, where
+/// later versions do not look, into their field. The reader leaves them there when it would write them
+/// another way or cannot read them. Returns a line for the layers with poles that cannot be read, which stay.
+pub(crate) fn convert_poles(font: &mut Font) -> Option<String> {
+    let kept = |l: &Layer| l.info.user_data.get(PART_SELECTION).is_some();
+    let mut unread = 0usize;
+    for i in 0..font.glyphs.len() {
+        if !font.glyphs.as_arcs().get(i).is_some_and(|g| g.layers.iter().any(kept)) {
+            continue;
+        }
+        let Some(mut g) = font.glyphs.get_mut_at(i) else { continue };
+        for l in g.layers.iter_mut().filter(|l| kept(l)) {
+            // Poles set since are the layer's; the kept ones are what the file had.
+            if l.info.attrs.smart_poles.is_empty() {
+                let Some(poles) = l.info.user_data.get(PART_SELECTION).and_then(read_poles) else {
+                    unread = unread.saturating_add(1);
+                    continue;
+                };
+                l.info.attrs.smart_poles = poles;
+            }
+            l.info.user_data.0.entries.retain(|(k, _)| k.as_str() != PART_SELECTION);
+        }
+    }
+    (unread > 0).then(|| {
+        format!("smart-glyph layers whose place on the glyph's own axes could not be read, which are ordinary layers in later versions ({unread})")
+    })
 }
 
 /// The layer's data, taken out of its dictionary.

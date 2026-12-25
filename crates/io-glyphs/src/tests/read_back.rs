@@ -14,6 +14,12 @@ fn lines(text: &str, to: u32, edit: impl Fn(&mut Font)) -> Vec<String> {
     crate::read_back_losses(&font, &|| false).unwrap()
 }
 
+/// The lines of what reads back differently, without those of what the version has no key for.
+fn different(mut lines: Vec<String>) -> Vec<String> {
+    lines.retain(|l| l.contains(": different when "));
+    lines
+}
+
 fn v4(text: &str) -> String {
     replaced(&replaced(text, ".formatVersion = 3;", ".formatVersion = 4;"), "familyName = \"Test Sans\";\n", "")
 }
@@ -24,7 +30,12 @@ fn a_font_every_version_can_say_reads_back_without_a_difference() {
     let cases = [(2, V2.to_string()), (3, V3.to_string()), (3, design.clone()), (4, v4(V3)), (4, v4(&design))];
     for (from, text) in &cases {
         for to in [2, 3, 4] {
-            assert_eq!(lines(text, to, |_| {}), Vec::<String>::new(), "from {from} to {to}: {text}");
+            // The design fixture has a hidden instance and a variable one, which version 2 has no keys for.
+            let instances = |l: &String| l.contains("version 2 files have no place for this") && l.contains("(instance `");
+            let mut found = lines(text, to, |_| {});
+            assert_eq!(found.iter().filter(|l| instances(l)).count(), if to == 2 && text.contains("type = variable;") { 2 } else { 0 }, "{found:?}");
+            found.retain(|l| !instances(l));
+            assert_eq!(found, Vec::<String>::new(), "from {from} to {to}: {text}");
         }
     }
 }
@@ -42,17 +53,17 @@ fn a_value_the_version_drops_is_named_with_what_it_belongs_to() {
     ];
     for (to, edit, what) in cases {
         let expected = format!("{what}: different when the version {to} file is opened (master `Regular`)");
-        assert_eq!(lines(&v3_design(), to, edit), [expected]);
+        assert_eq!(different(lines(&v3_design(), to, edit)), [expected]);
         // The same version has nothing to compare; later ones write the value.
         assert_eq!(lines(&v3_design(), 4, edit), Vec::<String>::new(), "{what}");
     }
     // A master without a name is named by its id.
-    let unnamed = lines(&v3_design(), 2, |f| {
+    let unnamed = different(lines(&v3_design(), 2, |f| {
         master(f, |m| {
             m.name.clear();
             m.number_values.push(7.0);
         });
-    });
+    }));
     assert_eq!(unnamed, ["numbers: different when the version 2 file is opened (master `m01`)"]);
 }
 
