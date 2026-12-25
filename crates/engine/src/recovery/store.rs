@@ -24,8 +24,8 @@ use crate::OpenedThrough;
 pub const FOLDER: &str = "Recovery";
 /// Largest sidecar read.
 const MAX_SIDECAR: u64 = 1 << 20;
-/// A temporary file of an interrupted write is removed once nothing was written to it for this long. A write of another run
-/// goes on all the time.
+/// A temporary file of an interrupted write is removed, as a run starts, once nothing was written to it for this long. A
+/// write of another run goes on all the time.
 const ORPHAN_AGE: Duration = Duration::from_secs(10 * 60);
 /// Most entries of the folder looked at.
 const MAX_ENTRIES: usize = 100_000;

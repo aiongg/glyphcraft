@@ -21,7 +21,7 @@
 //!
 //! [`Copies`] is the host over a folder (native builds); the folder is [`folder`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -205,10 +205,10 @@ struct Copied {
 
 impl Copied {
     /// How long after this copy the next one is due, in seconds.
-    fn wait(&self, focus_lost: bool) -> f64 {
+    fn wait(&self, hurried: bool) -> f64 {
         let least = INTERVAL.as_secs_f64();
         match self.failures {
-            0 if focus_lost => PAUSE_UNFOCUSED * self.took,
+            0 if hurried => PAUSE_UNFOCUSED * self.took,
             0 => least.max(PAUSE * self.took),
             n => (least * f64::from(n - 1).exp2()).min(MAX_WAIT.as_secs_f64()),
         }
@@ -225,8 +225,8 @@ pub struct State {
     changed: BTreeMap<u64, f64>,
     /// What [`RecoveryHost::trouble`] gave was told once.
     trouble_told: bool,
-    /// The window lost the focus, and a document that changed before has no copy since.
-    focus_lost: bool,
+    /// The documents that had changes without a copy as the window lost the focus, and have none since.
+    hurried: BTreeSet<u64>,
     /// The copies still to ask about.
     pending: Vec<Leftover>,
 }
@@ -297,8 +297,7 @@ impl Session {
             failure = untold.then_some(problem.text);
         }
         let trouble = host.trouble().filter(|_| !std::mem::replace(&mut state.trouble_told, true));
-        let focus_lost = focus_lost || state.focus_lost;
-        let (mut waiting, mut asked) = (false, false);
+        let mut asked = false;
         let unsaved = |id: u64| match id.checked_sub(PROJECT_BASE) {
             Some(project) => projects.iter().any(|d| d.id == project && d.modified()),
             None => documents.iter().any(|d| d.id == id && d.font_modified()),
@@ -307,8 +306,11 @@ impl Session {
         for id in done {
             state.copied.remove(&id);
             host.discard(id);
+            // What goes wrong with it is asked for.
+            asked = true;
         }
         state.changed.retain(|id, _| unsaved(*id));
+        state.hurried.retain(|id| unsaved(*id));
 
         let mut next: Option<Duration> = None;
         let changed = documents
@@ -326,14 +328,20 @@ impl Session {
             );
         for (id, title, path, (format, through), revision, content) in changed.take(MAX_DOCUMENTS) {
             let last = state.copied.get(&id).copied();
+            if focus_lost {
+                state.hurried.insert(id);
+            }
+            let hurried = state.hurried.contains(&id);
             let (since, wait) = match last {
-                Some(copied) if copied.revision == revision => continue,
-                Some(copied) => (copied.at, copied.wait(focus_lost)),
-                None => (*state.changed.entry(id).or_insert(now), if focus_lost { 0.0 } else { INTERVAL.as_secs_f64() }),
+                Some(copied) if copied.revision == revision => {
+                    state.hurried.remove(&id);
+                    continue;
+                }
+                Some(copied) => (copied.at, copied.wait(hurried)),
+                None => (*state.changed.entry(id).or_insert(now), if hurried { 0.0 } else { INTERVAL.as_secs_f64() }),
             };
             // One after another: the thread that writes them has one going.
             if busy {
-                waiting = true;
                 continue;
             }
             let left = wait - (now - since);
@@ -341,16 +349,15 @@ impl Session {
             if left > 0.0 && left <= wait {
                 let left = Duration::from_secs_f64(left);
                 next = Some(next.map_or(left, |n| n.min(left)));
-                waiting = true;
                 continue;
             }
             asked = true;
+            state.hurried.remove(&id);
             host.write(Snapshot { document: id, title: title.clone(), original: path.clone(), format, through: through.cloned(), revision, content });
             let (took, failures) = last.map_or((0.0, 0), |c| (c.took, c.failures));
             state.copied.insert(id, Copied { revision, at: now, took, failures });
             state.changed.remove(&id);
         }
-        state.focus_lost = focus_lost && waiting;
         // The window may be at rest: how a copy ended is asked for, also of one that ended since `busy` was asked.
         if busy || asked {
             next = Some(next.map_or(WATCH, |n| n.min(WATCH)));

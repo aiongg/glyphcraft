@@ -983,8 +983,8 @@ the file without losing what the newer one added (`crates/format/src/unknown.rs`
   gradient's `kind` and inside a user-data `{"xml": …}` object are not seen, because serde buffers
   those types; a build that adds one there raises `version`.
 - **Limits.** A file with more than 1,000,000 unknown keys is refused. In a glyph of more than 32 MB of JSON they are not kept,
-  nor in the font beside its glyphs when that is more, its files, kerning, feature code and bitmap images not counted; the
-  warning says so.
+  nor in the font beside its glyphs when that is more, its files, kerning, feature code and bitmap images not counted
+  unless one of these holds such a key itself; the warning says so.
 
 ## Values a source leaves out
 
