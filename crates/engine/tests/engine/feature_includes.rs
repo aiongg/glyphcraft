@@ -130,6 +130,105 @@ fn an_include_outside_the_folder_that_may_be_read_is_neither_shown_nor_written()
     std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
 }
 
+/// What the commands that follow includes say to a request confined to the folder `dir`. The import is one of
+/// `dir/main.fea`, into another font.
+#[cfg(unix)]
+fn told(s: &mut Session, dir: &std::path::Path, name: &str) -> Vec<String> {
+    let roots = AutomationRoots::new(Some(dir), Some(dir)).unwrap().unwrap();
+    let say = |s: &mut Session, id: &str, p: Value| s.execute(id, &p).map_or_else(|e| e.to_string(), |v| v.to_string());
+    confine(Some(&roots), || {
+        vec![
+            say(s, "font.features.compile", json!({})),
+            say(s, "font.features.includedFiles", json!({})),
+            say(s, "font.features.includedFiles", json!({"include": name})),
+            say(s, "font.features.rules", json!({"included": true})),
+            say(&mut Session::with_document(), "file.importFeatures", json!({"file": dir.join("main.fea")})),
+        ]
+    })
+}
+
+/// Whatever is at a place outside the read root, or behind a link that leads there, a request gets the replies it gets
+/// when nothing is there.
+#[cfg(unix)]
+#[test]
+fn a_request_does_not_learn_what_is_outside_the_folder_it_may_read() {
+    use std::os::unix::fs::symlink;
+    let states = ["nothing", "file", "not text", "folder", "link"];
+    // The last one names a file that may be read, by way of a folder that may not.
+    let names = ["../away", "../away/x.fea", "link", "link/x.fea", "../away/../font/rules.fea"];
+    for (i, name) in names.into_iter().enumerate() {
+        let (mut s, dir) = including(&format!("includes-untold-{i}"), name);
+        std::fs::write(dir.join("main.fea"), format!("feature liga {{\n  include({name});\n}} liga;\n")).unwrap();
+        let away = dir.parent().unwrap().join("away");
+        let other = dir.parent().unwrap().join("other.fea");
+        std::fs::write(&other, "sub a by b;\n").unwrap();
+        symlink(&away, dir.join("link")).unwrap();
+        // The first compile is not a kept one, as every later one is.
+        told(&mut s, &dir, name);
+        let nothing = told(&mut s, &dir, name);
+        for state in states {
+            match state {
+                "file" => std::fs::write(&away, "sub a by b;\n").unwrap(),
+                "not text" => std::fs::write(&away, [0xff, 0xfe, 0x80]).unwrap(),
+                "folder" => {
+                    std::fs::create_dir(&away).unwrap();
+                    std::fs::write(away.join("x.fea"), "sub a by b;\n").unwrap();
+                }
+                "link" => symlink(&other, &away).unwrap(),
+                _ => {}
+            }
+            assert_eq!(told(&mut s, &dir, name), nothing, "{name}, {state}");
+            match state {
+                "folder" => std::fs::remove_dir_all(&away).unwrap(),
+                "nothing" => {}
+                _ => std::fs::remove_file(&away).unwrap(),
+            }
+        }
+        for reply in &nothing {
+            assert!(!reply.replace(name, "").contains("away"), "{name}: {reply}");
+            assert_eq!(reply.contains("not found, or may not be read"), !name.ends_with("rules.fea"), "{name}: {reply}");
+        }
+        std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+    }
+}
+
+/// The person at the window is told what is wrong, and a compile kept for the one is not given to the other.
+#[test]
+fn a_person_is_told_that_an_included_file_is_not_there() {
+    let (mut s, dir) = including("includes-exact", "../away.fea");
+    let roots = AutomationRoots::new(Some(&dir), Some(&dir)).unwrap().unwrap();
+    let compile = |s: &mut Session| run(s, "font.features.compile", json!({}))["diagnostics"].to_string();
+    let asked = |s: &mut Session| confine(Some(&roots), || compile(s));
+    let hedged = "or may not be read";
+    assert!(asked(&mut s).contains(hedged));
+    let exact = compile(&mut s);
+    assert!(exact.contains("file not found") && !exact.contains(hedged), "{exact}");
+    assert!(asked(&mut s).contains(hedged));
+    assert!(refused(&mut s, "font.features.rules", json!({"included": true})).contains("does not exist"));
+    std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+}
+
+/// The name of a file that was not read can go through a folder outside. The save finds the file at its new place, or
+/// not, whether that folder is there or not.
+#[test]
+fn a_save_elsewhere_does_not_tell_of_a_folder_outside() {
+    let saved = |there: bool| {
+        let (mut s, dir) = including("includes-along-untold", "../../away/../font/x.fea");
+        std::fs::write(dir.join("x.fea"), "sub a by b;\n").unwrap();
+        std::fs::create_dir_all(dir.join("next")).unwrap();
+        if there {
+            std::fs::create_dir_all(dir.parent().unwrap().join("away")).unwrap();
+        }
+        let roots = AutomationRoots::new(Some(&dir), Some(&dir)).unwrap().unwrap();
+        let reply = confine(Some(&roots), || run(&mut s, "file.saveAs", json!({"path": dir.join("next/Font.glyphcraft")})));
+        std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+        reply
+    };
+    let without = saved(false);
+    assert!(without["includedFilesLeft"].is_null(), "{without}");
+    assert_eq!(saved(true), without);
+}
+
 /// A text changed while its file might be read waits for it still: what became of the file since is not told.
 #[test]
 fn a_request_does_not_learn_whether_a_file_it_may_not_read_changed() {

@@ -375,7 +375,7 @@ fn hash_included_files(files: &glyphcraft_fea::VirtualFiles, dir: &std::path::Pa
             if name.starts_with('/') || name.starts_with('\\') || name.as_bytes().get(1) == Some(&b':') {
                 continue;
             }
-            for candidate in [root.join(name), from_dir.join(name)] {
+            for candidate in [crate::include_files::beside(&root, name), crate::include_files::beside(&from_dir, name)] {
                 if !seen.insert(candidate.clone()) {
                     continue;
                 }
@@ -395,10 +395,10 @@ fn hash_included_files(files: &glyphcraft_fea::VirtualFiles, dir: &std::path::Pa
                     continue;
                 }
                 let Some(real) = candidate.canonicalize().ok().filter(|real| allowed(real)) else {
-                    // A refused file is skipped for a later candidate, but when it is the only
-                    // one, whether it exists decides the compiler's message.
+                    // A refused file is as if it were not there. The compiler's message then says
+                    // less than without a check, so the two compiles don't stand for each other.
                     false.hash(hasher);
-                    candidate.is_file().hash(hasher);
+                    files.include_check().is_some().hash(hasher);
                     continue;
                 };
                 let Ok(meta) = std::fs::metadata(&real) else {
