@@ -17,7 +17,7 @@ use serde_json::Value;
 
 use super::ChecksWords;
 use super::digest::Digest;
-use super::found::{self, Scope, Start};
+use super::found::{self, Chosen, Scope, Start};
 use super::plain::PlainWords;
 use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, notices};
@@ -26,15 +26,25 @@ use crate::places::release::work::{Desk, Progress, Running};
 /// What the calls did, and the font after them.
 type Made = Result<(Digest, Arc<Font>), String>;
 
+/// What a repair does when the font is another one than at the press, because another repair or a drag landed before it.
+#[derive(Clone)]
+pub enum Anew {
+    /// Its calls as they are.
+    Calls,
+    /// Fix looks for what it is about, and calls for what is there of it.
+    One(Chosen),
+    /// Fix All is tried, with these looks after each round: its calls after the first come from what was found in the other
+    /// font. The same where no trial made the font.
+    All(Vec<Scope>),
+}
+
 /// What a press asks for.
 pub struct Pressed {
     /// The name of the step in the history.
     pub label: String,
     /// The parameters of the calls of `audit.fix`, one after the other.
     pub calls: Vec<Value>,
-    /// For Fix All, what to look at after each round. It is tried anew where `ready` is of another font: the calls after the
-    /// first come from what was found in that one.
-    pub scopes: Vec<Scope>,
+    pub anew: Anew,
     /// What is known before them ([`super::found::before`]).
     pub told: Digest,
     pub ready: Option<Ready>,
@@ -52,6 +62,8 @@ struct Repair {
     /// The document, and the revision the repair stands on.
     doc: u64,
     at: u64,
+    /// The revision at the press.
+    from: u64,
     /// Something was being moved at the press, which became a step of its own right after it.
     settles: bool,
     pressed: Pressed,
@@ -78,7 +90,14 @@ impl Repairs {
     /// Takes a repair of the font as it is now. The next pass of the frame begins it.
     pub fn press(&mut self, app: &GlyphCraftApp, pressed: Pressed) {
         let Some(doc) = app.session.active() else { return };
-        self.queue.push(Repair { doc: doc.id, at: doc.revision, settles: app.session.interaction().is_some(), pressed, work: None });
+        self.queue.push(Repair {
+            doc: doc.id,
+            at: doc.revision,
+            from: doc.revision,
+            settles: app.session.interaction().is_some(),
+            pressed,
+            work: None,
+        });
         if let Some(ctx) = &app.window {
             ctx.request_repaint();
         }
@@ -120,7 +139,7 @@ impl Repairs {
         let t = Tongue::of(ui);
         let said = |why: String| notices::why(&t, None, &why);
         let why = match made {
-            Ok((told, font)) if told.changed() => match self.put(app, &mut repair, font, &told) {
+            Ok((told, font)) if told.changed() => match self.put(app, &mut repair, font) {
                 Ok(()) => return Some(told.text(&words, &Env::of(ui).words::<PlainWords>(), &t)),
                 Err(why) => said(why),
             },
@@ -155,21 +174,31 @@ impl Repairs {
         if let Some(ready) = repair.pressed.ready.take().filter(|ready| ready.at == repair.at) {
             return Some(Ok((ready.told, ready.font)));
         }
-        let (calls, mut told) = (repair.pressed.calls.clone(), repair.pressed.told.clone());
-        let scopes = repair.pressed.scopes.clone();
+        let (mut calls, mut told) = (repair.pressed.calls.clone(), repair.pressed.told.clone());
+        let anew = match &repair.pressed.anew {
+            Anew::One(_) if repair.at == repair.from => Anew::Calls,
+            anew => anew.clone(),
+        };
         let job = move |session: &mut Session, desk: &Desk| -> Made {
-            if !scopes.is_empty() {
-                let tried = found::try_all(session, desk, Start { scopes, kinds: None, memory: None })?;
-                let made = tried.font.map_or_else(|| session.doc().map(|doc| Arc::clone(&doc.font)).map_err(|e| e.to_string()), Ok)?;
-                return Ok((tried.told, made));
+            let font = |session: &Session| session.doc().map(|doc| Arc::clone(&doc.font)).map_err(|e| e.to_string());
+            match anew {
+                Anew::Calls => {}
+                Anew::One(chosen) => match chosen.look(session, desk)? {
+                    Some((call, before)) => (calls, told) = (vec![call], before),
+                    None => return Ok((Digest::default(), font(session)?)),
+                },
+                Anew::All(scopes) => {
+                    let tried = found::try_all(session, desk, Start { scopes, kinds: None, memory: None })?;
+                    let made = tried.font.map_or_else(|| font(session), Ok)?;
+                    return Ok((tried.told, made));
+                }
             }
             for (i, call) in calls.iter().enumerate() {
                 desk.begin(i, calls.len());
                 let reply = desk.run(session, "audit.fix", call)?;
                 told.add(call, &reply);
             }
-            let made = Arc::clone(&session.doc().map_err(|e| e.to_string())?.font);
-            Ok((told, made))
+            Ok((told, font(session)?))
         };
         repair.work = Running::on(app, repair.doc, "repair", job);
         None
@@ -177,7 +206,7 @@ impl Repairs {
 
     /// Puts the font a repair made in place of the one it stands on, as one undo step. What was pressed after it stands on
     /// that font then.
-    fn put(&mut self, app: &mut GlyphCraftApp, repair: &mut Repair, font: Arc<Font>, told: &Digest) -> Result<(), String> {
+    fn put(&mut self, app: &mut GlyphCraftApp, repair: &mut Repair, font: Arc<Font>) -> Result<(), String> {
         let label = std::mem::take(&mut repair.pressed.label);
         let put = app.session.edit_in(repair.doc, &label, move |f| {
             *f = Font::clone(&font);
@@ -186,10 +215,7 @@ impl Repairs {
         put.map_err(|e| e.to_string())?;
         app.view_changed();
         if let Some(doc) = app.session.documents().iter().find(|doc| doc.id == repair.doc) {
-            self.queue.iter_mut().filter(|next| next.doc == doc.id).for_each(|next| {
-                next.at = doc.revision;
-                next.pressed.told.follow(told);
-            });
+            self.queue.iter_mut().filter(|next| next.doc == doc.id).for_each(|next| next.at = doc.revision);
         }
         Ok(())
     }

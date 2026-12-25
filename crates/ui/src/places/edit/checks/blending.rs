@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use super::digest::Digest;
 use super::recorded;
-use super::repairs::Pressed;
+use super::repairs::{Anew, Pressed};
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::release::work::Desk;
@@ -122,7 +122,7 @@ pub fn fix(cx: &mut PlaceCx<'_>, letters: &[Arc<str>]) {
 /// Runs `calls` of `audit.fix` as the one undo step `label`: beside the window, or at once where a macro takes them down.
 pub fn repair(cx: &mut PlaceCx<'_>, label: &str, calls: Vec<Value>) {
     if !recorded(cx) {
-        cx.repair(Pressed { label: label.to_string(), calls, scopes: Vec::new(), told: Digest::default(), ready: None });
+        cx.repair(Pressed { label: label.to_string(), calls, anew: Anew::Calls, told: Digest::default(), ready: None });
     } else if let [call] = calls.as_slice() {
         cx.run("audit.fix", call.clone());
     } else {
