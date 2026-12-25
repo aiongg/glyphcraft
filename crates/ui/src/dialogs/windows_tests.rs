@@ -230,6 +230,30 @@ fn save_and_quit_in_font_info_take_what_is_typed() {
     std::fs::remove_file(&file).unwrap();
 }
 
+/// Who goes to the main window right after a question stays there, though Font Info had the keyboard before it.
+#[test]
+fn a_press_in_the_main_window_after_a_question_keeps_the_keyboard_there() {
+    let mut t = NativeApp::places();
+    t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "A.alt"}}));
+    let window = opened(&mut t, "font.info", json!({"page": "names"}));
+    t.focus(window);
+    t.press(window, Key::Q, COMMAND);
+    t.frames(2);
+    assert!(t.app.closing.is_open());
+    t.ok("engine.execute", json!({"command": "window.closePrompt", "params": {"answer": "cancel"}}));
+    for _ in 0..90 {
+        if t.focused() == window {
+            break;
+        }
+        t.frame();
+    }
+    assert_eq!(t.focused(), window, "the window has the keyboard again");
+    t.focus(ViewportId::ROOT);
+    click(&mut t, ViewportId::ROOT, pos2(640.0, 760.0));
+    t.frames(60);
+    assert_eq!(t.focused(), ViewportId::ROOT);
+}
+
 /// Cut and Cmd+Delete in the window of an opened panel act on its selected rows and not on the glyphs chosen in the main
 /// window.
 #[test]
