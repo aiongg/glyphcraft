@@ -37,9 +37,6 @@ cornerComponent.add
 cornerComponent.setGlyph
 cornerComponent.setScale
 cornerComponent.setAlignment
-glyph.ligature
-glyph.makeLigature
-glyph.setLigatureFeature
 pixel.addPixelGlyph
 pixel.setPixels
 glyph.newGlyph
@@ -57,6 +54,9 @@ glyph.duplicateGlyph
 glyphInfo.addToFont
 edit.pasteSpecial
 glyph.makeAlternate
+glyph.makeLigature
+glyph.setLigatureFeature
+glyph.ligature
 glyph.swapUnicodes
 path.addPath
 path.setNodes
