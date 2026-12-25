@@ -1571,6 +1571,28 @@ pub(super) const ROWS: &[WindowSpec] = &[
     )
     .switch("splitWindow", false),
     window(
+        "view.oneGlyph",
+        "One Glyph",
+        &["View"],
+        None,
+        "{on?: bool (default: the other one)} show one glyph of the line in use alone in Edit, or the lines of text again; the tools Text, Spacing and Kerning give way to Select; refused while Edit does not show",
+    )
+    .switch("oneGlyph", false),
+    window(
+        "view.previousGlyphInLine",
+        "Previous Glyph in Line",
+        &["View"],
+        None,
+        "{} go to the glyph before the held one in its line in Edit, spaces left out; refused at the start of the line and while Edit does not show",
+    ),
+    window(
+        "view.nextGlyphInLine",
+        "Next Glyph in Line",
+        &["View"],
+        None,
+        "{} go to the glyph after the held one in its line in Edit, spaces left out; refused at the end of the line and while Edit does not show",
+    ),
+    window(
         "view.resetWindow",
         "Reset Window",
         &["View"],
