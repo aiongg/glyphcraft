@@ -6,7 +6,8 @@ use std::sync::Arc;
 use glyphcraft_model::{Alignment, Anchor, Component, ComponentInfo, ComponentInfoBox, Font, Glyph, GlyphTable, Layer, Path, Shape, Transform};
 
 use crate::align::{
-    AlignMode, Standing, align_layer, aligned_components, aligned_placement, component_alignment, is_aligned, layer_alignment, standing,
+    AlignMode, Standing, align_layer, aligned_components, aligned_placement, anchored_place, component_alignment, is_aligned, layer_alignment,
+    standing,
 };
 use crate::propagate::AnchorCache;
 
@@ -402,6 +403,31 @@ fn each_stored_alignment_value_decides_the_component() {
     assert_eq!(pos(&l, 1), (0.0, 0.0), "the default base next to a path keeps its place");
     assert_eq!(pos(&l, 2), (300.0, 200.0));
     assert_eq!(l.width, 1.0, "a layer with a path keeps its width");
+}
+
+/// On a layer with paths the layer's own anchors hold the marks: above and below, one on the other, right to left alike.
+#[test]
+fn a_mark_beside_a_drawing_stands_on_the_anchors_of_the_layer() {
+    let forced = |glyph: &str| with_info(part_at(glyph, 5.0, 6.0), ComponentInfo { alignment: Alignment::Forced, ..Default::default() });
+    let dot = |name: &str, own: &str, next: &str| drawn(name, 140.0, (0.0, 0.0, 140.0, 140.0), &[(own, 70.0, 20.0), (next, 70.0, 180.0)]);
+    let mut beh = drawn("beh-ar", 900.0, (60.0, 0.0, 840.0, 300.0), &[("m2", 378.0, -31.0), ("m1", 400.0, 350.0)]);
+    beh.layers[0].shapes.extend(["dotbelow-ar", "dotabove-ar", "dotabove-ar", "acutecomb", "letter"].map(|name| Shape::Component(forced(name))));
+    let f = font(vec![
+        dot("dotbelow-ar", "_m2", "other"),
+        dot("dotabove-ar", "_m1", "m1"),
+        top_mark("acutecomb"),
+        drawn("letter", 500.0, (0.0, 0.0, 10.0, 10.0), &[]),
+        beh,
+    ]);
+    let l = aligned(&f, "beh-ar");
+    assert_eq!(pos(&l, 1), (308.0, -51.0), "the dot below on m2");
+    assert_eq!(pos(&l, 2), (330.0, 330.0), "the dot above on m1");
+    assert_eq!(pos(&l, 3), (330.0, 490.0), "the next one on the m1 of the dot before it");
+    assert_eq!(pos(&l, 4), (5.0, 6.0), "a mark without a counterpart stays where it is");
+    assert_eq!(pos(&l, 5), (0.0, 0.0), "a letter is no mark");
+    assert_eq!(l.width, 900.0);
+    assert_eq!(anchored_place(&f, "beh-ar", M, 1).unwrap().map(|p| (p.x, p.y)), Some((308.0, -51.0)));
+    assert_eq!(anchored_place(&f, "beh-ar", M, 4).unwrap(), None);
 }
 
 #[test]

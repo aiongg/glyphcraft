@@ -1549,6 +1549,13 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "{} put the panes, the folded sections, the places in the bar and the panels back to how they start, and stay in the place that shows; refused while the window with panels shows",
     ),
     window(
+        "transform.show",
+        "Transform",
+        &["Path", "Transform"],
+        None,
+        "{} bring the panel Transform to the front, with its tab Transform; with several glyphs selected in Glyphs, the panel Batch Edit with a step that scales them; refused while the window with panels shows",
+    ),
+    window(
         "places.colorShape",
         "Color Shape",
         &[],

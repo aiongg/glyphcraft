@@ -246,7 +246,19 @@ const PATH: &[Entry] = &[
     Row("path.roundToCluster"),
     Row("path.eraseOpenCorners"),
     Line,
-    Row("path.transformations"),
+    Menu(
+        "Transform",
+        &[
+            Row("transform.show"),
+            Line,
+            Row("transform.rotateClockwise"),
+            Row("transform.rotateCounterclockwise"),
+            Row("transform.mirrorHorizontal"),
+            Row("transform.mirrorVertical"),
+            Line,
+            Row("transform.again"),
+        ],
+    ),
     Row("path.alignSelection"),
     Row("autometer.setStemWidth"),
     Menu(
