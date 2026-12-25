@@ -62,6 +62,9 @@ craft::ui::words! {
         breaks: template "glyphcraftReleaseFiles.breaks" = "{glyph} breaks in {styles}: {master}";
         /// Where the engine names no master.
         breaks_bare: template "glyphcraftReleaseFiles.breaksBare" = "{glyph} breaks in {styles}";
+        /// Styles that no master reaches, among the warnings, and the same at one file of such a style.
+        beyond: template "glyphcraftReleaseFiles.beyond" = "{styles}: beyond the masters on {axes}, shapes are extrapolated";
+        beyond_one: template "glyphcraftReleaseFiles.beyondOne" = "Beyond the masters on {axes}, shapes are extrapolated";
         fix_start: "glyphcraftReleaseFiles.fixStart" = "Fix Start Node";
         fix_direction: "glyphcraftReleaseFiles.fixDirection" = "Fix Direction";
         fix_order: "glyphcraftReleaseFiles.fixOrder" = "Fix Order";
@@ -321,6 +324,8 @@ struct Plan {
     at_fault: BTreeMap<Arc<str>, Vec<String>>,
     /// The other letters that break in styles which are made.
     breaks: Vec<breaks::Break>,
+    /// The styles with files that lie beyond the masters.
+    beyond: Vec<breaks::Beyond>,
     /// The letters among them that match once their shapes and first points stand in one order.
     matchable: BTreeSet<Arc<str>>,
     /// How many of the files are in the folder already.
@@ -355,7 +360,7 @@ impl Plan {
         if !letters.is_empty() {
             return Why::Letters(letters);
         }
-        let message = |b: &&Blocker| b.letter.is_none();
+        let message = |b: &&Blocker| b.letter.is_none() && !b.alone;
         let found = kind().filter(here).find(message).map(|b| b.message.clone());
         Why::Text(found.unwrap_or(said))
     }
@@ -383,6 +388,11 @@ fn texts(of: &Value, key: &str) -> Vec<String> {
 
 fn list<'a>(of: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
     of.get(key).and_then(Value::as_array).into_iter().flatten()
+}
+
+/// Whether an entry of `skipped` is a font that was asked for and cannot be made as it should be.
+fn is_error(left: &Value) -> bool {
+    left.get("error").and_then(Value::as_bool) == Some(true)
 }
 
 fn text(of: &Value, key: &str) -> String {
@@ -427,7 +437,7 @@ fn plan(session: &mut Session, desk: &Desk, mut asked: Vec<Step>, styles: &[usiz
     for step in asked {
         // Letters that do not match cost the styles between the drawings, and the file of all weights.
         let whole = step.whole();
-        let stopped = |out: &Plan, style: &str| out.blockers.iter().any(|b| if whole { b.whole } else { b.halts(style) });
+        let stopped = |out: &Plan, style: &str| out.blockers.iter().any(|b| if whole { b.whole && !b.alone } else { b.halts(style) });
         let mut writes = false;
         let more = if whole { json!({ "sections": ["outputs"] }) } else { json!({ "sections": ["outputs"], "strict": false }) };
         match desk.run(session, "font.compilePlan", &step.params(more)) {
@@ -442,7 +452,8 @@ fn plan(session: &mut Session, desk: &Desk, mut asked: Vec<Step>, styles: &[usiz
                 }
                 for left in list(&reply, "skipped") {
                     let style = style(left);
-                    let why = Some(out.why(&style, whole, text(left, "reason")));
+                    let reason = text(left, "reason");
+                    let why = Some(if is_error(left) { Why::Text(reason) } else { out.why(&style, whole, reason) });
                     let mut names = names(left);
                     // Without a name one row stands for all files of the style.
                     if names.is_empty() && !out.files.iter().any(|file| file.name.is_empty() && file.style == style) {
@@ -465,6 +476,13 @@ fn plan(session: &mut Session, desk: &Desk, mut asked: Vec<Step>, styles: &[usiz
                 }
             }
         }
+    }
+    if out.files.iter().any(|file| file.why.is_none() && !file.style.is_empty()) {
+        out.beyond = breaks::beyond(session, desk, styles);
+        for found in &mut out.beyond {
+            found.styles.retain(|style| out.files.iter().any(|file| file.why.is_none() && file.style == *style));
+        }
+        out.beyond.retain(|found| !found.styles.is_empty());
     }
     let order: Vec<String> = match session.font() {
         Ok(font) => font.instances.iter().enumerate().map(|(index, style)| label(index, style)).collect(),
@@ -539,9 +557,10 @@ impl Outcome {
                 Some(Written { name: text(f, "name"), path, bytes: f.get("bytes").and_then(Value::as_u64).unwrap_or(0) })
             }));
         }
-        for (into, from) in
-            [(&mut self.warnings, warnings), (&mut self.left_out, list(reply, "skipped").map(|s| text(s, "instance")).collect::<Vec<_>>())]
-        {
+        let (failed, left): (Vec<&Value>, Vec<&Value>) = list(reply, "skipped").partition(|left| is_error(left));
+        let failed = failed.into_iter().map(|one| format!("{}: {}", text(one, "instance"), text(one, "reason"))).collect();
+        let left = left.into_iter().map(|one| text(one, "instance")).collect();
+        for (into, from) in [(&mut self.warnings, warnings), (&mut self.errors, failed), (&mut self.left_out, left)] {
             for one in from {
                 if !into.contains(&one) {
                     into.push(one);

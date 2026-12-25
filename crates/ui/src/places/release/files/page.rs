@@ -8,9 +8,10 @@ use craft::ui::runtime::env::Env;
 use egui::{Color32, Rect, Ui, pos2, vec2};
 use serde_json::json;
 
+use super::stops::head;
 use super::{FOLDERS, Files, FilesWords, Outcome, label, listed, plan, steps, varies, version};
 use crate::places::kit::panel::{self, Button, Row, Section};
-use crate::places::kit::{self, Chip};
+use crate::places::kit::{self, Chip, Icon};
 use crate::places::release::parts;
 use crate::places::release::work::Running;
 use crate::places::shared::line::Line;
@@ -94,11 +95,11 @@ impl Files {
             return;
         }
         Section::new("export.test", words.test.as_str()).show(ui, cx, |ui, cx| {
-            let head = match out.installed.is_empty() {
+            let ended = match out.installed.is_empty() {
                 true => words.not_installed.as_str().to_string(),
                 false => words.installed.fill(&[("font", cx.view.doc.font.family_name.as_str())]),
             };
-            came_of(ui, out, &head, words);
+            came_of(ui, out, &ended, words);
             show_folder(ui, cx, out.installed.first(), words);
         });
     }
@@ -171,6 +172,7 @@ impl Files {
                     };
                     let why = file.why.as_ref().map(|why| why.says(&doc, plan, words));
                     let said = why.as_deref().unwrap_or_default();
+                    let warns = plan.warns(&file.style, words).filter(|_| why.is_none());
                     let size = written.iter().find(|one| one.name == *name).filter(|_| why.is_none()).map(|one| weigh(one.bytes)).unwrap_or_default();
                     let face = font(part::TEXT);
                     let wide = kit::lay(ui.painter(), said, face.clone(), ink).size().x.ceil().min(ui.available_width() / 2.0);
@@ -179,6 +181,9 @@ impl Files {
                     let mut row = Row::new(("file", nth), name).high(part::file()).paint(SAMPLE_WIDE, &paint).quiet(&size);
                     if why.is_some() {
                         row = row.drawn(&named).end(wide + part::XS, &reason);
+                    }
+                    if let Some(warns) = &warns {
+                        row = row.sign(Icon::Warning, look.warn, warns);
                     }
                     let response = row.show(ui).0;
                     if why.is_some() {
@@ -229,21 +234,20 @@ fn and_more(ui: &mut Ui, count: usize, shown: usize, words: &FilesWords) {
 /// The styles that are not among the files.
 fn left_out(ui: &mut Ui, styles: &[String], words: &FilesWords) {
     if !styles.is_empty() {
-        parts::note(ui, &words.left_out.fill(&[("styles", styles.join(", ").as_str())]));
+        head(ui, Icon::Warning, &words.left_out.fill(&[("styles", styles.join(", ").as_str())]));
     }
 }
 
-/// `head`, which says how it ended, then the errors, the styles that were left out and the warnings.
-fn came_of(ui: &mut Ui, out: &Outcome, head: &str, words: &FilesWords) {
-    let look = Look::of(ui);
-    parts::told(ui, "head", head, font(part::TEXT), look.text);
-    for (nth, error) in out.errors.iter().take(MESSAGES).enumerate() {
-        parts::told(ui, nth, error, font(part::TEXT), look.bad);
+/// `ended`, which says how it ended, then the errors, the styles that were left out and the warnings, each with its sign.
+fn came_of(ui: &mut Ui, out: &Outcome, ended: &str, words: &FilesWords) {
+    parts::told(ui, "head", ended, font(part::TEXT), Look::of(ui).text);
+    for error in out.errors.iter().take(MESSAGES) {
+        head(ui, Icon::Fault, error);
     }
     and_more(ui, out.errors.len(), MESSAGES, words);
     left_out(ui, &out.left_out, words);
     for warning in out.warnings.iter().take(MESSAGES) {
-        parts::note(ui, warning);
+        head(ui, Icon::Warning, warning);
     }
     and_more(ui, out.warnings.len(), MESSAGES, words);
 }

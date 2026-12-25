@@ -55,7 +55,10 @@ pub mod sources;
 mod stroke;
 
 pub use compat::{AngleWarning, Compat, MasterPairs, Mismatch, MismatchKind};
-pub use designspace::{AxisInfo, Designspace, Location, MasterInfo, NormLocation, Placement, Space, UserLocation, VirtualMasterInfo};
+pub use designspace::{
+    AxisFault, AxisFaultKind, AxisInfo, Designspace, Location, MasterInfo, NormLocation, Placement, Space, UserLocation, VirtualMasterInfo,
+    axes_that_turn_back, axis_faults,
+};
 pub use error::{
     ANGLE_WARNING_DEGREES, InterpError, MAX_AXES, MAX_CACHED_MODELS, MAX_COORDINATE, MAX_GENERATED_INSTANCES, MAX_GLYPHS, MAX_INSTANCES,
     MAX_KERN_PAIRS, MAX_LAYER_NUMBERS, MAX_MAPPING_POINTS, MAX_OVERLAY_RECORDS, MAX_OVERLAY_WORK, MAX_RANGE_SETS, MAX_SOURCES, MAX_VIRTUAL_MASTERS,

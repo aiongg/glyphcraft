@@ -18,6 +18,8 @@ use crate::places::tokens::{Look, font, part, size};
 use crate::places::{PlaceCx, Seen, features, weights};
 use crate::shell::font_info_tabs::{EntryKey, show_code};
 
+/// The check that finds the styles of [`Plan::beyond`].
+const BEYOND: &str = "check.variations.instanceOutsideAxisRange";
 /// Most causes listed, and most glyphs a cause shows.
 const ROWS: usize = 12;
 const GLYPHS: usize = 6;
@@ -34,6 +36,8 @@ pub(super) struct Blocker {
     pub styles: Vec<String>,
     /// It stops the file of all weights; else the files of single styles.
     pub whole: bool,
+    /// Of the variable fonts it stops only those it was found in, which the plan lists as left out.
+    pub alone: bool,
     /// Where one repairs it, unless it is a letter whose drawings do not match.
     pub lead: Option<Lead>,
 }
@@ -48,9 +52,10 @@ impl Blocker {
             "glyphName" => return None,
             "incompatible" => (glyph(), None),
             "features" => (None, Some(Lead::Code(error.get("entry").and_then(EntryKey::from_json)))),
+            "axis" => (None, Some(Lead::Axes)),
             _ => (None, glyph().map(Lead::Letter)),
         };
-        Some(Blocker { letter, message: text(error, "message"), styles: super::texts(error, "instances"), whole, lead })
+        Some(Blocker { letter, message: text(error, "message"), styles: super::texts(error, "instances"), whole, alone: kind == "axis", lead })
     }
 
     /// Whether it stops the files of the single style `style`, whatever its letters are.
@@ -66,12 +71,15 @@ pub(super) enum Lead {
     Letter(Arc<str>),
     /// The feature code, at this entry where the engine names one.
     Code(Option<EntryKey>),
+    /// The axes, in Masters.
+    Axes,
 }
 
 impl Lead {
     fn go(&self, cx: &mut PlaceCx<'_>) {
         match self {
             Lead::Letter(name) => cx.open_in_edit(Seen::letter(name)),
+            Lead::Axes => cx.go(weights::DEF.id, json!({ "view": "axes" })),
             Lead::Code(entry) => {
                 let entry = entry.as_ref().and_then(|entry| entry.resolve(&cx.view.doc.font.features));
                 cx.go(features::DEF.id, json!({}));
@@ -199,6 +207,7 @@ impl Plan {
         match check {
             "check.layout.undefinedGlyphInFeatures" => of(|lead| matches!(lead, Lead::Code(_))),
             "check.glyphset.duplicateCodepoint" => of(|lead| matches!(lead, Lead::Letter(_))),
+            BEYOND => !self.beyond.is_empty(),
             _ => {
                 check.starts_with("check.variations.")
                     && letter.is_some_and(|letter| self.at_fault.contains_key(letter) || self.breaks.iter().any(|found| *found.glyph == *letter))
