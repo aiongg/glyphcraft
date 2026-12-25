@@ -181,58 +181,114 @@ fn a_locked_glyph_the_file_renames_is_not_redrawn_or_unlocked() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+/// A document with the glyph `A`, the composite `B` of it and the pair A–V of -40, and the file at the path, where `A` is
+/// `A.file`, 910 wide, and has the pair with the value `kern`.
+fn renamed_in_the_file(name: &str, kern: f64) -> (PathBuf, PathBuf, Session) {
+    let d = dir(name);
+    let path = d.join("sample.glyphcraft");
+    let mut s = Session::new();
+    s.add_document(Font::new("Sample"), None).unwrap();
+    let triangle = json!([{"x": 0, "y": 0, "type": "line"}, {"x": 90, "y": 0, "type": "line"}, {"x": 0, "y": 70, "type": "line"}]);
+    run(&mut s, "path.addPath", json!({ "glyph": "A", "nodes": triangle }));
+    s.edit("a composite and a pair", |f| {
+        f.glyph_mut("B")?.layers[0].shapes.push(Shape::Component(Component::new("A", 40.0, 0.0)));
+        Arc::make_mut(&mut f.kerning).ltr.set("m01", "A", "V", -40.0);
+        Ok(())
+    })
+    .unwrap();
+    assert_ne!(width(&s, "A"), 910.0);
+    run(&mut s, "file.saveAs", json!({ "path": path }));
+    let mut other = Session::new();
+    run(&mut other, "file.open", json!({ "path": path }));
+    run(&mut other, "glyph.rename", json!({ "glyph": "A", "newName": "A.file" }));
+    run(&mut other, "spacing.setWidth", json!({ "glyphs": ["A.file"], "value": 910 }));
+    other
+        .edit("kern", |f| {
+            Arc::make_mut(&mut f.kerning).ltr.set("m01", "A.file", "V", kern);
+            Ok(())
+        })
+        .unwrap();
+    run(&mut other, "file.save", json!({}));
+    (d, path, s)
+}
+
+/// `take` from the file at `path`, compared with the options `chosen`.
+fn merge(s: &mut Session, path: &std::path::Path, take: Value, chosen: &Value) -> Value {
+    let mut params = json!({ "path": path, "take": take });
+    params.as_object_mut().unwrap().extend(chosen.as_object().unwrap().clone());
+    run(s, "document.mergeFromFile", params)
+}
+
+/// The glyphs that the components of `glyph` use.
+fn parts(s: &Session, glyph: &str) -> Vec<String> {
+    let component = |shape: &Shape| if let Shape::Component(c) = shape { Some(c.glyph.clone()) } else { None };
+    s.font().unwrap().glyph(glyph).unwrap().layers[0].shapes.iter().filter_map(component).collect()
+}
+
+/// The values of the pairs of `A` and of `A.file` with `V`.
+fn pairs_with_v(s: &Session) -> [Option<f64>; 2] {
+    ["A", "A.file"].map(|first| s.font().unwrap().kerning.ltr.get("m01", first, "V"))
+}
+
 /// A glyph the file renames and widens takes its kerning and its composite along, also where the changes of those are not
 /// compared. A locked one gets the name and keeps its width.
 #[test]
 fn a_merged_rename_leaves_nothing_under_the_old_name() {
     for (i, chosen) in [json!({}), json!({ "parts": ["glyphs"] }), json!({ "glyphs": ["A.file"] })].into_iter().enumerate() {
         for locked in [true, false] {
-            let d = dir(&format!("renamed-base-{i}-{locked}"));
-            let path = d.join("sample.glyphcraft");
-            let mut s = Session::new();
-            s.add_document(Font::new("Sample"), None).unwrap();
-            let triangle = json!([{"x": 0, "y": 0, "type": "line"}, {"x": 90, "y": 0, "type": "line"}, {"x": 0, "y": 70, "type": "line"}]);
-            run(&mut s, "path.addPath", json!({ "glyph": "A", "nodes": triangle }));
-            s.edit("a composite and a pair", |f| {
-                f.glyph_mut("B")?.layers[0].shapes.push(Shape::Component(Component::new("A", 40.0, 0.0)));
-                Arc::make_mut(&mut f.kerning).ltr.set("m01", "A", "V", -40.0);
-                Ok(())
-            })
-            .unwrap();
-            run(&mut s, "file.saveAs", json!({ "path": path }));
-            let mut other = Session::new();
-            run(&mut other, "file.open", json!({ "path": path }));
-            run(&mut other, "glyph.rename", json!({ "glyph": "A", "newName": "A.file" }));
-            run(&mut other, "spacing.setWidth", json!({ "glyphs": ["A.file"], "value": 910 }));
-            run(&mut other, "file.save", json!({}));
+            let (d, path, mut s) = renamed_in_the_file(&format!("renamed-base-{i}-{locked}"), -40.0);
             let before = width(&s, "A");
-            assert_ne!(before, 910.0);
             if locked {
                 run(&mut s, "glyph.toggleLocked", json!({ "glyphs": ["A"], "locked": true }));
             }
-
-            let mut params = json!({ "path": path, "take": "all" });
-            params.as_object_mut().unwrap().extend(chosen.as_object().unwrap().clone());
-            let r = run(&mut s, "document.mergeFromFile", params);
+            let r = merge(&mut s, &path, json!("all"), &chosen);
             let font = s.font().unwrap();
             assert!(font.glyph("A").is_none(), "{chosen} {r}");
             assert_eq!(font.glyph("A.file").unwrap().info.locked, locked, "{chosen} {r}");
             assert_eq!(width(&s, "A.file"), if locked { before } else { 910.0 }, "{chosen} {r}");
-            let used: Vec<&str> = font.glyph("B").unwrap().layers[0]
-                .shapes
-                .iter()
-                .filter_map(|shape| match shape {
-                    Shape::Component(c) => Some(c.glyph.as_str()),
-                    _ => None,
-                })
-                .collect();
-            assert_eq!(used, ["A.file"], "{chosen}, locked: {locked}");
-            assert_eq!(font.kerning.ltr.get("m01", "A.file", "V"), Some(-40.0), "{chosen}, locked: {locked}");
-            assert_eq!(font.kerning.ltr.get("m01", "A", "V"), None, "{chosen}, locked: {locked}");
+            assert_eq!(parts(&s, "B"), ["A.file"], "{chosen}, locked: {locked}");
+            assert_eq!(pairs_with_v(&s), [None, Some(-40.0)], "{chosen}, locked: {locked}");
             let skipped = if locked { json!([{ "glyph": "A.file", "reason": "the glyph is locked" }]) } else { Value::Null };
             assert_eq!(r["skipped"], skipped, "{chosen}");
             let _ = std::fs::remove_dir_all(&d);
         }
+    }
+}
+
+/// Changes that use the file's name of a glyph mean the glyph of the document when its rename is not taken: not compared, or
+/// left out of the changes chosen.
+#[test]
+fn a_rename_that_is_not_taken_leaves_the_kerning_and_the_composites_with_the_glyph() {
+    for (i, chosen) in [json!({ "parts": ["kerning"] }), json!({ "glyphs": ["B"] }), json!({})].into_iter().enumerate() {
+        let (d, path, mut s) = renamed_in_the_file(&format!("rename-left-out-{i}"), -45.0);
+        let mut asked = json!({ "path": path });
+        asked.as_object_mut().unwrap().extend(chosen.as_object().unwrap().clone());
+        let listed = run(&mut s, "document.compareWithFile", asked);
+        let changes = listed["changes"].as_array().unwrap();
+        let take: Vec<Value> = changes.iter().filter(|c| c["kind"] != "renamed").map(|c| c["id"].clone()).collect();
+        assert_eq!(changes.len() - take.len(), usize::from(i == 2), "{chosen} {listed}");
+        merge(&mut s, &path, json!(take), &chosen);
+        assert!(s.font().unwrap().glyph("A.file").is_none(), "{chosen}");
+        assert_eq!(parts(&s, "B"), ["A"], "{chosen}");
+        assert_eq!(pairs_with_v(&s), [Some(-45.0), None], "{chosen}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}
+
+/// A pair the document has for the new name without such a glyph gives way to the pair of the glyph that gets the name,
+/// whatever value the file has: its kerning is not taken.
+#[test]
+fn the_pair_of_a_renamed_glyph_wins_over_one_left_for_its_new_name() {
+    for (i, kern) in [-40.0, -10.0].into_iter().enumerate() {
+        let (d, path, mut s) = renamed_in_the_file(&format!("left-over-pair-{i}"), kern);
+        s.edit("a pair without a glyph", |f| {
+            Arc::make_mut(&mut f.kerning).ltr.set("m01", "A.file", "V", -10.0);
+            Ok(())
+        })
+        .unwrap();
+        merge(&mut s, &path, json!("all"), &json!({ "parts": ["glyphs"] }));
+        assert_eq!(pairs_with_v(&s), [None, Some(-40.0)], "{kern} in the file");
+        let _ = std::fs::remove_dir_all(&d);
     }
 }
 
