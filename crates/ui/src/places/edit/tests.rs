@@ -2854,7 +2854,7 @@ fn letters_the_font_lacks_are_added_from_the_text() {
         ("no\u{301}h", false, "Add U+0301", false, &["acutecomb"]),
         ("n\u{fe}o\u{fe}", false, "Add \u{fe}", false, &["thorn"]),
         ("n\u{fe}\u{14b}h", false, "Add \u{fe}", false, &["thorn"]),
-        ("n\u{fe}\u{14b}h", false, "Add all 2", false, &["eng", "thorn"]),
+        ("n\u{fe}\u{14b}h", false, "Add All 2 Glyphs", false, &["eng", "thorn"]),
     ] {
         let mut s = font();
         if accent {

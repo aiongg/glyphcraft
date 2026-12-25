@@ -139,7 +139,7 @@ craft::ui::words! {
         // Why a glyph is skipped.
         missing: "glyphcraftBatch.missing" = "Not in the font";
         has_suffix: "glyphcraftBatch.hasSuffix" = "Has the suffix";
-        no_capital: "glyphcraftBatch.noCapital" = "No capital";
+        no_capital: "glyphcraftBatch.noCapital" = "No uppercase";
         no_drawing: "glyphcraftBatch.noDrawing" = "No drawing";
         no_outline: "glyphcraftBatch.noOutline" = "No outline";
         components: "glyphcraftBatch.components" = "Components";
@@ -159,15 +159,15 @@ craft::ui::words! {
         direction: "glyphcraftBatch.direction" = "Wrong path direction";
         short_end: "glyphcraftBatch.shortEnd" = "Stem end too short";
         no_shape: "glyphcraftBatch.noShape" = "Shape not drawn";
-        right_only: "glyphcraftBatch.rightOnly" = "Can't be mirrored";
-        unfitted: "glyphcraftBatch.unfitted" = "Shape doesn't fit";
+        right_only: "glyphcraftBatch.rightOnly" = "Can’t be mirrored";
+        unfitted: "glyphcraftBatch.unfitted" = "Shape doesn’t fit";
         full: "glyphcraftBatch.full" = "Too many hints";
         locked_path: "glyphcraftBatch.lockedPath" = "Locked path";
         own_drawing: "glyphcraftBatch.ownDrawing" = "Own Drawing";
         unlike: "glyphcraftBatch.unlike" = "Built differently";
         no_letter: "glyphcraftBatch.noLetter" = "Its letter is missing";
-        no_accent: "glyphcraftBatch.noAccent" = "Doesn't take the accent";
-        unused: "glyphcraftBatch.unused" = "Doesn't use it";
+        no_accent: "glyphcraftBatch.noAccent" = "Doesn’t take the accent";
+        unused: "glyphcraftBatch.unused" = "Doesn’t use it";
         unsearched: "glyphcraftBatch.unsearched" = "Not searched";
         // How far the search for the glyphs of the steps is.
         searching: "glyphcraftBatch.searching" = "Searching…";

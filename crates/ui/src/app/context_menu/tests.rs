@@ -166,7 +166,7 @@ fn an_anchor_offers_its_name_and_its_removal() {
     let menu = list(&mut app);
     assert_eq!(menu["sections"][0]["context"], "canvas.anchor", "{menu}");
     assert_eq!(commands(&menu, 0), ["anchor.editName", "anchor.remove"]);
-    assert_eq!(menu["sections"][0]["items"][1]["label"], "Remove Anchor");
+    assert_eq!(menu["sections"][0]["items"][1]["label"], "Delete Anchor");
     call(&mut app, "ui.contextMenu.invoke", json!({"command": "anchor.editName"}));
     app.drain();
     assert_eq!(app.overlays.anchor.as_ref().map(|edit| edit.anchor.as_str()), Some("top"));

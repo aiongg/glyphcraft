@@ -43,7 +43,6 @@ use glyphcraft_interp::labels::layer_title;
 use glyphcraft_io_svg::clipboard::{
     Fragment, FragmentLayer, FragmentMaster, FragmentMasters, FragmentPlace, FragmentShape, MAX_FRAGMENT_LAYERS, MAX_FRAGMENT_MASTERS,
 };
-use glyphcraft_model::axes::design_value;
 use glyphcraft_model::{Anchor, AxisRule, Font, Glyph, Layer, LayerSide, Master};
 
 use super::every_master::{blends_with, takers};

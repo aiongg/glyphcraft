@@ -426,7 +426,7 @@ fn a_typed_sum_counts_with_the_sides_and_widths_of_letters() {
     let mut t = opened("o");
     enter(&mut t, "Left of ", "= (n + o) / 2");
     assert_eq!(sides(&t, "o", 0).0, 45.0);
-    assert_eq!(said(&mut t), "Kept as a number: 45");
+    assert_eq!(said(&mut t), "Not linked, set to 45");
     let s = font();
     let font = s.font().unwrap();
     let between = between_masters(&s, &[500.0]);
@@ -445,13 +445,13 @@ fn a_width_and_a_multiple_of_a_side_follow_a_letter_until_a_number_is_typed() {
     let widths = |t: &TestApp, glyph: &str| [0, 1].map(|master| sides(t, glyph, master).1);
     let before = steps(&t);
     enter(&mut t, "Advance width", "=n");
-    assert_eq!((widths(&t, "o"), steps(&t)), (widths(&t, "n"), before + 1), "in every weight");
+    assert_eq!((widths(&t, "o"), steps(&t)), (widths(&t, "n"), before + 1), "in every master");
     hold(&mut t, "n");
     enter(&mut t, "Right of ", "45");
     assert_eq!(widths(&t, "n")[0], 495.0);
     assert_eq!(widths(&t, "o"), widths(&t, "n"), "it goes along");
     enter(&mut t, "Advance width", "=o");
-    assert_eq!(said(&mut t), "It follows this one already");
+    assert_eq!(said(&mut t), "Already follows this glyph");
     hold(&mut t, "o");
     enter(&mut t, "Advance width", "496");
     hold(&mut t, "n");
@@ -569,7 +569,7 @@ fn a_side_that_would_follow_itself_does_not() {
     go(&mut t, json!({"place": "edit", "tool": "space", "glyph": "n", "side": "right"}));
     let before = steps(&t);
     enter(&mut t, "Right of ", "=o");
-    assert_eq!((said(&mut t), steps(&t)), (json!("It follows this one already"), before));
+    assert_eq!((said(&mut t), steps(&t)), (json!("Already follows this glyph"), before));
 }
 
 /// Moving the drawing inside a width that follows another one leaves the width as it is.

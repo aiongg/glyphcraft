@@ -30,7 +30,7 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::list("exclude-table", "TAG", "", "compare all but these tables; repeatable").short('x').repeat(),
     OptSpec::switch("compare-identical", false, "also decode and compare tables whose bytes are equal"),
     OptSpec::value("context", "N", "3", "unchanged lines shown around each difference"),
-    OptSpec::value("normalize", "MODE", "none", "none, dump (the normalised dump) or compiler (hide what two compilers may do differently)"),
+    OptSpec::value("normalize", "MODE", "none", "none, dump (the normalized dump) or compiler (hide what two compilers may do differently)"),
     OptSpec::switch("hints", true, "with --normalize, compare hinting data (--no-hints leaves it out)"),
     OptSpec::switch(
         "version",

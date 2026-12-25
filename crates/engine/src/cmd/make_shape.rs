@@ -24,9 +24,8 @@ use glyphcraft_model::super_smooth::resolved_shapes;
 use glyphcraft_model::{
     Anchor, Font, Glyph, Layer, LayerSide, MAX_GLYPHS, MAX_LAYER_HINTS, MAX_NAME_LEN, MAX_OUTLINE_ELEMENTS, Path, Shape, insertion_index,
 };
-use glyphcraft_pathops::direction::correct_direction;
 use glyphcraft_pathops::matcher::{MAX_PATTERN_NODES, MatchOptions, match_outline_where};
-use glyphcraft_pathops::{Contour, contours_from_bez};
+use glyphcraft_pathops::{Contour, contours_from_bez, correct_direction};
 use serde_json::{Value, json};
 
 use super::corner::{CORNER_PREFIX, file_index, level_edge_leaves};
@@ -771,7 +770,7 @@ fn make(s: &mut Session, p: &Params, kind: Kind, label: &str) -> Result<Value> {
             let name = wanted
                 .or_else(|| free_name(font, kind, &glyph.name))
                 .ok_or_else(|| p.bad("no name of the right length is free for the shape: give `name`"))?;
-            let made = making.made(&name, &s.glyph_data()?)?.map_err(stopped)?;
+            let made = making.made(&name, &*s.glyph_data()?)?.map_err(stopped)?;
             let (done, linked) = making.linked(&made.font, &name, &made.whole, true).map_err(stopped)?;
             (name, Some(made.font), done, linked)
         }

@@ -76,14 +76,14 @@ const COMMANDS: &[UiCommand] = &[
         label: "Paste Font Info Rows",
         menu: &[],
         shortcut: None,
-        params: "{} paste the rows on the clipboard into the font, masters or exports the shown Font Info tab shows, as one undo step",
+        params: "{} paste the rows on the clipboard into the font, masters or instances the shown Font Info tab shows, as one undo step",
     },
     UiCommand {
         id: DELETE_ROWS,
         label: "Delete Font Info Rows",
         menu: &[],
         shortcut: None,
-        params: "{} remove the selected rows of the shown Font Info tab from every master or export it shows, as one undo step; built-in fields stay",
+        params: "{} remove the selected rows of the shown Font Info tab from every master or instance it shows, as one undo step; built-in fields stay",
     },
 ];
 

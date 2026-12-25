@@ -461,7 +461,7 @@ label = "Set Corner"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph, layer?, side?, points: [[shape, node]], kind: sharp | round | inkTrap | open | loop, size?: number}"
+params = "{glyph: name, layer?, side?, points: [[shape, node]], kind: sharp | round | inkTrap | open | loop, size?: number}"
 area = "path-ops"
 milestone = "M13"
 summary = "Makes a corner sharp, round, open, or one with an ink trap or a loop, of a size. A corner that was cut earlier changes as a whole, by any of its nodes, also after the font was saved and opened."
@@ -3197,7 +3197,7 @@ observe = [
 
 [[command]]
 id = "audit.selectGlyphsWithIssue"
-label = "Select Glyphs with This Issue"
+label = "Select Glyphs with This Problem"
 menu = []
 shortcut = ""
 kind = "ui"
@@ -3212,7 +3212,7 @@ notes = "Moved from M12 to M13 by the M12 planning pass: a secondary-reference f
 
 [[command]]
 id = "audit.glyphsWithIssue"
-label = "Glyphs with This Issue"
+label = "Glyphs with This Problem"
 menu = []
 shortcut = ""
 kind = "engine"
@@ -3231,7 +3231,7 @@ guesses = [
 
 [[command]]
 id = "audit.quickOutlineErrors"
-label = "Quick Outline Errors"
+label = "Quick Outline Problems"
 menu = []
 shortcut = ""
 kind = "engine"

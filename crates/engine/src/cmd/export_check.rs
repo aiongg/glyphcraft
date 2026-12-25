@@ -175,8 +175,8 @@ pub(super) fn add_shared(found: &mut Problems, instance: Option<&str>, shared: &
 /// `glyph` as an incompatible one: the text, and the layer that differs.
 fn incompatible_text(glyph: &str, mismatches: &[Mismatch]) -> (String, Option<String>) {
     match mismatches.first() {
-        Some(m) => (format!("glyph `{glyph}` has layers that are not compatible: {m}"), Some(m.layer_b.clone())),
-        None => (format!("glyph `{glyph}` has layers that are not compatible"), None),
+        Some(m) => (format!("glyph `{glyph}` has layers that do not match: {m}"), Some(m.layer_b.clone())),
+        None => (format!("glyph `{glyph}` has layers that do not match"), None),
     }
 }
 
@@ -611,7 +611,7 @@ fn export_check(s: &mut Session, v: &Value) -> Result<Value> {
             let mut checked = subject(s, doc, Build::Static { jobs: &plan.jobs, req: &plan.req })?.check(&mut found, MAX_JOBS)?;
             // The instances the export leaves out before it builds.
             checked.skipped.splice(0..0, plan.skipped);
-            checked.warnings.extend(idle_parameters(doc, &s.glyph_data()?, plan.jobs.iter().map(|j| information::Build::Static(j.target.clone())))?);
+            checked.warnings.extend(idle_parameters(doc, &*s.glyph_data()?, plan.jobs.iter().map(|j| information::Build::Static(j.target.clone())))?);
             checked
         }
         "variable" => {
@@ -619,7 +619,7 @@ fn export_check(s: &mut Session, v: &Value) -> Result<Value> {
             let settings = compile::picked_settings(&p, &doc.font)?;
             let dest = Dest::read(&p)?;
             let mut checked = subject(s, doc, Build::Variable { settings: &settings, dest: &dest })?.check(&mut found, MAX_JOBS)?;
-            checked.warnings.extend(idle_parameters(doc, &s.glyph_data()?, settings.iter().map(|i| information::Build::Variable(*i)))?);
+            checked.warnings.extend(idle_parameters(doc, &*s.glyph_data()?, settings.iter().map(|i| information::Build::Variable(*i)))?);
             checked
         }
         other => return Err(p.bad(format!("`tab` is \"otf\" or \"variable\", got \"{other}\""))),

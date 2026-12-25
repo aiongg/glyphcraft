@@ -70,7 +70,7 @@ craft::ui::words! {
         remove_overlap: "glyphcraftTransformPanel.removeOverlap" = "Remove Overlap";
         offset: "glyphcraftTransformPanel.offset" = "Offset";
         offset_path: "glyphcraftTransformPanel.offsetPath" = "Offset Path";
-        clean_up: "glyphcraftTransformPanel.cleanUp" = "Clean up";
+        clean_up: "glyphcraftTransformPanel.cleanUp" = "Clean Up";
         extremes: "glyphcraftTransformPanel.extremes" = "Add Extremes";
         simplify_path: "glyphcraftTransformPanel.simplifyPath" = "Simplify Path…";
         harmonize: "glyphcraftTransformPanel.harmonize" = "Harmonize Curves";

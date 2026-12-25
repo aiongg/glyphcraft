@@ -109,7 +109,7 @@ label = "New Text"
 menu = []
 shortcut = ""
 kind = "ui"
-params = "{text?: string, size?: points per em, weight?: index in the row of weights}"
+params = "{text?: string, size?: points per em, weight?: index in the row of masters and instances}"
 area = "ui-chrome"
 milestone = "M5"
 summary = "Adds a text under the others on the canvas and puts the caret into it."
@@ -122,7 +122,7 @@ label = "Text on Canvas"
 menu = []
 shortcut = ""
 kind = "ui"
-params = "{text?: number from the top (default: the one worked in), line?: number (weight and features for this line alone), words?: string, size?: number, lead?: number, weight?: index in the row of weights, heights?: bool, features?: [string], direction?: ltr|rtl|default}"
+params = "{text?: number from the top (default: the one worked in), line?: number (weight and features for this line alone), words?: string, size?: number, lead?: number, weight?: index in the row of masters and instances, heights?: bool, features?: [string], direction?: ltr|rtl|default}"
 area = "ui-chrome"
 milestone = "M5"
 summary = "Changes the words of a text on the canvas or how it looks."
@@ -144,7 +144,7 @@ status = "inferred"
 
 [[command]]
 id = "canvas.removeText"
-label = "Remove Text"
+label = "Delete Text"
 menu = []
 shortcut = ""
 kind = "ui"
@@ -361,7 +361,7 @@ status = "inferred"
 id = "places.edit.layersKeys"
 area = "layers"
 milestone = "M5"
-summary = "While one draws, B runs Show Similar Glyph, W Show Styles in Background and U Show Last Saved. The menu of the panel Layers has the three with a check mark and their key after Clear Background, and Search finds them. Each does what the eye of its rows in the background of Layers does, and the tooltip of these rows names its key. When there is nothing to show, the window says so."
+summary = "While one draws, B runs Show Similar Glyph, W Show Instances in Background and U Show Last Saved. The menu of the panel Layers has the three with a check mark and their key after Clear Background, and Search finds them. Each does what the eye of its rows in the background of Layers does, and the tooltip of these rows names its key. When there is nothing to show, the window says so."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 
@@ -396,7 +396,7 @@ own = true
 
 [[command]]
 id = "places.showStyles"
-label = "Show Styles in Background"
+label = "Show Instances in Background"
 menu = []
 shortcut = "W"
 when = "editView"

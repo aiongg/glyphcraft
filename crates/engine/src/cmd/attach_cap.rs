@@ -29,7 +29,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Cap Component",
             [],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), points: [[shape, node], [shape, node]], cap: name, matchLayers?: bool} attaches the cap glyph `cap` (its name starts with _cap.) to two neighbouring on-curve nodes of one path, given in either order: the stroke end between them is replaced by the cap's open path. It is stored on the first of the two in path order, unscaled, aligned left, Fit off. Two nodes on different paths, nodes that are not neighbours and an off-curve node are refused. A pair that already holds a cap gets the new one in its place. Foreground only; at most 4,096 hints per layer. A locked glyph refuses it. matchLayers: the cap also goes onto the same two nodes of every other master, intermediate and alternate layer whose foreground has this layer's shapes and node types; the master and intermediate layers that differ are listed in `skipped` and left alone; one undo step → {glyph, layer, caps: [hint index], replaced: bool, warning?: why the layer's caps cannot be fitted, selection: {glyph, layer, caps}, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
+            "{glyph: name, layer?: id (default: the first master's layer), points: [[shape, node], [shape, node]], cap: name, matchLayers?: bool} attaches the cap glyph `cap` (its name starts with _cap.) to two neighboring on-curve nodes of one path, given in either order: the stroke end between them is replaced by the cap's open path. It is stored on the first of the two in path order, unscaled, aligned left, Fit off. Two nodes on different paths, nodes that are not neighbors and an off-curve node are refused. A pair that already holds a cap gets the new one in its place. Foreground only; at most 4,096 hints per layer. A locked glyph refuses it. matchLayers: the cap also goes onto the same two nodes of every other master, intermediate and alternate layer whose foreground has this layer's shapes and node types; the master and intermediate layers that differ are listed in `skipped` and left alone; one undo step → {glyph, layer, caps: [hint index], replaced: bool, warning?: why the layer's caps cannot be fitted, selection: {glyph, layer, caps}, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             add
         )
@@ -175,9 +175,7 @@ fn cap_target(p: &Params, layer: &glyphcraft_model::Layer, (sa, a): (usize, usiz
     } else if next(b) == Some(a) {
         b
     } else {
-        return Err(
-            p.bad(format!("`points`: nodes {a} and {b} of path {sa} are not neighbours; a cap sits on the two nodes of one straight segment"))
-        );
+        return Err(p.bad(format!("`points`: nodes {a} and {b} of path {sa} are not neighbors; a cap sits on the two nodes of one straight segment")));
     };
     Ok((sa, file_index(path.closed, len, first)))
 }

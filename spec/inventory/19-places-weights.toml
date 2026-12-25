@@ -33,7 +33,7 @@ notes = "`crates/engine/src/cmd/weight_stems.rs`. No move is proposed that `font
 
 [[command]]
 id = "font.instance.setPlaces"
-label = "Move Styles along Axis"
+label = "Move Instances along Axis"
 menu = []
 shortcut = ""
 kind = "engine"

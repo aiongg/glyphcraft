@@ -110,7 +110,7 @@ guesses = [
 
 [[command]]
 id = "font.info.exports.select"
-label = "Select Exports"
+label = "Select Instances"
 menu = []
 shortcut = ""
 kind = "ui"
@@ -848,7 +848,7 @@ guesses = [
 
 [[command]]
 id = "font.axes.remove"
-label = "Remove Axis"
+label = "Delete Axis"
 menu = []
 shortcut = ""
 kind = "engine"
@@ -1341,7 +1341,7 @@ observe = [
 
 [[command]]
 id = "font.master.remove"
-label = "Remove Master"
+label = "Delete Master"
 menu = []
 shortcut = ""
 kind = "engine"
@@ -1845,7 +1845,7 @@ guesses = [
 
 [[command]]
 id = "font.stems.remove"
-label = "Remove Stem"
+label = "Delete Stem"
 menu = []
 shortcut = ""
 kind = "engine"
@@ -2009,7 +2009,7 @@ observe = [
 
 [[command]]
 id = "font.instance.list"
-label = "List Exports"
+label = "List Instances"
 menu = []
 shortcut = ""
 kind = "engine"
@@ -2026,7 +2026,7 @@ guesses = [
 
 [[command]]
 id = "font.instance.get"
-label = "Get Export"
+label = "Get Instance"
 menu = []
 shortcut = ""
 kind = "engine"
@@ -2043,7 +2043,7 @@ guesses = [
 
 [[command]]
 id = "font.instance.set"
-label = "Edit Export"
+label = "Edit Instance"
 menu = []
 shortcut = ""
 kind = "engine"
@@ -2086,7 +2086,7 @@ observe = [
 
 [[command]]
 id = "font.instance.duplicate"
-label = "Duplicate Export"
+label = "Duplicate Instance"
 menu = []
 shortcut = ""
 kind = "engine"
@@ -2168,7 +2168,7 @@ guesses = [
 
 [[command]]
 id = "font.instance.remove"
-label = "Remove Export"
+label = "Delete Instance"
 menu = []
 shortcut = ""
 kind = "engine"
@@ -2185,7 +2185,7 @@ guesses = [
 
 [[command]]
 id = "font.instance.reorder"
-label = "Reorder Exports"
+label = "Reorder Instances"
 menu = []
 shortcut = ""
 kind = "engine"
@@ -2202,7 +2202,7 @@ guesses = [
 
 [[command]]
 id = "font.instance.setActive"
-label = "Set Export Active"
+label = "Set Instance Active"
 menu = []
 shortcut = ""
 kind = "engine"
@@ -3671,7 +3671,7 @@ kind = "ui"
 params = "{}"
 area = "font-info"
 milestone = "M7"
-summary = "Copies the selected rows of the shown tab and removes them from every master or export it shows, as one undo step; nothing is removed when they cannot be copied."
+summary = "Copies the selected rows of the shown tab and removes them from every master or instance it shows, as one undo step; nothing is removed when they cannot be copied."
 ref = "Font Info"
 status = "inferred"
 notes = "Our own command, so a script or agent can do what clicks and the Edit commands do on rows (`fontInfo.rows.selection`). M7.31."
@@ -3688,7 +3688,7 @@ kind = "ui"
 params = "{}"
 area = "font-info"
 milestone = "M7"
-summary = "Pastes the rows on the clipboard into the font, masters or exports the shown tab shows, as one undo step."
+summary = "Pastes the rows on the clipboard into the font, masters or instances the shown tab shows, as one undo step."
 ref = "Font Info"
 status = "inferred"
 notes = "Our own command, so a script or agent can do what clicks and the Edit commands do on rows (`fontInfo.rows.selection`). M7.31."
@@ -3705,7 +3705,7 @@ kind = "ui"
 params = "{}"
 area = "font-info"
 milestone = "M7"
-summary = "Removes the selected rows of the shown tab from every master or export it shows, as one undo step."
+summary = "Removes the selected rows of the shown tab from every master or instance it shows, as one undo step."
 ref = "Font Info"
 status = "inferred"
 notes = "Our own command, so a script or agent can do what clicks and the Edit commands do on rows (`fontInfo.rows.selection`). M7.31."

@@ -95,7 +95,7 @@ craft::ui::words! {
         unmade: "glyphcraftChecks.unmade" = "Files not checked";
         /// In place of the list: nobody asked yet for a look at a large font, and nothing was found.
         not_checked: "glyphcraftChecks.notChecked" = "Not checked";
-        none: "glyphcraftChecks.none" = "No faults";
+        none: "glyphcraftChecks.none" = "No problems";
         nothing_fixed: "glyphcraftChecks.nothingFixed" = "Nothing could be fixed";
         /// After a repair: how many glyphs it repaired, or that it repaired something of the whole font.
         fixed: count "glyphcraftChecks.fixed" = "Fixed in {n} glyph." | "Fixed in {n} glyphs.";
@@ -105,21 +105,21 @@ craft::ui::words! {
         /// Behind the number of glyphs: how many faults of the font or of pairs are left.
         font_left: template "glyphcraftChecks.fontLeft" = "Left in the font: {n}.";
         /// Behind that: in how many glyphs some of the faults are left, and in how many the repair was not made, and why.
-        stay_part: template "glyphcraftChecks.stayPart" = "Faults left in {n}.";
-        stay_faults: template "glyphcraftChecks.stayFaults" = "Not fixed in {n}: that would make more faults than it repairs.";
+        stay_part: template "glyphcraftChecks.stayPart" = "Problems left in {n}.";
+        stay_faults: template "glyphcraftChecks.stayFaults" = "Not fixed in {n}: that would make more problems than it solves.";
         stay_shape: template "glyphcraftChecks.stayShape" = "Not fixed in {n}: the glyph would look different.";
-        stay_blend: template "glyphcraftChecks.stayBlend" = "Not fixed in {n}: the weights would no longer match.";
+        stay_blend: template "glyphcraftChecks.stayBlend" = "Not fixed in {n}: the masters would no longer match.";
         stay_locked: template "glyphcraftChecks.stayLocked" = "Not fixed in {n}: locked.";
         stay_components: template "glyphcraftChecks.stayComponents" = "Not fixed in {n}: Fix All leaves components together.";
-        stay_drawing: template "glyphcraftChecks.stayDrawing" = "Not fixed in {n}: Fix can't repair that.";
+        stay_drawing: template "glyphcraftChecks.stayDrawing" = "Not fixed in {n}: Fix can’t repair that.";
         /// Last: faults the repair brought up, each with how many more there are.
         raised: template "glyphcraftChecks.raised" = "New: {faults}.";
         /// A repair was not taken: the font is another one than at the press.
         moved: "glyphcraftChecks.moved" = "The font changed meanwhile. Press Fix again.";
         /// A repair was tried and taken back.
-        more_faults: "glyphcraftChecks.moreFaults" = "Not fixed: that would make more faults than it repairs. Press the glyph to draw it.";
+        more_faults: "glyphcraftChecks.moreFaults" = "Not fixed: that would make more problems than it solves. Press the glyph to draw it.";
         other_shape: "glyphcraftChecks.otherShape" = "Not fixed: the glyph would look different. Press the glyph to draw it.";
-        no_blend: "glyphcraftChecks.noBlend" = "Not fixed: the weights would no longer match. Press the glyph to draw it.";
+        no_blend: "glyphcraftChecks.noBlend" = "Not fixed: the masters would no longer match. Press the glyph to draw it.";
         locked: "glyphcraftChecks.locked" = "Not fixed: the glyph or one of its components is locked.";
         /// The tooltip of a kink, whose line has only the names of the glyph and of the two masters.
         kink: template "glyphcraftChecks.kink" = "A node is smooth in {one} and in {other}, and makes a corner between them.";

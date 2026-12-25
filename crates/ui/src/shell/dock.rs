@@ -302,7 +302,7 @@ craft::ui::words! {
         edit_palettes: "glyphcraftPanel.editPalettes" = "Palettes";
         edit_palettes_for: "glyphcraftPanel.editPalettesFor" = "Colors of color fonts";
         edit_checks: "glyphcraftPanel.editChecks" = "Checks";
-        edit_checks_for: "glyphcraftPanel.editChecksFor" = "Errors and repairs";
+        edit_checks_for: "glyphcraftPanel.editChecksFor" = "Problems and repairs";
         edit_marks: "glyphcraftPanel.editMarks" = "Marks";
         edit_marks_for: "glyphcraftPanel.editMarksFor" = "Marks and their base glyphs";
         edit_history: "glyphcraftPanel.editHistory" = "History";
@@ -325,7 +325,7 @@ craft::ui::words! {
         edit_text_preview_for: "glyphcraftPanel.editTextPreviewFor" = "Long texts, find, finished fonts";
         edit_hinting: "glyphcraftPanel.editHinting" = "Hinting Preview";
         edit_hinting_for: "glyphcraftPanel.editHintingFor" = "Glyphs as hinted pixels";
-        edit_audit: "glyphcraftPanel.editAudit" = "Audit Report";
+        edit_audit: "glyphcraftPanel.editAudit" = "Check Report";
         edit_audit_for: "glyphcraftPanel.editAuditFor" = "Every result, families, reports";
         edit_font_info: "glyphcraftPanel.editFontInfo" = "Font Info Tabs";
         edit_font_info_for: "glyphcraftPanel.editFontInfoFor" = "Masters, exports, order of parameters";

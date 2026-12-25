@@ -91,7 +91,7 @@ fn the_second_place_stands_after_the_first_one() {
         let mut t = started();
         go(&mut t, json!({"place": "edit", "second": true}));
         let mut t = reads(t, from_right);
-        let name = "Room of the second place";
+        let name = "Divider";
         let share = |t: &TestApp| t.app.places.as_ref().unwrap().window.share;
         let (line, before) = (rect(&mut t, name).center(), share(&t));
         let to = if from_right { 60.0 } else { -60.0 };

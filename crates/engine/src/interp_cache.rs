@@ -788,7 +788,7 @@ fn probe_at(font: &Font, location: &[f64]) -> (Font, usize) {
     let instance = probe.instances.len();
     Arc::make_mut(&mut probe.instances).push(Instance {
         name: "Preview Location".into(),
-        location: location.to_vec(),
+        location: font.axes.at(location.iter().copied()),
         exports: false,
         ..Instance::default()
     });

@@ -46,12 +46,12 @@ craft::ui::words! {
         one: template "glyphcraftMissing.one" = "{a} is unavailable";
         two: template "glyphcraftMissing.two" = "{a} and {b} are unavailable";
         three: template "glyphcraftMissing.three" = "{a}, {b} and {c} are unavailable";
-        more: count "glyphcraftMissing.more" = "{n} style is unavailable" | "{n} styles are unavailable";
+        more: count "glyphcraftMissing.more" = "{n} instance is unavailable" | "{n} instances are unavailable";
         /// The styles can be calculated, but come out broken.
         bad_one: template "glyphcraftMissing.badOne" = "{a} is distorted";
         bad_two: template "glyphcraftMissing.badTwo" = "{a} and {b} are distorted";
         bad_three: template "glyphcraftMissing.badThree" = "{a}, {b} and {c} are distorted";
-        bad_more: count "glyphcraftMissing.badMore" = "{n} style is distorted" | "{n} styles are distorted";
+        bad_more: count "glyphcraftMissing.badMore" = "{n} instance is distorted" | "{n} instances are distorted";
         bad_between: "glyphcraftMissing.badBetween" = "Weights between are distorted";
         bad_style: template "glyphcraftMissing.badStyle" = "{style} is distorted: {cause}";
         /// The font has no styles between its masters.
@@ -106,7 +106,7 @@ craft::ui::words! {
         fix_way: "glyphcraftMissing.fixWay" = "Fix Direction";
         fix_start: "glyphcraftMissing.fixStart" = "Fix Start Node";
         show: "glyphcraftMissing.show" = "Show";
-        why: "glyphcraftMissing.why" = "Why Styles Are Unavailable";
+        why: "glyphcraftMissing.why" = "Why Instances Are Unavailable";
         calculated: template "glyphcraftMissing.calculated" = "{a} and {b} are drawn. {c} is calculated from them.";
         calculated_between: template "glyphcraftMissing.calculatedBetween" = "{a} and {b} are drawn. The weights between are calculated from them.";
         same: "glyphcraftMissing.same" = "Both need the same paths, nodes and components, in the same order.";

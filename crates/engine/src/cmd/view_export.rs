@@ -264,7 +264,7 @@ fn export_window(s: &mut Session, v: &Value) -> Result<Value> {
                     art_of.insert(key, (art.len(), bounds));
                     art.push(VectorArt { name: Some(d.name.to_string()), svg });
                 }
-                Err(e) => warnings.push(format!("glyph `{}` is not drawn in colour: {e}", d.name)),
+                Err(e) => warnings.push(format!("glyph `{}` is not drawn in color: {e}", d.name)),
             }
         }
         colors.retain(|key, _| art_of.contains_key(key));

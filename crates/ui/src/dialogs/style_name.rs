@@ -23,10 +23,10 @@ use crate::places::weights::names;
 craft::ui::words! {
     /// The words of the question for the name of a style.
     pub struct StyleNameWords {
-        title: "glyphcraftStyleName.title" = "Name of the New Style";
+        title: "glyphcraftStyleName.title" = "Name of the New Instance";
         name: "glyphcraftStyleName.name" = "Name";
-        taken: "glyphcraftStyleName.taken" = "The font has a master or a style with this name.";
-        changed: "glyphcraftStyleName.changed" = "The font changed meanwhile: no style was added.";
+        taken: "glyphcraftStyleName.taken" = "The font has a master or an instance with this name.";
+        changed: "glyphcraftStyleName.changed" = "The font changed meanwhile: no instance was added.";
     }
 }
 

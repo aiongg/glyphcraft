@@ -55,7 +55,7 @@ craft::ui::words! {
         bbox: "glyphcraftToolBar.boundingBox" = "Show Bounding Box";
         flip_across: "glyphcraftToolBar.flipHorizontal" = "Flip Horizontal";
         flip_down: "glyphcraftToolBar.flipVertical" = "Flip Vertical";
-        union: "glyphcraftToolBar.union" = "Union";
+        union: "glyphcraftToolBar.union" = "Unite";
         subtract: "glyphcraftToolBar.subtract" = "Subtract";
         intersect: "glyphcraftToolBar.intersect" = "Intersect";
         exclude: "glyphcraftToolBar.exclude" = "Exclude";

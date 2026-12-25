@@ -25,7 +25,7 @@ craft::ui::words! {
     /// The words of the list of letters.
     pub struct LetterWords {
         find: "glyphcraftLetters.find" = "Find glyph";
-        sets: "glyphcraftLetters.sets" = "Which glyphs";
+        sets: "glyphcraftLetters.sets" = "Glyphs";
         all: "glyphcraftLetters.all" = "All glyphs";
         found: "glyphcraftLetters.found" = "Found";
         built: template "glyphcraftLetters.built" = "Built with {letter}";

@@ -101,7 +101,7 @@ craft::ui::words! {
         fix: count "glyphcraftBlending.fix" = "Fix {n} Glyph" | "Fix {n} Glyphs";
         /// The step in the history.
         step: "glyphcraftBlending.step" = "Fix";
-        tip: "glyphcraftBlending.tip" = "Puts the shapes and first nodes of these glyphs in the same order in all weights, so that they match. No outline changes.";
+        tip: "glyphcraftBlending.tip" = "Puts the shapes and first nodes of these glyphs in the same order in all masters, so that they match. No outline changes.";
     }
 }
 

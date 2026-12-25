@@ -77,9 +77,9 @@ craft::ui::words! {
         names: "glyphcraftCompare.names" = "Names";
         heights: "glyphcraftCompare.heights" = "Heights";
         masters: "glyphcraftCompare.masters" = "Masters";
-        styles: "glyphcraftCompare.styles" = "Styles";
+        styles: "glyphcraftCompare.styles" = "Instances";
         /// Before the name of a style that differs.
-        style: "glyphcraftCompare.style" = "Style";
+        style: "glyphcraftCompare.style" = "Instance";
         /// A style, and what became of it.
         style_is: template "glyphcraftCompare.styleIs" = "{style}: {value}";
         exported: "glyphcraftCompare.exported" = "exported";

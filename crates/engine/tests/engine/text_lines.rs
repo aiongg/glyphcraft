@@ -126,8 +126,8 @@ fn from_a_full_build(s: &Session, place: &Place, texts: &[LineText]) -> Vec<Stri
         Place::Master(m) => layout_font_with(&font, m, PreviewKind::Full, &options),
         Place::Instance(i) => instance_layout_font_of(&font, *i, PreviewKind::Full, &options),
         Place::Location(at) => {
-            let instances = Arc::make_mut(&mut font.instances);
-            instances.push(Instance { name: "There".into(), location: at.clone(), ..Instance::default() });
+            let location = font.axes.at(at.iter().copied());
+            Arc::make_mut(&mut font.instances).push(Instance { name: "There".into(), location, ..Instance::default() });
             instance_layout_font_of(&font, 1, PreviewKind::Full, &options)
         }
     };
