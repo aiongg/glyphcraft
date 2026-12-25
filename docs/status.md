@@ -7,7 +7,9 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
 ## State of the tree
 
 - **Packaging (REL.1): prepared, no release made.** `packaging/` has scripts for macOS, Windows, Linux, Flatpak and
-  FreeBSD, and `docs/releasing.md` says how they are used, what was tried and what needs which platform. The version is
+  FreeBSD, and `docs/releasing.md` says how they are used, what was tried and what needs which platform. The Linux x86_64 packages
+  were built, installed and started; the others have not been built. `.github/workflows/release.yml` makes drafts only, does
+  nothing outside `storytold` and has never run. The version is
   0.1.0-alpha.1. The window's id is `ai.storyteller.glyphcraft`, files opened from the Finder reach the app, and a release
   build for Windows opens no console window; the last two are not tried on their platforms.
 - **UI.20 (the new window): built, behind `--new-window` and the setting `appearance.newWindow`.** The window with panels stays
