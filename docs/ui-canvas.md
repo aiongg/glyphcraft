@@ -40,6 +40,8 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
 - **An offered text** (`Canvas::offer`) is what a tool, a panel or another place puts on the canvas: a line like the others,
   under them, so it moves none. The next offer replaces it, until somebody writes in it or changes it at its label. Until then no save
   has it (`Stack::kept`).
+- **A save** writes the lines into a record of the window's own (`RECORD`). The texts of tabs that a file has from another app
+  (`Font::display_strings`) stay as they are.
 - **An empty line** goes when one leaves it, without an undo step, and with Backspace (`Stack::sweep`).
 - **Height lines** are all the font has for every letter, on the line in use when it shows them. They have no names there. Their
   color is Metric Lines of the settings, else `Look::level`, under their own opacity (`appearance.guideOpacity.metricLines`), which

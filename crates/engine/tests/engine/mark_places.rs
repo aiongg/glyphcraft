@@ -388,6 +388,7 @@ fn the_accent_stands_on_its_letter_in_every_master_or_is_not_given() {
     }
 }
 
+/// The letters of `skipped`, each of which comes with a reason.
 fn names(list: &Value) -> Vec<&str> {
     list.as_array().unwrap().iter().map(|v| v["glyph"].as_str().unwrap()).collect()
 }
@@ -773,7 +774,7 @@ fn an_accent_is_not_given_where_a_part_would_lose_its_anchor_without_moving() {
         .unwrap();
         let before = s.font().unwrap().clone();
         let out = run(&mut s, "glyph.addMark", json!({"mark": "acutecomb", "glyphs": ["eacute"]}));
-        assert_eq!(names(&out["changed"]).len(), 0, "{on}: {out}");
+        assert_eq!(out["changed"], json!([]), "{on}: {out}");
         assert!(out["skipped"][0]["reason"].as_str().unwrap().contains("`flag` in `zz`"), "{on}: {out}");
         assert_eq!(s.font().unwrap(), &before, "{on}");
     }
@@ -817,9 +818,59 @@ fn a_part_that_stood_on_nothing_goes_only_on_a_letter_that_was_empty() {
         .unwrap();
         let before = parts(&s, "late", &ids[0]);
         let out = run(&mut s, "glyph.addMark", json!({"mark": "acutecomb", "glyphs": ["eacute", "uacute"]}));
-        assert_eq!(names(&out["changed"]), given, "{first:?}: {out}");
+        assert_eq!(out["changed"], json!(given), "{first:?}: {out}");
         assert!(out["skipped"].to_string().contains("`flag` of `late`"), "{first:?}: {out}");
         assert_eq!(parts(&s, "late", &ids[0]), before, "{first:?}: {out}");
+    }
+}
+
+/// `late` is built with other letters in each master, and the new accent has an anchor for its `flag` that the old form has
+/// not. Refusing the letter of one master leaves the fault of the other one, or brings it about.
+#[test]
+fn letters_that_cannot_have_the_accent_do_not_keep_it_from_the_others() {
+    // (what `uacute` holds in the second master, what `late` is built of in each)
+    let table = [
+        (&["u", "acutecomb.001"][..], [&["eacute", "flag"][..], &["uacute", "flag"][..]]),
+        // The flag would go on `uacute`, which was empty, and without that on `eacute`.
+        (&[][..], [&["uacute", "flag"][..], &["eacute", "uacute", "flag"][..]]),
+    ];
+    for (of_u, late) in table {
+        let (mut s, ids) = accent_font([Holds::Form; 2], Says::Anchors);
+        s.edit("three letters", |f| {
+            for (name, code) in [("uacute", vec![0xFA]), ("oacute", vec![0xF3]), ("flag", vec![]), ("late", vec![])] {
+                f.add_glyph(name, code, 600.0).unwrap();
+            }
+            let of_e = f.glyph("e").unwrap().layers.clone();
+            for base in ["u", "o"] {
+                for (layer, from) in f.glyph_mut(base).unwrap().layers.iter_mut().zip(&of_e) {
+                    (layer.width, layer.shapes, layer.anchors) = (from.width, from.shapes.clone(), from.anchors.clone());
+                }
+            }
+            anchor(f, "flag", "_topright", 0.0, 0.0);
+            anchor(f, "acutecomb", "topright", 300.0, 690.0);
+            let mut hold = |glyph: &str, i: usize, parts: &[&str]| {
+                f.glyph_mut(glyph).unwrap().layers[i].shapes = parts.iter().map(|p| Shape::Component(Component::new(*p, 0.0, 0.0))).collect();
+            };
+            hold("uacute", 0, &["u", "acutecomb.001"]);
+            hold("uacute", 1, of_u);
+            for (i, parts) in late.into_iter().enumerate() {
+                hold("oacute", i, &["o", "acutecomb.001"]);
+                hold("late", i, parts);
+            }
+            align(f, &["uacute", "oacute", "late"], &ids);
+            Ok(())
+        })
+        .unwrap();
+        let before = s.font().unwrap().clone();
+        let out = run(&mut s, "glyph.addMark", json!({"mark": "acutecomb", "glyphs": ["eacute", "uacute", "oacute"]}));
+        assert_eq!(out["changed"], json!(["oacute"]), "{late:?}: {out}");
+        let mut skipped = names(&out["skipped"]);
+        skipped.sort_unstable();
+        assert_eq!(skipped, ["eacute", "uacute"], "{late:?}: {out}");
+        for name in ["eacute", "uacute", "late"] {
+            assert_eq!(s.font().unwrap().glyph(name), before.glyph(name), "{late:?}, {name}: {out}");
+        }
+        assert_eq!(held(&s, "oacute", &ids[1]), ["o", "acutecomb"], "{late:?}");
     }
 }
 
@@ -848,7 +899,7 @@ fn a_letter_without_a_layer_for_a_master_gets_one_with_the_accent() {
         let case = format!("{holds:?}, {has}, {kept}");
         assert_eq!(entry(&mut s, "acutecomb", "eacute").0, group, "{case}");
         let out = run(&mut s, "glyph.addMark", json!({"mark": "acutecomb", "glyphs": ["eacute"]}));
-        assert_eq!(names(&out["changed"]), ["eacute"], "{case}: {out}");
+        assert_eq!(out["changed"], json!(["eacute"]), "{case}: {out}");
         let glyph = s.font().unwrap().glyph("eacute").unwrap().clone();
         for (id, width, x, y) in [(&ids[0], WIDTHS[0], 50.0, 10.0), (&ids[1], WIDTHS[1], 70.0, 30.0)] {
             assert_eq!(glyph.layer(id).map(|l| l.width), Some(width), "{case}: {out}");
@@ -871,7 +922,7 @@ fn a_letter_gets_no_layer_for_a_master_its_parts_lack() {
         })
         .unwrap();
         let out = run(&mut s, "glyph.addMark", json!({"mark": "acutecomb", "glyphs": ["eacute"]}));
-        assert_eq!(names(&out["changed"]), ["eacute"], "{lacking:?}: {out}");
+        assert_eq!(out["changed"], json!(["eacute"]), "{lacking:?}: {out}");
         assert_eq!(s.font().unwrap().glyph("eacute").unwrap().layers.len(), 1, "{lacking:?}");
         assert_eq!(held(&s, "eacute", &ids[0]), ["e", "acutecomb"], "{lacking:?}");
         assert_eq!(entry(&mut s, "acutecomb", "eacute").0, "has", "{lacking:?}");
@@ -911,7 +962,7 @@ fn an_anchor_that_becomes_the_parts_own_at_the_same_place_is_the_same_one() {
     .unwrap();
     let before = s.font().unwrap().glyph("ohornacute").unwrap().clone();
     let out = run(&mut s, "glyph.addMark", json!({"mark": "dotbelowcomb", "glyphs": ["ohorndotbelow"]}));
-    assert_eq!(names(&out["changed"]), ["ohorndotbelow"], "{out}");
+    assert_eq!(out["changed"], json!(["ohorndotbelow"]), "{out}");
     let has = |name: &str| s.font().unwrap().glyph("ohorn").unwrap().layers[0].anchors.iter().any(|a| a.name == name);
     assert!(has("bottom") && has("top"), "the font is one that shows it");
     assert_eq!(s.font().unwrap().glyph("ohornacute"), Some(&before));

@@ -12,9 +12,10 @@
 //!    the glyph. A letter that is to get the mark may change here: it keeps what it has through [`Giving::keep_the_rest`].
 //!    One that is refused may not, so it can cost others their anchors in turn ([`Decision::settle`]).
 //! 2. Marks. The letters that are left get the mark. One that is not as it should be, or that a glyph is built with which
-//!    changes otherwise, is refused; all that fail go at once.
-//! 3. When letters were refused in 2, the font is made and compared once more. If something is still otherwise than it
-//!    should be, the command fails as a whole.
+//!    changes otherwise, is refused.
+//! 3. The font is made and compared again without the refused ones, until it is as it should be: a glyph may be built with
+//!    other letters in each master, and what stood on a letter that is refused may go on one that is left. When that takes
+//!    more than [`ROUNDS`], the command fails as a whole.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -32,6 +33,9 @@ use super::mark_giving::{Giving, ROUNDING, aligning, apart, glyph_of, goes_under
 use super::mark_places::{Letter, Look, State};
 use crate::{EngineError, Result, work};
 
+/// How many times the font is made and compared for one command, at most. Each time but the last refuses a letter.
+const ROUNDS: usize = 32;
+
 /// What became of the letters, in the order they were named.
 pub(super) struct Given {
     /// The font with the marks; what follows from them is left to the session.
@@ -48,17 +52,22 @@ pub(super) struct Given {
 pub(super) fn give(look: &Look, letters: &[&Letter]) -> Result<Given> {
     let mut decision = Decision::new(look, letters)?;
     decision.give_anchors()?;
-    let mut made = decision.make()?;
-    let (mut verdict, mut result) = decision.judge(&made)?;
-    if verdict.fails() {
+    let mut why = String::new();
+    for _ in 0..ROUNDS {
+        let (made, cannot) = decision.make()?;
+        let verdict = if cannot.is_empty() {
+            let (verdict, result) = decision.judge(&made)?;
+            if !verdict.fails() {
+                return decision.report(made, verdict, &result);
+            }
+            verdict
+        } else {
+            Verdict { letters: cannot, ..Verdict::default() }
+        };
+        why = verdict.first().unwrap_or_default();
         decision.refuse(verdict)?;
-        made = decision.make()?;
-        (verdict, result) = decision.judge(&made)?;
-        if let Some(why) = verdict.first() {
-            return Err(failed(&why));
-        }
     }
-    decision.report(made, verdict, &result)
+    Err(failed(&why))
 }
 
 fn failed(why: &str) -> EngineError {
@@ -221,19 +230,8 @@ impl<'l> Decision<'l> {
         Ok(())
     }
 
-    /// The font with the mark on every letter that is left. A letter on which it cannot be put is refused, and the font made
-    /// again without it.
-    fn make(&mut self) -> Result<Made<'l>> {
-        let (made, refused) = self.try_to_make()?;
-        if refused.is_empty() {
-            return Ok(made);
-        }
-        self.refuse(Verdict { letters: refused, ..Verdict::default() })?;
-        let (made, refused) = self.try_to_make()?;
-        refused.into_values().next().map_or(Ok(made), |why| Err(failed(&why)))
-    }
-
-    fn try_to_make(&self) -> Result<(Made<'l>, BTreeMap<usize, String>)> {
+    /// The font with the mark on every letter that is left, and the letters on which it cannot be put.
+    fn make(&self) -> Result<(Made<'l>, BTreeMap<usize, String>)> {
         let (look, start) = (self.look, self.look.font);
         let (mut font, anchored) = with_default_anchors(start, look.data, &self.needed()).map_err(internal)?;
         let (on, pairs) = (aligning(&font), Pairs::of(&font));
