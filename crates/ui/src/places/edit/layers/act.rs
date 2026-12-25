@@ -83,6 +83,11 @@ pub(super) fn layer_of<'a>(key: &'a Key, master: &'a str) -> Option<&'a str> {
     }
 }
 
+/// Whether `key` is a row under Background.
+fn in_background(key: &Key) -> bool {
+    matches!(key, Key::Group(_) | Key::Free(_) | Key::Behind(_) | Key::Outline | Key::Picture)
+}
+
 fn is_color(layer: &Layer) -> bool {
     let a = &layer.info.attrs;
     a.color_palette.is_some() || a.full_color || a.svg || a.sbix_size.is_some()
@@ -236,6 +241,26 @@ impl Layers {
             Key::Picture => self.picture = on,
             Key::Drawing | Key::Shape(..) => {}
         }
+        // What is to be seen in the background needs the background to show.
+        self.background |= on && in_background(key);
+    }
+
+    /// Whether the eye of the row `key` is on: of a row in the background only while that shows. `None` for one without an eye.
+    fn seen_row(&self, glyph: &Glyph, key: &Key) -> Option<bool> {
+        let own = match key {
+            Key::Version(id) => self.behind.compares(id),
+            Key::Special(id) => layer(glyph, id).is_some_and(|l| l.info.visible),
+            Key::Colors => glyph.layers.iter().any(|l| is_color(l) && !self.color.hides(&l.id)),
+            Key::Color(id) => !self.color.hides(id),
+            Key::Background => self.background,
+            Key::Group(name) => self.members(glyph, name).iter().any(|member| self.seen_row(glyph, member) == Some(true)),
+            Key::Free(id) => !self.hidden.contains(id),
+            Key::Behind(i) => self.behind.entries.get(*i).is_some_and(|e| e.on),
+            Key::Outline => self.sketch,
+            Key::Picture => self.picture,
+            Key::Drawing | Key::Shape(..) => return None,
+        };
+        Some(own && (self.background || !in_background(key)))
     }
 
     pub(super) fn lock(&mut self, cx: &mut PlaceCx<'_>, glyph: &Glyph, master: &str, key: &Key, on: bool) {
@@ -577,23 +602,7 @@ impl Layers {
                 self.put_in(cx, glyph, &members, None);
             }
             ("eye", _) => {
-                let on = match key {
-                    Key::Version(id) => self.behind.compares(id),
-                    Key::Special(id) => layer(glyph, id).is_some_and(|l| l.info.visible),
-                    Key::Colors => glyph.layers.iter().any(|l| is_color(l) && !self.color.hides(&l.id)),
-                    Key::Color(id) => !self.color.hides(id),
-                    Key::Background => self.background,
-                    Key::Group(name) => self.members(glyph, name).iter().any(|m| match m {
-                        Key::Free(id) => !self.hidden.contains(id),
-                        Key::Behind(i) => self.behind.entries.get(*i).is_some_and(|e| e.on),
-                        _ => false,
-                    }),
-                    Key::Free(id) => !self.hidden.contains(id),
-                    Key::Behind(i) => self.behind.entries.get(*i).is_some_and(|e| e.on),
-                    Key::Outline => self.sketch,
-                    Key::Picture => self.picture,
-                    Key::Drawing | Key::Shape(..) => return,
-                };
+                let Some(on) = self.seen_row(glyph, key) else { return };
                 self.eye(cx, glyph, key, !on);
             }
             ("lock", _) => {

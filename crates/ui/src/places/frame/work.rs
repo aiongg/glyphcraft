@@ -56,6 +56,9 @@ pub struct Part {
 
 const KB: usize = 1024;
 
+/// The most bytes that what stands behind in the fonts takes.
+pub const BEHIND: usize = 48 * KB;
+
 const fn part(name: &'static str, at: &'static [(&'static str, &'static str)], limit: usize, rule: Rule) -> Part {
     Part { name, at, limit, rule }
 }
@@ -69,7 +72,7 @@ pub const PARTS: &[Part] = &[
     part("edit.texts", &[("edit", "/texts")], 64 * KB, Rule::Texts),
     part("edit.own", &[("edit", "/textPanel/own")], 64 * KB, Rule::Own),
     part("edit.beside", &[("edit", "/tools/space/compare")], 24 * KB, Rule::Each),
-    part("edit.behind", &[("edit", "/layers/behind")], 16 * KB, Rule::Last),
+    part("edit.behind", &[("edit", "/layers/behind")], BEHIND, Rule::Each),
     part("edit.previewWeight", &[("edit", "/preview/weight")], 2 * KB, Rule::Last),
     // They belong to the window, not to a place, so `ui.inspect` does not show them.
     part(SCRIPTS, &[("edit", "/scripts")], 256 * KB, Rule::Own),
