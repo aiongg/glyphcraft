@@ -4,7 +4,7 @@
 //! A glyph is on from the start, off until somebody switches it on, or not possible, with the reason. With several such steps
 //! it is in the first group in which it is on, else in the first where it is off.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -303,9 +303,9 @@ fn accented(name: &str, data: &GlyphData) -> Option<Letter> {
 }
 
 /// Puts the `answers` together. `names` are the glyphs that were asked about, in the order they stand; what an answer names
-/// beside them comes after. `turned` are the glyphs somebody switched on or off, against what they were at first. `unnamed`
+/// beside them comes after. `turned` are the glyphs somebody switched, and whether they are on. `unnamed`
 /// says why a glyph no answer names is not possible, or nothing for one that is not worth a word.
-pub fn together(answers: &[Answer], names: &[Arc<str>], turned: &BTreeSet<Arc<str>>, unnamed: impl Fn(&Arc<str>) -> Option<Why>) -> Planned {
+pub fn together(answers: &[Answer], names: &[Arc<str>], turned: &BTreeMap<Arc<str>, bool>, unnamed: impl Fn(&Arc<str>) -> Option<Why>) -> Planned {
     let known: Vec<HashMap<&str, &Does>> =
         answers.iter().map(|answer| answer.found.iter().map(|found| (&*found.glyph, &found.does)).collect()).collect();
     let mut out = Planned::default();
@@ -327,7 +327,7 @@ pub fn together(answers: &[Answer], names: &[Arc<str>], turned: &BTreeSet<Arc<st
     }
     listed.sort_by_key(|(group, _)| *group);
 
-    let takes_part = |group: Group, name: &Arc<str>| group.on() != turned.contains(name);
+    let takes_part = |group: Group, name: &Arc<str>| turned.get(name).copied().unwrap_or(group.on());
     for (nth, (group, name)) in listed.iter().enumerate() {
         let pair = Pair { from: Arc::clone(name), to: Arc::clone(name) };
         let on = takes_part(*group, name);
@@ -405,7 +405,8 @@ mod tests {
                 Answer { step, found, stopped: None }
             };
             let answers: Vec<Answer> = says.iter().enumerate().map(answer).collect();
-            for (turned, takes) in [(BTreeSet::new(), first), (BTreeSet::from([Arc::from("x")]), then)] {
+            let switched = group.map(|group| (Arc::from("x"), !group.on())).into_iter().collect();
+            for (turned, takes) in [(BTreeMap::new(), first), (switched, then)] {
                 let out = together(&answers, &names(&["x"]), &turned, |_| None);
                 let taken: Vec<usize> = out.takes.iter().filter(|(_, take)| !take.glyphs.is_empty()).map(|(step, _)| *step).collect();
                 assert_eq!((out.groups.get("x").copied(), taken.as_slice()), (group, takes), "case {nth}, {turned:?}");
@@ -429,7 +430,7 @@ mod tests {
             of("b", Does::In(Group::On)),
         ];
         let answers = [Answer { step: 0, found, stopped: None }];
-        let turned = names(&["t", "a", "b"]).into_iter().collect();
+        let turned = names(&["t", "a", "b"]).into_iter().zip([true, false, false]).collect();
         let out = together(&answers, &names(&["b", "a", "s", "t", "none"]), &turned, |_| Some(Why::Components));
         let all: Vec<&str> = out.all.iter().map(|pair| &*pair.to).collect();
         assert_eq!(all, ["b", "a", "made", "s", "t"]);
@@ -439,12 +440,12 @@ mod tests {
         assert_eq!(out.skipped, skipped);
     }
 
-    /// What `step` finds among `list` in `session`, and what comes of the run once `turned` are switched.
+    /// What `step` finds among `list` in `session`, and what comes of the run once `turned` are switched on.
     fn run(session: &mut Session, step: Step, list: &[&str], turned: &[&str]) -> (Planned, Outcome) {
         let question = Question { doc: (0, 0), steps: vec![(0, step.clone())], names: Arc::new(names(list)), scope: Scope::Chosen, layer: None };
         let answers = ask(session, &Desk::alone(), &question).unwrap();
         let why = unnamed(&step);
-        let planned = together(&answers, &question.names, &names(turned).into_iter().collect(), |_| Some(why.clone()));
+        let planned = together(&answers, &question.names, &names(turned).into_iter().map(|name| (name, true)).collect(), |_| Some(why.clone()));
         let recipe = Recipe { steps: vec![step], ..Recipe::default() };
         let order = Order { recipe, masters: testing::masters(session), sample: Vec::new(), takes: Arc::new(planned.takes.clone()) };
         let out = work(session, &Desk::alone(), &order, &planned.pairs).unwrap();

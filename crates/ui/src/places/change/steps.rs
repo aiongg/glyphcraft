@@ -289,6 +289,10 @@ impl Step {
         let mut own = value.as_object().ok_or("`step` must be an object")?.clone();
         own.entry("a").or_insert_with(|| json!(0.0));
         let step = serde_json::from_value::<Step>(Value::Object(own)).map_err(|e| format!("`step` cannot be read: {e}"))?;
+        // Before the names are cut to what a recipe may hold.
+        if let Some(name) = [&step.part, &step.from].into_iter().find(|name| !name.is_empty() && font.glyph(name).is_none()) {
+            return Err(format!("the font has no glyph `{}`", name.chars().take(64).collect::<String>()));
+        }
         if !step.kind.finds() {
             return Err("`step` must be a step that adds a shape or an accent or replaces a part".into());
         }
@@ -306,6 +310,9 @@ impl Step {
         }
         if step.kind != Kind::Replace || !step.part.is_empty() {
             there("part", &step.part)?;
+        }
+        if step.kind == Kind::Shape && !(is_cap_name(&step.part) || step.part.starts_with(CORNER)) {
+            return Err(format!("`{}` is not a corner shape or a cap", step.part));
         }
         Ok(step)
     }
