@@ -176,7 +176,7 @@ craft::ui::words! {
         like_none: "glyphcraftGlyphs.likeNone" = "No similar glyphs";
         letters: count "glyphcraftGlyphs.letters" = "{n} glyph" | "{n} glyphs";
         /// Said at a side or a width of the master, while the glyph shows in its form for a range of weights.
-        other_form: "glyphcraftGlyphs.otherForm" = "Value of {weight}. Form shown: {value}";
+        other_form: "glyphcraftGlyphs.otherForm" = "Value in {weight}. Shape on screen: {value}";
         open_line: "glyphcraftGlyphs.openLine" = "Open in One Line";
         change_them: "glyphcraftGlyphs.changeThem" = "Batch Edit…";
         make_set: "glyphcraftGlyphs.makeSet" = "New Set from Selection…";
