@@ -2478,6 +2478,61 @@ fn kerning_groups_that_differ_between_masters_are_read_per_master() {
     }
 }
 
+/// The English text of name ID `id`.
+fn name_text(bytes: &[u8], id: skrifa::string::StringId) -> Option<String> {
+    FontRef::new(bytes).unwrap().localized_strings(id).english_or_first().map(|s| s.to_string())
+}
+
+/// Every name of a variable font has its text tokens expanded as a static font has: for the setting, and for each named
+/// instance as that instance's own font has them, a glyph's width at the instance included.
+#[test]
+fn the_names_of_a_variable_font_have_their_tokens_expanded_as_in_a_static_font() {
+    use glyphcraft_model::plist::Value;
+    use skrifa::string::StringId;
+    let mut f = two_masters();
+    let text = |name: &str, v: &str| Param::new(name, Value::String(v.into()));
+    Arc::make_mut(&mut f.info).properties.set("designers", "Ada of {{{name}}}", true);
+    let mut mid = Instance { name: "Mid".into(), location: vec![500.0], exports: true, ..Instance::default() };
+    mid.properties.set("postscriptFontName", "W{{{a:width}}}-{{{name}}}", false);
+    let mut wide = Instance { name: "Wide {{{a:width}}}".into(), location: vec![700.0], exports: true, ..Instance::default() };
+    wide.properties.set("postscriptFontName", "Plain-Wide", false);
+    let mut setting = Instance { name: "Roman".into(), kind: Some("variable".into()), exports: true, ..Instance::default() };
+    setting.params.0.extend([
+        text("variablePostscriptFontName", "{{{familyName}}}PS-{{{name}}}"),
+        text("variationsPostScriptNamePrefix", "{{{familyName}}}Pre"),
+        text("Variable Font Style Name", "{{{name}}} One"),
+    ]);
+    f.instances = Arc::new(vec![mid, wide, setting]);
+    let v = build(&f, Some(2));
+    let bytes = &v.compiled.bytes;
+    assert_eq!(name_text(bytes, StringId::POSTSCRIPT_NAME).as_deref(), Some("VarTestPS-Roman"));
+    assert_eq!(name_text(bytes, StringId::VARIATIONS_POSTSCRIPT_NAME_PREFIX).as_deref(), Some("VarTestPre"));
+    assert_eq!(name_text(bytes, StringId::DESIGNER).as_deref(), Some("Ada of Roman"));
+    assert_eq!(crate::exported::variable_postscript_name(&f, Some(2)).unwrap().as_deref(), Some("VarTestPS-Roman"));
+    let font = FontRef::new(bytes).unwrap();
+    let records: Vec<String> =
+        font.name().unwrap().name_record().iter().map(|r| r.string(font.name().unwrap().string_data()).unwrap().to_string()).collect();
+    assert!(!records.iter().any(|r| r.contains("{{{") || r.contains("familyName") || r.contains("width")), "{records:?}");
+
+    let named: Vec<(Option<String>, Option<String>)> = font
+        .named_instances()
+        .iter()
+        .map(|i| (name_text(bytes, i.subfamily_name_id()), i.postscript_name_id().and_then(|id| name_text(bytes, id))))
+        .collect();
+    let some = |s: &str| Some(s.to_string());
+    assert_eq!(named, [(some("Mid"), some("W400-Mid")), (some("Wide 450"), some("Plain-Wide"))]);
+    for (index, (_, postscript)) in named.iter().enumerate() {
+        let out = crate::compile(&f, &Target::Instance(index), Flavour::TrueType, &Options::default()).unwrap();
+        assert_eq!(name_text(&out.bytes, StringId::POSTSCRIPT_NAME), *postscript, "the static font of instance {index}");
+    }
+
+    // A token that names nothing is reported once, and a PostScript name has no braces.
+    Arc::make_mut(&mut f.instances)[2].params.set("variablePostscriptFontName", Value::String("A{{{nothing}}}".into()));
+    let v = build(&f, Some(2));
+    assert_eq!(name_text(&v.compiled.bytes, StringId::POSTSCRIPT_NAME).as_deref(), Some("Anothing"));
+    assert_eq!(v.compiled.warnings.iter().filter(|w| w.contains("`nothing`")).count(), 1, "{:?}", v.compiled.warnings);
+}
+
 /// A master with *Link Metrics* counts with the width and the kerning of the master it follows, in the variable font
 /// and in a static instance at that master, beside it and beyond it.
 #[test]
