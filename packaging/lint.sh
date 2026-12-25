@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Quick checks of the release files, without a Rust build: the workflow, the shell scripts, the XML and property lists,
-# the desktop entry, the AppStream metadata and the application id. A tool that is not installed is skipped with a
+# the desktop entry, the AppStream metadata, the application id and the craft-fonts commit. A tool that is not installed is skipped with a
 # warning.
 #
 #   packaging/lint.sh
@@ -44,6 +44,11 @@ fi
 twice="$(grep -hoE '(UpgradeCode|Guid)="[0-9A-Fa-f-]{36}"' packaging/windows/*.wxs | cut -d'"' -f2 | sort -f | uniq -di)"
 if [[ -n "$twice" ]]; then
   echo "error: GUID used twice in packaging/windows: $twice" >&2
+  exit 1
+fi
+workflow=.github/workflows/release.yml
+if [[ -f "$workflow" ]] && ! grep -qx " *craft-fonts-ref: $(cat craft-fonts.rev)" "$workflow"; then
+  echo "error: craft-fonts-ref in $workflow is not the commit in craft-fonts.rev" >&2
   exit 1
 fi
 packaging/set-app-id.sh --check

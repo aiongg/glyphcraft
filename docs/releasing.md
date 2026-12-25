@@ -134,7 +134,22 @@ Known not to be in the list:
 - names of copyright holders that stand only in source comments, in packages whose licence text is in the list
   (for example `ring`, `moxcms` and `kurbo`)
 
-GlyphCraft embeds nothing from craft-fonts or craft-i18n, so a build is the same with and without them.
+The licences of the interface faces that a release embeds from craft-fonts are in `crates/ui/licenses`, and the list
+has them in every build, also in one without the faces.
+
+## Fonts and translations from other repositories
+
+A release embeds interface faces from craft-fonts and shared texts from craft-i18n
+([`development.md`](development.md#languages-of-the-interface)). The shared workflow checks both out and
+stops when one is missing. The commits are in:
+
+- `craft-i18n.rev`, which the shared workflow reads
+- `craft-fonts.rev`, and again as `craft-fonts-ref` in `.github/workflows/release.yml`: change both together;
+  `packaging/lint.sh` fails when they differ
+
+A package made by hand has neither unless `CRAFT_FONTS_DIR` and `CRAFT_I18N_DIR` name the checkouts. It then
+leaves every script but Latin, Greek and Cyrillic to the system's fonts and shows the shared texts in English.
+`CRAFT_FONTS_REQUIRED=1` and `CRAFT_I18N_REQUIRED=1` make a missing checkout an error.
 
 ## Checking the scripts
 
