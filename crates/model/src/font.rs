@@ -931,6 +931,27 @@ impl Font {
         self.glyphs.get(name)
     }
 
+    /// The glyph that a character shows: the first exported one with the code point, which is the one a font file maps it to;
+    /// the first one with it where none is exported, so that a draft can still be typed.
+    pub fn encoded_glyph(&self, code: u32) -> Option<&Arc<Glyph>> {
+        self.exported_first().find(|g| g.unicodes.contains(&code))
+    }
+
+    /// Every code point of the font with its [`Font::encoded_glyph`].
+    pub fn encoded_glyphs(&self) -> HashMap<u32, &Arc<Glyph>> {
+        let mut out = HashMap::new();
+        for glyph in self.exported_first() {
+            for code in &glyph.unicodes {
+                out.entry(*code).or_insert(glyph);
+            }
+        }
+        out
+    }
+
+    fn exported_first(&self) -> impl Iterator<Item = &Arc<Glyph>> {
+        self.glyphs.iter().filter(|g| g.export).chain(self.glyphs.iter().filter(|g| !g.export))
+    }
+
     /// The glyph for editing. Only this glyph is copied if a snapshot still shares it.
     pub fn glyph_mut(&mut self, name: &str) -> Result<GlyphMut<'_>, ModelError> {
         self.glyphs.get_mut(name).ok_or_else(|| ModelError::NoSuchGlyph(name.to_string()))
