@@ -19,6 +19,7 @@ use crate::app::GlyphCraftApp;
 use crate::places::edit::missing::MissingWords;
 use crate::places::kit::controls::shortcut;
 use crate::places::kit::text::lay_in;
+use crate::places::kit::way::{self, Way};
 use crate::places::kit::{Icon, icon, icon_button, lay, part, press_on};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::line::{Line, Placed, Stage};
@@ -139,7 +140,10 @@ pub fn show(ui: &mut Ui, row: Rect, places: &mut Places, app: &mut GlyphCraftApp
     let bad = blend::of(places, app, second);
     let to = places.with(app, second, |made, cx| {
         let tools = Rect::from_min_max(pos2((row.right() - TOOLS).max(row.left()), row.top() + 1.0), row.max);
-        let to = strip(ui, Rect::from_min_max(pos2(row.left(), row.top() + 1.0), pos2(tools.left(), row.bottom())), &bad, &*made, cx);
+        let room = Rect::from_min_max(pos2(row.left(), row.top() + 1.0), pos2(tools.left(), row.bottom()));
+        let (room, tools) = (Way::of(row).rect(room), Way::of(row).rect(tools));
+        // An axis runs to the right in every language, and so do the weights on it.
+        let to = way::as_it_is(|| strip(ui, room, &bad, &*made, cx));
         let below = add_style(ui, tools, cx);
         let swept = animate(ui, below, cx, to.is_some());
         to.or(swept)

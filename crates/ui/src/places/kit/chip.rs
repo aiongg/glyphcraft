@@ -4,6 +4,7 @@ use egui::{Align2, Rect, Response, Ui, pos2, vec2};
 
 use super::icon::{self, Icon};
 use super::text::say;
+use super::way::{self, Way};
 use super::{press, press_on};
 use crate::places::shared::cell::{self, Cell};
 use crate::places::shared::ink::Ink;
@@ -64,7 +65,7 @@ pub fn chip(ui: &mut Ui, view: &View, ink: &Ink, chip: &Chip, letter: f32) -> Re
     cell::letter(&inside, look, view, ink, &chip.name, Cell { room, base: rect.top() + letter * 0.72, scale }, colour);
     if chip.broken {
         let at = Rect::from_center_size(pos2(rect.right() - 4.0, rect.top() + 5.0), egui::Vec2::splat(CORNER));
-        icon::paint(ui.painter(), at, Icon::Unchain, CORNER, look.warn);
+        icon::paint(ui.painter(), Way::of(rect).rect(at), Icon::Unchain, CORNER, look.warn);
     }
     if !chip.under.is_empty() {
         let (face, colour) = if chip.off { (bold(size::CAPTION), look.warn) } else { (font(size::CAPTION), look.quiet) };
@@ -101,7 +102,7 @@ pub fn chips_out(
     let left = ui.max_rect().left() - 5.0;
     let area = Rect::from_min_max(pos2(left, ui.cursor().top()), pos2(ui.max_rect().right() + 5.0, f32::INFINITY));
     let mut child =
-        ui.new_child(egui::UiBuilder::new().max_rect(area).layout(egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true)).id_salt(name));
+        ui.new_child(egui::UiBuilder::new().max_rect(area).layout(way::from_start(egui::Align::Min).with_main_wrap(true)).id_salt(name));
     child.spacing_mut().item_spacing = vec2(2.0, 2.0);
     for one in list {
         let response = chip(&mut child, view, ink, one, letter);
@@ -124,6 +125,7 @@ pub fn chips_out(
 fn cross(ui: &Ui, chip: &Response, name: &str) -> bool {
     let look = Look::of(ui);
     let at = Rect::from_min_max(pos2(chip.rect.right() - CORNER, chip.rect.top()), pos2(chip.rect.right(), chip.rect.top() + CORNER));
+    let at = Way::of(chip.rect).rect(at);
     let response = press(ui, at, chip.id.with("out"), name, true);
     ui.painter().rect_filled(at, look.radius_chip, look.paper);
     icon::paint(ui.painter(), at, Icon::Close, CORNER, if response.hovered() { look.warn } else { look.icon });

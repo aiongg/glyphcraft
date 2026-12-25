@@ -14,7 +14,7 @@ use super::super::Edit;
 use super::super::tool::{self, Button};
 use crate::places::PlaceCx;
 use crate::places::kit::controls::{focus_ring, shortcut};
-use crate::places::kit::{self, icon};
+use crate::places::kit::{self, Way, icon};
 use crate::places::tokens::{Look, gap};
 
 /// A button of the rail and the tools it stands for.
@@ -75,7 +75,8 @@ impl Slot {
         let face = self.face(edit)?;
         if self.tools.len() > 1 {
             let corner = button.rect.right_bottom() - Vec2::splat(2.0);
-            let points = vec![corner, corner - vec2(CORNER, 0.0), corner - vec2(0.0, CORNER)];
+            let way = Way::of(button.rect);
+            let points = [corner, corner - vec2(CORNER, 0.0), corner - vec2(0.0, CORNER)].map(|at| way.pos(at)).to_vec();
             ui.painter().add(Shape::convex_polygon(points, Look::of(ui).quiet, Stroke::NONE));
             let tools = self.tools.iter().filter_map(|id| tool::button(id));
             let rows: Vec<MenuRow<&'static str>> = tools
@@ -154,7 +155,7 @@ pub fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let room = ui.allocate_exact_size(vec2(ui.available_width(), laid.height), Sense::hover()).0;
         for (i, (slot, at)) in laid.at.iter().enumerate() {
             let corner: Pos2 = pos2(room.left() + at.x, room.top() + at.y);
-            let rect = Rect::from_min_size(corner, Vec2::splat(laid.side));
+            let rect = Way::of(room).rect(Rect::from_min_size(corner, Vec2::splat(laid.side)));
             let Some(face) = slot.face(edit) else { continue };
             let name = (face.name)(ui);
             if slot.part && i > 0 {

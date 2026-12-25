@@ -8,6 +8,7 @@ use super::super::controls::focus_ring;
 use super::super::field::picked;
 use super::super::icon::{self, Icon};
 use super::super::text::{lay, lay_in};
+use super::super::way::Way;
 use super::super::{press, press_on};
 use super::{faded, tip};
 use crate::places::tokens::{Look, bold, font, part, size};
@@ -186,16 +187,18 @@ impl<'a> IconButton<'a> {
             (_, true) => look.quiet,
             _ => look.icon,
         };
+        let way = Way::of(rect);
         let mut sign = rect;
         if !self.words.is_empty() {
             sign.set_width(rect.height());
             let words = lay(ui.painter(), self.words, bold(part::TEXT), faded(if lit { look.hold } else { look.text }, self.off));
-            ui.painter().galley(pos2(sign.right(), rect.center().y - words.size().y / 2.0), words, look.text);
+            let at = Rect::from_min_size(pos2(sign.right(), rect.center().y - words.size().y / 2.0), words.size());
+            ui.painter().galley(way.rect(at).min, words, look.text);
         }
-        icon::paint(ui.painter(), sign, self.icon, size::icon(), faded(colour, self.off));
+        icon::paint(ui.painter(), way.rect(sign), self.icon, size::icon(), faded(colour, self.off));
         if self.flies {
             let at = rect.max - vec2(3.0, 3.0);
-            let corner = vec![at, at - vec2(part::XS, 0.0), at - vec2(0.0, part::XS)];
+            let corner = [at, at - vec2(part::XS, 0.0), at - vec2(0.0, part::XS)].map(|at| way.pos(at)).to_vec();
             ui.painter().add(Shape::convex_polygon(corner, faded(look.quiet, self.off), egui::Stroke::NONE));
         }
         tip(ui, response, self.name, self.key)
@@ -305,12 +308,12 @@ impl<'a> Button<'a> {
         ui.painter().rect(rect, look.radius_chip, faded(ground, self.off), edge, egui::StrokeKind::Inside);
         focus_ring(ui, &response, rect, look);
         let icon = if self.icon.is_some() { size::icon() + part::S } else { 0.0 };
-        let ink = faded(ink, self.off);
+        let (way, ink) = (Way::of(rect), faded(ink, self.off));
         if let Some(lead) = self.list {
             let left = rect.left() + before(lead);
             let words = lay_in(ui.painter(), self.words, font(part::TEXT), ink, rect.right() - part::CHEVRON_ROOM - left);
             let cut = words.elided;
-            ui.painter().galley(Align2::LEFT_CENTER.anchor_size(pos2(left, rect.center().y), words.size()).min, words, ink);
+            ui.painter().galley(way.rect(Align2::LEFT_CENTER.anchor_size(pos2(left, rect.center().y), words.size())).min, words, ink);
             super::choose::chevron(ui, rect, faded(look.quiet, self.off));
             return if cut || !self.key.is_empty() { tip(ui, response, self.words, self.key) } else { response };
         }
@@ -319,9 +322,9 @@ impl<'a> Button<'a> {
         let left = rect.center().x - (words.size().x + icon) / 2.0;
         if let Some(icon) = self.icon {
             let at = Rect::from_center_size(pos2(left + size::icon() / 2.0, rect.center().y), vec2(size::icon(), size::icon()));
-            icon::paint(ui.painter(), at, icon, size::icon(), faded(sign, self.off));
+            icon::paint(ui.painter(), way.rect(at), icon, size::icon(), faded(sign, self.off));
         }
-        let at = Align2::LEFT_CENTER.anchor_size(pos2(left + icon, rect.center().y), words.size()).min;
+        let at = way.rect(Align2::LEFT_CENTER.anchor_size(pos2(left + icon, rect.center().y), words.size())).min;
         ui.painter().galley(at, words, ink);
         if cut || !self.key.is_empty() { tip(ui, response, self.words, self.key) } else { response }
     }
@@ -350,11 +353,11 @@ pub fn buttons(ui: &mut Ui, all: &[Button<'_>]) -> Option<usize> {
         let words: f32 = row.iter().map(|(_, wide)| wide).sum();
         let gaps = part::S * row.len().saturating_sub(1) as f32;
         let more = ((whole - words - gaps) / row.len().max(1) as f32).max(0.0);
-        let mut left = rect.left();
+        let (way, mut left) = (Way::of(rect), rect.left());
         for (nth, wide) in row {
             let at = Rect::from_min_size(pos2(left, rect.top()), vec2(wide + more, rect.height()));
             left = at.right() + part::S;
-            if all.get(nth).is_some_and(|button| button.show(ui, at).clicked()) {
+            if all.get(nth).is_some_and(|button| button.show(ui, way.rect(at)).clicked()) {
                 pressed = Some(nth);
             }
         }

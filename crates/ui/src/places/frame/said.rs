@@ -17,7 +17,7 @@ use serde_json::json;
 
 use super::{FrameWords, Places};
 use crate::app::{GlyphCraftApp, names, plain_text};
-use crate::places::kit::{self, Icon, icon};
+use crate::places::kit::{self, Icon, Way, icon};
 use crate::places::tokens::{Look, bold, font, gap, size};
 
 /// How long something said stays at least and at most, and for each letter of it, in seconds.
@@ -210,15 +210,16 @@ pub fn show(ui: &mut Ui, whole: Rect, places: &mut Places, app: &mut GlyphCraftA
         // The room at the end: of the cross, or of the button.
         let cross = if stays { CROSS } else { button.as_ref().map_or(0.0, |word| word.size().x + 2.0 * AROUND) };
         let room = (whole.width() - 2.0 * gap::XL).min(WIDEST);
-        let galley = ui.painter().layout(said.drawn(app), font(size::TEXT), look.paper, room - 32.0 - cross);
+        let galley = kit::lay_lines(ui.painter(), &said.drawn(app), font(size::TEXT), look.paper, room - 32.0 - cross);
         let wide = galley.size() + vec2(32.0 + cross, 16.0);
         let rect = Rect::from_min_size(pos2(whole.center().x - wide.x / 2.0, foot - wide.y), wide);
         top = rect.top() - gap::S;
         ui.painter().rect_filled(rect, look.radius_menu, look.text);
-        let text = Rect::from_min_max(rect.min, pos2(rect.right() - cross, rect.bottom()));
+        let way = Way::of(rect);
+        let text = way.rect(Rect::from_min_max(rect.min, pos2(rect.right() - cross, rect.bottom())));
         ui.painter().galley(text.center() - galley.size() / 2.0, galley, look.paper);
         if let Some(word) = button {
-            let at = Rect::from_min_max(pos2(rect.right() - cross - 4.0, rect.top() + 4.0), rect.max - vec2(4.0, 4.0));
+            let at = way.rect(Rect::from_min_max(pos2(rect.right() - cross - 4.0, rect.top() + 4.0), rect.max - vec2(4.0, 4.0)));
             let button = kit::press(ui, at, ui.scope_id().with("does"), does, true);
             let edge = if button.hovered() { look.paper } else { look.paper.gamma_multiply(0.5) };
             ui.painter().rect_stroke(at, look.radius_chip, Stroke::new(1.0, edge), StrokeKind::Inside);
@@ -229,7 +230,7 @@ pub fn show(ui: &mut Ui, whole: Rect, places: &mut Places, app: &mut GlyphCraftA
             // It lets presses through.
             return (false, false);
         }
-        let at = Rect::from_center_size(pos2(rect.right() - 8.0 - CROSS / 2.0, rect.center().y), vec2(CROSS, CROSS));
+        let at = way.rect(Rect::from_center_size(pos2(rect.right() - 8.0 - CROSS / 2.0, rect.center().y), vec2(CROSS, CROSS)));
         icon::paint(ui.painter(), at, Icon::Close, size::icon(), look.paper);
         (kit::press(ui, at, ui.scope_id().with("said"), words.dismiss.as_str(), true).clicked(), false)
     });

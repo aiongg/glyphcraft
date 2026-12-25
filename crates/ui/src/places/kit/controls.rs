@@ -4,6 +4,7 @@ use egui::{Align2, Id, Rect, Response, Role, Sense, Stroke, Ui, Vec2, WidgetInfo
 
 use super::icon::{self, Icon};
 use super::text::{lay, lay_in, say};
+use super::way::Way;
 use super::{press, press_on};
 use crate::places::tokens::{Look, bold, font, gap, size};
 
@@ -102,10 +103,12 @@ pub fn segments<T: Copy + PartialEq>(ui: &mut Ui, now: T, choices: &[(T, &str, &
     let width: f32 = laid.iter().map(|g| g.size().x + 2.0 * gap::M).sum::<f32>() + 4.0;
     let track = room(ui, width, size::control());
     ui.painter().rect_filled(track, look.radius_track, look.hover);
+    let way = Way::of(track);
     let (mut x, mut picked) = (track.left() + 2.0, None);
     for ((value, words, tip), galley) in choices.iter().zip(&laid) {
         let rect = Rect::from_min_size(pos2(x, track.top() + 2.0), vec2(galley.size().x + 2.0 * gap::M, track.height() - 4.0));
         x = rect.right();
+        let rect = way.rect(rect);
         let on = *value == now;
         let response = press_on(ui, rect, ui.scope_id().with(("segment", *words)), words, true, on);
         if on {
@@ -164,10 +167,11 @@ pub fn pick<T: craft::behavior::Value>(ui: &mut Ui, name: &str, now: &T, choices
     }
     focus_ring(ui, &response, rect, look);
     let galley = lay_in(ui.painter(), &words, bold(size::TEXT), look.text, rect.width() - BESIDE_WORDS);
-    let at = Align2::LEFT_CENTER.anchor_size(pos2(rect.left() + gap::S, rect.center().y), galley.size()).min;
+    let way = Way::of(rect);
+    let at = way.rect(Align2::LEFT_CENTER.anchor_size(pos2(rect.left() + gap::S, rect.center().y), galley.size())).min;
     ui.painter().galley(at, galley, look.text);
     let arrow = Rect::from_center_size(pos2(rect.right() - gap::M - 2.0, rect.center().y), Vec2::splat(size::icon()));
-    icon::paint(ui.painter(), arrow, Icon::Down, size::icon(), look.quiet);
+    icon::paint(ui.painter(), way.rect(arrow), Icon::Down, size::icon(), look.quiet);
     super::field::picked(
         craft::ui::menu::Menu::new(name.to_string()).opened_by(&response, craft::ui::contract::Trigger::Click).pick(ui, choices).picked,
         ui,
@@ -184,24 +188,26 @@ pub fn size_slider_told(ui: &mut Ui, (name, hint): (&str, &str), value: &mut f32
     let look = Look::of(ui);
     let (low, high) = (*range.start(), *range.end());
     let rect = room(ui, width + 34.0, size::control());
-    say(ui, pos2(rect.left(), rect.center().y + 1.0), Align2::LEFT_CENTER, "a", font(size::CAPTION), look.quiet);
-    say(ui, pos2(rect.right(), rect.center().y - 1.0), Align2::RIGHT_CENTER, "a", font(18.0), look.quiet);
+    let way = Way::of(rect);
+    let (small, large) = (way.anchor(Align2::LEFT_CENTER), way.anchor(Align2::RIGHT_CENTER));
+    say(ui, way.pos(pos2(rect.left(), rect.center().y + 1.0)), small, "a", font(size::CAPTION), look.quiet);
+    say(ui, way.pos(pos2(rect.right(), rect.center().y - 1.0)), large, "a", font(18.0), look.quiet);
     let track = Rect::from_center_size(pos2(rect.left() + 14.0 + width / 2.0, rect.center().y), vec2(width, size::line(20.0)));
-    let response = ui.interact(track, ui.scope_id().with(("size", name)), Sense::click_and_drag());
+    let response = ui.interact(way.rect(track), ui.scope_id().with(("size", name)), Sense::click_and_drag());
     let (from, to) = (track.left() + 7.0, track.right() - 7.0);
     let mut changed = false;
     if let Some(at) = response.interact_pointer_pos()
         && (response.dragged() || response.clicked())
         && to > from
     {
-        let new = low + (high - low) * ((at.x - from) / (to - from)).clamp(0.0, 1.0);
+        let new = low + (high - low) * ((way.x(at.x) - from) / (to - from)).clamp(0.0, 1.0);
         changed = (new - *value).abs() > f32::EPSILON;
         *value = new;
     }
     response.widget_info(|| WidgetInfo::slider(true, f64::from(*value), name));
     let part = if high > low { ((*value - low) / (high - low)).clamp(0.0, 1.0) } else { 0.0 };
-    ui.painter().rect_filled(Rect::from_center_size(track.center(), vec2(width, 3.0)), 2.0, look.track);
-    let knob = pos2(from + (to - from) * part, track.center().y);
+    ui.painter().rect_filled(way.rect(Rect::from_center_size(track.center(), vec2(width, 3.0))), 2.0, look.track);
+    let knob = way.pos(pos2(from + (to - from) * part, track.center().y));
     let edge = if response.hovered() || response.dragged() { look.hold } else { look.quiet };
     ui.painter().circle(knob, 7.0, look.paper, Stroke::new(1.5, edge));
     let _ = response.on_hover_text(hint);
@@ -213,15 +219,17 @@ pub fn size_slider_told(ui: &mut Ui, (name, hint): (&str, &str), value: &mut f32
 pub fn title(ui: &mut Ui, words: &str, tip: &str, count: Option<usize>, folded: bool, held: bool) -> bool {
     let look = Look::of(ui);
     let rect = room(ui, ui.available_width(), size::line(20.0));
+    let way = Way::of(rect);
     let area = Rect::from_min_max(pos2(rect.left() - gap::M - 2.0, rect.top()), rect.max);
-    let response = press_on(ui, area, ui.scope_id().with(("title", words)), words, true, !folded);
-    let head = say(ui, pos2(rect.left(), rect.center().y), Align2::LEFT_CENTER, words, bold(size::TEXT), if held { look.hold } else { look.text });
+    let response = press_on(ui, way.rect(area), ui.scope_id().with(("title", words)), words, true, !folded);
+    let (start, anchor) = (way.pos(pos2(rect.left(), rect.center().y)), way.anchor(Align2::LEFT_CENTER));
+    let head = way.rect(say(ui, start, anchor, words, bold(size::TEXT), if held { look.hold } else { look.text }));
     if let Some(count) = count {
-        say(ui, pos2(head.right() + gap::S, rect.center().y), Align2::LEFT_CENTER, &count.to_string(), font(size::SMALL), look.quiet);
+        say(ui, way.pos(pos2(head.right() + gap::S, rect.center().y)), anchor, &count.to_string(), font(size::SMALL), look.quiet);
     }
     if response.hovered() || folded || response.has_focus() {
         let at = Rect::from_center_size(pos2(rect.left() - 9.0, rect.center().y), Vec2::splat(size::icon()));
-        icon::paint(ui.painter(), at, if folded { Icon::Fold } else { Icon::Down }, size::icon(), look.quiet);
+        icon::paint(ui.painter(), way.rect(at), if folded { Icon::Fold } else { Icon::Down }, size::icon(), look.quiet);
     }
     let pressed = response.clicked();
     if !tip.is_empty() {
@@ -251,23 +259,25 @@ pub fn dot(ui: &mut Ui, name: &str, fill: Option<egui::Color32>, on: bool) -> bo
 }
 
 /// A row of a list: an icon, words, a quiet word at the end.
-pub fn row(ui: &mut Ui, icon: Option<Icon>, words: &str, end: &str, on: bool) -> Response {
+pub fn row(ui: &mut Ui, icon: Option<Icon>, words: &str, quiet: &str, on: bool) -> Response {
     let look = Look::of(ui);
     let rect = room(ui, ui.available_width(), size::row(32.0));
     let response = press_on(ui, rect, ui.scope_id().with(("row", words)), words, true, on);
     if on || response.hovered() {
         ui.painter().rect_filled(rect, look.radius, if on { look.soft } else { look.hover });
     }
+    let way = Way::of(rect);
     let mut x = rect.left() + gap::S;
     if let Some(icon) = icon {
         let at = Rect::from_center_size(pos2(x + size::icon() / 2.0, rect.center().y), Vec2::splat(size::icon()));
-        icon::paint(ui.painter(), at, icon, size::icon(), look.quiet);
+        icon::paint(ui.painter(), way.rect(at), icon, size::icon(), look.quiet);
         x += size::icon() + gap::S + 2.0;
     }
-    let end = say(ui, pos2(rect.right() - gap::S, rect.center().y), Align2::RIGHT_CENTER, end, font(size::SMALL), look.quiet);
+    let end = pos2(rect.right() - gap::S, rect.center().y);
+    let end = way.rect(say(ui, way.pos(end), way.anchor(Align2::RIGHT_CENTER), quiet, font(size::SMALL), look.quiet));
     let colour = if on { look.hold } else { look.text };
     let galley = lay_in(ui.painter(), words, font(size::TEXT), colour, end.left() - x - gap::S);
-    let (at, cut) = (Align2::LEFT_CENTER.anchor_size(pos2(x, rect.center().y), galley.size()).min, galley.elided);
+    let (at, cut) = (way.rect(Align2::LEFT_CENTER.anchor_size(pos2(x, rect.center().y), galley.size())).min, galley.elided);
     ui.painter().galley(at, galley, colour);
     // Words the row has no room for are in its hint.
     if cut { response.on_hover_text(words) } else { response }
@@ -290,11 +300,12 @@ fn switch_row(ui: &mut Ui, words: &str, on: bool) -> Response {
     if response.hovered() {
         ui.painter().rect_filled(rect, look.radius, look.hover);
     }
-    say(ui, pos2(rect.left() + gap::S, rect.center().y), Align2::LEFT_CENTER, words, font(size::TEXT), look.text);
+    let way = Way::of(rect);
+    say(ui, way.pos(pos2(rect.left() + gap::S, rect.center().y)), way.anchor(Align2::LEFT_CENTER), words, font(size::TEXT), look.text);
     let track = Rect::from_center_size(pos2(rect.right() - gap::S - 13.0, rect.center().y), vec2(26.0, 16.0));
-    ui.painter().rect_filled(track, 8.0, if on { look.hold } else { look.track });
+    ui.painter().rect_filled(way.rect(track), 8.0, if on { look.hold } else { look.track });
     let knob = pos2(if on { track.right() - 8.0 } else { track.left() + 8.0 }, track.center().y);
-    ui.painter().circle_filled(knob, 6.0, look.paper);
+    ui.painter().circle_filled(way.pos(knob), 6.0, look.paper);
     response
 }
 

@@ -48,6 +48,9 @@ pub struct Way {
 }
 
 impl Way {
+    /// The way of what stays as it is in every language.
+    pub const STILL: Way = Way { ends: None };
+
     /// The way of `room`, or of the row or the part one counts in.
     pub fn of(room: Rect) -> Way {
         Way { ends: from_right().then(|| room.left() + room.right()) }
