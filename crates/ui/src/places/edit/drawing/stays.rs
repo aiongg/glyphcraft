@@ -13,6 +13,7 @@ use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use glyphcraft_tools::{Item, Key as ToolKey};
 use serde_json::json;
 
+use super::super::alone;
 use super::{Draw, DrawWords, peeks};
 use crate::app::{GlyphCraftApp, Msg};
 use crate::canvas::camera::Camera;
@@ -52,9 +53,9 @@ fn keeper(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer, shape: us
     }
 }
 
-/// Whether `msg` brings the tools an arrow that was pressed.
+/// Whether `msg` brings the tools an arrow that was pressed. One that goes along the line is none.
 fn arrow(msg: &Msg) -> bool {
-    matches!(msg, Msg::Tool(ToolInput::Key(ev)) if ev.pressed && matches!(ev.key, ToolKey::Left | ToolKey::Right | ToolKey::Up | ToolKey::Down))
+    matches!(msg, Msg::Tool(ToolInput::Key(ev)) if ev.pressed && alone::along(ev).is_none() && matches!(ev.key, ToolKey::Left | ToolKey::Right | ToolKey::Up | ToolKey::Down))
 }
 
 impl Draw {

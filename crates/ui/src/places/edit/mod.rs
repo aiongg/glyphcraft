@@ -513,8 +513,13 @@ impl Canvas {
         self.chosen = Some(id);
     }
 
-    /// A click where [`Canvas::is_beside`] says so: in the band of a line it selects that line, elsewhere it deselects.
-    pub fn click_beside(&mut self, at: Pos2, cx: &mut PlaceCx<'_>) {
+    /// A click where [`Canvas::is_beside`] says so: in the band of a line it selects that line, elsewhere it deselects. Beside one
+    /// glyph alone it lets go of what is selected in that, and `twice` it leads back to the lines.
+    pub fn click_beside(&mut self, at: Pos2, twice: bool, cx: &mut PlaceCx<'_>) {
+        if self.is_alone() {
+            self.click_beside_field(twice, cx);
+            return;
+        }
         let y = |y: f64| self.eye.to_screen((0.0, y).into()).y;
         let line = self.laid.blocks.iter().find(|block| at.y >= y(self.top_of(block)) && at.y < y(block.bottom)).map(|block| block.text);
         match line {
@@ -536,8 +541,11 @@ impl Canvas {
     }
 
     /// Whether a point of the screen is beside the letters of every line and the labels, and away from the numbers under the
-    /// letters ([`Canvas::click_beside`]).
+    /// letters ([`Canvas::click_beside`]). Only the glyph that shows alone counts then.
     pub fn is_beside(&self, at: Pos2) -> bool {
+        if self.is_alone() {
+            return !self.field().is_some_and(|field| field.contains(at)) && !self.is_covered(at);
+        }
         let near = |line: &Line| {
             let area = line.area();
             let (from, to) = (self.eye.to_screen((area.x0, area.y0).into()), self.eye.to_screen((area.x1, area.y1).into()));
@@ -1762,6 +1770,7 @@ impl Canvas {
         let all = before.as_ref().map(|_| self.stack.letters_in_order());
         let used = self.in_use().and_then(|id| self.stack.texts().position(|text| text.id == id));
         let still = self.still;
+        let written = self.is_alone().then(|| self.stack.letters_in_order());
         if self.stack.measures(redo) {
             self.stay_sized();
         }
@@ -1785,6 +1794,10 @@ impl Canvas {
             && let Some(text) = self.stack.get(spot.text)
         {
             self.held = Some(Spot { item: texts::followed(&before, text.items.items(), spot.item), ..spot });
+        }
+        // One glyph alone: the step shows only where it is the one that changed.
+        if let Some(spot) = written.filter(|_| done).and_then(|before| self.stack.changed_since(&before)) {
+            self.held = Some(spot);
         }
         // The line one worked in went with the step: the one over it is in use.
         if let Some(at) = used.filter(|_| done && self.held.is_none() && self.in_use().is_none()) {
@@ -1859,7 +1872,7 @@ impl Canvas {
         }
     }
 
-    /// The band and the edge of the line in use, and the height lines in the color `heights` where the text has them. `ground`:
+    /// The band and the edge of the line in use, which one glyph alone goes without, and the height lines in the color `heights` where the text has them. `ground`:
     /// the color the person chose for the canvas. The alignment zones lie under the height lines, in the color `zones`.
     fn paint_ground(&self, painter: &Painter, look: &Look, heights: Option<Color32>, zones: Option<Color32>, ground: Option<Color32>) {
         let paper = self.eye.paper;
@@ -1868,13 +1881,14 @@ impl Canvas {
         }
         let y = |y: f64| self.eye.to_screen((0.0, y).into()).y;
         let used = self.in_use();
-        if let Some(block) = self.laid.blocks.iter().find(|b| Some(b.text) == used) {
+        let block = self.laid.blocks.iter().find(|b| Some(b.text) == used && !self.is_alone());
+        if let Some(block) = block {
             let band = Rect::from_x_y_ranges(paper.x_range(), y(self.top_of(block))..=y(block.bottom));
             painter.rect_filled(band, 0.0, look.pane);
         }
         let seen = self.laid.seen(&self.eye);
-        for line in self.laid.lines.get(seen).unwrap_or_default() {
-            let shows = Some(line.text) == used && self.stack.get(line.text).is_some_and(|text| text.heights);
+        for (l, line) in self.laid.lines.iter().enumerate().skip(seen.start).take(seen.len()) {
+            let shows = Some(line.text) == used && self.shows_line(l) && self.stack.get(line.text).is_some_and(|text| text.heights);
             if !shows {
                 continue;
             }
@@ -1889,7 +1903,7 @@ impl Canvas {
             }
         }
         // Over the height lines.
-        if let Some(block) = self.laid.blocks.iter().find(|b| Some(b.text) == used) {
+        if let Some(block) = block {
             let left = self.desk().left();
             let edge = Rect::from_x_y_ranges(left..=left + EDGE, y(self.top_of(block))..=y(block.bottom));
             painter.rect_filled(edge, 0.0, look.hold);
@@ -1996,6 +2010,9 @@ impl Canvas {
             let black = self.stack.get(line.text).is_some_and(|text| text.black);
             let colors = line.view.weight().filter(|_| !black).and_then(|weight| self.layers.color.letters(weight));
             for (i, letter) in line.letters.iter().enumerate() {
+                if self.is_alone() && held != Some((l, i)) {
+                    continue;
+                }
                 let stage = self.eye.stage(line, letter.x);
                 // A letter whose drawings don't match shows as the nearest master has it.
                 let near = if matches!(letter.drawn.lacks, Some(Lacks::Blend(_))) { line.view.nearest(&letter.name) } else { None };
@@ -2256,6 +2273,11 @@ impl Edit {
         Some(f(tool.as_mut(), &mut self.canvas))
     }
 
+    /// Whether the tool that is on works on what stands between the letters of a line.
+    fn needs_lines(&self) -> bool {
+        TOOLS.get(self.on).is_some_and(|tool| [typing::DEF.id, space::DEF.id, kern::DEF.id].contains(&tool.id))
+    }
+
     /// Whether the tool that is on draws letters, whether or not one is open.
     fn draws_letters(&self) -> bool {
         TOOLS.get(self.on).is_some_and(|tool| tool.id == outline::DEF.id)
@@ -2339,6 +2361,9 @@ impl Edit {
         }
         self.on = at;
         self.turn_to(button);
+        if self.needs_lines() {
+            self.canvas.among_lines();
+        }
         self.tool(|tool, canvas| tool.take(button, canvas, cx));
     }
 
@@ -2515,7 +2540,7 @@ impl Edit {
             self.go_on(ui, paper, at, cx);
         }
         if tap || again || (down && paper.is_pointer_button_down_on()) {
-            let press = Pointer { phase: Phase::Press, at, from: at, mods, hit: Hit::of(&self.canvas.laid, &self.canvas.eye, at) };
+            let press = Pointer { phase: Phase::Press, at, from: at, mods, hit: self.canvas.hit(at) };
             let phase = if paper.double_clicked() { Phase::Double } else { Phase::Click };
             let up = tap.then(|| Pointer { phase, ..press.clone() });
             // The caret of a tool that types is no field: a press there acts at once.
@@ -2535,7 +2560,7 @@ impl Edit {
     /// What the pointer does after a press, or over the paper with no button down.
     fn go_on(&mut self, ui: &Ui, paper: &Response, at: Pos2, cx: &mut PlaceCx<'_>) {
         let (any_down, mods) = ui.input(|i| (i.pointer.any_down(), i.modifiers));
-        let here = || Hit::of(&self.canvas.laid, &self.canvas.eye, at);
+        let here = || self.canvas.hit(at);
         let (phase, from, hit) = if let Some((from, hit)) = self.pressed.clone() {
             let phase = if paper.drag_stopped_by(PointerButton::Primary) {
                 Phase::Drop
@@ -2585,7 +2610,7 @@ impl Edit {
         let hand = matches!(self.button, "hand" | "zoom");
         let types = self.tool_on().is_some_and(|tool| tool.types());
         if matches!(phase, Phase::Click | Phase::Double) && !types && !hand && self.canvas.is_beside(at) {
-            self.canvas.click_beside(at, cx);
+            self.canvas.click_beside(at, phase == Phase::Double, cx);
             return;
         }
         self.tool(|tool, canvas| {
@@ -2743,6 +2768,15 @@ impl Edit {
         if self.at_caret().is_some_and(|(kern, canvas)| kern.caret_key(ui, press, canvas, cx)) {
             cx.uses_middle(ui.ctx());
             return true;
+        }
+        if !types && !ui.input(|i| i.pointer.any_down()) {
+            let tools = &cx.old_window().tools;
+            let free = tools.selection.is_empty() && !tools.image;
+            if let Some(right) = self.canvas.step_key(press, free) {
+                self.canvas.step_in_line(right, cx);
+                cx.uses_middle(ui.ctx());
+                return true;
+            }
         }
         // Escape lets go of something, and what has Cmd is a command: neither says that one goes on working on the canvas.
         let works = press.key != Key::Escape && !chord;
@@ -2940,7 +2974,7 @@ impl Place for Edit {
         let heights = app.view.display.metrics.then(|| canvas_tokens::metric_line(settings, look));
         let ground = canvas_tokens::chosen(settings, "canvas", look.dark);
         // Between the letters one judges the white, so the tools that set it go without zones.
-        let spacing = TOOLS.get(self.on).is_some_and(|tool| [typing::DEF.id, space::DEF.id, kern::DEF.id].contains(&tool.id));
+        let spacing = self.needs_lines();
         let zones = (app.view.display.alignment_zones && !space && !spacing).then(|| canvas_tokens::metric_line(settings, look));
         let first = painter.add(Shape::Noop);
         self.canvas.paint_ground(&painter, look, heights, zones, ground);
@@ -2960,7 +2994,9 @@ impl Place for Edit {
             if let Some((kern, canvas)) = self.at_caret() {
                 kern.caret_value(ui, canvas);
             }
-            self.lacks.signs(ui, &self.canvas, cx);
+            if !self.canvas.is_alone() {
+                self.lacks.signs(ui, &self.canvas, cx);
+            }
         }
         self.lacks.pass(ui, cx);
         if !draws {
@@ -2969,9 +3005,13 @@ impl Place for Edit {
                 self.rulers(ui);
             }
         }
-        self.weights_of_lines(ui);
-        // They lie on the paper, over the lines they are about.
-        kit::way::as_it_is(|| self.labels(ui, cx));
+        if self.canvas.is_alone() {
+            kit::way::as_it_is(|| self.glyphs_in_line(ui, cx));
+        } else {
+            self.weights_of_lines(ui);
+            // They lie on the paper, over the lines they are about.
+            kit::way::as_it_is(|| self.labels(ui, cx));
+        }
         self.checks.arrive(ui.ctx(), draws, cx);
         self.panels.compare.over(ui, &self.canvas, cx);
         self.missing_row(ui, space, cx);
@@ -3105,7 +3145,7 @@ impl Place for Edit {
             kern.leave_large(cx);
             return true;
         }
-        if self.leads_back(cx) {
+        if !self.canvas.is_alone() && self.leads_back(cx) {
             return false;
         }
         // Also where the canvas selects with the tool, as with Lasso, or shows no letter to draw.
@@ -3117,6 +3157,8 @@ impl Place for Edit {
         let selection = &mut cx.old_window().tools.selection;
         if !selection.is_empty() {
             *selection = Selection::new();
+        } else if self.canvas.is_alone() {
+            self.canvas.among_lines();
         } else {
             self.canvas.let_go();
         }
@@ -3192,6 +3234,9 @@ impl Place for Edit {
         let new_line = at.get("line").and_then(Value::as_str) == Some(NEW_LINE);
         let weights = at.get("weights").and_then(Value::as_bool) == Some(true);
         let several = ["pair", "glyphs"].iter().any(|key| at.get(*key).is_some_and(Value::is_array));
+        if new_line || weights || several {
+            self.canvas.among_lines();
+        }
         let asked = at.get("glyph").and_then(Value::as_str).map(Arc::<str>::from);
         let asked = asked.filter(|name| cx.view.doc.font.glyph(name).is_some());
         let named = asked.clone().filter(|_| new_line);
