@@ -809,7 +809,7 @@ impl Lost {
 /// What saving could not keep: extra entries and kept shapes of other format families. The UFO
 /// and designspace readers' entries are records of the files as read; only the data some of them
 /// hold is reported ([`glyphcraft_io_ufo::ufo::kept_data_losses`]), not the file layout, and
-/// neither are the layouts the .glyphs reader keeps ([`glyphcraft_io_glyphs::LAYOUT_KEY`]).
+/// neither are the .glyphs reader's notes on spelling ([`glyphcraft_io_glyphs::is_spelling`]).
 fn losses(font: &Font, targets: &[Family]) -> Vec<Value> {
     let mut counts: BTreeMap<&'static str, Lost> = BTreeMap::new();
     // The glyph whose entries are being counted; `None` for the font's own.
@@ -817,8 +817,7 @@ fn losses(font: &Font, targets: &[Family]) -> Vec<Value> {
     let record = |f: Family| matches!(f, Family::Ufo | Family::Designspace);
     // Counts the entries of `x` but for those `kept` says the format has a place for.
     let mut count = |x: &glyphcraft_model::Extra, kept: &dyn Fn(&glyphcraft_model::ExtraEntry) -> bool| {
-        let layout = |e: &glyphcraft_model::ExtraEntry| e.key.as_str().starts_with(glyphcraft_io_glyphs::LAYOUT_KEY);
-        for e in x.iter().filter(|e| !targets.contains(&e.family) && !record(e.family) && !layout(e) && !kept(e)) {
+        for e in x.iter().filter(|e| !targets.contains(&e.family) && !record(e.family) && !glyphcraft_io_glyphs::is_spelling(e) && !kept(e)) {
             counts.entry(family_name(e.family)).or_default().add(1, current.get());
         }
     };
