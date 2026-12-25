@@ -306,6 +306,14 @@ Add to them rather than making a second one.
 | `cx.ink.letter(…)` | fills a letter at any size and keeps the fill |
 | `cx.section(…)` | a section of the right pane that folds |
 
+### Chips of features
+
+Wherever one switches features of a text, the buttons are `kit/panel/features.rs`: `feature_chips` draws them, and
+`head` and `head_pressed` are the buttons of their section. A place gives each feature's tag, the font's name for it,
+whether it is on and whether its code is out of date. The part has the order, the short names, the hint, the right click
+and the setting of "Show Codes"; a panel with chips adds `codes_row` to its menu. A chip's id comes from its tag and its
+accessible name is the full name, so both are the same while it shows the code.
+
 ### Lists of languages
 
 Every place that lists languages takes `cx.language_list()` (`shared/language_list.rs`) and keeps one `Finder`. The rule and
