@@ -194,6 +194,23 @@ fn saved(t: &mut TestApp, name: &str) -> String {
     out
 }
 
+/// Another app keeps the texts of its tabs in the file. A save leaves them as they are, whatever letter shows.
+#[test]
+fn the_texts_another_app_keeps_in_the_file_stay() {
+    for texts in [vec![], vec!["HO/a".to_string(), "VA".to_string()]] {
+        let mut session = font();
+        session
+            .edit("texts", |f| {
+                f.display_strings = std::sync::Arc::new(texts.clone());
+                Ok(())
+            })
+            .unwrap();
+        let mut t = edit_of(session);
+        saved(&mut t, "texts-of-tabs");
+        assert_eq!(*t.app.session.font().unwrap().display_strings, texts);
+    }
+}
+
 #[test]
 fn typed_letters_stand_in_the_text_and_undo_takes_them_back() {
     let mut t = edit();
