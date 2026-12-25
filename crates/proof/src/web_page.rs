@@ -126,6 +126,17 @@ struct Axis {
     steps: Vec<f64>,
 }
 
+/// A named instance of a variable font.
+#[derive(Clone, Debug, PartialEq)]
+struct Named {
+    name: String,
+    /// Its places on the axes with steps.
+    places: Vec<f64>,
+    weight: Option<f64>,
+    /// Its value of `font-variation-settings`, which has the axes without steps too, such as hidden ones.
+    settings: String,
+}
+
 /// What a page says of one font file. It keeps none of the file's bytes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WebFont {
@@ -145,8 +156,7 @@ pub struct WebFont {
     axes: Vec<Axis>,
     /// The ranges of `wght`, `wdth` and `slnt`.
     ranges: [Option<(f64, f64)>; 3],
-    /// The named instances with their places on `axes`.
-    instances: Vec<(String, Vec<f64>)>,
+    instances: Vec<Named>,
     /// The features with the names the font gives them.
     features: BTreeMap<String, Option<String>>,
     /// The characters it maps, in order.
@@ -183,18 +193,26 @@ impl WebFont {
             .map(|(index, _)| index)
             .take(MAX_AXES)
             .collect();
-        let instances: Vec<(String, Vec<f64>)> = font
+        let instances: Vec<Named> = font
             .named_instances()
             .iter()
             .take(MAX_INSTANCES)
             .filter_map(|instance| {
                 let at: Vec<f64> = instance.user_coords().map(f64::from).collect();
-                let place = |index: &usize| {
-                    let (axis, at) = (all.get(*index)?, at.get(*index).copied().filter(|at| at.is_finite())?);
-                    Some(at.clamp(f64::from(axis.min_value()), f64::from(axis.max_value())))
+                let place = |index: usize| {
+                    let (axis, at) = (all.get(index)?, at.get(index).copied().filter(|at| at.is_finite())?);
+                    let (min, max) = (f64::from(axis.min_value()), f64::from(axis.max_value()));
+                    (min <= max).then(|| at.clamp(min, max))
                 };
-                let places = shown.iter().map(place).collect::<Option<Vec<f64>>>()?;
-                Some((name_of(&font, instance.subfamily_name_id()).unwrap_or_default(), places))
+                let places = shown.iter().map(|index| place(*index)).collect::<Option<Vec<f64>>>()?;
+                let whole: Vec<(String, f64)> =
+                    all.iter().enumerate().filter_map(|(index, axis)| Some((axis.tag().to_string(), place(index)?))).collect();
+                Some(Named {
+                    name: name_of(&font, instance.subfamily_name_id()).unwrap_or_default(),
+                    places,
+                    weight: whole.iter().find(|(tag, _)| tag == "wght").map(|(_, at)| *at),
+                    settings: variation(whole.iter().filter(|(tag, _)| css_safe_tag(tag)).map(|(tag, at)| (tag.as_str(), num(*at)))),
+                })
             })
             .collect();
         let axes = shown
@@ -208,7 +226,7 @@ impl WebFont {
                     name: name_of(&font, axis.name_id()).unwrap_or_else(|| tag.trim_end().to_string()),
                     tag: format!("{tag:<4}"),
                     default,
-                    steps: steps(min, default, max, instances.iter().filter_map(|(_, at)| at.get(nth)).copied()),
+                    steps: steps(min, default, max, instances.iter().filter_map(|one| one.places.get(nth)).copied()),
                 })
             })
             .collect();
@@ -257,9 +275,14 @@ impl WebFont {
 
     /// The value of `font-variation-settings` at `at`, a value for each axis with steps.
     fn settings(&self, at: impl Iterator<Item = String>) -> String {
-        let list: Vec<String> = self.axes.iter().zip(at).map(|(axis, at)| format!("\"{}\" {at}", axis.tag)).collect();
-        if list.is_empty() { "normal".to_string() } else { list.join(",") }
+        variation(self.axes.iter().map(|axis| axis.tag.as_str()).zip(at))
     }
+}
+
+/// The value of `font-variation-settings` with these values of the axes.
+fn variation<'a>(at: impl Iterator<Item = (&'a str, String)>) -> String {
+    let list: Vec<String> = at.map(|(tag, at)| format!("\"{tag:<4}\" {at}")).collect();
+    if list.is_empty() { "normal".to_string() } else { list.join(",") }
 }
 
 /// The steps from `min` to `max`: the different `places` and the default, or even ones where those are too few or too many.
@@ -620,12 +643,8 @@ impl WebPage {
             single.map(|((nth, font), label)| (label.clone(), font.weight, format!("--face:f{nth};--axes:normal"))).take(MAX_ROWS).collect();
         if rows.is_empty() {
             let of = |(nth, font): (usize, &WebFont)| {
-                let weight = font.axes.iter().position(|axis| axis.tag == "wght");
-                let row = |(name, at): &(String, Vec<f64>)| {
-                    let number = weight.and_then(|axis| at.get(axis)).copied().unwrap_or(font.weight);
-                    (name.clone(), number, format!("--face:f{nth};--axes:{}", font.settings(at.iter().map(|at| num(*at)))))
-                };
-                font.instances.iter().filter(|(name, _)| !name.is_empty()).map(row).collect::<Vec<_>>()
+                let row = |one: &Named| (one.name.clone(), one.weight.unwrap_or(font.weight), format!("--face:f{nth};--axes:{}", one.settings));
+                font.instances.iter().filter(|one| !one.name.is_empty()).map(row).collect::<Vec<_>>()
             };
             rows = fonts().flat_map(of).take(MAX_ROWS).collect();
         }
