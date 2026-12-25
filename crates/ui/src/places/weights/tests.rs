@@ -1,10 +1,12 @@
 //! Masters, driven the way a person or an agent does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
+use std::sync::Arc;
+
 use craft::ui::runtime::commands::CommandRef;
 use egui::{CursorIcon, PointerButton, Rect, ViewportId, pos2, vec2};
 use glyphcraft_engine::interp::{Designspace, GlyphSources};
-use glyphcraft_model::{Component, Font, Instance, Node, NodeKind, Path, PerAxis, Shape};
+use glyphcraft_model::{AlignmentZone, Component, Font, Instance, MetricValue, Node, NodeKind, Path, PerAxis, Shape};
 use serde_json::json;
 
 use super::pick::tests::{pass, put};
@@ -1886,4 +1888,35 @@ fn masters_are_put_in_another_order() {
     assert_eq!(masters(&t.app.session), [second, first]);
     t.app.session.execute("edit.undo", &json!({})).unwrap();
     assert_eq!(masters(&t.app.session), before.0);
+}
+
+/// The dialog offers what is different between the two masters, and copies what stays switched on in one step.
+#[test]
+fn the_selected_master_gets_the_values_of_another_one() {
+    let mut t = list("masters", 2);
+    t.app
+        .session
+        .edit("values", |font| {
+            let height = font.metrics.first().unwrap().id;
+            let masters = Arc::make_mut(&mut font.masters);
+            for (master, at) in masters.iter_mut().zip([700.0, 730.0]) {
+                master.metric_values.put(&font.metrics, height, MetricValue { pos: at, over: 0.0 });
+            }
+            masters[0].zones = vec![AlignmentZone { pos: 300.0, size: 12.0 }];
+            Ok(())
+        })
+        .unwrap();
+    t.frames(2);
+    let before = steps(&t);
+    pick(&mut t, "Panel Menu", "Copy Values from Master…");
+    assert!(shows(&mut t, "Heights and overshoots") && !shows(&mut t, "Italic angle"));
+    click(&mut t, "Other zones");
+    let all = t.ok("ui.elements", json!({"limit": 1000}));
+    let copy = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Copy").unwrap()["id"].clone();
+    t.ok("ui.click", json!({"element": copy}));
+    t.frames(4);
+    let font = t.app.session.font().unwrap();
+    assert_eq!(font.masters[1].metric_values, font.masters[0].metric_values);
+    assert!(font.masters[1].zones.is_empty());
+    assert_eq!(steps(&t), before + 1);
 }

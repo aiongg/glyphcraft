@@ -167,6 +167,7 @@ mod mark_places;
 mod mark_replace;
 mod master_refs;
 mod master_set;
+pub mod master_values;
 pub mod masters;
 mod match_causes;
 mod match_masters;
@@ -713,6 +714,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     info_edit_row::specs,
     scale_upm::specs,
     masters::specs,
+    master_values::specs,
     metric_defs::specs,
     instances::specs,
     instance_names::specs,

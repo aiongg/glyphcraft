@@ -25,6 +25,7 @@
 //! | [`stem`] | how thick a letter is |
 //! | [`steps`] | styles placed by the thickness of the held letter |
 //! | [`names`] | the usual names of weights |
+//! | [`values`] | the dialog that gives a master the values of another one |
 
 pub mod add;
 pub mod again;
@@ -48,6 +49,7 @@ mod selected;
 pub mod stem;
 pub mod steps;
 pub mod styles;
+pub mod values;
 pub mod word;
 
 use std::collections::HashSet;
@@ -341,6 +343,8 @@ pub struct Weights {
     marked: Option<Marked>,
     /// What goes past the last master.
     ends: ends::Ends,
+    /// Copy Values from Master, while it is open.
+    copying: Option<values::Copying>,
     stems: Stems,
     /// How the drawing that doesn't blend begins again, for one state of the font, and its layer.
     again: Option<Begun>,
@@ -385,6 +389,7 @@ impl Default for Weights {
             faults: Faults::default(),
             marked: None,
             ends: ends::Ends::default(),
+            copying: None,
             stems: Stems::default(),
             again: None,
             says: None,

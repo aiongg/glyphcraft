@@ -676,6 +676,7 @@
 "font.master.duplicate" = "Copies the chosen masters, along with their glyph layers and kerning."
 "font.master.remove" = "Deletes the chosen masters with their glyph layers and kerning. The axes end at the masters that stay, and instances beyond them are switched off for export. The last master cannot be deleted."
 "font.master.reorder" = "Moves the chosen masters together to another place in the master list."
+"font.master.copyValues" = "Gives the chosen masters the heights, slant, zones, stems and numbers of another master. Drawings and kerning stay."
 "font.master.setIcon" = "Gives the chosen masters a built-in icon, or one of the font's glyphs as their icon."
 "autometer.setStemWidth" = "Changes the width of one measured stem by moving the nodes on its edges."
 "font.merge" = "Combines several font files, or selected glyphs from them, into one new font file."
