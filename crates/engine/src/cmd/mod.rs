@@ -158,6 +158,7 @@ mod loss_report;
 mod mark_decision;
 mod mark_giving;
 mod mark_places;
+mod mark_replace;
 mod master_refs;
 mod master_set;
 pub mod masters;
@@ -189,8 +190,10 @@ mod recent;
 mod recovery;
 mod reference_font;
 mod rename_code;
+mod replace_drawing;
 mod replace_part;
 mod result_notice;
+mod same_look;
 mod sample_strings;
 mod scale_upm;
 mod selection_describe;
@@ -303,6 +306,7 @@ mod detect;
 mod display_aids;
 mod display_strings;
 mod drag_aids;
+mod drawn_shape;
 pub mod encodings;
 pub mod every_master;
 mod export_check;
@@ -322,6 +326,8 @@ mod hint_view;
 mod kerning_audit;
 pub mod layer_display;
 pub(crate) mod macro_chosen;
+pub mod make_component;
+mod make_shape;
 pub mod math_base;
 pub mod measurements;
 pub(crate) mod metrics_files;
@@ -798,6 +804,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     detect::specs,
     shape_places::specs,
     add_shape::specs,
+    make_shape::specs,
     expressions::specs,
     construction::specs,
     related::specs,
