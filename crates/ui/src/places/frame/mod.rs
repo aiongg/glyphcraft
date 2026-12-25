@@ -417,7 +417,7 @@ impl Places {
             return Err(format!("the row has {count} weights"));
         }
         self.settle(app);
-        self.with(app, second, |_, cx| cx.hold_weight(weight));
+        self.with(app, second, |_, cx| cx.choose_weight(weight));
         Ok(())
     }
 

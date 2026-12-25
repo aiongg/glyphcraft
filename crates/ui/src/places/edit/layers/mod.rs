@@ -40,7 +40,7 @@ use serde_json::{Value, json};
 pub(crate) use self::act::{menu_picked, menu_rows};
 pub use self::behind::{Thing, paint};
 pub use self::peek::{Peek, differs_from_saved};
-pub use self::special::TAG;
+pub use self::special::{TAG, place_shown, show_own};
 use self::tree::Key;
 use super::color::Colors;
 use super::{Canvas, again};

@@ -569,8 +569,7 @@ fn a_small_letter_is_selected_and_not_drawn_until_a_drawing_tool_comes_near() {
 fn a_small_letter_opens_with_a_double_click_and_with_a_part_chosen_in_a_panel() {
     let twice = |t: &mut TestApp| {
         let on = on_screen(t, 250.0, 250.0);
-        click(t, on);
-        click(t, on);
+        t.ok("ui.click", json!({"x": on.x, "y": on.y, "count": 2}));
     };
     let picked = |t: &mut TestApp| press(t, "Path 1");
     let ways: [(&str, &dyn Fn(&mut TestApp)); 2] = [("a double click", &twice), ("a row of Layers", &picked)];
@@ -1452,6 +1451,58 @@ fn a_weight_between_two_drawings_shows_and_offers_a_drawing() {
         }
         assert!(draws_between(&t), "{tool}: the new drawing is the one on the canvas");
     }
+}
+
+/// While a drawing between two weights is on the canvas, the label and the strip tell its place. A weight one chooses then, on
+/// the strip or by its key, shows its own drawing, also the weight that is held already.
+#[test]
+fn a_drawing_between_two_weights_says_so_and_a_chosen_weight_shows_its_own() {
+    let mut t = edit_of(with_text("n", 400.0));
+    let middle = on_screen(&t, 250.0, 250.0);
+    let own = |t: &mut TestApp, way: &str| {
+        assert!(!draws_between(t), "{way}");
+        assert!(!shows(t, "layer at 500"), "{way}");
+    };
+    for way in ["strip", "key", "from between"] {
+        go(&mut t, json!({"place": "edit", "weight": 1}));
+        t.frames(6);
+        click(&mut t, middle);
+        press(&mut t, "Draw Medium here");
+        t.frames(8);
+        assert!(draws_between(&t) && shows(&mut t, "layer at 500"), "{way}");
+        let weight = t.app.places.as_ref().unwrap().first.focus.weight;
+        let (name, nth) = if weight == 0 { ("Regular", "1") } else { ("Bold", "2") };
+        match way {
+            "key" => chord(&mut t, nth),
+            "strip" => stop(&mut t, name),
+            _ => {
+                stop(&mut t, "Medium");
+                assert!(draws_between(&t), "the drawing of the place that is chosen stays");
+                go(&mut t, json!({"place": "edit", "weight": 1}));
+                t.frames(4);
+                stop(&mut t, name);
+            }
+        }
+        t.frames(6);
+        own(&mut t, way);
+        assert_eq!(t.app.places.as_ref().unwrap().first.focus.weight, weight, "{way}");
+    }
+}
+
+/// Whether something in the window has `words` in its value: a field says them.
+fn shows(t: &mut TestApp, words: &str) -> bool {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    all["elements"].as_array().unwrap().iter().any(|e| e["value"].as_str().is_some_and(|value| value.contains(words)))
+}
+
+/// Presses the weight `name` on the strip, the lowest thing of that name.
+fn stop(t: &mut TestApp, name: &str) {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let named = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == name);
+    let low = |e: &&Value| e["rect"][1].as_f64().unwrap_or_default();
+    let id = named.max_by(|a, b| low(a).total_cmp(&low(b))).unwrap_or_else(|| panic!("no `{name}`"))["id"].clone();
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(4);
 }
 
 /// Whether today's canvas shows a drawing between two weights.
