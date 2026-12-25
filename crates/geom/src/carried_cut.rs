@@ -4,6 +4,8 @@
 //! here. A level or upright one stays so: all its places get one coordinate, as near as it can be to those parameters. A
 //! short side counts more than a long one, since a unit is a larger share of it.
 
+use std::collections::BTreeMap;
+
 use kurbo::Point;
 use kurbo::common::solve_quadratic;
 
@@ -134,10 +136,16 @@ fn axis(line: (Point, Point), places: &[CutPlace], step: f64) -> Option<CutAxis>
 pub fn carry_cut(line: (Point, Point), places: &[CutPlace], grid: f64) -> Result<Vec<f64>, CutAxis> {
     let step = if grid.is_finite() && grid > FINE { grid } else { FINE };
     let as_here = || places.iter().map(|place| if let CutPlace::Inside { t, .. } = place { *t } else { 0.0 }).collect();
-    // A line drawn along a side that is level itself, a little off it, is no level cut of that side.
-    let crosses =
-        |axis: CutAxis| places.iter().all(|place| if let CutPlace::Inside { here, .. } = place { !arms(here, axis).is_empty() } else { true });
-    let Some(axis) = axis(line, places, step).filter(|axis| places.len() > 1 && crosses(*axis)) else { return Ok(as_here()) };
+    // A line drawn along a side that is level itself, a little off it, is no level cut of that side, which keeps its share.
+    let crosses = |place: &CutPlace, axis: CutAxis| if let CutPlace::Inside { here, .. } = place { !arms(here, axis).is_empty() } else { true };
+    let several = |axis: CutAxis| places.iter().filter(|place| crosses(place, axis)).take(2).count() > 1;
+    let Some(axis) = axis(line, places, step).filter(|axis| several(*axis)) else { return Ok(as_here()) };
+    let mut on_piece: BTreeMap<(usize, usize, usize), usize> = BTreeMap::new();
+    for place in places {
+        if let CutPlace::Inside { on, .. } = place {
+            *on_piece.entry(*on).or_default() += 1;
+        }
+    }
 
     // The coordinate the points both drawings have give, the room the sides leave, and the mean of the places on them.
     let mut fixed: Option<f64> = None;
@@ -146,6 +154,7 @@ pub fn carry_cut(line: (Point, Point), places: &[CutPlace], grid: f64) -> Result
     let mut found: Vec<Option<Arm>> = Vec::with_capacity(places.len());
     for place in places {
         match place {
+            _ if !crosses(place, axis) => found.push(None),
             CutPlace::Fixed(_, there) => {
                 let at = axis.of(*there);
                 if !at.is_finite() || fixed.is_some_and(|other| (other / step).round() != (at / step).round()) {
@@ -155,7 +164,7 @@ pub fn carry_cut(line: (Point, Point), places: &[CutPlace], grid: f64) -> Result
                 found.push(None);
             }
             CutPlace::Inside { on, here, there, t } => {
-                let several = places.iter().filter(|other| matches!(other, CutPlace::Inside { on: o, .. } if o == on)).count() > 1;
+                let several = on_piece.get(on).is_some_and(|count| *count > 1);
                 let arm = matching(here, there, *t, several, axis).ok_or(axis)?;
                 let (least, most) = (arm.at.0.min(arm.at.1), arm.at.0.max(arm.at.1));
                 let weight = (most - least).powi(-2);
@@ -180,8 +189,12 @@ pub fn carry_cut(line: (Point, Point), places: &[CutPlace], grid: f64) -> Result
     let mut out = Vec::with_capacity(places.len());
     let mut sides: Vec<((usize, usize, usize), f64, f64)> = Vec::new();
     for (place, arm) in places.iter().zip(found) {
-        let (CutPlace::Inside { on, there, t, .. }, Some(arm)) = (place, arm) else {
+        let CutPlace::Inside { on, there, t, .. } = place else {
             out.push(0.0);
+            continue;
+        };
+        let Some(arm) = arm else {
+            out.push(*t);
             continue;
         };
         let (mut a, mut b) = arm.t;
@@ -286,6 +299,12 @@ mod tests {
         let top = side(2, ((0.0, 200.0), (100.0, 200.0)), ((0.0, 260.0), (180.0, 260.0)), 0.5);
         let places = [top, stem((150.0, 330.0))[1]];
         assert_eq!(carry_cut((Point::new(-50.0, 200.3), Point::new(300.0, 199.8)), &places, 1.0), Ok(vec![0.5, 0.4]));
+        // The other sides are cut level all the same.
+        let [left, right] = stem((150.0, 330.0));
+        let places = [top, left, right];
+        let ts = carry_cut((Point::new(-50.0, 200.3), Point::new(300.0, 199.8)), &places, 1.0).unwrap();
+        assert_eq!(ts[0], 0.5);
+        assert!((point(&left, ts[1]).y - point(&right, ts[2]).y).abs() < 1e-6, "{ts:?}");
     }
 
     /// Three places on one curve that rises, falls and rises. In the other drawing it falls later and by 5 units only, so that all

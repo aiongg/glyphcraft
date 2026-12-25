@@ -666,7 +666,7 @@ fn about(o: Point, lin: Affine) -> Affine {
 
 /// `m`, a map about `o`, moved by half a step where it is a quarter turn that puts the nodes of the grid halfway between two
 /// steps, as one about the center of a box 101 wide and 300 high does. Rounded one by one, nodes on either side of an axis would
-/// move apart. The way it moves depends on which coordinate of `o` is the half one, so that the next turn moves it back.
+/// move apart. The way it moves depends on which coordinate of `o` is the half one, so that the next turn about the center of the box moves it back.
 fn quarter_on_grid(o: Point, m: Affine, step: f64) -> Affine {
     const NEAR: f64 = 1e-6;
     let [a, b, c, d, e, f] = m.as_coeffs();
@@ -1068,6 +1068,7 @@ fn run_jobs(
             if image.is_some() && !t.has_lists() { Ok(Selection::default()) } else { movable(t, r.parts, r.master) }
         };
         let mut maps = Vec::with_capacity(jobs.len());
+        let several_glyphs = jobs.windows(2).any(|pair| matches!(pair, [a, b] if a.glyph != b.glyph));
         // Jobs come glyph by glyph: the script is looked up once per glyph.
         let mut glyph_origin: Option<(&str, Origin)> = None;
         for (at, t) in jobs.iter().enumerate() {
@@ -1086,8 +1087,14 @@ fn run_jobs(
             let bounds = if matches!(origin, Origin::Box(_)) { union(selection_box(font, r.master, r.parts, &sel), image) } else { None };
             let o = origin_point(origin, bounds, font, r.master, r.layer.width);
             let m = Affine::translate(shift) * about(o, lin);
-            let nodes = !sel.points.is_empty() || sel.shapes.iter().any(|i| r.parts.path(*i).is_some());
-            maps.push((o, if nodes { quarter_on_grid(o, m, step) } else { m }));
+            // Components keep fractions, so those alone turn about the exact point. With several glyphs the maps are all on the
+            // grid, or a component would take up the difference between its own and that of its base.
+            let rounded = several_glyphs
+                || !sel.points.is_empty()
+                || sel.shapes.iter().any(|i| r.parts.path(*i).is_some())
+                || !sel.anchors.is_empty()
+                || !along(r.parts, &sel).is_empty();
+            maps.push((o, if rounded { quarter_on_grid(o, m, step) } else { m }));
         }
         let bases = BaseMaps::of(font, jobs, &maps)?;
         let (mut inexact, mut freed) = (Vec::new(), Vec::new());
