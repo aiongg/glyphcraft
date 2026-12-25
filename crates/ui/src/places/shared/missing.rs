@@ -41,6 +41,8 @@ const PICKS: [&str; 3] = [glyphcraft_tools::hoi::ID, "thickness", "measurement"]
 /// What keeps the masters from matching, in the order in which it is said.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
+    /// A smart part has no drawings for its properties in a master.
+    Smart,
     Empty,
     /// Paths here, components there.
     Kinds,
@@ -62,6 +64,7 @@ impl Kind {
     /// The kind the engine calls `name`; `None` for anchors, which keep no weight from being calculated.
     fn of(name: &str) -> Option<Kind> {
         Some(match name {
+            "smart" => Kind::Smart,
             "empty" => Kind::Empty,
             "kinds" => Kind::Kinds,
             "components" => Kind::Components,
@@ -124,7 +127,7 @@ impl Cause {
         match self.kind {
             Kind::Kinds | Kind::Paths | Kind::Other => true,
             Kind::Components => self.lacks.is_none() && self.extra.is_none(),
-            Kind::Empty | Kind::Order | Kind::Nodes | Kind::Line | Kind::Curve | Kind::Types | Kind::Direction | Kind::Start => false,
+            Kind::Smart | Kind::Empty | Kind::Order | Kind::Nodes | Kind::Line | Kind::Curve | Kind::Types | Kind::Direction | Kind::Start => false,
         }
     }
 }
@@ -295,7 +298,9 @@ impl Watch {
         }
         let styles = names(font, &missing);
         // Without an empty master the others blend.
-        let between = styles.is_empty() && !(has_styles(font) && cause.as_ref().is_some_and(|cause| cause.kind == Kind::Empty));
+        // Nor is anything said of the weights between where a part cannot be drawn: the list of styles doesn't know parts.
+        let silent = cause.as_ref().is_some_and(|cause| cause.kind == Kind::Smart || (cause.kind == Kind::Empty && has_styles(font)));
+        let between = styles.is_empty() && !silent;
         Some(Told {
             glyph: held.name.as_str().into(),
             about: about.name.as_str().into(),
@@ -347,7 +352,15 @@ impl Watch {
         }
         let causes = causes(glyph, cx);
         let told = causes.iter().find(|told| stops(told) && kind_of(told).is_some())?;
-        self.told_of(glyph, told, cx)
+        let mut cause = self.told_of(glyph, told, cx)?;
+        if cause.kind == Kind::Smart {
+            // One sentence names every master in which the part lacks them.
+            let same = causes.iter().filter(|other| kind_of(other) == Some(Kind::Smart) && other.get("name") == told.get("name"));
+            let layers =
+                same.filter_map(|other| other.get("layer").and_then(Value::as_str)).filter_map(|id| glyph.layers.iter().find(|l| l.id == id));
+            cause.title = layers.map(|layer| layer_title(font, layer)).collect::<Vec<_>>().join(", ");
+        }
+        Some(cause)
     }
 
     /// One of the engine's causes, with the master to name.
@@ -392,7 +405,12 @@ pub fn cause_of(doc: &Doc, glyph: &Glyph, told: &Value, changed: impl FnOnce(&La
     let begin = told.get(if turned { "beginAgainst" } else { "begin" }).and_then(Value::as_u64).and_then(|node| usize::try_from(node).ok());
     let made = components(named).next().is_some() && !named.shapes.iter().any(|shape| matches!(shape, Shape::Path(_)));
     let mut parts: Vec<Part> = Vec::new();
-    for name in components(if made { named } else { other }) {
+    // For a smart part it is the one the engine names.
+    let lacking_poles = (kind == Kind::Smart).then(|| told.get("name").and_then(Value::as_str)).flatten();
+    if let Some(name) = lacking_poles {
+        parts.push(Part::of(doc, name));
+    }
+    for name in components(if made { named } else { other }).filter(|_| kind != Kind::Smart) {
         if !parts.iter().any(|part| part.name == name) {
             parts.push(Part::of(doc, name));
         }

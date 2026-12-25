@@ -3065,7 +3065,34 @@ fn a_group_member_takes_the_place_of_the_held_letter() {
     let mut s = font();
     s.execute("kerning.setLeftGroup", &json!({"glyphs": ["n", "h"], "group": "n"})).unwrap();
     let mut t = opened(noted(s, "no", 200.0), json!({"place": "edit", "glyph": "n", "fit": false}));
-    press(&mut t, "h");
-    t.frames(4);
+    press_in_properties(&mut t, "h");
     assert_eq!((written(&t), held(&t)), (vec!["ho".to_string()], "h".to_string()));
+}
+
+/// Joining forms are typed as their letter, so one form cannot stand for another in the text: pressed in Properties it
+/// is opened itself.
+#[test]
+fn another_form_of_the_held_letter_is_opened() {
+    let mut s = font();
+    for name in ["beh-ar", "beh-ar.init", "beh-ar.medi"] {
+        s.execute("glyph.newGlyph", &json!({"name": name})).unwrap();
+    }
+    s.execute("kerning.setLeftGroup", &json!({"glyphs": ["beh-ar.init", "beh-ar.medi"], "group": "beh"})).unwrap();
+    let mut t = opened(s, json!({"place": "edit", "glyph": "beh-ar.init", "fit": false}));
+    press_in_properties(&mut t, "beh-ar.medi");
+    assert_eq!(held(&t), "beh-ar.medi");
+}
+
+/// Presses `name` in Properties, which begins right of 1,100 points in a window of 1,440: the panel Glyphs has a letter
+/// of the same name.
+fn press_in_properties(t: &mut TestApp, name: &str) {
+    t.frames.screen(vec2(1440.0, 900.0));
+    t.frames(6);
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let here = |e: &&serde_json::Value| e["label"] == name && e["rect"][0].as_f64().unwrap() > 1100.0;
+    let id =
+        all["elements"].as_array().unwrap().iter().find(here).map(|e| e["id"].clone()).unwrap_or_else(|| panic!("no `{name}` in Properties: {all}"));
+    crate::places::testing::reveal(t, &id);
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(4);
 }

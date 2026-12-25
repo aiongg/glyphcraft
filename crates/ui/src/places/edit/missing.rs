@@ -60,6 +60,7 @@ craft::ui::words! {
         unmatched: "glyphcraftMissing.unmatched" = "Masters don’t match";
         /// One style, and why: the cause goes on in the sentence.
         style: template "glyphcraftMissing.style" = "{style} is unavailable: {cause}";
+        smart: template "glyphcraftMissing.smart" = "{part} has no drawings for its properties in {master}";
         empty: template "glyphcraftMissing.empty" = "Nothing is drawn in {master} yet";
         drawn_rest: template "glyphcraftMissing.drawnRest" = "{master} is one drawing, the other masters are built from {parts}";
         drawn_one: template "glyphcraftMissing.drawnOne" = "{master} is one drawing, {other} is built from {parts}";
@@ -209,7 +210,8 @@ impl MissingWords {
             [a, b, c] => self.parts_three.fill(&[("a", a.as_str()), ("b", b.as_str()), ("c", c.as_str())]),
             all => all.first().cloned().unwrap_or_default(),
         };
-        let part = cause.lacks.as_ref().or(cause.extra.as_ref()).map(|part| part.begin(names, &called(0, part))).unwrap_or_default();
+        let smart = cause.parts.first().filter(|_| cause.kind == Kind::Smart);
+        let part = cause.lacks.as_ref().or(cause.extra.as_ref()).or(smart).map(|part| part.begin(names, &called(0, part))).unwrap_or_default();
         let with = [
             ("master", cause.title.as_str()),
             ("other", cause.other.as_str()),
@@ -222,6 +224,7 @@ impl MissingWords {
         let (rest, either) = (cause.against == Against::Rest, cause.against == Against::Either);
         let counted = |words: &Count| WordTemplate::new(words.text(cause.count, &n)).fill(&with);
         let words = match cause.kind {
+            Kind::Smart => &self.smart,
             Kind::Empty => &self.empty,
             Kind::Kinds => match (cause.made, rest) {
                 (true, true) => &self.made_rest,
@@ -279,7 +282,7 @@ impl MissingWords {
             Kind::Types => self.fix_types.as_str().to_string(),
             Kind::Direction => self.fix_way.as_str().to_string(),
             Kind::Start => self.fix_start.as_str().to_string(),
-            Kind::Paths | Kind::Nodes | Kind::Curve | Kind::Other => return None,
+            Kind::Smart | Kind::Paths | Kind::Nodes | Kind::Curve | Kind::Other => return None,
         })
     }
 }

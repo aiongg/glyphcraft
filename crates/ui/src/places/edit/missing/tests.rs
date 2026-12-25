@@ -269,3 +269,45 @@ fn a_fault_in_a_part_names_the_part() {
     press(&mut t, "Fix Order in o");
     assert!(!says(&mut t, "is unavailable"));
 }
+
+/// A smart part without drawings for its properties in Bold: the row names the part and the master, and says nothing of
+/// weights between.
+#[test]
+fn a_part_without_drawings_for_its_properties_is_named_with_the_masters() {
+    let mut t = window();
+    t.app
+        .session
+        .edit("a smart part", |font| {
+            let ids: Vec<String> = font.masters.iter().map(|master| master.id.clone()).collect();
+            let corner = |x: f64, y: f64| Node::new(x, y, NodeKind::Line);
+            let drawing = |id: &str| {
+                let mut layer = glyphcraft_model::Layer::new(id.to_string(), 600.0);
+                layer.shapes = vec![Shape::Path(Path::new(true, vec![corner(0.0, 0.0), corner(100.0, 0.0), corner(50.0, 90.0)]))];
+                layer
+            };
+            let mut bar = Glyph::new("_part.bar");
+            bar.layers = ids.iter().map(|id| drawing(id)).collect();
+            // Only the first master has a second drawing, for the other end of the property.
+            let mut narrow = drawing(&ids[0]);
+            narrow.id = "narrow".into();
+            narrow.info.attrs.smart_poles = vec![glyphcraft_engine::model::SmartPole { property: "Width".into(), top: false }];
+            bar.layers.push(narrow);
+            bar.info.parts = vec![glyphcraft_engine::model::PartProperty {
+                name: "Width".into(),
+                bottom_value: 0.0,
+                top_value: 100.0,
+                bottom_name: None,
+                top_name: None,
+                extra: Default::default(),
+            }];
+            font.glyphs.push(bar);
+            for layer in &mut font.glyph_mut("o")?.layers {
+                layer.shapes = vec![Shape::Component(glyphcraft_model::Component::new("_part.bar", 0.0, 0.0))];
+            }
+            Ok(())
+        })
+        .unwrap();
+    t.frames(6);
+    assert!(says(&mut t, "_part.bar has no drawings for its properties in Bold"));
+    assert!(!says(&mut t, "Weights between can’t be calculated"));
+}

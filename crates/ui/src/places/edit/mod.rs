@@ -801,7 +801,7 @@ impl Canvas {
         self.wait_no_more();
         let doc = Rc::clone(&cx.view.doc);
         let typed = kern::reading::typed_as(&doc, name);
-        let stands = self.held().is_some_and(|(_, letter)| &*letter.name == shown && *letter.name != *typed);
+        let stands = self.held().is_some_and(|(_, letter)| &*letter.name == shown && kern::reading::typed_as(&doc, &letter.name) != typed);
         match self.held_spot().filter(|_| stands).and_then(|spot| self.put(spot, &typed, cx)) {
             Some(spot) => self.hold(spot, cx),
             None => self.open_letter(name, cx),
