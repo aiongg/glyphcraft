@@ -695,8 +695,8 @@ pub struct Master {
     pub name: SmolStr,
     pub location: Vec<DesignCoord>,                // parallel to Font::axes; DesignCoord allows (x, y)
     pub metric_values: Vec<MetricValue>,           // {pos, over}; in a file parallel to MetricDefs::metrics, in memory by the id of the metric
-    pub stem_values: Vec<f64>,
-    pub number_values: Vec<f64>,
+    pub stem_values: Vec<f64>,                     // likewise, by the id of the stem
+    pub number_values: Vec<f64>,                   // likewise, by the id of the number
     pub guides: Vec<Guide>,                        // global guides
     pub properties: Vec<Property>,
     pub params: Params,                            // per-master overrides, incl. differing UFO font info
