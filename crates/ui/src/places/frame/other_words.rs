@@ -248,6 +248,7 @@ const SETTINGS: &[(&str, &str)] = &[
     ("settings.shortcuts", "keyboard shortcuts, hotkeys, key bindings, keys"),
     ("settings.addons", "plugins, extension index"),
     ("settings.sharing", "phone preview, external preview, web preview, tablet"),
+    ("settings.agents", "assistant, mcp, automation, remote control"),
     ("settings.wordLists", "dictionary, test words"),
     ("settings.languages", "alphabet, language support"),
 ];

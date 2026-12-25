@@ -39,7 +39,7 @@ mod window_input;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing)]
-mod agents_tests;
+pub(crate) mod agents_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod audit_tests;

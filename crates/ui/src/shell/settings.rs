@@ -26,7 +26,7 @@ pub const COMMANDS: &[UiCommand] = &[
         label: "Settings…",
         menu: &["Edit"],
         shortcut: Some("Cmd+Comma"),
-        params: "{section?: \"userSettings\" | \"theme\" | \"appearance\" | \"canvas\" | \"editing\" | \"export\" | \"sampleStrings\" | \"languages\" | \"wordLists\" | \"sharing\" | \"addons\" | \"shortcuts\", open?: bool, cancel?: bool, group?: number, list?: id, language?: id, newWindow?: bool} open the Settings window (open: false closes it and keeps the changes; cancel: true closes it and puts the settings back as they were when it opened), on a section or else on the section last shown; a section that is not available is refused, and theme and canvas exist only in the window with places. group marks a group of the Sample Strings section, list a list of the Word Lists section, language a language of the Languages section. newWindow chooses the window with places (true) or the one with panels (false) while the window is open: closing it with its changes stores the choice and changes the window. ui.inspect reports the window as settings: {open, section, sections: [{id, label, available, reason?}], group, list, language, shortcutsOpen}",
+        params: "{section?: \"userSettings\" | \"theme\" | \"appearance\" | \"canvas\" | \"editing\" | \"export\" | \"sampleStrings\" | \"languages\" | \"wordLists\" | \"sharing\" | \"agents\" | \"addons\" | \"shortcuts\", open?: bool, cancel?: bool, group?: number, list?: id, language?: id, newWindow?: bool} open the Settings window (open: false closes it and keeps the changes; cancel: true closes it and puts the settings back as they were when it opened), on a section or else on the section last shown; a section that is not available is refused, and theme, canvas and agents exist only in the window with places, agents not on the web. group marks a group of the Sample Strings section, list a list of the Word Lists section, language a language of the Languages section. newWindow chooses the window with places (true) or the one with panels (false) while the window is open: closing it with its changes stores the choice and changes the window. ui.inspect reports the window as settings: {open, section, sections: [{id, label, available, reason?}], group, list, language, shortcutsOpen}",
     },
     UiCommand {
         id: "app.appearance",
@@ -94,12 +94,17 @@ pub struct SettingsState {
 }
 
 /// The sections only the window with places has; its other sections are those of [`SECTIONS`].
-const OWN_SECTIONS: [&str; 2] = ["theme", "canvas"];
+#[cfg(not(target_arch = "wasm32"))]
+const OWN_SECTIONS: &[&str] = &["theme", "canvas", AGENTS];
+#[cfg(target_arch = "wasm32")]
+const OWN_SECTIONS: &[&str] = &["theme", "canvas"];
+/// What agents may do.
+const AGENTS: &str = "agents";
 
 /// The section the window shows: the one last chosen while it is listed, else General. Theme and Canvas are parts of
-/// Appearance to the window without places.
+/// Appearance to the window without places, and it has no AI Agents.
 pub fn current(st: &SettingsState) -> &'static str {
-    if OWN_SECTIONS.contains(&st.section.as_str()) {
+    if st.section != AGENTS && OWN_SECTIONS.contains(&st.section.as_str()) {
         return "appearance";
     }
     listed().find(|s| s.id == st.section).map_or(USER_SETTINGS, |s| s.id)

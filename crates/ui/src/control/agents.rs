@@ -38,8 +38,8 @@ fn folders(app: &mut GlyphCraftApp, _: &Value) -> Result<Value, String> {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Change {
     Allow(bool),
-    /// 0 is any free port.
-    Port(u16),
+    /// 0 is any free port. One that is none is kept too: the status says that agents can't connect on it.
+    Port(u32),
     /// The folder agents open from; empty is the default one.
     Read(String),
     /// The folder agents save to; empty is the default one.
@@ -106,8 +106,15 @@ mod link {
     use super::super::{By, Control, Input};
     use super::Change;
 
+    const WHOLE_PATH: &str = "type the whole path of the folder";
     /// What a request gets that would change what agents may do.
     const PERSON_ONLY: &str = "only the person at the computer changes what agents may do, in Settings › AI Agents";
+
+    /// `folder` as it is saved. A part of a path would mean another folder with each start of the app.
+    fn whole(folder: String) -> Result<String, String> {
+        let folder = folder.trim();
+        if folder.is_empty() || Path::new(folder).is_absolute() { Ok(folder.to_string()) } else { Err(WHOLE_PATH.into()) }
+    }
 
     pub struct Agents {
         /// `None` while `--control` runs the control channel.
@@ -182,9 +189,9 @@ mod link {
             let mut next = self.saved.clone();
             match change {
                 Change::Allow(on) => next.consent = on,
-                Change::Port(port) => next.settings.control_port = u32::from(port),
-                Change::Read(folder) => next.settings.read_root = folder,
-                Change::Write(folder) => next.settings.write_root = folder,
+                Change::Port(port) => next.settings.control_port = port,
+                Change::Read(folder) => next.settings.read_root = whole(folder)?,
+                Change::Write(folder) => next.settings.write_root = whole(folder)?,
                 Change::Closed(choice) => next.settings.when_app_closed = choice,
             }
             self.put(next)

@@ -14,10 +14,10 @@ use super::agents::{Agents, Change, change};
 use crate::app::Msg;
 use crate::testing::TestApp;
 
-struct Folder(PathBuf);
+pub(crate) struct Folder(PathBuf);
 
 impl Folder {
-    fn new(name: &str) -> Folder {
+    pub(crate) fn new(name: &str) -> Folder {
         let base = std::env::temp_dir().join(format!("glyphcraft-ui-agents-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         for folder in ["settings", "outside"] {
@@ -26,7 +26,7 @@ impl Folder {
         Folder(base)
     }
 
-    fn at(&self, name: &str) -> PathBuf {
+    pub(crate) fn at(&self, name: &str) -> PathBuf {
         self.0.join(name)
     }
 }
@@ -38,14 +38,14 @@ impl Drop for Folder {
 }
 
 /// A window whose settings folder and default agent folder lie in `folder`.
-fn window(folder: &Folder, control_port: Option<u16>) -> TestApp {
+pub(crate) fn window(folder: &Folder, control_port: Option<u16>) -> TestApp {
     let mut t = TestApp::window(crate::Options { new_window: true, ..crate::Options::default() });
     let agents = Agents::new(Some(folder.at("settings")), control_port, &t.frames.ctx).with_default_folder(folder.at("agents"));
     t.app.control.agents = Some(agents);
     t
 }
 
-fn until(t: &mut TestApp, what: &str, done: impl Fn(&mut TestApp) -> bool) {
+pub(crate) fn until(t: &mut TestApp, what: &str, done: impl Fn(&mut TestApp) -> bool) {
     let end = Instant::now() + Duration::from_secs(20);
     while !done(t) {
         assert!(Instant::now() < end, "{what}");
@@ -54,7 +54,7 @@ fn until(t: &mut TestApp, what: &str, done: impl Fn(&mut TestApp) -> bool) {
     }
 }
 
-fn port(t: &TestApp) -> Option<u16> {
+pub(crate) fn port(t: &TestApp) -> Option<u16> {
     t.app.control.agents.as_ref().and_then(|agents| agents.status().port)
 }
 
