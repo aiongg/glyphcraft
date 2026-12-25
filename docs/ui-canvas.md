@@ -236,17 +236,26 @@ says how each goes to the other masters.
 - With several glyphs the message counts those that changed in every master: "Extremes added in 10 of 12 glyphs, 3 masters. Bold
   doesn’t match: a, b.", or "Not possible in Bold: a, b." It names three at most, then "and 14 more". Its button, "Show 2 Glyphs",
   opens Glyphs at that master with those glyphs selected. A message with a button stays 10 seconds, and as long as the pointer is
-  over it. A command that changed nothing says nothing of the masters.
-- A path or a component that is locked in the master in use is left alone in the other masters too, unless they have locks of their
-  own. One that is locked in another master only stays as it is there, and the message says which styles become unavailable.
-- Repeat Last Filter goes to all masters, but after a Batch Edit of one chosen master to one.
+  over it.
+- The other masters get only what the command did to the one in use. When it finds nothing to do there, nothing changes in any of
+  them, also where another master has something: Add Extremes at Regular adds none to Bold alone.
+- A path or a component that is locked in one of the masters that match counts as locked in all of them, for the commands that leave
+  locked parts alone (`respects` in `cmd/every_master.rs`). What is free changes in every master, and the locks stay where they
+  are. In a master that doesn't match a lock counts only there.
+- The message says so: "Glyph decomposed in 3 masters. The accent ´ (acutecomb) is locked in Bold and stays as it is.", with "Show
+  Bold", which shows Layers at that master with the rows of the locked parts lit (`rows` of `places.go`; the canvas selects
+  nothing that is locked). When nothing changed because of a lock: "Nothing changed. All components are locked.", with "Show in
+  Layers", or "… is locked in Bold." With several glyphs: "Locked in Bold: a, b.", and "Locked: a." for glyphs that are locked
+  as a whole (`shell/every_master/locked.rs`).
+- Repeat Last Filter goes to all masters, but after a Batch Edit of some chosen masters only to the one in use.
 - Backspace while a path is being drawn takes back its last node where it is drawn, and nothing is said of the masters.
 - The Knife with Edit All Masters cuts the same segments at the same share of their length, not along the same line.
 - "In Regular Only", with the name of the master in use, is the second way: a submenu at the end of Glyph, Path and the
   context menu, and Alt or a right click on a button. Its parameter is `matchLayers: false`, which a panel that repairs one
   master sends as well. The message then has the way back to all: "Decompose Glyph in All Masters".
 - A panel in which one chooses the masters (Batch Edit, the size of a corner) sends its batch with `everyMaster: false`: the steps
-  go to the layers they name and to no other, also when that is a single one.
+  go to the layers they name and to no other, also when that is a single one. Batch Edit for all masters sends
+  `everyMaster: "listed"`: the steps stay on the layers they name, and those that match stay alike by the two rules above.
 - Scripts, the CLI, MCP and the control channel are not touched by this: a command there changes the layers it names, unless
   its `command.batch` asks for `everyMaster`.
 
