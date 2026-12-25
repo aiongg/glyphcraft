@@ -394,7 +394,11 @@ fn rules_for_one(
         if !match_now {
             return Err(format!("differs: {at:?} has the same nodes and does not match, and the reply does not say so"));
         }
-        if !paired(now, other, false) {
+        // Of a path that crosses itself the one loop can be the corner in one master and the other in the next. Where a node that
+        // was made stands beside one that was there before, nothing tells that from a corner that only this master needed.
+        let made = |a: &Shape, b: &Shape| names(a).iter().zip(&names(b)).all(|(a, b)| a.is_none() || b.is_none() || a == b);
+        let unsure = id == "path.eraseOpenCorners" && now.shapes.iter().zip(&other.shapes).all(|(a, b)| made(a, b));
+        if !paired(now, other, false) && !unsure {
             return Err(format!("twisted: {at:?} has other nodes at the same places than the layer in hand"));
         }
         let (far, limit) = (distance(now, other, BY_DRAWING.contains(&id)), 2.0 * distance_of(was, other_was, each_way) + 200.0);
