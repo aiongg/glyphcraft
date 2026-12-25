@@ -60,17 +60,17 @@ pub(super) enum Mode {
     Mirror,
 }
 
-/// How far a move goes: by the offset, and with `along_slant` further sideways by what the slant of the master gives for the
-/// way up or down.
+/// How far a move goes: by the offset, and with `rise` further sideways by what the slant of the master gives for a way up of
+/// `rise`. That is the way up of the offset, or for something that follows a move only in part, its part of the other's.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct By {
     pub offset: Vec2,
-    pub along_slant: bool,
+    pub rise: Option<f64>,
 }
 
 impl From<Vec2> for By {
     fn from(offset: Vec2) -> Self {
-        Self { offset, along_slant: false }
+        Self { offset, rise: None }
     }
 }
 
@@ -93,10 +93,11 @@ fn lowest(t: &Targets, points: &BTreeMap<usize, BTreeSet<usize>>, held: &BTreeMa
     nodes.chain(shapes).chain(anchors).chain(guides.map(|g| g.y)).chain(notes).filter(|y| y.is_finite()).reduce(f64::min)
 }
 
-/// The offset of a move by `d` along a slant whose tangent is `slant`, for something that stands at the height `y`.
-fn slanted(d: Vec2, slant: f64, y: f64, step: f64) -> Vec2 {
+/// The offset of a move by `d`, further sideways by a slant whose tangent is `slant` for a way up of `rise`, for something that
+/// stands at the height `y`.
+fn slanted(d: Vec2, rise: f64, slant: f64, y: f64, step: f64) -> Vec2 {
     let sideways = |y: f64| round_to_grid(slant * y, step);
-    Vec2::new(d.x + sideways(round_to_grid(y + d.y, step)) - sideways(y), d.y)
+    Vec2::new(d.x + sideways(round_to_grid(y + rise, step)) - sideways(y), d.y)
 }
 
 /// The tangent of the slant of `glyph` in the master `master`; 0 where that has none.
@@ -115,11 +116,9 @@ fn offset_on(
     step: f64,
 ) -> Result<Vec2> {
     let d = by.offset;
-    if !by.along_slant || slant == 0.0 || d.y == 0.0 {
-        return Ok(d);
-    }
+    let Some(rise) = by.rise.filter(|rise| *rise != 0.0 && slant != 0.0) else { return Ok(d) };
     let Some(y) = lowest(t, points, held, parts, global) else { return Ok(d) };
-    let to = slanted(d, slant, y, step);
+    let to = slanted(d, rise, slant, y, step);
     if !(to.x.is_finite() && to.x.abs() <= 2.0 * MAX_COORDINATE) {
         return Err(t.bad(format!("the slant of the master takes the move more than {} sideways", 2.0 * MAX_COORDINATE)));
     }
@@ -554,7 +553,7 @@ pub(super) fn apply(
         let r = t.resolve(font)?;
         let held = if duplicate { BTreeMap::new() } else { held_components(font, data, t, &r) };
         let points = points_by_shape(t, r.parts);
-        let slant = if by.along_slant { slant_of(font, data, r.glyph, &r.master.id) } else { 0.0 };
+        let slant = if by.rise.is_some() { slant_of(font, data, r.glyph, &r.master.id) } else { 0.0 };
         let d = offset_on(t, &points, &held, (r.parts, &r.master.guides), by, slant, step)?;
         check_guides_fit(t, &r.parts.guides, &r.master.guides, r.layer.width, d, step)?;
         (r.master.id.clone(), r.layer.width, points, held, d)
@@ -632,7 +631,7 @@ pub(super) fn apply_matched(
     outline.guides.clear();
     outline.annotations.clear();
     let mut offsets: BTreeMap<String, Vec2> = BTreeMap::new();
-    if by.along_slant {
+    if by.rise.is_some() {
         let glyph = font.glyph(&t.glyph).ok_or_else(|| p.bad(format!("there is no glyph `{}`", t.glyph)))?;
         for layer in plan.layers(font) {
             let slant = slant_of(font, data, glyph, &layer.master);
@@ -937,6 +936,14 @@ mod tests {
         assert_eq!((corner(&s, &ids[0]), corner(&s, &ids[1])), ((68.0, 100.0), (50.0, 0.0)), "this master alone");
         run(&mut s, "edit.undo", json!({}));
         assert_eq!(corner(&s, &ids[0]), (50.0, 0.0), "one undo step");
+        // What follows sideways alone goes by the way up of what it follows.
+        run(
+            &mut s,
+            "selection.move",
+            json!({"glyph": "n", "layer": ids[0], "shapes": [0], "dx": 0, "dy": 0, "alongSlant": 100, "matchLayers": true}),
+        );
+        assert_eq!((corner(&s, &ids[0]), corner(&s, &ids[1])), ((68.0, 0.0), (86.0, 0.0)));
+        run(&mut s, "edit.undo", json!({}));
         // Without a slant it is a plain move.
         s.edit("upright", |font| {
             font.set_metric_pos(&ids[0], glyphcraft_model::metric::ITALIC_ANGLE, 0.0)?;

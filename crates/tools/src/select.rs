@@ -611,7 +611,7 @@ impl SelectTool {
                         let (by, mode) = drag.last_sent.unwrap_or((By::default(), MoveMode::Normal));
                         let moved = Invocation::new("selection.move", move_params(cx.scene, &drag.selection, by, mode, false));
                         // The points that followed the drag stay where it brought them.
-                        let moved = if mode == MoveMode::Normal { drag.followers.attach(cx.scene, moved, by.dx, by.dy) } else { moved };
+                        let moved = if mode == MoveMode::Normal { drag.followers.attach(cx.scene, moved, by) } else { moved };
                         let mut steps = match moved.params.get("steps").and_then(Value::as_array) {
                             Some(steps) => steps.clone(),
                             None => vec![json!({"command": moved.id, "params": moved.params})],
@@ -770,7 +770,7 @@ impl Drag {
         }
         self.last_sent = Some(sent);
         let inv = Invocation::new("selection.move", move_params(cx.scene, &self.selection, by, mode, self.duplicate));
-        let inv = if mode == MoveMode::Normal { self.followers.attach(cx.scene, inv, dx, dy) } else { inv };
+        let inv = if mode == MoveMode::Normal { self.followers.attach(cx.scene, inv, by) } else { inv };
         if mode == MoveMode::Free && !self.smooth_nodes.is_empty() {
             let steps: Vec<Value> =
                 self.smooth_nodes.iter().map(|&(s, n)| crate::convert::to_corner(cx.scene, s, n)).chain([inv]).map(step).collect();

@@ -123,6 +123,7 @@ fn autotrace(s: &mut Session, value: &Value) -> Result<Value> {
             Err(reason) => skipped.push(json!({"glyph": name, "layer": layer_id, "reason": reason})),
         }
     }
+    crate::work::check()?;
     if done.is_empty() && !super::common::only_locked(&skipped) {
         let listed: Vec<String> = skipped
             .iter()
@@ -190,6 +191,8 @@ fn trace_image(store: &dyn AssetStore, image: &Image, options: &TraceOptions, st
         bitmap = bitmap.cropped(x, y, w, h).map_err(|e| e.to_string())?;
         place *= Affine::translate((f64::from(x), f64::from(y)));
     }
+    // Reading a large picture takes a while, and tracing it a while more.
+    crate::work::check().map_err(|e| e.to_string())?;
     let traced = trace::trace(&bitmap, options).map_err(|e| e.to_string())?;
     // A mirroring transform turns every contour round; turn them back.
     let mirrored = place.determinant() < 0.0;

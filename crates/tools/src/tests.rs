@@ -716,8 +716,9 @@ fn shift_holds_a_drag_to_the_slant_when_that_is_nearest() {
 
     // A lone handle keeps to the axes through its node.
     h.pointer(&mut t, Down, 200.0, 50.0, NONE);
+    let before = h.previews().len();
     h.pointer(&mut t, Drag, 224.0, 97.0, Modifiers::SHIFT);
-    assert!(!along(&h));
+    assert!(h.previews().len() > before && !along(&h));
 }
 
 #[test]
