@@ -390,17 +390,17 @@ fn next_row(ui: &Ui) -> Rect {
 /// What a row of the menu that adds a master or a style stands for.
 fn adds(which: (Which, Sides)) -> &'static str {
     match which {
-        (Which::Heavier, Sides::Give) => "heavier",
-        (Which::Heavier, Sides::Stay) => "heavier.sides",
-        (Which::Lighter, Sides::Give) => "lighter",
-        (Which::Lighter, Sides::Stay) => "lighter.sides",
+        (Which::Heavier, Sides::Stay) => "heavier",
+        (Which::Heavier, Sides::Give) => "heavier.widths",
+        (Which::Lighter, Sides::Stay) => "lighter",
+        (Which::Lighter, Sides::Give) => "lighter.widths",
         (Which::Between, _) => "between",
     }
 }
 
 fn added(id: &str) -> Option<(Which, Sides)> {
     let kinds = [(Which::Heavier, Sides::Give), (Which::Heavier, Sides::Stay), (Which::Lighter, Sides::Give), (Which::Lighter, Sides::Stay)];
-    kinds.into_iter().chain([(Which::Between, Sides::Give)]).find(|which| adds(*which) == id)
+    kinds.into_iter().chain([(Which::Between, Sides::Stay)]).find(|which| adds(*which) == id)
 }
 
 /// The usual axes, by their tags.
@@ -644,7 +644,7 @@ impl Weights {
                     cx.run_then("", master.command, Then::Master(master.step));
                 }
             }
-            "between.master" => match add::ready(&cx.view, (Which::Between, Sides::Give), cx.view.weight, &self.stems, &cx.app.tongue) {
+            "between.master" => match add::ready(&cx.view, (Which::Between, Sides::Stay), cx.view.weight, &self.stems, &cx.app.tongue) {
                 Some(Ok((plan, style))) => {
                     let master = add::drawn(&style, &plan.name);
                     cx.run_then("", master.command, Then::Master(master.step));

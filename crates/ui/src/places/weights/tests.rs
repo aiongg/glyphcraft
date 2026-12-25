@@ -1029,17 +1029,97 @@ fn one_drawing() -> TestApp {
 }
 
 #[test]
-fn a_second_weight_keeps_the_side_spaces_where_one_asks_for_it() {
+fn a_second_weight_keeps_the_side_spaces() {
+    for (row, wider) in [("Heavier: Bold", true), ("Lighter: Light", false)] {
+        let mut t = one_drawing();
+        pick(&mut t, "Add Master", row);
+        let [old, new] = boxes(&t, "n")[..] else { panic!("two drawings") };
+        assert!((new.0 > old.0) == wider && new.0 != old.0, "{row}: {old:?} {new:?}");
+        assert_eq!((new.1, new.2), (old.1, old.2), "{row}");
+    }
+}
+
+/// Figures of one width stay so, a mark and a space keep their width, what is built of a letter follows it, and a letter that is
+/// narrower than the change keeps its width.
+#[test]
+fn every_letter_gets_as_much_wider_as_the_others() {
+    for row in ["Heavier: Bold", "Lighter: Light"] {
+        let mut t = one_drawing();
+        let s = &mut t.app.session;
+        for (name, x, width, advance) in [("one", 200, 60, 500), ("eight", 40, 420, 500), ("mark", -30, 60, 0), ("hair", 0, 4, 4)] {
+            s.execute("glyph.newGlyph", &json!({"name": name})).unwrap();
+            s.execute("path.addRectangle", &json!({"glyph": name, "x": x, "y": 0, "width": width, "height": 500})).unwrap();
+            s.execute("spacing.setWidth", &json!({"glyphs": [name], "value": advance})).unwrap();
+        }
+        s.execute("glyph.newGlyph", &json!({"name": "space"})).unwrap();
+        s.execute("spacing.setWidth", &json!({"glyphs": ["space"], "value": 250})).unwrap();
+        s.edit("a part", |font| {
+            let width = font.glyph("n")?.layers[0].width;
+            let mut glyph = font.glyph_mut("y")?;
+            glyph.layers[0].shapes.push(Shape::Component(Component::new("n", 0.0, 0.0)));
+            glyph.layers[0].width = width;
+            Ok(())
+        })
+        .unwrap();
+        t.frames(3);
+        pick(&mut t, "Add Master", row);
+        let font = t.app.session.font().unwrap();
+        let more = |name: &str| {
+            let layers = &font.glyph(name).unwrap().layers;
+            layers[1].width - layers[0].width
+        };
+        let by = more("n");
+        assert_eq!(by > 0.0, row.starts_with("Heavier"), "{row}: {by}");
+        assert_eq!([more("one"), more("eight"), more("y")], [by; 3], "{row}");
+        assert_eq!([more("mark"), more("space")], [0.0; 2], "{row}");
+        assert!(font.glyphs.iter().all(|g| g.layers.iter().all(|l| l.width >= 0.0)), "{row}");
+        let reach = |i: usize| craft::behavior::kurbo::Shape::bounding_box(&font.outline_of(font.glyph("y").unwrap(), &font.masters[i].id).unwrap());
+        assert_eq!(reach(0).x0, reach(1).x0, "{row}: what is built of n stands where it stood");
+    }
+}
+
+/// A font with one width for every letter is offered no weight that breaks it.
+#[test]
+fn a_second_weight_of_a_font_with_one_width_keeps_it() {
     let mut t = one_drawing();
-    pick(&mut t, "Add Master", "Heavier: Bold, with the same side spaces");
-    let [light, bold] = boxes(&t, "n")[..] else { panic!("two drawings") };
-    assert!(bold.0 > light.0 && (bold.1, bold.2) == (light.1, light.2), "{light:?} {bold:?}");
+    t.app.session.execute("font.customParameters.set", &json!({"scope": "font", "name": "isFixedPitch", "value": true, "addMissing": true})).unwrap();
+    t.frames(3);
+    click(&mut t, "Add Master");
+    let all = t.ok("ui.elements", json!({"prefix": "Heavier", "limit": 100}));
+    let rows: Vec<&str> = all["elements"].as_array().unwrap().iter().filter_map(|e| e["label"].as_str()).collect();
+    assert_eq!(rows, ["Heavier: Bold, every letter as wide as before"]);
+}
+
+/// The axis says 700 where the font has 710, as in Oswald, and goes on beyond its ends at the same pace.
+#[test]
+fn a_second_weight_stands_at_the_number_one_picked() {
+    for (drawn, row, at, user) in
+        [(400.0, "Heavier: Bold", 710.0, 700.0), (400.0, "Lighter: Light", 275.0, 300.0), (710.0, "Heavier: ExtraBold", 819.0, 800.0)]
+    {
+        let mut t = started();
+        for (command, params) in [
+            ("font.instance.remove", json!({"instances": [0]})),
+            ("font.master.remove", json!({"masters": [1]})),
+            ("font.master.set", json!({"masters": [{"index": 0}], "axes": {"wght": drawn}})),
+        ] {
+            t.app.session.execute(command, &params).unwrap();
+        }
+        let map = json!({"wght": {"300": 275, "400": 400, "700": 710}});
+        let map = json!({"scope": "font", "name": "Axis Mappings", "value": map, "addMissing": true});
+        t.app.session.execute("font.customParameters.set", &map).unwrap();
+        go(&mut t, json!({"place": "weights", "glyph": "n", "view": "masters"}));
+        pick(&mut t, "Add Master", row);
+        let font = t.app.session.font().unwrap();
+        let new = font.masters[1].location[0];
+        assert_eq!((new, glyphcraft_model::axes::mapping(font, 0).to_user(new)), (at, user), "{row}");
+        assert!(glyphcraft_engine::interp::designspace::axis_faults(font).is_empty(), "{row}");
+    }
 }
 
 /// Also a letter with two stems, one that is built of it, and h, whose left side follows n.
 #[test]
-fn a_second_weight_keeps_every_width_unless_told_otherwise() {
-    for (button, thicker) in [("Heavier: ", true), ("Lighter: ", false)] {
+fn a_second_weight_keeps_every_width_where_one_asks_for_it() {
+    for (button, thicker) in [("Heavier: Bold, every letter", true), ("Lighter: Light, every letter", false)] {
         let mut t = one_drawing();
         let s = &mut t.app.session;
         for x in [50, 300] {
@@ -1168,7 +1248,7 @@ fn a_bold_leaves_the_counter_of_a_narrow_letter_open() {
     let mut edges: Vec<f64> = path.nodes.iter().map(|n| n.x).collect();
     edges.sort_by(f64::total_cmp);
     edges.dedup();
-    assert_eq!((edges, layer.width), (vec![30.0, 170.0, 230.0, 370.0], 400.0));
+    assert_eq!((edges, layer.width), (vec![50.0, 190.0, 250.0, 390.0], 440.0));
 }
 
 #[test]

@@ -159,7 +159,7 @@ craft::ui::words! {
         heavier: "glyphcraftWeights.heavier" = "Heavier: {name}";
         lighter: "glyphcraftWeights.lighter" = "Lighter: {name}";
         /// Behind either of them, in a menu.
-        with_sides: "glyphcraftWeights.withSides" = "{weight}, with the same side spaces";
+        with_widths: "glyphcraftWeights.withWidths" = "{weight}, every letter as wide as before";
         in_between: "glyphcraftWeights.inBetween" = "In between: {name}";
         /// The undo step of a weight that is added.
         add_step: "glyphcraftWeights.addStep" = "Add {name}";
