@@ -217,6 +217,13 @@ pub struct Annotation {
     pub extra: Extra,
 }
 
+impl Annotation {
+    /// The box width of a new text note that is given none, in font units: a fifth of the em.
+    pub fn default_text_width(units_per_em: u16) -> f64 {
+        (f64::from(units_per_em) / 5.0).round().max(1.0)
+    }
+}
+
 impl PartialEq for Annotation {
     fn eq(&self, other: &Self) -> bool {
         let Self { id: _, kind, x, y, angle, text, width, extra } = self;

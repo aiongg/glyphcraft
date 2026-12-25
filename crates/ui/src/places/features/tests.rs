@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use crate::app::{Msg, ViewMsg};
 use crate::places::testing::{drag, element, enter, font, go, key, masters, press, rect, started, steps, typed_at_the_start};
-use crate::shell::font_info_tabs::FeatureDraft;
+use crate::shell::font_info_tabs::{EntryKey, EntryKind, FeatureDraft, show_code};
 use crate::testing::TestApp;
 
 /// The field of the line, and those of a rule.
@@ -881,6 +881,78 @@ fn what_is_typed_in_an_entry_goes_to_its_own_document_and_not_to_the_same_entry_
     assert!(codes[0].contains("# typed"), "{codes:?}");
     assert_eq!(codes[1], "sub h by o;");
     assert!(t.app.view.font_info.features.drafts.is_empty());
+}
+
+/// What the slot `name` of the open rule holds; `None` while no rule is open.
+fn slot(t: &mut TestApp, name: &str) -> Option<String> {
+    let all = t.ok("ui.elements", json!({"limit": 1000}));
+    let is = |e: &&Value| e["label"] == name && e["role"].as_str().is_some_and(|role| role.ends_with("Input"));
+    all["elements"].as_array().unwrap().iter().find(is).map(|e| e["value"].as_str().unwrap_or_default().to_string())
+}
+
+/// A rule that is made and one that is changed wait for their own font, and are not in the other one.
+#[test]
+fn an_open_rule_is_there_again_when_its_font_comes_back() {
+    for opens in ["Add Rule", "Edit Rule: n → o"] {
+        let mut t = feature("ss01", "sub n by o;");
+        press(&mut t, opens);
+        set(&mut t, FROM, "h");
+        t.app.sent.push(Msg::run("file.new", json!({})));
+        t.frames(4);
+        run(&mut t, "font.features.addFeature", json!({"tag": "ss01", "code": "sub n by o;"}));
+        go(&mut t, json!({"place": "features"}));
+        t.frames(4);
+        assert_eq!(slot(&mut t, FROM), None, "{opens}: in the other font");
+        run(&mut t, "document.activate", json!({"index": 0}));
+        t.frames(6);
+        assert_eq!(slot(&mut t, FROM).as_deref(), Some("h"), "{opens}: back in its own");
+    }
+}
+
+/// What is chosen in the other font, a class, is nothing in this one: the feature of the rule is shown, not the first one.
+#[test]
+fn an_open_rule_comes_back_with_its_feature_after_a_choice_its_font_has_not() {
+    let mut t = feature("ss01", "sub n by o;");
+    run(&mut t, "font.features.addFeature", json!({"tag": "ss02", "code": "sub n by o;"}));
+    let key = |kind: EntryKind, name: &str, index: usize| EntryKey { kind, name: name.into(), index };
+    t.app.view.font_info.features.selected = vec![key(EntryKind::Feature, "ss02", 1)];
+    t.frames(4);
+    press(&mut t, "Edit Rule: n → o");
+    set(&mut t, FROM, "h");
+    t.app.sent.push(Msg::run("file.new", json!({})));
+    t.frames(4);
+    run(&mut t, "font.features.addClass", json!({"name": "Low", "code": "n o"}));
+    go(&mut t, json!({"place": "features"}));
+    t.app.view.font_info.features.selected = vec![key(EntryKind::Class, "Low", 0)];
+    t.frames(4);
+    assert_eq!(slot(&mut t, FROM), None, "in the other font");
+    run(&mut t, "document.activate", json!({"index": 0}));
+    t.frames(6);
+    assert_eq!(t.app.view.font_info.features.selected, [key(EntryKind::Feature, "ss02", 1)]);
+    assert_eq!(slot(&mut t, FROM).as_deref(), Some("h"), "back in its own");
+}
+
+/// A row of another place that leads to an entry, without a place in its code.
+#[test]
+fn an_open_rule_waits_while_one_goes_to_another_feature_of_its_font() {
+    let mut t = feature("ss01", "sub n by o;");
+    run(&mut t, "font.features.addFeature", json!({"tag": "ss02", "code": "sub n by o;"}));
+    let key = |name: &str, index: usize| EntryKey { kind: EntryKind::Feature, name: name.into(), index };
+    press(&mut t, "Edit Rule: n → o");
+    set(&mut t, FROM, "h");
+    t.app.sent.push(Msg::run("file.new", json!({})));
+    t.frames(4);
+    go(&mut t, json!({"place": "glyphs"}));
+    run(&mut t, "document.activate", json!({"index": 0}));
+    t.frames(4);
+    show_code(&mut t.app, key("ss02", 1), None);
+    go(&mut t, json!({"place": "features"}));
+    t.frames(4);
+    assert_eq!(t.app.view.font_info.features.selected, [key("ss02", 1)]);
+    assert_eq!(slot(&mut t, FROM), None, "it is not over the feature one went to");
+    t.app.view.font_info.features.selected = vec![key("ss01", 0)];
+    t.frames(4);
+    assert_eq!(slot(&mut t, FROM).as_deref(), Some("h"), "with its own feature");
 }
 
 #[test]

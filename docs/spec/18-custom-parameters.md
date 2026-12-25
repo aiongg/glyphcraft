@@ -584,7 +584,9 @@ an exported glyph has it as a component or a token reads it.
 - `Rename Glyphs`: `old=new`; the two glyphs swap names. Code points and production names stay
   with the names; the drawing with its hints, colour, intermediate and alternate layers, the
   export flag, the kerning and the composites that use either glyph stay with the glyph, and
-  automatic features follow.
+  automatic features follow. So do the glyph lists of filters, and in a variable font the
+  substitutions of a designspace's rules, except one between two glyphs that trade names with each
+  other: it stays as written, because a static instance swaps their drawings before their names.
 
 ### `Name Table Entry`
 

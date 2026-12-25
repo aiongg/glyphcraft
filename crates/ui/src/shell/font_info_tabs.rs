@@ -172,6 +172,9 @@ pub struct FeaturesView {
     /// The place of an error in an entry's stored code, as characters, start and end: after a click on the entry's
     /// error icon (`font.features.jumpToError`). The code editor selects it, scrolls to it and drops it.
     pub jump: Option<(EntryKey, usize, usize)>,
+    /// The entry somebody went to from another place, and its document. Features takes it: a rule that waits for the document
+    /// (`crate::places::features`) does not show its own entry instead.
+    pub went: Option<(u64, EntryKey)>,
     /// The text the sidebar's filter field holds: the sidebar lists the entries whose name or code holds it.
     pub filter: String,
     /// The height of the notes field in points, once its divider was dragged.
@@ -368,10 +371,12 @@ pub fn show_code(app: &mut GlyphCraftApp, key: EntryKey, bytes: Option<(usize, u
         let chars = |byte: usize| code.char_indices().take_while(|(at, _)| *at < byte).count();
         (key.clone(), chars(start), chars(end.max(start)))
     });
+    let went = app.session.active().map(|doc| (doc.id, key.clone()));
     let view = &mut app.view.font_info.features;
     view.selected = vec![key];
     view.expanded = None;
     view.jump = jump;
+    view.went = went;
     app.view_changed();
 }
 

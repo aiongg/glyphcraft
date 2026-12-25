@@ -196,6 +196,17 @@ fn the_decompose_components_filter_reaches_the_glyphs_it_names() {
     assert_eq!((&glyphs["B"], &glyphs["D"], &glyphs["F"]), (&Stored::Simple, &Stored::Simple, &Stored::Simple));
 }
 
+/// The filter is limited to the drawing C has in the source, which the font calls B.
+#[test]
+fn the_glyphs_a_filter_names_follow_rename_glyphs() {
+    let mut f = font();
+    master_filters(&mut f, "({name = decomposeComponents; include = (C);})");
+    font_param(&mut f, "Rename Glyphs", parse_value("(\"C=B\")").unwrap());
+    let glyphs = stored(&build(&f, ComponentOptions::default()));
+    assert_eq!(glyphs["B"], Stored::Simple);
+    assert_eq!(glyphs["C"], composite(&[("A", 1.0, 10, 0)]));
+}
+
 #[test]
 fn transformed_components_are_decomposed_when_the_filter_or_the_option_asks() {
     let default = stored(&build(&font(), ComponentOptions::default()));

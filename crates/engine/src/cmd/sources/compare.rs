@@ -855,7 +855,7 @@ fn glyphs(out: &mut Builder, a: &Font, b: &Font, mm: &MasterMap, pairs: &Pairs, 
 
 /// Every pair of a kerning table: (master in A's terms, first, second) → value. A pair stored
 /// twice keeps its first value, as lookups do.
-fn kern_pairs(t: &KernTable, mm: Option<&MasterMap>) -> BTreeMap<(String, String, String), f64> {
+pub(super) fn kern_pairs(t: &KernTable, mm: Option<&MasterMap>) -> BTreeMap<(String, String, String), f64> {
     let mut out = BTreeMap::new();
     for mk in &t.0 {
         let master = match mm {
