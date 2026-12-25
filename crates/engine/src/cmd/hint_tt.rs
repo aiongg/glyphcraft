@@ -41,7 +41,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Snap Point",
             [],
             Some("A"),
-            "{glyph: name, layer?: id (default: the main master's layer), nodes: [point], direction?: \"vertical\" | \"horizontal\" (default the Instructor's, vertical in a new session), zone?: \"auto\" | \"none\" | TT zone name (default auto; a named zone needs the vertical direction), rounding?: \"round\" | \"up\" | \"down\" | \"none\" | \"gdiOnly\" (default round)} add one Snap instruction per point, at the end of the list. A point is `[path, node]` (model order, paths only), `[p1, n1, p2, n2]` (an intersection) or \"lsb\" / \"rsb\". Every point must be untouched in that direction by the instructions before it; otherwise nothing is added → {instructions: [index], selection: {glyph, layer}}",
+            "{glyph: name, layer?: id (default: the main master's layer), nodes: [point], direction?: \"vertical\" | \"horizontal\" (default the Instructor's, vertical in a new session), zone?: \"auto\" | \"none\" | TT zone name (a zone named auto or none goes by a numbered name, `none 2`) (default auto; a named zone needs the vertical direction), rounding?: \"round\" | \"up\" | \"down\" | \"none\" | \"gdiOnly\" (default round)} add one Snap instruction per point, at the end of the list. A point is `[path, node]` (model order, paths only), `[p1, n1, p2, n2]` (an intersection) or \"lsb\" / \"rsb\". Every point must be untouched in that direction by the instructions before it; otherwise nothing is added → {instructions: [index], selection: {glyph, layer}}",
             has_doc,
             snap_point
         )
@@ -53,7 +53,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Snap Zone",
             [],
             None,
-            "{glyph: name, layer?: id (default: the main master's layer), instructions: [index], zone: \"auto\" | \"none\" | TT zone name} set the zone of Snap instructions, named by their position in the layer's instruction list. Another type, or a named zone on a horizontal instruction, is refused → {instructions: [index], selection: {glyph, layer}}",
+            "{glyph: name, layer?: id (default: the main master's layer), instructions: [index], zone: \"auto\" | \"none\" | TT zone name (a zone named auto or none goes by a numbered name, `none 2`)} set the zone of Snap instructions, named by their position in the layer's instruction list. Another type, or a named zone on a horizontal instruction, is refused → {instructions: [index], selection: {glyph, layer}}",
             has_doc,
             set_snap_zone
         )
@@ -63,7 +63,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Stem",
             [],
             Some("S"),
-            "{glyph: name, layer?: id (default: the main master's layer), nodes: [point] (an even number, paired in order), direction?: \"vertical\" | \"horizontal\" (default the Instructor's, vertical in a new session), stem?: \"auto\" | \"none\" | TT stem name (default auto; a named stem must suit the direction), rounding?: \"round\" | \"up\" | \"down\" | \"none\" | \"gdiOnly\" (default none)} add one Stem instruction per pair, at the end of the list. A pair is two untouched points (the first is the origin) or one touched and one untouched point (the touched one is the origin); two touched points are refused, and then nothing is added. Points as for Snap Point → {instructions: [index], selection: {glyph, layer}}",
+            "{glyph: name, layer?: id (default: the main master's layer), nodes: [point] (an even number, paired in order), direction?: \"vertical\" | \"horizontal\" (default the Instructor's, vertical in a new session), stem?: \"auto\" | \"none\" | TT stem name (a stem named auto or none goes by a numbered name, `none 2`) (default auto; a named stem must suit the direction), rounding?: \"round\" | \"up\" | \"down\" | \"none\" | \"gdiOnly\" (default none)} add one Stem instruction per pair, at the end of the list. A pair is two untouched points (the first is the origin) or one touched and one untouched point (the touched one is the origin); two touched points are refused, and then nothing is added. Points as for Snap Point → {instructions: [index], selection: {glyph, layer}}",
             has_doc,
             add_stem
         )
@@ -85,7 +85,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Stem Reference",
             [],
             None,
-            "{glyph: name, layer?: id (default: the main master's layer), instructions: [index], stem: \"auto\" | \"none\" | TT stem name} set the stem of Stem instructions. A named stem must suit each instruction's direction: a horizontal stem for vertical instructions, a vertical one for horizontal instructions → {instructions: [index], selection: {glyph, layer}}",
+            "{glyph: name, layer?: id (default: the main master's layer), instructions: [index], stem: \"auto\" | \"none\" | TT stem name (a stem named auto or none goes by a numbered name, `none 2`)} set the stem of Stem instructions. A named stem must suit each instruction's direction: a horizontal stem for vertical instructions, a vertical one for horizontal instructions → {instructions: [index], selection: {glyph, layer}}",
             has_doc,
             set_stem_reference
         )
