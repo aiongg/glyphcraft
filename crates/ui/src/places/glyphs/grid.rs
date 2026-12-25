@@ -8,10 +8,10 @@ use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
 use egui::{Align2, Key, Pos2, Rect, Response, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
-use glyphcraft_model::Font;
+use glyphcraft_model::{Font, FontInfo};
 
 use super::GlyphsWords;
-use super::data::{Item, Section, Showing, width_of};
+use super::data::{Item, Section, Showing, Sort, width_of};
 use super::table::{self, Col, Extra, To};
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
@@ -83,6 +83,8 @@ struct Laid {
     order: Rc<Order>,
     /// The font, where the rows follow more than which letters there are.
     font: Option<Arc<Font>>,
+    /// What can state an order of the glyphs, where the rows follow that one.
+    info: Option<Arc<FontInfo>>,
     master: Option<String>,
     epoch: u64,
     width: f32,
@@ -101,7 +103,12 @@ impl Laid {
             (Some(a), Some(b)) => Arc::ptr_eq(a, b),
             (a, b) => a.is_none() && b.is_none(),
         };
+        let infos = match (&self.info, &other.info) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+            (a, b) => a.is_none() && b.is_none(),
+        };
         fonts
+            && infos
             && Rc::ptr_eq(&self.order, &other.order)
             && self.master == other.master
             && self.epoch == other.epoch
@@ -265,6 +272,7 @@ impl Grid {
         let laid = Laid {
             order: Rc::clone(&doc.order),
             font: follows.then(|| Arc::clone(&doc.font)),
+            info: (show.sort == Sort::Font).then(|| Arc::clone(&doc.font.info)),
             master: if widths { master.clone() } else { None },
             epoch,
             width,

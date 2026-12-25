@@ -18,7 +18,7 @@ use glyphcraft_engine::ready_letters::{self, Letter};
 use glyphcraft_engine::settings::Reserved;
 use glyphcraft_glyphquery::{Filter, Property, RuleNode, RuleTree, RuleValue, default_filters};
 use glyphcraft_model::glyphdata::{Case, Category, GlyphData, MAX_NAME_BYTES};
-use glyphcraft_model::{Features, Font, FontInfo, Glyph};
+use glyphcraft_model::{Features, Font, FontInfo, Glyph, glyph_order};
 use serde_json::{Value, json};
 
 use super::GlyphsWords;
@@ -1385,7 +1385,10 @@ fn sorted(sections: Vec<Section>, font: &Font, sort: Sort, words: &GlyphsWords) 
     };
     let mut at: HashMap<&str, usize> = HashMap::new();
     if sort == Sort::Font {
-        at.extend(font.glyphs.iter().enumerate().map(|(i, g)| (g.name.as_str(), i)));
+        // The order of an export, which begins with .notdef whatever the font says.
+        let glyphs = font.glyphs.as_arcs();
+        at.extend(glyph_order(font).into_iter().filter_map(|i| glyphs.get(i)).zip(1..).map(|(g, place)| (g.name.as_str(), place)));
+        at.insert(".notdef", 0);
     }
     for section in lacks.iter_mut().chain(&mut has) {
         match sort {

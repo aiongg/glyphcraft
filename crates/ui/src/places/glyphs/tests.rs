@@ -299,6 +299,31 @@ fn what_display_says_shows_and_is_saved() {
     assert_eq!(other.save(), kept);
 }
 
+/// "Font order" is the order an export has: first the glyphs the parameter `glyphOrder` names. It follows a change of it.
+#[test]
+fn font_order_is_the_order_of_the_export() {
+    let mut t = glyphs();
+    display(&mut t, &["Sort by", "Font order"]);
+    t.ok("ui.key", json!({"key": "Escape"}));
+    t.frames(3);
+    let mut order = |names: Value| {
+        let params = json!({"scope": "font", "name": "glyphOrder", "value": names, "addMissing": true});
+        t.app.session.execute("font.customParameters.set", &params).unwrap();
+        t.frames(3);
+        let all = t.ok("ui.elements", json!({"limit": 2000}));
+        let mut cells: Vec<(f64, f64, String)> = Vec::new();
+        for e in all["elements"].as_array().unwrap() {
+            if let Some(name) = e["label"].as_str().filter(|name| ["n", "o", "h", "H"].contains(name)) {
+                cells.push((e["rect"][1].as_f64().unwrap(), e["rect"][0].as_f64().unwrap(), name.to_string()));
+            }
+        }
+        cells.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        cells.into_iter().map(|(.., name)| name).collect::<Vec<_>>()
+    };
+    assert_eq!(order(json!(["o", "H", "n", "h"])), ["o", "H", "n", "h"]);
+    assert_eq!(order(json!(["h", "n", "o", "H"])), ["h", "n", "o", "H"]);
+}
+
 #[test]
 fn the_cross_of_a_chip_brings_all_letters_back() {
     let mut t = glyphs();
