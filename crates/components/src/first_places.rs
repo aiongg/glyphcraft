@@ -222,7 +222,7 @@ fn over_an_earlier(font: &Font, layer: &Layer, at: usize) -> bool {
 /// Whether the component `at` of `layer` stands where a person or the font put it, no anchor holding it: one alignment
 /// leaves alone, a mark without a place that was moved from the baseline, or one that lies over its letter although it
 /// only follows the advance. One that alignment put beside its letter for want of an anchor was placed by nobody.
-fn placed(font: &Font, glyph: &Glyph, layer: &Layer, at: usize, cache: &mut AnchorCache) -> bool {
+pub fn placed(font: &Font, glyph: &Glyph, layer: &Layer, at: usize, cache: &mut AnchorCache) -> bool {
     if align::component_alignment(font, layer, at).is_none() {
         return true;
     }

@@ -529,7 +529,7 @@ own = true
 notes = "`crates/engine/src/cmd/replace_part.rs`; what stands on an anchor before and after: `holds.rs` beside it."
 guesses = [
   "A glyph is taken whole or left whole: one layer that cannot take the new part leaves all its layers as they were.",
-  "A glyph is left as it is when an aligned component would no longer stand on the anchor it stood on, when the new corner, cap, segment or brush glyph lacks an anchor the old one has, or when it cannot be fitted where the old one was.",
+  "A glyph is left as it is when an aligned component would no longer stand on the anchor it stood on (an anchor of the same name on another part is another anchor), when the new corner, cap, segment or brush glyph lacks an anchor the old one has, or when it cannot be fitted where the old one was.",
   "So is a glyph with which another one is built, directly or through others, that would lose the anchor one of its parts stands on; the reason names that glyph.",
   "A component pinned to a layer of the old part that the new one does not have keeps the glyph as it is.",
   "Backup layers and backgrounds change with the others and are not checked, except that a glyph never contains itself.",
@@ -570,8 +570,9 @@ status = "inferred"
 own = true
 notes = "`crates/engine/src/cmd/mark_places.rs`; the rule for the result: `mark_giving.rs` beside it."
 guesses = [
-  "In every layer the mark ends up on an anchor, or as far from its base as other letters of the font have it; else the letter stays as it was and the reason is given. Where the base has nothing drawn yet the mark waits for its anchor, and the answer names the letter and that base.",
-  "Where alignment would move a part that is there, move the mark or count it in the width, it is turned off for the parts of that layer, as in a letter built anew.",
+  "In every layer the mark ends up on an anchor, or as far from its base as other letters of the font have it; else the letter stays as it was and the reason is given. Where the base has nothing drawn yet, and gets the anchor with its first outline, the mark waits for it, and the answer names the letter and that base.",
+  "Where alignment would move a part that is there, move the mark or count it in the width, it is turned off for the parts of that layer, as in a letter built anew; also on a layer that had the mark already.",
+  "A letter is left as it is when a part of a glyph built with it would lose the anchor it stands on; standing on the new mark instead is what was asked for.",
   "A mark that goes under one the letter has on the same side is not given, since that one would have to move; on another side it is.",
   "Another form of the mark that was placed by hand keeps its place when it is exchanged.",
   "Without `glyphs` the letters that lack the mark or are missing get it; a letter with another form of it changes only when named.",
