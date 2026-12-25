@@ -75,7 +75,6 @@ use glyphcraft_tools::Modifiers;
 use serde_json::{Value, json};
 
 use crate::app::GlyphCraftApp;
-use crate::places::kit::field;
 
 pub(crate) use elements::activated as reads_elements;
 pub use inspect::INSPECT;
@@ -136,15 +135,15 @@ const READS: &[&str] = &[
 /// and say what became of them.
 pub(crate) const TO_THE_PERSON: &str = "a message for the person at the computer: it is not told to requests confined to folders";
 
+/// What a request gets that would act on the window while Settings are open.
+const SETTINGS_OPEN: &str = "Settings are open, and only the person at the computer uses them. `app.settings` with {\"open\": false} closes them; `settings.set` changes the font editor's settings";
+
 /// Methods whose window input is the pointer's. No key of theirs fires a command, unless they hold modifiers.
 const POINTS: &[&str] = &["ui.click", "ui.drag", "ui.move", "ui.wheel"];
 
 /// Frames until what a press or a request began has settled: a dialog gives its answer a frame after the press, that posts
 /// a command, and the command runs in the frame after.
 pub(crate) const SETTLES: u64 = 4;
-
-/// Most frames from the pass in which a field enters its text to the one in which the command it posts runs.
-const POSTS: u64 = 2;
 
 /// Most drains for messages that post further messages.
 const MOST_DRAINS: usize = 8;
@@ -231,16 +230,6 @@ pub struct Control {
 }
 
 impl Control {
-    /// What the requests do in the pass of `now`, for the fields that take text.
-    fn in_pass(&self, now: Moment) -> field::Requests {
-        if self.roots.is_none() || self.by == By::Person {
-            return field::Requests::default();
-        }
-        let typing = self.input != Input::Idle;
-        let recent = |at: Moment| now.frame.saturating_sub(at.frame) + POSTS < SETTLES;
-        field::Requests { typing, acting: typing || self.request_at.is_some_and(recent) }
-    }
-
     /// Counts `steps` of window input queued on `window`.
     fn queue(&mut self, steps: usize, window: egui::ViewportId) {
         self.queued += steps;
@@ -436,6 +425,10 @@ fn run(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<Value, S
 }
 
 fn run_method(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<Value, String> {
+    if acts_on_window(method) && settings_are_the_persons(app) {
+        app.control.stage = None;
+        return Err(format!("{method}: {SETTINGS_OPEN}"));
+    }
     let files = written::mark();
     let result = guard::catch_panic(|| dispatch(app, method, params));
     // The next request of the same frame may draw from what this one wrote.
@@ -450,6 +443,18 @@ fn run_method(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<V
         Ok(result) => result,
         Err(panic) => Err(format!("internal error (please report it): `{method}` failed unexpectedly: {panic}")),
     }
+}
+
+/// Whether `method` presses, types or chooses in the window.
+fn acts_on_window(method: &str) -> bool {
+    method.starts_with("ui.") && !READS.contains(&method) && !matches!(method, "ui.render" | "ui.tool.list" | "ui.contextMenu.list")
+}
+
+/// Whether Settings are open in the window with places while automation roots confine the requests. They say which folders
+/// requests reach. A press or a text of a request there could count as the person's later, when they end the typing in a field,
+/// so none gets there.
+fn settings_are_the_persons(app: &GlyphCraftApp) -> bool {
+    app.control.roots.is_some() && app.places.is_some() && app.view.settings.open
 }
 
 /// Runs the method `name`.
@@ -547,14 +552,15 @@ fn run_sent(app: &mut GlyphCraftApp, scope: &Scope) -> bool {
     crate::app::front::is_idle(app)
 }
 
-/// Drops the window input of a request that a hidden window does not carry, once the person waits for its end. Answers
-/// whether there was any.
+/// Drops the window input of a request that a hidden window does not carry, once the person waits for its end, and any that is
+/// still on its way when Settings open. Answers whether there was any.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 fn drop_input(app: &mut GlyphCraftApp) -> bool {
     note(app);
-    let now = now(app);
+    let (now, settings) = (now(app), settings_are_the_persons(app));
     let control = &mut app.control;
-    if control.roots.is_none() || !control.person_waits || !control.drawn.is_some_and(|drawn| drawn.undrawn_until(now)) {
+    let hidden = control.person_waits && control.drawn.is_some_and(|drawn| drawn.undrawn_until(now));
+    if control.roots.is_none() || !(hidden || settings) {
         return false;
     }
     let Some(host) = &control.window else { return false };
@@ -694,9 +700,6 @@ pub fn drain(app: &mut GlyphCraftApp) {
 /// dialog may act in the pass itself, before any drain.
 pub fn act<T>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut GlyphCraftApp) -> T) -> T {
     note(app);
-    if let Some(ctx) = &app.window {
-        field::requests(ctx, app.control.in_pass(now(app)));
-    }
     let scope = app.control.scope();
     within(app, &scope, f)
 }

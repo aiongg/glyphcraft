@@ -118,7 +118,7 @@ pub fn show(ui: &mut Ui, model: &Model, w: &PrefsWords, sent: &mut Vec<Msg>, ask
     let way = crate::places::kit::Way::of(cells.control);
     let logical = way.rect(cells.control);
     let at = way.rect(Rect::from_min_size(logical.min, vec2(logical.width().min(PORT), logical.height())));
-    let field = Text::new(&port, Some(&text)).placeholder(w.automatic.as_str()).limit(PORT_DIGITS).guarded();
+    let field = Text::new(&port, Some(&text)).placeholder(w.automatic.as_str()).limit(PORT_DIGITS);
     // What is no number leaves the port as it is.
     let typed = field.show(ui, at).and_then(|typed| if typed.trim().is_empty() { Some(0) } else { typed.trim().parse().ok() });
     if let Some(number) = typed.filter(|number| *number != settings.control_port) {

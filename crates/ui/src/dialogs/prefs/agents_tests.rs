@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::rows;
 use crate::control::agents_tests::{Folder, port, until, window};
-use crate::places::testing::{element, press, rect, type_into};
+use crate::places::testing::{element, rect};
 use crate::testing::TestApp;
 
 const SWITCH: &str = "Let AI agents use this window";
@@ -91,87 +91,58 @@ fn each_row_writes_at_once_and_reset_section_and_cancel_give_back() {
     assert_eq!((saved(&t), t.app.view.settings.open), (Saved::default(), false));
 }
 
+/// No press, key or text of a request reaches Settings, so nothing of it can be left there for the person's next press to enter.
+/// One that is on its way when they open doesn't arrive.
 #[test]
-fn a_request_that_presses_the_page_lets_nobody_in_and_opens_no_folder() {
+fn a_request_reaches_nothing_in_open_settings() {
     let folder = Folder::new("pressed");
     let mut t = window(&folder, None);
     settings(&mut t, json!({"section": "agents"}));
     click(&mut t, SWITCH);
     until(&mut t, "the server starts", |t| port(t).is_some());
-    let before = saved(&t);
-    for (name, text) in [(OPEN_FROM, "/"), (SAVE_TO, "/"), (PORT, "7990")] {
-        let field = element(&mut t, name);
-        type_into(&mut t, &field, text);
-        assert_eq!(saved(&t), before, "{name}");
+    // The person has the keyboard in the field.
+    click(&mut t, SAVE_TO);
+    let (before, field) = (saved(&t), element(&mut t, SAVE_TO));
+    for (method, params) in [
+        ("ui.click", json!({"element": field})),
+        ("ui.set", json!({"element": field, "value": "/"})),
+        ("ui.text", json!({"text": "/"})),
+        ("ui.key", json!({"key": "v", "cmd": true})),
+        ("ui.dialog.text", json!({"text": "/"})),
+        ("ui.menu.invoke", json!({"command": "edit.paste"})),
+    ] {
+        assert!(t.error(method, params).contains("only the person"), "{method}");
     }
-    press(&mut t, SWITCH);
-    assert!(!saved(&t).consent, "a request may turn agents off");
-    press(&mut t, SWITCH);
-    assert!(!saved(&t).consent, "and not on");
-}
-
-/// The person presses `at` as one taps: the button goes up in the frame after.
-fn tap(t: &mut TestApp, at: egui::Pos2) {
-    let button = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
-    t.frame_with(vec![Event::PointerMoved(at), button(true)]);
+    t.frames(8);
+    let other = rect(&mut t, PORT).center();
+    let button = |pressed| Event::PointerButton { pos: other, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    t.frame_with(vec![Event::PointerMoved(other), button(true)]);
     t.frame_with(vec![button(false)]);
     t.frames(8);
+    assert_eq!(saved(&t), before);
+
+    settings(&mut t, json!({"open": false}));
+    t.ok("ui.move", json!({"x": 300.0, "y": 300.0}));
+    let far = json!({"id": 1, "method": "ui.drag", "params": {"x": 300.0, "y": 300.0, "toX": 500.0, "toY": 500.0, "steps": 40}});
+    assert_eq!(crate::control::handle(&mut t.app, &far)["ok"], true);
+    t.app.view.settings.open = true;
+    t.frames(2);
+    assert!(t.app.control.window.as_ref().unwrap().injected_idle(), "the drag ends as they open");
 }
 
-/// A request types `text` into the field called `name` and leaves it there.
-fn leaves(t: &mut TestApp, name: &str, text: &str) {
-    let field = element(t, name);
-    t.ok("ui.click", json!({"element": field}));
-    t.frames(3);
-    t.ok("ui.text", json!({"text": text}));
-    t.frames(8);
-}
-
-/// What a request typed and did not enter never counts, whether the person's press ends the typing or they go on in the field.
+/// Cancel puts back what the person changed, so it is theirs: Settings stay open for them.
 #[test]
-fn a_press_of_the_person_does_not_enter_what_a_request_typed() {
-    let folder = Folder::new("left");
-    let mut t = window(&folder, None);
-    settings(&mut t, json!({"section": "agents"}));
-    click(&mut t, SWITCH);
-    until(&mut t, "the server starts", |t| port(t).is_some());
-    let before = saved(&t);
-    for (name, text, other) in [(OPEN_FROM, "/", SAVE_TO), (SAVE_TO, "/", PORT), (PORT, "7990", OPEN_FROM)] {
-        leaves(&mut t, name, text);
-        let at = rect(&mut t, other).center();
-        tap(&mut t, at);
-        assert_eq!(saved(&t), before, "{name}");
-    }
-    leaves(&mut t, SAVE_TO, "/");
-    t.frame_with(vec![Event::Text(" ".into())]);
-    t.frame_with(vec![key_press(Key::Enter, Modifiers::NONE)]);
-    t.frames(8);
-    assert_eq!(saved(&t), before, "a key of the person's does not make it theirs");
-
-    let fonts = folder.at("outside").to_string_lossy().into_owned();
-    leaves(&mut t, SAVE_TO, "/");
-    t.frame_with(vec![key_press(Key::A, Modifiers::COMMAND)]);
-    t.frame_with(vec![Event::Text(fonts.clone())]);
-    t.frame_with(vec![key_press(Key::Enter, Modifiers::NONE)]);
-    t.frames(8);
-    assert_eq!(saved(&t).settings.write_root, fonts, "nothing of the request's text is left");
-}
-
-#[test]
-fn a_quick_cancel_takes_everything_back_after_a_request_typed() {
-    let folder = Folder::new("tap");
+fn a_request_cannot_cancel_what_the_person_changed() {
+    let folder = Folder::new("cancel");
     let mut t = window(&folder, None);
     settings(&mut t, json!({"section": "agents"}));
     click(&mut t, SWITCH);
     until(&mut t, "the server starts", |t| port(t).is_some());
     enter(&mut t, OPEN_FROM, &folder.at("outside").to_string_lossy());
     let before = saved(&t);
-    leaves(&mut t, SAVE_TO, "/");
     t.error("engine.execute", json!({"command": "app.settings", "params": {"cancel": true}}));
-    assert_eq!((saved(&t), t.app.view.settings.open), (before, true), "a request can't, and the person still can");
-    t.frames(8);
-    let at = rect(&mut t, "Cancel").center();
-    tap(&mut t, at);
+    assert_eq!((saved(&t), t.app.view.settings.open), (before, true));
+    click(&mut t, "Cancel");
     assert_eq!((saved(&t), t.app.view.settings.open), (Saved::default(), false));
 }
 

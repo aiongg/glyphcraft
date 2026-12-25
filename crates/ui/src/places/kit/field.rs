@@ -7,7 +7,7 @@ use craft::ui::style::TypeRole;
 use craft::ui::text::TextField;
 use craft_ext::ui::runtime::shown::{is_recent, passes};
 use craft_ext::ui::text::ClickCaret;
-use egui::{Context, Event, Id, ImeEvent, Key, PointerButton, Rect, Response, Ui, vec2};
+use egui::{Context, Event, Id, Key, PointerButton, Rect, Response, Ui, vec2};
 
 use super::part;
 use crate::places::tokens::part as panel_part;
@@ -19,7 +19,6 @@ const LIMIT: usize = 4_000;
 #[derive(Debug, Default)]
 pub struct Typed {
     /// The text when it was committed: Enter, Tab or leaving the field, in a long text also Escape, and only when it differs.
-    /// Not when a request typed it and something else than the request's own input ends the typing.
     pub entered: Option<String>,
     /// It has the keyboard, whether or not the window is in front.
     pub has_focus: bool,
@@ -148,94 +147,6 @@ pub fn enter_typed(ctx: &Context) {
     ctx.request_repaint();
 }
 
-/// What the requests of the control channel do in a pass, while automation roots confine them.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Requests {
-    /// Input of theirs is on its way: what changes in a field is their text.
-    pub typing: bool,
-    /// What this pass begins still runs as theirs, also when the person acts right after it.
-    pub acting: bool,
-}
-
-fn requests_id() -> Id {
-    Id::unique("places.field.requests")
-}
-
-/// Says what the requests do in the pass that comes, in every window.
-pub fn requests(ctx: &Context, requests: Requests) {
-    ctx.data_mut(|d| d.insert_temp(requests_id(), requests));
-}
-
-/// A text in a field that a request typed and nobody entered.
-#[derive(Clone)]
-struct Foreign {
-    text: String,
-    /// The pass in which the field was first seen without the keyboard.
-    left: Option<u64>,
-}
-
-/// Most passes from the one in which a field lost the keyboard to the one in which it enters its text.
-const ENTERS: u64 = 2;
-
-/// Whose the text in a field is that is not entered yet. A request's text is entered as the request's or not at all: the
-/// person's click may end the typing, and in another window than the field's.
-struct Author {
-    key: Id,
-    requests: Requests,
-    foreign: Option<Foreign>,
-    /// What the person typed or pasted in this pass, looked at only over a request's text.
-    typed: String,
-}
-
-impl Author {
-    /// Before the field `own` shows.
-    fn of(ui: &Ui, own: Id) -> Author {
-        let key = own.with("places.field.author");
-        let (requests, foreign) = ui.data(|d| (d.get_temp::<Requests>(requests_id()).unwrap_or_default(), d.get_temp::<Foreign>(key)));
-        let mut typed = String::new();
-        if foreign.is_some() && !requests.typing {
-            ui.input(|i| {
-                for event in &i.events {
-                    if let Event::Text(text) | Event::Paste(text) | Event::Ime(ImeEvent::Commit(text)) = event {
-                        typed.push_str(text);
-                    }
-                }
-            });
-        }
-        Author { key, requests, foreign, typed }
-    }
-
-    /// After it showed. `given` is the text it gave in this pass, `ended` that this was entered or given up. Answers whether what
-    /// was entered counts.
-    fn counts(self, ui: &Ui, given: Option<&str>, ended: bool, has_focus: bool, guarded: bool) -> bool {
-        let Author { key, requests, foreign, typed } = self;
-        let marked = foreign.is_some();
-        let foreign = match (given, foreign) {
-            (Some(text), _) if requests.typing => Some(Foreign { text: text.to_string(), left: None }),
-            // The text is given once more as it is entered.
-            (Some(text), Some(old)) if text != old.text => (guarded && text != typed).then(|| Foreign { text: text.to_string(), left: old.left }),
-            (_, old) => old,
-        };
-        let Some(mut foreign) = foreign else {
-            if marked {
-                ui.data_mut(|d| d.remove::<Foreign>(key));
-            }
-            return true;
-        };
-        let pass = passes(ui.ctx());
-        foreign.left = if has_focus { None } else { foreign.left.or(Some(pass)) };
-        let over = ended || foreign.left.is_some_and(|left| pass.saturating_sub(left) > ENTERS);
-        ui.data_mut(|d| {
-            if over {
-                d.remove::<Foreign>(key);
-            } else {
-                d.insert_temp(key, foreign);
-            }
-        });
-        requests.acting
-    }
-}
-
 /// Where the font is kept that the window shows.
 fn font() -> Id {
     Id::unique("places.field.font")
@@ -327,20 +238,17 @@ pub struct Shape {
     /// A number with a plus or a percent sign says how the one before changes. Up and Down leave it as it is: they enter
     /// what they make, and it would change again with each press.
     pub relative: bool,
-    /// What is entered here decides what a request may do. A text a request began stays the request's while the person edits
-    /// it, until nothing of it is left. In other fields it is the person's from their first change on.
-    pub guarded: bool,
 }
 
 impl Default for Shape {
     fn default() -> Shape {
-        Shape { lines: 1, limit: LIMIT, mono: false, panel: false, relative: false, guarded: false }
+        Shape { lines: 1, limit: LIMIT, mono: false, panel: false, relative: false }
     }
 }
 
 impl Shape {
     /// A field of one line in a panel.
-    pub const PANEL: Shape = Shape { lines: 1, limit: LIMIT, mono: false, panel: true, relative: false, guarded: false };
+    pub const PANEL: Shape = Shape { lines: 1, limit: LIMIT, mono: false, panel: true, relative: false };
 
     fn long(self) -> bool {
         self.lines > 1
@@ -511,13 +419,11 @@ fn show(
         let enter = !shape.long() && ui.input(|i| i.key_pressed(Key::Enter));
         let held = own.with("places.field.held");
         let front = leave(ui, held, at);
-        let author = Author::of(ui, own);
         let out = field.show_at(ui, at);
         let committed = out.events.committed();
         let proposed = Proposed { text: out.events.value().cloned(), ended: committed.is_some() || out.escaped };
+        let entered = committed.filter(|t| *t != text).cloned();
         let has_focus = holds(ui, &out.response);
-        let counts = author.counts(ui, proposed.text.as_deref(), proposed.ended, has_focus, shape.guarded);
-        let entered = committed.filter(|t| *t != text && counts).cloned();
         let pass = passes(ui.ctx());
         if has_focus {
             let over = shown(ui.ctx());
