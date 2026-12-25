@@ -7,11 +7,15 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Align2, Rect, Ui, pos2, vec2};
 use glyphcraft_engine::color::Rgba;
+use glyphcraft_engine::color::palette::{self, PaletteInfo};
+use glyphcraft_engine::font_changes::FontChange;
+use glyphcraft_model::Font;
 use serde_json::json;
 
 use super::super::Edit;
 use super::super::color::{Scheme, popover};
 use super::super::frame::panels::{Body, PanelDef, Stands};
+use crate::app::carry::{moves_rows, row_in};
 use crate::canvas::color::swatch;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, Button, Choice, HeadIcon, List, MenuRow, Row, RowTurn, Section, Segment, Turn, follow};
@@ -56,12 +60,49 @@ const DELETE: &str = "delete";
 pub struct State {
     /// The palettes of the last pass, for the panel's menu.
     scheme: Option<Scheme>,
-    /// The row that is selected; one that was just added may still be on its way.
+    /// The row that is selected. One that was just added may still be on its way: it is the one after the last.
     on: Option<usize>,
     /// The row whose color is edited.
     open: Option<usize>,
     /// The palette that is renamed, and whether its field had the keyboard yet.
     renaming: Option<(usize, bool)>,
+}
+
+impl State {
+    /// The colors and the palettes go along with their places in the lists, which are those of the weight that has its own.
+    pub(in crate::places::edit) fn carry(&mut self, change: &FontChange) {
+        let none = self.on.or(self.open).is_none() && self.renaming.is_none();
+        let Some(scheme) = self.scheme.as_ref().filter(|_| !none && moves_rows(change)) else { return };
+        let [old, new] = [&change.before, &change.after].map(|font| Lists::of(font, scheme.own.as_deref()));
+        let row = |row: usize| {
+            let came = row == old.colors.len() && new.colors.len() == old.colors.len() + 1;
+            if came { Some(row) } else { row_in(change, &old.colors, &new.colors, row) }
+        };
+        self.on = self.on.and_then(row);
+        self.open = self.open.and_then(row);
+        self.renaming = self.renaming.and_then(|(palette, held)| Some((row_in(change, &old.palettes, &new.palettes, palette)?, held)));
+    }
+}
+
+/// What tells the rows of the panel apart.
+struct Lists {
+    /// Each color by its name and what it is in every palette.
+    colors: Vec<(Option<String>, Vec<Option<Rgba>>)>,
+    palettes: Vec<(Vec<Rgba>, Option<PaletteInfo>)>,
+}
+
+impl Lists {
+    /// Those of `font`, or of its master `own`.
+    fn of(font: &Font, own: Option<&str>) -> Lists {
+        let palettes = palette::read(font, own).unwrap_or_default();
+        let stored = palette::stored(font, own).ok().flatten();
+        let mut names = stored.map(|value| palette::color_names(value, palettes.rows())).unwrap_or_default().into_iter();
+        let mut info = stored.map(palette::palette_info).unwrap_or_default().into_iter();
+        let color = |row| (0..palettes.palettes().len()).map(|nth| palettes.get(nth, row)).collect();
+        let colors = (0..palettes.rows()).map(|row| (names.next().flatten(), color(row))).collect();
+        let palettes = palettes.palettes().iter().map(|colors| (colors.clone(), info.next())).collect();
+        Lists { colors, palettes }
+    }
 }
 
 /// The backgrounds a palette is meant for.
@@ -115,6 +156,11 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     let words = Env::of(ui).words::<PalettesWords>();
     let scheme = edit.canvas.layers.color.palettes_here(cx, Look::of(ui));
     let state = &mut edit.panels.palettes;
+    let own = |scheme: &Option<Scheme>| scheme.as_ref().and_then(|scheme| scheme.own.clone());
+    if own(&state.scheme) != own(&scheme) {
+        // The rows are those of other palettes: of a weight that has its own, or of the font.
+        *state = State::default();
+    }
     state.scheme.clone_from(&scheme);
     let Some(scheme) = scheme else { return };
     let lines = scheme.palettes.rows();

@@ -8,7 +8,8 @@
 //! - Glyphs and kerning groups that got another name keep their picks ([`Names`]).
 //! - An entry of a list without ids is followed by [`crate::shell::picked::row_after`]. One that can't be told for certain is not
 //!   picked any more: the next Delete would take another one.
-//! - While a change is open, each preview is worked out from what was picked at its beginning ([`Following`]).
+//! - A preview moves no rows and gives no names: they follow once, when the change is kept, from the font it began with. What
+//!   stands on the axes goes along with each preview, from where it stood at the beginning ([`Place::carry`]).
 //!
 //! What is kept by the number of a row of a font, and where it is carried:
 //!
@@ -21,6 +22,8 @@
 //! | The row and the sheet of the editor of TrueType zones and stems | `dialogs::tt::zones` |
 //!
 //! Nodes, shapes, guides and hints in the drawing have the record of the undo steps (`glyphcraft_editing::past`).
+//!
+//! [`Place::carry`]: crate::places::Place::carry
 
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -33,14 +36,18 @@ use crate::shell::kerning_window::{row_id, split_id};
 
 /// Brings what the window remembers in line with every change of a font since the last call.
 pub(crate) fn follow(app: &mut GlyphCraftApp) {
+    // The session can be another one than the window began with.
+    app.session.report_font_changes();
+    let mut changes = std::mem::take(&mut app.for_places);
     for change in app.session.take_font_changes() {
         crate::shell::tabs::upkeep::carry(app, &change);
-        match &mut app.places {
-            Some(places) => places.carry(&change),
-            // The places are being drawn: they read what waits before their next pass.
-            None if app.catalog.in_places() => app.for_places.push(change),
-            None => {}
-        }
+        changes.push(change);
+    }
+    match &mut app.places {
+        Some(places) => changes.iter().for_each(|change| places.carry(change)),
+        // The places are being drawn: they take what waits when they read the font next.
+        None if app.catalog.in_places() => app.for_places = changes,
+        None => {}
     }
 }
 
@@ -59,7 +66,7 @@ impl<'a> Names<'a> {
     /// `None` when no glyph changed. A preview takes and gives no names: they follow when it stays.
     pub(crate) fn of(change: &'a FontChange) -> Option<Names<'a>> {
         let (old, new) = (change.before.glyphs.as_arcs(), change.after.glyphs.as_arcs());
-        if matches!(change.kind, ChangeKind::Preview | ChangeKind::Cancel) || std::ptr::eq(old, new) {
+        if !moves_rows(change) || std::ptr::eq(old, new) {
             return None;
         }
         let renamed: HashMap<&str, &str> = change.renames.iter().filter(|r| r.from != r.to).map(|r| (r.from.as_str(), r.to.as_str())).collect();
@@ -132,8 +139,9 @@ impl<'a> Names<'a> {
         to.into_iter().filter_map(|(group, to)| Some((group, to?))).collect()
     }
 
-    /// The row `id` of the kerning lists ([`row_id`]) with its glyphs and groups as they are called now.
-    pub(crate) fn pair(&self, id: &mut String) {
+    /// The row `id` of the kerning lists ([`row_id`]) with its glyphs and groups as they are called now. `None` when none of them has
+    /// another name.
+    pub(crate) fn new_pair(&self, id: &str) -> Option<String> {
         let (left, right) = split_id(id);
         // As commands spell a side: `A`, or `@X` for a group.
         let side = |is_right: bool, side: &str| match side.strip_prefix('@') {
@@ -141,46 +149,13 @@ impl<'a> Names<'a> {
             None => self.new_name(side).map(str::to_string),
         };
         let (new_left, new_right) = (side(false, left), side(true, right));
-        if new_left.is_some() || new_right.is_some() {
-            *id = row_id(new_left.as_deref().unwrap_or(left), new_right.as_deref().unwrap_or(right));
-        }
+        let renamed = new_left.is_some() || new_right.is_some();
+        renamed.then(|| row_id(new_left.as_deref().unwrap_or(left), new_right.as_deref().unwrap_or(right)))
     }
-}
 
-/// Something remembered by rows, over the changes of its font.
-///
-/// While a change is open, each preview is worked out from what was remembered at its beginning, so that a row one preview does not
-/// have is there again in the next. What the person picks meanwhile stands in its place.
-#[derive(Clone, Debug)]
-pub(crate) struct Following<T> {
-    /// What it was at the beginning of the open change, and what the last preview made of it.
-    open: Option<(T, T)>,
-}
-
-impl<T> Default for Following<T> {
-    fn default() -> Self {
-        Following { open: None }
-    }
-}
-
-impl<T: Clone + PartialEq> Following<T> {
-    /// Brings `now` in line with `change`. `go` gives what becomes of it from [`FontChange::before`] to [`FontChange::after`].
-    pub(crate) fn carry(&mut self, now: &mut T, change: &FontChange, go: impl FnOnce(&T) -> T) {
-        let open = self.open.take();
-        let start = open.filter(|(_, given)| given == now).map(|(start, _)| start);
-        match change.kind {
-            ChangeKind::Edit | ChangeKind::Undo | ChangeKind::Redo => *now = go(now),
-            ChangeKind::Commit => *now = go(start.as_ref().unwrap_or(now)),
-            ChangeKind::Cancel => {
-                if let Some(start) = start {
-                    *now = start;
-                }
-            }
-            ChangeKind::Preview => {
-                let start = start.unwrap_or_else(|| now.clone());
-                *now = go(&start);
-                self.open = Some((start, now.clone()));
-            }
+    pub(crate) fn pair(&self, id: &mut String) {
+        if let Some(new) = self.new_pair(id) {
+            *id = new;
         }
     }
 }
@@ -193,6 +168,11 @@ pub(crate) fn rows_after<T: PartialEq, R: Copy + Into<usize> + TryFrom<usize>, C
     new: &[T],
 ) -> C {
     rows.into_iter().filter_map(|row| row_in(change, old, new, row.into()).and_then(|row| R::try_from(row).ok())).collect()
+}
+
+/// Whether what is remembered by the number of a row goes along with `change` now (module doc).
+pub(crate) fn moves_rows(change: &FontChange) -> bool {
+    !matches!(change.kind, ChangeKind::Preview | ChangeKind::Cancel)
 }
 
 /// Where the row `row` of a list stands that was `old` before `change` and is `new` after it.

@@ -47,6 +47,8 @@ impl<K: PartialEq> Picked<K> {
 /// Where the entry at `at` of the list `old` stands in the list `new`, for entries that have no id. `None` when it is gone, and
 /// whenever it can't be told: whoever acts on the entry next would act on another one.
 ///
+/// - In lists that are as long and differ in one place at most, after `one_step`, every entry is where it was, also the one with
+///   another value.
 /// - An entry that is in both lists as often as before is the same one, wherever it stands. Of equal ones the first stays
 ///   the first.
 /// - One of several equal entries of which there are fewer now can't be told.
@@ -54,6 +56,9 @@ impl<K: PartialEq> Picked<K> {
 ///   place is new too. That is said of `one_step` only: over several steps it can have been removed and another one added.
 pub fn row_after<T: PartialEq>(old: &[T], new: &[T], at: usize, one_step: bool) -> Option<usize> {
     let entry = old.get(at)?;
+    if one_step && old.len() == new.len() && old.iter().zip(new).filter(|(old, new)| old != new).count() <= 1 {
+        return Some(at);
+    }
     let places = |list: &[T]| list.iter().enumerate().filter(|(_, other)| *other == entry).map(|(place, _)| place).collect::<Vec<_>>();
     let (had, has) = (places(old), places(new));
     if has.is_empty() {
@@ -83,8 +88,11 @@ mod tests {
             ("abcd", "acd", true, [Some(0), None, Some(1), Some(2)]),
             ("abcd", "xabcd", true, [Some(1), Some(2), Some(3), Some(4)]),
             ("abcd", "dbca", true, [Some(3), Some(1), Some(2), Some(0)]),
-            // Another value, and over several steps perhaps another entry.
+            // Another value, also one that another entry has.
+            ("abcd", "aacd", true, [Some(0), Some(1), Some(2), Some(3)]),
+            ("aabc", "adbc", true, [Some(0), Some(1), Some(2), Some(3)]),
             ("abcd", "axcd", true, [Some(0), Some(1), Some(2), Some(3)]),
+            // Over several steps perhaps another entry.
             ("abcd", "axcd", false, [Some(0), None, Some(2), Some(3)]),
             // One went and another came.
             ("abcd", "bcdx", true, [None, Some(0), Some(1), Some(2)]),

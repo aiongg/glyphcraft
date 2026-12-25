@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use craft::ui::runtime::env::WordSet as _;
 use egui::{Response, Ui};
+use glyphcraft_engine::font_changes::FontChange;
 use glyphcraft_model::{Font, Instance, Master};
 use serde_json::{Value, json};
 
@@ -17,7 +18,6 @@ use super::same_place;
 use crate::app::Msg;
 use crate::places::frame::arrange::Beside;
 use crate::places::properties::Thing;
-use crate::places::shared::doc::Doc;
 use crate::places::shared::pan::Move;
 use crate::places::shared::stand::{Stand, same};
 use crate::places::testing::{go, key, optical};
@@ -46,8 +46,8 @@ impl Place for Shown {
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
         self.0.borrow_mut().key(ui, press, cx)
     }
-    fn carry(&mut self, doc: &Rc<Doc>, open: bool) {
-        self.0.borrow_mut().carry(doc, open);
+    fn carry(&mut self, change: &FontChange) {
+        self.0.borrow_mut().carry(change);
     }
     fn open(&mut self, at: &Value, cx: &mut PlaceCx<'_>) {
         self.0.borrow_mut().open(at, cx);

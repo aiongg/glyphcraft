@@ -42,6 +42,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use craft::ui::runtime::windows::WindowHost;
 use egui::{Align, Key, Layout, PointerButton, Pos2, Response, Ui, pos2};
+use glyphcraft_engine::font_changes::FontChange;
 use serde_json::{Value, json};
 
 use self::add::Source;
@@ -1082,6 +1083,10 @@ const COMMON: [f64; 6] = [24.0, 36.0, 48.0, 72.0, 96.0, 144.0];
 
 impl Place for Glyphs {
     /// The rest goes when the font shows here ([`Glyphs::begin`]).
+    fn carry(&mut self, change: &FontChange) {
+        self.properties.carry(change);
+    }
+
     fn another_font(&mut self) {
         self.properties = Properties::default();
         (self.menu, self.band) = (None, None);

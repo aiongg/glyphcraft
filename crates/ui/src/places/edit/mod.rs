@@ -71,6 +71,7 @@ use craft::ui::runtime::windows::WindowHost;
 use egui::layers::ShapeIdx;
 use egui::{Align2, Color32, Event, Id, Key, LayerId, Modifiers, Painter, PointerButton, Pos2, Rect, Response, Shape, Stroke, Ui, Vec2, pos2, vec2};
 use glyphcraft_engine::color::layers::{GlyphColor, glyph_color};
+use glyphcraft_engine::font_changes::{ChangeKind, FontChange};
 use glyphcraft_engine::{DocState, font_record};
 use glyphcraft_model::{Font, metric};
 use glyphcraft_textlayout::Item;
@@ -2755,9 +2756,11 @@ impl Place for Edit {
         }
     }
 
-    fn carry(&mut self, doc: &Rc<Doc>, open: bool) {
-        if self.font == Some(doc.id) {
-            self.canvas.stack.carry(&doc.font, open);
+    fn carry(&mut self, change: &FontChange) {
+        if self.font == Some(change.document) {
+            self.canvas.stack.carry(&change.after, change.kind == ChangeKind::Preview);
+            self.panels.palettes.carry(change);
+            self.panels.properties.carry(change);
         }
     }
 
@@ -3066,6 +3069,7 @@ impl Place for Edit {
 
     fn another_font(&mut self) {
         self.panels.properties.another_font();
+        self.panels.palettes = panels::palettes::State::default();
         self.lacks.another_font();
         self.tools.iter_mut().for_each(|tool| tool.another_font());
     }

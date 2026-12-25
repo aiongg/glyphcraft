@@ -30,6 +30,7 @@ use glyphcraft_tools::options::Measures;
 use glyphcraft_tools::toolbox::Keyboard;
 use glyphcraft_tools::{KeyEvent, Modifiers, Overlay, OverlayKind, PointerEvent, PointerKind, Scene, Selection, ToolOptions, Toolbox};
 
+use crate::app::carry::Names;
 use crate::app::{GlyphCraftApp, ViewState};
 use crate::shell::masters;
 
@@ -214,18 +215,16 @@ impl ParkedSelection {
         &self.selection
     }
 
-    /// Keeps the selection on glyph `old` after it was renamed `new`.
-    pub fn rename_glyph(&mut self, old: &str, new: &str) {
-        rename_target(&mut self.target, old, new);
-        self.past.rename_glyph(old, new);
+    /// Keeps the selection on its glyph under the name it has now.
+    pub(crate) fn rename_glyph(&mut self, names: &Names<'_>) {
+        rename_target(&mut self.target, names);
+        self.past.rename_glyph(|name| names.new_name(name).map(str::to_string));
     }
 }
 
-fn rename_target(target: &mut Option<Target>, old: &str, new: &str) {
-    if let Some(t) = target
-        && t.glyph == old
-    {
-        t.glyph = new.to_string();
+fn rename_target(target: &mut Option<Target>, names: &Names<'_>) {
+    if let Some(target) = target {
+        names.glyph(&mut target.glyph);
     }
 }
 
@@ -330,14 +329,18 @@ impl Tools {
         }
     }
 
-    /// Keeps the selection on glyph `old` after it was renamed `new`.
-    pub fn rename_glyph(&mut self, old: &str, new: &str) {
-        rename_target(&mut self.target, old, new);
-        self.past.rename_glyph(old, new);
-        let Some((document, _)) = self.checked else { return };
-        if let Some(points) = self.nodes.remove(&(document, old.to_string())) {
-            self.nodes.insert((document, new.to_string()), points);
-        }
+    /// Keeps the selection of the tab that shows on its glyph under the name it has now.
+    pub(crate) fn rename_glyph(&mut self, names: &Names<'_>) {
+        rename_target(&mut self.target, names);
+        self.past.rename_glyph(|name| names.new_name(name).map(str::to_string));
+    }
+
+    /// Keeps the nodes remembered for the glyphs of `document` with them.
+    pub(crate) fn rename_remembered(&mut self, document: u64, names: &Names<'_>) {
+        let renamed: Vec<_> = self.nodes.keys().filter(|(of, name)| *of == document && names.new_name(name).is_some()).cloned().collect();
+        // All are taken out first: two glyphs can have exchanged their names.
+        let taken: Vec<_> = renamed.into_iter().filter_map(|key| Some((names.new_name(&key.1)?.to_string(), self.nodes.remove(&key)?))).collect();
+        self.nodes.extend(taken.into_iter().map(|(name, nodes)| ((document, name), nodes)));
     }
 
     /// Puts a tab's selection back: the tab shows again.

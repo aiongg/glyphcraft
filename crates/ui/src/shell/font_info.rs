@@ -303,18 +303,17 @@ fn placed(id: &str, reply: &Value) -> Option<Placed> {
         "font.master.add" | "font.instance.toMaster" => Placed::Masters(one(reply.get("master"))?),
         "font.master.duplicate" | "font.master.addFromOtherFont" => Placed::Masters(list("masters")?),
         "font.master.reorder" => Placed::Masters(moved()?),
-        "font.master.remove" => Placed::Masters(Vec::new()),
         "font.instance.add" | "font.instance.addVariableFontSetting" => Placed::Exports(one(Some(reply))?),
         "font.instance.addForEachMaster" => Placed::Exports(list("instances")?),
         "font.instance.reorder" => Placed::Exports(moved()?),
         "font.instance.duplicate" => Placed::Exports(reply.get("instances")?.as_array()?.iter().take(MAX_TARGETS).filter_map(index).collect()),
-        "font.instance.remove" | "font.instance.cleanUp" => Placed::Exports(Vec::new()),
         _ => return None,
     })
 }
 
 /// After a run of `id` the person asked for: the masters or exports it added or moved become the selection of their
-/// tab's list, so what is typed next goes to them. A removal leaves nothing selected, which shows the first entry.
+/// tab's list, so what is typed next goes to them. One that is removed stays selected by its id: Undo brings it back so, and the first
+/// entry shows while no selected one is there.
 pub fn after_run(app: &mut GlyphCraftApp, id: &str, reply: &Value) {
     match placed(id, reply) {
         Some(Placed::Masters(places)) => {

@@ -1,21 +1,24 @@
 //! What keeps the tabs in step with the document: tabs opened from its display strings when it opens, the open tabs
-//! written back into them before a save (`text.displayStrings`), and glyph names that a command renamed or removed
+//! written back into them before a save (`text.displayStrings`), and glyph names that a change of the font gave or took
 //! (`tabs.windowHoldsFontViewPlusEditTabs`).
 //!
 //! A tab is written as what it shows: its text while the canvas shows the text, else the one glyph it shows. A tab
-//! that a command left without glyphs closes and is not kept for Reopen Last Closed Tab; a closed tab it left without
+//! that a change left without glyphs closes and is not kept for Reopen Last Closed Tab; a closed tab it left without
 //! glyphs is forgotten.
 
-use std::collections::HashSet;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use glyphcraft_engine::font_changes::FontChange;
 use glyphcraft_engine::model::{Font, param_flag};
 use glyphcraft_textlayout::{Charmap, Item, MAX_ITEMS, Text, parse_prefix};
-use serde_json::Value;
 
-use super::{EditTab, MAX_TABS, TabState, first_glyph, parked_glyph, take_live};
+use super::picks::Picks;
+use super::{DocumentTabs, EditTab, MAX_TABS, TabState, first_glyph, parked_glyph, take_live};
+use crate::app::carry::Names;
 use crate::app::{GlyphCraftApp, ViewState};
 use crate::canvas::text::TabText;
+use crate::shell::kerning_tools::EditorSide;
 
 /// The tab texts for a document's display strings, at most `room` of them, and a warning for each string that was
 /// cut to the tab item limit or could not be read, and for the strings past `room`, which are not read.
@@ -124,127 +127,116 @@ pub(crate) fn store_display_strings(app: &mut GlyphCraftApp) {
     }
 }
 
-/// The glyph renames in the reply of command `id` run with `params`, old name first.
-pub fn renames(id: &str, params: &Value, reply: &Value) -> Vec<(String, String)> {
-    match id {
-        "glyph.rename" => {
-            let (Some(old), Some(new)) = (params.get("glyph").and_then(Value::as_str), reply.get("glyph").and_then(Value::as_str)) else {
-                return Vec::new();
-            };
-            vec![(old.to_string(), new.to_string())]
+/// Brings what is remembered of the font that changed in line with it: the tabs, Font View's selection and what is picked beside
+/// them, whether its tabs show or are put away. Renamed glyphs keep their places in all of them. Removed glyphs leave the tabs, and
+/// stay in Font View's selection, where Undo brings them back.
+pub(crate) fn carry(app: &mut GlyphCraftApp, change: &FontChange) {
+    let Some(names) = Names::of(change) else { return };
+    let right = app.view.kerning_tools.groups.side == EditorSide::Left;
+    if app.view.tabs.document == Some(change.document) {
+        let mut picks = Picks::default();
+        picks.swap(&mut app.view);
+        picks.carry(change, &names, right);
+        picks.swap(&mut app.view);
+        if !names.same_glyphs() {
+            carry_shown(app, &names);
         }
-        "edit.findAndReplace" | "glyph.updateGlyphInfo" => reply
-            .get("renamed")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(|r| Some((r.get("from")?.as_str()?.to_string(), r.get("to")?.as_str()?.to_string())))
-            .collect(),
-        _ => Vec::new(),
+    } else if let Some(kept) = app.view.tabs.others.get_mut(&change.document) {
+        kept.picks.carry(change, &names, right);
+        if !names.same_glyphs() {
+            carry_kept(kept, &names);
+        }
     }
+    app.tools.rename_remembered(change.document, &names);
 }
 
-/// After engine command `id` ran with `params` and returned `reply`: renamed glyphs keep their places in every tab of
-/// the active document and in Font View's selection, and removed glyphs leave its tabs. `before` is the active
-/// document's id and font before the command; `switched` says whether another document's tabs show now, whose tabs
-/// were put away unchanged.
-pub(crate) fn after_command(app: &mut GlyphCraftApp, id: &str, params: &Value, reply: &Value, before: Option<(u64, Arc<Font>)>, switched: bool) {
-    let Some((doc, font)) = app.session.active().map(|d| (d.id, Arc::clone(&d.font))) else { return };
-    let old = match before {
-        Some((was, old)) if was == doc && !switched && !Arc::ptr_eq(&old, &font) => old,
-        _ => return,
-    };
-    for (from, to) in renames(id, params, reply) {
-        if from != to {
-            rename(app, &from, &to);
-        }
-    }
-    // Glyph names a tab holds that the font did not have before (a display string may name one) stay.
-    let gone: HashSet<&str> = old.glyphs.iter().map(|g| g.name.as_str()).filter(|name| font.glyph(name).is_none()).collect();
-    if !gone.is_empty() {
-        remove(app, &|name: &str| gone.contains(name));
-    }
-}
-
-/// Points the tabs and Font View's selection at glyph `new` where they named `old`.
-fn rename(app: &mut GlyphCraftApp, old: &str, new: &str) {
-    let rename_name = |name: &mut String| {
-        if name == old {
-            *name = new.to_string();
-        }
-    };
+/// The tab set that shows. While the showing tab closes because it has no glyphs left, Font View shows.
+fn carry_shown(app: &mut GlyphCraftApp, names: &Names<'_>) {
     let view = &mut app.view;
-    view.font_view.selected.iter_mut().for_each(rename_name);
-    view.font_view.anchor.iter_mut().for_each(rename_name);
+    view.font_view.selected.iter_mut().chain(&mut view.font_view.anchor).for_each(|name| names.glyph(name));
+    app.tools.rename_glyph(names);
     let live = view.tabs.live;
-    if live.is_some() {
-        view.glyph.iter_mut().for_each(rename_name);
-        rename_in_text(&mut view.text.text, old, new);
+    let mut emptied = Vec::new();
+    if let Some(id) = live
+        && let Some(empty) = go_along(&mut view.text.text, &mut view.glyph, &mut view.layers.layers, names)
+    {
         view.text.touch();
-        if let Some(layer) = view.layers.layers.remove(old) {
-            view.layers.layers.insert(new.to_string(), layer);
-        }
-        app.tools.rename_glyph(old, new);
+        emptied.extend(empty.then_some(id));
     }
-    let tabs = &mut app.view.tabs;
-    let parked = tabs.tabs.iter_mut().filter(|t| Some(t.id) != live).chain(tabs.closed.iter_mut().map(|(_, t)| t));
-    for tab in parked {
-        let state = &mut tab.state;
-        state.glyph.iter_mut().for_each(rename_name);
-        rename_in_text(&mut state.text.text, old, new);
-        if let Some(layer) = state.layers.remove(old) {
-            state.layers.insert(new.to_string(), layer);
-        }
-        state.selection.rename_glyph(old, new);
+    let tabs = &mut view.tabs;
+    emptied.extend(carry_parked(&mut tabs.tabs, &mut tabs.closed, live, names));
+    for id in emptied {
+        forget(app, id);
     }
     app.view_changed();
 }
 
-/// Drops the glyphs `gone` names from every tab; a tab left without glyphs closes and is forgotten (module doc).
-/// While the showing tab closes this way, Font View shows.
-fn remove(app: &mut GlyphCraftApp, gone: &dyn Fn(&str) -> bool) {
-    let live = app.view.tabs.live;
-    let mut emptied = Vec::new();
-    let mut changed = false;
-    if let Some(id) = live {
-        let view = &mut app.view;
-        if let Some(left) = leave(&mut view.text.text, &mut view.glyph, gone) {
-            changed = true;
-            view.text.touch();
-            if left {
-                emptied.push(id);
-            }
+/// A tab set that is put away, with the state of every tab in it.
+fn carry_kept(kept: &mut DocumentTabs, names: &Names<'_>) {
+    kept.selected.iter_mut().chain(&mut kept.anchor).for_each(|name| names.glyph(name));
+    for id in carry_parked(&mut kept.tabs, &mut kept.closed, None, names) {
+        let Some(at) = kept.tabs.iter().position(|tab| tab.id == id) else { continue };
+        let tab = kept.tabs.remove(at);
+        if kept.live == Some(id) {
+            kept.live = None;
+            kept.master = tab.state.master;
         }
-    }
-    let tabs = &mut app.view.tabs;
-    for tab in tabs.tabs.iter_mut().filter(|t| Some(t.id) != live) {
-        if let Some(left) = leave(&mut tab.state.text.text, &mut tab.state.glyph, gone) {
-            changed = true;
-            if left {
-                emptied.push(tab.id);
-            }
+        if kept.active == Some(id) {
+            kept.active = None;
         }
-    }
-    let before = tabs.closed.len();
-    tabs.closed.retain_mut(|(_, tab)| leave(&mut tab.state.text.text, &mut tab.state.glyph, gone) != Some(true));
-    changed |= tabs.closed.len() != before;
-    for id in emptied {
-        forget(app, id);
-    }
-    if changed {
-        app.view_changed();
     }
 }
 
-/// Drops the glyphs `gone` names from a tab's `text` and `glyph`. `None` when the tab named none of them; else
-/// whether the tab is left without glyphs.
-fn leave(text: &mut Text, glyph: &mut Option<String>, gone: &dyn Fn(&str) -> bool) -> Option<bool> {
-    let dropped = remove_from_text(text, gone);
-    let glyph_gone = glyph.as_deref().is_some_and(gone);
-    if glyph_gone {
-        *glyph = text.current_glyph().map(str::to_string);
+/// The tabs whose state is their own, all but `live`, and the closed ones, of which those left without glyphs are forgotten.
+/// Returns the open ones that are left without glyphs.
+fn carry_parked(tabs: &mut [EditTab], closed: &mut Vec<(usize, EditTab)>, live: Option<u64>, names: &Names<'_>) -> Vec<u64> {
+    let empty = |state: &mut TabState| {
+        state.selection.rename_glyph(names);
+        go_along(&mut state.text.text, &mut state.glyph, &mut state.layers, names) == Some(true)
+    };
+    closed.retain_mut(|(_, tab)| !empty(&mut tab.state));
+    tabs.iter_mut().filter(|tab| Some(tab.id) != live).filter_map(|tab| empty(&mut tab.state).then_some(tab.id)).collect()
+}
+
+/// Gives the glyphs of a tab the names they have now and drops those that are gone. A glyph shown in another layer than the tab's
+/// master keeps it. `None` when the tab named none of them; else whether it is left without glyphs.
+fn go_along(text: &mut Text, glyph: &mut Option<String>, layers: &mut BTreeMap<String, String>, names: &Names<'_>) -> Option<bool> {
+    names.keys(layers);
+    let changed = |name: &str| names.is_gone(name) || names.new_name(name).is_some();
+    let in_text = names_in(text).any(changed);
+    let drops = names_in(text).chain(glyph.as_deref()).any(|name| names.is_gone(name));
+    let shown = glyph.as_deref().is_some_and(changed);
+    if in_text {
+        // A current glyph that is gone gives way to the one next to the cursor.
+        let current = text.current_glyph().filter(|name| !names.is_gone(name));
+        let current = current.map(|name| names.new_name(name).unwrap_or(name).to_string());
+        rebuild(
+            text,
+            |item| match item {
+                Item::Glyph { name, .. } if names.is_gone(name) => None,
+                Item::Glyph { name, typed } => {
+                    let name = names.new_name(name).map_or_else(|| Arc::clone(name), Arc::from);
+                    Some(Item::Glyph { name, typed: *typed })
+                }
+                other => Some(other.clone()),
+            },
+            current.as_deref(),
+        );
     }
-    (dropped || glyph_gone).then_some(text.is_empty())
+    if shown {
+        // A name that is not gone got another one.
+        *glyph = match glyph.take().filter(|name| !names.is_gone(name)) {
+            Some(name) => names.new_name(&name).map(str::to_string),
+            None => text.current_glyph().map(str::to_string),
+        };
+    }
+    (in_text || shown).then(|| drops && text.is_empty())
+}
+
+/// The glyphs `text` names, with its current one.
+fn names_in(text: &Text) -> impl Iterator<Item = &str> {
+    let items = text.items().iter().filter_map(|item| if let Item::Glyph { name, .. } = item { Some(&**name) } else { None });
+    items.chain(text.current_glyph())
 }
 
 /// Removes tab `id` without keeping it for Reopen Last Closed Tab. While it was showing, Font View shows, in the
@@ -263,38 +255,6 @@ fn forget(app: &mut GlyphCraftApp, id: u64) {
     if tabs.active == Some(id) {
         tabs.active = None;
     }
-}
-
-/// Renames glyph `old` to `new` in the items and the current glyph of `text`.
-fn rename_in_text(text: &mut Text, old: &str, new: &str) {
-    let named = |item: &Item| matches!(item, Item::Glyph { name, .. } if &**name == old);
-    if !text.items().iter().any(named) && text.current_glyph() != Some(old) {
-        return;
-    }
-    let current = text.current_glyph().map(|c| if c == old { new.to_string() } else { c.to_string() });
-    rebuild(
-        text,
-        |item| {
-            Some(match item {
-                Item::Glyph { name, typed } if &**name == old => Item::Glyph { name: Arc::from(new), typed: *typed },
-                other => other.clone(),
-            })
-        },
-        current.as_deref(),
-    );
-}
-
-/// Drops the glyph items of `text` that `gone` names; a current glyph it names gives way to the glyph next to the
-/// cursor. Returns whether anything was dropped.
-fn remove_from_text(text: &mut Text, gone: &dyn Fn(&str) -> bool) -> bool {
-    let named = |item: &Item| matches!(item, Item::Glyph { name, .. } if gone(name));
-    let current_gone = text.current_glyph().is_some_and(gone);
-    if !text.items().iter().any(named) && !current_gone {
-        return false;
-    }
-    let current = if current_gone { None } else { text.current_glyph().map(str::to_string) };
-    rebuild(text, |item| (!named(item)).then(|| item.clone()), current.as_deref());
-    true
 }
 
 /// Passes every item of `text` through `f`, dropping those it returns `None` for, and makes `current` the current

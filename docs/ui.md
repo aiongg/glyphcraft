@@ -223,8 +223,10 @@ to a command, a projection, the close decision) is a plain test on `GlyphCraftAp
   the edit view start from `GlyphCraftApp::with_edit_tab` (and `TestApp`, which uses it): the app with one Edit View tab
   showing the font's first glyph. `shell/tabs/upkeep.rs` keeps the tabs in step with the document: File › Open (and a
   URL that opens a file) adds a tab per display string behind Font View, Save and Save As write the open tabs into
-  the display strings first, and after each engine command renamed glyphs keep their places in the tabs and removed
-  glyphs leave them (a tab left without glyphs closes and is forgotten). Cmd+Alt+2 to Cmd+Alt+9 show tabs 2 to 9 (numbered shortcuts, below).
+  the display strings first, and with each change of the font renamed glyphs keep their places in the tabs and removed
+  glyphs leave them (a tab left without glyphs closes and is forgotten), also in the tabs of a document that is not in front.
+  `app/carry.rs` hands it the changes, which the engine tells (`docs/engine-api.md`, "What a change did"): a command, Undo and
+  Redo, a script and a file read again are all the same to it. Cmd+Alt+2 to Cmd+Alt+9 show tabs 2 to 9 (numbered shortcuts, below).
 - **Numbered shortcuts.** A shortcut that stands for a numbered series runs one command with the number as a
   parameter: Cmd+1 to Cmd+9 run `view.selectMaster {master}`, Cmd+Alt+2 to Cmd+Alt+9 run `view.showTab {index}`.
   `shell/numbered_keys.rs` lists them; `app::catalog` gives each its own catalog definition through

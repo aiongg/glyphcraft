@@ -150,7 +150,7 @@ pub struct Scheme {
     pub names: Rc<[Option<String>]>,
     pub shown: usize,
     /// The weight, when it has palettes of its own.
-    own: Option<String>,
+    pub(in crate::places) own: Option<String>,
 }
 
 impl Scheme {

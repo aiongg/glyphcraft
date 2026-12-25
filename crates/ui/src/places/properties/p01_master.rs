@@ -7,11 +7,13 @@
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Rect, Sense, Ui, pos2, vec2};
+use glyphcraft_engine::font_changes::FontChange;
 use glyphcraft_model::{Font, Master, MetricDef, StemDef, metric};
 use serde_json::{Value, json};
 
 use super::Of;
 use super::location::{self, Placed};
+use crate::app::carry::{moves_rows, row_in};
 use crate::places::kit::panel::{
     Choice, HeadIcon, IconButton, Kind, List, MenuRow, Number, Row, Section, Text, context_menu, follow, list, one, row, what,
 };
@@ -203,6 +205,21 @@ fn with_slot(room: Rect) -> (Rect, Rect) {
 }
 
 impl Form {
+    /// The field for a new name stays on its stem or number. It goes when that one is gone.
+    pub fn carry(&mut self, change: &FontChange) {
+        if !moves_rows(change) {
+            return;
+        }
+        let (before, after) = (&change.before, &change.after);
+        self.renames = self.renames.and_then(|(named, passes)| {
+            let named = match named {
+                Named::Stem(nth) => Named::Stem(row_in(change, &before.stems, &after.stems, nth)?),
+                Named::Number(nth) => Named::Number(row_in(change, &before.numbers, &after.numbers, nth)?),
+            };
+            Some((named, passes))
+        });
+    }
+
     pub fn show(&mut self, ui: &mut Ui, of: &mut Of<'_>, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<MasterWords>();
         let words: &MasterWords = &words;

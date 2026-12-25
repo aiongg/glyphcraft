@@ -47,6 +47,7 @@ use std::sync::Arc;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Key, Rect, Response, Ui, pos2};
+use glyphcraft_engine::font_changes::FontChange;
 use serde_json::{Value, json};
 
 use self::arrange::Pane;
@@ -319,6 +320,10 @@ fn add(cx: &mut PlaceCx<'_>) {
 }
 
 impl Place for FeaturesPlace {
+    fn carry(&mut self, change: &FontChange) {
+        self.properties.carry(change);
+    }
+
     fn another_font(&mut self) {
         self.properties = Properties::default();
     }

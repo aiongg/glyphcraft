@@ -7,6 +7,7 @@
 
 pub mod about;
 pub mod appearance;
+pub(crate) mod carry;
 pub mod catalog;
 pub mod clipboard;
 pub mod clock;
@@ -405,6 +406,8 @@ pub struct GlyphCraftApp {
     pub(crate) faces_for: Option<String>,
     /// The window with places, while it shows in place of the one with panels (`crate::places`).
     pub places: Option<crate::places::frame::Places>,
+    /// The changes of the fonts that [`Self::places`] was not told of yet, because it was lent out ([`carry::follow`]).
+    pub(crate) for_places: Vec<glyphcraft_engine::font_changes::FontChange>,
     /// What the old window showed before the message that runs now.
     pub(crate) watched: Option<crate::places::frame::old_window::Shown>,
     /// The Mac's menu bar; `None` where the menus are drawn in the window (`native_menu`).
@@ -443,6 +446,7 @@ impl GlyphCraftApp {
         crate::icons::register();
         session.set_export_outside(true);
         session.set_window_commands(shortcuts::window_commands());
+        session.report_font_changes();
         let root = appearance::root();
         let mut app = GlyphCraftApp {
             session,
@@ -507,6 +511,7 @@ impl GlyphCraftApp {
             told: None,
             faces_for: None,
             places: None,
+            for_places: Vec::new(),
             watched: None,
             native_menu: None,
             status_failed: false,
@@ -566,6 +571,7 @@ impl GlyphCraftApp {
 
     fn drain_with(&mut self, saves: fn(&mut GlyphCraftApp)) {
         crate::control::note_status(self);
+        carry::follow(self);
         // Before the messages: the click that closed the field may have changed what is edited.
         crate::canvas::anchor_editor::finish(self);
         let mut failed = typed::follow(self);
@@ -611,6 +617,7 @@ impl GlyphCraftApp {
         // the tabs, and again after a close the drain answered.
         timing::time("sync", || {
             crate::shell::tabs::follow_document(self);
+            carry::follow(self);
             crate::canvas::text::sync_layer(self);
             crate::canvas::tools::apply::sync(self);
             crate::canvas::text::sync(self);
@@ -700,6 +707,7 @@ impl GlyphCraftApp {
         let watches = crate::places::frame::old_window::watch(self);
         let selects = matches!(msg, Msg::View(ViewMsg::SelectForNext(_)));
         let result = self.apply_now(msg, ask_files, origin);
+        carry::follow(self);
         if !selects {
             // A selection made for this message's command goes when the command changed nothing, failed or did not run.
             self.tools.settle();
@@ -817,11 +825,10 @@ impl GlyphCraftApp {
                 let first_name = if in_places { first_name::take(&mut self.session, &command.id, &params) } else { None };
                 let began = self.session.active().map(|d| d.revision);
                 let window_text = crate::canvas::text::commands::before_engine(self, &command.id, &mut params);
-                let before = self.session.active().map(|d| (d.id, Arc::clone(&d.font)));
                 // While a path is being drawn nothing is said of the masters: one draws them one after the other. The
                 // Backspace that takes its last node ends it.
                 let drew = self.tools.by_key;
-                let font_before = of_masters.as_ref().and(before.as_ref()).map(|(_, font)| Arc::clone(font));
+                let font_before = of_masters.as_ref().and(self.session.active()).map(|doc| Arc::clone(&doc.font));
                 crate::canvas::tools::apply::follow(self);
                 let work = if origin == Origin::Control { self.control.work.take() } else { None };
                 let result = match work {
@@ -872,8 +879,8 @@ impl GlyphCraftApp {
                     "tabs.list" => crate::shell::getters::tabs(self),
                     _ => reply,
                 };
-                let switched = crate::shell::tabs::follow_document(self);
-                crate::shell::tabs::upkeep::after_command(self, &command.id, &params, &reply, before, switched);
+                crate::shell::tabs::follow_document(self);
+                carry::follow(self);
                 // A file opened anew brings back its tabs from its display strings.
                 let mut opened = if command.id == "file.open" && reply.get("alreadyOpen").is_none() {
                     crate::shell::tabs::upkeep::open_display_strings(self)
