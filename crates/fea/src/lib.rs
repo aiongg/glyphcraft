@@ -100,6 +100,7 @@ mod limits;
 mod output;
 mod overflow;
 mod overlap;
+mod part;
 mod provider;
 mod records;
 mod resolve;
@@ -132,7 +133,8 @@ pub use output::{AnonymousBlock, Compiled, FeatureSummary, FirstPass, HeadValues
 pub use resolve::{IncludedFile, included_files};
 pub use revision::{MAX_REVISION, RevisionRule, VersionBump};
 pub use split::lookup_break;
-pub use variations::{Axis, FeaVariations, Instance, Location};
+pub use part::defines;
+pub use variations::{Axis, FeaVariations, Instance, Location, Part};
 pub use write_fonts_052::types::{GlyphId16, Tag};
 
 /// What [`compile`] and [`validate`] work on.
