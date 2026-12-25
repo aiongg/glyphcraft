@@ -105,6 +105,17 @@ impl Stage {
         pos2(self.x(x), self.origin.y - y as f32 * self.scale)
     }
 
+    /// The line of the height `y` on a screen of `pixels` per point: its middle and its thickness. It lies outside the letters,
+    /// on whole pixels as they do ([`Ink::letter`]): under those that stand on it at the baseline and below, over those that
+    /// reach up to it above the baseline.
+    pub fn height_line(&self, y: f64, pixels: f32) -> (f32, f32) {
+        let pixels = if pixels.is_finite() && pixels > 0.0 { pixels } else { 1.0 };
+        let whole = |at: f32| (at * pixels).round() / pixels;
+        let edge = whole(whole(self.origin.y) - y as f32 * self.scale);
+        let thick = pixels.round().max(1.0) / pixels;
+        (if y > 0.0 { edge - thick / 2.0 } else { edge + thick / 2.0 }, thick)
+    }
+
     pub fn x(&self, x: f64) -> f32 {
         self.origin.x + x as f32 * self.scale
     }
@@ -175,5 +186,30 @@ mod tests {
         assert_eq!(widths, [[480.0, 490.0, 480.0], [510.0, 550.0, 510.0], [540.0, 550.0, 540.0]]);
         assert_eq!(rows[1].width, 1570.0);
         assert!(rows[1].letters[1].letter.bounds.is_some());
+    }
+
+    /// The line of a height touches the flat letters that end there and does not lie on them, wherever the line of text stands,
+    /// at every zoom and on every screen.
+    #[test]
+    fn the_line_of_a_height_touches_the_letters_from_outside() {
+        for pixels in [1.0f32, 1.25, 1.5, 2.0, 3.0] {
+            for scale in [0.05f32, 0.143, 0.2145, 0.572, 3.0] {
+                for part in 0..20u8 {
+                    let stage = Stage { origin: pos2(10.0, 300.0 + f32::from(part) / 20.0), scale };
+                    // Where the ink puts the baseline of a letter.
+                    let base = (stage.origin.y * pixels).round() / pixels;
+                    for height in [-200.0f64, 0.0, 500.0, 810.0] {
+                        let end = base - height as f32 * scale;
+                        let (middle, thick) = stage.height_line(height, pixels);
+                        let near = if height > 0.0 { middle + thick / 2.0 } else { middle - thick / 2.0 };
+                        let off = (near - end).abs() * pixels;
+                        let most = if height == 0.0 { 0.01 } else { 0.51 };
+                        assert!(off <= most, "{height} at {scale}, {pixels} pixels, {part}: {off} pixels off");
+                        let on = near * pixels;
+                        assert!((on - on.round()).abs() < 0.01, "on whole pixels");
+                    }
+                }
+            }
+        }
     }
 }

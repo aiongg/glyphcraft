@@ -54,6 +54,9 @@ pub struct Look {
     pub on_hold: Color32,
     /// Guide lines on the paper.
     pub hair: Color32,
+    /// The lines of the heights behind letters: baseline, x-height, cap height, ascender, descender. Only `metric_line` of
+    /// the canvas's tokens reads it: the person can choose another color.
+    pub level: Color32,
     /// Letters the font does not have.
     pub pale: Color32,
     /// Letters of the weights nobody drew.
@@ -111,6 +114,7 @@ pub const LIGHT: Look = Look {
     soft: rgb(0xdbe7fc),
     on_hold: rgb(0xffffff),
     hair: rgb(0xe9ebed),
+    level: rgb(0xcfd3d7),
     pale: rgb(0xc3c8ce),
     between: rgb(0x7d848b),
     side: rgb(0xbcd3f8),
@@ -152,6 +156,7 @@ pub const DARK: Look = Look {
     soft: rgb(0x223555),
     on_hold: rgb(0x0d1a30),
     hair: rgb(0x2a2d30),
+    level: rgb(0x41464b),
     pale: rgb(0x4d5359),
     between: rgb(0x858c94),
     side: rgb(0x2c4a7c),
