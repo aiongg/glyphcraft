@@ -211,6 +211,7 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("file.revertGlyph", p)?;
     let saved = Arc::clone(&s.doc()?.saved);
     let font = s.font()?;
+    let saved = &*saved.for_state(font);
 
     let names: Vec<String> = match p.opt_strings("glyphs")? {
         Some(list) => {
@@ -249,7 +250,7 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(p.bad("`points` go with one glyph in `glyphs` and one layer in `layers`"));
     }
 
-    let mut copies = Copies::new(&saved, font);
+    let mut copies = Copies::new(saved, font);
     let places = Places::of(font);
     // The glyphs with a layer that comes back to a place taken since.
     let mut crowded: Vec<String> = Vec::new();
@@ -263,7 +264,7 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
         let current = font.glyph(name);
         match &layer_ids {
             None => {
-                let mut glyph = restored(font, &saved, old, current.map(|g| &**g));
+                let mut glyph = restored(font, saved, old, current.map(|g| &**g));
                 let left = leave_out_crowded(&places, &mut glyph.layers, |l| saved.master(&l.master).is_ok());
                 let same = |glyph: &Glyph| current.is_some_and(|g| **g == *glyph);
                 let mut unchanged_now = same(&glyph);
@@ -364,7 +365,7 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
                     Revert::Layers { name, layers } => font.glyph_mut(&name)?.layers = layers,
                 }
             }
-            keep_all_own_values(p.command(), font, &before, &Along::Version(&Version::of_same(&saved)))
+            keep_all_own_values(p.command(), font, &before, &Along::Version(&Version::of_same(saved)))
         })?;
     }
     let mut out = json!({"reverted": reverted, "unchanged": unchanged, "skipped": skipped});

@@ -162,7 +162,12 @@ pub fn without_unknown(font: &Font) -> Result<(Font, usize), FormatError> {
     out.glyphs = GlyphTable::from_glyphs(glyphs.collect());
     // Not part of the JSON.
     out.source.compressed = font.source.compressed;
-    Ok((out.with_ids_of(&[open]).into_owned(), dropped))
+    let mut out = out.with_ids_of(&[open]).into_owned();
+    // What was read again has the styles of `open` in their order, without their numbers.
+    for (style, was) in Arc::make_mut(&mut out.instances).iter_mut().zip(open.instances.iter()) {
+        style.style_id = was.style_id;
+    }
+    Ok((out, dropped))
 }
 
 /// Fields of the font that can be very large (`files` holds images), and are optional. Past [`LARGE`] bytes one is read by

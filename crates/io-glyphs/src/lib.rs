@@ -108,6 +108,7 @@ pub fn write(font: &Font) -> Result<String> {
 /// (`org.glyphcraft.designspace`), and what the UFO and designspace readers keep about their
 /// files under `com.glyphcraft.ufoRecords`.
 pub fn info_losses(font: &Font) -> Vec<String> {
+    let font = &*font.as_file();
     let mut out = glyph::losses(&font.glyphs, font.source.glyphs_version.unwrap_or(3));
     out.extend(layer::losses(&font.glyphs, font.source.glyphs_version.unwrap_or(3)));
     out.extend(shape::losses(&font.glyphs, font.source.glyphs_version.unwrap_or(3)));
@@ -1398,10 +1399,10 @@ fn write_master(m: &Master, axes: &[Axis], metrics: &[String], version: u32) -> 
 
 /// One glyph's dictionary in format version 3 or 4.
 fn write_glyph(g: &Glyph, axes: &[Axis], version: u32) -> Result<Dict> {
-    kept::in_glyph(&g.name, || write_glyph_in(g, version))
+    kept::in_glyph(&g.name, || write_glyph_in(g, axes, version))
 }
 
-fn write_glyph_in(g: &Glyph, version: u32) -> Result<Dict> {
+fn write_glyph_in(g: &Glyph, axes: &[Axis], version: u32) -> Result<Dict> {
     let at = format!("glyph `{}`", g.name);
     let mut e = vec![("glyphname".into(), string(&g.name))];
     // A spelling kept from reading, while it still reads as the code points. One that reads as

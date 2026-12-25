@@ -221,9 +221,20 @@ impl<T: Missing + PartialEq> PerAxis<T> {
         PerAxis::as_read(list)
     }
 
-    /// Takes the value on `gone` out. Where it was the only one, an entry that says nothing stays, on the first of the axes `left`.
+    /// Takes the value on `gone` out, and what then says nothing at the end. Where nothing is left, an entry that says nothing stays, on
+    /// the first of the axes `left`.
     fn give_up(&mut self, gone: AxisId, left: &[Axis]) {
-        if self.take(gone).is_some() && self.is_empty() {
+        if self.take(gone).is_none() {
+            return;
+        }
+        for (place, axis) in left.iter().enumerate().rev() {
+            match self.on(axis.id) {
+                Some(last) if *last == T::missing(place) => self.take(axis.id),
+                Some(_) => break,
+                None => continue,
+            };
+        }
+        if self.is_empty() {
             self.set(left.first().map_or(gone, |axis| axis.id), T::missing(0));
         }
     }
@@ -372,10 +383,14 @@ impl Font {
             known.retain(|(_, id)| Some(*id) != there);
             numbers.insert(axis.id, there.unwrap_or_else(&mut next));
         }
-        for loose in self.loose_axes() {
-            // A value that belongs to no axis on either side stays comparable; it must not come to belong to an axis there.
-            let free = !taken.contains(&loose) && !numbers.values().any(|to| *to == loose);
-            numbers.insert(loose, if free { loose } else { next() });
+        // A value that belongs to no axis on either side stays comparable: the first of them is the first there. It must not come to
+        // belong to an axis there.
+        let loose = self.loose_axes();
+        let there = others.first().filter(|_| !loose.is_empty()).map(|other| other.loose_axes()).unwrap_or_default();
+        for (nth, loose) in loose.into_iter().enumerate() {
+            let free = |id: &AxisId| !taken.contains(id) && !numbers.values().any(|to| to == id);
+            let to = there.get(nth).copied().filter(free).or(Some(loose).filter(free));
+            numbers.insert(loose, to.unwrap_or_else(&mut next));
         }
         if numbers.iter().all(|(from, to)| from == to) {
             return Cow::Borrowed(self);
@@ -383,6 +398,24 @@ impl Font {
         let mut font = self.clone();
         font.renumber_axes(&numbers);
         font.axes.count_from(highest);
+        Cow::Owned(font)
+    }
+
+    /// The font, an earlier state of a document, for what goes from it into `now`, the document as it is: an axis that is there no
+    /// longer, but for which one with the same tag came since, is that one.
+    pub fn for_state(&self, now: &Font) -> Cow<'_, Font> {
+        let mut numbers = Numbers::new();
+        let mut came: Vec<&Axis> = now.axes.iter().filter(|axis| self.axes.place(axis.id).is_none()).collect();
+        for axis in self.axes.iter().filter(|axis| now.axes.place(axis.id).is_none()) {
+            if let Some(at) = came.iter().position(|one| one.tag == axis.tag) {
+                numbers.insert(axis.id, came.remove(at).id);
+            }
+        }
+        if numbers.is_empty() {
+            return Cow::Borrowed(self);
+        }
+        let mut font = self.clone();
+        font.renumber_axes(&numbers);
         Cow::Owned(font)
     }
 

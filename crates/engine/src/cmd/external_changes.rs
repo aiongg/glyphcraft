@@ -313,7 +313,13 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
         // The saved font takes what the file changed and keeps the rest, so the document's unsaved edits stay the only
         // difference between the two.
         let since = compare(base_read, &saved_read, &saved_read, &disk_read);
-        let followed = if since.is_empty() { saved } else { Arc::new(merge(&saved, &disk, &since, &Picks::all(&since))) };
+        let followed = if since.is_empty() {
+            saved
+        } else {
+            let mut merged = merge(&saved, &disk, &since, &Picks::all(&since));
+            doc.ids.number_state(&mut merged, &doc.font);
+            Arc::new(merged)
+        };
         doc.saved = if same || same_font_but_notes(&followed, &doc.font) { doc.font.clone() } else { followed };
         doc.recovered &= !same;
         let saved_is_file = if Arc::ptr_eq(&doc.saved, &doc.font) { same } else { same_font_but_notes(&alike(&doc.saved), &disk_read) };
@@ -928,7 +934,11 @@ fn replace_font(s: &mut Session, i: usize, label: &str, mut next: Font) -> Resul
 fn glyph_text(p: &Params, cur: &Font, disk: &Font, name: &str) -> Result<(Vec<(char, String)>, bool)> {
     let text = |f: &Font| -> Result<String> {
         match f.glyphs.get(name) {
-            Some(g) => serde_json::to_string_pretty(&**g).map_err(|e| EngineError::Internal(e.to_string())),
+            Some(g) => {
+                let mut glyph = Glyph::clone(g);
+                glyph.layers.iter_mut().for_each(|layer| layer.leave_axes(&f.axes));
+                serde_json::to_string_pretty(&glyph).map_err(|e| EngineError::Internal(e.to_string()))
+            }
             None => Ok(String::new()),
         }
     };

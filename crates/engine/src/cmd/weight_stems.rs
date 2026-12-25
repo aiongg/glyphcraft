@@ -129,7 +129,7 @@ impl Meter {
                 *slot = v;
             }
         }
-        let on = font.masters.iter().filter(|m| on_line(&home, &m.location, axis)).map(|m| m.location.design(&font.axes, axis));
+        let on = font.masters.iter().filter(|m| on_line(&home, &m.location.in_order(&font.axes), axis)).map(|m| m.location.design(&font.axes, axis));
         let drawn = sorted(on.collect());
         if drawn.len() < 2 {
             return Err(p.bad(format!("the line along `{tag}` has fewer than two masters, so the glyph is as thick everywhere")));
@@ -415,7 +415,8 @@ fn set_places(s: &mut Session, v: &Value) -> Result<Value> {
         let mut changed = Vec::new();
         for (i, instance) in instances.iter_mut().enumerate().filter(|(_, i)| i.kind.is_none()) {
             let Some(to) = moved(&moves, instance.location.design(&font.axes, axis)) else { continue };
-            instance.location = (0..count).map(|k| if k == axis { to } else { instance.location.design(&font.axes, k) }).collect();
+            let place: Vec<f64> = (0..count).map(|k| if k == axis { to } else { instance.location.design(&font.axes, k) }).collect();
+            instance.location = font.axes.at(place);
             changed.push(i);
         }
         Ok(changed)

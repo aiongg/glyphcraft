@@ -11,7 +11,7 @@
 
 use std::borrow::Cow;
 use std::collections::hash_map::Entry;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::{Axis, Font, Instance};
@@ -29,6 +29,9 @@ impl AxisId {
         AxisId(number)
     }
 }
+
+/// Of how many styles with one name one is looked for ([`Ids::number_state`]).
+const MOST_ALIKE: usize = 64;
 
 /// Which style of its document one is. The default is that of a style no document has yet.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -69,6 +72,38 @@ impl Ids {
     /// them has gets a number that was never given, also not to an axis undo took back, so that the font can become a state too.
     pub fn of_document<'a>(&self, font: &'a Font, states: &[&Font]) -> Cow<'a, Font> {
         font.with_ids_above(self.axis, states)
+    }
+
+    /// Makes `font`, whose axes [`Ids::of_document`] numbered, a state of the document that is `known` as it is now. A style without
+    /// a number is the one there that says the same, else the one with its name, else a new one.
+    pub fn number_state(&mut self, font: &mut Font, known: &Font) {
+        let nameless = |style: &Instance| style.style_id == StyleId::default();
+        if font.instances.iter().any(nameless) {
+            let mut taken: HashSet<StyleId> = font.instances.iter().map(|style| style.style_id).collect();
+            let alike: [fn(&Instance, &Instance) -> bool; 2] = [|one, other| one == other, |one, other| one.name == other.name];
+            for alike in alike {
+                // The styles of one name in their order, so that a long list is gone through once.
+                let mut there: HashMap<&str, Vec<&Instance>> = HashMap::new();
+                for style in known.instances.iter().filter(|style| !taken.contains(&style.style_id)) {
+                    there.entry(&style.name).or_default().push(style);
+                }
+                for style in Arc::make_mut(&mut font.instances).iter_mut().filter(|style| nameless(style)) {
+                    let Some(rest) = there.get_mut(style.name.as_str()) else { continue };
+                    if let Some(at) = rest.iter().take(MOST_ALIKE).position(|one| alike(style, one)) {
+                        style.style_id = rest.remove(at).style_id;
+                        taken.insert(style.style_id);
+                    }
+                }
+            }
+            number_in(&mut font.instances, None, &mut self.style);
+        }
+        self.go_on_past(font);
+    }
+
+    /// Counts on from the numbers of `font`, a state of the document: none of them is given to another axis or style.
+    pub fn go_on_past(&mut self, font: &Font) {
+        self.axis = self.axis.max(font.axes.highest()).max(font.highest_axis_named(None));
+        self.style = font.instances.iter().map(|style| style.style_id.0).fold(self.style, u32::max);
     }
 
     /// Counts on from where `other` is, if that is further.
