@@ -471,10 +471,11 @@ pub fn create_dir_all(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// [`std::fs::remove_file`]; a dry run takes back a planned write, or records the removal.
+/// [`std::fs::remove_file`], which a failed [`crate::rollback::atomic`] takes back; a dry run takes back a planned write, or records the removal.
 pub fn remove_file(path: &Path) -> io::Result<()> {
     crate::access::may_write(path)?;
     if !diverted(path) {
+        crate::rollback::note(path);
         return std::fs::remove_file(path);
     }
     let key = key(path);
