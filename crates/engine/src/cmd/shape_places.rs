@@ -23,7 +23,7 @@ use std::sync::Arc;
 
 use glyphcraft_geom::{Point, Vec2};
 use glyphcraft_interp::labels::layer_title;
-use glyphcraft_model::attach::{self, CapHint};
+use glyphcraft_model::attach::{self, Attachment, CapHint};
 use glyphcraft_model::corner::{self, CornerAlignment, CornerHint, CornerTarget};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::shown_metrics::{SHOULDER_HEIGHT, shown_metrics};
@@ -693,14 +693,29 @@ impl<'f> Planner<'f> {
     }
 
     /// What fails on `tried`, which is `layer` with new hints from `first` on: the new ones, counted from there, and `None` for
-    /// the layer as a whole or for an old one that fitted without them.
+    /// the layer as a whole or for an old one that fitted without them. A cap that takes the edge of a segment component or a
+    /// brush fails too: the fitting would lay that one along the last edge of the cap.
     pub fn unfitted(&self, layer: &Layer, tried: &Layer, first: usize) -> Vec<(Option<usize>, String)> {
         let failed = match attach::fit_layer(self.font, tried) {
             Err(e) => return vec![(None, e.to_string())],
             Ok(fit) => fit.map(|fit| fit.failed).unwrap_or_default(),
         };
-        let mut before: Option<Vec<&Hint>> = None;
+        let (old, new) = tried.info.hints.split_at_checked(first).unwrap_or((&tried.info.hints, &[]));
+        let along: Vec<(usize, usize, Attachment)> = old
+            .iter()
+            .filter_map(|h| attach::attachment(h).ok().flatten())
+            .filter(|a| !matches!(a, Attachment::Cap(_)))
+            .map(|a| (a.origin().0, a.origin().1, a))
+            .collect();
         let mut out = Vec::new();
+        for (i, cap) in new.iter().enumerate().filter_map(|(i, h)| Some((i, attach::cap_hint(h).ok()??))) {
+            let Some(Shape::Path(path)) = layer.shapes.get(cap.shape) else { continue };
+            let second = cap.node.checked_add(1).and_then(|n| n.checked_rem(path.nodes.len()));
+            if let Some((_, _, a)) = along.iter().find(|(shape, node, _)| *shape == cap.shape && Some(*node) == second) {
+                out.push((Some(i), format!("it would push out the {} `{}`, which lies on the same edge", a.noun(), a.name())));
+            }
+        }
+        let mut before: Option<Vec<&Hint>> = None;
         for f in failed {
             if let Some(new) = f.hint.checked_sub(first) {
                 out.push((Some(new), f.message));

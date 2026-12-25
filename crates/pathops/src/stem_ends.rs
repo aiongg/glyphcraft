@@ -220,6 +220,9 @@ struct Terminal {
     stem: Vec2,
     /// The level edge is reached outside the line of the stem's side.
     outward: bool,
+    /// Set where it is reached beyond the other side: the way crosses the whole stem, as the bottom of `J` does, and is no
+    /// drawing at a corner. The reason is that of the stem.
+    across: Option<NoEnd>,
 }
 
 /// The x of the line through `line` at height `y`; the line is not level.
@@ -433,7 +436,7 @@ impl Search<'_> {
         if within(at.y) {
             match run(ring, node, forward) {
                 Ok(run) if run.toward == inward => {
-                    let terminal = Terminal { contour, run, way: vec![node], stem, outward: false };
+                    let terminal = Terminal { contour, run, way: vec![node], stem, outward: false, across: None };
                     if self.is_corner(at, stem, inward)? {
                         return Some(Ok(terminal));
                     }
@@ -451,16 +454,23 @@ impl Search<'_> {
         // The side turns into a curve, and no straight line leads away from the stem since: round the bottom of a narrow
         // counter the way comes to the other stroke, which joins nothing.
         let mut turns = Way::new(ring, node, forward).is_some_and(|step| step.line().is_none());
+        // It came to the height that way, or turned back from it: whatever follows, the end is round.
+        let mut round = false;
+        let near_edge = if self.options.head { self.options.low } else { self.options.high };
         for _ in 0..DRAWING_NODES {
             let Some(last) = way.last().copied() else { break };
             let Some(step) = Way::new(ring, last, forward) else { break };
             turns &= step.line().is_none_or(|line| is_steep(line.p1 - line.p0));
+            if let (true, Some(a), Some(b)) = (turns, point(ring, last), point(ring, step.to)) {
+                round |= (b.y - near_edge) * self.out() >= 0.0 || (b.y - a.y) * self.out() < -ON_LINE;
+            }
+            let round = round || turns;
             let near = |p: Point| {
                 let inside = (at.y - p.y) * self.out();
                 (p.x - x_at(own, p.y)).abs() <= reach && inside <= depth.min(ALONG) && -inside <= depth * 2.0
             };
             if !step.pieces.iter().all(|piece| [piece.start(), piece.end(), piece.eval(0.5)].into_iter().all(near)) || way.contains(&step.to) {
-                why = why.or(Some(if turns { NoEnd::Round } else { leads(&step, own, other) }));
+                why = why.or(Some(if round { NoEnd::Round } else { leads(&step, own, other) }));
                 break;
             }
             way.push(step.to);
@@ -473,15 +483,17 @@ impl Search<'_> {
                 Ok(run) if run.toward == inward => {
                     let at_least = self.options.em * DRAWING_REACH;
                     let thick = thickness(&drawn, own, at_least, p.y);
-                    if (p.x - x_at(own, p.y)).abs() > at_least && thick * 2.0 >= width {
-                        why = Some(if turns { NoEnd::Round } else { NoEnd::Joined });
+                    let bent = if round { NoEnd::Round } else { NoEnd::Joined };
+                    let off = (p.x - x_at(own, p.y)) * inward;
+                    let across = (off > width + ON_LINE).then_some(bent);
+                    if across.is_none() && off.abs() > at_least && thick * 2.0 >= width {
+                        why = Some(bent);
                         break;
                     }
-                    let outward = (p.x - x_at(own, p.y)) * inward < 0.0;
-                    return Some(Ok(Terminal { contour, run, way, stem, outward }));
+                    return Some(Ok(Terminal { contour, run, way, stem, outward: off < 0.0, across }));
                 }
                 Ok(_) => {}
-                Err(_) if turns => why = why.or(Some(NoEnd::Round)),
+                Err(_) if round => why = why.or(Some(NoEnd::Round)),
                 Err(_) => why = why.or(Way::new(ring, step.to, forward).map(|step| leads(&step, own, other))),
             }
         }
@@ -560,6 +572,10 @@ fn leads(step: &Way, own: &Line, other: &Line) -> NoEnd {
 fn end_of(stem: &Found, [left, right]: [Option<Terminal>; 2], found: &[Found], shape: &Loaded, real: &Loaded, own: usize) -> Result<StemEnd, NoEnd> {
     let closes = |a: &Terminal, b: &Terminal| a.contour == b.contour && a.run.end == b.run.start && b.run.end == a.run.start;
     let whole = matches!((&left, &right), (Some(a), Some(b)) if closes(a, b));
+    let across = [&left, &right].into_iter().flatten().find_map(|t| t.across);
+    if let Some(why) = across.filter(|_| whole) {
+        return Err(why);
+    }
     // The level edge of a half end is a side of a crossbar.
     let bar = |t: &Terminal| {
         let of_run =
@@ -571,12 +587,12 @@ fn end_of(stem: &Found, [left, right]: [Option<Terminal>; 2], found: &[Found], s
     };
     let mut lacks: Option<NoEnd> = None;
     let mut corner = |t: Option<Terminal>| {
-        let t = t.filter(|t| whole || (bar(t) && (t.way.len() == 1 || t.outward)))?;
+        let t = t.filter(|t| whole || (bar(t) && (t.way.len() == 1 || t.outward) && t.across.is_none()))?;
         real_corner(&t, shape, real, own).map_err(|why| lacks = lacks.max(Some(why))).ok()
     };
     let (left, right) = (corner(left), corner(right));
     if left.is_none() && right.is_none() {
-        return Err(lacks.map_or(NoEnd::Joined, |why| why.max(NoEnd::Joined)));
+        return Err(lacks.map_or(across.unwrap_or(NoEnd::Joined), |why| why.max(NoEnd::Joined)));
     }
     let lacks = lacks.filter(|_| whole);
     let whole = whole && left.is_some() && right.is_some();

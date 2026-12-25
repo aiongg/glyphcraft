@@ -492,10 +492,12 @@ fn large_components_that_touch_nothing_are_too_complex() {
     assert!(e.contains("work limit") && e.contains("`A`"), "{e}");
 }
 
-/// A shape that hung before still hangs afterwards: a cap that would take the edge of a segment component stays away.
+/// A shape that hung before still hangs afterwards, on its own edge: a cap that would take the edge of a segment component
+/// stays away.
 #[test]
 fn a_new_shape_pushes_out_none_that_fitted() {
-    let mut font = with(&[("_segment.wave", |_| vec![lines(false, &[(0.0, 0.0), (100.0, 30.0), (200.0, 0.0)])])]).font().unwrap().clone();
+    let s = with(&[("_segment.wave", |_| vec![lines(false, &[(0.0, 0.0), (100.0, 30.0), (200.0, 0.0)])])]);
+    let mut font = s.font().unwrap().clone();
     for layer in font.glyph_mut("_segment.wave").unwrap().layers.iter_mut() {
         layer.anchors = vec![Anchor::new("start", 0.0, 0.0), Anchor::new("end", 200.0, 0.0)];
     }
