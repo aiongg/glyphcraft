@@ -1618,6 +1618,11 @@ impl Session {
     /// Records in the event log what changed since it last looked: documents opened, saved and closed, the active
     /// document, the settings, the extensions, the glyph data and the view switches.
     fn observe_events(&mut self) {
+        if let Some(selected) = &mut self.tool_state.instructor.selected
+            && let Some(doc) = self.docs.iter().find(|doc| doc.id == selected.doc)
+        {
+            selected.follow(&doc.font);
+        }
         let marks = events::SessionMarks {
             settings: self.settings.clone(),
             extensions: (self.extensions.revision(), self.extensions.safe_mode),

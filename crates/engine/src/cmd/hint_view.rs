@@ -241,7 +241,7 @@ fn select_instructions(s: &mut Session, v: &Value) -> Result<Value> {
         }
     };
     let doc = s.active().ok_or_else(|| p.bad("no document open"))?;
-    let (doc_id, font) = (doc.id, doc.font.clone());
+    let font = doc.font.clone();
     let layer = layer.unwrap_or_else(|| main_master(&font));
     let found = font.glyph(&glyph).ok_or_else(|| p.bad(format!("there is no glyph `{glyph}`")))?;
     let found = found.layers.iter().find(|l| l.id == layer).ok_or_else(|| p.bad(format!("glyph `{glyph}` has no layer `{layer}`")))?;
@@ -260,7 +260,7 @@ fn select_instructions(s: &mut Session, v: &Value) -> Result<Value> {
         .instructor
         .selected
         .as_ref()
-        .filter(|sel| sel.doc == doc_id && sel.glyph == glyph && sel.layer == layer)
+        .filter(|sel| sel.doc == doc.id && sel.glyph == glyph && sel.layer == layer)
         .map(|sel| sel.instructions.clone())
         .unwrap_or_default();
     current.retain(|&i| i < list.len());
@@ -276,7 +276,8 @@ fn select_instructions(s: &mut Session, v: &Value) -> Result<Value> {
             }
         }
     }
-    s.tool_state.instructor.selected = Some(SelectedInstructions { doc: doc_id, glyph, layer, instructions: current });
+    let selected = SelectedInstructions::of(doc, glyph, layer, current);
+    s.tool_state.instructor.selected = Some(selected);
     Ok(state(s))
 }
 

@@ -426,6 +426,13 @@ pub fn active_master<'a>(font: &'a Font, view: &ViewState) -> Option<&'a Master>
     glyphcraft_editing::target::active_master(font, &edit_target(font, view, None))
 }
 
+/// `selection`, which is of what the canvas edits now, by ids; an empty one where no layer is edited.
+pub fn held(app: &GlyphCraftApp, selection: &Selection) -> Held {
+    let Some((font, layer)) = app.session.font().ok().and_then(|font| Some((font, active_layer(font, &app.view)?))) else { return Held::default() };
+    let global = active_master(font, &app.view).map(|master| master.guides.as_slice()).unwrap_or_default();
+    Held::of(selection, layer, side(&app.view), global)
+}
+
 /// What the canvas edits now: the edited glyph's active layer, on the edited side.
 pub fn target(session: &Session, view: &ViewState) -> Option<Target> {
     glyphcraft_editing::target::resolve_active(session, &edit_target(session.font().ok()?, view, None))

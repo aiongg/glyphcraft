@@ -115,6 +115,7 @@ pub(crate) fn carry(app: &mut GlyphCraftApp, change: &FontChange, names: Option<
         picks.swap(&mut app.view);
         picks.carry(change, names, right);
         picks.swap(&mut app.view);
+        crate::dialogs::review_hints::carry(&mut app.view.hinting.review, change, names);
         if let Some((at, mut old)) = column {
             old.iter_mut().for_each(|glyph| names.glyph(glyph));
             app.view.space_center.selected = row_after(&old, &space_columns(&app.view, &change.after), at, false);

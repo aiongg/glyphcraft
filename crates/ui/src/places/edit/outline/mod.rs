@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use craft::ui::runtime::env::{Env, Label};
 use egui::{Align, Key, Layout, Modifiers, Order, Painter, PointerButton, Pos2, Rect, Ui, pos2, vec2};
-use glyphcraft_tools::{PointerKind, Selection};
+use glyphcraft_tools::{Held, PointerKind, Selection};
 use serde_json::{Value, json};
 
 use self::bars::Pick;
@@ -126,8 +126,8 @@ struct Outline {
     note: &'static str,
     /// The letter and the weight between two drawings one tried to draw at.
     tried: Option<(Arc<str>, WeightKey)>,
-    /// The held letter in the last pass, and what was selected in it.
-    parts: Option<(Spot, Selection)>,
+    /// The held letter in the last pass, and what was selected in it, by numbers and by ids.
+    parts: Option<(Spot, Selection, Held)>,
     /// Where the button went down last on the paper.
     pressed: Option<Pos2>,
     /// The letter the last click selected; `None` where it did something else. A second click there shows the letter alone.
@@ -237,12 +237,15 @@ impl Outline {
             return;
         };
         let now = &cx.old_window().view.selected().selection;
-        let known = self.parts.as_ref().filter(|(spot, _)| *spot == held);
-        if known.is_some_and(|(_, before)| before == now) {
+        let known = self.parts.as_ref().filter(|(spot, ..)| *spot == held);
+        if known.is_some_and(|(_, before, _)| before == now) {
             return;
         }
-        let chosen = known.is_some() && !now.is_empty();
-        self.parts = Some((held, now.clone()));
+        let now = now.clone();
+        let ids = crate::canvas::tools::held(cx.old_window(), &now);
+        // An edit gives what is selected other numbers, and nothing was chosen then.
+        let chosen = known.is_some_and(|(.., before)| !before.is_same_choice(&ids)) && !now.is_empty();
+        self.parts = Some((held, now, ids));
         if chosen && !used::is_middle(ui.ctx(), cx.slot, cx.place) && !is_between(cx) && Self::is_small(canvas) {
             canvas.approach();
         }

@@ -21,7 +21,7 @@
 //! undo step; the geometry is [`crate::image`]'s.
 
 use glyphcraft_geom::{Point, Shape as _};
-use glyphcraft_model::{GradientKind, Layer, LayerSide, Shape};
+use glyphcraft_model::{GradientKind, Layer, LayerSide, Shape, ShapeId};
 use serde_json::{Map, Value, json};
 
 use crate::event::{Key, KeyEvent, PointerEvent, PointerKind};
@@ -67,6 +67,7 @@ pub struct CompatEnd {
 pub struct TtBadge {
     /// The instruction's index in the layer's list.
     pub index: usize,
+    pub id: ShapeId,
     /// The point the badge is placed from, in font units.
     pub anchor: Point,
     /// A horizontal instruction's badge sits below its anchor, a vertical one's to the left.
@@ -229,7 +230,14 @@ pub struct Handles {
     compat: Option<EndPress>,
     badge: Option<BadgePress>,
     /// The selected instructions of the edited layer.
-    instructions: Vec<usize>,
+    instructions: Vec<Picked>,
+}
+
+/// A selected instruction: its index in the layer's list, and the one it is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Picked {
+    index: usize,
+    id: ShapeId,
 }
 
 impl Handles {
@@ -239,8 +247,8 @@ impl Handles {
     }
 
     /// The selected instructions of the edited layer (the Instructor's selection), in the order they were picked.
-    pub fn instructions(&self) -> &[usize] {
-        &self.instructions
+    pub fn instructions(&self) -> Vec<usize> {
+        self.instructions.iter().map(|one| one.index).collect()
     }
 
     /// A press on a handle, a compatibility line end or a badge waits for its release.
@@ -275,9 +283,16 @@ impl Handles {
         }
     }
 
-    /// Drops the image selection when it no longer applies: something else is selected, or the image is gone,
-    /// hidden or locked.
+    /// Finds the selected instructions in the layer as it is now, and drops the image selection when it no longer
+    /// applies: something else is selected, or the image is gone, hidden or locked.
     pub fn sync(&mut self, cx: &Context<'_>) {
+        // One without an id is in no document, where nothing changes its index. Without the Instructor there are no badges.
+        self.instructions.retain_mut(|one| {
+            if let Some(badge) = cx.scene.tt_badges.iter().find(|badge| badge.id == one.id && !one.id.is_none()) {
+                one.index = badge.index;
+            }
+            one.id.is_none() || cx.scene.layer.info.hints.iter().any(|hint| hint.id == one.id)
+        });
         if self.image_selected && !(cx.selection.is_empty() && selectable(cx)) {
             self.image_selected = false;
         }
@@ -535,14 +550,16 @@ impl Handles {
                 let press = self.badge.take()?;
                 let mut out = Output::handled();
                 if !press.moved {
+                    let id = cx.scene.tt_badges.iter().find(|b| b.index == press.index).map(|b| b.id).unwrap_or_default();
+                    let picked = Picked { index: press.index, id };
                     if press.shift {
-                        if let Some(i) = self.instructions.iter().position(|&i| i == press.index) {
+                        if let Some(i) = self.instructions.iter().position(|one| one.index == press.index) {
                             self.instructions.remove(i);
                         } else {
-                            self.instructions.push(press.index);
+                            self.instructions.push(picked);
                         }
                     } else {
-                        self.instructions = vec![press.index];
+                        self.instructions = vec![picked];
                     }
                     return Some(out);
                 }
@@ -565,11 +582,11 @@ impl Handles {
         if tool != INSTRUCTOR || cx.scene.side != LayerSide::Foreground {
             return None;
         }
-        let selected: Vec<usize> = self.instructions.iter().copied().filter(|&i| cx.scene.tt_badges.iter().any(|b| b.index == i)).collect();
+        let selected: Vec<usize> =
+            self.instructions.iter().map(|one| one.index).filter(|&i| cx.scene.tt_badges.iter().any(|b| b.index == i)).collect();
         if selected.is_empty() {
             return None;
         }
-        // The positions after a deleted instruction change, so none stays selected.
         self.instructions.clear();
         let params = json!({"glyph": cx.scene.glyph, "layer": cx.scene.layer_id, "instructions": selected});
         Some(Output::with(Action::Run { invocation: Invocation::new("hint.tt.deleteInstructions", params) }))
