@@ -247,6 +247,11 @@ fn review_hints_stays_on_its_hint_when_the_list_changes() {
         run(&mut app, "hint.ps.deleteHints", json!({"glyph": "A", "hints": [deleted]}));
         assert_eq!(reviewed(&app), Some(expected), "after hint {deleted} went");
     }
+    // Also where none was left.
+    run(&mut app, "hint.ps.deleteHints", json!({"glyph": "A", "hints": [0, 1]}));
+    assert_eq!(reviewed(&app), None);
+    run(&mut app, "edit.undo", json!({}));
+    assert_eq!(reviewed(&app), Some(0));
 }
 
 fn open_menu_at(app: &mut GlyphCraftApp, at: Pos2) -> crate::app::context_menu::CanvasMenu {

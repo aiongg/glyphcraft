@@ -29,14 +29,17 @@ the path changes in the same edit. With ids the answer is certain, and a command
 
 ## What a command has to do
 
-Nothing, but for two cases:
+Nothing in most cases. The exceptions:
 
 - It puts a node of another layer into a path that stays: `Node::anew()` first, since the id is that of another node there.
 - It puts an earlier or other state of a layer in place, with what that state says of its nodes: it tells the end of the edit so
   (`Renumbered::put_back` and its like).
+- It makes a shape that is none of those before, though it may look like one that goes: `Shape::anew()`.
+- It removes overlaps: it says so in `Renumbered::overlap`, so that what was on a node that went moves to the nearest one it made.
 
 A shape or node without an id is compared with those that are gone from its layer, by its place and then by its index. So a command
-may draw an outline anew and keep what is on it. What is not found is new, and what named it goes with a message.
+may draw an outline anew and keep what is on it. What is not found is new. What named a node that is gone goes with a message, but for two
+things: a PostScript hint ends at the height where the node was, and a stored selection gets shorter without one.
 
 ## Limits
 

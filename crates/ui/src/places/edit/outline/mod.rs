@@ -127,8 +127,8 @@ struct Outline {
     note: &'static str,
     /// The letter and the weight between two drawings one tried to draw at.
     tried: Option<(Arc<str>, WeightKey)>,
-    /// The held letter in the last pass, and what was selected in it, by numbers and by ids.
-    parts: Option<(Spot, Selection, Held)>,
+    /// The held letter in the last pass and its weight, and what was selected in it, by numbers and by ids.
+    parts: Option<((Spot, WeightKey), Selection, Held)>,
     /// Where the button went down last on the paper.
     pressed: Option<Pos2>,
     /// The letter the last click selected; `None` where it did something else. A second click there shows the letter alone.
@@ -233,7 +233,8 @@ impl Outline {
     /// Comes near to a small letter when a part of it was chosen in a panel: only a letter that is open shows which part it
     /// is, and moves it with the arrows.
     fn follow_parts(&mut self, ui: &Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
-        let Some(held) = canvas.held_spot() else {
+        // Another weight is another drawing, with ids of its own.
+        let Some(held) = canvas.held_spot().map(|spot| (spot, cx.view.key())) else {
             self.parts = None;
             return;
         };
