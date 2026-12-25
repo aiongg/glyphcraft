@@ -14,8 +14,9 @@
 //! checksum of the glyph order they belong to under [`GLYPH_SET_KEY`] ([`store_tables`]). These
 //! tables index glyphs by id, and none of them can be rebuilt from the model, so a compile copies
 //! them only when asked and only when the built glyph order has the same checksum. The tables of
-//! [`DRAWN_TABLES`] also hold what the outlines and advances were, so they are copied only while
-//! the font still has those ([`drawing_checksum`], under [`DRAWING_KEY`]). A table the
+//! [`DRAWN_TABLES`] also hold what the outlines and advances were, so they are copied only into a
+//! build of the master they were made for ([`DRAWN_MASTER_KEY`]; a variable font is a build of its
+//! origin) and while the font still has those ([`drawing_checksum`], under [`DRAWING_KEY`]). A table the
 //! compile built itself is never replaced. The editor's normal export leaves them out: stale tables
 //! next to edited glyphs are worse than missing ones.
 //!
@@ -60,6 +61,8 @@ pub const GLYPH_SET_KEY: &str = "tableGlyphSet";
 pub const DRAWN_TABLES: [&str; 5] = ["CFF ", "CFF2", "hdmx", "LTSH", "VDMX"];
 /// The key of the checksum of the drawing the stored tables were made for ([`drawing_checksum`]).
 pub const DRAWING_KEY: &str = "tableDrawing";
+/// The key of the id of the master the stored tables were made for: the one at the opened font's default location.
+pub const DRAWN_MASTER_KEY: &str = "tableMaster";
 /// The key prefix of a stored table; the tag follows.
 const TABLE_KEY_PREFIX: &str = "table.";
 /// Most bytes of stored tables one compile copies.
@@ -212,9 +215,17 @@ pub fn drawing_checksum(font: &Font) -> String {
     glyph_set_checksum(&lines)
 }
 
-/// Do the outlines and advances of `font` stay those its stored tables were made for?
-fn drawing_unchanged(font: &Font) -> bool {
-    font.extra.get(Family::Binary, DRAWING_KEY).and_then(Value::as_str).is_some_and(|c| c == drawing_checksum(font))
+/// Why a build of the master `master` of `font` has other outlines or advances than the ones its stored tables were made
+/// for; `None` when it has the same.
+fn other_drawing(font: &Font, master: &str) -> Option<&'static str> {
+    let stored = |key: &str| font.extra.get(Family::Binary, key).and_then(Value::as_str);
+    let (Some(checksum), Some(made_for)) = (stored(DRAWING_KEY), stored(DRAWN_MASTER_KEY)) else {
+        return Some("the source does not record which outlines and advances the kept tables were made for");
+    };
+    if made_for != master {
+        return Some("the kept tables were made for another master");
+    }
+    (checksum != drawing_checksum(font)).then_some("outlines or advances are no longer those the kept tables were made for")
 }
 
 /// Keeps the tables of `tables` that [`STORED_TABLES`] names in `font`'s extra data, with the
@@ -222,6 +233,7 @@ fn drawing_unchanged(font: &Font) -> bool {
 /// were kept. Tables stored before are replaced. For the reader of compiled fonts.
 pub fn store_tables(font: &mut Font, tables: &[(Tag, &[u8])], order: &[String]) -> usize {
     let drawing = drawing_checksum(font);
+    let master = glyphcraft_model::axes::origin(font).map(|m| m.id.clone()).unwrap_or_default();
     let extra = Arc::make_mut(&mut font.extra);
     for tag in STORED_TABLES.iter().chain(OUTLINE_TABLES.iter()) {
         extra.remove(Family::Binary, &format!("{TABLE_KEY_PREFIX}{tag}"));
@@ -243,7 +255,9 @@ pub fn store_tables(font: &mut Font, tables: &[(Tag, &[u8])], order: &[String]) 
     if kept > 0 {
         extra.insert(Family::Binary, GLYPH_SET_KEY, Value::String(Str::new(glyph_set_checksum(order))));
         extra.insert(Family::Binary, DRAWING_KEY, Value::String(Str::new(drawing)));
+        extra.insert(Family::Binary, DRAWN_MASTER_KEY, Value::String(Str::new(master)));
     } else {
+        extra.remove(Family::Binary, DRAWN_MASTER_KEY);
         extra.remove(Family::Binary, DRAWING_KEY);
         extra.remove(Family::Binary, GLYPH_SET_KEY);
     }
@@ -265,35 +279,34 @@ pub fn stored_tables(font: &Font) -> (Vec<(Tag, &[u8])>, Option<&str>) {
 }
 
 /// The outline table `tag` (`CFF ` or `CFF2`) `font` kept from the compiled font it was opened
-/// from, when the glyph order `order` and the glyphs' drawing are those it was made for.
-fn stored_outline_table<'a>(font: &'a Font, tag: &str, order: &[String]) -> Option<&'a [u8]> {
-    let checksum = font.extra.get(Family::Binary, GLYPH_SET_KEY).and_then(Value::as_str)?;
-    if checksum != glyph_set_checksum(order) || !drawing_unchanged(font) {
-        return None;
+/// from, for a build of the master `master` with the glyph order `order`, or why it does not fit.
+fn stored_outline_table<'a>(font: &'a Font, master: &str, tag: &str, order: &[String]) -> Result<&'a [u8], &'static str> {
+    let Some(Value::Data(kept)) = font.extra.get(Family::Binary, &format!("{TABLE_KEY_PREFIX}{tag}")) else {
+        return Err("the source holds none from an opened font");
+    };
+    if font.extra.get(Family::Binary, GLYPH_SET_KEY).and_then(Value::as_str) != Some(glyph_set_checksum(order).as_str()) {
+        return Err("the font's glyph order is no longer the one it was made for");
     }
-    match font.extra.get(Family::Binary, &format!("{TABLE_KEY_PREFIX}{tag}")) {
-        Some(Value::Data(d)) => Some(d.bytes()),
-        _ => None,
-    }
+    other_drawing(font, master).map_or(Ok(kept.bytes()), Err)
 }
 
 /// `compiled` with its outline table replaced by the one `font` kept from the opened font
 /// ([`crate::Options::keep_outline_table`]). The compile's own table stays, with a warning, when
-/// the font kept none, the glyph order, an outline or an advance changed, or the build has no
-/// table of that tag.
-fn keep_outline_table(font: &Font, compiled: &mut Compiled) -> Result<(), CompileError> {
+/// the font kept none, the glyph order, an outline or an advance changed, the build is of another
+/// master, or it has no table of that tag.
+fn keep_outline_table(font: &Font, master: &str, compiled: &mut Compiled) -> Result<(), CompileError> {
     let table_error = |e: String| CompileError::Table { table: "the font directory", message: e };
     let built = FontRef::new(&compiled.bytes).map_err(|e| table_error(e.to_string()))?;
     let Some(tag) = OUTLINE_TABLES.iter().find(|t| Tag::new_checked(t.as_bytes()).ok().is_some_and(|t| built.table_data(t).is_some())) else {
         compiled.warnings.push("the outline table was not kept: the build has no CFF or CFF2 table".into());
         return Ok(());
     };
-    let Some(kept) = stored_outline_table(font, tag, &compiled.glyph_order) else {
-        compiled.warnings.push(format!(
-            "the `{}` table was not kept: the source holds none from an opened font, or its glyph order, outlines or advances are no longer those the table was made for",
-            tag.trim_end()
-        ));
-        return Ok(());
+    let kept = match stored_outline_table(font, master, tag, &compiled.glyph_order) {
+        Ok(kept) => kept,
+        Err(reason) => {
+            compiled.warnings.push(format!("the opened font's `{}` table was not kept: {reason}", tag.trim_end()));
+            return Ok(());
+        }
     };
     let mut builder = FontBuilder::new();
     for record in built.table_directory().table_records() {
@@ -307,32 +320,34 @@ fn keep_outline_table(font: &Font, compiled: &mut Compiled) -> Result<(), Compil
     Ok(())
 }
 
-/// The tags of the stored tables a build of `font` with glyph order `order` copies
-/// ([`crate::Options::pass_through_tables`]), for the compile plan.
-pub fn passed_through(font: &Font, order: &[String]) -> Vec<String> {
+/// The tags of the stored tables a build of the master `master` of `font` with glyph order `order`
+/// copies ([`crate::Options::pass_through_tables`]), for the compile plan.
+pub fn passed_through(font: &Font, master: &str, order: &[String]) -> Vec<String> {
     let (tables, checksum) = stored_tables(font);
     if checksum != Some(glyph_set_checksum(order).as_str()) {
         return Vec::new();
     }
-    let (fit, _) = split_by_drawing(font, tables);
+    let (fit, _) = split_by_drawing(font, master, tables);
     fit.iter().map(|(tag, _)| tag.to_string()).collect()
 }
 
 type Tables<'a> = Vec<(Tag, &'a [u8])>;
 
-/// `tables`, stored in `font`, that fit its drawing as it is now, and those that do not.
-fn split_by_drawing<'a>(font: &Font, tables: Tables<'a>) -> (Tables<'a>, Tables<'a>) {
+/// `tables`, stored in `font`, that fit what a build of its master `master` draws, and those that do not, with the reason.
+fn split_by_drawing<'a>(font: &Font, master: &str, tables: Tables<'a>) -> (Tables<'a>, Option<(Tables<'a>, &'static str)>) {
     let drawn = |tag: &Tag| DRAWN_TABLES.iter().any(|t| t.as_bytes() == tag.to_be_bytes().as_slice());
-    if !tables.iter().any(|(tag, _)| drawn(tag)) || drawing_unchanged(font) {
-        return (tables, Vec::new());
+    if !tables.iter().any(|(tag, _)| drawn(tag)) {
+        return (tables, None);
     }
-    tables.into_iter().partition(|(tag, _)| !drawn(tag))
+    let Some(reason) = other_drawing(font, master) else { return (tables, None) };
+    let (stale, fit) = tables.into_iter().partition(|(tag, _)| drawn(tag));
+    (fit, Some((stale, reason)))
 }
 
 /// `compiled` with the stored tables of `font` added when their glyph order is the build's, those
-/// of [`DRAWN_TABLES`] only while the font has the drawing they were made for. A warning names
-/// what was left out.
-fn pass_through(font: &Font, compiled: &mut Compiled) -> Result<(), CompileError> {
+/// of [`DRAWN_TABLES`] only into a build of `master` that has the drawing they were made for. A
+/// warning names what was left out.
+fn pass_through(font: &Font, master: &str, compiled: &mut Compiled) -> Result<(), CompileError> {
     let (tables, checksum) = stored_tables(font);
     if tables.is_empty() {
         compiled.warnings.push("no tables were passed through: the source keeps none from a compiled font".into());
@@ -346,10 +361,10 @@ fn pass_through(font: &Font, compiled: &mut Compiled) -> Result<(), CompileError
         ));
         return Ok(());
     }
-    let (tables, stale) = split_by_drawing(font, tables);
-    if !stale.is_empty() {
+    let (tables, stale) = split_by_drawing(font, master, tables);
+    if let Some((stale, reason)) = stale {
         compiled.warnings.push(format!(
-            "the tables {} kept from the opened font were left out: outlines or advances are no longer those they were made for",
+            "the tables {} kept from the opened font were left out: {reason}",
             stale.iter().map(|(t, _)| t.to_string()).collect::<Vec<_>>().join(", ")
         ));
     }
@@ -385,17 +400,18 @@ fn pass_through(font: &Font, compiled: &mut Compiled) -> Result<(), CompileError
 
 /// What the options add to a built font after assembly: the stored tables, the kept outline
 /// table, the device tables ([`crate::device_tables`]), then a stub `DSIG`.
-/// `font` is the source (`None` for a resolved font compiled on its own, which keeps no tables).
-pub(crate) fn finish(font: Option<&Font>, compiled: &mut Compiled, options: &Options) -> Result<(), CompileError> {
+/// `font` is the source (`None` for a resolved font compiled on its own, which keeps no tables),
+/// `master` the id of its master the build draws.
+pub(crate) fn finish(font: Option<&Font>, master: &str, compiled: &mut Compiled, options: &Options) -> Result<(), CompileError> {
     if options.pass_through_tables {
         match font {
-            Some(font) => pass_through(font, compiled)?,
+            Some(font) => pass_through(font, master, compiled)?,
             None => compiled.warnings.push("no tables were passed through: the compile was given no source".into()),
         }
     }
     if options.keep_outline_table {
         match font {
-            Some(font) => keep_outline_table(font, compiled)?,
+            Some(font) => keep_outline_table(font, master, compiled)?,
             None => compiled.warnings.push("the outline table was not kept: the compile was given no source".into()),
         }
     }

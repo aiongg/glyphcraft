@@ -55,7 +55,7 @@ pub fn check(spec: &ParamSpec, value: &Value) -> Result<Value, ValueError> {
         ParamKind::List => match value {
             Value::Array(_) => value.clone(),
             Value::String(s) => Value::Array(Array {
-                items: s.as_str().lines().map(str::trim).filter(|l| !l.is_empty()).map(|l| Value::String(Str::new(l))).collect(),
+                items: crate::names::list_items(spec.name, s.as_str()).into_iter().map(|item| Value::String(Str::new(item))).collect(),
                 ..Array::default()
             }),
             Value::Number(_) => Value::Array(Array { items: vec![value.clone()], ..Array::default() }),
@@ -67,6 +67,8 @@ pub fn check(spec: &ParamSpec, value: &Value) -> Result<Value, ValueError> {
         },
         ParamKind::Localized => localized_value(spec.name, value)?,
     };
+    // A text can hold more items than a list may.
+    check_limits(spec.name, &checked)?;
     syntax(spec, &checked)?;
     let refused = |message: String| ValueError::Syntax { name: spec.name.to_string(), message };
     let checked = crate::syntax::choices(spec, checked).map_err(refused)?;

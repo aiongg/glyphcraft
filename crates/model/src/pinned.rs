@@ -24,8 +24,8 @@ use crate::{Component, Font, Glyph, Layer, MAX_COMPONENT_DEPTH, MAX_OUTLINE_ELEM
 
 /// Most components looked at, nested ones included, while one layer's pinned components are drawn.
 pub const MAX_PINNED_VISITS: usize = 4_096;
-/// Most layers a base glyph is interpolated from; a component of one with more is not drawn at
-/// its location.
+/// Most layers a base glyph is interpolated from. A component of one with more is not drawn at its location, and the
+/// anchors and alignment of an intermediate layer that would read it there are left as they are.
 pub const MAX_LOCATION_SOURCES: usize = 64;
 /// Most nodes drawing the pinned components of one font may add.
 pub const MAX_PINNED_NODES: usize = 5_000_000;
@@ -255,7 +255,7 @@ impl Drawing<'_> {
     fn located(&mut self, base: &Glyph, location: &BTreeMap<String, f64>, master: &str, depth: usize) -> Result<Vec<Path>, String> {
         self.visits_left = self.visits_left.checked_sub(1).ok_or_else(|| format!("drawing it visits more than {MAX_PINNED_VISITS} components"))?;
         self.count(base.layers.len().saturating_add(self.font.masters.len()).saturating_mul(self.font.axes.len().saturating_add(1)));
-        let sources = LocationSources::of(self.font, base, location, master)?;
+        let sources = LocationSources::of(self.font, base, location, master).map_err(|e| e.to_string())?;
         self.count(sources.layers.len().saturating_mul(sources.layers.len()).saturating_mul(self.font.axes.len()));
         let mut drawn: Vec<Vec<Path>> = Vec::with_capacity(sources.layers.len());
         for layer in &sources.layers {
@@ -322,6 +322,22 @@ impl Drawing<'_> {
     }
 }
 
+/// Why a glyph cannot be interpolated at a location ([`LocationSources::of`]).
+#[derive(Clone, Debug, PartialEq, thiserror::Error)]
+pub enum LocationError {
+    /// The glyph has more sources than are read. Unlike the other cases this says nothing about its layers fitting together.
+    #[error("`{glyph}` has layers at more than {limit} locations", limit = MAX_LOCATION_SOURCES)]
+    TooManyLocations { glyph: String },
+    #[error("{0}")]
+    Unusable(String),
+}
+
+impl From<String> for LocationError {
+    fn from(message: String) -> Self {
+        Self::Unusable(message)
+    }
+}
+
 /// The layers a glyph is interpolated from, with the variation model over their locations and
 /// the wanted location in it.
 pub struct LocationSources<'a> {
@@ -348,13 +364,13 @@ pub fn intermediate_location(font: &Font, layer: &Layer) -> Option<Vec<f64>> {
 impl<'a> LocationSources<'a> {
     /// The sources of `base` and the location `location` (axis tag to design value) in them; an
     /// axis `location` does not name takes the value of the master `master`.
-    pub fn of(font: &Font, base: &'a Glyph, location: &BTreeMap<String, f64>, master: &str) -> Result<Self, String> {
+    pub fn of(font: &Font, base: &'a Glyph, location: &BTreeMap<String, f64>, master: &str) -> Result<Self, LocationError> {
         let count = font.axes.len();
         if count > MAX_AXES {
-            return Err(format!("the font has more than {MAX_AXES} axes"));
+            return Err(format!("the font has more than {MAX_AXES} axes").into());
         }
         let place = |m: &crate::Master| (0..count).map(|i| axes::design_value(&m.location, i)).collect::<Vec<f64>>();
-        let origin = axes::origin(font).ok_or("the font has no masters")?;
+        let origin = axes::origin(font).ok_or_else(|| "the font has no masters".to_string())?;
         let home = font.master(master).unwrap_or(origin);
         let masters: Vec<(&str, Vec<f64>)> = font.masters.iter().map(|m| (m.id.as_str(), place(m))).collect();
         // The origin's layer first: its paths give the result its nodes' kinds.
@@ -383,7 +399,7 @@ impl<'a> LocationSources<'a> {
         }
         // Drawn from some of its layers only, the glyph would have another shape.
         if too_many {
-            return Err(format!("`{}` has layers at more than {MAX_LOCATION_SOURCES} locations", base.name));
+            return Err(LocationError::TooManyLocations { glyph: base.name.clone() });
         }
         let default = place(origin);
         let wanted: Vec<f64> = place(home)

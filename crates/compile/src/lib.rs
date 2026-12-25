@@ -893,7 +893,7 @@ pub(crate) fn compile_stages_with(
     } else if let Some(font) = font {
         cid::uvs::finish_source(&mut compiled, font)?;
     }
-    extras::finish(font, &mut compiled, options)?;
+    extras::finish(font, &resolved.master, &mut compiled, options)?;
     Ok(compiled)
 }
 
