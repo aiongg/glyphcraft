@@ -337,6 +337,7 @@ fn a_step_from_a_command_leaves_the_recipe_as_it_was() {
         json!({"kind": "melt", "part": "acutecomb"}),
         json!({"kind": "accent"}),
         json!({"kind": "accent", "part": "gravecomb.gone"}),
+        json!({"kind": "shape", "part": "acutecomb"}),
         json!({"kind": "replace", "from": "acutecomb", "part": "acutecomb"}),
     ] {
         let reply = t.call("engine.execute", json!({"command": "places.go", "params": {"place": "change", "step": bad}}));
@@ -372,6 +373,13 @@ fn a_step_from_a_command_leaves_the_recipe_as_it_was() {
     assert!(!view_shows(&mut t) && called(&mut t, "Add Step").is_empty());
     chord(&mut t, "z");
     assert!(*t.app.session.font().unwrap() == font);
+
+    // Transform is for one's own recipe and glyphs, also while a step from a command is there.
+    go(&mut t, json!({"place": "change", "step": {"kind": "accent", "part": "acutecomb"}}));
+    go(&mut t, json!({"place": "edit", "transform": "batch"}));
+    t.frames(6);
+    assert!(control(&mut t, "Change 2 Glyphs").is_some());
+    shows_panel(&mut t, false);
 
     shows_panel(&mut t, true);
     assert!(control(&mut t, "Change 2 Glyphs").is_some(), "the glyphs that were chosen are back too");

@@ -69,8 +69,9 @@ impl State {
         self.ask();
     }
 
-    /// Adds a step that scales, unless one that scales, slants or moves is there, and has the view open.
+    /// Adds a step that scales to one's own recipe, unless one that scales, slants or moves is there, and has the view open.
     pub fn offer_transform(&mut self) {
+        self.batch.end_lead();
         self.ask();
         let mut recipe = self.batch.recipe().clone();
         let there = recipe.steps.iter().any(|step| matches!(step.kind, Kind::Size | Kind::Slant | Kind::Move));

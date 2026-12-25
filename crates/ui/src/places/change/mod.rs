@@ -19,7 +19,7 @@ mod trial;
 
 use std::borrow::Cow;
 use std::cell::Cell;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Read as _;
 use std::path::Path;
 use std::rc::Rc;
@@ -286,7 +286,7 @@ struct Listed {
     /// The groups of the glyphs the steps found, and none for a recipe whose glyphs are all on from the start.
     groups: HashMap<Arc<str>, Group>,
     sections: Rc<Vec<Section>>,
-    turned: BTreeSet<Arc<str>>,
+    turned: BTreeMap<Arc<str>, bool>,
     /// Those of `all` that take part.
     pairs: Rc<Vec<Pair>>,
     /// The glyphs each step takes that finds them.
@@ -391,8 +391,9 @@ pub struct Batch {
     pub who: Who,
     /// What was in place of the recipe and of `who` before a command brought its step.
     aside: Option<Aside>,
-    /// The glyphs somebody switched on or off, against what they were at first, by the names of what would come of them.
-    pub turned: BTreeSet<Arc<str>>,
+    /// The glyphs somebody switched, by the names of what would come of them, and whether they are on. The others are as their
+    /// group is at first.
+    pub turned: BTreeMap<Arc<str>, bool>,
     known: Known,
     /// The own sets are read again.
     known_due: bool,
@@ -408,6 +409,8 @@ pub struct Batch {
     unseen: bool,
     /// How many runs changed the font.
     landed: u64,
+    /// The run under way was begun with another recipe than the one that shows.
+    strays: bool,
     trial: Trial,
     due: Option<File>,
     /// What came of a file window: the recipe that was opened, or why there is none.
@@ -493,6 +496,7 @@ impl Batch {
 
     /// Another recipe is there at once: nothing of the list of before is about it.
     fn start_again(&mut self) {
+        self.strays = self.work.is_some() || self.landing.is_some();
         self.turned.clear();
         self.listed = None;
     }
@@ -549,7 +553,11 @@ impl Batch {
             self.file(what, ui, cx, &words);
         }
         match self.came.take() {
-            Some(Ok(recipe)) => self.set(recipe),
+            Some(Ok(recipe)) => {
+                // Who opens a file wants to keep it, and for their own choice of glyphs.
+                self.end_lead();
+                self.set(recipe);
+            }
             Some(Err(why)) => cx.say(why),
             None => {}
         }
@@ -722,7 +730,7 @@ impl Batch {
             skipped.extend(doc.order.entries.iter().filter(blank).map(|entry| Skipped::new(&entry.name, Why::Empty)));
         }
         let all = Rc::new(list);
-        let stays = |pair: &&Pair| !self.turned.contains(&pair.to);
+        let stays = |pair: &&Pair| self.turned.get(&pair.to) != Some(&false);
         let pairs = if self.turned.is_empty() { Rc::clone(&all) } else { Rc::new(all.iter().filter(stays).cloned().collect()) };
         let on = if pairs.len() == all.len() { Some(true) } else { Some(false).filter(|_| pairs.is_empty()) };
         let sections = if all.is_empty() { Vec::new() } else { vec![Section { group: Group::On, on, range: 0..all.len() }] };
@@ -808,14 +816,13 @@ impl Batch {
 
     /// Whether that glyph takes part.
     pub fn takes_part(&self, name: &str) -> bool {
-        self.group(name).on() != self.turned.contains(name)
+        self.turned.get(name).copied().unwrap_or(self.group(name).on())
     }
 
     /// Switches that glyph on or off.
     pub fn turn(&mut self, name: &Arc<str>) {
-        if !self.turned.remove(name) {
-            self.turned.insert(Arc::clone(name));
-        }
+        let on = !self.takes_part(name);
+        self.turned.insert(Arc::clone(name), on);
     }
 
     /// Switches every glyph of `group` on, or off when all of them are on.
@@ -825,13 +832,7 @@ impl Batch {
         let all = self.all();
         let names: Vec<&Arc<str>> = all.get(section.range.clone()).unwrap_or_default().iter().map(|pair| &pair.to).collect();
         let on = !names.iter().all(|name| self.takes_part(name));
-        for name in names {
-            if on == group.on() {
-                self.turned.remove(name);
-            } else {
-                self.turned.insert(Arc::clone(name));
-            }
-        }
+        self.turned.extend(names.into_iter().map(|name| (Arc::clone(name), on)));
     }
 
     /// How many glyphs change or are made.
@@ -944,6 +945,7 @@ impl Batch {
         }
         let Some(wanted) = self.wanted(cx) else { return };
         self.last = None;
+        self.strays = false;
         let tried = self.trial.take(&wanted, &cx.view.doc.font).filter(|_| cx.old_window().session.interaction().is_none());
         self.work = tried.or_else(|| begin(&wanted, 0, cx));
         // What the trial made lands in the next pass.
@@ -972,6 +974,13 @@ impl Batch {
         Some(Wanted { pairs, skipped, order, label: label.to_string() })
     }
 
+    /// A run landed: the view it was begun from closes, and not one that shows another recipe by now.
+    fn lands(&mut self) {
+        if !std::mem::take(&mut self.strays) {
+            self.landed += 1;
+        }
+    }
+
     /// Takes what a run made into the font, as one undo step.
     fn land(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>, words: &BatchWords) {
         let Some(work) = self.work.take() else { return };
@@ -993,7 +1002,8 @@ impl Batch {
             }
         };
         if !Arc::ptr_eq(&work.base, &cx.view.doc.font) {
-            if work.tries < TRIES {
+            // The glyphs the steps found are those of the font before: one that is gone by now would be made again.
+            if work.tries < TRIES && work.order.takes.is_empty() {
                 let Work { pairs, skipped, order, label, tries, .. } = work;
                 self.work = begin(&Wanted { pairs, skipped, order, label }, tries + 1, cx);
             } else {
@@ -1030,7 +1040,7 @@ impl Batch {
         match put {
             Ok(()) => {
                 app.view_changed();
-                self.landed += 1;
+                self.lands();
                 self.last = Some(said.last.clone());
                 said.say(cx);
             }
@@ -1044,7 +1054,7 @@ impl Batch {
         if let Some(said) = self.landing.take()
             && out.is_ok()
         {
-            self.landed += 1;
+            self.lands();
             self.last = Some(said.last.clone());
             said.say(cx);
         }
@@ -1113,7 +1123,8 @@ mod tests {
         assert!(!batch.asks() && !batch.can_go() && batch.lacks() == Some("_corner.gone"));
     }
 
-    /// A glyph that was switched stays so while only the font changes, and not once another height is chosen.
+    /// A glyph that was switched stays on or off while only the font changes, also when it is in another group then, and not
+    /// once another height is chosen.
     #[test]
     fn another_question_switches_the_glyphs_back() {
         let mut t = testing::started_with(testing::parts());
@@ -1126,12 +1137,19 @@ mod tests {
         batch.turn_group(Group::OtherShape);
         within(&mut t, |cx| batch.list(cx));
         assert!(batch.takes_part("h") && batch.count() == first + 1);
+        batch.turn(&"n".into());
 
-        t.app.session.execute("spacing.setWidth", &json!({"glyphs": ["n"], "value": 555})).unwrap();
+        let bare = |font: &mut Font| -> glyphcraft_engine::Result<()> {
+            font.glyph_mut("h")?.layers.iter_mut().for_each(|layer| layer.info.hints.clear());
+            Ok(())
+        };
+        t.app.session.edit("bare", bare).unwrap();
+        t.app.session.execute("glyph.addShape", &json!({"shape": "_corner.slab", "height": "baseline", "glyphs": ["n"]})).unwrap();
         t.app.view_changed();
         t.frames(2);
         answered(&mut t, &mut batch);
-        assert!(batch.takes_part("h"));
+        assert_eq!((batch.group("h"), batch.group("n")), (Group::On, Group::OtherShape));
+        assert!(batch.takes_part("h") && !batch.takes_part("n"));
         batch.set(recipe(steps::Height::Ascender));
         within(&mut t, |cx| batch.list(cx));
         assert!(batch.turned.is_empty());

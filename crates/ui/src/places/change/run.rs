@@ -291,6 +291,11 @@ pub fn carry_out(session: &mut Session, desk: &Desk, order: &Order, pairs: &[Pai
             if let Some((id, params)) = order.given(i, step, &font, &to) {
                 runner.run(id, params)?;
             }
+            if step.kind == Kind::Accent && stems.iter().any(|(_, stem)| stem.is_none()) {
+                // Letters it made may be the first of the sample that are there.
+                let now = stems_of(&runner.font()?, &order.masters, &order.sample);
+                stems.iter_mut().zip(now).for_each(|((_, stem), (_, made))| *stem = stem.or(made));
+            }
             continue;
         }
         for (master, stem) in &stems {
