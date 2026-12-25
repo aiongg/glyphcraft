@@ -1,11 +1,12 @@
 //! Commands while something lies over the place that has the keys, as the view of Batch Edit does over the canvas: the glyph
-//! under it is out of sight, so no key and no menu row changes the font or what is selected there.
+//! under it is out of sight, so no key, no menu row, no answer of Search and no dropped image changes the font or what is
+//! selected there. A control somebody presses is in sight, and what it is about with it.
 
 use craft::ui::runtime::commands::{CommandRef, FireSource};
 use craft::ui::runtime::env::WordSet as _;
 use glyphcraft_engine::find_command;
 
-use super::lent;
+use super::{Places, lent};
 use crate::app::GlyphCraftApp;
 use crate::places::change::BatchWords;
 use crate::places::used;
@@ -25,18 +26,43 @@ fn is_under(id: &str) -> bool {
     CLIPBOARD.contains(&id) || used::is_for_canvas(id) || used::DELETES.contains(&id) || find_command(id).is_some_and(|spec| spec.journal)
 }
 
-/// Whether `command`, given by a key or in a menu, must not run now. A menu row says why.
+/// Whether something lies over the place that has the keys.
+fn is_covered(places: &mut Places, app: &mut GlyphCraftApp) -> bool {
+    let second = places.on_second && places.second.is_some();
+    places.with(app, second, |made, _| made.covers()).unwrap_or(false)
+}
+
+fn say_why(app: &mut GlyphCraftApp) {
+    app.status = BatchWords::english().covered.as_str().to_string();
+    app.status_failed = true;
+}
+
+/// Whether `command` must not run now. All but a key say why.
 pub fn keeps_from(app: &mut GlyphCraftApp, command: &CommandRef, source: FireSource) -> bool {
-    if !matches!(source, FireSource::Key | FireSource::Menu) || !is_under(&command.id) {
+    if matches!(source, FireSource::Pointer | FireSource::Access | FireSource::Automation) || !is_under(&command.id) {
         return false;
     }
-    let covered = lent(app, |places, app| {
-        let second = places.on_second && places.second.is_some();
-        places.with(app, second, |made, _| made.covers()).unwrap_or(false)
-    });
-    if covered && source == FireSource::Menu {
-        app.status = BatchWords::english().covered.as_str().to_string();
-        app.status_failed = true;
+    let covered = lent(app, is_covered);
+    if covered && source != FireSource::Key {
+        say_why(app);
+    }
+    covered
+}
+
+/// The same of an answer of Search, which has the places.
+pub(super) fn keeps_answer(places: &mut Places, app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
+    let covered = is_under(&command.id) && is_covered(places, app);
+    if covered {
+        say_why(app);
+    }
+    covered
+}
+
+/// Whether files that were dropped on the canvas must not go into its glyph now, and says why.
+pub fn keeps_files(app: &mut GlyphCraftApp) -> bool {
+    let covered = lent(app, is_covered);
+    if covered {
+        say_why(app);
     }
     covered
 }

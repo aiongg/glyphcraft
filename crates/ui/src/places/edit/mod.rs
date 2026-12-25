@@ -2556,6 +2556,12 @@ impl Place for Edit {
         self.canvas.eye.paper = ui.max_rect();
         self.canvas.edge = if cx.old_window().view.display.rulers { rulers::band() } else { 0.0 };
         self.canvas.paper = Some(paper.id);
+        // Type text from a menu or Search is this place's Text tool; today's canvas goes on selecting under it. As any tool it
+        // closes what lies over the canvas.
+        if cx.old_window().view.tool == TEXT_TOOL {
+            cx.run(SELECT_TOOL, json!({ "tool": "select" }));
+            self.choose("text", cx);
+        }
         if self.batch_view(ui, cx) {
             self.drag_goes_on(ui, cx);
             return;
@@ -2565,11 +2571,6 @@ impl Place for Edit {
             kern.large_view(ui, canvas, cx);
             self.drag_goes_on(ui, cx);
             return;
-        }
-        // Type text from a menu or Search is this place's Text tool; today's canvas goes on selecting under it.
-        if cx.old_window().view.tool == TEXT_TOOL {
-            cx.run(SELECT_TOOL, json!({ "tool": "select" }));
-            self.choose("text", cx);
         }
         let types = self.tool_on().is_some_and(|tool| tool.types());
         self.canvas.types = types;
@@ -3020,6 +3021,9 @@ impl Place for Edit {
             Some("panel") => self.panels.transform.begin_at_front(),
             Some("batch") => self.panels.batch.offer_transform(),
             _ => {}
+        }
+        if at.get("batch").and_then(Value::as_bool) == Some(true) {
+            self.panels.batch.ask();
         }
         if new_line && named.is_none() {
             self.start_line(cx);

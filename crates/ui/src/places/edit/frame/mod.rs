@@ -346,8 +346,9 @@ pub fn show_panel(places: &mut Places, app: &mut GlyphCraftApp, panel: PanelId, 
         open(workspace, panel, area);
         dock.flyout = workspace.layout().opens_in_flyout(&panel).then_some(panel).or(dock.flyout);
         dock.raise = Some(panel);
-    } else if folded && show.is_none() {
-        dock.flyout = None;
+    } else if folded {
+        // Its icon stays in the column.
+        dock.flyout = dock.flyout.filter(|open| *open != panel);
     } else {
         dock::set_shown(workspace, panel, false);
     }

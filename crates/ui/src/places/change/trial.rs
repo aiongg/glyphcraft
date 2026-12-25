@@ -42,7 +42,7 @@ pub(super) struct Trial {
     work: Option<Work>,
     /// A run that ended, and what came of it.
     came: Option<(Work, Result<Outcome, String>)>,
-    /// What the run before made stays until the next one ended.
+    /// What the run before made stays until the next one ended. There is none after one that was refused.
     copy: Option<Copy>,
     /// The letters of the copies. One that is the same in the next copy is not drawn again.
     store: Rc<Store>,
@@ -64,10 +64,13 @@ impl Trial {
         if let Some(work) = self.work.take() {
             match work.running.take() {
                 None => self.work = Some(work),
+                // One that was stopped says nothing of its question, which may be asked again.
+                Some(_) if work.running.desk.stopped() => {}
                 Some(made) => {
                     let out = made.unwrap_or_else(Err);
-                    if let Ok(out) = &out {
-                        self.show(&out.font, cx);
+                    match &out {
+                        Ok(out) => self.show(&out.font, cx),
+                        Err(_) => self.copy = None,
                     }
                     self.came = Some((work, out));
                 }
@@ -102,7 +105,7 @@ impl Trial {
         if let Some((work, out)) = self.came.take_if(|(work, out)| out.is_ok() && wanted.is_of(font, work)) {
             return Some(Work { running: Running::over(out), ..work });
         }
-        self.work.take_if(|work| wanted.is_of(font, work))
+        self.work.take_if(|work| !work.running.desk.stopped() && wanted.is_of(font, work))
     }
 
     /// The font as the steps leave it. Its row of weights starts where the font does: read it at a weight one names
@@ -114,7 +117,7 @@ impl Trial {
 
     /// Why there is no copy: the refusal of the last run.
     pub fn refusal(&self) -> Option<&str> {
-        self.came.as_ref().and_then(|(_, out)| out.as_ref().err()).map(String::as_str).filter(|why| !why.is_empty())
+        self.came.as_ref().and_then(|(_, out)| out.as_ref().err()).map(String::as_str)
     }
 
     /// The glyphs the last run left as they are, and why.
@@ -125,5 +128,52 @@ impl Trial {
     /// Makes the letters between two masters that were asked for. `true` when the pass is worth running again.
     pub fn fulfil(&mut self) -> bool {
         self.copy.as_mut().is_some_and(|copy| self.store.fulfil(&mut copy.session))
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::super::recipe::Recipe;
+    use super::super::steps::{Kind, Step};
+    use super::*;
+    use crate::places::testing::started;
+
+    /// The font may come back to what it was while a run for it is stopped: the run is made again and not taken for an answer.
+    /// After a refusal there is nothing to show.
+    #[test]
+    fn a_stopped_run_is_no_answer_and_a_refused_one_leaves_no_copy() {
+        let mut t = started();
+        let mut places = t.app.places.take().unwrap();
+        let ran = places.with(&mut t.app, false, |_, cx| {
+            let font = Arc::clone(&cx.view.doc.font);
+            let pair = Pair { from: "n".into(), to: "n".into() };
+            let recipe = Recipe { steps: vec![Step::new(Kind::Sides, 5.0)], ..Recipe::default() };
+            let masters = font.masters.iter().map(|m| m.id.clone()).collect();
+            let order = Rc::new(Order { recipe, masters, sample: Vec::new() });
+            let wanted = Wanted { pairs: Rc::new(vec![pair]), skipped: Rc::default(), order, label: String::new() };
+            let held = |trial: &mut Trial| {
+                let (running, land) = Running::held();
+                let (pairs, skipped, order) = (Rc::clone(&wanted.pairs), Rc::clone(&wanted.skipped), Rc::clone(&wanted.order));
+                trial.work = Some(Work { running, base: Arc::clone(&font), pairs, skipped, order, label: String::new(), tries: 0 });
+                land
+            };
+
+            let mut trial = Trial::default();
+            let land = held(&mut trial);
+            trial.work.as_ref().unwrap().running.desk.stop();
+            assert!(trial.take(&wanted, &font).is_none(), "the button takes no stopped run");
+            land(Err(String::new()));
+            trial.go_on(Some(&wanted), cx);
+            assert!(trial.came.is_none() && trial.work.as_ref().is_some_and(|work| !work.running.desk.stopped()));
+
+            trial.end();
+            trial.show(&font, cx);
+            assert!(trial.view().is_some());
+            held(&mut trial)(Err("no".into()));
+            trial.go_on(Some(&wanted), cx);
+            assert!(trial.view().is_none() && trial.refusal() == Some("no") && trial.work.is_none());
+        });
+        assert!(ran.is_some());
     }
 }

@@ -14,6 +14,9 @@ use crate::places::change::steps::{Kind, Step};
 use crate::places::testing::{chord, go, key, masters, sides, started, steps};
 use crate::testing::TestApp;
 
+/// What is said when something would change the glyph under the view.
+const WHY: &str = "Close the view of Batch Edit first";
+
 /// Edit at n with n and o selected, and the panel open.
 fn panel() -> TestApp {
     let mut t = started();
@@ -279,22 +282,32 @@ fn the_recipe_is_kept_with_the_work() {
     assert_eq!(kept(&place)["steps"][0]["kind"], json!("slant"));
 }
 
-/// The menu of a glyph in Glyphs leads here with what is selected there.
+/// The menu of a glyph in Glyphs leads here with what is selected there, and to the view once there is a step, also when the
+/// panel was open before.
 #[test]
 fn glyphs_opens_the_panel_for_its_selection() {
     let mut t = started();
     t.frames.screen(vec2(1440.0, 1600.0));
-    go(&mut t, json!({"place": "glyphs", "glyph": "n"}));
-    t.app.view.font_view.selected = vec!["n".into(), "o".into()];
-    t.app.view_changed();
-    t.frames(6);
-    let cell = called(&mut t, "n").pop().expect("n stands in the grid").0;
-    t.ok("ui.click", json!({"element": cell, "button": "right"}));
-    t.frames(4);
-    crate::places::testing::press(&mut t, "Batch Edit…");
-    t.frames(6);
-    assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["place"], json!("edit"));
-    assert!(control(&mut t, "Change 2 Glyphs").is_some());
+    let come = |t: &mut TestApp| {
+        go(t, json!({"place": "glyphs", "glyph": "n"}));
+        t.app.view.font_view.selected = vec!["n".into(), "o".into()];
+        t.app.view_changed();
+        t.frames(6);
+        let cell = called(t, "n").pop().expect("n stands in the grid").0;
+        t.ok("ui.click", json!({"element": cell, "button": "right"}));
+        t.frames(4);
+        crate::places::testing::press(t, "Batch Edit…");
+        t.frames(6);
+        assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["place"], json!("edit"));
+        assert!(control(t, "Change 2 Glyphs").is_some());
+    };
+    come(&mut t);
+    assert!(!view_shows(&mut t));
+    add(&mut t, "Slant");
+    go(&mut t, json!({"place": "edit", "glyph": "n", "tool": "kern"}));
+    assert!(!view_shows(&mut t) && control(&mut t, "Add Step").is_some());
+    come(&mut t);
+    assert!(view_shows(&mut t));
 }
 
 /// Whether the view lies over the canvas.
@@ -308,7 +321,13 @@ fn in_view(t: &mut TestApp, name: &str) -> (String, Rect, bool) {
     let (id, at) = called(t, name).into_iter().find(|(_, at)| paper.contains(at.center())).unwrap_or_else(|| panic!("no `{name}` in the view"));
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     let one = all["elements"].as_array().unwrap().iter().find(|e| e["id"] == id.as_str()).unwrap().clone();
-    (id, at, one["selected"] == json!(true))
+    (id, at, one["toggled"] == json!(true))
+}
+
+/// Whether the panel is open beside its icon, and whether the icon is there.
+fn panel_stands(t: &TestApp) -> (bool, bool) {
+    let layout = t.app.view.workspace.layout();
+    (t.app.places.as_ref().unwrap().dock.is_open(super::DEF.panel()), layout.opens_in_flyout(&super::DEF.panel()))
 }
 
 /// Presses it.
@@ -317,7 +336,7 @@ fn turn(t: &mut TestApp, name: &str) {
     click(t, &id);
 }
 
-/// The view opens with the first step and closes without a change: by Escape with the panel, by a tool alone.
+/// The view opens with the first step and closes without a change: by Escape with the panel, whose icon stays, by a tool alone.
 #[test]
 fn the_view_opens_with_a_step_and_escape_or_a_tool_closes_it() {
     let mut t = panel();
@@ -329,6 +348,7 @@ fn the_view_opens_with_a_step_and_escape_or_a_tool_closes_it() {
     key(&mut t, "Escape", json!({}));
     t.frames(4);
     assert!(!view_shows(&mut t) && called(&mut t, "Add Step").is_empty());
+    assert_eq!(panel_stands(&t), (false, true));
 
     shows_panel(&mut t, true);
     assert!(view_shows(&mut t), "the step is still there");
@@ -336,11 +356,36 @@ fn the_view_opens_with_a_step_and_escape_or_a_tool_closes_it() {
     go(&mut t, json!({"place": "edit", "glyph": "n", "tool": "kern"}));
     t.frames(4);
     assert!(!view_shows(&mut t) && control(&mut t, "Add Step").is_some());
+
+    // The Text tool comes by a command of the older window.
+    shows_panel(&mut t, false);
+    shows_panel(&mut t, true);
+    assert!(view_shows(&mut t));
+    t.app.view.tool = crate::canvas::text::TEXT_TOOL;
+    t.frames(4);
+    assert!(!view_shows(&mut t) && control(&mut t, "Add Step").is_some());
     assert!(*t.app.session.font().unwrap() == font && steps(&t) == before);
 }
 
+/// With Edit on both sides the panel is the first one's, and so is the view: a recipe of the second side covers nothing.
+#[test]
+fn only_the_side_with_the_panel_has_the_view() {
+    let mut t = panel();
+    go(&mut t, json!({"place": "edit", "glyph": "o", "fit": false, "second": true}));
+    shows_panel(&mut t, false);
+    let kept = json!({"steps": [{"kind": "slant", "a": 10}]});
+    let mut places = t.app.places.take().unwrap();
+    for second in [false, true] {
+        places.with(&mut t.app, second, |place, _| place.take_work(super::WORK, &kept)).unwrap();
+    }
+    t.app.places = Some(places);
+    t.frames(4);
+    shows_panel(&mut t, true);
+    assert_eq!(called(&mut t, "Show Changes").len(), 1);
+}
+
 /// The canvas is out of sight: what is selected there can be neither deleted nor cut, moved or replaced, and no key takes
-/// another tool.
+/// another tool. Search and a dropped image don't reach it either, and say why.
 #[test]
 fn no_key_reaches_the_canvas_under_the_view() {
     let mut t = panel();
@@ -364,6 +409,18 @@ fn no_key_reaches_the_canvas_under_the_view() {
     t.frames(4);
     assert!(*t.app.session.font().unwrap() == font && steps(&t) == before);
     assert!(t.app.tools.selection == selected && view_shows(&mut t));
+
+    chord(&mut t, "k");
+    t.ok("ui.text", json!({"text": "Invert Selection"}));
+    t.frames(3);
+    key(&mut t, "Return", json!({}));
+    assert_eq!(crate::places::testing::said(&mut t), json!(WHY));
+    assert!(t.app.tools.selection == selected && view_shows(&mut t));
+
+    t.app.sent.clear();
+    t.app.status.clear();
+    crate::canvas::images::drop::place(&mut t.app, &[std::env::temp_dir().join("n.png")]);
+    assert!(t.app.sent.is_empty() && t.app.status == WHY, "{}", t.app.status);
 }
 
 /// A glyph that was left out stays as it is and the button counts the others. The run that was shown is the one that lands:
@@ -399,6 +456,7 @@ fn what_the_view_shows_is_what_lands() {
     t.frames(4);
     assert_eq!((width(&t, "n", 0), width(&t, "o", 0), steps(&t)), (700.0, o, before + 1));
     assert!(!view_shows(&mut t) && called(&mut t, "Add Step").is_empty());
+    assert_eq!(panel_stands(&t), (false, true));
     assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["glyph"], json!("n"));
     assert!(t.app.tools.selection == selected);
     chord(&mut t, "z");

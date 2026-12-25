@@ -48,9 +48,14 @@ pub struct State {
 }
 
 impl State {
+    /// Somebody comes to the panel: the view opens as soon as the panel shows, also when it is there already.
+    pub fn ask(&mut self) {
+        self.view.ask();
+    }
+
     /// Adds a step that scales, unless one that scales, slants or moves is there, and has the view open.
     pub fn offer_transform(&mut self) {
-        self.view.ask();
+        self.ask();
         let mut recipe = self.batch.recipe().clone();
         let there = recipe.steps.iter().any(|step| matches!(step.kind, Kind::Size | Kind::Slant | Kind::Move));
         if !there && recipe.steps.len() < MAX_STEPS {

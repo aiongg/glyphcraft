@@ -445,6 +445,8 @@ pub struct Seen {
     pub tool: Option<&'static str>,
     /// Where it was seen on the axes. `None`: where the place that asks stands.
     pub place: Option<Stand>,
+    /// Edit opens with the view of Batch Edit, where its recipe does something.
+    pub batch: bool,
 }
 
 impl Seen {
@@ -709,6 +711,9 @@ impl PlaceCx<'_> {
         }
         if let Some(layer) = seen.layer {
             put(&mut at, "layer", json!(layer));
+        }
+        if seen.batch {
+            put(&mut at, "batch", json!(true));
         }
         let place = seen.place.unwrap_or_else(|| self.stand());
         self.go_at(edit::DEF.id, Some(place), at);

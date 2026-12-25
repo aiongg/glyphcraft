@@ -423,13 +423,15 @@ While there is a step, or new glyphs are to be made, a view over the canvas show
 that run is what the button puts into the font. Grid has a cell for each glyph, and the glyphs nothing can come of under Not
 Possible, with the reason in the tooltip. Text has the line in use or a sample text, small as it is and large as it will be;
 the view begins with it when a step changes the spacing. What stays is in the color of letters, what is added blue, what is
-gone pale, unless Show Changes is off. A press on a glyph leaves it out, and the number in the button follows.
+gone pale, also a glyph of which nothing stays, unless Show Changes is off. A press on a glyph leaves it out, and the number in the button follows.
 
 The view opens when the panel is opened with a recipe and when somebody changes the recipe, not for a panel that is there when
 the app starts. Escape, its cross and Close close it with the panel; a tool that is chosen, or anything that opens on the
 canvas, closes it alone. Nothing is applied by that, and every glyph takes part again. After the button both close, but the
-panel stays when glyphs were skipped, for Last Run. While the view is open no key and no menu row changes the glyph under it or
-what is selected there (`Place::covers`, `frame/covered.rs`); a menu row says so. Undo is the font's.
+panel stays when glyphs were skipped, for Last Run. The icon of the panel stays in its column. Batch Edit… in Glyphs opens the
+view also when the panel is open already. With Edit on both sides the view is the first one's, as the panels are. While the view
+is open no key, no menu row, no answer of Search and no dropped image changes the glyph under it or what is selected there
+(`Place::covers`, `frame/covered.rs`); all but a key say so. Undo is the font's.
 
 No glyph is skipped without a word (`change/skipped.rs`). Under Result the panel counts, by their reason, the glyphs nothing
 will come of. After the run, Last Run has the number that changed or were made and the number skipped, and lists the skipped

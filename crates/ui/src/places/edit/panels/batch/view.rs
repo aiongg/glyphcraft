@@ -191,7 +191,8 @@ impl State {
     /// Opens and closes the view as a pass begins. `large`: another view was opened over the canvas. Gives whether this one
     /// opened now.
     fn turn(&mut self, ui: &Ui, large: bool, cx: &mut PlaceCx<'_>) -> bool {
-        let shows = cx.old_window().view.panel_in_front(DEF.panel()) || is_recent(ui.ctx(), self.seen);
+        // The panels are those of the first side: beside it nobody could change this recipe.
+        let shows = !cx.second && (cx.old_window().view.panel_in_front(DEF.panel()) || is_recent(ui.ctx(), self.seen));
         let view = &mut self.view;
         let now = (self.batch.recipe().clone(), self.batch.who.clone());
         let does = does(&now.0);
@@ -509,8 +510,17 @@ impl Show {
                 }
             }
             None => {
-                let name = if there { &pair.to } else { &pair.from };
-                cell::letter(ui.painter(), look, &cx.view, cx.ink, name, stand, if out { look.between } else { look.ink });
+                // The steps leave nothing of it, or it is not worked out yet.
+                let gone = tried.zip(cx.view.weight()).is_some_and(|(tried, weight)| tried.ready_at(weight, &pair.to));
+                let colour = match (out, gone) {
+                    (true, _) => look.between,
+                    (_, true) => look.pale,
+                    _ => look.ink,
+                };
+                if !gone || self.changes {
+                    let name = if there { &pair.to } else { &pair.from };
+                    cell::letter(ui.painter(), look, &cx.view, cx.ink, name, stand, colour);
+                }
             }
         }
         let way = Way::of(rect);
