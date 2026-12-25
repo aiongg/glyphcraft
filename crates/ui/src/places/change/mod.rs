@@ -1239,6 +1239,49 @@ mod tests {
         assert!(batch.turned.is_empty());
     }
 
+    /// A distance or a glyph to follow does not change which glyphs Auto Space can take, so what was left out stays out.
+    #[test]
+    fn another_distance_leaves_out_what_was_left_out() {
+        let mut t = testing::started();
+        let mut batch = Batch { who: Who::All, ..Batch::default() };
+        let recipe = |step: Step| Recipe { steps: vec![step], one_weight: true, ..Recipe::default() };
+        let new = || Step::new(Does::Space, 0.0);
+        batch.set(recipe(new()));
+        answered(&mut t, &mut batch);
+        assert_eq!(batch.count(), 4, "n, o, h and H");
+        batch.turn(&"o".into());
+        batch.set(recipe(Step { a: 10.0, like: vec!["h".into()], ..new() }));
+        within(&mut t, |cx| batch.list(cx));
+        assert!(!batch.asks() && !batch.takes_part("o") && batch.count() == 3 && batch.can_go());
+        batch.set(recipe(Step { way: steps::Way::Tight, ..new() }));
+        within(&mut t, |cx| batch.list(cx));
+        assert!(batch.asks() && batch.turned.is_empty());
+    }
+
+    /// In a master with nothing to follow Auto Space does nothing until it is given the white.
+    #[test]
+    fn auto_space_waits_for_the_white_where_nothing_is_drawn_to_follow() {
+        let mut t = testing::started();
+        let undraw = |font: &mut Font| -> glyphcraft_engine::Result<()> {
+            for name in ["n", "o", "H"] {
+                font.glyph_mut(name)?.layers.iter_mut().for_each(|layer| layer.shapes.clear());
+            }
+            Ok(())
+        };
+        t.app.session.edit("undraw", undraw).unwrap();
+        t.app.view_changed();
+        t.frames(2);
+        let mut batch = Batch { who: Who::All, ..Batch::default() };
+        let recipe = |step: Step| Recipe { steps: vec![step], one_weight: true, ..Recipe::default() };
+        // A difference is no white.
+        batch.set(recipe(Step::new(Does::Space, 10.0)));
+        within(&mut t, |cx| batch.list(cx));
+        assert!(batch.waits() && !batch.asks() && !batch.can_go() && batch.count() == 0);
+        batch.set(recipe(Step { white: Some(0.0), ..Step::new(Does::Space, 10.0) }));
+        answered(&mut t, &mut batch);
+        assert!(!batch.waits() && batch.can_go() && batch.count() == 1);
+    }
+
     /// The landing closes the view of the recipe and the glyphs the run was begun with, and none that shows others.
     #[test]
     fn a_landing_closes_only_what_it_was_begun_from() {

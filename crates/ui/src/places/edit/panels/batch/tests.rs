@@ -364,6 +364,7 @@ fn a_step_from_a_command_leaves_the_recipe_as_it_was() {
         json!({"kind": "shape", "part": "acutecomb"}),
         json!({"kind": "replace", "from": "acutecomb", "part": "acutecomb"}),
         json!({"kind": "replace", "from": "acutecomb", "part": "_corner.foot"}),
+        json!({"kind": "space", "like": ["h", "n.gone"]}),
     ] {
         let reply = t.call("engine.execute", json!({"command": "places.go", "params": {"place": "change", "step": bad}}));
         assert_eq!(reply["ok"], json!(false), "{reply}");
@@ -814,4 +815,107 @@ fn a_step_that_does_not_fit_the_font_or_the_result_does_nothing() {
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     let rows: Vec<&Value> = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Add Accent").collect();
     assert!(!rows.is_empty() && rows.iter().all(|row| row["enabled"] == false));
+}
+
+/// The row Auto Space of the menu changes nothing by itself: it leads to the view, which begins with a text. The button spaces
+/// the master in use alone, as one step that one undo takes back, and the own recipe is as it was.
+#[test]
+fn auto_space_in_the_menu_shows_what_comes_of_it_first() {
+    let mut t = started();
+    t.frames.screen(vec2(1440.0, 1600.0));
+    go(&mut t, json!({"place": "edit", "glyph": "n"}));
+    t.app.view.font_view.selected = vec!["n".into()];
+    let (own, font, before) = (kept(&mut t), t.app.session.font().unwrap().clone(), steps(&t));
+    t.ok("ui.menu.invoke", json!({"command": "spacing.autoSpace"}));
+    t.frames(6);
+    assert!(view_shows(&mut t) && in_view(&mut t, "Text").2);
+    settles(&mut t, "Change 4 Glyphs");
+    enter(&mut t, "Distance", "10");
+    settles(&mut t, "Change 4 Glyphs");
+    assert_eq!((steps(&t), kept(&mut t)), (before, own.clone()));
+    assert!(*t.app.session.font().unwrap() == font);
+
+    run(&mut t, "Change 4 Glyphs");
+    // The letters the others follow move along with the distance.
+    assert_eq!((sides(&t, "n", 0), sides(&t, "H", 0)), ((60.0, 500.0), (90.0, 630.0)));
+    for glyph in ["n", "o", "H"] {
+        assert_eq!(sides(&t, glyph, 1), crate::places::testing::sides_of(&font, glyph, 1), "{glyph}");
+    }
+    assert_eq!((steps(&t), kept(&mut t)), (before + 1, own));
+    chord(&mut t, "z");
+    assert!(*t.app.session.font().unwrap() == font);
+}
+
+/// Several glyphs that are selected in Glyphs are the ones the row is for, and a script that names glyphs runs at once.
+#[test]
+fn auto_space_is_for_the_selected_glyphs_and_runs_at_once_for_a_script() {
+    let mut t = started();
+    t.frames.screen(vec2(1440.0, 1600.0));
+    go(&mut t, json!({"place": "edit", "glyph": "n"}));
+    t.app.view.font_view.selected = vec!["n".into(), "h".into()];
+    t.ok("ui.menu.invoke", json!({"command": "spacing.autoSpace"}));
+    t.frames(6);
+    settles(&mut t, "Change 2 Glyphs");
+    shows_panel(&mut t, false);
+    let before = steps(&t);
+    t.ok("engine.execute", json!({"command": "spacing.autoSpace", "params": {"glyphs": ["o"], "method": "tight"}}));
+    t.frames(6);
+    assert_eq!((steps(&t), sides(&t, "o", 0)), (before + 1, (0.0, 420.0)));
+    assert!(!view_shows(&mut t));
+}
+
+/// In a master where none of the letters to follow is drawn the panel says so, and the distance is the white itself.
+#[test]
+fn auto_space_takes_the_white_where_nothing_is_drawn_to_follow() {
+    let mut t = started();
+    t.frames.screen(vec2(1440.0, 1600.0));
+    let id = masters(&t.app.session)[0].clone();
+    t.app.session.execute("path.addRectangle", &json!({"glyph": "x", "layer": id, "x": 70, "y": 0, "width": 100, "height": 500})).unwrap();
+    let undraw = |font: &mut glyphcraft_model::Font| -> glyphcraft_engine::Result<()> {
+        for name in ["n", "o", "h", "H"] {
+            font.glyph_mut(name)?.layer_mut(&id).unwrap().shapes.clear();
+        }
+        Ok(())
+    };
+    t.app.session.edit("undraw", undraw).unwrap();
+    t.app.view_changed();
+    go(&mut t, json!({"place": "edit", "glyph": "x"}));
+    t.app.view.font_view.selected = vec!["x".into()];
+    t.ok("ui.menu.invoke", json!({"command": "spacing.autoSpace"}));
+    t.frames(6);
+    assert!(t.frames.texts().iter().any(|run| run.text == "Not drawn: n, o, v, H, O, V"));
+    assert_eq!(state(&mut t, "Change 0 Glyphs")["enabled"], json!(false));
+    enter(&mut t, "Distance", "40");
+    settles(&mut t, "Change 1 Glyph");
+    run(&mut t, "Change 1 Glyph");
+    assert_eq!(sides(&t, "x", 0), (40.0, 180.0));
+}
+
+/// The glyphs the others follow stand in the panel. One can be added by its name, and a press on one leads to it with the tool
+/// Spacing; the step stays.
+#[test]
+fn a_glyph_the_others_follow_is_added_and_opened_to_be_spaced() {
+    let mut t = panel();
+    add(&mut t, "Auto Space");
+    settles(&mut t, "Change 2 Glyphs");
+    assert_eq!(kept(&mut t)["one_weight"], json!(true), "the master in use");
+    press(&mut t, "Add Glyph");
+    assert!(!called(&mut t, "Find Glyph").is_empty());
+    t.ok("ui.text", json!({"text": "h"}));
+    t.frames(2);
+    t.ok("ui.key", json!({"key": "Return"}));
+    t.frames(4);
+    assert_eq!(kept(&mut t)["steps"][0]["like"], json!(["h"]));
+
+    assert!(view_shows(&mut t));
+    press(&mut t, "H");
+    t.frames(6);
+    assert!(!view_shows(&mut t));
+    let shown = t.ok("ui.inspect", json!({}));
+    assert_eq!(shown["places"]["first"]["glyph"], json!("H"));
+    let mut places = t.app.places.take().unwrap();
+    let edit = places.with(&mut t.app, false, |place, _| place.save()).unwrap();
+    t.app.places = Some(places);
+    assert_eq!(edit["tool"], json!("space"));
+    assert_eq!(kept(&mut t)["steps"][0]["like"], json!(["h"]));
 }

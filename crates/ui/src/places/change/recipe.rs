@@ -308,7 +308,7 @@ mod tests {
 
     use glyphcraft_model::{Font, Glyph};
 
-    use super::super::steps::{Height, Side};
+    use super::super::steps::{Height, Side, Way};
     use super::*;
 
     #[test]
@@ -390,6 +390,8 @@ mod tests {
 
         assert_eq!(back(&of(&[&shape])), of(&[&shape]));
         assert_eq!(back(&of(&[&shape, &replace])), Recipe { one_weight: false, ..of(&[&shape, &replace]) });
+        let space = Step { b: 7.0, way: Way::Tight, like: vec!["h".into()], white: Some(40.0), ..Step::new(Kind::Space, 12.0) };
+        assert_eq!(back(&of(&[&space])), of(&[&space]));
         assert_eq!(back(&of(&[&accent])), Recipe { one_weight: false, make: Make::Same, ..of(&[&accent]) });
 
         let plain = of(&[&Step::new(Kind::Slant, 7.0)]);

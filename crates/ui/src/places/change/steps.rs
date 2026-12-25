@@ -841,7 +841,15 @@ pub fn commands(step: &Step, font: &Font, data: Option<&GlyphData>, glyphs: &[St
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
+    use std::sync::Arc;
+
+    use glyphcraft_engine::Session;
+    use glyphcraft_model::Param;
+    use glyphcraft_model::plist::Value as Plist;
+    use glyphcraft_spacing::LINK_WITH_FIRST_MASTER;
+
     use super::*;
+    use crate::places::testing;
 
     fn amounts(step: &Step, stem: f64) -> (Vec<f64>, f64) {
         let mut stems = vec![("m".to_string(), Some(stem))];
@@ -883,6 +891,111 @@ mod tests {
             let step = Step { from: from.into(), part: part.into(), ..Step::new(kind, 0.0) };
             assert_eq!(step.misfit(), !fits, "{kind:?} {from} {part}");
         }
+    }
+
+    /// [`testing::font`], in whose second master of the letters to follow none is drawn.
+    fn half_drawn() -> Session {
+        let mut session = testing::font();
+        let undraw = |font: &mut Font| -> glyphcraft_engine::Result<()> {
+            for name in ["n", "o", "H"] {
+                font.glyph_mut(name)?.layer_mut("m02").unwrap().shapes.clear();
+            }
+            Ok(())
+        };
+        session.edit("undraw", undraw).unwrap();
+        session
+    }
+
+    /// The method always stands in the command, a master is named only where it can be judged, and a distance never goes with a
+    /// white.
+    #[test]
+    fn auto_space_sends_what_its_masters_can_take() {
+        let session = half_drawn();
+        let font = session.font().unwrap();
+        let new = || Step::new(Kind::Space, 0.0);
+        let (both, bold) = (&["m01", "m02"][..], &["m02"][..]);
+        let cases = [
+            (new(), both, Some(json!({"method": "optical", "masters": ["m01"]}))),
+            (Step { a: 12.0, white: Some(40.0), ..new() }, both, Some(json!({"method": "optical", "masters": ["m01"], "distance": 12.0}))),
+            // h is drawn in both masters, and the font has no glyph of the other name.
+            (
+                Step { like: vec!["h".into(), "gone".into()], ..new() },
+                both,
+                Some(json!({"method": "optical", "masters": ["m01", "m02"], "references": ["h"]})),
+            ),
+            (Step { a: 12.0, ..new() }, bold, None),
+            (Step { a: 12.0, white: Some(40.0), ..new() }, bold, Some(json!({"method": "optical", "masters": ["m02"], "area": 40.0}))),
+            (Step { white: Some(0.0), ..new() }, bold, Some(json!({"method": "optical", "masters": ["m02"], "area": 0.0}))),
+            (Step { way: Way::Tight, a: 12.0, ..new() }, both, Some(json!({"method": "tight", "masters": ["m01", "m02"]}))),
+            (Step { way: Way::Fixed, a: 12.0, b: 7.0, ..new() }, bold, Some(json!({"method": "custom", "masters": ["m02"], "percentOfUpm": 7.0}))),
+        ];
+        for (step, masters, params) in cases {
+            let masters: Vec<String> = masters.iter().map(|id| (*id).to_string()).collect();
+            let waits = params.is_none();
+            let command = params.map(|mut params| {
+                params["glyphs"] = json!(["n", "h"]);
+                ("spacing.autoSpace", params)
+            });
+            assert_eq!(giving(&step, font, &["n", "h", "gone"], &[], &masters), command, "{step:?} in {masters:?}");
+            assert_eq!(step.waits(font, &masters), waits, "{step:?} in {masters:?}");
+        }
+    }
+
+    /// The masters a run leaves are told with the reason: nothing to follow, or the widths of another master.
+    #[test]
+    fn auto_space_says_which_masters_it_leaves() {
+        let mut session = half_drawn();
+        let masters = testing::masters(&session);
+        let left = |session: &Session, step: &Step, masters: &[String]| -> Vec<(String, Why)> {
+            let left = step.leaves_masters(session.font().unwrap(), masters);
+            left.into_iter().map(|(id, why)| (id.to_string(), why)).collect()
+        };
+        let stops = |stop| vec![("m02".to_string(), Why::Told(stop, String::new()))];
+        let step = Step::new(Kind::Space, 0.0);
+        let white = Step { white: Some(40.0), ..step.clone() };
+        let tight = Step { way: Way::Tight, ..step.clone() };
+        assert_eq!(left(&session, &step, &masters), stops(Stop::NoPattern));
+        assert_eq!(left(&session, &white, &masters), stops(Stop::NoPattern));
+        assert!(left(&session, &white, &masters[1..]).is_empty());
+        assert!(left(&session, &tight, &masters).is_empty());
+
+        let link = |font: &mut Font| -> glyphcraft_engine::Result<()> {
+            Arc::make_mut(&mut font.masters)[1].params.0.push(Param::new(LINK_WITH_FIRST_MASTER, Plist::Bool(true)));
+            Ok(())
+        };
+        session.edit("link", link).unwrap();
+        for step in [&step, &white, &tight] {
+            assert_eq!(left(&session, step, &masters), stops(Stop::OtherWidths));
+            assert_eq!(giving(step, session.font().unwrap(), &["n"], &[], &masters[1..]), None);
+        }
+    }
+
+    #[test]
+    fn a_new_auto_space_has_the_method_and_percentage_of_the_settings() {
+        let mut session = testing::font();
+        let made = |session: &Session| {
+            let step = Step::space(session.settings());
+            (step.way, step.b)
+        };
+        assert_eq!(made(&session), (Way::Optical, 5.0));
+        for (id, value) in [("spacing.autoSpaceMethod", json!("custom")), ("spacing.autoSpacePercent", json!(-7))] {
+            session.execute("settings.set", &json!({"id": id, "value": value})).unwrap();
+        }
+        assert_eq!(made(&session), (Way::Fixed, -7.0));
+    }
+
+    /// Glyphs it follows anyway, twice or by a name that is too long are not kept, and no other step keeps any.
+    #[test]
+    fn what_auto_space_is_given_is_brought_into_range() {
+        let odd = |kind| {
+            let like = ["h", "n", "h", "", "x".repeat(65).as_str(), "V", "s"].map(String::from).to_vec();
+            Step { b: -200.0, like, white: Some(f64::NAN), ..Step::new(kind, 1e9) }.sound()
+        };
+        let space = odd(Kind::Space);
+        assert_eq!((space.a, space.b, space.white), (10_000.0, -100.0, None));
+        assert_eq!(space.like, ["h", "s"]);
+        let slant = Step { white: Some(3.0), ..odd(Kind::Slant) }.sound();
+        assert_eq!((slant.like.len(), slant.white), (0, None));
     }
 
     #[test]

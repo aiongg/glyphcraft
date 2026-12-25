@@ -420,8 +420,12 @@ pub fn together(answers: &[Answer], names: &[Arc<str>], turned: &BTreeMap<Arc<st
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod tests {
+    use glyphcraft_model::plist::Value as Plist;
+    use glyphcraft_model::{Param, Path};
+    use glyphcraft_spacing::LINK_WITH_FIRST_MASTER;
+
     use super::super::recipe::Recipe;
     use super::super::run::Order;
     use super::super::{Outcome, work};
@@ -557,6 +561,80 @@ mod tests {
         }
         for glyph in ["nacute", "Eacute", "n"] {
             assert_eq!(out.font.glyph(glyph), before.glyph(glyph), "{glyph}");
+        }
+    }
+
+    /// Letters and figures are on, what else has a width is off, and every glyph that can't be spaced says why. One master in
+    /// which it can be is enough.
+    #[test]
+    fn auto_space_is_on_for_letters_and_says_why_it_leaves_a_glyph() {
+        let mut session = testing::parts();
+        for (name, code) in [("one", 0x31), ("period", 0x2E)] {
+            session.execute("glyph.newGlyph", &json!({"name": name, "unicodes": [code]})).unwrap();
+        }
+        let change = |font: &mut Font| -> glyphcraft_engine::Result<()> {
+            for name in ["one", "period"] {
+                font.glyph_mut(name)?.layers.iter_mut().for_each(|layer| layer.shapes = vec![Shape::Path(Path::rect(50.0, 0.0, 130.0, 100.0))]);
+            }
+            font.glyph_mut("H")?.info.locked = true;
+            font.glyph_mut("c")?.export = false;
+            font.glyph_mut("E")?.layer_mut("m01").unwrap().shapes.clear();
+            Ok(())
+        };
+        session.edit("letters", change).unwrap();
+        for master in testing::masters(&session) {
+            for side in ["spacing.setLeftSidebearing", "spacing.setRightSidebearing"] {
+                session.execute(side, &json!({"glyphs": ["nacute"], "layer": master, "value": "=n"})).unwrap();
+            }
+        }
+        let told = |stop| Does::No(Why::Told(stop, String::new()));
+        let (on, other, no) = (|| Does::In(Group::On), || Does::In(Group::OtherGlyphs), Does::No);
+        // The glyph, what is said of it for all masters, and for the first alone.
+        let cases = [
+            ("n", on(), on()),
+            // Its left side is linked, the right one is not.
+            ("h", on(), on()),
+            ("one", on(), on()),
+            ("E", on(), no(Why::Empty)),
+            ("period", other(), other()),
+            ("_corner.foot", other(), other()),
+            // It is not exported.
+            ("c", other(), other()),
+            ("H", no(Why::Locked), no(Why::Locked)),
+            ("v", no(Why::Empty), no(Why::Empty)),
+            ("acutecomb", told(Stop::NoWidth), told(Stop::NoWidth)),
+            ("nacute", told(Stop::Linked), told(Stop::Linked)),
+            ("cacute", no(Why::Aligned), no(Why::Aligned)),
+        ];
+        let mut asks = |scope, layer: Option<&str>| -> Vec<(String, Does)> {
+            let list = names(&cases.iter().map(|(name, ..)| *name).collect::<Vec<_>>());
+            let steps = vec![(0, Step::new(Kind::Space, 0.0))];
+            let question = Question { doc: (0, 0), steps, names: Arc::new(list), scope, layer: layer.map(str::to_string) };
+            let answers = ask(&mut session, &Desk::alone(), &question).unwrap();
+            answers.into_iter().flat_map(|answer| answer.found).map(|found| (found.glyph.to_string(), found.does)).collect()
+        };
+        let all: Vec<_> = cases.iter().map(|(name, all, _)| (name.to_string(), all.clone())).collect();
+        let first: Vec<_> = cases.iter().map(|(name, _, first)| (name.to_string(), first.clone())).collect();
+        assert_eq!(asks(Scope::Chosen, None), all);
+        assert_eq!(asks(Scope::Chosen, Some("m01")), first);
+        let shown: Vec<_> = all.into_iter().filter(|(name, _)| name != "_corner.foot").collect();
+        assert_eq!(asks(Scope::All, None), shown, "a shape nobody chose is not spoken of");
+    }
+
+    /// A master that takes its widths from another one has nothing to set.
+    #[test]
+    fn auto_space_leaves_a_master_with_the_widths_of_another() {
+        let mut session = testing::font();
+        let link = |font: &mut Font| -> glyphcraft_engine::Result<()> {
+            Arc::make_mut(&mut font.masters)[1].params.0.push(Param::new(LINK_WITH_FIRST_MASTER, Plist::Bool(true)));
+            Ok(())
+        };
+        session.edit("link", link).unwrap();
+        for (layer, does) in [(None, Does::In(Group::On)), (Some("m02"), Does::No(Why::Told(Stop::OtherWidths, String::new())))] {
+            let steps = vec![(0, Step::new(Kind::Space, 0.0))];
+            let question = Question { doc: (0, 0), steps, names: Arc::new(names(&["n"])), scope: Scope::Chosen, layer: layer.map(str::to_string) };
+            let answers = ask(&mut session, &Desk::alone(), &question).unwrap();
+            assert_eq!(answers[0].found, [Found { glyph: "n".into(), does }]);
         }
     }
 }
