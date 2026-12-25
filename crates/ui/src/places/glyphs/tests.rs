@@ -519,16 +519,16 @@ fn a_press_held_on_add_leaves_the_chosen_letters() {
     assert_eq!((has(&t, "ccaron"), steps(&t)), (true, before + 1));
 }
 
-/// A mark stands on the ring in the name of the button, as it does in Edit.
+/// The window's font has no picture of this accent, which goes by its number in the name of the button, as it does in Edit.
 #[test]
-fn add_names_a_mark_on_its_ring() {
+fn add_names_a_mark_without_a_picture_by_its_number() {
     let mut t = glyphs();
     without_properties(&mut t);
     let field = element(&mut t, "Find glyph");
     click(&mut t, &field);
     t.ok("ui.text", json!({"text": "\u{301}"}));
     t.frames(3);
-    element(&mut t, "Add \u{25CC}\u{301}");
+    element(&mut t, "Add U+0301");
 }
 
 /// With the keyboard in the search the line says what the first Enter does there, whatever was chosen before.
@@ -594,12 +594,14 @@ fn the_next_letter_is_told_by_the_letters_that_show_now() {
     let mut t = glyphs();
     let held = |t: &mut TestApp| first(t)["glyph"].as_str().unwrap().to_string();
     go(&mut t, json!({"place": "glyphs", "language": "latin/cs"}));
+    assert!(missing(&t) > 0);
     display(&mut t, &["Show missing glyphs"]);
     key(&mut t, "ArrowRight", json!({}));
     let next = held(&mut t);
-    // What the font lacks stands before the letters it has, and goes again while one of them is chosen.
+    // What the font lacks stands before the letters it has, above what shows: the chosen letter stays in sight. It goes again
+    // while one of them is chosen.
     display(&mut t, &["Show missing glyphs"]);
-    assert!(missing(&t) > 0);
+    assert_eq!(saved(&t, "glyphs")["hideMissing"], json!(false));
     key(&mut t, "ArrowLeft", json!({}));
     let taken = held(&mut t);
     assert_ne!(taken, next);

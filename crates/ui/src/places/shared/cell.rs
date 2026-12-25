@@ -419,11 +419,24 @@ pub fn line(painter: &Painter, look: &Look, view: &View, ink: &Ink, line: &Line,
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
+
     use craft::behavior::kurbo::{self, Shape as _};
     use egui::{Rect, pos2, vec2};
 
-    use super::{Cell, stand};
+    use super::{Cell, sign_of, stand};
+    use crate::places::shared::doc::Doc;
     use crate::places::shared::store::Drawn;
+    use crate::places::testing::font;
+
+    /// Without a window every character has a picture.
+    #[test]
+    fn the_sign_of_a_mark_stands_on_its_ring() {
+        let doc = Doc::read(&mut font(), None).unwrap();
+        for (c, sign) in [('\u{301}', Some("\u{25CC}\u{301}")), ('n', Some("n")), (' ', None)] {
+            assert_eq!(sign_of(&doc, doc.data.as_deref(), c).as_deref(), sign, "{c:?}");
+        }
+    }
 
     /// The cell of a grid 80 points high at an em of 1000: letters stand on one line, and whatever would leave the cell
     /// stands in its middle.
