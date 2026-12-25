@@ -51,7 +51,7 @@ pub fn paint(cx: &PaintCx<'_>) {
             Placeholder::Missing => &cx.words.missing,
             Placeholder::Circular => &cx.words.circular,
         };
-        let label = format!("{}: {}", mark.base, why.as_str());
+        let label = why.fill(&[("name", mark.base.as_str())]);
         cx.painter.text(at, Align2::LEFT_BOTTOM, label, FontId::proportional(t.label_size), stroke(cx, mark, selected).color);
     }
 }
