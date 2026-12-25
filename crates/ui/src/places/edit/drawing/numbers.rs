@@ -270,7 +270,7 @@ fn move_side(side: Side, delta: f64, cx: &mut PlaceCx<'_>) {
     }
     let now = |name: &str, master: &str, side: Side| {
         let glyph = doc.font.glyph(name)?;
-        glyphcraft_spacing::glyph_metric(&doc.font, glyph, glyph.layer(master)?, links::field(side)).ok().flatten()
+        glyphcraft_spacing::glyph_metric(&doc.font, glyph, links::layer(glyph, master)?, links::field(side)).ok().flatten()
     };
     let mut all = links::release(&doc.font, &[(Arc::clone(&held), side)], now, &label);
     let moved = links::shift(&doc.font, &links.without(&held, side), &weight, &held, side, delta, &label);

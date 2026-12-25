@@ -163,6 +163,56 @@ fn saving_from_the_close_question_asks_too() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The question a person's Save opened has the path of a changed file the code stopped including. A request confined to
+/// the font's folder does not get it from `ui.inspect`, nor from what is said when the person's Write fails.
+#[test]
+fn a_request_is_told_of_included_files_only_what_it_may_know() {
+    use glyphcraft_engine::file_access::{AutomationRoots, confine};
+    let base = temp("includes-asked");
+    let (inside, private) = (base.join("font"), base.join("private"));
+    std::fs::create_dir_all(&inside).unwrap();
+    std::fs::create_dir_all(&private).unwrap();
+    std::fs::write(private.join("x.fea"), "# old\n").unwrap();
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    let run = |app: &mut GlyphCraftApp, id: &str, params: Value| app.run_request(Msg::run(id, params)).unwrap();
+    let entry = |code: &str| json!({"kind": "feature", "name": "liga", "code": code});
+    run(&mut app, "font.features.addFeature", json!({"tag": "liga", "code": "include(../private/x.fea);"}));
+    run(&mut app, "file.saveAs", json!({"path": inside.join("Font.glyphcraft")}));
+    run(&mut app, "font.features.setIncluded", json!({"include": "../private/x.fea", "code": "# new\n"}));
+    run(&mut app, "font.features.setCode", entry("# none"));
+    post(&mut app, "file.save", json!({}));
+    let person = state(&app);
+    assert_eq!(person["kind"], "includes", "{person}");
+    assert!(person["includes"][0]["include"].as_str().unwrap().contains("x.fea"), "{person}");
+    let roots = AutomationRoots::new(Some(&inside), Some(&inside)).unwrap().unwrap();
+    let told = confine(Some(&roots), || state(&app));
+    assert_eq!(told["includes"].as_array().map(Vec::len), Some(1), "{told}");
+    assert!(!told.to_string().contains("private") && !told.to_string().contains("x.fea"), "{told}");
+
+    let mut locked = std::fs::metadata(private.join("x.fea")).unwrap().permissions();
+    locked.set_readonly(true);
+    std::fs::set_permissions(private.join("x.fea"), locked).unwrap();
+    let failed = answer(&mut app, json!({"answer": "proceed"})).unwrap_err();
+    assert!(failed.contains("private") && app.status.contains("private"), "{failed}");
+    let ask = |app: &mut GlyphCraftApp, method: &str, params: Value| crate::control::handle(app, &json!({"method": method, "params": params}));
+    let read = |app: &mut GlyphCraftApp| ["ui.inspect", "app.state", "events.list"].map(|method| ask(app, method, json!({}))["result"].clone());
+    assert!(read(&mut app).iter().all(|told| told.to_string().contains("private")), "without roots a request is told");
+    app.control.roots = Some(roots);
+    let told = read(&mut app);
+    for told in &told {
+        let told = told.to_string();
+        assert!(!told.contains("private/x.fea") && told.contains("a message for the person"), "{told}");
+    }
+    // Its own failure it gets, and the person's stays the person's.
+    let own = ask(&mut app, "engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "A"}}));
+    let own = own["error"].as_str().unwrap();
+    let [inspected, _, events] = read(&mut app);
+    assert!(inspected["status"].as_str().unwrap().contains(own), "{inspected}");
+    let list = events["events"].as_array().unwrap();
+    assert!(list.iter().any(|e| e["error"] == own) && !events.to_string().contains("private/x.fea"), "{events}");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 /// A collection of two fonts in `dir`.
 fn collection(dir: &Path) -> PathBuf {
     let mut s = Session::with_document();

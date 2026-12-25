@@ -67,6 +67,12 @@ fn info(dialog: &'static str, kind: &'static str, name: &'static str) -> Row {
     shell(dialog, "font.info.openDialog", json!({"dialog": kind, "scope": "font", "name": name, "index": 0}))
 }
 
+/// A question before a save, about the font in front.
+fn ask(t: &mut TestApp, typed: bool) {
+    let doc = t.app.session.active().map_or(0, |doc| doc.id);
+    t.app.view.file_questions.ask_for_test(typed, doc);
+}
+
 fn send(t: &mut TestApp, msg: Msg) {
     t.app.sent.push(msg);
 }
@@ -139,6 +145,7 @@ fn session() -> Session {
         ("font.customParameters.add", json!({"scope": "master", "targets": 1, "name": "Axis Location"})),
         ("font.customParameters.add", json!({"scope": "master", "targets": 0, "name": "Master Color", "value": "0,0,0,255"})),
         ("fontView.addListFilter", json!({"name": "Wanted", "glyphs": ["A", "Z.alt"]})),
+        ("fontView.addFilterFolder", json!({"name": "Work"})),
     ] {
         s.execute(command, &params).unwrap_or_else(|e| panic!("{command}: {e}"));
     }
@@ -296,8 +303,8 @@ fn modules(dir: &Path) -> Vec<Row> {
         })),
         shell("ManagerDialog", "window.pluginManager", json!({})),
         shell("ImportOutlinesDialog", "dialog.importOutlines", json!({"files": [svg]})),
-        row("TypedDialog", |t| t.app.view.file_questions.ask_for_test(true)),
-        row("IncludeDialog", |t| t.app.view.file_questions.ask_for_test(false)),
+        row("TypedDialog", |t| ask(t, true)),
+        row("IncludeDialog", |t| ask(t, false)),
         shell("AxisMappingsDialog", "axisMappings.showDialog", json!({})),
         tool_window(shell("CrossAxisDialog", "window.crossAxisMappings", json!({}))),
         shell("PrintDialog", "file.print", json!({})),
@@ -351,7 +358,8 @@ fn needs(id: &str) -> (Value, Option<fn(&mut Session)>) {
         "dialog.bitmapWidth" => json!({"glyph": "A", "strike": strike}),
         "dialog.importFeaturesMissingGlyphs" => json!({"text": "feature liga {\n  sub f i by f_i;\n} liga;\n"}),
         "dialog.importOutlinesMissingGlyph" => json!({"files": ["Z.svg"], "onMissingGlyph": "add"}),
-        "dialog.listFilterEditor" | "dialog.filterFolder" => json!({"filter": "filters/Wanted"}),
+        "dialog.listFilterEditor" => json!({"filter": "filters/Wanted"}),
+        "dialog.filterFolder" => json!({"filter": "filters/Work"}),
         "dialog.missingGlyphs" => json!({"entry": "filters/Wanted"}),
         "dialog.pasteSpecial" => json!({"text": "", "targets": ["A"]}),
         "fontInfo.masterIconPicker" => json!({"masters": [0]}),

@@ -324,7 +324,7 @@ fn shortened(ring: &Ring, area: &[BezPath], reach: Rect, grid: f64) -> Option<Ve
         // A crossing without a node of its own is at the start of the segment.
         for _ in split.at.iter().filter(|at| at.is_none()) {
             if within {
-                run = ring.nodes.get(j - 1).map(&start).into_iter().collect();
+                run = ring.nodes.get(j - 1).map(start).into_iter().collect();
             } else {
                 runs.push(std::mem::take(&mut run));
             }

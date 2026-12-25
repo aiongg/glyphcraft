@@ -22,7 +22,7 @@ use std::sync::Arc;
 
 use glyphcraft_geom::{Point, Rect, Shape as _, Vec2, round_point};
 use glyphcraft_model::guide_follow::placed_x;
-use glyphcraft_model::{Font, Layer, LayerParts, LayerPartsMut, LayerSide, MAX_COORDINATE, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Font, Layer, LayerPartsMut, LayerSide, MAX_COORDINATE, Node, NodeKind, Path, Shape};
 use serde_json::{Map, Value, json};
 
 pub use self::added::{Takers, takers};
@@ -34,6 +34,7 @@ pub(super) use self::ops::{close as close_open_path, coincide, join as join_open
 use super::common::{grid, locked_entry, report_locked};
 use super::*;
 use crate::params::{GuideScope, Params, ResolvedTargets, TargetKind as K, Targets};
+use glyphcraft_model::signature::{Sig, signature};
 
 pub fn specs() -> Vec<CommandSpec> {
     const ALL: &[K] = &[K::Layer, K::Points, K::Segments, K::Shapes, K::Anchors, K::Guides, K::Annotations];
@@ -342,42 +343,6 @@ fn remove_at<T>(v: &mut Vec<T>, indices: &BTreeSet<usize>) {
 
 fn is_open_end(path: &Path, n: usize) -> bool {
     !path.closed && (n == 0 || n + 1 == path.nodes.len()) && ops::on(path, n)
-}
-
-/// What a layer's shapes are, for matching layers: each path's closedness and node types, each
-/// component's base glyph.
-#[derive(PartialEq)]
-enum Sig {
-    Path(bool, Vec<NodeKind>),
-    Component(String),
-    Other,
-}
-
-impl Sig {
-    /// Whether the two are the same but for the node a closed path's list begins with
-    /// ([`Path::start`]).
-    fn same_from_start(&self, other: &Sig) -> bool {
-        match (self, other) {
-            (Sig::Path(true, a), Sig::Path(true, b)) => {
-                let start = |kinds: &[NodeKind]| kinds.iter().position(|k| *k != NodeKind::OffCurve).unwrap_or(0);
-                let round = |kinds: &[NodeKind]| kinds.iter().copied().cycle().skip(start(kinds)).take(kinds.len()).collect::<Vec<_>>();
-                a.len() == b.len() && round(a) == round(b)
-            }
-            _ => self == other,
-        }
-    }
-}
-
-fn signature(parts: LayerParts) -> Vec<Sig> {
-    parts
-        .shapes
-        .iter()
-        .map(|s| match s {
-            Shape::Path(p) => Sig::Path(p.closed, p.nodes.iter().map(|n| n.kind).collect()),
-            Shape::Component(c) => Sig::Component(c.glyph.clone()),
-            Shape::Image(_) | Shape::Raw(_) => Sig::Other,
-        })
-        .collect()
 }
 
 // ── Moving ──────────────────────────────────────────────────────────────────────────────────────

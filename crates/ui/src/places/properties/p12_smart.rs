@@ -54,7 +54,7 @@ impl Form {
         if let (Some("edit"), Some(base)) = (pressed, &parts.part.base) {
             cx.run("smartGlyph.showSettings", json!({ "glyph": base }));
         }
-        Section::new("component.position", shared.position.as_str()).show(ui, cx, |ui, cx| {
+        parts.position(ui, cx, &shared, |ui, cx| {
             parts.place(ui, cx, &shared);
             parts.aligned(ui, cx, &shared);
         });

@@ -595,7 +595,8 @@ fn a_small_letter_is_selected_and_not_drawn_until_a_drawing_tool_comes_near() {
 fn a_small_letter_opens_with_a_double_click_and_with_a_part_chosen_in_a_panel() {
     let twice = |t: &mut TestApp, on: egui::Pos2| drop(t.ok("ui.click", json!({"x": on.x, "y": on.y, "count": 2})));
     let picked = |t: &mut TestApp, _: egui::Pos2| press(t, "Path 1");
-    let ways: [(&str, &dyn Fn(&mut TestApp, egui::Pos2)); 2] = [("a double click", &twice), ("a row of Layers", &picked)];
+    type Way<'a> = &'a dyn Fn(&mut TestApp, egui::Pos2);
+    let ways: [(&str, Way); 2] = [("a double click", &twice), ("a row of Layers", &picked)];
     for (way, open) in ways {
         let mut t = edit_of(with_text("no", 200.0));
         // Under the pointer the letter stays where it is while it gets small.
@@ -2580,7 +2581,8 @@ fn a_drag_and_a_click_with_a_key_in_the_white_of_another_letter_leave_it() {
         key(t, "l", json!({}));
         click(t, at);
     };
-    let ways: [(&str, &dyn Fn(&mut TestApp, egui::Pos2), &str); 8] = [
+    type Way<'a> = &'a dyn Fn(&mut TestApp, egui::Pos2);
+    let ways: [(&str, Way, &str); 8] = [
         ("a hand that shakes", &away(1.0), "o"),
         ("a drag of 4 points", &away(4.0), "n"),
         ("a drag of 5 points", &away(5.0), "n"),

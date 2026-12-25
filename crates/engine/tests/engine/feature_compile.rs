@@ -464,7 +464,7 @@ fn a_confined_compile_refuses_an_include_outside_the_read_root() {
     run(&mut s, "font.features.addFeature", json!({"tag": "calt", "code": "include(../outside.fea);"}));
     let r = confine(Some(&roots), || run(&mut s, "font.features.compile", json!({})));
     assert_eq!(r["ok"], json!(false), "{r}");
-    assert!(first_error(&r)["message"].as_str().unwrap().contains("cannot be read"), "{r}");
+    assert!(first_error(&r)["message"].as_str().unwrap().contains("may not be read"), "{r}");
     // Without roots, the same include is read.
     let r = run(&mut s, "font.features.compile", json!({}));
     assert_eq!(r["ok"], json!(true), "{r}");

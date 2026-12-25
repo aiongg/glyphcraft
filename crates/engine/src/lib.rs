@@ -36,6 +36,7 @@ pub mod dialog;
 pub mod edit_tabs;
 pub mod events;
 pub(crate) mod export_steps;
+pub use cmd::metrics_keys::KeyInterp;
 pub use export_steps::filtered_master;
 pub mod extension_index;
 pub mod extension_sync;
@@ -194,6 +195,24 @@ fn realigned(what: &str, old: &Arc<Font>, new: &Arc<Font>, stamp: Option<&str>) 
     }
     next.check_changed(new)?;
     Ok(Some(Arc::new(next)))
+}
+
+/// `new` with the default anchors on the parts of built letters that were first drawn since `old`
+/// (`glyphcraft_components::first_places`); `None` when none were.
+fn with_first_anchors(old: &Font, new: &Font, data: &GlyphData) -> Option<Font> {
+    use glyphcraft_components::first_places::{drawn_now, follow_drawings};
+    let drawn = drawn_now(old, new);
+    if drawn.is_empty() {
+        return None;
+    }
+    follow_drawings(old, new, data, &drawn).filter(|next| next.check_changed(new).is_ok())
+}
+
+/// What the session makes of `new`, the font a command leaves of `old`: for commands that decide by what follows from their
+/// change ([`Session::realign_after`] does the same). [`Session::edit`] also has color layers follow their master layer.
+pub(crate) fn followed(old: &Font, new: &Font, data: &GlyphData) -> std::result::Result<Font, glyphcraft_components::ComponentsError> {
+    let new = with_first_anchors(old, new, data).unwrap_or_else(|| new.clone());
+    glyphcraft_components::expressions::follow_changes(old, new)
 }
 
 /// A document's font before a save and after it, as the format written reads it; or before the document went back to a
@@ -1551,17 +1570,14 @@ impl Session {
     /// (`glyphcraft_components::first_places`), as part of the command's own undo step. The letters follow in
     /// [`Session::realign_after`].
     fn follow_first_drawings(&mut self, before: &[DocState]) {
-        use glyphcraft_components::first_places::{drawn_now, follow_drawings};
         let mut changed: Vec<(u64, Arc<Font>)> = Vec::new();
         for doc in &self.docs {
             let Some(old) = before.iter().find(|d| d.id == doc.id) else { continue };
-            let drawn = drawn_now(&old.font, &doc.font);
-            if drawn.is_empty() {
+            if glyphcraft_components::first_places::drawn_now(&old.font, &doc.font).is_empty() {
                 continue;
             }
             let Ok(data) = self.glyph_data_of(doc) else { continue };
-            let next = follow_drawings(&old.font, &doc.font, &data, &drawn).filter(|next| next.check_changed(&doc.font).is_ok());
-            changed.extend(next.map(|next| (doc.id, Arc::new(next))));
+            changed.extend(with_first_anchors(&old.font, &doc.font, &data).map(|next| (doc.id, Arc::new(next))));
         }
         for (id, font) in changed {
             if let Some(doc) = self.docs.iter_mut().find(|d| d.id == id) {

@@ -16,10 +16,10 @@ use crate::places::looks;
 use crate::places::tokens::{Look, font, part};
 
 /// The size of a picture, the line with the name under it, and the room between tiles.
-const WIDE: f32 = 104.0;
+const WIDE: f32 = 128.0;
 const HIGH: f32 = 64.0;
 const NAME: f32 = 20.0;
-const GAP: f32 = 12.0;
+const GAP: f32 = 8.0;
 
 /// What a tile shows of one theme.
 struct Tile {
@@ -78,11 +78,15 @@ pub fn show(ui: &mut Ui, tiles: &Tiles, item: Item, state: &State, w: &PrefsWord
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let per = (((wide + GAP) / (WIDE + GAP)).floor() as usize).max(1);
     for chunk in fitting.chunks(per) {
-        let row = ui.allocate_space(vec2(wide, HIGH + NAME + GAP)).1;
+        // A name too long for one line under its picture takes a second one, and the whole row is as high.
+        let text = Look::of(ui).text;
+        let names: Vec<_> = chunk.iter().map(|tile| kit::lay_lines(ui.painter(), &tile.name, font(part::TEXT), text, WIDE)).collect();
+        let below = names.iter().map(|laid| laid.size().y).fold(NAME, f32::max).min(2.0 * NAME);
+        let row = ui.allocate_space(vec2(wide, HIGH + below + GAP)).1;
         let way = Way::of(row);
         let mut left = row.left();
-        for tile in chunk {
-            let at = Rect::from_min_size(pos2(left, row.top()), vec2(WIDE, HIGH + NAME));
+        for (tile, laid) in chunk.iter().zip(names) {
+            let at = Rect::from_min_size(pos2(left, row.top()), vec2(WIDE, HIGH + below));
             left += WIDE + GAP;
             let at = way.rect(at);
             let name = w.in_set.fill(&[("color", &tile.name), ("set", set)]);
@@ -90,10 +94,13 @@ pub fn show(ui: &mut Ui, tiles: &Tiles, item: Item, state: &State, w: &PrefsWord
             let response = ui.interact(at, id, Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
             let chosen = *now == tile.id;
             response.widget_info(|| WidgetInfo::selected(Role::Button, true, chosen, &name));
+            // A very long name is cut after its second line; the tooltip has all of it.
+            let response = response.on_hover_text(tile.name.as_str());
             let picture = Rect::from_min_size(at.min, vec2(WIDE, HIGH));
-            paint(ui, picture, &tile.looks[usize::from(dark)], chosen, response.has_focus());
-            let line = pos2(at.left(), picture.bottom() + NAME / 2.0);
-            kit::lay_line(ui, line, &tile.name, font(part::TEXT), Look::of(ui).text, WIDE);
+            let [in_light, in_dark] = &tile.looks;
+            paint(ui, picture, if dark { in_dark } else { in_light }, chosen, response.has_focus());
+            let start = if way.turns() { at.right() - laid.size().x } else { at.left() };
+            ui.painter().with_clip_rect(ui.clip_rect().intersect(at)).galley(pos2(start, picture.bottom() + 2.0), laid, text);
             if response.clicked() && !chosen {
                 sent.extend(item.write(&json!(tile.id.as_str()), state));
             }

@@ -260,6 +260,18 @@ impl ShortcutsInPage {
     }
 }
 
+/// Keeps the names of the commands that lost a shortcut to the one just set or reset, until the next change of a shortcut.
+pub fn after_run(app: &mut GlyphCraftApp, id: &str, reply: &Value) {
+    if !["settings.setShortcut", "settings.removeShortcut", "settings.resetShortcut", IMPORT].contains(&id) {
+        return;
+    }
+    // A command that was not asked to take the key names the holders too, and changes nothing.
+    let done = reply.get("set") == Some(&Value::Bool(true)) || reply.get("reset").and_then(Value::as_array).is_some_and(|reset| !reset.is_empty());
+    let holders = reply.get("conflicts").and_then(Value::as_array).into_iter().flatten();
+    let lost = holders.filter_map(|holder| holder.get("label")?.as_str()).map(str::to_string);
+    app.view.settings.lost_shortcut = if done { lost.collect() } else { Vec::new() };
+}
+
 /// The command for what the table did to the shortcut of `of`.
 fn edit(of: &CommandRef, to: &BindingEdit) -> Option<Msg> {
     let mut params = serde_json::Map::new();

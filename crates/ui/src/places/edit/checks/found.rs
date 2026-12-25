@@ -630,7 +630,7 @@ pub fn kinds(results: Option<&Value>, checks: &HashMap<String, Check>, writing: 
             (None, None) => None,
         };
         let there = key.as_ref().and_then(|key| at.get(key)).copied();
-        let dent = Some(&item.raw).filter(|_| item.check == dents::CHECK).and_then(Dent::of);
+        let dent = (item.check == dents::CHECK).then_some(&item.raw).and_then(Dent::of);
         if kind.repair == Repair::Weights
             && about == About::Letters
             && let Some(letter) = there.and_then(|i| kind.letters.get_mut(i))

@@ -66,7 +66,8 @@ fn the_window_says_that_the_pairs_of_a_group_went_and_brings_them_back() {
         key(t, "Return", json!({}));
         t.frames(3);
     };
-    let ways: [(&str, &dyn Fn(&mut TestApp)); 2] = [("by hand", &by_hand), ("by name", &by_name)];
+    type Way<'a> = &'a dyn Fn(&mut TestApp);
+    let ways: [(&str, Way); 2] = [("by hand", &by_hand), ("by name", &by_name)];
     for (way, moves) in ways {
         let mut t = grouped();
         let (was, before) = (kerning(&t), steps(&t));

@@ -358,7 +358,7 @@ fn row_of_tabs(ui: &mut Ui, id: Id, all: &[&str], front: usize, more: (&str, &[M
             let hovered = ui.rect_contains_pointer(tab);
             let mut chosen = false;
             if response.has_focus() {
-                take_keys(ui, |key| {
+                take_keys(ui, |key, _| {
                     let presses = matches!(key, Key::Enter | Key::Space);
                     chosen |= presses;
                     presses

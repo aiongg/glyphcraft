@@ -21,7 +21,6 @@ use std::sync::Arc;
 use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
-use craft::ui::runtime::focus::Initial;
 use egui::{Align, Color32, Layout, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use glyphcraft_engine::cmd::import_drawings::{Drawings, Existing, Item, Kind, MAX_IMPORT_FILES, Part, Plan, Settings, Size, Width, room_in};
 use glyphcraft_engine::cmd::stroke::shown_layer_outline;
@@ -474,7 +473,7 @@ fn pictures(ui: &mut Ui, work: &mut Work, words: &ImportOutlinesWords, done: &mu
     let shown = lines.clamp(1, ROWS) as f32 * high;
     kit::bare_scroll(ui);
     ui.spacing_mut().item_spacing = Vec2::ZERO;
-    let area = ScrollArea::vertical().id_salt("importOutlines.files").max_height(shown).auto_shrink([false, true]);
+    let area = ScrollArea::vertical().id_salt(kit::scroll_id(ui, "importOutlines.files")).max_height(shown).auto_shrink([false, true]);
     area.show_rows(ui, high, lines, |ui, seen| {
         for line in seen {
             let row = ui.allocate_space(vec2(ui.available_width(), high)).1;
@@ -619,16 +618,17 @@ impl StackDialog for ImportOutlinesDialog {
         dialog_id("glyphcraftImportOutlines")
     }
 
-    fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<Msg>> {
+    fn show(&mut self, ui: &mut Ui, stack: &DialogStack) -> Option<DialogResult<Msg>> {
         if self.closing {
             return Some(DialogResult::Cancel);
         }
         let words = Env::of(ui).words::<ImportOutlinesWords>();
+        let top = stack.is_top(self.id());
         let work = &mut self.work;
         work.plan_again();
         let wide = WIDE.min(ui.ctx().content_rect().width() - 2.0 * part::DIALOG_SIDE);
         let title = words.title.as_str();
-        let (done, closed) = dialog::show_focused(ui, "importOutlines", title, wide, Some(Initial::First), |ui| view(ui, work, &words));
+        let (done, closed) = dialog::show_stacked(ui, "importOutlines", title, wide, top, |ui| view(ui, work, &words));
         let mut done = done.unwrap_or_default();
         work.take(&mut done);
         if closed || done.press == Some(DialogPress::Cancel) {

@@ -9,6 +9,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use glyphcraft_features::evaluate::script_tags;
+use glyphcraft_interp::InterpError;
 use glyphcraft_model::alternates::switches_at;
 use glyphcraft_model::axes::design_value;
 use glyphcraft_model::{Font, GlyphTable};
@@ -380,6 +381,13 @@ impl Dress {
             }
         }
         let data = s.glyph_data_of(s.doc()?)?;
+        let font = Arc::clone(&s.doc()?.font);
+        let own = match crate::interp_cache::anchors_at(&font, &data, place, &names) {
+            Ok(own) => own.and_then(|own| Some((own.masters.first()?.id.clone(), own))),
+            Err(InterpError::Cancelled) => return Err(EngineError::Cancelled),
+            Err(_) => None,
+        };
+        let (master, part) = own.unwrap_or((master, part));
         let anchors = glyphcraft_components::propagate::effective_anchors_for_master_with(&part, Some(&data), &master);
         let anchors = anchors.map(|a| a.anchors).unwrap_or_default();
         out.anchors = anchors.into_iter().map(|(name, list)| (name, list.into_iter().map(|a| (a.name, a.x, a.y)).collect())).collect();

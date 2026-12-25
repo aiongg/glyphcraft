@@ -17,7 +17,7 @@ use craft::ui::testing::{Frames, install_spec};
 use craft::ui::{InstallSpec, install};
 use craft::window::restore::Store;
 use craft::window::system::ListingWindows;
-use egui::{Context, CursorIcon, Event, Pos2, Rect, ViewportCommand, ViewportId, ViewportInfo, WindowLevel};
+use egui::{Context, CursorIcon, Event, Pos2, Rect, Shape, ViewportCommand, ViewportId, ViewportInfo, WindowLevel};
 use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
@@ -39,6 +39,8 @@ pub struct Window {
     pub cursor: CursorIcon,
     /// The AccessKit tree of its last pass.
     pub tree: Option<AccessTree>,
+    /// What egui painted over the window about ids used twice in a pass, since the window opened.
+    pub clashes: Vec<String>,
     /// The events its next pass gets.
     events: Vec<Event>,
     /// The system was told to close it: its next pass hears of it.
@@ -126,6 +128,17 @@ fn keep_commands(output: &egui::FullOutput) {
     });
 }
 
+/// The warnings of egui in `shape` that an id was used twice (`Context::check_for_id_clash`).
+fn note_clashes(shape: &Shape, into: &mut Vec<String>) {
+    match shape {
+        Shape::Text(text) if text.galley.text().contains(" use of ") && text.galley.text().contains(" ID ") => {
+            into.push(text.galley.text().to_string());
+        }
+        Shape::Vec(shapes) => shapes.iter().for_each(|shape| note_clashes(shape, into)),
+        _ => {}
+    }
+}
+
 /// A renderer like eframe's: the window opens at its builder's place, and its pass runs nested in its parent's.
 fn render_window(ctx: &Context, viewport: egui::ImmediateViewport<'_>) {
     let id = viewport.ids.this;
@@ -137,8 +150,17 @@ fn render_window(ctx: &Context, viewport: egui::ImmediateViewport<'_>) {
             Some(index) => index,
             None => {
                 let place = Rect::from_min_size(Pos2::ZERO, egui::vec2(400.0, 300.0));
-                let window =
-                    Window { id, place, level: None, cursor: CursorIcon::Default, tree: None, events: Vec::new(), closing: false, ran: false };
+                let window = Window {
+                    id,
+                    place,
+                    level: None,
+                    cursor: CursorIcon::Default,
+                    tree: None,
+                    clashes: Vec::new(),
+                    events: Vec::new(),
+                    closing: false,
+                    ran: false,
+                };
                 system.windows.push(window);
                 system.windows.len() - 1
             }
@@ -174,11 +196,16 @@ fn render_window(ctx: &Context, viewport: egui::ImmediateViewport<'_>) {
     let mut output = ctx.run_ui(input, |ui| show(ui));
     output.textures_delta.clear();
     keep_commands(&output);
+    let mut clashes = Vec::new();
+    for clipped in &output.shapes {
+        note_clashes(&clipped.shape, &mut clashes);
+    }
     let tree = tree_of(&mut output);
     SYSTEM.with(|system| {
         if let Some(window) = system.borrow_mut().windows.iter_mut().find(|window| window.id == id) {
             window.cursor = output.platform_output.cursor_icon;
             window.tree = Some(tree);
+            window.clashes.append(&mut clashes);
         }
     });
 }

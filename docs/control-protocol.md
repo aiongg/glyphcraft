@@ -57,7 +57,8 @@ as a user, or in a container, that can reach only those files.
 - Every file an engine command of a request reads (open, import, a source's linked files, images,
   feature includes…) must lie inside the read root. Every file it writes (save, export, also
   `ui.render` and `ui.screenshot` with `path`) must lie inside the write root. Anything else is an
-  ordinary error reply that names the root.
+  ordinary error reply that names the root. A feature include outside the read root gives the reply
+  of a missing file.
 - A root left out grants none of its access. Without either flag nothing is confined.
 - Each root must be an existing folder, or the app does not start. Each flag is given once.
   Without `--control` the flags are ignored.
@@ -95,6 +96,11 @@ as a user, or in a container, that can reach only those files.
   code outside the read root count as missing there. So Export may offer no button to write, to the
   person either, for a font whose code includes files outside the read root: its own check cannot
   read them. File › Export… writes such a font for the person.
+- What the window says to the person may name files outside the roots. While a root is set, a request gets
+  a fixed sentence in place of such a message: in `status` of `ui.inspect` and `app.state`, in `places.said`, in
+  `subject` and `text` of the rows of `exportResults`, in `error` of `print` and of `ui.dialog.inspect`, and in `error` and
+  `message` of an event. It cannot reveal a row of the person's `exportResults` either.
+  A request still gets its own failures in full, in its reply.
 - A link in an open document that points outside the read root is treated as a missing file when
   a request reads it.
 

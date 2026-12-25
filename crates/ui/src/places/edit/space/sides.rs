@@ -6,7 +6,7 @@ use std::sync::Arc;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_geom::expr::Expr;
 use glyphcraft_model::{Font, MAX_COORDINATE, param_flag};
-use glyphcraft_spacing::{Field, derives_metrics, glyph_metric, metrics_source};
+use glyphcraft_spacing::{Field, derives_metrics, glyph_metric};
 use serde_json::{Value, json};
 
 use super::links::{self, Edge, Entered, Links};
@@ -82,7 +82,8 @@ pub fn monospaced(font: &Font) -> bool {
 /// How the glyph `name` is spaced at `weight`. `stands` says that it takes room on its line.
 pub fn kind(font: &Font, weight: &Weight, name: &str, stands: bool, mono: bool) -> Kind {
     let Some(glyph) = font.glyph(name) else { return Kind::Missing };
-    let Some(layer) = weight.sources().find_map(|master| glyph.layer(master)) else { return Kind::Missing };
+    let drawn = links::sources(font, weight, name);
+    let Some(layer) = drawn.iter().find_map(|id| links::layer(glyph, id)) else { return Kind::Missing };
     if !stands || layer.width <= 0.0 {
         Kind::Mark
     } else if derives_metrics(font, layer) {
@@ -162,13 +163,12 @@ fn batch(label: &str, steps: Vec<Value>) -> CommandRef {
     CommandRef::with_params("command.batch", json!({ "label": label, "steps": steps }))
 }
 
-/// `weight` with every drawing of the glyph `name` in it, so that a change goes to all of them. A drawing that has the
+/// `weight` with every drawing of the font in it, so that a change goes to all of them. A drawing that has the
 /// widths of another one goes with that one.
-pub fn every(font: &Font, weight: &Weight, name: &str) -> Weight {
-    let own = |id: &str| metrics_source(font, id).is_none_or(|from| from.id == id);
-    let has = |id: &str| font.glyph(name).is_some_and(|glyph| glyph.layer(id).is_some());
-    let blend = font.masters.iter().filter(|m| own(&m.id) && has(&m.id)).map(|m| (m.id.clone(), 1.0)).collect();
-    Weight { blend, ..weight.clone() }
+pub fn every(font: &Font, weight: &Weight) -> Weight {
+    let blend = font.masters.iter().map(|m| (m.id.clone(), 1.0)).collect();
+    // Without a master or a place, `links::drawings` takes every drawing each letter has at the masters listed.
+    Weight { blend, drawn: None, location: Vec::new(), ..weight.clone() }
 }
 
 /// Moves the drawing inside its width, to the right by `delta` units: one side gets the room that the other one gives. The
@@ -184,8 +184,9 @@ pub fn slide(base: &Base, kind: &Kind, weight: &Weight, name: &str, delta: f64, 
         if *left.0 != *name {
             links::free_width(font, links, &left.0, &mut steps);
         }
-        links::shift_steps(font, links, weight, &left.0, left.1, delta, &mut steps);
-        let on: Vec<&str> = weight.sources().collect();
+        links::shift_steps(font, links, weight, name, &left.0, left.1, delta, &mut steps);
+        let on = links::reached(font, links, weight, name);
+        let on: Vec<&str> = on.iter().map(String::as_str).collect();
         links::keep_width(font, links, name, &on, &mut steps);
         return batch(label, steps);
     }
@@ -193,8 +194,8 @@ pub fn slide(base: &Base, kind: &Kind, weight: &Weight, name: &str, delta: f64, 
     if right.0 != left.0 {
         links::free_width(font, links, &right.0, &mut steps);
     }
-    links::shift_steps(font, links, weight, &left.0, left.1, delta, &mut steps);
-    links::shift_steps(font, links, weight, &right.0, right.1, -delta, &mut steps);
+    links::shift_steps(font, links, weight, name, &left.0, left.1, delta, &mut steps);
+    links::shift_steps(font, links, weight, name, &right.0, right.1, -delta, &mut steps);
     batch(label, steps)
 }
 
@@ -260,11 +261,31 @@ pub fn sum(font: &Font, weight: &Weight, field: Field, text: &str, letter: impl 
     let value = |name: &str| {
         let glyph = font.glyph(&letter(name)?)?;
         // Between two drawings it is made of theirs, as the letter is.
-        let mut parts = weight.blend.iter().filter(|(_, part)| part.abs() > 1e-4);
-        parts.try_fold(0.0_f64, |sum, (master, part)| Some(sum + part * glyph_metric(font, glyph, glyph.layer(master)?, field).ok()??))
+        let parts = links::drawings(font, weight, &glyph.name);
+        parts.iter().try_fold(0.0_f64, |sum, (id, part)| Some(sum + part * glyph_metric(font, glyph, links::layer(glyph, id)?, field).ok()??))
     };
     let value = sum.eval(value).ok()?;
     (value.abs() <= MAX_COORDINATE).then(|| (value + 0.5).floor())
+}
+
+/// Why no change of the drawings gives a letter the number typed for it.
+#[derive(Debug, PartialEq)]
+pub enum Stop {
+    Locked,
+    /// This letter, which gives the typed one its room, has no drawing where one of the typed one stands.
+    Lacks(Arc<str>),
+}
+
+/// What stands in the way of a change of the `sides` of `name` at `weight`.
+pub fn stopped(base: &Base, kind: &Kind, weight: &Weight, name: &str, sides: &[Side]) -> Option<Stop> {
+    let own = matches!(kind, Kind::Empty | Kind::Aligned(_));
+    sides.iter().find_map(|side| {
+        let to = if own { name.into() } else { target(&base.links, name, *side).0 };
+        if base.font.glyph(&to).is_some_and(|glyph| glyph.info.locked) {
+            return Some(Stop::Locked);
+        }
+        links::moved(&base.font, weight, name, &to).is_none().then_some(Stop::Lacks(to))
+    })
 }
 
 /// Moves a side by `delta` units at `weight`: more room is positive.
@@ -278,7 +299,8 @@ pub fn shift(base: &Base, kind: &Kind, weight: &Weight, name: &str, side: Side, 
             for (glyph, side) in edges {
                 // More room on the left moves the drawing to the right.
                 let command = if (side == Side::Left) == (delta >= 0.0) { "spacing.shiftOutlineRight" } else { "spacing.shiftOutlineLeft" };
-                for master in weight.sources() {
+                let own = links::moved(&base.font, weight, name, &glyph).filter(|_| glyph == to);
+                for master in own.unwrap_or_else(|| links::sources(&base.font, weight, &glyph)) {
                     steps.push(json!({ "command": command, "params": { "glyphs": [&*glyph], "layer": master, "amount": delta.abs(), "keepComposites": true } }));
                 }
             }
@@ -289,6 +311,6 @@ pub fn shift(base: &Base, kind: &Kind, weight: &Weight, name: &str, side: Side, 
             let parts = links::shift_parts(&base.font, &base.links, weight, name, side, delta, label);
             parts.unwrap_or_else(|| links::shift(&base.font, &base.links, weight, name, side, delta, label))
         }
-        _ => links::shift(&base.font, &base.links, weight, &to, side_of_to, delta, label),
+        _ => links::shift_as(&base.font, &base.links, weight, name, &to, side_of_to, delta, label),
     }
 }

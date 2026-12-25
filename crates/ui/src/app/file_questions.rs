@@ -151,6 +151,11 @@ impl FileQuestions {
         self.waiting.first()
     }
 
+    /// Whether the texts that can't be kept are asked about, now or after the questions before it.
+    pub fn asks_typed(&self) -> bool {
+        self.waiting.iter().any(|(_, q)| matches!(q, Question::Typed(_)))
+    }
+
     /// Whether a save of document `doc` waits for its answer.
     pub fn saving(&self, doc: u64) -> bool {
         self.waiting.iter().any(|(_, q)| match q {
@@ -161,15 +166,16 @@ impl FileQuestions {
         })
     }
 
-    /// A question for the tests of its dialog: the included files a save leaves, or the typed text a save can't take.
+    /// A question for the tests of its dialog: the included files a save of the font `doc` leaves, or the typed text a save
+    /// can't take.
     #[cfg(test)]
-    pub(crate) fn ask_for_test(&mut self, typed: bool) {
+    pub(crate) fn ask_for_test(&mut self, typed: bool, doc: u64) {
         let command = CommandRef::new("file.save");
         self.push(if typed {
             Question::Typed(TypedQuestion { command, doc: None, title: String::new(), texts: Vec::new() })
         } else {
             let file = Waiting { name: "kern.fea".into(), conflict: false, taken: false, elsewhere: false };
-            Question::Includes(IncludesQuestion { command, doc: 0, title: String::new(), files: vec![file] })
+            Question::Includes(IncludesQuestion { command, doc, title: String::new(), files: vec![file] })
         });
     }
 
@@ -474,6 +480,18 @@ pub fn inspect(app: &GlyphCraftApp, out: &mut Map<String, Value>) {
     out.insert("fileQuestion".into(), state(app));
 }
 
+/// The files of `q` for whoever asks: the question has the names the person may see. A request that may read only some
+/// folders gets what `file.questions` tells it, and none while another document shows.
+fn told(app: &GlyphCraftApp, q: &IncludesQuestion) -> Vec<Waiting> {
+    if glyphcraft_engine::file_access::current().is_none() {
+        return q.files.clone();
+    }
+    if app.session.active().is_none_or(|doc| doc.id != q.doc) {
+        return Vec::new();
+    }
+    glyphcraft_engine::include_files::waiting(&app.session, &q.command.params).unwrap_or_default()
+}
+
 /// The question as `ui.inspect` reports it.
 pub fn state(app: &GlyphCraftApp) -> Value {
     let waiting = app.view.file_questions.waiting.len();
@@ -485,7 +503,7 @@ pub fn state(app: &GlyphCraftApp) -> Value {
             json!({ "open": true, "kind": "typed", "command": q.command.id, "document": title, "texts": texts, "waiting": waiting })
         }
         Some((_, Question::Includes(q))) => {
-            let includes: Vec<Value> = q.files.iter().map(Waiting::json).collect();
+            let includes: Vec<Value> = told(app, q).iter().map(Waiting::json).collect();
             json!({
                 "open": true, "kind": "includes", "command": q.command.id, "document": q.title, "includes": includes, "waiting": waiting,
             })

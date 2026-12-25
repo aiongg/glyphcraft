@@ -21,6 +21,8 @@
 //! Afterwards the person may push it over the edge. A window at the size of its content grows with it, when the body says how
 //! much there is ([`fits`]).
 //!
+//! What opens in such a window has all of it for itself, however low it is ([`own_room`]).
+//!
 //! A window one works beside opens once the menu it was chosen from, or a question over the main window, has faded
 //! ([`waits`]). The window that had the keyboard when a question came up has it again after the question
 //! ([`note_question`]).
@@ -35,10 +37,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use craft::behavior::placement::Placement;
 use craft::host::target::WindowState;
+use craft::ui::contract::overlay::PopupRegion;
 use craft::ui::contract::{BodyCx, SaveKey};
 use craft::ui::dialog::Dialog;
 use craft::ui::runtime::commands::{CommandRef, FireSource};
-use craft::ui::runtime::env::WindowKey;
+use craft::ui::runtime::env::{Env, WindowKey, with_values};
 use craft::ui::runtime::focus;
 use craft::ui::runtime::keys;
 use craft::ui::runtime::overlay;
@@ -74,8 +77,13 @@ const SLIP: f32 = 48.0;
 
 /// The longest a window waits for a menu to fade, in seconds.
 const FADES: f64 = 0.5;
-/// How long after a question the window that had the keyboard before it is looked for, in seconds.
+/// How long after a question the window that had the keyboard before it is looked for, and how long after it first had
+/// the keyboard it is given it again, in seconds. craft hands the keyboard back to the main window up to 0.5 s after it
+/// shows a window again.
 const RETURNS: f64 = 1.0;
+/// How long the main window has the keyboard before it is taken from it again, in seconds: a press that gave it the keyboard
+/// has arrived by then.
+const RESTS: f64 = 0.1;
 
 type Places = Arc<Mutex<Store>>;
 
@@ -276,6 +284,23 @@ pub fn is_apart(ui: &Ui) -> bool {
     ui.ctx().viewport_id() != ViewportId::ROOT
 }
 
+/// Draws `add` so that the lists, menus and popovers it opens have the whole window `ui` is in. craft keeps them under the
+/// bars of the main window, and in the body of another window it still keeps them below that line, in points of the
+/// other window: a low one would be left with a strip at its foot.
+pub fn own_room<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    if !is_apart(ui) || Env::of(ui).get::<PopupRegion>().0.is_none() {
+        return add(ui);
+    }
+    let whole = PopupRegion::new(None);
+    with_values(
+        ui,
+        |values| {
+            values.set(whole);
+        },
+        add,
+    )
+}
+
 /// The keys in the window of a dialog one works beside, and [`note_key`]. Call it after the body. Escape in a text field
 /// leaves the field, and any other one closes the window: craft does neither in a dialog without buttons. The keys of the
 /// search and of Undo and Redo go to the main window ([`passed_on`]) unless something here took them.
@@ -286,6 +311,33 @@ pub fn own_keys(ui: &Ui, cx: &mut BodyCx<'_>) {
     note_key(ui);
     let ctx = ui.ctx();
     let left = keys::unclaimed_events(ctx);
+    escape_closes(ui, cx, &left);
+    let steps = |key: Key, mods: Modifiers| key == Key::Z && mods.command && !mods.alt;
+    let main = |key: Key, mods: Modifiers| search::is_key(key, mods) || steps(key, mods);
+    let mains = |event: &Event| matches!(event, Event::Key { key, pressed: true, modifiers, .. } if main(*key, *modifiers));
+    let passed: Vec<Event> = left.into_iter().filter(mains).collect();
+    if !passed.is_empty() {
+        let pass = ctx.cumulative_pass_nr_for(ViewportId::ROOT);
+        ctx.data_mut(|data| data.insert_temp(passed_keys(), (pass, passed)));
+        ctx.request_repaint_of(ViewportId::ROOT);
+    }
+}
+
+/// Escape for a dialog of the dialog stack that is built of the kit's widgets: none of them is a stop of craft's, so the
+/// keyboard stays on what had it under the dialog, and craft's Escape does not reach it. Call it after the body.
+pub fn kit_escape(ui: &Ui, cx: &mut BodyCx<'_>) {
+    if !ui.is_sizing_pass() {
+        escape_closes(ui, cx, &keys::unclaimed_events(ui.ctx()));
+    }
+}
+
+/// Closes the dialog on an Escape that nothing took, `left` being the events nothing claimed. In a text field it leaves
+/// the field instead. While the pointer is down, Escape is the drag's.
+fn escape_closes(ui: &Ui, cx: &mut BodyCx<'_>, left: &[Event]) {
+    let ctx = ui.ctx();
+    if ctx.input(|input| input.pointer.any_down()) {
+        return;
+    }
     let escape = |event: &Event| matches!(event, Event::Key { key: Key::Escape, pressed: true, repeat: false, modifiers, .. } if *modifiers == Modifiers::NONE);
     let host = WindowHost::of(ctx);
     if host.typing() && host.key_window() == ctx.viewport_id() {
@@ -296,15 +348,6 @@ pub fn own_keys(ui: &Ui, cx: &mut BodyCx<'_>) {
         // craft gives an Escape to the window, and leaves it among the events only while a canvas or a widget of egui has
         // the keyboard.
         cx.request_close();
-    }
-    let steps = |key: Key, mods: Modifiers| key == Key::Z && mods.command && !mods.alt;
-    let main = |key: Key, mods: Modifiers| search::is_key(key, mods) || steps(key, mods);
-    let mains = |event: &Event| matches!(event, Event::Key { key, pressed: true, modifiers, .. } if main(*key, *modifiers));
-    let passed: Vec<Event> = left.into_iter().filter(mains).collect();
-    if !passed.is_empty() {
-        let pass = ctx.cumulative_pass_nr_for(ViewportId::ROOT);
-        ctx.data_mut(|data| data.insert_temp(passed_keys(), (pass, passed)));
-        ctx.request_repaint_of(ViewportId::ROOT);
     }
 }
 
@@ -340,27 +383,47 @@ struct Before {
     /// The question that is open or fades, and since when it is answered.
     question: Option<Id>,
     answered: Option<f64>,
+    /// When `window` first had the keyboard after the question, or was given it.
+    given: Option<f64>,
+    /// Since when the main window has the keyboard, counted from the last time `window` was given it.
+    main_since: Option<f64>,
 }
 
 /// Gives the keyboard back to the window that had it when a question, or another dialog that is answered first, came up over the
-/// main one. craft takes the windows one works beside away meanwhile, and gives the main window the keyboard when the question
-/// fades under them. A press in the main window leaves the keyboard there. Returns the open question.
+/// main one. craft hides the windows one works beside meanwhile. When it shows one again it gives the keyboard to the window
+/// that has it at that moment, the main one, as soon as the shown window reports it. So the window is given it again
+/// until that is over ([`RETURNS`]). A press in the main window leaves the keyboard there. Who goes to it in that time in
+/// another way, with F6, Alt+Tab or a press on its title bar, is not told from craft and comes back to the window.
+/// Returns the open question.
 fn note_question(ctx: &Context) -> Option<Id> {
     let id = Id::unique("glyphcraft.keyboardBefore");
     let host = WindowHost::of(ctx);
     let open = if overlay::any_open(ctx, overlay::OpenFilter::AnyModal) { overlay::top(ctx) } else { None };
-    let now = Before { window: host.key_window(), question: None, answered: None };
+    let now = Before { window: host.key_window(), question: None, answered: None, given: None, main_since: None };
     let mut before = ctx.data(|data| data.get_temp::<Before>(id)).unwrap_or(now);
     if open.is_some() {
-        (before.question, before.answered) = (open, None);
+        before = Before { window: before.window, question: open, ..now };
     } else if let Some(question) = before.question {
         let (time, pressed) = ctx.input(|i| (i.time, i.pointer.any_pressed()));
-        let since = *before.answered.get_or_insert(time);
+        let since = before.given.unwrap_or(*before.answered.get_or_insert(time));
         if before.window == ViewportId::ROOT || pressed || time - since > RETURNS {
             before = now;
-        } else if overlay::entry(ctx, question).is_none() && host.is_open(before.window) && host.any_focused() {
-            host.act(before.window, WindowAction::Focus);
-            before.question = None;
+        } else if overlay::entry(ctx, question).is_none() && host.is_open(before.window) {
+            if host.key_window() == ViewportId::ROOT && host.any_focused() {
+                let rested = time - *before.main_since.get_or_insert(time) >= RESTS;
+                // Wayland lets no app take the keyboard: each try asks for the person's attention there.
+                if before.given.is_none() || (rested && host.positions_reported()) {
+                    host.act(before.window, WindowAction::Focus);
+                    before.given.get_or_insert(time);
+                    before.main_since = Some(time);
+                }
+            } else {
+                before.main_since = None;
+                if host.key_window() == before.window {
+                    before.given.get_or_insert(time);
+                }
+            }
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(RESTS));
         } else {
             ctx.request_repaint();
         }

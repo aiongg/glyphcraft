@@ -513,6 +513,78 @@ guesses = [
   "Swapping the base glyph keeps the component's slot in the shape order, its transform, its alignment setting and its stored attachment anchor; swapping a component in the reference app settles it.",
 ]
 
+[[command]]
+id = "component.replaceInGlyphs"
+label = "Replace in Glyphs"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{from: name, to: name, glyphs?: [names]} → {from, to, glyphs, skipped}"
+area = "components"
+milestone = "M6"
+summary = "One part exchanged for another in every glyph that uses it, or in the glyphs given: components, and corner, cap, segment and brush components, on every layer and in the backgrounds, in one undo step. Only the name of the part changes. Our own command."
+ref = "Reusing Shapes › Components › Editing Components"
+status = "inferred"
+own = true
+notes = "`crates/engine/src/cmd/replace_part.rs`; what stands on an anchor before and after: `holds.rs` beside it."
+guesses = [
+  "A glyph is taken whole or left whole: one layer that cannot take the new part leaves all its layers as they were.",
+  "A glyph is left as it is when an aligned component would no longer stand on the anchor it stood on (an anchor of the same name on another part is another anchor, unless that is the new part), when the new corner, cap, segment or brush glyph lacks an anchor the old one has, or when it cannot be fitted where the old one was.",
+  "So is a glyph with which another one is built, directly or through others, that would lose the anchor one of its parts stands on; the reason names that glyph.",
+  "A component pinned to a layer of the old part that the new one does not have keeps the glyph as it is.",
+  "Backup layers and backgrounds change with the others and are not checked, except that a glyph never gets itself as a component, directly or through others, or as a corner, cap, segment component or brush of its own.",
+]
+
+[[command]]
+id = "glyph.markPlaces"
+label = "Letters That Take a Mark"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{mark: name} → {mark, letters: [{glyph, group, form, holds?, locked?, reason?, waits?}]}"
+area = "components"
+milestone = "M6"
+summary = "Query: the letters known to carry a mark, those of the font and those it lacks, each with the form of the mark it would get and whether it lacks it, is missing, holds another form, is drawn its own way, lacks its letter, cannot be given it or has it already. Our own command."
+ref = "Reusing Shapes › Components › Building Composites"
+status = "inferred"
+own = true
+notes = "`crates/engine/src/cmd/mark_places.rs`."
+guesses = [
+  "A letter carries a mark when its recipe, from the glyph database, has the mark among its parts; a mark ligature in the recipe counts only for the ligature itself.",
+  "Each letter takes the form of a mark its recipe prefers, the `.case` one on a capital; a mark named with a suffix is taken by every letter as it is.",
+  "A letter with paths, or built of other parts than its recipe's, is drawn its own way, also when only one master is.",
+  "What cannot be given is found for all letters that lack the mark or are missing together, and for those with another form of it along with these. A locked letter is not tried.",
+]
+
+[[command]]
+id = "glyph.addMark"
+label = "Add Accent"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{mark: name, glyphs?: [names]} → {mark, added, changed, waiting, skipped}"
+area = "components"
+milestone = "M6"
+summary = "Gives a mark to the letters known to carry it, in one undo step: missing letters are added, a letter that holds its letter alone gets the mark component on every master, one with another form of the mark is changed only when named. Our own command."
+ref = "Reusing Shapes › Components › Building Composites"
+status = "inferred"
+own = true
+notes = "`crates/engine/src/cmd/mark_places.rs`; which letters get it is decided in `mark_decision.rs`, for all of them together; the rule for one letter: `mark_giving.rs`."
+guesses = [
+  "In every layer the mark ends up on an anchor, or as far from its base as other letters of the font have it; else the letter stays as it was and the reason is given. Where the base has nothing drawn yet, and gets the anchor with its first outline, the mark waits for it, and the answer names the letter and that base.",
+  "Where alignment would move a part that is there, move the mark or count it in the width, it is turned off for the parts of that layer, as in a letter built anew; also on a layer that had the mark already. A letter on which another part or the width would still change by more than a unit is left as it was; the parts that stood on another form of the mark follow the new one.",
+  "Nothing else in the font changes, neither a part nor a width, in any glyph, master or layer, by more than a unit. In a glyph built with the letter a part that stood on an anchor may go on the new mark, and on a layer that draws with a letter that had nothing there, what stands beside that letter follows its width and a part that stood on nothing may go on its anchors; where such a glyph would change otherwise, or a part of it lose the anchor it stands on, whether it moves or not, the letter is left as it is.",
+  "A letter without a layer for a master for which all its parts have one lacks the mark there, and gets the layer with the mark.",
+  "An automatic layer whose recipe has other parts than the letter with the mark refuses it, since the recipe would build the layer without the mark.",
+  "A mark that goes under one the letter has on the same side is not given, since that one would have to move; on another side it is.",
+  "Another form of the mark that was placed by hand keeps its place when it is exchanged.",
+  "Without `glyphs` the letters that lack the mark or are missing get it; a letter with another form of it changes only when named.",
+  "A letter whose accent is drawn stays as it is.",
+  "Parts without anchors to meet by get the default ones of Set Anchors, unless that would change another glyph; then the letters that need them are left as they are, and the reason names the glyph.",
+  "When a letter is refused, the others are given the mark without it; if the font would then still change where it may not, nothing is given at all.",
+  "The mark has to be a glyph of the font; it may still be empty.",
+]
+
 [[behavior]]
 id = "components.flipViaNegativeScaleOrMirror"
 area = "components"
@@ -881,10 +953,11 @@ milestone = "M6"
 summary = "An auto-aligned component cannot be dragged, nudged or repositioned through the Info box. The single exception is the blue case, which moves along the vertical axis only."
 ref = "Reusing Shapes › Components › Editing Components; Edit View › Info Box"
 status = "handbook"
-notes = "Documented, not yet observed. component.move and component.setTransform refuse the position change with a message; see the guess on component.move. `selection.move` (the arrow keys and drags) follows the same rule: a component aligned in both directions stays, one aligned horizontally takes only the vertical part, and the command fails with a message when nothing it names moves (see the guess on components.lockedCannotMove). A drag with the Select tool and an arrow key do not move a component aligned in both directions that an anchor holds or that is alone on its layer; one that only stands beside other shapes they free and move, as one command.batch of component.disableAutomaticAlignment and selection.move. The window says at the pointer, or for an arrow key at the component, why it stays, with a button that turns its alignment off in every weight."
+notes = "Documented, not yet observed. component.move and component.setTransform refuse the position change with a message; see the guess on component.move. `selection.move` (the arrow keys and drags) follows the same rule: a component aligned in both directions stays, one aligned horizontally takes only the vertical part, and the command fails with a message when nothing it names moves (see the guess on components.lockedCannotMove). A drag with the Select tool and an arrow key do not move a component aligned in both directions that an anchor holds or that is alone on its layer; one that only stands beside other shapes they free and move, as one command.batch of component.disableAutomaticAlignment and selection.move. The window says at the pointer, or for an arrow key at the component, why it stays, with a button that turns its alignment off. With Edit All Masters the drag, the arrow keys, that button, the switch Automatic alignment in Properties and the reset at the head of Position reach the masters built as the held one; without it, the held master alone."
 guesses = [
   "Dragging an aligned component that no anchor holds, or moving it with an arrow key, on a layer with other shapes, turns its alignment off and moves it, where the reference is documented to refuse: the choice is ours, for people who do not know the setting.",
   "The transformations of one glyph (transform.*, selection.setBoxSize, path.transformations) turn the alignment off of the components they moved when it would put one of them elsewhere, so that they are about the chosen point.",
+  "With Edit All Masters, a master whose shapes or node types differ from the held one keeps its alignment as it is and is named; beside the switch Properties says in which masters alignment is off, one or two by name and more by count. It speaks of masters only: an intermediate or alternate layer in which alignment is off is not named.",
 ]
 
 [[behavior]]
@@ -1474,22 +1547,72 @@ label = "Add Corner Component"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, points?: [[shape, node]], extraNodes?: [[x, y]], corner: name, matchLayers?: bool}"
+params = "{glyph: name, layer?: id, points?: [[shape, node]], extraNodes?: [[x, y]], corner: name, mirrored?: bool | \"auto\", matchLayers?: bool}"
 area = "components"
 milestone = "M6"
 summary = "Attaches a corner component to each selected node, or to an extra node at a path intersection. In the UI it is a context-menu item that opens a glyph picker listing corner glyphs; Return inserts the highlighted one."
 ref = "Reusing Shapes › Corner Components › Using Corner Components"
 status = "handbook"
-notes = "Documented, not yet observed. M6.9: `cmd/corner.rs`. The corner is stored as a `Corner` hint on the foreground, unscaled and aligned left (the defaults fontc reads); nodes are given in the model's order and stored in the file's order (a closed path's start node last). An extra node is given by its position: the two segments within 1 unit of it, and more than 1 unit from their end nodes, are stored as the hint's four-number origin. The corner glyph picker is M6.11's. M6.35: the canvas context menu passes the selected extra nodes."
+notes = "Documented, not yet observed. M6.9: `cmd/corner.rs`. The corner is stored as a `Corner` hint on the foreground, unscaled and aligned left (the defaults fontc reads); nodes are given in the model's order and stored in the file's order (a closed path's start node last). An extra node is given by its position: the two segments within 1 unit of it, and more than 1 unit from their end nodes, are stored as the hint's four-number origin. The corner glyph picker is M6.11's. M6.35: the canvas context menu passes the selected extra nodes. ENG.1: `mirrored`; the + of Properties and the corner glyph picker pass \"auto\". Known gap, not the wanted behaviour: a corner glyph drawn for the right foot cannot be mirrored, because the fitting (`crates/model/src/corner.rs`) takes the start of its path for the end on the stem; \"auto\" refuses it on a left foot and a right head, and `mirrored` true draws it wrong."
 guesses = [
+  "Without `mirrored` a corner goes onto a node as it is drawn, also onto the right foot of a stem, where it turns away from the stem until it is flipped by hand; adding a serif to the right foot in the reference app settles whether it is mirrored there by itself.",
   "A node that already holds a corner gets the new corner in its place, unscaled and aligned left, rather than a second corner; adding a corner to a node with a corner in the reference app settles it.",
   "An off-curve node and the first or last node of an open path are refused, because the fitting needs a segment on each side; the context menu on an open path's end node in the reference app settles it.",
   "A corner follows its node through outline edits as a linked hint does (crates/hinting/src/remap.rs), including a background's corners; an edit that deletes its node removes the corner and reports it, as a TrueType instruction on that node is removed; Remove Overlap moves a corner on a removed node or an extra node to the nearest node the removal made. Inserting a node before a corner's node and deleting a corner's node in the reference app would settle both.",
 ]
 observe = [
+  "Add a corner glyph drawn as a left serif to the right foot of a straight stem: note whether it comes mirrored, and which alignment and scale the Palette shows.",
   "Select the end node of an open path and open the context menu: note whether Add Corner Component is shown, and what the corner looks like if it is added.",
   "Add a corner to a node that already has one: note whether the old corner is replaced or a second one is added.",
   "Add a corner to a node of a closed path, insert a node on the segment before it, then delete the corner's node: note whether the corner stays on its node after the insert, and whether it is removed or moves to another node after the delete.",
+]
+
+[[command]]
+id = "glyph.shapePlaces"
+label = "Find Places for Shape"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{shape: name, height: \"baseline\" | \"xHeight\" | \"capHeight\" | \"ascender\" | \"descender\", side?: \"left\" | \"right\" | \"both\", glyphs?: [names], layer?: master id, source?: name} → {shape, height, glyphs: [{glyph, group, why?, reason?, add, places: [{nodes, side, mirrored, state, why?, reason?, detail?, layer?, width, layers}], skipped: [{layer, why, reason}]}], stopped}"
+area = "components"
+milestone = "M6"
+summary = "Query listing where a corner or cap glyph fits in many glyphs: the ends of straight stems at one height, in every master, with their corner nodes, whether the shape is mirrored there, what hangs or is drawn there now, and the reason where it cannot go. Our own command: Batch Edit shows the groups it returns."
+ref = "Reusing Shapes › Corner Components › Using Corner Components; Reusing Shapes › Cap Components › Using Cap Components"
+status = "inferred"
+own = true
+notes = "ENG.1: `crates/engine/src/cmd/shape_places.rs` on `crates/pathops/src/stem_ends.rs`. A place counts when one master has it, and its nodes must make a corner in all of them. A glyph made of components only is not listed: it follows its parts. Known gaps, not the wanted behaviour: a component is paid for once it is drawn, and its cost and that of fitting shapes are estimates, so that a font built for it can make one glyph take far longer than its limit (LIMIT.1); a corner is called `short` beside one that turns out `unfitted` afterwards."
+guesses = [
+  "A stem ends at a height when its level edge lies within 1 percent of the em around the line and its overshoot; a stem that stands farther off in every master is not found.",
+  "A stem is straight, leans at most 60 degrees, and both its sides run on from the end for at least 1.3 times its width and 0.2 em, crossbars included; a level edge is within 2 degrees, or 1 unit, of level.",
+  "A stem that joins another stroke at the height, as at the point of V, is no place, with the reason `joined`.",
+  "A way of its own from the side of a stem to the level edge, up to 0.2 em along the stem and 0.1 em sideways (0.2 em where its end is less than half as thick as the stem is wide), is a drawing of its own; the bar of a very narrow T, and the corner of Z where the diagonal meets the bar, can pass for one.",
+  "What a glyph draws with components is ink: a stem that a component's arm joins has no free corner there, and only the glyph's own nodes take a shape.",
+  "A corner shape needs a level edge and a side of the stem at least as long as it is, less 1 unit; where both corners of an end have or can take the shape, the level edge has to be twice as long, else both are `short`.",
+  "Without `source` every letter is of the same kind; with it, glyphs of its category and case are.",
+]
+observe = [
+  "Add a corner glyph drawn as a left serif to both corners at the point of a flat V, where two strokes join: note whether both are drawn and what the outline looks like between them.",
+]
+
+[[command]]
+id = "glyph.addShape"
+label = "Add Shape"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{shape: name, height: \"baseline\" | \"xHeight\" | \"capHeight\" | \"ascender\" | \"descender\", side?: \"left\" | \"right\" | \"both\", glyphs: [names], layer?: master id, source?: name, replace?: bool | [names]} → {glyphs, places, replaced, skipped: [{glyph, nodes?, side?, layer?, why, reason, detail?}]}"
+area = "components"
+milestone = "M6"
+summary = "Hangs a corner or cap glyph at every free place `glyph.shapePlaces` finds in the named glyphs, in every master, as one undo step; corner shapes are mirrored where the corner is a mirrored one. Our own command: the step Add Shape of Batch Edit."
+ref = "Reusing Shapes › Corner Components › Using Corner Components; Reusing Shapes › Cap Components › Using Cap Components"
+status = "inferred"
+own = true
+notes = "ENG.1: `crates/engine/src/cmd/add_shape.rs`, through the planner of `glyph.shapePlaces`. A serif that is only drawn stays and is listed in `skipped`. Known gap, not the wanted behaviour: a corner shape drawn for the right foot goes only on right feet and left heads, as it cannot be mirrored (see `cornerComponent.add`); the others are listed as `rightOnly`. Its work limit has the gap named at `glyph.shapePlaces` (LIMIT.1)."
+guesses = [
+  "A corner shape turns with the level edge (alignment left where that edge begins at the node, right where it ends there), so that a serif stands flat under a leaning stem.",
+  "A cap gets Fit and the alignment to both sides, so that it is as wide as each stem and square to it. With `source` it has the fit and the alignment it has there, except that one aligned to neither side is aligned to both, or it would stand upside down at the other end of a stem.",
+  "A shape that would push out another one that hangs on the layer and fits, such as a segment component on the same edge, is not added (`unfitted`).",
+  "With `source`, the size the shape has there in each master is used for every glyph; its sign is not, since each corner decides whether the shape is mirrored.",
 ]
 
 [[command]]

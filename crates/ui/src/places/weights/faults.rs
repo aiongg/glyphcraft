@@ -377,7 +377,8 @@ impl Faults {
     }
 
     fn count(&mut self, font: &Font) {
-        let (mut bad, mut look, mut turns): (Vec<Arc<str>>, Vec<Arc<str>>, Vec<Arc<str>>) = Default::default();
+        type Names = Vec<Arc<str>>;
+        let (mut bad, mut look, mut turns): (Names, Names, Names) = Default::default();
         for glyph in font.glyphs.as_arcs() {
             let Some((_, Some(fault))) = self.known.get(glyph.name.as_str()) else { continue };
             let list = if !self.blends(fault) {

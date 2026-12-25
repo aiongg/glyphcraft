@@ -230,7 +230,7 @@ pub fn goes(id: &str, params: &Map<String, Value>) -> Option<Goes> {
         _ if AT_ONCE.contains(&id) => Some(Goes::Together),
         _ if EACH_WAY.contains(&id) => Some(Goes::EachWay),
         _ if FREE.contains(&id) => Some(Goes::Free),
-        _ => SETTLED.iter().find(|(own, _)| *own == id).map(|(_, all)| Goes::Settled(*all)),
+        _ => SETTLED.iter().find(|(own, _)| *own == id).map(|(_, all)| Goes::Settled(all)),
     }
 }
 
@@ -1277,11 +1277,13 @@ fn names_some(params: &Map<String, Value>, key: &str) -> bool {
     params.get(key).is_some_and(|v| v.as_array().map_or(!v.is_null(), |list| !list.is_empty()))
 }
 
+/// Glyph, layer, and the shapes that are locked there during the step, in their order, each with whether it got the lock.
+type LentLayer = (String, String, Vec<(Shape, bool)>);
+
 /// The locks that a step's layers got from each other, to be taken off again.
 #[derive(Default)]
 struct Lent {
-    /// Per glyph and layer: the shapes that are locked there during the step, in their order, each with whether it got the lock.
-    layers: Vec<(String, String, Vec<(Shape, bool)>)>,
+    layers: Vec<LentLayer>,
     /// The layer in hand got one.
     in_hand: bool,
 }

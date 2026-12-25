@@ -293,7 +293,8 @@ impl FeaturesPlace {
         let weight = cx.view.weight;
         let setting = self.shapers.of(cx, weight);
         self.files.sync(cx.view.doc.id, &cx.view.doc.font.features, &setting);
-        self.included.follow(cx.old_window());
+        // A request can read what shows here, whoever acted last.
+        crate::control::own(cx.old_window(), |app| self.included.follow(app));
     }
 
     /// Starts a rule for the chosen feature.

@@ -417,8 +417,17 @@ impl Tool for Outline {
 
     fn over(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         // Also while the letter is still on its way: the click that ends this press may come once it is there.
-        let pressed = ui.input(|i| i.pointer.interact_pos().filter(|_| i.pointer.primary_pressed()));
-        self.pressed = pressed.or(self.pressed);
+        // One slow pass can hold several moves and presses: `from` and `up` are where the press that came up last began and ended.
+        let (mut from, mut up) = (self.pressed, None);
+        ui.input(|i| {
+            for event in &i.events {
+                match event {
+                    egui::Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, .. } => self.pressed = Some(*pos),
+                    egui::Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, .. } => (from, up) = (self.pressed, Some(*pos)),
+                    _ => {}
+                }
+            }
+        });
         if !self.ready {
             self.offer_drawing(ui, canvas, cx);
             return;
@@ -468,11 +477,11 @@ impl Tool for Outline {
         let paper = canvas.eye.paper;
         let (at, twice) = ui.input(|i| {
             let clicked = i.pointer.primary_clicked() && i.modifiers.is_none();
-            (i.pointer.interact_pos().filter(|_| clicked), i.pointer.button_double_clicked(PointerButton::Primary))
+            (up.or(i.pointer.interact_pos()).filter(|_| clicked), i.pointer.button_double_clicked(PointerButton::Primary))
         });
         let at = at.filter(|at| paper.contains(*at) && ui.ctx().layer_id_at(*at).is_none_or(|l| l.order == Order::Background));
         // The tool begins its selection box sooner than the window calls a press a drag.
-        let dragged = |at: Pos2| self.pressed.filter(|from| from.distance(at) >= ToolTokens::standard().drag_threshold);
+        let dragged = |at: Pos2| from.filter(|from| from.distance(at) >= ToolTokens::standard().drag_threshold);
         let Some(at) = at.filter(|at| !canvas.is_covered(*at) && !self.draw.takes_click(app, *at)) else { return };
         if canvas.is_beside(at) {
             canvas.click_beside(at, cx);

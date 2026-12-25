@@ -55,8 +55,8 @@ use glyphcraft_geom::Point;
 use glyphcraft_model::smart::{anchor_interpolation_cost, component_width};
 use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, MAX_COORDINATE, Shape, Transform};
 
-use crate::propagate::{AnchorCache, BaseRead, EffectiveAnchor, base_read, located_base};
-use crate::{ComponentsError, MAX_ALIGN_WORK, MAX_LAYER_COMPONENTS};
+use crate::propagate::{AnchorCache, AnchorSource, BaseRead, EffectiveAnchor, base_layer, base_read, located_base};
+use crate::{ComponentsError, MAX_ALIGN_WORK, MAX_COMPONENT_DEPTH, MAX_LAYER_COMPONENTS};
 
 /// Most anchor targets kept while one layer is aligned, over all its clusters together.
 pub(crate) const MAX_ALIGN_TARGETS: usize = 65_536;
@@ -160,13 +160,101 @@ pub fn standing(font: &Font, glyph: &Glyph, layer: &Layer) -> Result<Vec<(usize,
     Ok(full
         .map(|p| {
             let standing = match p.held {
-                Some(name) => Standing::Held(name),
+                Some(held) => Standing::Held(held.anchor),
                 None if alone => Standing::Alone,
                 None => Standing::Beside,
             };
             (p.shape, standing)
         })
         .collect())
+}
+
+/// The anchor a component stands on, and what offers it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Hold {
+    /// Index into `Layer::shapes`.
+    pub shape: usize,
+    /// The anchor's name, without the `#` of `#exit`.
+    pub anchor: String,
+    /// The component of the layer that offers the anchor, then the one of that component's glyph it has it from, and so on
+    /// down to the glyph the anchor is stored in. Empty for the layer's own drawing.
+    pub by: Vec<Step>,
+    /// Where the anchor puts the component.
+    pub at: Point,
+}
+
+/// A component on the way to where an anchor is stored.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Step {
+    /// Index into the shapes of its layer.
+    pub shape: usize,
+    pub glyph: String,
+}
+
+/// The anchor each aligned component of `layer` stands on (`exit` for a cursive join), in shape order: of a component
+/// aligned in both directions or across only.
+pub fn held_by(font: &Font, glyph: &Glyph, layer: &Layer) -> Result<Vec<Hold>, ComponentsError> {
+    let mut cache = AnchorCache::new();
+    let Some(plan) = plan_layer(font, glyph, layer, &mut cache)? else { return Ok(Vec::new()) };
+    let aligned = plan.parts.into_iter().filter(|p| p.mode.is_some());
+    Ok(aligned.filter_map(|p| Some(hold(font, layer, p.shape, p.held?, &mut cache))).collect())
+}
+
+/// The anchor for each component of `layer`, aligned or not, that finds one among what is before it, with every component
+/// taken to stand where it is stored. One that is aligned across only keeps its height. Empty when the font turns
+/// automatic alignment off.
+pub fn holds_in_place(font: &Font, glyph: &Glyph, layer: &Layer) -> Result<Vec<Hold>, ComponentsError> {
+    let mut still = layer.clone();
+    for shape in &mut still.shapes {
+        // A pixel whose alignment is off is painted, and takes no part.
+        if let Shape::Component(c) = shape
+            && c.glyph != PIXEL_GLYPH
+        {
+            c.info.alignment = Alignment::Disabled;
+        }
+    }
+    let mut cache = AnchorCache::new();
+    let Some(plan) = layout(font, glyph, &still, &mut cache, true)? else { return Ok(Vec::new()) };
+    let mut out = Vec::new();
+    for p in plan.parts {
+        let Some(held) = p.held else { continue };
+        let mut found = hold(font, layer, p.shape, held, &mut cache);
+        if component_alignment(font, layer, p.shape) == Some(AlignMode::Horizontal)
+            && let Some(Shape::Component(c)) = layer.shapes.get(p.shape)
+        {
+            let [.., y] = c.affine().as_coeffs();
+            found.at.y = y;
+        }
+        out.push(found);
+    }
+    Ok(out)
+}
+
+fn hold(font: &Font, layer: &Layer, shape: usize, held: Held, cache: &mut AnchorCache) -> Hold {
+    let by = held.by.map(|by| way_to(font, layer, by, &held.name, cache)).unwrap_or_default();
+    Hold { shape, by, anchor: held.anchor, at: held.at }
+}
+
+/// The way from the component `by` of `layer` to where its anchor `name` is stored. It goes by names: in a ligature made of
+/// ligatures, whose numbers change twice, it may end at another letter than the one that has the anchor.
+fn way_to(font: &Font, layer: &Layer, by: usize, name: &str, cache: &mut AnchorCache) -> Vec<Step> {
+    let mut out = Vec::new();
+    let (mut layer, mut by, mut name) = (layer, by, name.to_string());
+    while out.len() < MAX_COMPONENT_DEPTH {
+        let Some(Shape::Component(c)) = layer.shapes.get(by) else { break };
+        out.push(Step { shape: by, glyph: c.glyph.clone() });
+        let Some(below) = font.glyph(&c.glyph).and_then(|g| base_layer(font, g, layer, c)) else { break };
+        // A flip exchanges the names both ways.
+        name = placed_anchor_name(c, &name);
+        let Ok(anchors) = cache.get(font, &c.glyph, &below.id) else { break };
+        // A ligature numbers the anchors of its parts, and a component with a chosen anchor passes on its own by that name.
+        let plain = name.split('_').next().unwrap_or_default();
+        let Some(anchor) = anchors.iter().find(|a| a.name == name).or_else(|| anchors.iter().find(|a| a.name == plain)) else { break };
+        let AnchorSource::Component { component, .. } = anchor.source else { break };
+        name.clone_from(&anchor.name);
+        (layer, by) = (below, component);
+    }
+    out
 }
 
 /// A component attached through its anchors to a glyph before it on the layer.
@@ -333,13 +421,25 @@ pub(crate) struct Planned {
     pub(crate) unattached: bool,
     /// Where the anchor pair of an attached component puts it, aligned or not.
     attached: Option<Point>,
-    /// The anchor that holds it where it is put; `None` for one that only follows the advance of what is before it.
-    held: Option<String>,
+    /// What holds it where it is put; `None` for one that only follows the advance of what is before it.
+    held: Option<Held>,
     /// The base glyph and the id of its layer that was read; `None` when the glyph is missing.
     pub(crate) source: Option<(String, String)>,
     /// For a base read at an intermediate layer's location ([`BaseRead::Located`]), that location
     /// by axis tag; its outline is the base interpolated there.
     pub(crate) located: Option<BTreeMap<String, f64>>,
+}
+
+/// The anchor that holds a component.
+struct Held {
+    /// Its name for messages, without the `#` of `#exit`.
+    anchor: String,
+    /// Its name on what offers it.
+    name: String,
+    /// The shape that offers it; `None` for the layer's own drawing.
+    by: Option<usize>,
+    /// Where it puts the component.
+    at: Point,
 }
 
 /// The layout of one layer.
@@ -350,7 +450,14 @@ pub(crate) struct LayerPlan {
 }
 
 /// Anchors of one cluster in the composite's coordinates, by name.
-type Cluster = HashMap<String, Point>;
+type Cluster = HashMap<String, Target>;
+
+#[derive(Clone, Copy)]
+struct Target {
+    at: Point,
+    /// The shape that offers it; `None` for the layer's own drawing.
+    by: Option<usize>,
+}
 
 /// The layout of `layer`; `None` when no component of it is aligned.
 pub(crate) fn plan_layer(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache) -> Result<Option<LayerPlan>, ComponentsError> {
@@ -471,7 +578,7 @@ fn lay_out(
 
         let painted = is_painted_pixel(c);
         let attach = if painted { None } else { find_target(&local, c.info.anchor.as_deref(), &clusters, drawn) };
-        let attached = attach.as_ref().map(|(_, own, target, _)| Point::new(target.x - own.x, target.y - own.y));
+        let attached = attach.as_ref().map(|(_, own, target, _)| Point::new(target.at.x - own.x, target.at.y - own.y));
         let joined = clusters
             .get(drawn..)
             .and_then(<[Cluster]>::last)
@@ -481,12 +588,22 @@ fn lay_out(
         // A mark after a base that offers none of its anchors is left where it is rather than set
         // after the base as another letter (`components.underscoreAnchorSnapsToPlainAnchor`).
         let unattached = painted || (attach.is_none() && joined.is_none() && !clusters.is_empty() && is_mark(&local));
-        let held = attach.as_ref().map(|(.., name)| name.clone()).or_else(|| joined.map(|_| "exit".to_string()));
+        let held = match (&attach, joined) {
+            (Some((_, own, target, name)), _) => {
+                let at = Point::new(target.at.x - own.x, target.at.y - own.y);
+                Some(Held { anchor: name.clone(), name: name.clone(), by: target.by, at })
+            }
+            (None, Some((exit, entry))) => {
+                let at = Point::new(exit.at.x - entry.x, exit.at.y - entry.y);
+                Some(Held { anchor: "exit".to_string(), name: "#exit".to_string(), by: exit.by, at })
+            }
+            (None, None) => None,
+        };
         let (tx, ty, cluster_at, is_base) = match attach {
             Some((cluster, own, target, _)) => {
                 let (x, y) = match mode {
-                    Some(AlignMode::Full) => (target.x - own.x, target.y - own.y),
-                    Some(AlignMode::Horizontal) => (target.x - own.x, stored_y),
+                    Some(AlignMode::Full) => (target.at.x - own.x, target.at.y - own.y),
+                    Some(AlignMode::Horizontal) => (target.at.x - own.x, stored_y),
                     None => (stored_x, stored_y),
                 };
                 (x, y, Some(cluster), false)
@@ -495,11 +612,11 @@ fn lay_out(
             None => {
                 let x = match (mode, joined) {
                     (None, _) => stored_x,
-                    (Some(_), Some((exit, entry))) => exit.x - entry.x,
+                    (Some(_), Some((exit, entry))) => exit.at.x - entry.x,
                     (Some(_), None) => pen + shifts.get(chains.len()).copied().unwrap_or(0.0) + (-a * width).max(0.0),
                 };
                 let y = match (mode, joined) {
-                    (Some(AlignMode::Full), Some((exit, entry))) => exit.y - entry.y,
+                    (Some(AlignMode::Full), Some((exit, entry))) => exit.at.y - entry.y,
                     (Some(AlignMode::Full), None) if d >= 0.0 => 0.0,
                     _ => stored_y,
                 };
@@ -525,7 +642,7 @@ fn lay_out(
         }
         if let Some(cluster) = cluster_at.and_then(|i| clusters.get_mut(i)) {
             for (name, p) in local.into_iter().filter(|(n, _)| !n.starts_with('_')) {
-                if cluster.insert(name, Point::new(p.x + tx, p.y + ty)).is_none() {
+                if cluster.insert(name, Target { at: Point::new(p.x + tx, p.y + ty), by: Some(shape) }).is_none() {
                     targets += 1;
                     if targets > MAX_ALIGN_TARGETS {
                         return Err(ComponentsError::LimitExceeded { what: "anchor targets on one layer", limit: MAX_ALIGN_TARGETS });
@@ -552,20 +669,20 @@ fn lay_out(
 /// The plain anchors stored on `layer` itself, by name.
 fn own_anchors(layer: &Layer) -> Cluster {
     let plain = layer.anchors.iter().filter(|a| !a.name.starts_with('_') && a.x.is_finite() && a.y.is_finite());
-    plain.map(|a| (a.name.clone(), Point::new(a.x, a.y))).collect()
+    plain.map(|a| (a.name.clone(), Target { at: Point::new(a.x, a.y), by: None })).collect()
 }
 
 /// What a component attaches to: among the components before it, else on the layer's own drawing, which the first `drawn`
 /// of `clusters` stands for. Gives what [`find_among`] does.
-fn find_target(local: &[(String, Point)], attr: Option<&str>, clusters: &[Cluster], drawn: usize) -> Option<(usize, Point, Point, String)> {
+fn find_target(local: &[(String, Point)], attr: Option<&str>, clusters: &[Cluster], drawn: usize) -> Option<(usize, Point, Target, String)> {
     let (drawing, parts) = clusters.split_at_checked(drawn)?;
     let among_parts = find_among(local, attr, parts).map(|(at, own, target, name)| (at.saturating_add(drawn), own, target, name));
     among_parts.or_else(|| find_among(local, attr, drawing))
 }
 
 /// The anchor a component attaches to: (cluster index, the component's own underscore anchor
-/// with its transform's linear part applied, the target in composite coordinates, the target's name).
-fn find_among(local: &[(String, Point)], attr: Option<&str>, clusters: &[Cluster]) -> Option<(usize, Point, Point, String)> {
+/// with its transform's linear part applied, the target, its name).
+fn find_among(local: &[(String, Point)], attr: Option<&str>, clusters: &[Cluster]) -> Option<(usize, Point, Target, String)> {
     let current_at = clusters.len().checked_sub(1)?;
     let current = clusters.get(current_at)?;
     let own = |name: &str| local.iter().find(|(n, _)| n.strip_prefix('_') == Some(name)).map(|(_, p)| *p);
@@ -636,7 +753,8 @@ pub fn placed_anchor_name(c: &Component, name: &str) -> String {
     swap_names(name, a < 0.0, d < 0.0)
 }
 
-fn with_translation(t: &Transform, x: f64, y: f64) -> Transform {
+/// `t` with its offset set to (`x`, `y`): scale, rotation, flip and slant stay.
+pub fn with_translation(t: &Transform, x: f64, y: f64) -> Transform {
     match *t {
         Transform::Decomposed { scale, angle, slant, .. } => Transform::Decomposed { pos: (x, y), scale, angle, slant },
         Transform::Matrix([a, b, c, d, _, _]) => Transform::Matrix([a, b, c, d, x, y]),

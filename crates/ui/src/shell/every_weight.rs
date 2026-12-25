@@ -31,11 +31,15 @@ use glyphcraft_engine::model::{Font, LayerSide};
 use glyphcraft_engine::selection_targets::takes_param;
 use serde_json::{Map, Value, json};
 
+use crate::app::models::component_state::component_state;
 use crate::app::notices::{Told, because, plain};
 use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg, Preview};
 
 const BATCH: &str = "command.batch";
+const ENABLE_ALIGNMENT: &str = "component.enableAutomaticAlignment";
+/// Why a weight keeps a component off.
+const LOCKED_PART: &str = "the component is locked";
 
 craft::ui::words! {
     /// What a dialog says that the switch does not reach.
@@ -305,7 +309,7 @@ pub fn everywhere(app: &GlyphCraftApp, command: &CommandRef) -> Option<Everywher
     if command.id != BATCH {
         let mut left_out = Vec::new();
         let mut steps = spread(app, &command.id, command.params.as_object()?, &mut left_out)?;
-        if steps.len() > 1 {
+        if steps.len() != 1 {
             return Some(Everywhere { command: batch(find_command(&command.id)?.label, &steps), left_out });
         }
         let (id, params) = steps.pop()?;
@@ -323,7 +327,7 @@ pub fn everywhere(app: &GlyphCraftApp, command: &CommandRef) -> Option<Everywher
         let params = step.get("params")?.as_object()?;
         match spread(app, id, params, &mut left_out) {
             Some(more) => {
-                changed |= more.len() > 1 || more.iter().any(|(_, now)| now != params);
+                changed |= more.len() != 1 || more.iter().any(|(_, now)| now != params);
                 all.extend(more);
             }
             None => all.push((id.to_string(), params.clone())),
@@ -480,7 +484,7 @@ fn spread(app: &GlyphCraftApp, id: &str, params: &Map<String, Value>, left_out: 
                 params.insert("layer".into(), Value::String(layer));
                 (id.to_string(), params)
             }));
-            Some(steps)
+            Some(if id == ENABLE_ALIGNMENT { still_off(app, steps, left_out) } else { steps })
         }
         Follows::Lists if stays(params) => None,
         Follows::Lists => {
@@ -500,6 +504,33 @@ fn spread(app: &GlyphCraftApp, id: &str, params: &Map<String, Value>, left_out: 
         // A step that adds takes its whole batch along ([`adding`]).
         Follows::Adds | Follows::Itself | Follows::Alone => None,
     }
+}
+
+/// Each step of [`ENABLE_ALIGNMENT`] with the components that are off on its own layer: one that is aligned there
+/// already, horizontally only perhaps, stays as it is. A locked one that is off is not taken, and its weight is named.
+fn still_off(app: &GlyphCraftApp, steps: Vec<Step>, left_out: &mut Vec<LeftOut>) -> Vec<Step> {
+    let Some(font) = app.session.interaction_start().or_else(|| app.session.font().ok()) else { return steps };
+    let off = |(id, mut params): Step| {
+        let glyph = font.glyph(params.get("glyph")?.as_str()?)?;
+        let on = params.get("layer")?.as_str()?;
+        let layer = glyph.layers.iter().find(|layer| layer.id == on)?;
+        let listed: Vec<usize> = match params.get("components").and_then(Value::as_array) {
+            Some(list) => list.iter().filter_map(|i| usize::try_from(i.as_u64()?).ok()).collect(),
+            None => (0..layer.shapes.len()).collect(),
+        };
+        let state = component_state(font, layer, &listed);
+        if state.locked.iter().any(|i| !state.aligned.contains(i)) {
+            let left = (layer_title(font, layer), LOCKED_PART.to_string());
+            if !left_out.contains(&left) {
+                left_out.push(left);
+            }
+        }
+        (!state.alignable.is_empty()).then(|| {
+            params.insert("components".into(), json!(state.alignable));
+            (id, params)
+        })
+    };
+    steps.into_iter().filter_map(off).collect()
 }
 
 /// The glyphs that `params` name.

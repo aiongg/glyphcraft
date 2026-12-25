@@ -39,7 +39,7 @@ pub fn long_list(ui: &mut Ui, id: impl Hash + std::fmt::Debug, high: f32, count:
     list(ui, |ui| {
         super::super::bare_scroll(ui);
         let one = part::row();
-        let scroll = ScrollArea::vertical().id_salt(("panel.list", id)).max_height(high).auto_shrink([false, true]);
+        let scroll = ScrollArea::vertical().id_salt(super::super::scroll_id(ui, ("panel.list", id))).max_height(high).auto_shrink([false, true]);
         scroll.show_rows(ui, one, count, |ui, seen| {
             for nth in seen {
                 row(ui, nth);

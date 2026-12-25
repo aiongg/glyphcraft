@@ -151,7 +151,7 @@ pub(super) fn find_list_at<R>(
         let typed = search(ui, rect, key.with("field"), find, &mut text, !held);
         held |= typed.has_focus;
         super::super::bare_scroll(ui);
-        let scroll = ScrollArea::vertical().id_salt(key.with("rows")).max_height(high).auto_shrink([false, true]);
+        let scroll = ScrollArea::vertical().id_salt(super::super::scroll_id(ui, key.with("rows"))).max_height(high).auto_shrink([false, true]);
         let scroll = match from {
             Some(from) => scroll.vertical_scroll_offset(from),
             None => scroll,
@@ -233,7 +233,10 @@ pub fn dialog<R>(ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug, add: i
         ui.visuals_mut().extreme_bg_color = ground;
         frame.show(ui, |ui| form::of(ui, id, part::DIALOG_WORDS, show)).inner
     };
-    let scroll = ScrollArea::vertical().id_salt(id.with("scroll")).max_height(room.unwrap_or(f32::INFINITY)).auto_shrink([false, true]);
+    let scroll = ScrollArea::vertical()
+        .id_salt(super::super::scroll_id(ui, id.with("scroll")))
+        .max_height(room.unwrap_or(f32::INFINITY))
+        .auto_shrink([false, true]);
     let shown = scroll.show(ui, body);
     ui.visuals_mut().extreme_bg_color = ground;
     ui.data_mut(|d| {

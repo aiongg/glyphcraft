@@ -77,8 +77,10 @@ const MAX_LISTED: usize = 8;
 const LIST_WIDTH: f32 = 192.0;
 
 /// One word of a list as long as the font, or the fonts that are open, make it. The windows of these dialogs are low: the list
-/// slides over its field, where a pop-up menu would be cut off at the edge of the window.
-const LIST: Custom = Custom { name: "choice", check: check_list, row: Some(list_row) };
+/// slides over its field, where craft's own would show only what has room beside the field.
+const LIST: Custom = Custom { name: "choice", check: check_list, row: Some(found_row) };
+/// The same for a few fixed words, without a search.
+const SHORT_LIST: Custom = Custom { name: "choice", check: check_list, row: Some(short_row) };
 
 fn choice(key: &str, label: &str, choices: Vec<(String, String)>, default: &str, doc: &str) -> Field {
     let (choices, labels): (Vec<String>, Vec<String>) = choices.into_iter().take(MAX_CHOICES).unzip();
@@ -86,7 +88,13 @@ fn choice(key: &str, label: &str, choices: Vec<(String, String)>, default: &str,
     Field::custom(key, label, LIST, json!({ "choices": choices, "labels": labels }), json!(default), doc).with_names(Names::CHOICES)
 }
 
-/// The words of a [`LIST`] field, each with its label.
+/// One of a few fixed `(word, label)` pairs, in a dialog whose window is low.
+pub fn short_choice(key: &str, label: &str, choices: &[(&str, &str)], default: &str, doc: &str) -> Field {
+    let (choices, labels): (Vec<&str>, Vec<&str>) = choices.iter().copied().unzip();
+    Field::custom(key, label, SHORT_LIST, json!({ "choices": choices, "labels": labels }), json!(default), doc)
+}
+
+/// The words of a [`LIST`] or [`SHORT_LIST`] field, each with its label.
 fn listed(field: &Field) -> Vec<(&str, &str)> {
     let Kind::Custom { data, .. } = &field.kind else { return Vec::new() };
     let of = |key: &str| data.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
@@ -101,8 +109,18 @@ fn check_list(field: &Field, value: &Value) -> Result<Value, String> {
     }
 }
 
-fn list_row(ui: &mut Ui, fields: &mut DialogFields, _: &mut CustomContext, field: &Field) -> Response {
-    let (words, t) = (Env::of(ui).words::<LayerListWords>(), Tongue::of(ui));
+fn found_row(ui: &mut Ui, fields: &mut DialogFields, _: &mut CustomContext, field: &Field) -> Response {
+    let words = Env::of(ui).words::<LayerListWords>();
+    list_row(ui, fields, field, words.find.as_str())
+}
+
+fn short_row(ui: &mut Ui, fields: &mut DialogFields, _: &mut CustomContext, field: &Field) -> Response {
+    list_row(ui, fields, field, "")
+}
+
+/// The list of `field`, with a search called `find` unless that is empty.
+fn list_row(ui: &mut Ui, fields: &mut DialogFields, field: &Field, find: &str) -> Response {
+    let t = Tongue::of(ui);
     let choices: Vec<Choice<&str>> =
         listed(field).into_iter().map(|(word, label)| Choice::new(word, &*field.shown_choice(&t, word, label))).collect();
     let name = field.shown_label(&t);
@@ -113,7 +131,7 @@ fn list_row(ui: &mut Ui, fields: &mut DialogFields, _: &mut CustomContext, field
     let now = now.as_deref();
     let shown = ui.push_id(&field.key, |ui| {
         let rect = ui.allocate_space(vec2(LIST_WIDTH, part::field())).1;
-        List::new(&name, now.as_ref(), &choices).find(words.find.as_str()).show(ui, rect)
+        List::new(&name, now.as_ref(), &choices).find(find).show(ui, rect)
     });
     if let Some(word) = shown.inner {
         fields.set(field.key.clone(), FieldValue::Json(json!(word)));

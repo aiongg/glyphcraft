@@ -258,7 +258,7 @@ fn every_section_shows_its_rows_and_headings() {
         }
         let own = match page {
             Page::Keys => Some("Import…"),
-            Page::Extensions => Some("Reload"),
+            Page::Extensions => Some("Read Sources Again"),
             _ => None,
         };
         if let Some(name) = own {
@@ -523,7 +523,7 @@ fn a_window_opened_for_one_start_shows_as_it_is() {
         }
         press(&mut t, "OK");
         assert_eq!(t.app.places.is_none(), leave);
-        assert_eq!(t.app.session.settings().stored().get(id), leave.then(|| json!(false)).as_ref());
+        assert_eq!(t.app.session.settings().stored().get(id), leave.then_some(json!(false)).as_ref());
     }
 }
 
@@ -550,4 +550,110 @@ fn escape_cancels() {
     }
     assert!(!t.app.view.settings.open);
     assert_eq!(*t.app.session.settings().stored(), stored);
+}
+
+#[test]
+fn a_reset_that_takes_a_shortcut_back_names_who_lost_it() {
+    let mut t = opened(Page::Keys);
+    post(&mut t, [Msg::run("settings.setShortcut", json!({"command": "edit.redo", "shortcut": "Cmd+Z", "replace": true}))]);
+    assert!(t.app.view.settings.lost_shortcut.iter().any(|lost| lost.contains("Undo")), "also a shortcut that is assigned");
+    post(&mut t, [Msg::run("settings.resetShortcut", json!({"command": "edit.undo", "replace": true}))]);
+    assert!(t.app.view.settings.lost_shortcut.iter().any(|lost| lost.contains("Redo")));
+    post(&mut t, [Msg::run("settings.removeShortcut", json!({"command": "edit.undo"}))]);
+    assert!(t.app.view.settings.lost_shortcut.is_empty());
+}
+
+#[test]
+fn the_signs_under_a_list_add_to_it_and_bring_it_back() {
+    let mut t = opened(Page::SampleTexts);
+    let groups = |t: &TestApp| Model::of(&t.app).groups.len();
+    let before = groups(&t);
+    press(&mut t, "Add Group");
+    assert_eq!(groups(&t), before + 1);
+    press(&mut t, "Default");
+    assert_eq!(groups(&t), before);
+}
+
+/// Types `text` over the strings of the shown group and keeps the keyboard in the field.
+fn retype(t: &mut TestApp, text: &str) {
+    press(t, "Sample strings, one per line");
+    key(t, "a", json!({"cmd": true}));
+    t.ok("ui.text", json!({"text": text}));
+    t.frames(4);
+}
+
+#[test]
+fn typed_strings_stay_with_their_group_when_the_group_above_goes() {
+    let mut t = opened(Page::SampleTexts);
+    settings(&mut t, json!({"group": 1}));
+    let before = Model::of(&t.app).groups;
+    retype(&mut t, "HOH");
+    post(&mut t, [Msg::run("settings.removeSampleStringGroup", json!({"group": 0}))]);
+    press(&mut t, "Find setting");
+    let now = Model::of(&t.app).groups;
+    assert_eq!((now[0].name.as_str(), &now[0].strings), (before[1].name.as_str(), &vec!["HOH".to_string()]));
+    assert_eq!(now[1], before[2]);
+}
+
+#[test]
+fn undo_after_a_group_is_removed_leaves_its_neighbor_alone() {
+    let mut t = opened(Page::SampleTexts);
+    settings(&mut t, json!({"group": 1}));
+    let before = Model::of(&t.app).groups;
+    retype(&mut t, "HOH");
+    press(&mut t, "Remove Group");
+    press(&mut t, "Sample strings, one per line");
+    key(&mut t, "z", json!({"cmd": true}));
+    press(&mut t, "Find setting");
+    assert_eq!(Model::of(&t.app).groups[1], before[2]);
+}
+
+#[test]
+fn tab_brings_each_control_into_view() {
+    let mut t = opened(Page::General);
+    let mut at_last = false;
+    for stop in 0..60 {
+        key(&mut t, "Tab", json!({}));
+        t.frames(2);
+        let ctx = t.frames.ctx.clone();
+        let Some(control) = ctx.memory(egui::Memory::focused).and_then(|id| ctx.read_response(id)) else { continue };
+        let (at, seen) = (control.rect, control.interact_rect);
+        // A text field is a little taller than the room that clips it.
+        assert!(seen.is_positive() && seen.height() >= at.height() - 8.0, "stop {stop}: {at:?} shows as {seen:?}");
+        let page = page_area(&mut t);
+        at_last |= controls(&mut t, "New window design", page).iter().any(|switch| at.contains(*switch));
+    }
+    assert!(at_last, "the last switch of the section had the keyboard");
+}
+
+#[test]
+fn escape_empties_the_search_field_and_cancels_in_an_empty_one() {
+    let mut t = opened(Page::General);
+    key(&mut t, "Escape", json!({}));
+    assert!(!t.app.view.settings.open, "one Escape right after opening");
+
+    let mut t = opened(Page::General);
+    find(&mut t, "grid");
+    press(&mut t, "Paper in dark mode");
+    find(&mut t, "qqq");
+    key(&mut t, "Escape", json!({}));
+    t.frames(3);
+    assert!(t.app.view.settings.open);
+    assert!(!painted(&t, "qqq") && !painted(&t, "grid"), "no earlier word comes back");
+    key(&mut t, "Escape", json!({}));
+    assert!(!t.app.view.settings.open);
+}
+
+#[test]
+fn down_and_enter_go_from_the_search_field_to_what_was_found() {
+    for way in ["ArrowDown", "Enter"] {
+        let mut t = opened(Page::General);
+        find(&mut t, "grid");
+        let before = t.app.session.settings().stored().clone();
+        key(&mut t, way, json!({}));
+        t.frames(3);
+        key(&mut t, "Space", json!({}));
+        t.frames(3);
+        assert_ne!(*t.app.session.settings().stored(), before, "{way}, then Space, turns the switch that was found");
+    }
 }

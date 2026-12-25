@@ -15,7 +15,7 @@ use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_model::{Font, Glyph, Layer};
 
 use crate::canvas::color::{ColorArt, ColorFiles, Mode, Sources, cell_color, cell_mode, content, has_color, stamp, swatch};
-use crate::places::shared::store::parts;
+use crate::places::shared::store::Parts;
 use crate::places::shared::weights;
 
 /// Most letters kept at a weight; past it they are found again.
@@ -43,16 +43,14 @@ pub fn dark_palette(font: &Font, master: Option<&str>) -> Option<usize> {
 struct Kept {
     /// The turn it was last found right in.
     turn: u64,
-    /// The glyph and every glyph it is made of.
-    made_of: Vec<Arc<Glyph>>,
+    made_of: Parts,
     art: Option<Arc<ColorArt>>,
 }
 
 impl Kept {
     /// Whether it is still what `font` has, at `turn`.
     fn stands(&mut self, font: &Font, turn: u64) -> bool {
-        let same = |g: &Arc<Glyph>| font.glyph(&g.name).is_some_and(|now| Arc::ptr_eq(now, g));
-        if self.turn != turn && !self.made_of.iter().all(same) {
+        if self.turn != turn && !self.made_of.stand_in(font) {
             return false;
         }
         self.turn = turn;
@@ -60,9 +58,7 @@ impl Kept {
     }
 
     fn new(font: &Font, glyph: &Arc<Glyph>, turn: u64, art: Option<Arc<ColorArt>>) -> Kept {
-        let mut made_of = Vec::new();
-        parts(font, glyph, 0, &mut made_of);
-        Kept { turn, made_of, art }
+        Kept { turn, made_of: Parts::of(font, glyph), art }
     }
 }
 

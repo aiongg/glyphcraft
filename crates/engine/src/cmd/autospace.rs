@@ -28,6 +28,9 @@
 //! calibrated area and keeps the weight; a group without its control glyphs takes the other
 //! group's; a font with none of them has weight 1 and needs `area`.
 //!
+//! `distance` moves every side of both models by the same number of units from the spacing the
+//! controls have, the controls' own sides among them; a master without controls is left out.
+//!
 //! Sidebearings are rounded to whole units, then held between `min` and `max`.
 //!
 //! Profiles are taken on the measured outline (slanted back in an italic master), so the values
@@ -80,7 +83,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Auto Space",
             ["Glyph"],
             None,
-            "{glyphs?: [names] (default: every exported letter and figure), masters?: [master ids] (default: every master), method?: 'optical' | 'tight' | 'custom' (default: the setting spacing.autoSpaceMethod, optical unless set), model?: 'classes' (default) | 'area' (optical), references?: [names] of glyphs that are spaced already, to take spacing from besides n, o and v (capitals and figures: H, O and V; model classes, at most 256), step?: units between profile samples (optical, default 5, at least 1), depth?: units the profile is clipped to inward from its extreme (optical, default 15% of the x-height, 10% with model area), area?: the white beside a straight side in units (optical, default what the font's n, or H for capitals and figures, has; with model area calibrated with the depth weight on n, o and v, or H, O and V), separation?: white between two straight neighbours in units, twice `area` (give one of the two), percentOfUpm?: both sidebearings in percent of the em (custom; default: the setting spacing.autoSpacePercent, 5 unless set), min?: smallest sidebearing, max?: largest sidebearing, beam?: height to measure at (tight and custom)} set the left and right sidebearings of each glyph's master layers from their shapes. Optical measures the side profiles over the band from the baseline to the x-height (cap height for capitals and figures), overshoots included. Model classes gives each side the spacing of the control side of the most similar shape, corrected for the difference; n, o and v (H, O and V) and the references keep their spacing. Without any of them in the master it uses model area, which needs `area`. Model area makes each side's white equal to the area: the distance from the advance edge to the side's extreme plus the weight times the mean depth of its profile clipped to `depth`. Tight sets both sidebearings to 0, custom to a share of the em. Sidebearings are whole units. A side with a metrics key keeps its value; layers with a width key, under automatic alignment, empty, or without ink in the band are skipped, as are locked glyphs and masters that take their widths from another → {method: the method used, glyphs: [names changed], values: {glyph: {master id: {left, right}}}, models: {master id: 'classes' | 'area'}, areas: {master id: {lowercase, capitals}} (the white beside a straight side), weights: {master id: {lowercase, capitals}} (model area), classes: {glyph: {master id: {left, right}}} (model classes: the control side taken, as `n left`; a side with a metrics key has none), skipped: [{glyph?, layer, reason}]}",
+            "{glyphs?: [names] (default: every exported letter and figure), masters?: [master ids] (default: every master), method?: 'optical' | 'tight' | 'custom' (default: the setting spacing.autoSpaceMethod, optical unless set), model?: 'classes' (default) | 'area' (optical), references?: [names] of glyphs that are spaced already, to take spacing from besides n, o and v (capitals and figures: H, O and V; model classes, at most 256), step?: units between profile samples (optical, default 5, at least 1), depth?: units the profile is clipped to inward from its extreme (optical, default 15% of the x-height, 10% with model area), area?: the white beside a straight side in units (optical, default what the font's n, or H for capitals and figures, has; with model area calibrated with the depth weight on n, o and v, or H, O and V), separation?: white between two straight neighbours in units, twice `area` (give one of the two), distance?: units added to each sidebearing (optical, default 0, minus is tighter; not with `area` or `separation`): a difference from what n, or H for capitals and figures, has in each master, those glyphs and the references moving along; a master with none of n, o, v, H, O and V is left out and listed in `skipped`, percentOfUpm?: both sidebearings in percent of the em (custom; default: the setting spacing.autoSpacePercent, 5 unless set), min?: smallest sidebearing, max?: largest sidebearing, beam?: height to measure at (tight and custom)} set the left and right sidebearings of each glyph's master layers from their shapes. Optical measures the side profiles over the band from the baseline to the x-height (cap height for capitals and figures), overshoots included. Model classes gives each side the spacing of the control side of the most similar shape, corrected for the difference; n, o and v (H, O and V) and the references keep their spacing. Without any of them in the master it uses model area, which needs `area`. Model area makes each side's white equal to the area: the distance from the advance edge to the side's extreme plus the weight times the mean depth of its profile clipped to `depth`. Tight sets both sidebearings to 0, custom to a share of the em. Sidebearings are whole units. A side with a metrics key keeps its value; layers with a width key, under automatic alignment, empty, or without ink in the band are skipped, as are locked glyphs and masters that take their widths from another → {method: the method used, glyphs: [names changed], values: {glyph: {master id: {left, right}}}, models: {master id: 'classes' | 'area'}, areas: {master id: {lowercase, capitals}} (the white beside a straight side), weights: {master id: {lowercase, capitals}} (model area), classes: {glyph: {master id: {left, right}}} (model classes: the control side taken, as `n left`; a side with a metrics key has none), skipped: [{glyph?, layer, reason}]}",
             has_doc,
             auto_space
         )
@@ -213,6 +216,8 @@ struct Options {
     step: f64,
     depth: Option<f64>,
     area: Option<f64>,
+    /// Units added to each sidebearing the model gives.
+    distance: f64,
     percent: f64,
     min: Option<f64>,
     max: Option<f64>,
@@ -253,6 +258,13 @@ fn options(p: &Params, font: &Font, defaults: &Defaults) -> Result<Options> {
         (Some(a), None) => Some(a),
         (None, s) => s.map(|s| s / 2.0),
     };
+    let distance = opt_in(p, "distance", SIDEBEARING_RANGE)?.unwrap_or(0.0);
+    if distance != 0.0 && method != Method::Optical {
+        return Err(p.bad(format!("`distance` applies to method optical{from_setting}")));
+    }
+    if distance != 0.0 && area.is_some() {
+        return Err(p.bad("`distance` is a difference from the spacing that is there: give it without `area` and `separation`"));
+    }
     let percent = opt_in(p, "percentOfUpm", -100.0..=100.0)?.unwrap_or(defaults.percent);
     let min = opt_in(p, "min", SIDEBEARING_RANGE)?;
     let max = opt_in(p, "max", SIDEBEARING_RANGE)?;
@@ -265,7 +277,7 @@ fn options(p: &Params, font: &Font, defaults: &Defaults) -> Result<Options> {
     if beam.is_some() && method == Method::Optical {
         return Err(p.bad(format!("`beam` applies to methods tight and custom; optical measures the whole band{from_setting}")));
     }
-    Ok(Options { method, model, references, step, depth, area, percent, min, max, beam })
+    Ok(Options { method, model, references, step, depth, area, distance, percent, min, max, beam })
 }
 
 /// Capitals and figures measure up to the cap height, the rest up to the x-height.
@@ -383,7 +395,8 @@ impl MasterSpacing {
             ms.depth = depth(Model::Area);
             ms.models = ms.areas(font, m, opts)?;
         }
-        if ms.models.is_none() {
+        // With a `distance` the master is left out instead: there is nothing to give instead of the glyphs it lacks.
+        if ms.models.is_none() && opts.distance == 0.0 {
             return Err(format!("master `{}` has none of n, o, v, H, O and V to calibrate on; give `area` or `separation`", font.master_label(m)));
         }
         Ok(ms)
@@ -445,7 +458,7 @@ impl MasterSpacing {
         let [lower, upper] = found;
         let (Some(lower), Some(upper)) = (lower.clone().or_else(|| upper.clone()), upper.or(lower)) else { return Ok(None) };
         Ok(Some([lower, upper].map(|model| {
-            let shift = opts.area.map_or(0.0, |a| a - model.straight());
+            let shift = opts.area.map_or(0.0, |a| a - model.straight()) + opts.distance;
             GroupModel::Classes { model, shift }
         })))
     }
@@ -469,7 +482,7 @@ impl MasterSpacing {
         }
         let [lower, upper] = found;
         let model = |fitted: Option<(f64, f64)>| {
-            let area = opts.area.or(fitted.map(|(a, _)| a))?;
+            let area = opts.area.or(fitted.map(|(a, _)| a))? + opts.distance;
             Some(GroupModel::Area { area, weight: fitted.map_or(1.0, |(_, w)| w) })
         };
         Ok(model(lower.or(upper)).zip(model(upper.or(lower))).map(|(l, u)| [l, u]))
@@ -660,6 +673,12 @@ fn auto_space(s: &mut Session, v: &Value) -> Result<Value> {
             }
             // The controls are measured before any layer of this master moves.
             let ms = MasterSpacing::new(font, m, &opts, &references, &mut skipped).map_err(|e| p.bad(e))?;
+            if opts.method == Method::Optical && ms.models.is_none() {
+                let why =
+                    format!("master `{}` has none of n, o, v, H, O and V to take `distance` from: space one of them first", font.master_label(m));
+                skip(&mut skipped, None, Some(id), why);
+                continue;
+            }
             if let (Some(model), Some([lower, upper])) = (ms.model(), &ms.models) {
                 models.insert(id.clone(), json!(model.name()));
                 areas.insert(id.clone(), json!({"lowercase": lower.area(), "capitals": upper.area()}));

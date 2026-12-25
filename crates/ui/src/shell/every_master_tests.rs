@@ -80,9 +80,11 @@ fn calculates(t: &TestApp) -> bool {
     missing::styles(font, &Designspace::new(font).unwrap(), "n").is_empty()
 }
 
+type Case = (&'static str, Value, Option<(&'static str, Value)>);
+
 /// The commands of the list, each with what it gets besides the glyph and the layer, and what is done before it in every
 /// master.
-fn cases() -> Vec<(&'static str, Value, Option<(&'static str, Value)>)> {
+fn cases() -> Vec<Case> {
     vec![
         ("anchor.add", json!({"name": "bottom", "x": 100, "y": 0}), None),
         ("anchor.remove", json!({"anchors": ["top"]}), None),
@@ -297,7 +299,15 @@ fn the_glyphs_that_were_left_out_are_a_press_away() {
 /// A locked glyph is not among those that changed, and a locked component does not take its glyph out of them.
 #[test]
 fn what_is_locked_is_not_said_to_have_changed() {
-    let lock = |t: &mut TestApp, glyph: &str| t.app.session.edit("lock", |font| Ok(font.glyph_mut(glyph)?.info.locked = true)).unwrap();
+    let lock = |t: &mut TestApp, glyph: &str| {
+        t.app
+            .session
+            .edit("lock", |font| {
+                font.glyph_mut(glyph)?.info.locked = true;
+                Ok(())
+            })
+            .unwrap()
+    };
     let flip = |glyphs: Value| CommandRef::with_params("transform.mirrorHorizontal", json!({"glyphs": glyphs, "layer": "m01"}));
     let mut t = opened();
     lock(&mut t, "o");
@@ -391,8 +401,10 @@ fn the_message_of_a_locked_part_is_drawn_in_the_language_of_the_window() {
     t.frames(2);
     run(&mut t, CommandRef::with_params("transform.mirrorHorizontal", json!({"glyphs": ["n"], "layer": "m01"})));
     assert_eq!(t.app.status, "Flipped in 3 masters. The letter o is locked in Bold and stays as it is.");
-    let shown = said(&mut t);
-    let shown = shown.as_str().unwrap();
+    t.frames(10);
+    // `ui.inspect` tells a program the English; this is what a person reads.
+    let shown = t.frames.texts().iter().find(|run| run.text.contains("Flipped") && run.text.contains("Bold"));
+    let shown = shown.expect("the message is drawn").text.clone();
     // The test language stands in brackets around every translated text.
     let mut depth = 0_i32;
     let mut outside = String::new();
@@ -405,7 +417,6 @@ fn the_message_of_a_locked_part_is_drawn_in_the_language_of_the_window() {
         }
     }
     assert_eq!(outside, "", "{shown}");
-    assert!(shown.contains("Bold"), "{shown}");
 }
 
 /// Also in a font with one master a command says that all it could change is locked.
@@ -618,7 +629,13 @@ fn cut_and_paste_leave_every_master_as_it_was() {
 fn a_paste_draws_nothing_in_a_master_that_was_empty() {
     let mut t = opened();
     t.ok("engine.execute", json!({"command": "edit.toggleMatchWhenEditing", "params": {"on": true}}));
-    t.app.session.edit("empty", |font| Ok(font.glyph_mut("n")?.layers[2].shapes.clear())).unwrap();
+    t.app
+        .session
+        .edit("empty", |font| {
+            font.glyph_mut("n")?.layers[2].shapes.clear();
+            Ok(())
+        })
+        .unwrap();
     t.frames(2);
     let before = n(&t);
     let text = clip(&mut t, "edit.cut", &json!({"shapes": [0, 1, 2]}));
@@ -655,11 +672,12 @@ fn switch(t: &mut TestApp, on: bool) {
 }
 
 /// A cut that is kept to Regular copies from the other masters too, so a plain Paste brings nothing to one that had nothing, though it
-/// matches Regular once the part is gone.
+/// matches Regular once the part is gone. The path comes back after the component, so Black, where it stands before it, still
+/// doesn't match, and of the two masters that were left alone the message names that one.
 #[test]
 fn a_cut_in_one_master_brings_nothing_to_the_others() {
     for on in [false, true] {
-        for (all, lacks) in [(true, "Black"), (false, "Bold")] {
+        for (all, why) in [(true, "The copy has nothing for Black."), (false, "Black doesn’t match.")] {
             let mut t = opened();
             switch(&mut t, on);
             let cut = if all {
@@ -671,10 +689,10 @@ fn a_cut_in_one_master_brings_nothing_to_the_others() {
             };
             let before = n(&t);
             let text = clip(&mut t, "edit.cut", &cut);
-            assert_eq!(changed(&before, &n(&t)), ["m01"], "{lacks}, the switch {on}");
+            assert_eq!(changed(&before, &n(&t)), ["m01"], "{cut}, the switch {on}");
             clip(&mut t, "edit.paste", &json!({"text": text}));
-            assert_eq!(drawn(&n(&t)), drawn(&before), "{lacks}, the switch {on}: {}", t.app.status);
-            assert_eq!(said(&mut t), format!("Pasted in 1 of 3 masters. The copy has nothing for {lacks}."), "the switch {on}");
+            assert_eq!(drawn(&n(&t)), drawn(&before), "{cut}, the switch {on}: {}", t.app.status);
+            assert_eq!(said(&mut t), format!("Pasted in 1 of 3 masters. {why}"), "{cut}, the switch {on}");
         }
     }
 }

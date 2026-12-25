@@ -68,8 +68,8 @@ impl Form {
             let there = at_part(&known.places_on(&weight, &base, &m), part).cloned()?;
             Some((composed(&known, cx, &base, &m).unwrap_or_else(|| Arc::clone(&m)), (m, there)))
         };
-        let (names, marks): (Vec<Arc<str>>, Vec<(Arc<str>, Arc<str>)>) =
-            cells::listed(&known).iter().map(|m| cells::form(&known, m, &base)).filter_map(sits).unzip();
+        type Pair = (Arc<str>, Arc<str>);
+        let (names, marks): (Vec<Arc<str>>, Vec<Pair>) = cells::listed(&known).iter().map(|m| cells::form(&known, m, &base)).filter_map(sits).unzip();
         if !names.is_empty() {
             let title = craft::i18n::fmt(words.marks_section.as_str(), &[("glyph", &base)]);
             let picked = &mut self.picked;

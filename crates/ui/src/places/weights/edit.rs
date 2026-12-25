@@ -43,6 +43,8 @@ impl Edit<'_> {
         if self.all {
             weight.drawn = None;
             weight.blend = drawings(self.doc, self.glyph).into_iter().map(|id| (id, 1.0)).collect();
+            // Without a place, the change goes to every drawing at the masters listed, intermediate layers too.
+            weight.location.clear();
         }
         weight
     }
@@ -93,7 +95,7 @@ impl Edit<'_> {
 /// The room of a side at a master.
 fn room(font: &Font, glyph: &str, master: &str, side: Side) -> Option<f64> {
     let glyph = font.glyph(glyph)?;
-    glyphcraft_spacing::glyph_metric(font, glyph, glyph.layer(master)?, links::field(side)).ok().flatten()
+    glyphcraft_spacing::glyph_metric(font, glyph, links::layer(glyph, master)?, links::field(side)).ok().flatten()
 }
 
 /// Gives every drawing of `glyph` the width it has in `view`'s weight, half of the difference on either side.

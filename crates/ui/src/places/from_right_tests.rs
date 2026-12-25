@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use egui::{PointerButton, Pos2, Rect, pos2, vec2};
 use serde_json::{Value, json};
 
-use super::testing::{drag, element, found, go, key, press, rect, sides, started, written};
+use super::testing::{drag, found, go, key, pinch, press, rect, sides, started, written};
 use crate::testing::{SCREEN, TestApp};
 
 /// `t` as it reads from the right, or as it is.
@@ -27,12 +27,34 @@ fn click(t: &mut TestApp, at: Pos2) {
     t.frames(4);
 }
 
-/// The place `id` with four letters in its grid when it is Glyphs.
+/// The place `id` with four letters in its grid when it is Glyphs, and with a feature that has a rule when it is Features.
 fn place(id: &str, from_right: bool) -> TestApp {
     let mut t = started();
+    if id == "features" {
+        t.ok("engine.execute", json!({"command": "font.features.addFeature", "params": {"tag": "ss01", "code": "sub n by o;"}}));
+    }
     let show = json!({"title": "Some", "names": ["H", "h", "n", "o"]});
     go(&mut t, if id == "glyphs" { json!({"place": id, "glyph": "n", "show": show}) } else { json!({"place": id, "glyph": "n"}) });
+    if id == "features" {
+        wait_for(&mut t, "n → o");
+    }
     reads(t, from_right)
+}
+
+/// Runs frames until an element whose name starts with `name` shows: the code of a feature is read on another thread.
+fn wait_for(t: &mut TestApp, name: &str) {
+    for _ in 0..200 {
+        t.frame();
+        if has(t, name) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!("no `{name}`");
+}
+
+fn has(t: &mut TestApp, name: &str) -> bool {
+    !t.ok("ui.elements", json!({"prefix": name, "limit": 1}))["elements"].as_array().unwrap().is_empty()
 }
 
 /// The left pane is the first one: from the right it stands at the right. Its edge follows the pointer.
@@ -149,9 +171,12 @@ fn the_left_side_of_a_letter_stays_at_its_left() {
         let before = sides(&t, "n", 0);
         key(&mut t, "ArrowRight", json!({}));
         assert_eq!(sides(&t, "n", 0), (before.0 + 1.0, before.1 + 1.0), "from the right: {from_right}");
-        let wide = right.right() - left.left();
-        let from = pos2(left.left() + 0.2 * wide, left.top() - 40.0);
-        drag(&mut t, PointerButton::Primary, from, from + vec2(20.0, 0.0));
+        // The run of arrow presses is over, and the letter large.
+        t.frames(60);
+        pinch(&mut t, left.center(), 4.0);
+        let (left, right) = (rect(&mut t, "Left of n"), rect(&mut t, "Right of n"));
+        let from = pos2(left.left() + 0.25 * (right.right() - left.left()), left.top() - 40.0);
+        drag(&mut t, PointerButton::Primary, from, from + vec2(30.0, 0.0));
         let after = sides(&t, "n", 0);
         assert!(after.0 > before.0 + 1.0 && after.1 > before.1 + 1.0, "from the right: {from_right}: {before:?} {after:?}");
     }
@@ -183,6 +208,22 @@ fn controls(t: &mut TestApp) -> BTreeMap<String, (String, Rect)> {
     all["elements"].as_array().unwrap().iter().filter_map(one).collect()
 }
 
+/// [`controls`] once they are the same for some frames: a place fills in what it works out on other threads.
+fn at_rest(t: &mut TestApp) -> BTreeMap<String, (String, Rect)> {
+    let (mut now, mut same) = (controls(t), 0);
+    for _ in 0..100 {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        t.frames(2);
+        let next = controls(t);
+        same = if next == now { same + 1 } else { 0 };
+        now = next;
+        if same == 5 {
+            break;
+        }
+    }
+    now
+}
+
 /// A place as the test below opens it: its name, its id and the controls to press in it.
 type View = (&'static str, &'static str, &'static [&'static str]);
 
@@ -199,13 +240,41 @@ const VIEWS: [View; 10] = [
     ("Export", "release", &[]),
 ];
 
-/// What keeps its place from the left, by the start of its name, with the view it is in. The canvas and the row of weights are
-/// left out by where they stand.
-const STAYS: &[(&str, &str)] = &[
-    // The sides of a letter.
-    ("Glyphs, the table", "button `Sort by Left"),
-    ("Glyphs, the table", "button `Sort by Right"),
+/// What names a side, by a part of its name, with the view it is in: the two change places in the mirror, so that the first one
+/// is at the left of the second in every language.
+const SIDES: &[(&str, &str, &str)] = &[
+    ("Glyphs, the grid", "`Left sidebearing", "`Right sidebearing"),
+    ("Glyphs, the table", "`Left sidebearing", "`Right sidebearing"),
+    ("Glyphs, the table", "`Sort by Left", "`Sort by Right"),
+    ("Glyphs, the table", " Left:", " Right:"),
+    ("Glyphs, the table", " Left group:", " Right group:"),
+    ("Edit", "`Left sidebearing", "`Right sidebearing"),
+    ("Edit", "`Flip Horizontal", "`Flip Vertical"),
 ];
+
+/// What does not turn, by the start of its name, with the view it is in: all of it moves along with its room. The canvas and the
+/// row of weights are left out by where they stand.
+const STAYS: &[(&str, &str)] = &[
+    // The numbers under the letter at each master, from light to bold.
+    ("Masters", "button `Left "),
+    ("Masters", "button `Width "),
+    ("Masters", "button `Right "),
+];
+
+/// The name in front of its value, as in "n Left: 50".
+fn head(name: &str) -> &str {
+    name.split_inclusive(':').next().unwrap_or(name)
+}
+
+/// The head of the name of the control on the other side of `name` in `view`.
+fn other_side(view: &str, name: &str) -> Option<String> {
+    let head = head(name);
+    let of_view = SIDES.iter().filter(|(of, ..)| *of == view);
+    of_view
+        .flat_map(|(_, one, other)| [(one, other), (other, one)])
+        .find(|(one, _)| head.contains(**one))
+        .map(|(one, other)| head.replace(*one, other))
+}
 
 /// Every control stands where it stands from the left, seen in a mirror, and none on another one that it leaves free there.
 #[test]
@@ -217,30 +286,66 @@ fn every_place_from_the_right_is_the_one_from_the_left_in_a_mirror() {
                 let mut t = place(id, false);
                 t.frames.screen(vec2(width, height));
                 t.frames(4);
+                // A control that is not there is a fault of this view and hides none of the others.
+                let mut lacks = Vec::new();
                 for name in presses {
-                    press(&mut t, name);
+                    if has(&mut t, name) {
+                        press(&mut t, name);
+                    } else {
+                        lacks.push(*name);
+                    }
                 }
                 let mut t = reads(t, from_right);
+                let controls = at_rest(&mut t);
                 let places = t.app.places.as_ref().unwrap();
                 let still: Vec<Rect> = places.weights_row.into_iter().chain((id == "edit").then_some(t.app.view.canvas.rect)).collect();
-                (controls(&mut t), still)
+                (controls, still, lacks)
             };
-            let ((from_left, _), (from_right, still)) = (open(false), open(true));
+            let ((from_left, _, lacks), (from_right, still, _)) = (open(false), open(true));
             let at = format!("{view}, {width} wide");
+            faults.extend(lacks.iter().map(|name| format!("{at}: no `{name}` to press")));
             if from_left.len() != from_right.len() {
                 faults.push(format!("{at}: {} controls from the left and {} from the right", from_left.len(), from_right.len()));
             }
-            let mut both = Vec::new();
+            let (mut both, mut moved) = (Vec::new(), None);
             for (key, (name, right)) in &from_right {
-                let Some((_, left)) = from_left.get(key) else {
-                    faults.push(format!("{at}: {name} is not there from the left"));
-                    continue;
+                let left = match from_left.get(key) {
+                    Some((_, left)) => left,
+                    None => {
+                        let Some((_, left)) = from_left.values().find(|(other, _)| other == name) else {
+                            faults.push(format!("{at}: {name} is not there from the left"));
+                            continue;
+                        };
+                        faults.push(format!("{at}: {name} has another id from the left"));
+                        left
+                    }
                 };
-                both.push((name, *left, *right));
-                let stays = STAYS.iter().any(|(of, start)| *of == view && name.starts_with(start));
-                if stays || still.iter().any(|room| room.contains(right.center())) {
+                if still.iter().any(|room| room.contains(right.center())) {
+                    both.push((name, *left, *right));
                     continue;
                 }
+                if STAYS.iter().any(|(of, start)| *of == view && name.starts_with(start)) {
+                    both.push((name, *left, *right));
+                    let by = right.min - left.min;
+                    let first = *moved.get_or_insert(by);
+                    if (by - first).abs().max_elem() > 2.0 {
+                        faults.push(format!("{at}: {name} moves by {by:?} and what stands beside it by {first:?}"));
+                    }
+                    continue;
+                }
+                // The control whose place it has in the mirror: itself, or the one of the other side in the same line.
+                let left = match other_side(view, name) {
+                    None => left,
+                    Some(other) => {
+                        let beside = |(name, at): &&(String, Rect)| head(name) == other && (at.top() - left.top()).abs() <= 2.0;
+                        let Some((_, left)) = from_left.values().find(beside) else {
+                            faults.push(format!("{at}: {name} has no `{other}` beside it from the left"));
+                            continue;
+                        };
+                        left
+                    }
+                };
+                both.push((name, *left, *right));
                 let mirrored = Rect::from_min_max(pos2(width - left.right(), left.top()), pos2(width - left.left(), left.bottom()));
                 let off = (right.min - mirrored.min).abs().max((right.max - mirrored.max).abs());
                 if off.max_elem() > 2.0 {
@@ -264,16 +369,12 @@ fn every_place_from_the_right_is_the_one_from_the_left_in_a_mirror() {
 fn a_menu_opens_at_its_button() {
     for from_right in [false, true] {
         let mut t = place("glyphs", from_right);
-        let button = rect(&mut t, "Display");
+        let (screen, button, before) = (Rect::from_min_size(Pos2::ZERO, SCREEN.into()), rect(&mut t, "Display"), controls(&mut t));
         press(&mut t, "Display");
-        let (screen, before) = (Rect::from_min_size(Pos2::ZERO, SCREEN.into()), element(&mut t, "Display"));
-        let boxes = t.ok("ui.elements", json!({"role": "checkBox", "limit": 200}))["elements"].as_array().cloned().unwrap();
-        assert!(!boxes.is_empty(), "{before}: nothing opened");
-        for e in &boxes {
-            let [x0, y0, x1, y1]: [f32; 4] = serde_json::from_value(e["rect"].clone()).unwrap();
-            let at = Rect::from_min_max(pos2(x0, y0), pos2(x1, y1));
-            assert!(screen.contains_rect(at) && at.top() >= button.top(), "from the right: {from_right}: {e}");
-            assert!((at.center().x - button.center().x).abs() < 320.0, "from the right: {from_right}: {e} at {button}");
+        assert!(has(&mut t, "Show missing glyphs"), "from the right: {from_right}: nothing opened");
+        for (name, at) in controls(&mut t).into_iter().filter(|(id, _)| !before.contains_key(id)).map(|(_, control)| control) {
+            assert!(screen.contains_rect(at) && at.top() >= button.top(), "from the right: {from_right}: {name} at {at}");
+            assert!((at.center().x - button.center().x).abs() < 320.0, "from the right: {from_right}: {name} at {at}, {button}");
         }
     }
 }

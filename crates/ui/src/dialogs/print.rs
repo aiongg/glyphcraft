@@ -479,6 +479,8 @@ pub struct PrintState {
     pub pages: Option<Pages>,
     /// Why there are no pages.
     pub error: Option<String>,
+    /// `error` is about pages made for the person.
+    error_persons: bool,
     /// Moves whenever the pages are made again.
     generation: u64,
     /// The job that makes the pages.
@@ -553,7 +555,8 @@ fn land(app: &mut GlyphCraftApp) {
         return;
     }
     let made = if std::mem::take(&mut app.printing.again) {
-        match app.printing.scope.clone().run(|| make_pages(app)) {
+        let scope = app.printing.scope.clone();
+        match crate::control::within(app, &scope, make_pages) {
             Ok(()) => return,
             Err(e) => Err(e),
         }
@@ -566,6 +569,7 @@ fn land(app: &mut GlyphCraftApp) {
 fn show(app: &mut GlyphCraftApp, made: Result<Pages, String>) {
     let st = &mut app.printing;
     st.generation = st.generation.wrapping_add(1);
+    st.error_persons = st.scope.run(|| file_access::current().is_none());
     (st.pages, st.error) = match made {
         Ok(pages) => (Some(pages), None),
         Err(e) => (None, Some(e)),
@@ -655,7 +659,7 @@ pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
         "making": st.making.is_some(),
         "pages": pages.map_or(0, |p| p.count),
         "font": pages.map(|p| p.font.as_str()),
-        "error": st.error.as_deref(),
+        "error": st.error.as_deref().map(|error| crate::control::as_told(error, st.error_persons)),
     });
     state.insert("print".into(), value);
 }
@@ -1214,6 +1218,24 @@ mod tests {
         jobs.run_next();
         land(&mut app);
         assert!(!app.printing.open && app.printing.pages.is_none() && app.printing.making.is_none());
+    }
+
+    /// Why there are no pages is for whom they were to be made.
+    #[test]
+    fn why_the_persons_pages_failed_is_not_told_to_a_request() {
+        let request = Scope::request(file_access::AutomationRoots::new(Some(&std::env::temp_dir()), None).unwrap());
+        let mut app = app_with_pages();
+        for (whose, hidden) in [(Scope::PERSON, true), (request.clone(), false)] {
+            whose.run(|| execute(&mut app, json!({"master": "No such master"}))).unwrap();
+            let told = |asks: &Scope| {
+                let mut state = Map::new();
+                asks.run(|| inspect(&app, &mut state));
+                state["print"]["error"].as_str().unwrap().to_string()
+            };
+            assert!(told(&Scope::PERSON).contains("No such master"));
+            let text = told(&request);
+            assert_eq!((text.contains("No such master"), text == control::TO_THE_PERSON), (!hidden, hidden), "{text}");
+        }
     }
 
     /// The window takes its size from the body as it opens, while the pages are made: the body has its room already, and

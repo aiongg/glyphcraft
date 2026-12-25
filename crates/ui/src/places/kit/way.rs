@@ -113,14 +113,16 @@ pub fn from_end(align: Align) -> Layout {
 }
 
 /// Draws `add`, things beside each other, over the room of `ui`, and scrolls along where they have no room. From the right it
-/// begins at the right end.
+/// begins at the right end. The row has the same ids both ways, so a field in it keeps the keyboard when the window turns.
 pub fn scroll_row<R>(ui: &mut Ui, id: &'static str, add: impl FnOnce(&mut Ui) -> R) -> R {
     let scroll = ScrollArea::horizontal().id_salt(id).auto_shrink([false, false]);
+    let row_id = ui.scope_id().with((id, "row"));
+    let row = UiBuilder::new().layout(from_start(Align::Center)).scope_id(row_id);
     if !from_right() {
-        return scroll.show(ui, |ui| ui.with_layout(Layout::left_to_right(Align::Center), add).inner).inner;
+        return scroll.show(ui, |ui| ui.scope_builder(row, add).inner).inner;
     }
     // The row gets the width it took in the last pass.
-    let key = ui.scope_id().with((id, "from the right"));
+    let key = row_id.with("from the right");
     let room = ui.available_size();
     let (took, before) = ui.data(|d| d.get_temp::<(f32, f32)>(key)).unwrap_or((0.0, 0.0));
     let wide = took.max(room.x);
@@ -129,7 +131,7 @@ pub fn scroll_row<R>(ui: &mut Ui, id: &'static str, add: impl FnOnce(&mut Ui) ->
         .show(ui, |ui| {
             // Counted from the left: egui scrolls to what goes over the right end only, and `ui` has the layout of the part.
             let all = ui.with_layout(Layout::left_to_right(Align::Min), |ui| ui.allocate_space(vec2(wide, room.y)).1).inner;
-            let mut row = ui.new_child(UiBuilder::new().max_rect(all).layout(from_start(Align::Center)).id_salt("row"));
+            let mut row = ui.new_child(row.max_rect(all));
             let out = add(&mut row);
             (out, row.min_rect().width().ceil())
         })
@@ -200,7 +202,7 @@ mod tests {
     /// is where it stood in the frame before.
     fn row(direction: Direction, sizes: &[f32]) -> (Vec<Rect>, bool) {
         let mut frames = craft::ui::testing::Frames::new();
-        frames.screen(vec2(200.0, 60.0));
+        frames.window(vec2(200.0, 60.0));
         let (mut now, mut before) = (Vec::new(), Vec::new());
         for _ in 0..6 {
             before = std::mem::take(&mut now);

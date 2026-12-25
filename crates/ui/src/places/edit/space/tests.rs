@@ -4,8 +4,12 @@
 use std::sync::Arc;
 
 use egui::{CursorIcon, Modifiers, PointerButton, Pos2, Rangef, Rect, pos2, vec2};
-use glyphcraft_model::{Anchor, Axis, Component, Instance, Shape};
-use glyphcraft_spacing::Field;
+use glyphcraft_engine::Session;
+use glyphcraft_engine::interp::instance::{interpolate_layer, master_weights};
+use glyphcraft_engine::interp::sources::{GlyphSources, set_inactive};
+use glyphcraft_engine::interp::{Designspace, InterpOptions, Location};
+use glyphcraft_model::{Anchor, Axis, AxisRule, Component, Instance, Shape};
+use glyphcraft_spacing::{Field, glyph_metric};
 use serde_json::{Value, json};
 
 use super::agree;
@@ -934,4 +938,231 @@ fn a_number_of_the_bar_is_dragged_as_one_step() {
     t.frames(4);
     assert!(sides(&t, "o", 0).0 > left, "{left}");
     assert_eq!(steps(&t), before + 1);
+}
+
+fn based(s: &Session) -> rules::Base {
+    let font = s.font().unwrap().clone();
+    rules::Base { links: std::rc::Rc::new(links::Links::read(&font)), font: Arc::new(font) }
+}
+
+/// The drawing of `name` that the export calculates at `location`, and its left side, right side and width.
+fn calculated(s: &Session, name: &str, location: &[f64]) -> [f64; 3] {
+    let font = s.font().unwrap();
+    let (space, _) = Designspace::for_static(font, location).unwrap();
+    let sources = GlyphSources::of(font, &space, name).unwrap();
+    let layer = interpolate_layer(font, &sources, &Location(location.to_vec()), &InterpOptions::default()).unwrap();
+    let glyph = font.glyph(name).unwrap();
+    let side = |side| glyph_metric(font, glyph, &layer, links::field(side)).unwrap().unwrap();
+    [side(Side::Left), side(Side::Right), layer.width]
+}
+
+/// A weight at `location` as the row makes it: its blend is that of the masters alone.
+fn between_masters(s: &Session, location: &[f64]) -> Weight {
+    let space = Designspace::new(s.font().unwrap()).unwrap();
+    let blend = master_weights(&space, &Location(location.to_vec()), &InterpOptions::default()).unwrap();
+    Weight { name: "Between".into(), location: location.to_vec(), drawn: None, along: 0.0, blend }
+}
+
+/// Gives n, h and o an intermediate layer at `location`, spaced otherwise than the masters.
+fn intermediate(s: &mut Session, id: &str, location: &[f64], counts: bool, names: &[&str]) {
+    s.edit("an intermediate layer", |font| {
+        for name in names {
+            let master = font.default_master()?.id.clone();
+            let mut glyph = font.glyph_mut(name)?;
+            let mut layer = glyph.layer(&master).unwrap().clone();
+            layer.id = format!("{name}-{id}");
+            layer.info.attrs.coordinates = location.iter().map(|v| Some(*v)).collect();
+            set_inactive(&mut layer, !counts);
+            glyph.layers.push(layer);
+        }
+        Ok(())
+    })
+    .unwrap();
+    for name in names {
+        let layer = format!("{name}-{id}");
+        s.execute("spacing.increaseLeftSidebearing", &json!({"glyphs": [name], "layer": layer, "amount": 17})).unwrap();
+        s.execute("spacing.increaseRightSidebearing", &json!({"glyphs": [name], "layer": layer, "amount": 9})).unwrap();
+    }
+}
+
+/// What is typed is what shows at the place where it is typed, whatever drawings the place is calculated from.
+#[test]
+fn a_side_typed_between_drawings_is_the_one_that_shows() {
+    // The fonts, their intermediate layers (place, whether it counts) and the places typed at.
+    type Case = (fn() -> Session, &'static [(&'static [f64], bool)], &'static [&'static [f64]]);
+    let cases: [Case; 5] = [
+        (font, &[], &[&[500.0]]),
+        (font, &[(&[600.0], true)], &[&[500.0], &[600.0], &[750.0], &[950.0]]),
+        (font, &[(&[400.0], true), (&[600.0], true)], &[&[300.0], &[500.0], &[700.0]]),
+        (font, &[(&[400.0], false), (&[600.0], true)], &[&[500.0]]),
+        (two_axes, &[(&[600.0, 100.0], true)], &[&[500.0, 100.0], &[500.0, 90.0]]),
+    ];
+    for (make, layers, places) in cases {
+        for location in places {
+            // Left, right and width typed for a letter on its own; a letter others follow; a letter that follows; the
+            // drawing moved inside its width, as a drag of the Spacing tool does.
+            for what in ["left", "right", "width", "followed", "follows", "slide"] {
+                let mut s = make();
+                for (i, (at, counts)) in layers.iter().enumerate() {
+                    intermediate(&mut s, &format!("i{i}"), at, *counts, &["n", "h", "o"]);
+                }
+                let (from, weight) = (based(&s), between_masters(&s, location));
+                let name = match what {
+                    "followed" => "n",
+                    "follows" => "h",
+                    _ => "o",
+                };
+                let [left, right, width] = calculated(&s, name, location);
+                let command = match what {
+                    "right" => rules::shift(&from, &Kind::Free, &weight, name, Side::Right, 42.0 - right, "Space"),
+                    "width" => links::set_width(&from.font, &from.links, &weight, name, 642.0 - width, "Space"),
+                    "slide" => rules::slide(&from, &Kind::Free, &weight, name, 42.0 - left, "Space"),
+                    _ => rules::shift(&from, &Kind::Free, &weight, name, Side::Left, 42.0 - left, "Space"),
+                };
+                s.execute(&command.id, &command.params).unwrap();
+                let now = calculated(&s, name, location);
+                let (at, want) = match what {
+                    "right" => (1, 42.0),
+                    "width" => (2, 642.0),
+                    _ => (0, 42.0),
+                };
+                let say = format!("{what} at {location:?} with {layers:?}");
+                assert_eq!(now[at].round(), want, "{say}");
+                if what == "followed" {
+                    assert_eq!(calculated(&s, "h", location)[0].round(), 42.0, "{say}: the follower");
+                }
+                s.execute("edit.undo", &json!({})).unwrap();
+                assert_eq!(calculated(&s, name, location), [left, right, width], "{say}: one undo step");
+            }
+        }
+    }
+}
+
+/// Letters that follow each other need not have the same intermediate layers.
+#[test]
+fn a_linked_side_between_drawings_with_layers_of_its_own() {
+    // Only the n, which the h follows, has a layer: typing at the h moves the masters of the n, and the h shows the number.
+    let mut s = font();
+    intermediate(&mut s, "i", &[600.0], true, &["n"]);
+    let (from, weight) = (based(&s), between_masters(&s, &[500.0]));
+    let now = calculated(&s, "h", &[500.0])[0];
+    assert_eq!(rules::stopped(&from, &Kind::Free, &weight, "h", &[Side::Left]), None);
+    let command = rules::shift(&from, &Kind::Free, &weight, "h", Side::Left, 42.0 - now, "Space");
+    s.execute(&command.id, &command.params).unwrap();
+    assert_eq!(calculated(&s, "h", &[500.0])[0].round(), 42.0);
+
+    // Only the h has one: the n has no drawing that could give the h its number there.
+    let mut s = font();
+    intermediate(&mut s, "i", &[600.0], true, &["h"]);
+    let (from, weight) = (based(&s), between_masters(&s, &[500.0]));
+    assert_eq!(rules::stopped(&from, &Kind::Free, &weight, "h", &[Side::Left]), Some(rules::Stop::Lacks("n".into())));
+
+    // Every weight reaches the layers each letter has, whichever letter has them.
+    for held in ["n", "h"] {
+        let mut s = font();
+        intermediate(&mut s, "i", &[600.0], true, &["n"]);
+        intermediate(&mut s, "j", &[600.0], true, &["h"]);
+        let from = based(&s);
+        let all = rules::every(&from.font, &between_masters(&s, &[500.0]));
+        let places: [&[f64]; 3] = [&[100.0], &[600.0], &[900.0]];
+        let before = places.map(|at| calculated(&s, held, at)[0]);
+        let command = rules::shift(&from, &Kind::Free, &all, held, Side::Left, 5.0, "Space");
+        s.execute(&command.id, &command.params).unwrap();
+        assert_eq!(places.map(|at| calculated(&s, held, at)[0]), before.map(|v| v + 5.0), "{held}");
+    }
+}
+
+/// A key on an intermediate layer is in step when it has what the other letter has at that place.
+#[test]
+fn a_followed_side_at_an_intermediate_layer_is_not_out_of_step() {
+    let mut s = font();
+    intermediate(&mut s, "i", &[600.0], true, &["n", "h"]);
+    for place in [500.0, 600.0] {
+        let weight = between_masters(&s, &[place]);
+        assert_eq!(agree::asked(s.font().unwrap(), &weight, "h", Side::Left), None, "{place}");
+    }
+}
+
+/// A key on a plain alternate layer reads the other letter's master, so that is the drawing that moves.
+#[test]
+fn a_follower_in_an_alternate_range_gets_the_typed_number() {
+    let mut s = font();
+    s.edit("alternate layers from 400 on", |font| {
+        for name in ["n", "h"] {
+            let master = font.default_master()?.id.clone();
+            let mut glyph = font.glyph_mut(name)?;
+            let mut layer = glyph.layer(&master).unwrap().clone();
+            layer.id = format!("{name}-alt");
+            layer.info.attrs.axis_rules = vec![AxisRule { min: Some(400.0), max: None }];
+            glyph.layers.push(layer);
+        }
+        Ok(())
+    })
+    .unwrap();
+    s.execute("spacing.increaseLeftSidebearing", &json!({"glyphs": ["n"], "layer": "n-alt", "amount": 17})).unwrap();
+    let (from, weight) = (based(&s), between_masters(&s, &[500.0]));
+    let now = calculated(&s, "h", &[500.0])[0];
+    assert_eq!(rules::stopped(&from, &Kind::Free, &weight, "h", &[Side::Left]), None);
+    let command = rules::shift(&from, &Kind::Free, &weight, "h", Side::Left, 42.0 - now, "Space");
+    s.execute(&command.id, &command.params).unwrap();
+    assert_eq!(calculated(&s, "h", &[500.0])[0].round(), 42.0);
+}
+
+/// Intermediate layers stand at the same place whatever master each names.
+#[test]
+fn a_leader_layer_of_another_master_at_the_same_place_moves() {
+    let mut s = font();
+    intermediate(&mut s, "i", &[600.0], true, &["n", "h"]);
+    s.edit("the layer of n names Bold", |font| {
+        for layer in &mut font.glyph_mut("n")?.layers {
+            if layer.id == "n-i" {
+                layer.master = "m02".into();
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    let (from, weight) = (based(&s), between_masters(&s, &[500.0]));
+    assert_eq!(rules::stopped(&from, &Kind::Free, &weight, "h", &[Side::Left]), None);
+    let now = calculated(&s, "h", &[500.0])[0];
+    let command = rules::shift(&from, &Kind::Free, &weight, "h", Side::Left, 42.0 - now, "Space");
+    s.execute(&command.id, &command.params).unwrap();
+    assert_eq!(calculated(&s, "h", &[500.0])[0].round(), 42.0);
+}
+
+/// An intermediate layer whose key has no value keeps its room, and does not keep the masters from changing.
+#[test]
+fn a_layer_whose_key_has_no_value_stops_nothing() {
+    let mut s = font();
+    intermediate(&mut s, "i", &[600.0], true, &["h"]);
+    // The masters of n no longer match, so n cannot be calculated at the layer of h.
+    s.edit("n does not interpolate", |font| {
+        let mut glyph = font.glyph_mut("n")?;
+        for layer in &mut glyph.layers {
+            if layer.id == "m02" {
+                let more = layer.shapes[0].clone();
+                layer.shapes.push(more);
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    let left = |s: &Session, name: &str, id: &str| {
+        let font = s.font().unwrap();
+        let glyph = font.glyph(name).unwrap();
+        glyph_metric(font, glyph, links::layer(glyph, id).unwrap(), Field::Left).unwrap().unwrap()
+    };
+    let light = masters(&s)[0].clone();
+    let (from, at) = (based(&s), between_masters(&s, &[500.0]));
+    let layer = left(&s, "h", "h-i");
+    let before = left(&s, "h", &light);
+    let all = rules::every(&from.font, &at);
+    let command = rules::shift(&from, &Kind::Free, &all, "n", Side::Left, 5.0, "Space");
+    s.execute(&command.id, &command.params).unwrap();
+    assert_eq!((left(&s, "h", &light), left(&s, "h", "h-i")), (before + 5.0, layer));
+
+    let from = based(&s);
+    let follow = links::follow(&from.font, &from.links, &[(("h".into(), Side::Left), 3.0)], &("n".into(), Side::Left), "Space");
+    s.execute(&follow.id, &follow.params).unwrap();
+    assert_eq!(left(&s, "h", &light), left(&s, "n", &light) + 3.0);
 }

@@ -578,6 +578,30 @@ fn an_included_file_takes_no_typing_and_shows_what_another_program_wrote() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// A request can read the window, so the text of a file outside the automation roots does not show, also after the person
+/// acted.
+#[test]
+fn an_included_file_outside_the_roots_does_not_show_once_the_person_acted() {
+    use glyphcraft_engine::file_access::{AutomationRoots, current};
+    let (mut t, folder) = including("told", "# Private words\nfeature smcp { sub n by n.sc; } smcp;\n");
+    press(&mut t, "Small Capitals");
+    press(&mut t, "Show File");
+    let shown = |t: &mut TestApp| t.ok("ui.elements", json!({"limit": 2000})).to_string().contains("Private words");
+    assert!(shown(&mut t));
+    let root = folder.join("root");
+    std::fs::create_dir_all(&root).unwrap();
+    t.app.control.roots = AutomationRoots::new(Some(&root), Some(&root)).unwrap();
+    t.by_person();
+    t.frames(4);
+    assert!(crate::control::act(&mut t.app, |_| current().is_none()), "the person acted last");
+    // The files are read again when one comes back to the window.
+    t.frame_with(vec![egui::Event::WindowFocused(false)]);
+    t.frame_with(vec![egui::Event::WindowFocused(true)]);
+    t.frames(4);
+    assert!(!shown(&mut t));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 /// Cmd+S while one types: the question comes, and Write writes what stands in the field.
 #[test]
 fn a_save_while_one_types_in_an_included_file_has_what_is_typed() {
@@ -720,6 +744,8 @@ fn from_elsewhere(t: &mut TestApp, tag: &str, code: &str) {
 #[test]
 fn a_save_while_one_types_in_an_entry_has_what_is_typed() {
     let mut t = feature("ss01", "sub n by o;");
+    // Without a name the font takes that of its file at the first save, which is a step to undo of its own.
+    run(&mut t, "font.info.set", json!({"values": {"familyName": "Harbor"}}));
     type_in_code(&mut t, "# typed");
     from_elsewhere(&mut t, "ss01", "sub h by o;");
     let path = saved_as("typed-entry");
@@ -739,6 +765,77 @@ fn a_save_while_one_types_in_an_entry_has_what_is_typed() {
     assert!(saved.font().unwrap().features.features[0].code.contains("# typed"));
     run(&mut t, "edit.undo", json!({}));
     assert_eq!(code(&t), "sub h by o;");
+    t.frames(4);
+    assert_eq!((code(&t), in_field(&mut t)), ("sub h by o;".to_string(), "sub h by o;".to_string()), "the field gives nothing back");
+    assert!(t.app.view.font_info.features.drafts.is_empty());
+    let _ = std::fs::remove_file(&path);
+}
+
+/// A request that quits and discards is not asked about a font it discards because somebody types in it, with other
+/// unsaved changes and with none: a saved font is changed only by what is typed.
+#[test]
+fn quitting_with_discard_closes_the_window_while_one_types() {
+    for saved in [false, true] {
+        let mut t = feature("ss01", "sub n by o;");
+        let path = saved_as("quit-discard");
+        if saved {
+            t.app.session.execute("file.saveAs", &json!({"path": path})).unwrap();
+        }
+        assert_eq!(t.app.session.active().unwrap().modified(), !saved);
+        type_in_code(&mut t, "# typed");
+        assert_eq!(t.app.session.active().unwrap().modified(), !saved, "the text is in the field only");
+        t.app.run_now(Msg::Shell(CommandRef::with_params("app.quit", json!({"discard": true}))), false).unwrap();
+        assert!(matches!(crate::app::close::close_requested(&mut t.app), CloseDecision::Close), "saved: {saved}, {}", t.app.status);
+        let _ = std::fs::remove_file(&path);
+    }
+}
+
+/// Typed code its entry refuses is asked about also with `discard`, and the reply says so; the answer quits.
+#[test]
+fn quitting_with_discard_says_that_a_refused_text_is_asked_about() {
+    for go_on in ["cancel", "proceed"] {
+        let mut t = feature("ss01", "sub n by o;");
+        type_in_code(&mut t, "# typed");
+        from_elsewhere(&mut t, "ss01", "sub h by o;");
+        let quit = Msg::Shell(CommandRef::with_params("app.quit", json!({"discard": true})));
+        let error = t.app.run_request(quit).unwrap_err();
+        assert!(error.contains("ss01") && error.contains("window.fileQuestion"), "{error}");
+        assert!(!t.app.closing.quitting());
+        assert_eq!((&question(&t)["kind"], held(&t).len()), (&json!("typed"), 1), "nothing is lost before the answer");
+        answer(&mut t, go_on);
+        assert_eq!((t.app.closing.quitting(), held(&t).len()), if go_on == "proceed" { (true, 0) } else { (false, 1) });
+        if go_on == "proceed" {
+            assert!(matches!(crate::app::close::close_requested(&mut t.app), CloseDecision::Close), "{}", t.app.status);
+        }
+    }
+}
+
+/// With as many questions open as the window keeps, quitting doesn't promise one more.
+#[test]
+fn quitting_with_too_many_questions_open_says_that_they_come_first() {
+    let mut t = feature("ss01", "sub n by o;");
+    type_in_code(&mut t, "# typed");
+    from_elsewhere(&mut t, "ss01", "sub h by o;");
+    let doc = t.app.session.active().unwrap().id;
+    for _ in 0..crate::app::file_questions::MAX_WAITING {
+        t.app.view.file_questions.ask_for_test(false, doc);
+    }
+    let error = t.app.run_request(Msg::Shell(CommandRef::with_params("app.quit", json!({"discard": true})))).unwrap_err();
+    assert!(error.contains("ss01") && error.contains("Too many questions"), "{error}");
+    assert_eq!((t.app.closing.quitting(), held(&t).len()), (false, 1));
+}
+
+/// Without `discard` the typed text of a saved font is asked about.
+#[test]
+fn quitting_without_discard_asks_about_what_is_only_typed() {
+    let mut t = feature("ss01", "sub n by o;");
+    let path = saved_as("quit-typed");
+    t.app.session.execute("file.saveAs", &json!({"path": path})).unwrap();
+    type_in_code(&mut t, "# typed");
+    t.app.run_now(Msg::Shell(CommandRef::new("app.quit")), false).unwrap();
+    assert!(matches!(crate::app::close::close_requested(&mut t.app), CloseDecision::Hold));
+    assert!(t.app.closing.is_open());
+    assert!(t.app.session.active().unwrap().font.features.features[0].code.contains("# typed"));
     let _ = std::fs::remove_file(&path);
 }
 

@@ -5,8 +5,9 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use glyphcraft_engine::KeyInterp;
 use glyphcraft_model::Font;
-use glyphcraft_spacing::{evaluate, glyph_metric, in_sync_with};
+use glyphcraft_spacing::{evaluate_with, glyph_metric, in_sync_with};
 
 use super::super::Canvas;
 use super::links;
@@ -30,11 +31,13 @@ pub fn asked(font: &Font, weight: &Weight, name: &str, side: Side) -> Option<f64
     let field = links::field(side);
     let keyed = links::keyed(font, name, side);
     let (mut off, mut room) = (false, 0.0);
+    // A key on an intermediate layer reads the other letter as it is calculated at that place.
+    let interp = KeyInterp::default();
     // Between two drawings the room is made of theirs, and one of them out of step is enough.
-    for (master, part) in weight.blend.iter().filter(|(_, part)| part.abs() > 1e-4) {
-        let layer = glyph.layer(master)?;
-        let wrong = keyed.contains(&master.as_str()) && in_sync_with(font, None, glyph, layer, field) == Some(false);
-        let has = if wrong { evaluate(font, name, &layer.id, field) } else { glyph_metric(font, glyph, layer, field) };
+    for (id, part) in links::drawings(font, weight, name) {
+        let layer = links::layer(glyph, &id)?;
+        let wrong = keyed.contains(&id.as_str()) && in_sync_with(font, Some(&interp), glyph, layer, field) == Some(false);
+        let has = if wrong { evaluate_with(font, Some(&interp), name, &layer.id, field) } else { glyph_metric(font, glyph, layer, field) };
         off |= wrong;
         room += part * has.ok()??;
     }
