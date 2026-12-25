@@ -366,7 +366,8 @@ the ranking by speakers are the owner's decision; keep them.
   there on. In such a name figures and `.` count as signs. Enter opens the first letter found of those
   that show; Escape empties the field and gives the keyboard back to the letters.
 - **A letter the font lacks** is added by Enter, over the letters and in the search field. While Enter does it where the
-  keyboard is, a button under the letters names what is added and does the same (`Glyphs::says_adds`). What a person may
+  keyboard is, a button under the letters names what is added and does the same (`Glyphs::says_adds`), unless Properties
+  shows with its own button for it. What a person may
   not have wanted is told with `PlaceCx::say_undo`: its button takes that step back while it is the last one. What a
   place says in `Place::answer` stands in the place of the notice of the command, unless the command failed.
 - **Enter and Space on the paper count as a click** for egui: ask `canvas.clicked_by(PointerButton::Primary)` for a press.

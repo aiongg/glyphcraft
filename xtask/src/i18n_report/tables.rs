@@ -97,6 +97,13 @@ pub fn read() -> Vec<Named> {
             add(field.label, format!("font field {}", field.key), false);
         }
     }
+    for feature in glyphcraft_engine::features::registry::all() {
+        add(feature.name, format!("feature {}", feature.tag), false);
+    }
+    // Without a document or settings of a person these are the built-in ones.
+    for language in glyphcraft_engine::Session::new().languages().unwrap_or_default().iter() {
+        add(&language.name, format!("language {}", language.id), false);
+    }
     for parameter in catalog::all() {
         add(parameter.summary, format!("custom parameter {}", parameter.name), false);
     }

@@ -9,7 +9,7 @@ use egui::{Align, Align2, Id, Rect, Ui, Vec2, pos2, vec2};
 
 use super::{FrameWords, Places, fire, font_menu};
 use crate::app::GlyphCraftApp;
-use crate::places::kit::text::lay_in;
+use crate::places::kit::text::{lay, lay_in};
 use crate::places::kit::way::{self, Way};
 use crate::places::kit::{self, Icon, icon, press};
 use crate::places::tokens::{Look, bold, font, gap, size};
@@ -120,6 +120,18 @@ fn leading(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
     nav(ui, places, app, wide);
 }
 
+/// Before the name of each place.
+const BETWEEN: f32 = 2.0;
+/// The least room at each side of the name of a place.
+const TIGHT: f32 = 3.0;
+
+/// The room at each side of the names of `count` places that are `words` wide together: `usual`, or less where they would
+/// not stand in `room`, as in a language with long words.
+fn side_in(room: f32, words: f32, count: usize, usual: f32) -> f32 {
+    let each = (room - words) / count.max(1) as f32;
+    ((each - BETWEEN) / 2.0).clamp(TIGHT, usual.max(TIGHT))
+}
+
 fn nav(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp, wide: f32) {
     let shown: Vec<_> = places.shown().collect();
     let side = if wide <= size::NARROWEST {
@@ -129,12 +141,14 @@ fn nav(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp, wide: f32) {
     } else {
         gap::M
     };
+    let titles: Vec<String> = shown.iter().map(|d| (d.title)(ui)).collect();
+    let words: f32 = titles.iter().map(|title| lay(ui.painter(), title, font(size::TEXT), Look::of(ui).quiet).size().x).sum();
+    let side = side_in(ui.available_width(), words, titles.len(), side);
     let now = places.first.place;
     let mut go = None;
-    for d in &shown {
-        ui.add_space(2.0);
-        let title = (d.title)(ui);
-        if kit::nav_button(ui, &title, d.id, d.id == now, side).clicked() {
+    for (d, title) in shown.iter().zip(&titles) {
+        ui.add_space(BETWEEN);
+        if kit::nav_button(ui, title, d.id, d.id == now, side).clicked() {
             go = Some(d.id);
         }
     }
@@ -205,5 +219,19 @@ fn search_button(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp, word
         places.menus_open(app);
         places.font_menu = false;
         places.search.begin();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_names_of_the_places_stand_closer_before_the_last_one_is_cut() {
+        // 8 names take 8 · (2 + 2 · side) and their words.
+        for (room, words, side) in [(700.0, 500.0, 9.0), (600.0, 500.0, 5.25), (500.0, 500.0, TIGHT), (0.0, 500.0, TIGHT)] {
+            assert_eq!(side_in(room, words, 8, 9.0), side, "{words} in {room}");
+        }
+        assert_eq!(side_in(700.0, 0.0, 0, 9.0), 9.0);
     }
 }

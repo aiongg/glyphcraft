@@ -290,6 +290,8 @@ pub struct Glyphs {
     focus_find: bool,
     /// The left pane with the search field showed in the last pass.
     left_showed: bool,
+    /// Properties shows in this pass.
+    right_shows: bool,
     /// The search field has the keyboard, and Enter was pressed in it in this pass.
     in_find: bool,
     enter_find: bool,
@@ -347,6 +349,7 @@ impl Default for Glyphs {
             dialog: false,
             focus_find: false,
             left_showed: false,
+            right_shows: false,
             in_find: false,
             enter_find: false,
             run: None,
@@ -551,6 +554,11 @@ impl Glyphs {
         } else {
             self.open_chosen(cx);
         }
+    }
+
+    /// Whether Enter adds the chosen letters, for which Properties has a button too. The sign of the search need not be chosen.
+    fn adds_chosen(&self) -> bool {
+        !self.in_find || self.sought_lacks().is_some_and(|wish| matches!(self.picked.as_slice(), [name] if *name == wish.name))
     }
 
     /// What Enter adds where the keyboard is: over the letters the chosen ones, when the font lacks them all, and in the
@@ -1310,7 +1318,8 @@ impl Place for Glyphs {
         self.adds_held = !up && (self.adds_held || pressed.zip(self.adds_at).is_some_and(|(at, button)| button.contains(at)));
         if !self.adds_held || self.enter_adds.is_none() {
             self.adds_found = self.in_find;
-            self.enter_adds = self.says_adds(WindowHost::of(ui.ctx()).typing(), cx, &words);
+            let says = self.says_adds(WindowHost::of(ui.ctx()).typing(), cx, &words);
+            self.enter_adds = says.filter(|_| !(self.right_shows && self.adds_chosen()));
         }
         let extra = Extra { table: &self.table, kinds: &kinds, stale: &stale, unmatched: &unmatched };
         let whole = ui.available_rect_before_wrap();
@@ -1346,6 +1355,10 @@ impl Place for Glyphs {
         }
         self.letter_menu(ui, canvas, cx, &words);
         self.table_menus(ui, canvas, cx, &words, &kinds);
+    }
+
+    fn right_shows(&mut self, shows: bool) {
+        self.right_shows = shows;
     }
 
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
