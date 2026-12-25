@@ -207,7 +207,10 @@ fn which(ui: &mut Ui, cx: &PlaceCx<'_>, batch: &Batch, recipe: &mut Recipe, word
         let rect = row(ui, words.glyphs.as_str());
         let who = List::new(words.glyphs.as_str(), Some(&batch.who), &glyphs).show(ui, rect);
         if let Some(held) = held {
-            let masters = [Choice::new(false, words.all_masters.as_str()), Choice::new(true, held)];
+            let mut masters = vec![Choice::new(false, words.all_masters.as_str()), Choice::new(true, held)];
+            if recipe.takes_one_master() {
+                masters.remove(0);
+            }
             let rect = row(ui, words.masters.as_str());
             if let Some(one) = List::new(words.masters.as_str(), Some(&recipe.one_weight), &masters).show(ui, rect) {
                 recipe.one_weight = one;
@@ -233,10 +236,17 @@ fn steps(ui: &mut Ui, cx: &mut PlaceCx<'_>, recipe: &mut Recipe, lists: &mut Lis
     }
     let above = ui.allocate_space(vec2(ui.available_width(), part::L)).1;
     ui.painter().hline(above.x_range(), above.top() + 0.5, Look::of(ui).rule());
-    // An accent makes the letters themselves.
-    let new = recipe.makes_new();
+    // An accent makes the letters themselves. A redraw needs other masters, and is for one.
+    let (new, every, one_only) = (recipe.makes_new(), recipe.takes_every_master(), recipe.takes_one_master());
+    let several = cx.view.doc.font.masters.len() > 1;
     let offered = |kinds: &[Kind]| -> Vec<MenuRow> {
-        kinds.iter().map(|kind| MenuRow::new(kind.id(), kind.title(words)).off(new && *kind == Kind::Accent)).collect()
+        let off = |kind: Kind| match kind {
+            Kind::Redraw => new || every,
+            Kind::Accent => new || one_only,
+            _ => one_only && kind.takes_every_master(),
+        };
+        let kinds = kinds.iter().filter(|kind| several || **kind != Kind::Redraw);
+        kinds.map(|kind| MenuRow::new(kind.id(), kind.title(words)).off(off(*kind))).collect()
     };
     let (usual, more) = Kind::ALL.split_at(Kind::USUAL);
     let mut kinds = offered(usual);

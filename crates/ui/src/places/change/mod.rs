@@ -67,6 +67,7 @@ craft::ui::words! {
         accent_step: "glyphcraftBatch.accentStep" = "Add Accent";
         replace_step: "glyphcraftBatch.replaceStep" = "Replace Component";
         replace_shape_step: "glyphcraftBatch.replaceShapeStep" = "Replace Shape";
+        redraw_step: "glyphcraftBatch.redrawStep" = "Redraw from Other Masters";
         weight_step: "glyphcraftBatch.weightStep" = "Change Weight";
         width_step: "glyphcraftBatch.widthStep" = "Change Width";
         corners_step: "glyphcraftBatch.cornersStep" = "Round Corners";
@@ -488,11 +489,13 @@ impl Batch {
         self.own |= self.aside.is_none();
     }
 
-    /// A command brings `step`: it is the recipe, for all glyphs, until [`Batch::end_lead`]. Somebody's own recipe and choice
-    /// of glyphs are set aside meanwhile; a second step takes the place of the first.
+    /// A command brings `step`: it is the recipe until [`Batch::end_lead`], for all glyphs, and a redraw for the selected
+    /// ones. Somebody's own recipe and choice of glyphs are set aside meanwhile; a second step takes the place of the first.
     pub fn lead(&mut self, step: Step) {
+        // A redraw takes the place of what is drawn: never of glyphs nobody chose.
+        let for_whom = if step.kind == steps::Kind::Redraw { Who::Selected } else { Who::All };
         let recipe = std::mem::replace(&mut self.recipe, Recipe { steps: vec![step], ..Recipe::default() }.sound());
-        let who = std::mem::replace(&mut self.who, Who::All);
+        let who = std::mem::replace(&mut self.who, for_whom);
         self.aside.get_or_insert(Aside { recipe, who });
         self.start_again();
     }
@@ -966,7 +969,9 @@ impl Batch {
 
     /// Whether the steps have what they need, and the glyphs are known for them.
     fn is_whole(&self) -> bool {
-        !self.recipe.idle() && !self.recipe.misfit() && !self.asks() && self.lacks().is_none()
+        // A step for one master and one for all of them, which only a file can put together, do not run.
+        let masters = !self.recipe.takes_one_master() || self.recipe.one_weight;
+        masters && !self.recipe.idle() && !self.recipe.misfit() && !self.asks() && self.lacks().is_none()
     }
 
     /// Carries the recipe out, on a thread of its own.

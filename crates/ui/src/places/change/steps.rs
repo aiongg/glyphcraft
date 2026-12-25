@@ -74,6 +74,8 @@ pub enum Kind {
     Accent,
     /// Puts one part in the place of another.
     Replace,
+    /// Begins drawings again from those of the other masters.
+    Redraw,
     Thickness,
     Width,
     Corners,
@@ -92,10 +94,11 @@ pub enum Kind {
 
 impl Kind {
     /// All of them, in the order of the menu. The first ones are what one needs most.
-    pub const ALL: [Kind; 17] = [
+    pub const ALL: [Kind; 18] = [
         Kind::Shape,
         Kind::Accent,
         Kind::Replace,
+        Kind::Redraw,
         Kind::Thickness,
         Kind::Width,
         Kind::Corners,
@@ -112,7 +115,7 @@ impl Kind {
         Kind::Extrude,
     ];
     /// How many of [`Kind::ALL`] stand over the line in the menu.
-    pub const USUAL: usize = 12;
+    pub const USUAL: usize = 13;
 
     /// Its row in the menu, and its section in what the window keeps folded.
     pub fn id(self) -> &'static str {
@@ -120,6 +123,7 @@ impl Kind {
             Kind::Shape => "batch.shape",
             Kind::Accent => "batch.accent",
             Kind::Replace => "batch.replace",
+            Kind::Redraw => "batch.redraw",
             Kind::Thickness => "batch.weight",
             Kind::Width => "batch.width",
             Kind::Corners => "batch.corners",
@@ -146,6 +150,7 @@ impl Kind {
             Kind::Shape => words.shape_step.as_str(),
             Kind::Accent => words.accent_step.as_str(),
             Kind::Replace => words.replace_step.as_str(),
+            Kind::Redraw => words.redraw_step.as_str(),
             Kind::Thickness => words.weight_step.as_str(),
             Kind::Width => words.width_step.as_str(),
             Kind::Corners => words.corners_step.as_str(),
@@ -165,7 +170,7 @@ impl Kind {
 
     /// Whether it has nothing to set.
     pub fn bare(self) -> bool {
-        matches!(self, Kind::Extremes | Kind::Overlap)
+        matches!(self, Kind::Extremes | Kind::Overlap | Kind::Redraw)
     }
 
     /// Whether it finds its glyphs itself, among those the recipe is for ([`super::plan`]).
@@ -178,6 +183,11 @@ impl Kind {
         matches!(self, Kind::Accent | Kind::Replace)
     }
 
+    /// Whether it works on one master at a time, so that "All masters" is no choice.
+    pub fn takes_one_master(self) -> bool {
+        self == Kind::Redraw
+    }
+
     /// How far its first number goes.
     fn range(self) -> (f64, f64) {
         match self {
@@ -188,7 +198,7 @@ impl Kind {
             Kind::Corners | Kind::Roughen | Kind::Extrude => (0.0, 10_000.0),
             Kind::Hatch => (1.0, 10_000.0),
             Kind::Sides | Kind::Move | Kind::Outline => (-10_000.0, 10_000.0),
-            Kind::Extremes | Kind::Overlap | Kind::Shape | Kind::Accent | Kind::Replace => (0.0, 0.0),
+            Kind::Extremes | Kind::Overlap | Kind::Shape | Kind::Accent | Kind::Replace | Kind::Redraw => (0.0, 0.0),
         }
     }
 
@@ -217,7 +227,8 @@ impl Kind {
             Kind::Corners | Kind::Roughen => Some(((0.0, units(100.0)), false)),
             Kind::Extrude => Some(((0.0, units(200.0)), false)),
             Kind::Hatch => Some(((1.0, units(100.0).max(2.0)), false)),
-            Kind::Sides | Kind::Extremes | Kind::Overlap | Kind::OneWidth | Kind::Move | Kind::Shape | Kind::Accent | Kind::Replace => None,
+            Kind::Sides | Kind::Extremes | Kind::Overlap | Kind::OneWidth | Kind::Move => None,
+            Kind::Shape | Kind::Accent | Kind::Replace | Kind::Redraw => None,
         }
     }
 
@@ -335,8 +346,11 @@ impl Step {
         if let Some(name) = [&step.part, &step.from].into_iter().find(|name| !name.is_empty() && font.glyph(name).is_none()) {
             return Err(format!("the font has no glyph `{}`", name.chars().take(64).collect::<String>()));
         }
+        if step.kind == Kind::Redraw {
+            return Ok(step.sound());
+        }
         if !step.kind.finds() {
-            return Err("`step` must be a step that adds a shape or an accent or replaces a part".into());
+            return Err("`step` must be a step that adds a shape or an accent, replaces a part or redraws".into());
         }
         let step = step.sound();
         let there = |key: &str, name: &str| match name {
@@ -412,7 +426,7 @@ impl Step {
             Kind::Shape | Kind::Accent => self.part.is_empty(),
             Kind::Replace => self.from.is_empty() || self.part.is_empty() || self.from == self.part,
             Kind::Size | Kind::Width => self.a == 100.0,
-            Kind::OneWidth | Kind::Extremes | Kind::Overlap | Kind::Hatch => false,
+            Kind::OneWidth | Kind::Extremes | Kind::Overlap | Kind::Hatch | Kind::Redraw => false,
             Kind::Sides | Kind::Move => self.a == 0.0 && self.b == 0.0,
             Kind::Thickness | Kind::Corners | Kind::Slant | Kind::Roughen | Kind::Outline | Kind::Extrude => self.a == 0.0,
         }
@@ -642,7 +656,8 @@ pub fn commands(step: &Step, font: &Font, data: Option<&GlyphData>, glyphs: &[St
                 json!({ "glyphs": glyphs, "layers": layers, "stepWidth": step.a, "angle": step.b, "strokeWidth": line }),
             ));
         }
-        Kind::Shape | Kind::Accent | Kind::Replace => {}
+        // Each glyph has commands of its own, made while the run goes (`super::run`).
+        Kind::Shape | Kind::Accent | Kind::Replace | Kind::Redraw => {}
         Kind::Extrude => out.push(("filter.extrude", json!({ "glyphs": glyphs, "layers": layers, "offset": step.a, "angle": step.b }))),
     }
     out

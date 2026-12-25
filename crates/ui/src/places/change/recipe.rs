@@ -86,7 +86,7 @@ impl Recipe {
     pub fn sound(mut self) -> Recipe {
         self.steps.truncate(MAX_STEPS);
         self.steps = self.steps.into_iter().map(Step::sound).collect();
-        self.one_weight &= !self.takes_every_master();
+        self.one_weight = (self.one_weight || self.takes_one_master()) && !self.takes_every_master();
         if self.keeps_glyphs() {
             self.make = Make::Same;
         }
@@ -121,9 +121,14 @@ impl Recipe {
         self.steps.iter().any(|step| step.kind.takes_every_master())
     }
 
+    /// Whether a step works on one master only, so that all of them are no choice.
+    pub fn takes_one_master(&self) -> bool {
+        self.steps.iter().any(|step| step.kind.takes_one_master())
+    }
+
     /// Whether a step makes copies impossible: an accent makes the letters themselves.
     pub fn keeps_glyphs(&self) -> bool {
-        self.steps.iter().any(|step| step.kind == Kind::Accent)
+        self.steps.iter().any(|step| matches!(step.kind, Kind::Accent | Kind::Redraw))
     }
 
     /// Whether its glyphs are those its steps find among the ones it is for. Copies are made first, and every one gets every
