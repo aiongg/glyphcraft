@@ -19,6 +19,9 @@ const GERMAN: &str = "@id\tlanguage.name\tDeutsch\n\
     @msg\tPaste: the clipboard holds no text\tIn der Ablage ist kein Text\n\
     @msg\tnothing to {list}\tnichts {list} zu machen\n\
     @msg\t{title}: the font has no axes\t{title}: Schrift ohne Achsen\n\
+    @msg\t{title}: done\t{title}: fertig\n\
+    @msg\tAdd {name}\t{name} hinzufügen\n\
+    \t{command} in {master} Only\t{command} nur in {master}\n\
     \t“{name}”\t„{name}“\n\
     \t{command}: {why}\t{command} – {why}\n\
     @msg\tskipped {list}\t{list} ausgelassen\n\
@@ -80,7 +83,15 @@ fn messages_of_every_shape_are_translated() {
         ("the file has 2 errors; nothing was written", "die Datei hat 2 Fehler; es wurde nichts geschrieben"),
         ("select a glyph first; no such file", "wählen Sie zuerst eine Glyphe; die Datei fehlt"),
         ("run `path.makeArc` first", "zuerst „Bogen bilden“ ausführen"),
-        ("Make Arc: select a glyph first", "Bogen bilden – wählen Sie zuerst eine Glyphe"),
+        ("Make Arc: select a glyph first", "Bogen bilden: zuerst eine Glyphe wählen"),
+        ("Make Arc: the font has no axes", "Bogen bilden: Schrift ohne Achsen"),
+        ("Make Arc: done", "Bogen bilden: fertig"),
+        ("Make Arc: wrote 1200 files", "Bogen bilden: 1.200 Dateien geschrieben"),
+        ("Make Arc: no such file", "Bogen bilden – die Datei fehlt"),
+        ("Make Arc in Bold Only: done", "Bogen bilden nur in Bold: fertig"),
+        ("Make Arc in Bold Only: no such file", "Bogen bilden nur in Bold – die Datei fehlt"),
+        ("Add Bold: command.batch: step 0 (`path.makeArc`) failed: path.makeArc: no such file", "Bold hinzufügen – die Datei fehlt"),
+        ("path.reverseContours: no such file", "Richtung umkehren – die Datei fehlt"),
         ("Paste: the clipboard holds no text", "In der Ablage ist kein Text"),
         ("Begin again: command.batch: step 0 (`path.makeArc`) failed: path.makeArc: no such file", "Von vorn – die Datei fehlt"),
         ("nothing to undo", "nichts rückgängig zu machen"),

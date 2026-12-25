@@ -244,7 +244,7 @@ fn rule_params(v: &Map<String, Value>) -> Map<String, Value> {
 /// What Build Kerning Groups and Build Glyphs from Constructions did: `… : 5 left groups, 4 right groups`,
 /// `… : 12 built, 1 rules not used (line 3: …)`. `None` for any other command.
 pub fn notice(id: &str, reply: &Value) -> Option<String> {
-    written(&Tongue::default(), id, reply)
+    written(&Tongue::default(), id, reply).map(notices::plain)
 }
 
 /// [`notice`] in the language of `t`.

@@ -13,6 +13,7 @@ use glyphcraft_model::Font;
 
 use super::names;
 use super::tongue::Tongue;
+use crate::shell::every_master;
 
 /// The name of the command `id`.
 pub(super) fn label_of(id: &str) -> Option<&'static str> {
@@ -36,17 +37,17 @@ pub fn is_ours(text: &str) -> bool {
     OURS.contains(text.trim_end_matches('…'))
 }
 
-/// The label of the command whose id `text` starts with, and the rest of `text`. No label when it starts with none, and
-/// for a command whose menu row has the name of what it runs (`(script name)`): the rest then says which.
-fn split(text: &str) -> (Option<&'static str>, &str) {
-    let mut label = None;
+/// The id and the label of the command whose id `text` starts with, and the rest of `text`. No command when it starts with
+/// none, and for one whose menu row has the name of what it runs (`(script name)`): the rest then says which.
+fn split(text: &str) -> (Option<(&str, &'static str)>, &str) {
+    let mut command = None;
     let mut rest = text;
     while let Some((id, after)) = rest.split_once(": ") {
         let Some(known) = label_of(id) else { break };
-        label = Some(known).filter(|label| !label.starts_with('('));
+        command = Some((id, known)).filter(|(_, label)| !label.starts_with('('));
         rest = after;
     }
-    (label, rest)
+    (command, rest)
 }
 
 /// What stands for a command the app does not have.
@@ -195,12 +196,12 @@ pub fn status(text: &str) -> Cow<'_, str> {
 }
 
 fn status_of(text: &str) -> Cow<'_, str> {
-    let (label, rest) = split(text);
+    let (command, rest) = split(text);
     if names_no_command(rest) {
         return Cow::Borrowed(NOT_HERE);
     }
-    match label {
-        Some(label) => Cow::Owned(format!("{label}: {}", named(rest))),
+    match command {
+        Some((_, label)) => Cow::Owned(format!("{label}: {}", named(rest))),
         None => named(rest),
     }
 }
@@ -284,15 +285,28 @@ fn body(t: &Tongue, text: &str, font: Option<&Font>) -> String {
     in_quotes(t, &t.message(&held_names(text, font)))
 }
 
+/// The name of an undo step, a batch or a dialog as `t` has it, for its English `name`: a name of the app, which the window
+/// calls by `called`, such a name kept to one master, or a name with a value in it (`Add SemiBold`).
+pub fn step_name(t: &Tongue, name: &str, called: fn(&str) -> Cow<'_, str>) -> String {
+    if !t.is_english()
+        && let Some((own, master)) = every_master::kept_to_one(name)
+    {
+        return every_master::only_in_drawn(t, &t.name(&called(own)), master);
+    }
+    let name = called(name);
+    let shown = t.name(&name);
+    if *shown == *name { t.message(&name).into_owned() } else { shown.into_owned() }
+}
+
 /// `text` for the line of the window that says what happened: the command as the window calls it (`called`), then what
 /// it says, in the language of `t`. The names of `font` stand for its ids.
 pub fn said(t: &Tongue, text: &str, font: Option<&Font>, called: fn(&str) -> Cow<'_, str>) -> String {
     // What a batch calls itself is no command's label. The app puts it in front of what the batch says.
     let batch = text.split_once(": ").filter(|(_, rest)| rest.starts_with(BATCH)).map(|(name, _)| name);
     let text = for_a_person(text);
-    let (label, rest) = split(&text);
-    let (command, why) = match label {
-        Some(label) => (label, rest),
+    let (known, rest) = split(&text);
+    let (command, why) = match known {
+        Some((_, label)) => (label, rest),
         // A notice begins with the label itself, and one of a macro with its name.
         None => match rest.split_once(": ") {
             Some((head, why)) if !names_no_command(rest) => (head, why),
@@ -302,17 +316,20 @@ pub fn said(t: &Tongue, text: &str, font: Option<&Font>, called: fn(&str) -> Cow
     if names_no_command(why) {
         return body(t, why, font);
     }
-    if label.is_none() && !t.is_english() {
-        if (batch != Some(command) && !is_ours(command)) || is_of_the_font(command, font) {
+    if known.is_none() && !t.is_english() {
+        let ours = batch == Some(command) || is_ours(command) || every_master::kept_to_one(command).is_some();
+        if !ours || is_of_the_font(command, font) {
             // No command: a sentence with a colon in it, or what a style of the font has to say.
             return body(t, rest, font);
         }
-        if let Some(whole) = t.of_command_whole(command, &held_names(rest, font)) {
-            return in_quotes(t, &whole);
-        }
+        let name = step_name(t, command, called);
+        return match t.of_command_whole(command, &name, &held_names(rest, font)) {
+            Some(whole) => in_quotes(t, &whole),
+            None => t.of_command(&name, &body(t, why, font)),
+        };
     }
     let command = called(command);
-    let command = t.name(&command);
+    let command = known.map_or(Cow::Borrowed(&*command), |(id, _)| t.command(id, &command));
     t.of_command(&command, &body(t, why, font))
 }
 

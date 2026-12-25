@@ -233,6 +233,17 @@ fn dialog_actions_scopes_give_their_glyphs_and_layers() {
     }
 }
 
+/// What `ui.inspect` tells of the window has no marks of direction around a Hebrew name.
+#[test]
+fn the_summary_for_the_control_channel_has_no_marks_of_direction() {
+    let mut app = app_with_outlines();
+    let bold = masters(&app)[1].clone();
+    run(&mut app, "font.master.set", json!({"masters": [{"id": bold}], "name": "שחור"}));
+    let r = exec(&mut app, json!({"command": "path.removeOverlap", "scope": "selected", "layers": "masters"}));
+    let summary = r["summary"].as_str().unwrap();
+    assert!(summary.contains("שחור") && !summary.contains(['\u{2068}', '\u{2069}']), "{summary:?}");
+}
+
 #[test]
 fn dialog_actions_lists_editing_commands_that_take_glyphs() {
     let list = actions();

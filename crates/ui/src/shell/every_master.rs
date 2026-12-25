@@ -27,6 +27,7 @@ use super::commands::{Module, UiCommand};
 use super::every_weight::{Everywhere, glyphs_in, stays};
 use crate::app::GlyphCraftApp;
 use crate::app::notices::{self, counted};
+use crate::app::plain_text;
 use crate::app::targets::BATCH;
 use crate::app::tongue::Tongue;
 use crate::places::edit::missing::MissingWords;
@@ -221,6 +222,19 @@ pub fn label_drawn(t: &Tongue, id: &str, label: &str) -> String {
 /// The same after the name of a command, as in "Decompose Glyph in Regular Only".
 pub fn only_in(master: &str) -> String {
     EveryMasterWords::english().only_in.as_str().replace("{master}", master)
+}
+
+/// The name of a command or a dialog and the master, of a `name` with [`only_in`] after it.
+pub fn kept_to_one(name: &str) -> Option<(&str, &str)> {
+    let words = EveryMasterWords::english();
+    let (before, after) = words.only_in.as_str().split_once("{master}")?;
+    let rest = name.strip_suffix(after)?;
+    // The name of the master may have the word in it too.
+    rest.match_indices(before).find_map(|(at, _)| {
+        let (own, master) = rest.split_at_checked(at)?;
+        let own = own.strip_suffix(' ').filter(|own| plain_text::is_ours(own))?;
+        Some((own, master.strip_prefix(before)?))
+    })
 }
 
 /// `command`, a name in the language of `t`, with [`only_in`] after it.

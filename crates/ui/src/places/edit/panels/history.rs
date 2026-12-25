@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use super::super::Edit;
 use super::super::frame::panels::{Body, PanelDef, Stands};
 use crate::app::names;
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{Button, DialogPress, HeadIcon, Row, RowTurn, Section, body_and_foot, dialog, dialog_foot, foot, list};
@@ -200,10 +201,7 @@ fn row(state: &mut State, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &HistoryWord
         }
     };
     let tongue = Tongue::of(ui);
-    let name = names::step(&label);
-    // A command's label, or a sentence of the engine with values in it.
-    let shown = tongue.name(&name);
-    let shown = if shown == name { tongue.message(&name) } else { shown };
+    let shown = plain_text::step_name(&tongue, &label, names::step);
     let mut row = Row::new(("history", id), &shown).icon(step.icon).quiet(&step.count).on(nth == ahead);
     if !glyphs.is_empty() {
         row = row.end(glyphs.iter().map(|(_, wide)| wide).sum(), &paint);

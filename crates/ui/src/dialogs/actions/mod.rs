@@ -38,7 +38,7 @@ use super::fields::{self, Field, Kind};
 use super::spec::{Fields, Mode, Shaped};
 use crate::app::GlyphCraftApp;
 use crate::app::models::font_view::{CellArt, flatten};
-use crate::app::notices::counted;
+use crate::app::notices::{self, counted};
 use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::shell::commands::{Module, UiCommand};
@@ -768,7 +768,7 @@ pub fn refresh(app: &mut GlyphCraftApp) {
         Ok(plan) => {
             shown.glyphs = plan.glyphs.len();
             shown.steps = plan.steps(&plan.glyphs, st.layers).len();
-            shown.summary = summary(app, &Tongue::default(), &plan, shown.steps);
+            shown.summary = notices::plain(summary(app, &Tongue::default(), &plan, shown.steps));
             shown.summary_shown = summary(app, &app.tongue, &plan, shown.steps);
             if st.preview {
                 compute_preview(app, &st, &plan, &mut shown);

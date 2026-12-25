@@ -377,9 +377,10 @@ impl Tongue {
         Cow::Owned(shown)
     }
 
-    /// `english`, which starts with the name `command` and a colon, by a row that has the name in it: `Paste: the clipboard
-    /// holds no text`. `None` where there is none, or it only has a placeholder there.
-    pub fn of_command_whole(&self, command: &str, english: &str) -> Option<String> {
+    /// `english`, which starts with the name `command` and a colon, by a row for all of it. The row has the name there
+    /// (`Paste: the clipboard holds no text`) or a placeholder that takes it (`{title}: done`), which then shows as `name`,
+    /// whatever its kind: the caller knows that the name is the app's. `None` where there is no such row.
+    pub fn of_command_whole(&self, command: &str, name: &str, english: &str) -> Option<String> {
         let (i18n, lang) = self.speaks.as_ref()?;
         let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((text, shown)) = &*last
@@ -388,8 +389,8 @@ impl Tongue {
             return shown.clone();
         }
         let work = Work { i18n, lang: *lang, left: Cell::new(PIECES) };
-        let begins = format!("{command}: ");
-        let shown = if english.len() > MAX_MESSAGE { None } else { work.by_row(&english.replace(VALUE, ""), Whose::Ours, &begins, DEPTH) };
+        let head = Some((command, name));
+        let shown = if english.len() > MAX_MESSAGE { None } else { work.by_row(&english.replace(VALUE, ""), Whose::Ours, head, DEPTH) };
         let shown = shown.filter(|_| work.left.get() > 0).map(|shown| isolated(&shown, i18n.rtl(*lang)));
         *last = Some((english.to_owned(), shown.clone()));
         shown
@@ -453,7 +454,7 @@ impl Work<'_> {
     fn translated(&self, text: &str, whose: Whose, depth: usize) -> Option<String> {
         let depth = depth.checked_sub(1)?;
         self.left.set(self.left.get().checked_sub(1)?);
-        if let Some(shown) = self.by_row(text, whose, "", depth) {
+        if let Some(shown) = self.by_row(text, whose, None, depth) {
             return Some(shown);
         }
         if text.contains('\n') {
@@ -471,8 +472,9 @@ impl Work<'_> {
         Some(craft::i18n::fmt_plain(self.i18n.t(self.lang, OF_COMMAND), &args))
     }
 
-    /// `text` by one row for all of it. The English of the row starts with `begins`, not with a placeholder for it.
-    fn by_row(&self, text: &str, whose: Whose, begins: &str, depth: usize) -> Option<String> {
+    /// `text` by one row for all of it. With a `head`, a name in front of the first colon and how it shows, the English of
+    /// the row starts with that name, or with a placeholder that caught the name and nothing more.
+    fn by_row(&self, text: &str, whose: Whose, head: Option<(&str, &str)>, depth: usize) -> Option<String> {
         let (i18n, lang) = (self.i18n, self.lang);
         let name = name_in(i18n, lang, "", text);
         if whose == Whose::Unknown && name.is_some() {
@@ -484,7 +486,16 @@ impl Work<'_> {
         // A value that is a sentence, where a name belongs, comes of a template that fits by chance.
         let wrong = Cell::new(false);
         let value = |found: &MessageMatch<'_>, key: &str, value: &str| {
-            wrong.set(wrong.get() || !found.english.starts_with(begins));
+            if let Some((command, name)) = head {
+                let first =
+                    |key: &str| found.english.strip_prefix('{').and_then(|rest| rest.strip_prefix(key)).is_some_and(|rest| rest.starts_with("}: "));
+                if first(key) && value == command {
+                    return Some(format!("{}{name}{}", VALUE[0], VALUE[1]));
+                }
+                let there = found.english.strip_prefix(command).is_some_and(|rest| rest.starts_with(": "));
+                let fits = there || found.captures.iter().any(|&(key, value)| first(key) && value == command);
+                wrong.set(wrong.get() || !fits);
+            }
             let shown = match kind(found.english, key) {
                 ValueKind::Kept => {
                     wrong.set(wrong.get() || value.contains(": ") || value.contains("; "));

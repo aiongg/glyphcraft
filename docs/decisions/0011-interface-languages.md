@@ -44,11 +44,15 @@ A part of a message can read like a name of the app: `Bold` is a word of the win
 with a plain row, the kind that names have, counts only where the code knows that it is the app's: for a whole message, and
 for a value whose placeholder says so. A part found by its `: `, `; `, line or commas stays as it is when it has a plain
 row, also where an `@msg` row has the same text. In front of the first `: ` of the status line three things are ours: the
-label of a command, the title of a dialog (`plain_text::is_ours`), and what a batch calls itself. A name of the open font
-stays even then.
+label of a command, the title of a dialog (`plain_text::is_ours`; both also with "in Bold Only" after them), and what a
+batch calls itself. They show translated (`plain_text::step_name`, as in the history), also in a template that has a
+placeholder there, whatever its kind: `{title}: done`. The name of the open font, and those of its masters, styles, axes
+and glyphs, stay
+even then.
 
-What remains: a style with exactly the name of a command, in a message about a font that is not in front. It then shows
-under the translated name of the command.
+What remains: a layer, a group, a class or a feature with exactly the name of a command, and a style with one in a message
+about a font that is not in front. It shows under the translated name of the command where a message begins with it.
+A sentence with a plain row stays English as a part of a message.
 
 **Values.** The name of a placeholder says what its value is (`tongue::KINDS`), with exceptions per template:
 
@@ -59,10 +63,11 @@ under the translated name of the command.
 | message | `{why}`, `{error}` | translated in turn |
 | number | `{n}`, `{limit}` | as the region writes numbers; in English as the code writes them |
 | list | `{list}` | each part as a message |
+| title | `{title}` | through `Tongue::name` when it is the title of a dialog or the label of a command, else as it is |
+| word | by exception only | translated when it is one of the words the exception lists, such as undo and redo |
 
-`{title}` is a name when it is the title of a dialog or the label of a command. `{label}` is kept, since it is often the
-name of a style; the templates in which it names something of the app are exceptions (`tongue::EXCEPTIONS`), and so are
-those with a value that is one of a few words, such as undo and redo. A value in quotes or backticks always stays. A kept value with a `: ` or `; ` in it is a sign of the wrong template: the
+`{label}` is kept, since it is often the name of a style; the templates in which it names something of the app are
+exceptions (`tongue::EXCEPTIONS`). A value in quotes or backticks always stays. A kept value with a `: ` or `; ` in it is a sign of the wrong template: the
 message is then tried in parts. In a right-to-left language each value stands in marks that keep its direction.
 
 **Numbers.** An English window writes `1234` on every computer; every other language writes it as the region of the
@@ -94,7 +99,8 @@ In a message these are kept values.
 A word of `words!` is translated when a view reads it. A view must not send it back: the `label` of a `command.batch`
 (the undo step), a name given to a new master, a word compared with another word, an egui `Id`
 made of a label. These take the English (`SomeWords::english()`, a key, the index). `Tongue` translates the undo step
-where the history draws it. The system's file picker gets its title and the names of its filters translated: it is drawn
+where the history draws it. It has no marks of direction either: craft's `fill` puts them around a Hebrew or Arabic value, so
+English that leaves the drawing code goes through `notices::plain` or is filled with `fmt_plain`. The system's file picker gets its title and the names of its filters translated: it is drawn
 outside the window, and nothing of them comes back.
 
 What the window keeps between frames (what it says, the fault at a field, a note) is the English text or its parts, never

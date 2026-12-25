@@ -22,15 +22,6 @@ fn speak(t: &mut TestApp, language: &str) {
     t.frames(2);
 }
 
-fn marked(value: &Value) -> Vec<String> {
-    match value {
-        Value::String(text) if text.contains(MARK) => vec![text.clone()],
-        Value::Array(all) => all.iter().flat_map(marked).collect(),
-        Value::Object(all) => all.iter().flat_map(|(key, value)| [marked(&json!(key)), marked(value)].concat()).collect(),
-        _ => Vec::new(),
-    }
-}
-
 /// The controls a person can press, by id and English name.
 fn controls(t: &mut TestApp) -> Vec<(String, String)> {
     let all = t.ok("ui.elements", json!({"limit": 2000}));
@@ -39,42 +30,75 @@ fn controls(t: &mut TestApp) -> Vec<(String, String)> {
     all["elements"].as_array().unwrap().iter().filter(press).filter_map(|e| Some((e["id"].as_str()?.to_owned(), name(e)))).collect()
 }
 
-#[test]
-fn no_translated_text_comes_back_into_the_app() {
-    let mut t = testing::window();
-    speak(&mut t, "pseudo");
-    let shown = t.ok("ui.elements", json!({"limit": 2000}));
-    assert!(!marked(&shown).is_empty(), "the window speaks the test language: {shown}");
-
+/// Presses the controls of every place, and returns how many.
+fn press_everything(t: &mut TestApp) -> usize {
     let mut pressed = 0;
     for place in PLACES.iter().filter(|place| place.shows) {
-        testing::go(&mut t, json!({"place": place.id, "glyph": "n"}));
-        let names: Vec<String> =
-            controls(&mut t).into_iter().map(|(_, name)| name).filter(|name| !ENDS.iter().any(|end| name.contains(end))).collect();
+        testing::go(t, json!({"place": place.id, "glyph": "n"}));
+        let names: Vec<String> = controls(t).into_iter().map(|(_, name)| name).filter(|name| !ENDS.iter().any(|end| name.contains(end))).collect();
         let step = names.len().div_ceil(PRESSES).max(1);
         for name in names.iter().step_by(step) {
             // A press may have changed what there is; the ids go with it.
-            let Some((id, _)) = controls(&mut t).into_iter().find(|(_, now)| now == name) else { continue };
+            let Some((id, _)) = controls(t).into_iter().find(|(_, now)| now == name) else { continue };
             t.call("ui.click", json!({"element": id}));
             t.frames(2);
             t.call("ui.key", json!({"key": "Escape"}));
             pressed += 1;
         }
     }
+    pressed
+}
+
+/// The texts in `value` with one of `signs`.
+fn with_signs(value: &Value, signs: &[char]) -> Vec<String> {
+    match value {
+        Value::String(text) if text.contains(signs) => vec![text.clone()],
+        Value::Array(all) => all.iter().flat_map(|value| with_signs(value, signs)).collect(),
+        Value::Object(all) => all.iter().flat_map(|(key, value)| [with_signs(&json!(key), signs), with_signs(value, signs)].concat()).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// What the app says of itself to a program, and what it keeps.
+const TOLD: &[(&str, &str)] =
+    &[("engine.execute", "edit.history"), ("engine.execute", "settings.list"), ("engine.commands", ""), ("ui.menu.list", ""), ("app.state", "")];
+
+/// The journal and the replies of [`TOLD`] have none of `signs`.
+fn assert_none(t: &mut TestApp, signs: &[char]) {
+    let journal: Vec<Value> = t.app.session.journal().iter().map(|(id, params)| json!([id, params])).collect();
+    assert_eq!(with_signs(&json!(journal), signs), Vec::<String>::new(), "in the journal");
+    for (method, command) in TOLD {
+        let params = if command.is_empty() { json!({}) } else { json!({"command": command, "params": {}}) };
+        let reply = t.call(method, params);
+        assert_eq!(with_signs(&reply, signs), Vec::<String>::new(), "{method} {command}");
+    }
+}
+
+#[test]
+fn no_translated_text_comes_back_into_the_app() {
+    let mut t = testing::window();
+    speak(&mut t, "pseudo");
+    let shown = t.ok("ui.elements", json!({"limit": 2000}));
+    assert!(!with_signs(&shown, &[MARK]).is_empty(), "the window speaks the test language: {shown}");
+
+    let pressed = press_everything(&mut t);
     assert!(pressed > 50, "{pressed} controls pressed");
 
-    let journal: Vec<Value> = t.app.session.journal().iter().map(|(id, params)| json!([id, params])).collect();
-    assert_eq!(marked(&json!(journal)), Vec::<String>::new(), "in the journal");
-    for (method, params) in [
-        ("engine.execute", json!({"command": "edit.history", "params": {}})),
-        ("engine.execute", json!({"command": "settings.list", "params": {}})),
-        ("engine.commands", json!({})),
-        ("ui.menu.list", json!({})),
-        ("app.state", json!({})),
-    ] {
-        let reply = t.call(method, params.clone());
-        assert_eq!(marked(&reply), Vec::<String>::new(), "{method} {params}");
+    assert_none(&mut t, &[MARK]);
+}
+
+/// The marks of direction that craft puts around a Hebrew name are for the eye: the undo steps, the journal, the status and
+/// the replies have the name alone.
+#[test]
+fn no_marks_of_direction_come_back_into_the_app() {
+    let mut t = testing::window();
+    let names: Vec<String> = t.app.session.font().unwrap().masters.iter().map(|m| m.id.clone()).collect();
+    for (nth, id) in names.iter().enumerate() {
+        t.ok("engine.execute", json!({"command": "font.master.set", "params": {"masters": [{"id": id}], "name": format!("שחור{nth}")}}));
     }
+    t.frames(2);
+    press_everything(&mut t);
+    assert_none(&mut t, &['\u{2068}', '\u{2069}']);
 }
 
 /// A person changes the language with a dialog open and a value half typed: the value stays, and the words around it change.
