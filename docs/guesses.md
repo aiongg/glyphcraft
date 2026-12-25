@@ -6,7 +6,7 @@ Each entry is a choice GlyphCraft made where no written source says what the ref
 
 To add a guess, append a sentence to the row's `guesses` list and run `cargo xtask guesses`. A live command whose status is `inferred` or `memory` must have at least one entry, unless its row says `own = true` (no counterpart in the reference app). **Live** is yes when the row is a command registered in the engine or the shell; it is – for other row kinds.
 
-**4728 guesses on 2187 rows (941 of them live commands).**
+**4729 guesses on 2187 rows (941 of them live commands).**
 
 ## `00-app-basics.toml`
 
@@ -764,6 +764,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `glyph.removeGlyph` | M4 | handbook | yes | Decompose replaces each component of a removed glyph with that glyph's shapes from the matching layer; components inside it that point at glyphs that stay remain components. Settled by observation. |
 | `glyph.removeGlyph` | M4 | handbook | yes | A metrics key points at a glyph when its formula starts with that glyph's name (=H, =\|H, =O-4); the longest leading name that is a glyph wins, since names may contain hyphens. Settled by observation. |
 | `glyph.removeGlyph` | M4 | handbook | yes | A removed glyph's bitmaps leave every bitmap strike with it, so a new glyph with the same name starts without one. Settled by observing whether the reference app keeps a deleted glyph's bitmap for a new glyph of that name. |
+| `glyph.removeGlyph` | M4 | handbook | yes | A removed glyph's variation sequences leave the font's list with it, as its bitmaps do, so a new glyph with the same name starts without them. Settled by removing a glyph that a sequence names in the reference app and adding it again. |
 | `glyph.removeGlyph` | M4 | handbook | yes | Refused when a locked glyph uses the removed one in a way the removal rewrites, a component or a metrics key. No source describes this; locking a glyph and doing so in the reference app would settle it. |
 | `glyph.removeGlyph` | M4 | handbook | yes | Decompose also replaces a locked component of a removed glyph, since it would otherwise point at a glyph that is gone; deleting the base glyph of a locked component in the reference app settles it. |
 | `glyph.updateGlyphInfo` | M4 | handbook | yes | Stored overrides of category, subcategory, script, production name, case and direction are dropped, so those properties follow the database again; the sort name, tags, colour labels, note and export flag stay. Settled by observing a glyph with a custom category before and after the command (05 question 5). |

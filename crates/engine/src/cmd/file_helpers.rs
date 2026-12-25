@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use glyphcraft_interp::places::Places;
 use glyphcraft_model::guide_follow::BothGuides;
-use glyphcraft_model::{Font, Glyph, GlyphTable, Layer, MAX_COORDINATE, MAX_GLYPHS, ModelError, Shape};
+use glyphcraft_model::{Font, Glyph, GlyphTable, Layer, MAX_COORDINATE, MAX_GLYPHS, MAX_VARIATION_SEQUENCES, ModelError, Shape};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -200,12 +200,20 @@ fn restored(font: &Font, saved: &Font, old: &Glyph, current: Option<&Glyph>) -> 
 
 /// Puts the deleted glyphs `back` into `font`: each right behind the nearest glyph before it in the saved order that the
 /// font has, so that no glyph deleted or added since the save shifts it. One without such a glyph goes before the first
-/// saved glyph that is there.
+/// saved glyph that is there. Their variation sequences come back with them, but for a pair that selects another glyph by now.
 fn put_back(font: &mut Font, saved: &Font, back: Vec<Glyph>) {
     if back.is_empty() {
         return;
     }
     let mut back: HashMap<String, Glyph> = back.into_iter().map(|g| (g.name.clone(), g)).collect();
+    for sequence in saved.info.variation_sequences.iter().filter(|s| back.contains_key(&s.glyph)) {
+        let list = &font.info.variation_sequences;
+        if list.len() < MAX_VARIATION_SEQUENCES
+            && let Err(at) = list.binary_search_by_key(&(sequence.selector, sequence.base), |s| (s.selector, s.base))
+        {
+            Arc::make_mut(&mut font.info).variation_sequences.insert(at, sequence.clone());
+        }
+    }
     let mut front: Vec<Arc<Glyph>> = Vec::new();
     let mut behind: HashMap<usize, Vec<Arc<Glyph>>> = HashMap::new();
     let (mut first, mut last): (Option<usize>, Option<usize>) = (None, None);
