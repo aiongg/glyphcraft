@@ -4,7 +4,9 @@
 
 use std::sync::Arc;
 
+use glyphcraft_compile::preview::{PreviewKind, layout_font};
 use glyphcraft_engine::{EngineError, Session};
+use glyphcraft_shaping::{FeatureSetting, ShapeRequest, ShapingFont, Tag, shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -232,4 +234,123 @@ fn rules_move_and_the_last_rule_of_the_app_takes_its_feature_with_it() {
     let r = run(&mut s, "font.features.removeRules", json!({"ids": ids}));
     assert_eq!((r["removed"].clone(), r["removedEntries"][0]["name"].clone()), (json!(2), json!("calt")));
     assert!(s.font().unwrap().features.features.is_empty());
+}
+
+// ── Exceptions, compiled and shaped ─────────────────────────────────────────────────────────────
+
+/// A font with a drawing-free glyph for each letter and form the exceptions are tried on.
+fn letters_font() -> Session {
+    let mut s = Session::with_document();
+    for name in ["t.fina", "t.alt", "f.fina", "t_i", "s_t", "t_h", "x.alt"] {
+        run(&mut s, "glyph.newGlyph", json!({"name": name}));
+    }
+    s
+}
+
+/// The glyphs `text` becomes with the feature calt of the compiled font.
+fn shaped(s: &Session, text: &str) -> String {
+    let font = Arc::clone(&s.doc().unwrap().font);
+    let master = font.masters.first().map(|m| m.id.clone()).unwrap();
+    let built = layout_font(&font, &master, PreviewKind::GsubOnly).unwrap();
+    let shaper = ShapingFont::new(Arc::from(built.bytes.as_slice()), &built.private_use).unwrap();
+    let on = [FeatureSetting::global(Tag::new(b"calt"), true)];
+    let ask = ShapeRequest { script: Some(Tag::new(b"latn")), features: &on, ..ShapeRequest::new(text) };
+    let glyphs = shape(&shaper, &ask).unwrap();
+    glyphs.iter().map(|g| built.glyph_order[usize::from(g.glyph)].clone()).collect::<Vec<_>>().join(" ")
+}
+
+fn add(s: &mut Session, mut p: Value) -> Value {
+    p["feature"] = json!("calt");
+    run(s, "font.features.addRule", p)
+}
+
+fn keep_t() -> Value {
+    json!({"input": ["t"], "after": [["a", "c", "e"]], "exception": true})
+}
+
+#[test]
+fn an_exception_holds_for_every_kind_of_replacement_made_before_or_after_it() {
+    // The replacement, a text, and what it becomes.
+    let kinds = [
+        (json!({"input": ["t"], "results": ["t.fina"]}), "tat", "t a t.fina"),
+        (json!({"input": [["t", "f"]], "results": [["t.fina", "f.fina"]]}), "taft", "t a f.fina t.fina"),
+        (json!({"input": ["t"], "results": [["t.alt", "t.fina"]], "choice": true}), "tat", "t a t.alt"),
+        (json!({"input": ["t"], "results": ["s", "s"]}), "tat", "t a s s"),
+        (json!({"input": ["t"], "results": []}), "tat", "t a"),
+    ];
+    for (replacement, text, want) in kinds {
+        for exception_first in [true, false] {
+            let mut s = letters_font();
+            let both = if exception_first { [keep_t(), replacement.clone()] } else { [replacement.clone(), keep_t()] };
+            for rule in both {
+                assert_eq!(add(&mut s, rule)["warnings"], json!([]));
+            }
+            assert_eq!(shaped(&s, text), want, "{}", code(&mut s, "calt"));
+        }
+    }
+    // A ligature whose first letter is kept.
+    let mut s = letters_font();
+    add(&mut s, json!({"input": ["t", "h"], "results": ["t_h"]}));
+    assert_eq!(shaped(&s, "th"), "t_h");
+    add(&mut s, json!({"input": ["t"], "before": ["s"], "exception": true}));
+    assert_eq!(shaped(&s, "thsth"), "t_h s t h", "{}", code(&mut s, "calt"));
+}
+
+#[test]
+fn a_replacement_that_keeps_to_an_exception_takes_no_letter_from_a_ligature() {
+    // In every order the three rules can be made in.
+    let (join, form) = (json!({"input": ["t", "i"], "results": ["t_i"]}), json!({"input": ["t"], "results": ["t.fina"]}));
+    let all = [join, form, keep_t()];
+    for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
+        let mut s = letters_font();
+        for at in order {
+            add(&mut s, all[at].clone());
+        }
+        // A rule for other letters between them changes nothing.
+        add(&mut s, json!({"input": ["x"], "results": ["x.alt"]}));
+        assert_eq!(shaped(&s, "titaxt"), "t_i t a x.alt t.fina", "{order:?}: {}", code(&mut s, "calt"));
+    }
+}
+
+#[test]
+fn without_its_exception_a_replacement_is_a_plain_one_again() {
+    let mut s = letters_font();
+    let exception = add(&mut s, keep_t());
+    add(&mut s, json!({"input": ["t"], "results": ["t.fina"]}));
+    assert!(code(&mut s, "calt").contains("sub t' by t.fina;"));
+    run(&mut s, "font.features.removeRules", json!({"ids": [exception["id"]]}));
+    assert_eq!(code(&mut s, "calt"), "# GlyphCraft rules: Features\nsub t by t.fina;\n# GlyphCraft rules end");
+    assert_eq!(shaped(&s, "ta"), "t.fina a");
+}
+
+#[test]
+fn code_by_hand_stays_and_an_exception_without_effect_is_said_and_mended_when_asked() {
+    let hand = "ignore sub t' [a c e];\nsub t by t.fina;\n";
+    let mut s = letters_font();
+    feature(&mut s, "calt", hand);
+    let read = rules(&mut s, json!({}));
+    assert_eq!((read[0]["idle"]["repair"].clone(), read[1]["idle"].clone()), (json!(true), Value::Null));
+    // Another rule leaves both lines as they are.
+    add(&mut s, json!({"input": ["x"], "results": ["x.alt"]}));
+    assert!(code(&mut s, "calt").starts_with(hand));
+    assert_eq!(shaped(&s, "ta"), "t.fina a");
+    run(&mut s, "font.features.holdException", json!({"id": read[0]["id"]}));
+    assert!(code(&mut s, "calt").starts_with("ignore sub t' [a c e];\nsub t' by t.fina;\n"));
+    assert_eq!(shaped(&s, "tatx"), "t a t.fina x.alt");
+    assert_eq!(rules(&mut s, json!({}))[0]["idle"], Value::Null);
+    // Another lookup, moving rules: said, with nothing to press.
+    for code in ["ignore sub t' a;\nlookup one { sub t by t.fina; } one;\n", "ignore pos t' a;\npos t 10;\n"] {
+        let mut s = letters_font();
+        feature(&mut s, "calt", code);
+        assert_eq!(rules(&mut s, json!({}))[0]["idle"]["repair"], false, "{code}");
+    }
+}
+
+#[test]
+fn a_rule_that_an_exception_can_not_reach_is_named() {
+    // The exception looks at the t; the ligature is found at its s.
+    let mut s = letters_font();
+    add(&mut s, keep_t());
+    let reply = add(&mut s, json!({"input": ["s", "t"], "results": ["s_t"]}));
+    assert_eq!(reply["warnings"], json!(["the exception `ignore sub t' [a c e];` has no effect on `sub s t by s_t;`"]));
 }

@@ -11,11 +11,13 @@
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use glyphcraft_features::rules::holds::{Exceptions, Idle};
 use glyphcraft_features::rules::sets::{GlyphSet, Sets};
 use glyphcraft_features::rules::{self, Build, EntryRules, Item, Pattern, Rule, RuleKind};
 use glyphcraft_features::tokens::{self, TokenValue};
 use glyphcraft_features::{EntryKind, EntryRef};
-use glyphcraft_model::{Features, Snippet};
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Features, Font, Snippet};
 use serde_json::{Map, Value, json};
 
 use super::features::kind_name;
@@ -45,7 +47,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "List Feature Rules",
         [],
         None,
-        "{kind?: \"prefix\"|\"feature\", name?: string, index?: integer (the rules of one entry; default: every prefix, then every feature), feature?: string (a tag: the rules in its code and those of the lookups it runs), glyph?: string (the rules that name this glyph, itself or in a set), kinds?: [\"single\"|\"ligature\"|\"multiple\"|\"alternates\"|\"delete\"|\"contextual\"|\"exception\"|\"position\"|\"lookup\"|\"text\"], ids?: [id] (at most 1,000), from?: integer (default 0), limit?: 1–1,000 (default 200), glyphs?: 0–5,000 (default 24: the most glyphs listed for one set)} the rules of the feature code as it is stored, in the order they stand in, one page at a time → {total, from, next: integer|null, truncated: bool (the code holds more than 300,000 rules), rules: [{id (stays the same until the rule itself changes), entry: {kind, name, index}, feature: tag|null, usedIn: [tags whose code runs the rule's lookup], lookup: name|null, script|null, languages: [tags] (empty: all), flags: string (the lookup flags), condition: string|null, build: \"variable\"|\"static\"|null, disabled: bool, kind (contextual: only beside certain letters; exception: not beside them; text: not understood), change: kind|null (what a contextual rule does; null when it runs lookups), position: \"single\"|\"pair\"|\"cursive\"|\"markToBase\"|\"markToLigature\"|\"markToMark\"|\"contextual\"|null, reverse: bool, each: bool, before, input, after, results: [{text, class: name|null, glyphs: [names], count, complete: bool (false: part of the set could not be read), lookups: [names]}], also: [{before, input, after}], amounts: [{text, letter: index over before, input and after, mark: class|null, numbers: [n]|null}], runs: lookup name|null, origin: \"hand\"|\"app\"|\"generated\", maker: string|null, editable: bool, why: string|null (why it can't be changed and what to do), range: [from, to] (bytes of the entry's code), line, column, text}]}",
+        "{kind?: \"prefix\"|\"feature\", name?: string, index?: integer (the rules of one entry; default: every prefix, then every feature), feature?: string (a tag: the rules in its code and those of the lookups it runs), glyph?: string (the rules that name this glyph, itself or in a set), kinds?: [\"single\"|\"ligature\"|\"multiple\"|\"alternates\"|\"delete\"|\"contextual\"|\"exception\"|\"position\"|\"lookup\"|\"text\"], ids?: [id] (at most 1,000), from?: integer (default 0), limit?: 1–1,000 (default 200), glyphs?: 0–5,000 (default 24: the most glyphs listed for one set)} the rules of the feature code as it is stored, in the order they stand in, one page at a time → {total, from, next: integer|null, truncated: bool (the code holds more than 300,000 rules), rules: [{id (stays the same until the rule itself changes), entry: {kind, name, index}, feature: tag|null, usedIn: [tags whose code runs the rule's lookup], lookup: name|null, script|null, languages: [tags] (empty: all), flags: string (the lookup flags), condition: string|null, build: \"variable\"|\"static\"|null, disabled: bool, kind (contextual: only beside certain letters; exception: not beside them; text: not understood), change: kind|null (what a contextual rule does; null when it runs lookups), position: \"single\"|\"pair\"|\"cursive\"|\"markToBase\"|\"markToLigature\"|\"markToMark\"|\"contextual\"|null, reverse: bool, each: bool, before, input, after, results: [{text, class: name|null, glyphs: [names], count, complete: bool (false: part of the set could not be read), lookups: [names]}], also: [{before, input, after}], amounts: [{text, letter: index over before, input and after, mark: class|null, numbers: [n]|null}], runs: lookup name|null, origin: \"hand\"|\"app\"|\"generated\", maker: string|null, editable: bool, why: string|null (why it can't be changed and what to do), idle: {repair: bool (font.features.holdException can make it hold), why: string}|null (an exception that keeps no letter from any rule), range: [from, to] (bytes of the entry's code), line, column, text}]}",
         has_doc,
         list
     )]
@@ -120,6 +122,17 @@ struct Writer<'a, 's> {
     users: &'s HashMap<String, BTreeSet<String>>,
     /// Most glyphs listed for one set.
     glyphs: usize,
+    /// The exceptions without effect, by id.
+    idle: HashMap<&'s str, Idle>,
+}
+
+/// Why an exception is without effect, and what to do.
+pub(super) fn says_idle(idle: Idle) -> &'static str {
+    if idle.repair {
+        "this exception has no effect: it only keeps letters from the contextual rules behind it in its own lookup, and the rules that change its letters stand in others. font.features.holdException makes them keep to it"
+    } else {
+        "this exception has no effect: no contextual rule behind it in its lookup changes its letters"
+    }
 }
 
 impl Writer<'_, '_> {
@@ -194,6 +207,7 @@ impl Writer<'_, '_> {
             "maker": rule.maker,
             "editable": why.is_none(),
             "why": why,
+            "idle": self.idle.get(rule.id.as_str()).map(|i| json!({ "repair": i.repair, "why": says_idle(*i) })),
             "range": [rule.span.start, rule.span.end],
             "line": line,
             "column": column,
@@ -241,7 +255,31 @@ fn list(s: &mut Session, raw: &Value) -> Result<Value> {
     let glyphs = p.opt_int("glyphs", 0, MAX_SET_GLYPHS as i64)?.unwrap_or(DEFAULT_SET_GLYPHS) as usize;
 
     let read = rules::read_all(features);
-    let users = lookup_users(&read, features);
+    let asks = Asks { entry, feature, glyph, kinds, ids, from, limit, glyphs };
+    Ok(with_sets(font, &data, features, &read, |sets| page_of(features, &read, sets, &asks)))
+}
+
+/// What a query asks for.
+struct Asks<'p> {
+    entry: Option<EntryRef>,
+    feature: Option<&'p str>,
+    glyph: Option<&'p str>,
+    kinds: Option<HashSet<RuleKind>>,
+    ids: Option<HashSet<&'p str>>,
+    from: usize,
+    limit: usize,
+    /// Most glyphs listed for one set.
+    glyphs: usize,
+}
+
+/// `f` with the glyphs behind the letters of `read`, the rules of `features`: the code of `font`, or code to replace it.
+pub(super) fn with_sets<R>(
+    font: &Font,
+    data: &GlyphData,
+    features: &Features,
+    read: &[(EntryRef, EntryRules)],
+    f: impl FnOnce(&mut Sets<'_>) -> R,
+) -> R {
     let names: HashSet<&str> = font.glyphs.as_arcs().iter().map(|g| g.name.as_str()).collect();
     let known = |name: &str| names.contains(name);
     // The values of the first master, read when a `$[…]` token asks for them.
@@ -253,7 +291,7 @@ fn list(s: &mut Session, raw: &Value) -> Result<Value> {
         }
         let values = values.get_or_init(|| {
             let master = font.default_master().ok()?.id.clone();
-            glyphcraft_compile::token_values(font, &data, &master).ok()
+            glyphcraft_compile::token_values(font, data, &master).ok()
         });
         let found = values.as_ref().and_then(|v| match tokens::evaluate(text, v) {
             Ok(TokenValue::Glyphs(glyphs)) => Some(glyphs),
@@ -262,8 +300,13 @@ fn list(s: &mut Session, raw: &Value) -> Result<Value> {
         tokens_read.borrow_mut().insert(text.to_string(), found.clone());
         found
     };
-    let mut sets = Sets::new(features, &read, &known, &token);
+    f(&mut Sets::new(features, read, &known, &token))
+}
 
+/// The page of `read` that is asked for.
+fn page_of(features: &Features, read: &[(EntryRef, EntryRules)], sets: &mut Sets<'_>, asks: &Asks<'_>) -> Value {
+    let Asks { entry, feature, glyph, kinds, ids, from, limit, glyphs } = asks;
+    let users = lookup_users(read, features);
     let mut picked: Vec<&Rule> = Vec::new();
     for rule in read.iter().filter(|(e, _)| entry.is_none_or(|only| only == *e)).flat_map(|(_, r)| &r.rules) {
         let place = &rule.place;
@@ -276,7 +319,7 @@ fn list(s: &mut Session, raw: &Value) -> Result<Value> {
         {
             continue;
         }
-        if let Some(name) = glyph {
+        if let Some(name) = *glyph {
             let code = snippet_of(features, rule.entry).map_or("", |e| e.code.as_str());
             let patterns = std::iter::once(&rule.pattern).chain(&rule.also);
             let mut letters = patterns.flat_map(|l| l.before.iter().chain(&l.input).chain(&l.after)).chain(&rule.results);
@@ -287,7 +330,7 @@ fn list(s: &mut Session, raw: &Value) -> Result<Value> {
         picked.push(rule);
     }
 
-    let page: Vec<&Rule> = picked.iter().skip(from).take(limit).copied().collect();
+    let page: Vec<&Rule> = picked.iter().skip(*from).take(*limit).copied().collect();
     let mut starts: BTreeMap<EntryRef, Vec<usize>> = BTreeMap::new();
     for rule in &page {
         starts.entry(rule.entry).or_default().push(rule.span.start);
@@ -298,14 +341,24 @@ fn list(s: &mut Session, raw: &Value) -> Result<Value> {
         let code = snippet_of(features, *entry).map_or("", |e| e.code.as_str());
         lines.extend(starts.iter().zip(positions(code, starts)).map(|(at, line)| ((*entry, *at), line)));
     }
-    let mut writer = Writer { features, sets: &mut sets, users: &users, glyphs };
+    let mut idle: HashMap<&str, Idle> = HashMap::new();
+    for (entry, rules) in read {
+        let shown: HashSet<&str> = page.iter().filter(|r| r.entry == *entry && r.kind == RuleKind::Exception).map(|r| r.id.as_str()).collect();
+        if let Some(e) = snippet_of(features, *entry).filter(|_| !shown.is_empty()) {
+            let mut look = Exceptions::new(*entry, &e.code, rules, sets);
+            for (at, rule) in rules.rules.iter().enumerate().filter(|(_, r)| shown.contains(r.id.as_str())) {
+                idle.extend(look.idle(at).map(|i| (rule.id.as_str(), i)));
+            }
+        }
+    }
+    let mut writer = Writer { features, sets, users: &users, glyphs: *glyphs, idle };
     let rules: Vec<Value> = page.iter().filter_map(|r| writer.rule(r, lines.get(&(r.entry, r.span.start)).copied().unwrap_or((1, 1)))).collect();
     let next = from.saturating_add(page.len());
-    Ok(json!({
+    json!({
         "total": picked.len(),
         "from": from,
         "next": (next < picked.len()).then_some(next),
         "truncated": read.iter().any(|(_, r)| r.truncated),
         "rules": rules,
-    }))
+    })
 }
