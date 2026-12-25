@@ -3,7 +3,7 @@ use std::sync::Arc;
 use craft::host::Host;
 use craft::i18n::{Digits, I18n, Region};
 
-use super::{Extra, Tongue, catalogs, choices, chosen, drawable, has_faces};
+use super::{CRAFT_FONTS, Extra, Tongue, catalogs, choices, chosen, drawable, has_faces};
 use crate::app::{APP, plain_text};
 
 /// A German catalog with every kind of row, one of them broken and one without its value.
@@ -111,10 +111,14 @@ fn a_language_without_a_catalog_is_the_computers() {
     assert!(names.starts_with(&["Computer".into(), "English".into()]) && names.contains(&"正體中文".into()), "{names:?}");
 }
 
-/// Without a face of the system, as in a browser, Japanese would be boxes: its row in Settings is off. German is not.
+/// Without a face of the system, as in a browser, Chinese and Japanese show only with a face that ships; without one their
+/// rows in Settings are off.
 #[test]
 fn a_language_that_no_face_shows_is_told_from_one_that_shows() {
-    assert_eq!(["de", "ja", "zh-hans"].map(|code| has_faces(code, false)), [true, false, false]);
+    for (code, script) in [("ja", "Jpan"), ("zh-hans", "Hans")] {
+        assert_eq!(has_faces(code, false), CRAFT_FONTS.iter().any(|face| face.has_script(script)), "{code}");
+    }
+    assert!(has_faces("de", false));
     assert!([super::SYSTEM, "en", "de"].into_iter().all(drawable));
 }
 

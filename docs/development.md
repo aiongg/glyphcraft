@@ -40,26 +40,33 @@ chooses the language. How to write a text that can be translated: [`ui.md`](ui.m
 
 ### Faces of other scripts
 
-The font the window is drawn with has Latin, Greek and Cyrillic. For the rest:
+The font the window is drawn with has Latin, Greek and Cyrillic. A build with `CRAFT_FONTS_DIR` embeds faces for the other
+scripts of the window's languages (`crates/ui/build.rs`):
 
-| Script | Face | Size | From |
-|---|---|---|---|
-| Arabic | Noto Sans Arabic (weights 100 to 900) | 825 KB | embedded, with `CRAFT_FONTS_DIR` |
-| Devanagari | Noto Sans Devanagari Regular | 271 KB | embedded, with `CRAFT_FONTS_DIR` |
-| Hebrew | Noto Sans Hebrew Regular | 65 KB | embedded, with `CRAFT_FONTS_DIR` |
-| Chinese, Japanese | macOS: PingFang, Hiragino. Windows: Microsoft YaHei and JhengHei, Yu Gothic, Meiryo. Linux: Noto Sans CJK, WenQuanYi, IPA Gothic, Takao | none | the system |
-| every other script, in names out of a font or of a file | what is installed | none | the system |
+| Script | Face | Size |
+|---|---|---|
+| Arabic | Noto Sans Arabic (weights 100 to 900) | 825 KB |
+| Devanagari | Noto Sans Devanagari Regular | 271 KB |
+| Hebrew | Noto Sans Hebrew Regular | 65 KB |
+| Japanese, Chinese | craft-fonts' interface faces, cut to the characters of the catalogs: BIZ UDPGothic, Noto Sans SC UI and TC UI | grows with the catalogs |
 
-craft looks for the system's faces by itself. A language that no face can show, such as Japanese on a Linux system
-without a Japanese font or in a browser, is off in Settings and says that it needs a font; a window that would open in it is in
-English (`app::tongue::drawable`). craft-fonts has whole Chinese and Japanese fonts, 16 MB for Simplified Chinese alone, and no face
-made for an interface, so `crates/ui/build.rs` takes none of them.
+**The interface faces are not in craft-fonts yet** ([craft-fonts#46](https://github.com/storytold/craft-fonts/pull/46)). Until
+`craft-fonts.rev` names a commit that has them, the build warns and the system draws Chinese and Japanese: PingFang and Hiragino on
+macOS; Microsoft YaHei, JhengHei, Yu Gothic or Meiryo on Windows; Noto Sans CJK, WenQuanYi, IPA Gothic or Takao on Linux.
+craft looks for the system's faces by itself, also for a character that a cut face lacks and for names in any other script.
+
+A language that no face can show, such as Japanese on a Linux system without a Japanese font, is off in Settings and says
+that it needs a font; a window that would open in it is in English (`app::tongue::drawable`).
+
+Cutting the faces needs a C++ compiler for the build, and nothing in the program: craft-font-subset compiles
+HarfBuzz's subsetter from source. On Linux that is `g++` or `clang++`; Xcode's tools and Visual Studio's have one.
 
 ## Requirements
 
 Rust 1.95 or newer (edition 2024), as in the sibling apps. `rustup target add
-wasm32-unknown-unknown` once, for `cargo xtask wasm`. Nothing else is needed: no system
-libraries, no Python, no network at build time beyond crates.io and github.com.
+wasm32-unknown-unknown` once, for `cargo xtask wasm`. A C++ compiler,
+for the build alone (above). Nothing else is needed: no system libraries, no Python, no network at build time
+beyond crates.io and github.com.
 
 The Craft suite's shared libraries come from git, pinned to one commit of craft-libs
 (`craft-*` in the root `Cargo.toml`; decision 0008). To bump a pin, read the upstream changes

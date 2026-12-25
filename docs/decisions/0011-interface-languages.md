@@ -105,6 +105,13 @@ catalog in a test language, in which every row is longer, accented and in bracke
 is not translatable yet, and a message without them has no template. (craft's own `pseudo` language marks every message,
 also one without a template.)
 
+## Faces
+
+A release embeds the faces that the window's languages need and craft's own face lacks, through craft-fonts-build as the sibling
+apps do: Arabic, Devanagari and Hebrew whole, Chinese and Japanese cut to the characters of the catalogs. The subsetter is
+C++ and runs in the build only. The system's faces draw what is left, and a language that nothing can draw is off in Settings.
+Sizes and what is still missing: [`development.md`](../development.md) › Faces of other scripts.
+
 ## From the right
 
 In Arabic and Hebrew the window mirrors: the first pane, the start of every row and the first button stand on the right.

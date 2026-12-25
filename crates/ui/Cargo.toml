@@ -40,7 +40,7 @@ unicode-normalization.workspace = true
 craft = { workspace = true, features = ["dialogs", "platform-clipboard-system", "print"] }
 
 [build-dependencies]
-craft-fonts-build.workspace = true
+craft-fonts-build = { workspace = true, features = ["subset"] }
 craft-i18n-build.workspace = true
 
 [dev-dependencies]
