@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 miniz_oxide = "0.8"
+glyphcraft-geom.workspace = true
 glyphcraft-model.workspace = true
 serde.workspace = true
 serde_ignored = "0.1"

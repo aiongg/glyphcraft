@@ -66,13 +66,13 @@ fn is_scalar(v: &Value) -> bool {
     !matches!(v, Value::Array(_) | Value::Object(_))
 }
 
-fn indent(out: &mut String, depth: usize) {
+pub(crate) fn indent(out: &mut String, depth: usize) {
     for _ in 0..depth {
         out.push_str("  ");
     }
 }
 
-fn key(out: &mut String, k: &str) {
+pub(crate) fn key(out: &mut String, k: &str) {
     out.push_str(&Value::String(k.to_string()).to_string());
     out.push_str(": ");
 }
