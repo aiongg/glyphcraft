@@ -126,7 +126,7 @@ mod tests {
     #[test]
     fn a_typed_size_sets_the_hint_and_a_ghost_flips_with_its_buttons() {
         let (mut f, posted) = fixture(hint(PsHintKind::Horizontal));
-        assert!(f.by_label("not on a node").is_some(), "the warning shows");
+        assert!(f.by_label("Not on a node").is_some(), "the warning shows");
         let size = f.by_label("Size").expect("the Size field");
         f.click(&size).key(Key::A, Modifiers::COMMAND).type_text("30").key(Key::Enter, Modifiers::NONE).settle();
         assert_eq!(*posted.borrow(), vec![Msg::run("hint.ps.setHintValues", json!({"glyph": "A", "layer": "m01", "hint": 2, "size": 30.0}))]);

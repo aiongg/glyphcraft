@@ -367,7 +367,7 @@ fn a_wide_window_stays_on_a_small_screen() {
 #[test]
 fn long_texts_wrap_in_export_results() {
     let path = format!("/{}.ufo", "a-folder-with-a-long-name/".repeat(12));
-    let words = "the letters do not go together ".repeat(10).trim_end().to_string();
+    let words = "The letters do not go together ".repeat(10).trim_end().to_string();
     let letters = "Aringacute".repeat(12);
     for (subject, text) in [("n", path.as_str()), ("n", words.as_str()), (letters.as_str(), "differs"), (letters.as_str(), path.as_str())] {
         let mut t = NativeApp::on_a_screen();

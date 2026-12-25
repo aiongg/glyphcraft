@@ -174,6 +174,6 @@ mod tests {
 
         let (f, _) = fixture(ImageBox { width: None, height: None, problem: Some("the file cannot be found".into()), ..ImageBox::default() });
         assert!(f.by_label("W").is_none(), "no size without the file's pixel size");
-        assert!(f.by_label("the file cannot be found").is_some());
+        assert!(f.by_label("The file cannot be found").is_some());
     }
 }
