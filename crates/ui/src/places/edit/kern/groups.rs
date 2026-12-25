@@ -271,7 +271,7 @@ pub fn base_of(doc: &Doc, name: &str) -> Option<Arc<str>> {
             _ => false,
         };
         let plain = entry.code.and_then(char::from_u32).and_then(plain_of).and_then(|c| doc.letter(c));
-        let base = plain.or(Some(&entry.base).filter(|_| by_parts));
+        let base = plain.or(by_parts.then_some(&entry.base));
         let Some(next) = base.and_then(|base| doc.order.entry(base)).filter(|next| next.name != entry.name) else { break };
         found = Some(Arc::clone(&next.name));
         entry = next;
@@ -479,7 +479,9 @@ pub(crate) fn from_shapes(view: &View, side: GroupSide, sets: &[Vec<Arc<str>>], 
         all.is_some_and(|all| all.len() == set.len() && set.iter().all(|letter| all.contains(&**letter)))
     };
     let sets = sets.iter().map(Vec::as_slice).filter(|set| !set.is_empty() && !is_group(set));
-    let (grouped, free): (Vec<&[Arc<str>]>, Vec<&[Arc<str>]>) = sets.partition(|set| set.iter().any(|letter| was.contains_key(&**letter)));
+    // The sets with a letter that is in a group now, and those without.
+    type Split<'a> = (Vec<&'a [Arc<str>]>, Vec<&'a [Arc<str>]>);
+    let (grouped, free): Split<'_> = sets.partition(|set| set.iter().any(|letter| was.contains_key(&**letter)));
     let pairs = own_pairs(font, &values::own_masters(view), side);
     // The set each letter went to last, and for each set the group of now whose pairs it has a copy of.
     let mut into: HashMap<&str, usize> = HashMap::new();

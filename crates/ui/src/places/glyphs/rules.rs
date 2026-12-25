@@ -92,6 +92,7 @@ craft::ui::words! {
         lost: "glyphcraftRules.lost" = "Broken links";
         picture: "glyphcraftRules.picture" = "Background image";
         grouped: "glyphcraftRules.grouped" = "Kerning group";
+        paired: "glyphcraftRules.paired" = "Kerning pairs";
         blends: "glyphcraftRules.blends" = "Masters match";
         special: "glyphcraftRules.special" = "Special layers";
         mark: "glyphcraftRules.mark" = "Label";
@@ -128,11 +129,12 @@ const COMPARISON: f32 = 124.0;
 /// How far the rules of a group stand in.
 const INWARD: f32 = part::L;
 /// What the list of properties begins with; the others follow.
-const FIRST: [About; 9] = [
+const FIRST: [About; 10] = [
     About::Is(Property::HasUnicode),
     About::Is(Property::Category),
     About::Is(Property::ColorLabel),
     About::Is(Property::HasKerningGroups),
+    About::Is(Property::HasKerningPairs),
     About::Width,
     About::Is(Property::Tags),
     About::Is(Property::ContainsComponent),
@@ -280,6 +282,7 @@ impl RuleWords {
             Property::MetricsKeysInvalid => self.lost.as_str(),
             Property::HasBackgroundImage => self.picture.as_str(),
             Property::HasKerningGroups => self.grouped.as_str(),
+            Property::HasKerningPairs => self.paired.as_str(),
             Property::MasterCompatible => self.blends.as_str(),
             Property::HasSpecialLayers => self.special.as_str(),
             Property::ColorLabel => self.mark.as_str(),
@@ -401,7 +404,8 @@ impl Page<'_> {
 
     /// The list of what a rule can look at.
     fn what(&self, ui: &mut Ui, rect: Rect, now: What, depth: usize) -> Option<What> {
-        let others = Property::ALL.iter().map(|p| About::Is(*p)).filter(|about| !FIRST.contains(about));
+        let mut others: Vec<About> = Property::ALL.iter().map(|p| About::Is(*p)).filter(|about| !FIRST.contains(about)).collect();
+        others.sort_by_cached_key(|about| self.words.about(*about).to_lowercase());
         let every = FIRST.into_iter().chain(others);
         let mut choices: Vec<Choice<What>> = every.map(|about| Choice::new(What::Rule(about), self.words.about(about))).collect();
         if now == What::Group || depth + 2 < MAX_GROUP_DEPTH {
@@ -647,7 +651,6 @@ impl Glyphs {
                 let (steps, there) = self.known.moved_set(&own);
                 self.moving = Some(there);
                 cx.ask("moved", "command.batch", json!({ "label": mine::label(ui, smart.shelf), "steps": steps }));
-                return None;
             }
         }
         smart.waits = true;

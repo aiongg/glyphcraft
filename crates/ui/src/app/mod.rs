@@ -43,6 +43,7 @@ pub mod preview_host;
 pub mod print_host;
 pub mod recovery;
 pub mod saving;
+pub mod script_texts;
 pub mod shortcuts;
 pub mod sidebar;
 pub mod startup;

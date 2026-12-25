@@ -176,7 +176,9 @@ pub fn build(known: &Known, weight: &Weight, lacking: &mut Lacking, by: By, chos
             groups.into_iter().filter(|(_, cells)| !cells.is_empty()).collect()
         }
         By::Base => {
-            let mut groups: BTreeMap<((bool, bool), Arc<str>), Vec<Cell>> = BTreeMap::new();
+            // The cells of each anchor, by its rank and name.
+            type ByAnchor = BTreeMap<((bool, bool), Arc<str>), Vec<Cell>>;
+            let mut groups: ByAnchor = BTreeMap::new();
             for mark in listed(known).iter().filter(|m| *m != chosen && stem(m) != &**chosen) {
                 let Some(cell) = cell(known, weight, lacking, chosen, mark) else { continue };
                 if only_missing && !(cell.missing || cell.partly) {

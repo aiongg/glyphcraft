@@ -246,6 +246,8 @@ pub struct Places {
     pub store: Rc<Store>,
     pub ink: Ink,
     pub search: search::Search,
+    /// The window of New Glyph while it is open.
+    pub new_glyph: Option<crate::places::glyphs::new::NewGlyph>,
     /// Today's panels that stand over the window.
     pub panels: panels::Floating,
     /// The window of Font Info.
@@ -314,6 +316,7 @@ impl Places {
             store: Rc::default(),
             ink: Ink::default(),
             search: Default::default(),
+            new_glyph: None,
             panels: Default::default(),
             info: Default::default(),
             dock: Dock::default(),
@@ -367,6 +370,11 @@ impl Places {
     fn note_work(&self) {
         let given = self.given_work();
         self.kept.borrow_mut().follow(given);
+    }
+
+    /// Keeps the texts of the panel Scripts, which the whole window has in common (`app::script_texts`).
+    pub fn keep_scripts(&self, texts: Value) {
+        self.kept.borrow_mut().work.keep(work::SCRIPTS, texts);
     }
 
     /// Whether [`Places::too_large`] has something to say.
@@ -599,6 +607,18 @@ impl Places {
     }
 
     /// Shows `place` in a slot, at a thing.
+    /// Shows the glyph that New Glyph made or found: in Edit in a line of its own, else chosen in Glyphs.
+    pub fn show_new(&mut self, app: &mut GlyphCraftApp, name: &Arc<str>) {
+        self.read(app);
+        let second = self.on_second && self.second.is_some();
+        let edit = super::edit::DEF.id;
+        if super::PLACES.get(self.active().place).is_some_and(|def| def.id == edit) {
+            self.go(app, second, edit, &serde_json::json!({ "glyph": &**name, "line": super::edit::NEW_LINE }));
+        } else {
+            self.go(app, second, super::glyphs::DEF.id, &serde_json::json!({ "glyph": &**name }));
+        }
+    }
+
     pub fn go(&mut self, app: &mut GlyphCraftApp, second: bool, place: &'static str, at: &Value) {
         if self.doc.is_none() {
             // Everything but Start waits for a font.
@@ -1084,6 +1104,7 @@ fn body(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
         }
     }
     search::show(ui, places, app);
+    crate::places::glyphs::new::show(ui, places, app);
     let above = said::show(ui, whole.with_max_y(row.top()), places, app);
     crate::shell::disk_watch::show(ui, whole, above, app);
 }

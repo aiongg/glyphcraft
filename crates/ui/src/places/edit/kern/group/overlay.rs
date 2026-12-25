@@ -219,12 +219,14 @@ fn cut(outline: &BezPath, stand: Stand, (depth, beyond): (f64, &[[f64; 2]]), (em
             return Style::Differs;
         }
         let share = (inward - depth) / (FAR * em - depth).max(em * CUT);
-        Style::Fades((share.max(0.0).min(1.0) * f64::from(FADES)).round() as u8)
+        Style::Fades((share.clamp(0.0, 1.0) * f64::from(FADES)).round() as u8)
     };
     let point = |p: Point| vec2(((p.x - stand.edge) * scale) as f32, (-p.y * scale) as f32);
     let mut out: Pieces = Vec::new();
     let mut joins = false;
     let mut line = |a: Point, b: Point, joins: &mut bool| {
+        // `clamp` keeps NaN, which would draw no piece at all.
+        #[allow(clippy::manual_clamp)]
         let parts = ((b - a).hypot() / (em * CUT)).ceil().max(1.0).min(PIECES);
         for nth in 0..parts as usize {
             let (from, to) = (a.lerp(b, nth as f64 / parts), a.lerp(b, (nth + 1) as f64 / parts));

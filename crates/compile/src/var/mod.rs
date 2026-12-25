@@ -1004,7 +1004,7 @@ fn incompatible(
 /// found first: what [`compile_variable`] refuses the font for with the default options (Keep
 /// and Remove Glyphs applied).
 pub fn incompatible_glyphs(font: &Font, setting: Option<usize>) -> Result<Vec<(String, Vec<glyphcraft_interp::Mismatch>)>, CompileError> {
-    in_designspace(font, setting, |font, designspace, output| incompatible(font, designspace, output))
+    in_designspace(font, setting, incompatible)
 }
 
 /// The paths that go astray between the drawings of the variable font of `setting`

@@ -16,7 +16,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "glyph.newGlyph",
-            "New Glyph",
+            "New Glyph…",
             ["Glyph"],
             Some("Cmd+Alt+Shift+N"),
             "{name?: string, unicodes?: [hex | number], width?: number} add an empty glyph with a layer for every master, at the place the default sort order gives it among the glyphs already there (the others keep their order). name: at most 255 bytes, no control characters; defaults to newGlyph (newGlyph.001, .002… when taken). unicodes: default the code point the glyph data gives the name. width: 0 to 65535, for every master; by default each master's layer takes the Default Layer Width parameter's entry for the glyph's script, else its entry without a script, else 600 (1000 for a CJK glyph, 200 for a `_corner.` glyph) → {name, index, unicodes}",

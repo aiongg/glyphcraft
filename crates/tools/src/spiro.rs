@@ -189,7 +189,7 @@ impl Tool for SpiroTool {
         (self.shapes, self.settings) = (cx.scene.layer.shapes.len(), cx.settings);
         let tolerance = cx.view.units(cx.settings.hit_tolerance);
         let free = !self.points.is_empty() && self.points.len() < MAX_SPIRO_POINTS && self.points.iter().all(|p| dist(p.at, ev.pos) > tolerance);
-        self.hover = Some(ev.pos).filter(|_| free && ev.kind == PointerKind::Move && !cx.scene.locked);
+        self.hover = (free && ev.kind == PointerKind::Move && !cx.scene.locked).then_some(ev.pos);
         self.aim(cx.settings.options.spiro.held(ev.mods));
         match ev.kind {
             PointerKind::Down => {

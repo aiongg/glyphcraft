@@ -25,7 +25,7 @@ use super::{Glyphs, GlyphsWords, fill};
 use crate::places::PlaceCx;
 use crate::places::edit::missing;
 use crate::places::kit::{self, Icon, icon, number, press, say};
-use crate::places::properties::p02_glyph::{facts::Taken, hex};
+use crate::places::properties::p02_glyph::{facts::Taken, hex, shown_codes};
 use crate::places::shared::cell::{Cell, pale, stand, stands};
 use crate::places::shared::letters::{LetterWords, mark_of};
 use crate::places::shared::line::Side;
@@ -300,7 +300,7 @@ fn text(col: Col, glyph: &Glyph, props: Option<&GlyphProps>, words: &GlyphsWords
     let info = &glyph.info;
     match col {
         Col::Name => glyph.name.clone(),
-        Col::Code => hex(&glyph.unicodes),
+        Col::Code => hex(&shown_codes(&glyph.unicodes)),
         Col::LeftGroup => text_of(glyph.kern_groups.left.as_ref()),
         Col::RightGroup => text_of(glyph.kern_groups.right.as_ref()),
         Col::TopGroup => text_of(glyph.kern_groups.top.as_ref()),
@@ -655,7 +655,9 @@ fn write_in(ui: &Ui, cell: Rect, words: &str, face: egui::FontId, colour: egui::
     let inner = cell.shrink2(vec2(gap::S, 0.0));
     let galley = kit::text::lay_in(ui.painter(), words, face, colour, inner.width());
     let (anchor, at) = if at_end { (Align2::RIGHT_CENTER, inner.right_center()) } else { (Align2::LEFT_CENTER, inner.left_center()) };
-    ui.painter().galley(anchor.anchor_size(at, galley.size()).min, galley, colour);
+    let text = anchor.anchor_size(at, galley.size());
+    kit::tell_cut(ui, text, &galley, words);
+    ui.painter().galley(text.min, galley, colour);
 }
 
 /// The glyph `name` in the middle of `cell`, at the size of the table.

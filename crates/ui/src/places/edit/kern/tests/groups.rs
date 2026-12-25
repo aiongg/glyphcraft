@@ -224,7 +224,7 @@ fn the_overlay_shows_first_what_differs_most() {
     let (h, n) = (of(&mut t, "h"), of(&mut t, "n"));
     assert!(h.top() == n.top() && h.left() < n.left(), "{h:?} {n:?}");
     let number = |t: &TestApp, cell: Rect| -> f32 {
-        let run = t.frames.texts().into_iter().find(|run| cell.contains(run.rect.center())).unwrap();
+        let run = t.frames.texts().iter().find(|run| cell.contains(run.rect.center())).unwrap();
         run.text.parse().unwrap()
     };
     assert_eq!(number(&t, n), 0.0);

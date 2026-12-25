@@ -392,6 +392,11 @@ pub(super) fn by_place(places: &mut Places, app: &mut GlyphCraftApp, command: &C
         let second = places.on_second && places.second.is_some();
         return places.with(app, second, |place, cx| place.select_all(cx)).unwrap_or(false);
     }
+    // Fired without a name, New Glyph asks for one. The control channel runs the command as it is.
+    if command.id == "glyph.newGlyph" && command.params.as_object().is_none_or(|p| p.is_empty()) && places.doc.is_some() {
+        places.new_glyph = Some(Default::default());
+        return true;
+    }
     ctx.is_some_and(|ctx| deletes_elsewhere(&ctx, places, command))
 }
 

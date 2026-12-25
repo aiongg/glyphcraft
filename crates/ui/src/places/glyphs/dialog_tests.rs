@@ -130,6 +130,28 @@ fn the_buttons_of_a_dialog_stay_in_sight_in_a_small_window() {
 }
 
 #[test]
+fn a_changed_set_that_the_font_refuses_keeps_its_dialog() {
+    let mut t = glyphs();
+    for params in [json!({"name": "Taken", "folder": "fontFilters"}), json!({"name": "Mine"})] {
+        t.ok("engine.execute", json!({"command": "fontView.addSmartFilter", "params": params}));
+    }
+    t.frames(4);
+    // The set of this computer gets the name the font has, and moves there.
+    let row = called(&mut t, "Mine").pop().unwrap();
+    t.ok("ui.click", json!({"element": row, "button": "right"}));
+    t.frames(4);
+    press(&mut t, "Change Set…");
+    press(&mut t, "Name");
+    chord(&mut t, "a");
+    write(&mut t, "Taken");
+    t.ok("ui.key", json!({"key": "Return"}));
+    t.frames(3);
+    press(&mut t, "Font");
+    press(&mut t, "Save");
+    assert!(reads(&t, "Change Smart Set"), "the dialog stays with its rules");
+}
+
+#[test]
 fn several_glyphs_are_renamed_in_one_step_and_stay_chosen() {
     let mut t = glyphs();
     t.ok("engine.execute", json!({"command": "glyph.addGlyphs", "params": {"text": "n.alt o.alt", "onExisting": "keep"}}));
@@ -150,4 +172,18 @@ fn several_glyphs_are_renamed_in_one_step_and_stay_chosen() {
     assert!(has(&t, "n.ss01") && has(&t, "o.ss01") && !has(&t, "n.alt"));
     assert_eq!((steps(&t), t.app.view.font_view.selected.clone()), (before + 1, vec!["n.ss01".to_string(), "o.ss01".to_string()]));
     assert!(called(&mut t, "Replace with").is_empty(), "the dialog closes");
+}
+
+#[test]
+fn new_glyph_asks_for_one_name_and_shows_what_it_made() {
+    let mut t = glyphs();
+    let before = steps(&t);
+    t.ok("ui.menu.invoke", json!({"command": "glyph.newGlyph"}));
+    t.frames(4);
+    write(&mut t, "æ");
+    t.ok("ui.key", json!({"key": "Return"}));
+    t.frames(4);
+    assert!(has(&t, "ae"), "a character names its glyph");
+    assert_eq!((steps(&t), t.app.view.font_view.selected.clone()), (before + 1, vec!["ae".to_string()]));
+    assert!(called(&mut t, "Add Glyph").is_empty(), "the window closes");
 }
