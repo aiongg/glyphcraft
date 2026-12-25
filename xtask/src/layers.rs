@@ -86,7 +86,7 @@ pub const TABLE: &[(&str, Class)] = &[
 /// decoders of `decompile`; `proof` draws through `render` and reads `tables`; `oracle` compares
 /// layout tables through the decompiler of `tables` and runs charstrings through the reader of `decompile`. `engine` builds on the session-free parts in
 /// `engine-core`, and `editing` on `engine`. `ui` builds on the framework pieces staged in `craft-ext` (decision 0009) and
-/// takes the preview types and pages from `host`.
+/// takes the preview types and pages from `host`; its tests reach the window with the client of `mcp`.
 pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
     &["components", "spacing"],
     &["components", "glyphquery"],
@@ -107,6 +107,7 @@ pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
     &["engine-core", "engine", "editing"],
     &["craft-ext", "ui"],
     &["host", "ui"],
+    &["mcp", "ui"],
 ];
 
 /// External crates that are a UI toolkit, windowing or GPU dependency. A trailing `*` is a prefix.

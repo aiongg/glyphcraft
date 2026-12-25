@@ -1,11 +1,14 @@
 //! `glyphcraft-cli mcp`.
 
 use super::Subcommand;
+use crate::agents::Live;
 use crate::io::{Failure, Outcome, usage};
 use crate::user_settings::KeptSettings;
 use std::path::Path;
 
 use glyphcraft_engine::file_access::AutomationRoots;
+use glyphcraft_engine::settings_file::settings_dir as app_settings_dir;
+use glyphcraft_host::agents::{Saved, suite::WhenAppClosed};
 use glyphcraft_mcp::{Backend, DEFAULT_ADDR, Headless, Policy, Remote, Server, http};
 
 pub const SUBCOMMAND: Subcommand =
@@ -15,6 +18,7 @@ pub const SUBCOMMAND: Subcommand =
 pub const SPELLINGS: &[&str] = &[
     "--connect",
     "--headless",
+    "--when-closed",
     "--transport",
     "--listen",
     "--read-only",
@@ -27,15 +31,34 @@ pub const SPELLINGS: &[&str] = &[
 ];
 
 /// Those of them that take a value ([`crate::args::own_args`]).
-pub const VALUED: &[&str] =
-    &["--connect", "--transport", "--listen", "--allow", "--deny", "--automation-read-root", "--automation-write-root", "--settings-dir"];
+pub const VALUED: &[&str] = &[
+    "--connect",
+    "--when-closed",
+    "--transport",
+    "--listen",
+    "--allow",
+    "--deny",
+    "--automation-read-root",
+    "--automation-write-root",
+    "--settings-dir",
+];
 
 const USAGE: &str = "\
-  glyphcraft-cli mcp [--connect ADDR | --headless] [--transport stdio|http] [--listen ADDR]
-                    [--automation-read-root DIR] [--automation-write-root DIR] [--read-only]
+  glyphcraft-cli mcp [--connect ADDR | --headless | --when-closed launch|headless|error]
+                    [--transport stdio|http] [--listen ADDR] [--automation-read-root DIR]
+                    [--automation-write-root DIR] [--read-only]
                     [--allow PATTERN]... [--deny PATTERN]... [--settings-dir DIR] [--recovery]
-      Run the MCP server on stdio. Default: attach to a running app at 127.0.0.1:7985
-      (glyphcraft --control 7985), falling back to a headless session with a new font.
+      Run the MCP server on stdio. While Settings › AI Agents › Let AI agents use this window
+      is on, the tools work in the open GlyphCraft window, inside the folders chosen there; no
+      port or token is needed. Each call looks for the window, so the app may open and close
+      while the server runs. While the app is closed, --when-closed decides, else the setting:
+      launch opens it, headless works without a window in the same folders, error asks to open
+      it. A session that began without a window stays without one. With --when-closed given, no
+      tool works until agents are let in.
+      While they are not let in when the server starts: attach to an app at 127.0.0.1:7985
+      (glyphcraft --control 7985), else a headless session with a new font.
+      --connect ADDR: only the app started with glyphcraft --control. --headless: only a session
+      without a window.
       --transport http serves the streamable HTTP transport at http://ADDR/mcp instead;
       --listen ADDR sets the address (default 127.0.0.1:7986, this computer only). The HTTP
       server has no authentication: a non-loopback address lets anyone who can reach it edit.
@@ -65,6 +88,7 @@ const USAGE: &str = "\
 fn mcp(args: &[String]) -> Outcome {
     let mut connect = None;
     let mut headless = false;
+    let mut when_closed: Option<WhenAppClosed> = None;
     let mut transport_http = false;
     let mut listen: Option<String> = None;
     let mut policy = Policy::unrestricted();
@@ -77,6 +101,10 @@ fn mcp(args: &[String]) -> Outcome {
         match flag {
             "--connect" => connect = Some(it.next().ok_or_else(|| usage("--connect needs an address"))?.clone()),
             "--headless" => headless = true,
+            "--when-closed" => {
+                let choice = it.next().and_then(|name| WhenAppClosed::parse(name));
+                when_closed = Some(choice.ok_or_else(|| usage("--when-closed takes launch, headless or error"))?);
+            }
             "--transport" => match it.next().map(String::as_str) {
                 Some("stdio") => transport_http = false,
                 Some("http") => transport_http = true,
@@ -109,6 +137,11 @@ fn mcp(args: &[String]) -> Outcome {
     if recovery && connect.is_some() {
         return Err(usage("--recovery is for a headless session; a running app keeps its own copies"));
     }
+    if when_closed.is_some() && (headless || connect.is_some() || settings_dir.is_some() || recovery || read_root.is_some() || write_root.is_some()) {
+        return Err(usage(
+            "--when-closed is for the window that takes agents (Settings › AI Agents); it does not go with --connect, --headless or the options of a headless session",
+        ));
+    }
     // Neither would do anything in a running app.
     let headless = headless || settings_dir.is_some() || recovery;
     if listen.is_some() && !transport_http {
@@ -135,11 +168,17 @@ fn mcp(args: &[String]) -> Outcome {
     } else if let Some(addr) = connect {
         // An explicit address: fail loudly if the app is not there.
         Box::new(Remote::connect(&addr).map_err(|e| Failure::Failed(format!("cannot connect to {addr}: {e}")))?)
+    } else if let Some(dir) = app_settings_dir().filter(|dir| when_closed.is_some() || Saved::read(dir).allows()) {
+        Box::new(Live::new(dir, when_closed))
+    } else if when_closed.is_some() {
+        return Err(Failure::Failed("--when-closed: there is no settings folder, by which the window is found".into()));
     } else {
         match Remote::connect(DEFAULT_ADDR) {
             Ok(remote) => Box::new(remote),
             Err(_) => {
-                crate::io::note(&format!("no app at {DEFAULT_ADDR}; running a headless session"));
+                crate::io::note(&format!(
+                    "no app at {DEFAULT_ADDR}; running a headless session. To work in the open window, turn on Settings › AI Agents › Let AI agents use this window and start this again"
+                ));
                 Box::new(headless_session())
             }
         }

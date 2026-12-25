@@ -34,6 +34,11 @@ pub trait Backend {
     fn has_app(&self) -> bool {
         false
     }
+    /// Whether a call nobody asked for may go out now. The subscribed resources are read again once a second, and that
+    /// must not open an app the person closed.
+    fn at_hand(&self) -> bool {
+        true
+    }
     /// Calls a control method of the running app (`docs/control-protocol.md`), such as
     /// `ui.screenshot`. Without an app it fails with [`NEEDS_APP`].
     fn control(&mut self, method: &str, _params: &Value) -> Result<Value, String> {
@@ -109,9 +114,7 @@ impl Backend for Headless {
         self.0.execute(command, params).map_err(|e| match e {
             // Commands that only change the window live in the app, not in the engine.
             glyphcraft_engine::EngineError::UnknownCommand(_) => {
-                format!(
-                    "{e} (if it is a window or view command, it needs the running app: start the app with --control and attach with `mcp --connect`)"
-                )
+                format!("{e} (if it is a window or view command, it needs the open window: see `glyphcraft-cli mcp --help`)")
             }
             other => other.to_string(),
         })

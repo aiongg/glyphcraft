@@ -80,3 +80,33 @@ fn the_options_of_a_headless_session_ask_for_one() {
     assert_eq!(code, 0, "{err}");
     assert!(!err.contains("no app at"), "the app was not looked for: {err}");
 }
+
+/// `--when-closed` is about the window that takes agents: no option of another way goes with it, and no tool works while
+/// nobody is let in.
+#[test]
+fn the_choice_for_a_closed_app_needs_agents_to_be_let_in() {
+    for args in [&["--headless"][..], &["--connect", "127.0.0.1:1"], &["--settings-dir="], &["--recovery"], &["--automation-read-root", "."]] {
+        let (code, _, err) = mcp(&[&["--when-closed", "error"], args].concat(), "");
+        assert_eq!(code, 2, "{args:?}: {err}");
+        assert!(err.contains("--when-closed is for the window"), "{args:?}: {err}");
+    }
+    let (code, _, err) = mcp(&["--when-closed", "never"], "");
+    assert_eq!(code, 2, "{err}");
+
+    let settings = std::env::temp_dir().join(format!("glyphcraft-cli-mcp-closed-{}", std::process::id()));
+    std::fs::create_dir_all(&settings).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_glyphcraft-cli"))
+        .args(["mcp", "--when-closed", "headless"])
+        .env("GLYPHCRAFT_SETTINGS_DIR", &settings)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let call = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "inspect_document", "arguments": {}}});
+    let _ = child.stdin.take().unwrap().write_all(format!("{call}\n").as_bytes());
+    let out = child.wait_with_output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(text.contains("\"isError\":true") && text.contains("agents may not use GlyphCraft now"), "{text}");
+    let _ = std::fs::remove_dir_all(&settings);
+}
