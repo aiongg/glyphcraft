@@ -17,8 +17,8 @@ use std::time::{Duration, Instant};
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::{Id, Rect, Ui, pos2, vec2};
-use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::external_changes::{DiskLook, DiskState, Seen, looks};
+use glyphcraft_engine::{Session, doc_ref};
 use serde_json::json;
 
 use super::external_changes::COMMAND;
@@ -289,8 +289,8 @@ pub fn show(ui: &mut Ui, whole: Rect, foot: f32, app: &mut GlyphCraftApp) {
         Answer::Review => None,
         Answer::TakeIn => Some("takeIn"),
     };
-    let Some(index) = app.session.documents().iter().position(|d| d.id == doc) else { return };
-    let params = action.map_or_else(|| json!({ "font": index }), |action| json!({ "font": index, "action": action }));
+    let font = doc_ref::of(doc);
+    let params = action.map_or_else(|| json!({ "font": font }), |action| json!({ "font": font, "action": action }));
     app.sent.push(Msg::Shell(CommandRef::with_params(COMMAND.id, params)));
     ui.ctx().request_repaint();
 }

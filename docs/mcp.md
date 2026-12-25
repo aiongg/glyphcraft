@@ -174,7 +174,7 @@ glyphcraft-cli mcp --automation-read-root /work/fonts --automation-write-root /w
     parameter must lie inside the read root, a `write` parameter inside the write root.
   - Form `path`: a path or a list of paths. Form `tables`: `"TAG"`, `"TAG=FILE"` (several
     comma-separated in one string) or `{tag, file?, from?: {font}}`; the file parts are checked.
-    Form `document`: an open document's title or path is left as it is; anything else is checked
+    Form `document`: an open document's title, path or reference (`document:<id>`) is left as it is; anything else is checked
     as a path. Form `pathOrInline`: a path, or the data inline as a list of objects, which hold
     no path and are left as they are. `keywords` are values that are not paths (`"nice"` for a
     list of names).

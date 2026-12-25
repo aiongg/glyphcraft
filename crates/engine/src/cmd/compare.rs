@@ -43,7 +43,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Use Left",
             [],
             None,
-            "{left?: {document?: index|title|path, master?: id|name}, right?: {document?, master?}, row: {category: fontInfo|masterMetrics|glyph|kerning, key: string, first?: string, second?: string}} write the row's value from the left master to the right one, as one undo step in the right document; `key` is the row key compareFonts.diff returns, and a kerning row's `first` and `second`, when given, name the pair. A glyph row copies the master layer's width, shapes, anchors, metrics keys and guides, the glyph's code points (those no other glyph of the receiving font maps), category, subcategory, export flag and metrics keys, and replaces the master's special layers by copies of the giving master's, with the smart-glyph properties they name that the receiving glyph lacks (adding the glyph when the right font lacks it; special layers tied to axis locations are refused when the fonts' axes differ; image paths are rewritten for the receiving document's folder; a copied intermediate layer that would stand where another source of the glyph does is left out of interpolation, as glyph.setSourceActive does it, with a warning); a row the left side has no value for removes the value on the right for font info and kerning, and is refused for metrics and glyphs → {changed, document, master, category, key, warnings?: [string]}",
+            "{left?: {document?: index|title|path|reference, master?: id|name}, right?: {document?, master?}, row: {category: fontInfo|masterMetrics|glyph|kerning, key: string, first?: string, second?: string}} write the row's value from the left master to the right one, as one undo step in the right document; `key` is the row key compareFonts.diff returns, and a kerning row's `first` and `second`, when given, name the pair. A glyph row copies the master layer's width, shapes, anchors, metrics keys and guides, the glyph's code points (those no other glyph of the receiving font maps), category, subcategory, export flag and metrics keys, and replaces the master's special layers by copies of the giving master's, with the smart-glyph properties they name that the receiving glyph lacks (adding the glyph when the right font lacks it; special layers tied to axis locations are refused when the fonts' axes differ; image paths are rewritten for the receiving document's folder; a copied intermediate layer that would stand where another source of the glyph does is left out of interpolation, as glyph.setSourceActive does it, with a warning); a row the left side has no value for removes the value on the right for font info and kerning, and is refused for metrics and glyphs → {changed, document, master, category, key, warnings?: [string]}",
             has_doc,
             use_left
         ),
@@ -52,7 +52,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Use Right",
             [],
             None,
-            "{left?: {document?: index|title|path, master?: id|name}, right?: {document?, master?}, row: {category: fontInfo|masterMetrics|glyph|kerning, key: string, first?: string, second?: string}} write the row's value from the right master to the left one, as one undo step in the left document (see compareFonts.useLeft) → {changed, document, master, category, key, warnings?: [string]}",
+            "{left?: {document?: index|title|path|reference, master?: id|name}, right?: {document?, master?}, row: {category: fontInfo|masterMetrics|glyph|kerning, key: string, first?: string, second?: string}} write the row's value from the right master to the left one, as one undo step in the left document (see compareFonts.useLeft) → {changed, document, master, category, key, warnings?: [string]}",
             has_doc,
             use_right
         ),
@@ -61,7 +61,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Diff Two Masters",
             [],
             None,
-            "{left?: {document?: index|title|path, master?: id|name}, right?: {document?, master?}, categories?: [fontInfo|masterMetrics|glyph|kerning]} the rows whose values differ between two masters of one or two open documents, grouped by category in that order; a value the side lacks is null. Glyph rows summarise each glyph and master layer and list `differences` (width, shapes, anchors, unicodes, category, export, metricsKeys, guides, specialLayers) → {left: {document, title, master}, right: {…}, rows: [{category, key, label, left, right, differences?, first?, second?}], truncated}",
+            "{left?: {document?: index|title|path|reference, master?: id|name}, right?: {document?, master?}, categories?: [fontInfo|masterMetrics|glyph|kerning]} the rows whose values differ between two masters of one or two open documents, grouped by category in that order; a value the side lacks is null. Glyph rows summarise each glyph and master layer and list `differences` (width, shapes, anchors, unicodes, category, export, metricsKeys, guides, specialLayers) → {left: {document, title, master}, right: {…}, rows: [{category, key, label, left, right, differences?, first?, second?}], truncated}",
             has_doc,
             diff
         ),
@@ -70,7 +70,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Family Comparison Report",
             [],
             None,
-            "{documents?: [index|title|path], attribute: componentNames|anchors|leftKerningGroup|rightKerningGroup|glyphs, filter?: all|missingInOne|ignoreIfMissingInOne, offset?: number, limit?: number} one glyph attribute across open documents (default: all, in the order they were opened), read from each document's first master. A cell is null when the value is empty and {missing: true} when the document has no such glyph. all: glyphs with a value in some document; missingInOne: glyphs absent from at least one document; ignoreIfMissingInOne: glyphs with a value that every document has → {columns: [{document, title, master}], total, rows: [{glyph, cells, same}]}",
+            "{documents?: [index|title|path|reference], attribute: componentNames|anchors|leftKerningGroup|rightKerningGroup|glyphs, filter?: all|missingInOne|ignoreIfMissingInOne, offset?: number, limit?: number} one glyph attribute across open documents (default: all, in the order they were opened), read from each document's first master. A cell is null when the value is empty and {missing: true} when the document has no such glyph. all: glyphs with a value in some document; missingInOne: glyphs absent from at least one document; ignoreIfMissingInOne: glyphs with a value that every document has → {columns: [{document, title, master}], total, rows: [{glyph, cells, same}]}",
             has_doc,
             report
         ),

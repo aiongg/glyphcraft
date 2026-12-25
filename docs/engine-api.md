@@ -50,6 +50,11 @@ result keys. `commands.list {detail: true}` adds them as `paramKeys` and `result
 `inputSchema` per command, for generating forms. `commands.search {text}` ranks commands for a palette.
 `cargo xtask commands-doc` writes the whole catalogue to `docs/commands.md`.
 
+**Which open font.** Between calls a UI keeps `DocState::id`, never a position or a title. `doc_ref::of(id)` writes it as the
+parameters take it (`document:12`), `doc_ref::choices` lists the open fonts for a pop-up with labels that differ, and
+`doc_ref::find` is the one lookup behind every parameter that names an open font. `doc_ref::PARAMS` lists those parameters: a
+new command that takes an open font gets its row there, so that dialogs hold a reference and macros a name.
+
 ### Interactions: drags and previews
 
 A drag or a dialog with a live preview is one interaction:

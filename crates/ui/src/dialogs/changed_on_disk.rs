@@ -15,6 +15,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use craft::ui::sections::{DialogRole, FooterButton};
 use egui::Ui;
+use glyphcraft_engine::doc_ref;
 use serde_json::{Map, Value, json};
 
 use super::windows;
@@ -148,11 +149,11 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     let about = About::Font { id, title: asked.title };
     let msg = match answer {
         Answer::Review => {
-            let Some(at) = app.session.documents().iter().position(|d| d.id == id) else {
+            if app.session.position_of(id).is_none() {
                 app.status = about.closed();
                 return;
-            };
-            Msg::Shell(CommandRef::with_params(REVIEW.id, json!({ "font": at })))
+            }
+            Msg::Shell(CommandRef::with_params(REVIEW.id, json!({ "font": doc_ref::of(id) })))
         }
         Answer::Replace => Msg::For(about, Box::new(Msg::run("file.save", Value::Object(asked.params)))),
         Answer::SaveAs => Msg::For(about, Box::new(Msg::run("file.saveAs", json!({})))),

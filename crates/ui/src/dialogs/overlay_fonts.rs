@@ -26,6 +26,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use craft::ui::text::{NumberField, TextField};
 use egui::{ColorImage, Ui};
+use glyphcraft_engine::doc_ref;
 use glyphcraft_geom::{Affine, BezPath};
 use glyphcraft_render::{Style, render_path};
 use serde_json::{Map, Value, json};
@@ -67,7 +68,7 @@ pub const COMMANDS: &[UiCommand] = &[UiCommand {
     label: "Overlay Fonts…",
     menu: &["Font"],
     shortcut: None,
-    params: "{layers?: [{font: index|title|path, master?, color?: \"#RRGGBBAA\", opacity?: 0 to 1, offset?: [x, y], scale?}] (default: one per open document, bottom first), output?: \"colorLayers\"|\"masters\" (default colorLayers), glyphs?: [names] (the preview's glyphs; default the shown glyph, else the font's first three), run?: bool} without run, open the dialog with these settings and preview them with font.overlayPreview; with run, run font.overlayFonts with the dialog's settings (or the ones given) and close it",
+    params: "{layers?: [{font: index|title|path|reference, master?, color?: \"#RRGGBBAA\", opacity?: 0 to 1, offset?: [x, y], scale?}] (default: one per open document, bottom first), output?: \"colorLayers\"|\"masters\" (default colorLayers), glyphs?: [names] (the preview's glyphs; default the shown glyph, else the font's first three), run?: bool} without run, open the dialog with these settings and preview them with font.overlayPreview; with run, run font.overlayFonts with the dialog's settings (or the ones given) and close it",
 }];
 
 pub const MODULE: Module = Module { commands: COMMANDS, run: run_command };
@@ -93,7 +94,7 @@ const PICTURE_KEY: u64 = 0x6f76_6572_6c61_7900;
 /// One source: an open document and how it is stacked.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Source {
-    /// The document's position among the open documents, as text (the pop-up's value).
+    /// The document's reference ([`doc_ref`]).
     pub font: String,
     pub color: String,
     pub opacity: Option<f64>,
@@ -103,15 +104,15 @@ pub struct Source {
 }
 
 impl Source {
-    fn new(font: usize, at: usize) -> Source {
+    fn new(font: String, at: usize) -> Source {
         let color = SOURCE_COLORS.get(at % SOURCE_COLORS.len()).copied().unwrap_or("#000000FF");
-        Source { font: font.to_string(), color: color.into(), opacity: Some(1.0), scale: Some(1.0), dx: Some(0.0), dy: Some(0.0) }
+        Source { font, color: color.into(), opacity: Some(1.0), scale: Some(1.0), dx: Some(0.0), dy: Some(0.0) }
     }
 
     /// The source as `font.overlayFonts` takes it.
     fn param(&self) -> Value {
         let mut m = Map::new();
-        m.insert("font".into(), self.font.trim().parse::<u64>().map_or_else(|_| json!(self.font), |i| json!(i)));
+        m.insert("font".into(), json!(self.font));
         if !self.color.trim().is_empty() {
             m.insert("color".into(), json!(self.color.trim()));
         }
@@ -125,17 +126,12 @@ impl Source {
         Value::Object(m)
     }
 
-    /// A source from a `layers` entry; `None` for an entry that is no object or names no font.
+    /// A source from a settled `layers` entry ([`doc_ref::settle`]); `None` for an entry that is no object or names no font.
     fn from_param(entry: &Value, at: usize) -> Option<Source> {
-        let font = match entry.get("font")? {
-            Value::Number(n) => n.to_string(),
-            Value::String(s) => s.clone(),
-            _ => return None,
-        };
+        let font = entry.get("font")?.as_str()?.to_string();
         let number = |key: &str| entry.get(key).and_then(Value::as_f64).filter(|v| v.is_finite());
         let offset = |i: usize| entry.get("offset").and_then(|o| o.get(i)).and_then(Value::as_f64).filter(|v| v.is_finite());
-        let mut source = Source::new(0, at);
-        source.font = font;
+        let mut source = Source::new(font, at);
         if let Some(color) = entry.get("color").and_then(Value::as_str) {
             source.color = color.chars().take(MAX_COLOR_CHARS).collect();
         }
@@ -254,7 +250,8 @@ pub struct OverlayState {
 /// The settings the dialog opens with: one source per open document, and the shown glyph (else the active font's
 /// first three) to preview.
 fn defaults(app: &GlyphCraftApp) -> Settings {
-    let sources = (0..app.session.documents().len().min(MAX_DEFAULT_SOURCES)).map(|i| Source::new(i, i)).collect();
+    let fonts = doc_ref::choices(&app.session, |_| true).into_iter().take(MAX_DEFAULT_SOURCES);
+    let sources = fonts.enumerate().map(|(at, (font, _))| Source::new(font, at)).collect();
     let glyphs = match &app.view.glyph {
         Some(glyph) => glyph.clone(),
         None => app.session.font().map(|f| f.glyphs.iter().take(3).map(|g| g.name.as_str()).collect::<Vec<_>>().join(" ")).unwrap_or_default(),
@@ -279,7 +276,11 @@ fn given(params: &Value, mut base: Settings) -> Settings {
 }
 
 fn run_command(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
-    let params = &command.params;
+    let mut params = command.params.clone();
+    if let Some(params) = params.as_object_mut() {
+        doc_ref::settle(&app.session, "font.overlayFonts", params)?;
+    }
+    let params = &params;
     if params.get("run").and_then(Value::as_bool) == Some(true) {
         let settings = given(params, app.view.overlay_fonts.settings.clone());
         app.view.overlay_fonts.settings = settings.clone();
@@ -398,8 +399,8 @@ pub struct OverlayDialog {
 impl OverlayDialog {
     fn new(app: &GlyphCraftApp) -> OverlayDialog {
         let state = &app.view.overlay_fonts;
-        let documents =
-            app.session.documents().iter().enumerate().take(MAX_SOURCES).map(|(i, d)| Entry::new(i.to_string(), d.title.clone())).collect();
+        let fonts = doc_ref::choices(&app.session, |_| true).into_iter().take(MAX_SOURCES);
+        let documents = fonts.map(|(font, label)| Entry::new(font, label)).collect();
         OverlayDialog {
             id: dialog_id("font.overlayFonts"),
             settings: state.settings.clone(),
@@ -461,7 +462,8 @@ impl StackDialog for OverlayDialog {
                 }
                 if settings.sources.len() < MAX_SOURCES && Button::new(words.add.clone()).show(ui).clicked() {
                     let at = settings.sources.len();
-                    settings.sources.push(Source::new(0, at));
+                    let font = documents.first().and_then(|entry| entry.value().cloned()).unwrap_or_default();
+                    settings.sources.push(Source::new(font, at));
                 }
                 Segmented::new(words.output.clone(), Bind::bound(&mut settings.output), &outputs).show(ui);
                 TextField::new(words.glyphs.clone(), Bind::bound(&mut settings.glyphs)).limit(MAX_GLYPHS_CHARS).show(ui);

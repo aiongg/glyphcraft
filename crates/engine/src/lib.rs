@@ -1294,7 +1294,7 @@ impl Session {
     }
 
     /// The position of the document with this id.
-    pub(crate) fn position_of(&self, id: u64) -> Option<usize> {
+    pub fn position_of(&self, id: u64) -> Option<usize> {
         self.docs.iter().position(|d| d.id == id)
     }
 

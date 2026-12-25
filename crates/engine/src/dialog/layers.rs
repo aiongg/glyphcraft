@@ -8,8 +8,8 @@
 
 use std::collections::HashSet;
 
-use crate::Session;
 use crate::cmd::background::assign_masters;
+use crate::{Session, doc_ref};
 use glyphcraft_interp::labels::{brace_label, bracket_label};
 use glyphcraft_model::{Font, Glyph};
 use serde_json::{Map, Value, json};
@@ -43,7 +43,7 @@ pub const SPECS: &[DialogSpec] = &[
         .buttons("Compare", ""),
 ];
 
-/// The source words of Assign Background besides a document's position.
+/// The source words of Assign Background besides the reference of an open font ([`doc_ref`]).
 const THIS_FONT: &str = "this";
 const FILE: &str = "file";
 /// Before a master's id in the key of its field.
@@ -73,8 +73,7 @@ fn choice(key: &str, label: &str, choices: Vec<(String, String)>, default: &str,
 fn source_fields(session: &Session) -> Vec<Field> {
     let active = session.doc().map(|d| d.id).ok();
     let mut sources = vec![(THIS_FONT.to_string(), "This Font".to_string()), (FILE.to_string(), "The File Below".to_string())];
-    let others = session.documents().iter().enumerate().filter(|(_, d)| Some(d.id) != active);
-    sources.extend(others.map(|(at, d)| (at.to_string(), d.title.clone())));
+    sources.extend(doc_ref::choices(session, |d| Some(d.id) != active));
     vec![
         choice(
             "source",
@@ -88,17 +87,12 @@ fn source_fields(session: &Session) -> Vec<Field> {
 }
 
 /// Field values from the command's parameters: `font` picks the document, `file` the file.
-fn source_given(session: &Session, given: &Map<String, Value>) -> Result<Map<String, Value>, String> {
+fn source_given(_: &Session, given: &Map<String, Value>) -> Result<Map<String, Value>, String> {
     let mut out = given.clone();
     let source = match (out.remove("font"), out.get("file")) {
-        (Some(Value::Number(at)), _) => at.to_string(),
-        (Some(Value::String(title)), _) => {
-            let at = session.documents().iter().position(|d| d.title == title).ok_or_else(|| format!("no open document is called `{title}`"))?;
-            at.to_string()
-        }
-        (Some(_), _) => return Err("`font` must be an open document's position or title".into()),
-        (None, Some(_)) => FILE.to_string(),
-        (None, None) => THIS_FONT.to_string(),
+        (Some(Value::String(font)), _) if !font.is_empty() => font,
+        (_, Some(_)) => FILE.to_string(),
+        (_, None) => THIS_FONT.to_string(),
     };
     out.entry("source").or_insert_with(|| json!(source));
     Ok(out)
@@ -111,12 +105,10 @@ fn source_params(values: &Map<String, Value>) -> Map<String, Value> {
             // An empty path reaches the command, which says it cannot read it: the font itself is not what was asked.
             out.insert("file".into(), values.get("file").cloned().unwrap_or_else(|| json!("")));
         }
-        Some(at) => {
-            if let Ok(at) = at.parse::<u64>() {
-                out.insert("font".into(), json!(at));
-            }
+        Some(THIS_FONT) | None => {}
+        Some(font) => {
+            out.insert("font".into(), json!(font));
         }
-        None => {}
     }
     out.insert("onUnmatchedMaster".into(), json!("ask"));
     out

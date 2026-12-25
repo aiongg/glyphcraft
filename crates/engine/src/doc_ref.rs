@@ -169,6 +169,34 @@ pub(crate) fn lasting<'a>(docs: &[DocState], command: &str, params: &'a Value) -
     Cow::Owned(out)
 }
 
+/// Gives the parameters of `command` that take an open font its reference, however they name it: what a dialog keeps of the
+/// parameters it is opened on or of a value it is given, since a title or a position may mean another font by the time OK is
+/// pressed. A word with a meaning of its own (`blank`) stays. The error names the parameter; `params` may then be half
+/// settled.
+pub fn settle(s: &Session, command: &str, params: &mut Map<String, Value>) -> Result<(), String> {
+    let mut result = Ok(());
+    for place in params_of(command) {
+        let keywords = keywords_of(command, place);
+        at_place(params, place, &mut |value| {
+            let nothing = value.is_null() || value.as_str().is_some_and(|text| text.is_empty() || keywords.contains(&text));
+            if result.is_err() || nothing {
+                return;
+            }
+            match reference(s, value) {
+                Ok(reference) => *value = Value::String(reference),
+                Err(e) => result = Err(format!("`{}`: {e}", place.replace("[]", ""))),
+            }
+        });
+    }
+    result
+}
+
+/// The words `command` takes at `place` instead of a font.
+fn keywords_of(command: &str, place: &str) -> &'static [&'static str] {
+    let files = crate::find_command(command).map(|c| c.files).unwrap_or_default();
+    files.iter().find(|f| f.name == place).map(|f| f.keywords).unwrap_or_default()
+}
+
 /// Deepest nesting looked through: as deep as JSON text may nest.
 const MAX_NESTED: u32 = 128;
 
@@ -186,6 +214,7 @@ fn holds_reference(value: &Value, depth: u32) -> bool {
 
 fn name_fonts(docs: &[DocState], command: &str, params: &mut Value, depth: u32) {
     for place in params_of(command) {
+        let Some(params) = params.as_object_mut() else { return };
         at_place(params, place, &mut |value| {
             let Some(id) = value.as_str().and_then(id_in) else { return };
             let name = docs.iter().find(|d| d.id == id).map(|d| match d.path.as_deref().filter(|p| may_be_told(p)) {
@@ -210,13 +239,14 @@ fn name_fonts(docs: &[DocState], command: &str, params: &mut Value, depth: u32) 
 }
 
 /// Runs `f` on every value of `params` at `place`, written as in [`PARAMS`].
-fn at_place(params: &mut Value, place: &str, f: &mut dyn FnMut(&mut Value)) {
+fn at_place(params: &mut Map<String, Value>, place: &str, f: &mut dyn FnMut(&mut Value)) {
     let (key, rest) = place.split_once('.').map_or((place, None), |(key, rest)| (key, Some(rest)));
     let (key, list) = key.strip_suffix("[]").map_or((key, false), |key| (key, true));
-    let Some(value) = params.as_object_mut().and_then(|map: &mut Map<String, Value>| map.get_mut(key)) else { return };
-    let mut each = |value: &mut Value| match rest {
-        Some(rest) => at_place(value, rest, f),
-        None => f(value),
+    let Some(value) = params.get_mut(key) else { return };
+    let mut each = |value: &mut Value| match (rest, value) {
+        (Some(rest), Value::Object(inner)) => at_place(inner, rest, f),
+        (Some(_), _) => {}
+        (None, value) => f(value),
     };
     match value {
         Value::Array(items) if list => items.iter_mut().for_each(each),
@@ -312,6 +342,30 @@ mod tests {
                 {"command": "font.overlayFonts", "params": {"layers": [{"font": "Untitled"}, {"font": 1}]}},
             ]})
         );
+    }
+
+    /// Whatever way a font is named, a dialog holds its reference; words, empty values and other parameters stay.
+    #[test]
+    fn a_dialog_holds_references() {
+        let s = session();
+        let ids: Vec<u64> = s.documents().iter().map(|d| d.id).collect();
+        let settled = |command: &str, params: Value| {
+            let mut params = params.as_object().unwrap().clone();
+            settle(&s, command, &mut params).map(|()| Value::Object(params))
+        };
+        assert_eq!(
+            settled("font.mergeFontsToMasters", json!({"fonts": [0, "/fonts/b/Brand.glyphcraft", "Untitled", of(ids[1])], "family": "Untitled"})),
+            Ok(json!({"fonts": [of(ids[0]), of(ids[1]), of(ids[2]), of(ids[1])], "family": "Untitled"}))
+        );
+        assert_eq!(
+            settled("font.overlayFonts", json!({"layers": [{"font": 1, "scale": 2}, {"scale": 1}, 7]})),
+            Ok(json!({"layers": [{"font": of(ids[1]), "scale": 2}, {"scale": 1}, 7]}))
+        );
+        for kept in [json!({"insert": "blank"}), json!({"insert": ""}), json!({"insert": null}), json!({"name": "Untitled"})] {
+            assert_eq!(settled("cid.editSubfonts", kept.clone()), Ok(kept));
+        }
+        let two = settled("font.interpolateFonts", json!({"a": "Untitled", "b": "Brand"})).unwrap_err();
+        assert!(two.starts_with("`b`: ") && two.contains(&of(ids[0])) && two.contains(&of(ids[1])), "{two}");
     }
 
     /// The table names commands and parameters that exist.

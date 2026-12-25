@@ -8,6 +8,7 @@
 //! | `compareFonts.setView {selected?, collapsed?}` | selects a row, and collapses or expands the category headings |
 
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_engine::doc_ref;
 use serde_json::{Map, Value, json};
 
 use super::commands::{Module, UiCommand};
@@ -28,7 +29,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Compare Fonts…",
         menu: &["Edit", "Compare"],
         shortcut: None,
-        params: "{left?: {document?: index|title|path, master?: id|name}, right?: {document?, master?}} show the Compare Fonts panel on two masters of one or two open documents. A side not given keeps the panel's last one (the first time: the active document on the left, the next open document on the right, or the active document's second master when no other document is open); a document given without a master takes its first master. The rows are compareFonts.diff's for the two sides; ui.inspect reports the panel under compareFonts",
+        params: "{left?: {document?: index|title|path|reference, master?: id|name}, right?: {document?, master?}} show the Compare Fonts panel on two masters of one or two open documents. A side not given keeps the panel's last one (the first time: the active document on the left, the next open document on the right, or the active document's second master when no other document is open); a document given without a master takes its first master. The rows are compareFonts.diff's for the two sides; ui.inspect reports the panel under compareFonts",
     },
     UiCommand {
         id: "compareFonts.setView",
@@ -79,7 +80,7 @@ pub fn shows(app: &GlyphCraftApp) -> bool {
 
 /// The position of the open document `document` (a session id).
 pub fn position(app: &GlyphCraftApp, document: u64) -> Option<usize> {
-    app.session.documents().iter().position(|d| d.id == document)
+    app.session.position_of(document)
 }
 
 /// `side` while its document is open; a master the document no longer has becomes its first.
@@ -102,9 +103,10 @@ fn default_sides(app: &GlyphCraftApp) -> Option<(CompareSide, CompareSide)> {
     Some((left, right))
 }
 
-/// One side's parameters for the compare commands: `{document: position, master?}`.
-pub fn side_value(index: usize, master: &str) -> Value {
-    if master.is_empty() { json!({ "document": index }) } else { json!({ "document": index, "master": master }) }
+/// One side's parameters for the compare commands: `{document: reference, master?}`.
+pub fn side_value(document: u64, master: &str) -> Value {
+    let document = doc_ref::of(document);
+    if master.is_empty() { json!({ "document": document }) } else { json!({ "document": document, "master": master }) }
 }
 
 /// One side's parameters for `compareFonts.diff`: what the command was given, the rest from `side`.
@@ -123,9 +125,7 @@ fn side_params(app: &GlyphCraftApp, given: Option<&Value>, side: &CompareSide) -
             out.insert("document".into(), d.clone());
         }
         None => {
-            if let Some(i) = position(app, side.document) {
-                out.insert("document".into(), json!(i));
-            }
+            out.insert("document".into(), json!(doc_ref::of(side.document)));
         }
     }
     match field("master") {
@@ -250,7 +250,12 @@ fn set_view(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
 pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
     let st = &app.view.compare_fonts;
     let model = &app.models.compare_fonts;
-    let side = |s: &Option<CompareSide>| s.as_ref().and_then(|s| position(app, s.document).map(|i| side_value(i, &s.master)));
+    // Positions, as `document.inspect` lists the documents.
+    let side = |s: &Option<CompareSide>| {
+        let s = s.as_ref()?;
+        let document = position(app, s.document)?;
+        Some(if s.master.is_empty() { json!({"document": document}) } else { json!({"document": document, "master": s.master}) })
+    };
     state.insert(
         "compareFonts".into(),
         json!({

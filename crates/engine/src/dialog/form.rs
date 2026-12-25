@@ -80,6 +80,7 @@ pub fn build(
 ) -> Result<Built, String> {
     let mut shaped = None;
     let mut given = given.clone();
+    crate::doc_ref::settle(session, spec.command, &mut given)?;
     let mut title = None;
     let mut required = Vec::new();
     let fields = match spec.fields {
@@ -167,7 +168,7 @@ impl Built {
         let mut errors = Vec::new();
         let mut taken = Vec::new();
         for (key, raw) in changes {
-            match self.field(key).and_then(|f| f.check(raw)) {
+            match self.settled(session, key, raw).and_then(|raw| self.field(key)?.check(&raw)) {
                 Ok(v) => {
                     self.values.insert(key.clone(), v);
                     taken.push(key.clone());
@@ -194,6 +195,13 @@ impl Built {
             errors.push((None, format!("{}: select a glyph first", self.title)));
         }
         errors
+    }
+
+    /// `raw` for the field `key`, with the open fonts it names as references.
+    fn settled(&self, session: &Session, key: &str, raw: &Value) -> Result<Value, String> {
+        let mut one = Map::from_iter([(key.to_string(), raw.clone())]);
+        crate::doc_ref::settle(session, self.spec.command, &mut one)?;
+        Ok(one.remove(key).unwrap_or(Value::Null))
     }
 
     /// A previewing dialog with nothing to act on. A module's dialog is given the module's id, which names no glyph.

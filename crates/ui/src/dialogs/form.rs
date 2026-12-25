@@ -13,6 +13,7 @@
 
 use craft::host::{PickId, PickRequest, Picked};
 use glyphcraft_engine::cmd::every_master::Open;
+use glyphcraft_engine::doc_ref;
 use serde_json::{Map, Value, json};
 
 use std::collections::HashMap;
@@ -385,6 +386,7 @@ fn open_one(
             given.entry(key).or_insert(value);
         }
     }
+    doc_ref::settle(&app.session, spec.command, &mut given)?;
     let fields = match spec.fields {
         Fields::Filter => fields::filter_fields(&super::filter_entry(spec.command).ok_or_else(|| format!("`{}` is not a filter", spec.command))?)?,
         Fields::Fixed(list) => list(&app.session),
@@ -655,7 +657,9 @@ fn for_every_weight(app: &GlyphCraftApp, run: CommandRef) -> (CommandRef, Option
 /// `ui.dialog.set`: gives a field a value and previews it → the `ui.dialog.inspect` reply.
 pub fn set(app: &mut GlyphCraftApp, key: &str, value: &Value) -> Result<Value, String> {
     let d = app.dialogs.open.as_mut().ok_or("no dialog is open")?;
-    let checked = d.field(key)?.check(value)?;
+    let mut one = Map::from_iter([(key.to_string(), value.clone())]);
+    doc_ref::settle(&app.session, &d.command, &mut one)?;
+    let checked = d.field(key)?.check(one.get(key).unwrap_or(value))?;
     d.put(key, checked);
     if d.editing.as_ref().is_some_and(|e| e.field == key) {
         d.editing = None;
