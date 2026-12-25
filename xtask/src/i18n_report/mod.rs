@@ -585,6 +585,8 @@ impl Rows {
             let messages = self.rows.remove(&key).unwrap_or_default();
             if let Some(entry) = self.rows.get_mut(&plain(&key.1)).and_then(|entries| entries.first_mut()) {
                 for message in messages {
+                    // A message is more than what only looks like a name.
+                    entry.kind = entry.kind.min(message.kind);
                     entry.old &= message.old;
                     entry.places.extend(message.places);
                 }

@@ -290,8 +290,8 @@ pub struct Glyphs {
     focus_find: bool,
     /// The left pane with the search field showed in the last pass.
     left_showed: bool,
-    /// Properties showed in the last pass.
-    right_showed: bool,
+    /// Properties shows in this pass.
+    right_shows: bool,
     /// The search field has the keyboard, and Enter was pressed in it in this pass.
     in_find: bool,
     enter_find: bool,
@@ -349,7 +349,7 @@ impl Default for Glyphs {
             dialog: false,
             focus_find: false,
             left_showed: false,
-            right_showed: false,
+            right_shows: false,
             in_find: false,
             enter_find: false,
             run: None,
@@ -1251,7 +1251,6 @@ impl Place for Glyphs {
     fn middle(&mut self, ui: &mut Ui, canvas: &Response, cx: &mut PlaceCx<'_>) {
         // A field that does not show would take the keyboard whenever its pane comes back.
         let left_showed = std::mem::take(&mut self.left_showed);
-        let right_showed = std::mem::take(&mut self.right_showed);
         self.focus_find &= left_showed;
         self.in_find &= left_showed;
         let enter_find = std::mem::take(&mut self.enter_find) && left_showed;
@@ -1320,7 +1319,7 @@ impl Place for Glyphs {
         if !self.adds_held || self.enter_adds.is_none() {
             self.adds_found = self.in_find;
             let says = self.says_adds(WindowHost::of(ui.ctx()).typing(), cx, &words);
-            self.enter_adds = says.filter(|_| !(right_showed && self.adds_chosen()));
+            self.enter_adds = says.filter(|_| !(self.right_shows && self.adds_chosen()));
         }
         let extra = Extra { table: &self.table, kinds: &kinds, stale: &stale, unmatched: &unmatched };
         let whole = ui.available_rect_before_wrap();
@@ -1358,8 +1357,11 @@ impl Place for Glyphs {
         self.table_menus(ui, canvas, cx, &words, &kinds);
     }
 
+    fn right_shows(&mut self, shows: bool) {
+        self.right_shows = shows;
+    }
+
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
-        self.right_showed = true;
         let words = Env::of(ui).words::<GlyphsWords>();
         let names = self.real(cx);
         let row = |id: &'static str, words: &str| MenuRow::new(id, words).off(names.is_empty());

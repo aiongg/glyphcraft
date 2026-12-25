@@ -154,6 +154,11 @@ pub trait Place {
         let _ = (ui, cx);
     }
 
+    /// Told in every pass, before the middle is drawn: whether the right pane shows. In a narrow window an open one may not.
+    fn right_shows(&mut self, shows: bool) {
+        let _ = shows;
+    }
+
     /// The least width of a right pane that is one panel: it has the whole height, scrolls by itself and can have a bottom
     /// row ([`kit::panel::body_and_foot`]). `None` for a pane the window scrolls.
     fn right_panel(&self) -> Option<f32> {
