@@ -48,7 +48,7 @@
 "edit.copyMetrics" = "Gives other glyphs the width or sidebearings of one glyph without moving its outlines into them."
 "edit.copyAttributes" = "Copies the look of a path, the type and name of a point or the tags of a glyph, to apply elsewhere."
 "edit.pasteAttributes" = "Gives the selected objects or glyphs the copied look, point settings or tags."
-"edit.copyLayerToLayer" = "Copies the paths and components of one layer into another layer of the chosen glyphs."
+"edit.copyLayerToLayer" = "Copies the paths and components of one layer into another layer of the chosen glyphs. An empty layer also gets the width."
 "edit.findAndReplace" = "Renames glyphs by replacing text in their names, and updates the places that use them."
 "edit.find" = "Searches the font for glyphs and can add the ones you pick to the text you are editing."
 "edit.selectAll" = "Selects every point of the layer, then anchors and components too if you repeat it. In Font View it selects every listed glyph."
