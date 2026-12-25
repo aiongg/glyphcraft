@@ -15,7 +15,7 @@ use super::family::same;
 use super::faults::{Fault, What as Broken};
 use super::{Change, Drag, Show, Typing, Weights, WeightsWords, What, fill};
 use crate::places::edit::space::links::{self, Entered};
-use crate::places::kit::{self, lay, number, press, say};
+use crate::places::kit::{self, Way, lay, number, press, say};
 use crate::places::shared::line::{Side, Stage};
 use crate::places::shared::order::Kind;
 use crate::places::shared::store::{Drawn, View};
@@ -137,12 +137,14 @@ impl Weights {
             painter.rect_filled(rect.shrink(4.0), look.radius + 2.0, look.soft.gamma_multiply(0.45));
         }
         // The name, and where the letter comes from when it is no drawing of the row.
+        // The columns stand along the axis in every language; the words in one begin where one begins to read.
+        let way = Way::of(*rect);
         let left = rect.left() + gap::L + 4.0;
         let face = if held { bold(size::TEXT) } else { font(size::TEXT) };
         let title = kit::text::lay_in(&painter, &column.weight.name, face, if held { look.hold } else { look.text }, rect.width() - 28.0);
         let after = left + title.size().x + gap::S;
         let y = rect.top() + 26.0;
-        painter.galley(Align2::LEFT_CENTER.anchor_size(pos2(left, y), title.size()).min, title, look.text);
+        painter.galley(way.rect(Align2::LEFT_CENTER.anchor_size(pos2(left, y), title.size())).min, title, look.text);
         let note = match column.source {
             Source::Drawn(_) => "",
             Source::Only(_) => words.only.as_str(),
@@ -150,7 +152,8 @@ impl Weights {
         };
         let room = rect.right() - gap::S - after;
         if lay(&painter, note, font(size::SMALL), look.quiet).size().x <= room {
-            kit::text::say_on(&painter, pos2(after, y), Align2::LEFT_CENTER, note, font(size::SMALL), look.quiet);
+            let (at, anchor) = (way.pos(pos2(after, y)), way.anchor(Align2::LEFT_CENTER));
+            kit::text::say_on(&painter, at, anchor, note, font(size::SMALL), look.quiet);
         }
 
         // A letter the person moved goes under the name and the numbers.
@@ -219,6 +222,7 @@ impl Weights {
             (What::Width, words.width.as_str(), Some(letter.width), !derived),
             (What::Side(Side::Right), words.right.as_str(), (!empty).then(|| letter.right()), !empty && !derived),
         ];
+        // Left is the left of the letter: the numbers keep their order in every language.
         let (across, step) = if rect.width() < NARROW { (2, 32.0) } else { (4, 0.0) };
         let wide = (rect.width() - 28.0) / across as f32;
         let top = rect.bottom() - if across == 2 { 70.0 } else { 46.0 };

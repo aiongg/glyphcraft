@@ -213,6 +213,7 @@ fn pictures(ui: &mut Ui, cx: &PlaceCx<'_>, listing: &Listing, problem: &Problem,
         let wide = rect.width() / across as f32;
         for (i, master) in line.iter().enumerate() {
             let Some(id) = &master.weight.drawn else { continue };
+            // From the left in every language, as the masters stand along the axis.
             let cell = Rect::from_min_size(pos2(rect.left() + i as f32 * wide, rect.top()), vec2(wide, rect.height()));
             let name = fill(&fill(words.picture.as_str(), "glyph", &shown), "name", &master.weight.name);
             let response = press(ui, cell, ui.scope_id().with(("compatibility.picture", nth, i)), &name, true);

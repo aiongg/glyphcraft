@@ -20,9 +20,8 @@ use serde_json::{Value, json};
 
 use super::frame::finds::{self, Thing, Typed};
 use super::frame::search::Goal;
-use super::kit;
-use super::kit::Icon;
 use super::kit::panel::{self, Row, RowTurn, Section};
+use super::kit::{self, Icon, Way};
 use super::release::work::Checked;
 use super::tokens::{Look, part};
 use super::{Place, PlaceCx, inset};
@@ -479,7 +478,10 @@ impl Place for Info {
         let left = Rect::from_min_max(room.min, pos2(room.left() + wide, room.bottom()));
         let right = Rect::from_min_max(pos2(left.right() + 1.0, room.top()), room.max);
         ui.painter().rect_filled(room, 0.0, look.pane);
-        ui.painter().vline(left.right() + 0.5, room.y_range(), look.rule());
+        // The list of pages comes first: from the right it stands at the right.
+        let way = Way::of(room);
+        ui.painter().vline(way.x(left.right() + 0.5), room.y_range(), look.rule());
+        let (left, right) = (way.rect(left), way.rect(right));
         let mut going = kit::part(ui, left, "pages", Layout::top_down(Align::Min), |ui| inset(ui, part::SIDE, |ui| self.list(ui, cx, &words)));
         if !self.find.trim().is_empty() && going.is_none() {
             going = kit::part(ui, right, "answers", Layout::top_down(Align::Min), |ui| self.found(ui, &words));

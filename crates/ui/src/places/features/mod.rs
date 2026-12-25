@@ -55,7 +55,7 @@ use self::rules::Rules;
 use self::suggest::Suggested;
 use self::trial::Trials;
 use super::kit::panel::{self, Choice, List, Number, Text, Turn};
-use super::kit::{self, Icon};
+use super::kit::{self, Icon, Way, way};
 use super::proof::effects::Effects;
 use super::proof::set::Shapers;
 use super::properties::{Of, Properties, Thing, p31_feature};
@@ -319,6 +319,7 @@ impl Place for FeaturesPlace {
         let weight = field(all.right() - WEIGHT_FIELD, all.right());
         let size = field(weight.left() - part::S - SIZE_FIELD, weight.left() - part::S);
         let text = field(all.left(), (all.left() + TEXT_FIELD).min(size.left() - part::M));
+        let [weight, size, text] = [weight, size, text].map(|at| Way::of(all).rect(at));
         let name = words.text.as_str();
         let take = self.wish > 0;
         let line = |ui: &mut Ui| Text::new(name, None).placeholder(name).icon(Icon::Type).take(take).live(ui, text, &mut self.text);
@@ -431,10 +432,11 @@ impl Place for FeaturesPlace {
         }
         // With these one goes along the rules of the page; the arrows up and down else go along the list at the left.
         let along = matches!(press.key, Key::ArrowUp | Key::ArrowDown) && chosen;
-        if along || press.key == Key::ArrowRight {
+        let key = way::key(press.key);
+        if along || key == Key::ArrowRight {
             cx.uses_middle(ui.ctx());
         }
-        match press.key {
+        match key {
             Key::ArrowUp if chosen => self.rules.step(-1),
             Key::ArrowDown if chosen => self.rules.step(1),
             Key::ArrowRight if !chosen && !self.rules.code && self.files.chosen.is_none() => self.rules.step(1),

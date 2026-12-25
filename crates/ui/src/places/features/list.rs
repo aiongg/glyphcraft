@@ -17,7 +17,7 @@ use super::{FeaturesPlace, FeaturesWords, Ready, picture};
 use crate::app::models::font_features::{EntryRow, FeaturesModel};
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, HeadIcon, MenuRow, Row, RowTurn, Section};
-use crate::places::kit::{self, Icon};
+use crate::places::kit::{self, Icon, Way};
 use crate::places::proof::effects::{self, Sample};
 use crate::places::shared::order::Order;
 use crate::places::tokens::{Look, part};
@@ -246,7 +246,7 @@ impl FeaturesPlace {
                 ui.scroll_to_rect(rect, None);
             }
             if self.pane.ask_menu && self.chosen(model).last() == Some(&key) {
-                acts.push(Act::Menu(key.clone(), rect.left_bottom()));
+                acts.push(Act::Menu(key.clone(), Way::of(rect).pos(rect.left_bottom())));
             }
             if let Some(fresh) = self.pane.edit.as_ref().filter(|e| e.key == key).map(|e| e.fresh) {
                 ui.allocate_space(rect.size());
@@ -407,7 +407,7 @@ fn next_row(ui: &Ui) -> Rect {
 
 /// The room of a picture beside a grip that is not there.
 fn right_of(rect: Rect) -> Rect {
-    rect.with_min_x(rect.left() + GRIP)
+    Way::of(rect).rect(rect.with_min_x(rect.left() + GRIP))
 }
 
 /// Draws what a feature makes of a few glyphs, or those it takes where nothing comes of them.

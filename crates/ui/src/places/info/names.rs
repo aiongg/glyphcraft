@@ -11,8 +11,8 @@ use serde_json::{Value, json};
 
 use super::fields::{self, Fields};
 use crate::places::PlaceCx;
-use crate::places::kit;
 use crate::places::kit::panel::{self, Button, Choice, List, Section, Text};
+use crate::places::kit::{self, Way};
 use crate::places::release::work::Desk;
 use crate::places::tokens::{Look, font, part};
 
@@ -292,12 +292,13 @@ fn styles(ui: &mut Ui, cx: &mut PlaceCx<'_>, language: Option<&str>, fields: &mu
     // The field of the name keeps half of the row.
     let wide = LINK.min(((ui.available_width() / 2.0) / keys.len() as f32 - part::M).max(0.0));
     let cells = |row: Rect| -> (Rect, Vec<Rect>) {
+        let way = Way::of(row);
         let left = row.right() - keys.len() as f32 * (wide + part::M);
         let lists = (0..keys.len()).map(|nth| {
             let x = left + part::M + nth as f32 * (wide + part::M);
-            Rect::from_min_size(pos2(x, row.top()), vec2(wide, row.height()))
+            way.rect(Rect::from_min_size(pos2(x, row.top()), vec2(wide, row.height())))
         });
-        (Rect::from_min_max(row.min, pos2(left, row.bottom())), lists.collect())
+        (way.rect(Rect::from_min_max(row.min, pos2(left, row.bottom()))), lists.collect())
     };
     let (title, heads) = cells(panel::one(ui));
     let head = |rect: Rect, words: &str| kit::lay_line(ui, rect.left_center(), words, font(part::TEXT), look.quiet, rect.width());
