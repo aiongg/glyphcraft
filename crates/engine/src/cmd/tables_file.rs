@@ -325,7 +325,8 @@ fn extract_path(font: &Path, out_dir: Option<&Path>, tag: Tag, file: Option<&Pat
 }
 
 /// Writes the extracted tables, refusing before writing any when `noClobber` forbids one, or when
-/// one would replace the font, another table or `output`, the changed font.
+/// one would replace the font, another table or `output`, the changed font. The caller runs it in
+/// [`file_io::write_together`].
 fn write_extracted(
     p: &Params<'_>,
     loaded: &Loaded,
@@ -334,7 +335,7 @@ fn write_extracted(
     warnings: &mut Vec<String>,
 ) -> Result<Vec<Value>> {
     let out_dir = p.opt_str("outputDir")?.map(PathBuf::from);
-    let no_clobber = p.bool_or("noClobber", false)?;
+    let req = OutputRequest { no_clobber: p.bool_or("noClobber", false)?, ..OutputRequest::default() };
     let mut planned = Vec::new();
     let mut places = std::collections::BTreeSet::new();
     let font = file_io::resolved(&loaded.path);
@@ -355,14 +356,13 @@ fn write_extracted(
         if !places.insert(place) {
             return Err(p.bad(format!("two tables would both be written to {}", path.display())));
         }
-        if no_clobber && glyphcraft_format::output::exists(&path) {
-            return Err(EngineError::Io(format!("{} exists and noClobber is set", path.display())));
-        }
+        file_io::check_output(&path, &req)?;
         planned.push((*tag, path, data));
     }
-    let req = OutputRequest::default();
     let mut files = Vec::with_capacity(planned.len());
     for (tag, path, data) in planned {
+        // Before its folder is made: this notes what a failure has to put back.
+        glyphcraft_format::output::check_clobber(&path)?;
         if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
             create_dir(dir)?;
         }
@@ -450,7 +450,7 @@ fn tables_extract(_: &mut Session, p: &Value) -> Result<Value> {
         None => return Err(p.bad("`tables` is required")),
     };
     let mut warnings = Vec::new();
-    let files = write_extracted(&p, &loaded, &items, None, &mut warnings)?;
+    let files = file_io::write_together(|| write_extracted(&p, &loaded, &items, None, &mut warnings))?;
     Ok(json!({ "files": files, "warnings": warnings }))
 }
 
@@ -538,13 +538,16 @@ fn tables_edit(_: &mut Session, p: &Value) -> Result<Value> {
         None => None,
     };
     // Refuse a clobbered output before extracting anything.
-    if let Some(out) = output.as_ref().filter(|o| req.no_clobber && !req.in_place && glyphcraft_format::output::exists(o)) {
-        return Err(EngineError::Io(format!("{} exists and noClobber is set", out.display())));
+    if let Some(out) = &output {
+        file_io::check_output(out, &req)?;
     }
-    let files = write_extracted(&p, &loaded, &extract, output.as_deref(), &mut warnings)?;
-    if let (Some(bytes), Some(out)) = (&bytes, &output) {
-        file_io::write_output(out, bytes, &req)?;
-    }
+    let files = file_io::write_together(|| {
+        let files = write_extracted(&p, &loaded, &extract, output.as_deref(), &mut warnings)?;
+        if let (Some(bytes), Some(out)) = (&bytes, &output) {
+            file_io::write_output(out, bytes, &req)?;
+        }
+        Ok(files)
+    })?;
     Ok(json!({ "files": files, "output": output, "deleted": deleted, "added": added, "replaced": replaced, "warnings": warnings }))
 }
 

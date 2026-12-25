@@ -302,10 +302,9 @@ pub fn extras(kind: InputKind, bytes: &[u8]) -> glyphcraft_container::Extras {
 /// root: a derived output beside the input, or the input itself with `inPlace`, is not a
 /// parameter the command checks before it runs.
 pub fn write_output(path: &Path, bytes: &[u8], req: &OutputRequest) -> Result<()> {
-    check_write(path)?;
-    if req.no_clobber && !req.in_place && glyphcraft_format::output::exists(path) {
-        return Err(EngineError::Io(format!("{} exists and noClobber is set", path.display())));
-    }
+    check_output(path, req)?;
+    // Before any folder is made: this also notes what a failed [`write_together`] has to put back.
+    output::check_clobber(path)?;
     let created = create_output_dir(req)?;
     let written = glyphcraft_format::write_atomic(path, bytes);
     if written.is_err() {
@@ -313,6 +312,33 @@ pub fn write_output(path: &Path, bytes: &[u8], req: &OutputRequest) -> Result<()
     }
     written?;
     Ok(())
+}
+
+/// Refuses an output file that is a folder, one outside the write root and, with `noClobber`, one
+/// that exists. A command that writes several files asks this about every one of them before it
+/// writes the first.
+pub fn check_output(path: &Path, req: &OutputRequest) -> Result<()> {
+    check_font_output(path, req)?;
+    if crate::io::is_folder(path) {
+        return Err(EngineError::Io(format!("cannot write {}: it is a folder", path.display())));
+    }
+    Ok(())
+}
+
+/// [`check_output`] for a font that can be a folder (a UFO, a `.glyphspackage`).
+pub fn check_font_output(path: &Path, req: &OutputRequest) -> Result<()> {
+    check_write(path)?;
+    if req.no_clobber && !req.in_place && output::exists(path) {
+        return Err(EngineError::Io(format!("{} exists and noClobber is set", path.display())));
+    }
+    Ok(())
+}
+
+/// Runs `write`, which writes several files that belong together. When it fails, the files it wrote
+/// are put back as they were and the folders made for them are removed; the error names any file
+/// that could not be put back.
+pub fn write_together<T>(write: impl FnOnce() -> Result<T>) -> Result<T> {
+    undone(glyphcraft_format::rollback::atomic(write))
 }
 
 /// Creates the request's `outputDir` when it is missing. Answers the folders this call created,
@@ -489,7 +515,6 @@ pub fn commit(staged: &[Staged]) -> Result<()> {
 }
 
 /// The error of a failed [`glyphcraft_format::rollback::atomic`] run, naming what was not put back.
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn undone<T>(run: std::result::Result<T, (EngineError, Vec<PathBuf>)>) -> Result<T> {
     run.map_err(|(e, left)| {
         if left.is_empty() {
