@@ -57,8 +57,9 @@ craft::ui::words! {
         /// The hand does it, not a key.
         drag: "glyphcraftToolKeys.drag" = "Drag";
         new_line: "glyphcraftToolKeys.newLine" = "New line";
-        /// The pair at the caret.
-        kern: "glyphcraftToolKeys.kern" = "Kerning, closer or wider";
+        /// The pair at the caret, in a line read from left to right.
+        kern_closer: "glyphcraftToolKeys.kernCloser" = "Kerning: closer";
+        kern_wider: "glyphcraftToolKeys.kernWider" = "Kerning: wider";
         kern_more: "glyphcraftToolKeys.kernMore" = "Kerning, larger step";
         done: "glyphcraftToolKeys.done" = "Done";
     }
@@ -272,7 +273,8 @@ fn keys(id: &str) -> &'static [Row] {
         "note" => &[("Shift", |w| &w.add), ("Enter", |w| &w.new_line), ("Ctrl Enter", |w| &w.done)],
         "text" => &[
             ("Enter", |w| &w.new_line),
-            ("Alt \u{2190} \u{2192}", |w| &w.kern),
+            ("Alt \u{2190}", |w| &w.kern_closer),
+            ("Alt \u{2192}", |w| &w.kern_wider),
             ("Shift Alt \u{2190} \u{2192}", |w| &w.kern_more),
             ("Esc", |w| &w.select),
         ],

@@ -4,7 +4,7 @@
 use egui::{PointerButton, Rect, pos2};
 use serde_json::json;
 
-use super::{group_of, kern, run, started};
+use super::{group_of, kern, run, started, turned};
 use crate::places::testing::{drag, enter, font, found, hover, key, press, steps, type_into, written};
 use crate::testing::TestApp;
 
@@ -211,6 +211,28 @@ fn of_the_groups_from_shapes_one_takes_a_part() {
     let left = |t: &TestApp, name: &str| t.app.session.font().unwrap().glyph(name).unwrap().kern_groups.left.clone();
     assert_eq!(["n", "h", "o", "H"].map(|name| left(&t, name).is_some()), [true, true, false, false]);
     assert_eq!((left(&t, "n"), steps(&t)), (left(&t, "h"), before + 1));
+}
+
+/// All glyphs are boxes that begin at the same place, so each script has one group on the left. beh joins the next letter
+/// there at the beginning of a word, so that form is in none; the forms that end a word are free there.
+#[test]
+fn groups_from_shapes_offer_hebrew_and_arabic_with_the_forms_that_are_free_there() {
+    let mut t = turned("n", "o");
+    key(&mut t, "G", json!({}));
+    press(&mut t, "Groups from Shapes…");
+    t.frames(4);
+    assert!(reads(&t, "11 glyphs"));
+    answer(&mut t, "Create 3 Groups");
+    let left = |name: &str| t.app.session.font().unwrap().glyph(name).unwrap().kern_groups.left.clone();
+    let scripts =
+        [vec!["n", "o"], vec!["alef-hb", "dalet-hb", "resh-hb"], vec!["alef-ar", "beh-ar", "reh-ar", "reh-ar.fina", "waw-ar", "waw-ar.fina"]];
+    let groups = scripts.map(|names| {
+        let group = left(names[0]).unwrap();
+        assert!(names.iter().all(|name| left(name).as_ref() == Some(&group)), "{names:?}");
+        group
+    });
+    assert!(groups[0] != groups[1] && groups[1] != groups[2] && groups[0] != groups[2], "{groups:?}");
+    assert_eq!((left("beh-ar.init"), left("one")), (None, None));
 }
 
 /// h gets a foot at its right side, by which it differs from n. A press on it selects it for the bottom row.

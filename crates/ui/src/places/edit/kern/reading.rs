@@ -15,6 +15,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+pub(super) use glyphcraft_engine::joined_letters::joined_form as form;
 use glyphcraft_spacing::kerning::{Direction, GroupSide};
 use glyphcraft_textlayout::{Item, KerningMode, Layout, Options, Text, layout};
 
@@ -104,17 +105,6 @@ fn within(ranges: &[(u32, u32)], c: char) -> bool {
     ranges.iter().any(|(from, to)| (*from..=*to).contains(&u))
 }
 
-/// Whether a joined form is joined to the letter before it and to the one after it; `None` for any other name.
-pub(super) fn form(name: &str) -> Option<(bool, bool)> {
-    name.split('.').skip(1).find_map(|part| match part {
-        "init" => Some((false, true)),
-        "medi" => Some((true, true)),
-        "fina" => Some((true, false)),
-        "isol" => Some((false, false)),
-        _ => None,
-    })
-}
-
 /// What tells the letter that the glyph `name` is or is a form of, and whether it is joined to the letter before it and to
 /// the one after it.
 fn letter_of(doc: &Doc, name: &str) -> (String, (bool, bool)) {
@@ -126,20 +116,20 @@ fn letter_of(doc: &Doc, name: &str) -> (String, (bool, bool)) {
     of(name).map_or_else(|| (name.to_string(), (false, false)), |(letter, joined)| (letter, joined.unwrap_or_default()))
 }
 
-/// The other forms of the letters `names` whose side at a gap is free: what is kerned at that side as they are. One that is
-/// made of another one of them, as a letter with dots is, is left out.
+/// The other forms of the letters `names` whose side at a gap is free, as theirs is: what is kerned at that side as they
+/// are. One that is made of another one of them, as a letter with dots is, is left out.
 pub fn free_forms(doc: &Doc, names: &[Arc<str>], side: GroupSide) -> Vec<Arc<str>> {
     let to_left = |n: &str| doc.order.flow(n) == Flow::ToLeft;
-    let letters: HashSet<String> = names.iter().filter(|n| to_left(n)).map(|n| letter_of(doc, n).0).collect();
+    let free = |name: &str| {
+        let (letter, (before, after)) = letter_of(doc, name);
+        (!(if side == GroupSide::Right { before } else { after })).then_some(letter)
+    };
+    let letters: HashSet<String> = names.iter().filter(|n| to_left(n)).filter_map(|n| free(n)).collect();
     if letters.is_empty() {
         return Vec::new();
     }
-    let free = |name: &str| {
-        let (letter, (before, after)) = letter_of(doc, name);
-        letters.contains(&letter) && !(if side == GroupSide::Right { before } else { after })
-    };
     let others = doc.order.entries.iter().filter(|e| e.kind != Kind::Mark && e.flow == Flow::ToLeft && !names.contains(&e.name));
-    let found: Vec<_> = others.filter(|e| free(&e.name)).collect();
+    let found: Vec<_> = others.filter(|e| free(&e.name).is_some_and(|letter| letters.contains(&letter))).collect();
     let alone = |e: &&&Entry| e.base == e.name || !found.iter().any(|other| other.name == e.base);
     found.iter().filter(alone).map(|e| Arc::clone(&e.name)).collect()
 }
@@ -336,10 +326,12 @@ pub fn around(doc: &Doc, reads: &Reads<'_>) -> (Beside, Beside) {
     }
 }
 
-/// Whether what matters of a letter's sides stands between the baseline and the height of lowercase letters. Arabic
-/// letters go below, and so do some Hebrew ones; lamed rises above.
-pub fn measured(doc: &Doc, name: &str) -> bool {
-    doc.order.flow(name) != Flow::ToLeft || char_of(doc, name).is_some_and(|c| ('א'..='ת').contains(&c) && !"לקךןףץ".contains(c))
+/// Whether a glyph is compared by shape with others when groups are looked for: a letter or a figure, or a joined form of a
+/// letter, that is not made of another glyph. One that is goes along with that glyph.
+pub fn has_own_shape(entry: &Entry) -> bool {
+    let plain = matches!(entry.kind, Kind::Upper | Kind::Lower | Kind::Letter | Kind::Figure);
+    let joined = entry.kind == Kind::Alternate && entry.flow == Flow::ToLeft && form(&entry.name).is_some();
+    entry.base == entry.name && (plain || joined)
 }
 
 /// Whether the font has letters of `script`.
@@ -454,6 +446,7 @@ mod tests {
         assert!(forms(&named, "reh-ar", GroupSide::Right).is_empty(), "it is joined there");
         assert_eq!(forms(&named, "beh-ar", GroupSide::Left), ["beh-ar.fina"]);
         assert_eq!(forms(&named, "beh-ar", GroupSide::Right), ["beh-ar.init"]);
+        assert!(forms(&named, "beh-ar.medi", GroupSide::Right).is_empty(), "a side that is joined takes no free one along");
         assert_eq!(forms(&coded, "uni0631", GroupSide::Left), ["uniFEAE"]);
         assert_eq!(forms(&coded, "uni0628", GroupSide::Right), ["uniFE91"]);
         assert!(forms(&[("n", 'n'), ("o", 'o')], "n", GroupSide::Right).is_empty());

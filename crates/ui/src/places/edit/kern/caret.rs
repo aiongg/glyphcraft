@@ -21,6 +21,17 @@ use crate::places::shared::line::Side;
 use crate::places::tokens::{Look, bold, size};
 use crate::places::{PlaceCx, Press};
 
+craft::ui::words! {
+    /// What a key does to the pair at the caret. Alt with an arrow moves a letter and the kerning commands change a value, so
+    /// arrows that point the same way can do the opposite.
+    pub struct KernKeyWords {
+        wider: "glyphcraftKernKeys.wider" = "wider";
+        closer: "glyphcraftKernKeys.closer" = "closer";
+        /// `{name}` is the command, or the tool its key works in; `{does}` is one of the two above.
+        named: template "glyphcraftKernKeys.named" = "{name}: {does}";
+    }
+}
+
 /// How long the value stays after the last press, in seconds.
 const STAYS: f64 = 1.5;
 
@@ -61,6 +72,13 @@ fn kerned_by(id: &str) -> Option<(Side, f64)> {
 /// Whether the key of the engine command `id` works at the caret of the Text tool.
 pub fn has_key(custom: &Custom, id: &str) -> bool {
     kerned_by(id).is_some() && input::on_line_key(custom, id)
+}
+
+/// `name` with what the engine's kerning command `id` does to the pair, wider or closer; `None` for any other command.
+pub fn named(words: &KernKeyWords, id: &str, name: &str) -> Option<String> {
+    let (_, units) = kerned_by(id)?;
+    let does = if units > 0.0 { &words.wider } else { &words.closer };
+    Some(words.named.fill(&[("name", name), ("does", does.as_str())]).to_string())
 }
 
 /// The caret of the text in use; `None` while letters are selected.

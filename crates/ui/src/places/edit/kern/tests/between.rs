@@ -8,15 +8,17 @@ use serde_json::{Value, json};
 
 use super::super::form::find;
 use super::super::value;
-use super::super::values::Pair;
+use super::super::values::{Alone, Pair, alone};
 use super::groups::large;
 use super::list::list;
-use super::{started, view};
+use super::{kern, started, view};
 use crate::places::testing::{font, go, key, masters, press, rect, type_into};
 use crate::testing::TestApp;
 
-/// The place of Medium in the row of weights.
+/// The places of the weights in their row.
+const LIGHT: usize = 0;
 const MEDIUM: usize = 1;
+const BOLD: usize = 2;
 
 /// The fields for a kerning value: the id, where it stands and its number.
 fn fields(t: &mut TestApp) -> Vec<(String, Rect, f64)> {
@@ -82,6 +84,15 @@ fn every_place_shows_and_takes_the_value_of_the_canvas() {
             t
         };
         let canvas = |t: &TestApp| value(&view(t).at(MEDIUM), &pair);
+        let group = [light, bold].map(|pairs| pairs.iter().find(|(left, _)| *left == "@n").map(|(_, value)| *value));
+        // An exception in one drawing is one in both after a change, and h keeps the value of the group.
+        let stands = |t: &TestApp, what: &str| {
+            if exception {
+                let alone = [LIGHT, BOLD].map(|weight| alone(&view(t).at(weight), &pair));
+                assert_eq!(alone, [Alone { left: true, right: false }; 2], "{what}: the exception in Light and Bold");
+                assert_eq!([0, 1].map(|master| kern(t, "h", "o", master)), group, "{what}: the pair of the group");
+            }
+        };
         let check = |t: &mut TestApp, place: &str, room: Rect, text: &str| {
             let what = format!("{what}, {place}");
             assert_eq!(canvas(t), from, "{what}: the canvas");
@@ -99,6 +110,7 @@ fn every_place_shows_and_takes_the_value_of_the_canvas() {
                 assert_eq!(field(t, place, room).2, to, "{what}: shown after {text}");
             }
             assert_eq!(canvas(t), to, "{what}: the canvas after {text}");
+            stands(t, &what);
             t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
             t.frames(4);
         };
@@ -106,6 +118,12 @@ fn every_place_shows_and_takes_the_value_of_the_canvas() {
         let mut t = begin();
         let exceptions: Vec<f64> = find(&view(&t).at(MEDIUM), &pair).iter().map(|one| one.value).collect();
         assert_eq!(exceptions, if exception { vec![from] } else { Vec::new() }, "{what}: the list Exceptions");
+        key(&mut t, "ArrowLeft", json!({}));
+        t.frames(60);
+        assert_eq!(canvas(&t), from - 1.0, "{what}: the canvas after a key");
+        stands(&t, &format!("{what}, a key"));
+        t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
+        t.frames(4);
         for place in ["canvas", "options bar", "Properties"] {
             check(&mut t, place, Rect::NOTHING, &to.to_string());
         }

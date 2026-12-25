@@ -2,7 +2,8 @@
 //!
 //! A pair has one value per drawing. It belongs to the groups of both letters, or to one letter alone on the side where
 //! the font has a pair of its own for it (the engine's locks). A weight between two drawings changes every drawing it
-//! is made of by as much.
+//! is made of by as much. A letter that is on its own in one of those drawings is so at the weight: the change gives it a
+//! pair of its own in all of them, and the pair of its group stays.
 //!
 //! A pair goes by its places on the paper, the engine by the order of reading: a pair read from right to left has its
 //! right letter first there.
@@ -90,14 +91,17 @@ fn turn<T>(direction: Direction, (first, second): (T, T)) -> (T, T) {
     if direction == Direction::Rtl { (second, first) } else { (first, second) }
 }
 
-/// The sides on which the font has a value of its own for the letter, at the held weight.
+/// The sides on which the font has a value of its own for the letter, in any of the drawings a change at the held weight
+/// goes to.
 pub fn alone(view: &View, pair: &Pair) -> Alone {
-    let Some(reads) = reads(view, pair) else { return Alone::default() };
-    let locks = view.doc.kerning.as_ref().zip(view.weight().and_then(|w| w.nearest())).and_then(|(index, m)| locks_at(index, m, &reads));
-    locks.map_or(Alone::default(), |l| {
-        let (left, right) = turn(reads.direction, (l.first == Lock::Open, l.second == Lock::Open));
-        Alone { left, right }
-    })
+    let (Some(index), Some(weight), Some(reads)) = (&view.doc.kerning, view.weight(), reads(view, pair)) else { return Alone::default() };
+    let (mut first, mut second) = (false, false);
+    for locks in weight.sources().filter_map(|master| locks_at(index, master, &reads)) {
+        first |= locks.first == Lock::Open;
+        second |= locks.second == Lock::Open;
+    }
+    let (left, right) = turn(reads.direction, (first, second));
+    Alone { left, right }
 }
 
 /// What a change writes in one drawing: the two letters or groups as commands spell them, the one read first as `left`,
@@ -131,11 +135,12 @@ pub fn hold(view: &View, pair: &Pair) -> Vec<Held> {
     opened(view, pair, Alone::default())
 }
 
-/// The same with the sides `only` kerned alone.
+/// The same with the sides `only` kerned alone, beside those that are so already.
 fn opened(view: &View, pair: &Pair, only: Alone) -> Vec<Held> {
     let (Some(index), Some(weight), Some(reads)) = (&view.doc.kerning, view.weight(), reads(view, pair)) else { return Vec::new() };
     let direction = reads.direction;
-    let (first, second) = turn(direction, (only.left, only.right));
+    let own = alone(view, pair);
+    let (first, second) = turn(direction, (only.left || own.left, only.right || own.right));
     let of = |master: &str| {
         let mut locks = locks_at(index, master, &reads)?;
         for (lock, on) in [(&mut locks.first, first), (&mut locks.second, second)] {
