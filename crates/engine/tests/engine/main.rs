@@ -103,6 +103,7 @@ mod corpus_cursivy;
 mod corpus_feature_check;
 mod corpus_info_roundtrip;
 mod corpus_instance_names;
+mod corpus_make_shape;
 mod corpus_propagation;
 mod corpus_shape_places;
 mod corpus_tangents;
