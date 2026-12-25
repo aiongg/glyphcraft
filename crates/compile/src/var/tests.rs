@@ -156,6 +156,35 @@ fn kept_tables_pass_through_a_variable_font_without_a_warning() {
     assert!(!out.warnings.iter().any(|w| w.contains("JSTF")), "{:?}", out.warnings);
 }
 
+/// Widths by size belong to the drawing at the opened font's default location: the variable font and its origin master
+/// take them, no other master does.
+#[test]
+fn kept_device_tables_go_only_into_a_build_of_the_master_they_were_made_for() {
+    let mut f = two_masters();
+    // It has no layer for the other master.
+    f.glyphs.remove("e");
+    for origin in ["thin", "black"] {
+        Arc::make_mut(&mut f.info).params.set("Variable Font Origin", glyphcraft_model::plist::Value::String(origin.into()));
+        let order = build(&f, None).compiled.glyph_order;
+        let bytes = b"twenty bytes of table".as_slice();
+        crate::extras::store_tables(&mut f, &[b"hdmx", b"JSTF"].map(|t| (Tag::new(t), bytes)), &order);
+        let options = Options { pass_through_tables: true, remove_overlap: false, ..Options::default() };
+        let kept = |out: &crate::Compiled| {
+            let font = FontRef::new(&out.bytes).unwrap();
+            [b"hdmx", b"JSTF"].map(|t| font.table_data(Tag::new(t)).is_some())
+        };
+        assert_eq!(kept(&compile_variable(&f, None, &options, &VariableOptions::default()).unwrap().compiled), [true, true], "{origin}");
+        for master in ["thin", "black"] {
+            let target = Target::Master(master.into());
+            let out = crate::compile(&f, &target, crate::Flavour::TrueType, &options).unwrap();
+            assert_eq!(kept(&out), [master == origin, true], "{master} of a font opened with {origin}");
+            assert_eq!(out.warnings.iter().any(|w| w.contains("hdmx") && w.contains("another master")), master != origin, "{:?}", out.warnings);
+            let planned = crate::plan::plan(&f, &target, crate::Flavour::TrueType, &options).unwrap();
+            assert_eq!(planned.tables.iter().any(|t| t == "hdmx"), master == origin, "the plan says what the build does");
+        }
+    }
+}
+
 #[test]
 fn two_masters_vary_outlines_and_advances() {
     let v = build(&two_masters(), None);

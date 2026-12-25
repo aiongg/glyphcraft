@@ -23,6 +23,15 @@ pub fn names_of(name: &str) -> Names {
 const SEPARATED: [&str; 3] = ["Decompose Glyphs", "Disable autohinting for glyphs", INSTANCE_PREVIEW];
 const INSTANCE_PREVIEW: &str = "Instance Preview";
 
+/// The items of the list a text of the list parameter `param` is stored as: its lines, or each name of a text of
+/// separated names, which the export would read as separate names while it is a text. Instance Preview keeps its lines,
+/// as its readers split the items too.
+pub(crate) fn list_items<'a>(param: &str, text: &'a str) -> Vec<&'a str> {
+    let split = param != INSTANCE_PREVIEW && SEPARATED.contains(&param);
+    let items = text.lines().flat_map(|line| line.split(move |c: char| split && separates(param, c)));
+    items.map(str::trim).filter(|item| !item.is_empty()).collect()
+}
+
 /// Whether `c` stands between two names of one line of the parameter `param`.
 fn separates(param: &str, c: char) -> bool {
     match param {
@@ -181,5 +190,26 @@ mod tests {
             assert_eq!(with_glyph(param, before, "e", on), after, "{param} {before}");
             assert_eq!(mentions(param, after, "e"), on, "{param} {after}");
         }
+    }
+
+    /// What the picker shows as ticked is what the list it stores holds: the export takes each item as one name.
+    #[test]
+    fn the_text_of_the_picker_is_stored_as_the_names_it_shows() {
+        for (param, typed, stored) in [
+            ("Decompose Glyphs", "a, e o\nu,,", &["a", "e", "o", "u"][..]),
+            ("Disable autohinting for glyphs", "a e", &["a", "e"]),
+            ("Remove Glyphs", "a,e\n o ", &["a,e", "o"]),
+            ("Instance Preview", "a e\no", &["a e", "o"]),
+        ] {
+            let spec = catalog::lookup(param).unwrap();
+            let value = crate::value::check(spec, &Value::String(Str::new(typed))).unwrap();
+            assert_eq!(lines(&value).unwrap(), stored, "{param}");
+            // Stored again as it stands, nothing changes.
+            assert_eq!(crate::value::check(spec, &value).unwrap(), value, "{param}");
+        }
+        // A list from a file is names as they stand.
+        let spec = catalog::lookup("Decompose Glyphs").unwrap();
+        let list = Value::Array(glyphcraft_model::plist::Array { items: vec![Value::String(Str::new("a, e"))], ..Default::default() });
+        assert_eq!(crate::value::check(spec, &list).unwrap(), list);
     }
 }

@@ -263,7 +263,9 @@ fn autohinter_of(source: &Font, resolved: &Resolved, options: &Options, fs_type:
 
 /// Adds to the names of `info` what the autohinter of a TrueType build of `resolved` adds to them
 /// ([`TtHinting::add_to_names`]), found without hinting a glyph: nothing when the build's font has no autohinter hints,
-/// also where its font programs cannot be built.
+/// also where its font programs cannot be built. Zones that are measured on the glyphs are measured on those `source`
+/// has, so where a preview gives a font reduced to a few glyphs, a program that fails for a measured zone alone can fail
+/// in the build and not here, or here and not in the build.
 pub(crate) fn add_autohint_names(source: &Font, resolved: &Resolved, options: &Options, info: &mut crate::info::Info) {
     let Some((mut settings, auto)) = autohinter_of(source, resolved, options, info.fs_type) else { return };
     let mut hinting = TtHinting::default();
