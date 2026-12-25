@@ -786,8 +786,8 @@ pub(super) struct Images<'a> {
 /// the variation sequences its glyph names stand for ([`crate::io::keep_sequences`]) and the anchors
 /// its composites get from their components ([`crate::io::keep_anchors`]).
 ///
-/// A `.glyphs` document written in another version than it was read or last saved in has the
-/// values kept in that file's own form converted ([`glyphcraft_io_glyphs::convert`]); what has no
+/// A `.glyphs` document written in another version than the one its kept values are in
+/// ([`glyphcraft_model::Source::kept_version`]) has those converted ([`glyphcraft_io_glyphs::convert`]); what has no
 /// form in the new version is left out and reported, and what the app did not read is named. The UFO writer converts as it writes.
 ///
 /// Image files follow the font ([`crate::image_carry`]): out of a UFO's `images/` folder beside a
@@ -822,14 +822,10 @@ pub(super) fn prepare(
             // A mask's value reads differently in version 4.
             let from = font.source.glyphs_version.unwrap_or(3);
             glyphcraft_io_glyphs::keep_mask_modes(font, from, v);
-            font.source.glyphs_version = Some(v);
-            // The kept values are in the form of the file last read or written.
-            if let Some(from) = doc.saved.source.glyphs_version.filter(|from| *from != v) {
-                let lost = glyphcraft_io_glyphs::convert(font, from);
-                if !lost.is_empty() {
-                    let what = format!("values kept as the version {from} file had them, which version {v} has no form for or may not read");
-                    converted.push(serde_json::json!({ "family": "glyphs", "entries": lost.len(), "what": what, "items": lost }));
-                }
+            let from = font.source.kept_version();
+            font.source.set_glyphs_version(v);
+            if from != v {
+                converted.extend(crate::io::version_loss(from, v, glyphcraft_io_glyphs::convert(font, from)));
             }
             if v < 4 {
                 image_lines = glyphcraft_io_glyphs::images_to_layer_images(font);

@@ -16,6 +16,7 @@
 //! or spiral nodes, paths whose node list does not make an outline) are kept as [`Shape::Raw`].
 #![forbid(unsafe_code)]
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -113,6 +114,8 @@ pub fn write(font: &Font) -> Result<String> {
 /// could not read of the file and the version has no place for or values set since replace. The axis data only a designspace states
 /// travels in the font user data (`org.glyphcraft.designspace`), and what the UFO and designspace
 /// readers keep about their files under `com.glyphcraft.ufoRecords`.
+///
+/// What a change of the format version costs is not here: [`in_written_version`] names it.
 pub fn info_losses(font: &Font) -> Vec<String> {
     let mut out = glyph::losses(&font.glyphs, font.source.glyphs_version.unwrap_or(3));
     out.extend(layer::losses(&font.glyphs, font.source.glyphs_version.unwrap_or(3)));
@@ -154,6 +157,18 @@ pub fn info_losses(font: &Font) -> Vec<String> {
     out
 }
 
+/// The document with what it keeps from its file in the form of the version it is written in, and the
+/// lines of [`convert`]. [`write`] writes no other form.
+pub fn in_written_version(font: &Font) -> (Cow<'_, Font>, Vec<String>) {
+    let kept = font.source.kept_version();
+    if kept == font.source.glyphs_version.unwrap_or(3) {
+        return (Cow::Borrowed(font), Vec::new());
+    }
+    let mut out = font.clone();
+    let lines = convert(&mut out, kept);
+    (Cow::Owned(out), lines)
+}
+
 /// The root dictionary of a document, and the dialect its version is written in.
 fn write_root(font: &Font) -> Result<(Dict, Dialect)> {
     let version = font.source.glyphs_version.unwrap_or(3);
@@ -163,7 +178,8 @@ fn write_root(font: &Font) -> Result<(Dict, Dialect)> {
         4 => Dialect::Glyphs4,
         v => return Err(GlyphsError::Unsupported(format!("writing format version {v}"))),
     };
-    let font = if version == 2 { shape_places::paths_first(font) } else { std::borrow::Cow::Borrowed(font) };
+    let (font, _) = in_written_version(font);
+    let font = if version == 2 { shape_places::paths_first(&font) } else { Cow::Borrowed(&*font) };
     let font = replaced_lists::without(&font, version);
     let font = unread::for_version(&font, version);
     let font = ufo_records::with_records(path_attributes::with_keys(&font, version));

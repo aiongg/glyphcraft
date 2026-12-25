@@ -29,6 +29,11 @@ pub struct Source {
     /// The `.glyphs` format version (2, 3 or 4) the document was read in, and is written in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub glyphs_version: Option<u32>,
+    /// The `.glyphs` format version whose form the values kept from the file are in (hints, unread
+    /// values, spellings), where that is not `glyphs_version`: the version was changed since, and no
+    /// `.glyphs` file was written yet. Read it through [`Source::kept_version`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub glyphs_kept_version: Option<u32>,
     /// The UFO format version (2 or 3) the document was read in, and is written in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ufo_version: Option<u32>,
@@ -50,6 +55,22 @@ pub struct Source {
     /// back. Stored only when set.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub truetype_outlines: bool,
+}
+
+impl Source {
+    /// The `.glyphs` format version whose form the values kept from the file are in: 3 for a document
+    /// that came from no `.glyphs` file.
+    pub fn kept_version(&self) -> u32 {
+        self.glyphs_kept_version.or(self.glyphs_version).unwrap_or(3)
+    }
+
+    /// Makes `to` the `.glyphs` format version the document is written in. What it keeps stays in the
+    /// form it has, until the `.glyphs` writer converts it.
+    pub fn set_glyphs_version(&mut self, to: u32) {
+        let kept = self.kept_version();
+        self.glyphs_version = Some(to);
+        self.glyphs_kept_version = (kept != to).then_some(kept);
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
