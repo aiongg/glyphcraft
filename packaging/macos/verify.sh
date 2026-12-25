@@ -141,9 +141,17 @@ check_signature() {
   fi
 }
 
+APP_CLI="$APP/Contents/MacOS/glyphcraft-cli"
+if [[ ! -x "$APP_CLI" ]]; then
+  echo "error: GlyphCraft.app has no Contents/MacOS/glyphcraft-cli" >&2
+  exit 1
+fi
 check_archs "$BIN"
+check_archs "$APP_CLI"
 codesign --verify --strict --deep --verbose=2 "$APP"
 check_signature "$APP"
+check_signature "$APP_CLI"
+"$APP_CLI" --version
 if [[ "$STRICT" = 1 ]]; then
   validate_staple "$APP" || fail "no notarization ticket stapled to GlyphCraft.app"
   if gk="$(assess --assess --type execute -vv "$APP")"; then

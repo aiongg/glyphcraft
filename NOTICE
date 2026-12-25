@@ -75,6 +75,9 @@ craft-atomic, the Craft suite's atomic file writer, and craft-print, its system 
 fetched from git (https://github.com/storytold/craft-libs, at the commit pinned in Cargo.toml)
 under MIT OR Apache-2.0.
 
+crates/ui/src/control/agents.rs and apps/glyphcraft-cli/src/agents.rs, which follow the suite's link for AI agents, are after the
+agents.rs files of DesignCraft (https://github.com/storytold/designcraft), MIT OR Apache-2.0.
+
 References
 
 GlyphCraft is specified from public documentation of existing font tools (docs/references.md) and
