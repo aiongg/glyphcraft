@@ -15,6 +15,10 @@ file.exportStatic
 file.exportAll
 file.exportCheck
 file.exportSettings
+font.instance.variableFontSettings
+font.instance.editVariableFontSetting
+filter.addToExport
+file.designAppsFontFolder
 file.removeTestInstalls
 editView.allMastersItems
 export.resultRows
