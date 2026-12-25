@@ -4,6 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use craft::behavior::kurbo::Shape as _;
 use craft::host::{Host, Picked, ScriptedFiles};
 use egui::{Rect, pos2, vec2};
 use serde_json::{Value, json};

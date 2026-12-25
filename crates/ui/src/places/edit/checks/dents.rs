@@ -1,7 +1,7 @@
 //! Kinks between two drawings: a node that is smooth in both and makes a corner at the weights in between. The list has a
 //! line for each, with the glyph and the two drawings, and a press on it goes to the place halfway, where the check found it.
 
-use glyphcraft_model::{Font, Glyph, Layer, Shape, axes};
+use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use serde_json::Value;
 
 use crate::places::kit::number;

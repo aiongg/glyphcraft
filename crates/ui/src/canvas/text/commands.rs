@@ -333,7 +333,7 @@ fn drawn(app: &GlyphCraftApp) -> EditTab {
                 preview::Shows::Master => Shows::Master,
                 preview::Shows::Instance(name) => Shows::Instance(name.clone()),
                 preview::Shows::All => Shows::All,
-                preview::Shows::Location => Shows::Location(app.view.preview.location.clone()),
+                preview::Shows::Location => Shows::Location(app.view.preview.location(target).clone()),
             },
             invert: options.invert,
             flip: options.flip,
