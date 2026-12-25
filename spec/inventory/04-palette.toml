@@ -507,6 +507,40 @@ guesses = [
 ]
 
 [[command]]
+id = "layers.copy"
+label = "Copy Layer"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer: id, toIndex?: index, name?: string, group?: string | null} → {glyph, layer: id}"
+area = "layers"
+milestone = "M3"
+summary = "Adds a copy of a layer that is no master layer, with everything it has, at a chosen place among the layers of its master."
+ref = "Palette › Layers"
+status = "inferred"
+own = true
+guesses = [
+  "A layer row that is dragged with Alt is copied where it is let go, and keeps its name; a kept version is named by the time of the copy.",
+]
+
+[[command]]
+id = "layers.copyShapes"
+label = "Copy Paths to Layer"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer: id, side?: string, shapes: [indices], to: layer id, toSide?: string, at?: index} → {glyph, layer: id, shapes: [indices]}"
+area = "layers"
+milestone = "M3"
+summary = "Copies paths and components into another layer of the glyph, or again into their own, with the corner, cap and segment components and brushes on them."
+ref = "Palette › Layers"
+status = "inferred"
+own = true
+guesses = [
+  "A path row dragged onto a path of another version, or onto a version's row, moves the path there; components stay in their layer.",
+]
+
+[[command]]
 id = "layers.addBackupLayer"
 label = "New Backup Layer"
 menu = []

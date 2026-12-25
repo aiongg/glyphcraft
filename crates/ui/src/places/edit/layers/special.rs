@@ -10,12 +10,12 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::Ui;
 use glyphcraft_engine::interp::Designspace;
-use glyphcraft_model::{AxisRule, Font, Glyph, Layer, axes};
+use glyphcraft_model::{AxisRule, Font, Glyph, Layer, SmartPole, axes};
 use glyphcraft_tools::Selection;
 use serde_json::{Map, Value, json};
 
 use super::{Chosen, Layers, PaneWords, StepWords, act, batch, step};
-use super::{edit_sketch, is_special, is_version, name_of};
+use super::{edit_sketch, has_place, is_version, name_of};
 use crate::places::PlaceCx;
 use crate::places::edit::refused;
 use crate::places::kit::Icon;
@@ -173,6 +173,22 @@ pub fn name(font: &Font, reaches: &[Reach], layer: &Layer, words: &PaneWords) ->
             applies = format!("{applies} \u{00B7} {}", words.between.fill(&[("where", places.as_str())]));
         }
     }
+    if !attrs.smart_poles.is_empty() {
+        let end = |p: &SmartPole| {
+            let word = if p.top { &words.end_max } else { &words.end_min };
+            word.fill(&[("property", p.property.as_str())])
+        };
+        let ends = attrs.smart_poles.iter().map(end).collect::<Vec<_>>().join(", ");
+        if kind.is_empty() {
+            (kind, applies) = (words.smart.as_str().to_string(), ends);
+        } else {
+            applies = format!("{applies} \u{00B7} {ends}");
+        }
+    }
+    if kind.is_empty() {
+        let own = name_of(layer);
+        kind = if own.is_empty() { words.other.as_str() } else { own }.to_string();
+    }
     (kind, applies)
 }
 
@@ -295,7 +311,7 @@ impl Layers {
             cx.run("layers.select", json!({ "glyphs": [glyph.name], "layer": layer.id }));
             act::select(cx, Selection::new());
             self.rows.clear();
-            self.selected = is_special(layer).then(|| Chosen::Range(layer.id.clone()));
+            self.selected = has_place(layer).then(|| Chosen::Range(layer.id.clone()));
             return;
         }
         if let Some(layer) = nearest.as_deref().and_then(|master| of(Some(master))).or_else(|| of(None)) {

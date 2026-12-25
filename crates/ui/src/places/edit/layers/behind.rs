@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use craft::behavior::kurbo::{BezPath, PathEl, Point};
 use egui::{Color32, Painter, Stroke};
@@ -66,8 +67,15 @@ impl Edge {
     }
 }
 
+/// Which one of the things behind an entry is, whatever its place in the list.
+fn new_id() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct Entry {
+    pub(super) id: u64,
     pub(super) from: Source,
     /// `None` follows the held glyph.
     pub(super) letter: Option<Arc<str>>,
@@ -360,6 +368,7 @@ impl Behind {
             };
             let edge = v.get("edge").and_then(Value::as_str).and_then(|k| Edge::ALL.iter().find(|(_, key)| *key == k));
             Some(Entry {
+                id: new_id(),
                 from,
                 letter: v.get("letter").and_then(Value::as_str).map(Arc::from),
                 on: v.get("on").and_then(Value::as_bool).unwrap_or(true),
@@ -518,6 +527,16 @@ impl Behind {
         out
     }
 
+    /// Puts a second one like the entry at `at` at the end of the list. Its place there, or `None` when the list is full.
+    pub(super) fn copy(&mut self, at: usize) -> Option<usize> {
+        if self.entries.len() >= ENTRIES {
+            return None;
+        }
+        let entry = Entry { id: new_id(), ..self.entries.get(at)?.clone() };
+        self.entries.push(entry);
+        Some(self.entries.len() - 1)
+    }
+
     pub(super) fn add(&mut self, from: Source, letter: Option<Arc<str>>, edge: Edge) -> bool {
         if let Some(at) = self.entries.iter().position(|e| e.from == from && e.letter == letter) {
             if let Some(entry) = self.entries.get_mut(at) {
@@ -529,7 +548,7 @@ impl Behind {
             return false;
         }
         let tint = u8::try_from(self.entries.len() % 4).unwrap_or(0);
-        self.entries.push(Entry { from, letter, on: true, tint, edge, offset: 0.0, fill: tint == 0, opacity: OPACITY, group: None });
+        self.entries.push(Entry { id: new_id(), from, letter, on: true, tint, edge, offset: 0.0, fill: tint == 0, opacity: OPACITY, group: None });
         true
     }
 

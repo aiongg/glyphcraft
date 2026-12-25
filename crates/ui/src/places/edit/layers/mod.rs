@@ -23,6 +23,7 @@ mod color;
 mod fills;
 mod forms;
 mod peek;
+mod solo;
 mod special;
 mod take;
 mod trace;
@@ -71,6 +72,12 @@ craft::ui::words! {
         outline: "glyphcraftCanvasLayers.outline" = "Outline";
         picture: "glyphcraftCanvasLayers.picture" = "Picture";
         color: "glyphcraftCanvasLayers.color" = "Color";
+        /// What a special drawing is when it is neither of the two below: an end of a property of a smart glyph, or one with
+        /// attributes the app does not know.
+        smart: "glyphcraftCanvasLayers.smart" = "Smart";
+        other: "glyphcraftCanvasLayers.other" = "Other";
+        end_min: template "glyphcraftCanvasLayers.endMin" = "{property} min";
+        end_max: template "glyphcraftCanvasLayers.endMax" = "{property} max";
         /// The two kinds of special drawings.
         intermediate: "glyphcraftCanvasLayers.intermediate" = "Intermediate";
         range: "glyphcraftCanvasLayers.range" = "Range";
@@ -129,6 +136,9 @@ craft::ui::words! {
         new_group: "glyphcraftCanvasLayers.newGroup" = "New Group";
         /// The sign of the drawing that goes into the font file.
         exported: "glyphcraftCanvasLayers.exported" = "Exported";
+        /// Beside the drawing of a color glyph, and what the pointer is told about it.
+        fallback: "glyphcraftCanvasLayers.fallback" = "Fallback";
+        fallback_told: "glyphcraftCanvasLayers.fallbackTold" = "Shown in apps without color fonts";
         add_glyph: "glyphcraftCanvasLayers.addGlyph" = "Add Glyph to Background";
         add_style: "glyphcraftCanvasLayers.addStyle" = "Add Instance to Background";
         add_picture: "glyphcraftCanvasLayers.addPicture" = "Add Picture to Background";
@@ -152,6 +162,9 @@ craft::ui::words! {
     pub struct StepWords {
         rename_version: "glyphcraftLayerSteps.renameVersion" = "Rename Version";
         rename_layer: "glyphcraftLayerSteps.renameLayer" = "Rename Layer";
+        copy_layer: "glyphcraftLayerSteps.copyLayer" = "Copy Layer";
+        move_path: "glyphcraftLayerSteps.movePath" = "Move Path";
+        copy_path: "glyphcraftLayerSteps.copyPath" = "Copy Path";
         change_range: "glyphcraftLayerSteps.changeRange" = "Change Range";
         change_place: "glyphcraftLayerSteps.changePlace" = "Change Position";
         move_picture: "glyphcraftLayerSteps.movePicture" = "Move Picture";
@@ -213,6 +226,10 @@ pub struct Layers {
     turned: HashSet<Key>,
     renaming: Option<Key>,
     dragged: Option<Key>,
+    /// The closed row something is dragged over, and since when.
+    spring: Option<(Key, f64)>,
+    /// What was on before one eye alone was.
+    solo: Option<solo::Solo>,
     /// The glyph whose users are listed under the tree.
     users: Option<Arc<str>>,
     /// The glyph can have a range or an intermediate drawing: the masters of the font blend.
@@ -264,6 +281,8 @@ impl Default for Layers {
             turned: HashSet::new(),
             renaming: None,
             dragged: None,
+            spring: None,
+            solo: None,
             users: None,
             blends: false,
             stands: None,
@@ -302,6 +321,9 @@ impl Layers {
         self.behind.forget(&new);
         self.color.forget(&new);
         self.hidden.retain(|layer| !new.contains(layer.as_str()));
+        if let Some(solo) = &mut self.solo {
+            solo.forget(&new);
+        }
     }
 
     /// What belongs to the glyph or the font one left goes.
@@ -321,6 +343,10 @@ impl Layers {
         self.shape = None;
         self.turned.clear();
         (self.new, self.selected, self.renaming, self.dragged, self.users) = (None, None, None, None, None);
+        self.spring = None;
+        if let Some(solo) = &mut self.solo {
+            solo.keep_window_wide();
+        }
         if !first && cx.old_window().view.edits_background() {
             cx.fire(CommandRef::with_params("path.editBackground", json!({ "on": false })));
         }
@@ -427,7 +453,7 @@ impl Layers {
         let master = cx.view.weight().and_then(|w| w.drawn.as_deref());
         let layer = |id: &str| glyph.layers.iter().find(|l| l.id == id && Some(l.master.as_str()) == master);
         match row {
-            Chosen::Range(id) => layer(id).is_some_and(is_special),
+            Chosen::Range(id) => layer(id).is_some_and(has_place),
             Chosen::Color(id) => layer(id).is_some(),
             Chosen::Behind(at) => at.parse::<usize>().is_ok_and(|at| at < self.behind.entries.len()),
             _ => true,
@@ -569,8 +595,16 @@ pub(super) fn is_version(layer: &Layer) -> bool {
     !layer.is_master_layer() && layer.info.attrs.is_empty() && !is_drawing_layer(layer)
 }
 
+/// A special drawing. Every layer of a master has a row: the drawing, a version, a layer to draw on, a color layer, or
+/// else here, whatever its attributes. A color layer that is in between or ranged is here as well, for its numbers. Color
+/// rows end at 1,024 of a weight, the limit of the color drawing.
 pub(super) fn is_special(layer: &Layer) -> bool {
-    !layer.is_master_layer() && (!layer.info.attrs.coordinates.is_empty() || !layer.info.attrs.axis_rules.is_empty())
+    !layer.is_master_layer() && !layer.info.attrs.is_empty() && (has_place(layer) || !act::is_color(layer))
+}
+
+/// Whether `layer` stands in between or over a range: what Properties has numbers for.
+pub(super) fn has_place(layer: &Layer) -> bool {
+    !layer.info.attrs.coordinates.is_empty() || !layer.info.attrs.axis_rules.is_empty()
 }
 
 /// The color of the layers to draw on, on the canvas and in the tree.
