@@ -632,12 +632,6 @@ fn anchor_places(s: &Session, glyph: &str, layer: &str) -> Vec<(String, f64, f64
     out
 }
 
-/// The transform of `Aacute`'s accent on a layer.
-fn accent(f: &Font, id: &str) -> Component {
-    let shapes = &layer(f, "Aacute", id).shapes;
-    shapes.iter().find_map(|s| if let Shape::Component(c) = s { (c.glyph == "acutecomb").then(|| c.clone()) } else { None }).unwrap()
-}
-
 /// [`composites`] with a second master and an intermediate layer between the two, each with another
 /// `top` on `A`, and the automatic class of the capitals.
 fn capitals() -> (Session, Vec<String>) {
@@ -652,15 +646,18 @@ fn capitals() -> (Session, Vec<String>) {
             let mut g = f.glyph_mut(name)?;
             let base = g.layers.iter().find(|l| l.id == ids[0]).unwrap().clone();
             g.layers.retain(|l| l.id == ids[0]);
-            for (id, moved) in [(ids[1].as_str(), 50.0), ("mid", 20.0)] {
+            for (id, master, moved) in [(ids[1].as_str(), &ids[1], 50.0), ("mid", &ids[0], 20.0)] {
                 let mut l = base.clone();
                 l.id = id.into();
+                l.master.clone_from(master);
                 for top in l.anchors.iter_mut().filter(|a| a.name == "top" && name == "A") {
                     top.x += moved;
                 }
                 g.layers.push(l);
             }
         }
+        // Its corner glyph is not in this font.
+        f.remove_glyph("Aacute.alt")?;
         let class = Snippet { name: "Uppercase".into(), code: "A Aacute".into(), automatic: true, ..Snippet::default() };
         Arc::make_mut(&mut f.features).classes.push(class);
         Ok(())
@@ -678,14 +675,32 @@ fn removing_a_base_with_decompose_keeps_the_anchors_of_every_layer() {
     let (mut s, layers) = capitals();
     let before: Vec<_> = layers.iter().map(|id| anchor_places(&s, "Aacute", id)).collect();
     let font = s.font().unwrap().clone();
+    // The same font with the glyph decomposed by hand.
+    let (mut by_hand, _) = capitals();
+    for id in &layers {
+        run(&mut by_hand, "glyph.decomposeGlyph", json!({"glyph": "Aacute", "layer": id}));
+    }
     run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["A"], "components": "decompose", "featureCode": "remove"}));
     for (id, was) in layers.iter().zip(&before) {
         assert_eq!(&anchor_places(&s, "Aacute", id), was, "{id}");
-        assert_eq!(accent(s.font().unwrap(), id).transform, accent(&font, id).transform, "the accent stays on {id}");
+        // The accent cannot stay a component: as the first part it would make `Aacute` a mark.
+        assert_eq!(layer(s.font().unwrap(), "Aacute", id).shapes, layer(by_hand.font().unwrap(), "Aacute", id).shapes, "{id}");
     }
     let class = &s.font().unwrap().features.classes[0];
     assert!(!class.code.split_whitespace().any(|n| n == "A"), "{}", class.code);
     compile_variable(s.font().unwrap(), None, &Options::default(), &VariableOptions::default()).unwrap();
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(*s.font().unwrap(), font, "one Undo brings everything back");
+}
+
+#[test]
+fn a_base_that_stays_after_the_accent_is_removed_stays_a_component() {
+    let (mut s, layers) = capitals();
+    let before: Vec<_> = layers.iter().map(|id| anchor_places(&s, "Aacute", id)).collect();
+    run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["acutecomb"], "components": "decompose"}));
+    for (id, was) in layers.iter().zip(&before) {
+        assert_eq!(&anchor_places(&s, "Aacute", id), was, "{id}");
+        let shapes = &layer(s.font().unwrap(), "Aacute", id).shapes;
+        assert!(matches!(shapes.first(), Some(Shape::Component(c)) if c.glyph == "A"), "{id}: {shapes:?}");
+    }
 }
