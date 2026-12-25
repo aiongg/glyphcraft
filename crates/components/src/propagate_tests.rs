@@ -7,7 +7,9 @@ use std::sync::Arc;
 use glyphcraft_model::plist::Value;
 use glyphcraft_model::{Anchor, Component, Font, Glyph, GlyphTable, Layer, Param, Shape, Transform};
 
-use crate::propagate::{AnchorCache, AnchorSource, effective_anchors, effective_anchors_for_master, master_anchors, propagate_anchors_enabled};
+use crate::propagate::{
+    AnchorCache, AnchorSource, effective_anchors, effective_anchors_for_master, master_anchors, propagate_anchors_enabled, upright_anchors,
+};
 use crate::{ComponentsError, MAX_COMPONENT_DEPTH};
 
 const M: &str = "m01";
@@ -195,6 +197,19 @@ fn a_decomposed_180_degree_rotation_renames_like_the_matrix() {
     }
     f.glyphs.push(g);
     assert_anchors(&f, "arrow.turned", &[("bottom", -10.0, -20.0), ("right", -16.0, -26.0)]);
+}
+
+/// Two anchors can lie at one place: what says whether one came through a turned part is the way it took.
+#[test]
+fn an_anchor_of_a_turned_part_is_not_upright_where_another_lies_on_it() {
+    let f = font(vec![
+        letter("upright", &[("dot", -20.0, 10.0)], &[]),
+        letter("turned", &[("center", 10.0, 20.0)], &[]),
+        letter("both", &[], &[("upright", ID, None), ("turned", [0.0, 1.0, -1.0, 0.0, 0.0, 0.0], None)]),
+        letter("above", &[], &[("both", ID, None)]),
+    ]);
+    let names: Vec<String> = upright_anchors(&f, None, "above", M).unwrap().into_iter().map(|a| a.name).collect();
+    assert_eq!(names, ["dot"]);
 }
 
 #[test]
