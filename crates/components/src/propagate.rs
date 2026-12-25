@@ -87,7 +87,7 @@ use glyphcraft_glyphdata::{Category, GlyphData, SubCategory};
 use glyphcraft_model::pinned::{LocationSources, intermediate_location, is_outline_layer, is_redirected};
 use glyphcraft_model::{Anchor, Axes, Component, Font, FontInfo, Glyph, Layer, Master, Shape, param_flag, smart};
 
-use crate::align::in_range;
+use crate::align::{Kind, in_range, kind_of};
 use crate::{ComponentsError, MAX_ANCHOR_NAME_LEN, MAX_COMPONENT_DEPTH, MAX_LAYER_ANCHORS, MAX_LAYER_COMPONENTS};
 
 /// The font custom parameter that turns propagation off when its checkbox is off.
@@ -463,17 +463,35 @@ pub struct AnchorCache {
     data: GlyphData,
     /// Keyed by (glyph, layer id).
     entries: HashMap<(String, String), CacheEntry>,
+    /// What each glyph is to alignment, with the category and code points it was worked out from.
+    kinds: HashMap<String, (Option<String>, Vec<u32>, Kind)>,
 }
 
 impl AnchorCache {
     /// An empty cache that reads categories from `data`: the glyph data of the document the fonts are of.
     pub fn new(data: &GlyphData) -> Self {
-        Self { data: data.clone(), entries: HashMap::new() }
+        Self { data: data.clone(), entries: HashMap::new(), kinds: HashMap::new() }
     }
 
     /// The glyph data it reads.
     pub fn data(&self) -> &GlyphData {
         &self.data
+    }
+
+    /// What the glyph called `name` is to alignment.
+    pub(crate) fn kind(&mut self, font: &Font, name: &str) -> Kind {
+        let glyph = font.glyph(name);
+        let category = glyph.and_then(|g| g.info.category.as_deref());
+        let unicodes = glyph.map_or(&[][..], |g| g.unicodes.as_slice());
+        if let Some((stored, codes, kind)) = self.kinds.get(name)
+            && stored.as_deref() == category
+            && codes == unicodes
+        {
+            return *kind;
+        }
+        let kind = kind_of(font, &self.data, name);
+        self.kinds.insert(name.to_string(), (category.map(str::to_string), unicodes.to_vec(), kind));
+        kind
     }
 
     /// Whether the results are what `data` gives.
