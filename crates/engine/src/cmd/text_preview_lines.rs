@@ -124,7 +124,7 @@ pub fn lines_before(s: &mut Session, ask: &LinesAsk) -> Result<Vec<Option<String
         let dress = Dress::of(s, &ask.place, &[names_of(&shown)])?;
         let widths = shape.forms(s, &shown)?.map(|forms| forms.widths).unwrap_or_default();
         let advance = |name: &str| widths.get(name).copied().or_else(|| dress.advance(name));
-        let lines = shape.lines(&shaper, &|gid| shaper.glyph_name(gid).and_then(advance));
+        let lines = shape.lines(&shaper, &|gid| shaper.glyph_name(gid).and_then(|name| advance(name)));
         for ((mut line, slot), _) in lines.into_iter().zip(&mut out).zip(good).filter(|(_, good)| *good) {
             strings::hold(&mut line, &|name| dress.anchors(name));
             *slot = Some(line);
@@ -277,7 +277,7 @@ impl<'a> Shape<'a> {
                 return Ok(Lines { units_per_em, shaped: false, message: Some(format!("The text is not shaped: {why}")), lines });
             }
         };
-        let mut lines = self.lines(&shaper, &|gid| shaper.glyph_name(gid).and_then(|name| widths.get(name)).copied());
+        let mut lines = self.lines(&shaper, &|gid| shaper.glyph_name(gid).and_then(|name| widths.get(name.as_ref())).copied());
         let dress = Dress::of(s, &ask.place, &[names_of(&lines)])?;
         for line in &mut lines {
             strings::hold(line, &|name| dress.anchors(name));
