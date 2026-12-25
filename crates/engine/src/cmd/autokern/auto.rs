@@ -106,7 +106,7 @@ fn kind_of(g: &Glyph, data: &GlyphData) -> Kind {
 fn reference_glyphs(font: &Font) -> Vec<[Option<String>; 2]> {
     let find = |c: char| {
         let named = font.glyph(c.encode_utf8(&mut [0; 4])).map(|g| g.name.clone());
-        named.or_else(|| font.glyphs.iter().find(|g| g.unicodes.contains(&u32::from(c))).map(|g| g.name.clone()))
+        named.or_else(|| font.encoded_glyph(u32::from(c)).map(|g| g.name.clone()))
     };
     REFERENCES.iter().map(|(_, lower, upper)| [find(*lower), find(*upper)]).collect()
 }

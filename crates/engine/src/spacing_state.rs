@@ -33,11 +33,12 @@ impl SessionSpacingExt for Session {
     fn metrics_sync(&mut self) -> Result<&SyncCache> {
         let doc = self.doc()?;
         let (id, font) = (doc.id, doc.font.clone());
+        let data = self.glyph_data()?;
         let open: Vec<u64> = self.documents().iter().map(|d| d.id).collect();
         let state = self.slot_mut::<SpacingState>();
         state.metrics_sync.retain(|id, _| open.contains(id));
         let cache = state.metrics_sync.entry(id).or_default();
-        cache.update_with(&font, Some(&crate::cmd::metrics_keys::KeyInterp::default()));
+        cache.update_with(&font, &data, Some(&crate::cmd::metrics_keys::KeyInterp::default()));
         Ok(cache)
     }
 

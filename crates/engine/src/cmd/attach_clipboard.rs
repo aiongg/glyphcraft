@@ -153,7 +153,13 @@ pub(crate) fn copy(s: &Session, p: &Params) -> Result<Option<Value>> {
             continue;
         }
         seen.push(i);
-        let hint = hints.get(i).ok_or_else(|| p.bad(format!("`{key}`: {i} does not resolve: the layer has {} hints", hints.len())))?;
+        let hint = hints.get(i).ok_or_else(|| {
+            p.bad(format!(
+                "`{key}`: {i} does not resolve: the layer has {} {hints}",
+                hints.len(),
+                hints = glyphcraft_model::noun(hints.len(), "hint", "hints")
+            ))
+        })?;
         let item = match kind.read(hint) {
             Some(Attachment::Cap(c)) => {
                 ClipItem { name: c.name, scale: Some([c.scale.x, c.scale.y]), alignment: Some(mode_name(c.alignment).to_string()), fit: c.fit }
@@ -251,7 +257,13 @@ fn target_segments(p: &Params, layer: &Layer, kind: Kind, points: &[(usize, usiz
         let path = match layer.shapes.get(shape) {
             Some(Shape::Path(path)) => path,
             Some(_) => return Err(p.bad(format!("shape {shape} is not a path"))),
-            None => return Err(p.bad(format!("shape {shape} does not resolve: the layer has {} shapes", layer.shapes.len()))),
+            None => {
+                return Err(p.bad(format!(
+                    "shape {shape} does not resolve: the layer has {} {shapes}",
+                    layer.shapes.len(),
+                    shapes = glyphcraft_model::noun(layer.shapes.len(), "shape", "shapes")
+                )));
+            }
         };
         let len = path.nodes.len();
         for seg in path.segments() {
@@ -298,9 +310,10 @@ pub(crate) fn paste(s: &mut Session, p: &Params) -> Result<Option<Value>> {
             }
             if copied.len() > 1 && copied.len() != targets.len() {
                 return Err(p.bad(format!(
-                    "the clipboard holds {} {noun} and the selection {} segments; select one segment for each, or copy one",
+                    "the clipboard holds {} {noun} and the selection {} {segments}; select one segment for each, or copy one",
                     copied.len(),
-                    targets.len()
+                    targets.len(),
+                    segments = glyphcraft_model::noun(targets.len(), "segment", "segments")
                 )));
             }
             let mut indices = Vec::with_capacity(targets.len());
@@ -315,7 +328,7 @@ pub(crate) fn paste(s: &mut Session, p: &Params) -> Result<Option<Value>> {
                 if let Some(i) = existing
                     && let Some(slot) = l.info.hints.get_mut(i)
                 {
-                    *slot = hint;
+                    slot.say(hint);
                     indices.push(i);
                     continue;
                 }

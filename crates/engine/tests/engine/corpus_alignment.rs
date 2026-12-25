@@ -9,6 +9,7 @@
 //! `ALIGN_LIST=<n>` to list more than 40 differing layers.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_engine::model::glyphdata::GlyphData;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -121,7 +122,7 @@ fn corpus_alignment() {
         let mut rows = Vec::new();
         for g in font.glyphs.iter() {
             for l in g.layers.iter().filter(|l| l.is_master_layer() && l.shapes.iter().any(|s| matches!(s, Shape::Component(_)))) {
-                let placements = match aligned_placement(&font, &g.name, &l.id) {
+                let placements = match aligned_placement(&font, &GlyphData::new().unwrap(), &g.name, &l.id) {
                     Ok(p) if p.is_empty() => continue,
                     Ok(p) => p,
                     Err(e) => {
@@ -139,7 +140,7 @@ fn corpus_alignment() {
                         diffs.push(format!("{} by ({dx:.1}, {dy:.1})", c.glyph));
                     }
                 }
-                if let Ok(Some(m)) = derived_metrics(&font, &g.name, &l.id)
+                if let Ok(Some(m)) = derived_metrics(&font, &GlyphData::new().unwrap(), &g.name, &l.id)
                     && (m.width - l.width).abs() > TOLERANCE
                 {
                     diffs.push(format!("width {} → {}", l.width, m.width));

@@ -450,6 +450,7 @@ fn neighbour(list: &[(usize, PsHint)], from: Option<usize>, forward: bool) -> Op
 
 /// A hint's origin edge and its signed size (`None` for a ghost).
 fn edges(layer: &Layer, h: &PsHint) -> (Option<f64>, Option<f64>) {
+    let layer = &*layer.resolved();
     let origin = h.origin.position(layer, h.horizontal).ok();
     let size = match (&h.other, origin) {
         (Some(other), Some(o)) => other.position(layer, h.horizontal).ok().map(|v| v - o),

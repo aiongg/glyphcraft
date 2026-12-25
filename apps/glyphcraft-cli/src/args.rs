@@ -63,7 +63,7 @@ pub const GLOBAL: &[OptSpec] = &[
     OptSpec::switch("verbose", false, "also print informational messages; -vv adds debug output").short('v'),
     OptSpec::value("log", "LEVEL", "", "error, warning, note (default), info or debug, then per-module levels: info,engine=debug"),
     OptSpec::value("log-file", "FILE", "", "also write the messages to FILE"),
-    OptSpec::value("color", "auto|always|never", "", "colour the messages (default: auto, on a terminal unless NO_COLOR is set)"),
+    OptSpec::value("color", "auto|always|never", "", "color the messages (default: auto, on a terminal unless NO_COLOR is set)"),
     OptSpec::switch("timing", false, "print the time spent in each stage when the run ends"),
     OptSpec::switch("backtrace", false, "print the stack with an internal error, for bug reports"),
     OptSpec::value(

@@ -357,7 +357,7 @@ fn still_segments(scene: &Scene, moving: &Moving) -> Vec<Segment> {
         if moving.shapes.contains(&shape) {
             continue;
         }
-        for seg in path.segments() {
+        for seg in path.resolved().segments() {
             if out.len() >= MAX_SEGMENTS {
                 return out;
             }

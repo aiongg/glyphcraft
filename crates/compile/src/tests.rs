@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use super::*;
 use glyphcraft_geom::{Affine, BezPath, CubicBez, ParamCurve, ParamCurveNearest, PathEl, Point};
-use glyphcraft_model::{Component, Glyph, Layer, Node, NodeKind, Path, ResolvedComponent, ResolvedGlyph, Shape, Transform};
+use glyphcraft_model::{Component, Glyph, Layer, Node, NodeKind, Path, PerAxis, ResolvedComponent, ResolvedGlyph, Shape, Transform};
 use skrifa::instance::{LocationRef, Size};
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::raw::TableProvider;
@@ -449,13 +449,13 @@ fn the_break_character_is_the_space_with_or_without_one() {
 
 fn two_masters() -> Font {
     let mut f = sample();
-    f.axes = Arc::new(vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     let masters = Arc::make_mut(&mut f.masters);
-    masters[0].location = vec![100.0];
+    masters[0].location = PerAxis::as_read(vec![100.0]);
     let mut bold = masters[0].clone();
     bold.id = "m02".into();
     bold.name = "Bold".into();
-    bold.location = vec![200.0];
+    bold.location = PerAxis::as_read(vec![200.0]);
     masters.push(bold);
     for i in 0..f.glyphs.len() {
         let mut g = f.glyphs.get_mut_at(i).unwrap();
@@ -468,8 +468,65 @@ fn two_masters() -> Font {
     f
 }
 
+/// Contextual kerning is kept in the model and written by no export: each export names the
+/// contexts that have a value where the masters it writes take their kerning from, and counts
+/// those it does not name.
+#[test]
+fn an_export_says_that_contextual_kerning_is_left_out() {
+    let mut f = two_masters();
+    let context = |name: &str, master: &str| glyphcraft_model::KernContext { context: name.into(), values: vec![(master.into(), -20.0)] };
+    let kerning = Arc::make_mut(&mut f.kerning);
+    kerning.context = vec![context("A V | T", "m01"), context("T o | period", "m02")];
+    let lost = |warnings: &[String]| -> Vec<String> { warnings.iter().filter(|w| w.contains("contextual kerning")).cloned().collect() };
+
+    let out = compile_ttf(&f, &Options::default()).unwrap();
+    assert_eq!(lost(&out.warnings), ["1 contextual kerning pair was left out of the font: `A V | T`"]);
+    let var = crate::var::compile_variable(&f, None, &Options::default(), &crate::var::VariableOptions::default()).unwrap();
+    assert_eq!(lost(&var.compiled.warnings), ["2 contextual kerning pairs were left out of the font: `A V | T`, `T o | period`"]);
+
+    // A master linked to the first one shows the first one's kerning, not its own.
+    let mut linked = f.clone();
+    master_param(&mut linked, 1, "Link Metrics With First Master", glyphcraft_model::plist::Value::Bool(true));
+    let out = compile(&linked, &Target::Master("m02".into()), Flavour::TrueType, &Options::default()).unwrap();
+    assert_eq!(lost(&out.warnings), ["1 contextual kerning pair was left out of the font: `A V | T`"]);
+
+    Arc::make_mut(&mut f.kerning).context = (0..12).map(|i| context(&format!("context {i}"), "m01")).collect();
+    let out = compile_ttf(&f, &Options::default()).unwrap();
+    let said = lost(&out.warnings);
+    assert!(said.len() == 1 && said[0].starts_with("12 contextual kerning pairs") && said[0].ends_with("`context 9` and 2 more"), "{said:?}");
+}
+
 fn master_param(f: &mut Font, master: usize, name: &str, v: glyphcraft_model::plist::Value) {
     Arc::make_mut(&mut f.masters)[master].params.0.push(glyphcraft_model::Param::new(name, v));
+}
+
+/// Where the master layer it follows carries a range, the `[]` layer beside it has the width and the height, read from the
+/// source as from its plain form.
+#[test]
+fn a_linked_master_takes_the_advances_of_the_normal_drawing() {
+    use glyphcraft_model::AxisRule;
+    let mut f = two_masters();
+    let mut a = f.glyph_mut("A").unwrap();
+    let mut normal = a.layers[0].clone();
+    normal.id = "normal".into();
+    normal.info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule::default()]);
+    normal.width = 640.0;
+    normal.info.vert_width = Some(1000.0);
+    a.layers[0].info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(120.0), ..AxisRule::default() }]);
+    a.layers[0].info.vert_width = Some(900.0);
+    a.layers[1].info.vert_width = Some(950.0);
+    a.layers[1].info.vert_origin = Some(30.0);
+    a.layers.push(normal);
+    drop(a);
+    master_param(&mut f, 1, "Link Metrics With First Master", glyphcraft_model::plist::Value::Bool(true));
+    let plain = glyphcraft_model::alternates::in_plain_form(&f).unwrap();
+    for font in [&f, &plain] {
+        let of = |master: &str| glyphcraft_model::link::stated_vertical(font, font.glyph("A").unwrap(), master);
+        assert_eq!((of("m01"), of("m02")), ((Some(1000.0), None), (Some(1000.0), Some(30.0))));
+        let resolved = drawing::resolve(font, &Target::Master("m02".into())).unwrap();
+        let a = resolved.glyphs.iter().find(|g| g.name == "A").unwrap();
+        assert_eq!((a.width, a.vert_width, a.vert_origin), (640.0, Some(1000.0), Some(30.0)));
+    }
 }
 
 #[test]
@@ -488,7 +545,7 @@ fn a_linked_master_compiles_the_advances_of_the_master_it_follows() {
         let mut brace = a.layers[1].clone();
         brace.id = "brace".into();
         brace.width = 810.0;
-        brace.info.attrs.coordinates = vec![Some(150.0)];
+        brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(150.0)]);
         a.layers.push(brace);
         drop(a);
         // O has no layer in the first master's place to follow: it keeps its own.
@@ -513,8 +570,8 @@ fn a_linked_master_compiles_the_advances_of_the_master_it_follows() {
         assert_eq!(vmtx.side_bearing(gid_of(&out, "A")), Some(60), "{what}: origin 40 below the ascender");
         let a = f.glyph("A").unwrap();
         let brace = a.layers.iter().find(|l| l.id == "brace").unwrap();
-        assert_eq!(drawing::metrics_layer(&f, a, brace).width, 810.0, "{what}");
-        assert_eq!(drawing::metrics_layer(&f, a, &a.layers[1]).width, 620.0, "{what}");
+        assert_eq!(glyphcraft_model::link::metrics_layer(&f, a, brace).width, 810.0, "{what}");
+        assert_eq!(glyphcraft_model::link::metrics_layer(&f, a, &a.layers[1]).width, 620.0, "{what}");
         // The master it follows compiles as before.
         let first = compile(&f, &Target::Master("m01".into()), Flavour::TrueType, &Options::default()).unwrap();
         assert_eq!(FontRef::new(&first.bytes).unwrap().hmtx().unwrap().advance(gid_of(&first, "A")), Some(620));
@@ -541,8 +598,16 @@ fn a_target_compiles_its_own_master_and_an_instance_at_a_master() {
     assert_eq!(names(&font, StringId::SUBFAMILY_NAME), ["Bold"]);
 
     let mut f = two_masters();
-    Arc::make_mut(&mut f.instances).push(glyphcraft_model::Instance { name: "Heavy".into(), location: vec![200.0], ..Default::default() });
-    Arc::make_mut(&mut f.instances).push(glyphcraft_model::Instance { name: "Semibold".into(), location: vec![150.0], ..Default::default() });
+    Arc::make_mut(&mut f.instances).push(glyphcraft_model::Instance {
+        name: "Heavy".into(),
+        location: PerAxis::as_read(vec![200.0]),
+        ..Default::default()
+    });
+    Arc::make_mut(&mut f.instances).push(glyphcraft_model::Instance {
+        name: "Semibold".into(),
+        location: PerAxis::as_read(vec![150.0]),
+        ..Default::default()
+    });
     let heavy = compile(&f, &Target::Instance(0), Flavour::TrueType, &Options::default()).unwrap();
     let font = FontRef::new(&heavy.bytes).unwrap();
     let metrics = font.glyph_metrics(Size::unscaled(), LocationRef::default());
@@ -558,7 +623,7 @@ fn a_target_compiles_its_own_master_and_an_instance_at_a_master() {
     let mut manual = f.clone();
     Arc::make_mut(&mut manual.instances).push(glyphcraft_model::Instance {
         name: "Even".into(),
-        location: vec![200.0],
+        location: PerAxis::as_read(vec![200.0]),
         manual_interpolation: true,
         interpolation: vec![("m01".into(), 0.5), ("m02".into(), 0.5)],
         ..Default::default()
@@ -568,7 +633,11 @@ fn a_target_compiles_its_own_master_and_an_instance_at_a_master() {
     let metrics = font.glyph_metrics(Size::unscaled(), LocationRef::default());
     assert_eq!(metrics.advance_width(font.charmap().map('A').unwrap()), Some(670.0), "the manual weights");
     let mut beyond = f.clone();
-    Arc::make_mut(&mut beyond.instances).push(glyphcraft_model::Instance { name: "Black".into(), location: vec![300.0], ..Default::default() });
+    Arc::make_mut(&mut beyond.instances).push(glyphcraft_model::Instance {
+        name: "Black".into(),
+        location: PerAxis::as_read(vec![300.0]),
+        ..Default::default()
+    });
     let black = compile(&beyond, &Target::Instance(2), Flavour::TrueType, &Options::default()).unwrap();
     let font = FontRef::new(&black.bytes).unwrap();
     let metrics = font.glyph_metrics(Size::unscaled(), LocationRef::default());
@@ -841,6 +910,7 @@ fn settings() -> Settings {
         drop_implied: true,
         max_expanded: MAX_EXPANDED_ELEMENTS,
         remove_overlap: false,
+        overlapping: crate::overlapping::OverlappingComponents::Leave,
         overlap_time_limit: glyphcraft_pathops::TIME_LIMIT,
         single_precision: false,
     }
@@ -860,7 +930,7 @@ fn decomposition_follows_the_reference_rules() {
     let kind = |p: &Prepared| match p {
         Prepared::Empty => "empty",
         Prepared::Simple(_) => "simple",
-        Prepared::Composite(_) => "composite",
+        Prepared::Composite { .. } => "composite",
         Prepared::Points(_) => "points",
         Prepared::Cubic(_) => "cubic",
     };
@@ -1094,8 +1164,8 @@ fn parameters_override_the_defaults() {
         glyphcraft_model::plist::Value::Array(glyphcraft_model::plist::Array { items: vec![], ..Default::default() }),
     ));
     let m = Arc::make_mut(&mut f.masters);
-    let i = f.metrics.iter().position(|d| d.kind == glyphcraft_model::metric::ITALIC_ANGLE).unwrap_or(usize::MAX);
-    if let Some(v) = m[0].metric_values.get_mut(i) {
+    let angle = f.metrics.iter().find(|d| d.kind == glyphcraft_model::metric::ITALIC_ANGLE).map(|d| d.id).unwrap_or_default();
+    if let Some(v) = m[0].metric_values.on_mut(angle) {
         v.pos = 10.0;
     }
     let out = compile_sample(&f);
@@ -1164,7 +1234,8 @@ fn use_my_metrics_goes_on_the_first_component_with_the_advance() {
     c.layers[0].shapes.push(Shape::Component(Component::new("A", 0.0, 30.0)));
     c.layers[0].shapes.push(Shape::Component(Component::new("A", 0.0, 0.0)));
     drop(c);
-    let out = compile_sample(&f);
+    // The two overlap, and would be joined.
+    let out = compile_ttf(&f, &Options { remove_overlap: false, ..Options::default() }).unwrap();
     let font = FontRef::new(&out.bytes).unwrap();
     let flags = |name: &str| -> Vec<bool> {
         let Some(RawGlyph::Composite(c)) = raw(&font, gid_of(&out, name)) else { panic!("{name}") };
@@ -1372,13 +1443,13 @@ fn cff_dicts_hold_the_names_numbers_zones_and_stems() {
     // Stems of both directions, a zone of the master's own, parameters for the rest, another em.
     let mut f = sample();
     f.units_per_em = 2048;
-    Arc::make_mut(&mut f.stems).extend([
+    f.stems.edit().extend([
         glyphcraft_model::StemDef { horizontal: true, ..Default::default() },
         glyphcraft_model::StemDef { horizontal: true, ..Default::default() },
         glyphcraft_model::StemDef::default(),
     ]);
     let master = &mut Arc::make_mut(&mut f.masters)[0];
-    master.stem_values = vec![42.4, 30.0, 80.6];
+    master.stem_values = glyphcraft_model::Keyed::as_read(vec![42.4, 30.0, 80.6]);
     master.zones.push(glyphcraft_model::AlignmentZone { pos: 600.0, size: 12.0 });
     param(&mut f, "blueScale", real(0.05));
     int_param(&mut f, "blueShift", 5);
@@ -1399,10 +1470,10 @@ fn cff_dicts_hold_the_names_numbers_zones_and_stems() {
 
     // One direction of stems only: none written; no zones: no blue entries at all.
     let mut f = sample();
-    Arc::make_mut(&mut f.stems).push(glyphcraft_model::StemDef::default());
+    f.stems.edit().push(glyphcraft_model::StemDef::default());
     let master = &mut Arc::make_mut(&mut f.masters)[0];
-    master.stem_values = vec![80.0];
-    master.metric_values.iter_mut().for_each(|v| v.over = 0.0);
+    master.stem_values = glyphcraft_model::Keyed::as_read(vec![80.0]);
+    master.metric_values.values_mut().for_each(|v| v.over = 0.0);
     let p = dicts(&compile_otf(&f).bytes).private;
     assert!(!p.iter().any(|e| matches!(e, Entry::StdVw(_) | Entry::StemSnapV(_) | Entry::BlueValues(_) | Entry::BlueFuzz(_))), "{p:?}");
 }
@@ -1411,10 +1482,10 @@ fn cff_dicts_hold_the_names_numbers_zones_and_stems() {
 fn stems_and_zones_beyond_the_cff_limits_are_left_out_with_a_warning() {
     let with_stems = |count: usize| {
         let mut f = sample();
-        Arc::make_mut(&mut f.stems).push(glyphcraft_model::StemDef { horizontal: true, ..Default::default() });
-        Arc::make_mut(&mut f.stems).extend((0..count).map(|_| glyphcraft_model::StemDef::default()));
+        f.stems.edit().push(glyphcraft_model::StemDef { horizontal: true, ..Default::default() });
+        f.stems.edit().extend((0..count).map(|_| glyphcraft_model::StemDef::default()));
         let master = &mut Arc::make_mut(&mut f.masters)[0];
-        master.stem_values = std::iter::once(30.0).chain((0..count).map(|i| 200.0 - i as f64)).collect();
+        master.stem_values = glyphcraft_model::Keyed::as_read(std::iter::once(30.0).chain((0..count).map(|i| 200.0 - i as f64)).collect());
         f
     };
     let snap_v = |p: &[Entry]| p.iter().find_map(|e| if let Entry::StemSnapV(s) = e { Some(s.values().len()) } else { None });
@@ -2223,7 +2294,11 @@ mod ps_hints_export {
         set_ps_hints(&mut a.layers[1], &[PsHint::stem(false, Edge::Value(0.0), Edge::Value(10.0))]).unwrap();
         drop(a);
         for (name, at) in [("Regular", 100.0), ("Bold", 200.0)] {
-            Arc::make_mut(&mut f.instances).push(glyphcraft_model::Instance { name: name.into(), location: vec![at], ..Default::default() });
+            Arc::make_mut(&mut f.instances).push(glyphcraft_model::Instance {
+                name: name.into(),
+                location: PerAxis::as_read(vec![at]),
+                ..Default::default()
+            });
         }
         f
     }
@@ -2251,7 +2326,11 @@ mod ps_hints_export {
         // The second master's own stem is ignored: the main master's hints follow their nodes
         // to the instance halfway between the boxes.
         let mut f = hinted();
-        Arc::make_mut(&mut f.instances).push(glyphcraft_model::Instance { name: "Medium".into(), location: vec![150.0], ..Default::default() });
+        Arc::make_mut(&mut f.instances).push(glyphcraft_model::Instance {
+            name: "Medium".into(),
+            location: PerAxis::as_read(vec![150.0]),
+            ..Default::default()
+        });
         let s = stems(&compile(&f, &Target::Instance(2), Flavour::Cff, &Options::default()).unwrap(), "A");
         assert_eq!((s.h, s.v), (vec![(-5, 80), (710, 690)], vec![(50, 570)]));
     }
@@ -2541,8 +2620,16 @@ fn variable_pos_values_are_resolved_at_a_static_instance() {
     let mut f = two_masters();
     let code = "pos A V -40 (wght:200) -80;\n#ifndef VARIABLE\npos A T 10 (wght:200) 30;\n#endif";
     Arc::make_mut(&mut f.features).features.push(Snippet { name: "kern".into(), code: code.into(), ..Default::default() });
-    Arc::make_mut(&mut f.instances).push(glyphcraft_model::Instance { name: "Semibold".into(), location: vec![150.0], ..Default::default() });
-    Arc::make_mut(&mut f.instances).push(glyphcraft_model::Instance { name: "Heavy".into(), location: vec![200.0], ..Default::default() });
+    Arc::make_mut(&mut f.instances).push(glyphcraft_model::Instance {
+        name: "Semibold".into(),
+        location: PerAxis::as_read(vec![150.0]),
+        ..Default::default()
+    });
+    Arc::make_mut(&mut f.instances).push(glyphcraft_model::Instance {
+        name: "Heavy".into(),
+        location: PerAxis::as_read(vec![200.0]),
+        ..Default::default()
+    });
     for (target, av, at) in [(Target::Master("m01".into()), -40, 10), (Target::Instance(0), -60, 20), (Target::Instance(1), -80, 30)] {
         let out = compile(&f, &target, Flavour::TrueType, &Options::default()).unwrap();
         let eval = PairEvaluator::new(&out.bytes).unwrap();

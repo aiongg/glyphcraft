@@ -75,5 +75,5 @@ fn matched_points_and_scaled_offsets_place_components_where_renderers_do() {
     assert_eq!(placed("D"), [of("B", 50.0, 20.0)]);
     assert_eq!(placed("E"), [of("C", 0.0, 0.0), of("B", 290.0, 180.0)]);
     assert_eq!(placed("F"), [of("A", 0.0, 0.0)]);
-    assert!(d.warnings.iter().any(|w| w.starts_with("1 components placed by point matching")), "{:?}", d.warnings);
+    assert!(d.warnings.iter().any(|w| w.starts_with("components placed by point matching")), "{:?}", d.warnings);
 }

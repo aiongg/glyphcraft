@@ -199,12 +199,12 @@ impl ReportDoc {
 
     fn summary_line(&self) -> String {
         let s = &self.summary;
-        let mut line = format!("{} failed, {} warnings, {} notes; {} checks passed, {} skipped", s.fail, s.warn, s.info, s.passed, s.skipped);
+        let mut line = format!("failed: {}, warnings: {}, notes: {}; passed: {}, skipped: {}", s.fail, s.warn, s.info, s.passed, s.skipped);
         if s.errors > 0 {
             let _ = write!(line, ", {} failed to run", s.errors);
         }
         if s.stale > 0 {
-            let _ = write!(line, "; {} results out of date", s.stale);
+            let _ = write!(line, "; {} {results} out of date", s.stale, results = glyphcraft_model::noun(s.stale, "result", "results"));
         }
         line
     }
@@ -1665,7 +1665,7 @@ pub const KNOWN_VALIDATOR_ISSUES: &[KnownIssue] = &[
     KnownIssue {
         id: "rasterizerNeedsGlyf",
         codes: &["E6059"],
-        reason: "the validator rasterises glyf outlines only; a font with CFF outlines has none",
+        reason: "the validator rasterizes glyf outlines only; a font with CFF outlines has none",
         when: When::Cff,
     },
     KnownIssue {
@@ -1696,7 +1696,7 @@ pub const KNOWN_VALIDATOR_ISSUES: &[KnownIssue] = &[
     KnownIssue {
         id: "lowestRecPpemCff",
         codes: &["W1305"],
-        reason: "in a font with CFF outlines the smallest readable size is left to the rasteriser",
+        reason: "in a font with CFF outlines the smallest readable size is left to the rasterizer",
         when: When::Cff,
     },
     KnownIssue {

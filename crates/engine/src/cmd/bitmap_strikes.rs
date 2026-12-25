@@ -226,7 +226,7 @@ fn import_strikes(s: &mut Session, v: &Value) -> Result<Value> {
         incoming.push(one);
     }
     for (path, label, count) in unmatched {
-        let none = format!("none of its {count} bitmaps matches a glyph of the font by code or name");
+        let none = format!("none of its bitmaps matches a glyph of the font by code or name ({count} in all)");
         if !matched_paths.contains(path) {
             return Err(p.bad(format!("{path}: {none}")));
         }
@@ -357,7 +357,13 @@ fn import_as_background(
     };
     warnings.extend(own);
     if files.len() > 1 {
-        warnings.push(format!("only the {} strike of {} was placed; the files hold {} other strikes", one.strike.label(), one.path, files.len() - 1));
+        warnings.push(format!(
+            "only the {} strike of {} was placed; the files hold {} {strikes}",
+            one.strike.label(),
+            one.path,
+            files.len() - 1,
+            strikes = glyphcraft_model::noun(files.len() - 1, "other strike", "other strikes")
+        ));
     }
     let (ppem, depth) = (one.strike.ppem, one.strike.depth);
     if ppem == 0 {
@@ -401,6 +407,7 @@ fn import_as_background(
         let file = folder.join(&name);
         let stored = s.stored_image_path(&file.to_string_lossy()).ok_or_else(|| p.bad(format!("`{}` is not a usable file path", file.display())))?;
         let image = Image {
+            id: Default::default(),
             path: Some(stored),
             transform: Transform::Decomposed { pos, scale: (unit, unit), angle: 0.0, slant: (0.0, 0.0) },
             crop: None,
@@ -519,7 +526,10 @@ fn to_strike(font: &Font, path: &str, file: &BitmapFont, warnings: &mut Vec<Stri
         });
     }
     if doubled > 0 {
-        warnings.push(format!("{path}: {doubled} bitmaps matched a glyph that an earlier bitmap of the file already had; the first was kept"));
+        warnings.push(format!(
+            "{path}: {doubled} {bitmaps} matched a glyph that an earlier bitmap of the file already had; the first was kept",
+            bitmaps = glyphcraft_model::noun(doubled, "bitmap", "bitmaps")
+        ));
     }
     Incoming { path: path.to_string(), strike, left_out, left_out_count }
 }

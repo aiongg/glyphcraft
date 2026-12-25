@@ -295,9 +295,10 @@ pub(crate) fn whitespace_widths(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut 
         sink.push(Hit::new("zero-space", msg).without_fix().place(glyph_place(ctx, &names, space_gid)));
     } else if space != nbsp {
         let msg = format!(
-            "The no-break space ({}) is {nbsp} units wide but the space ({}) is {space}; both should have the same advance.",
+            "The no-break space ({}) is {nbsp} {units} wide but the space ({}) is {space}; both should have the same advance.",
             names.name(nbsp_gid),
-            names.name(space_gid)
+            names.name(space_gid),
+            units = glyphcraft_model::noun(nbsp, "unit", "units")
         );
         sink.push(
             Hit::new("different-widths", msg)
@@ -336,7 +337,12 @@ pub(crate) fn whitespace_widths(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut 
             Expected::Range(lo, hi) if got < lo.floor() || got > hi.ceil() => format!("{} to {}", num(lo.floor()), num(hi.ceil())),
             _ => continue,
         };
-        let msg = format!("{} (U+{cp:04X}) is {} units wide; it should be {wanted}.", names.name(gid), num(got));
+        let msg = format!(
+            "{} (U+{cp:04X}) is {} {units} wide; it should be {wanted}.",
+            names.name(gid),
+            num(got),
+            units = glyphcraft_model::noun(num(got), "unit", "units")
+        );
         sink.push(Hit::new("bad-whitespace-advance", msg).data("width", got).without_fix().place(glyph_place(ctx, &names, gid)));
     }
 }
@@ -381,7 +387,11 @@ pub(crate) fn math_sign_widths(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut S
     let names = Names::new(ctx, adv.len());
     for (width, glyphs) in groups.iter().filter(|(w, _)| *w != common) {
         for gid in glyphs {
-            let msg = format!("{} is {width} units wide; {count} of the math signs are {common}.", names.name(*gid));
+            let msg = format!(
+                "{} is {width} {units} wide; {count} of the math signs are {common}.",
+                names.name(*gid),
+                units = glyphcraft_model::noun(width, "unit", "units")
+            );
             let hit = Hit::new("width-outliers", msg).data("width", f64::from(*width)).data("expected", f64::from(common));
             sink.push(hit.place(glyph_place(ctx, &names, *gid)));
         }
@@ -589,7 +599,11 @@ pub(crate) fn tabular_widths(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sin
         for (_, width, outliers) in table.iter().take(table.len().saturating_sub(1)) {
             for name in outliers {
                 let Some(gid) = names.gid(name) else { continue };
-                let msg = format!("{name} is {width} units wide; {top} of the {} {group} figures are {common}.", glyphs.len());
+                let msg = format!(
+                    "{name} is {width} {units} wide; {top} of the {} {group} figures are {common}.",
+                    glyphs.len(),
+                    units = glyphcraft_model::noun(width, "unit", "units")
+                );
                 let hit = Hit::new("group-unequal", msg).data("width", f64::from(*width)).data("expected", f64::from(*common));
                 sink.push(hit.place(glyph_place(ctx, &names, gid)));
             }
@@ -601,7 +615,10 @@ pub(crate) fn tabular_widths(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sin
             && let Some(tab_width) = advance(&adv, tab_gid)
             && width != tab_width
         {
-            let msg = format!("figurespace is {width} units wide but the tabular figure {tab} is {tab_width}.");
+            let msg = format!(
+                "figurespace is {width} {units} wide but the tabular figure {tab} is {tab_width}.",
+                units = glyphcraft_model::noun(width, "unit", "units")
+            );
             let hit = Hit::new("figure-space", msg).data("width", f64::from(width)).data("expected", f64::from(tab_width));
             sink.push(hit.place(glyph_place(ctx, &names, space)));
         }
@@ -670,7 +687,11 @@ pub(crate) fn digit_widths(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink)
             match char_advance(&ctx.font, &adv, cp) {
                 None => sink.push(Hit::new("missing-digit", format!("The font maps the figure 0 but not the figure {d}."))),
                 Some((gid, w)) if w != zero => {
-                    let msg = format!("The figure {d} ({}) is {w} units wide but the zero is {zero}.", names.name(gid));
+                    let msg = format!(
+                        "The figure {d} ({}) is {w} {units} wide but the zero is {zero}.",
+                        names.name(gid),
+                        units = glyphcraft_model::noun(w, "unit", "units")
+                    );
                     sink.push(
                         Hit::new("bad-digit-width", msg)
                             .data("width", f64::from(w))
@@ -685,7 +706,11 @@ pub(crate) fn digit_widths(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink)
     if let (Some((comma_gid, c)), Some((_, p))) = (comma, period)
         && c != p
     {
-        let msg = format!("The comma ({}) is {c} units wide but the period is {p}.", names.name(comma_gid));
+        let msg = format!(
+            "The comma ({}) is {c} {units} wide but the period is {p}.",
+            names.name(comma_gid),
+            units = glyphcraft_model::noun(c, "unit", "units")
+        );
         sink.push(
             Hit::new("comma-period", msg).data("width", f64::from(c)).data("expected", f64::from(p)).place(glyph_place(ctx, &names, comma_gid)),
         );
@@ -715,7 +740,12 @@ pub(crate) fn fixed_fraction_widths(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &
             continue;
         }
         let (code, what) = if fraction < 1.0 { ("not-half-em", "half the em") } else { ("not-em", "the em") };
-        let msg = format!("{name} is {} units wide rather than {what} ({}).", num(width), num(expected));
+        let msg = format!(
+            "{name} is {} {units} wide rather than {what} ({}).",
+            num(width),
+            num(expected),
+            units = glyphcraft_model::noun(num(width), "unit", "units")
+        );
         sink.push(Hit::new(code, msg).data("width", width).data("expected", expected).place(glyph_place(ctx, &names, gid)));
     }
 }
@@ -983,10 +1013,11 @@ pub(crate) fn ligature_widths(ctx: &BinaryCtx<'_>, params: &Params<'_>, sink: &m
         let place = || glyph_place(ctx, &names, lig);
         if l.width <= f.width - tolerance {
             let msg = format!(
-                "The ligature {lig_name} is {} units wide, no wider than its first component {} ({}).",
+                "The ligature {lig_name} is {} {units} wide, no wider than its first component {} ({}).",
                 num(l.width),
                 names.name(first),
-                num(f.width)
+                num(f.width),
+                units = glyphcraft_model::noun(num(l.width), "unit", "units")
             );
             sink.push(Hit::new("not-wider", msg).data("width", l.width).data("expected", f.width).place(place()));
         }
@@ -1085,7 +1116,12 @@ pub(crate) fn accented_widths(ctx: &BinaryCtx<'_>, params: &Params<'_>, sink: &m
             continue;
         }
         let gid = GlyphId::new(u32::try_from(i).unwrap_or(u32::MAX));
-        let msg = format!("{name} is {} units wide but its base glyph {base} is {}.", num(width), num(base_width));
+        let msg = format!(
+            "{name} is {} {units} wide but its base glyph {base} is {}.",
+            num(width),
+            num(base_width),
+            units = glyphcraft_model::noun(num(width), "unit", "units")
+        );
         sink.push(Hit::new("width-differs", msg).data("width", width).data("expected", base_width).place(glyph_place(ctx, &names, gid)));
     }
 }
@@ -1104,8 +1140,7 @@ fn live_layers<'a>(ctx: &'a GlyphCtx<'_>) -> impl Iterator<Item = &'a glyphcraft
 /// master and attribute layers. Only a key whose value differs from the metric has the update fix;
 /// an unlinked or unreadable key needs a new key first.
 pub(crate) fn metrics_key_out_of_sync(ctx: &GlyphCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
-    let font = ctx.audit.font;
-    for f in glyphcraft_spacing::sync::scan_glyph(font, ctx.glyph) {
+    for f in ctx.services.metrics_sync(ctx.audit.font, ctx.glyph) {
         let field = f.field.name();
         let hit = match &f.problem {
             glyphcraft_spacing::sync::Problem::OutOfSync { value, actual } => Hit::new(

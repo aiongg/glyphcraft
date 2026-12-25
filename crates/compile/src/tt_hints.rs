@@ -36,7 +36,7 @@
 //! static instance at an intermediate layer's location takes that layer's instructions.
 
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_hinting::control::ControlInstructions;
@@ -49,10 +49,11 @@ use glyphcraft_hinting::tt::{TtSource, delta_column_key, has_tt_instructions, jo
 use glyphcraft_hinting::{
     AutoGlyph, FontPrograms, GlyphContext, GlyphOutline, HintSettings, TtAutohintOptions, autohint_glyph, glyph_program, listed_like, tt_instructions,
 };
+use glyphcraft_interp::instance::values_master;
 use glyphcraft_model::axes::same_discrete_values;
 use glyphcraft_model::pinned::intermediate_location;
 use glyphcraft_model::plist::{Array, Dict, Number, Str, Value};
-use glyphcraft_model::{Font, Glyph, Hint, Layer, Master, Param, Resolved, ResolvedGlyph};
+use glyphcraft_model::{Font, Glyph, Hint, Instance, Layer, Master, Param, Resolved, ResolvedGlyph};
 pub use glyphcraft_ttasm::uses_font_programs;
 use glyphcraft_ttasm::{FunctionTable, ProgramLimits, analyse};
 use read_fonts::tables::glyf::CurvePoint;
@@ -112,7 +113,7 @@ pub fn variable_hint_layer<'a>(font: &Font, glyph: &'a Glyph, layer: &Layer) -> 
 
 /// The design location of `layer`: its own when it is an intermediate layer, else its master's.
 fn layer_location(font: &Font, layer: &Layer) -> Option<Vec<f64>> {
-    intermediate_location(font, layer).or_else(|| font.master(&layer.master).ok().map(|m| m.location.clone()))
+    intermediate_location(font, layer).or_else(|| font.master(&layer.master).ok().map(|m| m.location.in_order(&font.axes).into_owned()))
 }
 
 /// Whether `layer` is an intermediate layer with instructions other than those of `main`, the
@@ -179,7 +180,7 @@ pub(crate) fn settings_for(source: &Font, resolved: &Resolved, warnings: &mut Ve
 /// master's: a variable font has one program per glyph. Only the layers at the values of the
 /// discrete axes that master `built` is at count: the others are in another variable font.
 fn warn_intermediate_programs(source: &Font, order: &[ResolvedGlyph], built: &str, warnings: &mut Vec<String>) {
-    let at = source.master(built).map(|m| m.location.clone()).unwrap_or_default();
+    let at = source.master(built).map(|m| m.location.in_order(&source.axes).into_owned()).unwrap_or_default();
     let here = |l: &Layer| layer_location(source, l).is_none_or(|place| same_discrete_values(source, &place, &at));
     let differing: Vec<String> = order
         .iter()
@@ -217,7 +218,7 @@ fn master_name<'a>(font: &'a Font, id: &'a str) -> &'a str {
     font.masters.iter().find(|m| m.id == id).map_or(id, |m| font.master_label(m))
 }
 
-fn names(list: &[String]) -> String {
+pub(crate) fn names<S: std::fmt::Display>(list: &[S]) -> String {
     let mut out = list.iter().take(MAX_NAMED).map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ");
     if list.len() > MAX_NAMED {
         out.push_str(&format!(" and {} more", list.len() - MAX_NAMED));
@@ -246,11 +247,10 @@ pub fn without_version_note(text: &str) -> &str {
     }
 }
 
-/// The text a TrueType build of `resolved` appends to the version string, as [`tt_hinting`]
-/// gives it in [`TtHinting::version_suffix`], found without hinting a glyph: `None` when the
-/// build writes no TrueType hints, is not autohinted, or the autohinter's Detailed info is off.
-/// `fs_type` is the build's `OS/2` `fsType`.
-pub fn version_suffix(source: &Font, resolved: &Resolved, options: &Options, fs_type: u16) -> Option<String> {
+/// The settings of a TrueType build of `resolved` and the setup of the autohinter it runs; `None` when the build writes
+/// no TrueType hints, is not autohinted, or the font may not be ([`restricted`]). `fs_type` is the build's `OS/2`
+/// `fsType`.
+fn autohinter_of(source: &Font, resolved: &Resolved, options: &Options, fs_type: u16) -> Option<(HintSettings, AutoSetup)> {
     if options.hinting.strip {
         return None;
     }
@@ -259,15 +259,48 @@ pub fn version_suffix(source: &Font, resolved: &Resolved, options: &Options, fs_
         return None;
     }
     let auto = AutoSetup::new(&settings, &mut Vec::new())?;
-    if restricted(fs_type, &auto.options) {
-        return None;
+    (!restricted(fs_type, &auto.options)).then_some((settings, auto))
+}
+
+/// Adds to the names of `info` what the autohinter of a TrueType build of `resolved` adds to them
+/// ([`TtHinting::add_to_names`]), found without hinting a glyph: nothing when the build's font has no autohinter hints,
+/// also where its font programs cannot be built. Zones that are measured on the glyphs are measured on those `source`
+/// has, so where a preview gives a font reduced to a few glyphs, a program that fails for a measured zone alone can fail
+/// in the build and not here, or here and not in the build.
+pub(crate) fn add_autohint_names(source: &Font, resolved: &Resolved, options: &Options, info: &mut crate::info::Info) {
+    let Some((mut settings, auto)) = autohinter_of(source, resolved, options, info.fs_type) else { return };
+    let mut hinting = TtHinting::default();
+    hinting.name_changes(&auto.options);
+    if hinting.version_suffix.is_none() && hinting.family_suffix.is_none() {
+        return;
     }
-    suffix_of(&auto.options)
+    let measured = measured_zones(source, &mut settings, &auto, (info.metrics.win_ascent, info.metrics.win_descent));
+    if programs_of_font(source, &settings, Some(&auto), &measured, &mut Vec::new()).is_some() {
+        hinting.add_to_names(info);
+    }
+}
+
+impl TtHinting {
+    /// Takes over what the autohinter's `options` change in the names.
+    fn name_changes(&mut self, options: &TtAutohintOptions) {
+        self.version_suffix = suffix_of(options);
+        self.family_suffix = Some(options.family_suffix.clone()).filter(|s| !s.is_empty());
+    }
+
+    /// Adds the autohinter's family suffix and version note to the names of `info`.
+    pub(crate) fn add_to_names(&self, info: &mut crate::info::Info) {
+        if let Some(suffix) = &self.family_suffix {
+            add_family_suffix(&mut info.names, suffix);
+        }
+        if let Some(suffix) = &self.version_suffix {
+            add_version_suffix(info, suffix);
+        }
+    }
 }
 
 /// Appends `suffix` to every version string of `info`, as the assembly of a hinted build does:
 /// a record the suffix would take past [`crate::info::MAX_NAME_CHARS`] is left as it is.
-pub(crate) fn add_version_suffix(info: &mut crate::info::Info, suffix: &str) {
+fn add_version_suffix(info: &mut crate::info::Info, suffix: &str) {
     for r in info.names.iter_mut().filter(|r| r.id == 5) {
         if r.text.chars().count() + suffix.chars().count() <= crate::info::MAX_NAME_CHARS {
             r.text.push_str(suffix);
@@ -359,16 +392,14 @@ pub fn restricted(fs_type: u16, options: &TtAutohintOptions) -> bool {
 
 /// The component options of a build of `resolved`: with the Hint Composites option of an
 /// autohinted TrueType build, every composite is written as contours, so it is hinted as one
-/// outline.
+/// outline. Where the autohinter does not run, the composites stay.
 pub(crate) fn component_options(source: Option<&Font>, resolved: &Resolved, flavour: Flavour, options: &Options) -> ComponentOptions {
     let mut out = options.components.clone();
     if flavour == Flavour::TrueType
         && !out.decompose_all
-        && !options.hinting.strip
-        && let Some(settings) = source.and_then(|f| settings_for(f, resolved, &mut Vec::new()))
-        && settings.export_tt_hints
-        && autohinted(&settings, options)
-        && AutoSetup::new(&settings, &mut Vec::new()).is_some_and(|a| a.options.hint_composites)
+        && source
+            .and_then(|f| autohinter_of(f, resolved, options, crate::info::fs_type(&resolved.params)))
+            .is_some_and(|(_, a)| a.options.hint_composites)
     {
         out.decompose_all = true;
     }
@@ -404,6 +435,20 @@ pub(crate) fn exports_own_program(source: &Font, settings: &HintSettings, option
     own_programs_wanted(settings, options) && matches!(own_program(source, settings, name, layer, Some(prepared), None), OwnProgram::Glyph(_))
 }
 
+/// The composites among `glyphs` that the static font of `resolved` writes with their own
+/// programs, as long as they stay composites.
+pub(crate) fn composites_with_own_programs(source: &Font, resolved: &Resolved, glyphs: &[ResolvedGlyph], options: &Options) -> HashSet<String> {
+    let Some(settings) = settings_for(source, resolved, &mut Vec::new()).filter(|s| own_programs_wanted(s, options)) else {
+        return HashSet::new();
+    };
+    let kept = |g: &&ResolvedGlyph| {
+        let Some(layer) = source.glyph(&g.name).and_then(|s| s.layer(&settings.master)) else { return false };
+        let composite = Prepared::Composite { components: Vec::new(), overlaps: false };
+        !g.components.is_empty() && matches!(own_program(source, &settings, &g.name, layer, Some(&composite), None), OwnProgram::Composite(_))
+    };
+    glyphs.iter().filter(kept).map(|g| g.name.clone()).collect()
+}
+
 /// The layer of glyph `name` for master `built` when a variable font of `masters` (ids) can keep
 /// the imported program on it, which numbers the layer's nodes.
 pub(crate) fn own_program_layer<'a, 'm>(source: &'a Font, name: &str, built: &str, masters: impl Iterator<Item = &'m str>) -> Option<&'a Layer> {
@@ -433,7 +478,41 @@ pub fn tt_hinting(
     if !settings.export_tt_hints {
         return Ok(None);
     }
-    hinting_with(source, settings, order, outlines, options, win_metrics, fs_type, variable, warnings)
+    // A variable font joins no components, and the autohinter hints a joined glyph as any outline.
+    let by_hand = variable.is_none() && !autohinted(&settings, options);
+    let made = hinting_with(source, settings, order, outlines, options, win_metrics, fs_type, variable, warnings)?;
+    if by_hand && let Some(made) = &made {
+        warn_joined_without_programs(order, outlines, made, warnings);
+    }
+    Ok(made)
+}
+
+/// Names the composites that became one outline because their components overlap and have no
+/// program for it, while a component has one, which would have hinted it in the composite.
+fn warn_joined_without_programs(order: &[ResolvedGlyph], outlines: &[Prepared], made: &TtHinting, warnings: &mut Vec<String>) {
+    let with_program: HashSet<usize> = made
+        .glyphs
+        .iter()
+        .filter(|(_, g)| !g.instructions.is_empty())
+        .map(|(gid, _)| *gid)
+        .chain(made.composites.iter().map(|(gid, _)| *gid))
+        .collect();
+    let joined = |gid: usize| !matches!(outlines.get(gid), None | Some(Prepared::Empty | Prepared::Composite { .. }));
+    let index: HashMap<&str, usize> = order.iter().enumerate().map(|(i, g)| (g.name.as_str(), i)).collect();
+    let mut reached = HashSet::new();
+    crate::overlapping::each_user(order, &index, with_program.iter().copied().collect(), |gid| {
+        // A glyph that cannot be a composite passes no program on.
+        order.get(gid).is_some_and(|g| !crate::outline::must_decompose(g, crate::Flavour::TrueType)) && reached.insert(gid)
+    });
+    let mut lost: Vec<usize> = reached.into_iter().filter(|gid| !with_program.contains(gid) && joined(*gid)).collect();
+    lost.sort_unstable();
+    let lost: Vec<&str> = lost.into_iter().filter_map(|gid| order.get(gid)).map(|g| g.name.as_str()).collect();
+    if !lost.is_empty() {
+        warnings.push(format!(
+            "the components of {} overlap and were joined into one outline, which has no TrueType instructions, though glyphs it was made from have; the parameter Keep Overlapping Components keeps the components with their instructions",
+            names(&lost)
+        ));
+    }
 }
 
 /// The autohinter's TrueType hinting of a compiled font's own outlines (row
@@ -531,17 +610,8 @@ fn hinting_with(
             warnings.push(format!("Autohint is on, so the TrueType autohinter replaced the manual instructions of {}", names(&list)));
         }
         instructed = (0..order.len()).map(|gid| (gid, Vec::new())).collect();
-        measured = glyphcraft_hinting::prepare_settings_with(source, &mut settings, &auto.options, &auto.control);
+        measured = measured_zones(source, &mut settings, &auto, win_metrics);
         warnings.extend(measured.warnings.iter().cloned());
-        if auto.options.windows_compatibility {
-            // Zones at the heights Windows clips to, so extremes there land on a pixel row.
-            let (ascent, descent) = win_metrics;
-            for (name, position, size) in [("winAscent", ascent, 1.0), ("winDescent", -descent, -1.0)] {
-                if position.is_finite() && !settings.tt_zones.iter().any(|z| z.name == name) {
-                    settings.tt_zones.push(glyphcraft_hinting::TtZone { name: name.into(), position, size, ..Default::default() });
-                }
-            }
-        }
         Some(auto)
     } else {
         if imported(&settings) {
@@ -566,7 +636,7 @@ fn hinting_with(
         // A glyph without an outline of its own would get no program in any case.
         let without: Vec<String> = unfit
             .iter()
-            .filter(|gid| !raw_gids.contains(*gid) && !matches!(outlines.get(**gid), None | Some(Prepared::Empty | Prepared::Composite(_))))
+            .filter(|gid| !raw_gids.contains(*gid) && !matches!(outlines.get(**gid), None | Some(Prepared::Empty | Prepared::Composite { .. })))
             .filter_map(|gid| order.get(*gid).map(|g| g.name.clone()))
             .collect();
         if !without.is_empty() {
@@ -578,69 +648,13 @@ fn hinting_with(
         return Ok(raw_only(raw, warnings));
     }
 
-    let family = match family_tt_zones(source) {
-        Ok(z) if auto.is_some() => measured.family_zones(z, &settings),
-        Ok(z) => z,
-        Err(e) => {
-            warnings.push(format!("the family TT zones cannot be read ({e}); its TrueType hints were left out"));
-            // The glyphs' own programs need none of these.
-            return Ok(raw_only(raw, warnings));
-        }
+    let Some((programs, functions)) = programs_of_font(source, &settings, auto.as_ref(), &measured, warnings) else {
+        // The glyphs' own programs need none of the font's.
+        return Ok(raw_only(raw, warnings));
     };
     let instance = settings.instance.and_then(|i| source.instances.get(i));
-    let column = instance.map_or(settings.master.clone(), |i| i.name.clone());
-    let programs: FontPrograms = match glyphcraft_hinting::font_programs(&settings, &family, &column) {
-        Ok(p) => p,
-        Err(e) => {
-            warnings.push(format!("the TrueType font programs cannot be built ({e}); its TrueType hints were left out"));
-            // The glyphs' own programs need none of these.
-            return Ok(raw_only(raw, warnings));
-        }
-    };
-    warnings.extend(programs.warnings.iter().cloned());
-    let mut programs = programs;
-    if auto.is_some() {
-        match glyphcraft_hinting::autohint_fpgm() {
-            Ok(f) => programs.fpgm.extend(f),
-            Err(e) => {
-                warnings.push(format!("the TrueType autohinter's font program cannot be built ({e}); its TrueType hints were left out"));
-                return Ok(raw_only(raw, warnings));
-            }
-        }
-    }
-    let functions = match FunctionTable::from_fpgm(&programs.fpgm) {
-        Ok(f) => f,
-        Err(e) => {
-            warnings.push(format!("the TrueType font program cannot be read back ({e}); its TrueType hints were left out"));
-            // The glyphs' own programs need none of these.
-            return Ok(raw_only(raw, warnings));
-        }
-    };
-    if let Some(auto) = &auto {
-        match analyse(&programs.fpgm, &functions) {
-            Ok(l) => programs.limits.merge(&l),
-            Err(_) => programs.limits.uncertain = true,
-        }
-        match glyphcraft_hinting::autohint_prep(&auto.options, &settings, &programs.layout, &measured) {
-            Ok((cvt, extra)) => {
-                match analyse(&extra, &functions) {
-                    Ok(l) => programs.limits.merge(&l),
-                    Err(_) => programs.limits.uncertain = true,
-                }
-                programs.cvt.extend(cvt);
-                programs.prep.extend(extra);
-            }
-            Err(e) => {
-                // The glyph programs would read overshoot entries and storage it sets.
-                warnings.push(format!("the TrueType autohinter's `prep` cannot be built ({e}); its TrueType hints were left out"));
-                return Ok(raw_only(raw, warnings));
-            }
-        }
-        // `maxp.maxSizeOfInstructions` counts glyph programs only.
-        programs.limits.max_size_of_instructions = 0;
-    }
-    let location = instance.map(|i| i.location.clone()).or_else(|| source.master(&settings.master).ok().map(|m| m.location.clone()));
-    let delta_column = if variable.is_some() { None } else { location.map(|l| delta_column_key(&l)) };
+    let location = instance.map(|i| &i.location).or_else(|| source.master(&settings.master).ok().map(|m| &m.location));
+    let delta_column = if variable.is_some() { None } else { location.map(|l| delta_column_key(&l.in_order(&source.axes))) };
 
     let per_glyph = auto.as_ref().map(|a| a.control.by_glyph(source, warnings)).unwrap_or_default();
     let no_control = ControlInstructions::default();
@@ -651,7 +665,7 @@ fn hinting_with(
     for (gid, instructions) in &instructed {
         crate::check_stop()?;
         let (Some(g), Some(prepared)) = (order.get(*gid), outlines.get(*gid)) else { continue };
-        if matches!(prepared, Prepared::Empty | Prepared::Composite(_)) {
+        if matches!(prepared, Prepared::Empty | Prepared::Composite { .. }) {
             continue;
         }
         if matches!(prepared, Prepared::Cubic(_)) {
@@ -659,7 +673,10 @@ fn hinting_with(
             continue;
         }
         let source_name = split.source(&g.name);
-        let Some(mut built) = source.glyph(source_name).and_then(|sg| sg.layer(&settings.master)) else { continue };
+        let Some(layer) = source.glyph(source_name).and_then(|sg| sg.layer(&settings.master)) else { continue };
+        // The nodes where the outline has them: `prepared` is made of it.
+        let resolved = layer.resolved();
+        let mut built: &Layer = &resolved;
         let decomposed;
         if auto.is_some() && split.contains(&g.name) {
             decomposed =
@@ -726,9 +743,14 @@ fn hinting_with(
         let instructions = if variable.is_some() && instructions.iter().any(extra) {
             on_regular_nodes = instructions.iter().filter(|t| !extra(t)).cloned().collect::<Vec<_>>();
             warnings.push(format!(
-                "glyph `{}`: {} TrueType instructions on extra nodes were left out, since a variable font keeps its overlaps",
+                "glyph `{}`: {} {instructions} left out, since a variable font keeps its overlaps",
                 g.name,
-                instructions.len().saturating_sub(on_regular_nodes.len())
+                instructions.len().saturating_sub(on_regular_nodes.len()),
+                instructions = glyphcraft_model::noun(
+                    instructions.len().saturating_sub(on_regular_nodes.len()),
+                    "TrueType instruction on extra nodes was",
+                    "TrueType instructions on extra nodes were"
+                )
             ));
             on_regular_nodes.as_slice()
         } else {
@@ -798,22 +820,124 @@ fn hinting_with(
     glyphs.sort_by_key(|(gid, _)| *gid);
     let composites = std::mem::take(&mut raw.composites);
     finish(&mut limits, warnings);
-    let (version_suffix, ttfa) = match &auto {
-        Some(a) => (suffix_of(&a.options), a.options.ttfa_table.then(|| a.ttfa())),
-        None => (None, None),
-    };
-    let family_suffix = auto.as_ref().map(|a| a.options.family_suffix.clone()).filter(|s| !s.is_empty());
-    Ok(Some(TtHinting {
+    let mut hinting = TtHinting {
         cvt: programs.cvt,
         fpgm: programs.fpgm,
         prep: programs.prep,
         glyphs,
         composites,
         limits,
-        version_suffix,
-        family_suffix,
-        ttfa,
-    }))
+        ttfa: auto.as_ref().filter(|a| a.options.ttfa_table).map(AutoSetup::ttfa),
+        ..TtHinting::default()
+    };
+    if let Some(auto) = &auto {
+        hinting.name_changes(&auto.options);
+    }
+    Ok(Some(hinting))
+}
+
+/// The TT zones the autohinter works with, added to `settings`: those measured on the glyphs and, with Windows
+/// compatibility, two at the heights Windows clips to, so extremes there land on a pixel row.
+fn measured_zones(source: &Font, settings: &mut HintSettings, auto: &AutoSetup, win_metrics: (f64, f64)) -> glyphcraft_hinting::MeasuredZones {
+    let measured = glyphcraft_hinting::prepare_settings_with(source, settings, &auto.options, &auto.control);
+    if auto.options.windows_compatibility {
+        let (ascent, descent) = win_metrics;
+        for (name, position, size) in [("winAscent", ascent, 1.0), ("winDescent", -descent, -1.0)] {
+            if position.is_finite() && !settings.tt_zones.iter().any(|z| z.name == name) {
+                settings.tt_zones.push(glyphcraft_hinting::TtZone { name: name.into(), position, size, ..Default::default() });
+            }
+        }
+    }
+    measured
+}
+
+/// The font's own programs, `cvt ` included, and the functions its `fpgm` defines: what every glyph program needs, the
+/// autohinter's (`auto`) too. `None`, with a warning, when they cannot be built: the font then has none of these hints.
+fn programs_of_font(
+    source: &Font,
+    settings: &HintSettings,
+    auto: Option<&AutoSetup>,
+    measured: &glyphcraft_hinting::MeasuredZones,
+    warnings: &mut Vec<String>,
+) -> Option<(FontPrograms, FunctionTable)> {
+    let family = match family_tt_zones(source) {
+        Ok(z) if auto.is_some() => measured.family_zones(z, settings),
+        Ok(z) => z,
+        Err(e) => {
+            warnings.push(format!("the family TT zones cannot be read ({e}); its TrueType hints were left out"));
+            return None;
+        }
+    };
+    let settings = &with_own_deltas(source, settings);
+    let programs: FontPrograms = match glyphcraft_hinting::font_programs(settings, &family, &settings.master) {
+        Ok(p) => p,
+        Err(e) => {
+            warnings.push(format!("the TrueType font programs cannot be built ({e}); its TrueType hints were left out"));
+            return None;
+        }
+    };
+    warnings.extend(programs.warnings.iter().cloned());
+    let mut programs = programs;
+    if auto.is_some() {
+        match glyphcraft_hinting::autohint_fpgm() {
+            Ok(f) => programs.fpgm.extend(f),
+            Err(e) => {
+                warnings.push(format!("the TrueType autohinter's font program cannot be built ({e}); its TrueType hints were left out"));
+                return None;
+            }
+        }
+    }
+    let functions = match FunctionTable::from_fpgm(&programs.fpgm) {
+        Ok(f) => f,
+        Err(e) => {
+            warnings.push(format!("the TrueType font program cannot be read back ({e}); its TrueType hints were left out"));
+            return None;
+        }
+    };
+    if let Some(auto) = auto {
+        match analyse(&programs.fpgm, &functions) {
+            Ok(l) => programs.limits.merge(&l),
+            Err(_) => programs.limits.uncertain = true,
+        }
+        match glyphcraft_hinting::autohint_prep(&auto.options, settings, &programs.layout, measured) {
+            Ok((cvt, extra)) => {
+                match analyse(&extra, &functions) {
+                    Ok(l) => programs.limits.merge(&l),
+                    Err(_) => programs.limits.uncertain = true,
+                }
+                programs.cvt.extend(cvt);
+                programs.prep.extend(extra);
+            }
+            Err(e) => {
+                // The glyph programs would read overshoot entries and storage it sets.
+                warnings.push(format!("the TrueType autohinter's `prep` cannot be built ({e}); its TrueType hints were left out"));
+                return None;
+            }
+        }
+        // `maxp.maxSizeOfInstructions` counts glyph programs only.
+        programs.limits.max_size_of_instructions = 0;
+    }
+    Some((programs, functions))
+}
+
+/// The column of zone and stem deltas named after `inst`; `None` when its name is the id of a master, whose column it is.
+fn own_column<'a>(font: &Font, inst: &'a Instance) -> Option<&'a str> {
+    (!font.masters.iter().any(|m| m.id == inst.name)).then_some(inst.name.as_str())
+}
+
+/// `settings` with a static instance's own column of zone and stem deltas in place of its master's. A
+/// variable font has those of the default master, also one a setting names.
+fn with_own_deltas<'a>(source: &Font, settings: &'a HintSettings) -> Cow<'a, HintSettings> {
+    let instance = settings.instance.and_then(|i| source.instances.get(i)).filter(|i| i.kind.is_none());
+    let Some(inst) = instance else { return Cow::Borrowed(settings) };
+    let mut out = settings.clone();
+    let zones = out.tt_zones.iter_mut().map(|z| &mut z.deltas);
+    for deltas in zones.chain(out.tt_stems.iter_mut().map(|s| &mut s.deltas)) {
+        if let Some(own) = own_column(source, inst).and_then(|name| deltas.get(name)).filter(|c| !c.is_empty()).cloned() {
+            deltas.insert(settings.master.clone(), own);
+        }
+    }
+    Cow::Owned(out)
 }
 
 /// A copy of `layer` whose shapes are the closed contours of `outline` (the layer's outline with
@@ -1098,7 +1222,7 @@ fn own_program(
     };
     let Some(prepared) = prepared.filter(|_| !bytes.is_empty()) else { return OwnProgram::Absent };
     let dependent = !imported(settings) && uses_font_programs(&bytes);
-    if matches!(prepared, Prepared::Composite(_)) {
+    if matches!(prepared, Prepared::Composite { .. }) {
         // The program of a mixed glyph numbers points of contours the composite does not hold.
         return if layer.shapes.iter().any(|s| matches!(s, glyphcraft_model::Shape::Path(_))) {
             OwnProgram::Unwritable("its contours are a glyph of their own".to_string())
@@ -1120,6 +1244,9 @@ fn own_program(
         // Outline preparation drops a contour of one point (the `.ttfautohint` glyph has one), so
         // only an empty outline without such points has nothing to instruct.
         None if matches!(prepared, Prepared::Empty) => OwnProgram::Absent,
+        None if layer.shapes.iter().any(|s| matches!(s, glyphcraft_model::Shape::Component(_))) => {
+            OwnProgram::Unwritable("its components are written as contours, whose points the program does not number".to_string())
+        }
         None => OwnProgram::Unwritable("its outline is not the font's quadratic points".to_string()),
     }
 }
@@ -1162,7 +1289,10 @@ fn imported_glyph_programs(
         ));
     }
     if dropped > 0 {
-        warnings.push(format!("{dropped} imported glyph programs were left out of an instance away from its master"));
+        warnings.push(format!(
+            "{dropped} {programs} left out of an instance away from its master",
+            programs = glyphcraft_model::noun(dropped, "imported glyph program was", "imported glyph programs were")
+        ));
     }
     if !dependent.is_empty() {
         dependent.sort();
@@ -1225,14 +1355,17 @@ fn finish(limits: &mut ProgramLimits, warnings: &mut Vec<String>) {
     limits.max_zones = limits.max_zones.max(1);
 }
 
+/// The key of a zone's or stem's pixel deltas: `{column: {PPM: shift}}`.
+const DELTAS: &str = "deltas";
+
 /// A master parameter that carries each master's TT zone positions and sizes and TT stem widths
 /// through interpolation, as a list of numbers in the main master's order. Only the compiler
 /// adds it, to the font it interpolates a static instance from.
 const TT_VALUES: &str = "TT zone and stem values (compiler)";
 
 /// `font` with [`TT_VALUES`] on every master, when a master states TTFZones or TTFStems; `None`
-/// when no master does or the values cannot be read (the instance then keeps the origin
-/// master's).
+/// when no master does or the values cannot be read (the instance then keeps those of its
+/// [`values_master`]).
 pub(crate) fn with_tt_values(font: &Font) -> Option<Font> {
     if !font.masters.iter().any(|m| m.params.get(TTF_ZONES).is_some() || m.params.get(TTF_STEMS).is_some()) {
         return None;
@@ -1269,12 +1402,14 @@ fn name_list(glyphs: &[String]) -> String {
 
 /// A warning for static instance `instance` when the masters that weigh in it state different
 /// numbers of TTFZones or TTFStems: their values then do not interpolate, and the instance keeps
-/// the origin master's (`hinting.tt.export.instanceValues`).
+/// those of its [`values_master`] (`hinting.tt.export.instanceValues`).
 pub(crate) fn tt_count_note(font: &Font, instance: usize, options: &glyphcraft_interp::InterpOptions) -> Option<String> {
     if !font.masters.iter().any(|m| m.params.get(TTF_ZONES).is_some() || m.params.get(TTF_STEMS).is_some()) {
         return None;
     }
-    let (designspace, _) = glyphcraft_interp::Designspace::for_static(font, &font.instances.get(instance)?.location).ok()?;
+    let inst = font.instances.get(instance)?;
+    let at = inst.location.in_order(&font.axes);
+    let (designspace, declared) = glyphcraft_interp::Designspace::for_static(font, &at).ok()?;
     let location = designspace.instance_location(font, instance).ok()?;
     let weights = glyphcraft_interp::instance::master_weights(&designspace, &location, options).ok()?;
     let weighted: Vec<&Master> = weights.iter().filter(|(_, w)| *w != 0.0).filter_map(|(id, _)| font.masters.iter().find(|m| &m.id == id)).collect();
@@ -1291,7 +1426,13 @@ pub(crate) fn tt_count_note(font: &Font, instance: usize, options: &glyphcraft_i
             format!("`{}` has {} and {}", font.master_label(m), count(zones, "zone"), count(stems, "stem"))
         })
         .collect();
-    Some(format!("the masters' TTFZones and TTFStems differ in number ({}), so the instance keeps the origin master's values", list.join(", ")))
+    let origin = declared.or_else(|| designspace.origin().map(|m| m.id.clone()))?;
+    let kept = values_master(font, font.master(&origin).ok()?, &at);
+    Some(format!(
+        "the masters' TTFZones and TTFStems differ in number ({}), so the instance keeps the values of `{}`",
+        list.join(", "),
+        font.master_label(kept)
+    ))
 }
 
 /// The glyphs whose intermediate layer with instructions stands exactly at the location of
@@ -1328,11 +1469,12 @@ fn intermediate_at_instance(font: &Font, instance: usize) -> HashSet<String> {
 /// (`hinting.ps.masters.transferByNodeLink`).
 ///
 /// At a value of a discrete axis whose hint master is not the main master, the instructions come
-/// from that master and the TTFZones and TTFStems are laid out as the main master's
-/// ([`take_hints_of`], [`lay_out_definitions`]).
+/// from that master ([`take_hints_of`]). TTFZones and TTFStems that are not the main master's are
+/// laid out as it lists them ([`lay_out_definitions`]), and their deltas are those of the
+/// instance ([`settle_deltas`]).
 pub(crate) fn finish_instance(font: &Font, instance: usize, out: &mut Font, warnings: &mut Vec<String>) {
     let main = main_master(font);
-    let hint_master = font.instances.get(instance).map_or_else(|| main.clone(), |i| hint_master_at(font, &i.location));
+    let hint_master = font.instances.get(instance).map_or_else(|| main.clone(), |i| hint_master_at(font, &i.location.in_order(&font.axes)));
     let own = intermediate_at_instance(font, instance);
     if hint_master == main {
         take_main_hints(font, &main, &own, out, warnings);
@@ -1340,8 +1482,66 @@ pub(crate) fn finish_instance(font: &Font, instance: usize, out: &mut Font, warn
         take_hints_of(font, &hint_master, &main, &own, out, warnings);
     }
     let values = set_tt_values(font, &main, out);
-    if hint_master != main {
+    // The list instructions count in is the main master's, also where the instance has the
+    // definitions of the master it sits at or was interpolated from.
+    let others = || {
+        let own = out.masters.first().and_then(|m| font.master(&m.id).ok());
+        let from = own.zip(font.instances.get(instance)).map(|(own, i)| values_master(font, own, &i.location.in_order(&font.axes)));
+        let stated = |m: &Master| m.params.get(TTF_ZONES).is_some() || m.params.get(TTF_STEMS).is_some();
+        from.is_some_and(|m| m.id != main) && font.masters.iter().any(stated)
+    };
+    if hint_master != main || others() {
         lay_out_definitions(font, &main, values.as_deref(), out);
+    }
+    settle_deltas(font, instance, out, warnings);
+}
+
+/// Leaves the zones and stems of the instance font `out` the pixel deltas of static instance
+/// `instance` of `font` only, in the column of the one master `out` has: those of the column
+/// named after the instance, else of the master the instance sits at. Away from the masters a
+/// column of theirs counts for nothing, as a pixel at one size has no value in between; then
+/// `warnings` names the zones and stems that lose deltas, when the font has TrueType hints
+/// (guess on `hinting.tt.zones.deltas`).
+fn settle_deltas(font: &Font, instance: usize, out: &mut Font, warnings: &mut Vec<String>) {
+    let Some(inst) = font.instances.get(instance) else { return };
+    let at = font.master_at(&inst.location.in_order(&font.axes)).map(|m| m.id.as_str());
+    let mut lost = Vec::new();
+    let Some(master) = Arc::make_mut(&mut out.masters).first_mut() else { return };
+    let id = master.id.clone();
+    for p in master.params.0.iter_mut().filter(|p| !p.disabled && (p.name == TTF_ZONES || p.name == TTF_STEMS)) {
+        let what = if p.name == TTF_ZONES { "zone" } else { "stem" };
+        let Value::Array(items) = &mut p.value else { continue };
+        for (i, item) in items.items.iter_mut().enumerate() {
+            let Value::Dict(d) = item else { continue };
+            // Deltas that cannot be read stay, for the export to report.
+            let Some(table) = d.get(DELTAS).and_then(Value::as_dict).cloned() else { continue };
+            let cells = |column: &str| table.get(column).filter(|c| c.as_dict().is_none_or(|c| !c.is_empty())).cloned();
+            if let Some(own) = own_column(font, inst).and_then(cells).or_else(|| at.and_then(cells)) {
+                let mut settled = Dict::default();
+                settled.insert(id.as_str(), own);
+                d.insert(DELTAS, Value::Dict(settled));
+                continue;
+            }
+            d.retain(|key, _| key != DELTAS);
+            if at.is_none() && font.masters.iter().any(|m| cells(&m.id).is_some()) {
+                let name = d.get("name").and_then(Value::as_str).map_or_else(|| (i + 1).to_string(), |n| format!("`{n}`"));
+                lost.push(format!("{what} {name}"));
+            }
+        }
+    }
+    let hinted = || {
+        out.glyphs.iter().any(|g| g.layers.iter().any(has_tt_instructions))
+            || HintSettings::for_instance(out, instance, &id).is_ok_and(|s| s.autohint == Some(true))
+    };
+    if !lost.is_empty() && hinted() {
+        let more = lost.len().saturating_sub(MAX_NAMED_GLYPHS);
+        lost.truncate(MAX_NAMED_GLYPHS);
+        let rest = if more > 0 { format!(" and {more} more") } else { String::new() };
+        warnings.push(format!(
+            "instance `{}` lies between the masters, whose pixel deltas do not interpolate, so it has none for {}{rest}; deltas in a column named after the instance apply to it",
+            inst.name,
+            lost.join(", ")
+        ));
     }
 }
 
@@ -1395,7 +1595,7 @@ fn kept_warning(font: &Font, master: &str, glyphs: &[String]) -> String {
 /// alternate or intermediate layer at this value has instructions, which are then meant for those
 /// paths. PostScript hints come from the main master, as in [`take_main_hints`].
 fn take_hints_of(font: &Font, hint_master: &str, main: &str, own: &HashSet<String>, out: &mut Font, warnings: &mut Vec<String>) {
-    let at = font.master(hint_master).map(|m| m.location.clone()).unwrap_or_default();
+    let at = font.master(hint_master).map(|m| m.location.in_order(&font.axes).into_owned()).unwrap_or_default();
     let other = |hints: &[Hint]| join_hints(hints, &[]);
     // Glyphs that keep their interpolated layer's PostScript hints or instructions, and those the
     // main master's instructions do not fit.

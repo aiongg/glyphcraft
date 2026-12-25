@@ -17,6 +17,7 @@ use glyphcraft_pathops::tension::{self as tn, Joint, Order};
 use serde_json::{Value, json};
 
 use super::common::{Scope, each_layer, grid, in_range, scope};
+use super::keep_marks::{handles_for, outline_place};
 use super::node::group;
 use super::*;
 use crate::params::{Params, TargetKind as K, Targets};
@@ -56,7 +57,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Harmonize Handles",
             ["Path", "Curves"],
             None,
-            "{glyph: name, layer?: id, side?, points?: [[shape, node]]} or {glyphs: [names], layer?: id | layers?: [ids]}, order?: \"g2\" | \"g3\" = \"g2\". Keeps each smooth node in `points` (every smooth node of the layer when there is no list) where it is and divides the length of its two handles, their sum unchanged, so the curvature on both sides is equal. Order g3 also changes the lengths of the two neighbouring handles, along their own directions, so the rate of curvature change is equal too → {glyphs, skipped, nodes: count, unchanged: [{glyph, layer, node: [shape, node], reason}], selection?}",
+            "{glyph: name, layer?: id, side?, points?: [[shape, node]]} or {glyphs: [names], layer?: id | layers?: [ids]}, order?: \"g2\" | \"g3\" = \"g2\". Keeps each smooth node in `points` (every smooth node of the layer when there is no list) where it is and divides the length of its two handles, their sum unchanged, so the curvature on both sides is equal. Order g3 also changes the lengths of the two neighboring handles, along their own directions, so the rate of curvature change is equal too → {glyphs, skipped, nodes: count, unchanged: [{glyph, layer, node: [shape, node], reason}], selection?}",
             has_doc,
             harmonize_handles
         )
@@ -103,8 +104,9 @@ impl Cubic {
         (path.nodes.get(seg.end).map(|n| n.kind) == Some(NodeKind::Curve)).then_some(Cubic { shape, start: seg.start, h1, h2, end: seg.end })
     }
 
+    /// The segment as the outline has it.
     fn read(&self, path: &Path) -> Option<CubicBez> {
-        let at = |i: usize| path.nodes.get(i).map(|n| n.point());
+        let at = |i: usize| outline_place(path, i);
         Some(CubicBez::new(at(self.start)?, at(self.h1)?, at(self.h2)?, at(self.end)?))
     }
 }
@@ -342,22 +344,27 @@ fn set_curve_tension(s: &mut Session, v: &Value) -> Result<Value> {
         let value = given.unwrap_or_else(|| defaults.get(&layer.master).copied().unwrap_or(DEFAULT_TENSION));
         let mut done = Done::default();
         let mut parts = layer.parts_mut(side);
-        for c in list {
-            let Some(path) = parts.path_mut(c.shape) else { continue };
-            let Some(bez) = c.read(path) else { continue };
-            let new = tn::tension(bez).and_then(|(a, b)| {
-                let (a, b) = if relative {
-                    ((a + value).clamp(MIN_TENSION, MAX_TENSION), (b + value).clamp(MIN_TENSION, MAX_TENSION))
-                } else {
-                    (value, value)
+        for named in list.chunk_by(|a, b| a.shape == b.shape) {
+            let Some(path) = named.first().and_then(|c| parts.path_mut(c.shape)) else { continue };
+            let wanted = |(a, b): (f64, f64)| {
+                if relative { ((a + value).clamp(MIN_TENSION, MAX_TENSION), (b + value).clamp(MIN_TENSION, MAX_TENSION)) } else { (value, value) }
+            };
+            let curves: Vec<(Cubic, Option<(f64, f64)>)> = named.iter().filter_map(|c| Some((*c, tn::tension(c.read(path)?).map(wanted)))).collect();
+            let new = handles_for(path, |path| {
+                let of = |(c, wanted): &(Cubic, Option<(f64, f64)>)| {
+                    let (a, b) = (*wanted)?;
+                    let bez = tn::with_tension(c.read(path)?, a, b)?;
+                    Some([(c.h1, bez.p1), (c.h2, bez.p2)])
                 };
-                tn::with_tension(bez, a, b)
+                curves.iter().filter_map(of).flatten().collect()
             });
-            let written = new.is_some_and(|n| write_all(path, &[(c.h1, n.p1), (c.h2, n.p2)], step));
-            if written {
-                done.changed += 1;
-            } else {
-                done.unchanged.push(((c.shape, c.end), "the handle lines do not meet ahead of both nodes".into()));
+            for (c, _) in curves {
+                let moves: Vec<(usize, Point)> = [c.h1, c.h2].iter().filter_map(|i| Some((*i, *new.get(i)?))).collect();
+                if !moves.is_empty() && write_all(path, &moves, step) {
+                    done.changed += 1;
+                } else {
+                    done.unchanged.push(((c.shape, c.end), "the handle lines do not meet ahead of both nodes".into()));
+                }
             }
         }
         Ok(done)

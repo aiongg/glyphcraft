@@ -162,8 +162,8 @@ are in decision 0004 › How commands name their targets. In short:
 - An editor turns its selection into these parameters with `crates/editing`, which needs no
   window: an `EditTarget` (glyph, layer, current master, side, path focus) resolves to the edited
   layer and the tools' scene; `selection_targets` fills each target kind a command declares; and
-  `KeptSelection` empties the selection when the glyph, layer or side changes and drops addresses
-  an edit, undo or redo removed.
+  `KeptSelection` empties the selection when the glyph, layer or side changes, keeps it on the same
+  things after an edit, and brings back what was selected around the undo steps that undo or redo takes.
 - A glyph lock (`glyph.toggleLocked`) keeps every command from changing the glyph's drawing
   (its layers, with their outlines, anchors, guides and width, and its metrics keys).
   - Named on its own, in a `glyph` parameter, a locked glyph is refused with a message naming it.
@@ -294,6 +294,19 @@ Tools: `select` (`V`), `lasso` and `selectAllLayers` (`V` / `Shift+V`).
 - Lasso: drag a free-form region.
 - A segment counts as selected when both end nodes are selected or one of its handles is
   (`selection.segmentCountsAsSelected`). This definition is used by Shift+Delete and Open Corner.
+
+- After an edit the same things are selected as before it, whatever their numbers are now. A node is looked for by its
+  path and place (`glyphcraft_hinting::certain_nodes`); one that is gone, or that could be more than one, is no longer
+  selected. A command that returns a `selection` says itself what is selected.
+- Undo and redo bring the selection back only if the steps taken changed the open letter or its global guides: undo what
+  was selected before the oldest step taken, redo what was selected after the newest. A step made in another tab, or while
+  another glyph, layer or side was shown, brings nothing back; the selection then stays on its things as after an edit.
+- A drag or a dialog that ends without an undo step leaves selected what was selected when it began, or what was selected
+  last while it ran, also when a preview took that away. A drag that `Escape` cancels always goes back to its beginning.
+- A name typed for a new anchor or note belongs to the step that added it. A new note left empty goes with its step, and
+  what was selected before it is selected again.
+- Of a batch's steps, one that is alone in returning a `selection` of the open layer says what is selected. When several
+  do, each names only its part, and the selection stays on its things.
 
 Commands:
 
@@ -464,11 +477,14 @@ A per-node state whose effect depends on the neighbouring segments:
 - **Curve–curve** (star icon, `nodes.superSmoothBetweenCurves`): the rendered outline has G2
   continuity at the join (same tangent and same curvature radius on both sides). The effective
   on-curve position differs from the drawn node; the drawn path shows grey underneath and a
-  small grey dot marks the effective node.
+  small grey dot marks the effective node. Built: the two handles stay, and the outline passes
+  the node on the line between them where both curvatures are equal (`crates/model/src/super_smooth.rs`).
+  A node for which there is no such place is drawn as the ordinary node it is.
 - **Line–curve** (half square / half circle icon, `nodes.superSmoothBetweenLineAndCurve`): a
   curvature-continuous blend from the straight into the curve. Consumes part of the straight
   segment, so that segment must be long enough; grey dots on the line show the consumed length,
-  grey dots near the curve show the points that export will create.
+  grey dots near the curve show the points that export will create. Not built (open question 12);
+  the command refuses such a node.
 - The exported font contains ordinary points (`nodes.superSmoothResolvedAtExport`).
 
 ## 9. Scaling and rotating
@@ -486,9 +502,9 @@ How GlyphCraft does it (our design):
 |---|---|
 | box | the box a box origin uses (`04-palette` › Transformations), drawn 6 screen points outside the selection with the knobs on it, so knobs do not cover nodes; shown with the Select tool for more than one item or a whole shape |
 | rotate band | 16 screen points around the drawn box, outside the knobs and away from any object the Select tool could hit; the side of the box the press is on names the grabbed knob |
-| drags | one interaction each; every preview runs `transform.scale` or `transform.rotateCounterclockwise` with the fixed point as `origin: [x, y]`, measured from the press |
+| drags | one interaction each; every preview runs `transform.scale` or `transform.rotateCounterclockwise` with the fixed point as `origin` (`[x, y]` for a knob and a placed point; a point of the box, a metric or the layer's centre by name for the Rotate and Scale tools), measured from the press |
 | proportional | both axes take the factor that differs more from 1 |
-| tool origin | the reference point (`transform.setOrigin {point}`, which keeps the origin mode), else the centre of the selection's box; drawn as a red ring with a crosshair |
+| tool origin | the origin of the transformations (`transform.setOrigin`, `04-palette.md`), one for the tools, the buttons and the menu: one of the nine points of the selection's box, its centre at first, or the point a click with the tool places; drawn as a red ring with a crosshair |
 | Scale tool factors | the pointer's distance from the origin over the press's, per axis; an axis on which the press lies within the drag threshold of the origin keeps its size |
 | nothing selected | the tools transform the whole layer, as the Palette does |
 - **Info box** with several nodes selected (`infoBox.selectionGeometryFields`,
@@ -929,7 +945,7 @@ guide is deleted; `guide.remove` is our inferred command for it.
 - `Tab` / `Shift+Tab` step through guides; arrow keys move (1 / 10 / 100) (`guides.keyboard`).
 - `Alt`+drag duplicates (`guides.optionDragDuplicates`).
 - `guide.makeGlobal` / `guide.makeLocal` (context menu) convert between the kinds.
-- `guide.lock` ("Lock Guides"): not selectable, lock icon instead of knob. `guide.unlock`
+- `guide.lock` ("Lock Guide"): not selectable, lock icon instead of knob. `guide.unlock`
   ("Unlock Guide") from the context menu on that icon.
 
 Info box fields for a selected guide (`guides.infoBoxFields`; headless `guide.setProperties`):
@@ -1101,9 +1117,12 @@ Question 31 stays open and blocks only `path.sharpenCorner`.
     part (§ 11 › In all masters).
 12. **Super-smooth**: the construction used for star and raindrop nodes, the minimum straight
     length, and what points export emits.
-    **Deferred** to the interaction-fidelity pass: without the construction, a guess would change
-    exported outlines. The super-smooth rows carry the reason in `notes`. The owner keeps it deferred
-    (2026-12-22).
+    **Answered for a node between two curves (our decision, 2026-12-25):** built from the public
+    description, equal tangent and equal curvature at the join. That the reference, too, slides the
+    node between handles that stay put is a guess; `nodes.superSmoothBetweenCurves` has the step
+    that would settle it. Export emits the same points with the node at that place.
+    **Open for a node between a line and a curve:** without the construction, a guess would change
+    exported outlines.
 13. **Align Selection**: the tie-break when width equals height; how the transformation origin
     maps to the target coordinate; which point moves when handles of smooth nodes are involved.
     **Answered for M3 (our decision, 2026-10-09):** when width equals height, the selection aligns

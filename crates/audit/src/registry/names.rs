@@ -39,7 +39,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.names.requiredRecords",
         label: "Required name records",
-        description: "The Windows English family, subfamily, full and PostScript names exist and are not empty; version, copyright, trademark, manufacturer and licence URL should exist.",
+        description: "The Windows English family, subfamily, full and PostScript names exist and are not empty; version, copyright, trademark, manufacturer and license URL should exist.",
         codes: &["missing", "empty", "missing-recommended"],
         code_severities: &[("missing-recommended", Warn)],
         run: Runner::Binary(names::required_records),

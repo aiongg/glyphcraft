@@ -60,7 +60,7 @@ fn mirror_twice_and_four_quarter_turns_give_the_start_back() {
     let sel = json!({"glyph": "A", "points": all_points(6)});
 
     let v = run(&mut s, "transform.mirrorHorizontal", sel.clone());
-    assert_eq!(v["origin"], json!([150.0, 100.0]), "the default origin is the centre of the selection's box");
+    assert_eq!(v["origin"], json!([150.0, 100.0]), "the default origin is the center of the selection's box");
     assert_eq!(nodes(&mut s, "A")[0][0], (300.0, 0.0));
     run(&mut s, "transform.mirrorHorizontal", sel.clone());
     assert_eq!(nodes(&mut s, "A"), start);
@@ -831,4 +831,40 @@ fn aligning_moves_a_handle_shared_by_two_nodes_once() {
     run(&mut s, "transform.alignLeft", json!({"glyph": "A", "points": [[0, 0], [0, 1], [0, 3]]}));
     // The handle goes with the first of its nodes, which moves by -100.
     assert_eq!(nodes(&mut s, "A")[0], [(0.0, 0.0), (0.0, 0.0), (50.0, 50.0), (0.0, 0.0), (200.0, 300.0)]);
+}
+
+/// The center of a box 101 wide and 300 high lies between two units. A quarter turn about it, which brings the box across the
+/// axis, keeps its size, and the next one brings it back.
+#[test]
+fn a_quarter_turn_about_a_half_unit_keeps_the_size() {
+    for id in ["transform.rotateClockwise", "transform.rotateCounterclockwise"] {
+        let mut s = Session::with_document();
+        run(&mut s, "path.addRectangle", json!({"glyph": "A", "x": 0, "y": 0, "width": 101, "height": 300}));
+        let mut turned = || {
+            run(&mut s, id, json!({"glyph": "A", "shapes": [0], "angle": 90}));
+            let nodes = nodes(&mut s, "A").remove(0);
+            let (xs, ys): (Vec<f64>, Vec<f64>) = nodes.into_iter().unzip();
+            let ends = |v: &[f64]| (v.iter().copied().fold(f64::INFINITY, f64::min), v.iter().copied().fold(f64::NEG_INFINITY, f64::max));
+            (ends(&xs), ends(&ys))
+        };
+        assert_eq!(turned(), ((-100.0, 200.0), (99.0, 200.0)), "{id}");
+        assert_eq!(turned(), ((0.0, 101.0), (0.0, 300.0)), "{id}, twice");
+    }
+}
+
+/// A base and its composite turned together: the component stays on its base, on the grid, though the center of both is between two
+/// units.
+#[test]
+fn a_quarter_turn_of_a_base_and_its_composite_leaves_the_component_in_place() {
+    let mut s = Session::with_document();
+    run(&mut s, "path.addRectangle", json!({"glyph": "A", "x": 0, "y": 0, "width": 101, "height": 300}));
+    s.edit("component", |font| {
+        let mut c = Component::new("A", 0.0, 0.0);
+        c.info.alignment = Alignment::Disabled;
+        font.glyph_mut("B")?.layers[0].shapes.push(Shape::Component(c));
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "transform.rotateClockwise", json!({"glyphs": ["A", "B"], "angle": 90}));
+    assert_eq!(placement(&s), [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
 }

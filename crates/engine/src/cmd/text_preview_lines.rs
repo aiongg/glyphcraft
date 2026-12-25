@@ -11,7 +11,6 @@ use std::sync::Arc;
 use glyphcraft_features::evaluate::script_tags;
 use glyphcraft_interp::InterpError;
 use glyphcraft_model::alternates::switches_at;
-use glyphcraft_model::axes::design_value;
 use glyphcraft_model::{Font, GlyphTable};
 use glyphcraft_textlayout::shaping::{FeatureSetting, Tag};
 use glyphcraft_textlayout::strings::{self, AnchorAt, Held, Look, MAX_STRING_ITEMS, Reach, Shown, StringGlyph, StringLine};
@@ -230,7 +229,7 @@ impl<'a> Shape<'a> {
         if !self.ask.forms {
             return Ok(None);
         }
-        let location: Vec<f64> = (0..self.font.axes.len()).map(|i| design_value(&master.location, i)).collect();
+        let location: Vec<f64> = (0..self.font.axes.len()).map(|i| master.location.design(&self.font.axes, i)).collect();
         let names: BTreeSet<Arc<str>> = names_of(lines).into_iter().flatten().collect();
         let switches = |name: &&Arc<str>| self.font.glyph(name).is_some_and(|glyph| switches_at(&self.font, glyph, &location));
         let other: Vec<&Arc<str>> = names.iter().filter(switches).collect();

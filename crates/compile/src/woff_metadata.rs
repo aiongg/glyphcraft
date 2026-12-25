@@ -328,6 +328,7 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
     use glyphcraft_model::Param;
+    use glyphcraft_model::PerAxis;
     use glyphcraft_model::plist::{Array, Number, Str};
 
     use super::*;
@@ -399,10 +400,10 @@ mod tests {
         let vendor = |name: &str| Param::new("woffMetadataVendor", dict(&[("name", text(name))]));
         let master = |id: &str, weight: f64| {
             let params = Params(vec![vendor(id), Param::new("woffMetadataUniqueID", dict(&[("id", text(id))]))]);
-            Master { id: id.into(), name: id.into(), location: vec![weight], params, ..Master::default() }
+            Master { id: id.into(), name: id.into(), location: PerAxis::as_read(vec![weight]), params, ..Master::default() }
         };
         let mut font = Font::new("Web");
-        font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+        font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         font.masters = Arc::new(vec![master("Light", 300.0), master("Regular", 400.0)]);
         font.instances = Arc::new(vec![Instance {
             name: "VF".into(),

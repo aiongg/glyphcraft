@@ -385,7 +385,7 @@ fn at_master(font: &Font, instance: &str, master: &str) -> bool {
         Some(n) => n.parse::<usize>().ok(),
         None => font.instances.iter().position(|i| i.name == instance),
     };
-    index.and_then(|i| font.instances.get(i)).and_then(|i| font.master_at(&i.location)).is_some_and(|m| m.id == master)
+    index.and_then(|i| font.instances.get(i)).and_then(|i| font.master_at(&i.location.in_order(&font.axes))).is_some_and(|m| m.id == master)
 }
 
 /// The contours of `path`, in pixels, as lists of `[x, y, onCurve]` in font units (`unit` per pixel).

@@ -242,7 +242,7 @@ fn a_glyphs_element_is_the_first_with_exactly_its_id() {
     assert_eq!(boxes("B"), Some(vec![[0, 0, 30, 30]]));
     // Nothing in the document says what `C` is.
     assert_eq!(boxes("C"), None);
-    assert!(d.warnings.iter().any(|w| w.starts_with("1 glyphs share a document")), "{:?}", d.warnings);
+    assert!(d.warnings.iter().any(|w| w.starts_with("1 glyph uses a document")), "{:?}", d.warnings);
 }
 
 /// The text of an entity is in the document type, which is not part of the root element. Here entities

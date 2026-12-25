@@ -201,7 +201,7 @@ fn export_window(s: &mut Session, v: &Value) -> Result<Value> {
             layered @ Mode::Layered { .. } => (doc_font.as_ref(), layered),
             Mode::Layers { kind, .. } => (font, Mode::Layers { master: master.id.clone(), kind }),
         };
-        let assets = s.assets();
+        let assets: Arc<dyn glyphcraft_color::AssetStore> = s.files_seen();
         let mut files = ColorFiles::default();
         let mut held = Held::default();
         let mut looked_at = HashSet::new();
@@ -264,7 +264,7 @@ fn export_window(s: &mut Session, v: &Value) -> Result<Value> {
                     art_of.insert(key, (art.len(), bounds));
                     art.push(VectorArt { name: Some(d.name.to_string()), svg });
                 }
-                Err(e) => warnings.push(format!("glyph `{}` is not drawn in colour: {e}", d.name)),
+                Err(e) => warnings.push(format!("glyph `{}` is not drawn in color: {e}", d.name)),
             }
         }
         colors.retain(|key, _| art_of.contains_key(key));
@@ -591,12 +591,13 @@ impl Marks {
     }
 }
 
-/// The nodes and handles of the layer's paths; `at` turns font units around the glyph's origin
+/// The nodes and handles of the layer's paths, where the outline has them; `at` turns font units around the glyph's origin
 /// into page points. A handle joins a control point to the on-curve point next to it, and two
 /// control points of a quadratic run to each other.
 fn nodes(layer: &Layer, at: impl Fn(f64, f64) -> [f64; 2], marks: &mut Marks) -> Result<()> {
     for shape in &layer.shapes {
         let Shape::Path(path) = shape else { continue };
+        let path = path.resolved();
         let ns = &path.nodes;
         let count = ns.len();
         let off = |i: usize| ns.get(i).is_some_and(|n| n.kind == NodeKind::OffCurve);

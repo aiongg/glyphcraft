@@ -341,7 +341,7 @@ pub(crate) fn losses(font: &Font) -> Vec<String> {
     let mut out = Vec::new();
     if unmeasured > 0 {
         out.push(format!(
-            "colour layers of the colour layer list written as UFO layers, because measuring their outlines' boxes went past {MAX_BOX_SEGMENTS} outline segments ({unmeasured})"
+            "color layers of the color layer list written as UFO layers, because measuring their outlines' boxes went past {MAX_BOX_SEGMENTS} outline segments ({unmeasured})"
         ));
     }
     if added > 0 {
@@ -350,9 +350,7 @@ pub(crate) fn losses(font: &Font) -> Vec<String> {
         ));
     }
     if other > 0 {
-        out.push(format!(
-            "the attributes of components on full-colour layers in the colour layer list other than a fill colour or gradient ({other})"
-        ));
+        out.push(format!("the attributes of components on full-color layers in the color layer list other than a fill color or gradient ({other})"));
     }
     out
 }
@@ -503,7 +501,7 @@ fn read_gradients(font: &mut Font) -> Vec<String> {
         let names: Vec<String> = names.into_iter().collect();
         (!names.is_empty()).then(|| format!("{what}: {}", crate::ufo::listed(&names)))
     };
-    let dropped = line("GlyphCraft's geometry of gradients that no longer fits the colour layer list was dropped", dropped);
+    let dropped = line("GlyphCraft's geometry of gradients that no longer fits the color layer list was dropped", dropped);
     let unread = line("GlyphCraft's geometry of gradients that could not be read was left in the lib", unread);
     dropped.into_iter().chain(unread).collect()
 }
@@ -620,7 +618,7 @@ pub(crate) fn read(font: &mut Font) -> Vec<String> {
     warnings.extend(crate::colorglyphs::fold(font));
     if refused > 0 {
         warnings.push(format!(
-            "some entries of the colour layer list stay user data, not colour layers: measuring their outlines' boxes went past {MAX_BOX_SEGMENTS} outline segments"
+            "some entries of the color layer list stay user data, not color layers: measuring their outlines' boxes went past {MAX_BOX_SEGMENTS} outline segments"
         ));
     }
     warnings

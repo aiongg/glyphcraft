@@ -290,7 +290,7 @@ fn m7_two() -> Built {
         l.id = "brace-a-400".into();
         l.info = LayerInfoBox::new(LayerInfo {
             name: Some("{400}".into()),
-            attrs: LayerAttrs { coordinates: vec![Some(400.0)], ..Default::default() },
+            attrs: LayerAttrs { coordinates: glyphcraft_engine::model::PerAxis::as_read(vec![Some(400.0)]), ..Default::default() },
             ..Default::default()
         });
         g.layers.push(l);

@@ -407,8 +407,8 @@ fn instance_key(font: &Font, instance: &Instance, key: &str) -> Option<String> {
 }
 
 fn number_value(font: &Font, master: &Master, key: &str) -> Option<String> {
-    let i = font.numbers.iter().position(|n| n.name == key)?;
-    number(master.number_values.get(i).copied().unwrap_or(0.0))
+    let def = font.numbers.iter().find(|n| n.name == key)?;
+    number(master.number_values.on(def.id).copied().unwrap_or(0.0))
 }
 
 #[cfg(test)]
@@ -433,9 +433,9 @@ mod tests {
         info.properties.set("copyrights", "© {{{familyName}}}", true);
         info.params.set("vendorID", Value::String(Str::from("TEST")));
         info.date = Some("2026-10-08 12:00:00 +0000".into());
-        Arc::make_mut(&mut f.numbers).push(NumberDef { name: "tracking".into(), ..Default::default() });
+        f.numbers.edit().push(NumberDef { name: "tracking".into(), ..Default::default() });
         if let Some(m) = Arc::make_mut(&mut f.masters).first_mut() {
-            m.number_values = vec![12.5];
+            m.number_values = glyphcraft_model::Keyed::as_read(vec![12.5]);
         }
         let mut zero = Glyph::new("zero");
         let mut layer = Layer::new("m01", 600.0);
@@ -555,7 +555,7 @@ mod tests {
         let f = font();
         let i = bold();
         let mut m = f.masters.first().cloned().unwrap_or_default();
-        m.number_values = vec![40.0];
+        m.number_values = glyphcraft_model::Keyed::as_read(vec![40.0]);
         let e = run(&f, Some(&m), Some(&i), "{{{tracking}}} {{{weightClass}}}");
         assert_eq!(e.text, "40 700");
         assert_eq!(run(&f, None, Some(&i), "{{{tracking}}}").unresolved, vec!["tracking".to_string()]);

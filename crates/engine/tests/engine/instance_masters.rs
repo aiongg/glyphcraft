@@ -11,7 +11,7 @@ use glyphcraft_engine::interp::designspace::Location;
 use glyphcraft_engine::interp::instance::{InterpOptions, instance_font, master_weights};
 use glyphcraft_engine::{EngineError, Session};
 use glyphcraft_model::plist::{Str, Value as Plist};
-use glyphcraft_model::{Axis, Font, Glyph, Instance, Layer, Master, Param, Path, Shape};
+use glyphcraft_model::{Axis, Font, Glyph, Instance, Layer, Master, Param, Path, PerAxis, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -35,7 +35,7 @@ fn font(s: &Session) -> &Font {
 
 fn x_height(font: &Font, master: usize) -> f64 {
     let i = font.metrics.iter().position(|d| d.kind == "x-height").unwrap();
-    font.masters[master].metric_values[i].pos
+    font.masters[master].metric_values.on(font.metrics[i].id).unwrap().pos
 }
 
 /// The right edge of the first path of `glyph`'s layer `layer`.
@@ -53,14 +53,19 @@ fn right_edge(font: &Font, glyph: &str, layer: &str) -> f64 {
 /// 300, off the straight line. x-height 500 and 540; T–o −40 and −100.
 fn thin_bold() -> Session {
     let mut f = Font::new("Test");
-    Arc::make_mut(&mut f.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
+    f.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
     {
         let masters = Arc::make_mut(&mut f.masters);
         let thin = &mut masters[0];
         thin.name = "Thin".into();
-        thin.location = vec![100.0];
-        let bold =
-            Master { id: "m02".into(), name: "Bold".into(), location: vec![700.0], metric_values: thin.metric_values.clone(), ..Default::default() };
+        thin.location = PerAxis::as_read(vec![100.0]);
+        let bold = Master {
+            id: "m02".into(),
+            name: "Bold".into(),
+            location: PerAxis::as_read(vec![700.0]),
+            metric_values: thin.metric_values.clone(),
+            ..Default::default()
+        };
         masters.push(bold);
     }
     f.set_metric_pos("m01", "x-height", 500.0).unwrap();
@@ -84,7 +89,7 @@ fn thin_bold() -> Session {
                 let mut brace = Layer::new("m02", 300.0);
                 brace.id = "brace-b".into();
                 brace.info.name = Some("{400}".into());
-                brace.info.attrs.coordinates = vec![Some(400.0)];
+                brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(400.0)]);
                 brace.shapes.push(Shape::Path(Path::rect(50.0, 0.0, 300.0, 500.0)));
                 g.layers.push(bold);
                 g.layers.push(brace);
@@ -99,7 +104,7 @@ fn thin_bold() -> Session {
     k.ltr.set("m02", "T", "o", -100.0);
     let instances = Arc::make_mut(&mut f.instances);
     for (name, w) in [("Thin", 100.0), ("Light", 250.0), ("Regular", 400.0), ("Semibold", 550.0), ("Bold", 700.0)] {
-        instances.push(Instance { name: name.into(), location: vec![w], ..Instance::default() });
+        instances.push(Instance { name: name.into(), location: PerAxis::as_read(vec![w]), ..Instance::default() });
     }
     let mut s = Session::new();
     s.add_document(f, None).unwrap();
@@ -122,7 +127,7 @@ fn add_instance_for_each_master_places_one_instance_on_every_master() {
     let f = font(&s);
     assert_eq!(f.instances.len(), before + 2);
     let bold = &f.instances[before + 1];
-    assert_eq!((bold.name.as_str(), bold.location.as_slice(), bold.kind.as_deref()), ("Bold", &[700.0][..], None));
+    assert_eq!((bold.name.as_str(), &*bold.location.in_order(&f.axes), bold.kind.as_deref()), ("Bold", &[700.0][..], None));
     // Both names were taken already: each addition says so.
     assert_eq!(out["warnings"].as_array().unwrap().len(), 2);
 
@@ -147,7 +152,7 @@ fn instance_as_master_matches_the_handbook_thin_regular_bold_example() {
     let f = Arc::clone(&s.doc().unwrap().font);
     assert_eq!(f.masters.len(), 3);
     let regular = f.masters.iter().position(|m| m.id == id).unwrap();
-    assert_eq!(f.masters[regular].location, vec![400.0]);
+    assert_eq!(*f.masters[regular].location.in_order(&f.axes), [400.0]);
     // Halfway between Thin and Bold: outlines, width, metrics and kerning.
     assert!((right_edge(&f, "a", &id) - 250.0).abs() < 1e-9);
     assert!((f.glyph("a").unwrap().layers.iter().find(|l| l.id == id).unwrap().width - 300.0).abs() < 1e-9);
@@ -254,14 +259,14 @@ fn add_variable_font_setting_adds_a_variable_entry_and_warns_on_a_taken_name() {
 /// an extra glyph, x-height 530, T–o −80).
 fn two_fonts() -> Session {
     let mut sans = Font::new("Sans");
-    Arc::make_mut(&mut sans.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
-    Arc::make_mut(&mut sans.masters)[0].location = vec![400.0];
+    sans.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
+    Arc::make_mut(&mut sans.masters)[0].location = PerAxis::as_read(vec![400.0]);
     let mut black = Font::new("Sans Black");
-    Arc::make_mut(&mut black.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
+    black.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
     {
         let m = &mut Arc::make_mut(&mut black.masters)[0];
         m.name = "Black".into();
-        m.location = vec![900.0];
+        m.location = PerAxis::as_read(vec![900.0]);
     }
     black.glyph_mut("A").unwrap().layer_mut("m01").unwrap().shapes.push(Shape::Path(Path::rect(20.0, 0.0, 680.0, 700.0)));
     black.glyphs.remove("b");
@@ -289,7 +294,7 @@ fn fonts_open_as_masters_through_add_other_font() {
     assert_eq!(f.family_name, "Sans");
     assert_eq!(f.masters.len(), 2);
     let m = f.masters.iter().position(|m| m.id == id).unwrap();
-    assert_eq!(f.masters[m].location, vec![900.0]);
+    assert_eq!(*f.masters[m].location.in_order(&f.axes), [900.0]);
     assert!((x_height(f, m) - 530.0).abs() < 1e-9);
     assert_eq!(f.glyph("A").unwrap().layers.iter().find(|l| l.id == id).unwrap().shapes.len(), 1);
     // A glyph the other font lacks gets an empty layer; one only it has is not added.
@@ -305,6 +310,74 @@ fn fonts_open_as_masters_through_add_other_font() {
     refused(&mut s, "font.master.addFromOtherFont", json!({"sources": [{"font": 7, "master": "Black"}]}), "no open document");
     refused(&mut s, "font.master.addFromOtherFont", json!({"sources": [{"font": 1, "master": "Light"}]}), "Light");
     refused(&mut s, "font.master.addFromOtherFont", json!({"sources": []}), "empty");
+}
+
+/// [`two_fonts`] with Black at `at` of its own axis, and the points of the axis maps of both, `(user, design)`; none leaves a
+/// font without one.
+fn mapped_fonts(sans: &[(f64, f64)], black: &[(f64, f64)], at: f64) -> Session {
+    let mut s = two_fonts();
+    for (index, points) in [(1, black), (0, sans)] {
+        run(&mut s, "document.activate", json!({"index": index}));
+        s.edit("a map", |font| {
+            if index == 1 {
+                Arc::make_mut(&mut font.masters)[0].location = PerAxis::as_read(vec![at]);
+            }
+            if !points.is_empty() {
+                let params = glyphcraft_engine::interp::params::set_axis_mappings(&font.info.params, "wght", points).unwrap();
+                Arc::make_mut(&mut font.info).params = params;
+            }
+            Ok(())
+        })
+        .unwrap();
+    }
+    s
+}
+
+/// Where the added master lies on the weight axis, and which weight people see there.
+fn black_added(s: &mut Session) -> (f64, f64) {
+    let out = run(s, "font.master.addFromOtherFont", json!({"sources": [{"font": 1, "master": "Black"}]}));
+    assert!(!out["warnings"].to_string().contains("axis mapping"), "{out}");
+    let at = font(s).masters[1].location.design(&font(s).axes, 0);
+    (at, glyphcraft_model::axes::mapping(font(s), 0).to_user(at))
+}
+
+/// Black is 700 at 170 of its own axis. Its place in Sans is that of 700 there, not 170.
+#[test]
+fn a_master_from_another_font_stands_at_the_weight_people_see() {
+    let black = [(400.0, 90.0), (700.0, 170.0)];
+    let mut s = mapped_fonts(&[(400.0, 400.0), (700.0, 710.0)], &black, 170.0);
+    assert_eq!(black_added(&mut s), (710.0, 700.0));
+    // Without a map the numbers of the axis are what people see.
+    assert_eq!(black_added(&mut mapped_fonts(&[], &black, 170.0)), (700.0, 700.0));
+    // Both have the same one.
+    assert_eq!(black_added(&mut mapped_fonts(&black, &black, 133.7)).0, 133.7);
+}
+
+/// The map of Sans ends at 600: it goes on as its last part does, and as far as the new master.
+#[test]
+fn the_axis_map_reaches_a_master_that_was_added_beyond_it() {
+    let mut s = mapped_fonts(&[(400.0, 400.0), (600.0, 644.0)], &[(400.0, 90.0), (700.0, 170.0)], 170.0);
+    assert_eq!(black_added(&mut s), (766.0, 700.0));
+    let points = glyphcraft_model::axes::mapping_parameter(font(&s), "wght").unwrap();
+    assert_eq!(points, [(400.0, 400.0), (600.0, 644.0), (700.0, 766.0)]);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(glyphcraft_model::axes::mapping_parameter(font(&s), "wght").unwrap().len(), 2, "one undo step");
+}
+
+/// Sans has no map of its own: its styles say that 700 is at 170, though its only master is at 90.
+#[test]
+fn the_styles_of_a_font_say_where_an_added_master_stands() {
+    let mut s = mapped_fonts(&[], &[], 700.0);
+    s.edit("one master", |font| {
+        Arc::make_mut(&mut font.masters)[0].location = PerAxis::as_read(vec![90.0]);
+        Arc::make_mut(&mut font.instances).clear();
+        Ok(())
+    })
+    .unwrap();
+    for (name, class, at) in [("Light", 300, 40), ("Regular", 400, 90), ("Bold", 700, 170)] {
+        run(&mut s, "font.instance.add", json!({"styleName": name, "axes": {"wght": at}, "weightClass": class}));
+    }
+    assert_eq!(black_added(&mut s), (170.0, 700.0));
 }
 
 #[test]

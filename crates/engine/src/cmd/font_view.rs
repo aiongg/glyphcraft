@@ -14,7 +14,7 @@ use std::sync::Arc;
 use glyphcraft_components::describe::any_smart;
 
 use glyphcraft_glyphquery::{self as gq, Catalog, Env, Expected, Filter, FilterFile, Groups, LanguageIndex, Matcher, RuleTree, Search, Selection};
-use glyphcraft_model::{Font, Glyph, LayerSide, MAX_GLYPHS, data_props, insert_by_sort_key};
+use glyphcraft_model::{Font, LayerSide, MAX_GLYPHS, data_props};
 use serde_json::{Map, Value, json};
 
 use super::common::{report_locked, skip_locked};
@@ -107,7 +107,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit Languages List",
             [],
             None,
-            "{show?: [script], hide?: [script]} choose the scripts the Languages section lists (ids such as latin); scripts the font has glyphs for are listed anyway. Kept in the user settings → {scripts: [ids]}",
+            "{show?: [script], hide?: [script]} choose the scripts the Languages section lists (ids such as latin); a script in both is listed, and scripts the font has glyphs for are listed anyway. Kept in the user settings → {scripts: [ids]}",
             always,
             set_visible_scripts
         ),
@@ -179,7 +179,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Generate",
             [],
             None,
-            "{entry: path, glyphs?: [names]} add the missing glyphs of a sidebar entry (all of them, or the ones named), placed by the default sort order, in one undo step → {added: [names]}",
+            "{entry: path, glyphs?: [names]} add the missing glyphs of a sidebar entry (all of them, or the ones named), placed by the default sort order, in one undo step; a composite is built from its components when the font has all of them, the added ones among them, and joins their kerning groups, as in Add Glyphs, and stays empty otherwise → {added: [names], composed: [names], notComposed: [{glyph, reason}], warnings?: [string]}",
             has_doc,
             generate_missing_glyphs
         ),
@@ -534,33 +534,21 @@ fn generate_missing_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("{} glyphs are missing; at most {MAX_GLYPHS} can be added at once", chosen.len())));
     }
     if chosen.is_empty() {
-        return Ok(json!({ "added": [] }));
+        return Ok(json!({ "added": [], "composed": [], "notComposed": [] }));
     }
     let data = s.glyph_data()?;
-    let items: Vec<(String, Vec<u32>)> = chosen
+    let font = s.font()?;
+    let glyphs = chosen
         .iter()
         .map(|e| {
             let codes = match e.code_point {
                 Some(cp) => vec![cp],
                 None => data_props(&e.name, &[], &data, false).data_unicode.into_iter().collect(),
             };
-            (e.name.clone(), codes)
+            super::glyph_set::fresh_glyph(font, &data, &e.name, &codes)
         })
         .collect();
-    s.edit("Generate Missing Glyphs", |font| {
-        let glyphs = items
-            .iter()
-            .map(|(name, codes)| {
-                let mut g = Glyph::new(name.as_str());
-                g.unicodes = codes.clone();
-                g.layers = super::widths::new_glyph_layers(font, Some(&data), name, codes);
-                g
-            })
-            .collect();
-        Ok(insert_by_sort_key(font, &data, glyphs)?)
-    })?;
-    let added: Vec<&str> = items.iter().map(|(n, _)| n.as_str()).collect();
-    Ok(json!({ "added": added }))
+    super::glyph_set::store_new(s, "Generate Missing Glyphs", &data, glyphs)
 }
 
 // ── The Filters section ─────────────────────────────────────────────────────────────────────────
@@ -676,20 +664,22 @@ fn set_visible_scripts(s: &mut Session, v: &Value) -> Result<Value> {
     if show.is_none() && hide.is_none() {
         return Err(p.bad("give `show` or `hide`"));
     }
-    let mut scripts = visible_scripts(s)?;
     let data = s.glyph_data()?;
-    for id in show.unwrap_or_default() {
-        let id = gq::check_script_id(id, &data).map_err(|e| bad(&p, "show", e))?;
+    let checked = |key: &str, ids: Option<Vec<&str>>| -> Result<Vec<String>> {
+        ids.unwrap_or_default().into_iter().map(|id| gq::check_script_id(id, &data).map_err(|e| bad(&p, key, e))).collect()
+    };
+    let show = checked("show", show)?;
+    // A script that is only to be hidden needs no checking: the dialog sends all it offers, whatever data names them.
+    let hide: Vec<String> = hide.unwrap_or_default().into_iter().map(str::to_string).collect();
+    let mut scripts = visible_scripts(s)?;
+    scripts.retain(|id| !hide.contains(id) || show.contains(id));
+    for id in show {
         if !scripts.contains(&id) {
             if scripts.len() >= gq::MAX_VISIBLE_SCRIPTS {
                 return Err(p.bad(format!("the Languages section lists at most {} scripts by choice", gq::MAX_VISIBLE_SCRIPTS)));
             }
             scripts.push(id);
         }
-    }
-    for id in hide.unwrap_or_default() {
-        let id = gq::check_script_id(id, &data).map_err(|e| bad(&p, "hide", e))?;
-        scripts.retain(|s| *s != id);
     }
     s.settings_mut().set_reserved(Reserved::VisibleScripts, &scripts)?;
     Ok(json!({ "scripts": scripts }))

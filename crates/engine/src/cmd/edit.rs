@@ -8,8 +8,10 @@ use super::*;
 use glyphcraft_model::Font;
 
 use crate::changes;
+use crate::glyph_renames::GlyphRenames;
 use crate::params::Params;
 use crate::text_session::follow_glyphs;
+use crate::undo_steps::StepChange;
 use crate::{DocState, EngineError, HistoryEntry, glyph_renames};
 
 /// Most steps one `edit.undo`, `edit.redo` or `edit.history` call takes or lists.
@@ -105,8 +107,8 @@ fn labels_json(labels: &[Arc<str>]) -> Value {
 
 /// Takes `n` steps from the end of the undo list (or the redo list when `redoing`) and puts each
 /// step's font back, moving the font it replaces to the other list. The document gets one new
-/// revision for the whole call.
-fn travel(doc: &mut DocState, n: usize, redoing: bool) -> Vec<Arc<str>> {
+/// revision for the whole call. Gives the labels of the steps, and adds the glyphs they rename to `renamed`.
+fn travel(doc: &mut DocState, n: usize, redoing: bool, renamed: &mut GlyphRenames) -> Vec<Arc<str>> {
     let ufo = glyphcraft_model::is_ufo_family(doc.file_format());
     let mut labels = Vec::with_capacity(n);
     for _ in 0..n {
@@ -114,10 +116,13 @@ fn travel(doc: &mut DocState, n: usize, redoing: bool) -> Vec<Arc<str>> {
         let Some(step) = popped else { break };
         let font = crate::assets::rebased(step.font, step.path.as_deref(), doc.path.as_deref(), ufo);
         let current = std::mem::replace(&mut doc.font, font);
+        let renames = if redoing { step.renames.to_vec() } else { glyph_renames::reversed(&step.renames) };
+        follow_glyphs(doc, &current, &renames);
+        renamed.add(&renames);
         if redoing {
-            follow_glyphs(doc, &current, &step.renames);
+            doc.note_renames(&step.renames);
         } else {
-            follow_glyphs(doc, &current, &glyph_renames::reversed(&step.renames));
+            doc.undo_renames(&step.renames);
         }
         let includes = doc.includes.swap(&step.includes);
         // The step's size counts against the font that now replaces it, as when it was first recorded.
@@ -125,18 +130,22 @@ fn travel(doc: &mut DocState, n: usize, redoing: bool) -> Vec<Arc<str>> {
             .saturating_add(glyph_renames::approx_bytes(&step.renames))
             .saturating_add(crate::include_files::bytes(&includes));
         let entry = HistoryEntry {
+            step: step.step,
             label: step.label.clone(),
             font: current,
             path: doc.path.clone(),
             revision: doc.revision,
             renames: step.renames,
+            one_edit: step.one_edit,
             includes,
             approx_bytes,
         };
         if redoing {
             doc.history.undo.push(entry);
+            doc.steps.note(StepChange::Redone(step.step));
         } else {
             doc.history.redo.push(entry);
+            doc.steps.note(StepChange::Undone(step.step));
         }
         // While further steps are taken, the font put back keeps the revision it had, so the entry
         // that replaces it records that number.
@@ -159,12 +168,17 @@ fn step_through(s: &mut Session, p: &Value, redoing: bool) -> Result<Value> {
         return Err(EngineError::Disabled(id.into(), format!("nothing to {list}")));
     }
     if kept < n {
-        return Err(EngineError::Disabled(id.into(), format!("only {kept} {list} steps are kept, not {n}")));
+        return Err(EngineError::Disabled(
+            id.into(),
+            format!("only {kept} {list} {steps} kept, not {n}", steps = glyphcraft_model::noun(kept, "step is", "steps are")),
+        ));
     }
-    let labels = travel(doc, n, redoing);
+    let (id, mut renamed) = (doc.id, GlyphRenames::default());
+    let labels = travel(doc, n, redoing, &mut renamed);
     let mut out = serde_json::Map::new();
     out.insert(key.into(), labels_json(&labels));
     out.insert("revision".into(), json!(doc.revision));
+    s.font_changes.renamed(id, &renamed.pairs());
     Ok(Value::Object(out))
 }
 

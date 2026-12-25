@@ -29,7 +29,7 @@ pub(super) fn generators() -> Vec<&'static dyn Generator> {
 }
 
 /// The default figures, zero to nine.
-pub(super) const FIGURES: [&str; 10] = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+pub const FIGURES: [&str; 10] = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
 
 /// The glyphs that part a numerator from its denominator, those of U+002F and U+2044.
 const BARS: [&str; 2] = ["slash", "fraction"];

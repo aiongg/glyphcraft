@@ -135,6 +135,7 @@ pub(super) fn run_steps(s: &mut Session, run: &Run, steps: &Selected, order: &[&
             continue;
         }
         let before = s.doc()?.font.clone();
+        let earlier_hints = s.begin_step();
         let mut done = Vec::new();
         let mut failed = None;
         // A step that runs once a master meets the same locked glyphs each time.
@@ -147,7 +148,7 @@ pub(super) fn run_steps(s: &mut Session, run: &Run, steps: &Selected, order: &[&
                     let locked = super::super::common::locked_glyphs(&reply);
                     for &glyph in &locked {
                         if left_out.insert(glyph.to_string()) {
-                            report.skip(Some(glyph), None, None, Some(fix), super::super::common::LOCKED);
+                            report.hold("locked", glyph, None, None, Some(fix), super::super::common::LOCKED);
                         }
                     }
                     if command == "glyph.addGlyphs" {
@@ -164,6 +165,7 @@ pub(super) fn run_steps(s: &mut Session, run: &Run, steps: &Selected, order: &[&
                 }
             }
         }
+        s.end_step(earlier_hints, failed.is_none());
         match failed {
             Some(EngineError::Cancelled) => return Err(EngineError::Cancelled),
             Some(e) => {

@@ -4,6 +4,7 @@
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::{Anchor, Component, Glyph, Layer, Shape, Transform};
+use glyphcraft_model::PerAxis;
 use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 
@@ -237,6 +238,35 @@ fn audit_fix_repairs_the_free_components_beside_a_locked_one() {
     assert_eq!(s.font().unwrap().glyph("b").unwrap().layers[0].shapes.len(), 2);
 }
 
+/// The two fixes that delete shapes leave a locked component where it is, list it, and delete the rest.
+#[test]
+fn audit_fix_deletes_no_locked_component() {
+    let component = |locked: bool| {
+        let mut c = Component::new("a", 0.0, 0.0);
+        c.info.locked = locked;
+        Shape::Component(c)
+    };
+    // Three copies at one place, of which the second is locked; and a space with ink.
+    for (check, glyph, shapes) in [
+        ("check.components.duplicate", "b", vec![component(false), component(true), component(false)]),
+        ("check.glyphset.whitespaceInk", "space", vec![component(false), component(true)]),
+    ] {
+        let mut s = Session::with_document();
+        add(&mut s, "a", rect(0.0, 0.0, 100.0, 100.0));
+        s.edit("components", |font| {
+            font.glyph_mut(glyph)?.layers[0].shapes = shapes;
+            Ok(())
+        })
+        .unwrap();
+        let select = json!({"profile": "strict", "checks": [check], "glyphs": [glyph], "safeOnly": false});
+        let r = run(&mut s, "audit.fix", select);
+        assert_eq!(r["applied"][0]["command"], json!("edit.delete"), "{check}: {r}");
+        assert!(r["skipped"].to_string().contains("is locked: unlock it to remove it"), "{check}: {r}");
+        let left = if glyph == "b" { vec![false, true] } else { vec![true] };
+        assert_eq!(locked(&s, glyph), left, "{check}: {r}");
+    }
+}
+
 #[test]
 fn audit_fix_layer_steps_snap_align_and_clean_up() {
     let mut s = Session::with_document();
@@ -307,11 +337,11 @@ fn audit_fix_puts_the_shapes_of_a_master_in_the_proposed_contour_order() {
     let small = || Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0));
     let big = |grow: f64| Shape::Path(Path::rect(200.0, 0.0, 500.0 + grow, 300.0 + grow));
     s.edit("setup", |font| {
-        font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+        font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
         let masters = Arc::make_mut(&mut font.masters);
         masters.truncate(1);
-        masters[0].location = vec![400.0];
-        masters.push(Master { id: "m02".into(), name: "Bold".into(), location: vec![700.0], ..Default::default() });
+        masters[0].location = PerAxis::as_read(vec![400.0]);
+        masters.push(Master { id: "m02".into(), name: "Bold".into(), location: PerAxis::as_read(vec![700.0]), ..Default::default() });
         let first = masters[0].id.clone();
         let mut g = Glyph::new("oo");
         let mut a = Layer::new(&first, 600.0);
@@ -392,11 +422,11 @@ fn audit_fix_reverses_a_path_that_runs_the_other_way_in_a_master() {
     // The same outline 10% larger, drawn the other way round from another node.
     let bold = [(440.0, 220.0), (330.0, 0.0), (0.0, 0.0), (-55.0, 165.0), (165.0, 385.0)];
     s.edit("setup", |font| {
-        font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+        font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
         let masters = Arc::make_mut(&mut font.masters);
         masters.truncate(1);
-        masters[0].location = vec![400.0];
-        masters.push(Master { id: "m02".into(), name: "Bold".into(), location: vec![700.0], ..Default::default() });
+        masters[0].location = PerAxis::as_read(vec![400.0]);
+        masters.push(Master { id: "m02".into(), name: "Bold".into(), location: PerAxis::as_read(vec![700.0]), ..Default::default() });
         let first = masters[0].id.clone();
         let mut g = Glyph::new("pentagon");
         let mut a = Layer::new(&first, 600.0);
@@ -426,12 +456,12 @@ fn three_weights(shapes: [Vec<Shape>; 3]) -> Session {
     use std::sync::Arc;
     let mut s = Session::with_document();
     s.edit("setup", |font| {
-        font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+        font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
         let masters = Arc::make_mut(&mut font.masters);
         masters.truncate(1);
-        masters[0].location = vec![400.0];
-        masters.push(Master { id: "m02".into(), name: "Medium".into(), location: vec![550.0], ..Default::default() });
-        masters.push(Master { id: "m03".into(), name: "Bold".into(), location: vec![700.0], ..Default::default() });
+        masters[0].location = PerAxis::as_read(vec![400.0]);
+        masters.push(Master { id: "m02".into(), name: "Medium".into(), location: PerAxis::as_read(vec![550.0]), ..Default::default() });
+        masters.push(Master { id: "m03".into(), name: "Bold".into(), location: PerAxis::as_read(vec![700.0]), ..Default::default() });
         let ids: Vec<String> = masters.iter().map(|m| m.id.clone()).collect();
         let mut g = Glyph::new("xx");
         g.layers = ids.iter().zip(shapes).map(|(id, shapes)| Layer { shapes, ..Layer::new(id, 600.0) }).collect();
@@ -922,11 +952,11 @@ fn audit_fix_reaches_every_result_of_a_glyph_check_over_the_result_cap() {
     let small = || Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0));
     let big = |grow: f64| Shape::Path(Path::rect(200.0, 0.0, 500.0 + grow, 300.0 + grow));
     s.edit("setup", |font| {
-        font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+        font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
         let masters = Arc::make_mut(&mut font.masters);
         masters.truncate(1);
-        masters[0].location = vec![400.0];
-        masters.push(Master { id: "m02".into(), name: "Bold".into(), location: vec![700.0], ..Default::default() });
+        masters[0].location = PerAxis::as_read(vec![400.0]);
+        masters.push(Master { id: "m02".into(), name: "Bold".into(), location: PerAxis::as_read(vec![700.0]), ..Default::default() });
         let first = masters[0].id.clone();
         for name in ["oo", "ou"] {
             let mut g = Glyph::new(name);

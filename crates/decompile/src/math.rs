@@ -587,9 +587,8 @@ fn read(math: &Math, glyphs: &Glyphs, warnings: &mut Vec<String>) -> Collected {
     warnings.append(&mut cut.notes);
     if cut.long_lists > 0 {
         warnings.push(format!(
-            "{} lists of the `MATH` table are longer than the limits ({MAX_VARIANTS} variants, {MAX_PARTS} parts, {MAX_KERN_POINTS} kern points); the first entries of each were read",
-            cut.long_lists
-        ));
+            "{} {lists} longer than the limits ({MAX_VARIANTS} variants, {MAX_PARTS} parts, {MAX_KERN_POINTS} kern points); the first entries of each were read",
+            cut.long_lists, lists = glyphcraft_model::noun(cut.long_lists, "list of the `MATH` table is", "lists of the `MATH` table are")));
     }
     if cut.full {
         warnings.push(format!(
@@ -597,12 +596,22 @@ fn read(math: &Math, glyphs: &Glyphs, warnings: &mut Vec<String>) -> Collected {
         ));
     }
     if cut.outside > 0 {
-        warnings.push(format!("the `MATH` table names {} glyphs that the font does not have; they were left out", cut.outside));
+        warnings.push(format!(
+            "the `MATH` table names {} {glyphs} left out",
+            cut.outside,
+            glyphs =
+                glyphcraft_model::noun(cut.outside, "glyph that the font does not have; it was", "glyphs that the font does not have; they were")
+        ));
     }
     if cut.devices > 0 {
         warnings.push(format!(
-            "{} values of the `MATH` table have device or variation tables, which were not read: the default values were kept",
-            cut.devices
+            "{} {values}",
+            cut.devices,
+            values = glyphcraft_model::noun(
+                cut.devices,
+                "value of the `MATH` table has device or variation tables, which were not read: the default value was kept",
+                "values of the `MATH` table have device or variation tables, which were not read: the default values were kept"
+            )
         ));
     }
     out

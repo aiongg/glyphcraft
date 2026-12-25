@@ -295,7 +295,7 @@ impl Session {
     /// not take leaves the values and the preview as they were.
     pub(crate) fn set_dialog_value(&mut self, id: &str, number: u64, key: &str, value: &Value) -> Result<Value> {
         self.with_dialog(number, |s, d| {
-            if let Err(e) = d.built.field(key).and_then(|f| f.check(value)) {
+            if let Err(e) = d.built.field(key).and_then(|f| f.check(&d.built.settled(s, key, value)?)) {
                 let mut errors = vec![(Some(key.to_string()), e)];
                 errors.extend(d.errors.iter().cloned());
                 return Ok(d.values(&errors, None));

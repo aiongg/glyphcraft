@@ -4,6 +4,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::path::Path as FsPath;
 use std::sync::Arc;
 
@@ -86,13 +87,13 @@ fn a_family_into_one_ufo_is_refused_and_asks_nothing() {
     let dir = glyphcraft_testkit::temp_dir("questions-family");
     let mut s = smart_font();
     s.edit("a second weight", |f| {
-        Arc::make_mut(&mut f.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+        f.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
         let mut bold = f.default_master()?.clone();
         bold.id = "m02".into();
         bold.name = "Bold".into();
-        bold.location = vec![900.0];
+        bold.location = PerAxis::as_read(vec![900.0]);
         let masters = Arc::make_mut(&mut f.masters);
-        masters[0].location = vec![100.0];
+        masters[0].location = PerAxis::as_read(vec![100.0]);
         masters.push(bold);
         Ok(())
     })

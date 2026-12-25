@@ -4,7 +4,8 @@
 //! first. A new document's key is `doc-<run>-<id>`, `<run>` unique to the process; a recovered document takes the key
 //! it was loaded from, so its next copies replace that one. Each run holds an exclusive lock on an `instance-*.lock`
 //! file in the folder and records its name in every sidecar it writes, so a run lists only the copies of runs that are
-//! gone. The folder is private to its owner (mode 0700 on Unix). The layout is the one the suite's other apps use.
+//! gone; a run that recovers a copy writes its own name into the sidecar first, and only one run at a time does so. The
+//! folder is private to its owner (mode 0700 on Unix). The layout is the one the suite's other apps use.
 
 use std::collections::HashMap;
 use std::io::Write;
@@ -27,6 +28,11 @@ const MAX_SIDECAR: u64 = 1 << 20;
 /// A temporary file of an interrupted write is removed, as a run starts, once nothing was written to it for this long. A
 /// write of another run goes on all the time.
 const ORPHAN_AGE: Duration = Duration::from_secs(10 * 60);
+/// The lock file a run holds while it takes or removes a leftover.
+const TAKING: &str = "taking.lock";
+/// How often, and after what pause, a run tries for [`TAKING`].
+const TAKING_TRIES: u32 = 50;
+const TAKING_PAUSE: Duration = Duration::from_millis(10);
 /// Most entries of the folder looked at.
 const MAX_ENTRIES: usize = 100_000;
 
@@ -235,17 +241,53 @@ impl Store {
         }
     }
 
-    /// Document `id` was recovered from `entry`: its copies go under that key from now on.
-    pub fn adopt(&self, id: u64, entry: &Entry) {
-        self.adopted.lock().unwrap_or_else(PoisonError::into_inner).insert(id, clean_key(&entry.key));
+    /// Document `id` was recovered from `entry`: its copies go under that key from now on, and the sidecar names this run
+    /// at once, so that no other run takes the same copy. `false` when another run has it, or when that could not be
+    /// settled: the document's copies then go under a key of its own, and `entry` stays as it is.
+    pub fn adopt(&self, id: u64, entry: &Entry) -> bool {
+        let Ok(_alone) = self.take_alone() else { return false };
+        if clean_key(&entry.key) != entry.key || self.taken_by_another(&entry.key) {
+            return false;
+        }
+        let side = Sidecar { meta: entry.meta.clone(), instance: Some(self.instance.clone()) };
+        let written = serde_json::to_vec(&side)
+            .map_err(std::io::Error::other)
+            .and_then(|json| craft_atomic::atomic_write(&self.dir.join(format!("{}.json", entry.key)), &json));
+        if written.is_err() {
+            return false;
+        }
+        self.adopted.lock().unwrap_or_else(PoisonError::into_inner).insert(id, entry.key.clone());
+        true
     }
 
-    /// Removes a leftover.
+    /// Removes a leftover, unless another run has recovered it since it was listed.
     pub fn remove(&self, entry: &Entry) -> std::io::Result<()> {
         if clean_key(&entry.key) != entry.key {
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "the name of a copy has path parts"));
         }
-        remove_key(&self.dir, &entry.key)
+        let _alone = self.take_alone()?;
+        if self.taken_by_another(&entry.key) { Ok(()) } else { remove_key(&self.dir, &entry.key) }
+    }
+
+    /// Whether the sidecar of `key` names another run that is still alive.
+    fn taken_by_another(&self, key: &str) -> bool {
+        read_sidecar(&self.dir.join(format!("{key}.json")))
+            .and_then(|(side, _)| side.instance)
+            .is_some_and(|i| i != self.instance && self.held_by_another(&i))
+    }
+
+    /// Keeps every other run from taking or removing a leftover until the result is dropped. The lock is held for one
+    /// small write; a run that holds it longer hangs, and waiting for it would hang this one.
+    fn take_alone(&self) -> std::io::Result<std::fs::File> {
+        let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(self.dir.join(TAKING))?;
+        for _ in 0..TAKING_TRIES {
+            match file.try_lock() {
+                Err(std::fs::TryLockError::WouldBlock) => std::thread::sleep(TAKING_PAUSE),
+                // A file system without locks: as if this run were the only one.
+                Ok(()) | Err(std::fs::TryLockError::Error(_)) => return Ok(file),
+            }
+        }
+        Err(std::io::Error::new(std::io::ErrorKind::WouldBlock, "another run is taking a copy of unsaved work"))
     }
 }
 

@@ -77,7 +77,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit CID Sub-fonts",
             ["Font", "CID"],
             None,
-            "{insert?: \"blank\" | open document title | path, name?: string, remove?: subfont, show?: subfont, supplement?: whole number 0..65535, private?: {subfont: name, values: {key: number | [numbers] | bool | null}}} does one of these to a CID-keyed font. insert adds a sub-font: blank adds an empty one; a document or file adds its glyphs (all but .notdef; names the font already has get .001, .002…; code points the font already uses are dropped; exporting glyphs take CIDs after the highest) and needs the same units per em and as many masters, matched in order. name names the new sub-font (default the inserted font's family name, or FD<n>): printable ASCII without spaces or ()<>[]{}/%. remove deletes a sub-font, its glyphs and their bitmaps; it refuses the last sub-font and glyphs that stay but use a removed glyph as a component. show lists a sub-font's glyphs in CID order and changes nothing. supplement changes the character collection's supplement number. private sets a sub-font's hinting values (postscriptBlueValues, postscriptOtherBlues, postscriptFamilyBlues, postscriptFamilyOtherBlues, postscriptStemSnapH, postscriptStemSnapV: lists of at most 14 numbers; postscriptBlueFuzz, postscriptBlueShift, postscriptBlueScale, ExpansionFactor: numbers; postscriptForceBold: bool; null removes one) → {subfont, index, glyphs: [names], ros, renamed?: [{from, to}], droppedCodepoints?: number, removed?: [names], private?: {key: value}}",
+            "{insert?: \"blank\" | open document title or reference | path, name?: string, remove?: subfont, show?: subfont, supplement?: whole number 0..65535, private?: {subfont: name, values: {key: number | [numbers] | bool | null}}} does one of these to a CID-keyed font. insert adds a sub-font: blank adds an empty one; a document or file adds its glyphs (all but .notdef; names the font already has get .001, .002…; code points the font already uses are dropped; exporting glyphs take CIDs after the highest) and needs the same units per em and as many masters, matched in order. name names the new sub-font (default the inserted font's family name, or FD<n>): printable ASCII without spaces or ()<>[]{}/%. remove deletes a sub-font, its glyphs and their bitmaps; it refuses the last sub-font and glyphs that stay but use a removed glyph as a component. show lists a sub-font's glyphs in CID order and changes nothing. supplement changes the character collection's supplement number. private sets a sub-font's hinting values (postscriptBlueValues, postscriptOtherBlues, postscriptFamilyBlues, postscriptFamilyOtherBlues, postscriptStemSnapH, postscriptStemSnapV: lists of at most 14 numbers; postscriptBlueFuzz, postscriptBlueShift, postscriptBlueScale, ExpansionFactor: numbers; postscriptForceBold: bool; null removes one) → {subfont, index, glyphs: [names], ros, renamed?: [{from, to}], droppedCodepoints?: number, removed?: [names], private?: {key: value}}",
             cid_font,
             edit_subfonts
         )
@@ -379,14 +379,8 @@ fn remove_subfont(s: &mut Session, p: &Params, mut state: CidFont, i: usize) -> 
     let removed: Vec<String> = font.glyphs.iter().filter(|g| doomed.contains(&g.name)).map(|g| g.name.clone()).collect();
     s.edit("Remove Sub-font", |f| {
         f.glyphs.retain(|g| !doomed.contains(&g.name));
-        if f.bitmap_strikes.iter().any(|s| s.glyphs.iter().any(|g| doomed.contains(&g.glyph))) {
-            for strike in Arc::make_mut(&mut f.bitmap_strikes).iter_mut() {
-                strike.glyphs.retain(|g| !doomed.contains(&g.glyph));
-                for g in strike.glyphs.iter_mut() {
-                    g.references.retain(|r| !doomed.contains(&r.glyph));
-                }
-            }
-        }
+        super::axis_refs::drop_ignored_of_glyphs(f, |name| doomed.contains(name));
+        f.forget_glyphs(|name| doomed.contains(name));
         state.store(f);
         Ok(())
     })?;
@@ -457,9 +451,9 @@ fn set_private(s: &mut Session, p: &Params, mut state: CidFont) -> Result<Value>
     Ok(subfont_json(&state, i, more))
 }
 
-/// An open document named by title or path, else the source read from `r`.
-fn font_ref(s: &Session, r: &str) -> Result<Arc<Font>> {
-    if let Some(d) = s.documents().iter().find(|d| d.title == r || d.path.as_deref().is_some_and(|p| p == std::path::Path::new(r))) {
+/// The open document `r`, the parameter `what`, names, else the source read from `r`.
+fn font_ref(s: &Session, p: &Params, what: &str, r: &str) -> Result<Arc<Font>> {
+    if let Some(d) = super::shared::open_document(s, p, what, r)? {
         return Ok(d.font.clone());
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -508,13 +502,15 @@ fn insert_subfont(s: &mut Session, p: &Params, mut state: CidFont) -> Result<Val
         })?;
         return Ok(subfont_json(&state, i, Map::new()));
     }
-    let other = font_ref(s, source)?;
+    let other = font_ref(s, p, "insert", source)?;
+    let source = crate::doc_ref::spoken(s, source);
     let font = s.font()?;
     if other.masters.len() != font.masters.len() {
         return Err(p.bad(format!(
-            "{source} has {} masters and the font {}; a sub-font's glyphs need one layer for each master",
+            "{source} has {} {masters} and the font {}; a sub-font's glyphs need one layer for each master",
             other.masters.len(),
-            font.masters.len()
+            font.masters.len(),
+            masters = glyphcraft_model::noun(other.masters.len(), "master", "masters")
         )));
     }
     if other.units_per_em != font.units_per_em {

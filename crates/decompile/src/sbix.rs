@@ -33,7 +33,7 @@ pub(crate) fn import(sfnt: &FontRef, d: &mut Decompiled) -> BTreeSet<u16> {
     match sfnt.sbix() {
         Ok(sbix) => read_table(&sbix, d),
         Err(e) => {
-            d.warnings.push(format!("the `sbix` table could not be read ({e}): its bitmap colour glyphs open with their outlines only"));
+            d.warnings.push(format!("the `sbix` table could not be read ({e}): its bitmap color glyphs open with their outlines only"));
             BTreeSet::new()
         }
     }
@@ -98,9 +98,10 @@ impl Problems {
         let mut out = Vec::new();
         if self.unusable > 0 {
             out.push(format!(
-                "`sbix` strike of {ppem} pixels per em: {} glyph records could not be used and are left out (first: {})",
+                "`sbix` strike of {ppem} pixels per em: {} {records} left out (first: {})",
                 self.unusable,
-                self.first.as_deref().unwrap_or("unknown")
+                self.first.as_deref().unwrap_or("unknown"),
+                records = glyphcraft_model::noun(self.unusable, "glyph record could not be used and is", "glyph records could not be used and are")
             ));
         }
         if !self.other_types.is_empty() {
