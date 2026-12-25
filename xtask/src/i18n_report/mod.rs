@@ -356,7 +356,7 @@ impl List {
         for (item, context, source, place, old) in words {
             let context = match context {
                 Context::Plural => Context::MessagePlural,
-                Context::Plain(_) => Context::Message,
+                Context::Plain(_) if !placeholders(&source).is_empty() => Context::Message,
                 _ => continue,
             };
             if in_english.contains(&item) {
@@ -530,7 +530,8 @@ impl Translated {
         has(entry.context.column(), &source)
             || match &entry.context {
                 Context::Plain(_) => has("", &source) || (entry.kind == Kind::Name && has("", &format!("{source}…"))),
-                Context::Message | Context::Plural | Context::MessagePlural => false,
+                Context::Message => placeholders(&entry.source).is_empty() && has("", &source),
+                Context::Plural | Context::MessagePlural => false,
             }
     }
 }
@@ -563,6 +564,23 @@ impl Rows {
     }
 
     fn finish(mut self) -> List {
+        // `Tongue::message` finds a whole message among the names, too: one row is enough.
+        let plain = |shape: &str| (Context::Plain(String::new()), shape.to_owned());
+        let doubled: Vec<(Context, String)> = self
+            .rows
+            .keys()
+            .filter(|(context, shape)| *context == Context::Message && !shape.contains('\u{1}') && self.rows.contains_key(&plain(shape)))
+            .cloned()
+            .collect();
+        for key in doubled {
+            let messages = self.rows.remove(&key).unwrap_or_default();
+            if let Some(entry) = self.rows.get_mut(&plain(&key.1)).and_then(|entries| entries.first_mut()) {
+                for message in messages {
+                    entry.old &= message.old;
+                    entry.places.extend(message.places);
+                }
+            }
+        }
         let mut entries: Vec<Entry> = self
             .rows
             .into_values()

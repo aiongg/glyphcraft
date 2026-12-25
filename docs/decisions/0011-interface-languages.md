@@ -38,12 +38,17 @@ of languages. `app::plain_text` prepares a refusal in this order:
 
 A message no template fits is tried in parts: its lines, what `; ` joins, and what stands before and after the first
 `: `. So `{file}: {why}` needs no row. The report leaves out templates with no words of their own, which would catch each
-other's messages. A message of more than 400 parts shows in English.
+other's messages. A message that takes 400 lookups or more shows in English.
 
-A message or a part of it can read like a name of the app: `Bold` is a word of the window, and a style of the font. So
-the plain rows, those of names, count only where the code knows that the text is the app's: for a whole message, and for a
-value whose placeholder says so. For a part found by its `: `, `; ` or commas only `@msg` rows count. Before the first `: ` of the
-status line a name of the app counts, unless the open font has a master, style, axis or glyph of that name.
+A part of a message can read like a name of the app: `Bold` is a word of the window, and a style of the font. So a text
+with a plain row, the kind that names have, counts only where the code knows that it is the app's: for a whole message, and
+for a value whose placeholder says so. A part found by its `: `, `; `, line or commas stays as it is when it has a plain
+row, also where an `@msg` row has the same text. In front of the first `: ` of the status line three things are ours: the
+label of a command, the title of a dialog (`plain_text::is_ours`), and what a batch calls itself. A name of the open font
+stays even then.
+
+What remains: a style with exactly the name of a command, in a message about a font that is not in front. It then shows
+under the translated name of the command.
 
 **Values.** The name of a placeholder says what its value is (`tongue::KINDS`), with exceptions per template:
 
@@ -55,8 +60,9 @@ status line a name of the app counts, unless the open font has a master, style, 
 | number | `{n}`, `{limit}` | as the region writes numbers; in English as the code writes them |
 | list | `{list}` | each part as a message |
 
-`{label}` and `{title}` are kept, since they are often the name of a style or a file; the templates in which they name
-something of the app are exceptions (`tongue::EXCEPTIONS`). A value in quotes or backticks always stays. A kept value with a `: ` or `; ` in it is a sign of the wrong template: the
+`{title}` is a name when it is the title of a dialog or the label of a command. `{label}` is kept, since it is often the
+name of a style; the templates in which it names something of the app are exceptions (`tongue::EXCEPTIONS`), and so are
+those with a value that is one of a few words, such as undo and redo. A value in quotes or backticks always stays. A kept value with a `: ` or `; ` in it is a sign of the wrong template: the
 message is then tried in parts. In a right-to-left language each value stands in marks that keep its direction.
 
 **Numbers.** An English window writes `1234` on every computer; every other language writes it as the region of the
