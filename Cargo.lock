@@ -3927,6 +3927,7 @@ dependencies = [
  "glyphcraft-spacing",
  "glyphcraft-textlayout",
  "glyphcraft-tools",
+ "glyphcraft-window",
  "log",
  "serde",
  "serde_json",
