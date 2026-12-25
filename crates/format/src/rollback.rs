@@ -213,6 +213,12 @@ fn atomic_within<T, E>(limit: usize, f: impl FnOnce() -> Result<T, E>) -> Result
     }
 }
 
+/// Whether a journal is kept: a change made now is taken back when the run around it fails.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn is_kept() -> bool {
+    with_state(|_| ()).is_some()
+}
+
 /// Runs `change`, which writes, creates or removes what is at `path`, and nothing else. `through`: it follows a link at
 /// `path`, as a write does. Refused, before `change` runs, when what is there cannot be kept.
 pub(crate) fn changing<T>(path: &Path, through: bool, change: impl FnOnce() -> T) -> io::Result<T> {
@@ -354,6 +360,9 @@ impl State {
             let _ = std::fs::remove_file(&aside);
             return Err(e);
         }
+        if let Ok(date) = meta.modified() {
+            set_date(&aside, date);
+        }
         Ok(Was::Aside(aside))
     }
 
@@ -424,8 +433,10 @@ impl Entry {
         // A folder that was moved aside is not there any more, whatever has its name.
         let moved = matches!((&self.was, &self.before), (Was::Aside(_), Stamp::Folder(_)));
         if (now == self.before && !moved) || self.stands(&now) {
-            if let Was::Aside(aside) = &self.was {
-                discard(aside);
+            match &self.was {
+                Was::Aside(aside) => discard(aside),
+                Was::File { .. } => self.date_back(),
+                _ => {}
             }
             return Ok(());
         }
@@ -465,7 +476,9 @@ impl Entry {
             Was::Nothing => Ok(()),
             Was::File { bytes, mode } => {
                 replace(place, bytes)?;
-                set_mode(place, mode)
+                set_mode(place, mode)?;
+                self.date_back();
+                Ok(())
             }
             Was::Folder(mode) => {
                 std::fs::create_dir(place)?;
@@ -473,6 +486,14 @@ impl Entry {
             }
             Was::Link(target) => link(target, place),
             Was::Aside(aside) => std::fs::rename(aside, place),
+        }
+    }
+
+    /// Gives the file at the place, written anew, the date of the original: what knows a file by its date takes it for
+    /// changed otherwise.
+    fn date_back(&self) {
+        if let Stamp::File { modified, .. } = self.before {
+            set_date(&self.place, modified);
         }
     }
 
@@ -524,6 +545,13 @@ fn second_name(place: &Path, aside: &Path) -> bool {
 
 fn set_mode(place: &Path, mode: &std::fs::Permissions) -> io::Result<()> {
     if std::fs::symlink_metadata(place)?.permissions() == *mode { Ok(()) } else { std::fs::set_permissions(place, mode.clone()) }
+}
+
+/// Dates the file at `path`. Where that cannot be done its content is right all the same.
+fn set_date(path: &Path, date: SystemTime) {
+    // One that is read-only can still get a date on some systems.
+    let open = std::fs::File::options().write(true).open(path).or_else(|_| std::fs::File::open(path));
+    let _ = open.and_then(|file| file.set_modified(date));
 }
 
 /// Not [`crate::write_atomic`], which asks whether it may.
