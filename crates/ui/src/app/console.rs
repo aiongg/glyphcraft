@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use super::catalog::{self, Kind};
 use super::script_texts::ScriptTexts;
 use super::{GlyphCraftApp, Msg, ViewMsg};
+use crate::shell::commands::{no_window_steps, only_engine_steps};
 
 /// Longest line the console runs, in bytes.
 pub const MAX_LINE_BYTES: usize = macro_text::MAX_LINE_BYTES;
@@ -335,10 +336,9 @@ pub fn run_line(app: &mut GlyphCraftApp, line: &str) -> Result<Value, String> {
     let before = app.session.extensions().log.next_seq();
     let first = line.split_whitespace().next().unwrap_or_default().chars().take(MAX_ID_BYTES).collect::<String>();
     let steps = parse_line(line).and_then(|steps| {
-        if steps.len() > 1
-            && let Some((id, _)) = steps.iter().find(|(id, _)| catalog::kind(id) != Kind::Engine)
-        {
-            return Err(format!("`{id}` is a window command: a line with several commands runs engine commands only"));
+        match steps.as_slice() {
+            [(id, params)] => no_window_steps(id, params)?,
+            several => only_engine_steps(several.iter().map(|(id, params)| (id.as_str(), params)))?,
         }
         Ok(steps)
     });
@@ -472,6 +472,15 @@ mod tests {
         app.drain();
         assert!(app.status.contains("JSON object"), "{}", app.status);
         assert!(app.models.console.lines.last().unwrap().contains("failed"), "{:?}", app.models.console.lines);
+        for line in [
+            "run --cmd glyph.newGlyph --params '{\"name\": \"b.alt\"}' --cmd view.newTab",
+            "command.batch {\"steps\": [{\"command\": \"glyph.newGlyph\", \"params\": {\"name\": \"b.alt\"}}, {\"command\": \"view.newTab\"}]}",
+        ] {
+            app.sent.push(console(json!({ "line": line })));
+            app.drain();
+            assert!(app.status.contains("window command"), "{}", app.status);
+            assert!(!app.session.font().unwrap().glyphs.iter().any(|g| g.name == "b.alt"));
+        }
 
         app.sent.push(console(json!({ "clear": true, "copy": true })));
         app.drain();

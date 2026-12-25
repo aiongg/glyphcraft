@@ -61,6 +61,30 @@ fn a_master_or_a_letter_a_command_goes_to_is_gone_to_before_the_next_pass() {
     assert_eq!((stands(&t, false), canvas(&t)), ((place, next.clone()), (Some(next), Some(ids[0].clone()))));
 }
 
+/// A batch runs in the engine alone: with a step the window runs itself it is refused as a whole, and that step runs by itself.
+#[test]
+fn a_batch_with_a_step_of_the_window_changes_nothing() {
+    let mut t = window();
+    let id = masters(&t.app.session)[4].clone();
+    let step = json!({"command": "view.selectMaster", "params": {"master": id}});
+    let steps = json!([{"command": "glyph.newGlyph", "params": {"name": "n.alt"}}, step]);
+    let nested = json!([{"command": "command.batch", "params": {"steps": steps}}]);
+    let state = |t: &TestApp| {
+        (stands(t, false), canvas(t), t.app.session.active().unwrap().revision, t.app.session.edit_tabs().map(|tabs| format!("{tabs:?}")))
+    };
+    let before = state(&t);
+    for steps in [&steps, &nested] {
+        let why = t.error("engine.execute", json!({"command": "command.batch", "params": {"steps": steps}}));
+        assert!(why.contains("`view.selectMaster`") && why.contains("by itself"), "{why}");
+        t.frames(3);
+        assert_eq!(state(&t), before);
+    }
+    run(&mut t, "view.selectMaster", json!({"master": id}));
+    assert_eq!(stands(&t, false).0, [100.0, 72.0]);
+    // A session without a window has only the engine to follow.
+    assert!(optical().execute("command.batch", &json!({"steps": steps})).is_ok());
+}
+
 /// What isn't a going somewhere leads nobody: a letter that is taken out, another font in front, a command that changes the font.
 #[test]
 fn what_goes_nowhere_leads_no_line() {
