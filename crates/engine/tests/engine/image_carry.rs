@@ -131,37 +131,31 @@ fn a_save_that_fails_leaves_no_images() {
     assert_eq!(path_of(&s, "a"), "photo.png");
 }
 
-/// A package is written file by file: once a glyph file that names the images is in place they stay, and a save that
-/// changed nothing in the package takes them back.
+/// A package is written file by file: wherever that stops, its files are as they were and the images are gone again.
 #[test]
-fn a_package_save_that_fails_halfway_leaves_no_glyph_without_its_image() {
+fn a_package_save_that_fails_halfway_leaves_neither_glyphs_nor_images() {
     let dir = folder("failed-package");
     ufo(&dir.join("Pictures.ufo"), &picture(200));
     let mut s = open(&dir.join("Pictures.ufo"));
     // A folder with something in it where the package writes a file stops the save there.
-    for (blocked, written) in [("fontinfo.plist", false), ("glyphs/b.glyph", true)] {
-        let out = dir.join(if written { "late" } else { "early" });
+    for (blocked, tag) in [("fontinfo.plist", "early"), ("glyphs/b.glyph", "late")] {
+        let out = dir.join(tag);
         let package = out.join("Font.glyphspackage");
         for file in ["fontinfo.plist", "glyphs/a.glyph"].into_iter().filter(|file| *file != blocked) {
             write(&package.join(file), b"old");
         }
         write(&package.join(blocked).join("in the way"), b"x");
         assert!(s.execute("file.saveAs", &json!({"path": package, "force": true})).is_err(), "{blocked}");
-        let glyph = std::fs::read_to_string(package.join("glyphs/a.glyph")).unwrap();
-        assert_eq!(glyph.contains("Font images/photo.png"), written, "{blocked}: {glyph}");
-        let image = out.join("Font images/photo.png");
-        assert_eq!(std::fs::read(&image).ok(), written.then(|| picture(200)), "{blocked}");
-        assert_eq!(out.join("Font images").exists(), written, "{blocked}");
+        assert_eq!(std::fs::read(package.join("glyphs/a.glyph")).unwrap(), b"old", "{blocked}");
+        assert_eq!(std::fs::read_dir(&out).unwrap().count(), 1, "{blocked}: only the package is there");
         assert_eq!(path_of(&s, "a"), "photo.png", "the document stays as it was");
-        if written {
-            // The next save takes the image that is there.
-            std::fs::remove_dir_all(package.join(blocked)).unwrap();
-            run(&mut s, "file.saveAs", json!({"path": package, "force": true}));
-            assert_eq!(std::fs::read_dir(out.join("Font images")).unwrap().count(), 1);
-            let saved = open(&package);
-            assert_eq!([path_of(&saved, "a"), path_of(&saved, "b")], ["Font images/photo.png", "Font images/photo.png"]);
-        }
     }
+    let (package, images) = (dir.join("late/Font.glyphspackage"), dir.join("late/Font images"));
+    std::fs::remove_dir_all(package.join("glyphs/b.glyph")).unwrap();
+    run(&mut s, "file.saveAs", json!({"path": package, "force": true}));
+    assert_eq!(std::fs::read_dir(images).unwrap().count(), 1);
+    let saved = open(&package);
+    assert_eq!([path_of(&saved, "a"), path_of(&saved, "b")], ["Font images/photo.png", "Font images/photo.png"]);
 }
 
 #[test]
