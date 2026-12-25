@@ -297,6 +297,16 @@ impl Selection {
         });
     }
 
+    /// Drops every entry that `scene` does not draw: points, anchors, annotations and guides that are switched off,
+    /// guides whose filter leaves the glyph out, and the points of paths outside the path focus. Hidden things cannot
+    /// be moved or deleted unseen.
+    pub fn retain_shown(&mut self, scene: &Scene) {
+        self.points.retain(|&(s, _)| scene.nodes_shown && scene.shape_editable(s));
+        self.anchors.retain(|_| scene.anchors_shown);
+        self.annotations.retain(|_| scene.annotations_shown);
+        self.guides.retain(|&g| scene.guide_shown(g));
+    }
+
     /// The selected on-curve nodes.
     pub fn on_curve_points(&self, scene: &Scene) -> Vec<(usize, usize)> {
         self.points.iter().copied().filter(|&(s, n)| scene.node(s, n).is_some_and(|node| node.on_curve())).collect()
@@ -345,13 +355,13 @@ pub fn path_points(scene: &Scene, shape: usize) -> Selection {
 /// and brushes (foreground only).
 pub fn select_all(scene: &Scene, current: &Selection) -> Selection {
     let mut s = Selection::new();
-    for (i, path) in scene.paths() {
+    for (i, path) in scene.shown_paths() {
         s.points.extend((0..path.nodes.len()).map(|n| (i, n)));
     }
     if !s.points.is_subset(&current.points) {
         return s;
     }
-    s.anchors.extend(scene.layer.anchors.iter().map(|a| a.name.clone()));
+    s.anchors.extend(scene.shown_anchors().iter().map(|a| a.name.clone()));
     for (i, shape) in scene.layer.shapes.iter().enumerate() {
         if matches!(shape, Shape::Component(_)) && scene.shape_editable(i) {
             s.shapes.insert(i);
@@ -367,10 +377,10 @@ pub fn select_all(scene: &Scene, current: &Selection) -> Selection {
 /// `edit.invertSelection`: the points and anchors that are not selected.
 pub fn invert(scene: &Scene, current: &Selection) -> Selection {
     let mut s = Selection::new();
-    for (i, path) in scene.paths() {
+    for (i, path) in scene.shown_paths() {
         s.points.extend((0..path.nodes.len()).map(|n| (i, n)).filter(|p| !current.points.contains(p)));
     }
-    s.anchors.extend(scene.layer.anchors.iter().map(|a| a.name.clone()).filter(|a| !current.anchors.contains(a)));
+    s.anchors.extend(scene.shown_anchors().iter().map(|a| a.name.clone()).filter(|a| !current.anchors.contains(a)));
     s
 }
 
@@ -378,7 +388,7 @@ pub fn invert(scene: &Scene, current: &Selection) -> Selection {
 /// selected, in shape order, then the anchors, then the local guides, then the global guides.
 pub fn tab_order(scene: &Scene) -> Vec<Item> {
     let mut out = Vec::new();
-    for (i, path) in scene.paths() {
+    for (i, path) in scene.shown_paths() {
         out.extend((0..path.nodes.len()).map(|n| Item::Point(i, n)));
     }
     for (i, shape) in scene.layer.shapes.iter().enumerate() {
@@ -386,7 +396,7 @@ pub fn tab_order(scene: &Scene) -> Vec<Item> {
             out.push(Item::Shape(i));
         }
     }
-    out.extend(scene.layer.anchors.iter().map(|a| Item::Anchor(a.name.clone())));
+    out.extend(scene.shown_anchors().iter().map(|a| Item::Anchor(a.name.clone())));
     if scene.guides_shown {
         out.extend((0..scene.local_guides().len()).map(|index| Item::Guide(GuideRef { scope: GuideScope::Local, index })));
         out.extend(scene.shown_global_guides().map(|(index, _)| Item::Guide(GuideRef { scope: GuideScope::Global, index })));
@@ -415,7 +425,7 @@ pub fn in_region(scene: &Scene, polygon: &[Point], nodes_only: bool, components:
     if polygon.len() < 3 {
         return s;
     }
-    for (i, path) in scene.paths() {
+    for (i, path) in scene.shown_paths() {
         let owners = if scene.hidden_handles.is_empty() { Vec::new() } else { crate::apart::owners(path) };
         let inside = |n: usize| path.nodes.get(n).is_some_and(|node| point_in_polygon(node.point(), polygon));
         for (n, node) in path.nodes.iter().enumerate() {
@@ -435,7 +445,7 @@ pub fn in_region(scene: &Scene, polygon: &[Point], nodes_only: bool, components:
             s.intersections.insert(e.key());
         }
     }
-    for a in &scene.layer.anchors {
+    for a in scene.shown_anchors() {
         if point_in_polygon(Point::new(a.x, a.y), polygon) {
             s.anchors.insert(a.name.clone());
         }

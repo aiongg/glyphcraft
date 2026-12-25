@@ -228,7 +228,7 @@ impl AnnotateTool {
     }
 
     fn grab(cx: &Context<'_>, p: Point) -> Grab {
-        let list = &cx.scene.layer.info.annotations;
+        let list = cx.scene.shown_annotations();
         let tol = cx.view.units(cx.settings.hit_tolerance);
         for &i in cx.selection.annotations.iter().rev() {
             let Some(h) = list.get(i).and_then(|a| handle(a, &cx.view)) else { continue };
