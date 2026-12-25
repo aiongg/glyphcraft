@@ -263,9 +263,23 @@ impl VariableNames {
     /// file's own, as fontTools' `varLib` sets them (`set_default_weight_width_slant`, MIT).
     ///
     /// The text tokens of every other name are expanded for the setting of `font` at `setting`. Those
-    /// that name nothing stay, for the compile to warn of.
+    /// that name nothing stay, for the compile to warn of. In the PostScript names of variable fonts (their default language) they are gone, and
+    /// [`Self::warnings`] has them.
     pub(crate) fn apply(&self, font: &Font, setting: Option<usize>, designspace: &Designspace, resolved: &mut Resolved) {
+        for (key, read) in [(VARIABLE_POSTSCRIPT_NAME, &self.postscript_name), (VARIATIONS_POSTSCRIPT_PREFIX, &self.postscript_prefix)] {
+            // Every parameter of the name, also a second one, is read or passed over by now.
+            resolved.params.remove(key);
+            if let Some(read) = read
+                && resolved.properties.value(key).is_some()
+            {
+                resolved.properties.set(key, read, false);
+            }
+        }
         crate::info::expand_tokens_as(Some(font), resolved, setting, &mut Vec::new());
+        // A prefix none of whose characters a PostScript name can have is no name.
+        if resolved.properties.value(VARIATIONS_POSTSCRIPT_PREFIX).is_some_and(|v| !v.contains(|c: char| c.is_ascii_alphanumeric())) {
+            resolved.properties.remove(VARIATIONS_POSTSCRIPT_PREFIX);
+        }
         resolved.family_name.clone_from(&self.family);
         if let Some(name) = &self.postscript_name {
             resolved.properties.set(POSTSCRIPT_FONT_NAME, name, false);
@@ -424,7 +438,8 @@ const INSTANCE_NAME_KEYS: [&str; 6] =
 
 /// `font` with the text tokens in the names of its static instances that `fvar` and `STAT` read
 /// expanded, each as the instance's own export expands them: a number or a glyph's width is the one at
-/// the instance. The names of an instance that cannot be made keep their tokens, with a warning.
+/// the instance. The names of an instance that cannot be made keep their tokens, with a warning. `fvar` and `STAT` read
+/// only instances that are exported.
 pub fn with_instance_names<'a>(font: &'a Font, warnings: &mut Vec<String>) -> Cow<'a, Font> {
     let reads = |key: &str| INSTANCE_NAME_KEYS.contains(&key);
     let holds = |i: &Instance| {
@@ -436,7 +451,8 @@ pub fn with_instance_names<'a>(font: &'a Font, warnings: &mut Vec<String>) -> Co
             || i.properties.0.iter().any(|p| reads(&p.key) && in_property(&p.value))
             || i.params.0.iter().any(|p| reads(&p.name) && p.value.as_str().is_some_and(has_tokens))
     };
-    let picked: Vec<usize> = font.instances.iter().enumerate().filter(|(_, i)| i.kind.is_none() && holds(i)).map(|(index, _)| index).collect();
+    let picked: Vec<usize> =
+        font.instances.iter().enumerate().filter(|(_, i)| i.kind.is_none() && i.exports && holds(i)).map(|(index, _)| index).collect();
     if picked.is_empty() {
         return Cow::Borrowed(font);
     }

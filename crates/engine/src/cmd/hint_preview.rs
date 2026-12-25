@@ -167,7 +167,7 @@ fn build_variable(s: &Session, p: &Params) -> Result<(Built, At)> {
             warnings.push(format!("the variable font has no axis `{}`, so its value does not apply", axis.tag));
             continue;
         };
-        let user = built.map.to_user(value);
+        let user = built.to_external(value);
         if user < built.external.minimum - 1e-6 || user > built.external.maximum + 1e-6 {
             warnings.push(format!("{value} is outside the range of axis `{}`; the preview stands at the nearest end", axis.tag));
         }

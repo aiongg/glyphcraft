@@ -59,7 +59,7 @@ mod native {
     use serde_json::{Value, json};
 
     use super::super::compile::{self, Container, Dest};
-    use super::super::compile_select::{Naming, VariablePick, variable_picks};
+    use super::super::compile_select::{VariablePick, variable_picks};
     use super::super::file_io::{self, OutputRequest, Staged, commit, discard, stage};
     use super::super::instance::layout::{DEFAULT_FINDER, designspace_masters, read_designspace, source_dir};
     use super::super::instance::{set_modified, timestamp};
@@ -140,7 +140,7 @@ mod native {
         if var::variable_targets(font) == [None] && p.get("variableFonts").is_none() {
             return Ok(vec![VariablePick { setting: None, label: "default".into(), stem: whole }]);
         }
-        let mut picks = variable_picks(p, font, Naming::default(), warnings)?;
+        let mut picks = variable_picks(p, font, warnings)?;
         if picks.is_empty() {
             return Err(p.bad("`variableFonts` picks no variable font of the designspace"));
         }
@@ -289,7 +289,9 @@ mod native {
         }
         for a in ds.axes() {
             let stated = font.axes.get(a.font_axis).and_then(|x| x.range).map(|r| r.default);
-            if let Some(stated) = stated.filter(|d| (d - a.external.default).abs() > SAME_DEFAULT) {
+            // Where the axis's map is flat, another user value can stand for the default source.
+            let elsewhere = |d: f64| (d - a.external.default).abs() > SAME_DEFAULT && (a.map.to_design(d) - a.internal.default).abs() > SAME_DEFAULT;
+            if let Some(stated) = stated.filter(|d| elsewhere(*d)) {
                 return Err(p.bad(format!("no source is at the default location: the axis {} has the default {stated}", a.name)));
             }
         }

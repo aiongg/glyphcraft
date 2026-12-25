@@ -410,6 +410,45 @@ fn a_disabled_master_does_not_shape_the_sources_at_intermediate_layers() {
     }
 }
 
+/// Overlaps stay in a variable font, those between components too, and the flags say so.
+#[test]
+fn every_glyph_of_a_variable_font_has_its_overlap_flag() {
+    use skrifa::raw::tables::glyf::{CompositeGlyphFlags, Glyph};
+    let mut f = two_masters();
+    for layer in &mut f.glyph_mut("d").unwrap().layers {
+        layer.shapes.push(Shape::Component(Component::new("b", 40.0, 0.0)));
+    }
+    // Each component's flag, or the one flag of a simple glyph.
+    let flags = |bytes: &[u8], order: &[String], name: &str| -> Vec<bool> {
+        let font = FontRef::new(bytes).unwrap();
+        let gid = GlyphId::new(order.iter().position(|g| g == name).unwrap() as u32);
+        match font.loca(None).unwrap().get_glyf(gid, &font.glyf().unwrap()).unwrap().unwrap() {
+            Glyph::Simple(simple) => vec![simple.has_overlapping_contours()],
+            Glyph::Composite(c) => c.components().map(|c| c.flags.contains(CompositeGlyphFlags::OVERLAP_COMPOUND)).collect(),
+        }
+    };
+    let v = build(&f, None).compiled;
+    assert_eq!((flags(&v.bytes, &v.glyph_order, "a"), flags(&v.bytes, &v.glyph_order, "d")), (vec![true], vec![true, false]));
+    let thin = crate::compile(&f, &Target::Master("thin".into()), Flavour::TrueType, &Options::default()).unwrap();
+    assert_eq!((flags(&thin.bytes, &thin.glyph_order, "a"), flags(&thin.bytes, &thin.glyph_order, "d")), (vec![false], vec![false, false]));
+}
+
+/// The glyph order that TTFAutohint control text reads is the one of the font it is for, a setting's too.
+#[test]
+fn the_exported_order_of_a_setting_is_the_one_of_its_variable_font() {
+    use glyphcraft_model::plist::{Array, Value};
+    let mut f = with_settings();
+    let list = Value::Array(Array { items: vec![Value::String("o".into())], ..Default::default() });
+    Arc::make_mut(&mut f.instances)[1].params.0.push(Param::new("Remove Glyphs", list));
+    let order = |setting: usize| -> Vec<String> {
+        let order = crate::export_params::exported_order(&f, &Target::Instance(setting), &Options::default()).unwrap();
+        order.into_iter().map(|(name, _)| name).collect()
+    };
+    assert_eq!(order(0), build(&f, Some(0)).compiled.glyph_order);
+    assert_eq!(order(1), build(&f, Some(1)).compiled.glyph_order);
+    assert!(order(0).iter().any(|g| g == "o") && !order(1).iter().any(|g| g == "o"));
+}
+
 #[test]
 fn each_setting_is_a_font_and_disable_masters_narrows_it() {
     let f = with_settings();
@@ -2562,6 +2601,31 @@ fn the_names_of_a_variable_font_have_their_tokens_expanded_as_in_a_static_font()
     let v = build(&f, Some(2));
     assert_eq!(name_text(&v.compiled.bytes, StringId::POSTSCRIPT_NAME).as_deref(), Some("Anothing"));
     assert_eq!(v.compiled.warnings.iter().filter(|w| w.contains("`nothing`")).count(), 1, "{:?}", v.compiled.warnings);
+    // So too where the font states the names, and an entry that is not exported has no name to warn of.
+    for key in ["variablePostscriptFontName", "variationsPostScriptNamePrefix"] {
+        Arc::make_mut(&mut f.instances)[2].params.remove(key);
+    }
+    let params = &mut Arc::make_mut(&mut f.info).params;
+    params.set("variablePostscriptFontName", Value::String("B{{{nothing}}}".into()));
+    params.set("variationsPostScriptNamePrefix", Value::String("C{{{nothing}}}".into()));
+    let off = Instance { name: "Off {{{absent}}}".into(), location: vec![450.0], exports: false, ..Instance::default() };
+    Arc::make_mut(&mut f.instances).push(off);
+    let v = build(&f, Some(2));
+    assert_eq!(name_text(&v.compiled.bytes, StringId::VARIATIONS_POSTSCRIPT_NAME_PREFIX).as_deref(), Some("Cnothing"));
+    assert_eq!(v.compiled.warnings.iter().filter(|w| w.contains("`nothing`")).count(), 1, "{:?}", v.compiled.warnings);
+    assert!(!v.compiled.warnings.iter().any(|w| w.contains("absent")), "{:?}", v.compiled.warnings);
+    // A second parameter of the name is not read, and a prefix without a character a PostScript name can have is none: its
+    // token is reported once too.
+    let info = Arc::make_mut(&mut f.info);
+    info.params.0.push(text("variationsPostScriptNamePrefix", "D{{{nothing}}}"));
+    let v = build(&f, Some(2));
+    assert_eq!(v.compiled.warnings.iter().filter(|w| w.contains("`nothing`")).count(), 1, "{:?}", v.compiled.warnings);
+    let info = Arc::make_mut(&mut f.info);
+    info.params.remove("variationsPostScriptNamePrefix");
+    info.properties.set("variationsPostScriptNamePrefix", "{{{\u{e4}}}}", false);
+    let v = build(&f, Some(2));
+    assert_eq!(name_text(&v.compiled.bytes, StringId::VARIATIONS_POSTSCRIPT_NAME_PREFIX), None);
+    assert_eq!(v.compiled.warnings.iter().filter(|w| w.contains("`\u{e4}`")).count(), 1, "{:?}", v.compiled.warnings);
 }
 
 /// A master with *Link Metrics* counts with the width and the kerning of the master it follows, in the variable font
