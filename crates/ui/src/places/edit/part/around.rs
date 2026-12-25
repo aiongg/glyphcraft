@@ -249,7 +249,11 @@ impl Canvas {
     /// Moves the view down until the bar covers nothing of `area`, but no further than its lower end stays in view. The glyph that
     /// shows alone goes along.
     fn clear_of_bar(&mut self, area: Area) {
+        // Texts that were just opened get a view of their own.
         let (desk, on_screen) = (self.desk(), self.on_screen(area));
+        if self.fresh.is_some() || !desk.is_positive() {
+            return;
+        }
         let over = desk.top() + bar::reach() + gap::S - on_screen.top();
         let left = desk.bottom() - self.covered - gap::S - on_screen.bottom();
         let by = f64::from(over.min(left)) / self.eye.zoom;

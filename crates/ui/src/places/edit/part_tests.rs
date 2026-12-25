@@ -601,6 +601,8 @@ fn the_bar_names_what_is_open_shows_its_users_and_closes_it() {
     open(&mut t, json!({"component": 1}));
     for expected in [inside("mark.on"), itself(LETTER)] {
         close(&mut t, "In 1 glyph", 1);
+        // Later than the second click of a double one.
+        t.frames(30);
         assert_eq!((now(&t), &t.app.tools.selection), (expected, &Selection::from_items([Item::Shape(1)])));
     }
     assert!(found(&mut t, "In 1 glyph").is_none());
@@ -609,6 +611,59 @@ fn the_bar_names_what_is_open_shows_its_users_and_closes_it() {
     press(&mut t, "In 2 glyphs");
     t.frames(4);
     assert_eq!(t.app.places.as_ref().unwrap().first.place, "glyphs");
+}
+
+/// The second click finds neither the cross of the level that is open now nor its button.
+#[test]
+fn a_double_click_on_the_cross_closes_one_level() {
+    let mut t = opened("mark.on", MOVED);
+    open(&mut t, json!({"component": 1}));
+    open(&mut t, json!({"component": 1}));
+    assert_eq!(now(&t), inside("acutecomb"));
+    close(&mut t, "In 1 glyph", 2);
+    t.frames(30);
+    assert_eq!((now(&t), &t.app.tools.selection), (inside("mark.on"), &Selection::from_items([Item::Shape(1)])));
+    assert_eq!(t.app.places.as_ref().unwrap().first.place, "edit");
+}
+
+/// A field gives way to the bar as its label comes to the height of it, but not while somebody types in it.
+#[test]
+fn a_number_that_is_typed_outlasts_a_scroll_under_the_bar() {
+    let field = |t: &mut TestApp| {
+        let all = t.ok("ui.elements", json!({"role": "spinButton", "prefix": "Line spacing"}));
+        let paper = t.app.view.canvas.rect;
+        let on_paper = |e: &&Value| {
+            let at = |i: usize| e["rect"][i].as_f64().map(|v| v as f32);
+            at(0).zip(at(1)).is_some_and(|(x, y)| paper.contains(pos2(x, y)))
+        };
+        all["elements"].as_array().unwrap().iter().find(on_paper).map(|e| e["id"].clone())
+    };
+    let mut t = with_lines(&["n\u{e9}o"], LETTER);
+    t.frames.screen(egui::vec2(1100.0, 900.0));
+    t.frames(4);
+    open(&mut t, json!({"component": 1}));
+    let middle = t.app.view.canvas.rect.center();
+    for types in [false, true] {
+        run(&mut t, "view.setZoom", json!({"size": 600, "center": [150, 400]}));
+        let bar = rect(&mut t, "In 2 glyphs");
+        assert!(rect(&mut t, "Move Line").top() > bar.bottom() + 8.0);
+        let id = field(&mut t).unwrap();
+        if types {
+            t.ok("ui.click", json!({"element": id}));
+            t.frames(3);
+            chord(&mut t, "a");
+            t.ok("ui.text", json!({"text": "200"}));
+        }
+        for _ in 0..6 {
+            t.ok("ui.wheel", json!({"x": middle.x, "y": middle.y, "dy": -80, "unit": "point"}));
+        }
+        t.frames(30);
+        assert!(bar.y_range().contains(rect(&mut t, "Move Line").center().y), "types: {types}");
+        assert_eq!(field(&mut t).is_some(), types);
+    }
+    key(&mut t, "Return", json!({}));
+    t.frames(4);
+    assert_eq!((lead(&t), now(&t)), (2.0, inside("acutecomb")));
 }
 
 /// The label of a line that begins above the paper stands where the bar does. A click there is the bar's alone.

@@ -177,9 +177,11 @@ pub(super) struct PartView {
     around: Option<around::Around>,
     /// The glyphs that use what is open.
     users: Option<bar::Users>,
-    /// Where the bar over it stands on the screen, and until when it goes on taking presses once its cross closed it:
-    /// the second click of a double one is on nothing that lay under it.
-    bar: Option<(Rect, f64)>,
+    /// Where the bar over it stands on the screen.
+    bar: Option<Rect>,
+    /// Where the bar stood whose cross closed a level last, and until when it goes on taking presses: the second click of a double
+    /// one is on nothing that lay under it, nor on the bar of the level that is open now.
+    closed: Option<(Rect, f64)>,
 }
 
 impl PartView {
@@ -498,9 +500,11 @@ impl Canvas {
         self.hold(spot, cx);
     }
 
-    /// The place on the screen that the bar over what is open takes in this pass. No control of a line stands in it.
+    /// The place on the screen that the bar over what is open takes in this pass, with that of one that was just closed. No control
+    /// of a line stands in it.
     pub(super) fn bar_place(&self) -> Option<Rect> {
-        self.part_view.bar.map(|(bar, _)| bar)
+        let closed = self.part_view.closed.map(|(bar, _)| bar);
+        self.part_view.bar.into_iter().chain(closed).reduce(Rect::union)
     }
 
     /// Whether the bar would cover some of `rect`.

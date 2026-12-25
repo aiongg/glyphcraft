@@ -266,9 +266,11 @@ impl Edit {
         let first = Rect::from_min_size(row.min + vec2(gap::XS, 0.0), vec2(size::icon_button(), height));
         let mut x = beside(ui.ctx(), cx.slot, first).right() + gap::XS;
         let end = desk.right() - 2.0 * size::icon_button() - gap::M;
-        // The bar over an open part leaves room for the fields before it, and for the buttons if it ends before them.
+        // The bar over an open part leaves room for the fields before it, and for the buttons if it ends before them. A field in which
+        // somebody types stays even without room (`full`), else what was typed would be lost.
         let bar = self.canvas.bar_place().filter(|bar| bar.intersects(row));
         let last = bar.map_or(f32::INFINITY, |bar| bar.left() - gap::S);
+        let mut full = false;
         for (at, (part, now, number)) in numbers.into_iter().enumerate() {
             if x + TYPING > end {
                 break;
@@ -276,13 +278,12 @@ impl Edit {
             let number = number.quiet(color).still();
             // The room of the chevron stays where it does not show, so that nothing moves under the pointer.
             let rect = Rect::from_min_size(pos2(x, y - height / 2.0), vec2(number.width(ui), height));
-            if rect.right() > last {
-                break;
-            }
+            full |= rect.right() > last;
             let number = if arrow { number } else { number.common(&[]) };
             let number = number.passed_over(on_ink(rect));
-            let show = |ui: &mut Ui| number.show_text(ui, rect);
-            let (turn, other) = kit::part(ui, rect, ("line number", id, part), Layout::left_to_right(Align::Center), show);
+            let show = |ui: &mut Ui| (!full || number.types(ui)).then(|| number.show_text(ui, rect));
+            let shown = kit::part(ui, rect, ("line number", id, part), Layout::left_to_right(Align::Center), show);
+            let Some((turn, other)) = shown else { continue };
             if let Some(value) = turn.and_then(|turn| turned::value(ui, slot.with(part), now, turn)) {
                 let scale = doc.scales.iter().find(|scale| part == Part::Axis(scale.axis));
                 *typed = Some(Act::Number(id, part, scale.map_or(value, |scale| scale.placed(value))));
@@ -291,10 +292,13 @@ impl Edit {
                 cx.say(words.no_number.as_str());
             }
             x = rect.right() + gap::S;
-            if at == 0 && doc.weights.len() > 1 && x + TYPING <= end {
+            if at == 0 && doc.weights.len() > 1 && x + TYPING <= end && !full {
                 let stand = Stand { at: pos2(x, y), id: slot.with("weight"), color, arrow, end: last, ink };
                 let field = weight_field(ui, words.weight.as_str(), (weight, between.as_deref()), &doc.names, &stand);
-                let Some((right, new)) = field else { break };
+                let Some((right, new)) = field else {
+                    full = true;
+                    continue;
+                };
                 act = new.and_then(|weight| doc.weights.get(weight)).map(|weight| Act::Weight(id, Place::of(weight))).or(act);
                 x = right + gap::S;
             }
@@ -340,10 +344,13 @@ impl Edit {
         let height = size::line(HEIGHT);
         let room = Rect::from_min_size(pos2(desk.left() + gap::XS, y - height / 2.0), vec2(size::icon_button(), height));
         let room = beside(ui.ctx(), cx.slot, room);
-        if self.canvas.is_under_bar(room) {
+        let key = cx.slot.with(("grip", block.text));
+        // A drag that goes on under the bar ends where the button is let go, and moves the line then.
+        let in_hand = ui.ctx().is_being_dragged(key) || ui.ctx().drag_stopped_id() == Some(key);
+        if self.canvas.is_under_bar(room) && !in_hand {
             return None;
         }
-        let response = ui.interact(room, cx.slot.with(("grip", block.text)), Sense::drag());
+        let response = ui.interact(room, key, Sense::drag());
         response.widget_info(|| WidgetInfo::labeled(Role::Button, true, words.move_line.as_str()));
         let strong = response.hovered() || response.dragged() || self.canvas.in_use() == Some(block.text);
         icon::paint(ui.painter(), room, Icon::Grip, size::icon(), if strong { look.icon } else { look.icon.gamma_multiply(0.35) });

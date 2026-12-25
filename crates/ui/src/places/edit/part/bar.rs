@@ -77,31 +77,27 @@ impl Edit {
     /// `hidden` while Space shows the letters alone.
     pub(in crate::places::edit) fn find_part_bar(&mut self, ui: &Ui, hidden: bool, cx: &PlaceCx<'_>) {
         let time = ui.input(|i| i.time);
+        self.canvas.part_view.closed = self.canvas.part_view.closed.filter(|(_, until)| time <= *until);
         let name = self.canvas.open_name().filter(|_| !hidden).cloned();
-        self.canvas.part_view.bar = match name {
-            Some(name) => Some((self.lay_bar(ui, &name, cx).bar, f64::INFINITY)),
-            None => self.canvas.part_view.bar.filter(|(_, until)| until.is_finite() && time <= *until),
-        };
+        self.canvas.part_view.bar = name.map(|name| self.lay_bar(ui, &name, cx).bar);
     }
 
     /// The bar, where [`Edit::find_part_bar`] found its place.
     pub(in crate::places::edit) fn part_bar(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let time = ui.input(|i| i.time);
-        let Some((bar, until)) = self.canvas.part_view.bar else { return };
         // What was pressed at a line in this pass can have closed what was open.
-        let name = self.canvas.open_name().filter(|_| until.is_infinite()).cloned();
-        if name.is_none() && until.is_infinite() {
-            self.canvas.part_view.bar = None;
-            return;
-        }
+        let open = self.canvas.part_view.bar.zip(self.canvas.open_name().cloned());
+        self.canvas.part_view.bar = open.as_ref().map(|(bar, _)| *bar);
+        let Some(place) = self.canvas.bar_place() else { return };
         // A press on it is not one on the canvas under it.
-        self.canvas.labelled.push(bar);
-        let cover = ui.interact(bar, cx.slot.with("open part"), Sense::click_and_drag());
-        let Some(name) = name else {
+        self.canvas.labelled.push(place);
+        let cover = ui.interact(place, cx.slot.with("open part"), Sense::click_and_drag());
+        let closed = self.canvas.part_view.closed;
+        if let Some((_, until)) = closed {
             // The controls of the lines come back when its place is free again.
             ui.ctx().request_repaint_after(Duration::try_from_secs_f64(until - time + 0.01).unwrap_or_default());
-            return;
-        };
+        }
+        let Some((bar, name)) = open else { return };
         let (look, words) = (Look::of(ui), Env::of(ui).words::<OpenPartWords>());
         let Laid { title, count, wide, .. } = self.lay_bar(ui, &name, cx);
         let number = Button::new(&count);
@@ -122,9 +118,13 @@ impl Edit {
             let close = IconButton::new(Icon::Close, words.close.as_str()).key("Esc");
             (shows, close.show(ui, place(from + wide + part::XS, part::slot())).clicked())
         });
+        // A second click right after the one that closed a level is not meant for this one.
+        if closed.is_some() {
+            return;
+        }
         if closes {
             self.canvas.close_part(cx);
-            self.canvas.part_view.bar = Some((bar, time + ui.ctx().options(|o| o.input_options.max_double_click_delay)));
+            self.canvas.part_view.closed = Some((bar, time + ui.ctx().options(|o| o.input_options.max_double_click_delay)));
             ui.ctx().request_repaint();
         } else if shows {
             Goes::users(&Rc::clone(&cx.view.doc), &name).go(None, cx);
