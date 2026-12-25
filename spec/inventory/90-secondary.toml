@@ -6084,7 +6084,7 @@ label = "Status Definitions…"
 menu = ["Font"]
 shortcut = ""
 kind = "engine"
-params = "{statuses: [{code: number, name: string, color: color, isDefault?: bool}]}"
+params = "{statuses: [{code: number, name: string, color: color, isDefault?: bool, was?: number}]}"
 area = "font-view"
 milestone = "M13"
 summary = "Defines the project's list of development statuses (for example draft, review, final), each with a code, a name and a colour, one of them being the default for new work. Unlike free colour labels these have agreed names stored in the font."
@@ -6095,7 +6095,8 @@ notes = "Documented (Font menu › Status definitions) but not yet observed in t
 guesses = [
   "The definitions are stored in the font's user data as a list of code, name, colour and default flag; Fontra's storage is not documented.",
   "Two definitions with the same code or the same name, or more than one default, are refused; checking the reference's Status definitions panel would settle it.",
-  "Redefining the list keeps every glyph's stored code, even one the new list lacks (such glyphs show no tint); renaming or deleting a status in the reference app would settle it.",
+  "Redefining the list keeps every glyph's stored code, even one the new list lacks (such glyphs show no tint); deleting a status in the reference app would settle it.",
+  "A status given another number takes its glyphs with it, locked ones too, in the same undo step; renumbering a status in the reference app would settle it.",
 ]
 
 [[command]]

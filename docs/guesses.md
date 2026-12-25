@@ -6,7 +6,7 @@ Each entry is a choice GlyphCraft made where no written source says what the ref
 
 To add a guess, append a sentence to the row's `guesses` list and run `cargo xtask guesses`. A live command whose status is `inferred` or `memory` must have at least one entry, unless its row says `own = true` (no counterpart in the reference app). **Live** is yes when the row is a command registered in the engine or the shell; it is – for other row kinds.
 
-**4728 guesses on 2187 rows (941 of them live commands).**
+**4729 guesses on 2187 rows (941 of them live commands).**
 
 ## `00-app-basics.toml`
 
@@ -4706,7 +4706,8 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `font.referenceGlyph` | M13 | inferred | yes | A character, or an edited glyph's code point, that the reference font does not map finds nothing, even when the reference font has a glyph of the same name. |
 | `font.setStatusDefinitions` | M13 | docs | yes | The definitions are stored in the font's user data as a list of code, name, colour and default flag; Fontra's storage is not documented. |
 | `font.setStatusDefinitions` | M13 | docs | yes | Two definitions with the same code or the same name, or more than one default, are refused; checking the reference's Status definitions panel would settle it. |
-| `font.setStatusDefinitions` | M13 | docs | yes | Redefining the list keeps every glyph's stored code, even one the new list lacks (such glyphs show no tint); renaming or deleting a status in the reference app would settle it. |
+| `font.setStatusDefinitions` | M13 | docs | yes | Redefining the list keeps every glyph's stored code, even one the new list lacks (such glyphs show no tint); deleting a status in the reference app would settle it. |
+| `font.setStatusDefinitions` | M13 | docs | yes | A status given another number takes its glyphs with it, locked ones too, in the same undo step; renumbering a status in the reference app would settle it. |
 | `glyph.setStatus` | M13 | docs | yes | GlyphCraft stores the status per glyph, in the glyph's user data, so `.glyphs` and UFO keep it; per-source statuses would move it to layer user data. The reference documentation does not say. |
 | `glyph.setStatus` | M13 | docs | yes | A glyph without a stored status is shown in the default status; setting a status on a new glyph in the reference app would settle it. |
 | `glyph.setStatus` | M13 | docs | yes | The tint fills the advance box from the descender to the ascender at a quarter of the status colour's opacity, and shows whenever the glyph is in a defined status (no display toggle yet); the reference's Development status color option would settle the look and the default. |

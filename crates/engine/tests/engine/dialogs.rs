@@ -279,6 +279,11 @@ fn status_definitions_open_on_the_font_and_send_unit_colours() {
     statuses[0]["name"] = json!("Ready");
     let p = run(&mut s, "dialog.params", json!({"dialog": "dialog.statusDefinitions", "values": {"statuses": statuses}}));
     assert_eq!(p["params"]["statuses"][0]["color"], fine);
+    assert!(p["params"]["statuses"][0].get("was").is_none(), "the number is the one it had");
+
+    statuses[0]["code"] = json!(4);
+    let p = run(&mut s, "dialog.params", json!({"dialog": "dialog.statusDefinitions", "values": {"statuses": statuses}}));
+    assert_eq!(p["params"]["statuses"][0]["was"], 1);
 }
 
 #[test]
