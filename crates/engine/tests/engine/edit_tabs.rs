@@ -321,3 +321,29 @@ fn display_strings_open_in_the_strip() {
     assert_eq!(strip(&mut s), (vec![1, 2], None));
     assert_eq!(tab(&mut s, 2)["glyph"], "C");
 }
+
+/// A command whose parameters may leave out the tab says so in its entry, by which a window hands its own over or refuses.
+/// In a session of a window that handed none over, none of these commands goes on to a tab of the engine's.
+#[test]
+fn a_command_that_may_name_no_tab_says_so_and_finds_none_in_a_window() {
+    let of_showing: Vec<_> = glyphcraft_engine::command_specs().iter().filter_map(|c| Some((c, c.showing_tab?))).collect();
+    for command in glyphcraft_engine::command_specs().iter().filter(|c| c.params.contains("{tab?: id (")) {
+        let leaves = command.showing_tab.unwrap_or_else(|| panic!("{}: `CommandSpec::on_showing_tab`", command.id));
+        assert!(leaves(&json!({})) && leaves(&Value::Null) && leaves(&json!({"tab": null})), "{}", command.id);
+        assert!(!leaves(&json!({"tab": "1"})) && !leaves(&json!({"tab": 1})), "{}", command.id);
+    }
+
+    let (mut s, ..) = two_masters();
+    let one = json!({"tab": "1", "text": "A", "tabs": ["1"], "master": 0});
+    s.execute("editView.setText", &one).unwrap();
+    s.set_host_steps(|_, _| false);
+    let before = s.text_session("1").cloned();
+    for (command, leaves) in &of_showing {
+        // `text` for the one that reads it before it looks for its tab.
+        let params = json!({"text": "A"});
+        assert!(leaves(&params) && !leaves(&one), "{}", command.id);
+        let error = s.execute(command.id, &params).unwrap_err().to_string();
+        assert!(error.contains("the window's own"), "{}: {error}", command.id);
+        assert_eq!((s.text_tabs(), s.text_session("1").cloned()), (vec!["1".to_string()], before.clone()), "{}", command.id);
+    }
+}

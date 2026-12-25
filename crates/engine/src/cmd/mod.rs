@@ -409,6 +409,10 @@ pub struct CommandSpec {
     /// Writes to disk: through a write parameter in [`CommandSpec::files`], `inPlace`, or a
     /// place the parameters do not name (the document's own file, a stored destination).
     pub writes_files: bool,
+    /// For a command that works on the Edit View tab that shows when its parameters name none: whether these leave it to that
+    /// tab. A command without this gets no tab from the engine (`Session::shown_tab`). A window goes by it to hand its own tab
+    /// over, or to refuse.
+    pub showing_tab: Option<fn(&Value) -> bool>,
 }
 
 /// An on/off switch of the session, as `commands.list` names it.
@@ -491,6 +495,12 @@ impl CommandSpec {
         self
     }
 
+    /// Sets [`CommandSpec::showing_tab`].
+    pub const fn on_showing_tab(mut self, leaves: fn(&Value) -> bool) -> Self {
+        self.showing_tab = Some(leaves);
+        self
+    }
+
     pub fn info(&self, s: &Session) -> CommandInfo {
         let e = (self.enabled)(s);
         CommandInfo {
@@ -557,10 +567,10 @@ pub fn can_redo(s: &Session) -> std::result::Result<(), String> {
 /// only read.
 macro_rules! cmd {
     ($id:literal, $label:literal, [$($m:literal),*], $sc:expr, $params:literal, $en:expr, $run:expr) => {
-        $crate::cmd::CommandSpec { id: $id, label: $label, menu: &[$($m),*], shortcut: $sc, params: $params, enabled: $en, run: $run, journal: true, targets: &[], when: None, context: &[], files: &[], writes_files: false }
+        $crate::cmd::CommandSpec { id: $id, label: $label, menu: &[$($m),*], shortcut: $sc, params: $params, enabled: $en, run: $run, journal: true, targets: &[], when: None, context: &[], files: &[], writes_files: false, showing_tab: None }
     };
     (query $id:literal, $label:literal, [$($m:literal),*], $sc:expr, $params:literal, $en:expr, $run:expr) => {
-        $crate::cmd::CommandSpec { id: $id, label: $label, menu: &[$($m),*], shortcut: $sc, params: $params, enabled: $en, run: $run, journal: false, targets: &[], when: None, context: &[], files: &[], writes_files: false }
+        $crate::cmd::CommandSpec { id: $id, label: $label, menu: &[$($m),*], shortcut: $sc, params: $params, enabled: $en, run: $run, journal: false, targets: &[], when: None, context: &[], files: &[], writes_files: false, showing_tab: None }
     };
 }
 pub(crate) use cmd;
