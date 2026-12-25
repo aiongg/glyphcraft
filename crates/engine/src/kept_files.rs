@@ -13,9 +13,13 @@
 //!
 //! A window asks for both numbers in every frame, so they are remembered. The disk is asked
 //!
-//! - after [`Session::look_again`]: when the window gets the focus, when a request of an agent or a script arrives, when
-//!   `font.features.compile` runs, and for a proof or a drawn font ([`crate::preview_font::drawn_font`]). Any other host
-//!   calls it when files beside its documents may have changed;
+//! - after [`Session::look_again`]: when the window gets the focus, when it finds that another program changed the files of
+//!   an open document, when such changes are reviewed or taken in, when a request of an agent or a script arrives, when
+//!   `font.features.compile` compiles a master and no result was made ahead for it, and for a proof or a drawn font
+//!   ([`crate::preview_font::drawn_font`]). Any other host calls it when files beside its documents may have changed;
+//! - after a command that wrote files, whichever document it was for: the file one document writes can be one that another
+//!   includes or draws. This holds for a session that was detached for a job as well ([`Session::detached`]). What is
+//!   written without a command is told with [`Session::wrote_files`];
 //! - for what is new: another document, another path or other folders in force, feature code or the text of an included
 //!   file that changed in the document, and an image nobody asked for since the number is there.
 //!
@@ -24,8 +28,8 @@
 //! at last gives a new number.
 //!
 //! Included files are read whole, so only so many are followed. Beyond that the key stays over a look, and with it what is
-//! kept: it is another one once the code changed, and after [`Session::look_at_all`], with which a person who asks for a
-//! compile gets one of the files as they are. A proof is not kept then.
+//! kept: it is another one once the code changed, and after [`Session::look_at_all`] for the document, with which whoever
+//! asks for a compile gets one of the files as they are. A proof is not kept then.
 //!
 //! A file's state is noted before it is read, so that a change in between is found by the next look.
 //!
@@ -165,8 +169,6 @@ struct Read {
     /// Whose parameters may hold feature code.
     instances: Arc<Vec<Instance>>,
     texts: IncludeTexts,
-    /// [`KeptLooks::all`] when they were read.
-    all: u64,
     seen: Arc<IncludesSeen>,
 }
 
@@ -232,6 +234,12 @@ impl<T> Looks<T> {
         }
         kept.push_back(Kept { whose, turn, seen });
     }
+
+    /// Drops the look kept for `doc` and the folders in force.
+    fn forget(&self, doc: Option<&DocState>) {
+        let roots = crate::file_access::current();
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).retain(|k| !k.whose.is(doc, roots.as_ref()));
+    }
 }
 
 /// What a session remembers of the files beside its documents.
@@ -239,15 +247,31 @@ impl<T> Looks<T> {
 pub(crate) struct KeptLooks {
     /// Moves with each [`Session::look_again`].
     turn: AtomicU64,
-    /// Moves with each [`Session::look_at_all`].
-    all: AtomicU64,
+    /// Moves when the session wrote files, and when one detached from it did.
+    written: Arc<AtomicU64>,
     files: Looks<FilesSeen>,
     includes: Looks<Read>,
 }
 
+impl KeptLooks {
+    /// The looks of a session that tells the one with `written` of the files it writes ([`KeptLooks::written`]).
+    pub(crate) fn telling(written: Arc<AtomicU64>) -> KeptLooks {
+        KeptLooks { written, ..KeptLooks::default() }
+    }
+
+    pub(crate) fn written(&self) -> Arc<AtomicU64> {
+        Arc::clone(&self.written)
+    }
+
+    /// A look made in another turn than this one is out of date.
+    fn now(&self) -> u64 {
+        self.turn.load(Ordering::Relaxed).wrapping_add(self.written.load(Ordering::Acquire))
+    }
+}
+
 impl std::fmt::Debug for KeptLooks {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "KeptLooks(turn {})", self.turn.load(Ordering::Relaxed))
+        write!(f, "KeptLooks(turn {})", self.now())
     }
 }
 
@@ -258,17 +282,23 @@ impl Session {
         self.assets.looks.turn.fetch_add(1, Ordering::Relaxed);
     }
 
-    /// [`Session::look_again`], after which included files that are too many to follow count as changed.
-    pub fn look_at_all(&self) {
-        self.assets.looks.all.fetch_add(1, Ordering::Relaxed);
+    /// [`Session::look_again`], after which the included files of `doc` count as changed when they are too many to follow.
+    pub fn look_at_all(&self, doc: &DocState) {
+        self.assets.looks.includes.forget(Some(doc));
         self.look_again();
+    }
+
+    /// Files were written, which any open document may read: [`Session::look_again`], also for the session this one was
+    /// detached from. A command that writes files needs no call.
+    pub fn wrote_files(&self) {
+        self.assets.looks.written.fetch_add(1, Ordering::Release);
     }
 
     /// The image and SVG files of the active document, for something that is kept: a store like [`Session::assets`]
     /// that asks the state of a file once until [`Session::look_again`].
     pub fn files_seen(&self) -> Arc<FilesSeen> {
         let looks = &self.assets.looks;
-        let (turn, doc) = (looks.turn.load(Ordering::Relaxed), self.active());
+        let (turn, doc) = (looks.now(), self.active());
         let seen = match looks.files.get(doc) {
             Some((then, seen)) if then == turn => return seen,
             Some((_, seen)) => seen.again(self.assets()),
@@ -283,16 +313,16 @@ impl Session {
     /// after [`Session::look_again`].
     pub fn includes_seen(&self, doc: &DocState) -> Arc<IncludesSeen> {
         let looks = &self.assets.looks;
-        let (turn, all) = (looks.turn.load(Ordering::Relaxed), looks.all.load(Ordering::Relaxed));
+        let turn = looks.now();
         let last = looks.includes.get(Some(doc)).filter(|(_, read)| read.is_of(doc));
         if let Some((_, read)) = last.as_ref().filter(|(then, _)| *then == turn) {
             return Arc::clone(&read.seen);
         }
         let included = included_of(doc);
-        let beyond = || last.filter(|(_, read)| read.seen.included.is_none() && read.all == all).map_or_else(next, |(_, read)| read.seen.key);
+        let beyond = || last.filter(|(_, read)| read.seen.included.is_none()).map_or_else(next, |(_, read)| read.seen.key);
         let seen = Arc::new(IncludesSeen { key: included.as_ref().map_or_else(beyond, |i| i.key), included });
         let (features, instances, texts) = (Arc::clone(&doc.font.features), Arc::clone(&doc.font.instances), doc.changed_includes().clone());
-        looks.includes.put(Some(doc), turn, Arc::new(Read { features, instances, texts, all, seen: Arc::clone(&seen) }));
+        looks.includes.put(Some(doc), turn, Arc::new(Read { features, instances, texts, seen: Arc::clone(&seen) }));
         seen
     }
 }

@@ -1453,8 +1453,13 @@ impl Session {
             // modules are read again, so a step sees what an earlier step installed or removed.
             let _modules = extensions::ModuleScope::enter(&self.extensions);
             self.depth += 1;
+            let files = glyphcraft_format::written::mark();
             let r = (spec.run)(self, params);
             self.depth -= 1;
+            // The next step may read what this one wrote.
+            if glyphcraft_format::written::mark() != files {
+                self.wrote_files();
+            }
             return r;
         }
         self.docs.iter_mut().for_each(|doc| doc.includes.begin_command());
@@ -1474,8 +1479,12 @@ impl Session {
         self.dropped_steps.clear();
         self.elsewhere = false;
         self.note_target(id, params);
+        let files = glyphcraft_format::written::mark();
         let (outcome, written) = glyphcraft_format::written::collect(|| guard::catch_panic_in(id, || (spec.run)(self, params)));
         self.depth = 0;
+        if glyphcraft_format::written::mark() != files {
+            self.wrote_files();
+        }
         let result = match outcome {
             Ok(r) => r
                 .and_then(|v| self.realign_after(id, snapshot.as_ref().map(|s| s.0.as_slice())).map(|upkeep| with_hint_upkeep(v, upkeep)))
