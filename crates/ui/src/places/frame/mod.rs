@@ -734,7 +734,8 @@ impl Places {
                 continue;
             }
             let second = self.second.as_ref().is_some_and(|s| s.id == question.slot);
-            if second || self.first.id == question.slot {
+            // Font Info goes on in the first slot when the slots are made anew, and its answers with it: it counts them.
+            if second || self.first.id == question.slot || question.place == info::ID {
                 self.with_place(app, second, question.place, |made, cx| made.answer(question.tag, &out, cx));
             }
         }
