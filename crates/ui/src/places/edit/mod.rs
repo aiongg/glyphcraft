@@ -386,6 +386,10 @@ pub struct Canvas {
     undone: Option<undone::Undone>,
     /// Where the labels of the lines stand on the screen, as they were painted last.
     labelled: Vec<Rect>,
+    /// Those of them that let the held letter have the pointer where it reaches into them, as an accent does, and the point of it the
+    /// pointer is on. While a button is down it is the point that was pressed.
+    heads: Vec<Rect>,
+    on_ink: Option<Pos2>,
     /// How much of the lower part of the paper the row lies over that says which styles can't be used.
     covered: f32,
     /// The held letter shows alone.
@@ -600,7 +604,9 @@ impl Canvas {
 
     /// Whether a point of the screen is on a label or on what else stands over the canvas.
     pub fn is_covered(&self, at: Pos2) -> bool {
-        self.labelled.iter().any(|rect| rect.contains(at))
+        // A click may end a little beside where it began.
+        let on_ink = self.on_ink.is_some_and(|ink| ink.distance(at) < gap::M);
+        self.labelled.iter().any(|rect| rect.contains(at) && !(on_ink && self.heads.contains(rect)))
     }
 
     /// Whether a point of the screen is beside the letters of every line and the labels, and away from the numbers under the
@@ -3047,6 +3053,7 @@ impl Place for Edit {
         self.follow_ligature(cx);
         self.settle_alternate(cx);
         if let Some(changed) = self.canvas.out_of_sight(cx) {
+            cx.old_window().tools.go_to_changed();
             // A line that shows the drawing that changed is taken, else the letter comes in one that stands there.
             // A word that was opened meanwhile still comes.
             let waits = (self.canvas.lead.take(), self.canvas.follows.take());

@@ -72,6 +72,7 @@ pub struct Number<'a> {
     how: &'a str,
     still: bool,
     usual: bool,
+    passed_over: bool,
     more: &'a [&'a str],
 }
 
@@ -98,6 +99,7 @@ impl<'a> Number<'a> {
             how: "",
             still: false,
             usual: false,
+            passed_over: false,
             more: &[],
         }
     }
@@ -223,6 +225,13 @@ impl<'a> Number<'a> {
         Number { usual, ..self }
     }
 
+    /// For a field that lies over something the pointer is on: it looks as it does at rest and leaves the press to that. One that is
+    /// typed in goes on.
+    #[must_use]
+    pub fn passed_over(self, passed_over: bool) -> Self {
+        Number { passed_over, ..self }
+    }
+
     /// Rows at the end of the list of common values ([`Number::show_more`]).
     #[must_use]
     pub fn more(self, more: &'a [&'a str]) -> Self {
@@ -282,6 +291,11 @@ impl<'a> Number<'a> {
         }
         if let Some(Phase::Types { since, held }) = phase {
             return self.typing(ui, rect, id, (since, held));
+        }
+        if self.passed_over && phase.is_none() {
+            let response = ui.interact(rect, id, Sense::hover());
+            self.face(ui, rect, &response, self.value, (false, None));
+            return (None, None);
         }
         let out = self.resting(ui, rect, id, phase);
         (out, None)
