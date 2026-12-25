@@ -121,7 +121,8 @@ impl Weights {
             };
             let marked = self.marked.as_ref().and_then(|marked| marked.on(cx.view.doc.font.glyph(&name)?, &cell.column.weight));
             let told = fault.as_ref().filter(|f| here(f)).and_then(|fault| fault.at);
-            if let Some((x, y)) = marked.or(told) {
+            // Without an outline the column has no width either, and the node no place in it.
+            if let Some((x, y)) = marked.or(told).filter(|_| cell.letter.bounds.is_some()) {
                 ui.painter().with_clip_rect(ui.clip_rect().intersect(cell.rect)).circle_stroke(
                     cell.stage.point(x, y),
                     13.0,

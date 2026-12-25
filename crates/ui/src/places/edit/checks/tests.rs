@@ -248,11 +248,22 @@ fn a_fault_shows_its_glyphs_leads_there_and_is_repaired_in_one_step() {
 /// and a press shows the place halfway, with a ring around the node.
 #[test]
 fn a_kink_is_named_with_its_masters_and_leads_to_the_place_between_them() {
+    use NodeKind::Line;
+    let corners = [(20.0, 100.0), (70.0, 100.0), (70.0, 150.0), (20.0, 150.0)];
+    let square = |corners: &[(f64, f64)]| Path::new(true, corners.iter().map(|&(x, y)| Node::new(x, y, Line)).collect());
+    assert!(ring_at_a_kink(None), "a ring around the node");
+    assert!(ring_at_a_kink(Some([square(&corners), square(&corners)])), "with a second path that blends");
+    assert!(!ring_at_a_kink(Some([square(&corners), square(&corners[..3])])), "no ring where the letter has no drawing");
+}
+
+/// Presses the line of a kink in o, which has the paths `beside` next to the one that kinks, and looks where it leads. Whether
+/// the column of the place between the drawings has a ring.
+fn ring_at_a_kink(beside: Option<[Path; 2]>) -> bool {
     use NodeKind::{Curve, Line, OffCurve};
     const KINK: &str = "Kink between masters";
     let mut t = started();
     let bow = |before: (f64, f64), after: (f64, f64)| {
-        let ends = [(300.0, 100.0, OffCurve), (300.0, 200.0, Curve), (-100.0, 200.0, Line), (-100.0, 100.0, OffCurve)];
+        let ends = [(200.0, 100.0, OffCurve), (200.0, 200.0, Curve), (-100.0, 200.0, Line), (-100.0, 100.0, OffCurve)];
         let nodes = [(0.0, 0.0, Curve), (after.0, after.1, OffCurve)].into_iter().chain(ends).chain([(before.0, before.1, OffCurve)]);
         Path::new(true, nodes.map(|(x, y, kind)| Node::new(x, y, kind)).collect())
     };
@@ -260,8 +271,11 @@ fn a_kink_is_named_with_its_masters_and_leads_to_the_place_between_them() {
     t.app
         .session
         .edit("bows", |font| {
-            for (layer, path) in font.glyph_mut("o")?.layers.iter_mut().zip(drawn) {
-                layer.shapes = vec![Shape::Path(path)];
+            for (i, (layer, path)) in font.glyph_mut("o")?.layers.iter_mut().zip(drawn).enumerate() {
+                // So narrow that the node is near the middle of its column, with the outline or without.
+                layer.width = 100.0;
+                let more = beside.as_ref().map(|paths| paths[i].clone());
+                layer.shapes = std::iter::once(path).chain(more).map(Shape::Path).collect();
             }
             Ok(())
         })
@@ -287,8 +301,9 @@ fn a_kink_is_named_with_its_masters_and_leads_to_the_place_between_them() {
     t.frame();
     let mut paint = t.frames.take_paint().unwrap();
     paint.textures_delta.clear();
-    let ring = |shape: &egui::Shape| matches!(shape, egui::Shape::Circle(c) if c.radius == 13.0);
-    assert!(paint.shapes.iter().any(|s| ring(&s.shape)), "a ring around the node");
+    // The button stands in the middle of the column; the drawings beside it may have rings of their own.
+    let column = rect(&mut t, "Draw it here").x_range();
+    paint.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Circle(c) if c.radius == 13.0 && column.contains(c.center.x)))
 }
 
 /// An o whose hole is drawn the same way round as the shape around it, in both weights.
