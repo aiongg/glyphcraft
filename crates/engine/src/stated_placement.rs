@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 use glyphcraft_components::align::align_layer_cached;
 use glyphcraft_components::{AnchorCache, ComponentsError};
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::plist::{Array, Str, Value};
 use glyphcraft_model::{Alignment, Family, Font, Glyph, Layer, Shape, SourceFormat, is_ufo_family};
 
@@ -38,14 +39,14 @@ const SAME_SCALE: f64 = 1e-3;
 /// keep their places when the user switches it off. Other formats state their alignment. Also
 /// returns how many glyphs have such a layer.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-pub(crate) fn keep(off: bool, mut font: Font) -> (Font, usize) {
+pub(crate) fn keep(off: bool, data: &GlyphData, mut font: Font) -> (Font, usize) {
     let ufo = is_ufo_family(font.source.format);
     if !(ufo || font.source.format == SourceFormat::Binary) {
         return (font, 0);
     }
     let stated = font.info.settings.disables_automatic_alignment;
     set_option(&mut font, None);
-    let mut cache = AnchorCache::new();
+    let mut cache = AnchorCache::new(data);
     let mut found: Vec<(usize, Vec<(usize, Alignment)>)> = Vec::new();
     for (i, g) in font.glyphs.as_arcs().iter().enumerate() {
         let layers: Vec<(usize, Alignment)> =
@@ -148,10 +149,10 @@ pub(crate) struct Copies {
 }
 
 impl Copies {
-    pub(crate) fn new(from: &Font, into: &Font) -> Self {
+    pub(crate) fn new(from: &Font, into: &Font, data: &GlyphData) -> Self {
         let mut font = from.clone();
         set_option(&mut font, into.info.settings.disables_automatic_alignment);
-        Self { font, noted: is_ufo_family(into.source.format), cache: AnchorCache::new() }
+        Self { font, noted: is_ufo_family(into.source.format), cache: AnchorCache::new(data) }
     }
 
     /// `copy`, with the shapes of a layer of glyph `name`, or blended from those of several (`of`), keeps each component in
@@ -222,8 +223,8 @@ fn held(alignment: Alignment) -> u8 {
 }
 
 /// Whether a copy of `layer` keeps its width and its components where they are ([`Copies`]), whatever their bases do.
-pub(crate) fn stays(font: &Font, glyph: &Glyph, layer: &Layer) -> bool {
-    worked_out(font, glyph, layer, &mut AnchorCache::new()) == Some(Alignment::Disabled)
+pub(crate) fn stays(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer) -> bool {
+    worked_out(font, glyph, layer, &mut AnchorCache::new(data)) == Some(Alignment::Disabled)
 }
 
 /// The shapes [`note`] noted on `layer`; `None` without a note.
@@ -259,12 +260,12 @@ fn stated(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache) ->
 
 /// `font` as its UFO states it: without the alignment that opening worked out. `None` when there
 /// is nothing of the kind.
-pub(crate) fn as_stated(font: &Font) -> Option<Font> {
+pub(crate) fn as_stated(font: &Font, data: &GlyphData) -> Option<Font> {
     let switched = font.info.settings.disables_automatic_alignment == Some(true) && font.extra.get(Family::Ufo, SWITCHED_OFF).is_some();
     let option = if switched { None } else { font.info.settings.disables_automatic_alignment };
     let mut out = font.clone();
     set_option(&mut out, None);
-    let mut cache = AnchorCache::new();
+    let mut cache = AnchorCache::new(data);
     let mut found: Vec<(usize, usize, Layer)> = Vec::new();
     for (i, g) in out.glyphs.as_arcs().iter().enumerate() {
         found.extend(g.layers.iter().enumerate().filter_map(|(k, l)| stated(&out, g, l, &mut cache).map(|l| (i, k, l))));
@@ -298,8 +299,8 @@ pub(crate) fn alignment_chosen(layer: &mut Layer) {
 /// `font` as it compares with another reading of its file: as its UFO states it ([`as_stated`]),
 /// without the notes.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-pub(crate) fn comparable(font: &Font) -> Font {
-    without_notes(as_stated(font).unwrap_or_else(|| font.clone()))
+pub(crate) fn comparable(font: &Font, data: &GlyphData) -> Font {
+    without_notes(as_stated(font, data).unwrap_or_else(|| font.clone()))
 }
 
 /// `font` without the notes, for a format that states every component's alignment.

@@ -1982,13 +1982,14 @@ fn follow_realigned(s: &mut Session, realigned: &[(String, String)]) -> Result<(
         return Ok(());
     }
     alignment_of_file(s, true)?;
+    let data = s.glyph_data()?;
     // A composite of composites settles one level a pass.
     for _ in 0..MAX_DECOMPOSE_LEVELS {
         work::check()?;
         let font = s.font()?;
         // One that cannot be aligned any more stays where its own step put it.
         let moved: Vec<(&(String, String), Layer)> =
-            realigned.iter().filter_map(|at| Some((at, glyphcraft_components::align::align_layer(font, &at.0, &at.1).ok()??))).collect();
+            realigned.iter().filter_map(|at| Some((at, glyphcraft_components::align::align_layer(font, &data, &at.0, &at.1).ok()??))).collect();
         if moved.is_empty() {
             break;
         }

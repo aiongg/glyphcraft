@@ -1281,7 +1281,7 @@ fn detect_composites(s: &mut Session, value: &Value) -> Result<Value> {
     let mut stopped: Option<String> = None;
     let mut work = MAX_DETECT_WORK;
     let mut bases: HashMap<String, Bases<'_>> = HashMap::new();
-    let mut anchors = AnchorCache::new();
+    let mut anchors = AnchorCache::new(&data);
     for name in &glyphs {
         crate::work::check()?;
         if work == 0 {
@@ -1395,7 +1395,7 @@ fn detect_component(s: &mut Session, value: &Value) -> Result<Value> {
             return Err(p.bad(format!("{why} no glyph whose whole outline equals the chosen paths")));
         };
         let (mut new_layer, placed, done) = replace_paths(layer, &t.glyph, &[(which, component(&base_name, affine))]);
-        settle_alignment(font, r.glyph, &mut new_layer, &placed, opts.tolerance, &mut AnchorCache::new());
+        settle_alignment(font, r.glyph, &mut new_layer, &placed, opts.tolerance, &mut AnchorCache::new(&s.glyph_data()?));
         t.layer = Some(layer.id.clone());
         t.shapes = placed;
         (new_layer, base_name, affine, done)

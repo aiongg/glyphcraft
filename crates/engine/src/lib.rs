@@ -177,13 +177,13 @@ const MAX_DEPTH: u32 = 16;
 /// `new` with the automatic layers, anchor expressions and composites that follow its changes
 /// since `old` brought up to date (`glyphcraft_components::expressions::follow_changes`, which
 /// ends in `glyphcraft_components::metrics::realign`), checked as every edit is; `None` when nothing
-/// moves. `what` names the command or interaction in the error. The glyphs re-aligned get
+/// moves. `what` names the command or interaction in the error; `data` is the document's glyph data. The glyphs re-aligned get
 /// `stamp` as their last change, as edited glyphs do.
-fn realigned(what: &str, old: &Arc<Font>, new: &Arc<Font>, stamp: Option<&str>) -> Result<Option<Arc<Font>>> {
+fn realigned(what: &str, old: &Arc<Font>, new: &Arc<Font>, data: &GlyphData, stamp: Option<&str>) -> Result<Option<Arc<Font>>> {
     if Arc::ptr_eq(old, new) {
         return Ok(None);
     }
-    let mut next = glyphcraft_components::expressions::follow_changes(old, Font::clone(new))
+    let mut next = glyphcraft_components::expressions::follow_changes(old, Font::clone(new), data)
         .map_err(|e| EngineError::Disabled(what.to_string(), format!("the composites that follow this change cannot be aligned: {e}")))?;
     if next.same_as(new) {
         return Ok(None);
@@ -212,7 +212,7 @@ fn with_first_anchors(old: &Font, new: &Font, data: &GlyphData) -> Option<Font> 
 /// change ([`Session::realign_after`] does the same). [`Session::edit`] also has color layers follow their master layer.
 pub(crate) fn followed(old: &Font, new: &Font, data: &GlyphData) -> std::result::Result<Font, glyphcraft_components::ComponentsError> {
     let new = with_first_anchors(old, new, data).unwrap_or_else(|| new.clone());
-    glyphcraft_components::expressions::follow_changes(old, new)
+    glyphcraft_components::expressions::follow_changes(old, new, data)
 }
 
 /// A document's font before a save and after it, as the format written reads it; or before the document went back to a
@@ -1550,9 +1550,10 @@ impl Session {
         }
         self.follow_first_drawings(before);
         let stamp = self.stamp();
-        for doc in &mut self.docs {
+        let data = self.docs.iter().map(|doc| self.glyph_data_of(doc)).collect::<Result<Vec<_>>>()?;
+        for (doc, data) in self.docs.iter_mut().zip(&data) {
             let Some(old) = before.iter().find(|d| d.id == doc.id) else { continue };
-            if let Some(font) = realigned(id, &since_saves(&old.font, doc.id, &saves), &doc.font, stamp.as_deref())? {
+            if let Some(font) = realigned(id, &since_saves(&old.font, doc.id, &saves), &doc.font, data, stamp.as_deref())? {
                 doc.font = font;
             }
             let mut says = says.remove(&doc.id).unwrap_or_default();
@@ -1782,6 +1783,7 @@ impl Session {
         let Some(i) = self.position_of(it.doc) else { return Ok(false) };
         let stamp = self.stamp();
         let budget = self.undo_budget();
+        let data = self.glyph_data_of(self.docs.get(i).ok_or(EngineError::NoDocument)?)?;
         let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
         if Arc::ptr_eq(&doc.font, &it.before) || doc.font.same_as(&it.before) {
             doc.font = it.before;
@@ -1789,7 +1791,7 @@ impl Session {
         }
         // Each preview was aligned as it ran (`run_command`); this catches a font changed by
         // other means meanwhile. A failure ends the interaction as a cancel would.
-        match realigned(&it.label, &it.before, &doc.font, stamp.as_deref()) {
+        match realigned(&it.label, &it.before, &doc.font, &data, stamp.as_deref()) {
             Ok(Some(font)) => {
                 doc.font = font;
                 doc.bump_revision();

@@ -15,6 +15,7 @@ use glyphcraft_interp::places::Places;
 use glyphcraft_interp::reach;
 use glyphcraft_interp::sources::set_inactive;
 use glyphcraft_model::axes::design_value;
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::plist::Value as Plist;
 use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, MAX_NAME_LEN, Master, MetricDef, MetricValue, metric};
 use serde_json::{Map, Value, json};
@@ -626,6 +627,7 @@ fn duplicate(s: &mut Session, p: &Value) -> Result<Value> {
         taken.insert(copy.clone());
         pairs.push((original, copy));
     }
+    let data = s.glyph_data()?;
     let (made, warnings) = s.edit("Duplicate Masters", |font| {
         let mut made = Vec::with_capacity(pairs.len());
         let mut warnings = Vec::new();
@@ -650,7 +652,7 @@ fn duplicate(s: &mut Session, p: &Value) -> Result<Value> {
                 return Err(p.bad(format!("`axes` places the copy of `{}` where master `{there}` is: give another place", label(font, original))));
             }
             made.push(json!({"index": at + 1, "id": copy, "of": original}));
-            warnings.extend(copy_layers(font, original, copy)?);
+            warnings.extend(copy_layers(font, &data, original, copy)?);
             warnings.extend(make_room(font, copy));
             copy_kerning(font, original, copy);
         }
@@ -693,10 +695,10 @@ fn label(font: &Font, id: &str) -> String {
 /// ids. An intermediate layer is not copied where the glyph has a source at the place of the copy
 /// ([`Places::crowded`]); returns what to tell the user about those. Components stay where the
 /// original has them.
-fn copy_layers(font: &mut Font, original: &str, copy: &str) -> Result<Option<String>> {
+fn copy_layers(font: &mut Font, data: &GlyphData, original: &str, copy: &str) -> Result<Option<String>> {
     let places = Places::of(font);
     let mut left: Vec<String> = Vec::new();
-    let mut copies = Copies::new(font, font);
+    let mut copies = Copies::new(font, font, data);
     for gi in 0..font.glyphs.len() {
         let has = font.glyphs.as_arcs().get(gi).is_some_and(|g| g.layers.iter().any(|l| l.master == original));
         if !has {

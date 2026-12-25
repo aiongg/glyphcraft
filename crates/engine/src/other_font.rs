@@ -19,6 +19,7 @@ use glyphcraft_components::align::{AlignMode, aligned_components};
 use glyphcraft_geom::{BezPath, Shape as _};
 use glyphcraft_hinting::Renumbered;
 use glyphcraft_interp::places::Places;
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, KernGroups, KernWrite, Layer, LayerSide, Master, Shape, SourceFormat, axes};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing, members};
 
@@ -404,7 +405,7 @@ impl Matched<'_> {
     /// What comes along when the letters the other font calls `chosen` are taken, `with_parts` or without those they are
     /// made of, at the drawing `only` of the font or at all of them. `kin` says that both are the same font at different
     /// times: then the layers beside the drawings come too. A name the other font lacks is passed over.
-    pub fn plan<'n>(&self, chosen: impl IntoIterator<Item = &'n str>, with_parts: bool, only: Option<&str>, kin: bool) -> Plan {
+    pub fn plan<'n>(&self, data: &GlyphData, chosen: impl IntoIterator<Item = &'n str>, with_parts: bool, only: Option<&str>, kin: bool) -> Plan {
         let mut out = Plan::default();
         let mut black = BLACK;
         // Whether a letter that is taken gets the layers beside its drawings too, as `take` does it.
@@ -456,7 +457,7 @@ impl Matched<'_> {
         }
         if !changed.is_empty() {
             out.follow = followers(self.now, &changed);
-            out.held = self.held(&out, only, &mut black);
+            out.held = self.held(data, &out, only, &mut black);
             let held: HashSet<&str> = out.held.iter().map(|there| self.name_here(there)).collect();
             out.follow.retain(|name| !held.contains(name.as_str()));
         }
@@ -464,7 +465,7 @@ impl Matched<'_> {
     }
 
     /// [`Plan::held`] of a plan with its letters and those that follow, at the drawing `only` or at all of them.
-    fn held(&self, plan: &Plan, only: Option<&str>, black: &mut usize) -> Vec<String> {
+    fn held(&self, data: &GlyphData, plan: &Plan, only: Option<&str>, black: &mut usize) -> Vec<String> {
         // A compiled font says nothing of alignment.
         if self.loose || plan.follow.is_empty() {
             return Vec::new();
@@ -472,7 +473,7 @@ impl Matched<'_> {
         let follow: HashSet<&str> = plan.follow.iter().map(String::as_str).collect();
         // Those hold what they need by themselves.
         let taken: HashSet<&str> = plan.letters.iter().map(String::as_str).collect();
-        let mut copies = Copies::new(self.then, self.now);
+        let mut copies = Copies::new(self.then, self.now, data);
         let mut out = Vec::new();
         for (here, old) in self.both.iter().filter(|(here, old)| follow.contains(here.name.as_str()) && !taken.contains(old.name.as_str())) {
             let what = self.what(here, old, black).0;
@@ -503,10 +504,10 @@ impl Matched<'_> {
     /// of it, or at all of them. `kin` says that both are the same font at different times, so that everything else a
     /// letter holds comes back with it. Returns the layers whose hints came with them, and the letters with a layer that
     /// comes back where another source of the letter stands by now: that layer is left out of interpolation.
-    pub(crate) fn take(&self, font: &mut Font, plan: &Plan, only: Option<&str>, kin: bool) -> (Renumbered, Vec<String>) {
+    pub(crate) fn take(&self, font: &mut Font, data: &GlyphData, plan: &Plan, only: Option<&str>, kin: bool) -> (Renumbered, Vec<String>) {
         let keyed = image_carry::keyed(self.then);
         let from = keyed.as_ref().unwrap_or(self.then);
-        let copies = Copies::new(self.then, self.now);
+        let copies = Copies::new(self.then, self.now, data);
         let mut taking = Taking { matched: self, from, kin, copies, places: Places::of(font), done: Renumbered::default(), left_out: Vec::new() };
         let mut codes: HashSet<u32> = font.glyphs.iter().flat_map(|g| g.unicodes.iter().copied()).collect();
         // Parts first: a letter that is added needs what it is made of.

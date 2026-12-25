@@ -448,6 +448,7 @@ fn run_update(s: &mut Session, p: &Params, label: &str, which: Layers) -> Result
         }
     }
     let batches = glyphcraft_spacing::update_batches_with(font, &slots, Some(&KeyInterp::default()));
+    let data = s.glyph_data()?;
     let (updated, changed, failed) = s.edit(label, |font| {
         let mut updated = Vec::new();
         let mut changed: Vec<String> = Vec::new();
@@ -457,7 +458,7 @@ fn run_update(s: &mut Session, p: &Params, label: &str, which: Layers) -> Result
         for (n, batch) in batches.iter().enumerate() {
             // The keys of a later batch read composites that follow what the batches before it changed.
             if n > 0 {
-                *font = glyphcraft_components::expressions::follow_changes(&aligned, font.clone()).map_err(|e| {
+                *font = glyphcraft_components::expressions::follow_changes(&aligned, font.clone(), &data).map_err(|e| {
                     EngineError::Disabled(label.to_string(), format!("the composites that follow this change cannot be aligned: {e}"))
                 })?;
                 aligned = font.clone();
