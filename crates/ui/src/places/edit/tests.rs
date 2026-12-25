@@ -2427,25 +2427,28 @@ fn one_scrolls_on_past_the_held_letter_while_a_tool_draws() {
     }
 }
 
-/// A click beside the held letter leaves it open; the one next to it opens with a click on its black, or with two beside it.
+/// While a letter is open, a click in the room of another one opens that, on its black or in its white, with points selected
+/// or without. In the room of the open one, and on what belongs to it, it stays.
 #[test]
-fn the_next_letter_opens_with_a_click_on_it_or_two_beside_it() {
-    let at = |x: f64| {
-        let t = edit_of(with_text("no", 600.0));
-        let at = on_screen(&t, x, 250.0);
-        (t, at)
-    };
-    // The room of n ends at 480, and the black of o begins 40 further on.
-    let (mut t, beside) = at(500.0);
-    click(&mut t, beside);
-    assert_eq!(held(&t), "n");
-    let (mut t, on) = at(700.0);
-    click(&mut t, on);
-    assert_eq!(held(&t), "o");
-    let (mut t, beside) = at(500.0);
-    t.ok("ui.click", json!({"x": beside.x, "y": beside.y, "count": 2}));
-    t.frames(4);
-    assert_eq!(held(&t), "o");
+fn a_click_in_the_room_of_another_letter_opens_it() {
+    // n is 480 wide with its black from 50 to 450; the black of o goes from 40 to 460 in its room.
+    for (what, x, y, points, then) in [
+        ("the white of o before its black", 500.0, 250.0, false, "o"),
+        ("the white of o over its black", 700.0, 600.0, false, "o"),
+        ("the same with points selected", 700.0, 600.0, true, "o"),
+        ("the black of o", 700.0, 250.0, true, "o"),
+        ("the white of n", 470.0, 250.0, true, "n"),
+        ("the black of n", 250.0, 250.0, false, "n"),
+    ] {
+        let mut t = edit_of(with_text("no", 400.0));
+        if points {
+            chord(&mut t, "a");
+            assert!(!t.app.tools.selection.is_empty(), "{what}");
+        }
+        let at = on_screen(&t, x, y);
+        click(&mut t, at);
+        assert_eq!(held(&t), then, "{what}");
+    }
 }
 
 /// While no letter is held there are no points to let go of: one click in the room of a letter opens it, black or not.
