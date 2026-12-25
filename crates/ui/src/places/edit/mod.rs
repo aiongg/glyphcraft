@@ -1918,7 +1918,7 @@ impl Edit {
             canvas.stack.words(&json!({ "texts": [text.saved()] }), &doc);
             canvas.fresh = Some(Fresh { size: Some(text.size), eye: None });
         }
-        // What stands behind stays when another font is looked at.
+        // The panel goes on; what stands behind changes with the font (`layers::behind`).
         canvas.layers = std::mem::take(&mut self.canvas.layers);
         self.canvas = canvas;
         // The tool takes hold of its letter, and today's canvas its drawing tool.

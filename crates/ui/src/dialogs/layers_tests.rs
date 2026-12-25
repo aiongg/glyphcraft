@@ -71,6 +71,31 @@ fn assign_background_takes_an_open_document_and_asks_for_unmatched_masters() {
     assert_eq!(background(&app), 1, "the outlines of the chosen master");
 }
 
+/// A file that is given is the source, whatever the list Source stood at, and OK waits for one while the source is a file.
+#[test]
+fn assign_background_takes_the_file_that_was_given() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-ui-assign-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("Source.glyphcraft");
+    let mut app = app();
+    square(&mut app.session, "A", 70);
+    app.session.execute("file.saveAs", &json!({"path": file})).unwrap();
+    square(&mut app.session, "A", 90);
+    app.session.execute("file.saveAs", &json!({"path": dir.join("Own.glyphcraft")})).unwrap();
+
+    let opened = open(&mut app, json!({"command": "path.assignBackground", "params": {"glyphs": ["A"]}}));
+    assert_eq!(opened["fields"][0]["value"], "this");
+    let given = call(&mut app, "ui.dialog.set", json!({"field": "file", "value": file}));
+    assert_eq!((&given["fields"][0]["value"], &given["params"]["file"]), (&json!("file"), &json!(file)));
+    call(&mut app, "ui.dialog.set", json!({"field": "file", "value": ""}));
+    assert!(!app.dialogs.open.as_ref().unwrap().can_confirm(), "OK waits for a file");
+    call(&mut app, "ui.dialog.set", json!({"field": "file", "value": file}));
+    call(&mut app, "ui.dialog.confirm", json!({}));
+    let glyph = app.session.font().unwrap().glyph("A").unwrap().clone();
+    assert_eq!((glyph.layers[0].shapes.len(), glyph.layers[0].parts(LayerSide::Background).shapes.len()), (2, 1), "the outline of the file");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// A layer name copies each glyph's layer of that name, whatever its id; a glyph without it is skipped.
 #[test]
 fn copy_layer_to_layer_goes_by_name() {
