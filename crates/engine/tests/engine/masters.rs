@@ -785,6 +785,8 @@ fn a_master_gets_the_values_of_another_one_and_nothing_else() {
 
     run(&mut s, "font.master.copyValues", json!({"from": "Regular", "masters": ["Bold"]}));
     assert_eq!(font(&s).masters[1].stem_values, regular.stem_values);
+    // The same again is no change and no step.
+    assert_eq!(run(&mut s, "font.master.copyValues", json!({"from": "Regular", "masters": ["Bold"]}))["values"], json!([]));
     run(&mut s, "edit.undo", json!({}));
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(font(&s).masters[1], bold);
