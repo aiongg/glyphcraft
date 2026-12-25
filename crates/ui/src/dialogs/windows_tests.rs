@@ -158,6 +158,61 @@ fn escape_and_the_key_of_the_search_in_a_field_of_a_window_beside_the_font() {
     }
 }
 
+/// The middle of the control `name`. Its label beside it has the same name and is not as wide.
+fn control(t: &NativeApp, id: ViewportId, name: &str) -> Pos2 {
+    t.window(id, |window| {
+        let tree = window.tree.as_ref().unwrap();
+        let named = tree.keys().into_iter().filter(|key| tree.name_of(*key) == Some(name)).filter_map(|key| tree.bounds_of(key));
+        named.max_by(|a, b| a.width().total_cmp(&b.width())).unwrap_or_else(|| panic!("no `{name}`")).center()
+    })
+}
+
+/// Save and Quit are the font's also while Font Info has the keyboard, and take with them what is typed there and not entered.
+/// While a dialog waits for an answer Save does nothing.
+#[test]
+fn save_and_quit_in_font_info_take_what_is_typed() {
+    let file = std::env::temp_dir().join(format!("glyphcraft-ui-save-beside-{}.glyphcraft", std::process::id()));
+    let mut t = NativeApp::places();
+    t.ok("engine.execute", json!({"command": "file.saveAs", "params": {"path": file, "strict": false}}));
+    t.frames(4);
+    let state = |t: &NativeApp| (t.app.session.font().unwrap().family_name.clone(), t.app.session.active().unwrap().modified());
+    let before = state(&t).0;
+    assert_eq!(state(&t), (before.clone(), false));
+
+    let window = opened(&mut t, "font.info", json!({"page": "names"}));
+    let write = |t: &mut NativeApp, text: &str| {
+        let at = control(t, window, "Family name");
+        click(t, window, at);
+        t.press(window, Key::A, COMMAND);
+        t.window_frame(window, vec![Event::Text(text.into())]);
+        t.frames(2);
+    };
+    write(&mut t, "Harbor");
+    assert_eq!(state(&t), (before, false), "nothing is entered yet");
+    t.press(window, Key::S, COMMAND);
+    t.frames(4);
+    assert_eq!(state(&t), ("Harbor".into(), false), "entered, then saved");
+    let mut saved = glyphcraft_engine::Session::new();
+    saved.execute("file.open", &json!({"path": file})).unwrap();
+    assert_eq!(saved.font().unwrap().family_name, "Harbor");
+
+    write(&mut t, "Haven");
+    t.press(window, Key::Q, COMMAND);
+    t.frames(2);
+    assert!(t.app.closing.is_open(), "Quit asks about the name");
+    assert_eq!(state(&t), ("Haven".into(), true));
+    t.ok("engine.execute", json!({"command": "window.closePrompt", "params": {"answer": "cancel"}}));
+    t.press(window, Key::W, COMMAND);
+    assert!(t.windows().is_empty(), "Close is for the window");
+    assert_eq!(fonts(&t), 1);
+
+    let settings = opened(&mut t, "app.settings", json!({}));
+    t.press(settings, Key::S, COMMAND);
+    t.frames(4);
+    assert_eq!(state(&t), ("Haven".into(), true), "Settings waits, so nothing is saved");
+    std::fs::remove_file(&file).unwrap();
+}
+
 /// Cut and Cmd+Delete in the window of an opened panel act on its selected rows and not on the glyphs chosen in the main
 /// window.
 #[test]
