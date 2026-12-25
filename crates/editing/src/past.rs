@@ -3,22 +3,19 @@
 //! A selection names things by their number in the layer, so it holds for one drawing. [`Past`] keeps a record for each
 //! undo step: what was selected before it and after it. When undo or redo changes the open letter or its global guides,
 //! the record says what is selected; when it changes neither, the selection stays as it is. After any other change the
-//! numbers are looked for again in the new drawing ([`carried`]); what can't be told apart is dropped.
+//! same things are selected, by their ids ([`Held`]), and what is gone is not.
 //!
 //! The engine numbers the steps and tells what happened to them (`glyphcraft_engine::undo_steps`); nothing in it refers
 //! to a selection (decision 0004). A window has one [`Past`]. Records belong to the tab the step was made in, and what a
 //! tab that does not show had selected waits in its [`Parked`].
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::hinting::certain_nodes;
-use glyphcraft_engine::hinting::ps::is_ps;
-use glyphcraft_engine::model::{Glyph, Guide, Hint, Layer, LayerSide, Master, Shape};
+use glyphcraft_engine::model::{Glyph, Guide, Layer, Master};
 use glyphcraft_engine::undo_steps::StepChange;
-use glyphcraft_tools::attachment::is_selectable;
-use glyphcraft_tools::{GuideRef, GuideScope, Selection};
+use glyphcraft_tools::{Held, Selection};
 
 use crate::target::Target;
 
@@ -26,8 +23,6 @@ use crate::target::Target;
 const MAX_RECORDS: usize = 2_000;
 /// Most selected things in all of them.
 const MAX_KEPT_ITEMS: usize = 500_000;
-/// Most comparisons to find the selected things of one kind again; with more to compare, those are no longer selected.
-const MAX_COMPARED: usize = 4_000_000;
 
 /// What is selected in a target, by its numbers there.
 #[derive(Clone, Debug, PartialEq)]
@@ -121,9 +116,19 @@ impl Seen {
         Selected { target, selection: self.selection.clone(), focus: self.focus.clone(), image: self.image }
     }
 
-    /// What is selected here, with the numbers it has in `now`, a drawing of the same target.
+    /// What is selected here and the focus, with the numbers they have in `now`, a drawing of the same target. A focus none of whose
+    /// paths is left is none.
     fn brought_to(&self, now: &Seen) -> (Selection, Option<Vec<usize>>) {
-        if self.is_drawn_as(now) { (self.selection.clone(), self.focus.clone()) } else { (carried(self, now), carried_focus(self, now)) }
+        if self.is_drawn_as(now) {
+            return (self.selection.clone(), self.focus.clone());
+        }
+        let (Some(old), Some(new)) = (layer_of(&self.glyph, &self.target), layer_of(&now.glyph, &now.target)) else {
+            return (Selection::new(), None);
+        };
+        let side = self.target.side;
+        let held = Held::of(&self.selection, old, side, master_guides(&self.masters, old));
+        let focus = self.focus.as_ref().map(|paths| Held::of_paths(paths, old, side).paths_on(new, side));
+        (held.on(new, side, master_guides(&now.masters, new)), focus.filter(|paths| !paths.is_empty()))
     }
 
     /// Whether `now`, the same target, has the same glyph and global guides.
@@ -190,7 +195,8 @@ impl Past {
     /// - The glyph and its global guides are as before: they stay.
     /// - Undo or redo changed them: they are what they were then, when that is known.
     /// - A command changed them and said what is selected ([`Past::expect_next`]): the selection is that.
-    /// - Anything else changed them: they are looked for again, unless they were replaced since the last call.
+    /// - Anything else changed them: the same things are selected, unless they were replaced since the last call. The caller may
+    ///   have given them the numbers of the font as it is now already.
     /// - Another target: they stay as the caller set them.
     /// - Another document: they are emptied, unless they were replaced since the last call.
     ///
@@ -203,12 +209,16 @@ impl Past {
             return false;
         };
         let Live { selection, focus, image } = live;
-        let untouched = was.as_ref().is_some_and(|was| was.selection == *selection);
+        let as_it_was = was.as_ref().is_some_and(|was| was.selection == *selection);
         let elsewhere = was.as_ref().is_some_and(|was| was.document != seen.document);
         let was = was.filter(|was| was.document == seen.document && was.target == seen.target);
+        // Where the drawing is another one, what was selected and in focus with the numbers of that.
+        let brought = was.as_ref().filter(|was| !was.is_drawn_as(&seen)).map(|was| was.brought_to(&seen));
+        let untouched = as_it_was || brought.as_ref().is_some_and(|(brought, _)| *brought == *selection);
+        let same_focus = was.as_ref().is_some_and(|was| was.focus == *focus) || brought.as_ref().is_some_and(|(_, brought)| *brought == *focus);
         let given = was.as_ref().is_some_and(|was| was.next.as_ref() == Some(&*selection));
         let back = back.filter(|back| back.document == seen.document && back.selected.target == seen.target);
-        let kept = was.as_ref().is_some_and(|was| given || (untouched && was.focus == *focus && was.image == *image));
+        let kept = was.as_ref().is_some_and(|was| given || (untouched && same_focus && was.image == *image));
         let chosen = self.began.is_some() && !kept;
         // The last preview may have looked as at the start, and what an earlier one took away is not selected any more. A
         // tab that was parked when the interaction began may have been seen in an older drawing.
@@ -243,12 +253,13 @@ impl Past {
                 }
                 seen.focus = selected.focus;
             }
-            (Some(was), None) => {
+            (Some(_), None) => {
+                let (selected, paths) = brought.unwrap_or_default();
                 if !given && untouched {
-                    seen.selection = carried(&was, &seen);
+                    seen.selection = selected;
                 }
-                if was.focus == *focus {
-                    seen.focus = carried_focus(&was, &seen);
+                if same_focus {
+                    seen.focus = paths;
                 }
             }
             (None, None) => {
@@ -464,135 +475,6 @@ fn layer_of<'g>(glyph: &'g Glyph, target: &Target) -> Option<&'g Layer> {
     glyph.layers.iter().find(|layer| layer.id == target.layer)
 }
 
-/// Where the nodes `points` of layer `layer` of `old` are in the same layer of `new`; `None` unless all are found.
-pub fn found_again(
-    old: &Arc<Glyph>,
-    new: &Arc<Glyph>,
-    layer: &str,
-    side: LayerSide,
-    points: &BTreeSet<(usize, usize)>,
-) -> Option<BTreeSet<(usize, usize)>> {
-    if Arc::ptr_eq(old, new) {
-        return Some(points.clone());
-    }
-    let layer_in = |glyph: &Arc<Glyph>| glyph.layers.iter().position(|l| l.id == layer);
-    let (was, now) = (old.layers.get(layer_in(old)?)?, new.layers.get(layer_in(new)?)?);
-    let found = certain_nodes(was.parts(side).shapes, now.parts(side).shapes, points);
-    points.iter().map(|at| found.get(at).copied()).collect()
-}
-
-/// What `was` had selected, with the numbers it has in `now`, another drawing of the same target. What is gone or can't
-/// be told from something else is left out. An anchor keeps its name.
-fn carried(was: &Seen, now: &Seen) -> Selection {
-    let selection = &was.selection;
-    if selection.is_empty() {
-        return Selection::new();
-    }
-    let (Some(old), Some(new)) = (layer_of(&was.glyph, &was.target), layer_of(&now.glyph, &now.target)) else { return Selection::new() };
-    let side = was.target.side;
-    let (from, to) = (old.parts(side), new.parts(side));
-    let before = |(shape, node): (usize, usize)| -> Option<(usize, usize)> {
-        let Some(Shape::Path(path)) = from.shapes.get(shape) else { return None };
-        Some((shape, node.checked_sub(1).or_else(|| path.nodes.len().checked_sub(1))?))
-    };
-    let mut wanted = selection.points.clone();
-    for &[a, m, b, n] in &selection.intersections {
-        wanted.extend([Some((a, m)), before((a, m)), Some((b, n)), before((b, n))].into_iter().flatten());
-    }
-    let nodes = certain_nodes(from.shapes, to.shapes, &wanted);
-    // A crossing names a segment by the node it ends at, so the node before it has to be the same one too.
-    let segment = |end: (usize, usize)| {
-        let (start, now) = (nodes.get(&before(end)?)?, *nodes.get(&end)?);
-        let Some(Shape::Path(path)) = to.shapes.get(now.0) else { return None };
-        let left = now.1.checked_sub(1).or_else(|| path.nodes.len().checked_sub(1))?;
-        (*start == (now.0, left)).then_some(now)
-    };
-    let crossing = |&[a, m, b, n]: &[usize; 4]| {
-        let (one, other) = (segment((a, m))?, segment((b, n))?);
-        Some([one.0, one.1, other.0, other.1])
-    };
-    let in_scope =
-        |scope: GuideScope| selection.guides.iter().filter(|guide| guide.scope == scope).map(|guide| guide.index).collect::<BTreeSet<usize>>();
-    let guides = |scope: GuideScope, old: &[Guide], new: &[Guide]| {
-        places(old, new, &in_scope(scope), |_, _| true).into_values().map(move |index| GuideRef { scope, index }).collect::<Vec<_>>()
-    };
-    let (old_master, new_master) = (master_guides(&was.masters, old), master_guides(&now.masters, new));
-    Selection {
-        points: selection.points.iter().filter_map(|at| nodes.get(at).copied()).collect(),
-        shapes: places(from.shapes, to.shapes, &selection.shapes, same_kind).into_values().collect(),
-        anchors: selection.anchors.clone(),
-        guides: guides(GuideScope::Local, from.guides, to.guides).into_iter().chain(guides(GuideScope::Global, old_master, new_master)).collect(),
-        annotations: places(from.annotations, to.annotations, &selection.annotations, |a, b| a.kind == b.kind).into_values().collect(),
-        hints: carried_hints(old, new, side, &selection.hints),
-        intersections: selection.intersections.iter().filter_map(crossing).collect(),
-    }
-}
-
-/// The path focus of `was`, with the numbers its paths have in `now`; `None` when none is left.
-fn carried_focus(was: &Seen, now: &Seen) -> Option<Vec<usize>> {
-    let focus: BTreeSet<usize> = was.focus.as_ref()?.iter().copied().collect();
-    let (old, new) = (layer_of(&was.glyph, &was.target)?, layer_of(&now.glyph, &now.target)?);
-    let side = was.target.side;
-    let left: BTreeSet<usize> = places(old.parts(side).shapes, new.parts(side).shapes, &focus, same_kind).into_values().collect();
-    (!left.is_empty()).then(|| left.into_iter().collect())
-}
-
 fn master_guides<'m>(masters: &'m [Master], layer: &Layer) -> &'m [Guide] {
     masters.iter().find(|master| master.id == layer.master).map(|master| master.guides.as_slice()).unwrap_or_default()
-}
-
-/// Selected hints have two kinds of numbers: a corner component or another attachment its place in the layer's list, a
-/// PostScript hint its place among the PostScript hints alone. A number that names an attachment is one.
-fn carried_hints(old: &Layer, new: &Layer, side: LayerSide, wanted: &BTreeSet<usize>) -> BTreeSet<usize> {
-    let kind = |a: &&Hint, b: &&Hint| a.kind() == b.kind();
-    let (attached, ps): (BTreeSet<usize>, BTreeSet<usize>) = wanted.iter().partition(|&&i| is_selectable(old, i));
-    let all = |layer| hints_of(layer, side).iter().collect::<Vec<&Hint>>();
-    let of_ps = |layer| hints_of(layer, side).iter().filter(|hint| is_ps(hint)).collect::<Vec<&Hint>>();
-    let attached = places(&all(old), &all(new), &attached, kind).into_values().filter(|&i| is_selectable(new, i));
-    let ps = places(&of_ps(old), &of_ps(new), &ps, kind).into_values().filter(|&i| !is_selectable(new, i));
-    attached.chain(ps).collect()
-}
-
-fn hints_of(layer: &Layer, side: LayerSide) -> &[Hint] {
-    match side {
-        LayerSide::Foreground => &layer.info.hints,
-        LayerSide::Background => layer.info.background.as_ref().map(|background| background.hints.as_slice()).unwrap_or_default(),
-    }
-}
-
-/// Whether a shape can be the other one after a change.
-fn same_kind(a: &Shape, b: &Shape) -> bool {
-    match (a, b) {
-        (Shape::Component(a), Shape::Component(b)) => a.glyph == b.glyph,
-        _ => std::mem::discriminant(a) == std::mem::discriminant(b),
-    }
-}
-
-/// Where the things `wanted` of the list `old` are in `new`: at the same place when the list is as long as before and has
-/// the same thing there; else where the one thing equal to it is; else at the same place, when the list is as long as
-/// before and has there something `alike` that was not in it.
-fn places<T: PartialEq>(old: &[T], new: &[T], wanted: &BTreeSet<usize>, alike: impl Fn(&T, &T) -> bool) -> BTreeMap<usize, usize> {
-    let as_long = old.len() == new.len();
-    let searches = wanted.len().saturating_mul(old.len().saturating_add(new.len())) <= MAX_COMPARED;
-    let only = |list: &[T], thing: &T| {
-        let mut equal = list.iter().enumerate().filter(|(_, other)| *other == thing).map(|(i, _)| i);
-        equal.next().filter(|_| equal.next().is_none())
-    };
-    let place = |i: usize| {
-        let thing = old.get(i)?;
-        let there = new.get(i).filter(|_| as_long);
-        if there == Some(thing) {
-            return Some(i);
-        }
-        if !searches {
-            return None;
-        }
-        if only(old, thing).is_some()
-            && let Some(now) = only(new, thing)
-        {
-            return Some(now);
-        }
-        there.filter(|now| alike(thing, now) && !old.contains(now)).map(|_| i)
-    };
-    wanted.iter().filter_map(|&i| Some((i, place(i)?))).collect()
 }

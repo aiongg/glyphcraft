@@ -201,9 +201,9 @@ fn ps_kind(d: &Dict) -> Option<PsHintKind> {
     }
 }
 
-/// Whether a stored hint is a PostScript hint (by its type alone).
+/// Whether a stored hint is a PostScript hint, one of a type that [`ps_kind`] knows.
 pub fn is_ps(hint: &Hint) -> bool {
-    hint.value.as_dict().and_then(ps_kind).is_some()
+    hint.is_postscript()
 }
 
 fn read(index: usize, d: &Dict, kind: PsHintKind, order: &NodeOrder) -> Result<PsHint, HintingError> {
