@@ -29,7 +29,7 @@
 //! `previewName` (Alt-click on a glyph or class name).
 
 use std::cell::Cell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -352,7 +352,8 @@ pub(crate) struct Includes<'a> {
 /// includes of included files. An include is looked up both in `dir` and next to the file that names it, and may climb out
 /// of `dir`; an absolute path, and a file the files' [`glyphcraft_fea::IncludeCheck`] refuses, are skipped, as the
 /// compiler refuses them. Next to a file is where its name leads, not where a link there leads to: the compiler looks from
-/// the name.
+/// the name. Deeper than the compiler goes nothing is followed: it stops there with an error whatever the files hold, and a
+/// link to a folder it stands in gives ever new names.
 /// Returns `false` when there were more files or bytes than [`MAX_KEYED_INCLUDES`] and
 /// [`MAX_KEYED_INCLUDE_BYTES`] allow, so the compile is not reused. `texts` gets what stands in the files.
 fn hash_included_files(files: &glyphcraft_fea::VirtualFiles, dir: &std::path::Path, hasher: &mut DefaultHasher, texts: &mut Vec<Arc<str>>) -> bool {
@@ -362,10 +363,14 @@ fn hash_included_files(files: &glyphcraft_fea::VirtualFiles, dir: &std::path::Pa
         return true;
     };
     let parent = |p: &std::path::Path| p.parent().map(|d| d.to_path_buf()).unwrap_or_else(|| root.clone());
-    let mut pending: Vec<(PathBuf, Arc<str>)> = files.iter().map(|(path, text)| (parent(&root.join(path)), Arc::from(text))).collect();
+    let mut pending: VecDeque<(PathBuf, Arc<str>, usize)> = files.iter().map(|(path, text)| (parent(&root.join(path)), Arc::from(text), 0)).collect();
     let mut seen: HashSet<PathBuf> = HashSet::new();
     let mut read_bytes = 0usize;
-    while let Some((from_dir, text)) = pending.pop() {
+    // The first in is the first out, so each file is met where the fewest includes lead to it.
+    while let Some((from_dir, text, depth)) = pending.pop_front() {
+        if depth >= glyphcraft_fea::MAX_INCLUDE_DEPTH {
+            continue;
+        }
         for name in include_names(&text) {
             if name.starts_with('/') || name.starts_with('\\') || name.as_bytes().get(1) == Some(&b':') {
                 continue;
@@ -386,7 +391,7 @@ fn hash_included_files(files: &glyphcraft_fea::VirtualFiles, dir: &std::path::Pa
                         return false;
                     }
                     texts.push(Arc::clone(&text));
-                    pending.push((parent(&candidate), text));
+                    pending.push_back((parent(&candidate), text, depth + 1));
                     continue;
                 }
                 let Some(real) = candidate.canonicalize().ok().filter(|real| allowed(real)) else {
@@ -421,7 +426,7 @@ fn hash_included_files(files: &glyphcraft_fea::VirtualFiles, dir: &std::path::Pa
                 if let Some(included) = readable.then(|| String::from_utf8(bytes).ok()).flatten() {
                     let included: Arc<str> = Arc::from(included);
                     texts.push(Arc::clone(&included));
-                    pending.push((parent(&candidate), included));
+                    pending.push_back((parent(&candidate), included, depth + 1));
                 }
             }
         }

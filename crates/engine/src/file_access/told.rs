@@ -413,6 +413,19 @@ mod tests {
                 json!("<g><path d='M0 0'/></g> https://example.com/home/x and/or 1/2"),
             ),
             (json!({"include": "../outside.fea"}), json!({"include": "../outside.fea"})),
+            (json!("/ see OFL.txt"), json!("/ see OFL.txt")),
+            (json!(r#"<image x="1"/><image href="a.png"/>"#), json!(r#"<image x="1"/><image href="a.png"/>"#)),
+            (json!({"message": "no value at /steps/0/x"}), json!({"message": "no value at /steps/0/x"})),
+            (json!("cannot read /work/My Fonts/a.ufo"), cut("cannot read ")),
+            // A folder no list knows, in a sentence: by the name of the value, or by the field of a dialog that holds it too.
+            (json!({"error": "cannot write /work/out"}), json!({"error": format!("cannot write {ELSEWHERE}")})),
+            (json!({"any": "/work/out"}), json!({"any": "/work/out"})),
+            (
+                json!({"fields": [{"kind": "folder", "value": "/work/out"}], "params": {"output": "/work/out"}}),
+                json!({"fields": [{"kind": "folder", "value": null}], "params": {"output": null}}),
+            ),
+            // In a list that is not one of paths the places of the rest count.
+            (json!({"any": ["/home/a.ufo", 1]}), json!({"any": [null, 1]})),
         ] {
             let (got, folder) = told_in("any", answer.clone());
             let expected: Value = serde_json::from_str(&expected.to_string().replace("ROOT", &folder.replace('\\', "\\\\"))).unwrap();

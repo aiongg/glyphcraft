@@ -68,8 +68,8 @@ as a user, or in a container, that can reach only those files.
   nowhere and Windows device names are refused.
 - Macros, recent documents and URLs (`script.run`, `file.openRecent`, `url.open`, `url.show`…) are
   refused while a root is set: the steps they run cannot be checked first. So is
-  `app.recoverDocuments`, since the copies of unsaved work lie outside the roots; `ui.inspect`
-  gives a copy's `original` as null when it lies outside the read root.
+  `app.recoverDocuments`, since the copies of unsaved work lie outside the roots. `recovery` of `ui.inspect` leaves out
+  the copy of a font whose file lies outside; one of work that was never saved is listed.
 - While a root is set, a request cannot set the list of extension indexes, since the app reads it and
   installs from it by itself, nor choose the autohinter program, nor turn on External Preview or
   Test Install for agents.
@@ -95,28 +95,37 @@ as a user, or in a container, that can reach only those files.
   acted last. Each of these results is kept for the one it was made for: a request compiles, previews and audits for
   itself, and finds nothing of the person's.
 - An answer names a file or folder only when it lies inside the read root or the write root. Elsewhere the value is
-  `null` (`path` of a document; its `title` stays), an entry of a list is left out, and a message, also an error, ends
-  where the path begins, with `(a path outside the folders this request may use)`. That holds for a path the request
-  itself named too, and the reply is the same whether or not something is there. The font's own code and custom
-  parameters are given as they are written, with the names of the files they include.
+  `null` (`path` of a document; its `title` stays), an entry of a list of paths is left out, and a message, also an error,
+  ends where the path begins, with `(a path outside the folders this request may use)`. That holds for a path the request
+  itself named too, and the reply is the same whether or not something is there. The font's own texts (feature code,
+  notes, custom parameters, Font Info…) are given whole in the replies of the commands that read or write them, with the
+  files they name, so that a request can write back what it read. `ui.inspect` shows them cut like any other text, and
+  `script.readText` refuses a macro that names a file outside.
 - What became of a file outside is not told either:
   - The recent documents (`file.recentDocuments`, `startWindow` of `ui.inspect`, `settings.get`, the menu) list only
-    files inside.
+    files inside. `settings.exportText` leaves out a setting that names one outside.
   - `file.changedOnDisk` leaves out a font of which any file lies outside, and `file.save` of such a font always needs
-    `force`.
+    `force`, without saying whether anything changed.
   - `file.listVersions` and `file.revertTo` are refused for a font whose file lies outside.
-- What the window says to the person may name files outside the roots or tell what is in them. While a root is set, a
-  request gets a fixed sentence in place of such a message: in `status` of `ui.inspect` and `app.state`, in
-  `places.said`, in `subject` and `text` of the rows of `exportResults`, in `error` of `print` and of
-  `ui.dialog.inspect`, in `error` and `message` of an event, in `warnings` of `openReport`, in `why` of
-  `fileQuestion`, and in `error` and `summary` of `actions`. The table viewer is empty for it when somebody else opened the font there. It cannot reveal
-  a row of the person's `exportResults` either. A request still gets its own failures, in its reply.
-- A dialog the person opened or changed is theirs: a request can cancel it, and neither set nor confirm it. A macro
+- How something the person did came out tells of the files too, also by a count or by there being an error at all. While a
+  root is set, a request finds the same whatever it was:
+  - `status` of `ui.inspect` and `app.state`, `places.said`, `warnings` of `openReport`, `why` of `fileQuestion` and
+    `error` of `print` hold one fixed sentence. `print` has no `pages`, `font` and `making`.
+  - `exportResults` is as before the first export, and `file.exportResults` is refused. The table viewer is empty, and
+    `fontAudit` has no run.
+  - `actions` gives the steps, which are worked out from the open font, without the preview.
+  - `events.list` says which commands of the person's ran, without `ok` and `error`. An `error` event has the fixed
+    sentence.
+
+  A request still gets its own failures, in its reply.
+- A dialog the person opened or changed is theirs: a request can cancel it, and neither set nor confirm it.
+  `ui.dialog.inspect` gives its name and no fields. A macro
   recording with a step of the person's cannot be stopped by a request, only dropped with `action` `cancel`.
 - Two things a request can still see:
   - `ui.elements` and `ui.screenshot` show the window as the person sees it. The first leaves out paths outside, a
     picture does not. So a request can see the titles of open fonts, the names under Recent Files, and the text of an
-    included file that is on screen.
+    included file that is on screen. A path below a top folder of an unusual name (`/work/out`) stays where nothing marks
+    the text as a path.
   - Glyphs a font has already taken in from a linked font (Import Font) belong to the open font, and are read like its
     others.
 - A link in an open document that points outside the read root is treated as a missing file when

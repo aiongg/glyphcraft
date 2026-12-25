@@ -250,6 +250,78 @@ fn walk(part: usize) {
     assert!(found.is_empty(), "{} answers:\n{}", found.len(), found.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
 }
 
+/// The font's own texts name files wherever they lie. A request that writes back what it read changes nothing: no text comes
+/// cut.
+#[test]
+fn a_request_can_write_back_the_text_it_read() {
+    const TEXT: &str = "drawn after /home/ann/zzsecret/Sketch.pdf, page 3";
+    let folders = Folders::new("back");
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({"path": folders.font()}));
+    let answer = |s: &mut Session, id: &str, p: Value| -> Value {
+        confine(Some(&folders.roots), || {
+            let answer = s.execute(id, &p).map_err(|e| e.to_string());
+            tell(id, answer).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
+        })
+    };
+    run(&mut s, "font.note.set", json!({"text": TEXT}));
+    let read = answer(&mut s, "font.note.get", json!({}));
+    answer(&mut s, "font.note.set", json!({"text": read["text"]}));
+    assert_eq!(run(&mut s, "font.note.get", json!({}))["text"], TEXT);
+
+    run(&mut s, "font.customParameters.add", json!({"scope": "font", "name": "Drawn After", "value": TEXT}));
+    let listed = answer(&mut s, "font.customParameters.list", json!({"scope": "font"}));
+    assert!(listed["parameters"].as_array().unwrap().iter().any(|row| row["value"] == TEXT), "{listed}");
+
+    let code = format!("# {TEXT}\nsub a by b;");
+    run(&mut s, "font.features.addFeature", json!({"tag": "calt", "code": code}));
+    assert_eq!(answer(&mut s, "font.features.get", json!({"kind": "feature", "name": "calt"}))["code"], code);
+
+    // In a batch each answer is told as its own command's.
+    run(&mut s, "settings.set", json!({"id": "export.ttfAutohintBinary", "value": folders.outside("ttfautohint")}));
+    let steps = json!([{"command": "font.note.get"}, {"command": "settings.get"}]);
+    let batch = answer(&mut s, "command.batch", json!({"steps": steps}));
+    assert_eq!(batch["results"][0]["text"], TEXT);
+    assert_eq!(batch["results"][1], answer(&mut s, "settings.get", json!({})));
+    assert!(!batch["results"][1].to_string().contains(MARK), "{batch}");
+}
+
+/// Settings that name a folder outside are left out of the exported text, which can be imported again and changes nothing.
+#[test]
+fn the_settings_text_of_a_request_can_be_imported_again() {
+    use glyphcraft_engine::settings::{Kind, SETTINGS};
+    let folders = Folders::new("settings");
+    let mut s = Session::new();
+    let place = json!(folders.outside("fonts"));
+    let named = SETTINGS.iter().filter(|def| matches!(def.kind, Kind::Text)).map(|def| def.id);
+    let named: Vec<&str> = named.filter(|id| s.execute("settings.set", &json!({"id": id, "value": place})).is_ok()).collect();
+    assert!(!named.is_empty(), "a setting that holds a folder");
+    let revision = s.settings().revision();
+    confine(Some(&folders.roots), || {
+        let text = tell("settings.exportText", s.execute("settings.exportText", &json!({})).map_err(|e| e.to_string())).unwrap()["text"].clone();
+        assert!(!text.as_str().unwrap().contains(MARK), "{text}");
+        assert_eq!(run(&mut s, "settings.importText", json!({"text": text})), json!({"changed": []}));
+    });
+    assert_eq!(s.settings().revision(), revision);
+    assert_eq!(s.settings().get(named[0]).unwrap(), place);
+}
+
+/// A font with a UFO outside, which nobody changed: a request's save asks for `force` and does not say that something changed.
+#[test]
+fn a_save_that_asks_for_force_does_not_claim_a_change() {
+    use super::automation_roots::{designspace, save_ufo};
+    let folders = Folders::new("claim");
+    let file = folders.base.join("in/x.designspace");
+    save_ufo(&folders.outside("A.ufo"), "zz.one");
+    std::fs::write(&file, designspace("../zzsecret-folder/A.ufo")).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({"path": file}));
+    let inside = folders.base.join("in");
+    let roots = AutomationRoots::new(Some(&inside), Some(&inside)).unwrap();
+    let refused = confine(roots.as_ref(), || told(&mut s, "file.save", &json!({"path": file})));
+    assert!(refused.contains("may have changed on disk") && !refused.contains(MARK), "{refused}");
+}
+
 /// The font lies inside and one of its UFOs outside: that a file of it changed is told to the person only.
 #[test]
 fn a_change_of_a_ufo_outside_is_not_told() {

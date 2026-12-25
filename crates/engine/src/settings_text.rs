@@ -6,6 +6,7 @@
 
 use serde_json::{Map, Value};
 
+use crate::file_access;
 use crate::settings::{DefaultValue, Kind, MAX_DEPTH, MAX_FILE_BYTES, SETTINGS, UserSettings, setting};
 
 /// The key of a value written as JSON text.
@@ -88,7 +89,8 @@ fn line(id: &str, value: &Value) -> String {
     toml::to_string(&one).map(|text| text.trim_end().to_string()).unwrap_or_else(|_| format!("# {id}: this value cannot be written as TOML"))
 }
 
-/// Every preference of `settings` as TOML text: a comment above each line says what it takes and its default.
+/// Every preference of `settings` as TOML text: a comment above each line says what it takes and its default. A confined
+/// request gets it without those that name a file outside its folders.
 pub fn export_text(settings: &UserSettings) -> String {
     let mut text = String::from(
         "# GlyphCraft settings, one line per preference. Change a value and import the text to apply it.\n\
@@ -97,6 +99,11 @@ pub fn export_text(settings: &UserSettings) -> String {
     text.push_str(&format!("[{TABLE}]\n"));
     for def in SETTINGS {
         let value = settings.get(def.id).unwrap_or(Value::Null);
+        // One that names a file a request is not told of is left out whole, so that the text can be imported again.
+        let entry = Value::Object(Map::from_iter([(def.id.to_string(), value.clone())]));
+        if file_access::told("settings.get", entry.clone()) != entry {
+            continue;
+        }
         text.push_str(&format!("\n# {}\n{}\n", describe(def.kind, def.default), line(def.id, &value)));
     }
     text

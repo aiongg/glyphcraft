@@ -476,6 +476,29 @@ fn a_change_beside_a_linked_include_is_compiled() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// A link to the folder it stands in gives every included file ever new names. The compiler stops at its deepest include, and
+/// so does the look at the files: the refused compile is kept like any other, and a change is found.
+#[cfg(unix)]
+#[test]
+fn a_link_to_its_own_folder_does_not_stop_the_reuse_of_a_compile() {
+    let root = std::env::temp_dir().join(format!("glyphcraft-feature-link-loop-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    std::os::unix::fs::symlink(&root, root.join("again")).unwrap();
+    std::fs::write(root.join("all.fea"), "include(again/all.fea);\n").unwrap();
+    let font = Session::with_document().font().unwrap().clone();
+    let mut s = Session::new();
+    s.add_document(font, Some(root.join("Font.glyphcraft"))).unwrap();
+    run(&mut s, "font.features.addFeature", json!({"tag": "liga", "code": "include(all.fea);"}));
+    let mut compile = || run(&mut s, "font.features.compile", json!({}));
+    assert_eq!(compile()["ok"], json!(false));
+    assert_eq!(compile()["cached"], json!(true));
+    std::fs::write(root.join("all.fea"), "sub a by b;\n").unwrap();
+    let after = compile();
+    assert_eq!((&after["ok"], &after["cached"]), (&json!(true), &json!(false)), "{after}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 /// Under a read root, an include whose first candidate (from the root file's folder) is outside
 /// the root and whose second (from the including file's folder) is inside reads the second.
 #[test]

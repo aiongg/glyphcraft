@@ -97,7 +97,8 @@ pub fn specs() -> Vec<CommandSpec> {
             "{axis: tag | {tag: string, name?: string}, location: number, from?: id|name|index, name?: string, start?: number, style?: bool, keepWidths?: bool, commands?: [{command: id, params?: object}] (at most 1000)} copy a master (the first one by default) with its layers and kerning, as font.master.duplicate does, and place the copy at `location` on the axis. An axis the font lacks is added first, with every other master, instance and virtual master at `start` (default 0) on it; an axis the font has takes no `start`. A copy of a master with an Axis Location gets the external coordinate of `location` in it, read off the axis's map and beyond its ends along the nearest segment; on a new axis every Axis Location gets the design coordinate. The copy is called `name`, else the original's name, the axis name and the location. Then each command runs, in order, with every text \"$master\" in its params replaced by the copy's id. At the end the metrics keys are applied in the copy, as glyph.updateMetrics with `keepComposites` does. With `keepWidths` (default false) every glyph of the copy then gets the advance width it has in the original, its left side staying where it is. With `style` (default false) the copy also gets a static instance of its name, so that it becomes a file; a font without static instances gets one for every master, since a font that has any writes only those. One undo step; when a command fails, nothing changes → {master: {id, name, index}, axis: {tag, name, added}, results: [value], warnings: [string]}",
             has_doc,
             add_variation
-        ),
+        )
+        .own_text(const { &["results"] }),
         cmd!(
             "font.mergeFontsToMasters",
             "Merge Fonts to Masters",
@@ -820,6 +821,8 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
                 EngineError::Cancelled => e,
                 e => failed(e.to_string()),
             })?;
+            // The reply does not say which command gave which answer.
+            let value = crate::file_access::told(command, value);
             crate::macros::hold_result(s.extensions_mut(), &value).map_err(failed)?;
             results.push(value);
         }
