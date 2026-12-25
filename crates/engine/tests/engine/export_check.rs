@@ -421,8 +421,8 @@ fn a_code_on_two_glyphs_stops_only_the_files_that_hold_both() {
         Ok(())
     })
     .unwrap();
-    let styles = s.font().unwrap().instances.len();
-    assert!(styles > 1, "a style beside Medium");
+    let styles = s.font().unwrap().instances.iter().filter(|i| i.exports).count();
+    assert!(styles > 1, "an exported style beside Medium");
 
     let check = run(&mut s, "file.exportCheck", json!({}));
     let error = &check["errors"][0];
