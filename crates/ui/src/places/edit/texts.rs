@@ -1273,7 +1273,7 @@ impl Stack {
             return false;
         }
         let Some(step) = self.done.pop() else { return false };
-        let now = self.put(step.texts, step.measured);
+        let now = self.put(step.texts, step.measured, true);
         self.undone.push(Step { texts: now, ..step });
         true
     }
@@ -1285,7 +1285,7 @@ impl Stack {
             return false;
         }
         let Some(step) = self.undone.pop() else { return false };
-        let now = self.put(step.texts, step.measured);
+        let now = self.put(step.texts, step.measured, false);
         self.done.push(Step { texts: now, ..step });
         true
     }
@@ -1297,8 +1297,8 @@ impl Stack {
     }
 
     /// Shows the words of `texts`; one that is still there keeps how it looks and where it stands now, but for the size and the line spacing of
-    /// `measured`. Returns what showed before.
-    fn put(&mut self, texts: Vec<Rc<Text>>, measured: Option<TextId>) -> Vec<Rc<Text>> {
+    /// `measured`. A step `back` can offer a text again. Returns what showed before.
+    fn put(&mut self, texts: Vec<Rc<Text>>, measured: Option<TextId>, back: bool) -> Vec<Rc<Text>> {
         let old = std::mem::take(&mut self.mine);
         let font = self.font.clone();
         let dress = |text: Rc<Text>| match old.iter().find(|now| now.id == text.id) {
@@ -1309,14 +1309,15 @@ impl Stack {
             _ => text,
         };
         self.mine = texts.into_iter().map(dress).collect();
-        // A text that came of an offer is offered again once a step takes it away, and no longer once it is back.
+        // A text that came of an offer is offered again once a step back takes it away, and no longer once it is there.
         let holds = |texts: &[Rc<Text>], id: TextId| texts.iter().any(|text| text.id == id);
         if self.strip.as_ref().is_some_and(|offer| holds(&self.mine, offer.text.id)) {
             self.strip = None;
         }
-        if self.strip.is_none() {
+        if back && self.strip.is_none() {
             let gone = |offer: &&Offer| holds(&old, offer.text.id) && !holds(&self.mine, offer.text.id);
-            self.strip = self.taken.iter().find(gone).cloned();
+            let again = self.taken.iter().find(gone).cloned();
+            self.strip = again.map(|offer| Offer { text: self.fitted(offer.text.clone()), ..offer });
         }
         (self.typing, self.measuring) = (None, None);
         self.changed = true;

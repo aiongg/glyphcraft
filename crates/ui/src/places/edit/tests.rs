@@ -3055,6 +3055,11 @@ fn what_typing_took_over_is_offered_again_and_a_full_canvas_takes_no_step() {
     assert_eq!((stack.strip().map(|offer| offer.text.id), stack.mine().len()), (Some(offered), 0));
     assert!(stack.redo(0));
     assert_eq!((stack.strip().is_none(), stack.mine().len()), (true, 1));
+    // A removal done again is no offer.
+    assert!(stack.remove(0, offered).is_some());
+    assert!(stack.undo(0));
+    assert!(stack.redo(0));
+    assert!(stack.strip().is_none() && stack.get(offered).is_none());
 
     let room = super::texts::MAX_LETTERS - 4;
     stack.add(0, Text::new(items(&"n".repeat(room - 1)), Stand::default(), 120.0), None).unwrap();
