@@ -816,7 +816,7 @@ struct Lookups<'r> {
 }
 
 /// A row of letters as it is when a rule comes to it, and whether one of the new rules joined some of them.
-type Form = (Sets, bool);
+type Row = (Sets, bool);
 
 impl<'r> Lookups<'r> {
     fn new(rules: &'r [Read], tag: &str, wanted: &[Wanted]) -> Lookups<'r> {
@@ -874,10 +874,10 @@ impl<'r> Lookups<'r> {
 
     /// What the lookup `step` makes of `form`. It goes from the first letter to the last and takes the longest row it can; letters
     /// of one place that become different glyphs stay together where their rows are equally long. None where it joins no letters.
-    fn applied(&mut self, step: usize, (sets, by_new): &Form) -> Vec<Form> {
-        let mut out: Vec<Form> = Vec::new();
+    fn applied(&mut self, step: usize, (sets, by_new): &Row) -> Vec<Row> {
+        let mut out: Vec<Row> = Vec::new();
         // Each with how far into `sets` it is, and whether something was joined.
-        let mut open: Vec<(Form, usize, bool)> = vec![((Sets::new(), *by_new), 0, false)];
+        let mut open: Vec<(Row, usize, bool)> = vec![((Sets::new(), *by_new), 0, false)];
         while let Some(((row, by_new), at, joined)) = open.pop() {
             let rest = sets.get(at..).unwrap_or_default();
             let Some(here) = rest.first() else {
@@ -912,13 +912,13 @@ impl<'r> Lookups<'r> {
 
     /// What the lookups before `own` may have made of the letters it takes. A feature can be off, so each lookup leaves the
     /// letters as they were too.
-    fn forms(&mut self, own: &Read) -> Vec<Form> {
-        let mut out: Vec<Form> = vec![(own.input.clone(), false)];
+    fn forms(&mut self, own: &Read) -> Vec<Row> {
+        let mut out: Vec<Row> = vec![(own.input.clone(), false)];
         let mut from = 0;
         while self.left > 0 {
             self.left = self.left.saturating_sub(out.iter().map(|(sets, _)| size(sets)).fold(0, usize::saturating_add));
             let Some(step) = out.iter().filter_map(|(sets, _)| self.next(from, sets)).min().filter(|step| *step < own.step) else { break };
-            let more: Vec<Form> = out.iter().flat_map(|form| self.applied(step, form)).collect();
+            let more: Vec<Row> = out.iter().flat_map(|form| self.applied(step, form)).collect();
             for form in more {
                 if out.len() <= MAX_FORMS && form.0.len() > 1 && !out.iter().any(|(sets, _)| *sets == form.0) {
                     out.push(form);
