@@ -184,36 +184,36 @@ fn run(app: &mut GlyphCraftApp, command: &craft::ui::runtime::commands::CommandR
 struct Asked {
     span: Span,
     before: Before,
-}
-
-/// What stood in a line before its letters were joined.
-struct Before {
     /// The font's newest step.
     step: u64,
-    button: &'static str,
-    held: Option<Spot>,
-    /// The caret and the other end of the range of letters.
-    range: Option<(usize, usize)>,
-    features: Vec<String>,
 }
 
-/// Most ligatures whose undo gives a line its letters back.
+/// What stood in a line before its letters were joined, or changed into another form.
+pub(super) struct Before {
+    pub button: &'static str,
+    pub held: Option<Spot>,
+    /// The caret and the other end of the range of letters.
+    pub range: Option<(usize, usize)>,
+    pub features: Vec<String>,
+}
+
+/// Most ligatures and alternates whose undo gives a line its letters back.
 const MAX_MADE: usize = 100;
 
-/// A ligature a step made.
-struct Made {
-    font: u64,
-    span: Span,
+/// A ligature a step made, or an alternate ([`super::alternate`]).
+pub(super) struct Made {
+    pub font: u64,
+    pub span: Span,
     /// What stood in the line at `span`.
-    items: Vec<Item>,
-    /// The letters that took its place, where a ligature of the span stood in the line by itself.
-    instead: Option<Vec<Item>>,
-    before: Before,
-    step: u64,
-    /// The features of the line with that of the ligature.
-    features: Vec<String>,
+    pub items: Vec<Item>,
+    /// The letters that took its place, where a ligature or an alternate of the span stood in the line by itself.
+    pub instead: Option<Vec<Item>>,
+    pub before: Before,
+    pub step: u64,
+    /// The features of the line with that of the new glyph.
+    pub features: Vec<String>,
     /// The step is taken back.
-    undone: bool,
+    pub undone: bool,
 }
 
 impl Made {
@@ -230,7 +230,9 @@ pub struct Ligatures {
     /// The last right click with a tool that draws was on a letter, whose menu may still be open.
     menu: bool,
     /// The last ones, oldest first.
-    made: Vec<Made>,
+    pub(super) made: Vec<Made>,
+    /// The alternate in a line that is not laid out with it yet.
+    pub(super) doubt: Option<super::alternate::Doubt>,
 }
 
 impl Canvas {
@@ -323,7 +325,7 @@ impl Canvas {
     }
 
     /// Puts `new` in the place of the items `range` of a text. It belongs to a step of the font and is none of the texts.
-    fn put_instead(&mut self, id: TextId, range: Range<usize>, new: Vec<Item>) {
+    pub(super) fn put_instead(&mut self, id: TextId, range: Range<usize>, new: Vec<Item>) {
         self.look(id, |text| {
             let _ = text.replace(range, new);
         });
@@ -468,16 +470,16 @@ impl Edit {
         let caret = text.items.cursor();
         let range = (!selected.is_empty() && self.tool_on().is_some_and(|tool| tool.types()))
             .then_some((caret, if caret == selected.start { selected.end } else { selected.start }));
-        let before =
-            Before { step: font_step(cx), button: self.button, held: self.canvas.held_spot(), range, features: text.features_of(span.row).to_vec() };
+        let before = Before { button: self.button, held: self.canvas.held_spot(), range, features: text.features_of(span.row).to_vec() };
+        let step = font_step(cx);
         let letters: Vec<&str> = span.letters.iter().map(|name| &**name).collect();
         cx.ask(TAG, "glyph.makeLigature", json!({ "letters": letters }));
-        self.ligatures.asked = Some(Asked { span, before });
+        self.ligatures.asked = Some(Asked { span, before, step });
     }
 
     /// The engine made the ligature, or found it: it stands in the place of its letters and is held.
     pub(super) fn ligature_answer(&mut self, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
-        let Some(Asked { span, before }) = self.ligatures.asked.take() else { return };
+        let Some(Asked { span, before, step: asked }) = self.ligatures.asked.take() else { return };
         // A refusal shows at the bottom of the window.
         let Ok(reply) = out else { return };
         let Some(tag) = reply.get("feature").and_then(Value::as_str) else { return };
@@ -496,7 +498,7 @@ impl Edit {
         self.canvas.stay_before((made.span.text, made.span.row), made.span.items.start);
         if let Some(new) = made.instead.clone() {
             let (id, range) = (made.span.text, made.span.items.clone());
-            if made.step == made.before.step {
+            if made.step == asked {
                 // Without a step of the font it is one of the texts.
                 self.canvas.write(id, cx, |text| {
                     let _ = text.replace(range, new);
@@ -508,15 +510,20 @@ impl Edit {
         }
         self.show_ligature(&made, cx);
         // Without a step of the font there is nothing to take back: the feature is switched off in Properties.
-        if made.step != made.before.step {
-            // What was undone before a new step does not come back.
-            let kept = &mut self.ligatures.made;
-            kept.retain(|other| other.font != made.font || !other.undone);
-            if kept.len() >= MAX_MADE {
-                kept.remove(0);
-            }
-            kept.push(made);
+        if made.step != asked {
+            self.keep_made(made);
         }
+    }
+
+    /// Has undo and redo of the step of `made` change its line too.
+    pub(super) fn keep_made(&mut self, made: Made) {
+        // What was undone before a new step does not come back.
+        let kept = &mut self.ligatures.made;
+        kept.retain(|other| other.font != made.font || !other.undone);
+        if kept.len() >= MAX_MADE {
+            kept.remove(0);
+        }
+        kept.push(made);
     }
 
     /// The feature of a ligature changed: that one goes on in the line, so that the glyph stays in view.
@@ -526,7 +533,7 @@ impl Edit {
         }
     }
 
-    fn show_ligature(&mut self, made: &Made, cx: &mut PlaceCx<'_>) {
+    pub(super) fn show_ligature(&mut self, made: &Made, cx: &mut PlaceCx<'_>) {
         let Span { text, row, items, .. } = &made.span;
         self.canvas.stay_before((*text, *row), items.start);
         self.canvas.set_features(*text, *row, made.features.clone());
@@ -557,7 +564,7 @@ impl Edit {
 
     /// Puts the line of `made` as it is with the ligature, or as it was before it once its step is undone. `false` where the line
     /// was written in since.
-    fn turn_ligature(&mut self, made: &Made, cx: &mut PlaceCx<'_>) -> bool {
+    pub(super) fn turn_ligature(&mut self, made: &Made, cx: &mut PlaceCx<'_>) -> bool {
         let (id, row, start) = (made.span.text, made.span.row, made.span.items.start);
         // A line that was written in since has other letters there.
         let (now, then) = if made.undone { (made.shown(), &*made.items) } else { (&*made.items, made.shown()) };

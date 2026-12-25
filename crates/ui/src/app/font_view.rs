@@ -509,8 +509,8 @@ impl GlyphCraftApp {
         }
         let made = results(&command.id, reply);
         if !made.is_empty() {
-            if let Some(first) = made.first().filter(|_| command.id == ALTERNATE) {
-                crate::places::frame::go_to_made(self, first);
+            if let Some(copies) = reply.get("copies").filter(|_| command.id == ALTERNATE) {
+                crate::places::frame::show_alternates(self, copies);
             }
             self.select_and_reveal(made);
         }

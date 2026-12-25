@@ -11,6 +11,7 @@
 //! | [`zoom`] | the zoom in percent and what to fit, in the row at the bottom of the window |
 //! | [`tool`] | what a tool is, and the list of them |
 //! | [`again`] | the way back to the glyph one let go of |
+//! | [`alternate`] | Make Alternate: the new form in the place of its letter |
 //! | [`ligature`] | Make Ligature: the letters it joins, its menu, and what undo brings back |
 //! | [`lacks`] | the characters of a text that the font lacks, and the buttons that add them |
 //! | [`missing`] | the row over the axes: what is missing of a glyph whose masters don't match, and its repair |
@@ -32,6 +33,7 @@
 
 mod again;
 pub mod alone;
+pub mod alternate;
 pub mod asked;
 mod bar;
 pub mod checks;
@@ -3043,6 +3045,7 @@ impl Place for Edit {
         self.canvas.go_on(types, cx);
         self.arrive(cx);
         self.follow_ligature(cx);
+        self.settle_alternate(cx);
         if let Some(changed) = self.canvas.out_of_sight(cx) {
             // A line that shows the drawing that changed is taken, else the letter comes in one that stands there.
             // A word that was opened meanwhile still comes.
@@ -3457,6 +3460,9 @@ impl Place for Edit {
             self.canvas.lay(cx);
             return self.make_ligature(which, cx);
         }
+        if let Some(copies) = at.get("alternates") {
+            return self.alternates_made(copies, cx);
+        }
         let asked = cx.take_asked();
         let to = place_of_layer(at, &cx.view.doc.font).or(asked);
         self.begin(cx);
@@ -3769,6 +3775,8 @@ pub(crate) fn refused(cx: &mut PlaceCx<'_>, why: &str) -> String {
 
 #[cfg(test)]
 mod alone_tests;
+#[cfg(test)]
+mod alternate_tests;
 #[cfg(test)]
 mod axes_tests;
 #[cfg(test)]
