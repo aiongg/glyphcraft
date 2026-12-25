@@ -783,7 +783,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Quit GlyphCraft",
         &["File"],
         Some("Cmd+Q"),
-        "{discard?: bool} close the window and quit. Refused while a document or project has unsaved changes, unless discard is true, and while typed feature code can't go into its font or there is no room to keep an unsaved script: then a question about it opens (window.fileQuestion; proceed quits without it). A request is also refused while Settings or another dialog is open, since the window doesn't close under one. For a request, feature code that is only typed counts as unsaved: discard quits without it, and the result is then {discardedTyped: [name]}. In the window the menu item and Cmd+Q ask about each one instead (window.closePrompt)",
+        "{discard?: bool} close the window and quit. Refused while a document or project has unsaved changes, unless discard is true, and while typed feature code can't go into its font or there is no room to keep an unsaved script: then a question about it opens (window.fileQuestion; proceed quits without it). A request is also refused while Settings or another dialog than the question about unsaved changes is open. For a request, feature code that is only typed counts as unsaved: discard quits without it, and the result is then {discardedTyped: [name]}. In the window the menu item and Cmd+Q ask about each one instead (window.closePrompt)",
     ),
     window(
         "window.closePrompt",

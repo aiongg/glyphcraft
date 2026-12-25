@@ -5,11 +5,14 @@ use glyphcraft_model::Snippet;
 
 use super::*;
 
-/// A font of these glyphs with an automatic `liga`.
+/// A new font with these glyphs too and an automatic `liga`.
 fn font(glyphs: &[&str]) -> Font {
     let mut f = Font::new("Kept");
     for name in glyphs {
-        f.glyphs.push(Glyph::new(*name));
+        // A new font holds the basic letters.
+        if f.glyphs.get(name).is_none() {
+            f.glyphs.push(Glyph::new(*name));
+        }
     }
     let liga = Snippet { name: "liga".into(), automatic: true, ..Snippet::default() };
     Arc::make_mut(&mut f.features).features = vec![liga];
