@@ -104,6 +104,7 @@ fn a_cause_names_what_one_sees_first() {
         against: Against::Rest,
         path: 2,
         outline: Outline::Hole,
+        begin: None,
         count: 3,
         others: 2,
         made: false,

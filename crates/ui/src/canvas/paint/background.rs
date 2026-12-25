@@ -59,7 +59,7 @@ pub fn shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
     let Some((outline, layer)) = glyph.background.as_ref().filter(|_| cx.display.background) else { return out };
     out.extend(outline_shapes(cx, outline, Stroke::new(t.background_outline_width, t.background_outline)));
     if cx.display.nodes_in_background {
-        out.extend(nodes::layer_shapes(cx, layer, &nodes::Metrics::default()));
+        out.extend(nodes::layer_shapes(cx, layer, &nodes::Metrics::default(), None));
     }
     out
 }

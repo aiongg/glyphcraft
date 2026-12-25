@@ -269,6 +269,7 @@
 "view.showNodesInForeground" = "Shows or hides the points of the outline you are editing."
 "view.showNodesInBackground" = "Shows or hides the points of the background."
 "view.showExtraNodes" = "Shows or hides the points where paths cross, where corner components can also be attached."
+"view.showPathDirection" = "Shows or hides an arrowhead on every segment, in the direction of its path."
 "view.showMetrics" = "Shows or hides the metric lines."
 "view.showMetricsNames" = "Shows or hides the names of the metric lines."
 "view.showInfo" = "Shows or hides the info box for the glyph and the selection."

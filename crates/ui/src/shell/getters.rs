@@ -78,6 +78,7 @@ fn display(app: &GlyphCraftApp) -> Map<String, Value> {
         ("nodes", d.nodes),
         ("nodesInBackground", d.nodes_in_background),
         ("extraNodes", d.extra_nodes),
+        ("pathDirection", d.path_direction),
         ("metrics", d.metrics),
         ("metricsNames", d.metrics_names),
         ("info", d.info),
