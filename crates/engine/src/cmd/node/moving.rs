@@ -507,8 +507,8 @@ pub(super) fn apply(font: &mut Font, t: &Targets, d: Vec2, mode: Mode, duplicate
 /// The move of `t` repeated on the layers `plan` matched (`matchLayers`), after it was made on the
 /// edited layer: the same nodes, whole shapes and anchors by the same addresses and offset. Each
 /// layer runs the mode's rules on its own outline, so its handles follow its own smooth nodes;
-/// components keep the rule the edited layer's components follow. Guides and annotations belong
-/// to one layer and stay.
+/// components keep the rule the edited layer's components follow. A layer's stored hints go along
+/// when every path of it moves. Guides and annotations belong to one layer and stay.
 pub(super) fn apply_matched(font: &mut Font, plan: &Plan, p: &Params, t: &Targets, d: Vec2, mode: Mode, step: f64) -> Result<()> {
     let (points, held) = {
         let r = t.resolve(font)?;
@@ -517,7 +517,14 @@ pub(super) fn apply_matched(font: &mut Font, plan: &Plan, p: &Params, t: &Target
     let mut outline = t.clone();
     outline.guides.clear();
     outline.annotations.clear();
-    plan.apply(font, p, |_, parts| move_in(parts, &outline, &points, &held, d, mode, step).map_err(|e| e.to_string()))
+    plan.apply_layers(font, p, |layer| {
+        let all = moves_every_path(&outline, &points, layer.parts(outline.side));
+        move_in(&mut layer.parts_mut(outline.side), &outline, &points, &held, d, mode, step).map_err(|e| e.to_string())?;
+        if all {
+            move_stored_hints(layer, outline.side, d, step);
+        }
+        Ok(())
+    })
 }
 
 /// The copy of `t` repeated on the layers `plan` matched, after it was made on the edited layer: the same nodes, whole
@@ -530,12 +537,20 @@ pub(super) fn duplicate_matched(font: &mut Font, plan: &Plan, p: &Params, t: &Ta
     plan.check(font, p)
 }
 
-/// Whether the move takes every path of the side with it: named whole, or by all its on-curve nodes.
+/// Whether the move takes every path of the side with it: named whole, or by all its on-curve nodes (all its nodes when
+/// none is on the curve). A path without nodes draws nothing and does not count.
 fn moves_every_path(t: &Targets, points: &BTreeMap<usize, BTreeSet<usize>>, parts: LayerParts) -> bool {
-    let paths = || parts.shapes.iter().enumerate().filter_map(|(i, shape)| if let Shape::Path(path) = shape { Some((i, path)) } else { None });
+    let paths = || {
+        parts
+            .shapes
+            .iter()
+            .enumerate()
+            .filter_map(|(i, shape)| if let Shape::Path(path) = shape { (!path.nodes.is_empty()).then_some((i, path)) } else { None })
+    };
     let moves = |i: usize, path: &Path| {
-        let named = points.get(&i);
-        t.shapes.contains(&i) || path.nodes.iter().enumerate().all(|(k, n)| !n.on_curve() || named.is_some_and(|set| set.contains(&k)))
+        let named = |k: usize| points.get(&i).is_some_and(|set| set.contains(&k));
+        let anchored = path.nodes.iter().any(Node::on_curve);
+        t.shapes.contains(&i) || path.nodes.iter().enumerate().all(|(k, n)| named(k) || (anchored && !n.on_curve()))
     };
     paths().next().is_some() && paths().all(|(i, path)| moves(i, path))
 }

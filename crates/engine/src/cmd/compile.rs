@@ -1847,7 +1847,7 @@ pub(super) fn compile_into(s: &mut Session, p: &Value, staged: Option<&mut Sink>
     }
     if !picks.is_empty() || !sel.formats.masters.is_empty() {
         font.check()?;
-        let linked = crate::export_steps::linked(font, doc.path.as_deref(), &s.glyph_data()?, &mut report.warnings)?;
+        let linked = crate::export_steps::linked(font, doc.path.as_deref(), &glyph_data, &mut report.warnings)?;
         if !picks.is_empty() {
             let build = select::VariableBuild { optimize_deltas: optimize_deltas(&p)?, output: &sel.output, data: &glyph_data };
             select::build_variable(&linked, &picks, &sel.formats.variable, &req, &build, sink, &mut report, &mut fonts, &mut table_files)?;
@@ -2366,7 +2366,7 @@ fn compile_plan(s: &mut Session, p: &Value) -> Result<Value> {
     let shaped = sel.output.font(&p, font, &mut warnings)?;
     let font = shaped.as_ref().unwrap_or(font);
     font.check()?;
-    let linked = crate::export_steps::linked(font, doc.path.as_deref(), &s.glyph_data()?, &mut warnings)?;
+    let linked = crate::export_steps::linked(font, doc.path.as_deref(), &data, &mut warnings)?;
     let filtered = glyphcraft_compile::source_filters::apply(&linked, &mut warnings)?;
     let font: &Font = &filtered;
     let ctx = crate::export_steps::StepContext { data: &data };
