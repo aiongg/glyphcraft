@@ -172,10 +172,18 @@ fn a_place_is_the_windows_and_a_glyph_in_it_the_fonts() {
         ("places.go", json!({"place": "glyphs", "choose": ["A"]})),
         ("window.shapeOrder", json!({"glyph": "A"})),
         ("window.spaceCenter", json!({"select": 1})),
+        ("window.kerning", json!({"edit": {"left": "A", "right": "V", "column": 0}})),
+        ("window.ttfZones", json!({"family": true})),
+        ("window.ttDebugger", json!({"action": "step"})),
     ] {
         assert_eq!(shell(id, params.clone()), Reach::Font, "{id} {params}");
     }
-    for (id, params) in [("places.go", json!({"place": "glyphs"})), ("window.spaceCenter", json!({"size": 40})), ("window.shapeOrder", Value::Null)] {
+    for (id, params) in [
+        ("places.go", json!({"place": "glyphs", "second": true})),
+        ("window.togglePanel", json!({"panel": "layers"})),
+        ("window.project.select", json!({"rows": [0]})),
+        ("window.shapeOrder", Value::Null),
+    ] {
         assert_eq!(shell(id, params.clone()), Reach::Window, "{id} {params}");
     }
 }

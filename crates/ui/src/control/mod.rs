@@ -347,8 +347,8 @@ fn answer(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Answer {
     })
 }
 
-/// Frames a host that draws its own draws before [`handle`] answers a request: none, or enough for the windows'
-/// elements to be read.
+/// Frames a host that draws its own draws before [`handle`] answers a request: none, enough for the windows' elements to be
+/// read, or the one that [`waits_for_pass`] waits for.
 #[cfg(test)]
 pub(crate) fn frames_before(app: &GlyphCraftApp, method: &str, params: &Value) -> u64 {
     match &app.window {

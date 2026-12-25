@@ -738,8 +738,8 @@ impl Places {
     }
 
     /// Hands the replies that came to the places that asked for them. One over another font waits until that shows
-    /// ([`left_behind`]): what it names is chosen, opened or undone there. Once that font is closed it counts as a refusal, so
-    /// that nothing waits for it.
+    /// ([`left_behind`]): what it names is chosen, opened or undone there. Once that font is closed the reply counts as a
+    /// refusal, so that nothing waits for it.
     fn deliver(&mut self, app: &mut GlyphCraftApp, ui: &Ui) {
         let shown = self.doc.as_ref().map(|doc| doc.id);
         let elsewhere = |answer: &Answer| answer.doc.is_some() && answer.doc != shown;
@@ -1089,14 +1089,15 @@ struct Answer {
     doc: Option<u64>,
 }
 
-/// The reply over a font that was closed before its place could take it.
-const GONE: &str = "the font was closed meanwhile";
+/// The reply over a font that shows no more.
+const GONE: &str = "the font does not show any more";
 
 /// Shows the window for one frame.
 ///
 /// A field gives what is typed in it only while it shows, and a place takes the reply to its command only over the font it
 /// gave it for. So when another font came to the front before that, as a script can bring it, the window shows the font of
-/// before for one more pass.
+/// before for one more pass. A value that a place enters by a command it wants the reply of takes two, and the font of before
+/// may be seen for a moment.
 pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
     let ctx = ui.ctx().clone();
     let (Some(behind), Some(came)) = (left_behind(app, &ctx), About::active(&app.session)) else { return pass(app, ui) };
@@ -1110,7 +1111,8 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
     field::enter_typed(&ctx);
     pass(app, ui);
     field::typing_over(&ctx);
-    // Unless something in the pass brought another font to the front, as a dialog can.
+    // What was entered and pressed in the pass runs now. It may bring another font to the front, which then stays there.
+    app.drain();
     if app.session.active().map(|doc| doc.id) == behind.font() {
         bring(app, &came);
     }

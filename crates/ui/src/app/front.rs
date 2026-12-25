@@ -101,15 +101,31 @@ pub(crate) fn reach(msg: &Msg) -> Reach {
     }
 }
 
-/// The parameters by which the commands of the window and its places name something in a font.
-const OF_FONT: &[&str] = &[
-    "axes", "choose", "glyph", "glyphs", "groups", "layer", "line", "master", "node", "pair", "problems", "rows", "select", "spot", "strike",
-    "weight",
+/// The commands `window.…` that set up the window, whatever their parameters are. Any other one with parameters may name
+/// something in a font, or mean what the window showed of it.
+const SET_UP: &[&str] = &[
+    "window.closePrompt",
+    "window.fileQuestion",
+    "window.macroPanel",
+    "window.newWindow",
+    "window.palette",
+    "window.pluginManager",
+    "window.previewPanel",
+    "window.resetLayout",
+    "window.startWindow",
+    "window.togglePanel",
 ];
+/// The parameters of `places.go` that name nothing in a font.
+const WHERE: &[&str] = &["place", "second"];
 
+/// Whether a command of the window or its places is for the font it was posted for.
 fn names_of_font(command: &CommandRef) -> bool {
-    let of_window = command.id == "places.go" || (command.id.starts_with("window.") && !command.id.starts_with("window.project."));
-    of_window && command.params.as_object().is_some_and(|params| params.keys().any(|key| OF_FONT.contains(&key.as_str())))
+    let id = command.id.as_str();
+    let Some(params) = command.params.as_object() else { return false };
+    if id == "places.go" {
+        return params.keys().any(|key| !WHERE.contains(&key.as_str()));
+    }
+    id.starts_with("window.") && !id.starts_with("window.project.") && !SET_UP.contains(&id) && !params.is_empty()
 }
 
 fn command_reach(command: &CommandRef) -> Reach {
