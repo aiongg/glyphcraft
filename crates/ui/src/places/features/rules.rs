@@ -230,6 +230,13 @@ impl Rules {
         self.trials.forget();
     }
 
+    /// Another font is in front, which may have the same entry with the same rules.
+    pub fn another_font(&mut self) {
+        self.cancel();
+        (self.of, self.chosen, self.next, self.caret) = (None, None, None, None);
+        self.wish = 0;
+    }
+
     /// Takes the chosen rule out of the font.
     pub fn take_out(&mut self, cx: &mut PlaceCx<'_>) {
         if let Some(chosen) = self.chosen.as_ref().filter(|c| c.rule.is_rule() && !c.rule.generated) {
