@@ -36,6 +36,8 @@ pub enum Why {
     Aligned,
     /// No stem to measure in the master.
     NoStem,
+    /// It was put back, since its nodes might not pair up with those of the other masters after the step.
+    Unsure,
     /// The steps leave it as it was.
     NoChange,
     NotMade,
@@ -56,6 +58,7 @@ impl Why {
             Why::Components => words.components.as_str(),
             Why::Aligned => words.aligned.as_str(),
             Why::NoStem => words.no_stem.as_str(),
+            Why::Unsure => words.unsure.as_str(),
             Why::NoChange => words.no_change.as_str(),
             Why::NotMade => words.not_made.as_str(),
             Why::Said(text) => text,
@@ -173,7 +176,10 @@ impl Notes {
             let layer = if named.is_some() { reply.get("layer").and_then(Value::as_str) } else { text("layer") };
             let Some(glyph) = font.glyph(name) else { continue };
             for master in masters.iter().filter(|id| layer.is_none_or(|layer| layer == id.as_str())) {
-                let why = reason(command, glyph, font, master, (text("reason"), made.is_some()));
+                let why = match text("why") {
+                    Some("unsure") => Why::Unsure,
+                    _ => reason(command, glyph, font, master, (text("reason"), made.is_some())),
+                };
                 // The width of a glyph without an outline is set all the same.
                 if command == "spacing.centerInWidth" && why == Why::Empty {
                     continue;
@@ -328,6 +334,19 @@ mod tests {
         session.execute("glyph.addComponentAllMasters", &json!({"glyph": "nn", "component": "n"})).unwrap();
         let (changed, skipped) = run(&mut session, vec![Step::new(Kind::Corners, 20.0)], &["n", "nn", "blank"]);
         assert_eq!((changed, skipped), (2, vec![Skipped::new(&"blank".into(), Why::Empty)]));
+    }
+
+    /// A master that a step put back has a reason that fits the row.
+    #[test]
+    fn a_master_whose_nodes_might_not_pair_up_is_told_in_the_row() {
+        let session = testing::font();
+        let font = session.font().unwrap();
+        let mut notes = Notes::default();
+        let reply = json!({"skipped": [{"glyph": "n", "layer": "m02", "name": "Bold", "why": "unsure", "reason": "it is a long story of nodes"}]});
+        notes.take("path.removeOverlap", &reply, font, &testing::masters(&session), None);
+        let (_, why) = notes.left["n"].first().unwrap();
+        assert_eq!(*why, Why::Unsure);
+        assert_eq!(Skipped::new(&"n".into(), why.clone()).brief(&BatchWords::english()), "Nodes might not pair up");
     }
 
     #[test]

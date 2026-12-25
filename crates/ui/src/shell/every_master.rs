@@ -142,9 +142,9 @@ craft::ui::words! {
         differs: "glyphcraftEveryMaster.differs" = "{master} doesn’t match.";
         /// It matches, but the command can't be done with its own drawing.
         refused: "glyphcraftEveryMaster.refused" = "It can’t be done in {master}.";
-        /// It was put back, since it isn't sure that its nodes would pair up after the command.
-        unsure: "glyphcraftEveryMaster.unsure" = "{master} stays as it was, because its nodes might no longer pair up.";
-        unsure_in: "glyphcraftEveryMaster.unsureIn" = "{master} stays as it was, because its nodes might no longer pair up: {names}.";
+        /// It was put back, since it isn't sure that its nodes would pair up after the command; `{master}` may be several names.
+        unsure: "glyphcraftEveryMaster.unsure" = "Unchanged in {master}, because the nodes might no longer pair up.";
+        unsure_in: "glyphcraftEveryMaster.unsureIn" = "Unchanged in {master}, because the nodes might no longer pair up: {names}.";
         show: "glyphcraftEveryMaster.show" = "Show {master}";
         in_all: "glyphcraftEveryMaster.inAll" = "{command} in All Masters";
         undo: "glyphcraftEveryMaster.undo" = "Undo";
@@ -535,15 +535,30 @@ pub fn message(fonts: (&Font, &Font), doc: Option<&Doc>, open: &Open, asked: &Co
 /// `several`.
 fn twisted(several: bool, reply: &Value) -> Option<String> {
     let words = EveryMasterWords::english();
-    let entries = || reply.get("apart").and_then(Value::as_array).into_iter().flatten().filter(|entry| is_twisted(entry));
-    let texts = |key: &str| -> BTreeSet<&str> { entries().filter_map(|entry| entry.get(key)?.as_str()).collect() };
-    let masters = texts("name");
+    let entries = reply.get("apart").and_then(Value::as_array).into_iter().flatten().filter(|entry| is_twisted(entry));
+    of_masters(&words, (if several { &words.twisted_in } else { &words.twisted }).as_str(), &entries.collect::<Vec<_>>())
+}
+
+/// The masters that were put back, all of them, as [`twisted`] names them.
+fn unsure(words: &EveryMasterWords, several: bool, reply: &Value) -> Option<String> {
+    let entries = reply.get("skipped").and_then(Value::as_array).into_iter().flatten().filter(|entry| is_unsure(entry));
+    of_masters(words, (if several { &words.unsure_in } else { &words.unsure }).as_str(), &entries.collect::<Vec<_>>())
+}
+
+/// `text` with the masters and the glyphs of `entries`; `None` when there are none.
+fn of_masters(words: &EveryMasterWords, text: &str, entries: &[&Value]) -> Option<String> {
+    let mut masters: Vec<&str> = Vec::new();
+    for name in entries.iter().filter_map(|entry| entry.get("name")?.as_str()) {
+        if !masters.contains(&name) {
+            masters.push(name);
+        }
+    }
     if masters.is_empty() {
         return None;
     }
-    let text = if several { &words.twisted_in } else { &words.twisted };
-    let names = listed_names(&words, &texts("glyph").into_iter().collect::<Vec<_>>());
-    Some(text.as_str().replace("{master}", &every_name(&words, &masters.into_iter().collect::<Vec<_>>())).replace("{names}", &names))
+    let glyphs: BTreeSet<&str> = entries.iter().filter_map(|entry| entry.get("glyph")?.as_str()).collect();
+    let names = listed_names(words, &glyphs.into_iter().collect::<Vec<_>>());
+    Some(text.replace("{master}", &every_name(words, &masters)).replace("{names}", &names))
 }
 
 fn is_twisted(entry: &Value) -> bool {
@@ -661,18 +676,19 @@ fn done_in((before, font): (&Font, &Font), doc: Option<&Doc>, open: &Open, asked
             Some("empty") => words.empty.as_str(),
             Some("start") => words.start.as_str(),
             Some("refused") => words.refused.as_str(),
-            Some("unsure") => words.unsure.as_str(),
             Some("nothing") => words.nothing.as_str(),
             _ => words.differs.as_str(),
         };
         // Of a layer between the masters it is not said in how many masters.
         let did = only.as_deref().filter(|_| count == 0).map_or_else(|| put(words.some.as_str()), |only| format!("{}.", one(only)));
-        let did = [Some(did), filled, Some(why.replace("{master}", who))];
+        let put_back = unsure(&words, false, reply);
+        let button_undoes = put_back.is_some();
+        let did = [Some(did), filled, put_back.or_else(|| Some(why.replace("{master}", who)))];
         let said = did.into_iter().flatten().collect::<Vec<_>>().join(" ");
         let shows = left.get("layer").and_then(Value::as_str).filter(|id| name(id).is_some());
         let show =
             |id: &str| (words.show.as_str().replace("{master}", who), vec![CommandRef::with_params("view.selectMaster", json!({ "master": id }))]);
-        return Some(Told { words: said, button: if is_unsure(left) { undo() } else { shows.map(show) } });
+        return Some(Told { words: said, button: if button_undoes { undo() } else { shows.map(show) } });
     }
     let pattern = match id {
         _ if glyphs < 2 => &words.all,
@@ -826,14 +842,14 @@ fn several(
     };
     let pattern = |entry: &Value| match entry.get("why").and_then(Value::as_str) {
         Some("refused") => words.refused_in.as_str(),
-        Some("unsure") => words.unsure_in.as_str(),
         Some("nothing") => words.nothing_in.as_str(),
         _ => words.differs_in.as_str(),
     };
     let same = |entry: &&&Value| text(entry, "layer") == text(first, "layer") && pattern(entry) == pattern(first);
     let there: Vec<String> = left.iter().filter(same).filter_map(|entry| text(entry, "glyph")).collect();
     let names = listed_names(words, &there.iter().map(String::as_str).collect::<Vec<_>>());
-    let why = pattern(first).replace("{master}", &text(first, "name").unwrap_or_default()).replace("{names}", &names);
+    let of_first = || pattern(first).replace("{master}", &text(first, "name").unwrap_or_default()).replace("{names}", &names);
+    let why = unsure(words, true, reply).unwrap_or_else(of_first);
     Some(Told { words: format!("{said} {why}"), button: Some(show(words, font, &out, text(first, "layer"))) })
 }
 

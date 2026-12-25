@@ -303,9 +303,10 @@ says how each goes to the other masters.
 - A command that works out on each drawing how many nodes there are (Remove Overlap, Roughen, Extrude) can leave Bold with as many
   nodes as Regular, but not the same ones. Then the message says after whatever else there is to say: "The nodes in Bold no longer pair up, so weights in between are
   distorted.", with Undo.
-- When such a command leaves as many nodes and it isn't sure which of them belong together, Bold stays as it was before the
-  command, and the message says so: "Bold stays as it was, because its nodes might no longer pair up.", with Undo. The command can
-  be done in Bold by itself.
+- When such a command leaves as many nodes and it isn't sure which of them belong together, or there are too many nodes to tell,
+  Bold stays as it was before the command, and the message says so: "Unchanged in Bold, because the nodes might no longer pair up.",
+  with Undo; with several glyphs "…: a, b.", with the button that shows them. In Batch Edit the row of the glyph has "Nodes might not pair up". The command can be done in Bold by
+  itself.
 - After Correct Path Direction the paths of masters that match run alike, as the drawing in use needs it: a counter that reaches
   over the edge in Bold only stays a counter there. A master that is built differently goes by its own drawing.
 - Repeat Last Filter goes to all masters, but only to the one in use after a batch that ran the filter on some of the masters.

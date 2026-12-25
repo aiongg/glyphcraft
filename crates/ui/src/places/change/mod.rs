@@ -113,6 +113,7 @@ craft::ui::words! {
         components: "glyphcraftBatch.components" = "Components";
         aligned: "glyphcraftBatch.aligned" = "Automatic alignment";
         no_stem: "glyphcraftBatch.noStem" = "No stem found";
+        unsure: "glyphcraftBatch.unsure" = "Nodes might not pair up";
         no_change: "glyphcraftBatch.noChange" = "Nothing to change";
         not_made: "glyphcraftBatch.notMade" = "Not made";
         failed: "glyphcraftBatch.failed" = "Failed";

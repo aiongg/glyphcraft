@@ -318,6 +318,7 @@ fn check(s: &mut Session, case: &Case) -> std::result::Result<bool, String> {
     };
     let (matched, skipped) = (list("matched", &|_| true), list("skipped", &|_| true));
     let twisted = list("apart", &|entry| entry["why"] == "twisted");
+    let unsure = list("skipped", &|entry| entry["why"] == "unsure");
     let apart = list("apart", &|entry| entry["why"] == "shapes");
     let others: BTreeSet<(String, String)> = changed.iter().filter(|(_, id)| *id != case.hand).cloned().collect();
     if case.listed && !matched.is_subset(&changed) || !case.listed && matched != others {
@@ -333,7 +334,7 @@ fn check(s: &mut Session, case: &Case) -> std::result::Result<bool, String> {
             false => vec![(case.hand.clone(), None)],
         };
         for (hand, take) in &sets {
-            rules_for_one(case, (name, hand, take.as_deref()), id, each_way, (&before, &after), (&skipped, &apart, &twisted))?;
+            rules_for_one(case, (name, hand, take.as_deref()), id, each_way, (&before, &after), [&skipped, &apart, &twisted, &unsure])?;
         }
     }
     if case.steps.len() == 1 && !case.listed {
@@ -350,7 +351,7 @@ fn rules_for_one(
     id: &str,
     each_way: bool,
     (before, after): (&Font, &Font),
-    (skipped, apart, twisted): (&BTreeSet<(String, String)>, &BTreeSet<(String, String)>, &BTreeSet<(String, String)>),
+    [skipped, apart, twisted, unsure]: [&BTreeSet<(String, String)>; 4],
 ) -> std::result::Result<(), String> {
     let (Some(was), Some(now)) = (layer(before, name, hand), layer(after, name, hand)) else { return Ok(()) };
     // Deleting all there is leaves the others alone.
@@ -389,6 +390,9 @@ fn rules_for_one(
         if left_out && !case.listed && !skipped.contains(&at) {
             return Err(format!("skipped: {at:?} is built differently and stays as it is, and the reply does not say so"));
         }
+        if unsure.contains(&at) && case.steps.len() == 1 && other != other_was {
+            return Err(format!("unsure: {at:?} is listed as put back and is not as it was"));
+        }
         let paired_before = paired(was, other_was, each_way) && (matched || each_way);
         if !paired_before || known || glyph.info.locked {
             continue;
@@ -401,8 +405,8 @@ fn rules_for_one(
         let path_of = |name: &str| name.split('n').next().map(str::to_string);
         let fit = |a: &Option<&str>, b: &Option<&str>| a.zip(*b).is_none_or(|(a, b)| a == b || path_of(a) != path_of(b));
         let all_fit = |a: &Shape, b: &Shape| names(a).iter().zip(&names(b)).all(|(a, b)| fit(a, b));
-        let unsure = BY_DRAWING.contains(&id) && now.shapes.iter().zip(&other.shapes).all(|(a, b)| all_fit(a, b));
-        if !paired(now, other, false) && !unsure {
+        let by_drawing = BY_DRAWING.contains(&id) && now.shapes.iter().zip(&other.shapes).all(|(a, b)| all_fit(a, b));
+        if !paired(now, other, false) && !by_drawing {
             return Err(format!("twisted: {at:?} has other nodes at the same places than the layer in hand"));
         }
         if let Some(shape) = listed_elsewhere(now, other).filter(|_| BY_DRAWING.contains(&id) && id != "path.eraseOpenCorners") {

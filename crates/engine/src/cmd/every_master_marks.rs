@@ -140,7 +140,8 @@ impl Marks {
                     }
                     if !same_nodes(own, &ordered, &guide) {
                         left.twisted.push((name.clone(), own.id.clone(), other.id.clone()));
-                    } else if other != other_was && !is_sure(&self.id, (own, &ordered), (own_was, other_was)) {
+                    } else if other != other_was && !only_marks_differ(other, other_was) && !is_sure(&self.id, (own, &ordered), (own_was, other_was))
+                    {
                         back.push((name.clone(), other_was.clone()));
                         continue;
                     }

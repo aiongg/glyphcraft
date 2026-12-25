@@ -769,6 +769,38 @@ fn the_message_names_the_filled_masters_beside_anything_else() {
     }
 }
 
+/// Every master that was put back is named, before one that didn't match to begin with, in one glyph and in several.
+#[test]
+fn the_message_names_the_masters_that_were_put_back() {
+    let start = three().font().unwrap().clone();
+    let entry = |glyph: &str, layer: &str, name: &str, why: &str| json!({"glyph": glyph, "layer": layer, "name": name, "why": why});
+    let mut after = start.clone();
+    for glyph in ["n", "o"] {
+        after.glyph_mut(glyph).unwrap().layers[0].shapes.remove(0);
+    }
+    for (glyphs, skipped, ends, button) in [
+        (json!(["n"]), json!([entry("n", "m02", "Bold", "unsure")]), "Unchanged in Bold, because the nodes might no longer pair up.", "Undo"),
+        (
+            json!(["n"]),
+            json!([entry("n", "m02", "Bold", "unsure"), entry("n", "m03", "Black", "unsure")]),
+            "Unchanged in Bold and Black, because the nodes might no longer pair up.",
+            "Undo",
+        ),
+        (
+            json!(["n", "o"]),
+            json!([entry("n", "m02", "Bold", "refused"), entry("n", "m03", "Black", "unsure"), entry("o", "m03", "Black", "unsure")]),
+            "Unchanged in Black, because the nodes might no longer pair up: n, o.",
+            "Show 2 Glyphs",
+        ),
+    ] {
+        let reply = json!({"matched": [], "skipped": skipped, "apart": [], "replaced": [], "results": []});
+        let asked = CommandRef::with_params("path.removeOverlap", json!({"glyphs": glyphs, "layer": "m01"}));
+        let told = message((&start, &after), None, &Open::default(), &asked, &reply).unwrap();
+        assert!(told.words.ends_with(ends), "{}", told.words);
+        assert_eq!(told.button.map(|(label, _)| label).as_deref(), Some(button), "{}", told.words);
+    }
+}
+
 /// After a paste kept to Regular the message offers it for all masters only when another one would get something.
 #[test]
 fn a_paste_in_one_master_offers_the_others_only_what_the_copy_has() {
