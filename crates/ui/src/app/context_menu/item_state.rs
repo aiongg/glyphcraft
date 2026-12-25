@@ -142,7 +142,7 @@ pub fn component_targets(font: Option<&Font>, scene: &Scene, selection: &Selecti
         return Some(Vec::new());
     }
     let aligned: BTreeSet<usize> =
-        font.map(|f| aligned_components_with(f, scene.data(), &scene.layer).into_iter().map(|(i, _)| i).collect()).unwrap_or_default();
+        font.map(|f| aligned_components_with(f, scene.data(), &scene.glyph, &scene.layer).into_iter().map(|(i, _)| i).collect()).unwrap_or_default();
     let locked = |i: usize| matches!(scene.layer.shapes.get(i), Some(Shape::Component(c)) if c.info.locked);
     let alignment_off = font.is_some_and(|f| f.info.settings.disables_automatic_alignment == Some(true));
     let wanted = |i: &usize| match state {

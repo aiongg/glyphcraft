@@ -19,7 +19,7 @@ use glyphcraft_engine::interp::instance::is_drawn;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, Layer, Shape, axes};
 use glyphcraft_spacing::measure::slant_at;
-use glyphcraft_spacing::{Field, derives_metrics, effective_key, metrics_source};
+use glyphcraft_spacing::{Field, derives_metrics_with, effective_key, metrics_source};
 use serde_json::{Value, json};
 
 use super::add::LEVEL;
@@ -108,7 +108,10 @@ pub fn of(doc: &Doc, glyph: &Glyph, layer: &str) -> Again {
         parts_of(font, own).find(|part| !is_sign(doc, &part.name) && !is_blank(font, part)).or_else(|| parts_of(font, own).next().filter(|_| sign));
     // Parts bring the weight of their own letters; only the room they stand in is the other drawing's.
     if !own.shapes.iter().any(|s| matches!(s, Shape::Path(_))) {
-        if copied.is_some() && (!derives_metrics(font, own) || doc.data.as_deref().is_some_and(|data| keeps_its_parts(font, data, glyph, own))) {
+        if copied.is_some()
+            && (!derives_metrics_with(font, doc.data.as_deref(), glyph, own)
+                || doc.data.as_deref().is_some_and(|data| keeps_its_parts(font, data, glyph, own)))
+        {
             if let Some(why) = undrawn_part(font, own, from, layer) {
                 return Again::Not(why);
             }
@@ -359,7 +362,7 @@ impl Making<'_> {
         let paths: Vec<usize> = self.own.shapes.iter().enumerate().filter(|(_, s)| matches!(s, Shape::Path(_))).map(|(i, _)| i).collect();
         let anchors: Vec<&str> = self.own.anchors.iter().filter(|a| !a.info.locked).map(|a| a.name.as_str()).collect();
         self.widen(factor, &json!({ "shapes": paths, "anchors": anchors }));
-        let aligned: Vec<usize> = aligned_components_with(self.font, self.data, self.own).into_iter().map(|(i, _)| i).collect();
+        let aligned: Vec<usize> = aligned_components_with(self.font, self.data, &self.glyph.name, self.own).into_iter().map(|(i, _)| i).collect();
         let lean = self.lean();
         for (i, shape) in self.own.shapes.iter().enumerate() {
             let Shape::Component(part) = shape else { continue };

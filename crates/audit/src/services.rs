@@ -419,7 +419,7 @@ pub trait AuditServices {
     /// intermediate layer reads a glyph without a drawing there on the layer's master. An implementer that interpolates
     /// overrides it.
     fn metrics_sync(&self, font: &Font, glyph: &Glyph) -> Vec<glyphcraft_spacing::Finding> {
-        glyphcraft_spacing::scan_glyph(font, glyph)
+        crate::data::glyphs::glyph_data().map(|data| glyphcraft_spacing::scan_glyph(font, data, glyph)).unwrap_or_default()
     }
 
     /// Reads the files `font` was opened from again, strictly, and lists what is wrong with them

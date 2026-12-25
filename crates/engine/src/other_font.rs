@@ -297,7 +297,7 @@ impl<'f> Matched<'f> {
                         space: off.0.abs() > self.near || (x.width - y.width).abs() > self.near,
                         ..What::default()
                     };
-                    if (what.drawn || what.moved || what.space) && self.rounded(data, x, y) {
+                    if (what.drawn || what.moved || what.space) && self.rounded(data, (a, x), (b, y)) {
                         (what, off) = (What::default(), (0.0, 0.0));
                     }
                     What { anchors: !self.loose && anchors_differ(x, y, off), ..what }
@@ -313,18 +313,28 @@ impl<'f> Matched<'f> {
         (all, at)
     }
 
-    /// Whether the layers `x` here and `y` there differ by no more than rounding, where automatic alignment places
-    /// everything on both. A file states whole units and alignment works them out: taking `y` would give `x` again.
-    fn rounded(&self, data: &GlyphData, x: &Layer, y: &Layer) -> bool {
-        let follows = |font: &Font, layer: &Layer| {
-            let aligned = aligned_components(font, data, layer);
-            !layer.shapes.is_empty() && aligned.len() == layer.shapes.len() && aligned.iter().all(|(_, mode)| *mode != AlignMode::Horizontal)
+    /// Whether the layers `x` here and `y` there, each with its glyph, differ by no more than rounding, where automatic
+    /// alignment places everything on both. A file states whole units and alignment works them out: taking `y` would give
+    /// `x` again. A height that is the designer's has to be the same on both.
+    fn rounded(&self, data: &GlyphData, (a, x): (&Glyph, &Layer), (b, y): (&Glyph, &Layer)) -> bool {
+        let follows = |font: &Font, glyph: &Glyph, layer: &Layer| {
+            let aligned = aligned_components(font, data, glyph, layer);
+            let height = |i: &usize| match layer.shapes.get(*i) {
+                Some(Shape::Component(c)) => {
+                    let [.., y] = c.affine().as_coeffs();
+                    y
+                }
+                _ => 0.0,
+            };
+            let free: Vec<f64> = aligned.iter().filter(|(_, mode)| *mode == AlignMode::Horizontal).map(|(i, _)| height(i)).collect();
+            (!layer.shapes.is_empty() && aligned.len() == layer.shapes.len()).then_some(free)
         };
         let by = ROUNDING - EXACT;
         (x.width - y.width).abs() <= by
             && shift(&x.shapes, &y.shapes, &self.renamed, by).is_some_and(|(dx, dy)| dx.abs() <= by && dy.abs() <= by)
-            && follows(self.now, x)
-            && follows(self.then, y)
+            && follows(self.now, a, x)
+                .zip(follows(self.then, b, y))
+                .is_some_and(|(here, there)| here.len() == there.len() && here.iter().zip(&there).all(|(p, q)| (p - q).abs() <= self.near))
     }
 }
 

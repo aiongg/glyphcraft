@@ -88,6 +88,8 @@ pub const TABLE: &[(&str, Class)] = &[
 /// `engine-core`, and `editing` on `engine`. `ui` builds on the framework pieces staged in `craft-ext` (decision 0009) and
 /// takes the preview types and pages from `host`.
 pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
+    &["components", "spacing"],
+    &["components", "glyphquery"],
     &["spacing", "textlayout"],
     &["spacing", "features"],
     &["spacing", "fontinfo"],
