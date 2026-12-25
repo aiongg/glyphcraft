@@ -2196,8 +2196,8 @@ pub struct Edit {
     preview: preview::Preview,
     /// The font the texts are of.
     font: Option<u64>,
-    /// Those of a font that came are in the state, and can be made anew until they show ([`Edit::begin`]).
-    arrived: Option<MadeOf>,
+    /// Those of the fonts that came are in the state, and can be made anew until they show ([`Edit::begin`]).
+    arrived: Vec<MadeOf>,
     left: Vec<Left>,
     /// Where the button went down and what was there, until it comes up or the change behind it is an undo step.
     pressed: Option<(Pos2, Option<Hit>)>,
@@ -2232,7 +2232,7 @@ impl Default for Edit {
             text_panel: words::Panel::default(),
             preview: preview::Preview::default(),
             font: None,
-            arrived: None,
+            arrived: Vec::new(),
             left: Vec::new(),
             pressed: None,
             waits: Vec::new(),
@@ -2381,11 +2381,12 @@ impl Edit {
     fn texts_of(&mut self, doc: &Rc<Doc>, with: &Reads<'_>) -> Option<FirstTexts> {
         let (font, languages) = (Arc::clone(&doc.font), with.languages.map(<[String]>::to_vec));
         let of = MadeOf { doc: doc.id, font, settings: with.settings.revision(), languages, left: false };
-        let due = self.arrived.as_ref().filter(|made| made.doc == doc.id).map_or(!with.has_texts, |made| !made.is(&of));
+        let due = self.arrived.iter().find(|made| made.doc == doc.id).map_or(!with.has_texts, |made| !made.is(&of));
         if !due {
             return None;
         }
-        self.arrived = Some(of);
+        self.arrived.retain(|made| made.doc != doc.id);
+        self.arrived.push(of);
         Some(self.first_texts(doc, with))
     }
 
@@ -2416,7 +2417,7 @@ impl Edit {
         }
         let open: Vec<u64> = cx.app.session.documents().iter().map(|doc| doc.id).collect();
         // What waits was made for the place and the letter this side had as the font came.
-        if !self.arrived.as_ref().is_some_and(|made| made.doc == doc.id && made.is_of(&doc.font)) {
+        if !self.arrived.iter().any(|made| made.doc == doc.id && made.is_of(&doc.font)) {
             let at = cx.stand();
             let has_texts = cx.app.view.state.doc(doc.id).is_some_and(|state| state.desk(cx.second).edit().is_some());
             let with = Reads { settings: cx.app.session.settings(), languages: cx.languages.now(), at: &at, has_texts };
@@ -2424,7 +2425,7 @@ impl Edit {
                 cx.app.act(&texts.of(doc.id, cx.second));
             }
         }
-        self.arrived = None;
+        self.arrived.retain(|made| made.doc != doc.id && open.contains(&made.doc));
         if let Some(before) = self.font {
             self.left.retain(|left| left.font != before && open.contains(&left.font));
             if open.contains(&before) {
@@ -3450,9 +3451,7 @@ impl Place for Edit {
     }
 
     fn hidden(&mut self) {
-        if let Some(made) = &mut self.arrived {
-            made.left = true;
-        }
+        self.arrived.iter_mut().for_each(|made| made.left = true);
         self.checks.stop();
         self.panels.batch.hidden();
     }
@@ -3527,11 +3526,7 @@ impl Place for Edit {
     }
 
     fn read(&mut self, doc: &Rc<Doc>, with: &Reads<'_>) -> Option<FirstTexts> {
-        if self.font == Some(doc.id) {
-            self.arrived = None;
-            return None;
-        }
-        self.texts_of(doc, with)
+        if self.font == Some(doc.id) { None } else { self.texts_of(doc, with) }
     }
 
     fn stays(&self) -> bool {
