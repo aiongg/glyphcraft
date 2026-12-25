@@ -8,7 +8,7 @@ use std::sync::Arc;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::corner::{CornerHint, CornerTarget, corner_hint};
 use glyphcraft_engine::model::guide_data::{self, Link, MetricLine};
-use glyphcraft_engine::model::{Component, Layer, Node, NodeKind, Path, Shape};
+use glyphcraft_engine::model::{Axis, Component, Layer, Master, Node, NodeKind, Path, PerAxis, Shape};
 use glyphcraft_hinting::{
     Direction, Edge, NodeOrder, NodeRef, PsHint, TtInstruction, TtKind, TtPoint, ZoneRef, ps_hints, set_ps_hints, set_tt_instructions,
     tt_instructions,
@@ -288,7 +288,7 @@ fn saved(name: &str) -> (PathBuf, PathBuf, Session) {
     (dir, path, s)
 }
 
-/// A node is inserted before those that are named, and a new hint takes the numbers of another one.
+/// Nodes are inserted before some of those that are named, and the shapes get another order, so that every number is another one.
 fn change(s: &mut Session) {
     run(s, "path.insertNode", json!({"glyph": "A", "segment": [2, 1]}));
     run(s, "path.insertNode", json!({"glyph": "A", "segment": [0, 1]}));
@@ -302,6 +302,8 @@ fn an_earlier_state_put_back_names_what_it_named() {
         ("file.revertGlyph", json!({"glyphs": ["A"]})),
         ("file.revertToSaved", json!({})),
         ("document.mergeFromFile", json!({"path": path, "take": "all"})),
+        ("document.takeFrom", json!({"glyphs": ["A"]})),
+        ("document.takeFrom", json!({"path": path, "glyphs": ["A"]})),
     ];
     for (id, params) in backs {
         let mut s = Session::new();
@@ -315,6 +317,74 @@ fn an_earlier_state_put_back_names_what_it_named() {
         assert_eq!(held(&mut s), ALL, "an edit after {id}");
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_version_put_back_names_what_it_named() {
+    let (dir, _, mut s) = saved("version");
+    s.set_versions_dir(Some(dir.join("Versions")));
+    run(&mut s, "settings.set", json!({"id": "user.useVersions", "value": true}));
+    let saved = layer(&s).shapes;
+    change(&mut s);
+    run(&mut s, "file.save", json!({}));
+    let versions = run(&mut s, "file.listVersions", json!({}));
+    run(&mut s, "file.revertTo", json!({"version": versions["versions"][0]["version"]}));
+    assert_eq!(layer(&s).shapes, saved);
+    assert_eq!(held(&mut s), ALL);
+    change(&mut s);
+    assert_eq!(held(&mut s), ALL, "edits after it");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The drawing of another document takes the place of the letter's own, whose hints stay.
+#[test]
+fn hints_stay_when_the_drawing_comes_from_another_document() {
+    let (left, _, _) = saved("left");
+    let (right, _, _) = saved("right");
+    let mut s = Session::new();
+    for dir in [&left, &right] {
+        run(&mut s, "file.open", json!({ "path": dir.join("Test.glyphspackage") }));
+    }
+    change(&mut s);
+    let sides = json!({"left": {"document": 0}, "right": {"document": 1}, "row": {"category": "glyph", "key": "A"}});
+    run(&mut s, "compareFonts.useLeft", sides);
+    assert_eq!(layer(&s).shapes, s.documents()[0].font.glyph("A").unwrap().layer("m01").unwrap().shapes);
+    assert_eq!(held(&mut s), ALL);
+    for dir in [left, right] {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+/// The drawing between two others that are as the letter was takes the place of its own, whose hints and links stay.
+#[test]
+fn hints_stay_when_the_drawing_is_interpolated_again() {
+    let mut s = letter();
+    s.edit("masters", |font| {
+        font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+        let first = font.masters[0].clone();
+        let at = |id: &str, weight: f64| Master { id: id.into(), name: id.into(), location: PerAxis::as_read(vec![weight]), ..first.clone() };
+        *Arc::make_mut(&mut font.masters) = vec![at("m01", 400.0), at("m02", 100.0), at("m03", 700.0)];
+        let names: Vec<_> = font.glyphs.iter().map(|glyph| glyph.name.clone()).collect();
+        for name in names {
+            let mut glyph = font.glyph_mut(&name)?;
+            let Some(own) = glyph.layer("m01").cloned() else { continue };
+            for id in ["m02", "m03"] {
+                glyph.layers.push(Layer { id: id.into(), master: id.into(), ..own.clone() });
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    for (id, params) in [("path.insertNode", json!({"segment": [2, 1]})), ("path.reverseContours", json!({}))] {
+        let mut params = params;
+        (params["glyph"], params["layer"]) = (json!("A"), json!("m01"));
+        run(&mut s, id, params);
+    }
+    assert_eq!(held(&mut s), ALL);
+    run(&mut s, "layers.reInterpolate", json!({"glyph": "A", "layer": "m01"}));
+    let glyph = Arc::clone(s.font().unwrap().glyph("A").unwrap());
+    assert_eq!(glyph.layer("m01").unwrap().shapes, glyph.layer("m02").unwrap().shapes);
+    assert_eq!(held(&mut s), ALL);
 }
 
 /// Another program changed the letter in the file. Whether everything is taken from there or the drawing alone, all names what it
