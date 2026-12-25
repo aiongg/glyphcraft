@@ -23,6 +23,7 @@
 //! program's.
 #![cfg_attr(target_arch = "wasm32", allow(dead_code, unused_imports))]
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -31,6 +32,7 @@ use std::time::Duration;
 use glyphcraft_model::{AxisId, Font, Glyph, GlyphTable, Layer};
 use serde_json::{Value, json};
 
+use super::metric_defs::{JoinedReferences, ReferenceLists};
 use super::{CommandSpec, cmd};
 use crate::io::{LeftFiles, SaveFormat};
 use crate::locks::{self, Lock};
@@ -292,11 +294,22 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let mut accept = parse_accept(&p, &diff)?;
     // `disk` counts as the saved state does. What goes into the document goes onto the axes it has now.
-    let theirs = disk.for_state(&cur);
+    let mut theirs = disk.for_state(&cur);
     let skipped = accept.as_mut().map(|picks| leave_locked(&cur, &theirs, &diff, picks)).unwrap_or_default();
     let (accepted, rejected) = match &accept {
         Some(picks) => {
             let mut next = merge(&cur, &theirs, &diff, picks);
+            // Each side's TrueType instructions count by its own zones and stems. Where the result has others, both are pointed at
+            // those and merged again.
+            let mut references = JoinedReferences::default();
+            let lists = ReferenceLists::of(&next);
+            let (mut mine, mut file) = ((*cur).clone(), (*theirs).clone());
+            let moved = references.point(&mut mine, &ReferenceLists::of(&cur), &lists)?;
+            if references.point(&mut file, &ReferenceLists::of(&theirs), &lists)? || moved {
+                next = merge(&mine, &file, &diff, picks);
+                warnings.extend(references.finish(&mut next, &mut file)?);
+                theirs = Cow::Owned(file);
+            }
             warnings.extend(super::merged_layers::settle_places(&cur, &mut next));
             // The file does not say what another program renamed.
             warnings.extend(locks::keep(&mut next, &cur, &[]));

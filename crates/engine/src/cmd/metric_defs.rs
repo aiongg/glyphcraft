@@ -13,6 +13,7 @@
 //! New documents made from glyph sets take the default metrics of their scripts
 //! ([`script_defaults`], `fontInfo.metrics.defaultsByScript`).
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use glyphcraft_fontinfo::target::{self, TargetRef};
@@ -24,6 +25,7 @@ use glyphcraft_model::{Font, MAX_NAME_LEN, Master, MetricDef, MetricId, MetricVa
 use serde_json::{Map, Value, json};
 
 use super::*;
+use crate::EngineError;
 use crate::params::Params;
 
 /// The categories a metric may take: the format's spelling and the label people read.
@@ -683,53 +685,206 @@ impl HintLists {
             return Ok(());
         }
         // An index past the list named nothing before either, and stays.
-        let repoint = |kind: &mut TtKind| -> bool {
-            match kind {
-                TtKind::Snap { zone } => {
-                    let ZoneRef::Index(i) = zone else { return false };
-                    let Some(to) = zones.get(*i).filter(|to| **to != Some(*i)) else { return false };
-                    *zone = to.map_or(ZoneRef::Auto, ZoneRef::Index);
-                }
-                TtKind::Stem { stem, .. } => {
-                    let StemRef::Index(i) = stem else { return false };
-                    let Some(to) = stems.get(*i).filter(|to| **to != Some(*i)) else { return false };
-                    *stem = to.map_or(StemRef::Auto, StemRef::Index);
-                }
-                _ => return false,
+        let to = |list: &[Option<usize>], i: usize| list.get(i).copied().filter(|to| *to != Some(i));
+        change_references(Some(p.command()), font, |_, named| match named {
+            Named::Zone(zone) => {
+                let ZoneRef::Index(i) = zone else { return false };
+                let Some(to) = to(&zones, *i) else { return false };
+                *zone = to.map_or(ZoneRef::Auto, ZoneRef::Index);
+                true
             }
-            true
-        };
-        for at in 0..font.glyphs.len() {
-            crate::work::check()?;
-            let Some(glyph) = font.glyphs.as_arcs().get(at) else { continue };
-            let mut changes: Vec<(usize, Vec<TtInstruction>)> = Vec::new();
-            for (l, layer) in glyph.layers.iter().enumerate() {
-                if layer.info.hints.is_empty() {
-                    continue;
-                }
-                // Instructions that cannot be read are left alone.
-                let Ok(read) = tt_instructions(layer) else { continue };
-                let mut list: Vec<TtInstruction> = read.into_iter().map(|(_, t)| t).collect();
-                let mut changed = false;
-                for t in &mut list {
-                    changed |= repoint(&mut t.kind);
-                }
-                if changed {
-                    changes.push((l, list));
-                }
+            Named::Stem(stem) => {
+                let StemRef::Index(i) = stem else { return false };
+                let Some(to) = to(&stems, *i) else { return false };
+                *stem = to.map_or(StemRef::Auto, StemRef::Index);
+                true
             }
-            if changes.is_empty() {
+        })
+    }
+}
+
+/// What a TrueType instruction names of the main master's lists.
+enum Named<'a> {
+    Zone(&'a mut ZoneRef),
+    Stem(&'a mut StemRef),
+}
+
+/// Runs `change` on the zone or stem of every instruction of `font`, with the glyph's name; it says whether it changed it.
+/// Instructions that cannot be read are left alone. Those that cannot be written are an error of `command`, or without one left alone too.
+fn change_references(command: Option<&str>, font: &mut Font, mut change: impl FnMut(&str, Named<'_>) -> bool) -> Result<()> {
+    for at in 0..font.glyphs.len() {
+        crate::work::check()?;
+        let Some(glyph) = font.glyphs.as_arcs().get(at) else { continue };
+        let mut changes: Vec<(usize, Vec<TtInstruction>)> = Vec::new();
+        for (l, layer) in glyph.layers.iter().enumerate() {
+            if layer.info.hints.is_empty() {
                 continue;
             }
-            let Some(mut glyph) = font.glyphs.get_mut_at(at) else { continue };
-            let name = glyph.name.clone();
-            for (l, list) in changes {
-                if let Some(layer) = glyph.layers.get_mut(l) {
-                    set_tt_instructions(layer, &list).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
+            let Ok(read) = tt_instructions(layer) else { continue };
+            let mut list: Vec<TtInstruction> = read.into_iter().map(|(_, t)| t).collect();
+            let mut changed = false;
+            for t in &mut list {
+                changed |= match &mut t.kind {
+                    TtKind::Snap { zone } => change(&glyph.name, Named::Zone(zone)),
+                    TtKind::Stem { stem, .. } => change(&glyph.name, Named::Stem(stem)),
+                    _ => false,
+                };
+            }
+            if changed {
+                changes.push((l, list));
+            }
+        }
+        if changes.is_empty() {
+            continue;
+        }
+        let Some(mut glyph) = font.glyphs.get_mut_at(at) else { continue };
+        let name = glyph.name.clone();
+        for (l, list) in changes {
+            if let Some(layer) = glyph.layers.get_mut(l) {
+                let written = set_tt_instructions(layer, &list);
+                if let (Err(e), Some(command)) = (written, command) {
+                    return Err(EngineError::BadParams { command: command.into(), message: format!("glyph `{name}`: {e}") });
                 }
             }
         }
-        Ok(())
+    }
+    Ok(())
+}
+
+/// A list of zones or stems: the definitions of its entries, where the font's make it, and their names.
+struct NamedList<T> {
+    ids: Option<Vec<T>>,
+    names: Vec<String>,
+}
+
+impl<T: PartialEq> NamedList<T> {
+    fn len(&self) -> usize {
+        self.ids.as_ref().map_or(self.names.len(), Vec::len)
+    }
+
+    /// Where each entry stands in `to`: that of the same definition, or, where a master of either font lists its own, the one of the same
+    /// name. The names of derived lists are no help between two of them: those of unnamed stems are made from their places.
+    fn places(&self, to: &Self) -> Vec<Option<usize>> {
+        if let (Some(was), Some(now)) = (&self.ids, &to.ids) {
+            return places(was, now);
+        }
+        let place = |(i, name): (usize, &String)| {
+            // Of several with one name, and of those without, the one at the same place is the same.
+            if to.names.get(i) == Some(name) { Some(i) } else { to.names.iter().position(|other| other == name && !name.is_empty()) }
+        };
+        self.names.iter().enumerate().map(place).collect()
+    }
+}
+
+/// The two lists that the TrueType instructions of a font name by place, for fonts whose glyphs come together ([`JoinedReferences`]).
+pub(super) struct ReferenceLists {
+    zones: NamedList<ZoneSource>,
+    stems: NamedList<StemId>,
+}
+
+impl ReferenceLists {
+    pub(super) fn of(font: &Font) -> Self {
+        let HintLists { main, zones, stems, .. } = HintLists::of(font);
+        let main = font.masters.iter().find(|m| m.id == main);
+        let names = |key: &str| main.map(|m| list_names(font, m, key)).unwrap_or_default();
+        Self { zones: NamedList { ids: zones, names: names(TTF_ZONES) }, stems: NamedList { ids: stems, names: names(TTF_STEMS) } }
+    }
+}
+
+/// The first of the places that stand for a zone or stem the joined font does not have, until [`JoinedReferences::finish`].
+/// Hinting refuses lists far shorter than this.
+const NO_PLACE: usize = 1 << 24;
+
+/// The zones and stems that instructions name, where a font takes glyphs from another one: each font's instructions count by its own
+/// lists, and the result has one. Both are pointed at the lists of the result before the glyphs come together, so that it does not
+/// matter which side an instruction is from.
+#[derive(Default)]
+pub(super) struct JoinedReferences {
+    /// What the places from [`NO_PLACE`] on stand for: "zone" or "stem", and the name.
+    missing: Vec<(&'static str, String)>,
+    /// Whether an instruction has such a place.
+    used: bool,
+}
+
+impl JoinedReferences {
+    /// Points the instructions of the glyphs of `font`, which count by the lists `from`, at the lists `to`. Whether that can have
+    /// changed any.
+    pub(super) fn point(&mut self, font: &mut Font, from: &ReferenceLists, to: &ReferenceLists) -> Result<bool> {
+        let zones = self.targets("zone", &from.zones, &to.zones);
+        let stems = self.targets("stem", &from.stems, &to.stems);
+        let stays = |(targets, _): &(Vec<usize>, usize), was: usize, now: usize| now <= was && targets.iter().enumerate().all(|(i, to)| *to == i);
+        if stays(&zones, from.zones.len(), to.zones.len()) && stays(&stems, from.stems.len(), to.stems.len()) {
+            return Ok(false);
+        }
+        // An index past the list named nothing. It stays, unless there is an entry at that place now.
+        let target = |(targets, nothing): &(Vec<usize>, usize), now: usize, i: usize| {
+            targets.get(i).copied().unwrap_or(if i < now || i >= NO_PLACE { *nothing } else { i })
+        };
+        let used = &mut self.used;
+        let mut repoint = |place: &mut usize, to: usize| {
+            *used |= to >= NO_PLACE;
+            std::mem::replace(place, to) != to
+        };
+        change_references(None, font, |_, named| match named {
+            Named::Zone(ZoneRef::Index(i)) => {
+                let to = target(&zones, to.zones.len(), *i);
+                repoint(i, to)
+            }
+            Named::Stem(StemRef::Index(i)) => {
+                let to = target(&stems, to.stems.len(), *i);
+                repoint(i, to)
+            }
+            _ => false,
+        })?;
+        Ok(true)
+    }
+
+    /// The place in `to` of each entry of `from`, and the place for what is in neither.
+    fn targets<T: PartialEq>(&mut self, kind: &'static str, from: &NamedList<T>, to: &NamedList<T>) -> (Vec<usize>, usize) {
+        let mut missing = |name: String| {
+            self.missing.push((kind, name));
+            NO_PLACE.saturating_add(self.missing.len()).saturating_sub(1)
+        };
+        let places = from.places(to).into_iter().enumerate();
+        let targets = places.map(|(i, to)| to.unwrap_or_else(|| missing(from.names.get(i).cloned().unwrap_or_default()))).collect();
+        (targets, missing(String::new()))
+    }
+
+    /// Sets the instructions of `font`, the result, that name a zone or stem it does not have to Auto, and returns what to tell the user.
+    /// Those of `file`, the font it took glyphs from, change alike, so that the two can still be compared.
+    pub(super) fn finish(self, font: &mut Font, file: &mut Font) -> Result<Vec<String>> {
+        if !self.used {
+            return Ok(Vec::new());
+        }
+        let mut glyphs: BTreeMap<(&'static str, &str), BTreeSet<String>> = BTreeMap::new();
+        let mut to_auto = |glyph: &str, named: Named<'_>, told: bool| {
+            let i = match &named {
+                Named::Zone(ZoneRef::Index(i)) | Named::Stem(StemRef::Index(i)) => *i,
+                _ => return false,
+            };
+            let Some((kind, name)) = i.checked_sub(NO_PLACE).and_then(|nth| self.missing.get(nth)) else { return false };
+            if told {
+                glyphs.entry((*kind, name.as_str())).or_default().insert(glyph.to_string());
+            }
+            match named {
+                Named::Zone(zone) => *zone = ZoneRef::Auto,
+                Named::Stem(stem) => *stem = StemRef::Auto,
+            }
+            true
+        };
+        change_references(None, font, |glyph, named| to_auto(glyph, named, true))?;
+        change_references(None, file, |glyph, named| to_auto(glyph, named, false))?;
+        let say = |((kind, name), glyphs): (&(&'static str, &str), &BTreeSet<String>)| {
+            let first = glyphs.first().map(String::as_str).unwrap_or_default();
+            let others = match glyphs.len().saturating_sub(1) {
+                0 => String::new(),
+                1 => " and 1 more glyph".to_string(),
+                n => format!(" and {n} more glyphs"),
+            };
+            let which = if name.is_empty() { format!("a {kind} without a name") } else { format!("the {kind} `{name}`") };
+            format!("the TrueType instructions of `{first}`{others} name {which}, which the font does not have now: they are set to Auto")
+        };
+        Ok(glyphs.iter().map(say).collect())
     }
 }
 
