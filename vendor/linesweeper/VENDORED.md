@@ -52,4 +52,4 @@ If the release ends such a sweep by itself and has both repairs (run the `hangs`
 `exact_fill_tests` tests of `crates/pathops` against it), delete this folder and its lines in the
 workspace's `Cargo.toml` (`exclude` and `[patch.crates-io]`), and run `cargo update -p linesweeper`.
 If not, replace the files with the release's and make the changes again. Measure either with
-`cargo xtask overlap` and the random-path test.
+`cargo xtask overlap`, `cargo xtask overlap --check` and the random-path test.

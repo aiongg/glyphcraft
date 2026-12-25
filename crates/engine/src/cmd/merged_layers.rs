@@ -13,7 +13,7 @@ use glyphcraft_interp::places::Places;
 use glyphcraft_interp::sources::{is_inactive, set_inactive};
 use glyphcraft_model::alternates::in_plain_form;
 use glyphcraft_model::axes::design_value;
-use glyphcraft_model::{Axis, AxisRule, Font, Glyph, Layer, LayerAttrs, Master, Missing, PerAxis, Shape};
+use glyphcraft_model::{Axis, AxisId, AxisRule, Font, Glyph, Layer, LayerAttrs, Master, Missing, PerAxis, Shape};
 
 use super::axis_refs::{TagEdit, edit_glyphs};
 
@@ -120,7 +120,7 @@ pub(super) fn named_glyphs(glyphs: &[String]) -> Option<String> {
 
 /// What a layer has per axis said on the axes of a font being made, whose axis at each place is the one `from` gives of `axes`. An
 /// intermediate or alternate layer stays one.
-fn carried<T: Missing + PartialEq>(old: &PerAxis<T>, axes: &[Axis], from: &[Option<usize>]) -> PerAxis<T> {
+fn carried<T: Missing<AxisId> + PartialEq>(old: &PerAxis<T>, axes: &[Axis], from: &[Option<usize>]) -> PerAxis<T> {
     if old.is_empty() {
         return PerAxis::default();
     }

@@ -448,7 +448,7 @@ impl Table {
     }
 
     /// A cell that is written in stays with its letters, and what is typed in it stays.
-    pub fn carry(&mut self, names: &Names<'_>) {
+    pub(super) fn carry(&mut self, names: &Names<'_>) {
         if let Some(writing) = &mut self.writing {
             std::iter::once(&mut writing.name).chain(&mut writing.names).for_each(|name| names.shared(name));
         }

@@ -449,7 +449,12 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
         }
     }
     if let Some(target) = o.units_per_em {
-        font = glyphcraft_fontinfo::scale::scale_font(&font, target).map_err(|e| p.bad(e.to_string()))?;
+        let (scaled, notes) = glyphcraft_fontinfo::scale::scale_font_reporting(&font, target).map_err(|e| p.bad(e.to_string()))?;
+        warnings.extend(notes);
+        if scaled.units_per_em != font.units_per_em {
+            warnings.extend(glyphcraft_fontinfo::scale::unscaled_texts(&scaled));
+        }
+        font = scaled;
     }
     let units_per_em = (before.units_per_em != font.units_per_em).then_some((before.units_per_em, font.units_per_em));
     // Counted among the glyphs that are written: a table drops the others below.
