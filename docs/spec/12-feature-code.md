@@ -47,6 +47,12 @@ for step 8 because steps 3-5 change line and column positions.
 Edit View uses the same pipeline for the current master after `font.features.compile`
 (`features.menuNeedsCompile`, `features.previewScope` in the Edit View inventory).
 
+Previews and checks run step 2 as an export does: not for a UFO or designspace, and not where Update Features or
+DisableAllAutomaticBehaviour turns it off. So a glyph renamed after the last Update breaks nothing in the editor that
+exports right. The font's stored code stays as it is, and the Features tab shows it. An error is placed in the stored
+code; one in automatic code that differs from the stored code has no place, and its message starts with the entry's name.
+`crates/compile/src/automatic.rs` keeps the last code written and says what it goes by.
+
 Every export command and the code editor's compile read `include` files from the same folder: the
 folder that holds the UFO (for a designspace, its first UFO), else the source file's folder. Under
 an automation read root, an include is resolved to its real path and checked before it is opened.
@@ -387,6 +393,7 @@ against the reference's output.
 | `cpsp` | Capital Spacing | Uppercase letters exist and the user adds the feature by choosing Capital Spacing from the plus menu at the bottom left of the Features tab. Update never adds it by itself. | A single positioning rule on the uppercase class that widens both sides, of the form `pos @Uppercase <n 0 2n 0>;`; the amount is not documented †. | yes |
 | `locl` | Localized Forms | Glyphs ending in `.loclXXX` where XXX is an OpenType language tag (`.loclENG`, `.loclSVE`). Built-in triggers: idotaccent, i.TRK or i.loclTRK with i (TRK, AZE, CRT, KAZ, TAT); Scommaaccent, Tcommaaccent and their lowercase with the cedilla forms present (ROM, MOL); periodcentered.loclCAT (plus `.case`), L_periodcentered_L.loclCAT, l_periodcentered_l.loclCAT or legacy Ldot, ldot with periodcentered and L or l (CAT); Iacute_J.loclNLD, iacute_j.loclNLD or Jacute, jacute with Iacute and J, or iacute and j (NLD); six-ar and `.urdu` figures such as four-persian.urdu (URD). | Per script and language, a `script`/`language` section holding single substitutions to the localised glyphs (ligature or contextual rules for the Catalan and Dutch cases); languages sharing rules are listed together †. | yes |
 | `cv01-cv99` | Character Variants | Glyphs ending in `.cv01` to `.cv99`. | One feature per number with single substitutions from base to variant. Several variants of one glyph belong in one feature and need manual code such as `sub k from [k.loop k.open k.tall];`. | yes |
+| `zero` | Slashed Zero | Zeros with a form ending in `.zero`, `.slash` or `.slashed` (ours, not in the reference documentation). | One single substitution from each zero to its slashed form. | yes |
 | `ss01-ss20` | Stylistic Sets | Glyphs ending in `.ss01` to `.ss20`. | One feature per number with single substitutions `sub g by g.ss01;`; each set can carry localised names, written as a featureNames block. | yes |
 | `salt` | Stylistic Alternates | An ss01 feature exists. | A copy of the ss01 rules; Adobe Illustrator and Photoshop read this feature for their OpenType panels. | yes |
 | `swsh` | Swashes | Glyphs ending in `.swsh`. | Single substitutions from base to `.swsh` form †. | yes |
