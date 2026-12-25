@@ -242,7 +242,8 @@ pub(crate) fn exported_set(font: &Font, mut resolved: Resolved, options: &crate:
 }
 
 /// The glyphs of a TrueType font exported from `font` at `target`, in its glyph order: the name each has there and its name
-/// in `font`. They are the compile's own steps, without the glyphs of colour layers, which it adds at the end. For text that
+/// in `font`. They are the compile's own steps, without the glyphs it adds at the end: those of colour layers, and in a
+/// variable font those of bracket layers and those split from glyphs with outlines and components. For text that
 /// names glyphs by their index in the exported font. For a variable font setting they are those of its variable font.
 pub fn exported_order(font: &Font, target: &Target, options: &crate::Options) -> Result<Vec<(String, String)>, CompileError> {
     let mut quiet = Vec::new();

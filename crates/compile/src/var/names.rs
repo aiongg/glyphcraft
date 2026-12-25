@@ -267,15 +267,19 @@ impl VariableNames {
     /// [`Self::warnings`] has them.
     pub(crate) fn apply(&self, font: &Font, setting: Option<usize>, designspace: &Designspace, resolved: &mut Resolved) {
         for (key, read) in [(VARIABLE_POSTSCRIPT_NAME, &self.postscript_name), (VARIATIONS_POSTSCRIPT_PREFIX, &self.postscript_prefix)] {
-            let Some(read) = read else { continue };
-            if resolved.params.get(key).is_some() {
-                resolved.params.set(key, Value::String(read.as_str().into()));
-            }
-            if resolved.properties.value(key).is_some() {
+            // Every parameter of the name, also a second one, is read or passed over by now.
+            resolved.params.remove(key);
+            if let Some(read) = read
+                && resolved.properties.value(key).is_some()
+            {
                 resolved.properties.set(key, read, false);
             }
         }
         crate::info::expand_tokens_as(Some(font), resolved, setting, &mut Vec::new());
+        // A prefix none of whose characters a PostScript name can have is no name.
+        if resolved.properties.value(VARIATIONS_POSTSCRIPT_PREFIX).is_some_and(|v| !v.contains(|c: char| c.is_ascii_alphanumeric())) {
+            resolved.properties.remove(VARIATIONS_POSTSCRIPT_PREFIX);
+        }
         resolved.family_name.clone_from(&self.family);
         if let Some(name) = &self.postscript_name {
             resolved.properties.set(POSTSCRIPT_FONT_NAME, name, false);

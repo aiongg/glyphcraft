@@ -2614,6 +2614,18 @@ fn the_names_of_a_variable_font_have_their_tokens_expanded_as_in_a_static_font()
     assert_eq!(name_text(&v.compiled.bytes, StringId::VARIATIONS_POSTSCRIPT_NAME_PREFIX).as_deref(), Some("Cnothing"));
     assert_eq!(v.compiled.warnings.iter().filter(|w| w.contains("`nothing`")).count(), 1, "{:?}", v.compiled.warnings);
     assert!(!v.compiled.warnings.iter().any(|w| w.contains("absent")), "{:?}", v.compiled.warnings);
+    // A second parameter of the name is not read, and a prefix without a character a PostScript name can have is none: its
+    // token is reported once too.
+    let info = Arc::make_mut(&mut f.info);
+    info.params.0.push(text("variationsPostScriptNamePrefix", "D{{{nothing}}}"));
+    let v = build(&f, Some(2));
+    assert_eq!(v.compiled.warnings.iter().filter(|w| w.contains("`nothing`")).count(), 1, "{:?}", v.compiled.warnings);
+    let info = Arc::make_mut(&mut f.info);
+    info.params.remove("variationsPostScriptNamePrefix");
+    info.properties.set("variationsPostScriptNamePrefix", "{{{\u{e4}}}}", false);
+    let v = build(&f, Some(2));
+    assert_eq!(name_text(&v.compiled.bytes, StringId::VARIATIONS_POSTSCRIPT_NAME_PREFIX), None);
+    assert_eq!(v.compiled.warnings.iter().filter(|w| w.contains("`\u{e4}`")).count(), 1, "{:?}", v.compiled.warnings);
 }
 
 /// A master with *Link Metrics* counts with the width and the kerning of the master it follows, in the variable font

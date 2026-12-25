@@ -1421,7 +1421,7 @@ Requests the integrations left for the builder packages:
 | M9.8 | M11 sorts alternate and colour glyphs together; brace sources for composites of non-exported brace glyphs |
 | M9.20 | the Exports tab preview draws interpolated instances; update the `fontInfo.exports.instancePreview` row |
 | M9.14 | kerning and mark variations are not read from variable fonts |
-| M9.4, M9.5 | vertical phantom points and `VVAR`; `OVERLAP_COMPOUND`; the avar version 2 build (M12.33) |
+| M9.4, M9.5 | vertical phantom points and `VVAR`; the avar version 2 build (M12.33) |
 | M10.2 | the Alignment Zones master parameter is not read |
 | M10.19 | the hinted-preview measures of the M10 plan (§ 5) can run against instructed exports; they have not been run. Left in M10.19: instruction deltas for variable fonts, `showPointIndexes` drawing, special layers' own instructions |
 | X.suite2, X.suite3 | `craft-quit` is adopted with M14.3 (native macOS quit and window-close handling; the save prompts are ours); `craft-settings` (`config.toml` with backup and recovery, one-time import of the JSON settings file; pairs with the settings window), after the builder packages above (decision 0008) |

@@ -395,10 +395,12 @@ pub(super) fn variable_picks(p: &Params, font: &Font, warnings: &mut Vec<String>
 /// - another variable font of the run has that PostScript name or that file name, or a static font written beside it has
 ///   a file of that name, in either case;
 /// - it has no PostScript name of its own, so its name ID 6 is that of a static font at its origin, and it is not the
-///   only font of the run in its folder. (Whether that static font is in this run does not matter: the file name does
-///   not depend on which instances are built.)
+///   only font of the run in its folder. (Whether that static font is in this run does not matter here.)
 ///
-/// `ttf` and `otf` subfolders count as one folder here. A font whose name cannot be told keeps its file name too: its
+/// The plan compares with the static fonts it lists, the run with those it has built, so the two can differ when a
+/// static font fails in the build.
+///
+/// `ttf` and `otf` subfolders count as one folder here, and the folders of the export entries are not told apart. A font whose name cannot be told keeps its file name too: its
 /// build says what is wrong with it.
 pub(super) fn name_by_postscript(font: &Font, naming: Naming, picks: &mut [VariablePick], built: &[Value]) -> Result<()> {
     if !naming.postscript_names {
