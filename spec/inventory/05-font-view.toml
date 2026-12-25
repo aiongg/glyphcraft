@@ -508,7 +508,7 @@ observe = [
   "Paste only LSB, then only RSB, onto a glyph of another width: note whether the outline moves and what the width becomes.",
   "Paste As Components onto a glyph with a path, then copy a glyph that uses the target and paste it onto the target: note the component's place in the shape order and what the second paste does.",
 ]
-notes = "The shell's Paste Special (Cmd+Alt+V, Edit › Paste Special) opens dialog.pasteSpecial on the copied glyphs on the system clipboard. Release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs4.0-4000.html): an option leaves the background out of Paste Special (4.0, build 3849), and the dialog was reworked (builds 3841, 3872). A locked glyph the paste would change is skipped and listed in `skipped`."
+notes = "The shell's Paste Special (Cmd+Alt+V, Edit › Paste Special) opens dialog.pasteSpecial on the copied glyphs on the system clipboard. Release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs4.0-4000.html): an option leaves the background out of Paste Special (4.0, build 3849), and the dialog was reworked (builds 3841, 3872). A locked glyph the paste would change is skipped and listed in `skipped`, as is a master that a target of As Components has no layer for."
 
 # ───────────────────────────── Glyph properties ─────────────────────────────
 
