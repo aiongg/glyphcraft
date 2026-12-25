@@ -106,21 +106,21 @@ const COMMANDS: &[UiCommand] = &[
     },
     UiCommand {
         id: "audit.revealIssue",
-        label: "Reveal Issue",
+        label: "Reveal Problem",
         menu: &[],
         shortcut: None,
         params: "{result: id (from the panel's last run, else from the document's last audit.run), runId?: id (refused unless the panel lists that run)} a glyph result: shows the glyph on the result's layer, selects the nodes and components it reports and zooms to them; a result naming a Font Info field: shows Font Info on its tab; a family result: makes the first open document among its fonts active. The result becomes the panel's current and only selected result",
     },
     UiCommand {
         id: "audit.nextIssue",
-        label: "Next Issue",
+        label: "Next Problem",
         menu: &[],
         shortcut: None,
         params: "{scope?: \"font\" (default) | \"glyph\" (the results of the shown glyph), runId?: id} reveals the listed result after the current one, as audit.revealIssue does, wrapping after the last; the panel's filters decide what is listed. Refused when nothing is listed",
     },
     UiCommand {
         id: "audit.previousIssue",
-        label: "Previous Issue",
+        label: "Previous Problem",
         menu: &[],
         shortcut: None,
         params: "{scope?: \"font\" (default) | \"glyph\" (the results of the shown glyph), runId?: id} reveals the listed result before the current one, as audit.revealIssue does, wrapping before the first. Refused when nothing is listed",
@@ -818,7 +818,7 @@ fn ignore(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), String>
             ("audit.ignoreIssue", Value::Object(p))
         })
         .collect();
-    if let Some(msg) = one_step("Ignore Issues", steps) {
+    if let Some(msg) = one_step("Ignore Problems", steps) {
         app.apply_msg(msg)?;
     }
     again(app)
@@ -858,7 +858,7 @@ fn unignore(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), Strin
     let ids = results_param(app, &run, p, |i| i.ignored)?;
     let calls = ids.iter().filter_map(|id| run.item(id)).map(unignore_params).collect();
     let steps = once(calls).into_iter().map(|params| ("audit.unignoreIssue", params)).collect();
-    let msg = one_step("Stop Ignoring Issues", steps).ok_or("no selected result is ignored")?;
+    let msg = one_step("Stop Ignoring Problems", steps).ok_or("no selected result is ignored")?;
     bring_font(app, &run)?;
     app.apply_msg(msg)?;
     again(app)

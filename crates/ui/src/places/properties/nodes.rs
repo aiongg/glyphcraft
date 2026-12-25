@@ -70,7 +70,7 @@ craft::ui::words! {
         edit_shape: "glyphcraftNode.editShape" = "Edit Shape";
         scale_across: "glyphcraftNode.scaleAcross" = "Horizontal scale";
         scale_up: "glyphcraftNode.scaleUp" = "Vertical scale";
-        turns_with: "glyphcraftNode.turnsWith" = "Turns with";
+        turns_with: "glyphcraftNode.turnsWith" = "Rotates with";
         next_side: "glyphcraftNode.nextSide" = "Next segment";
         both_sides: "glyphcraftNode.bothSides" = "Both segments";
         side_before: "glyphcraftNode.sideBefore" = "Previous segment";

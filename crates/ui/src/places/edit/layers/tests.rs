@@ -248,7 +248,7 @@ fn without_a_drawing_every_button_of_the_bottom_row_is_off() {
     choose(&mut t, "Layer 1");
     let names = [
         "Add Glyph to Background",
-        "Add Style to Background",
+        "Add Instance to Background",
         "Add Picture to Background",
         "Add Color Layer",
         "New Version",
@@ -321,7 +321,7 @@ fn an_intermediate_drawing_made_between_two_masters_has_its_place_in_properties(
     t.frames(8);
     let place = |t: &TestApp| layers(t).iter().find_map(|l| l.info.attrs.coordinates.values().next().copied().flatten());
     assert_eq!(place(&t), Some(500.0));
-    set(&mut t, "Place: Weight", "400");
+    set(&mut t, "Position: Weight", "400");
     assert_eq!(place(&t), Some(400.0));
 }
 
@@ -331,12 +331,12 @@ fn properties_leave_an_intermediate_drawing_with_the_canvas() {
     let mut t = at(MEDIUM);
     press(&mut t, "Add Intermediate Layer");
     t.frames(8);
-    assert!(found(&mut t, "Place: Weight").is_some());
+    assert!(found(&mut t, "Position: Weight").is_some());
     let on = t.app.view.layers.layers.get("n").cloned();
     let master = layers(&t).into_iter().find(|l| Some(&l.id) == on.as_ref()).unwrap().master;
     t.ok("engine.execute", json!({"command": "layers.select", "params": {"glyphs": ["n"], "layer": master}}));
     t.frames(4);
-    assert!(found(&mut t, "Place: Weight").is_none());
+    assert!(found(&mut t, "Position: Weight").is_none());
 }
 
 /// Where an intermediate drawing stands, Layers has it by its name and shows it, and offers no second one.
@@ -700,13 +700,13 @@ fn every_row_of_the_menus_of_layers_does_something() {
         let mut t = at(BOLD);
         press(&mut t, "New Version");
         for layer in layers(&t).iter().filter(|l| is_version(l)) {
-            let params = json!({"glyph": "n", "layer": layer.id, "name": "Kept"});
+            let params = json!({"glyph": "n", "layer": layer.id, "name": "Saved in"});
             t.ok("engine.execute", json!({"command": "layers.rename", "params": params}));
         }
         t.frames(4);
         t
     };
-    every_row_works(version, |t| menu_of(t, "Kept"));
+    every_row_works(version, |t| menu_of(t, "Saved in"));
     every_row_works(version, |t| {
         menu_with(t, "Compare Versions\u{2026}");
     });
@@ -804,7 +804,7 @@ fn w_opens_the_list_of_styles_and_later_hides_and_shows_the_ones_one_added() {
     assert_eq!(styles(&t), bold(true));
     key(&mut t, "w", json!({}));
     assert_eq!(styles(&t), bold(false));
-    pick(&mut t, "Show Styles in Background");
+    pick(&mut t, "Show Instances in Background");
     assert_eq!(styles(&t), bold(true));
     t.ok("engine.execute", json!({"command": "places.showStyles", "params": {}}));
     t.frames(4);
@@ -820,7 +820,7 @@ fn the_menu_and_search_have_what_stands_behind_with_its_state() {
     let all = elements(&mut t);
     let row = |name: &str| all.iter().find(|e| e["label"] == name && e["role"].as_str().is_some_and(|r| r.starts_with("menuItem"))).unwrap();
     let state = |name: &str| (row(name)["toggled"] == true, row(name)["enabled"] == true);
-    let states = ["Show Similar Glyph", "Show Styles in Background", "Show Last Saved"].map(state);
+    let states = ["Show Similar Glyph", "Show Instances in Background", "Show Last Saved"].map(state);
     assert_eq!(states, [(true, true), (false, true), (false, false)]);
     key(&mut t, "Escape", json!({}));
     t.frames(2);
@@ -837,7 +837,7 @@ fn the_menu_and_search_have_what_stands_behind_with_its_state() {
     assert_eq!(found(&mut t, "Show Similar Glyph"), "Show Similar Glyph");
     assert_eq!(found(&mut t, "Show Last Saved"), "Show Last Saved: Save the font first");
     go(&mut t, json!({"place": "weights"}));
-    assert_eq!(found(&mut t, "Show Styles in Background"), "Show Styles in Background: Go to Edit first");
+    assert_eq!(found(&mut t, "Show Instances in Background"), "Show Instances in Background: Go to Edit first");
     assert!(t.error("engine.execute", json!({"command": "places.showStyles", "params": {}})).contains("Edit does not show"));
 }
 

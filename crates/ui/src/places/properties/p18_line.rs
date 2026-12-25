@@ -43,9 +43,9 @@ craft::ui::words! {
         size: "glyphcraftLine.size" = "Size";
         spacing: "glyphcraftLine.spacing" = "Line spacing";
         /// The list of the styles of a font without axes.
-        style: "glyphcraftLine.style" = "Style";
+        style: "glyphcraftLine.style" = "Instance";
         axes: "glyphcraftLine.axes" = "Axes";
-        add_style: "glyphcraftLine.addStyle" = "Add Style";
+        add_style: "glyphcraftLine.addStyle" = "Add Instance";
         reset: template "glyphcraftLine.reset" = "Reset {axis}";
         features: "glyphcraftLine.features" = "Features";
         /// The features no reader switches.

@@ -34,7 +34,7 @@ craft::ui::words! {
         width: "glyphcraftArrange.width" = "Width";
         height: "glyphcraftArrange.height" = "Height";
         /// Under the name of a field: what one can type beside a number.
-        moves_by: "glyphcraftArrange.movesBy" = "+10 moves it by 10, +-10 moves it back by 10";
+        moves_by: "glyphcraftArrange.movesBy" = "+10 adds 10, +-10 subtracts 10";
         grows_by: "glyphcraftArrange.growsBy" = "+10 or -10 changes it by 10, 105% makes it larger by 5%";
         keep: "glyphcraftArrange.keep" = "Keep proportions";
         /// The steps in the history.

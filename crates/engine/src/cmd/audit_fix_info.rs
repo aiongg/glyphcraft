@@ -24,7 +24,7 @@ use std::sync::Arc;
 use glyphcraft_compile::{Flavour, Options, ot_round};
 use glyphcraft_geom::Shape as _;
 use glyphcraft_model::plist::{Num, Number, Str, Value as Plist};
-use glyphcraft_model::{Font, Instance, Master, Params as InfoParams, Properties, PropertyValue, Target};
+use glyphcraft_model::{Axis, Font, Instance, Master, Params as InfoParams, Properties, PropertyValue, Target};
 use serde_json::json;
 use skrifa::raw::TableProvider as _;
 
@@ -854,10 +854,9 @@ fn clean_instances(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new(CLEAN_INSTANCES, v)?;
     let dry = p.bool_or("dryRun", false)?;
     apply(s, "Clean Up Instances", dry, |font, log| {
-        let axes = font.axes.len();
         let mut kept: Vec<Instance> = Vec::new();
         for inst in font.instances.iter().filter(|i| is_static(i)) {
-            if kept.iter().any(|k| same_instance(k, inst, axes)) {
+            if kept.iter().any(|k| same_instance(k, inst, &font.axes)) {
                 log.note("instance", &inst.name, "removed", json!(inst.name), Value::Null);
             } else {
                 kept.push(inst.clone());

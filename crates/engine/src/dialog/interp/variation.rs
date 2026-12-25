@@ -224,7 +224,7 @@ fn variation_fields(session: &Session) -> Vec<Field> {
         Field::number("location", "Location", -MAX_COORDINATE, MAX_COORDINATE, place, "The new master's coordinate on the axis"),
         choice("from", "Copy of", masters(font), "The master the new one copies, with its layers and kerning"),
         Field::text("name", "Master Name", MAX_NAME_LEN, "The new master's name; empty names it after the original, the axis and the location"),
-        Field::bool("style", "Becomes a File", true, "Adds a style for the new master, so that it is written with the others"),
+        Field::bool("style", "Becomes a File", true, "Adds an instance for the new master, so that it is written with the others"),
     ]
 }
 

@@ -794,7 +794,7 @@ notes = "GlyphCraft (crates/engine/src/cmd/appearance.rs). dark says the system 
 
 [[command]]
 id = "app.licences"
-label = "Get Licences"
+label = "Get Licenses"
 menu = []
 shortcut = ""
 kind = "engine"

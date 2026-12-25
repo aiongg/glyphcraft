@@ -179,14 +179,14 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Paste Font Info Rows",
         &[],
         None,
-        "{} paste the rows on the clipboard into the font, masters or exports the shown Font Info tab shows, as one undo step",
+        "{} paste the rows on the clipboard into the font, masters or instances the shown Font Info tab shows, as one undo step",
     ),
     window(
         "font.info.rows.delete",
         "Delete Font Info Rows",
         &[],
         None,
-        "{} remove the selected rows of the shown Font Info tab from every master or export it shows, as one undo step; built-in fields stay",
+        "{} remove the selected rows of the shown Font Info tab from every master or instance it shows, as one undo step; built-in fields stay",
     ),
     window(
         "font.info.features.select",
@@ -197,7 +197,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
     ),
     window(
         "font.info.exports.select",
-        "Select Exports",
+        "Select Instances",
         &[],
         None,
         "{instances: [index]} select entries of the Exports tab's list; the fields at the right edit every selected entry. An empty list selects the first entry",
@@ -447,7 +447,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "About GlyphCraft",
         &["Help"],
         None,
-        "{} show the version, the graphics backend and the licences of GlyphCraft and of what it ships",
+        "{} show the version, the graphics backend and the licenses of GlyphCraft and of what it ships",
     ),
     window(
         "macroPanel.setText",
@@ -976,10 +976,10 @@ pub(super) const ROWS: &[WindowSpec] = &[
     ),
     window(
         "textPreview.setStyle",
-        "Preview Font Style",
+        "Preview Master or Instance",
         &[],
         None,
-        "{instance?: name | index into styles} the style the preview draws: a master, or an instance at a master's location. Without instance the preview follows the current master",
+        "{instance?: name | index into styles} what the preview draws: a master, or an instance at a master's location. Without instance the preview follows the current master",
     ),
     window(
         "textPreview.setFontSize",
@@ -1126,21 +1126,21 @@ pub(super) const ROWS: &[WindowSpec] = &[
     ),
     window(
         "audit.revealIssue",
-        "Reveal Issue",
+        "Reveal Problem",
         &[],
         None,
         "{result: id (from the panel's last run, else from the document's last audit.run), runId?: id (refused unless the panel lists that run)} a glyph result: shows the glyph on the result's layer, selects the nodes and components it reports and zooms to them; a result naming a Font Info field: shows Font Info on its tab; a family result: makes the first open document among its fonts active. The result becomes the panel's current and only selected result",
     ),
     window(
         "audit.nextIssue",
-        "Next Issue",
+        "Next Problem",
         &[],
         None,
         "{scope?: \"font\" (default) | \"glyph\" (the results of the shown glyph), runId?: id} reveals the listed result after the current one, as audit.revealIssue does, wrapping after the last; the panel's filters decide what is listed. Refused when nothing is listed",
     ),
     window(
         "audit.previousIssue",
-        "Previous Issue",
+        "Previous Problem",
         &[],
         None,
         "{scope?: \"font\" (default) | \"glyph\" (the results of the shown glyph), runId?: id} reveals the listed result before the current one, as audit.revealIssue does, wrapping before the first. Refused when nothing is listed",
@@ -1269,7 +1269,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Show All Masters",
         &["Edit"],
         None,
-        "{glyph?: name (default: the edited glyph)} insert the glyph into the Edit View tab's text after the edited glyph, once for each of its master layers and then once for each intermediate and alternate layer, in the Layers panel's order; each stands in its own layer, which is the active layer while the cursor is before it. ui.inspect lists the layers under editText.layers. In the window with places the text stays as it is: the glyph stands over it once for each weight of the row that has a drawing, in a line of its own",
+        "{glyph?: name (default: the edited glyph)} insert the glyph into the Edit View tab's text after the edited glyph, once for each of its master layers and then once for each intermediate and alternate layer, in the Layers panel's order; each stands in its own layer, which is the active layer while the cursor is before it. ui.inspect lists the layers under editText.layers. In the window with places the text stays as it is: the glyph stands over it once for each master or instance of the row that has a drawing, in a line of its own",
     ),
     window(
         "editView.toggleFeature",
@@ -1537,7 +1537,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Go to Place",
         &[],
         None,
-        "{place: start | glyphs | edit | marks | features | weights | proof | release, glyph?: name, master?: id (goes to the place it is drawn at; weights: brings Masters to the front with it selected, and beside an Edit it is linked to no line moves), fit?: bool (edit: false leaves the zoom as it is, where the glyph is otherwise shown large), line?: new (edit: the glyph, or the caret, in a new line), side?: left | right (edit), weight?: index in the row of weights, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (edit), pair?: [name, name] (edit), spot?: name of an anchor (marks), tool?: id of a tool (edit; the places draw, space and kern of older versions open edit with the tool select, space or kern, and change and compare open it with the panel Batch Edit or Compare), view?: masters | styles | axes | letter | word (weights), color?: shape | layers (edit: the color of the selected shapes, the list of color layers), rows?: {layer: id, shapes: [index]} (edit: the paths and components whose rows are lit in the panel Layers, once that drawing shows), checks?: font | files (edit: what the panel Checks is about), transform?: panel | batch (edit: the panel Transform shows its first tab, or Batch Edit gets a step that scales unless one scales, slants or moves; opens no panel), batch?: bool (edit, in the first place: the view of Batch Edit opens once its panel shows, where its recipe does something), step?: {kind: shape | accent | replace, part: name (shape: a corner glyph or a cap; accent: a mark; replace: the new part, which may be left open), from?: name (replace: the part it takes the place of), height?: baseline | xHeight | capHeight | ascender | descender, side?: left | right | both, source?: name of the glyph the shape comes from (all three with shape)} (place change, in the first place: Batch Edit shows this step alone for all glyphs in every master, and one's own recipe comes back when the panel closes), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), with?: saved | id of a version, or path?: a font file (edit: the panel Compare sets the font against it), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), groups?: name of a glyph (edit, with the tool kern: the kerning groups large, at that glyph), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
+        "{place: start | glyphs | edit | marks | features | weights | proof | release, glyph?: name, master?: id (goes to the place it is drawn at; weights: brings Masters to the front with it selected, and beside an Edit it is linked to no line moves), fit?: bool (edit: false leaves the zoom as it is, where the glyph is otherwise shown large), line?: new (edit: the glyph, or the caret, in a new line), side?: left | right (edit), weight?: index in the row of masters and instances, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (edit), pair?: [name, name] (edit), spot?: name of an anchor (marks), tool?: id of a tool (edit; the places draw, space and kern of older versions open edit with the tool select, space or kern, and change and compare open it with the panel Batch Edit or Compare), view?: masters | styles | axes | letter | word (weights), color?: shape | layers (edit: the color of the selected shapes, the list of color layers), rows?: {layer: id, shapes: [index]} (edit: the paths and components whose rows are lit in the panel Layers, once that drawing shows), checks?: font | files (edit: what the panel Checks is about), transform?: panel | batch (edit: the panel Transform shows its first tab, or Batch Edit gets a step that scales unless one scales, slants or moves; opens no panel), batch?: bool (edit, in the first place: the view of Batch Edit opens once its panel shows, where its recipe does something), step?: {kind: shape | accent | replace, part: name (shape: a corner glyph or a cap; accent: a mark; replace: the new part, which may be left open), from?: name (replace: the part it takes the place of), height?: baseline | xHeight | capHeight | ascender | descender, side?: left | right | both, source?: name of the glyph the shape comes from (all three with shape)} (place change, in the first place: Batch Edit shows this step alone for all glyphs in every master, and one's own recipe comes back when the panel closes), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), with?: saved | id of a version, or path?: a font file (edit: the panel Compare sets the font against it), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), groups?: name of a glyph (edit, with the tool kern: the kerning groups large, at that glyph), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
     ),
     window(
         "places.arrange",
@@ -1603,7 +1603,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Color Shape",
         &[],
         None,
-        "{} go to the color of the shapes selected in Edit: on the black drawing to the glyph's full-color layer, which is added in every weight when the glyph has no color layer, else to its uppermost one, with the same shapes selected and their colors open; refused while Edit does not show",
+        "{} go to the color of the shapes selected in Edit: on the black drawing to the glyph's full-color layer, which is added in every master when the glyph has no color layer, else to its uppermost one, with the same shapes selected and their colors open; refused while Edit does not show",
     ),
     window(
         "places.showSimilarGlyph",
@@ -1616,10 +1616,10 @@ pub(super) const ROWS: &[WindowSpec] = &[
     .fixed(),
     window(
         "places.showStyles",
-        "Show Styles in Background",
+        "Show Instances in Background",
         &[],
         Some("W"),
-        "{} show or hide the styles added to the background of Layers in Edit; with none added, open the list of styles to add; refused while Edit does not show",
+        "{} show or hide the instances added to the background of Layers in Edit; with none added, open the list of instances to add; refused while Edit does not show",
     )
     .when("editView")
     .fixed(),

@@ -54,7 +54,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Replace with Corner",
             ["Path", "Nodes"],
             None,
-            "{glyph: name, layer?: id, side?, segments?: [[shape, node]] (or segment: [shape, node]), shapes?: [index] (open paths)} deletes each segment, or the gap between the ends of each open path in `shapes`, and extends the two neighbouring segments along their end directions to the point where they meet, which becomes one corner node (the open path becomes closed). One segment or gap per path. Refused when the neighbours are within 5° of parallel or meet behind the segment → {selection: {glyph, layer, points}} (the corner nodes)",
+            "{glyph: name, layer?: id, side?, segments?: [[shape, node]] (or segment: [shape, node]), shapes?: [index] (open paths)} deletes each segment, or the gap between the ends of each open path in `shapes`, and extends the two neighboring segments along their end directions to the point where they meet, which becomes one corner node (the open path becomes closed). One segment or gap per path. Refused when the neighbors are within 5° of parallel or meet behind the segment → {selection: {glyph, layer, points}} (the corner nodes)",
             has_doc,
             replace_with_corner
         )

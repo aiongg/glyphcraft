@@ -693,7 +693,7 @@ fn build_instance(
                     failed = Some(incompatible(font, &sources));
                 }
                 if !g.export {
-                    notes.push(format!("glyph `{}` does not export and its layers are not compatible; the instance takes its nearest layer", g.name));
+                    notes.push(format!("glyph `{}` does not export and its layers do not match; the instance takes its nearest layer", g.name));
                 }
                 fallback.ok_or_else(|| incompatible(font, &sources))?
             }

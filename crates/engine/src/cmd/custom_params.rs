@@ -35,7 +35,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Custom Parameters",
             [],
             None,
-            "{scope: \"font\"|\"master\"|\"instance\", target?: id|name|index (needed when the font has more than one master or instance)} the custom parameters of the font, of one master or of one export, in row order → {scope, target?: {index, id, name}, parameters: [{row, name, index (among the rows of this name), value, enabled, known, canonical? (the catalogue's spelling when the row uses another), kind?, duplicate? (another row of a parameter that takes one value counts instead)}]}",
+            "{scope: \"font\"|\"master\"|\"instance\", target?: id|name|index (needed when the font has more than one master or instance)} the custom parameters of the font, of one master or of one instance, in row order → {scope, target?: {index, id, name}, parameters: [{row, name, index (among the rows of this name), value, enabled, known, canonical? (the catalog's spelling when the row uses another), kind?, duplicate? (another row of a parameter that takes one value counts instead)}]}",
             has_doc,
             list
         ),
@@ -44,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Describe Custom Parameters",
             [],
             None,
-            "{scope?: \"font\"|\"master\"|\"instance\", query?: string} search the catalogue of known custom parameters: names and other spellings first, then descriptions, any case; with scope, only the parameters allowed there → {count, parameters: [{name, aliases, kind: \"bool\"|\"number\"|\"string\"|\"list\"|\"dict\"|\"localized\", scopes: [scope], scopesStated, effect, milestone, units, repeatable, property (a name property: written to the General fields), choices: [string] (the values it takes; empty for a free value), checked (the value has a value list, syntax or range beyond its kind), summary}]}",
+            "{scope?: \"font\"|\"master\"|\"instance\", query?: string} search the catalog of known custom parameters: names and other spellings first, then descriptions, any case; with scope, only the parameters allowed there → {count, parameters: [{name, aliases, kind: \"bool\"|\"number\"|\"string\"|\"list\"|\"dict\"|\"localized\", scopes: [scope], scopesStated, effect, milestone, units, repeatable, property (a name property: written to the General fields), choices: [string] (the values it takes; empty for a free value), checked (the value has a value list, syntax or range beyond its kind), summary}]}",
             always,
             describe
         ),
@@ -53,7 +53,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Custom Parameter",
             [],
             None,
-            "{scope: \"font\"|\"master\"|\"instance\", targets?: id|name|index or a list of them (needed when the font has more than one master or instance), name: string, value?: any} add a parameter row at the end of each target's list, as one undo step. A known parameter's value is checked against its kind and syntax and stored normalised (numbers in text read as numbers, a text for a list is split into lines); without value it gets its kind's empty value. Another spelling is stored under the catalogue's name. A name property (designers, versionString…) is written to the target's properties instead and refused where it is already set, and on a master where font.info.listFields does not offer it. An unknown name is kept as given and needs a value. A value naming a master or palette the font lacks is kept with a warning → {scope, targets, name, property, value, warnings?: [string]}",
+            "{scope: \"font\"|\"master\"|\"instance\", targets?: id|name|index or a list of them (needed when the font has more than one master or instance), name: string, value?: any} add a parameter row at the end of each target's list, as one undo step. A known parameter's value is checked against its kind and syntax and stored normalized (numbers in text read as numbers, a text for a list is split into lines); without value it gets its kind's empty value. Another spelling is stored under the catalog's name. A name property (designers, versionString…) is written to the target's properties instead and refused where it is already set, and on a master where font.info.listFields does not offer it. An unknown name is kept as given and needs a value. A value naming a master or palette the font lacks is kept with a warning → {scope, targets, name, property, value, warnings?: [string]}",
             has_doc,
             add
         ),

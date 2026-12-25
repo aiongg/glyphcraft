@@ -58,9 +58,9 @@ craft::ui::words! {
         checking_again: "glyphcraftReleaseFiles.checkingAgain" = "Checking again: earlier result";
         /// The button meanwhile: the files are written once the check is through.
         export_after_check: "glyphcraftReleaseFiles.exportAfterCheck" = "Export After Checking";
-        masters: template "glyphcraftReleaseFiles.masters" = "Masters don't match: {masters}";
+        masters: template "glyphcraftReleaseFiles.masters" = "Masters don’t match: {masters}";
         /// Where the engine names no master.
-        masters_bare: "glyphcraftReleaseFiles.mastersBare" = "Masters don't match";
+        masters_bare: "glyphcraftReleaseFiles.mastersBare" = "Masters don’t match";
         no_folder: "glyphcraftReleaseFiles.noFolder" = "No folder";
         /// Leads to the cause.
         show_cause: "glyphcraftReleaseFiles.showCause" = "Show";
@@ -76,8 +76,8 @@ craft::ui::words! {
         fix_direction: "glyphcraftReleaseFiles.fixDirection" = "Fix Direction";
         fix_order: "glyphcraftReleaseFiles.fixOrder" = "Fix Order";
         /// What the checks find beside that.
-        others: count "glyphcraftReleaseFiles.others" = "{n} other finding, it doesn't stop the export" | "{n} other findings, none stops the export";
-        no_others: "glyphcraftReleaseFiles.noOthers" = "No other findings";
+        others: count "glyphcraftReleaseFiles.others" = "{n} problem that doesn’t stop the export" | "{n} problems that don’t stop the export";
+        no_others: "glyphcraftReleaseFiles.noOthers" = "No other problems";
         not_checked: "glyphcraftReleaseFiles.notChecked" = "Not checked";
         show_checks: "glyphcraftReleaseFiles.showChecks" = "Show Checks";
         formats: "glyphcraftReleaseFiles.formats" = "Formats";
@@ -88,7 +88,7 @@ craft::ui::words! {
         web: "glyphcraftReleaseFiles.web" = "Web (WOFF2)";
         web_variable: "glyphcraftReleaseFiles.webVariable" = "Variable (WOFF2)";
         variable_settings: "glyphcraftReleaseFiles.variableSettings" = "Variable Font Settings";
-        styles: "glyphcraftReleaseFiles.styles" = "Styles";
+        styles: "glyphcraftReleaseFiles.styles" = "Instances";
         /// Has the checks of the styles be the switches of the font again.
         all: "glyphcraftReleaseFiles.all" = "All";
         /// At a style that the font's own switch leaves out.
@@ -123,12 +123,12 @@ craft::ui::words! {
         left_out: template "glyphcraftReleaseFiles.leftOut" = "Not exported: {styles}";
         /// Why a file is not written, in place of its size and at its style: with the glyphs of each master.
         cant: template "glyphcraftReleaseFiles.cant" = "Unavailable: {what}";
-        unmatched: template "glyphcraftReleaseFiles.unmatched" = "{glyphs} don't match in {masters}";
+        unmatched: template "glyphcraftReleaseFiles.unmatched" = "{glyphs} don’t match in {masters}";
         /// For one glyph.
-        unmatched_one: template "glyphcraftReleaseFiles.unmatchedOne" = "{glyphs} doesn't match in {masters}";
+        unmatched_one: template "glyphcraftReleaseFiles.unmatchedOne" = "{glyphs} doesn’t match in {masters}";
         /// Where the engine names no master.
-        unmatched_bare: template "glyphcraftReleaseFiles.unmatchedBare" = "{glyphs} don't match";
-        unmatched_one_bare: template "glyphcraftReleaseFiles.unmatchedOneBare" = "{glyphs} doesn't match";
+        unmatched_bare: template "glyphcraftReleaseFiles.unmatchedBare" = "{glyphs} don’t match";
+        unmatched_one_bare: template "glyphcraftReleaseFiles.unmatchedOneBare" = "{glyphs} doesn’t match";
         /// Asked before files are written: glyphs without a drawing, which show as blanks where people type them.
         empty: template "glyphcraftReleaseFiles.empty" = "Empty glyphs: {n}";
         leave_out: "glyphcraftReleaseFiles.leaveOut" = "Leave Out";

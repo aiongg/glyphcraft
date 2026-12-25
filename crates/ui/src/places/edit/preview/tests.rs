@@ -47,8 +47,8 @@ fn the_preview_follows_the_line_until_one_chooses_otherwise() {
     for switch in ["Turn Upside Down", "Invert", "Blur", "Show Pixels"] {
         press(&mut t, switch);
     }
-    press(&mut t, "Preview style");
-    press(&mut t, "All Styles");
+    press(&mut t, "Preview instance");
+    press(&mut t, "All Instances");
     // Those with drawings of their own, and Medium between them.
     let font = t.app.session.font().unwrap();
     let styles = font.masters.len() + font.instances.len();

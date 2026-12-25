@@ -235,7 +235,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.layout.languageShaping",
         label: "Language shaping",
-        description: "A language the font nearly covers has a character the font lacks, a sequence that shapes to .notdef or leaves its mark unattached, a letter that does not join, or no localised small-cap i.",
+        description: "A language the font nearly covers has a character the font lacks, a sequence that shapes to .notdef or leaves its mark unattached, a letter that does not join, or no localized small-cap i.",
         profile: Strict,
         thresholds: &[crate::checks::languages::MIN_COVERAGE],
         codes: &["missing-exemplars", "sequence-notdef", "unattached-mark", "unjoined-letter", "missing-localised-form"],

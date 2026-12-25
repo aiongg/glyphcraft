@@ -87,11 +87,11 @@ craft::ui::words! {
         corners: "glyphcraftSetRules.corners" = "Corner components";
         anchors: "glyphcraftSetRules.anchors" = "Anchors";
         with_part: "glyphcraftSetRules.withPart" = "Component";
-        own_data: "glyphcraftSetRules.ownData" = "Own glyph data";
+        own_data: "glyphcraftSetRules.ownData" = "Custom glyph data";
         notes: "glyphcraftSetRules.notes" = "Annotations";
         aligned: "glyphcraftSetRules.aligned" = "Aligned components";
         follows: "glyphcraftSetRules.follows" = "Linked sidebearings";
-        stale: "glyphcraftSetRules.stale" = "Out of step";
+        stale: "glyphcraftSetRules.stale" = "Sidebearings out of date";
         lost: "glyphcraftSetRules.lost" = "Broken links";
         picture: "glyphcraftSetRules.picture" = "Background image";
         grouped: "glyphcraftSetRules.grouped" = "Kerning group";

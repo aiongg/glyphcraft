@@ -64,12 +64,12 @@ craft::ui::words! {
         text_page: "glyphcraftProof.textPage" = "Text page";
         waterfall: "glyphcraftProof.waterfall" = "Waterfall";
         glyphs: "glyphcraftProof.glyphs" = "Glyph table";
-        all_styles: "glyphcraftProof.allStyles" = "All Styles";
+        all_styles: "glyphcraftProof.allStyles" = "All Instances";
         kerning: "glyphcraftProof.kerning" = "Kerning";
         languages: "glyphcraftProof.languages" = "Languages";
         text: "glyphcraftProof.text" = "Text";
         samples: "glyphcraftProof.samples" = "Sample texts";
-        capitals: "glyphcraftProof.capitals" = "Capitals and figures";
+        capitals: "glyphcraftProof.capitals" = "Uppercase and figures";
         letters: "glyphcraftProof.letters" = "Glyphs in words";
         own: "glyphcraftProof.own" = "My texts";
         /// Among My texts: one that is not written yet.
@@ -78,11 +78,11 @@ craft::ui::words! {
         language: "glyphcraftProof.language" = "Language";
         /// Before the word lists, in the place of the language while the text is Glyphs in words.
         words: "glyphcraftProof.words" = "Words";
-        style: "glyphcraftProof.style" = "Style";
+        style: "glyphcraftProof.style" = "Instance";
         size: "glyphcraftProof.size" = "Size";
         lead: "glyphcraftProof.lead" = "Line spacing";
         text_field: "glyphcraftProof.textField" = "Text of the page";
-        remove: "glyphcraftProof.remove" = "Remove Text";
+        remove: "glyphcraftProof.remove" = "Delete Text";
         removed: "glyphcraftProof.removed" = "The text is gone. Undo brings it back.";
         /// After Undo brought back a removed text over the one that was typed since.
         aside: "glyphcraftProof.aside" = "The text you typed since is set aside. Redo brings it back, as long as nothing else is changed.";
@@ -123,10 +123,10 @@ craft::ui::words! {
         icelandic: "glyphcraftProof.icelandic" = "Icelandic";
         portuguese: "glyphcraftProof.portuguese" = "Portuguese";
         /// Below the last style of the page: the font has `{count}` that do not show.
-        styles_more: template "glyphcraftProof.stylesMore" = "More styles: {count}";
+        styles_more: template "glyphcraftProof.stylesMore" = "More instances: {count}";
         nothing: "glyphcraftProof.nothing" = "Empty Page";
         /// Over the page: `{letters}` are the letters with their weights, `j (Light, Medium)`.
-        no_blend: template "glyphcraftProof.noBlend" = "Drawings don’t blend: {letters}";
+        no_blend: template "glyphcraftProof.noBlend" = "Masters don’t match: {letters}";
         no_drawing: template "glyphcraftProof.noDrawing" = "No drawing: {letters}";
         cut: "glyphcraftProof.cut" = "Text too long: only the beginning is printed";
         /// `{what}` are the characters that neither the font nor the one the print has for names has.

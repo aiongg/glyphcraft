@@ -938,7 +938,7 @@ fn set_gradient_position(s: &mut Session, value: &Value) -> Result<Value> {
             }
             GradientKind::Conic { center, .. } => {
                 if end.is_some() {
-                    return Err(p.bad("a conic gradient has one centre: give `start` only"));
+                    return Err(p.bad("a conic gradient has one center: give `start` only"));
                 }
                 *center = start;
             }

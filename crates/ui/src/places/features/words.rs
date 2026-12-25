@@ -78,7 +78,7 @@ craft::ui::words! {
         runs: "glyphcraftRules.runs" = "{name}";
         named: "glyphcraftRules.named" = "by lookup";
         in_lookup: "glyphcraftRules.inLookup" = "Lookup {name}";
-        with_condition: "glyphcraftRules.withCondition" = "Part of an axis";
+        with_condition: "glyphcraftRules.withCondition" = "Only on part of an axis";
         with_flags: "glyphcraftRules.withFlags" = "Skips glyphs";
 
         /// The rules that change the letters of this exception stand where it does not reach them.

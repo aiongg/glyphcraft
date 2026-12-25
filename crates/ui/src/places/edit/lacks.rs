@@ -39,7 +39,7 @@ craft::ui::words! {
     pub struct LacksWords {
         /// A button; {letter} is the character.
         add: template "glyphcraftEditLacks.add" = "Add {letter}";
-        add_all: count "glyphcraftEditLacks.addAll" = "Add all {n}" | "Add all {n}";
+        add_all: count "glyphcraftEditLacks.addAll" = "Add {n} Glyph" | "Add All {n} Glyphs";
     }
 }
 

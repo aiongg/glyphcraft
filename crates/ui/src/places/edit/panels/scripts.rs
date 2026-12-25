@@ -70,11 +70,11 @@ craft::ui::words! {
         changed: template "glyphcraftScripts.changed" = "{script}: changed";
         same: template "glyphcraftScripts.same" = "{script}: nothing changed";
         /// After Delete Script took only the text away.
-        file_stays: "glyphcraftScripts.fileStays" = "The script file can't be read and stays in the folder";
+        file_stays: "glyphcraftScripts.fileStays" = "The script file can’t be read and stays in the folder";
         /// Why the text was not saved.
         no_script: "glyphcraftScripts.noScript" = "The text is no script of the folder";
         no_folder: "glyphcraftScripts.noFolder" = "There is no script folder";
-        folder_name: "glyphcraftScripts.folderName" = "The name of the script folder can't be read";
+        folder_name: "glyphcraftScripts.folderName" = "The name of the script folder can’t be read";
     }
 }
 

@@ -142,7 +142,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.outlines.jaggySegments",
         label: "Spikes",
-        description: "Two neighbouring segments meet at a very sharp angle, which usually marks a spike or a folded-back node.",
+        description: "Two neighboring segments meet at a very sharp angle, which usually marks a spike or a folded-back node.",
         family: Some(PointsAndSegments),
         severity: Warn,
         profile: Outlines,

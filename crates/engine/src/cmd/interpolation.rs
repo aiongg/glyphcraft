@@ -144,9 +144,9 @@ fn incompatible_message(glyph: &str, mismatches: &[Mismatch]) -> String {
     let more = mismatches.len().saturating_sub(MAX_LISTED_MISMATCHES);
     let tail = if more > 0 { format!("; and {more} more") } else { String::new() };
     if listed.is_empty() {
-        format!("`{glyph}` has layers that are not compatible")
+        format!("`{glyph}` has layers that do not match")
     } else {
-        format!("`{glyph}` has layers that are not compatible: {}{tail}", listed.join("; "))
+        format!("`{glyph}` has layers that do not match: {}{tail}", listed.join("; "))
     }
 }
 

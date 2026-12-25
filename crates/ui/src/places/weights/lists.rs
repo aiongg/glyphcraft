@@ -35,12 +35,12 @@ craft::ui::words! {
     /// The words of the lists of the screen Masters.
     pub struct MastersWords {
         masters: "glyphcraftMastersScreen.masters" = "Masters";
-        styles: "glyphcraftMastersScreen.styles" = "Styles";
+        styles: "glyphcraftMastersScreen.styles" = "Instances";
         axes: "glyphcraftMastersScreen.axes" = "Axes";
         properties: "glyphcraftMastersScreen.properties" = "Properties";
         menu: "glyphcraftMastersScreen.menu" = "Panel Menu";
         add_master: "glyphcraftMastersScreen.addMaster" = "Add Master…";
-        add_style: "glyphcraftMastersScreen.addStyle" = "Add Style…";
+        add_style: "glyphcraftMastersScreen.addStyle" = "Add Instance…";
         add_axis: "glyphcraftMastersScreen.addAxis" = "Add Axis…";
         /// Adds a master or a style at the place one looks at.
         here: "glyphcraftMastersScreen.here" = "Here: {name}";
@@ -49,13 +49,13 @@ craft::ui::words! {
         /// What the copy of a master is called.
         copy_of: "glyphcraftMastersScreen.copyOf" = "{name} Copy";
         distribute: "glyphcraftMastersScreen.distribute" = "Distribute Weights Evenly";
-        create_styles: "glyphcraftMastersScreen.createStyles" = "Create Styles from Axes";
+        create_styles: "glyphcraftMastersScreen.createStyles" = "Create Instances from Axes";
         cross_axis: "glyphcraftMastersScreen.crossAxis" = "Cross-Axis Mappings…";
         rename_master: "glyphcraftMastersScreen.renameMaster" = "Rename Master";
         delete_master: "glyphcraftMastersScreen.deleteMaster" = "Delete Master";
-        delete_style: "glyphcraftMastersScreen.deleteStyle" = "Delete Style";
+        delete_style: "glyphcraftMastersScreen.deleteStyle" = "Delete Instance";
         delete_axis: "glyphcraftMastersScreen.deleteAxis" = "Delete Axis";
-        order_styles: "glyphcraftMastersScreen.orderStyles" = "Reorder Styles";
+        order_styles: "glyphcraftMastersScreen.orderStyles" = "Reorder Instances";
         exported: "glyphcraftMastersScreen.exported" = "Exported";
         not_exported: "glyphcraftMastersScreen.notExported" = "Not exported";
         hide_axis: "glyphcraftMastersScreen.hideAxis" = "Hide Axis in Apps";
@@ -69,11 +69,11 @@ craft::ui::words! {
         sample_text: "glyphcraftMastersScreen.sampleText" = "Sample text";
         /// The rows of the middle, for those who hear them.
         master_row: "glyphcraftMastersScreen.masterRow" = "Master {name}";
-        style_row: "glyphcraftMastersScreen.styleRow" = "Style {name}";
+        style_row: "glyphcraftMastersScreen.styleRow" = "Instance {name}";
         map: "glyphcraftMastersScreen.map" = "Map";
         /// A master or a style on the map.
         on_map: "glyphcraftMastersScreen.onMap" = "{name} on map";
-        no_styles: "glyphcraftMastersScreen.noStyles" = "No styles";
+        no_styles: "glyphcraftMastersScreen.noStyles" = "No instances";
         /// The axes of the map, in a font with more than two.
         across: "glyphcraftMastersScreen.across" = "Horizontal axis";
         up: "glyphcraftMastersScreen.up" = "Vertical axis";
