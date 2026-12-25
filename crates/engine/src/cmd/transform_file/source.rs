@@ -385,7 +385,14 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
         font = glyphcraft_fontinfo::scale::scale_font(&font, target).map_err(|e| p.bad(e.to_string()))?;
     }
     let units_per_em = (before.units_per_em != font.units_per_em).then_some((before.units_per_em, font.units_per_em));
-    let glyphs_changed = font.glyphs.iter().filter(|g| before.glyph(&g.name).is_none_or(|old| old.layers != g.layers)).count();
+    // Counted among the glyphs that are written: a table drops the others below.
+    let written = table.map(listed_names);
+    let glyphs_changed = font
+        .glyphs
+        .iter()
+        .filter(|g| written.as_ref().is_none_or(|names| names.contains(g.name.as_str())))
+        .filter(|g| before.glyph(&g.name).is_none_or(|old| old.layers != g.layers))
+        .count();
     if let Some(entries) = table {
         font = keep_listed(font, entries)?;
     }
@@ -429,10 +436,15 @@ fn kerning(ctx: &Ctx<'_>, font: &mut Font, m: [f64; 6], widths: Widths, whole: b
     Ok(())
 }
 
+/// The glyphs a glyph table keeps, by the names they have in the source.
+fn listed_names(entries: &[GlyphTableEntry]) -> BTreeSet<&str> {
+    entries.iter().filter_map(|e| if let GlyphKey::Name(n) = &e.source { Some(n.as_str()) } else { None }).collect()
+}
+
 /// The font with only the glyphs the table lists, renamed as it says. A listed composite of a
 /// glyph that goes is turned into outlines.
 fn keep_listed(font: Font, entries: &[GlyphTableEntry]) -> Result<Font> {
-    let listed: BTreeSet<&str> = entries.iter().filter_map(|e| if let GlyphKey::Name(n) = &e.source { Some(n.as_str()) } else { None }).collect();
+    let listed = listed_names(entries);
     let unlisted: Vec<String> = font.glyphs.iter().filter(|g| !listed.contains(g.name.as_str())).map(|g| g.name.clone()).collect();
     let settings = font.info.settings.clone();
     let mut session = Session::new();
