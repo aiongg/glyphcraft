@@ -47,7 +47,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "List Feature Rules",
         [],
         None,
-        "{kind?: \"prefix\"|\"feature\", name?: string, index?: integer (the rules of one entry; default: every prefix, then every feature), feature?: string (a tag: the rules in its code and those of the lookups it runs), glyph?: string (the rules that name this glyph, itself or in a set), kinds?: [\"single\"|\"ligature\"|\"multiple\"|\"alternates\"|\"delete\"|\"contextual\"|\"exception\"|\"position\"|\"lookup\"|\"text\"], ids?: [id] (at most 1,000), from?: integer (default 0), limit?: 1–1,000 (default 200), glyphs?: 0–5,000 (default 24: the most glyphs listed for one set)} the rules of the feature code as it is stored, in the order they stand in, one page at a time → {total, from, next: integer|null, truncated: bool (the code holds more than 300,000 rules), rules: [{id (stays the same until the rule itself changes), entry: {kind, name, index}, feature: tag|null, usedIn: [tags whose code runs the rule's lookup], lookup: name|null, script|null, languages: [tags] (empty: all), flags: string (the lookup flags), condition: string|null, build: \"variable\"|\"static\"|null, disabled: bool, kind (contextual: only beside certain letters; exception: not beside them; text: not understood), change: kind|null (what a contextual rule does; null when it runs lookups), position: \"single\"|\"pair\"|\"cursive\"|\"markToBase\"|\"markToLigature\"|\"markToMark\"|\"contextual\"|null, reverse: bool, each: bool, before, input, after, results: [{text, class: name|null, glyphs: [names], count, complete: bool (false: part of the set could not be read), lookups: [names]}], also: [{before, input, after}], amounts: [{text, letter: index over before, input and after, mark: class|null, numbers: [n]|null}], runs: lookup name|null, origin: \"hand\"|\"app\"|\"generated\", maker: string|null, editable: bool, why: string|null (why it can't be changed and what to do), idle: {repair: bool (font.features.holdException can make it hold), why: string}|null (an exception that keeps no letter from any rule), range: [from, to] (bytes of the entry's code), line, column, text}]}",
+        "{kind?: \"prefix\"|\"feature\", name?: string, index?: integer (the rules of one entry; default: every prefix, then every feature), feature?: string (a tag: the rules in its code and those of the lookups it runs), glyph?: string (the rules that name this glyph, itself or in a set), kinds?: [\"single\"|\"ligature\"|\"multiple\"|\"alternates\"|\"delete\"|\"contextual\"|\"exception\"|\"position\"|\"lookup\"|\"text\"], ids?: [id] (at most 1,000), from?: integer (default 0), limit?: 1–1,000 (default 200), glyphs?: 0–5,000 (default 24: the most glyphs listed for one set), included?: bool (default false: files the code includes are not read; true: read the rules in them too, in the place of the include. Refused when a file can't be read)} the rules of the feature code as it is stored, in the order they stand in, one page at a time → {total, from, next: integer|null, truncated: bool (the code holds more than 300,000 rules), rules: [{id (stays the same until the rule itself changes), entry: {kind, name, index}, feature: tag|null, usedIn: [tags whose code runs the rule's lookup], lookup: name|null, script|null, languages: [tags] (empty: all), flags: string (the lookup flags), condition: string|null, build: \"variable\"|\"static\"|null, disabled: bool, kind (contextual: only beside certain letters; exception: not beside them; text: not understood), change: kind|null (what a contextual rule does; null when it runs lookups), position: \"single\"|\"pair\"|\"cursive\"|\"markToBase\"|\"markToLigature\"|\"markToMark\"|\"contextual\"|null, reverse: bool, each: bool, before, input, after, results: [{text, class: name|null, glyphs: [names], count, complete: bool (false: part of the set could not be read), lookups: [names]}], also: [{before, input, after}], amounts: [{text, letter: index over before, input and after, mark: class|null, numbers: [n]|null}], runs: lookup name|null, origin: \"hand\"|\"app\"|\"generated\", maker: string|null, included: bool (its entry was read with files in it: the rule can't be changed here, and range, line and column count in that longer text), editable: bool, why: string|null (why it can't be changed and what to do), idle: {repair: bool (font.features.holdException can make it hold), why: string}|null (an exception that keeps no letter from any rule), range: [from, to] (bytes of the entry's code), line, column, text}], files?: [names of the files read, from the font's folder] (with included), file?: name|null (with included and feature: the file that holds the feature), code?: string (with included and feature: its blocks in the shared code and the files)}",
         has_doc,
         list
     )]
@@ -102,7 +102,10 @@ pub(super) fn generated(entry: &Snippet, kind: EntryKind) -> String {
 }
 
 /// Why the rule cannot be changed by a command and what to do instead; `None` when it can.
-fn why_not(entry: &Snippet, kind: EntryKind, rule: &Rule) -> Option<String> {
+fn why_not(entry: &Snippet, kind: EntryKind, rule: &Rule, placed: bool) -> Option<String> {
+    if placed {
+        return Some("it is read with the included files in its place. A rule of a file is changed in that file; one of the font can be changed when the rules are read without `included`".to_string());
+    }
     if entry.automatic {
         return Some(generated(entry, kind));
     }
@@ -124,6 +127,8 @@ struct Writer<'a, 's> {
     glyphs: usize,
     /// The exceptions without effect, by id.
     idle: HashMap<&'s str, Idle>,
+    /// The entries that hold text of included files.
+    placed: Option<&'s HashSet<EntryRef>>,
 }
 
 /// Why an exception is without effect, and what to do.
@@ -182,7 +187,8 @@ impl Writer<'_, '_> {
             Build::Variable => Some("variable"),
             Build::Static => Some("static"),
         };
-        let why = why_not(snippet, rule.entry.kind, rule);
+        let placed = self.placed.is_some_and(|entries| entries.contains(&rule.entry));
+        let why = why_not(snippet, rule.entry.kind, rule, placed);
         let users = place.lookup.as_ref().and_then(|l| self.users.get(l));
         let mut out = json!({
             "id": rule.id,
@@ -205,9 +211,13 @@ impl Writer<'_, '_> {
             "runs": rule.runs,
             "origin": origin,
             "maker": rule.maker,
+            "included": placed,
             "editable": why.is_none(),
             "why": why,
-            "idle": self.idle.get(rule.id.as_str()).map(|i| json!({ "repair": i.repair, "why": says_idle(*i) })),
+            "idle": self.idle.get(rule.id.as_str()).map(|i| {
+                let idle = Idle { repair: i.repair && !placed };
+                json!({ "repair": idle.repair, "why": says_idle(idle) })
+            }),
             "range": [rule.span.start, rule.span.end],
             "line": line,
             "column": column,
@@ -228,7 +238,13 @@ fn list(s: &mut Session, raw: &Value) -> Result<Value> {
     let p = Params::new(RULES, raw)?;
     let data = s.glyph_data()?;
     let font = s.font()?;
-    let features: &Features = &font.features;
+    let placed = if p.bool_or("included", false)? {
+        let dir = s.doc()?.path.as_deref().and_then(super::shared::source_feature_dir);
+        Some(super::features_io::with_files(&font.features, dir.as_deref()).map_err(|e| p.bad(e))?)
+    } else {
+        None
+    };
+    let features: &Features = placed.as_ref().map_or(&font.features, |placed| &placed.features);
     let entry = entry_param(&p, features, false)?;
     if entry.is_some_and(|e| e.kind == EntryKind::Class) {
         return Err(p.bad("a class holds no rules: `kind` is \"prefix\" or \"feature\""));
@@ -255,8 +271,16 @@ fn list(s: &mut Session, raw: &Value) -> Result<Value> {
     let glyphs = p.opt_int("glyphs", 0, MAX_SET_GLYPHS as i64)?.unwrap_or(DEFAULT_SET_GLYPHS) as usize;
 
     let read = rules::read_all(features);
-    let asks = Asks { entry, feature, glyph, kinds, ids, from, limit, glyphs };
-    Ok(with_sets(font, &data, features, &read, |sets| page_of(features, &read, sets, &asks)))
+    let asks = Asks { entry, feature, glyph, kinds, ids, from, limit, glyphs, placed: placed.as_ref().map(|p| &p.entries) };
+    let mut page = with_sets(font, &data, features, &read, |sets| page_of(features, &read, sets, &asks));
+    if let (Some(placed), Some(page)) = (&placed, page.as_object_mut()) {
+        page.insert("files".into(), json!(placed.files()));
+        if let Some(tag) = feature {
+            page.insert("file".into(), json!(placed.file_of(tag)));
+            page.insert("code".into(), json!(placed.code_of(tag)));
+        }
+    }
+    Ok(page)
 }
 
 /// What a query asks for.
@@ -270,6 +294,7 @@ struct Asks<'p> {
     limit: usize,
     /// Most glyphs listed for one set.
     glyphs: usize,
+    placed: Option<&'p HashSet<EntryRef>>,
 }
 
 /// `f` with the glyphs behind the letters of `read`, the rules of `features`: the code of `font`, or code to replace it.
@@ -305,7 +330,7 @@ pub(super) fn with_sets<R>(
 
 /// The page of `read` that is asked for.
 fn page_of(features: &Features, read: &[(EntryRef, EntryRules)], sets: &mut Sets<'_>, asks: &Asks<'_>) -> Value {
-    let Asks { entry, feature, glyph, kinds, ids, from, limit, glyphs } = asks;
+    let Asks { entry, feature, glyph, kinds, ids, from, limit, glyphs, placed } = asks;
     let users = lookup_users(read, features);
     let mut picked: Vec<&Rule> = Vec::new();
     for rule in read.iter().filter(|(e, _)| entry.is_none_or(|only| only == *e)).flat_map(|(_, r)| &r.rules) {
@@ -351,7 +376,7 @@ fn page_of(features: &Features, read: &[(EntryRef, EntryRules)], sets: &mut Sets
             }
         }
     }
-    let mut writer = Writer { features, sets, users: &users, glyphs: *glyphs, idle };
+    let mut writer = Writer { features, sets, users: &users, glyphs: *glyphs, idle, placed: *placed };
     let rules: Vec<Value> = page.iter().filter_map(|r| writer.rule(r, lines.get(&(r.entry, r.span.start)).copied().unwrap_or((1, 1)))).collect();
     let next = from.saturating_add(page.len());
     json!({

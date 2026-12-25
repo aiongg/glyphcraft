@@ -894,6 +894,10 @@ same thing. Rows: `spec/inventory/23-feature-rules.toml`; code: `crates/features
   1,000 rules. A font's code is read up to 300,000 rules (`truncated` says that there are more).
 - The stored code is read, not the assembled one: places are byte ranges of an entry's code, lines
   and columns count from 1. Included files are not read; the `include` statement is a `text` rule.
+- With `included` each file is read in the place of its statement, found as the compiler finds it.
+  Rules of an entry that holds text of files are `included` and not `editable`; their places count
+  in the longer text. The reply lists the `files`, and for a `feature` the `file` with its block and
+  its `code`. A file that can't be read refuses the query. The files themselves are never written.
 - `kind`: `single`, `ligature`, `multiple`, `alternates`, `delete`, `contextual` (with `change`,
   what it does to its letters), `exception` (`ignore`), `position` (with `position`, what it moves),
   `lookup` (runs a named lookup) and `text` (not understood).

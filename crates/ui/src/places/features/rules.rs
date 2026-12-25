@@ -63,6 +63,10 @@ pub struct Rules {
     /// The entry whose rules show, and whether the app writes it.
     of: Option<EntryKey>,
     automatic: bool,
+    /// It is no entry, but a feature that stands in a file or in shared code.
+    filed: bool,
+    /// One asked for the shared code that holds the rule at hand.
+    pub leaves: bool,
     pub book: Book,
     pub languages: Languages,
     pub endings: Endings,
@@ -121,9 +125,11 @@ pub fn paragraph(ui: &mut Ui, text: &str, colour: Color32) -> Response {
 }
 
 impl Rules {
-    /// Follows the font and the chosen entry. `automatic`: the app writes the entry.
-    pub fn sync(&mut self, entry: &EntryKey, automatic: bool, cx: &mut PlaceCx<'_>) {
-        if self.of.as_ref() != Some(entry) {
+    /// Follows the font and the chosen entry. `automatic`: the app writes the entry. `filed`: it is no entry, but a feature
+    /// of that name in a file or in shared code.
+    pub fn sync(&mut self, entry: &EntryKey, automatic: bool, filed: bool, cx: &mut PlaceCx<'_>) {
+        if self.of.as_ref() != Some(entry) || self.filed != filed {
+            self.filed = filed;
             self.of = Some(entry.clone());
             self.chosen = None;
             self.next = None;
@@ -138,7 +144,7 @@ impl Rules {
         self.automatic = automatic;
         self.languages.sync(&cx.view.doc.font.features);
         self.endings.sync(&cx.view.doc);
-        let changed = self.book.sync(entry, cx);
+        let changed = self.book.sync(entry, filed, cx);
         if let Some((id, left)) = self.next.take() {
             if let Some((index, rule)) = self.book.find(cx, changed, |r| r.id == id) {
                 self.chosen = Some(Chosen { index, rule, open: None });
@@ -207,7 +213,7 @@ impl Rules {
     /// Takes the chosen rule to be changed.
     pub fn change(&mut self, cx: &mut PlaceCx<'_>) {
         let Some(chosen) = self.chosen.as_ref().filter(|c| c.rule.stuck().is_none()) else { return };
-        let draft = book::whole(cx, &chosen.rule.id).and_then(|rule| Draft::of(&cx.view.doc, &rule));
+        let draft = book::whole(cx, &chosen.rule).and_then(|rule| Draft::of(&cx.view.doc, &rule));
         match draft {
             Some(draft) => self.start(draft),
             None => self.refused = Some(Refused::Set),
@@ -343,6 +349,7 @@ impl Rules {
             "shared" => {
                 if let Some(chosen) = &self.chosen {
                     cx.edit(select_entries(std::slice::from_ref(&chosen.rule.entry)));
+                    self.leaves = true;
                 }
             }
             _ => {}
@@ -359,7 +366,7 @@ impl Rules {
         if was {
             return;
         }
-        let set = book::whole(cx, &chosen.rule.id).and_then(|rule| rule.part(part).get(at).cloned());
+        let set = book::whole(cx, &chosen.rule).and_then(|rule| rule.part(part).get(at).cloned());
         chosen.open = set.map(|set| (part, at, set.glyphs.into_iter().take(OPEN).collect(), set.count));
     }
 
@@ -420,6 +427,17 @@ impl Rules {
 
     /// What stands under the last rule: the button that adds one, or the way to where the app takes them from.
     fn after_rows(&self, ui: &mut Ui, entry: &EntryKey, at: egui::Pos2, words: &RuleWords) -> Option<Act> {
+        if self.filed {
+            let refused = self.book.beyond.refused.as_deref().map(|message| words.refusal(message));
+            let (says, colour) = match &refused {
+                Some(refused) => (refused.as_str(), Look::of(ui).bad),
+                None if self.book.total == 0 => (words.empty_shared.as_str(), Look::of(ui).quiet),
+                None => return None,
+            };
+            let room = Rect::from_min_size(at, vec2((ui.max_rect().right() - at.x - part::L).max(40.0), FOOT));
+            paragraph(&mut ui.new_child(UiBuilder::new().max_rect(room)), says, colour);
+            return None;
+        }
         let (button, act) = if self.automatic {
             match entry.name.as_str() {
                 "kern" => (Button::new(words.go_kerning.as_str()), Act::Go(edit::DEF.id, json!({ "tool": "kern" }))),
@@ -613,7 +631,8 @@ impl Rules {
             paragraph(ui, &says_refused(refused, words), look.bad);
         } else if !rule.generated && rule.stuck().is_some() {
             ui.add_space(part::XS);
-            paragraph(ui, words.stuck.as_str(), look.quiet);
+            let says = if rule.included { &words.stuck_file } else { &words.stuck };
+            paragraph(ui, says.as_str(), look.quiet);
         }
         act
     }

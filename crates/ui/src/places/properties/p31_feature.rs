@@ -43,6 +43,8 @@ craft::ui::words! {
     /// The words of the form.
     pub struct FeatureFormWords {
         export: "glyphcraftFeatureForm.export" = "Export";
+        /// Whether the text over the rules is set with a feature that stands in a file.
+        preview: "glyphcraftFeatureForm.preview" = "Preview";
         automatic: "glyphcraftFeatureForm.automatic" = "Update automatically";
         /// The name of a stylistic set in the menus of other apps.
         name_in_apps: "glyphcraftFeatureForm.nameInApps" = "Name in apps";
@@ -182,15 +184,16 @@ impl Form {
 
 /// The form of the feature `tag` that is no entry of the font, such as one of an included file. It is changed where it is
 /// written, so nothing here can be switched. `made` are the glyphs that come out of it.
-pub fn filed(ui: &mut Ui, tag: &str, made: &[Arc<str>], cx: &mut PlaceCx<'_>) {
+pub fn filed(ui: &mut Ui, tag: &str, made: &[Arc<str>], on: bool, cx: &mut PlaceCx<'_>) -> Option<bool> {
     let words = Env::of(ui).words::<FeatureFormWords>();
     let title = effects::name(tag);
     let (view, ink, look) = (cx.view.clone(), cx.ink, Look::of(ui));
     let paint = |ui: &Ui, rect: Rect| picture::small(ui, rect, (&view, ink), made, part::STRIP_GLYPH, look.ink);
     let sign = if made.is_empty() { Kind::Icon(Icon::Joined) } else { Kind::Paint(&paint) };
     what(ui, sign, title, if title == tag { "" } else { tag }, Vec::new());
-    Section::bare(ui, "feature.state", |ui| switch(ui, words.export.as_str(), Some(true), true));
+    let turned = Section::bare(ui, "feature.state", |ui| switch(ui, words.preview.as_str(), Some(on), false));
     glyph_strip(ui, cx, title, made, &words);
+    turned
 }
 
 /// The glyphs of a feature: a press opens one in Edit, the icon shows them all in the grid under `title`.

@@ -84,6 +84,7 @@ craft::ui::words! {
 
         /// Why a rule can't be changed here.
         stuck: "glyphcraftRules.stuck" = "Editable only in the code";
+        stuck_file: "glyphcraftRules.stuckFile" = "Editable only in its file";
         stuck_set: "glyphcraftRules.stuckSet" = "Glyph list not readable";
         /// Keeping the rule does this to a feature the app writes.
         generated: "glyphcraftRules.generated" = "Turns off automatic update";
