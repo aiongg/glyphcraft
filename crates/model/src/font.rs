@@ -738,7 +738,7 @@ pub struct Font {
 impl Serialize for Font {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         // The derived function, which writes the fields as they are.
-        Font::serialize(&*self.as_file(), s)
+        Font::serialize(&self.as_file(), s)
     }
 }
 

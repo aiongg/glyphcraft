@@ -913,6 +913,7 @@ mod tests {
     #[test]
     fn a_notch_is_a_corner_at_a_stem_or_between_two_straight_strokes() {
         // The shape, whether its ink lies left of the path, and its notches.
+        #[allow(clippy::type_complexity)]
         let table: [(&str, &str, bool, &[(f64, f64)]); 5] = [
             (
                 "n with a foot and a round arch",

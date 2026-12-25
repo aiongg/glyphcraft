@@ -355,6 +355,7 @@ pub(super) fn hidden_records(before: &Font, font: &Font, scope: Scope) -> Vec<St
         return Vec::new();
     }
     let prevents = |_: &Properties, params: &Params| params.0.iter().any(|p| !p.disabled && p.name == PREVENT_NAME);
+    #[allow(clippy::type_complexity)]
     let kinds: [(&str, &dyn Fn(&Properties, &Params) -> bool); 2] =
         [("name records and other languages of its names", &states_records), ("`Prevent Name ID` rows", &prevents)];
     let mut out = Vec::new();
