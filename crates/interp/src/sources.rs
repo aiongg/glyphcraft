@@ -29,25 +29,27 @@
 //! - Colour, SVG, bitmap and smart-glyph pole layers are no sources; backup layers are ignored.
 //! - A layer marked inactive ([`is_inactive`]) is no source: it is listed in
 //!   [`GlyphSources::inactive`], and interpolation uses a sub-model without it. The mark has no
-//!   effect on the origin master's main layer, which every interpolation starts from.
+//!   effect on the main layer of a master that an interpolation starts from ([`starts`]).
 //! - Two sources at one location, a location that is not finite, and more than
 //!   [`crate::MAX_SOURCES`] sources are refused.
 
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use glyphcraft_model::alternates::{coverage, has_range, partner};
+use glyphcraft_model::alternates::{coverage, has_range, normal_layer, partner};
 use glyphcraft_model::axes::design_spans;
 use glyphcraft_model::fc_keys::SOURCE_INACTIVE;
 use glyphcraft_model::plist::{Number, Value};
 pub use glyphcraft_model::sources::is_inactive;
+use glyphcraft_model::sources::is_start;
 use glyphcraft_model::{Font, Glyph, GlyphTable, Layer};
 
-use crate::designspace::{Designspace, Location, MasterInfo};
+use crate::designspace::{Designspace, Location, MasterInfo, variable_settings};
 use crate::instance::{InterpOptions, interpolate_layer_in};
 use crate::labels::layer_title;
+use crate::regions::{self, SettingLimits, has_discrete_axes};
 use crate::rules::RangeSet;
-use crate::{InterpError, MAX_AXES, MAX_COORDINATE, MAX_RANGE_SETS, MAX_SOURCES};
+use crate::{InterpError, MAX_AXES, MAX_COORDINATE, MAX_INSTANCES, MAX_RANGE_SETS, MAX_SOURCES};
 
 /// One source of a glyph: a layer at a location.
 #[derive(Clone, Debug, PartialEq)]
@@ -101,24 +103,51 @@ pub fn set_inactive(layer: &mut Layer, inactive: bool) {
     }
 }
 
+/// Whether an interpolation in `designspace` starts from the master with the id `master`: from its origin, and in the
+/// designspace of a whole font with discrete axes, which is never interpolated as one, from the origin of each of their values
+/// ([`glyphcraft_model::sources::start_at`]).
+pub fn starts(font: &Font, designspace: &Designspace, master: &str) -> bool {
+    designspace.origin().is_some_and(|o| o.id == master)
+        || (designspace.pinned().is_empty() && has_discrete_axes(font) && designspace.master(master).is_some() && is_start(font, master))
+}
+
+/// The ids of the masters that the variable font settings of `font` start from. A setting that disables masters or takes a
+/// part of an axis can start from another one than the font does. One that cannot be made has none.
+pub fn setting_starts(font: &Font) -> Vec<String> {
+    let settings = variable_settings(font);
+    if settings.is_empty() {
+        return Vec::new();
+    }
+    let document = regions::kept_document(font);
+    let limits = SettingLimits::new(font, document.as_ref());
+    let start = |setting: usize| {
+        let taken = limits.of(setting).ok()?;
+        let designspace = Designspace::for_setting_within(font, setting, || Ok(taken)).ok()?;
+        designspace.origin().map(|o| o.id.clone())
+    };
+    let mut out: Vec<String> = settings.into_iter().filter(|i| *i < MAX_INSTANCES).filter_map(start).collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
 /// What a layer is to the interpolation of its glyph ([`source_use`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SourceUse {
     /// It takes part.
     pub active: bool,
-    /// Every interpolation starts from it: it takes part whatever its mark says.
+    /// An interpolation starts from it ([`starts`]): it takes part whatever its mark says.
     pub origin: bool,
 }
 
 /// What `layer` is to the interpolation of `glyph`; `None` for a layer that is no source, or one of a master that a setting
 /// disabled.
-pub fn source_use(designspace: &Designspace, glyph: &Glyph, layer: &Layer) -> Option<SourceUse> {
+pub fn source_use(font: &Font, designspace: &Designspace, glyph: &Glyph, layer: &Layer) -> Option<SourceUse> {
     if !layer.is_source_layer() {
         return None;
     }
     let master = designspace.master(&layer.master)?;
-    let main = || glyph.layer(&master.id).map(|own| partner(glyph, &master.id).unwrap_or(own));
-    let origin = designspace.origin().is_some_and(|o| o.id == master.id) && main().is_some_and(|main| main.id == layer.id);
+    let origin = starts(font, designspace, &master.id) && normal_layer(glyph, &master.id).is_some_and(|main| main.id == layer.id);
     Some(SourceUse { active: origin || !is_inactive(layer), origin })
 }
 
@@ -128,7 +157,7 @@ pub fn left_out<'g>(font: &Font, glyph: &'g Glyph) -> Vec<&'g str> {
         return Vec::new();
     }
     let Ok(space) = Designspace::new(font) else { return Vec::new() };
-    let out = |layer: &&Layer| source_use(&space, glyph, layer).is_some_and(|used| !used.active);
+    let out = |layer: &&Layer| source_use(font, &space, glyph, layer).is_some_and(|used| !used.active);
     glyph.layers.iter().filter(out).map(|layer| layer.id.as_str()).collect()
 }
 
@@ -193,7 +222,6 @@ impl GlyphSources {
     pub fn of(font: &Font, designspace: &Designspace, glyph: &str) -> Result<GlyphSources, InterpError> {
         let g = font.glyph(glyph).ok_or_else(|| InterpError::UnknownGlyph(glyph.to_string()))?;
         let mut out = GlyphSources { glyph: glyph.to_string(), ..GlyphSources::default() };
-        let origin = designspace.origin().map(|m| m.id.as_str());
 
         for m in designspace.masters() {
             let Some(layer) = g.layer(&m.id) else {
@@ -202,7 +230,7 @@ impl GlyphSources {
             };
             let main = partner(g, &m.id).unwrap_or(layer);
             let source = Source { layer_id: main.id.clone(), master: m.id.clone(), location: m.location.clone(), is_master: true };
-            let list = if is_inactive(main) && origin != Some(m.id.as_str()) { &mut out.inactive } else { &mut out.main };
+            let list = if is_inactive(main) && !starts(font, designspace, &m.id) { &mut out.inactive } else { &mut out.main };
             push_limited(list, source)?;
         }
         for layer in &g.layers {
@@ -243,7 +271,7 @@ impl GlyphSources {
                 (own_location(font, designspace, m, layer)?, false)
             };
             let source = Source { layer_id: layer.id.clone(), master: m.id.clone(), location, is_master };
-            // The origin's main layer stays a source in spite of its mark.
+            // The main layer of a master it starts from stays a source in spite of its mark.
             if is_inactive(layer) && !out.main.iter().any(|s| s.layer_id == source.layer_id) {
                 if !out.inactive.iter().any(|s| s.layer_id == source.layer_id) {
                     push_limited(&mut out.inactive, source)?;

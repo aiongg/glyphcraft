@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use glyphcraft_model::fc_keys::SOURCE_INACTIVE;
-use glyphcraft_model::plist::Value;
+use glyphcraft_model::plist::{Str, Value};
 use glyphcraft_model::{Anchor, Axis, Component, Font, Glyph, Instance, Layer, Master, Node, NodeKind, Path, PerAxis, Shape};
 
 use glyphcraft_geom::contour_match::min_cost_matching;
@@ -463,6 +463,46 @@ fn a_drawing_that_is_left_out_between_masters_is_not_reported() {
     font.glyph_mut("x").unwrap().layers.push(layer("m00", vec![one()]));
     let left = compared(&font);
     assert!(left == pair("m00", "m02") || left == pair("m02", "m00"), "{left:?}");
+}
+
+/// A marked drawing is compared all the same where a calculation starts from it: that of another value of an axis with listed
+/// values, and that of a variable font without the default master.
+#[test]
+fn a_marked_drawing_that_a_variable_font_starts_from_is_compared() {
+    let mut font = font();
+    font.axes.edit().push(Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Default::default() });
+    let slope = font.axes[1].id;
+    let masters = Arc::make_mut(&mut font.masters);
+    for m in masters.iter_mut() {
+        m.location.set(slope, 0.0);
+    }
+    for (id, weight) in [("i02", 700.0), ("i01", 400.0)] {
+        masters.push(Master { id: id.into(), name: id.into(), location: PerAxis::as_read(vec![weight, 1.0]), ..Default::default() });
+    }
+    let one = || shape(&rect(0.0, 0.0, 100.0, 100.0));
+    let mut g = glyph("x", vec![one()], vec![one()]);
+    g.layers.push(layer("i01", vec![one()]));
+    g.layers.push(layer("i02", vec![one(), shape(&rect(200.0, 0.0, 300.0, 100.0))]));
+    for l in &mut g.layers {
+        l.info.user_data.0.insert(SOURCE_INACTIVE, Value::Bool(l.id == "i01"));
+    }
+    font.glyphs.push(g);
+    let compared = |font: &Font| run_source(font, "check.variations.pathCount", &Structural).findings.len();
+    assert_eq!(compared(&font), 1, "the italic starts from i01");
+
+    let mark = |font: &mut Font, id: &str| {
+        let mut g = font.glyph_mut("x").unwrap();
+        for l in &mut g.layers {
+            l.info.user_data.0.insert(SOURCE_INACTIVE, Value::Bool(l.id == id));
+        }
+    };
+    mark(&mut font, "i02");
+    assert_eq!(compared(&font), 0);
+    let mut setting =
+        Instance { name: "Bold".into(), kind: Some("variable".into()), location: PerAxis::as_read(vec![700.0, 1.0]), ..Default::default() };
+    setting.params.set("Disable Masters", Value::String(Str::new("m01,i01")));
+    font.instances = Arc::new(vec![setting]);
+    assert_eq!(compared(&font), 1, "the variable font starts from i02");
 }
 
 #[test]
