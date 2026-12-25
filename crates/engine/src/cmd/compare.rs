@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use glyphcraft_interp::places::Places;
-use glyphcraft_model::{Font, Glyph, Image, Layer, LayerSide, MAX_GLYPHS, MetricDef, MetricValue, Param, Shape};
+use glyphcraft_model::{Font, Glyph, Image, Layer, MAX_GLYPHS, MetricDef, MetricValue, Param, Shape};
 use serde_json::json;
 
 use super::merged_layers::{leave_out_crowded, left_out};

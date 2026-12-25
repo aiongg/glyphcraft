@@ -94,7 +94,7 @@ pub mod versions;
 pub mod view_state;
 pub mod window_commands;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -121,7 +121,7 @@ pub use glyphcraft_imagery as imagery;
 pub use glyphcraft_interp as interp;
 pub use glyphcraft_model as model;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Font, PropsCache, Renamed};
+use glyphcraft_model::{Font, LayerSide, PropsCache, Renamed};
 pub use glyphcraft_pathops as pathops;
 pub use glyphcraft_plugins as plugins;
 use locks::Lock;

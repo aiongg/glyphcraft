@@ -254,12 +254,10 @@ pub fn follow_masters(old: &Font, new: &mut Font, done: &Renumbered, upkeep: &mu
 
 /// `new`, which was `old`, with everything [`follow_layers`] and [`follow_masters`] keep on its nodes, for fonts that are no
 /// document: which node is which is worked out. `new` comes back with the same glyphs when nothing needs to change.
-pub fn remap_after_edit(old: &Font, mut new: Font, mode: RemapMode, done: &Renumbered) -> Result<(Font, RemapReport), HintingError> {
+pub fn remap_after_edit(old: &Font, mut new: Font, done: &Renumbered) -> Result<(Font, RemapReport), HintingError> {
     let mut upkeep = Upkeep::default();
-    let overlap = done.overlap || mode == RemapMode::OverlapRemoval;
-    let done = if overlap == done.overlap { Cow::Borrowed(done) } else { Cow::Owned(Renumbered { overlap, ..done.clone() }) };
-    masters(old, &mut new, &done, by_rules, &mut upkeep);
-    layers(old, &mut new, &done, by_rules, &mut upkeep);
+    masters(old, &mut new, done, by_rules, &mut upkeep);
+    layers(old, &mut new, done, by_rules, &mut upkeep);
     Ok((new, upkeep.total()))
 }
 

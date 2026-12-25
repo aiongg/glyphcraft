@@ -1068,7 +1068,7 @@ fn keep_references(font: &Font, mut drawn: Font) -> Result<(Font, Vec<String>)> 
             *slot = layer;
         }
     }
-    let (mut drawn, rest) = remap_after_edit(font, drawn, RemapMode::Edit, &Default::default())
+    let (mut drawn, rest) = remap_after_edit(font, drawn, &Default::default())
         .map_err(|e| EngineError::Disabled("file.exportUfo".into(), format!("the hints on the drawn outlines cannot be kept: {e}")))?;
     // The next stage knows what this one drew by its ids.
     for (i, was) in font.glyphs.as_arcs().iter().enumerate() {
