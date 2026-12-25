@@ -103,7 +103,7 @@ fn overlay_fonts_stacks_sources_as_palette_layers() {
     assert_eq!(a_layers.len(), 2);
     assert_eq!((a_layers[0]["kind"].as_str(), a_layers[0]["index"].as_i64()), (Some("palette"), Some(0)));
     assert_eq!((a_layers[1]["kind"].as_str(), a_layers[1]["index"].as_i64()), (Some("palette"), Some(1)));
-    assert_eq!(layers(1).len(), 1, "a glyph only the upper source has gets its colour layer only");
+    assert_eq!(layers(1).len(), 1, "a glyph only the upper source has gets its color layer only");
     assert_eq!(layers(2)[0]["index"], 1);
 
     let f = s.font().unwrap();

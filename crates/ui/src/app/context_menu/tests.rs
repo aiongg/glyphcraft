@@ -382,7 +382,7 @@ fn the_glyph_menu_opened_with_alt_colours_the_layer() {
     let font = font(&app);
     let glyph = font.glyph("A").unwrap();
     assert_eq!(glyph.layer(&font.masters[0].id).unwrap().info.color, Some(ColorLabel::Index(3)));
-    assert_eq!(glyph.info.color, None, "the glyph keeps no colour");
+    assert_eq!(glyph.info.color, None, "the glyph keeps no color");
 
     app.sent.push(Msg::Shell(CommandRef::with_params("fontView.openGlyphMenu", json!({"glyphs": ["A"]}))));
     app.drain();

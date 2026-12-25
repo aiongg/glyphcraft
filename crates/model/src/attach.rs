@@ -1143,7 +1143,7 @@ fn fit_cap_into(
         return Err("the cap's first node ends the open path; a cap needs the node after it".into());
     }
     if b == a || ids.get(b).copied().flatten() != Some(pair.1) {
-        return Err("the cap's two nodes are not neighbours on the path (or another cap sits on them)".into());
+        return Err("the cap's two nodes are not neighbors on the path (or another cap sits on them)".into());
     }
     let (Some(n1), Some(n2)) = (path.nodes.get(a), path.nodes.get(b)) else {
         return Err("the cap's nodes are not on the path".into());

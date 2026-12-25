@@ -159,7 +159,7 @@ impl Unchanged {
         match self {
             Self::NotAJoint => "the node is not between two curve segments with handles",
             Self::StraightSide => "one side is straight at the node and the other is not",
-            Self::NoFarHandleDirection => "a neighbouring handle has no length",
+            Self::NoFarHandleDirection => "a neighboring handle has no length",
             Self::NoSolution => "no handle lengths give the same rate of curvature change on both sides",
         }
     }

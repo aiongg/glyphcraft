@@ -172,9 +172,9 @@ fn fnt_writer_lists_what_it_leaves_out_and_refuses_what_it_cannot_hold() {
     font.glyphs.push(glyph("again", Some(0x41), 6, 0, 0, &["#"]));
     let written = write_fnt(&font).unwrap();
     let all = written.warnings.join(" | ");
-    assert!(all.contains("1 glyphs have no code") && all.contains("uni4E00"), "{all}");
-    assert!(all.contains("1 glyphs have a code an earlier glyph has"), "{all}");
-    assert!(all.contains("1 glyphs have pixels outside their advance"), "{all}");
+    assert!(all.contains("glyphs without a code in the Windows character set were left out (1)") && all.contains("uni4E00"), "{all}");
+    assert!(all.contains("glyphs with a code an earlier glyph has were left out (1)"), "{all}");
+    assert!(all.contains("pixels outside the advance width of their glyph were left out (glyphs: 1)"), "{all}");
     let back = read_fnt(&written.bytes).unwrap().font;
     let b = back.glyphs.iter().find(|g| g.encoding == Some(0x42)).unwrap();
     assert_eq!(ink(b), BTreeSet::from([(0, 0), (1, 0)]), "the pixels left of the origin and past the advance are cut");
@@ -290,7 +290,7 @@ fn fon_holds_every_strike_and_reads_back() {
     // `read` gives the first font and says the others were left out.
     let first = read(&written.bytes).unwrap();
     assert_eq!(first.font, all[0].font);
-    assert!(first.warnings.iter().any(|w| w.contains("1 more fonts")), "{:?}", first.warnings);
+    assert!(first.warnings.iter().any(|w| w.contains("other fonts were left out (1)")), "{:?}", first.warnings);
 
     assert!(matches!(write_fon(&[]), Err(BitmapError::Write(_))));
     let mut grey = strike(9);

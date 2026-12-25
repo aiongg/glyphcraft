@@ -84,7 +84,7 @@ const OPTIONS: &[OptSpec] = &[
     ),
     OptSpec::switch("keep-direction", false, "do not reverse contours when the curve degree changes"),
     OptSpec::value("post-format", "2|3", "", "keep glyph names in post (2, the default) or drop them (3)"),
-    OptSpec::switch("subroutinize", false, "subroutinise CFF and CFF2 results (default: sfnt results yes, bare tables no)"),
+    OptSpec::switch("subroutinize", false, "subroutinize CFF and CFF2 results (default: sfnt results yes, bare tables no)"),
     OptSpec::value("max-subrs", "N", "", "most subroutines per INDEX"),
     OptSpec::switch("no-hints", false, "drop stem hints when CFF outlines stay CFF"),
     OptSpec::optional_value(

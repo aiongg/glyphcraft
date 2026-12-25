@@ -134,7 +134,7 @@ fn shades_show_only_on_grey_strikes() {
     assert!(s.fixture.by_label("Level 1").is_none());
 
     let mut s = shown(model(2, "pencil"));
-    assert!(s.fixture.by_label("Shades").is_some(), "Shades in a grey strike");
+    assert!(s.fixture.by_label("Shades").is_some(), "Shades in a gray strike");
     let one = s.fixture.by_label("Level 1").expect("a swatch per level");
     assert!(s.fixture.by_label("Level 3").is_some());
     assert!(s.fixture.by_label("Level 4").is_none(), "a 2-bit strike has levels 0 to 3");

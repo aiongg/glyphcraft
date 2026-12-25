@@ -252,7 +252,7 @@ fn optimize_glyf_gvar(out: &mut SfntFont, options: &OptimizeOptions, steps: &mut
         ));
     }
     if result.iup_skipped > 0 {
-        notes.push(format!("gvar: the deltas of {} glyphs were kept as they were: their contours are too long to optimise", result.iup_skipped));
+        notes.push(format!("gvar: the deltas of {} glyphs were kept as they were: their contours are too long to optimize", result.iup_skipped));
     }
     for (tag, bytes) in result.tables {
         if &tag == b"gvar" {
@@ -346,7 +346,7 @@ fn optimize_cff(
     }
     if current.len() > original.len() && !options.desubroutinize && options.max_subrs.is_none() && options.charstrings.is_none() {
         notes.push(format!(
-            "{name}: the optimised table came out larger ({} bytes, not {}), so it was kept as it was",
+            "{name}: the optimized table came out larger ({} bytes, not {}), so it was kept as it was",
             current.len(),
             original.len()
         ));

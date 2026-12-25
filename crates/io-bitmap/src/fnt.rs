@@ -154,7 +154,7 @@ pub(crate) fn parse(bytes: &[u8], warnings: &mut Warnings, budget: &mut PixelBud
             return Err(bad("its glyphs use ABC spacing, which is not read"));
         }
         if flags & DFF_COLOR != 0 {
-            return Err(bad("it is a colour font; only black-and-white fonts are read"));
+            return Err(bad("it is a color font; only black-and-white fonts are read"));
         }
     }
     if last < first {
@@ -422,10 +422,10 @@ pub(crate) fn build(font: &BitmapFont, warnings: &mut Warnings) -> Result<(Vec<u
     };
     if no_code_count > 0 {
         let more = if no_code_count > no_code.len() { "…" } else { "" };
-        warnings.push(format!("{no_code_count} glyphs have no code in the Windows character set and were left out: {}{more}", no_code.join(", ")));
+        warnings.push(format!("glyphs without a code in the Windows character set were left out ({no_code_count}): {}{more}", no_code.join(", ")));
     }
     if repeated > 0 {
-        warnings.push(format!("{repeated} glyphs have a code an earlier glyph has and were left out"));
+        warnings.push(format!("glyphs with a code an earlier glyph has were left out ({repeated})"));
     }
     let chosen: Vec<&BitmapGlyph> = (first..=last).filter_map(present).collect();
 
@@ -497,7 +497,7 @@ pub(crate) fn build(font: &BitmapFont, warnings: &mut Warnings) -> Result<(Vec<u
         *slot = Some((width, data));
     }
     if clipped > 0 {
-        warnings.push(format!("{clipped} glyphs have pixels outside their advance width; those pixels were left out"));
+        warnings.push(format!("pixels outside the advance width of their glyph were left out (glyphs: {clipped})"));
     }
 
     let widths: Vec<u16> = images.iter().flatten().map(|(w, _)| *w).collect();
