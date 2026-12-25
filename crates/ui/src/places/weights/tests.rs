@@ -653,7 +653,7 @@ fn drawn_as(t: &mut TestApp, name: &str, parts: &[&str]) {
     }
     s.edit("its parts", |font| {
         for layer in &mut font.glyph_mut(name)?.layers {
-            layer.shapes.extend(parts.iter().map(|part| Shape::Component(Component::new(part, 0.0, 0.0))));
+            layer.shapes.extend(parts.iter().map(|part| Shape::Component(Component::new(*part, 0.0, 0.0))));
         }
         Ok(())
     })

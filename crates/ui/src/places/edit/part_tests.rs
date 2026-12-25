@@ -24,6 +24,7 @@ const MIRRORED: [f64; 6] = [-1.0, 0.0, 0.0, 1.0, 420.0, 550.0];
 /// by `by` in both masters.
 fn built(base: &str, by: [f64; 6]) -> Session {
     let mut s = font();
+    #[allow(clippy::type_complexity)]
     let new: [(&str, Option<u32>, Option<(&str, &str)>); 7] = [
         ("acutecomb", Some(0x301), Some(("Mark", "Nonspacing"))),
         ("acute", Some(0xB4), Some(("Mark", "Spacing"))),

@@ -375,7 +375,7 @@ own = true
 guesses = [
   "A glyph whose name generated code reads as a ligature of another feature is renamed (t_t.liga is t_t in dlig); a glyph with another name keeps it. Our choice; nothing to settle.",
   "A rule in shared or included code is not moved, because it stands for more than one feature or file. Our choice; nothing to settle.",
-  "A ligature that the same feature also makes for one language, under a condition or beside certain letters is not moved, because these rules would go on making it there. Our choice; nothing to settle.",
+  "A ligature that the same feature makes for one language, one script or one kind of build, under a condition or beside certain letters is not moved, because these rules would go on making it there. Our choice; nothing to settle.",
 ]
 
 [[command]]

@@ -118,6 +118,7 @@ mod tests {
         let half: &[(&str, f64)] = &[("m01", 0.5), ("m02", 0.5)];
         let quarter: &[(&str, f64)] = &[("m01", 0.75), ("m02", 0.25)];
         let nan = f64::NAN;
+        #[allow(clippy::type_complexity)]
         let cases: &[(&str, &[Values<'_>], &[(&str, f64)], &[(f64, f64)])] = &[
             ("size 0", &[(&[(500.0, 0.0)], &[(300.0, 0.0)])], regular, &[]),
             ("negative", &[(&[(0.0, -16.0)], &[])], regular, &[(-16.0, 0.0)]),

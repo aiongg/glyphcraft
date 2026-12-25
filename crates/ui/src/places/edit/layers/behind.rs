@@ -148,6 +148,7 @@ pub struct Behind {
     kept: Vec<Kept>,
     /// Font files read, each with the state it was in; no font for one that cannot be read. A folder of files (a UFO) has no
     /// state and is read once; a designspace is read again only when its own file changes.
+    #[allow(clippy::type_complexity)]
     files: Vec<(Arc<str>, Option<u64>, Option<Arc<Font>>)>,
     /// The files as the last look found them ([`Behind::look`]).
     seen: Option<Arc<FilesSeen>>,
