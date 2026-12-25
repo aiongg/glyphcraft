@@ -119,7 +119,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Reset",
             [],
             None,
-            "{} forgets every device trusted to see External Preview, so each must be confirmed on this computer again → {removed: number}",
+            "{device?: IP address (one of the trusted devices)} forgets that device, or without it every device trusted to see External Preview; a forgotten device must be confirmed on this computer again → {removed: number}",
             always,
             reset
         ),
@@ -170,10 +170,18 @@ fn answer(s: &mut Session, v: &Value) -> Result<Value> {
 }
 
 fn reset(s: &mut Session, v: &Value) -> Result<Value> {
-    Params::new("settings.resetTrustedDevices", v)?;
-    let removed = trusted_devices(s.settings()).len();
-    s.settings_mut().clear_reserved(Reserved::TrustedDevices);
-    Ok(json!({ "removed": removed }))
+    let p = Params::new("settings.resetTrustedDevices", v)?;
+    let mut trusted = trusted_devices(s.settings());
+    let Some(given) = p.opt_str("device")? else {
+        let removed = trusted.len();
+        s.settings_mut().clear_reserved(Reserved::TrustedDevices);
+        return Ok(json!({ "removed": removed }));
+    };
+    let shown: String = given.chars().take(MAX_DEVICE_BYTES).collect();
+    let d = device(given).filter(|d| trusted.contains(d)).ok_or_else(|| p.bad(format!("\"{shown}\" is not a trusted device")))?;
+    trusted.retain(|x| *x != d);
+    s.settings_mut().set_reserved(Reserved::TrustedDevices, &trusted).map_err(|e| p.bad(e.to_string()))?;
+    Ok(json!({ "removed": 1 }))
 }
 
 #[cfg(test)]

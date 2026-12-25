@@ -796,7 +796,7 @@
 "settings.resetColors" = "Returns all the appearance colors, light and dark, to their defaults."
 "settings.importText" = "Applies preferences from exported settings text. One invalid line stops the whole import."
 "sharing.answerDevice" = "Trusts or refuses a device that is asking to see the external preview."
-"settings.resetTrustedDevices" = "Forgets all trusted preview devices, so each one has to be confirmed again."
+"settings.resetTrustedDevices" = "Forgets one trusted preview device, or all of them, so it has to be confirmed again."
 "settings.setShortcut" = "Gives a command a keyboard shortcut of your choice, and tells you if something else already uses it."
 "settings.removeShortcut" = "Takes away a command's keyboard shortcut."
 "settings.resetShortcut" = "Restores the built-in keyboard shortcut of one command, or of all commands."
