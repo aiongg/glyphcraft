@@ -51,6 +51,9 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
     its own. An edit in all masters skips a master whose path begins at another node. After a number typed in Properties for
     selected nodes, Delete does nothing until the canvas is used. On the canvas, a drag on an intermediate drawing moves the
     matching masters too while Edit All Masters is on.
+- **SPACE.1 (first spacing with a preview): on branch `first-spacing`, not built or tested yet.** The step Auto Space of Batch Edit
+  (`Kind::Space` in `crates/ui/src/places/change/steps.rs`, its fields in `space` of `edit/panels/batch.rs`), to which
+  Glyph > Auto Space… leads.
 - **ENG.3 (one part in many glyphs): built in the engine.** `component.replaceInGlyphs` (`cmd/replace_part.rs`), `glyph.markPlaces`
   and `glyph.addMark` (`cmd/mark_places.rs`, `cmd/mark_decision.rs`, `cmd/mark_giving.rs`), and `distance` on `spacing.autoSpace`. The
   replacing and the adding command judge a glyph by its result: `cmd/holds.rs` compares what stands on an anchor before and after, also in
