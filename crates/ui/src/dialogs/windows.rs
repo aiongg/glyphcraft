@@ -291,6 +291,30 @@ pub fn own_keys(ui: &Ui, cx: &mut BodyCx<'_>) {
     note_key(ui);
     let ctx = ui.ctx();
     let left = keys::unclaimed_events(ctx);
+    escape_closes(ui, cx, &left);
+    let steps = |key: Key, mods: Modifiers| key == Key::Z && mods.command && !mods.alt;
+    let main = |key: Key, mods: Modifiers| search::is_key(key, mods) || steps(key, mods);
+    let mains = |event: &Event| matches!(event, Event::Key { key, pressed: true, modifiers, .. } if main(*key, *modifiers));
+    let passed: Vec<Event> = left.into_iter().filter(mains).collect();
+    if !passed.is_empty() {
+        let pass = ctx.cumulative_pass_nr_for(ViewportId::ROOT);
+        ctx.data_mut(|data| data.insert_temp(passed_keys(), (pass, passed)));
+        ctx.request_repaint_of(ViewportId::ROOT);
+    }
+}
+
+/// Escape for a dialog of the dialog stack that is built of the kit's widgets: none of them is a stop of craft's, so the
+/// keyboard stays on what had it under the dialog, and craft's Escape does not reach it. Call it after the body.
+pub fn kit_escape(ui: &Ui, cx: &mut BodyCx<'_>) {
+    if !ui.is_sizing_pass() {
+        escape_closes(ui, cx, &keys::unclaimed_events(ui.ctx()));
+    }
+}
+
+/// Closes the dialog on an Escape that nothing took, `left` being the events nothing claimed. In a text field it leaves
+/// the field instead.
+fn escape_closes(ui: &Ui, cx: &mut BodyCx<'_>, left: &[Event]) {
+    let ctx = ui.ctx();
     let escape = |event: &Event| matches!(event, Event::Key { key: Key::Escape, pressed: true, repeat: false, modifiers, .. } if *modifiers == Modifiers::NONE);
     let host = WindowHost::of(ctx);
     if host.typing() && host.key_window() == ctx.viewport_id() {
@@ -301,15 +325,6 @@ pub fn own_keys(ui: &Ui, cx: &mut BodyCx<'_>) {
         // craft gives an Escape to the window, and leaves it among the events only while a canvas or a widget of egui has
         // the keyboard.
         cx.request_close();
-    }
-    let steps = |key: Key, mods: Modifiers| key == Key::Z && mods.command && !mods.alt;
-    let main = |key: Key, mods: Modifiers| search::is_key(key, mods) || steps(key, mods);
-    let mains = |event: &Event| matches!(event, Event::Key { key, pressed: true, modifiers, .. } if main(*key, *modifiers));
-    let passed: Vec<Event> = left.into_iter().filter(mains).collect();
-    if !passed.is_empty() {
-        let pass = ctx.cumulative_pass_nr_for(ViewportId::ROOT);
-        ctx.data_mut(|data| data.insert_temp(passed_keys(), (pass, passed)));
-        ctx.request_repaint_of(ViewportId::ROOT);
     }
 }
 

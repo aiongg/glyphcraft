@@ -21,7 +21,6 @@ use std::sync::Arc;
 use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
-use craft::ui::runtime::focus::Initial;
 use egui::{Align, Color32, Layout, Rect, ScrollArea, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use glyphcraft_engine::cmd::import_drawings::{Drawings, Existing, Item, Kind, MAX_IMPORT_FILES, Part, Plan, Settings, Size, Width, room_in};
 use glyphcraft_engine::cmd::stroke::shown_layer_outline;
@@ -628,7 +627,7 @@ impl StackDialog for ImportOutlinesDialog {
         work.plan_again();
         let wide = WIDE.min(ui.ctx().content_rect().width() - 2.0 * part::DIALOG_SIDE);
         let title = words.title.as_str();
-        let (done, closed) = dialog::show_focused(ui, "importOutlines", title, wide, Some(Initial::First), |ui| view(ui, work, &words));
+        let (done, closed) = dialog::show_stacked(ui, "importOutlines", title, wide, |ui| view(ui, work, &words));
         let mut done = done.unwrap_or_default();
         work.take(&mut done);
         if closed || done.press == Some(DialogPress::Cancel) {

@@ -67,6 +67,12 @@ fn info(dialog: &'static str, kind: &'static str, name: &'static str) -> Row {
     shell(dialog, "font.info.openDialog", json!({"dialog": kind, "scope": "font", "name": name, "index": 0}))
 }
 
+/// A question before a save, about the font in front.
+fn ask(t: &mut TestApp, typed: bool) {
+    let doc = t.app.session.active().map_or(0, |doc| doc.id);
+    t.app.view.file_questions.ask_for_test(typed, doc);
+}
+
 fn send(t: &mut TestApp, msg: Msg) {
     t.app.sent.push(msg);
 }
@@ -296,8 +302,8 @@ fn modules(dir: &Path) -> Vec<Row> {
         })),
         shell("ManagerDialog", "window.pluginManager", json!({})),
         shell("ImportOutlinesDialog", "dialog.importOutlines", json!({"files": [svg]})),
-        row("TypedDialog", |t| t.app.view.file_questions.ask_for_test(true)),
-        row("IncludeDialog", |t| t.app.view.file_questions.ask_for_test(false)),
+        row("TypedDialog", |t| ask(t, true)),
+        row("IncludeDialog", |t| ask(t, false)),
         shell("AxisMappingsDialog", "axisMappings.showDialog", json!({})),
         tool_window(shell("CrossAxisDialog", "window.crossAxisMappings", json!({}))),
         shell("PrintDialog", "file.print", json!({})),

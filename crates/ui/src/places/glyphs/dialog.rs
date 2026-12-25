@@ -7,7 +7,6 @@
 use craft::ui::contract::{Bind, Props as _, ShowContainer as _};
 use craft::ui::dialog::Dialog;
 use craft::ui::runtime::env::Env;
-use craft::ui::runtime::focus::Initial;
 use egui::{Frame, Id, Margin, Rect, Stroke, Ui, Vec2, pos2, vec2};
 use serde_json::Value;
 
@@ -34,24 +33,18 @@ pub(super) enum Open {
 /// Shows the dialog called `title`, kept under `id` and `wide` points wide inside. Gives what `body` gave, and whether its
 /// cross or Escape closed it.
 pub(crate) fn show<R>(ui: &mut Ui, id: &'static str, title: &str, wide: f32, body: impl FnMut(&mut Ui) -> R) -> (Option<R>, bool) {
-    show_focused(ui, id, title, wide, None, body)
+    framed(ui, id, title, wide, false, body)
 }
 
-/// [`show`] for a dialog of the dialog stack, which no place hears the keys of: craft's Escape reaches it only while
-/// something in it has the keyboard, so `focus` says what takes it as the dialog opens.
-pub(crate) fn show_focused<R>(
-    ui: &mut Ui,
-    id: &'static str,
-    title: &str,
-    wide: f32,
-    focus: Option<Initial>,
-    mut body: impl FnMut(&mut Ui) -> R,
-) -> (Option<R>, bool) {
+/// [`show`] for a dialog of the dialog stack, which no place hears the keys of: it hears Escape itself
+/// ([`windows::kit_escape`]).
+pub(crate) fn show_stacked<R>(ui: &mut Ui, id: &'static str, title: &str, wide: f32, body: impl FnMut(&mut Ui) -> R) -> (Option<R>, bool) {
+    framed(ui, id, title, wide, true, body)
+}
+
+fn framed<R>(ui: &mut Ui, id: &'static str, title: &str, wide: f32, stacked: bool, mut body: impl FnMut(&mut Ui) -> R) -> (Option<R>, bool) {
     in_window(ui, Id::unique(id), |ui| {
-        let mut dialog = Dialog::new(title.to_string()).id_salt(id).opened(Bind::given(true)).roomy(true).title_rule(false);
-        if let Some(focus) = focus {
-            dialog = dialog.initial_focus(focus);
-        }
+        let dialog = Dialog::new(title.to_string()).id_salt(id).opened(Bind::given(true)).roomy(true).title_rule(false);
         // The margin of the frame is for the title: the kit's body has its own, and the line above the buttons goes from edge
         // to edge.
         let margin = Env::of(ui).tokens.space.pad.roomy;
@@ -72,6 +65,9 @@ pub(crate) fn show_focused<R>(
             let whole = Frame::new().outer_margin(Margin { left: around, right: around, top: 0, bottom: around });
             let (out, lacks) = in_dialog_room(ui, high, |ui| whole.show(ui, &mut body).inner);
             windows::fits_with(ui, cx, lacks);
+            if stacked {
+                windows::kit_escape(ui, cx);
+            }
             out
         });
         (shown.inner, shown.output.closed.is_some())
