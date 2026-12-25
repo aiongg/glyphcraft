@@ -1146,14 +1146,17 @@ fn share_out(weights: &mut [f64], total: f64, origin: usize) {
 
 /// `out`, the linear interpolation of `layers` (at `locations`, internal coordinates) with
 /// `weights`, with its nodes bent along the layers' higher-order interpolation curves
-/// ([`crate::hoi::apply`]). Layers without curves leave it untouched.
+/// ([`crate::hoi::apply`]), the layers as [`combine`] reads them. Layers without curves leave it
+/// untouched.
 fn apply_hoi(designspace: &Designspace, layers: &[&Layer], locations: &[Location], weights: &Weights, out: &mut Layer) -> Result<(), InterpError> {
     if !layers.iter().any(|l| hoi::has_curves(l)) {
         return Ok(());
     }
+    let resolved: Vec<Cow<Layer>> = layers.iter().map(|l| l.resolved()).collect();
+    let layers: Vec<&Layer> = resolved.iter().map(|l| &**l).collect();
     let normalized = locations.iter().map(|l| designspace.to_normalized(l).map(|n| n.0)).collect::<Result<Vec<_>, _>>()?;
     let tags: Vec<&str> = designspace.axes().iter().map(|a| a.tag.as_str()).collect();
-    hoi::apply(out, layers, &normalized, &weights.x, &weights.y, &tags)
+    hoi::apply(out, &layers, &normalized, &weights.x, &weights.y, &tags)
 }
 
 fn incompatible(font: &Font, sources: &GlyphSources) -> InterpError {
@@ -1397,7 +1400,8 @@ fn is_one(w: f64) -> bool {
 }
 
 /// `layers` combined with `weights`; `None` when they are not compatible. A source with weight
-/// one and all others zero is copied. With `round`, the width, coordinates, component positions
+/// one and all others zero is copied. The others are combined as the outline has them
+/// ([`Layer::resolved`]). With `round`, the width, coordinates, component positions
 /// and anchors are rounded as fontmake rounds an instance's glyphs; scales, angles, smart
 /// values and stroke values ([`stroke::blend`]) are not.
 fn combine(layers: &[&Layer], weights: &Weights, round: bool, issues: &mut stroke::Issues) -> Result<Option<Layer>, InterpError> {
@@ -1421,6 +1425,9 @@ fn combine(layers: &[&Layer], weights: &Weights, round: bool, issues: &mut strok
     let (used, used_weights) =
         (kept.iter().filter_map(|&k| layers.get(k).copied()).collect::<Vec<&Layer>>(), Weights { x: pick(&weights.x), y: pick(&weights.y) });
     let (layers, weights) = if used.is_empty() { (layers, weights) } else { (used.as_slice(), &used_weights) };
+    let resolved: Vec<Cow<Layer>> = layers.iter().map(|l| l.resolved()).collect();
+    let layers: Vec<&Layer> = resolved.iter().map(|l| &**l).collect();
+    let layers = layers.as_slice();
     let Some(plan) = plan(layers) else { return Ok(None) };
     let heaviest = weights.x.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).map_or(0, |(i, _)| i);
     let Some(template) = layers.get(heaviest) else { return Ok(None) };

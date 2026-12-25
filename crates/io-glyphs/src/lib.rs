@@ -41,6 +41,7 @@ mod path_attributes;
 mod replaced_lists;
 mod shape;
 mod shape_places;
+mod super_smooth;
 mod ufo_records;
 mod unread;
 mod uvs;
@@ -94,6 +95,7 @@ fn read_root(mut root: Dict) -> Result<(Font, Vec<String>)> {
     ds_axes::take(&mut font);
     path_attributes::take(&mut font, &mut warnings);
     ufo_records::take(&mut font, &mut warnings);
+    super_smooth::take(&mut font, &mut warnings);
     unread::count_definitions(&mut font);
     unread::warn(&font, &mut warnings);
     Ok((font, warnings))
@@ -138,7 +140,11 @@ pub fn info_losses(font: &Font) -> Vec<String> {
     // Contextual kerning is version 4's; feature labels are not in version 2.
     let version = font.source.glyphs_version.unwrap_or(3);
     if version < 4 && !font.kerning.context.is_empty() {
-        out.push(format!("contextual kerning ({} contexts)", font.kerning.context.len()));
+        out.push(format!(
+            "contextual kerning ({} {contexts})",
+            font.kerning.context.len(),
+            contexts = glyphcraft_model::noun(font.kerning.context.len(), "context", "contexts")
+        ));
     }
     if version == 2 {
         out.extend(v2::property_losses(font));
@@ -146,7 +152,7 @@ pub fn info_losses(font: &Font) -> Vec<String> {
         out.extend(v2::instance_property_losses(font));
         let labelled = font.features.features.iter().filter(|f| !f.labels.is_empty()).count();
         if labelled > 0 {
-            out.push(format!("feature labels ({labelled} features)"));
+            out.push(format!("feature labels ({labelled} {features})", features = glyphcraft_model::noun(labelled, "feature", "features")));
         }
     }
     if version >= 4 {
@@ -168,7 +174,8 @@ fn write_root(font: &Font) -> Result<(Dict, Dialect)> {
     let font = if version == 2 { shape_places::paths_first(font) } else { std::borrow::Cow::Borrowed(font) };
     let font = replaced_lists::without(&font, version);
     let font = unread::for_version(&font, version);
-    let font = ufo_records::with_records(path_attributes::with_keys(&font, version));
+    let font = super_smooth::with_entries(path_attributes::with_keys(&font, version));
+    let font = ufo_records::with_records(font);
     let root = if version == 2 { v2::write_font(&font)? } else { write_font(&font, version)? };
     Ok((root, dialect))
 }

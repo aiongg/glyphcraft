@@ -365,7 +365,7 @@ fn version_2_reports_attributes_its_names_do_not_say() {
     assert_eq!(losses(&glyph(&l), 2), ["layer attributes that the layers' names do not say (1)"]);
     l.info.attrs.svg = false;
     l.info.color = Some(ColorLabel::Rgba([0.5, 0.0, 0.0, 1.0]));
-    assert_eq!(losses(&glyph(&l), 3), ["the layers' colours, rounded to 8 bits (1)"]);
+    assert_eq!(losses(&glyph(&l), 3), ["the layers' colors, rounded to 8 bits (1)"]);
 }
 
 #[test]

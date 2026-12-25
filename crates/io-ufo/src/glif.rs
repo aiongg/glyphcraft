@@ -153,7 +153,7 @@ impl Problem {
         match self {
             Problem::Name => "no glyph name",
             Problem::Identifier => "identifiers that are repeated or not valid, which are not used",
-            Problem::Color => "colours that are not four numbers from 0 to 1, which are not used",
+            Problem::Color => "colors that are not four numbers from 0 to 1, which are not used",
             Problem::Angle => "guideline angles that are not between 0 and 360",
             Problem::Guideline => "a guideline with a value that is not a number, which is kept as written and not used",
             Problem::Repeated => "a second advance, note, image, outline or lib, which is not used",
@@ -1476,6 +1476,9 @@ fn order_children(children: &mut Vec<Element>, x: &Extra) {
 fn write_shape(shape: &Shape, style: &Style, glyph: &str, format: u32, ids: &mut HashSet<String>) -> Result<Element> {
     match shape {
         Shape::Path(p) => {
+            // A super-smooth node is an ordinary one where the outline passes it; what gives it back
+            // is in the lib (`shapedata`).
+            let p = &*p.resolved();
             let mut contour = contour_el(p, format);
             if format >= 2 {
                 allow(&mut contour, ids);

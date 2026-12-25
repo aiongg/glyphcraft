@@ -84,7 +84,7 @@ fn every_target_kind_resolves() {
     let mut s = s;
     let v = run(&mut s, "layer.inspect", json!({"glyph": "A"}));
     assert_eq!(v["layer"], "m01");
-    assert_eq!(v["shapes"][0]["nodes"][3], json!({"index": 3, "x": 0.0, "y": 100.0, "type": "line", "smooth": false}));
+    assert_eq!(v["shapes"][0]["nodes"][3], json!({"index": 3, "x": 0.0, "y": 100.0, "type": "line", "smooth": false, "superSmooth": false}));
     assert_eq!(v["shapes"][1]["kind"], "component");
     assert_eq!(v["shapes"][1]["transform"], json!([1.0, 0.0, 0.0, 1.0, 10.0, 0.0]));
     assert_eq!(v["shapes"][2]["closed"], false);

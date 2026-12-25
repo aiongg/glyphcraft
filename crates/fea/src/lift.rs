@@ -1544,7 +1544,7 @@ impl Lifter<'_> {
                     }
                     if missing > 0 && warn {
                         let written = text.get(span.clone()).unwrap_or(name);
-                        self.warn(path, span, format!("the range {written} leaves out {missing} glyph(s) the font does not have"));
+                        self.warn(path, span, format!("the range {written} leaves out glyphs the font does not have ({missing})"));
                     }
                     out.push(FoundRange { first, last, with });
                 }
@@ -2231,7 +2231,7 @@ fn parse_scalar(text: &str, tokens: &[Tok], names: &HashMap<String, Coordinates>
 
 /// `wght=200,wdth=80d` or `@name`, as coordinates.
 fn parse_location(text: &str, names: &HashMap<String, Coordinates>) -> Result<Coordinates, String> {
-    const FORM: &str = "a location is written `axis=coordinate`, separated by commas, as in `wght=200,wdth=80`; a coordinate may end in `u` (user), `d` (design) or `n` (normalised), and then in `+` or `-` for the next step up or down";
+    const FORM: &str = "a location is written `axis=coordinate`, separated by commas, as in `wght=200,wdth=80`; a coordinate may end in `u` (user), `d` (design) or `n` (normalized), and then in `+` or `-` for the next step up or down";
     if let Some(name) = text.strip_prefix('@') {
         return names.get(name).cloned().ok_or_else(|| format!("no location is named `@{name}`; name it with `locationDef` first"));
     }

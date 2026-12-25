@@ -705,7 +705,7 @@ pub(crate) fn read_master_as(files: &Files, master_id: &str, named: Option<Named
         if let Some(v) = plists.value(&info_path).map_err(shown_error)? {
             let color = v.as_dict().and_then(|d| d.get("color"));
             if color.is_some_and(|c| !c.as_str().is_some_and(valid::color)) && warnings.len() < MAX_WARNINGS {
-                warnings.push(format!("{} has a colour that is not four numbers from 0 to 1", shown(&info_path)));
+                warnings.push(format!("{} has a color that is not four numbers from 0 to 1", shown(&info_path)));
             }
             layerinfo.insert(layer_name.as_str(), v);
             consumed.insert(info_path);
@@ -3116,11 +3116,11 @@ pub fn kept_data_losses(font: &Font, ufo_kept: bool) -> Vec<String> {
     let lines = [
         (code_points, "code points of a master or UFO layer that differ from the glyph's"),
         (notes, "notes of a master or UFO layer that differ from the glyph's"),
-        (colours, "mark colours of a master that differ from the glyph's"),
+        (colours, "mark colors of a master that differ from the glyph's"),
         (elements, "GLIF elements kept as written"),
         (features, "feature code of a master that differs from the default source's"),
         (groups, "groups of a master that differ from the default source's"),
-        (layer_colours, "UFO layer colours"),
+        (layer_colours, "UFO layer colors"),
     ];
     for (n, what) in lines {
         if n > 0 {
@@ -3280,6 +3280,12 @@ pub(crate) fn shape_losses(font: &Font, designspace: bool) -> Vec<String> {
                         counts[3] += usize::from(!p.closed && p.nodes.first().is_some_and(|n| n.smooth));
                         counts[10] += usize::from(p.extra.get(Family::Native, CONTOUR_NAME).is_some());
                     }
+                    // A GLIF of format 1, which a UFO 3 may have too, has no object libs.
+                    let data = if in_background { background.map(|b| &b.extra) } else { Some(&l.extra) };
+                    let older = data.and_then(|x| ufo_get(x, "format")).and_then(Value::as_num).is_some_and(|n| n.as_f64() == 1.0);
+                    if !libs || older {
+                        counts[12] += p.nodes.iter().filter(|n| n.is_super_smooth()).count();
+                    }
                     counts[9] += usize::from(ufo2 && (p.info.identifier.is_some() || p.nodes.iter().any(|n| n.info.identifier.is_some())));
                 }
                 Shape::Component(c) => {
@@ -3325,8 +3331,8 @@ fn identifiers_lost(l: &Layer) -> bool {
 }
 
 /// The kinds of shape data [`shape_losses`] reports, as its lines begin.
-pub const SHAPE_LOSSES: [&str; 12] = [
-    "the paths' locks and drawing attributes, where neither the path attributes key nor the colour layer list holds them",
+pub const SHAPE_LOSSES: [&str; 13] = [
+    "the paths' locks and drawing attributes, where neither the path attributes key nor the color layer list holds them",
     "the nodes' locks and orientations",
     "tangent nodes, written as smooth",
     "smooth first nodes of open paths",
@@ -3335,9 +3341,10 @@ pub const SHAPE_LOSSES: [&str; 12] = [
     "the anchors' locks and orientations",
     "the anchors' user data, without an identifier to keep it under",
     "images among the shapes",
-    "shape identifiers and anchor colours, which UFO 2 has no place for",
+    "shape identifiers and anchor colors, which UFO 2 has no place for",
     "the paths' contour names",
-    "layers with identifiers or colours that are not valid or that another object of the glyph has, which are left out",
+    "layers with identifiers or colors that are not valid or that another object of the glyph has, which are left out",
+    "super-smooth nodes, written as smooth nodes where the outline passes them",
 ];
 
 /// The kinds of layer data [`layer_losses`] reports, as its lines begin.
@@ -4319,13 +4326,13 @@ mod tests {
         edit_plist(&mut files, GROUPS, |d| d.insert("public.kern1.", names(&["Alpha"])));
         let (_, warnings) = read_reporting(&files).unwrap();
         for want in [
-            "glyphs/contents.plist names files with colours that are not four numbers from 0 to 1, which are not used: Alpha, Beta",
+            "glyphs/contents.plist names files with colors that are not four numbers from 0 to 1, which are not used: Alpha, Beta",
             "glyphs/contents.plist names files with contours whose points the format does not allow, which are kept as written and not drawn: Beta",
             "groups.plist has groups without a name of their own: `public.kern1.`",
         ] {
             assert!(warnings.iter().any(|w| w == want), "{want}: {warnings:#?}");
         }
-        assert!(warnings.iter().any(|w| w.starts_with(&dir) && w.ends_with("has a colour that is not four numbers from 0 to 1")), "{warnings:#?}");
+        assert!(warnings.iter().any(|w| w.starts_with(&dir) && w.ends_with("has a color that is not four numbers from 0 to 1")), "{warnings:#?}");
         // Kerning that is not a number, and a first side without pairs, refuse the file.
         for (value, name) in [(str_value("-10"), "text"), (Value::Dict(Dict::new()), "a dictionary")] {
             let mut files = lenient_ufo();

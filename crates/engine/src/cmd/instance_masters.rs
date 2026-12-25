@@ -189,7 +189,7 @@ fn add_for_each_master(s: &mut Session, v: &Value) -> Result<Value> {
         }
     };
     if font.instances.len().saturating_add(indices.len()) > MAX_INSTANCES {
-        return Err(p.bad(format!("a font holds at most {MAX_INSTANCES} export entries")));
+        return Err(p.bad(format!("a font holds at most {MAX_INSTANCES} instances and variable font settings")));
     }
     let axis_count = font.axes.len();
     let mut made = Vec::with_capacity(indices.len());
@@ -292,7 +292,9 @@ fn instance_to_master(s: &mut Session, v: &Value) -> Result<Value> {
                         let share = carried_on::settle(near, &mut l, step, em);
                         limited.extend(carried_on::limited(&g.name, &id, share));
                     }
-                    copies.place(&g.name, g.layers.iter().filter(|l| l.is_master_layer() || !l.info.attrs.coordinates.is_empty()), &mut l);
+                    let from: Vec<&Layer> = g.layers.iter().filter(|l| l.is_master_layer() || !l.info.attrs.coordinates.is_empty()).collect();
+                    glyphcraft_interp::marks::put_back(&mut l, &from);
+                    copies.place(&g.name, from, &mut l);
                     l.id = id.clone();
                     l.master = id.clone();
                     l
@@ -333,7 +335,7 @@ fn add_variable_font_setting(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let font = s.font()?;
     if font.instances.len() >= MAX_INSTANCES {
-        return Err(p.bad(format!("a font holds at most {MAX_INSTANCES} export entries")));
+        return Err(p.bad(format!("a font holds at most {MAX_INSTANCES} instances and variable font settings")));
     }
     let mut warnings = Vec::new();
     if font.instances.iter().any(|inst| is_variable_setting(inst) && target::instance_name(inst) == name) {

@@ -99,11 +99,11 @@ pub(crate) fn decode(b: &[u8], budget: u64) -> Result<Rgba8, ImageError> {
         1 => 1,
         3 => 3,
         4 => 4,
-        other => return Err(ImageError::Corrupt(format!("PSD colour mode {other} is not decoded (gray, RGB and CMYK are)"))),
+        other => return Err(ImageError::Corrupt(format!("PSD color mode {other} is not decoded (gray, RGB and CMYK are)"))),
     };
     let channels = usize::from(h.channels);
     if channels < colour {
-        return Err(ImageError::Corrupt(format!("the PSD has {channels} channels; its colour mode needs {colour}")));
+        return Err(ImageError::Corrupt(format!("the PSD has {channels} channels; its color mode needs {colour}")));
     }
     // Colour mode data, image resources and layer and mask information: skipped by length.
     let cut = || truncated("PSD");
@@ -357,7 +357,7 @@ mod tests {
     fn unsupported_variants_are_refused_by_name() {
         for (file, what) in [
             (psd(1, 1, 1, 1, 0, 0, &[0]), "1 bits"),
-            (psd(1, 1, 1, 8, 7, 0, &[0]), "colour mode 7"),
+            (psd(1, 1, 1, 8, 7, 0, &[0]), "color mode 7"),
             (psd(1, 1, 3, 32, 3, 0, &[0; 12]), "32 bits"),
             (psd(1, 1, 3, 8, 3, 2, &[0; 3]), "ZIP"),
             (psd(1, 1, 3, 8, 3, 9, &[0; 3]), "unknown compression"),

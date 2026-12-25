@@ -124,7 +124,7 @@ fn records_without_a_language_tag_or_platform_are_skipped() {
     assert_eq!(value(&d.font, "designers", DEFAULT_LANGUAGE), Some("Ada"));
     // A Macintosh English record fills the default when Windows has none.
     assert_eq!(value(&d.font, "copyrights", DEFAULT_LANGUAGE), Some("Mac copyright"));
-    assert!(d.warnings.iter().any(|w| w.contains("1 Windows languages")), "{:?}", d.warnings);
+    assert!(d.warnings.iter().any(|w| w.contains("1 Windows language with")), "{:?}", d.warnings);
 }
 
 fn set_param(f: &mut Font, name: &str, value: glyphcraft_model::plist::Value) {

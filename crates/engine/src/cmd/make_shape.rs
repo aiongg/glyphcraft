@@ -20,6 +20,7 @@ use glyphcraft_interp::labels::layer_title;
 use glyphcraft_model::attach::{self, CAP_PREFIX, CapHint};
 use glyphcraft_model::corner::{CornerAlignment, CornerHint};
 use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::super_smooth::resolved_shapes;
 use glyphcraft_model::{
     Anchor, Font, Glyph, Layer, LayerSide, MAX_GLYPHS, MAX_LAYER_HINTS, MAX_NAME_LEN, MAX_OUTLINE_ELEMENTS, Path, Shape, insertion_index,
 };
@@ -165,7 +166,7 @@ impl<'f> Making<'f> {
             out.pay(attach::fitting_cost(font, layer).saturating_mul(FIT_WORK))?;
             let before = match attach::fit_layer(font, layer) {
                 Ok(Some(fit)) => fit.shapes,
-                Ok(None) => layer.shapes.clone(),
+                Ok(None) => resolved_shapes(&layer.shapes).into_owned(),
                 Err(e) => return Err(part.unfit(e.to_string())),
             };
             out.parts.push(Part { before, ..part });
@@ -431,7 +432,8 @@ impl<'f> Making<'f> {
         if let Some(f) = fit.iter().flat_map(|fit| &fit.failed).find(|f| f.hint >= first) {
             return Err(part.unfit(f.message.clone()));
         }
-        let after = fit.as_ref().map_or(&layer.shapes, |fit| &fit.shapes);
+        let unchanged = resolved_shapes(&layer.shapes);
+        let after = fit.as_ref().map_or(&*unchanged, |fit| &fit.shapes);
         if doubled(after) > doubled(&part.before) {
             return Err(part.unfit("the shape would end on the next node of the outline"));
         }

@@ -1,12 +1,14 @@
 //! Operations on one path's node list for the node and segment commands. Each reads a path and
 //! returns the new path (or paths), or a message saying why it cannot; none panics on a
 //! malformed list. Points an operation creates or moves are rounded to the grid step it is given.
+//! One that splits, refits or opens a path looks after its super-smooth nodes ([`Marks`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use glyphcraft_geom::{Piece, Point, Segment, Vec2, round_point};
 use glyphcraft_model::{Node, NodeKind, Path};
 
+use super::super::keep_marks::{Marks, keeping_look};
 use super::refit;
 
 /// Lengths below this are treated as zero.
@@ -186,7 +188,9 @@ pub(in crate::cmd) fn segments_of_handles<'a>(segs: &'a [Segment], points: &'a B
 /// `path.deleteAndBreak` on one path: each node of `nodes` goes with the segments on both sides
 /// of it, each segment that ends at a node of `segment_ends` goes alone, and what is left
 /// becomes open paths. `None` when nothing is removed; an empty list when nothing is left.
-pub(super) fn break_path(path: &Path, nodes: &BTreeSet<usize>, segment_ends: &BTreeSet<usize>) -> Option<Vec<Path>> {
+pub(super) fn break_path(path: &Path, nodes: &BTreeSet<usize>, segment_ends: &BTreeSet<usize>, step: f64) -> Option<Vec<Path>> {
+    let marks = Marks::of([path]);
+    let path = &*path.settled();
     let segs = path.segments();
     if segs.is_empty() {
         return nodes.iter().any(|&i| on(path, i)).then(Vec::new);
@@ -195,13 +199,15 @@ pub(super) fn break_path(path: &Path, nodes: &BTreeSet<usize>, segment_ends: &BT
     if !removed.iter().any(|r| *r) {
         return None;
     }
-    Some(kept_runs(path, &segs, &removed).iter().filter_map(|run| run_path(path, run)).collect())
+    let mut pieces: Vec<Path> = kept_runs(path, &segs, &removed).iter().filter_map(|run| run_path(path, run)).collect();
+    pieces.iter_mut().for_each(|piece| marks.put(piece, step));
+    Some(pieces)
 }
 
 /// Copies of the segments of `path` whose two end nodes are both in `selected`, as open paths
 /// (a closed path with every segment selected is copied whole). Each comes with the node of
 /// `path` that each of its nodes copies; `None` for a whole copy.
-pub(super) fn selected_segments(path: &Path, selected: &BTreeSet<usize>) -> Vec<(Path, Option<Vec<usize>>)> {
+pub(super) fn selected_segments(path: &Path, selected: &BTreeSet<usize>, step: f64) -> Vec<(Path, Option<Vec<usize>>)> {
     let segs = path.segments();
     let removed: Vec<bool> = segs.iter().map(|s| !(selected.contains(&s.start) && selected.contains(&s.end))).collect();
     if path.closed && !segs.is_empty() && !removed.iter().any(|r| *r) {
@@ -214,11 +220,18 @@ pub(super) fn selected_segments(path: &Path, selected: &BTreeSet<usize>) -> Vec<
     if !removed.iter().any(|r| !*r) {
         return Vec::new();
     }
+    let marks = Marks::of([path]);
+    let path = &*path.settled();
+    let copy = |run: &[&Segment]| {
+        let mut out = run_path(path, run)?;
+        marks.put(&mut out, step);
+        Some(out)
+    };
     let sources = |run: &[&Segment]| -> Vec<usize> {
         let start = run.first().map(|s| s.start);
         start.into_iter().chain(run.iter().flat_map(|s| s.handles.iter().copied().chain([s.end]))).collect()
     };
-    kept_runs(path, &segs, &removed).iter().filter_map(|run| Some((run_path(path, run)?, Some(sources(run))))).collect()
+    kept_runs(path, &segs, &removed).iter().filter_map(|run| Some((copy(run)?, Some(sources(run))))).collect()
 }
 
 /// `path` with each straight segment that ends at a node of `ends` turned into a curve whose
@@ -227,6 +240,8 @@ pub(super) fn selected_segments(path: &Path, selected: &BTreeSet<usize>) -> Vec<
 /// curves are quadratic in a path with quadratic segments, and in one without curves when
 /// `quadratic` says so. Returns the new path and the new index of every old node.
 pub(super) fn curves_from_lines(path: &Path, ends: &BTreeSet<usize>, step: f64, quadratic: bool, orthogonal: bool) -> (Path, Vec<usize>) {
+    let marks = Marks::of([path]);
+    let path = &*path.settled();
     let has = |kind: NodeKind| path.nodes.iter().any(|n| n.kind == kind);
     let quad = has(NodeKind::QCurve) || (quadratic && !has(NodeKind::Curve));
     let mut nodes = Vec::with_capacity(path.nodes.len() + 2 * ends.len());
@@ -261,6 +276,7 @@ pub(super) fn curves_from_lines(path: &Path, ends: &BTreeSet<usize>, step: f64, 
     nodes.extend(tail);
     let mut out = path.clone();
     out.nodes = nodes;
+    marks.put(&mut out, step);
     (out, map)
 }
 
@@ -433,6 +449,10 @@ fn piece_nodes(pieces: &[Piece], step: f64) -> Vec<Node> {
 /// `path.insertNode` on one path: splits the segment ending at node `end` at `t` (strictly
 /// between 0 and 1). Returns the new path and the index of the new node.
 pub(super) fn insert_node(path: &Path, end: usize, t: f64, step: f64) -> Result<(Path, usize), String> {
+    keeping_look(path, step, |path| insert_node_settled(path, end, t, step))
+}
+
+fn insert_node_settled(path: &Path, end: usize, t: f64, step: f64) -> Result<(Path, usize), String> {
     if path.is_implied_spline() {
         return insert_in_spline(path, end, t, step);
     }
@@ -535,13 +555,15 @@ pub(in crate::cmd) fn coincide(a: Point, b: Point, step: f64) -> bool {
 
 /// Closes an open path. With `merge` its two ends become one node, the first; otherwise a straight
 /// segment joins them.
-pub(in crate::cmd) fn close(path: &Path, merge: bool) -> Result<Path, String> {
+pub(in crate::cmd) fn close(path: &Path, merge: bool, step: f64) -> Result<Path, String> {
     if path.closed {
         return Err("it is already closed".into());
     }
     if path.nodes.iter().filter(|n| n.on_curve()).count() < 2 {
         return Err("it has fewer than two nodes".into());
     }
+    let marks = Marks::of([path]);
+    let path = &*path.settled();
     let mut out = path.clone();
     out.closed = true;
     let Some(last) = path.nodes.last() else { return Err(malformed()) };
@@ -554,15 +576,18 @@ pub(in crate::cmd) fn close(path: &Path, merge: bool) -> Result<Path, String> {
     } else if let Some(f) = out.nodes.first_mut() {
         f.kind = NodeKind::Line;
     }
+    marks.put(&mut out, step);
     Ok(out)
 }
 
 /// Joins two open paths at the open ends `a_end` of `a` and `b_end` of `b` (each the first or
 /// the last node). `a` keeps its direction where it can. Returns the joined path and the
 /// indices in it of the joined nodes (one with `merge`, which makes the ends one node).
-pub(in crate::cmd) fn join(a: &Path, a_end: usize, b: &Path, b_end: usize, merge: bool) -> Result<(Path, Vec<usize>), String> {
-    let a = if a_end == 0 && a.nodes.len() > 1 { reversed(a)? } else { a.clone() };
-    let b = if b_end + 1 == b.nodes.len() && b.nodes.len() > 1 { reversed(b)? } else { b.clone() };
+pub(in crate::cmd) fn join(a: &Path, a_end: usize, b: &Path, b_end: usize, merge: bool, step: f64) -> Result<(Path, Vec<usize>), String> {
+    let marks = Marks::of([a, b]);
+    let (a, b) = (a.settled(), b.settled());
+    let a = if a_end == 0 && a.nodes.len() > 1 { reversed(&a)? } else { a.into_owned() };
+    let b = if b_end + 1 == b.nodes.len() && b.nodes.len() > 1 { reversed(&b)? } else { b.into_owned() };
     let Some(at) = a.nodes.len().checked_sub(1) else { return Err(malformed()) };
     let mut out = a.clone();
     let mut rest = b.nodes.into_iter();
@@ -576,6 +601,7 @@ pub(in crate::cmd) fn join(a: &Path, a_end: usize, b: &Path, b_end: usize, merge
         vec![at, at + 1]
     };
     out.nodes.extend(rest);
+    marks.put(&mut out, step);
     Ok((out, joined))
 }
 
@@ -584,6 +610,14 @@ pub(in crate::cmd) fn join(a: &Path, a_end: usize, b: &Path, b_end: usize, merge
 /// nodes kept) becomes a line. A path of off-curve nodes only loses the nodes named. The handle of a smooth node that has a new line on its other side turns onto it. `None`
 /// when the path is to be removed: every node selected, or fewer than two on-curve nodes left.
 pub(super) fn delete_points(path: &Path, selected: &BTreeSet<usize>, step: f64) -> Result<Option<Path>, String> {
+    let mut out = delete_settled(&path.settled(), selected, step)?;
+    if let Some(out) = &mut out {
+        Marks::of([path]).put(out, step);
+    }
+    Ok(out)
+}
+
+fn delete_settled(path: &Path, selected: &BTreeSet<usize>, step: f64) -> Result<Option<Path>, String> {
     if (0..path.nodes.len()).all(|i| selected.contains(&i)) {
         return Ok(None);
     }
@@ -743,7 +777,7 @@ mod tests {
     #[test]
     fn breaking_a_closed_path_at_a_node_leaves_one_open_path() {
         let square = Path::rect(0.0, 0.0, 100.0, 100.0);
-        let pieces = break_path(&square, &BTreeSet::from([1]), &BTreeSet::new()).unwrap();
+        let pieces = break_path(&square, &BTreeSet::from([1]), &BTreeSet::new(), 1.0).unwrap();
         assert_eq!(pieces.len(), 1);
         let p = pieces.first().unwrap();
         assert!(!p.closed);

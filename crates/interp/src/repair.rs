@@ -5,7 +5,8 @@
 //! layers are not compatible ([`crate::compat`]). Where the paths of every source hold the same
 //! on-curve nodes, a line that is a curve in other sources becomes that kind of curve: a cubic
 //! one with its handles at the thirds of the line, a quadratic one with its off-curve nodes
-//! spread evenly over it. The outline does not change its shape.
+//! spread evenly over it. The outline does not change its shape: a path that changes is written as the
+//! outline has it ([`Path::resolved`]), so that no super-smooth node starts to move beside its new curve.
 //!
 //! A segment is repaired only when all its curves are of one kind with the same number of
 //! off-curve nodes. Any other difference stays, for the compatibility check to report.
@@ -178,7 +179,7 @@ fn repair_group(layers: &[(usize, &Layer)]) -> Vec<(usize, usize, Path, usize)> 
             let curves: Vec<Option<Segment>> = wanted.iter().zip(drawn).map(|(w, d)| w.filter(|_| *d == Segment::LINE)).collect();
             let n = curves.iter().flatten().count();
             if n > 0 {
-                out.push((*layer, shape, with_curves(path, &curves), n));
+                out.push((*layer, shape, with_curves(&path.resolved(), &curves), n));
             }
         }
     }

@@ -164,7 +164,7 @@ pub fn pin_location(font: &SfntFont, location: &[(Tag, f64)]) -> Result<PinnedLo
         })
         .collect();
     let mapped = variations::map_coordinates(font, std::slice::from_ref(&user), Space::User)?;
-    let mapped = mapped.into_iter().next().ok_or_else(|| TablesError::invalid("the location could not be normalised"))?;
+    let mapped = mapped.into_iter().next().ok_or_else(|| TablesError::invalid("the location could not be normalized"))?;
     let normalized = axes.iter().map(|a| mapped.mapped.iter().find(|(t, _)| *t == a.tag).map_or(0.0, |(_, v)| quantize(*v))).collect();
     Ok(PinnedLocation { axes, user, normalized })
 }

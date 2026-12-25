@@ -236,7 +236,7 @@ fn v4_dropped(v: &Value) -> Vec<&'static str> {
         out.push("background styles");
     }
     if top.get("names").and_then(Value::as_dict).is_some_and(|d| !d.entries.is_empty()) {
-        out.push("colour names");
+        out.push("color names");
     }
     let other_palette_keys = palettes.iter().any(|d| d.entries.iter().any(|(k, _)| !matches!(k.as_str(), "name" | "backgroundStyle" | "colors")));
     if other_palette_keys || top.entries.iter().any(|(k, _)| !matches!(k.as_str(), "names" | "palettes")) {
@@ -444,7 +444,7 @@ impl Ctx<'_> {
             if let Some((_, key, conv)) = OWN_KEYS.iter().find(|(n, ..)| *n == name) {
                 let dropped = if *conv == Conv::Palettes { v4_dropped(&p.value) } else { Vec::new() };
                 if !dropped.is_empty() {
-                    out.lost.push(format!("{what}: {} (`{key}` holds only the colours)", dropped.join(", ")));
+                    out.lost.push(format!("{what}: {} (`{key}` holds only the colors)", dropped.join(", ")));
                 }
                 match to_ufo(*conv, &p.value) {
                     Some(v) if font_level => self.font_key(out, key, Some(v), None, false, &what),
@@ -1112,7 +1112,7 @@ mod tests {
         // not be written back the same stays in the master's user data.
         let back = ufo::read_plain(&files).unwrap().0;
         let want = glyphcraft_plist::openstep::parse("(((255,0,0,255),(51,255)),((0,153,0,255),(255,102)))").unwrap().root;
-        assert_eq!(back.info.params.get("Color Palettes"), Some(&want), "the colours come back as 8-bit lists, greys as two components");
+        assert_eq!(back.info.params.get("Color Palettes"), Some(&want), "the colors come back as 8-bit lists, greys as two components");
         assert!(!ufo::info_losses(&font).iter().any(|l| l.contains("Color Palettes")), "{:?}", ufo::info_losses(&font));
         // Our own key holds the names and styles.
         let whole = ufo::read(&files).unwrap();

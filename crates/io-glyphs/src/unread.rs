@@ -609,7 +609,7 @@ pub(crate) fn losses(font: &Font, version: u32) -> Vec<String> {
         add("the font: the custom parameter `Axes` as the file had it, which could not be read and which the font's axes replace".into());
     }
     if more > 0 {
-        out.push(format!("{more} more values the file had that could not be read"));
+        out.push(format!("{more} more {values} the file had that could not be read", values = glyphcraft_model::noun(more, "value", "values")));
     }
     out
 }
@@ -645,7 +645,11 @@ pub(crate) fn not_read(font: &Font, from: u32, to: u32) -> Vec<String> {
         found.name("the font", "the custom parameter `Axes`");
     }
     if found.more > 0 {
-        found.out.push(format!("{} more values of the version {from} file, kept unread, which version {to} may not read", found.more));
+        found.out.push(format!(
+            "{} more {values} of the version {from} file, kept unread, which version {to} may not read",
+            found.more,
+            values = glyphcraft_model::noun(found.more, "value", "values")
+        ));
     }
     found.out
 }

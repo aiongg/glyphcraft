@@ -684,7 +684,7 @@ pub fn run(font: &SfntFont, quantum: u32) -> Result<Option<Vec<Table>>> {
             }
         }
     }
-    let store = ReadStore::read(FontData::new(&new_store)).map_err(|e| bad(format!("the optimised store cannot be read back: {e}")))?;
+    let store = ReadStore::read(FontData::new(&new_store)).map_err(|e| bad(format!("the optimized store cannot be read back: {e}")))?;
     owned.item_var_store = NullableOffsetMarker::new(Some(store.to_owned_table()));
     let gdef_bytes = write_fonts::dump_table(&owned).map_err(|e| bad(format!("the GDEF table could not be written again: {e}")))?;
     let mut out = vec![(*b"GDEF", gdef_bytes)];

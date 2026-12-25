@@ -298,7 +298,7 @@ fn dump_normalisation_hides_checksums() {
     match diff(&a, &b, &with(DiffMode::NormalizeDump)) {
         // The normalised dump belongs to the text views; until they land this mode says so.
         Err(TablesError::NotBuilt(_)) => {}
-        other => assert!(identical(&other.unwrap()), "checksums are left out of the normalised dump"),
+        other => assert!(identical(&other.unwrap()), "checksums are left out of the normalized dump"),
     }
 }
 

@@ -591,12 +591,13 @@ impl Marks {
     }
 }
 
-/// The nodes and handles of the layer's paths; `at` turns font units around the glyph's origin
+/// The nodes and handles of the layer's paths, where the outline has them; `at` turns font units around the glyph's origin
 /// into page points. A handle joins a control point to the on-curve point next to it, and two
 /// control points of a quadratic run to each other.
 fn nodes(layer: &Layer, at: impl Fn(f64, f64) -> [f64; 2], marks: &mut Marks) -> Result<()> {
     for shape in &layer.shapes {
         let Shape::Path(path) = shape else { continue };
+        let path = path.resolved();
         let ns = &path.nodes;
         let count = ns.len();
         let off = |i: usize| ns.get(i).is_some_and(|n| n.kind == NodeKind::OffCurve);

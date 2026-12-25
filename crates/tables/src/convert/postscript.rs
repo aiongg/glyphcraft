@@ -423,11 +423,19 @@ fn type1_table(ps: &PsFont, options: &PsReadOptions, notes: &mut Vec<String>) ->
     }
     if dropped_hints > 0 {
         notes.push(format!(
-            "the hints of {dropped_hints} glyphs, which the CFF format cannot hold as they are (overlapping stems in one set, or out of range)"
+            "the hints of {dropped_hints} {glyphs}, which the CFF format cannot hold as they are (overlapping stems in one set, or out of range)",
+            glyphs = glyphcraft_model::noun(dropped_hints, "glyph", "glyphs")
         ));
     }
     if missing_parts > 0 {
-        notes.push(format!("{missing_parts} accented glyphs name a base or accent the font lacks; they were left empty"));
+        notes.push(format!(
+            "{missing_parts} accented {glyphs} left empty",
+            glyphs = glyphcraft_model::noun(
+                missing_parts,
+                "glyph names a base or accent the font lacks; it was",
+                "glyphs name a base or accent the font lacks; they were"
+            )
+        ));
     }
     let name = Some(ps.font_name.clone()).filter(|n| !n.is_empty()).or_else(|| ps.top.full_name.clone()).unwrap_or_else(|| "Untitled".into());
     let font = glyphcraft_cff::Font {

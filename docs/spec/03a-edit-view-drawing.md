@@ -477,11 +477,14 @@ A per-node state whose effect depends on the neighbouring segments:
 - **Curve–curve** (star icon, `nodes.superSmoothBetweenCurves`): the rendered outline has G2
   continuity at the join (same tangent and same curvature radius on both sides). The effective
   on-curve position differs from the drawn node; the drawn path shows grey underneath and a
-  small grey dot marks the effective node.
+  small grey dot marks the effective node. Built: the two handles stay, and the outline passes
+  the node on the line between them where both curvatures are equal (`crates/model/src/super_smooth.rs`).
+  A node for which there is no such place is drawn as the ordinary node it is.
 - **Line–curve** (half square / half circle icon, `nodes.superSmoothBetweenLineAndCurve`): a
   curvature-continuous blend from the straight into the curve. Consumes part of the straight
   segment, so that segment must be long enough; grey dots on the line show the consumed length,
-  grey dots near the curve show the points that export will create.
+  grey dots near the curve show the points that export will create. Not built (open question 12);
+  the command refuses such a node.
 - The exported font contains ordinary points (`nodes.superSmoothResolvedAtExport`).
 
 ## 9. Scaling and rotating
@@ -1114,9 +1117,12 @@ Question 31 stays open and blocks only `path.sharpenCorner`.
     part (§ 11 › In all masters).
 12. **Super-smooth**: the construction used for star and raindrop nodes, the minimum straight
     length, and what points export emits.
-    **Deferred** to the interaction-fidelity pass: without the construction, a guess would change
-    exported outlines. The super-smooth rows carry the reason in `notes`. The owner keeps it deferred
-    (2026-12-22).
+    **Answered for a node between two curves (our decision, 2026-12-25):** built from the public
+    description, equal tangent and equal curvature at the join. That the reference, too, slides the
+    node between handles that stay put is a guess; `nodes.superSmoothBetweenCurves` has the step
+    that would settle it. Export emits the same points with the node at that place.
+    **Open for a node between a line and a curve:** without the construction, a guess would change
+    exported outlines.
 13. **Align Selection**: the tie-break when width equals height; how the transformation origin
     maps to the target coordinate; which point moves when handles of smooth nodes are involved.
     **Answered for M3 (our decision, 2026-10-09):** when width equals height, the selection aligns
