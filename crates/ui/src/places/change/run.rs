@@ -285,7 +285,7 @@ pub fn carry_out(session: &mut Session, desk: &Desk, order: &Order, pairs: &[Pai
             stems = stems_of(&font, &order.masters, &made);
         }
     }
-    if there(&runner.font()?, pairs).is_empty() && !steps.iter().any(|step| step.kind == Kind::Accent) {
+    if there(&*runner.font()?, pairs).is_empty() && !steps.iter().any(|step| step.kind == Kind::Accent) {
         return Ok((runner.ran, runner.notes));
     }
     let data = runner.data();
@@ -293,7 +293,7 @@ pub fn carry_out(session: &mut Session, desk: &Desk, order: &Order, pairs: &[Pai
     for (i, step) in steps.iter().enumerate() {
         desk.begin(i + 1, count);
         // What could not be made has no steps; an accent makes letters the font lacked.
-        let to = there(&runner.font()?, pairs);
+        let to = there(&*runner.font()?, pairs);
         if drawn_at == Some(i) {
             decompose(&mut runner, order, &to)?;
         }
@@ -304,7 +304,7 @@ pub fn carry_out(session: &mut Session, desk: &Desk, order: &Order, pairs: &[Pai
             }
             if step.kind == Kind::Accent && stems.iter().any(|(_, stem)| stem.is_none()) {
                 // Letters it made may be the first of the sample that are there.
-                let now = stems_of(&runner.font()?, &order.masters, &order.sample);
+                let now = stems_of(&*runner.font()?, &order.masters, &order.sample);
                 stems.iter_mut().zip(now).for_each(|((_, stem), (_, made))| *stem = stem.or(made));
             }
             continue;
@@ -334,7 +334,7 @@ pub fn carry_out(session: &mut Session, desk: &Desk, order: &Order, pairs: &[Pai
         }
     }
     if steps.iter().any(Step::scales_widths) {
-        let to = there(&runner.font()?, pairs);
+        let to = there(&*runner.font()?, pairs);
         whole_numbers(&mut runner, order, &to)?;
     }
     Ok((runner.ran, runner.notes))

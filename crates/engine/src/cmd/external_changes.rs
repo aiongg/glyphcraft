@@ -291,10 +291,12 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
         None => None,
     };
     let mut accept = parse_accept(&p, &diff)?;
-    let skipped = accept.as_mut().map(|picks| leave_locked(&cur, &disk, &diff, picks)).unwrap_or_default();
+    // `disk` counts as the saved state does. What goes into the document goes onto the axes it has now.
+    let theirs = disk.for_state(&cur);
+    let skipped = accept.as_mut().map(|picks| leave_locked(&cur, &theirs, &diff, picks)).unwrap_or_default();
     let (accepted, rejected) = match &accept {
         Some(picks) => {
-            let mut next = merge(&cur, &disk, &diff, picks);
+            let mut next = merge(&cur, &theirs, &diff, picks);
             warnings.extend(super::merged_layers::settle_places(&cur, &mut next));
             // The file does not say what another program renamed.
             warnings.extend(locks::keep(&mut next, &cur, &[]));
@@ -303,7 +305,7 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
             let everything = picks.count(&diff) == diff.items();
             if picks.parts.contains("info") && !picks.parts.contains("instances") {
                 let links = super::style_links::StyleLinks::of(&cur);
-                warnings.extend(links.follow_merge(&mut next, &[], everything.then_some(&disk)));
+                warnings.extend(links.follow_merge(&mut next, &[], everything.then_some(&*theirs)));
             } else if !everything {
                 let mut before = (*cur).clone();
                 if picks.parts.contains("instances") {
@@ -312,7 +314,7 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
                 }
                 warnings.extend(super::made_names::follow(&before, &mut next));
             }
-            keep_all_own_values(p.command(), &mut next, &cur, &Along::Version(&Version::of_same(&disk)))?;
+            keep_all_own_values(p.command(), &mut next, &cur, &Along::Version(&Version::of_same(&theirs)))?;
             replace_font(s, i, "Accept External Changes", next)?;
             let accepted = picks.count(&diff);
             (accepted, diff.items().saturating_sub(accepted))
@@ -944,12 +946,8 @@ fn replace_font(s: &mut Session, i: usize, label: &str, mut next: Font) -> Resul
 /// difference of at most [`MAX_TEXT_LINES`] lines, and whether lines past that were left out.
 fn glyph_text(p: &Params, cur: &Font, disk: &Font, name: &str) -> Result<(Vec<(char, String)>, bool)> {
     let text = |f: &Font| -> Result<String> {
-        match f.glyphs.get(name) {
-            Some(g) => {
-                let mut glyph = Glyph::clone(g);
-                glyph.layers.iter_mut().for_each(|layer| layer.leave_axes(&f.axes));
-                serde_json::to_string_pretty(&glyph).map_err(|e| EngineError::Internal(e.to_string()))
-            }
+        match f.as_file().glyphs.get(name) {
+            Some(g) => serde_json::to_string_pretty(&**g).map_err(|e| EngineError::Internal(e.to_string())),
             None => Ok(String::new()),
         }
     };
