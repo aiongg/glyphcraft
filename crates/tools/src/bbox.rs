@@ -659,7 +659,7 @@ impl Freehand {
     }
 
     fn invocation(&self, cx: &Context<'_>, drag: &FreeDrag, origin: Point, pos: Point, mods: Modifiers) -> Invocation {
-        match self.kind {
+        let mut invocation = match self.kind {
             FreeKind::Rotate => {
                 let mut angle = rotation_angle(origin, drag.down, pos);
                 if mods.shift {
@@ -672,7 +672,13 @@ impl Freehand {
                 let factors = scale_factors(origin, drag.down, pos, (true, true), mods.shift, min);
                 scale_invocation(cx.scene, &drag.selection, factors, drag.fixed)
             }
+        };
+        if cx.settings.options.transform_copy
+            && let Some(params) = invocation.params.as_object_mut()
+        {
+            params.insert("copy".into(), json!(true));
         }
+        invocation
     }
 
     fn update(&mut self, cx: &Context<'_>, pos: Point, mods: Modifiers) -> Option<Invocation> {

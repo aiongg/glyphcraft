@@ -3623,3 +3623,16 @@ fn what_typing_took_over_is_offered_again_and_a_full_canvas_takes_no_step() {
     assert!(stack.undo(&mut by.with()));
     assert!(stack.get(blank).is_none(), "the step back is the one that added the line");
 }
+
+/// With Transform Copy on, a button of Rotate turns a duplicate and the drawing stays.
+#[test]
+fn rotate_with_copy_leaves_the_original() {
+    let mut t = edit();
+    let shapes = |t: &TestApp| t.app.session.font().unwrap().glyph("n").unwrap().layers[0].shapes.clone();
+    let before = shapes(&t);
+    key(&mut t, "r", json!({"shift": true}));
+    press(&mut t, "Transform Copy");
+    press(&mut t, "Rotate Clockwise");
+    let now = shapes(&t);
+    assert_eq!((now.len(), &now[..1]), (2, &before[..]));
+}
