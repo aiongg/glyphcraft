@@ -184,7 +184,7 @@ pub(super) fn row(ui: &mut Ui, cx: &PlaceCx<'_>, one: &Past, telling: &Telling, 
                 CommandRef::with_params("font.axes.setEnds", json!({ "axis": axis, key: at }))
             });
             let icons: Vec<HeadIcon<'_>> = command.iter().map(|_| HeadIcon::new("past", Icon::Fix, compat.end_at_last.as_str())).collect();
-            (name, quiet, icons, plain_text::refusal(telling.t, why, None), command)
+            (name, quiet, icons, plain_text::refusal(&telling.t, why, None), command)
         }
         Past::Style(i) => {
             let name = font.instances.get(*i).map(|style| name_of(style).to_string()).unwrap_or_default();

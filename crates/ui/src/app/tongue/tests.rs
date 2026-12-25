@@ -81,6 +81,7 @@ fn messages_of_every_shape_are_translated() {
         ("node is locked", "Node ist gesperrt"),
         ("more than 12000 node", "Mehr als 12.000 Punkt"),
         ("more than 12000 somethings", "Mehr als 12.000 somethings"),
+        ("cannot open fonts: no such file", "fonts lässt sich nicht öffnen: die Datei fehlt"),
         ("cannot open a.ttf: no such file", "a.ttf lässt sich nicht öffnen: die Datei fehlt"),
         ("a.ttf: no such file", "a.ttf – die Datei fehlt"),
         ("the file has 1 error; nothing was written", "Die Datei hat 1 Fehler; nichts geschrieben"),

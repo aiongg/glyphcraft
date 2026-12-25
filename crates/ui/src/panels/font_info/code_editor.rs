@@ -1064,7 +1064,9 @@ fn details(ui: &mut Ui, field: &Response, opener: Option<Response>, diagnostics:
             let text = Text::new(words.line.fill(&[("line", d.line.to_string().as_str()), ("problem", &plain_text::reason(&t, &d.message, None))]));
             if d.error { text.tone(Tone::Bad) } else { text.shade(Shade::Muted) }.show(ui);
             for (at, label) in d.fixes.iter().enumerate() {
-                let button = Button::new(words.fix.fill(&[("label", &t.message(label))])).tooltip(words.fix_tip.clone()).id_salt(("fix", d.id, at));
+                let button = Button::new(words.fix.fill(&[("label", &plain_text::reason(&t, label, None))]))
+                    .tooltip(words.fix_tip.clone())
+                    .id_salt(("fix", d.id, at));
                 if button.show(ui).clicked() {
                     sent.push(Msg::run("font.features.applyFix", json!({ "error": d.id, "fix": at })));
                     fixed = true;

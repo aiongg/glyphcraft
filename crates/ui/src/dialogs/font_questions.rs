@@ -21,7 +21,6 @@ use super::fields::{Field, Kind, MAX_CHOICES, Names, Needed};
 use super::spec::{DialogSpec, Fields, Shaped};
 use crate::app::GlyphCraftApp;
 use crate::app::notices;
-use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::shell::kerning_tools::MAX_DIFFERENCE;
 
@@ -272,7 +271,7 @@ pub fn written(t: &Tongue, id: &str, reply: &Value) -> Option<String> {
             let errors = reply.get("errors").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
             if let Some(first) = errors.first() {
                 let line = first.get("line").and_then(Value::as_u64).unwrap_or(0).to_string();
-                let why = plain_text::reason(t, first.get("message").and_then(Value::as_str).unwrap_or_default(), None);
+                let why = notices::why(t, None, first.get("message").and_then(Value::as_str).unwrap_or_default());
                 let rules = notices::counted(t, &words.unusable, errors.len());
                 parts.push(words.first_unusable.fill(&[("rules", &rules), ("line", &line), ("why", &why)]));
             }

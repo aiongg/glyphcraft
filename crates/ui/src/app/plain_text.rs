@@ -133,7 +133,10 @@ fn name_in_front<'t>(english: &'t str, font: Option<&Font>) -> Option<&'t str> {
 fn with_capital<'t>(shown: Cow<'t, str>, english: &str, font: Option<&Font>) -> Cow<'t, str> {
     let first = shown.split_once(char::is_whitespace).map_or("", |(first, _)| first).trim_end_matches([',', ';']);
     let is_word = !first.is_empty() && first.chars().all(|c| c.is_lowercase() || matches!(c, '-' | '\'' | '’'));
-    if !is_word || is_of_the_font(english, font) || name_in_front(english, font) == Some(first) {
+    // A translation can begin with a value that stands further back in the English.
+    let mut words = english.split(|c: char| !c.is_alphanumeric());
+    let is_value = words.next() != Some(first) && words.any(|word| word == first);
+    if !is_word || is_value || is_of_the_font(english, font) || name_in_front(english, font) == Some(first) {
         return shown;
     }
     let mut letters = shown.chars();
@@ -252,6 +255,19 @@ pub fn status<'t>(text: &'t str, font: Option<&Font>) -> Cow<'t, str> {
         Cow::Borrowed(text) => status_of(text, font),
         Cow::Owned(text) => Cow::Owned(status_of(&text, font).into_owned()),
     }
+}
+
+/// `text`, a notice in the language of `t` ([`notices::written`](super::notices::written)), for a place that draws it by itself:
+/// in English it is still as the engine writes it.
+pub fn notice(t: &Tongue, text: &str, font: Option<&Font>) -> String {
+    if t.is_english() { drawn_status(text, font) } else { text.to_owned() }
+}
+
+/// [`status`] with the names of `font` in place of its ids.
+pub fn drawn_status(text: &str, font: Option<&Font>) -> String {
+    // The names go in first: they are found by the backticks around the ids.
+    let named = font.map_or(Cow::Borrowed(text), |font| with_names(text, font));
+    status(&named, font).into_owned()
 }
 
 /// Begins what a command says without its name in front: it tells what was not done.

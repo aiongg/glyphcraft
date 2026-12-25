@@ -461,7 +461,7 @@ impl DisplayOrder<String> for Tree<'_> {
 
     fn text(&self, at: usize) -> Option<Cow<'_, str>> {
         let entry = self.entry(at)?;
-        let message = self.0.row(entry).map(|r| Cow::Owned(plain_text::refusal(&self.1, &r.message, None)));
+        let message = self.0.row(entry).map(|r| Cow::Owned(plain_text::reason(&self.1, &r.message, None)));
         message.or_else(|| self.0.group(entry).map(|g| if g.by == "check" { self.1.name(&g.name) } else { Cow::Borrowed(g.name.as_str()) }))
     }
 
@@ -526,7 +526,8 @@ fn results(ui: &mut Ui, words: &FontAuditWords, model: &FontAuditModel, sent: &m
                     .group(entry)
                     .map_or_else(|| ListRow::new(String::new()), |g| ListRow::new(group_title(words, &t, g)).section_heading().group(g.open));
             };
-            let mut message = plain_text::refusal(&t, &r.message, None);
+            // Many begin with the bare name of a glyph.
+            let mut message = plain_text::reason(&t, &r.message, None);
             if r.ignored {
                 message = words.ignored_mark.fill(&[("message", &message)]);
             }

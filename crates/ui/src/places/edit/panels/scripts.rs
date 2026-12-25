@@ -269,7 +269,7 @@ fn did(entry: &LogEntry, typed: bool, font: Option<&Font>, words: &ScriptWords, 
         return Some(plain_text::refusal(t, &why.replace(['\n', '\r'], " "), None));
     }
     let reply = result.as_ref()?;
-    written(t, font, command, reply).or_else(|| {
+    written(t, font, command, reply).map(|said| plain_text::notice(t, &said, font)).or_else(|| {
         let title = reply.get("title").and_then(Value::as_str)?;
         let said = if reply.get("changed").and_then(Value::as_bool) == Some(false) { &words.same } else { &words.changed };
         Some(said.fill(&[("script", title)]))

@@ -521,9 +521,10 @@ impl Panel {
                 self.source = Source::Mine;
             }
             Err(why) => {
-                let why = plain_text::reason(&cx.app.tongue, &why.to_string(), None);
-                let words = self.says.as_ref().map(|words| words.not_read.fill(&[("why", &why)]));
-                cx.say(words.unwrap_or(why));
+                let (t, why) = (&cx.app.tongue, why.to_string());
+                let words = self.says.as_ref().map(|words| words.not_read.fill(&[("why", &plain_text::reason(t, &why, None))]));
+                let words = words.unwrap_or_else(|| plain_text::refusal(t, &why, None));
+                cx.say(words);
             }
         }
     }
