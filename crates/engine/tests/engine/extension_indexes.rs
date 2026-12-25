@@ -624,8 +624,8 @@ fn a_confined_request_installs_modules_and_no_macros() {
     let index = shelf.join("index.json");
     write_index(&index, vec![macro_entry("org.test.mine", "1", "mine.fcmacro", &program)]);
     let roots = AutomationRoots::new(Some(&shelf), Some(&shelf)).unwrap().unwrap();
+    run(&mut s, "pluginManager.reloadIndexes", json!({"indexes": [index.display().to_string()]}));
     confine(Some(&roots), || {
-        run(&mut s, "pluginManager.reloadIndexes", json!({"indexes": [index.display().to_string()]}));
         for (command, params) in [
             ("plugin.installFromFile", json!({"path": shelf.join("mine.fcmacro")})),
             ("plugin.installFromFile", json!({"dataBase64": base64::engine::general_purpose::STANDARD.encode(&program), "name": "mine.fcmacro"})),
@@ -641,8 +641,8 @@ fn a_confined_request_installs_modules_and_no_macros() {
     assert!(!macros.exists() || std::fs::read_dir(&macros).unwrap().next().is_none());
 }
 
-/// The person installs from the list later: of an index that a confined request names, the entries whose file or picture
-/// lies outside its folder are left out.
+/// The person installs from the list later: of an index that a confined request names, the macros and the entries whose file
+/// or picture lies outside its folder are left out.
 #[test]
 fn an_index_a_confined_request_names_lists_no_file_outside() {
     let (mut s, data, shelf) = setup("indexes-confined-list");
@@ -652,10 +652,13 @@ fn an_index_a_confined_request_names_lists_no_file_outside() {
     std::fs::write(shelf.join("in.wasm"), &bytes).unwrap();
     let mut pictured = entry("org.test.pictured", "1", "in.wasm", &bytes, None);
     pictured["screenshot"] = json!(data.join("outside.png"));
+    let program = macro_file("Mine");
+    std::fs::write(shelf.join("mine.fcmacro"), &program).unwrap();
     let index = shelf.join("index.json");
     write_index(
         &index,
         vec![
+            macro_entry("org.test.macro", "1", "mine.fcmacro", &program),
             entry("org.test.in", "1", "in.wasm", &bytes, None),
             entry("org.test.out", "1", &format!("file://{}", outside.display()), &bytes, None),
             pictured,
@@ -669,5 +672,5 @@ fn an_index_a_confined_request_names_lists_no_file_outside() {
     };
     let roots = AutomationRoots::new(Some(&shelf), Some(&shelf)).unwrap().unwrap();
     assert_eq!(confine(Some(&roots), || listed(&mut s)), ["org.test.in"]);
-    assert_eq!(listed(&mut s).len(), 3);
+    assert_eq!(listed(&mut s).len(), 4);
 }

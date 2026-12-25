@@ -22,7 +22,7 @@ use base64::Engine as _;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::extension_index::{Index, Location, MAX_INDEX_BYTES, MAX_INDEXES, parse_sources, redact};
+use crate::extension_index::{EntryKind, Index, Location, MAX_INDEX_BYTES, MAX_INDEXES, parse_sources, redact};
 use crate::extension_sync;
 use crate::extensions::{self, LoadedIndex};
 use crate::params::Params;
@@ -68,7 +68,8 @@ const MAX_FETCHED_CHARS: usize = MAX_INDEX_BYTES / 3 * 4 + 4;
 fn reload_indexes(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("pluginManager.reloadIndexes", v)?;
     let given = p.opt_strings("indexes")?;
-    // The person may install from the list later: what a request put in it names no file that the request may not read.
+    // The person may install from the list later: what a request put in it names no file that the request may not read, and
+    // no macro, which it may not install itself.
     let confined = given.is_some() && crate::file_access::current().is_some();
     let sources = match given {
         Some(lines) if lines.len() > MAX_INDEXES => return Err(p.bad(format!("at most {MAX_INDEXES} indexes"))),
@@ -92,7 +93,9 @@ fn reload_indexes(s: &mut Session, v: &Value) -> Result<Value> {
                         Location::Local(path) => crate::file_access::check_read(&path).is_ok(),
                         Location::Https(_) => true,
                     };
-                    index.entries.retain(|entry| inside(&entry.url) && entry.screenshot.as_deref().is_none_or(inside));
+                    index
+                        .entries
+                        .retain(|entry| entry.kind != EntryKind::Macro && inside(&entry.url) && entry.screenshot.as_deref().is_none_or(inside));
                 }
                 report.push(json!({"source": shown, "entries": index.entries.len(), "automaticUpdates": source.automatic_updates}));
                 // A file:// line is kept as its path, which entry files are found beside.

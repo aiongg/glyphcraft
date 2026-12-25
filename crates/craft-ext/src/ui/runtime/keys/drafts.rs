@@ -99,6 +99,22 @@ pub fn stand(ctx: &Context) -> bool {
     with(ctx, |drafts| drafts.list.iter().any(|draft| matches!(draft.stage, Stage::Stands { .. })))
 }
 
+/// Whether a text of a client's is left anywhere, also in a hidden window.
+pub fn any(ctx: &Context) -> bool {
+    with(ctx, |drafts| !drafts.list.is_empty())
+}
+
+/// Input came to `window`. A text that waited there because the window was hidden is entered now, before what the person does.
+fn shows(ctx: &Context, window: ViewportId) {
+    with(ctx, |drafts| {
+        for draft in drafts.list.iter_mut().filter(|draft| draft.window == window) {
+            if let Stage::Enters(entering) = &mut draft.stage {
+                (entering.others, entering.since) = (0, motion::now());
+            }
+        }
+    });
+}
+
 /// Whether a text of a client's is entered in these passes. What the window does meanwhile is the client's.
 pub fn entering(ctx: &Context) -> bool {
     with(ctx, |drafts| drafts.list.iter().any(|draft| matches!(&draft.stage, Stage::Enters(entering) if !entering.hidden())))
@@ -294,6 +310,7 @@ impl Hold {
     /// The part of `events` and of `files`, dropped on `window`, that goes on into its next pass, after what waited. It is
     /// counted for [`gate::acts`].
     pub fn pass(&mut self, ctx: &Context, window: ViewportId, events: Vec<Event>, files: &mut Vec<egui::DroppedFileHandle>) -> Vec<Event> {
+        shows(ctx, window);
         // What waited for one text does not wait for the next.
         let mut free = self.waiting() && !entering(ctx);
         let mut queue = std::mem::take(&mut self.events);
@@ -362,10 +379,12 @@ mod tests {
     /// Runs one pass with the input `hold` lets through and answers what that was.
     fn pass(ctx: &Context, hold: &mut Hold, events: Vec<Event>) -> Vec<Event> {
         let through = hold.pass(ctx, ViewportId::ROOT, events, &mut Vec::new());
-        ctx.begin_pass(RawInput { events: through.clone(), ..RawInput::default() });
-        begin(ctx);
-        end(ctx);
-        ctx.end_pass().textures_delta.clear();
+        // Only this counts the frames.
+        let mut out = ctx.run_ui(RawInput { events: through.clone(), ..RawInput::default() }, |ui| {
+            begin(ui.ctx());
+            end(ui.ctx());
+        });
+        out.textures_delta.clear();
         through
     }
 
@@ -429,7 +448,8 @@ mod tests {
         assert_eq!(pass(&ctx, &mut hold, vec![press()]).len(), 1);
     }
 
-    /// A window that has no passes any more does not keep the person waiting.
+    /// A window that has no passes any more does not keep the person waiting. Once it shows again the text there is still the
+    /// client's, and what the person does in it comes after.
     #[test]
     fn a_hidden_window_is_not_waited_for() {
         let (ctx, mut hold) = (Context::default(), Hold::default());
@@ -438,6 +458,8 @@ mod tests {
         assert!(pass(&ctx, &mut hold, vec![press()]).is_empty());
         std::thread::sleep(UNDRAWN);
         let arrived = (0..=OTHERS + 1).any(|_| !pass(&ctx, &mut hold, Vec::new()).is_empty());
-        assert!(arrived && !entering(&ctx));
+        assert!(arrived && !entering(&ctx) && any(&ctx));
+        let mut hold = Hold::default();
+        assert!(hold.pass(&ctx, other, vec![press()], &mut Vec::new()).is_empty() && entering(&ctx));
     }
 }

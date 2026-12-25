@@ -121,6 +121,8 @@ fn repeats(ctx: &Context, window: ViewportId, event: &Event) -> bool {
 pub(super) fn is_act(ctx: &Context, window: ViewportId, event: &Event) -> bool {
     match event {
         Event::Key { pressed: true, .. } => !repeats(ctx, window, event),
+        // An input method says so that it is there or gone, also when a field asks for it.
+        Event::Ime(ImeEvent::Preedit { text, .. }) if text.is_empty() => false,
         Event::Text(_)
         | Event::PointerButton { .. }
         // Over a number field it changes the value.
