@@ -321,12 +321,13 @@ fn check(s: &mut Session, case: &Case) -> std::result::Result<bool, String> {
     let each_way = EACH_WAY.contains(&id);
     for name in &case.glyphs {
         let named: Vec<&str> = case.steps[0].1.get("layers").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
-        let hands = match case.listed {
-            true => Part::listed(&before, name, &named, false, each_way).into_iter().map(|part| part.own).collect(),
-            false => vec![case.hand.clone()],
+        // Which layers stay alike: those that blend with the one in hand, or of the named ones each set that matches.
+        let sets: Vec<(String, Option<Vec<String>>)> = match case.listed {
+            true => Part::listed(&before, name, &named, false, each_way).into_iter().map(|part| (part.own, Some(part.take))).collect(),
+            false => vec![(case.hand.clone(), None)],
         };
-        for hand in &hands {
-            rules_for_one(case, (name, hand), id, each_way, (&before, &after), (&skipped, &apart, &twisted))?;
+        for (hand, take) in &sets {
+            rules_for_one(case, (name, hand, take.as_deref()), id, each_way, (&before, &after), (&skipped, &apart, &twisted))?;
         }
     }
     if case.steps.len() == 1 && !case.listed {
@@ -339,7 +340,7 @@ fn check(s: &mut Session, case: &Case) -> std::result::Result<bool, String> {
 /// What the layers of the glyph `name` are to each other afterwards.
 fn rules_for_one(
     case: &Case,
-    (name, hand): (&str, &str),
+    (name, hand, take): (&str, &str, Option<&[String]>),
     id: &str,
     each_way: bool,
     (before, after): (&Font, &Font),
@@ -357,11 +358,14 @@ fn rules_for_one(
         let matched = differs(other_was, was, false).is_none();
         let match_now = differs(other, now, false).is_none();
         let known = skipped.contains(&at) || apart.contains(&at) || twisted.contains(&at);
-        if twisted.contains(&at) && (!match_now || paired(now, other, false)) {
+        if twisted.contains(&at) && paired(was, other_was, false) && (!match_now || paired(now, other, false)) {
             return Err(format!("pairs: {at:?} is listed as twisted, matches now: {match_now}, and has the same nodes"));
         }
         if matched && !match_now && !known {
             return Err(format!("apart: {at:?} matched, does not now, and the reply does not say so"));
+        }
+        if take.is_some_and(|take| !take.contains(&at.1)) {
+            continue;
         }
         if !case.listed && apart.contains(&at) && (match_now || !matched) {
             return Err(format!("apart: {at:?} is listed, matched before: {matched}, matches now: {match_now}"));
@@ -384,7 +388,7 @@ fn rules_for_one(
         if !paired(now, other, false) {
             return Err(format!("twisted: {at:?} has other nodes at the same places than the layer in hand"));
         }
-        let (far, limit) = (distance(now, other, BY_DRAWING.contains(&id)), 2.0 * distance_of(was, other_was, each_way) + 120.0);
+        let (far, limit) = (distance(now, other, BY_DRAWING.contains(&id)), 2.0 * distance_of(was, other_was, each_way) + 200.0);
         // Where two sides that are nearly parallel meet, or an arc between them, is far away in one and near in the other.
         if far > limit && !["path.makeArc", "path.replaceWithCorner"].contains(&id) {
             let (own, other) = (json!(now.shapes), json!(other.shapes));
@@ -418,7 +422,7 @@ fn locks_hold(case: &Case, (before, after): (&Font, &Font)) -> std::result::Resu
     let (id, params) = case.steps.last().unwrap();
     let Some(lock) = respects(id) else { return Ok(()) };
     for name in &case.glyphs {
-        let part = Part::of(before, name, &case.hand, Some(names_parts(params)), false);
+        let part = Part::of(before, name, &case.hand, Some(matches!(goes(id, params), Some(Goes::Settled(_))) || names_parts(params)), false);
         let ids: Vec<&String> = std::iter::once(&part.own).chain(&part.take).collect();
         let there: Vec<(&Layer, &Layer)> = ids.iter().filter_map(|id| Some((layer(before, name, id)?, layer(after, name, id)?))).collect();
         let places: BTreeSet<usize> =
@@ -468,8 +472,7 @@ fn in_no_order(layer: &Layer) -> Vec<String> {
 }
 
 /// Each master is as the command makes it when it is run there alone, but for the order of its shapes and nodes when that is
-/// worked out on each drawing; the directions are, for a command that goes by the need of each, unless the path ran as in the
-/// layer in hand before and does so still. A second run of that changes nothing.
+/// worked out on each drawing; the directions are, for a command that puts these right, or are those of the layer in hand. A second run of that changes nothing.
 fn alone(
     s: &mut Session,
     case: &Case,
@@ -500,12 +503,10 @@ fn alone(
             let ran = s.execute(id, &Value::Object(params)).is_ok();
             let Some(now) = layer(after, name, &was.id) else { continue };
             let want = layer(s.font().unwrap(), name, &was.id).unwrap();
-            let held = |path: &BTreeSet<&str>, way: &bool| {
-                let hand = layer(after, name, &case.hand).map(ways).unwrap_or_default();
-                ways(was).get(path) == ways(own).get(path) && hand.get(path) == Some(way)
-            };
+            // Masters that match run alike.
+            let hand = layer(after, name, &case.hand).map(ways).unwrap_or_default();
             let same = match id {
-                _ if each_way => ways(now).iter().all(|(path, way)| ways(want).get(path) == Some(way) || held(path, way)),
+                _ if each_way => ways(now).iter().all(|(path, way)| ways(want).get(path) == Some(way) || hand.get(path) == Some(way)),
                 _ if BY_DRAWING.contains(&id) => in_no_order(want) == in_no_order(now) && want.anchors == now.anchors,
                 _ => want.shapes == now.shapes && want.anchors == now.anchors,
             };

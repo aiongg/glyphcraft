@@ -10,7 +10,7 @@
 //! | `Settled` | what was worked out on the layer in hand, at the same nodes | Add Node, Delete |
 //! | `Repeated` | the same command, worked out on their own drawing | Decompose, Flip, Union |
 //! | `Together` | one result, worked out for all of them at once | Convert to Quadratic |
-//! | `EachWay` | the order and the starts of the one in hand, and each path turned as its own drawing needs it | Correct Path Direction |
+//! | `EachWay` | the order, the starts and the directions of the one in hand, also when that one stays as it is | Correct Path Direction |
 //! | `Twin` | what the command for all masters makes, which keeps them alike | Expand Outline |
 //! | `Free` | the same, whatever is drawn there | Set Default Anchors |
 //! | `Replaced` | a drawing made anew, whatever was there | Create Composite |
@@ -508,7 +508,7 @@ impl EveryMaster {
         let (layers, mut glyphs) = (list("layers"), list("glyphs"));
         glyphs.extend(map.get("glyph").and_then(Value::as_str));
         let goes = goes_now(s, id, map).filter(|goes| !matches!(goes, Goes::Free | Goes::Replaced));
-        let Some(goes) = goes.filter(|_| layers.len() > 1 && map.get("side").and_then(Value::as_str) != Some("background")) else {
+        let Some(goes) = goes.filter(|_| !layers.is_empty() && map.get("side").and_then(Value::as_str) != Some("background")) else {
             return s.execute(id, &params);
         };
         with_own_numbers(s, |s| self.on_sets(s, id, map, goes, (layers.as_slice(), glyphs.as_slice())))

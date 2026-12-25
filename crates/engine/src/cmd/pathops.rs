@@ -1047,12 +1047,19 @@ fn turn_round(path: &mut Path) {
 /// Whether `shapes` are built as `like` are, but for closed paths that run the other way round in one of the two.
 pub(super) fn same_but_for_direction(shapes: &[Shape], like: &[Shape]) -> bool {
     let same = |(shape, like): (&Shape, &Shape)| match (shape, like) {
-        (Shape::Path(path), Shape::Path(like)) => path.same_structure(like) || (path.closed && turned_round(path).same_structure(like)),
+        (Shape::Path(path), Shape::Path(like)) => path.same_structure(like) || is_turned_round(path, like),
         (Shape::Component(a), Shape::Component(b)) => a.glyph == b.glyph,
         (Shape::Image(_) | Shape::Raw(_), Shape::Image(_) | Shape::Raw(_)) => true,
         _ => false,
     };
     !shapes.is_empty() && shapes.len() == like.len() && shapes.iter().zip(like).all(same)
+}
+
+/// Whether the closed path `path` runs the other way round than `like` and is built the same when it is turned. Without an area to
+/// tell the way by, whether it is only so built the same.
+fn is_turned_round(path: &Path, like: &Path) -> bool {
+    let opposite = way(path).zip(way(like)).map_or_else(|| !path.same_structure(like), |(own, like)| own != like);
+    path.closed && like.closed && opposite && turned_round(path).same_structure(like)
 }
 
 fn turned_round(path: &Path) -> Path {
@@ -1062,46 +1069,34 @@ fn turned_round(path: &Path) -> Path {
 }
 
 /// Makes the closed paths of `shapes` run as those of `edited` do, for which `order` was worked out, so that this order holds for
-/// `shapes`, drawn in `master`, too. When only one of a pair of paths has to be turned because the two run opposite ways, this
-/// one is turned round its start node, and the same nodes stand at the same places. A path whose nodes are of other kinds
-/// that way gets, in the order given back, those that come out for its own drawing. When the two run the same way and their
-/// drawings need opposite ones, as when a counter reaches over the edge in one master, the order holds for both: turned in one
-/// of them alone, the masters would no longer match.
+/// `shapes`, drawn in `master`, too: one that runs the other way is turned round its start node, and the same nodes stand at the
+/// same places. Their drawings may need opposite directions, as when a counter reaches over the edge in one master; turned in
+/// one of them alone, the masters would no longer match. A path that runs the other way and whose nodes are of other kinds when
+/// it is turned gets, in the order given back, those that come out for its own drawing.
 fn each_way(shapes: &mut [Shape], master: &str, order: &[Put], edited: &[Shape], outlines: &Outlines) -> Op<Vec<Put>> {
-    for pair in shapes.iter_mut().zip(edited) {
+    let mut left: HashSet<usize> = HashSet::new();
+    for (at, pair) in shapes.iter_mut().zip(edited).enumerate() {
         if let (Shape::Path(path), Shape::Path(like)) = pair {
-            if path.closed && !path.same_structure(like) {
+            if is_turned_round(path, like) {
                 turn_round(path);
+            } else if path.closed && way(path).zip(way(like)).is_some_and(|(own, like)| own != like) {
+                left.insert(at);
             }
             path.list_like(like);
         }
     }
-    let found = corrected(shapes, master, outlines)?.unwrap_or_default();
-    let found: HashMap<usize, &Put> = found.iter().map(|put| (put.from, put)).collect();
-    let mut out = Vec::with_capacity(order.len());
-    for put in order {
-        let mut nodes = put.nodes.clone();
-        if let (Some(own), Some(Shape::Path(path)), Some(Shape::Path(like))) = (found.get(&put.from), shapes.get_mut(put.from), edited.get(put.from))
-        {
-            let count = path.nodes.len();
-            let opposite = way(path).zip(way(like)).is_none_or(|(own, like)| own != like);
-            if opposite && own.is_turned(count).zip(put.is_turned(count)).is_some_and(|(own, put)| own != put) {
-                let mut turned = turned_round(path);
-                turned.list_like(like);
-                if turned.same_structure(like) {
-                    *path = turned;
-                } else {
-                    nodes = begun_like(&own.nodes, &put.nodes);
-                }
-            }
-        }
-        out.push(Put { from: put.from, nodes });
-    }
-    Ok(out)
+    let found = if left.is_empty() { Vec::new() } else { corrected(shapes, master, outlines)?.unwrap_or_default() };
+    let found: HashMap<usize, &Put> = found.iter().filter(|put| left.contains(&put.from)).map(|put| (put.from, put)).collect();
+    let own_or = |put: &Put| {
+        let count = shapes.get(put.from).map_or(0, |shape| if let Shape::Path(path) = shape { path.nodes.len() } else { 0 });
+        let own = found.get(&put.from).filter(|own| own.is_turned(count).zip(put.is_turned(count)).is_some_and(|(own, put)| own != put));
+        Put { from: put.from, nodes: own.map_or_else(|| put.nodes.clone(), |own| begun_like(&own.nodes, &put.nodes)) }
+    };
+    Ok(order.iter().map(own_or).collect())
 }
 
-/// Correct Path Direction on `layers`, all of which are built the same way but for the direction of paths: the order of the shapes and the start nodes are
-/// worked out on the first and are the same on the others, and each path is turned where its own drawing needs it.
+/// Correct Path Direction on `layers`, all of which are built the same way but for the direction of paths: the order of the shapes, the start nodes and the directions
+/// are worked out on the first and are the same on the others.
 fn correct_together(glyph: &str, layers: &mut [&mut Layer], outlines: &Outlines, out: &mut Outcome) -> Op<bool> {
     let Some((first, others)) = layers.split_first_mut() else { return Ok(false) };
     let edited = first.shapes.clone();
