@@ -100,7 +100,13 @@ fn checked_strings(p: &Params, key: &str, left: usize) -> Result<Option<Vec<Stri
 fn group_index(p: &Params, groups: &[Group]) -> Result<usize> {
     match p.get("group") {
         Some(Value::String(name)) => {
-            groups.iter().position(|g| g.name == *name).ok_or_else(|| p.bad(format!("there is no sample-string group `{name}`")))
+            // Stored settings can hold one name twice: then only the index says which is meant.
+            let mut named = groups.iter().enumerate().filter(|(_, g)| g.name == *name).map(|(i, _)| i);
+            match (named.next(), named.next()) {
+                (Some(at), None) => Ok(at),
+                (Some(_), Some(_)) => Err(p.bad(format!("several sample-string groups are called `{name}`; give the index of one"))),
+                _ => Err(p.bad(format!("there is no sample-string group `{name}`"))),
+            }
         }
         Some(Value::Number(n)) => n
             .as_u64()
@@ -202,4 +208,21 @@ fn reset(s: &mut Session, v: &Value) -> Result<Value> {
     Params::new("settings.resetSampleStrings", v)?;
     s.settings_mut().clear_reserved(Reserved::SampleStrings);
     Ok(answer(&groups(s.settings()), 0))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{Group, Params, group_index};
+
+    #[test]
+    fn a_name_that_several_groups_have_picks_none_of_them() {
+        let group = |name: &str| Group { name: name.into(), strings: Vec::new() };
+        let groups = [group("Twice"), group("Once"), group("Twice")];
+        let at = |v: serde_json::Value| Params::new("settings.removeSampleStringGroup", &v).and_then(|p| group_index(&p, &groups)).ok();
+        assert_eq!(at(json!({"group": "Twice"})), None);
+        assert_eq!(at(json!({"group": "Once"})), Some(1));
+        assert_eq!(at(json!({"group": 2})), Some(2));
+    }
 }
