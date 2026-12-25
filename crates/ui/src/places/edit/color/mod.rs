@@ -106,7 +106,7 @@ craft::ui::words! {
 /// How many passes an added color layer has to come.
 const WAIT: u8 = 30;
 /// How much of the colors shows under the black drawing one works on.
-const UNDER: f32 = 0.35;
+pub(super) const UNDER: f32 = 0.35;
 /// The width of choosing what one draws on.
 const CHOICE: f32 = 130.0;
 

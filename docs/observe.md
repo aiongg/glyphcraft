@@ -1775,7 +1775,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: A comma is not a separator: an item containing one is an invalid name and is reported. Settled by observation (05 question 7).
   - Guess: A range covers every code point from the first endpoint's to the second's; code points Unicode does not assign, and surrogates, are skipped, and one range holds at most 65,536 code points. Settled by observation (05 question 7).
   - Guess: An invalid item is reported in `skipped` and the valid items are still added. Settled by observation.
-  - Guess: Replace puts a fresh empty glyph with database properties in the old glyph's place in the glyph order; kerning and other references by name stay. Settled by observation (05 question 8).
+  - Guess: Replace puts a fresh empty glyph with database properties in the old glyph's place in the glyph order; its kerning groups, its kerning and other references by name stay. Settled by observation (05 question 8).
   - Guess: A range whose second endpoint comes before its first is reported in `skipped`, not reversed. Settled by observation.
   - Guess: With Use Custom Naming on, a typed character and the code points of a range are named uniXXXX or uXXXXX, as typed code-point names are kept. Settled by observing a font with the option on.
   - Guess: New glyphs that land between the same two existing glyphs are in sort-key order; the glyphs already in the font are never moved. Settled by observation (05 question 2).
@@ -1824,7 +1824,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: A Categories entry expects the glyphs that the languages of the listed scripts need and that the glyph data puts in that category, subcategory or case group; without language data it has no expected set. Settled by observing the badge of a category in a font with one language list shown.
   - Observe: In a font with only A, with only the English or Latin entry shown, read the badge beside Letter › Uppercase and right-click it: note the total and the first missing names.
 - [ ] `fontView.generateMissingGlyphs` (M4, handbook, live): Generate
-  - Guess: Generated glyphs are empty, as wide as the Default Layer Width parameter or the built-in width makes a new glyph (as New Glyph), take the code point the entry gives or the glyph data gives their name, and are placed by the default sort key; all of them are one undo step. Settled by observing Generate on a list filter.
+  - Guess: Generated glyphs take the code point the entry gives or the glyph data gives their name, and are placed by the default sort key; one the glyph data describes as a composite is built from its components when the font has them all, as in Add Glyphs, and the others are empty, as wide as the Default Layer Width parameter or the built-in width makes a new glyph (as New Glyph); all of them are one undo step. Settled by observing Generate on a list filter.
   - Observe: Generate one missing glyph from a list filter and from a language: note its width, Unicode value and place, then undo once and note how many go.
 - [ ] `edit.pasteSpecial` (M4, handbook, live): Paste Special
   - Guess: Glyphs copied in a font of other units per em are scaled to this font's as edit.paste scales them, the LSB, RSB and Width parts included; `scale: false`, the dialog's Scale to Units per Em unticked, pastes the numbers as they are. Settled by pasting between fonts of 1000 and 2000 units per em.

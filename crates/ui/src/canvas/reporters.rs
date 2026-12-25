@@ -79,7 +79,7 @@ fn drawings(app: &mut GlyphCraftApp) -> Vec<ReporterDrawing> {
             (Cow::Owned(back), "/background")
         }
     };
-    let scale = app.view.canvas.zoom;
+    let scale = app.view.scale();
     let key_layer = layer_key(doc.id, &glyph.name, &format!("{}{side}", target.layer), doc.revision);
     let shown = &app.view.extensions.reporters;
     let errors = &mut app.view.extensions.reporter_errors;

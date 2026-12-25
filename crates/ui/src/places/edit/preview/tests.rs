@@ -102,6 +102,7 @@ fn square() -> Laid {
         width: em,
         to_left: false,
         heights: Default::default(),
+        zones: Default::default(),
         letters: vec![letter],
         gaps: Vec::new(),
     };

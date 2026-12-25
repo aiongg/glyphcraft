@@ -477,7 +477,7 @@ const ROOM: f64 = 240.0;
 
 /// Whether the edited glyph is so small on the canvas of a place that only the handles of selected nodes show.
 pub fn little_room(view: &ViewState, em: f64) -> bool {
-    view.canvas.zoom * em < ROOM
+    view.scale() * em < ROOM
 }
 
 /// The handles of `scene` that are not drawn, for the tools to leave alone.
@@ -489,9 +489,14 @@ pub fn hide_handles(scene: &mut Scene<'_>, app: &GlyphCraftApp) {
 }
 
 /// The scene the tools work on: the edited side of the edited glyph's active layer, as the canvas shows it.
-/// `data` is the session's glyph data, so the snapped metric lines are the drawn ones.
+/// `data` is the session's glyph data, so the snapped metric lines are the drawn ones. A glyph that is open inside a letter
+/// is seen from there ([`Scene::placed_by`]).
 pub fn scene<'a>(font: &'a Font, data: Option<&GlyphData>, view: &ViewState, focus: Option<&Vec<usize>>) -> Option<Scene<'a>> {
-    glyphcraft_editing::target::scene(font, data, &edit_target(font, view, focus), scene_options(view))
+    let scene = glyphcraft_editing::target::scene(font, data, &edit_target(font, view, focus), scene_options(view))?;
+    Some(match view.stands() {
+        Some(placed) => scene.placed_by(placed.by, &placed.hangs),
+        None => scene,
+    })
 }
 
 #[cfg(test)]

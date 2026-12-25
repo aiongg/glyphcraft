@@ -726,6 +726,20 @@ fn the_row_of_a_component_replaces_it() {
     assert_eq!((picker.from.as_deref(), picker.targets.get("components")), (Some("o"), Some(&json!([1]))));
 }
 
+/// The base glyph of a row opens as from the canvas: an accent over the letter, and the letter stays the one in the line.
+#[test]
+fn the_row_of_an_accent_opens_it_over_the_letter() {
+    let mut t = at(LIGHT);
+    t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "acutecomb", "unicodes": ["0301"]}}));
+    t.ok("engine.execute", json!({"command": "path.addRectangle", "params": {"glyph": "acutecomb", "x": 0, "y": 0, "width": 200, "height": 100}}));
+    t.ok("engine.execute", json!({"command": "glyph.addComponent", "params": {"glyph": "n", "component": "acutecomb", "allMasters": true}}));
+    go(&mut t, json!({"place": "edit", "glyph": "n"}));
+    t.frames(6);
+    pick_in(&mut t, "acutecomb", "Edit Base Glyph");
+    let line = t.app.places.as_ref().unwrap().in_use(false).unwrap();
+    assert_eq!((line.letter.as_deref(), line.glyph.as_deref()), (Some("n"), Some("acutecomb")));
+}
+
 #[test]
 fn every_row_of_the_menus_of_layers_does_something() {
     let version = || {

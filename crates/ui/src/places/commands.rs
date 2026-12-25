@@ -73,6 +73,27 @@ const COMMANDS: &[UiCommand] = &[
         params: "{on?: bool (default: the other one), place?: glyphs | edit | marks | features | weights | proof | release (default: Glyphs, or Edit beside Glyphs)} show or hide a second place beside the one that shows; a place that is named changes the one that stands there; refused while no font is open or the window with panels shows",
     },
     UiCommand {
+        id: ONE_GLYPH,
+        label: "One Glyph",
+        menu: &["View"],
+        shortcut: None,
+        params: "{on?: bool (default: the other one)} show one glyph of the line in use alone in Edit, or the lines of text again; the tools Text, Spacing and Kerning give way to Select; refused while Edit does not show",
+    },
+    UiCommand {
+        id: PREVIOUS,
+        label: "Previous Glyph in Line",
+        menu: &["View"],
+        shortcut: None,
+        params: "{} go to the glyph before the held one in its line in Edit, spaces left out; refused at the start of the line and while Edit does not show",
+    },
+    UiCommand {
+        id: NEXT,
+        label: "Next Glyph in Line",
+        menu: &["View"],
+        shortcut: None,
+        params: "{} go to the glyph after the held one in its line in Edit, spaces left out; refused at the end of the line and while Edit does not show",
+    },
+    UiCommand {
         id: "view.resetWindow",
         label: "Reset Window",
         menu: &["View"],
@@ -125,11 +146,19 @@ pub const TRANSFORM: &str = "transform.show";
 /// Shows or hides the second place.
 pub const SPLIT: &str = "view.splitWindow";
 
+/// Shows one glyph of a line alone, and goes to the one before or after it in the line.
+pub const ONE_GLYPH: &str = "view.oneGlyph";
+pub const PREVIOUS: &str = "view.previousGlyphInLine";
+pub const NEXT: &str = "view.nextGlyphInLine";
+
 /// The menu rows that only the window with places has.
 pub const ROWS: &[&str] = &[
     "view.leftPane",
     "view.rightPane",
     SPLIT,
+    ONE_GLYPH,
+    PREVIOUS,
+    NEXT,
     "view.resetWindow",
     "view.showMarkCloud",
     TRANSFORM,
@@ -259,6 +288,23 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
                 places.read(app);
                 places.split(app, place, on)
             })
+        }
+        ONE_GLYPH => {
+            let on = flag(p, "on")?;
+            let shown = at_keys(app, |place, cx| {
+                let now = place.one_glyph().ok_or(NOT_EDIT)?;
+                place.show_one_glyph(on.unwrap_or(!now), cx)
+            });
+            shown.unwrap_or(Err(NO_PLACES)).map_err(str::to_string)
+        }
+        PREVIOUS | NEXT => {
+            let next = command.id == NEXT;
+            let went = at_keys(app, |place, cx| match place.one_glyph() {
+                None => Err(NOT_EDIT),
+                Some(_) if place.step_in_line(next, cx) => Ok(()),
+                Some(_) => Err(if next { "no glyph comes after it in the line" } else { "no glyph comes before it in the line" }),
+            });
+            went.unwrap_or(Err(NO_PLACES)).map_err(str::to_string)
         }
         "view.resetWindow" => reset(app),
         COLOR_SHAPE => with(app, |places, app| {
@@ -413,6 +459,15 @@ fn transform(app: &mut GlyphCraftApp) -> Result<(), String> {
 const DELETE: &str = "edit.delete";
 const SELECT_ALL: &str = "edit.selectAll";
 const SELECT_MASTER: &str = "view.selectMaster";
+
+const NOT_EDIT: &str = "Edit does not show";
+const NO_PLACES: &str = "the window with places is not shown (window.newWindow)";
+
+/// The base glyph `name` of a component is to be edited: where Edit has the keys it comes into the line, behind the held glyph.
+/// `false` elsewhere.
+pub fn bring_behind(app: &mut GlyphCraftApp, name: &str) -> bool {
+    app.places.is_some() && at_keys(app, |place, cx| place.bring_behind(&name.into(), cx)) == Some(true)
+}
 
 /// Runs `f` with the place that has the keys. `None` where there is none.
 fn at_keys<R>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut dyn super::Place, &mut super::PlaceCx<'_>) -> R) -> Option<R> {

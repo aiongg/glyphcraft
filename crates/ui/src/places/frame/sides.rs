@@ -108,6 +108,13 @@ impl Places {
         self.desk(state, second).map_or_else(|| "".into(), |desk| Arc::clone(desk.glyph()))
     }
 
+    /// The letter a side passes on to the one that is linked: in Edit the one in the line, also while another glyph is open inside
+    /// it.
+    fn letter_of(&self, state: &State, second: bool) -> Arc<str> {
+        let line = self.in_use(second).filter(|_| self.edits(second));
+        line.and_then(|line| line.letter).unwrap_or_else(|| self.glyph_of(state, second))
+    }
+
     /// Tells the state what the Edit that a side shows says of its line in use.
     ///
     /// `visit`: the number that was given for this going already. `carried`: only the font changed since the last time.
@@ -146,6 +153,11 @@ impl Places {
             setup.linked = on;
         }
         self.arranged(app, on);
+        // Of two sides the first one leads, unless the second alone shows Edit.
+        let from = !self.edits(false) && self.edits(true);
+        if on && self.second.is_some() && !self.edits(!from) {
+            self.pass_letter(app, from);
+        }
     }
 
     /// The other side goes over to the letter that the side `from` shows, if it is linked to it: an Edit where one of its lines
@@ -155,10 +167,11 @@ impl Places {
             return;
         }
         let (Some(doc), Some(desk)) = (&self.doc, self.desk(&app.view.state, from)) else { return };
-        let (glyph, one) = (Arc::clone(desk.glyph()), desk.picked());
-        app.act(&Action::Glyph { doc: doc.id, second: from, glyph: Arc::clone(&glyph), one, passes: true });
+        let (doc, one, glyph) = (doc.id, desk.picked(), self.letter_of(&app.view.state, from));
         if self.edits(!from) {
             self.lead(app, !from, Wish::Follow(glyph));
+        } else {
+            app.act(&Action::Glyph { doc, second: !from, glyph, one, passes: false });
         }
     }
 

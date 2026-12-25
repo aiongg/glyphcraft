@@ -25,16 +25,24 @@ pub fn from_right() -> bool {
     FROM_RIGHT.get()
 }
 
+/// Puts the way back, also when what is drawn does not come to its end.
+struct Back(bool);
+
+impl Drop for Back {
+    fn drop(&mut self) {
+        FROM_RIGHT.set(self.0);
+    }
+}
+
 /// Draws `add` from the left in every language: a part whose left and right are those of a letter or of code.
 pub fn as_it_is<R>(add: impl FnOnce() -> R) -> R {
-    /// Puts the way back, also when `add` does not come to its end.
-    struct Back(bool);
-    impl Drop for Back {
-        fn drop(&mut self) {
-            FROM_RIGHT.set(self.0);
-        }
-    }
     let _back = Back(FROM_RIGHT.replace(false));
+    add()
+}
+
+/// Draws `add` the other way around than the window reads: the mirror of a sign that points somewhere.
+pub fn the_other_way<R>(add: impl FnOnce() -> R) -> R {
+    let _back = Back(FROM_RIGHT.replace(!FROM_RIGHT.get()));
     add()
 }
 

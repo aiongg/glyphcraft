@@ -17,7 +17,7 @@ use crate::shell::view::ZOOM_RANGE;
 
 /// Whether the edited letter has something under `at`: a point or an anchor that shows, its black, or the lock beside a handle.
 pub fn touches(glyph: &EditedGlyph, app: &GlyphCraftApp, at: egui::Pos2) -> bool {
-    let camera = Camera::new(app.view.canvas, glyph.ascender);
+    let camera = Camera::new(app.view.canvas, glyph.ascender).placed(app.view.place());
     let p = camera.to_font(at);
     let reach = f64::from(ToolTokens::standard().hit_tolerance) / camera.scale().max(*ZOOM_RANGE.start());
     let near = |x: f64, y: f64| (x - p.x).hypot(y - p.y) <= reach;

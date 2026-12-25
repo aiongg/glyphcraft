@@ -32,7 +32,7 @@ pub fn show(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftAp
         guest_head(ui, head, places, app, parts);
         rest = below;
     }
-    if parts.options {
+    if parts.options && !places.strips() {
         let (row, below) = split_top(rest, if second { size::guest() } else { size::options() });
         ui.painter().rect_filled(row, 0.0, look.pane);
         ui.painter().hline(row.x_range(), row.top() + 0.5, look.rule());
@@ -180,7 +180,7 @@ pub fn centre(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraft
     let linked = second && places.window.second.as_ref().is_some_and(|setup| setup.linked);
     let mut middle = rect;
     // A second place that follows the first needs no weights of its own.
-    let weights = row && parts.weights && !linked && places.doc.as_ref().is_some_and(|d| d.facts.weights);
+    let weights = row && parts.weights && !linked && !places.strips() && places.doc.as_ref().is_some_and(|d| d.facts.weights);
     if weights {
         let (above, row) = split_bottom(middle, size::WEIGHTS.min(middle.height() / 2.0));
         middle = above;

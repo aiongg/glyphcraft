@@ -13,10 +13,10 @@ use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use glyphcraft_tools::{Item, Key as ToolKey};
 use serde_json::json;
 
+use super::super::alone;
 use super::{Draw, DrawWords, peeks};
 use crate::app::{GlyphCraftApp, Msg};
-use crate::canvas::camera::Camera;
-use crate::canvas::tools::{Over, ToolInput, active_layer};
+use crate::canvas::tools::{Over, ToolInput, active_layer, apply};
 use crate::places::tokens::{Look, font, gap, size};
 use crate::places::{PlaceCx, kit};
 
@@ -53,14 +53,14 @@ fn keeper(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer, shape: us
 }
 
 /// Whether `msg` brings the tools an arrow that was pressed and that cannot move a part kept by `by`: one that is alone in
-/// its letter goes up and down.
+/// its letter goes up and down. One that goes along the line is none.
 fn arrow(msg: &Msg, by: Option<&str>) -> bool {
     let kept = |key: &ToolKey| match key {
         ToolKey::Left | ToolKey::Right => true,
         ToolKey::Up | ToolKey::Down => by.is_some(),
         _ => false,
     };
-    matches!(msg, Msg::Tool(ToolInput::Key(ev)) if ev.pressed && kept(&ev.key))
+    matches!(msg, Msg::Tool(ToolInput::Key(ev)) if ev.pressed && alone::along(ev).is_none() && kept(&ev.key))
 }
 
 impl Draw {
@@ -83,7 +83,7 @@ impl Draw {
         if !app.sent.iter().any(|msg| arrow(msg, by.as_deref())) {
             return;
         }
-        let camera = app.models.canvas.glyph.as_ref().map(|g| Camera::new(app.view.canvas, g.ascender));
+        let camera = app.models.canvas.glyph.as_ref().map(|_| apply::camera(app));
         let part = if let Some(Shape::Component(part)) = layer.shapes.get(shape) { font.component_outline(part, &layer.master).ok() } else { None };
         let corner = part.filter(|p| !p.elements().is_empty()).zip(camera).map(|(outline, camera)| {
             let bounds = outline.bounding_box();

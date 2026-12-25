@@ -33,6 +33,8 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   - Eight screens in one frame: Start, Glyphs, Edit, Marks, Features, Masters, Proof and Export. Edit has the lines of text, the
     drawing tools, Spacing, Kerning and Hint on one canvas, with docked panels (Glyphs, Kerning, Properties, Layers and a column of
     icons). How a screen or a panel is built: `docs/ui-places.md`; how the canvas behaves: `docs/ui-canvas.md`.
+  - One glyph of a line shows alone after a double click (`crates/ui/src/places/edit/alone.rs`, `docs/ui-canvas.md` › One glyph
+    alone).
   - Rules the code keeps: a value typed in a field goes to the thing it was typed for, so a press on the canvas reaches the tool
     after every field was drawn (`Place::after`); Escape belongs to what is open over the window before it is the canvas's.
   - Delete and Backspace belong to the part of the window used last (`crates/ui/src/places/used.rs`): in a panel they take only
@@ -58,6 +60,12 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   a usual name (it needs an index by code point), and each letter built copies the list of glyphs; Replace in Glyphs lays out all
   users of a part again for each glyph it changes; the
   note beside Automatic alignment in Properties speaks of masters, not of intermediate or alternate layers.
+- **Kerning groups of new glyphs: written, not compiled.** Every command that builds a glyph of others puts it in the kerning
+  groups of its parts (`crates/engine/src/base_groups.rs`, which holds the rule and its exceptions; `join` is the call).
+  Generate in the sidebar builds a missing letter from its parts, as Add Glyphs does. Open: a
+  glyph copied from another font in the comparison takes no groups; components added by hand give none; the reply of a
+  command does not say which groups a glyph got. A letter added by Add Accent states no height of its own, so it exports with
+  the default height.
 - **Files beside the font: one rule for everything that is kept.** Previews, colors, drawn fonts, compiled features and checks
   are used only while the image, SVG and included files are as they were (`crates/engine/src/kept_files.rs`). Open:
   `font.glyphArtwork` with `since` does not notice a color file changed on disk; placed images are read again at each focus
