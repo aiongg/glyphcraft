@@ -345,7 +345,8 @@ says how each goes to the other masters.
   go to the layers they name and to no other, also when that is a single one. Batch Edit for all masters sends
   `everyMaster: "listed"`: the steps stay on the layers they name, and those that match stay alike by the two rules above.
 - Scripts, the CLI, MCP and the control channel are not touched by this: a command there changes the layers it names, unless
-  its `command.batch` asks for `everyMaster`.
+  its `command.batch` asks for `everyMaster`. None of their batches, macros and scripts may hold a step that the window runs
+  itself, such as `view.selectMaster` (`docs/control-protocol.md`, `engine.execute`).
 
 **What a panel promises**
 
@@ -592,8 +593,16 @@ the held letter alone, and paints every other letter itself.
 - Each pass: point the old window at the letter and the drawing of its line (`frame::point`), give it a text of that one
   letter, set `view.canvas` to `Eye::lend`, show `canvas::show` with its metrics off, then `Eye::take_back`. So there is
   one view, at any size of text, and today's tools, snapping and panels work as they are.
+- The `Eye` is the only home of zoom and place. `view.canvas` is lent for the pass, and what else is written there is lost. What
+  the hand and the zoom of today's canvas do arrives after the pass and goes to the eye (`Place::view_moved`); so do all
+  view commands (`Place::view`), those with numbers too: `view.setZoom`, `view.zoomToRect` and `view.scrollTo` are
+  `Move::To`. A command that comes while a letter that was opened is still on its way waits for it (`Canvas::turn`), since that
+  letter gets a view of its own first. A press, a key and a request for another letter drop what waits; another master, another
+  tool or a change of the font leaves it.
 - A command that goes to another letter or master in the `ViewState` leads Edit there, as soon as the outermost message is over
-  (`frame/old_window.rs`): the line in use goes to the master, and the letter is held or offered. Edit never reads the
+  (`frame/old_window.rs`): the line in use goes to the master, and the letter is held or offered. To a letter it goes with
+  every tool, to a master while one draws. A result of Font Audit opens its drawing in Edit from any place
+  (`frame::open_drawing`). Edit never reads the
   `ViewState` to learn where it stands. Between two masters the letter leads and a master does not.
 - `Tool::draws` says that the held letter is left out of the painted ones.
 - At a weight between two drawings the letters stay filled under the drawing tools too. A press or a drag on the held

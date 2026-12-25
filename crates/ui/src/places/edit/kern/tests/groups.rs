@@ -235,6 +235,16 @@ fn groups_from_shapes_offer_hebrew_and_arabic_with_the_forms_that_are_free_there
     assert_eq!((left("beh-ar.init"), left("one")), (None, None));
 }
 
+/// The large view covers the canvas: a view of a glyph is refused with that reason, and Zoom In is for the large view.
+#[test]
+fn a_view_of_a_glyph_is_refused_under_the_large_view() {
+    let mut t = grouped();
+    large(&mut t, "Pairs");
+    let why = t.error("engine.execute", json!({"command": "view.setZoom", "params": {"size": 500}}));
+    assert!(why.contains("large view"), "{why}");
+    run(&mut t, "view.zoomIn", json!({}));
+}
+
 /// h gets a foot at its right side, by which it differs from n. A press on it selects it for the bottom row.
 #[test]
 fn the_overlay_shows_first_what_differs_most() {

@@ -256,6 +256,11 @@ pub(crate) fn edit_glyphs(app: &mut GlyphCraftApp, glyphs: &[String]) -> Result<
     match holding.map(|t| t.id) {
         Some(id) => {
             show(app, Some(id));
+            // The canvas may have gone to a glyph that is not in the tab's text.
+            if !app.view.glyph.as_ref().is_some_and(|shown| glyphs.contains(shown)) {
+                app.view.glyph = glyphs.first().cloned();
+                app.view_changed();
+            }
             Ok(())
         }
         None => open(app, text),

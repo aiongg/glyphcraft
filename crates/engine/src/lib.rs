@@ -670,6 +670,10 @@ pub struct OpenedThrough {
     pub sha256: String,
 }
 
+/// Whether the host runs the command of this id with these parameters itself, on state of its own that the engine does not
+/// have ([`Session::set_host_steps`]).
+pub type HostSteps = fn(&str, &Value) -> bool;
+
 /// The open documents and everything commands act on.
 #[derive(Default)]
 pub struct Session {
@@ -737,6 +741,8 @@ pub struct Session {
     tool_state: view_state::ToolState,
     /// The window's commands that can have a keyboard shortcut ([`shortcuts`]).
     window_commands: Vec<shortcuts::WindowCommand>,
+    /// The steps the host runs itself ([`Session::set_host_steps`]).
+    host_steps: Option<HostSteps>,
     /// What happened: commands run, documents opened, saved and closed, hosts' failures ([`events`]).
     events: events::EventLog,
     /// The undo memory budget of each document, in bytes; `None` is [`UNDO_BYTES`].
@@ -1220,6 +1226,15 @@ impl Session {
         self.window_commands = commands;
     }
 
+    /// Tells the session which commands its host runs itself, in place of the engine's. Sent by itself, such a command goes
+    /// to the host; as a step of a batch, macro or script it would run here, and the host would not follow. So a run with
+    /// such a step is refused: before anything runs where the step can be seen by then, else (an earlier step gives it or
+    /// writes its macro, or a script module works it out) when its turn comes, and the run is undone. Without a host that
+    /// says so, every step runs here.
+    pub fn set_host_steps(&mut self, runs: HostSteps) {
+        self.host_steps = Some(runs);
+    }
+
     /// The user's settings, for the app (loading) and for the commands that own reserved ids.
     /// A command that fails after changing them is rolled back with the rest of the session.
     pub fn settings_mut(&mut self) -> &mut settings::UserSettings {
@@ -1516,6 +1531,7 @@ impl Session {
             let view = (self.view_switches, self.tool_state.clone());
             (self.docs.clone(), self.active, self.untitled, self.settings.clone(), self.projects.clone(), view)
         });
+        let macros = self.extensions.macros_revision;
         let _modules = extensions::ModuleScope::enter(&self.extensions);
         self.depth = 1;
         self.renumbered = glyphcraft_hinting::Renumbered::default();
@@ -1524,7 +1540,12 @@ impl Session {
         self.dropped_steps.clear();
         self.elsewhere = false;
         self.note_target(id, params);
-        let (outcome, written) = glyphcraft_format::written::collect(|| guard::catch_panic_in(id, || (spec.run)(self, params)));
+        let (outcome, written) = glyphcraft_format::written::collect(|| {
+            guard::catch_panic_in(id, || {
+                cmd::host_steps::look_ahead(self, id, params)?;
+                (spec.run)(self, params)
+            })
+        });
         self.depth = 0;
         let result = match outcome {
             Ok(r) => r
@@ -1548,7 +1569,8 @@ impl Session {
             Ok(v)
         });
         if record {
-            let run = extensions::Ran { command: id, params, marked, journal: spec.journal, elsewhere: self.elsewhere };
+            let window = self.host_steps.is_some();
+            let run = extensions::Ran { command: id, params, marked, journal: spec.journal, elsewhere: self.elsewhere, window };
             if let Some(left_out) = self.extensions.after_command(run, &result) {
                 self.events.error(&left_out);
             }
@@ -1563,11 +1585,7 @@ impl Session {
                     self.events.error(&message);
                 }
                 if spec.journal && record {
-                    self.journal.push((id.to_string(), params.clone()));
-                    if self.journal.len() > JOURNAL_LIMIT {
-                        let extra = self.journal.len() - JOURNAL_LIMIT;
-                        self.journal.drain(..extra);
-                    }
+                    self.keep_in_journal(id, params);
                 }
                 Ok(value)
             }
@@ -1579,8 +1597,21 @@ impl Session {
                     (self.docs, self.active, self.untitled, self.settings, self.projects) = (docs, active, untitled, settings, projects);
                     (self.view_switches, self.tool_state) = view;
                 }
+                if self.extensions.macros_revision != macros {
+                    crate::macros::read_again(&mut self.extensions);
+                }
                 Err(e)
             }
+        }
+    }
+
+    /// The journal holds no tab of the window, whose ids are good for one command.
+    fn keep_in_journal(&mut self, id: &str, params: &Value) {
+        let params = if self.host_steps.is_some() { text_session::without_window_tabs(params).into_owned() } else { params.clone() };
+        self.journal.push((id.to_string(), params));
+        if self.journal.len() > JOURNAL_LIMIT {
+            let extra = self.journal.len() - JOURNAL_LIMIT;
+            self.journal.drain(..extra);
         }
     }
 
@@ -1850,15 +1881,12 @@ impl Session {
         if let Some(entry) = it.last {
             // The interaction counts as one top-level command, its last preview's: the command
             // log and a running macro recording see it once.
-            let run = extensions::Ran { command: &entry.0, params: &entry.1, marked, journal: true, elsewhere: it.elsewhere };
+            let (command, params) = (&entry.0, &entry.1);
+            let run = extensions::Ran { command, params, marked, journal: true, elsewhere: it.elsewhere, window: self.host_steps.is_some() };
             if let Some(left_out) = self.extensions.after_command(run, &Ok(Value::Null)) {
                 self.events.error(&left_out);
             }
-            self.journal.push(entry);
-            if self.journal.len() > JOURNAL_LIMIT {
-                let extra = self.journal.len() - JOURNAL_LIMIT;
-                self.journal.drain(..extra);
-            }
+            self.keep_in_journal(command, params);
         }
         Ok(true)
     }

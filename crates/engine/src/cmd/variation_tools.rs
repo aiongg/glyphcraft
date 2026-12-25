@@ -813,6 +813,7 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
                     .map_err(|e| p.bad(format!("`commands[{i}]` (`{command}`) failed: {e}")))?;
             }
             let failed = |e: String| p.bad(format!("`commands[{i}]` (`{command}`) failed: {e}"));
+            super::host_steps::refuse(s, command, &params).map_err(|e| failed(e.to_string()))?;
             let value = s.execute(command, &params).map_err(|e| match e {
                 EngineError::Cancelled => e,
                 e => failed(e.to_string()),

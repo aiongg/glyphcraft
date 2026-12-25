@@ -57,6 +57,7 @@ use craft::ui::runtime::windows::WindowHost;
 use craft::ui::shell::{AppShell, ShellDialogsCx as _, Slot as ShellSlot};
 use craft_ext::ui::runtime::keys::gate::writes;
 use egui::{Event, Id, Key, Modifiers, Rect, Ui, pos2, vec2};
+use glyphcraft_tools::ViewChange;
 use serde_json::{Value, json};
 
 use self::arrange::{Arrangement, Beside, Setups, SlotSetup, Visits};
@@ -71,7 +72,7 @@ use super::kit::{self, Way, field};
 use super::shared::doc::Doc;
 use super::shared::ink::Ink;
 use super::shared::languages::Chosen;
-use super::shared::pan::Move;
+use super::shared::pan::{Move, Off};
 use super::shared::rows::Rows;
 use super::shared::stand::Stand;
 use super::shared::store::{Store, View};
@@ -1671,14 +1672,49 @@ pub fn letter_open(app: &GlyphCraftApp) -> bool {
     app.places.as_ref().is_none_or(|places| places.active().place == super::edit::DEF.id)
 }
 
-/// Hands a view command of the menus to the place that has the keys. `false` when it is for the canvas of the window with
-/// panels.
-pub fn view(app: &mut GlyphCraftApp, what: Move) -> bool {
-    let Some(mut places) = app.places.take() else { return false };
-    let second = places.on_second && places.second.is_some();
-    places.with(app, second, |made, cx| made.view(what, cx));
+/// Hands a view command to the place that has the keys, one with a view in numbers to the Edit that shows. `None` when it is for
+/// the canvas of the window with panels.
+pub fn view(app: &mut GlyphCraftApp, what: Move) -> Option<Result<(), Off>> {
+    // The letter the numbers are of may have been opened earlier in the message that runs now.
+    let there = old_window::catch_up(app);
+    let mut places = app.places.take()?;
+    places.read(app);
+    let side = if matches!(what, Move::To(_)) { places.side_that_edits() } else { Some(places.active_side()) };
+    let done = match side {
+        None => Err(Off::NoView),
+        Some(_) if what.names_place() && !there => Err(Off::OtherLetter),
+        Some(second) => places.with(app, second, |made, cx| made.view(what, cx)).unwrap_or(Err(Off::NoView)),
+    };
     app.places = Some(places);
-    true
+    Some(done)
+}
+
+/// Edit opens the drawing `layer` of `glyph`, whatever place shows and whatever tool is on: where Edit shows already, else in the
+/// place that has the keys. The old window goes there too, for the commands that follow in the message that runs. The font may have
+/// come to the front in that message.
+pub(crate) fn open_drawing(app: &mut GlyphCraftApp, glyph: &str, layer: Option<&str>) {
+    let Some(mut places) = app.places.take() else { return };
+    places.read(app);
+    let second = places.side_that_edits().unwrap_or_else(|| places.active_side());
+    places.go_at(app, second, EDIT, &json!({ "glyph": glyph, "layer": layer }), None);
+    if let Some(view) = places.view_of(second) {
+        let drawn = view.doc.font.glyph(glyph).and_then(|glyph| glyph.layers.iter().find(|own| Some(own.id.as_str()) == layer));
+        let master = drawn.map(|own| own.master.as_str()).or_else(|| view.weight()?.nearest());
+        point(app, glyph, master);
+    }
+    app.places = Some(places);
+    old_window::note(app);
+}
+
+/// The hand or the zoom of the canvas one draws on moved it: the place that draws there has the view.
+pub(crate) fn view_moved(app: &mut GlyphCraftApp, change: &ViewChange) {
+    let Some(places) = &mut app.places else { return };
+    let Some(second) = places.side_that_draws() else { return };
+    if let Some(slot) = places.slot_mut(second)
+        && let Some(place) = slot.made.get_mut(slot.place)
+    {
+        place.view_moved(change);
+    }
 }
 
 /// The key `places` of `ui.inspect`, while the window with places shows.

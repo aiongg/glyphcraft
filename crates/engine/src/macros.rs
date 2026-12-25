@@ -395,7 +395,7 @@ impl Macro {
     }
 
     /// [`Macro::resolve`] with the values still allowed in `left`, which a run shares with the
-    /// macros it runs; what the steps hold is taken from it.
+    /// macros it runs; what the steps hold is taken from it, also when a later step can't be filled in.
     pub fn resolve_within(&self, args: &Value, left: &mut usize) -> Result<Vec<Step>, MacroError> {
         self.resolve_with(args, COMMAND_ALIASES, PARAM_ALIASES, left)
     }
@@ -469,8 +469,7 @@ impl Macro {
         let values = self.arg_values(args)?;
         let sizes: HashMap<String, usize> = values.iter().map(|(k, v)| (k.clone(), count_values(v, MAX_RESOLVED_VALUES))).collect();
         let mut budget = Budget { left: *left, sizes: &sizes };
-        let mut out = Vec::with_capacity(self.steps.len());
-        for (i, step) in self.steps.iter().enumerate() {
+        let fill_step = |(i, step): (usize, &Step)| -> Result<Step, MacroError> {
             let n = i + 1;
             let command = step_command(&step.command, n, commands)?;
             if self.step_results {
@@ -493,10 +492,11 @@ impl Macro {
                     }
                 }
             }
-            out.push(Step { command: command.to_string(), params });
-        }
+            Ok(Step { command: command.to_string(), params })
+        };
+        let filled = self.steps.iter().enumerate().map(fill_step).collect();
         *left = budget.left;
-        Ok(out)
+        filled
     }
 
     /// The argument values of one run: the given ones checked against their declarations, then
@@ -889,7 +889,8 @@ pub struct Recording {
     pub full: bool,
     /// The recorded steps' parameters, in JSON bytes.
     pub bytes: usize,
-    /// Commands that were not recorded because they named a document or project that was not the active one.
+    /// Commands that were not recorded because they named a document or project that was not the active one, or a tab of the
+    /// window.
     pub left_out: usize,
 }
 
@@ -1057,6 +1058,17 @@ pub fn poll(ext: &mut ExtensionState) -> bool {
     }
     let (stamps, files) = read_folder(&dir);
     ext.sync_macros(files, stamps)
+}
+
+/// Reads the session's Macros folder and the record of installed macros again, whatever the last poll saw: the files of a run
+/// that failed were put back, and the list has what it wrote.
+pub(crate) fn read_again(ext: &mut ExtensionState) {
+    let Some(dir) = ext.macros_dir.clone() else { return };
+    let (stamps, files) = read_folder(&dir);
+    ext.sync_macros(files, stamps);
+    if let Ok(installs) = crate::extensions::read_macro_installs(&dir) {
+        ext.macro_installs = installs;
+    }
 }
 
 /// Compares two labels as the Script menu sorts them: ignoring case, with runs of digits in

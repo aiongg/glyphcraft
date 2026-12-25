@@ -12,7 +12,7 @@ use super::{Mode, Weights};
 use crate::places::Place as _;
 use crate::places::follow::Then;
 use crate::places::frame::arrange::Beside;
-use crate::places::shared::pan::Move;
+use crate::places::shared::pan::{Move, Off};
 use crate::places::testing::{
     chord, drag, drag_with_space, element, enter, font_at, go, hover, key, masters, numbers, open_beside, pinch, rect, said, sides, started, steps,
     swipe, two_axes,
@@ -1431,7 +1431,7 @@ fn a_zoom_is_for_the_glyph_that_shows_and_for_no_other() {
     t.frames(3);
     let view = put(&mut t, Weights { mode: Mode::Letter, ..Weights::default() });
     let ask = |t: &mut TestApp, what: Move| {
-        assert!(pass(t, |cx| view.borrow_mut().view(what, cx)), "{what:?}");
+        assert!(pass(t, |cx| view.borrow_mut().view(what, cx).is_ok()), "{what:?}");
         let zoom = view.borrow().zoom;
         t.frames(2);
         assert_eq!(view.borrow().zoom, zoom, "{what:?} is done once");
@@ -1451,7 +1451,8 @@ fn a_zoom_is_for_the_glyph_that_shows_and_for_no_other() {
         })
         .unwrap();
     t.frames(2);
-    assert_eq!(ask(&mut t, Move::In), 1.0);
+    assert_eq!(pass(&mut t, |cx| view.borrow_mut().view(Move::In, cx)), Err(Off::NoLetter));
+    assert_eq!(view.borrow().zoom, 1.0);
     t.ok("engine.execute", json!({"command": "edit.undo", "params": {}}));
     t.frames(3);
     assert_eq!(view.borrow().zoom, 1.0);

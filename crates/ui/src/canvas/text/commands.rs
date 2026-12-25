@@ -9,7 +9,7 @@ use std::ops::Range;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::model::{Font, MAX_COORDINATE};
 use glyphcraft_engine::prelude::SessionTextExt;
-use glyphcraft_engine::text_session::TextSession;
+use glyphcraft_engine::text_session::{TextSession, WINDOW_TAB, names_window_tab};
 pub(crate) use glyphcraft_engine::text_session::{glyph_item, parse_items as items};
 use glyphcraft_spacing::kerning::{Position, facing, members};
 use glyphcraft_textlayout::Item;
@@ -203,16 +203,35 @@ pub const ENGINE_TEXT: &[&str] = &[
     "kerning.setMode",
 ];
 
+/// Whether `params` of a command of [`ENGINE_TEXT`] name a tab of the engine's: the command then works on the engine's text of that tab, which
+/// the window does not show, alike by itself and as a step. Else it is on the text of the tab that shows.
+pub fn names_tab(params: &Value) -> bool {
+    params.get("tab").is_some_and(|tab| !tab.is_null()) && !names_window_tab(params)
+}
+
+/// Refuses a command on a tab of the window's own that it does not reach: a text command takes the one that shows, any
+/// other command none.
+pub fn check_tab(app: &GlyphCraftApp, id: &str, params: &Value) -> Result<(), String> {
+    let Some(tab) = params.get("tab").and_then(Value::as_str).filter(|_| names_window_tab(params)) else { return Ok(()) };
+    if !ENGINE_TEXT.contains(&id) {
+        return Err(format!("`{id}` does not reach `{tab}`, a tab of the window's own"));
+    }
+    if tab != window_tab(app.view.tabs.live()) {
+        return Err(format!("`{tab}` is not the tab that shows: show it with view.showTab first"));
+    }
+    Ok(())
+}
+
 /// The engine tab id the window gives the text of its tab `tab` (0: no tab is live).
 fn window_tab(tab: Option<u64>) -> String {
-    format!("window:{}", tab.unwrap_or(0))
+    format!("{WINDOW_TAB}{}", tab.unwrap_or(0))
 }
 
 /// Before an engine text command that names no tab: the live tab's text, made to show the edited glyph, goes to the
 /// engine under the window's tab id, which `params` gets, and Font View's list goes into a visible-glyph step. Returns
 /// that tab id, for [`after_engine`]. A command that names its own `tab` works on the engine's text of that tab alone.
 pub fn before_engine(app: &mut GlyphCraftApp, id: &str, params: &mut Value) -> Option<String> {
-    if !ENGINE_TEXT.contains(&id) || params.get("tab").is_some_and(|t| !t.is_null()) {
+    if !ENGINE_TEXT.contains(&id) || names_tab(params) {
         return None;
     }
     if id != "editView.getText"

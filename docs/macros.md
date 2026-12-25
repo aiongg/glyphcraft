@@ -61,6 +61,12 @@ These commands cannot be steps: `edit.undo`, `edit.redo`, `edit.clearHistory`, `
 history outside the macro's own undo step, only the user allows a script module its commands, and
 the others would make a macro depend on what ran before it.
 
+In the app a step cannot be a command that the window runs itself: a tab, the master or layer it shows, a preview, the
+zoom, a panel or dialog, or the text of the tab that shows (`editView.setText` and the like without a `tab`). A run with
+such a step, also in a macro or batch that it runs, is refused before anything changes, and the error names the step.
+When the step only shows during the run (an earlier step's result names it, an earlier step writes the macro, or a script
+module inside the run gives it), the run stops there and is undone. The command-line tools run the engine's own of these.
+
 ## Arguments
 
 `args` declares the values a run can pass in. A value `{"$arg": "name"}` anywhere in a step's
@@ -233,6 +239,8 @@ runs. These stay names:
 - one of several chosen glyphs, when the command changed that one alone;
 - a glyph the recorded steps make;
 - the targets of commands from MCP, the control channel and the command line, which know no choice.
+
+In the app, typing into the text of a tab and moving the cursor there are not recorded. `stop` counts them in `leftOut`.
 
 The number this session gave an open document or project means nothing in another session. A step whose command named the
 document or project that was active as it ran is recorded without the number, and works on the active one. A command for

@@ -47,6 +47,7 @@ use crate::macros::{
     FolderFile, MAX_MACRO_RUN_BYTES, MAX_MACRO_RUN_STEPS, MAX_MACRO_TEXT, MAX_REFERENCED_BYTES, MAX_RESOLVED_VALUES, Macro, Recording, file_stem,
     natural_cmp,
 };
+use crate::text_session::{names_window_tab, without_window_tabs};
 
 /// Most files listed from one extension folder (subfolders included).
 pub const MAX_FOLDER_FILES: usize = 10_000;
@@ -290,6 +291,8 @@ pub(crate) struct Ran<'a> {
     pub(crate) journal: bool,
     /// It named a document or project that was not the active one as it ran, or a step of it did ([`names_another`]).
     pub(crate) elsewhere: bool,
+    /// The session has a window, whose tabs have ids of their own ([`crate::text_session::WINDOW_TAB`]).
+    pub(crate) window: bool,
 }
 
 impl ExtensionState {
@@ -311,10 +314,12 @@ impl ExtensionState {
     /// logs it, and hands a successful font-changing command (`journal`) other than undo and redo
     /// to the recording. Both get it without what means something in this session alone
     /// ([`without_session_params`]). A step without its document or project works on the active one, so a command that
-    /// named another is not recorded; what to tell the person about it is returned.
+    /// named another is not recorded; what to tell the person about it is returned. One on the text of a tab in the window is
+    /// not recorded either, and only counted: there is one for every key.
     pub(crate) fn after_command(&mut self, run: Ran<'_>, result: &crate::Result<Value>) -> Option<String> {
-        let Ran { command, params, marked, journal, elsewhere } = run;
-        let logged = for_log(command, params);
+        let Ran { command, params, marked, journal, elsewhere, window } = run;
+        let own = if window { without_window_tabs(params) } else { std::borrow::Cow::Borrowed(params) };
+        let logged = for_log(command, own.as_ref());
         let logged = without_index_passwords(command, logged.as_ref());
         let shown = result.as_ref().map(|r| without_index_passwords(command, r));
         self.log.push_command(command, logged.as_ref(), shown.as_ref().map(|r| r.as_ref()).map_err(ToString::to_string));
@@ -323,6 +328,10 @@ impl ExtensionState {
             && !matches!(command, "edit.undo" | "edit.redo")
             && let Some(recording) = &mut self.recording
         {
+            if window && names_window_tab(params) {
+                recording.left_out = recording.left_out.saturating_add(1);
+                return None;
+            }
             if elsewhere && crate::macros::Recording::takes(command) {
                 recording.left_out = recording.left_out.saturating_add(1);
                 let said = format!("`{command}` was not recorded: it was for a document or project that was not the active one");
