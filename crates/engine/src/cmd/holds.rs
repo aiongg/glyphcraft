@@ -29,6 +29,7 @@ impl Change<'_> {
             return false;
         }
         if let Change::Marks(_) = self
+            && !now.by.is_empty()
             && now.by.len() < was.by.len()
             && was.by.starts_with(&now.by)
         {
