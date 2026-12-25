@@ -121,9 +121,11 @@ impl Place for Release {
         true
     }
 
-    /// Files that are being written go on.
+    /// Files that are being written go on. A press that still waits for the check is forgotten: nothing is written after
+    /// somebody has gone elsewhere to change the font.
     fn hidden(&mut self) {
         self.checks.stop();
+        self.files.set_due(false);
     }
 
     /// `folder` is where the files go. With `write` they are written there, as with the button of the panel. A `page` other
