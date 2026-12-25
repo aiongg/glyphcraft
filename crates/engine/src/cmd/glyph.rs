@@ -440,22 +440,28 @@ fn anchors_to_keep(font: &Font, data: &GlyphData, rewrites: &[Rewrite], names: &
         trial.remove_glyph(name)?;
     }
     let after = effective_anchors_of_layers(&trial, Some(data), &wanted);
-    let moved = wanted
+    let has_parts = |glyph: &str, id: &str| {
+        let layer = trial.glyph(glyph).and_then(|g| g.layers.iter().find(|l| l.id == id));
+        layer.is_some_and(|l| l.shapes.iter().any(|s| matches!(s, Shape::Component(_))))
+    };
+    // By glyph: paths on one master and a component on another would leave the masters incompatible.
+    let changed: HashSet<&str> = wanted
         .iter()
         .zip(before.anchors.iter().zip(&after.anchors))
-        .filter(|((glyph, id), (was, is))| {
-            let parts = trial.glyph(glyph).and_then(|g| g.layers.iter().find(|l| l.id == *id));
-            let parts = parts.is_some_and(|l| l.shapes.iter().any(|s| matches!(s, Shape::Component(_))));
-            parts && !(same_anchors(was, is) && matches!(align_layer(&trial, glyph, id), Ok(None)))
-        })
-        .map(|((glyph, id), _)| (glyph.to_string(), id.to_string()))
+        .filter(|((glyph, id), (was, is))| has_parts(glyph, id) && !(same_anchors(was, is) && matches!(align_layer(&trial, glyph, id), Ok(None))))
+        .map(|((glyph, _), _)| *glyph)
+        .collect();
+    let moved = wanted
+        .iter()
+        .filter(|(glyph, id)| changed.contains(glyph) && has_parts(glyph, id))
+        .map(|(glyph, id)| (glyph.to_string(), id.to_string()))
         .collect();
     Ok((anchors, moved, warnings))
 }
 
 /// The feature code of `font`, which no longer has the `doomed` glyphs, with the generated entries
-/// that name one of them written anew; `None` when no generated entry does. A class that is no
-/// longer generated may be used by other generated entries, so then all of them are written anew.
+/// that name one of them written anew; `None` when no generated entry does. Other generated entries
+/// may use one that is no longer generated, so then all of them are written anew.
 fn generated_without(font: &Font, data: &GlyphData, doomed: &HashSet<&str>) -> std::result::Result<Option<Features>, String> {
     let named: Vec<_> = undefined_glyphs(font, data)?.into_iter().filter(|u| u.automatic && doomed.contains(u.name.as_str())).collect();
     if named.is_empty() {
@@ -463,8 +469,15 @@ fn generated_without(font: &Font, data: &GlyphData, doomed: &HashSet<&str>) -> s
     }
     let cx = AutoContext::from_font(font, data, None).map_err(|e| e.to_string())?;
     let new = refresh(&font.features, &cx).map_err(|e| e.to_string())?.features;
-    let gone = |u: &str| !new.classes.iter().any(|c| c.name == u);
-    if named.iter().any(|u| u.kind == "class" && gone(&u.entry)) {
+    let gone = |kind: &str, name: &str| {
+        let list = match kind {
+            "prefix" => &new.prefixes,
+            "class" => &new.classes,
+            _ => &new.features,
+        };
+        !list.iter().any(|e| e.name == name)
+    };
+    if named.iter().any(|u| gone(u.kind, &u.entry)) {
         return Ok(Some(new));
     }
     let mut out: Features = (*font.features).clone();

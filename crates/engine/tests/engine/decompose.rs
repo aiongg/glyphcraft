@@ -624,10 +624,12 @@ fn decompose_glyph_refuses_the_background() {
     assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));
 }
 
-/// Each anchor of a layer after propagation, sorted by name.
+/// Each anchor of a layer after propagation, read from its `*origin`, sorted by name.
 fn anchor_places(s: &Session, glyph: &str, layer: &str) -> Vec<(String, f64, f64)> {
     let list = effective_anchors(s.font().unwrap(), glyph, layer).unwrap();
-    let mut out: Vec<_> = list.into_iter().map(|a| (a.name, a.x, a.y)).collect();
+    // A layer of paths lists its anchors as stored, `*origin` among them.
+    let (ox, oy) = list.iter().find(|a| a.name == "*origin").map_or((0.0, 0.0), |a| (a.x, a.y));
+    let mut out: Vec<_> = list.into_iter().filter(|a| a.name != "*origin").map(|a| (a.name, a.x - ox, a.y - oy)).collect();
     out.sort_by(|a, b| a.0.cmp(&b.0));
     out
 }
@@ -726,7 +728,30 @@ fn a_generated_class_that_goes_is_named_with_the_rules_that_use_it() {
     let named = asked["usedInCode"].as_array().unwrap();
     assert!(named.iter().any(|u| u["name"] == "@Uppercase" && u["place"].as_str().unwrap().contains("ss01")), "{asked}");
     let done = run(&mut s, "glyph.removeGlyph", json!({"glyphs": capitals, "components": "decompose", "featureCode": "keep"}));
+    run(&mut s, "edit.undo", json!({}));
+    let cut = run(&mut s, "glyph.removeGlyph", json!({"glyphs": capitals, "components": "decompose", "featureCode": "remove"}));
+    assert!(!cut.to_string().contains("`@Uppercase`"), "{cut}");
+    assert!(!s.font().unwrap().features.features.iter().any(|e| e.code.contains("@Uppercase")));
     let warnings = done["warnings"].as_array().unwrap();
     let of_class = warnings.iter().filter(|w| w.as_str().unwrap().starts_with("`@Uppercase`")).count();
     assert_eq!(of_class, 1, "{done}");
+}
+
+#[test]
+fn the_masters_stay_compatible_when_only_one_needs_paths() {
+    let (mut s, layers) = capitals();
+    // Without `_top` the accent passes nothing new on as the first part of the second master.
+    s.edit("accent", |f| {
+        let mut g = f.glyph_mut("acutecomb")?;
+        for l in g.layers.iter_mut().filter(|l| l.id == layers[1]) {
+            l.anchors.retain(|a| a.name != "_top");
+        }
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["A"], "components": "decompose", "featureCode": "remove"}));
+    for id in &layers {
+        let shapes = &layer(s.font().unwrap(), "Aacute", id).shapes;
+        assert!(shapes.iter().all(|sh| matches!(sh, Shape::Path(_))), "{id}: {shapes:?}");
+    }
 }
