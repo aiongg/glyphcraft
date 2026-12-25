@@ -117,6 +117,33 @@ fn a_path_takes_a_place_and_a_size_and_a_drag_is_one_step() {
     assert_eq!(boxed(&t, 1, 0), (50.0, 0.0, 400.0, 500.0), "the other master stays while the switch is off");
 }
 
+/// Between two weights no drawing is open: Properties shows the glyph there, whether the masters match or not, and not the
+/// path that is selected in a weight.
+#[test]
+fn a_path_of_another_weight_is_not_shown_between_two_weights() {
+    for matching in [true, false] {
+        let mut t = edit();
+        if !matching {
+            let removed = t.app.session.edit("a point less", |font| {
+                if let Some(Shape::Path(path)) = font.glyph_mut("n")?.layers.get_mut(1).and_then(|layer| layer.shapes.first_mut()) {
+                    path.nodes.pop();
+                }
+                Ok(())
+            });
+            removed.unwrap();
+            t.frames(4);
+        }
+        for (weight, open) in [(0, true), (1, false), (2, true)] {
+            go(&mut t, json!({"place": "edit", "glyph": "n", "weight": weight}));
+            t.frames(6);
+            hold(&mut t, [Item::Shape(0)]);
+            let all = t.ok("ui.elements", json!({"limit": 2000}));
+            let form = all["elements"].as_array().unwrap().iter().any(|e| e["label"] == "Subtract from glyph");
+            assert_eq!(form, open, "weight {weight}, matching: {matching}");
+        }
+    }
+}
+
 #[test]
 fn a_path_is_opened_and_closed_in_every_master() {
     let mut t = edit();

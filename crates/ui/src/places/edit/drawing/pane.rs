@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 
 use super::{Draw, DrawWords, build};
 use crate::app::timing::time;
+use crate::places::edit::outline::is_between;
 use crate::places::edit::space::links::{self, Entered};
 use crate::places::kit::{self, Chip, number, press_on};
 use crate::places::shared::line::Side;
@@ -131,7 +132,7 @@ impl Draw {
         heading::show(ui, cx);
         let doc = Rc::clone(&cx.view.doc);
         let held = Arc::clone(&cx.focus.glyph);
-        let Some(glyph) = doc.font.glyph(&held) else { return };
+        let Some(glyph) = doc.font.glyph(&held).filter(|_| !is_between(cx)) else { return };
         let shown = masters::shown_layer(&doc.font, &cx.old_window().view.layers, glyph);
         let Some(layer) = shown else { return };
         self.way_back(ui, cx, layer, &words);

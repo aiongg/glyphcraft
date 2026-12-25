@@ -12,6 +12,7 @@ use glyphcraft_tools::{Selection, attachment};
 use super::super::Edit;
 use super::super::frame::bodies;
 use super::super::frame::panels::{Body, PanelDef, Stands};
+use super::super::outline::is_between;
 use super::stored::Stored;
 use crate::canvas::color::knobs::selected_paths;
 use crate::places::PlaceCx;
@@ -106,6 +107,10 @@ fn selected(edit: &Edit, cx: &mut PlaceCx<'_>) -> Thing {
     }
     let doc = Rc::clone(&cx.view.doc);
     let Some(glyph) = doc.font.glyph(&name) else { return Thing::Missing(name) };
+    // No drawing is open between two of them. What is selected stays so for the weight it is in.
+    if is_between(cx) {
+        return Thing::of_glyph(glyph);
+    }
     let app = cx.old_window();
     let every = every_weight::on(app);
     // The instructions of the tool Hint for TrueType are no part of the selection.

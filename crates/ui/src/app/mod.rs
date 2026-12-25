@@ -100,6 +100,9 @@ pub struct ViewState {
     /// The glyph the glyph panels show; `None` shows the font's first glyph. This field and `canvas`, `text`'s text,
     /// `layers`' master and picked layers and `edit_background` belong to the live Edit View tab (`tabs`).
     pub glyph: Option<String>,
+    /// The name of the weight one holds when it is calculated from masters and has no drawing of its own
+    /// (`places::frame`). `layers` then still names a master, which commands must not take for the one in use.
+    pub between: Option<String>,
     /// The Edit View tabs beside Font View, the showing one and the closed ones (`shell::tabs`).
     pub tabs: crate::shell::tabs::EditTabs,
     /// The dock: which panels show where.
@@ -210,6 +213,7 @@ impl Default for ViewState {
             tool: "select",
             tools_last_used: Tracked::default(),
             glyph: None,
+            between: None,
             tabs: Default::default(),
             workspace: dock::default_workspace(),
             lent: Default::default(),
@@ -1113,6 +1117,9 @@ impl GlyphCraftApp {
                 if let Some(result) = crate::canvas::text::edit::fired(self, &fired) {
                     self.sent.extend(result?);
                     return Ok(None);
+                }
+                if let Some(why) = targets::between_masters(self, &fired) {
+                    return Err(why);
                 }
                 // An extension's menu row fills in the filter or macro it runs.
                 let fired = menus_dynamic::fill_targets(self, fired)?;
