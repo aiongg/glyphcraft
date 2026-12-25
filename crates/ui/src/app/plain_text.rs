@@ -209,9 +209,11 @@ fn held_names<'t>(text: &'t str, font: Option<&Font>) -> Cow<'t, str> {
     replace_ids(text, font, |name| format!("`{NAMED}{name}`"))
 }
 
+/// The quotation marks of a language, as the row of its catalog has them.
+pub const QUOTED: &str = "“{name}”";
+
 /// `name` in the quotation marks of the language of `t`.
 fn in_marks(t: &Tongue, name: &str) -> String {
-    const QUOTED: &str = "“{name}”";
     let template = t.name(QUOTED);
     if template.contains("{name}") { template.replace("{name}", name) } else { QUOTED.replace("{name}", name) }
 }

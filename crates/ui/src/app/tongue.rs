@@ -178,12 +178,33 @@ pub const EXCEPTIONS: &[(&str, &str, ValueKind)] = &[];
 
 /// What the value of `{key}` in the English `template` is.
 pub fn kind(template: &str, key: &str) -> ValueKind {
+    // A second value of a name has a number behind it: `{limit2}`.
+    let bare = key.trim_end_matches(|c: char| c.is_ascii_digit());
     let own = EXCEPTIONS.iter().find(|(of, name, _)| *of == template && *name == key).map(|(.., kind)| *kind);
-    own.or_else(|| KINDS.iter().find(|(name, _)| *name == key).map(|(_, kind)| *kind)).unwrap_or(ValueKind::Kept)
+    own.or_else(|| KINDS.iter().find(|(name, _)| *name == bare).map(|(_, kind)| *kind)).unwrap_or(ValueKind::Kept)
 }
 
 /// The command in front of what it says: `Make Arc: the points are in one line`.
-const OF_COMMAND: &str = "{command}: {why}";
+pub const OF_COMMAND: &str = "{command}: {why}";
+
+/// Whether `text` is one no language changes: a number or a sign, a tag, a key, an abbreviation, an extension, a path.
+/// The list of texts leaves these out (`cargo xtask i18n-report`).
+pub fn kept(text: &str) -> bool {
+    let text = text.trim();
+    let mut letters = text.chars().filter(|c| c.is_alphabetic()).peekable();
+    if letters.peek().is_none() || text.contains("://") {
+        return true;
+    }
+    if text.contains(char::is_whitespace) || text == "OK" {
+        return false;
+    }
+    let is_abbreviation = text.chars().count() > 1 && letters.all(char::is_uppercase);
+    // `typoAscender`
+    let is_key = text.starts_with(char::is_lowercase) && text.contains(char::is_uppercase);
+    let is_path = text.starts_with(['/', '.', '@', '#', '<']) || text.contains(['_', '=', '\\']);
+    let has_extension = text.rsplit_once('.').is_some_and(|(before, after)| !before.is_empty() && after.starts_with(char::is_alphanumeric));
+    is_abbreviation || is_key || is_path || has_extension
+}
 
 impl Tongue {
     /// The language of `host`.
