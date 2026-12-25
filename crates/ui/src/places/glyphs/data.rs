@@ -444,6 +444,24 @@ pub struct OwnSet {
     pub folder: bool,
 }
 
+/// Where `path` is after one set or folder of `old` got another name, which leaves every set at its place in the list;
+/// `None` when anything else happened.
+pub fn renamed(old: &[OwnSet], new: &[OwnSet], path: &[String]) -> Option<Vec<String>> {
+    if old.len() != new.len() {
+        return None;
+    }
+    let (from, to) = old.iter().zip(new).find(|(a, b)| a.path != b.path).map(|(a, b)| (&a.path, &b.path))?;
+    let last = from.len().checked_sub(1)?;
+    if to.len() != from.len() || to.get(..last) != from.get(..last) {
+        return None;
+    }
+    let after = |p: &[String]| match p.strip_prefix(from.as_slice()) {
+        Some(rest) => to.iter().chain(rest).cloned().collect(),
+        None => p.to_vec(),
+    };
+    old.iter().zip(new).all(|(a, b)| after(&a.path) == b.path).then(|| after(path))
+}
+
 /// The shelf of the own set at `path`.
 pub fn shelf_of(path: &[String]) -> Shelf {
     if path.first().is_some_and(|s| s == FONT_FILTERS) { Shelf::Font } else { Shelf::Computer }

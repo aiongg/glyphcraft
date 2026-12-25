@@ -7,6 +7,7 @@
 use craft::ui::contract::{Bind, Props as _, ShowContainer as _};
 use craft::ui::dialog::Dialog;
 use craft::ui::runtime::env::Env;
+use craft::ui::runtime::overlay::CloseReason;
 use egui::{Frame, Id, Margin, Rect, Stroke, Ui, Vec2, pos2, vec2};
 use serde_json::Value;
 
@@ -36,19 +37,20 @@ pub(crate) fn show<R>(ui: &mut Ui, id: &'static str, title: &str, wide: f32, bod
     framed(ui, id, title, wide, false, body)
 }
 
-/// [`show`] for a dialog of the dialog stack, which no place hears the keys of: it hears Escape itself
-/// ([`windows::kit_escape`]).
-pub(crate) fn show_stacked<R>(ui: &mut Ui, id: &'static str, title: &str, wide: f32, body: impl FnMut(&mut Ui) -> R) -> (Option<R>, bool) {
-    framed(ui, id, title, wide, true, body)
+/// [`show`] for a dialog of the dialog stack, which no place hears the keys of: while it is the `top` one, it hears
+/// Escape itself ([`windows::kit_escape`]).
+pub(crate) fn show_stacked<R>(ui: &mut Ui, id: &'static str, title: &str, wide: f32, top: bool, body: impl FnMut(&mut Ui) -> R) -> (Option<R>, bool) {
+    framed(ui, id, title, wide, top, body)
 }
 
-fn framed<R>(ui: &mut Ui, id: &'static str, title: &str, wide: f32, stacked: bool, mut body: impl FnMut(&mut Ui) -> R) -> (Option<R>, bool) {
+fn framed<R>(ui: &mut Ui, id: &'static str, title: &str, wide: f32, hears: bool, mut body: impl FnMut(&mut Ui) -> R) -> (Option<R>, bool) {
     in_window(ui, Id::unique(id), |ui| {
         let dialog = Dialog::new(title.to_string()).id_salt(id).opened(Bind::given(true)).roomy(true).title_rule(false);
         // The margin of the frame is for the title: the kit's body has its own, and the line above the buttons goes from edge
         // to edge.
         let margin = Env::of(ui).tokens.space.pad.roomy;
         let least = wide - 2.0 * margin;
+        let mut dragged = false;
         let shown = windows::dialog(ui, id, dialog).show(ui, |ui, cx| {
             // A window of its own can be made wider.
             let own = windows::is_apart(ui) && !ui.is_sizing_pass() && ui.available_width().is_finite();
@@ -65,12 +67,15 @@ fn framed<R>(ui: &mut Ui, id: &'static str, title: &str, wide: f32, stacked: boo
             let whole = Frame::new().outer_margin(Margin { left: around, right: around, top: 0, bottom: around });
             let (out, lacks) = in_dialog_room(ui, high, |ui| whole.show(ui, &mut body).inner);
             windows::fits_with(ui, cx, lacks);
-            if stacked {
+            if hears {
                 windows::kit_escape(ui, cx);
             }
+            dragged = ui.input(|input| input.pointer.any_down());
             out
         });
-        (shown.inner, shown.output.closed.is_some())
+        // An Escape during a drag is the drag's, also where craft hands it to the dialog.
+        let closed = shown.output.closed.is_some_and(|why| !(dragged && why == CloseReason::Escape));
+        (shown.inner, closed)
     })
 }
 

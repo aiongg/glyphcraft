@@ -80,9 +80,11 @@ fn calculates(t: &TestApp) -> bool {
     missing::styles(font, &Designspace::new(font).unwrap(), "n").is_empty()
 }
 
+type Case = (&'static str, Value, Option<(&'static str, Value)>);
+
 /// The commands of the list, each with what it gets besides the glyph and the layer, and what is done before it in every
 /// master.
-fn cases() -> Vec<(&'static str, Value, Option<(&'static str, Value)>)> {
+fn cases() -> Vec<Case> {
     vec![
         ("anchor.add", json!({"name": "bottom", "x": 100, "y": 0}), None),
         ("anchor.remove", json!({"anchors": ["top"]}), None),
@@ -297,7 +299,15 @@ fn the_glyphs_that_were_left_out_are_a_press_away() {
 /// A locked glyph is not among those that changed, and a locked component does not take its glyph out of them.
 #[test]
 fn what_is_locked_is_not_said_to_have_changed() {
-    let lock = |t: &mut TestApp, glyph: &str| t.app.session.edit("lock", |font| Ok(font.glyph_mut(glyph)?.info.locked = true)).unwrap();
+    let lock = |t: &mut TestApp, glyph: &str| {
+        t.app
+            .session
+            .edit("lock", |font| {
+                font.glyph_mut(glyph)?.info.locked = true;
+                Ok(())
+            })
+            .unwrap()
+    };
     let flip = |glyphs: Value| CommandRef::with_params("transform.mirrorHorizontal", json!({"glyphs": glyphs, "layer": "m01"}));
     let mut t = opened();
     lock(&mut t, "o");
@@ -619,7 +629,13 @@ fn cut_and_paste_leave_every_master_as_it_was() {
 fn a_paste_draws_nothing_in_a_master_that_was_empty() {
     let mut t = opened();
     t.ok("engine.execute", json!({"command": "edit.toggleMatchWhenEditing", "params": {"on": true}}));
-    t.app.session.edit("empty", |font| Ok(font.glyph_mut("n")?.layers[2].shapes.clear())).unwrap();
+    t.app
+        .session
+        .edit("empty", |font| {
+            font.glyph_mut("n")?.layers[2].shapes.clear();
+            Ok(())
+        })
+        .unwrap();
     t.frames(2);
     let before = n(&t);
     let text = clip(&mut t, "edit.cut", &json!({"shapes": [0, 1, 2]}));

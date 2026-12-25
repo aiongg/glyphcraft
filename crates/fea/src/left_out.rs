@@ -137,11 +137,14 @@ pub struct LeftOutRule {
     pub needs: Vec<String>,
 }
 
+/// A file, and what to write in place of ranges of its text.
+type FileEdits = (String, Vec<(Range<usize>, String)>);
+
 /// What code loses without the glyphs left out.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Cut {
     /// By file, in order: what to write in place of ranges of its text.
-    pub edits: Vec<(String, Vec<(Range<usize>, String)>)>,
+    pub edits: Vec<FileEdits>,
     pub rules: Vec<LeftOutRule>,
     /// The tags of the features of which nothing is left.
     pub features: Vec<String>,
@@ -623,7 +626,7 @@ impl<'a> Pass<'a> {
             self.flags = (0, 0);
             self.system = self.first_system.clone().unwrap_or_else(|| ("DFLT".into(), true));
             self.ends(file, start, What::Root(number));
-            self.records.begin(Some(number).filter(|_| self.grouped && kind != BlockKind::Lookup));
+            self.records.begin((self.grouped && kind != BlockKind::Lookup).then_some(number));
         } else if kind == BlockKind::Lookup {
             self.ends(file, start, What::Open(number));
             self.records.at((file, start));

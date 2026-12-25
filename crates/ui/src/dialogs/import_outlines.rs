@@ -618,16 +618,17 @@ impl StackDialog for ImportOutlinesDialog {
         dialog_id("glyphcraftImportOutlines")
     }
 
-    fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<Msg>> {
+    fn show(&mut self, ui: &mut Ui, stack: &DialogStack) -> Option<DialogResult<Msg>> {
         if self.closing {
             return Some(DialogResult::Cancel);
         }
         let words = Env::of(ui).words::<ImportOutlinesWords>();
+        let top = stack.is_top(self.id());
         let work = &mut self.work;
         work.plan_again();
         let wide = WIDE.min(ui.ctx().content_rect().width() - 2.0 * part::DIALOG_SIDE);
         let title = words.title.as_str();
-        let (done, closed) = dialog::show_stacked(ui, "importOutlines", title, wide, |ui| view(ui, work, &words));
+        let (done, closed) = dialog::show_stacked(ui, "importOutlines", title, wide, top, |ui| view(ui, work, &words));
         let mut done = done.unwrap_or_default();
         work.take(&mut done);
         if closed || done.press == Some(DialogPress::Cancel) {

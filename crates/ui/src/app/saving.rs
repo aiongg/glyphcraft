@@ -75,7 +75,8 @@ pub(super) fn release(app: &mut GlyphCraftApp) {
 pub(super) fn run_waiting(app: &mut GlyphCraftApp) {
     if app.held.waits() {
         let later = std::mem::take(&mut app.sent);
-        app.held.scope.clone().run(|| app.drain_with(release));
+        let scope = app.held.scope.clone();
+        crate::control::within(app, &scope, |app| app.drain_with(release));
         app.sent.extend(later);
     }
 }

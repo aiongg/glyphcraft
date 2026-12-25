@@ -597,7 +597,7 @@ fn called(t: &Tongue, id: &str, label: &str) -> String {
 }
 
 /// The first step of `command` that builds, with the label of its command.
-fn first_building<'c>(command: &'c CommandRef) -> Option<(&'c str, &'c Map<String, Value>, &'static str)> {
+fn first_building(command: &CommandRef) -> Option<(&str, &Map<String, Value>, &'static str)> {
     let sketch = |params: &Map<String, Value>| params.get("side").and_then(Value::as_str) == Some("background");
     let (id, params) =
         steps(command).into_iter().find(|(id, params)| !sketch(params) && (*id == FROM_SELECTION || *id == REPEAT || goes(id, params).is_some()))?;

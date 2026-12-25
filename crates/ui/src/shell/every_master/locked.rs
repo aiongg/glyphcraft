@@ -47,6 +47,9 @@ craft::ui::words! {
     }
 }
 
+/// A button's label, and what it runs.
+type Button = (String, Vec<CommandRef>);
+
 /// What is locked in the glyphs that a command is about.
 pub(super) struct Found<'a> {
     id: &'a str,
@@ -152,7 +155,7 @@ impl<'a> Found<'a> {
 
     /// The sentence after what a command did to one glyph, with its button: what stayed as it is everywhere because it is locked
     /// in another master.
-    pub fn stays(&self, t: &Tongue) -> Option<(String, Option<(String, Vec<CommandRef>)>)> {
+    pub fn stays(&self, t: &Tongue) -> Option<(String, Option<Button>)> {
         let locks = self.locks.first().filter(|locks| self.keeps_part_of(&locks.glyph))?;
         let words = t.words::<LockedWords>();
         let parts = elsewhere(locks);

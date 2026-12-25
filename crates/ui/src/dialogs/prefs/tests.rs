@@ -523,7 +523,7 @@ fn a_window_opened_for_one_start_shows_as_it_is() {
         }
         press(&mut t, "OK");
         assert_eq!(t.app.places.is_none(), leave);
-        assert_eq!(t.app.session.settings().stored().get(id), leave.then(|| json!(false)).as_ref());
+        assert_eq!(t.app.session.settings().stored().get(id), leave.then_some(json!(false)).as_ref());
     }
 }
 

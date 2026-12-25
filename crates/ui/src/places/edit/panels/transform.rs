@@ -459,13 +459,10 @@ fn picked(edit: &mut Edit, id: &'static str, cx: &mut PlaceCx<'_>) {
 }
 
 fn picked_row(edit: &mut Edit, id: &'static str, cx: &mut PlaceCx<'_>) {
-    match id {
-        "reset" => {
-            let usual = TransformSettings::default();
-            let [x, y] = usual.scale;
-            return cx.run("transform.setSettings", json!({ "scaleX": x, "scaleY": y, "rotate": usual.rotate_angle, "slant": usual.slant_angle }));
-        }
-        _ => {}
+    if id == "reset" {
+        let usual = TransformSettings::default();
+        let [x, y] = usual.scale;
+        return cx.run("transform.setSettings", json!({ "scaleX": x, "scaleY": y, "rotate": usual.rotate_angle, "slant": usual.slant_angle }));
     }
     let Some(hand) = Hand::of(Some(&edit.canvas), cx) else { return };
     let every = hand.all_masters && hand.side == LayerSide::Foreground && hand.layer().is_some_and(|layer| layer.is_master_layer());

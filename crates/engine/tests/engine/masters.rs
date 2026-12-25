@@ -308,7 +308,8 @@ fn copied(from: Font) -> Value {
 fn no_copy_of_a_master_puts_two_sources_of_a_glyph_at_one_place() {
     type Way = fn(&mut Session) -> String;
     let set = |own: &[(&str, f64, bool)]| own.iter().map(|(m, v, on)| (m.to_string(), *v, *on)).collect::<Vec<_>>();
-    let ways: [(&str, Way, Vec<(String, f64, bool)>); 16] = [
+    type Case = (&'static str, Way, Vec<(String, f64, bool)>);
+    let ways: [Case; 16] = [
         (
             "a copy that is moved afterwards",
             |s| {

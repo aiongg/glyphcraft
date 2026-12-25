@@ -1418,9 +1418,11 @@ fn a_folder_of_sets_is_made_takes_a_dragged_set_and_goes_without_it() {
     t.ok("ui.drag", json!({"x": from.0, "y": from.1, "toX": to.0, "toY": to.1, "steps": 8}));
     t.frames(4);
     assert_eq!(on_computer(&t), ["Shapes"], "the set is in the folder");
+    press_row(&mut t, "Shapes");
     row_menu(&mut t, "Shapes", "Change Set…");
     name_the_set(&mut t, "Forms");
     assert_eq!(on_computer(&t), ["Forms"], "the folder takes a new name");
+    assert_eq!(called(&mut t, "Remove Filter: Forms").len(), 1, "and goes on showing");
     row_menu(&mut t, "Forms", "Delete Folder");
     assert_eq!(on_computer(&t), ["Rounds"], "and stays when the folder goes");
 }

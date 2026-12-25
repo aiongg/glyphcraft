@@ -145,6 +145,7 @@ fn session() -> Session {
         ("font.customParameters.add", json!({"scope": "master", "targets": 1, "name": "Axis Location"})),
         ("font.customParameters.add", json!({"scope": "master", "targets": 0, "name": "Master Color", "value": "0,0,0,255"})),
         ("fontView.addListFilter", json!({"name": "Wanted", "glyphs": ["A", "Z.alt"]})),
+        ("fontView.addFilterFolder", json!({"name": "Work"})),
     ] {
         s.execute(command, &params).unwrap_or_else(|e| panic!("{command}: {e}"));
     }
@@ -357,7 +358,8 @@ fn needs(id: &str) -> (Value, Option<fn(&mut Session)>) {
         "dialog.bitmapWidth" => json!({"glyph": "A", "strike": strike}),
         "dialog.importFeaturesMissingGlyphs" => json!({"text": "feature liga {\n  sub f i by f_i;\n} liga;\n"}),
         "dialog.importOutlinesMissingGlyph" => json!({"files": ["Z.svg"], "onMissingGlyph": "add"}),
-        "dialog.listFilterEditor" | "dialog.filterFolder" => json!({"filter": "filters/Wanted"}),
+        "dialog.listFilterEditor" => json!({"filter": "filters/Wanted"}),
+        "dialog.filterFolder" => json!({"filter": "filters/Work"}),
         "dialog.missingGlyphs" => json!({"entry": "filters/Wanted"}),
         "dialog.pasteSpecial" => json!({"text": "", "targets": ["A"]}),
         "fontInfo.masterIconPicker" => json!({"masters": [0]}),

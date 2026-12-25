@@ -332,9 +332,12 @@ pub fn kit_escape(ui: &Ui, cx: &mut BodyCx<'_>) {
 }
 
 /// Closes the dialog on an Escape that nothing took, `left` being the events nothing claimed. In a text field it leaves
-/// the field instead.
+/// the field instead. While the pointer is down, Escape is the drag's.
 fn escape_closes(ui: &Ui, cx: &mut BodyCx<'_>, left: &[Event]) {
     let ctx = ui.ctx();
+    if ctx.input(|input| input.pointer.any_down()) {
+        return;
+    }
     let escape = |event: &Event| matches!(event, Event::Key { key: Key::Escape, pressed: true, repeat: false, modifiers, .. } if *modifiers == Modifiers::NONE);
     let host = WindowHost::of(ctx);
     if host.typing() && host.key_window() == ctx.viewport_id() {
