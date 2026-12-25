@@ -10,12 +10,17 @@
 //! An instance's weight and width classes are names in version 2 (`weightClass = Bold`) and numbers
 //! from version 3 on (`700`); [`convert`] rewrites those the format documents name.
 //!
+//! A reader keeps a value it did read beside the field too, when the file spells it in a way the
+//! writer would not (version 2's `active = 0`, `unicode = 41`, a transform with other spacing).
+//! Another version would take that spelling for a key of its own or for something else, so
+//! [`convert`] takes it out and the field alone is written.
+//!
 //! What the reader kept without reading it cannot be rewritten: [`convert`] names each such value.
 
 use std::sync::Arc;
 
 use crate::shape::MASK_MODE;
-use glyphcraft_model::{Family, Font, Hint, Image, Layer, Shape, ShapeAttrs, StyleClass};
+use glyphcraft_model::{Anchor, Extra, Family, Font, Glyph, Hint, Image, Layer, Shape, ShapeAttrs, StyleClass};
 use glyphcraft_plist::{Array, Dict, Number, Str, Value};
 
 /// Version 2's weight classes with the numbers of later versions (`GlyphsFileFormatv2.md`; the
@@ -56,6 +61,7 @@ pub fn convert(font: &mut Font, from: u32) -> Vec<String> {
     let mut out = crate::unread::not_read(font, from, to);
     if (from == 2) != (to == 2) {
         out.extend(convert_classes(font, to));
+        drop_spellings(font, from);
     }
     let rule = Rule { hints: (from == 2) != (to == 2), raw: from == 2 || to == 2 || from > to, to };
     let (mut hints, mut shapes) = (0usize, 0usize);
@@ -77,6 +83,72 @@ pub fn convert(font: &mut Font, from: u32) -> Vec<String> {
         out.push(format!("shapes kept as the version {from} file wrote them, which version {to} cannot read ({shapes})"));
     }
     out
+}
+
+/// Takes out the spellings of version `from` kept beside the fields they were read into, whether or
+/// not the field still has that value.
+fn drop_spellings(font: &mut Font, from: u32) {
+    let v2 = from == 2;
+    if v2 {
+        // A slot without an axis is in no field, and stays.
+        let axes = font.axes.len();
+        let slot = |keys: &[&str], key: &str, v: &Value| v.as_num().is_some() && keys.iter().take(axes).any(|k| *k == key);
+        for m in Arc::make_mut(&mut font.masters) {
+            drop_entries(&mut m.extra, |key, v| slot(&crate::v2::MASTER_SLOTS, key, v));
+        }
+        for i in Arc::make_mut(&mut font.instances) {
+            drop_entries(&mut i.extra, |key, v| matches!(key, "active" | "exports") || slot(&crate::v2::INSTANCE_SLOTS, key, v));
+        }
+    }
+    let unicode = |key: &str, v: &Value| {
+        let read = if v2 { crate::v2::hex_code_points } else { crate::code_points };
+        key == "unicode" && read(v).is_some()
+    };
+    // Version 2's keys of a component's transform and an anchor's position, as strings of numbers.
+    let numbers = |v: &Value, n: usize| v2 && v.as_str().is_some_and(|s| crate::v2::braced_numbers(s, n).is_some());
+    let transform = |key: &str, v: &Value| key == "transform" && numbers(v, 6);
+    let position = |key: &str, v: &Value| key == "position" && numbers(v, 2);
+    let in_side = |shapes: &[Shape], anchors: &[Anchor]| {
+        shapes.iter().any(|s| matches!(s, Shape::Component(c) if has_entry(&c.extra, transform)))
+            || anchors.iter().any(|a| has_entry(&a.extra, position))
+    };
+    let in_layer = |l: &Layer| in_side(&l.shapes, &l.anchors) || l.info.background.as_ref().is_some_and(|b| in_side(&b.shapes, &b.anchors));
+    let clean = |shapes: &mut [Shape], anchors: &mut [Anchor]| {
+        for s in shapes {
+            if let Shape::Component(c) = s {
+                drop_entries(&mut c.extra, transform);
+            }
+        }
+        for a in anchors {
+            drop_entries(&mut a.extra, position);
+        }
+    };
+    let in_glyph = |g: &Glyph| has_entry(&g.extra, unicode) || (v2 && g.layers.iter().any(in_layer));
+    for i in 0..font.glyphs.len() {
+        if !font.glyphs.as_arcs().get(i).is_some_and(|g| in_glyph(g)) {
+            continue;
+        }
+        let Some(mut g) = font.glyphs.get_mut_at(i) else { continue };
+        drop_entries(&mut g.extra, unicode);
+        for l in g.layers.iter_mut().filter(|l| in_layer(l)) {
+            clean(&mut l.shapes, &mut l.anchors);
+            if let Some(b) = l.info.background.as_mut() {
+                clean(&mut b.shapes, &mut b.anchors);
+            }
+        }
+    }
+}
+
+/// Whether `extra` has a `.glyphs` entry that `is` says yes to.
+fn has_entry(extra: &Extra, is: impl Fn(&str, &Value) -> bool) -> bool {
+    extra.of(Family::Glyphs).any(|e| is(e.key.as_str(), &e.value))
+}
+
+/// Takes the `.glyphs` entries out that `is` says yes to.
+fn drop_entries(extra: &mut Extra, is: impl Fn(&str, &Value) -> bool) {
+    if has_entry(extra, &is) {
+        extra.retain(|e| e.family != Family::Glyphs || !is(e.key.as_str(), &e.value));
+    }
 }
 
 /// Rewrites the instances' weight and width classes for version `to`. A class without a form
