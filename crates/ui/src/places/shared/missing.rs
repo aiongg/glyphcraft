@@ -28,7 +28,7 @@ use serde_json::{Value, json};
 
 use super::doc::Doc;
 use super::part_names::{Outline, Part};
-use super::store::parts;
+use super::store::Parts;
 use crate::places::PlaceCx;
 
 /// Most glyphs whose last changed master is remembered.
@@ -156,7 +156,7 @@ pub struct Watch {
     doc: u64,
     font: Option<Arc<Font>>,
     /// The glyph, then the ones it is made of.
-    made_of: Vec<Arc<Glyph>>,
+    made_of: Parts,
     told: Option<Arc<Told>>,
     /// The master layer of a glyph that was changed last, by the document and the name of the glyph.
     changed: HashMap<(u64, String), String>,
@@ -216,7 +216,7 @@ impl Watch {
             self.keep(ctx, cx.slot, None);
             return None;
         };
-        let same = self.font.is_some() && self.doc == doc && self.made_of.first().is_some_and(|seen| seen.name == held.name);
+        let same = self.font.is_some() && self.doc == doc && self.made_of.glyphs.first().is_some_and(|seen| seen.name == held.name);
         if same {
             if self.font.as_ref().is_some_and(|seen| Arc::ptr_eq(seen, &font)) || under_way(cx) {
                 return self.told.clone();
@@ -225,13 +225,13 @@ impl Watch {
                 self.font = Some(font);
                 return self.told.clone();
             }
-            if let Some(before) = self.made_of.first().cloned() {
+            if let Some(before) = self.made_of.glyphs.first().cloned() {
                 self.note(doc, &before, &held);
             }
         }
         let told = self.ask(&font, &held, cx).map(Arc::new);
         self.doc = doc;
-        self.made_of = parts(&font, &held);
+        self.made_of = Parts::of(&font, &held);
         self.font = Some(font);
         self.keep(ctx, cx.slot, told);
         self.told.clone()
@@ -245,7 +245,7 @@ impl Watch {
                 && Arc::ptr_eq(&seen.instances, &font.instances)
                 && Arc::ptr_eq(&seen.info, &font.info)
                 && seen.glyphs.len() == font.glyphs.len()
-        }) && self.made_of.iter().all(|glyph| font.glyph(&glyph.name).is_some_and(|now| Arc::ptr_eq(now, glyph)))
+        }) && self.made_of.stand_in(font)
     }
 
     fn keep(&mut self, ctx: &Context, slot: Id, told: Option<Arc<Told>>) {
@@ -312,8 +312,8 @@ impl Watch {
     /// of with such a fault. The engine says which styles lose by it (`breaks`); without a style to look at, the weights
     /// between are meant.
     fn distorted(&self, font: &Font, held: &Glyph, cx: &mut PlaceCx<'_>) -> Option<Told> {
-        let made_of = parts(font, font.glyph(&held.name)?);
-        for about in made_of.iter().take(MAX_PARTS) {
+        let made_of = Parts::of(font, font.glyph(&held.name)?);
+        for about in made_of.glyphs.iter().take(MAX_PARTS) {
             let causes = causes(about, cx);
             let between = !has_styles(font);
             let bends = |told: &&Value| {
