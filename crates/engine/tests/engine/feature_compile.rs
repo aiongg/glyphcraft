@@ -262,6 +262,17 @@ fn complete_offers_no_name_that_only_a_disabled_entry_defines() {
 }
 
 #[test]
+fn preview_name_shows_a_disabled_class_only_when_nothing_else_has_its_name() {
+    let mut s = Session::with_document();
+    run(&mut s, "font.features.addClass", json!({"name": "Upper", "code": "A B"}));
+    run(&mut s, "font.features.setDisabled", json!({"entries": [{"kind": "class", "name": "Upper"}], "disabled": true}));
+    let preview = |s: &mut Session| run(s, "font.features.previewName", json!({"name": "@Upper"}))["glyphs"].clone();
+    assert_eq!(preview(&mut s), json!(["A", "B"]));
+    run(&mut s, "font.features.addPrefix", json!({"code": "@Upper = [c];"}));
+    assert_eq!(preview(&mut s), json!(["c"]));
+}
+
+#[test]
 fn preview_name_lists_a_glyph_or_the_members_of_a_class() {
     let mut s = Session::with_document();
     run(&mut s, "font.features.addClass", json!({"name": "Lower", "code": "a b"}));
