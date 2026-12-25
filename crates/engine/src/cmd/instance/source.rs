@@ -36,6 +36,7 @@ use glyphcraft_format::output;
 use glyphcraft_interp::compat::{self, MasterPairs};
 use glyphcraft_interp::{Designspace, GlyphSources, UserLocation, doc_rules};
 use glyphcraft_model::attach::used_glyph;
+use glyphcraft_model::master_lists::{ADDED_PARAMS, SELECTION_FLAGS, state_records};
 use glyphcraft_model::plist::xml;
 use glyphcraft_model::plist::{Number, Value as PValue};
 use glyphcraft_model::{Family, Font, Instance, Shape, SourceFormat};
@@ -853,8 +854,20 @@ const CARRIED_PROPERTIES: [&str; 10] = [
 /// Replace Prefix to the features. Values that cannot be used are skipped with a warning.
 fn custom_params(made: &mut Font, inst: &Instance, label: &str, warnings: &mut Vec<String>) {
     let params: Vec<&glyphcraft_model::Param> = inst.params.0.iter().filter(|p| !p.disabled).collect();
+    // In a UFO the lists of the master would take the place of the font's; those of an instance add up with them.
+    let ufo = glyphcraft_model::is_ufo_family(made.source.format);
+    let info = std::sync::Arc::clone(&made.info);
+    let stays_on = |p: &glyphcraft_model::Param| {
+        let is_on = |v: &PValue| glyphcraft_model::param_flag(v) == Some(true);
+        ufo && SELECTION_FLAGS.contains(&p.name.as_str()) && !is_on(&p.value) && info.params.get(&p.name).is_some_and(is_on)
+    };
     if let Some(master) = std::sync::Arc::make_mut(&mut made.masters).first_mut() {
-        for p in params.iter().filter(|p| !NOT_CARRIED.contains(&p.name.as_str())) {
+        for p in params.iter().filter(|p| !NOT_CARRIED.contains(&p.name.as_str()) && !stays_on(p)) {
+            // Every row counts.
+            if ADDED_PARAMS.contains(&p.name.as_str()) {
+                master.params.0.push((*p).clone());
+                continue;
+            }
             master.params.set(&p.name, p.value.clone());
             if let Some(set) = master.params.0.iter_mut().find(|q| q.name == p.name) {
                 set.mark_hint_list();
@@ -865,6 +878,9 @@ fn custom_params(made: &mut Font, inst: &Instance, label: &str, warnings: &mut V
                 Some(q) => *q = prop.clone(),
                 None => master.properties.0.push(prop.clone()),
             }
+        }
+        if ufo {
+            state_records(&info, &master.properties, &mut master.params);
         }
     }
     let mut renames = Renames::default();

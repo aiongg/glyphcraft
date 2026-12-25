@@ -28,8 +28,8 @@
 //!
 //! **Lists of several parts.** `openTypeOS2CodePageRanges`, `openTypeOS2Selection` and `openTypeNameRecords` become several
 //! parameters or properties each. The file of a master states such a list as a whole, so a master whose list differs from the
-//! default master's holds all of its parts: a flag that is off, an empty list and records of none where only the font has
-//! that part ([`split`]). A master whose file leaves the key out has the font's.
+//! default master's holds all of its parts: a flag that is off and an empty list where only the font has that part
+//! ([`split`]). A master whose file leaves the key out has the font's.
 //!
 //! **Reading is checked by writing.** A key whose model form would not write back to the same
 //! value (an unusual order) is kept as a parameter under its UFO name, marked [`RAW`], and written
@@ -43,8 +43,9 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use glyphcraft_model::master_lists::{
-    CODE_PAGE_REST, NAME_ENTRY, NAME_RECORDS as RECORDS, SELECTION, SELECTION_FLAGS, SELECTION_REST, Stated, is_list_part,
+    CODE_PAGE_REST, NAME_ENTRY, SELECTION_FLAGS, SELECTION_REST, Stated, is_list_part, merged_names, other_languages, states_records,
 };
+pub(crate) use glyphcraft_model::master_lists::{NAME_RECORDS as RECORDS, SELECTION};
 use glyphcraft_model::param_names::catalogue_name;
 use glyphcraft_model::ufo_instance::{CODE_PAGE_BITS, NAMES, RENAMED};
 use glyphcraft_model::{DEFAULT_LANGUAGE, Family, HINT_LISTS, Localized, Param, Params, Properties, Property, PropertyValue, replaces_as_written};
@@ -602,7 +603,7 @@ fn assemble(items: Vec<Item>) -> Info {
 
 /// The model's properties and parameters for font information laid over an instance
 /// (`public.fontInfo`, [`crate::public_info`]): only the keys `info` states, a value equal to a
-/// default included, name records as `Name Table Entry` parameters. The keys of [`ELSEWHERE`]
+/// default included, every part of a list, name records as `Name Table Entry` parameters. The keys of [`ELSEWHERE`]
 /// are the caller's. The second value names what was left out.
 pub(crate) fn overrides(info: &Dict, upm: f64) -> (Info, Vec<String>) {
     let mut clean = Dict::new();
@@ -642,6 +643,15 @@ pub(crate) fn overrides(info: &Dict, upm: f64) -> (Info, Vec<String>) {
             None => out.params.0.retain(|p| p.name != name),
             Some(v) if out.params.get(name).is_none() => out.params.0.push(Param::new(name, v.clone())),
             Some(_) => {}
+        }
+    }
+    // A list says of every part whether it is there.
+    let selection = [(TYPO_METRICS, int(0)), (WWS_NAMES, int(0)), (SELECTION_REST, int_list(&[]))];
+    let code_pages = [(CODE_PAGE_PARAM, int_list(&[])), (CODE_PAGE_REST, int_list(&[]))];
+    let lists = [(SELECTION, selection.to_vec()), (CODE_PAGES, code_pages.to_vec())];
+    for (name, none) in lists.into_iter().filter(|(key, _)| clean.get(key).is_some()).flat_map(|(_, parts)| parts) {
+        if !out.params.0.iter().any(|p| p.name == name) {
+            out.params.0.push(Param::new(name, none));
         }
     }
     (out, left_out)
@@ -783,13 +793,8 @@ pub(crate) fn ufo_key_of(name: &str) -> &str {
 /// place of the font's of the same key or name. A list the master states takes the place of the
 /// font's, whatever parts either is made of ([`Stated`]).
 pub(crate) fn effective(font: &Info, master: &Info) -> Info {
-    let mut properties = font.properties.clone();
-    for p in &master.properties.0 {
-        match properties.0.iter_mut().find(|q| q.key == p.key) {
-            Some(q) => *q = p.clone(),
-            None => properties.0.push(p.clone()),
-        }
-    }
+    let records = states_records(&master.properties, &master.params);
+    let properties = merged_names(&font.properties, &master.properties, records);
     // A name the master has replaces every font parameter of that name (or of the same UFO key,
     // for a raw one). A blue value or stem list that is off leaves the font's in use, as in an export; so does a part of a
     // list that the user switched off.
@@ -798,7 +803,7 @@ pub(crate) fn effective(font: &Info, master: &Info) -> Info {
     let names: HashSet<&str> = own.iter().map(|p| p.name.as_str()).collect();
     let taken: HashSet<&str> = own.iter().map(|p| if is_raw(p) { p.name.as_str() } else { ufo_key_of(&p.name) }).collect();
     let spelled: HashSet<_> = own.iter().map(|p| catalogue_name(&p.name)).collect();
-    let stated = Stated::of(spelled.iter().map(|name| &**name), true);
+    let stated = Stated::of(spelled.iter().map(|name| &**name), true).with_records(records);
     let stays = |p: &&Param| {
         let name = catalogue_name(&p.name);
         let same_name = names.contains(p.name.as_str()) || name == CODE_PAGE_PARAM && spelled.contains(&name);
@@ -849,10 +854,12 @@ pub(crate) fn split(font: &Info, mine: Info, whole: bool) -> Info {
     }
     let differs = |p: &&Param| by_name.get(p.name.as_str()).is_some_and(|(ours, theirs)| ours != theirs);
     let mut params: Vec<Param> = mine.params.0.iter().filter(differs).cloned().collect();
-    let mut properties: Vec<Property> = mine.properties.0.iter().filter(|p| font.properties.get(&p.key) != Some(p)).cloned().collect();
-    if whole {
-        whole_lists(font, &mine, &mut properties, &mut params);
-    }
+    let properties = if whole {
+        whole_lists(font, &mine, &mut params);
+        whole_names(font, &mine, &mut params)
+    } else {
+        mine.properties.0.iter().filter(|p| font.properties.get(&p.key) != Some(p)).cloned().collect()
+    };
     if let Some(d) = mine.date.as_ref().filter(|d| font.date.as_ref() != Some(d))
         && let Some(t) = model_date_to_ufo(d)
     {
@@ -872,10 +879,10 @@ pub(crate) fn split(font: &Info, mine: Info, whole: bool) -> Info {
     Info { properties: Properties(properties), params: Params(params), date: None, design: mine.design }
 }
 
-/// Adds to a master's own `properties` and `params` what makes each list in its file (`mine`) stand by itself, where it
-/// differs from the font's: the parts it has in common with the font's, and one that is off or empty for each part that only
+/// Adds to a master's own `params` what makes the code pages and the selection bits in its file (`mine`) stand by themselves,
+/// where they differ from the font's: the parts it has in common with the font's, and one that is off or empty for each part that only
 /// the font's has. A list the file does not state is the font's.
-fn whole_lists(font: &Info, mine: &Info, properties: &mut Vec<Property>, params: &mut Vec<Param>) {
+fn whole_lists(font: &Info, mine: &Info, params: &mut Vec<Param>) {
     let first = |info: &Info, name: &str| info.params.0.iter().find(|p| !p.disabled && p.name == name).map(|p| p.value.clone());
     for parts in [&[CODE_PAGE_PARAM, CODE_PAGE_REST][..], &[TYPO_METRICS, WWS_NAMES, SELECTION_REST]] {
         let stated = parts.iter().any(|name| first(mine, name).is_some());
@@ -892,26 +899,34 @@ fn whole_lists(font: &Info, mine: &Info, properties: &mut Vec<Property>, params:
             }
         }
     }
-    // Name records are `Name Table Entry` parameters, localised values of properties, or the list as written.
-    let rows = |info: &Info| info.params.0.iter().any(|p| !p.disabled && p.name == NAME_ENTRY);
-    let as_written = |info: &Info| first(info, RECORDS);
-    let localised =
-        |p: &Property| matches!(&p.value, PropertyValue::Localized(v) if v.iter().any(|l| !DEFAULT_LANGUAGES.contains(&l.language.as_str())));
-    let (has_rows, written) = (rows(mine), as_written(mine));
-    if !has_rows && written.is_none() && !mine.properties.0.iter().any(localised) {
-        return;
+}
+
+/// The names that a master's file (`mine`) states otherwise than the font's. Name records are `Name Table Entry` parameters,
+/// other languages of these names, or the list as written: where the file has a list of its own, the master states all of it
+/// (the first two in `params` and in the names), else it has none, which stands for the font's ([`merged_names`]).
+fn whole_names(font: &Info, mine: &Info, params: &mut Vec<Param>) -> Vec<Property> {
+    let is_record = |p: &&Param| !p.disabled && [NAME_ENTRY, RECORDS].contains(&p.name.as_str());
+    let rows = |info: &Info| info.params.0.iter().filter(is_record).cloned().collect::<Vec<_>>();
+    let languages = |info: &Info| -> BTreeMap<String, Vec<Localized>> {
+        let named = info.properties.0.iter().map(|p| (p.key.clone(), other_languages(p).cloned().collect::<Vec<_>>()));
+        named.filter(|(_, values)| !values.is_empty()).collect()
+    };
+    let own_records = states_records(&mine.properties, &mine.params) && (rows(mine) != rows(font) || languages(mine) != languages(font));
+    if own_records && !params.iter().any(|p| is_record(&p)) {
+        params.extend(rows(mine));
     }
-    let theirs = rows(font) || as_written(font).is_some_and(|v| v.as_array().is_none_or(|a| !a.items.is_empty()));
-    if !has_rows && written.is_none() && theirs {
-        params.push(raw_param(RECORDS, &int_list(&[])));
-    }
-    for p in font.properties.0.iter().filter(|p| localised(p) && mine.properties.get(&p.key).is_none()) {
-        let PropertyValue::Localized(values) = &p.value else { continue };
-        // The file does not state the name itself, so it stays the font's. The family name has a field of its own: a property
-        // that states none leaves it.
-        let own = values.iter().filter(|l| p.key != FAMILY_NAMES && DEFAULT_LANGUAGES.contains(&l.language.as_str())).cloned().collect();
-        properties.push(Property { key: p.key.clone(), value: PropertyValue::Localized(own), extra: p.extra.clone() });
-    }
+    // A name without its other languages.
+    let plain = |p: &Property| match &p.value {
+        PropertyValue::Single(_) => p.clone(),
+        PropertyValue::Localized(values) => {
+            let values = values.iter().filter(|l| DEFAULT_LANGUAGES.contains(&l.language.as_str())).cloned().collect();
+            Property { value: PropertyValue::Localized(values), ..p.clone() }
+        }
+    };
+    let differs = |p: &&Property| font.properties.get(&p.key).map(plain) != Some(plain(p));
+    let stated = mine.properties.0.iter().filter(|p| differs(p) || own_records && other_languages(p).next().is_some());
+    let has_value = |p: &Property| !matches!(&p.value, PropertyValue::Localized(values) if values.is_empty());
+    stated.map(|p| if own_records { p.clone() } else { plain(p) }).filter(has_value).collect()
 }
 
 /// What the writer produced, and what it had no place for.

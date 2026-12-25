@@ -19,7 +19,7 @@ use std::sync::Arc;
 use glyphcraft_fontinfo::catalog::{self, Effect, ParamSpec};
 use glyphcraft_fontinfo::value as fv;
 use glyphcraft_fontinfo::{Scope, fields, syntax, target};
-use glyphcraft_model::master_lists::ADDED_PARAMS;
+use glyphcraft_model::master_lists::{PREVENT_NAME, states_records};
 use glyphcraft_model::plist::Value as Plist;
 use glyphcraft_model::{Extra, Font, Localized, Param, Params, Properties, PropertyValue, is_ufo_family};
 use serde_json::{Value, json};
@@ -344,17 +344,29 @@ pub(super) fn refused_name(scope: Scope, name: &str) -> Option<String> {
     refused.then(|| format!("`{name}` is a name property masters do not hold (font.info.listFields lists those they do)"))
 }
 
-/// What to tell when an edit gave masters among `indexes` their first row of `name`, a parameter of which every row counts:
-/// in a UFO or a designspace a master's rows take the place of the font's.
-fn hides_rows(before: &Font, font: &Font, scope: Scope, indexes: &[usize], name: &str) -> Option<String> {
-    let states = |params: &Params| params.0.iter().any(|p| !p.disabled && p.name == name);
-    if scope != Scope::Master || !is_ufo_family(font.source.format) || !ADDED_PARAMS.contains(&name) || !states(&font.info.params) {
-        return None;
+/// What to tell when an edit gave masters of a UFO or a designspace their first name record or `Prevent Name ID` row, which
+/// take the place of all of the font's ([`glyphcraft_model::master_lists`]).
+pub(super) fn hidden_records(before: &Font, font: &Font) -> Vec<String> {
+    if !is_ufo_family(font.source.format) {
+        return Vec::new();
     }
-    let masters = indexes.iter().filter_map(|i| before.masters.get(*i).zip(font.masters.get(*i)));
-    let first = masters.filter(|(was, now)| !states(&was.params) && states(&now.params));
-    let named: Vec<String> = first.map(|(_, now)| format!("`{}`", font.master_label(now))).take(MAX_NAMED_MASTERS).collect();
-    (!named.is_empty()).then(|| format!("here a master's `{name}` rows take the place of the font's, which no longer count in {}", named.join(", ")))
+    let prevents = |_: &Properties, params: &Params| params.0.iter().any(|p| !p.disabled && p.name == PREVENT_NAME);
+    let kinds: [(&str, &dyn Fn(&Properties, &Params) -> bool); 2] =
+        [("name records and other languages of its names", &states_records), ("`Prevent Name ID` rows", &prevents)];
+    let mut out = Vec::new();
+    for (what, states) in kinds {
+        if !states(&font.info.properties, &font.info.params) {
+            continue;
+        }
+        let was =
+            |m: &glyphcraft_model::Master| before.masters.iter().find(|old| old.id == m.id).is_some_and(|old| states(&old.properties, &old.params));
+        let first = font.masters.iter().filter(|m| states(&m.properties, &m.params) && !was(m));
+        let named: Vec<String> = first.map(|m| format!("`{}`", font.master_label(m))).take(MAX_NAMED_MASTERS).collect();
+        if !named.is_empty() {
+            out.push(format!("here a master's {what} take the place of the font's, which no longer count in {}", named.join(", ")));
+        }
+    }
+    out
 }
 
 fn add(s: &mut Session, p: &Value) -> Result<Value> {
@@ -413,7 +425,7 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
         Ok(warnings)
     })?;
     let font = s.font()?;
-    warnings.extend(hides_rows(&before, font, scope, &indexes, name));
+    warnings.extend(hidden_records(&before, font));
     let mut out = json!({
         "scope": scope.name(),
         "targets": indexes.iter().map(|i| describe_target(font, scope, *i)).collect::<Vec<_>>(),
@@ -529,7 +541,7 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
         Ok(warnings)
     })?;
     let font = s.font()?;
-    warnings.extend(hides_rows(&before, font, scope, &indexes, spec.map_or(name, |s| s.name)));
+    warnings.extend(hidden_records(&before, font));
     let mut out = json!({
         "scope": scope.name(),
         "targets": indexes.iter().map(|i| describe_target(font, scope, *i)).collect::<Vec<_>>(),
