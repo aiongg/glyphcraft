@@ -21,6 +21,7 @@ use serde_json::{Map, Value, json};
 
 use super::{Sig, signature};
 use crate::cmd::common::grid;
+use crate::cmd::keep_marks::outline_place;
 use crate::cmd::widths::new_layer_width;
 use crate::params::Params;
 use crate::{Result, Session};
@@ -195,6 +196,17 @@ impl Change {
             own.kind = new.kind;
             if (new.smooth, new.tangent) != (old.smooth, old.tangent) {
                 (own.smooth, own.tangent) = (new.smooth, new.tangent);
+            }
+            // A node the steps made ordinary stands where the outline passed it, on each layer.
+            if old.is_super_smooth() && !new.is_super_smooth() {
+                if let Some(Shape::Path(path)) = there.get(shape)
+                    && let Some(place) = outline_place(path, at)
+                {
+                    own.move_to(place);
+                }
+                own.set_super_smooth(false);
+            } else if new.is_super_smooth() {
+                own.set_super_smooth(true);
             }
             own
         };

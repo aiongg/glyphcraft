@@ -17,6 +17,7 @@ use glyphcraft_pathops::tension::{self as tn, Joint, Order};
 use serde_json::{Value, json};
 
 use super::common::{Scope, each_layer, grid, in_range, scope};
+use super::keep_marks::outline_place;
 use super::node::group;
 use super::*;
 use crate::params::{Params, TargetKind as K, Targets};
@@ -103,8 +104,9 @@ impl Cubic {
         (path.nodes.get(seg.end).map(|n| n.kind) == Some(NodeKind::Curve)).then_some(Cubic { shape, start: seg.start, h1, h2, end: seg.end })
     }
 
+    /// The segment as the outline has it.
     fn read(&self, path: &Path) -> Option<CubicBez> {
-        let at = |i: usize| path.nodes.get(i).map(|n| n.point());
+        let at = |i: usize| outline_place(path, i);
         Some(CubicBez::new(at(self.start)?, at(self.h1)?, at(self.h2)?, at(self.end)?))
     }
 }

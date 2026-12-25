@@ -13,6 +13,7 @@ use glyphcraft_model::{Layer, Node, NodeKind, Path, Shape};
 use glyphcraft_pathops::OrderRule;
 
 use super::super::contour_order;
+use super::super::keep_marks::Marks;
 
 /// A segment whose end lies closer than this to the point before it is dropped.
 const MERGE_DISTANCE: f64 = 1.0;
@@ -36,7 +37,13 @@ pub(super) fn clean_up(layer: &mut Layer, original: Option<&Layer>, decimal: boo
             node.x = round(node.x, decimal);
             node.y = round(node.y, decimal);
         }
-        merged += merge_short_segments(path);
+        let mut whole = path.settled().into_owned();
+        let gone = merge_short_segments(&mut whole);
+        if gone > 0 {
+            Marks::of([&*path]).put(&mut whole);
+            *path = whole;
+        }
+        merged += gone;
     }
     if keep_order && let Some(original) = original {
         let old: Vec<&Path> = original

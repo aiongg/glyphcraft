@@ -21,6 +21,7 @@ use glyphcraft_pathops::{OpenCorner, find_open_corners};
 use serde_json::{Value, json};
 
 use super::common::{components_by_lock, grid};
+use super::keep_marks::Marks;
 use super::match_masters::compatible;
 use super::shared::{MAX_LAYER_SHAPES, renumber_hints};
 use super::*;
@@ -98,8 +99,9 @@ fn erase_open_corners(s: &mut Session, v: &Value) -> Result<Value> {
 /// unchanged path), or every one. Returns the new path, how many corners went, and the asked
 /// nodes that had none.
 fn erase_in_path(path: &Path, asked: Option<&[(usize, Point)]>, step: f64) -> Result<(Path, usize, Vec<usize>)> {
-    let mut out = path.clone();
-    let mut left: Vec<(usize, Point)> = asked.map(<[_]>::to_vec).unwrap_or_default();
+    let mut out = path.settled().into_owned();
+    let place = |(n, at): &(usize, Point)| (*n, out.nodes.get(*n).map_or(*at, Node::point));
+    let mut left: Vec<(usize, Point)> = asked.unwrap_or_default().iter().map(place).collect();
     let mut count = 0usize;
     // Each erase removes a segment, so the loop ends.
     let rounds = path.segments().len();
@@ -118,6 +120,8 @@ fn erase_in_path(path: &Path, asked: Option<&[(usize, Point)]>, step: f64) -> Re
         out = next;
         count += 1;
     }
+    // A corner that was erased beside a super-smooth node cut its curve; a path without corners stays as it is drawn.
+    Marks::of([path]).put(&mut out);
     Ok((out, count, left.into_iter().map(|(n, _)| n).collect()))
 }
 

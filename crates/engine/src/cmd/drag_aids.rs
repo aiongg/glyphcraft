@@ -201,6 +201,8 @@ fn slide_node(s: &mut Session, v: &Value) -> Result<Value> {
         let Some(Shape::Path(path)) = r.parts.shapes.get(shape) else {
             return Err(p.bad(format!("shape {shape} is not a path of the layer")));
         };
+        // The node slides along the outline, from where that passes it.
+        let path = &*path.settled();
         let node = path.nodes.get(index).ok_or_else(|| p.bad(format!("there is no point [{shape}, {index}]")))?;
         if !node.on_curve() {
             return Err(p.bad(format!("[{shape}, {index}] is a handle; only on-curve nodes slide")));

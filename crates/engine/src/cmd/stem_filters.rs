@@ -18,6 +18,7 @@
 //! The metrics a filter reads (zones, x-height, ascender, italic angle) are those of the layer's
 //! master.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -33,6 +34,7 @@ use glyphcraft_pathops::{Contour, Node as PNode, NodeKind as PKind, contours_fro
 use serde_json::{Map, json};
 
 use super::common::{each_layer, grid, in_range, master_metrics, scope};
+use super::keep_marks::{as_drawn, follow};
 use super::layer_display::resolved;
 use super::*;
 use crate::EngineError;
@@ -252,7 +254,10 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
                 }
                 name.clone_into(&mut current);
             }
-            let (contours, slots, sources) = layer_contours(layer);
+            // What the outline has where it differs from the drawing: the stems are measured on it, and the nodes go as far as its
+            // places do.
+            let read = Some(layer.resolved()).filter(|read| matches!(read, Cow::Owned(_))).map(Cow::into_owned);
+            let (contours, slots, sources) = layer_contours(read.as_ref().unwrap_or(layer));
             let composite = carries
                 && !layer.shapes.iter().any(|s| matches!(s, Shape::Path(_)))
                 && layer.shapes.iter().any(|s| matches!(s, Shape::Component(_)));
@@ -315,7 +320,7 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
             // Before `write`, which may replace paths and so renumber the shapes.
             place(layer, &carried);
             let master = masters.get(&layer.master).unwrap_or(&layer.master).clone();
-            write(p, (name, &master), layer, &slots, &sources, &change, both)?;
+            write(p, (name, &master), layer, (read.as_ref(), &contours, step), &slots, &sources, &change, both)?;
             stems += change.stems;
             Ok(None)
         })
@@ -415,11 +420,15 @@ pub(crate) fn layer_contours(layer: &Layer) -> (Vec<Contour>, Vec<usize>, Vec<(u
 
 /// Writes `change` into `layer`: node by node, or, for rebuilt contours, as new paths in place of
 /// the old ones (each keeping the attributes and lock of the path its first surviving node came
-/// from, and surviving nodes their names and user data).
+/// from, and surviving nodes their names and user data). `read` is the layer as the outline has it, where that differs from
+/// `layer`, with the contours the change was made to and the grid. Rebuilt contours have no super-smooth nodes, except in a
+/// path that stays as it was.
+#[allow(clippy::too_many_arguments)]
 fn write(
     p: &Params,
     (glyph, master): (&str, &str),
     layer: &mut Layer,
+    (read, contours, step): (Option<&Layer>, &[Contour], f64),
     slots: &[usize],
     sources: &[(usize, usize)],
     change: &Change,
@@ -440,16 +449,15 @@ fn write(
     layer.width = width;
     follow_width(layer, before, both);
     if !change.rebuilt {
-        for (&slot, contour) in slots.iter().zip(&change.contours) {
+        for ((&slot, contour), was) in slots.iter().zip(&change.contours).zip(contours) {
             let Some(Shape::Path(path)) = layer.shapes.get_mut(slot) else {
                 return Err(EngineError::Internal("a filtered path is gone".into()));
             };
-            if path.nodes.len() != contour.nodes.len() {
+            if path.nodes.len() != contour.nodes.len() || was.nodes.len() != contour.nodes.len() {
                 return Err(EngineError::Internal("a stem filter changed a path's node count".into()));
             }
-            for (node, new) in path.nodes.iter_mut().zip(&contour.nodes) {
-                node.x = new.point.x;
-                node.y = new.point.y;
+            for ((node, new), was) in path.nodes.iter_mut().zip(&contour.nodes).zip(&was.nodes) {
+                follow(node, was.point, new.point, step);
             }
         }
         return Ok(());
@@ -471,7 +479,7 @@ fn write(
             path.info.locked = true;
         }
         for n in &c.nodes {
-            let source = n.tag.and_then(|t| sources.get(t)).and_then(|&(s, i)| match layer.shapes.get(s) {
+            let source = n.tag.and_then(|t| sources.get(t)).and_then(|&(s, i)| match read.unwrap_or(layer).shapes.get(s) {
                 Some(Shape::Path(p)) => p.nodes.get(i).cloned(),
                 _ => None,
             });
@@ -484,6 +492,11 @@ fn write(
                 node.tangent = false;
             }
             path.nodes.push(node);
+        }
+        if let Some((read, s)) = read.zip(first)
+            && let (Some(read), Some(drawn)) = (read.path(s), layer.path(s))
+        {
+            as_drawn(&mut path, read, drawn);
         }
         paths.push(Shape::Path(path));
     }

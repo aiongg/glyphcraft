@@ -477,6 +477,8 @@ struct Sliding {
 
 impl Sliding {
     fn of(shape: usize, path: &Path, node: usize) -> Option<Sliding> {
+        // The node slides along the outline, from where that passes it.
+        let path = &*path.settled();
         let n = path.nodes.get(node)?;
         if !n.on_curve() {
             return None;

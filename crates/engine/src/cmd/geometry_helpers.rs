@@ -17,6 +17,7 @@ use glyphcraft_pathops::geometry_helpers as gh;
 use serde_json::{Value, json};
 
 use super::common::{each_layer, grid, in_range, scope};
+use super::keep_marks::Marks;
 use super::*;
 use crate::params::{GuideScope, Params, TargetKind as K, Targets};
 
@@ -193,6 +194,13 @@ fn rebuild(path: &Path, out: &BTreeMap<usize, (Segment, Replacement)>) -> (Path,
 /// changing its shape. A cut that rounds onto an end node or onto the cut before it is dropped,
 /// and so is every cut on a malformed segment. Returns the new path and the new nodes' indices.
 fn split_path(path: &Path, cuts: &BTreeMap<usize, Vec<f64>>, step: f64) -> (Path, Vec<usize>) {
+    let (mut out, fresh) = split_settled(&path.settled(), cuts, step);
+    Marks::of([path]).put(&mut out);
+    (out, fresh)
+}
+
+/// [`split_path`] of a path in its settled form.
+fn split_settled(path: &Path, cuts: &BTreeMap<usize, Vec<f64>>, step: f64) -> (Path, Vec<usize>) {
     let mut out = BTreeMap::new();
     for seg in path.segments() {
         let Some(ts) = cuts.get(&seg.end) else { continue };
@@ -340,7 +348,7 @@ fn add_intersections(
         if chosen.is_some_and(|c| !c.contains(&i)) {
             continue;
         }
-        for seg in path.segments() {
+        for seg in path.settled().segments() {
             owners.push((i, seg.end, !path.info.locked));
             pieces.push(seg.pieces);
         }
@@ -791,7 +799,8 @@ fn make_arc(s: &mut Session, v: &Value) -> Result<Value> {
 
 /// Turns the segment of `path` that ends at node `end` into the arc of Make Arc.
 fn arc_segment(path: &mut Path, end: usize, step: f64) -> std::result::Result<(), String> {
-    let (seg, before, smooth_start, smooth_end) = arc_nodes(path, end, step)?;
+    let (marks, settled) = (Marks::of([&*path]), path.settled().into_owned());
+    let (seg, before, smooth_start, smooth_end) = arc_nodes(&settled, end, step)?;
     // Where the two nodes are after the rebuild: the handles before them are gone, and the new
     // nodes go before the end node unless the segment wraps to the tail.
     let wraps = seg.end <= seg.start;
@@ -802,13 +811,14 @@ fn arc_segment(path: &mut Path, end: usize, step: f64) -> std::result::Result<()
     let (start, end_at) = (shift(seg.start, before.len()), shift(seg.end, before.len()));
     let mut out = BTreeMap::new();
     out.insert(seg.end, (seg, Replacement { before: before.into_iter().map(|n| (n, false)).collect(), end_kind: NodeKind::Curve }));
-    let (new, _) = rebuild(path, &out);
+    let (new, _) = rebuild(&settled, &out);
     *path = new;
     for (i, smooth) in [(start, smooth_start), (end_at, smooth_end)] {
         if smooth && let Some(n) = path.nodes.get_mut(i) {
             n.smooth = true;
         }
     }
+    marks.put(path);
     Ok(())
 }
 
@@ -897,7 +907,7 @@ fn insert_node_at(s: &mut Session, v: &Value) -> Result<Value> {
         t.edit_layer(font, |l| {
             let mut parts = l.parts_mut(t.side);
             let path = parts.path_mut(shape).ok_or_else(|| p.bad("`segment` does not resolve"))?;
-            let seg = path.segment_ending_at(end).ok_or_else(|| p.bad("`segment` does not resolve"))?;
+            let seg = path.settled().segment_ending_at(end).ok_or_else(|| p.bad("`segment` does not resolve"))?;
             let ts = gh::axis_crossings(&seg.pieces, vertical, value);
             if ts.is_empty() {
                 return Err(p.bad(format!("the segment does not reach {what}")));
@@ -1007,6 +1017,7 @@ fn slice_contours(s: &mut Session, v: &Value) -> Result<Value> {
             for (i, shape) in shapes.iter_mut().enumerate() {
                 let Shape::Path(path) = shape else { continue };
                 let cuts: BTreeMap<usize, Vec<f64>> = path
+                    .settled()
                     .segments()
                     .into_iter()
                     .map(|seg| (seg.end, gh::line_crossings(&seg.pieces, origin, dir)))
