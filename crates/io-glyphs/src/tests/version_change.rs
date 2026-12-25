@@ -580,14 +580,17 @@ fn every_kind_of_value_is_kept_or_named_in_every_direction() {
 }
 
 #[test]
-fn a_glyph_the_new_file_cannot_give_back_is_named_alone() {
+fn a_file_that_could_not_be_opened_again_is_refused_and_names_the_glyphs() {
     // A key of version 3 in a version 2 file, with something else than that version has there.
     let layer = "layerId = \"3FB85DAF-C7EF\";\nwidth = 1000;";
     let font = read(&replaced(V2, layer, "layerId = \"3FB85DAF-C7EF\";\nshapes = odd;\nwidth = 1000;")).unwrap();
     for to in [3, 4] {
-        let (_, lines) = prepared(&font, to);
-        let expected = format!("glyph `uni2000`: cannot be opened again from a version {to} file");
-        assert_eq!(lines.iter().filter(|l| l.contains("cannot be opened again")).collect::<Vec<_>>(), [&expected]);
+        let mut font = font.clone();
+        font.source.set_glyphs_version(to);
+        let (font, lines) = crate::in_written_version(&font);
         assert!(lines.iter().any(|l| l.contains("`shapes` of the version 2 file")), "{lines:?}");
+        assert!(read(&write(&font).unwrap()).is_err(), "version {to} opens after all: the case tests nothing");
+        let Err(crate::NoComparison::Unreadable(why)) = crate::read_back_losses(&font, &|| false) else { panic!("version {to}") };
+        assert!(why.starts_with(&format!("a version {to} file")) && why.contains("because of glyph `uni2000`, so it is not saved"), "{why}");
     }
 }
