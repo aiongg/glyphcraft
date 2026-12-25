@@ -245,7 +245,14 @@ pub trait Place {
     }
 
     /// Close was asked for: a page that lies over the place closes, and the font stays open. `true` when there was one.
-    fn close_page(&mut self) -> bool {
+    fn close_page(&mut self, cx: &mut PlaceCx<'_>) -> bool {
+        let _ = cx;
+        false
+    }
+
+    /// Whether something lies over the place that shows other glyphs than the held one. No command that a key or a menu gives
+    /// for what lies under it runs then.
+    fn covers(&self) -> bool {
         false
     }
 
@@ -459,6 +466,8 @@ pub struct Seen {
     pub tool: Option<&'static str>,
     /// Where it was seen on the axes. `None`: where the place that asks stands.
     pub place: Option<Stand>,
+    /// Edit opens with the view of Batch Edit, where its recipe does something.
+    pub batch: bool,
 }
 
 impl Seen {
@@ -754,6 +763,9 @@ impl PlaceCx<'_> {
         }
         if let Some(layer) = seen.layer {
             put(&mut at, "layer", json!(layer));
+        }
+        if seen.batch {
+            put(&mut at, "batch", json!(true));
         }
         let place = seen.place.unwrap_or_else(|| self.stand());
         self.go_at(edit::DEF.id, Some(place), at);

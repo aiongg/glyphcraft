@@ -1433,6 +1433,7 @@ impl GlyphCraftApp {
             // A spacing or kerning key pressed while a button has the keyboard acts on the text as it does on the canvas.
             if by_key && let Some(id) = crate::canvas::text::input::side_shortcut(&command.id) {
                 if fired.phase != FirePhase::Release
+                    && !crate::places::frame::covered::keeps_from(self, &command, fired.source)
                     && let Err(error) = crate::canvas::text::input::shortcut(self, id)
                 {
                     self.status = error;
@@ -1449,6 +1450,7 @@ impl GlyphCraftApp {
                 && !crate::places::frame::close_page::closes_page(self, &command, fired.source)
                 && !crate::places::frame::own_print::prints_page(self, &command, fired.source)
                 && !clipboard::to_focused_list(self, &command, by_key)
+                && !crate::places::frame::covered::keeps_from(self, &command, fired.source)
                 && !(by_key && crate::places::commands::deletes_aside(self, &command))
             {
                 self.fire(command);

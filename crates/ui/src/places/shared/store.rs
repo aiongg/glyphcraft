@@ -411,7 +411,12 @@ impl View {
 
     /// Whether [`View::get`] gives the letter `name` as the font has it now, and not one from before or an empty one.
     pub fn ready(&self, name: &str) -> bool {
-        self.weight().is_none_or(|weight| self.store.ready(&self.doc.font, weight, name))
+        self.weight().is_none_or(|weight| self.ready_at(weight, name))
+    }
+
+    /// The same of [`View::letter_at`].
+    pub fn ready_at(&self, weight: &Weight, name: &str) -> bool {
+        self.store.ready(&self.doc.font, weight, name)
     }
 
     /// Whether [`View::get`] gives the letter `name` in another form than the master of this weight has.

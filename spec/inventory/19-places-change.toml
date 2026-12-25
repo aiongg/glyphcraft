@@ -40,3 +40,11 @@ milestone = "M5"
 summary = "After a run Batch Edit shows how many glyphs changed or were made and how many were skipped, and lists the skipped ones with the reason: locked, already there, no drawing in a master, no outline, automatic alignment, nothing to change, or what the command said. A press on one holds it. Before the run it counts the ones nothing will come of, by their reason."
 ref = "docs/ui-canvas.md"
 status = "inferred"
+
+[[behavior]]
+id = "places.change.view"
+area = "ui-chrome"
+milestone = "M5"
+summary = "While Batch Edit has a step, a view over the canvas shows every glyph as the button would leave it: in a grid, or in the line in use or a sample text with the text before the change over it. What is added and what is gone have colors, which can be turned off. A press on a glyph leaves it out. The glyphs nothing can come of stand under the others with the reason. No key, no menu row, no answer of Search and no dropped image changes the canvas under it."
+ref = "docs/ui-canvas.md"
+status = "inferred"

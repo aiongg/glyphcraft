@@ -606,7 +606,7 @@ impl Glyphs {
 
     /// Opens Edit with the panel Batch Edit, which is for the chosen letters while the one that is held is among them.
     fn change(&self, cx: &mut PlaceCx<'_>) {
-        cx.open_in_edit(super::Seen::letter(&cx.glyph));
+        cx.open_in_edit(super::Seen { batch: true, ..super::Seen::letter(&cx.glyph) });
         cx.fire(CommandRef::with_params("window.togglePanel", json!({ "panel": super::edit::panels::batch::DEF.id, "show": true })));
     }
 
@@ -1393,7 +1393,7 @@ impl Place for Glyphs {
         true
     }
 
-    fn close_page(&mut self) -> bool {
+    fn close_page(&mut self, _: &mut PlaceCx<'_>) -> bool {
         self.open.take().is_some()
     }
 

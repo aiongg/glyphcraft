@@ -442,7 +442,7 @@ impl Panel {
 
     /// The sample strings, read again when they or the letters of the font changed. One the font lacks most letters of is
     /// left out.
-    fn samples(&mut self, cx: &PlaceCx<'_>) -> Rc<Vec<String>> {
+    pub fn samples(&mut self, cx: &PlaceCx<'_>) -> Rc<Vec<String>> {
         let (settings, doc) = (cx.app.session.settings(), &cx.view.doc);
         let same = |s: &&Samples| s.settings == settings.revision() && Rc::ptr_eq(&s.order, &doc.order);
         if let Some(samples) = self.samples.as_ref().filter(same) {

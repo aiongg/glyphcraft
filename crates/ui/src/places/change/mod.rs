@@ -7,15 +7,17 @@
 //! | [`steps`] | the steps, their numbers and the commands they become |
 //! | [`run`] | carrying a recipe out, and what looks wrong afterwards |
 //! | [`skipped`] | the glyphs a run leaves as they are, and why |
+//! | [`trial`] | the run that shows what the button will do |
 
 pub mod recipe;
 pub mod run;
 pub mod skipped;
 pub mod steps;
+mod trial;
 
 use std::borrow::Cow;
 use std::cell::Cell;
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::io::Read as _;
 use std::path::Path;
 use std::rc::Rc;
@@ -32,10 +34,12 @@ use self::recipe::{MAX_FILE, Make, Pair, Pairs, Recipe};
 use self::run::Order;
 use self::skipped::{Report, Skipped, Why};
 use self::steps::Step;
+use self::trial::{Trial, Wanted};
 use super::PlaceCx;
 use super::glyphs::data::Known;
 use super::release::work::{Desk, Running};
 use super::shared::order::{Entry, Kind};
+use super::shared::store::View;
 use crate::app::plain_text;
 use crate::app::targets::BATCH;
 use crate::app::tongue::Tongue;
@@ -133,6 +137,20 @@ craft::ui::words! {
         made: template "glyphcraftBatch.made" = "New glyphs: {n}";
         made_skipped: template "glyphcraftBatch.madeSkipped" = "New glyphs: {n}, skipped: {skipped}";
         to_check: template "glyphcraftBatch.toCheck" = "Glyphs to check: {n}";
+        // The view of the glyphs.
+        view_grid: "glyphcraftBatch.viewGrid" = "Grid";
+        view_text: "glyphcraftBatch.viewText" = "Text";
+        line_in_use: "glyphcraftBatch.lineInUse" = "Line in use";
+        sample_text: "glyphcraftBatch.sampleText" = "Sample Text";
+        glyph_size: "glyphcraftBatch.glyphSize" = "Glyph size";
+        show_changes: "glyphcraftBatch.showChanges" = "Show Changes";
+        close_view: "glyphcraftBatch.closeView" = "Close";
+        before: "glyphcraftBatch.before" = "Before";
+        after: "glyphcraftBatch.after" = "After";
+        not_possible: "glyphcraftBatch.notPossible" = "Not Possible";
+        no_glyphs: "glyphcraftBatch.noGlyphs" = "No glyphs";
+        /// Why a row of a menu does nothing while the view lies over the canvas.
+        covered: "glyphcraftBatch.covered" = "Close the view of Batch Edit first";
         // What the last run did.
         last_run: "glyphcraftBatch.lastRun" = "Last Run";
         run_changed: "glyphcraftBatch.runChanged" = "Changed";
@@ -189,6 +207,9 @@ struct Listed {
     again: bool,
     /// Whether a step works on outlines alone.
     outlines: bool,
+    /// Every glyph something could come of, and those of them that are not left out.
+    all: Rc<Vec<Pair>>,
+    left_out: BTreeSet<Arc<str>>,
     pairs: Rc<Vec<Pair>>,
     /// The glyphs of the question nothing comes of.
     skipped: Rc<Vec<Skipped>>,
@@ -270,6 +291,8 @@ pub struct Batch {
     /// The recipe is somebody's, also once it is empty again.
     own: bool,
     pub who: Who,
+    /// The glyphs that stay as they are although the recipe is for them, by the names of what would come of them.
+    pub left_out: BTreeSet<Arc<str>>,
     known: Known,
     /// The own sets are read again.
     known_due: bool,
@@ -280,6 +303,9 @@ pub struct Batch {
     last: Option<Last>,
     /// The panel has not shown the last run yet.
     unseen: bool,
+    /// How many runs changed the font.
+    landed: u64,
+    trial: Trial,
     due: Option<File>,
     /// What came of a file window: the recipe that was opened, or why there is none.
     came: Rc<Cell<Option<Result<Recipe, String>>>>,
@@ -310,6 +336,17 @@ fn work(session: &mut Session, desk: &Desk, order: &Order, pairs: &[Pair]) -> Re
         skipped.extend(left);
     }
     Ok(Outcome { ran, font: after, wrong, changed, skipped })
+}
+
+/// Carries `wanted` out on a copy of the font, on a thread of its own.
+fn begin(wanted: &Wanted, tries: u8, cx: &mut PlaceCx<'_>) -> Option<Work> {
+    cx.end();
+    let base = Arc::clone(&cx.view.doc.font);
+    let Wanted { pairs, skipped, order, label } = wanted;
+    let (some, how) = ((**pairs).clone(), (**order).clone());
+    let job = move |session: &mut Session, desk: &Desk| work(session, desk, &how, &some);
+    let running = Running::start(cx, "batch edit", job)?;
+    Some(Work { running, base, pairs: Rc::clone(pairs), skipped: Rc::clone(skipped), order: Rc::clone(order), label: label.clone(), tries })
 }
 
 /// The recipe in the file at `path`; `None` when it is something else.
@@ -370,6 +407,8 @@ impl Batch {
             self.landing = None;
             self.last = None;
             self.listed = None;
+            self.left_out.clear();
+            self.trial.end();
             self.known_due = true;
         }
         let t = Tongue::of(ui);
@@ -451,7 +490,11 @@ impl Batch {
         let outlines = self.recipe.steps.iter().any(Step::needs_outlines);
         let given = self.given(cx);
         let same = |l: &Listed| {
-            (l.doc, l.outlines, l.again) == (at, outlines, self.recipe.again) && l.who == self.who && l.make == self.recipe.make && *l.given == *given
+            (l.doc, l.outlines, l.again) == (at, outlines, self.recipe.again)
+                && l.who == self.who
+                && l.make == self.recipe.make
+                && *l.given == *given
+                && l.left_out == self.left_out
         };
         if self.listed.as_ref().is_some_and(same) {
             return;
@@ -478,15 +521,73 @@ impl Batch {
                 None => beside.push((why.clone(), 1)),
             }
         }
-        let decomposed = if outlines { run::alone(&doc.font, &list) } else { 0 };
+        let all = Rc::new(list);
+        let stays = |pair: &&Pair| !self.left_out.contains(&pair.to);
+        let pairs = if self.left_out.is_empty() { Rc::clone(&all) } else { Rc::new(all.iter().filter(stays).cloned().collect()) };
+        let decomposed = if outlines { run::alone(&doc.font, &pairs) } else { 0 };
         let (who, make, again) = (self.who.clone(), self.recipe.make.clone(), self.recipe.again);
-        let (pairs, skipped) = (Rc::new(list), Rc::new(skipped));
-        self.listed = Some(Listed { doc: at, who, given, make, again, outlines, pairs, skipped, beside, decomposed });
+        let (left_out, skipped) = (self.left_out.clone(), Rc::new(skipped));
+        self.listed = Some(Listed { doc: at, who, given, make, again, outlines, all, left_out, pairs, skipped, beside, decomposed });
     }
 
     /// How many glyphs change or are made.
     pub fn count(&self) -> usize {
         self.listed.as_ref().map_or(0, |l| l.pairs.len())
+    }
+
+    /// Every glyph something could come of, also those that are left out.
+    pub fn all(&self) -> Rc<Vec<Pair>> {
+        self.listed.as_ref().map(|l| Rc::clone(&l.all)).unwrap_or_default()
+    }
+
+    /// The glyphs of the question nothing can come of, and why.
+    pub fn skipped(&self) -> Rc<Vec<Skipped>> {
+        self.listed.as_ref().map(|l| Rc::clone(&l.skipped)).unwrap_or_default()
+    }
+
+    /// How many runs changed the font so far.
+    pub fn landed(&self) -> u64 {
+        self.landed
+    }
+
+    /// Whether the last run passed glyphs by.
+    pub fn passed_by(&self) -> bool {
+        self.last.as_ref().is_some_and(|last| !last.report.skipped.is_empty())
+    }
+
+    /// Works out what the button would do now, for [`Batch::tried`]. Call it in every pass that shows it.
+    pub fn try_out(&mut self, cx: &mut PlaceCx<'_>) {
+        // The run of the button has the thread, and what is dragged in the font is not in it yet.
+        if self.work.is_some() || self.landing.is_some() || cx.old_window().session.interaction().is_some() {
+            return;
+        }
+        let wanted = self.wanted(cx);
+        self.trial.go_on(wanted.as_ref(), cx);
+    }
+
+    /// The font as the steps would leave it ([`Trial::view`]).
+    pub fn tried(&self) -> Option<View> {
+        self.trial.view()
+    }
+
+    /// The glyphs the steps would leave as they are, with the reason.
+    pub fn untouched(&self) -> &[Skipped] {
+        self.trial.left()
+    }
+
+    /// Why the steps cannot be carried out.
+    pub fn refusal(&self) -> Option<&str> {
+        self.trial.refusal()
+    }
+
+    /// As [`Trial::fulfil`].
+    pub fn fulfil(&mut self) -> bool {
+        self.trial.fulfil()
+    }
+
+    /// Nobody looks at what the steps would do any more.
+    pub fn end_trial(&mut self) {
+        self.trial.end();
     }
 
     /// Why glyphs are left out, with how many there are for each reason.
@@ -533,7 +634,19 @@ impl Batch {
         if !self.can_go() {
             return;
         }
-        let Some(listed) = &self.listed else { return };
+        let Some(wanted) = self.wanted(cx) else { return };
+        self.last = None;
+        let tried = self.trial.take(&wanted, &cx.view.doc.font).filter(|_| cx.old_window().session.interaction().is_none());
+        self.work = tried.or_else(|| begin(&wanted, 0, cx));
+        // What the trial made lands in the next pass.
+        if let Some(ctx) = &cx.old_window().window {
+            ctx.request_repaint();
+        }
+    }
+
+    /// What the button would do now. `None` when it would change nothing.
+    fn wanted(&self, cx: &PlaceCx<'_>) -> Option<Wanted> {
+        let listed = self.listed.as_ref().filter(|l| !l.pairs.is_empty() && !self.recipe.idle())?;
         let (pairs, skipped) = (Rc::clone(&listed.pairs), Rc::clone(&listed.skipped));
         let held = cx.view.weight().and_then(|w| w.nearest()).filter(|_| self.recipe.one_weight && !self.recipe.makes_new());
         let masters: Vec<String> = held.map_or_else(|| cx.view.doc.font.masters.iter().map(|m| m.id.clone()).collect(), |id| vec![id.to_string()]);
@@ -543,17 +656,7 @@ impl Batch {
             [step] if !self.recipe.makes_new() => step.kind.title(&english),
             _ => english.title.as_str(),
         };
-        self.last = None;
-        self.start((pairs, skipped), order, label.to_string(), 0, cx);
-    }
-
-    /// `pairs` come with the glyphs nothing comes of.
-    fn start(&mut self, (pairs, skipped): (Rc<Vec<Pair>>, Rc<Vec<Skipped>>), order: Rc<Order>, label: String, tries: u8, cx: &mut PlaceCx<'_>) {
-        cx.end();
-        let base = Arc::clone(&cx.view.doc.font);
-        let (some, how) = ((*pairs).clone(), (*order).clone());
-        let job = move |session: &mut Session, desk: &Desk| work(session, desk, &how, &some);
-        self.work = Running::start(cx, "batch edit", job).map(|running| Work { running, base, pairs, skipped, order, label, tries });
+        Some(Wanted { pairs, skipped, order, label: label.to_string() })
     }
 
     /// Takes what a run made into the font, as one undo step.
@@ -578,7 +681,8 @@ impl Batch {
         };
         if !Arc::ptr_eq(&work.base, &cx.view.doc.font) {
             if work.tries < TRIES {
-                self.start((work.pairs, work.skipped), work.order, work.label, work.tries + 1, cx);
+                let Work { pairs, skipped, order, label, tries, .. } = work;
+                self.work = begin(&Wanted { pairs, skipped, order, label }, tries + 1, cx);
             } else {
                 cx.say(words.moved.as_str());
             }
@@ -613,6 +717,7 @@ impl Batch {
         match put {
             Ok(()) => {
                 app.view_changed();
+                self.landed += 1;
                 self.last = Some(said.last.clone());
                 said.say(cx);
             }
@@ -626,6 +731,7 @@ impl Batch {
         if let Some(said) = self.landing.take()
             && out.is_ok()
         {
+            self.landed += 1;
             self.last = Some(said.last.clone());
             said.say(cx);
         }
