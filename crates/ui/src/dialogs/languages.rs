@@ -71,7 +71,7 @@ craft::ui::words! {
         restore_tip: "glyphcraftLanguages.restoreTip" = "The language as it came with GlyphCraft";
         name: "glyphcraftLanguages.name" = "Name";
         own_name: "glyphcraftLanguages.ownName" = "Name in the Language";
-        /// The caption of the field for the name in the language, where it stands beside Name.
+        /// The caption of the field for the name in the language, where captions stand above the fields.
         own_name_short: "glyphcraftLanguages.ownNameShort" = "Own name";
         script: "glyphcraftLanguages.script" = "Script";
         letters: "glyphcraftLanguages.letters" = "Letters";

@@ -629,6 +629,29 @@ fn a_typed_name_goes_to_its_group_however_the_field_is_left() {
 }
 
 #[test]
+fn renaming_one_of_two_like_groups_stays_with_it() {
+    let mut t = opened(Page::SampleTexts);
+    post(&mut t, [0, 1].map(|_| Msg::run("settings.addSampleStringGroup", json!({}))));
+    let before = Model::of(&t.app).groups;
+    let last = before.len() - 1;
+    settings(&mut t, json!({"group": last}));
+    press_field(&mut t, "Name");
+    key(&mut t, "a", json!({"cmd": true}));
+    t.ok("ui.text", json!({"text": "Mine"}));
+    t.frames(4);
+    // On to the strings by the keyboard, so that one of the two fields has it all the time.
+    key(&mut t, "Tab", json!({}));
+    t.frames(4);
+    t.ok("ui.text", json!({"text": "HOH"}));
+    t.frames(4);
+    press(&mut t, "Find setting");
+    let now = Model::of(&t.app);
+    assert_eq!(now.group, last);
+    assert_eq!(now.groups[last - 1], before[last - 1]);
+    assert_eq!((now.groups[last].name.as_str(), &now.groups[last].strings), ("Mine", &vec!["HOH".to_string()]));
+}
+
+#[test]
 fn undo_after_a_group_is_removed_leaves_its_neighbor_alone() {
     let mut t = opened(Page::SampleTexts);
     settings(&mut t, json!({"group": 1}));

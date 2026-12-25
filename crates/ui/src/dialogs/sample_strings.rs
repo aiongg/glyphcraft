@@ -95,25 +95,17 @@ impl Held {
         egui::Id::unique("settings.strings.held")
     }
 
-    /// Where the held group stands now: at its place, also when another writer changed its strings or its name there,
-    /// else where it moved to.
+    /// Where the held group stands now. It keeps its place while what stands there has its name or its strings and the
+    /// list is as long as it was, as one change by this field or another writer alters only one of the two. Otherwise it
+    /// is the group that reads the same, the nearest to that place.
     fn place(&self, groups: &[Group]) -> Option<usize> {
         let held = self.group.as_ref()?;
         let same_count = groups.len() == self.count;
-        let there = |g: &Group| g == held || (same_count && g.name == held.name);
+        let there = |g: &Group| g == held || (same_count && (g.name == held.name || g.strings == held.strings));
         if groups.get(self.at).is_some_and(there) {
             return Some(self.at);
         }
-        if let Some(at) = groups.iter().position(|g| g == held) {
-            return Some(at);
-        }
-        // Another name at its place: its strings tell it when no other group has them and the old name is gone.
-        let alike = |g: &Group| g.strings == held.strings;
-        let renamed = same_count
-            && groups.get(self.at).is_some_and(alike)
-            && groups.iter().filter(|g| alike(g)).count() == 1
-            && !groups.iter().any(|g| g.name == held.name);
-        renamed.then_some(self.at)
+        groups.iter().enumerate().filter(|(_, g)| *g == held).map(|(at, _)| at).min_by_key(|at| at.abs_diff(self.at))
     }
 }
 
@@ -509,5 +501,30 @@ mod tests {
         shell_ok(&mut app, "edit.find", json!({"select": ["V"], "insert": true}));
         assert_eq!(crate::canvas::text::reply(&app)["items"], json!(["A", "V"]));
         assert!(!app.view.text.find.open, "inserting closes the pop-up");
+    }
+
+    #[test]
+    fn the_typed_in_group_is_found_after_each_change_of_the_list() {
+        let g = |name: &str, strings: &[&str]| Group { name: name.to_string(), strings: strings.iter().map(|s| s.to_string()).collect() };
+        let (a, b, c, new) = (g("A", &["a"]), g("B", &["b"]), g("C", &["c"]), g("New Group", &[]));
+        // What the list was, where the held group stood, what the list is, where the group stands.
+        let cases = [
+            ("nothing", vec![&a, &b, &c], 1, vec![a.clone(), b.clone(), c.clone()], Some(1)),
+            ("one added", vec![&a, &b], 1, vec![a.clone(), b.clone(), new.clone()], Some(1)),
+            ("the one above removed", vec![&a, &b, &c], 1, vec![b.clone(), c.clone()], Some(0)),
+            ("the one below removed", vec![&a, &b, &c], 1, vec![a.clone(), b.clone()], Some(1)),
+            ("itself removed", vec![&a, &b, &c], 1, vec![a.clone(), c.clone()], None),
+            ("renamed", vec![&a, &b, &c], 1, vec![a.clone(), g("X", &["b"]), c.clone()], Some(1)),
+            ("other strings", vec![&a, &b, &c], 1, vec![a.clone(), g("B", &["x"]), c.clone()], Some(1)),
+            ("another renamed", vec![&a, &b, &c], 1, vec![g("X", &["a"]), b.clone(), c.clone()], Some(1)),
+            ("all replaced", vec![&a, &b], 1, vec![g("X", &["x"]), g("Y", &["y"])], None),
+            ("renamed, with a twin", vec![&new, &new], 1, vec![new.clone(), g("Mine", &[])], Some(1)),
+            ("other strings, with a twin", vec![&new, &new], 1, vec![new.clone(), g("New Group", &["x"])], Some(1)),
+            ("the one above twins removed", vec![&a, &new, &new], 2, vec![new.clone(), new.clone()], Some(1)),
+        ];
+        for (change, was, at, is, expected) in cases {
+            let held = Held { group: was.get(at).map(|group| (*group).clone()), at, count: was.len(), ..Held::default() };
+            assert_eq!(held.place(&is), expected, "{change}");
+        }
     }
 }
