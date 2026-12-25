@@ -32,7 +32,7 @@ use std::time::Duration;
 use glyphcraft_model::{AxisId, Font, Glyph, GlyphTable, Layer};
 use serde_json::{Value, json};
 
-use super::metric_defs::{JoinedReferences, ReferenceLists};
+use super::metric_defs::{JoinedReferences, ReferenceLists, first_and_more, same_but_references};
 use super::{CommandSpec, cmd};
 use crate::io::{LeftFiles, SaveFormat};
 use crate::locks::{self, Lock};
@@ -314,7 +314,17 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
             let lists = ReferenceLists::of(&next);
             let (mut mine, mut file) = ((*cur).clone(), (*theirs).clone());
             let moved = references.point(&mut mine, &ReferenceLists::of(&cur), &lists)?;
-            if references.point(&mut file, &ReferenceLists::of(&theirs), &lists)? || moved {
+            let moved = references.point(&mut file, &ReferenceLists::of(&theirs), &lists)? || moved;
+            let as_before = only_references(&diff, picks, [base_read, &disk_read], &cur_read);
+            if moved || !as_before.is_empty() {
+                keep_layers(&mut file, &mine, &as_before);
+                let left: BTreeSet<&str> = as_before.iter().filter(|one| !one.takes).map(|one| one.glyph).collect();
+                if !left.is_empty() {
+                    let of = first_and_more(left.into_iter());
+                    warnings.push(format!(
+                        "the TrueType instructions of {of} were changed here, and the file means other zones or stems by its own: those of the document stay"
+                    ));
+                }
                 next = merge(&mine, &file, &diff, picks);
                 warnings.extend(references.finish(&mut next, &mut file)?);
                 theirs = Cow::Owned(file);
@@ -821,6 +831,48 @@ fn leave_locked(cur: &Font, disk: &Font, diff: &Diff, picks: &mut Picks) -> Vec<
         }
     }
     skipped
+}
+
+/// A picked layer that the file stores as before, though its instructions name other zones or stems now.
+struct StoredAsBefore<'d> {
+    glyph: &'d str,
+    layer: &'d str,
+    /// Whether the document's instructions differ from the file's in the zones and stems alone, so that those of the file fit its drawing.
+    takes: bool,
+}
+
+fn layer_in<'f>(font: &'f Font, glyph: &str, id: &str) -> Option<&'f Layer> {
+    font.glyphs.get(glyph)?.layers.iter().find(|l| l.id == id)
+}
+
+/// The picked layers of which only the zones and stems may come from the file, or the document's own edits would be lost. `stored` are the
+/// base and the file as they are stored.
+fn only_references<'d>(diff: &'d Diff, picks: &Picks, stored: [&Font; 2], cur: &Font) -> Vec<StoredAsBefore<'d>> {
+    let mut out = Vec::new();
+    for g in &diff.glyphs {
+        let Some(pick) = picks.glyphs.get(&g.name) else { continue };
+        for (id, _) in g.layers.iter().filter(|(id, _)| pick.layers.contains(id)) {
+            let [base, disk] = stored.map(|font| layer_in(font, &g.name, id));
+            let (Some(base), Some(disk), Some(mine)) = (base, disk, layer_in(cur, &g.name, id)) else { continue };
+            if base == disk {
+                out.push(StoredAsBefore { glyph: &g.name, layer: id, takes: same_but_references(mine, disk) });
+            }
+        }
+    }
+    out
+}
+
+/// Puts the document's layers in place of the `file`'s for `as_before`, with the file's instructions where they fit.
+fn keep_layers(file: &mut Font, mine: &Font, as_before: &[StoredAsBefore<'_>]) {
+    for one in as_before {
+        let Some(mut layer) = layer_in(mine, one.glyph, one.layer).cloned() else { continue };
+        let Some(mut glyph) = file.glyphs.get_mut(one.glyph) else { continue };
+        let Some(slot) = glyph.layers.iter_mut().find(|l| l.id == one.layer) else { continue };
+        if one.takes {
+            layer.info.hints.iter_mut().zip(&slot.info.hints).for_each(|(hint, by)| hint.say(by.clone()));
+        }
+        *slot = layer;
+    }
 }
 
 /// The document with the picked items taken from the file.

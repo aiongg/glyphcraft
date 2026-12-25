@@ -287,6 +287,45 @@ fn a_review_finds_the_stem_of_the_file_beside_an_unsaved_edit_of_the_stems() {
     }
 }
 
+fn paths_of_a(s: &Session) -> usize {
+    s.font().unwrap().glyph("A").unwrap().layers[0].shapes.len()
+}
+
+#[test]
+fn a_stem_of_the_file_comes_without_the_drawing_it_did_not_change() {
+    let draw = |s: &mut Session| square(s, "A", 600, 50);
+    // The file means thick by the number of thin. At once, or the lists first, which leave `A` without its stem.
+    for lists_first in [false, true] {
+        let (dir, mine, theirs) = same_number("review-drawn");
+        let mut s = reviewed(&mine, &theirs, false, draw);
+        if lists_first {
+            run(&mut s, "file.reviewExternalChanges", json!({ "accept": [{ "part": "masters" }] }));
+        }
+        accept_the_rest(&mut s, &mine, "thick", &format!("drawn here, the lists first: {lists_first}"));
+        assert_eq!(paths_of_a(&s), 2, "the path that was not saved");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    // The file has another name for thin, and one stem more.
+    let (dir, mine, theirs) = same_number("review-renamed");
+    let mut other = open(&mine, false);
+    run(&mut other, "font.stems.set", json!({ "stem": "thin", "name": "hair" }));
+    stem(&mut other, "extra", "vertical");
+    run(&mut other, "file.saveAs", json!({ "path": theirs }));
+    let mut s = reviewed(&mine, &theirs, false, draw);
+    accept_the_rest(&mut s, &mine, "hair", "renamed there");
+    assert_eq!(paths_of_a(&s), 2, "the path that was not saved");
+    let _ = std::fs::remove_dir_all(&dir);
+    // An instruction was added here, so the file's do not fit: the document's stay, and the reply says so.
+    let (dir, mine, theirs) = same_number("review-both");
+    let mut s = reviewed(&mine, &theirs, false, |s| {
+        run(s, "hint.tt.snapPoint", json!({ "glyph": "A", "nodes": [[0, 1]], "direction": "vertical", "zone": "xHeight" }));
+    });
+    let reply = run(&mut s, "file.reviewExternalChanges", json!({ "accept": "all" }));
+    assert_eq!(named_in(&mut s, "A"), json!([["auto", [0, 0], [0, 3]], ["xHeight", [0, 1]]]), "{reply}");
+    assert!(reply["warnings"].to_string().contains("the TrueType instructions of `A` were changed here"), "{reply}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn an_external_change_leaves_what_only_the_document_changed_by_the_same_number() {
     let (dir, mine, theirs) = same_number("mine");

@@ -763,6 +763,24 @@ fn change_references(command: Option<&str>, font: &mut Font, mut change: impl Fn
     Ok(left)
 }
 
+/// Whether the instructions of two layers are the same but for the zones and stems they name.
+pub(super) fn same_but_references(one: &Layer, other: &Layer) -> bool {
+    let without = |layer: &Layer| -> Option<Vec<Hint>> {
+        let mut list: Vec<TtInstruction> = tt_instructions(layer).ok()?.into_iter().map(|(_, t)| t).collect();
+        for t in &mut list {
+            match &mut t.kind {
+                TtKind::Snap { zone } => *zone = ZoneRef::Auto,
+                TtKind::Stem { stem, .. } => *stem = StemRef::Auto,
+                _ => {}
+            }
+        }
+        let mut layer = layer.clone();
+        set_tt_instructions(&mut layer, &list).ok()?;
+        Some(layer.info.hints.clone())
+    };
+    without(one).is_some_and(|hints| Some(hints) == without(other))
+}
+
 /// A list of zones or stems: the definitions of its entries, where the font's make it, and their names.
 #[derive(Clone)]
 struct NamedList<T> {
@@ -1028,7 +1046,7 @@ fn fill_in(found: &mut [Option<usize>], places: &[Option<usize>], targets: &[usi
 }
 
 /// "`A`", "`A` and 2 more glyphs".
-fn first_and_more<'a>(mut glyphs: impl ExactSizeIterator<Item = &'a str>) -> String {
+pub(super) fn first_and_more<'a>(mut glyphs: impl ExactSizeIterator<Item = &'a str>) -> String {
     let first = glyphs.next().unwrap_or_default();
     match glyphs.len() {
         0 => format!("`{first}`"),
