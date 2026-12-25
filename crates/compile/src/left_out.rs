@@ -13,8 +13,8 @@
 //! [`reached`].
 //!
 //! Not looked at here:
-//! - A feature rule that names a glyph left out is an error of the feature code, which the layout
-//!   stage reports.
+//! - A feature rule that names a glyph left out goes with it ([`crate::layout`]), so it needs no
+//!   drawing.
 //! - Metrics keys: the compiler takes the stored widths and evaluates no key, so an exported glyph
 //!   whose key names a glyph left out has all it needs.
 //! - Corners, caps, segments, brushes, and smart and pinned components are drawn into each master
