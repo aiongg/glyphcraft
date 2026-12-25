@@ -2,12 +2,13 @@
 //! (`docs/ui-canvas.md` › Ligatures). It is the first section of a ligature, stays on each of its letters while the feature is
 //! off in their line, and offers to join letters that are selected with Text.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::Ui;
-use glyphcraft_model::Features;
+use glyphcraft_model::{Features, Font};
 use serde_json::{Value, json};
 
 use super::p02_glyph::Way;
@@ -71,9 +72,20 @@ impl Found {
     }
 }
 
-/// An answer, with the font it was read from: its features and the number of its glyphs.
+/// What an answer hangs on in a font: the feature code, and the glyphs that are there under their names and export.
+fn mark(font: &Font) -> (Arc<Features>, u64) {
+    let mut names = DefaultHasher::new();
+    for glyph in font.glyphs.as_arcs() {
+        (&glyph.name, glyph.export).hash(&mut names);
+    }
+    (Arc::clone(&font.features), names.finish())
+}
+
+/// An answer, with the font it was read from.
 struct Kept {
-    font: (u64, Arc<Features>, usize),
+    doc: u64,
+    font: Arc<Font>,
+    mark: (Arc<Features>, u64),
     about: About,
     found: Option<Found>,
 }
@@ -88,16 +100,23 @@ pub(super) struct Ligature {
 impl Ligature {
     fn ask(&mut self, nth: usize, about: About, cx: &mut PlaceCx<'_>) -> Option<Found> {
         let kept = self.kept.get_mut(nth)?;
-        let (id, font) = (cx.view.doc.id, &cx.view.doc.font);
-        let same = |(of, features, glyphs): &(u64, Arc<Features>, usize)| {
-            *of == id && (cx.changing() || (Arc::ptr_eq(features, &font.features) && *glyphs == font.glyphs.len()))
-        };
-        if let Some(kept) = kept.as_ref().filter(|kept| kept.about == about && same(&kept.font)) {
-            return kept.found.clone();
+        let (doc, font) = (cx.view.doc.id, Arc::clone(&cx.view.doc.font));
+        let mut new = None;
+        if let Some(kept) = kept.as_mut().filter(|kept| kept.about == about && kept.doc == doc) {
+            if cx.changing() || Arc::ptr_eq(&kept.font, &font) {
+                return kept.found.clone();
+            }
+            // Another drawing changes nothing here.
+            let now = mark(&font);
+            if Arc::ptr_eq(&kept.mark.0, &now.0) && kept.mark.1 == now.1 {
+                kept.font = font;
+                return kept.found.clone();
+            }
+            new = Some(now);
         }
-        let font = (id, Arc::clone(&font.features), font.glyphs.len());
+        let mark = new.unwrap_or_else(|| mark(&font));
         let found = cx.query(ASK, &about.params()).ok().as_ref().and_then(Found::read);
-        *kept = Some(Kept { font, about, found: found.clone() });
+        *kept = Some(Kept { doc, font, mark, about, found: found.clone() });
         found
     }
 

@@ -355,6 +355,8 @@ guesses = [
   "The ligature kerns as its first letter on one side and as its last on the other, by their groups and the pairs they have by themselves. Our choice; nothing to settle.",
   "Beside a generated feature, a rule that generated code can't say goes into a second, written entry of the feature, so that the generated one stays generated. Our choice; nothing to settle.",
   "A rule that already joins the letters wins, in whatever feature it stands, and nothing is made. Our choice; nothing to settle.",
+  "Where a lookup that applies earlier joins some of the letters, a further rule takes what it makes (`t_t t`), for the new ligature and for longer ones it comes before. Our choice; nothing to settle.",
+  "Letters that a feature which is on joins before their alternates are made are refused, because no rule could join them. Our choice; nothing to settle.",
 ]
 
 [[command]]
@@ -373,6 +375,7 @@ own = true
 guesses = [
   "A glyph whose name generated code reads as a ligature of another feature is renamed (t_t.liga is t_t in dlig); a glyph with another name keeps it. Our choice; nothing to settle.",
   "A rule in shared or included code is not moved, because it stands for more than one feature or file. Our choice; nothing to settle.",
+  "A ligature that the same feature also makes for one language, under a condition or beside certain letters is not moved, because these rules would go on making it there. Our choice; nothing to settle.",
 ]
 
 [[command]]

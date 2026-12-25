@@ -11,12 +11,13 @@ use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
 use egui::{Response, Ui};
+use glyphcraft_engine::cmd::ligature::{FEATURES, MAX_LETTERS};
 use glyphcraft_textlayout::Item;
 use serde_json::{Value, json};
 
 use super::lay::{Letter, Line};
 use super::texts::{Spot, TextId};
-use super::{Canvas, Edit, font_step, typing};
+use super::{Canvas, Edit, font_step, item, typing};
 use crate::app::GlyphCraftApp;
 use crate::places::PlaceCx;
 use crate::places::kit::Icon;
@@ -69,6 +70,7 @@ craft::ui::words! {
         space: "glyphcraftLigature.space" = "A space can't be part of a ligature";
         accent: "glyphcraftLigature.accent" = "An accent alone can't be part of a ligature";
         lacks: "glyphcraftLigature.lacks" = "Add the missing letters first";
+        many: "glyphcraftLigature.many" = "A ligature joins at most 16 letters";
     }
 }
 
@@ -79,6 +81,8 @@ pub enum Why {
     Space,
     Accent,
     Lacks,
+    /// More than [`MAX_LETTERS`].
+    Many,
 }
 
 impl Why {
@@ -88,6 +92,7 @@ impl Why {
             Why::Space => words.space.as_str(),
             Why::Accent => words.accent.as_str(),
             Why::Lacks => words.lacks.as_str(),
+            Why::Many => words.many.as_str(),
         }
     }
 }
@@ -129,7 +134,11 @@ impl Span {
     }
 
     fn joins(self) -> Result<Span, Why> {
-        if self.letters.len() < 2 { Err(Why::Select) } else { Ok(self) }
+        match self.letters.len() {
+            0 | 1 => Err(Why::Select),
+            2..=MAX_LETTERS => Ok(self),
+            _ => Err(Why::Many),
+        }
     }
 }
 
@@ -198,13 +207,23 @@ struct Before {
 struct Made {
     font: u64,
     span: Span,
+    /// What stood in the line at `span`.
     items: Vec<Item>,
+    /// The letters that took its place, where a ligature of the span stood in the line by itself.
+    instead: Option<Vec<Item>>,
     before: Before,
     step: u64,
     /// The features of the line with that of the ligature.
     features: Vec<String>,
     /// The step is taken back.
     undone: bool,
+}
+
+impl Made {
+    /// What the line holds while the ligature shows.
+    fn shown(&self) -> &[Item] {
+        self.instead.as_deref().unwrap_or(&self.items)
+    }
 }
 
 /// What Edit keeps of all this.
@@ -267,10 +286,28 @@ impl Canvas {
         self.look(id, |text| text.set_features_of(row, features));
     }
 
+    /// Whether `items` stand from the item `start` of a text on, in its line `row`.
+    fn stands(&self, (id, row): (TextId, usize), start: usize, items: &[Item]) -> bool {
+        let there =
+            |text: &super::texts::Text| text.row_of(start) == row && text.items.items().get(start..).is_some_and(|rest| rest.starts_with(items));
+        self.stack.get(id).is_some_and(there)
+    }
+
+    /// Puts `new` in the place of the items `range` of a text. It belongs to a step of the font and is none of the texts.
+    fn put_instead(&mut self, id: TextId, range: Range<usize>, new: Vec<Item>) {
+        self.look(id, |text| {
+            let _ = text.replace(range, new);
+        });
+    }
+
     /// A ligature that was put at the place `item` of a text has its feature on in that line.
     pub(super) fn brings(&mut self, id: TextId, item: usize, name: &str, cx: &mut PlaceCx<'_>) {
         let reply = cx.query("glyph.ligature", &json!({ "glyph": name })).unwrap_or_default();
         let Some(tag) = reply.get("ligature").and_then(|it| it.get("feature")).and_then(Value::as_str) else { return };
+        // A fraction is made by frac, which would change every figure of the line.
+        if !FEATURES.contains(&tag) {
+            return;
+        }
         let Some(row) = self.stack.get(id).map(|text| text.row_of(item)) else { return };
         let now = self.features_of((id, row)).to_vec();
         if !is_on(&now, tag) {
@@ -386,12 +423,32 @@ impl Edit {
     pub(super) fn ligature_answer(&mut self, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
         let Some(Asked { span, before }) = self.ligatures.asked.take() else { return };
         // A refusal shows at the bottom of the window.
-        let Some(tag) = out.as_ref().ok().and_then(|reply| reply.get("feature")).and_then(Value::as_str) else { return };
+        let Ok(reply) = out else { return };
+        let Some(tag) = reply.get("feature").and_then(Value::as_str) else { return };
         let items = self.canvas.stack.get(span.text).and_then(|text| text.items.items().get(span.items.clone())).map(<[Item]>::to_vec);
         let Some(items) = items else { return };
         let features = if is_on(&before.features, tag) { before.features.clone() } else { with(&before.features, tag, true) };
         let step = font_step(cx);
-        let made = Made { font: cx.view.doc.id, span, items, before, step, features, undone: false };
+        let letters: Vec<&str> = reply.get("letters").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+        // A ligature that stands in the line by itself is no letter to the rule: its letters take its place.
+        let apart = |it: &Item| matches!(it, Item::Glyph { name, .. } if span.letters.contains(name) && !letters.contains(&&**name));
+        let instead = items.iter().any(apart).then(|| {
+            let doc = Rc::clone(&cx.view.doc);
+            letters.iter().map(|name| item(&doc, &Arc::from(*name))).collect::<Vec<Item>>()
+        });
+        let made = Made { font: cx.view.doc.id, span, items, instead, before, step, features, undone: false };
+        if let Some(new) = made.instead.clone() {
+            let (id, range) = (made.span.text, made.span.items.clone());
+            if made.step == made.before.step {
+                // Without a step of the font it is one of the texts.
+                self.canvas.write(id, cx, |text| {
+                    let _ = text.replace(range, new);
+                });
+                self.canvas.stack.rest();
+            } else {
+                self.canvas.put_instead(id, range, new);
+            }
+        }
         self.show_ligature(&made, cx);
         // Without a step of the font there is nothing to take back: the feature is switched off in Properties.
         self.ligatures.made = (made.step != made.before.step).then_some(made);
@@ -429,12 +486,14 @@ impl Edit {
         }
         let Some(mut made) = self.ligatures.made.take() else { return };
         made.undone = back;
-        let Span { text: id, row, items, .. } = made.span.clone();
+        let (id, row, start) = (made.span.text, made.span.row, made.span.items.start);
         // A line that was written in since has other letters there.
-        let same =
-            self.canvas.stack.get(id).is_some_and(|text| text.row_of(items.start) == row && text.items.items().get(items) == Some(&made.items));
-        if !same {
+        let (now, then) = if again { (&*made.items, made.shown()) } else { (made.shown(), &*made.items) };
+        if !self.canvas.stands((id, row), start, now) {
             return;
+        }
+        if made.instead.is_some() {
+            self.canvas.put_instead(id, start..start.saturating_add(now.len()), then.to_vec());
         }
         if again {
             self.show_ligature(&made, cx);

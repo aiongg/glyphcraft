@@ -1,6 +1,7 @@
 //! Make Ligature in the window: which letters it joins, what shows after it, and what undo and redo bring back.
 
 use egui::{Event, Modifiers, PointerButton, Pos2, pos2};
+use glyphcraft_engine::Session;
 use serde_json::json;
 
 use super::ligature::{MAKE, WITH_PREVIOUS};
@@ -10,7 +11,10 @@ use crate::testing::TestApp;
 
 /// Edit over the letters n, o, h and H in two weights, at the first letter of `text`.
 fn at(text: &str) -> TestApp {
-    let mut s = font();
+    with(text, font())
+}
+
+fn with(text: &str, mut s: Session) -> TestApp {
     s.execute("glyph.addGlyphs", &json!({"text": "space acutecomb", "onExisting": "keep"})).unwrap();
     s.execute("font.record.note", &json!({"name": RECORD, "value": {"texts": [{"text": text, "size": 60.0}]}})).unwrap();
     let mut t = TestApp::with(s);
@@ -194,4 +198,36 @@ fn undo_leaves_a_line_alone_that_was_written_in() {
     assert!(!has(&t, "h_n.liga"));
     let state = crate::places::frame::work::whole("edit", t.app.places.as_ref().unwrap().first.made["edit"].as_ref());
     assert_eq!(state["texts"]["texts"][0]["text"], "hno");
+}
+
+/// A ligature that stands in the line by itself, as one that was put there from a panel, gives its letters to the longer one.
+#[test]
+fn a_ligature_in_the_line_and_a_letter_become_a_longer_one() {
+    let mut s = font();
+    s.execute("glyph.makeLigature", &json!({"letters": ["h", "n"]})).unwrap();
+    let mut t = with("o/h_n.liga/o", s);
+    let text = |t: &TestApp| {
+        let state = crate::places::frame::work::whole("edit", t.app.places.as_ref().unwrap().first.made["edit"].as_ref());
+        state["texts"]["texts"][0]["text"].as_str().unwrap().to_string()
+    };
+    let before = text(&t);
+    assert!(before.contains("h_n.liga"), "{before}");
+    select(&mut t, 1, 2);
+    invoke(&mut t, MAKE);
+    assert_eq!((held(&t).as_str(), text(&t).as_str()), ("h_n_o.liga", "ohno"), "{}", t.app.status);
+    chord(&mut t, "z");
+    t.frames(4);
+    assert_eq!((has(&t, "h_n_o.liga"), text(&t)), (false, before));
+}
+
+#[test]
+fn seventeen_letters_are_too_many() {
+    let mut t = at(&"h".repeat(17));
+    select(&mut t, 0, 17);
+    let before = steps(&t);
+    let _ = t.call("engine.execute", json!({"command": MAKE, "params": {}}));
+    t.frames(4);
+    assert_eq!(steps(&t), before);
+    let shown = said(&mut t).to_string();
+    assert!(shown.contains("A ligature joins at most 16 letters"), "{shown}");
 }

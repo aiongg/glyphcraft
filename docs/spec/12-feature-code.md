@@ -1009,14 +1009,21 @@ rules.
   same feature, behind the generated one.
 - **Alternates.** Generated `liga` and `dlig` stand before the features that make alternates, such
   as `ss01`, so a rule there for alternate letters would never apply. It goes into a written entry
-  of the feature behind the one that makes the letters (the `behind` parameter of
-  `font.features.addRule`).
+  of the feature behind the one that makes the letters. Where a feature that is on joins the plain
+  letters before the alternates are made, no rule can work, and the ligature is refused.
+- **Letters that are joined already.** Lookups apply one after the other. Where an earlier one makes
+  `t_t` of `t t`, a rule for `t t t` never meets three letters. Such a ligature gets a further rule
+  for `t_t t`, behind the one that makes `t_t`. This holds for a new ligature, for one that moves,
+  and for the longer ones either of them comes before. In one lookup the longest rule applies, and
+  no further one is needed.
 - **A rule that is there** for the same letters wins, in whatever feature it stands, and nothing is
-  written.
+  written. Added glyphs whose letters a rule joins already get none either.
 - **Moving** a ligature to another feature takes its rules out of the code of the old one, renames
   the glyph where its name decides the feature (`t_t.liga` is `t_t` in `dlig`) and writes the rule
   into the new one as above. A generated entry that is left empty is taken out. A rule in shared or
-  included code is not moved.
+  included code is not moved, and neither is a ligature that a rule of the same feature makes for
+  one language, under a condition or beside certain letters only. Every glyph a rule takes goes
+  with it.
 - **A feature that is turned off** takes no rule.
 
 ## Open questions

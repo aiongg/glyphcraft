@@ -36,6 +36,8 @@ const MAX_QUOTED: usize = 200;
 /// Most rules one edit brings to an exception, one after the other, and most warnings of what an exception does not do.
 const MAX_STEPS: usize = 200;
 const MAX_UNHELD: usize = 5;
+/// Most rules [`join_all`] writes at once: each reads its entry anew.
+const MAX_JOINS: usize = 1_000;
 /// The maker of a rule when none is named.
 const MAKER: &str = "Features";
 
@@ -46,7 +48,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Feature Rule",
             [],
             None,
-            "{feature: tag (made when the font has none) | above: rule id | below: rule id, behind?: tag (with feature: the rule runs after those of this feature. It goes into code written by hand that stands behind it; when the feature has none there, a second entry of the feature is added at the end. With the same tag: beside the generated code), input: [letter] (what changes; a letter is a glyph name, \"@Class\" or a list of them), results?: [letter] (one for several, several for one, or one for one; [] takes the letters away; needed unless exception), choice?: bool (default false: the results are one list to choose from), before?: [letter], after?: [letter] (change it only beside these), exception?: bool (default false: leave the letters as they are beside before and after), script?: tag, language?: tag (with script; default: every language), maker?: string (default \"Features\": the part of the app the rule belongs to), takeOver?: bool (default false: make a generated feature one written by hand)} write a rule into the feature's code, between comments that name its maker: a rule beside certain letters before the general ones, a longer one before a shorter one; above and below put it beside a rule instead. A rule of the app that changes a letter an exception before it keeps is marked and stands in the lookup of the exception, so that it keeps to it; warnings name the rules on which an exception has no effect. The rest of the code stays as it is. The code is compiled first; when it does not compile, nothing changes and the message says why → {id, entry: {kind, name, index}, range: [from, to], line, column, text, warnings: [string], added: bool (the feature is new), tookOver: bool, disabled: bool (the feature is turned off)}",
+            "{feature: tag (made when the font has none) | above: rule id | below: rule id, input: [letter] (what changes; a letter is a glyph name, \"@Class\" or a list of them), results?: [letter] (one for several, several for one, or one for one; [] takes the letters away; needed unless exception), choice?: bool (default false: the results are one list to choose from), before?: [letter], after?: [letter] (change it only beside these), exception?: bool (default false: leave the letters as they are beside before and after), script?: tag, language?: tag (with script; default: every language), maker?: string (default \"Features\": the part of the app the rule belongs to), takeOver?: bool (default false: make a generated feature one written by hand)} write a rule into the feature's code, between comments that name its maker: a rule beside certain letters before the general ones, a longer one before a shorter one; above and below put it beside a rule instead. A rule of the app that changes a letter an exception before it keeps is marked and stands in the lookup of the exception, so that it keeps to it; warnings name the rules on which an exception has no effect. The rest of the code stays as it is. The code is compiled first; when it does not compile, nothing changes and the message says why → {id, entry: {kind, name, index}, range: [from, to], line, column, text, warnings: [string], added: bool (the feature is new), tookOver: bool, disabled: bool (the feature is turned off)}",
             has_doc,
             add_rule
         ),
@@ -414,19 +416,85 @@ pub(super) fn store(s: &mut Session, label: &str, next: Features) -> Result<()> 
     })
 }
 
-/// The entry of the feature `name` a new rule goes into; `None`: a new one at the end.
-fn place_in(p: &Params, features: &Features, name: &str) -> Result<Option<usize>> {
-    let entries = &features.features;
-    let Some(behind) = p.opt_str("behind")? else {
-        // Of several entries of one name, one that is written by hand.
-        let of_name = |automatic: bool| entries.iter().position(|e| e.name == name && (automatic || !e.automatic));
-        return Ok(of_name(false).or_else(|| of_name(true)));
-    };
-    if let Some(problem) = name_problem(EntryKind::Feature, behind) {
-        return Err(p.bad(format!("`behind`: {problem}")));
+/// A rule that joins letters into a glyph, to be written into the code.
+#[derive(Clone, Debug)]
+pub(super) struct Join {
+    pub feature: String,
+    /// The feature entry it has to come after, or stand at the end of.
+    pub behind: Option<usize>,
+    /// The glyphs it takes at each place.
+    pub input: Vec<Vec<String>>,
+    pub glyph: String,
+}
+
+/// Where `now` is not as `was`.
+fn changed(was: &str, now: &str) -> Range<usize> {
+    let same = |a: &mut dyn Iterator<Item = (u8, u8)>| a.take_while(|(a, b)| a == b).count();
+    let start = same(&mut was.bytes().zip(now.bytes()));
+    let end = same(&mut was.bytes().rev().zip(now.bytes().rev()));
+    start..now.len().saturating_sub(end.min(was.len().min(now.len()).saturating_sub(start)))
+}
+
+/// Writes the rules `new`, made by `maker`, into code written by hand: each into the first entry of its feature that comes late
+/// enough and is on, else into a new one behind all others. The code is compiled once, and all of them are written or none.
+pub(super) fn join_all(s: &mut Session, p: &Params, label: &str, maker: &str, new: &[Join]) -> Result<()> {
+    if new.is_empty() {
+        return Ok(());
     }
-    let last = entries.iter().rposition(|e| e.name == behind && (behind != name || e.automatic));
-    Ok(entries.iter().enumerate().position(|(i, e)| e.name == name && !e.automatic && !e.disabled && last.is_none_or(|last| i > last)))
+    if new.len() > MAX_JOINS {
+        return Err(p.bad(format!("{} rules are more than the {MAX_JOINS} that are written into code at once", new.len())));
+    }
+    let mut next = s.font()?.features.as_ref().clone();
+    // The entries that change, each with its code before.
+    let mut touched: BTreeMap<usize, String> = BTreeMap::new();
+    for join in new {
+        let late = |i: usize| join.behind.is_none_or(|behind| i >= behind);
+        let fits = next.features.iter().enumerate().position(|(i, e)| e.name == join.feature && !e.automatic && !e.disabled && late(i));
+        let index = match fits {
+            Some(index) => index,
+            None => {
+                if entry_count(&next) >= MAX_ENTRIES {
+                    return Err(p.bad(format!("the font already has {MAX_ENTRIES} prefixes, classes and features")));
+                }
+                next.features.push(Snippet { name: join.feature.clone(), ..Snippet::default() });
+                next.features.len().saturating_sub(1)
+            }
+        };
+        let entry = EntryRef { kind: EntryKind::Feature, index };
+        let snippet = snippet_mut(&mut next, entry, p.command())?;
+        let spelled = |set: &Vec<String>| match set.as_slice() {
+            [one] => edit::letter(one),
+            many => Some(edit::letters(&many.iter().map(|name| edit::letter(name)).collect::<Option<Vec<_>>>()?)),
+        };
+        let (Some(input), Some(result)) = (join.input.iter().map(spelled).collect::<Option<Vec<_>>>(), edit::letter(&join.glyph)) else {
+            return Err(p.bad(format!("feature code can't write the names of `{}` and its letters", join.glyph)));
+        };
+        let parts = Parts { before: Vec::new(), input, after: Vec::new(), results: vec![result], choice: false, exception: false };
+        let read = rules::read(entry, snippet, "", MAX_RULES);
+        let everywhere = Target::Language { script: None, language: None };
+        let edited = edit::add(&snippet.code, &read, &parts, &everywhere, maker).map_err(|e| p.bad(e))?;
+        if edited.code.len() > MAX_ENTRY_BYTES {
+            return Err(p.bad(format!("the code would be longer than the {MAX_ENTRY_BYTES} bytes one entry may hold")));
+        }
+        let was = std::mem::replace(&mut snippet.code, edited.code);
+        touched.entry(index).or_insert(was);
+    }
+    let mut edits: Vec<EditedEntry> = Vec::with_capacity(touched.len());
+    for (index, was) in &touched {
+        let entry = EntryRef { kind: EntryKind::Feature, index: *index };
+        settle(s, &mut next, entry, 0, &|_| false)?;
+        let now = snippet_of(&next, entry).map(|e| e.code.as_str()).unwrap_or_default();
+        if now.len() > MAX_ENTRY_BYTES {
+            return Err(p.bad(format!("the code would be longer than the {MAX_ENTRY_BYTES} bytes one entry may hold")));
+        }
+        edits.push((entry, Some(changed(was, now))));
+    }
+    let says = match new {
+        [one] => format!("the rule for `{}` does not compile", one.glyph),
+        _ => "the new rules do not compile".to_string(),
+    };
+    accept(s, p, &next, &edits, &says)?;
+    store(s, label, next)
 }
 
 fn add_rule(s: &mut Session, raw: &Value) -> Result<Value> {
@@ -446,9 +514,6 @@ fn add_rule(s: &mut Session, raw: &Value) -> Result<Value> {
     let (script, language) = (tag(&p, "script")?, tag(&p, "language")?);
     if language.is_some() && script.is_none() {
         return Err(p.bad("`language` needs `script`"));
-    }
-    if p.get("behind").is_some() && p.get("feature").is_none() {
-        return Err(p.bad("`behind` needs `feature`"));
     }
     // The rules of a script for every language.
     let language = language.filter(|l| *l != "dflt");
@@ -473,13 +538,15 @@ fn add_rule(s: &mut Session, raw: &Value) -> Result<Value> {
             if let Some(problem) = name_problem(EntryKind::Feature, name) {
                 return Err(p.bad(problem));
             }
-            let index = match place_in(&p, &next, name)? {
+            // Of several entries of one name, one that is written by hand.
+            let of_name = |automatic: bool| next.features.iter().position(|e| e.name == name && (automatic || !e.automatic));
+            let index = match of_name(false).or_else(|| of_name(true)) {
                 Some(index) => index,
                 None => {
                     if entry_count(&next) >= MAX_ENTRIES {
                         return Err(p.bad(format!("the font already has {MAX_ENTRIES} prefixes, classes and features")));
                     }
-                    added = !next.features.iter().any(|e| e.name == name);
+                    added = true;
                     next.features.push(Snippet { name: name.to_string(), ..Snippet::default() });
                     next.features.len().saturating_sub(1)
                 }
