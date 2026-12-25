@@ -113,8 +113,18 @@ fn relisted(value: &PValue, moved: &[String], ranks: &HashMap<&str, usize>, land
             PValue::Array(list)
         }
         PValue::String(text) => {
-            let lines: Vec<&str> = text.as_str().lines().collect();
-            PValue::String(Str::new(moved_lines(lines, |line| Some(*line), |name| name, moved, ranks, landing).join("\n")))
+            let text = text.as_str();
+            let lines: Vec<&str> = text.lines().collect();
+            let new = moved_lines(lines.clone(), |line| Some(*line), |name| name, moved, ranks, landing);
+            if new == lines {
+                return value.clone();
+            }
+            let end = if text.contains("\r\n") { "\r\n" } else { "\n" };
+            let mut joined = new.join(end);
+            if text.ends_with('\n') {
+                joined.push_str(end);
+            }
+            PValue::String(Str::new(joined))
         }
         other => other.clone(),
     }

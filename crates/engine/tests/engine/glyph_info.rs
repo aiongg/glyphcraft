@@ -760,7 +760,10 @@ fn glyphs_move_beside_another_one_in_the_list_and_in_the_export() {
     // Nothing goes before .notdef, and .notdef does not move.
     run(&mut s, "glyph.reorder", json!({"glyphs": ["B"], "before": ".notdef"}));
     assert_eq!(names(&s).first().map(String::as_str), Some(".notdef"));
-    run(&mut s, "glyph.reorder", json!({"glyphs": [".notdef", "D"], "after": "B"}));
+    let params = json!({"glyphs": [".notdef", "D"], "after": "B"});
+    run(&mut s, "glyph.reorder", params.clone());
+    assert_eq!(s.doc().unwrap().history.undo.last().unwrap().label.to_string(), "Move Glyph");
+    assert_eq!(glyphcraft_engine::step_names::label("glyph.reorder", &params), Some("Move Glyph"));
     assert_eq!(exported(&s), "B D A C E");
     assert_eq!(names(&s).first().map(String::as_str), Some(".notdef"));
 
@@ -802,8 +805,19 @@ fn glyphs_move_in_a_glyph_order_parameter_and_out_of_it() {
     assert_eq!((order_param(&s), exported(&s).as_str()), (Some(first), "B A C D E"));
 
     // The parameter as a text with a name in each line.
-    let mut s = five(Some(Plist::String(Str::new("B\n**Rest**\nA"))));
-    run(&mut s, "glyph.reorder", json!({"glyphs": ["C"], "after": "B"}));
-    assert_eq!(order_param(&s), Some(Plist::String(Str::new("B\nC\n**Rest**\nA"))));
-    assert_eq!(exported(&s), "B C A D E");
+    for (end, last) in [("\n", ""), ("\n", "\n"), ("\r\n", "\r\n")] {
+        let text = |lines: &[&str]| Plist::String(Str::new(lines.join(end) + last));
+        let mut s = five(Some(text(&["B", "**Rest**", "A"])));
+        let steps = s.doc().unwrap().history.undo.len();
+        run(&mut s, "glyph.reorder", json!({"glyphs": ["D"], "after": "C"}));
+        assert_eq!(s.doc().unwrap().history.undo.len(), steps, "a glyph put where it stands is no step");
+        run(&mut s, "glyph.reorder", json!({"glyphs": ["C"], "after": "B"}));
+        assert_eq!(order_param(&s), Some(text(&["B", "C", "**Rest**", "A"])));
+        assert_eq!(exported(&s), "B C A D E");
+        // Also beside a glyph the parameter names.
+        run(&mut s, "glyph.reorder", json!({"glyphs": ["C"], "before": "A"}));
+        assert_eq!((order_param(&s), s.doc().unwrap().history.undo.len()), (Some(text(&["B", "**Rest**", "C", "A"])), steps + 2));
+        run(&mut s, "glyph.reorder", json!({"glyphs": ["C"], "before": "A"}));
+        assert_eq!(s.doc().unwrap().history.undo.len(), steps + 2);
+    }
 }
