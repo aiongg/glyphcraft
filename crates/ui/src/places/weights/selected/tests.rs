@@ -7,7 +7,7 @@ use super::super::columns::Source;
 use super::super::lists::{Lists, Pick, Tab};
 use super::*;
 use crate::places::frame::arrange::Beside;
-use crate::places::testing::{go, numbers, optical};
+use crate::places::testing::{go, optical};
 use crate::testing::TestApp;
 
 /// Masters beside Edit, at Light 18. The letter n has a drawing of its own at 500, which is a weight of the row, and at 650,
@@ -145,6 +145,16 @@ fn a_drawing_beside_the_row_shows_while_it_is_selected() {
 #[test]
 fn what_is_marked_in_the_lists_is_what_opens() {
     let mut t = window(false);
+    let styles = |font: &mut glyphcraft_model::Font| {
+        let one = font.instances.first().unwrap().clone();
+        for (name, wght) in [("Light", 100.0), ("Bold", 900.0)] {
+            let style = glyphcraft_model::Instance { name: name.into(), location: vec![wght, 18.0], ..one.clone() };
+            std::sync::Arc::make_mut(&mut font.instances).push(style);
+        }
+        Ok(())
+    };
+    t.app.session.edit("styles", styles).unwrap();
+    t.frames(2);
     let mut view = Weights { mode: Mode::Masters, ..Weights::default() };
     // What the left pane does in each pass.
     let keep_up = |lists: &mut Lists, t: &mut TestApp| {
@@ -195,15 +205,23 @@ fn what_is_marked_in_the_lists_is_what_opens() {
 #[test]
 fn properties_shows_the_master_that_is_selected() {
     let mut t = window(true);
+    // Masters stands at the left, where its Properties shows.
+    go(&mut t, json!({"place": "weights", "view": "masters"}));
+    t.app.places.as_mut().unwrap().beside(Some(("edit", Beside::Right)));
+    t.app.places.as_mut().unwrap().link(true);
+    go(&mut t, json!({"place": "edit", "second": true, "glyph": "n", "axes": {"wght": 100, "opsz": 18}}));
     let at = |t: &TestApp, id: &str| t.app.session.font().unwrap().master(id).unwrap().location.clone();
-    go(&mut t, json!({"place": "weights", "second": true, "view": "masters", "master": "m06"}));
+    go(&mut t, json!({"place": "weights", "view": "masters", "master": "m06"}));
     t.frames(4);
     let places = t.app.places.as_ref().unwrap();
-    assert_eq!(places.stand_of(false).unwrap().values(), [100.0, 18.0], "no line moved");
-    let field = numbers(&mut t, "Optical").pop().unwrap();
-    let all = t.ok("ui.elements", json!({"role": "spinButton", "prefix": "Optical"}));
-    let shown = all["elements"].as_array().unwrap().iter().find(|e| e["id"] == field.as_str()).unwrap()["value"].clone();
-    assert!(shown.to_string().contains("72"), "{shown} in {all}");
+    assert_eq!(
+        (places.first.place, places.edits(true), places.stand_of(true).unwrap().values()),
+        ("weights", true, &[100.0, 18.0][..]),
+        "no line moved"
+    );
+    let all = t.ok("ui.elements", json!({"role": "spinButton", "limit": 2000}));
+    let fields = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Optical size");
+    let field = fields.clone().find(|e| e["value"] == "72").unwrap_or_else(|| panic!("no field at 72 in {all}"))["id"].as_str().unwrap().to_string();
     crate::places::testing::type_into(&mut t, &field, "60");
     assert_eq!((at(&t, "m06"), at(&t, "m01")), (vec![900.0, 60.0], vec![100.0, 18.0]));
 }

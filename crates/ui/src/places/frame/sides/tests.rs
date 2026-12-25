@@ -115,7 +115,7 @@ fn edit_begins_where_one_stands_and_goes_on_where_it_was_left() {
 fn a_hidden_edit_is_as_it_was_left_after_another_font() {
     let lines = |t: &TestApp| {
         let edit = t.app.places.as_ref().unwrap().first.made.get("edit").unwrap();
-        let texts = crate::places::frame::work::whole("edit", edit.as_ref())["texts"].clone();
+        let texts = crate::places::frame::work::whole("edit", edit.as_ref())["texts"]["texts"].clone();
         texts.as_array().unwrap().iter().map(|text| text["weight"]["at"].clone()).collect::<Vec<_>>()
     };
     // Nothing is drawn in it.
