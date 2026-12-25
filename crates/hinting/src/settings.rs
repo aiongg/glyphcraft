@@ -642,11 +642,11 @@ fn read_tt_zones(v: &Value) -> Result<Vec<TtZone>, HintingError> {
     }
     items
         .iter()
-        .enumerate()
-        .map(|(i, z)| {
+        .zip(entry_names(items, "zone"))
+        .map(|(z, name)| {
             let d = z.as_dict().ok_or_else(|| bad("an entry is not a dictionary"))?;
             Ok(TtZone {
-                name: entry_name(d, i, "zone").ok_or_else(|| bad("a zone name is not text"))?,
+                name: name.ok_or_else(|| bad("a zone name is not text"))?,
                 position: d
                     .get("position")
                     .or_else(|| d.get("pos"))
@@ -670,11 +670,11 @@ fn read_tt_stems(v: &Value) -> Result<Vec<TtStem>, HintingError> {
     }
     items
         .iter()
-        .enumerate()
-        .map(|(i, s)| {
+        .zip(entry_names(items, "stem"))
+        .map(|(s, name)| {
             let d = s.as_dict().ok_or_else(|| bad("an entry is not a dictionary"))?;
             Ok(TtStem {
-                name: entry_name(d, i, "stem").ok_or_else(|| bad("a stem name is not text"))?,
+                name: name.ok_or_else(|| bad("a stem name is not text"))?,
                 horizontal: d.get("horizontal").map(read_flag).unwrap_or(Some(false)).ok_or_else(|| bad("a stem orientation is not a flag"))?,
                 size: d
                     .get("width")
@@ -689,16 +689,37 @@ fn read_tt_stems(v: &Value) -> Result<Vec<TtStem>, HintingError> {
         .collect()
 }
 
-/// The name a stored TTFZones or TTFStems entry is listed under: `what` and its place when it has none. `None` when
-/// the name is not text.
-pub fn entry_name(d: &Dict, index: usize, what: &str) -> Option<String> {
-    match d.get("name") {
-        Some(v) => v.as_str().map(|n| {
-            let name: String = n.chars().take(glyphcraft_model::MAX_NAME_LEN).collect();
-            if reserved_names().contains(&name) { unique(&mut reserved_names(), name) } else { name }
-        }),
+/// The names the entries of a stored TTFZones or TTFStems list are listed under, in order: an entry's own, or `what`
+/// and its place when it has none; `None` for an entry that is not a dictionary or whose name is not text. An entry
+/// named as the words for no entry is numbered past the names the list states. Entries are matched by these names, so
+/// every reader of a stored list takes them from here.
+pub fn entry_names(items: &[Value], what: &str) -> Vec<Option<String>> {
+    let own = |d: &Dict, index: usize| match d.get("name") {
+        Some(v) => v.as_str().map(|n| n.chars().take(glyphcraft_model::MAX_NAME_LEN).collect::<String>()),
         None => Some(format!("{what} {}", index.saturating_add(1))),
-    }
+    };
+    let names: Vec<Option<String>> = items.iter().enumerate().map(|(i, v)| v.as_dict().and_then(|d| own(d, i))).collect();
+    let reserved = reserved_names();
+    let stated: HashSet<&String> = names.iter().flatten().collect();
+    // The next number to try, by reserved word, so that one word's numbers do not depend on the other's entries.
+    let mut next: BTreeMap<&String, usize> = BTreeMap::new();
+    names
+        .iter()
+        .map(|name| {
+            let name = name.as_ref()?;
+            if !reserved.contains(name) {
+                return Some(name.clone());
+            }
+            let number = next.entry(name).or_insert(2);
+            loop {
+                let numbered = format!("{name} {number}");
+                *number = number.saturating_add(1);
+                if !stated.contains(&numbered) {
+                    return Some(numbered);
+                }
+            }
+        })
+        .collect()
 }
 
 /// `deltas` of a TT zone or stem: {column: {PPM: shift}}, a positive shift up.
@@ -920,6 +941,10 @@ mod tests {
         assert_eq!(names(&font), ["none 2", "auto 2"]);
         master_mut(&mut font, 0).params.set(TTF_STEMS, value("({name = none; width = 20;}, {name = auto; width = 80;})"));
         assert_eq!(names(&font), ["none 2", "auto 2"]);
+        // Past the names the list states, so that no two entries answer to one.
+        let stated = value(r#"({name = none; width = 20;}, {name = "none 2"; width = 80;}, {name = none; width = 90;})"#);
+        master_mut(&mut font, 0).params.set(TTF_STEMS, stated);
+        assert_eq!(names(&font), ["none 3", "none 2", "none 4"]);
     }
 
     #[test]
