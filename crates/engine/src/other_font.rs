@@ -406,6 +406,16 @@ fn same_codes(a: &[u32], b: &[u32]) -> bool {
 
 // ── Letters ─────────────────────────────────────────────────────────────────────────────────────
 
+/// Which of the letters that a letter is made of come along with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Parts {
+    Leave,
+    /// Those the font lacks. One it has stays as the font draws it.
+    Missing,
+    /// Those the font lacks, and those that differ: the letter looks as it does there.
+    Differing,
+}
+
 /// What is taken when letters of the other font are.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Plan {
@@ -425,10 +435,10 @@ pub struct Plan {
 }
 
 impl Matched<'_> {
-    /// What comes along when the letters the other font calls `chosen` are taken, `with_parts` or without those they are
-    /// made of, at the drawing `only` of the font or at all of them. `kin` says that both are the same font at different
+    /// What comes along when the letters the other font calls `chosen` are taken, with those of the letters they are made of
+    /// that `with` names, at the drawing `only` of the font or at all of them. `kin` says that both are the same font at different
     /// times: then the layers beside the drawings come too. A name the other font lacks is passed over.
-    pub fn plan<'n>(&self, data: &GlyphData, chosen: impl IntoIterator<Item = &'n str>, with_parts: bool, only: Option<&str>, kin: bool) -> Plan {
+    pub fn plan<'n>(&self, data: &GlyphData, chosen: impl IntoIterator<Item = &'n str>, with: Parts, only: Option<&str>, kin: bool) -> Plan {
         let mut out = Plan::default();
         let mut black = BLACK;
         // Whether a letter that is taken gets the layers beside its drawings too, as `take` does it.
@@ -455,7 +465,7 @@ impl Matched<'_> {
         }
         // Every part of them, also of those that are the same themselves.
         let mut at = 0;
-        while let Some((name, others)) = names.get(at).copied().filter(|_| with_parts) {
+        while let Some((name, others)) = names.get(at).copied().filter(|_| with != Parts::Leave) {
             at += 1;
             let Some(glyph) = self.then.glyph(name).filter(|_| names.len() < MAX_PARTS) else { continue };
             for part in self.parts_taken(glyph, others) {
@@ -465,6 +475,9 @@ impl Matched<'_> {
                     out.along.push(old.name.clone());
                     continue;
                 };
+                if with == Parts::Missing {
+                    continue;
+                }
                 let differs = self.what(data, here, old, &mut black).0.matters();
                 names.push((old.name.as_str(), differs && !here.info.locked && layered(false)));
                 if !differs {

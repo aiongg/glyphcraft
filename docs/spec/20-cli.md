@@ -2069,11 +2069,11 @@ the changes would alter takes only the name the file gives it. The window over
 them (`window.sourceDiff`) is M13.
 
 `document.takeFrom` takes glyphs and kerning pairs by name instead of by change: from a file (a
-compiled font too), from a version `file.listVersions` names, or from the document as it was last
-saved. One undo step, all or nothing. What it does beyond copying:
+compiled font too), from another open font (`document`), from a version `file.listVersions` names, or
+from the document as it was last saved. One undo step, all or nothing. What it does beyond copying:
 
-- A glyph's parts that differ at a master or are missing come along (`parts`: false leaves them),
-  and the glyphs built from a taken one follow it, as after any command.
+- A glyph's parts that differ at a master or are missing come along (`parts`: false leaves them,
+  `"missing"` brings only those the document lacks), and the glyphs built from a taken one follow it, as after any command.
 - From a version or the saved document, a glyph taken at every master brings its metrics keys and
   its other layers (intermediate, alternate, color), and the parts of those layers come along too.
 - Components that do not stand where automatic alignment would put them in the other font stay

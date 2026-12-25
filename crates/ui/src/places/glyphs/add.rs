@@ -1,6 +1,8 @@
 //! Add Glyphs: a dialog over Glyphs. One types glyphs or checks languages or glyph sets, sees what the font lacks of them, and
 //! adds it in one step. What has its components in the font, or gets them in the same step, is built from them; the rest
-//! comes in empty.
+//! comes in empty. From Font (`add/from_font.rs`) takes glyphs with their drawings from another font.
+
+mod from_font;
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -8,11 +10,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
-use egui::{Align2, Key, ScrollArea, Ui, Vec2, pos2, vec2};
+use egui::{Align2, Color32, Key, Rect, ScrollArea, Ui, Vec2, pos2, vec2};
 use glyphcraft_engine::joined_letters::POSITIONAL_SUFFIXES;
 use glyphcraft_model::Font;
 use glyphcraft_model::glyphdata::{GlyphData, MAX_NAME_BYTES, validate};
 
+use self::from_font::Giving;
 use super::data::{Cover, Item, MAX_WISHES, Plan, Set, SetCover, Wish};
 use super::{Glyphs, GlyphsWords, dialog, fill};
 use crate::app::notices::counted;
@@ -32,6 +35,7 @@ craft::ui::words! {
         source: "glyphcraftAddGlyphs.type" = "Type";
         languages: "glyphcraftAddGlyphs.languages" = "Languages";
         sets: "glyphcraftAddGlyphs.sets" = "Glyph sets";
+        from_font: "glyphcraftAddGlyphs.fromFont" = "From Font…";
         characters: "glyphcraftAddGlyphs.characters" = "Characters, /names or A–Z";
         find_language: "glyphcraftAddGlyphs.findLanguage" = "Find language";
         find_set: "glyphcraftAddGlyphs.findSet" = "Find glyph set";
@@ -63,6 +67,7 @@ pub enum Source {
     Type,
     Languages,
     Sets,
+    Font,
 }
 
 /// What the glyphs shown were looked up for.
@@ -102,6 +107,8 @@ pub struct Adding {
     without: HashSet<Arc<str>>,
     /// The glyphs that are added; `None` when what is left out changed.
     wanted: Option<Rc<Plan>>,
+    /// The font glyphs are taken from.
+    giving: Giving,
 }
 
 /// What the hand did in a pass.
@@ -160,10 +167,27 @@ impl Adding {
         Adding { from, ..Adding::default() }
     }
 
+    /// Whether the engine was asked for something and has not answered.
+    pub(super) fn waits(&self) -> bool {
+        self.giving.waits()
+    }
+
+    /// The engine did not add the glyphs, and says `why`.
+    pub(super) fn refused(&mut self, why: &str) {
+        self.giving.refused(why);
+    }
+
+    /// Goes to another segment.
+    fn show(&mut self, from: Source) {
+        self.from = from;
+        self.find.clear();
+        self.begun = false;
+    }
+
     /// What is checked in the list that shows.
     fn picked(&self) -> &[String] {
         match self.from {
-            Source::Type => &[],
+            Source::Type | Source::Font => &[],
             Source::Languages => &self.languages,
             Source::Sets => &self.sets,
         }
@@ -212,6 +236,9 @@ impl Glyphs {
     }
 
     pub(super) fn add_dialog(&mut self, ui: &mut Ui, mut adding: Box<Adding>, cx: &mut PlaceCx<'_>, glyphs: &GlyphsWords) -> Option<Box<Adding>> {
+        if adding.from == Source::Font {
+            return Self::font_dialog(ui, adding, cx, glyphs);
+        }
         let words = Env::of(ui).words::<AddWords>();
         let titles = Env::of(ui).words::<ReadyWords>();
         if adding.asked.is_none() {
@@ -233,11 +260,7 @@ impl Glyphs {
         let main = counted(&t, &words.add, count);
         let built = fill(words.from_components.as_str(), "count", &t.count(wanted.built.len()));
         let empty = fill(words.empty.as_str(), "count", &t.count(wanted.empty()));
-        let tabs = [
-            Segment::words(Source::Type, words.source.as_str()),
-            Segment::words(Source::Languages, words.languages.as_str()),
-            Segment::words(Source::Sets, words.sets.as_str()),
-        ];
+        let tabs = tabs(&words);
         let Adding { text, find, begun, without, .. } = &mut *adding;
         let (done, closed) = dialog::show(ui, "glyphs.add", words.title.as_str(), WIDE, |ui| {
             let mut done = Done::default();
@@ -250,7 +273,7 @@ impl Glyphs {
                 let (name, typed) = match from {
                     Source::Type => (words.characters.as_str(), &mut *text),
                     Source::Languages => (words.find_language.as_str(), &mut *find),
-                    Source::Sets => (words.find_set.as_str(), &mut *find),
+                    Source::Sets | Source::Font => (words.find_set.as_str(), &mut *find),
                 };
                 let typed = match from {
                     Source::Type => dialog::live(ui, rect, name, typed, !*begun),
@@ -262,13 +285,7 @@ impl Glyphs {
                     done.check = list(ui, from, &lists, &picked, &words, &titles);
                 }
                 done.leave = preview(ui, &lacks, without, if asks { glyphs.nothing_missing.as_str() } else { "" });
-                let line = ui.allocate_space(vec2(ui.available_width(), size::line(18.0))).1;
-                let look = Look::of(ui);
-                let way = Way::of(line);
-                let anchor = way.anchor(Align2::LEFT_CENTER);
-                let first = way.rect(say(ui, way.pos(line.left_center()), anchor, &built, font(part::TEXT), look.quiet));
-                let next = way.pos(pos2(first.right() + 2.0 * part::M, line.center().y));
-                say(ui, next, anchor, &empty, font(part::TEXT), look.quiet);
+                counts(ui, &built, &empty);
             });
             let other = (from == Source::Languages).then(|| Button::new(glyphs.follow.as_str()).off(!new));
             done.press = panel::dialog_foot(ui, other, Button::new(words.cancel.as_str()), Button::new(&main).off(count == 0));
@@ -276,9 +293,7 @@ impl Glyphs {
         });
         let done = done.unwrap_or_default();
         if let Some(from) = done.from {
-            adding.from = from;
-            adding.find.clear();
-            adding.begun = false;
+            adding.show(from);
         }
         if let Some((key, on)) = done.check {
             if on && from == Source::Languages {
@@ -305,7 +320,7 @@ impl Glyphs {
         }
         if count > 0 && (done.enter || done.press == Some(DialogPress::Main)) {
             match from {
-                Source::Type => {}
+                Source::Type | Source::Font => {}
                 Source::Languages => {
                     if !self.follow_all(&adding.languages, cx) {
                         say_full(ui, cx);
@@ -332,7 +347,7 @@ impl Glyphs {
         let have = Rc::clone(&self.known.sets_have);
         let find = adding.find.trim();
         let rows = match adding.from {
-            Source::Type => Vec::new(),
+            Source::Type | Source::Font => Vec::new(),
             Source::Languages => {
                 let listing = cx.language_list();
                 adding.rows.open = true;
@@ -408,6 +423,7 @@ impl Glyphs {
                     items.extend(self.known.letters_of_set(cx, id));
                 }
             }
+            Source::Font => {}
         }
         let mut seen = HashSet::new();
         let mut lacks: Vec<Rc<Wish>> = Vec::new();
@@ -492,6 +508,27 @@ impl Glyphs {
     }
 }
 
+/// Where the glyphs can come from.
+fn tabs(words: &AddWords) -> [Segment<'_, Source>; 4] {
+    [
+        Segment::words(Source::Type, words.source.as_str()),
+        Segment::words(Source::Languages, words.languages.as_str()),
+        Segment::words(Source::Sets, words.sets.as_str()),
+        Segment::words(Source::Font, words.from_font.as_str()),
+    ]
+}
+
+/// Says how many glyphs are built from components and how many come in empty.
+fn counts(ui: &mut Ui, built: &str, empty: &str) {
+    let line = ui.allocate_space(vec2(ui.available_width(), size::line(18.0))).1;
+    let look = Look::of(ui);
+    let way = Way::of(line);
+    let anchor = way.anchor(Align2::LEFT_CENTER);
+    let first = way.rect(say(ui, way.pos(line.left_center()), anchor, built, font(part::TEXT), look.quiet));
+    let next = way.pos(pos2(first.right() + 2.0 * part::M, line.center().y));
+    say(ui, next, anchor, empty, font(part::TEXT), look.quiet);
+}
+
 /// The list of languages or sets, each with what the font lacks of it. Gives the one pressed, and whether it is to be checked.
 fn list(ui: &mut Ui, from: Source, lists: &Lists, picked: &[String], words: &AddWords, titles: &ReadyWords) -> Option<(String, bool)> {
     let mut pressed = None;
@@ -523,14 +560,40 @@ fn list(ui: &mut Ui, from: Source, lists: &Lists, picked: &[String], words: &Add
 fn preview(ui: &mut Ui, lacks: &Plan, without: &HashSet<Arc<str>>, nothing: &str) -> Option<(Arc<str>, bool)> {
     let look = Look::of(ui);
     let mut pressed = None;
+    cells(ui, lacks.wishes.len(), nothing, |ui, rect, nth| {
+        let Some(wish) = lacks.wishes.get(nth) else { return };
+        let out = is_out(without, &wish.name);
+        let response = press_on(ui, rect, ui.scope_id().with(("lacks", &wish.name)), &wish.name, true, !out);
+        if response.hovered() {
+            ui.painter().rect_filled(rect, look.radius_chip, look.hover);
+        }
+        let ink = if lacks.built.contains(&wish.name) { look.ink } else { look.pale };
+        let ink = if out { ink.gamma_multiply(part::OFF) } else { ink };
+        let sign = wish.sign();
+        if sign.is_empty() {
+            // A form or an alternate has no character to show.
+            name_in(ui, rect, &wish.name, ink);
+        } else {
+            say(ui, rect.center(), Align2::CENTER_CENTER, &sign, font(SIGN), ink);
+        }
+        if response.on_hover_text(&*wish.name).clicked() {
+            pressed = Some((Arc::clone(&wish.name), !out));
+        }
+    });
+    pressed
+}
+
+/// The paper with `count` glyphs in cells, each drawn by `cell` where it stands, by its place. `nothing` stands there when
+/// there are none.
+fn cells(ui: &mut Ui, count: usize, nothing: &str, mut cell: impl FnMut(&mut Ui, Rect, usize)) {
     dialog::paper(ui, part::M as i8, |ui| {
         let wide = ui.available_width();
         let columns = ((wide / CELL.x).floor() as usize).max(1);
-        let lines = lacks.wishes.len().div_ceil(columns);
+        let lines = count.div_ceil(columns);
         let high = lines.clamp(LINES.0, LINES.1) as f32 * CELL.y;
         if lines == 0 {
             let room = ui.allocate_space(vec2(wide, high)).1;
-            say(ui, room.center(), Align2::CENTER_CENTER, nothing, font(part::TEXT), look.quiet);
+            say(ui, room.center(), Align2::CENTER_CENTER, nothing, font(part::TEXT), Look::of(ui).quiet);
             return;
         }
         ui.set_min_height(high);
@@ -539,31 +602,19 @@ fn preview(ui: &mut Ui, lacks: &Plan, without: &HashSet<Arc<str>>, nothing: &str
         scroll.show_rows(ui, CELL.y, lines, |ui, seen| {
             for line in seen {
                 let row = ui.allocate_space(vec2(ui.available_width(), CELL.y)).1;
-                for (nth, wish) in lacks.wishes.iter().skip(line * columns).take(columns).enumerate() {
-                    let rect = Way::of(row).rect(egui::Rect::from_min_size(pos2(row.left() + nth as f32 * CELL.x, row.top()), CELL));
-                    let out = is_out(without, &wish.name);
-                    let response = press_on(ui, rect, ui.scope_id().with(("lacks", &wish.name)), &wish.name, true, !out);
-                    if response.hovered() {
-                        ui.painter().rect_filled(rect, look.radius_chip, look.hover);
-                    }
-                    let ink = if lacks.built.contains(&wish.name) { look.ink } else { look.pale };
-                    let ink = if out { ink.gamma_multiply(part::OFF) } else { ink };
-                    let sign = wish.sign();
-                    if sign.is_empty() {
-                        // A form or an alternate has no character to show.
-                        let name = kit::text::lay_in(ui.painter(), &wish.name, font(size::CAPTION), ink, CELL.x - part::XS);
-                        ui.painter().galley(Align2::CENTER_CENTER.anchor_size(rect.center(), name.size()).min, name, ink);
-                    } else {
-                        say(ui, rect.center(), Align2::CENTER_CENTER, &sign, font(SIGN), ink);
-                    }
-                    if response.on_hover_text(&*wish.name).clicked() {
-                        pressed = Some((Arc::clone(&wish.name), !out));
-                    }
+                for (at, nth) in (line * columns..count).take(columns).enumerate() {
+                    let rect = Rect::from_min_size(pos2(row.left() + at as f32 * CELL.x, row.top()), CELL);
+                    cell(ui, Way::of(row).rect(rect), nth);
                 }
             }
         });
     });
-    pressed
+}
+
+/// Writes the name of a glyph that has nothing to show in the middle of its cell.
+fn name_in(ui: &Ui, rect: Rect, name: &str, ink: Color32) {
+    let name = kit::text::lay_in(ui.painter(), name, font(size::CAPTION), ink, CELL.x - part::XS);
+    ui.painter().galley(Align2::CENTER_CENTER.anchor_size(rect.center(), name.size()).min, name, ink);
 }
 
 #[cfg(test)]
