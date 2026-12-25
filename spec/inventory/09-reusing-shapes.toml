@@ -583,7 +583,7 @@ guesses = [
   "Parts without anchors to meet by get the default ones of Set Anchors, unless that would change another glyph; then the letters that need them are left as they are, and the reason names the glyph.",
   "When a letter is refused, the others are given the mark without it; if the font would then still change where it may not, nothing is given at all.",
   "The mark has to be a glyph of the font; it may still be empty.",
-  "A letter that is added gets the kerning groups of its base, the left one of its first letter and the right one of its last, but none on a side where a mark reaches past the advance width by more than a hundredth of the em in any master, measured along the italic angle (dcaron, lcaron, tcaron). A letter that was in the font keeps the groups it has, also none.",
+  "A letter that is added gets the kerning groups of its base, the left one of its first letter and the right one of its last, but none on a side where a mark reaches past the advance width by more than a hundredth of the em in any master, measured along the italic angle (dcaron, lcaron, tcaron). The group above is that of the base only where no mark is drawn higher than it by more than that in any master, and the group below only where none is drawn lower (eacute, scedilla). A master where the base or the mark is empty is passed over, so a letter with nothing to measure gets every group of its base. A letter that was in the font keeps the groups it has, also none.",
 ]
 
 [[behavior]]

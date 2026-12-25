@@ -390,6 +390,7 @@ impl<'l> Decision<'l> {
         let mut out = Given { font: made.font, added: Vec::new(), changed: Vec::new(), waiting: Vec::new(), skipped: Vec::new() };
         let mut waiting: HashMap<usize, String> = verdict.waiting.into_iter().collect();
         for (at, wanted) in self.letters.into_iter().enumerate() {
+            work::check()?;
             let letter = wanted.letter;
             if let Some(why) = wanted.refused {
                 out.skipped.push((letter.name.clone(), why));
