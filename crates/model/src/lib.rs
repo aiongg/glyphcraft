@@ -47,6 +47,7 @@ mod rename;
 mod resolve;
 mod shape_info;
 pub mod shown_metrics;
+pub mod signature;
 pub mod smart;
 pub mod smart_stuff;
 pub mod strike;
