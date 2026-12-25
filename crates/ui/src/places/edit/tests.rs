@@ -872,8 +872,8 @@ fn a_letter_pressed_in_glyphs_goes_where_the_selection_is() {
     assert_eq!(written(&t), ["nonho", "h"]);
 }
 
-/// A click on the empty paper deselects what is selected inside the letter, and the next one the letter: no line has the label
-/// in use any more, and a letter opens again with a click.
+/// A click on the empty paper deselects everything: the points, the letter and the line, none of which has the label in use any
+/// more. A letter opens again with a click.
 #[test]
 fn a_click_on_the_empty_paper_deselects() {
     let mut t = edit_of(with_text("n", 200.0));
@@ -881,9 +881,7 @@ fn a_click_on_the_empty_paper_deselects() {
     chord(&mut t, "a");
     assert!(!t.app.tools.selection.is_empty());
     click(&mut t, pos2(paper.right() - 40.0, paper.bottom() - 40.0));
-    assert!(t.app.tools.selection.is_empty() && found(&mut t, "Delete Line").is_some());
-    click(&mut t, pos2(paper.right() - 40.0, paper.bottom() - 40.0));
-    assert!(found(&mut t, "Delete Line").is_none());
+    assert!(t.app.tools.selection.is_empty() && found(&mut t, "Delete Line").is_none());
     press(&mut t, "o");
     assert_eq!(written(&t), ["n", "o"]);
     assert_eq!(held(&t), "o");
@@ -2396,20 +2394,13 @@ fn escape_ends_what_is_open_before_it_puts_the_tool_down() {
         key(&mut t, "Escape", json!({}));
         t.frames(2);
         assert_eq!((on(&t), t.app.tools.toolbox.open()), (tool, false), "{tool}");
-        if !t.app.tools.selection.is_empty() {
-            // What was drawn is still selected.
-            key(&mut t, "Escape", json!({}));
-            t.frames(2);
-            assert_eq!((on(&t), t.app.tools.selection.is_empty()), (tool, true), "{tool}");
-        }
         key(&mut t, "Escape", json!({}));
         t.frames(2);
         assert_eq!(on(&t), "select", "{tool}");
     }
 }
 
-/// Escape lets go of what is chosen inside the letter, then puts down the tool, and only then lets go of the letter: every tool
-/// of the rail, also at a weight
+/// Escape puts down every tool of the rail before it lets go of the letter, also with something chosen and at a weight
 /// between two drawings, where nothing can be drawn.
 #[test]
 fn escape_puts_down_every_tool() {
@@ -2423,14 +2414,9 @@ fn escape_puts_down_every_tool() {
             chord(&mut t, "a");
             go(&mut t, json!({"place": "edit", "tool": button.id, "weight": weight}));
             t.frames(4);
-            let tool_on = |t: &TestApp| t.app.places.as_ref().unwrap().first.made["edit"].held_tool();
-            for _ in 0..2 {
-                if tool_on(&t) != "select" {
-                    key(&mut t, "Escape", json!({}));
-                    t.frames(4);
-                }
-            }
-            let on = tool_on(&t);
+            key(&mut t, "Escape", json!({}));
+            t.frames(4);
+            let on = t.app.places.as_ref().unwrap().first.made["edit"].held_tool();
             // The letter is still held.
             let holds = held(&t);
             if on != "select" || holds != "n" {
@@ -2528,27 +2514,17 @@ fn a_drag_on_a_label_selects_and_changes_nothing() {
     assert!((stands(&t).0 - size).abs() < 0.01, "{size} {}", stands(&t).0);
 }
 
-/// Escape lets go of a picture before it lets go of the glyph. After that Enter, a drawing tool and the button in Layers each
-/// bring the glyph back.
+/// Enter, a drawing tool and the button in Layers each bring back the glyph one let go of, where it was.
 #[test]
 fn a_glyph_one_let_go_of_comes_back() {
-    use glyphcraft_engine::imagery::{Rgba8, to_png};
-    let file = std::env::temp_dir().join(format!("glyphcraft-way-back-{}.png", std::process::id()));
-    std::fs::write(&file, to_png(&Rgba8 { width: 100, height: 50, pixels: vec![0xff; 100 * 50 * 4] }).unwrap()).unwrap();
     let offers = |t: &mut TestApp| {
         let all = t.ok("ui.elements", json!({"limit": 2000}));
         all["elements"].as_array().unwrap().iter().any(|e| e["label"] == "Edit h")
     };
     for way in ["Enter", "p", "Layers"] {
-        let mut s = with_text("nh", 300.0);
-        s.execute("glyph.addImage", &json!({"files": [file.to_string_lossy()], "glyphs": ["h"]})).unwrap();
-        let mut t = edit_of(s);
+        let mut t = edit_of(with_text("nh", 300.0));
         go(&mut t, json!({"place": "edit", "glyph": "h", "fit": false}));
-        t.app.view.display.image = true;
-        t.app.tools.image = true;
-        t.frames(2);
-        key(&mut t, "Escape", json!({}));
-        assert!(!t.app.tools.image && !offers(&mut t), "{way}: the glyph is still selected");
+        assert!(!offers(&mut t), "{way}: the glyph is selected");
         key(&mut t, "Escape", json!({}));
         t.frames(2);
         assert!(offers(&mut t), "{way}");
@@ -2562,7 +2538,6 @@ fn a_glyph_one_let_go_of_comes_back() {
         key(&mut t, "v", json!({}));
         assert!(draws(&mut t), "{way}");
     }
-    let _ = std::fs::remove_file(&file);
 }
 
 /// Another place can open a glyph in a line of its own: selected, and large.

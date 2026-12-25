@@ -333,8 +333,6 @@ pub struct Canvas {
     sized: bool,
     /// Space is held: only the letters show.
     clean: bool,
-    /// Something inside the letter was selected as the button went down ([`Canvas::click_beside`]).
-    had: bool,
     /// The tool that is on types: what one has in hand is the caret.
     types: bool,
     /// The letter a text was offered for, until its text is shaped ([`Canvas::insist`]).
@@ -416,13 +414,8 @@ impl Canvas {
         self.chosen = Some(id);
     }
 
-    /// A click where [`Canvas::is_beside`] says so. What is selected inside the letter goes first ([`ONE_BY_ONE`]). Then a click
-    /// in the band of a line selects that line, and one elsewhere deselects.
+    /// A click where [`Canvas::is_beside`] says so: in the band of a line it selects that line, elsewhere it deselects.
     pub fn click_beside(&mut self, at: Pos2, cx: &mut PlaceCx<'_>) {
-        if ONE_BY_ONE && std::mem::take(&mut self.had) && self.held.is_some() {
-            drop_inside(cx);
-            return;
-        }
         let y = |y: f64| self.eye.to_screen((0.0, y).into()).y;
         let line = self.laid.blocks.iter().find(|block| at.y >= y(self.top_of(block)) && at.y < y(block.bottom)).map(|block| block.text);
         match line {
@@ -1705,16 +1698,6 @@ fn start_of(line: &Line) -> Point {
     Point::new(if line.to_left { area.x1 } else { area.x0 }, area.y0)
 }
 
-/// Whether Escape and a click on the empty paper first let go of what is selected inside the letter, and only the next one of
-/// the letter. Without it one of them lets go of everything.
-const ONE_BY_ONE: bool = true;
-
-/// Whether something is selected inside the letter that is drawn.
-fn has_inside(cx: &mut PlaceCx<'_>) -> bool {
-    let tools = &cx.old_window().tools;
-    tools.image || !tools.selection.is_empty()
-}
-
 /// Lets go of what is selected inside the letter.
 fn drop_inside(cx: &mut PlaceCx<'_>) {
     let tools = &mut cx.old_window().tools;
@@ -2236,10 +2219,6 @@ impl Place for Edit {
         }
         let types = self.tool_on().is_some_and(|tool| tool.types());
         self.canvas.types = types;
-        // The tools of the canvas let go of it with the same press.
-        if ui.input(|i| i.pointer.primary_pressed()) {
-            self.canvas.had = self.tool_on().is_some_and(|tool| tool.draws()) && has_inside(cx);
-        }
         if types {
             craft_ext::ui::runtime::keys::gate::writing(ui.ctx(), true);
         }
@@ -2455,11 +2434,6 @@ impl Place for Edit {
             kern.leave_large(cx);
             return true;
         }
-        let inside = ONE_BY_ONE && self.tool_on().is_some_and(|tool| tool.draws()) && has_inside(cx);
-        if inside {
-            drop_inside(cx);
-            return true;
-        }
         if self.leads_back(cx) {
             return false;
         }
@@ -2469,8 +2443,12 @@ impl Place for Edit {
             self.choose("select", cx);
             return true;
         }
-        drop_inside(cx);
-        self.canvas.let_go();
+        let selection = &mut cx.old_window().tools.selection;
+        if !selection.is_empty() {
+            *selection = Selection::new();
+        } else {
+            self.canvas.let_go();
+        }
         true
     }
 
