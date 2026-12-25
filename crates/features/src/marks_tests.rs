@@ -456,7 +456,7 @@ fn a_glyph_that_offers_a_mark_two_anchors_is_warned_about() {
     };
     let out = write(&input, MarkTags::default());
     assert_eq!(out.warnings.len(), 1, "{:?}", out.warnings);
-    assert!(out.warnings[0].starts_with("1 glyphs") && out.warnings[0].contains("`a` with `acutecomb` (`top` and `topOther`)"));
+    assert!(out.warnings[0].starts_with("1 glyph offers") && out.warnings[0].contains("`a` with `acutecomb` (`top` and `topOther`)"));
     // Both lookups are still written, in name order.
     assert_eq!(out.generated.lookups.iter().filter(|l| l.feature == MARK).map(|l| l.class.as_str()).collect::<Vec<_>>(), ["top", "topOther"]);
 

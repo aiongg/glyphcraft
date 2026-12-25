@@ -33,6 +33,8 @@ pub struct ToolSettings {
     pub lever_ratio: f64,
     /// Power Nudge is on (`path.togglePowerNudge`).
     pub power_nudge: bool,
+    /// The keys up and down move along the slant of the master (`path.toggleMoveAlongSlant`).
+    pub along_slant: bool,
     /// Sliding is on: an arrow key slides the one selected node along its outline.
     pub slide: bool,
     /// Tunni lines are showing (`view.showTunniLines`), so their lines and points can be dragged.
@@ -83,6 +85,7 @@ impl Default for ToolSettings {
             origin: Default::default(),
             lever_ratio: crate::drag_aids::DEFAULT_LEVER_RATIO,
             power_nudge: false,
+            along_slant: false,
             slide: false,
             tunni_lines: false,
             curve_tension: crate::rapid::DEFAULT_TENSION,

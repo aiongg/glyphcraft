@@ -1526,11 +1526,18 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "{on?: bool (default: the other one)} shows the window with places, or the one with panels; the choice is kept in the setting `appearance.newWindow`",
     ),
     window(
+        "view.featureCodes",
+        "Show Feature Codes",
+        &[],
+        None,
+        "{on?: bool (default: the other one)} shows every chip of a feature with its code of four letters, or with its name; the choice is kept in the setting `appearance.featureCodes`",
+    ),
+    window(
         "places.go",
         "Go to Place",
         &[],
         None,
-        "{place: start | glyphs | edit | marks | features | weights | proof | release, glyph?: name, master?: id (goes to the place it is drawn at; weights: brings Masters to the front with it selected, and beside an Edit it is linked to no line moves), fit?: bool (edit: false leaves the zoom as it is, where the glyph is otherwise shown large), line?: new (edit: the glyph, or the caret, in a new line), side?: left | right (edit), weight?: index in the row of masters and instances, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (edit), pair?: [name, name] (edit), spot?: name of an anchor (marks), tool?: id of a tool (edit; the places draw, space and kern of older versions open edit with the tool select, space or kern, and change and compare open it with the panel Batch Edit or Compare), view?: masters | styles | axes | letter | word (weights), color?: shape | layers (edit: the color of the selected shapes, the list of color layers), rows?: {layer: id, shapes: [index]} (edit: the paths and components whose rows are lit in the panel Layers, once that drawing shows), checks?: font | files (edit: what the panel Checks is about), transform?: panel | batch (edit: the panel Transform shows its first tab, or Batch Edit gets a step that scales unless one scales, slants or moves; opens no panel), batch?: bool (edit, in the first place: the view of Batch Edit opens once its panel shows, where its recipe does something), step?: {kind: shape | accent | replace, part: name (shape: a corner glyph or a cap; accent: a mark; replace: the new part, which may be left open), from?: name (replace: the part it takes the place of), height?: baseline | xHeight | capHeight | ascender | descender, side?: left | right | both, source?: name of the glyph the shape comes from (all three with shape)} (place change, in the first place: Batch Edit shows this step alone for all glyphs in every master, and one's own recipe comes back when the panel closes), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), with?: saved | id of a version, or path?: a font file (edit: the panel Compare sets the font against it), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), groups?: name of a glyph (edit, with the tool kern: the kerning groups large, at that glyph), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
+        "{place: start | glyphs | edit | marks | features | weights | proof | release, glyph?: name, master?: id (goes to the place it is drawn at; weights: brings Masters to the front with it selected, and beside an Edit it is linked to no line moves), fit?: bool (edit: false leaves the zoom as it is, where the glyph is otherwise shown large), line?: new (edit: the glyph, or the caret, in a new line), side?: left | right (edit), weight?: index in the row of masters and instances, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (edit), pair?: [name, name] (edit), spot?: name of an anchor (marks), tool?: id of a tool (edit; the places draw, space and kern of older versions open edit with the tool select, space or kern, and change and compare open it with the panel Batch Edit or Compare), view?: masters | styles | axes | letter | word (weights), color?: shape | layers (edit: the color of the selected shapes, the list of color layers), rows?: {layer: id, shapes: [index]} (edit: the paths and components whose rows are lit in the panel Layers, once that drawing shows), checks?: font | files (edit: what the panel Checks is about), transform?: panel | batch (edit: the panel Transform shows its first tab, or Batch Edit gets a step that scales unless one scales, slants or moves; opens no panel), batch?: bool (edit, in the first place: the view of Batch Edit opens once its panel shows, where its recipe does something), step?: {kind: shape | accent | replace | space, part: name (shape: a corner glyph or a cap; accent: a mark; replace: the new part, which may be left open), from?: name (replace: the part it takes the place of), height?: baseline | xHeight | capHeight | ascender | descender, side?: left | right | both, source?: name of the glyph the shape comes from (all three with shape), way?: optical | tight | fixed, a?: units added to each sidebearing (optical), white?: units beside a straight side where the master has none of n, o, v, H, O and V (optical), b?: percent of the em (fixed), like?: [names] of glyphs the others are spaced like beside n, o, v, H, O and V (all five with space)} (place change, in the first place: Batch Edit shows this step alone, for all glyphs in every master, or with space in the master in use and, where several glyphs are selected in Glyphs and the one in Edit is among them, for those; and one's own recipe comes back when the panel closes), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), with?: saved | id of a version, or path?: a font file (edit: the panel Compare sets the font against it), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), groups?: name of a glyph (edit, with the tool kern: the kerning groups large, at that glyph), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
     ),
     window(
         "places.arrange",
@@ -1600,6 +1607,13 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "{} bring the panel Transform to the front, with its tab Transform; with several glyphs selected in Glyphs, the panel Batch Edit with a step that scales them; refused while the window with panels shows",
     ),
     window(
+        "places.makeShape",
+        "Make Shape",
+        &["Glyph"],
+        None,
+        "{} makes a shared part of the drawing selected in Edit and selects it there: a corner shape of nodes at a corner, a stroke end of nodes across the end of a stroke, a component of whole paths; equal drawings of the glyph become the same part, in every master that matches, and the glyph looks as before. glyph.shapeFromSelection says beforehand what it gives; the three commands it names take the drawing as parameters. Refused with the reason where nothing can be made, and while the window with panels shows",
+    ),
+    window(
         "places.addToOthers",
         "Add to Other Glyphs",
         &["Glyph"],
@@ -1612,6 +1626,20 @@ pub(super) const ROWS: &[WindowSpec] = &[
         &["Glyph"],
         None,
         "{glyph?: name, layer?: id, components?: [index], hints?: [index] (corner shapes, stroke ends, segment components and brushes, by their place among the hints of the layer)} opens the glyph picker for a part: This Glyph replaces it in this glyph, All Glyphs opens the panel Batch Edit and its view with the step that replaces it everywhere; the font stays as it is until one is chosen. Without components and hints it takes the part that is selected in Edit. Parts that draw with different glyphs are only replaced in this glyph. Refused in a locked glyph, for parts of different kinds, and while the window with panels shows",
+    ),
+    window(
+        "places.makeLigature",
+        "Make Ligature",
+        &["Glyph"],
+        None,
+        "{} makes a ligature of the letters side by side that are selected in Edit: a range with Text, the pair with Kerning, else the held letter and the next one, or the one before it at the end of a line. The new glyph stands in their place and is held, and its feature goes on in this line. A ligature the font has is shown the same way. Refused when no such letters are selected and while Edit does not show",
+    ),
+    window(
+        "places.makeLigatureWithPrevious",
+        "Make Ligature with Previous Letter",
+        &[],
+        None,
+        "{} as places.makeLigature, of the held letter and the one before it",
     ),
     window(
         "places.colorShape",

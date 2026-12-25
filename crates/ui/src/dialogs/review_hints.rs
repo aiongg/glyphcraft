@@ -23,11 +23,13 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use craft::ui::sections::{DialogRole, FooterButton};
 use egui::Ui;
+use glyphcraft_engine::font_changes::FontChange;
 use glyphcraft_engine::hinting::ps_hints;
-use glyphcraft_engine::model::Font;
+use glyphcraft_engine::model::{Font, ShapeId};
 use serde_json::{Value, json};
 
 use super::windows;
+use crate::app::carry::Names;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::canvas::hinting::ReviewState;
 use crate::canvas::hinting::commands::{hints_of, layer, neighbour};
@@ -48,7 +50,7 @@ craft::ui::words! {
         done: "glyphcraftReviewHints.done" = "Done";
         /// Before the reviewed hint's place among the hints of the direction.
         hint: template "glyphcraftReviewHints.hint" = "Hint {at} of {count}";
-        none: "glyphcraftReviewHints.none" = "The layer has no hints in this direction.";
+        none: "glyphcraftReviewHints.none" = "No hints in this direction";
     }
 }
 
@@ -74,13 +76,15 @@ impl Review {
         let l = layer(font, &state.glyph, &state.layer).ok()?;
         let total = ps_hints(l).map(|h| h.len()).unwrap_or(0);
         let list = hints_of(l, state.horizontal).ok()?;
+        // A hint holds on to the outline, not to the place a super-smooth node was drawn at.
+        let outline = l.resolved();
         let reviewed = state.hint.and_then(|h| list.iter().position(|(i, _)| *i == h).map(|at| (at, h)));
         let (origin, size) = reviewed
             .and_then(|(at, _)| list.get(at))
             .map(|(_, h)| {
-                let origin = h.origin.position(l, h.horizontal).ok();
+                let origin = h.origin.position(&outline, h.horizontal).ok();
                 let size = match (&h.other, origin) {
-                    (Some(other), Some(o)) => other.position(l, h.horizontal).ok().map(|v| v - o),
+                    (Some(other), Some(o)) => other.position(&outline, h.horizontal).ok().map(|v| v - o),
                     _ => None,
                 };
                 (origin, size)
@@ -97,6 +101,26 @@ impl Review {
             next: neighbour(&list, state.hint, true),
         })
     }
+}
+
+/// Keeps the dialog on its hint when the font changes. Where that is gone, the next one of the direction is reviewed, else the last,
+/// and where there was none, the first that comes.
+pub(crate) fn carry(state: &mut ReviewState, change: &FontChange, names: &Names<'_>) {
+    if !state.open {
+        return;
+    }
+    let hints = |font: &Font, state: &ReviewState| -> Vec<(usize, ShapeId)> {
+        let Ok(layer) = layer(font, &state.glyph, &state.layer) else { return Vec::new() };
+        let list = hints_of(layer, state.horizontal).unwrap_or_default();
+        list.into_iter().filter_map(|(at, _)| Some((at, layer.info.hints.get(at)?.id))).collect()
+    };
+    let old = hints(&change.before, state);
+    names.glyph(&mut state.glyph);
+    let reviewed = old.iter().enumerate().find(|(_, (at, _))| Some(*at) == state.hint).map(|(place, (_, id))| (place, *id));
+    let new = hints(&change.after, state);
+    let same = reviewed.and_then(|(_, id)| new.iter().find(|(_, now)| *now == id && !id.is_none()));
+    let place = reviewed.map_or(0, |(place, _)| place);
+    state.hint = same.or_else(|| new.get(place)).or_else(|| new.last()).map(|(at, _)| *at);
 }
 
 fn shell(params: Value) -> Msg {

@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 use crate::event::{Key, KeyEvent};
 use crate::free_parts::Freed;
 use crate::output::{Action, Invocation};
-use crate::select::{MoveMode, move_params};
+use crate::select::{By, MoveMode, move_params};
 use crate::tool::Context;
 
 /// One key binding, for `tool.list`, the keyboard-shortcut docs and tests.
@@ -47,6 +47,12 @@ pub const KEYMAP: &[KeyBinding] = &[
         note: "the font's increments: plain, Shift, Cmd; Alt moves only the selected points, Ctrl+Alt nudges; a component that automatic alignment sets beside others is taken out of it first, in the same step",
     },
     KeyBinding {
+        keys: "Up, Down",
+        when: "editView",
+        command: "selection.move",
+        note: "with Move Along Slant on, in a master with an italic angle: along that angle, with the same modifiers",
+    },
+    KeyBinding {
         keys: "Left, Right, Up, Down",
         when: "editView",
         command: "path.slideNode",
@@ -55,6 +61,7 @@ pub const KEYMAP: &[KeyBinding] = &[
     KeyBinding { keys: "Return", when: "editView", command: "path.toggleNodeType", note: "the selected on-curve nodes" },
     KeyBinding { keys: "Return", when: "editView", command: "anchor.editName", note: "with one anchor selected alone" },
     KeyBinding { keys: "Alt+Return", when: "editView", command: "path.toggleNodeTypeKeepingOutline", note: "the selected on-curve nodes" },
+    KeyBinding { keys: "Alt+Shift+Return", when: "editView", command: "path.toggleSuperSmooth", note: "the selected on-curve nodes" },
     KeyBinding { keys: "Delete", when: "editView", command: "edit.delete", note: "the selection" },
     KeyBinding { keys: "Backspace", when: "tool:draw", command: "edit.delete", note: "the last node of the path being drawn" },
     KeyBinding { keys: "Shift+Delete", when: "editView", command: "path.deleteAndBreak", note: "the selected points" },
@@ -174,7 +181,8 @@ pub fn edit_view_key(cx: &Context<'_>, ev: &KeyEvent, every: bool) -> Option<Act
             };
             let freed = if step == 0.0 { None } else { Freed::of(scene, sel, every) };
             let moves = freed.as_ref().map_or(sel, |freed| &freed.moves);
-            let moved = Invocation::new("selection.move", move_params(scene, moves, dx, dy, mode, false));
+            let along = cx.settings.along_slant && dy != 0.0 && scene.slant != 0.0;
+            let moved = Invocation::new("selection.move", move_params(scene, moves, By { dx, dy, along }, mode, false));
             let invocation = match &freed {
                 Some(freed) => freed.before(moved),
                 None => moved,
@@ -200,7 +208,7 @@ pub fn edit_view_key(cx: &Context<'_>, ev: &KeyEvent, every: bool) -> Option<Act
                 return Some(Action::Run { invocation: Invocation::new(id, params) });
             }
             params.insert("points".into(), json!(points.iter().map(|&(s, n)| [s, n]).collect::<Vec<_>>()));
-            Some(run("path.toggleNodeTypeKeepingOutline", params))
+            Some(run(if m.shift { "path.toggleSuperSmooth" } else { "path.toggleNodeTypeKeepingOutline" }, params))
         }
         Key::Delete | Key::Backspace if !m.ctrl => {
             if sel.is_empty() {

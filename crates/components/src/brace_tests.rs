@@ -258,3 +258,28 @@ fn an_accent_placed_by_hand_on_an_intermediate_layer_leaves_the_width_to_the_let
     place(&mut f, [Alignment::Default, Alignment::Disabled]);
     assert_eq!(align_layer(&f, &built_in(), "Aacute", "Aacute-500").unwrap(), None);
 }
+
+/// Each layer has gaps of its own, also one between the masters, where the base is drawn or interpolated.
+#[test]
+fn a_row_on_an_intermediate_layer_keeps_its_gap() {
+    let row = |master: &str, second: f64, width: f64| {
+        let mut l = comps(master, &["A", "A"]);
+        l.shapes[1] = Shape::Component(Component::new("A", second, 0.0));
+        l.width = width;
+        l
+    };
+    let mut old = font();
+    // `A` is 400, 500, 550 and 600 wide.
+    let layers = vec![
+        row("light", 360.0, 760.0),
+        brace(row("light", 450.0, 950.0), "AA-500", 500.0),
+        brace(row("light", 520.0, 1070.0), "AA-700", 700.0),
+        row("bold", 600.0, 1200.0),
+    ];
+    old.glyphs.push(glyph("AA", "Letter", layers));
+    let mut new = old.clone();
+    new.glyph_mut("A").unwrap().layers[1].width = 520.0;
+    let new = realign(&old, new, &built_in()).unwrap();
+    let got: Vec<(f64, f64)> = new.glyph("AA").unwrap().layers.iter().map(|l| (translation(l, 1).0, l.width)).collect();
+    assert_eq!(got, [(360.0, 760.0), (470.0, 990.0), (530.0, 1090.0), (600.0, 1200.0)]);
+}

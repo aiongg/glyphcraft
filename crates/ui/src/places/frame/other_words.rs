@@ -52,6 +52,7 @@ const LEADS: &[(&str, &str)] = &[
     ("place.weights", "master, weights"),
     ("place.release", "release"),
     ("glyph.makeAlternate", "alternate, alternates"),
+    ("places.makeLigature", "ligature, ligatures"),
     ("file.importOutlines", "svg, illustrator, adobe illustrator, artwork, logo, import svg, svg import"), // brand-ok: typed, never shown
 ];
 
@@ -82,7 +83,7 @@ const PANELS: &[(&str, &str)] = &[
     ("edit.usedIn", "related glyphs, components, parts, composites, references, uses"),
     ("edit.preview", "preview panel, waterfall, text preview, test string"),
     ("edit.palettes", "color palettes, colour palettes, cpal, swatches"),
-    ("edit.batch", "change, change many glyphs, actions, recipe, transform many, small caps, bold, slant, italic, scale, filters"),
+    ("edit.batch", "change, change many glyphs, actions, recipe, transform many, small caps, bold, slant, italic, scale, spacing, filters"),
     ("edit.compare", "compare fonts, compare versions, differences, diff, merge, versions, what changed"),
     ("edit.checks", "font audit, validation, test, qa, errors, problems, lint"),
     ("edit.marks", "anchors panel, mark places, diacritics, mark cloud"),
@@ -149,6 +150,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("glyph.newGlyph", "add glyph, new character, add letter"),
     ("glyph.addGlyphs", "add glyph, generate glyphs, new letters, character set"),
     ("glyph.duplicateGlyph", "copy glyph, clone"),
+    ("places.makeLigature", "join letters, combine letters, liga, dlig, fi, ligature glyph"),
     ("glyph.makeAlternate", "alternate letter, stylistic set, variant, second form, ss01, swash"),
     ("glyph.removeGlyph", "delete glyph, clear"),
     ("glyph.updateGlyphInfo", "rename to standard, auto name, unicode, generate unicode, glyph data"),
@@ -157,6 +159,10 @@ const COMMANDS: &[(&str, &str)] = &[
     ("glyph.addComponent", "insert reference, add part, add a part, link glyph, element reference"),
     ("glyph.componentFromSelection", "make reference, make part, symbol"),
     ("glyph.decomposeGlyph", "unlink reference, expand component, flatten component, break link"),
+    (
+        "places.makeShape",
+        "make corner shape, make stroke end, make component, make serif, shared serif, corner component, cap component, component from selection, make reference, make part, symbol",
+    ),
     ("places.addToOthers", "many glyphs, serifs everywhere, add serifs, add a serif to all, copy to other glyphs, add accents, propagate, batch"),
     (
         "places.replacePart",
@@ -168,7 +174,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("font.buildFromConstructions", "accent recipes, glyph construction, generate glyphs"),
     ("glyph.updateMetrics", "metrics keys, linked metrics, sync metrics, update sidebearings"),
     ("glyph.transformMetrics", "tracking, letterspacing, change width, tighten, loosen, scale width"),
-    ("spacing.autoSpace", "autospace, automatic spacing, letterspacer, ht letterspacer, optical spacing"),
+    ("spacing.autoSpace", "autospace, automatic spacing, first spacing, side bearings, letterspacer, ht letterspacer, optical spacing"),
     ("spacing.centerInWidth", "center glyph, centre, equal sidebearings, tabular"),
     ("glyph.setAnchors", "add anchors, attachment points, mark positions, accent places, diacritic places, usual places"),
     ("glyph.matchMasters", "fix compatibility, make compatible, point order, match points"),
@@ -195,7 +201,8 @@ const COMMANDS: &[(&str, &str)] = &[
     ("path.loopCorner", "open corner, overlap corner"),
     ("path.makeInkTrap", "inktrap, light trap"),
     ("path.setCurveTension", "tension, fit curve, curvature, superness"),
-    ("path.harmonizeNodes", "g2, smooth curvature, green harmony, supersmooth, smooth nodes"),
+    ("path.harmonizeNodes", "g2, smooth curvature, green harmony, smooth nodes"),
+    ("path.toggleSuperSmooth", "supersmooth, super-smooth node, star node, curvature continuity"),
     ("path.harmonizeHandles", "balance handles, equalize handles, tunni"),
     ("path.convertToCubic", "postscript curves, bezier, to cubic"),
     ("path.convertToQuadratic", "truetype curves, to quadratic"),
@@ -203,6 +210,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("path.selectionToBackground", "copy to mask, copy to background"),
     ("path.swapWithBackground", "swap mask, exchange background"),
     ("path.togglePowerNudge", "nudge, interpolated nudge, move neighbours"),
+    ("path.toggleMoveAlongSlant", "italic nudge, slanted arrow keys, italic angle"),
     ("filter.offsetCurve", "expand path, stroke, contour, inset, outset, embolden, parallel path, outline stroke"),
     ("filter.roundCorners", "rounded corners, corner radius"),
     ("filter.roundedFont", "round stems, rounded ends, soft"),

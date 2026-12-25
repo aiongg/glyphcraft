@@ -24,6 +24,7 @@ use serde_json::{Map, Value};
 
 use super::layers::PaintCx;
 use crate::app::GlyphCraftApp;
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 
 /// Most screen points the shown drawings of one frame flatten into, all paths together.
@@ -115,7 +116,7 @@ fn drawings(app: &mut GlyphCraftApp) -> Vec<ReporterDrawing> {
 
 /// Runs the reporter on the edited layer at `scale`, under the reporters' limits.
 fn run(font: &Font, glyph: &Glyph, layer: &Layer, plugin: &Plugin, params: &Map<String, Value>, scale: f64) -> Result<Drawing, Error> {
-    let input = LayerInput::from_layer(font, glyph, layer)?.with_view(scale, true).to_json()?;
+    let input = LayerInput::of_outline(font, glyph, layer)?.with_view(scale, true).to_json()?;
     let params = serde_json::to_vec(params).map_err(|e| Error::Output(e.to_string()))?;
     let out = plugin.call_limited(&input, &params, &Limits::for_kind(Kind::Reporter))?;
     Drawing::parse(&out)
@@ -142,7 +143,13 @@ pub fn front(cx: &PaintCx<'_>) {
     let tongue = Tongue::of_ctx(cx.painter.ctx());
     for shown in reporters {
         if let Some(error) = &shown.error {
-            cx.painter.text(at, Align2::LEFT_TOP, format!("{}: {}", shown.name, tongue.message(error)), FontId::proportional(size), t.audit_fail);
+            cx.painter.text(
+                at,
+                Align2::LEFT_TOP,
+                format!("{}: {}", shown.name, plain_text::reason(&tongue, error, None)),
+                FontId::proportional(size),
+                t.audit_fail,
+            );
             at.y += size * ERROR_LINE;
         }
     }

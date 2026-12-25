@@ -377,6 +377,39 @@ mod tests {
         assert_eq!(save(&load(&bytes).unwrap()).unwrap(), bytes);
     }
 
+    /// The file has the node where it was drawn, with its mark, also where the outline has it elsewhere.
+    #[test]
+    fn super_smooth_nodes_round_trip_as_they_are_drawn() {
+        use glyphcraft_model::{Background, Node, NodeKind, Path, Shape};
+        let bowl = |far: f64, smooth: bool| {
+            let points = [(-300.0, 300.0), (-300.0, 120.0), (-100.0, 0.0), (0.0, 0.0), (250.0, 0.0), (400.0, far), (400.0, 400.0)];
+            let kind = |i: usize| {
+                if i == 0 {
+                    NodeKind::Line
+                } else if i.is_multiple_of(3) {
+                    NodeKind::Curve
+                } else {
+                    NodeKind::OffCurve
+                }
+            };
+            let mut nodes: Vec<Node> = points.iter().enumerate().map(|(i, p)| Node::new(p.0, p.1, kind(i))).collect();
+            nodes[3].smooth = smooth;
+            nodes[3].set_super_smooth(true);
+            Shape::Path(Path::new(false, nodes))
+        };
+        let mut font = Font::new("Super");
+        {
+            let mut a = font.glyph_mut("A").unwrap();
+            a.layers[0].shapes = vec![bowl(150.0, true), bowl(150.0, false), bowl(0.0, true)];
+            a.layers[0].info.background = Some(Background { shapes: vec![bowl(170.0, true)], ..Default::default() });
+        }
+        let bytes = save(&font).unwrap();
+        assert_eq!(String::from_utf8_lossy(&bytes).matches("\"super_smooth\"").count(), 4);
+        let (back, lost) = load_reporting(&bytes).unwrap();
+        assert_eq!((&back, lost), (&font, Vec::new()));
+        assert_eq!(save(&back).unwrap(), bytes);
+    }
+
     /// However many bytes the images beside it take, a key of a newer build is kept.
     #[test]
     fn keys_beside_large_parts_are_kept() {
@@ -527,14 +560,13 @@ mod tests {
         use glyphcraft_model::{AlignmentZone, Guide, Instance, NameParts, NumberDef, StemDef, StyleClass};
         use std::sync::Arc;
         let mut font = Font::new("Typed");
-        font.stems = Arc::new(vec![
-            StemDef { name: "stem".into(), ..Default::default() },
-            StemDef { horizontal: true, filter: Some("x".into()), ..Default::default() },
-        ]);
-        font.numbers = Arc::new(vec![NumberDef { name: "gap".into(), ..Default::default() }]);
+        font.stems =
+            vec![StemDef { name: "stem".into(), ..Default::default() }, StemDef { horizontal: true, filter: Some("x".into()), ..Default::default() }]
+                .into();
+        font.numbers = vec![NumberDef { name: "gap".into(), ..Default::default() }].into();
         let m = &mut Arc::make_mut(&mut font.masters)[0];
-        m.stem_values = vec![80.0, 60.5];
-        m.number_values = vec![-0.0];
+        m.stem_values = glyphcraft_model::Keyed::as_read(vec![80.0, 60.5]);
+        m.number_values = glyphcraft_model::Keyed::as_read(vec![-0.0]);
         m.zones = vec![AlignmentZone { pos: 400.0, size: -8.0 }];
         m.guides = vec![Guide { x: 1.0, y: 2.5, angle: 90.0, angle_locked: true, orientation: Some("right".into()), ..Default::default() }];
         m.name_parts = NameParts { weight: Some("Bold".into()), ..Default::default() };
@@ -685,10 +717,19 @@ mod tests {
             i.guides = vec![Guide { x: 10.0, angle: 90.0, ..Default::default() }];
             let mut hint = Dict::new();
             hint.insert("type", Value::String("Stem".into()));
-            i.hints = vec![Hint { family: Family::Glyphs, value: Value::Dict(hint) }];
-            i.annotations =
-                vec![Annotation { kind: "Text".into(), x: 1.0, y: 2.0, angle: 0.0, text: Some("hi".into()), width: 30.0, extra: Extra::new() }];
+            i.hints = vec![Hint::new(Family::Glyphs, Value::Dict(hint))];
+            i.annotations = vec![Annotation {
+                id: Default::default(),
+                kind: "Text".into(),
+                x: 1.0,
+                y: 2.0,
+                angle: 0.0,
+                text: Some("hi".into()),
+                width: 30.0,
+                extra: Extra::new(),
+            }];
             i.image = Some(Image {
+                id: Default::default(),
                 path: Some("a.png".into()),
                 transform: Transform::Matrix([1.0, 0.0, 0.0, 1.0, 5.0, 6.0]),
                 crop: Some([0.0, 0.0, 10.0, 10.0]),

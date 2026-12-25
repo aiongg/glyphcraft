@@ -42,6 +42,7 @@ pub use self::kinds::{Format, Page, Paper, To, Wording};
 use self::page::{Block, Mark, Sheet};
 use self::set::Shapers;
 use self::styles::Styles;
+use super::features::due::Due;
 use super::shared::mine::{Shelf, Texts};
 use super::shared::pan::{self, Move, Off};
 use super::shared::weights::Weight;
@@ -82,9 +83,9 @@ craft::ui::words! {
         lead: "glyphcraftProof.lead" = "Line spacing";
         text_field: "glyphcraftProof.textField" = "Text of the page";
         remove: "glyphcraftProof.remove" = "Delete Text";
-        removed: "glyphcraftProof.removed" = "The text is gone. Undo brings it back.";
+        removed: "glyphcraftProof.removed" = "Text deleted. Press Undo to restore.";
         /// After Undo brought back a removed text over the one that was typed since.
-        aside: "glyphcraftProof.aside" = "The text you typed since is set aside. Redo brings it back, as long as nothing else is changed.";
+        aside: "glyphcraftProof.aside" = "The text you typed since is set aside. Press Redo to restore, before you change anything else.";
         /// After a text went out of the font, where this computer has another one in its place.
         other_shows: "glyphcraftProof.otherShows" = "Your other text, kept on this computer, shows now";
         page: "glyphcraftProof.page" = "Page";
@@ -102,7 +103,7 @@ craft::ui::words! {
         no_features: "glyphcraftProof.noFeatures" = "No optional features";
         reading: "glyphcraftProof.reading" = "Reading features…";
         /// The features that change nothing on the page, folded.
-        more: "glyphcraftProof.more" = "No effect here";
+        more: "glyphcraftProof.more" = "More";
         print: "glyphcraftProof.print" = "Print…";
         pdf: "glyphcraftProof.pdf" = "Save as PDF…";
         english: "glyphcraftProof.english" = "English";
@@ -337,6 +338,8 @@ pub struct Proof {
     shapers: Shapers,
     styles: Styles,
     effects: Effects,
+    /// The automatic features whose code no longer fits the font.
+    due: Due,
     made: Option<Made>,
     sheet: Option<Sheet>,
 }
@@ -374,6 +377,7 @@ impl Default for Proof {
             shapers: Shapers::default(),
             styles: Styles::default(),
             effects: Effects::default(),
+            due: Due::default(),
             made: None,
             sheet: None,
         }

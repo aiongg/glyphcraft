@@ -34,7 +34,7 @@ craft::ui::words! {
         quit_title: "glyphcraftTypedQuestion.quitTitle" = "Quit Without These Scripts?";
         quit: "glyphcraftTypedQuestion.quit" = "Quit Anyway";
         /// Before the names.
-        scripts: "glyphcraftTypedQuestion.scripts" = "These scripts are not saved, and there is no room to keep them for the next start. Quitting loses what was typed in them:";
+        scripts: "glyphcraftTypedQuestion.scripts" = "These scripts are not saved, and there is no room to keep them for the next start. If you quit, the text typed in them is lost:";
     }
 }
 
@@ -99,7 +99,7 @@ impl StackDialog for TypedDialog {
                 }
                 for text in texts.iter().take(NAMED) {
                     let name = text.named(|kind| unnamed(&kinds, kind));
-                    Text::new(format!("{name}: {}", plain_text::refusal(&t, &text.why, None))).tone(Tone::Bad).show(ui);
+                    Text::new(format!("{name}: {}", plain_text::reason(&t, &text.why, None))).tone(Tone::Bad).show(ui);
                 }
                 more(ui, texts.len());
                 if !scripts.is_empty() {

@@ -8,10 +8,11 @@
 //! name stay together ([`StyleLinks::follow_merge`]). The caller checks that the result is a
 //! consistent font before writing anything.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_model::{Axis, AxisId, Font, Glyph, GlyphTable, KernWrite, PerAxis, Renamed, Shape};
+use glyphcraft_hinting::Source;
+use glyphcraft_model::{Axis, AxisId, Font, Glyph, GlyphTable, Instance, KernWrite, Master, MetricId, NumberId, PerAxis, Renamed, Shape, StemId};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -46,7 +47,7 @@ pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chos
 
     let sel = of(List::Axes);
     if !sel.is_empty() {
-        let (mut axes, from) = records(&font.axes, &b.axes, &pairs(List::Axes), &sel, Clone::clone, |_| None)?;
+        let (mut axes, from) = records(&font.axes, &b.axes, &pairs(List::Axes), &sel, Clone::clone, keep_none)?;
         for (axis, from) in axes.iter_mut().zip(&from) {
             if let Some(was) = from.and_then(|i| font.axes.get(i)) {
                 axis.id = was.id;
@@ -76,12 +77,12 @@ pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chos
             }
         }
         glyphcraft_io_ufo::designspace::release_masters(&mut font, &removed_masters);
-        let added = |m: &glyphcraft_model::Master| {
+        let added = |m: &Master| {
             let mut m = m.clone();
             m.id = diff.masters.a_id(&m.id);
             m
         };
-        let (masters, _) = records(&font.masters, &b.masters, &pairs(List::Masters), &sel, added, |m| Some(&mut m.location))?;
+        let (masters, _) = records(&font.masters, &b.masters, &pairs(List::Masters), &sel, added, keep_values_of_master)?;
         font.masters = Arc::new(masters);
     }
 
@@ -89,8 +90,7 @@ pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chos
     let mut styles = None;
     let sel = of(List::Instances);
     if !sel.is_empty() {
-        let (mut instances, from) =
-            records(&font.instances, &b.instances, &pairs(List::Instances), &sel, Clone::clone, |style| Some(&mut style.location))?;
+        let (mut instances, from) = records(&font.instances, &b.instances, &pairs(List::Instances), &sel, Clone::clone, keep_place_of_style)?;
         for (style, from) in instances.iter_mut().zip(&from) {
             style.style_id = from.and_then(|i| font.instances.get(i)).map(|was| was.style_id).unwrap_or_default();
         }
@@ -103,14 +103,20 @@ pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chos
             set_info(&mut font, b, name).map_err(|()| stale(c))?;
         }
     }
+    // A master can have come without the definitions of its values, and definitions can have gone without their values.
+    for other in [a, b] {
+        font.forget_since::<MetricId>(other);
+        font.forget_since::<StemId>(other);
+        font.forget_since::<NumberId>(other);
+    }
     let sel = of(List::Properties);
     if !sel.is_empty() {
-        let list = records(&font.info.properties.0, &b.info.properties.0, &pairs(List::Properties), &sel, Clone::clone, |_| None)?.0;
+        let list = records(&font.info.properties.0, &b.info.properties.0, &pairs(List::Properties), &sel, Clone::clone, keep_none)?.0;
         Arc::make_mut(&mut font.info).properties.0 = list;
     }
     let sel = of(List::Params);
     if !sel.is_empty() {
-        let list = records(&font.info.params.0, &b.info.params.0, &pairs(List::Params), &sel, Clone::clone, |_| None)?.0;
+        let list = records(&font.info.params.0, &b.info.params.0, &pairs(List::Params), &sel, Clone::clone, keep_none)?.0;
         Arc::make_mut(&mut font.info).params.0 = list;
     }
 
@@ -119,22 +125,22 @@ pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chos
 
     let sel = of(List::Prefixes);
     if !sel.is_empty() {
-        let items = records(&font.features.prefixes, &b.features.prefixes, &pairs(List::Prefixes), &sel, Clone::clone, |_| None)?.0;
+        let items = records(&font.features.prefixes, &b.features.prefixes, &pairs(List::Prefixes), &sel, Clone::clone, keep_none)?.0;
         Arc::make_mut(&mut font.features).prefixes = items;
     }
     let sel = of(List::Classes);
     if !sel.is_empty() {
-        let items = records(&font.features.classes, &b.features.classes, &pairs(List::Classes), &sel, Clone::clone, |_| None)?.0;
+        let items = records(&font.features.classes, &b.features.classes, &pairs(List::Classes), &sel, Clone::clone, keep_none)?.0;
         Arc::make_mut(&mut font.features).classes = items;
     }
     let sel = of(List::Features);
     if !sel.is_empty() {
-        let items = records(&font.features.features, &b.features.features, &pairs(List::Features), &sel, Clone::clone, |_| None)?.0;
+        let items = records(&font.features.features, &b.features.features, &pairs(List::Features), &sel, Clone::clone, keep_none)?.0;
         Arc::make_mut(&mut font.features).features = items;
     }
     let sel = of(List::Groups);
     if !sel.is_empty() {
-        font.groups = Arc::new(records(&font.groups, &b.groups, &pairs(List::Groups), &sel, Clone::clone, |_| None)?.0);
+        font.groups = Arc::new(records(&font.groups, &b.groups, &pairs(List::Groups), &sel, Clone::clone, keep_none)?.0);
     }
 
     if !removed_masters.is_empty() {
@@ -145,7 +151,7 @@ pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chos
     if let Some(from) = styles {
         links = links.in_order(&from, &font);
     }
-    warnings.extend(links.follow_merge(&mut font, &[], (chosen.len() == diff.changes.len()).then_some(b)));
+    warnings.extend(links.follow_merge(&mut font, b, chosen.len() == diff.changes.len()));
     let masters = b.masters.iter().map(|m| (diff.masters.a_id(&m.id), m.id.clone())).collect();
     let version = Version { font: b, masters, names: HashMap::new() };
     keep_all_own_values(command, &mut font, a, &Along::Version(&version))?;
@@ -153,13 +159,9 @@ pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chos
 }
 
 /// `item` with its field `field` taken from `from` (left out when `from` has none, which is the
-/// field's default). `place` is the position the item has, which the way through JSON would give the axes 1, 2, 3 ….
-fn set_field<T: Clone + Serialize + DeserializeOwned>(
-    item: &T,
-    from: &T,
-    field: &str,
-    place: impl Fn(&mut T) -> Option<&mut PerAxis<f64>>,
-) -> Result<T> {
+/// field's default). The way through JSON gives everything that goes by the numbers of definitions the numbers 1, 2, 3 … and takes the
+/// ids of guides away: `keep` gives it (first) what the item (second) and `from` (third) have of that.
+fn set_field<T: Clone + Serialize + DeserializeOwned>(item: &T, from: &T, field: &str, keep: impl Fn(&mut T, &T, &T, &str)) -> Result<T> {
     let mut v = to_json(item)?;
     let w = to_json(from)?;
     if let (Value::Object(m), Value::Object(n)) = (&mut v, &w) {
@@ -173,11 +175,25 @@ fn set_field<T: Clone + Serialize + DeserializeOwned>(
         }
     }
     let mut set: T = serde_json::from_value(v).map_err(|e| EngineError::Interaction(format!("cannot set `{field}`: {e}")))?;
-    let mut holder = if field == "location" { from.clone() } else { item.clone() };
-    if let (Some(set), Some(there)) = (place(&mut set), place(&mut holder)) {
-        *set = std::mem::take(there);
-    }
+    keep(&mut set, item, from, field);
     Ok(set)
+}
+
+/// `keep` of [`set_field`] for a record that has nothing by the numbers of definitions and nothing with an id.
+fn keep_none<T>(_: &mut T, _: &T, _: &T, _: &str) {}
+
+fn keep_place_of_style(set: &mut Instance, item: &Instance, from: &Instance, field: &str) {
+    set.location = if field == "location" { from } else { item }.location.clone();
+}
+
+fn keep_values_of_master(set: &mut Master, item: &Master, from: &Master, field: &str) {
+    let of = |name: &str| if field == name { from } else { item };
+    set.location = of("location").location.clone();
+    set.metric_values = of("metricValues").metric_values.clone();
+    set.stem_values = of("stem_values").stem_values.clone();
+    set.number_values = of("number_values").number_values.clone();
+    // With their ids: those of `from` have none.
+    set.guides = of("guides").guides.clone();
 }
 
 /// The list `base` with the chosen record changes applied, and for each resulting item its index
@@ -189,7 +205,7 @@ fn records<T: Clone + Serialize + DeserializeOwned>(
     pairs: &[(Option<usize>, Option<usize>)],
     chosen: &[&Change],
     added: impl Fn(&T) -> T,
-    place: impl Fn(&mut T) -> Option<&mut PerAxis<f64>>,
+    keep: impl Fn(&mut T, &T, &T, &str),
 ) -> Result<(Vec<T>, Vec<Option<usize>>)> {
     let mut items: Vec<Option<T>> = base.iter().cloned().map(Some).collect();
     let mut extra: Vec<(T, usize)> = Vec::new();
@@ -205,7 +221,7 @@ fn records<T: Clone + Serialize + DeserializeOwned>(
                 (Some(i), Some(j), Some(f)) => {
                     let slot = items.get_mut(i).ok_or_else(|| stale(c))?;
                     let current = slot.as_ref().ok_or_else(|| stale(c))?;
-                    *slot = Some(set_field(current, other_item(j)?, f, &place)?);
+                    *slot = Some(set_field(current, other_item(j)?, f, &keep)?);
                 }
                 _ => return Err(stale(c)),
             },
@@ -245,8 +261,11 @@ fn set_info(font: &mut Font, b: &Font, name: &str) -> std::result::Result<(), ()
 }
 
 /// `template`'s shapes with its paths (and images, raw shapes) taken from `paths` and its
-/// components from `components`, in `template`'s interleaving; extra shapes go at the end.
-fn recombine(template: &[Shape], paths: Vec<Shape>, components: Vec<Shape>) -> Vec<Shape> {
+/// components from `components`, in `template`'s interleaving; extra shapes go at the end. When all of them are those of `theirs`,
+/// the layer they are taken from, they stand in its order: what is taken along names them by their place there.
+fn recombine(template: &[Shape], paths: Vec<Shape>, components: Vec<Shape>, theirs: &[Shape]) -> Vec<Shape> {
+    let (their_paths, their_components) = split(theirs);
+    let template = if paths == their_paths && components == their_components { theirs } else { template };
     let mut p = paths.into_iter();
     let mut c = components.into_iter();
     let mut out: Vec<Shape> = template.iter().filter_map(|s| if matches!(s, Shape::Component(_)) { c.next() } else { p.next() }).collect();
@@ -265,6 +284,34 @@ pub(super) fn renamed(a: &Font, b: &Font, chosen: &[&Change]) -> Vec<Renamed> {
             _ => None,
         })
         .collect()
+}
+
+/// `b` as the file from which the `chosen` changes come into `a`, with what they take whose numbers name nodes.
+pub(super) fn source<'f>(a: &Font, b: &'f Font, diff: &Diff, chosen: &[&Change]) -> Source<'f> {
+    let renamed: HashMap<String, String> = renamed(a, b, chosen).into_iter().map(|one| (one.from, one.to)).collect();
+    let mut source = Source {
+        file: b,
+        base: None,
+        masters: b.masters.iter().map(|m| (diff.masters.a_id(&m.id), m.id.clone())).collect(),
+        glyphs: HashSet::new(),
+        lines: HashSet::new(),
+    };
+    for c in chosen {
+        match &c.place {
+            Place::GlyphField { a: i, field: "info", .. } => {
+                let name = a.glyphs.as_arcs().get(*i).map(|glyph| glyph.name.clone());
+                source.glyphs.extend(name.map(|name| renamed.get(&name).cloned().unwrap_or(name)));
+            }
+            Place::Record { list: List::Masters, a: Some(i), b: Some(_), field } if field.as_deref().is_none_or(|field| field == "user_data") => {
+                source.lines.extend(a.masters.get(*i).map(|master| master.id.clone()));
+            }
+            Place::Record { list: List::Masters, a: None, b: Some(j), field: None } => {
+                source.lines.extend(b.masters.get(*j).map(|master| diff.masters.a_id(&master.id)));
+            }
+            _ => {}
+        }
+    }
+    source
 }
 
 fn split(shapes: &[Shape]) -> (Vec<Shape>, Vec<Shape>) {
@@ -337,11 +384,11 @@ fn glyphs(font: &mut Font, b: &Font, diff: &Diff, chosen: &[&Change]) -> Result<
                             "width" => la.width = lb.width,
                             "outlines" => {
                                 let (_, components) = split(&la.shapes);
-                                la.shapes = recombine(&la.shapes, split(&lb.shapes).0, components);
+                                la.shapes = recombine(&la.shapes, split(&lb.shapes).0, components, &lb.shapes);
                             }
                             "components" => {
                                 let (paths, _) = split(&la.shapes);
-                                la.shapes = recombine(&la.shapes, paths, split(&lb.shapes).1);
+                                la.shapes = recombine(&la.shapes, paths, split(&lb.shapes).1, &lb.shapes);
                             }
                             "anchors" => la.anchors = lb.anchors.clone(),
                             "info" => la.info = lb.info.clone(),

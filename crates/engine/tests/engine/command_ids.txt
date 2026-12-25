@@ -15,6 +15,10 @@ file.exportStatic
 file.exportAll
 file.exportCheck
 file.exportSettings
+font.instance.variableFontSettings
+font.instance.editVariableFontSetting
+filter.addToExport
+file.designAppsFontFolder
 file.removeTestInstalls
 editView.allMastersItems
 export.resultRows
@@ -37,6 +41,9 @@ cornerComponent.add
 cornerComponent.setGlyph
 cornerComponent.setScale
 cornerComponent.setAlignment
+glyph.ligature
+glyph.makeLigature
+glyph.setLigatureFeature
 pixel.addPixelGlyph
 pixel.setPixels
 glyph.newGlyph
@@ -54,6 +61,7 @@ glyph.duplicateGlyph
 glyphInfo.addToFont
 edit.pasteSpecial
 glyph.makeAlternate
+glyph.alternate
 glyph.swapUnicodes
 path.addPath
 path.setNodes
@@ -256,6 +264,7 @@ path.cutWithLineInAllMasters
 path.convertNodes
 path.openAtLine
 path.addNodesAtLine
+path.toggleSuperSmooth
 path.reshapeSegment
 fitCurve.setRange
 fitCurve.applyStep
@@ -914,6 +923,7 @@ glyph.shapePlaces
 glyph.addShape
 cornerComponent.fromSelection
 capComponent.fromSelection
+glyph.shapeFromSelection
 anchor.setExpressions
 anchor.removeExpressions
 glyph.setAutoLayerRecipe
@@ -964,10 +974,12 @@ path.findOutlinePattern
 path.replaceOutlinePattern
 filter.nonLinearTransform
 glyph.autotraceImage
+image.getTracedOutline
 edit.storeSelection
 edit.removeStoredSelection
 edit.getStoredSelections
 path.togglePowerNudge
+path.toggleMoveAlongSlant
 path.setServantNode
 path.slideNode
 autometer.measure

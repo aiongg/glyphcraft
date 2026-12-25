@@ -156,7 +156,8 @@ pub fn stands_alone(font: &Font, layer: &Layer, at: At) -> Option<StandsAlone> {
                 "cap" => anchor("node1").filter(|_| anchor("node2").is_some()).or_else(|| anchor("origin")),
                 _ => anchor("start"),
             };
-            let node = host_point(layer, hint)?;
+            // The fitting has the paths as the outline has them.
+            let node = host_point(&layer.resolved(), hint)?;
             StandsAlone { glyph: original.name.clone(), origin: origin.unwrap_or(Point::ZERO), node, hangs: hangs_by(kind, anchors) }
         }
     };

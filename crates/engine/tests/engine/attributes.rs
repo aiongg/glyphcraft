@@ -313,7 +313,7 @@ fn attributes_describe_gives_the_shared_fill_and_marks_a_differing_stroke_mixed(
     assert_eq!(out["anyGradient"], false);
     let one = s.query("attributes.describe", &json!({"glyph": "A", "layer": "color", "shapes": [1]})).unwrap();
     assert_eq!(one["shared"]["strokeWidth"], 20.0);
-    assert!(s.query("attributes.describe", &json!({"glyph": "A", "layer": "m01"})).is_err(), "a layer that is not full-colour is refused");
+    assert!(s.query("attributes.describe", &json!({"glyph": "A", "layer": "m01"})).is_err(), "a layer that is not full-color is refused");
 }
 
 #[test]

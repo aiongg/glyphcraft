@@ -69,7 +69,7 @@ fn add_glyphs_generates_and_asks_about_names_the_font_has() {
     let opened = open(&mut app, "dialog.addGlyphs", json!({}));
     assert_eq!((opened["captions"]["ok"].clone(), opened["mode"].clone()), (json!("Generate"), json!("runOnOk")), "{opened}");
     call(&mut app, "ui.dialog.set", json!({"field": "text", "value": "zero one"}));
-    assert_eq!(inspect(&mut app)["params"], json!({"text": "zero one", "onExisting": "ask"}));
+    assert_eq!(inspect(&mut app)["params"], json!({"text": "zero one", "onExisting": "ask", "ligatures": true}));
     call(&mut app, "ui.dialog.confirm", json!({}));
     assert_eq!(inspect(&mut app)["open"], false, "no name was in the font: nothing to ask");
     assert!(font(&app).same_as(&direct(square_app, "glyph.addGlyphs", json!({"text": "zero one", "onExisting": "ask"}))));

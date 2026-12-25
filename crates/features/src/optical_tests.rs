@@ -159,7 +159,9 @@ fn variable_font_bounds_that_differ_between_masters_are_variable_values() {
     }
     draw(&mut f, "H", "m02", Vec::new());
     let mut warnings = Vec::new();
-    let entries = bounds_features(&f, &[("H", "H")], BoundsTarget::Variable, &mut warnings);
+    let designspace = glyphcraft_interp::Designspace::new(&f).unwrap();
+    let axes = crate::fea_variable::FeatureAxes::of_design(&f, &designspace).unwrap();
+    let entries = bounds_features(&f, &[("H", "H")], BoundsTarget::Variable(&axes), &mut warnings);
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_eq!(code(&entries, LEFT_FEATURE), "pos H <(wght=100:-20 wght=900:-30) 0 (wght=100:-20 wght=900:-30) 0>;\n");
     assert_eq!(code(&entries, RIGHT_FEATURE), "pos H <0 0 -15 0>;\n");

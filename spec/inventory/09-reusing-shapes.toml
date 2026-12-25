@@ -74,7 +74,7 @@ ref = "Reusing Shapes › Components › Building Composites"
 status = "handbook"
 notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 11:42–11:51: the canvas context menu offers Add Component…, which opens a search field titled Choose Component at the bottom of the window; typing O and confirming adds O as a component, drawn filled without nodes. Not shown: the Glyph menu, Cmd+Shift+C, lookup by Unicode value."
 guesses = [
-  "The component is appended at offset zero, after every other shape, and the layer's automatic alignment places it; on a layer with paths a mark is put on the layer's anchor once and is free to move from there; a component that would make the glyph contain itself is refused; adding a component in the reference app settles it.",
+  "The component is appended after every other shape, and the layer's automatic alignment places it; one that alignment leaves in its place begins where the layer ends or joins a forced row (`components.autoAlignMixed`), and on a layer with something drawn or placed by hand it stands at offset zero; on a layer with paths a mark is put on the layer's anchor once and is free to move from there; a component that would make the glyph contain itself is refused; adding a component in the reference app settles it.",
 ]
 
 [[command]]
@@ -187,7 +187,7 @@ milestone = "M6"
 summary = "When a glyph that the glyph info database describes as a composite is added to the font, it is created already filled with its components (adding eacute yields e plus acutecomb). The database is the only source for which components go into which glyph."
 ref = "Reusing Shapes › Components › Building Composites"
 status = "handbook"
-notes = "Documented, not yet observed. The published glyph database has no composition column; `components::compose` (M6.3) takes a custom GlyphData.xml `decompose` list first, then our table for i and j, then the Unicode canonical decomposition mapped to glyph names (U+0301 to acutecomb), then a ligature's name parts (open decision D6, answered (a) in the M6 plan § 7 question 3). The yeh with hamza (U+0626) takes the yeh without dots, as it is written, though Unicode builds it on the dotted one. Rules in `crates/components/src/compose.rs`. glyph.addGlyphs and glyphInfo.addToFont build each new glyph this way when the font has every part, counting the glyphs the same text adds; otherwise the glyph is added empty and listed in `notComposed`. Glyphs that Replace empties stay empty, as the Add Glyphs dialog's Replace answer says. Every part, base or mark, and its suffixed forms are found through one function (`part_in`): by the character, then by the database's name, the name by the code point and the production name. A new composite is in no kerning group: answers of the reference app's developers in its public forum (October 2020 and July 2025) say that the groups are set afterwards, by hand or with a script."
+notes = "Documented, not yet observed. The published glyph database has no composition column; `components::compose` (M6.3) takes a custom GlyphData.xml `decompose` list first, then our table for i and j, then the Unicode canonical decomposition mapped to glyph names (U+0301 to acutecomb), then a ligature's name parts (open decision D6, answered (a) in the M6 plan § 7 question 3). The yeh with hamza (U+0626) takes the yeh without dots, as it is written, though Unicode builds it on the dotted one. Rules in `crates/components/src/compose.rs`. glyph.addGlyphs, glyphInfo.addToFont and fontView.generateMissingGlyphs build each new glyph this way when the font has every part, counting the glyphs the same text adds; otherwise the glyph is added empty and listed in `notComposed`. Glyphs that Replace empties stay empty, as the Add Glyphs dialog's Replace answer says. Every part, base or mark, and its suffixed forms are found through one function (`part_in`): by the character, then by the database's name, the name by the code point and the production name. Ours (the owner's decision): a composite joins the kerning groups of its parts when it is first built, whichever command builds it (`crates/engine/src/base_groups.rs`). In the reference app it is in none: answers of its developers in its public forum (October 2020 and July 2025) say that the groups are set afterwards, by hand or with a script."
 guesses = [
   "The Unicode decomposition is expanded fully (Aringacute is A, ringcomb, acutecomb), except that a letter with a horn stays whole when the font has it (Ohornacute is Ohorn, acutecomb); the composites stored in corpus sources saved by the reference app measure it (M6 plan § 5).",
   "Our exceptions to Unicode: a name containing commaaccent takes commaaccentcomb where Unicode has the cedilla, gcommaaccent takes commaturnedabovecomb, and dcaron, lcaron, Lcaron and tcaron prefer caroncomb.alt; composing these in the reference app settles it.",
@@ -545,10 +545,10 @@ label = "Letters That Take a Mark"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{mark: name} → {mark, letters: [{glyph, group, form, holds?, locked?, reason?, waits?}]}"
+params = "{mark: name} → {mark, letters: [{glyph, group, form, holds?, locked?, reason?, waits?, onto?: [names]}]}"
 area = "components"
 milestone = "M6"
-summary = "Query: the letters known to carry a mark, those of the font and those it lacks, each with the form of the mark it would get and whether it lacks it, is missing, holds another form, is drawn its own way, lacks its letter, cannot be given it or has it already. Our own command."
+summary = "Query: the letters known to carry a mark, those of the font and those it lacks, each with the form of the mark it would get and whether it lacks it, is missing, holds another form, is drawn its own way, lacks its letter, cannot be given it or has it already, and with the glyphs of the font that become the letter when the mark is put on them. Our own command."
 ref = "Reusing Shapes › Components › Building Composites"
 status = "inferred"
 own = true
@@ -588,7 +588,7 @@ guesses = [
   "Parts without anchors to meet by get the default ones of Set Anchors, unless that would change another glyph; then the letters that need them are left as they are, and the reason names the glyph.",
   "When a letter is refused, the others are given the mark without it; if the font would then still change where it may not, nothing is given at all.",
   "The mark has to be a glyph of the font; it may still be empty.",
-  "A letter that is added gets the kerning groups of its base, the left one of its first letter and the right one of its last, but none on a side where a mark reaches past the advance width by more than a hundredth of the em in any master, measured along the italic angle (dcaron, lcaron, tcaron). The group above is that of the base only where no mark is drawn higher than it by more than that in any master, and the group below only where none is drawn lower (eacute, scedilla); a letter built of two letters has neither. In a master where the base states a height (vertWidth above 0) that box counts above and below in place of what the base draws, from the vertical origin a build would use (ga-hira). A master where the base or the mark is empty is passed over, so a letter with nothing to measure gets every group of its base. A letter that was in the font keeps the groups it has, also none.",
+  "A glyph that is built of others, by this or another command, gets the kerning groups of its parts when it is first built: the left one of the letter that stands leftmost and the right one of the rightmost, none from a letter that is scaled, turned, mirrored or raised or where letters of two groups end at one side, and none on a side where a mark reaches past the advance width by more than a hundredth of the em in any master, measured along the italic angle (dcaron, lcaron, tcaron). The group above is that of the base only where no mark is drawn higher than it by more than that in any master, and the group below only where none is drawn lower (eacute, scedilla); a letter built of two letters has neither. In a master where the base states a height (vertWidth above 0) that box counts above and below in place of what the base draws, from the vertical origin a build would use (ga-hira). A master where the base or the mark is empty is passed over, so a letter with nothing to measure gets every group of its base. A letter that was in the font keeps the groups it has, also none, unless nothing was drawn in its masters and it was in no group.",
 ]
 
 [[behavior]]
@@ -852,7 +852,8 @@ ref = "Reusing Shapes › Components › Anchors"
 status = "handbook"
 notes = "Documented, not yet observed."
 guesses = [
-  "An aligned mark (a component whose glyph has an underscore anchor) that finds no plain anchor among the components before it, nor among the layer's own anchors where the layer also has paths, stays where it is, adds nothing to the width and is reported by the alignment audit; a mark that comes first on a layer of components only is its base; a mark added to a base without the matching anchor in the reference app settles it.",
+  "A letter or a number whose underscore anchor finds no counterpart is a base and stands in the row, as in 57 of 71 sources; none leaves it waiting like a mark.",
+  "An aligned mark (a component whose glyph has an underscore anchor and is no letter or number) that finds no plain anchor among the components before it, nor among the layer's own anchors where the layer also has paths, stays where it is, adds nothing to the width and is reported by the alignment audit; a mark that comes first on a layer of components only is its base; a mark added to a base without the matching anchor in the reference app settles it.",
 ]
 observe = [
   "Make a composite of a base glyph with no top anchor and acutecomb (with _top) with automatic alignment on: note where the acute goes and whether the composite's width grows by the acute's width.",
@@ -904,17 +905,23 @@ notes = "Documented, not yet observed. The file format stores alignment per comp
 id = "components.autoAlignMixed"
 area = "components"
 milestone = "M6"
-summary = "On a layer that holds components only, some aligned and some placed by hand, the aligned bases stand side by side from the left edge and the end of that row is the width; a component placed by hand adds nothing to it. Beside a component placed by hand, a base whose alignment is decided by the layer keeps its place, and only a forced or horizontally aligned one stands in the row. When the first component is not in the row, the width is the designer's and no edit of a base changes it. Aligned marks follow their anchors in every case."
+summary = "On a layer that holds components only, some aligned and some placed by hand, the aligned bases stand side by side from the left edge and the end of that row is the width; a component placed by hand adds nothing to it. Beside a component placed by hand, a base whose alignment is decided by the layer keeps its place, and only a forced or horizontally aligned one stands in the row. When the first component is not in the row, the width is the designer's and no edit of a base changes it. Aligned marks follow their anchors in every case. Alignment decided by the layer covers letters and numbers: a component of punctuation, a mark or a symbol that hangs on no anchor counts as placed by hand, unless its own alignment is forced or horizontal."
 ref = "File-format specification v3 (`GSComponentAlignment`); measured on public .glyphs sources, see notes"
 status = "inferred"
-notes = "The handbook does not say what decides the width of such a layer. Measured on the layers of about 60 public .glyphs sources the reference app saved, by comparing the stored width with the end of the row. It differs in 0.4% of 63,637 layers with one aligned base and nothing placed by hand; in 0.1% of 1,440 whose first base is forced and another base is placed by hand; in 13% of 1,658 whose first base is decided by the layer and only marks are placed by hand; in 60.7% of 298 whose first base is decided by the layer and another base is placed by hand. Aligned marks beside a component placed by hand stand off their anchor in 0.5% of 2,607 (decided by the layer) and in none of 824 (forced), the same share as in other layers. Code: `crates/model/src/aligned_row.rs` (who gives the width), `crates/components/src/align.rs` (the places). A letter that keeps its place this way counts as not aligned everywhere: it can be moved and locked, is shown as placed by hand, and Enable Automatic Alignment is offered for it, which stores 1."
+notes = "The handbook does not say what decides the width of such a layer. Measured on the layers of about 60 public .glyphs sources the reference app saved, by comparing the stored width with the end of the row. It differs in 0.4% of 63,637 layers with one aligned base and nothing placed by hand; in 0.1% of 1,440 whose first base is forced and another base is placed by hand; in 13% of 1,658 whose first base is decided by the layer and only marks are placed by hand; in 60.7% of 298 whose first base is decided by the layer and another base is placed by hand. Aligned marks beside a component placed by hand stand off their anchor in 0.5% of 2,607 (decided by the layer) and in none of 824 (forced), the same share as in other layers. Code: `crates/model/src/aligned_row.rs` (who gives the width), `crates/components/src/align.rs` (the places). A letter that keeps its place this way counts as not aligned everywhere: it can be moved and locked, is shown as placed by hand, and Enable Automatic Alignment is offered for it, which stores 1. The categories were measured on 84,523 layers of 59 of the sources. With two or more bases, none placed by hand or forced, the bases stand side by side in 1,906 of 1,937 layers of letters and numbers only, and in 45 of 1,357 with a base of another category (colon in none of 32, guillemetleft in none of 54, Ldot in none of 31); with a forced base among them in 372 of 372, whatever the category. A letter beside such a component gives the layer its width in 534 of 584, which shows that the width was drawn that way, not that it follows. A default punctuation, mark or symbol alone on its layer follows its base in neither place, height nor width. The font's own category of a glyph counts before the built-in glyph data. A command that adds such a component sets it beside what was there and widens the layer once."
 guesses = [
   "A base placed by hand ends the row: an aligned base after it keeps its stored place, also a forced one, and adds nothing to the width. In the sources such a base stands after the one placed by hand in 8 of 449 cases; a composite of a forced base, one placed by hand and another forced one in the reference app settles it.",
   "A pixel the Pixel tool painted does not count as a component placed by hand, so painting on a composite leaves its letters aligned.",
   "A base joined to the one before it by #exit and #entry stays joined when that one is placed by hand, and adds nothing to the width then.",
+  "A glyph with no category in the font or the glyph data counts as a letter: 235 of 245 such components follow their base. With an underscore anchor that finds no counterpart it counts as a mark. One whose name begins with an underscore counts as placed by hand: 36 of 87 follow, which settles nothing, and this moves nothing.",
+  "A category of the designer's own counts like punctuation, since no source has a component of one.",
+  "A mark decided by the layer that finds no anchor releases the letters beside it, so the width is the designer's: in 21 of 209 sources the width is not the letter's.",
+  "A component added to a layer without anything placed by hand, and that alignment leaves in its place, begins where the layer ends, and the layer grows by its width. A mark goes to the letter added with it, else to the left edge.",
+  "Where alignment gives the layer its width, as in an ellipsis of forced periods, such a component joins the row: its alignment is forced. Behind a row that a component placed by hand has ended it begins where the last component ends, and the width stays that of the row.",
 ]
 observe = [
   "Build `Aacute` from `A` and `acutecomb`, choose Disable Automatic Alignment on the accent only, then change the right sidebearing of `A`: note whether the width of `Aacute` follows.",
+  "Build `colon` from two `period`, both with the alignment they get, move the upper one up, then change the width of `period`: note whether the width and the places of `colon` follow; then choose Enable Automatic Alignment on both and change it again.",
   "Build a glyph from a ring and `A`, both aligned, choose Disable Automatic Alignment on `A` and move it into the ring, then change the widths of the ring and of `A` in turn: note the width of the glyph after each.",
 ]
 
@@ -986,12 +993,15 @@ guesses = [
 id = "components.singleNumberComponentShiftsVertically"
 area = "components"
 milestone = "M6"
-summary = "When a composite's only component has the glyph category Number (zero to nine), the component is drawn blue and may be moved up and down while its horizontal position and the composite's metrics stay automatic."
+summary = "When a composite's only component has the glyph category Number (zero to nine), the component is drawn blue and may be moved up and down while its horizontal position and the composite's metrics stay automatic. In an italic it moves along the slant: its horizontal position is its height times the tangent of the italic angle, rounded to the grid, and the width does not include it."
 ref = "Reusing Shapes › Components › Automatic Alignment"
 status = "handbook"
-notes = "Documented, not yet observed. The file format has a value for this state, alignment 3 (horizontal only)."
+notes = "Documented, not yet observed. The file format has a value for this state, alignment 3 (horizontal only). Measured on about 60 public .glyphs sources: a letter alone on its layer keeps its height too (x and width follow in 3,706 of 3,708 layers, the height is not 0 in Inter's `a.subs` and others), and so does a forced component of any category (918 raised, 915 of them on the slant). Raised numbers of italics stand on the slant in 264 of 264 layers of Azeret, Brygada, Bona Nova and JetBrains Mono. 143 of 2,515 numbers alone on their layer follow their base in nothing: those whose glyph name ends in tf, tosf or full (none of 70 follows), and those with metrics keys of their own."
 guesses = [
-  "A Number-category single component with alignment 0 behaves as alignment 3, and alignment 3 gives the same horizontal-only alignment to any component; the corpus alignment measure (M6 plan § 5) checks the stored positions of both.",
+  "Alignment 3 gives horizontal-only alignment to any component; it stands at the left edge at any height, also in an italic, since no source has a raised one there.",
+  "A raised letter in an italic stands on the slant as a number does; no source has one.",
+  "A number decided by the layer keeps its place and the width is the designer's when the composite has a metrics key other than an offset such as =+10, or when a part of its name after a period is tf, tosf, tnum or full; tnum has no example in the sources.",
+  "A number that loses that key or that part of the name gets its alignment turned off, so that it keeps its place and the width that was typed; with an offset key in place of the other key it follows its base.",
 ]
 
 [[behavior]]
@@ -1044,7 +1054,7 @@ milestone = "M6"
 summary = "A composite may consist of one auto-aligned component and then mirrors the base glyph's metrics. Typical uses are same-shape letters across scripts (Alpha, A, A-cy) and flipped twins (nine from six, mirrored brackets, guillemets and arrows)."
 ref = "Reusing Shapes › Components › Automatic Alignment › Single Component"
 status = "handbook"
-notes = "Documented, not yet observed."
+notes = "Documented, not yet observed. Public sources agree for letters and numbers, and for punctuation whose alignment is forced. A bracket, guillemet or arrow whose alignment is left to the layer does not follow its base there (`components.autoAlignMixed`)."
 guesses = [
   "A single aligned component keeps its transform; the composite takes the base glyph's width times the length of the component's transformed x axis (so a scaled component gives a scaled width), and a horizontally flipped component is shifted so its outline keeps the base glyph's sidebearings mirrored (nine from six keeps six's width); the corpus alignment measure (M6 plan § 5) checks the flipped single components the sources hold.",
 ]
@@ -1089,9 +1099,11 @@ milestone = "M6"
 summary = "Several base components in one composite are laid out next to each other the way the same glyphs would be when typed in sequence."
 ref = "Reusing Shapes › Components › Automatic Alignment › Multiple Base Components"
 status = "handbook"
-notes = "Documented, not yet observed."
+notes = "Documented, not yet observed. The kerning between the bases counts in the reference app: in 596 of 601 pairs of letters and numbers with kerning, measured on about 60 public .glyphs sources, the second base stands at the advance plus the kerning of the master. GlyphCraft looks up no kerning. It sets the bases at the sum of the advances, and a gap that two bases already have between them stays when a base is edited. An edit of the kerning moves nothing."
 guesses = [
-  "Each base after the first is placed at the sum of the advance widths before it, with no kerning, and the composite's width is the sum of the bases' widths; right-to-left glyphs are laid out the same way, in shape order; the corpus alignment measure (M6 plan § 5) checks it on the sources' ligatures.",
+  "The composite's width is the sum of the bases' widths; right-to-left glyphs are laid out the same way, in shape order; the corpus alignment measure (M6 plan § 5) checks it on the sources' ligatures.",
+  "What two neighbours of the row stand closer or further apart than their advances have them, by half a unit or more, is a gap. It stays in every edit in which only alignment moves them, also when one of them or the composite is renamed. It grows and shrinks when the letters and their places are scaled together, as by a change of the units per em. It goes when one of the two is moved by hand or replaced, and when Enable Automatic Alignment lays the row out.",
+  "The gaps of a row that does not agree with itself count as out of date and are not kept: the first base is not at the left edge, a base stands before the one it follows, a joined base is off its anchor, or the width is not the end of the row. A composite that was locked keeps none either once it is unlocked, and no composite does when automatic alignment is turned on for the font again, because the bases may have changed meanwhile.",
 ]
 
 [[behavior]]
@@ -1642,6 +1654,21 @@ guesses = [
 ]
 
 [[command]]
+id = "glyph.shapeFromSelection"
+label = "Shape from Selection"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: master id, points?: [[shape, node]], shapes?: [indices]} → {command, params, kind: corner|cap|component, name, created, linked, notLinked, skipped}"
+area = "components"
+milestone = "M6"
+summary = "Says what a drawing can become and what that gives, without a change to the font: which of `cornerComponent.fromSelection`, `capComponent.fromSelection` and `glyph.componentFromSelection` fits the selection, with what parameters, the name of the glyph, and how many equal drawings get it too. Refused with the reason where that command would refuse. Our own query."
+ref = "Reusing Shapes › Corner Components › Creating Corner Glyphs"
+status = "inferred"
+own = true
+notes = "`crates/engine/src/cmd/make_shape.rs`. Nodes make a stroke end where the outline comes and goes in opposite directions within 45 degrees, else a corner shape; all the nodes of one or more paths make a component."
+
+[[command]]
 id = "cornerComponent.fromSelection"
 label = "Make Corner Shape"
 menu = []
@@ -2034,7 +2061,7 @@ notes = "Moved from M6 to M13 by the M6 plan, which the owner accepted (docs/pla
 guesses = [
   "The cap glyph's first path is open; it replaces the host segment between the two nodes, its start joins the side before the first node and its end the side after the second, and those sides are cut where the cap's ends meet them, as a corner's ends are fitted; left and right anchors act as for corners. The sources agree on the joining; an export of the cap test font settles the cut points.",
   "Each side is cut at its point nearest the cap's end node and then ends at that node, so a cap end that is off the side's line bends the side to it; the cap glyph's other paths are added to the layer, placed as the cap is.",
-  "A new cap is stored with Fit off; adding a cap in the reference app and reading its Info box settles it.",
+  "A new cap is stored with Fit on, so that it is as wide as the stroke end in every master; adding a cap in the reference app and reading its Info box settles it.",
 ]
 observe = [
   "In the cap test font (a `_cap.flag` glyph with an `origin` anchor and an open path, an `l` with an 80-unit stem), select the two top nodes of the stem, choose Add Cap Component from the context menu, pick `_cap.flag`, then export an OTF and send it back: its `l` outline shows where the cap's path goes and whether the stem's top segment is replaced.",
@@ -2143,7 +2170,7 @@ notes = "Moved from M6 to M13 by the M6 plan, which the owner accepted (docs/pla
 guesses = [
   "On a path that runs clockwise, left and right turn the cap so that it still spans the stem end from its first node to its second, as centre does, and point into the filled side of an outer contour; adding a cap to a counter and to a reversed outer contour in the reference app settles it.",
   "For a cap, left turns it to the side before the first node and right to the side after the second, as corners do; centre (both) follows the line between the two nodes and none keeps it unrotated, as staff answers say. Exporting the slanted-stem cap with each mode settles left and right.",
-  "A new cap is stored with options 0 (left), as a new corner is; the 3.0.3 screenshot shows four caps in centre alignment, which may have been set by hand. Adding a cap in the reference app and reading its Info box settles it.",
+  "A new cap is stored in centre alignment, as the four caps in the 3.0.3 screenshot are, which may have been set by hand. Adding a cap in the reference app and reading its Info box settles it.",
 ]
 observe = [
   "Add `_cap.flag` to the slanted stem of `slash` and export once per alignment mode the Info box offers: note the cap's rotation in each export.",
@@ -2740,7 +2767,7 @@ label = "Describe Layer Display"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", location?: [axis coordinates], nodeMarks?: bool, extraNodes?: bool, metrics?: bool, textMode?: bool, tool?: tool id, fillPreview?: bool} → {glyph, layer, master, side, width, descender, ascender, lines, zones, outline, fill, source, components: [{shape, base, state, placeholder, outline, box, filled}], fillComponents, extraNodes, atLocation, nodeMarks: null | {startNodes, openEnds, duplicates, onMetric, handleLines, impliedNodes}}"
+params = "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", location?: [axis coordinates], nodeMarks?: bool, extraNodes?: bool, metrics?: bool, textMode?: bool, tool?: tool id, fillPreview?: bool} → {glyph, layer, master, side, width, descender, ascender, lines, zones, outline, fill, source, components: [{shape, base, state, placeholder, outline, box, filled}], fillComponents, extraNodes, atLocation, nodeMarks: null | {startNodes, openEnds, duplicates, onMetric, handleLines, impliedNodes, superSmooth: [{node, place}]}}"
 area = "components"
 milestone = "M6"
 summary = "Query returning what the canvas draws of one layer side: the composite outline with strokes, masks, open corners, corners and caps applied, each component's outline and state (aligned, horizontal only, manual, or a placeholder for an empty base, a missing base or a cycle), the Extra Node crossings, the metric lines and zones the glyph's scope leaves, and the vertical span. Outlines are SVG path data. Our own command: the canvas model calls the same function."

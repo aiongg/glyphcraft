@@ -20,6 +20,10 @@
 //! copies: on a whole path all of them, on part of one those whose node keeps the segments they
 //! need (a corner both, a cap the one after it, the others the one before it).
 //!
+//! A move along the slant ([`By`]) adds to the way sideways what the slant of each layer's master gives for the way up or
+//! down. What it adds goes by the height at which the lowest moved thing of the layer stands, so many small steps add up to
+//! the exact slant, and a step back takes a step back.
+//!
 //! Components follow the rule of `component.move`: a locked one stays, one aligned automatically
 //! stays, and one aligned only horizontally moves only up and down. When the targets name nothing
 //! else that moves, the command fails with a message naming the components.
@@ -34,8 +38,9 @@ use glyphcraft_model::attach::{is_attachment, is_cap};
 use glyphcraft_model::corner::is_corner;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::guide_follow::{Holder, can_place, place_x, placed_x};
+use glyphcraft_model::shown_metrics::glyph_slant;
 use glyphcraft_model::{
-    Component, Font, Guide, Hint, Layer, LayerParts, LayerPartsMut, LayerSide, MAX_COORDINATE, MAX_LAYER_HINTS, Node, NodeKind, Path, Shape,
+    Component, Font, Glyph, Guide, Hint, Layer, LayerParts, LayerPartsMut, LayerSide, MAX_COORDINATE, MAX_LAYER_HINTS, Node, NodeKind, Path, Shape,
     Transform, hint_place,
 };
 
@@ -53,6 +58,71 @@ pub(super) enum Mode {
     PointsOnly,
     Nudge,
     Mirror,
+}
+
+/// How far a move goes: by the offset, and with `rise` further sideways by what the slant of the master gives for a way up of
+/// `rise`. That is the way up of the offset, or for something that follows a move only in part, its part of the other's.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct By {
+    pub offset: Vec2,
+    pub rise: Option<f64>,
+}
+
+impl From<Vec2> for By {
+    fn from(offset: Vec2) -> Self {
+        Self { offset, rise: None }
+    }
+}
+
+/// The lowest of what a move of `t` takes along on a layer: named points, whole paths by their nodes, components that are not
+/// `held` by their places, anchors, guides (`global` are the master's) and annotations.
+fn lowest(t: &Targets, points: &BTreeMap<usize, BTreeSet<usize>>, held: &BTreeMap<usize, Held>, parts: LayerParts, global: &[Guide]) -> Option<f64> {
+    let named = points.iter().filter_map(|(&s, set)| Some((parts.path(s)?, set)));
+    let nodes = named.flat_map(|(path, set)| set.iter().filter_map(move |&i| path.nodes.get(i)).map(|n| n.y));
+    let shapes = t.shapes.iter().filter(|s| !held.contains_key(*s)).filter_map(|&s| match parts.shapes.get(s)? {
+        Shape::Path(path) => path.nodes.iter().map(|n| n.y).reduce(f64::min),
+        Shape::Component(c) => Some((c.affine() * Point::ZERO).y),
+        Shape::Image(_) | Shape::Raw(_) => None,
+    });
+    let anchors = parts.anchors.iter().filter(|a| t.anchors.contains(&a.name)).map(|a| a.y);
+    let guides = t.guides.iter().filter_map(|g| match g.scope {
+        GuideScope::Local => parts.guides.get(g.index),
+        GuideScope::Global => global.get(g.index),
+    });
+    let notes = t.annotations.iter().filter_map(|&i| parts.annotations.get(i)).map(|a| a.y);
+    nodes.chain(shapes).chain(anchors).chain(guides.map(|g| g.y)).chain(notes).filter(|y| y.is_finite()).reduce(f64::min)
+}
+
+/// The offset of a move by `d`, further sideways by a slant whose tangent is `slant` for a way up of `rise`, for something that
+/// stands at the height `y`.
+fn slanted(d: Vec2, rise: f64, slant: f64, y: f64, step: f64) -> Vec2 {
+    let sideways = |y: f64| round_to_grid(slant * y, step);
+    Vec2::new(d.x + sideways(round_to_grid(y + rise, step)) - sideways(y), d.y)
+}
+
+/// The tangent of the slant of `glyph` in the master `master`; 0 where that has none.
+fn slant_of(font: &Font, data: &GlyphData, glyph: &Glyph, master: &str) -> f64 {
+    font.masters.iter().find(|m| m.id == master).map_or(0.0, |m| glyph_slant(font, m, Some(glyph), Some(data)))
+}
+
+/// What `by` comes to for `t` on one layer whose master has `slant`.
+fn offset_on(
+    t: &Targets,
+    points: &BTreeMap<usize, BTreeSet<usize>>,
+    held: &BTreeMap<usize, Held>,
+    (parts, global): (LayerParts, &[Guide]),
+    by: By,
+    slant: f64,
+    step: f64,
+) -> Result<Vec2> {
+    let d = by.offset;
+    let Some(rise) = by.rise.filter(|rise| *rise != 0.0 && slant != 0.0) else { return Ok(d) };
+    let Some(y) = lowest(t, points, held, parts, global) else { return Ok(d) };
+    let to = slanted(d, rise, slant, y, step);
+    if !(to.x.is_finite() && to.x.abs() <= 2.0 * MAX_COORDINATE) {
+        return Err(t.bad(format!("the slant of the master takes the move more than {} sideways", 2.0 * MAX_COORDINATE)));
+    }
+    Ok(to)
 }
 
 /// The target's points grouped by shape, with each segment's two end nodes added, leaving out
@@ -411,7 +481,7 @@ fn held_components(font: &Font, data: &GlyphData, t: &Targets, r: &ResolvedTarge
     let mut out = BTreeMap::new();
     // Read once: each look at the alignment reads the whole layer.
     let aligned: BTreeMap<usize, AlignMode> = if t.side == LayerSide::Foreground && !t.shapes.is_empty() {
-        aligned_components(font, data, r.layer).into_iter().collect()
+        aligned_components(font, data, r.glyph, r.layer).into_iter().collect()
     } else {
         BTreeMap::new()
     };
@@ -468,12 +538,26 @@ fn check_guides_fit(t: &Targets, local: &[Guide], global: &[Guide], width: f64, 
 /// `d`. Returns the selection afterwards: the same targets, or the copies. A move leaves locked
 /// and automatically aligned components where they are (see the module notes); `alone` says the
 /// target lists are all the command moves, so that it fails when none of them can move.
-pub(super) fn apply(font: &mut Font, data: &GlyphData, t: &Targets, d: Vec2, mode: Mode, duplicate: bool, step: f64, alone: bool) -> Result<Targets> {
-    let (master, width, points, held) = {
+#[allow(clippy::too_many_arguments)]
+pub(super) fn apply(
+    font: &mut Font,
+    data: &GlyphData,
+    t: &Targets,
+    by: impl Into<By>,
+    mode: Mode,
+    duplicate: bool,
+    step: f64,
+    alone: bool,
+) -> Result<Targets> {
+    let by = by.into();
+    let (master, width, points, held, d) = {
         let r = t.resolve(font)?;
         let held = if duplicate { BTreeMap::new() } else { held_components(font, data, t, &r) };
-        check_guides_fit(t, &r.parts.guides, &r.master.guides, r.layer.width, d, step)?;
-        (r.master.id.clone(), r.layer.width, points_by_shape(t, r.parts), held)
+        let points = points_by_shape(t, r.parts);
+        let slant = if by.rise.is_some() { slant_of(font, data, r.glyph, &r.master.id) } else { 0.0 };
+        let d = offset_on(t, &points, &held, (r.parts, &r.master.guides), by, slant, step)?;
+        check_guides_fit(t, r.parts.guides, &r.master.guides, r.layer.width, d, step)?;
+        (r.master.id.clone(), r.layer.width, points, held, d)
     };
     if alone {
         check_something_moves(t, &points, &held, d)?;
@@ -525,11 +609,22 @@ pub(super) fn apply(font: &mut Font, data: &GlyphData, t: &Targets, d: Vec2, mod
 }
 
 /// The move of `t` repeated on the layers `plan` matched (`matchLayers`), after it was made on the
-/// edited layer: the same nodes, whole shapes and anchors by the same addresses and offset. Each
-/// layer runs the mode's rules on its own outline, so its handles follow its own smooth nodes;
+/// edited layer: the same nodes, whole shapes and anchors by the same addresses and offset; along the
+/// slant, each layer by that of its own master. Each layer runs the mode's rules on its own outline, so its handles follow its own smooth nodes;
 /// components keep the rule the edited layer's components follow. A layer's stored hints go along
 /// when every path of it moves. Guides and annotations belong to one layer and stay.
-pub(super) fn apply_matched(font: &mut Font, data: &GlyphData, plan: &Plan, p: &Params, t: &Targets, d: Vec2, mode: Mode, step: f64) -> Result<()> {
+#[allow(clippy::too_many_arguments)]
+pub(super) fn apply_matched(
+    font: &mut Font,
+    data: &GlyphData,
+    plan: &Plan,
+    p: &Params,
+    t: &Targets,
+    by: impl Into<By>,
+    mode: Mode,
+    step: f64,
+) -> Result<()> {
+    let by = by.into();
     let (points, held) = {
         let r = t.resolve(font)?;
         (points_by_shape(t, r.parts), held_components(font, data, t, &r))
@@ -537,7 +632,17 @@ pub(super) fn apply_matched(font: &mut Font, data: &GlyphData, plan: &Plan, p: &
     let mut outline = t.clone();
     outline.guides.clear();
     outline.annotations.clear();
+    let mut offsets: BTreeMap<String, Vec2> = BTreeMap::new();
+    if by.rise.is_some() {
+        let glyph = font.glyph(&t.glyph).ok_or_else(|| p.bad(format!("there is no glyph `{}`", t.glyph)))?;
+        for layer in plan.layers(font) {
+            let slant = slant_of(font, data, glyph, &layer.master);
+            let d = offset_on(&outline, &points, &held, (layer.parts(outline.side), &[]), by, slant, step)?;
+            offsets.insert(layer.id.clone(), d);
+        }
+    }
     plan.apply_layers(font, p, |layer| {
+        let d = offsets.get(&layer.id).copied().unwrap_or(by.offset);
         let all = moves_every_path(&outline, &points, layer.parts(outline.side));
         move_in(&mut layer.parts_mut(outline.side), &outline, &points, &held, d, mode, step).map_err(|e| e.to_string())?;
         if all {
@@ -549,11 +654,11 @@ pub(super) fn apply_matched(font: &mut Font, data: &GlyphData, plan: &Plan, p: &
 
 /// The copy of `t` repeated on the layers `plan` matched, after it was made on the edited layer: the same nodes, whole
 /// shapes and anchors, with the attachments that sit on them. Guides and annotations are copied on the edited layer only.
-pub(super) fn duplicate_matched(font: &mut Font, data: &GlyphData, plan: &Plan, p: &Params, t: &Targets, d: Vec2, step: f64) -> Result<()> {
+pub(super) fn duplicate_matched(font: &mut Font, data: &GlyphData, plan: &Plan, p: &Params, t: &Targets, by: By, step: f64) -> Result<()> {
     let mut outline = t.clone();
     outline.guides.clear();
     outline.annotations.clear();
-    plan.apply_targets(font, p, &outline, |font, at| apply(font, data, at, d, Mode::Normal, true, step, false).map(|_| ()))?;
+    plan.apply_targets(font, p, &outline, |font, at| apply(font, data, at, by, Mode::Normal, true, step, false).map(|_| ()))?;
     plan.check(font, p)
 }
 
@@ -718,7 +823,7 @@ fn duplicate_in(parts: &mut LayerPartsMut, t: &Targets, points: &BTreeMap<usize,
             hosts.push(Host { from: s, to: first + new_shapes.len(), part: None });
             new_shapes.push(Shape::Path(whole));
         } else {
-            for (copy, nodes) in super::ops::selected_segments(path, set) {
+            for (copy, nodes) in super::ops::selected_segments(path, set, step) {
                 let part = nodes.map(|nodes| (path.closed, path.nodes.len(), nodes));
                 hosts.push(Host { from: s, to: first + new_shapes.len(), part });
                 new_shapes.push(Shape::Path(copy));
@@ -792,6 +897,65 @@ mod tests {
         ]);
         run(&mut s, "path.addPath", json!({"glyph": "A", "closed": false, "nodes": nodes}));
         s
+    }
+
+    /// A bar from (50, 0) on two masters that lean by 10° and 20°.
+    #[test]
+    fn small_steps_along_the_slant_add_up_on_every_master_by_its_own_angle() {
+        let mut s = Session::with_document();
+        run(&mut s, "font.master.add", json!({}));
+        let ids: Vec<String> = s.font().unwrap().masters.iter().map(|m| m.id.clone()).collect();
+        s.edit("lean", |font| {
+            for (id, angle) in ids.iter().zip([10.0, 20.0]) {
+                font.set_metric_pos(id, glyphcraft_model::metric::ITALIC_ANGLE, angle)?;
+            }
+            Ok(())
+        })
+        .unwrap();
+        for id in &ids {
+            run(&mut s, "path.addRectangle", json!({"glyph": "n", "layer": id, "x": 50, "y": 0, "width": 100, "height": 500}));
+        }
+        let corner = |s: &Session, id: &str| {
+            let font = s.font().unwrap();
+            let nodes = &font.glyph("n").unwrap().layer(id).unwrap().path(0).unwrap().nodes;
+            let least = |of: fn(&glyphcraft_model::Node) -> f64| nodes.iter().map(of).fold(f64::INFINITY, f64::min);
+            (least(|n| n.x), least(|n| n.y))
+        };
+        let step = |s: &mut Session, dy: i32, every: bool| {
+            let params = json!({"glyph": "n", "layer": ids[0], "shapes": [0], "dx": 0, "dy": dy, "alongSlant": true, "matchLayers": every});
+            run(s, "selection.move", params);
+        };
+        for _ in 0..10 {
+            step(&mut s, 1, true);
+        }
+        // 10 · tan 10° = 1.76 and 10 · tan 20° = 3.64.
+        assert_eq!((corner(&s, &ids[0]), corner(&s, &ids[1])), ((52.0, 10.0), (54.0, 10.0)));
+        for _ in 0..10 {
+            step(&mut s, -1, true);
+        }
+        assert_eq!((corner(&s, &ids[0]), corner(&s, &ids[1])), ((50.0, 0.0), (50.0, 0.0)), "back where they were");
+        step(&mut s, 100, false);
+        assert_eq!((corner(&s, &ids[0]), corner(&s, &ids[1])), ((68.0, 100.0), (50.0, 0.0)), "this master alone");
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(corner(&s, &ids[0]), (50.0, 0.0), "one undo step");
+        // What follows sideways alone goes by the way up of what it follows.
+        run(
+            &mut s,
+            "selection.move",
+            json!({"glyph": "n", "layer": ids[0], "shapes": [0], "dx": 0, "dy": 0, "alongSlant": 100, "matchLayers": true}),
+        );
+        assert_eq!((corner(&s, &ids[0]), corner(&s, &ids[1])), ((68.0, 0.0), (86.0, 0.0)));
+        run(&mut s, "edit.undo", json!({}));
+        // Without a slant it is a plain move.
+        s.edit("upright", |font| {
+            font.set_metric_pos(&ids[0], glyphcraft_model::metric::ITALIC_ANGLE, 0.0)?;
+            Ok(())
+        })
+        .unwrap();
+        step(&mut s, 100, false);
+        assert_eq!(corner(&s, &ids[0]), (50.0, 100.0));
+        let image = json!({"glyph": "n", "layer": ids[0], "image": true, "dx": 0, "dy": 1, "alongSlant": true});
+        assert!(s.execute("selection.move", &image).is_err());
     }
 
     #[test]
@@ -880,17 +1044,24 @@ mod tests {
 
     #[test]
     fn arrow_keys_move_an_aligned_component_only_on_its_free_axis() {
-        // Alone on the layer with the default alignment: aligned in both directions.
+        // A second one beside it: aligned in both directions.
         let mut s = component_session(false, Alignment::Default);
+        run(&mut s, "glyph.addComponent", json!({"glyph": "A", "component": "B"}));
         let e = refused(&mut s, json!({"glyph": "A", "shapes": [0], "dx": 10, "dy": 10}));
         assert!(e.contains("aligned automatically"), "{e}");
 
+        // Alone on the layer, one with the default alignment keeps its height, as a horizontal one does.
+        for alignment in [Alignment::Default, Alignment::Horizontal] {
+            let mut s = component_session(false, alignment);
+            let (x, y) = component_xy(&s);
+            run(&mut s, "selection.move", json!({"glyph": "A", "shapes": [0], "dx": 10, "dy": 20}));
+            assert_eq!(component_xy(&s), (x, y + 20.0), "only y changes: {alignment:?}");
+            let e = refused(&mut s, json!({"glyph": "A", "shapes": [0], "dx": 10, "dy": 0}));
+            assert!(e.contains("moves only up and down"), "{alignment:?}: {e}");
+        }
+
         let mut s = component_session(false, Alignment::Horizontal);
-        let (x, y) = component_xy(&s);
-        run(&mut s, "selection.move", json!({"glyph": "A", "shapes": [0], "dx": 10, "dy": 20}));
-        assert_eq!(component_xy(&s), (x, y + 20.0), "only y changes");
-        let e = refused(&mut s, json!({"glyph": "A", "shapes": [0], "dx": 10, "dy": 0}));
-        assert!(e.contains("moves only up and down"), "{e}");
+        let (x, _) = component_xy(&s);
         // selection.setPosition follows the same rule.
         run(&mut s, "selection.setPosition", json!({"glyph": "A", "shapes": [0], "x": 500, "y": 300}));
         assert_eq!(component_xy(&s), (x, 300.0));

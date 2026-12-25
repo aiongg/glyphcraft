@@ -124,11 +124,21 @@ pub(crate) fn write_color(c: &Color, f: Form, at: &str) -> Option<Value> {
     }
 }
 
-/// Whether version 3 loses part of the colour: a component or alpha that is not a whole byte.
+/// Whether version 3 gives back another number for a component or the alpha: one that is not a whole byte.
 pub(crate) fn color_needs_v4(c: &Color) -> bool {
+    crate::glyph::color_needs_floats(&components(c))
+}
+
+/// Whether version 3 says another colour ([`crate::glyph::component_rounds`]).
+pub(crate) fn color_rounds(c: &Color) -> bool {
+    crate::glyph::color_rounds(&components(c))
+}
+
+/// What of a colour is written as bytes.
+fn components(c: &Color) -> ColorLabel {
     match c {
-        Color::Rgba(rgba) => crate::glyph::color_needs_floats(&ColorLabel::Rgba(*rgba)),
-        Color::Palette { alpha, .. } => crate::glyph::color_needs_floats(&ColorLabel::Rgba([0.0, 0.0, 0.0, *alpha])),
+        Color::Rgba(rgba) => ColorLabel::Rgba(*rgba),
+        Color::Palette { alpha, .. } => ColorLabel::Rgba([0.0, 0.0, 0.0, *alpha]),
     }
 }
 
@@ -270,14 +280,15 @@ pub(crate) fn write_gradient(g: &Gradient, f: Form) -> Option<Value> {
     Some(Value::Dict(Dict { entries: e, layout: Layout::Multiline, ..Default::default() }))
 }
 
-/// What version 3 cannot hold of a gradient: a conic kind, an extend mode, radii or an angle.
-pub(crate) fn gradient_needs_v4(g: &Gradient) -> bool {
+/// What version 3 cannot hold of a gradient: a conic kind, an extend mode, radii, an angle, or a colour `color` says
+/// yes to ([`color_needs_v4`] or [`color_rounds`]).
+pub(crate) fn gradient_needs_v4(g: &Gradient, color: fn(&Color) -> bool) -> bool {
     let kind = match g.kind {
         GradientKind::Linear { .. } => false,
         GradientKind::Radial { start_radius, end_radius, angle, .. } => start_radius != 0.0 || end_radius != 0.0 || angle != 0.0,
         GradientKind::Conic { .. } => true,
     };
-    kind || g.extend != Extend::Pad || g.stops.iter().any(|s| color_needs_v4(&s.color))
+    kind || g.extend != Extend::Pad || g.stops.iter().any(|s| color(&s.color))
 }
 
 /// A number written as text (`blur = "10"`).

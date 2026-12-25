@@ -20,13 +20,17 @@ use craft::ui::runtime::env::{Env, Label, Message};
 use craft::ui::text::{NumberField, TextField};
 use craft_ext::ui::text::HighlightText as _;
 use egui::{Context, Id, Ui};
-use glyphcraft_engine::fontinfo::{catalog, names, value as fv};
+use glyphcraft_engine::font_changes::FontChange;
+use glyphcraft_engine::fontinfo::{Scope, catalog, names, value as fv};
 use serde_json::{Map, Value as Json, json};
 
 use super::FontInfoWords;
-use crate::app::models::font_info::{DictEntry, Editor, RowDialog, RowModel, RowSort};
+use crate::app::models::font_info::{DictEntry, Editor, RowDialog, RowModel, RowOf, RowSort};
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::icons;
+use crate::shell::font_info::{RowKey, Target};
+use crate::shell::font_info_rows::{RowsAfter, target_after};
 
 /// Lines the list field shows.
 const LIST_LINES: usize = 4;
@@ -164,25 +168,85 @@ pub fn editor(ui: &mut Ui, row: &RowModel, masters: &[(String, String)], languag
     }
 }
 
-/// The long texts the font did not take, by the document and the row each was typed in.
+/// The long texts the font did not take, by the row each was typed in.
 #[derive(Clone, Default)]
-struct Refused(HashMap<(u64, Id), String>);
+struct Refused(HashMap<RefusedAt, String>);
 
-fn refused<R>(ctx: &Context, act: impl FnOnce(&mut HashMap<(u64, Id), String>) -> R) -> R {
+fn turns<R>(ctx: &Context, act: impl FnOnce(&mut HashMap<u64, u32>) -> R) -> R {
+    ctx.data_mut(|data| act(data.get_temp_mut_or_default::<HashMap<u64, u32>>(Id::unique("fontInfo.turns"))))
+}
+
+/// The fields of the rows of the document `doc` get other ids: another row can stand where one types.
+pub(crate) fn turn_fields(ctx: &Context, doc: u64) {
+    turns(ctx, |turns| {
+        let turn = turns.entry(doc).or_default();
+        *turn = turn.wrapping_add(1);
+    });
+}
+
+/// How often the fields of the row's document got other ids.
+pub(super) fn turn(ctx: &Context, row: &RowModel) -> u32 {
+    turns(ctx, |turns| turns.get(&row.of.doc).copied().unwrap_or_default())
+}
+
+/// The row a refused text was typed in. The same row of another master, or of another font, has one of its own.
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct RefusedAt {
+    doc: u64,
+    /// What names the masters or styles ([`RowOf::targets`]). A row that is of no open font keeps its text by where it stands.
+    of: u64,
+    row: RowKey,
+}
+
+fn refused<R>(ctx: &Context, act: impl FnOnce(&mut HashMap<RefusedAt, String>) -> R) -> R {
     ctx.data_mut(|data| act(&mut data.get_temp_mut_or_default::<Refused>(Id::unique("fontInfo.refused")).0))
 }
 
-/// Where the refused text of `row` is kept. The same row of another master, or of another font, has one of its own. A row
-/// that is of no open font keeps its text by where it stands.
-fn place_of(ui: &Ui, row: &RowModel) -> (u64, Id) {
-    let name = (row.key.as_str(), row.occurrence);
-    let id = if row.of.doc == 0 { ui.scope_id().with(name) } else { Id::unique(("fontInfo.refused", row.of.targets, name)) };
-    (row.of.doc, id)
+fn place_of(ui: &Ui, row: &RowModel) -> RefusedAt {
+    let of = if row.of.doc == 0 { ui.scope_id().value() } else { row.of.targets };
+    RefusedAt { doc: row.of.doc, of, row: row.key() }
+}
+
+/// `text` was typed in `row`, a row of an open font, and refused.
+#[cfg(test)]
+pub(crate) fn refuse(ctx: &Context, row: &RowModel, text: &str) {
+    let place = RefusedAt { doc: row.of.doc, of: row.of.targets, row: row.key() };
+    refused(ctx, |all| all.insert(place, text.to_string()));
+}
+
+/// The text that was refused in `row`, a row of an open font.
+#[cfg(test)]
+pub(crate) fn refused_in(ctx: &Context, row: &RowModel) -> Option<String> {
+    let place = RefusedAt { doc: row.of.doc, of: row.of.targets, row: row.key() };
+    refused(ctx, |all| all.get(&place).cloned())
+}
+
+/// The refused texts of the font that changed go along with their rows; that of a row that is gone goes with it. `shown` are the
+/// targets of the tabs. A text of several masters or styles that are selected together no more is not found among them, and stays
+/// where it is.
+pub(crate) fn carry_refused(ctx: &Context, change: &FontChange, shown: impl IntoIterator<Item = Target>) {
+    let mine: Vec<(RefusedAt, String)> = refused(ctx, |all| all.extract_if(|at, _| at.doc == change.document).collect());
+    if mine.is_empty() {
+        return;
+    }
+    let font = &*change.before;
+    let each = |scope: Scope, count: usize| (0..count).map(move |at| Target { scope, indices: vec![at] });
+    let targets = std::iter::once(Target::font()).chain(each(Scope::Master, font.masters.len())).chain(each(Scope::Instance, font.instances.len()));
+    let targets: HashMap<u64, Target> = targets.chain(shown).map(|target| (RowOf::targets(font, &target), target)).collect();
+    let moved = mine.into_iter().filter_map(|(at, text)| {
+        let Some(target) = targets.get(&at.of) else { return Some((at, text)) };
+        let row = RowsAfter::of(change, target).row(&at.row)?;
+        // While a master or style of it is gone, the text waits for Undo under the name it had.
+        let of = target_after(change, target).map_or(at.of, |target| RowOf::targets(&change.after, &target));
+        Some((RefusedAt { of, row, ..at }, text))
+    });
+    let moved: Vec<_> = moved.collect();
+    refused(ctx, |all| all.extend(moved));
 }
 
 /// Drops the refused texts of every document but those `stays` lets through.
 pub fn retain_refused(ctx: &Context, stays: impl Fn(u64) -> bool) {
-    refused(ctx, |all| all.retain(|(doc, _), _| stays(*doc)));
+    refused(ctx, |all| all.retain(|at, _| stays(at.doc)));
 }
 
 /// `row` is taken out of the font, and the text that was refused in it too.
@@ -210,7 +274,7 @@ fn long_text(ui: &mut Ui, row: &RowModel, stored: &str, field: impl FnOnce(&mut 
     let why = |text: &str| check.and_then(|name| refusal(name, &Json::String(text.to_string())));
     let back = typed.as_deref() == Some(stored) && !row.mixed;
     if let Some(why) = typed.as_deref().or(kept.as_deref()).filter(|_| !back).and_then(why) {
-        Text::new(Tongue::of(ui).message(&why).into_owned()).tone(craft::theme::variant::Tone::Bad).show(ui);
+        Text::new(plain_text::refusal(&Tongue::of(ui), &why, None)).tone(craft::theme::variant::Tone::Bad).show(ui);
         if let Some(typed) = typed {
             refused(ui.ctx(), |all| all.insert(place, typed));
         }
@@ -229,14 +293,14 @@ fn code_problem(ui: &mut Ui, line: u64, message: &str, words: &FontInfoWords) {
     let env = Env::of(ui);
     let bad = egui::Color32::from(craft::theme::Srgba::from(env.tokens.color.status.bad.text));
     let t = Tongue::of(ui);
-    let message = t.message(message);
+    let message = if line > 0 { plain_text::reason(&t, message, None) } else { plain_text::refusal(&t, message, None) };
     Row::new().show(ui, |ui, _| {
         let side = ui.text_style_height(&egui::TextStyle::Body);
         let (rect, response) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::hover());
         ui.painter().circle_filled(rect.center(), 0.4 * side, bad);
         let label = words.code_problem.as_str().to_string();
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, label.clone()));
-        let text = if line > 0 { words.code_line.fill(&[("line", line.to_string().as_str()), ("problem", &message)]) } else { message.to_string() };
+        let text = if line > 0 { words.code_line.fill(&[("line", line.to_string().as_str()), ("problem", &message)]) } else { message };
         Text::new(text).tone(craft::theme::variant::Tone::Bad).show(ui);
     });
 }
@@ -256,7 +320,7 @@ fn text_field(ui: &mut Ui, label: Label, shown: &str, check: Option<&str>, mixed
 /// What the command's check says about `value` for the parameter `name`; always fine without a name.
 fn validity<T>(t: &Speaks, name: Option<&str>, value: &Json) -> Validity<T> {
     match name.and_then(|n| refusal(n, value)) {
-        Some(message) => Validity::Refuse(Message::new(t.0.message(&message).into_owned())),
+        Some(message) => Validity::Refuse(Message::new(plain_text::refusal(&t.0, &message, None))),
         None => Validity::Ok,
     }
 }

@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::KeyInterp;
 use glyphcraft_model::Font;
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_spacing::{evaluate_with, glyph_metric, in_sync_with};
 
 use super::super::Canvas;
@@ -26,18 +27,20 @@ pub(super) struct Off {
 }
 
 /// The room that the key of a side gives it at `weight`; `None` where it has that room, or no key.
-pub fn asked(font: &Font, weight: &Weight, name: &str, side: Side) -> Option<f64> {
+pub fn asked(font: &Font, data: Option<&GlyphData>, weight: &Weight, name: &str, side: Side) -> Option<f64> {
     let glyph = font.glyph(name)?;
     let field = links::field(side);
     let keyed = links::keyed(font, name, side);
     let (mut off, mut room) = (false, 0.0);
     // A key on an intermediate layer reads the other letter as it is calculated at that place.
     let interp = KeyInterp::default();
+    let built_in = if data.is_none() { GlyphData::new().ok() } else { None };
+    let data = data.or(built_in.as_ref())?;
     // Between two drawings the room is made of theirs, and one of them out of step is enough.
     for (id, part) in links::drawings(font, weight, name) {
         let layer = links::layer(glyph, &id)?;
-        let wrong = keyed.contains(&id.as_str()) && in_sync_with(font, Some(&interp), glyph, layer, field) == Some(false);
-        let has = if wrong { evaluate_with(font, Some(&interp), name, &layer.id, field) } else { glyph_metric(font, glyph, layer, field) };
+        let wrong = keyed.contains(&id.as_str()) && in_sync_with(font, data, Some(&interp), glyph, layer, field) == Some(false);
+        let has = if wrong { evaluate_with(font, data, Some(&interp), name, &layer.id, field) } else { glyph_metric(font, glyph, layer, field) };
         off |= wrong;
         room += part * has.ok()??;
     }
@@ -63,7 +66,10 @@ impl Space {
         let mut look = |name: &Arc<str>, weight: &Weight, key: &WeightKey| {
             for side in [Side::Left, Side::Right] {
                 if links.of(name, side).is_some() {
-                    self.off.seen.entry((Arc::clone(name), key.clone(), side)).or_insert_with(|| asked(&doc.font, weight, name, side));
+                    self.off
+                        .seen
+                        .entry((Arc::clone(name), key.clone(), side))
+                        .or_insert_with(|| asked(&doc.font, doc.data.as_deref(), weight, name, side));
                 }
             }
         };

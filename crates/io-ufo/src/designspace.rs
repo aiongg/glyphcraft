@@ -40,8 +40,8 @@ use std::sync::Arc;
 use glyphcraft_model::axes::{AXIS_MAPPINGS, DEFAULT_SOURCE, ORIGIN, ORIGIN_READ, default_source, named_origin, piecewise_linear_map};
 use glyphcraft_model::fc_keys::CROSS_AXIS_MAPPINGS;
 use glyphcraft_model::{
-    Axes, Extra, Family, FileStore, Font, FontInfo, Glyph, GlyphTable, Instance, KernTable, Kerning, Master, MetricDef, MetricValue, Param, PerAxis,
-    Source, SourceFormat, UserData, stated_name, ufo_kept,
+    Axes, Extra, Family, FileStore, Font, FontInfo, Glyph, GlyphTable, Instance, KernTable, Kerning, Keyed, Master, MetricDef, MetricId, MetricValue,
+    Param, PerAxis, Source, SourceFormat, UserData, stated_name, ufo_kept,
 };
 use glyphcraft_plist::xml::{self, Element, Node as XNode, Text};
 use glyphcraft_plist::{Array, Dict, Value, xmlplist};
@@ -510,13 +510,13 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
     let mut per_master_glyphs: Vec<(usize, Vec<Glyph>)> = Vec::new();
     let mut kerning = Vec::new();
     let mut files = BTreeMap::new();
-    let mut main_values: HashMap<String, Vec<MetricValue>> = HashMap::new();
+    let mut main_values: HashMap<String, Keyed<MetricId, MetricValue>> = HashMap::new();
     for (i, slot) in read.iter_mut().enumerate() {
         let Some(r) = slot.take() else { continue };
         let Some(s) = sources.get(i) else { continue };
         let mut master = r.master;
         if i != default_index {
-            let own = fontinfo::split(&font_info, r.info);
+            let own = fontinfo::split(&font_info, r.info, true);
             master.properties = own.properties;
             master.params = own.params;
         }
@@ -610,6 +610,7 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
     ds(&mut extra, "document", Value::String(text.into()));
     ds(&mut extra, DEFAULT_SOURCE, Value::String(default_id.as_str().into()));
     ds(&mut extra, ufo_kept::READ_FROM, Value::String(default_id.as_str().into()));
+    glyphcraft_model::master_lists::mark_stated_whole(&mut extra);
     let family = family_name.unwrap_or_default();
     let model_axes = Axes::from(model_axes(root)?);
     // The axes' maps, as the `Axis Mappings` parameter.
@@ -632,9 +633,9 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
         version_major,
         version_minor,
         axes: model_axes,
-        metrics: Arc::new(kinds.iter().map(|k| MetricDef::new(k)).collect()),
-        stems: Arc::new(ufo::stem_defs(stems)),
-        numbers: Arc::default(),
+        metrics: kinds.iter().map(|k| MetricDef::new(k)).collect(),
+        stems: ufo::stem_defs(stems),
+        numbers: Default::default(),
         masters: Arc::new(masters),
         instances: Arc::new(read_instances(root, &instances::Ctx { family: &family, axes: &axes, labels: &labels, unit: &indent_unit(root) })?),
         glyphs: GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect()),
@@ -2748,7 +2749,7 @@ mod tests {
         let font = read(&doc, &ufos).unwrap();
         assert_eq!(font.stems.len(), 2);
         let (light, bold) = (&font.masters[0], &font.masters[1]);
-        assert_eq!((light.stem_values.as_slice(), bold.stem_values.as_slice()), ([30.0, 60.0].as_slice(), [50.0, 120.0].as_slice()));
+        assert_eq!((&*light.stem_values.in_order(&font.stems), &*bold.stem_values.in_order(&font.stems)), (&[30.0, 60.0][..], &[50.0, 120.0][..]));
         let x = |m: &Master| font.metric(m, glyphcraft_model::metric::X_HEIGHT).unwrap().over;
         assert_eq!((x(light), x(bold)), (16.0, 20.0));
         assert!(light.guides.is_empty());
@@ -2760,7 +2761,7 @@ mod tests {
 
         // An edit of the default master leaves the other's values alone.
         let mut edited = font.clone();
-        Arc::make_mut(&mut edited.masters)[0].stem_values = vec![32.0, 60.0];
+        Arc::make_mut(&mut edited.masters)[0].stem_values = glyphcraft_model::Keyed::as_read(vec![32.0, 60.0]);
         let out = write(&edited).unwrap();
         assert_eq!(out.ufos["Duo-Bold.ufo"], ufos["Duo-Bold.ufo"]);
         assert!(String::from_utf8_lossy(&out.ufos["Duo-Light.ufo"]["fontinfo.plist"]).contains("<integer>32</integer>"));
@@ -2971,8 +2972,7 @@ mod tests {
         String::from_utf8(out.ufos[&format!("Duo-{style}.ufo")]["fontinfo.plist"].clone()).unwrap().split_whitespace().collect()
     }
 
-    /// A key that several parameters or records make up: a master takes the parts it does not state from the font, so its
-    /// value in the model is neither file's, and its file stays as it is.
+    /// A key that several parameters or records make up: an unedited file keeps it as it is, in its own order.
     #[test]
     fn a_list_made_of_several_parts_stays_as_each_file_has_it() {
         let ints = |key: &str, list: &[u8]| {
@@ -3540,6 +3540,35 @@ mod tests {
                 "glyph order of a master that differed from the default source's, which the new order replaces (1)",
             ]
         );
+    }
+
+    #[test]
+    fn a_save_reports_the_family_name_and_version_of_a_ufo_an_edit_replaces() {
+        let (doc, mut ufos) = two_masters();
+        for (ufo, family, major, minor) in [("Duo-Light.ufo", "Duo", 1, 5), ("Duo-Bold.ufo", "Duo Bold", 2, 10)] {
+            edit_plist(&mut ufos, ufo, "fontinfo.plist", |d| {
+                let int = |v| Some(Value::Number(glyphcraft_plist::Number::int(v)));
+                ufo::patch(d, "familyName", Some(Value::String(family.into())));
+                ufo::patch(d, "versionMajor", int(major));
+                ufo::patch(d, "versionMinor", int(minor));
+            });
+        }
+        let mut font = read(&doc, &ufos).unwrap();
+        let replaced = |font: &Font| info_losses(font).into_iter().filter(|l| l.contains("`Duo-")).collect::<Vec<_>>();
+        assert_eq!(replaced(&font), Vec::<String>::new(), "each UFO keeps its own");
+
+        font.family_name = "Trio".into();
+        font.version_major = 3;
+        let family = "family name in `Duo-Bold.ufo`: `Duo Bold`, its own when opened, replaced by `Trio`";
+        let major = "major version number in `Duo-Bold.ufo`: `2`, its own when opened, replaced by `3`";
+        // The minor number was not edited: the bold UFO keeps its own.
+        assert_eq!(replaced(&font), [family, major]);
+        let bold = String::from_utf8(write(&font).unwrap().ufos["Duo-Bold.ufo"]["fontinfo.plist"].clone()).unwrap();
+        assert!(["<string>Trio</string>", "<integer>3</integer>", "<integer>10</integer>"].iter().all(|v| bold.contains(v)), "{bold}");
+
+        font.version_minor = 7;
+        let minor = "minor version number in `Duo-Bold.ufo`: `10`, its own when opened, replaced by `7`";
+        assert_eq!(replaced(&font), [family, major, minor]);
     }
 
     #[test]

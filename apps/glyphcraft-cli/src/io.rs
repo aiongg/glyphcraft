@@ -438,7 +438,7 @@ pub fn report_dry_run() {
         }
     }
     if more > 0 {
-        note(&format!("and {more} more changes"));
+        note(&format!("and {more} more {changes}", changes = glyphcraft_engine::model::noun(more, "change", "changes")));
     }
     if planned.is_empty() && !STDOUT_TAKEN.load(Ordering::Relaxed) {
         note("would write nothing");

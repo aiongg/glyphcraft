@@ -485,7 +485,7 @@ and values are cut at 500 characters.
 | `label` | its name, in the language of the window; `""` when it has none |
 | `english` | only while the window shows in another language: the English of `label`, where it has one |
 | `value` | its text or number, when it has one |
-| `in` | the label of the nearest labelled element around it |
+| `in` | the label of the nearest labeled element around it |
 | `rect` | `[x0, y0, x1, y1]` in main-window points; `null` while its window has not reported where it is |
 | `visible` | whether part of it shows: `false` when it is scrolled or clipped away |
 | `enabled`, `focused`, `selected`, `expanded` | its states; the last three only where they apply |
@@ -538,7 +538,7 @@ without a leading `show`, `set` or `toggle`, first letter lower case.
 | `fillPreview`; `outline` | Fill Preview; `outline: true` is Fill Preview off |
 | `tunniLines`, `curveTension`, `curveLength`, `indexes`, `detailsAcrossGlyphs`, `lockOutline`, `metricsBeam`, `stemWidths`, `counterWidths`, `cornerAngles`, `quickMeasurement`, `measurementLine`, `spacingCutOff` | the editing aids |
 | `suggestHandles`, `suggestLines`, `suggestDistance`, `suggestStems` | the suggestions |
-| `keepLayerSelectionInSync`, `editBackground`, `powerNudge` | Edit and Path switches |
+| `keepLayerSelectionInSync`, `editBackground`, `powerNudge`, `moveAlongSlant` | Edit and Path switches |
 | `palette`, `previewPanel`, `auditPanel` | the Palette, the Preview panel, the Audit panel |
 
 The list follows the menus' switches; an unknown key is an error that lists them all. The

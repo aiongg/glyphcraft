@@ -59,6 +59,8 @@ use craft::ui::runtime::windows::WindowHost;
 use craft::ui::shell::{AppShell, ShellDialogsCx as _, Slot as ShellSlot};
 use craft_ext::ui::runtime::keys::gate::writes;
 use egui::{Event, Id, Key, Modifiers, Rect, Ui, pos2, vec2};
+use glyphcraft_engine::font_changes::{ChangeKind, FontChange};
+use glyphcraft_model::Font;
 use glyphcraft_tools::ViewChange;
 use serde_json::{Value, json};
 
@@ -68,7 +70,7 @@ use self::sides::Side;
 use super::edit::asked::Wish;
 use super::edit::checks::repairs::Repairs;
 use super::edit::frame::{self as edit_frame, Dock, Handed};
-use super::edit::kern::groups::GoneWords;
+use super::edit::kern::groups::RegroupWords;
 use super::edit::part::PartAt;
 use super::follow::Answer;
 use super::kit::{self, Way, field};
@@ -83,6 +85,8 @@ use super::tokens::{Look, gap, part, size};
 use super::{Ask, Parts, Place, PlaceCx, PlaceDef, Press, Reads, def};
 use super::{info, moved, used};
 use crate::app::about::About;
+use crate::app::carry::Names;
+use crate::app::plain_text;
 use crate::app::{GlyphCraftApp, Msg, Preview, timing};
 
 craft::ui::words! {
@@ -256,6 +260,8 @@ pub struct Places {
     /// The font, with its row of weights where it starts from. Without a font the window shows Start. Where a side stands is
     /// what [`Places::view_of`] says.
     pub doc: Option<Rc<Doc>>,
+    /// The font the places were told of last, and its document.
+    carried: Option<(u64, Arc<Font>)>,
     /// What Start reads in place of a font.
     nothing: Rc<Doc>,
     /// The place Start stands in for while no font is open.
@@ -264,9 +270,9 @@ pub struct Places {
     visits: Visits,
     /// The fonts the window has shown, by their documents.
     met: Vec<u64>,
-    /// Where Escape leads from the places of the letters: the place one came from ([`Place::returns`]), and whether that
-    /// was in the second slot.
-    back: Option<(bool, &'static str)>,
+    /// Where Escape leads from the places of the letters: the place one came from ([`Place::returns`]), and the
+    /// slot it was in. Another arrangement has other slots, which lead nowhere.
+    back: Option<(Id, &'static str)>,
     pub store: Rc<Store>,
     /// The font at each place that something in the window stands at ([`Places::view_at`]).
     rows: Rows,
@@ -337,6 +343,7 @@ impl Places {
             languages,
             on_second: false,
             doc: None,
+            carried: None,
             nothing: Rc::new(Doc::none()),
             before: None,
             back: None,
@@ -704,8 +711,8 @@ impl Places {
 
     /// The place Escape leads to from the one that has the keys, when it is not the letters.
     pub(super) fn back(&self) -> Option<&'static PlaceDef> {
-        let second = self.on_second && self.second.is_some();
-        self.back.filter(|(slot, place)| *slot == second && self.active().place != *place).and_then(|(_, place)| def(place))
+        let active = self.active();
+        self.back.filter(|(slot, place)| *slot == active.id && active.place != *place).and_then(|(_, place)| def(place))
     }
 
     /// Says something for a moment.
@@ -738,7 +745,10 @@ impl Places {
         if let Some(told) = self.told.take().filter(|told| !failed && told.words == app.status) {
             self.status_seen.clone_from(&app.status);
             let now = app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time));
-            self.tell(app, said::Said::of_masters(told, said::step_of(app), now));
+            let words = plain_text::drawn_status(&told.words, app.session.font().ok());
+            let mut said = said::Said::of_masters(told, said::step_of(app), now);
+            said.words = words;
+            self.tell(app, said);
             return;
         }
         if app.status == self.status_seen && !failed {
@@ -749,8 +759,7 @@ impl Places {
         if !failed && crate::app::open_report::first_warning(app).is_some_and(|w| app.status.starts_with(w)) {
             return;
         }
-        let words = crate::app::plain_text::status(&app.status);
-        let words = app.session.font().map_or_else(|_| words.to_string(), |font| crate::app::plain_text::with_names(&words, font).into_owned());
+        let words = plain_text::drawn_status(&app.status, app.session.font().ok());
         // A message begins with the label of its command.
         let words = match words.split_once(": ") {
             Some((head, rest)) => format!("{}: {rest}", crate::app::names::step(head)),
@@ -786,9 +795,9 @@ impl Places {
             let gone = elsewhere(&answer);
             let Answer { question, out, ran } = answer;
             let out = if gone { Err(GONE.into()) } else { out };
-            if let Some(gone) = question.gone {
+            if let Some(regrouped) = question.regrouped {
                 if out.is_ok() {
-                    let words = gone.told(&Env::of(ui).words::<GoneWords>(), &app.tongue);
+                    let words = regrouped.told(&Env::of(ui).words::<RegroupWords>(), &app.tongue);
                     self.tell(app, said::Said::undoable(words, said::step_of(app), ui.input(|i| i.time)));
                 }
                 continue;
@@ -875,9 +884,9 @@ impl Places {
         };
         let active = self.on_second == second;
         let other = self.other(second);
-        let back = self.back.filter(|(slot, from)| *slot == second && *from != place).map(|(_, from)| from);
+        let id = self.slot(second)?.id;
+        let back = self.back.filter(|(slot, from)| *slot == id && *from != place).map(|(_, from)| from);
         let slot = self.slot_mut(second)?;
-        let id = slot.id;
         let held = line.as_ref().filter(|_| edits).and_then(|line| line.glyph.as_ref());
         let glyph = Arc::clone(held.unwrap_or(&slot.side.glyph));
         let picked = slot.side.picked;
@@ -952,7 +961,7 @@ impl Places {
                     }
                     self.go_at(app, second != beside, to, &at, stand.as_ref());
                     if to == super::edit::DEF.id && to != place && !beside && self.returns_to(second, place) {
-                        self.back = Some((second, place));
+                        self.back = self.slot(second).map(|slot| (slot.id, place));
                     }
                 }
                 Ask::Lead(wish) => self.lead(app, owner, wish),
@@ -1057,8 +1066,42 @@ impl Places {
         }
     }
 
+    /// Tells the places of a change of the font they show. One of a font behind it is none of theirs: what they pick is let go of
+    /// when another font comes to the front.
+    pub(crate) fn carry(&mut self, change: &FontChange) {
+        if self.doc.as_ref().map(|doc| doc.id) != Some(change.document) {
+            return;
+        }
+        let names = Names::of(change);
+        for slot in self.slots_mut() {
+            if let Some(new) = names.as_ref().and_then(|names| names.new_name(&slot.side.glyph)) {
+                slot.side.glyph = new.into();
+            }
+            slot.made.values_mut().for_each(|place| place.carry(change));
+        }
+        self.carried = Some((change.document, Arc::clone(&change.after)));
+    }
+
+    /// Has the places at the font `doc`, which was read, where what brought it was not told: it came to the front, or only
+    /// something no place shows was written into it.
+    fn catch_up(&mut self, app: &GlyphCraftApp, doc: &Doc) {
+        let known = self.carried.take_if(|(id, font)| *id != doc.id || !Arc::ptr_eq(font, &doc.font));
+        if self.carried.is_some() {
+            return;
+        }
+        let before = known.filter(|(id, _)| *id == doc.id).map_or_else(|| Arc::clone(&doc.font), |(_, font)| font);
+        let kind = if app.session.interaction().is_some() { ChangeKind::Preview } else { ChangeKind::Edit };
+        let after = Arc::clone(&doc.font);
+        self.carry(&FontChange { document: doc.id, before, after, renames: Arc::default(), one_edit: false, steps: Vec::new(), kind });
+    }
+
     /// Reads the font again when it changed. Where every side stands goes along with it, before anything asks for that.
     pub fn read(&mut self, app: &mut GlyphCraftApp) {
+        // Of the font that was read last.
+        crate::app::carry::follow(app);
+        for change in std::mem::take(&mut app.for_places) {
+            self.carry(&change);
+        }
         let other = self.doc.as_ref().map(|d| d.id) != app.session.active().map(|d| d.id);
         let doc = Doc::read(&mut app.session, self.doc.as_ref());
         if let (Some(doc), Some(window)) = (&doc, &app.window) {
@@ -1075,12 +1118,10 @@ impl Places {
             None => self.rows = Rows::default(),
             Some(doc) => {
                 self.rows.go_on(&doc);
+                self.catch_up(app, &doc);
+                self.slots_mut().for_each(|slot| slot.side.read(old.as_ref(), &doc));
                 // A change that a place shows while it is made, whatever began it.
                 let open = app.change_open;
-                for slot in self.slots_mut() {
-                    slot.made.values_mut().for_each(|place| place.carry(&doc, open));
-                    slot.side.read(old.as_ref(), &doc);
-                }
                 [false, true].into_iter().for_each(|second| self.note_line(second, None, open));
             }
         }
@@ -1190,6 +1231,7 @@ fn bring(app: &mut GlyphCraftApp, about: &About) -> bool {
 
 /// One pass of the window. The state is taken out of the app for it, so places can be lent both.
 fn pass(app: &mut GlyphCraftApp, ui: &mut Ui) {
+    super::make::tend(app, ui.ctx());
     let Some(mut places) = app.places.take() else { return };
     app.view.between = places.between();
     let begun = timing::clock();
@@ -1609,13 +1651,14 @@ pub fn change_ended(app: &mut GlyphCraftApp) {
     }
 }
 
-/// A command made the letter `name` for one to draw: Edit goes to it when it has the keys.
-pub(crate) fn go_to_made(app: &mut GlyphCraftApp, name: &str) {
+/// Make Alternate made `copies` (`[{glyph, copy}]`) for one to draw: Edit shows the one of the held letter in its place, else it
+/// goes to the first, when it has the keys.
+pub(crate) fn show_alternates(app: &mut GlyphCraftApp, copies: &Value) {
     let Some(mut places) = app.places.take() else { return };
     let second = places.active_side();
     if places.edits(second) {
         places.read(app);
-        places.lead(app, second, Wish::Bring { name: name.into(), at: None });
+        places.with_place(app, second, EDIT, |made, cx| made.open(&json!({ "alternates": copies }), cx));
     }
     app.places = Some(places);
 }
@@ -1769,7 +1812,7 @@ pub(crate) fn open_part(app: &mut GlyphCraftApp, wanted: PartAt) {
         places.go_at(app, second, EDIT, &json!({ "glyph": &*wanted.host, "layer": wanted.layer, "tool": "select" }), None);
         // As from any press in a place that leads to drawing.
         if let Some(from) = from.filter(|from| places.returns_to(second, from)) {
-            places.back = Some((second, from));
+            places.back = places.slot(second).map(|slot| (slot.id, from));
         }
         second
     });

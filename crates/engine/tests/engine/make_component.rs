@@ -11,7 +11,7 @@ use glyphcraft_geom::{BezPath, PathEl};
 use glyphcraft_model::{Alignment, Anchor, Component, Glyph, Layer, PerAxis, Shape};
 use serde_json::{Value, json};
 
-use super::make_shape::{Drawn, M, changed, lines, run, run_err, session};
+use super::make_shape::{Drawn, M, as_told, asked, changed, lines, run, run_err, session};
 
 const MAKE: &str = "glyph.componentFromSelection";
 
@@ -99,7 +99,13 @@ fn hooks(m: M) -> Vec<Shape> {
 fn equal_and_mirrored_drawings_become_components_of_the_same_glyph() {
     let mut s = session(&[("x", hooks)]);
     let (was, before) = (drawn(&s, "x"), s.font().unwrap().clone());
-    let r = run(&mut s, MAKE, json!({"glyph": "x", "shapes": [1]}));
+    // The whole path by its nodes.
+    let nodes = s.font().unwrap().glyph("x").unwrap().layers[0].path(1).unwrap().nodes.len();
+    let points: Vec<[usize; 2]> = (0..nodes).map(|node| [1, node]).collect();
+    let told = asked(&mut s, json!({"glyph": "x", "points": points}));
+    assert_eq!((&told["command"], &told["params"]["shapes"]), (&json!(MAKE), &json!([1])), "{told}");
+    let r = run(&mut s, MAKE, told["params"].clone());
+    as_told(&told, &r, "a hook");
     assert_eq!((&r["name"], &r["created"], &r["linked"]), (&json!("_part.x"), &json!(true), &json!(2)), "{r}");
     assert_eq!((&r["components"], &r["component"], &r["selection"]["shapes"]), (&json!([1, 0, 2]), &json!(1), &json!([1])), "{r}");
     assert_eq!(drawn(&s, "x"), was);
@@ -233,7 +239,7 @@ fn an_accent_and_its_letter_get_their_anchors() {
     let was = drawn(&s, "eacute");
     // The accent follows the letter's anchor from now on.
     let y = anchor(&s, "e", "light", "top").unwrap().1;
-    run(&mut s, "anchor.setPosition", json!({"glyph": "e", "layer": "light", "name": "top", "y": y + 40.0}));
+    run(&mut s, "anchor.setPosition", json!({"glyph": "e", "layer": "light", "anchor": "top", "y": y + 40.0}));
     assert_ne!(drawn(&s, "eacute"), was);
 }
 
@@ -287,17 +293,18 @@ fn beside_a_path(m: M) -> Vec<Shape> {
     vec![hook(m, 0.0, 0.0, 1.0), part("i", 200.0)]
 }
 
-/// Components become a part where alignment follows by itself, and where it would move them inside the new glyph.
+/// Components become a part. A part is no letter, so nothing places it in the glyph; alignment that would move the components
+/// inside the new glyph is off there.
 #[test]
 fn a_part_made_of_components_keeps_the_look() {
     /// The glyph, the shapes, the component of the part and whether its alignment is off, how many warnings.
     type Case = (&'static str, Drawn, &'static [usize], [(f64, bool); 2], usize);
     let cases: &[Case] = &[
-        // Aligned as before: the part begins at its own zero and follows the f.
-        ("f_i", two_letters, &[1], [(600.0, false), (700.0, false)], 0),
-        // The i of the part keeps its distance; both masters of the part and of the letter say so.
-        ("f_f_i", three_letters, &[0, 2], [(0.0, true), (0.0, true)], 4),
-        // Beside a path nothing was aligned, and alone in the part the i would go to its zero.
+        // Alone in the part the i would go to its zero: it keeps its distance, and both masters of the part say so.
+        ("f_i", two_letters, &[1], [(0.0, false), (0.0, false)], 2),
+        // Beside an f in the part the i would close the gap.
+        ("f_f_i", three_letters, &[0, 2], [(0.0, false), (0.0, false)], 2),
+        // Beside a path nothing was aligned.
         ("n", beside_a_path, &[1], [(0.0, false), (0.0, false)], 2),
     ];
     for (name, drawing, shapes, placed, warnings) in cases {

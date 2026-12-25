@@ -27,7 +27,7 @@ mod unlike;
 
 pub use self::look::drawn;
 pub use self::peeks::{change_every, is_select, select_tool, selects, several};
-pub use self::sight::{on_image, takes_press};
+pub use self::sight::{on_image, takes_press, touches};
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -77,7 +77,7 @@ craft::ui::words! {
         aligned: template "glyphcraftDraw.aligned" = "Space comes from {base}";
         space_of: template "glyphcraftDraw.spaceOf" = "Space of {letter}";
         add_guide: "glyphcraftDraw.addGuide" = "Add Guide";
-        guide_locked: "glyphcraftDraw.guideLocked" = "This guide is locked";
+        guide_locked: "glyphcraftDraw.guideLocked" = "Guide locked";
         /// At the pointer, when a drag does not move a component: `{name}` is an anchor.
         held_by: template "glyphcraftDraw.heldBy" = "Placed by anchor {name}";
         placed: "glyphcraftDraw.placed" = "Placed automatically";
@@ -96,7 +96,7 @@ craft::ui::words! {
         build_one: "glyphcraftDraw.buildOne" = "Add Glyph and Create Composite";
         build_many: count "glyphcraftDraw.buildMany" = "Add {n} Glyph and Create Composite" | "Add {n} Glyphs and Create Composite";
         build_lacks: template "glyphcraftDraw.buildLacks" = "Still to draw: {names}";
-        build_unknown: "glyphcraftDraw.buildUnknown" = "Nothing is known to build it from. Add its components yourself.";
+        build_unknown: "glyphcraftDraw.buildUnknown" = "No known components";
         now_draw: template "glyphcraftDraw.nowDraw" = "Draw {names} next. Changes show here.";
         open_part: template "glyphcraftDraw.openPart" = "Draw {name}";
         other_part: "glyphcraftDraw.otherPart" = "Replace Base Glyph\u{2026}";
@@ -337,6 +337,13 @@ impl Draw {
         used::reads_keys(ui.ctx(), cx.slot, id);
         if !(self.clean || self.types) {
             self.tell_arrows(room, cx);
+            if let Some(traced) = layers.traced(cx, look) {
+                let app = cx.old_window();
+                let camera = app.models.canvas.glyph.is_some().then(|| canvas::tools::apply::camera(app));
+                if let Some(camera) = camera.filter(Camera::is_upright) {
+                    layers::paint(&[traced], ink, &ui.painter().with_clip_rect(room), &camera);
+                }
+            }
         }
         if cx.old_window().active_tool.take_escape() {
             self.put_back(cx);

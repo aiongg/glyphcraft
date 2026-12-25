@@ -1,8 +1,9 @@
 //! The stated names of a font, its masters and its export entries after a new style name: one that an export would have
-//! built itself is the one it builds now, every other name stays and is named in the reply.
+//! built itself is the one it builds now, every other name stays and is named in the reply. A copy gets full names, PostScript
+//! names and file names of its own instead.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -408,6 +409,177 @@ fn a_family_of_one_export_entry_reaches_its_stated_names() {
     let names = |i: usize| ["postscriptFullNames", "postscriptFontName"].map(|key| font(&s).instances[i].properties.value(key).unwrap());
     assert_eq!(names(0), ["Port Text Light", "PortText-Light"]);
     assert_eq!(names(1), ["Test Sans Light", "TestSans-Light"]);
+}
+
+fn duplicated(s: &mut Session, p: Value) -> Vec<String> {
+    warnings(&run(s, "font.instance.duplicate", p))
+}
+
+/// A copy of an export entry that states the names it would export anyway, or has them from its master or the font, exports
+/// what a copy of one without them does.
+#[test]
+fn a_copy_of_an_export_entry_gets_the_names_an_export_builds() {
+    const FIELDS: [(u16, &str, bool); 7] = [
+        (1, "styleMapFamilyNames", true),
+        (2, "styleMapStyleNames", true),
+        (3, "uniqueID", false),
+        (4, "postscriptFullNames", true),
+        (6, "postscriptFontName", false),
+        (16, "preferredFamilyNames", true),
+        (17, "preferredSubfamilyNames", true),
+    ];
+    for style in ["Light", "Regular", "Bold", "Medium Italic"] {
+        for (way, place) in ["fields", "table entries"].into_iter().flat_map(|way| ["entry", "master", "font"].map(|place| (way, place))) {
+            let what = format!("{style}, {way} of the {place}");
+            let plain = one(style, SourceFormat::Glyphs);
+            let names = english(&plain, &Target::Instance(0));
+            let state = |properties: &mut Properties, params: &mut Params| {
+                if way == "fields" {
+                    FIELDS.iter().for_each(|(id, key, localized)| properties.set(key, &names[id], *localized));
+                } else {
+                    params.0.extend(names.iter().map(|(id, name)| Param::new(ENTRY, text(&format!("{id} 3 1 1033; {name}")))));
+                }
+            };
+            let mut stated = plain.clone();
+            match place {
+                "entry" => {
+                    let entry = &mut Arc::make_mut(&mut stated.instances)[0];
+                    state(&mut entry.properties, &mut entry.params);
+                }
+                "master" => {
+                    let master = &mut Arc::make_mut(&mut stated.masters)[0];
+                    state(&mut master.properties, &mut master.params);
+                }
+                _ => {
+                    let info = Arc::make_mut(&mut stated.info);
+                    state(&mut info.properties, &mut info.params);
+                }
+            }
+            let (mut built, mut s) = (opened(plain), opened(stated));
+            let before = font(&s).clone();
+            duplicated(&mut built, json!({"instances": [0]}));
+            let said = duplicated(&mut s, json!({"instances": [0]}));
+            assert_eq!(english(font(&s), &Target::Instance(1)), english(font(&built), &Target::Instance(1)), "{what}");
+            assert_eq!(english(font(&s), &Target::Instance(0)), names, "{what}: the original");
+            assert!(!said.iter().any(|w| w.contains(STAYS) || w.contains("PostScript name")), "{what}: {said:?}");
+            run(&mut s, "edit.undo", json!({}));
+            assert_eq!(font(&s), &before, "{what}: one step");
+        }
+    }
+}
+
+/// A chosen name that has to tell one font from another gets the ending of the copy's name. A chosen style name stays and is
+/// named. A name with text tokens stays. Where both then export one PostScript name, the reply says so.
+#[test]
+fn a_copy_of_an_export_entry_gets_chosen_names_of_its_own() {
+    let (field, param) = (false, true);
+    let (long, cut) = ("A".repeat(63), format!("{}copy", "A".repeat(59)));
+    for (is_param, key, name, expected, stays, shared) in [
+        (field, "postscriptFontName", "TestSans-Light", "TestSans-Lightcopy", false, false),
+        (field, "postscriptFontName", "Chosen-Light", "Chosen-Lightcopy", false, false),
+        (field, "postscriptFontName", long.as_str(), cut.as_str(), false, false),
+        (param, "postscriptFontName", "TestSans-Light", "TestSans-Lightcopy", false, false),
+        (param, "postscriptFontName", "Chosen-Light", "Chosen-Lightcopy", false, false),
+        (param, "fileName", "Chosen", "Chosencopy", false, false),
+        (param, "fileName", "{{{familyName}}}", "{{{familyName}}}copy", false, false),
+        (field, "postscriptFontName", "{{{familyName}}}PS-{{{name}}}", "{{{familyName}}}PS-{{{name}}}", false, false),
+        (field, "postscriptFontName", "{{{familyName}}}", "{{{familyName}}}", false, true),
+        (field, "postscriptFullNames", "Fat One", "Fat One copy", false, false),
+        (field, "uniqueID", "Mine;1", "Mine;1 copy", false, false),
+        (field, "preferredSubfamilyNames", "Fat", "Fat", true, true),
+        (param, ENTRY, "6; TestSans-Light", "6; TestSans-Lightcopy", false, false),
+        (param, ENTRY, "6; Chosen-Light", "6; Chosen-Lightcopy", false, false),
+        (param, ENTRY, "4; Fat One", "4; Fat One copy", false, false),
+    ] {
+        let what = format!("{key} `{name}`, a parameter: {is_param}");
+        let mut before = one("Light", SourceFormat::Glyphs);
+        let entry = &mut Arc::make_mut(&mut before.instances)[0];
+        if is_param {
+            entry.params.0.push(Param::new(key, text(name)));
+        } else {
+            entry.properties.set(key, name, key.ends_with("Names"));
+        }
+        let mut s = opened(before);
+        let said = duplicated(&mut s, json!({"instances": [0]}));
+        let copy = &font(&s).instances[1];
+        let now = if is_param { copy.params.get(key).and_then(Plist::as_str) } else { copy.properties.value(key) };
+        assert_eq!(now, Some(expected), "{what}");
+        assert_eq!(said.iter().any(|w| w.contains(STAYS) && w.contains("of the instance `Light copy`")), stays, "{what}: {said:?}");
+        assert_eq!(said.iter().any(|w| w.contains("`Light copy` and `Light` have the same PostScript name")), shared, "{what}: {said:?}");
+    }
+}
+
+/// A PostScript name or a file name that the master or the font gives an entry is its copy's too, and the reply says so.
+#[test]
+fn a_copy_that_shares_a_name_from_above_is_announced() {
+    for key in ["postscriptFontName", "fileName"] {
+        for of_master in [true, false] {
+            let mut before = one("Light", SourceFormat::Glyphs);
+            let params = if of_master { &mut Arc::make_mut(&mut before.masters)[0].params } else { &mut Arc::make_mut(&mut before.info).params };
+            params.0.push(Param::new(key, text("Chosen")));
+            let said = duplicated(&mut opened(before), json!({"instances": [0]}));
+            assert!(said.iter().any(|w| w.contains("have the same PostScript name")), "{key}, of the master: {of_master}: {said:?}");
+        }
+        // Between masters an export takes the names of the origin master, here Regular, which is not the first.
+        for (stated_by, shared) in [(0, false), (1, true)] {
+            let mut before = two(["Light", "Regular"]);
+            Arc::make_mut(&mut before.masters)[stated_by].params.0.push(Param::new(key, text("Chosen")));
+            Arc::make_mut(&mut before.instances).push(Instance { location: PerAxis::as_read(vec![550.0]), ..flagged("Book") });
+            let said = duplicated(&mut opened(before), json!({"instances": [2]}));
+            assert_eq!(said.iter().any(|w| w.contains("have the same PostScript name")), shared, "{key}, of master {stated_by}: {said:?}");
+        }
+    }
+}
+
+/// Copies of copies, and a name that another entry has already: each entry ends with a PostScript name and a file name of its
+/// own, and one text in two places stays one.
+#[test]
+fn copies_never_take_a_chosen_name_that_is_in_use() {
+    let key = "postscriptFontName";
+    let mut before = two(["Regular", "Bold"]);
+    let entries = Arc::make_mut(&mut before.instances);
+    entries[0].properties.set(key, "Chosen", false);
+    entries[0].params.0.push(Param::new(key, text("Chosen")));
+    entries[0].params.0.push(Param::new("fileName", text("Chosen")));
+    entries[1].properties.set(key, "Chosencopy", false);
+    let mut s = opened(before);
+    for _ in 0..3 {
+        let said = duplicated(&mut s, json!({"instances": [0]}));
+        assert_eq!(said, Vec::<String>::new());
+    }
+    let entries = &font(&s).instances;
+    assert_eq!(entries.len(), 5);
+    let postscript: BTreeSet<&str> = entries.iter().filter_map(|i| i.properties.value(key)).collect();
+    assert_eq!(postscript.len(), 5, "{postscript:?}");
+    let files: BTreeSet<&str> = entries.iter().filter_map(|i| i.params.get("fileName").and_then(Plist::as_str)).collect();
+    assert_eq!(files.len(), 4, "{files:?}");
+    for entry in entries.iter().filter(|i| i.params.get(key).is_some()) {
+        assert_eq!(entry.params.get(key).and_then(Plist::as_str), entry.properties.value(key), "{}", entry.name);
+    }
+}
+
+/// Several copies at another place of the list each get their own names, the one between masters too. A copy of a master
+/// has the name of its original and the names made from it, which follow the name it gets.
+#[test]
+fn several_copies_and_a_copy_of_a_master_get_names_of_their_own() {
+    let key = "postscriptFontName";
+    let mut before = two(["Regular", "Bold"]);
+    Arc::make_mut(&mut before.instances).push(Instance { location: PerAxis::as_read(vec![550.0]), ..flagged("Medium") });
+    for entry in Arc::make_mut(&mut before.instances) {
+        let name = format!("TestSans-{}", entry.name);
+        entry.properties.set(key, &name, false);
+    }
+    Arc::make_mut(&mut before.masters)[1].properties.set(key, "TestSans-Bold", false);
+    let mut s = opened(before);
+    let said = duplicated(&mut s, json!({"instances": [2, 0], "to": 1}));
+    assert!(!said.iter().any(|w| w.contains("PostScript name")), "{said:?}");
+    let entries: Vec<&str> = font(&s).instances.iter().filter_map(|i| i.properties.value(key)).collect();
+    assert_eq!(entries, ["TestSans-Regular", "TestSans-Regularcopy", "TestSans-Mediumcopy", "TestSans-Bold", "TestSans-Medium"]);
+
+    run(&mut s, "font.master.duplicate", json!({"masters": [1], "axes": {"wght": 800}}));
+    run(&mut s, "font.master.set", json!({"masters": [2], "name": "Heavy"}));
+    let masters: Vec<Option<&str>> = font(&s).masters.iter().map(|m| m.properties.value(key)).collect();
+    assert_eq!(masters, [None, Some("TestSans-Bold"), Some("TestSans-Heavy")]);
 }
 
 /// A designspace of two masters, `styles`, whose UFOs state `names` beside their style names.

@@ -340,9 +340,9 @@ fn variable_inputs<T>(
     read: impl FnOnce(&TargetInputs<'_>) -> T,
 ) -> std::result::Result<T, String> {
     let failed = |e: String| format!("the variable font's code cannot be compiled: {e}");
-    let (origin, layout) = glyphcraft_compile::var::feature_layout(font).map_err(|e| failed(e.to_string()))?;
-    let values = glyphcraft_compile::token_values(font, data, &origin).map_err(|e| failed(e.to_string()))?.for_layout(&layout);
-    let variations = VariableFeatures::new(font, &layout).map_err(|e| failed(e.to_string()))?;
+    let (origin, layout, axes) = glyphcraft_compile::var::feature_layout(font).map_err(|e| failed(e.to_string()))?;
+    let values = glyphcraft_compile::token_values(font, data, &origin).map_err(|e| failed(e.to_string()))?.for_design(&axes);
+    let variations = VariableFeatures::new(font, &layout, &axes).map_err(|e| failed(e.to_string()))?;
     Ok(read(&TargetInputs { font, features, target: Target::Variable, values: &values, variations: Some(&variations) }))
 }
 
@@ -455,7 +455,7 @@ pub(crate) fn targets_key(font: &Font) -> Option<u64> {
     }
     for m in font.masters.iter() {
         (&m.id, &m.name).hash(&mut hasher);
-        m.location.in_order(&font.axes).iter().chain(&m.number_values).for_each(|v| v.to_bits().hash(&mut hasher));
+        m.location.in_order(&font.axes).iter().chain(m.number_values.in_order(&font.numbers).iter()).for_each(|v| v.to_bits().hash(&mut hasher));
     }
     for inst in font.instances.iter() {
         (&inst.name, inst.exports, inst.kind.is_some()).hash(&mut hasher);

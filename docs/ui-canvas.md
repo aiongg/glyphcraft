@@ -100,7 +100,7 @@ stay the only record of what one works on: `Canvas::alone` is a way of looking a
   field, the sign Lines, the same command, Escape after the nodes and the tool, and choosing Text, Spacing or Kerning. The lines come
   back at the zoom and place they had.
 - The view is fitted on the way in. After that the same glyph stays where it is on the screen whatever moves it in its line, and
-  another one comes to the middle at the same zoom (`settle_alone`).
+  another one comes to the middle at the same zoom (`settle_alone`). So does the same one when a smaller paper leaves it out of sight.
 - Alt with an arrow goes along the line, also among the lines; alone, a plain arrow does while no node is selected. An arrow goes
   where it points, over spaces, and stops at the end of the line. Home, End and Backspace leave the line as it is.
 - Glyphs goes to a glyph the line has and puts another one behind the held one, between spaces where the font
@@ -141,6 +141,46 @@ do not move on the screen.
 - **Letters show their colors**, between two drawings as the engine blends their color layers (`Art::between`). A letter
   whose color layers do not blend is black there. A text can be black throughout (`Text::black`). Proof paints the same
   drawings (`proof/colors.rs`), in the palette for its paper.
+
+### Ligatures
+
+`edit/ligature.rs` joins letters, `properties/ligature.rs` is the section of Properties. The engine makes the glyph and its rule
+(`docs/spec/05-font-view.md`).
+
+- **What is joined** (`Span`): the range of letters with Text, the pair with Kerning, else the held letter and the next one, or
+  the one before it. They stand side by side on one line. A space or an accent alone can't be among them, and the row in a
+  menu says why it is off. Where it is on, it shows the letters it takes; a ligature among them goes by its own letters, and the
+  longer one is built from it as it is drawn.
+- **Four doors**: the right click, the button in Properties of a selected range, the menu Glyph and Search. All fire
+  `places.makeLigature`; `places.makeLigatureWithPrevious` takes the letter before. With a tool that draws, a right click on a
+  letter that is too small to draw, or between two drawings, holds it and offers it with each neighbor (`Edit::letters_menu`).
+- **The ligature stands in the place of its letters** and is held, with Select. Its feature goes on in that line (`with`), because
+  the line belongs to the canvas and not to the font. The line stays where the ligature begins (`Canvas::stay_before`).
+- **A ligature that stands in the line by itself**, put there from a panel, is no letter to a rule. When it is joined with
+  others, the letters it is made of take its place (`Made::instead`), and undo puts it back.
+- **Its parts are linked**: Decompose Glyph, in the right click on any glyph with components, turns them into outlines.
+- **Undo brings back** the selected letters, the tool and the features of the line, and redo the ligature
+  (`Edit::follow_ligature`). A line that was written in since is left alone.
+- **The section Ligature** is the first one of a ligature: its letters, its feature, and the chip of that feature in the line.
+  While the chip is off, the letters show, and the section stays on each of them. Another feature moves the rule and goes on
+  in the line.
+- **A ligature that is put into a line** from a panel brings its feature along (`Canvas::brings`),
+  where that is one of `liga`, `dlig`, `hlig` and `rlig`. `frac` of a fraction would change the figures of the whole line.
+
+### Alternates
+
+`edit/alternate.rs` shows what Make Alternate (`glyph.makeAlternate`) made, `properties/alternate.rs` is the section of Properties.
+
+- **The new form stands in the place of the held letter** and is held. Its set goes on in that line. A set that applies earlier
+  and changes the same letter goes off there (`Form::over`), else a second form of a letter would never show. The view stays.
+- **Whether the letter became the form** shows once the font with the new glyph is built, which happens beside the window
+  (`shell/line_work.rs`): `Edit::settle_alternate` looks in the first pass that has it. Where another rule has the letter first, the
+  line is put back as it was, and Edit goes to the new glyph. So it does with another tool, and for glyphs of which none is held.
+- **Undo and redo** change the line with the font, by the same list as for ligatures (`ligature::Made`).
+- **The section Alternate** has the letter it is a form of and the chip of its feature in the line. A letter that has forms shows
+  the chips of all their features, so that the place that switched a form off switches it on again. A form that shows while its
+  feature is off, as one put into the line by itself, has the name of the feature and no chip. Features a reader doesn't
+  switch, as `calt`, are not among them.
 
 ### Texts are noted, not made
 
@@ -388,7 +428,8 @@ lists of phrases are in Pairs & Phrases, under Window › More.
 brings it in front, from any place, and so do the commands of the other two old panels of the kerning. The menu of the
 panel opens the Kerning Table, the list of the window with panels: it alone has the pairs of text set from top to bottom.
 
-- *Pairs* (`list.rs`): a search, which pairs and their order, and each pair with a field for its value and a check. A press
+- *Pairs* (`list.rs`): a search, which pairs and their order, and each pair with a field for its value, a sign where it
+  is an exception, and a check. A press
   holds the pair with Kerning on (`Edit::hold_listed_pair`): Properties says whether it has the value of its groups or is an
   exception, and makes one of it. The check is a box one presses; Return checks the chosen pair and goes to the next one
   (`Kern::check_next`). Previous Pair and Next Pair go through the list when the pair was chosen there, else along the line (`Kern::walk`). A value typed or dragged at one of
@@ -398,13 +439,14 @@ panel opens the Kerning Table, the list of the window with panels: it alone has 
   them the glyphs of the chosen one. G brings it in front while Kerning is on. The large view (`group/large.rs`) lies over
   the canvas and has the same glyphs in a grid, with those of other groups whose side looks the same; the list beside it is
   the panel's. While it is open it has the keys (`Edit::large_groups`). Glyphs are dragged from both onto a row of the
-  list, with their accented forms unless Alt is held. What becomes of their kerning is in `groups.rs` (`moved`).
+  list, with their accented forms unless Alt is held; a form in another group than its letter stays there. What
+  becomes of their kerning is in `groups.rs` (`moved`).
   *Overlay* draws the members over each other at the side they share, red where one differs by more than groups from
   shapes allow, and *Pairs* has what the group is kerned with, its exceptions, and a field for every value.
   Delete Group, Join Groups and Groups from Shapes are dialogs (`Kern::group_dialogs`). Each asks the engine what would
   become of the font (`apply: false`) and changes nothing before its button is pressed. Groups from Shapes and the similar
-  glyphs under Members compare letters and figures of every script and the joined forms of Arabic letters
-  (`reading::has_own_shape`).
+  glyphs under Members compare letters and figures of every script and the joined forms of Arabic letters. A letter made of another
+  one is among them if it is no accented form of that one, as ø of o and a stroke (`reading::has_own_shape`).
 - *Collisions* (`sheet.rs`) draws pairs with their gaps, the closest first and those that touch in red. It looks at every
   pair of the line in use, at the held pair with all glyphs of both groups, or at every kerned pair of the font with all
   glyphs of their groups. Two letters whose groups are kerned well can still collide when one has an accent; this is where
@@ -441,15 +483,35 @@ held one. The run works on a copy of the font on a thread of its own and lands w
 compatible are counted in the message, which opens them. A recipe is kept on this computer, and Save Recipe writes it as
 JSON.
 
-Three steps find their glyphs themselves, among those chosen under Glyphs (`change/plan.rs`): Add Shape, Add Accent and
-Replace Component, which is called Replace Shape once From is a corner shape or a cap. Their fields are lists with a search
+Four steps find their glyphs themselves, among those chosen under Glyphs (`change/plan.rs`): Auto Space, Add Shape, Add Accent and
+Replace Component, which is called Replace Shape once From is a corner shape or a cap. The fields of the last three are lists with a search
 (`edit/panels/batch/lists.rs`), worked out once for each state of the font. Shape has the corner shapes and caps, Accent the
 marks, From the parts in use with the number of glyphs that use each, and To what can take the place of From: a glyph of the
 same sort, never From itself. Another From clears a To that does not fit it. A new step begins with what can only be one
 thing, and otherwise empty. A field says so when the font has nothing for it. A name the font lacks, or of a glyph that does
 not fit, has a red edge, and the button is off. Side is there only for a corner shape: both sides at first, the left one at
-the x-height and the ascender. Add Accent and Replace Component work on every master, so Masters is not there with them. Add
-Accent makes the letters themselves, so it does not go with New glyphs.
+the x-height and the ascender. Add Accent and Replace Component work on every master, so Masters is not there with them, and
+neither can be added while Auto Space is for one of several masters. That holds with New glyphs too, where the choice of masters
+is kept for going back. Add Accent makes the letters themselves, so it does not go with New glyphs.
+
+Auto Space finds its glyphs in the same way: letters and figures are on, and what else has a width stands under Other Glyphs. It
+becomes one `spacing.autoSpace` (`Step::spacing`), in which the method is always named, so a recipe does the same whatever the
+settings are. With Optical the panel shows the glyphs the others follow, n, o, v, H, O and V and those one adds, each with its
+sidebearings in the master in use; a press on one opens it with the tool Spacing. Distance is a difference from what they have,
+and they move along with it; at 0 they stay, on whole units, and the report does not count them as skipped. Where none of the
+masters that change has one of them drawn, the view says Not drawn, or the panel does where the view has glyphs to show, and
+Distance is the white itself, a number of its own in the step (`Step::white`), without which the button is off. A chosen master
+without them beside one that has them stays as it is, with the reason. Another Distance or another glyph to follow leaves out
+what was left out; another method or master asks again.
+
+A glyph that is linked to one that changed is brought in line right after it (`change/linked.rs`, `glyph.updateMetrics`), also
+when it was not chosen: it gets the values of all its keys in that master; a key of another master that reads this one is left.
+A component placed by hand keeps its place in the drawing it is part of (`keepComposites`). With New glyphs every copy is
+spaced, whatever group it would be in, but those of marks; one can be pressed out in the view.
+
+A recipe that begins with this step is for the master in use, so that a finished Regular is not spaced again with the Bold. Auto
+Space… in the menu Glyph opens the view with this step alone (`auto_space` in `places/commands.rs`), for the glyphs selected in
+Glyphs where there are several and the held one is among them, else for all.
 
 The engine looks for the glyphs on a thread of its own. Until it answers, the list of before stays, the bottom row says
 Searching… and the button is off. A line over the sections says why the engine refused, or at which glyph the search ended
@@ -475,6 +537,14 @@ both sides the view is the first one's, as the panels are. While the view is ope
 and no dropped image changes the glyph under it or what is selected there (`Place::covers`, `frame/covered.rs`); all but a
 key say so. Files that were being chosen for Add Image and a paste that was being read when the view opened still arrive.
 Undo is the font's.
+
+A drawing that is selected becomes a shared part with one row (`places/make.rs`), whose name follows the selection: Make Corner
+Shape for nodes at a corner, Make Stroke End for nodes across the end of a stroke, Make Component for whole paths. Where equal
+drawings of the glyph become the same part, the row says how many: Make Corner Shape for 4 Corners. The count is worked out
+beside the window, and a menu that is open gets it when it is known. There is no dialog: the glyph looks as before in every
+master, the part is selected, and Add to Other Glyphs… is the next row. The row stands in Glyph, in the right click on the
+selection, in the menu of Properties and in Search, and says why when it can't work. Component from Selection, which asks for
+a name, is under "In Regular Only".
 
 A part that is selected leads there as well (`places/doors.rs`): Add to Other Glyphs… for an accent, a corner shape or a
 stroke end opens the view with the step that adds it, at the height it has in this glyph; a corner shape at the x-height and the ascender goes on the side it has here, elsewhere on both. Replace Component…,

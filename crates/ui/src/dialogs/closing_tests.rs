@@ -268,7 +268,7 @@ pub(super) fn modules(dir: &Path) -> Vec<Row> {
             let name = crate::places::weights::names::suggest(&doc.font, 400.0);
             let command = CommandRef::with_params("font.instance.add", json!({"styleName": name}));
             let doc = doc.id;
-            send(t, Msg::Ask(Question { slot: Id::NULL, place: "weights", doc, tag: "", command, then: None, gone: None }));
+            send(t, Msg::Ask(Question { slot: Id::NULL, place: "weights", doc, tag: "", command, then: None, regrouped: None }));
         }),
         row("PasteConflict", |t| {
             t.app.view.kerning.question =
@@ -355,7 +355,7 @@ fn needs(id: &str) -> (Value, Option<fn(&mut Session)>) {
         "dialog.copyComponentTransformation" => return (json!({}), Some(two_components)),
         "dialog.mergeFromFile" => return (json!({"path": other_version()}), Some(differing_file)),
         "dialog.removeImportedHinting" => return (json!({}), Some(imported_hinting)),
-        "dialog.saveActionSet" => json!({"steps": [{"command": "path.reverseDirection", "params": {}}]}),
+        "dialog.saveActionSet" => json!({"steps": [{"command": "path.reverseContours", "params": {}}]}),
         "dialog.saveRecordedMacro" => return (json!({}), Some(|s| execute(s, "script.recordMacro", json!({"action": "start"})))),
         "dialog.stemWidth" => return (json!({}), Some(narrow_stem)),
         "dialog.widenZones" => return (json!({}), Some(zone_on_the_grid)),

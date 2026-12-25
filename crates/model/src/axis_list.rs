@@ -1,131 +1,169 @@
-//! The axes of a font in their order. This is the only place that says which axis comes first.
+//! The definitions of a font in their order: its axes, and what else its masters have a value for. This is the only place that says
+//! which comes first.
 //!
-//! Every axis in the list has a number of its own ([`AxisId`]) from the moment it is put there, also in a font that is just being
-//! read. So the list is read as a slice, and changed through [`Axes::edit`] only, which gives a new axis, or a copy, the next
-//! number.
+//! Every definition in a list has a number of its own ([`DefId`]) from the moment it is put there, also in a font that is just being
+//! read. So a list is read as a slice, and changed through [`Defs::edit`] only, which gives a new one, or a copy, the next number.
 
 use std::collections::BTreeMap;
+use std::fmt::Debug;
 use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::Axis;
 use crate::ids::number_in;
-use crate::{Axis, AxisId};
 
-/// The axes of a font, each with its own number. Cloning copies a pointer.
-#[derive(Clone, Debug, Default)]
-pub struct Axes {
-    list: Arc<Vec<Axis>>,
-    /// The highest number an axis of this list has or had.
+/// Which one of its document a definition is. The default is that of one no document has yet.
+pub trait DefId: Copy + Debug + Default + Ord {
+    /// What it is the number of.
+    type Def: Def<Id = Self>;
+    /// The most definitions a list is filled up for where a value names one far beyond the others.
+    const MOST: usize;
+    fn number(self) -> u32;
+    fn of(number: u32) -> Self;
+}
+
+/// An entry of a list of the font that others name by its number.
+pub trait Def: Clone + PartialEq {
+    type Id: DefId;
+    fn id(&self) -> Self::Id;
+    fn set_id(&mut self, id: Self::Id);
+}
+
+/// The definitions of a font, each with its own number. Cloning copies a pointer.
+#[derive(Debug)]
+pub struct Defs<T> {
+    list: Arc<Vec<T>>,
+    /// The highest number one of this list has or had.
     highest: u32,
 }
 
-impl Axes {
+/// The axes of a font.
+pub type Axes = Defs<Axis>;
+
+/// The axes while they are changed ([`Defs::edit`]).
+pub type AxesMut<'a> = DefsMut<'a, Axis>;
+
+impl<T> Clone for Defs<T> {
+    fn clone(&self) -> Self {
+        Defs { list: Arc::clone(&self.list), highest: self.highest }
+    }
+}
+
+impl<T> Default for Defs<T> {
+    fn default() -> Self {
+        Defs { list: Arc::default(), highest: 0 }
+    }
+}
+
+impl<T> Defs<T> {
     pub fn is_empty(&self) -> bool {
         self.list.is_empty()
     }
 
-    /// The list, to be changed as a whole or in part. An axis stays the one it is as long as it keeps its [`Axis::id`]; one
-    /// without a number gets the next once the change is over, and so does a copy.
-    pub fn edit(&mut self) -> AxesMut<'_> {
-        AxesMut { before: Arc::clone(&self.list), axes: self }
-    }
-
-    /// Whether `other` is the same list in memory, so that none of its axes can differ.
-    pub fn shares(&self, other: &Axes) -> bool {
+    /// Whether `other` is the same list in memory, so that none of its definitions can differ.
+    pub fn shares(&self, other: &Defs<T>) -> bool {
         Arc::ptr_eq(&self.list, &other.list)
     }
 
-    /// Where the axis `id` stands.
-    pub fn place(&self, id: AxisId) -> Option<usize> {
-        self.list.iter().position(|axis| axis.id == id)
-    }
-
-    /// The highest number an axis of this list has or had.
+    /// The highest number one of this list has or had.
     pub(crate) fn highest(&self) -> u32 {
         self.highest
     }
 
-    /// Lets the next axis get a number above `number`.
+    /// Lets the next one get a number above `number`.
     pub(crate) fn count_from(&mut self, number: u32) {
         self.highest = self.highest.max(number);
     }
+}
 
-    /// Gives axes other numbers. Only [`crate::Font::renumber_axes`] does it, which takes the positions along.
-    pub(crate) fn renumber(&mut self, numbers: &BTreeMap<AxisId, AxisId>) {
-        for axis in Arc::make_mut(&mut self.list) {
-            if let Some(to) = numbers.get(&axis.id) {
-                axis.id = *to;
+impl<T: Def> Defs<T> {
+    /// The list, to be changed as a whole or in part. A definition stays the one it is as long as it keeps its id; one without a
+    /// number gets the next once the change is over, and so does a copy.
+    pub fn edit(&mut self) -> DefsMut<'_, T> {
+        DefsMut { before: Arc::clone(&self.list), defs: self }
+    }
+
+    /// Where the definition `id` stands.
+    pub fn place(&self, id: T::Id) -> Option<usize> {
+        self.list.iter().position(|def| def.id() == id)
+    }
+
+    /// Gives definitions other numbers. Only what takes the values along may do it, such as [`crate::Font::renumber_axes`].
+    pub(crate) fn renumber(&mut self, numbers: &BTreeMap<T::Id, T::Id>) {
+        for def in Arc::make_mut(&mut self.list) {
+            if let Some(to) = numbers.get(&def.id()) {
+                def.set_id(*to);
             }
-            self.highest = self.highest.max(axis.id.number());
+            self.highest = self.highest.max(def.id().number());
         }
     }
 }
 
-impl Deref for Axes {
-    type Target = [Axis];
-    fn deref(&self) -> &[Axis] {
+impl<T> Deref for Defs<T> {
+    type Target = [T];
+    fn deref(&self) -> &[T] {
         &self.list
     }
 }
 
-/// Two lists are equal when their axes say the same in the same order and are the same axes: a position means the same in both. A
+/// Two lists are equal when their definitions say the same in the same order and are the same ones: a value means the same in both. A
 /// list of another font has other numbers ([`crate::Font::with_ids_of`]).
-impl PartialEq for Axes {
-    fn eq(&self, other: &Axes) -> bool {
-        self.shares(other) || self.list == other.list && self.list.iter().zip(other.list.iter()).all(|(a, b)| a.id == b.id)
+impl<T: Def> PartialEq for Defs<T> {
+    fn eq(&self, other: &Defs<T>) -> bool {
+        self.shares(other) || self.list == other.list && self.list.iter().zip(other.list.iter()).all(|(a, b)| a.id() == b.id())
     }
 }
 
-impl From<Vec<Axis>> for Axes {
-    fn from(list: Vec<Axis>) -> Axes {
-        let mut axes = Axes { list: Arc::new(list), highest: 0 };
-        number_in(&mut axes.list, None, &mut axes.highest);
-        axes
+impl<T: Def> From<Vec<T>> for Defs<T> {
+    fn from(list: Vec<T>) -> Defs<T> {
+        let mut defs = Defs { list: Arc::new(list), highest: 0 };
+        number_in(&mut defs.list, None, &mut defs.highest);
+        defs
     }
 }
 
-impl FromIterator<Axis> for Axes {
-    fn from_iter<I: IntoIterator<Item = Axis>>(axes: I) -> Axes {
-        axes.into_iter().collect::<Vec<Axis>>().into()
+impl<T: Def> FromIterator<T> for Defs<T> {
+    fn from_iter<I: IntoIterator<Item = T>>(defs: I) -> Defs<T> {
+        defs.into_iter().collect::<Vec<T>>().into()
     }
 }
 
-impl Serialize for Axes {
+impl<T: Serialize> Serialize for Defs<T> {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         self.list.serialize(s)
     }
 }
 
-impl<'de> Deserialize<'de> for Axes {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Axes, D::Error> {
-        Vec::<Axis>::deserialize(d).map(Axes::from)
+impl<'de, T: Def + Deserialize<'de>> Deserialize<'de> for Defs<T> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Defs<T>, D::Error> {
+        Vec::<T>::deserialize(d).map(Defs::from)
     }
 }
 
-/// The axes while they are changed ([`Axes::edit`]).
-pub struct AxesMut<'a> {
-    axes: &'a mut Axes,
-    before: Arc<Vec<Axis>>,
+/// The definitions while they are changed ([`Defs::edit`]).
+pub struct DefsMut<'a, T: Def> {
+    defs: &'a mut Defs<T>,
+    before: Arc<Vec<T>>,
 }
 
-impl Deref for AxesMut<'_> {
-    type Target = Vec<Axis>;
-    fn deref(&self) -> &Vec<Axis> {
-        &self.axes.list
+impl<T: Def> Deref for DefsMut<'_, T> {
+    type Target = Vec<T>;
+    fn deref(&self) -> &Vec<T> {
+        &self.defs.list
     }
 }
 
-impl DerefMut for AxesMut<'_> {
-    fn deref_mut(&mut self) -> &mut Vec<Axis> {
-        Arc::make_mut(&mut self.axes.list)
+impl<T: Def> DerefMut for DefsMut<'_, T> {
+    fn deref_mut(&mut self) -> &mut Vec<T> {
+        Arc::make_mut(&mut self.defs.list)
     }
 }
 
-impl Drop for AxesMut<'_> {
+impl<T: Def> Drop for DefsMut<'_, T> {
     fn drop(&mut self) {
-        number_in(&mut self.axes.list, Some(&self.before), &mut self.axes.highest);
+        number_in(&mut self.defs.list, Some(&self.before), &mut self.defs.highest);
     }
 }
 

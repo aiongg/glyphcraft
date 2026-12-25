@@ -51,6 +51,7 @@ use glyphcraft_pathops::{Contour, Node as PNode, NodeKind as PKind};
 use serde_json::json;
 
 use super::common::{grid, in_range, master_metrics};
+use super::keep_marks::follow;
 use super::stem_filters::MAX_STEM_FILTER_WORK;
 use super::*;
 use crate::EngineError;
@@ -82,7 +83,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Small Caps…",
             ["Glyph", "Build"],
             None,
-            "{glyphs?: [names] (default: every glyph with a character; letters without a capital and lowercase pair, and other characters without `includeSymbols`, are left out quietly), masters?: [ids] (default: all), suffix?: string (default \".sc\", \".pc\" with `petite`; a dot is added in front when it has none), height?: units (the small-cap height; default: the master's smallCapHeight parameter, else its x-height), stemScale?: {h?: number, v?: number} (new stem width ÷ the capital's: `v` for vertical stems, `h` for horizontal ones; default `v`: the lowercase n's stem ÷ the capital H's, `h`: the same as `v`), petite?: bool (petite capitals: suffix .pc, features pcap and c2pc), includeSymbols?: bool (figures, punctuation and symbols get a scaled copy too, under their own name plus the suffix, mapped in both features)} makes, for each letter, the small capital named after the lowercase letter plus the suffix (A and a both give a.sc) from the capital's outlines: scaled from the cap height to the small-cap height, its stems thickened toward the lowercase weight. A letter built from components takes the width of its base's small capital, with its accents centered on it again. The originals stay as they are. The substitutions go into the features smcp (lowercase → small cap) and c2sc (capital → small cap), or pcap and c2pc: appended to a hand-written feature with the tag, added as a new feature, or regenerated when that feature is automatic. One undo step → {glyphs: [made or remade], created: [names], replaced: [names], skipped: [{glyph, master?, reason}], features: [{tag, action: \"added\" | \"appended\" | \"unchanged\" | \"automatic\" | \"notRegenerated\" (an automatic feature that could not be regenerated keeps its code, with a warning), lines}], warnings: [text]}",
+            "{glyphs?: [names] (default: every glyph with a character; letters without a capital and lowercase pair, and other characters without `includeSymbols`, are left out quietly), masters?: [ids] (default: all), suffix?: string (default \".sc\", \".pc\" with `petite`; a dot is added in front when it has none), height?: units (the small-cap height; default: the master's smallCapHeight parameter, else its x-height), stemScale?: {h?: number, v?: number} (new stem width ÷ the capital's: `v` for vertical stems, `h` for horizontal ones; default `v`: the lowercase n's stem ÷ the capital H's, `h`: the same as `v`), petite?: bool (petite capitals: suffix .pc, features pcap and c2pc), includeSymbols?: bool (figures, punctuation and symbols get a scaled copy too, under their own name plus the suffix, mapped in both features)} makes, for each letter, the small capital named after the lowercase letter plus the suffix (A and a both give a.sc) from the capital's outlines: scaled from the cap height to the small-cap height, its stems thickened toward the lowercase weight. A letter built from components takes the width of its base's small capital, with its accents centered on it again. When it is new it joins the kerning groups of its parts. The originals stay as they are. The substitutions go into the features smcp (lowercase → small cap) and c2sc (capital → small cap), or pcap and c2pc: appended to a hand-written feature with the tag, added as a new feature, or regenerated when that feature is automatic. One undo step → {glyphs: [made or remade], created: [names], replaced: [names], skipped: [{glyph, master?, reason}], features: [{tag, action: \"added\" | \"appended\" | \"unchanged\" | \"automatic\" | \"notRegenerated\" (an automatic feature that could not be regenerated keeps its code, with a warning), lines}], warnings: [text]}",
             has_doc,
             add_small_caps
         )
@@ -92,7 +93,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Subscripts / Superscripts…",
             ["Glyph", "Build"],
             None,
-            "{glyphs?: [names] (default: the figures zero to nine), masters?: [ids] (default: all), suffix: string (a dot is added in front when it has none), feature: tag (four letters, digits or underscores, such as sups, subs, sinf, numr, dnom), scale?: number (default 2/3), stemScale?: number (new stem width ÷ the source's; default 0.75, so the copies look darker than plain scaling makes them), shiftY?: units (default: 450 units per 1000 of the em up for every feature but subs, sinf, numr and dnom; 150 per 1000 down for subs and sinf; 0 for dnom; for numr, on each master, what puts the numerators' top at the figures' top: the figures' height × (1 − scale), the height being the top of one, else of seven, else the cap height, and 450 per 1000 up without any of them)} makes a scaled and shifted copy of each glyph under the suffixed name and maps each original to its copy in the feature. A glyph built from components takes the width of its base's copy, with its accents centered on it again. The originals stay as they are. The substitutions are appended to a hand-written feature with the tag, added as a new feature, or regenerated when that feature is automatic. One undo step → {glyphs: [made or remade], created: [names], replaced: [names], skipped: [{glyph, master?, reason}], features: [{tag, action (as for glyph.addSmallCaps), lines}], warnings: [text]}",
+            "{glyphs?: [names] (default: the figures zero to nine), masters?: [ids] (default: all), suffix: string (a dot is added in front when it has none), feature: tag (four letters, digits or underscores, such as sups, subs, sinf, numr, dnom), scale?: number (default 2/3), stemScale?: number (new stem width ÷ the source's; default 0.75, so the copies look darker than plain scaling makes them), shiftY?: units (default: 450 units per 1000 of the em up for every feature but subs, sinf, numr and dnom; 150 per 1000 down for subs and sinf; 0 for dnom; for numr, on each master, what puts the numerators' top at the figures' top: the figures' height × (1 − scale), the height being the top of one, else of seven, else the cap height, and 450 per 1000 up without any of them)} makes a scaled and shifted copy of each glyph under the suffixed name and maps each original to its copy in the feature. A glyph built from components takes the width of its base's copy, with its accents centered on it again. When it is new it joins the kerning groups of its parts. The originals stay as they are. The substitutions are appended to a hand-written feature with the tag, added as a new feature, or regenerated when that feature is automatic. One undo step → {glyphs: [made or remade], created: [names], replaced: [names], skipped: [{glyph, master?, reason}], features: [{tag, action (as for glyph.addSmallCaps), lines}], warnings: [text]}",
             has_doc,
             add_sub_superscripts
         )
@@ -400,16 +401,15 @@ fn contours(layer: &Layer) -> (Vec<Contour>, Vec<usize>) {
     (out, slots)
 }
 
-/// Writes moved contours back into `layer`, node by node.
-fn write_back(layer: &mut Layer, slots: &[usize], moved: &[Contour]) -> std::result::Result<(), String> {
-    for (&slot, contour) in slots.iter().zip(moved) {
+/// Moves the nodes of `layer` as its outline went from the contours `was` to `moved`, node by node.
+fn write_back(layer: &mut Layer, slots: &[usize], was: &[Contour], moved: &[Contour], step: f64) -> std::result::Result<(), String> {
+    for ((&slot, was), contour) in slots.iter().zip(was).zip(moved) {
         let Some(Shape::Path(path)) = layer.shapes.get_mut(slot) else { return Err("a path went missing".into()) };
-        if path.nodes.len() != contour.nodes.len() {
+        if path.nodes.len() != contour.nodes.len() || was.nodes.len() != contour.nodes.len() {
             return Err("the stem change altered a path's nodes".into());
         }
-        for (node, new) in path.nodes.iter_mut().zip(&contour.nodes) {
-            node.x = new.point.x;
-            node.y = new.point.y;
+        for ((node, was), new) in path.nodes.iter_mut().zip(&was.nodes).zip(&contour.nodes) {
+            follow(node, was.point, new.point, step);
         }
     }
     Ok(())
@@ -527,7 +527,7 @@ fn derive_layer(
     let (cv, ch) = if lowercase { m.lower } else { m.upper };
     let top_metric = if lowercase { m.metrics.x_height } else { m.metrics.cap_height };
     let (bottom, top) = (m.shift, m.shift + m.scale * top_metric);
-    let (shapes, slots) = contours(&layer);
+    let (shapes, slots) = contours(&layer.resolved());
     let mut done = 0.0;
     if cv.abs() >= MIN_STEM_CHANGE && !shapes.is_empty() {
         let method = if top > bottom { WeightMethod::Lcg } else { WeightMethod::Cjk };
@@ -548,7 +548,7 @@ fn derive_layer(
         if out.rebuilt {
             return Err("the stem change rebuilt the paths".into());
         }
-        write_back(&mut layer, &slots, &out.contours)?;
+        write_back(&mut layer, &slots, &shapes, &out.contours, step)?;
         layer.width = snap(layer.width + out.width_change, step);
         for a in &mut layer.anchors {
             a.x = snap(out.map.apply(Point::new(a.x, a.y)).x, step);
@@ -566,7 +566,7 @@ fn derive_layer(
     }
     let rest = ch - done;
     if rest.abs() >= MIN_STEM_CHANGE && !shapes.is_empty() {
-        let (shapes, slots) = contours(&layer);
+        let (shapes, slots) = contours(&layer.resolved());
         let options = AdjustStems {
             vertical: Vec::new(),
             horizontal: vec![StemRule { from: sf::MIN_STEM_WIDTH, to: sf::MAX_FILTER_STEM, set: None, offset: Some(rest) }],
@@ -574,7 +574,7 @@ fn derive_layer(
             grid: step,
         };
         match sf::adjust_stems_within(&shapes, None, &options, work) {
-            Ok(out) => write_back(&mut layer, &slots, &out.contours)?,
+            Ok(out) => write_back(&mut layer, &slots, &shapes, &out.contours, step)?,
             Err(e) => warnings.push(format!("layer `{}`: the horizontal stems were left as the weight change made them: {e}", src.id)),
         }
     }
@@ -1018,6 +1018,7 @@ fn run_plans(
             }
         }
         settle_composites(&before, font, &data, &sources, &made_layers, &masters, &mut warnings)?;
+        crate::base_groups::join(font, &data, &created)?;
         write_features(font, &data, p.command(), &lines, &mut warnings)
     })?;
     Ok(json!({

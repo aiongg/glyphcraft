@@ -404,7 +404,8 @@ fn show_smart_component(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String
 
 /// After Component from Selection succeeds on the edited glyph, the new glyph is edited, as the person would go on.
 pub fn after_run(app: &mut GlyphCraftApp, id: &str, result: &Value) {
-    if id != "glyph.componentFromSelection" {
+    // In the window with places one goes on with the part where it was drawn.
+    if id != "glyph.componentFromSelection" || app.places.is_some() {
         return;
     }
     let (Some(name), Some(glyph)) = (result.get("name").and_then(Value::as_str), result.get("glyph").and_then(Value::as_str)) else { return };

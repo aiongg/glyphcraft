@@ -95,6 +95,23 @@ fn a_click_on_a_node_lists_the_node_commands_and_runs_them_like_the_command() {
     assert_ne!(layer(&app), layer(&edit_app()), "the corner was opened");
 }
 
+/// A ligature is made of linked letters: the menu takes them all apart at once, wherever in the glyph one clicks.
+#[test]
+fn a_glyph_with_components_offers_to_decompose_it() {
+    let mut app = edit_app();
+    let offers = |app: &mut GlyphCraftApp| {
+        let menu = call(app, "ui.contextMenu.list", json!({"x": 700, "y": 700}));
+        menu["sections"].as_array().unwrap().iter().flat_map(|s| s["items"].as_array().unwrap()).any(|i| i["command"] == "glyph.decomposeGlyph")
+    };
+    assert!(!offers(&mut app));
+    app.session.execute("path.addRectangle", &json!({"glyph": "B", "x": 0, "y": 500, "width": 100, "height": 100})).unwrap();
+    app.session.execute("glyph.addComponent", &json!({"glyph": "A", "component": "B"})).unwrap();
+    app.drain();
+    assert!(offers(&mut app));
+    call(&mut app, "ui.contextMenu.invoke", json!({"command": "glyph.decomposeGlyph"}));
+    assert!(layer(&app).shapes.iter().all(|shape| matches!(shape, glyphcraft_engine::model::Shape::Path(_))));
+}
+
 /// The component items act on the selected components, show by their state, and Change Component Glyph opens the picker
 /// on them; Reverse Contours is named by what it reverses.
 #[test]
@@ -382,7 +399,7 @@ fn the_glyph_menu_opened_with_alt_colours_the_layer() {
     let font = font(&app);
     let glyph = font.glyph("A").unwrap();
     assert_eq!(glyph.layer(&font.masters[0].id).unwrap().info.color, Some(ColorLabel::Index(3)));
-    assert_eq!(glyph.info.color, None, "the glyph keeps no colour");
+    assert_eq!(glyph.info.color, None, "the glyph keeps no color");
 
     app.sent.push(Msg::Shell(CommandRef::with_params("fontView.openGlyphMenu", json!({"glyphs": ["A"]}))));
     app.drain();
@@ -476,4 +493,26 @@ fn a_point_without_a_place_on_the_screen_opens_no_menu_and_reaches_no_tool() {
         assert!(t.app.context_menus.canvas.is_none() && !t.app.tools.toolbox.busy(), "{method} {params}");
         assert_eq!((t.app.tools.selection.clone(), t.app.session.inspect()), before, "{method} {params}");
     }
+}
+
+/// Toggle Super Smooth has a check mark while the node is super-smooth, and is off with the reason beside a line.
+#[test]
+fn super_smooth_is_checked_on_a_marked_node_and_off_beside_a_line() {
+    let mut app = edit_app();
+    app.session.execute("path.addEllipse", &json!({"glyph": "A", "x": 400, "y": 100, "width": 200, "height": 200})).unwrap();
+    app.drain();
+    let item = |app: &mut GlyphCraftApp, x: i32| {
+        let menu = call(app, "ui.contextMenu.list", json!({"x": x, "y": 300}));
+        let items = menu["sections"][0]["items"].as_array().unwrap().clone();
+        items.into_iter().find(|i| i["command"] == "path.toggleSuperSmooth").unwrap_or_else(|| panic!("{menu}"))
+    };
+    for on in [true, false] {
+        let found = item(&mut app, 500);
+        assert_eq!((&found["checked"], &found["enabled"]), (&json!(!on), &json!(true)), "{found}");
+        call(&mut app, "ui.contextMenu.invoke", json!({"command": "path.toggleSuperSmooth"}));
+        assert_eq!(matches!(&layer(&app).shapes[1], Shape::Path(p) if p.has_super_smooth()), on);
+    }
+    let corner = item(&mut app, 300);
+    assert_eq!((&corner["checked"], &corner["enabled"]), (&json!(false), &json!(false)), "{corner}");
+    assert!(corner["disabled_reason"].as_str().unwrap().contains("between two curves"), "{corner}");
 }

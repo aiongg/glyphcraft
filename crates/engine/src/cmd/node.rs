@@ -16,6 +16,7 @@ mod matching;
 mod moving;
 mod ops;
 mod refit;
+mod super_smooth;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
@@ -45,7 +46,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Move",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index], image?: bool, dx: number, dy: number, mode?: \"normal\" | \"pointsOnly\" | \"nudge\" | \"mirror\" (default normal), duplicate?: bool, matchLayers?: bool or [master id] (a move reaches only those masters), others?: [{layer: id, points?, segments?, shapes?, anchors?}]} moves what the targets name by (dx, dy) font units, within ±2,000,000. `image: true` moves the layer's placed image on that side too, unrounded; a locked image, or none, refuses it, and it cannot be duplicated. normal: the handles of moved nodes go with them, and the opposite handle of a smooth node turns to stay in line with a moved handle. In every mode but pointsOnly, the handle of a smooth node next to a line turns onto the line when the node or the line's other end moves. pointsOnly: only the named points move, and a handle alone keeps its angle. nudge: the handles of each segment with one moved end are scaled between its ends. mirror: as normal, but the opposite handle of a smooth node takes the same length as a moved handle, at the opposite angle. A segment moves its two end nodes. A locked component, or one aligned automatically, stays; one aligned only horizontally takes only dy; when nothing named moves, the command fails with a message naming the components. duplicate: the original stays and a copy moves (part of a path is copied as open paths of its selected segments), with the corner, cap and segment components and brushes that sit on it. Moved points are rounded to the grid. The intermediate interpolation point of a moved node moves with it, and the hints stored as positions move when every path of the side does. matchLayers: the same nodes, segments, shapes and anchors move (with duplicate, are copied) by the same offset on every other master, intermediate and alternate layer whose side has this layer's shapes and node types, in the same undo step; each layer's handles follow its own smooth nodes by the mode's rules; guides, annotations and the image move on this layer only; the master and intermediate layers that differ are listed in `skipped` and left alone. others: these things of other layers of the glyph move by the same offset, in the same undo step, each layer's by its own lists, on its foreground; at most 1024 layers, each once and none this one, and not with duplicate or matchLayers → {selection, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index], image?: bool, dx: number, dy: number, mode?: \"normal\" | \"pointsOnly\" | \"nudge\" | \"mirror\" (default normal), duplicate?: bool, alongSlant?: bool or number (the way up to go by, when it is not dy), matchLayers?: bool or [master id] (a move reaches only those masters), others?: [{layer: id, points?, segments?, shapes?, anchors?}]} moves what the targets name by (dx, dy) font units, within ±2,000,000. `image: true` moves the layer's placed image on that side too, unrounded; a locked image, or none, refuses it, and it cannot be duplicated. normal: the handles of moved nodes go with them, and the opposite handle of a smooth node turns to stay in line with a moved handle. In every mode but pointsOnly, the handle of a smooth node next to a line turns onto the line when the node or the line's other end moves. pointsOnly: only the named points move, and a handle alone keeps its angle. nudge: the handles of each segment with one moved end are scaled between its ends. mirror: as normal, but the opposite handle of a smooth node takes the same length as a moved handle, at the opposite angle. A segment moves its two end nodes. A locked component, or one aligned automatically, stays; one aligned only horizontally takes only dy; when nothing named moves, the command fails with a message naming the components. duplicate: the original stays and a copy moves (part of a path is copied as open paths of its selected segments), with the corner, cap and segment components and brushes that sit on it. Moved points are rounded to the grid. The intermediate interpolation point of a moved node moves with it, and the hints stored as positions move when every path of the side does. alongSlant: what moves up or down also moves sideways along the italic angle, on each layer that of its own master, so that many small steps add up to the exact slant; dx is added to that, and a master without a slant moves by (dx, dy) alone; not with `image`. matchLayers: the same nodes, segments, shapes and anchors move (with duplicate, are copied) by the same offset on every other master, intermediate and alternate layer whose side has this layer's shapes and node types, in the same undo step; each layer's handles follow its own smooth nodes by the mode's rules; guides, annotations and the image move on this layer only; the master and intermediate layers that differ are listed in `skipped` and left alone. others: these things of other layers of the glyph move by the same offset, in the same undo step, each layer's by its own lists, on its foreground; at most 1024 layers, each once and none this one, and not with duplicate or matchLayers → {selection, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             selection_move
         )
@@ -259,6 +260,7 @@ pub fn specs() -> Vec<CommandSpec> {
     specs.extend(masters::specs());
     specs.extend(convert::specs());
     specs.extend(break_line::specs());
+    specs.extend(super_smooth::specs());
     specs
 }
 
@@ -367,6 +369,14 @@ fn selection_move(s: &mut Session, v: &Value) -> Result<Value> {
     if image && duplicate {
         return Err(p.bad("a placed image cannot be duplicated: leave out `duplicate` or `image`"));
     }
+    let rise = match p.get("alongSlant") {
+        Some(Value::Number(_)) => Some(offset(&p, "alongSlant")?),
+        _ => p.bool_or("alongSlant", false)?.then_some(d.y),
+    };
+    let by = moving::By { offset: d, rise };
+    if by.rise.is_some() && image {
+        return Err(p.bad("a placed image does not follow the slant: leave out `alongSlant` or `image`"));
+    }
     let others = other_targets(s.font()?, &p, &t)?;
     if duplicate && !others.is_empty() {
         return Err(p.bad("`others` move, they are not copied: leave out `duplicate`"));
@@ -375,16 +385,16 @@ fn selection_move(s: &mut Session, v: &Value) -> Result<Value> {
     let plan = if t.has_lists() { Plan::of(s.font()?, &p, &t)? } else { None };
     let data = s.glyph_data()?;
     let sel = s.edit(if duplicate { "Duplicate" } else { "Move" }, |font| {
-        let sel = if t.has_lists() { moving::apply(font, &data, &t, d, mode, duplicate, step, !image)? } else { none_selected(&t) };
+        let sel = if t.has_lists() { moving::apply(font, &data, &t, by, mode, duplicate, step, !image)? } else { none_selected(&t) };
         if let Some(plan) = &plan {
             if duplicate {
-                moving::duplicate_matched(font, &data, plan, &p, &t, d, step)?;
+                moving::duplicate_matched(font, &data, plan, &p, &t, by, step)?;
             } else {
-                moving::apply_matched(font, &data, plan, &p, &t, d, mode, step)?;
+                moving::apply_matched(font, &data, plan, &p, &t, by, mode, step)?;
             }
         }
         for other in &others {
-            moving::apply(font, &data, other, d, mode, false, step, false)?;
+            moving::apply(font, &data, other, by, mode, false, step, false)?;
         }
         if image {
             t.edit_layer(font, |l| super::image::move_by(&p, &t, l, d))?;
@@ -758,10 +768,12 @@ fn split_segment(s: &mut Session, v: &Value, command: &'static str) -> Result<Va
     let (at, step) = {
         let font = s.font()?;
         let r = t.resolve(font)?;
+        // The segment as the outline has it: that is the one a pointer is on.
         let seg = r
             .parts
             .path(shape)
-            .and_then(|path| path.segment_ending_at(end).or_else(|| ops::spline_piece(path, end)))
+            .map(Path::settled)
+            .and_then(|path| path.segment_ending_at(end).or_else(|| ops::spline_piece(&path, end)))
             .ok_or_else(|| p.bad("`segment` does not resolve"))?;
         let mut at = match near {
             Some(pt) => seg.nearest(pt).map(|n| n.t).ok_or_else(|| p.bad("`near` has no nearest point on the segment"))?,
@@ -925,7 +937,7 @@ fn hint_list(p: &Params) -> Result<BTreeSet<usize>> {
 /// `path.deleteAndBreak` on one side of a layer. A segment goes when it is named, when both its end nodes are, or
 /// when one of its handles is; a named node at neither end of such a segment goes with the segments on both sides. Returns
 /// whether anything changed.
-fn break_in(parts: &mut LayerPartsMut, t: &Targets) -> bool {
+fn break_in(parts: &mut LayerPartsMut, t: &Targets, step: f64) -> bool {
     let points = group(&t.points);
     let named = group(&t.segments);
     let shapes: BTreeSet<usize> = points.keys().chain(named.keys()).copied().collect();
@@ -940,7 +952,7 @@ fn break_in(parts: &mut LayerPartsMut, t: &Targets) -> bool {
         ends.extend(ops::segments_of_handles(&segs, &given).map(|g| g.end));
         let in_segment: BTreeSet<usize> = segs.iter().filter(|g| ends.contains(&g.end)).flat_map(|g| [g.start, g.end]).collect();
         let nodes: BTreeSet<usize> = selected.difference(&in_segment).copied().collect();
-        if let Some(pieces) = ops::break_path(path, &nodes, &ends) {
+        if let Some(pieces) = ops::break_path(path, &nodes, &ends, step) {
             replaced.insert(s, pieces);
         }
     }
@@ -983,13 +995,14 @@ fn break_at(s: &mut Session, v: &Value, command: &'static str) -> Result<Value> 
     let t = Targets::parse(&p)?;
     check_breakable(s, &p, &t)?;
     let plan = Plan::of(s.font()?, &p, &t)?;
+    let step = grid(s.font()?);
     s.edit(&undo_label(&p, "Delete and Break"), |font| {
-        if !t.edit_layer(font, |layer| Ok(break_in(&mut layer.parts_mut(t.side), &t)))? {
+        if !t.edit_layer(font, |layer| Ok(break_in(&mut layer.parts_mut(t.side), &t, step)))? {
             return Err(p.bad("nothing to remove: a contour without on-curve nodes has no segments to break"));
         }
         match &plan {
             Some(plan) => plan.apply(font, &p, |_, parts| {
-                break_in(parts, &t);
+                break_in(parts, &t, step);
                 Ok(())
             }),
             None => Ok(()),
@@ -1027,18 +1040,18 @@ impl Ends {
     }
 
     /// Joins the ends, into one node with `merge`. Returns the joined nodes.
-    fn join(&self, shapes: &mut Vec<Shape>, merge: bool) -> std::result::Result<Vec<(usize, usize)>, String> {
+    fn join(&self, shapes: &mut Vec<Shape>, merge: bool, step: f64) -> std::result::Result<Vec<(usize, usize)>, String> {
         let Ends { a, b } = *self;
         let (pa, pb) = self.paths(shapes)?;
         if a.0 == b.0 {
-            let closed = ops::close(pa, merge).map_err(|m| format!("path {}: {m}", a.0))?;
+            let closed = ops::close(pa, merge, step).map_err(|m| format!("path {}: {m}", a.0))?;
             let last = closed.nodes.len().saturating_sub(1);
             if let Some(slot) = shapes.get_mut(a.0) {
                 *slot = Shape::Path(closed);
             }
             return Ok(if merge { vec![(a.0, 0)] } else { vec![(a.0, last), (a.0, 0)] });
         }
-        let (path, at) = ops::join(pa, a.1, pb, b.1, merge)?;
+        let (path, at) = ops::join(pa, a.1, pb, b.1, merge, step)?;
         if let Some(slot) = shapes.get_mut(a.0) {
             *slot = Shape::Path(path);
         }
@@ -1069,9 +1082,9 @@ fn connect(s: &mut Session, v: &Value, command: &'static str) -> Result<Value> {
         ends.meet(r.parts.shapes, step) && plan.as_ref().is_none_or(|plan| plan.layers(font).iter().all(|l| ends.meet(l.parts(t.side).shapes, step)))
     };
     let joined = s.edit(&undo_label(&p, "Connect Nodes"), |font| {
-        let joined = t.edit_layer(font, |layer| ends.join(layer.parts_mut(t.side).shapes, merge).map_err(|m| p.bad(m)))?;
+        let joined = t.edit_layer(font, |layer| ends.join(layer.parts_mut(t.side).shapes, merge, step).map_err(|m| p.bad(m)))?;
         if let Some(plan) = &plan {
-            plan.apply(font, &p, |_, parts| ends.join(parts.shapes, merge).map(|_| ()))?;
+            plan.apply(font, &p, |_, parts| ends.join(parts.shapes, merge, step).map(|_| ()))?;
         }
         Ok(joined)
     })?;
@@ -1123,7 +1136,7 @@ fn close_paths(s: &mut Session, v: &Value, command: &'static str) -> Result<Valu
     let close = |shapes: &mut [Shape]| -> std::result::Result<(), String> {
         for (&sh, &merge) in &merges {
             match shapes.get_mut(sh) {
-                Some(Shape::Path(path)) => *path = ops::close(path, merge).map_err(|m| format!("path {sh}: {m}"))?,
+                Some(Shape::Path(path)) => *path = ops::close(path, merge, step).map_err(|m| format!("path {sh}: {m}"))?,
                 _ => return Err(format!("shape {sh} is not a path")),
             }
         }
@@ -1357,8 +1370,12 @@ fn set_lock(s: &mut Session, v: &Value, command: &'static str, locked: bool) -> 
     let data = s.glyph_data()?;
     s.edit(if locked { "Lock Path" } else { "Unlock Path" }, |font| {
         // Alignment would lay these out once no component is placed by hand any more.
-        let released =
-            if locked && t.side == LayerSide::Foreground { released_components(font, &data, t.resolve(font)?.layer) } else { HashSet::new() };
+        let released = if locked && t.side == LayerSide::Foreground {
+            let r = t.resolve(font)?;
+            released_components(font, &data, r.glyph, r.layer)
+        } else {
+            HashSet::new()
+        };
         t.edit_layer(font, |layer| {
             let parts = layer.parts_mut(t.side);
             for &i in &shapes {

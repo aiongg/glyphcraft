@@ -208,14 +208,15 @@ label = "Set Vertical Origin"
 menu = []
 shortcut = ""
 kind = "engine"
-params = '{glyphs: [names], layer?: id, value: number|string}'
+params = '{glyphs: [names], layer?: id, value?: number|string, reset?: bool}'
 area = "spacing-kerning"
 milestone = "M5"
-summary = "Sets the vertical origin of a glyph layer (the O field of the vertical Info box and of the Font View inspector) to a number or stores a metrics key for it. The origin is stored as `vertOrigin`, measured down from the master's ascender; the vertical width stays, so the top and bottom sidebearings change in opposite directions."
+summary = "Sets the vertical origin of a glyph layer (the O field of the vertical Info box and of the Font View inspector) to a number or stores a metrics key for it. The origin is stored as `vertOrigin`, measured down from the master's ascender; the vertical width stays, so the top and bottom sidebearings change in opposite directions. With `reset` in place of `value` the layer has its default again, without the key."
 ref = "Edit View › Info Box › Vertical Layout; Font View › Glyph Properties › Metrics"
 status = "inferred"
 notes = "The handbook documents the O field in the vertical Info box and the inspector; editing it is assumed by analogy with the other fields. Built in M5.20 (`cmd/vertical_metrics.rs`, sharing the setter of `cmd/spacing.rs`); the key is stored in `vertOrigin` metrics keys, glyph-level or, with `==`, on the layer. One undo step. A developer's answer says the vertical origin defaults to the ascender and can be changed for glyphs shared with horizontal text (thread \"Ideas about a better vertical mode of the Edit view\", forum.glyphsapp.com/t/14230, 2020-03-29); the scripting API resets vertOrigin to its default with None (docu.glyphsapp.com); the Info box also shows a negative origin (version 3 release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs3.4-3434.html), build 3308). Locked glyphs are skipped and named in `skipped`."
 guesses = [
+  "Resetting the vertical origin takes away the key of the glyph too, which its other layers share; those keep their numbers.",
   "Setting the vertical origin keeps the vertical width, so the whole vertical box moves; a glyph with a vertical origin typed into the reference Info box settles it.",
   "The vertical origin field takes the width's key forms (a glyph name, a constant, a calculation, `==` for the layer); `|` and `@` are refused.",
   "A layer with no stored vertical origin reads 0, which stands for the ascender, the reference's default place (notes); the number its field shows is not documented.",
@@ -232,14 +233,15 @@ label = "Set Vertical Width"
 menu = []
 shortcut = ""
 kind = "engine"
-params = '{glyphs: [names], layer?: id, value: number|string}'
+params = '{glyphs: [names], layer?: id, value?: number|string, reset?: bool}'
 area = "spacing-kerning"
 milestone = "M5"
-summary = "Sets the vertical width (the H field of the vertical Info box and of the Font View inspector) of a glyph layer to a number or stores a metrics key for it; the handbook lists `vertWidthMetricsKey` among the stored metrics keys. The vertical origin stays, so the bottom sidebearing takes the change."
+summary = "Sets the vertical width (the H field of the vertical Info box and of the Font View inspector) of a glyph layer to a number or stores a metrics key for it; the handbook lists `vertWidthMetricsKey` among the stored metrics keys. The vertical origin stays, so the bottom sidebearing takes the change. With `reset` in place of `value` the layer has its default again, without the key."
 ref = "Edit View › Info Box › Vertical Layout; Font View › Glyph Properties › Metrics"
 status = "inferred"
-notes = "The handbook documents the H field and the `vertWidthMetricsKey` attribute; editing the field is assumed by analogy with the width. Built in M5.20 (`cmd/vertical_metrics.rs`). Update Metrics and the out-of-sync scan cover the key; a layer with no stored vertical width reads the master's ascender minus its descender. One undo step. Locked glyphs are skipped and named in `skipped`."
+notes = "The handbook documents the H field and the `vertWidthMetricsKey` attribute; editing the field is assumed by analogy with the width. Built in M5.20 (`cmd/vertical_metrics.rs`). Update Metrics and the out-of-sync scan cover the key; a layer with no stored vertical width reads the master's ascender minus its descender. One undo step. Locked glyphs are skipped and named in `skipped`. In Properties the height and the vertical origin stand in the section Spacing where a glyph has one of them, is written from top to bottom, or is of a script that can be (`p02_glyph/tall.rs`)."
 guesses = [
+  "Resetting the vertical width takes away the key of the glyph too, which its other layers share; those keep their numbers.",
   "A numeric vertical width change is absorbed by the bottom sidebearing, as the width's is by the right one.",
   "A vertical width key may be a glyph name, a constant or a calculation; `|` and `@` are refused, as in the width field.",
 ]
@@ -787,7 +789,7 @@ summary = "'=' followed by just a number ('=64') pins the metric to that constan
 ref = "Spacing & Kerning › Spacing › Metrics Keys › Constant Metrics Keys"
 status = "handbook"
 guesses = [
-  "On a glyph that is not aligned automatically, `=-30` and `=+30` are constants; reports on the reference forum treat `=-30` as a key that should work (thread \"Build 1015 metrics keys\"). On a glyph aligned automatically the form is the offset of `metricsKey.autoAlignedOffset`, evaluated from M6.",
+  "On a glyph that is not aligned automatically, `=-30` and `=+30` are constants; reports on the reference forum treat `=-30` as a key that should work (thread \"Build 1015 metrics keys\"). On a glyph aligned automatically the form is the offset of `metricsKey.autoAlignedOffset`, evaluated from M6; on one whose components alignment leaves in their place it gives no value.",
 ]
 observe = [
   "Enter `=-30` and `=+30` in the LSB of a glyph that is not aligned automatically: note the numbers and whether the keys stay.",
@@ -903,6 +905,7 @@ status = "handbook"
 notes = "Documented, not yet observed. Built in M6.15: alignment adds the offsets (`glyphcraft_components::metrics`); the spacing setters store them and refuse every other value on an aligned layer (`cmd/spacing.rs`); evaluation, the out-of-sync scan and Update Metrics leave the left, right and width keys of aligned layers alone (`crates/spacing/src/aligned.rs`). The 1,994 key values on master layers of corpus sources that differ from the stored metric because the glyph is aligned automatically (M5 plan § 5) are the measure for this row. An offset adds to or takes from the sides; ordinary keys on an aligned glyph stay stored without effect and come back, out of sync and not applied, when alignment ends (developer's answers in the thread \"Does Glyphs store hidden SB formulas?\", forum.glyphsapp.com/t/35652, 2025-12-15 and 2025-12-16). `=|` is not accepted on an aligned glyph (thread \"Allow \\\"=|\\\" key in auto-aligned metrics keys\", forum.glyphsapp.com/t/35672, 2025-12-20)."
 guesses = [
   "Offsets apply to the left and right sidebearing keys only: a left offset moves every component right and widens the glyph, a right offset widens it; an offset typed into the width field of an aligned glyph is refused, and one stored there by a file is ignored; entering =+N in the width field of an aligned glyph in the reference app settles it.",
+  "Where the alignment of the first component is on but leaves it in its place, as in Ldot with a default periodcentered, an offset has no derived value to add to: a stored one gives no value, is not listed as out of sync and is not applied by Update Metrics, and a typed one is refused.",
 ]
 observe = [
   "Enter =+20 in the width field of an aligned glyph and note what happens; enter it in the LSB and the RSB and read the width and each component's position.",
@@ -2244,6 +2247,15 @@ observe = [
   "Export a font with Latin and Hebrew pairs, group pairs and exceptions and dump its GPOS: compare the lookups with ours.",
   "Add an include of a file without a kern feature to the features and export: note whether the kerning is written.",
 ]
+
+[[behavior]]
+id = "kerning.contextualNotExported"
+area = "features"
+milestone = "M5"
+summary = "Contextual kerning (kerning that applies only beside a third glyph) is kept in the source and not written into an exported font. The export's warnings say how many such pairs were left out and name their contexts as the source spells them."
+ref = "Spacing & Kerning › Kerning"
+status = "inferred"
+notes = "Only contexts with a value where a master of the font takes its kerning from count: its own, or the master it is linked to. At most ten are named, each cut at 80 characters, and the rest are counted."
 
 [[behavior]]
 id = "kerning.explicitKernFeature"

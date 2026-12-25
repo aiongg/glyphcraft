@@ -292,7 +292,8 @@ fn file_open_leaves_the_composites_of_an_imported_font_where_the_file_puts_them(
     assert_eq!(aacute(&compiled), (1.0, 0.0, 0.0));
     assert_eq!(compiled.font().unwrap().info.settings.disables_automatic_alignment, None);
 
-    // And one without mark attachment.
+    // And one without mark attachment. No anchor holds the accent, so alignment leaves the whole letter alone and nothing
+    // is switched off.
     s.edit("no anchors", |f| {
         for g in f.glyphs.as_arcs().iter().map(|g| g.name.clone()).collect::<Vec<_>>() {
             for l in &mut f.glyph_mut(&g).unwrap().layers {
@@ -306,7 +307,7 @@ fn file_open_leaves_the_composites_of_an_imported_font_where_the_file_puts_them(
     run(&mut s, "file.exportStatic", json!({ "destination": bare }));
     let mut compiled = Session::new();
     let r = run(&mut compiled, "file.open", json!({ "path": bare }));
-    assert_eq!(r["unaligned"], json!(1), "{r}");
+    assert_eq!(r["unaligned"], json!(0), "{r}");
     assert_eq!(aacute(&compiled), (1.0, 0.0, 0.0), "the components stay where the font puts them");
     let _ = std::fs::remove_dir_all(&dir);
 }

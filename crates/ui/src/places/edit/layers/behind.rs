@@ -2,6 +2,7 @@
 //! styles, the glyph as saved, and kept versions. A glyph named stays when one goes to the next one; the rest follow the
 //! glyph one holds. What was put behind in a font belongs to that font ([`Behind::show_font`]).
 
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -147,6 +148,7 @@ pub struct Behind {
     kept: Vec<Kept>,
     /// Font files read, each with the state it was in; no font for one that cannot be read. A folder of files (a UFO) has no
     /// state and is read once; a designspace is read again only when its own file changes.
+    #[allow(clippy::type_complexity)]
     files: Vec<(Arc<str>, Option<u64>, Option<Arc<Font>>)>,
     /// The files as the last look found them ([`Behind::look`]).
     seen: Option<Arc<FilesSeen>>,
@@ -245,6 +247,11 @@ impl Behind {
 
     pub fn compares(&self, layer: &str) -> bool {
         self.compare.iter().any(|l| l == layer)
+    }
+
+    /// The layers `new` came just now: a version shown behind before that is another one.
+    pub(super) fn forget(&mut self, new: &HashSet<&str>) {
+        self.compare.retain(|layer| !new.contains(layer.as_str()));
     }
 
     /// Shows a version behind the drawing or takes it away. One too many takes the place of the first.

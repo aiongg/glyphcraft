@@ -164,6 +164,8 @@ pub(super) struct PartView {
     /// The place as the canvas had it last. It stays while a tool drags: with an anchor or an end node the place comes from, the
     /// glyph would run away from under the pointer, and halfway a serif may fit nowhere.
     still: Option<Placed>,
+    /// The glyph data the window read last. A change of the font is told before the window reads it anew.
+    data: Option<Arc<GlyphData>>,
     /// The master at which the levels were asked last how they open.
     asked: Option<String>,
     /// What each level answered: `true` for one that shows alone.
@@ -542,19 +544,25 @@ impl Canvas {
         }
     }
 
+    /// [`Canvas::follow_part`] in a pass, with the font as the window read it.
+    pub(super) fn tend_part(&mut self, doc: &Doc, drags: bool) {
+        self.part_view.data.clone_from(&doc.data);
+        self.follow_part(&doc.font, None, drags);
+    }
+
     /// Follows a change of the font or of the weight: keeps the levels that are still there. At another weight each is asked anew
     /// whether it opens in place or alone. Where a glyph on the way has no drawing, and between two drawings, all of them stay.
     /// `before`: as for [`Step::find`]. `drags`: a tool may be dragging, so a copy that has no place now may have one again in the
     /// next step.
-    pub(super) fn tend_part(&mut self, doc: &Doc, before: Option<&Font>, drags: bool) {
+    pub(super) fn follow_part(&mut self, font: &Arc<Font>, before: Option<&Font>, drags: bool) {
         let (Some(part), Some((line, letter))) = (&self.part, self.held()) else { return };
         let Some(master) = line.view.weight().and_then(|weight| weight.drawn.as_deref()) else { return };
         // The letter itself may have another name now, which the line shows in the next pass.
-        let Some(root) = doc.font.glyph(&letter.name) else { return };
+        let Some(root) = font.glyph(&letter.name) else { return };
         let same = self.part_view.asked.as_deref() == Some(master);
         let kept: &[bool] = if same { &self.part_view.alone } else { &[] };
-        let asked = Asked { kept, data: doc.data.as_deref() };
-        let walk = walk(part, &doc.font, &letter.name, master, before, asked, &self.part_view.fits);
+        let asked = Asked { kept, data: self.part_view.data.as_deref() };
+        let walk = walk(part, font, &letter.name, master, before, asked, &self.part_view.fits);
         // At the same weight the shape stays open while it has no place: what is drawn next goes into it, not into the letter.
         if walk.lacks || (walk.unplaced && (drags || same)) {
             return;

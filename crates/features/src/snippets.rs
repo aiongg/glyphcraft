@@ -119,8 +119,9 @@ pub fn read_user(files: &[(&str, &[u8])]) -> UserSnippets {
             Ok(file) => {
                 if file.skipped > 0 {
                     out.warnings.push(format!(
-                        "{name}: {} entries skipped: each needs a `title` of 1 to {MAX_SNIPPET_TITLE_CHARS} characters and a `code` text",
-                        file.skipped
+                        "{name}: {} {entries} skipped: each needs a `title` of 1 to {MAX_SNIPPET_TITLE_CHARS} characters and a `code` text",
+                        file.skipped,
+                        entries = glyphcraft_model::noun(file.skipped, "entry", "entries")
                     ));
                 }
                 let found = file.entries.len();

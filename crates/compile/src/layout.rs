@@ -183,6 +183,8 @@ pub struct VariableLayout<'a> {
     pub layout: &'a glyphcraft_features::var_layout::VarLayout,
     pub masters: Vec<OtherMaster<'a>>,
     pub designspace: &'a glyphcraft_interp::Designspace,
+    /// What the feature code is read against: the axes and masters of `designspace`.
+    pub feature_axes: &'a glyphcraft_features::fea_variable::FeatureAxes,
     /// The sources of each glyph of the source font, by name.
     pub glyph_sources: &'a std::collections::HashMap<String, glyphcraft_interp::GlyphSources>,
     /// Where glyphs have intermediate layers, in the order of `layout`'s intermediate locations.
@@ -391,7 +393,7 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
         Some(font) => {
             let sources = input.edits.source_names();
             let glyphs: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), sources.get(n.as_str()).copied().unwrap_or(n.as_str()))).collect();
-            let target = if input.variable.is_some() { BoundsTarget::Variable } else { BoundsTarget::Master(&resolved.master) };
+            let target = input.variable.map_or(BoundsTarget::Master(&resolved.master), |v| BoundsTarget::Variable(v.feature_axes));
             glyphcraft_features::optical::bounds_features(font, &glyphs, target, warnings)
         }
         None => Vec::new(),
@@ -436,7 +438,7 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
                 }
                 let target = match input.variable {
                     Some(variable) => {
-                        values = values.for_layout(variable.layout);
+                        values = values.for_design(variable.feature_axes);
                         Target::Variable
                     }
                     None => Target::Master(resolved.master.clone()),
@@ -473,7 +475,8 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
     // The variable font's axes, masters and number values, for the code's variable syntax.
     let variable_features = match (input.variable, input.font) {
         (Some(variable), Some(font)) => {
-            Some(glyphcraft_features::var_info::VariableFeatures::new(font, variable.layout).map_err(|e| request_error(e.to_string()))?)
+            let made = glyphcraft_features::var_info::VariableFeatures::new(font, variable.layout, variable.feature_axes);
+            Some(made.map_err(|e| request_error(e.to_string()))?)
         }
         _ => None,
     };

@@ -27,7 +27,7 @@
 //! Written from the GlyphsSDK format documents (Apache-2.0).
 
 use glyphcraft_model::{
-    Anchor, Annotation, Axes, Axis, AxisRule, Background, Extra, Guide, Hint, Image, LayerAttrs, LayerInfo, MAX_ANNOTATIONS, MAX_AXIS_VALUES,
+    Anchor, Annotation, Axes, Axis, AxisRule, Background, Extra, Font, Guide, Hint, Image, LayerAttrs, LayerInfo, MAX_ANNOTATIONS, MAX_AXIS_VALUES,
     MAX_COORDINATE, MAX_LAYER_GUIDES, MAX_LAYER_HINTS, MAX_PART_PROPERTIES, MetricsKeys, PaletteEntry, PerAxis, Shape, SmartPole, Transform,
 };
 use glyphcraft_plist::openstep::{self, Dialect};
@@ -393,7 +393,7 @@ fn read_annotation(v: &Value, version: u32) -> Option<Annotation> {
         Some(w) => number(&w)?,
         None => 0.0,
     };
-    Some(Annotation { kind, x, y, angle, text, width, extra: into_extra(d) })
+    Some(Annotation { id: Default::default(), kind, x, y, angle, text, width, extra: into_extra(d) })
 }
 
 fn write_annotation(a: &Annotation, version: u32) -> Option<Value> {
@@ -569,7 +569,7 @@ fn take_content(d: &mut Dict, version: u32) -> Content {
             "hints",
             version,
             MAX_LAYER_HINTS,
-            |v| Some(Hint { family: glyphcraft_model::Family::Glyphs, value: v.clone() }),
+            |v| Some(Hint::new(glyphcraft_model::Family::Glyphs, v.clone())),
             |h: &Hint| Some(h.value.clone()),
         ),
         annotations: take_list(d, "annotations", version, MAX_ANNOTATIONS, |v| read_annotation(v, version), |a| write_annotation(a, version)),
@@ -592,7 +592,7 @@ fn push_content(e: &mut Vec<(Str, Value)>, c: Content, version: u32, at: &str) -
 
 /// A hint as this version writes it: as stored, or converted from the dictionary a UFO's
 /// glyphsLib key holds ([`hint_from_ufo`]). `None` for a hint of another format.
-fn hint_value(h: &Hint, version: u32) -> Option<Value> {
+pub(crate) fn hint_value(h: &Hint, version: u32) -> Option<Value> {
     match h.family {
         glyphcraft_model::Family::Glyphs => Some(h.value.clone()),
         glyphcraft_model::Family::Ufo => hint_from_ufo(&h.value, version),
@@ -708,6 +708,34 @@ fn user_data_with_poles(rest: &Dict, poles: &[SmartPole]) -> Dict {
     d
 }
 
+/// Takes the smart-glyph poles that are still in the layers' user data of a version 2 document, where
+/// later versions do not look, into their field. The reader leaves them there when it would write them
+/// another way or cannot read them. Returns a line for the layers with poles that cannot be read, which stay.
+pub(crate) fn convert_poles(font: &mut Font) -> Option<String> {
+    let kept = |l: &Layer| l.info.user_data.get(PART_SELECTION).is_some();
+    let mut unread = 0usize;
+    for i in 0..font.glyphs.len() {
+        if !font.glyphs.as_arcs().get(i).is_some_and(|g| g.layers.iter().any(kept)) {
+            continue;
+        }
+        let Some(mut g) = font.glyphs.get_mut_at(i) else { continue };
+        for l in g.layers.iter_mut().filter(|l| kept(l)) {
+            // Poles set since are the layer's; the kept ones are what the file had.
+            if l.info.attrs.smart_poles.is_empty() {
+                let Some(poles) = l.info.user_data.get(PART_SELECTION).and_then(read_poles) else {
+                    unread = unread.saturating_add(1);
+                    continue;
+                };
+                l.info.attrs.smart_poles = poles;
+            }
+            l.info.user_data.0.entries.retain(|(k, _)| k.as_str() != PART_SELECTION);
+        }
+    }
+    (unread > 0).then(|| {
+        format!("smart-glyph layers whose place on the glyph's own axes could not be read, which are ordinary layers in later versions ({unread})")
+    })
+}
+
 /// The layer's data, taken out of its dictionary.
 pub(crate) fn take_layer_info(d: &mut Dict, version: u32, shapes: &Shapes) -> LayerInfo {
     let mut info = LayerInfo { name: take_text(d, "name", version), ..Default::default() };
@@ -815,12 +843,12 @@ pub(crate) fn losses(glyphs: &[std::sync::Arc<glyphcraft_model::Glyph>], version
         })
         .count();
     if foreign > 0 {
-        out.push(format!("hints read from another format ({foreign} layers)"));
+        out.push(format!("hints read from another format ({foreign} {layers})", layers = glyphcraft_model::noun(foreign, "layer", "layers")));
     }
     if version < 4 {
-        let n = layers().filter(|l| l.info.color.as_ref().is_some_and(crate::glyph::color_needs_floats)).count();
+        let n = layers().filter(|l| l.info.color.as_ref().is_some_and(crate::glyph::color_rounds)).count();
         if n > 0 {
-            out.push(format!("the layers' colours, rounded to 8 bits ({n})"));
+            out.push(format!("the layers' colors, rounded to 8 bits ({n})"));
         }
         let dashes = layers().filter(|l| l.info.attrs.coordinates.values().any(Option::is_none)).count();
         if dashes > 0 && version == 3 {

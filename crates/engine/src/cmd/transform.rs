@@ -1007,13 +1007,14 @@ fn keeping_tangents<T>(
 }
 
 /// Where Cursivy puts the nodes of `sel` that it moves off the place the map `m` gives them,
-/// unrounded.
+/// unrounded. It reads the outline, and a super-smooth node goes as far from where it is drawn as its place in the outline goes.
 fn cursivy_places(p: &Params, parts: LayerParts, sel: &Selection, m: Affine, options: po::CursivyOptions) -> Result<Vec<(usize, usize, Point)>> {
     let moves = |s: usize, n: usize| sel.shapes.contains(&s) || sel.points.contains(&(s, n));
     let (mut contours, mut shapes) = (Vec::new(), Vec::new());
     for (i, shape) in parts.shapes.iter().enumerate() {
         let Shape::Path(path) = shape else { continue };
-        let nodes = path
+        let read = path.settled();
+        let nodes = read
             .nodes
             .iter()
             .enumerate()
@@ -1038,7 +1039,13 @@ fn cursivy_places(p: &Params, parts: LayerParts, sel: &Selection, m: Affine, opt
     }
     let shape = |c: usize| shapes.get(c).copied();
     let places = po::cursivy(&contours, |c, n| shape(c).is_some_and(|s| moves(s, n)), options).map_err(|e| p.bad(e.to_string()))?;
-    Ok(places.into_iter().filter_map(|(c, n, at)| Some((shape(c)?, n, at))).collect())
+    let off = |s: usize, n: usize| {
+        let path = parts.path(s).filter(|path| path.nodes.get(n).is_some_and(Node::is_super_smooth))?;
+        let (drawn, place) = (path.nodes.get(n)?.point(), path.effective_place(n).ok()?);
+        Some(m * drawn - m * place)
+    };
+    let at_node = |(c, n, at): (usize, usize, Point)| shape(c).map(|s| (s, n, at + off(s, n).unwrap_or(Vec2::ZERO)));
+    Ok(places.into_iter().filter_map(at_node).collect())
 }
 
 // ── Running a transformation ───────────────────────────────────────────────────────────────────
@@ -1177,7 +1184,7 @@ fn run_jobs(
 ) -> Result<Ran> {
     let step = if settings.is_some_and(|t| t.exact) { 0.0 } else { grid(s.font()?) };
     let data = s.glyph_data()?;
-    s.edit(label, |font| {
+    s.edit_told(label, |font, told| {
         let chosen = |t: &Targets, r: &ResolvedTargets<'_>| -> Result<Selection> {
             if image_alone(image.is_some(), t) { Ok(Selection::default()) } else { movable(t, r.parts, r.master) }
         };
@@ -1257,6 +1264,10 @@ fn run_jobs(
                 let whole = whole_paths(l.parts(t.side), &sel);
                 mirror_attached::mirror(p, l, &t.glyph, &whole, lin)
             })?;
+            if !mirrored.turns.is_empty() {
+                // An attachment is at the other end of its segment now, which its node's id does not say.
+                told.done.insert(&t.glyph, &t.resolve(font)?.layer.id, LayerSide::Foreground);
+            }
             relink(font, p, t, mirrored.turns, &mut relinks)?;
             // A run over `glyphs` changes the letters the components show as well, and alignment places them on those.
             if m != Affine::IDENTITY && p.get("glyph").is_some() {
@@ -1529,9 +1540,10 @@ fn undoes(last: Affine, next: Affine) -> bool {
 /// mirrored, so it reversed the paths of a layer with corners on them; with `image` alone it moved no path.
 fn restore(s: &mut Session, p: &Params, label: &str, jobs: &[Targets], layers: Vec<Layer>, image: bool, mirrored: bool) -> Result<()> {
     let before = s.slot::<LastPalette>().and_then(|l| l.0.as_ref()).map(|l| l.before.clone()).ok_or_else(|| p.bad("nothing to undo exactly"))?;
-    s.edit(label, |font| {
+    s.edit_told(label, |font, told| {
         let mut relinks = mirror_attached::Relinks::default();
         for (t, old) in jobs.iter().zip(layers) {
+            told.done.put_back(&t.glyph, &old.id);
             let turns = if mirrored && t.side == LayerSide::Foreground && !image_alone(image, t) {
                 let r = t.resolve(font)?;
                 mirror_attached::turns(r.layer, &whole_paths(r.parts, &selection(t, r.parts)))
@@ -1553,6 +1565,7 @@ fn restore(s: &mut Session, p: &Params, label: &str, jobs: &[Targets], layers: V
                 let masters = Arc::make_mut(&mut font.masters);
                 let m = masters.iter_mut().find(|x| x.id == id).ok_or_else(|| p.bad(format!("there is no master `{id}`")))?;
                 m.guides = guides;
+                told.done.put_back("", &id);
             }
         }
         relinks.apply(font).map_err(|m| p.bad(m))
@@ -2205,7 +2218,7 @@ impl Transformations {
 }
 
 /// Reads the settings of `path.transformations` and its copy commands from parameters.
-fn transformations_from_params(p: &Params) -> Result<Transformations> {
+pub(super) fn transformations_from_params(p: &Params) -> Result<Transformations> {
     let num = |o: &Map<String, Value>, key: &str, name: &str| -> Result<Option<f64>> {
         match o.get(key).filter(|v| !v.is_null()) {
             None => Ok(None),
@@ -2394,8 +2407,8 @@ const ORDER_DIFFERS: &str = "the export slants before it scales, Transformations
 /// layer centre), in the advance (scaled against kept) and in the order of scale and slant. A
 /// filter parameter runs on every exported glyph, so one string can make up for the origin and
 /// the advance only when the correction is the same on each of their layers. When it is not, `t`
-/// comes back as it is, with the reason.
-fn matching_export(s: &Session, t: &Transformations) -> (Transformations, Option<&'static str>) {
+/// comes back as it is, with the reason. `only`: the glyphs the string is limited to.
+pub(super) fn matching_export(s: &Session, t: &Transformations, only: Option<&HashSet<&str>>) -> (Transformations, Option<&'static str>) {
     let as_is = |why| (t.clone(), why);
     let Origin::Metric(height) = t.origin else { return as_is(None) };
     let (shown, exported) = (t.linear(), t.linear_export());
@@ -2409,7 +2422,7 @@ fn matching_export(s: &Session, t: &Transformations) -> (Transformations, Option
     let Ok(font) = s.font() else { return as_is(scales_advance.then_some(WIDTHS_DIFFER)) };
     let data = s.glyph_data().ok();
     let (mut advance, mut offset): (Option<f64>, Option<Vec2>) = (None, None);
-    for g in font.glyphs.as_arcs().iter().filter(|g| g.export) {
+    for g in font.glyphs.as_arcs().iter().filter(|g| g.export && only.is_none_or(|only| only.contains(g.name.as_str()))) {
         let origin = origin_for(t.origin, font, data.as_deref(), &g.name);
         for l in g.layers.iter().filter(|l| l.is_master_layer() || crate::export_steps::is_special(l)) {
             if scales_advance && (*advance.get_or_insert(l.width) - l.width).abs() > 1e-6 {
@@ -2426,8 +2439,8 @@ fn matching_export(s: &Session, t: &Transformations) -> (Transformations, Option
             }
         }
     }
-    // Nothing drawn: there is no outline whose place could differ.
-    let Some(offset) = offset else { return as_is(None) };
+    // Nothing drawn: there is no outline whose place could differ, only the advance to keep.
+    let Some(offset) = offset.or(advance.map(|_| Vec2::ZERO)) else { return as_is(None) };
     let micro = |v: f64| (v * 1e6).round() / 1e6;
     let mut out = t.clone();
     out.translate = (micro(t.translate.0 + offset.x), micro(t.translate.1 + offset.y));
@@ -2440,7 +2453,7 @@ fn matching_export(s: &Session, t: &Transformations) -> (Transformations, Option
 
 fn copy_parameter(s: &Session, v: &Value, id: &'static str, parameter: &str) -> Result<Value> {
     let p = Params::new(id, v)?;
-    let (args, warning) = matching_export(s, &transformations_from_params(&p)?);
+    let (args, warning) = matching_export(s, &transformations_from_params(&p)?, None);
     let text = write_transformations(&args).map_err(|e| p.bad(e))?;
     let warnings: Vec<&str> = warning.into_iter().collect();
     Ok(json!({"text": text, "parameter": parameter, "warnings": warnings}))

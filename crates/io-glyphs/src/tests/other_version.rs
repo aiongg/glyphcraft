@@ -84,7 +84,7 @@ fn saved_as(text: &str, from: u32, to: u32, edit: impl Fn(&mut Font)) -> (String
 }
 
 /// `V2` with one instance.
-fn v2_instance(body: &str) -> String {
+pub(super) fn v2_instance(body: &str) -> String {
     replaced(V2, "unitsPerEm = 1000;", &format!("instances = (\n{{\n{body}\n}}\n);\nunitsPerEm = 1000;"))
 }
 
@@ -267,7 +267,7 @@ fn layer_data(font: &Font) -> &glyphcraft_model::UserData {
 fn name_shapes(font: &mut Font, path: usize, component: usize) {
     use glyphcraft_model::guide_data::{self, Link, MetricLine};
     use glyphcraft_model::{Background, Guide, Hint};
-    let hint = |text: String| Hint { family: Family::Glyphs, value: glyphcraft_plist::openstep::parse(&text).unwrap().root };
+    let hint = |text: String| Hint::new(Family::Glyphs, glyphcraft_plist::openstep::parse(&text).unwrap().root);
     let corner = || hint(format!("{{name = _corner.a; origin = ({path},1); type = Corner;}}"));
     let guide = |link: Link| {
         let mut g = Guide { x: 10.0, ..Default::default() };
@@ -289,8 +289,7 @@ fn name_shapes(font: &mut Font, path: usize, component: usize) {
 
 #[test]
 fn what_names_a_shape_by_its_place_names_it_in_every_version() {
-    let raw =
-        || Shape::Raw(glyphcraft_model::RawShape { family: Family::Glyphs, value: glyphcraft_plist::openstep::parse("{odd = 1;}").unwrap().root });
+    let raw = || Shape::Raw(glyphcraft_model::RawShape::new(Family::Glyphs, glyphcraft_plist::openstep::parse("{odd = 1;}").unwrap().root));
     let image = || Shape::Image(Box::new(glyphcraft_model::Image { path: Some("a.png".into()), ..Default::default() }));
     // (from, to, what stands before the component and the path)
     let cases: [(u32, u32, Option<Shape>); 9] = [
@@ -331,7 +330,7 @@ fn what_names_a_shape_by_its_place_names_it_in_every_version() {
 #[test]
 fn what_names_a_shape_that_is_left_out_goes_with_it_and_is_named() {
     let mut font = read(V3).unwrap();
-    let raw = Shape::Raw(glyphcraft_model::RawShape { family: Family::Glyphs, value: glyphcraft_plist::openstep::parse("{odd = 1;}").unwrap().root });
+    let raw = Shape::Raw(glyphcraft_model::RawShape::new(Family::Glyphs, glyphcraft_plist::openstep::parse("{odd = 1;}").unwrap().root));
     font.glyph_mut("A").unwrap().layers[0].shapes.push(raw);
     name_shapes(&mut font, 2, 2);
     font.source.glyphs_version = Some(2);
@@ -354,6 +353,28 @@ fn what_names_a_shape_that_is_left_out_goes_with_it_and_is_named() {
 }
 
 #[test]
+fn a_file_is_written_in_one_version_whoever_changed_it() {
+    let text = replaced(V2, "unicode = 0041;", "unicode = 41;");
+    let mut font = read(&text).unwrap();
+    font.source.set_glyphs_version(3);
+    // The native file keeps which version the kept values are in; one without the entry opens as before.
+    let saved = serde_json::to_string(&font).unwrap();
+    let font: Font = serde_json::from_str(&saved).unwrap();
+    assert_eq!((font.source.glyphs_version, font.source.kept_version()), (Some(3), 2));
+    let old: Font = serde_json::from_str(&replaced(&saved, "\"glyphsKeptVersion\":2,", "")).unwrap();
+    assert_eq!(old.source.kept_version(), 3);
+    let out = write(&font).unwrap();
+    assert!(out.contains("unicode = 65;") && !out.contains("weightValue"), "{out}");
+    let (converted, lines) = crate::in_written_version(&font);
+    assert!(lines.is_empty(), "{lines:?}");
+    assert_eq!((converted.source.kept_version(), write(&converted).unwrap()), (3, out));
+    // Back in the version it was read in, the file is as it was.
+    let mut font = font.clone();
+    font.source.set_glyphs_version(2);
+    assert_eq!((font.source.glyphs_kept_version, write(&font).unwrap()), (None, text));
+}
+
+#[test]
 fn a_shape_named_in_text_is_followed_and_a_removed_name_stays_away() {
     // Readers of hints take the places as numbers, as text, and without the braces.
     for origin in ["(1,1)", "(\"1\",\"1\")", "\"{1, 1}\"", "\"1, 1\"", "\"{ 1 ,1 }\""] {
@@ -363,7 +384,7 @@ fn a_shape_named_in_text_is_followed_and_a_removed_name_stays_away() {
             let l = &mut g.layers[0];
             l.shapes.reverse();
             let text = format!("{{name = _corner.a; origin = {origin}; type = Corner;}}");
-            l.info.hints = vec![glyphcraft_model::Hint { family: Family::Glyphs, value: glyphcraft_plist::openstep::parse(&text).unwrap().root }];
+            l.info.hints = vec![glyphcraft_model::Hint::new(Family::Glyphs, glyphcraft_plist::openstep::parse(&text).unwrap().root)];
         }
         font.source.glyphs_version = Some(2);
         let back = read(&write(&font).unwrap()).unwrap();

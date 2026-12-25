@@ -536,3 +536,35 @@ fn a_mark_the_features_leave_apart_is_a_row() {
     let found = super::unattached::unattached(&mut t.app.session);
     assert_eq!(found.iter().map(|(base, mark)| (&**base, &**mark)).collect::<Vec<_>>(), [("n", "acutecomb")]);
 }
+
+/// A check that finds more than a hundred places names their glyphs all the same.
+#[test]
+fn a_check_with_many_results_shows_its_glyphs() {
+    use NodeKind::{Curve, Line, OffCurve};
+    const EXTREMES: &str = "Missing extremes";
+    let mut t = started();
+    t.app
+        .session
+        .edit("many bows", |font| {
+            let bow = |i: u32| {
+                let x = f64::from(i) * 40.0;
+                [Node::new(x + 5.0, 80.0, OffCurve), Node::new(x + 35.0, 80.0, OffCurve), Node::new(x + 40.0, 0.0, Curve)]
+            };
+            let ends = [Node::new(4_800.0, -200.0, Line), Node::new(0.0, -200.0, Line), Node::new(0.0, 0.0, Line)];
+            for layer in &mut font.glyph_mut("n")?.layers {
+                layer.shapes = vec![Shape::Path(Path::new(true, (0..120).flat_map(bow).chain(ends.clone()).collect()))];
+            }
+            Ok(())
+        })
+        .unwrap();
+    go(&mut t, json!({"place": "edit", "glyph": "o", "tool": "select"}));
+    open(&mut t);
+    assert!(wait(&mut t, |t| found(t, EXTREMES).is_some()));
+    press(&mut t, EXTREMES);
+    t.frames(3);
+    let row = rect(&mut t, EXTREMES);
+    let under = |at: &Rect| at.top() >= row.bottom() - 1.0 && at.top() < row.bottom() + row.height() && row.x_range().contains(at.center().x);
+    let glyph = buttons(&mut t, "n").into_iter().find(|(_, at)| under(at)).unwrap();
+    click(&mut t, glyph);
+    assert_eq!(&*held(&t), "n");
+}

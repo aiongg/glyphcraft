@@ -1,4 +1,4 @@
-//! Which glyphs the steps are for that find them themselves: Add Shape, Add Accent and Replace Component. Each asks the engine
+//! Which glyphs the steps are for that find them themselves: Add Shape, Add Accent, Replace Component and Auto Space. Each asks
 //! about the glyphs the recipe is for, on a thread of its own ([`ask`]), and [`together`] makes one list of the answers.
 //!
 //! A glyph is on from the start, off until somebody switches it on, or not possible, with the reason. With several such steps
@@ -11,7 +11,8 @@ use std::sync::Arc;
 use glyphcraft_engine::Session;
 use glyphcraft_model::attach::used_glyph;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Font, Glyph, Hint, Shape};
+use glyphcraft_model::{Font, Glyph, Hint, Shape, glyph_props};
+use glyphcraft_spacing::{Field, derives_metrics, effective_key, metrics_source};
 use serde_json::{Map, Value, json};
 
 use super::BatchWords;
@@ -32,7 +33,7 @@ pub enum Group {
     OtherShape,
     /// It has another form of the accent.
     OtherAccent,
-    /// It is of another kind than the glyph the shape comes from.
+    /// It is of another kind than the glyph the shape comes from, or no letter and no figure.
     OtherGlyphs,
 }
 
@@ -83,6 +84,8 @@ pub struct Answer {
     pub found: Vec<Found>,
     /// The glyph at which the search was more work than one run may take.
     pub stopped: Option<String>,
+    /// Glyphs somebody chose that have no answer of their own: a letter the step makes of each is found in their place.
+    pub become_letters: HashSet<Arc<str>>,
 }
 
 /// Where the glyphs of a question come from.
@@ -102,7 +105,7 @@ pub struct Question {
     pub steps: Vec<(usize, Step)>,
     pub names: Arc<Vec<Arc<str>>>,
     pub scope: Scope,
-    /// The one master a shape is added in.
+    /// The one master that changes.
     pub layer: Option<String>,
 }
 
@@ -163,13 +166,20 @@ pub fn ask(session: &mut Session, desk: &Desk, question: &Question) -> Result<Ve
     for (nth, (at, step)) in question.steps.iter().enumerate() {
         desk.begin(nth, question.steps.len());
         let mut asked = Asked { session: &mut *session, desk, font: &font, question };
-        let (found, stopped) = match step.kind {
-            Kind::Shape => asked.shape(step)?,
-            Kind::Accent => (asked.accent(step)?, None),
-            Kind::Replace => (asked.replace(step)?, None),
+        let answer = match step.kind {
+            Kind::Shape => {
+                let (found, stopped) = asked.shape(step)?;
+                Answer { step: *at, found, stopped, ..Answer::default() }
+            }
+            Kind::Accent => {
+                let (found, become_letters) = asked.accent(step)?;
+                Answer { step: *at, found, become_letters, ..Answer::default() }
+            }
+            Kind::Replace => Answer { step: *at, found: asked.replace(step)?, ..Answer::default() },
+            Kind::Space => Answer { step: *at, found: asked.space()?, ..Answer::default() },
             _ => continue,
         };
-        out.push(Answer { step: *at, found, stopped });
+        out.push(answer);
     }
     Ok(out)
 }
@@ -234,19 +244,29 @@ impl Asked<'_> {
         Ok((found, stopped))
     }
 
-    fn accent(&mut self, step: &Step) -> Result<Vec<Found>, String> {
+    /// What the accent does to each letter, and which of the chosen glyphs become a letter the font lacks. Such a letter counts
+    /// as chosen with the glyph the accent goes onto, since nobody can choose it itself. One that is there has to be chosen.
+    fn accent(&mut self, step: &Step) -> Result<(Vec<Found>, HashSet<Arc<str>>), String> {
         let reply = self.desk.run(self.session, "glyph.markPlaces", &json!({ "mark": step.part }))?;
         let data = self.session.glyph_data().map_err(|e| e.to_string())?;
         let named: HashSet<&str> = self.question.names.iter().map(|name| &**name).collect();
-        let mut found = Vec::new();
+        let mut found: Vec<Found> = Vec::new();
+        let (mut makes, mut made): (HashSet<&str>, HashSet<&str>) = (HashSet::new(), HashSet::new());
         for entry in list(&reply, "letters") {
             let Some(name) = text(entry, "glyph") else { continue };
             let there = self.font.glyph(name).is_some();
+            let onto = list(entry, "onto").filter_map(Value::as_str).filter(|base| self.chosen() && named.contains(base));
+            let bases: Vec<&str> = onto.collect();
             let asked = match self.question.scope {
                 Scope::All => true,
                 Scope::Kind(kind) if !there => accented(name, &data) == Some(kind),
-                Scope::Kind(_) | Scope::Chosen => named.contains(name),
+                Scope::Kind(_) | Scope::Chosen => named.contains(name) || (!there && !bases.is_empty()),
             };
+            if there {
+                made.extend(bases)
+            } else {
+                makes.extend(bases)
+            }
             if !asked {
                 continue;
             }
@@ -264,7 +284,13 @@ impl Asked<'_> {
             };
             found.push(Found { glyph: name.into(), does });
         }
-        Ok(found)
+        let answered: HashSet<Arc<str>> = found.iter().map(|found| Arc::clone(&found.glyph)).collect();
+        let bases = self.question.names.iter().filter(|name| !answered.contains(*name));
+        let (new, others): (Vec<&Arc<str>>, Vec<&Arc<str>>) = bases.partition(|name| makes.contains(&***name));
+        // The letters of these are in the font.
+        let done = others.into_iter().filter(|name| made.contains(&***name));
+        found.extend(done.map(|name| Found { glyph: Arc::clone(name), does: Does::No(Why::NoChange) }));
+        Ok((found, new.into_iter().map(Arc::clone).collect()))
     }
 
     /// The command itself says it, on a copy: it has no question of its own.
@@ -294,6 +320,57 @@ impl Asked<'_> {
         };
         Ok(users.iter().map(|name| Found { glyph: (*name).into(), does: does(name) }).collect())
     }
+
+    /// Letters and figures are on. The height at which the command measures does not fit the others. It has no question of its
+    /// own, and what it can't space is read off the font.
+    fn space(&mut self) -> Result<Vec<Found>, String> {
+        let data = self.session.glyph_data().map_err(|e| e.to_string())?;
+        let font = self.font;
+        let asked = font.masters.iter().filter(|master| self.question.layer.as_ref().is_none_or(|id| *id == master.id));
+        let own = |id: &str| metrics_source(font, id).is_none_or(|source| source.id == id);
+        let masters: Vec<&str> = asked.map(|master| master.id.as_str()).filter(|id| own(id)).collect();
+        let does = |glyph: &Glyph| {
+            if glyph.info.locked {
+                return Does::No(Why::Locked);
+            }
+            if has_no_width(glyph, &data) {
+                return Does::No(Why::Told(Stop::NoWidth, String::new()));
+            }
+            // One master it can be spaced in is enough: the run tells what it left in the others.
+            let mut whys = masters.iter().map(|master| unspaced(font, &data, glyph, master));
+            match whys.next() {
+                None => return Does::No(Why::Told(Stop::OtherWidths, String::new())),
+                Some(Some(why)) if whys.all(|why| why.is_some()) => return Does::No(why),
+                Some(_) => {}
+            }
+            let letter = glyph.export && matches!(glyph_props(glyph, &data, false).category.as_deref(), Some("Letter" | "Number"));
+            Does::In(if letter { Group::On } else { Group::OtherGlyphs })
+        };
+        // Corner shapes and the like are no glyphs of a text.
+        let names = self.question.names.iter().filter(|name| self.chosen() || !name.starts_with('_'));
+        Ok(names.filter_map(|name| Some(Found { glyph: Arc::clone(name), does: does(font.glyph(name)?) })).collect())
+    }
+}
+
+/// Whether `glyph` is an accent, which takes no room of its own.
+pub fn has_no_width(glyph: &Glyph, data: &GlyphData) -> bool {
+    let props = glyph_props(glyph, data, false);
+    (props.category.as_deref(), props.sub_category.as_deref()) == (Some("Mark"), Some("Nonspacing"))
+}
+
+/// Why no sidebearing of `glyph` can be set in `master`; `None` when one of them can, the other one being linked at most.
+fn unspaced(font: &Font, data: &GlyphData, glyph: &Glyph, master: &str) -> Option<Why> {
+    let Some(layer) = glyph.layer(master) else { return Some(Why::NoDrawing) };
+    let linked = |field: Field| effective_key(glyph, layer, field).is_some();
+    if derives_metrics(font, data, glyph, layer) {
+        Some(Why::Aligned)
+    } else if layer.shapes.is_empty() {
+        Some(Why::Empty)
+    } else if linked(Field::Width) || (linked(Field::Left) && linked(Field::Right)) {
+        Some(Why::Told(Stop::Linked, String::new()))
+    } else {
+        None
+    }
 }
 
 /// The kind a letter with an accent would be of that the font lacks: a list shows it under that once it is made.
@@ -311,7 +388,8 @@ fn accented(name: &str, data: &GlyphData) -> Option<Letter> {
 
 /// Puts the `answers` together. `names` are the glyphs that were asked about, in the order they stand; what an answer names
 /// beside them comes after. `turned` are the glyphs somebody switched, and whether they are on. `unnamed`
-/// says why a glyph no answer names is not possible, or nothing for one that is not worth a word.
+/// says why a glyph no answer names is not possible, or nothing for one that is not worth a word; it is not asked about one
+/// that becomes a letter an answer names.
 pub fn together(answers: &[Answer], names: &[Arc<str>], turned: &BTreeMap<Arc<str>, bool>, unnamed: impl Fn(&Arc<str>) -> Option<Why>) -> Planned {
     let known: Vec<HashMap<&str, &Does>> =
         answers.iter().map(|answer| answer.found.iter().map(|found| (&*found.glyph, &found.does)).collect()).collect();
@@ -329,8 +407,12 @@ pub fn together(answers: &[Answer], names: &[Arc<str>], turned: &BTreeMap<Arc<st
             listed.push((*group, Arc::clone(name)));
             continue;
         }
-        let why = says.iter().find_map(|does| if let Does::No(why) = does { Some(why.clone()) } else { None });
-        out.skipped.extend(why.or_else(|| unnamed(name)).map(|why| Skipped::new(name, why)));
+        let whys = || says.iter().filter_map(|does| if let Does::No(why) = does { Some(why) } else { None });
+        // What another step says of it tells more than that one has nothing to do.
+        let why = whys().find(|why| **why != Why::NoChange).or_else(|| whys().next()).cloned();
+        let becomes = || answers.iter().any(|answer| answer.become_letters.contains(name));
+        let why = why.or_else(|| if becomes() { None } else { unnamed(name) });
+        out.skipped.extend(why.map(|why| Skipped::new(name, why)));
     }
     listed.sort_by_key(|(group, _)| *group);
 
@@ -371,8 +453,12 @@ pub fn together(answers: &[Answer], names: &[Arc<str>], turned: &BTreeMap<Arc<st
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod tests {
+    use glyphcraft_model::plist::Value as Plist;
+    use glyphcraft_model::{Param, Path};
+    use glyphcraft_spacing::LINK_WITH_FIRST_MASTER;
+
     use super::super::recipe::Recipe;
     use super::super::run::Order;
     use super::super::{Outcome, work};
@@ -409,7 +495,7 @@ mod tests {
         for (nth, (says, group, first, then)) in cases.into_iter().enumerate() {
             let answer = |(step, does): (usize, &&Option<Does>)| {
                 let found = does.iter().map(|does| Found { glyph: "x".into(), does: does.clone() }).collect();
-                Answer { step, found, stopped: None }
+                Answer { step, found, ..Answer::default() }
             };
             let answers: Vec<Answer> = says.iter().enumerate().map(answer).collect();
             let switched = group.map(|group| (Arc::from("x"), !group.on())).into_iter().collect();
@@ -436,7 +522,7 @@ mod tests {
             of("locked", Does::No(Why::Locked)),
             of("b", Does::In(Group::On)),
         ];
-        let answers = [Answer { step: 0, found, stopped: None }];
+        let answers = [Answer { step: 0, found, ..Answer::default() }];
         let turned = names(&["t", "a", "b"]).into_iter().zip([true, false, false]).collect();
         let out = together(&answers, &names(&["b", "a", "s", "t", "none"]), &turned, |_| Some(Why::Components));
         let all: Vec<&str> = out.all.iter().map(|pair| &*pair.to).collect();
@@ -500,7 +586,7 @@ mod tests {
         assert_eq!(groups(&planned, &list), [Some(Group::Missing), Some(Group::On), None, Some(Group::OtherAccent), None]);
         let words = BatchWords::default();
         let why: Vec<(&str, String)> = planned.skipped.iter().map(|one| (&*one.glyph, one.brief(&words))).collect();
-        assert_eq!(why, [("nacute", "Own Drawing".to_string()), ("n", "Doesn’t take the accent".to_string())]);
+        assert_eq!(why, [("nacute", "Own drawing".to_string()), ("n", "Nothing to change".to_string())]);
         assert_eq!((out.changed, out.skipped.as_slice()), (2, &[][..]));
         for (glyph, letter) in [("aacute", "a"), ("cacute", "c")] {
             let with = |x: f64| vec![(letter.to_string(), 0.0), ("acutecomb".to_string(), x)];
@@ -508,6 +594,116 @@ mod tests {
         }
         for glyph in ["nacute", "Eacute", "n"] {
             assert_eq!(out.font.glyph(glyph), before.glyph(glyph), "{glyph}");
+        }
+    }
+
+    /// Of two steps the one that has a reason is heard, whichever comes first.
+    #[test]
+    fn nothing_to_change_gives_way_to_a_reason() {
+        for whys in [[Why::NoChange, Why::Locked], [Why::Locked, Why::NoChange]] {
+            let answers = whys.map(|why| Answer { found: vec![Found { glyph: "x".into(), does: Does::No(why) }], ..Answer::default() });
+            let out = together(&answers, &names(&["x"]), &BTreeMap::new(), |_| None);
+            assert_eq!(out.skipped, [Skipped::new(&"x".into(), Why::Locked)]);
+        }
+    }
+
+    /// The letter the font lacks comes with the glyph the accent goes onto; one that is there has to be chosen itself.
+    #[test]
+    fn a_chosen_glyph_gives_the_letter_the_font_lacks() {
+        let acute = Step { part: "acutecomb".into(), ..Step::new(Kind::Accent, 0.0) };
+        let cases = [
+            // There is no aacute; cacute lacks its accent, but nobody chose it; nothing takes an acute on a corner shape.
+            ("a", &["aacute"][..], None),
+            ("c", &[][..], Some("Nothing to change")),
+            ("_corner.foot", &[][..], Some("Not used with this accent")),
+        ];
+        for (chosen, makes, says) in cases {
+            let mut session = testing::parts();
+            let before = session.font().unwrap().clone();
+            let (planned, out) = run(&mut session, acute.clone(), &[chosen], &[]);
+            let all: Vec<&str> = planned.all.iter().map(|pair| &*pair.to).collect();
+            assert_eq!(all, makes, "{chosen}");
+            assert!(makes.iter().all(|name| planned.groups.get(*name) == Some(&Group::Missing)), "{chosen}");
+            let words = BatchWords::default();
+            let why: Vec<(&str, String)> = planned.skipped.iter().map(|one| (&*one.glyph, one.brief(&words))).collect();
+            assert_eq!(why, says.map(|says| (chosen, says.to_string())).into_iter().collect::<Vec<_>>(), "{chosen}");
+            assert_eq!(out.changed, makes.len(), "{chosen}");
+            assert_eq!(out.font.glyph(chosen), before.glyph(chosen), "{chosen}");
+            assert_eq!(out.font.glyph("cacute"), before.glyph("cacute"), "{chosen}");
+        }
+    }
+
+    /// Letters and figures are on, what else has a width is off, and every glyph that can't be spaced says why. One master in
+    /// which it can be is enough.
+    #[test]
+    fn auto_space_is_on_for_letters_and_says_why_it_leaves_a_glyph() {
+        let mut session = testing::parts();
+        for (name, code) in [("one", 0x31), ("period", 0x2E)] {
+            session.execute("glyph.newGlyph", &json!({"name": name, "unicodes": [code]})).unwrap();
+        }
+        let change = |font: &mut Font| -> glyphcraft_engine::Result<()> {
+            for name in ["one", "period"] {
+                font.glyph_mut(name)?.layers.iter_mut().for_each(|layer| layer.shapes = vec![Shape::Path(Path::rect(50.0, 0.0, 130.0, 100.0))]);
+            }
+            font.glyph_mut("H")?.info.locked = true;
+            font.glyph_mut("c")?.export = false;
+            font.glyph_mut("E")?.layer_mut("m01").unwrap().shapes.clear();
+            Ok(())
+        };
+        session.edit("letters", change).unwrap();
+        for master in testing::masters(&session) {
+            for side in ["spacing.setLeftSidebearing", "spacing.setRightSidebearing"] {
+                session.execute(side, &json!({"glyphs": ["nacute"], "layer": master, "value": "=n"})).unwrap();
+            }
+        }
+        let told = |stop| Does::No(Why::Told(stop, String::new()));
+        let (on, other, no) = (|| Does::In(Group::On), || Does::In(Group::OtherGlyphs), Does::No);
+        // The glyph, what is said of it for all masters, and for the first alone.
+        let cases = [
+            ("n", on(), on()),
+            // Its left side is linked, the right one is not.
+            ("h", on(), on()),
+            ("one", on(), on()),
+            ("E", on(), no(Why::Empty)),
+            ("period", other(), other()),
+            ("_corner.foot", other(), other()),
+            // It is not exported.
+            ("c", other(), other()),
+            ("H", no(Why::Locked), no(Why::Locked)),
+            ("v", no(Why::Empty), no(Why::Empty)),
+            ("acutecomb", told(Stop::NoWidth), told(Stop::NoWidth)),
+            ("nacute", told(Stop::Linked), told(Stop::Linked)),
+            ("cacute", no(Why::Aligned), no(Why::Aligned)),
+        ];
+        let mut asks = |scope, layer: Option<&str>| -> Vec<(String, Does)> {
+            let list = names(&cases.iter().map(|(name, ..)| *name).collect::<Vec<_>>());
+            let steps = vec![(0, Step::new(Kind::Space, 0.0))];
+            let question = Question { doc: (0, 0), steps, names: Arc::new(list), scope, layer: layer.map(str::to_string) };
+            let answers = ask(&mut session, &Desk::alone(), &question).unwrap();
+            answers.into_iter().flat_map(|answer| answer.found).map(|found| (found.glyph.to_string(), found.does)).collect()
+        };
+        let all: Vec<_> = cases.iter().map(|(name, all, _)| (name.to_string(), all.clone())).collect();
+        let first: Vec<_> = cases.iter().map(|(name, _, first)| (name.to_string(), first.clone())).collect();
+        assert_eq!(asks(Scope::Chosen, None), all);
+        assert_eq!(asks(Scope::Chosen, Some("m01")), first);
+        let shown: Vec<_> = all.into_iter().filter(|(name, _)| name != "_corner.foot").collect();
+        assert_eq!(asks(Scope::All, None), shown, "a shape nobody chose is not spoken of");
+    }
+
+    /// A master that takes its widths from another one has nothing to set.
+    #[test]
+    fn auto_space_leaves_a_master_with_the_widths_of_another() {
+        let mut session = testing::font();
+        let link = |font: &mut Font| -> glyphcraft_engine::Result<()> {
+            Arc::make_mut(&mut font.masters)[1].params.0.push(Param::new(LINK_WITH_FIRST_MASTER, Plist::Bool(true)));
+            Ok(())
+        };
+        session.edit("link", link).unwrap();
+        for (layer, does) in [(None, Does::In(Group::On)), (Some("m02"), Does::No(Why::Told(Stop::OtherWidths, String::new())))] {
+            let steps = vec![(0, Step::new(Kind::Space, 0.0))];
+            let question = Question { doc: (0, 0), steps, names: Arc::new(names(&["n"])), scope: Scope::Chosen, layer: layer.map(str::to_string) };
+            let answers = ask(&mut session, &Desk::alone(), &question).unwrap();
+            assert_eq!(answers[0].found, [Found { glyph: "n".into(), does }]);
         }
     }
 }

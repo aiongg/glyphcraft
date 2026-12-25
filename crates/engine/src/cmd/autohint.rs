@@ -476,6 +476,7 @@ pub(super) fn overlap_free(glyph: &str, master: &str, contours: &[BezPath], warn
 
 /// The autohinter's stems as PostScript hints on `layer`.
 pub(super) fn layer_hints(layer: &Layer, hints: &GlyphHints) -> Vec<PsHint> {
+    let layer = &*layer.resolved();
     let stems = |horizontal: bool, list: &[Stem]| list.iter().map(|s| stem_hint(layer, horizontal, s.lb, s.rt)).collect::<Vec<_>>();
     let mut out = stems(true, &hints.h);
     out.extend(stems(false, &hints.v));

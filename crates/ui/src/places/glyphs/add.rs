@@ -79,7 +79,7 @@ struct Asked {
 /// Says that no more languages can be followed.
 pub(super) fn say_full(ui: &Ui, cx: &mut PlaceCx<'_>) {
     let words = Env::of(ui).words::<AddWords>();
-    cx.say(&fill(words.follow_full.as_str(), "count", &Tongue::of(ui).count(MAX_FOLLOWED)));
+    cx.say(fill(words.follow_full.as_str(), "count", &Tongue::of(ui).count(MAX_FOLLOWED)));
 }
 
 /// The state of the dialog.

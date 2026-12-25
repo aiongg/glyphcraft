@@ -12,11 +12,11 @@
 
 use std::sync::Mutex;
 
-use glyphcraft_fea::{Axis, FeaVariations, Location, Metric};
+use glyphcraft_fea::{Axis, FeaVariations, Location, Metric, Part};
 use glyphcraft_model::Font;
 
 use crate::FeatureError;
-use crate::fea_variable::FeatureAxes;
+use crate::fea_variable::{FeatureAxes, FeatureAxis};
 use crate::target::TargetValues;
 use crate::var_layout::{VarLayout, VarMaster};
 
@@ -82,14 +82,20 @@ pub struct VariableFeatures {
     numbers: Vec<Vec<(String, f64)>>,
     layout: VarLayout,
     models: Mutex<Vec<(Vec<Vec<f64>>, VarLayout)>>,
+    part: Option<PartOfDesign>,
+}
+
+/// The design of which the variable font holds a part ([`crate::fea_variable::DesignPart`]).
+struct PartOfDesign {
+    designs: Vec<VariableFeatures>,
+    pinned: Vec<(glyphcraft_fea::Tag, f64)>,
 }
 
 impl VariableFeatures {
-    /// The variable font of `font` whose masters and axes `layout` holds. Refused: an axis of the
-    /// layout the font does not have, a master the font does not have.
-    pub fn new(font: &Font, layout: &VarLayout) -> Result<Self, FeatureError> {
+    /// The variable font of `font` whose masters and axes `layout` holds, with the ranges `feature_axes` has for them. Refused:
+    /// an axis of the layout the font does not have, a master the font does not have.
+    pub fn new(font: &Font, layout: &VarLayout, feature_axes: &FeatureAxes) -> Result<Self, FeatureError> {
         let bad = |m: String| FeatureError::Unsupported(format!("the variable feature code cannot be compiled: {m}"));
-        let feature_axes = FeatureAxes::of_layout(font, layout);
         let axes = layout
             .axes()
             .iter()
@@ -117,12 +123,22 @@ impl VariableFeatures {
             numbers.push(
                 font.numbers
                     .iter()
-                    .enumerate()
-                    .map(|(i, n)| (n.name.clone(), master.number_values.get(i).copied().filter(|v| v.is_finite()).unwrap_or(0.0)))
+                    .map(|n| (n.name.clone(), master.number_values.on(n.id).copied().filter(|v| v.is_finite()).unwrap_or(0.0)))
                     .collect(),
             );
         }
-        Ok(Self { axes, locations, numbers, layout: layout.clone(), models: Mutex::new(Vec::new()) })
+        let part = match &feature_axes.part {
+            Some(part) => {
+                let design = |axes: &Vec<FeatureAxis>| Self::for_axes(&FeatureAxes { axes: axes.clone(), ..FeatureAxes::default() });
+                let pin = |(i, at): &(usize, f64)| Some((axis_tag(&feature_axes.axes.get(*i)?.tag)?, *at));
+                Some(PartOfDesign {
+                    designs: part.designs.iter().map(design).collect::<Result<_, _>>()?,
+                    pinned: part.pinned.iter().filter_map(pin).collect(),
+                })
+            }
+            None => None,
+        };
+        Ok(Self { axes, locations, numbers, layout: layout.clone(), models: Mutex::new(Vec::new()), part })
     }
 
     /// The axes of `axes` with the origin as the one master: what a static font made at one
@@ -134,11 +150,7 @@ impl VariableFeatures {
             .axes
             .iter()
             .map(|a| {
-                let mut bytes = [b' '; 4];
-                for (to, from) in bytes.iter_mut().zip(a.tag.bytes()) {
-                    *to = from;
-                }
-                let tag = glyphcraft_fea::Tag::new_checked(&bytes).map_err(|_| bad(format!("`{}` is not an axis tag", a.tag)))?;
+                let tag = axis_tag(&a.tag).ok_or_else(|| bad(format!("`{}` is not an axis tag", a.tag)))?;
                 Ok(Axis {
                     tag,
                     name: a.name.clone(),
@@ -153,7 +165,7 @@ impl VariableFeatures {
         let tags: Vec<glyphcraft_fea::Tag> = list.iter().map(|a| a.tag).collect();
         let origin = VarMaster { id: "origin".into(), location: vec![0.0; tags.len()] };
         let layout = VarLayout::new(tags, vec![origin])?;
-        Ok(Self { axes: list, locations: vec![Location::default()], numbers: vec![Vec::new()], layout, models: Mutex::new(Vec::new()) })
+        Ok(Self { axes: list, locations: vec![Location::default()], numbers: vec![Vec::new()], layout, models: Mutex::new(Vec::new()), part: None })
     }
 
     /// `location` as one coordinate per axis, in `fvar` order.
@@ -171,6 +183,15 @@ impl VariableFeatures {
     }
 }
 
+/// `tag` padded with spaces.
+fn axis_tag(tag: &str) -> Option<glyphcraft_fea::Tag> {
+    let mut bytes = [b' '; 4];
+    for (to, from) in bytes.iter_mut().zip(tag.bytes()) {
+        *to = from;
+    }
+    glyphcraft_fea::Tag::new_checked(&bytes).ok()
+}
+
 impl FeaVariations for VariableFeatures {
     fn axes(&self) -> &[Axis] {
         &self.axes
@@ -178,6 +199,11 @@ impl FeaVariations for VariableFeatures {
 
     fn master_locations(&self) -> &[Location] {
         &self.locations
+    }
+
+    fn part(&self) -> Option<Part<'_>> {
+        let part = self.part.as_ref()?;
+        Some(Part { designs: part.designs.iter().map(|d| d as &dyn FeaVariations).collect(), pinned: &part.pinned })
     }
 
     fn number_value(&self, name: &str, location: &Location) -> Option<f64> {

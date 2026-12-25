@@ -170,9 +170,11 @@ fn tt_canvas(cache: &mut HintCache, cx: &mut ProjectCx<'_>) -> Option<TtCanvas> 
         }
     }
     if let Ok(list) = tt_instructions(layer) {
+        // An instruction moves a point of the outline. The nodes above are where the tool finds them, as drawn.
+        let outline = layer.resolved();
         for (index, (_, ins)) in list.iter().enumerate() {
-            let Some(at) = point_at(layer, &ins.target) else { continue };
-            let references = [ins.origin, ins.other].iter().flatten().filter_map(|p| point_at(layer, p)).map(|p| [p.x, p.y]).collect();
+            let Some(at) = point_at(&outline, &ins.target) else { continue };
+            let references = [ins.origin, ins.other].iter().flatten().filter_map(|p| point_at(&outline, p)).map(|p| [p.x, p.y]).collect();
             let target_node = match ins.target {
                 TtPoint::Node(r) => Some((r.path, r.node)),
                 _ => None,
@@ -209,7 +211,9 @@ fn point_numbers(cache: &mut HintCache, font: &Font, doc: (u64, u64), glyph: &st
             numbers
         }
     };
-    let paths = layer.shapes.iter().filter_map(|s| if let Shape::Path(p) = s { Some(p) } else { None });
+    // Beside the point that has the number.
+    let outline = layer.resolved();
+    let paths = outline.shapes.iter().filter_map(|s| if let Shape::Path(p) = s { Some(p) } else { None });
     let mut out = Vec::new();
     for (path, row) in paths.zip(&numbers) {
         for (node, number) in path.nodes.iter().zip(row) {
@@ -223,7 +227,7 @@ fn point_numbers(cache: &mut HintCache, font: &Font, doc: (u64, u64), glyph: &st
     out
 }
 
-/// Where an instruction's point is on `layer`, in font units.
+/// Where an instruction's point is on `layer`, the resolved one, in font units.
 fn point_at(layer: &Layer, p: &TtPoint) -> Option<Point> {
     let at = match p {
         TtPoint::Node(r) => r.resolve(layer).map(|n| Point::new(n.x, n.y))?,

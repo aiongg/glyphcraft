@@ -19,13 +19,13 @@
 
 use std::sync::Arc;
 
+use glyphcraft_engine::font_changes::{ChangeKind, FontChange};
 use glyphcraft_model::{AxisId, Font, StyleId};
 
 use super::lists::{Listing, Pick, Tab};
 use super::{Mode, Weights, family};
 use crate::places::PlaceCx;
 use crate::places::properties::Thing;
-use crate::places::shared::doc::Doc;
 use crate::places::shared::stand::{Stand, same};
 use crate::places::shared::weights::Weight;
 
@@ -123,16 +123,17 @@ impl Chosen {
         one.now.1.as_ref().filter(|what| counts && (!what.has_place() || one.visit == cx.visit()))
     }
 
-    /// The window read the font `doc`: the pick goes along with its thing. One that is gone is no pick when Undo
-    /// brings it back. While a change is `open`, the next preview may bring it back.
-    pub(super) fn carry(&mut self, doc: &Doc, open: bool) {
-        let Some(mut one) = self.one.take().filter(|one| one.doc == doc.id) else { return };
-        if !Arc::ptr_eq(&one.now.0, &doc.font) {
-            one.now = (Arc::clone(&doc.font), one.began.1.carried(&one.began.0, &doc.font));
+    /// The font changed: the pick goes along with its thing. One that is gone is no pick when Undo brings it back. While a
+    /// change is open, the next preview may bring it back.
+    pub(super) fn carry(&mut self, change: &FontChange) {
+        let Some(mut one) = self.one.take().filter(|one| one.doc == change.document) else { return };
+        let font = &change.after;
+        if !Arc::ptr_eq(&one.now.0, font) {
+            one.now = (Arc::clone(font), one.began.1.carried(&one.began.0, font));
         }
-        if !open {
+        if change.kind != ChangeKind::Preview {
             let Some(what) = one.now.1.clone() else { return };
-            one.began = (Arc::clone(&doc.font), what);
+            one.began = (Arc::clone(font), what);
         }
         self.one = Some(one);
     }

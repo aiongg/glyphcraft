@@ -71,8 +71,9 @@ queries through `Session::query`, which refuses edits.
    - it is whole: a value in a sentence is a placeholder (`template "…" = "{name} is locked"`, filled with `fill`), a
      count is a `count` word (`"{n} glyph" | "{n} glyphs"`). Never join a word and a value with `format!`;
    - a name from a table of the app or the engine (a command, a check, a setting, a parameter) goes through
-     `Tongue::of(ui).name(…)`, a finished message through `Tongue::of(ui).message(…)`, and the error of a command
-     through `plain_text::refusal(&tongue, …)`. Code without a `Ui` has `app.tongue`;
+     `Tongue::of(ui).name(…)`, a finished message of the window through `Tongue::of(ui).message(…)`, and an error, a
+     warning or a note of the engine through `plain_text::refusal(&tongue, …)`, inside a sentence or behind a colon
+     through `plain_text::reason(&tongue, …)`. Code without a `Ui` has `app.tongue`;
    - only what is drawn is translated. A word in a command's parameters, in the `label` of a `command.batch`, in a
      comparison, in an `Id` or in what the app keeps is the English: `KerningWords::english().pair`;
    - names out of the font, tags, keys, paths and file formats go through neither.
@@ -230,8 +231,10 @@ to a command, a projection, the close decision) is a plain test on `GlyphCraftAp
   the edit view start from `GlyphCraftApp::with_edit_tab` (and `TestApp`, which uses it): the app with one Edit View tab
   showing the font's first glyph. `shell/tabs/upkeep.rs` keeps the tabs in step with the document: File › Open (and a
   URL that opens a file) adds a tab per display string behind Font View, Save and Save As write the open tabs into
-  the display strings first, and after each engine command renamed glyphs keep their places in the tabs and removed
-  glyphs leave them (a tab left without glyphs closes and is forgotten). Cmd+Alt+2 to Cmd+Alt+9 show tabs 2 to 9 (numbered shortcuts, below).
+  the display strings first, and with each change of the font renamed glyphs keep their places in the tabs and removed
+  glyphs leave them (a tab left without glyphs closes and is forgotten), also in the tabs of a document that is not in front.
+  `app/carry.rs` hands it the changes, which the engine tells (`docs/engine-api.md`, "What a change did"): a command, Undo and
+  Redo, a script and a file read again are all the same to it. Cmd+Alt+2 to Cmd+Alt+9 show tabs 2 to 9 (numbered shortcuts, below).
 - **Numbered shortcuts.** A shortcut that stands for a numbered series runs one command with the number as a
   parameter: Cmd+1 to Cmd+9 run `view.selectMaster {master}`, Cmd+Alt+2 to Cmd+Alt+9 run `view.showTab {index}`.
   `shell/numbered_keys.rs` lists them; `app::catalog` gives each its own catalog definition through
@@ -274,7 +277,8 @@ to a command, a projection, the close decision) is a plain test on `GlyphCraftAp
   lists: `complete` puts the one selected node, segment, contour or guide into the parameters (`with_targets` calls it),
   and `refusal` says why the row is greyed out and why a shortcut refuses. A command that needs one word gets a row per
   word (`app/menu_variants.rs`: Same Width and Same Height). The status line and dialogs show a failed command's
-  message through `app/plain_text.rs`, which names the command by its label.
+  message through `app/plain_text.rs`, which names the command by its label, puts names in backticks into quotation
+  marks and begins a message of its own with a capital.
 - **Edit View controls.** While an Edit View tab shows, the status bar holds the Preview Area button after the
   Features menu and, at its end, the writing direction, kerning mode and zoom controls (`panels/edit_bar.rs`), read
   from the live tab each frame (`shell::bars::edit_state`).
@@ -417,6 +421,8 @@ Each row says whose font its dialog works on (`fonts::Whose`). A dialog asked fo
 `Kept`: it stays with that font when another one comes to the front, and closes with it. Its row names the
 commands that open it. The module reads `app.session` as ever and gets its own font there; what it posts is run
 in that font. Call `fonts::act` before a module changes the font itself instead of posting.
+A dialog that writes to masters, styles or a parameter's row, which it knows by their numbers, says so with
+`font_info_rows::opened` and asks `font_info_rows::answered` at OK where they are now.
 
 ## Framework pieces staged in craft-ext
 

@@ -15,6 +15,7 @@ use super::table::{Item, Page};
 use super::words::PrefsWords;
 use super::{Asked, Local, canvas, lists, other, pick, rows, shell, theme};
 use crate::app::Msg;
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::dialogs::settings_look::LookWords;
 use crate::dialogs::settings_shortcuts::ShortcutSettingsWords;
@@ -122,7 +123,7 @@ fn theme_notices(ui: &mut Ui, model: &Model, asked: &mut Vec<Asked>) {
             asked.extend(notice.show(ui).action.map(|at| if at == 0 { Asked::ApplyMine } else { Asked::Dismiss }));
         }
         if let Some(why) = &model.failure {
-            let notice = Notice::new(Tone::Bad, words.not_kept.fill(&[("why", &t.message(why))])).layout(NoticeLayout::Inline);
+            let notice = Notice::new(Tone::Bad, words.not_kept.fill(&[("why", &plain_text::reason(&t, why, None))])).layout(NoticeLayout::Inline);
             let notice = notice.action(NoticeAction::new(words.retry.clone())).action(NoticeAction::new(words.dismiss.clone()));
             asked.extend(notice.show(ui).action.map(|at| if at == 0 { Asked::Retry } else { Asked::Dismiss }));
         }

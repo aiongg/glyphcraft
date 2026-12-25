@@ -46,7 +46,7 @@ craft::ui::words! {
     /// The words of the Audit Profile dialog.
     pub struct AuditProfileWords {
         title: "glyphcraftAuditProfile.title" = "Audit Profile";
-        read_only: "glyphcraftAuditProfile.readOnly" = "Built-in profiles cannot be changed; Duplicate makes an editable copy.";
+        read_only: "glyphcraftAuditProfile.readOnly" = "Built-in profiles cannot be changed. Press Duplicate for an editable copy.";
         name: "glyphcraftAuditProfile.name" = "Name";
         label: "glyphcraftAuditProfile.label" = "Label";
         storage: "glyphcraftAuditProfile.storage" = "Storage";
@@ -66,7 +66,7 @@ craft::ui::words! {
         warn: "glyphcraftAuditProfile.warn" = "Warn";
         info: "glyphcraftAuditProfile.info" = "Info";
         thresholds: template "glyphcraftAuditProfile.thresholds" = "Thresholds of {check}";
-        no_thresholds: "glyphcraftAuditProfile.noThresholds" = "This check has no thresholds.";
+        no_thresholds: "glyphcraftAuditProfile.noThresholds" = "No thresholds";
         default_value: template "glyphcraftAuditProfile.defaultValue" = "default {value}";
         values: "glyphcraftAuditProfile.values" = "Project values of this font";
         duplicate: "glyphcraftAuditProfile.duplicate" = "Duplicate";

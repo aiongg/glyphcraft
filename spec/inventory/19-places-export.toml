@@ -1,0 +1,67 @@
+# Source: GlyphCraft's own window design (docs/ui-canvas.md) for the place Export.
+# Date:   2026-12-25
+
+[[command]]
+id = "font.instance.variableFontSettings"
+label = "Get Variable Font Settings"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{} → {settings: [{instance: index|null, name, fileName, stem, masters: [{id, name, on}]}]}"
+area = "interpolation"
+milestone = "M9"
+summary = "Lists the variable fonts an export writes with the name, the file name and the masters of each. A font without a variable font setting lists those its export makes by itself."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+own = true
+
+[[command]]
+id = "font.instance.editVariableFontSetting"
+label = "Edit Variable Font Setting"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{instance?: id|name|index, setting?: position, name?: string, fileName?: string, masters?: [id|name|index]} → {instance, name, warnings}"
+area = "interpolation"
+milestone = "M9"
+summary = "Changes the name, the file name or the masters of a variable font setting in one undo step. A font without a setting gets those its export makes first, and only when something changes."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+own = true
+guesses = [
+  "A file name goes into the parameter Variable Font File Name where the setting has one, else into fileName; an empty one removes both. Our choice; nothing to settle.",
+]
+
+[[command]]
+id = "filter.addToExport"
+label = "Add to Export"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{instances: [id|name|index], steps: [{command, params}], include?: [glyph names]} → {filters, instances, unchanged, warnings}"
+area = "path-ops"
+milestone = "M7"
+summary = "Keeps changes as Filter parameters of instances, so that export makes them and the drawings stay. Steps that have no export string are refused, and nothing is changed."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+own = true
+guesses = [
+  "An instance whose last Filter parameters are the same ones already is left alone, so that choosing it twice does not apply a change twice. Our choice; nothing to settle.",
+  "A change of the left sidebearing and one of the right become one Transformations string. Our choice; nothing to settle.",
+]
+
+[[command]]
+id = "file.designAppsFontFolder"
+label = "Font Folder of Design Apps"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{} → {folder: path|null, exists: bool}"
+area = "proofing"
+milestone = "M14"
+summary = "Names the folder design apps of one vendor read fonts from without installing them, and whether it is there. It is never created."
+ref = "Edit View › Previewing & Testing › Previewing in Adobe Applications"
+status = "inferred"
+guesses = [
+  "On Windows it is the Fonts folder of the vendor under Common Files; no current documentation was found. To check on Windows.",
+]

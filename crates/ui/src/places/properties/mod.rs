@@ -22,12 +22,14 @@
 //! What follows the form of anything drawn ([`between`], [`color`]) comes by itself.
 //! Another kind of thing is a variant of [`Thing`], a file, and a line in `forms!`.
 
+pub mod alternate;
 pub mod arrange;
 pub mod between;
 pub mod color;
 mod corners;
 pub mod hand;
 pub mod l05_range;
+pub mod ligature;
 pub mod location;
 mod nodes;
 #[cfg(test)]
@@ -72,16 +74,15 @@ mod things_tests;
 use std::sync::Arc;
 
 use egui::Ui;
+use glyphcraft_engine::font_changes::FontChange;
 use glyphcraft_model::{Glyph, Shape};
 
 use super::PlaceCx;
-use super::doors::Rows;
 use super::edit::Canvas;
 use super::edit::kern::Kern;
 use super::edit::texts::TextId;
 use super::kit::panel;
 use super::shared::line::Side;
-use crate::app::tongue::Tongue;
 
 /// What is selected. What stands in it is what the form needs and cannot read from the font, the held glyph and the
 /// selection on the canvas.
@@ -198,8 +199,8 @@ macro_rules! forms {
         #[derive(Default)]
         pub struct Properties {
             $($file: $file::Form,)*
-            /// The rows of the parts that are selected in the form of nodes or paths.
-            doors: Option<Rows>,
+            /// The rows of the drawing and the parts that are selected, in the form of nodes or paths.
+            dots: shapes::Dots,
         }
 
         impl Properties {
@@ -208,7 +209,7 @@ macro_rules! forms {
                 match thing {
                     $(Thing::$thing { .. } => self.$file.show(ui, of, cx),)*
                 }
-                self.doors = shapes::rows(of, cx);
+                self.dots = shapes::rows(of, cx, ui);
                 after(ui, of, cx);
             }
         }
@@ -264,6 +265,11 @@ forms! {
 }
 
 impl Properties {
+    /// The font changed: what a form keeps by a number goes along.
+    pub fn carry(&mut self, change: &FontChange) {
+        self.p01_master.carry(change);
+    }
+
     /// The button that renames several glyphs was pressed: the place opens its dialog.
     pub fn wants_rename(&mut self) -> bool {
         std::mem::take(&mut self.p24_glyphs.renames)
@@ -292,7 +298,7 @@ impl Properties {
         match thing {
             Thing::Component => self.p11_component.menu.rows(ui),
             Thing::Smart => self.p12_smart.menu.rows(ui),
-            _ => self.doors.as_ref().map(|doors| doors.show(&Tongue::of(ui)).into()).unwrap_or_default(),
+            _ => self.dots.rows.clone(),
         }
     }
 

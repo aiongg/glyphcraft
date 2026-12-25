@@ -1,7 +1,8 @@
 //! Image and gradient-knob gestures before the toolbox ([`crate::handles`]).
 
 use glyphcraft_geom::Point;
-use glyphcraft_model::{Gradient, GradientKind, Image, Layer, Path, Shape, Transform};
+use glyphcraft_model::plist::parse_value;
+use glyphcraft_model::{Family, Font, Gradient, GradientKind, Hint, Ids, Image, Layer, Path, Shape, ShapeId, Transform};
 use serde_json::json;
 
 use crate::event::PointerKind::{Down, Drag, Up};
@@ -181,12 +182,9 @@ fn runs_of(shell: &Shell) -> Vec<&Invocation> {
         .collect()
 }
 
-/// Line ends of the shapes 0, 1 and 2 of layer `m02`, placed second in the view.
+/// Line ends of the shapes 0, 1 and 2 of layer `m02`.
 fn compat_ends() -> Vec<CompatEnd> {
-    [(500.0, 0), (520.0, 1), (800.0, 2)]
-        .into_iter()
-        .map(|(x, shape)| CompatEnd { at: Point::new(x, 0.0), placed: 1, layer: "m02".into(), shape })
-        .collect()
+    [(500.0, 0), (520.0, 1), (800.0, 2)].into_iter().map(|(x, shape)| CompatEnd { at: Point::new(x, 0.0), layer: "m02".into(), shape }).collect()
 }
 
 #[test]
@@ -216,12 +214,35 @@ fn a_line_end_dropped_on_another_swaps_the_two_shapes_and_beyond_reach_does_noth
     assert!(shell.pointer("draw", Down, 500.0, 0.0, NONE).is_none());
 }
 
+/// While a line end is held, a script removes its layer or a shape before it.
+#[test]
+fn a_line_end_whose_layer_or_shape_changed_meanwhile_swaps_nothing() {
+    let end = |layer: &str, x: f64, shape: usize| CompatEnd { at: Point::new(x, 0.0), layer: layer.into(), shape };
+    let cases = [("another layer", vec![end("m03", 500.0, 0), end("m03", 520.0, 1)]), ("a shape before it", vec![end("m02", 520.0, 0)])];
+    for (what, now) in cases {
+        let mut shell = Shell::new((1000.0, 0.0));
+        shell.compat_ends = compat_ends();
+        shell.pointer("select", Down, 500.0, 0.0, NONE);
+        shell.compat_ends = now;
+        shell.pointer("select", Drag, 521.0, 0.0, NONE);
+        shell.pointer("select", Up, 521.0, 0.0, NONE);
+        assert!(runs_of(&shell).is_empty(), "{what}: {:?}", shell.actions);
+    }
+}
+
 #[test]
 fn an_instructor_badge_selects_on_a_click_moves_on_a_drop_and_delete_removes_it() {
     let mut shell = Shell::new((300.0, 0.0));
     // A vertical instruction's badge stands 16 points left of its point (100, 0).
-    shell.tt_badges =
-        vec![TtBadge { index: 0, anchor: Point::new(100.0, 0.0), horizontal: false, offset: true, slot: 0, target_node: Some((0, 99)) }];
+    shell.tt_badges = vec![TtBadge {
+        index: 0,
+        id: ShapeId::default(),
+        anchor: Point::new(100.0, 0.0),
+        horizontal: false,
+        offset: true,
+        slot: 0,
+        target_node: Some((0, 99)),
+    }];
     let tool = "trueTypeInstructor";
     shell.pointer(tool, Down, 84.0, 0.0, NONE);
     shell.pointer(tool, Up, 84.0, 0.0, NONE);
@@ -259,6 +280,45 @@ fn an_instructor_badge_selects_on_a_click_moves_on_a_drop_and_delete_removes_it(
     // The other direction's badges are not hit.
     shell.settings.tt_direction = crate::tt_instructor::TtDirection::Horizontal;
     assert!(shell.pointer(tool, Down, 84.0, 0.0, NONE).is_none());
+}
+
+/// The badges of `layer`'s instructions, side by side from (100, 0) on.
+fn badges_of(layer: &Layer) -> Vec<TtBadge> {
+    let badge = |(index, hint): (usize, &Hint)| TtBadge {
+        index,
+        id: hint.id,
+        anchor: Point::new(100.0 + 100.0 * index as f64, 0.0),
+        horizontal: false,
+        offset: true,
+        slot: 0,
+        target_node: None,
+    };
+    layer.info.hints.iter().enumerate().map(badge).collect()
+}
+
+/// The selected instructions stay selected when others are deleted, and one that is gone is not replaced by the one after it.
+#[test]
+fn selected_instructions_are_the_same_ones_when_the_list_changes() {
+    let mut font = Font::new("Test");
+    let id = font.masters[0].id.clone();
+    let hint = || Hint::new(Family::Glyphs, parse_value("{type = TTSnap;}").unwrap());
+    font.glyph_mut("A").unwrap().layer_mut(&id).unwrap().info.hints = vec![hint(), hint(), hint()];
+    let _ = Ids::of_opened(&mut font, true);
+    let mut shell = Shell::new((300.0, 500.0));
+    shell.layer = font.glyph("A").unwrap().layers[0].clone();
+    shell.tt_badges = badges_of(&shell.layer);
+    let tool = "trueTypeInstructor";
+    for (x, mods) in [(284.0, NONE), (184.0, Modifiers::SHIFT)] {
+        shell.pointer(tool, Down, x, 0.0, mods);
+        shell.pointer(tool, Up, x, 0.0, mods);
+    }
+    assert_eq!(shell.handles.instructions(), [2, 1], "in the order they were picked");
+    for expected in [vec![1, 0], vec![0], vec![]] {
+        shell.layer.info.hints.remove(0);
+        shell.tt_badges = badges_of(&shell.layer);
+        shell.with(|handles, cx| handles.sync(cx));
+        assert_eq!(shell.handles.instructions(), expected);
+    }
 }
 
 #[test]

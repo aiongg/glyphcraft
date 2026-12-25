@@ -117,11 +117,11 @@ impl PsHint {
         if let (Some(v), Some(old)) = (&self.source, &old)
             && old.same_as(self)
         {
-            return Hint { family, value: v.clone() };
+            return Hint::new(family, v.clone());
         }
         let mut d = self.source.as_ref().and_then(|v| v.as_dict().cloned()).unwrap_or_default();
         self.write(&mut d, old.as_ref(), syntax, order);
-        Hint { family, value: Value::Dict(d) }
+        Hint::new(family, Value::Dict(d))
     }
 
     fn write(&self, d: &mut Dict, old: Option<&PsHint>, syntax: Syntax, order: &NodeOrder) {
@@ -201,9 +201,9 @@ fn ps_kind(d: &Dict) -> Option<PsHintKind> {
     }
 }
 
-/// Whether a stored hint is a PostScript hint (by its type alone).
+/// Whether a stored hint is a PostScript hint, one of a type that [`ps_kind`] knows.
 pub fn is_ps(hint: &Hint) -> bool {
-    hint.value.as_dict().and_then(ps_kind).is_some()
+    hint.is_postscript()
 }
 
 fn read(index: usize, d: &Dict, kind: PsHintKind, order: &NodeOrder) -> Result<PsHint, HintingError> {
@@ -280,11 +280,30 @@ pub fn set_ps_hints(layer: &mut Layer, hints: &[PsHint]) -> Result<(), HintingEr
 }
 
 /// Replaces the stored hints `mine` selects by `new`, at the place of the first of them (at the
-/// end when there is none); the others keep their order. Changes nothing on error.
-pub(crate) fn splice(info: &mut LayerInfo, mine: fn(&Hint) -> bool, new: Vec<Hint>) -> Result<(), HintingError> {
+/// end when there is none); the others keep their order. A hint of `new` that says what one of those did is
+/// that one, and where there are as many as before, so is one at its place: it was edited. Changes nothing on error.
+pub(crate) fn splice(info: &mut LayerInfo, mine: fn(&Hint) -> bool, mut new: Vec<Hint>) -> Result<(), HintingError> {
     let others = info.hints.iter().filter(|h| !mine(h)).count();
     if others + new.len() > MAX_LAYER_HINTS {
         return Err(HintingError::LimitExceeded { what: "hints on a layer", limit: MAX_LAYER_HINTS });
+    }
+    let mut old: Vec<Option<&Hint>> = info.hints.iter().filter(|h| mine(h)).map(Some).collect();
+    let as_many = old.len() == new.len();
+    // Those nothing was done to stand in their order, with some gone or added between them: the search goes on from the last found.
+    let mut from = 0;
+    for hint in &mut new {
+        let there = |(_, old): &(usize, &Option<&Hint>)| old.is_some_and(|old| old == &*hint);
+        let found = old.iter().enumerate().skip(from).find(there).map(|(at, _)| at);
+        let Some(at) = found else { continue };
+        if let Some(old) = old.get_mut(at).and_then(Option::take) {
+            hint.id = old.id;
+            from = at + 1;
+        }
+    }
+    if as_many {
+        for (hint, old) in new.iter_mut().zip(&old).filter(|(hint, _)| hint.id.is_none()) {
+            hint.id = old.map(|old| old.id).unwrap_or_default();
+        }
     }
     let mut out = Vec::with_capacity(others + new.len());
     let mut new = Some(new);
@@ -320,7 +339,7 @@ pub fn stem_hint(layer: &Layer, horizontal: bool, lb: f64, rt: f64) -> PsHint {
     }
 }
 
-/// The layer's on-curve node at `v` (its y for a horizontal hint, else its x), the nearest within
+/// The layer's on-curve node that the outline has at `v` (its y for a horizontal hint, else its x), the nearest within
 /// [`EDGE_TOLERANCE`] and of equally near ones the first; else the number.
 pub fn edge_on(layer: &Layer, horizontal: bool, v: f64) -> Edge {
     let mut best: Option<(f64, NodeRef)> = None;
@@ -329,7 +348,7 @@ pub fn edge_on(layer: &Layer, horizontal: bool, v: f64) -> Edge {
         _ => None,
     });
     for (pi, path) in paths.enumerate() {
-        for (ni, node) in path.nodes.iter().enumerate().filter(|(_, n)| n.on_curve()) {
+        for (ni, node) in path.resolved().nodes.iter().enumerate().filter(|(_, n)| n.on_curve()) {
             let d = ((if horizontal { node.y } else { node.x }) - v).abs();
             if d <= EDGE_TOLERANCE && best.is_none_or(|(b, _)| d < b) {
                 best = Some((d, NodeRef::new(pi, ni)));
@@ -374,7 +393,7 @@ mod tests {
 
     fn hints(text: &str) -> Vec<Hint> {
         let v = openstep::parse_value(text).unwrap();
-        v.as_array().unwrap().items.iter().map(|value| Hint { family: Family::Glyphs, value: value.clone() }).collect()
+        v.as_array().unwrap().items.iter().map(|value| Hint::new(Family::Glyphs, value.clone())).collect()
     }
 
     fn text(v: &Value) -> String {
@@ -564,7 +583,7 @@ type = Corner;
 
     #[test]
     fn ufo_family_hints_carry_every_key_glyphslib_reads() {
-        let mut layer = info(vec![Hint { family: Family::Ufo, value: openstep::parse_value("{type = Corner; name = x;}").unwrap() }]);
+        let mut layer = info(vec![Hint::new(Family::Ufo, openstep::parse_value("{type = Corner; name = x;}").unwrap())]);
         set_ps_hints(&mut layer, &[PsHint::ghost(false, Edge::Node(NodeRef::new(0, 2)))]).unwrap();
         let h = &layer.info.hints[1];
         assert_eq!(h.family, Family::Ufo);

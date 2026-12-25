@@ -11,6 +11,7 @@ use super::hand::Hand;
 use super::p01_master::{StemWords, stem_name};
 use super::{Of, p01_master};
 use crate::app::models::hint_canvas::{Choice as Reference, PsHintBox, PsHintKind, ROUNDINGS, TtBox};
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::canvas::hinting::{MAX_PPM, MIN_PPM, RenderingIntent};
 use crate::dialogs::tt::deltas::{self, Outcome};
@@ -116,10 +117,10 @@ impl Form {
         let refresh = HeadIcon::new("refresh", Icon::Refresh, stems.recalculate.as_str()).off(!of_master);
         let font = hand.font();
         let pressed = Section::new("hint.stems", stems.stems.as_str()).icon(refresh).show(ui, cx, |ui, _| {
-            let widths = font.master(&master).map(|m| m.stem_values.as_slice()).unwrap_or_default();
+            let master = font.master(&master).ok();
             list(ui, |ui| {
                 for (nth, def) in font.stems.iter().enumerate() {
-                    let width = number(widths.get(nth).copied().unwrap_or_default());
+                    let width = number(master.and_then(|m| m.stem_values.on(def.id)).copied().unwrap_or_default());
                     let _ = Row::new(("stem", nth), stem_name(def, &stems)).quiet(&width).show(ui);
                 }
             });
@@ -155,9 +156,9 @@ fn values(ui: &mut Ui, cx: &mut PlaceCx<'_>, hand: &Hand, hint: &PsHintBox, mark
         Some(Marks::Ghost) => cx.run("hint.ps.makeGhostHint", at(json!({ "hints": [hint.index] }))),
         Some(Marks::Horizontal) => {
             let font = hand.font();
-            let widths = hand.layer().and_then(|layer| font.master(&layer.master).ok()).map(|m| m.stem_values.as_slice()).unwrap_or_default();
-            let stems = font.stems.iter().zip(widths).filter(|(def, width)| def.horizontal && **width > 0.0);
-            let stem = stems.map(|(_, width)| *width).next().unwrap_or(STEM);
+            let master = hand.layer().and_then(|layer| font.master(&layer.master).ok());
+            let mut stems = master.into_iter().flat_map(|m| font.stems.with(&m.stem_values)).filter(|(def, width)| def.horizontal && **width > 0.0);
+            let stem = stems.next().map_or(STEM, |(_, width)| *width);
             cx.edit(set("size", stem));
         }
         _ => {}
@@ -181,7 +182,7 @@ fn values(ui: &mut Ui, cx: &mut PlaceCx<'_>, hand: &Hand, hint: &PsHintBox, mark
     }
     let t = Tongue::of(ui);
     for (nth, warning) in hint.warnings.iter().enumerate() {
-        let _ = Row::new(("warning", nth), &t.message(warning)).icon(Icon::Warning).show(ui);
+        let _ = Row::new(("warning", nth), &plain_text::refusal(&t, warning, None)).icon(Icon::Warning).show(ui);
     }
 }
 

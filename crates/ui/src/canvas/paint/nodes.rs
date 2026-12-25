@@ -4,6 +4,7 @@
 //! |---|---|
 //! | smooth node | circle, `node_smooth` |
 //! | corner node | square, `node_corner` |
+//! | super-smooth node ([`glyphcraft_model::super_smooth`]) | star, `node_smooth`, with a dot in the color of the handles where the outline passes; at the start of a path with a small triangle in path direction beside it. One without such a place is drawn as the smooth or corner node it is, in front of a larger star outline in the gray of the drawn path |
 //! | handle | small circle, `node_handle`, with a `handle_line` to its node |
 //! | implied node of a quadratic segment | small hollow circle, `node_handle` |
 //! | start node of a closed path | arrowhead in path direction, `node_smooth` or `node_corner` |
@@ -22,7 +23,8 @@
 
 use std::collections::BTreeSet;
 
-use egui::epaint::{CircleShape, RectShape};
+use craft::behavior::kurbo::Point;
+use egui::epaint::{CircleShape, Mesh, RectShape};
 use egui::{Color32, Pos2, Rect, Shape, Stroke, StrokeKind, Vec2};
 use glyphcraft_engine::model::{Layer, Node, Path, Shape as ModelShape};
 use glyphcraft_geom::{NodeType, segments};
@@ -32,7 +34,7 @@ use super::super::Unlike;
 use super::super::camera::Camera;
 use super::super::layers::PaintCx;
 use super::super::tokens::{Hollow, Tokens};
-use super::screen;
+use super::{outline_shapes, screen};
 use crate::app::models::canvas::EditedGlyph;
 
 /// How close, in font units, a node must be to a metric line to count as on it. Coordinates are stored as typed, so
@@ -73,6 +75,54 @@ pub fn shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
     out
 }
 
+/// What a node is drawn as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Look {
+    Corner,
+    Smooth,
+    /// Super-smooth, with a place of its own on the outline.
+    Star,
+}
+
+/// Where the outline passes the super-smooth node `i`; `None` for any other node, and for one drawn as an ordinary one.
+fn passed(path: &Path, i: usize) -> Option<Point> {
+    path.nodes.get(i).filter(|node| node.is_super_smooth())?;
+    path.effective_place(i).ok()
+}
+
+/// Whether the node `i` is super-smooth and the outline has no place for it, so that it is drawn as an ordinary one.
+fn placeless(path: &Path, i: usize) -> bool {
+    path.nodes.get(i).is_some_and(|node| node.on_curve() && node.is_super_smooth()) && path.effective_place(i).is_err()
+}
+
+/// What the on-curve node `i` of `path` is drawn as.
+pub fn look_of(path: &Path, i: usize) -> Look {
+    if passed(path, i).is_some() {
+        Look::Star
+    } else if path.nodes.get(i).is_some_and(|node| node.smooth) {
+        Look::Smooth
+    } else {
+        Look::Corner
+    }
+}
+
+/// The paths of the edited side through their nodes, where super-smooth nodes make the outline another one. They lie
+/// under the outline.
+pub fn drawn_paths(cx: &PaintCx<'_>) -> Vec<Shape> {
+    let Some(glyph) = cx.glyph().filter(|_| cx.display.nodes) else { return Vec::new() };
+    let stroke = Stroke::new(cx.tokens.handle_line_width, cx.tokens.handle_line);
+    let mut out = Vec::new();
+    for shape in &glyph.layer.shapes {
+        let ModelShape::Path(path) = shape else { continue };
+        if (0..path.nodes.len()).any(|i| passed(path, i).is_some())
+            && let Ok(drawn) = path.to_drawn_bez()
+        {
+            out.extend(outline_shapes(cx, &drawn, stroke));
+        }
+    }
+    out
+}
+
 /// The shapes for every path of `layer`, back to front. `unlike`: the path that keeps the masters from matching.
 pub fn layer_shapes(cx: &PaintCx<'_>, layer: &Layer, metrics: &Metrics, unlike: Option<Unlike>) -> Vec<Shape> {
     let t = cx.tokens;
@@ -100,6 +150,13 @@ pub fn layer_shapes(cx: &PaintCx<'_>, layer: &Layer, metrics: &Metrics, unlike: 
             if !(at.x.is_finite() && at.y.is_finite()) || hides(i) {
                 continue;
             }
+            let look = look_of(path, i);
+            if let Some(place) = passed(path, i).map(|place| cx.camera.to_screen(place)).filter(|p| p.x.is_finite() && p.y.is_finite()) {
+                handles.push(Shape::circle_filled(place, t.handle_radius * PLACE, t.hollow.map_or(t.node_handle, |mark| mark.handle)));
+            }
+            if placeless(path, i) {
+                lines.push(Shape::closed_line(star_corners(at, BEHIND, t), Stroke::new(t.handle_line_width, t.handle_line)));
+            }
             if let Some(mark) = &t.hollow {
                 let (list, shape) = if node.on_curve() {
                     let begins = if Some(i) == first { direction_from(path, &screen, i, true) } else { None };
@@ -112,7 +169,7 @@ pub fn layer_shapes(cx: &PaintCx<'_>, layer: &Layer, metrics: &Metrics, unlike: 
                     if elsewhere == Some(Some(i)) {
                         marks.extend(ring(at, t, mark.warn));
                     }
-                    (&mut nodes, hollow_node(at, node.smooth, begins, 1.0, t, mark))
+                    (&mut nodes, hollow_node(at, look, begins, 1.0, t, mark))
                 } else {
                     (&mut handles, hollow_handle(at, t, mark))
                 };
@@ -124,16 +181,17 @@ pub fn layer_shapes(cx: &PaintCx<'_>, layer: &Layer, metrics: &Metrics, unlike: 
                 continue;
             }
             highlight(node.y, at, t, metrics, &mut back);
-            let fill = if node.smooth { t.node_smooth } else { t.node_corner };
+            let fill = if look == Look::Corner { t.node_corner } else { t.node_smooth };
             let direction = direction_from(path, &screen, i, true);
             if path.closed && Some(i) == first {
                 match direction {
+                    Some(d) if look == Look::Star => nodes.extend([node_mark(at, look, t), beside_star(at, d, 1.0, t, fill)]),
                     Some(d) => nodes.push(arrow(at, d, t.start_arrow_size, fill)),
-                    None => nodes.push(node_mark(at, node.smooth, t)),
+                    None => nodes.push(node_mark(at, look, t)),
                 }
                 continue;
             }
-            nodes.push(node_mark(at, node.smooth, t));
+            nodes.push(node_mark(at, look, t));
             if !path.closed && (Some(i) == first || Some(i) == last) {
                 let along = if Some(i) == first { direction } else { direction_from(path, &screen, i, false).map(|d| -d) };
                 if let Some(d) = along {
@@ -169,17 +227,69 @@ fn end_bar(at: Pos2, d: Vec2, t: &Tokens) -> Shape {
     Shape::line_segment([at - across, at + across], Stroke::new(t.handle_line_width * 2.0, t.open_end))
 }
 
-fn node_mark(at: Pos2, smooth: bool, t: &Tokens) -> Shape {
-    if smooth {
-        Shape::circle_filled(at, t.smooth_node_radius, t.node_smooth)
-    } else {
-        Shape::rect_filled(Rect::from_center_size(at, Vec2::splat(t.node_size)), 0.0, t.node_corner)
+fn node_mark(at: Pos2, look: Look, t: &Tokens) -> Shape {
+    match look {
+        Look::Star => star(at, 1.0, t, t.node_smooth, Stroke::new(t.handle_line_width, t.node_smooth)),
+        Look::Smooth => Shape::circle_filled(at, t.smooth_node_radius, t.node_smooth),
+        Look::Corner => Shape::rect_filled(Rect::from_center_size(at, Vec2::splat(t.node_size)), 0.0, t.node_corner),
     }
 }
 
-/// A node as a mark with an edge, `scale` times its size; an arrowhead along `begins`, a unit vector, at the start of a path.
-fn hollow_node(at: Pos2, smooth: bool, begins: Option<Vec2>, scale: f32, t: &Tokens, mark: &Hollow) -> Shape {
+/// The dot where the outline passes a super-smooth node, in radii of a handle.
+const PLACE: f32 = 0.8;
+/// The tips of the star and the notches between them, in radii of a smooth node.
+const STAR_OUT: f32 = 1.65;
+const STAR_IN: f32 = 0.8;
+const STAR_TIPS: u8 = 5;
+/// The size of the star outline behind a super-smooth node that is drawn as an ordinary one: its tips stand out beside a
+/// circle and a square.
+const BEHIND: f32 = 1.25;
+
+/// The corners of a star at `at`, `scale` times the size of the nodes, from the tip above on.
+fn star_corners(at: Pos2, scale: f32, t: &Tokens) -> Vec<Pos2> {
+    let radius = t.smooth_node_radius * scale;
+    let step = std::f32::consts::PI / f32::from(STAR_TIPS);
+    (0..2 * STAR_TIPS)
+        .map(|n| {
+            let reach = if n % 2 == 0 { STAR_OUT } else { STAR_IN };
+            at + Vec2::angled(f32::from(n) * step - std::f32::consts::FRAC_PI_2) * reach * radius
+        })
+        .collect()
+}
+
+/// A star filled with `inside`. It is not convex, so its inside is a fan of triangles from the middle.
+fn star(at: Pos2, scale: f32, t: &Tokens, inside: Color32, edge: Stroke) -> Shape {
+    let corners = star_corners(at, scale, t);
+    let mut fan = Mesh::default();
+    fan.colored_vertex(at, inside);
+    for corner in &corners {
+        fan.colored_vertex(*corner, inside);
+    }
+    let count = u32::from(2 * STAR_TIPS);
+    for n in 0..count {
+        fan.add_triangle(0, n + 1, (n + 1) % count + 1);
+    }
+    Shape::Vec(vec![Shape::mesh(fan), Shape::closed_line(corners, edge)])
+}
+
+/// The triangle that shows along `d` where a path runs that starts at a star.
+fn beside_star(at: Pos2, d: Vec2, scale: f32, t: &Tokens, fill: Color32) -> Shape {
+    let size = t.start_arrow_size * 0.7 * scale;
+    arrow(at + d * (t.smooth_node_radius * STAR_OUT * scale + size * 0.6), d, size, fill)
+}
+
+/// A node as a mark with an edge, `scale` times its size; an arrowhead along `begins`, a unit vector, at the start of a path,
+/// which a star has beside it.
+fn hollow_node(at: Pos2, look: Look, begins: Option<Vec2>, scale: f32, t: &Tokens, mark: &Hollow) -> Shape {
+    let smooth = look != Look::Corner;
     let edge = Stroke::new(mark.node_width, if smooth { mark.smooth } else { mark.node });
+    if look == Look::Star {
+        let star = star(at, scale, t, mark.inside, edge);
+        return match begins {
+            Some(d) => Shape::Vec(vec![star, beside_star(at, d, scale, t, edge.color)]),
+            None => star,
+        };
+    }
     if let Some(d) = begins {
         return Shape::convex_polygon(start_mark(at, d, smooth, scale * t.start_arrow_size / START_SIZE), mark.inside, edge);
     }
@@ -247,13 +357,13 @@ pub fn start_direction(path: &Path, i: usize, camera: &Camera) -> Option<Vec2> {
     direction_from(path, &screen, i, true)
 }
 
-/// The mark of the selected `node` where marks have an edge; `begins` as [`start_direction`] gives it.
-pub fn selected(at: Pos2, node: &Node, begins: Option<Vec2>, t: &Tokens, mark: &Hollow) -> Shape {
+/// The mark of the selected node `i` of `path` where marks have an edge; `begins` as [`start_direction`] gives it.
+pub fn selected(at: Pos2, (path, i): (&Path, usize), begins: Option<Vec2>, t: &Tokens, mark: &Hollow) -> Shape {
     let full = Hollow { inside: t.tools.selection, node: t.tools.selection, smooth: t.tools.selection, handle: t.tools.selection, ..*mark };
-    if !node.on_curve() {
+    if !path.nodes.get(i).is_some_and(Node::on_curve) {
         return hollow_handle(at, t, &full);
     }
-    hollow_node(at, node.smooth, begins, mark.selected_scale, t, &full)
+    hollow_node(at, look_of(path, i), begins, mark.selected_scale, t, &full)
 }
 
 /// A filled triangle pointing along `d` (a unit vector), centred on `at`.

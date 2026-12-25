@@ -576,9 +576,10 @@ fn a_list_that_is_off_by_one_node_is_put_right() {
 }
 
 /// What is made of crossings alone, meets itself, or begins at a node that is left over in one master only: the shapes and nodes are
-/// listed as they stand in the layer in hand.
+/// listed as they stand in the layer in hand. A stem hint on a layer stays on its nodes.
 #[test]
 fn shapes_and_nodes_are_listed_by_where_they_stand() {
+    use glyphcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
     let lines = |points: &[(f64, f64)]| Path::new(true, points.iter().map(|&(x, y)| Node::new(x, y, NodeKind::Line)).collect());
     let bar = |x: f64, y: f64, w: f64, h: f64| lines(&[(x, y), (x + w, y), (x + w, y + h), (x, y + h)]);
     let ring = |end: f64| {
@@ -638,18 +639,36 @@ fn shapes_and_nodes_are_listed_by_where_they_stand() {
         ),
     ];
     for (what, regular, bold) in cases {
-        for hand in 0..2 {
+        // The hint is on the first two nodes of a path at the foot, which the step leaves in their places.
+        let foot = regular.iter().position(|path: &Path| path.nodes[0].y == 0.0).unwrap();
+        let stem = PsHint::stem(true, Edge::Node(NodeRef::new(foot, 0)), Edge::Node(NodeRef::new(foot, 1)));
+        for (hand, hinted) in [(0, false), (1, false), (0, true), (1, true)] {
+            let case = format!("{what}, hand {hand}, hinted {hinted}");
             let mut s = font(2);
-            each(&mut s, |nth, layer| layer.shapes = [&regular, &bold][nth].iter().cloned().map(Shape::Path).collect());
+            each(&mut s, |nth, layer| {
+                layer.shapes = [&regular, &bold][nth].iter().cloned().map(Shape::Path).collect();
+                if hinted {
+                    set_ps_hints(layer, std::slice::from_ref(&stem)).unwrap();
+                }
+            });
             let (_, _, reply) = every(&mut s, "path.removeOverlap", json!({"glyph": "n", "layer": format!("m{:02}", hand + 1)}));
-            assert_eq!(reply["apart"], json!([]), "{what}, hand {hand}");
+            assert_eq!(reply["apart"], json!([]), "{case}");
             let glyph = n(&s);
             let nodes = |nth: usize| {
                 let paths = glyph.layers[nth].shapes.iter().map(|shape| if let Shape::Path(path) = shape { path } else { panic!("no path") });
                 paths.flat_map(|path| path.from_start().map(Node::point).collect::<Vec<_>>()).collect::<Vec<_>>()
             };
             let far = nodes(0).iter().zip(nodes(1)).filter(|(a, b)| a.distance(*b) > 90.0).count();
-            assert_eq!(far, 0, "{what}, hand {hand}: {:?} {:?}", nodes(0), nodes(1));
+            assert_eq!(far, 0, "{case}: {:?} {:?}", nodes(0), nodes(1));
+            for (layer, was) in glyph.layers.iter().zip([&regular, &bold]) {
+                let hints = ps_hints(layer).unwrap();
+                assert_eq!(hints.len(), usize::from(hinted), "{case}");
+                for (end, node) in hints.iter().flat_map(|(_, hint)| [Some(hint.origin), hint.other]).zip([0, 1]) {
+                    let Some(Edge::Node(on)) = end else { panic!("{case}: {end:?}") };
+                    let Shape::Path(path) = &layer.shapes[on.path] else { panic!("{case}: {on:?}") };
+                    assert_eq!(path.nodes[on.node].point(), was[foot].nodes[node].point(), "{case}");
+                }
+            }
         }
     }
 }
@@ -748,6 +767,53 @@ fn only_what_the_step_did_is_put_back() {
     assert_eq!((&reply["skipped"][0]["layer"], &reply["skipped"][0]["why"]), (&json!("m02"), &json!("unsure")), "{reply}");
     assert_eq!(reply["matched"], json!([{"glyph": "n", "layer": "m02"}]), "{reply}");
     assert!(now.layers[1].shapes.len() == 4 && now.layers[1].shapes != bold, "{:?}", now.layers[1].shapes);
+}
+
+/// A master that is put back keeps a stem hint and a link on the nodes they are on, though the step had taken those away.
+#[test]
+fn a_master_that_is_put_back_keeps_what_names_its_nodes() {
+    use glyphcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
+    use glyphcraft_model::guide_data::{Link, links, set_links};
+    let bars = |bars: &[[f64; 4]]| -> Vec<Shape> {
+        let bar = |&[x, y, w, h]: &[f64; 4]| [(x, y), (x + w, y), (x + w, y + h), (x, y + h)].map(|(x, y)| Node::new(x, y, NodeKind::Line));
+        bars.iter().map(|at| Shape::Path(Path::new(true, bar(at).to_vec()))).collect()
+    };
+    let mut s = font(2);
+    let regular = bars(&[[60.0, 620.0, 480.0, 80.0], [60.0, 0.0, 480.0, 80.0], [460.0, 0.0, 80.0, 700.0], [60.0, 0.0, 80.0, 700.0]]);
+    let bold = bars(&[[130.0, 530.0, 1060.0, 170.0], [130.0, 0.0, 1060.0, 170.0], [910.0, 0.0, 370.0, 700.0], [30.0, 0.0, 370.0, 700.0]]);
+    // The inner corners of the first bar, which lie within the others.
+    let ends = [NodeRef::new(0, 0), NodeRef::new(0, 1)];
+    each(&mut s, |nth, layer| {
+        layer.shapes = [&regular, &bold][nth].clone();
+        set_ps_hints(layer, &[PsHint::stem(true, Edge::Node(ends[0]), Edge::Node(ends[1]))]).unwrap();
+    });
+    s.edit("guide", |font| {
+        let mut guide = glyphcraft_model::Guide { x: 130.0, y: 530.0, ..Default::default() };
+        set_links(&mut guide, &[Link::global("n", 0, 0)]).unwrap();
+        Arc::make_mut(&mut font.masters)[1].guides.push(guide);
+        Ok(())
+    })
+    .unwrap();
+    let on = |s: &Session| -> Vec<(f64, f64)> {
+        let (glyph, font) = (n(s), s.font().unwrap());
+        let at = |shape: usize, node: usize| match &glyph.layers[1].shapes[shape] {
+            Shape::Path(path) => (path.nodes[node].x, path.nodes[node].y),
+            other => panic!("{other:?}"),
+        };
+        let hints = ps_hints(&glyph.layers[1]).unwrap();
+        let edges = hints.iter().flat_map(|(_, hint)| [Some(hint.origin), hint.other]).flatten();
+        let mut out: Vec<(f64, f64)> = edges.map(|edge| if let Edge::Node(r) = edge { at(r.path, r.node) } else { panic!("{edge:?}") }).collect();
+        out.extend(font.masters[1].guides.iter().flat_map(links).map(|link| at(link.shape, link.node)));
+        out
+    };
+    let before = on(&s);
+    assert_eq!(before, [(130.0, 530.0), (1190.0, 530.0), (130.0, 530.0)]);
+    let own = json!({"glyph": "n", "layer": "m01"});
+    let steps = json!([{"command": "path.reverseContours", "params": own}, {"command": "path.removeOverlap", "params": own}]);
+    let reply = s.execute("command.batch", &json!({"steps": steps, "everyMaster": true})).unwrap();
+    assert_eq!(reply["skipped"][0]["why"], "unsure", "{reply}");
+    assert_eq!(n(&s).layers[1].shapes.len(), 4);
+    assert_eq!(on(&s), before);
 }
 
 /// Nodes that no longer pair up are not spoken of when a later step of the same batch took the paths away.

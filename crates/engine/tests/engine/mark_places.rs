@@ -213,6 +213,52 @@ fn a_letter_whose_base_is_not_drawn_yet_gets_the_accent_and_is_named_as_waiting(
     assert_eq!(accent(&s), parts(&s, "cacute", &ids[0])[1], "as on a letter of the same drawing");
 }
 
+/// `onto`: the glyphs of the font that become the letter with the mark, whether or not the font has the letter.
+#[test]
+fn a_letter_names_the_glyphs_the_mark_goes_onto() {
+    let mut s = Session::with_document();
+    for (name, code) in
+        [("acutecomb", 0x301), ("circumflexcomb", 0x302), ("ringcomb", 0x30A), ("dotbelowcomb", 0x323), ("Acircumflex", 0xC2), ("Kacute", 0x1E30)]
+    {
+        run(&mut s, "glyph.newGlyph", json!({"name": name, "unicodes": [code]}));
+    }
+    if s.font().unwrap().glyph("idotless").is_none() {
+        run(&mut s, "glyph.newGlyph", json!({"name": "idotless", "unicodes": [0x131]}));
+    }
+    for (mark, letter, onto) in [
+        ("acutecomb", "Kacute", json!(["K"])),
+        ("acutecomb", "Aacute", json!(["A"])),
+        ("ringcomb", "Aring", json!(["A"])),
+        // Another way to write Aring.
+        ("ringcomb", "angstrom", Value::Null),
+        ("acutecomb", "iacute", json!(["i", "idotless"])),
+        ("acutecomb", "Acircumflexacute", json!(["Acircumflex"])),
+        ("dotbelowcomb", "Acircumflexdotbelow", json!(["Acircumflex"])),
+        // The acute stands on the circumflex.
+        ("circumflexcomb", "Acircumflexacute", Value::Null),
+    ] {
+        let out = run(&mut s, "glyph.markPlaces", json!({"mark": mark}));
+        let entry = out["letters"].as_array().unwrap().iter().find(|l| l["glyph"] == letter).unwrap_or_else(|| panic!("{letter} not listed"));
+        assert_eq!(entry["onto"], onto, "{mark} on {letter}");
+    }
+
+    // A second glyph with the character is not the one the letter is built of, and glyphs without characters go by their names.
+    run(&mut s, "glyph.newGlyph", json!({"name": "K.alt"}));
+    run(&mut s, "glyph.newGlyph", json!({"name": "Acircumflexacute"}));
+    s.edit("characters", |font| {
+        font.glyph_mut("K.alt")?.unicodes = vec![0x4B];
+        font.glyph_mut("Acircumflex")?.unicodes.clear();
+        font.glyph_mut("Acircumflexacute")?.unicodes.clear();
+        Ok(())
+    })
+    .unwrap();
+    let out = run(&mut s, "glyph.markPlaces", json!({"mark": "acutecomb"}));
+    for (letter, onto) in [("Kacute", "K"), ("Acircumflexacute", "Acircumflex")] {
+        let entry = out["letters"].as_array().unwrap().iter().find(|l| l["glyph"] == letter).unwrap();
+        assert_eq!(entry["onto"], json!([onto]), "{letter}");
+    }
+}
+
 /// Two masters, and an acute with `top` but no `_top` that `eacute` has at no distance from its `e`, in the masters
 /// `placed_in` names; `eacute` is drawn in the others. `cacute` holds its letter alone.
 fn loose_acute(placed_in: &[usize]) -> (Session, [String; 2]) {
@@ -408,6 +454,27 @@ fn a_form_placed_by_hand_keeps_its_place_when_it_is_exchanged() {
         }
         assert_eq!(parts(&s, "eacute", &ids[1])[1], ("acutecomb".to_string(), by_hand.1, by_hand.2), "{says:?}");
         assert_eq!(s.font().unwrap().glyph("eacute").unwrap().layers[1].width, WIDTHS[1], "{says:?}");
+    }
+}
+
+/// The form that is exchanged has no anchor and is drawn over its letter at the origin. The new one is drawn elsewhere, and goes
+/// on its own anchor.
+#[test]
+fn a_form_drawn_in_its_place_gives_way_to_one_on_its_anchor() {
+    let (mut s, ids) = accent_font([Holds::Form; 2], Says::Anchors);
+    s.edit("a loose form", |f| {
+        for layer in f.glyph_mut("acutecomb.001").unwrap().layers.iter_mut() {
+            layer.anchors.clear();
+        }
+        set_parts(f, "eacute", &["e", "acutecomb.001"]);
+        Ok(())
+    })
+    .unwrap();
+    let out = run(&mut s, "glyph.addMark", json!({"mark": "acutecomb", "glyphs": ["eacute"]}));
+    assert_eq!(out["changed"], json!(["eacute"]), "{out}");
+    for (i, id) in ids.iter().enumerate() {
+        let wider = 20.0 * i as f64;
+        assert_eq!(parts(&s, "eacute", id)[1], ("acutecomb".to_string(), 50.0 + wider, 10.0 + wider), "{id}");
     }
 }
 
@@ -782,7 +849,8 @@ fn an_accent_is_not_given_where_a_part_would_lose_its_anchor_without_moving() {
 }
 
 /// In the first master `eacute` is empty and `uacute` is not. The `flag`, which stood on nothing there, would find an anchor on
-/// the accent that `uacute` gets.
+/// the accent that `uacute` gets. `uacute` stands where it
+/// stands behind `eacute` with its accent, so nothing else would move.
 #[test]
 fn a_part_that_stood_on_nothing_goes_only_on_a_letter_that_was_empty() {
     // (what `late` is built of in the first master, which letters are given the accent)
@@ -809,9 +877,11 @@ fn a_part_that_stood_on_nothing_goes_only_on_a_letter_that_was_empty() {
             hold("late", 0, first);
             hold("late", 1, &["eacute", "flag"]);
             align(f, &["eacute", "uacute", "late"], &ids);
-            each_part(f, "late", |i, _, c| {
+            each_part(f, "late", |i, k, c| {
                 if i == 0 && c.glyph == "flag" {
                     c.transform = Component::new("flag", 900.0, 0.0).transform;
+                } else if i == 0 && k == 1 {
+                    c.transform = Component::new("uacute", WIDTHS[0], 0.0).transform;
                 }
             });
             Ok(())

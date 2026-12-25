@@ -19,15 +19,16 @@
 //! - Runs after [`crate::lower::lower`], which keeps or drops the `#ifdef VARIABLE` and
 //!   `#ifndef VARIABLE` blocks by target and refuses other symbols, `#else` and nesting.
 //! - [`LowerTarget::Variable`]: a value followed by `(tag:coord …) value` alternatives becomes
-//!   a variable scalar `(tag=default…:v tag=coord:v …)` in external (user) coordinates, each
-//!   value rounded to a whole number; in a value record or anchor, one scalar per component
+//!   a variable scalar `(tag=default…:v tag=coord:v …)` in external (user) coordinates, or in a font that holds a part of
+//!   its design `(v tag=coordd:v …)` in the design's internal ones ([`DesignPart`]), each value rounded to a whole number; in a value record or anchor, one scalar per component
 //!   (a component equal at every location stays a plain number). A feature block holding
 //!   `condition` statements becomes the block with its unconditional rules, then a
 //!   `conditionset` and `variation` blocks per region, overlapping regions split into
 //!   non-overlapping ones, most specific first. Condition limits are internal coordinates
 //!   mapped to external ones, on a falling map the lower to the upper; a limit on a flat piece of the map
 //!   takes in the piece; a missing limit, or one past the axis's end, is the axis's end; an
-//!   inverted range is dropped with a warning. Condition sets are numbered across every call on one [`VariableSyntax`].
+//!   inverted range is dropped with a warning. One that only places outside of a part of the design satisfy is no mistake:
+//!   its rules are left out, or kept in a block that holds nowhere where they define something other code can name. Condition sets are numbered across every call on one [`VariableSyntax`].
 //!   A shaper gets the ordinary rules and those of the blocks whose conditions hold, so each
 //!   `variation` block repeats the `script`, `language` and `lookupflag` statements in force before
 //!   its condition, and the `language` statements behind it that would take its default rules. A
@@ -53,13 +54,15 @@
 //! Differences from glyphsLib: a number that ends a glyph name (`a1 (wght:700) 5`) is not read
 //! as a value; condition sets are keyed by their numbers, not by their text.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::ops::Range;
+use std::rc::Rc;
 
 use glyphcraft_geom::variation::{VariationModel, normalize_value};
+use glyphcraft_interp::designspace::{AxisInfo, Designspace};
 use glyphcraft_interp::overlay::{AxisSpan, OverlayRule, RegionBox, overlay};
 use glyphcraft_model::axes::Mapping;
-use glyphcraft_model::{AxisRange, Font};
+use glyphcraft_model::{AxisRange, Font, NumberDef};
 
 use crate::source_map::OffsetMap;
 
@@ -97,6 +100,19 @@ pub struct FeatureAxis {
 }
 
 impl FeatureAxis {
+    /// The axis `info` of a designspace, named `name` in the font.
+    fn of_design(info: &AxisInfo, name: &str) -> FeatureAxis {
+        let map = if info.map.is_identity() { Vec::new() } else { info.map.pairs().to_vec() };
+        FeatureAxis { tag: info.tag.trim_end().to_string(), name: name.to_string(), internal: info.internal, external: info.external, map }
+    }
+
+    /// The axis of a design in a variable font that stands still on it, at the internal coordinate `at`.
+    fn pinned(&self, at: f64) -> FeatureAxis {
+        let user = if self.map.is_empty() { at } else { self.mapping().to_user(at) };
+        let point = |v: f64| AxisRange { minimum: v, default: v, maximum: v };
+        FeatureAxis { internal: point(at), external: point(user), ..self.clone() }
+    }
+
     fn mapping(&self) -> Mapping {
         Mapping::new(self.map.clone(), self.external.default)
     }
@@ -151,6 +167,8 @@ impl FeatureAxis {
 /// A master as the feature code sees it: its location and number values.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FeatureMaster {
+    /// Its index in `Font::masters`.
+    pub index: usize,
     pub name: String,
     /// Internal coordinates, parallel to [`FeatureAxes::axes`].
     pub location: Vec<f64>,
@@ -163,22 +181,25 @@ pub struct FeatureMaster {
 pub struct FeatureAxes {
     pub axes: Vec<FeatureAxis>,
     pub masters: Vec<FeatureMaster>,
+    /// Set for a variable font that holds only a part of its design.
+    pub part: Option<DesignPart>,
+}
+
+/// The design of which a variable font holds a part: the feature code is written for the design.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DesignPart {
+    /// The axes, parallel to [`FeatureAxes::axes`], of each design a location in the code can be meant in, the likeliest
+    /// first ([`Designspace::design_axes`]).
+    pub designs: Vec<Vec<FeatureAxis>>,
+    /// The axes the font does not have, as indices into [`FeatureAxes::axes`], each with the internal coordinate it stands
+    /// still at.
+    pub pinned: Vec<(usize, f64)>,
 }
 
 impl FeatureAxes {
-    /// The axes and masters of `font`, with the axis maps and ranges the designspace export
-    /// derives (`glyphcraft_model::axes::mapping`), drawn out to masters outside a range the source states.
+    /// The axes and masters of `font`, for its static fonts: the axis maps and ranges the font states
+    /// (`glyphcraft_model::axes::mapping`), drawn out to masters outside them.
     pub fn from_font(font: &Font) -> FeatureAxes {
-        Self::reaching(font, |_| true)
-    }
-
-    /// [`FeatureAxes::from_font`] for the variable font whose masters `layout` holds: one that a setting turns off draws no
-    /// axis out.
-    pub fn of_layout(font: &Font, layout: &crate::var_layout::VarLayout) -> FeatureAxes {
-        Self::reaching(font, |id| layout.masters().iter().any(|m| m.id == id))
-    }
-
-    fn reaching(font: &Font, kept: impl Fn(&str) -> bool) -> FeatureAxes {
         let axes = font
             .axes
             .iter()
@@ -186,7 +207,7 @@ impl FeatureAxes {
             .take(MAX_CONDITION_AXES)
             .map(|(i, axis)| {
                 let mapping = glyphcraft_model::axes::mapping(font, i);
-                let masters = font.masters.iter().filter(|m| kept(&m.id)).map(|m| m.location.design(&font.axes, i));
+                let masters = font.masters.iter().map(|m| m.location.design(&font.axes, i));
                 let external = drawn_out(glyphcraft_model::axes::range(font, i), &mapping, masters);
                 let internal = AxisRange {
                     minimum: mapping.to_design(external.minimum),
@@ -197,57 +218,88 @@ impl FeatureAxes {
                 FeatureAxis { tag: axis.tag.chars().take(4).collect(), name: axis.name.clone(), internal, external, map }
             })
             .collect::<Vec<_>>();
-        let masters = font
-            .masters
-            .iter()
-            .map(|m| FeatureMaster {
-                name: font.master_label(m).to_string(),
-                location: (0..axes.len()).map(|i| m.location.design(&font.axes, i)).collect(),
-                numbers: font
-                    .numbers
-                    .iter()
-                    .enumerate()
-                    .map(|(i, n)| (n.name.clone(), m.number_values.get(i).copied().filter(|v| v.is_finite()).unwrap_or(0.0)))
-                    .collect(),
-            })
-            .collect();
-        FeatureAxes { axes, masters }
+        let masters = (0..font.masters.len()).filter_map(|i| feature_master(font, i)).collect();
+        FeatureAxes { axes, masters, part: None }
     }
 
-    /// A variable value with `values` (parallel to [`FeatureAxes::masters`]) at the masters,
-    /// in user coordinates: `(wght=100:10 wght=900:30)`. `None` without axes. Two masters at
-    /// one location with different values are an error naming them.
+    /// The axes and masters of the variable font of `font` that `designspace` describes. An axis the variable font does not
+    /// have is a point, where the font stands still.
+    pub fn of_design(font: &Font, designspace: &Designspace) -> Result<FeatureAxes, glyphcraft_interp::InterpError> {
+        let named = |infos: Vec<AxisInfo>| -> Vec<FeatureAxis> {
+            infos.iter().zip(font.axes.iter()).take(MAX_CONDITION_AXES).map(|(info, axis)| FeatureAxis::of_design(info, &axis.name)).collect()
+        };
+        let designs: Vec<Vec<FeatureAxis>> = designspace.design_axes(font)?.into_iter().map(named).collect();
+        let origin = designspace.origin().and_then(|m| font.masters.get(m.index));
+        let mut pinned = Vec::new();
+        let mut axes = Vec::with_capacity(font.axes.len());
+        for (i, axis) in font.axes.iter().enumerate().take(MAX_CONDITION_AXES) {
+            if let Some(info) = designspace.axes().iter().find(|a| a.font_axis == i) {
+                axes.push(FeatureAxis::of_design(info, &axis.name));
+                continue;
+            }
+            let Some(whole) = designs.first().and_then(|d| d.get(i)) else { continue };
+            let at = designspace.pinned().iter().find(|(axis, _)| *axis == i).map(|(_, at)| *at);
+            let at = at.or_else(|| origin.map(|m| m.location.design(&font.axes, i))).unwrap_or(whole.internal.default);
+            pinned.push((i, at));
+            axes.push(whole.pinned(at));
+        }
+        let masters = designspace.masters().iter().filter_map(|m| feature_master(font, m.index)).collect();
+        let part = (!designs.is_empty()).then_some(DesignPart { designs, pinned });
+        Ok(FeatureAxes { axes, masters, part })
+    }
+
+    /// A variable value with `values` (parallel to [`FeatureAxes::masters`]) at the masters: in user coordinates,
+    /// `(wght=100:10 wght=900:30)`, or for a part of a design in the variable font's own, `(10 wght=1p:30)`, where a user
+    /// coordinate would mean the design. `None` without axes. Two masters at one location with different values are an error
+    /// naming them.
     pub fn master_scalar(&self, values: &[i32]) -> Result<Option<String>, String> {
         if self.axes.is_empty() {
             return Ok(None);
         }
         let mut seen: Vec<(String, &str, i32)> = Vec::new();
         for (master, value) in self.masters.iter().zip(values) {
-            let location = self
-                .axes
-                .iter()
-                .enumerate()
-                .map(|(i, a)| {
-                    let at = master.location.get(i).copied().unwrap_or(a.internal.default);
-                    format!("{}={}", a.tag, number_text(a.to_external(at)))
-                })
-                .collect::<Vec<_>>()
-                .join(",");
+            let at = |i: usize, a: &FeatureAxis| master.location.get(i).copied().unwrap_or(a.internal.default);
+            let axes = self.axes.iter().enumerate();
+            let location: Vec<String> = match &self.part {
+                Some(part) => axes
+                    .filter(|(i, _)| !part.pinned.iter().any(|(axis, _)| axis == i))
+                    .map(|(i, a)| (a, a.normalize(at(i, a))))
+                    .filter(|(_, v)| *v != 0.0)
+                    .map(|(a, v)| format!("{}={v}p", a.tag))
+                    .collect(),
+                None => axes.map(|(i, a)| format!("{}={}", a.tag, number_text(a.to_external(at(i, a))))).collect(),
+            };
+            let location = location.join(",");
             match seen.iter().find(|(l, _, _)| *l == location) {
                 Some((_, _, v)) if v == value => {}
                 Some((_, other, v)) => {
-                    return Err(format!("masters `{other}` and `{}` share the location {location} but give the token {v} and {value}", master.name));
+                    let place = if location.is_empty() { "of the default" } else { location.as_str() };
+                    return Err(format!("masters `{other}` and `{}` share the location {place} but give the token {v} and {value}", master.name));
                 }
                 None => seen.push((location, master.name.as_str(), *value)),
             }
         }
-        let entries = seen.iter().map(|(location, _, value)| format!("{location}:{value}")).collect::<Vec<_>>();
-        Ok(Some(format!("({})", entries.join(" "))))
+        // The value of the default stands first, without a location.
+        seen.sort_by_key(|(location, _, _)| !location.is_empty());
+        let entry = |(location, _, value): &(String, &str, i32)| if location.is_empty() { value.to_string() } else { format!("{location}:{value}") };
+        Ok(Some(format!("({})", seen.iter().map(entry).collect::<Vec<_>>().join(" "))))
     }
 
     fn axis(&self, tag: &str) -> Option<(usize, &FeatureAxis)> {
         self.axes.iter().enumerate().find(|(_, a)| a.tag == tag)
     }
+}
+
+/// The master at `index` of `font`.
+fn feature_master(font: &Font, index: usize) -> Option<FeatureMaster> {
+    let master = font.masters.get(index)?;
+    let number = |n: &NumberDef| master.number_values.on(n.id).copied().filter(|v| v.is_finite()).unwrap_or(0.0);
+    Some(FeatureMaster {
+        index,
+        name: font.master_label(master).to_string(),
+        location: (0..font.axes.len().min(MAX_CONDITION_AXES)).map(|i| master.location.design(&font.axes, i)).collect(),
+        numbers: font.numbers.iter().map(|n| (n.name.clone(), number(n))).collect(),
+    })
 }
 
 /// What the code is lowered for.
@@ -308,6 +360,8 @@ pub struct VariableSyntax {
     names: CopyNames,
     /// The lookups that some region has under a new name, and the feature that defines each.
     copied: HashMap<String, String>,
+    /// Whether the condition set that holds nowhere is defined.
+    nowhere: bool,
 }
 
 /// How the part added to the name of a lookup block written again begins.
@@ -410,6 +464,7 @@ impl VariableSyntax {
             unread: false,
             names: CopyNames::default(),
             copied: HashMap::new(),
+            nowhere: false,
         }
     }
 
@@ -640,6 +695,8 @@ impl VariableSyntax {
             LowerTarget::Variable => {
                 let default_location =
                     self.axes.axes.iter().map(|a| format!("{}={}", a.tag, number_text(a.external.default))).collect::<Vec<_>>().join(",");
+                // In a part of a design the code's coordinates mean the design, and the feature compiler reads them there.
+                let designed = self.axes.part.is_some();
                 Ok(defaults
                     .iter()
                     .enumerate()
@@ -648,9 +705,11 @@ impl VariableSyntax {
                         if alternatives.iter().all(|(_, vals)| value(vals) == *d) {
                             return integer_text(*d);
                         }
-                        let mut entries = vec![format!("{default_location}:{}", integer_text(*d))];
+                        let default = integer_text(*d);
+                        let mut entries = vec![if designed { default } else { format!("{default_location}:{default}") }];
                         for (location, vals) in alternatives {
-                            entries.push(format!("{}:{}", self.external_location(location), integer_text(value(vals))));
+                            let location = if designed { self.design_location(location) } else { self.external_location(location) };
+                            entries.push(format!("{location}:{}", integer_text(value(vals))));
                         }
                         format!("({})", entries.join(" "))
                     })
@@ -749,6 +808,12 @@ impl VariableSyntax {
             .filter_map(|(i, v)| self.axes.axes.get(*i).map(|a| format!("{}={}", a.tag, number_text(a.to_external(*v)))))
             .collect::<Vec<_>>()
             .join(",")
+    }
+
+    /// `tag=coordd,…` in the design's internal coordinates.
+    fn design_location(&self, location: &[(usize, f64)]) -> String {
+        let axis = |(i, v): &(usize, f64)| self.axes.axes.get(*i).map(|a| format!("{}={v}d", a.tag));
+        location.iter().filter_map(axis).collect::<Vec<_>>().join(",")
     }
 
     // ── Conditions ──────────────────────────────────────────────────────────────────────────
@@ -887,13 +952,30 @@ impl VariableSyntax {
                 let mut conditional: Vec<(Vec<Limit>, Range<usize>, Range<usize>)> = Vec::new();
                 // The segments whose rules apply somewhere, in order, and whether each is conditional.
                 let mut placed: Vec<Placed> = Vec::new();
+                // Those that apply only outside of the font's part of the design and define what other code can name.
+                let mut elsewhere: Vec<Elsewhere> = Vec::new();
+                // What the ordinary rules so far leave in force, and its flags.
+                let (mut in_force, mut flags) = (InForce::default(), Rc::<str>::from(""));
+                let mut ordinary = |range: &Range<usize>, flags: &mut Rc<str>| {
+                    let statements = said(code, masked, range.clone());
+                    statements.iter().for_each(|(says, _)| in_force.apply(says));
+                    if statements.iter().any(|(says, _)| !matches!(says, Says::Rule)) {
+                        *flags = Rc::from(in_force.flags.as_str());
+                    }
+                };
                 for (limits, statement, range) in segments {
                     match limits {
                         None => {
                             placed.push(Placed { conditional: false, statement, range: range.clone() });
+                            ordinary(&range, &mut flags);
                             base.push(range);
                         }
                         Some(_) if code.get(range.clone()).unwrap_or("").trim().is_empty() => {}
+                        Some(l) if l.iter().any(|x| x.user_min > x.user_max) && !l.iter().any(|x| x.void) => {
+                            if glyphcraft_fea::defines(code.get(range.clone()).unwrap_or("")) {
+                                elsewhere.push(Elsewhere { statement, range, flags: flags.clone(), behind: conditional.len() });
+                            }
+                        }
                         Some(l) if l.iter().any(|x| x.user_min > x.user_max) => {
                             let ranges = l
                                 .iter()
@@ -907,6 +989,7 @@ impl VariableSyntax {
                         }
                         Some(l) if l.iter().all(|x| self.whole_axis(x)) => {
                             placed.push(Placed { conditional: false, statement, range: range.clone() });
+                            ordinary(&range, &mut flags);
                             base.push(range);
                         }
                         Some(l) => {
@@ -923,13 +1006,36 @@ impl VariableSyntax {
                 }
                 out.write(&format!("\n}} {tag};\n"), tail.clone());
                 self.outside.entry(tag.to_string()).or_default().join(surroundings.outside);
-                self.variations(code, masked, tag, &conditional, &surroundings.blocks, &whole, out)?;
+                self.variations(code, masked, tag, &conditional, &surroundings.blocks, &elsewhere, &whole, out)?;
             }
         }
         Ok(())
     }
 
-    /// The `conditionset` and `variation` blocks of a feature's conditional segments.
+    /// Writes a stretch that applies nowhere in the font under a condition set that holds nowhere: its limits are the wrong way
+    /// round, and the feature compiler leaves its records out (`glyphcraft_fea::Part`).
+    fn write_elsewhere(&mut self, code: &str, tag: &str, stretch: &Elsewhere, out: &mut Out) -> Result<(), VariableSyntaxError> {
+        // The other sets are numbered from 1.
+        const NOWHERE: &str = "conditionset_0";
+        let Elsewhere { statement, range, flags, .. } = stretch;
+        if !self.nowhere {
+            let ranged = self.axes.axes.iter().find(|a| a.external.minimum < a.external.maximum);
+            let Some(FeatureAxis { tag, external, .. }) = ranged else { return Ok(()) };
+            let (low, high) = (number_text(external.maximum), number_text(external.minimum));
+            out.write(&format!("\nconditionset {NOWHERE} {{\n    {tag} {low} {high};\n}} {NOWHERE};\n"), statement.clone());
+            self.nowhere = true;
+        }
+        out.write(&format!("\nvariation {tag} {NOWHERE} {{\n"), statement.clone());
+        if !flags.is_empty() {
+            out.write(&format!("lookupflag {flags};\n"), statement.clone());
+        }
+        out.copy(code, range.clone());
+        out.write(&format!("\n}} {tag};\n"), statement.clone());
+        if out.text.len() > MAX_CODE_BYTES { Err(too_long()) } else { Ok(()) }
+    }
+
+    /// The `conditionset` and `variation` blocks of a feature's conditional segments, with the stretches `elsewhere` among them:
+    /// each behind the segments whose definitions it names, and ahead of those that stand behind it in the code.
     #[allow(clippy::too_many_arguments)]
     fn variations(
         &mut self,
@@ -938,9 +1044,23 @@ impl VariableSyntax {
         tag: &str,
         conditional: &[(Vec<Limit>, Range<usize>, Range<usize>)],
         around: &[Around],
+        elsewhere: &[Elsewhere],
         whole: &Range<usize>,
         out: &mut Out,
     ) -> Result<(), VariableSyntaxError> {
+        // The segments each of `elsewhere` needs, and those written.
+        let mut definers: HashMap<&str, usize> = HashMap::new();
+        for (index, (_, _, range)) in conditional.iter().enumerate().filter(|_| !elsewhere.is_empty()) {
+            defined_names(masked, range.clone()).into_iter().for_each(|name| {
+                definers.entry(name).or_insert(index);
+            });
+        }
+        let needs = |stretch: &Elsewhere| -> BTreeSet<usize> {
+            let names = words(masked.get(stretch.range.clone()).unwrap_or(""));
+            names.filter_map(|name| definers.get(bare(name)).copied()).filter(|index| *index < stretch.behind).collect()
+        };
+        let mut waiting: VecDeque<(&Elsewhere, BTreeSet<usize>)> = elsewhere.iter().map(|e| (e, needs(e))).collect();
+        let mut done: BTreeSet<usize> = BTreeSet::new();
         let boxes: Vec<Vec<AxisSpan>> = conditional
             .iter()
             .map(|(limits, _, _)| {
@@ -1022,6 +1142,10 @@ impl VariableSyntax {
             }
             for index in merged {
                 let Some((_, statement, _)) = conditional.get(index) else { continue };
+                while let Some((stretch, _)) = waiting.pop_front_if(|(stretch, needs)| stretch.behind <= index && needs.is_subset(&done)) {
+                    self.write_elsewhere(code, tag, stretch, out)?;
+                }
+                done.insert(index);
                 out.write(&format!("\nvariation {tag} {name} {{\n"), statement.clone());
                 let around = around.get(index);
                 for system in around.into_iter().flat_map(|a| &a.named) {
@@ -1049,6 +1173,9 @@ impl VariableSyntax {
                     return Err(too_long());
                 }
             }
+        }
+        for (stretch, _) in waiting {
+            self.write_elsewhere(code, tag, stretch, out)?;
         }
         if !sets.is_empty() {
             self.blocks.push(LoweredBlock { feature: tag.to_string(), sets, languages });
@@ -1173,7 +1300,13 @@ impl VariableSyntax {
             }
             // The compiler refuses a bound past the axis's end, where nothing more is limited.
             let (user_min, user_max) = found.external_range(int_min, int_max);
-            limits.push(Limit { axis, tag: found.tag.clone(), user_min, user_max, int_min, int_max });
+            let inverted = |a: &FeatureAxis| {
+                let (from, to) = a.external_range(int_min, int_max);
+                from > to
+            };
+            let mut designs = self.axes.part.iter().flat_map(|part| &part.designs).filter_map(|axes| axes.get(axis));
+            let void = inverted(found) && designs.all(inverted);
+            limits.push(Limit { axis, tag: found.tag.clone(), user_min, user_max, int_min, int_max, void });
         }
         Ok(Some(limits))
     }
@@ -1185,6 +1318,39 @@ struct Placed {
     /// The `condition` statement it is under.
     statement: Range<usize>,
     range: Range<usize>,
+}
+
+/// A conditional stretch that applies only outside of the font's part of the design and defines what other code can name.
+struct Elsewhere {
+    /// The `condition` statement it is under.
+    statement: Range<usize>,
+    range: Range<usize>,
+    /// The lookup flags in force where it starts, for its lookup blocks.
+    flags: Rc<str>,
+    /// How many of the segments that apply in the font stand ahead of it.
+    behind: usize,
+}
+
+/// The words of masked feature code.
+fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| c.is_whitespace() || matches!(c, ';' | '{' | '}' | '=' | '<' | '>' | '[' | ']' | '(' | ')' | '\'' | ','))
+        .filter(|w| !w.is_empty())
+}
+
+/// The names of the lookups, classes, anchors, value records and locations that the code in `range` defines.
+fn defined_names(masked: &str, range: Range<usize>) -> Vec<&str> {
+    let mut out = Vec::new();
+    for statement in masked.get(range).unwrap_or("").split_inclusive([';', '{', '}']) {
+        let mut found = words(statement);
+        let name = match found.next() {
+            Some("lookup") if statement.ends_with('{') => found.next(),
+            Some("anchorDef" | "valueRecordDef" | "markClass" | "locationDef") => found.last(),
+            Some(class) if class.starts_with('@') => Some(class),
+            _ => None,
+        };
+        out.extend(name.map(bare));
+    }
+    out
 }
 
 /// The statements to write around a conditional stretch in its `variation` block.
@@ -1480,6 +1646,8 @@ struct Limit {
     /// The limits as written (internal coordinates).
     int_min: Option<f64>,
     int_max: Option<f64>,
+    /// No place of the design satisfies it. One that only places outside of a part of the design satisfy is no mistake.
+    void: bool,
 }
 
 impl Limit {
@@ -1841,7 +2009,7 @@ fn has_standard_location(record: &str) -> bool {
             return false;
         }
         let Some(mut end) = number_end(b, skip_ws(b, eq.saturating_add(1))) else { return false };
-        if b.get(end).is_some_and(|c| matches!(c, b'u' | b'd' | b'n')) {
+        if b.get(end).is_some_and(|c| matches!(c, b'u' | b'd' | b'n' | b'p')) {
             end = end.saturating_add(1);
             if b.get(end).is_some_and(|c| matches!(c, b'+' | b'-')) {
                 end = end.saturating_add(1);

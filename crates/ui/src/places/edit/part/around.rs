@@ -248,6 +248,7 @@ impl Canvas {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 mod tests {
+    use craft::behavior::kurbo::Shape as _;
     use glyphcraft_model::{Component, Layer};
 
     use super::*;

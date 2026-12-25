@@ -74,25 +74,26 @@ fn numbers_in_english_do_not_follow_the_region() {
 fn messages_of_every_shape_are_translated() {
     let t = tongue("de", GERMAN);
     let cases = [
-        ("select a glyph first", "wählen Sie zuerst eine Glyphe"),
+        ("select a glyph first", "Wählen Sie zuerst eine Glyphe"),
         ("path.makeArc: select a glyph first", "Bogen bilden – wählen Sie zuerst eine Glyphe"),
         ("path.makeArc: path.makeArc: select a glyph first", "Bogen bilden – wählen Sie zuerst eine Glyphe"),
-        ("glyph `node` is locked: unlock it to change it", "die Glyphe `node` ist gesperrt"),
-        ("node is locked", "node ist gesperrt"),
-        ("more than 12000 node", "mehr als 12.000 Punkt"),
-        ("more than 12000 somethings", "mehr als 12.000 somethings"),
+        ("glyph `node` is locked: unlock it to change it", "Die Glyphe „node“ ist gesperrt"),
+        ("node is locked", "Node ist gesperrt"),
+        ("more than 12000 node", "Mehr als 12.000 Punkt"),
+        ("more than 12000 somethings", "Mehr als 12.000 somethings"),
+        ("cannot open fonts: no such file", "fonts lässt sich nicht öffnen: die Datei fehlt"),
         ("cannot open a.ttf: no such file", "a.ttf lässt sich nicht öffnen: die Datei fehlt"),
         ("a.ttf: no such file", "a.ttf – die Datei fehlt"),
-        ("the file has 1 error; nothing was written", "die Datei hat 1 Fehler; nichts geschrieben"),
-        ("the file has 2 errors; nothing was written", "die Datei hat 2 Fehler; es wurde nichts geschrieben"),
-        ("select a glyph first; no such file", "wählen Sie zuerst eine Glyphe; die Datei fehlt"),
-        ("run `path.makeArc` first", "zuerst „Bogen bilden“ ausführen"),
+        ("the file has 1 error; nothing was written", "Die Datei hat 1 Fehler; nichts geschrieben"),
+        ("the file has 2 errors; nothing was written", "Die Datei hat 2 Fehler; es wurde nichts geschrieben"),
+        ("select a glyph first; no such file", "Wählen Sie zuerst eine Glyphe; die Datei fehlt"),
+        ("run `path.makeArc` first", "Zuerst „Bogen bilden“ ausführen"),
         ("Make Arc: select a glyph first", "Bogen bilden: zuerst eine Glyphe wählen"),
         ("Make Arc: the font has no axes", "Bogen bilden: Schrift ohne Achsen"),
         ("Make Arc: done", "Bogen bilden: fertig"),
         ("New Set: done", "Neuer Satz: fertig"),
         ("Copy Matches: copied", "Treffer kopieren: kopiert"),
-        ("not kept (liga: a value, too large; kern: no such file)", "nicht behalten (liga: a value, too large; kern – die Datei fehlt)"),
+        ("not kept (liga: a value, too large; kern: no such file)", "Nicht behalten (liga: a value, too large; kern – die Datei fehlt)"),
         ("Make Arc: wrote 1200 files", "Bogen bilden: 1.200 Dateien geschrieben"),
         ("Make Arc: no such file", "Bogen bilden – die Datei fehlt"),
         ("Make Arc in Bold Only: done", "Bogen bilden nur in Bold: fertig"),
@@ -101,15 +102,15 @@ fn messages_of_every_shape_are_translated() {
         ("path.reverseContours: no such file", "Richtung umkehren – die Datei fehlt"),
         ("Paste: the clipboard holds no text", "In der Ablage ist kein Text"),
         ("Begin again: command.batch: step 0 (`path.makeArc`) failed: path.makeArc: no such file", "Von vorn – die Datei fehlt"),
-        ("nothing to undo", "nichts rückgängig zu machen"),
-        ("something nobody translated: at all", "something nobody translated: at all"),
-        ("broken row", "broken row"),
-        ("the value 7 is too large", "the value 7 is too large"),
+        ("nothing to undo", "Nichts rückgängig zu machen"),
+        ("something nobody translated: at all", "Something nobody translated: at all"),
+        ("broken row", "Broken row"),
+        ("the value 7 is too large", "The value 7 is too large"),
     ];
     for (english, german) in cases {
         assert_eq!(plain_text::said(&t, english, None, |head| head.into()), german, "{english}");
     }
-    assert_eq!(plain_text::refusal(&t, "path.makeArc: node is locked", None), "node ist gesperrt");
+    assert_eq!(plain_text::refusal(&t, "path.makeArc: node is locked", None), "Node ist gesperrt");
 }
 
 /// A name out of a font that reads like a word of the app stays, wherever it stands in a message: in front of a colon or
@@ -134,8 +135,10 @@ fn names_of_the_font_stay_where_they_read_like_ours() {
         ("Bold: the font has no axes", "Bold: Schrift ohne Achsen"),
     ] {
         assert_eq!(t.message(english), german, "{english}");
+        let line = german.strip_prefix("die ").map(|rest| format!("Die {rest}"));
+        let line = line.or_else(|| german.strip_prefix("nichts ").map(|rest| format!("Nichts {rest}"))).unwrap_or_else(|| german.to_owned());
         for font in [Some(font), None] {
-            assert_eq!(plain_text::said(&t, english, font, |head| head.into()), german, "{english}");
+            assert_eq!(plain_text::said(&t, english, font, |head| head.into()), line, "{english}");
         }
     }
     assert_eq!(t.message("Make Arc: the font has no axes"), "Bogen bilden: Schrift ohne Achsen", "a title that is ours");
@@ -226,8 +229,7 @@ fn english_is_the_text_itself() {
     let t = Tongue::default();
     let unpasted = "edit.paste: Nothing pasted. The copied glyph has no drawing in Regular.";
     for text in ["path.makeArc: select a glyph first", "Saved: a.glyphs", "run `path.makeArc` first", "a.nope: unknown command", unpasted, ""] {
-        assert_eq!(plain_text::said(&t, text, None, |head| head.into()), plain_text::status(text));
-        assert_eq!(plain_text::refusal(&t, text, None), plain_text::message(text));
+        assert_eq!(plain_text::said(&t, text, None, |head| head.into()), plain_text::status(text, None));
     }
     // It says itself what was not done, so no command stands in front of it.
     let t = tongue("de", "@msg\tNothing pasted. The copied glyph has no drawing in {master}.\tNichts eingesetzt. Die Glyphe ist in {master} leer.\n");
@@ -300,12 +302,12 @@ fn a_template_that_fits_by_chance_changes_no_name() {
         ("Clean Up 3", "3 aufräumen"),
         ("Add 2: no such file", "Add 2: die Datei fehlt"),
         ("a.ufo: 2 links of guide 0 removed", "a.ufo: 2 links von Linie 0 entfernt"),
-        ("a.ufo: `a` › `b` of glyph `n`", "a.ufo: `a` › `b` der Glyphe `n`"),
+        ("a.ufo: `a` › `b` of glyph `n`", "a.ufo: „a“ › „b“ der Glyphe „n“"),
         ("/x/Black and White.json: no such file", "/x/Black and White.json: die Datei fehlt"),
         ("Light in Dark: no such file", "Light in Dark: die Datei fehlt"),
         ("Add on.json: no such file", "Add on.json: die Datei fehlt"),
         ("a.ttf: n is locked", "a.ttf: n ist gesperrt"),
-        ("select a glyph first\nno such file", "zuerst eine Glyphe wählen\ndie Datei fehlt"),
+        ("select a glyph first\nno such file", "Zuerst eine Glyphe wählen\ndie Datei fehlt"),
         ("Add SemiBold", "SemiBold hinzufügen"),
     ] {
         assert_eq!(plain_text::said(&t, text, None, crate::app::names::step), shown, "{text}");

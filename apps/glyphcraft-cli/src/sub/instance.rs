@@ -34,7 +34,7 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::list("index", "LIST", "", "build the named instances with these zero-based indices"),
     OptSpec::value("to", "KIND", "", "output kind: same (default for fonts), ttf, otf or ufo"),
     OptSpec::switch("clamp", true, "clamp locations to the axis ranges"),
-    OptSpec::switch("optimize-gvar", true, "optimise the variation data that remains"),
+    OptSpec::switch("optimize-gvar", true, "optimize the variation data that remains"),
     OptSpec::switch("overlap-flag", true, "mark glyphs of a static TrueType instance as possibly overlapping"),
     OptSpec::switch("remove-overlaps", false, "merge overlapping contours of a static instance"),
     OptSpec::switch("ignore-overlap-errors", false, "keep glyphs whose overlaps cannot be removed as they are"),

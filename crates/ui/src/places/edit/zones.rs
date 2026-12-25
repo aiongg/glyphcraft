@@ -2,7 +2,7 @@
 //! height line.
 
 use egui::{Color32, Painter, Rangef, Rect};
-use glyphcraft_model::{Font, Master, MetricValue, metric};
+use glyphcraft_model::{Font, Master, MetricId, MetricValue, metric};
 
 use super::super::shared::line::Stage;
 
@@ -12,9 +12,9 @@ const LEAST_HIGH: f32 = 2.0;
 /// The strength of the bands beside that of the height lines.
 const STRENGTH: f32 = 0.45;
 
-/// Whether one of the masters of the blend has the height `nth` of the font and another one does not.
-pub fn lacked(font: &Font, blend: &[(String, f64)], nth: usize) -> bool {
-    let mut has = masters(font, blend).map(|(master, _)| master.metric_values.get(nth).is_some());
+/// Whether one of the masters of the blend has the height `id` of the font and another one does not.
+pub fn lacked(font: &Font, blend: &[(String, f64)], id: MetricId) -> bool {
+    let mut has = masters(font, blend).map(|(master, _)| master.metric_values.on(id).is_some());
     has.next().is_some_and(|first| has.any(|other| other != first))
 }
 
@@ -27,11 +27,11 @@ pub fn bands(font: &Font, blend: &[(String, f64)]) -> Vec<(f64, f64)> {
     let parts: Vec<(&Master, f64)> = masters(font, blend).collect();
     // Position and size.
     let mut zones: Vec<(f64, f64)> = Vec::new();
-    for (nth, def) in font.metrics.iter().enumerate() {
-        if def.filter.is_some() || def.kind == metric::ITALIC_ANGLE || lacked(font, blend, nth) {
+    for def in font.metrics.iter() {
+        if def.filter.is_some() || def.kind == metric::ITALIC_ANGLE || lacked(font, blend, def.id) {
             continue;
         }
-        let sum = |of: fn(&MetricValue) -> f64| parts.iter().filter_map(|(m, part)| Some(of(m.metric_values.get(nth)?) * part)).sum::<f64>();
+        let sum = |of: fn(&MetricValue) -> f64| parts.iter().filter_map(|(m, part)| Some(of(m.metric_values.on(def.id)?) * part)).sum::<f64>();
         zones.push((sum(|v| v.pos), sum(|v| v.over)));
     }
     // The zones without a height line are blended one by one. Where the masters have different numbers of them, they are
@@ -84,7 +84,7 @@ pub fn paint(painter: &Painter, across: Rangef, stage: &Stage, bands: &[(f64, f6
 mod tests {
     use std::sync::Arc;
 
-    use glyphcraft_model::{AlignmentZone, MetricDef};
+    use glyphcraft_model::{AlignmentZone, Keyed, MetricDef};
 
     use super::*;
 
@@ -94,7 +94,7 @@ mod tests {
     fn font(masters: &[Values<'_>]) -> Font {
         let mut font = Font::new("Zones");
         let heights = masters.iter().map(|(heights, _)| heights.len()).max().unwrap_or(0);
-        font.metrics = Arc::new((0..heights).map(|_| MetricDef::new(metric::BASELINE)).collect());
+        font.metrics = (0..heights).map(|_| MetricDef::new(metric::BASELINE)).collect::<Vec<_>>().into();
         font.masters = Arc::new(
             masters
                 .iter()
@@ -102,7 +102,7 @@ mod tests {
                 .map(|((heights, zones), (id, name))| Master {
                     id: id.into(),
                     name: name.into(),
-                    metric_values: heights.iter().map(|(pos, over)| MetricValue { pos: *pos, over: *over }).collect(),
+                    metric_values: Keyed::as_read(heights.iter().map(|(pos, over)| MetricValue { pos: *pos, over: *over }).collect()),
                     zones: zones.iter().map(|(pos, size)| AlignmentZone { pos: *pos, size: *size }).collect(),
                     ..Default::default()
                 })
@@ -118,6 +118,7 @@ mod tests {
         let half: &[(&str, f64)] = &[("m01", 0.5), ("m02", 0.5)];
         let quarter: &[(&str, f64)] = &[("m01", 0.75), ("m02", 0.25)];
         let nan = f64::NAN;
+        #[allow(clippy::type_complexity)]
         let cases: &[(&str, &[Values<'_>], &[(&str, f64)], &[(f64, f64)])] = &[
             ("size 0", &[(&[(500.0, 0.0)], &[(300.0, 0.0)])], regular, &[]),
             ("negative", &[(&[(0.0, -16.0)], &[])], regular, &[(-16.0, 0.0)]),

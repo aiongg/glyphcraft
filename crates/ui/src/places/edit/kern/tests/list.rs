@@ -9,8 +9,9 @@ use serde_json::{Value, json};
 use super::{RECORD, boxes, group_of, held, kern, kern_in, run, started};
 use crate::places::edit::frame::panels::PAIRS;
 use crate::places::testing::{
-    choose, choose_in_bar, chord, element, enter, every_row_works, font, found, go, key, masters, press, rect, said, steps, two_axes,
+    choose, choose_in_bar, chord, element, enter, every_row_works, font, found, go, hover, key, masters, press, rect, said, steps, two_axes,
 };
+use crate::places::tokens::{part, size};
 use crate::testing::TestApp;
 
 thread_local! {
@@ -361,6 +362,57 @@ fn a_pressed_pair_says_in_properties_whether_it_is_an_exception() {
             let sides = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Group" || e["label"] == "Exception");
             let chosen: Vec<&str> = sides.filter(|e| e["toggled"] == true).filter_map(|e| e["label"].as_str()).collect();
             assert_eq!(chosen, [on], "{tool}, {pair}: o has no group");
+        }
+    }
+}
+
+/// h is in the group of n and has its own value with o. Its row has the sign, which says at the pointer what it is.
+#[test]
+fn the_row_of_an_exception_has_a_sign_and_no_other_row() {
+    let mut t = started(font(), "n", "o");
+    run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n", "h"], "group": "n"}));
+    for (left, value) in [("@n", -30), ("h", -10), ("H", -20)] {
+        run(&mut t, "kerning.setPair", json!({"left": left, "right": "o", "value": value}));
+    }
+    list(&mut t, "All pairs");
+    for (pair, sign) in [("no ", false), ("ho ", true), ("Ho ", false)] {
+        let row = rect(&mut t, pair);
+        let all = t.ok("ui.elements", json!({"limit": 2000}));
+        let all = all["elements"].as_array().unwrap();
+        let named = all.iter().filter_map(|e| e["label"].as_str()).find(|label| label.starts_with(pair)).unwrap();
+        assert_eq!(named.ends_with("Exception"), sign, "{named}");
+        let at = |e: &Value, i: usize| e["rect"][i].as_f64().unwrap_or(f64::NAN) as f32;
+        let field = all.iter().find(|e| e["label"] == "Kerning" && row.contains(egui::pos2(at(e, 0), (at(e, 1) + at(e, 3)) / 2.0))).unwrap();
+        let place = egui::pos2(at(field, 0) - part::M - size::icon() / 2.0, row.center().y);
+        // Properties of the held pair has the word too.
+        let says = |t: &TestApp| t.frames.texts().iter().filter(|run| run.text == "Exception").count();
+        let before = says(&t);
+        hover(&mut t, place);
+        t.frames.advance(2.0);
+        t.frames(3);
+        assert_eq!(says(&t) - before, usize::from(sign), "{pair}");
+        hover(&mut t, egui::Pos2::ZERO);
+        t.frames(3);
+    }
+}
+
+/// o is an exception beside the group of n and h. That group shows as n while it has the name of n, and under another name as h,
+/// which stands first in the font.
+#[test]
+fn a_group_in_a_pair_shows_as_the_glyph_of_its_name_else_as_its_first() {
+    let mut t = started(font(), "n", "o");
+    run(&mut t, "kerning.setLeftGroup", json!({"glyphs": ["n", "h"], "group": "n"}));
+    run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["o", "H"], "group": "o"}));
+    for (left, value) in [("@o", -30), ("o", -10)] {
+        run(&mut t, "kerning.setPair", json!({"left": left, "right": "@n", "value": value}));
+    }
+    for (shown, other) in [("on ", "oh "), ("oh ", "on ")] {
+        for which in ["All pairs", "Exceptions"] {
+            list(&mut t, which);
+            assert_eq!((found(&mut t, shown).is_some(), found(&mut t, other).is_some()), (true, false), "{which}: {shown}");
+        }
+        if shown == "on " {
+            run(&mut t, "kerning.renameGroup", json!({"side": "right", "from": "n", "to": "stem", "scope": "font"}));
         }
     }
 }

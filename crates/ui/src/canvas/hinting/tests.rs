@@ -215,6 +215,45 @@ fn review_hints_opens_on_the_first_hint_and_steps() {
     assert!(app.status.contains("last"), "{}", app.status);
 }
 
+/// Edits beside the dialog leave it on its hint. When that goes, the next one is reviewed, and after the last one the one before it.
+#[test]
+fn review_hints_stays_on_its_hint_when_the_list_changes() {
+    let mut app = new_app();
+    squares(&mut app);
+    for y in [0, 340, 680, 1020] {
+        run_off_nodes(&mut app, "hint.ps.addHorizontalHint", json!({"glyph": "A", "origin": y, "size": 20}));
+    }
+    shell(&mut app, "hint.ps.reviewHints", json!({}));
+    shell(&mut app, "hint.ps.reviewHints", json!({"step": "next"}));
+    let reviewed = |app: &GlyphCraftApp| app.view.hinting.review.hint;
+    assert_eq!(reviewed(&app), Some(1));
+    // The hint that is deleted, and the one that is reviewed then.
+    let deletions = [(0, Some(0)), (0, Some(0)), (1, Some(0))];
+    let ids = |app: &GlyphCraftApp| layer(app).info.hints.iter().map(|hint| hint.id).collect::<Vec<_>>();
+    let all = ids(&app);
+    let mut on = Vec::new();
+    for (deleted, expected) in deletions {
+        run(&mut app, "hint.ps.deleteHints", json!({"glyph": "A", "hints": [deleted]}));
+        assert_eq!(reviewed(&app), expected, "after hint {deleted} went");
+        on.push(ids(&app)[0]);
+    }
+    assert_eq!(on, [all[1], all[2], all[2]]);
+    // Undo puts the others back round it.
+    for expected in [0, 1, 2] {
+        run(&mut app, "edit.undo", json!({}));
+        assert_eq!(reviewed(&app), Some(expected));
+    }
+    for (deleted, expected) in [(3, 2), (2, 1)] {
+        run(&mut app, "hint.ps.deleteHints", json!({"glyph": "A", "hints": [deleted]}));
+        assert_eq!(reviewed(&app), Some(expected), "after hint {deleted} went");
+    }
+    // Also where none was left.
+    run(&mut app, "hint.ps.deleteHints", json!({"glyph": "A", "hints": [0, 1]}));
+    assert_eq!(reviewed(&app), None);
+    run(&mut app, "edit.undo", json!({}));
+    assert_eq!(reviewed(&app), Some(0));
+}
+
 fn open_menu_at(app: &mut GlyphCraftApp, at: Pos2) -> crate::app::context_menu::CanvasMenu {
     use crate::app::context_menu::{Space, open_canvas};
     open_canvas(app, glyphcraft_geom::Point::new(f64::from(at.x), f64::from(at.y)), Space::Screen).unwrap();

@@ -43,8 +43,9 @@ use glyphcraft_geom::{Affine, BezPath, Point};
 
 use glyphcraft_glyphdata::GlyphData;
 
+use crate::master_lists::{FAMILY_NAMES, SELECTION_FLAGS, Stated, default_text, merged_names, remove_default, states_records};
 use crate::param_names::{self, ParamKey, STYLE_FLAGS, canonical_params};
-use crate::{AlignmentZone, Font, Glyph, Layer, Master, ModelError, Params, Properties, Shape, SourceFormat, metric, param_flag};
+use crate::{AlignmentZone, Font, Glyph, Layer, Master, ModelError, Params, Properties, PropertyValue, Shape, SourceFormat, metric, param_flag};
 
 /// The parameter that keeps source glyph names in compiled fonts.
 pub const DONT_USE_PRODUCTION_NAMES: &str = "Don't use Production Names";
@@ -286,8 +287,7 @@ impl Font {
     /// master's other zones (glyphsLib's `GSFontMaster.alignmentZones`).
     pub fn alignment_zones(&self, master: &Master) -> Vec<AlignmentZone> {
         self.metrics
-            .iter()
-            .zip(master.metric_values.iter())
+            .with(&master.metric_values)
             .filter(|(d, v)| d.kind != metric::ITALIC_ANGLE && v.over != 0.0)
             .map(|(_, v)| AlignmentZone { pos: v.pos, size: v.over })
             .chain(master.zones.iter().copied())
@@ -296,7 +296,7 @@ impl Font {
 
     /// A master's stem widths of one direction, in the order of the font's stem definitions.
     pub fn stem_widths(&self, master: &Master, horizontal: bool) -> Vec<f64> {
-        self.stems.iter().zip(master.stem_values.iter()).filter(|(d, _)| d.horizontal == horizontal).map(|(_, v)| *v).collect()
+        self.stems.with(&master.stem_values).filter(|(d, _)| d.horizontal == horizontal).map(|(_, v)| *v).collect()
     }
 
     /// A master's standard stem of one direction: its first width above zero. A stem definition without a width in the
@@ -386,8 +386,12 @@ impl Font {
         if ufo_instance && !lone {
             // fontmake's instancer takes the default source's information and interpolates its
             // numbers; at a master, the numbers are that master's. So are the lists of blue values and
-            // stem widths, which the instancer interpolates too.
-            let own = |p: &&crate::Param| matches!(p.value, glyphcraft_plist::Value::Number(_)) || crate::HINT_LISTS.contains(&p.name.as_str());
+            // stem widths, which the instancer interpolates too. The flags of `fsSelection` are numbers here only:
+            // the file states a list of bits, which comes from the default source.
+            let own = |p: &&crate::Param| {
+                let number = matches!(p.value, glyphcraft_plist::Value::Number(_)) && !SELECTION_FLAGS.contains(&p.name.as_str());
+                number || crate::HINT_LISTS.contains(&p.name.as_str())
+            };
             let mut numbers = Params(master.params.0.iter().filter(own).cloned().collect());
             for name in crate::HINT_LISTS {
                 let of = self.hint_list_master(master, name);
@@ -395,9 +399,13 @@ impl Font {
                     numbers.0.extend(of.params.0.iter().filter(|p| p.name == name).cloned());
                 }
             }
-            overlay(&mut properties, &mut params, &Properties::default(), &numbers);
+            overlay(&mut properties, &mut params, &Properties::default(), &numbers, false);
         } else {
-            overlay(&mut properties, &mut params, &master.properties, &master.params);
+            let whole = is_ufo_family(self.source.format);
+            if whole {
+                notes.extend(crate::master_lists::taken_over(self, master));
+            }
+            overlay(&mut properties, &mut params, &master.properties, &master.params, whole);
         }
         if ufo_instance {
             // The embedding type is copied from the default source, so its file decides.
@@ -425,7 +433,7 @@ impl Font {
                     }
                 }
             }
-            overlay(&mut properties, &mut params, &inst.properties, &inst.params);
+            overlay(&mut properties, &mut params, &inst.properties, &inst.params, false);
         }
         if instance.is_some() || master.params.get(STYLE_FLAGS).is_none() {
             params.remove(STYLE_FLAGS);
@@ -438,7 +446,7 @@ impl Font {
         // absent, and the format's default applies (the editor shows it as zero).
         let defaults = Metrics::defaults(self.source.format, self.units_per_em);
         let pos = |kind: &str, default: f64| {
-            self.metrics.iter().position(|d| d.is_plain(kind)).and_then(|i| master.metric_values.get(i)).map_or(default, |v| v.pos)
+            self.metrics.iter().find(|d| d.is_plain(kind)).and_then(|d| master.metric_values.on(d.id)).map_or(default, |v| v.pos)
         };
         let metrics = Metrics {
             ascender: pos(metric::ASCENDER, defaults.ascender),
@@ -538,21 +546,28 @@ impl Font {
         }
         if alternates > 0 {
             notes.push(format!(
-                "{alternates} glyphs have alternate layers for master `{}`; their master layers were used (a variable font makes alternate layers glyphs of their own with feature variations)",
-                self.master_label(master)
-            ));
+                "{alternates} {glyphs} alternate layers for master `{}`; the master layers were used (a variable font makes alternate layers glyphs of their own with feature variations)",
+                self.master_label(master), glyphs = crate::noun(alternates, "glyph has", "glyphs have")));
         }
         if undrawable > 0 {
-            notes.push(format!("{undrawable} shapes that only their source format can describe (shape groups, unusual node types) were left out"));
+            notes.push(format!(
+                "{undrawable} {shapes} left out",
+                shapes = crate::noun(
+                    undrawable,
+                    "shape that only its source format can describe (shape groups, unusual node types) was",
+                    "shapes that only their source format can describe (shape groups, unusual node types) were"
+                )
+            ));
         }
         if !missing.is_empty() {
             let shown: Vec<&str> = missing.iter().take(5).map(String::as_str).collect();
             notes.push(format!(
-                "{} glyphs have no layer for master `{}` and were written empty: {}{}",
+                "{} {glyphs} written empty, without a layer for master `{}`: {}{}",
                 missing.len(),
                 self.master_label(master),
                 shown.join(", "),
-                if missing.len() > shown.len() { ", …" } else { "" }
+                if missing.len() > shown.len() { ", …" } else { "" },
+                glyphs = crate::noun(missing.len(), "glyph was", "glyphs were")
             ));
         }
 
@@ -747,15 +762,6 @@ const NAME_PARAMS: [(&str, &str); 8] = [
     ("versionString", "versionString"),
 ];
 
-/// Parameters that set an `fsSelection` bit. glyphsLib adds the bit for the font's parameter and
-/// for the master's, and never clears it: a master's that is off leaves the font's on (fontc
-/// reads the font's only, which gives the same bit).
-const SELECTION_PARAMS: [&str; 2] = ["Use Typo Metrics", "Has WWS Names"];
-
-/// Parameters a master's or instance's own add to the font's instead of replacing them, as
-/// glyphsLib adds the name records of every level together.
-const ADDED_PARAMS: [&str; 2] = ["Name Table Entry", "Prevent Name ID"];
-
 /// Whether a parameter's value is on, read as the compiler reads it ([`crate::param_flag`]).
 fn is_on(v: &glyphcraft_plist::Value) -> bool {
     crate::param_flag(v).unwrap_or(false)
@@ -764,10 +770,20 @@ fn is_on(v: &glyphcraft_plist::Value) -> bool {
 /// Puts `own` properties and enabled parameters in place of those of the same key or name, in
 /// any spelling ([`crate::param_names`]; `params` is under catalogue names already). An
 /// own parameter of [`NAME_PARAMS`] also takes the place of the property it holds, as glyphsLib
-/// writes a master's parameters over the font's names; one of [`SELECTION_PARAMS`] that is off
-/// does not replace one that is on; one of [`ADDED_PARAMS`] is added after the others.
-fn overlay(properties: &mut Properties, params: &mut Params, own_properties: &Properties, own_params: &Params) {
-    for p in &own_properties.0 {
+/// writes a master's parameters over the font's names, and a `familyName` that of the family name for all languages.
+///
+/// The lists that a font states in several parameters follow [`crate::master_lists`]. `whole`: the own
+/// ones are those of a master of a UFO or a designspace, whose lists take the place of the font's.
+/// Otherwise the rows of [`crate::master_lists::ADDED_PARAMS`] are added after the others, and a flag of
+/// `fsSelection` that is off does not replace one that is on: glyphsLib adds the bit for the
+/// font's parameter and for the master's, and never clears it (fontc reads the font's only, which
+/// gives the same bit).
+fn overlay(properties: &mut Properties, params: &mut Params, own_properties: &Properties, own_params: &Params, whole: bool) {
+    let records = whole && states_records(own_properties, own_params);
+    if whole {
+        *properties = merged_names(properties, own_properties, records);
+    }
+    for p in own_properties.0.iter().filter(|_| !whole) {
         match properties.0.iter_mut().find(|q| q.key == p.key) {
             Some(q) => *q = p.clone(),
             None => properties.0.push(p.clone()),
@@ -778,12 +794,22 @@ fn overlay(properties: &mut Properties, params: &mut Params, own_properties: &Pr
             properties.remove(property);
         }
     }
+    // The family name for all languages: a version 4 file has the font's in `familyNames`, an older one in a key of its own.
+    // The other languages stay in both.
+    let names_family = |p: &crate::Param| !p.disabled && p.name == "familyName" && p.value.as_str().is_some_and(|name| !name.is_empty());
+    if own_params.0.iter().any(names_family) && own_properties.get(FAMILY_NAMES).and_then(default_text).is_none() {
+        for p in properties.0.iter_mut().filter(|p| p.key == FAMILY_NAMES) {
+            remove_default(p);
+        }
+        properties.0.retain(|p| p.key != FAMILY_NAMES || !matches!(&p.value, PropertyValue::Localized(values) if values.is_empty()));
+    }
     let own_params = canonical_params(own_params);
-    let on: Vec<&str> = SELECTION_PARAMS.into_iter().filter(|name| params.0.iter().any(|q| q.name == *name && is_on(&q.value))).collect();
-    let kept_on = |p: &crate::Param| on.contains(&p.name.as_str()) && !is_on(&p.value);
+    let stated = Stated::of(own_params.0.iter().filter(|p| !p.disabled).map(|p| p.name.as_str()), whole).with_records(records);
+    let on: Vec<&str> = SELECTION_FLAGS.into_iter().filter(|name| params.0.iter().any(|q| q.name == *name && is_on(&q.value))).collect();
+    let kept_on = |p: &crate::Param| stated.keeps_flags_on() && on.contains(&p.name.as_str()) && !is_on(&p.value);
     let own: Vec<&crate::Param> = own_params.0.iter().filter(|p| !p.disabled && !kept_on(p)).collect();
     let replaced: HashSet<ParamKey<'_>> = own.iter().copied().map(param_names::key).collect();
-    params.0.retain(|p| ADDED_PARAMS.contains(&p.name.as_str()) || !replaced.contains(&param_names::key(p)));
+    params.0.retain(|p| !stated.covers(&p.name) && (stated.adds(&p.name) || !replaced.contains(&param_names::key(p))));
     params.0.extend(own.into_iter().cloned());
 }
 
@@ -833,8 +859,10 @@ mod tests {
         f.units_per_em = 2000;
         // The definitions stay; the master's list stops after the ascender.
         let i = f.metrics.iter().position(|d| d.kind == metric::ASCENDER).unwrap();
-        Arc::make_mut(&mut f.masters)[0].metric_values.truncate(i + 1);
-        Arc::make_mut(&mut f.masters)[0].metric_values[i].pos = 1500.0;
+        for def in &f.metrics[i + 1..] {
+            Arc::make_mut(&mut f.masters)[0].metric_values.take(def.id);
+        }
+        Arc::make_mut(&mut f.masters)[0].metric_values.on_mut(f.metrics[i].id).unwrap().pos = 1500.0;
         let r = f.resolve(&f.default_target().unwrap()).unwrap();
         assert_eq!((r.metrics.ascender, r.metrics.descender, r.metrics.x_height, r.metrics.cap_height), (1500.0, -200.0, 500.0, 700.0));
         // A UFO means fractions of the em instead.
@@ -842,7 +870,7 @@ mod tests {
         let r = f.resolve(&f.default_target().unwrap()).unwrap();
         assert_eq!((r.metrics.ascender, r.metrics.descender, r.metrics.x_height, r.metrics.cap_height), (1500.0, -400.0, 1000.0, 1400.0));
         // A value of zero that the master states stays zero.
-        Arc::make_mut(&mut f.masters)[0].metric_values[i].pos = 0.0;
+        Arc::make_mut(&mut f.masters)[0].metric_values.on_mut(f.metrics[i].id).unwrap().pos = 0.0;
         assert_eq!(f.resolve(&f.default_target().unwrap()).unwrap().metrics.ascender, 0.0);
     }
 
@@ -976,7 +1004,7 @@ mod tests {
         f.glyph_mut("C").unwrap().layers.clear();
         let r = f.resolve(&f.default_target().unwrap()).unwrap();
         assert!(r.notes.iter().any(|n| n.contains("alternate layers")), "{:?}", r.notes);
-        assert!(r.notes.iter().any(|n| n.contains("no layer") && n.contains('C')), "{:?}", r.notes);
+        assert!(r.notes.iter().any(|n| n.contains("without a layer") && n.contains('C')), "{:?}", r.notes);
         let a = r.glyphs.iter().find(|g| g.name == "A").unwrap();
         assert_eq!(a.contours.len(), 1, "the master layer, not the alternate");
     }

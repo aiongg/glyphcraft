@@ -86,6 +86,20 @@ status = "inferred"
 own = true
 
 [[command]]
+id = "view.featureCodes"
+label = "Show Feature Codes"
+menu = []
+shortcut = ""
+kind = "ui"
+params = "{on?: bool (default: the other one)}"
+area = "ui-chrome"
+milestone = "M5"
+summary = "Shows every chip that switches a feature of a text with the feature's code of four letters instead of its short name, in Properties and in Proof at once, and keeps the choice in the setting appearance.featureCodes. A chip's element id and accessible name stay the same. The menu of either panel and the right click of a chip call it Show Codes."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+
+[[command]]
 id = "view.splitWindow"
 label = "Split Window"
 menu = ["View"]

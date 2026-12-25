@@ -830,3 +830,80 @@ fn the_direction_shows_on_every_long_segment_and_a_fault_shows_by_itself() {
     let dashes = nodes.iter().filter(|s| matches!(s, Shape::LineSegment { stroke, .. } if stroke.color == mark.warn)).count();
     assert!(dashes > 6, "a dashed ring where the others begin: {dashes}");
 }
+
+/// A closed path of two curves that meet at the node 3, and a line back.
+fn bowl(marked: bool, handle: f64) -> ModelShape {
+    let points = [(-300.0, 300.0), (-300.0, 120.0), (-100.0, 0.0), (0.0, 0.0), (handle, 0.0), (400.0, 150.0), (400.0, 400.0)];
+    let kind = |n: usize| if n.is_multiple_of(3) { NodeKind::Curve } else { NodeKind::OffCurve };
+    let mut nodes: Vec<Node> = points.iter().enumerate().map(|(n, &(x, y))| Node::new(x, y, kind(n))).collect();
+    nodes[0].kind = NodeKind::Line;
+    nodes[3].smooth = true;
+    nodes[3].set_super_smooth(marked);
+    ModelShape::Path(Path::new(true, nodes))
+}
+
+/// A super-smooth node is a star where it was drawn, with a dot where the outline passes and the drawn path under the
+/// outline. One that has no such place is the ordinary node it is, with the outline of a star behind it.
+#[test]
+fn a_super_smooth_node_is_a_star_with_the_drawn_path_and_a_dot() {
+    // Marked, the length of a handle, and whether the outline passes elsewhere.
+    for (marked, handle, elsewhere) in [(false, 250.0, false), (true, 250.0, true), (true, 0.0, false)] {
+        for edged in [false, true] {
+            let what = format!("marked: {marked}, handle: {handle}, marks with an edge: {edged}");
+            let mut app = app();
+            app.session
+                .edit("a path", |font| {
+                    font.glyph_mut("A")?.layers[0].shapes = vec![bowl(marked, handle)];
+                    Ok(())
+                })
+                .unwrap();
+            app.drain();
+            edit(&mut app, "A");
+            shell(&mut app, "view.setZoom", json!({"size": 1000, "center": [50, 200]}));
+            if edged {
+                hollow(&mut app);
+            }
+            let t = app.models.canvas_tokens.clone();
+            let shapes = painted(&app, paint::nodes::shapes);
+            let stars: Vec<Pos2> = shapes
+                .iter()
+                .filter_map(|s| match s {
+                    Shape::Vec(parts) => parts.iter().find_map(|p| if let Shape::Mesh(m) = p { Some(m.vertices[0].pos) } else { None }),
+                    _ => None,
+                })
+                .collect();
+            let radius = |s: &Shape| if let Shape::Circle(c) = s { Some((c.center, c.radius)) } else { None };
+            let circles: Vec<(Pos2, f32)> = shapes.iter().filter_map(radius).collect();
+            let dots: Vec<Pos2> = circles.iter().filter(|(_, r)| *r < t.handle_radius * 0.9).map(|(at, _)| *at).collect();
+            let smooth = circles.iter().filter(|(_, r)| *r == t.smooth_node_radius).count();
+            let drawn = count(&painted(&app, paint::outline::shapes), t.handle_line);
+            let has = usize::from(elsewhere);
+            assert_eq!((stars.len(), dots.len(), drawn, smooth), (has, has, has, 1 - has), "{what}");
+            let gray =
+                |s: &Shape| matches!(s, Shape::Path(p) if p.closed && p.points.len() == 10 && p.stroke.color == ColorMode::Solid(t.handle_line));
+            let node = shapes.iter().position(|s| radius(s).is_some_and(|(_, r)| r == t.smooth_node_radius));
+            let behind = shapes.iter().position(gray);
+            assert_eq!(behind.is_some(), marked && !elsewhere, "{what}");
+            assert!(behind.is_none() || behind < node, "{what}: the star lies under the node");
+            if elsewhere {
+                assert!((stars[0] - dots[0]).length() > 2.0, "{what}: {stars:?} {dots:?}");
+            }
+            shell(&mut app, "view.showNodes", json!({"on": false}));
+            assert_eq!(count(&painted(&app, paint::outline::shapes), t.handle_line), 0, "{what}: without nodes only the outline shows");
+        }
+    }
+}
+
+/// The key on a corner between two lines changes nothing, and the status line says why.
+#[test]
+fn the_super_smooth_key_beside_a_line_says_why_it_does_nothing() {
+    let mut app = app();
+    run(&mut app, "path.addRectangle", json!({"glyph": "A", "x": 0, "y": 0, "width": 200, "height": 200}));
+    edit(&mut app, "A");
+    shell(&mut app, "selection.set", json!({"points": [[0, 0]]}));
+    let before = layer_a(&app);
+    let _ = crate::control::dispatch(&mut app, "ui.key", &json!({"key": "Return", "alt": true, "shift": true}));
+    app.drain();
+    assert!(app.status.contains("only a node between two curves"), "{}", app.status);
+    assert_eq!(layer_a(&app), before);
+}

@@ -76,7 +76,7 @@ craft::ui::words! {
         /// The program list's title.
         program: "glyphcraftTtDebugger.program" = "Glyph program";
         /// An empty glyph program.
-        no_program: "glyphcraftTtDebugger.noProgram" = "The glyph has no instructions.";
+        no_program: "glyphcraftTtDebugger.noProgram" = "No instructions";
         /// The tooltip of an instruction line.
         breakpoint_tip: "glyphcraftTtDebugger.breakpointTip" = "Click to set or clear a breakpoint";
         /// The glyph pane's name.
@@ -286,7 +286,7 @@ pub fn view(ui: &mut Ui, st: &DebuggerState, sent: &mut Vec<Msg>) {
 fn status_line(words: &DebuggerWords, t: &Tongue, r: &Value) -> String {
     let step = r.get("step").and_then(Value::as_u64).unwrap_or(0).to_string();
     if let Some(e) = r.get("error").and_then(Value::as_str) {
-        return words.failed.fill(&[("step", step.as_str()), ("error", &t.message(e))]).to_string();
+        return words.failed.fill(&[("step", step.as_str()), ("error", &plain_text::reason(t, e, None))]).to_string();
     }
     if r.get("hinting") == Some(&Value::Bool(false)) {
         return words.hinting_off.as_str().to_string();

@@ -285,7 +285,7 @@ fn layer_display_is_a_query_and_refuses_what_it_cannot_describe() {
     let before = s.doc().unwrap().font.clone();
     let r = run(&mut s, "layer.display", json!({"glyph": "host"}));
     assert_eq!((r["glyph"].clone(), r["side"].clone(), r["width"].clone()), (json!("host"), json!("foreground"), json!(600.0)));
-    assert_eq!(r["components"][0]["state"], json!("aligned"));
+    assert_eq!(r["components"][0]["state"], json!("horizontal"), "a part alone on its layer keeps its height");
     assert_eq!(r["atLocation"], Value::Null);
     let named = run(&mut s, "layer.display", json!({"glyph": "host", "layer": "m01"}));
     assert_eq!(named["layer"], json!("m01"));
@@ -312,9 +312,9 @@ fn stem_session(tt: &[TtInstruction]) -> (Session, String) {
     let second = out["masters"][0]["id"].as_str().unwrap().to_string();
     s.edit("setup", |font| {
         let def = |name: &str, horizontal: bool| StemDef { name: name.into(), horizontal, ..StemDef::default() };
-        font.stems = Arc::new(vec![def("lc bar", true), def("lc stem", false)]);
+        font.stems = vec![def("lc bar", true), def("lc stem", false)].into();
         for m in Arc::make_mut(&mut font.masters).iter_mut() {
-            m.stem_values = vec![60.0, 80.0];
+            m.stem_values = glyphcraft_model::Keyed::as_read(vec![60.0, 80.0]);
         }
         let mut g = font.glyph_mut("I")?;
         let layer = g.layer_mut("m01").unwrap();
