@@ -215,7 +215,7 @@ pub(crate) fn moved(app: &mut GlyphCraftApp, was: &Was) {
     if app.view.selected().target() == was.target() {
         if was.was_elsewhere() {
             // One change took the drawing away and the next one brought it back: nobody saw another.
-            let Selected { selection, focus, image, .. } = was.selected().clone();
+            let Selected { selection, focus, image, .. } = was.selected().copy();
             app.edit_selected(|selected| (selected.selection, selected.focus, selected.image) = (selection, focus, image));
             follow(app);
         }
@@ -234,7 +234,7 @@ pub(crate) fn moved(app: &mut GlyphCraftApp, was: &Was) {
 /// A copy of what is selected, in line with the font as it is now. [`put`] selects what becomes of it.
 fn in_line(app: &mut GlyphCraftApp) -> Selected {
     app.hear();
-    let mut selected = app.view.selected().clone();
+    let mut selected = app.view.selected().copy();
     bring(app, &mut selected);
     selected
 }
@@ -274,7 +274,7 @@ pub(crate) fn select_for_next(app: &mut GlyphCraftApp, selection: Selection) {
 /// before is selected again.
 pub(crate) fn settle(app: &mut GlyphCraftApp) {
     if app.tools.past.expects() {
-        let mut selected = app.view.selected().clone();
+        let mut selected = app.view.selected().copy();
         app.tools.past.settle(&mut selected.selection);
         put(app, selected);
     }
@@ -656,7 +656,7 @@ pub fn adopt(app: &mut GlyphCraftApp, value: &Value) {
 
 fn after_command(app: &mut GlyphCraftApp, selection: Option<Selection>) {
     app.hear();
-    let mut selected = app.view.selected().clone();
+    let mut selected = app.view.selected().copy();
     let given = selection.is_some();
     if let Some(selection) = selection {
         app.tools.past.expect_next(selection.clone());

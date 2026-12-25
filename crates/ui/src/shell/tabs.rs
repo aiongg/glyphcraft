@@ -150,7 +150,7 @@ impl GlyphCraftApp {
 
     pub(crate) fn edit_selected(&mut self, edit: impl FnOnce(&mut Selected)) {
         self.hear();
-        let mut selected = self.view.selected().clone();
+        let mut selected = self.view.selected().copy();
         edit(&mut selected);
         if !selected.same_as(self.view.selected()) || selected.is_ahead() {
             self.tab(selects(None, selected, false));
@@ -425,7 +425,7 @@ fn take_view(app: &mut GlyphCraftApp, (document, id): (Option<DocId>, Option<u64
     }
     app.images.let_go();
     app.knobs = Default::default();
-    let mut kept = selected.clone();
+    let mut kept = selected.copy();
     let past = app.tools.park(&app.session, document, id, &mut kept);
     // While an interaction goes on the state holds what was selected before the previews, and has it when they are withdrawn.
     if app.session.interaction().is_none()

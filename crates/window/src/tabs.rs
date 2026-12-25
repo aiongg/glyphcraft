@@ -93,6 +93,12 @@ impl Selected {
         self.taken == Taken::Before
     }
 
+    /// A copy to change and to select, which holds nothing: the state takes that from the numbers ([`TabAct::Select`]).
+    pub fn copy(&self) -> Selected {
+        let (selection, focus) = (self.selection.clone(), self.focus.clone());
+        Selected { target: self.target.clone(), selection, focus, image: self.image, ..Selected::default() }
+    }
+
     /// Whether the same numbers are selected in both.
     pub fn same_as(&self, other: &Selected) -> bool {
         self.selection == other.selection && self.focus == other.focus && self.image == other.image
