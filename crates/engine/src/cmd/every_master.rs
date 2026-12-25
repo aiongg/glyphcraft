@@ -24,9 +24,10 @@
 //! - Nodes, paths and components are the same by their place in the list. An anchor is found by its name, a corner, cap or
 //!   segment component or brush by its kind and the nodes it sits on ([`super::attachment_match`]). A layer that has
 //!   the anchor already which a step adds, or lacks the one it removes, is as it should be and is not listed.
-//! - The others get only what the step did to the layer in hand; Paste alone gives each its own in any case. When that is the same after the step as before, so are they,
+//! - The others get only what the step did to the layer in hand. When that is the same after the step as before, so are they,
 //!   whatever the reply says: the fonts before and after are compared, not the lists of what was skipped. `Free`, `EachWay`
 //!   and `Replaced` steps are made on every layer in any case, `EachWay` ones also on those built differently, each by itself.
+//!   A paste gives each layer its own, also when the one in hand gets nothing.
 //! - A glyph that is in the end as it was before the batch keeps its last-change time, and a font that is so counts as
 //!   unchanged.
 //! - A path or a component that is locked on one of the layers which take part counts as locked on all of them ([`Locks`]), for
@@ -36,8 +37,11 @@
 //!   other goes by itself.
 //! - Deleting or cutting all there is empties the layer in hand only: whoever does that draws this one weight anew.
 //! - Cut copies the parts of all the layers it takes them from, and Paste gives each its own
-//!   ([`super::clipboard_masters`]), so that both together leave the shapes and anchors of every master as they were. What
-//!   sat on a path, such as a corner component, does not come back. A paste of anything else is made on the layer it names. A layer that matches again after a paste, as when all of the one in hand was cut, is not listed.
+//!   ([`super::clipboard_masters`]), so that both together leave every shape and anchor that was cut whole where it was, at the
+//!   end of its list, alike in every master. Some nodes of a path come back as an open path. What sat on a path, such as a
+//!   corner component, does not come back. A paste of anything else is made on the layer it names. A layer that matches again
+//!   after a paste, as when all of the one in hand was cut, is not listed.
+//! - A layer for which a paste has nothing is listed with `why: "nothing"`.
 //! - `apart` lists the layers that were built the same before the batch and are not after it, `replaced` those that were
 //!   built differently and whose drawing was made anew.
 
@@ -250,6 +254,11 @@ pub fn pastes_own(font: &Font, params: &Map<String, Value>) -> bool {
     super::clipboard::pastes_own(font, params)
 }
 
+/// Whether the `edit.paste` that `params` ask for, made on every master, has something for another than the one it names.
+pub fn pastes_into_others(font: &Font, params: &Map<String, Value>) -> bool {
+    super::clipboard::pastes_into_others(font, params)
+}
+
 /// Whether the cut that `params` ask for names nodes, shapes or anchors.
 fn cuts_drawing(params: &Map<String, Value>) -> bool {
     ["points", "shapes", "anchors"].iter().any(|key| names(params, key))
@@ -367,6 +376,8 @@ pub(super) struct EveryMaster {
     replaced: Vec<Value>,
     /// Why a layer did not take the running step, by glyph and layer.
     reasons: HashMap<(String, String), String>,
+    /// The layers for which the running step has nothing, by glyph and layer.
+    nothing: HashSet<(String, String)>,
     /// The steps name all the layers they are for.
     listed: bool,
 }
@@ -441,6 +452,7 @@ impl EveryMaster {
             named: HashSet::new(),
             replaced: Vec::new(),
             reasons: HashMap::new(),
+            nothing: HashSet::new(),
             listed,
         })
     }
@@ -646,6 +658,9 @@ impl EveryMaster {
         for entry in listed.flatten() {
             let text = |key: &str| entry.get(key).and_then(Value::as_str);
             if let (Some(glyph), Some(layer)) = (text("glyph"), text("layer")) {
+                if text("why") == Some("nothing") {
+                    self.nothing.insert((glyph.to_string(), layer.to_string()));
+                }
                 self.keep_reason(glyph, layer, text("reason").unwrap_or_default());
             }
         }
@@ -728,8 +743,10 @@ impl EveryMaster {
 
     fn refused_one(&mut self, font: &Font, glyph: &str, id: &str, reason: &str) {
         let layer = font.glyph(glyph).and_then(|g| layer_of(g, id));
-        let title = layer.map_or_else(|| id.to_string(), |l| layer_title(font, l));
-        self.skip(glyph, id, &title, "refused", reason);
+        let master = || font.masters.iter().find(|m| m.id == id).map_or_else(|| id.to_string(), |m| font.master_label(m).to_string());
+        let title = layer.map_or_else(master, |l| layer_title(font, l));
+        let nothing = self.nothing.remove(&(glyph.to_string(), id.to_string()));
+        self.skip(glyph, id, &title, if nothing { "nothing" } else { "refused" }, reason);
     }
 
     /// Makes the step with the command that finds the matching layers itself, `all`.
