@@ -1047,6 +1047,12 @@ pub(crate) fn version_loss(from: u32, to: u32, items: Vec<String>) -> Option<Val
     (!items.is_empty()).then(|| json!({ "family": "glyphs", "entries": items.len(), "what": what, "items": items }))
 }
 
+/// What a `.glyphs` file of `font` in another format version changes, by writing and reading it back
+/// ([`glyphcraft_io_glyphs::read_back_losses`]). A cancel stops it, before anything is written to disk.
+pub(crate) fn read_back_losses(font: &Font) -> Result<Vec<String>> {
+    glyphcraft_io_glyphs::read_back_losses(font, &crate::work::cancelled).ok_or(crate::EngineError::Cancelled)
+}
+
 fn family_name(f: Family) -> &'static str {
     match f {
         Family::Glyphs => "glyphs",
@@ -1329,10 +1335,13 @@ pub(crate) fn prepare_save(font: &Font, path: &Path, format: SaveFormat) -> Resu
     let stated = if format.is_ufo() { crate::stated_placement::as_stated(font) } else { None };
     let font: &Font = stated.as_ref().unwrap_or(font);
     // A command that saves a document prepared it, and named this; one that converts files did not.
-    let (in_version, named) = match format {
+    let (in_version, mut named) = match format {
         SaveFormat::Glyphs | SaveFormat::GlyphsPackage => glyphcraft_io_glyphs::in_written_version(font),
         _ => (std::borrow::Cow::Borrowed(font), Vec::new()),
     };
+    if matches!(in_version, std::borrow::Cow::Owned(_)) {
+        named.extend(read_back_losses(&in_version)?);
+    }
     let changed = version_loss(font.source.kept_version(), font.source.glyphs_version.unwrap_or(3), named);
     let font: &Font = &in_version;
     let mut losses = loss_report(font, format);

@@ -98,8 +98,13 @@ pub(crate) fn take_params(d: &mut Dict) -> Params {
     Params(unread::take_items(d, "customParameters", false, |v| read_param(v).map(|p| (p, true))))
 }
 
+/// The value of a parameter as it is written.
+pub(crate) fn written_value(p: &Param) -> Value {
+    if p.name == glyphcraft_model::axes::AXIS_MAPPINGS { number_keys(&p.value) } else { p.value.clone() }
+}
+
 pub(crate) fn write_param(p: &Param) -> Value {
-    let value = if p.name == glyphcraft_model::axes::AXIS_MAPPINGS { number_keys(&p.value) } else { p.value.clone() };
+    let value = written_value(p);
     let mut e = vec![("name".into(), spelled(&p.name, &p.extra, "name")), ("value".into(), value)];
     if p.disabled {
         e.push(("disabled".into(), int(1)));

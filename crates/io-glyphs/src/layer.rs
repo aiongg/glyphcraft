@@ -587,7 +587,7 @@ fn push_content(e: &mut Vec<(Str, Value)>, c: Content, version: u32, at: &str) -
 
 /// A hint as this version writes it: as stored, or converted from the dictionary a UFO's
 /// glyphsLib key holds ([`hint_from_ufo`]). `None` for a hint of another format.
-fn hint_value(h: &Hint, version: u32) -> Option<Value> {
+pub(crate) fn hint_value(h: &Hint, version: u32) -> Option<Value> {
     match h.family {
         glyphcraft_model::Family::Glyphs => Some(h.value.clone()),
         glyphcraft_model::Family::Ufo => hint_from_ufo(&h.value, version),
