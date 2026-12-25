@@ -370,7 +370,7 @@ fn a_failed_copy_is_reported_once_and_written_again() {
     s.recovery_tick(now, false);
     assert_eq!(calls(&log), write);
     let fail =
-        |log: &Arc<Mutex<Log>>| log.lock().unwrap().problem = Some(Problem { text: "the disk is full".into(), documents: vec![id], lasting: vec![] });
+        |log: &Arc<Mutex<Log>>| log.lock().unwrap().problem = Some(Problem { documents: vec![(id, "the disk is full".into())], lasting: vec![] });
     for (told, wait) in [(true, 30.0), (false, 60.0), (false, 120.0), (false, 240.0), (false, 480.0), (false, 600.0), (false, 600.0)] {
         fail(&log);
         let tick = s.recovery_tick(now, true);
@@ -455,7 +455,7 @@ fn a_lost_focus_a_lasting_failure_and_other_trouble_are_kept_apart() {
     s.recovery_tick(40.0, false);
     assert_eq!(calls(&log), [format!("write {id}")]);
 
-    log.lock().unwrap().problem = Some(Problem { text: "too large".into(), documents: vec![id], lasting: vec![id] });
+    log.lock().unwrap().problem = Some(Problem { documents: vec![(id, "too large".into())], lasting: vec![id] });
     let tick = s.recovery_tick(41.0, false);
     assert_eq!((tick.failure.is_some(), tick.next), (true, None));
     s.recovery_tick(9000.0, true);
@@ -477,7 +477,7 @@ fn a_lost_focus_hurries_one_copy_of_each_document() {
     s.recovery_start(Some(Box::new(Fake(Arc::clone(&log)))));
     let bad = s.active().unwrap().id;
     s.recovery_tick(0.0, true);
-    log.lock().unwrap().problem = Some(Problem { text: "the disk is nearly full".into(), documents: vec![bad], lasting: vec![] });
+    log.lock().unwrap().problem = Some(Problem { documents: vec![(bad, "the disk is nearly full".into())], lasting: vec![] });
     s.recovery_tick(1.0, false);
     s.execute("file.new", &json!({})).unwrap();
     s.execute("glyph.newGlyph", &json!({"name": "b0"})).unwrap();
@@ -548,8 +548,8 @@ impl Worker {
                 }
                 4..6 if stopped => {}
                 end => {
-                    let problem = self.problem.get_or_insert_with(|| Problem { text: "no room".into(), documents: vec![], lasting: vec![] });
-                    problem.documents.push(document);
+                    let problem = self.problem.get_or_insert_with(|| Problem { documents: vec![], lasting: vec![] });
+                    problem.documents.push((document, format!("no room for {document}")));
                     if end == 7 {
                         problem.lasting.push(document);
                         self.lasting.insert((document, revision));
@@ -588,7 +588,7 @@ impl RecoveryHost for Working {
     fn problem(&mut self) -> Option<Problem> {
         let mut w = self.0.lock().unwrap();
         let problem = w.problem.take();
-        w.told_failed = problem.iter().flat_map(|p| p.documents.clone()).collect();
+        w.told_failed = problem.iter().flat_map(|p| p.documents.iter().map(|(id, _)| *id)).collect();
         problem
     }
     fn busy(&mut self) -> bool {
@@ -667,17 +667,17 @@ fn copies_keep_their_rules_in_any_order_of_events() {
 
             let failed_before = !failing.is_empty();
             failing.retain(|id| !w.told_written.contains(id));
-            let mut untold = false;
+            let mut untold = None;
             for id in std::mem::take(&mut w.told_failed) {
-                if unsaved.contains_key(&id) && known.contains(&id) {
-                    untold |= failing.insert(id);
+                if unsaved.contains_key(&id) && known.contains(&id) && failing.insert(id) {
+                    untold.get_or_insert(format!("no room for {id}"));
                 }
             }
             failing.retain(|id| unsaved.contains_key(id));
             known.retain(|id| unsaved.contains_key(id));
-            assert_eq!(tick.failure.is_some(), untold, "{at}: a failure");
+            told += u32::from(untold.is_some());
+            assert_eq!(tick.failure, untold, "{at}: a failure");
             assert_eq!(tick.works_again, failed_before && failing.is_empty(), "{at}: the end of the failures");
-            told += u32::from(untold);
 
             for id in std::mem::take(&mut w.discarded) {
                 assert!(!unsaved.contains_key(&id), "{at}: the copy of unsaved work goes");
