@@ -288,7 +288,7 @@ pub fn dot(ui: &mut Ui, name: &str, fill: Option<egui::Color32>, on: bool) -> bo
 pub fn row(ui: &mut Ui, icon: Option<Icon>, words: &str, quiet: &str, on: bool) -> Response {
     let look = Look::of(ui);
     let rect = room(ui, ui.available_width(), size::row(32.0));
-    let response = press_on(ui, rect, ui.scope_id().with(("row", words)), words, true, on);
+    let response = press_on(ui, rect, ui.scope_id().with(("row", key(ui, words))), words, true, on);
     if on || response.hovered() {
         ui.painter().rect_filled(rect, look.radius, if on { look.soft } else { look.hover });
     }

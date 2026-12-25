@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use glyphcraft_model::{Font, Master};
+use glyphcraft_model::{Axis, Font, Master, PerAxis};
 use glyphcraft_textlayout::Text as Typed;
 use glyphcraft_tools::{Item as Part, Selection};
 
@@ -109,10 +109,15 @@ fn masters(base: &Font, change: impl FnOnce(&mut Vec<Master>)) -> Font {
 
 /// The base with the axes at these places of its list, a new one for a place it has none at.
 fn axes(base: &Font, tags: &[&str], place: [Option<usize>; 3]) -> Font {
-    let at = |master: &Master| -> Vec<f64> { tags.iter().zip(place).map(|(_, from)| from.map_or(100.0, |i| master.location[i])).collect() };
-    let places: Vec<Vec<f64>> = base.masters.iter().map(at).collect();
-    let font = font(tags, &places.iter().map(Vec::as_slice).collect::<Vec<_>>());
-    with_glyphs(&font, &GLYPHS)
+    let new = |tag: &str| Axis { name: tag.into(), tag: tag.into(), ..Axis::default() };
+    let list: Vec<Axis> = tags.iter().zip(place).map(|(tag, from)| from.map_or_else(|| new(tag), |i| base.axes[i].clone())).collect();
+    let mut font = base.clone();
+    *font.axes.edit() = list;
+    let added: Vec<_> = font.axes.iter().map(|axis| axis.id).filter(|id| base.axes.place(*id).is_none()).collect();
+    for master in Arc::make_mut(&mut font.masters) {
+        added.iter().for_each(|id| master.location.set(*id, 100.0));
+    }
+    font
 }
 
 struct Row {
@@ -228,15 +233,15 @@ fn table(base: &Font) -> Vec<Row> {
         ),
         row(
             "a master goes elsewhere",
-            vec![(masters(base, |masters| masters[1].location = vec![800.0, 18.0]), &[])],
+            vec![(masters(base, |masters| masters[1].location = PerAxis::as_read(vec![800.0, 18.0])), &[])],
             &[("lines", "400,30 | 800,18 m1 | 100,50"), ("stands", "800,18 m1")],
             &[],
         ),
         row(
             "a master goes past a line and on, in two steps",
             vec![
-                (masters(base, |masters| masters[1].location = vec![300.0, 18.0]), &[]),
-                (masters(base, |masters| masters[1].location = vec![700.0, 18.0]), &[]),
+                (masters(base, |masters| masters[1].location = PerAxis::as_read(vec![300.0, 18.0])), &[]),
+                (masters(base, |masters| masters[1].location = PerAxis::as_read(vec![700.0, 18.0])), &[]),
             ],
             &[("lines", "300,30 | 700,18 m1 | 100,50"), ("stands", "700,18 m1")],
             &[],
@@ -297,7 +302,7 @@ fn what_the_window_has_of_a_font_goes_along_with_each_change() {
             window.state = begun.clone();
             // A change that is withdrawn leaves the font as it was, so no other can follow it.
             for (i, (font, renames)) in steps.iter().enumerate().take(if kept { steps.len() } else { 1 }) {
-                let odd = Arc::new(with_glyphs(&masters(&base, |masters| masters[1].location = vec![120.0, 18.0]), &[GLYPHS[3]]));
+                let odd = Arc::new(with_glyphs(&masters(&base, |masters| masters[1].location = PerAxis::as_read(vec![120.0, 18.0])), &[GLYPHS[3]]));
                 let names = |window: &Window| Reading::from_iter(read(window).into_iter().filter(|(what, _)| !["lines", "stands"].contains(what)));
                 let before = names(&window);
                 window.tell(fonts[i], &odd, &[], true);
@@ -348,7 +353,7 @@ fn a_change_counts_for_its_font_alone() {
 fn a_change_of_the_font_ends_a_drag() {
     let base = base();
     let renamed = Arc::new(with_glyphs(&base, &[GLYPHS[0], ("E", GLYPHS[1].1), GLYPHS[2], GLYPHS[3]]));
-    let heavier = |to: f64| Arc::new(masters(&base, |masters| masters[1].location = vec![to, 18.0]));
+    let heavier = |to: f64| Arc::new(masters(&base, |masters| masters[1].location = PerAxis::as_read(vec![to, 18.0])));
     let (shown, after) = (heavier(1200.0), heavier(1300.0));
     for (shown, after, renames, to, letters) in [
         (None, &renamed, &[("B", "E")][..], 600.0, "/A /E "),

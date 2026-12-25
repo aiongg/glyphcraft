@@ -53,7 +53,8 @@ fn assign_background_takes_an_open_document_and_asks_for_unmatched_masters() {
 
     let opened = open(&mut app, json!({"command": "path.assignBackground", "params": {"glyphs": ["A"]}}));
     assert_eq!(opened["dialog"], "dialog.assignBackground");
-    call(&mut app, "ui.dialog.set", json!({"field": "source", "value": "0"}));
+    let source = glyphcraft_engine::doc_ref::of(app.session.documents()[0].id);
+    call(&mut app, "ui.dialog.set", json!({"field": "source", "value": source}));
     let asked = call(&mut app, "ui.dialog.confirm", json!({}));
     assert_eq!(asked["result"]["unmatched"].as_array().unwrap().len(), 1, "{asked}");
     let first = app.session.font().unwrap().masters[0].id.clone();

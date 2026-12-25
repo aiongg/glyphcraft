@@ -112,6 +112,7 @@ icon_set![
     "node-line-curve",
     "node-loose",
     "node-smooth",
+    "node-star",
     "node-start",
     "note-arrow",
     "note-circle",

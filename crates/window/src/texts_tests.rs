@@ -10,7 +10,7 @@ use glyphcraft_textlayout::Item;
 use crate::edit::EditAct;
 use crate::stand::Stand;
 use crate::testing::{Window, at, font};
-use crate::texts::{Own, RowId, Text, TextId};
+use crate::texts::{Offer, Own, RowId, Text, TextId};
 
 /// Edit over `font` with one line, whose rows stand at `places`: a letter each.
 fn line(font: &Arc<Font>, places: &[&[f64]]) -> (Window, TextId) {
@@ -167,4 +167,24 @@ fn a_row_that_comes_back_goes_along_with_the_others() {
     assert_eq!((window.places(id), window.row(id, 1)), (vec![vec![500.0, 72.0], vec![900.0, 72.0]], gone));
     window.edit(EditAct::Step { redo: true });
     assert_eq!(window.places(id), [[500.0, 72.0]]);
+}
+
+/// An offered text one wrote in, or kept, is offered again by the step back, and is the person's again by the step forward.
+#[test]
+fn a_step_back_offers_a_text_again() {
+    let font = font(&["wght"], &[&[100.0], &[900.0]]);
+    let offered = Offer { by: "test", name: "a".into(), text: Text::new(vec![Item::Missing('a')], at(&[100.0]), 80.0), hold: None };
+    for how in ["kept", "written"] {
+        let (mut window, _) = line(&font, &[&[100.0]]);
+        window.edit(EditAct::Offer(offered.clone()));
+        let id = window.stack().strip().unwrap().text.id;
+        window.edit(if how == "kept" { EditAct::Keep } else { EditAct::Write { text: id, range: 0..0, items: vec![Item::Missing('b')] } });
+        let state = |window: &Window| (window.stack().mine().len(), window.stack().strip().map(|offer| offer.text.id));
+        assert_eq!(state(&window), (2, None), "{how}");
+        window.edit(EditAct::Step { redo: false });
+        assert_eq!(state(&window), (1, Some(id)), "{how}, back");
+        assert_eq!(window.stack().get(id).unwrap().items.len(), 1, "{how}, back");
+        window.edit(EditAct::Step { redo: true });
+        assert_eq!(state(&window), (2, None), "{how}, again");
+    }
 }

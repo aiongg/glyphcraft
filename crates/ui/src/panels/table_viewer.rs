@@ -83,7 +83,7 @@ craft::ui::words! {
         left_out: template "glyphcraftTableViewer.leftOut" = "Some records are left out; the viewer holds up to {n}.";
         bytes: "glyphcraftTableViewer.bytes" = "Bytes";
         /// Where the selected record is in the table, and its size.
-        range: count "glyphcraftTableViewer.range" = "Bytes {start} to {end} ({n} bytes)" | "Bytes {start} to {end} ({n} bytes)";
+        range: count "glyphcraftTableViewer.range" = "Bytes {start} to {end} ({n} byte)" | "Bytes {start} to {end} ({n} bytes)";
         hex: "glyphcraftTableViewer.hex" = "Hex";
         lines: "glyphcraftTableViewer.lines" = "Lines";
         empty_text: "glyphcraftTableViewer.emptyText" = "The text is empty.";

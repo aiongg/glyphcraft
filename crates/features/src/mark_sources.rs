@@ -195,7 +195,15 @@ impl<'a> MarkSources<'a> {
             }
         }
         if count > 0 {
-            warnings.push(format!("{count} anchors are not in every master, so they vary over the layers that have them: {}", listed(&shown, count)));
+            warnings.push(format!(
+                "{count} {anchors}: {}",
+                listed(&shown, count),
+                anchors = glyphcraft_model::noun(
+                    count,
+                    "anchor is not in every master, so it varies over the layers that have it",
+                    "anchors are not in every master, so they vary over the layers that have them"
+                )
+            ));
         }
 
         let attaches = |name: &str| match anchor_kind(name) {
@@ -222,7 +230,15 @@ impl<'a> MarkSources<'a> {
             }
         }
         if count > 0 {
-            warnings.push(format!("{count} anchors are not in the default master, so the font does not have them: {}", listed(&shown, count)));
+            warnings.push(format!(
+                "{count} {anchors}: {}",
+                listed(&shown, count),
+                anchors = glyphcraft_model::noun(
+                    count,
+                    "anchor is not in the default master, so the font does not have it",
+                    "anchors are not in the default master, so the font does not have them"
+                )
+            ));
         }
     }
 }

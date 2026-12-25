@@ -321,7 +321,7 @@ fn a_file_dropped_on_an_image_layer_becomes_its_image() {
     let layer = app.models.layers.all.iter().find(|r| r.is_backup()).unwrap().id.clone();
     shell(&mut app, "layers.select", json!({"layer": layer}));
     let (png, svg) = (vec![dir.join("x.PNG")], vec![dir.join("x.svg")]);
-    assert_eq!(layer_image(&app, &png), None, "a layer that is no colour layer");
+    assert_eq!(layer_image(&app, &png), None, "a layer that is no color layer");
     let with = |file: &PathBuf| json!({"glyph": "A", "layer": layer, "path": file.to_string_lossy()});
 
     run(&mut app, "layer.convertToIColor", json!({"glyph": "A", "layer": layer}));

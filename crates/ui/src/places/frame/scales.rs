@@ -4,7 +4,7 @@
 //! between; a double click goes back to where the font starts from. The arrow keys go from stop to stop.
 
 use egui::{Align, CursorIcon, EventFilter, Id, Key, Layout, Modifiers, Rect, Response, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
-use glyphcraft_model::{Font, axes};
+use glyphcraft_model::Font;
 
 use super::FrameWords;
 use super::blend::Bad;
@@ -82,7 +82,7 @@ pub fn of(ui: &Ui, doc: &Doc, held: usize, bad: &[Bad], plain: &str) -> Vec<Axis
     }
     for scale in doc.scales.iter() {
         let Some(axis) = font.axes.get(scale.axis) else { continue };
-        let at = |bad: &Bad| font.master(&bad.master).ok().map(|m| axes::design_value(&m.location, scale.axis));
+        let at = |bad: &Bad| font.master(&bad.master).ok().map(|m| m.location.design(&font.axes, scale.axis));
         let warns: Vec<f64> = bad.iter().filter_map(at).collect();
         let stop = |v: &f64| Stop {
             v: *v,

@@ -271,3 +271,30 @@ fn a_script_without_a_list_has_the_words_of_the_story_in_it() {
     assert!(read.len() > 40 && held.len() > 2 && held.iter().all(|word| word.contains('ج')) && !made_up(&held, "ج"), "{held:?} {read:?}");
     assert!(read.iter().chain(&held).chain([&first]).all(|word| word.chars().count() > 1 && story.contains(word.as_str())), "{first} {read:?}");
 }
+
+/// What is kept with the order of the letters is made from which of them are drawn and from the family name too.
+#[test]
+fn the_order_is_another_once_letters_get_drawn_or_the_family_another_name() {
+    let mut s = font_of(&[0x61, 0x62], &[0x63]);
+    let mut doc = Doc::read(&mut s, None).unwrap();
+    type Edit = fn(&mut glyphcraft_model::Font);
+    let cases: [(&str, bool, Edit); 4] = [
+        ("an outline moves", false, |font| font.glyph_mut("uni0061").unwrap().layers[0].width += 10.0),
+        ("an empty letter is drawn", true, |font| {
+            let shapes = font.glyph("uni0061").unwrap().layers[0].shapes.clone();
+            font.glyph_mut("uni0063").unwrap().layers[0].shapes = shapes;
+        }),
+        ("a letter is emptied", true, |font| font.glyph_mut("uni0062").unwrap().layers[0].shapes = Default::default()),
+        ("the family is renamed", true, |font| font.family_name = "Hebrew".into()),
+    ];
+    for (what, another, edit) in cases {
+        s.edit(what, |font| {
+            edit(font);
+            Ok(())
+        })
+        .unwrap();
+        let now = Doc::read(&mut s, Some(&doc)).unwrap();
+        assert_eq!(!Rc::ptr_eq(&now.order, &doc.order), another, "{what}");
+        doc = now;
+    }
+}

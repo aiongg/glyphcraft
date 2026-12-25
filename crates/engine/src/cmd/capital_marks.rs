@@ -18,17 +18,17 @@ use crate::params::{Params, TargetKind as K};
 use crate::{Result, Session};
 
 const ID: &str = "glyph.addFormForCapitals";
-const LABEL: &str = "Add Form for Capitals";
+const LABEL: &str = "Add Uppercase Form";
 const SUFFIX: &str = ".case";
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "glyph.addFormForCapitals",
-            "Add Form for Capitals",
+            "Add Uppercase Form",
             [],
             None,
-            "{glyphs: [names]} copies each mark, with everything but its code points, to NAME.case right after it, and has every capital that is built with the mark refer to the form instead: in every master and every intermediate, alternate or color layer, with its placement and settings kept. Backup layers stay as they are, and so do locked capitals. Refused: a glyph that is no mark, a form for capitals itself, and a mark whose form is there → {glyphs: [forms], capitals: [names], skipped: [{glyph, reason}]}",
+            "{glyphs: [names]} copies each mark, with everything but its code points, to NAME.case right after it, and has every capital that is built with the mark refer to the form instead: in every master and every intermediate, alternate or color layer, with its placement and settings kept. Backup layers stay as they are, and so do locked capitals. Refused: a glyph that is no mark, an uppercase form itself, and a mark whose form is there → {glyphs: [forms], capitals: [names], skipped: [{glyph, reason}]}",
             has_doc,
             add_form_for_capitals
         )
@@ -72,7 +72,7 @@ fn add_form_for_capitals(s: &mut Session, v: &Value) -> Result<Value> {
             return Err(p.bad(format!("`{mark}` is no mark")));
         }
         if mark.ends_with(SUFFIX) {
-            return Err(p.bad(format!("`{mark}` is a form for capitals itself")));
+            return Err(p.bad(format!("`{mark}` is an uppercase form itself")));
         }
         let form = format!("{mark}{SUFFIX}");
         if form.len() > MAX_NAME_LEN {

@@ -1,5 +1,6 @@
-//! The list of the groups of a side: first the glyphs without one, then every group with its members and their number. A
-//! search finds a group by any member. Glyphs that are dragged here go into the group under the pointer.
+//! The list of the groups of a side: first the glyphs without one, then every group with its members and their number, and
+//! with its name where that is not the name of the glyph it goes by. A search finds a group by its name or any member.
+//! Glyphs that are dragged here go into the group under the pointer.
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -145,9 +146,11 @@ impl Page {
                             picture(ui, &view, ink, lead, (rect, part::STRIP_GLYPH));
                         }
                     };
-                    let (name, many) = (others(&view, group), Tongue::of(ui).count(group.members.len()));
+                    let (own, many) = (group.own_name().unwrap_or_default(), Tongue::of(ui).count(group.members.len()));
+                    let others = others(&view, group);
+                    let name = if own.is_empty() { others } else { format!("{own}  {others}") };
                     let drawn = |ui: &Ui, room: Rect| draw_others(ui, &view, ink, group, room);
-                    Row::new(("group", &group.name), &name).paint(LEAD, &paint).drawn(&drawn).quiet(&many).on(on).show(ui)
+                    Row::new(("group", &group.name), &name).paint(LEAD, &paint).before(own).drawn(&drawn).quiet(&many).on(on).show(ui)
                 }
                 None => {
                     let paint = |ui: &Ui, rect: Rect| icon::paint(ui.painter(), rect, Icon::Empty, size::icon(), Look::of(ui).icon);
@@ -263,7 +266,8 @@ impl Page {
     }
 
     /// The popover of New Group: the glyph it begins with, one without a group until another one is searched. It stays
-    /// open, and the next glyphs go into the group it made.
+    /// open, and the next glyphs go into the group it made. A glyph that is in a group begins none: its group shows, and
+    /// the popover names it. Such a glyph leaves its group by [`Page::put_selected`] or a drag.
     fn begin(&mut self, ui: &mut Ui, opener: &Response, all: &Both, cx: &mut PlaceCx<'_>, words: &GroupWords) {
         let mut search = std::mem::take(&mut self.beginning);
         let there = all.of(self.side);
@@ -274,15 +278,27 @@ impl Page {
             None => !find.is_empty() || there.of(name).is_none(),
         };
         let into = into.map(|group| Pick::Into(group.name.clone()));
-        let title = if into.is_some() { "" } else { words.first_glyph.as_str() };
+        let title = match &self.grouped {
+            _ if into.is_some() => "",
+            Some(grouped) => grouped.as_str(),
+            None => words.first_glyph.as_str(),
+        };
         let picked = choose_glyph(ui, opener, (words.new_group.as_str(), title), &mut search, free, cx, words);
         self.beginning = search;
         match picked {
-            None => self.growing = false,
-            Some(Some(glyph)) => {
-                self.put_along(&[glyph], into.as_ref().unwrap_or(&Pick::New), cx);
-                self.growing = true;
-            }
+            None => (self.growing, self.grouped) = (false, None),
+            Some(Some(glyph)) => match of(&glyph).filter(|_| into.is_none()) {
+                Some(group) => {
+                    self.grouped = Some(format!("{glyph}, {}", super::super::fill(words.in_group.as_str(), "group", &group.name)));
+                    self.growing = false;
+                    self.find.clear();
+                    self.choose(Some(group.name.clone()));
+                }
+                None => {
+                    self.put_along(&[glyph], into.as_ref().unwrap_or(&Pick::New), cx);
+                    (self.growing, self.grouped) = (true, None);
+                }
+            },
             Some(None) => {}
         }
     }

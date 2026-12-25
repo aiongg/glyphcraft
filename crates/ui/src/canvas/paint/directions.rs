@@ -37,7 +37,7 @@ pub fn shapes(cx: &PaintCx<'_>) -> Vec<Shape> {
             continue;
         }
         let color = mark.map_or(cx.tokens.node_handle, |mark| if warns { mark.warn } else { mark.handle });
-        let found = segments(&path.node_points(), path.closed);
+        let found = segments(&path.resolved().node_points(), path.closed);
         out.extend(found.iter().filter_map(|segment| middle(cx, segment)).map(|(at, d)| arrowhead(at, d, color)));
     }
     out

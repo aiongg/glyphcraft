@@ -19,6 +19,7 @@ use glyphcraft_interp::astray::{Astray, AstrayPath};
 use glyphcraft_interp::compat::{Crossing, Mismatch, MismatchKind};
 use glyphcraft_interp::instance::{interpolate_layer, is_drawn, options_for, source_weights};
 use glyphcraft_interp::{Designspace, GlyphSources, InterpOptions, Location};
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, Layer, NodeKind, Path, Shape};
 use glyphcraft_pathops::Contour;
 use glyphcraft_pathops::weight::{self, Flaw};
@@ -119,7 +120,7 @@ impl Styles {
         self.0.get_or_init(|| {
             let calculated = font.instances.iter().enumerate().filter(|(_, i)| i.kind.is_none() && i.exports);
             let one = |(index, instance): (usize, &glyphcraft_model::Instance)| {
-                let (designspace, _) = Designspace::for_static(font, &instance.location).ok()?;
+                let (designspace, _) = Designspace::for_static(font, &instance.location.in_order(&font.axes)).ok()?;
                 let location = designspace.instance_location(font, index).ok()?;
                 let name = target::instance_name(instance).to_string();
                 Some(Style { index, name, designspace, location, options: options_for(font, index).ok()? })
@@ -155,15 +156,15 @@ impl Styles {
 }
 
 /// The causes of `glyph`, the one to show and to repair first at the front; none when its drawings match.
-pub(super) fn causes(font: &Font, leaders: &Leaders<'_>, glyph: &Glyph, told: &Told<'_>, styles: &Styles) -> Vec<Value> {
+pub(super) fn causes(font: &Font, data: &GlyphData, leaders: &Leaders<'_>, glyph: &Glyph, told: &Told<'_>, styles: &Styles) -> Vec<Value> {
     let mut found: Vec<(Kind, Value)> = Vec::new();
     let row = leaders.compared(glyph);
     for group in groups(leaders, glyph) {
-        of_group(font, glyph, group, &row, told, &mut found);
+        of_group(font, data, glyph, group, &row, told, &mut found);
     }
     if found.is_empty() && told.mismatches.is_empty() {
         for group in groups(leaders, glyph) {
-            found.extend(broken(font, glyph, &group));
+            found.extend(broken(font, data, glyph, &group));
         }
     }
     for (kind, value) in &mut found {
@@ -191,14 +192,36 @@ pub(super) fn causes(font: &Font, leaders: &Leaders<'_>, glyph: &Glyph, told: &T
             _ if named => continue,
             _ => (Kind::Other, None),
         };
-        let mut value = written(font, glyph, kind, Apart { layer, against, majority: false }, Extra { name, ..Extra::default() });
+        let mut value = written(font, data, glyph, kind, Apart { layer, against, majority: false }, Extra { name, ..Extra::default() });
         if let Some(value) = value.as_object_mut() {
             value.insert("stops".into(), json!(kind == Kind::Other));
             value.insert("message".into(), json!(m.to_string()));
         }
         found.push((kind, value));
     }
-    found.into_iter().map(|(_, value)| value).collect()
+    // What keeps a part from being drawn comes first: nothing about the outlines can be judged without it.
+    unpoled(font, glyph).into_iter().chain(found.into_iter().map(|(_, value)| value)).collect()
+}
+
+/// A cause for each master in which a smart part of `glyph` has no drawings for its properties.
+fn unpoled(font: &Font, glyph: &Glyph) -> Vec<Value> {
+    let mut out = Vec::new();
+    for (part, lacking) in glyphcraft_model::smart::parts_without_poles(font, glyph) {
+        let has = font.masters.iter().filter(|m| !lacking.contains(&m.id.as_str())).find_map(|m| glyph.layer(&m.id));
+        for master in font.masters.iter().filter(|m| lacking.contains(&m.id.as_str())) {
+            let Some(layer) = glyph.layer(&master.id) else { continue };
+            out.push(json!({
+                "cause": "smart",
+                "layer": layer.id,
+                "against": has.unwrap_or(layer).id,
+                "majority": true,
+                "stops": true,
+                "name": part,
+                "message": format!("{} has no drawings for the properties of {part}", master.name),
+            }));
+        }
+    }
+    out
 }
 
 /// The master and intermediate layers of `glyph` that are compared with each other, the one the others follow first.
@@ -280,9 +303,9 @@ fn counter_clockwise(path: &Path) -> Option<bool> {
 
 /// The drawings of `group`, which match, that have a flaw the others do not have. A drawing the app or a person broke can
 /// match the others node by node.
-fn broken(font: &Font, glyph: &Glyph, group: &[&Layer]) -> Vec<(Kind, Value)> {
+fn broken(font: &Font, data: &GlyphData, glyph: &Glyph, group: &[&Layer]) -> Vec<(Kind, Value)> {
     let Some((lead, others)) = group.split_first() else { return Vec::new() };
-    let (of_lead, slots, _) = layer_contours(lead);
+    let (of_lead, slots, _) = layer_contours(&lead.resolved());
     if of_lead.is_empty() {
         return Vec::new();
     }
@@ -300,13 +323,13 @@ fn broken(font: &Font, glyph: &Glyph, group: &[&Layer]) -> Vec<(Kind, Value)> {
     };
     let entry = |layer: &Layer, against: &Layer, (shape, how): (usize, &str)| {
         let apart = Apart { layer, against, majority: group.len() > 2 };
-        let mut value = written(font, glyph, Kind::Broken, apart, Extra { shape: Some(shape), ..Extra::default() });
+        let mut value = written(font, data, glyph, Kind::Broken, apart, Extra { shape: Some(shape), ..Extra::default() });
         if let Some(value) = value.as_object_mut() {
             value.insert("how".into(), json!(how));
         }
         (Kind::Broken, value)
     };
-    let others: Vec<(&Layer, Vec<Contour>)> = others.iter().map(|layer| (*layer, layer_contours(layer).0)).collect();
+    let others: Vec<(&Layer, Vec<Contour>)> = others.iter().map(|layer| (*layer, layer_contours(&layer.resolved()).0)).collect();
     // What the first has against every other one is its own.
     let own: Vec<_> = others.iter().map_while(|(layer, drawn)| Some((*layer, flaw(drawn, &of_lead)?))).collect();
     if let Some((against, what)) = own.first().filter(|_| own.len() == others.len()) {
@@ -334,6 +357,7 @@ struct Extra {
 
 fn of_group<'a>(
     font: &Font,
+    data: &GlyphData,
     glyph: &'a Glyph,
     group: Vec<&'a Layer>,
     row: &[(&'a Layer, Option<&'a Layer>)],
@@ -344,7 +368,7 @@ fn of_group<'a>(
     let mut left = group;
     let mut add = |left: &mut Vec<&'a Layer>, kind: Kind, found: Vec<(Apart<'a>, Extra)>| {
         left.retain(|layer| !found.iter().any(|(apart, _)| apart.layer.id == layer.id));
-        out.extend(found.into_iter().map(|(apart, extra)| (kind, written(font, glyph, kind, apart, extra))));
+        out.extend(found.into_iter().map(|(apart, extra)| (kind, written(font, data, glyph, kind, apart, extra))));
     };
 
     if let Some(against) = left.iter().copied().find(|layer| is_drawn(layer)) {
@@ -500,7 +524,7 @@ fn lacks<'s>(own: &[&'s str], others: &[&'s str]) -> Option<&'s str> {
     others.iter().copied().find(|name| count(own, name) < count(others, name))
 }
 
-fn written(font: &Font, glyph: &Glyph, kind: Kind, apart: Apart<'_>, extra: Extra) -> Value {
+fn written(font: &Font, data: &GlyphData, glyph: &Glyph, kind: Kind, apart: Apart<'_>, extra: Extra) -> Value {
     let Apart { layer, against, majority } = apart;
     let mut out = Map::new();
     out.insert("cause".into(), json!(kind.name()));
@@ -528,9 +552,9 @@ fn written(font: &Font, glyph: &Glyph, kind: Kind, apart: Apart<'_>, extra: Extr
         return Value::Object(out);
     }
     let ordered = extra.order.map(|order| vec![step("glyph.setShapeOrder", json!({ "glyph": glyph.name, "layer": layer.id, "order": order }))]);
-    put("repair", ordered.or_else(|| repair(font, glyph, kind, layer, against)).map(Value::Array));
+    put("repair", ordered.or_else(|| repair(font, data, glyph, kind, layer, against)).map(Value::Array));
     if !majority {
-        put("repairAgainst", repair(font, glyph, kind, against, layer).map(Value::Array));
+        put("repairAgainst", repair(font, data, glyph, kind, against, layer).map(Value::Array));
     }
     Value::Object(out)
 }
@@ -552,7 +576,7 @@ fn step(command: &str, mut params: Value) -> Value {
 
 /// The steps that make `layer` like `against` where the cause is `kind`; `None` where somebody has to draw, or where it is
 /// not certain.
-fn repair(font: &Font, glyph: &Glyph, kind: Kind, layer: &Layer, against: &Layer) -> Option<Vec<Value>> {
+fn repair(font: &Font, data: &GlyphData, glyph: &Glyph, kind: Kind, layer: &Layer, against: &Layer) -> Option<Vec<Value>> {
     let name = glyph.name.as_str();
     match kind {
         Kind::Empty if !is_drawn(layer) => {
@@ -572,7 +596,7 @@ fn repair(font: &Font, glyph: &Glyph, kind: Kind, layer: &Layer, against: &Layer
             let (own, others) = (parts(layer), parts(against));
             let one = lacks(&own, &others).filter(|_| own.len() + 1 == others.len() && lacks(&others, &own).is_none())?;
             // Only a component that is put into its place by itself comes to stand where it belongs.
-            let aligned = align::aligned_components(font, against);
+            let aligned = align::aligned_components(font, data, against);
             let is = |i: &usize| matches!(against.shapes.get(*i), Some(Shape::Component(c)) if c.glyph == one);
             aligned
                 .iter()

@@ -273,7 +273,12 @@ fn set_number(s: &mut Session, raw: &Value) -> Result<Value> {
         return Err(p.bad("`masters` is empty"));
     }
     if given.len() > font.masters.len() {
-        return Err(p.bad(format!("`masters` names {} masters; the font has {}", given.len(), font.masters.len())));
+        return Err(p.bad(format!(
+            "`masters` names {} {masters}; the font has {}",
+            given.len(),
+            font.masters.len(),
+            masters = glyphcraft_model::noun(given.len(), "master", "masters")
+        )));
     }
     let mut masters = Vec::new();
     for v in given {

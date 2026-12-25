@@ -1,10 +1,12 @@
 //! `path.openAtLine` and `path.addNodesAtLine`: what the Knife does with paths besides cutting shapes in two
 //! (`path.cutWithLine`). Every segment the line crosses gets a node there; `path.openAtLine` then opens the path at each.
 //!
-//! With `matchLayers` the segments and the parameters are settled on the edited layer and repeated on the others.
+//! With `matchLayers` the segments are settled on the edited layer. The others are crossed on the same ones, at the same
+//! parameters, or where a level or upright line crosses them when this one is ([`carry_cut`]).
 
-use glyphcraft_geom::{LineCrossing, line_crossings};
+use glyphcraft_geom::{CutAxis, CutPlace, LineCrossing, Segment, carry_cut, line_crossings};
 
+use super::super::keep_marks::Marks;
 use super::*;
 
 /// Most places one line may cross.
@@ -21,7 +23,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Open Paths at Line",
             [],
             None,
-            "{glyph: name, layer?: id, side?, from: [x, y], to: [x, y], shapes?: [index] (default every path), matchLayers?: bool} opens each path wherever the line crosses it: a closed path crossed once becomes an open one that begins and ends there, one crossed more often falls into that many open paths, and an open path is split. The outline keeps its shape. A line that crosses nothing changes nothing. matchLayers: the same segments at the same parameters on every other master, intermediate and alternate layer with this layer's shapes and node types, in the same undo step; the master and intermediate layers that differ are listed in `skipped` and left alone → {changed, selection (the new ends), matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
+            "{glyph: name, layer?: id, side?, from: [x, y], to: [x, y], shapes?: [index] (default every path), matchLayers?: bool} opens each path wherever the line crosses it: a closed path crossed once becomes an open one that begins and ends there, one crossed more often falls into that many open paths, and an open path is split. The outline keeps its shape. A line that crosses nothing changes nothing. matchLayers: the same segments, at the same parameters or, when the line is level or upright, where such a line crosses them (a layer without one refuses the edit), on every other master, intermediate and alternate layer with this layer's shapes and node types, in the same undo step; the master and intermediate layers that differ are listed in `skipped` and left alone → {changed, selection (the new ends), matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             |s, v| at_line(s, v, "path.openAtLine", "Open Path", true)
         )
@@ -93,10 +95,17 @@ fn at_line(s: &mut Session, v: &Value, command: &'static str, label: &str, opens
     if places.is_empty() {
         return Ok(with_matched(json!({ "changed": false, "selection": none_selected(&t).to_json() }), plan));
     }
+    let carried = match &plan {
+        Some(plan) => {
+            let here = t.resolve(s.font()?)?.parts.shapes;
+            plan.carry_cut(s.font()?, &p, |layer| carried((from, to), &places, (here, layer.parts(t.side).shapes), step))?
+        }
+        None => BTreeMap::new(),
+    };
     let points = s.edit(label, |font| {
         let points = t.edit_layer(font, |layer| apply(&mut layer.parts_mut(t.side), &places, opens, step).map_err(|m| p.bad(m)))?;
         if let Some(plan) = &plan {
-            plan.apply(font, &p, |_, parts| apply(parts, &places, opens, step).map(|_| ()))?;
+            plan.apply(font, &p, |id, parts| carried.get(id).map_or(Ok(()), |places| apply(parts, places, opens, step).map(|_| ())))?;
         }
         Ok(points)
     })?;
@@ -105,9 +114,57 @@ fn at_line(s: &mut Session, v: &Value, command: &'static str, label: &str, opens
     Ok(with_matched(json!({ "changed": true, "selection": sel.to_json() }), plan))
 }
 
-/// `path` with its first on-curve node at the beginning of the list. The path starts where it did.
+/// The `places` where `line` crosses the paths of the first shapes, for the second ones, which have the same nodes
+/// ([`carry_cut`]).
+fn carried(
+    line: (Point, Point),
+    places: &BTreeMap<usize, Vec<Place>>,
+    (here, there): (&[Shape], &[Shape]),
+    step: f64,
+) -> std::result::Result<std::result::Result<BTreeMap<usize, Vec<Place>>, CutAxis>, String> {
+    let sides = |shapes: &[Shape], shape: usize| match shapes.get(shape) {
+        Some(Shape::Path(path)) => {
+            let path = tidy(path);
+            let segments = path.segments();
+            Ok((path, segments))
+        }
+        _ => Err(format!("shape {shape} is not a path")),
+    };
+    let mut both: Vec<CutPlace> = Vec::new();
+    for (&shape, places) in places {
+        let (here, there) = (sides(here, shape)?, sides(there, shape)?);
+        for place in places {
+            both.push(on_both(shape, place, &here, &there).ok_or("its node list is malformed")?);
+        }
+    }
+    let ts = match carry_cut(line, &both, step) {
+        Ok(ts) => ts,
+        Err(axis) => return Ok(Err(axis)),
+    };
+    let mut out = places.clone();
+    for (place, carried) in out.values_mut().flatten().zip(ts) {
+        if let Place::Inside { t, .. } = place {
+            *t = carried;
+        }
+    }
+    Ok(Ok(out))
+}
+
+/// Where `place` of the path `shape` is on two drawings of it.
+fn on_both(shape: usize, place: &Place, here: &(Path, Vec<Segment>), there: &(Path, Vec<Segment>)) -> Option<CutPlace> {
+    match *place {
+        Place::Node(n) => Some(CutPlace::Fixed(ops::point(&here.0, n)?, ops::point(&there.0, n)?)),
+        Place::Inside { end, piece, t } => {
+            let of = |segments: &[Segment]| segments.iter().find(|segment| segment.end == end)?.pieces.get(piece).copied();
+            Some(CutPlace::Inside { on: (shape, end, piece), here: of(&here.1)?, there: of(&there.1)?, t })
+        }
+    }
+}
+
+/// `path` as the outline has it ([`Path::settled`]), with its first on-curve node at the beginning of the list. The path starts
+/// where it did.
 fn tidy(path: &Path) -> Path {
-    let mut out = path.clone();
+    let mut out = path.settled().into_owned();
     if out.closed
         && let Some(first) = out.nodes.iter().position(Node::on_curve)
     {
@@ -244,15 +301,18 @@ fn apply(
             continue;
         };
         let mut path = tidy(old);
+        let marks = Marks::of([old]);
         let nodes = split(&mut path, places, step)?;
         if !opens {
+            marks.put(&mut path, step);
             picked.extend(nodes.iter().map(|&n| (shapes.len(), n)));
             shapes.push(Shape::Path(path));
             continue;
         }
         let (closed, pieces) = (path.closed, open(&path, &nodes));
         let last = pieces.len().saturating_sub(1);
-        for (k, piece) in pieces.into_iter().enumerate() {
+        for (k, mut piece) in pieces.into_iter().enumerate() {
+            marks.put(&mut piece, step);
             // The two ends an open path had are not new.
             if closed || k > 0 {
                 picked.push((shapes.len(), 0));

@@ -94,7 +94,7 @@ craft::ui::words! {
     pub struct KernToolWords {
         value: "glyphcraftEditKern.value" = "Kerning value";
         /// What the number under a gap is called: `{value}` is that number.
-        at_gap: template "glyphcraftEditKern.atGap" = "{value} at the gap";
+        at_gap: template "glyphcraftEditKern.atGap" = "Kerning {value}";
         /// The undo steps of one letter that is kerned without its group, and with it again. `{letter}` is that letter.
         only: "glyphcraftEditKern.only" = "Kern {letter} alone";
         back: "glyphcraftEditKern.back" = "Kern {letter} with group";
@@ -152,6 +152,12 @@ craft::ui::words! {
         copy_pairs: "glyphcraftEditKern.copyPairs" = "Copy Pairs";
         paste_pairs: "glyphcraftEditKern.pastePairs" = "Paste Pairs";
         copied: "glyphcraftEditKern.copied" = "Copied pairs: {count}";
+        /// After a cut of pairs of both directions.
+        cut_one_way: "glyphcraftEditKern.cutOneWay" = "Pairs of the other direction were not cut";
+        /// At a weight between masters.
+        cut_between: "glyphcraftEditKern.cutBetween" = "Nothing was cut: choose a master first";
+        /// The chosen pairs are not what was pressed last in the list.
+        cut_unpicked: "glyphcraftEditKern.cutUnpicked" = "Nothing was cut: choose the pairs in the list first";
         /// Also the undo step.
         delete: "glyphcraftEditKern.delete" = "Delete Pair";
         delete_all: "glyphcraftEditKern.deleteAll" = "Delete in All Masters";
@@ -161,7 +167,7 @@ craft::ui::words! {
         /// The undo step of a change to several pairs.
         kern_many: "glyphcraftEditKern.kernMany" = "Kern {count} pairs";
         /// Which pairs the tab Collisions shows, beside those that touch, and what it says without a held one.
-        near: "glyphcraftEditKern.near" = "Near";
+        near: "glyphcraftEditKern.near" = "Nearly touching";
         every: "glyphcraftEditKern.every" = "All";
         no_pair: "glyphcraftEditKern.noPair" = "No pair selected";
         update: "glyphcraftEditKern.update" = "Update";
@@ -199,8 +205,8 @@ craft::ui::words! {
         clean_up: "glyphcraftEditKern.cleanUp" = "Clean Up {count}";
         clean_label: "glyphcraftEditKern.cleanLabel" = "Clean Up Kerning";
         /// `{weights}` are the names of the drawings beside a weight that is none of them: a change goes to all of these.
-        calculated: "glyphcraftEditKern.calculated" = "Weights that change";
-        calculated_in: template "glyphcraftEditKern.calculatedIn" = "Weights that change: {weights}";
+        calculated: "glyphcraftEditKern.calculated" = "Masters that change";
+        calculated_in: template "glyphcraftEditKern.calculatedIn" = "Masters that change: {weights}";
         changed_in: "glyphcraftEditKern.changedIn" = "Changed in {weights}";
         unknown_number: "glyphcraftEditKern.unknownNumber" = "Not a number";
     }
@@ -836,11 +842,7 @@ impl Kern {
         let mut names: Vec<&Arc<str>> = reach.at(side).all.iter().map(|(name, _)| name).collect();
         names.sort_by_key(|name| (place(name), Arc::clone(name)));
         let Some(at) = names.iter().position(|name| *name == own) else { return };
-        // Letters that join are typed as their letters, so that the text joins them.
-        let typed = |name: &Arc<str>| -> Arc<str> {
-            let plain = reading::plain(name);
-            if reading::form(name).is_some() && t.view.doc.font.glyph(plain).is_some() { plain.into() } else { Arc::clone(name) }
-        };
+        let typed = |name: &Arc<str>| reading::typed_as(&t.view.doc, name);
         let now = typed(own);
         let Some(new) = names.iter().cycle().skip(at + 1).take(names.len()).map(|name| typed(name)).find(|name| *name != now) else { return };
 
@@ -862,7 +864,7 @@ impl Kern {
     /// The first gap with this pair, taken and shown: in a line at the weight of the window, which is the one the pair was asked
     /// for at, and among those the row in use; else in another row of that text. Without one the pair is offered. While it is
     /// opened at a place, only the lines that stand there count.
-    fn go_to(&mut self, pair: &Pair, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
+    pub(super) fn go_to(&mut self, pair: &Pair, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         let laid = Rc::clone(&canvas.laid);
         let (key, opens) = (cx.view.key(), canvas.aim.is_some());
         let gaps = laid.lines.iter().enumerate().filter(|(_, line)| canvas.is_there(line)).filter_map(|(l, line)| {
@@ -913,6 +915,7 @@ impl Tool for Kern {
     fn leave(&mut self, _: &mut Canvas, _: &mut PlaceCx<'_>) {
         self.fresh();
         self.asked = None;
+        self.list.wants = None;
     }
 
     fn pass(&mut self, ui: &Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
@@ -1073,6 +1076,12 @@ impl Tool for Kern {
         self.many = None;
         self.turning = None;
         self.drag = None;
+    }
+
+    fn another_font(&mut self) {
+        (self.typing, self.picked) = (None, None);
+        self.list.another_font();
+        self.group.another_font();
     }
 
     /// `pair` names the letters in the order one reads, as commands take them.

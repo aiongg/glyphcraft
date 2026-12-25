@@ -6,6 +6,7 @@
 //! | Object lib key | Holds |
 //! |---|---|
 //! | `com.glyphcraft.node` | `locked`, `orientation` (`right` or `center`), `tangent`, and `smooth` for the first node of an open path |
+//! | `com.glyphcraft.superSmooth` | a super-smooth node's drawn place ([`glyphcraft_model::super_smooth_entry`]); the `<point>` is an ordinary smooth one at the effective place |
 //! | `com.glyphcraft.path` | `contourName`, and `more`: the drawing attributes [`crate::pathkeys`] has no form for, as JSON |
 //! | `com.glyphcraft.component` | `orientation`, `masterId`, `attributes` (the form of [`crate::pathkeys`]), `more`, `userData`; in a background also `alignment`, `anchor`, `locked`, `smartValues` |
 //! | `com.glyphcraft.anchor` | `locked`, `orientation` |
@@ -27,6 +28,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use glyphcraft_model::fc_keys::CONTOUR_NAME;
+use glyphcraft_model::super_smooth_entry::{Entry, KEY as SUPER_SMOOTH};
 use glyphcraft_model::{Alignment, Component, Family, Font, Image, Layer, NodeKind, Orientation, Shape, ShapeAttrs, SmartValue, UserData};
 use glyphcraft_plist::{Dict, Num, Value};
 
@@ -41,7 +43,7 @@ pub(crate) const PATH: &str = "com.glyphcraft.path";
 pub(crate) const COMPONENT: &str = "com.glyphcraft.component";
 pub(crate) const ANCHOR: &str = "com.glyphcraft.anchor";
 pub(crate) const IMAGE_SHAPES: &str = "com.glyphcraft.imageShapes";
-const KEYS: [&str; 4] = [NODE, PATH, COMPONENT, ANCHOR];
+const KEYS: [&str; 5] = [NODE, SUPER_SMOOTH, PATH, COMPONENT, ANCHOR];
 /// Longest JSON text read for one object.
 const MAX_JSON: usize = 1 << 20;
 /// Most images among the shapes of one layer.
@@ -257,11 +259,17 @@ pub(crate) fn entries(c: &Glif<'_>, ids: &mut Ids) -> Vec<(String, &'static str,
                     if !p.closed && node == 0 && n.smooth {
                         e.push(("smooth", Value::Bool(true)));
                     }
-                    if e.is_empty() {
+                    let place = Entry::of(p, node).and_then(Entry::to_value);
+                    if e.is_empty() && place.is_none() {
                         continue;
                     }
                     let id = ids.id(n.info.identifier.as_ref(), Slot::Shape(shape, Some(node)), glyph, contour, &node_name(node));
-                    out.push((id, NODE, dict(e)));
+                    if let Some(v) = place {
+                        out.push((id.clone(), SUPER_SMOOTH, v));
+                    }
+                    if !e.is_empty() {
+                        out.push((id, NODE, dict(e)));
+                    }
                 }
                 let mut e: Vec<(&str, Value)> = Vec::new();
                 if let Some(name) = p.extra.get(Family::Native, CONTOUR_NAME).and_then(Value::as_str) {
@@ -453,6 +461,14 @@ fn apply_node(l: &mut Layer, shape: usize, node: usize, d: &Dict) -> Option<Take
         }
     }
     Some(taken)
+}
+
+/// Dropped when the outline is not the one the entry was written with: another tool changed it, and
+/// the node is the ordinary one the file has.
+fn apply_super_smooth(l: &mut Layer, shape: usize, node: usize, v: &Value) -> Option<Taken> {
+    let entry = Entry::from_value(v)?;
+    let Some(Shape::Path(p)) = l.shapes.get_mut(shape) else { return Some(Taken::Dropped) };
+    Some(if entry.restore(p, node) { Taken::All } else { Taken::Dropped })
 }
 
 fn apply_path(l: &mut Layer, shape: usize, d: &Dict) -> Option<Taken> {
@@ -664,6 +680,7 @@ fn take_objects(glyph: &str, l: &mut Layer, background: bool, libs: &mut Dict, f
             let taken = match (at, v.as_dict()) {
                 (_, None) => None,
                 (Some(At::Node { shape, node, .. }), Some(d)) if k == NODE => apply_node(l, shape, node, d),
+                (Some(At::Node { shape, node, .. }), Some(_)) if k == SUPER_SMOOTH => apply_super_smooth(l, shape, node, v),
                 (Some(At::Path { shape, .. }), Some(d)) if k == PATH => apply_path(l, shape, d),
                 (Some(At::Component { shape, .. }), Some(d)) if k == COMPONENT => apply_component(l, shape, background, d),
                 (Some(At::Anchor(i)), Some(d)) if k == ANCHOR => apply_anchor(l, i, d),

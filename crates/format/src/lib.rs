@@ -120,6 +120,7 @@ pub fn write_to(font: &Font, to: &mut dyn Write) -> Result<u64, FormatError> {
     if least > MAX_BYTES {
         return Err(FormatError::TooLarge(least));
     }
+    let font = &*font.as_file();
     let mut value = glyph_parts::rest(font)?;
     let header = unknown::take_header(&mut value);
     let mut out = TextOut::begin(to, font.source.compressed)?;
@@ -318,14 +319,12 @@ fn read_font(mut file: FileIn<'_>, version: u32) -> Result<(Font, Vec<String>), 
 /// outside, 0.5 centred, 1 inside. An expression that is not a plain number is kept.
 fn upgrade_stroke_positions(font: &mut Font) {
     use glyphcraft_model::{Dimension, Shape};
-    let convert = |d: &mut Option<Dimension>| match d {
-        Some(Dimension::Number(p)) => *p = 1.0 - 2.0 * *p,
-        Some(Dimension::Expression(e)) => {
-            if let Some(p) = e.trim().parse::<f64>().ok().filter(|p| p.is_finite()) {
-                *e = format!("{}", 1.0 - 2.0 * p);
-            }
+    let convert = |d: &mut Option<Dimension>| {
+        if let Some(d) = d
+            && let Some(p) = d.number()
+        {
+            d.set_number(1.0 - 2.0 * p);
         }
-        None => {}
     };
     let has = |s: &Shape| match s {
         Shape::Path(p) => p.info.attrs.stroke_pos.is_some(),
@@ -376,6 +375,39 @@ mod tests {
         assert_eq!(load(&bytes).unwrap(), font);
         // Saving what was loaded gives the same bytes: the format is stable.
         assert_eq!(save(&load(&bytes).unwrap()).unwrap(), bytes);
+    }
+
+    /// The file has the node where it was drawn, with its mark, also where the outline has it elsewhere.
+    #[test]
+    fn super_smooth_nodes_round_trip_as_they_are_drawn() {
+        use glyphcraft_model::{Background, Node, NodeKind, Path, Shape};
+        let bowl = |far: f64, smooth: bool| {
+            let points = [(-300.0, 300.0), (-300.0, 120.0), (-100.0, 0.0), (0.0, 0.0), (250.0, 0.0), (400.0, far), (400.0, 400.0)];
+            let kind = |i: usize| {
+                if i == 0 {
+                    NodeKind::Line
+                } else if i % 3 == 0 {
+                    NodeKind::Curve
+                } else {
+                    NodeKind::OffCurve
+                }
+            };
+            let mut nodes: Vec<Node> = points.iter().enumerate().map(|(i, p)| Node::new(p.0, p.1, kind(i))).collect();
+            nodes[3].smooth = smooth;
+            nodes[3].set_super_smooth(true);
+            Shape::Path(Path::new(false, nodes))
+        };
+        let mut font = Font::new("Super");
+        {
+            let mut a = font.glyph_mut("A").unwrap();
+            a.layers[0].shapes = vec![bowl(150.0, true), bowl(150.0, false), bowl(0.0, true)];
+            a.layers[0].info.background = Some(Background { shapes: vec![bowl(170.0, true)], ..Default::default() });
+        }
+        let bytes = save(&font).unwrap();
+        assert_eq!(String::from_utf8_lossy(&bytes).matches("\"super_smooth\"").count(), 4);
+        let (back, lost) = load_reporting(&bytes).unwrap();
+        assert_eq!((&back, lost), (&font, Vec::new()));
+        assert_eq!(save(&back).unwrap(), bytes);
     }
 
     /// However many bytes the images beside it take, a key of a newer build is kept.
@@ -560,7 +592,7 @@ mod tests {
 
     #[test]
     fn designspace_axis_fields_round_trip() {
-        use glyphcraft_model::{Axis, AxisLabel, AxisRange, LangName};
+        use glyphcraft_model::{Axis, AxisLabel, AxisRange, LangName, PerAxis};
         use std::sync::Arc;
         let mut font = Font::new("Axes");
         let de = |n: &str| LangName { language: "de".into(), name: n.into() };
@@ -586,7 +618,7 @@ mod tests {
             Axis { name: "Italic".into(), tag: "ital".into(), hidden: true, values: vec![0.0, 1.0], ..Default::default() },
         ]
         .into();
-        Arc::make_mut(&mut font.masters)[0].location = vec![400.0, 0.0];
+        Arc::make_mut(&mut font.masters)[0].location = PerAxis::as_read(vec![400.0, 0.0]);
         let bytes = save(&font).unwrap();
         assert_eq!(load(&bytes).unwrap(), font);
         assert_eq!(save(&load(&bytes).unwrap()).unwrap(), bytes);
@@ -663,8 +695,8 @@ mod tests {
     fn layer_data_round_trips() {
         use glyphcraft_model::plist::{Dict, Value};
         use glyphcraft_model::{
-            Anchor, Annotation, AxisRule, Background, ColorLabel, Extra, Family, Guide, Hint, Image, Layer, PaletteEntry, Path, Shape, SmartPole,
-            Transform, UserData,
+            Anchor, Annotation, AxisRule, Background, ColorLabel, Extra, Family, Guide, Hint, Image, Layer, PaletteEntry, Path, PerAxis, Shape,
+            SmartPole, Transform, UserData,
         };
         let mut font = Font::new("Layers");
         {
@@ -674,8 +706,8 @@ mod tests {
             backup.id = "L2".into();
             let i = &mut *backup.info;
             i.name = Some("{550}".into());
-            i.attrs.coordinates = vec![Some(550.0), None];
-            i.attrs.axis_rules = vec![AxisRule { min: Some(100.0), max: None }];
+            i.attrs.coordinates = PerAxis::as_read(vec![Some(550.0), None]);
+            i.attrs.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(100.0), max: None }]);
             i.attrs.color_palette = Some(PaletteEntry::Foreground);
             i.attrs.smart_poles = vec![SmartPole { property: "Width".into(), top: true }];
             i.vert_width = Some(1000.0);

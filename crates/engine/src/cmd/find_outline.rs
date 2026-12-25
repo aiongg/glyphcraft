@@ -62,7 +62,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Find Outline…",
             ["Edit", "Find"],
             None,
-            "{pattern: [{closed?: bool (default true), nodes: [{x, y, type?: \"line\" | \"curve\" | \"qcurve\" | \"offcurve\" (default line), smooth?: bool}]}] (at most 256 paths and 1,024 nodes) | patternGlyph: name (its paths on each layer searched, from its layer with the same id; empty is none), glyph?: name | glyphs?: [names] (default every glyph; the pattern's and the replacement's own glyphs are never searched), layer?: id | layers?: [ids] (default: every master layer), allowFlipped?: bool (default false: translation only; true also finds mirrored and half-turned copies), endpointsLoose?: bool (default false; for a pattern of one open path of at least three nodes, four with `allowRotated` or `allowScaled`: its end nodes give only the direction and least length of the segments that lead to them), tolerance?: number (font units, 0 to 10, default 0.5), allowRotated?: bool (default false: also turned by any angle), allowScaled?: bool (default false: also scaled evenly, 0.1 to 10)} every place in the unlocked paths of those layers where the pattern occurs point for point: closed pattern paths match whole contours, an open pattern path a run of consecutive nodes inside a contour, its end nodes by position and on-curve status only. Matches do not overlap; at most 100,000 are listed. Replacement parameters are ignored, so a Replace request can be tried here first. A layer the pattern glyph lacks is listed in `skipped`. Past the work limit the search stops and says so in `stopped` → {matches: [{id, glyph, layer, paths: [{shape, start, nodes}], transform: [xx, yx, xy, yy, dx, dy], flipped: bool, error}], count, glyphs: [names], skipped: [{glyph?, layer?, reason}], stopped: string | null, text: one line per match}",
+            "{pattern: [{closed?: bool (default true), nodes: [{x, y, type?: \"line\" | \"curve\" | \"qcurve\" | \"offcurve\" (default line), smooth?: bool, superSmooth?: bool}]}] (at most 256 paths and 1,024 nodes) | patternGlyph: name (its paths on each layer searched, from its layer with the same id; empty is none), glyph?: name | glyphs?: [names] (default every glyph; the pattern's and the replacement's own glyphs are never searched), layer?: id | layers?: [ids] (default: every master layer), allowFlipped?: bool (default false: translation only; true also finds mirrored and half-turned copies), endpointsLoose?: bool (default false; for a pattern of one open path of at least three nodes, four with `allowRotated` or `allowScaled`: its end nodes give only the direction and least length of the segments that lead to them), tolerance?: number (font units, 0 to 10, default 0.5), allowRotated?: bool (default false: also turned by any angle), allowScaled?: bool (default false: also scaled evenly, 0.1 to 10)} every place in the unlocked paths of those layers where the pattern occurs point for point: closed pattern paths match whole contours, an open pattern path a run of consecutive nodes inside a contour, its end nodes by position and on-curve status only. Matches do not overlap; at most 100,000 are listed. Replacement parameters are ignored, so a Replace request can be tried here first. A layer the pattern glyph lacks is listed in `skipped`. Past the work limit the search stops and says so in `stopped` → {matches: [{id, glyph, layer, paths: [{shape, start, nodes}], transform: [xx, yx, xy, yy, dx, dy], flipped: bool, error}], count, glyphs: [names], skipped: [{glyph?, layer?, reason}], stopped: string | null, text: one line per match}",
             has_doc,
             find_pattern
         )
@@ -153,6 +153,8 @@ fn parse_paths(p: &Params, key: &str, max_nodes: usize) -> Result<Option<Vec<Pat
             };
             let mut node = Node::new(coord("x")?, coord("y")?, node_kind(p, key, no.get("type"))?);
             node.smooth = flag(p, key, "a node's `smooth`", no.get("smooth"))?;
+            let marked = flag(p, key, "a node's `superSmooth`", no.get("superSmooth"))?;
+            node.set_super_smooth(marked && node.on_curve());
             list.push(node);
         }
         let path = Path::new(closed, list);
@@ -621,7 +623,11 @@ fn find_pattern(s: &mut Session, value: &Value) -> Result<Value> {
             let where_: Vec<String> = f
                 .runs
                 .iter()
-                .filter_map(|r| hit.outline.slots.get(r.contour).map(|shape| format!("path {shape} from node {} ({} nodes)", r.start, r.len)))
+                .filter_map(|r| {
+                    hit.outline.slots.get(r.contour).map(|shape| {
+                        format!("path {shape} from node {} ({} {nodes})", r.start, r.len, nodes = glyphcraft_model::noun(r.len, "node", "nodes"))
+                    })
+                })
                 .collect();
             let [a, b, c, d, dx, dy] = f.transform.as_coeffs();
             let scale = round2((a * d - b * c).abs().sqrt());
@@ -675,7 +681,8 @@ fn placed(r: &Path, t: Affine, step: f64, like: Option<&Path>) -> std::result::R
         if !in_range(q.x) || !in_range(q.y) {
             return Err("the replacement would fall outside the coordinate range".into());
         }
-        (n.x, n.y) = (q.x, q.y);
+        n.map(t);
+        n.move_to(q);
     }
     if t.determinant() < 0.0 {
         path.reverse();
@@ -710,6 +717,7 @@ fn spliced_nodes(rep: &Path, f: &Found, run: MatchedRun, target: &Path, loose: b
         }
         node.kind = first.kind;
         node.smooth = first.smooth;
+        node.set_super_smooth(first.is_super_smooth());
     }
     Ok(path.nodes)
 }

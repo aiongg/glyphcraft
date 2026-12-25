@@ -40,7 +40,7 @@ pub fn preview_glyphs(font: &Font, index: usize) -> Vec<String> {
     if let Some(listed) = listed.filter(|l| !l.is_empty()) {
         return listed;
     }
-    let of = |c: char| font.glyphs.iter().find(|g| g.unicodes.contains(&u32::from(c))).map(|g| g.name.clone());
+    let of = |c: char| font.encoded_glyph(u32::from(c)).map(|g| g.name.clone());
     DEFAULT_PREVIEW.chars().filter_map(of).collect()
 }
 

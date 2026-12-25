@@ -6,9 +6,10 @@ use egui::Ui;
 
 use super::add::{self, Sides, Which};
 use super::family::Family;
-use super::{Weights, WeightsWords, fill};
+use super::{Weights, WeightsWords, fill, names};
 use crate::places::PlaceCx;
 use crate::places::edit::space::links::{self, Entered};
+use crate::places::follow::Then;
 use crate::places::kit;
 use crate::places::shared::line::Side;
 
@@ -35,23 +36,24 @@ impl Weights {
             return;
         }
         let family = self.family(cx);
-        let Some((name, command)) = add::here(&cx.view.doc, &family, held) else { return };
-        let tip = fill(words.add_step.as_str(), "name", &name);
+        let Some((name, adding)) = add::here(&cx.view.doc, &family, held) else { return };
+        let tip = names::row(&name, |name| fill(words.add_step.as_str(), "name", name));
         if kit::button(ui, words.make_style.as_str(), false, true).on_hover_text(tip).clicked() {
             self.finish(cx);
-            cx.edit(command);
+            cx.edit(adding.command);
         }
     }
 
-    /// Adds the weight `which`, and holds it once it is there.
+    /// Adds the weight `which`, and goes there.
     pub(super) fn add(&mut self, cx: &mut PlaceCx<'_>, which: (Which, Sides)) {
-        let (plan, command) = match add::ready(&cx.view, which, self.row_at(cx), &self.stems, &cx.app.tongue) {
+        let (plan, adding) = match add::ready(&cx.view, which, self.row_at(cx), &self.stems, &cx.app.tongue) {
             Some(Ok(ready)) => ready,
             Some(Err(why)) => return cx.say(why),
             None => return,
         };
         self.finish(cx);
-        self.hold_next = Some(plan.at);
-        cx.ask(ADDED, "command.batch", command.params);
+        let words = cx.app.tongue.words::<WeightsWords>();
+        self.begun = plan.style.map(|_| fill(words.drawn_now.as_str(), "name", &plan.name));
+        cx.run_then(ADDED, adding.command, Then::Hold(adding.step));
     }
 }

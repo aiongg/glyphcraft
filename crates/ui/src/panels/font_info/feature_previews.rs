@@ -47,7 +47,7 @@ craft::ui::words! {
         not_exported: "glyphcraftFeaturePreview.notExported" = "Does not export";
         /// A class with its `@`, and how many glyphs it has.
         class: template "glyphcraftFeaturePreview.class" = "Class {name}: {glyphs}";
-        members: count "glyphcraftFeaturePreview.members" = "{n} glyphs" | "{n} glyphs";
+        members: count "glyphcraftFeaturePreview.members" = "{n} glyph" | "{n} glyphs";
         not_in_font: template "glyphcraftFeaturePreview.notInFont" = "Not in the font: {names}";
         anchor: template "glyphcraftFeaturePreview.anchor" = "Anchor {anchor}: {glyphs}";
         lookup: template "glyphcraftFeaturePreview.lookup" = "Lookup {name}";

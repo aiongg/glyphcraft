@@ -223,6 +223,8 @@ fn every_preference_has_a_place_or_is_left_out_by_name() {
         // In the Path menu and in the display options of Glyphs.
         "editing.powerNudge",
         "appearance.displayUnicodeValue",
+        // In the menu of a panel with chips of features, and in the right click of a chip.
+        "appearance.featureCodes",
         // Left out: the old window's, one slider for all guides, and colours the window with places does not draw.
         "appearance.textViewWidth",
     ];
@@ -277,9 +279,9 @@ fn search_finds_rows_and_sections_and_says_when_there_is_nothing() {
     find(&mut t, "general");
     assert!(painted(&t, "Start screen at launch") && !painted(&t, "Slow drag"), "every row of the section");
     find(&mut t, "no such setting");
-    assert!(painted(&t, "No setting found."));
+    assert!(painted(&t, "No matching settings"));
     find(&mut t, "pangram");
-    assert!(!painted(&t, "No setting found."));
+    assert!(!painted(&t, "No matching settings"));
     let area = page_area(&mut t);
     let found = controls(&mut t, "Sample Texts", area);
     assert_eq!(found.len(), 1, "beside the one in the list of sections");
@@ -436,7 +438,11 @@ fn escape_gives_up_a_drag_and_not_the_window() {
             }
             t.frames(2);
             assert_ne!(*t.app.session.settings().stored(), before, "{name}, {role}: the drag acts at once");
-            t.frame_with(vec![key_press(Key::Escape, Modifiers::NONE)]);
+            // A second Escape while the button is still down is the drag's too.
+            for _ in 0..2 {
+                t.frame_with(vec![key_press(Key::Escape, Modifiers::NONE)]);
+                t.frames(1);
+            }
             let to = from - vec2(40.0, 0.0);
             t.frame_with(vec![Event::PointerMoved(to)]);
             t.frame_with(vec![press(to, false)]);
@@ -629,6 +635,32 @@ fn a_typed_name_goes_to_its_group_however_the_field_is_left() {
 }
 
 #[test]
+fn a_group_added_while_one_types_is_chosen_and_the_typing_stays_with_the_old_one() {
+    for caption in ["Name", "One text per line"] {
+        let mut t = opened(Page::SampleTexts);
+        settings(&mut t, json!({"group": 1}));
+        let count = Model::of(&t.app).groups.len();
+        press_field(&mut t, caption);
+        key(&mut t, "a", json!({"cmd": true}));
+        t.ok("ui.text", json!({"text": "Mine"}));
+        t.frames(4);
+        press(&mut t, "Add Group");
+        let now = Model::of(&t.app);
+        assert_eq!((now.groups.len(), now.group), (count + 1, count), "{caption}");
+        if caption == "Name" {
+            assert_eq!(now.groups[1].name, "Mine");
+        } else {
+            assert_eq!(now.groups[1].strings, ["Mine"]);
+        }
+        // The keyboard has left the field: what is typed next goes into no group.
+        t.ok("ui.text", json!({"text": "abc"}));
+        t.frames(4);
+        press(&mut t, "Find setting");
+        assert_eq!(Model::of(&t.app).groups, now.groups, "{caption}");
+    }
+}
+
+#[test]
 fn renaming_one_of_two_like_groups_stays_with_it() {
     let mut t = opened(Page::SampleTexts);
     post(&mut t, [0, 1].map(|_| Msg::run("settings.addSampleStringGroup", json!({}))));
@@ -690,7 +722,7 @@ fn escape_empties_the_search_field_and_cancels_in_an_empty_one() {
 
     let mut t = opened(Page::General);
     find(&mut t, "grid");
-    press(&mut t, "Paper in dark mode");
+    press_field(&mut t, "Light");
     find(&mut t, "qqq");
     key(&mut t, "Escape", json!({}));
     t.frames(3);
@@ -704,7 +736,8 @@ fn escape_empties_the_search_field_and_cancels_in_an_empty_one() {
 fn down_and_enter_go_from_the_search_field_to_what_was_found() {
     for way in ["ArrowDown", "Enter"] {
         let mut t = opened(Page::General);
-        find(&mut t, "grid");
+        // A switch is what this word finds first: Space on a choice that is already chosen changes nothing.
+        find(&mut t, "launch");
         let before = t.app.session.settings().stored().clone();
         key(&mut t, way, json!({}));
         t.frames(3);

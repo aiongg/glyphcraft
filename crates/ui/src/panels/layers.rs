@@ -364,7 +364,7 @@ fn run(command: &str, fields: &Value, targets: Vec<Value>) -> Option<Msg> {
         steps.push(params);
     }
     if steps.len() > 1 {
-        let label = glyphcraft_engine::find_command(command).map_or(command, |spec| spec.label);
+        let label = glyphcraft_engine::step_names::label(command, fields).unwrap_or(command);
         let steps: Vec<Value> = steps.into_iter().map(|params| json!({ "command": command, "params": params })).collect();
         return Some(Msg::run("command.batch", json!({ "label": label, "steps": steps })));
     }

@@ -224,7 +224,7 @@ impl Draw {
                 }
                 if wide(ui, words.other_part.as_str()) {
                     let params =
-                        json!({ "purpose": "baseGlyph", "glyph": &*held, "layer": layer.id, "components": on, "title": DrawWords::english().other_part.as_str() });
+                        json!({ "purpose": "baseGlyph", "glyph": &*held, "layer": layer.id, "components": on, "title": DrawWords::english().other_part.as_str().trim_end_matches('…') });
                     cx.fire(CommandRef::with_params("editView.chooseGlyph", params));
                 }
                 if wide(ui, words.dissolve.as_str()) {

@@ -4,6 +4,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
@@ -375,7 +376,7 @@ fn a_renamed_group_and_a_copied_glyph_reach_the_groups_each_ufo_has_of_its_own()
     s.edit("axis", |font| {
         font.axes.edit().push(glyphcraft_engine::model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
         for (m, at) in Arc::make_mut(&mut font.masters).iter_mut().zip([400.0, 700.0]) {
-            m.location = vec![at];
+            m.location = PerAxis::as_read(vec![at]);
         }
         Ok(())
     })

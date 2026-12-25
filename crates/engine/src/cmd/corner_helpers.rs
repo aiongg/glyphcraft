@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use glyphcraft_geom::{Point, Vec2};
+use glyphcraft_geom::{Point, Vec2, round_point};
 use glyphcraft_model::{Font, Glyph, LayerSide, MAX_COORDINATE, Master, Node, NodeKind, Path};
 use glyphcraft_pathops::filters::round_corners::corner_fit;
 use glyphcraft_pathops::{self as po, corner_helpers as ch};
@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 
 use super::common::{grid, in_range, master_metrics};
 use super::corner_made::{CornerKind, drop_gone, fitting, remember};
+use super::keep_marks::Marks;
 use super::node::group;
 use super::*;
 use crate::params::{Params, TargetKind, Targets};
@@ -54,7 +55,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Replace with Corner",
             ["Path", "Nodes"],
             None,
-            "{glyph: name, layer?: id, side?, segments?: [[shape, node]] (or segment: [shape, node]), shapes?: [index] (open paths)} deletes each segment, or the gap between the ends of each open path in `shapes`, and extends the two neighbouring segments along their end directions to the point where they meet, which becomes one corner node (the open path becomes closed). One segment or gap per path. Refused when the neighbours are within 5° of parallel or meet behind the segment → {selection: {glyph, layer, points}} (the corner nodes)",
+            "{glyph: name, layer?: id, side?, segments?: [[shape, node]] (or segment: [shape, node]), shapes?: [index] (open paths)} deletes each segment, or the gap between the ends of each open path in `shapes`, and extends the two neighboring segments along their end directions to the point where they meet, which becomes one corner node (the open path becomes closed). One segment or gap per path. Refused when the neighbors are within 5° of parallel or meet behind the segment → {selection: {glyph, layer, points}} (the corner nodes)",
             has_doc,
             replace_with_corner
         )
@@ -206,6 +207,7 @@ fn per_path(
     made: (CornerKind, f64),
     f: impl Fn(&po::Contour, &[usize]) -> std::result::Result<ch::Changed, po::PathOpError>,
 ) -> Result<Vec<(usize, usize)>> {
+    let step = grid(s.font()?);
     s.edit(label, |font| {
         t.edit_layer(font, |layer| {
             let mut parts = layer.parts_mut(t.side);
@@ -216,14 +218,16 @@ fn per_path(
                 if nodes.is_empty() {
                     continue;
                 }
-                let contour = to_contour(path);
+                let read = path.settled().into_owned();
+                let contour = to_contour(&read);
                 let changed = f(&contour, &nodes).map_err(|e| op_err(p, e))?;
                 if changed.nodes.is_empty() {
                     continue;
                 }
-                let mut cut = to_path(&changed.contour, path);
+                let mut cut = to_path(&changed.contour, &read);
                 let corners: Vec<usize> = nodes.into_iter().filter(|n| corner_fit(&contour, *n).is_some()).collect();
-                remember(path, &mut cut, &corners, made.0, |corner| fitting(path, corner, made.0, made.1));
+                remember(&read, &mut cut, &corners, made.0, |corner| fitting(&read, corner, made.0, made.1));
+                Marks::of([&*path]).put(&mut cut, step);
                 *path = cut;
                 out.extend(changed.nodes.iter().map(|&n| (shape, n)));
             }
@@ -265,9 +269,7 @@ pub fn default_ink_trap_width(font: &Font, master: &Master) -> f64 {
 
 /// Half the master's first vertical stem (or its first horizontal one), else a share of the em.
 pub fn default_loop_size(font: &Font, master: &Master) -> f64 {
-    let half = |horizontal: bool| {
-        font.stem_widths(master, horizontal).first().map(|v| v / 2.0).filter(|v| v.is_finite() && *v > 0.0 && *v <= ch::MAX_LOOP_SIZE)
-    };
+    let half = |horizontal: bool| font.first_stem(master, horizontal).map(|v| v / 2.0).filter(|v| *v > 0.0 && *v <= ch::MAX_LOOP_SIZE);
     half(false).or_else(|| half(true)).unwrap_or_else(|| em_share(font, DEFAULT_LOOP_SHARE))
 }
 
@@ -321,12 +323,15 @@ fn replace_with_corner(s: &mut Session, v: &Value) -> Result<Value> {
                 if segment.is_none() && path.closed {
                     return Err(p.bad(format!("path {shape} is closed: it has no gap between its ends")));
                 }
-                let changed = ch::replace_with_corner(&to_contour(path), segment, step).map_err(|e| {
+                let read = path.settled().into_owned();
+                let changed = ch::replace_with_corner(&to_contour(&read), segment, step).map_err(|e| {
                     // The number tells several paths apart; one path needs none.
                     p.bad(if jobs.len() > 1 { format!("path {shape}: {e}") } else { e.to_string() })
                 })?;
-                *path = to_path(&changed.contour, path);
-                drop_gone(path, &changed.nodes);
+                let mut new = to_path(&changed.contour, &read);
+                drop_gone(&mut new, &changed.nodes);
+                Marks::of([&*path]).put(&mut new, step);
+                *path = new;
                 out.extend(changed.nodes.iter().map(|&n| (shape, n)));
             }
             Ok(out)
@@ -484,7 +489,7 @@ fn scale_to_same_size(s: &mut Session, v: &Value) -> Result<Value> {
         let mut extents = Vec::with_capacity(t.shapes.len());
         for &shape in &t.shapes {
             let path = r.parts.path(shape).ok_or_else(|| p.bad(format!("shape {shape} is not a path")))?;
-            let bounds = ch::contour_bounds(&to_contour(path)).map_err(|e| op_err(&p, e))?;
+            let bounds = ch::contour_bounds(&to_contour(&path.settled())).map_err(|e| op_err(&p, e))?;
             extents.push(bounds.map_or(0.0, |b| ch::extent(b, dimension)));
         }
         match (extents.as_slice(), dimension) {
@@ -504,9 +509,22 @@ fn scale_to_same_size(s: &mut Session, v: &Value) -> Result<Value> {
             let mut parts = layer.parts_mut(t.side);
             for &shape in &t.shapes {
                 let Some(path) = parts.path_mut(shape) else { continue };
-                let scaled =
-                    ch::scale_to_size(&to_contour(path), dimension, target, proportional, step).map_err(|e| p.bad(format!("path {shape}: {e}")))?;
-                *path = to_path(&scaled, path);
+                let contour = to_contour(&path.settled());
+                let scaled = ch::scale_to_size(&contour, dimension, target, proportional, step).map_err(|e| p.bad(format!("path {shape}: {e}")))?;
+                // A super-smooth node goes from where it is drawn, by the scale of the outline.
+                let bounds = ch::contour_bounds(&contour).map_err(|e| op_err(&p, e))?.filter(|_| path.has_super_smooth());
+                let mut new = to_path(&scaled, path);
+                if let Some(bounds) = bounds {
+                    let (by, center) = (target / ch::extent(bounds, dimension), bounds.center());
+                    let across = if proportional || dimension == ch::Dimension::Width { by } else { 1.0 };
+                    let up = if proportional || dimension == ch::Dimension::Height { by } else { 1.0 };
+                    for (node, old) in new.nodes.iter_mut().zip(&path.nodes).filter(|(_, old)| old.is_super_smooth()) {
+                        let from = old.point() - center;
+                        let to = round_point(center + Vec2::new(from.x * across, from.y * up), step);
+                        (node.x, node.y, node.smooth) = (to.x, to.y, old.smooth);
+                    }
+                }
+                *path = new;
             }
             Ok(())
         })

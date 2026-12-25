@@ -326,7 +326,9 @@ pub fn show_panel(places: &mut Places, app: &mut GlyphCraftApp, panel: PanelId, 
         if show == Some(false) {
             return Ok(());
         }
-        places.go(app, false, super::DEF.id, &Value::Null);
+        // Opening Batch Edit is asking for its view, also when the panel stood there as one left Edit.
+        let at = if panel == super::panels::batch::DEF.panel() { json!({ "batch": true }) } else { Value::Null };
+        places.go(app, false, super::DEF.id, &at);
     }
     // Edit may have come to show since the last pass: the panel opens in its arrangement, not in that of the place before.
     if !places.dock.on {
@@ -346,8 +348,9 @@ pub fn show_panel(places: &mut Places, app: &mut GlyphCraftApp, panel: PanelId, 
         open(workspace, panel, area);
         dock.flyout = workspace.layout().opens_in_flyout(&panel).then_some(panel).or(dock.flyout);
         dock.raise = Some(panel);
-    } else if folded && show.is_none() {
-        dock.flyout = None;
+    } else if folded {
+        // Its icon stays in the column.
+        dock.flyout = dock.flyout.filter(|open| *open != panel);
     } else {
         dock::set_shown(workspace, panel, false);
     }

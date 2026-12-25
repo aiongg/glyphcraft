@@ -185,7 +185,7 @@ pub(super) fn move_local_interpolation(font: &mut Font, from: &[Option<usize>]) 
         .filter(|(_, i)| i.kind.as_deref() != Some("variable") && !i.params.0.iter().any(is_read))
         .map(|(i, _)| i)
         .collect();
-    let origin = glyphcraft_model::axes::origin(font).map(|m| m.location.clone()).unwrap_or_default();
+    let origin = glyphcraft_model::axes::origin(font).map(|m| m.location.in_order(&font.axes).into_owned()).unwrap_or_default();
     let used = font.info.params.0.iter().position(is_read);
     let mut kept: Vec<Param> = Vec::with_capacity(font.info.params.0.len());
     let mut handed: Vec<(usize, Param)> = Vec::new();
@@ -200,13 +200,14 @@ pub(super) fn move_local_interpolation(font: &mut Font, from: &[Option<usize>]) 
         let with = |text: String| Param { value: Plist::String(Str::new(text)), ..prm.clone() };
         // Only the first value switched on counts; the others need no export's coordinates.
         let readers: &[usize] = if used == Some(k) { &heirs } else { &[] };
-        let texts: Vec<(usize, String)> = readers.iter().filter_map(|&i| font.instances.get(i).map(|inst| (i, local.text(&inst.location)))).collect();
+        let texts: Vec<(usize, String)> =
+            readers.iter().filter_map(|&i| font.instances.get(i).map(|inst| (i, local.text(&inst.location.in_order(&font.axes))))).collect();
         let first = texts.first().map_or_else(|| local.text(&origin), |(_, t)| t.clone());
         if texts.iter().all(|(_, t)| *t == first) {
             kept.push(with(first));
         } else {
             notes.push(format!(
-                "the font's `{LOCAL_INTERPOLATION}` has no value for an axis that now comes before one it has; each of the {} exports that used it has its own now, with that export's coordinate",
+                "the font's `{LOCAL_INTERPOLATION}` has no value for an axis that now comes before one it has; each of the {} instances that used it has its own now, with that instance's coordinate",
                 texts.len()
             ));
             handed.extend(texts.into_iter().map(|(i, t)| (i, with(t))));
@@ -221,7 +222,7 @@ pub(super) fn move_local_interpolation(font: &mut Font, from: &[Option<usize>]) 
         }
         let next = inst.params.0.iter().filter_map(|prm| match read(prm) {
             Some(local) if local.values.is_empty() && !font_has_one => None,
-            Some(local) => Some(Param { value: Plist::String(Str::new(local.text(&inst.location))), ..prm.clone() }),
+            Some(local) => Some(Param { value: Plist::String(Str::new(local.text(&inst.location.in_order(&font.axes)))), ..prm.clone() }),
             None => Some(prm.clone()),
         });
         own.push((i, next.collect()));
@@ -254,7 +255,7 @@ pub(super) fn origin_value(font: &Font, i: usize) -> f64 {
         let k = d.axes().iter().position(|a| a.font_axis == i)?;
         d.origin()?.location.0.get(k).copied()
     });
-    exact.unwrap_or_else(|| glyphcraft_model::axes::origin(font).map_or(0.0, |m| design_value(&m.location, i)))
+    exact.unwrap_or_else(|| glyphcraft_model::axes::origin(font).map_or(0.0, |m| m.location.design(&font.axes, i)))
 }
 
 /// Edits the cross-axis mappings, the ignored audit results, the interpolation curves and the
@@ -269,7 +270,10 @@ pub(super) fn edit_tagged_data(font: &mut Font, edit: TagEdit, origin: f64) -> V
     let mut notes = Vec::new();
     let gone = edit_cross_mappings(font, edit, origin);
     if gone > 0 {
-        notes.push(format!("{gone} cross-axis mapping(s) that moved only the removed axis, or sat away from its default, went with it"));
+        notes.push(format!(
+            "{gone} {cross} moved only the deleted axis, or sat away from its default, went with it",
+            cross = glyphcraft_model::noun(gone, "cross-axis mapping that", "cross-axis mappings that")
+        ));
     }
     if let TagEdit::Rename { tag, to } = edit {
         retag_location_labels(font, tag, to);
@@ -304,7 +308,12 @@ pub(super) fn remove_location_labels(font: &mut Font, tag: &str, home: f64) -> O
         l.location.retain(|(t, _)| t != tag);
     }
     let gone = count - labels.len();
-    (gone > 0).then(|| format!("{gone} location label(s) that sat away from the removed axis's default went with it"))
+    (gone > 0).then(|| {
+        format!(
+            "{gone} {location} that sat away from the deleted axis's default went with it",
+            location = glyphcraft_model::noun(gone, "location label", "location labels")
+        )
+    })
 }
 
 /// Returns how many mappings went with the axis.
@@ -371,6 +380,11 @@ fn edit_ignored_results(font: &mut Font, edit: TagEdit) {
             TagEdit::Remove { .. } => false,
         }
     });
+}
+
+/// Drops the ignored audit results of the glyphs that leave the font. A glyph made later under such a name is another one.
+pub(super) fn drop_ignored_of_glyphs(font: &mut Font, gone: impl Fn(&str) -> bool) {
+    edit_ignored(font, |entry| !entry.get("glyph").and_then(Plist::as_str).is_some_and(&gone));
 }
 
 /// Runs `keep` on every entry of the document's list of ignored audit results, which it may
@@ -510,7 +524,7 @@ pub(super) fn feature_code_warning(font: &Font, tag: &str) -> Option<String> {
         places.extend(m.params.0.iter().filter(coded).map(|p| format!("master `{}`'s parameter `{}`", font.master_label(m), p.name)));
     }
     for inst in font.instances.iter() {
-        places.extend(inst.params.0.iter().filter(coded).map(|p| format!("export `{}`'s parameter `{}`", inst.name, p.name)));
+        places.extend(inst.params.0.iter().filter(coded).map(|p| format!("instance `{}`'s parameter `{}`", inst.name, p.name)));
     }
     if places.is_empty() {
         return None;

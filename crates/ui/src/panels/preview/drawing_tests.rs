@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use craft::host::Host;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::Session;
-use glyphcraft_model::{Axis, Glyph, GlyphTable, Instance, Layer, Path, Shape};
+use glyphcraft_model::{Axis, Glyph, GlyphTable, Instance, Layer, Path, PerAxis, Shape};
 use serde_json::{Value, json};
 
 use super::*;
@@ -39,13 +39,13 @@ fn app() -> GlyphCraftApp {
             let mut thin = font.default_master()?.clone();
             thin.id = "thin".into();
             thin.name = "Thin".into();
-            thin.location = vec![100.0];
+            thin.location = PerAxis::as_read(vec![100.0]);
             let mut black = thin.clone();
             black.id = "black".into();
             black.name = "Black".into();
-            black.location = vec![900.0];
+            black.location = PerAxis::as_read(vec![900.0]);
             font.masters = Arc::new(vec![thin, black]);
-            let instance = |name: &str, at: f64| Instance { name: name.into(), location: vec![at], ..Instance::default() };
+            let instance = |name: &str, at: f64| Instance { name: name.into(), location: PerAxis::as_read(vec![at]), ..Instance::default() };
             font.instances = Arc::new(vec![instance("Light", 300.0), instance("Regular", 500.0)]);
             let glyph = |name: &str, unicode: Option<u32>, width: f64| {
                 let mut g = Glyph::new(name);
@@ -144,14 +144,14 @@ fn colour_glyphs_draw_in_the_strip_inverted_turned_and_for_all_instances() {
     app.view_changed();
     app.project();
     assert_eq!(app.models.preview_area.colors.len(), 1);
-    assert!(!app.models.preview_area.outline.elements().is_empty(), "`b` has no colour layers: it draws in ink");
+    assert!(!app.models.preview_area.outline.elements().is_empty(), "`b` has no color layers: it draws in ink");
     for id in ["preview.setOffset", "preview.invert", "preview.flip"] {
         shell(&mut app, id, if id == "preview.setOffset" { json!({"x": 0}) } else { json!({"on": true}) });
         assert!(shows(&app, red) && shows(&app, blue), "{id}");
     }
 
     shell(&mut app, "preview.setInstance", json!({"instance": "Light"}));
-    assert_eq!(app.models.preview_area.colors.len(), 1, "the instance's colour layers");
+    assert_eq!(app.models.preview_area.colors.len(), 1, "the instance's color layers");
     shell(&mut app, "preview.showAllInstances", json!({}));
     assert_eq!(app.models.preview_area.colors.len(), 2, "one per instance");
     assert!(shows(&app, red) && shows(&app, blue));

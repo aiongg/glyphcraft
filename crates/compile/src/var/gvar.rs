@@ -107,7 +107,11 @@ pub fn region_deltas_with(model: &VariationModel, values: &[Vec<f64>], round: fn
 /// `region` as `gvar` tents, one per axis.
 pub(crate) fn tents(region: &Region, axis_count: u16) -> Result<Vec<Tent>, String> {
     if region.0.len() != usize::from(axis_count) {
-        return Err(format!("a region has {} axes; the font has {axis_count}", region.0.len()));
+        return Err(format!(
+            "a region has {} {axes}; the font has {axis_count}",
+            region.0.len(),
+            axes = glyphcraft_model::noun(region.0.len(), "axis", "axes")
+        ));
     }
     region
         .0

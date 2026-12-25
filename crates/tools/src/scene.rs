@@ -1,14 +1,14 @@
 //! What a tool sees of the document: one layer and what is drawn around it.
 
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
-use glyphcraft_components::align::{AlignMode, component_alignment};
+use glyphcraft_components::align::{AlignMode, Standing, aligned_components_with, standing};
 use glyphcraft_components::default_anchors::EMPTY_MARK;
 use glyphcraft_geom::{BezPath, CubicBez, ParamCurve, PathEl, Point, QuadBez};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::shown_metrics::{SHOULDER_HEIGHT, shown_metrics};
-use glyphcraft_model::{Anchor, Annotation, Component, Font, Guide, Layer, LayerSide, Node, Path, Shape, metric};
+use glyphcraft_model::{Anchor, Annotation, Component, Font, Glyph, Guide, Layer, LayerSide, Node, Path, Shape, metric};
 
 use crate::geometry::{bounds, usable, winding};
 use crate::selection::{GuideRef, GuideScope, Item};
@@ -113,6 +113,8 @@ pub struct Scene<'a> {
     background_handles: Vec<Point>,
     /// The document's font; `None` for a bare layer.
     font: Option<&'a Font>,
+    /// Its glyph data; `None` for a bare layer, or when the caller gave none.
+    data: Option<GlyphData>,
 }
 
 impl<'a> Scene<'a> {
@@ -150,12 +152,24 @@ impl<'a> Scene<'a> {
             background_nodes: Vec::new(),
             background_handles: Vec::new(),
             font: None,
+            data: None,
         }
     }
 
     /// The document's font, for a scene built from one.
     pub(crate) fn font(&self) -> Option<&'a Font> {
         self.font
+    }
+
+    /// The document's glyph data, for a scene built with it.
+    pub fn data(&self) -> Option<&GlyphData> {
+        self.data.as_ref()
+    }
+
+    /// The components of `layer` of `glyph` that alignment places, and why each stands where it does; none without a font.
+    pub(crate) fn standing(&self, glyph: &Glyph, layer: &Layer) -> Option<Vec<(usize, Standing)>> {
+        let built_in = if self.data.is_none() { GlyphData::new().ok() } else { None };
+        standing(self.font?, self.data.as_ref().or(built_in.as_ref())?, glyph, layer).ok()
     }
 
     /// The scene of a glyph's layer in `font`: the layer by id, or the first master's layer when
@@ -175,6 +189,7 @@ impl<'a> Scene<'a> {
         };
         let mut scene = Scene::new(g.name.clone(), layer.id.clone(), layer);
         scene.font = Some(font);
+        scene.data = data.cloned();
         scene.side = side;
         scene.layer = side_view(layer, side);
         scene.locked = g.info.locked;
@@ -192,12 +207,14 @@ impl<'a> Scene<'a> {
             scene.metric_lines = lines;
         }
         let mut components = Vec::new();
+        // Alignment reads the foreground layer; background components are not aligned.
+        let modes: HashMap<usize, AlignMode> =
+            if side == LayerSide::Foreground { aligned_components_with(font, data, layer).into_iter().collect() } else { HashMap::new() };
         for (i, shape) in scene.layer.shapes.iter().enumerate() {
             let Shape::Component(c) = shape else { continue };
             let outline = font.component_outline(c, &layer.master).ok().filter(|o| !o.elements().is_empty());
             let drawn = outline.ok_or_else(|| placeholder_box(font, c, &layer.master));
-            // Alignment reads the foreground layer; background components are not aligned.
-            let aligned = (side == LayerSide::Foreground).then(|| component_alignment(font, layer, i)).flatten();
+            let aligned = modes.get(&i).copied();
             components.push((i, drawn, c.info.locked || aligned == Some(AlignMode::Full), aligned == Some(AlignMode::Horizontal)));
         }
         for (i, drawn, locked, x_fixed) in components {
@@ -335,7 +352,7 @@ impl<'a> Scene<'a> {
         }
     }
 
-    /// The background's on-curve points (of paths and components) and anchors, or with
+    /// The background's on-curve points (of paths, where the outline has them, and components) and anchors, or with
     /// `on_curve` false its off-curve points: snap targets while the background shows.
     pub fn background_points(&self, on_curve: bool) -> impl Iterator<Item = Point> + '_ {
         let background = self.layer.info.background.as_ref();
@@ -343,7 +360,10 @@ impl<'a> Scene<'a> {
             Shape::Path(p) => Some(p),
             _ => None,
         });
-        let nodes = paths.flat_map(|p| p.nodes.iter()).filter(move |n| n.on_curve() == on_curve).map(Node::point);
+        let nodes = paths.flat_map(move |p| {
+            let wanted = p.nodes.iter().enumerate().filter(move |(_, n)| n.on_curve() == on_curve);
+            wanted.map(move |(i, n)| if n.is_super_smooth() { p.effective_place(i).unwrap_or(n.point()) } else { n.point() })
+        });
         let anchors = background.into_iter().filter(move |_| on_curve).flat_map(|b| &b.anchors).map(|a| Point::new(a.x, a.y));
         let components = if on_curve { &self.background_nodes } else { &self.background_handles };
         nodes.chain(anchors).chain(components.iter().copied())

@@ -1,7 +1,7 @@
 //! Kinks between two drawings: a node that is smooth in both and makes a corner at the weights in between. The list has a
 //! line for each, with the glyph and the two drawings, and a press on it goes to the place halfway, where the check found it.
 
-use glyphcraft_model::{Font, Glyph, Layer, Shape, axes};
+use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use serde_json::Value;
 
 use crate::places::kit::number;
@@ -39,8 +39,8 @@ impl Dent {
     pub fn place(&self, font: &Font, glyph: &Glyph) -> Option<Vec<f64>> {
         let at = |layer: &Layer| -> Option<Vec<f64>> {
             let master = font.master(&layer.master).ok()?;
-            let own = |i: usize| layer.info.attrs.coordinates.get(i).copied().flatten().filter(|_| !layer.is_master_layer());
-            Some((0..font.axes.len()).map(|i| own(i).unwrap_or_else(|| axes::design_value(&master.location, i))).collect())
+            let own = |i: usize| layer.info.attrs.coordinates.at_place(&font.axes, i).filter(|_| !layer.is_master_layer());
+            Some((0..font.axes.len()).map(|i| own(i).unwrap_or_else(|| master.location.design(&font.axes, i))).collect())
         };
         let [a, b] = self.drawings(glyph)?;
         let middle: Vec<f64> = at(a)?.iter().zip(at(b)?).map(|(a, b)| (a + b) / 2.0).collect();
@@ -62,7 +62,7 @@ pub fn called(doc: &Doc, glyph: Option<&Glyph>, id: &str) -> String {
     let master = || doc.font.master(id).ok().map(|m| doc.font.master_name(m).to_string());
     let own = || {
         let layer = glyph?.layers.iter().find(|l| l.id == id)?;
-        let place = || layer.info.attrs.coordinates.iter().flatten().map(|v| number(*v)).collect::<Vec<_>>().join(", ");
+        let place = || layer.info.attrs.coordinates.in_order(&doc.font.axes).iter().flatten().map(|v| number(*v)).collect::<Vec<_>>().join(", ");
         Some(layer.info.name.clone().filter(|name| !name.is_empty()).unwrap_or_else(place))
     };
     weight.or_else(master).or_else(own).unwrap_or_default()

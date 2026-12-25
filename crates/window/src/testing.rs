@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use glyphcraft_model::{Axis, Font, Glyph, Layer, Master};
+use glyphcraft_model::{Axis, Font, Glyph, Layer, Master, PerAxis};
 use glyphcraft_textlayout::Item;
 
 use crate::edit::{Edit, EditAct};
@@ -19,7 +19,7 @@ pub(crate) fn font(tags: &[&str], places: &[&[f64]]) -> Arc<Font> {
     let mut font = Font::new("Window");
     font.axes = tags.iter().map(|tag| Axis { name: (*tag).into(), tag: (*tag).into(), ..Axis::default() }).collect();
     let one = font.masters.first().unwrap().clone();
-    let masters = places.iter().enumerate().map(|(i, at)| Master { id: format!("m{i}"), location: at.to_vec(), ..one.clone() });
+    let masters = places.iter().enumerate().map(|(i, at)| Master { id: format!("m{i}"), location: PerAxis::as_read(at.to_vec()), ..one.clone() });
     font.masters = Arc::new(masters.collect());
     Arc::new(font)
 }

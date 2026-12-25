@@ -23,6 +23,7 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
     if let Some(kern) = bodies::kern(tools) {
         kern.panel(ui, canvas, cx);
     }
+    edit.hold_listed_pair(cx);
 }
 
 fn picked(edit: &mut Edit, row: &'static str, _: &mut PlaceCx<'_>) {

@@ -68,7 +68,7 @@ pub fn dump_split(font: &SfntFont, options: &ViewOptions, stem: &str, ext: &str)
         part.line("</ttFont>")?;
         total = total.saturating_add(part.text.len());
         if total > super::MAX_TEXT_OUTPUT {
-            return Err(crate::TablesError::TooLarge { what: "the normalised dump", limit: super::MAX_TEXT_OUTPUT });
+            return Err(crate::TablesError::TooLarge { what: "the normalized dump", limit: super::MAX_TEXT_OUTPUT });
         }
         files.push((name, part.text));
     }
@@ -128,7 +128,7 @@ fn tables(font: &SfntFont, options: &ViewOptions) -> Result<Vec<(Tag, String)>> 
         }
         total = total.saturating_add(out.text.len());
         if total > super::MAX_TEXT_OUTPUT {
-            return Err(crate::TablesError::TooLarge { what: "the normalised dump", limit: super::MAX_TEXT_OUTPUT });
+            return Err(crate::TablesError::TooLarge { what: "the normalized dump", limit: super::MAX_TEXT_OUTPUT });
         }
         parts.push((tag, out.text));
     }

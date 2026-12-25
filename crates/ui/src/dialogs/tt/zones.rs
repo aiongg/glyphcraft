@@ -78,9 +78,9 @@ craft::ui::words! {
         /// The Align entry for no alignment.
         none: "glyphcraftTtfZones.none" = "None";
         /// The empty zone list.
-        no_zones: "glyphcraftTtfZones.noZones" = "No TT zones: add one with +, or get the PostScript ones.";
+        no_zones: "glyphcraftTtfZones.noZones" = "No TT zones";
         /// The empty stem list.
-        no_stems: "glyphcraftTtfZones.noStems" = "No TT stems: add one with +, or get the PostScript ones.";
+        no_stems: "glyphcraftTtfZones.noStems" = "No TT stems";
         /// The tooltip of a row's number.
         select_tip: "glyphcraftTtfZones.selectTip" = "Select this row";
         /// A Y stem's orientation button.
@@ -565,7 +565,7 @@ fn row(ui: &mut Ui, words: &ZonesWords, list: &List, at: usize, entry: &Entry, e
             controls.push(Control::Orientation(at));
         }
     }
-    let name = TextField::new(words.name.clone(), Bind::given(entry.name.clone())).id(row_id(kind, at, "name")).show(ui);
+    let name = TextField::new(words.name.clone(), Bind::given(entry.name.clone())).select_on_focus().id(row_id(kind, at, "name")).show(ui);
     if let Some(text) = name.events.committed() {
         controls.push(Control::Name(at, text.clone()));
     }

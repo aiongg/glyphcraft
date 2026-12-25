@@ -464,6 +464,11 @@ impl Text {
         text
     }
 
+    /// The same text with `room` between its lines for the numbers under the letters.
+    pub fn with_numbers(self, room: f32) -> Text {
+        Text { lead: (1.0 + room / self.size).min(*LEADS.end()), ..self }
+    }
+
     /// As the record holds it.
     pub fn saved(&self, font: &Font) -> Value {
         let mut out = json!({
@@ -691,6 +696,8 @@ pub enum Look {
 pub struct Stack {
     mine: Vec<Shared<Text>>,
     strip: Option<Offer>,
+    /// Offers that became texts of the person's, for a step back to offer them again.
+    taken: Vec<Offer>,
     done: Vec<Step>,
     undone: Vec<Step>,
     /// The text one types in: what is typed there goes on with the last step.
@@ -1094,12 +1101,21 @@ impl Stack {
         self.revision += 1;
     }
 
+    /// The offered text becomes the person's last one, in the step under way.
+    fn adopt(&mut self) {
+        let Some(offer) = self.strip.take() else { return };
+        self.mine.push(Shared::new(offer.text.clone()));
+        self.taken.retain(|old| old.text.id != offer.text.id);
+        self.taken.push(offer);
+        if self.taken.len() > MAX_STEPS {
+            self.taken.remove(0);
+        }
+    }
+
     /// The place of a text among the person's. The offered one becomes the last of them.
     fn place(&mut self, id: TextId) -> Option<usize> {
-        if self.strip.as_ref().is_some_and(|offer| offer.text.id == id)
-            && let Some(offer) = self.strip.take()
-        {
-            self.mine.push(Shared::new(offer.text));
+        if self.strip.as_ref().is_some_and(|offer| offer.text.id == id) {
+            self.adopt();
         }
         self.mine.iter().position(|text| text.id == id)
     }
@@ -1243,14 +1259,13 @@ impl Stack {
     /// The offered text becomes the person's last one, and keeps its id. `None` when there is none, or no room.
     pub fn keep(&mut self, with: &mut With<'_>) -> Option<TextId> {
         self.end_drag(with);
-        let more = self.strip.as_ref()?.text.items.len();
+        let offered = &self.strip.as_ref()?.text;
+        let (id, more) = (offered.id, offered.items.len());
         if self.mine.len() >= MAX_TEXTS || self.letters() + more > MAX_LETTERS {
             return None;
         }
         self.step(with);
-        let text = self.strip.take()?.text;
-        let id = text.id;
-        self.mine.push(Shared::new(text));
+        self.adopt();
         Some(id)
     }
 
@@ -1273,7 +1288,7 @@ impl Stack {
             return false;
         }
         let Some(step) = self.done.pop() else { return false };
-        let now = self.put(&step.texts, step.measured, with);
+        let now = self.put(&step.texts, step.measured, true, with);
         self.undone.push(Step { texts: Shared::new(now), ..step });
         true
     }
@@ -1285,7 +1300,7 @@ impl Stack {
             return false;
         }
         let Some(step) = self.undone.pop() else { return false };
-        let now = self.put(&step.texts, step.measured, with);
+        let now = self.put(&step.texts, step.measured, false, with);
         self.done.push(Step { texts: Shared::new(now), ..step });
         true
     }
@@ -1307,8 +1322,8 @@ impl Stack {
     }
 
     /// Shows the words of `texts`; one that is still there keeps how it looks and where it stands now, but for the size and the line spacing of
-    /// `measured`. Returns what showed before.
-    fn put(&mut self, texts: &[Shared<Text>], measured: Option<TextId>, with: &mut With<'_>) -> Vec<Shared<Text>> {
+    /// `measured`. A step `back` can offer a text again. Returns what showed before.
+    fn put(&mut self, texts: &[Shared<Text>], measured: Option<TextId>, back: bool, with: &mut With<'_>) -> Vec<Shared<Text>> {
         let old = std::mem::take(&mut self.mine);
         let dress = |text: &Shared<Text>| match old.iter().find(|now| now.id == text.id) {
             Some(now) if !Shared::ptr_eq(now, text) => {
@@ -1318,6 +1333,16 @@ impl Stack {
             _ => Shared::clone(text),
         };
         self.mine = texts.iter().map(dress).collect();
+        // A text that came of an offer is offered again once a step back takes it away, and no longer once it is there.
+        let holds = |texts: &[Shared<Text>], id: TextId| texts.iter().any(|text| text.id == id);
+        if self.strip.as_ref().is_some_and(|offer| holds(&self.mine, offer.text.id)) {
+            self.strip = None;
+        }
+        if back && self.strip.is_none() {
+            let gone = |offer: &&Offer| holds(&old, offer.text.id) && !holds(&self.mine, offer.text.id);
+            let again = self.taken.iter().find(gone).cloned();
+            self.strip = again.map(|offer| Offer { text: Stack::fitted(&offer.text, with.font), ..offer });
+        }
         // The step can be from while a text was offered, and be the only one with none of the person's.
         self.ensure_one(old.first(), with);
         (self.typing, self.measuring) = (None, None);

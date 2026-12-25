@@ -80,7 +80,7 @@ fn kerns(t: &TestApp) -> [f64; 2] {
 
 /// The value at the gap after the held one.
 fn at_next_gap(t: &mut TestApp) -> Pos2 {
-    let held = rect(t, "\u{2212}30 at the gap");
+    let held = rect(t, "Kerning \u{2212}30");
     let texts = t.frames.texts();
     let here = texts.iter().filter(|run| run.text == "+20" && held.y_range().contains(run.rect.center().y));
     here.map(|run| run.rect.center()).min_by(|a, b| a.x.total_cmp(&b.x)).unwrap()
@@ -174,18 +174,18 @@ const CASES: [Case; 6] = [
         other: at_next_gap,
         values: kerns,
         then: 50.0,
-        held: |t| found(t, "+20 at the gap").is_some(),
+        held: |t| found(t, "Kerning +20").is_some(),
         steps: 1,
     },
     Case {
         name: "the value at a gap",
         open: kern,
-        field: |t| element(t, "\u{2212}30 at the gap"),
+        field: |t| element(t, "Kerning \u{2212}30"),
         typed: "50",
         other: at_next_gap,
         values: kerns,
         then: 50.0,
-        held: |t| found(t, "+20 at the gap").is_some(),
+        held: |t| found(t, "Kerning +20").is_some(),
         steps: 1,
     },
     Case {
@@ -389,7 +389,7 @@ fn what_is_typed_is_never_entered_for_the_row_one_goes_to() {
     let table = [
         pair("a pair in Properties", |t| in_properties(t, "Kerning"), "50", Some(50.0)),
         pair("a pair in the options bar", |t| numbers(t, "Kerning").remove(0), "50", Some(50.0)),
-        pair("the value at a gap", |t| element(t, "\u{2212}30 at the gap"), "50", Some(50.0)),
+        pair("the value at a gap", |t| element(t, "Kerning \u{2212}30"), "50", Some(50.0)),
         pair("no number", |t| in_properties(t, "Kerning"), "?", None),
         Field {
             name: "the name of a glyph",

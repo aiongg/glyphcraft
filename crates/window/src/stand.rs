@@ -37,7 +37,7 @@ pub fn same(a: &[f64], b: &[f64]) -> bool {
 
 /// Where a master of `font` stands, with a value for every axis.
 pub fn values_of(font: &Font, master: &Master) -> Vec<f64> {
-    (0..font.axes.len()).map(|i| axes::design_value(&master.location, i)).collect()
+    (0..font.axes.len()).map(|i| master.location.design(&font.axes, i)).collect()
 }
 
 /// The master the font starts from.
@@ -95,9 +95,9 @@ impl Stand {
         let Some(origin) = origin(font) else { return Stand::default() };
         self.values.truncate(font.axes.len());
         for i in 0..font.axes.len() {
-            let home = axes::design_value(&origin.location, i);
+            let home = origin.location.design(&font.axes, i);
             let (low, high) = font.masters.iter().fold((home, home), |(low, high), master| {
-                let v = axes::design_value(&master.location, i);
+                let v = master.location.design(&font.axes, i);
                 (low.min(v), high.max(v))
             });
             let fit = |v: f64| if v.is_finite() { v.clamp(low, high) } else { home };
@@ -135,14 +135,9 @@ impl Stand {
         let values = if before.shares(&now.axes) {
             self.values.clone()
         } else {
-            // Of several axes with one tag each goes by its number among them.
-            let old = |(i, axis): (usize, &Axis)| {
-                let nth = now.axes.iter().take(i).filter(|other| other.tag == axis.tag).count();
-                let there = before.iter().zip(&self.values).filter(|(other, _)| other.tag == axis.tag).nth(nth);
-                // What is no number is fitted to where the font starts from.
-                there.map_or(f64::NAN, |(_, v)| *v)
-            };
-            now.axes.iter().enumerate().map(old).collect()
+            // What is no number is fitted to where the font starts from.
+            let old = |axis: &Axis| before.place(axis.id).and_then(|place| self.values.get(place)).copied().unwrap_or(f64::NAN);
+            now.axes.iter().map(old).collect()
         };
         Stand { values, master: None }.fitted(now)
     }
@@ -154,6 +149,8 @@ mod tests {
 
     use std::sync::Arc;
 
+    use glyphcraft_model::PerAxis;
+
     use super::*;
 
     /// A font with these axes and a master at each of `places`, called `m0`, `m1` …; it starts from the first.
@@ -161,7 +158,7 @@ mod tests {
         let mut font = Font::new("Stands");
         font.axes = tags.iter().map(|tag| Axis { name: (*tag).into(), tag: (*tag).into(), ..Axis::default() }).collect();
         let one = font.masters.first().unwrap().clone();
-        let masters = places.iter().enumerate().map(|(i, at)| Master { id: format!("m{i}"), location: at.to_vec(), ..one.clone() });
+        let masters = places.iter().enumerate().map(|(i, at)| Master { id: format!("m{i}"), location: PerAxis::as_read(at.to_vec()), ..one.clone() });
         font.masters = Arc::new(masters.collect());
         font
     }
@@ -230,7 +227,11 @@ mod tests {
         let there = now(&["wght", "opsz"], &[&[400.0, 18.0], &[500.0, 60.0], &[400.0, 72.0]]);
         assert_eq!(between.carried(&before.axes, &there), at(&[500.0, 60.0], None));
         // The axes in another order, a new one, and one that is gone.
-        let turned = now(&["opsz", "wdth", "wght"], &[&[18.0, 100.0, 400.0], &[18.0, 100.0, 700.0], &[72.0, 50.0, 400.0]]);
+        let mut turned = before.clone();
+        turned.axes.edit().swap(0, 1);
+        turned.axes.edit().insert(1, Axis { name: "wdth".into(), tag: "wdth".into(), ..Axis::default() });
+        let width = turned.axes[1].id;
+        Arc::make_mut(&mut turned.masters).iter_mut().zip([100.0, 100.0, 50.0]).for_each(|(master, v)| master.location.set(width, v));
         assert_eq!(between.carried(&before.axes, &turned), at(&[60.0, 100.0, 500.0], None));
         let one = now(&["wght"], &[&[400.0], &[450.0]]);
         assert_eq!(between.carried(&before.axes, &one), at(&[450.0], None));

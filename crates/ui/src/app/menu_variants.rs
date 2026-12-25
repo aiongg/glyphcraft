@@ -8,8 +8,9 @@
 //! | `transform.rotateClockwise`, `transform.rotateCounterclockwise` | Rotate 180°, Rotate 90° Clockwise and Counterclockwise |
 //!
 //! A row fires the command with its word; [`fill`] adds the targets of the selection. The rows are greyed out together
-//! (`item_targets`). The turns and flips of the menu go about the reference point of the panel Transform, and Transform
-//! Again runs the last of them, or of the panel's, by its own name ([`turned`]).
+//! (`item_targets`). The turns and flips of the menu go about the same origin as those of
+//! the panel Transform and the options bars (`TransformSettings::origin_param`), and Transform Again runs the last of them, or of the
+//! panel's, by its own name ([`turned`]).
 
 use craft::menu::Row;
 use craft::ui::runtime::commands::CommandRef;
@@ -19,6 +20,7 @@ use glyphcraft_engine::menu_tables::variants;
 use serde_json::{Value, json};
 
 use super::{GlyphCraftApp, item_targets};
+use crate::shell::palette::OriginMode;
 
 const AGAIN: &str = "transform.again";
 
@@ -86,7 +88,11 @@ fn turned(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<Option<Comman
         return Ok(Some(CommandRef::with_params(id, corners.with(json!({})))));
     }
     if command.id != AGAIN {
-        told.insert("origin".into(), json!({ "mode": "box", "boxPoint": app.view.palette.reference_point }));
+        let origin = &app.view.palette.transform;
+        // Whole glyphs chosen in Glyphs turn each about its own center: a point placed in one drawing means nothing to them,
+        // and nothing shows it there.
+        let placed = origin.mode == OriginMode::Reference && app.font_view_shows();
+        told.insert("origin".into(), if placed { json!({"mode": "box", "boxPoint": "center"}) } else { origin.origin_param() });
     }
     let mut targeted = app.with_targets(CommandRef::new(id));
     // Glyphs of several layers are a batch, a step for each layer.

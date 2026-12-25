@@ -68,7 +68,7 @@ Notation in the tables: `[4]` = only in Glyphs format version 4; `[≤3]` = remo
 | Concept | `.glyphs` v3/v4 key | UFO 3 + DS 5 location | Mismatch |
 |---|---|---|---|
 | Axis list | `axes[] {name, tag, hidden, default}`, `[4]` `names[] {language, value}`, `userData` | DS `<axes><axis name tag minimum maximum default hidden>`, `<labelname xml:lang>` | Glyphs stores no minimum or maximum: the range is whatever the masters and instances span. DS minimum, default and maximum are user-space values. |
-| Fixed axes `[2]` | none; masters carry `weightValue`, `widthValue`, `customValue`, `customValue1…3`; an `Axes` custom parameter may name them | — | `glyphs-reader` synthesises Weight/`wght`, Width/`wdth`, Custom/`XXXX` when nothing is declared and accepts at most three axes for version 2. GlyphCraft reads the `Axes` parameter when there is one, and otherwise makes as many of these axes as the highest key any master or instance uses (up to six; further ones `Custom1`/`XXX3` and so on). |
+| Fixed axes `[2]` | none; masters carry `weightValue`, `widthValue`, `customValue`, `customValue1…3`; an `Axes` custom parameter may name them | — | `glyphs-reader` synthesises Weight/`wght`, Width/`wdth`, Custom/`XXXX` when nothing is declared and accepts at most three axes for version 2. GlyphCraft reads the `Axes` parameter when there is one, and otherwise makes as many of these axes as the highest key any master or instance uses (up to six; further ones `Custom1`/`XXX3` and so on). It writes the parameter only when a reader would not find the font's axes without a new one: when they are not those the present parameter names or, without one that can be read, not those the written keys make. So an axis whose every value is its default (100, 100, then 0), which gives no key, is named in the parameter when it comes after the last axis with a key. |
 | Tag | may exceed four characters; the first four are the exported tag, the rest tells apart axes that share a tag (higher-order interpolation) | exactly four characters | A long tag must be shortened for DS and the suffix kept in the axis's `extra`. |
 | Order and indexing | position in `axes[]`; `axesValues`, `axisRules`, `coordinates` are parallel arrays | locations are dictionaries keyed by axis **name** | Renaming an axis touches every location in DS; reordering one touches every parallel array in Glyphs (`roundtrip.glyphsDependentValues`). |
 | User ↔ design mapping | font custom parameter `Axis Mappings`, or `Axis Location` on masters and instances (`glyphs-reader` uses the mappings when both exist) | `<map input output>` nodes inside the axis | Two alternative mechanisms in Glyphs, one in DS. Master locations in both formats are design coordinates. |
@@ -168,6 +168,7 @@ also be an alternate).
 | On-curve types | `l` line, `c` cubic curve, `q` quadratic curve; `m` is listed as a type but paths use `closed` instead; `[4]` `u` quartic, `h` Hobby, `r` spiral `[2: LINE, CURVE, QCURVE]` | `line`, `curve`, `qcurve`, `move` | v4's extra curve types have no UFO form. |
 | Off-curve | `o` `[2: OFFCURVE]` | `offcurve` (the default when `type` is absent) | A UFO `curve` may be preceded by 0, 1 or 2 off-curves (1 = a quadratic drawn as "curve"); a `qcurve` by any number, with implied on-curve points between them; a contour may consist of off-curves only. Whether Glyphs accepts all of these inside a `q` segment is not stated in the format document. |
 | Smooth | suffix `s`; `[4]` suffix `t` for a tangent connection | `smooth="yes"` | UFO does not tell smooth from tangent. glyphsLib writes no `smooth` on an open contour's `move` point (Oswald has 7 smooth first nodes of open paths); GlyphCraft does the same and reports them. |
+| Super-smooth (`path.toggleSuperSmooth`) | none known. GlyphCraft writes an ordinary smooth node where the outline passes the node, and in the node's user data `com.glyphcraft.superSmooth`: `drawn` and `place`, the drawn place and the one in the file, two numbers each, and `smooth` = 0 when the node was drawn as a corner | none. The same: an ordinary smooth point, and `com.glyphcraft.superSmooth` in the point's object lib (§ 3.1a) | The node is super-smooth again after reading only while the file agrees with the entry (§ 3.1b). |
 | Start node | closed path: the **last** entry of `nodes[]` is the start node (confirmed in `glyphs-reader` and `glyphs2fontir`) | closed contour: the first `<point>` | Rotate by one on conversion (`roundtrip.startNodeConvention`). |
 | Node flags | `R` / `C` orientation (right or centre anchored instead of left), `X` locked | none | |
 | Node name | `name` in the fourth tuple item `{name = hr00;}` `[2: a dictionary after the type, "131 250 LINE {name = hr00;}"]` (seen in fontc's test files and the format samples; not in the format documents) | `name` (used as `pointTag` by `public.postscript.hints`) | glyphsLib treats the whole dictionary as user data with `name` in it; GlyphCraft reads `name` as the name and `userData` as the user data. |
@@ -301,7 +302,7 @@ keys, for what none was found for (§ 3.1a), and `org.glyphcraft.*` marks ones s
 | Component alignment, `masterId`, lock, orientation; smart `piece` values | alignment in `…ComponentInfo`, locks and smart values in `com.schriftgestaltung.componentsLocked` and `…componentsSmartComponentValues` (implemented, M1.7 step 8b; smart components stay components); `masterId`, orientation, drawing attributes, user data and the placement of a background's components: the object lib key `com.glyphcraft.component` (implemented, § 3.1a) |
 | Smart glyph definition and poles | glyph lib `com.schriftgestaltung.smartComponentAxes` (implemented, M1.7 step 8b); version 2 poles travel in layer user data `PartSelection`; version 3 and 4 poles in `com.glyphcraft.layer` (implemented, § 3.1a) |
 | Corner, cap, segment, brush components; node-attached hints; TT instructions as authored | glyph lib `com.schriftgestaltung.hints` in glyphsLib's form, index paths as `.glyphs` counts them (implemented, M1.7 step 8b), hint `settings` and a background's hints in `com.glyphcraft.layer` (§ 3.1a); optionally decomposed outlines for other tools |
-| Path and component drawing attributes, gradients, shape groups, node flags, node `hoi` data, v4 curve types | node user data and other node attribute keys: glyph lib `com.schriftgestaltung.Glyphs.nodeUserData.<path>.<node>` (implemented, M1.7 step 8b); anchor user data: `public.objectLibs` under the anchor's identifier (step 8b); node locks, orientations and tangent joins, and the path attributes the key `com.glyphcraft.pathAttributes` has no form for: GlyphCraft's object libs (implemented, § 3.1a). Version 4 curve types additionally need a cubic approximation as the visible outline |
+| Path and component drawing attributes, gradients, shape groups, node flags, node `hoi` data, v4 curve types | node user data and other node attribute keys: glyph lib `com.schriftgestaltung.Glyphs.nodeUserData.<path>.<node>` (implemented, M1.7 step 8b); anchor user data: `public.objectLibs` under the anchor's identifier (step 8b); node locks, orientations, tangent joins and super-smooth nodes, and the path attributes the key `com.glyphcraft.pathAttributes` has no form for: GlyphCraft's object libs (implemented, § 3.1a). Version 4 curve types additionally need a cubic approximation as the visible outline |
 | Guide filter, measurement, lock, circle and rectangle guides | in `com.glyphcraft.layer`, a master's in `com.glyphcraft.guides` (implemented, § 3.1a); non-line guides are omitted from the visible guideline list |
 | Feature structure (`automatic`, `disabled`, `notes`, `labels`, snippet boundaries) | comment markers in `features.fea` as glyphsLib writes them (`# Prefix: <name>`, `# automatic`, `# notes:`, `# disabled`, `featureNames`; implemented, M1.7). Notes of prefixes and classes, and what else has no marker: `com.glyphcraft.features` (implemented, § 3.1a) |
 | Bitmap strikes (model only, from imported bitmap fonts) | UFO 3: `data/com.glyphcraft.bitmapStrikes/<ppem>.bdf` (`<ppem>@<depth>.bdf` when grey) with composite bitmaps drawn in, and a `.json` beside it with the strike exactly and a checksum of the BDF; a designspace uses the default master's UFO. A BDF another program changed is read instead of the JSON (implemented, H9.strike.1) |
@@ -341,6 +342,7 @@ Only the keys of this table move; the lib keys of other tools stay in every sour
 | `com.glyphcraft.font.properties` | the whole ordered list of names: `{key, value}` or `{key, values: [{language, value}]}`, `extra?`; a `key` alone as above |
 | `com.glyphcraft.font.date` | the creation date with its time zone as text; `false` for none |
 | `com.glyphcraft.font.extra` | the `extra` list of the font |
+| `com.glyphcraft.font.axes` | only for a designspace, when an axis has an `extra`: all axes in order, `{name, tag, extra?}`. An entry goes to the axis with its name and tag, else to one with its name or its tag; one whose axis another tool took out is dropped |
 | `com.glyphcraft.features` | dictionary of the lists `prefixes`, `classes`, `features`. An entry has the `index` and `name` of a snippet and the fields `features.fea` does not give back: `notes`, `labels`, `code`, `automatic`, `disabled`, `fileName`, `extra`. With `whole` true the lists are complete, for code that does not split back into the same snippets |
 | `com.glyphcraft.kerning.contextual` | list of `{context, values: {master id: number}}` |
 | `com.glyphcraft.kerning.flippedGlyphs` | names of the glyphs whose first-side and second-side kerning groups are changed over in `groups.plist` |
@@ -381,6 +383,7 @@ matches. Deleting an object deletes what was kept for it.
 | Object lib key | Holds |
 |---|---|
 | `com.glyphcraft.node` | `locked`, `orientation` (`right` or `center`), `tangent`, and `smooth` for the first node of an open path |
+| `com.glyphcraft.superSmooth` | what gives a super-smooth node back: `drawn`, `place` and `smooth` = 0 (§ 3.1b) |
 | `com.glyphcraft.path` | `contourName`, and `more`: gradient, shadows and other stored attributes, as JSON |
 | `com.glyphcraft.component` | `orientation`, `masterId`, `attributes` (as in `com.glyphcraft.pathAttributes`), `more`, `userData`; in a background also `alignment`, `anchor`, `locked`, `smartValues` |
 | `com.glyphcraft.anchor` | `locked`, `orientation` |
@@ -400,6 +403,30 @@ say of it, so an edit in another tool wins. A layer without a name goes to a UFO
 Still lost: the data of a master stored as a layer of another source's UFO, which has no lib of its own; and the axes and
 instances of a family of which one master is exported as a UFO (`file.exportUfo`), since the UFO is not the document. An
 instance's UFO is built, not kept, and gets none of these keys.
+
+### 3.1b Super-smooth nodes
+
+A super-smooth node between two curves (docs/spec/03a-edit-view-drawing.md § 8) is drawn at one place, and the
+outline passes it at another, its effective place. `.glyphcraft` has the node as it is drawn, with `super_smooth`.
+No other format has a public key for the state, so `.glyphs` (versions 2, 3 and 4) and UFO 3 files get what any program
+draws the same: an ordinary smooth node at the effective place. What gives our node back is beside it, under
+`com.glyphcraft.superSmooth` (`crates/model/src/super_smooth_entry.rs`):
+
+| Key | Holds |
+|---|---|
+| `drawn` | x and y of the drawn place |
+| `place` | x and y of the place in the file; the drawn place when the node has no effective one |
+| `smooth` | 0 when the node was drawn as a corner; otherwise left out |
+
+- On reading, the node is super-smooth and at its drawn place again when it is at `place` and the handles in the file
+  still give that effective place, both within 0.02 units; a node without an effective place comes back when `place`
+  equals `drawn`. So a program that saves coordinates with two or three decimals changes nothing.
+- Otherwise another program changed the drawing: the node is the ordinary one the file has, the entry is dropped, and a
+  warning names the glyph. A value that is not such an entry stays, with a warning.
+- Hints, corner components and guide links name the node by its number, which is the same in both. The points of its
+  interpolation curves (`hoi`) are written as far from the node as they are drawn, and come back with it. The ids of
+  `public.postscript.hints` and of the autohinter's data are those of the outline in the file.
+- UFO 2, and a GLIF of format 1 in a UFO 3, have the ordinary smooth node only; the loss report counts them.
 
 ### 3.2 UFO / designspace only → carried in `.glyphs` as
 

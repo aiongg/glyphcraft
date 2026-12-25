@@ -264,6 +264,9 @@ pub trait Tool {
     /// The change that was open is an undo step now: forget it. The canvas sends no more of the drag that made it.
     fn settle(&mut self) {}
 
+    /// As for a place: what is chosen or typed for the font before is let go of.
+    fn another_font(&mut self) {}
+
     /// The answer to a command given to [`PlaceCx::ask`].
     fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         let _ = (tag, out, canvas, cx);

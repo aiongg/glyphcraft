@@ -4,6 +4,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::sync::Arc;
 
 use glyphcraft_engine::model::{Anchor, Axis, Component, Font, Glyph, GlyphTable, Instance, Layer, Master, Node, NodeKind, Path, Shape};
@@ -602,10 +603,10 @@ fn two_master_session() -> Session {
     f.masters = Arc::new(
         [("light", 100.0), ("bold", 900.0)]
             .iter()
-            .map(|(id, w)| Master { id: (*id).into(), name: (*id).into(), location: vec![*w], ..Master::default() })
+            .map(|(id, w)| Master { id: (*id).into(), name: (*id).into(), location: PerAxis::as_read(vec![*w]), ..Master::default() })
             .collect(),
     );
-    f.instances = Arc::new(vec![Instance { name: "Regular".into(), location: vec![400.0], ..Instance::default() }]);
+    f.instances = Arc::new(vec![Instance { name: "Regular".into(), location: PerAxis::as_read(vec![400.0]), ..Instance::default() }]);
     let mut g = Glyph::new("A");
     for master in ["light", "bold"] {
         let mut l = Layer::new(master, 500.0);

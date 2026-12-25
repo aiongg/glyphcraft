@@ -18,7 +18,7 @@ use std::collections::{HashMap, HashSet};
 
 use glyphcraft_fontinfo::{MAX_FIELD_BYTES, MAX_INSTANCES, WEIGHT_CLASS_RANGE, WIDTH_CLASS_RANGE, target, value, warnings as warn};
 use glyphcraft_model::axes::{design_value, mapping};
-use glyphcraft_model::{Font, Instance, PropertyValue, StyleClass};
+use glyphcraft_model::{Axes, Font, Instance, PerAxis, PropertyValue, StyleClass};
 use serde_json::{Map, json};
 
 use super::masters::moved_order;
@@ -36,28 +36,28 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             query "font.instance.list",
-            "List Exports",
+            "List Instances",
             [],
             None,
-            "{type?: \"static\"|\"variable\", activeOnly?: bool} the export entries in list order → {instances: [{index, id, type, name, active, weightClass, widthClass, axes: {tag: number}, isBold, isItalic, linkStyle, warnings: [{field: 'styleName'|'styleLinking'|'weightClass', message}]}]}; weightClass and widthClass are 400 and 5 when the source states none; warnings are the cautions the edits give (an unsafe or long style name, a link to another family, a weight class between the standard steps)",
+            "{type?: \"static\"|\"variable\", activeOnly?: bool} the instances and variable font settings in list order → {instances: [{index, id, type, name, active, weightClass, widthClass, axes: {tag: number}, isBold, isItalic, linkStyle, warnings: [{field: 'styleName'|'styleLinking'|'weightClass', message}]}]}; weightClass and widthClass are 400 and 5 when the source states none; warnings are the cautions the edits give (an unsafe or long style name, a link to another family, a weight class between the standard steps)",
             has_doc,
             list
         ),
         cmd!(
             query "font.instance.get",
-            "Get Export",
+            "Get Instance",
             [],
             None,
-            "{instance: id|name|index} one export entry: the fields of font.instance.list plus visible, properties ({key: text, or {language: text} when localized}) and customParameters ([{name, value, enabled}]) → {instance: {…}}",
+            "{instance: id|name|index} one instance or variable font setting: the fields of font.instance.list plus visible, properties ({key: text, or {language: text} when localized}) and customParameters ([{name, value, enabled}]) → {instance: {…}}",
             has_doc,
             get
         ),
         cmd!(
             "font.instance.set",
-            "Edit Export",
+            "Edit Instance",
             [],
             None,
-            "{instances: [id|name|index], active?: bool, styleName?: string, weightClass?: 1–1000, widthClass?: 1–9, axes?: {tag: number}, isBold?: bool, isItalic?: bool, linkStyle?: string (empty: no link)} write the given properties of every named entry as one undo step; axes sets the stored coordinates of the named axes only and leaves the classes alone; the styles that share a style-linked family stay in one: those linked to a renamed style take its new name, unless another style keeps the old one, and a renamed bold or italic is linked to the style it had by its name (through styleMapFamilyNames where Link Style cannot say it), unless isBold, isItalic or linkStyle say otherwise; warnings cover the properties given (style name, style linking, weight class) → {changed: [keys], instances: [index], warnings: [string]}",
+            "{instances: [id|name|index], active?: bool, styleName?: string, weightClass?: 1–1000, widthClass?: 1–9, axes?: {tag: number}, isBold?: bool, isItalic?: bool, linkStyle?: string (empty: no link)} write the given properties of every named entry as one undo step; axes sets the stored coordinates of the named axes only and leaves the classes alone; the instances that share a style-linked family stay in one: those linked to a renamed instance take its new name, unless another instance keeps the old one, and a renamed bold or italic is linked to the instance it had by its name (through styleMapFamilyNames where Link Style cannot say it), unless isBold, isItalic or linkStyle say otherwise; a stated name an export would build itself (full, PostScript, name table entries…) becomes the one it builds with the new style name; warnings cover the properties given (style name, the stated names it leaves as they are, style linking, weight class) → {changed: [keys], instances: [index], warnings: [string]}",
             has_doc,
             set
         ),
@@ -72,34 +72,34 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "font.instance.duplicate",
-            "Duplicate Export",
+            "Duplicate Instance",
             [],
             None,
-            "{instances: [id|name|index], to?: integer} copy the named instances or variable font settings as one undo step: each copy goes right after its original, or, with to, the copies go together at position to (from 0) of the list as it was. A copy keeps its original's settings, has no id of its own and is named after it with ` copy` (then ` copy 2`…); a style with a Link Style or a stated style-linked family gives a copy without them, a style of its own; warns when it also keeps a PostScript name or file name → {instances: [index of each copy], names: [string], warnings: [string]}",
+            "{instances: [id|name|index], to?: integer} copy the named instances or variable font settings as one undo step: each copy goes right after its original, or, with to, the copies go together at position to (from 0) of the list as it was. A copy keeps its original's settings, has no id of its own and is named after it with ` copy` (then ` copy 2`…); an instance with a Link Style or a stated style-linked family gives a copy without them, linked to no other; warns when it also keeps a PostScript name or file name → {instances: [index of each copy], names: [string], warnings: [string]}",
             has_doc,
             duplicate
         ),
         cmd!(
             "font.instance.remove",
-            "Remove Export",
+            "Delete Instance",
             [],
             None,
-            "{instances: [id|name|index]} delete the named instances or variable font settings as one undo step. A style linked to one of them, and to no other that stays, loses its link; it keeps the Bold checkbox only where its own name says Bold → {removed: count, unlinked: [style names]}",
+            "{instances: [id|name|index]} delete the named instances or variable font settings as one undo step. An instance linked to one of them, and to no other that stays, loses its link; it keeps the Bold checkbox only where its own name says Bold → {removed: count, unlinked: [style names]}",
             has_doc,
             remove
         ),
         cmd!(
             "font.instance.reorder",
-            "Reorder Exports",
+            "Reorder Instances",
             [],
             None,
-            "{instances: [id|name|index] or instance: id|name|index, toIndex: integer} move export entries to another place in the list as one undo step; they end up next to each other in list order, the first of them at position toIndex, counted among the entries that stay; the order does not change any exported file → {index, indices}",
+            "{instances: [id|name|index] or instance: id|name|index, toIndex: integer} move instances and variable font settings to another place in the list as one undo step; they end up next to each other in list order, the first of them at position toIndex, counted among the entries that stay; the order does not change any exported file → {index, indices}",
             has_doc,
             reorder
         ),
         cmd!(
             "font.instance.setActive",
-            "Set Export Active",
+            "Set Instance Active",
             [],
             None,
             "{instances: [id|name|index], active: bool} turn the Active flag on or off; File › Export skips inactive entries → {instances: [index]}",
@@ -184,7 +184,7 @@ fn summary(font: &Font, index: usize, inst: &Instance) -> Value {
         "active": inst.exports,
         "weightClass": class_json(inst.weight_class.as_ref(), DEFAULT_WEIGHT_CLASS),
         "widthClass": class_json(inst.width_class.as_ref(), DEFAULT_WIDTH_CLASS),
-        "axes": axes_json(font, &inst.location),
+        "axes": axes_json(font, &inst.location.in_order(&font.axes)),
         "isBold": inst.is_bold,
         "isItalic": inst.is_italic,
         "linkStyle": inst.link_style,
@@ -315,14 +315,14 @@ fn opt_axes(p: &Params, font: &Font) -> Result<Vec<(usize, f64)>> {
 
 /// Writes `axes` into `location`, filling the axes it leaves out with their current (or default)
 /// coordinates so the location stays parallel to the font's axes.
-fn place(location: &mut Vec<f64>, axis_count: usize, axes: &[(usize, f64)]) {
+fn place(location: &mut PerAxis<f64>, all: &Axes, axes: &[(usize, f64)]) {
     if axes.is_empty() {
         return;
     }
-    let mut next: Vec<f64> = (0..axis_count).map(|i| design_value(location, i)).collect();
+    let mut next = all.at((0..all.len()).map(|i| location.design(all, i)));
     for (i, n) in axes {
-        if let Some(slot) = next.get_mut(*i) {
-            *slot = *n;
+        if let Some(axis) = all.get(*i) {
+            next.set(axis.id, *n);
         }
     }
     *location = next;
@@ -362,7 +362,7 @@ impl Changes {
         out
     }
 
-    fn apply(&self, inst: &mut Instance, axis_count: usize) {
+    fn apply(&self, inst: &mut Instance, all: &Axes) {
         if let Some(a) = self.active {
             inst.exports = a;
         }
@@ -375,7 +375,7 @@ impl Changes {
         if let Some(w) = self.width_class {
             inst.width_class = Some(StyleClass::Number(f64::from(w)));
         }
-        place(&mut inst.location, axis_count, &self.axes);
+        place(&mut inst.location, all, &self.axes);
         if let Some(b) = self.is_bold {
             inst.is_bold = b;
         }
@@ -419,11 +419,10 @@ fn edit_instances(s: &mut Session, p: &Params, key: &str, label: &str, changes: 
     let targets = many_targets(p, s.font()?, key)?;
     let warnings = s.edit(label, |font| {
         let links = (changes.style_name.is_some() || changes.link_style.is_some()).then(|| StyleLinks::of(font));
-        let axis_count = font.axes.len();
         let instances = std::sync::Arc::make_mut(&mut font.instances);
         for &i in &targets {
             let inst = instances.get_mut(i).ok_or_else(|| p.bad(format!("there is no instance #{i}")))?;
-            changes.apply(inst, axis_count);
+            changes.apply(inst, &font.axes);
             if let Some(links) = &links {
                 links.relinked(inst, i);
             }
@@ -464,13 +463,14 @@ fn set(s: &mut Session, v: &Value) -> Result<Value> {
         is_italic: opt_bool(&p, "isItalic")?,
         link_style: opt_link_style(&p)?,
     };
-    edit_instances(s, &p, "instances", "Edit Export", &changes).map(Edited::full)
+    edit_instances(s, &p, "instances", "Edit Instance", &changes).map(Edited::full)
 }
 
 fn set_active(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("font.instance.setActive", v)?;
     let active = opt_bool(&p, "active")?.ok_or_else(|| p.bad("`active` is required"))?;
-    edit_instances(s, &p, "instances", "Set Export Active", &Changes { active: Some(active), ..Changes::default() }).map(Edited::targets_only)
+    let label = if active { "Include Instance in Export" } else { "Leave Instance Out of Export" };
+    edit_instances(s, &p, "instances", label, &Changes { active: Some(active), ..Changes::default() }).map(Edited::targets_only)
 }
 
 fn set_style_linking(s: &mut Session, v: &Value) -> Result<Value> {
@@ -503,9 +503,9 @@ pub(super) fn is_static(inst: &Instance) -> bool {
 /// The order static instances stand in: those that differ in weight alone rise in weight, since some applications show a
 /// family in stored order (`check.variations.instancesInOrder`). A new instance and Clean Up Instances both go by it.
 pub(super) struct WeightOrder {
-    /// The weight axis, among `axes` axes.
+    /// The weight axis, by its place among `axes`.
     weight: usize,
-    axes: usize,
+    axes: Axes,
     /// The design values of the axis fall while the weights rise.
     falls: bool,
 }
@@ -517,18 +517,18 @@ impl WeightOrder {
         let weight = font.axes.iter().position(|a| a.tag == "wght")?;
         let map = mapping(font, weight);
         let falls = map.pairs().first().zip(map.pairs().last()).is_some_and(|(light, heavy)| heavy.1 < light.1);
-        Some(Self { weight, axes: font.axes.len(), falls })
+        Some(Self { weight, axes: font.axes.clone(), falls })
     }
 
     /// A number that rises with the weight of `inst`.
     fn weight_of(&self, inst: &Instance) -> f64 {
-        let at = design_value(&inst.location, self.weight);
+        let at = inst.location.design(&self.axes, self.weight);
         if self.falls { -at } else { at }
     }
 
     fn differ_in_weight_alone(&self, a: &Instance, b: &Instance) -> bool {
-        let apart = |i: usize| (design_value(&a.location, i) - design_value(&b.location, i)).abs();
-        (0..self.axes).all(|i| i == self.weight || apart(i) < SAME_PLACE)
+        let apart = |i: usize| (a.location.design(&self.axes, i) - b.location.design(&self.axes, i)).abs();
+        (0..self.axes.len()).all(|i| i == self.weight || apart(i) < SAME_PLACE)
     }
 
     /// The index `new` goes to in `list`: behind the last of its line that is not heavier, else before the first of the
@@ -580,14 +580,12 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
     let axes = opt_axes(&p, s.font()?)?;
     s.edit("Add Instance", |font| {
         if font.instances.len() >= MAX_INSTANCES {
-            return Err(p.bad(format!("a font holds at most {MAX_INSTANCES} export entries")));
+            return Err(p.bad(format!("a font holds at most {MAX_INSTANCES} instances and variable font settings")));
         }
-        let axis_count = font.axes.len();
-        let mut location: Vec<f64> = match font.masters.first() {
-            Some(m) => (0..axis_count).map(|i| design_value(&m.location, i)).collect(),
-            None => (0..axis_count).map(|i| design_value(&[], i)).collect(),
-        };
-        place(&mut location, axis_count, &axes);
+        let none = PerAxis::default();
+        let start = font.masters.first().map_or(&none, |m| &m.location);
+        let mut location = font.axes.at((0..font.axes.len()).map(|i| start.design(&font.axes, i)));
+        place(&mut location, &font.axes, &axes);
         let inst = Instance {
             name,
             location,
@@ -610,9 +608,9 @@ fn duplicate(s: &mut Session, v: &Value) -> Result<Value> {
     originals.sort_unstable();
     let count = i64::try_from(font.instances.len()).unwrap_or(i64::MAX);
     let to = p.opt_int("to", 0, count)?.and_then(|n| usize::try_from(n).ok());
-    s.edit("Duplicate Export", |font| {
+    s.edit("Duplicate Instance", |font| {
         if font.instances.len().saturating_add(originals.len()) > MAX_INSTANCES {
-            return Err(p.bad(format!("a font holds at most {MAX_INSTANCES} export entries")));
+            return Err(p.bad(format!("a font holds at most {MAX_INSTANCES} instances and variable font settings")));
         }
         let mut taken: HashSet<String> = font.instances.iter().map(|i| target::instance_name(i).to_string()).collect();
         let mut numbers: HashMap<String, usize> = HashMap::new();
@@ -694,7 +692,7 @@ fn remove(s: &mut Session, v: &Value) -> Result<Value> {
     let mut targets = many_targets(&p, s.font()?, "instances")?;
     targets.sort_unstable();
     let count = targets.len();
-    let unlinked = s.edit("Remove Export", |font| {
+    let unlinked = s.edit("Delete Instance", |font| {
         let unlinked = StyleLinks::of(font).release(font, &targets);
         let instances = std::sync::Arc::make_mut(&mut font.instances);
         for &i in targets.iter().rev() {
@@ -718,7 +716,7 @@ fn reorder(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let order = moved_order(&p, font.instances.len(), moved)?;
     if order.changes() {
-        s.edit("Reorder Exports", |font| {
+        s.edit("Reorder Instances", |font| {
             font.instances = std::sync::Arc::new(order.order.iter().filter_map(|i| font.instances.get(*i).cloned()).collect());
             Ok(())
         })?;

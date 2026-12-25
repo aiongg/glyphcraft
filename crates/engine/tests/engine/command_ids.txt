@@ -256,6 +256,7 @@ path.cutWithLineInAllMasters
 path.convertNodes
 path.openAtLine
 path.addNodesAtLine
+path.toggleSuperSmooth
 path.reshapeSegment
 fitCurve.setRange
 fitCurve.applyStep
@@ -912,6 +913,8 @@ font.detectComposites
 path.detectComponent
 glyph.shapePlaces
 glyph.addShape
+cornerComponent.fromSelection
+capComponent.fromSelection
 anchor.setExpressions
 anchor.removeExpressions
 glyph.setAutoLayerRecipe

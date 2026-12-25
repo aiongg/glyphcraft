@@ -1,7 +1,7 @@
 use crate::decompile;
 use glyphcraft_compile::{Options, compile_ttf};
 use glyphcraft_geom::Shape as _;
-use glyphcraft_model::{Axis, Component, Font, Glyph, GlyphTable, Layer, Master, Path, Shape, Transform};
+use glyphcraft_model::{Axis, Component, Font, Glyph, GlyphTable, Layer, Master, Path, PerAxis, Shape, Transform};
 use skrifa::MetadataProvider;
 use skrifa::outline::DrawSettings;
 use skrifa::prelude::{LocationRef, Size};
@@ -201,10 +201,10 @@ fn a_variable_font_opens_into_masters_and_intermediate_layers() {
     assert_eq!(glyphcraft_model::axes::mapping_parameter(&f, "wght"), Some(vec![(300.0, 300.0), (400.0, 400.0), (550.0, 625.0), (700.0, 700.0)]));
 
     // The default master first and named as the origin, then one master per axis end.
-    let masters: Vec<_> = f.masters.iter().map(|m| (m.id.as_str(), m.name.as_str(), m.location.clone())).collect();
+    let masters: Vec<_> = f.masters.iter().map(|m| (m.id.as_str(), m.name.as_str(), m.location.in_order(&f.axes).into_owned())).collect();
     assert_eq!(masters, vec![("m01", "Regular", vec![400.0]), ("m02", "Light", vec![300.0]), ("m03", "Bold", vec![700.0])]);
     assert_eq!(f.info.params.get(glyphcraft_model::axes::ORIGIN).and_then(Value::as_str), Some("m01"));
-    let instances: Vec<_> = f.instances.iter().map(|i| (i.name.as_str(), i.location.clone())).collect();
+    let instances: Vec<_> = f.instances.iter().map(|i| (i.name.as_str(), i.location.in_order(&f.axes).into_owned())).collect();
     assert_eq!(instances, vec![("Light", vec![300.0]), ("Regular", vec![400.0]), ("Medium", vec![625.0]), ("Bold", vec![700.0])]);
 
     // Master layers, with the inferred points and advances varied.
@@ -224,7 +224,7 @@ fn a_variable_font_opens_into_masters_and_intermediate_layers() {
     let b = f.glyph("B").unwrap();
     assert_eq!(b.layers.len(), 4);
     let brace = &b.layers[3];
-    assert_eq!(brace.info.attrs.coordinates, vec![Some(550.0)]);
+    assert_eq!(brace.info.attrs.coordinates, PerAxis::as_read(vec![Some(550.0)]));
     // Equally near the default and the Bold master: the first, the default.
     assert_eq!(brace.master, "m01");
     assert_eq!(brace.width, 670.0);
@@ -398,7 +398,7 @@ fn avar_version_2_mappings_at_the_edges_of_the_axes() {
     );
     let d = open_variable(&bytes, None).unwrap();
     assert_eq!(cross_axis(&d.font), [("wdth 125", "wdth 125"), ("wdth 75", "opsz 15")].map(|(i, o)| (i.to_string(), o.to_string())));
-    assert!(d.warnings.iter().any(|w| w.starts_with("1 cross-axis mapping values beyond")), "{:?}", d.warnings);
+    assert!(d.warnings.iter().any(|w| w.starts_with("1 cross-axis mapping value beyond")), "{:?}", d.warnings);
 
     // A location where the deltas cancel out bounds the mapping before it: it stays, mapped to itself.
     let axes: &[(&[u8; 4], f64, f64, f64)] = &[(b"wght", 100.0, 400.0, 900.0), (b"wdth", 75.0, 100.0, 125.0)];
@@ -653,8 +653,8 @@ fn two_kerned_masters(widen: f64) -> Font {
     let mut f = Font::new("Kern Test");
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(vec![
-        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..Master::default() },
-        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..Master::default() },
+        Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..Master::default() },
+        Master { id: "black".into(), name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..Master::default() },
     ]);
     let glyph = |name: &str, unicode: u32| {
         let mut g = Glyph::new(name);
@@ -694,12 +694,12 @@ fn kerning_that_peaks_between_the_masters_is_warned_about() {
     let mut h = Glyph::new("H");
     h.unicodes = vec![0x48];
     h.layers = vec![layer("thin", "thin", 100.0), layer("black", "black", 300.0), layer("thin", "h-500", 280.0)];
-    h.layers[2].info.attrs.coordinates = vec![Some(500.0)];
+    h.layers[2].info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
     f.glyphs.push(h);
     let code = "pos A V (-50 wght=500:-20 wght=900:-100);";
     Arc::make_mut(&mut f.features).features.push(glyphcraft_model::Snippet { name: "kern".into(), code: code.into(), ..Default::default() });
     let d = decompile(&compiled(&f), None).unwrap();
-    let warned = d.warnings.iter().any(|w| w.starts_with(crate::peaks::KERNING_BETWEEN) && w.contains("(1 values)"));
+    let warned = d.warnings.iter().any(|w| w.starts_with(crate::peaks::KERNING_BETWEEN) && w.contains("(1 value)"));
     // Read as kerning it is warned about; kept as feature code it holds the value.
     assert_eq!(warned, !d.font.kerning.is_empty(), "{:?}", d.warnings);
     assert!(warned || d.font.features.features.iter().any(|s| s.code.contains("wght=0.5n:-20")), "{:?}", d.font.features);
@@ -720,7 +720,7 @@ fn opens_with_both_kernings(bytes: &[u8]) {
     let f = d.font;
     assert_eq!(f.masters.len(), 2);
     let pair = |at: f64, first: &str, second: &str| {
-        let master = f.masters.iter().find(|m| m.location.first().is_some_and(|l| (l - at).abs() < 0.5)).unwrap();
+        let master = f.masters.iter().find(|m| m.location.values().next().is_some_and(|l| (l - at).abs() < 0.5)).unwrap();
         f.kerning.ltr.get(&master.id, first, second)
     };
     assert_eq!(pair(100.0, "A", "V"), Some(-50.0));
@@ -775,8 +775,8 @@ fn metrics_and_vertical_metrics_follow_the_masters() {
     let mut f = Font::new("Vertical");
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(vec![
-        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..Master::default() },
-        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..Master::default() },
+        Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..Master::default() },
+        Master { id: "black".into(), name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..Master::default() },
     ]);
     for (id, ascender, descender) in [("thin", 800.0, -200.0), ("black", 860.0, -240.0)] {
         f.set_metric_pos(id, metric::ASCENDER, ascender).unwrap();
@@ -839,11 +839,11 @@ mod hinting {
         let mut f = Font::new("Hint Var");
         f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
         let masters = Arc::make_mut(&mut f.masters);
-        masters[0].location = vec![100.0];
+        masters[0].location = PerAxis::as_read(vec![100.0]);
         let mut bold = masters[0].clone();
         bold.id = "m02".into();
         bold.name = "Bold".into();
-        bold.location = vec![200.0];
+        bold.location = PerAxis::as_read(vec![200.0]);
         masters.push(bold);
         for i in 0..f.glyphs.len() {
             let mut g = f.glyphs.get_mut_at(i).unwrap();

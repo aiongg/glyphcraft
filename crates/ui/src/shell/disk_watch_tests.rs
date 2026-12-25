@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use craft::host::{Host, InlineJobs};
 use craft::ui::testing::Frames;
 use craft::ui::testing::input::key_press;
+use glyphcraft_engine::color::AssetStore as _;
 use serde_json::Value;
 
 use super::*;
@@ -35,12 +36,22 @@ fn app(name: &str, places: bool) -> (PathBuf, PathBuf, TestApp) {
 }
 
 /// Another program opens the file, gives `glyph` the width `value` and saves. Within the same moment only another number
-/// of digits tells the files apart.
+/// of digits tells the files apart. On a thread of its own: the app counts what its own thread writes.
 fn change(path: &Path, glyph: &str, value: i32) {
-    let mut other = Session::new();
-    other.execute("file.open", &json!({"path": path})).unwrap();
-    other.execute("spacing.setWidth", &json!({"glyphs": [glyph], "value": value})).unwrap();
-    other.execute("file.save", &json!({"strict": false})).unwrap();
+    let work = || {
+        let mut other = Session::new();
+        other.execute("file.open", &json!({"path": path})).unwrap();
+        other.execute("spacing.setWidth", &json!({"glyphs": [glyph], "value": value})).unwrap();
+        other.execute("file.save", &json!({"strict": false})).unwrap();
+    };
+    std::thread::scope(|scope| scope.spawn(work).join().unwrap());
+}
+
+/// The number of the image and SVG files, one of which is `file` beside the font.
+fn files_number(t: &TestApp, file: &str) -> u64 {
+    let seen = t.app.session.files_seen();
+    seen.exists(file);
+    seen.number()
 }
 
 /// The window gets the focus back.
@@ -76,7 +87,7 @@ fn a_change_from_outside_is_told_in_a_line_and_taken_in() {
         change(&path, "o", 1234);
         focus(&mut t);
         assert!(told(&t) && !shows(&t), "{places}");
-        press(&mut t, "Take In");
+        press(&mut t, "Load Changes");
         assert_eq!(width(&t, "o"), 1234.0, "{places}: {}", t.app.status);
         assert!(!told(&t) && !shows(&t), "{places}");
         focus(&mut t);
@@ -96,12 +107,48 @@ fn a_change_from_outside_is_told_in_a_line_and_taken_in() {
     }
 }
 
+/// What changed the font's files may have changed those beside it: they are looked at too, while the window keeps the focus.
+#[test]
+fn the_files_beside_a_font_that_changed_are_looked_at() {
+    let (dir, path, mut t) = app("beside", true);
+    let number = |t: &TestApp| files_number(t, "mark.svg");
+    let first = number(&t);
+    std::fs::write(dir.join("mark.svg"), "<svg/>").unwrap();
+    focus(&mut t);
+    assert_eq!(number(&t), first, "the font is as it was");
+    change(&path, "o", 1234);
+    focus(&mut t);
+    assert!(told(&t));
+    assert_ne!(number(&t), first);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What a request writes without a command counts for the next request, what the window writes so for the next frame.
+#[test]
+fn a_file_written_without_a_command_is_looked_at() {
+    let (dir, _, mut t) = app("no-command", true);
+    let picture = dir.join("mark.png");
+    let number = |t: &TestApp| files_number(t, "mark.png");
+    let first = number(&t);
+    t.ok("ui.render", json!({"glyphs": ["o"], "size": 100, "path": picture}));
+    let second = number(&t);
+    assert!(picture.is_file() && second != first);
+    glyphcraft_engine::extensions::write_file(&picture, b"another one").unwrap();
+    assert_eq!(number(&t), second);
+    t.frame();
+    let third = number(&t);
+    assert_ne!(third, second);
+    t.frames(3);
+    assert_eq!(number(&t), third);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Review… opens the list itself. Take In opens it too when unsaved work would be lost, and what the person left out is
 /// not told again, though the next save asks.
 #[test]
 fn review_opens_the_list_and_so_does_take_in_over_own_work() {
-    for button in ["Review…", "Take In"] {
-        let (dir, path, mut t) = app(if button == "Take In" { "own" } else { "review" }, true);
+    for button in ["Review…", "Load Changes"] {
+        let (dir, path, mut t) = app(if button == "Load Changes" { "own" } else { "review" }, true);
         set_width(&mut t, "o", 777);
         change(&path, "o", 1234);
         focus(&mut t);
@@ -210,7 +257,7 @@ fn of_two_changed_fonts_the_active_one_is_told_first() {
     focus(&mut t);
     let name = |t: &TestApp| t.app.disk_watch.as_ref().unwrap().shown(&t.app.session).map(|s| s.file.clone());
     assert_eq!(name(&t), Some(second));
-    press(&mut t, "Take In");
+    press(&mut t, "Load Changes");
     assert_eq!(name(&t), Some(path));
     assert!(told(&t));
     let documents: Value = t.ok("engine.execute", json!({"command": "file.changedOnDisk", "params": {}}));

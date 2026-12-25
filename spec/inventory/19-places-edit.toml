@@ -109,7 +109,7 @@ label = "New Text"
 menu = []
 shortcut = ""
 kind = "ui"
-params = "{text?: string, size?: points per em, weight?: index in the row of weights}"
+params = "{text?: string, size?: points per em, weight?: index in the row of masters and instances}"
 area = "ui-chrome"
 milestone = "M5"
 summary = "Adds a text under the others on the canvas and puts the caret into it."
@@ -122,7 +122,7 @@ label = "Text on Canvas"
 menu = []
 shortcut = ""
 kind = "ui"
-params = "{text?: number from the top (default: the one worked in), line?: number (weight and features for this line alone), words?: string, size?: number, lead?: number, weight?: index in the row of weights, heights?: bool, features?: [string], direction?: ltr|rtl|default}"
+params = "{text?: number from the top (default: the one worked in), line?: number (weight and features for this line alone), words?: string, size?: number, lead?: number, weight?: index in the row of masters and instances, heights?: bool, features?: [string], direction?: ltr|rtl|default}"
 area = "ui-chrome"
 milestone = "M5"
 summary = "Changes the words of a text on the canvas or how it looks."
@@ -144,7 +144,7 @@ status = "inferred"
 
 [[command]]
 id = "canvas.removeText"
-label = "Remove Text"
+label = "Delete Text"
 menu = []
 shortcut = ""
 kind = "ui"
@@ -280,7 +280,7 @@ guesses = ["A letter to look at is shown halfway between the two drawings that d
 id = "places.edit.pairsMany"
 area = "ui-chrome"
 milestone = "M5"
-summary = "In the tab Pairs of the panel Kerning a press holds a pair, Cmd adds or takes out a row and Shift chooses the rows up to one. The list then has the keyboard, whatever tool is on: Up and Down go through the rows, Left and Right and 0 go to every chosen pair at the held weight, Delete takes them out and Alt with Delete does so in every weight. A value dragged or typed (-20, +=5, *0.9) in the field of a chosen row goes to all of them. Copy, Cut, Paste and Select All of the Edit menu act on the rows; Paste asks about pairs with another value. A right click has the same. Each is one undo step. Each row has a box that checks the pair, and the bottom row counts the checked ones. Return checks the chosen pair and goes to the next one; nothing else checks a pair. Previous Pair, Next Pair and the arrows only move: through the list when the pair was chosen there, along the line when it was chosen on the canvas. Add Pair gives a pair that is typed a value of 0."
+summary = "In the tab Pairs of the panel Kerning a press holds a pair, Cmd adds or takes out a row and Shift chooses the rows up to one. The list then has the keyboard, whatever tool is on: Up and Down go through the rows, Left and Right and 0 go to every chosen pair at the held weight, Delete takes them out and Alt with Delete does so in every weight. A value dragged or typed (-20, +=5, *0.9) in the field of a chosen row goes to all of them. Copy, Cut, Paste and Select All of the Edit menu act on the rows; Paste asks about pairs with another value, and Cut, as Delete, takes only pairs that were picked in the list, and nothing at a weight between masters, as the clipboard has the values of one. A right click has the same. Each is one undo step. Each row has a box that checks the pair, and the bottom row counts the checked ones. Return checks the chosen pair and goes to the next one; nothing else checks a pair. Previous Pair, Next Pair and the arrows only move: through the list when the pair was chosen there, along the line when it was chosen on the canvas. Add Pair gives a pair that is typed a value of 0."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 
@@ -361,7 +361,7 @@ status = "inferred"
 id = "places.edit.layersKeys"
 area = "layers"
 milestone = "M5"
-summary = "While one draws, B runs Show Similar Glyph, W Show Styles in Background and U Show Last Saved. The menu of the panel Layers has the three with a check mark and their key after Clear Background, and Search finds them. Each does what the eye of its rows in the background of Layers does, and the tooltip of these rows names its key. When there is nothing to show, the window says so."
+summary = "While one draws, B runs Show Similar Glyph, W Show Instances in Background and U Show Last Saved. The menu of the panel Layers has the three with a check mark and their key after Clear Background, and Search finds them. Each does what the eye of its rows in the background of Layers does, and the tooltip of these rows names its key. When there is nothing to show, the window says so."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 
@@ -396,7 +396,7 @@ own = true
 
 [[command]]
 id = "places.showStyles"
-label = "Show Styles in Background"
+label = "Show Instances in Background"
 menu = []
 shortcut = "W"
 when = "editView"

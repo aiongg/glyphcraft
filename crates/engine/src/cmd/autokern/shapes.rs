@@ -53,14 +53,24 @@ impl Kind {
         }
     }
 
+    /// Whether the glyph stands between the baseline and the x-height or the cap height.
+    pub(super) fn has_heights(&self) -> bool {
+        self.band != OWN
+    }
+
     /// Whether `side` of a glyph of this kind is compared with that of one of the kind `other`.
     pub(super) fn goes_with(&self, other: &Kind, side: GroupSide) -> bool {
+        self.band == other.band && self.script == other.script && self.joins_as(other, side)
+    }
+
+    /// Whether `side` is joined to the next letter in both kinds, or in neither.
+    pub(super) fn joins_as(&self, other: &Kind, side: GroupSide) -> bool {
         let joined = |kind: &Kind| match side {
             GroupSide::Left => kind.joined.0,
             GroupSide::Right => kind.joined.1,
             GroupSide::Top | GroupSide::Bottom => false,
         };
-        self.band == other.band && self.script == other.script && joined(self) == joined(other)
+        joined(self) == joined(other)
     }
 }
 

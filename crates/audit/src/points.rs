@@ -39,7 +39,7 @@ pub(crate) const COLLINEAR_TOLERANCE: Threshold = Threshold {
     default: 0.0,
     min: 0.0,
     max: 100.0,
-    doc: "How far, in units, the middle node may lie from the line through its neighbours.",
+    doc: "How far, in units, the middle node may lie from the line through its neighbors.",
 };
 
 pub(crate) const COLLINEAR_MAX_ANGLE: Threshold = Threshold {
@@ -110,7 +110,14 @@ pub(crate) fn near_coincident_points(input: &LayerInput<'_>, p: &Params<'_>, sin
                 sink.push(
                     Hit::new(
                         "near-coincident",
-                        format!("Nodes {} and {} of path {} are {} units apart.", Nth(seg.start), Nth(seg.end), Nth(c.shape), num(d)),
+                        format!(
+                            "Nodes {} and {} of path {} are {} {units} apart.",
+                            Nth(seg.start),
+                            Nth(seg.end),
+                            Nth(c.shape),
+                            num(d),
+                            units = glyphcraft_model::noun(num(d), "unit", "units")
+                        ),
                     )
                     .points(vec![[c.shape, seg.start], [c.shape, seg.end]])
                     .segments(vec![[c.shape, seg.end]])
@@ -163,10 +170,11 @@ pub(crate) fn almost_straight_curve(input: &LayerInput<'_>, p: &Params<'_>, sink
                     Hit::new(
                         "almost-straight",
                         format!(
-                            "The curve ending at node {} of path {} strays only {} units from a straight line.",
+                            "The curve ending at node {} of path {} strays only {} {units} from a straight line.",
                             Nth(seg.end),
                             Nth(c.shape),
-                            num(dev)
+                            num(dev),
+                            units = glyphcraft_model::noun(num(dev), "unit", "units")
                         ),
                     )
                     .segments(vec![[c.shape, seg.end]])
@@ -205,7 +213,7 @@ pub(crate) fn collinear_lines(input: &LayerInput<'_>, p: &Params<'_>, sink: &mut
             };
             if let Some((code, verb)) = hit {
                 sink.push(
-                    Hit::new(code, format!("Node {node} of path {} {verb} on the line between its neighbours.", Nth(c.shape), node = Nth(node)))
+                    Hit::new(code, format!("Node {node} of path {} {verb} on the line between its neighbors.", Nth(c.shape), node = Nth(node)))
                         .points(vec![[c.shape, node]])
                         .at(mid)
                         .data("angle", angle_between(mid - prev, next - mid)),
@@ -234,7 +242,13 @@ pub(crate) fn short_segments(input: &LayerInput<'_>, p: &Params<'_>, sink: &mut 
                 sink.push(
                     Hit::new(
                         "short-segment",
-                        format!("The segment ending at node {} of path {} is {} units long.", Nth(seg.end), Nth(c.shape), num(len)),
+                        format!(
+                            "The segment ending at node {} of path {} is {} {units} long.",
+                            Nth(seg.end),
+                            Nth(c.shape),
+                            num(len),
+                            units = glyphcraft_model::noun(num(len), "unit", "units")
+                        ),
                     )
                     .segments(vec![[c.shape, seg.end]])
                     .at(seg.p1)
@@ -245,10 +259,10 @@ pub(crate) fn short_segments(input: &LayerInput<'_>, p: &Params<'_>, sink: &mut 
     }
 }
 
-/// A line within `maxAngle` degrees of horizontal or vertical. Skipped on italic masters.
+/// A line within `maxAngle` degrees of horizontal or vertical. Skipped on glyphs with an italic angle.
 pub(crate) fn almost_orthogonal_line(input: &LayerInput<'_>, p: &Params<'_>, sink: &mut Sink) {
     if crate::metrics::italic_angle(input) != 0.0 {
-        sink.skip("the master is italic");
+        sink.skip("the glyph is italic");
         return;
     }
     let max = p.get(&ORTHOGONAL_LINE_MAX_ANGLE);
@@ -392,11 +406,21 @@ pub(crate) fn invalid_segment_structure(input: &LayerInput<'_>, _: &Params<'_>, 
             let (code, message) = match nodes.get(seg.end).map(|n| n.kind) {
                 Some(NodeKind::Line) => (
                     "line-after-off-curve",
-                    format!("Node {} of path {} is a line node with {count} off-curve nodes before it.", Nth(seg.end), Nth(c.shape)),
+                    format!(
+                        "Node {} of path {} is a line node with {count} {nodes} before it.",
+                        Nth(seg.end),
+                        Nth(c.shape),
+                        nodes = glyphcraft_model::noun(count, "off-curve node", "off-curve nodes")
+                    ),
                 ),
                 Some(NodeKind::Curve) => (
                     "curve-off-curve-count",
-                    format!("Node {} of path {} is a curve node with {count} off-curve nodes before it; it needs 2.", Nth(seg.end), Nth(c.shape)),
+                    format!(
+                        "Node {} of path {} is a curve node with {count} {nodes} before it; it needs 2.",
+                        Nth(seg.end),
+                        Nth(c.shape),
+                        nodes = glyphcraft_model::noun(count, "off-curve node", "off-curve nodes")
+                    ),
                 ),
                 _ => (
                     "qcurve-without-off-curve",

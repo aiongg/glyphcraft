@@ -159,7 +159,7 @@ fn parallel(a: &Guide, b: &Guide) -> bool {
     d.is_finite() && (d <= PARALLEL_DEGREES || d >= 180.0 - PARALLEL_DEGREES)
 }
 
-/// The on-curve nodes of the unlocked paths in `shapes` that lie on the guide.
+/// The on-curve nodes of the unlocked paths in `shapes` that lie on the guide where the outline has them.
 fn nodes_on(shapes: &[Shape], g: &Guide) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     for (si, shape) in shapes.iter().enumerate() {
@@ -167,7 +167,7 @@ fn nodes_on(shapes: &[Shape], g: &Guide) -> Vec<(usize, usize)> {
         if path.info.locked {
             continue;
         }
-        for (ni, n) in path.nodes.iter().enumerate() {
+        for (ni, n) in path.settled().nodes.iter().enumerate() {
             if n.on_curve() && on_guide(g, n.point()) {
                 out.push((si, ni));
             }
@@ -236,9 +236,10 @@ fn reshape(shapes: &mut [Shape], origin: Point, n: Vec2, anchors: &[Anchor], ste
         if path.info.locked {
             continue;
         }
-        let deltas: Vec<f64> = (0..path.nodes.len())
+        let read = path.settled().into_owned();
+        let deltas: Vec<f64> = (0..read.nodes.len())
             .map(|i| {
-                let Some(node) = path.nodes.get(i) else { return 0.0 };
+                let Some(node) = read.nodes.get(i) else { return 0.0 };
                 if node.locked {
                     return 0.0;
                 }
@@ -246,7 +247,7 @@ fn reshape(shapes: &mut [Shape], origin: Point, n: Vec2, anchors: &[Anchor], ste
                     return *d;
                 }
                 if !node.on_curve()
-                    && let Some(d) = owner(path, i).and_then(|o| linked.get(&(si, o)))
+                    && let Some(d) = owner(&read, i).and_then(|o| linked.get(&(si, o)))
                 {
                     return *d;
                 }
@@ -266,7 +267,7 @@ fn reshape(shapes: &mut [Shape], origin: Point, n: Vec2, anchors: &[Anchor], ste
             if !(in_range(x) && in_range(y)) {
                 return Err(format!("a node would move to ({x}, {y}), beyond the coordinate limit of {MAX_COORDINATE}"));
             }
-            (node.x, node.y) = (x, y);
+            node.move_to(Point::new(x, y));
             moved += 1;
         }
     }
@@ -1090,7 +1091,11 @@ fn band_to_hint(s: &mut Session, p: &Params, t: &Targets, r: GuideRef) -> Result
     let g = placed(&stored, Holder::Layer, layer.width);
     let horizontal = parallel(&g, &level(0.0));
     if !horizontal && !parallel(&g, &Guide { angle: 90.0, ..Guide::default() }) {
-        return Err(p.bad(format!("`toHint` takes a horizontal or vertical guide, this one is at {} degrees", g.angle)));
+        return Err(p.bad(format!(
+            "`toHint` takes a horizontal or vertical guide, this one is at {} {degrees}",
+            g.angle,
+            degrees = glyphcraft_model::noun(g.angle, "degree", "degrees")
+        )));
     }
     let (at, across) = if horizontal { (g.y, normal(&g).y) } else { (g.x, normal(&g).x) };
     let other = at + thickness * across.signum();
@@ -1101,7 +1106,7 @@ fn band_to_hint(s: &mut Session, p: &Params, t: &Targets, r: GuideRef) -> Result
     let failed = |e: HintingError| p.bad(e.to_string());
     let mut hints: Vec<PsHint> = ps_hints(layer).map_err(failed)?.into_iter().map(|(_, h)| h).collect();
     let index = hints.len();
-    let warnings = hint_warnings(layer, index, &hint);
+    let warnings = hint_warnings(&layer.resolved(), index, &hint);
     hints.push(hint);
     s.edit("Convert Guide to Hint", |font| {
         change_guide(font, t, r, p, |g| guide_data::set_thickness(g, None).map_err(data_error(p)))?;

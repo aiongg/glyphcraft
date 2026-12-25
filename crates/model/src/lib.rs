@@ -13,6 +13,7 @@
 #![forbid(unsafe_code)]
 
 mod address;
+pub mod aligned_row;
 pub mod alternates;
 pub mod attach;
 pub mod axes;
@@ -21,26 +22,32 @@ pub mod cid;
 pub mod corner;
 mod corner_join;
 pub mod curve_type;
+pub mod drawing;
 mod extra;
 pub mod fc_keys;
 pub mod feature_text;
 mod features;
+mod fitted_marks;
 mod font;
 mod glyph;
 mod glyph_info;
 mod glyph_props;
 pub mod guide_data;
 pub mod guide_follow;
+pub mod hint_place;
 pub mod hoi;
 pub mod ids;
 mod info;
 mod kerning;
 mod layer_info;
+pub mod link;
 pub mod node_width;
+mod noun;
 mod order;
 pub mod paint;
 pub mod param_names;
 pub mod param_tables;
+mod per_axis;
 pub mod pinned;
 mod props_cache;
 pub mod ranges;
@@ -53,6 +60,8 @@ pub mod signature;
 pub mod smart;
 pub mod smart_stuff;
 pub mod strike;
+pub mod super_smooth;
+pub mod super_smooth_entry;
 pub mod ufo_classes;
 pub mod ufo_instance;
 pub mod ufo_kept;
@@ -81,14 +90,16 @@ pub use info::{
 };
 pub use kerning::{KernContext, KernFirst, KernGroups, KernTable, KernWrite, Kerning, MasterKerning, glyphs_side, side_group, ufo_side};
 pub use layer_info::{Annotation, AxisRule, Background, Hint, Image, LayerAttrs, LayerInfo, LayerInfoBox, PaletteEntry, SmartPole};
+pub use noun::noun;
 pub use order::{
     GLYPH_ORDER_PARAM, Placement, glyph_order, glyph_order_names, glyph_order_sections, insert_by_sort_key, insertion_index, is_section_header,
     keeps_alternates, place_by_sort_key, sort_key,
 };
 pub use paint::{Color, ColorStop, Extend, Gradient, GradientKind, MAX_GRADIENT_STOPS, Shadow, add_range_stops, drop_range_stops};
+pub use per_axis::{Missing, PerAxis};
 pub use props_cache::PropsCache;
 pub use rare::{Rare, RareDefault};
-pub use rename::{GlyphReference, RenameReport, Renamed, rename_glyphs};
+pub use rename::{GlyphReference, RenameReport, Renamed, rename_glyphs, with_renamed_references};
 pub use resolve::{
     DONT_USE_PRODUCTION_NAMES, Metrics, ORIGIN_ANCHOR, OWN_LAYER, Resolved, ResolvedAxis, ResolvedComponent, ResolvedGlyph, StyleLinking, Target,
     blue_values, is_ufo_family, location_class, replaces_as_written, strip_instance_info, user_class,

@@ -4,6 +4,7 @@ use std::collections::HashSet;
 
 use glyphcraft_spacing::kerning::{Direction, Position, Side, facing};
 
+use crate::places::properties::p28_groups::rank;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::scripts::script_of;
 use crate::places::shared::words::Drawn;
@@ -36,7 +37,8 @@ pub fn text(doc: &Doc, drawn: &Drawn, master: &str) -> String {
     lines.join("\n")
 }
 
-/// The pairs the font stores for `master`, the ones that move most first. A group has its first letter.
+/// The pairs the font stores for `master`, the ones that move most first. A group has the letter it goes by, else its first
+/// one with a character.
 fn own(doc: &Doc, master: &str) -> Vec<(char, char)> {
     let Some(index) = &doc.kerning else { return Vec::new() };
     let code = |name: &str| doc.order.entry(name).and_then(|entry| entry.code).and_then(char::from_u32);
@@ -47,7 +49,10 @@ fn own(doc: &Doc, master: &str) -> Vec<(char, char)> {
         all.sort_by(|a, b| b.2.abs().total_cmp(&a.2.abs()).then_with(|| (a.0, a.1).cmp(&(b.0, b.1))));
         let letter = |stored: &str, position: Position| match Side::from_stored(stored) {
             Side::Glyph(name) => code(&name),
-            Side::Group(name) => index.members(facing(direction, position), &name).find_map(code),
+            Side::Group(name) => {
+                let members = index.members(facing(direction, position), &name);
+                members.filter_map(|member| Some((rank(doc, &name, member), code(member)?))).min().map(|(_, c)| c)
+            }
         };
         let pairs = all.into_iter().filter_map(|(a, b, _)| Some((letter(a, Position::First)?, letter(b, Position::Second)?)));
         out.extend(pairs.take(MOST));

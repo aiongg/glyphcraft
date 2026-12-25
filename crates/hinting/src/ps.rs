@@ -31,10 +31,7 @@ use glyphcraft_model::{Family, Font, Glyph, Hint, Layer, LayerInfo, Shape};
 use crate::noderef::{Syntax, number, put, put_if_changed, read_flag, read_numbers, remove, type_is};
 use crate::{Edge, HintSettings, HintingError, MAX_LAYER_HINTS, NodeOrder, NodeRef};
 
-/// Width the format stores for a numeric top ghost hint.
-pub const TOP_GHOST_WIDTH: f64 = -20.0;
-/// Width the format stores for a numeric bottom ghost hint.
-pub const BOTTOM_GHOST_WIDTH: f64 = 21.0;
+pub use glyphcraft_model::hint_place::{BOTTOM_GHOST_WIDTH, TOP_GHOST_WIDTH};
 
 /// The kind of a PostScript hint.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -323,7 +320,7 @@ pub fn stem_hint(layer: &Layer, horizontal: bool, lb: f64, rt: f64) -> PsHint {
     }
 }
 
-/// The layer's on-curve node at `v` (its y for a horizontal hint, else its x), the nearest within
+/// The layer's on-curve node that the outline has at `v` (its y for a horizontal hint, else its x), the nearest within
 /// [`EDGE_TOLERANCE`] and of equally near ones the first; else the number.
 pub fn edge_on(layer: &Layer, horizontal: bool, v: f64) -> Edge {
     let mut best: Option<(f64, NodeRef)> = None;
@@ -332,7 +329,7 @@ pub fn edge_on(layer: &Layer, horizontal: bool, v: f64) -> Edge {
         _ => None,
     });
     for (pi, path) in paths.enumerate() {
-        for (ni, node) in path.nodes.iter().enumerate().filter(|(_, n)| n.on_curve()) {
+        for (ni, node) in path.resolved().nodes.iter().enumerate().filter(|(_, n)| n.on_curve()) {
             let d = ((if horizontal { node.y } else { node.x }) - v).abs();
             if d <= EDGE_TOLERANCE && best.is_none_or(|(b, _)| d < b) {
                 best = Some((d, NodeRef::new(pi, ni)));

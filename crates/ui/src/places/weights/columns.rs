@@ -88,7 +88,7 @@ pub fn of(cx: &PlaceCx<'_>, all: bool, place: Option<f64>, also: &[&str]) -> Vec
         let Ok(master) = doc.font.master(id) else { continue };
         let weight = Weight {
             name: doc.font.master_name(master).to_string(),
-            location: master.location.clone(),
+            location: master.location.in_order(&doc.font.axes).into_owned(),
             drawn: Some(master.id.clone()),
             along: 0.0,
             blend: vec![(master.id.clone(), 1.0)],

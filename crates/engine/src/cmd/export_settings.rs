@@ -9,7 +9,8 @@
 //! until it is saved and exported again. A failing export keeps what was there.
 //!
 //! The settings file is untrusted, so every kept set is checked when it is read; one that fails is
-//! reported and not used.
+//! reported and not used. It stays in the file as it is, for whoever wrote it: an export writes the set of its own
+//! document and tab, and no other.
 
 use serde_json::{Map, Value, json};
 
@@ -87,10 +88,6 @@ impl Kept {
             Tab::Variable => &mut self.variable,
         }
     }
-
-    fn to_json(&self) -> Value {
-        json!({ "otf": self.otf, "variable": self.variable })
-    }
 }
 
 /// The kept settings of unsaved documents, by document id, in the order they were kept.
@@ -129,17 +126,22 @@ fn check_set(tab: Tab, set: &Map<String, Value>) -> std::result::Result<Map<Stri
     Ok(out)
 }
 
-/// The kept settings in the user settings, newest first, and a line for each entry that cannot
+/// The entries in the user settings as they are written there, newest first.
+fn entries(s: &Session) -> std::result::Result<Vec<Value>, String> {
+    match s.settings().reserved::<Value>(Reserved::ExportSettings) {
+        Ok(None | Some(Value::Null)) => Ok(Vec::new()),
+        Ok(Some(Value::Array(items))) => Ok(items),
+        Ok(Some(_)) => Err("the kept export settings are not a list; none is used".into()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// The kept settings in the user settings, newest first, and a line for each entry and each tab's set that cannot
 /// be read.
 fn stored(s: &Session) -> (Vec<(String, Kept)>, Vec<String>) {
-    let value = match s.settings().reserved::<Value>(Reserved::ExportSettings) {
-        Ok(v) => v.unwrap_or(Value::Null),
-        Err(e) => return (Vec::new(), vec![e.to_string()]),
-    };
-    let items = match value {
-        Value::Null => return (Vec::new(), Vec::new()),
-        Value::Array(items) => items,
-        _ => return (Vec::new(), vec!["the kept export settings are not a list; none is used".into()]),
+    let items = match entries(s) {
+        Ok(items) => items,
+        Err(e) => return (Vec::new(), vec![e]),
     };
     let mut problems = Vec::new();
     if items.len() > MAX_KEPT_DOCUMENTS {
@@ -157,20 +159,29 @@ fn stored(s: &Session) -> (Vec<(String, Kept)>, Vec<String>) {
             }
             let mut kept = Kept::default();
             for tab in Tab::ALL {
-                match item.get(tab.id()) {
-                    None | Some(Value::Null) => {}
-                    Some(Value::Object(set)) => *kept.tab_mut(tab) = Some(check_set(tab, set)?),
-                    Some(_) => return Err(format!("its {} settings are not an object", tab.id())),
+                let set = match item.get(tab.id()) {
+                    None | Some(Value::Null) => continue,
+                    Some(Value::Object(set)) => check_set(tab, set),
+                    Some(_) => Err(format!("its {} settings are not an object", tab.id())),
+                };
+                match set {
+                    Ok(set) => *kept.tab_mut(tab) = Some(set),
+                    Err(e) => problems.push(unusable(i, &e)),
                 }
             }
             Ok((path.to_string(), kept))
         })();
         match checked {
             Ok(entry) => out.push(entry),
-            Err(e) => problems.push(format!("kept export settings {}: {e}; they are not used", i + 1)),
+            Err(e) => problems.push(unusable(i, &e)),
         }
     }
     (out, problems)
+}
+
+/// The line for what cannot be used of the entry at `index`.
+fn unusable(index: usize, why: &str) -> String {
+    format!("kept export settings {}: {why}; they are not used", index.saturating_add(1))
 }
 
 fn path_key(doc: &DocState) -> Option<String> {
@@ -249,22 +260,32 @@ pub(super) fn remember(s: &mut Session, tab: Tab, mut set: Map<String, Value>) -
     }
     match path {
         Some(path) => {
-            let (mut list, _) = stored(s);
-            let mut kept = list.iter().position(|(p, _)| *p == path).map(|i| list.remove(i).1).unwrap_or(before);
-            *kept.tab_mut(tab) = Some(set);
-            list.insert(0, (path, kept));
-            list.truncate(MAX_KEPT_DOCUMENTS);
-            let items: Vec<Value> = list
-                .iter()
-                .map(|(path, kept)| {
-                    let mut v = kept.to_json();
-                    if let Value::Object(m) = &mut v {
-                        m.insert("path".into(), json!(path));
-                        m.retain(|_, v| !v.is_null());
+            let mut items = match entries(s) {
+                Ok(items) => items,
+                Err(e) => {
+                    return Some(format!(
+                        "the export settings were not kept: {e}. To keep them again, close the app and remove `{}` from config.toml in the settings folder",
+                        Reserved::ExportSettings.id()
+                    ));
+                }
+            };
+            let own = items.iter().position(|item| item.get("path").and_then(Value::as_str) == Some(path.as_str()));
+            let mut entry = match own.map(|at| items.remove(at)) {
+                Some(Value::Object(entry)) => entry,
+                _ => {
+                    let mut entry = Map::new();
+                    entry.insert("path".into(), json!(path));
+                    for tab in Tab::ALL {
+                        if let Some(kept) = before.tab(tab) {
+                            entry.insert(tab.id().into(), json!(kept));
+                        }
                     }
-                    v
-                })
-                .collect();
+                    entry
+                }
+            };
+            entry.insert(tab.id().into(), Value::Object(set));
+            items.insert(0, Value::Object(entry));
+            items.truncate(MAX_KEPT_DOCUMENTS);
             match s.settings_mut().set_reserved(Reserved::ExportSettings, &items) {
                 Ok(()) => {
                     s.slot_mut::<SessionKept>().0.retain(|(d, _)| *d != id);
@@ -292,7 +313,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Export Settings",
         [],
         None,
-        "{document?: title or path (default: the active document), tab?: \"otf\"|\"variable\"} the Export dialog's settings kept from the document's last successful export to a file or folder on each tab (file.exportStatic for otf, file.exportVariable for variable), in the dialog's field keys: otf {outlines, containers, removeOverlap, autohint, cbdt, destination?, useDestination}, variable {outlines, containers, destination?, useDestination}; null for a tab never exported from. A saved document's settings are kept in the user settings by its path (at most 64 documents, newest first), an unsaved one's for the session. problems lists kept settings that cannot be read, which are not used → {document, otf, variable, problems} | {document, tab, settings, problems}",
+        "{document?: title, path or reference (default: the active document), tab?: \"otf\"|\"variable\"} the Export dialog's settings kept from the document's last successful export to a file or folder on each tab (file.exportStatic for otf, file.exportVariable for variable), in the dialog's field keys: otf {outlines, containers, removeOverlap, autohint, cbdt, destination?, useDestination}, variable {outlines, containers, destination?, useDestination}; null for a tab never exported from. A saved document's settings are kept in the user settings by its path (at most 64 documents, newest first), an unsaved one's for the session. problems lists kept settings that cannot be read, which are not used and stay in the user settings → {document, otf, variable, problems} | {document, tab, settings, problems}",
         has_doc,
         export_settings
     )]
@@ -300,14 +321,7 @@ pub fn specs() -> Vec<CommandSpec> {
 
 fn export_settings(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("file.exportSettings", v)?;
-    let doc = match p.opt_str("document")? {
-        None => s.doc()?,
-        Some(name) => s
-            .documents()
-            .iter()
-            .find(|d| d.title == name || d.path.as_deref().is_some_and(|path| path == std::path::Path::new(name)))
-            .ok_or_else(|| p.bad(format!("no open document is called or saved as `{name}`")))?,
-    };
+    let doc = super::shared::named_or_active(s, &p, "document")?;
     let kept = kept_for(s, doc);
     let problems = stored(s).1;
     match p.opt_str("tab")? {

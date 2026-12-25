@@ -356,8 +356,10 @@ fn glyph_sets(param: Option<LayerParam>, groups: &[GlyphLayers]) -> Vec<Map<Stri
 
 /// One batch that runs `spec` with each set of parameters.
 fn batch(spec: &CommandSpec, sets: Vec<Map<String, Value>>) -> Resolved {
-    let steps = sets.into_iter().map(|params| json!({"command": spec.id, "params": params})).collect();
-    Resolved::Batch { label: spec.label.to_string(), steps }
+    let sets: Vec<Value> = sets.into_iter().map(Value::Object).collect();
+    let label = sets.first().and_then(|params| crate::step_names::label(spec.id, params)).unwrap_or(spec.label);
+    let steps = sets.iter().map(|params| json!({"command": spec.id, "params": params})).collect();
+    Resolved::Batch { label: label.to_string(), steps }
 }
 
 fn select_glyph_first(spec: &CommandSpec) -> String {

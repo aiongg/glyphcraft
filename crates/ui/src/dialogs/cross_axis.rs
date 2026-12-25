@@ -53,7 +53,7 @@ craft::ui::words! {
         add: "glyphcraftCrossAxis.add" = "New Cross-Axis Mapping";
         apply: "glyphcraftCrossAxis.apply" = "Apply";
         revert: "glyphcraftCrossAxis.revert" = "Revert";
-        no_axes: "glyphcraftCrossAxis.noAxes" = "The font has no axes.";
+        no_axes: "glyphcraftCrossAxis.noAxes" = "No axes";
     }
 }
 
@@ -139,11 +139,11 @@ pub struct CrossModel {
 
 impl CrossModel {
     pub fn of(font: &Font, source: (u64, u64)) -> CrossModel {
-        let master = font.masters.first();
+        let place = font.masters.first().map(|m| m.location.in_order(&font.axes)).unwrap_or_default();
         CrossModel {
             source,
             axes: font.axes.iter().map(|a| (a.tag.clone(), a.name.clone())).collect(),
-            defaults: (0..font.axes.len()).map(|i| master.and_then(|m| m.location.get(i).copied()).unwrap_or(0.0)).collect(),
+            defaults: (0..font.axes.len()).map(|i| place.get(i).copied().unwrap_or(0.0)).collect(),
             stored: mappings(font),
         }
     }
@@ -436,6 +436,7 @@ mod tests {
     use craft::ui::testing::Fixture;
     use glyphcraft_engine::Session;
     use glyphcraft_model::Axis;
+    use glyphcraft_model::PerAxis;
 
     use super::*;
     use crate::app::APP;
@@ -452,7 +453,7 @@ mod tests {
             Axis { name: "Width".into(), tag: "wdth".into(), ..Default::default() },
         ]
         .into();
-        Arc::make_mut(&mut font.masters)[0].location = vec![400.0, 100.0];
+        Arc::make_mut(&mut font.masters)[0].location = PerAxis::as_read(vec![400.0, 100.0]);
         let mut session = Session::new();
         session.add_document(font, None).unwrap();
         GlyphCraftApp::with_edit_tab(session, Arc::new(Host::builder(APP).build()))

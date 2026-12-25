@@ -554,15 +554,8 @@ fn stroke_spec(attrs: &ShapeAttrs) -> Result<Option<StrokeSpec>, String> {
 /// A stroke size or position as a finite number; an expression that is not a plain number cannot
 /// be evaluated here.
 fn dimension(d: &Option<Dimension>, what: &str) -> Result<Option<f64>, String> {
-    let n = match d {
-        None => return Ok(None),
-        Some(Dimension::Number(n)) => Some(*n),
-        Some(Dimension::Expression(e)) => e.trim().parse::<f64>().ok(),
-    };
-    match n {
-        Some(n) if n.is_finite() => Ok(Some(n)),
-        _ => Err(format!("its {what} is not a number")),
-    }
+    let Some(d) = d else { return Ok(None) };
+    d.number().map(Some).ok_or_else(|| format!("its {what} is not a number"))
 }
 
 fn visible(c: &Color) -> bool {

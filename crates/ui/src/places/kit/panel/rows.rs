@@ -21,6 +21,9 @@ use crate::places::shared::ink::Ink;
 use crate::places::shared::store::View;
 use crate::places::tokens::{Look, bold, font, part, size};
 
+/// The most a [`Row::before`] takes, in parts of the row.
+const BEFORE: f32 = 1.0 / 3.0;
+
 /// Something that paints into the room it is given.
 type Paint<'a> = &'a dyn Fn(&Ui, Rect);
 
@@ -64,6 +67,7 @@ pub enum RowTurn {
 pub struct Row<'a> {
     id: Id,
     name: &'a str,
+    before: &'a str,
     quiet: &'a str,
     end: Option<(f32, Paint<'a>)>,
     icon: Option<Icon>,
@@ -84,6 +88,7 @@ impl<'a> Row<'a> {
         Row {
             id: Id::unique(("panel.row", id)),
             name,
+            before: "",
             quiet: "",
             end: None,
             icon: None,
@@ -98,6 +103,13 @@ impl<'a> Row<'a> {
             off: false,
             plain: false,
         }
+    }
+
+    /// Quiet words before what is [`Row::drawn`], cut with … where they take more than a third of the row. What the row is
+    /// called has them whole.
+    #[must_use]
+    pub fn before(self, before: &'a str) -> Self {
+        Row { before, ..self }
     }
 
     /// The quiet words at its end.
@@ -245,6 +257,13 @@ impl<'a> Row<'a> {
             let at = pos2(right - part::XS, middle);
             let said = say(ui, way.pos(at), way.anchor(Align2::RIGHT_CENTER), self.quiet, font(part::TEXT), faded(look.quiet, self.off));
             right = way.rect(said).left() - part::S;
+        }
+        if !self.before.is_empty() {
+            let ink = faded(look.quiet, self.off);
+            let laid = lay_in(ui.painter(), self.before, font(part::TEXT), ink, (rect.width() * BEFORE).min(right - left));
+            let at = Align2::LEFT_CENTER.anchor_size(pos2(left, middle), laid.size());
+            ui.painter().galley(way.rect(at).min, laid, ink);
+            left = at.right() + part::S;
         }
         if let Some(paint) = self.drawn {
             paint(ui, way.rect(Rect::from_min_max(pos2(left, rect.top()), pos2(right.max(left), rect.bottom()))));

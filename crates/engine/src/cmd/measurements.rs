@@ -67,7 +67,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Measure Stems and Corners",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", stems?: bool = true, counters?: bool = true, corners?: bool = true, minWidth?: units = 20, maxWidth?: units = 250 (0 to 2000), tolerance?: units = 5 (0 to 100)} measure the layer side's outline, components included: its stems from `minWidth` to `maxWidth` wide, the white space between neighbouring vertical (or horizontal) stems, and the angle at each sharp node of its paths. A stem is `common` when its width is one of the master's stem values of its direction (diagonal stems compare with the vertical values), `uncommon` when it is within `tolerance` of one (`nearest` names it), else `other`; it is `editable` when nodes of the side's paths carry both its edges → {glyph, layer, stems: [{index, direction: \"vertical\" | \"horizontal\" | \"diagonal\", width, round, first: [[x, y], [x, y]], second: [[x, y], [x, y]], class: \"common\" | \"uncommon\" | \"other\", nearest?: number, editable}], counters: [{direction, width, from: [x, y], to: [x, y]}], corners: [{shape, node, x, y, angle: degrees between the two segments, 0 to 180}]}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", stems?: bool = true, counters?: bool = true, corners?: bool = true, minWidth?: units = 20, maxWidth?: units = 250 (0 to 2000), tolerance?: units = 5 (0 to 100)} measure the layer side's outline, components included: its stems from `minWidth` to `maxWidth` wide, the white space between neighboring vertical (or horizontal) stems, and the angle at each sharp node of its paths. A stem is `common` when its width is one of the master's stem values of its direction (diagonal stems compare with the vertical values), `uncommon` when it is within `tolerance` of one (`nearest` names it), else `other`; it is `editable` when nodes of the side's paths carry both its edges → {glyph, layer, stems: [{index, direction: \"vertical\" | \"horizontal\" | \"diagonal\", width, round, first: [[x, y], [x, y]], second: [[x, y], [x, y]], class: \"common\" | \"uncommon\" | \"other\", nearest?: number, editable}], counters: [{direction, width, from: [x, y], to: [x, y]}], corners: [{shape, node, x, y, angle: degrees between the two segments, 0 to 180}]}",
             has_doc,
             measure
         )
@@ -233,6 +233,7 @@ fn edge_nodes(parts: &LayerParts, edge: &Line) -> Vec<(usize, usize)> {
     let len = d.hypot();
     for (si, shape) in parts.shapes.iter().enumerate() {
         let Shape::Path(path) = shape else { continue };
+        let path = path.settled();
         if len < ON_EDGE {
             for (ni, node) in path.nodes.iter().enumerate() {
                 if node.on_curve() && node.point().distance(edge.p0) <= ON_EDGE {
@@ -448,6 +449,7 @@ pub fn measure_parts(font: &Font, master: &Master, parts: &LayerParts, options: 
     if want_corners {
         'shapes: for (si, shape) in parts.shapes.iter().enumerate() {
             let Shape::Path(path) = shape else { continue };
+            let path = path.settled();
             for (ni, node) in path.nodes.iter().enumerate() {
                 if corners.len() >= MAX_CORNERS {
                     break 'shapes;
@@ -652,10 +654,10 @@ pub fn quick_measure_parts(font: &Font, master: &str, parts: &LayerParts, at: Po
 
 // ── autometer.setStemWidth ──────────────────────────────────────────────────────────────────────
 
-/// Where the node `(shape, node)` of the side's paths lies.
+/// Where the outline has the node `(shape, node)` of the side's paths.
 fn node_at(parts: &LayerParts, (shape, node): (usize, usize)) -> Option<Point> {
     match parts.shapes.get(shape)? {
-        Shape::Path(path) => path.nodes.get(node).map(Node::point),
+        Shape::Path(path) => path.settled().nodes.get(node).map(Node::point),
         _ => None,
     }
 }
@@ -732,7 +734,7 @@ fn set_stem_width(s: &mut Session, v: &Value) -> Result<Value> {
             // In a letter made of overlapping shapes, what ends inside the stem stays inside.
             let outside: Vec<Point> = joined.elements().iter().filter_map(PathEl::end_point).collect();
             for (si, path) in (0..r.parts.shapes.len()).filter_map(|i| Some((i, r.parts.path(i)?))) {
-                for (ni, at) in path.nodes.iter().enumerate().filter(|(_, node)| node.on_curve()).map(|(ni, node)| (ni, node.point())) {
+                for (ni, at) in path.settled().nodes.iter().enumerate().filter(|(_, node)| node.on_curve()).map(|(ni, node)| (ni, node.point())) {
                     if moves.contains_key(&(si, ni)) || outside.iter().any(|q| q.distance(at) <= ON_EDGE) {
                         continue;
                     }

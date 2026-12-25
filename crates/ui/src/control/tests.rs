@@ -529,6 +529,25 @@ fn the_menu_list_reports_option_alternates_and_parameters() {
     assert_eq!(t.ok("ui.inspect", json!({}))["tabs"].as_array().map_or(0, Vec::len), tabs, "the alternate reopened the closed tab");
 }
 
+/// A dialog with no field that has the keyboard still holds the window: text mode behind it takes nothing.
+#[test]
+fn text_is_not_typed_behind_a_dialog() {
+    let mut t = TestApp::new();
+    t.ok("engine.execute", json!({"command": "view.newTab", "params": {"glyphs": ["A"]}}));
+    t.ok("engine.execute", json!({"command": "tool.select", "params": {"tool": "text"}}));
+    assert_eq!(t.ok("ui.text", json!({"text": "A"}))["typed"], true);
+    // However a request closes the dialog, it holds nothing from then on.
+    let closes = [("ui.dialog.cancel", json!({})), ("ui.dialog.click", json!({"id": "ok"})), ("ui.dialog.key", json!({"key": "Return"}))];
+    for (method, params) in closes {
+        t.ok("ui.menu.invoke", json!({"command": "font.setStatusDefinitions"}));
+        t.frames(2);
+        let reply = t.ok("ui.text", json!({"text": "A"}));
+        assert_eq!((&reply["typed"], &reply["dialog"]), (&json!(false), &json!(true)), "{method}");
+        t.ok(method, params);
+        assert_eq!(t.ok("ui.text", json!({"text": "A"}))["typed"], true, "{method}");
+    }
+}
+
 /// The question about unsaved changes has the keyboard: what is typed reaches no dialog and no tool behind it, Tab
 /// moves among its buttons and Escape cancels it.
 #[test]

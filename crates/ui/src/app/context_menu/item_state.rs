@@ -4,14 +4,14 @@
 //! |---|---|
 //! | [`visible`] | Lock Path or Unlock Path, never both; a guide's Lock or Unlock, Make Global or Make Local; Guide Properties… for one editable guide; Slice Along Guide for one guide; Open Corner for a selected corner node that is not an open end; Make Node First for nodes of closed paths; Decompose Corner on a node that holds a corner component; Add Cap Component for the two nodes of one straight segment; Add Segment Component for selected segments; Add Brush for selected segments or nodes that end one; Decompose Cap, Segment Component or Brush for one selected or on a selected node |
 //! | [`component_targets`] | the component section: Enable Automatic Alignment, Disable Automatic Alignment, Lock Component, Unlock Component and Flatten Components act on the selected components they change and hide when there are none |
-//! | [`label`] | Reverse Selected Contours while a path is selected, Reverse All Contours otherwise |
-//! | [`ready`] | Connect Nodes needs two open ends; Close Open Paths needs an open path; Decompose needs every selected component unlocked |
-//! | [`checked`] | Locked (the glyph), Measurement Guide, Reverse Paths |
+//! | [`label`] | Reverse Selected Contours while a path is selected, Reverse All Contours otherwise; Replace names the kind of part that is selected |
+//! | [`ready`] | Connect Nodes needs two open ends; Close Open Paths needs an open path; Toggle Super Smooth needs a node between two curves or one that is super-smooth; Decompose needs every selected component unlocked |
+//! | [`checked`] | Locked (the glyph), Measurement Guide, Reverse Paths, Toggle Super Smooth |
 
 use std::collections::BTreeSet;
 
 use glyphcraft_engine::CommandSpec;
-use glyphcraft_engine::components::align::aligned_components;
+use glyphcraft_engine::components::align::aligned_components_with;
 use glyphcraft_engine::components::describe::is_nested;
 use glyphcraft_engine::model::corner::{CornerTarget, corner_hint, is_corner};
 use glyphcraft_engine::model::{Font, Layer, LayerSide, Path, Shape};
@@ -22,6 +22,7 @@ use serde_json::Value;
 
 use crate::app::models::components::{caps_on_nodes, segments_on_nodes, selected_components};
 use crate::canvas::tools::targets::{selected_segments, selection_targets};
+use crate::places::doors;
 
 /// The context menu item that opens the Guide Properties dialog.
 pub const GUIDE_PROPERTIES: &str = guide_drag::PROPERTIES_DIALOG;
@@ -140,7 +141,8 @@ pub fn component_targets(font: Option<&Font>, scene: &Scene, selection: &Selecti
     if scene.side == LayerSide::Background {
         return Some(Vec::new());
     }
-    let aligned: BTreeSet<usize> = font.map(|f| aligned_components(f, &scene.layer).into_iter().map(|(i, _)| i).collect()).unwrap_or_default();
+    let aligned: BTreeSet<usize> =
+        font.map(|f| aligned_components_with(f, scene.data(), &scene.layer).into_iter().map(|(i, _)| i).collect()).unwrap_or_default();
     let locked = |i: usize| matches!(scene.layer.shapes.get(i), Some(Shape::Component(c)) if c.info.locked);
     let alignment_off = font.is_some_and(|f| f.info.settings.disables_automatic_alignment == Some(true));
     let wanted = |i: &usize| match state {
@@ -159,7 +161,13 @@ pub fn component_targets(font: Option<&Font>, scene: &Scene, selection: &Selecti
 /// The label the item shows in place of its command's; `None` for the command's own.
 pub fn label(scene: &Scene, selection: &Selection, id: &str) -> Option<&'static str> {
     if id == "anchor.remove" {
-        return Some(if selection.anchors.len() > 1 { "Remove Anchors" } else { "Remove Anchor" });
+        return Some(if selection.anchors.len() > 1 { "Delete Anchors" } else { "Delete Anchor" });
+    }
+    if id == doors::ADD {
+        return Some("Add to Other Glyphs…");
+    }
+    if id == doors::REPLACE {
+        return doors::kind(&scene.layer, scene.side, selection).map(doors::Kind::replaces);
     }
     if id != "path.reverseContours" {
         return None;
@@ -181,12 +189,29 @@ pub fn ready(scene: &Scene, selection: &Selection, id: &str) -> Result<(), Strin
             let open = target_paths(scene, selection).iter().any(|p| !p.closed && p.nodes.iter().filter(|n| n.on_curve()).count() >= 2);
             if open { Ok(()) } else { Err("none of the selected paths is open".into()) }
         }
+        "path.toggleSuperSmooth" if bends(scene, selection).is_empty() => Err("only a node between two curves can be super-smooth".into()),
         "component.decompose" => {
             let locked = |i: &usize| matches!(scene.layer.shapes.get(*i), Some(Shape::Component(c)) if c.info.locked);
             if selection.shapes.iter().any(locked) { Err("a selected component is locked: unlock it to decompose it".into()) } else { Ok(()) }
         }
         _ => Ok(()),
     }
+}
+
+/// Of each selected node that can be super-smooth or is, whether it is. A node that became one of a line stays marked.
+fn bends(scene: &Scene, selection: &Selection) -> Vec<bool> {
+    let bend = |(shape, node): (usize, usize)| {
+        let path = scene.path(shape)?;
+        let marked = path.nodes.get(node)?.is_super_smooth();
+        (marked || path.joint(node).is_some()).then_some(marked)
+    };
+    selection.on_curve_points(scene).into_iter().filter_map(bend).collect()
+}
+
+/// Whether every selected node that can be super-smooth is, so that the item takes the state away.
+pub fn super_smooth(scene: &Scene, selection: &Selection) -> bool {
+    let bends = bends(scene, selection);
+    !bends.is_empty() && bends.iter().all(|marked| *marked)
 }
 
 /// Whether every selected path has Reverse Paths on, so that the item turns it off.
@@ -206,6 +231,7 @@ pub fn checked(scene: &Scene, selection: &Selection, id: &str) -> Option<bool> {
     match id {
         "glyph.toggleLocked" => Some(scene.locked),
         "path.setReversePaths" => Some(paths_reversed(scene, selection)),
+        "path.toggleSuperSmooth" => Some(super_smooth(scene, selection)),
         "guide.toggleMeasurement" => {
             let shown: Vec<bool> = selection.guides.iter().filter_map(|&r| guide_drag::guide(scene, r)).map(|g| g.show_measurement).collect();
             Some(!shown.is_empty() && shown.iter().all(|&s| s))

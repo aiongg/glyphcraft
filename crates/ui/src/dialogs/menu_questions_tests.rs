@@ -285,7 +285,7 @@ fn kerning_groups_are_stored_for_two_or_more_selected_glyphs_else_for_all() {
     confirm(&mut app);
     let groups = |name: &str| font(&app).glyph(name).unwrap().kern_groups.clone();
     assert_eq!(groups("A"), groups("B"));
-    assert!(app.status.contains("1 left groups"), "{}", app.status);
+    assert!(app.status.contains("1 left group,"), "{}", app.status);
 }
 
 /// Four rows step through the group members; without a pair one greyed row stands for them.

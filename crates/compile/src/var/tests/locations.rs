@@ -3,7 +3,7 @@
 
 use glyphcraft_interp::{GlyphSources, Location, Source as LayerSource};
 use glyphcraft_model::plist::{Array, Str, Value};
-use glyphcraft_model::{Family, SourceFormat};
+use glyphcraft_model::{Family, PerAxis, SourceFormat};
 
 use super::*;
 use crate::var::interpolatable::{compile_masters, master_sources};
@@ -12,7 +12,7 @@ use crate::var::reduce::{MAX_INTERMEDIATE_LOCATIONS, Reducer, WHOLE, places};
 fn brace(id: &str, wght: f64, width: f64, shapes: Vec<Shape>) -> Layer {
     let mut l = layer("thin", width, shapes);
     l.id = id.into();
-    l.info.attrs.coordinates = vec![Some(wght)];
+    l.info.attrs.coordinates = PerAxis::as_read(vec![Some(wght)]);
     l
 }
 
@@ -238,8 +238,12 @@ fn a_location_in_a_narrowed_range_is_drawn_from_the_variable_fonts_origin() {
     ];
     let mut f = two_masters();
     f.axes = vec![axis("Weight", "wght", 100.0, 400.0, 900.0), axis("Width", "wdth", 75.0, 75.0, 100.0)].into();
-    let masters =
-        places.iter().map(|&(id, wght, wdth, _)| Master { id: id.into(), name: id.into(), location: vec![wght, wdth], ..Master::default() });
+    let masters = places.iter().map(|&(id, wght, wdth, _)| Master {
+        id: id.into(),
+        name: id.into(),
+        location: PerAxis::as_read(vec![wght, wdth]),
+        ..Master::default()
+    });
     f.masters = Arc::new(masters.collect());
     let layers = places.iter().map(|&(id, _, _, w)| layer(id, 500.0, vec![rect(w)])).collect();
     f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(glyph("n", 0x6E, layers))]);

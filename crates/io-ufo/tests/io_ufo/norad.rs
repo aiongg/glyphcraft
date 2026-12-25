@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use glyphcraft_io_ufo::{Files, designspace, ufo};
-use glyphcraft_model::{Axis, Component, Font, Node, NodeKind, Path as Contour, Shape};
+use glyphcraft_model::{Axis, Component, Font, Node, NodeKind, Path as Contour, PerAxis, Shape};
 
 fn temp(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("glyphcraft-norad-{name}-{}", std::process::id()));
@@ -80,8 +80,8 @@ fn norad_reads_a_designspace_we_wrote() {
     let mut bold = font.masters[0].clone();
     bold.id = "bold".into();
     bold.name = "Bold".into();
-    bold.location = vec![700.0];
-    Arc::make_mut(&mut font.masters)[0].location = vec![400.0];
+    bold.location = PerAxis::as_read(vec![700.0]);
+    Arc::make_mut(&mut font.masters)[0].location = PerAxis::as_read(vec![400.0]);
     Arc::make_mut(&mut font.masters).push(bold);
     let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
     for name in names {
@@ -102,7 +102,7 @@ fn norad_reads_a_designspace_we_wrote() {
     assert_eq!(doc.sources.len(), 2);
     assert_eq!(doc.axes[0].tag, "wght");
     for (source, master) in doc.sources.iter().zip(font.masters.iter()) {
-        assert_eq!(source.location[0].xvalue, Some(master.location[0]));
+        assert_eq!(source.location[0].xvalue, Some(master.location.in_order(&font.axes)[0]));
         let n = norad::Font::load(dir.join(&source.filename)).unwrap();
         same(&font, &master.id, &n);
     }

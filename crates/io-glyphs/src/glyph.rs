@@ -28,6 +28,7 @@ use glyphcraft_model::{ColorLabel, GlyphInfo, MAX_GLYPH_TAGS, MAX_PART_PROPERTIE
 use glyphcraft_plist::{Array, Dict, Layout, Num, Str, Value};
 
 use crate::design::str_of;
+use crate::layer::take_list;
 use crate::{finish, int, into_extra, list, num, string, take};
 
 /// The metrics keys of versions 3 and 4, in [`MetricsKeys::all`] order.
@@ -112,14 +113,6 @@ pub(crate) fn color_needs_floats(c: &ColorLabel) -> bool {
     }
 }
 
-fn read_tags(v: &Value) -> Option<Vec<String>> {
-    let a = v.as_array()?;
-    if a.items.is_empty() || a.items.len() > MAX_GLYPH_TAGS {
-        return None;
-    }
-    a.items.iter().map(str_of).collect()
-}
-
 fn write_tags(tags: &[String]) -> Value {
     list(tags.iter().map(|t| string(t)).collect())
 }
@@ -127,7 +120,7 @@ fn write_tags(tags: &[String]) -> Value {
 fn read_part(v: &Value) -> Option<PartProperty> {
     let mut d = v.as_dict()?.clone();
     let name = str_of(&take(&mut d, "name")?)?;
-    // A range the model does not accept stays as written with the whole list.
+    // A property with a range the model does not accept stays as written.
     let number = |v: Value| crate::layer::number(&v);
     let bottom_value = number(take(&mut d, "bottomValue")?)?;
     let top_value = number(take(&mut d, "topValue")?)?;
@@ -160,14 +153,6 @@ fn write_part(p: &PartProperty, version: u32) -> Value {
     Value::Dict(d)
 }
 
-fn read_parts(v: &Value) -> Option<Vec<PartProperty>> {
-    let a = v.as_array()?;
-    if a.items.is_empty() || a.items.len() > MAX_PART_PROPERTIES {
-        return None;
-    }
-    a.items.iter().map(read_part).collect()
-}
-
 fn write_parts(parts: &[PartProperty], version: u32) -> Value {
     list(parts.iter().map(|p| write_part(p, version)).collect())
 }
@@ -194,13 +179,13 @@ pub(crate) fn take_glyph_info(d: &mut Dict, version: u32) -> GlyphInfo {
         opentype_category: None,
         metrics_keys: MetricsKeys { left, right, width, top, bottom, vert_width, vert_origin },
         color: take_same(d, "color", version, |v| read_color(v, version), |c| write_color(c, version)),
-        tags: if v3 { take_same(d, "tags", version, read_tags, |t: &Vec<String>| write_tags(t)).unwrap_or_default() } else { Vec::new() },
+        tags: if v3 { take_list(d, "tags", version, MAX_GLYPH_TAGS, str_of, |t: &String| Some(string(t))) } else { Vec::new() },
         note: take_text(d, "note", version).unwrap_or_default(),
         locked: take_same(d, "locked", version, |v| crate::is_one(v).then_some(()), |_| int(1)).is_some(),
         last_change: take_text(d, "lastChange", version),
         sort_name: if v3 { take_text(d, "sortName", version) } else { None },
         sort_name_keep: if v3 { take_text(d, "sortNameKeep", version) } else { None },
-        parts: take_same(d, "partsSettings", version, read_parts, |p: &Vec<PartProperty>| write_parts(p, version)).unwrap_or_default(),
+        parts: take_list(d, "partsSettings", version, MAX_PART_PROPERTIES, read_part, |p: &PartProperty| Some(write_part(p, version))),
         user_data: crate::info::take_user_data(d),
     }
 }
@@ -262,7 +247,7 @@ pub(crate) fn losses(glyphs: &[std::sync::Arc<glyphcraft_model::Glyph>], version
         ]);
     }
     if version < 4 {
-        checks.push(("the glyphs' colours, rounded to 8 bits", count(&|i| i.color.as_ref().is_some_and(color_needs_floats))));
+        checks.push(("the glyphs' colors, rounded to 8 bits", count(&|i| i.color.as_ref().is_some_and(color_needs_floats))));
     }
     checks.into_iter().filter(|(_, n)| *n > 0).map(|(what, n)| format!("{what} ({n})")).collect()
 }
@@ -371,7 +356,7 @@ mod tests {
         let mut g = glyphcraft_model::Glyph::new("a");
         g.info.color = Some(ColorLabel::Rgba([0.5, 0.0, 0.0, 1.0]));
         let glyphs = vec![std::sync::Arc::new(g)];
-        assert_eq!(losses(&glyphs, 3), ["the glyphs' colours, rounded to 8 bits (1)"]);
+        assert_eq!(losses(&glyphs, 3), ["the glyphs' colors, rounded to 8 bits (1)"]);
         assert!(losses(&glyphs, 4).is_empty());
     }
 }
