@@ -7,7 +7,6 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use egui::Color32;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::font_view::{FONT_FILTERS, font_filters};
 use glyphcraft_engine::cmd::status::{self, StatusDef};
@@ -273,12 +272,6 @@ pub struct Facts {
     pub tags: BTreeMap<String, usize>,
     /// The font's own statuses in its order, with how many letters are in each.
     pub own: Vec<(StatusDef, usize)>,
-}
-
-/// The color of a status.
-pub fn tint([r, g, b, a]: [f64; 4]) -> Color32 {
-    let byte = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-    Color32::from_rgba_unmultiplied(byte(r), byte(g), byte(b), byte(a))
 }
 
 /// The day a glyph's last change names.

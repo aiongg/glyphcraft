@@ -13,6 +13,14 @@ use egui::{Color32, ColorImage, FontFamily, FontId, Stroke, Ui};
 /// The tint that leaves a picture its own colors.
 pub const AS_IT_IS: Color32 = Color32::WHITE;
 
+/// A color that is the font's own data, as the one of a status: it is the same under every theme.
+pub fn of_the_font([r, g, b, a]: [f64; 4]) -> Color32 {
+    // A float cast to u8 stops at the ends of its range.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let byte = |v: f64| (v * 255.0).round() as u8;
+    Color32::from_rgba_unmultiplied(byte(r), byte(g), byte(b), byte(a))
+}
+
 /// A picture that was drawn, for a texture: its pixels as red, green, blue and alpha, the colors multiplied by alpha.
 pub fn drawn_picture(size: [usize; 2], pixels: &[u8]) -> ColorImage {
     ColorImage::from_rgba_premultiplied(size, pixels)
