@@ -54,6 +54,7 @@ const FREE: &[&str] = &[
     "file.openRecovered",
     "places.arrange",
     "places.go",
+    "places.proofTemplate",
     "plugin.installFromFile",
     "plugin.setEnabled",
 ];

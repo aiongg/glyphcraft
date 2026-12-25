@@ -5,14 +5,18 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use craft::host::PickRequest;
+use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Align, Align2, Color32, Layout, Rect, Ui, pos2, vec2};
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
+use serde_json::json;
 
 use super::effects::{self, Sample};
-use super::{Format, LEAD, POINTS, Page, Paper, Proof, ProofWords, To, Wording, language, styles, texts};
+use super::{Format, LEAD, POINTS, Page, Paper, Proof, ProofWords, To, Wording, language, styles, templates, text_file, texts};
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
+use crate::places::compare::DISK;
 use crate::places::kit::panel::{
     self, Button, Choice, Feature, FeatureWords, List, MenuRow, Number, Row, Section, Segment, Text, Turn, feature_chips, features,
 };
@@ -103,8 +107,17 @@ impl Proof {
         let words = Env::of(ui).words::<ProofWords>();
         let all = ui.max_rect();
         kit::part(ui, all, "proof.pane", Layout::top_down(Align::Min), |ui| {
-            let mut rows = vec![
-                MenuRow::new("template", words.template.as_str()).off(true),
+            let mut rows = vec![MenuRow::new("template", words.template.as_str())];
+            let names: Vec<String> = self.templates.keys().cloned().collect();
+            if !names.is_empty() {
+                // Each goes by the parameter of the command that has the name.
+                let beside = |id, title: &str| MenuRow::Sub { id, words: title.to_string(), rows: names.clone(), chosen: Rc::clone(&self.picked) };
+                rows.push(beside(templates::TAKE, words.apply_template.as_str()));
+                rows.push(beside(templates::KEEP, words.replace_template.as_str()));
+                rows.push(beside(templates::DELETE, words.delete_template.as_str()));
+                rows.push(MenuRow::Line);
+            }
+            rows.extend([
                 MenuRow::new("compare", words.compare.as_str()),
                 features::codes_row(ui, features::codes(cx)),
                 MenuRow::Line,
@@ -112,11 +125,17 @@ impl Proof {
                 MenuRow::new("next", words.next.as_str()).key("↓").off(self.page == Page::Languages),
                 MenuRow::Line,
                 MenuRow::Head(words.opens.as_str().to_string()),
-            ];
+            ]);
             rows.extend(To::ALL.map(|to| MenuRow::new(to.id(), to.title(ui)).on(to == self.to)));
             let id = ui.scope_id().with("proof.tabs");
             let (_, picked) = panel::tabs(ui, id, &[words.title.as_str()], 0, (words.menu.as_str(), rows.as_slice()));
             match picked {
+                Some("template") => cx.fire(CommandRef::with_params(templates::COMMAND, json!({ "second": cx.second }))),
+                Some(what @ (templates::TAKE | templates::KEEP | templates::DELETE)) => {
+                    if let Some(name) = self.picked.take().and_then(|nth| names.get(nth)) {
+                        cx.fire(CommandRef::with_params(templates::COMMAND, json!({ "second": cx.second, (what): name })));
+                    }
+                }
                 Some("compare") => cx.fire(crate::places::edit::panels::compare::command()),
                 Some(features::CODES_ROW) => features::switch_codes(cx),
                 Some("previous") => self.next_page(-1),
@@ -164,12 +183,20 @@ impl Proof {
             let choice = Choice::new(Some(wording), wording.name(words)).off(wording == Wording::Letters && self.page != Page::Text);
             if wording == Wording::Own { choice.key("T") } else { choice }
         };
-        let mut choices: Vec<Choice<Option<Wording>>> = Wording::ALL.into_iter().map(of).collect();
-        choices.push(Choice::new(None, words.file.as_str()).off(true));
+        let mut choices: Vec<Choice<Option<Wording>>> = Wording::ALL.into_iter().filter(|wording| *wording != Wording::File).map(of).collect();
+        // The file that was chosen last goes by its name.
+        choices.extend(self.file.name().map(|name| Choice::new(Some(Wording::File), name)));
+        choices.push(Choice::new(None, words.file.as_str()).off(!DISK));
         let rect = panel::row(ui, words.text.as_str());
         let now = Some(self.wording);
-        if let Some(Some(wording)) = List::new(words.text.as_str(), Some(&now), &choices).off(!reads).show(ui, rect) {
-            self.take(wording);
+        match List::new(words.text.as_str(), Some(&now), &choices).off(!reads).show(ui, rect) {
+            Some(Some(wording)) => self.take(wording),
+            Some(None) => {
+                let title = words.file.as_str().trim_end_matches('…');
+                let request = PickRequest::open("text").title(title).filter(words.text_files.as_str(), &text_file::ENDINGS);
+                cx.pick_for(request, ProofWords::english().no_window.as_str(), "path", json!({}));
+            }
+            None => {}
         }
 
         if self.page == Page::Text && self.wording == Wording::Letters {
@@ -296,6 +323,7 @@ impl Proof {
             self.kept.rest(cx);
         }
         if text != before {
+            self.file.let_go();
             // An emptied text stays the one that shows.
             self.mine = Some(key);
             let in_font = self.kept.shelf(&font_now, key) == Shelf::Font;

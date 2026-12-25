@@ -190,6 +190,12 @@ impl Look {
         super::looks::of_painter(painter)
     }
 
+    /// The dots of the five color labels.
+    pub fn labels(&self) -> [Color32; 5] {
+        let ([orange, red, green], [blue, purple]) = (self.marks, self.tints);
+        [orange, red, green, blue, purple]
+    }
+
     /// A line between two parts of the window.
     pub fn rule(&self) -> Stroke {
         Stroke::new(1.0, self.line)

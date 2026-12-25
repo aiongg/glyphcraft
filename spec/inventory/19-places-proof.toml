@@ -5,10 +5,57 @@
 id = "places.proof.pages"
 area = "proofing"
 milestone = "M5"
-summary = "Proof shows sheets of A4, A3 or Letter paper, white, cream or black: a page of text, a waterfall, the table of all glyphs, all styles, kerning pairs, languages. The text is a sample in one of eight languages, capitals and figures, each glyph in words, or one's own; its style, size in points, line spacing and columns can be set. Each page has a size and columns of its own, and the size is the one on the paper. Where a word that begins a line has no room in a column, as a kerning pair between its letters, the page has fewer columns; the lists of words and the waterfall end with a whole word. Of several texts of one's own, among them those typed on pages that had a text each in earlier versions, a list chooses which one shows. A sample comes again until the first sheet is full; one's own text comes once and goes on to further sheets. The kerning page has the pairs most fonts kern, then up to 160 of the font's own, the largest values first. Print and Save as PDF give the page to the Print dialog as it is set on the screen: its lines, columns, line spacing and styles. The color of the paper stays on the screen; the window names characters that cannot be printed."
+summary = "Proof shows sheets of A4, A3 or Letter paper, white, cream or black: a page of text, a waterfall, the table of all glyphs, all styles, kerning pairs, languages. The text is a sample in one of eight languages, capitals and figures, each glyph in words, one's own or that of a file; its style, size in points, line spacing and columns can be set. Each page has a size and columns of its own, and the size is the one on the paper. Where a word that begins a line has no room in a column, as a kerning pair between its letters, the page has fewer columns; the lists of words and the waterfall end with a whole word. Of several texts of one's own, among them those typed on pages that had a text each in earlier versions, a list chooses which one shows. A sample comes again until the first sheet is full; one's own text comes once and goes on to further sheets. The kerning page has the pairs most fonts kern, then up to 160 of the font's own, the largest values first. Print and Save as PDF give the page to the Print dialog as it is set on the screen: its lines, columns, line spacing and styles. The color of the paper stays on the screen; the window names characters that cannot be printed."
 ref = "docs/ui-places.md"
 status = "inferred"
 own = true
+
+[[behavior]]
+id = "places.proof.textFile"
+area = "proofing"
+milestone = "M5"
+summary = "From File… in the list of the texts of Proof opens a plain text file, and the page shows its text as it shows one's own: once, on as many sheets as it takes. The list names the file. Each side of the window keeps its file, by the path, on this computer and in a workspace, and reads it again when the window opens and when one picks the file in the list. A file one chooses that cannot be read changes nothing, and the window says why; when the one that shows cannot be read any more, a sample text shows, and the window says so. The file is read inside the folders of whoever chose it: a file of the person's that a confined request brings back is read once the person does something, and one that hands back the window as it read it leaves each side its file. Reset Window forgets the file. A text or a template one chooses while a file is still being read stays. My texts begin with the text of the file when it showed before."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+guesses = [
+  "A text file is UTF-8, with or without a byte order mark, or UTF-16 with one; any other file is refused, and so is one without text.",
+  "A file has at most 1 MB, and the page shows the first 20,000 characters and 400 paragraphs of it.",
+  "A file that changes while its text shows is read again only when one picks it again or the window opens.",
+]
+
+[[command]]
+id = "places.proofTemplate"
+label = "Proof Template"
+menu = []
+shortcut = ""
+kind = "ui"
+params = "{name?: string (a kept template to take), saveAs?: string, remove?: string (a kept template to delete), second?: bool (the place beside the first; without it the side that shows Proof)}"
+area = "proofing"
+milestone = "M5"
+summary = "Keeps the settings of Proof under a name, takes them back or deletes them: the page, which text it reads, the language, the instance, the sizes and columns of the pages, the line spacing, format, paper and features. Templates stay on this computer and apply in every font; an instance or a feature the font lacks is left as it is. What a template names of a text is which one: one's own texts and text files stay where they are. A request confined to folders is refused a template with a text file outside them. Without a name it asks for the one to keep the settings under. The menu of the panel lists the kept ones, to apply, replace and delete."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+guesses = [
+  "A place between two instances is not kept as the instance: the template then leaves the held one.",
+  "A name over 60 characters is refused, and spaces around one do not count.",
+  "A template of the same name is replaced; there is room for 40 templates, 64 KB together.",
+  "The zoom, and where a click on a letter leads, are no part of a template.",
+]
+
+[[panel]]
+id = "dialog.saveProofTemplate"
+label = "Save as Template"
+location = "dialog"
+controls = ["name"]
+area = "proofing"
+milestone = "M5"
+summary = "Asks for the name to keep the settings of Proof under. A template of the same name is replaced."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+notes = "A run-on-OK dialog over `places.proofTemplate` (`crates/ui/src/dialogs/proof_templates.rs`), opened by Save as Template… in the menu of Proof."
 
 [[behavior]]
 id = "places.proof.styles"
