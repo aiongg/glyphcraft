@@ -264,7 +264,8 @@ one comes back to the window.
   value given takes the place of the one in the font, so join them.
 - **How the place looks** (page, tool, sizes, folds, switches): `save` and `restore`, on this computer. It is part of the
   arrangement, so a named workspace has it too: nothing in it may be of a font or typed by the person. The state of one
-  place has at most 8 KB.
+  place has at most 8 KB. The one path of a file in it is that of the text file of Proof, since each side has its own: a request
+  hands over none outside its folders (`work::without_outside`).
 - **Work kept on this computer** (own texts, what was looked at, recipes, files compared, folders): `work` and
   `take_work`, outside every arrangement. Taking, saving or deleting a workspace leaves it alone.
   - A new part needs a row in `PARTS` (`frame/work.rs`): its name `<place>.<thing>`, where `ui.inspect` shows it in the
@@ -466,7 +467,7 @@ the ranking by speakers are the owner's decision; keep them.
   View › Split Window, `places.go {second}`, `places.arrange`). Window › Workspace saves, takes and deletes the kept ones, and Search finds them.
   There is room for 64, with 304 KB together.
 - **Templates of Proof** (`proof/templates.rs`) are part of the work, `proof.templates`: `places.proofTemplate` takes, keeps and
-  deletes them on both sides at once (`Places::keep_work`). They name the text file by its path, which is kept as `proof.file`.
+  deletes them on both sides at once (`Places::keep_work`). A template names the text file by its path.
 - **What the settings file has of the window** (`ui.json`, under `places`): `last`, the arrangement as it was left;
   `named`, the workspaces; `work`; `languages`; `places`, where each font was last. An entry that cannot be read costs
   only itself. Files with the work inside the arrangements open too: that of `last` goes over into `work`, and of a named
