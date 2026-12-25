@@ -168,7 +168,7 @@ fn build_all(
     jobs: Vec<Job>,
     staged: &mut Vec<Staged>,
 ) -> Result<Vec<Value>> {
-    let mut outs: Vec<PathBuf> = Vec::with_capacity(jobs.len());
+    let mut claimed = std::collections::HashSet::with_capacity(jobs.len());
     let mut entries = Vec::with_capacity(jobs.len());
     for job in jobs {
         let mut result = instance::instantiate(font, &InstanceOptions { limits: job.limits.clone(), ..options.clone() })?;
@@ -201,9 +201,7 @@ fn build_all(
             Some(named) if req.output.is_none() && !req.in_place => named_path(&input.path, req, named, finish.extension)?,
             _ => file_io::output_path(&input.path, req, ".instance", finish.extension)?,
         };
-        if outs.contains(&out) {
-            return Err(p.bad(format!("two instances would both be written to {}", out.display())));
-        }
+        file_io::claim_output(&mut claimed, &out, "instances").map_err(|e| p.bad(e))?;
         file_io::check_write(&out)?;
         if req.no_clobber && !req.in_place && glyphcraft_format::output::exists(&out) {
             return Err(EngineError::Io(format!("{} exists and noClobber is set", out.display())));
@@ -219,7 +217,6 @@ fn build_all(
                 obj.insert("postscriptName".into(), json!(ps));
             }
         }
-        outs.push(out);
         entries.push(entry);
     }
     Ok(entries)
