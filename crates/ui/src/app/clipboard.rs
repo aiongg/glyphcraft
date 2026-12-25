@@ -367,6 +367,9 @@ pub fn paste_msg(app: &mut GlyphCraftApp, text: &str, kind: PasteKind) -> Result
         return Ok(Msg::Shell(CommandRef::with_params("dialog.pasteKerningConflict", Value::Object(params))));
     }
     let glyphs = holds_glyphs(text);
+    if glyphs && kind == PasteKind::Paste && app.clipboard.only.take().is_some() {
+        return Err(crate::shell::every_master::whole_glyphs());
+    }
     if kind == PasteKind::Special {
         if !glyphs {
             return Err("Paste Special: the clipboard holds no copied glyphs".into());

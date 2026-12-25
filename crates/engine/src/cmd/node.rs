@@ -43,7 +43,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Move",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index], image?: bool, dx: number, dy: number, mode?: \"normal\" | \"pointsOnly\" | \"nudge\" | \"mirror\" (default normal), duplicate?: bool, matchLayers?: bool or [master id] (a move reaches only those masters)} moves what the targets name by (dx, dy) font units, within ±2,000,000. `image: true` moves the layer's placed image on that side too, unrounded; a locked image, or none, refuses it, and it cannot be duplicated. normal: the handles of moved nodes go with them, and the opposite handle of a smooth node turns to stay in line with a moved handle. In every mode but pointsOnly, the handle of a smooth node next to a line turns onto the line when the node or the line's other end moves. pointsOnly: only the named points move, and a handle alone keeps its angle. nudge: the handles of each segment with one moved end are scaled between its ends. mirror: as normal, but the opposite handle of a smooth node takes the same length as a moved handle, at the opposite angle. A segment moves its two end nodes. A locked component, or one aligned automatically, stays; one aligned only horizontally takes only dy; when nothing named moves, the command fails with a message naming the components. duplicate: the original stays and a copy moves (part of a path is copied as open paths of its selected segments), with the corner, cap and segment components and brushes that sit on it. Moved points are rounded to the grid. matchLayers: the same nodes, segments, shapes and anchors move (with duplicate, are copied) by the same offset on every other master, intermediate and alternate layer whose side has this layer's shapes and node types, in the same undo step; each layer's handles follow its own smooth nodes by the mode's rules; guides, annotations and the image move on this layer only; the master and intermediate layers that differ are listed in `skipped` and left alone → {selection, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index], image?: bool, dx: number, dy: number, mode?: \"normal\" | \"pointsOnly\" | \"nudge\" | \"mirror\" (default normal), duplicate?: bool, matchLayers?: bool or [master id] (a move reaches only those masters), others?: [{layer: id, points?, segments?, shapes?, anchors?}]} moves what the targets name by (dx, dy) font units, within ±2,000,000. `image: true` moves the layer's placed image on that side too, unrounded; a locked image, or none, refuses it, and it cannot be duplicated. normal: the handles of moved nodes go with them, and the opposite handle of a smooth node turns to stay in line with a moved handle. In every mode but pointsOnly, the handle of a smooth node next to a line turns onto the line when the node or the line's other end moves. pointsOnly: only the named points move, and a handle alone keeps its angle. nudge: the handles of each segment with one moved end are scaled between its ends. mirror: as normal, but the opposite handle of a smooth node takes the same length as a moved handle, at the opposite angle. A segment moves its two end nodes. A locked component, or one aligned automatically, stays; one aligned only horizontally takes only dy; when nothing named moves, the command fails with a message naming the components. duplicate: the original stays and a copy moves (part of a path is copied as open paths of its selected segments), with the corner, cap and segment components and brushes that sit on it. Moved points are rounded to the grid. matchLayers: the same nodes, segments, shapes and anchors move (with duplicate, are copied) by the same offset on every other master, intermediate and alternate layer whose side has this layer's shapes and node types, in the same undo step; each layer's handles follow its own smooth nodes by the mode's rules; guides, annotations and the image move on this layer only; the master and intermediate layers that differ are listed in `skipped` and left alone. others: these things of other layers of the glyph move by the same offset, in the same undo step, each layer's by its own lists; at most 1024 layers, and not with duplicate → {selection, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             selection_move
         )
@@ -401,6 +401,10 @@ fn selection_move(s: &mut Session, v: &Value) -> Result<Value> {
     if image && duplicate {
         return Err(p.bad("a placed image cannot be duplicated: leave out `duplicate` or `image`"));
     }
+    let others = other_targets(&p, &t)?;
+    if duplicate && !others.is_empty() {
+        return Err(p.bad("`others` move, they are not copied: leave out `duplicate`"));
+    }
     let step = grid(s.font()?);
     let plan = if t.has_lists() { Plan::of(s.font()?, &p, &t)? } else { None };
     let sel = s.edit(if duplicate { "Duplicate" } else { "Move" }, |font| {
@@ -412,12 +416,42 @@ fn selection_move(s: &mut Session, v: &Value) -> Result<Value> {
                 moving::apply_matched(font, plan, &p, &t, d, mode, step)?;
             }
         }
+        for other in &others {
+            moving::apply(font, other, d, mode, false, step, false)?;
+        }
         if image {
             t.edit_layer(font, |l| super::image::move_by(&p, &t, l, d))?;
         }
         Ok(sel)
     })?;
     Ok(with_matched(json!({ "selection": sel.to_json() }), plan))
+}
+
+/// Most layers that `others` of `selection.move` names.
+const MAX_OTHERS: usize = 1_024;
+
+/// `others?`: what moves on other layers of the glyph of `t`, each with lists of its own.
+fn other_targets(p: &Params, t: &Targets) -> Result<Vec<Targets>> {
+    let list = p.opt_array("others")?.map(Vec::as_slice).unwrap_or_default();
+    if list.len() > MAX_OTHERS {
+        return Err(p.bad(format!("`others` names {} layers; at most {MAX_OTHERS}", list.len())));
+    }
+    let bad = || p.bad("`others` is a list of {layer: id, points?, segments?, shapes?, anchors?}, each another layer");
+    let mut out: Vec<Targets> = Vec::with_capacity(list.len());
+    for entry in list {
+        let mut entry = entry.as_object().cloned().ok_or_else(bad)?;
+        entry.insert("glyph".into(), json!(t.glyph));
+        let entry = Value::Object(entry);
+        let mut other = Targets::parse(&Params::new("selection.move", &entry)?)?;
+        // Guides and notes belong to one layer.
+        other.guides.clear();
+        other.annotations.clear();
+        if other.layer.is_none() || other.layer == t.layer || out.iter().any(|o| o.layer == other.layer) {
+            return Err(bad());
+        }
+        out.push(other);
+    }
+    Ok(out)
 }
 
 /// The nine reference points of a bounding box, by name: (name, x side, y side), -1 for the

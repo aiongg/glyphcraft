@@ -362,6 +362,11 @@ fn at_keys<R>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut dyn super::Place, &mu
     out
 }
 
+/// Whether a caret stands in a text of the place that has the keys: then Cut and Paste are about that text.
+pub fn has_caret(app: &mut GlyphCraftApp) -> bool {
+    at_keys(app, |place, _| place.takes_text()) == Some(true)
+}
+
 /// The text of the clipboard goes to the caret of the place that has the keys.
 pub fn paste_text(app: &mut GlyphCraftApp, text: &str) {
     let _ = at_keys(app, |place, cx| place.paste_text(text, cx));
@@ -387,7 +392,7 @@ fn edits_text(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
             true
         }
         "edit.paste" | "edit.pasteSpecial" => {
-            if at_keys(app, |place, _| place.takes_text()) != Some(true) {
+            if !has_caret(app) {
                 return false;
             }
             match command.params.get("text").and_then(Value::as_str) {

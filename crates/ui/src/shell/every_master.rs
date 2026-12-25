@@ -32,6 +32,7 @@ use serde_json::{Map, Value, json};
 use super::commands::{Module, UiCommand};
 use super::every_weight::{Everywhere, glyphs_in, stays};
 use crate::app::GlyphCraftApp;
+use crate::app::clipboard::PasteKind;
 use crate::app::targets::BATCH;
 use crate::places::edit::missing::MissingWords;
 use crate::places::kit::panel::Reach;
@@ -42,6 +43,7 @@ mod locked;
 use locked::Found;
 
 const COPY: &str = "edit.copy";
+const CUT: &str = "edit.cut";
 const PASTE: &str = "edit.paste";
 
 /// Runs a command on the master in use alone.
@@ -84,6 +86,10 @@ craft::ui::words! {
     pub struct EveryMasterWords {
         /// The submenu of the commands for the master in use; `{master}` is its name.
         only: "glyphcraftEveryMaster.only" = "In {master} Only";
+        /// Cut or Paste for one master where no drawing has the keys.
+        no_drawing: "glyphcraftEveryMaster.noDrawing" = "Cut and Paste in one master need a drawing. Open a glyph in Edit first.";
+        /// Paste for one master, when glyphs were copied and not shapes.
+        whole_glyphs: "glyphcraftEveryMaster.wholeGlyphs" = "Whole glyphs were copied. They can’t be pasted into one master.";
         /// After the name of a command.
         only_in: "glyphcraftEveryMaster.onlyIn" = "in {master} Only";
         /// After what was done, as in "Glyph decomposed in 3 masters".
@@ -233,12 +239,20 @@ pub fn only_in(master: &str) -> String {
     EveryMasterWords::english().only_in.as_str().replace("{master}", master)
 }
 
+/// Why copied glyphs are not pasted into one master.
+pub fn whole_glyphs() -> String {
+    EveryMasterWords::english().whole_glyphs.as_str().to_string()
+}
+
 /// Runs the command that `command` names on the master in use.
 fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let id = command.params.get("command").and_then(Value::as_str).ok_or("give `command`, the id of the command to run")?;
     let given = command.params.get("params").cloned().unwrap_or_default();
     if !offered(id, &given) {
         return Err(format!("`{id}` is no command that changes how a glyph is built"));
+    }
+    if [CUT, PASTE].contains(&id) && (app.font_view_shows() || crate::places::commands::has_caret(app)) {
+        return Err(EveryMasterWords::english().no_drawing.as_str().to_string());
     }
     let master = in_use(app);
     let was_open = app.dialogs.open.is_some();
@@ -258,7 +272,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
                 picker.keep_to(master);
             }
             // Paste waits for the text of the clipboard.
-            if id == PASTE {
+            if id == PASTE && app.clipboard.request == Some(PasteKind::Paste) {
                 app.clipboard.only = master.map(|(id, _)| id.to_string());
             }
         }
@@ -408,7 +422,7 @@ fn done(words: &EveryMasterWords, id: &str, label: &str) -> String {
         "glyph.decomposeGlyph" => &words.decomposed,
         "component.decompose" => &words.part_decomposed,
         "edit.delete" => &words.deleted,
-        "edit.cut" => &words.taken,
+        CUT => &words.taken,
         PASTE => &words.pasted,
         "transform.mirrorHorizontal" | "transform.mirrorVertical" | "transform.scale" | "transform.reverseScale" => &words.flipped,
         "transform.rotateClockwise" | "transform.rotateCounterclockwise" => &words.turned,

@@ -534,6 +534,34 @@ fn cut_and_paste_leave_every_master_as_it_was() {
     }
 }
 
+/// With Edit All Masters on, a master that was empty stays empty after Cut and Paste, and the message names it.
+#[test]
+fn a_paste_draws_nothing_in_a_master_that_was_empty() {
+    let mut t = opened();
+    t.ok("engine.execute", json!({"command": "edit.toggleMatchWhenEditing", "params": {"on": true}}));
+    t.app.session.edit("empty", |font| Ok(font.glyph_mut("n")?.layers[2].shapes.clear())).unwrap();
+    t.frames(2);
+    let before = n(&t);
+    clip(&mut t, "edit.cut", &json!({"shapes": [0, 1, 2]}));
+    let text = t.app.clipboard.out.clone().expect("the cut reached the clipboard");
+    clip(&mut t, "edit.paste", &json!({"text": text}));
+    assert_eq!(drawn(&n(&t)), drawn(&before), "{}", t.app.status);
+    assert!(said(&mut t).to_string().contains("Black"), "{}", t.app.status);
+}
+
+/// An anchor comes back in the master that lost it, also when nothing changes in the one in use, and the message says where.
+#[test]
+fn a_paste_that_changes_another_master_only_says_so() {
+    let mut t = opened();
+    let before = n(&t);
+    clip(&mut t, "edit.copy", &json!({"anchors": ["top"]}));
+    let text = t.app.clipboard.out.clone().expect("the copy reached the clipboard");
+    t.app.session.execute("edit.delete", &json!({"glyph": "n", "layer": "m02", "anchors": ["top"]})).unwrap();
+    clip(&mut t, "edit.paste", &json!({"text": text}));
+    assert_eq!(drawn(&n(&t)), drawn(&before), "{}", t.app.status);
+    assert_eq!(said(&mut t), "Pasted in Bold only");
+}
+
 /// Copy takes every master along. A paste gives each its own with the switch on too, in the master it is kept to the copied shape,
 /// and what was copied elsewhere goes by the switch.
 #[test]
@@ -604,13 +632,32 @@ fn a_component_from_selection_leaves_a_master_that_does_not_match_alone() {
     assert_eq!(changed(&before, &n(&t)), ["m01"]);
 }
 
-/// "In Regular Only" stands in the menus of Glyph and Path while the font has several masters, with the rows that build.
+/// "In Regular Only" stands in the menus of Edit, Glyph and Path while the font has several masters, with the rows that build. Those
+/// of Edit are Cut and Paste, and in Glyphs it has none, since they are about whole glyphs there.
 #[test]
 fn the_menus_offer_the_second_way_for_the_master_in_use() {
     let mut t = opened();
     let bar = t.ok("ui.menu.list", json!({})).to_string();
     assert!(bar.contains("In Regular Only"), "{bar}");
     assert!(!bar.contains("glyph.addComponentAllMasters"), "{bar}");
+    let in_edit = |t: &mut TestApp| -> Vec<String> {
+        let bar = t.ok("ui.menu.list", json!({}));
+        let edit = bar.as_array().unwrap().iter().find(|menu| menu["title"] == "Edit").unwrap()["items"].as_array().unwrap().clone();
+        edit.iter().filter(|item| item["command"] == ONLY).map(|item| format!("{} {}", item["path"], item["label"])).collect()
+    };
+    let rows = in_edit(&mut t);
+    assert!(rows.len() == 2 && rows[0].contains("Cut") && rows[1].contains("Paste"), "{rows:?}");
+    assert!(rows.iter().all(|row| row.contains("In Regular Only")), "{rows:?}");
+    go(&mut t, json!({"place": "glyphs", "glyph": "n"}));
+    t.frames(2);
+    assert_eq!(in_edit(&mut t), Vec::<String>::new());
+    let refused = t.app.run_now(Msg::Shell(CommandRef::with_params(ONLY, json!({"command": "edit.paste"}))), false);
+    assert!(refused.is_err() && t.app.clipboard.request.is_none(), "{refused:?}");
+    go(&mut t, json!({"place": "edit", "glyph": "n"}));
+    t.app.clipboard.only = Some("m01".into());
+    let glyphs = t.app.session.execute("edit.copy", &json!({"glyphs": ["n"]})).unwrap()["json"].as_str().unwrap().to_string();
+    assert!(paste_msg(&mut t.app, &glyphs, PasteKind::Paste).is_err(), "whole glyphs are for all masters");
+    assert!(paste_msg(&mut t.app, &glyphs, PasteKind::Paste).is_ok());
     for (id, there) in [
         ("glyph.decomposeGlyph", true),
         ("path.reverseContours", true),

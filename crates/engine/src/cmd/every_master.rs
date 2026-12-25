@@ -24,7 +24,7 @@
 //! - Nodes, paths and components are the same by their place in the list. An anchor is found by its name, a corner, cap or
 //!   segment component or brush by its kind and the nodes it sits on ([`super::attachment_match`]). A layer that has
 //!   the anchor already which a step adds, or lacks the one it removes, is as it should be and is not listed.
-//! - The others get only what the step did to the layer in hand. When that is the same after the step as before, so are they,
+//! - The others get only what the step did to the layer in hand; Paste alone gives each its own in any case. When that is the same after the step as before, so are they,
 //!   whatever the reply says: the fonts before and after are compared, not the lists of what was skipped. `Free`, `EachWay`
 //!   and `Replaced` steps are made on every layer in any case, `EachWay` ones also on those built differently, each by itself.
 //! - A glyph that is in the end as it was before the batch keeps its last-change time, and a font that is so counts as
@@ -36,8 +36,8 @@
 //!   other goes by itself.
 //! - Deleting or cutting all there is empties the layer in hand only: whoever does that draws this one weight anew.
 //! - Cut copies the parts of all the layers it takes them from, and Paste gives each its own
-//!   ([`super::clipboard_masters`]), so that both together leave every master as it was. A paste of anything else is made on
-//!   the layer it names. A layer that matches again after a paste, as when all of the one in hand was cut, is not listed.
+//!   ([`super::clipboard_masters`]), so that both together leave the shapes and anchors of every master as they were. What
+//!   sat on a path, such as a corner component, does not come back. A paste of anything else is made on the layer it names. A layer that matches again after a paste, as when all of the one in hand was cut, is not listed.
 //! - `apart` lists the layers that were built the same before the batch and are not after it, `replaced` those that were
 //!   built differently and whose drawing was made anew.
 
@@ -565,7 +565,7 @@ impl EveryMaster {
     /// Compares the font with `was`, from before the step. A glyph that is the same on the layer in hand gets its other layers
     /// back; of any other the layers that changed are noted, and those that did not, with the reason. One that is the same
     /// for no reason and still matches is as the step would make it. A `Free` or `EachWay` step is made on every layer in any
-    /// case.
+    /// case, and a paste gives each its own, whether the one in hand gets something or not.
     fn settle(&mut self, s: &mut Session, was: &Font, parts: &[Part], goes: Goes) -> Result<()> {
         let each_way = goes == Goes::EachWay;
         let free = each_way || goes == Goes::Free;
@@ -577,7 +577,7 @@ impl EveryMaster {
             let now = s.font()?;
             for part in parts {
                 let locked = was.glyph(&part.glyph).is_some_and(|glyph| glyph.info.locked);
-                if locked || !(free || changed(was, now, &part.glyph, &part.own)) {
+                if locked || !(free || goes == Goes::Settled(PASTE) || changed(was, now, &part.glyph, &part.own)) {
                     if part.take.iter().any(|id| changed(was, now, &part.glyph, id)) {
                         back.push(part);
                     }
@@ -747,6 +747,8 @@ impl EveryMaster {
                 self.because(&reply);
                 Ok(reply)
             }
+            // On its own, the layer in hand would get the shape of the master that was copied.
+            Err(e) if id == PASTE => Err(e),
             Err(e) => {
                 // The command cannot be done with the others in view, or not at all: then this fails as well.
                 let reply = s.execute(id, &Value::Object(alone.clone()))?;
