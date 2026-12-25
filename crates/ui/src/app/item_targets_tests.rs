@@ -69,6 +69,21 @@ fn rows<'a>(app: &'a GlyphCraftApp, id: &str) -> Vec<&'a MenuItem> {
     app.catalog.menu.menus.iter().flat_map(|menu| find(&menu.children, id)).collect()
 }
 
+/// In English too the drawn menus write a reason as a message of the window; the control channel keeps the engine's words.
+#[test]
+fn a_drawn_row_says_its_reason_with_a_capital() {
+    let mut app = app();
+    choose(&mut app, Vec::new());
+    app.catalog.speak(&app.tongue);
+    let tips = |bar: &craft::menu::MenuBar| -> Vec<Option<String>> {
+        bar.menus.iter().flat_map(|menu| find(&menu.children, "path.slideNode")).map(|row| row.tooltip.clone()).collect()
+    };
+    let (raw, drawn) = (tips(&app.catalog.menu), tips(app.catalog.drawn_menu()));
+    assert!(!raw.is_empty());
+    assert!(raw.iter().all(|tip| tip.as_deref() == Some("select one node first")), "{raw:?}");
+    assert!(drawn.len() == raw.len() && drawn.iter().all(|tip| tip.as_deref() == Some("Select one node first")), "{drawn:?}");
+}
+
 /// Each item is greyed out with what to select until the selection fits, and firing it then says the same.
 #[test]
 fn an_item_waits_for_the_selection_it_can_take() {
