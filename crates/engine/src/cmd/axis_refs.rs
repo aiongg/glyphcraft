@@ -524,7 +524,7 @@ pub(super) fn feature_code_warning(font: &Font, tag: &str) -> Option<String> {
         places.extend(m.params.0.iter().filter(coded).map(|p| format!("master `{}`'s parameter `{}`", font.master_label(m), p.name)));
     }
     for inst in font.instances.iter() {
-        places.extend(inst.params.0.iter().filter(coded).map(|p| format!("export `{}`'s parameter `{}`", inst.name, p.name)));
+        places.extend(inst.params.0.iter().filter(coded).map(|p| format!("instance `{}`'s parameter `{}`", inst.name, p.name)));
     }
     if places.is_empty() {
         return None;

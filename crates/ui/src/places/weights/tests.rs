@@ -936,7 +936,7 @@ fn a_style_goes_where_the_stem_is_as_thick_as_one_wants() {
     assert!((medium(&t) - 300.0).abs() <= 1.0, "{}", medium(&t));
     assert_eq!(steps(&t), before + 1);
     enter(&mut t, "Stem of l", "250");
-    assert!(said(&mut t).to_string().contains("nowhere 250 units"));
+    assert!(said(&mut t).to_string().contains("stem of 250 units"));
 }
 
 /// Places that are only shown are what Undo takes back first, with its key and its button; the work before them stays.
@@ -967,7 +967,7 @@ fn styles_take_even_steps_when_one_agrees() {
     click(&mut t, "Same units");
     assert!(said(&mut t).to_string().contains("even already"));
     click(&mut t, "Same ratio");
-    click(&mut t, "Leave them");
+    click(&mut t, "Keep Current Positions");
     assert!(!shows(&mut t, "Use These Positions"));
     assert_eq!(medium(&t), 500.0);
     click(&mut t, "Same ratio");

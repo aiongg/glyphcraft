@@ -694,11 +694,11 @@ fn a_part_held_by_a_mark_place_says_so_when_it_is_dragged() {
         assert_eq!(was.map(|p| p.0), [(0.0, -20.0); 2], "{case}");
         drag_from(&mut t, 175.0, 560.0);
         assert_eq!((placed(&t, "signed", 1), steps(&t)), (was, before), "{case}");
-        assert!(found(&mut t, "Held by top.").is_some(), "{case}");
+        assert!(found(&mut t, "Placed by anchor top").is_some(), "{case}");
         press(&mut t, "Disable Automatic Alignment");
         let reaches = every && matches;
         assert_eq!((placed(&t, "signed", 1).map(|p| p.1), steps(&t)), ([true, reaches], before + 1), "{case}");
-        assert!(found(&mut t, "Held by top.").is_none(), "{case}");
+        assert!(found(&mut t, "Placed by anchor top").is_none(), "{case}");
         drag_from(&mut t, 175.0, 560.0);
         let now = placed(&t, "signed", 1);
         assert_ne!(now[0].0, was[0].0, "{case}");
@@ -887,7 +887,7 @@ fn an_empty_letter_offers_what_it_can_be_built_from() {
         t.frames(6);
         let all = t.ok("ui.elements", json!({"limit": 1000}));
         let labels = all["elements"].as_array().unwrap().iter().filter_map(|e| e["label"].as_str().map(str::to_string));
-        labels.filter(|l| l.ends_with("and build") || l.starts_with("Build from")).collect::<Vec<_>>()
+        labels.filter(|l| l.ends_with("and Create Composite") || l.starts_with("Create from")).collect::<Vec<_>>()
     };
     let parts = |t: &TestApp, glyph: &str| {
         let font = t.app.session.font().unwrap();

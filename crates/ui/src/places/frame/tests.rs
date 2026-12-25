@@ -897,7 +897,9 @@ fn work_that_does_not_fit_is_said_once() {
         t.app.places.as_mut().unwrap().first.made.get_mut("edit").unwrap().take_work("edit.own", &own);
         let kept = t.app.places.as_ref().unwrap().stored_value()["work"]["edit.own"].as_array().unwrap().len();
         t.frames(2);
-        let said = t.ok("ui.inspect", json!({}))["places"]["said"].as_str().is_some_and(|said| said.contains("(your sample texts) holds more than"));
+        let said = t.ok("ui.inspect", json!({}))["places"]["said"]
+            .as_str()
+            .is_some_and(|said| said.contains("(your sample texts) has more texts and settings than"));
         t.app.places.as_mut().unwrap().said = None;
         (kept, said)
     };

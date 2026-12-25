@@ -344,7 +344,7 @@ fn letters_without_a_picture_are_named_over_the_page() {
         .unwrap();
     t.frames(3);
     go(&mut t, json!({"place": "proof"}));
-    let (blend, drawing) = ("Drawings don’t blend:", "No drawing:");
+    let (blend, drawing) = ("Masters don’t match:", "No drawing:");
     // The weights are Light, Medium between the drawings, and Bold.
     for (weight, text, says) in [
         (0, "nohH", [None, None]),

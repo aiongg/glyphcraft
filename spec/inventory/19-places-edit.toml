@@ -144,7 +144,7 @@ status = "inferred"
 
 [[command]]
 id = "canvas.removeText"
-label = "Remove Text"
+label = "Delete Text"
 menu = []
 shortcut = ""
 kind = "ui"

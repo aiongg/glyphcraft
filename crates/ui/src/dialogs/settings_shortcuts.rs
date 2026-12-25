@@ -572,7 +572,7 @@ mod tests {
             t.ok("engine.execute", json!({"command": EDIT, "params": {}}));
             t.frames(4);
             let shows = |text: &str| t.frames.texts().iter().any(|run| run.text == text);
-            assert_eq!(shows("Remove the last node"), stands, "{tool}, from Settings: {settings}");
+            assert_eq!(shows("Delete the last node"), stands, "{tool}, from Settings: {settings}");
             assert_eq!(shows("Tools \u{203a} Rapid Pen"), stands, "{tool}, from Settings: {settings}");
         }
     }

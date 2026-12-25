@@ -321,7 +321,7 @@ fn an_intermediate_drawing_made_between_two_masters_has_its_place_in_properties(
     t.frames(8);
     let place = |t: &TestApp| layers(t).iter().find_map(|l| l.info.attrs.coordinates.values().next().copied().flatten());
     assert_eq!(place(&t), Some(500.0));
-    set(&mut t, "Place: Weight", "400");
+    set(&mut t, "Position: Weight", "400");
     assert_eq!(place(&t), Some(400.0));
 }
 
@@ -331,12 +331,12 @@ fn properties_leave_an_intermediate_drawing_with_the_canvas() {
     let mut t = at(MEDIUM);
     press(&mut t, "Add Intermediate Layer");
     t.frames(8);
-    assert!(found(&mut t, "Place: Weight").is_some());
+    assert!(found(&mut t, "Position: Weight").is_some());
     let on = t.app.view.layers.layers.get("n").cloned();
     let master = layers(&t).into_iter().find(|l| Some(&l.id) == on.as_ref()).unwrap().master;
     t.ok("engine.execute", json!({"command": "layers.select", "params": {"glyphs": ["n"], "layer": master}}));
     t.frames(4);
-    assert!(found(&mut t, "Place: Weight").is_none());
+    assert!(found(&mut t, "Position: Weight").is_none());
 }
 
 /// Where an intermediate drawing stands, Layers has it by its name and shows it, and offers no second one.

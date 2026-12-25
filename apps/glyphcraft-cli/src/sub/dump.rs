@@ -1,5 +1,5 @@
 //! `glyphcraft-cli dump` (M12.4, M12.10, M12.76): a shell over `font.dumpTables`: TTX, JSON and
-//! hex, the text views (`-t TAG=VIEW`, `-t @font`, `-t @glyphs`) and the normalised dump
+//! hex, the text views (`-t TAG=VIEW`, `-t @font`, `-t @glyphs`) and the normalized dump
 //! (`--normalize`).
 
 use glyphcraft_engine::{EngineError, Session};
@@ -35,7 +35,7 @@ const USAGE: &str = "\
       @glyphs takes --fd and --exclude-fd (font dicts of a CID-keyed font), --flatten-seac (draw
       accented glyphs out) and --goadb FILE with --names source|final (the names shown).
       --unicode-data FILE writes character names as comments after the cmap mappings.
-      --normalize writes the normalised dump for comparing two versions of a font.
+      --normalize writes the normalized dump for comparing two versions of a font.
 ";
 
 /// The options, as data (M12.4, M12.10).

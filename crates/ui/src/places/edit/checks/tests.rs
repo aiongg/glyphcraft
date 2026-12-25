@@ -311,7 +311,7 @@ fn a_row_has_fix_only_where_something_can_be_repaired() {
     assert!(wait(&mut t, |t| !fixes(t, DETAIL)));
     t.frames.advance(2.0);
     t.frames(3);
-    assert!(t.frames.texts().iter().any(|run| run.text.starts_with("Not fixed: the weights would no longer match")));
+    assert!(t.frames.texts().iter().any(|run| run.text.starts_with("Not fixed: the masters would no longer match")));
 }
 
 /// A node of o is smooth in Regular and in Bold and makes a corner between them: its line names the glyph and both masters,

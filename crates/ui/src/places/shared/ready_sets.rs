@@ -262,7 +262,7 @@ mod tests {
         let about = |id: &str| sets.iter().find(|s| s.id == id).unwrap().about(&words, &Tongue::default());
         assert_eq!(about("latin-western-europe"), "32 languages: English, Spanish, French, Portuguese…");
         assert_eq!(about("greek-core"), "Greek");
-        assert_eq!(about("latin-plus"), "Adds to the other sets");
+        assert_eq!(about("latin-plus"), "Goes with other sets");
         assert_eq!(about("signs-figures"), "0 1 2 3 4 5 6 7 8 9");
         assert_eq!(about("latin-capitals"), "A B C D E F G H I J K L …");
         assert!(about("arabic-core").contains("with joined forms"), "{}", about("arabic-core"));

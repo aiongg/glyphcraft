@@ -279,7 +279,7 @@ mod views {
         view: Option<String>,
     }
 
-    /// The result of the request when it asks for a text view or the normalised dump; `None`
+    /// The result of the request when it asks for a text view or the normalized dump; `None`
     /// leaves it to the TTX, JSON and hex dump.
     pub(super) fn run(params: &Value) -> Result<Option<Value>> {
         let p = Params::new("font.dumpTables", params)?;
@@ -303,7 +303,7 @@ mod views {
         }
         match (normalize, format) {
             (true, "ttx") => {}
-            (true, _) => return Err(p.bad("the normalised dump is written as TTX: leave `format` out or give \"ttx\"")),
+            (true, _) => return Err(p.bad("the normalized dump is written as TTX: leave `format` out or give \"ttx\"")),
             (false, "ttx" | "text") => {}
             (false, _) => return Err(p.bad("table views, @font and @glyphs are text: give `format` \"text\"")),
         }
@@ -311,7 +311,7 @@ mod views {
             None => false,
             Some("tables") => true,
             Some("glyphs") => {
-                return Err(p.bad("`split` \"glyphs\" splits the TTX dump: text views and the normalised dump split by table (\"tables\")"));
+                return Err(p.bad("`split` \"glyphs\" splits the TTX dump: text views and the normalized dump split by table (\"tables\")"));
             }
             Some(other) => return Err(p.bad(format!("`split` must be \"tables\" or \"glyphs\", got \"{other}\""))),
         };
@@ -320,7 +320,7 @@ mod views {
         }
         super::extras::check_virtual_gids(&p)?;
         if super::extras::given(&p, "unicodeData") {
-            return Err(p.bad("`unicodeData` writes the comments of the TTX dump: text views and the normalised dump have none"));
+            return Err(p.bad("`unicodeData` writes the comments of the TTX dump: text views and the normalized dump have none"));
         }
         if let Some(key) = super::extras::glyphs_only_given(&p)
             && (normalize || !items.iter().any(|i| i.name == GLYPHS_VIEW))
@@ -411,7 +411,7 @@ mod views {
             let mut tables = Vec::new();
             for item in &items {
                 if item.name.starts_with('@') || item.view.as_deref().is_some_and(|v| v != "raw") {
-                    return Err(p.bad("the normalised dump takes tables without views"));
+                    return Err(p.bad("the normalized dump takes tables without views"));
                 }
                 tables.push(parse_tag(&item.name).map_err(|e| p.bad(format!("`tables`: {e}")))?);
             }
@@ -565,7 +565,7 @@ mod views {
             let points = s.execute("font.dumpTables", &json!({"font": f, "tables": [{"tag": "glyf", "view": "points"}]})).unwrap();
             assert_eq!(points["text"], "", "{points}");
 
-            // Split: the normalised dump as ttxn -s splits it, text views one file per view.
+            // Split: the normalized dump as ttxn -s splits it, text views one file per view.
             let sdir = dir.join("split");
             let split = s
                 .execute(

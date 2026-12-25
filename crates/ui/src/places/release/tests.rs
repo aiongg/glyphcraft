@@ -315,7 +315,7 @@ fn an_open_path_is_another_finding_and_leads_to_the_checks() {
     wait(&mut t, "Show Checks");
     let _ = std::fs::remove_dir_all(&dir);
     assert!(!there(&mut t, "Stops the Export"));
-    assert!(t.frames.texts().iter().any(|run| run.text.contains("other finding")));
+    assert!(t.frames.texts().iter().any(|run| run.text.contains("stop the export")));
     click(&mut t, "Show Checks");
     let places = t.app.places.as_ref().unwrap();
     assert_eq!(places.first.place, "edit");

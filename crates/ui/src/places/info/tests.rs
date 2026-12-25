@@ -71,7 +71,7 @@ fn a_field_stands_on_one_page_and_parameters_keep_their_names() {
 /// What stands with the drawings is found from Font Info too, first and by the words of other apps; the window closes for it.
 #[test]
 fn what_font_info_does_not_hold_is_found_from_its_search() {
-    for (typed, row) in [("x-height", "Master Regular"), ("cap height", "Master Regular"), ("axis", "Style Medium")] {
+    for (typed, row) in [("x-height", "Master Regular"), ("cap height", "Master Regular"), ("axis", "Instance Medium")] {
         let mut t = open(json!({}));
         enter(&mut t, "Find field", typed);
         t.frames(3);
