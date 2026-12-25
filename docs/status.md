@@ -19,8 +19,9 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
 - **ENG.2 (a shared shape made of what is drawn): on branch `eng-make`, not built or tested yet.** `cornerComponent.fromSelection` and
   `capComponent.fromSelection` (`crates/engine/src/cmd/make_shape.rs`, geometry in `drawn_shape.rs`), and
   `glyph.componentFromSelection` (`make_component.rs`), which links equal drawings and gives an accent its name and anchors.
-  `glyph.addShape` with `replace` exchanges a drawn serif for the shape (`replace_drawing.rs`). Not done: the replacement of a
-  drawn accent in `glyph.addMark`, and a mirrored stroke end, which is not linked.
+  `glyph.addShape` with `replace` exchanges a drawn serif for the shape (`replace_drawing.rs`), and
+  `glyph.addMark` with `replace` a drawn accent for the mark (`mark_replace.rs`). Not done: a mirrored stroke end, which is not
+  linked.
 - **UI.20 (the new window): built, behind `--new-window` and the setting `appearance.newWindow`.** The window with panels stays
   the default until the owner has worked with the new one.
   - Eight screens in one frame: Start, Glyphs, Edit, Marks, Features, Masters, Proof and Export. Edit has the lines of text, the

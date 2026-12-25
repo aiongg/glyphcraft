@@ -361,6 +361,10 @@ fn controls(piece: &Piece) -> Vec<Point> {
     }
 }
 
+fn has_length(piece: &Piece) -> bool {
+    controls(piece).windows(2).any(|w| w.first() != w.last())
+}
+
 /// What the paths of two layers draw, side by side.
 pub(super) struct Compared {
     a: Vec<Piece>,
@@ -382,7 +386,6 @@ impl Compared {
 
     /// Two drawings by their pieces, in whatever order. Pieces without a length count for nothing.
     pub fn between(mut a: Vec<Piece>, mut b: Vec<Piece>, work: &mut usize) -> Option<Compared> {
-        let has_length = |p: &Piece| controls(p).windows(2).any(|w| w.first() != w.last());
         a.retain(has_length);
         b.retain(has_length);
         spend(work, a.len().saturating_add(b.len())).then_some(())?;
@@ -430,13 +433,16 @@ impl Compared {
     }
 }
 
-/// The largest distance from a point of the pieces `from` to the nearest of `to`, by those that `takes` picks.
-fn farthest(from: &[Piece], to: &[Piece], takes: impl Fn(&Piece) -> bool, work: &mut usize) -> Option<f64> {
-    let from: Vec<&Piece> = from.iter().filter(|p| takes(p)).collect();
+/// The largest distance from a point of the pieces `from` to the nearest of `to`, by those that `takes` picks: 0 where `from` has
+/// none, and without end where only `to` has none. Pieces without a length count for nothing.
+pub(super) fn farthest(from: &[Piece], to: &[Piece], takes: impl Fn(&Piece) -> bool, work: &mut usize) -> Option<f64> {
+    let takes = |p: &&Piece| has_length(p) && takes(p);
+    let from: Vec<&Piece> = from.iter().filter(takes).collect();
     if from.is_empty() {
         return Some(0.0);
     }
-    let boxes: Vec<(Rect, &Piece)> = to.iter().filter(|p| takes(p)).map(|p| Some((p.bounds()?, p))).collect::<Option<_>>()?;
+    spend(work, to.len().saturating_add(1)).then_some(())?;
+    let boxes: Vec<(Rect, &Piece)> = to.iter().filter(takes).map(|p| Some((p.bounds()?, p))).collect::<Option<_>>()?;
     let mut most = 0.0f64;
     for piece in from {
         for i in 0..=SAMPLES {

@@ -1235,7 +1235,8 @@ on, so the engine track, where oracles prove correctness, goes first.
   which the command checks, and equal drawings of the glyph are linked in the same step. A mirrored stroke end is not.
   `glyph.componentFromSelection` links equal drawings too, and makes an accent of the stroke that is drawn over a letter. A serif
   that other letters only have drawn gives way to the shape with `replace` in `glyph.addShape`; `glyph.shapePlaces` names its
-  nodes (`drawings`).
+  nodes (`drawings`). A drawn accent gives way to the mark with `replace` in `glyph.addMark`, where the rest of the letter is drawn
+  as its base is.
 - **Planning:** charter, clean-room policy, reference index with licences, six decision records,
   architecture, execution plan, testing plan, UI design frame, control-protocol and MCP documents.
 - **Specification:** 24 inventory files (1,009 commands, 33 tools, 182 panels, 47 settings, 241

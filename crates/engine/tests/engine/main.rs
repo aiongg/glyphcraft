@@ -266,6 +266,7 @@ mod make_shape;
 mod makeotf_expected;
 mod mark_giving_random;
 mod mark_places;
+mod mark_replace;
 mod masters;
 mod match_causes;
 mod match_layers;
