@@ -538,21 +538,28 @@ impl Font {
         }
         if alternates > 0 {
             notes.push(format!(
-                "{alternates} glyphs have alternate layers for master `{}`; their master layers were used (a variable font makes alternate layers glyphs of their own with feature variations)",
-                self.master_label(master)
-            ));
+                "{alternates} {glyphs} alternate layers for master `{}`; the master layers were used (a variable font makes alternate layers glyphs of their own with feature variations)",
+                self.master_label(master), glyphs = crate::noun(alternates, "glyph has", "glyphs have")));
         }
         if undrawable > 0 {
-            notes.push(format!("{undrawable} shapes that only their source format can describe (shape groups, unusual node types) were left out"));
+            notes.push(format!(
+                "{undrawable} {shapes} left out",
+                shapes = crate::noun(
+                    undrawable,
+                    "shape that only its source format can describe (shape groups, unusual node types) was",
+                    "shapes that only their source format can describe (shape groups, unusual node types) were"
+                )
+            ));
         }
         if !missing.is_empty() {
             let shown: Vec<&str> = missing.iter().take(5).map(String::as_str).collect();
             notes.push(format!(
-                "{} glyphs have no layer for master `{}` and were written empty: {}{}",
+                "{} {glyphs} written empty, without a layer for master `{}`: {}{}",
                 missing.len(),
                 self.master_label(master),
                 shown.join(", "),
-                if missing.len() > shown.len() { ", …" } else { "" }
+                if missing.len() > shown.len() { ", …" } else { "" },
+                glyphs = crate::noun(missing.len(), "glyph was", "glyphs were")
             ));
         }
 
@@ -976,7 +983,7 @@ mod tests {
         f.glyph_mut("C").unwrap().layers.clear();
         let r = f.resolve(&f.default_target().unwrap()).unwrap();
         assert!(r.notes.iter().any(|n| n.contains("alternate layers")), "{:?}", r.notes);
-        assert!(r.notes.iter().any(|n| n.contains("no layer") && n.contains('C')), "{:?}", r.notes);
+        assert!(r.notes.iter().any(|n| n.contains("without a layer") && n.contains('C')), "{:?}", r.notes);
         let a = r.glyphs.iter().find(|g| g.name == "A").unwrap();
         assert_eq!(a.contours.len(), 1, "the master layer, not the alternate");
     }

@@ -438,7 +438,7 @@ fn joining_right_to_left_kerning_into_left_to_right_is_reported() {
     set(&mut f, Direction::Ltr, "@MMK_L_A", "@MMK_R_V", -50.0);
     set(&mut f, Direction::Rtl, "@MMK_R_A", "@MMK_L_V", -20.0);
     let (_, _, warnings) = build(&f, &[]);
-    assert!(warnings.iter().any(|w| w.starts_with("1 right-to-left kerning pairs")), "{warnings:?}");
+    assert!(warnings.iter().any(|w| w.starts_with("1 right-to-left kerning pair has")), "{warnings:?}");
     assert!(warnings.iter().any(|w| w.starts_with("2 glyphs with right-to-left kerning")), "{warnings:?}");
 
     // Separate groups: nothing to report.

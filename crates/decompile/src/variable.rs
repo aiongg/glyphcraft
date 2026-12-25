@@ -606,7 +606,10 @@ fn cross_axis_mappings(sfnt: &FontRef, axes: &[VarAxis], warnings: &mut Vec<Stri
         items.push(Value::Dict(d));
     }
     if beyond > 0 {
-        warnings.push(format!("{beyond} cross-axis mapping values beyond the range of their axis were put at its end"));
+        warnings.push(format!(
+            "{beyond} cross-axis mapping {values} put at its end",
+            values = glyphcraft_model::noun(beyond, "value beyond the range of its axis was", "values beyond the range of their axis were")
+        ));
     }
     if items.is_empty() {
         return None;
@@ -886,8 +889,7 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
     }
     if shared_with_layers > 0 {
         d.warnings.push(format!(
-            "metrics, kerning or anchors may vary at {shared_with_layers} locations where only some glyphs have a layer; they keep their values at the masters"
-        ));
+            "metrics, kerning or anchors may vary at {shared_with_layers} {locations} where only some glyphs have a layer; they keep their values at the masters", locations = glyphcraft_model::noun(shared_with_layers, "location", "locations")));
     }
     let cross_axis = cross_axis_mappings(sfnt, &axes, &mut d.warnings);
     master_peaks.sort_by_key(|p| (p.iter().filter(|b| **b != 0).count(), p.clone()));
@@ -1051,7 +1053,10 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
 
     // Warnings.
     if unhinted > 0 {
-        d.warnings.push(format!("{unhinted} glyphs were opened without PostScript stem hints: the masters would hold more than {MAX_OPENED_HINTS}"));
+        d.warnings.push(format!(
+            "{unhinted} {glyphs} opened without PostScript stem hints: the masters would hold more than {MAX_OPENED_HINTS}",
+            glyphs = glyphcraft_model::noun(unhinted, "glyph was", "glyphs were")
+        ));
     }
     if let Some(w) = d.warnings.iter_mut().find(|w| w.starts_with(NOT_READ)) {
         let rest: Vec<&str> = w.get(NOT_READ.len()..).unwrap_or_default().split(", ").filter(|t| !READ_HERE.contains(t)).collect();
@@ -1059,11 +1064,20 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
     }
     d.warnings.retain(|w| !w.is_empty());
     if intermediate > 0 {
-        d.warnings.push(format!("{intermediate} intermediate layers were made for locations only some glyphs vary at"));
+        d.warnings.push(format!(
+            "{intermediate} {layers} only some glyphs vary at",
+            layers =
+                glyphcraft_model::noun(intermediate, "intermediate layer was made for a location", "intermediate layers were made for locations")
+        ));
     }
     if !incompatible.is_empty() {
         let shown: Vec<&str> = incompatible.iter().take(10).map(String::as_str).collect();
-        d.warnings.push(format!("{} glyphs have layers that do not interpolate: {}", incompatible.len(), shown.join(", ")));
+        d.warnings.push(format!(
+            "{} {glyphs} layers that do not interpolate: {}",
+            incompatible.len(),
+            shown.join(", "),
+            glyphs = glyphcraft_model::noun(incompatible.len(), "glyph has", "glyphs have")
+        ));
     }
     Ok(d)
 }
@@ -1193,7 +1207,7 @@ fn vary_kerning(sfnt: &FontRef, font: &mut Font, sources: &[Source], names: &[St
         between += usize::from(!crate::peaks::between(&store, index, masters.clone()).is_empty());
     }
     if between > 0 {
-        warnings.push(format!("{} ({between} values)", crate::peaks::KERNING_BETWEEN));
+        warnings.push(format!("{} ({between} {values})", crate::peaks::KERNING_BETWEEN, values = glyphcraft_model::noun(between, "value", "values")));
     }
 }
 

@@ -695,7 +695,7 @@ fn write_commands(commands: &[Cmd<Arg>], regions: usize, name: &str, out: &mut V
     for c in commands {
         write_args(&c.args, regions, Context::Charstring, name, out)?;
         let code = opcode(c.op)
-            .ok_or_else(|| Cff2Error::BadBlend { glyph: name.to_string(), reason: "the specialiser left an operator unresolved".into() })?;
+            .ok_or_else(|| Cff2Error::BadBlend { glyph: name.to_string(), reason: "the specializer left an operator unresolved".into() })?;
         out.push(code);
     }
     Ok(())

@@ -783,7 +783,7 @@ mod tests {
         let colr = plan.colr.unwrap();
         assert_eq!(colr.version, ColrVersion::V0);
         let names: Vec<&str> = colr.glyphs.iter().map(|g| g.glyph.as_str()).collect();
-        assert_eq!(names, [".notdef", "A"], "glyphs without outlines in any colour master have no colour");
+        assert_eq!(names, [".notdef", "A"], "glyphs without outlines in any color master have no color");
         // The first master on top: painted last.
         let want = Paint::Layers(vec![
             solid("m02", vec![0], ColorRef::Rgba(Rgba::new(0, 0, 255, 128).to_f64())),

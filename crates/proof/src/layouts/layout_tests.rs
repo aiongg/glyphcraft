@@ -174,7 +174,7 @@ fn black_turns_every_mark_black_or_grey() {
     let hints = layout(&font, &ProofOptions { black: true, ..sheet(Sheet::Hints) });
     for it in &hints.pages[0].items {
         if let Item::Rect { ink: Ink::Rgb(c), .. } = it {
-            assert!(c[0] == c[1] && c[1] == c[2], "grey or black: {c:?}");
+            assert!(c[0] == c[1] && c[1] == c[2], "gray or black: {c:?}");
         }
     }
 }

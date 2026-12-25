@@ -48,7 +48,7 @@ craft::ui::words! {
         done: "glyphcraftReviewHints.done" = "Done";
         /// Before the reviewed hint's place among the hints of the direction.
         hint: template "glyphcraftReviewHints.hint" = "Hint {at} of {count}";
-        none: "glyphcraftReviewHints.none" = "The layer has no hints in this direction.";
+        none: "glyphcraftReviewHints.none" = "No hints in this direction";
     }
 }
 

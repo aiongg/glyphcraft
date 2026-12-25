@@ -136,7 +136,7 @@ pub fn parse_names(text: &str) -> Result<(Goadb, Vec<String>)> {
         entries.push(GoadbEntry { final_name: final_name.to_string(), source_name: source_name.to_string(), code_points: Vec::new() });
     }
     if unlisted > 0 {
-        warnings.push(format!("{unlisted} more lines are left out"));
+        warnings.push(format!("{unlisted} more {lines} left out", lines = glyphcraft_model::noun(unlisted, "line is", "lines are")));
     }
     Ok((Goadb { entries }, warnings))
 }

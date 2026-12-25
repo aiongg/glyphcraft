@@ -328,8 +328,8 @@ craft::ui::words! {
     /// What the window says of groups that lost their last glyph.
     pub struct GoneWords {
         one: count "glyphcraftKernGroups.goneOne" =
-            "Group {group} is gone, with its {n} pair. Undo brings them back." | "Group {group} is gone, with its {n} pairs. Undo brings them back.";
-        groups: template "glyphcraftKernGroups.goneGroups" = "{groups} groups are gone, with {count} pairs. Undo brings them back.";
+            "Group {group} deleted, with its {n} pair. Press Undo to restore." | "Group {group} deleted, with its {n} pairs. Press Undo to restore.";
+        groups: template "glyphcraftKernGroups.goneGroups" = "{groups} groups deleted, with {count} pairs. Press Undo to restore.";
     }
 }
 

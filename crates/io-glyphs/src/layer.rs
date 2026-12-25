@@ -815,12 +815,12 @@ pub(crate) fn losses(glyphs: &[std::sync::Arc<glyphcraft_model::Glyph>], version
         })
         .count();
     if foreign > 0 {
-        out.push(format!("hints read from another format ({foreign} layers)"));
+        out.push(format!("hints read from another format ({foreign} {layers})", layers = glyphcraft_model::noun(foreign, "layer", "layers")));
     }
     if version < 4 {
         let n = layers().filter(|l| l.info.color.as_ref().is_some_and(crate::glyph::color_needs_floats)).count();
         if n > 0 {
-            out.push(format!("the layers' colours, rounded to 8 bits ({n})"));
+            out.push(format!("the layers' colors, rounded to 8 bits ({n})"));
         }
         let dashes = layers().filter(|l| l.info.attrs.coordinates.values().any(Option::is_none)).count();
         if dashes > 0 && version == 3 {

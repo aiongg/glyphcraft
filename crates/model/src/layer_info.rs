@@ -308,7 +308,7 @@ pub(crate) fn check_layer_info(info: &LayerInfo) -> Result<(), String> {
         return Err("a vertical metric is not a number or is out of range".into());
     }
     if info.color.is_some_and(|c| !c.is_valid()) {
-        return Err("a layer colour component is not a number from 0 to 1".into());
+        return Err("a layer color component is not a number from 0 to 1".into());
     }
     check_content(&info.guides, &info.hints, &info.annotations, info.image.as_ref())?;
     if let Some(b) = &info.background {

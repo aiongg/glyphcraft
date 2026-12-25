@@ -87,7 +87,7 @@ const KNOWN: &[(&str, &str, &str, usize, &str)] = &[
 const BRACKET: &str =
     "bracket layers become glyphs of their own in the references; GlyphCraft compiles the master layers until feature variations land (M9)";
 /// fontc makes each colour layer a glyph of its own (`.color…`).
-const COLOUR: &str = "fontc makes colour layers glyphs of their own; GlyphCraft does not build those glyphs (M11)";
+const COLOUR: &str = "fontc makes color layers glyphs of their own; GlyphCraft does not build those glyphs (M11)";
 /// A `.glyphs` source with a ufo2ft filter list: fontc propagates anchors only when the list has a
 /// `propagateAnchors` entry; fontmake follows the Propagate Anchors setting, as the reference app
 /// does, and so does GlyphCraft.

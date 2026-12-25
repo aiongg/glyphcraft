@@ -176,7 +176,7 @@ fn full_colour_layers_of_paths_are_written_as_glyphslib_writes_them() {
     }
     let order = lib_value(&out, "public.glyphOrder");
     assert!(!glyphcraft_plist::xmlplist::write_fragment(&order).contains(".color"), "the layer glyphs stay out of the glyph order");
-    assert!(!out.keys().any(|k| k.starts_with("glyphs.")), "no UFO layer for the colour layers: {:?}", out.keys());
+    assert!(!out.keys().any(|k| k.starts_with("glyphs.")), "no UFO layer for the color layers: {:?}", out.keys());
     assert!(!crate::ufo::info_losses(&font).iter().any(|l| l.contains("paint attributes")), "{:?}", crate::ufo::info_losses(&font));
 }
 
@@ -406,10 +406,10 @@ fn elliptical_gradients_of_shapes_and_of_a_painted_master_layer_come_back() {
 }
 
 /// The start of the save report's line for master layers that open as separate layers.
-const MASTER_LOSS: &str = "the full colour of master layers";
+const MASTER_LOSS: &str = "the full color of master layers";
 /// The start of its line for other full-colour layers that open as several.
-const SPLIT_LOSS: &str = "full-colour layers of several fills";
-const RECORD_DROPPED: &str = "no longer fits the colour layer list or the outlines";
+const SPLIT_LOSS: &str = "full-color layers of several fills";
+const RECORD_DROPPED: &str = "no longer fits the color layer list or the outlines";
 
 fn palette_fill(index: u16) -> ShapeAttrs {
     fill(Color::Palette { index, alpha: 1.0 })
@@ -479,7 +479,7 @@ fn a_master_layer_of_several_fills_comes_back() {
     ];
     for (what, shapes, runs) in cases {
         for more in [false, true] {
-            let what = format!("{what}, another full-colour layer: {more}");
+            let what = format!("{what}, another full-color layer: {more}");
             let mut font = crate::ufo::read(&ufo(PALETTES)).unwrap();
             let m = font.masters[0].id.clone();
             paint_master(&mut font, "B", &m, row(120.0, &[1]));
@@ -542,7 +542,7 @@ fn full_colour_layers_that_open_as_several_are_reported() {
         ("two fills and three", vec![row(100.0, &[0, 1]), row(120.0, &[1]), row(140.0, &[0, 1, 0])], 2, 0),
         ("a colour glyph alone", vec![vec![component("B", plain())]], 0, 0),
         ("a fill and a colour glyph", vec![vec![rect(100.0, 0.0, 180.0, 700.0, palette_fill(0)), component("B", plain())]], 1, 0),
-        ("two colour glyphs", vec![vec![component("B", plain()), component("B", plain())]], 1, 0),
+        ("two color glyphs", vec![vec![component("B", plain()), component("B", plain())]], 1, 0),
         ("a glyph without colours, in the default grey", vec![vec![component("C", plain())]], 0, 1),
         ("a colour glyph with a fill of its own", vec![vec![component("B", orange())]], 0, 1),
     ];

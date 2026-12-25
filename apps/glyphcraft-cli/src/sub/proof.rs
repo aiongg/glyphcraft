@@ -64,7 +64,7 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::value("codes", "hex|decimal", "", "cmap layout: print code points in hexadecimal (default) or decimal"),
     OptSpec::list("point-labels", "LIST", "", "what point labels hold: index, type, position (default all three)"),
     OptSpec::switch("open", false, "print the path of each file written, even with --quiet; never starts a viewer"),
-    OptSpec::switch("black", false, "draw in black and grey only, for printing"),
+    OptSpec::switch("black", false, "draw in black and gray only, for printing"),
     OptSpec::list(
         "show",
         "LIST",

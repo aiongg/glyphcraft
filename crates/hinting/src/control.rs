@@ -147,7 +147,10 @@ impl ControlInstructions {
         let more = reports.len().saturating_sub(MAX_REPORTED_LINES);
         warnings.extend(reports.into_iter().take(MAX_REPORTED_LINES));
         if more > 0 {
-            warnings.push(format!("control instructions: {more} more entries name another font or a glyph the font does not have"));
+            warnings.push(format!(
+                "control instructions: {more} more {entries} another font or a glyph the font does not have",
+                entries = glyphcraft_model::noun(more, "entry names", "entries name")
+            ));
         }
         out
     }

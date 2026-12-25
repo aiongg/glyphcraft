@@ -38,7 +38,7 @@ craft::ui::words! {
         tag: "glyphcraftFeaturePicker.tag" = "Tag";
         name: "glyphcraftFeaturePicker.name" = "Name";
         in_font: "glyphcraftFeaturePicker.inFont" = "In the font";
-        none: "glyphcraftFeaturePicker.none" = "No registered feature matches.";
+        none: "glyphcraftFeaturePicker.none" = "No matching features";
         loading: "glyphcraftFeaturePicker.loading" = "Loading…";
     }
 }

@@ -31,7 +31,7 @@ craft::ui::words! {
         key: "glyphcraftFieldPicker.key" = "Key";
         localizable: "glyphcraftFieldPicker.localizable" = "Localizable";
         yes: "glyphcraftFieldPicker.yes" = "Yes";
-        all_there: "glyphcraftFieldPicker.allThere" = "Every field is already there.";
+        all_there: "glyphcraftFieldPicker.allThere" = "All fields added";
         loading: "glyphcraftFieldPicker.loading" = "Loading…";
     }
 }

@@ -361,7 +361,7 @@ pub(crate) fn design_losses(font: &Font) -> Vec<String> {
     }
     let named = font.stems.iter().filter(|s| !s.name.is_empty() || s.filter.is_some()).count();
     if named > 0 {
-        out.push(format!("the stems' names and filters ({named} stems)"));
+        out.push(format!("the stems' names and filters ({named} {stems})", stems = glyphcraft_model::noun(named, "stem", "stems")));
     }
     if !font.numbers.is_empty() {
         out.push(format!("the font's numbers ({})", font.numbers.len()));

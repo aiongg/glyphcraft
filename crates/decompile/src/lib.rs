@@ -364,7 +364,7 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
     }
     if skipped_anchored > 0 {
         let why = if match_points { "whose points cannot be found" } else { "which vary with the outlines" };
-        warnings.push(format!("{skipped_anchored} components placed by point matching, {why}, were left out"));
+        warnings.push(format!("components placed by point matching, {why}, were left out ({skipped_anchored})"));
     }
 
     let family_name = english(font, &[StringId::TYPOGRAPHIC_FAMILY_NAME, StringId::FAMILY_NAME]).map(|s| clean_name(&s)).unwrap_or_default();
