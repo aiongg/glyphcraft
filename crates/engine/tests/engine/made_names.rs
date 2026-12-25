@@ -520,6 +520,14 @@ fn a_copy_that_shares_a_name_from_above_is_announced() {
             let said = duplicated(&mut opened(before), json!({"instances": [0]}));
             assert!(said.iter().any(|w| w.contains("have the same PostScript name")), "{key}, of the master: {of_master}: {said:?}");
         }
+        // Between masters an export takes the names of the origin master, here Regular, which is not the first.
+        for (stated_by, shared) in [(0, false), (1, true)] {
+            let mut before = two(["Light", "Regular"]);
+            Arc::make_mut(&mut before.masters)[stated_by].params.0.push(Param::new(key, text("Chosen")));
+            Arc::make_mut(&mut before.instances).push(Instance { location: PerAxis::as_read(vec![550.0]), ..flagged("Book") });
+            let said = duplicated(&mut opened(before), json!({"instances": [2]}));
+            assert_eq!(said.iter().any(|w| w.contains("have the same PostScript name")), shared, "{key}, of master {stated_by}: {said:?}");
+        }
     }
 }
 
