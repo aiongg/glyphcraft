@@ -44,10 +44,6 @@ impl Files {
             self.plan.keep(cx, ui.ctx(), &question, "release plan", move |session, desk| plan(session, desk, asked, &styles, folder));
         }
         let fresh = self.plan.fresh(&question);
-        // The question about empty glyphs ends where what is chosen by now has none.
-        if fresh && self.plan.last().is_some_and(|plan| plan.empty.is_empty()) {
-            self.asks = None;
-        }
         panel::body(ui, "export.page", |ui| {
             // One thing at a time: nobody has to look for a question, or for how far the files are.
             if let Some(now) = &self.running {
