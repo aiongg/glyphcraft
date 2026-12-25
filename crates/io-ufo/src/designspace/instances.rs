@@ -647,7 +647,7 @@ pub(super) fn static_element(font: &Font, inst: &Instance, names: &[String], axe
     for n in localized_elements(inst) {
         el = el.with_child(n);
     }
-    let loc: Vec<f64> = (0..names.len()).map(|i| glyphcraft_model::axes::design_value(&inst.location, i)).collect();
+    let loc: Vec<f64> = (0..names.len()).map(|i| inst.location.design(&font.axes, i)).collect();
     if let Some(l) = location_element(names, &loc) {
         el = el.with_child(l);
     }

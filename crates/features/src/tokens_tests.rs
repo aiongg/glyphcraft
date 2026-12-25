@@ -264,8 +264,8 @@ fn variable_tokens_vary_only_in_metric_statements() {
     f.axes = vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     {
         let masters = Arc::make_mut(&mut f.masters);
-        masters[0].location = vec![100.0];
-        masters[1].location = vec![900.0];
+        masters[0].location = PerAxis::as_read(vec![100.0]);
+        masters[1].location = PerAxis::as_read(vec![900.0]);
     }
     let data = GlyphData::new().unwrap();
     let values = MasterValues::new(&f, &data, "m01").unwrap().for_variable_font();
@@ -296,8 +296,8 @@ fn property_tokens_and_table_fields_vary_in_the_variable_font() {
     f.axes = vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     {
         let masters = Arc::make_mut(&mut f.masters);
-        masters[0].location = vec![100.0];
-        masters[1].location = vec![900.0];
+        masters[0].location = PerAxis::as_read(vec![100.0]);
+        masters[1].location = PerAxis::as_read(vec![900.0]);
     }
     let data = GlyphData::new().unwrap();
     let values = MasterValues::new(&f, &data, "m01").unwrap().for_variable_font();
@@ -329,8 +329,8 @@ fn two_masters_at_one_location_with_different_token_values_are_an_error() {
     f.axes = vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     {
         let masters = Arc::make_mut(&mut f.masters);
-        masters[0].location = vec![400.0];
-        masters[1].location = vec![400.0];
+        masters[0].location = PerAxis::as_read(vec![400.0]);
+        masters[1].location = PerAxis::as_read(vec![400.0]);
     }
     let data = GlyphData::new().unwrap();
     let values = MasterValues::new(&f, &data, "m01").unwrap().for_variable_font();

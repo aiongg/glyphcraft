@@ -336,7 +336,7 @@ fn designspace_axis_labels_survive_a_glyphs_file() {
         ..Default::default()
     });
     for m in std::sync::Arc::make_mut(&mut font.masters).iter_mut() {
-        m.location = vec![100.0];
+        m.location = PerAxis::as_read(vec![100.0]);
     }
     let mut s = Session::new();
     s.add_document(font, None).unwrap();

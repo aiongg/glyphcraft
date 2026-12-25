@@ -9,8 +9,9 @@
 //!
 //! [`Instance::id`] is something else: a name a file gives an entry, which is data like any other.
 
-use std::collections::HashMap;
+use std::borrow::Cow;
 use std::collections::hash_map::Entry;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use crate::{Axis, Font, Instance};
@@ -22,6 +23,10 @@ pub struct AxisId(u32);
 impl AxisId {
     pub(crate) fn number(self) -> u32 {
         self.0
+    }
+
+    pub(crate) fn of(number: u32) -> AxisId {
+        AxisId(number)
     }
 }
 
@@ -48,14 +53,22 @@ impl Ids {
     /// earlier state of the document gave to an axis that undo took back is not given again.
     fn number_axes(&mut self, font: &mut Font, before: Option<&Font>) {
         let given = self.axis;
+        // A file can have values that belong to no axis: a new axis must not take their number and so their value.
+        font.axes.count_from(font.highest_axis_named());
         self.axis = self.axis.max(font.axes.highest());
         let Some(before) = before.filter(|before| !before.axes.shares(&font.axes)) else { return };
-        let mut again = Vec::new();
+        let mut again = BTreeMap::new();
         for axis in font.axes.iter().filter(|axis| axis.id.0 <= given && before.axes.place(axis.id).is_none()) {
             self.axis = self.axis.saturating_add(1);
-            again.push((axis.id, AxisId(self.axis)));
+            again.insert(axis.id, AxisId(self.axis));
         }
-        font.axes.renumber(&again);
+        font.renumber_axes(&again);
+    }
+
+    /// `font`, which was read by itself, with its axes numbered as in `states` of the document that counts here. An axis none of
+    /// them has gets a number that was never given, also not to an axis undo took back, so that the font can become a state too.
+    pub fn of_document<'a>(&self, font: &'a Font, states: &[&Font]) -> Cow<'a, Font> {
+        font.with_ids_above(self.axis, states)
     }
 
     /// Counts on from where `other` is, if that is further.

@@ -638,7 +638,7 @@ fn duplicate(s: &mut Session, p: &Value) -> Result<Value> {
             // The copy is the document's own master: with the mark kept, saving would drop it.
             crate::linked::unmark(&mut m.user_data);
             if let Some(axes) = &axes {
-                m.location = (0..axis_count).map(|i| design_value(&m.location, i)).collect();
+                m.location = (0..axis_count).map(|i| m.location.design(&font.axes, i)).collect();
                 for &(a, v) in axes {
                     put(&mut m.location, a, v);
                 }
@@ -678,7 +678,7 @@ pub(super) fn beside_copy(font: &Font, original: &str, axis: usize, value: f64) 
     let mut moved = font.clone();
     let axis_count = font.axes.len();
     let master = Arc::make_mut(&mut moved.masters).iter_mut().find(|m| m.id == original)?;
-    master.location = (0..axis_count).map(|i| design_value(&master.location, i)).collect();
+    master.location = (0..axis_count).map(|i| master.location.design(&font.axes, i)).collect();
     put(&mut master.location, axis, value);
     beside(&moved, original)
 }

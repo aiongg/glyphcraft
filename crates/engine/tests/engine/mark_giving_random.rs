@@ -92,7 +92,7 @@ fn template() -> Font {
     }
     let mut font = Font::clone(s.font().unwrap());
     for (master, at) in Arc::make_mut(&mut font.masters).iter_mut().zip([100.0, 900.0]) {
-        master.location = vec![at];
+        master.location = PerAxis::as_read(vec![at]);
     }
     let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
     for name in names {

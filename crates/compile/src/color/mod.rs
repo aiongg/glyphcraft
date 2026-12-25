@@ -710,7 +710,7 @@ mod tests {
         assert_eq!((b.x_min, b.y_max), (50.0, 700.0), "the master layer stays as the outline");
 
         // An instance between masters exports interpolated colour layers.
-        Arc::make_mut(&mut f.instances).push(Instance { name: "Between".into(), location: vec![500.0], ..Default::default() });
+        Arc::make_mut(&mut f.instances).push(Instance { name: "Between".into(), location: PerAxis::as_read(vec![500.0]), ..Default::default() });
         let between = compile(&f, &Target::Instance(2), Flavour::TrueType, &Options::default()).unwrap();
         assert!(has_table(&between, b"COLR") && has_table(&between, b"CPAL"));
 
@@ -882,11 +882,11 @@ mod tests {
         let mut v = listed_font();
         v.axes = vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
         let masters = Arc::make_mut(&mut v.masters);
-        masters[0].location = vec![400.0];
+        masters[0].location = PerAxis::as_read(vec![400.0]);
         let mut bold = masters[0].clone();
         bold.id = "m02".into();
         bold.name = "Bold".into();
-        bold.location = vec![700.0];
+        bold.location = PerAxis::as_read(vec![700.0]);
         masters.push(bold);
         for i in 0..v.glyphs.len() {
             let mut g = v.glyphs.get_mut_at(i).unwrap();
@@ -1102,11 +1102,11 @@ mod tests {
         Arc::make_mut(&mut f.info).params.0.push(to_param(&palettes));
         f.axes = vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
         let masters = Arc::make_mut(&mut f.masters);
-        masters[0].location = vec![400.0];
+        masters[0].location = PerAxis::as_read(vec![400.0]);
         let mut bold = masters[0].clone();
         bold.id = "m02".into();
         bold.name = "Bold".into();
-        bold.location = vec![700.0];
+        bold.location = PerAxis::as_read(vec![700.0]);
         masters.push(bold);
         for i in 0..f.glyphs.len() {
             let mut g = f.glyphs.get_mut_at(i).unwrap();
@@ -1237,7 +1237,7 @@ mod tests {
     #[test]
     fn an_instance_between_masters_exports_its_interpolated_colour_layers() {
         let mut f = variable_colour_font();
-        Arc::make_mut(&mut f.instances).push(Instance { name: "Medium".into(), location: vec![550.0], ..Default::default() });
+        Arc::make_mut(&mut f.instances).push(Instance { name: "Medium".into(), location: PerAxis::as_read(vec![550.0]), ..Default::default() });
         let out = compile(&f, &Target::Instance(0), Flavour::TrueType, &Options::default()).unwrap();
         let font = FontRef::new(&out.bytes).unwrap();
         // Halfway: the rectangle is 63–692 by 0–600, the gradient at 10 % and 90 % of it.
@@ -1285,7 +1285,7 @@ mod tests {
             g.layers.extend(layers);
         }
         for (name, ital) in [("Medium", 0.0), ("Medium Italic", 1.0)] {
-            Arc::make_mut(&mut f.instances).push(Instance { name: name.into(), location: vec![550.0, ital], ..Default::default() });
+            Arc::make_mut(&mut f.instances).push(Instance { name: name.into(), location: PerAxis::as_read(vec![550.0, ital]), ..Default::default() });
         }
         for (instance, entry) in [(0, 0), (1, 1)] {
             let out = compile(&f, &Target::Instance(instance), Flavour::TrueType, &Options::default()).unwrap();

@@ -35,11 +35,11 @@ fn two_masters() -> Session {
     s.edit("setup", |font| {
         font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
         let masters = Arc::make_mut(&mut font.masters);
-        masters[0].location = vec![100.0];
+        masters[0].location = PerAxis::as_read(vec![100.0]);
         let bold = Master {
             id: "m02".into(),
             name: "Bold".into(),
-            location: vec![900.0],
+            location: PerAxis::as_read(vec![900.0]),
             metric_values: masters[0].metric_values.clone(),
             ..Master::default()
         };

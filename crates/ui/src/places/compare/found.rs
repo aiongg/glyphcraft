@@ -383,12 +383,12 @@ fn facts(now: &Font, then: &Font, masters: &[(String, String)]) -> Vec<Fact> {
         let file = |i: &Instance| Some(if i.exports { EXPORTED } else { NOT_EXPORTED }.to_string());
         add(About::Style, short(&new.name), file(old), file(new));
         // A compiled font can count its axes in other units.
-        if now.axes == then.axes {
-            let place = |i: &Instance| {
-                let at = |(n, axis): (usize, &Axis)| format!("{} {}", axis.tag, crate::places::kit::number(axes::design_value(&i.location, n)));
-                Some(now.axes.iter().enumerate().map(at).collect::<Vec<String>>().join(", "))
+        if now.axes[..] == then.axes[..] {
+            let place = |font: &Font, i: &Instance| {
+                let at = |(n, axis): (usize, &Axis)| format!("{} {}", axis.tag, crate::places::kit::number(i.location.design(&font.axes, n)));
+                Some(font.axes.iter().enumerate().map(at).collect::<Vec<String>>().join(", "))
             };
-            add(About::Style, short(&new.name), place(old), place(new));
+            add(About::Style, short(&new.name), place(then, old), place(now, new));
         }
     }
     let (f, g) = (&then.features, &now.features);

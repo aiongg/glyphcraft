@@ -1,0 +1,388 @@
+//! One value per axis: the place of a master or a style in the design space.
+//!
+//! A position says which axis each of its values belongs to ([`AxisId`]) and nothing about the order of the axes, which is
+//! [`Font::axes`] alone. So putting the axes in another order changes no position. Whoever needs the values as a list, parallel to
+//! the axes, asks for it with the axes at hand ([`PerAxis::in_order`]), and makes a position from such a list with
+//! [`Axes::at`].
+//!
+//! The numbers of the axes belong to one open document. A font that goes elsewhere takes others: 1, 2, 3 … in the order of its axes
+//! to be written ([`Font::as_file`]), those of the other font to be compared with it or put into it ([`Font::with_ids_of`]).
+
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use glyphcraft_geom::variation::MAX_AXES;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+use crate::{Axes, Axis, AxisId, Font};
+
+/// What a position says of an axis it leaves out.
+pub trait Missing: Clone {
+    /// The value it has on the axis that stands at `place`.
+    fn missing(place: usize) -> Self;
+}
+
+/// A design coordinate: the reference's defaults, which go by the place of the axis.
+impl Missing for f64 {
+    fn missing(place: usize) -> f64 {
+        if place < 2 { 100.0 } else { 0.0 }
+    }
+}
+
+/// A value on each of some axes.
+///
+/// It may leave out axes ([`Missing`]), and it may have values that belong to no axis, as a file can have more of them than axes:
+/// they are kept, and written back after the others.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PerAxis<T> {
+    /// Ascending, and as many as `values`.
+    axes: Vec<AxisId>,
+    values: Vec<T>,
+}
+
+impl<T> Default for PerAxis<T> {
+    fn default() -> Self {
+        PerAxis { axes: Vec::new(), values: Vec::new() }
+    }
+}
+
+impl<T> PerAxis<T> {
+    /// The position a list in a file stands for, and one in a font that is being made: its axes have the numbers 1, 2, 3 … in their
+    /// order. For a font that is open there is [`Axes::at`].
+    pub fn as_read(values: Vec<T>) -> Self {
+        PerAxis { axes: (1..).map(AxisId::of).take(values.len()).collect(), values }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.values.is_empty()
+    }
+
+    /// How many values there are, those that belong to no axis included.
+    pub fn len(&self) -> usize {
+        self.values.len()
+    }
+
+    /// The values in no order that says anything.
+    pub fn values(&self) -> impl Iterator<Item = &T> {
+        self.values.iter()
+    }
+
+    /// The value on `axis`, if the position has one.
+    pub fn on(&self, axis: AxisId) -> Option<&T> {
+        self.axes.binary_search(&axis).ok().and_then(|at| self.values.get(at))
+    }
+
+    pub fn set(&mut self, axis: AxisId, value: T) {
+        match self.axes.binary_search(&axis) {
+            Ok(at) => {
+                if let Some(old) = self.values.get_mut(at) {
+                    *old = value;
+                }
+            }
+            Err(at) => {
+                self.axes.insert(at, axis);
+                self.values.insert(at, value);
+            }
+        }
+    }
+
+    /// Takes the value on `axis` out.
+    pub fn take(&mut self, axis: AxisId) -> Option<T> {
+        let at = self.axes.binary_search(&axis).ok()?;
+        self.axes.remove(at);
+        Some(self.values.remove(at))
+    }
+
+    fn from_pairs(mut pairs: Vec<(AxisId, T)>) -> Self {
+        pairs.sort_by_key(|(axis, _)| *axis);
+        pairs.dedup_by_key(|(axis, _)| *axis);
+        let (axes, values) = pairs.into_iter().unzip();
+        PerAxis { axes, values }
+    }
+
+    /// Whether some axis has another number in `numbers`.
+    fn changes_in(&self, numbers: &Numbers) -> bool {
+        self.axes.iter().any(|axis| numbers.get(axis).is_some_and(|to| to != axis))
+    }
+
+    fn renumber(&mut self, numbers: &Numbers) {
+        let old = std::mem::take(self);
+        let pairs = old.axes.into_iter().zip(old.values);
+        *self = PerAxis::from_pairs(pairs.map(|(axis, value)| (numbers.get(&axis).copied().unwrap_or(axis), value)).collect());
+    }
+}
+
+impl<T: Missing> PerAxis<T> {
+    /// The values as a list parallel to `axes`. It ends at the last axis the position names, and an axis it leaves out before that
+    /// has the value this stands for; values that belong to no axis follow after all the axes.
+    pub fn in_order(&self, axes: &[Axis]) -> Cow<'_, [T]> {
+        // As long as nobody has reordered the axes, which is nearly always, the values lie as they are asked for.
+        if self.axes.iter().zip(axes).all(|(own, axis)| *own == axis.id) {
+            return Cow::Borrowed(&self.values);
+        }
+        let own = self.axes.iter().zip(&self.values);
+        let loose: Vec<T> = own.filter(|(own, _)| axes.iter().all(|axis| axis.id != **own)).map(|(_, value)| value.clone()).collect();
+        let named = axes.iter().rposition(|axis| self.on(axis.id).is_some()).map_or(0, |last| last + 1);
+        let reach = if loose.is_empty() { named } else { axes.len() };
+        let on_axes = axes.iter().take(reach).enumerate();
+        let mut list: Vec<T> = on_axes.map(|(place, axis)| self.on(axis.id).cloned().unwrap_or_else(|| T::missing(place))).collect();
+        list.extend(loose);
+        Cow::Owned(list)
+    }
+}
+
+/// By the numbers of the axes, which are their places in a font as it is written ([`Font::as_file`]).
+impl<T: Missing + Serialize> Serialize for PerAxis<T> {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut list: Vec<T> = Vec::with_capacity(self.values.len());
+        for (axis, value) in self.axes.iter().zip(&self.values) {
+            let place = usize::try_from(axis.number()).unwrap_or(usize::MAX).saturating_sub(1);
+            // Only a font nobody gave the numbers of a file has gaps wider than a list can be.
+            while list.len() < place.min(MAX_AXES) {
+                list.push(T::missing(list.len()));
+            }
+            list.push(value.clone());
+        }
+        list.serialize(s)
+    }
+}
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for PerAxis<T> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Vec::<T>::deserialize(d).map(PerAxis::as_read)
+    }
+}
+
+impl PerAxis<f64> {
+    /// The design coordinate on the axis at `place`, also where the position leaves it out or has a value that is no number.
+    pub fn design(&self, axes: &[Axis], place: usize) -> f64 {
+        let value = axes.get(place).and_then(|axis| self.on(axis.id)).copied();
+        value.filter(|v| v.is_finite()).unwrap_or_else(|| f64::missing(place))
+    }
+}
+
+impl Axes {
+    /// The position with these values, which are parallel to the axes of this list. What there is beyond the last axis belongs to
+    /// none.
+    pub fn at<T>(&self, values: impl IntoIterator<Item = T>) -> PerAxis<T> {
+        let beyond = (self.highest().saturating_add(1)..).map(AxisId::of);
+        PerAxis::from_pairs(self.iter().map(|axis| axis.id).chain(beyond).zip(values).collect())
+    }
+}
+
+/// The number each axis gets, by the one it has.
+type Numbers = BTreeMap<AxisId, AxisId>;
+
+impl Font {
+    /// Gives the axes other numbers, in the list and in every position.
+    pub(crate) fn renumber_axes(&mut self, numbers: &Numbers) {
+        if numbers.iter().all(|(from, to)| from == to) {
+            return;
+        }
+        self.axes.renumber(numbers);
+        if self.masters.iter().any(|m| m.location.changes_in(numbers)) {
+            Arc::make_mut(&mut self.masters).iter_mut().for_each(|m| m.location.renumber(numbers));
+        }
+        if self.instances.iter().any(|style| style.location.changes_in(numbers)) {
+            Arc::make_mut(&mut self.instances).iter_mut().for_each(|style| style.location.renumber(numbers));
+        }
+    }
+
+    /// The axes positions name, each as often as they do.
+    fn axes_named(&self) -> impl Iterator<Item = AxisId> {
+        let masters = self.masters.iter().flat_map(|m| &m.location.axes);
+        masters.chain(self.instances.iter().flat_map(|style| &style.location.axes)).copied()
+    }
+
+    /// The highest number a position names an axis by.
+    pub(crate) fn highest_axis_named(&self) -> u32 {
+        self.axes_named().map(AxisId::number).max().unwrap_or(0)
+    }
+
+    /// The numbers positions name that no axis has, ascending.
+    fn loose_axes(&self) -> Vec<AxisId> {
+        let mut loose: Vec<AxisId> = self.axes_named().filter(|id| self.axes.place(*id).is_none()).collect();
+        loose.sort_unstable();
+        loose.dedup();
+        loose
+    }
+
+    /// The font with its axes numbered 1, 2, 3 … as they stand now and every position a list from the first on, which is how a file
+    /// has it and how it is read again. Every writer of the native format goes through it, and whoever compares an open font with
+    /// one that was read by itself.
+    pub fn as_file(&self) -> Cow<'_, Font> {
+        let counted = |ids: &mut dyn Iterator<Item = AxisId>| ids.zip(1..).all(|(id, number)| id.number() == number);
+        let positions = |font: &Font| {
+            font.masters.iter().map(|m| &m.location).chain(font.instances.iter().map(|s| &s.location)).all(|p| counted(&mut p.axes.iter().copied()))
+        };
+        if counted(&mut self.axes.iter().map(|axis| axis.id)) && positions(self) {
+            return Cow::Borrowed(self);
+        }
+        let mut font = self.clone();
+        let listed = |position: &mut PerAxis<f64>| *position = PerAxis::as_read(position.in_order(&self.axes).into_owned());
+        Arc::make_mut(&mut font.masters).iter_mut().for_each(|m| listed(&mut m.location));
+        Arc::make_mut(&mut font.instances).iter_mut().for_each(|style| listed(&mut style.location));
+        font.axes = self.axes.iter().map(|axis| Axis { id: AxisId::default(), ..axis.clone() }).collect();
+        Cow::Owned(font)
+    }
+
+    /// The font with its axes numbered as in `others`, which are states of one document, so that its masters, styles and layers can
+    /// be compared with theirs and put there. An axis with the tag of one of theirs is that axis, looked for in their order; any
+    /// other gets a number none of them gave.
+    pub fn with_ids_of(&self, others: &[&Font]) -> Cow<'_, Font> {
+        self.with_ids_above(0, others)
+    }
+
+    /// [`Font::with_ids_of`], where the numbers up to `given` were given already, also those no font of `others` has.
+    pub(crate) fn with_ids_above(&self, given: u32, others: &[&Font]) -> Cow<'_, Font> {
+        let mut known: Vec<(&str, AxisId)> = others.iter().flat_map(|other| other.axes.iter()).map(|axis| (axis.tag.as_str(), axis.id)).collect();
+        let taken: Vec<AxisId> = known.iter().map(|(_, id)| *id).collect();
+        let mut highest = others.iter().map(|other| other.axes.highest().max(other.highest_axis_named())).fold(given, u32::max);
+        let mut next = || {
+            highest = highest.saturating_add(1);
+            AxisId::of(highest)
+        };
+        let mut numbers = Numbers::new();
+        for axis in self.axes.iter() {
+            let there = known.iter().find(|(tag, _)| *tag == axis.tag).map(|(_, id)| *id);
+            known.retain(|(_, id)| Some(*id) != there);
+            numbers.insert(axis.id, there.unwrap_or_else(&mut next));
+        }
+        for loose in self.loose_axes() {
+            // A value that belongs to no axis on either side stays comparable; it must not come to belong to an axis there.
+            let free = !taken.contains(&loose) && !numbers.values().any(|to| *to == loose);
+            numbers.insert(loose, if free { loose } else { next() });
+        }
+        if numbers.iter().all(|(from, to)| from == to) {
+            return Cow::Borrowed(self);
+        }
+        let mut font = self.clone();
+        font.renumber_axes(&numbers);
+        font.axes.count_from(highest);
+        Cow::Owned(font)
+    }
+
+    /// Takes the values on `gone` out of every position: the axis is in the font no longer.
+    pub fn forget_axis(&mut self, gone: AxisId) {
+        if self.masters.iter().any(|m| m.location.on(gone).is_some()) {
+            Arc::make_mut(&mut self.masters).iter_mut().for_each(|m| drop(m.location.take(gone)));
+        }
+        if self.instances.iter().any(|style| style.location.on(gone).is_some()) {
+            Arc::make_mut(&mut self.instances).iter_mut().for_each(|style| drop(style.location.take(gone)));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+
+    use super::*;
+    use crate::{Instance, Master};
+
+    fn axis(tag: &str) -> Axis {
+        Axis { name: tag.into(), tag: tag.into(), ..Axis::default() }
+    }
+
+    /// A master and a style of these positions on the axes `tags`, with the numbers a font has that was just read.
+    fn font(tags: &[&str], master: &[f64], style: &[f64]) -> Font {
+        let mut font = Font::new("Places");
+        font.axes = tags.iter().map(|tag| axis(tag)).collect();
+        font.masters = Arc::new(vec![Master { id: "m".into(), location: font.axes.at(master.to_vec()), ..Master::default() }]);
+        font.instances = Arc::new(vec![Instance { location: font.axes.at(style.to_vec()), ..Instance::default() }]);
+        font
+    }
+
+    fn places(font: &Font) -> (Vec<f64>, Vec<f64>) {
+        let list = |place: &PerAxis<f64>| place.in_order(&font.axes).into_owned();
+        (list(&font.masters[0].location), list(&font.instances[0].location))
+    }
+
+    #[test]
+    fn a_position_follows_its_axes_wherever_they_go() {
+        let mut font = font(&["wght", "wdth", "opsz"], &[400.0, 75.0, 12.0], &[700.0]);
+        let bare = font.masters.clone();
+        font.axes.edit().rotate_right(1);
+        assert_eq!(font.masters, bare, "the order is in the list of the axes alone");
+        assert_eq!(font.axes.iter().map(|a| a.tag.as_str()).collect::<Vec<_>>(), ["opsz", "wght", "wdth"]);
+        // The style leaves out two axes: the one before the last it names is written with what leaving it out says there.
+        assert_eq!(places(&font), (vec![12.0, 400.0, 75.0], vec![100.0, 700.0]));
+        font.axes.edit().insert(1, axis("slnt"));
+        assert_eq!(places(&font).0, [12.0, 100.0, 400.0, 75.0]);
+        let gone = font.axes.edit().remove(0).id;
+        Arc::make_mut(&mut font.masters)[0].location.take(gone);
+        assert_eq!(places(&font).0, [100.0, 400.0, 75.0]);
+    }
+
+    #[test]
+    fn a_font_is_written_in_the_order_of_its_axes_and_read_again_the_same() {
+        // Positions as long as the axes, shorter, empty, and longer.
+        for (master, style) in [(vec![1.0, 2.0, 3.0], vec![4.0]), (vec![], vec![5.0, 6.0]), (vec![1.0, 2.0, 3.0, 8.0, 9.0], vec![4.0, 5.0, 6.0, 7.0])]
+        {
+            let read = font(&["wght", "wdth", "opsz"], &master, &style);
+            assert!(matches!(read.as_file(), Cow::Borrowed(_)), "{master:?}: a font as it was read is as a file has it");
+            let json = serde_json::to_value(&read).unwrap();
+            let list = |v: &serde_json::Value| v.as_array().map_or(0, Vec::len);
+            assert_eq!((list(&json["masters"][0]["location"]), list(&json["instances"][0]["location"])), (master.len(), style.len()));
+            assert_eq!(serde_json::from_value::<Font>(json).unwrap(), read);
+
+            let mut moved = read.clone();
+            moved.axes.edit().swap(0, 2);
+            let again: Font = serde_json::from_value(serde_json::to_value(&*moved.as_file()).unwrap()).unwrap();
+            assert_eq!(places(&again), places(&moved), "{master:?}");
+            assert_eq!(again, *moved.as_file());
+            assert_ne!(again.axes, moved.axes, "the numbers of the two are not the same");
+            // What the file had to fill in is told from what the open font leaves out; there is nothing of that in the longest.
+            let whole = master.len() > 3;
+            assert_eq!(*again.with_ids_of(&[&moved]) == moved, whole, "{master:?}");
+        }
+    }
+
+    #[test]
+    fn a_font_with_the_numbers_of_another_can_be_compared_with_it() {
+        let ours = font(&["wght", "wdth"], &[400.0, 75.0], &[700.0, 100.0]);
+        // The same axes in another order, with one we have not.
+        let theirs = font(&["opsz", "wdth", "wght"], &[12.0, 75.0, 400.0], &[8.0, 100.0, 700.0]);
+        let there = theirs.with_ids_of(&[&ours]);
+        assert_eq!(places(&there), places(&theirs), "it says what it said");
+        for (own, taken) in [(0, 2), (1, 1)] {
+            let (own, taken) = (ours.axes[own].id, there.axes[taken].id);
+            assert_eq!(own, taken);
+            assert_eq!(ours.masters[0].location.on(own), there.masters[0].location.on(own));
+        }
+        assert!(ours.axes.place(there.axes[0].id).is_none());
+        // A value that belongs to no axis there belongs to none here, although we have an axis by its number.
+        let long = font(&["wght"], &[400.0, 5.0], &[]);
+        let there = long.with_ids_of(&[&ours]);
+        assert_eq!(there.masters[0].location.on(ours.axes[1].id), None);
+        assert_eq!(places(&there).0, [400.0, 5.0]);
+    }
+
+    #[test]
+    fn of_several_states_of_a_document_each_can_name_the_axis() {
+        let base = font(&["wght", "wdth"], &[400.0, 75.0], &[]);
+        // Since then the document got an axis and another tag for one; the file got an axis of its own and the same new one.
+        let mut now = base.clone();
+        now.axes.edit().push(axis("opsz"));
+        now.axes.edit()[1].tag = "WDTH".into();
+        let disk = font(&["slnt", "opsz", "wdth", "wght", "wght"], &[-5.0, 12.0, 75.0, 400.0, 1.0], &[]);
+        let disk = disk.with_ids_of(&[&base, &now]);
+        let numbers: Vec<u32> = disk.axes.iter().map(|axis| axis.id.number()).collect();
+        assert_eq!(numbers, [4, 3, 2, 1, 5], "the second of two with one tag is another axis");
+        assert_eq!(places(&disk).0, [-5.0, 12.0, 75.0, 400.0, 1.0]);
+    }
+
+    #[test]
+    fn an_axis_that_goes_takes_its_values_along() {
+        let mut font = font(&["wght", "wdth"], &[400.0, 75.0], &[700.0]);
+        let (masters, gone) = (font.masters.clone(), font.axes[1].id);
+        font.axes.edit().remove(1);
+        assert_eq!(places(&font).0, [400.0, 75.0], "a value without an axis is kept");
+        let styles = font.instances.clone();
+        font.forget_axis(gone);
+        assert_eq!(places(&font).0, [400.0]);
+        assert_ne!(font.masters, masters);
+        assert!(Arc::ptr_eq(&font.instances, &styles), "a list without such a value is not touched");
+    }
+}

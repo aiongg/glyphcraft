@@ -40,11 +40,11 @@ fn session() -> Session {
     s.edit("setup", |font| {
         font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
         let masters = Arc::make_mut(&mut font.masters);
-        masters[0].location = vec![100.0];
+        masters[0].location = PerAxis::as_read(vec![100.0]);
         let mut bold = masters[0].clone();
         bold.id = "m02".into();
         bold.name = "Bold".into();
-        bold.location = vec![200.0];
+        bold.location = PerAxis::as_read(vec![200.0]);
         masters[0].params.0.push(zones(700));
         bold.params.0.push(zones(760));
         masters.push(bold);

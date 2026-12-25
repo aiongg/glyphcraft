@@ -41,6 +41,7 @@ mod order;
 pub mod paint;
 pub mod param_names;
 pub mod param_tables;
+mod per_axis;
 pub mod pinned;
 mod props_cache;
 pub mod ranges;
@@ -86,6 +87,7 @@ pub use order::{
     keeps_alternates, place_by_sort_key, sort_key,
 };
 pub use paint::{Color, ColorStop, Extend, Gradient, GradientKind, MAX_GRADIENT_STOPS, Shadow, add_range_stops, drop_range_stops};
+pub use per_axis::{Missing, PerAxis};
 pub use props_cache::PropsCache;
 pub use rare::{Rare, RareDefault};
 pub use rename::{GlyphReference, RenameReport, Renamed, rename_glyphs};

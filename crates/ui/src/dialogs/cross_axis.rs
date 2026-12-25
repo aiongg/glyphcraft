@@ -452,7 +452,7 @@ mod tests {
             Axis { name: "Width".into(), tag: "wdth".into(), ..Default::default() },
         ]
         .into();
-        Arc::make_mut(&mut font.masters)[0].location = vec![400.0, 100.0];
+        Arc::make_mut(&mut font.masters)[0].location = PerAxis::as_read(vec![400.0, 100.0]);
         let mut session = Session::new();
         session.add_document(font, None).unwrap();
         GlyphCraftApp::with_edit_tab(session, Arc::new(Host::builder(APP).build()))

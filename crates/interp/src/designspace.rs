@@ -419,7 +419,9 @@ impl Designspace {
         let values = self
             .axes
             .iter()
-            .map(|a| coordinate(&inst.location, a.font_axis, || format!("the {} coordinate of instance `{}`", a.name, inst.name)))
+            .map(|a| {
+                coordinate(&inst.location.in_order(&font.axes), a.font_axis, || format!("the {} coordinate of instance `{}`", a.name, inst.name))
+            })
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Location(values))
     }
@@ -441,7 +443,7 @@ impl Designspace {
     pub fn named_instances(&self, font: &Font) -> Vec<usize> {
         (0..font.instances.len().min(crate::MAX_INSTANCES))
             .filter(|&i| font.instances.get(i).is_some_and(|inst| inst.exports && inst.kind.as_deref() != Some("variable")))
-            .filter(|&i| font.instances.get(i).is_some_and(|inst| self.admits_location(&inst.location)))
+            .filter(|&i| font.instances.get(i).is_some_and(|inst| self.admits_location(&inst.location.in_order(&font.axes))))
             .filter(|&i| self.instance_location(font, i).is_ok_and(|l| self.classify(&l) == Placement::Inside))
             .collect()
     }
@@ -698,7 +700,7 @@ fn build(font: &Font, indices: &[usize], origin: Option<usize>) -> Result<Design
     let mut masters = Vec::with_capacity(master_refs.len());
     for (n, m) in master_refs.iter().enumerate() {
         let values = (0..font.axes.len())
-            .map(|i| coordinate(&m.location, i, || format!("coordinate {} of master `{}`", i + 1, font.master_label(m))))
+            .map(|i| coordinate(&m.location.in_order(&font.axes), i, || format!("coordinate {} of master `{}`", i + 1, font.master_label(m))))
             .collect::<Result<Vec<_>, _>>()?;
         masters.push(MasterInfo {
             id: m.id.clone(),
@@ -966,7 +968,7 @@ pub(crate) mod tests {
     }
 
     fn named(name: &str, weight: f64, class: StyleClass) -> Instance {
-        Instance { name: name.into(), location: vec![weight], weight_class: Some(class), ..Default::default() }
+        Instance { name: name.into(), location: PerAxis::as_read(vec![weight]), weight_class: Some(class), ..Default::default() }
     }
 
     #[test]
@@ -1037,7 +1039,7 @@ pub(crate) mod tests {
         // AxisMappingsBeyondMasters, as fontmake builds it: the axis spans the whole mapping.
         let mut f = font(&[("Weight", "wght")], &[("Regular", &[80.0]), ("Bold", &[200.0])]);
         edit_params(&mut f, |p| params::set_axis_mappings(p, "wght", &[(300.0, 30.0), (400.0, 80.0), (700.0, 200.0), (900.0, 250.0)]).unwrap());
-        let inst = |name: &str, w: f64| Instance { name: name.into(), location: vec![w], ..Default::default() };
+        let inst = |name: &str, w: f64| Instance { name: name.into(), location: PerAxis::as_read(vec![w]), ..Default::default() };
         f.instances = Arc::new(vec![inst("Light", 30.0), inst("Black", 250.0), inst("Beyond", 260.0)]);
         let ds = Designspace::new(&f).unwrap();
         assert_eq!(range(&ds.axes()[0]), [(30.0, 80.0, 250.0), (300.0, 400.0, 900.0)]);
@@ -1101,8 +1103,12 @@ pub(crate) mod tests {
             s.params.set(params::DISABLE_MASTERS, Value::String(Str::new(names)));
             s
         };
-        let fixed =
-            Instance { name: "Medium".into(), location: vec![500.0, 100.0], weight_class: Some(StyleClass::Number(500.0)), ..Default::default() };
+        let fixed = Instance {
+            name: "Medium".into(),
+            location: PerAxis::as_read(vec![500.0, 100.0]),
+            weight_class: Some(StyleClass::Number(500.0)),
+            ..Default::default()
+        };
         f.instances = Arc::new(vec![setting("Thin Narrow"), fixed, setting("Thin, Black, Thin Narrow"), setting("Thin Narrow, Light")]);
         let ds = Designspace::for_setting(&f, 0).unwrap();
         assert_eq!(ds.setting(), Some(0));
@@ -1262,8 +1268,12 @@ pub(crate) mod tests {
         type Points<'a> = &'a [(f64, f64)];
         let family = |masters: &[f64], map: Points| {
             let mut f = font(&[("Width", "wdth"), ("Weight", "wght")], &[]);
-            let master =
-                |(k, at): (usize, &f64)| Master { id: format!("m{k}"), name: format!("M{k}"), location: vec![100.0, *at], ..Master::default() };
+            let master = |(k, at): (usize, &f64)| Master {
+                id: format!("m{k}"),
+                name: format!("M{k}"),
+                location: PerAxis::as_read(vec![100.0, *at]),
+                ..Master::default()
+            };
             f.masters = Arc::new(masters.iter().enumerate().map(master).collect());
             if !map.is_empty() {
                 // As a file states it: the commands refuse a map that turns back.

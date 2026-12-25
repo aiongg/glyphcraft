@@ -127,7 +127,7 @@ pub fn project(font: &Font, doc: u64, view: &MastersTabView, exports: Option<&[u
             .iter()
             .take(MAX_SHOWN)
             .enumerate()
-            .map(|(at, a)| (a.name.clone(), shared(chosen.iter().map(|m| design_value(&m.location, at)))))
+            .map(|(at, a)| (a.name.clone(), shared(chosen.iter().map(|m| m.location.design(&font.axes, at)))))
             .collect(),
         metrics: font
             .metrics

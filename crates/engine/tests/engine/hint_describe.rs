@@ -29,7 +29,7 @@ fn session(tt: &[TtInstruction]) -> Session {
         for m in Arc::make_mut(&mut font.masters).iter_mut() {
             m.stem_values = vec![60.0, 70.0, 80.0, 90.0];
         }
-        Arc::make_mut(&mut font.instances).push(Instance { name: "Bold".into(), location: vec![700.0], ..Instance::default() });
+        Arc::make_mut(&mut font.instances).push(Instance { name: "Bold".into(), location: PerAxis::as_read(vec![700.0]), ..Instance::default() });
         let mut g = font.glyph_mut("I")?;
         let layer = g.layer_mut("m01").unwrap();
         layer.shapes = vec![Shape::Path(Path::rect(100.0, 0.0, 200.0, 700.0)), Shape::Path(Path::rect(300.0, 0.0, 400.0, 700.0))];

@@ -908,14 +908,14 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
     let mut sources = vec![Source { peak: vec![0; axis_count], coords: vec![F2Dot14::ZERO; axis_count], master: MASTER.to_string() }];
     let mut masters: Vec<Master> = d.font.masters.iter().take(1).cloned().collect();
     let Some(first) = masters.first_mut() else { return Err(DecompileError::Model(glyphcraft_model::ModelError::NoMaster)) };
-    first.location = default_design;
+    first.location = PerAxis::as_read(default_design);
     let base_master = first.clone();
     for (i, peak) in master_peaks.iter().enumerate() {
         let id = format!("m{:02}", i + 2);
         masters.push(Master {
             id: id.clone(),
             name: master_name(&axes, &instances, peak),
-            location: axes.iter().zip(peak).map(|(a, b)| a.design(norm(*b))).collect(),
+            location: PerAxis::as_read(axes.iter().zip(peak).map(|(a, b)| a.design(norm(*b))).collect()),
             metric_values: base_master.metric_values.clone(),
             ..Default::default()
         });
@@ -1016,7 +1016,8 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
     let location_labels = read_stat(sfnt, &mut model_axes, &mut d.warnings, &name_table);
     font.axes = model_axes.into();
     font.masters = Arc::new(masters);
-    font.instances = Arc::new(instances.into_iter().map(|i| Instance { name: i.name, location: i.design, ..Default::default() }).collect());
+    font.instances =
+        Arc::new(instances.into_iter().map(|i| Instance { name: i.name, location: PerAxis::as_read(i.design), ..Default::default() }).collect());
     let info = Arc::make_mut(&mut font.info);
     info.params.set(AXIS_MAPPINGS, mappings_value(&axes));
     info.location_labels = location_labels;

@@ -45,8 +45,8 @@ fn font() -> Font {
     let mut f = Font::new("Brace");
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(vec![
-        Master { id: "light".into(), name: "Light".into(), location: vec![400.0], ..Master::default() },
-        Master { id: "bold".into(), name: "Bold".into(), location: vec![900.0], ..Master::default() },
+        Master { id: "light".into(), name: "Light".into(), location: PerAxis::as_read(vec![400.0]), ..Master::default() },
+        Master { id: "bold".into(), name: "Bold".into(), location: PerAxis::as_read(vec![900.0]), ..Master::default() },
     ]);
     let a = glyph(
         "A",
@@ -194,7 +194,7 @@ fn a_moved_master_moves_only_intermediate_layers() {
     let mut f = realign_glyphs(f, &all).unwrap();
     f.glyphs.get_mut("Aalt").unwrap().layers[0].width = 999.0;
     let mut new = f.clone();
-    Arc::make_mut(&mut new.masters)[1].location = vec![800.0];
+    Arc::make_mut(&mut new.masters)[1].location = PerAxis::as_read(vec![800.0]);
     let out = realign(&f, new).unwrap();
     let width = |id: &str| out.glyph("Aalt").unwrap().layers.iter().find(|l| l.id == id).unwrap().width;
     // Halfway now from A's layer at 500 (500 wide) to its Bold master (600).

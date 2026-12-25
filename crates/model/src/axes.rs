@@ -17,7 +17,7 @@ use std::sync::Arc;
 
 use glyphcraft_plist::{Num, Value};
 
-use crate::{Axis, AxisRange, Family, Font, Instance, Master, Params, StyleClass};
+use crate::{Axis, AxisRange, Family, Font, Instance, Master, Params, PerAxis, StyleClass};
 
 /// The font parameter that holds the user-to-design map of every axis.
 pub const AXIS_MAPPINGS: &str = "Axis Mappings";
@@ -165,10 +165,10 @@ fn axis_location(params: &Params, name: &str) -> Option<f64> {
 /// `get_user_loc`): on a weight axis 400, on others the design coordinate; then the weight or
 /// width name (`class`, absent meaning `Regular` or `Medium (normal)`), then the `weightClass`
 /// or `widthClass` parameter, then the `Axis Location` parameter, each overriding the last.
-fn user_value(font: &Font, i: usize, location: &[f64], class: Option<&StyleClass>, default_class: &str, params: &Params) -> f64 {
-    let Some(axis) = font.axes.get(i) else { return design_value(location, i) };
+fn user_value(font: &Font, i: usize, location: &PerAxis<f64>, class: Option<&StyleClass>, default_class: &str, params: &Params) -> f64 {
+    let Some(axis) = font.axes.get(i) else { return location.design(&font.axes, i) };
     let tag = axis.tag.as_str();
-    let mut user = if tag == "wght" { 400.0 } else { design_value(location, i) };
+    let mut user = if tag == "wght" { 400.0 } else { location.design(&font.axes, i) };
     if tag == "wght" || tag == "wdth" {
         let named = StyleClass::Name(default_class.to_string());
         if let Some(v) = style_value(tag, class.unwrap_or(&named)) {
@@ -200,7 +200,7 @@ pub fn instance_user_value(font: &Font, i: usize, inst: &Instance) -> f64 {
 /// The user value on axis `i` that a master's or an instance's own name or numbers state: its weight or width
 /// (`class`), the parameter for it, or an `Axis Location`. `None` where they state none and [`master_user_value`] and
 /// [`instance_user_value`] fall back on the design coordinate or the normal weight or width.
-fn stated_value(font: &Font, i: usize, location: &[f64], class: Option<&StyleClass>, params: &Params) -> Option<f64> {
+fn stated_value(font: &Font, i: usize, location: &PerAxis<f64>, class: Option<&StyleClass>, params: &Params) -> Option<f64> {
     let axis = font.axes.get(i)?;
     let (tag, param) = (axis.tag.as_str(), if axis.tag == "wght" { "weightClass" } else { "widthClass" });
     let named = class.and_then(|c| style_value(tag, c)).is_some();
@@ -553,16 +553,17 @@ fn from_instances_or_masters(tag: &str, instances: &[(f64, f64)], masters: &[f64
 pub fn mapping(font: &Font, i: usize) -> Mapping {
     let Some(axis) = font.axes.get(i) else { return Mapping::new(vec![(0.0, 0.0)], 0.0) };
     let regular = origin(font);
-    let regular_design = regular.map_or(0.0, |m| design_value(&m.location, i));
+    let regular_design = regular.map_or(0.0, |m| m.location.design(&font.axes, i));
     let reverse_default = |pairs: &[(f64, f64)]| piecewise_linear_map(regular_design, &as_sorted_map(pairs.iter().map(|(u, d)| (*d, *u))));
-    let designs: Vec<f64> = font.masters.iter().map(|m| design_value(&m.location, i)).collect();
+    let designs: Vec<f64> = font.masters.iter().map(|m| m.location.design(&font.axes, i)).collect();
     let mut unmapped = false;
     let (pairs, default) = if let Some(pairs) = mapping_parameter(font, &axis.tag).filter(|p| !p.is_empty()) {
         let default = reverse_default(&pairs);
         (pairs, default)
     } else if uses_axis_locations(font) {
-        let masters = font.masters.iter().map(|m| (master_user_value(font, i, m), design_value(&m.location, i)));
-        let instances = active_instances(font).filter_map(|inst| Some((axis_location(&inst.params, &axis.name)?, design_value(&inst.location, i))));
+        let masters = font.masters.iter().map(|m| (master_user_value(font, i, m), m.location.design(&font.axes, i)));
+        let instances =
+            active_instances(font).filter_map(|inst| Some((axis_location(&inst.params, &axis.name)?, inst.location.design(&font.axes, i))));
         let stated = as_sorted_map(masters.chain(instances));
         let (first, last) = ends(designs.iter().copied()).unwrap_or_default();
         let pairs = trimmed_to_masters(&stated, first, last);
@@ -570,7 +571,7 @@ pub fn mapping(font: &Font, i: usize) -> Mapping {
         let default = regular.map_or(regular_design, |m| master_user_value(font, i, m));
         (pairs, default)
     } else {
-        let instances = as_sorted_map(active_instances(font).map(|inst| (instance_user_value(font, i, inst), design_value(&inst.location, i))));
+        let instances = as_sorted_map(active_instances(font).map(|inst| (instance_user_value(font, i, inst), inst.location.design(&font.axes, i))));
         let (pairs, apart) = from_instances_or_masters(&axis.tag, &instances, &designs, regular_design);
         unmapped = apart;
         let default = reverse_default(&pairs);
@@ -601,7 +602,7 @@ pub fn instance_axis_value(font: &Font, i: usize, inst: &Instance) -> f64 {
     if map.unmapped && font.axes.get(i).is_some_and(|a| a.tag == "wght" || a.tag == "wdth") {
         return instance_user_value(font, i, inst);
     }
-    map.to_user(design_value(&inst.location, i))
+    map.to_user(inst.location.design(&font.axes, i))
 }
 
 /// The coordinates of one `Virtual Master` value (a list of `{Axis, Location}`) by axis name, a
@@ -624,7 +625,7 @@ fn virtual_locations(font: &Font, axis: &str) -> Vec<f64> {
 /// masters reach; `None` without either.
 pub fn drawn_span(font: &Font, i: usize) -> Option<(f64, f64)> {
     let axis = font.axes.get(i)?;
-    let masters = font.masters.iter().map(|m| design_value(&m.location, i));
+    let masters = font.masters.iter().map(|m| m.location.design(&font.axes, i));
     ends(masters.chain(virtual_locations(font, &axis.name)).filter(|v| v.is_finite()))
 }
 
@@ -635,7 +636,7 @@ pub fn design_spans(font: &Font) -> Vec<(f64, f64)> {
         .iter()
         .enumerate()
         .map(|(i, axis)| {
-            let masters = font.masters.iter().map(|m| design_value(&m.location, i));
+            let masters = font.masters.iter().map(|m| m.location.design(&font.axes, i));
             let mapped = mapping_parameter(font, &axis.tag).unwrap_or_default().into_iter().map(|(_, design)| design);
             ends(masters.chain(virtual_locations(font, &axis.name)).chain(mapped).filter(|v| v.is_finite())).unwrap_or((0.0, 0.0))
         })
@@ -647,7 +648,7 @@ pub fn design_spans(font: &Font) -> Vec<(f64, f64)> {
 fn with_default(font: &Font, i: usize, r: AxisRange) -> AxisRange {
     let read = font.extra.get(Family::Designspace, DEFAULT_SOURCE).and_then(Value::as_str);
     let Some(m) = default_source(font).filter(|m| Some(m.id.as_str()) != read) else { return r };
-    let design = design_value(&m.location, i);
+    let design = m.location.design(&font.axes, i);
     // A stated range is in the user coordinates of the parameter's map, or of the identity.
     let map = font.axes.get(i).and_then(|a| mapping_parameter(font, &a.tag)).unwrap_or_default();
     if (piecewise_linear_map(r.default, &map) - design).abs() <= SAME_PLACE {
@@ -704,8 +705,8 @@ fn stated_user_value(map: &Mapping, design: f64) -> f64 {
 /// lie within `reach` (design values) where it is given.
 fn places(font: &Font, i: usize, map: &Mapping, reach: Option<(f64, f64)>) -> Vec<f64> {
     let within = |v: &f64| reach.is_none_or(|(lo, hi)| (lo - SAME_PLACE..=hi + SAME_PLACE).contains(v));
-    let drawn = font.masters.iter().map(|m| design_value(&m.location, i));
-    let styles = font.instances.iter().filter(|s| s.kind.as_deref() != Some("variable")).map(|s| design_value(&s.location, i)).filter(within);
+    let drawn = font.masters.iter().map(|m| m.location.design(&font.axes, i));
+    let styles = font.instances.iter().filter(|s| s.kind.as_deref() != Some("variable")).map(|s| s.location.design(&font.axes, i)).filter(within);
     drawn.chain(styles).map(|v| stated_user_value(map, v)).filter(|v| v.is_finite()).collect()
 }
 
@@ -849,7 +850,12 @@ mod tests {
             masters
                 .iter()
                 .enumerate()
-                .map(|(k, (name, loc))| Master { id: format!("m{k}"), name: (*name).into(), location: loc.to_vec(), ..template.clone() })
+                .map(|(k, (name, loc))| Master {
+                    id: format!("m{k}"),
+                    name: (*name).into(),
+                    location: PerAxis::as_read(loc.to_vec()),
+                    ..template.clone()
+                })
                 .collect(),
         );
         f
@@ -907,7 +913,7 @@ mod tests {
         // Instances with weight classes make a map.
         let inst = |name: &str, w: f64, class: &str| Instance {
             name: name.into(),
-            location: vec![w, 100.0],
+            location: PerAxis::as_read(vec![w, 100.0]),
             weight_class: Some(StyleClass::Name(class.into())),
             ..Default::default()
         };
@@ -1051,7 +1057,7 @@ mod tests {
 
     #[test]
     fn only_a_style_the_masters_reach_widens_a_stated_range() {
-        let style = |at: f64| Instance { name: "Style".into(), location: vec![at], ..Default::default() };
+        let style = |at: f64| Instance { name: "Style".into(), location: PerAxis::as_read(vec![at]), ..Default::default() };
         // A document whose heaviest source lies outside the range it states.
         let before = stated((400.0, 400.0, 800.0), &[], &[400.0, 1000.0]);
         for (at, maximum) in [(700.0, 800.0), (900.0, 900.0), (1100.0, 800.0)] {
@@ -1087,20 +1093,20 @@ mod tests {
         }
         // No stated range, a discrete axis, and one that is widened.
         let mut f = before.clone();
-        Arc::make_mut(&mut f.masters)[0].location = vec![5.0, 5.0, 50.0];
+        Arc::make_mut(&mut f.masters)[0].location = PerAxis::as_read(vec![5.0, 5.0, 50.0]);
         widen_stated_ranges(&mut f, &before);
         assert_eq!(f.axes.iter().map(|a| a.range).collect::<Vec<_>>(), [None, range(1.0), range(50.0)]);
         // The edit states the range itself.
         let mut f = before.clone();
-        Arc::make_mut(&mut f.masters)[0].location = vec![0.0, 0.0, 50.0];
+        Arc::make_mut(&mut f.masters)[0].location = PerAxis::as_read(vec![0.0, 0.0, 50.0]);
         f.axes.edit()[2].range = range(20.0);
         widen_stated_ranges(&mut f, &before);
         assert_eq!(f.axes[2].range, range(20.0));
         // Another order of the axes moves nothing.
-        Arc::make_mut(&mut before.masters)[0].location = vec![0.0, 0.0, 50.0];
+        Arc::make_mut(&mut before.masters)[0].location = PerAxis::as_read(vec![0.0, 0.0, 50.0]);
         let mut f = before.clone();
         f.axes.edit().swap(1, 2);
-        Arc::make_mut(&mut f.masters)[0].location = vec![0.0, 50.0, 0.0];
+        Arc::make_mut(&mut f.masters)[0].location = PerAxis::as_read(vec![0.0, 50.0, 0.0]);
         widen_stated_ranges(&mut f, &before);
         assert_eq!(f.axes[1].range, range(10.0));
     }
@@ -1139,7 +1145,7 @@ mod tests {
         Arc::make_mut(&mut f.info).params.0.clear();
         let inst = |name: &str, w: f64| Instance {
             name: name.into(),
-            location: vec![w],
+            location: PerAxis::as_read(vec![w]),
             weight_class: Some(StyleClass::Name(name.into())),
             ..Default::default()
         };

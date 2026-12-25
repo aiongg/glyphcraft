@@ -219,7 +219,7 @@ fn tells(t: &mut TestApp, at: egui::Pos2, part: &str) -> bool {
 fn a_style_beside_the_row_knows_the_masters_it_blends() {
     let mut s = two_axes();
     s.edit("a narrow style", |font| {
-        let narrow = Instance { name: "Narrow Medium".into(), location: vec![500.0, 75.0], ..Instance::default() };
+        let narrow = Instance { name: "Narrow Medium".into(), location: PerAxis::as_read(vec![500.0, 75.0]), ..Instance::default() };
         std::sync::Arc::make_mut(&mut font.instances).push(narrow);
         Ok(())
     })
@@ -357,7 +357,7 @@ fn drawn_in(drawn: &[usize], weight: usize) -> TestApp {
             (black.id, black.name, black.location) = ("m03".into(), "Black".into(), vec![1000.0]);
             std::sync::Arc::make_mut(&mut font.masters).push(black);
             // A weight that no style is made of need not blend.
-            let style = Instance { name: "Heavy".into(), location: vec![950.0], ..Instance::default() };
+            let style = Instance { name: "Heavy".into(), location: PerAxis::as_read(vec![950.0]), ..Instance::default() };
             std::sync::Arc::make_mut(&mut font.instances).push(style);
             let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
             for name in names {

@@ -31,7 +31,7 @@ pub fn brace_label(font: &Font, layer: &Layer) -> Option<String> {
     let parts: Vec<String> = (0..count)
         .map(|i| match coords.get(i).copied().flatten() {
             Some(v) => number(v),
-            None => master.map(|m| number(axes::design_value(&m.location, i))).unwrap_or_default(),
+            None => master.map(|m| number(m.location.design(&font.axes, i))).unwrap_or_default(),
         })
         .collect();
     Some(format!("{{{}}}", parts.join(", ")))
@@ -111,7 +111,7 @@ mod tests {
     fn font(tags: &[&str]) -> Font {
         let mut f = Font::new("Labels");
         f.axes = tags.iter().map(|t| Axis { name: (*t).into(), tag: (*t).into(), ..Axis::default() }).collect();
-        f.masters = Arc::new(vec![Master { id: "m".into(), name: "Regular".into(), location: vec![400.0, 100.0, 12.0], ..Master::default() }]);
+        f.masters = Arc::new(vec![Master { id: "m".into(), name: "Regular".into(), location: PerAxis::as_read(vec![400.0, 100.0, 12.0]), ..Master::default() }]);
         f
     }
 

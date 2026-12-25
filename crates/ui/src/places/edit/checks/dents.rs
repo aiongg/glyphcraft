@@ -40,7 +40,7 @@ impl Dent {
         let at = |layer: &Layer| -> Option<Vec<f64>> {
             let master = font.master(&layer.master).ok()?;
             let own = |i: usize| layer.info.attrs.coordinates.get(i).copied().flatten().filter(|_| !layer.is_master_layer());
-            Some((0..font.axes.len()).map(|i| own(i).unwrap_or_else(|| axes::design_value(&master.location, i))).collect())
+            Some((0..font.axes.len()).map(|i| own(i).unwrap_or_else(|| master.location.design(&font.axes, i))).collect())
         };
         let [a, b] = self.drawings(glyph)?;
         let middle: Vec<f64> = at(a)?.iter().zip(at(b)?).map(|(a, b)| (a + b) / 2.0).collect();

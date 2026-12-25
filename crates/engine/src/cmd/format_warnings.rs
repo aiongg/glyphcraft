@@ -551,8 +551,8 @@ mod tests {
         after.source.format = SourceFormat::Designspace;
         let range = glyphcraft_model::AxisRange { minimum: 400.0, default: 400.0, maximum: 700.0 };
         after.axes = vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), range: Some(range), ..Default::default() }].into();
-        Arc::make_mut(&mut after.masters)[0].location = vec![400.0];
-        let bold = glyphcraft_model::Master { id: "m02".into(), name: "Bold".into(), location: vec![700.0], ..Default::default() };
+        Arc::make_mut(&mut after.masters)[0].location = PerAxis::as_read(vec![400.0]);
+        let bold = glyphcraft_model::Master { id: "m02".into(), name: "Bold".into(), location: PerAxis::as_read(vec![700.0]), ..Default::default() };
         Arc::make_mut(&mut after.masters).push(bold);
         let mut alternate = glyphcraft_model::Layer::new("m01", 500.0);
         alternate.id = "alternate".into();

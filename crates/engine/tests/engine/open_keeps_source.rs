@@ -432,7 +432,7 @@ fn a_copied_drawing_looks_like_the_original() {
         ("a style as a master", |s, _| {
             weight(s);
             s.edit("Style", |f| {
-                Arc::make_mut(&mut f.instances).push(Instance { name: "Middle".into(), location: vec![550.0], ..Instance::default() });
+                Arc::make_mut(&mut f.instances).push(Instance { name: "Middle".into(), location: PerAxis::as_read(vec![550.0]), ..Instance::default() });
                 Ok(())
             })
             .unwrap();

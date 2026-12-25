@@ -451,7 +451,7 @@ fn a_file_that_can_be_made_is_made_beside_one_that_can_not() {
             let mut black = font.masters[1].clone();
             black.id = "m03".into();
             black.name = "Black".into();
-            black.location = vec![1000.0];
+            black.location = PerAxis::as_read(vec![1000.0]);
             Arc::make_mut(&mut font.masters).push(black);
             let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
             for name in names {
@@ -464,7 +464,7 @@ fn a_file_that_can_be_made_is_made_beside_one_that_can_not() {
             let mut regular = font.instances[0].clone();
             regular.name = "Text".into();
             regular.id = None;
-            regular.location = vec![100.0];
+            regular.location = PerAxis::as_read(vec![100.0]);
             Arc::make_mut(&mut font.instances).push(regular);
             Ok(())
         })

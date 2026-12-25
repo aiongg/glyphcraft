@@ -144,7 +144,7 @@ fn lists_window(linked: bool) -> (TestApp, Screen) {
     let styles = |font: &mut glyphcraft_model::Font| {
         let one = font.instances.first().unwrap().clone();
         for (name, wght) in [("Light", 100.0), ("Bold", 900.0)] {
-            let style = glyphcraft_model::Instance { name: name.into(), location: vec![wght, 18.0], ..one.clone() };
+            let style = glyphcraft_model::Instance { name: name.into(), location: PerAxis::as_read(vec![wght, 18.0]), ..one.clone() };
             std::sync::Arc::make_mut(&mut font.instances).push(style);
         }
         Ok(())

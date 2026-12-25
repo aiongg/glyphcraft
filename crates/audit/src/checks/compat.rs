@@ -73,9 +73,9 @@ impl Space {
                 let (lo, hi) = font
                     .masters
                     .iter()
-                    .map(|m| axes::design_value(&m.location, i))
+                    .map(|m| m.location.design(&font.axes, i))
                     .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
-                let def = origin.map_or(lo, |m| axes::design_value(&m.location, i));
+                let def = origin.map_or(lo, |m| m.location.design(&font.axes, i));
                 let discrete = font.axes.get(i).is_some_and(|a| !a.values.is_empty());
                 (lo.min(def), def, hi.max(def), discrete)
             })
@@ -131,7 +131,7 @@ fn find_root(root: &[usize], mut i: usize) -> usize {
 
 fn master_tree(font: &Font, space: &Space) -> Tree {
     let n = font.masters.len();
-    let norm: Vec<Vec<f64>> = font.masters.iter().map(|m| space.normalise(|i| axes::design_value(&m.location, i))).collect();
+    let norm: Vec<Vec<f64>> = font.masters.iter().map(|m| space.normalise(|i| m.location.design(&font.axes, i))).collect();
     // Kruskal: the cheapest edges first, edges only between masters on the same discrete values.
     let mut edges = Vec::new();
     for (i, a) in norm.iter().enumerate() {
@@ -220,7 +220,7 @@ pub fn master_graph(font: &Font) -> Option<Vec<ComparedMaster>> {
         let norm = tree.norm.get(i)?;
         let place = |(a, axis): (usize, &glyphcraft_model::Axis)| {
             let discrete = space.axes.get(a).is_some_and(|x| x.3);
-            let value = if discrete { axes::design_value(&master.location, a) } else { norm.get(a).copied().unwrap_or(0.0) };
+            let value = if discrete { master.location.design(&font.axes, a) } else { norm.get(a).copied().unwrap_or(0.0) };
             (discrete || value != 0.0).then(|| (axis.tag.clone(), value))
         };
         Some(ComparedMaster {
@@ -289,7 +289,7 @@ fn participants<'a>(font: &'a Font, glyph: &'a Glyph, tree: &Tree, space: &Space
         let own = masters.iter().find(|m| m.id == layer.master);
         let coords = &layer.info.attrs.coordinates;
         let norm = space.normalise(|i| {
-            coords.get(i).copied().flatten().filter(|v| v.is_finite()).unwrap_or_else(|| own.map_or(0.0, |m| axes::design_value(&m.location, i)))
+            coords.get(i).copied().flatten().filter(|v| v.is_finite()).unwrap_or_else(|| own.map_or(0.0, |m| m.location.design(&font.axes, i)))
         });
         let parent = (0..master_parts).min_by(|&a, &b| {
             let d = |p: usize| parts.get(p).map_or(f64::INFINITY, |p| dist2(&p.norm, &norm));
@@ -598,7 +598,7 @@ pub(crate) fn masters_share_location(ctx: &SourceCtx<'_>, _: &Params<'_>, sink: 
     let n = font.axes.len().max(1);
     let at = |loc: &dyn Fn(usize) -> f64| (0..n).map(loc).collect::<Vec<f64>>();
     let same = |a: &[f64], b: &[f64]| a.iter().zip(b).all(|(x, y)| (x - y).abs() <= SAME);
-    let locations: Vec<Vec<f64>> = masters.iter().map(|m| at(&|i| axes::design_value(&m.location, i))).collect();
+    let locations: Vec<Vec<f64>> = masters.iter().map(|m| at(&|i| m.location.design(&font.axes, i))).collect();
     for (i, (a, la)) in masters.iter().zip(&locations).enumerate() {
         for (b, lb) in masters.iter().zip(&locations).skip(i + 1) {
             if same(la, lb) {
@@ -628,7 +628,7 @@ pub(crate) fn masters_share_location(ctx: &SourceCtx<'_>, _: &Params<'_>, sink: 
                         .copied()
                         .flatten()
                         .filter(|v| v.is_finite())
-                        .unwrap_or_else(|| own.map_or(0.0, |m| axes::design_value(&m.location, i)))
+                        .unwrap_or_else(|| own.map_or(0.0, |m| m.location.design(&font.axes, i)))
                 });
                 (l, loc)
             })
@@ -704,7 +704,7 @@ pub(crate) fn instance_outside_axis_range(ctx: &SourceCtx<'_>, _: &Params<'_>, s
         .map(|i| {
             font.masters
                 .iter()
-                .map(|m| axes::design_value(&m.location, i))
+                .map(|m| m.location.design(&font.axes, i))
                 .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)))
         })
         .collect();
@@ -719,7 +719,7 @@ pub(crate) fn instance_outside_axis_range(ctx: &SourceCtx<'_>, _: &Params<'_>, s
                     .iter()
                     .enumerate()
                     .filter(|&(i, &(lo, hi))| {
-                        let v = axes::design_value(&inst.location, i);
+                        let v = inst.location.design(&font.axes, i);
                         lo <= hi && (v < lo || v > hi)
                     })
                     .map(|(i, _)| i)
@@ -729,7 +729,7 @@ pub(crate) fn instance_outside_axis_range(ctx: &SourceCtx<'_>, _: &Params<'_>, s
     });
     for (i, (axis, &(lo, hi))) in font.axes.iter().zip(&ranges).enumerate() {
         for (inst, _) in exported.iter().zip(&beyond).filter(|(_, axes)| axes.contains(&i)).filter_map(|(&k, a)| Some((font.instances.get(k)?, a))) {
-            let v = axes::design_value(&inst.location, i);
+            let v = inst.location.design(&font.axes, i);
             let place = Location { instance: Some(inst.name.clone()), axis: Some(axis.tag.clone()), ..Location::default() };
             let message = if v < lo || v > hi {
                 format!(

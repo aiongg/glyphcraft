@@ -435,7 +435,7 @@ impl Layers {
 /// The place of the in-between drawing `layer` on an axis: its own, or that of the weight it belongs to.
 fn place_on(font: &Font, layer: &Layer, axis: usize) -> Option<f64> {
     let own = layer.info.attrs.coordinates.get(axis).copied().flatten();
-    own.or_else(|| font.master(&layer.master).ok().map(|m| axes::design_value(&m.location, axis)))
+    own.or_else(|| font.master(&layer.master).ok().map(|m| m.location.design(&font.axes, axis)))
 }
 
 /// Whether `layer` is an in-between drawing, which stands at a place of its own.

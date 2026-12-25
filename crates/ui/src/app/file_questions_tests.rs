@@ -92,9 +92,9 @@ fn a_family_is_refused_as_one_ufo_before_anything_is_asked() {
             let mut bold = font.default_master()?.clone();
             bold.id = "m02".into();
             bold.name = "Bold".into();
-            bold.location = vec![900.0];
+            bold.location = PerAxis::as_read(vec![900.0]);
             let masters = Arc::make_mut(&mut font.masters);
-            masters[0].location = vec![100.0];
+            masters[0].location = PerAxis::as_read(vec![100.0]);
             masters.push(bold);
             Ok(())
         })

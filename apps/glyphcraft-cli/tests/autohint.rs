@@ -198,7 +198,7 @@ fn autohint_takes_the_overlap_options_for_a_variable_cff2_font() {
     s.edit("axis", |font| {
         font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         for (master, wght) in std::sync::Arc::make_mut(&mut font.masters).iter_mut().zip([400.0, 700.0]) {
-            master.location = vec![wght];
+            master.location = PerAxis::as_read(vec![wght]);
         }
         // The other glyphs draw the same in both masters.
         for i in 0..font.glyphs.len() {

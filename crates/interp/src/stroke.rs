@@ -188,7 +188,7 @@ mod tests {
         font_with(
             &[("Weight", "wght")],
             vec![master("thin", "Thin", &[100.0]), master("black", "Black", &[900.0])],
-            vec![Instance { name: "I".into(), location: vec![at], ..Instance::default() }],
+            vec![Instance { name: "I".into(), location: PerAxis::as_read(vec![at]), ..Instance::default() }],
             vec![glyph("n", vec![layer("thin", "thin", thin), layer("black", "black", black)])],
         )
     }

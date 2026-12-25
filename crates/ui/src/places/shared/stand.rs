@@ -40,7 +40,7 @@ pub fn same(a: &[f64], b: &[f64]) -> bool {
 
 /// Where a master of `font` stands, with a value for every axis.
 pub fn values_of(font: &Font, master: &Master) -> Vec<f64> {
-    (0..font.axes.len()).map(|i| axes::design_value(&master.location, i)).collect()
+    (0..font.axes.len()).map(|i| master.location.design(&font.axes, i)).collect()
 }
 
 /// The master the font starts from.
@@ -103,9 +103,9 @@ impl Stand {
         let Some(origin) = origin(font) else { return Stand::default() };
         self.values.truncate(font.axes.len());
         for i in 0..font.axes.len() {
-            let home = axes::design_value(&origin.location, i);
+            let home = origin.location.design(&font.axes, i);
             let (low, high) = font.masters.iter().fold((home, home), |(low, high), master| {
-                let v = axes::design_value(&master.location, i);
+                let v = master.location.design(&font.axes, i);
                 (low.min(v), high.max(v))
             });
             let fit = |v: f64| if v.is_finite() { v.clamp(low, high) } else { home };

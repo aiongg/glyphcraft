@@ -653,8 +653,8 @@ fn two_kerned_masters(widen: f64) -> Font {
     let mut f = Font::new("Kern Test");
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(vec![
-        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..Master::default() },
-        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..Master::default() },
+        Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..Master::default() },
+        Master { id: "black".into(), name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..Master::default() },
     ]);
     let glyph = |name: &str, unicode: u32| {
         let mut g = Glyph::new(name);
@@ -720,7 +720,7 @@ fn opens_with_both_kernings(bytes: &[u8]) {
     let f = d.font;
     assert_eq!(f.masters.len(), 2);
     let pair = |at: f64, first: &str, second: &str| {
-        let master = f.masters.iter().find(|m| m.location.first().is_some_and(|l| (l - at).abs() < 0.5)).unwrap();
+        let master = f.masters.iter().find(|m| m.location.values().next().is_some_and(|l| (l - at).abs() < 0.5)).unwrap();
         f.kerning.ltr.get(&master.id, first, second)
     };
     assert_eq!(pair(100.0, "A", "V"), Some(-50.0));
@@ -775,8 +775,8 @@ fn metrics_and_vertical_metrics_follow_the_masters() {
     let mut f = Font::new("Vertical");
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(vec![
-        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..Master::default() },
-        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..Master::default() },
+        Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..Master::default() },
+        Master { id: "black".into(), name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..Master::default() },
     ]);
     for (id, ascender, descender) in [("thin", 800.0, -200.0), ("black", 860.0, -240.0)] {
         f.set_metric_pos(id, metric::ASCENDER, ascender).unwrap();
@@ -839,11 +839,11 @@ mod hinting {
         let mut f = Font::new("Hint Var");
         f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
         let masters = Arc::make_mut(&mut f.masters);
-        masters[0].location = vec![100.0];
+        masters[0].location = PerAxis::as_read(vec![100.0]);
         let mut bold = masters[0].clone();
         bold.id = "m02".into();
         bold.name = "Bold".into();
-        bold.location = vec![200.0];
+        bold.location = PerAxis::as_read(vec![200.0]);
         masters.push(bold);
         for i in 0..f.glyphs.len() {
             let mut g = f.glyphs.get_mut_at(i).unwrap();

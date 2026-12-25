@@ -438,7 +438,7 @@ fn beside(doc: &Doc, location: &[f64]) -> Option<(String, f64)> {
     let index = doc.along.or((!font.axes.is_empty()).then_some(0))?;
     let tag = font.axes.get(index)?.tag.clone();
     let at = axes::design_value(location, index);
-    let values = || font.masters.iter().map(|m| axes::design_value(&m.location, index));
+    let values = || font.masters.iter().map(|m| m.location.design(&font.axes, index));
     let way = if values().any(|v| v < at - APART) && !values().any(|v| v > at + APART) { -1.0 } else { 1.0 };
     let place = |v: f64| location.iter().enumerate().map(|(i, own)| if i == index { v } else { *own }).collect::<Vec<_>>();
     let mut held: Vec<Vec<f64>> = font.masters.iter().map(|m| family::full(font, &m.location)).collect();

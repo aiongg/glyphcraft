@@ -30,10 +30,10 @@ fn session() -> Session {
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let template = f.masters[0].clone();
     f.masters = Arc::new(vec![
-        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..template.clone() },
-        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..template },
+        Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..template.clone() },
+        Master { id: "black".into(), name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..template },
     ]);
-    let style = |name: &str, at: f64| Instance { name: name.into(), location: vec![at], ..Instance::default() };
+    let style = |name: &str, at: f64| Instance { name: name.into(), location: PerAxis::as_read(vec![at]), ..Instance::default() };
     f.instances = Arc::new(vec![style("Light", 300.0), style("Medium", 500.0), style("Bold", 700.0), style("Black", 900.0)]);
     let glyph = |name: &str, thin: Option<Path>, black: Option<Path>| {
         let mut g = Glyph::new(name);

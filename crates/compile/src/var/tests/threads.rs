@@ -22,7 +22,7 @@ fn many() -> Font {
     a.layers[0].shapes = vec![curved(100.0, Some(HoiCurve::Point { x: 450.0, y: -120.0 }))];
     a.layers[1].shapes = vec![curved(300.0, None)];
     drop(a);
-    Arc::make_mut(&mut f.instances).push(Instance { name: "Medium".into(), location: vec![500.0], ..Instance::default() });
+    Arc::make_mut(&mut f.instances).push(Instance { name: "Medium".into(), location: PerAxis::as_read(vec![500.0]), ..Instance::default() });
     f
 }
 

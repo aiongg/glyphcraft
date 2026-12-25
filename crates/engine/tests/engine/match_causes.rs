@@ -31,7 +31,7 @@ fn session(drawings: Vec<Vec<Shape>>) -> Session {
         let masters = Arc::make_mut(&mut font.masters);
         masters.clear();
         for i in 0..drawings.len() {
-            masters.push(Master { id: format!("m{i}"), name: format!("Weight {i}"), location: vec![300.0 + 100.0 * i as f64], ..Default::default() });
+            masters.push(Master { id: format!("m{i}"), name: format!("Weight {i}"), location: PerAxis::as_read(vec![300.0 + 100.0 * i as f64]), ..Default::default() });
         }
         let glyph = |name: &str, drawings: Vec<Vec<Shape>>| {
             let mut g = Glyph::new(name);

@@ -196,7 +196,7 @@ fn overlapping_with_a_program(text: &str) -> Font {
     }
     let instances = std::sync::Arc::make_mut(&mut f.instances);
     for name in ["Light", "Auto"] {
-        instances.push(glyphcraft_model::Instance { name: name.into(), location: vec![100.0], ..Default::default() });
+        instances.push(glyphcraft_model::Instance { name: name.into(), location: PerAxis::as_read(vec![100.0]), ..Default::default() });
     }
     instances[2].params.0.push(Param::new("Autohint", Value::Number(Number::int(1))));
     f
@@ -336,11 +336,11 @@ fn two_masters() -> Font {
 fn with_second_master(mut f: Font) -> Font {
     f.axes = vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     let masters = std::sync::Arc::make_mut(&mut f.masters);
-    masters[0].location = vec![100.0];
+    masters[0].location = PerAxis::as_read(vec![100.0]);
     let mut bold = masters[0].clone();
     bold.id = "m02".into();
     bold.name = "Bold".into();
-    bold.location = vec![200.0];
+    bold.location = PerAxis::as_read(vec![200.0]);
     masters.push(bold);
     for i in 0..f.glyphs.len() {
         let mut g = f.glyphs.get_mut_at(i).unwrap();
@@ -350,7 +350,7 @@ fn with_second_master(mut f: Font) -> Font {
         layer.info.hints.clear();
         g.layers.push(layer);
     }
-    let inst = glyphcraft_model::Instance { name: "Medium".into(), location: vec![150.0], ..Default::default() };
+    let inst = glyphcraft_model::Instance { name: "Medium".into(), location: PerAxis::as_read(vec![150.0]), ..Default::default() };
     f.instances = std::sync::Arc::new(vec![inst]);
     f
 }
@@ -480,10 +480,10 @@ fn only_the_masters_of_the_variable_font_decide_about_its_programs() {
         let mut other = masters[0].clone();
         other.id = "m03".into();
         other.name = "Other".into();
-        other.location = vec![150.0];
+        other.location = PerAxis::as_read(vec![150.0]);
         if let Some(ital) = ital {
             masters.iter_mut().for_each(|m| m.location.push(0.0));
-            other.location = vec![100.0, ital];
+            other.location = PerAxis::as_read(vec![100.0, ital]);
         }
         masters.push(other);
         for i in 0..f.glyphs.len() {
@@ -895,7 +895,7 @@ fn a_static_instance_at_an_intermediate_layer_takes_its_instructions() {
     let brace = len(&with_brace_layer());
     assert!(brace > 0 && brace < main, "the brace layer's one instruction, not the main master's six: {brace} against {main}");
     let mut away = with_brace_layer();
-    away.instances = std::sync::Arc::new(vec![glyphcraft_model::Instance { name: "Near".into(), location: vec![130.0], ..Default::default() }]);
+    away.instances = std::sync::Arc::new(vec![glyphcraft_model::Instance { name: "Near".into(), location: PerAxis::as_read(vec![130.0]), ..Default::default() }]);
     assert_eq!(len(&away), main, "between the layers the main master's instructions apply");
 }
 

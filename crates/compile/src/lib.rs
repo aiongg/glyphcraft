@@ -638,7 +638,7 @@ pub fn needs_instance_font(font: &Font, target: &Target) -> Option<usize> {
 pub fn instance_feature_axes(font: &Font, target: &Target) -> Option<(glyphcraft_features::fea_variable::FeatureAxes, Vec<f64>)> {
     let index = needs_instance_font(font, target)?;
     let inst = font.instances.get(index)?;
-    let location = (0..font.axes.len()).map(|i| glyphcraft_model::axes::design_value(&inst.location, i)).collect();
+    let location = (0..font.axes.len()).map(|i| inst.location.design(&font.axes, i)).collect();
     Some((glyphcraft_features::fea_variable::FeatureAxes::from_font(font), location))
 }
 

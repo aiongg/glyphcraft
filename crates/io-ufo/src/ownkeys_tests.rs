@@ -138,7 +138,7 @@ fn family() -> Font {
         Axis { name: "Italic".into(), tag: "ital".into(), hidden: true, values: vec![0.0, 1.0], ..Default::default() },
     ]
     .into();
-    Arc::make_mut(&mut f.masters)[0].location = vec![90.0, 0.0];
+    Arc::make_mut(&mut f.masters)[0].location = PerAxis::as_read(vec![90.0, 0.0]);
     f.instances = Arc::new(instances());
     f
 }
@@ -150,7 +150,7 @@ fn instances() -> Vec<Instance> {
         Instance { name: "VF".into(), kind: Some("variable".into()), id: Some("I-3".into()), ..Default::default() },
         Instance {
             name: "Bold".into(),
-            location: vec![700.0, 0.0],
+            location: PerAxis::as_read(vec![700.0, 0.0]),
             id: Some("I-1".into()),
             visible: false,
             exports: false,
@@ -166,7 +166,7 @@ fn instances() -> Vec<Instance> {
             user_data: glyphcraft_model::UserData(data),
             ..Default::default()
         },
-        Instance { name: "Icons".into(), location: vec![400.0, 1.0], kind: Some("iconSet".into()), ..Default::default() },
+        Instance { name: "Icons".into(), location: PerAxis::as_read(vec![400.0, 1.0]), kind: Some("iconSet".into()), ..Default::default() },
     ]
 }
 
@@ -227,12 +227,12 @@ fn two_masters() -> Font {
     for i in Arc::make_mut(&mut f.instances) {
         i.location.truncate(1);
     }
-    Arc::make_mut(&mut f.masters)[0].location = vec![400.0];
+    Arc::make_mut(&mut f.masters)[0].location = PerAxis::as_read(vec![400.0]);
     let mut bold = f.masters[0].clone();
     bold.id = "m02".into();
     bold.name = "Dark".into();
     // A designspace writes six decimals.
-    bold.location = vec![700.123_456_789];
+    bold.location = PerAxis::as_read(vec![700.123_456_789]);
     bold.visible = false;
     bold.metric_values[1].pos = 530.0;
     bold.metric_values.truncate(7);
@@ -296,7 +296,7 @@ fn with_older_origin_at(origin: &str) -> Font {
     masters.push(Master { id: "m02".into(), ..masters[0].clone() });
     for (m, (name, at)) in masters.iter_mut().zip([("Regular", 400.0), ("Dark", 700.0)]) {
         m.name = name.into();
-        m.location = vec![at];
+        m.location = PerAxis::as_read(vec![at]);
     }
     for i in 0..f.glyphs.len() {
         f.glyphs.get_mut_at(i).unwrap().layers.push(glyphcraft_model::Layer::new("m02", 500.0));
@@ -923,7 +923,7 @@ fn drawn() -> Font {
     use glyphcraft_model::{Annotation, AxisRule, Background, ColorLabel, Guide, Hint, Image, Layer, PartProperty, Path, Shape, SmartPole};
     let mut f = Font::new("Layers");
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
-    Arc::make_mut(&mut f.masters)[0].location = vec![400.0];
+    Arc::make_mut(&mut f.masters)[0].location = PerAxis::as_read(vec![400.0]);
     let mut future = glyphcraft_model::Extra::new();
     future.push(Family::Glyphs, "future", plist("(1, two)"));
     let guide = |x: f64| Guide { x, angle: 90.0, ..Default::default() };

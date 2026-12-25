@@ -39,13 +39,13 @@ fn app() -> GlyphCraftApp {
             let mut thin = font.default_master()?.clone();
             thin.id = "thin".into();
             thin.name = "Thin".into();
-            thin.location = vec![100.0];
+            thin.location = PerAxis::as_read(vec![100.0]);
             let mut black = thin.clone();
             black.id = "black".into();
             black.name = "Black".into();
-            black.location = vec![900.0];
+            black.location = PerAxis::as_read(vec![900.0]);
             font.masters = Arc::new(vec![thin, black]);
-            let instance = |name: &str, at: f64| Instance { name: name.into(), location: vec![at], ..Instance::default() };
+            let instance = |name: &str, at: f64| Instance { name: name.into(), location: PerAxis::as_read(vec![at]), ..Instance::default() };
             font.instances = Arc::new(vec![instance("Light", 300.0), instance("Regular", 500.0)]);
             let glyph = |name: &str, unicode: Option<u32>, width: f64| {
                 let mut g = Glyph::new(name);

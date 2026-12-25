@@ -985,8 +985,8 @@ mod tests {
         let mut bold = font.masters[0].clone();
         bold.id = "m02".into();
         bold.name = "Bold".into();
-        bold.location = vec![1000.0];
-        Arc::make_mut(&mut font.masters)[0].location = vec![400.0];
+        bold.location = PerAxis::as_read(vec![1000.0]);
+        Arc::make_mut(&mut font.masters)[0].location = PerAxis::as_read(vec![400.0]);
         Arc::make_mut(&mut font.masters).push(bold);
         let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
         for n in names {

@@ -87,7 +87,7 @@ impl Axis {
             return None;
         }
         let master = doc.font.master(&layer.master).ok()?;
-        let at = |i: usize| own.get(i).copied().flatten().unwrap_or_else(|| axes::design_value(&master.location, i));
+        let at = |i: usize| own.get(i).copied().flatten().unwrap_or_else(|| master.location.design(&font.axes, i));
         let beside = self.home.iter().enumerate().any(|(i, home)| i != self.index && (at(i) - home).abs() > APART);
         (!beside).then(|| at(self.index)).filter(|v| v.is_finite())
     }

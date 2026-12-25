@@ -115,9 +115,9 @@ fn place(ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Font, index: usize, place: &[
     location::head(ui, font);
     for (i, axis) in font.axes.iter().enumerate() {
         let now = axes::design_value(place, i);
-        let drawn = font.masters.iter().map(|m| axes::design_value(&m.location, i)).filter(|v| v.is_finite());
+        let drawn = font.masters.iter().map(|m| m.location.design(&font.axes, i)).filter(|v| v.is_finite());
         let (low, high) = drawn.fold((now, now), |(low, high), v| (low.min(v), high.max(v)));
-        let mut common: Vec<f64> = others().map(|other| axes::design_value(&other.location, i)).chain([now, low, high]).collect();
+        let mut common: Vec<f64> = others().map(|other| other.location.design(&font.axes, i)).chain([now, low, high]).collect();
         common.retain(|v| v.is_finite());
         common.sort_by(f64::total_cmp);
         common.dedup();

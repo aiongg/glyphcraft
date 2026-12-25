@@ -114,11 +114,11 @@ fn session() -> Session {
     font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let template = font.masters[0].clone();
     font.masters = Arc::new(vec![
-        Master { name: "Light".into(), location: vec![30.0], ..template.clone() },
-        Master { id: "bold".into(), name: "Bold".into(), location: vec![120.0], ..template },
+        Master { name: "Light".into(), location: PerAxis::as_read(vec![30.0]), ..template.clone() },
+        Master { id: "bold".into(), name: "Bold".into(), location: PerAxis::as_read(vec![120.0]), ..template },
     ]);
     font.instances = Arc::new(vec![
-        Instance { name: "Regular".into(), location: vec![75.0], ..Instance::default() },
+        Instance { name: "Regular".into(), location: PerAxis::as_read(vec![75.0]), ..Instance::default() },
         Instance { name: "VF".into(), kind: Some("variable".into()), ..Instance::default() },
     ]);
     font.add_glyph("_corner.one", Vec::new(), 600.0).unwrap();

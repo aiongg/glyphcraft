@@ -656,11 +656,11 @@ fn a_hundred_thousand_mapping_points() {
 
 #[test]
 fn nan_and_infinite_coordinates() {
-    probe_or_refused("NaN master", built(1, 2, |f| Arc::make_mut(&mut f.masters)[1].location = vec![f64::NAN]));
-    probe_or_refused("infinite master", built(1, 2, |f| Arc::make_mut(&mut f.masters)[1].location = vec![f64::INFINITY]));
+    probe_or_refused("NaN master", built(1, 2, |f| Arc::make_mut(&mut f.masters)[1].location = PerAxis::as_read(vec![f64::NAN])));
+    probe_or_refused("infinite master", built(1, 2, |f| Arc::make_mut(&mut f.masters)[1].location = PerAxis::as_read(vec![f64::INFINITY])));
     probe_or_refused(
         "NaN instance",
-        built(1, 2, |f| Arc::make_mut(&mut f.instances).push(Instance { name: "Odd".into(), location: vec![f64::NAN], ..Default::default() })),
+        built(1, 2, |f| Arc::make_mut(&mut f.instances).push(Instance { name: "Odd".into(), location: PerAxis::as_read(vec![f64::NAN]), ..Default::default() })),
     );
     for (what, coordinate) in [("NaN layer", f64::NAN), ("infinite layer", f64::NEG_INFINITY), ("far layer", 900_000.0), ("huge layer", 1e300)] {
         probe_or_refused(
@@ -714,7 +714,7 @@ fn ten_thousand_overlapping_alternate_ranges() {
 fn sixty_five_thousand_instances() {
     let mut s = hostile(1, 2, |f| {
         *Arc::make_mut(&mut f.instances) =
-            (0..65_535).map(|i| Instance { name: format!("I{i}"), location: vec![f64::from(i % 11)], ..Default::default() }).collect();
+            (0..65_535).map(|i| Instance { name: format!("I{i}"), location: PerAxis::as_read(vec![f64::from(i % 11)]), ..Default::default() }).collect();
     });
     probe("65,535 instances", &mut s);
 }

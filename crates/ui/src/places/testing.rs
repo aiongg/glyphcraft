@@ -24,14 +24,14 @@ pub fn font() -> Session {
     }
     s.edit("a second weight", |font| {
         font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
-        Arc::make_mut(&mut font.instances).push(Instance { name: "Medium".into(), location: vec![500.0], ..Instance::default() });
+        Arc::make_mut(&mut font.instances).push(Instance { name: "Medium".into(), location: PerAxis::as_read(vec![500.0]), ..Instance::default() });
         let mut bold = font.default_master()?.clone();
         bold.id = "m02".into();
         bold.name = "Bold".into();
-        bold.location = vec![900.0];
+        bold.location = PerAxis::as_read(vec![900.0]);
         let masters = Arc::make_mut(&mut font.masters);
         if let Some(light) = masters.first_mut() {
-            light.location = vec![100.0];
+            light.location = PerAxis::as_read(vec![100.0]);
         }
         masters.push(bold);
         let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();

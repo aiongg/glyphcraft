@@ -69,11 +69,11 @@ pub(crate) fn two_masters(regular: f64, bold: f64) -> Font {
     let mut f = Font::new("Vary Sans");
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     let mut masters = (*f.masters).clone();
-    masters[0].location = vec![regular];
+    masters[0].location = PerAxis::as_read(vec![regular]);
     let mut b = masters[0].clone();
     b.id = "m02".into();
     b.name = "Bold".into();
-    b.location = vec![bold];
+    b.location = PerAxis::as_read(vec![bold]);
     masters.push(b);
     f.masters = Arc::new(masters);
     let mut i = Glyph::new("I");
@@ -113,7 +113,7 @@ fn adjust_by_variation_interpolates_and_extrapolates_a_master_layer() {
 #[test]
 fn set_master_locations_moves_every_source_on_the_axis_through_one_map() {
     let mut f = two_masters(40.0, 160.0);
-    f.instances = Arc::new(vec![Instance { name: "Mid".into(), location: vec![100.0], ..Default::default() }]);
+    f.instances = Arc::new(vec![Instance { name: "Mid".into(), location: PerAxis::as_read(vec![100.0]), ..Default::default() }]);
     let mut glyph = Glyph::clone(f.glyph("I").unwrap());
     let mut brace = stem("m01", 250.0, 350.0);
     brace.id = "brace".into();
@@ -159,10 +159,10 @@ fn set_master_locations_moves_every_source_on_the_axis_through_one_map() {
 fn set_master_locations_moves_every_other_design_coordinate_of_the_font() {
     let mut f = two_masters(40.0, 160.0);
     let mapping = |regular: f64, bold: f64| set_axis_mappings(&Params::default(), "wght", &[(400.0, regular), (700.0, bold)]).unwrap();
-    let mut mid = Instance { name: "Mid".into(), location: vec![100.0], ..Default::default() };
+    let mut mid = Instance { name: "Mid".into(), location: PerAxis::as_read(vec![100.0]), ..Default::default() };
     mid.params.set("Local Interpolation", Plist::String(Str::new("120; include: I")));
     mid.params.set("InterpolationWeightY", Plist::Number(Number::int(160)));
-    let setting = Instance { kind: Some("variable".into()), location: vec![40.0], params: mapping(40.0, 160.0), ..Default::default() };
+    let setting = Instance { kind: Some("variable".into()), location: PerAxis::as_read(vec![40.0]), params: mapping(40.0, 160.0), ..Default::default() };
     f.instances = Arc::new(vec![mid, setting]);
     let mut pinned = Component::new("I", 0.0, 0.0);
     pinned.set_location(&BTreeMap::from([("wght".to_string(), 100.0)]));
@@ -432,7 +432,7 @@ fn special_layers_of_merged_fonts_follow_the_new_axes() {
     let mut light = static_font("Light", 300, 160.0, 260.0);
     let axis = |name: &str, tag: &str| Axis { name: name.into(), tag: tag.into(), ..Default::default() };
     light.axes = vec![axis("Width", "wdth"), axis("Weight", "wght")].into();
-    Arc::make_mut(&mut light.masters)[0].location = vec![100.0, 300.0];
+    Arc::make_mut(&mut light.masters)[0].location = PerAxis::as_read(vec![100.0, 300.0]);
     let layer = |id: &str, coordinates: &[Option<f64>], rules: &[(Option<f64>, Option<f64>)]| {
         let mut l = stem("m01", 200.0, 300.0);
         l.id = id.into();
@@ -478,7 +478,7 @@ fn special_layers_of_merged_fonts_follow_the_new_axes() {
     // On a Weight axis with other coordinates, 130 is no place on the new one.
     let mut other = static_font("Light", 300, 160.0, 260.0);
     other.axes = vec![axis("Weight", "wght")].into();
-    Arc::make_mut(&mut other.masters)[0].location = vec![40.0];
+    Arc::make_mut(&mut other.masters)[0].location = PerAxis::as_read(vec![40.0]);
     other.glyph_mut("I").unwrap().layers.push(layer("weight", &[Some(130.0)], &[]));
     let merged = merge_fonts(&[("Light".into(), Arc::new(other)), ("Bold".into(), Arc::new(static_font("Bold", 700, 320.0, 420.0)))]).unwrap();
     assert!(merged.glyph("I").unwrap().layers.iter().find(|l| l.id == "weight").unwrap().info.attrs.coordinates.is_empty());
@@ -487,7 +487,7 @@ fn special_layers_of_merged_fonts_follow_the_new_axes() {
     let with = |name: &str, weight: i64, own: &[(&str, f64)]| {
         let mut f = static_font(name, weight, 160.0, 260.0);
         f.axes = vec![axis("Weight", "wght")].into();
-        Arc::make_mut(&mut f.masters)[0].location = vec![weight as f64];
+        Arc::make_mut(&mut f.masters)[0].location = PerAxis::as_read(vec![weight as f64]);
         f.glyph_mut("I").unwrap().layers.extend(own.iter().map(|(id, at)| layer(id, &[Some(*at)], &[])));
         (name.to_string(), Arc::new(f))
     };

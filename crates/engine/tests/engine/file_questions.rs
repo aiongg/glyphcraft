@@ -90,9 +90,9 @@ fn a_family_into_one_ufo_is_refused_and_asks_nothing() {
         let mut bold = f.default_master()?.clone();
         bold.id = "m02".into();
         bold.name = "Bold".into();
-        bold.location = vec![900.0];
+        bold.location = PerAxis::as_read(vec![900.0]);
         let masters = Arc::make_mut(&mut f.masters);
-        masters[0].location = vec![100.0];
+        masters[0].location = PerAxis::as_read(vec![100.0]);
         masters.push(bold);
         Ok(())
     })

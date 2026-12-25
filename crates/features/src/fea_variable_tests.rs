@@ -290,8 +290,8 @@ fn masters_missing_number_values_read_zero() {
     font.numbers =
         Arc::new(vec![NumberDef { name: "gap".into(), extra: Default::default() }, NumberDef { name: "kern".into(), extra: Default::default() }]);
     font.masters = Arc::new(vec![
-        Master { id: "a".into(), name: "A".into(), location: vec![100.0], number_values: vec![10.0], ..Master::default() },
-        Master { id: "b".into(), name: "B".into(), location: vec![900.0], number_values: vec![30.0, 4.0], ..Master::default() },
+        Master { id: "a".into(), name: "A".into(), location: PerAxis::as_read(vec![100.0]), number_values: vec![10.0], ..Master::default() },
+        Master { id: "b".into(), name: "B".into(), location: PerAxis::as_read(vec![900.0]), number_values: vec![30.0, 4.0], ..Master::default() },
     ]);
     let axes = FeatureAxes::from_font(&font);
     assert_eq!(axes.masters[0].numbers, vec![("gap".to_string(), 10.0), ("kern".to_string(), 0.0)]);

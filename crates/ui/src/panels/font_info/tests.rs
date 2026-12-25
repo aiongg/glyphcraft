@@ -227,7 +227,7 @@ fn rows_know_their_master_by_its_id() {
 
     let style = of(&session, Scope::Instance, 0);
     edit(&mut session, |font| {
-        let new = glyphcraft_model::Instance { name: "Book".into(), location: vec![400.0], ..Default::default() };
+        let new = glyphcraft_model::Instance { name: "Book".into(), location: PerAxis::as_read(vec![400.0]), ..Default::default() };
         Arc::make_mut(&mut font.instances).insert(0, new);
     });
     assert!(![of(&session, Scope::Instance, 0), of(&session, Scope::Instance, 1)].contains(&style), "the list is another one");

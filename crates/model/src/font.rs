@@ -18,6 +18,7 @@ use crate::ids::{AxisId, StyleId};
 use crate::info::{Params, Properties, UserData};
 use crate::kerning::Kerning;
 use crate::layer_info::check_layer_info;
+use crate::per_axis::PerAxis;
 use crate::strike::BitmapStrike;
 use crate::{
     Extra, MAX_COMPONENT_DEPTH, MAX_COORDINATE, MAX_GLYPHS, MAX_OUTLINE_ELEMENTS, MAX_UNICODES, ModelError, UPM_RANGE, check_name, in_range,
@@ -351,9 +352,9 @@ pub struct Instance {
     /// The style name (may be empty: format version 4 keeps it among the instance's properties).
     #[serde(default)]
     pub name: String,
-    /// Design-space coordinates, parallel to [`Font::axes`].
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub location: Vec<f64>,
+    /// Design-space coordinates.
+    #[serde(default, skip_serializing_if = "PerAxis::is_empty")]
+    pub location: PerAxis<f64>,
     /// Whether the instance is exported.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub exports: bool,
@@ -457,7 +458,7 @@ impl Default for Instance {
         Self {
             style_id: StyleId::default(),
             name: String::new(),
-            location: Vec::new(),
+            location: PerAxis::default(),
             exports: true,
             properties: Properties::default(),
             params: Params::default(),
@@ -490,9 +491,9 @@ fn is_true(b: &bool) -> bool {
 pub struct Master {
     pub id: String,
     pub name: String,
-    /// Design-space coordinates, parallel to [`Font::axes`].
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub location: Vec<f64>,
+    /// Design-space coordinates.
+    #[serde(default, skip_serializing_if = "PerAxis::is_empty")]
+    pub location: PerAxis<f64>,
     /// Parallel to [`Font::metrics`]; may be shorter, and a missing value is zero.
     #[serde(default, rename = "metricValues", skip_serializing_if = "Vec::is_empty")]
     pub metric_values: Vec<MetricValue>,
@@ -1298,7 +1299,7 @@ impl Font {
         let label = |what: &str, name: &str| ModelError::NotFinite(format!("{what} `{name}`"));
         if changed(&self.masters, before.map(|b| &b.masters)) {
             for m in self.masters.iter() {
-                let lists = m.location.iter().chain(&m.stem_values).chain(&m.number_values).copied();
+                let lists = m.location.values().chain(&m.stem_values).chain(&m.number_values).copied();
                 let zones = m.zones.iter().flat_map(|z| [z.pos, z.size]);
                 let guides = m.guides.iter().flat_map(|g| [g.x, g.y, g.angle]);
                 if !finite(lists.chain(zones).chain(guides)) {
@@ -1319,7 +1320,7 @@ impl Font {
             let class = |c: &Option<StyleClass>| if let Some(StyleClass::Number(n)) = c { Some(*n) } else { None };
             for i in self.instances.iter() {
                 let classes = [class(&i.weight_class), class(&i.width_class)].into_iter().flatten();
-                if !finite(i.location.iter().copied().chain(i.interpolation.iter().map(|(_, w)| *w)).chain(classes)) {
+                if !finite(i.location.values().copied().chain(i.interpolation.iter().map(|(_, w)| *w)).chain(classes)) {
                     return Err(label("instance", &i.name));
                 }
             }

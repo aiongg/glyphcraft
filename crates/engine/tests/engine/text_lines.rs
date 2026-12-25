@@ -45,9 +45,9 @@ fn glyph(name: &str, unicode: Option<char>, width: f64, anchors: &[(&str, f64, f
 fn font() -> Font {
     let mut f = Font::new("Lines");
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
-    let master = |(id, at): (&&str, f64)| Master { id: (*id).into(), name: (*id).into(), location: vec![at], ..Master::default() };
+    let master = |(id, at): (&&str, f64)| Master { id: (*id).into(), name: (*id).into(), location: PerAxis::as_read(vec![at]), ..Master::default() };
     f.masters = Arc::new(MASTERS.iter().zip([100.0, 900.0]).map(master).collect());
-    f.instances = Arc::new(vec![Instance { name: "Regular".into(), location: vec![400.0], ..Instance::default() }]);
+    f.instances = Arc::new(vec![Instance { name: "Regular".into(), location: PerAxis::as_read(vec![400.0]), ..Instance::default() }]);
     let mut a = glyph("A", Some('A'), 600.0, &[("top", 300.0, 700.0)]);
     a.kern_groups.right = Some("A".into());
     let mut v = glyph("V", Some('V'), 560.0, &[]);

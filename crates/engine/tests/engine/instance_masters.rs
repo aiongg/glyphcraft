@@ -58,9 +58,9 @@ fn thin_bold() -> Session {
         let masters = Arc::make_mut(&mut f.masters);
         let thin = &mut masters[0];
         thin.name = "Thin".into();
-        thin.location = vec![100.0];
+        thin.location = PerAxis::as_read(vec![100.0]);
         let bold =
-            Master { id: "m02".into(), name: "Bold".into(), location: vec![700.0], metric_values: thin.metric_values.clone(), ..Default::default() };
+            Master { id: "m02".into(), name: "Bold".into(), location: PerAxis::as_read(vec![700.0]), metric_values: thin.metric_values.clone(), ..Default::default() };
         masters.push(bold);
     }
     f.set_metric_pos("m01", "x-height", 500.0).unwrap();
@@ -99,7 +99,7 @@ fn thin_bold() -> Session {
     k.ltr.set("m02", "T", "o", -100.0);
     let instances = Arc::make_mut(&mut f.instances);
     for (name, w) in [("Thin", 100.0), ("Light", 250.0), ("Regular", 400.0), ("Semibold", 550.0), ("Bold", 700.0)] {
-        instances.push(Instance { name: name.into(), location: vec![w], ..Instance::default() });
+        instances.push(Instance { name: name.into(), location: PerAxis::as_read(vec![w]), ..Instance::default() });
     }
     let mut s = Session::new();
     s.add_document(f, None).unwrap();
@@ -255,13 +255,13 @@ fn add_variable_font_setting_adds_a_variable_entry_and_warns_on_a_taken_name() {
 fn two_fonts() -> Session {
     let mut sans = Font::new("Sans");
     sans.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
-    Arc::make_mut(&mut sans.masters)[0].location = vec![400.0];
+    Arc::make_mut(&mut sans.masters)[0].location = PerAxis::as_read(vec![400.0]);
     let mut black = Font::new("Sans Black");
     black.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
     {
         let m = &mut Arc::make_mut(&mut black.masters)[0];
         m.name = "Black".into();
-        m.location = vec![900.0];
+        m.location = PerAxis::as_read(vec![900.0]);
     }
     black.glyph_mut("A").unwrap().layer_mut("m01").unwrap().shapes.push(Shape::Path(Path::rect(20.0, 0.0, 680.0, 700.0)));
     black.glyphs.remove("b");

@@ -570,7 +570,7 @@ fn target_master(font: &Font, target: &Target) -> Option<String> {
             let at = |m: &&glyphcraft_model::Master| {
                 let n = font.axes.len().max(m.location.len()).max(inst.location.len());
                 (0..n).all(|a| {
-                    let (x, y) = (glyphcraft_model::axes::design_value(&m.location, a), glyphcraft_model::axes::design_value(&inst.location, a));
+                    let (x, y) = (m.location.design(&font.axes, a), inst.location.design(&font.axes, a));
                     (x - y).abs() <= SAME_LOCATION
                 })
             };

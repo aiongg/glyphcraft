@@ -34,11 +34,11 @@ fn variable_font() -> Font {
     ]
     .into();
     let mut masters = (*f.masters).clone();
-    masters[0].location = vec![400.0, 100.0];
+    masters[0].location = PerAxis::as_read(vec![400.0, 100.0]);
     let mut bold = masters[0].clone();
     bold.id = "m02".into();
     bold.name = "Bold Condensed".into();
-    bold.location = vec![700.0, 75.0];
+    bold.location = PerAxis::as_read(vec![700.0, 75.0]);
     masters.push(bold);
     f.masters = Arc::new(masters);
     let glyphs = f
@@ -286,11 +286,11 @@ fn exportable_font() -> Font {
     let mut f = variable_font();
     let mut masters = (*f.masters).clone();
     masters[1].name = "Bold".into();
-    masters[1].location = vec![700.0, 100.0];
+    masters[1].location = PerAxis::as_read(vec![700.0, 100.0]);
     let mut condensed = masters[0].clone();
     condensed.id = "m03".into();
     condensed.name = "Condensed".into();
-    condensed.location = vec![400.0, 75.0];
+    condensed.location = PerAxis::as_read(vec![400.0, 75.0]);
     masters.push(condensed);
     f.masters = Arc::new(masters);
     let glyphs = f

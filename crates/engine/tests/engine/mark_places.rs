@@ -722,7 +722,7 @@ fn an_empty_layer_between_the_masters_gets_the_letters_side_by_side() {
     run(&mut s, "glyph.newGlyph", json!({"name": "c_e_acutecomb", "unicodes": []}));
     let mut font = s.font().unwrap().clone();
     for (master, at) in std::sync::Arc::make_mut(&mut font.masters).iter_mut().zip([100.0, 900.0]) {
-        master.location = vec![at];
+        master.location = PerAxis::as_read(vec![at]);
     }
     let of_e = font.glyph("e").unwrap().layers.clone();
     for (layer, from) in font.glyph_mut("c").unwrap().layers.iter_mut().zip(of_e) {

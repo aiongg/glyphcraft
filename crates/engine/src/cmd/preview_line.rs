@@ -338,7 +338,7 @@ fn location(p: &Params, font: &Font) -> Result<Option<Vec<f64>>> {
     }
     let origin = glyphcraft_model::axes::origin(font).or_else(|| font.masters.first()).ok_or_else(|| p.bad("the font has no master"))?;
     let at = |(i, axis): (usize, &glyphcraft_model::Axis)| match map.get(&axis.tag) {
-        None => Ok(glyphcraft_model::axes::design_value(&origin.location, i)),
+        None => Ok(origin.location.design(&font.axes, i)),
         Some(v) => v.as_f64().filter(|v| v.is_finite()).ok_or_else(|| p.bad(format!("`location`: `{}` must be a number", axis.tag))),
     };
     font.axes.iter().enumerate().map(at).collect::<Result<Vec<f64>>>().map(Some)

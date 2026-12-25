@@ -911,7 +911,7 @@ impl Session {
         doc.recovered = true;
         doc.set_ext(SavedAs(format));
         (doc.saved, doc.stamp) = match original {
-            Some((font, stamp)) => (Arc::new(font), Some(stamp)),
+            Some((font, stamp)) => (Arc::new(doc.ids.of_document(&font, &[&doc.font]).into_owned()), Some(stamp)),
             None => (Arc::new(Font::clone(&doc.font)), None),
         };
         if let Some(title) = title {

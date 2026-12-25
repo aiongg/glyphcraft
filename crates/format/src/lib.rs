@@ -120,6 +120,7 @@ pub fn write_to(font: &Font, to: &mut dyn Write) -> Result<u64, FormatError> {
     if least > MAX_BYTES {
         return Err(FormatError::TooLarge(least));
     }
+    let font = &*font.as_file();
     let mut value = glyph_parts::rest(font)?;
     let header = unknown::take_header(&mut value);
     let mut out = TextOut::begin(to, font.source.compressed)?;
@@ -560,7 +561,7 @@ mod tests {
 
     #[test]
     fn designspace_axis_fields_round_trip() {
-        use glyphcraft_model::{Axis, AxisLabel, AxisRange, LangName};
+        use glyphcraft_model::{Axis, AxisLabel, AxisRange, LangName, PerAxis};
         use std::sync::Arc;
         let mut font = Font::new("Axes");
         let de = |n: &str| LangName { language: "de".into(), name: n.into() };
@@ -586,7 +587,7 @@ mod tests {
             Axis { name: "Italic".into(), tag: "ital".into(), hidden: true, values: vec![0.0, 1.0], ..Default::default() },
         ]
         .into();
-        Arc::make_mut(&mut font.masters)[0].location = vec![400.0, 0.0];
+        Arc::make_mut(&mut font.masters)[0].location = PerAxis::as_read(vec![400.0, 0.0]);
         let bytes = save(&font).unwrap();
         assert_eq!(load(&bytes).unwrap(), font);
         assert_eq!(save(&load(&bytes).unwrap()).unwrap(), bytes);

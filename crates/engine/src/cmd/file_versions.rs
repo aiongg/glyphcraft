@@ -68,7 +68,7 @@ fn revert_to(s: &mut Session, v: &Value) -> Result<Value> {
     s.edit("Revert To Version", |f| {
         // The document keeps the format its file has.
         let format = f.source.clone();
-        *f = font;
+        *f = font.with_ids_of(&[f]).into_owned();
         f.source = format;
         Ok(())
     })?;

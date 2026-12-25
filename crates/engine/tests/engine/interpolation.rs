@@ -53,12 +53,12 @@ fn session_with(extra: Vec<Glyph>) -> Session {
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let template = f.masters[0].clone();
     f.masters = Arc::new(vec![
-        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..template.clone() },
-        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..template },
+        Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..template.clone() },
+        Master { id: "black".into(), name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..template },
     ]);
     f.instances = Arc::new(vec![
-        Instance { name: "Regular".into(), location: vec![400.0], ..Instance::default() },
-        Instance { name: "ExtraBlack".into(), location: vec![1000.0], exports: false, ..Instance::default() },
+        Instance { name: "Regular".into(), location: PerAxis::as_read(vec![400.0]), ..Instance::default() },
+        Instance { name: "ExtraBlack".into(), location: PerAxis::as_read(vec![1000.0]), exports: false, ..Instance::default() },
         Instance { name: "VF".into(), kind: Some("variable".into()), ..Instance::default() },
     ]);
     let mut intermediate = layer("thin", "i500", 350.0, vec![rect(0.0, 120.0), rect(200.0, 220.0)]);

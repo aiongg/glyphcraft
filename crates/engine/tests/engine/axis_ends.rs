@@ -58,7 +58,7 @@ fn family() -> Font {
             .iter()
             .map(|(name, _, at)| Instance {
                 name: (*name).into(),
-                location: vec![*at],
+                location: PerAxis::as_read(vec![*at]),
                 weight_class: Some(StyleClass::Name((*name).into())),
                 ..Instance::default()
             })
@@ -230,7 +230,7 @@ fn a_stated_range_gets_smaller_and_a_falling_map_ends_on_its_own_side() {
 #[test]
 fn a_style_that_lay_beyond_the_masters_before_stays_as_it_was() {
     let mut font = family();
-    Arc::make_mut(&mut font.instances).push(Instance { name: "Hairline".into(), location: vec![5.0], ..Instance::default() });
+    Arc::make_mut(&mut font.instances).push(Instance { name: "Hairline".into(), location: PerAxis::as_read(vec![5.0]), ..Instance::default() });
     let mut s = open(font);
     write_map(&mut s, &STYLES.map(|(_, user, design)| (user, design)));
     run(&mut s, "font.master.remove", json!({"masters": ["bold"]}));
@@ -284,7 +284,7 @@ fn an_end_typed_inside_the_axis_cuts_it_there() {
 #[test]
 fn an_end_typed_switches_off_what_it_leaves_out_whatever_the_map_is() {
     let mut font = family();
-    Arc::make_mut(&mut font.instances).push(Instance { name: "Hairline".into(), location: vec![5.0], ..Instance::default() });
+    Arc::make_mut(&mut font.instances).push(Instance { name: "Hairline".into(), location: PerAxis::as_read(vec![5.0]), ..Instance::default() });
 
     // Falling: the heaviest drawing stands at the lowest number.
     let mut s = open(font);
@@ -330,7 +330,7 @@ fn an_end_typed_leaves_out_a_style_no_master_reached() {
     let mut font = family();
     font.axes.edit()[0].range = Some(AxisRange { minimum: 20.0, default: 80.0, maximum: 250.0 });
     let more = [("Black", 220.0), ("Ultra", 300.0)];
-    Arc::make_mut(&mut font.instances).extend(more.map(|(name, at)| Instance { name: name.into(), location: vec![at], ..Instance::default() }));
+    Arc::make_mut(&mut font.instances).extend(more.map(|(name, at)| Instance { name: name.into(), location: PerAxis::as_read(vec![at]), ..Instance::default() }));
     let mut s = open(font);
     let r = run(&mut s, "font.axes.setEnds", json!({"axis": "wght", "maximum": 150}));
     assert_eq!(ends(&s, 0), (20.0, 80.0, 150.0));

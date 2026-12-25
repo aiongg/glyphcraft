@@ -148,7 +148,7 @@ fn places_that_differ_in_weight_alone_share_a_row_that_outlasts_a_change_of_the_
     // Another place of a master makes another row.
     desk.session
         .edit("a master moves", |font| {
-            std::sync::Arc::make_mut(&mut font.masters)[3].location = vec![800.0, 72.0];
+            std::sync::Arc::make_mut(&mut font.masters)[3].location = PerAxis::as_read(vec![800.0, 72.0]);
             Ok(())
         })
         .unwrap();

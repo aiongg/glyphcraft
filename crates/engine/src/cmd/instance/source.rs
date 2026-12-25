@@ -1596,7 +1596,7 @@ mod tests {
         let document = r#"<designspace format="5.0"><rules><rule name="r"><conditionset><condition name="Weight" minimum="600" maximum="700"/></conditionset><sub name="A" with="B"/></rule></rules></designspace>"#;
         std::sync::Arc::make_mut(&mut font.extra).push(Family::Designspace, "document", PValue::String(document.into()));
         for (at, want) in [(500.0, "A"), (650.0, "B")] {
-            let inst = Instance { location: vec![at], ..Default::default() };
+            let inst = Instance { location: PerAxis::as_read(vec![at]), ..Default::default() };
             assert_eq!(names_in_instance(&font, &inst, &["A".to_string()]), HashSet::from([want.to_string()]), "at {at}");
         }
     }

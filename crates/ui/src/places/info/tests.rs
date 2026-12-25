@@ -280,7 +280,7 @@ fn a_style_becomes_the_bold_one_of_another() {
     t.app
         .session
         .edit("a second style", |font| {
-            Arc::make_mut(&mut font.instances).push(Instance { name: "Book".into(), location: vec![400.0], ..Instance::default() });
+            Arc::make_mut(&mut font.instances).push(Instance { name: "Book".into(), location: PerAxis::as_read(vec![400.0]), ..Instance::default() });
             Ok(())
         })
         .unwrap();

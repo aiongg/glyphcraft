@@ -439,7 +439,7 @@ impl View {
         let master = font.master(id).ok()?;
         Some(Weight {
             name: master.name.clone(),
-            location: (0..font.axes.len()).map(|i| axes::design_value(&master.location, i)).collect(),
+            location: (0..font.axes.len()).map(|i| master.location.design(&font.axes, i)).collect(),
             drawn: Some(id.to_string()),
             blend: vec![(id.to_string(), 1.0)],
             ..weight.clone()

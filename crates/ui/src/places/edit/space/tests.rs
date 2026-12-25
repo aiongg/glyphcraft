@@ -295,11 +295,11 @@ fn mono() -> TestApp {
     let mut s = font_of(&codes, &[]);
     s.edit("a second weight", |font| {
         font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
-        Arc::make_mut(&mut font.instances).push(Instance { name: "Medium".into(), location: vec![500.0], ..Instance::default() });
+        Arc::make_mut(&mut font.instances).push(Instance { name: "Medium".into(), location: PerAxis::as_read(vec![500.0]), ..Instance::default() });
         let mut bold = font.default_master()?.clone();
         (bold.id, bold.name, bold.location) = ("m02".into(), "Bold".into(), vec![900.0]);
         let masters = Arc::make_mut(&mut font.masters);
-        masters[0].location = vec![100.0];
+        masters[0].location = PerAxis::as_read(vec![100.0]);
         masters.push(bold);
         let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
         for name in names {

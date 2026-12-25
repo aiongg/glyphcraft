@@ -139,12 +139,12 @@ fn a_variable_font_setting_first_shows_only_active_and_name() {
     let mut s = session_with(|font| {
         font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
         let instances = Arc::make_mut(&mut font.instances);
-        instances[0].location = vec![400.0];
+        instances[0].location = PerAxis::as_read(vec![400.0]);
         instances.push(Instance {
             name: "VF".into(),
             kind: Some("variable".into()),
             weight_class: Some(StyleClass::Number(700.0)),
-            location: vec![900.0],
+            location: PerAxis::as_read(vec![900.0]),
             ..Default::default()
         });
     });

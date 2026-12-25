@@ -47,15 +47,15 @@ fn instance_app() -> GlyphCraftApp {
             let mut thin = font.default_master()?.clone();
             thin.id = "thin".into();
             thin.name = "Thin".into();
-            thin.location = vec![100.0];
+            thin.location = PerAxis::as_read(vec![100.0]);
             let mut black = thin.clone();
             black.id = "black".into();
             black.name = "Black".into();
-            black.location = vec![900.0];
+            black.location = PerAxis::as_read(vec![900.0]);
             font.masters = Arc::new(vec![thin, black]);
             font.instances = Arc::new(vec![
-                Instance { name: "Light".into(), location: vec![300.0], ..Instance::default() },
-                Instance { name: "Regular".into(), location: vec![500.0], ..Instance::default() },
+                Instance { name: "Light".into(), location: PerAxis::as_read(vec![300.0]), ..Instance::default() },
+                Instance { name: "Regular".into(), location: PerAxis::as_read(vec![500.0]), ..Instance::default() },
                 Instance { name: "Variable".into(), kind: Some("variable".into()), ..Instance::default() },
             ]);
             let glyph = |name: &str, unicode: u32, thin: f64, black: f64| {

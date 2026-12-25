@@ -149,7 +149,7 @@ pub fn plan(doc: &Doc, which: Which, held: usize) -> Option<Plan> {
         (false, c) if c > 325.0 => 300.0,
         _ => further(class, heavier)?,
     };
-    let here = weight_axis.map_or(class, |i| axes::design_value(&master.location, i));
+    let here = weight_axis.map_or(class, |i| master.location.design(&font.axes, i));
     Some(Plan { name: names::suggest(font, to), class: to, at: here + to - class, how: How::Second { here, class } })
 }
 
@@ -291,7 +291,7 @@ pub fn of_drawings(font: &Font) -> Vec<Value> {
     let weight_axis = font.axes.iter().position(|a| a.tag == "wght");
     let one = |m: &Master| {
         let name = font.master_name(m);
-        let class = weight_axis.map(|i| axes::mapping(font, i).to_user(axes::design_value(&m.location, i))).or_else(|| names::class_of(name));
+        let class = weight_axis.map(|i| axes::mapping(font, i).to_user(m.location.design(&font.axes, i))).or_else(|| names::class_of(name));
         style(font, name, places(font, &m.location), class.unwrap_or(400.0))
     };
     font.masters.iter().map(one).collect()

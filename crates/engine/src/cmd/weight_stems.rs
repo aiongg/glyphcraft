@@ -129,7 +129,7 @@ impl Meter {
                 *slot = v;
             }
         }
-        let on = font.masters.iter().filter(|m| on_line(&home, &m.location, axis)).map(|m| axes::design_value(&m.location, axis));
+        let on = font.masters.iter().filter(|m| on_line(&home, &m.location, axis)).map(|m| m.location.design(&font.axes, axis));
         let drawn = sorted(on.collect());
         if drawn.len() < 2 {
             return Err(p.bad(format!("the line along `{tag}` has fewer than two masters, so the glyph is as thick everywhere")));
@@ -287,7 +287,7 @@ fn even_stems(s: &mut Session, v: &Value) -> Result<Value> {
         .iter()
         .enumerate()
         .filter(|(_, i)| i.kind.is_none() && on_line(&meter.home, &i.location, meter.axis))
-        .map(|(i, instance)| (i, axes::design_value(&instance.location, meter.axis)))
+        .map(|(i, instance)| (i, instance.location.design(&font.axes, meter.axis)))
         .collect();
     let (mut steps, mut moves) = (Vec::new(), Vec::new());
     let drawn = meter.drawn.clone();
@@ -375,8 +375,8 @@ fn set_places(s: &mut Session, v: &Value) -> Result<Value> {
         moves.push((from, to));
     }
     let is_static = |i: &&glyphcraft_model::Instance| i.kind.is_none();
-    let styles: Vec<f64> = font.instances.iter().filter(is_static).map(|i| axes::design_value(&i.location, axis)).collect();
-    let masters: Vec<f64> = font.masters.iter().map(|m| axes::design_value(&m.location, axis)).collect();
+    let styles: Vec<f64> = font.instances.iter().filter(is_static).map(|i| i.location.design(&font.axes, axis)).collect();
+    let masters: Vec<f64> = font.masters.iter().map(|m| m.location.design(&font.axes, axis)).collect();
     for (from, _) in &moves {
         if masters.iter().any(|v| (v - from).abs() < APART) {
             return Err(p.bad(format!("a master lies at {from} on `{tag}`: only calculated styles move")));
@@ -414,8 +414,8 @@ fn set_places(s: &mut Session, v: &Value) -> Result<Value> {
         }
         let mut changed = Vec::new();
         for (i, instance) in instances.iter_mut().enumerate().filter(|(_, i)| i.kind.is_none()) {
-            let Some(to) = moved(&moves, axes::design_value(&instance.location, axis)) else { continue };
-            instance.location = (0..count).map(|k| if k == axis { to } else { axes::design_value(&instance.location, k) }).collect();
+            let Some(to) = moved(&moves, instance.location.design(&font.axes, axis)) else { continue };
+            instance.location = (0..count).map(|k| if k == axis { to } else { instance.location.design(&font.axes, k) }).collect();
             changed.push(i);
         }
         Ok(changed)

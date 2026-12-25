@@ -45,7 +45,7 @@ fn location(font: &Font, l: &Layer) -> Vec<f64> {
                 .get(i)
                 .copied()
                 .flatten()
-                .unwrap_or_else(|| master.map_or(0.0, |m| glyphcraft_model::axes::design_value(&m.location, i)))
+                .unwrap_or_else(|| master.map_or(0.0, |m| m.location.design(&font.axes, i)))
         })
         .collect()
 }

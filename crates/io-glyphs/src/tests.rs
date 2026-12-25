@@ -671,7 +671,7 @@ fn version_2_axis_values_name_parts_stems_and_instances_are_fields() {
 fn version_2_writes_axis_values_except_defaults() {
     let mut font = read(&v2_design()).unwrap();
     let m = &mut std::sync::Arc::make_mut(&mut font.masters)[0];
-    m.location = vec![100.0, 120.0, 12.0];
+    m.location = PerAxis::as_read(vec![100.0, 120.0, 12.0]);
     std::sync::Arc::make_mut(&mut font.instances)[0].exports = true;
     let out = write(&font).unwrap();
     assert!(!out.contains("weightValue"), "the default is left out: {out}");

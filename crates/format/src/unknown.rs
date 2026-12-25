@@ -472,7 +472,7 @@ pub fn take_header(font: &mut Value) -> Vec<(String, Value)> {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 mod tests {
-    use glyphcraft_model::{Axis, AxisRange, Component, Font, Group, Shape, Transform};
+    use glyphcraft_model::{Axis, AxisRange, Component, Font, Group, PerAxis, Shape, Transform};
     use serde_json::json;
 
     use super::*;
@@ -498,7 +498,7 @@ mod tests {
             range: Some(AxisRange { minimum: 100.0, default: 400.0, maximum: 900.0 }),
             ..Default::default()
         });
-        std::sync::Arc::make_mut(&mut font.masters)[0].location = vec![400.0];
+        std::sync::Arc::make_mut(&mut font.masters)[0].location = PerAxis::as_read(vec![400.0]);
         {
             let mut a = font.glyph_mut("A").unwrap();
             let transform = Transform::Decomposed { pos: (10.0, 0.0), scale: (1.0, 1.0), angle: 0.0, slant: (0.0, 0.0) };

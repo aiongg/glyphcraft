@@ -38,9 +38,9 @@ fn two_masters() -> Font {
     .into();
     let masters = Arc::make_mut(&mut font.masters);
     if let Some(regular) = masters.first_mut() {
-        regular.location = vec![400.0];
+        regular.location = PerAxis::as_read(vec![400.0]);
     }
-    let bold = Master { id: "m02".into(), name: "Bold".into(), location: vec![700.0], ..masters[0].clone() };
+    let bold = Master { id: "m02".into(), name: "Bold".into(), location: PerAxis::as_read(vec![700.0]), ..masters[0].clone() };
     masters.push(bold);
     Arc::make_mut(&mut font.extra).push(Family::Designspace, "defaultSource", Value::String("m01".into()));
     font

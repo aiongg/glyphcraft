@@ -774,12 +774,12 @@ fn two_masters() -> Session {
     f.numbers = Arc::new(vec![NumberDef { name: "gap".into(), ..Default::default() }]);
     let mut masters = (*f.masters).clone();
     masters[0].name = "Regular".into();
-    masters[0].location = vec![400.0];
+    masters[0].location = PerAxis::as_read(vec![400.0]);
     masters[0].number_values = vec![-100.0];
     let mut bold = masters[0].clone();
     bold.id = "m02".into();
     bold.name = "Bold".into();
-    bold.location = vec![700.0];
+    bold.location = PerAxis::as_read(vec![700.0]);
     bold.number_values = vec![100.0];
     masters.push(bold);
     f.masters = Arc::new(masters);
@@ -796,7 +796,7 @@ fn two_masters() -> Session {
         })
         .collect();
     f.glyphs = GlyphTable::from_glyphs(glyphs);
-    Arc::make_mut(&mut f.instances).push(Instance { name: "Middle".into(), location: vec![550.0], exports: true, ..Default::default() });
+    Arc::make_mut(&mut f.instances).push(Instance { name: "Middle".into(), location: PerAxis::as_read(vec![550.0]), exports: true, ..Default::default() });
     let mut s = Session::new();
     s.add_document(f, None).unwrap();
     s

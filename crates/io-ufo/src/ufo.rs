@@ -4975,7 +4975,7 @@ mod tests {
     fn layered() -> Font {
         use glyphcraft_model::{AxisRule, Background, Guide, Image, PaletteEntry};
         let mut font = Font::new("Layers");
-        Arc::make_mut(&mut font.masters)[0].location = vec![400.0];
+        Arc::make_mut(&mut font.masters)[0].location = PerAxis::as_read(vec![400.0]);
         let mut a = font.glyph_mut("A").unwrap();
         let rect = || Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0));
         {
