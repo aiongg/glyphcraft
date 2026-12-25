@@ -134,6 +134,7 @@ const WINDOW_DIALOGS: &[(&str, Answer)] = &[
     ("settings_text.rs", Query("settings.exportText")),
     ("shape_order.rs", Dialogs(&["dialog.shapeOrder"])),
     ("sidebar_filters.rs", Dialogs(&["dialog.listFilterEditor", "dialog.missingGlyphs", "dialog.smartFilterEditor"])),
+    ("simplify.rs", Dialogs(&["dialog.simplifyPath"])),
     ("smart_settings.rs", Query("smartGlyph.listProperties")),
     ("start_window.rs", Query("glyphData.glyphSets")),
     ("status_definitions.rs", Dialogs(&["dialog.statusDefinitions"])),
@@ -180,6 +181,7 @@ const NOT_DIALOGS: &[&str] = &[
     "tests.rs",
     "tt/mod.rs",
     "tt/wire_tests.rs",
+    "whole_tests.rs",
     "windows.rs",
     "windows_tests.rs",
     // The arrangement is the window's own: no other host has it.
