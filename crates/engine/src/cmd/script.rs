@@ -276,8 +276,12 @@ fn read_file(s: &mut Session, p: &Params, name: &str, in_run: bool) -> Result<Lo
             .ok_or_else(|| p.bad(format!("{name}: the macro reads more than {} MiB of macro files in all", MAX_MACRO_RUN_BYTES >> 20)))?;
     }
     let m = Macro::parse(&bytes).map_err(|e| p.bad(format!("{name}: {e}")))?;
-    let key = std::fs::canonicalize(path).map_or_else(|_| name.to_string(), |c| c.display().to_string());
-    Ok(LoadedMacro { key: format!("file:{key}"), path: name.to_string(), m: Arc::new(m) })
+    Ok(LoadedMacro { key: file_key(path), path: name.to_string(), m: Arc::new(m) })
+}
+
+/// The key of the macro file `path` ([`LoadedMacro::key`]).
+fn file_key(path: &Path) -> String {
+    format!("file:{}", std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()).display())
 }
 
 /// The arguments of a run: `args`, with `glyphs` and `layers` given beside it.
@@ -601,6 +605,7 @@ fn save_action_set(s: &mut Session, value: &Value) -> Result<Value> {
         Some(path) => {
             let target = PathBuf::from(path);
             write_macro(&p, &target, &m, replace)?;
+            s.extensions_mut().forget_loaded(&file_key(&target));
             target
         }
         None => save_in_folder(s, &p, name, &m, replace)?,
