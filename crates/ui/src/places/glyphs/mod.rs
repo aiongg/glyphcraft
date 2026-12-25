@@ -908,7 +908,7 @@ impl Glyphs {
         let rect = ui.allocate_space(egui::vec2(wide, part::field())).1;
         let opener = button.show(ui, rect);
         let chevron = egui::Rect::from_center_size(pos2(rect.right() - part::L, rect.center().y), egui::Vec2::splat(part::CHEVRON));
-        kit::icon::paint(ui.painter(), chevron, Icon::Down, part::CHEVRON, Look::of(ui).quiet);
+        kit::icon::paint(ui.painter(), kit::Way::of(rect).rect(chevron), Icon::Down, part::CHEVRON, Look::of(ui).quiet);
         let sorts = [
             panel::Choice::new(Sort::Alphabet, words.alphabet.as_str()),
             panel::Choice::new(Sort::Unicode, words.unicode.as_str()),
@@ -960,7 +960,7 @@ impl Glyphs {
         }
     }
 
-    /// What narrows the grid, each with a cross: the one way back.
+    /// What narrows the grid, each with a cross: the one way back. The chips end at `end`, counted from the left of the row.
     fn chips(&mut self, ui: &mut Ui, end: f32, words: &GlyphsWords) {
         let kinds = Env::of(ui).words::<LetterWords>();
         let mut sets: Vec<Set> = Vec::new();
@@ -968,22 +968,22 @@ impl Glyphs {
             sets.push(self.show.set.clone());
         }
         sets.extend(self.show.also.iter().cloned());
-        let line = ui.available_rect_before_wrap();
+        let way = kit::Way::of(ui.max_rect());
+        let line = way.rect(ui.available_rect_before_wrap());
         let room = egui::vec2((end - line.left()).max(0.0), part::chip());
         if sets.is_empty() || room.x <= 0.0 {
             return;
         }
-        let rect = egui::Rect::from_min_size(pos2(line.left(), line.center().y - room.y / 2.0), room);
+        let rect = way.rect(egui::Rect::from_min_size(pos2(line.left(), line.center().y - room.y / 2.0), room));
         let names: Vec<String> = sets.iter().map(|set| self.set_name(set, words, &kinds)).collect();
         // One line that scrolls: every chip can be reached and taken off.
         let text = Look::of(ui).text;
         let wide: f32 = names.iter().map(|name| kit::lay(ui.painter(), name, font(part::TEXT), text).size().x.ceil() + CHIP_ROOM).sum();
         let done = kit::part(ui, rect, "chips", Layout::top_down(Align::Min), |ui| {
-            let row = egui::ScrollArea::horizontal().id_salt("chips").show(ui, |ui| {
+            kit::way::scroll_row(ui, "chips", |ui| {
                 let all = ui.allocate_space(egui::vec2(wide.max(room.x), part::chip())).1;
                 kit::part(ui, all, "row", Layout::top_down(Align::Min), |ui| panel::tags(ui, &names, "", words.remove_filter.as_str()))
-            });
-            row.inner
+            })
         });
         let Some(panel::Tag::Remove(nth)) = done else { return };
         match sets.get(nth) {
@@ -1055,7 +1055,7 @@ impl Place for Glyphs {
         // The chips take what the slider and the plus leave.
         let right = ui.max_rect().right() - SLIDER - part::slot() - 4.0 * part::S;
         self.chips(ui, right, &words);
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        ui.with_layout(kit::from_end(Align::Center), |ui| {
             let side = part::slot();
             let at = ui.allocate_space(egui::vec2(side, side)).1;
             if IconButton::new(Icon::Plus, words.add.as_str()).key("+").show(ui, at).clicked() {
@@ -1151,8 +1151,10 @@ impl Place for Glyphs {
         });
         if let Some(line) = &self.enter_adds {
             let top = (paper.top() + self.grid.end()).min(paper.bottom());
-            let at = pos2(whole.left() + grid::SIDE + gap::XS, top + ADDS / 2.0);
-            kit::lay_line(ui, at, line, bold(ADDS_TEXT), Look::of(ui).text, whole.width() - 2.0 * grid::SIDE);
+            let wide = whole.width() - 2.0 * grid::SIDE;
+            let room = egui::Rect::from_min_size(pos2(whole.left() + grid::SIDE + gap::XS, top), egui::vec2(wide, ADDS));
+            let at = pos2(kit::Way::of(whole).rect(room).left(), top + ADDS / 2.0);
+            kit::lay_line(ui, at, line, bold(ADDS_TEXT), Look::of(ui).text, wide);
         }
         self.act(hits, cx, &words);
         self.table.tend(&cx.view.doc.font);

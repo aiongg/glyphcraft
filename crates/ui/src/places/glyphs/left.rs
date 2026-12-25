@@ -16,7 +16,7 @@ use super::{Glyphs, GlyphsWords, fill};
 use crate::app::sidebar::path_value;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, HeadIcon, MenuRow, Row, Section};
-use crate::places::kit::{self, Icon};
+use crate::places::kit::{self, Icon, Way};
 use crate::places::shared::cell;
 use crate::places::shared::language_list::Row as Listed;
 use crate::places::shared::letters::LetterWords;
@@ -35,25 +35,29 @@ const FOUND: usize = 12;
 /// Most tags listed; the search finds the others.
 const MAX_TAGS: usize = 100;
 
-/// The letters `names` in `rect`, in the weight the font starts from, whatever weight one holds.
+/// The letters `names` in `rect`, a list from where one begins to read, in the weight the font starts from, whatever weight
+/// one holds.
 fn letters(ui: &Ui, cx: &PlaceCx<'_>, rect: Rect, names: &[Arc<str>]) {
     let look = Look::of(ui);
     let view = cx.view.at(cx.view.doc.start);
     let scale = SAMPLE / (view.em() as f32).max(1.0);
     let clip = ui.painter().with_clip_rect(ui.clip_rect().intersect(rect));
+    let way = Way::of(rect);
     let mut at = rect.left();
     for name in names.iter().filter(|name| view.doc.font.glyph(name).is_some()) {
         if !cell::stands(&view, name) {
             let wide = cell::width(&clip, look, &view, name, SAMPLE, scale).min((rect.right() - at).max(0.0));
-            cell::pale(&clip, look, &view, name, Rect::from_min_size(pos2(at, rect.top()), vec2(wide, rect.height())));
+            cell::pale(&clip, look, &view, name, way.rect(Rect::from_min_size(pos2(at, rect.top()), vec2(wide, rect.height()))));
             at += wide.max(4.0);
             continue;
         }
         let letter = view.get(name);
         // A mark without a width stands left of its origin.
         let back = letter.bounds.map_or(0.0, |b| b.x0.min(0.0)) as f32 * scale;
-        cx.ink.letter(&clip, &letter, pos2(at - back, rect.center().y + SAMPLE * 0.3), scale, look.text);
-        at += (letter.width as f32 * scale - back).max(4.0);
+        let wide = (letter.width as f32 * scale - back).max(4.0);
+        let left = way.rect(Rect::from_x_y_ranges(at..=at + wide, rect.y_range())).left();
+        cx.ink.letter(&clip, &letter, pos2(left - back, rect.center().y + SAMPLE * 0.3), scale, look.text);
+        at += wide;
     }
 }
 
@@ -68,7 +72,7 @@ fn bar(ui: &Ui, row: &Response, drawn: usize, all: usize) {
     ui.painter().rect_filled(track, 1.0, look.track);
     let part = (drawn as f32 / all as f32).clamp(0.0, 1.0);
     let done = Rect::from_min_max(track.min, pos2(track.left() + track.width() * part, track.bottom()));
-    ui.painter().rect_filled(done, 1.0, look.marks.get(2).copied().unwrap_or(look.hold));
+    ui.painter().rect_filled(Way::of(track).rect(done), 1.0, look.marks.get(2).copied().unwrap_or(look.hold));
 }
 
 fn dot(ui: &Ui, rect: Rect, colour: Color32) {

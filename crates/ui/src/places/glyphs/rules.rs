@@ -19,7 +19,7 @@ use super::{Glyphs, GlyphsWords, dialog, fill};
 use crate::app::sidebar::path_value;
 use crate::dialogs::sidebar_filters::new_set_name;
 use crate::places::kit::panel::{self, Button, Choice, DialogPress, IconButton, List, Segment, Text};
-use crate::places::kit::{self, Icon};
+use crate::places::kit::{self, Icon, Way};
 use crate::places::shared::letters::LetterWords;
 use crate::places::shared::mine::{self, Shelf};
 use crate::places::tokens::part;
@@ -336,7 +336,7 @@ fn columns(ui: &mut Ui) -> [Rect; 4] {
     let property = Rect::from_min_size(rect.min, vec2(PROPERTY.min(half), rect.height()));
     let comparison = Rect::from_min_size(pos2(property.right() + part::S, rect.top()), vec2(COMPARISON.min(half), rect.height()));
     let value = Rect::from_min_max(pos2(comparison.right() + part::S, rect.top()), pos2(right, rect.bottom()));
-    [property, comparison, value, trash]
+    [property, comparison, value, trash].map(|at| Way::of(rect).rect(at))
 }
 
 impl Page<'_> {
@@ -366,7 +366,7 @@ impl Page<'_> {
         }
         let button = Button::new(self.words.add.as_str()).icon(Icon::Plus).off(!self.room);
         let row = panel::one(ui);
-        let rect = Rect::from_min_size(row.min, vec2(button.width(ui).min(row.width()), row.height()));
+        let rect = Way::of(row).rect(Rect::from_min_size(row.min, vec2(button.width(ui).min(row.width()), row.height())));
         if ui.push_id(("add", depth), |ui| button.show(ui, rect).clicked()).inner {
             tree.rules.push(RuleNode::Rule(rule(About::Is(Property::HasUnicode), self.day)));
         }
@@ -392,8 +392,8 @@ impl Page<'_> {
                 RuleNode::Group(group) => {
                     self.matching(ui, comparison.union(value), group);
                     if depth + 1 < MAX_GROUP_DEPTH {
-                        let mut room = ui.available_rect_before_wrap();
-                        room.min.x += INWARD;
+                        let all = ui.available_rect_before_wrap();
+                        let room = Way::of(all).rect(all.with_min_x(all.left() + INWARD));
                         ui.scope_builder(egui::UiBuilder::new().max_rect(room), |ui| self.group(ui, group, depth + 1));
                     }
                 }

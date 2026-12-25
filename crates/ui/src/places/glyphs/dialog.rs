@@ -7,7 +7,7 @@
 use craft::ui::contract::{Bind, Props as _, ShowContainer as _};
 use craft::ui::dialog::Dialog;
 use craft::ui::runtime::env::Env;
-use egui::{Frame, Margin, Rect, Stroke, Ui, Vec2, pos2};
+use egui::{Frame, Margin, Rect, Stroke, Ui, Vec2, pos2, vec2};
 use serde_json::Value;
 
 use super::add::Adding;
@@ -17,7 +17,7 @@ use super::{Glyphs, GlyphsWords};
 use crate::dialogs::windows;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{Text, in_dialog_room};
-use crate::places::kit::{self, Typed};
+use crate::places::kit::{self, Typed, Way};
 use crate::places::tokens::{Look, font, part};
 
 /// The dialog that is open.
@@ -75,16 +75,20 @@ pub(in crate::places) fn paper<R>(ui: &mut Ui, margin: i8, add: impl FnOnce(&mut
 /// Says why the engine did not do what the dialog asked for.
 pub(in crate::places) fn refusal(ui: &mut Ui, why: &str) {
     let look = Look::of(ui);
-    let laid = ui.painter().layout(why.to_string(), font(part::TEXT), look.bad, ui.available_width());
-    let rect = ui.allocate_space(laid.size()).1;
-    ui.painter().galley(rect.min, laid, look.bad);
+    let wide = ui.available_width();
+    let laid = kit::lay_lines(ui.painter(), why, font(part::TEXT), look.bad, wide);
+    let row = ui.allocate_space(vec2(wide.max(laid.size().x), laid.size().y)).1;
+    let at = Way::of(row).rect(Rect::from_min_size(row.min, laid.size()));
+    ui.painter().galley(at.min, laid, look.bad);
 }
 
-/// Writes `words` at the left of the bottom row whose top is `top`, beside its buttons.
+/// Writes `words` at the start of the bottom row whose top is `top`, beside its buttons.
 pub(in crate::places) fn beside_buttons(ui: &Ui, top: f32, words: &str) {
     let row = ui.min_rect();
-    let at = pos2(row.left() + part::DIALOG_SIDE, top + part::dialog_foot() / 2.0);
-    kit::lay_line(ui, at, words, font(part::TEXT), Look::of(ui).quiet, row.width() / 2.0);
+    let wide = row.width() / 2.0;
+    let room = Rect::from_min_size(pos2(row.left() + part::DIALOG_SIDE, top), vec2(wide, part::dialog_foot()));
+    let at = pos2(Way::of(row).rect(room).left(), top + part::dialog_foot() / 2.0);
+    kit::lay_line(ui, at, words, font(part::TEXT), Look::of(ui).quiet, wide);
 }
 
 impl Glyphs {

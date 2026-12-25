@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 
 use self::faces::{Faces, Line, Which};
 use super::kit::panel::{Button, Number, Slider, Text, Turn, one};
-use super::kit::{self, Icon, say};
+use super::kit::{self, Icon, Way, say};
 use super::shared::doc::MAX_TEXT;
 use super::shared::ink::Ink;
 use super::tokens::{Look, bold, font, gap, part, size};
@@ -174,6 +174,9 @@ fn row(
         let scale = high / set.em as f32;
         let inside = rect.with_max_x(rect.right() - gap::L);
         let clip = ui.painter().with_clip_rect(ui.clip_rect().intersect(inside));
+        // The line stands where one begins to read; its letters run as their script does.
+        let wide = set.letters.iter().map(|(letter, at)| (*at + letter.width) as f32 * scale).fold(0.0, f32::max);
+        let left = if Way::of(rect).turns() && wide < width { left + width - wide } else { left };
         for (letter, at) in &set.letters {
             ink.letter(&clip, letter, pos2(left + *at as f32 * scale, top + line * BASELINE), scale, look.ink);
         }
@@ -218,9 +221,12 @@ impl Start {
         let title = kit::lay(ui.painter(), words.recent.as_str(), bold(part::TITLE), look.text).size().x;
         let all = SAMPLE + gap::S + SIZE;
         let fields = all.min((inside.width() - title - gap::L).max(inside.width() * FIELDS_SHARE));
-        kit::lay_line(ui, inside.left_center(), words.recent.as_str(), bold(part::TITLE), look.text, inside.width() - fields - gap::S);
+        let (way, wide) = (Way::of(inside), inside.width() - fields - gap::S);
+        let title_at = way.rect(inside.with_max_x(inside.left() + wide));
+        kit::lay_line(ui, title_at.left_center(), words.recent.as_str(), bold(part::TITLE), look.text, wide);
         let size_at = inside.with_min_x(inside.right() - fields * SIZE / all);
         let sample_at = Rect::from_x_y_ranges(inside.right() - fields..=size_at.left() - gap::S, inside.y_range());
+        let (size_at, sample_at) = (way.rect(size_at), way.rect(sample_at));
 
         let name = words.sample.as_str();
         let typed = Text::new(name, None).placeholder(name).icon(Icon::Type).live(ui, sample_at, &mut self.sample);
@@ -280,9 +286,10 @@ impl Place for Start {
         let look = Look::of(ui);
         let whole = ui.max_rect();
         let edge = whole.left() + COLUMN.min(whole.width() * COLUMN_SHARE);
-        let (column, rest) = (whole.with_max_x(edge), whole.with_min_x(edge));
+        let way = Way::of(whole);
+        let (column, rest) = (way.rect(whole.with_max_x(edge)), way.rect(whole.with_min_x(edge)));
         ui.painter().rect_filled(column, 0.0, look.pane);
-        ui.painter().vline(edge - 0.5, column.y_range(), look.rule());
+        ui.painter().vline(way.x(edge - 0.5), column.y_range(), look.rule());
         kit::part(ui, column.shrink2(vec2(gap::M, gap::L)), "column", Layout::top_down(Align::Min), |ui| Start::column(ui, cx, &words));
         let under = rest.top() + size::options().min(rest.height());
         self.head(ui, rest.with_max_y(under), &words);

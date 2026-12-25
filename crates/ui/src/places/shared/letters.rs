@@ -17,7 +17,7 @@ use super::ink::Ink;
 use super::order::{Kind, Order};
 use super::store::View;
 use crate::places::kit::panel::{Choice, List, Number, Slider, Turn};
-use crate::places::kit::{self, say};
+use crate::places::kit::{self, Way, say};
 use crate::places::tokens::{Look, font, gap, part, size};
 
 craft::ui::words! {
@@ -300,8 +300,8 @@ impl Letters {
         })
     }
 
-    /// The letter at `at`, measured from the top left of what one sees: its place in the list, and how far down its row that
-    /// is. `step` is the height of a row.
+    /// The letter at `at`, measured from the top of what one sees and from the side one begins to read at: its place in the
+    /// list, and how far down its row that is. `step` is the height of a row.
     fn letter_at(&self, at: Pos2, step: f32) -> Option<(usize, f32)> {
         let down = at.y + self.offset;
         let mut before = 0;
@@ -321,7 +321,7 @@ impl Letters {
         let whole = ui.available_rect_before_wrap();
         let Some(points) = self.points.filter(|_| ui.rect_contains_pointer(whole)) else { return };
         let (by, pointer) = ui.input(|i| (i.zoom_delta(), i.pointer.latest_pos()));
-        let Some(at) = pointer.map(|p| (p - whole.min).to_pos2()).filter(|_| by != 1.0 && by.is_finite()) else { return };
+        let Some(at) = pointer.map(|p| (Way::of(whole).pos(p) - whole.min).to_pos2()).filter(|_| by != 1.0 && by.is_finite()) else { return };
         // Another letter may be under the pointer after a step: the one the zoom began over stays the one that is kept.
         let stays = |nth: usize, down: f32| self.row_with(nth).is_some_and(|y| (y + down * step - self.offset - at.y).abs() < 2.0);
         let began = self.under.filter(|(then, nth, down)| *then == at && stays(*nth, *down)).map(|(_, nth, down)| (nth, down));
@@ -479,6 +479,7 @@ impl Letters {
         self.pinch(ui, &order, held, step);
         area.show_viewport(ui, |ui, seen| {
             let origin = ui.max_rect().min.round();
+            let way = Way::of(Rect::from_min_size(origin, ui.max_rect().size()));
             self.offset = seen.top();
             self.seen = seen.height();
             ui.set_height(self.height);
@@ -496,12 +497,13 @@ impl Letters {
                 match row {
                     Row::Head { y, title } => {
                         let at = origin + vec2(SIDE, y + HEAD / 2.0);
-                        say(ui, at, Align2::LEFT_CENTER, title, font(size::SMALL), look.quiet);
+                        say(ui, way.pos(at), way.anchor(Align2::LEFT_CENTER), title, font(size::SMALL), look.quiet);
                     }
                     Row::Letters { y, cells } => {
                         for place in cells {
                             let Some(entry) = order.entries.get(place.entry) else { continue };
-                            let rect = Rect::from_min_size(origin + vec2(place.x, *y), vec2(place.width, step));
+                            let rect = way.rect(Rect::from_min_size(origin + vec2(place.x, *y), vec2(place.width, step)));
+                            let own = Way::of(rect);
                             let on = entry.name == *held;
                             let response = ui.interact(rect, ui.scope_id().with(place.entry), Sense::click());
                             response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, &*entry.name));
@@ -519,12 +521,13 @@ impl Letters {
                                 let words = caption(view, &entry.name);
                                 let shift = if mark.is_some() { 5.0 } else { 0.0 };
                                 let at = pos2(rect.center().x + shift, rect.top() + tall + 9.0);
-                                let text = say(ui, at, Align2::CENTER_CENTER, &words, font(size::CAPTION), if on { look.hold } else { look.quiet });
+                                let text =
+                                    say(ui, own.pos(at), Align2::CENTER_CENTER, &words, font(size::CAPTION), if on { look.hold } else { look.quiet });
                                 if let Some(mark) = mark {
-                                    ui.painter().circle_filled(pos2(text.left() - 7.0, at.y), 3.0, *mark);
+                                    ui.painter().circle_filled(own.pos(pos2(own.rect(text).left() - 7.0, at.y)), 3.0, *mark);
                                 }
                             } else if let Some(mark) = mark {
-                                ui.painter().circle_filled(pos2(rect.right() - 8.0, rect.top() + 8.0), 3.0, *mark);
+                                ui.painter().circle_filled(own.pos(pos2(rect.right() - 8.0, rect.top() + 8.0)), 3.0, *mark);
                             }
                             if response.clicked() {
                                 picked = Some(Arc::clone(&entry.name));
