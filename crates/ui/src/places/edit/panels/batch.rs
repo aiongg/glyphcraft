@@ -372,12 +372,26 @@ fn made(ui: &mut Ui, recipe: &mut Recipe, em: f64, begun: &mut Option<f64>, word
             }
             for set in sets.iter_mut().filter(|set| set.on) {
                 let name = words.shift.fill(&[("suffix", set.ending.as_str())]);
-                let mut units = (set.up * em / 1000.0).round();
-                let rect = row(ui, &set.ending);
-                let turn = Number::new(&name, Some(units)).show(ui, rect);
+                let mut field = row(ui, &set.ending);
+                // The numerators follow the figures until a number is typed, and again after Reset.
+                if set.feature == "numr" {
+                    let slot = Rect::from_center_size(
+                        pos2(field.right() + part::OUT - part::slot() / 2.0, field.center().y),
+                        vec2(part::slot(), part::slot()),
+                    );
+                    let way = way::Way::of(field);
+                    field = way.rect(Rect::from_min_max(field.min, pos2(slot.left() - part::XS, field.bottom())));
+                    if IconButton::new(Icon::Reset, words.reset.as_str()).off(set.up.is_none()).show(ui, way.rect(slot)).clicked() {
+                        set.up = None;
+                    }
+                }
+                let units = set.up.map(|up| (up * em / 1000.0).round());
+                let from = if units.is_none() { words.figures.as_str() } else { "" };
+                let turn = Number::new(&name, units).from(from).show(ui, field);
                 if turn.is_some() {
-                    turned(&mut units, turn, begun);
-                    set.up = units * 1000.0 / em;
+                    let mut value = units.unwrap_or_default();
+                    turned(&mut value, turn, begun);
+                    set.up = Some(value * 1000.0 / em);
                 }
             }
         }

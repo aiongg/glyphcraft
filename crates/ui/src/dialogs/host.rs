@@ -22,9 +22,9 @@ use craft::ui::tabs::{Tab, TabKind, TabStrip};
 use egui::Ui;
 use serde_json::{Map, Value};
 
-use super::fields::{Field, shown as in_language};
+use super::fields::{Field, Kind, shown as in_language};
 use super::form::{self, OpenDialog};
-use super::{sidebar_filters, windows};
+use super::windows;
 use crate::app::GlyphCraftApp;
 use crate::app::plain_text;
 use crate::app::tongue::Tongue;
@@ -145,8 +145,9 @@ impl FormView {
                 }
             }
             let param = field.param(t);
-            // Its name is only an offer: typing replaces it, as when a set is renamed.
-            params.push(if self.id == sidebar_filters::NEW_FOLDER { param.select_on_focus() } else { param });
+            // A name that is filled in is an offer or the name as it was: typing replaces it.
+            let named = matches!(field.key.as_str(), "name" | "newName") && matches!(field.kind, Kind::Text { lines: 1, .. });
+            params.push(if named { param.select_on_focus() } else { param });
         }
         params
     }

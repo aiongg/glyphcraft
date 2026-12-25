@@ -100,6 +100,8 @@ craft::ui::words! {
         no_numerators: "glyphcraftFeaturesPlace.noNumerators" = "No numerators for {figures}";
         no_denominators: "glyphcraftFeaturesPlace.noDenominators" = "No denominators for {figures}";
         no_fraction_slash: "glyphcraftFeaturesPlace.noFractionSlash" = "No fraction slash (the glyph fraction)";
+        in_masters: "glyphcraftFeaturesPlace.inMasters" = "{line} in {masters}";
+        locked_small_figures: "glyphcraftFeaturesPlace.lockedSmallFigures" = "Locked, so not made: {glyphs}";
         make_small_figures: "glyphcraftFeaturesPlace.makeSmallFigures" = "Make Them from the Figures";
         /// Over the rules of Standard Ligatures: the glyph `{joined}` is in it only under the name `{single}`.
         rename: "glyphcraftFeaturesPlace.rename" = "Rename {joined} to {single}";

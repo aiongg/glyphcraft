@@ -182,12 +182,14 @@ fn the_list_filter_editor_gives_the_settings_its_commands_give() {
 }
 
 #[test]
-fn typing_in_new_folder_replaces_the_offered_name() {
-    let app = Rc::new(RefCell::new(app()));
-    open(&mut app.borrow_mut(), json!({"command": "fontView.addFilterFolder"}));
-    let mut fixture = window(&app);
-    fixture.type_text("My folder").settle();
-    assert_eq!(field(&form::inspect(&app.borrow()), "name")["value"], "My folder");
+fn typing_in_a_dialog_with_a_filled_in_name_replaces_it() {
+    for command in ["fontView.addFilterFolder", "fontView.addSmartFilter", "fontView.addListFilter"] {
+        let app = Rc::new(RefCell::new(app()));
+        open(&mut app.borrow_mut(), json!({"command": command}));
+        let mut fixture = window(&app);
+        fixture.type_text("Mine").settle();
+        assert_eq!(field(&form::inspect(&app.borrow()), "name")["value"], "Mine", "{command}");
+    }
 }
 
 /// Every missing glyph starts selected; clicks, Shift-clicks and Cmd-clicks in the list pick rows; Cancel puts back the very font, and Generate is

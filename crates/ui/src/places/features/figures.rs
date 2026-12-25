@@ -10,14 +10,23 @@ use serde_json::{Value, json};
 use super::{FeaturesWords, fill};
 use crate::shell::font_info_tabs::{EntryKey, EntryKind};
 
-/// What the fractions lack. A glyph with nothing drawn in it is lacking too: in a fraction it is a gap. One drawn in
-/// any layer counts as there: making it again would replace what is drawn in the other masters.
+/// What the fractions lack. A glyph with nothing drawn in a master is lacking there too: in a fraction it is a gap.
 #[derive(Debug, PartialEq)]
 pub struct Lack {
-    /// The drawn figures without a numerator, and those without a denominator.
-    numerators: Vec<&'static str>,
-    denominators: Vec<&'static str>,
+    numerators: Vec<Gap>,
+    denominators: Vec<Gap>,
+    /// The locked glyphs among the lacking ones, which nothing is drawn into.
+    locked: Vec<String>,
     slash: bool,
+}
+
+/// Figures whose small form is lacking in the same masters.
+#[derive(Debug, PartialEq)]
+struct Gap {
+    figures: Vec<&'static str>,
+    /// Those masters by id, and by name when they are not all of the font's.
+    masters: Vec<String>,
+    named: Vec<String>,
 }
 
 /// What the entry `key` lacks, when it is the fractions the app writes: code by hand may name its glyphs otherwise.
@@ -26,41 +35,87 @@ pub fn lack(font: &Font, key: &EntryKey) -> Option<Lack> {
     if key.kind != EntryKind::Feature || key.name != "frac" || !written() {
         return None;
     }
-    let drawn = |name: &str| font.glyph(name).is_some_and(|glyph| glyph.layers.iter().any(|layer| !layer.shapes.is_empty()));
-    let figures: Vec<&'static str> = FIGURES.into_iter().filter(|figure| drawn(figure)).collect();
-    let without = |form: &str| -> Vec<&'static str> { figures.iter().copied().filter(|figure| !drawn(&format!("{figure}.{form}"))).collect() };
-    let lack = Lack { numerators: without("numr"), denominators: without("dnom"), slash: !figures.is_empty() && !drawn("fraction") };
+    let drawn = |name: &str, master: &str| font.glyph(name).and_then(|glyph| glyph.layer(master)).is_some_and(|layer| !layer.shapes.is_empty());
+    let anywhere = |name: &str| font.masters.iter().any(|master| drawn(name, &master.id));
+    let mut locked = Vec::new();
+    let mut gaps_of = |form: &str| -> Vec<Gap> {
+        let mut gaps: Vec<Gap> = Vec::new();
+        for figure in FIGURES {
+            let small = format!("{figure}.{form}");
+            // A master that lacks the figure itself has nothing to make the small one from.
+            let without: Vec<_> = font.masters.iter().filter(|m| drawn(figure, &m.id) && !drawn(&small, &m.id)).collect();
+            if without.is_empty() {
+                continue;
+            }
+            let masters: Vec<String> = without.iter().map(|m| m.id.clone()).collect();
+            if let Some(gap) = gaps.iter_mut().find(|gap| gap.masters == masters) {
+                gap.figures.push(figure);
+            } else {
+                let all = without.len() == font.masters.len();
+                let named = if all { Vec::new() } else { without.iter().map(|m| m.name.clone()).collect() };
+                gaps.push(Gap { figures: vec![figure], masters, named });
+            }
+            if font.glyph(&small).is_some_and(|glyph| glyph.info.locked) {
+                locked.push(small);
+            }
+        }
+        gaps
+    };
+    let (numerators, denominators) = (gaps_of("numr"), gaps_of("dnom"));
+    let slash = FIGURES.iter().any(|figure| anywhere(figure)) && !anywhere("fraction");
+    let lack = Lack { numerators, denominators, locked, slash };
     (lack.slash || !lack.numerators.is_empty() || !lack.denominators.is_empty()).then_some(lack)
 }
 
 impl Lack {
-    /// What is missing, a line for each kind.
+    /// What is missing, a line for each kind and set of masters, then what is locked.
     pub fn lines(&self, words: &FeaturesWords) -> Vec<String> {
         let digits = |figures: &[&str]| {
             let digit = |name: &&str| FIGURES.iter().position(|figure| figure == name).map(|i| i.to_string());
             figures.iter().filter_map(digit).collect::<Vec<_>>().join(" ")
         };
         let mut lines = Vec::new();
-        for (figures, said) in [(&self.numerators, &words.no_numerators), (&self.denominators, &words.no_denominators)] {
-            if !figures.is_empty() {
-                lines.push(fill(said.as_str(), "figures", &digits(figures)));
+        for (gaps, said) in [(&self.numerators, &words.no_numerators), (&self.denominators, &words.no_denominators)] {
+            for gap in gaps {
+                let line = fill(said.as_str(), "figures", &digits(&gap.figures));
+                lines.push(if gap.named.is_empty() {
+                    line
+                } else {
+                    fill(&fill(words.in_masters.as_str(), "line", &line), "masters", &gap.named.join(", "))
+                });
             }
         }
         if self.slash {
             lines.push(words.no_fraction_slash.as_str().to_string());
         }
+        if !self.locked.is_empty() {
+            lines.push(fill(words.locked_small_figures.as_str(), "glyphs", &self.locked.join(", ")));
+        }
         lines
     }
 
-    /// Makes the small figures that are lacking and writes the fractions `frac` again, in one step; `None` when only the
-    /// slash is lacking, which nothing makes.
+    /// Makes the small figures that are lacking, in the masters that lack them, and writes the fractions `frac` again, in
+    /// one step; `None` when nothing can be made: only the slash is lacking, or locked glyphs.
     pub fn make(&self, frac: &EntryKey) -> Option<CommandRef> {
         let step = |command: &str, params: Value| json!({ "command": command, "params": params });
-        let mut steps: Vec<Value> = [(&self.numerators, "numr"), (&self.denominators, "dnom")]
-            .into_iter()
-            .filter(|(figures, _)| !figures.is_empty())
-            .map(|(figures, form)| step("glyph.addSubSuperscripts", json!({ "glyphs": figures, "suffix": form, "feature": form })))
-            .collect();
+        let mut steps = Vec::new();
+        for (gaps, form) in [(&self.numerators, "numr"), (&self.denominators, "dnom")] {
+            for gap in gaps {
+                let open = |figure: &&str| !self.locked.contains(&format!("{figure}.{form}"));
+                let figures: Vec<&str> = gap.figures.iter().copied().filter(open).collect();
+                if figures.is_empty() {
+                    continue;
+                }
+                let mut params = json!({ "glyphs": figures, "suffix": form, "feature": form });
+                // Only those masters: making a glyph again in the others would replace what is drawn there.
+                if !gap.named.is_empty()
+                    && let Some(map) = params.as_object_mut()
+                {
+                    map.insert("masters".into(), json!(gap.masters));
+                }
+                steps.push(step("glyph.addSubSuperscripts", params));
+            }
+        }
         if steps.is_empty() {
             return None;
         }
