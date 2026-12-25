@@ -26,6 +26,7 @@ use crate::canvas::hinting::INSTRUCTOR;
 use crate::canvas::tools::tokens::ToolTokens;
 use crate::places::edit::drawing::{Draw, is_select, on_image, select_tool, selects, takes_press};
 use crate::places::kit::{self, Icon};
+use crate::places::shared::stand::Stand;
 use crate::places::shared::store::WeightKey;
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, font, gap, size};
