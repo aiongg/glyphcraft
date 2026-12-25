@@ -351,7 +351,7 @@ fn listed(names: &[&str]) -> String {
 
 /// The status message for `reply` of a command that ran on several glyphs: the locked ones among those it lists under
 /// `skipped`, as names or as objects with a `glyph`.
-pub(super) fn locked_notice(t: &Tongue, font: &glyphcraft_engine::model::Font, reply: &Value) -> Option<String> {
+pub(crate) fn locked_notice(t: &Tongue, font: &glyphcraft_engine::model::Font, reply: &Value) -> Option<String> {
     let batched = reply.get("results").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     let skipped = std::iter::once(reply).chain(batched).filter_map(|r| r.get("skipped").and_then(Value::as_array)).flatten();
     let mut seen = HashSet::new();
