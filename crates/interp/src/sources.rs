@@ -347,7 +347,7 @@ pub(crate) mod tests {
     use crate::instance::interpolate_layer;
 
     pub(crate) fn master(id: &str, name: &str, at: &[f64]) -> Master {
-        Master { id: id.into(), name: name.into(), location: at.to_vec(), ..Master::default() }
+        Master { id: id.into(), name: name.into(), location: PerAxis::as_read(at.to_vec()), ..Master::default() }
     }
 
     fn axis(name: &str, tag: &str) -> Axis {

@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 
 use glyphcraft_model::alternates::has_range;
-use glyphcraft_model::{Font, Glyph, Layer, axes};
+use glyphcraft_model::{Font, Glyph, Layer};
 
 use crate::designspace::{Designspace, Location, variable_settings};
 use crate::instance::instances_beyond_masters;
