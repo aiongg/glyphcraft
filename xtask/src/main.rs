@@ -71,8 +71,8 @@ commands:
   layers          enforce the crate dependency layering (docs/architecture.md)
   i18n-report [--out DIR] [--dir CRAFT_I18N] [--test-language CODE=FILE]...
                   list every English text of the app as a catalog without translations (default
-                  target/i18n-report), what each language of a craft-i18n checkout lacks (--dir or
-                  CRAFT_I18N_DIR), and write a catalog in a test language for the app's --language-file;
+                  target/i18n-report), what each language lacks in i18n/locales and in the shared
+                  catalogs of a craft-i18n checkout (--dir or CRAFT_I18N_DIR), and write a catalog in a test language for the app's --language-file;
                   always succeeds
   wasm            cargo check --target wasm32-unknown-unknown for every crate that must run in the browser
   corpus [--fetch]

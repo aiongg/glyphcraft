@@ -1,4 +1,4 @@
-//! `cargo xtask i18n-report`: every English text the app can show, for the catalogs of craft-i18n
+//! `cargo xtask i18n-report`: every English text the app can show, for the catalogs in `i18n/locales`
 //! (docs/decisions/0011-interface-languages.md, "The list of texts").
 //!
 //! The texts come from the sources of the crates the app is built from ([`sources`]) and from the tables it has at run
@@ -28,12 +28,14 @@ use known::Known;
 use reach::Reach;
 use sources::{Context, Kind, Why};
 
-/// The app's catalog in craft-i18n.
+/// The app's catalog in the folder of a language.
 const CATALOG: &str = "glyphcraft.tsv";
 /// The package whose dependencies the texts are read from.
 const APP: &str = "glyphcraft";
 const WINDOW: &str = "glyphcraft-ui";
-/// The checkout of craft-i18n, where `--dir` names none. The build of the app reads it too.
+/// The catalogs of this repository, a folder per language.
+const OWN: &str = "i18n/locales";
+/// The checkout of craft-i18n with the shared texts, where `--dir` names none. The build of the app reads it too.
 const CATALOGS_VARIABLE: &str = "CRAFT_I18N_DIR";
 /// Where the lists go without `--out`.
 const OUT: &str = "target/i18n-report";
@@ -131,14 +133,14 @@ fn report(root: &Path, args: &[&str]) -> Result<(), String> {
         println!("i18n-report: test language: --language-file {code}={}", file.display());
     }
     print!("{}", list.summary());
-    match options.catalogs.or_else(|| std::env::var_os(CATALOGS_VARIABLE).filter(|dir| !dir.is_empty()).map(PathBuf::from)) {
-        Some(dir) => {
-            let missing = out.join("missing");
-            std::fs::create_dir_all(&missing).map_err(|e| format!("{}: {e}", missing.display()))?;
-            print!("{}", list.languages(&dir, &|code, text| write(&missing.join(format!("{code}.tsv")), text))?);
-        }
-        None => println!("  languages: no catalogs (--dir or {CATALOGS_VARIABLE} names a checkout of craft-i18n)"),
+    let shared = options.catalogs.or_else(|| std::env::var_os(CATALOGS_VARIABLE).filter(|dir| !dir.is_empty()).map(PathBuf::from));
+    if shared.is_none() {
+        println!("  without the shared texts (--dir or {CATALOGS_VARIABLE} names a checkout of craft-i18n)");
     }
+    let missing = out.join("missing");
+    std::fs::create_dir_all(&missing).map_err(|e| format!("{}: {e}", missing.display()))?;
+    let folders: Vec<PathBuf> = std::iter::once(crate::root().join(OWN)).chain(shared.map(|dir| dir.join("locales"))).collect();
+    print!("{}", list.languages(&folders, &|code, text| write(&missing.join(format!("{code}.tsv")), text))?);
     println!("  written to {}", out.display());
     Ok(())
 }
@@ -450,30 +452,29 @@ impl List {
         out
     }
 
-    /// What each language of the craft-i18n checkout `dir` lacks: `write` takes the rows by the code of the language. The
-    /// languages with a catalog for GlyphCraft are named, the others only counted.
-    fn languages(&self, dir: &Path, write: &dyn Fn(&str, &str) -> Result<(), String>) -> Result<String, String> {
-        let locales = dir.join("locales");
-        let mut codes: Vec<String> = std::fs::read_dir(&locales)
-            .map_err(|e| format!("{}: {e}", locales.display()))?
-            .flatten()
-            .filter(|entry| entry.path().is_dir())
-            .map(|entry| entry.file_name().to_string_lossy().into_owned())
-            .collect();
-        codes.sort();
+    /// What each language in `folders` lacks, each with a folder per language: `write` takes the rows by the code of the
+    /// language. The languages with a catalog for GlyphCraft are named, the others only counted.
+    fn languages(&self, folders: &[PathBuf], write: &dyn Fn(&str, &str) -> Result<(), String>) -> Result<String, String> {
+        let mut codes = std::collections::BTreeSet::new();
+        for folder in folders {
+            let found = std::fs::read_dir(folder).map_err(|e| format!("{}: {e}", folder.display()))?.flatten();
+            codes.extend(found.filter(|entry| entry.path().is_dir()).map(|entry| entry.file_name().to_string_lossy().into_owned()));
+        }
         let mut out = String::new();
         let mut others = Vec::new();
         for code in &codes {
             // `pt-br` falls back to `pt`.
             let base = code.split_once('-').filter(|(_, region)| region.len() == 2).map(|(base, _)| base);
-            let rows = Translated::read(std::iter::once(code.as_str()).chain(base).map(|code| (code, locales.join(code))));
+            let rows = Translated::read(
+                std::iter::once(code.as_str()).chain(base).flat_map(|code| folders.iter().map(move |folder| (code, folder.join(code)))),
+            );
             let missing: Vec<&Entry> = self.entries.iter().filter(|entry| !rows.has(entry)).collect();
             let mut text = format!("# The texts of GlyphCraft without a translation in {code}: context <TAB> English source text <TAB>\n");
             for entry in &missing {
                 let _ = writeln!(text, "{}\t{}\t", entry.context.column(), catalog::escape(&entry.source));
             }
             write(code, &text)?;
-            if locales.join(code).join(CATALOG).is_file() {
+            if folders.iter().any(|folder| folder.join(code).join(CATALOG).is_file()) {
                 let _ = writeln!(out, "  {code}: {} of {} missing", missing.len(), self.entries.len());
             } else {
                 others.push(missing.len());

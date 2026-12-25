@@ -298,8 +298,8 @@ generated from the command catalog: a command with a menu path appears by itself
 without a window. [`ui.md`](ui.md) is the contract for writing panels, dialogs and canvas layers.
 
 Text is English in code and in everything the app keeps, and is translated where it is drawn, from
-the catalogs of craft-i18n that a build embeds ([decision 0011](decisions/0011-interface-languages.md),
-`app/tongue.rs`). Command ids, the control channel, the CLI and MCP always use the English ids and
+the catalogs in `i18n/locales` and the shared ones of craft-i18n
+([decision 0011](decisions/0011-interface-languages.md), `app/tongue.rs`). Command ids, the control channel, the CLI and MCP always use the English ids and
 labels. How to write a text that can be translated: [`ui.md`](ui.md) › Words.
 
 ## Plug-ins and scripting (planned, M13)

@@ -6,8 +6,9 @@ Status: accepted 2026-12-24, reviewed before it was applied
 
 Everything in the app below the drawing code is English: command labels, menu paths, refusals, engine
 messages, undo names, titles of checks, the status line, what is kept in models and settings. A text is
-translated in one step, where it is drawn, from the catalogs of [craft-i18n](https://github.com/storytold/craft-i18n)
-that the build embeds. The control channel, the CLI, MCP, the journal, files and fonts never see a translation.
+translated in one step, where it is drawn, from the catalogs the build embeds: GlyphCraft's own in
+[`i18n/locales`](../../i18n/README.md), then the texts that all Craft apps share, from
+[craft-i18n](https://github.com/storytold/craft-i18n). The control channel, the CLI, MCP, the journal, files and fonts never see a translation.
 
 A text without a row shows in English. Nothing fails or waits for a translation.
 
@@ -183,8 +184,9 @@ stays as it is has a line there.
 - A sentence put together from pieces cannot be translated. Such places are rewritten as whole templates, with the same
   English.
 - Two templates can fit one message. craft takes the one with the longest text before its first placeholder.
-- craft-i18n's checks do not know `@msgplural` yet, which craft reads. Until they do, those rows cannot go into the shared
-  repository.
+- The catalogs stand in this repository, in the format of craft-i18n, so that they can move there unchanged. Until then
+  its translators and its Weblate do not see them. Its checks refuse `@msgplural`, which craft reads: a move needs that
+  context there first.
 
 ## What would change it
 

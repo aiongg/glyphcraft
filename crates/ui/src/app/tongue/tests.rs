@@ -110,3 +110,17 @@ fn a_language_without_a_catalog_is_the_computers() {
     let names: Vec<String> = choices(Some(&i18n), "Computer").into_iter().map(|(_, name)| name).collect();
     assert!(names.starts_with(&["Computer".into(), "English".into()]) && names.contains(&"正體中文".into()), "{names:?}");
 }
+
+/// Each catalog of the repository (`i18n/README.md`) has only rows that craft can read, so that no translation is lost
+/// without a word. What a catalog lacks is no fault.
+#[test]
+fn every_row_of_our_catalogs_can_be_read() {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../i18n/locales");
+    let languages = std::fs::read_dir(&folder).unwrap().flatten().filter(|entry| entry.path().is_dir());
+    for language in languages {
+        let code = language.file_name().into_string().unwrap();
+        let text = std::fs::read_to_string(language.path().join("glyphcraft.tsv")).unwrap();
+        let (_, problems) = craft::i18n::catalog::parse(&text, craft::i18n::plural_forms(&code));
+        assert!(problems.is_empty(), "{code}: {problems:#?}");
+    }
+}
