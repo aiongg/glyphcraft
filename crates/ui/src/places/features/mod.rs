@@ -340,6 +340,38 @@ impl FeaturesPlace {
             self.rules.make(to_left(cx), entry.automatic);
         }
     }
+
+    /// The form in Properties of the chosen entry.
+    fn form_of_chosen(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+        let model = self.model(cx);
+        if let Some(tag) = self.files.chosen.clone() {
+            let mut glyphs = self.made(cx, &tag);
+            if glyphs.is_empty() {
+                glyphs = Rc::new(self.rules.book.gives());
+            }
+            let on = !self.files.off.contains(&tag);
+            match panel::flow(ui, "p31_feature.filed", |ui| p31_feature::filed(ui, &tag, &glyphs, on, cx)) {
+                Some(true) => {
+                    self.files.off.remove(&tag);
+                }
+                Some(false) => {
+                    self.files.off.insert(tag);
+                }
+                None => {}
+            }
+            return;
+        }
+        // A file has no values of its own.
+        if self.included.open.is_some() {
+            return;
+        }
+        let Some(entry) = &model.entry else { return };
+        if entry.key.kind == EntryKind::Feature {
+            self.properties.show_in_pane(ui, &mut Of::new(&Thing::Feature(entry.key.index)), cx);
+        } else {
+            panel::flow(ui, "p31_feature.entry", |ui| self.entry_form.entry(ui, &entry.key, cx));
+        }
+    }
 }
 
 /// Whether the font's letters are read from right to left: those of its main script.
@@ -433,35 +465,9 @@ impl Place for FeaturesPlace {
 
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<FeaturesWords>();
-        let model = self.model(cx);
-        panel::tabs(ui, cx.slot.with("features properties"), &[words.properties.as_str()], 0, ("", &[]));
-        if let Some(tag) = self.files.chosen.clone() {
-            let mut glyphs = self.made(cx, &tag);
-            if glyphs.is_empty() {
-                glyphs = Rc::new(self.rules.book.gives());
-            }
-            let on = !self.files.off.contains(&tag);
-            match panel::flow(ui, "p31_feature.filed", |ui| p31_feature::filed(ui, &tag, &glyphs, on, cx)) {
-                Some(true) => {
-                    self.files.off.remove(&tag);
-                }
-                Some(false) => {
-                    self.files.off.insert(tag);
-                }
-                None => {}
-            }
-            return;
-        }
-        // A file has no values of its own.
-        if self.included.open.is_some() {
-            return;
-        }
-        let Some(entry) = &model.entry else { return };
-        if entry.key.kind == EntryKind::Feature {
-            self.properties.show_in_pane(ui, &mut Of::new(&Thing::Feature(entry.key.index)), cx);
-        } else {
-            panel::flow(ui, "p31_feature.entry", |ui| self.entry_form.entry(ui, &entry.key, cx));
-        }
+        panel::fold_tabs(ui, cx, cx.slot.with("features properties"), words.properties.as_str());
+        self.form_of_chosen(ui, cx);
+        cx.folding = None;
     }
 
     /// `{script, language}` begins a rule for a language: Properties sends it.

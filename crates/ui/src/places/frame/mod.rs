@@ -924,6 +924,7 @@ impl Places {
                 back,
                 asks: &mut asks,
                 folded: &folded,
+                folding: None,
                 change: &mut change,
                 repairs: &mut self.repairs,
                 ended: false,

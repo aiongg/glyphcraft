@@ -40,7 +40,9 @@ pub use choose::{
 };
 pub use features::{Feature, FeatureWords, feature_chips, short_name};
 pub use form::{Position, linked, long, long_row, one, pair, position, row, sides, three};
-pub use frame::{HeadIcon, Kind, Section, banner, body, body_and_foot, flow, foot, tabs, tabs_over, what};
+pub use frame::{
+    HeadIcon, Kind, Section, banner, body, body_and_foot, flow, fold_of, fold_picked, fold_rows, fold_tabs, foot, tabs, tabs_over, what,
+};
 pub use number::{Number, Slider};
 pub use popover::{DialogPress, FindPick, dialog, dialog_foot, dialog_room, find_list, in_dialog_room, open, popover, shut};
 pub use press::{Button, IconButton, MenuRow, Reach, buttons, context_menu, menu};

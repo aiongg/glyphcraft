@@ -624,6 +624,8 @@ pub struct PlaceCx<'a> {
     back: Option<&'static str>,
     asks: &'a mut Vec<Ask>,
     folded: &'a dyn Fn(&str) -> bool,
+    /// The sections drawn now are all to be folded, or all open ([`kit::panel::fold_picked`]).
+    pub folding: Option<bool>,
     /// The change that is open, by the slot that began it.
     change: &'a mut Option<Id>,
     repairs: &'a mut Repairs,
@@ -1008,6 +1010,7 @@ impl PlaceCx<'_> {
     /// section while it is open.
     pub fn section(&mut self, ui: &mut Ui, id: &'static str, head: &str, count: Option<usize>, held: bool, add: impl FnOnce(&mut Ui, &mut Self)) {
         let folded = (self.folded)(id);
+        self.all_fold(id, folded, |all| all);
         self.fold(ui, id, (head, "", count, held), folded, !folded, add);
     }
 
@@ -1021,6 +1024,7 @@ impl PlaceCx<'_> {
         add: impl FnOnce(&mut Ui, &mut Self),
     ) {
         let folded = (self.folded)(id);
+        self.all_fold(id, folded, |all| all);
         self.fold(ui, id, (head, tip, count, false), folded, !folded, add);
     }
 
@@ -1033,7 +1037,16 @@ impl PlaceCx<'_> {
     pub fn folded_count(&mut self, ui: &mut Ui, id: &'static str, head: &str, count: Option<usize>, add: impl FnOnce(&mut Ui, &mut Self)) {
         // The window keeps the sections that are not as they began: here the open ones.
         let open = (self.folded)(id);
+        self.all_fold(id, open, |all| !all);
         self.fold(ui, id, (head, "", count, false), !open, !open, add);
+    }
+
+    /// Folds or opens the section `id` while all of them are to be. `kept` is what the window keeps of it now, `wanted`
+    /// what it keeps of one that is folded (`true`) or open.
+    fn all_fold(&mut self, id: &'static str, kept: bool, wanted: impl Fn(bool) -> bool) {
+        if let Some(to) = self.folding.map(wanted).filter(|to| *to != kept) {
+            self.asks.push(Ask::Fold { section: id, folded: to });
+        }
     }
 
     /// `pressed`: what the window keeps of the section once its title was pressed.
