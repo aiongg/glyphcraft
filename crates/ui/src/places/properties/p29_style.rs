@@ -72,7 +72,7 @@ impl Form {
 
         let drawn = font.masters.iter().find(|m| !font.axes.is_empty() && family::same(&family::full(font, &m.location), &location));
         let drawn = drawn.map(|m| m.id.clone());
-        let blend = if drawn.is_none() && !font.axes.is_empty() { cx.blend(&location) } else { Vec::new() };
+        let blend = if drawn.is_none() && !font.axes.is_empty() { cx.style_blend(style, &location) } else { Vec::new() };
         let weight = Weight { name: name.to_string(), location: location.clone(), drawn, along: 0.0, blend };
         // Without axes the style shows as the master in use.
         let shown = |n: Arc<str>| if font.axes.is_empty() { (cx.view.get(&n), None) } else { cx.view.shown_at(&weight, &n) };

@@ -501,6 +501,8 @@ impl View {
 mod tests {
     #![allow(clippy::unwrap_used)]
 
+    use glyphcraft_engine::interp::InterpOptions;
+    use glyphcraft_engine::interp::instance::instance_font;
     use glyphcraft_model::corner::CornerHint;
     use glyphcraft_model::{Component, GlyphTable, Layer, Shape};
 
@@ -534,6 +536,30 @@ mod tests {
             assert_eq!((letter.left().round(), letter.right().round()), (40.0, 30.0), "{}", doc.weights[weight].name);
             assert_ne!(letter.bounds.unwrap().x0.round(), 40.0, "the box of the picture reaches elsewhere");
         }
+    }
+
+    /// What a style takes from the masters is what its export takes, also where it states the parts itself.
+    #[test]
+    fn a_style_with_parts_of_its_own_has_the_heights_of_its_export() {
+        let mut s = font();
+        let ids = masters(&s);
+        s.edit("parts of its own", |font| {
+            font.set_metric_pos(&ids[0], metric::CAP_HEIGHT, 700.0)?;
+            font.set_metric_pos(&ids[1], metric::CAP_HEIGHT, 900.0)?;
+            for style in Arc::make_mut(&mut font.instances).iter_mut().filter(|style| style.name == "Medium") {
+                style.manual_interpolation = true;
+                style.interpolation = vec![(ids[0].clone(), 0.25), (ids[1].clone(), 0.75)];
+            }
+            Ok(())
+        })
+        .unwrap();
+        let doc = Doc::read_at(&mut s, None, &Beside::default()).unwrap();
+        let weight = doc.weights.iter().position(|w| w.drawn.is_none()).unwrap();
+        let view = View { doc: Rc::clone(&doc), weight, store: Rc::default() };
+        let style = doc.font.instances.iter().position(|style| style.name == "Medium").unwrap();
+        let made = instance_font(&doc.font, style, &InterpOptions::default()).unwrap();
+        let exported = made.metric_pos(&made.masters[0], metric::CAP_HEIGHT, 0.0);
+        assert_eq!((view.level(metric::CAP_HEIGHT, 0.0), exported), (850.0, 850.0));
     }
 
     /// Light has the first place in the row at every breadth.

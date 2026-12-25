@@ -8,9 +8,9 @@
 
 use std::collections::BTreeMap;
 
-use glyphcraft_engine::interp::instance::master_weights;
+use glyphcraft_engine::interp::instance::style_weights;
 use glyphcraft_engine::interp::{Designspace, InterpOptions, Location};
-use glyphcraft_model::{Font, axes};
+use glyphcraft_model::{Font, Instance, axes};
 
 use crate::places::kit::panel::Number;
 use crate::places::kit::text::number;
@@ -34,6 +34,20 @@ pub struct Held {
     pub place: Vec<f64>,
     /// The master one stands at. Of several at one spot the row shows this one. In a font without axes it is the place.
     pub master: Option<String>,
+}
+
+/// The masters `style`, a style at `location`, blends, with their parts: those of its export. Empty where the masters give
+/// none. `location` has a design value for each axis.
+pub fn blend_of(space: &Designspace, style: Option<&Instance>, location: &[f64]) -> Vec<(String, f64)> {
+    style_weights(space, style, &Location(location.to_vec()), &InterpOptions::default()).unwrap_or_default()
+}
+
+/// [`blend_of`] for the style of `font` that stands at `location`, the first of several; without one, what the place itself
+/// blends.
+pub fn blend_at(font: &Font, space: &Designspace, location: &[f64]) -> Vec<(String, f64)> {
+    let here =
+        |style: &Instance| (0..font.axes.len()).all(|i| (axes::design_value(&style.location, i) - axes::design_value(location, i)).abs() < APART);
+    blend_of(space, font.instances.iter().find(|i| i.kind.is_none() && here(i)), location)
 }
 
 /// The place of a row along the axis `along` that goes through `location`.
@@ -348,7 +362,7 @@ pub fn of(font: &Font, designspace: Option<&Designspace>, beside: &Beside, held:
         w.along = if high - low > APART { ((at(w) - low) / (high - low)) as f32 } else { 0.0 };
         w.blend = match (&w.drawn, designspace) {
             (Some(id), _) => vec![(id.clone(), 1.0)],
-            (None, Some(space)) => master_weights(space, &Location(w.location.clone()), &InterpOptions::default()).unwrap_or_default(),
+            (None, Some(space)) => blend_at(font, space, &w.location),
             (None, None) => Vec::new(),
         };
     }

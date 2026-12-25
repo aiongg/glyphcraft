@@ -665,9 +665,14 @@ impl PlaceCx<'_> {
     /// The masters a weight at `location`, a place on every axis in design units, is made of, with their parts. Empty where
     /// the masters give none.
     pub fn blend(&mut self, location: &[f64]) -> Vec<(String, f64)> {
-        use glyphcraft_engine::interp::{InterpOptions, Location, instance::master_weights};
         let Ok(space) = self.app.session.designspace() else { return Vec::new() };
-        master_weights(&space, &Location(location.to_vec()), &InterpOptions::default()).unwrap_or_default()
+        shared::weights::blend_at(&self.view.doc.font, &space, location)
+    }
+
+    /// [`PlaceCx::blend`] for `style`, which stands at `location`, maybe with others.
+    pub fn style_blend(&mut self, style: &glyphcraft_model::Instance, location: &[f64]) -> Vec<(String, f64)> {
+        let Ok(space) = self.app.session.designspace() else { return Vec::new() };
+        shared::weights::blend_of(&space, Some(style), location)
     }
 
     /// Seconds since the window opened.
