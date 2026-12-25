@@ -114,7 +114,7 @@ fn the_reply_to_a_closed_dialog_leaves_a_newer_one_open() {
     press(&mut t, "New Smart Set…");
     // What a dialog closed before this one had asked for.
     let slot = t.app.places.as_ref().unwrap().first.id;
-    let command = CommandRef::with_params("fontView.addSmartFilter", json!({ "name": "Earlier", "rules": { "match": "all", "rules": [] } }));
+    let command = CommandRef::with_params("fontView.addListFilter", json!({ "name": "Earlier", "glyphs": ["n"] }));
     t.app.sent.push(Msg::Ask(Question { slot, place: "glyphs", tag: "dialog", command, gone: None }));
     t.frames(4);
     assert!(!called(&mut t, "Add Set").is_empty());
