@@ -183,6 +183,10 @@ pub struct Smart {
 }
 
 impl Smart {
+    pub(super) fn waits(&self) -> bool {
+        self.waits
+    }
+
     pub(super) fn refused(&mut self, why: &str) {
         (self.refused, self.waits) = (Some(why.to_string()), false);
     }

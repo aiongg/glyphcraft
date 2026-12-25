@@ -101,6 +101,10 @@ fn renamed(font: &Font, names: &[Arc<str>], find: &str, replace: &str, regex: bo
 }
 
 impl Renaming {
+    pub(super) fn waits(&self) -> bool {
+        self.waits
+    }
+
     pub(super) fn refused(&mut self, why: &str) {
         (self.refused, self.waits) = (Some(why.to_string()), false);
     }
