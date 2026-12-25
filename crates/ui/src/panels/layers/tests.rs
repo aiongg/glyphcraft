@@ -96,6 +96,17 @@ fn a_hidden_row_is_not_selected() {
     assert_eq!(app.models.layers.selection, [one.as_str()]);
 }
 
+/// Cmd on a row adds it to the rows that show, not to hidden ones.
+#[test]
+fn a_toggle_leaves_hidden_rows_out() {
+    let (mut app, [one, ..]) = two_masters();
+    shell(&mut app, "layers.select", json!({"layer": one}));
+    shell(&mut app, "layers.hideBackupLayers", json!({"on": true}));
+    shell(&mut app, "layers.select", json!({"layer": "m02", "extend": "toggle"}));
+    shell(&mut app, "layers.hideBackupLayers", json!({"on": false}));
+    assert_eq!(app.models.layers.selection, ["m02"]);
+}
+
 /// A click picks the active layer, Shift and Cmd extend the row selection from it, a master switch draws the glyph
 /// in that master, the filters hide rows, and a command that fails changes nothing.
 #[test]

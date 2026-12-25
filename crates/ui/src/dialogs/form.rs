@@ -702,9 +702,7 @@ pub fn third_by_person(app: &mut GlyphCraftApp) -> Result<Value, String> {
 
 /// `ui.dialog.confirm`: OK over the control channel.
 pub fn confirm(app: &mut GlyphCraftApp) -> Result<Value, String> {
-    let reply = confirm_by(app, false);
-    released(app);
-    reply
+    confirm_by(app, false)
 }
 
 /// The pass that notes which dialog waits comes later: what closed holds the window no longer.
@@ -717,6 +715,7 @@ fn own_font(app: &mut GlyphCraftApp) -> Result<(), String> {
     let Some(about) = app.dialogs.open.as_ref().and_then(|d| d.about.clone()) else { return Ok(()) };
     if !about.is_open(&app.session) {
         app.dialogs.open = None;
+        released(app);
     }
     about.show(app)
 }
@@ -724,9 +723,16 @@ fn own_font(app: &mut GlyphCraftApp) -> Result<(), String> {
 /// OK: the last preview becomes one undo step, or, in [`Mode::RunOnOk`], the command runs. `person`: the OK button or
 /// `Return` in the window, which may ask for a missing folder.
 fn confirm_by(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
+    // With no dialog of this kind open, what holds the window is another's to release.
     if app.dialogs.open.is_none() {
         return Err("no dialog is open".into());
     }
+    let reply = accept(app, person);
+    released(app);
+    reply
+}
+
+fn accept(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
     own_font(app)?;
     commit_edit(app)?;
     let Some(d) = &app.dialogs.open else { return Err("no dialog is open".into()) };
@@ -957,6 +963,7 @@ pub fn close_if_gone(app: &mut GlyphCraftApp) {
     let closed = d.about.as_ref().filter(|about| !about.is_open(&app.session)).map(About::closed);
     if closed.is_some() || (d.mode == Mode::Preview && app.session.interaction().is_none()) {
         app.dialogs.open = None;
+        released(app);
     }
     if let Some(words) = closed {
         app.status = words;

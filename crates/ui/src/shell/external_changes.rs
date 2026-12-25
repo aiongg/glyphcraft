@@ -332,7 +332,6 @@ fn act(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
     Ok(())
 }
 
-/// Closes the dialog.
 /// Takes the changes `accept` names into the listed document `doc`, which then leaves the list. A document closed since
 /// it was listed leaves it too: nothing can be taken into it.
 fn take_listed(app: &mut GlyphCraftApp, doc: u64, accept: Value) -> Result<(), String> {
@@ -351,6 +350,7 @@ fn take_listed(app: &mut GlyphCraftApp, doc: u64, accept: Value) -> Result<(), S
     Ok(())
 }
 
+/// Closes the dialog.
 fn close(st: &mut ExternalChanges) {
     *st = ExternalChanges { revision: st.revision, ..Default::default() };
 }
@@ -533,7 +533,7 @@ mod tests {
 
         app.run_now(Msg::run("document.activate", json!({ "index": 0 })), false).unwrap();
         app.run_now(Msg::run("file.close", json!({ "discard": true })), false).unwrap();
-        shell(&mut app, json!({ "action": "updateAll" })).unwrap();
+        shell(&mut app, json!({ "action": "acceptSelected" })).unwrap();
         assert!(!app.view.extensions.external.open, "a closed font is not left listed");
         let _ = std::fs::remove_dir_all(&dir);
     }

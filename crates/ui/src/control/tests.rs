@@ -536,12 +536,16 @@ fn text_is_not_typed_behind_a_dialog() {
     t.ok("engine.execute", json!({"command": "view.newTab", "params": {"glyphs": ["A"]}}));
     t.ok("engine.execute", json!({"command": "tool.select", "params": {"tool": "text"}}));
     assert_eq!(t.ok("ui.text", json!({"text": "A"}))["typed"], true);
-    t.ok("ui.menu.invoke", json!({"command": "font.setStatusDefinitions"}));
-    t.frames(2);
-    let reply = t.ok("ui.text", json!({"text": "A"}));
-    assert_eq!((&reply["typed"], &reply["dialog"]), (&json!(false), &json!(true)));
-    t.ok("ui.dialog.cancel", json!({}));
-    assert_eq!(t.ok("ui.text", json!({"text": "A"}))["typed"], true, "a closed dialog holds nothing");
+    // However a request closes the dialog, it holds nothing from then on.
+    let closes = [("ui.dialog.cancel", json!({})), ("ui.dialog.click", json!({"id": "ok"})), ("ui.dialog.key", json!({"key": "Return"}))];
+    for (method, params) in closes {
+        t.ok("ui.menu.invoke", json!({"command": "font.setStatusDefinitions"}));
+        t.frames(2);
+        let reply = t.ok("ui.text", json!({"text": "A"}));
+        assert_eq!((&reply["typed"], &reply["dialog"]), (&json!(false), &json!(true)), "{method}");
+        t.ok(method, params);
+        assert_eq!(t.ok("ui.text", json!({"text": "A"}))["typed"], true, "{method}");
+    }
 }
 
 /// The question about unsaved changes has the keyboard: what is typed reaches no dialog and no tool behind it, Tab
