@@ -213,7 +213,7 @@ pub struct LayoutKey {
     pub text: u64,
     pub master: String,
     /// The last feature compile (`features::compile_stamp`).
-    pub compile: Option<(u64, u64, bool)>,
+    pub compile: Option<(u64, u64, u64, bool)>,
     /// The user settings' revision, for the line width.
     pub settings: u64,
 }

@@ -253,7 +253,10 @@ fn paste_region(s: &mut Session, v: &Value) -> Result<Value> {
     if clamped > 0
         && let Some(o) = out.as_object_mut()
     {
-        o.insert("warnings".into(), json!([format!("{clamped} pixel(s) darker than level {top} drew at {top}")]));
+        o.insert(
+            "warnings".into(),
+            json!([format!("{clamped} {pixel} darker than level {top} drew at {top}", pixel = glyphcraft_model::noun(clamped, "pixel", "pixels"))]),
+        );
     }
     if changed {
         s.edit("Paste Pixels", |font| {

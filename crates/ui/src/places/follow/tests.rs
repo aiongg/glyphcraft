@@ -36,7 +36,7 @@ fn probed() -> (TestApp, Heard) {
     other
         .edit("another weight", |font| {
             let black = &mut Arc::make_mut(&mut font.masters)[1];
-            (black.name, black.location) = ("Black".into(), vec![700.0]);
+            (black.name, black.location) = ("Black".into(), font.axes.at([700.0]));
             Ok(())
         })
         .unwrap();
@@ -77,6 +77,7 @@ fn name(t: &mut TestApp, made: &Made) -> String {
         }
         Made::Feature(i) => font.features.features[*i].name.clone(),
         Made::Glyph(name) => name.to_string(),
+        Made::Glyphs(names) => names.join(" "),
     }
 }
 
@@ -105,6 +106,14 @@ fn wishes() -> Vec<(Then, &'static str, Value, Value, &'static str)> {
         ),
         (Then::Feature, "font.features.addFeature", json!({"tag": "zero"}), json!({"tag": "no tag"}), "zero"),
         (Then::Glyph, "glyph.addFormForCapitals", json!({"glyphs": ["acutecomb"]}), json!({"glyphs": ["n"]}), "acutecomb.case"),
+        // The new glyph goes before the one the font had.
+        (
+            Then::Mark,
+            "glyph.addGlyphs",
+            json!({"text": "acutecomb gravecomb"}),
+            json!({"text": "gravecomb", "onExisting": "nope"}),
+            "gravecomb acutecomb",
+        ),
     ]
 }
 

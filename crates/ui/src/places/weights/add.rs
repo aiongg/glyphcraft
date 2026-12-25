@@ -156,9 +156,9 @@ fn or_style(doc: &Doc, plan: Plan, from: f64, heavier: bool) -> Plan {
     let font = &doc.font;
     let axis = font.axes.iter().position(|a| a.tag == "wght");
     let Some((axis, start)) = axis.zip(doc.weights.get(doc.start)) else { return plan };
-    let at = |i: &Instance| axes::design_value(&i.location, axis);
+    let at = |i: &Instance| i.location.design(&font.axes, axis);
     let beside = |i: &Instance| {
-        (0..font.axes.len()).any(|k| k != axis && (axes::design_value(&i.location, k) - axes::design_value(&start.location, k)).abs() >= APART)
+        (0..font.axes.len()).any(|k| k != axis && (i.location.design(&font.axes, k) - axes::design_value(&start.location, k)).abs() >= APART)
     };
     let map = axes::mapping(font, axis);
     let ends = map.pairs().iter().fold((f64::MAX, f64::MIN), |(low, high), (_, d)| (low.min(*d), high.max(*d)));
@@ -218,10 +218,11 @@ pub fn plan(doc: &Doc, which: Which, held: usize) -> Option<Plan> {
     let start = doc.weights.get(doc.start)?;
     let master = font.master(start.drawn.as_ref()?).ok()?;
     let own = font.instances.iter().filter(|i| i.kind.is_none());
-    let instance = own.clone().find(|i| family::same(&i.location, &master.location)).or_else(|| own.clone().next());
+    let instance =
+        own.clone().find(|i| family::same(&family::full(font, &i.location), &family::full(font, &master.location))).or_else(|| own.clone().next());
     // The map says which number the drawing has, and where the new one goes.
     let map = own_map(font);
-    let stated = map.as_ref().zip(weight_axis).map(|(map, i)| map.to_user(axes::design_value(&master.location, i)).clamp(1.0, 1000.0));
+    let stated = map.as_ref().zip(weight_axis).map(|(map, i)| map.to_user(master.location.design(&font.axes, i)).clamp(1.0, 1000.0));
     let by_name = || instance.map(|i| axes::instance_class_value(i, "wght")).or_else(|| names::class_of(font.master_name(master)));
     let class = stated.or_else(by_name).unwrap_or(400.0);
     let to = match (heavier, class) {
@@ -229,7 +230,7 @@ pub fn plan(doc: &Doc, which: Which, held: usize) -> Option<Plan> {
         (false, c) if c > 325.0 => 300.0,
         _ => further(class, heavier)?,
     };
-    let here = weight_axis.map_or(class, |i| axes::design_value(&master.location, i));
+    let here = weight_axis.map_or(class, |i| master.location.design(&font.axes, i));
     let at = map.map_or(here + to - class, |map| mapped(&map, here, to));
     let new = Plan { name: names::suggest(font, to), class: to, at, style: None, how: How::Second { here, class } };
     Some(or_style(doc, new, here, heavier)).filter(|plan| past(here, plan.at, heavier))
@@ -384,8 +385,8 @@ pub fn of_drawings(font: &Font) -> Vec<Value> {
     let weight_axis = font.axes.iter().position(|a| a.tag == "wght");
     let one = |m: &Master| {
         let name = font.master_name(m);
-        let class = weight_axis.map(|i| axes::mapping(font, i).to_user(axes::design_value(&m.location, i))).or_else(|| names::class_of(name));
-        style(font, name, places(font, &m.location), class.unwrap_or(400.0))
+        let class = weight_axis.map(|i| axes::mapping(font, i).to_user(m.location.design(&font.axes, i))).or_else(|| names::class_of(name));
+        style(font, name, places(font, &family::full(font, &m.location)), class.unwrap_or(400.0))
     };
     font.masters.iter().map(one).collect()
 }
@@ -472,7 +473,7 @@ fn adding(doc: &Doc, plan: &Plan, sides: Sides, plain: Plain, label: &str) -> Op
             }
             if styles.is_empty() {
                 for master in font.masters.iter() {
-                    let mut at = places(font, &master.location);
+                    let mut at = places(font, &family::full(font, &master.location));
                     at.entry("wght").or_insert(json!(here));
                     let name = font.master_name(master);
                     let own = if master.id == *id { class } else { names::class_of(name).unwrap_or(class) };

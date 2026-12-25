@@ -353,11 +353,11 @@ pub(super) fn localized_value(key: &str, entries: &[Value]) -> std::result::Resu
     rows::property_from_value(key, &PlistValue::Dict(dict), true).map_err(|e| e.to_string())
 }
 
-/// Whether the field `key` holds the name of a style or a family: an edit of it takes the style-linked families along,
-/// all its targets at once ([`StyleLinks::follow`]).
+/// Whether the field `key` holds the name of a master, a style or a family: an edit of it takes the style-linked families
+/// and the names made from it along, all its targets at once ([`StyleLinks::follow`]).
 pub(super) fn names_styles(scope: Scope, key: &str) -> bool {
     let key = fields::field(scope, key).map_or(key, |f| f.key);
-    is_name(key) || (scope == Scope::Instance && key == "name")
+    is_name(key) || (matches!(scope, Scope::Master | Scope::Instance) && key == "name")
 }
 
 /// Replaces the property `key` of one target in place, or appends it.

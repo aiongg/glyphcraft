@@ -120,6 +120,12 @@ pub struct Pane {
 }
 
 impl Pane {
+    /// Another font is in front, which may have entries with the same names in the same places.
+    pub fn another_font(&mut self) {
+        (self.edit, self.drag, self.reveal, self.menu) = (None, None, None, None);
+        self.ask_menu = false;
+    }
+
     pub fn searching(&self) -> bool {
         !self.find.trim().is_empty()
     }
@@ -293,6 +299,14 @@ impl FeaturesPlace {
 
     /// Chooses `keys` and scrolls to the last of them, which shows.
     pub(super) fn choose(&mut self, keys: &[EntryKey], cx: &mut PlaceCx<'_>) {
+        if let Some(key) = keys.last() {
+            self.rules.leave_for(key);
+        }
+        self.show_entries(keys, cx);
+    }
+
+    /// Shows the entries `keys`, with no pick of the person: a rule that is changed stays.
+    pub(super) fn show_entries(&mut self, keys: &[EntryKey], cx: &mut PlaceCx<'_>) {
         self.leave_file(cx);
         self.files.chosen = None;
         self.pane.reveal = keys.last().cloned();

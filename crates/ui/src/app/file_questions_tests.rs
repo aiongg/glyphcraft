@@ -6,7 +6,7 @@ use std::sync::Arc;
 use craft::host::{Host, Picked, ScriptedFiles};
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::Session;
-use glyphcraft_model::{Axis, Font, Node, NodeKind, Path as Outline, Shape};
+use glyphcraft_model::{Axis, Font, Node, NodeKind, Path as Outline, PerAxis, Shape};
 use serde_json::{Value, json};
 
 use super::state;
@@ -92,9 +92,9 @@ fn a_family_is_refused_as_one_ufo_before_anything_is_asked() {
             let mut bold = font.default_master()?.clone();
             bold.id = "m02".into();
             bold.name = "Bold".into();
-            bold.location = vec![900.0];
+            bold.location = PerAxis::as_read(vec![900.0]);
             let masters = Arc::make_mut(&mut font.masters);
-            masters[0].location = vec![100.0];
+            masters[0].location = PerAxis::as_read(vec![100.0]);
             masters.push(bold);
             Ok(())
         })
@@ -108,6 +108,24 @@ fn a_family_is_refused_as_one_ufo_before_anything_is_asked() {
     }
     post(&mut app, "file.saveAs", json!({"path": dir.join("Family.designspace")}));
     assert_eq!(state(&app)["kind"], "losses", "{}", app.status);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// An answer allows what the question listed, and nothing a script added to the document since.
+#[test]
+fn a_change_behind_the_question_asks_again() {
+    let dir = temp("loss-changed");
+    let mut app = with_corner(Vec::new());
+    let ufo = dir.join("Font.ufo");
+    post(&mut app, "file.saveAs", json!({"path": ufo}));
+    post(&mut app, "glyph.newGlyph", json!({"name": "L"}));
+    post(&mut app, "path.addRectangle", json!({"glyph": "L", "x": 0, "y": 0, "width": 300, "height": 500}));
+    post(&mut app, "cornerComponent.add", json!({"glyph": "L", "points": [[0, 0]], "corner": "_corner.one"}));
+    assert!(answer(&mut app, json!({"answer": "proceed"})).is_err());
+    assert!(!ufo.exists());
+    assert_eq!(state(&app)["kind"], "losses", "{}", app.status);
+    answer(&mut app, json!({"answer": "proceed"})).unwrap();
+    assert!(ufo.join("metainfo.plist").is_file(), "{}", app.status);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

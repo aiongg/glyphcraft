@@ -270,7 +270,15 @@ fn marks(primitives: &[Primitive], at: (f64, f64), font: &Font, scale: f64, elem
         }
     }
     if text.missing > 0 {
-        warnings.push(format!("{} text character(s) of a reporter have no glyph in the font and are left out", text.missing));
+        warnings.push(format!(
+            "{} {text} left out",
+            text.missing,
+            text = glyphcraft_model::noun(
+                text.missing,
+                "text character of a reporter has no glyph in the font and is",
+                "text characters of a reporter have no glyph in the font and are"
+            )
+        ));
     }
     if text.capped {
         warnings.push(format!(

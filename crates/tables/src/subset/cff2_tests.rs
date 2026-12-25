@@ -9,7 +9,7 @@ use std::sync::Arc;
 use glyphcraft_cff::subr::{CharstringSet, SubrOptions, charstrings_of_table, prune_unused, subroutinize_table};
 use glyphcraft_compile::Options;
 use glyphcraft_compile::var::{VarFlavour, VariableOptions, compile_variable};
-use glyphcraft_model::{Axis, Font, Glyph, GlyphTable, Layer, Master, Path, Shape};
+use glyphcraft_model::{Axis, Font, Glyph, GlyphTable, Layer, Master, Path, PerAxis, Shape};
 use read_fonts::ps::cff::CffFontRef;
 use read_fonts::ps::cs::CommandSink;
 use read_fonts::types::{F2Dot14, Fixed, GlyphId};
@@ -27,8 +27,8 @@ fn font() -> SfntFont {
     let mut f = Font::new("Cff2 Subset");
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(vec![
-        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..Master::default() },
-        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..Master::default() },
+        Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..Master::default() },
+        Master { id: "black".into(), name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..Master::default() },
     ]);
     let layer = |master: &str, stem: f64, i: usize| {
         let mut l = Layer::new(master, 400.0 + 2.0 * stem);

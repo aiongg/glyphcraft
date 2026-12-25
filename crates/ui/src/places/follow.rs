@@ -5,7 +5,8 @@
 //! it is not carried out, then or later, when
 //!
 //! - the command was refused, or its dialog was cancelled;
-//! - the command ran in another font, or another font is in front by now;
+//! - the command left another font in front than the one it was asked for, or that font was closed meanwhile. While another
+//!   font shows, the reply waits, and what follows with it;
 //! - the font changed once more since, as with Undo;
 //! - the place that asked no longer shows.
 
@@ -37,6 +38,8 @@ pub enum Then {
     Feature,
     /// The first glyph the command made opens in Edit.
     Glyph,
+    /// Of the glyphs that were to be added the first mark is chosen: a new one, else one the font had.
+    Mark,
 }
 
 /// What a command made, by its name in the font as the command left it.
@@ -52,6 +55,8 @@ pub enum Made {
     /// By its place among the features of the font.
     Feature(usize),
     Glyph(Arc<str>),
+    /// The new glyphs, then those the font had already.
+    Glyphs(Vec<Arc<str>>),
 }
 
 /// A reply on its way to the place that asked.
@@ -59,8 +64,15 @@ pub enum Made {
 pub(crate) struct Answer {
     pub question: Question,
     pub out: Result<Value, String>,
-    /// The document the command ran in, and its font right after.
+    /// The document in front once the command had run, and its font right after. `None` when the command did not run.
     pub ran: Option<(u64, Arc<Font>)>,
+}
+
+impl Answer {
+    /// The document it is about.
+    pub fn doc(&self) -> Option<u64> {
+        self.ran.as_ref().map(|(id, _)| *id)
+    }
 }
 
 impl Then {
@@ -78,6 +90,11 @@ impl Then {
             Then::Rule => id(reply, "/id").map(Made::Rule),
             Then::Feature => EntryKey::from_json(reply).filter(|key| key.kind == EntryKind::Feature).map(|key| Made::Feature(key.index)),
             Then::Glyph => id(reply, "/glyphs/0").map(|name| Made::Glyph(name.into())),
+            Then::Mark => {
+                let names = ["added", "existing"].into_iter().filter_map(|key| reply.get(key)?.as_array()).flatten();
+                let names: Vec<Arc<str>> = names.filter_map(Value::as_str).map(Arc::from).collect();
+                (!names.is_empty()).then_some(Made::Glyphs(names))
+            }
         }
     }
 }

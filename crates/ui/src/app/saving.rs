@@ -4,6 +4,7 @@
 use egui::ViewportId;
 use glyphcraft_engine::file_access::{self, Scope};
 
+use super::front::{self, Posted};
 use super::{GlyphCraftApp, Msg, files};
 
 /// The commands that write the font or the project itself.
@@ -16,7 +17,7 @@ const MOST_DRAINS: u8 = 8;
 /// A save that waits, and everything posted after it.
 #[derive(Default)]
 pub struct Held {
-    msgs: Vec<Msg>,
+    msgs: Vec<Posted>,
     /// Whose it is: it runs as theirs, whoever acts meanwhile.
     scope: Scope,
     /// The window's frame it began to wait at.
@@ -45,18 +46,18 @@ pub(super) fn hold(app: &mut GlyphCraftApp) {
         if frame.saturating_sub(app.held.since) >= FRAMES || app.held.drains >= MOST_DRAINS {
             return release(app);
         }
-        app.held.msgs.append(&mut app.sent);
+        app.held.msgs.append(&mut app.posted);
     } else {
         // The question before closing follows its own save.
         if app.closing.is_open() {
             return;
         }
-        let Some(at) = app.sent.iter().position(|msg| writes(app, msg)) else { return };
-        app.held = Held { msgs: app.sent.split_off(at), scope: file_access::scope(), since: frame, drains: 0 };
+        let Some(at) = app.posted.iter().position(|posted| writes(app, &posted.msg)) else { return };
+        app.held = Held { msgs: app.posted.split_off(at), scope: file_access::scope(), since: frame, drains: 0 };
         // What is pressed while it waits runs after it, on the font it is about: that one shows meanwhile. It comes to the
         // front behind what was pressed before, which was for the font in front until now.
-        if let Some(Msg::For(about, _)) = app.held.msgs.first() {
-            app.sent.push(Msg::Show(about.clone()));
+        if let Some(Msg::For(about, _)) = app.held.msgs.first().map(|posted| &posted.msg) {
+            app.posted.push(Posted::free(Msg::Show(about.clone())));
         }
     }
     ctx.request_repaint();
@@ -66,18 +67,20 @@ pub(super) fn hold(app: &mut GlyphCraftApp) {
 pub(super) fn release(app: &mut GlyphCraftApp) {
     if app.held.waits() {
         let mut msgs = std::mem::take(&mut app.held.msgs);
-        msgs.append(&mut app.sent);
-        app.sent = msgs;
+        msgs.append(&mut app.posted);
+        app.posted = msgs;
     }
 }
 
 /// Runs what waits, before what was posted since, in the scope it was posted in.
 pub(super) fn run_waiting(app: &mut GlyphCraftApp) {
     if app.held.waits() {
-        let later = std::mem::take(&mut app.sent);
+        front::claim(app);
+        let later = std::mem::take(&mut app.posted);
         let scope = app.held.scope.clone();
         crate::control::within(app, &scope, |app| app.drain_with(release));
-        app.sent.extend(later);
+        front::claim(app);
+        app.posted.extend(later);
     }
 }
 

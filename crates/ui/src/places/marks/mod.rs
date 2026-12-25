@@ -57,13 +57,13 @@ craft::ui::words! {
         find_glyph: "glyphcraftMarks.findGlyph" = "Find glyph";
         set_anchors: "glyphcraftMarks.setAnchors" = "Set Default Anchors";
         add_missing: "glyphcraftMarks.addMissing" = "Add Missing Marks…";
-        build: "glyphcraftMarks.build" = "Build Composed Glyphs";
+        build: "glyphcraftMarks.build" = "Create Composites";
         take_dots: "glyphcraftMarks.takeDots" = "Take the Dots Off";
         add_mark: "glyphcraftMarks.addMark" = "Add Mark…";
         delete_mark: "glyphcraftMarks.deleteMark" = "Delete Mark";
         missing_anchors: "glyphcraftMarks.missingAnchors" = "Missing anchors";
         no_anchor: "glyphcraftMarks.noAnchor" = "No anchor";
-        add_count: count "glyphcraftMarks.addCount" = "Add {n} Glyphs" | "Add {n} Glyphs";
+        add_count: count "glyphcraftMarks.addCount" = "Add {n} Glyph" | "Add {n} Glyphs";
         cancel: "glyphcraftMarks.cancel" = "Cancel";
         properties: "glyphcraftMarks.properties" = "Properties";
         all: "glyphcraftMarks.all" = "All";
@@ -85,14 +85,14 @@ craft::ui::words! {
         give_one: "glyphcraftMarks.giveOne" = "Add Anchor";
         move_anchor: "glyphcraftMarks.moveAnchor" = "Move Anchor";
         edit_cell: "glyphcraftMarks.editCell" = "Edit Glyph";
-        add_case: "glyphcraftMarks.addCase" = "Add Form for Capitals";
-        remove_anchor: "glyphcraftMarks.removeAnchor" = "Remove Anchor";
+        add_case: "glyphcraftMarks.addCase" = "Add Uppercase Form";
+        remove_anchor: "glyphcraftMarks.removeAnchor" = "Delete Anchor";
         nothing_missing: "glyphcraftMarks.nothingMissing" = "Nothing missing";
         no_font_marks: "glyphcraftMarks.noFontMarks" = "No marks";
         no_font_places: "glyphcraftMarks.noFontPlaces" = "No anchors";
         built: count "glyphcraftMarks.built" = "{n} built" | "{n} built";
         built_none: "glyphcraftMarks.builtNone" = "Nothing built";
-        /// After Add Form for Capitals: `{mark}` is the new form, and so many capitals are built with it now.
+        /// After Add Uppercase Form: `{mark}` is the new form, and so many capitals are built with it now.
         taken: count "glyphcraftMarks.taken" = "{n} glyph uses {mark}" | "{n} glyphs use {mark}";
         /// `{taken}` is the line above; so many capitals are locked and keep the plain mark.
         left_locked: count "glyphcraftMarks.leftLocked" = "{taken}, {n} locked" | "{taken}, {n} locked";
@@ -203,6 +203,8 @@ pub struct Marks {
     all_masters: bool,
     /// The selected cell is to be scrolled into view.
     reveal: bool,
+    /// The row of the chosen mark is to be scrolled into view.
+    reveal_row: bool,
     keeper: Keeper,
     lacking: Lacking,
     /// What the lacking glyphs, the cells and the base glyphs were worked out from.
@@ -235,6 +237,7 @@ impl Default for Marks {
             anchors: true,
             all_masters: false,
             reveal: false,
+            reveal_row: false,
             keeper: Keeper::default(),
             lacking: Lacking::default(),
             seen: None,
@@ -391,6 +394,11 @@ impl Marks {
 }
 
 impl Place for Marks {
+    fn another_font(&mut self) {
+        self.form = p27_mark::Form::default();
+        (self.selected, self.adding) = (None, None);
+    }
+
     fn parts(&self, _: &PlaceCx<'_>) -> Parts {
         Parts::ALL
     }
@@ -605,6 +613,11 @@ impl Place for Marks {
                     said = craft::i18n::fmt(&counted(t, &words.left_locked, locked), &[("taken", said.as_str())]);
                 }
                 cx.say_undo(said);
+            }
+            Then::Mark => {
+                if let Made::Glyphs(names) = made {
+                    self.choose_first(names, cx);
+                }
             }
             Then::Hold(_) | Then::Master(_) | Then::Style(_) | Then::Axis(_) | Then::Rule | Then::Feature => {}
         }

@@ -4,6 +4,8 @@
 //! A repair never lands late: it stands on the revision of the font it was pressed at, and is dropped with a word when the
 //! font is another one by the time it is made. The font it came from takes it also behind another one, and closing that font
 //! ends it. Repairs of one font follow each other: the next stands on the font the one before it made.
+//!
+//! The window says what each did ([`Digest`]), also of one that landed.
 
 use std::sync::Arc;
 
@@ -14,12 +16,27 @@ use glyphcraft_model::Font;
 use serde_json::Value;
 
 use super::ChecksWords;
+use super::digest::Digest;
+use super::found::{self, Chosen, Scope, Start};
+use super::plain::PlainWords;
 use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, notices};
 use crate::places::release::work::{Desk, Progress, Running};
 
-/// The replies to the calls, and the font after them.
-type Made = Result<(Vec<Value>, Arc<Font>), String>;
+/// What the calls did, and the font after them.
+type Made = Result<(Digest, Arc<Font>), String>;
+
+/// What a repair does when the font is another one than at the press, because another repair or a drag landed before it.
+#[derive(Clone)]
+pub enum Anew {
+    /// Its calls as they are.
+    Calls,
+    /// Fix looks for what it is about, and calls for what is there of it.
+    One(Chosen),
+    /// Fix All is tried, with these looks after each round: its calls after the first come from what was found in the other
+    /// font. The same where no trial made the font.
+    All(Vec<Scope>),
+}
 
 /// What a press asks for.
 pub struct Pressed {
@@ -27,14 +44,26 @@ pub struct Pressed {
     pub label: String,
     /// The parameters of the calls of `audit.fix`, one after the other.
     pub calls: Vec<Value>,
-    /// The font after them where a trial made it, and the revision that one began from.
-    pub ready: Option<(u64, Arc<Font>)>,
+    pub anew: Anew,
+    /// What is known before them ([`super::found::before`]).
+    pub told: Digest,
+    pub ready: Option<Ready>,
+}
+
+/// What a trial of the same calls made.
+pub struct Ready {
+    /// The revision it began from.
+    pub at: u64,
+    pub font: Arc<Font>,
+    pub told: Digest,
 }
 
 struct Repair {
     /// The document, and the revision the repair stands on.
     doc: u64,
     at: u64,
+    /// The revision at the press.
+    from: u64,
     /// Something was being moved at the press, which became a step of its own right after it.
     settles: bool,
     pressed: Pressed,
@@ -61,7 +90,14 @@ impl Repairs {
     /// Takes a repair of the font as it is now. The next pass of the frame begins it.
     pub fn press(&mut self, app: &GlyphCraftApp, pressed: Pressed) {
         let Some(doc) = app.session.active() else { return };
-        self.queue.push(Repair { doc: doc.id, at: doc.revision, settles: app.session.interaction().is_some(), pressed, work: None });
+        self.queue.push(Repair {
+            doc: doc.id,
+            at: doc.revision,
+            from: doc.revision,
+            settles: app.session.interaction().is_some(),
+            pressed,
+            work: None,
+        });
         if let Some(ctx) = &app.window {
             ctx.request_repaint();
         }
@@ -103,14 +139,15 @@ impl Repairs {
         let t = Tongue::of(ui);
         let said = |why: String| notices::why(&t, None, &why);
         let why = match made {
-            Ok((replies, font)) => match nothing_done(&replies.iter().collect::<Vec<&Value>>(), &words) {
-                None => self.put(app, &mut repair, font).err().map(said),
-                why => why,
+            Ok((told, font)) if told.changed() => match self.put(app, &mut repair, font) {
+                Ok(()) => return Some(told.text(&words, &Env::of(ui).words::<PlainWords>(), &t)),
+                Err(why) => said(why),
             },
-            Err(why) => Some(said(why)),
+            Ok((told, _)) => told.nothing(&words).to_string(),
+            Err(why) => said(why),
         };
-        self.vain += u64::from(why.is_some());
-        why
+        self.vain += 1;
+        Some(why)
     }
 
     /// Forgets the repairs whose font was closed, and those whose font has changed since. Whether there were any of these.
@@ -134,18 +171,34 @@ impl Repairs {
             // The outer refusal is a crash of the work.
             return work.take().map(|out| out.and_then(|made| made));
         }
-        if let Some((_, font)) = repair.pressed.ready.take().filter(|(at, _)| *at == repair.at) {
-            return Some(Ok((Vec::new(), font)));
+        if let Some(ready) = repair.pressed.ready.take().filter(|ready| ready.at == repair.at) {
+            return Some(Ok((ready.told, ready.font)));
         }
-        let calls = repair.pressed.calls.clone();
+        let (mut calls, mut told) = (repair.pressed.calls.clone(), repair.pressed.told.clone());
+        let anew = match &repair.pressed.anew {
+            Anew::One(_) if repair.at == repair.from => Anew::Calls,
+            anew => anew.clone(),
+        };
         let job = move |session: &mut Session, desk: &Desk| -> Made {
-            let mut replies = Vec::new();
+            let font = |session: &Session| session.doc().map(|doc| Arc::clone(&doc.font)).map_err(|e| e.to_string());
+            match anew {
+                Anew::Calls => {}
+                Anew::One(chosen) => match chosen.look(session, desk)? {
+                    Some((call, before)) => (calls, told) = (vec![call], before),
+                    None => return Ok((Digest::default(), font(session)?)),
+                },
+                Anew::All(scopes) => {
+                    let tried = found::try_all(session, desk, Start { scopes, kinds: None, memory: None })?;
+                    let made = tried.font.map_or_else(|| font(session), Ok)?;
+                    return Ok((tried.told, made));
+                }
+            }
             for (i, call) in calls.iter().enumerate() {
                 desk.begin(i, calls.len());
-                replies.push(desk.run(session, "audit.fix", call)?);
+                let reply = desk.run(session, "audit.fix", call)?;
+                told.add(call, &reply);
             }
-            let made = Arc::clone(&session.doc().map_err(|e| e.to_string())?.font);
-            Ok((replies, made))
+            Ok((told, font(session)?))
         };
         repair.work = Running::on(app, repair.doc, "repair", job);
         None
@@ -166,26 +219,6 @@ impl Repairs {
         }
         Ok(())
     }
-}
-
-/// Why `replies` of `audit.fix` changed nothing. `None` when one of them did, and without replies.
-pub fn nothing_done(replies: &[&Value], words: &ChecksWords) -> Option<String> {
-    if replies.is_empty() || replies.iter().any(|reply| entries(reply, "applied").next().is_some()) {
-        return None;
-    }
-    let harm = replies.iter().flat_map(|reply| entries(reply, "skipped")).find_map(|entry| entry.get("takenBack")?.as_str());
-    let why = match harm {
-        Some("faults") => words.more_faults.as_str(),
-        Some("shape") => words.other_shape.as_str(),
-        Some("blending") => words.no_blend.as_str(),
-        _ => words.nothing_fixed.as_str(),
-    };
-    Some(why.to_string())
-}
-
-/// The entries of the list `key` of a reply.
-fn entries<'v>(reply: &'v Value, key: &str) -> impl Iterator<Item = &'v Value> {
-    reply.get(key).and_then(Value::as_array).into_iter().flatten()
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 //! The folders and file names `file.saveAs` gives a designspace: `masterDir` and `instanceDir`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -80,9 +81,9 @@ fn master_dir_takes_a_layer_source_with_its_ufo() {
     let mut heavy = font.masters[0].clone();
     heavy.id = "m02".into();
     heavy.name = "Heavy".into();
-    heavy.location = vec![1000.0];
+    heavy.location = PerAxis::as_read(vec![1000.0]);
     let list = Arc::make_mut(&mut font.masters);
-    list[0].location = vec![400.0];
+    list[0].location = PerAxis::as_read(vec![400.0]);
     list.push(heavy);
     let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
     for name in names {
@@ -90,7 +91,7 @@ fn master_dir_takes_a_layer_source_with_its_ufo() {
     }
     let mut middle = Layer::new("m01", 610.0);
     middle.id = "middle".into();
-    middle.info.attrs.coordinates = vec![Some(550.0)];
+    middle.info.attrs.coordinates = PerAxis::as_read(vec![Some(550.0)]);
     font.glyph_mut("A").unwrap().layers.push(middle);
     let path = dir.join("Duo.designspace");
     run(&mut open_font(font), "file.saveAs", json!({ "path": path }));

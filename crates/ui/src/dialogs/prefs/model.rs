@@ -66,6 +66,8 @@ pub struct Model {
     pub page: Page,
     /// A font is open: the settings can be edited as text.
     pub has_font: bool,
+    /// The window with places shows.
+    pub places: bool,
     pub state: State,
     pub groups: Vec<Group>,
     /// The group the Sample Texts section shows.
@@ -97,6 +99,7 @@ impl Model {
         Model {
             page,
             has_font: app.session.active().is_some(),
+            places: app.places.is_some(),
             colors: Colors::of(app, &state),
             looks: [*app.view.look(false), *app.view.look(true)],
             own_shortcuts: shortcuts::overrides(app.catalog.custom()).iter().next().is_some(),

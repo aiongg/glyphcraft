@@ -56,14 +56,15 @@ craft::ui::words! {
         unknown: "glyphcraftSide.unknown" = "Glyph not found";
         loops: "glyphcraftSide.loops" = "Glyphs already linked";
         locked: "glyphcraftSide.locked" = "Sidebearing locked";
-        kept: template "glyphcraftSide.kept" = "Kept as a number: {value}";
-        lacks: template "glyphcraftSide.lacks" = "{letter}: no layer at this weight";
+        kept: template "glyphcraftSide.kept" = "Not linked, set to {value}";
+        lacks: template "glyphcraftSide.lacks" = "{letter}: no layer in this master";
     }
 }
 
 /// What is read of the whole font.
 struct Read {
     font: Arc<Font>,
+    master: Option<String>,
     links: Rc<Links>,
     mono: bool,
 }
@@ -176,13 +177,18 @@ impl Form {
         let drawn = held.filter(|_| !view.switches(name)).map_or_else(|| view.own(name), |(_, letter)| Rc::clone(&letter.drawn));
         let stands = held.is_none_or(|(_, letter)| letter.stands());
         let font = Arc::clone(&view.doc.font);
-        let kept = self.read.take().filter(|read| cx.changing() || Arc::ptr_eq(&read.font, &font));
-        let read = kept.unwrap_or_else(|| Read { links: Rc::new(Links::read(&font)), mono: sides::monospaced(&font), font: Arc::clone(&font) });
+        let master = view.weight().and_then(Weight::nearest).map(str::to_string);
+        let kept = self.read.take().filter(|read| cx.changing() || (Arc::ptr_eq(&read.font, &font) && read.master == master));
+        let read = kept.unwrap_or_else(|| {
+            let links = Rc::new(Links::read_at(&font, master.as_deref()));
+            Read { links, mono: sides::monospaced(&font), font: Arc::clone(&font), master }
+        });
         let (links, mono) = (Rc::clone(&read.links), read.mono);
         self.read = Some(read);
         let weight = view.weight()?.clone();
-        let kind = sides::kind(&font, &weight, name, stands, mono);
-        Some(Here { name, side, weight, mono, kind, now: side_of(&drawn, side), base: Base { font, links }, view })
+        let kind = sides::kind(&font, view.doc.data.as_deref(), &weight, name, stands, mono);
+        let base = Base { font, data: view.doc.data.clone(), links };
+        Some(Here { name, side, weight, mono, kind, now: side_of(&drawn, side), base, view })
     }
 
     /// The number and the link.
@@ -210,7 +216,7 @@ impl Form {
         }
         let mut now = usize::from(link.is_some());
         if matches!(kind, Kind::Aligned(_)) {
-            let part = links::base(&base.font, &here.weight, name, *side).unwrap_or_default();
+            let part = links::base(&base.font, base.data.as_deref(), &here.weight, name, *side).unwrap_or_default();
             choices = vec![Choice::new(0, doc.show(&part))];
             now = 0;
         }

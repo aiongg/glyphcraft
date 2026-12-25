@@ -185,6 +185,21 @@ fn a_masters_own_feature_file_follows_and_still_counts() {
 }
 
 #[test]
+fn a_new_label_for_a_prefix_without_a_lookup_leaves_a_masters_own_file_counting() {
+    for scope in [Scope::HandWritten, Scope::Nothing] {
+        let mut f = font(vec![entry("Languagesystems", "languagesystem DFLT dflt;")], vec![], vec![]);
+        let shared = glyphcraft_model::feature_text::write(&f.features);
+        let own = "languagesystem latn dflt;";
+        let pair = vec![Value::String(shared.into()), Value::String(own.into())];
+        let mut bold = Master { id: "m1".into(), name: "Bold".into(), ..Master::default() };
+        bold.extra.push(Family::Ufo, UFO_FEATURES, Value::Array(Array { items: pair, ..Default::default() }));
+        Arc::make_mut(&mut f.masters).push(bold);
+        rename_entry(&mut f, EntryKind::Prefix, 0, "Scripts", scope).unwrap();
+        assert_eq!(master_code(&f, f.masters.last().unwrap()), MasterCode::Own(own), "{scope:?}");
+    }
+}
+
+#[test]
 fn instance_parameters_that_use_the_old_name_are_reported() {
     let mut f = font(vec![], vec![entry("Up", "A"), entry("Low", "a")], vec![]);
     let param = |name: &str, value: &str| Param::new(name, Value::String(value.into()));

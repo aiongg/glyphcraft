@@ -83,7 +83,7 @@ craft::ui::words! {
         cell_width: "glyphcraftSpaceCenter.cellWidth" = "Advance Width";
         cell_right: "glyphcraftSpaceCenter.cellRight" = "Right Margin";
         empty: "glyphcraftSpaceCenter.empty" = "No glyphs in the text";
-        no_font: "glyphcraftSpaceCenter.noFont" = "No font is open.";
+        no_font: "glyphcraftSpaceCenter.noFont" = "No font is open";
     }
 }
 

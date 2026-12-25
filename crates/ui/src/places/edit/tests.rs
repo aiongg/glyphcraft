@@ -11,6 +11,7 @@ use glyphcraft_textlayout::Item;
 use serde_json::{Value, json};
 
 use super::eye::Eye;
+use super::outline::clear_of;
 use super::texts::{Offer, Own, RECORD, Stack, Text, follow, followed, joined};
 use crate::places::shared::stand::Stand;
 use crate::places::testing::{
@@ -192,6 +193,23 @@ fn saved(t: &mut TestApp, name: &str) -> String {
     let out = kept(t, RECORD).to_string();
     let _ = std::fs::remove_dir_all(&dir);
     out
+}
+
+/// Another app keeps the texts of its tabs in the file. A save leaves them as they are, whatever letter shows.
+#[test]
+fn the_texts_another_app_keeps_in_the_file_stay() {
+    for texts in [vec![], vec!["HO/a".to_string(), "VA".to_string()]] {
+        let mut session = font();
+        session
+            .edit("texts", |f| {
+                f.display_strings = std::sync::Arc::new(texts.clone());
+                Ok(())
+            })
+            .unwrap();
+        let mut t = edit_of(session);
+        saved(&mut t, "texts-of-tabs");
+        assert_eq!(*t.app.session.font().unwrap().display_strings, texts);
+    }
 }
 
 #[test]
@@ -534,6 +552,33 @@ fn a_letter_stays_open_after_an_undone_line_break() {
         assert_eq!(held(&t), before, "{tool}");
     }
     assert!(draws(&mut t));
+}
+
+/// Undo takes the font's change back before the older one of the text, also when the history is full and drops a step for
+/// each new one.
+#[test]
+fn undo_keeps_its_order_when_the_history_is_trimmed() {
+    let mut t = edit();
+    t.app.session.set_undo_budget_for_tests(0);
+    let bar = |t: &mut TestApp, x: f64| {
+        let master = masters(&t.app.session)[0].clone();
+        let bar = json!({"glyph": "n", "layer": master, "x": x, "y": 600, "width": 50, "height": 50});
+        t.ok("engine.execute", json!({"command": "path.addRectangle", "params": bar}));
+        t.frames(3);
+    };
+    let shapes = |t: &TestApp| {
+        let font = t.app.session.font().unwrap();
+        font.glyph("n").unwrap().layer(&font.masters[0].id).unwrap().shapes.len()
+    };
+    bar(&mut t, 0.0);
+    key(&mut t, "t", json!({}));
+    key(&mut t, "Enter", json!({}));
+    let before = shapes(&t);
+    bar(&mut t, 100.0);
+    assert_eq!((steps(&t), shapes(&t)), (1, before + 1));
+    chord(&mut t, "z");
+    t.frames(4);
+    assert_eq!(shapes(&t), before);
 }
 
 /// An empty line has no letter to hold: with a drawing tool the nearest one of the text opens.
@@ -1543,6 +1588,30 @@ fn a_weight_between_two_drawings_shows_and_offers_a_drawing() {
             assert_ne!(weight(&t), 1, "{tool}: it shows with the weight it belongs to");
         }
         assert!(draws_between(&t), "{tool}: the new drawing is the one on the canvas");
+    }
+}
+
+/// The offer to draw stands beside Add Line under the last line, and over the label of the next line, not on them.
+#[test]
+fn the_offer_to_draw_covers_nothing_one_can_press() {
+    let mut t = edit_of(with_text("n", 143.0));
+    let middle = on_screen(&t, 250.0, 250.0);
+    go(&mut t, json!({"place": "edit", "weight": 1, "fit": false}));
+    t.frames(6);
+    click(&mut t, middle);
+    t.frames(2);
+    let (offer, add) = (rect(&mut t, "Draw Medium here"), rect(&mut t, "Add Line"));
+    assert!(!offer.intersects(add), "{offer:?} lies over {add:?}");
+
+    let desk = Rect::from_min_max(pos2(0.0, 0.0), pos2(400.0, 300.0));
+    let offer = Rect::from_min_max(pos2(10.0, 100.0), pos2(150.0, 130.0));
+    let add = Rect::from_min_max(pos2(4.0, 100.0), pos2(28.0, 126.0));
+    let label = Rect::from_min_max(pos2(0.0, 110.0), pos2(400.0, 134.0));
+    for (taken, moves) in [(vec![], (false, false)), (vec![add], (true, false)), (vec![label], (false, true)), (vec![add, label], (true, true))] {
+        let at = clear_of(offer, &taken, desk);
+        assert!(taken.iter().all(|other| !other.intersects(at)) && desk.contains_rect(at), "{at:?} on {taken:?}");
+        assert_eq!((at.left() > offer.left(), at.top() < offer.top()), moves, "{taken:?}");
+        assert_eq!(at.size(), offer.size());
     }
 }
 
@@ -2785,7 +2854,7 @@ fn letters_the_font_lacks_are_added_from_the_text() {
         ("no\u{301}h", false, "Add U+0301", false, &["acutecomb"]),
         ("n\u{fe}o\u{fe}", false, "Add \u{fe}", false, &["thorn"]),
         ("n\u{fe}\u{14b}h", false, "Add \u{fe}", false, &["thorn"]),
-        ("n\u{fe}\u{14b}h", false, "Add all 2", false, &["eng", "thorn"]),
+        ("n\u{fe}\u{14b}h", false, "Add All 2 Glyphs", false, &["eng", "thorn"]),
     ] {
         let mut s = font();
         if accent {
@@ -2926,6 +2995,306 @@ fn space_shows_only_the_letters() {
     }
 }
 
+fn command(t: &mut TestApp, id: &str, params: Value) {
+    t.ok("engine.execute", json!({"command": id, "params": params}));
+}
+
+/// Every view command has its effect in the view of Edit, whether or not today's canvas draws, and it stays.
+#[test]
+fn every_view_command_is_there_two_passes_later() {
+    for tool in ["v", "z"] {
+        let mut t = edit_of(with_text("n", 400.0));
+        key(&mut t, tool, json!({}));
+        let paper = t.app.view.canvas.rect;
+        let zoom = |t: &TestApp| t.app.view.canvas.zoom;
+        let near = |t: &TestApp, (x, y): (f64, f64), at: egui::Pos2, what: &str| {
+            let there = on_screen(t, x, y);
+            assert!((there - at).length() < 1.5, "{tool}, {what}: {there:?}, not {at:?}");
+        };
+        let run = |t: &mut TestApp, id: &str, params: Value| {
+            command(t, id, params);
+            t.frames(2);
+            let view = (zoom(t), on_screen(t, 0.0, 0.0));
+            t.frames(4);
+            assert!((zoom(t) - view.0).abs() < 1e-6 && (on_screen(t, 0.0, 0.0) - view.1).length() < 0.01, "{tool}: {id} stays");
+        };
+        run(&mut t, "view.setZoom", json!({"size": 700, "center": [250, 300]}));
+        near(&t, (250.0, 300.0), paper.center(), "the point in the middle");
+        assert!((zoom(&t) - 0.7).abs() < 1e-6, "{tool}: {}", zoom(&t));
+        run(&mut t, "view.setZoom", json!({"size": 500}));
+        assert!((zoom(&t) - 0.5).abs() < 1e-6, "{tool}: {}", zoom(&t));
+        run(&mut t, "view.zoomToRect", json!({"rect": [100, 400, 200, 100]}));
+        near(&t, (200.0, 450.0), paper.center(), "the rectangle");
+        let fits = (f64::from(paper.width()) / 200.0).min(f64::from(paper.height()) / 100.0) * 0.84;
+        assert!((zoom(&t) - fits).abs() < 1e-3, "{tool}: {}, not {fits}", zoom(&t));
+        run(&mut t, "view.scrollTo", json!({"x": 50, "y": 100, "dx": 30, "dy": -20}));
+        near(&t, (50.0, 100.0), paper.center() + vec2(30.0, -20.0), "the place");
+        run(&mut t, "view.scrollTo", json!({"dx": -10, "dy": 5}));
+        near(&t, (50.0, 100.0), paper.center() + vec2(20.0, -15.0), "the distance");
+        run(&mut t, "view.zoomToActualSize", json!({}));
+        assert!((zoom(&t) - 1.0).abs() < 1e-6, "{tool}: {}", zoom(&t));
+        run(&mut t, "view.zoomOut", json!({}));
+        assert!((zoom(&t) - std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-3, "{tool}: {}", zoom(&t));
+        run(&mut t, "view.zoomIn", json!({}));
+        assert!((zoom(&t) - 1.0).abs() < 1e-3, "{tool}: {}", zoom(&t));
+        run(&mut t, "view.fitAllLines", json!({}));
+        assert!(paper.contains(on_screen(&t, 0.0, 0.0)) && paper.contains(on_screen(&t, 450.0, 500.0)), "{tool}: the line shows");
+        command(&mut t, "view.setZoom", json!({"size": 100}));
+        run(&mut t, "view.zoomToActiveLayer", json!({}));
+        let (_, left, right) = stands(&t);
+        assert!(zoom(&t) > 0.3 && left > 0.0 && right < 1.0, "{tool}: {left} to {right}");
+    }
+}
+
+/// Of several commands in one pass each goes on from the one before, and a pan, the wheel and a zoom of the hand go on from there.
+#[test]
+fn view_commands_and_the_hand_go_on_from_each_other() {
+    for tool in ["v", "p"] {
+        let mut t = edit_of(with_text("hno", 300.0));
+        key(&mut t, tool, json!({}));
+        let middle = t.app.view.canvas.rect.center();
+        for (id, params) in [
+            ("view.setZoom", json!({"size": 600, "center": [250, 250]})),
+            ("view.scrollTo", json!({"dx": 10})),
+            ("view.scrollTo", json!({"dx": 10, "dy": 4})),
+        ] {
+            t.app.sent.push(crate::app::Msg::Shell(craft::ui::runtime::commands::CommandRef::with_params(id, params)));
+        }
+        t.frames(3);
+        let mut there = middle + vec2(20.0, 4.0);
+        let stands = |t: &TestApp, there: egui::Pos2, what: &str| {
+            let at = on_screen(t, 250.0, 250.0);
+            assert!((at - there).length() < 1.5, "{tool}, {what}: {at:?}, not {there:?}");
+        };
+        stands(&t, there, "three commands");
+        drag_with_space(&mut t, middle, middle + vec2(40.0, 30.0));
+        there += vec2(40.0, 30.0);
+        stands(&t, there, "Space");
+        swipe(&mut t, middle, vec2(20.0, -30.0));
+        there += vec2(20.0, -30.0);
+        stands(&t, there, "the wheel");
+        command(&mut t, "view.scrollTo", json!({"dx": -15}));
+        t.frames(2);
+        there.x -= 15.0;
+        stands(&t, there, "a command after them");
+        drag_with_space(&mut t, middle, middle - vec2(25.0, 10.0));
+        stands(&t, there - vec2(25.0, 10.0), "Space again");
+        assert!((t.app.view.canvas.zoom - 0.6).abs() < 1e-6 && held(&t) == "n");
+    }
+}
+
+/// Posts commands that run in one go, before the next pass.
+fn post(t: &mut TestApp, commands: &[(&str, Value)]) {
+    for (id, params) in commands {
+        let command = craft::ui::runtime::commands::CommandRef::with_params(*id, params.clone());
+        t.app.sent.push(crate::app::GlyphCraftApp::route(command));
+    }
+}
+
+/// Whether a point of the held letter stands in the middle of the paper, `aside` it.
+fn in_the_middle(t: &TestApp, (x, y): (f64, f64), aside: egui::Vec2) -> bool {
+    (on_screen(t, x, y) - t.app.view.canvas.rect.center() - aside).length() < 1.5
+}
+
+/// A view asked for after a letter is that letter's, wherever it comes from and whatever tool is on, in one go or one by one: the
+/// letter gets its own view first.
+#[test]
+fn a_view_asked_for_waits_for_the_letter_opened_before_it() {
+    for (tool, text, name) in ["v", "z", "t"].into_iter().flat_map(|tool| [(tool, "no", "o"), (tool, "n", "h")]) {
+        for at_once in [true, false] {
+            let mut t = edit_of(with_text(text, 200.0));
+            key(&mut t, tool, json!({}));
+            let commands = [
+                ("view.editSelectedGlyphs", json!({"glyphs": [name]})),
+                ("view.zoomToRect", json!({"rect": [0, 400, 100, 100]})),
+                ("view.scrollTo", json!({"dx": 12})),
+            ];
+            if at_once {
+                post(&mut t, &commands);
+            } else {
+                commands.into_iter().for_each(|(id, params)| command(&mut t, id, params));
+            }
+            t.frames(10);
+            assert_eq!(held(&t), name, "{tool}, at once: {at_once}");
+            assert!(in_the_middle(&t, (50.0, 450.0), vec2(12.0, 0.0)), "{tool}, {name}, at once: {at_once}");
+            if tool == "t" {
+                let at = t.app.view.canvas.center;
+                key(&mut t, "ArrowLeft", json!({}));
+                t.frames(2);
+                assert_ne!(t.app.view.canvas.center, at, "the view goes with the caret again");
+            }
+        }
+    }
+}
+
+/// What a command does between a view that waits and the pass leaves the view, but for one that goes to another letter.
+#[test]
+fn a_view_that_waits_is_dropped_by_another_letter_alone() {
+    let rect = json!({"rect": [0, 400, 100, 100]});
+    for (id, params) in [
+        ("view.selectMaster", json!({"master": "m02"})),
+        ("tool.draw", json!({})),
+        ("tool.text", json!({})),
+        ("spacing.setWidth", json!({"glyphs": ["n"], "value": 900})),
+        ("path.addRectangle", json!({"glyph": "h", "x": 0, "y": 600, "width": 50, "height": 50})),
+        ("view.scrollTo", json!({"dx": 0})),
+    ] {
+        for text in ["nh", "n"] {
+            let mut t = edit_of(with_text(text, 200.0));
+            post(&mut t, &[("view.editSelectedGlyphs", json!({"glyphs": ["h"]})), ("view.zoomToRect", rect.clone()), (id, params.clone())]);
+            t.frames(10);
+            assert_eq!(held(&t), "h", "{id}");
+            assert!(in_the_middle(&t, (50.0, 450.0), vec2(0.0, 0.0)), "{id} in {text}: {:?}", on_screen(&t, 50.0, 450.0));
+        }
+    }
+    for (id, params) in [
+        ("view.editSelectedGlyphs", json!({"glyphs": ["o"]})),
+        ("places.go", json!({"place": "edit", "glyph": "o"})),
+        ("places.go", json!({"place": "edit", "glyph": "h"})),
+    ] {
+        let mut t = edit_of(with_text("nho", 200.0));
+        post(&mut t, &[("view.editSelectedGlyphs", json!({"glyphs": ["h"]})), ("view.zoomToRect", rect.clone()), (id, params)]);
+        t.frames(10);
+        let (_, left, right) = stands(&t);
+        assert!(left > 0.0 && right < 1.0, "{id}: the letter has its own view, {left} to {right}");
+    }
+}
+
+/// More view commands than can wait are refused, and the message says so.
+#[test]
+fn a_view_command_that_finds_no_room_to_wait_says_so() {
+    let mut t = edit_of(with_text("n", 200.0));
+    let mut commands = vec![("view.editSelectedGlyphs", json!({"glyphs": ["h"]}))];
+    commands.extend((0..=super::MAX_TURNS).map(|_| ("view.scrollTo", json!({"dx": 1}))));
+    post(&mut t, &commands);
+    t.app.drain();
+    assert!(t.app.status.contains("wait already"), "{}", t.app.status);
+    t.frames(10);
+    assert_eq!(held(&t), "h");
+}
+
+/// A font whose h has an open path in both masters, and what Font Audit found in it, open in Edit at n.
+fn audited() -> TestApp {
+    let mut s = with_text("n", 200.0);
+    for master in masters(&s) {
+        let nodes = json!([{"x": 400, "y": 600}, {"x": 500, "y": 600}]);
+        s.execute("path.addPath", &json!({"glyph": "h", "layer": master, "closed": false, "nodes": nodes})).unwrap();
+    }
+    let mut t = edit_of(s);
+    command(&mut t, "audit.panel.run", json!({"profile": "outlines"}));
+    t
+}
+
+/// The id of a fault of h, and the middle of it.
+fn fault(t: &TestApp) -> (String, (f64, f64)) {
+    let run = t.app.view.font_audit.run.clone().unwrap();
+    let fault = run.items.iter().find(|i| i.check == "check.outlines.openPath" && i.glyph.as_deref() == Some("h")).unwrap();
+    let [x0, y0, x1, y1] = fault.bounds().unwrap();
+    (fault.id.clone(), ((x0 + x1) / 2.0, (y0 + y1) / 2.0))
+}
+
+/// A result of Font Audit opens its glyph with the fault in the middle: with every tool, from every place, also when another
+/// font is in front, and again after one went to another glyph by hand.
+#[test]
+fn a_fault_of_font_audit_is_brought_to_the_middle() {
+    for from in ["v", "z", "s", "k", "t", "glyphs", "weights", "proof", "font"] {
+        let mut t = audited();
+        let (id, middle) = fault(&t);
+        for turn in 0..2 {
+            match from {
+                "font" => {
+                    let other = glyphcraft_model::Font::clone(with_text("o", 100.0).font().unwrap());
+                    t.app.session.add_document(other, None).unwrap();
+                    t.frames(6);
+                }
+                "glyphs" | "weights" | "proof" => go(&mut t, json!({"place": from})),
+                tool => {
+                    go(&mut t, json!({"place": "edit", "glyph": "n"}));
+                    // With the Text tool on, T is a letter.
+                    if turn == 0 || tool != "t" {
+                        key(&mut t, tool, json!({}));
+                    }
+                }
+            }
+            command(&mut t, "audit.revealIssue", json!({"result": id}));
+            t.frames(10);
+            assert_eq!((held(&t).as_str(), t.app.places.as_ref().unwrap().first.place), ("h", "edit"), "{from}, {turn}");
+            assert!(in_the_middle(&t, middle, vec2(0.0, 0.0)), "{from}, {turn}: {:?}", on_screen(&t, middle.0, middle.1));
+            assert_eq!(t.app.view.font_audit.current.as_ref(), Some(&id), "{from}, {turn}");
+        }
+    }
+}
+
+/// Next goes from one result to the next also where Edit does not show.
+#[test]
+fn the_next_fault_counts_on_from_every_place() {
+    let mut t = audited();
+    let mut seen = Vec::new();
+    for _ in 0..2 {
+        go(&mut t, json!({"place": "glyphs"}));
+        command(&mut t, "audit.nextIssue", json!({}));
+        t.frames(6);
+        seen.push(t.app.view.font_audit.current.clone().unwrap());
+        assert_eq!(t.app.view.font_audit.selected, seen[seen.len() - 1..]);
+    }
+    assert_ne!(seen[0], seen[1]);
+}
+
+/// Numbers that make no sense, no glyph and another place are refused and change nothing; numbers past every range stop at its end.
+#[test]
+fn a_view_that_cannot_be_is_refused() {
+    let mut t = edit_of(with_text("n", 400.0));
+    let refused = |t: &mut TestApp, id: &str, params: Value| t.error("engine.execute", json!({"command": id, "params": params}));
+    let view = |t: &TestApp| (t.app.view.canvas.zoom, t.app.view.canvas.center);
+    let before = view(&t);
+    for (id, params) in [
+        ("view.setZoom", json!({})),
+        ("view.setZoom", json!({"size": 0})),
+        ("view.setZoom", json!({"size": "large"})),
+        ("view.setZoom", json!({"size": 500, "center": [1]})),
+        ("view.zoomToRect", json!({})),
+        ("view.zoomToRect", json!({"rect": [0, 0, 0, 100]})),
+        ("view.zoomToRect", json!({"rect": [0, 0, null, 100]})),
+        ("view.scrollTo", json!({"x": null})),
+    ] {
+        refused(&mut t, id, params);
+        t.frames(2);
+        assert_eq!(view(&t), before, "{id}");
+    }
+    for (id, params) in [
+        ("view.setZoom", json!({"size": 1e308})),
+        ("view.setZoom", json!({"size": 1e-300, "center": [1e308, -1e308]})),
+        ("view.scrollTo", json!({"dx": 1e308, "dy": -1e308})),
+        ("view.zoomToRect", json!({"rect": [-1e308, 1e308, 1e308, 1e308]})),
+    ] {
+        command(&mut t, id, params);
+        t.frames(2);
+        let (zoom, center) = view(&t);
+        assert!(zoom.is_finite() && zoom > 0.0 && center.x.is_finite() && center.y.is_finite(), "{id}: {zoom}, {center:?}");
+    }
+    command(&mut t, "view.setZoom", json!({"size": 500, "center": [250, 250]}));
+    t.frames(2);
+    assert!((on_screen(&t, 250.0, 250.0) - t.app.view.canvas.rect.center()).length() < 1.5, "back from there");
+
+    // Without a glyph the zoom is that of the line, and there is no place to go to.
+    key(&mut t, "Escape", json!({}));
+    t.frames(2);
+    command(&mut t, "view.setZoom", json!({"size": 800}));
+    command(&mut t, "view.scrollTo", json!({"dx": 5}));
+    assert!(refused(&mut t, "view.scrollTo", json!({"x": 0, "y": 0})).contains("no glyph is open"));
+    assert!(refused(&mut t, "view.zoomToRect", json!({"rect": [0, 0, 100, 100]})).contains("no glyph is open"));
+
+    for place in ["glyphs", "weights", "proof"] {
+        go(&mut t, json!({"place": place}));
+        for (id, params) in
+            [("view.setZoom", json!({"size": 500})), ("view.zoomToRect", json!({"rect": [0, 0, 100, 100]})), ("view.scrollTo", json!({"dx": 5}))]
+        {
+            assert!(refused(&mut t, id, params).contains("Edit does not show"), "{place}: {id}");
+        }
+        command(&mut t, "view.zoomIn", json!({}));
+    }
+}
+
 /// The caret stays in view while one types, and a line the paper is wide enough for again begins at its usual place.
 #[test]
 fn a_long_line_goes_along_and_a_short_one_begins_at_the_left() {
@@ -3040,4 +3409,72 @@ fn a_digit_holds_a_master_only_with_ctrl() {
         // Medium stands between the two masters.
         assert_eq!(weight(&t), 2, "{at}");
     }
+}
+
+/// A member of a group pressed in Properties takes the place of the letter it is a member for: the one beside it stays.
+#[test]
+fn a_group_member_takes_the_place_of_the_held_letter() {
+    let mut s = font();
+    s.execute("kerning.setLeftGroup", &json!({"glyphs": ["n", "h"], "group": "n"})).unwrap();
+    let mut t = opened(noted(s, "no", 200.0), json!({"place": "edit", "glyph": "n", "fit": false}));
+    press_in_properties(&mut t, "h");
+    assert_eq!((written(&t), held(&t)), (vec!["ho".to_string()], "h".to_string()));
+}
+
+/// Joining forms are typed as their letter, so one form cannot stand for another in the text: pressed in Properties it
+/// is opened itself.
+#[test]
+fn another_form_of_the_held_letter_is_opened() {
+    let mut s = font();
+    for name in ["beh-ar", "beh-ar.init", "beh-ar.medi"] {
+        s.execute("glyph.newGlyph", &json!({"name": name})).unwrap();
+    }
+    s.execute("kerning.setLeftGroup", &json!({"glyphs": ["beh-ar.init", "beh-ar.medi"], "group": "beh"})).unwrap();
+    let mut t = opened(s, json!({"place": "edit", "glyph": "beh-ar.init", "fit": false}));
+    press_in_properties(&mut t, "beh-ar.medi");
+    assert_eq!(held(&t), "beh-ar.medi");
+}
+
+/// Presses `name` in Properties, which begins right of 1,100 points in a window of 1,440: the panel Glyphs has a letter
+/// of the same name.
+fn press_in_properties(t: &mut TestApp, name: &str) {
+    t.frames.screen(vec2(1440.0, 900.0));
+    t.frames(6);
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let here = |e: &&serde_json::Value| e["label"] == name && e["rect"][0].as_f64().unwrap() > 1100.0;
+    let id =
+        all["elements"].as_array().unwrap().iter().find(here).map(|e| e["id"].clone()).unwrap_or_else(|| panic!("no `{name}` in Properties: {all}"));
+    crate::places::testing::reveal(t, &id);
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(4);
+}
+
+/// A step back over what was typed into an offered text offers it again. A full canvas refuses without a step.
+#[test]
+fn what_typing_took_over_is_offered_again_and_a_full_canvas_takes_no_step() {
+    let mut stack = Stack::default();
+    stack.offer(Offer { by: "letter", name: "n".into(), text: Text::new(items("nno"), Stand::default(), 120.0), hold: None });
+    let offered = stack.strip().unwrap().text.id;
+    assert!(stack.write(offered, 0, |text| {
+        let _ = text.replace(0..0, items("h"));
+    }));
+    assert!(stack.undo(0));
+    assert_eq!((stack.strip().map(|offer| offer.text.id), stack.mine().len()), (Some(offered), 0));
+    assert!(stack.redo(0));
+    assert_eq!((stack.strip().is_none(), stack.mine().len()), (true, 1));
+    // A removal done again is no offer.
+    assert!(stack.remove(0, offered).is_some());
+    assert!(stack.undo(0));
+    assert!(stack.redo(0));
+    assert!(stack.strip().is_none() && stack.get(offered).is_none());
+    assert!(stack.undo(0));
+
+    let room = super::texts::MAX_LETTERS - 4;
+    stack.add(0, Text::new(items(&"n".repeat(room - 1)), Stand::default(), 120.0), None).unwrap();
+    let blank = stack.add(0, Text::new(Vec::new(), Stand::default(), 120.0), None).unwrap();
+    assert!(!stack.write(blank, 0, |text| {
+        let _ = text.replace(0..0, items("nn"));
+    }));
+    assert!(stack.undo(0));
+    assert!(stack.get(blank).is_none(), "the step back is the one that added the line");
 }

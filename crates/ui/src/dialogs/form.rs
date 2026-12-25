@@ -13,12 +13,13 @@
 
 use craft::host::{PickId, PickRequest, Picked};
 use glyphcraft_engine::cmd::every_master::Open;
+use glyphcraft_engine::doc_ref;
 use serde_json::{Map, Value, json};
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::fields::{self, Field, Kind, Needed, format_value, lock_key};
-use super::spec::{Action, DialogSpec, Fields, Mode, Shaped, Tab, Third};
+use super::spec::{Action, DialogSpec, Fields, Mode, Shaped, Tab, TargetedFields, Third};
 use crate::app::GlyphCraftApp;
 use crate::app::about::About;
 use crate::app::notices;
@@ -66,6 +67,9 @@ impl DialogState {
 pub struct OpenDialog {
     pub id: String,
     pub title: String,
+    /// What makes the fields again at OK, for a [`Mode::RunOnOk`] dialog whose lists come from the font, and what it made
+    /// them from ([`list_moved`]).
+    listed: Option<(TargetedFields, Map<String, Value>)>,
     /// The master it keeps to, once it does ([`keep_to`]).
     pub only: Option<Only>,
     pub command: String,
@@ -244,6 +248,30 @@ impl OpenDialog {
         }
     }
 
+    /// Shows `fields` in place of the ones shown: what the person chose stays where the new field takes it.
+    fn take_fields(&mut self, fields: Vec<Field>) {
+        let mut values = self.values.clone();
+        for old in &self.fields {
+            values.remove(&old.key);
+        }
+        for f in &fields {
+            let chosen = self.values.get(&f.key).filter(|_| !f.only_shows()).and_then(|v| match (&f.kind, v.as_array(), f.default.as_array()) {
+                // Of a list of the dialog's own, as the differences to merge: what went takes only itself with it, and
+                // nothing is selected for the person.
+                (Kind::Custom { .. }, Some(old), Some(offered)) => {
+                    let offered: HashSet<&str> = offered.iter().filter_map(Value::as_str).collect();
+                    let kept = old.iter().filter(|id| id.as_str().is_some_and(|id| offered.contains(id))).cloned().collect();
+                    f.check(&Value::Array(kept)).ok()
+                }
+                _ => f.check(v).ok(),
+            });
+            values.insert(f.key.clone(), chosen.unwrap_or_else(|| f.default.clone()));
+        }
+        self.fields = fields;
+        self.values = values;
+        self.sync_locks();
+    }
+
     /// Whether field `key` is tied to its `same_as` field by its closed lock.
     pub fn locked(&self, key: &str) -> bool {
         self.fields.iter().any(|f| f.key == key && f.same_as.is_some()) && self.values.get(&lock_key(key)).and_then(Value::as_bool).unwrap_or(false)
@@ -385,12 +413,14 @@ fn open_one(
         return Err(format!("the dialog `{}` is open: confirm or cancel it first", d.title));
     }
     let mut shaped = None;
+    let mut listed = None;
     let mut given = given.clone();
     if let Some(window) = spec.window {
         for (key, value) in window(app) {
             given.entry(key).or_insert(value);
         }
     }
+    doc_ref::settle(&app.session, spec.command, &mut given)?;
     let fields = match spec.fields {
         Fields::Filter => fields::filter_fields(&super::filter_entry(spec.command).ok_or_else(|| format!("`{}` is not a filter", spec.command))?)?,
         Fields::Fixed(list) => list(&app.session),
@@ -402,7 +432,11 @@ fn open_one(
             if !targets.contains_key("glyph") && !targets.contains_key("glyphs") {
                 targets.extend(selection_targets(app, spec.command).into_iter().next().unwrap_or_default());
             }
-            list(&mut app.session, &targets)?
+            let fields = list(&mut app.session, &targets)?;
+            if spec.mode == Mode::RunOnOk {
+                listed = Some((list, targets));
+            }
+            fields
         }
         Fields::Shaped(s) => {
             shaped = Some(s);
@@ -476,6 +510,7 @@ fn open_one(
     });
     let mut dialog = OpenDialog {
         id,
+        listed,
         title: if app.catalog.in_places() { crate::app::names::step(spec.title).into_owned() } else { spec.title.to_string() },
         only: None,
         command: spec.command.to_string(),
@@ -624,14 +659,17 @@ fn doc_of(app: &GlyphCraftApp) -> Option<&crate::places::shared::doc::Doc> {
     app.places.as_ref()?.doc.as_deref()
 }
 
+/// The fields that ask which masters a change is for; a dialog that keeps to one master has none of them.
+const ASKS_FOR_MASTERS: [&str; 2] = ["masters", "unlike"];
+
 /// Has the open dialog change the master in use alone, `master` by its id and its name, or the layers it was opened for.
 pub fn keep_to(app: &mut GlyphCraftApp, master: Option<(&str, &str)>) {
     let Some(d) = app.dialogs.open.as_mut() else { return };
-    for targets in std::iter::once(&mut d.targets).chain(&mut d.also) {
+    for targets in std::iter::once(&mut d.targets).chain(&mut d.also).chain(d.listed.as_mut().map(|(_, from)| from)) {
         every_master::keep_params(targets, master.map(|(id, _)| id));
     }
     // What asks for the masters, as in Component from Selection.
-    for key in ["masters", "unlike"] {
+    for key in ASKS_FOR_MASTERS {
         d.fields.retain(|field| field.key != key);
         d.values.remove(key);
     }
@@ -663,7 +701,9 @@ fn for_every_weight(app: &GlyphCraftApp, run: CommandRef) -> (CommandRef, Option
 /// `ui.dialog.set`: gives a field a value and previews it → the `ui.dialog.inspect` reply.
 pub fn set(app: &mut GlyphCraftApp, key: &str, value: &Value) -> Result<Value, String> {
     let d = app.dialogs.open.as_mut().ok_or("no dialog is open")?;
-    let checked = d.field(key)?.check(value)?;
+    let mut one = Map::from_iter([(key.to_string(), value.clone())]);
+    doc_ref::settle(&app.session, &d.command, &mut one)?;
+    let checked = d.field(key)?.check(one.get(key).unwrap_or(value))?;
     d.put(key, checked);
     if d.editing.as_ref().is_some_and(|e| e.field == key) {
         d.editing = None;
@@ -713,11 +753,17 @@ pub fn confirm(app: &mut GlyphCraftApp) -> Result<Value, String> {
     confirm_by(app, false)
 }
 
+/// The pass that notes which dialog waits comes later: what closed holds the window no longer.
+fn released(app: &mut GlyphCraftApp) {
+    app.dialogs.modal &= app.dialogs.open.is_some();
+}
+
 /// Puts the font the open dialog is about in front. Once that font was closed, the dialog closes with it.
 fn own_font(app: &mut GlyphCraftApp) -> Result<(), String> {
     let Some(about) = app.dialogs.open.as_ref().and_then(|d| d.about.clone()) else { return Ok(()) };
     if !about.is_open(&app.session) {
         app.dialogs.open = None;
+        released(app);
     }
     about.show(app)
 }
@@ -725,9 +771,16 @@ fn own_font(app: &mut GlyphCraftApp) -> Result<(), String> {
 /// OK: the last preview becomes one undo step, or, in [`Mode::RunOnOk`], the command runs. `person`: the OK button or
 /// `Return` in the window, which may ask for a missing folder.
 fn confirm_by(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
+    // With no dialog of this kind open, what holds the window is another's to release.
     if app.dialogs.open.is_none() {
         return Err("no dialog is open".into());
     }
+    let reply = accept(app, person);
+    released(app);
+    reply
+}
+
+fn accept(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
     own_font(app)?;
     commit_edit(app)?;
     let Some(d) = &app.dialogs.open else { return Err("no dialog is open".into()) };
@@ -761,6 +814,45 @@ fn confirm_by(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
     Ok(json!({"confirmed": true, "changed": changed, "command": command, "params": params}))
 }
 
+/// A dialog that runs on OK shows what OK will change, and the font and the files that was read from may have changed
+/// since (another command, a script, an edit of a file on disk). So the lists made from them are made again: where one
+/// comes out different, the new one is shown in its place and this returns true. A list the dialog was opened with, such
+/// as Find Outline's matches, is not made from anything here and stands.
+fn list_moved(app: &mut GlyphCraftApp) -> Result<bool, String> {
+    let Some(d) = app.dialogs.open.as_mut() else { return Ok(false) };
+    let mut moved = false;
+    if let Some(annotate) = d.annotate {
+        let shown = annotate(&app.session, &d.params());
+        moved = shown.iter().any(|(key, value)| d.values.get(key) != Some(value));
+        d.values.extend(shown);
+    }
+    if let Some((list, from)) = &d.listed {
+        let mut fields = list(&mut app.session, from)?;
+        if d.only.is_some() {
+            fields.retain(|f| !ASKS_FOR_MASTERS.contains(&f.key.as_str()));
+        }
+        if !read_alike(&d.fields, &fields) {
+            moved = true;
+            d.take_fields(fields);
+        }
+    }
+    Ok(moved)
+}
+
+/// Whether the two read the same: the same fields under the same labels, with the same rows in the lists that only show
+/// and in those a dialog draws itself.
+fn read_alike(shown: &[Field], now: &[Field]) -> bool {
+    fn read(f: &Field) -> (&str, &str, bool, Option<&Value>) {
+        let rows = match &f.kind {
+            // A list of the dialog's own drawing, as the differences to merge.
+            Kind::Custom { data, .. } => Some(data),
+            _ => f.only_shows().then_some(&f.default),
+        };
+        (&f.key, &f.label, f.blocks_ok, rows)
+    }
+    shown.iter().map(read).eq(now.iter().map(read))
+}
+
 /// OK of a [`Mode::RunOnOk`] dialog: runs the command once, then opens the question its result asks for, as after a
 /// menu item's run. A failure keeps the dialog open with the message. An empty folder field asks the folder chooser
 /// when the person pressed OK, and OK follows the folder chosen; over the control channel it is an error.
@@ -782,6 +874,21 @@ fn run_on_ok(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
         return Err(format!("{title}: {message}"));
     }
     let title = d.title.clone();
+    let refused = match list_moved(app) {
+        Ok(false) => None,
+        Ok(true) => Some("the list has changed since it was shown: read it, then press again".to_string()),
+        Err(e) => Some(e),
+    };
+    if let Some(message) = refused {
+        if let Some(d) = app.dialogs.open.as_mut() {
+            d.fail(Some(message.clone()));
+            d.revision += 1;
+        }
+        // Why the list cannot be made may name the dialog already.
+        app.status = if message.starts_with(&title) { message } else { format!("{title}: {message}") };
+        return Err(app.status.clone());
+    }
+    let Some(d) = &app.dialogs.open else { return Err("no dialog is open".into()) };
     let kept = d.remember.then(|| (d.id.clone(), d.values.clone()));
     let asked = d.run();
     let (CommandRef { id: command, params }, left_out) = for_every_weight(app, asked.clone());
@@ -947,6 +1054,7 @@ pub fn run_action(app: &mut GlyphCraftApp, id: &str) -> Result<Value, String> {
 /// `ui.dialog.cancel` and Cancel: the font as it was when the dialog opened.
 pub fn cancel(app: &mut GlyphCraftApp) -> Result<Value, String> {
     let d = app.dialogs.open.take().ok_or("no dialog is open")?;
+    released(app);
     if d.mode == Mode::Preview && app.session.interaction().is_some() {
         app.session.cancel().map_err(|e| e.to_string())?;
     }
@@ -960,6 +1068,7 @@ pub fn close_if_gone(app: &mut GlyphCraftApp) {
     let closed = d.about.as_ref().filter(|about| !about.is_open(&app.session)).map(About::closed);
     if closed.is_some() || (d.mode == Mode::Preview && app.session.interaction().is_none()) {
         app.dialogs.open = None;
+        released(app);
     }
     if let Some(words) = closed {
         app.status = words;

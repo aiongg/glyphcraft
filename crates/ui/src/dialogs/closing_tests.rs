@@ -15,7 +15,7 @@ use craft::ui::testing::Frames;
 use craft::ui::testing::input::key_press;
 use egui::{Event, Id, Key, Modifiers, PointerButton, Pos2, Rect, pos2};
 use glyphcraft_engine::Session;
-use glyphcraft_model::{AlignmentZone, Axis, Component, Font, Instance, Master, Node, NodeKind, Path as Outline, Shape};
+use glyphcraft_model::{AlignmentZone, Axis, Component, Font, Instance, Master, Node, NodeKind, Path as Outline, PerAxis, Shape};
 use serde_json::{Value, json};
 
 use super::whole_tests::{WINDOWS, as_before, cut_off, resize};
@@ -27,12 +27,12 @@ use crate::shell::components::{SmartGlyphView, SmartTargets};
 use crate::testing::TestApp;
 
 /// Frames in which an opened dialog shows, or a closed one is gone.
-const SETTLE: usize = 4;
+pub(super) const SETTLE: usize = 4;
 
 /// One dialog: the type that shows it (`craft` ones have no type here), how it opens, and how a person leaves it.
-struct Row {
-    dialog: &'static str,
-    open: Box<dyn Fn(&mut TestApp)>,
+pub(super) struct Row {
+    pub(super) dialog: &'static str,
+    pub(super) open: Box<dyn Fn(&mut TestApp)>,
     escape: bool,
     /// A click outside closes it.
     outside: bool,
@@ -74,7 +74,7 @@ fn ask(t: &mut TestApp, typed: bool) {
     t.app.view.file_questions.ask_for_test(typed, doc);
 }
 
-fn send(t: &mut TestApp, msg: Msg) {
+pub(super) fn send(t: &mut TestApp, msg: Msg) {
     t.app.sent.push(msg);
 }
 
@@ -115,11 +115,11 @@ fn session() -> Session {
     font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let template = font.masters[0].clone();
     font.masters = Arc::new(vec![
-        Master { name: "Light".into(), location: vec![30.0], ..template.clone() },
-        Master { id: "bold".into(), name: "Bold".into(), location: vec![120.0], ..template },
+        Master { name: "Light".into(), location: PerAxis::as_read(vec![30.0]), ..template.clone() },
+        Master { id: "bold".into(), name: "Bold".into(), location: PerAxis::as_read(vec![120.0]), ..template },
     ]);
     font.instances = Arc::new(vec![
-        Instance { name: "Regular".into(), location: vec![75.0], ..Instance::default() },
+        Instance { name: "Regular".into(), location: PerAxis::as_read(vec![75.0]), ..Instance::default() },
         Instance { name: "VF".into(), kind: Some("variable".into()), ..Instance::default() },
     ]);
     font.add_glyph("_corner.one", Vec::new(), 600.0).unwrap();
@@ -245,8 +245,8 @@ pub(crate) fn app(setup: Option<fn(&mut Session)>, places: bool) -> TestApp {
     t
 }
 
-/// Every dialog of [`super::MODULES`]; `dir` holds the font collection `Two.ttc` and the drawing `home.svg`.
-fn modules(dir: &Path) -> Vec<Row> {
+/// Every dialog of [`super::ROWS`]; `dir` holds the font collection `Two.ttc` and the drawing `home.svg`.
+pub(super) fn modules(dir: &Path) -> Vec<Row> {
     let (ttc, designspace, svg) = (dir.join("Two.ttc"), dir.join("Font.designspace"), dir.join("home.svg"));
     let mut rows = vec![
         info("FieldPicker", "fieldPicker", ""),
@@ -409,14 +409,14 @@ pub(crate) fn openings(t: &TestApp) -> Vec<Option<u64>> {
 
 /// An enabled button of the window's dialog.
 #[derive(Clone, Debug)]
-struct Button {
-    label: String,
+pub(super) struct Button {
+    pub(super) label: String,
     at: Pos2,
     /// Its middle, from the top of the dialog.
     down: f32,
 }
 
-fn buttons(t: &mut TestApp) -> Vec<Button> {
+pub(super) fn buttons(t: &mut TestApp) -> Vec<Button> {
     let all = t.ok("ui.elements", json!({"limit": 2000}))["elements"].as_array().cloned().unwrap_or_default();
     let rect = |e: &Value| -> Option<Rect> {
         let [x0, y0, x1, y1]: [f32; 4] = serde_json::from_value(e["rect"].clone()).ok()?;
@@ -438,7 +438,7 @@ fn click(at: Pos2) -> Vec<Vec<Event>> {
 }
 
 /// What the button may be called that leaves the open dialog as it was.
-fn leaving(t: &TestApp) -> [&'static str; 6] {
+pub(super) fn leaving(t: &TestApp) -> [&'static str; 6] {
     let own = t.app.dialogs.open.as_ref().map_or("", |d| d.buttons[1]);
     [own, "Cancel", "Close", "Done", "Later", "OK"]
 }
@@ -573,7 +573,7 @@ fn types(dir: &Path, found: &mut BTreeSet<String>) {
 }
 
 /// A new folder with the font collection and the drawing the rows open.
-fn folder(name: &str) -> PathBuf {
+pub(super) fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("glyphcraft-ui-closing-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("home.svg"), r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 11L12 3l9 8v10H3z"/></svg>"#)
@@ -630,7 +630,7 @@ fn nothing_of_any_dialog_is_cut_off() {
 }
 
 /// Presses the button `label` of the window's dialog.
-fn press(t: &mut TestApp, label: &str) {
+pub(super) fn press(t: &mut TestApp, label: &str) {
     let found = buttons(t);
     let at = found.iter().rev().find(|b| b.label == label).unwrap_or_else(|| panic!("no {label} among {found:?}")).at;
     for events in click(at) {

@@ -185,7 +185,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.hinting.stemsUndefined",
         label: "No standard stems",
-        description: "A master defines no horizontal or no vertical standard stem, so the autohinter has nothing to normalise stem widths to.",
+        description: "A master defines no horizontal or no vertical standard stem, so the autohinter has nothing to normalize stem widths to.",
         scope: CheckScope::Source,
         severity: Info,
         profile: Strict,

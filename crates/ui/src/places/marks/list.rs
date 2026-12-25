@@ -1,6 +1,7 @@
 //! The left pane of Marks (card N1): the marks by their anchor, or the base glyphs; and what one does with the font's
 //! marks as a whole.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
@@ -13,15 +14,16 @@ use super::ready::{self, missing_marks};
 use super::{Adding, Marks, MarksWords};
 use crate::app::notices::counted;
 use crate::app::tongue::Tongue;
-use crate::places::PlaceCx;
+use crate::dialogs::form;
 use crate::places::follow::Then;
-use crate::places::kit::panel::{self, Button, HeadIcon, MenuRow, Row, Section, Segment};
+use crate::places::kit::panel::{self, Button, HeadIcon, MenuRow, Row, RowTurn, Section, Segment};
 use crate::places::kit::{self, Icon, Way, say};
 use crate::places::shared::cell;
 use crate::places::shared::store::WeightKey;
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, bold, gap, part, size};
 use crate::places::used::{self, Thing};
+use crate::places::{PlaceCx, Seen};
 
 /// How many base glyphs stand beside each other, and how high their row is.
 const ACROSS: usize = 5;
@@ -31,7 +33,7 @@ const PICTURE: f32 = 26.0;
 
 fn marks_command(command: &str, glyphs: &[Arc<str>]) -> CommandRef {
     let names: Vec<&str> = glyphs.iter().map(|g| &**g).collect();
-    CommandRef::with_params("dialog.open", json!({ "command": command, "params": { "glyphs": names } }))
+    CommandRef::with_params(form::OPEN, json!({ "command": command, "params": { "glyphs": names } }))
 }
 
 impl Marks {
@@ -104,7 +106,10 @@ impl Marks {
             |ui| panel::foot(ui, left, right),
         );
         match pressed {
-            Some("add") => cx.fire(CommandRef::with_params("dialog.open", json!({ "command": "glyph.addGlyphs" }))),
+            Some("add") => {
+                let how = json!({ "command": "glyph.addGlyphs", "params": { "onExisting": "keep" } });
+                cx.run_then("", CommandRef::with_params(form::OPEN, how), Then::Mark);
+            }
             Some("anchors") => self.set_anchors(&known, cx),
             Some("delete") => cx.fire(marks_command("glyph.removeGlyph", std::slice::from_ref(&chosen))),
             _ => {}
@@ -130,22 +135,28 @@ impl Marks {
         anchors.sort_by_key(|at| (at.is_none(), at.as_deref().map(cells::rank), at.clone()));
         anchors.dedup();
         let Some(weight) = cx.view.weight().cloned() else { return };
+        let reveal = std::mem::take(&mut self.reveal_row);
         Section::bare(ui, "marks.rows", |ui| {
             for at in anchors {
                 let head = at.as_deref().unwrap_or(words.no_anchor.as_str());
                 anchor_head(ui, head);
                 panel::list(ui, |ui| {
                     for (_, mark) in marks.iter().filter(|(a, _)| *a == at) {
-                        self.mark_row(ui, cx, words, known, &weight, mark, mark == chosen);
+                        let on = mark == chosen;
+                        let row = self.mark_row(ui, cx, words, known, &weight, mark, on);
+                        if on && reveal {
+                            ui.scroll_to_rect_animation(row, None, egui::style::ScrollAnimation::none());
+                        }
                     }
                 });
             }
         });
     }
 
-    /// One mark: its picture, its name, and how many base glyphs lack its anchor.
+    /// One mark: its picture, its name, and how many base glyphs lack its anchor. Pressed twice it opens in Edit. Gives where
+    /// it stands.
     #[allow(clippy::too_many_arguments)]
-    fn mark_row(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &MarksWords, known: &Known, weight: &Weight, mark: &Arc<str>, on: bool) {
+    fn mark_row(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &MarksWords, known: &Known, weight: &Weight, mark: &Arc<str>, on: bool) -> Rect {
         let lack = self.lack(known, weight, mark);
         let count = Tongue::of(ui).count(lack);
         let wide = if lack > 0 { kit::mark_width(ui, &count) } else { 0.0 };
@@ -167,6 +178,9 @@ impl Marks {
             self.choose(mark, cx);
             used::picks(ui.ctx(), Thing::of(mark));
         }
+        if turn == Some(RowTurn::Open) {
+            cx.open_in_edit(Seen::letter(mark));
+        }
         let case = format!("{mark}.case");
         let has = mark.ends_with(".case") || cx.view.doc.font.glyph(&case).is_some();
         let rows = [MenuRow::new("case", words.add_case.as_str()).off(has)];
@@ -174,6 +188,25 @@ impl Marks {
             let command = CommandRef::with_params("glyph.addFormForCapitals", json!({ "glyphs": [&**mark] }));
             cx.run_then("", command, Then::Glyph);
         }
+        response.rect
+    }
+
+    /// Chooses the first mark of `names` that the list has, and shows its row.
+    pub(super) fn choose_first(&mut self, names: &[Arc<str>], cx: &mut PlaceCx<'_>) {
+        let Some(known) = self.known(cx) else { return };
+        let listed: HashSet<Arc<str>> = cells::listed(&known).into_iter().collect();
+        let of = |name: &Arc<str>| listed.get(name).or_else(|| listed.get(name.strip_suffix(".case")?)).cloned();
+        let Some(mark) = names.iter().find_map(of) else { return };
+        self.turn(By::Mark, cx);
+        if !self.found(&known, &mark) {
+            self.query.clear();
+        }
+        self.choose(&mark, cx);
+        // A mark without a cell on the selected glyph stands by itself.
+        if self.selected_cell(&known, cx).is_none() {
+            self.selected = None;
+        }
+        self.reveal_row = true;
     }
 
     fn base_rows(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &MarksWords, known: &Known, chosen: &Arc<str>) {
@@ -258,7 +291,8 @@ impl Marks {
         match pressed {
             Some(true) => {
                 let names: Vec<String> = adding.rows.iter().filter(|r| r.on).map(|r| format!("uni{:04X}", r.code)).collect();
-                cx.run("glyph.addGlyphs", json!({ "text": names.join(" "), "onExisting": "keep" }));
+                let how = json!({ "text": names.join(" "), "onExisting": "keep" });
+                cx.run_then("", CommandRef::with_params("glyph.addGlyphs", how), Then::Mark);
                 self.adding = None;
             }
             Some(false) => self.adding = None,

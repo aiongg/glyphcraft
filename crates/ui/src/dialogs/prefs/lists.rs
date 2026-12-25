@@ -6,6 +6,7 @@
 use craft::ui::contract::{Gap, Props as _, ShowContainer as _};
 use craft::ui::layout_components::Stack;
 use craft::ui::runtime::env::Env;
+use craft::ui::runtime::focus;
 use egui::{EventFilter, Id, Key, Layout, Modifiers, Rect, ScrollArea, Sense, Ui, Vec2, pos2, vec2};
 use serde_json::json;
 
@@ -189,7 +190,8 @@ enum Sign {
 }
 
 /// The bottom row of a list: add at one end, bring back and remove at the other. Each is what it is called and whether it
-/// can be pressed.
+/// can be pressed. Gives the sign that acts in this pass: a click while something else has the keyboard, as a field one
+/// types in, acts in the next ([`sample_strings::when_free`]).
 fn foot(ui: &mut Ui, at: Rect, salt: &'static str, signs: [(&str, bool); 3]) -> Option<Sign> {
     let [add, restore, remove] = signs;
     let look = Look::of(ui);
@@ -200,17 +202,22 @@ fn foot(ui: &mut Ui, at: Rect, salt: &'static str, signs: [(&str, bool); 3]) -> 
     let trash = at.right() - part::M - side;
     let mut pressed = None;
     kit::part(ui, at, (salt, "foot"), Layout::top_down(egui::Align::Min), |ui| {
-        if IconButton::new(Icon::Plus, add.0).off(!add.1).show(ui, place(at.left() + part::M)).clicked() {
-            pressed = Some(Sign::Add);
+        let add = IconButton::new(Icon::Plus, add.0).off(!add.1).show(ui, place(at.left() + part::M));
+        if add.clicked() {
+            pressed = Some((Sign::Add, add.has_focus()));
         }
-        if IconButton::new(Icon::Reset, restore.0).off(!restore.1).show(ui, place(trash - part::XS - side)).clicked() {
-            pressed = Some(Sign::Restore);
+        let restore = IconButton::new(Icon::Reset, restore.0).off(!restore.1).show(ui, place(trash - part::XS - side));
+        if restore.clicked() {
+            pressed = Some((Sign::Restore, restore.has_focus()));
         }
-        if IconButton::new(Icon::Trash, remove.0).off(!remove.1).show(ui, place(trash)).clicked() {
-            pressed = Some(Sign::Remove);
+        let remove = IconButton::new(Icon::Trash, remove.0).off(!remove.1).show(ui, place(trash));
+        if remove.clicked() {
+            pressed = Some((Sign::Remove, remove.has_focus()));
         }
     });
-    pressed
+    // A sign pressed with the keyboard has it itself.
+    let busy = pressed.is_some_and(|(_, by_keys)| !by_keys) && focus::has_any(ui.ctx());
+    sample_strings::when_free(ui, salt, busy, pressed.map(|(sign, _)| sign))
 }
 
 pub fn sample_texts(ui: &mut Ui, model: &Model, sent: &mut Vec<Msg>) {

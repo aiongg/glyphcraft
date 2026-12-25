@@ -23,10 +23,10 @@ use crate::places::weights::names;
 craft::ui::words! {
     /// The words of the question for the name of a style.
     pub struct StyleNameWords {
-        title: "glyphcraftStyleName.title" = "Name of the New Style";
+        title: "glyphcraftStyleName.title" = "Name of the New Instance";
         name: "glyphcraftStyleName.name" = "Name";
-        taken: "glyphcraftStyleName.taken" = "The font has a master or a style with this name.";
-        changed: "glyphcraftStyleName.changed" = "The font changed meanwhile: no style was added.";
+        taken: "glyphcraftStyleName.taken" = "The font has a master or an instance with this name.";
+        changed: "glyphcraftStyleName.changed" = "The font changed meanwhile: no instance was added.";
     }
 }
 
@@ -86,8 +86,9 @@ impl StackDialog for StyleName {
 pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if let Some(asked) = app.dialogs.naming.take()
         && host.get_mut::<StyleName>().is_none()
-        && let Some((about, doc)) = About::active(&app.session).zip(app.session.active())
+        && let Some(doc) = app.session.documents().iter().find(|doc| doc.id == asked.doc)
     {
+        let about = About::Font { id: doc.id, title: doc.title.clone() };
         let font = Arc::clone(&doc.font);
         let made_for = Arc::clone(&font);
         host.open(StyleName { id: dialog_id("glyphcraft.styleName"), name: String::new(), font, open: true, asked, made_for, about });

@@ -30,13 +30,20 @@ pub enum LinesNow {
     Building,
 }
 
+/// A document, its revision and the files its feature code includes.
+type State = (u64, u64, u64);
+
+fn state(app: &GlyphCraftApp) -> Option<State> {
+    app.session.active().map(|d| (d.id, d.revision, app.session.includes_seen(d).key))
+}
+
 /// Where a job leaves its result.
 type Landing = Arc<Mutex<Option<Built>>>;
 
 /// The build under way.
 struct Job {
-    /// The document, its revision and the place that wait for it.
-    of: (u64, u64, Place),
+    /// The document, its revision and included files, and the place that wait for it.
+    of: (State, Place),
     landing: Landing,
 }
 
@@ -54,11 +61,7 @@ pub fn lines(app: &mut GlyphCraftApp, ask: &LinesAsk) -> Result<LinesNow, String
     for _ in 0..MAX_AT_ONCE {
         land(app);
         // The session need not look again while the build it asked for runs.
-        let waits = app
-            .line_work
-            .job
-            .as_ref()
-            .is_some_and(|job| app.session.active().is_some_and(|d| (d.id, d.revision) == (job.of.0, job.of.1)) && ask.place == job.of.2);
+        let waits = app.line_work.job.as_ref().is_some_and(|job| state(app) == Some(job.of.0) && ask.place == job.of.1);
         if waits {
             break;
         }
@@ -90,7 +93,7 @@ fn land(app: &mut GlyphCraftApp) {
 }
 
 fn start(app: &mut GlyphCraftApp, place: Place, wanted: Box<Wanted>) {
-    let Some((doc, revision)) = app.session.active().map(|d| (d.id, d.revision)) else { return };
+    let Some(state) = state(app) else { return };
     let landing = Landing::default();
     let out = Arc::clone(&landing);
     let wake = app.window.clone();
@@ -108,7 +111,7 @@ fn start(app: &mut GlyphCraftApp, place: Place, wanted: Box<Wanted>) {
             ctx.request_repaint();
         }
     };
-    app.line_work.job = Some(Job { of: (doc, revision, place), landing });
+    app.line_work.job = Some(Job { of: (state, place), landing });
     #[cfg(test)]
     if app.line_work.at_once {
         app.control.own_scope().run(job);

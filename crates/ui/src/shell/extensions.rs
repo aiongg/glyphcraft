@@ -4,9 +4,12 @@
 //! [`super::extension_manager`] and its window `dialogs::extension_manager`. Module and macro menu rows are built in
 //! `app::menus_dynamic`; dropped module files are installed by `app::dropped`.
 
+use std::sync::Arc;
+
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::extensions::shown_reporters;
+use glyphcraft_engine::plugins::reporter::Drawing;
 
 use super::commands::{Module, UiCommand};
 use super::external_changes::{self, ExternalChanges};
@@ -27,8 +30,8 @@ pub struct ExtensionsView {
     pub manager: super::extension_manager::ManagerView,
     /// The Extension Manager's downloads and the fetch that runs them.
     pub downloads: super::extension_downloads::Downloads,
-    /// The last error of each shown reporter's run, by module id; the canvas writes it at its top left.
-    pub reporter_errors: std::collections::BTreeMap<String, String>,
+    /// Why reporter runs failed, each with the cached drawing that stands for the run (`canvas::reporters`).
+    pub reporter_errors: Vec<(Arc<Drawing>, String)>,
 }
 
 fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {

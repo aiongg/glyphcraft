@@ -29,7 +29,7 @@ craft::ui::words! {
         taken: "glyphcraftRenameGlyphs.taken" = "Name taken";
         bad_name: "glyphcraftRenameGlyphs.badName" = "Invalid name";
         cancel: "glyphcraftRenameGlyphs.cancel" = "Cancel";
-        rename: count "glyphcraftRenameGlyphs.rename" = "Rename {n} Glyphs" | "Rename {n} Glyphs";
+        rename: count "glyphcraftRenameGlyphs.rename" = "Rename {n} Glyph" | "Rename {n} Glyphs";
     }
 }
 
@@ -101,6 +101,10 @@ fn renamed(font: &Font, names: &[Arc<str>], find: &str, replace: &str, regex: bo
 }
 
 impl Renaming {
+    pub(super) fn waits(&self) -> bool {
+        self.waits
+    }
+
     pub(super) fn refused(&mut self, why: &str) {
         (self.refused, self.waits) = (Some(why.to_string()), false);
     }

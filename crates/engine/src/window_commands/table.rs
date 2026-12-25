@@ -60,21 +60,21 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Set Zoom",
         &[],
         None,
-        "{size: number, center?: [x, y]} set the zoom value (screen points per 1000 units, 50 to 64000); `center` is the font point to show at the window's center",
+        "{size: number, center?: [x, y]} set the zoom value (screen points per 1000 units, 50 to 64000); `center` is the font point to show at the window's center; in the window with places, on the canvas of Edit, which must show, and as far as that zooms (5 to 6400 % of a line's size)",
     ),
     window(
         "view.zoomToRect",
         "Zoom to Rectangle",
         &[],
         None,
-        "{rect: [x, y, width, height]} zoom and scroll so this rectangle in font units fills the window",
+        "{rect: [x, y, width, height]} zoom and scroll so this rectangle in font units fills the window; in the window with places, the canvas of Edit, which must show an open glyph",
     ),
     window(
         "view.scrollTo",
         "Scroll Canvas",
         &[],
         None,
-        "{x?: number, y?: number, dx?: number, dy?: number} show font point (x, y) at the window's center, then move the content by (dx, dy) screen points (right and down)",
+        "{x?: number, y?: number, dx?: number, dy?: number} show font point (x, y) at the window's center, then move the content by (dx, dy) screen points (right and down); in the window with places, on the canvas of Edit, which must show, and for (x, y) an open glyph",
     ),
     window(
         "fontView.setSelection",
@@ -179,14 +179,14 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Paste Font Info Rows",
         &[],
         None,
-        "{} paste the rows on the clipboard into the font, masters or exports the shown Font Info tab shows, as one undo step",
+        "{} paste the rows on the clipboard into the font, masters or instances the shown Font Info tab shows, as one undo step",
     ),
     window(
         "font.info.rows.delete",
         "Delete Font Info Rows",
         &[],
         None,
-        "{} remove the selected rows of the shown Font Info tab from every master or export it shows, as one undo step; built-in fields stay",
+        "{} remove the selected rows of the shown Font Info tab from every master or instance it shows, as one undo step; built-in fields stay",
     ),
     window(
         "font.info.features.select",
@@ -197,7 +197,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
     ),
     window(
         "font.info.exports.select",
-        "Select Exports",
+        "Select Instances",
         &[],
         None,
         "{instances: [index]} select entries of the Exports tab's list; the fields at the right edit every selected entry. An empty list selects the first entry",
@@ -447,7 +447,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "About GlyphCraft",
         &["Help"],
         None,
-        "{} show the version, the graphics backend and the licences of GlyphCraft and of what it ships",
+        "{} show the version, the graphics backend and the licenses of GlyphCraft and of what it ships",
     ),
     window(
         "macroPanel.setText",
@@ -783,7 +783,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Quit GlyphCraft",
         &["File"],
         Some("Cmd+Q"),
-        "{discard?: bool} close the window and quit. Refused while a document or project has unsaved changes, unless discard is true, and while typed feature code can't go into its font: then a question about it opens (window.fileQuestion; proceed quits without it). In the window the menu item and Cmd+Q ask about each one instead (window.closePrompt)",
+        "{discard?: bool} close the window and quit. Refused while a document or project has unsaved changes, unless discard is true, and while typed feature code can't go into its font or there is no room to keep an unsaved script: then a question about it opens (window.fileQuestion; proceed quits without it). In the window the menu item and Cmd+Q ask about each one instead (window.closePrompt)",
     ),
     window(
         "window.closePrompt",
@@ -804,7 +804,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "File Question",
         &[],
         None,
-        "{answer?: \"proceed\" | \"fontOnly\" | \"cancel\", faces?: [number], smartComponents?: \"components\" | \"outlines\"} the question a person's Save, Save As, Close, Quit, Export UFO or File › Open… of a font collection asked before running. With answer, answers it as its buttons do: proceed saves although the format leaves data out (smartComponents draws smart components as outlines in a UFO, or keeps them), opens the collection members faces lists, by index, writes the included files and then the font, or goes on without the typed texts that can't be kept, which are lost; fontOnly saves the font and leaves the included files unsaved; cancel does nothing. Refused when no question is open. ui.inspect reports it as fileQuestion: {open, kind: \"losses\" | \"collection\" | \"includes\" | \"typed\" | null, command, document?, format?, losses?: [{what, entries, details}], smartComponents?: number, file?, members?: [{index, family, style, postscriptName, glyphs}], includes?: [{include, conflict, taken?, elsewhere?}], texts?: [{name, why}], waiting: number}",
+        "{answer?: \"proceed\" | \"fontOnly\" | \"cancel\", faces?: [number], smartComponents?: \"components\" | \"outlines\"} the question a person's Save, Save As, Close, Quit, Export UFO or File › Open… of a font collection asked before running. With answer, answers it as its buttons do: proceed saves although the format leaves data out (smartComponents draws smart components as outlines in a UFO, or keeps them), opens the collection members faces lists, by index, writes the included files and then the font, or goes on without the typed texts and unsaved scripts that can't be kept, which are lost; fontOnly saves the font and leaves the included files unsaved; cancel does nothing. Refused when no question is open. ui.inspect reports it as fileQuestion: {open, kind: \"losses\" | \"collection\" | \"includes\" | \"typed\" | null, command, document?, format?, losses?: [{what, entries, details}], smartComponents?: number, file?, members?: [{index, family, style, postscriptName, glyphs}], includes?: [{include, conflict, taken?, elsewhere?}], texts?: [{name, why}], scripts?: [name], waiting: number}",
     ),
     window(
         "file.openReport",
@@ -881,14 +881,14 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Table Viewer",
         &["Window"],
         None,
-        "{font?: path, face?: number, compareWith?: path|null, table?: tag, view?: \"fields\"|\"ttx\"|\"differences\", path?: string, record?: [index], expand?: bool, search?: string, reload?: bool} show the Table Viewer. font reads the font's table list (tables.show) and keeps the selected table when the font has it; reload reads the font and the compared font again; compareWith compares the font with a second one table by table (font.diff) and marks the tables that differ, null stops comparing; table selects a table and reads it for the view: fields is the tree of tables.show with the hex pane (font.dumpTables hex), ttx the TTX text (font.dumpTables), differences the decoded comparison of that table (font.diff); path (as tables.show writes it, GPOS.lookupList.lookups[3]) or record (child positions from the table's root, [2, 0]) selects a record, reading deeper levels when needed; expand true also reads and opens its children, false closes it; search keeps the records or lines whose name or value contains the text, ignoring case. A refused change leaves the viewer as it was. ui.inspect reports it under tableViewer",
+        "{font?: path, face?: number, compareWith?: path|null, table?: tag, view?: \"fields\"|\"ttx\"|\"differences\", path?: string, record?: [index], expand?: bool, search?: string, reload?: bool} show the Table Viewer. font reads the font's table list (tables.show) and keeps the selected table when the font has it; reload reads the font and the compared font again; compareWith compares the font with a second one table by table (font.diff) and marks the tables that differ, null stops comparing; once a file changed on disk, the next call reads everything again, as reload does; table selects a table and reads it for the view: fields is the tree of tables.show with the hex pane (font.dumpTables hex), ttx the TTX text (font.dumpTables), differences the decoded comparison of that table (font.diff); path (as tables.show writes it, GPOS.lookupList.lookups[3]) or record (child positions from the table's root, [2, 0]) selects a record, reading deeper levels when needed; expand true also reads and opens its children, false closes it; search keeps the records or lines whose name or value contains the text, ignoring case. A refused change leaves the viewer as it was. ui.inspect reports it under tableViewer",
     ),
     window(
         "edit.compareFonts",
         "Compare Fonts…",
         &["Edit", "Compare"],
         None,
-        "{left?: {document?: index|title|path, master?: id|name}, right?: {document?, master?}} show the Compare Fonts panel on two masters of one or two open documents. A side not given keeps the panel's last one (the first time: the active document on the left, the next open document on the right, or the active document's second master when no other document is open); a document given without a master takes its first master. The rows are compareFonts.diff's for the two sides; ui.inspect reports the panel under compareFonts",
+        "{left?: {document?: index|title|path|reference, master?: id|name}, right?: {document?, master?}} show the Compare Fonts panel on two masters of one or two open documents. A side not given keeps the panel's last one (the first time: the active document on the left, the next open document on the right, or the active document's second master when no other document is open); a document given without a master takes its first master. The rows are compareFonts.diff's for the two sides; ui.inspect reports the panel under compareFonts",
     ),
     window(
         "compareFonts.setView",
@@ -937,14 +937,14 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Open Glyph from Compare Family",
         &[],
         None,
-        "{document: index|title|path, glyph: name} make the open document active and show the glyph there; refused when the document has no such glyph",
+        "{document: index|title|path|reference, glyph: name} make the open document active and show the glyph there; refused when the document has no such glyph",
     ),
     window(
         "font.compareInTable",
         "Compare Fonts in List",
         &["Window"],
         None,
-        "{fonts?: [fontRef] (positions in the open-document list, titles or paths; default every open document), property?: \"width\" | \"lsb\" | \"rsb\" | \"nodes\" | \"paths\" | \"components\" | \"anchors\" | \"unicodes\" (default the last one shown, else width), onlyDifferences?: bool (default the last choice, else false)} shows a table with one row per glyph and one column per font, showing the property in each font's first master; rows whose values differ are marked, and onlyDifferences hides the others. ui.inspect reports it under compareInList",
+        "{fonts?: [fontRef] (positions in the open-document list, titles, paths or references; default every open document), property?: \"width\" | \"lsb\" | \"rsb\" | \"nodes\" | \"paths\" | \"components\" | \"anchors\" | \"unicodes\" (default the last one shown, else width), onlyDifferences?: bool (default the last choice, else false)} shows a table with one row per glyph and one column per font, showing the property in each font's first master; rows whose values differ are marked, and onlyDifferences hides the others. ui.inspect reports it under compareInList",
     ),
     window(
         "annotation.selectAll",
@@ -976,10 +976,10 @@ pub(super) const ROWS: &[WindowSpec] = &[
     ),
     window(
         "textPreview.setStyle",
-        "Preview Font Style",
+        "Preview Master or Instance",
         &[],
         None,
-        "{instance?: name | index into styles} the style the preview draws: a master, or an instance at a master's location. Without instance the preview follows the current master",
+        "{instance?: name | index into styles} what the preview draws: a master, or an instance at a master's location. Without instance the preview follows the current master",
     ),
     window(
         "textPreview.setFontSize",
@@ -1126,21 +1126,21 @@ pub(super) const ROWS: &[WindowSpec] = &[
     ),
     window(
         "audit.revealIssue",
-        "Reveal Issue",
+        "Reveal Problem",
         &[],
         None,
         "{result: id (from the panel's last run, else from the document's last audit.run), runId?: id (refused unless the panel lists that run)} a glyph result: shows the glyph on the result's layer, selects the nodes and components it reports and zooms to them; a result naming a Font Info field: shows Font Info on its tab; a family result: makes the first open document among its fonts active. The result becomes the panel's current and only selected result",
     ),
     window(
         "audit.nextIssue",
-        "Next Issue",
+        "Next Problem",
         &[],
         None,
         "{scope?: \"font\" (default) | \"glyph\" (the results of the shown glyph), runId?: id} reveals the listed result after the current one, as audit.revealIssue does, wrapping after the last; the panel's filters decide what is listed. Refused when nothing is listed",
     ),
     window(
         "audit.previousIssue",
-        "Previous Issue",
+        "Previous Problem",
         &[],
         None,
         "{scope?: \"font\" (default) | \"glyph\" (the results of the shown glyph), runId?: id} reveals the listed result before the current one, as audit.revealIssue does, wrapping before the first. Refused when nothing is listed",
@@ -1248,7 +1248,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Choose Glyph",
         &[],
         None,
-        "{purpose?: \"addComponent\" (default) | \"addComponentAllMasters\" | \"baseGlyph\" | \"addCorner\" | \"cornerGlyph\" | \"addCap\" | \"capGlyph\" | \"addSegment\" | \"segmentGlyph\" | \"addBrush\" | \"brushGlyph\", glyph?: name, layer?: id, component?: index, components?: [indices], points?: [[shape, node]], extraNodes?: [[x, y]], segments?: [[shape, node]], corners?: [indices], caps?: [indices], segmentComponents?: [indices], brushes?: [indices], query?: string, title?: string, select?: name, pick?: bool, new?: bool, open?: bool (default true)} show the glyph picker of a component command. Component purposes search the font as glyph.search does; the corner, cap, segment and brush purposes list the glyphs named _corner.…, _cap.…, _segment.… or _brush.… whose names hold every word of the query. The purpose and its targets are fixed when the picker opens: glyph and layer default to the edited ones, the components to the selected ones, points and extraNodes to the selected nodes and extra nodes, segments to the selected segments (a brush falls back to the selected nodes), and corners, caps, segment components and brushes to the selected ones or those on the selected nodes. title stands over the picker in place of its own: the words of the button that opened it. select highlights a result; pick runs the purpose's command with the highlighted glyph and closes the picker; new (corner, cap, segment and brush purposes) makes an empty glyph instead, named by the query behind the prefix of its kind, opens it and closes the picker",
+        "{purpose?: \"addComponent\" (default) | \"addComponentAllMasters\" | \"baseGlyph\" | \"addCorner\" | \"cornerGlyph\" | \"addCap\" | \"capGlyph\" | \"addSegment\" | \"segmentGlyph\" | \"addBrush\" | \"brushGlyph\", glyph?: name, layer?: id, component?: index, components?: [indices], points?: [[shape, node]], extraNodes?: [[x, y]], segments?: [[shape, node]], corners?: [indices], caps?: [indices], segmentComponents?: [indices], brushes?: [indices], query?: string, title?: string, select?: name, everywhere?: bool, pick?: bool, new?: bool, open?: bool (default true)} show the glyph picker of a component command. Component purposes search the font as glyph.search does; the corner, cap, segment and brush purposes list the glyphs named _corner.…, _cap.…, _segment.… or _brush.… whose names hold every word of the query. The purpose and its targets are fixed when the picker opens: glyph and layer default to the edited ones, the components to the selected ones, points and extraNodes to the selected nodes and extra nodes, segments to the selected segments (a brush falls back to the selected nodes), and corners, caps, segment components and brushes to the selected ones or those on the selected nodes. title stands over the picker in place of its own: the words of the button that opened it. select highlights a result; everywhere, in the window with places and for parts that all draw with one glyph, opens the panel Batch Edit and its view with the step that replaces that glyph with the highlighted one in every glyph, changes nothing by itself and closes the picker; pick runs the purpose's command with the highlighted glyph and closes the picker; new (corner, cap, segment and brush purposes) makes an empty glyph instead, named by the query behind the prefix of its kind, opens it and closes the picker",
     ),
     window(
         "font.info.masters.select",
@@ -1269,7 +1269,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Show All Masters",
         &["Edit"],
         None,
-        "{glyph?: name (default: the edited glyph)} insert the glyph into the Edit View tab's text after the edited glyph, once for each of its master layers and then once for each intermediate and alternate layer, in the Layers panel's order; each stands in its own layer, which is the active layer while the cursor is before it. ui.inspect lists the layers under editText.layers. In the window with places the text stays as it is: the glyph stands over it once for each weight of the row that has a drawing, in a line of its own",
+        "{glyph?: name (default: the edited glyph)} insert the glyph into the Edit View tab's text after the edited glyph, once for each of its master layers and then once for each intermediate and alternate layer, in the Layers panel's order; each stands in its own layer, which is the active layer while the cursor is before it. ui.inspect lists the layers under editText.layers. In the window with places the text stays as it is: the glyph stands over it once for each master or instance of the row that has a drawing, in a line of its own",
     ),
     window(
         "editView.toggleFeature",
@@ -1332,7 +1332,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Review External Changes…",
         &["File"],
         None,
-        "{font?: number, action?: \"review\" | \"updateAll\" | \"takeIn\" | \"rejectAll\" | \"acceptSelected\" | \"showText\" | \"selectFont\" | \"tick\" | \"close\", glyph?: name, index?: number, keys?: [item key], on?: bool} without action: show the External Changes dialog for the open documents whose files changed on disk (else the active document), or the list of changed items of document font (its position among the open documents); refused when nothing changed. The actions answer the dialog as its buttons do: review lists the changed items, updateAll takes every change of every listed font, takeIn takes every change of document font without the dialog, or shows its list when unsaved edits changed the same things, rejectAll keeps the documents as they are, close leaves the dialog without an answer, acceptSelected takes the ticked items of the selected font, showText shows the stored text of glyph, selectFont shows the items of the listed font at index, tick ticks (on, the default) or unticks the items with these keys",
+        "{font?: index|title|path|reference, action?: \"review\" | \"updateAll\" | \"takeIn\" | \"rejectAll\" | \"acceptSelected\" | \"showText\" | \"selectFont\" | \"tick\" | \"close\", glyph?: name, index?: number, keys?: [item key], on?: bool} without action: show the External Changes dialog for the open documents whose files changed on disk (else the active document), or the list of changed items of the open document font; refused when nothing changed. The actions answer the dialog as its buttons do: review lists the changed items, updateAll takes every change of every listed font, takeIn takes every change of document font without the dialog, or shows its list when unsaved edits changed the same things, rejectAll keeps the documents as they are, close leaves the dialog without an answer, acceptSelected takes the ticked items of the selected font, showText shows the stored text of glyph, selectFont shows the items of the listed font at index, tick ticks (on, the default) or unticks the items with these keys",
     ),
     window(
         "window.pluginManager",
@@ -1446,7 +1446,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Overlay Fonts…",
         &["Font"],
         None,
-        "{layers?: [{font: index|title|path, master?, color?: \"#RRGGBBAA\", opacity?: 0 to 1, offset?: [x, y], scale?}] (default: one per open document, bottom first), output?: \"colorLayers\"|\"masters\" (default colorLayers), glyphs?: [names] (the preview's glyphs; default the shown glyph, else the font's first three), run?: bool} without run, open the dialog with these settings and preview them with font.overlayPreview; with run, run font.overlayFonts with the dialog's settings (or the ones given) and close it",
+        "{layers?: [{font: index|title|path|reference, master?, color?: \"#RRGGBBAA\", opacity?: 0 to 1, offset?: [x, y], scale?}] (default: one per open document, bottom first), output?: \"colorLayers\"|\"masters\" (default colorLayers), glyphs?: [names] (the preview's glyphs; default the shown glyph, else the font's first three), run?: bool} without run, open the dialog with these settings and preview them with font.overlayPreview; with run, run font.overlayFonts with the dialog's settings (or the ones given) and close it",
     ),
     window(
         "window.shapeOrder",
@@ -1530,7 +1530,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Go to Place",
         &[],
         None,
-        "{place: start | glyphs | edit | marks | features | weights | proof | release, glyph?: name, master?: id (the weight it is drawn at is held), fit?: bool (edit: false leaves the zoom as it is, where the glyph is otherwise shown large), line?: new (edit: the glyph, or the caret, in a new line), side?: left | right (edit), weight?: index in the row of weights, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (edit), pair?: [name, name] (edit), spot?: name of an anchor (marks), tool?: id of a tool (edit; the places draw, space and kern of older versions open edit with the tool select, space or kern, and change and compare open it with the panel Batch Edit or Compare), view?: masters | styles | axes | letter | word (weights), color?: shape | layers (edit: the color of the selected shapes, the list of color layers), rows?: {layer: id, shapes: [index]} (edit: the paths and components whose rows are lit in the panel Layers, once that drawing shows), checks?: font | files (edit: what the panel Checks is about), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), with?: saved | id of a version, or path?: a font file (edit: the panel Compare sets the font against it), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), groups?: name of a glyph (edit, with the tool kern: the kerning groups large, at that glyph), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
+        "{place: start | glyphs | edit | marks | features | weights | proof | release, glyph?: name, master?: id (goes to the place it is drawn at; weights: brings Masters to the front with it selected, and beside an Edit it is linked to no line moves), fit?: bool (edit: false leaves the zoom as it is, where the glyph is otherwise shown large), line?: new (edit: the glyph, or the caret, in a new line), side?: left | right (edit), weight?: index in the row of masters and instances, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (edit), pair?: [name, name] (edit), spot?: name of an anchor (marks), tool?: id of a tool (edit; the places draw, space and kern of older versions open edit with the tool select, space or kern, and change and compare open it with the panel Batch Edit or Compare), view?: masters | styles | axes | letter | word (weights), color?: shape | layers (edit: the color of the selected shapes, the list of color layers), rows?: {layer: id, shapes: [index]} (edit: the paths and components whose rows are lit in the panel Layers, once that drawing shows), checks?: font | files (edit: what the panel Checks is about), transform?: panel | batch (edit: the panel Transform shows its first tab, or Batch Edit gets a step that scales unless one scales, slants or moves; opens no panel), batch?: bool (edit, in the first place: the view of Batch Edit opens once its panel shows, where its recipe does something), step?: {kind: shape | accent | replace, part: name (shape: a corner glyph or a cap; accent: a mark; replace: the new part, which may be left open), from?: name (replace: the part it takes the place of), height?: baseline | xHeight | capHeight | ascender | descender, side?: left | right | both, source?: name of the glyph the shape comes from (all three with shape)} (place change, in the first place: Batch Edit shows this step alone for all glyphs in every master, and one's own recipe comes back when the panel closes), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), with?: saved | id of a version, or path?: a font file (edit: the panel Compare sets the font against it), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), groups?: name of a glyph (edit, with the tool kern: the kerning groups large, at that glyph), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
     ),
     window(
         "places.arrange",
@@ -1556,6 +1556,14 @@ pub(super) const ROWS: &[WindowSpec] = &[
     )
     .switch("rightPane", true),
     window(
+        "view.splitWindow",
+        "Split Window",
+        &["View"],
+        None,
+        "{on?: bool (default: the other one), place?: glyphs | edit | marks | features | weights | proof | release (default: Glyphs, or Edit beside Glyphs)} show or hide a second place beside the one that shows; a place that is named changes the one that stands there; refused while no font is open or the window with panels shows",
+    )
+    .switch("splitWindow", false),
+    window(
         "view.resetWindow",
         "Reset Window",
         &["View"],
@@ -1570,11 +1578,25 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "{} bring the panel Transform to the front, with its tab Transform; with several glyphs selected in Glyphs, the panel Batch Edit with a step that scales them; refused while the window with panels shows",
     ),
     window(
+        "places.addToOthers",
+        "Add to Other Glyphs",
+        &["Glyph"],
+        None,
+        "{glyph?: name, layer?: id, components?: [index], hints?: [index] (corner shapes and stroke ends, by their place among the hints of the layer)} opens the panel Batch Edit and its view with the step that adds a corner shape, a stroke end or an accent to other glyphs, at the height it has here, a corner shape on the side it has here at the x-height and the ascender and on both sides elsewhere; the font stays as it is. Without components and hints it takes the part that is selected in Edit. Refused for other parts, for several that draw with different glyphs, and while the window with panels shows",
+    ),
+    window(
+        "places.replacePart",
+        "Replace Part",
+        &["Glyph"],
+        None,
+        "{glyph?: name, layer?: id, components?: [index], hints?: [index] (corner shapes, stroke ends, segment components and brushes, by their place among the hints of the layer)} opens the glyph picker for a part: This Glyph replaces it in this glyph, All Glyphs opens the panel Batch Edit and its view with the step that replaces it everywhere; the font stays as it is until one is chosen. Without components and hints it takes the part that is selected in Edit. Parts that draw with different glyphs are only replaced in this glyph. Refused in a locked glyph, for parts of different kinds, and while the window with panels shows",
+    ),
+    window(
         "places.colorShape",
         "Color Shape",
         &[],
         None,
-        "{} go to the color of the shapes selected in Edit: on the black drawing to the glyph's full-color layer, which is added in every weight when the glyph has no color layer, else to its uppermost one, with the same shapes selected and their colors open; refused while Edit does not show",
+        "{} go to the color of the shapes selected in Edit: on the black drawing to the glyph's full-color layer, which is added in every master when the glyph has no color layer, else to its uppermost one, with the same shapes selected and their colors open; refused while Edit does not show",
     ),
     window(
         "places.showSimilarGlyph",
@@ -1587,10 +1609,10 @@ pub(super) const ROWS: &[WindowSpec] = &[
     .fixed(),
     window(
         "places.showStyles",
-        "Show Styles in Background",
+        "Show Instances in Background",
         &[],
         Some("W"),
-        "{} show or hide the styles added to the background of Layers in Edit; with none added, open the list of styles to add; refused while Edit does not show",
+        "{} show or hide the instances added to the background of Layers in Edit; with none added, open the list of instances to add; refused while Edit does not show",
     )
     .when("editView")
     .fixed(),

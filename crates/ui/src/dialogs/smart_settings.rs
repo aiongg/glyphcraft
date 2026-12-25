@@ -148,7 +148,7 @@ fn read_glyph(font: &Font, name: &str) -> SmartGlyphData {
 }
 
 /// Smart Glyph Settings on the window's dialog host.
-struct SmartGlyphDialog {
+pub(super) struct SmartGlyphDialog {
     id: DialogId,
     view: SmartGlyphView,
     data: SmartGlyphData,
@@ -224,7 +224,7 @@ impl StackDialog for SmartGlyphDialog {
 fn properties_tab(ui: &mut Ui, words: &SmartSettingsWords, glyph: &str, data: &SmartGlyphData, outbox: &mut Vec<Msg>) {
     for (i, p) in data.properties.iter().enumerate() {
         let _ = Row::new().show(ui, |ui, _| {
-            let named = TextField::new(words.name.clone(), Bind::given(p.name.clone())).id_salt(("name", i)).show(ui);
+            let named = TextField::new(words.name.clone(), Bind::given(p.name.clone())).select_on_focus().id_salt(("name", i)).show(ui);
             if let Some(name) = named.events.committed().filter(|n| n.trim() != p.name && !n.trim().is_empty()) {
                 outbox.push(Msg::run("smartGlyph.setProperty", json!({"glyph": glyph, "property": p.name, "name": name.trim()})));
             }
@@ -277,7 +277,7 @@ fn layers_tab(ui: &mut Ui, words: &SmartSettingsWords, view: &SmartGlyphView, da
 }
 
 /// Smart Component Settings on the window's dialog host.
-struct SmartComponentDialog {
+pub(super) struct SmartComponentDialog {
     id: DialogId,
     model: SmartModel,
     read_at: Option<Stamp>,
@@ -324,15 +324,10 @@ fn read_components(font: &Font, t: &SmartTargets) -> SmartModel {
     smart_model(font, &t.glyph, layer, side, &t.components).unwrap_or_default()
 }
 
-/// Opens and closes both windows as the view state asks, reads the font again when it changed, and posts what the
-/// person changed.
-pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
+/// Opens and closes Smart Glyph Settings as the view state asks, reads the font again when it changed, and posts what
+/// the person changed.
+pub fn run_glyph(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     let stamp = Stamp::of(&app.session, 0);
-    run_glyph(host, app, stamp);
-    run_component(host, app, stamp);
-}
-
-fn run_glyph(host: &mut DialogHost, app: &mut GlyphCraftApp, stamp: Stamp) {
     if host.take::<SmartGlyphDialog>().is_some() {
         app.view.components.smart_glyph = None;
     }
@@ -370,7 +365,9 @@ fn run_glyph(host: &mut DialogHost, app: &mut GlyphCraftApp, stamp: Stamp) {
     }
 }
 
-fn run_component(host: &mut DialogHost, app: &mut GlyphCraftApp, stamp: Stamp) {
+/// The same for Smart Component Settings.
+pub fn run_component(host: &mut DialogHost, app: &mut GlyphCraftApp) {
+    let stamp = Stamp::of(&app.session, 0);
     if host.take::<SmartComponentDialog>().is_some() {
         app.view.components.smart_component = None;
     }

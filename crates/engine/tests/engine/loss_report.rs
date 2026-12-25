@@ -4,7 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use glyphcraft_engine::Session;
-use glyphcraft_model::{Font, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Font, Node, NodeKind, Path, PerAxis, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -336,7 +336,7 @@ fn designspace_axis_labels_survive_a_glyphs_file() {
         ..Default::default()
     });
     for m in std::sync::Arc::make_mut(&mut font.masters).iter_mut() {
-        m.location = vec![100.0];
+        m.location = PerAxis::as_read(vec![100.0]);
     }
     let mut s = Session::new();
     s.add_document(font, None).unwrap();

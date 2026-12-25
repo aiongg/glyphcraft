@@ -162,6 +162,21 @@ fn contextual_code_compiles_to_chained_lookups_after_the_plain_ones() {
     assert_eq!(kinds, ["base", "base", "lig", "base", "base", "lig", "chain", "chain", "mkmk", "mkmk", "chain", "mkmk"]);
 }
 
+/// The component number of a contextual anchor may be written with zeros in front.
+#[test]
+fn a_context_is_found_by_the_anchors_own_name() {
+    let (input, contexts) = probe();
+    let plain = written(&input, &contexts).unwrap();
+    let (mut input, mut contexts) = probe();
+    for g in &mut input.glyphs {
+        g.anchors.iter_mut().flat_map(|m| m.anchors.iter_mut()).filter(|a| a.name == "*top_2").for_each(|a| a.name = "*top_02".into());
+    }
+    let context = contexts.0.remove(&("f_i".to_string(), "*top_2".to_string())).unwrap();
+    contexts.0.insert(("f_i".to_string(), "*top_02".to_string()), context);
+    let found = written(&input, &contexts).unwrap();
+    assert_eq!((found.rules, found.code), (plain.rules, plain.code));
+}
+
 #[test]
 fn contexts_that_cannot_be_written_are_left_out_with_a_warning() {
     let (input, _) = probe();

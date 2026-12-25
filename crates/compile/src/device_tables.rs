@@ -253,13 +253,18 @@ pub fn compute(bytes: &[u8], options: &DeviceTableOptions, warnings: &mut Vec<St
     }
     if !failed_sizes.is_empty() {
         warnings.push(format!(
-            "the font's programs failed at {} pixel sizes (first {}), so the device tables measure the glyphs unhinted there",
+            "the font's programs failed at {} {sizes} (first {}), so the device tables measure the glyphs unhinted there",
             failed_sizes.len(),
-            failed_sizes.first().copied().unwrap_or(0)
+            failed_sizes.first().copied().unwrap_or(0),
+            sizes = glyphcraft_model::noun(failed_sizes.len(), "pixel size", "pixel sizes")
         ));
     }
     if failed_glyphs > 0 {
-        warnings.push(format!("{failed_glyphs} glyph programs failed at some size, so the device tables measure those glyphs unhinted there"));
+        warnings.push(format!(
+            "{failed_glyphs} {programs} failed at some size, so the device tables measure {glyphs} unhinted there",
+            programs = glyphcraft_model::noun(failed_glyphs, "glyph program", "glyph programs"),
+            glyphs = glyphcraft_model::noun(failed_glyphs, "that glyph", "those glyphs")
+        ));
     }
     let at = |ppem: u8| sizes.binary_search(&ppem).ok().and_then(|i| measures.get(i));
 

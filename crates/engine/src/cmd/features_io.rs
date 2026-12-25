@@ -427,10 +427,14 @@ impl Placed {
         self.inliner.file_of(tag)
     }
 
-    /// The blocks of the feature `tag` in the code that is compiled, one after another.
+    /// The blocks of the feature `tag` as written in the shared code and its entries, one after
+    /// another: what the compiler adds to them (set names, automatic kerning) is left out.
     pub fn code_of(&self, tag: &str) -> String {
         let prefixes = self.features.prefixes.iter().filter(|e| !e.disabled);
-        prefixes.flat_map(|e| blocks_of(&e.code, tag)).collect::<Vec<_>>().join("\n\n")
+        // A feature entry is compiled as a block of its own name, after the shared code.
+        let entries = self.features.features.iter().filter(|e| !e.disabled && e.name == tag);
+        let entries = entries.map(|e| format!("feature {tag} {{\n{}\n}} {tag};", e.code.trim_end()));
+        prefixes.flat_map(|e| blocks_of(&e.code, tag)).map(str::to_string).chain(entries).collect::<Vec<_>>().join("\n\n")
     }
 }
 
@@ -850,7 +854,14 @@ fn leave_glyphs_out(s: &Session, new: &mut Features, missing: &[MissingGlyph]) -
         missing = left;
     }
     if !missing.is_empty() {
-        report(&mut out.warnings, &format!("the code still names {} glyphs the font does not have", missing.len()));
+        report(
+            &mut out.warnings,
+            &format!(
+                "the code still names {} {glyphs} the font does not have",
+                missing.len(),
+                glyphs = glyphcraft_model::noun(missing.len(), "glyph", "glyphs")
+            ),
+        );
     }
     Ok(out)
 }
@@ -1915,15 +1926,49 @@ fn kern_feature_text(font: &Font, master: &str) -> (String, usize, usize, Vec<St
         lookups.push(format!("lookup {name} {{\n{}\n}} {name};", body.join("\n")));
     }
     let mut warnings = Vec::new();
-    for (n, what) in [
-        (left_out.missing, "name glyphs the font does not have"),
-        (left_out.empty_groups, "name kerning groups without members"),
-        (left_out.unspellable, "name glyphs or groups that feature code cannot spell"),
-        (left_out.values, "have values outside -32768 to 32767"),
-    ] {
-        if n > 0 {
-            warnings.push(format!("{n} kerning pairs were left out: they {what}"));
-        }
+    if left_out.missing > 0 {
+        warnings.push(format!(
+            "{n} kerning {pairs}",
+            n = left_out.missing,
+            pairs = glyphcraft_model::noun(
+                left_out.missing,
+                "pair was left out: it names a glyph the font does not have",
+                "pairs were left out: they name glyphs the font does not have"
+            )
+        ));
+    }
+    if left_out.empty_groups > 0 {
+        warnings.push(format!(
+            "{n} kerning {pairs}",
+            n = left_out.empty_groups,
+            pairs = glyphcraft_model::noun(
+                left_out.empty_groups,
+                "pair was left out: it names a kerning group without members",
+                "pairs were left out: they name kerning groups without members"
+            )
+        ));
+    }
+    if left_out.unspellable > 0 {
+        warnings.push(format!(
+            "{n} kerning {pairs}",
+            n = left_out.unspellable,
+            pairs = glyphcraft_model::noun(
+                left_out.unspellable,
+                "pair was left out: it names a glyph or group that feature code cannot spell",
+                "pairs were left out: they name glyphs or groups that feature code cannot spell"
+            )
+        ));
+    }
+    if left_out.values > 0 {
+        warnings.push(format!(
+            "{n} kerning {pairs}",
+            n = left_out.values,
+            pairs = glyphcraft_model::noun(
+                left_out.values,
+                "pair was left out: its value is outside -32768 to 32767",
+                "pairs were left out: they have values outside -32768 to 32767"
+            )
+        ));
     }
     if horizontal.is_empty() && vertical.is_empty() {
         return (String::new(), 0, 0, warnings);

@@ -38,14 +38,13 @@ fn single_master_fonts(session: &Session) -> OpenFonts {
 }
 
 fn blend_fields(session: &Session) -> Vec<Field> {
-    let fonts = single_master_fonts(session);
-    let (choices, labels) = (&fonts.choices, &fonts.labels);
+    let OpenFonts { choices, labels } = &single_master_fonts(session);
     let font = |key: &str, label: &str, at: usize, doc: &str| Field {
         key: key.into(),
         label: label.into(),
         default: choices.get(at).or(choices.first()).map_or(Value::Null, |c| json!(c)),
         kind: Kind::Choice { choices: choices.clone(), labels: labels.clone() },
-        doc: format!("{doc}{}", fonts.note()),
+        doc: doc.into(),
         group: None,
         same_as: None,
     };
@@ -64,9 +63,8 @@ fn blend_fields(session: &Session) -> Vec<Field> {
 }
 
 fn blend_given(session: &Session, given: &Map<String, Value>) -> Result<Map<String, Value>, String> {
-    let fonts = single_master_fonts(session);
-    if fonts.choices.len() < 2 {
-        return Err(format!("Interpolate Fonts: open two fonts with one master each{}", fonts.note()));
+    if single_master_fonts(session).choices.len() < 2 {
+        return Err("Interpolate Fonts: open two fonts with one master each".into());
     }
     Ok(given.clone())
 }

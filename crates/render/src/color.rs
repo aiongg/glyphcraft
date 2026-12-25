@@ -2015,6 +2015,16 @@ impl Sources {
         }
         let (source, work) = prepare();
         let bytes = source.as_ref().map_or(0, |s| s.bytes());
+        self.keep(key, &source, bytes, tick);
+        (source, work)
+    }
+
+    /// Keeps `source`, which takes `bytes`. One larger than the whole cache is drawn but not kept, and nothing gives way
+    /// to it.
+    fn keep(&mut self, key: SourceKey, source: &Prepared, bytes: usize, tick: u64) {
+        if bytes > MAX_SOURCE_BYTES {
+            return;
+        }
         if self.map.len() >= MAX_CACHE_GLYPHS || self.bytes.saturating_add(bytes) > MAX_SOURCE_BYTES {
             let mut ticks: Vec<u64> = self.map.values().map(|e| e.used).collect();
             ticks.sort_unstable();
@@ -2028,12 +2038,8 @@ impl Sources {
                 }
             }
         }
-        // A source larger than the whole cache is drawn but not kept.
-        if bytes <= MAX_SOURCE_BYTES {
-            self.bytes = self.bytes.saturating_add(bytes);
-            self.map.insert(key, SourceEntry { source: source.clone(), bytes, used: tick });
-        }
-        (source, work)
+        self.bytes = self.bytes.saturating_add(bytes);
+        self.map.insert(key, SourceEntry { source: source.clone(), bytes, used: tick });
     }
 }
 
@@ -2699,6 +2705,27 @@ mod tests {
         composite(&mut page, &raster(2, 2, [0, 0, 255, 255]), i64::MAX, i64::MIN);
         composite(&mut page, &raster(2, 2, [0, 0, 255, 255]), -100, 100);
         assert_eq!(page.pixel(3, 3), Some([0, 0, 0, 0]));
+    }
+
+    #[test]
+    fn a_source_larger_than_the_whole_cache_takes_the_place_of_none() {
+        let mut sources = Sources::default();
+        let none: Prepared = Err("nothing to draw".into());
+        let quarter = MAX_SOURCE_BYTES / 4;
+        let kept = |s: &Sources| {
+            let mut gids: Vec<u16> = s.map.keys().map(|k| k.0).collect();
+            gids.sort_unstable();
+            (gids, s.bytes)
+        };
+        for gid in 0..4 {
+            sources.keep((gid, ColorKind::Svg, 0), &none, quarter, u64::from(gid));
+        }
+        sources.keep((9, ColorKind::Svg, 0), &none, MAX_SOURCE_BYTES + 1, 9);
+        assert_eq!(kept(&sources), (vec![0, 1, 2, 3], 4 * quarter));
+        // One that fits takes the place of those used longest ago.
+        sources.keep((10, ColorKind::Svg, 0), &none, quarter, 10);
+        assert!(sources.map.contains_key(&(10, ColorKind::Svg, 0)) && !sources.map.contains_key(&(0, ColorKind::Svg, 0)));
+        assert!(sources.map.contains_key(&(3, ColorKind::Svg, 0)) && sources.bytes <= MAX_SOURCE_BYTES);
     }
 
     /// A bitmap outside the target is not prepared; one laid twice is prepared once and drawn the same.

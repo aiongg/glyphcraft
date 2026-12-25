@@ -1,10 +1,13 @@
 //! The dialogs of Glyphs, driven the way a person does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
+use craft::ui::runtime::commands::CommandRef;
 use serde_json::{Value, json};
 
 use super::data::own_of;
+use crate::app::Msg;
 use crate::dialogs::whole_tests::{WINDOWS, cut_off, resize};
+use crate::places::Question;
 use crate::places::testing::{chord, go, kept, key, reveal, started, steps};
 use crate::testing::TestApp;
 
@@ -105,6 +108,19 @@ fn a_new_smart_set_of_this_computer_shows() {
     assert_eq!(called(&mut t, "Remove Filter: New Set").len(), 1);
 }
 
+#[test]
+fn the_reply_to_a_closed_dialog_leaves_a_newer_one_open() {
+    let mut t = glyphs();
+    press(&mut t, "New Smart Set…");
+    // What a dialog closed before this one had asked for.
+    let slot = t.app.places.as_ref().unwrap().first.id;
+    let doc = t.app.session.active().unwrap().id;
+    let command = CommandRef::with_params("fontView.addListFilter", json!({ "name": "Earlier", "glyphs": ["n"] }));
+    t.app.sent.push(Msg::Ask(Question { slot, place: "glyphs", doc, tag: "dialog", command, then: None, gone: None }));
+    t.frames(4);
+    assert!(!called(&mut t, "Add Set").is_empty());
+}
+
 /// The three dialogs in windows of every size: the form scrolls where it is higher, and the buttons stay in sight.
 #[test]
 fn the_buttons_of_a_dialog_stay_in_sight_in_a_small_window() {
@@ -195,4 +211,38 @@ fn new_glyph_asks_for_one_name_and_shows_what_it_made() {
     assert!(has(&t, "ae"), "a character names its glyph");
     assert_eq!((steps(&t), t.app.view.font_view.selected.clone()), (before + 1, vec!["ae".to_string()]));
     assert!(called(&mut t, "Add Glyph").is_empty(), "the window closes");
+}
+
+/// New Glyph is for the font it was opened in, which comes to the front with the press.
+#[test]
+fn new_glyph_adds_to_the_font_it_was_opened_in() {
+    let mut t = glyphs();
+    let own = t.app.session.active().unwrap().id;
+    let run = |t: &mut TestApp, id: &str, params: Value| _ = t.ok("engine.execute", json!({"command": id, "params": params}));
+    let has_ae = |t: &TestApp, id: u64| {
+        let doc = t.app.session.documents().iter().find(|doc| doc.id == id);
+        doc.is_some_and(|doc| doc.font.glyph("ae").is_some())
+    };
+    t.ok("ui.menu.invoke", json!({"command": "glyph.newGlyph"}));
+    t.frames(4);
+    run(&mut t, "file.new", json!({}));
+    t.frames(4);
+    let other = t.app.session.active().unwrap().id;
+    let before = std::sync::Arc::clone(&t.app.session.active().unwrap().font);
+    assert_ne!(own, other);
+    write(&mut t, "æ");
+    t.ok("ui.key", json!({"key": "Return"}));
+    t.frames(4);
+    assert!(has_ae(&t, own));
+    assert_eq!(t.app.session.active().map(|doc| doc.id), Some(own));
+    let same = t.app.session.documents().iter().any(|doc| doc.id == other && std::sync::Arc::ptr_eq(&doc.font, &before));
+    assert!(same, "the other font is as it was");
+
+    // It closes with its font.
+    t.ok("ui.menu.invoke", json!({"command": "glyph.newGlyph"}));
+    t.frames(4);
+    assert!(!called(&mut t, "Add Glyph").is_empty());
+    run(&mut t, "file.close", json!({"discard": true}));
+    t.frames(4);
+    assert!(called(&mut t, "Add Glyph").is_empty());
 }

@@ -20,6 +20,7 @@
 pub mod change;
 pub mod commands;
 pub mod compare;
+pub mod doors;
 pub mod edit;
 pub mod features;
 pub mod follow;
@@ -53,9 +54,10 @@ use egui::{Id, Key, Modifiers, Rect, Ui};
 use glyphcraft_engine::DocState;
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_engine::settings::UserSettings;
+use glyphcraft_tools::{Selection, ViewChange};
 use serde_json::{Value, json};
 
-use crate::app::{GlyphCraftApp, Msg, Preview};
+use crate::app::{GlyphCraftApp, Msg, Preview, ViewMsg};
 use crate::shell::line_work::LinesNow;
 use edit::asked::{InUse, LineRow, Wish};
 use edit::checks::repairs::{Pressed, Repairs};
@@ -65,7 +67,7 @@ use shared::doc::Doc;
 use shared::ink::Ink;
 use shared::languages::Chosen;
 use shared::line::Cluster;
-use shared::pan::Move;
+use shared::pan::{Move, Off};
 use shared::rows::Rows;
 use shared::stand::Stand;
 use shared::store::View;
@@ -244,7 +246,14 @@ pub trait Place {
     }
 
     /// Close was asked for: a page that lies over the place closes, and the font stays open. `true` when there was one.
-    fn close_page(&mut self) -> bool {
+    fn close_page(&mut self, cx: &mut PlaceCx<'_>) -> bool {
+        let _ = cx;
+        false
+    }
+
+    /// Whether something lies over the place that shows other glyphs than the held one. No command that a key or a menu gives
+    /// for what lies under it runs then.
+    fn covers(&self) -> bool {
         false
     }
 
@@ -307,10 +316,15 @@ pub trait Place {
         false
     }
 
-    /// Zoom In, Zoom Out and the other view commands of the menu. `true` when the place took it.
-    fn view(&mut self, what: Move, cx: &mut PlaceCx<'_>) -> bool {
+    /// Zoom In, Zoom Out and the other view commands. [`Move::To`] is for Edit alone.
+    fn view(&mut self, what: Move, cx: &mut PlaceCx<'_>) -> Result<(), Off> {
         let _ = (what, cx);
-        false
+        Err(Off::NoView)
+    }
+
+    /// The hand or the zoom of today's canvas, which this place draws on, moved the view.
+    fn view_moved(&mut self, change: &ViewChange) {
+        let _ = change;
     }
 
     /// One of the things behind the held letter is to be shown or hidden, in the next pass. Only Edit has them.
@@ -338,6 +352,11 @@ pub trait Place {
     /// The window ended the change this place had open: it is an undo step now. Forget the drag or the run of presses
     /// behind it; a drag that goes on with the button held must not begin again.
     fn settle(&mut self) {}
+
+    /// Another font is in front: what is chosen, open or typed here for the one before, by a name, an id or a number, is let go
+    /// of. Every place that was made is told, also one that does not show, after [`Place::settle`] and before it reads the
+    /// font. What the place keeps for each font by its document stays.
+    fn another_font(&mut self) {}
 
     /// Its slot shows another place now. What works for it on other threads can stop until it shows again.
     fn hidden(&mut self) {}
@@ -448,6 +467,8 @@ pub struct Seen {
     pub tool: Option<&'static str>,
     /// Where it was seen on the axes. `None`: where the place that asks stands.
     pub place: Option<Stand>,
+    /// Edit opens with the view of Batch Edit, where its recipe does something.
+    pub batch: bool,
 }
 
 impl Seen {
@@ -574,6 +595,14 @@ impl PlaceCx<'_> {
         self.app.sent.push(GlyphCraftApp::route(command));
     }
 
+    /// [`PlaceCx::edit`] for `command`, with `selection` selected in the drawing it makes. Undo brings back what is selected
+    /// now, and so does a command that fails.
+    pub fn edit_selecting(&mut self, command: CommandRef, selection: Selection) {
+        self.end();
+        self.app.sent.push(Msg::View(ViewMsg::SelectForNext(Box::new(selection))));
+        self.app.sent.push(GlyphCraftApp::route(command));
+    }
+
     /// Runs a command whose reply or refusal comes back to [`Place::answer`] under `tag`. A command that asks for a file
     /// answers `{"picker": true}` when it opened the file window, and runs once a file is chosen.
     pub fn ask(&mut self, tag: &'static str, id: &str, params: Value) {
@@ -693,9 +722,14 @@ impl PlaceCx<'_> {
     /// The masters a weight at `location`, a place on every axis in design units, is made of, with their parts. Empty where
     /// the masters give none.
     pub fn blend(&mut self, location: &[f64]) -> Vec<(String, f64)> {
-        use glyphcraft_engine::interp::{InterpOptions, Location, instance::master_weights};
         let Ok(space) = self.app.session.designspace() else { return Vec::new() };
-        master_weights(&space, &Location(location.to_vec()), &InterpOptions::default()).unwrap_or_default()
+        shared::weights::blend_at(&self.view.doc.font, &space, location)
+    }
+
+    /// [`PlaceCx::blend`] for `style`, which stands at `location`, maybe with others.
+    pub fn style_blend(&mut self, style: &glyphcraft_model::Instance, location: &[f64]) -> Vec<(String, f64)> {
+        let Ok(space) = self.app.session.designspace() else { return Vec::new() };
+        shared::weights::blend_of(&space, Some(style), location)
     }
 
     /// Seconds since the window opened.
@@ -730,6 +764,9 @@ impl PlaceCx<'_> {
         }
         if let Some(layer) = seen.layer {
             put(&mut at, "layer", json!(layer));
+        }
+        if seen.batch {
+            put(&mut at, "batch", json!(true));
         }
         let place = seen.place.unwrap_or_else(|| self.stand());
         self.go_at(edit::DEF.id, Some(place), at);
@@ -1025,5 +1062,7 @@ pub fn inset<R>(ui: &mut Ui, side: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
 mod from_right_tests;
 #[cfg(test)]
 pub(crate) mod panels_tests;
+#[cfg(test)]
+mod set_tests;
 #[cfg(test)]
 pub mod testing;

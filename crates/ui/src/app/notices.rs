@@ -79,9 +79,9 @@ craft::ui::words! {
         features_known: "glyphcraftNotice.featuresKnown" = "the font has all of it already";
         /// How many glyphs a written list leaves out.
         left_out: count "glyphcraftNotice.leftOutOfFile" =
-            "{n} glyphs left out: the file cannot hold their names" | "{n} glyphs left out: the file cannot hold their names";
+            "{n} glyph left out: the file cannot hold its name" | "{n} glyphs left out: the file cannot hold their names";
         /// The first warning, and how many follow.
-        more_warnings: count "glyphcraftNotice.moreWarnings" = "{first} (+{n} more warnings)" | "{first} (+{n} more warnings)";
+        more_warnings: count "glyphcraftNotice.moreWarnings" = "{first} (+{n} more warning)" | "{first} (+{n} more warnings)";
     }
 }
 
@@ -434,7 +434,7 @@ mod tests {
         assert_eq!(notice("color.generateDarkPalette", &json!({"palette": 1, "name": "Dark"})).as_deref(), Some("Added dark palette 1: Dark"));
         assert_eq!(
             notice("glyph.newGlyph", &json!({"name": "a", "warnings": ["UFO drops x", "UFO drops y"]})).as_deref(),
-            Some("UFO drops x (+1 more warnings)")
+            Some("UFO drops x (+1 more warning)")
         );
         assert_eq!(notice("glyph.newGlyph", &json!({"name": "a"})), None);
         let reply = json!({"anchor": "top", "warnings": [{"anchor": "top", "axis": "x", "message": "there is no anchor `mid`"}]});

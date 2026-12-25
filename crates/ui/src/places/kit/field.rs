@@ -5,7 +5,7 @@ use craft::ui::runtime::focus::{self, FocusRequest};
 use craft::ui::runtime::keys;
 use craft::ui::style::TypeRole;
 use craft::ui::text::TextField;
-use craft_ext::ui::runtime::shown::passes;
+use craft_ext::ui::runtime::shown::{is_recent, passes};
 use craft_ext::ui::text::ClickCaret;
 use egui::{Context, Event, Id, Key, PointerButton, Rect, Response, Ui, vec2};
 
@@ -30,6 +30,8 @@ pub struct Typed {
     /// Escape was pressed in it in this pass, and has put the text back, or emptied the field of a search. A long text keeps
     /// what is typed and does not say so.
     pub escaped: bool,
+    /// The element it is in the tree that assistive technology and an agent read.
+    pub element: Option<Id>,
 }
 
 /// Whether the field that gave `response` has the keyboard.
@@ -143,6 +145,44 @@ pub fn enter_typed(ctx: &Context) {
     let pass = passes(ctx);
     ctx.data_mut(|d| d.insert_temp(asked(), pass));
     ctx.request_repaint();
+}
+
+/// Where the font is kept that the window shows.
+fn font() -> Id {
+    Id::unique("places.field.font")
+}
+
+/// Notes that the window shows the font `doc` from now on. A field of [`typed`] or [`typed_number`] is another one over
+/// another font: what is typed in it and the keyboard don't go over to that one.
+pub fn shows(ctx: &Context, doc: Option<u64>) {
+    ctx.data_mut(|d| d.insert_temp(font(), doc));
+}
+
+fn shown(ctx: &Context) -> Option<u64> {
+    ctx.data(|d| d.get_temp::<Option<u64>>(font())).flatten()
+}
+
+/// The field `id` over the font that shows.
+fn over_font(ctx: &Context, id: Id) -> Id {
+    id.with(shown(ctx))
+}
+
+/// Where the pass is kept in which a field had the keyboard whose text is entered at the end of the typing, with its font.
+fn typing() -> Id {
+    Id::unique("places.field.typing")
+}
+
+/// The font over which the keyboard is in a field, in whatever window, whose text is entered at the end of the typing. None
+/// for a field that changes its text with every key: nothing in it waits to be entered.
+pub fn types(ctx: &Context) -> Option<u64> {
+    let (pass, font) = ctx.data(|d| d.get_temp::<(u64, Option<u64>)>(typing()))?;
+    font.filter(|_| is_recent(ctx, pass))
+}
+
+/// The typing that [`types`] tells of is over, whether or not its field showed once more.
+pub fn typing_over(ctx: &Context) {
+    ctx.data_mut(|d| d.remove::<(u64, Option<u64>)>(typing()));
+    ctx.data_mut(|d| d.remove::<u64>(asked()));
 }
 
 /// Ends the typing in the field in `at` where the framework does not: at a right click beside it, once the person goes on in
@@ -273,7 +313,7 @@ pub fn typed_number(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &str, pla
 
 /// [`typed_number`] in a field of another shape.
 pub fn typed_number_in(ui: &mut Ui, rect: Rect, id: Id, (name, text, placeholder): (&str, &str, &str), take: bool, shape: Shape) -> Typed {
-    let key = id.with("places.field.number");
+    let key = over_font(ui.ctx(), id).with("places.field.number");
     let pass = passes(ui.ctx());
     let open = ui.data(|d| d.get_temp::<Open>(key)).filter(|open| pass.saturating_sub(open.pass) <= 1);
     let draft = open.as_ref().and_then(|open| open.draft.clone());
@@ -362,9 +402,11 @@ fn show(
     shape: Shape,
 ) -> (Typed, Proposed) {
     let at = room(rect);
-    part(ui, at, id, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+    // The one who asks for the keyboard is told by the id it knows.
+    let own = over_font(ui.ctx(), id);
+    part(ui, at, own, egui::Layout::left_to_right(egui::Align::Center), |ui| {
         let field = TextField::new(name.to_string(), Bind::given(text.to_string()));
-        let mut field = shape.of(field.placeholder(placeholder.to_string()).id_salt(id));
+        let mut field = shape.of(field.placeholder(placeholder.to_string()).id_salt(own));
         if take {
             field = taking(field, ui.ctx(), id);
         }
@@ -375,7 +417,7 @@ fn show(
             field = field.select_all(true).replace_selection(over);
         }
         let enter = !shape.long() && ui.input(|i| i.key_pressed(Key::Enter));
-        let held = id.with("places.field.held");
+        let held = own.with("places.field.held");
         let front = leave(ui, held, at);
         let out = field.show_at(ui, at);
         let committed = out.events.committed();
@@ -383,6 +425,10 @@ fn show(
         let entered = committed.filter(|t| *t != text).cloned();
         let has_focus = holds(ui, &out.response);
         let pass = passes(ui.ctx());
+        if has_focus {
+            let over = shown(ui.ctx());
+            ui.data_mut(|d| d.insert_temp(typing(), (pass, over)));
+        }
         ui.data_mut(|d| match front.filter(|_| has_focus) {
             Some(front) => {
                 d.insert_temp(held, Held { pass, front });
@@ -395,8 +441,14 @@ fn show(
         if leaves {
             let_go(ui, has_focus);
         }
-        let typed =
-            Typed { entered, has_focus: keeps(ui.ctx(), has_focus, take), left_by_tab: out.left_by_tab, stepped: false, escaped: out.escaped };
+        let typed = Typed {
+            entered,
+            has_focus: keeps(ui.ctx(), has_focus, take),
+            left_by_tab: out.left_by_tab,
+            stepped: false,
+            escaped: out.escaped,
+            element: Some(out.response.id),
+        };
         (noted(ui, enter || leaves, typed), proposed)
     })
 }
@@ -430,7 +482,14 @@ pub fn typed_live(ui: &mut Ui, rect: Rect, id: Id, (name, placeholder): (&str, &
         noted(
             ui,
             enter || leaves,
-            Typed { entered, has_focus: keeps(ui.ctx(), has_focus, take), left_by_tab: out.left_by_tab, stepped: false, escaped: out.escaped },
+            Typed {
+                entered,
+                has_focus: keeps(ui.ctx(), has_focus, take),
+                left_by_tab: out.left_by_tab,
+                stepped: false,
+                escaped: out.escaped,
+                element: Some(out.response.id),
+            },
         )
     })
 }
@@ -465,7 +524,14 @@ pub fn find(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &mut String, take
         noted(
             ui,
             ends,
-            Typed { entered, has_focus: keeps(ui.ctx(), has_focus, take), left_by_tab: out.left_by_tab, stepped: false, escaped: out.escaped },
+            Typed {
+                entered,
+                has_focus: keeps(ui.ctx(), has_focus, take),
+                left_by_tab: out.left_by_tab,
+                stepped: false,
+                escaped: out.escaped,
+                element: Some(out.response.id),
+            },
         )
     })
 }

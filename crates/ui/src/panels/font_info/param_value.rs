@@ -20,7 +20,7 @@ use craft::ui::runtime::env::{Env, Label, Message};
 use craft::ui::text::{NumberField, TextField};
 use craft_ext::ui::text::HighlightText as _;
 use egui::{Context, Id, Ui};
-use glyphcraft_engine::fontinfo::{catalog, value as fv};
+use glyphcraft_engine::fontinfo::{catalog, names, value as fv};
 use serde_json::{Map, Value as Json, json};
 
 use super::FontInfoWords;
@@ -95,7 +95,15 @@ pub fn editor(ui: &mut Ui, row: &RowModel, masters: &[(String, String)], languag
         }
         Editor::Lines(text) => {
             let shown = if mixed { "" } else { text };
-            long_text(ui, row, shown, |ui, bind| TextField::new(label, bind).lines(LIST_LINES).escape_keeps().show(ui).events.committed().cloned())
+            let edit = long_text(ui, row, shown, |ui, bind| {
+                TextField::new(label, bind).lines(LIST_LINES).escape_keeps().show(ui).events.committed().cloned()
+            });
+            edit.map(|edit| match edit {
+                Edit::Value(Json::String(typed)) if param => {
+                    Edit::Value(names::whole_lines(name, &typed).map_or_else(|| Json::String(typed.clone()), |items| json!(items)))
+                }
+                edit => edit,
+            })
         }
         Editor::Choice { choices, value } => {
             let entries: Vec<Entry<String>> = choices.iter().map(|c| Entry::new(c.clone(), c.clone())).collect();

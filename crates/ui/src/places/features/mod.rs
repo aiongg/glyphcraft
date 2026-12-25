@@ -15,6 +15,7 @@
 //! | [`draft`], [`maker`] | a rule one makes or changes: its glyphs, and the controls for them |
 //! | [`trial`] | trying it on a copy of the font before it is kept |
 //! | [`due`] | which entries the app writes are out of date |
+//! | [`figures`] | what the fractions the app writes lack, and the step that makes it |
 //! | [`language`], [`words`] | the languages the code names; the words of the rules |
 //!
 //! The values of the chosen entry stand in Properties (`properties::p31_feature`).
@@ -29,6 +30,7 @@ pub mod book;
 pub mod code;
 pub mod draft;
 pub mod due;
+pub mod figures;
 pub mod files;
 pub mod included;
 pub mod language;
@@ -81,7 +83,7 @@ craft::ui::words! {
         properties: "glyphcraftFeaturesPlace.properties" = "Properties";
         text: "glyphcraftFeaturesPlace.text" = "Sample text";
         size: "glyphcraftFeaturesPlace.size" = "Size";
-        weight: "glyphcraftFeaturesPlace.weight" = "Weight";
+        weight: "glyphcraftFeaturesPlace.weight" = "Master or instance";
         /// Shared code without a name, by what it holds.
         unnamed: "glyphcraftFeaturesPlace.unnamed" = "Code without a name";
         unnamed_files: "glyphcraftFeaturesPlace.unnamedFiles" = "Included files";
@@ -95,6 +97,13 @@ craft::ui::words! {
         /// Before the text without the feature, and before the one with it.
         off: "glyphcraftFeaturesPlace.off" = "Off";
         on: "glyphcraftFeaturesPlace.on" = "On";
+        /// Over the rules of Fractions; `{figures}` lists the figures without a numerator, or without a denominator.
+        no_numerators: "glyphcraftFeaturesPlace.noNumerators" = "No numerators for {figures}";
+        no_denominators: "glyphcraftFeaturesPlace.noDenominators" = "No denominators for {figures}";
+        no_fraction_slash: "glyphcraftFeaturesPlace.noFractionSlash" = "No fraction slash (the glyph fraction)";
+        in_masters: "glyphcraftFeaturesPlace.inMasters" = "{line} in {masters}";
+        locked_small_figures: "glyphcraftFeaturesPlace.lockedSmallFigures" = "Locked, so not made: {glyphs}";
+        make_small_figures: "glyphcraftFeaturesPlace.makeSmallFigures" = "Make Them from the Figures";
         /// Over the rules of Standard Ligatures: the glyph `{joined}` is in it only under the name `{single}`.
         rename: "glyphcraftFeaturesPlace.rename" = "Rename {joined} to {single}";
         reading: "glyphcraftFeaturesPlace.reading" = "Reading features…";
@@ -253,10 +262,11 @@ impl FeaturesPlace {
         let none = app.session.font().is_ok_and(|f| !chosen.iter().any(|key| key.resolve(&f.features).is_some()));
         let first = none && !self.elsewhere();
         if first && let Some(row) = list.first() {
-            self.choose(&[key_of(row, 0)], cx);
+            self.show_entries(&[key_of(row, 0)], cx);
         }
         if first
             && list.is_empty()
+            && self.rules.draft.as_ref().is_none_or(|draft| draft.change.is_none())
             && self.files.known == Known::All
             && let Some(tag) = self.files.list.first().map(|filed| filed.tag.clone())
         {
@@ -274,7 +284,7 @@ impl FeaturesPlace {
         let bare = !entry.automatic && entry.code.trim().is_empty();
         let key = EntryKey { kind: EntryKind::Feature, name: entry.name.clone(), index };
         self.pane.find.clear();
-        self.choose(&[key], cx);
+        self.show_entries(&[key], cx);
         if bare && self.rules.draft.is_none() {
             self.rules.make(to_left(cx), false);
         }
@@ -329,6 +339,12 @@ fn add(cx: &mut PlaceCx<'_>) {
 }
 
 impl Place for FeaturesPlace {
+    fn another_font(&mut self) {
+        self.properties = Properties::default();
+        self.rules.another_font();
+        self.pane.another_font();
+    }
+
     fn parts(&self, _: &PlaceCx<'_>) -> Parts {
         Parts { weights: false, ..Parts::ALL }
     }
@@ -517,7 +533,7 @@ impl Place for FeaturesPlace {
                 self.rules.choose_made(id, cx);
             }
             follow::Made::Feature(index) => self.choose_added(*index, cx),
-            follow::Made::Master(_) | follow::Made::Style(_) | follow::Made::Axis(_) | follow::Made::Glyph(_) => {}
+            follow::Made::Master(_) | follow::Made::Style(_) | follow::Made::Axis(_) | follow::Made::Glyph(_) | follow::Made::Glyphs(_) => {}
         }
     }
 

@@ -1,6 +1,7 @@
 //! The window around the places.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
+use glyphcraft_model::PerAxis;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -129,6 +130,37 @@ fn an_arrangement_is_kept_under_a_name_and_comes_back() {
     t.ok("engine.execute", json!({"command": "places.arrange", "params": {"name": "Two"}}));
     t.frames(2);
     assert_eq!(window(&mut t), two);
+}
+
+#[test]
+fn a_call_that_fails_removes_no_workspace() {
+    let mut t = window();
+    t.ok("engine.execute", json!({"command": "places.arrange", "params": {"saveAs": "Two"}}));
+    for params in [json!({"remove": "Two", "name": "Typo"}), json!({"remove": "Two", "saveAs": " "})] {
+        t.error("engine.execute", json!({"command": "places.arrange", "params": params.clone()}));
+        assert!(t.app.places.as_ref().is_some_and(|places| places.setups.find("Two").is_some()), "{params}");
+    }
+}
+
+#[test]
+fn a_call_that_cannot_keep_the_window_leaves_it_as_it_is() {
+    let mut t = window();
+    go(&mut t, json!({"place": "edit", "second": true}));
+    t.ok("engine.execute", json!({"command": "places.arrange", "params": {"saveAs": "Two"}}));
+    let other = json!({"first": {"place": "marks"}});
+    let shown = |t: &TestApp| {
+        let places = t.app.places.as_ref().unwrap();
+        (places.arrangement(), places.first.id, places.setups.named.clone())
+    };
+    t.frames(4);
+    let before = shown(&t);
+    for params in [json!({"window": other, "saveAs": " "}), json!({"name": "Two", "saveAs": " "})] {
+        t.error("engine.execute", json!({"command": "places.arrange", "params": params.clone()}));
+        assert_eq!(shown(&t), before, "{params}");
+    }
+    t.ok("engine.execute", json!({"command": "places.arrange", "params": {"window": other, "saveAs": "Marks"}}));
+    let (now, _, named) = shown(&t);
+    assert_eq!((now.first.place.as_str(), now.second.is_none(), named.len()), ("marks", true, 2));
 }
 
 #[test]
@@ -306,7 +338,11 @@ fn the_held_weight_stays_held_when_the_row_changes() {
     t.app
         .session
         .edit("a lighter style", |font| {
-            Arc::make_mut(&mut font.instances).push(glyphcraft_model::Instance { name: "Book".into(), location: vec![300.0], ..Default::default() });
+            Arc::make_mut(&mut font.instances).push(glyphcraft_model::Instance {
+                name: "Book".into(),
+                location: PerAxis::as_read(vec![300.0]),
+                ..Default::default()
+            });
             Ok(())
         })
         .unwrap();
@@ -329,7 +365,11 @@ fn a_drag_along_the_axis_of_many_weights_stays_under_the_pointer() {
     t.app
         .session
         .edit("many styles", |font| {
-            let style = |i: u32| glyphcraft_model::Instance { name: format!("Style {i}"), location: vec![f64::from(i) * 25.0], ..Default::default() };
+            let style = |i: u32| glyphcraft_model::Instance {
+                name: format!("Style {i}"),
+                location: PerAxis::as_read(vec![f64::from(i) * 25.0]),
+                ..Default::default()
+            };
             Arc::make_mut(&mut font.instances).extend((5..35).map(style));
             Ok(())
         })
@@ -484,6 +524,42 @@ fn the_pane_rows_show_and_hide_one_pane() {
     go(&mut t, json!({"place": "proof"}));
     assert_eq!(row(&mut t, "view.leftPane"), (json!(false), json!(false)));
     assert_eq!(row(&mut t, "view.rightPane"), (json!(true), json!(true)));
+}
+
+/// The row in View and Search put a second place beside the one that shows and take it away; it comes back while all panes
+/// are hidden, and one that is named stands in it.
+#[test]
+fn a_second_place_opens_from_the_menu_and_from_search() {
+    let mut t = window();
+    go(&mut t, json!({"place": "edit"}));
+    let two = |t: &TestApp| {
+        let places = t.app.places.as_ref().unwrap();
+        (places.first.place, places.second.as_ref().filter(|_| places.is_split()).map(|slot| slot.place))
+    };
+    let choose = |t: &mut TestApp| {
+        t.ok("ui.menu.invoke", json!({"command": "view.splitWindow"}));
+        t.frames(3);
+    };
+    choose(&mut t);
+    assert_eq!(two(&t), ("edit", Some("glyphs")));
+    t.ok("engine.execute", json!({"command": "view.splitWindow", "params": {"place": "weights"}}));
+    t.frames(3);
+    assert_eq!(two(&t), ("edit", Some("weights")));
+
+    key(&mut t, "Backslash", json!({}));
+    assert_eq!(two(&t), ("edit", None), "hidden with all panes");
+    choose(&mut t);
+    assert_eq!(two(&t), ("edit", Some("weights")), "what stood there comes back");
+    choose(&mut t);
+    assert!(t.app.places.as_ref().unwrap().second.is_none());
+
+    let names = answers(&mut t, "side by side");
+    assert!(names.iter().any(|name| name.starts_with("Split Window")), "{names:?}");
+    key(&mut t, "Escape", json!({}));
+    go(&mut t, json!({"place": "glyphs", "glyph": "o"}));
+    choose(&mut t);
+    assert_eq!(two(&t), ("glyphs", Some("edit")));
+    assert_eq!(&*t.app.places.as_ref().unwrap().glyph_of(true), "o", "the glyph that was picked, not the one Edit was left at");
 }
 
 /// The words of a place about its command stand in the place of the notice; those about a failure do not.
@@ -811,7 +887,7 @@ fn the_languages_chosen_for_a_font_outlive_the_window() {
     assert_eq!(again.languages.now(), places.languages.now());
 }
 
-/// Work that is too large to keep is said once, with the place it is of.
+/// Work that is too large to keep is said once, with the place it is of and what it is.
 #[test]
 fn work_that_does_not_fit_is_said_once() {
     let mut t = window();
@@ -821,7 +897,9 @@ fn work_that_does_not_fit_is_said_once() {
         t.app.places.as_mut().unwrap().first.made.get_mut("edit").unwrap().take_work("edit.own", &own);
         let kept = t.app.places.as_ref().unwrap().stored_value()["work"]["edit.own"].as_array().unwrap().len();
         t.frames(2);
-        let said = t.ok("ui.inspect", json!({}))["places"]["said"].as_str().is_some_and(|said| said.contains("holds more than"));
+        let said = t.ok("ui.inspect", json!({}))["places"]["said"]
+            .as_str()
+            .is_some_and(|said| said.contains("(your sample texts) has more texts and settings than"));
         t.app.places.as_mut().unwrap().said = None;
         (kept, said)
     };
@@ -971,7 +1049,7 @@ fn the_scale_of_a_second_axis_leads_to_its_drawings_and_between_them() {
     drag(&mut t, PointerButton::Primary, pos2(left, y), pos2(middle, y));
     t.frames(3);
     let (drawn, at, name, count) = held(&t);
-    assert_eq!((drawn, name.as_str(), count), (None, "Bold", 3), "calculated, with every weight of the usual width");
+    assert_eq!((drawn, name.as_str(), count), (None, "Bold", 3), "calculated, with every master of the usual width");
     assert!(at[0] == 900.0 && at[1] > 80.0 && at[1] < 95.0, "{at:?}");
     go(&mut t, json!({"place": "edit", "axes": {"wdth": 100}}));
     assert_eq!(held(&t).0.as_deref(), Some("m02"), "and back");
@@ -1045,15 +1123,16 @@ fn a_press_on_a_closed_head_opens_the_axis() {
         for (n, name) in more.iter().enumerate() {
             let axis = glyphcraft_model::Axis { name: (*name).into(), tag: name.to_uppercase(), ..Default::default() };
             font.axes.edit().push(axis);
+            let axis = font.axes[n + 2].id;
             let masters = Arc::make_mut(&mut font.masters);
-            masters.iter_mut().for_each(|master| master.location.push(0.0));
+            masters.iter_mut().for_each(|master| master.location.set(axis, 0.0));
             let mut far = masters[0].clone();
             far.id = format!("far{n}");
             far.name = format!("Far {name}");
-            far.location[n + 2] = 50.0;
+            far.location.set(axis, 50.0);
             masters.push(far);
             let instances = Arc::make_mut(&mut font.instances);
-            instances.iter_mut().for_each(|instance| instance.location.push(0.0));
+            instances.iter_mut().for_each(|instance| instance.location.set(axis, 0.0));
             let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
             for name in names {
                 let mut g = font.glyph_mut(&name)?;
@@ -1106,7 +1185,7 @@ fn a_sign_at_a_weight_that_does_not_blend_shows_the_points_and_leads_to_the_repa
     let found = crate::places::testing::found;
     let mut t = started();
     go(&mut t, json!({"place": "glyphs", "glyph": "n", "weight": 0}));
-    let sign = "Does not blend";
+    let sign = "Doesn’t match";
     assert!(found(&mut t, sign).is_none());
     t.app.session.execute("path.addRectangle", &json!({"glyph": "n", "layer": "m02", "x": 600, "y": 0, "width": 40, "height": 90})).unwrap();
     t.frames(3);

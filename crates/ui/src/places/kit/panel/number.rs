@@ -20,6 +20,7 @@ use super::super::way::Way;
 use super::super::{KitWords, key, press, take_keys};
 use super::{IconButton, MIXED, PATIENCE, Turn, bare_field, faded, field_frame, salted};
 use crate::app::appearance::in_window;
+use crate::control::known_as;
 use crate::places::tokens::{Look, font, part};
 
 /// How many steps one arrow goes with Shift.
@@ -325,6 +326,9 @@ impl<'a> Number<'a> {
         let typed = bare_field(ui, self.way(rect), self.inside(rect, signed), left, id.with("clip"), |ui, at| {
             typed_number_in(ui, at, id.with("typed"), (self.name, &text, dash), !held, Shape { relative: self.relative, ..Shape::PANEL })
         });
+        if let Some(element) = typed.element {
+            known_as(ui.ctx(), element, id);
+        }
         let pass = passes(ui.ctx());
         let next = match (typed.has_focus, held) {
             (true, _) => Some(Phase::Types { since, held: true }),

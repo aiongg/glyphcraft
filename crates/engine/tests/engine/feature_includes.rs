@@ -57,6 +57,15 @@ fn a_changed_text_is_compiled_undone_and_written_with_its_line_ends() {
 }
 
 #[test]
+fn the_code_of_a_feature_is_its_shared_blocks_and_then_its_entry() {
+    let mut s = Session::with_document();
+    run(&mut s, "font.features.addPrefix", json!({"code": "feature liga { sub a by b; } liga;"}));
+    run(&mut s, "font.features.addFeature", json!({"tag": "liga", "code": "sub f i by f_i;"}));
+    let r = run(&mut s, "font.features.rules", json!({"feature": "liga", "included": true}));
+    assert_eq!(r["code"], "feature liga { sub a by b; } liga;\n\nfeature liga {\nsub f i by f_i;\n} liga;");
+}
+
+#[test]
 fn the_rules_of_a_file_are_those_of_its_changed_text() {
     let (mut s, dir) = including("includes-rules", "rules.fea");
     run(&mut s, "font.features.setIncluded", json!({"include": "rules.fea", "code": "sub b by a;\nsub a by b;\n"}));
@@ -188,10 +197,11 @@ fn the_font_knows_its_code_in_every_form_and_for_every_master() {
         font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
         font.numbers = Arc::new(vec![NumberDef { name: "gap".into(), ..Default::default() }]);
         let masters = Arc::make_mut(&mut font.masters);
-        (masters[0].location, masters[0].number_values) = (vec![400.0], vec![-100.0]);
+        (masters[0].location, masters[0].number_values) = (glyphcraft_model::PerAxis::as_read(vec![400.0]), vec![-100.0]);
         for (id, place, gap) in [("m02", 550.0, 0.0), ("m03", 700.0, 100.0)] {
             let mut other = masters[0].clone();
-            (other.id, other.name, other.location, other.number_values) = (id.into(), id.into(), vec![place], vec![gap]);
+            (other.id, other.name, other.location, other.number_values) =
+                (id.into(), id.into(), glyphcraft_model::PerAxis::as_read(vec![place]), vec![gap]);
             masters.push(other);
         }
         let masters: Vec<String> = masters.iter().map(|master| master.id.to_string()).collect();

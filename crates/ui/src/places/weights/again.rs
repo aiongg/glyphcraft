@@ -1,4 +1,4 @@
-//! Beginning a drawing again from the other weights of its letter.
+//! Beginning a drawing again from the other masters of its letter.
 //!
 //! Where the others reach the place of the drawing, the engine blends them. Past the last of them it could only carry them
 //! on in a straight line, which the letters of a font seldom follow to its ends, or copy one. So the drawing is made from the
@@ -14,11 +14,12 @@ use std::collections::HashSet;
 
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::cmd::special_layers::{Begins, begins_from, keeps_its_parts};
-use glyphcraft_engine::components::align::{aligned_components, is_aligned};
+use glyphcraft_engine::components::align::aligned_components_with;
 use glyphcraft_engine::interp::instance::is_drawn;
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, Layer, Shape, axes};
 use glyphcraft_spacing::measure::slant_at;
-use glyphcraft_spacing::{Field, effective_key, metrics_source};
+use glyphcraft_spacing::{Field, derives_metrics, effective_key, metrics_source};
 use serde_json::{Value, json};
 
 use super::add::LEVEL;
@@ -107,7 +108,7 @@ pub fn of(doc: &Doc, glyph: &Glyph, layer: &str) -> Again {
         parts_of(font, own).find(|part| !is_sign(doc, &part.name) && !is_blank(font, part)).or_else(|| parts_of(font, own).next().filter(|_| sign));
     // Parts bring the weight of their own letters; only the room they stand in is the other drawing's.
     if !own.shapes.iter().any(|s| matches!(s, Shape::Path(_))) {
-        if copied.is_some() && (!is_aligned(font, own) || keeps_its_parts(font, glyph, own)) {
+        if copied.is_some() && (!derives_metrics(font, own) || doc.data.as_deref().is_some_and(|data| keeps_its_parts(font, data, glyph, own))) {
             if let Some(why) = undrawn_part(font, own, from, layer) {
                 return Again::Not(why);
             }
@@ -118,7 +119,7 @@ pub fn of(doc: &Doc, glyph: &Glyph, layer: &str) -> Again {
         }
         return Again::Follows(steps);
     }
-    let mut made = Making { font, glyph, own, there, steps: vec![begin_at(font, name, from, layer, copied.is_none())] };
+    let mut made = Making { font, data: doc.data.as_deref(), glyph, own, there, steps: vec![begin_at(font, name, from, layer, copied.is_none())] };
     if own.shapes.iter().any(|s| matches!(s, Shape::Component(_))) {
         if let Some(why) = undrawn_part(font, own, from, layer) {
             return Again::Not(why);
@@ -157,7 +158,7 @@ fn begin_at(font: &Font, name: &str, from: &str, layer: &str, several: bool) -> 
 /// The place of a master on the weight axis, as it is stored.
 fn weight_of(font: &Font, id: &str) -> Option<f64> {
     let i = font.axes.iter().position(|axis| axis.tag == "wght")?;
-    Some(axes::design_value(&font.master(id).ok()?.location, i))
+    Some(font.master(id).ok()?.location.design(&font.axes, i))
 }
 
 /// The number apps know the weight of a master by.
@@ -261,6 +262,7 @@ fn out_of_order(font: &Font, glyph: &Glyph, (from, layer): (&str, &str), made: O
 /// The steps that make the drawing `there` of a letter from its drawing `own`.
 struct Making<'a> {
     font: &'a Font,
+    data: Option<&'a GlyphData>,
     glyph: &'a Glyph,
     own: &'a Layer,
     there: &'a Layer,
@@ -357,7 +359,7 @@ impl Making<'_> {
         let paths: Vec<usize> = self.own.shapes.iter().enumerate().filter(|(_, s)| matches!(s, Shape::Path(_))).map(|(i, _)| i).collect();
         let anchors: Vec<&str> = self.own.anchors.iter().filter(|a| !a.info.locked).map(|a| a.name.as_str()).collect();
         self.widen(factor, &json!({ "shapes": paths, "anchors": anchors }));
-        let aligned: Vec<usize> = aligned_components(self.font, self.own).into_iter().map(|(i, _)| i).collect();
+        let aligned: Vec<usize> = aligned_components_with(self.font, self.data, self.own).into_iter().map(|(i, _)| i).collect();
         let lean = self.lean();
         for (i, shape) in self.own.shapes.iter().enumerate() {
             let Shape::Component(part) = shape else { continue };
@@ -386,6 +388,6 @@ pub fn bolder(font: &Font, a: &str, b: &str) -> Option<bool> {
 /// Whether two masters differ in their weight and in nothing else.
 fn heavier_only(font: &Font, a: &str, b: &str) -> bool {
     let (Ok(a), Ok(b)) = (font.master(a), font.master(b)) else { return false };
-    let apart = |i: usize| (axes::design_value(&a.location, i) - axes::design_value(&b.location, i)).abs() >= APART;
+    let apart = |i: usize| (a.location.design(&font.axes, i) - b.location.design(&font.axes, i)).abs() >= APART;
     font.axes.iter().enumerate().all(|(i, axis)| apart(i) == (axis.tag == "wght"))
 }

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use glyphcraft_engine::Session;
-use glyphcraft_model::{Instance, Layer};
+use glyphcraft_model::{Instance, Layer, PerAxis};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -153,7 +153,7 @@ fn placed_pages_at_a_master_have_the_form_for_a_range_of_weights() {
     use glyphcraft_model::{Axis, AxisRule, Font, Glyph, GlyphTable, Master, Path, Shape};
     let mut font = Font::new("Ranges");
     font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
-    let master = |id: &str, at: f64| Master { id: id.into(), name: id.into(), location: vec![at], ..Master::default() };
+    let master = |id: &str, at: f64| Master { id: id.into(), name: id.into(), location: PerAxis::as_read(vec![at]), ..Master::default() };
     font.masters = Arc::new(vec![master("thin", 100.0), master("black", 900.0)]);
     let mut e = Glyph::new("e");
     for (id, master, x, from) in
@@ -162,7 +162,7 @@ fn placed_pages_at_a_master_have_the_form_for_a_range_of_weights() {
         let mut layer = Layer::new(master, 600.0);
         layer.id = id.into();
         layer.shapes.push(Shape::Path(Path::rect(x, 0.0, 50.0, 100.0)));
-        layer.info.attrs.axis_rules = from.map(|min| AxisRule { min: Some(min), max: None }).into_iter().collect();
+        layer.info.attrs.axis_rules = font.axes.at(from.map(|min| AxisRule { min: Some(min), max: None }));
         e.layers.push(layer);
     }
     font.glyphs = GlyphTable::from_glyphs(vec![Arc::new(e)]);

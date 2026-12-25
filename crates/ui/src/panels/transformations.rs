@@ -59,7 +59,7 @@ craft::ui::words! {
         align_top: "glyphcraftTransform.alignTop" = "Align Top";
         align_center_v: "glyphcraftTransform.alignCenterVertical" = "Align Vertical Centers";
         align_bottom: "glyphcraftTransform.alignBottom" = "Align Bottom";
-        union: "glyphcraftTransform.union" = "Union";
+        union: "glyphcraftTransform.union" = "Unite";
         union_tip: "glyphcraftTransform.unionTip" = "Make one shape of all";
         subtract: "glyphcraftTransform.subtract" = "Subtract";
         subtract_tip: "glyphcraftTransform.subtractTip" = "Take the shape in front out of those behind it: makes one shape. Cut out keeps both.";
