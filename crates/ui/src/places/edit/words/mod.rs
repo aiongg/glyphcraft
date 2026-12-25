@@ -29,7 +29,7 @@ use serde_json::{Value, json};
 use self::rows::{Dress, Lines, filled};
 use super::texts::{Spot, spell};
 use super::typing::{self, wrap};
-use super::{Canvas, Edit, IMPORT_TEXTS, depth, item};
+use super::{Canvas, Edit, IMPORT_TEXTS, font_step, item};
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{Choice, HeadIcon, List, MenuRow, Section, Strip, StripPick, body_and_foot, empty, foot, one};
 use crate::places::kit::{self, Icon};
@@ -321,8 +321,8 @@ impl Panel {
                 (new.lead, new.heights) = (now.lead, now.heights);
             }
             wrap(&mut new);
-            let steps = depth(cx);
-            let id = canvas.stack.add(steps, new, None);
+            let font_step = font_step(cx);
+            let id = canvas.stack.add(font_step, new, None);
             canvas.lay(cx);
             if id.is_some()
                 && let Some(area) = canvas.laid.blocks.last().map(|block| Area::new(0.0, canvas.top_of(block), 0.0, block.bottom))

@@ -316,9 +316,21 @@ pub(crate) fn push_undo(
     renames: Arc<[Renamed]>,
     budget: usize,
 ) -> Option<String> {
+    push_numbered(doc, undo_steps::next_number(), label, before, revision, renames, budget)
+}
+
+/// [`push_undo`] for a step that has its number `step` already.
+fn push_numbered(
+    doc: &mut DocState,
+    step: u64,
+    label: Arc<str>,
+    before: Arc<Font>,
+    revision: u64,
+    renames: Arc<[Renamed]>,
+    budget: usize,
+) -> Option<String> {
     let approx_bytes = unshared_bytes(&before, &doc.font).saturating_add(glyph_renames::approx_bytes(&renames));
     let includes = include_files::IncludeTexts::default();
-    let step = undo_steps::next_number();
     doc.history.undo.push(HistoryEntry { step, label, font: before, path: doc.path.clone(), revision, renames, includes, approx_bytes });
     doc.steps.note(StepChange::Made(step));
     if doc.history.undo.len() > UNDO_LIMIT {
@@ -753,6 +765,8 @@ impl Default for TablesInstalled {
 /// A running interaction (see [`Session::begin`]).
 struct Interaction {
     label: Arc<str>,
+    /// The number the undo step gets that a commit makes.
+    step: u64,
     /// The document it edits.
     doc: u64,
     /// The font when it began; every preview starts from it.
@@ -1647,6 +1661,7 @@ impl Session {
         let id = doc.id;
         self.interaction = Some(Interaction {
             label: label.into(),
+            step: undo_steps::next_number(),
             doc: id,
             before: doc.font.clone(),
             ids: doc.ids,
@@ -1663,6 +1678,12 @@ impl Session {
     /// The label of the running interaction, if one runs.
     pub fn interaction(&self) -> Option<&str> {
         self.interaction.as_ref().map(|i| i.label.as_ref())
+    }
+
+    /// The number of the undo step a commit of the running interaction makes, if one runs. What happens while it is open
+    /// comes after that step.
+    pub fn interaction_step(&self) -> Option<u64> {
+        self.interaction.as_ref().map(|i| i.step)
     }
 
     /// The font the running interaction began from, which cancelling it gives back.
@@ -1805,7 +1826,10 @@ impl Session {
         }
         text_session::follow_glyphs(doc, &it.before, &it.renames);
         let marked = it.last.as_ref().and_then(|(id, params)| cmd::macro_chosen::mark(&it.before, &self.extensions, id, params));
-        if let Some(dropped) = push_undo(doc, it.label, it.before, it.revision, it.renames, budget) {
+        // The numbers grow along the undo list, also when something else made a step meanwhile.
+        let later = doc.history.undo.last().is_some_and(|newest| newest.step > it.step);
+        let step = if later { undo_steps::next_number() } else { it.step };
+        if let Some(dropped) = push_numbered(doc, step, it.label, it.before, it.revision, it.renames, budget) {
             self.note_dropped(dropped);
         }
         if let Some(entry) = it.last {
