@@ -283,6 +283,11 @@ impl Tools {
         }
     }
 
+    /// [`Past::go_to_changed`].
+    pub fn go_to_changed(&mut self) {
+        self.past.go_to_changed();
+    }
+
     /// [`Past::checked`]: what [`apply::sync`] left of the selection is what is selected.
     fn left(&mut self) {
         self.past.checked(&Live { selection: &mut self.selection, focus: &mut self.focus, image: &mut self.image });

@@ -172,6 +172,26 @@ fn undo_and_redo_bring_back_what_was_selected() {
     assert!(app.tools.selection.is_empty());
 }
 
+/// Undo changed another glyph than the one that shows: what was selected there comes back when the window goes there for the undo,
+/// and not when a person opens that glyph.
+#[test]
+fn undo_in_another_glyph_selects_what_it_changed_where_the_window_goes_there() {
+    for goes in [true, false] {
+        let mut app = edit_app();
+        shell(&mut app, "selection.set", json!({"points": [[0, 1], [0, 2]]}));
+        run(&mut app, "selection.move", json!({"glyph": "A", "points": [[0, 1], [0, 2]], "dx": 10, "dy": 0}));
+        show_glyph(&mut app, "B");
+        run(&mut app, "edit.undo", json!({}));
+        assert!(app.tools.selection.is_empty());
+        if goes {
+            app.tools.go_to_changed();
+        }
+        show_glyph(&mut app, "A");
+        let expected = if goes { json!({"points": [[0, 1], [0, 2]]}) } else { json!({}) };
+        assert_eq!(selection(&app), expected, "the window goes there: {goes}");
+    }
+}
+
 /// Undo and redo bring the selection back only when they change the open glyph.
 #[test]
 fn undo_of_a_step_that_left_the_glyph_alone_leaves_the_selection() {

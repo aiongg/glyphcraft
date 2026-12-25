@@ -23,9 +23,9 @@ use crate::places::{PlaceCx, Press};
 /// The view of one letter ([`Canvas::is_alone`]).
 #[derive(Clone, Debug, Default)]
 pub struct Alone {
-    /// The view of the lines and the letter held in them, for the way back.
+    /// The view of the lines, for the way back, and the letter held in them as it stood then.
     lines: Eye,
-    from: Option<Spot>,
+    from: Option<Stood>,
     /// The letter as it stood in the last pass; `None` until the view was fitted to it.
     stood: Option<Stood>,
 }
@@ -46,6 +46,11 @@ struct Stood {
 pub(super) fn glyphs(line: &Line) -> impl DoubleEndedIterator<Item = usize> + '_ {
     let some = |letter: &Letter| letter.missing.is_none() && !letter.is_around() && !letter.name.is_empty();
     line.letters.iter().enumerate().filter(move |(_, l)| some(l) && !cell::is_blank(&line.view, &l.name)).map(|(i, _)| i)
+}
+
+/// Where the origin of a letter stands on the canvas.
+fn origin(line: &Line, letter: &Letter) -> Point {
+    Point::new(line.left + letter.x * line.scale, line.base - letter.y * line.scale)
 }
 
 /// Whether a key goes to the letter at the right (`true`) or the left of the held one: an arrow with Alt.
@@ -144,24 +149,34 @@ impl Canvas {
             let nth = ids.iter().position(|id| *id == spot.text)?;
             Some(Spot { text: texts.get(nth)?.id, ..spot })
         };
-        alone.from = alone.from.and_then(now);
         // The spot of a text that is gone is met by no letter, so that the held one comes to the middle.
-        if let Some(stood) = &mut alone.stood {
+        for stood in alone.from.iter_mut().chain(&mut alone.stood) {
             stood.spot = now(stood.spot).unwrap_or(stood.spot);
         }
         self.frame(eye);
         self.alone = Some(alone);
     }
 
-    /// Goes back to the lines, at the zoom and place they had. A letter one went to meanwhile comes into view.
+    /// Goes back to the lines, at the zoom and place they had. Where they were laid out anew meanwhile, as when Undo takes another line
+    /// spacing back, the letter one came from stands where it did on the screen. A letter one went to meanwhile comes into view.
     pub fn among_lines(&mut self) {
         let Some(alone) = self.alone.take() else { return };
         if alone.stood.is_none() {
             return;
         }
         self.away = None;
-        self.frame(alone.lines);
-        if self.held != alone.from {
+        let mut eye = alone.lines;
+        if let Some(from) = &alone.from
+            && let Some((l, i)) = self.laid.find(from.spot)
+            && let Some(now) = self.laid.lines.get(l).and_then(|line| Some(origin(line, line.letters.get(i)?)))
+        {
+            let at = eye.at + (now - from.origin);
+            if at.x.is_finite() && at.y.is_finite() {
+                eye.at = at;
+            }
+        }
+        self.frame(eye);
+        if self.held != alone.from.map(|from| from.spot) {
             self.reveal_held();
         }
     }
@@ -180,13 +195,13 @@ impl Canvas {
             }
             return;
         };
-        let origin = Point::new(line.left + letter.x * line.scale, line.base - letter.y * line.scale);
+        let origin = origin(line, letter);
         let now = Stood { spot, name: Arc::clone(&letter.name), origin, scale: line.scale, desk: self.desk() };
         let area = whole_glyph(line, letter);
         let Some(mut alone) = self.alone.take() else { return };
         let eye = match &alone.stood {
             None => {
-                (alone.lines, alone.from) = (self.eye, Some(spot));
+                (alone.lines, alone.from) = (self.eye, Some(now.clone()));
                 self.filled(area, f64::INFINITY)
             }
             Some(before) => {
