@@ -217,7 +217,9 @@ fn a_letter_whose_base_is_not_drawn_yet_gets_the_accent_and_is_named_as_waiting(
 #[test]
 fn a_letter_names_the_glyphs_the_mark_goes_onto() {
     let mut s = Session::with_document();
-    for (name, code) in [("acutecomb", 0x301), ("circumflexcomb", 0x302), ("dotbelowcomb", 0x323), ("Acircumflex", 0xC2), ("Kacute", 0x1E30)] {
+    for (name, code) in
+        [("acutecomb", 0x301), ("circumflexcomb", 0x302), ("ringcomb", 0x30A), ("dotbelowcomb", 0x323), ("Acircumflex", 0xC2), ("Kacute", 0x1E30)]
+    {
         run(&mut s, "glyph.newGlyph", json!({"name": name, "unicodes": [code]}));
     }
     if s.font().unwrap().glyph("idotless").is_none() {
@@ -226,6 +228,9 @@ fn a_letter_names_the_glyphs_the_mark_goes_onto() {
     for (mark, letter, onto) in [
         ("acutecomb", "Kacute", json!(["K"])),
         ("acutecomb", "Aacute", json!(["A"])),
+        ("ringcomb", "Aring", json!(["A"])),
+        // Another way to write Aring.
+        ("ringcomb", "angstrom", Value::Null),
         ("acutecomb", "iacute", json!(["i", "idotless"])),
         ("acutecomb", "Acircumflexacute", json!(["Acircumflex"])),
         ("dotbelowcomb", "Acircumflexdotbelow", json!(["Acircumflex"])),
@@ -235,6 +240,22 @@ fn a_letter_names_the_glyphs_the_mark_goes_onto() {
         let out = run(&mut s, "glyph.markPlaces", json!({"mark": mark}));
         let entry = out["letters"].as_array().unwrap().iter().find(|l| l["glyph"] == letter).unwrap_or_else(|| panic!("{letter} not listed"));
         assert_eq!(entry["onto"], onto, "{mark} on {letter}");
+    }
+
+    // A second glyph with the character is not the one the letter is built of, and glyphs without characters go by their names.
+    run(&mut s, "glyph.newGlyph", json!({"name": "K.alt"}));
+    run(&mut s, "glyph.newGlyph", json!({"name": "Acircumflexacute"}));
+    s.edit("characters", |font| {
+        font.glyph_mut("K.alt")?.unicodes = vec![0x4B];
+        font.glyph_mut("Acircumflex")?.unicodes.clear();
+        font.glyph_mut("Acircumflexacute")?.unicodes.clear();
+        Ok(())
+    })
+    .unwrap();
+    let out = run(&mut s, "glyph.markPlaces", json!({"mark": "acutecomb"}));
+    for (letter, onto) in [("Kacute", "K"), ("Acircumflexacute", "Acircumflex")] {
+        let entry = out["letters"].as_array().unwrap().iter().find(|l| l["glyph"] == letter).unwrap();
+        assert_eq!(entry["onto"], json!([onto]), "{letter}");
     }
 }
 

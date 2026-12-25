@@ -354,7 +354,9 @@ pub fn together(answers: &[Answer], names: &[Arc<str>], turned: &BTreeMap<Arc<st
             listed.push((*group, Arc::clone(name)));
             continue;
         }
-        let why = says.iter().find_map(|does| if let Does::No(why) = does { Some(why.clone()) } else { None });
+        let whys = || says.iter().filter_map(|does| if let Does::No(why) = does { Some(why) } else { None });
+        // What another step says of it tells more than that one has nothing to do.
+        let why = whys().find(|why| **why != Why::NoChange).or_else(|| whys().next()).cloned();
         let becomes = || answers.iter().any(|answer| answer.become_letters.contains(name));
         let why = why.or_else(|| if becomes() { None } else { unnamed(name) });
         out.skipped.extend(why.map(|why| Skipped::new(name, why)));
@@ -535,6 +537,16 @@ mod tests {
         }
         for glyph in ["nacute", "Eacute", "n"] {
             assert_eq!(out.font.glyph(glyph), before.glyph(glyph), "{glyph}");
+        }
+    }
+
+    /// Of two steps the one that has a reason is heard, whichever comes first.
+    #[test]
+    fn nothing_to_change_gives_way_to_a_reason() {
+        for whys in [[Why::NoChange, Why::Locked], [Why::Locked, Why::NoChange]] {
+            let answers = whys.map(|why| Answer { found: vec![Found { glyph: "x".into(), does: Does::No(why) }], ..Answer::default() });
+            let out = together(&answers, &names(&["x"]), &BTreeMap::new(), |_| None);
+            assert_eq!(out.skipped, [Skipped::new(&"x".into(), Why::Locked)]);
         }
     }
 

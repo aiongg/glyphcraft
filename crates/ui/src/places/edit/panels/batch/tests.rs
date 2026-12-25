@@ -700,6 +700,34 @@ fn the_check_of_a_group_takes_its_glyphs_in() {
     assert!(*t.app.session.font().unwrap() == font);
 }
 
+/// The letter the font lacks stands in the view for the selected glyph its accent goes onto, can be left out, and lands as one
+/// step that one undo takes back. The letter of another selected glyph is in the font but not selected, so it stays.
+#[test]
+fn a_selected_glyph_brings_the_letter_the_font_lacks() {
+    let mut t = panel_with_parts(&["a", "c"]);
+    add(&mut t, "Add Accent");
+    pick(&mut t, "Accent", "acutecomb");
+    settles(&mut t, "Change 1 Glyph");
+    assert!(in_view(&mut t, "aacute").2);
+    turn(&mut t, "aacute");
+    assert!(!in_view(&mut t, "aacute").2 && control(&mut t, "Change 0 Glyphs").is_some());
+    turn(&mut t, "aacute");
+    settles(&mut t, "Change 1 Glyph");
+
+    let (font, before) = (t.app.session.font().unwrap().clone(), steps(&t));
+    assert!(font.glyph("aacute").is_none());
+    run(&mut t, "Change 1 Glyph");
+    let after = t.app.session.font().unwrap().clone();
+    let aacute = after.glyph("aacute").unwrap();
+    assert!(uses(aacute, "a") && uses(aacute, "acutecomb"));
+    for name in ["a", "c", "cacute"] {
+        assert_eq!(after.glyph(name), font.glyph(name), "{name}");
+    }
+    assert_eq!(steps(&t), before + 1);
+    chord(&mut t, "z");
+    assert!(*t.app.session.font().unwrap() == font);
+}
+
 /// The side goes with the height until somebody chooses one, and is there only for a corner shape. Another shape gives way
 /// once its group is switched on.
 #[test]
