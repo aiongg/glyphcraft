@@ -1,6 +1,6 @@
 //! Glyph menu: adding and removing glyphs, code points, locking.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_components::align::align_layer;
@@ -385,6 +385,7 @@ type Kept = (Vec<KeptAnchors>, Vec<(String, String)>, Vec<String>);
 
 /// Writes the new sides of the rewritten layers and their added anchors.
 fn apply_rewrites(font: &mut Font, rewrites: &[Rewrite], anchors: &[KeptAnchors]) -> Result<()> {
+    let anchors: HashMap<(&str, &str), &Vec<Anchor>> = anchors.iter().map(|(g, l, passed)| ((g.as_str(), l.as_str()), passed)).collect();
     for (glyph, layer_id, fg, bg) in rewrites {
         let mut g = font.glyph_mut(glyph)?;
         let Some(layer) = g.layers.iter_mut().find(|l| l.id == *layer_id) else { continue };
@@ -400,7 +401,7 @@ fn apply_rewrites(font: &mut Font, rewrites: &[Rewrite], anchors: &[KeptAnchors]
             b.shapes.clone_from(shapes);
             b.hints.clone_from(hints);
         }
-        if let Some((.., passed)) = anchors.iter().find(|(g, l, _)| g == glyph && l == layer_id) {
+        if let Some(passed) = anchors.get(&(glyph.as_str(), layer_id.as_str())) {
             layer.anchors.extend(passed.iter().cloned());
         }
     }
@@ -587,11 +588,16 @@ fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
     let data = s.glyph_data()?;
     let (anchors, moved, mut warnings) =
         if decompose == Some(true) { anchors_to_keep(font, &data, &rewrites, &names, &doomed)? } else { Default::default() };
-    for (glyph, id) in &moved {
+    let at: HashMap<(String, String), usize> = match moved.is_empty() {
+        true => HashMap::new(),
+        false => rewrites.iter().enumerate().map(|(i, r)| ((r.0.clone(), r.1.clone()), i)).collect(),
+    };
+    for place in &moved {
+        let (glyph, id) = place;
         let Some(layer) = font.glyph(glyph).and_then(|g| g.layers.iter().find(|l| l.id == *id)) else { continue };
         let Some(own) = Side::new(glyph, layer, LayerSide::Foreground) else { continue };
         let parts = own.without_doomed(font, &doomed, true, true, &mut budget, &mut done.report)?;
-        if let Some(rewrite) = rewrites.iter_mut().find(|r| r.0 == *glyph && r.1 == *id) {
+        if let Some(rewrite) = at.get(place).and_then(|&i| rewrites.get_mut(i)) {
             rewrite.2 = parts;
         }
     }
