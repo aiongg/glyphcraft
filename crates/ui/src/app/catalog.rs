@@ -33,6 +33,7 @@ use super::names;
 use super::shortcuts::ModuleKey;
 use super::tongue::Tongue;
 use crate::places::edit::shows::{IDLE_ROWS, ShowWords, menu_name};
+use crate::places::make;
 use crate::shell::commands::{self as shell_commands, UiCommand};
 use crate::shell::every_master;
 
@@ -143,6 +144,8 @@ pub struct Catalog {
     places: bool,
     /// The name of the master in use, where a command can be kept to it.
     master: Option<String>,
+    /// The name of the row Make for what is selected.
+    make: Option<String>,
     /// The commands that open a dialog when fired without parameters (`dialogs::for_command`), asked once.
     dialogs: Vec<&'static str>,
 }
@@ -184,6 +187,7 @@ impl Catalog {
             greyed: Vec::new(),
             greyed_key: None,
             places: false,
+            make: None,
             master: None,
             dialogs,
         }
@@ -400,6 +404,14 @@ impl Catalog {
         }
     }
 
+    /// Names the row Make after what is selected; `None` where that makes no part.
+    pub fn set_make(&mut self, make: Option<String>) {
+        if self.make != make {
+            self.make = make;
+            self.rebuild_menu();
+        }
+    }
+
     /// The name of the master in use, where a command can be kept to it.
     pub fn master(&self) -> Option<&str> {
         self.master.as_deref()
@@ -443,6 +455,7 @@ impl Catalog {
             font_view: self.font_view,
             own_select_all: self.custom.iter().any(|(id, _)| id == SELECT_ALL),
             master: self.master.as_deref(),
+            make: self.make.as_deref(),
         };
         let rebuilt = menu(|at| enabled.get(at).copied().unwrap_or(true), &states, &self.lists, &recent, &self.panels, &extra);
         if *self.menu != rebuilt {
@@ -608,6 +621,8 @@ struct MenuStates<'a> {
     own_select_all: bool,
     /// The name of the master in use, where a command can be kept to it (`shell::every_master`).
     master: Option<&'a str>,
+    /// The name of the row Make for what is selected.
+    make: Option<&'a str>,
 }
 
 /// The menus that end in the submenu of the commands for the master in use alone.
@@ -627,6 +642,9 @@ impl MenuStates<'_> {
 
     /// The name of the row of `id` in the window that shows, whose label is `label`.
     fn named(&self, id: &str, label: &str) -> String {
+        if let (make::MAKE, Some(name)) = (id, self.make) {
+            return name.to_string();
+        }
         if self.places { names::label(id, label).into_owned() } else { label.to_string() }
     }
 
@@ -741,6 +759,10 @@ fn menu(enabled: impl Fn(usize) -> bool, states: &MenuStates<'_>, lists: &[Row],
         }
     }
     let only = states.only(&listed);
+    if states.places {
+        // Make stands for it; the one for a single master keeps its row there.
+        listed.retain(|(id, ..)| *id != make::COMPONENT);
+    }
     let mut rows: Vec<Row> = arrange(listed, recent.to_vec(), panels)
         .into_iter()
         .map(|placed| match placed {

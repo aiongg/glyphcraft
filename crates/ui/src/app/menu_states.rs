@@ -113,6 +113,7 @@ pub fn refresh(app: &mut GlyphCraftApp) {
     let key = greyed_key(app);
     if !app.catalog.greyed_for(key) {
         let greyed = greyed(app);
+        app.catalog.set_make(crate::places::make::label(app));
         app.catalog.set_greyed(key, greyed);
     }
 }
@@ -140,6 +141,7 @@ fn greyed_key(app: &GlyphCraftApp) -> u64 {
     crate::canvas::text::text_mode(&app.view).hash(&mut h);
     app.places.as_ref().map(|places| (places.has_pane(true), places.has_pane(false))).hash(&mut h);
     Peek::ALL.map(|peek| crate::places::commands::peek_lacks(app, peek)).hash(&mut h);
+    app.makes.came.hash(&mut h);
     app.tools.focus.hash(&mut h);
     app.tools.image.hash(&mut h);
     serde_json::to_string(&app.tools.selection).unwrap_or_default().hash(&mut h);

@@ -56,6 +56,7 @@ const COMMANDS: &[UiCommand] = &[
     },
 ];
 
+pub const SELECT_FIRST: &str = "select nodes or a path in Edit first";
 const SELECT: &str = "select a component, a corner shape or a stroke end in Edit first";
 const ONE: &str = "select one part, or several that draw with the same glyph";
 const KINDS: &str = "select parts of one kind, such as only components or only corner shapes";

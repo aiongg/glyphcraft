@@ -339,6 +339,8 @@ pub struct GlyphCraftApp {
     pub(crate) dialog_fonts: crate::dialogs::fonts::Fonts,
     /// The open form dialog (`dialogs::form`).
     pub dialogs: crate::dialogs::form::DialogState,
+    /// What the drawing that is selected would become as a shared part.
+    pub makes: crate::places::make::Makes,
     /// The open canvas and glyph context menus.
     pub context_menus: context_menu::ContextMenus,
     /// Text for the system clipboard and a paste waiting for its text.
@@ -477,6 +479,7 @@ impl GlyphCraftApp {
             tt: Default::default(),
             dialog_fonts: Default::default(),
             dialogs: crate::dialogs::form::DialogState::default(),
+            makes: crate::places::make::Makes::default(),
             context_menus: context_menu::ContextMenus::default(),
             clipboard: clipboard::Clipboard::default(),
             overlays: Default::default(),

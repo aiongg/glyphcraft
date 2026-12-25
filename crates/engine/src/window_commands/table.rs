@@ -1585,6 +1585,13 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "{} bring the panel Transform to the front, with its tab Transform; with several glyphs selected in Glyphs, the panel Batch Edit with a step that scales them; refused while the window with panels shows",
     ),
     window(
+        "places.makeShape",
+        "Make Shape",
+        &["Glyph"],
+        None,
+        "{} makes a shared part of the drawing selected in Edit and selects it there: a corner shape of nodes at a corner, a stroke end of nodes across the end of a stroke, a component of whole paths; equal drawings of the glyph become the same part, in every master that matches, and the glyph looks as before. glyph.shapeFromSelection says beforehand what it gives; the three commands it names take the drawing as parameters. Refused with the reason where nothing can be made, and while the window with panels shows",
+    ),
+    window(
         "places.addToOthers",
         "Add to Other Glyphs",
         &["Glyph"],
