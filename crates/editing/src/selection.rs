@@ -109,8 +109,7 @@ impl KeptSelection {
                 retain_shown(&mut scene, &mut self.selection, focus.as_ref());
             }
             edit.focus = focus;
-            // The selection of this drawing is the one that is left.
-            self.follow(session, edit);
+            self.past.checked(&Live { selection: &mut self.selection, focus: &mut edit.focus, image: &mut false });
         }
         left
     }
