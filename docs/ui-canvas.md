@@ -220,7 +220,7 @@ says how each goes to the other masters.
 | Changes how the glyph is built: components, anchors, nodes, the order of shapes, start and direction of a path, flips, quarter turns, booleans, corners | every master that matches |
 | Draws, erases or cuts with a tool | the master in use, or with Edit All Masters every one that matches |
 | Moves, scales, turns by another angle, Center in Width, Auto Space | the same; the last two measure each master by itself, matching or not |
-| Cuts; pastes what was copied from all masters | every master that matches; Paste gives each its own shape |
+| Cuts; pastes what was copied in this font | every master that matches; Paste gives each its own shape |
 | Pastes anything else: a drawing of another app, a glyph copied in a font with other masters | the master in use, or with Edit All Masters every one that matches, each with the same shape |
 | Deletes or cuts everything that is drawn | the master in use |
 | Creates a composite | every master, whatever is drawn there; the message names those whose own drawing was replaced |
@@ -234,16 +234,26 @@ says how each goes to the other masters.
 - Anchors are found by their name, corner, cap and segment components and brushes by the node they sit on. A master that has
   the added anchor already gets no second one. When corners alone are deleted, a master that lacks one of them is left alone and
   named; when nodes or shapes go with them it takes part.
-- Copy and Cut take the same shapes, nodes and anchors from every master that matches, and Paste gives each its own, so Cut and
-  then Paste leaves the shapes and anchors of every master where they were, also beside the grid. Corner, cap and segment
-  components and hints on a cut path don't come back. That holds in another glyph too, and in another font with the same masters: the same
-  ids at the same places on the axes, also with another number of units per em. A master for which nothing was copied, as when
-  the copied glyph is empty or built differently there, is left alone and named, with Edit All Masters on too: it never gets the
-  shape of another. Only the master in use gets the copied shape when it has none of its own.
+- Copy and Cut take the same shapes, nodes and anchors from every master that matches, and Paste gives each its own. After Cut and
+  Paste the shapes and anchors that were cut whole stand where they were in every master, also beside the grid. They are at the
+  end of their lists, alike in every master. Some nodes of a path come back as an open path. Corner, cap and segment components
+  and hints on a cut path don't come back.
+- Paste gives each master its own in another glyph too, and in another font with the same masters: the same ids at the same places
+  on the axes, also with another number of units per em.
+- The copy may have nothing for a master, as when the copied glyph is empty or built differently there. In the same glyph that
+  master is then left alone and named: "The copy has nothing for Bold." In another glyph Edit All Masters decides. When it is off,
+  the master is left alone and named there too. When it is on, a master that matched the one in use before the paste gets the same
+  as that one, and the message says so: "Bold got the same as Regular.", or "4 masters got the same as Regular." for more than
+  three. Two empty masters match, whatever anchors they have. So a glyph that is empty in every master gets the shape in all of
+  them, and in one that is drawn in one master only the empty ones are left alone. A glyph of the same name in another document
+  is another glyph.
+- Cut in Regular Only takes from Regular and copies from every master that matches, so a later Paste goes by the same rules.
+- The master in use gets the copied shape when the copy has none of its own for it.
+- A master that can't take its shape, as when it would lie out of range there, is left alone and named, and the others get theirs.
 - A paste in another master than the one it was copied in gives that one its own shape too. In that master only, it is the copied one.
-- An anchor that a master lacks when it is copied is not made there by Paste.
-- What is too much to copy from all masters (more than 64 of them, or 50,000 nodes) is cut from the master in use only, and the
-  message says so.
+- An anchor that a master lacks when it is copied with other parts is not made there by Paste.
+- What is too much to copy from all masters (more than 64 others that match, or 50,000 nodes) is cut from the master in use only,
+  and the message says so. A paste then has something for that master alone.
 - A copy with Alt and a drag draws by hand: it goes to the master in use, or with Edit All Masters to every one that matches, each
   with a copy of its own shape.
 - Convert to Quadratic is worked out once for all masters that match, so they still match afterwards.
@@ -275,7 +285,8 @@ says how each goes to the other masters.
 - The Knife with Edit All Masters cuts the same segments at the same share of their length, not along the same line.
 - "In Regular Only", with the name of the master in use, is the second way: a submenu at the end of Glyph, Path, the
   context menu and, with Cut and Paste while a drawing shows, Edit, and Alt or a right click on a button. Its parameter is `matchLayers: false`, which a panel that repairs one
-  master sends as well. The message then has the way back to all: "Decompose Glyph in All Masters".
+  master sends as well. The message then has the way back to all: "Decompose Glyph in All Masters". After a paste it has it only
+  when another master would get something.
 - A panel in which one chooses the masters (Batch Edit, the size of a corner) sends its batch with `everyMaster: false`: the steps
   go to the layers they name and to no other, also when that is a single one. Batch Edit for all masters sends
   `everyMaster: "listed"`: the steps stay on the layers they name, and those that match stay alike by the two rules above.

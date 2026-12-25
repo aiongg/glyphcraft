@@ -234,6 +234,8 @@ fn sample_fragment() -> Fragment {
     let place = |id: &str, at: f64| FragmentPlace { layer: id.into(), master: id.into(), location: vec![at], axis_rules: Vec::new() };
     let master = |id: &str, at: f64| FragmentMaster { id: id.into(), location: vec![at] };
     let masters = FragmentMasters {
+        glyph: Some("n".into()),
+        document: Some(3),
         axes: vec!["wght".into()],
         masters: vec![master("m01", 400.0), master("m02", 700.0)],
         from: place("m01", 400.0),
@@ -304,9 +306,18 @@ fn foreign_newer_and_damaged_fragments_are_refused() {
     };
     let layer = |more: &str| format!(r#"{{"place":{{"layer":"m02","master":"m02"}}{more}}}"#);
     assert!(clipboard::decode(&with(r#"{"id":"m01"}"#, &layer(""))).is_ok());
-    let several = |one: &str| vec![one; clipboard::MAX_FRAGMENT_LAYERS + 1].join(",");
-    assert!(matches!(clipboard::decode(&with(&several(r#"{"id":"m01"}"#), "")), Err(ClipboardError::TooMany { what: "masters", .. })));
-    assert!(matches!(clipboard::decode(&with("", &several(&layer("")))), Err(ClipboardError::TooMany { what: "layers", .. })));
+    let several = |one: &str, count: usize| vec![one; count].join(",");
+    let named = |count: usize| clipboard::decode(&with(&several(r#"{"id":"m01"}"#, count), ""));
+    assert!(named(clipboard::MAX_FRAGMENT_MASTERS).is_ok());
+    assert!(matches!(named(clipboard::MAX_FRAGMENT_MASTERS + 1), Err(ClipboardError::TooMany { what: "masters", .. })));
+    let layers = several(&layer(""), clipboard::MAX_FRAGMENT_LAYERS + 1);
+    assert!(matches!(clipboard::decode(&with("", &layers)), Err(ClipboardError::TooMany { what: "layers", .. })));
+    for (from, sound) in
+        [(r#""glyph":"n""#, true), (r#""document":7"#, true), (r#""glyph":" ""#, false), (r#""glyph":7"#, false), (r#""document":-1"#, false)]
+    {
+        let text = with("", "").replacen(r#""masters":[]"#, &format!(r#""masters":[],{from}"#), 1);
+        assert_eq!(clipboard::decode(&text).is_ok(), sound, "{text}");
+    }
     for bad in [r#","anchors":[{"name":"","x":0,"y":0}]"#, r#","anchors":[{"name":"a","x":1e9,"y":0}]"#, r#","shapes":[{"path":7}]"#] {
         assert!(matches!(clipboard::decode(&with("", &layer(bad))), Err(ClipboardError::Invalid(_))), "{bad}");
     }

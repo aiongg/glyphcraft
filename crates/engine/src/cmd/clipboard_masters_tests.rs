@@ -291,7 +291,7 @@ fn a_master_that_can_not_take_part_is_named() {
     // In a glyph where all match, m02 has no shape of its own to get.
     let whole = glyph(&s, "w");
     let (_, matched, skipped) = every(&mut s, "edit.paste", on("w", "m01", &json!({"json": cut["json"]})));
-    assert_eq!((matched, skipped), (vec!["m03".to_string()], vec![("m02".into(), "refused".into())]));
+    assert_eq!((matched, skipped), (vec!["m03".to_string()], vec![("m02".into(), "nothing".into())]));
     assert!(glyph(&s, "w").layers[1] == whole.layers[1]);
     // Where it was cut the master that didn't match still doesn't, and the others are as they were.
     let (_, _, skipped) = every(&mut s, "edit.paste", on("n", "m01", &json!({"json": cut["json"]})));
@@ -356,7 +356,7 @@ fn layers_between_and_alternates_are_found_by_their_place() {
     let whole = glyph(&s, "w");
     let text = second(&mut s);
     let (_, matched, skipped) = every(&mut s, "edit.paste", on("w", "same place", &json!({"json": text})));
-    assert_eq!((matched, skipped), (["m01", "m02", "m03"].map(String::from).to_vec(), vec![("other place".into(), "refused".into())]));
+    assert_eq!((matched, skipped), (["m01", "m02", "m03"].map(String::from).to_vec(), vec![("other place".into(), "nothing".into())]));
     let pasted = nodes(&glyph(&s, "w"), 3);
     assert_eq!(pasted[..4], own[..4]);
     assert!(glyph(&s, "w").layers[4..] == whole.layers[4..], "no alternate");
@@ -385,9 +385,151 @@ fn a_cut_of_too_much_stays_in_the_master_in_hand() {
     let before = glyph(&s, "n");
     let (cut, matched, skipped) = every(&mut s, "edit.cut", on("n", "m01", &json!({"shapes": [1]})));
     assert_eq!((matched.len(), skipped), (0, vec![("m02".into(), "refused".into()), ("m03".into(), "refused".into())]));
-    assert!(!cut["json"].as_str().unwrap().contains("\"masters\""));
     let after = glyph(&s, "n");
     assert!(after.layers[0].shapes.len() == 2 && after.layers[1..] == before.layers[1..]);
+    // The copy names the masters, so a paste brings nothing of this one to the others.
+    assert_eq!(held(&cut["json"]), (3, 0));
+    every(&mut s, "edit.paste", on("n", "m01", &json!({"json": cut["json"], "fillOthers": true})));
+    assert_eq!(drawn(&glyph(&s, "n")), drawn(&before));
+}
+
+/// How many masters a copy names, and of how many other layers it holds the parts.
+fn held(text: &Value) -> (usize, usize) {
+    let copy: Value = serde_json::from_str(text.as_str().unwrap()).unwrap();
+    let count = |key: &str| copy["masters"][key].as_array().unwrap().len();
+    (count("masters"), count("layers"))
+}
+
+/// A font may have more masters than a copy holds the parts of. They are all named, and the text can be read.
+#[test]
+fn a_copy_names_more_masters_than_it_holds() {
+    let many: Vec<f64> = (0..70).map(f64::from).collect();
+    let mut s = font(&many);
+    let before = glyph(&s, "n");
+    let (cut, matched, skipped) = every(&mut s, "edit.cut", on("n", "m01", &json!({"shapes": [1]})));
+    assert_eq!((held(&cut["json"]), matched.len(), skipped.len()), ((70, 0), 0, 69));
+    every(&mut s, "edit.paste", on("n", "m01", &json!({"json": cut["json"], "fillOthers": true})));
+    assert_eq!(drawn(&glyph(&s, "n")), drawn(&before));
+}
+
+/// A cut kept to one layer copies from the others too, and one for which there was nothing to copy gets nothing afterwards, though
+/// it matches the layer in hand once that lacks the part.
+#[test]
+fn a_cut_from_one_layer_names_the_masters() {
+    // What m02 lacks before the cut, what is cut, and of how many other layers the copy holds it.
+    let cases: [(fn(&mut Layer), Value, usize); 3] = [
+        (|layer| drop(layer.shapes.remove(1)), json!({"shapes": [1]}), 1),
+        (|layer| layer.shapes.clear(), json!({"shapes": [0, 1, 2]}), 1),
+        (|_| {}, json!({"anchors": ["top"]}), 2),
+    ];
+    for (lacks, parts, count) in cases {
+        let mut s = font(&PLACES);
+        s.edit("lacks", |font| Ok(lacks(&mut font.glyph_mut("n")?.layers[1]))).unwrap();
+        let before = glyph(&s, "n");
+        let mut only = parts.clone();
+        only["everyMaster"] = json!(true);
+        let cut = s.execute("edit.cut", &on("n", "m01", &only)).unwrap();
+        assert!(glyph(&s, "n").layers[1..] == before.layers[1..], "{parts}");
+        assert_eq!(held(&cut["json"]), (3, count), "{parts}");
+        every(&mut s, "edit.paste", on("n", "m01", &json!({"json": cut["json"], "fillOthers": true})));
+        assert_eq!(drawn(&glyph(&s, "n")), drawn(&before), "{parts}");
+    }
+}
+
+/// With `fillOthers` a layer for which the copy has nothing gets the same as the one in hand, in another glyph than the copied one and
+/// when it matched the one in hand before. The copy is of n, which is empty in m03.
+#[test]
+fn in_another_glyph_the_others_can_get_the_shape_in_hand() {
+    type Prepare = fn(&mut Glyph);
+    let as_it_is: Prepare = |_| {};
+    let anchors_alone: Prepare = |glyph| glyph.layers.iter_mut().skip(1).for_each(|layer| layer.anchors = vec![Anchor::new("top", 1.0, 2.0)]);
+    let no_layer: Prepare = |glyph| glyph.layers.truncate(2);
+    let empty: Prepare = |glyph| glyph.layers.iter_mut().for_each(|layer| layer.shapes.clear());
+    let in_one_only: Prepare = |glyph| glyph.layers.iter_mut().skip(1).for_each(|layer| layer.shapes.clear());
+    // The glyph, what is done to it, whether it is in another document, `fillOthers`, and why m02 and m03 are left alone.
+    let cases: [(&str, Prepare, bool, bool, [Option<&str>; 2]); 11] = [
+        ("e", as_it_is, false, true, [None, None]),
+        ("e", as_it_is, false, false, [None, Some("nothing")]),
+        ("e", anchors_alone, false, true, [None, None]),
+        ("e", no_layer, false, true, [None, None]),
+        ("e", no_layer, false, false, [None, Some("nothing")]),
+        ("w", as_it_is, false, true, [None, None]),
+        ("w", in_one_only, false, true, [Some("empty"), Some("empty")]),
+        ("n", empty, false, true, [None, Some("nothing")]),
+        ("n", empty, true, true, [None, None]),
+        ("n", empty, true, false, [None, Some("nothing")]),
+        ("n", as_it_is, false, true, [None, Some("empty")]),
+    ];
+    for (nth, (name, prepare, elsewhere, fill, why)) in cases.into_iter().enumerate() {
+        let mut s = font(&PLACES);
+        s.edit("empty", |font| Ok(font.glyph_mut("n")?.layers[2].shapes.clear())).unwrap();
+        let own = nodes(&glyph(&s, "n"), 1);
+        let text = second(&mut s);
+        if elsewhere {
+            let again = s.font().unwrap().clone();
+            s.add_document(again, None).unwrap();
+        }
+        s.edit("prepare", |font| Ok(prepare(&mut font.glyph_mut(name)?))).unwrap();
+        let before = glyph(&s, name);
+        let steps = json!([{"command": "edit.paste", "params": on(name, "m01", &json!({"json": text, "fillOthers": fill}))}]);
+        let reply = s.execute("command.batch", &json!({"steps": steps, "everyMaster": true})).unwrap();
+        let after = glyph(&s, name);
+        let last = |id: &str| after.layers.iter().find(|layer| layer.id == id).and_then(|layer| layer.shapes.last().cloned());
+        let shape = |nodes: &[(f64, f64)]| Some(Shape::Path(Path::new(true, nodes.iter().map(|(x, y)| Node::new(*x, *y, NodeKind::Line)).collect())));
+        assert_eq!(last("m01"), shape(&own[0]), "case {nth}");
+        for (id, why, gets) in [("m02", why[0], &own[1]), ("m03", why[1], &own[0])] {
+            let left = reply["skipped"].as_array().unwrap().iter().find(|entry| entry["layer"] == id);
+            assert_eq!(left.and_then(|entry| entry["why"].as_str()), why, "case {nth}, {id}: {reply}");
+            if why.is_none() {
+                assert_eq!(last(id), shape(gets), "case {nth}, {id}");
+            } else {
+                let there = |glyph: &Glyph| glyph.layers.iter().find(|layer| layer.id == id).cloned();
+                assert!(there(&after) == there(&before), "case {nth}, {id}");
+                assert_eq!(left.unwrap()["name"], format!("Master {}", &id[2..]), "case {nth}");
+            }
+        }
+        let filled = reply["results"][0]["matched"].as_array().unwrap().iter().filter(|entry| entry["filled"] == true);
+        let filled: Vec<&Value> = filled.map(|entry| &entry["layer"]).collect();
+        assert_eq!(filled, if why[1].is_none() { vec!["m03"] } else { vec![] }, "case {nth}");
+    }
+
+    // A copy that doesn't name its glyph.
+    let mut s = font(&PLACES);
+    s.edit("empty", |font| Ok(font.glyph_mut("n")?.layers[2].shapes.clear())).unwrap();
+    let mut copy: Value = serde_json::from_str(second(&mut s).as_str().unwrap()).unwrap();
+    copy["masters"].as_object_mut().unwrap().remove("glyph");
+    let (_, _, skipped) = every(&mut s, "edit.paste", on("e", "m01", &json!({"json": copy.to_string(), "fillOthers": true})));
+    assert_eq!(skipped, vec![("m03".to_string(), "nothing".to_string())]);
+}
+
+/// An anchor copied alone, which one master lacks: it stays lacking in the same glyph, and is filled in another.
+#[test]
+fn an_anchor_that_a_master_lacked_is_filled_in_another_glyph() {
+    let mut s = font(&PLACES);
+    s.edit("no anchor", |font| Ok(font.glyph_mut("n")?.layers[1].anchors.clear())).unwrap();
+    let before = glyph(&s, "n");
+    let text = copy(&mut s, json!({"anchors": ["top"], "everyMaster": true}));
+    every(&mut s, "edit.paste", on("n", "m01", &json!({"json": text, "fillOthers": true})));
+    assert_eq!(drawn(&glyph(&s, "n")), drawn(&before));
+    every(&mut s, "edit.paste", on("e", "m01", &json!({"json": text, "fillOthers": true})));
+    let after = glyph(&s, "e");
+    let top = |glyph: &Glyph, layer: usize| glyph.layers[layer].anchors.iter().map(|a| (a.x, a.y)).collect::<Vec<_>>();
+    let was = |layer: usize| vec![(before.layers[layer].anchors[0].x, before.layers[layer].anchors[0].y)];
+    assert_eq!([0, 1, 2].map(|layer| top(&after, layer)), [was(0), was(0), was(2)]);
+}
+
+/// A master in which the shapes would lie out of range is left alone and named, and the others get theirs.
+#[test]
+fn a_master_out_of_range_holds_back_no_other() {
+    let mut s = font(&PLACES);
+    s.edit("far", |font| Ok(font.glyph_mut("n")?.layers[2].shapes[1] = rectangle(999_000.0, 0.0, 100.0, 100.0))).unwrap();
+    let text = second(&mut s);
+    let before = glyph(&s, "w");
+    let (_, matched, skipped) = every(&mut s, "edit.paste", on("w", "m01", &json!({"json": text, "at": [2000, 0]})));
+    assert_eq!((matched, skipped), (vec!["m02".to_string()], vec![("m03".to_string(), "refused".to_string())]));
+    let after = glyph(&s, "w");
+    assert_eq!(nodes(&after, 3).iter().map(Vec::len).collect::<Vec<_>>(), [4, 4, 0]);
+    assert!(after.layers[2] == before.layers[2]);
 }
 
 /// Without `everyMaster` the commands do what their parameters say, on the one layer.
@@ -431,8 +573,8 @@ fn an_anchor_comes_back_where_it_was() {
     assert!(s.execute("command.batch", &json!({"steps": steps, "everyMaster": true})).is_err());
 }
 
-/// No master gets the shape of another: one that was empty stays so and is named, and the one in hand gets its own when the copy
-/// has it, whatever the others get.
+/// Without `fillOthers` no master gets the shape of another: one that was empty stays so and is named, and the one in hand gets its
+/// own when the copy has it, whatever the others get.
 #[test]
 fn no_master_gets_the_shape_of_another() {
     let mut s = font(&PLACES);
@@ -440,7 +582,7 @@ fn no_master_gets_the_shape_of_another() {
     let before = glyph(&s, "n");
     let (cut, ..) = every(&mut s, "edit.cut", on("n", "m01", &json!({"shapes": [0, 1, 2]})));
     let (_, matched, skipped) = every(&mut s, "edit.paste", on("n", "m01", &json!({"json": cut["json"]})));
-    assert_eq!((matched, skipped), (vec![], vec![("m03".to_string(), "refused".to_string())]));
+    assert_eq!((matched, skipped), (vec![], vec![("m03".to_string(), "nothing".to_string())]));
     assert_eq!(drawn(&glyph(&s, "n")), drawn(&before));
 
     // The copy knows m01 and m02. In w only m02 and m03 match.
@@ -540,5 +682,35 @@ fn a_move_takes_other_things_along_on_other_layers() {
     for bad in [json!([{"shapes": [0]}]), json!([{"layer": "m01", "shapes": [0]}]), json!([{"layer": "m02", "shapes": [9]}]), json!([7])] {
         assert!(s.execute("selection.move", &params(&bad)).is_err(), "{bad}");
         assert!(*glyph(&s, "n") == *after, "{bad}");
+    }
+}
+
+/// No layer moves twice, however it is named, and what is on a background can't be named.
+#[test]
+fn a_move_with_others_moves_each_layer_once() {
+    let none = json!([]);
+    let on_first = json!([{"layer": "m01", "shapes": [0]}]);
+    let on_second = json!([{"layer": "m02", "shapes": [0]}]);
+    let twice = json!([{"layer": "m02", "shapes": [0]}, {"layer": "m02", "shapes": [1]}]);
+    let of_a_side = json!([{"layer": "m02", "side": "foreground", "shapes": [0]}]);
+    // The layer in hand, `matchLayers`, `others`, and whether it is done.
+    let cases = [
+        (Value::Null, Value::Null, &on_second, true),
+        (json!("m01"), json!(false), &on_second, true),
+        (json!("m01"), json!(true), &none, true),
+        (Value::Null, Value::Null, &on_first, false),
+        (json!("m02"), Value::Null, &on_second, false),
+        (json!("m01"), json!(true), &on_second, false),
+        (json!("m01"), json!(["m02"]), &on_second, false),
+        (json!("m01"), json!("together"), &on_second, false),
+        (json!("m01"), Value::Null, &twice, false),
+        (json!("m01"), Value::Null, &of_a_side, false),
+    ];
+    for (layer, matching, others, done) in cases {
+        let mut s = font(&PLACES);
+        let before = glyph(&s, "n");
+        let params = json!({"glyph": "n", "layer": layer, "shapes": [1], "dx": 10, "dy": 0, "matchLayers": matching, "others": others});
+        assert_eq!(s.execute("selection.move", &params).is_ok(), done, "{params}");
+        assert_eq!(*glyph(&s, "n") != *before, done, "{params}");
     }
 }

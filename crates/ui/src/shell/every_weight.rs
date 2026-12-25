@@ -266,9 +266,6 @@ pub fn everywhere(app: &GlyphCraftApp, command: &CommandRef) -> Option<Everywher
     if super::every_master::has_chosen(command) {
         return None;
     }
-    if let Some(copy) = super::every_master::copying(app, command) {
-        return Some(copy);
-    }
     if !super::every_master::pastes_own(app, command)
         && let Some(every) = adding(app, command)
     {

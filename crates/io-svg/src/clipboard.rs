@@ -19,9 +19,10 @@
 //!
 //! `masters` is optional ([`FragmentMasters`]): the same parts as the other masters of the glyph draw them, with the masters of
 //! that font, so that a paste into a font with the same ones can give each its own. `shapes` is what a reader without it pastes.
+//! `glyph` and `document` say where the parts are from: a paste into the same glyph brings them back, one into another adds them.
 //!
 //! ```json
-//! {"masters": {"axes": ["wght"], "masters": [{"id": "m01", "location": [400]}, {"id": "m02", "location": [700]}],
+//! {"masters": {"glyph": "n", "document": 1, "axes": ["wght"], "masters": [{"id": "m01", "location": [400]}, {"id": "m02", "location": [700]}],
 //!              "from": {"layer": "m01", "master": "m01", "location": [400]},
 //!              "layers": [{"place": {"layer": "m02", "master": "m02", "location": [700]}, "shapes": […], "anchors": […]}]}}
 //! ```
@@ -43,8 +44,10 @@ pub const MAX_FRAGMENT_NODES: usize = MAX_OUTLINE_ELEMENTS;
 pub const MAX_FRAGMENT_ANCHORS: usize = 4096;
 /// Most guides one fragment may hold.
 pub const MAX_FRAGMENT_GUIDES: usize = MAX_LAYER_GUIDES;
-/// Most masters one fragment may name, and most layers beside its own whose drawing it may hold.
+/// Most layers beside its own whose drawing one fragment may hold.
 pub const MAX_FRAGMENT_LAYERS: usize = 64;
+/// Most masters one fragment may name.
+pub const MAX_FRAGMENT_MASTERS: usize = 1_024;
 
 #[derive(Debug, thiserror::Error, PartialEq)]
 pub enum ClipboardError {
@@ -133,6 +136,12 @@ pub struct Fragment {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FragmentMasters {
+    /// The glyph that the parts are from. `None` when the text doesn't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub glyph: Option<String>,
+    /// The number of its document in the session it was copied in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document: Option<u64>,
     /// The axis tags of the source font, in its order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub axes: Vec<String>,
@@ -140,6 +149,7 @@ pub struct FragmentMasters {
     pub masters: Vec<FragmentMaster>,
     /// The layer that the fragment's own shapes are from.
     pub from: FragmentPlace,
+    /// Empty when the copy names the masters and holds nothing of theirs.
     pub layers: Vec<FragmentLayer>,
 }
 
@@ -309,8 +319,11 @@ fn check(f: &Fragment) -> Result<(), ClipboardError> {
         }
     }
     let Some(masters) = &f.masters else { return Ok(()) };
-    if masters.masters.len() > MAX_FRAGMENT_LAYERS {
-        return Err(too_many("masters", MAX_FRAGMENT_LAYERS));
+    if let Some(glyph) = &masters.glyph {
+        check_name("glyph", glyph)?;
+    }
+    if masters.masters.len() > MAX_FRAGMENT_MASTERS {
+        return Err(too_many("masters", MAX_FRAGMENT_MASTERS));
     }
     if masters.layers.len() > MAX_FRAGMENT_LAYERS {
         return Err(too_many("layers", MAX_FRAGMENT_LAYERS));

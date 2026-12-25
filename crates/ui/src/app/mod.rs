@@ -713,6 +713,7 @@ impl GlyphCraftApp {
                 {
                     return Ok(asked);
                 }
+                let command = if origin == Origin::Person { crate::shell::every_master::naming(self, command) } else { command };
                 let of_masters = (origin == Origin::Person && self.places.is_some()).then(|| command.clone());
                 let every = if origin == Origin::Person { every_weight::everywhere(self, &command) } else { None };
                 let left_out = every.as_ref().and_then(every_weight::Everywhere::notice);

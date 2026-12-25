@@ -546,7 +546,121 @@ fn a_paste_draws_nothing_in_a_master_that_was_empty() {
     let text = t.app.clipboard.out.clone().expect("the cut reached the clipboard");
     clip(&mut t, "edit.paste", &json!({"text": text}));
     assert_eq!(drawn(&n(&t)), drawn(&before), "{}", t.app.status);
-    assert!(said(&mut t).to_string().contains("Black"), "{}", t.app.status);
+    assert_eq!(said(&mut t), "Pasted in 1 of 3 masters. The copy has nothing for Black.");
+}
+
+/// Empties the drawing of `glyph` in the masters from the one at `first` on.
+fn clear(t: &mut TestApp, glyph: &str, first: usize) {
+    let edit = |font: &mut Font| -> glyphcraft_engine::Result<()> {
+        font.glyph_mut(glyph)?.layers.iter_mut().skip(first).for_each(|layer| layer.shapes.clear());
+        Ok(())
+    };
+    t.app.session.edit("clear", edit).unwrap();
+    t.frames(2);
+}
+
+/// Takes the second path of n out of the masters `layers`.
+fn without_the_second(t: &mut TestApp, layers: &[usize]) {
+    let edit = |font: &mut Font| -> glyphcraft_engine::Result<()> {
+        let mut glyph = font.glyph_mut("n")?;
+        for layer in layers {
+            glyph.layers[*layer].shapes.remove(1);
+        }
+        Ok(())
+    };
+    t.app.session.edit("without the second", edit).unwrap();
+    t.frames(2);
+}
+
+fn switch(t: &mut TestApp, on: bool) {
+    t.ok("engine.execute", json!({"command": "edit.toggleMatchWhenEditing", "params": {"on": on}}));
+}
+
+/// A cut that is kept to Regular copies from the other masters too, so a plain Paste brings nothing to one that had nothing, though it
+/// matches Regular once the part is gone.
+#[test]
+fn a_cut_in_one_master_brings_nothing_to_the_others() {
+    for on in [false, true] {
+        for (all, lacks) in [(true, "Black"), (false, "Bold")] {
+            let mut t = opened();
+            switch(&mut t, on);
+            let cut = if all {
+                clear(&mut t, "n", 2);
+                json!({"shapes": [0, 1, 2], "matchLayers": false})
+            } else {
+                without_the_second(&mut t, &[1]);
+                json!({"shapes": [1], "matchLayers": false})
+            };
+            let before = n(&t);
+            clip(&mut t, "edit.cut", &cut);
+            assert_eq!(changed(&before, &n(&t)), ["m01"], "{lacks}, the switch {on}");
+            let text = t.app.clipboard.out.clone().expect("the cut reached the clipboard");
+            clip(&mut t, "edit.paste", &json!({"text": text}));
+            assert_eq!(drawn(&n(&t)), drawn(&before), "{lacks}, the switch {on}: {}", t.app.status);
+            assert_eq!(said(&mut t), format!("Pasted in 1 of 3 masters. The copy has nothing for {lacks}."), "the switch {on}");
+        }
+    }
+}
+
+/// In another glyph Edit All Masters decides whether a master for which the copy has nothing gets the same as Regular. The message
+/// names it in both cases. One that didn't match Regular before is left alone.
+#[test]
+fn in_another_glyph_the_switch_fills_the_masters_that_match() {
+    // The masters of H that are empty, from this one on; the switch; which masters of H change; and the message.
+    let cases: [(usize, bool, &[&str], &str); 5] = [
+        (0, true, &["m01", "m02", "m03"], "Pasted in 3 masters. Black got the same as Regular."),
+        (0, false, &["m01", "m02"], "Pasted in 2 of 3 masters. The copy has nothing for Black."),
+        (3, true, &["m01", "m02", "m03"], "Pasted in 3 masters. Black got the same as Regular."),
+        (3, false, &["m01", "m02"], "Pasted in 2 of 3 masters. The copy has nothing for Black."),
+        (1, true, &["m01"], "Pasted in 1 of 3 masters. Nothing is drawn in Bold yet."),
+    ];
+    for (first, on, masters, words) in cases {
+        let mut t = opened();
+        switch(&mut t, on);
+        clear(&mut t, "n", 2);
+        clear(&mut t, "H", first);
+        clip(&mut t, "edit.copy", &json!({"shapes": [1]}));
+        let text = t.app.clipboard.out.clone().expect("the copy reached the clipboard");
+        let big = |t: &TestApp| Arc::clone(t.app.session.font().unwrap().glyph("H").unwrap());
+        let before = big(&t);
+        run(&mut t, CommandRef::with_params("edit.paste", json!({"glyph": "H", "layer": "m01", "text": text})));
+        let after = big(&t);
+        assert_eq!(changed(&before, &after), masters, "from {first}, the switch {on}: {}", t.app.status);
+        assert_eq!(said(&mut t), words, "from {first}, the switch {on}");
+        assert_eq!(after.layers[0].shapes.last() == after.layers[2].shapes.last(), masters.len() == 3, "from {first}, the switch {on}");
+    }
+}
+
+/// After a paste kept to Regular the message offers it for all masters only when another one would get something.
+#[test]
+fn a_paste_in_one_master_offers_the_others_only_what_the_copy_has() {
+    // Whether the copy has something for the others, the glyph it is pasted into, the switch, and whether there is an offer.
+    let cases = [
+        (true, "n", false, true),
+        (true, "H", false, true),
+        (false, "n", false, false),
+        (false, "n", true, false),
+        (false, "H", false, false),
+        (false, "H", true, true),
+    ];
+    for (has, glyph, on, offer) in cases {
+        let mut t = opened();
+        switch(&mut t, on);
+        if !has {
+            without_the_second(&mut t, &[1, 2]);
+        }
+        clip(&mut t, "edit.copy", &json!({"shapes": [1]}));
+        let text = t.app.clipboard.out.clone().expect("the copy reached the clipboard");
+        if !has {
+            // Now all of them match.
+            without_the_second(&mut t, &[0]);
+        }
+        run(&mut t, CommandRef::with_params("edit.paste", json!({"glyph": glyph, "layer": "m01", "text": text, "matchLayers": false})));
+        let case = format!("something for the others {has}, into {glyph}, the switch {on}");
+        assert_eq!(said(&mut t), "Pasted in Regular only. Medium is unavailable.", "{case}");
+        let all = t.ok("ui.elements", json!({"limit": 1000}));
+        assert_eq!(all["elements"].as_array().unwrap().iter().any(|e| e["label"] == "Paste in All Masters"), offer, "{case}");
+    }
 }
 
 /// An anchor comes back in the master that lost it, also when nothing changes in the one in use, and the message says where.
