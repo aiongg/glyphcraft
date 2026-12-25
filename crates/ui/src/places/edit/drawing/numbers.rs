@@ -163,7 +163,7 @@ impl Draw {
         if !Rect::from_min_max(pos2(from.x, top), pos2(to.x, from.y + UNDER)).intersects(room) {
             return;
         }
-        let y = (from.y + UNDER).min(room.bottom() - EDGE);
+        let y = (from.y + UNDER).min(room.bottom() - self.covered - EDGE);
         let (left, right) = if wide > INSIDE {
             ((from.x + 3.0, Align2::LEFT_CENTER), (to.x - 3.0, Align2::RIGHT_CENTER))
         } else {

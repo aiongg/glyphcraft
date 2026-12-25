@@ -330,7 +330,7 @@ impl Field {
     }
 
     /// `english`, the text of the choice or row `word`, in the language of `t`.
-    fn shown_choice<'a>(&self, t: &'a Tongue, word: &str, english: &'a str) -> Cow<'a, str> {
+    pub fn shown_choice<'a>(&self, t: &'a Tongue, word: &str, english: &'a str) -> Cow<'a, str> {
         let ours = match self.names.choices {
             Choices::Ours => true,
             Choices::Names => false,

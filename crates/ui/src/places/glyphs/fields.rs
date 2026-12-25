@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use super::pane::KindOf;
 use super::{GlyphsWords, fill, strings};
 use crate::app::notices::counted;
+use crate::app::targets::no_drawing;
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::edit::space::links::{self, Edge, Entered, Links};
@@ -352,6 +353,13 @@ pub fn add_tags(names: &[Arc<str>], text: &str, cx: &mut PlaceCx<'_>) {
 
 /// Sets a cell of the table that is kept as it is typed, by the engine's name of its column.
 pub fn set_cell(names: &[Arc<str>], column: &str, text: &str, cx: &mut PlaceCx<'_>) {
+    // What a glyph is made of belongs to a drawing.
+    if column == "components"
+        && let Some(weight) = cx.view.weight().filter(|w| w.drawn.is_none())
+    {
+        let why = no_drawing(&weight.name);
+        return cx.say(&why);
+    }
     let master = cx.view.weight().and_then(|w| w.nearest()).map(str::to_string);
     cx.run("fontView.setCell", json!({ "glyphs": strings(names), "column": column, "text": text, "master": master }));
 }

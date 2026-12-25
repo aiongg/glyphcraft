@@ -52,8 +52,9 @@ Input: the source model plus export options. Output: a list of errors and warnin
 - An anchor that stands twice in one drawing: the last counts, in a static font, an instance between
   masters, a variable font and what a component passes on, with a warning that names each such glyph
   once and its masters. **Difference from fontmake:** it refuses a variable font whose masters differ in that.
-- Refuse more than 65535 glyphs (`compile.glyphCountLimit`), a codepoint mapped to two glyphs
-  (`compile.cmapConflict`), and report advisory items: name lengths (`compile.nameLengthAdvice`),
+- Refuse more than 65535 glyphs (`compile.glyphCountLimit`) and a codepoint mapped to two glyphs
+  (`compile.cmapConflict`): of an export of several fonts, those that hold both glyphs are not written and
+  the others are; a collection that would hold one is not written. Report advisory items: name lengths (`compile.nameLengthAdvice`),
   weight classes below 250 (`compile.os2WeightAdvice`).
 - Resolve feature `include()` paths against the source location (`compile.expandFeatureIncludes`).
 
@@ -76,7 +77,8 @@ Input: the source model plus export options. Output: a list of errors and warnin
 - Variable font: keep all masters; single-point axes are removed from the variation model
   (`compile.variableOnlyTables`).
 - Apply instance glyph filters here (`compile.subsetOnExport`): Keep Glyphs and Remove Glyphs
-  unless the subset switch is off, as fontmake's `--no-subset` ignores them.
+  unless the subset switch is off, as fontmake's `--no-subset` ignores them. § 1.6 says what goes with
+  the glyphs they leave out.
 - Source preparation, before the master is resolved, as both references do when they load a
   source: corner components are fitted into their paths, then smart components are drawn as
   outlines (`glyphcraft_compile::prepare_source`). GlyphCraft then writes components pinned to
@@ -317,6 +319,60 @@ source for one build, before any stage runs:
 - `variable: false` (`--no-variable-features`, per-master layout merged by varLib) and
   `expandToInstances` (`--expand-features-to-instances`) are refused: one variable feature set is
   compiled, and instances compile the source's code with includes resolved against its folder.
+
+#### Glyphs the font is made without
+
+`compile.rulesWithoutGlyphs`. A font has the glyphs that are left after the export flags, Export
+Glyphs, Keep Glyphs and Remove Glyphs, and no others: **nothing that a kept glyph refers to is put
+back**. What needs a missing glyph goes, in the same way for all of these causes, in static and in
+variable fonts:
+
+| Refers to a missing glyph | What the font has |
+|---|---|
+| A component | The base glyph's outline in the composite (§ 1.3), as both reference compilers do |
+| A feature rule | The code without the rule (below) |
+| Kerning, anchors, generated marks | The pairs, groups and marks of the glyphs that are there |
+| Metrics, vertical metrics, variation data | The entries of the glyphs that are there |
+| A color layer built from a color glyph | That component as its outline, with a warning |
+| An alternate layer's substitution | The feature variations without it; a record that loses all of its substitutions keeps its place |
+| `MATH` data | The data without the glyph, with a warning |
+
+The feature code in the source stays as it is. Before the compiler reads it, `crates/fea`
+(`left_out.rs`) takes out what needs a missing glyph:
+
+- A class loses the glyph. Classes that a substitution replaces one for one lose the pair, so the
+  other pairs stay together.
+- A rule with a place in its sequence or its result that has no glyph left goes, and so does the last
+  anchor of a mark rule. An alternate set loses the glyph, so later alternates move up, as in
+  fontTools' subsetter.
+- A lookup or feature that loses a rule and does nothing more goes, and so do the calls of the
+  lookup and the lines of `aalt` that name the feature. Nothing is generated in place of a feature
+  that goes. Its class and anchor definitions stay, since later code may use them.
+- A contextual rule that only called such lookups becomes an `ignore` rule: its context still keeps
+  the later rules of the lookup from applying, as it does in the full font.
+- `lookupflag` with a mark class or filtering set that has no glyph left becomes `IgnoreMarks`,
+  which skips the same marks.
+
+Text is therefore shaped as in the full font whenever every glyph is in the font at every step of the
+shaping. It is not when a missing glyph is only a step on the way (`a` to a missing `a.x` to `b`), nor
+where two subtables of a class kerning lookup overlap and the first loses its last rule for a glyph.
+
+One warning of the export, and of `file.exportCheck` before it, says how many rules went and lists
+them with their places and the glyphs they need. A name that neither the font nor its source has is
+still an error, one for each name, at the first rule that uses it. It stops only the fonts whose code
+uses it: a static export writes the others and lists this one in `skipped` with `error`. A rule that
+goes for a missing glyph does not need its other names.
+
+The reference compilers differ from this and from each other:
+
+| Compiler | Feature code that names a glyph that isn't exported | Glyphs that kept glyphs lead to |
+|---|---|---|
+| fontc | An error: the code is compiled against the exported glyphs | Not added; components are drawn as outlines |
+| fontmake (ufo2ft), `public.skipExportGlyphs` | An error, from feaLib | Not added; components are drawn as outlines |
+| fontmake, Keep Glyphs or Remove Glyphs on an instance | Compiled whole, then subset with fontTools: its rules go from the built tables | **Added**: the subsetter's closure keeps each glyph that `GSUB` makes from kept glyphs, and component bases |
+
+GlyphCraft does not add glyphs because a glyph someone left out would then be in the font. The
+warning names the glyphs to export for the rules to stay.
 
 ### 1.7 Variation tables
 

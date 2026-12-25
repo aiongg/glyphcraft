@@ -6,7 +6,7 @@ Each entry is a choice GlyphCraft made where no written source says what the ref
 
 To add a guess, append a sentence to the row's `guesses` list and run `cargo xtask guesses`. A live command whose status is `inferred` or `memory` must have at least one entry, unless its row says `own = true` (no counterpart in the reference app). **Live** is yes when the row is a command registered in the engine or the shell; it is – for other row kinds.
 
-**4723 guesses on 2186 rows (941 of them live commands).**
+**4725 guesses on 2187 rows (941 of them live commands).**
 
 ## `00-app-basics.toml`
 
@@ -4161,6 +4161,8 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `compile.kernClassOptimisation` (behavior) | M12 | observed | – | The project compile keeps the size order of class pair subtables instead of makeotf's order of naming, and leaves out the empty class record -skco adds; neither changes a pair's value, and an application that reads class 0 differently would be the reason to follow makeotf. |
 | `compile.colrGradientGeometry` (behavior) | M11 | docs | – | A version 4 radial gradient with radii draws ellipses in a box that is not square (its circles are in the box's fractions, squashed by height over width) and its angle turns them about the start centre. Settled by exporting a radial gradient with an angle on a wide path from the reference and reading its paint. |
 | `compile.colrGradientGeometry` (behavior) | M11 | docs | – | A gradient that repeats or reflects with stops from 0.2 to 0.8 repeats over 0 to 1, its end colours filling the rest. Settled by exporting such a gradient from the reference and rendering its COLR table. |
+| `compile.rulesWithoutGlyphs` (behavior) | M12 | inferred | – | Glyphs that kept glyphs lead to by substitution are not added, as fontmake's subsetter adds them. Settled by exporting a font in the reference app with an f_i ligature that is not in Keep Glyphs, and looking for f_i in it. |
+| `compile.rulesWithoutGlyphs` (behavior) | M12 | inferred | – | A contextual rule whose lookups are all gone still keeps the later rules of its lookup from applying. Settled by the same export with such a rule before another one. |
 | `OS/2` (table) | M2 | docs | – | A source without a vendor ID gets `NONE`, as fontmake writes it, where fontc writes four spaces; an export of the reference app from a font without one settles it. |
 | `avar` (table) | M9 | docs | – | Cross-axis mappings that cannot be built (two at one input location) leave the export with a version 1 table and a warning rather than refusing it. |
 | `gasp` (table) | M10 | docs | – | A CFF export gets no gasp table even with the parameter, as ufo2ft writes gasp for TrueType output only and the handbook describes the parameter for TrueType fonts; a CFF export from the reference app with the parameter would settle it. |

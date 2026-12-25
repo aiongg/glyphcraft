@@ -28,6 +28,7 @@ mod tree;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
+use std::path::Path;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
@@ -247,9 +248,13 @@ impl Default for Layers {
 }
 
 impl Layers {
-    /// What belongs to the glyph one left goes.
+    /// What belongs to the glyph or the font one left goes.
     fn follow(&mut self, cx: &mut PlaceCx<'_>) {
-        if self.held == cx.focus.glyph {
+        let id = cx.view.doc.id;
+        let fonts = cx.old_window().session.documents();
+        let file = fonts.iter().find(|font| font.id == id).and_then(|font| font.path.as_deref()).map(Path::to_string_lossy);
+        let other = self.behind.show_font(id, file.as_deref(), || fonts.iter().map(|font| font.id).collect());
+        if self.held == cx.focus.glyph && !other {
             return;
         }
         let first = self.held.is_empty();

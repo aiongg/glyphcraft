@@ -17,7 +17,7 @@ use super::Places;
 use super::other_words;
 use super::search::{Goal, SearchWords};
 use crate::app::tongue::Tongue;
-use crate::app::{GlyphCraftApp, menu_alternates, menu_labels, names, plain_text};
+use crate::app::{GlyphCraftApp, menu_alternates, menu_labels, names, plain_text, shortcuts};
 use crate::canvas::text::input::TEXT_MODE;
 use crate::places::edit::color::ColorWords;
 use crate::places::edit::frame::panels::{Body, PANELS, Stands};
@@ -418,6 +418,8 @@ fn command(ui: &Ui, app: &GlyphCraftApp, name: Named, stands: &Named, command: C
         } else {
             key = None;
         }
+    } else if shortcuts::taken(app, &id) {
+        key = None;
     }
     // The keys of the drawing tools are in no keymap.
     let key = key.or_else(|| Peek::of_command(&id).map(|peek| peek.letter().to_string()));

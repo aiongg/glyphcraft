@@ -10,7 +10,7 @@ use craft::ui::runtime::env::Env;
 use egui::{Color32, Rect, Ui, pos2, vec2};
 
 use super::stops::head;
-use super::{FOLDERS, Files, FilesWords, Outcome, label, listed, plan, steps, varies, version};
+use super::{FOLDERS, Files, FilesWords, Outcome, breaks, label, plan, steps, varies, version};
 use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::places::kit::panel::{self, Button, Row, Section};
@@ -62,22 +62,16 @@ impl Files {
 
     /// What becomes of the glyphs without a drawing.
     fn ask_empty(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &FilesWords) {
-        let (empty, in_code) = self.plan.last().map(|plan| (plan.empty.clone(), plan.in_code.clone())).unwrap_or_default();
+        let empty = self.plan.last().map(|plan| plan.empty.clone()).unwrap_or_default();
         panel::over_list(ui, &words.empty.fill(&[("n", Tongue::of(ui).count(empty.len()).as_str())]), "");
         let chips: Vec<Chip> = empty.iter().take(LETTERS).map(|name| chip(cx, name)).collect();
         let picked = kit::chips(ui, "release.empty", &cx.view, cx.ink, &chips, EMPTY_GLYPH, |_| ());
         and_more(ui, empty.len(), LETTERS, words);
-        if !in_code.is_empty() {
-            parts::note(ui, &words.in_code.fill(&[("letters", listed(&Tongue::of(ui), &cx.view.doc, &in_code, words).as_str())]));
-        }
-        let mut buttons: Vec<(Option<bool>, Button<'_>)> = Vec::new();
-        if in_code.is_empty() {
-            buttons.push((Some(true), Button::new(words.leave_out.as_str()).main()));
-        } else if in_code.len() < empty.len() {
-            buttons.push((Some(true), Button::new(words.leave_others.as_str()).main()));
-        }
-        buttons.push((Some(false), Button::new(words.export_anyway.as_str())));
-        buttons.push((None, Button::new(words.cancel.as_str())));
+        let buttons: [(Option<bool>, Button<'_>); 3] = [
+            (Some(true), Button::new(words.leave_out.as_str()).main()),
+            (Some(false), Button::new(words.export_anyway.as_str())),
+            (None, Button::new(words.cancel.as_str())),
+        ];
         let pressed = side_by_side(ui, buttons.iter().map(|(_, button)| *button)).and_then(|nth| buttons.get(nth)).map(|(leave_out, _)| *leave_out);
         if let Some(answer) = pressed {
             self.asks = None;
@@ -261,7 +255,7 @@ fn came_of(ui: &mut Ui, out: &Outcome, ended: &str, words: &FilesWords) {
     and_more(ui, out.errors.len(), MESSAGES, words);
     left_out(ui, &out.left_out, words);
     for (nth, warning) in out.warnings.iter().take(MESSAGES).enumerate() {
-        ui.push_id(("warning", nth), |ui| head(ui, Icon::Warning, &plain_text::refusal(&t, warning, None)));
+        ui.push_id(("warning", nth), |ui| breaks::loss(ui, warning, MESSAGES, words));
     }
     and_more(ui, out.warnings.len(), MESSAGES, words);
 }

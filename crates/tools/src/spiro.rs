@@ -25,10 +25,10 @@ use serde_json::{Map, Value, json};
 use crate::draw::params;
 use crate::event::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 use crate::geometry::{dist, finite};
-use crate::output::{Action, Invocation, Output, Overlay, OverlayKind};
+use crate::output::{Invocation, Output, Overlay, OverlayKind};
 use crate::pencil::nodes_of;
 use crate::rapid::{lines, node_value, preview_lines};
-use crate::stroked::{self, curved, stroked};
+use crate::stroked::{self, curved};
 use crate::tool::{Context, Tool, ToolSettings};
 
 /// How near the added cubics stay to the spiral, in font units.
@@ -142,7 +142,7 @@ impl SpiroTool {
         match invocation {
             Some(invocation) => {
                 let add = curved(invocation, &self.settings);
-                Output::with(Action::Run { invocation: stroked(add, &self.target, self.shapes, stroked::pen(&self.settings)) })
+                stroked::drawn(add, &self.target, self.shapes, stroked::pen(&self.settings))
             }
             None => Output::handled(),
         }
@@ -298,6 +298,7 @@ mod tests {
     use glyphcraft_model::Layer;
 
     use super::*;
+    use crate::output::Action;
     use crate::scene::Scene;
     use crate::{Selection, ToolSettings, View};
 

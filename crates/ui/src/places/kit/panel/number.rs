@@ -13,7 +13,7 @@ use craft_ext::ui::runtime::shown::passes;
 use egui::{Align2, Color32, CursorIcon, Id, Key, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 
 use super::super::controls::shortcut;
-use super::super::field::{Shape, picked, typed_number_in};
+use super::super::field::{Shape, picked, taken_since, typed_number_in};
 use super::super::icon::{self, Icon};
 use super::super::text::{lay_in, say};
 use super::super::way::Way;
@@ -259,6 +259,10 @@ impl<'a> Number<'a> {
     pub fn show_text(self, ui: &mut Ui, rect: Rect) -> (Option<Turn<f64>>, Option<String>) {
         let id = ui.scope_id().with(("panel.number", key(ui, self.name)));
         let phase = ui.data(|d| d.get_temp::<Phase>(id));
+        let phase = phase.filter(|phase| match phase {
+            Phase::Types { since, held: false } => !taken_since(ui.ctx(), id.with("typed"), since + 1),
+            _ => true,
+        });
         if self.off {
             ui.data_mut(|d| d.remove::<Phase>(id));
             let response = ui.interact(rect, id, Sense::hover());
@@ -372,7 +376,7 @@ impl<'a> Number<'a> {
                 let begun = ui.input(|i| i.pointer.press_origin()).map(|at| at.x).or(x).unwrap_or(rect.center().x);
                 (turn, next) = (Some(Turn::Begin), Some(Phase::Drags { from: value, x: begun, at: value }));
             }
-            _ if response.clicked() || response.has_focus() => {
+            _ if response.clicked() || (response.has_focus() && !taken_since(ui.ctx(), id.with("typed"), passes(ui.ctx()))) => {
                 next = Some(Phase::Types { since: passes(ui.ctx()), held: false });
                 ui.ctx().request_repaint();
             }

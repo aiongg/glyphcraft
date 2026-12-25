@@ -4,7 +4,7 @@
 //! |---|---|---|
 //! | `dialog.addGlyphs` (Glyph › Add Glyphs…) | `glyph.addGlyphs` | a box of names, characters, uniXXXX names and ranges; Generate runs the command with `onExisting: "ask"` |
 //! | `dialog.addGlyphsExisting` | `glyph.addGlyphs` | asked when that run found names the font has: Keep Existing, Replace or Cancel, previewed live |
-//! | `dialog.removeGlyph` (Glyph › Remove Glyph) | `glyph.removeGlyph` | the confirmation; asks about components and metrics keys that use a removed glyph |
+//! | `dialog.removeGlyph` (Glyph › Remove Glyph) | `glyph.removeGlyph` | the confirmation; asks about components, metrics keys and feature rules that use a removed glyph |
 //! | `dialog.findAndReplaceGlyphNames` (Edit › Find › Find and Replace…) | `edit.findAndReplace` | renames the selected glyphs on Replace, all or none |
 //! | `dialog.pasteSpecial` (Edit › Paste Special) | `edit.pasteSpecial` | pastes copied glyphs over glyphs of the font, previewed live |
 //! | `dialog.pastedOutlineBounds` | `selection.move` | asked when `edit.paste` put the outline outside the glyph box: Move or Keep Position |
@@ -174,11 +174,13 @@ fn remove_fields(session: &mut Session, targets: &Map<String, Value>) -> Result<
         .filter_map(|used| Some(format!("{}: {}", used.get("name")?.as_str()?, used.get("place")?.as_str()?)))
         .collect();
     if !rules.is_empty() {
-        fields.push(Field::rows(
-            "usedInCode",
-            "These rules name them",
-            rules,
-            "Feature code written by hand that names a removed glyph stays as it is, and the font does not compile until the names are taken out there",
+        fields.push(Field::rows("usedInCode", "These rules name them", rules, "Feature code written by hand that names a removed glyph"));
+        fields.push(Field::choice(
+            "featureCode",
+            "",
+            &[("remove", "Take those rules out"), ("keep", "Keep them")],
+            "remove",
+            "remove takes out the rules that need a removed glyph, and the glyph out of classes; keep leaves the code as it is, and the font does not compile until the names are taken out there",
         ));
     }
     Ok(fields)

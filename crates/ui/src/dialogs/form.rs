@@ -16,7 +16,7 @@ use serde_json::{Map, Value, json};
 
 use std::collections::HashMap;
 
-use super::fields::{self, Field, Kind, format_value, lock_key};
+use super::fields::{self, Field, Kind, Needed, format_value, lock_key};
 use super::spec::{Action, DialogSpec, Fields, Mode, Shaped, Tab, Third};
 use crate::app::GlyphCraftApp;
 use crate::app::about::About;
@@ -194,11 +194,23 @@ impl OpenDialog {
     /// Gives the field `key` the checked `value` and brings linked fields in step.
     fn put(&mut self, key: &str, value: Value) {
         self.values.insert(key.to_string(), value);
+        self.take_file(key);
         if let Some(s) = &self.shaped {
             (s.link)(&mut self.values, key);
         }
         self.sync_locks();
         self.revision += 1;
+    }
+
+    /// A file given in the field `key` is what OK takes: the list of sources the field belongs to goes to its file.
+    fn take_file(&mut self, key: &str) {
+        let Some(field) = self.fields.iter().find(|f| f.key == key) else { return };
+        let Kind::File { needed: Needed::While { key: source, is }, .. } = field.kind else { return };
+        let given = self.values.get(key).is_some_and(|value| !field.is_empty_path(value));
+        // A text field that stands in for the file keeps its text.
+        if given && self.fields.iter().any(|f| f.key == source && !f.is_text()) {
+            self.values.insert(source.to_string(), json!(is));
+        }
     }
 
     /// Gives every field whose lock is closed the value of the field it is the same as.

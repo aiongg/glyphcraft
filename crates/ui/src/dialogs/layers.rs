@@ -10,16 +10,29 @@
 
 use std::collections::HashSet;
 
+use craft::ui::patterns::form_dialogs::{CustomContext, DialogFields, FieldValue};
 use craft::ui::runtime::commands::CommandRef;
+use craft::ui::runtime::env::Env;
+use egui::{Response, Ui, vec2};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::background::assign_masters;
 use glyphcraft_engine::interp::labels::{brace_label, bracket_label};
 use glyphcraft_engine::model::{Font, Glyph};
 use serde_json::{Map, Value, json};
 
-use super::fields::{Field, Kind, MAX_CHOICES, Names, Needed};
+use super::fields::{Custom, Field, Kind, MAX_CHOICES, Names, Needed};
 use super::spec::{After, DialogSpec, Fields, Shaped};
+use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
+use crate::places::kit::panel::{Choice, List};
+use crate::places::tokens::part;
+
+craft::ui::words! {
+    /// The words of the lists in these dialogs.
+    pub struct LayerListWords {
+        find: "glyphcraftLayerDialogs.find" = "Find";
+    }
+}
 
 const ASSIGN: &str = "path.assignBackground";
 const COPY: &str = "edit.copyLayerToLayer";
@@ -60,20 +73,52 @@ const MAX_TOLERANCE: f64 = 1000.0;
 /// Most glyph names the status line lists.
 const MAX_LISTED: usize = 8;
 
+/// The width of a list.
+const LIST_WIDTH: f32 = 192.0;
+
+/// One word of a list as long as the font, or the fonts that are open, make it. The windows of these dialogs are low: the list
+/// slides over its field, where a pop-up menu would be cut off at the edge of the window.
+const LIST: Custom = Custom { name: "choice", check: check_list, row: Some(list_row) };
+
 fn choice(key: &str, label: &str, choices: Vec<(String, String)>, default: &str, doc: &str) -> Field {
     let (choices, labels): (Vec<String>, Vec<String>) = choices.into_iter().take(MAX_CHOICES).unzip();
     let default = if choices.iter().any(|c| c == default) { default.to_string() } else { choices.first().cloned().unwrap_or_default() };
-    Field {
-        key: key.into(),
-        label: label.into(),
-        kind: Kind::Choice { choices, labels },
-        default: json!(default),
-        doc: doc.into(),
-        group: None,
-        blocks_ok: false,
-        same_as: None,
-        names: Names::CHOICES,
+    Field::custom(key, label, LIST, json!({ "choices": choices, "labels": labels }), json!(default), doc).with_names(Names::CHOICES)
+}
+
+/// The words of a [`LIST`] field, each with its label.
+fn listed(field: &Field) -> Vec<(&str, &str)> {
+    let Kind::Custom { data, .. } = &field.kind else { return Vec::new() };
+    let of = |key: &str| data.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
+    of("choices").zip(of("labels")).collect()
+}
+
+fn check_list(field: &Field, value: &Value) -> Result<Value, String> {
+    let words = listed(field);
+    match value.as_str() {
+        Some(word) if words.iter().any(|(w, _)| *w == word) => Ok(json!(word)),
+        _ => Err(format!("`{}` must be one of {}", field.key, words.iter().map(|(w, _)| *w).collect::<Vec<_>>().join(", "))),
     }
+}
+
+fn list_row(ui: &mut Ui, fields: &mut DialogFields, _: &mut CustomContext, field: &Field) -> Response {
+    let (words, t) = (Env::of(ui).words::<LayerListWords>(), Tongue::of(ui));
+    let choices: Vec<Choice<&str>> =
+        listed(field).into_iter().map(|(word, label)| Choice::new(word, &*field.shown_choice(&t, word, label))).collect();
+    let name = field.shown_label(&t);
+    let now = match fields.get(&field.key) {
+        Some(FieldValue::Json(value)) => value.as_str().map(str::to_string),
+        _ => None,
+    };
+    let now = now.as_deref();
+    let shown = ui.push_id(&field.key, |ui| {
+        let rect = ui.allocate_space(vec2(LIST_WIDTH, part::field())).1;
+        List::new(&name, now.as_ref(), &choices).find(words.find.as_str()).show(ui, rect)
+    });
+    if let Some(word) = shown.inner {
+        fields.set(field.key.clone(), FieldValue::Json(json!(word)));
+    }
+    shown.response
 }
 
 // ── Assign Background ───────────────────────────────────────────────────────────────────────────

@@ -148,7 +148,8 @@ fn a_typed_letter_is_found_and_enter_opens_it() {
 
 /// The texts on the canvas of Edit.
 fn texts(t: &mut TestApp) -> String {
-    t.ok("ui.inspect", json!({}))["places"]["window"]["first"]["states"]["edit"]["texts"].to_string()
+    let made = t.app.places.as_ref().unwrap().first.made.get("edit");
+    made.map(|edit| crate::places::frame::work::whole("edit", edit.as_ref())["texts"].to_string()).unwrap_or_default()
 }
 
 #[test]

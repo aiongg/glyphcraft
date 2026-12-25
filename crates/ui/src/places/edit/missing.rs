@@ -1,8 +1,8 @@
 //! The row over the strip of the axes while the masters of the held letter don't match: which styles can't be used, why, a button
 //! that puts it right, one that opens Compatibility, and a small window for those who have never heard of it.
 //!
-//! It lies over the lowest part of the paper, so the view of the canvas does not move when it comes and goes. What it says
-//! comes from [`crate::places::shared::missing`].
+//! It lies over the lowest part of the paper, so the view of the canvas does not move when it comes and goes; what
+//! stands under a line there moves over it ([`super::Canvas`]). What it says comes from [`crate::places::shared::missing`].
 
 use std::sync::Arc;
 
@@ -15,6 +15,7 @@ use glyphcraft_model::Font;
 use serde_json::json;
 
 use super::Edit;
+use crate::places::frame::said;
 use crate::places::kit::panel::{Button, IconButton, popover};
 use crate::places::kit::text::lay_in;
 use crate::places::kit::way::{self, Way};
@@ -302,7 +303,13 @@ enum Pressed {
 impl Edit {
     /// The row. `hidden` while Space shows the letters alone.
     pub(super) fn missing_row(&mut self, ui: &mut Ui, hidden: bool, cx: &mut PlaceCx<'_>) {
-        let Some(told) = self.missing.follow(ui.ctx(), cx).filter(|_| !hidden) else { return };
+        let told = self.missing.follow(ui.ctx(), cx).filter(|_| !hidden);
+        let covered = if told.is_some() { part::head() } else { 0.0 };
+        if self.canvas.covered != covered {
+            self.canvas.covered = covered;
+            ui.ctx().request_repaint();
+        }
+        let Some(told) = told else { return };
         let (look, words, names) = (Look::of(ui), Env::of(ui).words::<MissingWords>(), Env::of(ui).words::<PartWords>());
         let paper = ui.max_rect();
         let row = Rect::from_min_max(pos2(paper.left(), (paper.bottom() - part::head()).max(paper.top())), paper.max);
@@ -312,6 +319,7 @@ impl Edit {
 
         // A press on it is not one on the canvas under it.
         self.canvas.labelled.push(row);
+        said::keep_clear(ui.ctx(), row);
         let whole = [missing.as_str(), cause.as_str()].into_iter().filter(|text| !text.is_empty()).collect::<Vec<_>>().join(". ");
         let cover = ui.interact(row, cx.slot.with("missing"), Sense::click_and_drag());
         cover.widget_info(|| WidgetInfo::labeled(Role::Label, true, whole.as_str()));

@@ -46,6 +46,8 @@
 //!
 //! - Rules that lose their effect because another rule of the same lookup takes their place are
 //!   reported as warnings (`conflicts.rs`).
+//! - What needs a glyph the source has and the font is made without ([`GlyphOrder::with_left_out`]) is
+//!   taken out of the code, and [`Compiled::left_out`] lists the rules (`left_out.rs`).
 //! - Statements fea-rs does not read are taken out of the code before it runs and applied to what
 //!   it builds (`lift.rs`, `base.rs`).
 //! - Code that its released version compiles in another way than feaLib and its own later source is
@@ -84,6 +86,7 @@ mod glyphs;
 #[cfg(test)]
 mod hotconv_tests;
 mod kerned_scripts;
+mod left_out;
 mod lift;
 mod limits;
 mod output;
@@ -109,7 +112,8 @@ pub use generated::{
     Anchor, ClassPair, Condition, FeatureKey, FeatureVariation, GeneratedLookup, GeneratedLookups, GeneratedRules, GlyphClass, GlyphPair,
     LookupFlags, Metric, Region, RegionAxis, Value,
 };
-pub use glyphs::GlyphOrder;
+pub use glyphs::{GlyphOrder, LeftOutGlyph};
+pub use left_out::{Cut, LeftOutRule, left_out_rules};
 pub use lift::{AnonymousSpan, anonymous_block, glyph_range};
 pub use limits::{
     Limits, MAX_AXES, MAX_DELTAS, MAX_DIAGNOSTICS, MAX_FEATURE_VARIATIONS, MAX_GENERATED_LOOKUPS, MAX_GENERATED_RULES, MAX_GLYPHS, MAX_INCLUDE_DEPTH,

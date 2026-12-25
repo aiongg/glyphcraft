@@ -14,7 +14,7 @@ use glyphcraft_geom::{Point, Rect, Segment, bounds, round_to_grid};
 use glyphcraft_io_pdf as io_pdf;
 use glyphcraft_io_svg::clipboard::{self, Fragment, FragmentGuide, FragmentShape, GuideScope as FragmentScope};
 use glyphcraft_io_svg::{
-    Placement, glyph_name_for_file, is_on_baseline, looks_like_eps, looks_like_svg, on_baseline, read_eps, read_svg, shapes_to_svg,
+    Placement, glyph_name_for_file, is_on_baseline, looks_like_eps, looks_like_svg, on_baseline, read_eps, read_svg, read_svg_painted, shapes_to_svg,
 };
 use glyphcraft_io_ufo::glif;
 use glyphcraft_model::guide_data::{self, Link};
@@ -92,7 +92,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Outlines…",
             ["File", "Import"],
             None,
-            "{files: [paths], glyphs?: [names], layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", onMissingGlyph?: \"add\" | \"skip\" (default skip), scale?: \"unscaled\" | \"em\" (default unscaled), as?: \"icons\" | \"glyphs\" | \"part\", size?: \"artboard\" | \"capHeight\" | \"xHeight\" | \"original\", width?: \"artboard\" | \"sidebearings\" | \"keep\" (default artboard), sidebearings?: number (default 50 of 1000 units per em), unicodeFrom?: hex | number | \"none\" (default the first free code from E001), names?: [name | null], existing?: \"replace\" | \"add\" | \"skip\" | [these or null], allMasters?: bool (default false)} imports SVG, EPS or PDF files (EPS by its `%!` or DOS EPS header, PDF by its `%PDF-` header) as outlines, added to the glyph's layer after its shapes, as one undo step. Each file goes to the glyph named by its base name (A.svg into A), or to the glyph at the same position in `glyphs`. A file whose glyph does not exist is listed in `unmatched`, or with add the glyph is created. unscaled reads one font unit per SVG unit, or per point of a PDF or EPS. A drawing whose box (`viewBox` or width and height, page, bounding box) is as high as the letter field, from the master's descender to its ascender, keeps its place in it, the top of the box at the ascender; any other drawing is moved up or down until its lowest point is on the baseline. em scales the drawing's box to the em with its top edge at the ascender. Coordinates are rounded to the grid; styling is dropped and named in `notes`; a PDF path's line width is kept as its stroke width. A PDF gives the paths of its first page. A file whose glyph is locked is listed in `skipped`. A file that cannot be read is listed in `failed`; when no file is imported and one failed, the command fails. At most 4096 files and 2,000,000 nodes. With `as` icons or glyphs each file becomes a glyph of its own, drawn in every master, and `glyphs`, `layer`, `side`, `allMasters`, `onMissingGlyph` and `scale` are refused; the parameters from `size` on are for `as` only. icons: the category is Symbol, and the codes go up from `unicodeFrom` in the order of the files, past those the font has. glyphs: code and category follow from the name. size: artboard puts the artboard from the descender to the ascender (a drawing without one becomes as high as a capital), capHeight and xHeight make the drawing that high on the baseline, original takes a unit of the file for a unit of the font; the default is artboard when an SVG file has one, else capHeight. width: the artboard's, or the drawing's with `sidebearings` on both sides, which a drawing without an artboard always gets. `names` has one entry for each file, null for the file's own name. `existing` says what a file does whose name is taken, for all or for each file: add puts it beside the other as name.1; the default is replace for a glyph with nothing drawn, else add. part: the one file is drawn in the one glyph of `glyphs`, after the shapes of `layer` on `side`, at `size`; its name, code and category stay, and `unicodeFrom`, `names` and `existing` are refused. With `allMasters`, and while the glyph has no drawing in any master, it goes into every master, fitted to each; on a background, and on a layer that is no master's, it stays alone. width keep leaves the advance width, which is the default for a glyph with a drawing and the only one on a background; the artboard's left edge then goes to 0, and with original nothing moves sideways. file.importPlan tells what it would do → {imported: [{file, glyph, paths, unicode?, layers?: [ids] (with part), notes?}], added: [names], replaced?: [names] (with icons and glyphs), leftOut?: [files] (with icons and glyphs), unmatched: [files], failed: [{file, error}], skipped: [{file, glyph, reason}], selection? (with part): the new paths on `layer`}",
+            "{files: [paths], glyphs?: [names], layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", onMissingGlyph?: \"add\" | \"skip\" (default skip), scale?: \"unscaled\" | \"em\" (default unscaled), as?: \"icons\" | \"glyphs\" | \"part\", size?: \"artboard\" | \"capHeight\" | \"xHeight\" | \"original\", width?: \"artboard\" | \"sidebearings\" | \"keep\" (default artboard), sidebearings?: number (default 50 of 1000 units per em), unicodeFrom?: hex | number | \"none\" (default the first free code from E001), names?: [name | null], existing?: \"replace\" | \"add\" | \"skip\" | [these or null], allMasters?: bool (default false)} imports SVG, EPS or PDF files (EPS by its `%!` or DOS EPS header, PDF by its `%PDF-` header) as outlines, added to the glyph's layer after its shapes, as one undo step. Each file goes to the glyph named by its base name (A.svg into A), or to the glyph at the same position in `glyphs`. A file whose glyph does not exist is listed in `unmatched`, or with add the glyph is created. unscaled reads one font unit per SVG unit, or per point of a PDF or EPS. A drawing whose box (`viewBox` or width and height, page, bounding box) is as high as the letter field, from the master's descender to its ascender, keeps its place in it, the top of the box at the ascender; any other drawing is moved up or down until its lowest point is on the baseline. em scales the drawing's box to the em with its top edge at the ascender. Coordinates are rounded to the grid; styling is dropped and named in `notes`; a PDF path's line width is kept as its stroke width; with `as` an SVG is read as it looks in one colour: lines keep their thickness, white is cut out of what is below it, and what has no paint is not read. A PDF gives the paths of its first page. A file whose glyph is locked is listed in `skipped`. A file that cannot be read is listed in `failed`; when no file is imported and one failed, the command fails. At most 4096 files and 2,000,000 nodes. With `as` icons or glyphs each file becomes a glyph of its own, drawn in every master, and `glyphs`, `layer`, `side`, `allMasters`, `onMissingGlyph` and `scale` are refused; the parameters from `size` on are for `as` only. icons: the category is Symbol, and the codes go up from `unicodeFrom` in the order of the files, past those the font has. glyphs: code and category follow from the name. size: artboard puts the artboard from the descender to the ascender (a drawing without one becomes as high as a capital), capHeight and xHeight make the drawing that high on the baseline, original takes a unit of the file for a unit of the font; the default is artboard when an SVG file has one, else capHeight. width: the artboard's, or the drawing's with `sidebearings` on both sides, which a drawing without an artboard always gets. `names` has one entry for each file, null for the file's own name. `existing` says what a file does whose name is taken, for all or for each file: add puts it beside the other as name.1; the default is replace for a glyph with nothing drawn, else add. part: the one file is drawn in the one glyph of `glyphs`, after the shapes of `layer` on `side`, at `size`; its name, code and category stay, and `unicodeFrom`, `names` and `existing` are refused. With `allMasters`, and while the glyph has no drawing in any master, it goes into every master, fitted to each; on a background, and on a layer that is no master's, it stays alone. width keep leaves the advance width, which is the default for a glyph with a drawing and the only one on a background; the artboard's left edge then goes to 0, and with original nothing moves sideways. file.importPlan tells what it would do → {imported: [{file, glyph, paths, unicode?, layers?: [ids] (with part), notes?}], added: [names], replaced?: [names] (with icons and glyphs), leftOut?: [files] (with icons and glyphs), unmatched: [files], failed: [{file, error}], skipped: [{file, glyph, reason}], selection? (with part): the new paths on `layer`}",
             has_doc,
             import_outlines
         ).files(const { &[FileParam::read("files")] }),
@@ -900,10 +900,19 @@ pub(super) fn read_bytes(path: &str) -> Result<Vec<u8>> {
     crate::io::read_file(std::path::Path::new(path))
 }
 
+/// What is read of an SVG drawing.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Looks {
+    /// Its outlines alone, as every drawing is pasted.
+    Outlines,
+    /// The drawing as it looks in one colour (`read_svg_painted`).
+    Painted,
+}
+
 /// The drawing in `bytes`, read at one font unit per SVG unit or point with the top of its page at `top`; with `em` its page
 /// becomes that high, and its left edge goes to 0. PDF and EPS files are told apart by their headers; everything else is
 /// read as SVG.
-pub(super) fn read_drawing(bytes: &[u8], top: f64, em: Option<f64>) -> Result<Drawing> {
+pub(super) fn read_drawing(bytes: &[u8], top: f64, em: Option<f64>, looks: Looks) -> Result<Drawing> {
     let placement = em.map_or(Placement::Unscaled { top }, |units_per_em| Placement::FitEm { units_per_em, ascender: top });
     if looks_like_eps(bytes) {
         let read = read_eps(bytes, placement).map_err(|e| EngineError::Io(e.to_string()))?;
@@ -915,7 +924,8 @@ pub(super) fn read_drawing(bytes: &[u8], top: f64, em: Option<f64>) -> Result<Dr
         let page = read.frame.map(|frame| Page::of_points(frame, top));
         Ok(Drawing { paths: read.paths, notes: read.dropped.summary(), page, svg: false })
     } else {
-        let read = read_svg(bytes, placement).map_err(|e| EngineError::Io(e.to_string()))?;
+        let read = if looks == Looks::Painted { read_svg_painted(bytes, placement) } else { read_svg(bytes, placement) };
+        let read = read.map_err(|e| EngineError::Io(e.to_string()))?;
         let [left, y, width, height] = read.frame;
         let page = Page { left, top: top - y, width, height, stated: read.artboard };
         Ok(Drawing { paths: read.paths, notes: read.dropped.summary(), page: Some(page), svg: true })
@@ -1027,7 +1037,7 @@ fn import_outlines(s: &mut Session, p: &Value) -> Result<Value> {
         let master = font.master(&master_id)?;
         let ascender = font.metric_pos(master, metric::ASCENDER, em * 0.8);
         let descender = font.metric_pos(master, metric::DESCENDER, -em * 0.2);
-        let read = read_bytes(file).and_then(|bytes| read_drawing(&bytes, ascender, fit_em.then_some(em)));
+        let read = read_bytes(file).and_then(|bytes| read_drawing(&bytes, ascender, fit_em.then_some(em), Looks::Outlines));
         let Drawing { mut paths, notes, page, .. } = match read {
             Ok(read) => read,
             Err(e) => {

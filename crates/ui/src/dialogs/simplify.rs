@@ -12,6 +12,8 @@ use crate::places::kit::panel::{Number, Slider};
 const SMOOTHING: Custom = Custom { name: "smoothing", check, row: Some(row) };
 const USUAL: f64 = 25.0;
 const MOST: f64 = 100.0;
+/// The width of the slider with its field.
+const WIDE: f32 = 260.0;
 
 pub fn fields(_: &Session) -> Vec<Field> {
     let doc = "How far the curves may move: 0 hardly, 100 gives the calmest line";
@@ -30,7 +32,11 @@ fn row(ui: &mut Ui, fields: &mut DialogFields, _: &mut CustomContext, field: &Fi
     };
     let now = now.unwrap_or(USUAL);
     let label = field.shown_label(&Tongue::of(ui)).into_owned();
-    let shown = ui.scope(|ui| Slider::new(Number::new(&label, Some(now)).unit("%").decimals(0).range(0.0..=MOST)).show(ui));
+    let shown = ui.scope(|ui| {
+        // The slider takes all the room there is, and a window that fits what it shows offers the whole screen.
+        ui.set_max_width(WIDE.min(ui.available_width()));
+        Slider::new(Number::new(&label, Some(now)).unit("%").decimals(0).range(0.0..=MOST)).show(ui)
+    });
     let start = shown.response.id.with("start");
     if let Some(to) = shown.inner.and_then(|turn| crate::places::shared::turned::value(ui, start, now, turn)) {
         fields.set(field.key.clone(), FieldValue::Json(json!(to)));

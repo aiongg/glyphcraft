@@ -118,6 +118,8 @@ const PREVIEW: Vec2 = Vec2::new(300.0, 300.0);
 /// the body has its room from the start.
 const COLUMNS: [f32; 3] = [PREVIEW.x, 270.0, 340.0];
 const BETWEEN: f32 = 16.0;
+/// The least width of the last column.
+const LEAST_COLUMN: f32 = 240.0;
 const HEIGHT: f32 = 400.0;
 /// Pixels per point of the preview's picture, against the size it is shown at.
 const PREVIEW_DENSITY: f64 = 2.0;
@@ -973,9 +975,12 @@ pub use printer::PrinterHalf;
 /// The dialog's body: the preview, what the pages show, the printer, Print and Save as PDF….
 pub fn view(ui: &mut Ui, m: &PrintModel, preview: &mut Preview, text: &mut LateText, printer: &mut PrinterHalf, sent: &mut Vec<Msg>) {
     let words = Env::of(ui).words::<PrintWords>();
-    let wide = COLUMNS.iter().sum::<f32>() + 2.0 * BETWEEN;
-    let (room, _) = ui.allocate_exact_size(Vec2::new(wide, HEIGHT), Sense::hover());
+    // A window too small for the dialog takes it from the last column, whose texts wrap.
+    let lacks = if ui.is_sizing_pass() { 0.0 } else { (COLUMNS.iter().sum::<f32>() + 2.0 * BETWEEN - ui.available_width()).max(0.0) };
     let [first, second, third] = COLUMNS;
+    let third = (third - lacks).max(LEAST_COLUMN);
+    let wide = first + second + third + 2.0 * BETWEEN;
+    let (room, _) = ui.allocate_exact_size(Vec2::new(wide, HEIGHT), Sense::hover());
     let mut low = room.bottom();
     let mut column = |ui: &mut Ui, left: f32, wide: f32, name: &str, add: &mut dyn FnMut(&mut Ui)| {
         let rect = Rect::from_min_size(room.min + Vec2::new(left, 0.0), Vec2::new(wide, HEIGHT));

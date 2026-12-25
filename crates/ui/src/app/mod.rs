@@ -102,6 +102,9 @@ pub struct ViewState {
     /// The glyph the glyph panels show; `None` shows the font's first glyph. This field and `canvas`, `text`'s text,
     /// `layers`' master and picked layers and `edit_background` belong to the live Edit View tab (`tabs`).
     pub glyph: Option<String>,
+    /// While the window with places is lent out, the name of the weight one holds when it lies between masters: `layers` then
+    /// still names a master, which commands must not take for the one in use. Read it with `GlyphCraftApp::between`.
+    pub between: Option<String>,
     /// The Edit View tabs beside Font View, the showing one and the closed ones (`shell::tabs`).
     pub tabs: crate::shell::tabs::EditTabs,
     /// The dock: which panels show where.
@@ -212,6 +215,7 @@ impl Default for ViewState {
             tool: "select",
             tools_last_used: Tracked::default(),
             glyph: None,
+            between: None,
             tabs: Default::default(),
             workspace: dock::default_workspace(),
             lent: Default::default(),
@@ -403,7 +407,8 @@ impl GlyphCraftApp {
         let window = ctx.clone();
         let ctx = ctx.clone();
         let (files, panels) = craft::dialogs::service::FileService::new(craft::host::Wake::new(move || ctx.request_repaint()));
-        let host = Host::builder(APP).i18n(Arc::new(i18n)).lang(craft::i18n::Lang::EN).jobs(craft::host::default_jobs()).files(Arc::new(files)).build();
+        let host =
+            Host::builder(APP).i18n(Arc::new(i18n)).lang(craft::i18n::Lang::EN).jobs(craft::host::default_jobs()).files(Arc::new(files)).build();
         let mut app = GlyphCraftApp::new(Session::new(), Arc::new(host));
         app.file_panels = Some(panels);
         // The first frame already asks for the theme.
@@ -688,7 +693,14 @@ impl GlyphCraftApp {
                 about.show(self)?;
                 let inner = match *inner {
                     // The letters it goes into are those chosen in the font it is about.
-                    Msg::Run(command) => Self::route(crate::canvas::images::drop::picked(self, command)),
+                    Msg::Run(command) => {
+                        // The weight may be another one than when the files were asked for.
+                        let off = crate::canvas::images::drop::takes_layer(&command.id).then(|| targets::between_masters(self, &command));
+                        if let Some(why) = off.flatten() {
+                            return Err(why);
+                        }
+                        Self::route(crate::canvas::images::drop::picked(self, command))
+                    }
                     other => other,
                 };
                 self.apply_now(inner, ask_files, origin)
@@ -823,7 +835,8 @@ impl GlyphCraftApp {
                 let exported = if origin == Origin::Person { export_results::after_run(self, &command.id, &reply) } else { None };
                 let drawing = drew || (self.tools.by_tool && self.tools.drawing());
                 let told = of_masters.filter(|_| !drawing).zip(font_before).zip(self.session.font().ok());
-                let told = told.and_then(|((asked, before), font)| crate::shell::every_master::message_in(&self.tongue, &before, font, &asked, &reply));
+                let told =
+                    told.and_then(|((asked, before), font)| crate::shell::every_master::message_in(&self.tongue, &before, font, &asked, &reply));
                 if let Some(mut told) = told {
                     // What the command itself warns of. The layers it left alone are in the message.
                     let warns = own.as_ref().filter(|(_, own)| own.get("matched").is_none()).and_then(|(one, own)| self.notice(&one.id, own));
@@ -1162,6 +1175,9 @@ impl GlyphCraftApp {
                     self.sent.extend(result?);
                     return Ok(None);
                 }
+                if let Some(why) = targets::between_masters(self, &fired) {
+                    return Err(why);
+                }
                 // An extension's menu row fills in the filter or macro it runs.
                 let fired = menus_dynamic::fill_targets(self, fired)?;
                 // A row that gives its command a word gets the targets; a selection an item cannot take refuses it.
@@ -1288,6 +1304,10 @@ impl GlyphCraftApp {
                 }
                 continue;
             }
+            // craft lets these commands through from every dialog. While one waits for an answer they do nothing.
+            if self.dialogs.modal && catalog::is_for_the_file(&command.id) {
+                continue;
+            }
             // A held tool key fires again on release; the tool stays.
             if fired.phase != FirePhase::Release
                 && !crate::dialogs::windows::closes_window(self, &command, fired.source)
@@ -1331,6 +1351,7 @@ impl ShellApp for GlyphCraftApp {
             #[cfg(target_arch = "wasm32")]
             timing::frame(None);
         }
+        craft_ext::ui::runtime::keys::commands::install(ctx);
         // Edit says it for its own Text tool.
         craft_ext::ui::runtime::keys::gate::writing(ctx, crate::canvas::text::text_mode(&self.view));
         native_menu::run_clicks(self, ctx);

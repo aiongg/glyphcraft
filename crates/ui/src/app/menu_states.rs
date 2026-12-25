@@ -7,6 +7,7 @@
 //! |---|---|---|
 //! | No glyph chosen ([`GlyphCraftApp::targets_chosen`]) | every command that takes targets | `<label>: select a glyph first`, the refusal firing it gives |
 //! | Font View in front with glyphs selected | commands that act on one layer or its nodes, paths, anchors… and not on whole glyphs | `edit a glyph first`, `edit a glyph and select … first` |
+//! | A weight held that is calculated from masters (`ViewState::between`) | commands that change the drawing that shows, but for the clipboard's and Delete | `no drawing is open at <weight>: …` |
 //! | A glyph in the edit view | commands whose objects the canvas selection does not supply ([`item_state::supplies`]) | `select … first` |
 //!
 //! A selected placed image supplies the commands that take `image` (Move, Delete, the transformations), with or without
@@ -102,6 +103,8 @@ pub fn refresh(app: &mut GlyphCraftApp) {
     let checks = checks(app);
     app.catalog.set_checks(checks);
     app.catalog.set_places(app.places.is_some());
+    let font_view = app.font_view_shows();
+    app.catalog.set_font_view(font_view);
     if app.tools.toolbox.busy() {
         return;
     }
@@ -131,6 +134,7 @@ fn greyed_key(app: &GlyphCraftApp) -> u64 {
     app.font_view_targets().hash(&mut h);
     app.view.font_view.selected.hash(&mut h);
     app.view.glyph.hash(&mut h);
+    app.between().hash(&mut h);
     app.view.edit_background.hash(&mut h);
     crate::canvas::text::text_mode(&app.view).hash(&mut h);
     app.places.as_ref().map(|places| (places.has_pane(true), places.has_pane(false))).hash(&mut h);
@@ -154,6 +158,12 @@ pub fn greyed(app: &GlyphCraftApp) -> Vec<(&'static str, String)> {
     let image = canvas.is_some() && crate::canvas::images::is_selected(app);
     for spec in glyphcraft_engine::cmd::command_specs() {
         if spec.menu.is_empty() || menu_needs::NEEDS.contains(&spec.id) {
+            continue;
+        }
+        // Those of the Edit menu may be for a caret or a list; on the canvas they say so when they are fired.
+        let elsewhere = text_mode || EDIT_ROWS.contains(&spec.id) || spec.id == "edit.delete";
+        if !elsewhere && let Some(why) = super::targets::off_between(app, spec) {
+            out.push((spec.id, why));
             continue;
         }
         if let Some(why) = super::item_targets::refusal(app, canvas.as_ref(), spec.id) {

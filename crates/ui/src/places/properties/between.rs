@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use crate::app::models::hoi::HoiBox;
 use crate::panels::hoi_timing;
 use crate::places::PlaceCx;
+use crate::places::edit::outline::is_between;
 use crate::places::kit::panel::{Button, Choice, List, Number, Section, follow, one, pair, row};
 use crate::places::tokens::Look;
 
@@ -60,6 +61,9 @@ fn choose(ui: &mut Ui, rect: Rect, name: &str, now: &str, choices: &[(&str, &Lab
 }
 
 pub fn show(ui: &mut Ui, cx: &mut PlaceCx<'_>) {
+    if is_between(cx) {
+        return;
+    }
     let app = cx.old_window();
     let tool = app.view.tool == glyphcraft_tools::hoi::ID;
     let clock = app.models.sweep_position();

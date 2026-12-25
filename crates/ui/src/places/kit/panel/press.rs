@@ -120,11 +120,18 @@ pub struct IconButton<'a> {
     flies: bool,
     quiet: bool,
     words: &'a str,
+    why: &'a str,
 }
 
 impl<'a> IconButton<'a> {
     pub fn new(icon: Icon, name: &'a str) -> IconButton<'a> {
-        IconButton { icon, name, key: "", on: None, off: false, flies: false, quiet: false, words: "" }
+        IconButton { icon, name, key: "", on: None, off: false, flies: false, quiet: false, words: "", why: "" }
+    }
+
+    /// Off for the reason `why`, which its tooltip gives; no reason leaves it as it is.
+    #[must_use]
+    pub fn off_for(self, why: Option<&'a str>) -> Self {
+        why.map_or(self, |why| IconButton { off: true, why, ..self })
     }
 
     #[must_use]
@@ -202,7 +209,11 @@ impl<'a> IconButton<'a> {
             let corner = [at, at - vec2(part::XS, 0.0), at - vec2(0.0, part::XS)].map(|at| way.pos(at)).to_vec();
             ui.painter().add(Shape::convex_polygon(corner, faded(look.quiet, self.off), egui::Stroke::NONE));
         }
-        tip(ui, response, self.name, self.key)
+        if self.why.is_empty() {
+            tip(ui, response, self.name, self.key)
+        } else {
+            tip(ui, response, &format!("{}: {}", self.name, self.why), self.key)
+        }
     }
 
     /// Shows it in `rect` as the trash can of `thing`, which is what is selected in this part of the window: Delete and

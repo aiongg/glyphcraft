@@ -741,10 +741,17 @@ impl Places {
         self.old_models_due = true;
     }
 
+    /// The name of the weight one holds when it lies between masters and has no drawing that is open.
+    pub fn between(&self) -> Option<String> {
+        let weight = self.doc.as_ref()?.weights.get(self.active().focus.weight)?;
+        weight.drawn.is_none().then(|| weight.name.clone())
+    }
+
     /// Points the old window at the letter and weight one holds: commands of the menus take their targets from it.
     /// Edit while one draws, and Glyphs, keep it there themselves; beside Edit, Glyphs takes it only for the command.
     pub fn point(&self, app: &mut GlyphCraftApp) {
         let slot = self.active();
+        app.view.between = self.between();
         let Some(doc) = &self.doc else { return };
         let master = doc.weights.get(slot.focus.weight).and_then(|w| w.nearest());
         if !slot.points_itself() {
@@ -996,6 +1003,7 @@ impl Places {
 /// Shows the window for one frame. The state is taken out of the app for the pass, so places can be lent both.
 pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
     let Some(mut places) = app.places.take() else { return };
+    app.view.between = places.between();
     let begun = timing::clock();
     // Before a place reads the font.
     places.give_left(app);
@@ -1334,8 +1342,8 @@ fn window_key(places: &mut Places, app: &mut GlyphCraftApp, second: bool, press:
         return;
     }
     // The menus' own undo is off until there is a step; a change still open, and what a place takes back itself, goes all
-    // the same. A step of the font comes here when a window beside the font has the keyboard: craft keeps the app's
-    // commands from a button or a list there.
+    // the same. A step of the font comes here when a window beside the font has the keyboard: craft keeps Undo
+    // and Redo from a button or a list there.
     let refused = |id: &str, can: fn(&Doc) -> bool| places.doc.as_ref().is_some_and(|doc| can(doc)) && app.catalog.custom().get(id).is_none();
     let undoes = app.session.interaction().is_some() || places.undoes() || refused("edit.undo", |doc| doc.can_undo);
     let redoes = places.redoes() || refused("edit.redo", |doc| doc.can_redo);
