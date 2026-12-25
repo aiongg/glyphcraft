@@ -269,6 +269,66 @@ fn an_edit_stops_the_background_compile() {
     assert!(!app.view.font_info.features.compiling);
 }
 
+/// An app whose document, saved in a new folder, has a feature that includes `rules.fea`, compiled in the background with
+/// `rules` in that file; and the file.
+fn compiled_with_include(tag: &str, rules: &str) -> (GlyphCraftApp, std::path::PathBuf) {
+    use crate::shell::feature_work::step;
+    let dir = std::env::temp_dir().join(format!("glyphcraft-tabs-include-{tag}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a folder");
+    let file = dir.join("rules.fea");
+    std::fs::write(&file, rules).expect("written");
+    let font = Session::with_document().font().expect("a font").clone();
+    let mut session = Session::new();
+    session.add_document(font, Some(dir.join("Font.glyphcraft"))).expect("added");
+    let host = Host::builder(APP).jobs(Arc::new(craft::host::InlineJobs)).build();
+    let mut app = GlyphCraftApp::with_edit_tab(session, Arc::new(host));
+    app.sent.push(Msg::run("font.features.addFeature", json!({ "tag": "liga", "automatic": false, "code": "include(rules.fea);" })));
+    app.sent.push(shell("font.info", json!({ "tab": "features" })));
+    app.drain();
+    for now in [1.0, 1.6, 1.7] {
+        step(&mut app, now);
+    }
+    (app, file)
+}
+
+/// An included file that another program changed is compiled in the background once the window looked at the disk again.
+#[test]
+fn a_changed_included_file_is_compiled_in_the_background_after_a_look() {
+    use crate::shell::feature_work::step;
+    use glyphcraft_engine::feature_state::SessionFeaturesExt as _;
+    let (mut app, file) = compiled_with_include("changed", "sub a by b;\n");
+    let first = app.session.feature_state().expect("compiled");
+    assert!(!first.has_errors(), "{:?}", first.diagnostics);
+    std::fs::write(&file, "sub a by b;\nsub c by qq;\n").expect("written");
+    for now in [10.0, 10.6, 10.7] {
+        step(&mut app, now);
+    }
+    assert!(app.session.feature_state().is_some_and(|state| Arc::ptr_eq(&state, &first)), "no look yet");
+    app.session.look_again();
+    for now in [20.0, 20.6, 20.7] {
+        step(&mut app, now);
+    }
+    let state = app.session.feature_state().expect("compiled");
+    assert!(state.has_errors(), "the file as it is now names a glyph the font does not have");
+    assert!(state.is_current(&app.session, app.session.doc().expect("a document")));
+    let _ = std::fs::remove_dir_all(file.parent().expect("a folder"));
+}
+
+/// Included files too large to follow count as changed after every look; they start no compile, which would never end.
+#[test]
+fn included_files_too_large_to_follow_start_no_background_compile() {
+    use crate::shell::feature_work::step;
+    use glyphcraft_engine::feature_state::SessionFeaturesExt as _;
+    let (mut app, file) = compiled_with_include("large", &format!("{}sub a by b;\n", "# filler\n".repeat(600_000)));
+    let first = app.session.feature_state().expect("compiled");
+    for now in [10.0, 10.6, 10.7] {
+        app.session.look_again();
+        step(&mut app, now);
+    }
+    assert!(app.session.feature_state().is_some_and(|state| Arc::ptr_eq(&state, &first)));
+    let _ = std::fs::remove_dir_all(file.parent().expect("a folder"));
+}
+
 /// The Exports tab compiles the shown instance's feature parameters as a job: the problem shows once it landed, goes
 /// with the code it was found in, and a result for a revision before is dropped.
 #[test]
