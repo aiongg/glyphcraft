@@ -403,6 +403,21 @@ impl Places {
         self.kept.borrow_mut().follow(given);
     }
 
+    /// The part `name` of the work, as the places have it now.
+    pub fn kept_work(&self, name: &str) -> Value {
+        self.note_work();
+        self.kept.borrow().work.get(name).cloned().unwrap_or_default()
+    }
+
+    /// Keeps `value` as the part `name` of `place`, which has it on both sides from here on.
+    pub fn keep_work(&mut self, place: &'static str, name: &'static str, value: Value) {
+        for made in self.slots_mut().filter_map(|slot| slot.made.get_mut(place)) {
+            made.take_work(name, &value);
+        }
+        self.note_work();
+        self.kept.borrow_mut().work.keep(name, value);
+    }
+
     /// Keeps the texts of the panel Scripts, which the whole window has in common (`app::script_texts`).
     pub fn keep_scripts(&self, texts: Value) {
         self.kept.borrow_mut().work.keep(work::SCRIPTS, texts);

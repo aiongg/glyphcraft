@@ -220,7 +220,9 @@ fn paths_kept_for_later_stay_inside_the_automation_roots() {
     let states = json!({
         "release": {"files": {"folders": {"/fonts/A.glyphcraft": outside, "/fonts/B.glyphcraft": base.join("root")}}},
         "compare": {"files": [outside.join("a.ttf"), base.join("root/a.ttf")]},
-        "proof": {"file": outside.join("a.txt")},
+        "proof": {"file": outside.join("a.txt"), "templates": {
+            "Out": {"text": "file", "file": outside.join("a.txt")}, "In": {"text": "file", "file": base.join("root/a.txt")}, "None": {},
+        }},
     });
     t.ok("engine.execute", json!({"command": "places.arrange", "params": {"window": {"first": {"place": "weights", "states": states}}}}));
     t.frames(2);
@@ -228,6 +230,7 @@ fn paths_kept_for_later_stay_inside_the_automation_roots() {
     assert_eq!(work["release.folders"], json!({"/fonts/B.glyphcraft": base.join("root")}));
     assert_eq!(work["compare.files"], json!([base.join("root/a.ttf")]));
     assert_eq!(work["proof.file"], json!(null));
+    assert_eq!(work["proof.templates"], json!({"In": {"text": "file", "file": base.join("root/a.txt")}, "None": {}}));
     let _ = std::fs::remove_dir_all(&base);
 }
 

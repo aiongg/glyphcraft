@@ -633,6 +633,63 @@ fn rows(t: &mut TestApp, name: &str) -> Vec<String> {
     shown
 }
 
+/// Opens the menu of the pane, which stands furthest to the right.
+fn open_menu(t: &mut TestApp) {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    let menus = all["elements"].as_array().unwrap().iter().filter(|e| e["label"] == "Panel Menu");
+    let dots = menus.max_by(|a, b| a["rect"][0].as_f64().unwrap().total_cmp(&b["rect"][0].as_f64().unwrap())).unwrap();
+    t.ok("ui.click", json!({"element": dots["id"]}));
+    t.frames(4);
+}
+
+/// Save as Template… asks for a name; the menu then takes the settings back, also in a font without the instance, replaces and
+/// deletes them. What the template was saved without is as at first again.
+#[test]
+fn a_template_brings_the_settings_back_in_another_font() {
+    let mut t = started();
+    go(&mut t, json!({"place": "proof", "weight": 2}));
+    let set = json!({"page": "text", "text": "capitals", "columns": {"text": 3}, "paper": "cream", "lead": 120, "features": {"onum": true}});
+    restore(&mut t, set.clone());
+    open_menu(&mut t);
+    pick_row(&mut t, "Save as Template…");
+    t.ok("ui.dialog.set", json!({"field": "saveAs", "value": "Mine"}));
+    t.ok("ui.dialog.confirm", json!({}));
+    t.frames(3);
+    let state = |t: &TestApp| t.app.places.as_ref().unwrap().first.made["proof"].save();
+    let weight = |t: &TestApp| t.app.places.as_ref().unwrap().view_of(&t.app.view.state, false).unwrap().weight;
+    let saved = state(&t);
+    let change = |t: &mut TestApp| {
+        restore(t, json!({"page": "kerning", "text": "sample", "columns": {"text": 1}, "points": {"text": 30}, "paper": "black", "features": {}}));
+        go(t, json!({"place": "proof", "weight": 0}));
+    };
+    let menu = |t: &mut TestApp, row: &str| {
+        open_menu(t);
+        pick_row(t, row);
+        pick_row(t, "Mine");
+        t.frames(4);
+    };
+    change(&mut t);
+    menu(&mut t, "Apply Template");
+    assert_eq!((state(&t), weight(&t)), (saved.clone(), 2));
+
+    // A font of one master has no such instance: the held one stays.
+    t.ok("engine.execute", json!({"command": "file.new", "params": {}}));
+    t.frames(3);
+    go(&mut t, json!({"place": "proof"}));
+    change(&mut t);
+    menu(&mut t, "Apply Template");
+    assert_eq!((state(&t), weight(&t)), (saved, 0));
+
+    restore(&mut t, json!({"paper": "white"}));
+    menu(&mut t, "Replace Template");
+    let kept = |t: &TestApp| t.app.places.as_ref().unwrap().stored_value()["work"]["proof.templates"].clone();
+    assert_eq!((&kept(&t)["Mine"]["paper"], &kept(&t)["Mine"]["features"]), (&json!("white"), &set["features"]));
+    let none = json!({"command": "places.proofTemplate", "params": {"name": "Other"}});
+    assert!(t.error("engine.execute", none).contains("no template"));
+    menu(&mut t, "Delete Template");
+    assert_eq!(kept(&t), json!(null));
+}
+
 /// The list of the texts, whose value is the one that shows.
 fn text_list(t: &mut TestApp) -> serde_json::Value {
     let all = t.ok("ui.elements", json!({"role": "comboBox", "limit": 2000}));

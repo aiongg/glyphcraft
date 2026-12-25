@@ -6,6 +6,7 @@
 //! | [`kinds`] | what one chooses: the page, its text, the paper |
 //! | [`texts`] | the sample texts, by language, for what the font has |
 //! | [`text_file`] | a text from a file |
+//! | [`templates`] | the settings kept under a name |
 //! | [`pairs`] | the text of the page Kerning |
 //! | [`page`] | the paper: paragraphs, their columns and lines, the letter one presses |
 //! | [`styles`] | the styles that show below each other |
@@ -24,9 +25,11 @@ pub mod pairs;
 pub mod pane;
 pub mod set;
 pub mod styles;
+pub mod templates;
 pub mod text_file;
 pub mod texts;
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -35,6 +38,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Key, Response, Ui};
 use glyphcraft_engine::HistoryEntry;
+use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_model::Font;
 use serde_json::{Map, Value, json};
 
@@ -44,6 +48,7 @@ pub use self::kinds::{Format, Page, Paper, To, Wording};
 use self::page::{Block, Mark, Sheet};
 use self::set::Shapers;
 use self::styles::Styles;
+use self::templates::Templates;
 use self::text_file::{News, TextFile};
 use super::features::due::Due;
 use super::shared::mine::{Shelf, Texts};
@@ -59,6 +64,10 @@ craft::ui::words! {
         title: "glyphcraftProof.title" = "Proof";
         menu: "glyphcraftProof.menu" = "Panel Menu";
         template: "glyphcraftProof.template" = "Save as Template…";
+        /// The kept templates stand beside each of these three.
+        apply_template: "glyphcraftProof.applyTemplate" = "Apply Template";
+        replace_template: "glyphcraftProof.replaceTemplate" = "Replace Template";
+        delete_template: "glyphcraftProof.deleteTemplate" = "Delete Template";
         compare: "glyphcraftProof.compare" = "Compare with Other Font…";
         previous: "glyphcraftProof.previous" = "Previous Page";
         next: "glyphcraftProof.next" = "Next Page";
@@ -314,6 +323,9 @@ pub struct Proof {
     kept: Texts,
     /// The file one chose a text from.
     file: TextFile,
+    /// The templates on this computer, and the place of the one that was picked in the menu.
+    templates: Templates,
+    picked: Rc<Cell<Option<usize>>>,
     /// The texts taken from this computer, the last one at the end.
     removed: Vec<Removed>,
     /// Whether Undo and Redo are about one of them now, whatever the font has to undo or to redo.
@@ -366,6 +378,8 @@ impl Default for Proof {
             own: BTreeMap::new(),
             kept: Texts::new("proof.texts", texts::MAX_TEXT),
             file: TextFile::default(),
+            templates: Templates::new(),
+            picked: Rc::default(),
             removed: Vec::new(),
             undoes: false,
             redoes: false,
@@ -591,6 +605,27 @@ impl Proof {
         }
     }
 
+    /// Takes the settings of a template. An instance the font lacks leaves the held one, and a switch of a feature it lacks
+    /// waits for a font that has it.
+    fn apply(&mut self, template: &Value, cx: &mut PlaceCx<'_>) {
+        // What a template leaves out is as at first.
+        (self.language, self.mine, self.from, self.mark) = (None, None, None, None);
+        self.points.clear();
+        self.columns.clear();
+        self.features.clear();
+        if let Some(path) = template.get("file").and_then(Value::as_str).and_then(|path| text_file::path(path).ok()) {
+            self.file.choose(path);
+        }
+        self.restore(template);
+        self.read_file();
+        let Some(name) = template.get("instance").and_then(Value::as_str) else { return };
+        let doc = Rc::clone(&cx.view.doc);
+        let all = self.styles.of(&doc, || cx.old_window().session.designspace().ok());
+        if let Some(style) = all.list.iter().find(|style| style.name == name) {
+            cx.move_to(styles::stand(&doc, style));
+        }
+    }
+
     /// Opens the Print dialog with the page that shows, or with `file` asks where to save it as a PDF file.
     fn print(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>, file: bool) {
         let words = Env::of(ui).words::<ProofWords>();
@@ -723,7 +758,10 @@ impl Place for Proof {
         self.kept.settle();
     }
 
-    fn open(&mut self, at: &Value, _: &mut PlaceCx<'_>) {
+    fn open(&mut self, at: &Value, cx: &mut PlaceCx<'_>) {
+        if let Some(template) = at.get("template").filter(|template| template.is_object()) {
+            self.apply(template, cx);
+        }
         if let Some(path) = at.get("path").and_then(Value::as_str).and_then(|path| text_file::path(path).ok()) {
             self.file.choose(path);
             if !self.page.reads() {
@@ -790,7 +828,7 @@ impl Place for Proof {
     }
 
     fn work(&self) -> Vec<(&'static str, Value)> {
-        vec![("proof.texts", json!(self.own)), ("proof.file", self.file.kept())]
+        vec![("proof.texts", json!(self.own)), ("proof.file", self.file.kept()), (templates::PART, Value::Object(self.templates.clone()))]
     }
 
     fn take_work(&mut self, part: &str, value: &Value) {
@@ -801,6 +839,9 @@ impl Place for Proof {
         }
         if let Some(path) = value.as_str().filter(|_| part == "proof.file").and_then(|path| text_file::path(path).ok()) {
             self.file.choose(path);
+        }
+        if part == templates::PART {
+            self.templates = templates::read(value);
         }
     }
 

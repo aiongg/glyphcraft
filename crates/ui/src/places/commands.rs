@@ -9,7 +9,7 @@ use serde_json::Value;
 use super::edit::layers::{Peek, differs_from_saved};
 use super::edit::ligature;
 use super::frame::{self, Places, arrange};
-use super::proof::text_file;
+use super::proof::{templates, text_file};
 use super::{moved, used};
 use crate::app::GlyphCraftApp;
 use crate::app::clipboard::PasteKind;
@@ -53,6 +53,13 @@ const COMMANDS: &[UiCommand] = &[
         menu: &[],
         shortcut: None,
         params: "{window?: an arrangement as ui.inspect gives it (what it lacks takes its default; of texts and other work in it only what the window lacks is taken), name?: a kept workspace to take, saveAs?: a name to keep the arrangement under, which happens after `window` or `name` is taken, remove?: a kept workspace to delete} arranges the places and panels of the window; without parameters it asks for a name to keep the arrangement under",
+    },
+    UiCommand {
+        id: templates::COMMAND,
+        label: "Proof Template",
+        menu: &[],
+        shortcut: None,
+        params: "{name?: a kept template to take, saveAs?: a name to keep the settings of the proof under (one of the same name is replaced), remove?: a kept template to delete, second?: bool (the place beside the first; without it the side that shows Proof)} takes, keeps or deletes a template of Proof: its page, text, language, instance, size, line spacing, columns, format, paper and features; one of the three names is given, and without any it asks for a name to keep the settings under",
     },
     UiCommand {
         id: "view.leftPane",
@@ -281,6 +288,15 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             crate::dialogs::form::open(app, &ask, &serde_json::Map::new()).map(drop)
         }
         "places.arrange" => with(app, |places, app| arranged(places, app, p)),
+        templates::COMMAND if [templates::TAKE, templates::KEEP, templates::DELETE].iter().all(|key| p.get(*key).is_none_or(Value::is_null)) => {
+            if app.places.is_none() {
+                return Err("the window with places is not shown (window.newWindow)".into());
+            }
+            let ask = crate::dialogs::find(crate::dialogs::proof_templates::SAVE).ok_or("there is no dialog for the name")?;
+            let side = flag(p, "second")?.map(|second| ("second".to_string(), Value::Bool(second)));
+            crate::dialogs::form::open(app, &ask, &side.into_iter().collect()).map(drop)
+        }
+        templates::COMMAND => with(app, |places, app| proof_template(places, app, p)),
         TRANSFORM => transform(app),
         "view.leftPane" | "view.rightPane" => {
             let on = flag(p, "on")?;
@@ -688,6 +704,41 @@ fn kept_workspaces(places: &mut Places, p: &Value) -> Result<Option<arrange::Arr
         }
     }
     Ok(window)
+}
+
+/// `places.proofTemplate` with a name. Nothing changes before all that can fail is done.
+fn proof_template(places: &mut Places, app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
+    const NONE: &str = "there is no template with this name";
+    places.read(app);
+    let place = super::proof::DEF.id;
+    let shows = |places: &Places, second: bool| places.slot(second).is_some_and(|slot| slot.place == place);
+    let front = places.on_second && places.second.is_some();
+    let side = [front, !front].into_iter().find(|side| shows(places, *side)).unwrap_or(front);
+    let second = flag(p, "second")?.unwrap_or(side);
+    if places.slot(second).is_none() {
+        return Err("there is no place beside the first".into());
+    }
+    let mut kept = templates::read(&places.kept_work(templates::PART));
+    match (string(p, templates::TAKE)?, string(p, templates::KEEP)?, string(p, templates::DELETE)?) {
+        (Some(name), None, None) => {
+            let template = kept.remove(name).ok_or(NONE)?;
+            if places.doc.is_none() {
+                return Err("no font is open".into());
+            }
+            places.go(app, second, place, &serde_json::json!({ "template": template }));
+        }
+        (None, Some(name), None) => {
+            let now = if shows(places, second) { places.with(app, second, templates::now) } else { None };
+            let all = templates::with(kept, name, now.ok_or("Proof does not show")?)?;
+            places.keep_work(place, templates::PART, Value::Object(all));
+        }
+        (None, None, Some(name)) => {
+            kept.remove(name).ok_or(NONE)?;
+            places.keep_work(place, templates::PART, Value::Object(kept));
+        }
+        _ => return Err("give one of `name`, `saveAs` and `remove`".into()),
+    }
+    Ok(())
 }
 
 /// Has Edit carry out `what` ([`super::Place::open`]), where it shows.

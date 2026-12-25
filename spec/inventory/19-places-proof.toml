@@ -24,6 +24,37 @@ guesses = [
   "A file that changes while its text shows is read again only when one picks it again or the window opens.",
 ]
 
+[[command]]
+id = "places.proofTemplate"
+label = "Proof Template"
+menu = []
+shortcut = ""
+kind = "ui"
+params = "{name?: string (a kept template to take), saveAs?: string, remove?: string (a kept template to delete), second?: bool (the place beside the first; without it the side that shows Proof)}"
+area = "proofing"
+milestone = "M5"
+summary = "Keeps the settings of Proof under a name, takes them back or deletes them: the page, which text it reads, the language, the instance, the sizes and columns of the pages, the line spacing, format, paper and features. Templates stay on this computer and apply in every font; an instance or a feature the font lacks is left as it is. What a template names of a text is which one: one's own texts and text files stay where they are. Without a name it asks for the one to keep the settings under. The menu of the panel lists the kept ones, to apply, replace and delete."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+guesses = [
+  "A template of the same name is replaced; there is room for 40 templates, 64 KB together.",
+  "The zoom, and where a click on a letter leads, are no part of a template.",
+]
+
+[[panel]]
+id = "dialog.saveProofTemplate"
+label = "Save as Template"
+location = "dialog"
+controls = ["name"]
+area = "proofing"
+milestone = "M5"
+summary = "Asks for the name to keep the settings of Proof under. A template of the same name is replaced."
+ref = "docs/ui-places.md"
+status = "inferred"
+own = true
+notes = "A run-on-OK dialog over `places.proofTemplate` (`crates/ui/src/dialogs/proof_templates.rs`), opened by Save as Template… in the menu of Proof."
+
 [[behavior]]
 id = "places.proof.styles"
 area = "proofing"

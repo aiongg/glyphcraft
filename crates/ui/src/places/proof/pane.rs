@@ -6,13 +6,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use craft::host::PickRequest;
+use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Align, Align2, Color32, Layout, Rect, Ui, pos2, vec2};
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use serde_json::json;
 
 use super::effects::{self, Sample};
-use super::{Format, LEAD, POINTS, Page, Paper, Proof, ProofWords, To, Wording, language, styles, text_file, texts};
+use super::{Format, LEAD, POINTS, Page, Paper, Proof, ProofWords, To, Wording, language, styles, templates, text_file, texts};
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::compare::DISK;
@@ -106,8 +107,17 @@ impl Proof {
         let words = Env::of(ui).words::<ProofWords>();
         let all = ui.max_rect();
         kit::part(ui, all, "proof.pane", Layout::top_down(Align::Min), |ui| {
-            let mut rows = vec![
-                MenuRow::new("template", words.template.as_str()).off(true),
+            let mut rows = vec![MenuRow::new("template", words.template.as_str())];
+            let names: Vec<String> = self.templates.keys().cloned().collect();
+            if !names.is_empty() {
+                // Each goes by the parameter of the command that has the name.
+                let beside = |id, title: &str| MenuRow::Sub { id, words: title.to_string(), rows: names.clone(), chosen: Rc::clone(&self.picked) };
+                rows.push(beside(templates::TAKE, words.apply_template.as_str()));
+                rows.push(beside(templates::KEEP, words.replace_template.as_str()));
+                rows.push(beside(templates::DELETE, words.delete_template.as_str()));
+                rows.push(MenuRow::Line);
+            }
+            rows.extend([
                 MenuRow::new("compare", words.compare.as_str()),
                 features::codes_row(ui, features::codes(cx)),
                 MenuRow::Line,
@@ -115,11 +125,17 @@ impl Proof {
                 MenuRow::new("next", words.next.as_str()).key("↓").off(self.page == Page::Languages),
                 MenuRow::Line,
                 MenuRow::Head(words.opens.as_str().to_string()),
-            ];
+            ]);
             rows.extend(To::ALL.map(|to| MenuRow::new(to.id(), to.title(ui)).on(to == self.to)));
             let id = ui.scope_id().with("proof.tabs");
             let (_, picked) = panel::tabs(ui, id, &[words.title.as_str()], 0, (words.menu.as_str(), rows.as_slice()));
             match picked {
+                Some("template") => cx.fire(CommandRef::with_params(templates::COMMAND, json!({ "second": cx.second }))),
+                Some(what @ (templates::TAKE | templates::KEEP | templates::DELETE)) => {
+                    if let Some(name) = self.picked.take().and_then(|nth| names.get(nth)) {
+                        cx.fire(CommandRef::with_params(templates::COMMAND, json!({ "second": cx.second, (what): name })));
+                    }
+                }
                 Some("compare") => cx.fire(crate::places::edit::panels::compare::command()),
                 Some(features::CODES_ROW) => features::switch_codes(cx),
                 Some("previous") => self.next_page(-1),

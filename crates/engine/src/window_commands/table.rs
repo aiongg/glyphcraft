@@ -1547,6 +1547,13 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "{window?: an arrangement as ui.inspect gives it (what it lacks takes its default; of texts and other work in it only what the window lacks is taken), name?: a kept workspace to take, saveAs?: a name to keep the arrangement under, which happens after `window` or `name` is taken, remove?: a kept workspace to delete} arranges the places and panels of the window; without parameters it asks for a name to keep the arrangement under",
     ),
     window(
+        "places.proofTemplate",
+        "Proof Template",
+        &[],
+        None,
+        "{name?: a kept template to take, saveAs?: a name to keep the settings of the proof under (one of the same name is replaced), remove?: a kept template to delete, second?: bool (the place beside the first; without it the side that shows Proof)} takes, keeps or deletes a template of Proof: its page, text, language, instance, size, line spacing, columns, format, paper and features; one of the three names is given, and without any it asks for a name to keep the settings under",
+    ),
+    window(
         "view.leftPane",
         "Left Pane",
         &["View"],

@@ -464,6 +464,8 @@ the ranking by speakers are the owner's decision; keep them.
 - **A second place beside the first** and arrangements kept under a name exist as data (`frame/arrange.rs`,
   View › Split Window, `places.go {second}`, `places.arrange`). Window › Workspace saves, takes and deletes the kept ones, and Search finds them.
   There is room for 64, with 304 KB together.
+- **Templates of Proof** (`proof/templates.rs`) are part of the work, `proof.templates`: `places.proofTemplate` takes, keeps and
+  deletes them on both sides at once (`Places::keep_work`). They name the text file by its path, which is kept as `proof.file`.
 - **What the settings file has of the window** (`ui.json`, under `places`): `last`, the arrangement as it was left;
   `named`, the workspaces; `work`; `languages`; `places`, where each font was last. An entry that cannot be read costs
   only itself. Files with the work inside the arrangements open too: that of `last` goes over into `work`, and of a named
