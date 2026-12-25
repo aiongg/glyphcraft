@@ -1864,11 +1864,11 @@ fn patch_document(font: &Font, kept: &str, file_of: &HashMap<&str, String>, laye
                 instances::patch_variable(el, kept, model, font, &unit)?;
             }
         }
-        arrange(list, "variable-font", &pairing, &unit, 1, |i| Some(instances::variable_element(font, variables.get(i)?, &names)));
+        arrange(list, "variable-font", &pairing, &unit, 1, |i| Some(instances::variable_element(font, variables.get(i)?, &names, &axes)));
     } else if !variables.is_empty() {
         let mut list = Element::new("variable-fonts");
         for inst in &variables {
-            list.children.push(XNode::Element(instances::variable_element(font, inst, &names)));
+            list.children.push(XNode::Element(instances::variable_element(font, inst, &names, &axes)));
         }
         let at = doc.root.elements().position(|e| e.name() == "instances").unwrap_or(usize::MAX);
         insert_child(&mut doc.root, at, list, &unit, 0);
@@ -2458,7 +2458,7 @@ fn new_document(font: &Font, file_of: &HashMap<&str, String>, layers: &DocLayers
     if !variables.is_empty() {
         let mut list = Element::new("variable-fonts");
         for inst in variables {
-            list.children.push(XNode::Element(instances::variable_element(font, inst, &names)));
+            list.children.push(XNode::Element(instances::variable_element(font, inst, &names, &infos)));
         }
         root.children.push(XNode::Element(list));
     }
@@ -2628,6 +2628,67 @@ mod tests {
         let out = write(&font).unwrap();
         assert!(!out.document.contains("Weight"), "{}", out.document);
         assert!(out.document.contains("<axis-subset name=\"Width\"/>"), "{}", out.document);
+    }
+
+    /// The value a variable font takes on a discrete axis leads through the document's own map to the design value of
+    /// the instance, also where the masters' `Axis Location`s, which an axis with a stated range does not go by, say
+    /// something else.
+    #[test]
+    fn a_variable_fonts_discrete_value_goes_by_the_map_of_its_document() {
+        use glyphcraft_plist::Number;
+        let dict = |entries: &[(&str, Value)]| {
+            let mut d = Dict::new();
+            for (k, v) in entries {
+                d.insert(*k, v.clone());
+            }
+            Value::Dict(d)
+        };
+        let number = |v: i64| Value::Number(Number::int(v));
+        let locate = |font: &mut Font| {
+            for (m, (weight, italic)) in Arc::make_mut(&mut font.masters).iter_mut().zip([(300, 20), (900, 30)]) {
+                let at = |axis: &str, v: i64| dict(&[("Axis", Value::String(axis.into())), ("Location", number(v))]);
+                m.params.set("Axis Location", Value::Array(Array { items: vec![at("Weight", weight), at("Italic", italic)], ..Default::default() }));
+            }
+        };
+        let map = |pairs: [(&str, i64); 2]| dict(&pairs.map(|(user, design)| (user, number(design))));
+        for (italic, mapped) in [(1_i32, false), (10, true)] {
+            let mut font = duo();
+            font.source.format = SourceFormat::Designspace;
+            Arc::make_mut(&mut font.axes).push(glyphcraft_model::Axis {
+                name: "Italic".into(),
+                tag: "ital".into(),
+                values: vec![0.0, 1.0],
+                range: Some(glyphcraft_model::AxisRange { minimum: 0.0, default: 0.0, maximum: 1.0 }),
+                ..Default::default()
+            });
+            let design = f64::from(italic);
+            for (m, at) in Arc::make_mut(&mut font.masters).iter_mut().zip([0.0, design]) {
+                m.location.push(at);
+            }
+            locate(&mut font);
+            let mappings = dict(&[("wght", map([("300", 400), ("900", 1000)])), ("ital", map([("0", 0), ("1", i64::from(italic))]))]);
+            if mapped {
+                Arc::make_mut(&mut font.info).params.set(AXIS_MAPPINGS, mappings);
+            }
+            let variable = Instance { name: "Slanted".into(), kind: Some("variable".into()), location: vec![400.0, design], ..Default::default() };
+            let check = |font: &Font| {
+                let document = write(font).unwrap().document;
+                assert!(document.contains("<axis-subset name=\"Italic\" uservalue=\"1\"/>"), "{document}");
+                let axes = read_axes(&xml::parse(&document).unwrap().root).unwrap();
+                assert_eq!(axes[1].to_design(1.0), design, "{document}");
+            };
+            // The variable font comes into the document that was read, then into a new one.
+            let first = write(&font).unwrap();
+            let mut kept = read(&first.document, &first.ufos).unwrap();
+            if !mapped {
+                Arc::make_mut(&mut kept.info).params.remove(AXIS_MAPPINGS);
+            }
+            locate(&mut kept);
+            Arc::make_mut(&mut kept.instances).push(variable.clone());
+            check(&kept);
+            Arc::make_mut(&mut font.instances).push(variable);
+            check(&font);
+        }
     }
 
     #[test]
@@ -2816,6 +2877,33 @@ mod tests {
         Arc::make_mut(&mut renamed.instances)[1].name = "Fat".into();
         let out = write(&renamed).unwrap().document;
         assert!(out.contains("stylename=\"Fat\" location=\"Heavy\""), "{out}");
+    }
+
+    /// An `<instance>` without style-map names gets them when the instance states one, not for another edit.
+    #[test]
+    fn a_style_map_name_set_on_an_instance_without_any_is_saved() {
+        let (doc, ufos) = two_instances();
+        let font = read(&doc, &ufos).unwrap();
+        let stated = |doc: &str| doc.matches("stylemap").count();
+        let mut other = font.clone();
+        Arc::make_mut(&mut other.instances)[1].exports = false;
+        let out = write(&other).unwrap();
+        assert_eq!(stated(&out.document), stated(&doc), "{}", out.document);
+        assert!(!read(&out.document, &out.ufos).unwrap().instances[1].exports);
+
+        for (param, value, attributes) in [
+            ("styleMapFamilyName", "Other Family", "stylemapfamilyname=\"Other Family\" stylemapstylename=\"regular\""),
+            ("styleMapStyleName", "thin", "stylemapfamilyname=\"Duo Black\" stylemapstylename=\"thin\""),
+        ] {
+            let mut edited = font.clone();
+            Arc::make_mut(&mut edited.instances)[1].params.set(param, Value::String(value.into()));
+            let out = write(&edited).unwrap();
+            assert!(out.document.contains(attributes), "{}", out.document);
+            let back = read(&out.document, &out.ufos).unwrap();
+            assert_eq!(back.instances[1].params.get(param).and_then(Value::as_str), Some(value));
+            assert_eq!(back.instances[0], font.instances[0]);
+            assert_eq!(write(&back).unwrap().document, out.document);
+        }
     }
 
     #[test]

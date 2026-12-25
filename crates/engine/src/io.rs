@@ -1138,7 +1138,7 @@ thread_local! {
 /// Whether [`save_losses`] of `a` and `b` in `format` may differ, where the two fonts differ in nothing
 /// but their glyphs and their kerning, but for [`order_losses_may_differ`]. `false` is certain. It costs what the glyphs and the kerning of
 /// the two fonts cost, not a trial save of the font's information
-/// ([`glyphcraft_io_ufo::ufo::info_losses_may_differ`]).
+/// ([`glyphcraft_io_ufo::ufo::info_losses_may_differ`]), but where a UFO holds a file that could not be read.
 pub(crate) fn save_losses_may_differ(a: &Font, b: &Font, format: SaveFormat) -> bool {
     if !format.is_ufo() {
         return save_losses(a, format) != save_losses(b, format);
