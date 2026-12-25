@@ -1,5 +1,7 @@
 //! One place in the window: its options row, its panes, its middle and the row of weights.
 
+use craft::ui::contract::ShowContainer as _;
+use craft::ui::layout_components::Stack;
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::focus::{self, FocusTarget, KeepKeys, KeyUse};
 use egui::{Align, CursorIcon, Id, Layout, Pos2, Rect, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
@@ -186,7 +188,14 @@ pub fn centre(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraft
     }
 
     ui.painter().rect_filled(middle, 0.0, look.paper);
+    // Always use Light Mode keeps a view's paper light under a dark window (`app::appearance`).
+    let appearance = app.models.appearance;
     places.with(app, second, |made, cx| {
+        let scope = match cx.place {
+            "edit" => appearance.edit_view_scope(),
+            "glyphs" => appearance.font_view_scope(),
+            _ => None,
+        };
         let id = cx.slot.with("canvas");
         let canvas = ui.interact(middle, id, Sense::click_and_drag());
         canvas.widget_info(|| WidgetInfo::labeled(Role::Canvas, true, words.paper.as_str()));
@@ -200,7 +209,17 @@ pub fn centre(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraft
         }
         let here = Part { slot: cx.slot, place: cx.place, name: used::MIDDLE };
         used::part(ui, middle, here, |ui| {
-            kit::part(ui, middle, (cx.slot, cx.place, "middle"), Layout::top_down(Align::Min), |ui| time("middle", || made.middle(ui, &canvas, cx)));
+            kit::part(ui, middle, (cx.slot, cx.place, "middle"), Layout::top_down(Align::Min), |ui| {
+                time("middle", || match scope {
+                    Some(scope) => {
+                        let _ = Stack::new().fill().theme(scope).show(ui, |ui, _| {
+                            ui.painter().rect_filled(middle, 0.0, Look::of(ui).paper);
+                            made.middle(ui, &canvas, cx);
+                        });
+                    }
+                    None => made.middle(ui, &canvas, cx),
+                });
+            });
         });
     });
 }
