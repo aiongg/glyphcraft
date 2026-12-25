@@ -23,7 +23,6 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use glyphcraft_geom::{Affine, Point, Rect};
 use glyphcraft_model::{MAX_OUTLINE_ELEMENTS, ModelError, Resolved, ResolvedGlyph};
 use write_fonts::FontBuilder;
-use write_fonts::tables::cmap::Cmap;
 use write_fonts::tables::glyf::{Anchor, Bbox, Component, ComponentFlags, CompositeGlyph, GlyfLocaBuilder, Glyph as TtGlyph, SimpleGlyph, Transform};
 use write_fonts::tables::head::{Flags, Head, MacStyle};
 use write_fonts::tables::hhea::Hhea;
@@ -787,7 +786,7 @@ pub fn assemble(
             }
         }
     }
-    let cmap = Cmap::from_mappings(mappings).map_err(|e| CompileError::Table { table: "cmap", message: e.to_string() })?;
+    let cmap = crate::cmap::table(mappings, warnings)?;
     if options.project.as_ref().is_some_and(|p| p.metrics.is_some()) {
         // The reference reads no range bits from the source; the feature code's still win below.
         info.unicode_ranges = Some(crate::makeotf::coverage::unicode_ranges(&code_points));

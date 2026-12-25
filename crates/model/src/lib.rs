@@ -62,7 +62,7 @@ pub use features::{Features, Group, Snippet};
 pub use font::{
     AlignmentZone, Axis, AxisLabel, AxisRange, FileStore, Font, FontInfo, GlyphMut, GlyphTable, Guide, Instance, LangName, LocationLabel,
     MAX_LOCATION_LABELS, Master, MetricDef, MetricValue, NameParts, NumberDef, Settings, Source, SourceFormat, StemDef, StyleClass, StyleMapStated,
-    metric,
+    metric, read_glyphs,
 };
 pub use glyph::{Anchor, Component, Glyph, Layer, Node, NodeKind, Path, RawShape, Shape, Transform};
 pub use glyph_info::{ColorLabel, GlyphInfo, GlyphInfoBox, MetricsKeys, PartProperty};
@@ -144,7 +144,9 @@ pub enum ModelError {
     BadUnitsPerEm(u32),
     #[error("glyph `{glyph}`: {message}")]
     BadOutline { glyph: String, message: String },
-    #[error("the font would hold more than {MAX_GLYPHS} glyphs")]
+    #[error(
+        "the font would hold more than 65,535 glyphs, the most a font can have: leave glyphs out, or divide them over two sources and export two fonts"
+    )]
     TooManyGlyphs,
     #[error("glyph `{0}`: components nest too deeply or refer to themselves")]
     ComponentCycle(String),

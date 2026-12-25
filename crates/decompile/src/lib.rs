@@ -253,6 +253,8 @@ fn cut(s: &str, max: usize) -> &str {
 }
 
 const MASTER: &str = "m01";
+/// The name of glyph 0.
+const NOTDEF: &str = ".notdef";
 /// The parameter that writes a legacy `kern` table beside `GPOS` (`glyphcraft_compile::kern_table`).
 const EXPORT_KERN_TABLE: &str = "Export kern Table";
 
@@ -267,14 +269,15 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
         warnings.push("a variable font: only its default instance was read".to_string());
     }
 
-    // Names, made unique where the font repeats one.
+    // Names, made unique where the font repeats one. Glyph 0 is the `.notdef` of a font that stores no name for it; under
+    // another name a compile would add a second one, one glyph too many for a font that is full.
     let names = font.glyph_names();
     let mut unique = UniqueNames::default();
     let mut glyph_names = Vec::with_capacity(count as usize);
     for gid in 0..count {
-        let base =
-            names.get(GlyphId::new(gid)).map(|n| clean_name(n.as_str())).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| format!("glyph{gid:05}"));
-        glyph_names.push(unique.add(base));
+        let name = names.get(GlyphId::new(gid)).filter(|n| gid > 0 || !n.is_synthesized());
+        let base = name.map(|n| clean_name(n.as_str())).filter(|n| !n.trim().is_empty());
+        glyph_names.push(unique.add(base.unwrap_or_else(|| if gid == 0 { NOTDEF.to_string() } else { format!("glyph{gid:05}") })));
     }
 
     let mut unicodes: BTreeMap<u32, Vec<u32>> = BTreeMap::new();

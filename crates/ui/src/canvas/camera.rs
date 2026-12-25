@@ -8,6 +8,9 @@ use craft::behavior::CanvasView;
 use craft::behavior::kurbo::{Affine, Point};
 use egui::Pos2;
 
+/// Why a point is refused before the canvas has been drawn.
+const NO_PLACE: &str = "the canvas has no size yet, so this point has no place on the screen; show a glyph in Edit and try again";
+
 /// The font-to-screen transform of one canvas pass.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Camera {
@@ -39,6 +42,16 @@ impl Camera {
     /// The font point under the screen point `p`.
     pub fn to_font(&self, p: Pos2) -> Point {
         self.font_to_doc().inverse() * self.view.to_doc(p)
+    }
+
+    /// The place on the screen of the font point `p`, for what opens there. The error says why there is none.
+    pub fn place(&self, p: Point) -> Result<Pos2, String> {
+        Some(self.to_screen(p)).filter(|at| at.is_finite()).ok_or_else(|| NO_PLACE.to_string())
+    }
+
+    /// The font point under the place `p` on the screen, for what a request does there. The error says why there is none.
+    pub fn under(&self, p: Pos2) -> Result<Point, String> {
+        Some(self.to_font(p)).filter(|at| at.is_finite()).ok_or_else(|| NO_PLACE.to_string())
     }
 
     /// Screen points per font unit.

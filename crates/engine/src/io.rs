@@ -18,9 +18,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::SystemTime;
 
 use glyphcraft_color::AssetStore;
+use glyphcraft_geom::parallel::{Failure, map};
 use glyphcraft_model::fc_keys::CONTOUR_NAME;
 use glyphcraft_model::{Family, FileStore, Font, Shape, SourceFormat};
 use serde_json::{Value, json};
@@ -328,8 +330,9 @@ pub fn read_folder(root: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
         }
         return Ok(files);
     }
-    let mut out = BTreeMap::new();
-    let mut total = 0usize;
+    // Listed first, then read on several threads.
+    let mut found: Vec<(String, PathBuf)> = Vec::new();
+    let mut listed = 0u64;
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
         for entry in crate::file_access::read_dir(&dir).map_err(|e| read_err("read the folder", &dir, e))? {
@@ -343,20 +346,37 @@ pub fn read_folder(root: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
             if !meta.is_file() {
                 continue;
             }
-            if out.len() >= MAX_PACKAGE_FILES {
+            if found.len() >= MAX_PACKAGE_FILES {
                 return Err(EngineError::Input(format!("{} holds more than {MAX_PACKAGE_FILES} files", root.display())));
+            }
+            listed = listed.saturating_add(meta.len());
+            if listed > glyphcraft_format::MAX_BYTES as u64 {
+                return Err(glyphcraft_format::FormatError::TooLarge(usize::try_from(listed).unwrap_or(usize::MAX)).into());
             }
             let rel = path.strip_prefix(root).map_err(|e| EngineError::Internal(e.to_string()))?;
             let rel = rel.to_str().ok_or_else(|| EngineError::Input(format!("{}: a file name is not UTF-8", path.display())))?.replace('\\', "/");
-            let bytes = read_file(&path)?;
-            total += bytes.len();
-            if total > glyphcraft_format::MAX_BYTES {
-                return Err(glyphcraft_format::FormatError::TooLarge(total).into());
-            }
-            out.insert(rel, bytes);
+            found.push((rel, path));
         }
     }
-    Ok(out)
+    // The files may have grown since they were listed.
+    let total = AtomicUsize::new(0);
+    // Whom the work is for holds for one thread: the readers take it along.
+    let scope = crate::file_access::scope();
+    let read = map(
+        &found,
+        || (),
+        |(), _, (_, path)| {
+            let bytes = scope.run(|| read_file(path))?;
+            let total = total.fetch_add(bytes.len(), Ordering::Relaxed).saturating_add(bytes.len());
+            if total > glyphcraft_format::MAX_BYTES { Err(glyphcraft_format::FormatError::TooLarge(total).into()) } else { Ok(bytes) }
+        },
+    );
+    let read = read.map_err(|failure| match failure {
+        Failure::Failed(e) => e,
+        Failure::Cancelled => EngineError::Io(format!("reading {} was stopped", root.display())),
+        Failure::Panicked { message, .. } => EngineError::Internal(message),
+    })?;
+    Ok(found.into_iter().map(|(rel, _)| rel).zip(read).collect())
 }
 
 /// The folder the feature code of the source at `path` reads its `include` files from, as the
@@ -1269,6 +1289,8 @@ pub(crate) struct PreparedSave {
 }
 
 enum Body {
+    /// A `.glyphcraft` file, made as it is written.
+    Native(Box<Font>),
     /// One file, written atomically.
     File(Vec<u8>),
     Ufoz(Vec<u8>),
@@ -1309,9 +1331,14 @@ pub(crate) fn prepare_save(font: &Font, path: &Path, format: SaveFormat) -> Resu
     };
     let body = match format {
         SaveFormat::Native => {
+            // Before an earlier version of the file is kept and anything is written.
+            let least = glyphcraft_format::least_size(font);
+            if least > glyphcraft_format::MAX_BYTES {
+                return Err(glyphcraft_format::FormatError::TooLarge(least).into());
+            }
             // Layouts the .glyphs reader kept for values an edit has since changed.
             let pruned = glyphcraft_io_glyphs::without_stale_layouts(font);
-            Body::File(glyphcraft_format::save(pruned.as_ref().unwrap_or(font))?)
+            Body::Native(Box::new(pruned.unwrap_or_else(|| font.clone())))
         }
         SaveFormat::Glyphs => Body::File(glyphcraft_io_glyphs::write(&crate::stated_placement::without_notes(font.clone()))?.into_bytes()),
         SaveFormat::GlyphsPackage => Body::Package(glyphcraft_io_glyphs::write_package(&crate::stated_placement::without_notes(font.clone()))?),
@@ -1387,6 +1414,11 @@ impl PreparedSave {
     pub(crate) fn write(self, path: &Path) -> Result<Saved> {
         let losses = self.losses;
         match self.body {
+            Body::Native(font) => {
+                let bytes = glyphcraft_format::write_atomic_with(path, |out| glyphcraft_format::write_to(&font, out))?;
+                let bytes = usize::try_from(bytes).unwrap_or(usize::MAX);
+                Ok(Saved { bytes, files_written: 1, files_removed: 0, losses, left: LeftFiles::default() })
+            }
             Body::File(bytes) => {
                 glyphcraft_format::write_atomic(path, &bytes)?;
                 Ok(Saved { bytes: bytes.len(), files_written: 1, files_removed: 0, losses, left: LeftFiles::default() })
@@ -1440,6 +1472,7 @@ impl PreparedSave {
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(crate) fn read_back(self, left: &LeftFiles) -> Result<(Font, bool)> {
         let ((font, _), native) = match self.body {
+            Body::Native(font) => (open_native(&glyphcraft_format::save(&font)?, None)?, true),
             Body::File(bytes) => {
                 let text = std::str::from_utf8(&bytes).ok().filter(|_| !glyphcraft_format::is_compressed(&bytes));
                 match text.filter(|text| !is_native(text)) {
