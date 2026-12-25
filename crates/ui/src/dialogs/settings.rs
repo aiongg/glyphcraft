@@ -179,10 +179,23 @@ pub struct SettingsModel {
     pub shortcuts: usize,
 }
 
+impl SharingModel {
+    pub fn of(app: &GlyphCraftApp) -> SharingModel {
+        let settings = app.session.settings();
+        let state = app.session.sharing();
+        SharingModel {
+            enabled: sharing::enabled(settings),
+            address: state.address.clone(),
+            problem: state.problem.clone(),
+            pending: state.pending.clone(),
+            trusted: sharing::trusted_devices(settings),
+        }
+    }
+}
+
 impl SettingsModel {
     pub fn of(app: &GlyphCraftApp) -> SettingsModel {
         let settings = app.session.settings();
-        let state = app.session.sharing();
         SettingsModel {
             section: settings_state::current(&app.view.settings).to_string(),
             has_font: app.session.active().is_some(),
@@ -191,13 +204,7 @@ impl SettingsModel {
             group: app.view.settings.group,
             languages: LanguagesModel::of(app, settings_state::current(&app.view.settings)),
             word_lists: WordListsModel::of(app, settings_state::current(&app.view.settings)),
-            sharing: SharingModel {
-                enabled: sharing::enabled(settings),
-                address: state.address.clone(),
-                problem: state.problem.clone(),
-                pending: state.pending.clone(),
-                trusted: sharing::trusted_devices(settings),
-            },
+            sharing: SharingModel::of(app),
             indexes: extension_manager::indexes_model(app),
             appearance: AppearanceModel::of(app),
             shortcuts: app.catalog.custom().len(),
@@ -362,7 +369,7 @@ fn sample_strings(ui: &mut Ui, model: &SettingsModel, sent: &mut Vec<Msg>, words
     }
 }
 
-fn sharing_section(ui: &mut Ui, model: &SharingModel, sent: &mut Vec<Msg>, words: &SettingsWords) {
+pub(super) fn sharing_section(ui: &mut Ui, model: &SharingModel, sent: &mut Vec<Msg>, words: &SettingsWords) {
     let t = Tongue::of(ui);
     if let Some(def) = SCREEN.iter().find(|def| def.id == ENABLE_SETTING) {
         if let Some(on) = Checkbox::new(Bind::given(model.enabled)).label(named(&t, def.label)).show(ui).events.committed() {
@@ -490,11 +497,20 @@ fn device_prompt(message: String) -> StandardPrompt {
 /// Opens the window while the app asks for it, refreshes it, posts what the person did and closes it when the app
 /// closed it; asks about each new External Preview device while the window is closed.
 pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
+    // Each window design has its own dialog. One left over from a switch of the design while it was open goes.
     if app.places.is_some() {
+        if let Some(dialog) = host.get_mut::<SettingsDialog>() {
+            dialog.close = true;
+        }
+        let _ = host.take::<SettingsDialog>();
         super::prefs::run(host, app);
         device_notice(host, app);
         return;
     }
+    if let Some(dialog) = host.get_mut::<super::prefs::PrefsDialog>() {
+        dialog.close = true;
+    }
+    let _ = host.take::<super::prefs::PrefsDialog>();
     if let Some(answer) = host.take::<SettingsDialog>()
         && app.view.settings.open
     {

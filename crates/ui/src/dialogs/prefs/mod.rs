@@ -76,7 +76,6 @@ pub struct Local {
     pub tiles: theme::Tiles,
     /// The text field of the Extensions section's Add.
     pub new_index: String,
-    pub lists: lists::Local,
     pub shortcuts: crate::dialogs::settings_shortcuts::ShortcutsInPage,
     /// The section whose body stood last, so that a new one starts at its top.
     pub shown: Option<Page>,
@@ -340,7 +339,7 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
             }
             None if super::queued(app, "app.settings") => {}
             None => {
-                let mut dialog = PrefsDialog::new(Model::default());
+                let mut dialog = PrefsDialog::new(Model::of(app));
                 dialog.sync(app);
                 host.open(dialog);
             }

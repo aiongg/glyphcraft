@@ -119,6 +119,8 @@ pub enum Item {
     Compress,
     Crash,
     AllSettings,
+    // Goes in the change that removes the old window.
+    NewWindow,
     Mode,
     Contrast,
     AppliesTo,
@@ -145,7 +147,8 @@ pub enum Item {
 }
 
 /// The colour items of the canvas, by their setting.
-pub const COLOR_ITEMS: [&str; 7] = ["canvas", "foregroundStroke", "cornerNodes", "smoothNodes", "metricLines", "backgroundStroke", "otherLayersStroke"];
+pub const COLOR_ITEMS: [&str; 7] =
+    ["canvas", "foregroundStroke", "cornerNodes", "smoothNodes", "metricLines", "backgroundStroke", "otherLayersStroke"];
 
 /// The name of the colour `item`.
 pub fn color_name<'a>(w: &'a PrefsWords, item: &str) -> &'a str {
@@ -200,7 +203,7 @@ const MEGABYTE: f64 = 1_048_576.0;
 const LINK_KINDS: [&str; 4] = ["local", "global", "metric", "zone"];
 
 impl Item {
-    pub const ALL: [Item; 31] = [
+    pub const ALL: [Item; 32] = [
         Item::Language,
         Item::StartScreen,
         Item::GlyphNames,
@@ -209,6 +212,7 @@ impl Item {
         Item::Compress,
         Item::Crash,
         Item::AllSettings,
+        Item::NewWindow,
         Item::Mode,
         Item::Contrast,
         Item::AppliesTo,
@@ -237,7 +241,9 @@ impl Item {
     pub fn page(self) -> Page {
         use Item as I;
         match self {
-            I::Language | I::StartScreen | I::GlyphNames | I::Components | I::Versions | I::Compress | I::Crash | I::AllSettings => Page::General,
+            I::Language | I::StartScreen | I::GlyphNames | I::Components | I::Versions | I::Compress | I::Crash | I::AllSettings | I::NewWindow => {
+                Page::General
+            }
             I::Mode | I::Contrast | I::AppliesTo | I::LightTheme | I::DarkTheme | I::ImportTheme => Page::Theme,
             I::TextSize | I::ControlSpacing | I::Motion => Page::Appearance,
             I::NodeSize | I::Guides | I::Marks | I::Paper | I::Colors => Page::Canvas,
@@ -254,6 +260,7 @@ impl Item {
             I::GlyphNames | I::Components => w.formats.as_str(),
             I::Versions | I::Compress => w.saving.as_str(),
             I::Crash | I::AllSettings => w.support.as_str(),
+            I::NewWindow => w.window.as_str(),
             I::Mode | I::Contrast | I::AppliesTo => w.look.as_str(),
             I::LightTheme => w.light_theme.as_str(),
             I::DarkTheme => w.dark_theme.as_str(),
@@ -280,6 +287,7 @@ impl Item {
             I::Compress => w.compress.as_str(),
             I::Crash => w.crash.as_str(),
             I::AllSettings => w.all_settings.as_str(),
+            I::NewWindow => w.new_window.as_str(),
             I::Mode => w.mode.as_str(),
             I::Contrast => w.contrast.as_str(),
             I::AppliesTo => w.applies.as_str(),
@@ -313,6 +321,7 @@ impl Item {
             I::GlyphNames => w.glyph_names_help.as_str(),
             I::Components => w.components_help.as_str(),
             I::Versions => w.versions_help.as_str(),
+            I::NewWindow => w.new_window_help.as_str(),
             I::NodeSize => w.node_size_help.as_str(),
             I::Guides => w.guides_help.as_str(),
             I::Paper => w.paper_help.as_str(),
@@ -342,6 +351,7 @@ impl Item {
             I::Compress => "size zip",
             I::Crash => "privacy report",
             I::AllSettings => "text json file",
+            I::NewWindow => "old window design panels",
             I::Mode => "dark light system night",
             I::Contrast => "high standard",
             I::AppliesTo => "all apps craft",
@@ -367,7 +377,7 @@ impl Item {
     pub fn kind(self) -> Kind {
         use Item as I;
         match self {
-            I::StartScreen | I::Versions | I::Marks | I::LinkGlyph | I::LinkFont | I::LinkHeight | I::Install => Kind::Switch,
+            I::NewWindow | I::StartScreen | I::Versions | I::Marks | I::LinkGlyph | I::LinkFont | I::LinkHeight | I::Install => Kind::Switch,
             I::GlyphNames | I::Components | I::Mode | I::Contrast | I::AppliesTo | I::TextSize | I::ControlSpacing | I::Motion => Kind::Segments,
             I::NodeSize | I::Paper | I::Method => Kind::Segments,
             I::Language | I::Compress | I::Suggest => Kind::List,
@@ -384,6 +394,7 @@ impl Item {
         Some(match self {
             I::Language => tongue::SETTING,
             I::StartScreen => "start.showAtLaunch",
+            I::NewWindow => crate::places::commands::SETTING,
             I::GlyphNames => "user.keepGlyphNamesFromImportedFiles",
             I::Components => "user.disableAutomaticAlignmentForImportedFiles",
             I::Versions => "user.useVersions",
@@ -415,7 +426,7 @@ impl Item {
 
     /// Whether the row holds a value Reset can give its default.
     pub fn resettable(self) -> bool {
-        !matches!(self, Item::Crash | Item::AllSettings | Item::ImportTheme)
+        !matches!(self, Item::Crash | Item::AllSettings | Item::ImportTheme | Item::NewWindow)
     }
 
     /// What the row shows, as the JSON its choices are written with.
@@ -473,14 +484,21 @@ impl Item {
             I::Mode => of(&[(json!("system"), w.system.as_str()), (json!("light"), w.light.as_str()), (json!("dark"), w.dark.as_str())]),
             I::Contrast => of(&[(json!("system"), w.system.as_str()), (json!("standard"), w.standard.as_str()), (json!("high"), w.high.as_str())]),
             I::AppliesTo => of(&[(json!(false), w.this_app.as_str()), (json!(true), w.all_apps.as_str())]),
-            I::TextSize => {
-                of(&[(json!("tiny"), w.tiny.as_str()), (json!("small"), w.small.as_str()), (json!("medium"), w.medium.as_str()), (json!("large"), w.large.as_str())])
-            }
+            I::TextSize => of(&[
+                (json!("tiny"), w.tiny.as_str()),
+                (json!("small"), w.small.as_str()),
+                (json!("medium"), w.medium.as_str()),
+                (json!("large"), w.large.as_str()),
+            ]),
             I::ControlSpacing => of(&[(json!("compact"), w.compact.as_str()), (json!("comfortable"), w.comfortable.as_str())]),
             I::Motion => of(&[(json!("system"), w.system.as_str()), (json!("full"), w.full.as_str()), (json!("reduced"), w.reduced.as_str())]),
             I::NodeSize => of(&[(json!("small"), w.small.as_str()), (json!("regular"), w.regular.as_str()), (json!("large"), w.large.as_str())]),
             I::Paper => of(&[(json!(false), w.dark.as_str()), (json!(true), w.light.as_str())]),
-            I::Suggest => of(&[(json!("immediately"), w.at_once.as_str()), (json!("onPointerIdle"), w.on_rest.as_str()), (json!("afterDelay"), w.after_delay.as_str())]),
+            I::Suggest => of(&[
+                (json!("immediately"), w.at_once.as_str()),
+                (json!("onPointerIdle"), w.on_rest.as_str()),
+                (json!("afterDelay"), w.after_delay.as_str()),
+            ]),
             I::Method => of(&[(json!("optical"), w.optical.as_str()), (json!("tight"), w.tight.as_str()), (json!("custom"), w.fixed.as_str())]),
             _ => Vec::new(),
         }
@@ -520,6 +538,8 @@ impl Item {
         let standard = UserSettings::new();
         let differs = |id: &str| state.settings.stored().contains_key(id) && !same_setting(&state.settings, &standard, id);
         match self {
+            // Its default is the other window: a reset is no wish for that.
+            I::NewWindow => false,
             I::Mode => state.shown.mode != ModeChoice::System,
             I::Contrast => state.shown.contrast != ContrastChoice::System,
             I::AppliesTo => state.all_apps,

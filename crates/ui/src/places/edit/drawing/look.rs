@@ -20,7 +20,7 @@ pub fn tokens(from: &Tokens, look: &Look, rulers: bool) -> Tokens {
     // Under this look a node has the accent, of whatever kind it is, until the person chooses a colour for the kind.
     t.node_corner = own(from.node_corner, plain.node_corner, look.hold);
     t.node_smooth = own(from.node_smooth, plain.node_smooth, look.hold);
-    t.metric_name = look.quiet.gamma_multiply(from.guide_opacity);
+    t.metric_name = look.quiet.gamma_multiply(from.height_opacity);
     t.label_size = size::CAPTION;
     t.metric_name_inset = if rulers { crate::places::shared::rulers::band() } else { 0.0 };
     t.source_outline = look.pale;

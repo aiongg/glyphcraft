@@ -105,13 +105,33 @@ fn show_list(id: &str) -> Msg {
 }
 
 pub fn section(ui: &mut Ui, model: &WordListsModel, sent: &mut Vec<Msg>) {
-    let (words, t) = (Env::of(ui).words::<WordListsWords>(), Tongue::of(ui));
+    let words = Env::of(ui).words::<WordListsWords>();
+    note(ui);
+    lists(ui, model, LIST_ROWS, sent);
+    if model.lists.get(model.shown).is_none() {
+        return;
+    }
+    let _ = Row::new().show(ui, |ui, _| {
+        add_remove(ui, model, &words, sent);
+        bring_back(ui, model, &words, sent);
+    });
+    contents(ui, model, sent);
+}
+
+/// What the lists are for.
+pub(super) fn note(ui: &mut Ui) {
+    let words = Env::of(ui).words::<WordListsWords>();
     Text::new(words.note.clone()).role(TypeRole::Caption).shade(Shade::Muted).show(ui);
+}
+
+/// The lists, at most `max_rows` rows at once.
+pub(super) fn lists(ui: &mut Ui, model: &WordListsModel, max_rows: u16, sent: &mut Vec<Msg>) {
+    let (words, t) = (Env::of(ui).words::<WordListsWords>(), Tongue::of(ui));
     let lists = &model.lists;
     let positions: Vec<usize> = (0..lists.len()).collect();
     let source = keyed(&positions, |at| *at).with_text(|at| Cow::Owned(lists.get(*at).map_or_else(String::new, title)));
     let mut picked = Selection::single(model.shown);
-    let mut rows = List::<usize>::new(words.lists.clone()).max_rows(LIST_ROWS).select(SelectMode::Single).selection(Bind::bound(&mut picked));
+    let mut rows = List::<usize>::new(words.lists.clone()).max_rows(max_rows).select(SelectMode::Single).selection(Bind::bound(&mut picked));
     // The shown list comes into view when another one shows; after that one scrolls as one likes.
     let seen = ui.scope_id().with("shown word list");
     if ui.ctx().data(|data| data.get_temp::<usize>(seen)) != Some(model.shown) {
@@ -131,19 +151,32 @@ pub fn section(ui: &mut Ui, model: &WordListsModel, sent: &mut Vec<Msg>) {
             sent.push(show_list(&list.id));
         }
     }
-    let Some(list) = lists.get(model.shown) else { return };
-    let _ = Row::new().show(ui, |ui, _| {
-        if Button::new(words.add.clone()).show(ui).clicked() {
-            sent.push(Msg::run("settings.addWordList", json!({})));
-        }
-        if Button::new(words.remove.clone()).enabled(!list.removed).show(ui).clicked() && !list.removed {
-            sent.push(Msg::run("settings.removeWordList", json!({ "list": list.id })));
-        }
-        let differs = list.changed || list.removed;
-        if Button::new(words.restore.clone()).tooltip(words.restore_tip.clone()).enabled(differs).show(ui).clicked() && differs {
-            sent.push(Msg::run("settings.resetWordLists", json!({ "list": list.id })));
-        }
-    });
+}
+
+/// Add List and Remove List.
+pub(super) fn add_remove(ui: &mut Ui, model: &WordListsModel, words: &WordListsWords, sent: &mut Vec<Msg>) {
+    let Some(list) = model.lists.get(model.shown) else { return };
+    if Button::new(words.add.clone()).show(ui).clicked() {
+        sent.push(Msg::run("settings.addWordList", json!({})));
+    }
+    if Button::new(words.remove.clone()).enabled(!list.removed).show(ui).clicked() && !list.removed {
+        sent.push(Msg::run("settings.removeWordList", json!({ "list": list.id })));
+    }
+}
+
+/// Bring Back, for the shown list.
+pub(super) fn bring_back(ui: &mut Ui, model: &WordListsModel, words: &WordListsWords, sent: &mut Vec<Msg>) {
+    let Some(list) = model.lists.get(model.shown) else { return };
+    let differs = list.changed || list.removed;
+    if Button::new(words.restore.clone()).tooltip(words.restore_tip.clone()).enabled(differs).show(ui).clicked() && differs {
+        sent.push(Msg::run("settings.resetWordLists", json!({ "list": list.id })));
+    }
+}
+
+/// The name and the words of the shown list.
+pub(super) fn contents(ui: &mut Ui, model: &WordListsModel, sent: &mut Vec<Msg>) {
+    let words = Env::of(ui).words::<WordListsWords>();
+    let Some(list) = model.lists.get(model.shown) else { return };
     if list.removed {
         Text::new(words.gone.clone()).shade(Shade::Muted).show(ui);
         return;

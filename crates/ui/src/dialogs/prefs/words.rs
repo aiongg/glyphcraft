@@ -56,6 +56,9 @@ craft::ui::words! {
         crash_value: "glyphcraftPrefs.crashValue" = "Stay on this computer";
         all_settings: "glyphcraftPrefs.allSettings" = "All settings";
         edit_as_text: "glyphcraftPrefs.editAsText" = "Edit as Text…";
+        window: "glyphcraftPrefs.window" = "Window";
+        new_window: "glyphcraftPrefs.newWindow" = "New window design";
+        new_window_help: "glyphcraftPrefs.newWindowHelp" = "Off, OK brings back the window with panels.";
         mode: "glyphcraftPrefs.mode" = "Mode";
         contrast: "glyphcraftPrefs.contrast" = "Contrast";
         applies: "glyphcraftPrefs.applies" = "Applies to";
@@ -64,6 +67,7 @@ craft::ui::words! {
         dark_theme: "glyphcraftPrefs.darkTheme" = "Dark theme";
         theme_file: "glyphcraftPrefs.themeFile" = "Theme from a file";
         import_theme: "glyphcraftPrefs.importTheme" = "Import Theme…";
+        remove_theme: "glyphcraftPrefs.removeTheme" = "Remove Theme";
         text_size: "glyphcraftPrefs.textSize" = "Text size";
         control_spacing: "glyphcraftPrefs.controlSpacing" = "Control spacing";
         motion: "glyphcraftPrefs.motion" = "Motion";

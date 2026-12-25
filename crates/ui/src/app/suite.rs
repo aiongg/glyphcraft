@@ -115,7 +115,7 @@ pub struct Suite {
 }
 
 /// What shows for every field nobody chose.
-fn defaults() -> AppDefaults {
+pub(crate) fn defaults() -> AppDefaults {
     let theme = theme::own().map_or_else(ThemeId::suite_default, |own| own.def.id.clone());
     AppDefaults {
         theme: ThemePair::same(theme),
@@ -244,6 +244,24 @@ impl Suite {
         }
         let installed = ThemeId::parse(name).ok().and_then(|id| self.follow.client().preview(&id));
         installed.or_else(|| self.follow.themes().into_iter().find(|def| is(def))).map(Arc::new)
+    }
+
+    /// Changes when a theme was installed, removed or edited.
+    pub fn library_generation(&self) -> u64 {
+        self.follow.client().snapshot().generation
+    }
+
+    /// Ours, the built-in and the installed themes, each once.
+    pub fn all_themes(&self) -> Vec<Arc<ThemeDef>> {
+        let ours = theme::own().map(|own| Arc::clone(&own.def));
+        let others = builtins().iter().cloned().chain(self.follow.themes()).map(Arc::new);
+        let mut all: Vec<Arc<ThemeDef>> = Vec::new();
+        for def in ours.into_iter().chain(others) {
+            if !all.iter().any(|known| known.id == def.id) {
+                all.push(def);
+            }
+        }
+        all
     }
 
     /// The choice that shows, every field filled.

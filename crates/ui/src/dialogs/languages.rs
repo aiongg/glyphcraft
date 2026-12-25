@@ -177,8 +177,25 @@ fn marks_text(marks: &[u32]) -> String {
 }
 
 pub fn section(ui: &mut Ui, model: &LanguagesModel, sent: &mut Vec<Msg>) {
-    let (words, t) = (Env::of(ui).words::<LanguagesWords>(), Tongue::of(ui));
+    let words = Env::of(ui).words::<LanguagesWords>();
+    note(ui);
+    let shown = finder(ui, model, LIST_ROWS, sent);
+    let _ = Row::new().show(ui, |ui, _| {
+        add_remove(ui, model, shown, &words, sent);
+        bring_back(ui, model, shown, &words, sent);
+    });
+    contents(ui, model, shown, sent);
+}
+
+/// What the letters are for.
+pub(super) fn note(ui: &mut Ui) {
+    let words = Env::of(ui).words::<LanguagesWords>();
     Text::new(words.note.clone()).role(TypeRole::Caption).shade(Shade::Muted).show(ui);
+}
+
+/// The search field and the list of languages, at most `max_rows` rows at once. Gives the place of the shown language.
+pub(super) fn finder(ui: &mut Ui, model: &LanguagesModel, max_rows: u16, sent: &mut Vec<Msg>) -> Option<usize> {
+    let (words, t) = (Env::of(ui).words::<LanguagesWords>(), Tongue::of(ui));
     let kept = ui.scope_id().with("found languages");
     let mut found = ui.ctx().data(|data| data.get_temp::<Found>(kept)).unwrap_or_default();
     let mut typed = found.typed.clone();
@@ -191,7 +208,7 @@ pub fn section(ui: &mut Ui, model: &LanguagesModel, sent: &mut Vec<Msg>) {
     if places.is_empty() {
         Text::new(words.nothing.clone()).shade(Shade::Muted).show(ui);
     } else {
-        list(ui, model, &places, shown, &words, sent);
+        list(ui, model, &places, shown, max_rows, &words, sent);
     }
     if let Some(count) = found.more {
         let title = if found.finder.open { words.fewer.as_str().to_string() } else { words.more.fill(&[("count", &t.count(count))]) };
@@ -201,34 +218,45 @@ pub fn section(ui: &mut Ui, model: &LanguagesModel, sent: &mut Vec<Msg>) {
         }
     }
     ui.ctx().data_mut(|data| data.insert_temp(kept, found));
-    let language = shown.and_then(|at| languages.get(at));
-    let _ = Row::new().show(ui, |ui, _| {
-        if Button::new(words.add.clone()).show(ui).clicked() {
-            sent.push(Msg::run("settings.addLanguage", json!({})));
-        }
-        let own = language.filter(|l| !l.built_in);
-        if Button::new(words.remove.clone()).enabled(own.is_some()).show(ui).clicked()
-            && let Some(own) = own
-        {
-            sent.push(Msg::run("settings.removeLanguage", json!({ "language": own.id })));
-        }
-        let changed = language.filter(|l| l.changed);
-        if Button::new(words.restore.clone()).tooltip(words.restore_tip.clone()).enabled(changed.is_some()).show(ui).clicked()
-            && let Some(changed) = changed
-        {
-            sent.push(Msg::run("settings.resetLanguages", json!({ "language": changed.id })));
-        }
-    });
-    if let Some(language) = language {
+    shown
+}
+
+/// Add Language and Remove Language.
+pub(super) fn add_remove(ui: &mut Ui, model: &LanguagesModel, shown: Option<usize>, words: &LanguagesWords, sent: &mut Vec<Msg>) {
+    if Button::new(words.add.clone()).show(ui).clicked() {
+        sent.push(Msg::run("settings.addLanguage", json!({})));
+    }
+    let own = shown.and_then(|at| model.languages.get(at)).filter(|l| !l.built_in);
+    if Button::new(words.remove.clone()).enabled(own.is_some()).show(ui).clicked()
+        && let Some(own) = own
+    {
+        sent.push(Msg::run("settings.removeLanguage", json!({ "language": own.id })));
+    }
+}
+
+/// Bring Back, for the shown language.
+pub(super) fn bring_back(ui: &mut Ui, model: &LanguagesModel, shown: Option<usize>, words: &LanguagesWords, sent: &mut Vec<Msg>) {
+    let changed = shown.and_then(|at| model.languages.get(at)).filter(|l| l.changed);
+    if Button::new(words.restore.clone()).tooltip(words.restore_tip.clone()).enabled(changed.is_some()).show(ui).clicked()
+        && let Some(changed) = changed
+    {
+        sent.push(Msg::run("settings.resetLanguages", json!({ "language": changed.id })));
+    }
+}
+
+/// The names, the script, the letters and the marks of the language at `shown`.
+pub(super) fn contents(ui: &mut Ui, model: &LanguagesModel, shown: Option<usize>, sent: &mut Vec<Msg>) {
+    let words = Env::of(ui).words::<LanguagesWords>();
+    if let Some(language) = shown.and_then(|at| model.languages.get(at)) {
         fields(ui, model, language, &words, sent);
     }
 }
 
-fn list(ui: &mut Ui, model: &LanguagesModel, places: &[usize], shown: Option<usize>, words: &LanguagesWords, sent: &mut Vec<Msg>) {
+fn list(ui: &mut Ui, model: &LanguagesModel, places: &[usize], shown: Option<usize>, max_rows: u16, words: &LanguagesWords, sent: &mut Vec<Msg>) {
     let (languages, t) = (&model.languages, Tongue::of(ui));
     let source = keyed(places, |at| *at).with_text(|at| Cow::Owned(languages.get(*at).map_or_else(String::new, title)));
     let mut picked = shown.map_or_else(Selection::default, Selection::single);
-    let mut rows = List::<usize>::new(words.languages.clone()).max_rows(LIST_ROWS).select(SelectMode::Single).selection(Bind::bound(&mut picked));
+    let mut rows = List::<usize>::new(words.languages.clone()).max_rows(max_rows).select(SelectMode::Single).selection(Bind::bound(&mut picked));
     // The shown language comes into view when another one shows; after that one scrolls as one likes.
     let seen = ui.scope_id().with("shown language");
     if let Some(at) = shown.filter(|at| places.contains(at))

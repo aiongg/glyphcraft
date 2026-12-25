@@ -35,9 +35,7 @@ pub fn cells(ui: &mut Ui, high: f32) -> Cells {
     let control_left = row.left() + label_wide + part::M;
     let control_wide = (row.right() - SLOT - part::S - control_left).clamp(0.0, CONTROL);
     let line = Rect::from_min_size(row.min, vec2(row.width(), ROW.min(high)));
-    let field = |left: f32, wide: f32| {
-        Rect::from_center_size(pos2(left + wide / 2.0, line.center().y), vec2(wide, part::field()))
-    };
+    let field = |left: f32, wide: f32| Rect::from_center_size(pos2(left + wide / 2.0, line.center().y), vec2(wide, part::field()));
     Cells {
         row,
         label: way.rect(Rect::from_min_size(row.min, vec2(label_wide, line.height()))),
@@ -178,7 +176,8 @@ pub fn row(ui: &mut Ui, item: Item, state: &State, w: &PrefsWords, sent: &mut Ve
             let choose = Rect::from_min_size(pos2(logical.right() - button, logical.top()), vec2(button, logical.height()));
             let entered = panel::salted(ui, id, |ui| Text::new(name, Some(text)).placeholder(w.no_program.as_str()).show(ui, way.rect(field)));
             picked = entered.map(|text| json!(text));
-            let open = panel::salted(ui, (id, "choose"), |ui| panel::IconButton::new(Icon::Folder, w.choose_program.as_str()).show(ui, way.rect(choose)));
+            let open =
+                panel::salted(ui, (id, "choose"), |ui| panel::IconButton::new(Icon::Folder, w.choose_program.as_str()).show(ui, way.rect(choose)));
             if open.clicked() {
                 asked.push(Asked::ChooseProgram);
             }
