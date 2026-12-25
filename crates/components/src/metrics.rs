@@ -5,8 +5,8 @@
 //! offset arithmetic), the re-alignment half of `components.liveUpdateFromBaseGlyph`.
 //!
 //! Contract:
-//! - [`derived_metrics`]: an aligned layer's width and sidebearings come from its base
-//!   components (advances summed, no kerning; marks attached by anchors do not count), plus the
+//! - [`derived_metrics`]: an aligned layer's width and sidebearings come from the bases that stand
+//!   in the row (advances summed, no kerning; marks and components placed by hand do not count), plus the
 //!   offsets of `=+N` / `=-N` metrics keys ([`parse_offset`]).
 //! - [`realign`] is the engine hook. After a font-changing command it takes the font before and
 //!   after, and re-aligns the glyphs that changed and every glyph that depends on them, in
@@ -80,7 +80,7 @@ pub(crate) fn offsets(glyph: &Glyph, layer: &Layer) -> (f64, f64) {
     (side(&own.left, &shared.left), side(&own.right, &shared.right))
 }
 
-/// What alignment reads of the base parts of one layer.
+/// What alignment reads of the parts in the row of one layer.
 struct Reached<'a> {
     width: f64,
     /// Where the parts begin and end, and which glyph reaches there; `None` without outlines.
@@ -92,7 +92,7 @@ fn reached<'a>(font: &'a Font, g: &'a Glyph, l: &'a Layer) -> Result<Option<(Rea
     let Some(width) = plan.width else { return Ok(None) };
     let mut ends: Option<[(f64, &str); 2]> = None;
     let mut names = Vec::new();
-    for part in plan.parts.iter().filter(|p| p.base) {
+    for part in plan.parts.iter().filter(|p| p.in_row) {
         let Some((base, base_layer)) = &part.source else { continue };
         let Some(base_glyph) = font.glyph(base) else { continue };
         let name = base_glyph.name.as_str();
@@ -125,7 +125,7 @@ fn reached<'a>(font: &'a Font, g: &'a Glyph, l: &'a Layer) -> Result<Option<(Rea
 }
 
 /// The derived metrics of `glyph`'s layer `layer`, with the layer's offset keys applied; `None`
-/// when the layer's metrics are not derived: no component is aligned, or a path is on the layer.
+/// when the layer's metrics are not derived ([`glyphcraft_model::aligned_row::derives_width`]).
 pub fn derived_metrics(font: &Font, glyph: &str, layer: &str) -> Result<Option<DerivedMetrics>, ComponentsError> {
     let (g, l) = find_layer(font, glyph, layer)?;
     let Some((Reached { width, ends }, _)) = reached(font, g, l)? else { return Ok(None) };

@@ -39,19 +39,25 @@
 //!   where the bases before the chain end. The next base follows the chain's rightmost box.
 //! - Anchors are read with the component's flips applied: a vertical flip swaps names containing
 //!   `top` and `bottom`, a horizontal one `left`/`right` and `entry`/`exit`.
-//! - Components that are not aligned keep their stored transform but still take part: their
-//!   anchors serve later marks, and a base among them moves the pen to where it stands and starts a
-//!   chain of its own, which is not moved: the bases joined to it stay joined.
+//! - Components that are not aligned keep their stored transform; their anchors serve later marks and
+//!   the bases joined to them.
+//! - The bases set side by side from the left edge are the *row* ([`glyphcraft_model::aligned_row`]).
+//!   A base that is not aligned ends it and adds nothing to it: a later base stays where it is, unless
+//!   it is joined to the one before it. On a layer with a component that is not aligned, a base whose
+//!   alignment is `Default` is not set in the row either, only a `Forced` or `Horizontal` one.
 //! - A pixel of the Pixel tool ([`is_painted_pixel`]) takes no part. It is drawing on top of the
 //!   letters: it moves no pen, holds no mark, and the others are aligned as if it were not there.
-//! - The width is the pen after the last base, plus the `=+N` / `=-N` offsets of the layer's
-//!   metrics keys (the left offset also shifts every component). It is written only on layers
-//!   without paths; forced components on a layer with paths are placed, and the width stays.
+//! - The width is the end of the row, plus the `=+N` / `=-N` offsets of the layer's
+//!   metrics keys (the left offset also shifts the row). It is written only on layers without paths
+//!   whose first base is in the row: any other width is the designer's. Forced components on a layer
+//!   with paths are placed, and the width stays.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use glyphcraft_geom::Point;
+pub use glyphcraft_model::aligned_row::{PIXEL_GLYPH, is_painted_pixel};
+use glyphcraft_model::aligned_row::{has_part_by_hand, joins_row};
 use glyphcraft_model::smart::{anchor_interpolation_cost, component_width};
 use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, MAX_COORDINATE, Shape, Transform};
 
@@ -64,14 +70,6 @@ pub(crate) const MAX_ALIGN_TARGETS: usize = 65_536;
 /// A computed position this close to the stored one keeps the stored value, so float noise never
 /// counts as a change.
 const SAME: f64 = 1e-6;
-
-/// The glyph the Pixel tool paints with.
-pub const PIXEL_GLYPH: &str = "pixel";
-
-/// Whether `c` is a pixel as the Pixel tool paints it: a component of [`PIXEL_GLYPH`] with automatic alignment off.
-pub fn is_painted_pixel(c: &Component) -> bool {
-    c.info.alignment == Alignment::Disabled && c.glyph == PIXEL_GLYPH
-}
 
 /// How a component is placed automatically.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,10 +117,19 @@ pub fn aligned_components(font: &Font, layer: &Layer) -> Vec<(usize, AlignMode)>
         .collect()
 }
 
-/// Whether any component of `layer` is aligned. Commands that move components or set a width
-/// refuse on such layers (except the vertical part of `Horizontal`).
+/// Whether any component of `layer` is aligned. Commands that move components refuse on such layers (except the vertical
+/// part of `Horizontal`); whether its width can be set is [`glyphcraft_model::aligned_row::derives_width`]'s to say.
 pub fn is_aligned(font: &Font, layer: &Layer) -> bool {
     !aligned_components(font, layer).is_empty()
+}
+
+/// The components of `layer` that alignment leaves where they stand, by shape index: those that are not aligned, and the
+/// letters another component placed by hand releases. Painted pixels are among them.
+pub fn kept_in_place(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache) -> Result<Vec<usize>, ComponentsError> {
+    let Some(plan) = layout(font, glyph, layer, cache, true)? else {
+        return Ok(layer.shapes.iter().enumerate().filter(|(_, s)| matches!(s, Shape::Component(_))).map(|(i, _)| i).collect());
+    };
+    Ok(plan.parts.into_iter().filter(|p| !p.follows).map(|p| p.shape).collect())
 }
 
 /// The aligned placement of the components of `glyph`'s layer `layer`, in shape order; empty
@@ -278,8 +285,8 @@ pub struct LayerAlignment {
     pub attachments: Vec<Attachment>,
     /// The components aligned now, in shape order.
     pub aligned: Vec<usize>,
-    /// The width the aligned components give the layer; `None` when it is not derived (none is
-    /// aligned, the layer has paths, or a component's glyph is missing).
+    /// The width the aligned components give the layer; `None` when it is not derived (the first
+    /// base is not in the row, the layer has paths, or a component's glyph is missing).
     pub width: Option<f64>,
     /// Aligned marks that found no anchor to attach to among the components before them, in shape
     /// order. They stay where they are and add nothing to the width.
@@ -415,8 +422,10 @@ pub(crate) struct Planned {
     /// `None`: not aligned, the stored transform is kept.
     pub(crate) mode: Option<AlignMode>,
     pub(crate) transform: Transform,
-    /// Placed as a base (not attached through an anchor).
-    pub(crate) base: bool,
+    /// Stands in the row of bases, which gives the width.
+    pub(crate) in_row: bool,
+    /// Alignment decides where it stands; `false` for one it leaves in its place, aligned or not.
+    follows: bool,
     /// A mark that found no anchor to attach to, or a painted pixel: left where it is, not a base.
     pub(crate) unattached: bool,
     /// Where the anchor pair of an attached component puts it, aligned or not.
@@ -470,7 +479,7 @@ struct Chain {
     start: f64,
     /// Where its leftmost advance box starts as laid out.
     left: f64,
-    /// Its first base is not aligned, so the chain stays with it.
+    /// Its first base is not in the row, so the chain stays with it.
     fixed: bool,
 }
 
@@ -515,8 +524,8 @@ fn lay_out(
     if !always && modes.iter().all(|(_, _, m)| m.is_none()) {
         return Ok(None);
     }
-    let derives_width = !facts.has_paths;
-    let (left, right) = if derives_width { crate::metrics::offsets(glyph, layer) } else { (0.0, 0.0) };
+    let by_hand = has_part_by_hand(layer);
+    let (left, right) = if !facts.has_paths { crate::metrics::offsets(glyph, layer) } else { (0.0, 0.0) };
     let bad = || ComponentsError::BadPlacement { glyph: glyph.name.clone() };
 
     let mut anchors_of: HashMap<(&str, &str), Arc<[EffectiveAnchor]>> = HashMap::new();
@@ -526,7 +535,8 @@ fn lay_out(
     let mut chains: Vec<Chain> = Vec::new();
     let mut targets = clusters.iter().map(HashMap::len).sum::<usize>();
     let mut work = targets;
-    let mut pen = left;
+    // The end of the row, and whether a base that is not in it has ended it.
+    let (mut pen, mut row_ended) = (left, false);
     let mut parts = Vec::with_capacity(modes.len());
     for (shape, c, mode) in modes {
         if c.transform.numbers().iter().any(|v| !v.is_finite()) {
@@ -599,7 +609,7 @@ fn lay_out(
             }
             (None, None) => None,
         };
-        let (tx, ty, cluster_at, is_base) = match attach {
+        let (tx, ty, cluster_at, in_row) = match attach {
             Some((cluster, own, target, _)) => {
                 let (x, y) = match mode {
                     Some(AlignMode::Full) => (target.at.x - own.x, target.at.y - own.y),
@@ -610,14 +620,16 @@ fn lay_out(
             }
             None if unattached => (stored_x, stored_y, None, false),
             None => {
+                let in_row = !row_ended && mode.is_some() && (joined.is_some() || joins_row(c.info.alignment, by_hand));
+                row_ended = !in_row;
                 let x = match (mode, joined) {
-                    (None, _) => stored_x,
                     (Some(_), Some((exit, entry))) => exit.at.x - entry.x,
-                    (Some(_), None) => pen + shifts.get(chains.len()).copied().unwrap_or(0.0) + (-a * width).max(0.0),
+                    _ if !in_row => stored_x,
+                    _ => pen + shifts.get(chains.len()).copied().unwrap_or(0.0) + (-a * width).max(0.0),
                 };
                 let y = match (mode, joined) {
                     (Some(AlignMode::Full), Some((exit, entry))) => exit.at.y - entry.y,
-                    (Some(AlignMode::Full), None) if d >= 0.0 => 0.0,
+                    (Some(AlignMode::Full), None) if in_row && d >= 0.0 => 0.0,
                     _ => stored_y,
                 };
                 let box_start = x + (a * width).min(0.0);
@@ -625,15 +637,19 @@ fn lay_out(
                 match chains.last_mut().filter(|_| mode.is_some() && joined.is_some()) {
                     Some(chain) => {
                         chain.left = chain.left.min(box_start);
-                        pen = pen.max(box_end);
+                        if in_row {
+                            pen = pen.max(box_end);
+                        }
                     }
                     None => {
-                        chains.push(Chain { start: pen, left: box_start, fixed: mode.is_none() });
-                        pen = box_end;
+                        chains.push(Chain { start: pen, left: box_start, fixed: !in_row });
+                        if in_row {
+                            pen = box_end;
+                        }
                     }
                 }
                 clusters.push(Cluster::new());
-                (x, y, Some(clusters.len().saturating_sub(1)), true)
+                (x, y, Some(clusters.len().saturating_sub(1)), in_row)
             }
         };
         let (tx, ty) = (keep_if_same(tx, stored_x), keep_if_same(ty, stored_y));
@@ -651,10 +667,11 @@ fn lay_out(
             }
         }
         let transform = if mode.is_some() { with_translation(&c.transform, tx, ty) } else { c.transform };
+        let follows = mode.is_some() && !unattached && (in_row || held.is_some());
         let source = base_glyph.zip(base_layer).map(|(g, l)| (g.name.clone(), l.id.clone()));
-        parts.push(Planned { shape, mode, transform, base: is_base, unattached, attached, held, source, located: located.map(|(.., at)| at) });
+        parts.push(Planned { shape, mode, transform, in_row, follows, unattached, attached, held, source, located: located.map(|(.., at)| at) });
     }
-    let width = if derives_width {
+    let width = if !facts.has_paths && parts.iter().any(|p| p.in_row) {
         let w = keep_if_same(pen + right, layer.width);
         if !in_range(w) {
             return Err(bad());
