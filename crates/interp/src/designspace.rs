@@ -941,7 +941,7 @@ pub(crate) mod tests {
             masters
                 .iter()
                 .enumerate()
-                .map(|(k, (name, loc))| Master { id: format!("m{k}"), name: (*name).into(), location: loc.to_vec(), ..template.clone() })
+                .map(|(k, (name, loc))| Master { id: format!("m{k}"), name: (*name).into(), location: PerAxis::as_read(loc.to_vec()), ..template.clone() })
                 .collect(),
         );
         f

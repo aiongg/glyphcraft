@@ -276,10 +276,14 @@ impl Font {
     /// Takes the values on `gone` out of every position: the axis is in the font no longer.
     pub fn forget_axis(&mut self, gone: AxisId) {
         if self.masters.iter().any(|m| m.location.on(gone).is_some()) {
-            Arc::make_mut(&mut self.masters).iter_mut().for_each(|m| drop(m.location.take(gone)));
+            Arc::make_mut(&mut self.masters).iter_mut().for_each(|m| {
+                m.location.take(gone);
+            });
         }
         if self.instances.iter().any(|style| style.location.on(gone).is_some()) {
-            Arc::make_mut(&mut self.instances).iter_mut().for_each(|style| drop(style.location.take(gone)));
+            Arc::make_mut(&mut self.instances).iter_mut().for_each(|style| {
+                style.location.take(gone);
+            });
         }
     }
 }

@@ -41,6 +41,7 @@
 //!   like it, so the first layer's order is taken as right. Only another order that keeps the two
 //!   compatible is reported; layers with an open path are left out.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
