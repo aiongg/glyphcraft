@@ -1325,7 +1325,7 @@ fn assemble(
     let mut out = Font::clone(base);
     // A font with several masters that no single input file describes.
     out.source = Source::default();
-    out.axes = Arc::new(axes);
+    out.axes = axes.into();
     out.metrics = Arc::new(metrics);
     out.stems = Arc::new(stems);
     out.numbers = Arc::new(numbers);

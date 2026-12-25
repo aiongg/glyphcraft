@@ -129,12 +129,8 @@ fn a_delta_is_taken_on_the_hint_master_of_a_discrete_axis_value() {
     let mut s = session();
     s.edit("italic", |font| {
         // The second master is the italic of the first.
-        font.axes = Arc::new(vec![glyphcraft_engine::model::Axis {
-            name: "Italic".into(),
-            tag: "ital".into(),
-            values: vec![0.0, 1.0],
-            ..Default::default()
-        }]);
+        font.axes =
+            vec![glyphcraft_engine::model::Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Default::default() }].into();
         let masters = Arc::make_mut(&mut font.masters);
         masters[0].location = vec![0.0];
         masters[1].location = vec![1.0];

@@ -189,7 +189,7 @@ fn skeleton(font: &Font, doc: Doc<'_>) -> Font {
         Arc::make_mut(&mut f.extra).remove(Family::Ufo, READ_AS);
     }
     if !family {
-        f.axes = Arc::default();
+        f.axes = Default::default();
         f.instances = Arc::default();
     }
     if f.instances.iter().any(|i| i.user_data.get(INSTANCE).is_some()) {
@@ -986,7 +986,7 @@ fn restore(font: &mut Font, doc: Doc<'_>, bad: &mut Vec<String>) {
     }
     if holds_family(font, doc) {
         if let Some(a) = claim(font, default, AXES, bad, |_, v| axes_of(v)) {
-            font.axes = Arc::new(a);
+            font.axes = a.into();
         }
         let read = |_: &Font, v: &Value| {
             items_of(v, |v| {

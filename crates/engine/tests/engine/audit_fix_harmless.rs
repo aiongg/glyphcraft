@@ -220,7 +220,7 @@ fn a_repair_that_stops_the_weights_from_blending_is_taken_back() {
     for (bold, mended) in [(round.clone(), 2), (flat, 0)] {
         let mut s = Session::with_document();
         s.edit("setup", |font| {
-            font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+            font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
             let masters = Arc::make_mut(&mut font.masters);
             masters.truncate(1);
             masters[0].location = vec![400.0];

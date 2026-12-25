@@ -628,7 +628,7 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
         units_per_em: ufo::units_per_em(units_per_em)?,
         version_major,
         version_minor,
-        axes: Arc::new(model_axes),
+        axes: model_axes.into(),
         metrics: Arc::new(kinds.iter().map(|k| MetricDef::new(k)).collect()),
         stems: Arc::new(ufo::stem_defs(stems)),
         numbers: Arc::default(),
@@ -2565,7 +2565,7 @@ mod tests {
     fn adding_and_removing_an_axis_patches_the_kept_document() {
         let (doc, ufos) = two_masters();
         let mut font = read(&doc, &ufos).unwrap();
-        Arc::make_mut(&mut font.axes).push(width_axis());
+        font.axes.edit().push(width_axis());
         for (m, w) in Arc::make_mut(&mut font.masters).iter_mut().zip([100.0, 125.0]) {
             m.location.push(w);
         }
@@ -2581,7 +2581,7 @@ mod tests {
 
         // Removing the first axis leaves the second, with no dimension of the removed one.
         let mut font = back;
-        Arc::make_mut(&mut font.axes).remove(0);
+        font.axes.edit().remove(0);
         for m in Arc::make_mut(&mut font.masters).iter_mut() {
             m.location.remove(0);
         }
@@ -2600,7 +2600,7 @@ mod tests {
     fn removing_the_last_axis_leaves_no_location() {
         let (doc, ufos) = two_masters();
         let mut font = read(&doc, &ufos).unwrap();
-        Arc::make_mut(&mut font.axes).clear();
+        font.axes.edit().clear();
         let out = write(&font).unwrap();
         assert!(!out.document.contains("<axes") && !out.document.contains("<location"), "{}", out.document);
         assert_eq!(read(&out.document, &out.ufos).unwrap().masters.len(), 2);
@@ -2614,14 +2614,14 @@ mod tests {
         Arc::make_mut(&mut font.instances).push(Instance { name: "VF".into(), kind: Some("variable".into()), ..Default::default() });
         let first = write(&font).unwrap();
         let mut font = read(&first.document, &first.ufos).unwrap();
-        Arc::make_mut(&mut font.axes).push(width_axis());
+        font.axes.edit().push(width_axis());
         for m in Arc::make_mut(&mut font.masters).iter_mut() {
             m.location.push(100.0);
         }
         let out = write(&font).unwrap();
         assert!(out.document.contains("<axis-subset name=\"Width\"/>"), "{}", out.document);
         let mut font = read(&out.document, &out.ufos).unwrap();
-        Arc::make_mut(&mut font.axes).remove(0);
+        font.axes.edit().remove(0);
         for m in Arc::make_mut(&mut font.masters).iter_mut() {
             m.location.remove(0);
         }
@@ -2843,7 +2843,7 @@ mod tests {
             );
         let mut font = read(&doc, &ufos).unwrap();
         assert_eq!(write(&font).unwrap().document, doc);
-        Arc::make_mut(&mut font.axes)[0].name = "Boldness".into();
+        font.axes.edit()[0].name = "Boldness".into();
         assert_eq!(write(&font).unwrap().document, doc.replace("\"Weight\"", "\"Boldness\""));
     }
 
@@ -3348,7 +3348,7 @@ mod tests {
     #[test]
     fn a_new_designspace_is_written_in_designspacelib_layout() {
         let mut font = glyphcraft_model::Font::new("Fresh");
-        Arc::make_mut(&mut font.axes).push(glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
+        font.axes.edit().push(glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
         let mut bold = font.masters[0].clone();
         bold.id = "m02".into();
         bold.name = "Bold".into();
@@ -3433,7 +3433,7 @@ mod tests {
         }
         let ctx = instances::Ctx { family: &font.family_name, axes: &axes, labels: &labels, unit: &indent_unit(root) };
         font.instances = Arc::new(read_instances(root, &ctx).unwrap());
-        font.axes = Arc::new(model_axes);
+        font.axes = model_axes.into();
         font.masters = Arc::new(masters);
         Arc::make_mut(&mut font.info).user_data = font_user_data(root).unwrap();
         Arc::make_mut(&mut font.info).location_labels = location_labels::read(root, &axes).unwrap();
@@ -3726,7 +3726,7 @@ mod tests {
     fn a_default_master_the_reader_names_is_reported() {
         let font = |names: [&str; 2]| {
             let mut f = glyphcraft_model::Font::new("Duo");
-            f.axes = Arc::new(vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+            f.axes = vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
             let masters = Arc::make_mut(&mut f.masters);
             masters.push(Master { id: "m02".into(), ..masters[0].clone() });
             for (m, (name, at)) in masters.iter_mut().zip(names.into_iter().zip([300.0, 400.0])) {
@@ -3756,7 +3756,7 @@ mod tests {
         let (doc, ufos) = rich();
         let mut font = read(&doc, &ufos).unwrap();
         {
-            let axes = Arc::make_mut(&mut font.axes);
+            let mut axes = font.axes.edit();
             axes[0].label_names.remove(1);
             axes[0].labels.push(AxisLabel { name: "Medium".into(), user_value: 500.0, ..Default::default() });
             axes[0].range.as_mut().unwrap().maximum = 800.0;
@@ -3977,7 +3977,7 @@ mod tests {
     /// [`Font::new`] with a weight axis from 400 to 1000 and a second master `m02` at 1000.
     fn duo() -> Font {
         let mut font = glyphcraft_model::Font::new("Duo");
-        Arc::make_mut(&mut font.axes).push(glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
+        font.axes.edit().push(glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
         let mut bold = font.masters[0].clone();
         bold.id = "m02".into();
         bold.name = "Bold".into();

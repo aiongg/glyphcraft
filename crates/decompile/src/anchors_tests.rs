@@ -192,7 +192,7 @@ fn a_variable_font_opens_with_each_masters_anchor_positions() {
     use glyphcraft_model::{Axis, Glyph, GlyphTable, Layer, Master, Path, Shape};
 
     let mut f = Font::new("Var Anchors");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(vec![
         Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..Master::default() },
         Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..Master::default() },
@@ -339,7 +339,7 @@ fn an_anchor_that_peaks_between_the_layers_is_warned_about() {
 
     let font = |anchor: &str| {
         let mut f = Font::new("Bent Anchor");
-        f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+        f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         f.masters = Arc::new(vec![
             Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..Master::default() },
             Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..Master::default() },

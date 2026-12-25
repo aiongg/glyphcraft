@@ -234,7 +234,7 @@ pub fn end_at_masters(font: &mut Font, before: &Font) -> Reach {
         let Some(axis) = font.axes.get(i) else { continue };
         if let Some(range) = axis.range {
             let range = cut_range(before, i, range, low, high, now);
-            if let Some(axis) = Arc::make_mut(&mut font.axes).get_mut(i) {
+            if let Some(axis) = font.axes.edit().get_mut(i) {
                 axis.range = Some(range);
             }
         } else if axes::mapping_parameter(font, &axis.tag).is_none_or(|own| own.is_empty()) {
@@ -362,7 +362,7 @@ pub fn set_ends(font: &mut Font, i: usize, minimum: Option<f64>, maximum: Option
         Arc::make_mut(&mut font.info).params = params;
     }
     if let Some(r) = stated
-        && let Some(axis) = Arc::make_mut(&mut font.axes).get_mut(i)
+        && let Some(axis) = font.axes.edit().get_mut(i)
     {
         axis.range = Some(AxisRange { minimum: low, default: r.default.max(low).min(high), maximum: high });
     }

@@ -358,7 +358,7 @@ pub(crate) mod tests {
     /// instance at `instance`, and `glyphs`.
     pub(crate) fn font_with(axes: &[(&str, &str)], masters: Vec<Master>, instances: Vec<Instance>, glyphs: Vec<Glyph>) -> Font {
         let mut f = Font::new("Test");
-        f.axes = Arc::new(axes.iter().map(|(n, t)| axis(n, t)).collect());
+        f.axes = axes.iter().map(|(n, t)| axis(n, t)).collect();
         f.masters = Arc::new(masters);
         f.instances = Arc::new(instances);
         f.glyphs = GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect());

@@ -61,7 +61,7 @@ pub fn font(family: &str, axes: &[(&str, &str)], masters: &[MasterSpec]) -> (Fon
     f.source.format = SourceFormat::Glyphs;
     f.source.glyphs_version = Some(3);
     f.glyphs = GlyphTable::from_glyphs(Vec::new());
-    f.axes = Arc::new(axes.iter().map(|(name, tag)| Axis { name: (*name).into(), tag: (*tag).into(), ..Default::default() }).collect());
+    f.axes = axes.iter().map(|(name, tag)| Axis { name: (*name).into(), tag: (*tag).into(), ..Default::default() }).collect();
     f.metrics = Arc::new([metric::ASCENDER, metric::CAP_HEIGHT, metric::X_HEIGHT, metric::BASELINE, metric::DESCENDER].map(MetricDef::new).to_vec());
     let styles: Vec<Style> = masters.iter().map(|ms| Style::weight(ms.id, ms.weight)).collect();
     f.masters = Arc::new(

@@ -126,7 +126,7 @@ fn full() -> Font {
 fn family() -> Font {
     let mut f = full();
     let label = AxisLabel { name: "Bold".into(), user_value: 700.0, user_minimum: Some(650.0), elidable: true, ..Default::default() };
-    f.axes = Arc::new(vec![
+    f.axes = vec![
         Axis {
             name: "Weight".into(),
             tag: "wght".into(),
@@ -136,7 +136,8 @@ fn family() -> Font {
             ..Default::default()
         },
         Axis { name: "Italic".into(), tag: "ital".into(), hidden: true, values: vec![0.0, 1.0], ..Default::default() },
-    ]);
+    ]
+    .into();
     Arc::make_mut(&mut f.masters)[0].location = vec![90.0, 0.0];
     f.instances = Arc::new(instances());
     f
@@ -221,7 +222,7 @@ fn a_ufo_saved_and_opened_again_is_the_document() {
 /// Two masters with different values, one of them the other source of a designspace.
 fn two_masters() -> Font {
     let mut f = full();
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     f.instances = Arc::new(instances());
     for i in Arc::make_mut(&mut f.instances) {
         i.location.truncate(1);
@@ -290,7 +291,7 @@ fn the_older_origin_parameter_comes_back_from_a_designspace_and_is_no_loss() {
 /// Two masters, Regular at 400 and Dark at 700, and the older origin parameter naming `origin`.
 fn with_older_origin_at(origin: &str) -> Font {
     let mut f = Font::new("Duo");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     let masters = Arc::make_mut(&mut f.masters);
     masters.push(Master { id: "m02".into(), ..masters[0].clone() });
     for (m, (name, at)) in masters.iter_mut().zip([("Regular", 400.0), ("Dark", 700.0)]) {
@@ -921,7 +922,7 @@ fn an_instance_changed_by_another_tool_keeps_what_the_document_cannot_say() {
 fn drawn() -> Font {
     use glyphcraft_model::{Annotation, AxisRule, Background, ColorLabel, Guide, Hint, Image, Layer, PartProperty, Path, Shape, SmartPole};
     let mut f = Font::new("Layers");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     Arc::make_mut(&mut f.masters)[0].location = vec![400.0];
     let mut future = glyphcraft_model::Extra::new();
     future.push(Family::Glyphs, "future", plist("(1, two)"));

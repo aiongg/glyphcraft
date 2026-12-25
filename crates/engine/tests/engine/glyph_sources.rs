@@ -32,10 +32,11 @@ fn layer(master: &str, id: &str, w: f64) -> Layer {
 /// 500, and an instance stands at 500.
 fn session() -> Session {
     let mut f = Font::new("Sources");
-    f.axes = Arc::new(vec![
+    f.axes = vec![
         Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() },
         Axis { name: "Width".into(), tag: "wdth".into(), ..Axis::default() },
-    ]);
+    ]
+    .into();
     let master = |id: &str, location: [f64; 2]| Master { id: id.into(), name: id.into(), location: location.to_vec(), ..Master::default() };
     f.masters = Arc::new(vec![master("thin", [100.0, 100.0]), master("black", [900.0, 100.0]), master("wide", [100.0, 200.0])]);
     f.instances = Arc::new(vec![Instance { name: "Medium".into(), location: vec![500.0, 100.0], ..Instance::default() }]);

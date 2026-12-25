@@ -580,7 +580,7 @@ pub(crate) fn variable_layout_font() -> Font {
 
     use glyphcraft_model::{Anchor, Axis, Glyph, GlyphTable, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning};
     let mut f = Font::new("Var Layout");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(vec![
         Master { id: "light".into(), name: "Light".into(), location: vec![100.0], ..Master::default() },
         Master { id: "bold".into(), name: "Bold".into(), location: vec![900.0], ..Master::default() },

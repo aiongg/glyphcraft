@@ -158,7 +158,7 @@ fn autohint_ps_list_fd_dicts_lists_the_instances_between_masters() {
     use glyphcraft_engine::model::{AlignmentZone, Axis, Instance, StemDef};
     let mut s = session();
     s.edit("masters", |font| {
-        font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+        font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         font.stems = Arc::new(vec![StemDef { name: "v".into(), horizontal: false, ..StemDef::default() }]);
         let mut light = font.default_master()?.clone();
         light.location = vec![100.0];

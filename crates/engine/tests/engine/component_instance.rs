@@ -21,7 +21,7 @@ fn run_err(s: &mut Session, p: Value) -> String {
 /// 40 in a backup layer; `host` holds a `bar` on both.
 fn session() -> Session {
     let mut font = Font::new("Instances");
-    std::sync::Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
+    font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
     let masters = std::sync::Arc::make_mut(&mut font.masters);
     let mut bold = masters[0].clone();
     (masters[0].name, masters[0].location) = ("Light".into(), vec![100.0]);

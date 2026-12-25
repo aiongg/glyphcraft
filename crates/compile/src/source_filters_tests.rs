@@ -199,7 +199,7 @@ type TwoLayers<'a> = (&'a str, u32, [(f64, Vec<Shape>); 2]);
 /// Thin (`wght` 100) and Black (900), each glyph given by its two layers' widths and shapes.
 fn two_masters(glyphs: Vec<TwoLayers<'_>>) -> Font {
     let mut f = Font::new("Two Masters");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let master = |id: &str, wght: f64| Master { id: id.into(), name: id.into(), location: vec![wght], ..Master::default() };
     f.masters = Arc::new(vec![master("thin", 100.0), master("black", 900.0)]);
     let glyphs = glyphs.into_iter().map(|(name, code, layers)| {

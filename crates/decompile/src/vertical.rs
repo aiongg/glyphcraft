@@ -132,7 +132,7 @@ pub(crate) fn vary(sfnt: &FontRef, font: &mut Font) {
     let vvar = sfnt.vvar().ok();
     let outlines = sfnt.gvar().ok().zip(sfnt.glyf().ok()).zip(sfnt.loca(None).ok());
     let bounds = sfnt.glyph_metrics(Size::unscaled(), LocationRef::default());
-    let (axes, masters) = (Arc::clone(&font.axes), Arc::clone(&font.masters));
+    let (axes, masters) = (font.axes.clone(), Arc::clone(&font.masters));
     let lines: HashMap<&str, (f64, f64)> =
         masters.iter().map(|m| (m.id.as_str(), (font.metric_pos(m, metric::ASCENDER, 0.0), font.metric_pos(m, metric::DESCENDER, 0.0)))).collect();
     let whole = |v: f64| (v + 0.5).floor();

@@ -1034,7 +1034,7 @@ mod tests {
     #[test]
     fn a_designspace_keeps_font_data_once_and_master_data_per_source() {
         let mut font = glyphs_font();
-        Arc::make_mut(&mut font.axes).push(glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
+        font.axes.edit().push(glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
         let mut bold = font.masters[0].clone();
         bold.id = "m02".into();
         bold.name = "Bold".into();

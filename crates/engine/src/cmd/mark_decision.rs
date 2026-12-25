@@ -604,8 +604,6 @@ fn built_of(font: &Font, name: &str, wanted: &dyn Fn(&str) -> bool) -> Vec<Strin
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
-    use std::sync::Arc;
-
     use glyphcraft_model::Axis;
 
     use super::*;
@@ -616,7 +614,7 @@ mod tests {
     fn the_way_to_an_anchor_does_not_grow_with_the_depth() {
         const DEPTH: usize = 30;
         let mut font = Font::new("Test");
-        Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+        font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
         let master = font.masters[0].id.clone();
         let layers = |at: usize| -> Vec<Layer> {
             let part = Shape::Component(Component::new(format!("q{}", at + 1), 0.0, 0.0));

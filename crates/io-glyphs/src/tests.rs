@@ -690,7 +690,7 @@ fn a_version_2_axes_parameter_names_the_axes_and_stays_a_parameter() {
     assert_eq!((font.axes.len(), font.axes[0].tag.as_str(), font.masters[0].location.clone()), (1, "opsz", vec![180.0]));
     assert!(font.info.params.get("Axes").is_some());
     assert_eq!(write(&font).unwrap(), text);
-    std::sync::Arc::make_mut(&mut font.axes)[0].tag = "OPSZ".into();
+    font.axes.edit()[0].tag = "OPSZ".into();
     let out = write(&font).unwrap();
     assert!(out.contains("Tag = OPSZ;"), "{out}");
     assert_eq!(read(&out).unwrap().axes[0].tag, "OPSZ");
@@ -701,7 +701,7 @@ fn a_version_2_axes_parameter_names_the_axes_and_stays_a_parameter() {
 #[test]
 fn an_axis_range_from_a_designspace_does_not_add_an_axes_parameter() {
     let mut font = read(V2).unwrap();
-    std::sync::Arc::make_mut(&mut font.axes)[0].range = Some(glyphcraft_model::AxisRange { minimum: 100.0, default: 180.0, maximum: 900.0 });
+    font.axes.edit()[0].range = Some(glyphcraft_model::AxisRange { minimum: 100.0, default: 180.0, maximum: 900.0 });
     assert!(!write(&font).unwrap().contains("name = Axes;"));
 }
 
@@ -819,9 +819,10 @@ fn designspace_axis_data_travels_in_the_font_user_data() {
         let m = glyphcraft_model::axes::mapping(&font, 0);
         AxisRange { minimum: m.minimum(), default: m.default, maximum: m.maximum() }
     };
-    std::sync::Arc::make_mut(&mut font.axes)[0].range = Some(range);
+    font.axes.edit()[0].range = Some(range);
     assert!(!write(&font).unwrap().contains(crate::ds_axes::KEY), "a range the axis parameters give back is not repeated");
-    let a = &mut std::sync::Arc::make_mut(&mut font.axes)[0];
+    let mut axes = font.axes.edit();
+    let a = &mut axes[0];
     a.range = Some(AxisRange { maximum: range.maximum + 100.0, ..range });
     a.values = vec![range.minimum, range.maximum + 100.0];
     a.ordering = Some(2);
@@ -838,6 +839,7 @@ fn designspace_axis_data_travels_in_the_font_user_data() {
         names: vec![LangName { language: "de".into(), name: "Fett".into() }],
         ..Default::default()
     });
+    drop(axes);
     assert!(crate::info_losses(&font).is_empty(), "{:?}", crate::info_losses(&font));
     let out = write(&font).unwrap();
     assert!(out.contains("\norg.glyphcraft.designspace = {\n"), "{out}");

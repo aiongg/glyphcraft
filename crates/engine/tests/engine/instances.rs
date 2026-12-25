@@ -33,7 +33,7 @@ fn refused(s: &mut Session, id: &str, p: Value) -> String {
 /// "Test Sans" with a weight axis and its one master at weight 400, plus `instances`.
 fn font(instances: Vec<Instance>) -> Session {
     let mut f = Font::new("Test Sans");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     for m in Arc::make_mut(&mut f.masters) {
         m.location = vec![400.0];
     }
@@ -99,7 +99,7 @@ fn font_instance_add_list_and_get() {
 /// "Test Sans" with the axes `tags` and a master at each of the `places`, and no instances.
 fn family(tags: &[&str], places: &[(&str, &[f64])]) -> Session {
     let mut f = Font::new("Test Sans");
-    f.axes = Arc::new(tags.iter().map(|tag| Axis { name: (*tag).into(), tag: (*tag).into(), ..Axis::default() }).collect());
+    f.axes = tags.iter().map(|tag| Axis { name: (*tag).into(), tag: (*tag).into(), ..Axis::default() }).collect();
     let first = f.masters[0].clone();
     let master = |(i, (name, at)): (usize, &(&str, &[f64]))| Master {
         id: format!("m{:02}", i + 1),

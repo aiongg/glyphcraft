@@ -30,7 +30,7 @@ fn entry(name: &str, code: &str) -> Snippet {
 /// substitutions in pairs, ligatures, a lookup called in context, kerning and marks.
 fn font() -> Font {
     let mut font = Font::new("Fewer");
-    font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let mut light = font.masters[0].clone();
     light.location = vec![100.0];
     let bold = Master { id: "bold".into(), name: "Bold".into(), location: vec![900.0], ..light.clone() };

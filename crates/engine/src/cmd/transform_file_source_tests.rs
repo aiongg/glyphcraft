@@ -14,7 +14,7 @@ use crate::Session;
 fn two_masters() -> Font {
     let mut s = Session::with_document();
     s.edit("setup", |font| {
-        Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
+        font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
         let masters = Arc::make_mut(&mut font.masters);
         if let Some(regular) = masters.get_mut(0) {
             regular.location = vec![400.0];

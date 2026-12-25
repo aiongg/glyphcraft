@@ -334,7 +334,7 @@ fn two_masters() -> Font {
 
 /// `f` with a second master at weight 200 whose layers copy the first's, without hints.
 fn with_second_master(mut f: Font) -> Font {
-    f.axes = std::sync::Arc::new(vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     let masters = std::sync::Arc::make_mut(&mut f.masters);
     masters[0].location = vec![100.0];
     let mut bold = masters[0].clone();
@@ -508,7 +508,7 @@ fn only_the_masters_of_the_variable_font_decide_about_its_programs() {
 
     let mut italic = third(Some(1.0));
     let axis = glyphcraft_model::Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Default::default() };
-    std::sync::Arc::make_mut(&mut italic.axes).push(axis);
+    italic.axes.edit().push(axis);
     italic.instances = Default::default();
     assert_eq!(programs(&italic, None), own);
 
@@ -1039,7 +1039,7 @@ fn roman_and_italic() -> Font {
     set_tt_instructions(&mut f.glyph_mut("I").unwrap().layers[0], &snap(0)).unwrap();
     let mut f = with_second_master(f);
     let axis = glyphcraft_model::Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Default::default() };
-    std::sync::Arc::make_mut(&mut f.axes).push(axis);
+    f.axes.edit().push(axis);
     let masters = std::sync::Arc::make_mut(&mut f.masters);
     masters.iter_mut().for_each(|m| m.location.push(0.0));
     for (from, id, name) in [(0usize, "m03", "Italic"), (1, "m04", "Bold Italic")] {
@@ -1136,7 +1136,7 @@ fn the_variable_font_of_each_discrete_value_has_its_hint_master_s_programs() {
 fn a_roman_font_is_hinted_as_without_its_italic() {
     let f = roman_and_italic();
     let mut alone = f.clone();
-    std::sync::Arc::make_mut(&mut alone.axes).pop();
+    alone.axes.edit().pop();
     let masters = std::sync::Arc::make_mut(&mut alone.masters);
     masters.truncate(2);
     masters.iter_mut().for_each(|m| m.location.truncate(1));

@@ -171,7 +171,7 @@ pub(super) fn merge(mut members: Vec<Member>) -> Result<(Font, Vec<String>)> {
             warnings.push(format!("the OpenType features of member {} are not kept: the document has those of member {base_face}", m.face));
         }
     }
-    font.axes = std::sync::Arc::new(axes);
+    font.axes = axes.into();
     font.masters = std::sync::Arc::new(masters);
     font.kerning = std::sync::Arc::new(kerning);
     font.check()?;

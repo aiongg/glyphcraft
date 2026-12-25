@@ -74,7 +74,7 @@ fn scaled(base: &str, s: f64) -> Shape {
 /// - `e`: only in Thin.
 fn two_masters() -> Font {
     let mut f = Font::new("Var Test");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(vec![
         Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..Master::default() },
         Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..Master::default() },
@@ -446,7 +446,7 @@ fn prevent_name_id_leaves_out_the_variable_postscript_names() {
 fn a_ufo_variable_font_states_the_slant_axis_default_in_post() {
     let mut f = two_masters();
     f.source.format = glyphcraft_model::SourceFormat::Ufo;
-    f.axes = Arc::new(vec![Axis { name: "Slant".into(), tag: "slnt".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Slant".into(), tag: "slnt".into(), ..Axis::default() }].into();
     let masters = Arc::make_mut(&mut f.masters);
     masters[0].location = vec![-12.0];
     masters[1].location = vec![0.0];
@@ -515,7 +515,7 @@ fn a_setting_parameter_wins_over_the_origin_masters_own() {
 #[test]
 fn a_virtual_master_extends_an_axis_for_intermediate_layers() {
     let mut f = two_masters();
-    Arc::make_mut(&mut f.axes).push(Axis { name: "Cap".into(), tag: "CPHT".into(), ..Axis::default() });
+    f.axes.edit().push(Axis { name: "Cap".into(), tag: "CPHT".into(), ..Axis::default() });
     for m in Arc::make_mut(&mut f.masters) {
         m.location.push(700.0);
     }
@@ -791,7 +791,7 @@ fn an_axis_that_goes_on_past_its_last_master_is_not_built() {
     const MAP: [(f64, f64); 4] = [(300.0, 30.0), (400.0, 80.0), (700.0, 200.0), (900.0, 250.0)];
     let family = |map: &[(f64, f64)]| {
         let mut f = Font::new("Reach");
-        f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+        f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         let master = |id: &str, at: f64| Master { id: id.into(), name: id.into(), location: vec![at], ..Master::default() };
         f.masters = Arc::new(vec![master("regular", 80.0), master("bold", 200.0)]);
         let layers = vec![layer("regular", 200.0, vec![rect(100.0)]), layer("bold", 300.0, vec![rect(200.0)])];
@@ -823,7 +823,7 @@ fn an_axis_that_goes_on_past_its_last_master_is_not_built() {
     // A second axis: no master moves on it, then one that moves on both axes at once.
     let mut f = family(&MAP[1..3]);
     let range = Some(AxisRange { minimum: 50.0, default: 100.0, maximum: 150.0 });
-    Arc::make_mut(&mut f.axes).push(Axis { name: "Width".into(), tag: "wdth".into(), range, ..Axis::default() });
+    f.axes.edit().push(Axis { name: "Width".into(), tag: "wdth".into(), range, ..Axis::default() });
     Arc::make_mut(&mut f.masters).iter_mut().for_each(|m| m.location.push(100.0));
     let v = build(&f, None);
     assert_eq!(ends(&v), [(400.0, 400.0, 700.0), (50.0, 100.0, 150.0)]);
@@ -1792,7 +1792,7 @@ fn curves_that_bend_nothing_add_nothing_and_advances_keep_their_own_regions() {
 fn a_curve_fades_along_the_other_axes_as_in_instances() {
     let mut f = two_masters();
     let axis = |name: &str, tag: &str| Axis { name: name.into(), tag: tag.into(), ..Axis::default() };
-    f.axes = Arc::new(vec![axis("Weight", "wght"), axis("Width", "wdth")]);
+    f.axes = vec![axis("Weight", "wght"), axis("Width", "wdth")].into();
     let master = |id: &str, location: [f64; 2]| Master { id: id.into(), name: id.into(), location: location.to_vec(), ..Master::default() };
     f.masters = Arc::new(vec![
         master("thin", [100.0, 0.0]),
@@ -2072,7 +2072,7 @@ fn a_cid_keyed_source_gets_a_font_dict_per_sub_font() {
 ///   600 wide, as wide as `A` at both masters.
 fn brace_composites() -> Font {
     let mut f = Font::new("Brace Composites");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(vec![
         Master { id: "light".into(), name: "Regular".into(), location: vec![400.0], ..Master::default() },
         Master { id: "bold".into(), name: "Bold".into(), location: vec![900.0], ..Master::default() },
@@ -2406,7 +2406,7 @@ fn looked_up(groups: Lists, pairs: Pairs, first: &str, second: &str) -> i32 {
 fn divergent(medium: bool) -> Font {
     use glyphcraft_model::plist::{Array, Dict, Value};
     let mut f = Font::new("Divergent");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let master = |id: &str, at: f64, groups: Lists| {
         let mut dict = Dict::new();
         for (name, members) in groups {

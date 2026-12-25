@@ -1728,7 +1728,7 @@ mod tests {
     #[test]
     fn a_designspace_takes_glyph_data_from_the_default_source() {
         let mut font = glyphs_font();
-        Arc::make_mut(&mut font.axes).push(glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
+        font.axes.edit().push(glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
         let mut bold = font.masters[0].clone();
         (bold.id, bold.name, bold.location) = ("m02".into(), "Bold".into(), vec![700.0]);
         Arc::make_mut(&mut font.masters)[0].location = vec![400.0];

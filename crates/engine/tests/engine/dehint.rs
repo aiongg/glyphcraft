@@ -185,7 +185,7 @@ fn removing_the_hints_of_a_source_clears_the_hint_master_of_each_discrete_value(
     let nodes = json!([{"x": 100, "y": 0}, {"x": 180, "y": 0}, {"x": 180, "y": 700}, {"x": 100, "y": 700}]);
     run(&mut s, "path.addPath", json!({"glyph": "i", "nodes": nodes}));
     s.edit("italic", |font| {
-        font.axes = Arc::new(vec![Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Default::default() }]);
+        font.axes = vec![Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Default::default() }].into();
         let masters = Arc::make_mut(&mut font.masters);
         masters[0].location = vec![0.0];
         let mut italic = masters[0].clone();

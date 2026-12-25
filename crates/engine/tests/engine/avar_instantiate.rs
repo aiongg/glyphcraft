@@ -58,7 +58,7 @@ impl Drop for Dir {
 /// weight classes of the instances, which would move the range away from the masters'.
 fn weight_font() -> Font {
     let mut f = Font::new("Vary Sans");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     let mut masters = (*f.masters).clone();
     masters[0].location = vec![400.0];
     let mut bold = masters[0].clone();

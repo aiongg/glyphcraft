@@ -439,7 +439,7 @@ pub(crate) fn read_font(mut root: Dict) -> Result<Font> {
         units_per_em,
         version_major,
         version_minor,
-        axes: Arc::new(axes),
+        axes: axes.into(),
         instances: Arc::new(instances),
         metrics: Arc::new(KINDS.iter().zip(&keep).filter(|(_, k)| **k).map(|(kind, _)| MetricDef::new(kind)).collect()),
         stems: Arc::new(stems),

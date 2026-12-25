@@ -44,7 +44,7 @@ fn layer(master: &str, id: &str, shapes: Vec<Path>) -> Layer {
 fn session() -> Session {
     let drawing = |w: f64| vec![arch(w), Path::rect(0.0, 500.0, w, 600.0)];
     let mut f = Font::new("Match");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let master = |id: &str, w: f64| Master { id: id.into(), name: id.to_uppercase(), location: vec![w], ..Master::default() };
     f.masters = Arc::new(vec![master("thin", 100.0), master("regular", 400.0), master("black", 900.0)]);
     let mut brace = layer("thin", "brace", drawing(240.0));
