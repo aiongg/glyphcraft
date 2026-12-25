@@ -414,7 +414,7 @@ of one, and `master: layer id` holds the drawing at fault. The causes and their 
 **Batch Edit** (`edit/panels/batch.rs`, the recipe and its run in `places/change/`) carries steps out on many glyphs, or on
 copies of them, as one undo step. Selected glyphs are the ones selected in Glyphs while the held glyph is among them, else the
 held one. The run works on a copy of the font on a thread of its own and lands whether the panel shows or not
-(`Batch::tend`); a font that changed meanwhile has it run again. Glyphs that come out open, closed up or no longer
+(`Batch::tend`); a font that changed meanwhile has it run again, or, with a step that finds its glyphs, has nothing done and says so. Glyphs that come out open, closed up or no longer
 compatible are counted in the message, which opens them. A recipe is kept on this computer, and Save Recipe writes it as
 JSON.
 
@@ -441,7 +441,7 @@ Grid has them in groups: the ones that change, followed by the letters that are 
 Other Accent and Other Glyphs, which are off at first. Each of these has a line with a check for all of its glyphs,
 which shows a line while only some take part. What stays is in the color of letters, what is added blue, what is gone
 pale, also a glyph of which nothing stays, unless Show Changes is off. A press on a glyph leaves it out, or takes in one
-that is off, and the number in the button follows. A glyph that is off is pale in Text.
+that is off, and the number in the button follows; while the engine looks for the glyphs of other steps it does nothing. A glyph that is off is pale in Text.
 
 The view opens when the panel is opened with a recipe and when somebody changes the recipe, not for a panel that is there
 when the app starts, and not for coming back to Edit from another place. Escape, its cross and Close close it with the panel;
@@ -454,9 +454,9 @@ key say so. Files that were being chosen for Add Image and a paste that was bein
 Undo is the font's.
 
 A part that is selected leads there as well (`places/doors.rs`): Add to Other Glyphs… for an accent, a corner shape or a
-stroke end opens the view with the step that adds it, at the height and the side it has in this glyph. Replace Component…,
+stroke end opens the view with the step that adds it, at the height it has in this glyph; a corner shape at the x-height and the ascender goes on the side it has here, elsewhere on both. Replace Component…,
 Replace Corner Shape… and so on open the glyph picker, where This Glyph replaces the part here and All Glyphs… opens the view
-with the step that replaces it everywhere. The rows stand in Glyph, in the right click on the part, in the menus of
+with the step that replaces it everywhere; it is off for a glyph that is another kind of part by its name. The rows stand in Glyph, in the right click on the part, in the menus of
 Properties and Layers and in Search, and a row that can't work now says why. They change nothing in the font.
 
 No glyph is skipped without a word (`change/skipped.rs`). Under Result the panel counts, by their reason, the glyphs nothing

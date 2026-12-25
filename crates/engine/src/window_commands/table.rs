@@ -1574,7 +1574,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Add to Other Glyphs",
         &["Glyph"],
         None,
-        "{glyph?: name, layer?: id, components?: [index], hints?: [index] (corner shapes and stroke ends, by their place among the hints of the layer)} opens the panel Batch Edit and its view with the step that adds a corner shape, a stroke end or an accent to other glyphs, at the height and the side it has here; the font stays as it is. Without components and hints it takes the part that is selected in Edit. Refused for other parts, for several that draw with different glyphs, and while the window with panels shows",
+        "{glyph?: name, layer?: id, components?: [index], hints?: [index] (corner shapes and stroke ends, by their place among the hints of the layer)} opens the panel Batch Edit and its view with the step that adds a corner shape, a stroke end or an accent to other glyphs, at the height it has here, a corner shape on the side it has here at the x-height and the ascender and on both sides elsewhere; the font stays as it is. Without components and hints it takes the part that is selected in Edit. Refused for other parts, for several that draw with different glyphs, and while the window with panels shows",
     ),
     window(
         "places.replacePart",
