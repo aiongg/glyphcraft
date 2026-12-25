@@ -354,6 +354,21 @@ fn an_alternate_is_read_from_rules_written_by_hand() {
     assert_eq!(run(&mut s, "glyph.alternate", json!({"glyph": "A.x"}))["alternate"]["of"], "A");
 }
 
+/// The lookups of one feature apply one after the other: what stands at the end is the form, and what stands between shows nowhere.
+#[test]
+fn an_alternate_is_what_the_last_lookup_of_its_set_makes() {
+    let mut s = Fixture::Drawn.session();
+    for name in ["O.x", "O.y"] {
+        run(&mut s, "glyph.newGlyph", json!({"name": name}));
+    }
+    let code = "lookup one { sub O by O.x; } one;\nlookup two { sub O.x by O.y; } two;";
+    run(&mut s, "font.features.addFeature", json!({"tag": "ss01", "code": code}));
+    let y = json!({"glyph": "O.y", "of": "O", "feature": "ss01", "over": []});
+    assert_eq!(run(&mut s, "glyph.alternate", json!({"glyph": "O"}))["forms"], json!([y]));
+    assert_eq!(run(&mut s, "glyph.alternate", json!({"glyph": "O.y"}))["alternate"], y);
+    assert_eq!(run(&mut s, "glyph.alternate", json!({"glyph": "O.x"}))["alternate"], Value::Null);
+}
+
 /// A letter that very many features change is told of with a part of them.
 #[test]
 fn the_forms_of_a_letter_have_a_limit() {
