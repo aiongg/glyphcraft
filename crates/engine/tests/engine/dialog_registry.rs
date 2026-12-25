@@ -134,7 +134,10 @@ const WINDOW_DIALOGS: &[(&str, Answer)] = &[
     ("settings_shortcuts.rs", Query("settings.listShortcuts")),
     ("settings_text.rs", Query("settings.exportText")),
     ("shape_order.rs", Dialogs(&["dialog.shapeOrder"])),
-    ("sidebar_filters.rs", Dialogs(&["dialog.listFilterEditor", "dialog.missingGlyphs", "dialog.smartFilterEditor"])),
+    (
+        "sidebar_filters.rs",
+        Dialogs(&["dialog.filterFolder", "dialog.listFilterEditor", "dialog.missingGlyphs", "dialog.newFilterFolder", "dialog.smartFilterEditor"]),
+    ),
     ("simplify.rs", Dialogs(&["dialog.simplifyPath"])),
     ("smart_settings.rs", Query("smartGlyph.listProperties")),
     ("start_window.rs", Query("glyphData.glyphSets")),
