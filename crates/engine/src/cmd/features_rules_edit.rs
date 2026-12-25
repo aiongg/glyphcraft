@@ -1,11 +1,14 @@
 //! Adding, changing, moving and taking out one rule of the feature code
 //! (`docs/spec/12-feature-code.md` § 14).
 //!
-//! Commands: `font.features.addRule`, `setRule`, `moveRule`, `removeRules`. Rows:
+//! Commands: `font.features.addRule`, `setRule`, `moveRule`, `removeRules`,
+//! `holdException`. Rows:
 //! `spec/inventory/23-feature-rules.toml`. The text is written by `glyphcraft_features::rules::edit`.
 //!
 //! Each command writes the new code into a copy of the entries and compiles it ([`accept`]) before
-//! the font changes, one undo step. Where the stored code has errors already, only an error in the
+//! the font changes, one undo step. Before that [`settle`] writes what the exceptions of the entry need to
+//! hold (`glyphcraft_features::rules::holds`): it touches rules the app made, and rules by hand only for
+//! `font.features.holdException`. Where the stored code has errors already, only an error in the
 //! edited rule refuses the edit, so broken code can be mended rule by rule.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -13,6 +16,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use glyphcraft_features::rules::edit::{self, Beside, Change, Edited, Parts, Target};
+use glyphcraft_features::rules::holds::Exceptions;
 use glyphcraft_features::rules::{self, EntryRules, MAX_MAKER, MAX_RULES, Rule, RuleKind};
 use glyphcraft_features::{EntryDiagnostic, EntryKind, EntryRef, MAX_ENTRIES, MAX_ENTRY_BYTES};
 use glyphcraft_model::{Features, Font, Snippet};
@@ -21,7 +25,7 @@ use serde_json::{Value, json};
 use super::features::{entry_count, group, group_mut, kind_name, name_problem, snippet_mut};
 use super::features_check::check_context;
 use super::features_compile::{entry_json, positions, snippet_of};
-use super::features_rules::{MAX_PAGE, MAX_SET_GLYPHS, NOT_A_RULE, generated};
+use super::features_rules::{MAX_PAGE, MAX_SET_GLYPHS, NOT_A_RULE, generated, with_sets};
 use super::features_targets::{CheckTarget, check_targets};
 use super::*;
 use crate::params::Params;
@@ -29,6 +33,9 @@ use crate::{Result, Session};
 
 /// Most characters of a rule a message quotes.
 const MAX_QUOTED: usize = 200;
+/// Most rules one edit brings to an exception, one after the other, and most warnings of what an exception does not do.
+const MAX_STEPS: usize = 200;
+const MAX_UNHELD: usize = 5;
 /// The maker of a rule when none is named.
 const MAKER: &str = "Features";
 
@@ -39,7 +46,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Feature Rule",
             [],
             None,
-            "{feature: tag (made when the font has none) | above: rule id | below: rule id, input: [letter] (what changes; a letter is a glyph name, \"@Class\" or a list of them), results?: [letter] (one for several, several for one, or one for one; [] takes the letters away; needed unless exception), choice?: bool (default false: the results are one list to choose from), before?: [letter], after?: [letter] (change it only beside these), exception?: bool (default false: leave the letters as they are beside before and after), script?: tag, language?: tag (with script; default: every language), maker?: string (default \"Features\": the part of the app the rule belongs to), takeOver?: bool (default false: make a generated feature one written by hand)} write a rule into the feature's code, between comments that name its maker: a rule beside certain letters before the general ones, a longer one before a shorter one; above and below put it beside a rule instead. The rest of the code stays as it is. The code is compiled first; when it does not compile, nothing changes and the message says why → {id, entry: {kind, name, index}, range: [from, to], line, column, text, warnings: [string], added: bool (the feature is new), tookOver: bool, disabled: bool (the feature is turned off)}",
+            "{feature: tag (made when the font has none) | above: rule id | below: rule id, input: [letter] (what changes; a letter is a glyph name, \"@Class\" or a list of them), results?: [letter] (one for several, several for one, or one for one; [] takes the letters away; needed unless exception), choice?: bool (default false: the results are one list to choose from), before?: [letter], after?: [letter] (change it only beside these), exception?: bool (default false: leave the letters as they are beside before and after), script?: tag, language?: tag (with script; default: every language), maker?: string (default \"Features\": the part of the app the rule belongs to), takeOver?: bool (default false: make a generated feature one written by hand)} write a rule into the feature's code, between comments that name its maker: a rule beside certain letters before the general ones, a longer one before a shorter one; above and below put it beside a rule instead. A rule of the app that changes a letter an exception before it keeps is marked and stands in the lookup of the exception, so that it keeps to it; warnings name the rules on which an exception has no effect. The rest of the code stays as it is. The code is compiled first; when it does not compile, nothing changes and the message says why → {id, entry: {kind, name, index}, range: [from, to], line, column, text, warnings: [string], added: bool (the feature is new), tookOver: bool, disabled: bool (the feature is turned off)}",
             has_doc,
             add_rule
         ),
@@ -69,6 +76,15 @@ pub fn specs() -> Vec<CommandSpec> {
             "{ids: [rule id] (at most 1,000), takeOver?: bool (default false)} take rules out of the code. Comments and everything else stay; the comments that name a maker go with the last rule between them, and a feature that held nothing but rules made by the app goes with its last rule. The code is compiled first; when it does not compile, nothing changes and the message says why → {removed: n, removedEntries: [{kind, name}], tookOver: bool}",
             has_doc,
             remove_rules
+        ),
+        cmd!(
+            "font.features.holdException",
+            "Make Exception Hold",
+            [],
+            None,
+            "{id: rule id of an exception that has no effect (idle in font.features.rules), takeOver?: bool (default false)} mark the replacements that change its letters for the same language, lookup and flags, those written by hand included, and bring them behind it into its lookup, so that they keep to it. Refused when that would change what another rule does. The code is compiled first; when it does not compile, nothing changes and the message says why → {id, entry, range, line, column, text, warnings: [string], tookOver: bool, disabled: bool}",
+            has_doc,
+            hold_exception
         ),
     ]
 }
@@ -248,27 +264,134 @@ fn refusal(features: &Features, says: &str, d: &EntryDiagnostic, in_rule: bool) 
     format!("{says}: {}{}. Nothing was changed", d.message().trim_end_matches('.'), place.unwrap_or_default())
 }
 
+// ── Exceptions ──────────────────────────────────────────────────────────────────────────────────
+
+/// Writes what the exceptions of `entry` in `next` need to hold; the index now of the rule that was at `at`.
+/// `by_hand` says which rules by hand may be written anew.
+fn settle(s: &Session, next: &mut Features, entry: EntryRef, mut at: usize, by_hand: &dyn Fn(&Rule) -> bool) -> Result<usize> {
+    let (font, data) = (s.font()?, s.glyph_data()?);
+    for _ in 0..MAX_STEPS {
+        // Without an exception and without a mark there is nothing to do.
+        if snippet_of(next, entry).is_none_or(|e| !e.code.contains("ignore") && !e.code.contains('\'')) {
+            break;
+        }
+        let read = rules::read_all(next);
+        let step = with_sets(font, &data, next, &read, |sets| {
+            let (_, rules) = read.iter().find(|(e, _)| *e == entry)?;
+            Exceptions::new(entry, &snippet_of(next, entry)?.code, rules, sets).settle(by_hand)
+        });
+        let Some(step) = step else { break };
+        at = step.index(at);
+        if let Some(e) = group_mut(next, entry.kind).get_mut(entry.index) {
+            e.code = step.code;
+        }
+    }
+    Ok(at)
+}
+
+/// What the edited rule at `at` and the exceptions of its entry do not do for each other, one sentence each.
+fn unheld(s: &Session, next: &Features, entry: EntryRef, at: usize) -> Result<Vec<String>> {
+    let (font, data) = (s.font()?, s.glyph_data()?);
+    let Some(code) = snippet_of(next, entry).map(|e| e.code.as_str()).filter(|code| code.contains("ignore")) else { return Ok(Vec::new()) };
+    let read = rules::read_all(next);
+    let Some((_, rules)) = read.iter().find(|(e, _)| *e == entry) else { return Ok(Vec::new()) };
+    let others = with_sets(font, &data, next, &read, |sets| Exceptions::new(entry, code, rules, sets).unheld(at));
+    let text = |i: usize| rules.rules.get(i).map(|r| quoted(code.get(r.span.clone()).unwrap_or_default())).unwrap_or_default();
+    let is_exception = rules.rules.get(at).is_some_and(|r| r.kind == RuleKind::Exception);
+    let says = |other: usize| {
+        let (exception, rule) = if is_exception { (at, other) } else { (other, at) };
+        format!("the exception `{}` has no effect on `{}`", text(exception), text(rule))
+    };
+    Ok(others.into_iter().take(MAX_UNHELD).map(says).collect())
+}
+
+fn hold_exception(s: &mut Session, raw: &Value) -> Result<Value> {
+    let p = Params::new("font.features.holdException", raw)?;
+    let (font, data) = (s.font()?, s.glyph_data()?);
+    let take_over = p.bool_or("takeOver", false)?;
+    let id = p.str("id")?;
+    let (read, at) = find(&p, &font.features, id)?;
+    let rule = rule_at(&p, &read, at)?;
+    if rule.kind != RuleKind::Exception {
+        return Err(p.bad("this rule is no exception"));
+    }
+    let entry = rule.entry;
+    let all = rules::read_all(&font.features);
+    let mut next = font.features.as_ref().clone();
+    let snippet = snippet_of(&font.features, entry).ok_or_else(|| p.bad("the entry is gone"))?;
+    let took_over = own(&p, snippet, entry.kind, take_over)?;
+    let keeps = with_sets(font, &data, &font.features, &all, |sets| Exceptions::new(entry, &snippet.code, &read, sets).could_keep(at));
+    let Some(first) = keeps.first().copied() else {
+        return Err(p.bad("no replacement for the same language, lookup and flags changes the letters this exception keeps"));
+    };
+    // Behind the replacements an exception comes too late: it goes above the first of them.
+    let mut edited = Edited { code: snippet.code.clone(), rule: rule.span.clone() };
+    if keeps.iter().all(|other| *other < at) {
+        edited = edit::move_rule(entry, snippet, &read, at, Beside::Above(first)).map_err(|e| p.bad(e))?;
+    }
+    snippet_mut(&mut next, entry, p.command())?.code = edited.code.clone();
+    let (place, statement) = (Arc::clone(&rule.place), edited.code.get(edited.rule.clone()).unwrap_or_default().to_string());
+    let by_hand = |r: &Rule| r.place == place;
+    // Asked of a copy first: an exception that would still do nothing is refused.
+    let mut tried = next.clone();
+    let start = index_at(&tried, entry, edited.rule.start);
+    let now = settle(s, &mut tried, entry, start, &by_hand)?;
+    let all = rules::read_all(&tried);
+    let code = snippet_of(&tried, entry).map(|e| e.code.as_str()).unwrap_or_default();
+    let idle = all
+        .iter()
+        .find(|(e, _)| *e == entry)
+        .and_then(|(_, rules)| with_sets(font, &data, &tried, &all, |sets| Exceptions::new(entry, code, rules, sets).idle(now)));
+    if idle.is_some() {
+        return Err(p.bad(format!(
+            "`{}` can't hold here: other rules that take or make the same letters stand between it and the replacements. Change their order in the code (font.features.setCode). Nothing was changed",
+            quoted(&statement)
+        )));
+    }
+    finish(s, &p, "Make Exception Hold", next, entry, edited, took_over, &by_hand)
+}
+
+/// The index of the rule of `entry` that starts at the byte `start`.
+fn index_at(features: &Features, entry: EntryRef, start: usize) -> usize {
+    let read = snippet_of(features, entry).map(|e| rules::read(entry, e, "", MAX_RULES)).unwrap_or_default();
+    read.rules.iter().position(|r| r.span.start == start).unwrap_or(usize::MAX)
+}
+
 // ── The commands ────────────────────────────────────────────────────────────────────────────────
 
-/// Checks the edited code of `entry` in `next`, makes it the font's, and gives the rule as it stands.
-fn finish(s: &mut Session, p: &Params, label: &str, mut next: Features, entry: EntryRef, edited: Edited, took_over: bool) -> Result<Value> {
-    let Edited { code, rule } = edited;
+/// Checks the edited code of `entry` in `next`, makes it the font's, and gives the rule as it stands. `by_hand` says which
+/// rules by hand may be written anew so that the exceptions hold.
+#[allow(clippy::too_many_arguments)]
+fn finish(
+    s: &mut Session,
+    p: &Params,
+    label: &str,
+    mut next: Features,
+    entry: EntryRef,
+    edited: Edited,
+    took_over: bool,
+    by_hand: &dyn Fn(&Rule) -> bool,
+) -> Result<Value> {
+    let snippet = snippet_mut(&mut next, entry, p.command())?;
+    snippet.code = edited.code;
+    snippet.automatic = false;
+    let disabled = snippet.disabled;
+    let index = index_at(&next, entry, edited.rule.start);
+    let index = settle(s, &mut next, entry, index, by_hand)?;
+    let prefix = rules::id_prefixes(entry.kind, group(&next, entry.kind)).into_iter().nth(entry.index).unwrap_or_default();
+    let snippet = snippet_of(&next, entry).ok_or_else(|| p.bad("the entry is gone"))?;
+    let code = snippet.code.as_str();
     if code.len() > MAX_ENTRY_BYTES {
         return Err(p.bad(format!("the code would be longer than the {MAX_ENTRY_BYTES} bytes one entry may hold")));
     }
+    let found = rules::read(entry, snippet, &prefix, MAX_RULES).rules.into_iter().nth(index);
+    // A rule past the most that are read stays where it was written.
+    let (id, rule) = found.map_or((None, edited.rule), |r| (Some(r.id), r.span));
     let text = code.get(rule.clone()).unwrap_or_default().to_string();
-    let (line, column) = positions(&code, &[rule.start]).first().copied().unwrap_or((1, 1));
-    let snippet = snippet_mut(&mut next, entry, p.command())?;
-    snippet.code = code;
-    snippet.automatic = false;
-    let disabled = snippet.disabled;
+    let (line, column) = positions(code, &[rule.start]).first().copied().unwrap_or((1, 1));
     let says = format!("the rule `{}` does not compile", quoted(&text));
-    let warnings = accept(s, p, &next, &[(entry, Some(rule.clone()))], &says)?;
-    let id = {
-        let prefix = rules::id_prefixes(entry.kind, group(&next, entry.kind)).into_iter().nth(entry.index).unwrap_or_default();
-        let read = snippet_of(&next, entry).map(|e| rules::read(entry, e, &prefix, MAX_RULES)).unwrap_or_default();
-        read.rules.into_iter().find(|r| r.span.start == rule.start).map(|r| r.id)
-    };
+    let mut warnings = accept(s, p, &next, &[(entry, Some(rule.clone()))], &says)?;
+    warnings.extend(unheld(s, &next, entry, index)?);
     let at = entry_json(&next, entry);
     store(s, label, next)?;
     Ok(json!({
@@ -353,7 +476,7 @@ fn add_rule(s: &mut Session, raw: &Value) -> Result<Value> {
     let snippet = snippet_of(&next, entry).ok_or_else(|| p.bad("the entry is gone"))?;
     let took_over = own(&p, snippet, entry.kind, take_over)?;
     let edited = edit::add(&snippet.code, &read, &parts, &target, maker).map_err(|e| p.bad(e))?;
-    let mut out = finish(s, &p, "Add Feature Rule", next, entry, edited, took_over)?;
+    let mut out = finish(s, &p, "Add Feature Rule", next, entry, edited, took_over, &|_| false)?;
     if let Some(object) = out.as_object_mut() {
         object.insert("added".into(), json!(added));
     }
@@ -384,7 +507,7 @@ fn set_rule(s: &mut Session, raw: &Value) -> Result<Value> {
     let snippet = snippet_of(&next, entry).ok_or_else(|| p.bad("the entry is gone"))?;
     let took_over = own(&p, snippet, entry.kind, take_over)?;
     let edited = edit::change(&snippet.code, rule, &change).map_err(|e| p.bad(e))?;
-    finish(s, &p, "Change Feature Rule", next, entry, edited, took_over)
+    finish(s, &p, "Change Feature Rule", next, entry, edited, took_over, &|_| false)
 }
 
 fn move_rule(s: &mut Session, raw: &Value) -> Result<Value> {
@@ -408,7 +531,7 @@ fn move_rule(s: &mut Session, raw: &Value) -> Result<Value> {
     let snippet = snippet_of(&next, entry).ok_or_else(|| p.bad("the entry is gone"))?;
     let took_over = own(&p, snippet, entry.kind, take_over)?;
     let edited = edit::move_rule(entry, snippet, &read, at, beside).map_err(|e| p.bad(e))?;
-    finish(s, &p, "Move Feature Rule", next, entry, edited, took_over)
+    finish(s, &p, "Move Feature Rule", next, entry, edited, took_over, &|_| false)
 }
 
 fn remove_rules(s: &mut Session, raw: &Value) -> Result<Value> {
@@ -454,6 +577,9 @@ fn remove_rules(s: &mut Session, raw: &Value) -> Result<Value> {
         }
         removed = removed.saturating_add(indexes.len());
         snippet.code = code;
+        // Replacements that kept to an exception which is gone lose their marks.
+        settle(s, &mut next, entry, 0, &|_| false)?;
+        let snippet = snippet_mut(&mut next, entry, p.command())?;
         let bare = snippet.code.trim().is_empty() && snippet.notes.is_empty() && snippet.labels.is_empty();
         if all_made && bare && entry.kind == EntryKind::Feature {
             // Left out of the check, as it will be out of the font.

@@ -1049,6 +1049,7 @@
 "editView.storeDisplayStrings" = "Saves the texts of editing tabs with the document as its display strings. This is not an undo step."
 "font.customParameters.move" = "Moves a custom parameter to another place in its list. The order matters for filters that run one after another."
 "font.features.addRule" = "Adds a rule to a feature: which glyphs it replaces, moves or kerns, and beside which glyphs."
+"font.features.holdException" = "Makes an exception hold for the rules that change its letters. They are marked and put into the lookup of the exception."
 "font.features.moveRule" = "Moves a rule to another place in its feature. Rules are tried in their order, and the first that fits counts."
 "font.features.removeRules" = "Removes rules from the feature code. The glyphs they name stay in the font."
 "font.features.setRule" = "Changes one rule of a feature and leaves the code around it as it is."
