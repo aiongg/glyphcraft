@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use craft::host::PickRequest;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::Ui;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::file_access::{self, Scope};
@@ -26,6 +26,7 @@ use glyphcraft_model::{Font, Instance};
 use serde_json::{Map, Value, json};
 
 use super::work::{Checked, Desk, Running};
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit;
 use crate::places::shared::doc::Doc;
@@ -66,8 +67,7 @@ craft::ui::words! {
         fix_direction: "glyphcraftReleaseFiles.fixDirection" = "Fix Direction";
         fix_order: "glyphcraftReleaseFiles.fixOrder" = "Fix Order";
         /// What the checks find beside that.
-        others: template "glyphcraftReleaseFiles.others" = "{n} other findings, none stops the export";
-        other_one: "glyphcraftReleaseFiles.otherOne" = "1 other finding, it doesn't stop the export";
+        others: count "glyphcraftReleaseFiles.others" = "{n} other finding, it doesn't stop the export" | "{n} other findings, none stops the export";
         no_others: "glyphcraftReleaseFiles.noOthers" = "No other findings";
         not_checked: "glyphcraftReleaseFiles.notChecked" = "Not checked";
         show_checks: "glyphcraftReleaseFiles.showChecks" = "Show Checks";
@@ -94,8 +94,7 @@ craft::ui::words! {
         folder_title: "glyphcraftReleaseFiles.folderTitle" = "Export Folder";
         no_window: "glyphcraftReleaseFiles.noWindow" = "No folder window on this system";
         install: "glyphcraftReleaseFiles.install" = "Install Test Font";
-        export: template "glyphcraftReleaseFiles.export" = "Export {n} Files";
-        export_one: "glyphcraftReleaseFiles.exportOne" = "Export 1 File";
+        export: count "glyphcraftReleaseFiles.export" = "Export {n} File" | "Export {n} Files";
         /// Where something stops the others.
         export_some: template "glyphcraftReleaseFiles.exportSome" = "Export {n} of {all} Files";
         /// While there is nothing to export.
@@ -103,6 +102,9 @@ craft::ui::words! {
         /// Where no folder can be written to: the button opens the dialog.
         export_dialog: "glyphcraftReleaseFiles.exportDialog" = "Export…";
         files: "glyphcraftReleaseFiles.files" = "Files";
+        /// The size of a file.
+        kilobytes: template "glyphcraftReleaseFiles.kilobytes" = "{n} KB";
+        megabytes: template "glyphcraftReleaseFiles.megabytes" = "{n} MB";
         /// Files of the same names that are in the folder already.
         there: template "glyphcraftReleaseFiles.there" = "Existing files: {n}";
         checking: "glyphcraftReleaseFiles.checking" = "Checking…";
@@ -253,10 +255,10 @@ fn steps(formats: Formats, vary: bool) -> Vec<Step> {
 }
 
 /// The first of `letters` as one line, and how many more there are.
-fn listed(doc: &Doc, letters: &[Arc<str>], words: &FilesWords) -> String {
+fn listed(t: &Tongue, doc: &Doc, letters: &[Arc<str>], words: &FilesWords) -> String {
     let mut out: Vec<String> = letters.iter().take(NAMED).map(|name| doc.show(name)).collect();
     if letters.len() > NAMED {
-        out.push(words.more.fill(&[("n", (letters.len() - NAMED).to_string().as_str())]));
+        out.push(words.more.fill(&[("n", t.count(letters.len() - NAMED).as_str())]));
     }
     out.join(", ")
 }
@@ -829,7 +831,7 @@ impl Files {
     /// Takes what came since the last pass: a chosen folder, files that were written.
     pub fn poll(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
         if let Some(n) = self.removed.take() {
-            cx.say(Env::of(ui).words::<FilesWords>().removed.fill(&[("n", n.to_string().as_str())]));
+            cx.say(Env::of(ui).words::<FilesWords>().removed.fill(&[("n", Tongue::of(ui).count(n).as_str())]));
         }
         // Another window, the menu or a file manager can take them away too.
         let now = ui.input(|i| i.time);
@@ -889,7 +891,7 @@ impl Files {
         if let Some(folder) = &self.folder {
             request = request.directory(folder.clone());
         }
-        cx.pick_for(request, words.no_window.as_str(), "folder", json!({ "page": "files", "write": then_write }));
+        cx.pick_for(request, FilesWords::english().no_window.as_str(), "folder", json!({ "page": "files", "write": then_write }));
     }
 
     /// Whether the files are to be written into the folder that was just chosen.

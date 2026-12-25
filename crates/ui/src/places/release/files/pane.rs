@@ -8,6 +8,8 @@ use egui::{Align, Layout, Rect, Ui, Vec2, pos2, vec2};
 use serde_json::json;
 
 use super::{FOLDERS, Files, FilesWords, REMOVED, label, statics, varies};
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 use crate::places::kit::panel::{self, Button, HeadIcon, IconButton, MenuRow, Row, RowTurn, Section, Text};
 use crate::places::kit::{self, Icon};
 use crate::places::release::{Others, parts};
@@ -49,12 +51,12 @@ impl Files {
             _ => {}
         }
         let (count, all) = self.plan.last().map_or((0, 0), |plan| (plan.written().count(), plan.files.len()));
+        let t = Tongue::of(ui);
         let main = match count {
             _ if !FOLDERS => words.export_dialog.as_str().to_string(),
             0 => words.export_none.as_str().to_string(),
-            _ if count < all => words.export_some.fill(&[("n", count.to_string().as_str()), ("all", all.to_string().as_str())]),
-            1 => words.export_one.as_str().to_string(),
-            _ => words.export.fill(&[("n", count.to_string().as_str())]),
+            _ if count < all => words.export_some.fill(&[("n", t.count(count).as_str()), ("all", t.count(all).as_str())]),
+            _ => counted(&t, &words.export, count),
         };
         let idle = self.running.is_none();
         let ready = !FOLDERS || (idle && count > 0 && self.plan.fresh(&self.question(cx)));
@@ -123,7 +125,8 @@ impl Files {
         let count = styles.len() + usize::from(varies(cx) && !whole.is_empty());
         let family = self.family.of(&doc);
         let plan = self.plan.last();
-        let stops = |style: &str| plan.and_then(|plan| Some(plan.stops(style)?.says(&doc, plan, words)));
+        let t = Tongue::of(ui);
+        let stops = |style: &str| plan.and_then(|plan| Some(plan.stops(style)?.says(&t, &doc, plan, words)));
         let exported = styles.iter().filter(|(index, style)| chosen.contains(index) && stops(&label(*index, style)).is_none()).count();
         let as_the_font = styles.iter().all(|(index, style)| chosen.contains(index) == style.exports);
         let (mut turned, mut settings) = (None, false);
@@ -232,8 +235,7 @@ fn others_row(ui: &mut Ui, cx: &mut PlaceCx<'_>, others: Others, stops: bool, wo
         (Others::Looking, _) => words.checking.as_str().to_string(),
         (_, None) => words.not_checked.as_str().to_string(),
         (_, Some(0)) => words.no_others.as_str().to_string(),
-        (_, Some(1)) => words.other_one.as_str().to_string(),
-        (_, Some(n)) => words.others.fill(&[("n", n.to_string().as_str())]),
+        (_, Some(n)) => counted(&Tongue::of(ui), &words.others, n),
     };
     let rect = ui.allocate_space(vec2(ui.available_width(), part::head())).1;
     ui.painter().rect_filled(rect, 0.0, look.band);
