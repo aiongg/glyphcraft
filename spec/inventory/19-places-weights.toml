@@ -29,7 +29,7 @@ summary = "Query: proposes places for the calculated styles between each two nei
 ref = "docs/ui-places.md"
 status = "inferred"
 own = true
-notes = "`crates/engine/src/cmd/weight_stems.rs`."
+notes = "`crates/engine/src/cmd/weight_stems.rs`. No place is proposed that would reach the next style up where that one stays or goes: the styles keep their order, as Move Styles requires."
 
 [[command]]
 id = "font.instance.setPlaces"
