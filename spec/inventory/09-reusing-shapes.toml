@@ -1109,6 +1109,7 @@ milestone = "M2"
 summary = "Exporting with Remove Overlaps switched on converts every component to paths before overlaps are removed, so the output glyphs contain outlines only."
 ref = "Reusing Shapes › Components"
 status = "handbook"
+notes = "In TrueType output GlyphCraft converts only the composites whose components overlap and keeps the others, as fontTools' removeOverlaps does (compile.overlappingComponents; docs/spec/40-compile.md § 4a)."
 
 [[behavior]]
 id = "export.trueTypeKeepsNonOverlappingComponents"
@@ -1117,6 +1118,7 @@ milestone = "M2"
 summary = "A TrueType-flavour export without Remove Overlaps (variable fonts are the usual case) writes components that do not overlap as real composite-glyph references and decomposes only the composites whose components overlap."
 ref = "Reusing Shapes › Components"
 status = "handbook"
+notes = "GlyphCraft does this with Remove Overlaps on. Without it, and in variable fonts, overlapping components stay components and have the overlap flag (compile.overlappingComponents, compile.overlapFlags; docs/spec/40-compile.md § 4a)."
 
 [[behavior]]
 id = "export.keepOverlappingComponentsParameter"
@@ -1125,7 +1127,7 @@ milestone = "M6"
 summary = "The instance custom parameter Keep Overlapping Components makes a TrueType-flavour export keep overlapping components as references too (Ccedilla stays a composite). It does nothing for CFF output."
 ref = "Reusing Shapes › Components; Appendix › Custom Parameters › Keep Overlapping Components"
 status = "handbook"
-notes = "GlyphCraft keeps overlapping components in TrueType output by default, as both oracles do (the owner's answer to M6 plan § 7 question 5 (a)), so the parameter changes nothing; see the parameter row Keep Overlapping Components."
+notes = "GlyphCraft reads the parameter as every parameter, from the font, the master or the instance. It keeps the composites that Remove Overlap would turn into contours, and marks them with the overlap flag (compile.overlappingComponents)."
 
 [[behavior]]
 id = "export.underscoreGlyphsOmitted"

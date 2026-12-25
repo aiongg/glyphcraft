@@ -888,16 +888,26 @@ milestone = "M2"
 summary = "fontmake removes overlaps by default when building static fonts and skips it for interpolatable masters and variable fonts; --keep-overlaps turns it off and --overlaps-backend chooses booleanOperations (default) or pathops. fontc never removes overlaps and makeotf leaves it to a separate tool. We remove overlaps for static output by default using our own boolean engine and keep them for variable output."
 ref = "fontmake USAGE.md (--keep-overlaps, --overlaps-backend), Lib/fontmake/font_project.py; fontc fontbe/src/glyphs.rs"
 status = "docs"
-notes = "M3.7: the outline stage runs glyphcraft_pathops::remove_overlap on every glyph that has contours after decomposition, before cubic-to-quadratic conversion; ufo2ft's RemoveOverlapsFilter skips glyphs without contours the same way. Result points stay unrounded until the glyph is written, as in fontmake. The oracle compares the result with fontmake's (booleanOperations backend) by rendered coverage; see docs/spec/40-compile.md § 3.8 for the measures."
+notes = "M3.7: the outline stage runs glyphcraft_pathops::remove_overlap on every glyph that has contours after decomposition, before cubic-to-quadratic conversion; ufo2ft's RemoveOverlapsFilter skips glyphs without contours the same way; composites have a rule of their own (compile.overlappingComponents). Result points stay unrounded until the glyph is written, as in fontmake. The oracle compares the result with fontmake's (booleanOperations backend) by rendered coverage; see docs/spec/40-compile.md § 3.8 for the measures."
+
+[[behavior]]
+id = "compile.overlappingComponents"
+area = "compile"
+milestone = "M6"
+summary = "In a static TrueType font a composite whose components overlap becomes contours, one outline without overlaps, when Remove Overlap is on; the other composites stay. One that keeps overlapping components (the parameter Keep Overlapping Components, Remove Overlap off, a TrueType program of its own, a test or union that fails) has OVERLAP_COMPOUND on its first component, and so has every composite that uses it."
+ref = "OpenType specification, glyf (overlap flags of simple and composite glyphs); fonttools Lib/fontTools/ttLib/removeOverlaps.py; Appendix › Custom Parameters › Keep Overlapping Components"
+status = "docs"
+notes = "fontc and fontmake keep such components and set no flag; the oracle comparison builds ours the same way (ComponentOptions::leave_overlapping). fontTools' removeOverlaps, run on a finished font, decomposes just the composites whose components overlap. CFF output draws every composite out, and a variable font has the flag on every composite (compile.overlapFlags). docs/spec/40-compile.md § 3.8."
 guesses = [
-  "A composite glyph keeps its components at export, so components that overlap each other keep their overlaps, following fontmake; how the reference app exports such a glyph is not documented.",
+  "Two components overlap when they share more than one square unit, each of them drawn in full, and a composite whose components only touch stays one; how the reference app tests it is not documented.",
+  "A composite whose components cannot be tested or joined, or that has a TrueType program of its own, stays a composite with the overlap flag, and the export goes on; no source says what the reference does with one.",
 ]
 
 [[behavior]]
 id = "compile.overlapFlags"
 area = "compile"
 milestone = "M9"
-summary = "write-fonts can set OVERLAP_SIMPLE (first point of the first contour) and OVERLAP_COMPOUND, but fontc's backend never sets either (no use of those fields in fontbe), and neither does fontmake (ufo2ft and fontTools' varLib). Our choice: in a variable TrueType font, where overlaps are kept, OVERLAP_SIMPLE on every simple glyph and OVERLAP_COMPOUND on the first component of every composite; neither on static fonts, but where the source states public.truetype.overlap."
+summary = "write-fonts can set OVERLAP_SIMPLE (first point of the first contour) and OVERLAP_COMPOUND, but fontc's backend never sets either (no use of those fields in fontbe), and neither does fontmake (ufo2ft and fontTools' varLib). Our choice: in a variable TrueType font, where overlaps are kept, OVERLAP_SIMPLE on every simple glyph and OVERLAP_COMPOUND on the first component of every composite; on static fonts only where the source states public.truetype.overlap, and OVERLAP_COMPOUND where a composite keeps overlapping components (compile.overlappingComponents)."
 ref = "write-fonts src/tables/glyf/simple.rs, glyf/composite.rs; fontc fontbe/src/glyphs.rs"
 status = "observed"
 notes = "M9.5 sets OVERLAP_SIMPLE on every simple glyph of a variable font. M9.38 ran fontc 1.0.0 and fontmake 3.12.1 on a two-master source with a composite: simple flags 0x01 and component flags 0x0004 in both, so no oracle sets either overlap bit. OVERLAP_COMPOUND is set all the same: the components of a composite can overlap in a variable font as contours do, and a rasterizer that needs the flag would draw the shared area wrong. fontTools' instancer sets both flags in the same way (varLib/instancer, setMacOverlapFlags)."

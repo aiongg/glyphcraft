@@ -6,7 +6,7 @@ Each entry is a choice GlyphCraft made where no written source says what the ref
 
 To add a guess, append a sentence to the row's `guesses` list and run `cargo xtask guesses`. A live command whose status is `inferred` or `memory` must have at least one entry, unless its row says `own = true` (no counterpart in the reference app). **Live** is yes when the row is a command registered in the engine or the shell; it is – for other row kinds.
 
-**4728 guesses on 2187 rows (941 of them live commands).**
+**4729 guesses on 2187 rows (941 of them live commands).**
 
 ## `00-app-basics.toml`
 
@@ -4105,7 +4105,8 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `compile.componentFlags` (behavior) | M2 | observed | – | useMyMetrics true is honoured in variable fonts too, where the automatic choice is off. |
 | `compile.componentFlags` (behavior) | M2 | observed | – | public.truetype.overlap in a component's entry marks the glyph as overlapping, so the flag goes on the first component as the glyph key puts it. |
 | `compile.useMyMetrics` (behavior) | M2 | observed | – | An explicit request for the flag (`outlines.autoUseMyMetrics: true`) is not honoured in a variable font, where fontmake's `--auto-use-my-metrics` would set it; settle by building a variable font with fontmake and the option and reading the composite flags. |
-| `compile.removeOverlapsStatic` (behavior) | M2 | docs | – | A composite glyph keeps its components at export, so components that overlap each other keep their overlaps, following fontmake; how the reference app exports such a glyph is not documented. |
+| `compile.overlappingComponents` (behavior) | M6 | docs | – | Two components overlap when they share more than one square unit, each of them drawn in full, and a composite whose components only touch stays one; how the reference app tests it is not documented. |
+| `compile.overlappingComponents` (behavior) | M6 | docs | – | A composite whose components cannot be tested or joined, or that has a TrueType program of its own, stays a composite with the overlap flag, and the export goes on; no source says what the reference does with one. |
 | `compile.ttfCurveModes` (behavior) | M12 | docs | – | A font built with mixed or keep-cubic that ends up with no cubic curve keeps glyphDataFormat 0, as outlines to-quadratic --mixed writes it; fontmake writes 1 for these modes whatever the outlines hold. |
 | `compile.dropImpliedOnCurves` (behavior) | M12 | docs | – | Implied on-curve points are dropped by default, as fontc writes glyphs, where fontmake keeps them; settled by exporting a TrueType font from the reference app with a smooth node that lies halfway between the quadratic control points around it and counting the glyph's points. |
 | `compile.dropImpliedOnCurves` (behavior) | M12 | docs | – | With implied points kept, an on-curve node of a quadratic source contour that lies exactly halfway between its off-curve neighbours is written as implied, because the model's quadratic segments do not tell such a node from an implied point; settled by the same export of a TrueType source with such a node. |

@@ -73,7 +73,7 @@ const USAGE: &str = "\
       master, instance_ttf or instance_otf for instances and masters built as instances,
       variable_ttf or variable_otf for variable fonts. -o names the one file a single SOURCE
       builds, or an existing folder. A SOURCE is never replaced by what is built from it; when two
-      SOURCEs give a file one name, the later one's is kept, with a warning. Overlapping contours are merged in static fonts unless --keep-overlaps is given.
+      SOURCEs give a file one name, the later one's is kept, with a warning. Overlapping contours and components are merged in static fonts unless --keep-overlaps is given.
       CFF charstrings are subroutinised unless --no-subroutinize is given or the source
       sets Disable Subroutines. --ttfautohint PATH names the trusted ttfautohint program: a source whose TTFAutohint
       binary path parameter names that same file is autohinted by it (default: none runs).
