@@ -413,7 +413,7 @@ fn set_layer_width(layer: &mut Layer, width: f64) -> std::result::Result<(), Str
 }
 
 /// The stored key of one field.
-fn slot(keys: &mut MetricsKeys, field: Field) -> &mut Option<String> {
+pub(super) fn slot(keys: &mut MetricsKeys, field: Field) -> &mut Option<String> {
     match field {
         Field::Left => &mut keys.left,
         Field::Right => &mut keys.right,
@@ -561,7 +561,7 @@ fn nudge(s: &mut Session, v: &Value, id: &'static str, label: &str, edge: Nudge,
 // ── Shared ─────────────────────────────────────────────────────────────────────────────────────
 
 /// `glyphs`: required, not empty, every name in the font.
-fn glyph_names(p: &Params, font: &Font) -> Result<Vec<String>> {
+pub(super) fn glyph_names(p: &Params, font: &Font) -> Result<Vec<String>> {
     let names = p.opt_glyphs("glyphs", font)?.ok_or_else(|| p.bad("`glyphs` is required"))?;
     if names.is_empty() {
         return Err(p.bad("`glyphs` is empty"));
@@ -570,7 +570,7 @@ fn glyph_names(p: &Params, font: &Font) -> Result<Vec<String>> {
 }
 
 /// Takes the locked glyphs out of `names` and returns their names: `skipped` lists names here.
-fn take_locked(font: &Font, names: &mut Vec<String>) -> Vec<String> {
+pub(super) fn take_locked(font: &Font, names: &mut Vec<String>) -> Vec<String> {
     let (locked, rest) = std::mem::take(names).into_iter().partition(|n| font.glyph(n).is_some_and(|g| g.info.locked));
     *names = rest;
     locked
@@ -582,7 +582,7 @@ fn is_master(font: &Font, id: &str) -> bool {
 
 /// `layer`: a layer id, the first master's by default. A master that shows another master's
 /// metrics is refused, naming that master.
-fn layer_id(p: &Params, font: &Font) -> Result<String> {
+pub(super) fn layer_id(p: &Params, font: &Font) -> Result<String> {
     let layer = match p.opt_str("layer")? {
         Some(id) => id.to_string(),
         None => font.default_master()?.id.clone(),
@@ -597,7 +597,7 @@ fn layer_id(p: &Params, font: &Font) -> Result<String> {
 }
 
 /// Glyph `name` and its layer `layer`.
-fn find_layer<'f>(p: &Params, font: &'f Font, name: &str, layer: &str) -> Result<(&'f Glyph, &'f Layer)> {
+pub(super) fn find_layer<'f>(p: &Params, font: &'f Font, name: &str, layer: &str) -> Result<(&'f Glyph, &'f Layer)> {
     font.glyph(name)
         .and_then(|g| g.layers.iter().find(|l| l.id == layer).map(|l| (g.as_ref(), l)))
         .ok_or_else(|| p.bad(format!("glyph `{name}` has no layer `{layer}`")))
