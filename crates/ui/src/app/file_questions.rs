@@ -161,6 +161,18 @@ impl FileQuestions {
         })
     }
 
+    /// A question for the tests of its dialog: the included files a save leaves, or the typed text a save can't take.
+    #[cfg(test)]
+    pub(crate) fn ask_for_test(&mut self, typed: bool) {
+        let command = CommandRef::new("file.save");
+        self.push(if typed {
+            Question::Typed(TypedQuestion { command, doc: None, title: String::new(), texts: Vec::new() })
+        } else {
+            let file = Waiting { name: "kern.fea".into(), conflict: false, taken: false, elsewhere: false };
+            Question::Includes(IncludesQuestion { command, doc: 0, title: String::new(), files: vec![file] })
+        });
+    }
+
     fn push(&mut self, question: Question) {
         self.last = self.last.saturating_add(1);
         self.waiting.push((self.last, question));

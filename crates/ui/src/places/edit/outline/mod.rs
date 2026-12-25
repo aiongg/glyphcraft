@@ -472,7 +472,7 @@ impl Tool for Outline {
         });
         let at = at.filter(|at| paper.contains(*at) && ui.ctx().layer_id_at(*at).is_none_or(|l| l.order == Order::Background));
         // The tool begins its selection box sooner than the window calls a press a drag.
-        let drags = |at: Pos2| self.pressed.is_some_and(|from| from.distance(at) >= ToolTokens::standard().drag_threshold);
+        let dragged = |at: Pos2| self.pressed.filter(|from| from.distance(at) >= ToolTokens::standard().drag_threshold);
         let Some(at) = at.filter(|at| !canvas.is_covered(*at) && !self.draw.takes_click(app, *at)) else { return };
         if canvas.is_beside(at) {
             canvas.click_beside(at, cx);
@@ -481,9 +481,9 @@ impl Tool for Outline {
                 spot_at(&hit, canvas, twice)
             } else if takes_press(app, at) {
                 None
-            } else if drags(at) {
+            } else if let Some(from) = dragged(at) {
                 // A small box in the white opens nothing; a letter whose black was pressed opens all the same.
-                ink_spot(&hit, canvas)
+                Hit::of(&laid, &canvas.eye, from).and_then(|hit| ink_spot(&hit, canvas))
             } else {
                 next_spot(&hit, canvas, !on_image(app, at))
             };

@@ -130,14 +130,23 @@ pub struct Dock {
     brought: Option<(PanelId, PanelId)>,
     /// Panels the person put behind another while their tool was on: no tool brings them to the front again.
     left: Vec<PanelId>,
-    /// Keys nothing took in the windows of floating panels, and whether Delete goes on from there: the panel used last stands in
-    /// the window, or the canvas is what was used last.
-    pub keys: Vec<(Event, bool)>,
+    /// What nothing took in the windows of floating panels.
+    pub keys: Vec<Handed>,
     /// A panel, a window or an edge is being dragged: nothing about the font changes until the button comes up.
     pub moving: bool,
     /// Dots besides those of [`PanelDef::dot`], each with its panel and its words.
     #[cfg(test)]
     pub dotted: Vec<(&'static str, String)>,
+}
+
+/// A key or a text that nothing took in the window of a floating panel.
+pub struct Handed {
+    pub event: Event,
+    /// Whether Delete goes on from there: the panel used last stands in the window, or the canvas is what was used last and the
+    /// person did not go with keys to the control that has the keyboard there.
+    pub reaches: bool,
+    /// As in [`Press::control`](crate::places::Press::control).
+    pub control: bool,
 }
 
 impl Default for Dock {
@@ -561,8 +570,18 @@ struct Panels<'a> {
     app: &'a mut GlyphCraftApp,
     parts: Parts,
     clean: bool,
-    /// For each window of a floating panel, one of its panels and what [`left_by_control`] says of it.
-    passed: HashMap<ViewportId, (PanelId, Vec<Event>)>,
+    /// For each window of a floating panel what a control there left.
+    passed: HashMap<ViewportId, Left>,
+}
+
+/// What nothing took in the window of a floating panel.
+struct Left {
+    /// One of its panels.
+    panel: PanelId,
+    events: Vec<Event>,
+    /// A control there had the keyboard, and whether the person went to it with keys.
+    control: bool,
+    walked: bool,
 }
 
 impl Panels<'_> {
@@ -648,7 +667,8 @@ impl DockPanels<PanelId> for Panels<'_> {
         let window = ui.ctx().viewport_id();
         if window != ViewportId::ROOT && !ui.is_sizing_pass() {
             // The panels of a window are drawn one after the other: what is left after the last one is what nothing took.
-            self.passed.insert(window, (*panel, left_by_control(ui.ctx())));
+            let (walked, events) = (used::walked_there(ui.ctx()), left_by_control(ui.ctx()));
+            self.passed.insert(window, Left { panel: *panel, events, control: true, walked });
         }
     }
 
@@ -782,22 +802,24 @@ pub fn show(ui: &mut Ui, rect: Rect, places: &mut Places, app: &mut GlyphCraftAp
     }
     let layout = workspace.layout();
     let window_of = |panel: &PanelId| layout.floating.iter().find(|window| window.contains(panel));
-    let mut came: Vec<(PanelId, Vec<Event>)> = out.window_events.into_iter().map(|keys| (keys.panel, keys.events)).collect();
-    for (panel, events) in passed.into_values() {
+    let given = out.window_events.into_iter().map(|keys| Left { panel: keys.panel, events: keys.events, control: false, walked: false });
+    let mut came: Vec<Left> = given.collect();
+    for left in passed.into_values() {
         // craft hands on all of a window or nothing.
-        let given = window_of(&panel).is_some_and(|window| came.iter().any(|(other, _)| window.contains(other)));
-        if !given && !events.is_empty() {
-            came.push((panel, events));
+        let given = window_of(&left.panel).is_some_and(|window| came.iter().any(|other| window.contains(&other.panel)));
+        if !given && !left.events.is_empty() {
+            came.push(left);
         }
     }
     if !came.is_empty() {
         let name = used::name(ctx);
         let last = name.and_then(|name| layout.panels().into_iter().find(|panel| panel.id() == name));
-        for (panel, events) in came {
+        for Left { panel, events, control, walked } in came {
             let window = window_of(&panel);
-            // While the middle is what was used last, Delete is its own from each of these windows.
-            let reaches = name.is_none() || window.zip(last).is_some_and(|(window, last)| window.contains(last));
-            dock.keys.extend(events.into_iter().map(|event| (event, reaches)));
+            // While the middle is what was used last, Delete is its own from each of these windows, but for a control one went to
+            // with keys: as beside the canvas, that one is meant.
+            let reaches = if name.is_none() { !walked } else { window.zip(last).is_some_and(|(window, last)| window.contains(last)) };
+            dock.keys.extend(events.into_iter().map(|event| Handed { event, reaches, control }));
         }
     }
     let actions: Vec<Action<PanelId>> = out.actions.into_iter().chain(out.requested).collect();

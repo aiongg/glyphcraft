@@ -210,8 +210,9 @@ impl Store {
     /// [`Store::renew`] for a held weight that moves in the middle of a pass: what is drawn after it finds its letters, and the
     /// pass need not run again.
     pub fn follow(&self, session: &mut Session, held: Vec<Vec<f64>>) {
-        // They are made here with the others, but what asked for them has been drawn without them.
-        let missed = !self.wishes.borrow().is_empty();
+        // They are made here with the others, but what asked for them has been drawn without them. Two places can each move
+        // their weight in one pass.
+        let missed = self.missed.get() || !self.wishes.borrow().is_empty();
         let mut asked = self.asked.borrow().clone();
         asked.extend(self.earlier.borrow().iter().cloned());
         self.go_along(session, &asked, held);
@@ -561,7 +562,9 @@ mod tests {
         row.get("h");
         let (_, held) = at(&mut s, 78.0);
         store.follow(&mut s, held);
-        assert!(store.fulfil(&mut s), "h was drawn before it was made");
+        let (_, held) = at(&mut s, 76.0);
+        store.follow(&mut s, held);
+        assert!(store.fulfil(&mut s), "h was drawn before it was made, and the second move does not forget it");
         assert!(!store.fulfil(&mut s));
     }
 }

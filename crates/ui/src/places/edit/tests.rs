@@ -2596,11 +2596,16 @@ fn a_drag_and_a_click_with_a_key_in_the_white_of_another_letter_leave_it() {
 /// A press on the black of a letter opens it also when the hand moves before it lets go, up to where the window sees a drag.
 #[test]
 fn a_shaky_click_opens_the_letter_whose_black_it_is_on() {
-    let mut t = edit_of(with_text("no", 400.0));
-    let at = on_screen(&t, 730.0, 250.0);
-    drag(&mut t, egui::PointerButton::Primary, at, at + vec2(4.0, 0.0));
-    t.frames(4);
-    assert_eq!(held(&t), "o");
+    // The black of o begins at 520, and 5 units are 2 points.
+    for (what, x, by, then) in
+        [("in the black", 730.0, 4.0, "o"), ("from the black into the white", 525.0, -4.0, "o"), ("from the white into the black", 515.0, 4.0, "n")]
+    {
+        let mut t = edit_of(with_text("no", 400.0));
+        let at = on_screen(&t, x, 250.0);
+        drag(&mut t, egui::PointerButton::Primary, at, at + vec2(by, 0.0));
+        t.frames(4);
+        assert_eq!(held(&t), then, "{what}");
+    }
 }
 
 /// The room of a letter opens it wherever the letter stands: a second time in the line, in another line, or with nothing drawn.

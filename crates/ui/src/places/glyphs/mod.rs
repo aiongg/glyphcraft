@@ -1357,6 +1357,10 @@ impl Place for Glyphs {
         if !self.lead.is_empty() {
             self.grid.reveal = Some(Arc::clone(&self.lead));
         }
+        // Letters that came into the font from outside the places: `{"choose": [names]}` chooses them.
+        if let Some(names) = at.get("choose").and_then(Value::as_array) {
+            self.arrived = names.iter().filter_map(Value::as_str).map(Arc::from).collect();
+        }
         // `{"add": true}` opens Add Glyphs, `"languages"` and `"sets"` at that tab of it.
         self.asked = at.get("add").is_some();
         match at.get("add") {

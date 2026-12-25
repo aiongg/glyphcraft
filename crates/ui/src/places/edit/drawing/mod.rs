@@ -406,10 +406,11 @@ impl Draw {
     }
 
     /// Gives the tool a key the canvas did not hear, as if it had come there: an arrow or Delete from the window of a panel, and
-    /// Delete while a control beside the canvas has the keyboard. An arrow may be that control's own.
+    /// Delete while a control beside the canvas has the keyboard. An arrow may be the own one of a control that has the
+    /// keyboard, in the window of a panel too.
     fn unheard(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
         let deletes = used::is_delete(press.key);
-        if !(press.handed || deletes) || (deletes && press.mods.command) || self.types {
+        if !((press.handed && !press.control) || deletes) || (deletes && press.mods.command) || self.types {
             return false;
         }
         // One who went to that control with keys means it, not the drawing.
@@ -504,7 +505,7 @@ fn show_alone(cx: &mut PlaceCx<'_>, held: &str) {
 pub fn escape(app: &mut GlyphCraftApp) -> Result<(), String> {
     let mut second = false;
     if let Some(mut places) = app.places.take() {
-        let press = Press { key: Key::Escape, mods: Modifiers::NONE, repeat: false, text: None, handed: false };
+        let press = Press { key: Key::Escape, mods: Modifiers::NONE, repeat: false, text: None, handed: false, control: false };
         let closed = crate::places::frame::panels::key(&mut places, app, press);
         second = places.on_second && places.second.is_some();
         app.places = Some(places);
