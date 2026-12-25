@@ -896,6 +896,7 @@ fn only_what_the_step_did_is_put_back() {
 fn a_master_that_is_put_back_keeps_what_names_its_nodes() {
     use glyphcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
     use glyphcraft_model::guide_data::{Link, links, set_links};
+    by_nodes_alone();
     let bars = |bars: &[[f64; 4]]| -> Vec<Shape> {
         let bar = |&[x, y, w, h]: &[f64; 4]| [(x, y), (x + w, y), (x + w, y + h), (x, y + h)].map(|(x, y)| Node::new(x, y, NodeKind::Line));
         bars.iter().map(|at| Shape::Path(Path::new(true, bar(at).to_vec()))).collect()
