@@ -17,6 +17,7 @@ use super::included::FILES;
 use super::list::name_of;
 use super::{FeaturesPlace, FeaturesWords, WISH, add};
 use crate::app::models::font_features::{EntryRow, FeaturesModel};
+use crate::places::follow::Then;
 use crate::places::kit::controls::shortcut;
 use crate::places::proof::effects;
 use crate::places::used::{self, Thing};
@@ -298,6 +299,14 @@ impl FeaturesPlace {
 
     /// Chooses `keys` and scrolls to the last of them, which shows.
     pub(super) fn choose(&mut self, keys: &[EntryKey], cx: &mut PlaceCx<'_>) {
+        if let Some(key) = keys.last() {
+            self.rules.leave_for(key);
+        }
+        self.show_entries(keys, cx);
+    }
+
+    /// Shows the entries `keys`, with no pick of the person: a rule that is changed stays.
+    pub(super) fn show_entries(&mut self, keys: &[EntryKey], cx: &mut PlaceCx<'_>) {
         self.leave_file(cx);
         self.files.chosen = None;
         self.pane.reveal = keys.last().cloned();
@@ -389,7 +398,10 @@ impl FeaturesPlace {
             Act::Switch(key, disabled) => {
                 cx.run("font.features.setDisabled", json!({ "entries": entries(&[key]), "disabled": disabled }));
             }
-            Act::Add(tag) => cx.run("font.features.addFeature", json!({ "tag": tag, "automatic": true })),
+            Act::Add(tag) => {
+                let command = CommandRef::with_params("font.features.addFeature", json!({ "tag": tag, "automatic": true }));
+                cx.run_then("", command, Then::Feature);
+            }
             Act::New(EntryKind::Feature) => add(cx),
             Act::New(EntryKind::Prefix) => cx.ask(ADDED, "font.features.addPrefix", json!({})),
             Act::New(EntryKind::Class) => cx.ask(ADDED, "font.features.addClass", json!({})),

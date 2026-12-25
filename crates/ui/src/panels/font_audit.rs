@@ -96,7 +96,7 @@ craft::ui::words! {
         all_groups: "glyphcraftFontAudit.allGroups" = "All Groups";
         groups: "glyphcraftFontAudit.groups" = "Groups";
         /// How many groups the list is narrowed to.
-        some_groups: count "glyphcraftFontAudit.someGroups" = "{n} Groups" | "{n} Groups";
+        some_groups: count "glyphcraftFontAudit.someGroups" = "{n} Group" | "{n} Groups";
         search: "glyphcraftFontAudit.search" = "Search";
         fixable_only: "glyphcraftFontAudit.fixableOnly" = "Fixable Only";
         current_glyph_only: "glyphcraftFontAudit.currentGlyphOnly" = "Current Glyph Only";

@@ -1154,7 +1154,16 @@ pub(crate) fn empty_letters(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink
         }
     }
     if blank_hangul > 0 {
-        sink.push(Hit::new("empty-hangul-letter", format!("{blank_hangul} Hangul syllable glyphs are empty.")).data("count", blank_hangul as f64));
+        sink.push(
+            Hit::new(
+                "empty-hangul-letter",
+                format!(
+                    "{blank_hangul} {glyphs} empty.",
+                    glyphs = glyphcraft_model::noun(blank_hangul, "Hangul syllable glyph is", "Hangul syllable glyphs are")
+                ),
+            )
+            .data("count", blank_hangul as f64),
+        );
     }
 }
 
@@ -1205,9 +1214,10 @@ pub(crate) fn cjk_glyph_count(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Si
             Hit::new(
                 "cjk-not-enough-glyphs",
                 format!(
-                    "The font claims CJK support but maps only {} CJK characters ({}); the smallest CJK set has 150. Check their code points.",
+                    "The font claims CJK support but maps only {} {characters} ({}); the smallest CJK set has 150. Check their code points.",
                     cjk.len(),
-                    cp_list(&cjk)
+                    cp_list(&cjk),
+                    characters = glyphcraft_model::noun(cjk.len(), "CJK character", "CJK characters")
                 ),
             )
             .data("count", cjk.len() as f64)
@@ -1385,11 +1395,23 @@ pub(crate) fn minimum_coverage(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut S
         (key.to_string(), unmapped(&mut file.code_points.iter().copied()), missing_names, unchecked)
     };
     if !missing.is_empty() {
-        let names = unchecked.map(|n| format!(" Its {n} glyph names cannot be looked for, as the font has none.")).unwrap_or_default();
+        let names = unchecked
+            .map(|n| {
+                format!(
+                    " Its {n} {names} cannot be looked for, as the font has none.",
+                    names = glyphcraft_model::noun(n, "glyph name", "glyph names")
+                )
+            })
+            .unwrap_or_default();
         sink.push(
             Hit::new(
                 "missing-codepoints",
-                format!("The font does not map {} characters of the glyph set {set_name}: {}.{names}", missing.len(), cp_list(&missing)),
+                format!(
+                    "The font does not map {} {characters} of the glyph set {set_name}: {}.{names}",
+                    missing.len(),
+                    cp_list(&missing),
+                    characters = glyphcraft_model::noun(missing.len(), "character", "characters")
+                ),
             )
             .data("count", missing.len() as f64)
             .place(table_place("cmap")),
@@ -1399,14 +1421,24 @@ pub(crate) fn minimum_coverage(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut S
         let shown = missing_names.iter().take(20).map(String::as_str).collect::<Vec<_>>().join(", ");
         let more = if missing_names.len() > 20 { ", …" } else { "" };
         sink.push(
-            Hit::new("missing-glyphs", format!("The font lacks {} glyphs of the glyph set {set_name}: {shown}{more}.", missing_names.len()))
-                .data("count", missing_names.len() as f64),
+            Hit::new(
+                "missing-glyphs",
+                format!(
+                    "The font lacks {} {glyphs} of the glyph set {set_name}: {shown}{more}.",
+                    missing_names.len(),
+                    glyphs = glyphcraft_model::noun(missing_names.len(), "glyph", "glyphs")
+                ),
+            )
+            .data("count", missing_names.len() as f64),
         );
     }
     if let Some(n) = unchecked
         && missing.is_empty()
     {
-        sink.skip(format!("the font has no glyph names, so the {n} names of the glyph set {set_name} cannot be looked for"));
+        sink.skip(format!(
+            "the font has no glyph names, so the {n} {names} of the glyph set {set_name} cannot be looked for",
+            names = glyphcraft_model::noun(n, "name", "names")
+        ));
     }
 }
 
@@ -1491,7 +1523,11 @@ pub(crate) fn contour_count(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink
         } else {
             Hit::new(
                 "contour-count",
-                format!("`{glyph}` ({}) has {count} contours; {wanted} are usual. Check the drawing and the code point.", cp(code)),
+                format!(
+                    "`{glyph}` ({}) has {count} {contours}; {wanted} are usual. Check the drawing and the code point.",
+                    cp(code),
+                    contours = glyphcraft_model::noun(count, "contour", "contours")
+                ),
             )
         };
         sink.push(hit.data("contours", count as f64).data("codepoint", f64::from(code)).place(glyph_place(glyph, "glyf")));

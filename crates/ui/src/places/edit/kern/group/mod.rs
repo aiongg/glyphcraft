@@ -209,6 +209,8 @@ pub struct Page {
     beginning: (String, bool),
     /// The popover of New Group has made its group, and the next glyphs go into it.
     growing: bool,
+    /// What that popover says of the glyph chosen last, which is in a group already: its name and that of the group.
+    grouped: Option<String>,
     /// The height the members took under the list.
     low: f32,
     dialog: Option<Open>,
@@ -242,7 +244,7 @@ impl Default for Page {
             adding: Default::default(),
             beginning: (String::new(), false),
             growing: false,
-
+            grouped: None,
             low: tab::LOW,
             dialog: None,
         }

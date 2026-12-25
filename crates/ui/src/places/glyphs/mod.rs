@@ -92,7 +92,7 @@ craft::ui::words! {
         add: "glyphcraftGlyphs.add" = "Add Glyphs…";
         add_one: "glyphcraftGlyphs.addOne" = "Add Glyph";
         add_missing: "glyphcraftGlyphs.addMissing" = "Add Missing Glyphs";
-        make_all: "glyphcraftGlyphs.makeAll" = "Make {count} from components";
+        make_all: "glyphcraftGlyphs.makeAll" = "Make {count} from Components";
         follow: "glyphcraftGlyphs.followLanguage" = "Add Language";
         missing_group: "glyphcraftGlyphs.missingGroup" = "Missing";
         present: "glyphcraftGlyphs.present" = "Present";
@@ -100,7 +100,7 @@ craft::ui::words! {
         change_set: "glyphcraftGlyphs.changeSet" = "Change Set…";
         remove_set: "glyphcraftGlyphs.removeSet" = "Delete Set";
         remove_folder: "glyphcraftGlyphs.removeFolder" = "Delete Folder";
-        out_of_folder: "glyphcraftGlyphs.outOfFolder" = "Move out of Folder";
+        out_of_folder: "glyphcraftGlyphs.outOfFolder" = "Move Out of Folder";
         // The left pane.
         glyph_sets: "glyphcraftGlyphs.glyphSets" = "Glyph Sets";
         panel_menu: "glyphcraftGlyphs.panelMenu" = "Panel Menu";
@@ -119,10 +119,10 @@ craft::ui::words! {
         off: "glyphcraftGlyphs.off" = "Not exported";
         empty: "glyphcraftGlyphs.empty" = "Empty";
         /// Letters with a side that no longer agrees with what it follows, and the button for them.
-        stale: "glyphcraftGlyphs.stale" = "Out of step";
+        stale: "glyphcraftGlyphs.stale" = "Sidebearings out of date";
         /// Letters whose masters don't match: some styles can't be calculated.
-        unmatched: "glyphcraftGlyphs.unmatched" = "Styles unavailable";
-        set_right: count "glyphcraftGlyphs.setRight" = "Update {n} Glyphs" | "Update {n} Glyphs";
+        unmatched: "glyphcraftGlyphs.unmatched" = "Instances unavailable";
+        set_right: count "glyphcraftGlyphs.setRight" = "Update {n} Glyph" | "Update {n} Glyphs";
         set_right_tip: "glyphcraftGlyphs.setRightTip" = "Every side goes back to what it follows. A glyph can get wider or narrower with it.";
         tags: "glyphcraftGlyphs.tags" = "Tags";
         languages: "glyphcraftGlyphs.languages" = "Languages";
@@ -131,8 +131,8 @@ craft::ui::words! {
         choose_languages: "glyphcraftGlyphs.chooseLanguages" = "Choose Languages…";
         // The right pane.
         name: "glyphcraftGlyphs.name" = "Name";
-        code: "glyphcraftGlyphs.code" = "Code";
-        bad_code: "glyphcraftGlyphs.badCode" = "A code is written 00C4 or U+00C4, or as the character itself";
+        code: "glyphcraftGlyphs.code" = "Unicode";
+        bad_code: "glyphcraftGlyphs.badCode" = "Write a Unicode value as 00C4 or U+00C4, or type the character itself";
         code_taken: "glyphcraftGlyphs.codeTaken" = "Used by {letter}";
         no_name: "glyphcraftGlyphs.noName" = "A glyph needs a name";
         /// The font took the usual name of a letter for another one that was typed.
@@ -148,8 +148,8 @@ craft::ui::words! {
         space_of: "glyphcraftGlyphs.spaceOf" = "Space of {letter}";
         /// Said when a side or a width follows that of a letter, and when a sum with letters in it cannot.
         follows: "glyphcraftGlyphs.follows" = "Follows {letter}";
-        kept: "glyphcraftGlyphs.kept" = "Kept as a number: {value}";
-        about: "glyphcraftGlyphs.about" = "About";
+        kept: "glyphcraftGlyphs.kept" = "Not linked, set to {value}";
+        about: "glyphcraftGlyphs.about" = "Glyph";
         kind: "glyphcraftGlyphs.kind" = "Kind";
         capital: "glyphcraftGlyphs.capital" = "Uppercase";
         category: "glyphcraftGlyphs.category" = "Category";
@@ -161,7 +161,7 @@ craft::ui::words! {
         accent: "glyphcraftGlyphs.accent" = "Mark";
         blank: "glyphcraftGlyphs.blank" = "Space";
         other: "glyphcraftGlyphs.other" = "Other";
-        by_code: "glyphcraftGlyphs.byCode" = "As its name says";
+        by_code: "glyphcraftGlyphs.byCode" = "From the name";
         script: "glyphcraftGlyphs.script" = "Script";
         in_files: "glyphcraftGlyphs.inFiles" = "Export";
         direction: "glyphcraftGlyphs.direction" = "Direction";
@@ -175,8 +175,8 @@ craft::ui::words! {
         like_alternates: "glyphcraftGlyphs.likeAlternates" = "Alternates";
         like_width: "glyphcraftGlyphs.likeWidth" = "With the same width";
         like_title: "glyphcraftGlyphs.likeTitle" = "Like {letter}";
-        like_none: "glyphcraftGlyphs.likeNone" = "No other glyph is like {letter} in this";
-        letters: count "glyphcraftGlyphs.letters" = "{n} glyphs" | "{n} glyphs";
+        like_none: "glyphcraftGlyphs.likeNone" = "No similar glyphs";
+        letters: count "glyphcraftGlyphs.letters" = "{n} glyph" | "{n} glyphs";
         /// Said at a side or a width of the master, while the glyph shows in its form for a range of weights.
         other_form: "glyphcraftGlyphs.otherForm" = "Drawn in {weight}. The form shown has {value}";
         open_line: "glyphcraftGlyphs.openLine" = "Open in One Line";
@@ -212,9 +212,9 @@ craft::ui::words! {
         with_spaces: "glyphcraftGlyphs.withSpaces" = "Space separated";
         in_lines: "glyphcraftGlyphs.inLines" = "One per line";
         with_commas: "glyphcraftGlyphs.withCommas" = "Comma separated";
-        with_slashes: "glyphcraftGlyphs.withSlashes" = "Slashed";
+        with_slashes: "glyphcraftGlyphs.withSlashes" = "With slashes";
         as_list: "glyphcraftGlyphs.asList" = "Python list";
-        as_codes: "glyphcraftGlyphs.asCodes" = "Codes";
+        as_codes: "glyphcraftGlyphs.asCodes" = "Unicode values";
     }
 }
 
@@ -233,6 +233,8 @@ const GOES_ON: f64 = 1.0;
 /// How many passes the own sets are read again for after something may have changed them: the command that changes them
 /// runs after the pass that sent it.
 const OWN_DUE: u8 = 3;
+/// Most earlier choices kept for Undo to go back to.
+const MAX_PAST: usize = 32;
 /// The line that says what Enter adds: its height, and the size of its letters.
 const ADDS: f32 = 48.0;
 const ADDS_TEXT: f32 = 18.0;
@@ -259,6 +261,10 @@ pub struct Glyphs {
     lead_at: usize,
     /// Where a range starts.
     anchor: Arc<str>,
+    /// What was chosen before, the latest last: an Undo or Redo that takes the chosen letters goes back to it.
+    past: Vec<(Vec<Arc<str>>, Arc<str>)>,
+    /// Undo or Redo was asked for: the chosen letters the font had when it was.
+    stepped: Option<Vec<Arc<str>>>,
     /// What was chosen before the drag over the letters that is going on.
     band: Option<Vec<Arc<str>>>,
     /// The window's letter as last seen: another one came from outside.
@@ -320,6 +326,8 @@ impl Default for Glyphs {
             lead: "".into(),
             lead_at: 0,
             anchor: "".into(),
+            past: Vec::new(),
+            stepped: None,
             band: None,
             held: "".into(),
             told: Vec::new(),
@@ -406,6 +414,13 @@ impl Glyphs {
     }
 
     fn mark(&mut self, names: Vec<Arc<str>>, lead: &Arc<str>, cx: &mut PlaceCx<'_>) {
+        if !self.lead.is_empty() && self.lead != *lead {
+            if self.past.len() >= MAX_PAST {
+                self.past.remove(0);
+            }
+            let before = if self.picked.is_empty() { vec![Arc::clone(&self.lead)] } else { self.picked.clone() };
+            self.past.push((before, Arc::clone(&self.lead)));
+        }
         self.on = names.iter().cloned().collect();
         self.picked = names;
         self.lead = Arc::clone(lead);
@@ -593,7 +608,7 @@ impl Glyphs {
 
     /// Opens Edit with the panel Batch Edit, which is for the chosen letters while the one that is held is among them.
     fn change(&self, cx: &mut PlaceCx<'_>) {
-        cx.open_in_edit(super::Seen::letter(&cx.glyph));
+        cx.open_in_edit(super::Seen { batch: true, ..super::Seen::letter(&cx.glyph) });
         cx.fire(CommandRef::with_params("window.togglePanel", json!({ "panel": super::edit::panels::batch::DEF.id, "show": true })));
     }
 
@@ -615,6 +630,8 @@ impl Glyphs {
 
     /// Moves the own set at `path` to the shelf `to`; it stays the one that shows.
     fn move_set(&mut self, path: &[String], to: Shelf, cx: &mut PlaceCx<'_>) {
+        // What the computer keeps changes without the font, so it is read before it decides whether a copy is needed.
+        self.known.read_own(cx);
         if let Some((steps, there)) = self.known.moved(path) {
             self.moving = Some(there);
             cx.ask("moved", "command.batch", json!({ "label": mine::step(to), "steps": steps }));
@@ -676,6 +693,8 @@ impl Glyphs {
         self.lead = "".into();
         self.picked.clear();
         self.on.clear();
+        self.past.clear();
+        self.stepped = None;
         self.show.find.clear();
         self.show.also.clear();
         if !self.sent && !matches!(self.show.set, Set::All | Set::Kind(_) | Set::Missing) {
@@ -717,8 +736,34 @@ impl Glyphs {
         self.grid.reveal = Some(Arc::clone(name));
     }
 
+    /// After an Undo or Redo that took chosen letters out of the font: chooses those of them that are left, or what
+    /// was chosen before. `false` when the step took none, or nothing chosen before is left.
+    fn step_back(&mut self, width: f32, cx: &mut PlaceCx<'_>, words: &GlyphsWords, kinds: &LetterWords) -> bool {
+        let Some(had) = self.stepped.take() else { return false };
+        let font = Arc::clone(&cx.view.doc.font);
+        let there = |n: &Arc<str>| font.glyph(n).is_some();
+        if had.iter().all(there) {
+            return false;
+        }
+        let mut names: Vec<Arc<str>> = had.into_iter().filter(|n| there(n)).collect();
+        let mut lead = names.first().cloned();
+        while names.is_empty() {
+            let Some((before, led)) = self.past.pop() else { return false };
+            names = before.into_iter().filter(|n| there(n)).collect();
+            lead = if names.contains(&led) { Some(led) } else { names.first().cloned() };
+        }
+        let Some(lead) = lead else { return false };
+        self.reveal(&lead, width, cx, words, kinds);
+        self.anchor = Arc::clone(&lead);
+        self.choose(names, &lead, cx);
+        true
+    }
+
     /// Takes over what was chosen elsewhere: the letter of the window, or the selection a command made.
     fn follow(&mut self, width: f32, cx: &mut PlaceCx<'_>, words: &GlyphsWords, kinds: &LetterWords) {
+        if self.step_back(width, cx, words, kinds) {
+            return;
+        }
         let arrived = std::mem::take(&mut self.arrived);
         if let Some(first) = arrived.first().cloned() {
             // Laid for the font as it is now, so that only a set that hides the glyph is cleared.
@@ -1383,7 +1428,7 @@ impl Place for Glyphs {
         true
     }
 
-    fn close_page(&mut self) -> bool {
+    fn close_page(&mut self, _: &mut PlaceCx<'_>) -> bool {
         self.open.take().is_some()
     }
 
@@ -1398,6 +1443,17 @@ impl Place for Glyphs {
             ui.ctx().request_repaint();
         }
         finds
+    }
+
+    /// The step is the font's: Glyphs only notes what was chosen before it is taken.
+    fn undo(&mut self, _: bool, cx: &mut PlaceCx<'_>) -> bool {
+        let font = Arc::clone(&cx.view.doc.font);
+        let chosen = self.picked.iter().chain([&self.lead, &self.held]).filter(|n| font.glyph(n).is_some());
+        let mut had: Vec<Arc<str>> = Vec::new();
+        let mut seen = HashSet::new();
+        had.extend(chosen.filter(|n| seen.insert(Arc::clone(n))).cloned());
+        self.stepped = Some(had);
+        false
     }
 
     fn open(&mut self, at: &Value, _: &mut PlaceCx<'_>) {

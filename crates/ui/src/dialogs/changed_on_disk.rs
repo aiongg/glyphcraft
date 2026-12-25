@@ -15,6 +15,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use craft::ui::sections::{DialogRole, FooterButton};
 use egui::Ui;
+use glyphcraft_engine::doc_ref;
 use serde_json::{Map, Value, json};
 
 use super::windows;
@@ -140,6 +141,8 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     if !asked.shown {
         asked.shown = true;
         host.open(ChangedOnDiskDialog::new(asked.title.clone()));
+        // An earlier question this one takes the place of was not answered.
+        let _ = host.take::<ChangedOnDiskDialog>();
         return;
     }
     let Some(answer) = host.take::<ChangedOnDiskDialog>() else { return };
@@ -148,14 +151,41 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     let about = About::Font { id, title: asked.title };
     let msg = match answer {
         Answer::Review => {
-            let Some(at) = app.session.documents().iter().position(|d| d.id == id) else {
+            if app.session.position_of(id).is_none() {
                 app.status = about.closed();
                 return;
-            };
-            Msg::Shell(CommandRef::with_params(REVIEW.id, json!({ "font": at })))
+            }
+            Msg::Shell(CommandRef::with_params(REVIEW.id, json!({ "font": doc_ref::of(id) })))
         }
         Answer::Replace => Msg::For(about, Box::new(Msg::run("file.save", Value::Object(asked.params)))),
         Answer::SaveAs => Msg::For(about, Box::new(Msg::run("file.saveAs", json!({})))),
     };
     app.sent.push(msg);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use craft::host::Host;
+    use glyphcraft_engine::Session;
+
+    use super::*;
+    use crate::app::APP;
+
+    /// A second refused save while the question is open leaves a question that can still be answered.
+    #[test]
+    fn a_second_question_replaces_the_first() {
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        let mut host = DialogHost::new();
+        let ask = |app: &mut GlyphCraftApp, title: &str| {
+            app.view.changed_on_disk = Some(Asked { title: title.into(), params: Map::new(), shown: false });
+        };
+        ask(&mut app, "First");
+        run(&mut host, &mut app);
+        ask(&mut app, "Second");
+        run(&mut host, &mut app);
+        run(&mut host, &mut app);
+        assert!(app.view.changed_on_disk.is_some());
+    }
 }

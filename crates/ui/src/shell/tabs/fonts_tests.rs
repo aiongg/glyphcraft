@@ -129,6 +129,8 @@ fn typed() -> GlyphCraftApp {
     app.drain();
     app.overlays.anchor.as_mut().unwrap_or_else(|| panic!("the field is open: {}", app.status)).text = "over".into();
     app.overlays.note = Some(NoteEdit {
+        doc: app.session.active().map(|doc| doc.id),
+        count: 1,
         glyph: "A".into(),
         layer,
         side: LayerSide::Foreground,

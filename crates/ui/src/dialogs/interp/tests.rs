@@ -106,7 +106,7 @@ fn set_master_locations_by_table_runs_on_ok_as_its_command_does() {
     assert_eq!(done["params"]["map"], json!([{"from": 30.0, "to": 100.0}, {"from": 120.0, "to": 900.0}]));
     assert_eq!(undo_steps(&app), steps + 1, "one undo step");
     let expected = direct("font.setMasterLocations", &json!({"axis": "wght", "map": [{"from": 30, "to": 100}, {"from": 120, "to": 900}]}));
-    let locations = |f: &Font| f.masters.iter().map(|m| m.location.clone()).collect::<Vec<_>>();
+    let locations = |f: &Font| f.masters.iter().map(|m| m.location.in_order(&f.axes).into_owned()).collect::<Vec<_>>();
     assert_eq!(locations(&font(&app)), locations(&expected));
     assert_eq!(locations(&font(&app)), [vec![100.0], vec![900.0]]);
 }

@@ -19,7 +19,7 @@ const COMMANDS: &[UiCommand] = &[UiCommand {
     label: "Show All Masters",
     menu: &["Edit"],
     shortcut: None,
-    params: "{glyph?: name (default: the edited glyph)} insert the glyph into the Edit View tab's text after the edited glyph, once for each of its master layers and then once for each intermediate and alternate layer, in the Layers panel's order; each stands in its own layer, which is the active layer while the cursor is before it. ui.inspect lists the layers under editText.layers. In the window with places the text stays as it is: the glyph stands over it once for each weight of the row that has a drawing, in a line of its own",
+    params: "{glyph?: name (default: the edited glyph)} insert the glyph into the Edit View tab's text after the edited glyph, once for each of its master layers and then once for each intermediate and alternate layer, in the Layers panel's order; each stands in its own layer, which is the active layer while the cursor is before it. ui.inspect lists the layers under editText.layers. In the window with places the text stays as it is: the glyph stands over it once for each master or instance of the row that has a drawing, in a line of its own",
 }];
 
 fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {

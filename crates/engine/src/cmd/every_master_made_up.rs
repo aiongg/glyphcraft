@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use glyphcraft_geom::{Point, Vec2};
 use glyphcraft_model::corner::CornerHint;
-use glyphcraft_model::{Alignment, Anchor, Axis, AxisRule, Component, Dimension, Font, Layer, Node, NodeKind, Path, Shape, Transform};
+use glyphcraft_model::{Alignment, Anchor, Axis, AxisRule, Component, Dimension, Font, Layer, Node, NodeKind, Path, PerAxis, Shape, Transform};
 
 /// SplitMix64 (Vigna, public domain).
 pub struct Rng(pub u64);
@@ -56,7 +56,8 @@ pub fn blank(count: usize) -> Arc<Font> {
     let first = font.default_master().unwrap().clone();
     let master = |(nth, id): (usize, &&str)| {
         let mut master = first.clone();
-        (master.id, master.name, master.location) = (id.to_string(), ["Regular", "Bold", "Black"][nth].into(), vec![100.0 * (nth + 1) as f64]);
+        (master.id, master.name, master.location) =
+            (id.to_string(), ["Regular", "Bold", "Black"][nth].into(), PerAxis::as_read(vec![100.0 * (nth + 1) as f64]));
         master
     };
     *Arc::make_mut(&mut font.masters) = MASTERS.iter().take(count).enumerate().map(master).collect();
@@ -219,13 +220,13 @@ fn fill(rng: &mut Rng, font: &mut Font, name: &str) {
     };
     if rng.one_in(3) {
         let mut between = more("between", "m01");
-        between.info.attrs.coordinates = vec![Some(150.0)];
+        between.info.attrs.coordinates = glyphcraft_model::PerAxis::as_read(vec![Some(150.0)]);
         layers.push(between);
     }
     if rng.one_in(4) {
         for (id, master) in [("other1", "m01"), ("other2", "m02")] {
             let mut other = more(id, master);
-            other.info.attrs.axis_rules = vec![AxisRule { min: Some(180.0), max: None }];
+            other.info.attrs.axis_rules = glyphcraft_model::PerAxis::as_read(vec![AxisRule { min: Some(180.0), max: None }]);
             layers.push(other);
         }
     }

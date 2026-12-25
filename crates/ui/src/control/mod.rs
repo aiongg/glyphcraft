@@ -63,6 +63,7 @@ use craft::ui::runtime::motion;
 use craft::ui::runtime::windows::WindowHost;
 use craft_ext::ui::runtime::keys::gate;
 use glyphcraft_engine::file_access::{self, AutomationRoots, Scope};
+use glyphcraft_engine::format::written;
 use glyphcraft_engine::guard;
 use glyphcraft_tools::Modifiers;
 use serde_json::{Value, json};
@@ -205,11 +206,19 @@ pub struct Control {
     pub events: events::Events,
     /// The status line as last seen, and whether it was said to the person ([`status`]).
     said: (String, bool),
+    /// [`written::mark`] at the end of the last pass.
+    written: u64,
     #[cfg(not(target_arch = "wasm32"))]
     server: Option<server::Server>,
 }
 
 impl Control {
+    /// Counts `steps` of window input queued on `window`.
+    fn queue(&mut self, steps: usize, window: egui::ViewportId) {
+        self.queued += steps;
+        self.queued_in = Some(window);
+    }
+
     /// Answers requests from a listener on `127.0.0.1:port`, bound earlier; `ctx` is woken when one arrives.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn listen(&mut self, listener: std::net::TcpListener, ctx: &egui::Context) -> std::io::Result<std::net::SocketAddr> {
@@ -319,6 +328,9 @@ fn answer(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Answer {
     app.control.queued = 0;
     note_status(app);
     request_acts(app, method, params);
+    if method.starts_with("engine.") {
+        app.session.look_again();
+    }
     let scope = Scope::request(app.control.roots.clone());
     within(app, &scope, |app| {
         #[cfg(not(target_arch = "wasm32"))]
@@ -361,6 +373,13 @@ pub(crate) fn frames_before(app: &GlyphCraftApp, method: &str, params: &Value) -
     }
 }
 
+/// Has the element list call the element `shown` of this pass by the id of `known`, in the window that runs: a control that
+/// shows another element while it is in use is one element for an agent, with the id it has at rest. `known` must not show
+/// in the same pass.
+pub(crate) fn known_as(ctx: &egui::Context, shown: egui::Id, known: egui::Id) {
+    elements::known_as(ctx, shown, known);
+}
+
 /// The middle of the part that shows of the element `id`, where a test can rest the pointer.
 #[cfg(test)]
 pub(crate) fn shown_at(app: &GlyphCraftApp, id: &Value) -> Option<egui::Pos2> {
@@ -384,7 +403,12 @@ fn run(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<Value, S
 }
 
 fn run_method(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<Value, String> {
+    let files = written::mark();
     let result = guard::catch_panic(|| dispatch(app, method, params));
+    // The next request of the same frame may draw from what this one wrote.
+    if written::mark() != files {
+        app.session.wrote_files();
+    }
     if app.control.queued > 0 {
         app.control.input = Input::InFlight;
         app.control.keys |= !POINTS.contains(&method) || !window_input::modifiers(method, params).is_ok_and(|mods| mods == Modifiers::NONE);
@@ -427,13 +451,19 @@ pub fn logic(app: &mut GlyphCraftApp, ctx: &egui::Context) {
 }
 
 /// The control channel's work at the end of a UI pass: screenshots due are issued, and replies waiting on window
-/// input go out once the input has run.
+/// input go out once the input has run. Files the window wrote since the last pass, with or without a command, count for
+/// what is kept ([`glyphcraft_engine::kept_files`]) from the next pass on.
 pub fn after_ui(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     if app.control.input == Input::InFlight && WindowHost::of(ctx).injected_idle_at_pass_end() {
         app.control.input = Input::LastDrain;
     }
     #[cfg(not(target_arch = "wasm32"))]
     server::after_ui(app, ctx);
+    let files = written::mark();
+    if std::mem::replace(&mut app.control.written, files) != files {
+        app.session.wrote_files();
+        ctx.request_repaint();
+    }
 }
 
 /// The number of the window's frame; 0 without a window.

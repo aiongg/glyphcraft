@@ -4,6 +4,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
@@ -29,9 +30,9 @@ fn session(tt: &[TtInstruction]) -> Session {
         let mut m = font.masters[0].clone();
         m.id = "m02".into();
         m.name = "Black".into();
-        m.location = vec![900.0];
+        m.location = PerAxis::as_read(vec![900.0]);
         Arc::make_mut(&mut font.masters).push(m);
-        Arc::make_mut(&mut font.instances).push(Instance { name: "Bold".into(), location: vec![700.0], ..Instance::default() });
+        Arc::make_mut(&mut font.instances).push(Instance { name: "Bold".into(), location: PerAxis::as_read(vec![700.0]), ..Instance::default() });
         let mut g = font.glyph_mut("I")?;
         let layer = g.layer_mut("m01").unwrap();
         layer.shapes = vec![Shape::Path(Path::rect(100.0, 0.0, 200.0, 700.0)), Shape::Path(Path::rect(300.0, 0.0, 400.0, 700.0))];
@@ -288,12 +289,12 @@ fn session_with_italic(tt: &[TtInstruction]) -> Session {
         };
         font.axes = vec![axis("Weight", "wght", vec![]), axis("Italic", "ital", vec![0.0, 1.0])].into();
         let masters = Arc::make_mut(&mut font.masters);
-        masters[0].location = vec![400.0, 0.0];
-        masters[1].location = vec![900.0, 0.0];
+        masters[0].location = PerAxis::as_read(vec![400.0, 0.0]);
+        masters[1].location = PerAxis::as_read(vec![900.0, 0.0]);
         for (from, id) in [(0usize, "m03"), (1, "m04")] {
             let mut m = masters[from].clone();
             (m.id, m.name) = (id.into(), id.into());
-            m.location[1] = 1.0;
+            m.location.set(font.axes[1].id, 1.0);
             masters.push(m);
         }
         let mut g = font.glyph_mut("I")?;
@@ -340,7 +341,7 @@ fn an_italic_intermediate_layer_is_compared_with_the_italic_hint_master() {
         set_tt_instructions(g.layer_mut("m03").unwrap(), &[snap(0, 1), snap(1, 0)]).unwrap();
         let mut brace = g.layer("m03").unwrap().clone();
         brace.id = "brace".into();
-        brace.info.attrs.coordinates = vec![Some(600.0), Some(1.0)];
+        brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(600.0), Some(1.0)]);
         g.layers.push(brace);
         Ok(())
     })

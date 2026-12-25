@@ -84,6 +84,64 @@ fn pointer(app: &mut GlyphCraftApp, kind: PointerKind, x: f64, y: f64) {
     app.drain();
 }
 
+/// What is typed into a note outlasts the note being moved, and is entered into the font it was typed in when another one
+/// comes to the front, whether the field is open still or closes as the other font is chosen.
+#[test]
+fn a_text_note_keeps_its_text_for_its_own_font() {
+    for closes in [false, true] {
+        let mut app = edit_app();
+        run(&mut app, "file.new", json!({}));
+        run(&mut app, "document.activate", json!({"index": 0}));
+        super::refresh(&mut app);
+        shell(&mut app, "annotation.setTool", json!({"tool": "text"}));
+        pointer(&mut app, PointerKind::Down, 500.0, 500.0);
+        pointer(&mut app, PointerKind::Up, 500.0, 500.0);
+        let note = app.overlays.note.as_mut().expect("the field of the new note");
+        note.text = "typed".into();
+        let address = json!({"glyph": note.glyph.clone(), "layer": note.layer.clone(), "annotation": 0, "position": [600, 400]});
+        run(&mut app, "annotation.update", address);
+        super::refresh(&mut app);
+        assert_eq!(app.overlays.note.as_ref().map(|n| (n.position, n.text.as_str())), Some(([600.0, 400.0], "typed")));
+
+        app.overlays.note.as_mut().unwrap().done = closes;
+        app.sent.push(Msg::run("document.activate", json!({"index": 1})));
+        // What the switch left to do runs in the pass after it.
+        app.drain();
+        app.drain();
+        assert!(app.overlays.note.is_none(), "not on the other font");
+        run(&mut app, "document.activate", json!({"index": 0}));
+        let entered = annotations(&app).first().map(|a| (a.x, a.y, a.text.clone().unwrap_or_default()));
+        assert_eq!(entered, Some((600.0, 400.0, "typed".to_string())), "the field closes: {closes}");
+    }
+}
+
+/// The open field stays on its note when a script removes an earlier one, and ends when its note goes.
+#[test]
+fn a_text_note_that_is_gone_ends_its_field() {
+    let mut app = edit_app();
+    shell(&mut app, "annotation.setTool", json!({"tool": "text"}));
+    for (x, y) in [(500.0, 500.0), (900.0, 300.0)] {
+        pointer(&mut app, PointerKind::Down, x, y);
+        pointer(&mut app, PointerKind::Up, x, y);
+        if let Some(note) = app.overlays.note.as_mut()
+            && x < 600.0
+        {
+            note.text = "first".into();
+            note.done = true;
+            app.drain();
+        }
+    }
+    let note = app.overlays.note.clone().expect("the field of the second note");
+    assert_eq!(note.index, 1);
+    let delete = json!({"glyph": note.glyph, "layer": note.layer, "annotations": [0]});
+    run(&mut app, "annotation.delete", delete.clone());
+    super::refresh(&mut app);
+    assert_eq!(app.overlays.note.as_ref().map(|n| n.index), Some(0));
+    run(&mut app, "annotation.delete", delete);
+    super::refresh(&mut app);
+    assert!(app.overlays.note.is_none());
+}
+
 /// A guide referenced to the right sidebearing is drawn at the width plus its offset, and moves with the width.
 #[test]
 fn a_right_referenced_guide_is_drawn_from_the_right_edge() {
@@ -347,6 +405,8 @@ fn finishing_a_note_plans_its_commands() {
     use crate::canvas::annotation_editor::{NoteEdit, plan};
     use glyphcraft_engine::model::LayerSide;
     let note = NoteEdit {
+        doc: None,
+        count: 3,
         glyph: "A".into(),
         layer: "m01".into(),
         side: LayerSide::Background,
@@ -396,6 +456,8 @@ fn escape_keeps_a_note_as_typed() {
     use glyphcraft_engine::model::LayerSide;
 
     let note = Rc::new(RefCell::new(NoteEdit {
+        doc: None,
+        count: 1,
         glyph: "A".into(),
         layer: "m01".into(),
         side: LayerSide::Foreground,

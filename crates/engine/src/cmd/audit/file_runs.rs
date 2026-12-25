@@ -6,15 +6,14 @@
 //! result stale.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
-use glyphcraft_model::{Font, SourceFormat};
 use serde_json::Value;
 
 use super::super::file_io::resolved;
-use crate::Session;
+use super::checks_run::ChecksRun;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::io::Stamp;
+use crate::{Result, Session};
 
 /// No file is read in the browser, so no run of one is kept there.
 #[cfg(target_arch = "wasm32")]
@@ -30,44 +29,43 @@ struct FileRuns(Vec<FileRun>);
 /// The last run of one file target.
 pub(super) struct FileRun {
     path: PathBuf,
+    /// The files as they were before the run read them.
     stamp: Option<Stamp>,
-    /// The font read, when its files lie beside the one the target names.
-    designspace: Option<Arc<Font>>,
     pub(super) report: Value,
+    pub(super) checks: ChecksRun,
     run_id: String,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn stamp_of(path: &Path, designspace: Option<&Font>) -> Option<Stamp> {
-    match designspace {
-        Some(font) => crate::io::document_stamp(path, font, font.source.format),
-        None => crate::io::stamp(path),
-    }
+fn stamp_of(path: &Path) -> Option<Stamp> {
+    crate::io::stamp_unread(path)
 }
 
 #[cfg(target_arch = "wasm32")]
-fn stamp_of(_: &Path, _: Option<&Font>) -> Option<Stamp> {
+fn stamp_of(_: &Path) -> Option<Stamp> {
     None
 }
 
 impl FileRun {
-    /// A run of the target `path`, whose first font is `font`, as the files are now; its results
-    /// come with [`FileRun::set_report`].
-    pub(super) fn new(path: &str, font: &Arc<Font>) -> FileRun {
+    /// Reads the target `path` with `read`, and gives what it read with a run whose results come with
+    /// [`FileRun::set_report`]. The files are stamped first: one that changes while it is read, or while the checks run,
+    /// makes the results stale.
+    pub(super) fn around<T>(path: &str, read: impl FnOnce() -> Result<T>) -> Result<(T, FileRun)> {
         let path = resolved(Path::new(path));
-        let designspace = (font.source.format == SourceFormat::Designspace).then(|| font.clone());
-        let stamp = stamp_of(&path, designspace.as_deref());
-        FileRun { path, stamp, designspace, report: Value::Null, run_id: String::new() }
+        let stamp = stamp_of(&path);
+        let run = FileRun { path, stamp, report: Value::Null, checks: ChecksRun::default(), run_id: String::new() };
+        Ok((read()?, run))
     }
 
-    pub(super) fn set_report(&mut self, report: Value, run_id: String) {
+    pub(super) fn set_report(&mut self, report: Value, checks: ChecksRun, run_id: String) {
         self.report = report;
+        self.checks = checks;
         self.run_id = run_id;
     }
 
     /// Have the files changed since the run?
     pub(super) fn stale(&self) -> bool {
-        stamp_of(&self.path, self.designspace.as_deref()) != self.stamp
+        stamp_of(&self.path) != self.stamp
     }
 }
 
@@ -104,4 +102,31 @@ pub(super) fn run_id<'s>(s: &'s Session, path: &str) -> Option<&'s str> {
 /// The message when no run of `path` is kept.
 pub(super) fn no_run(path: &str) -> String {
     format!("no audit of {path} is kept: run audit.run on it first")
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    /// A file saved while the run reads it, and a UFO of a designspace, make the run stale, and one that stays does not.
+    #[test]
+    fn a_file_that_changes_while_it_is_read_makes_the_run_stale() {
+        let dir = std::env::temp_dir().join(format!("glyphcraft-file-runs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("One.ufo")).unwrap();
+        let (glyphs, ufo, family) = (dir.join("Font.glyphs"), dir.join("One.ufo/lib.plist"), dir.join("Family.designspace"));
+        std::fs::write(&glyphs, "{}").unwrap();
+        std::fs::write(&ufo, "one").unwrap();
+        std::fs::write(&family, "<designspace format=\"4.1\"><sources><source filename=\"One.ufo\"/></sources></designspace>").unwrap();
+        let stale = |target: &Path, change: Option<&Path>| {
+            let read = || Ok(change.map(|file| std::fs::write(file, "changed and longer").unwrap()));
+            FileRun::around(&target.to_string_lossy(), read).unwrap().1.stale()
+        };
+        assert!(!stale(&glyphs, None) && !stale(&family, None) && !stale(&family, Some(&glyphs)));
+        assert!(stale(&family, Some(&ufo)), "a UFO the designspace names");
+        assert!(stale(&dir.join("Missing.glyphs"), Some(&dir.join("Missing.glyphs"))), "one that was not there");
+        std::fs::write(&glyphs, "{}").unwrap();
+        assert!(stale(&glyphs, Some(&glyphs)));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

@@ -15,11 +15,12 @@ use glyphcraft_textlayout::{Charmap, Item, MAX_ITEMS, Text, parse_prefix};
 
 use super::picks::Picks;
 use super::{DocumentTabs, EditTab, MAX_TABS, TabState, first_glyph, parked_glyph, take_live};
-use crate::app::carry::Names;
+use crate::app::carry::{Names, moves_rows};
 use crate::app::{GlyphCraftApp, ViewState};
 use crate::canvas::text::TabText;
 use crate::shell::kerning_tools::EditorSide;
 use crate::shell::picked::row_after;
+use crate::shell::text_preview::follow_styles;
 
 /// The tab texts for a document's display strings, at most `room` of them, and a warning for each string that was
 /// cut to the tab item limit or could not be read, and for the strings past `room`, which are not read.
@@ -132,6 +133,9 @@ pub(crate) fn store_display_strings(app: &mut GlyphCraftApp) {
 /// them, whether its tabs show or are put away. Renamed glyphs keep their places in all of them. Removed glyphs leave the tabs, and
 /// stay in Font View's selection, where Undo brings them back.
 pub(crate) fn carry(app: &mut GlyphCraftApp, change: &FontChange) {
+    if moves_rows(change) && app.view.tabs.document == Some(change.document) {
+        follow_styles(&mut app.view.text_preview, &change.before, &change.after);
+    }
     let Some(names) = Names::of(change) else { return };
     let right = app.view.kerning_tools.groups.side == EditorSide::Left;
     if app.view.tabs.document == Some(change.document) {

@@ -4,11 +4,16 @@
 //! puts them in menus and the keymap beside the engine commands; a fired shell command reaches its handler through
 //! `Msg::Shell` in `drain`.
 
+use std::collections::HashSet;
+use std::sync::LazyLock;
+
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::cmd::FileParam;
 use glyphcraft_engine::file_access;
+use serde_json::Value;
 
 use crate::app::GlyphCraftApp;
+use crate::app::catalog::{self, Kind};
 use crate::places::edit::layers::Peek;
 
 /// One shell command, described as an engine command is.
@@ -36,6 +41,7 @@ pub struct Module {
 pub const MODULES: &[Module] = &[
     super::window::MODULE,
     crate::places::commands::MODULE,
+    crate::places::doors::MODULE,
     super::view::MODULE,
     super::font_view::MODULE,
     super::font_info::MODULE,
@@ -130,6 +136,29 @@ pub fn find(id: &str) -> Option<(&'static Module, &'static UiCommand)> {
     MODULES.iter().find_map(|module| module.commands.iter().find(|c| c.id == id).map(|c| (module, c)))
 }
 
+/// Whether the window runs the command `id` with `params` itself, or takes part in it: its own commands, the engine's that it
+/// runs on state of its own ([`own`]) or answers with it ([`super::getters::completed`]), those on the tab that shows (their
+/// parameters name none), and whatever names a tab of the window. The engine refuses a batch, macro or script with such a
+/// step (`Session::set_host_steps`): it would run the step on what it keeps for hosts without this window, and the window
+/// would not follow.
+pub fn runs_itself(id: &str, params: &Value) -> bool {
+    static SHELL: LazyLock<HashSet<&'static str>> =
+        LazyLock::new(|| MODULES.iter().flat_map(|module| module.commands).map(|command| command.id).collect());
+    if glyphcraft_engine::text_session::names_window_tab(params) {
+        return true;
+    }
+    if glyphcraft_engine::find_command(id).is_some_and(|command| command.showing_tab.is_some()) {
+        return crate::canvas::text::commands::on_showing_tab(id, params);
+    }
+    // The engine runs these though they stand among the window's; the window reads what they changed.
+    let engines = || glyphcraft_engine::view_state::switch_key(id).is_some() || super::settings::ENGINE_SAMPLE_STRINGS.contains(&id);
+    id == crate::dialogs::form::OPEN
+        || super::getters::completed(id).is_some()
+        || own(id).is_some()
+        || id.starts_with(catalog::TOOL_PREFIX) && catalog::kind(id) != Kind::Engine
+        || SHELL.contains(id) && !engines()
+}
+
 /// The handler of an engine command the window runs on state of its own: its Edit View tabs, with the master, the layers
 /// and the side each shows, its previews' settings, the TrueType Instructor's view state, the interpolation axis and the palette sections' settings. The engine keeps those for hosts without this window
 /// (`glyphcraft_engine::edit_tabs`), whose strip stays empty here.
@@ -175,8 +204,8 @@ pub fn own(id: &str) -> Option<Handler> {
 
 /// Runs the shell command `command`.
 pub fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
-    // The text commands the edit view ran as shell commands are the engine's now; they run on the live tab's text.
-    if crate::canvas::text::commands::ENGINE_TEXT.contains(&command.id.as_str()) {
+    // The engine's, on the live tab.
+    if crate::canvas::text::commands::on_live_tab(&command.id).is_some() {
         return app.apply_msg(crate::app::Msg::Run(command.clone()));
     }
     let checked = checked(app, command)?;
@@ -226,7 +255,9 @@ pub fn shown_shortcut(command: &UiCommand) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{SCOPED_KEYS, find, own};
+    use serde_json::json;
+
+    use super::{SCOPED_KEYS, find, own, runs_itself};
 
     #[test]
     fn scoped_keys_name_commands_the_window_does_not_bind_everywhere() {
@@ -244,6 +275,46 @@ mod tests {
         for id in ["view.newTab", "view.selectMaster", "path.editBackground", "url.show", "preview.invert"] {
             assert!(own(id).is_some() && find(id).is_none(), "{id}");
             assert!(glyphcraft_engine::find_command(id).is_some(), "{id}");
+        }
+    }
+
+    #[test]
+    fn a_step_is_the_windows_when_the_window_runs_it_by_itself() {
+        for id in [
+            "view.selectMaster",
+            "layers.select",
+            "view.newTab",
+            "path.editBackground",
+            "preview.invert",
+            "view.setZoom",
+            "tool.draw",
+            "dialog.open",
+            "tabs.list",
+            "view.getDisplayOptions",
+            "editView.pasteText",
+            "preview.render",
+        ] {
+            assert!(runs_itself(id, &json!({})), "{id}");
+        }
+        for id in ["glyph.newGlyph", "command.batch", "script.run", "view.showNodes", "settings.setSampleStrings", "no.such"] {
+            assert!(!runs_itself(id, &json!({})), "{id}");
+        }
+        for (params, windows) in [
+            (json!(null), true),
+            (json!({"tab": null}), true),
+            (json!({"tab": "1"}), false),
+            (json!({"tab": 1}), false),
+            (json!({"tab": "window:1"}), true),
+        ] {
+            assert_eq!(runs_itself("editView.setText", &params), windows, "{params}");
+        }
+        for (params, windows) in [
+            (json!({"text": "A"}), true),
+            (json!({"master": 0}), true),
+            (json!({"text": "A", "master": 0}), false),
+            (json!({"glyphs": ["A"], "instance": 0}), false),
+        ] {
+            assert_eq!(runs_itself("preview.render", &params), windows, "{params}");
         }
     }
 }

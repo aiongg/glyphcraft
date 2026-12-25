@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 pub mod astray;
+pub mod carried_cut;
 pub mod contour_match;
 pub mod crossings;
 pub mod cu2qu_multi;
@@ -23,6 +24,7 @@ pub mod spiro;
 pub mod stop;
 pub mod variation;
 
+pub use carried_cut::{CutAxis, CutPlace, carry_cut};
 pub use cu2qu_multi::cubics_to_quadratic_splines;
 pub use kurbo::{
     Affine, BezPath, CubicBez, Line, ParamCurve, ParamCurveArclen, ParamCurveDeriv, ParamCurveExtrema, ParamCurveNearest, PathEl, PathSeg, Point,

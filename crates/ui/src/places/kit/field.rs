@@ -30,6 +30,8 @@ pub struct Typed {
     /// Escape was pressed in it in this pass, and has put the text back, or emptied the field of a search. A long text keeps
     /// what is typed and does not say so.
     pub escaped: bool,
+    /// The element it is in the tree that assistive technology and an agent read.
+    pub element: Option<Id>,
 }
 
 /// Whether the field that gave `response` has the keyboard.
@@ -439,8 +441,14 @@ fn show(
         if leaves {
             let_go(ui, has_focus);
         }
-        let typed =
-            Typed { entered, has_focus: keeps(ui.ctx(), has_focus, take), left_by_tab: out.left_by_tab, stepped: false, escaped: out.escaped };
+        let typed = Typed {
+            entered,
+            has_focus: keeps(ui.ctx(), has_focus, take),
+            left_by_tab: out.left_by_tab,
+            stepped: false,
+            escaped: out.escaped,
+            element: Some(out.response.id),
+        };
         (noted(ui, enter || leaves, typed), proposed)
     })
 }
@@ -474,7 +482,14 @@ pub fn typed_live(ui: &mut Ui, rect: Rect, id: Id, (name, placeholder): (&str, &
         noted(
             ui,
             enter || leaves,
-            Typed { entered, has_focus: keeps(ui.ctx(), has_focus, take), left_by_tab: out.left_by_tab, stepped: false, escaped: out.escaped },
+            Typed {
+                entered,
+                has_focus: keeps(ui.ctx(), has_focus, take),
+                left_by_tab: out.left_by_tab,
+                stepped: false,
+                escaped: out.escaped,
+                element: Some(out.response.id),
+            },
         )
     })
 }
@@ -509,7 +524,14 @@ pub fn find(ui: &mut Ui, rect: Rect, id: Id, name: &str, text: &mut String, take
         noted(
             ui,
             ends,
-            Typed { entered, has_focus: keeps(ui.ctx(), has_focus, take), left_by_tab: out.left_by_tab, stepped: false, escaped: out.escaped },
+            Typed {
+                entered,
+                has_focus: keeps(ui.ctx(), has_focus, take),
+                left_by_tab: out.left_by_tab,
+                stepped: false,
+                escaped: out.escaped,
+                element: Some(out.response.id),
+            },
         )
     })
 }

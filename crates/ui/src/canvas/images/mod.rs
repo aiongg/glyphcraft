@@ -238,10 +238,20 @@ pub fn hide(app: &mut GlyphCraftApp, on: bool) {
     }
 }
 
-/// When the window gets the focus back, image files are read again: they may have changed on disk.
+/// When the window gets the focus back, the files beside the font and the reference font are looked at again: they may
+/// have changed on disk.
 pub fn logic(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     if ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::WindowFocused(true)))) {
         app.images.files.reread();
+        app.session.look_again();
+        let drawn = app.view.reference_font.loaded.clone();
+        let looked = crate::shell::reference_font::look_again(&mut app.view.reference_font);
+        if app.view.reference_font.loaded != drawn {
+            app.view_changed();
+        }
+        if let Err(e) = looked {
+            app.status = e;
+        }
     }
 }
 

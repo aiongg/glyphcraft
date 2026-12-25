@@ -247,7 +247,7 @@ impl Form {
             if nth == 1 {
                 let all = points(&begun, index, &axis.tag);
                 let Some(start) = axes::origin(&begun).or(begun.masters.first()) else { continue };
-                let design = axes::design_value(&start.location, index);
+                let design = start.location.design(&begun.axes, index);
                 follow(cx, label, turn, |v| stands_for(&all, &axis.tag, design, v));
                 continue;
             }

@@ -3,7 +3,8 @@
 //! A local guide's links are followed on their own layer side, a global guide's in the named
 //! glyph's foreground layer for the guide's master. A node is found again by the steps of
 //! [`crate::remap`]; a link whose node is gone, or whose glyph is removed, is dropped and
-//! reported. A guide whose links the command itself set is left as it set them.
+//! reported. A guide whose links the command itself set is left as it set them, and so are the
+//! local guides of a side it put in with its drawing ([`Renumbered::insert_guided`]).
 //!
 //! The links of a master's metric lines and zones are followed as a global guide's are, and
 //! their metric indices follow the font's metric list.
@@ -31,7 +32,7 @@ struct SideEdit {
 }
 
 /// Follows the links of the guides of `new` from where their nodes are in `old`. `done` says which
-/// glyphs the edit renamed.
+/// glyphs the edit renamed and which sides got their guides with their drawing.
 pub(crate) fn remap_guide_links(old: &Font, new: &mut Font, done: &Renumbered, report: &mut RemapReport) {
     remap_global(old, new, done, report);
     remap_local(old, new, done, report);
@@ -206,6 +207,9 @@ fn remap_local(old: &Font, new: &mut Font, done: &Renumbered, report: &mut Remap
                 }),
             ];
             for (side, old_shapes, new_shapes, old_guides, new_guides) in sides.into_iter().flatten() {
+                if done.has_own_guides(&g.name, &layer.id, side) {
+                    continue;
+                }
                 let held: Vec<(usize, Vec<Link>)> = new_guides
                     .iter()
                     .enumerate()

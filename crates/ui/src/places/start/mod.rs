@@ -39,7 +39,7 @@ craft::ui::words! {
         sample: "glyphcraftPlaceStart.sample" = "Sample text";
         size: "glyphcraftPlaceStart.size" = "Size";
         reset: "glyphcraftPlaceStart.reset" = "Reset";
-        dropping: "glyphcraftPlaceStart.dropping" = "Drop it to open it";
+        dropping: "glyphcraftPlaceStart.dropping" = "Drop to Open";
         now: "glyphcraftPlaceStart.now" = "Open now";
         not_saved: "glyphcraftPlaceStart.notSaved" = "Not saved yet";
         none: "glyphcraftPlaceStart.none" = "No fonts yet";

@@ -67,21 +67,21 @@ craft::ui::words! {
         first_stem: "glyphcraftDraw.firstStem" = "First stem";
         last_stem: "glyphcraftDraw.lastStem" = "Last stem";
         /// `{width}` is the thickness the other letters have.
-        make: template "glyphcraftDraw.make" = "make {width}";
-        no_stem: "glyphcraftDraw.noStem" = "No nodes on both sides";
+        make: template "glyphcraftDraw.make" = "Set to {width}";
+        no_stem: "glyphcraftDraw.noStem" = "No stem here";
         no_number: "glyphcraftDraw.noNumber" = "Not a number";
-        loops: "glyphcraftDraw.loops" = "It follows this one already";
+        loops: "glyphcraftDraw.loops" = "Already follows this glyph";
         /// Said of a sum with letters in it that no side can follow.
-        kept: template "glyphcraftDraw.kept" = "Kept as a number: {value}";
+        kept: template "glyphcraftDraw.kept" = "Not linked, set to {value}";
         /// A letter made of components has the room of its first one, `{base}`.
         aligned: template "glyphcraftDraw.aligned" = "Space comes from {base}";
         space_of: template "glyphcraftDraw.spaceOf" = "Space of {letter}";
-        add_guide: "glyphcraftDraw.addGuide" = "Add a guide";
+        add_guide: "glyphcraftDraw.addGuide" = "Add Guide";
         guide_locked: "glyphcraftDraw.guideLocked" = "This guide is locked";
         /// At the pointer, when a drag does not move a component: `{name}` is an anchor.
-        held_by: template "glyphcraftDraw.heldBy" = "Held by {name}.";
-        placed: "glyphcraftDraw.placed" = "Placed for you.";
-        move_freely: "glyphcraftDraw.moveFreely" = "Move it freely";
+        held_by: template "glyphcraftDraw.heldBy" = "Placed by anchor {name}";
+        placed: "glyphcraftDraw.placed" = "Placed automatically";
+        move_freely: "glyphcraftDraw.moveFreely" = "Disable Automatic Alignment";
         beside: template "glyphcraftDraw.beside" = "{name}";
         between: "glyphcraftDraw.between" = "In-between";
         back_to: template "glyphcraftDraw.backTo" = "Back to {weight}";
@@ -90,24 +90,24 @@ craft::ui::words! {
         anchor_tip: "glyphcraftDraw.anchorTip" = "Point where a mark attaches to a base glyph";
         parts: "glyphcraftDraw.parts" = "Components";
         add_part: "glyphcraftDraw.addPart" = "Add Component\u{2026}";
-        build: "glyphcraftDraw.build" = "Build from components";
-        build_from: template "glyphcraftDraw.buildFrom" = "Build from {name}";
-        build_missing: template "glyphcraftDraw.buildMissing" = "Add {name} and build";
-        build_one: "glyphcraftDraw.buildOne" = "Add the component and build";
-        build_many: count "glyphcraftDraw.buildMany" = "Add {n} component and build" | "Add {n} components and build";
+        build: "glyphcraftDraw.build" = "Create Composite";
+        build_from: template "glyphcraftDraw.buildFrom" = "Create from {name}";
+        build_missing: template "glyphcraftDraw.buildMissing" = "Add {name} and Create Composite";
+        build_one: "glyphcraftDraw.buildOne" = "Add Glyph and Create Composite";
+        build_many: count "glyphcraftDraw.buildMany" = "Add {n} Glyph and Create Composite" | "Add {n} Glyphs and Create Composite";
         build_lacks: template "glyphcraftDraw.buildLacks" = "Still to draw: {names}";
         build_unknown: "glyphcraftDraw.buildUnknown" = "Nothing is known to build it from. Add its components yourself.";
-        now_draw: template "glyphcraftDraw.nowDraw" = "Now draw {names}: it shows here at once";
+        now_draw: template "glyphcraftDraw.nowDraw" = "Draw {names} next. Changes show here.";
         open_part: template "glyphcraftDraw.openPart" = "Draw {name}";
-        other_part: "glyphcraftDraw.otherPart" = "Change base glyph\u{2026}";
-        dissolve: "glyphcraftDraw.dissolve" = "Turn into nodes";
+        other_part: "glyphcraftDraw.otherPart" = "Replace Base Glyph\u{2026}";
+        dissolve: "glyphcraftDraw.dissolve" = "Decompose Component";
         anchors: "glyphcraftDraw.anchors" = "Anchors";
-        usual_anchors: "glyphcraftDraw.usualAnchors" = "Add usual anchors";
-        changes_with: "glyphcraftDraw.changesWith" = "Changes with it";
-        clean_up: "glyphcraftDraw.cleanUp" = "Clean up";
+        usual_anchors: "glyphcraftDraw.usualAnchors" = "Set Default Anchors";
+        changes_with: "glyphcraftDraw.changesWith" = "Also changes";
+        clean_up: "glyphcraftDraw.cleanUp" = "Clean Up";
         doubled: "glyphcraftDraw.doubled" = "Doubled nodes";
         slanted: "glyphcraftDraw.slanted" = "Almost straight lines";
-        tidy: "glyphcraftDraw.tidy" = "Tidy outline";
+        tidy: "glyphcraftDraw.tidy" = "Tidy Outline";
         extremes: "glyphcraftDraw.extremes" = "Add Extremes";
         merge: "glyphcraftDraw.merge" = "Remove Overlap";
     }

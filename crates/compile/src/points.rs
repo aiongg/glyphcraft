@@ -170,7 +170,7 @@ pub fn exported(layer: &Layer, instructions: &[TtInstruction], prepared: &Prepar
         Prepared::Points(g) => {
             (g.contours.iter().map(|c| c.iter().map(|p| (Point::new(f64::from(p.x), f64::from(p.y)), p.on_curve)).collect()).collect(), false)
         }
-        Prepared::Empty | Prepared::Composite(_) | Prepared::Cubic(_) => return None,
+        Prepared::Empty | Prepared::Composite { .. } | Prepared::Cubic(_) => return None,
     };
     let pts: Vec<Pt> = contours.iter().enumerate().flat_map(|(ci, c)| c.iter().map(move |&(p, on)| Pt { p, on, contour: ci })).collect();
     if pts.len() > MAX_TT_POINTS {
@@ -717,10 +717,12 @@ fn indexes(font: &Font, target: &Target, glyph: &str, options: &Options, own_pro
         drop_implied: options.drop_implied_on_curves,
         max_expanded: MAX_EXPANDED_ELEMENTS,
         remove_overlap: options.remove_overlap,
+        overlapping: crate::overlapping::OverlappingComponents::of(&resolved, Flavour::TrueType, options),
         overlap_time_limit: options.overlap_time_limit,
         single_precision: false,
     };
-    let outlines = outline::prepare_filtered(&subset, &settings, &filters(false), &mut warnings)?;
+    let held = crate::overlapping::held(&source, &resolved, &subset, options);
+    let outlines = outline::prepare_filtered(&subset, &settings, &filters(false), &held, &mut warnings)?;
     let Some(prepared) = outlines.first() else { return Ok(None) };
     let hint_settings = crate::tt_hints::settings_for(&source, &resolved, &mut warnings);
     let Some(g) = source.glyph(glyph) else { return Ok(None) };
@@ -764,6 +766,7 @@ mod tests {
             drop_implied: true,
             max_expanded: MAX_EXPANDED_ELEMENTS,
             remove_overlap,
+            overlapping: crate::overlapping::OverlappingComponents::Leave,
             overlap_time_limit: std::time::Duration::from_secs(5),
             single_precision: false,
         };

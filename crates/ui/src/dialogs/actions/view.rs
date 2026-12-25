@@ -477,7 +477,7 @@ fn paint_art(cx: &ContentPainterCx<'_>, rect: Rect, art: &CellArt, wireframe: bo
 /// The action set: its title, its steps, and the buttons that edit, save, open and run it.
 fn sidebar(ui: &mut Ui, words: &ActionsWords, m: &ActionsModel, local: &mut Local, sent: &mut Vec<Msg>) {
     Section::new(words.set.clone()).show(ui, |ui, _| {
-        let title = TextField::new(words.set_title.clone(), Bind::given(m.set_title.clone())).id(control_id("setTitle")).show(ui);
+        let title = TextField::new(words.set_title.clone(), Bind::given(m.set_title.clone())).select_on_focus().id(control_id("setTitle")).show(ui);
         if let Some(text) = title.events.committed().filter(|t| **t != m.set_title) {
             sent.push(post(json!({"title": text})));
         }
@@ -516,7 +516,7 @@ fn sidebar(ui: &mut Ui, words: &ActionsWords, m: &ActionsModel, local: &mut Loca
                 sent.push(post(json!({"clear": true})));
             }
         });
-        let _ = TextField::new(words.name.clone(), Bind::bound(&mut local.name)).id(control_id("name")).show(ui);
+        let _ = TextField::new(words.name.clone(), Bind::bound(&mut local.name)).select_on_focus().id(control_id("name")).show(ui);
         let typed = local.name.trim().to_string();
         let is_path = typed.contains(['/', '\\']);
         Row::new().wrap(true).show(ui, |ui, _| {

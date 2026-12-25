@@ -16,6 +16,7 @@ use craft::ui::runtime::commands::CommandRef;
 
 use super::about::About;
 use super::{GlyphCraftApp, Msg, Preview, ViewMsg, close};
+use crate::places::follow::Answer;
 
 /// A message and the font it was posted for; `None` while no font was open, and for what names its font itself.
 #[derive(Clone, Debug)]
@@ -210,7 +211,7 @@ impl Loan {
                 if let Err(error) = about.show(app) {
                     // The place that asked waits for a reply.
                     if let (Msg::Ask(question), Some(places)) = (msg, &mut app.places) {
-                        places.answered(question, Err(error.clone()), None);
+                        places.answers.push(Answer { question, out: Err(error.clone()), ran: None });
                     }
                     return Err(error);
                 }

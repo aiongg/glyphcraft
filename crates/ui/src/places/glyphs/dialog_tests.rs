@@ -1,10 +1,13 @@
 //! The dialogs of Glyphs, driven the way a person does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
+use craft::ui::runtime::commands::CommandRef;
 use serde_json::{Value, json};
 
 use super::data::own_of;
+use crate::app::Msg;
 use crate::dialogs::whole_tests::{WINDOWS, cut_off, resize};
+use crate::places::Question;
 use crate::places::testing::{chord, go, kept, key, reveal, started, steps};
 use crate::testing::TestApp;
 
@@ -103,6 +106,19 @@ fn a_new_smart_set_of_this_computer_shows() {
     press(&mut t, "New Smart Set…");
     press(&mut t, "Add Set");
     assert_eq!(called(&mut t, "Remove Filter: New Set").len(), 1);
+}
+
+#[test]
+fn the_reply_to_a_closed_dialog_leaves_a_newer_one_open() {
+    let mut t = glyphs();
+    press(&mut t, "New Smart Set…");
+    // What a dialog closed before this one had asked for.
+    let slot = t.app.places.as_ref().unwrap().first.id;
+    let doc = t.app.session.active().unwrap().id;
+    let command = CommandRef::with_params("fontView.addListFilter", json!({ "name": "Earlier", "glyphs": ["n"] }));
+    t.app.sent.push(Msg::Ask(Question { slot, place: "glyphs", doc, tag: "dialog", command, then: None, gone: None }));
+    t.frames(4);
+    assert!(!called(&mut t, "Add Set").is_empty());
 }
 
 /// The three dialogs in windows of every size: the form scrolls where it is higher, and the buttons stay in sight.

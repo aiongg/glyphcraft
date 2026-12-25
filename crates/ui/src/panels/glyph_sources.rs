@@ -63,7 +63,7 @@ craft::ui::words! {
         influence: template "glyphcraftGlyphSources.influence" = "Influence of {name}";
         /// The location of an alternate source.
         alternate: template "glyphcraftGlyphSources.alternate" = "{location}, alternate";
-        more: count "glyphcraftGlyphSources.more" = "{n} more sources not shown" | "{n} more sources not shown";
+        more: count "glyphcraftGlyphSources.more" = "{n} more source not shown" | "{n} more sources not shown";
     }
 }
 

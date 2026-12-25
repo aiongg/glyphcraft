@@ -217,11 +217,10 @@ pub(crate) fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), S
 fn position(p: &Map<String, Value>, key: &str, positions: usize) -> Result<Option<usize>, String> {
     let Some(value) = p.get(key).filter(|v| !v.is_null()) else { return Ok(None) };
     let n = value.as_u64().ok_or_else(|| format!("`{key}` must be a tab position (1 is Font View)"))?;
-    usize::try_from(n)
-        .ok()
-        .filter(|i| (1..=positions).contains(i))
-        .map(Some)
-        .ok_or_else(|| format!("there is no tab at position {n} (1 is Font View; {positions} positions now)"))
+    usize::try_from(n).ok().filter(|i| (1..=positions).contains(i)).map(Some).ok_or_else(|| {
+        let word = glyphcraft_model::noun(positions, "position", "positions");
+        format!("there is no tab at position {n} (1 is Font View; {positions} {word} now)")
+    })
 }
 
 /// `view.newTab`: the glyphs the parameters name, else the showing tab's edited glyph, else Font View's selection.
@@ -256,6 +255,11 @@ pub(crate) fn edit_glyphs(app: &mut GlyphCraftApp, glyphs: &[String]) -> Result<
     match holding.map(|t| t.id) {
         Some(id) => {
             show(app, Some(id));
+            // The canvas may have gone to a glyph that is not in the tab's text.
+            if !app.view.glyph.as_ref().is_some_and(|shown| glyphs.contains(shown)) {
+                app.view.glyph = glyphs.first().cloned();
+                app.view_changed();
+            }
             Ok(())
         }
         None => open(app, text),

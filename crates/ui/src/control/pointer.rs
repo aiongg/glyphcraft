@@ -259,8 +259,7 @@ fn to_window(app: &mut GlyphCraftApp, name: &str, mods: Modifiers, press: bool, 
         host.inject_let_go(viewport, key);
     }
     let steps = usize::from(press) + usize::from(release);
-    app.control.queued += steps;
-    app.control.queued_in = Some(viewport);
+    app.control.queue(steps, viewport);
     Some(steps)
 }
 
@@ -286,8 +285,7 @@ fn field_key(app: &mut GlyphCraftApp, name: &str, mods: Modifiers, press: bool, 
         host.inject_let_go(viewport, key);
         steps += 1;
     }
-    app.control.queued += steps;
-    app.control.queued_in = Some(viewport);
+    app.control.queue(steps, viewport);
     Ok(json!({"queued": steps, "handled": steps > 0, "field": true}))
 }
 
@@ -303,7 +301,7 @@ fn font_view_key(app: &mut GlyphCraftApp, key: WindowKey, mods: Modifiers, press
         host.inject_let_go(ViewportId::ROOT, key);
     }
     let steps = usize::from(press) + usize::from(release);
-    app.control.queued += steps;
+    app.control.queue(steps, ViewportId::ROOT);
     Ok(json!({"queued": steps, "handled": true, "fontView": true}))
 }
 
@@ -334,7 +332,7 @@ fn font_view_typed(app: &mut GlyphCraftApp, typed: String, mods: Modifiers, pres
         host.inject_let_go(ViewportId::ROOT, key);
         steps += 1;
     }
-    app.control.queued += steps;
+    app.control.queue(steps, ViewportId::ROOT);
     Ok(json!({"queued": steps, "handled": true, "fontView": true}))
 }
 

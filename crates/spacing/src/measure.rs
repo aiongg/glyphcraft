@@ -75,10 +75,14 @@ pub fn measured_outline(font: &Font, layer: &Layer) -> Result<BezPath, EvalError
 
 fn slanted_back(font: &Font, layer: &Layer, slant: Option<(f64, f64)>) -> Result<BezPath, EvalError> {
     let mut path = outline(font, layer)?;
-    if let Some((tan, y0)) = slant {
-        path.apply_affine(Affine::new([1.0, 0.0, -tan, 1.0, tan * y0, 0.0]));
+    if let Some(slant) = slant {
+        slant_back(&mut path, slant);
     }
     Ok(path)
+}
+
+fn slant_back(path: &mut BezPath, (tan, y0): (f64, f64)) {
+    path.apply_affine(Affine::new([1.0, 0.0, -tan, 1.0, tan * y0, 0.0]));
 }
 
 /// The bounds of a layer's outline, slanted back in an italic master; `None` for an empty layer.
@@ -160,6 +164,20 @@ pub fn metric(font: &Font, layer: &Layer, field: Field) -> Result<Option<f64>, E
 pub fn glyph_metric(font: &Font, glyph: &Glyph, layer: &Layer, field: Field) -> Result<Option<f64>, EvalError> {
     let b = if field.is_sidebearing() { glyph_bounds(font, glyph, layer)? } else { None };
     Ok(metric_from(font, layer, field, b))
+}
+
+/// The left and right sidebearings of `path`, an outline of a layer of `glyph` that the caller has at hand, such as the one it
+/// draws. They are measured as [`glyph_metric`] measures them; `None` when nothing is drawn.
+pub fn outline_sidebearings(font: &Font, glyph: &Glyph, layer: &Layer, path: &BezPath) -> Result<Option<(f64, f64)>, EvalError> {
+    let bounds = match glyph_slant(font, glyph, layer) {
+        Some(slant) => {
+            let mut path = path.clone();
+            slant_back(&mut path, slant);
+            path_bounds(&path)?
+        }
+        None => path_bounds(path)?,
+    };
+    Ok(bounds.map(|b| (b.x0, layer.width - b.x1)))
 }
 
 /// The left and right sidebearings measured on the horizontal line at height `y`: from the left

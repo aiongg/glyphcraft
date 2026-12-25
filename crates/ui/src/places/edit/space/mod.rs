@@ -56,10 +56,11 @@ use crate::places::shared::store::{Drawn, View, WeightKey};
 use crate::places::shared::weights::Weight;
 use crate::places::{PlaceCx, Press};
 
-/// Both sides of the letter `name`, for the list of letters.
+/// Both sides of the letter `name` in whole units, for the list of letters: at a weight between masters they are rarely
+/// whole, and a cell has no room for decimals.
 pub fn both_sides(view: &View, name: &str) -> String {
     let letter = view.own(name);
-    format!("{}  {}", number(letter.left()), number(letter.right()))
+    format!("{}  {}", number(letter.left().round()), number(letter.right().round()))
 }
 
 pub const DEF: ToolDef = ToolDef {
@@ -79,7 +80,7 @@ craft::ui::words! {
         aligned: "glyphcraftEditSpace.aligned" = "Space comes from {base}";
         /// Said when a change at a weight between drawings begins.
         changed_in: "glyphcraftEditSpace.changedIn" = "Changed in {weights}";
-        lacks: "glyphcraftEditSpace.lacks" = "{letter}: no layer at this weight";
+        lacks: "glyphcraftEditSpace.lacks" = "{letter}: no layer in this master";
         space_of: "glyphcraftEditSpace.spaceOf" = "Space of {letter}";
         unknown: "glyphcraftEditSpace.unknown" = "No such glyph";
         /// The switch of the small numbers under all letters.
@@ -100,10 +101,10 @@ craft::ui::words! {
         /// The sign at a side that no longer has the room of the one it follows.
         set_to: "glyphcraftEditSpace.setTo" = "Set to {value}";
         /// Beside the held letter while a drag changes all its drawings; and what the keys for it do.
-        every_weight: "glyphcraftEditSpace.everyWeight" = "every weight";
-        loops: "glyphcraftEditSpace.loops" = "It follows this one already";
+        every_weight: "glyphcraftEditSpace.everyWeight" = "every master";
+        loops: "glyphcraftEditSpace.loops" = "Already follows this glyph";
         /// Said of a sum with letters in it that no side can follow.
-        kept: "glyphcraftEditSpace.kept" = "Kept as a number: {value}";
+        kept: "glyphcraftEditSpace.kept" = "Not linked, set to {value}";
         cannot: "glyphcraftEditSpace.cannot" = "This side is locked";
     }
 }
@@ -303,7 +304,7 @@ fn moves(canvas: &Canvas, (line, letter, side): (usize, usize, Side), joined: bo
     let font = &line.view.doc.font;
     // A font of one width moves its sides as others do.
     letter.missing.is_none()
-        && sides::kind(font, weight, &letter.name, letter.stands(), false).moves(side)
+        && sides::kind(font, line.view.doc.data.as_deref(), weight, &letter.name, letter.stands(), false).moves(side)
         && (joined || !sides::joined(font, weight, &letter.name, letter.to_left, side))
 }
 
@@ -376,7 +377,7 @@ struct Space {
     ghost: Option<(usize, usize, Side)>,
     /// The number on the canvas that is being typed; `true` until the field has the keyboard.
     typing: Option<(Typing, bool)>,
-    links: Option<(Arc<Font>, Rc<Links>)>,
+    links: Option<(Arc<Font>, Option<String>, Rc<Links>)>,
     mono: Option<(Arc<Font>, bool)>,
     compare: Compare,
     /// Under every letter of the line in use stand the rooms at its sides, not only under the held one.
@@ -412,17 +413,18 @@ impl Default for Space {
 }
 
 impl Space {
-    /// The links of the font; while a change is open, those it began with.
+    /// The links of the drawings at the held weight; while a change is open, those it began with.
     fn links(&mut self, cx: &PlaceCx<'_>) -> Rc<Links> {
         if let Some(change) = &self.change {
             return Rc::clone(&change.base.links);
         }
         let font = &cx.view.doc.font;
+        let master = cx.view.weight().and_then(Weight::nearest);
         match &self.links {
-            Some((seen, links)) if Arc::ptr_eq(seen, font) => Rc::clone(links),
+            Some((seen, of, links)) if Arc::ptr_eq(seen, font) && of.as_deref() == master => Rc::clone(links),
             _ => {
-                let links = Rc::new(Links::read(font));
-                self.links = Some((Arc::clone(font), Rc::clone(&links)));
+                let links = Rc::new(Links::read_at(font, master));
+                self.links = Some((Arc::clone(font), master.map(str::to_string), Rc::clone(&links)));
                 links
             }
         }
@@ -445,7 +447,9 @@ impl Space {
             return Kind::Missing;
         }
         let mono = self.mono(cx);
-        held.view.weight().map_or(Kind::Missing, |weight| sides::kind(&cx.view.doc.font, weight, &held.name, held.stands, mono))
+        held.view
+            .weight()
+            .map_or(Kind::Missing, |weight| sides::kind(&cx.view.doc.font, cx.view.doc.data.as_deref(), weight, &held.name, held.stands, mono))
     }
 
     fn joined(held: &Held, cx: &PlaceCx<'_>, side: Side) -> bool {
@@ -483,7 +487,7 @@ impl Space {
                 Self::refuse(&kind, cx, words);
                 return;
             }
-            let base = Base { font: Arc::clone(&cx.view.doc.font), links: self.links(cx) };
+            let base = Base { font: Arc::clone(&cx.view.doc.font), data: cx.view.doc.data.clone(), links: self.links(cx) };
             let at = if every { sides::every(&base.font, &weight) } else { weight.clone() };
             let sides: &[Side] = match what {
                 What::Side(Side::Left) => &[Side::Left],
@@ -646,7 +650,7 @@ impl Space {
             return;
         }
         let doc = Rc::clone(&cx.view.doc);
-        let base = Base { font: Arc::clone(&doc.font), links: self.links(cx) };
+        let base = Base { font: Arc::clone(&doc.font), data: doc.data.clone(), links: self.links(cx) };
         let label = step_name(&doc.show(&held.name));
         let now = side_of(&held.drawn, side);
         let (delta, kept) = match sides::take(&base, &weight, &held.name, Some(side), text, kind == Kind::Free, |n| letter_of(&doc, n)) {
@@ -685,7 +689,7 @@ impl Space {
         let Some(weight) = held.view.weight().cloned() else { return };
         let doc = Rc::clone(&cx.view.doc);
         let kind = self.kind(&held, cx);
-        let base = Base { font: Arc::clone(&doc.font), links: self.links(cx) };
+        let base = Base { font: Arc::clone(&doc.font), data: doc.data.clone(), links: self.links(cx) };
         let label = step_name(&doc.show(&held.name));
         let can = matches!(kind, Kind::Free | Kind::Empty);
         let taken = sides::take(&base, &weight, &held.name, None, text, can, |n| letter_of(&doc, n));
@@ -734,7 +738,7 @@ impl Space {
     fn numbers_of(&self, height: &Height, line: &Line, letter: &Letter, like: Typing, mono: bool) -> Vec<Typing> {
         let Some(weight) = line.view.weight().filter(|_| letter.missing.is_none()) else { return Vec::new() };
         let font = &line.view.doc.font;
-        let kind = sides::kind(font, weight, &letter.name, letter.stands(), mono);
+        let kind = sides::kind(font, line.view.doc.data.as_deref(), weight, &letter.name, letter.stands(), mono);
         let drawn = kind.takes(Side::Left);
         let mut both = [Side::Left, Side::Right];
         if letter.to_left {

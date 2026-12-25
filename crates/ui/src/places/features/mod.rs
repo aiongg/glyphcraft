@@ -15,6 +15,7 @@
 //! | [`draft`], [`maker`] | a rule one makes or changes: its glyphs, and the controls for them |
 //! | [`trial`] | trying it on a copy of the font before it is kept |
 //! | [`due`] | which entries the app writes are out of date |
+//! | [`figures`] | what the fractions the app writes lack, and the step that makes it |
 //! | [`language`], [`words`] | the languages the code names; the words of the rules |
 //!
 //! The values of the chosen entry stand in Properties (`properties::p31_feature`).
@@ -29,6 +30,7 @@ pub mod book;
 pub mod code;
 pub mod draft;
 pub mod due;
+pub mod figures;
 pub mod files;
 pub mod included;
 pub mod language;
@@ -58,6 +60,7 @@ use self::list::Counts;
 use self::rules::Rules;
 use self::suggest::Suggested;
 use self::trial::Trials;
+use super::follow::{self, Then};
 use super::kit::panel::{self, Choice, List, Number, Text, Turn};
 use super::kit::{self, Icon, Way, way};
 use super::proof::effects::Effects;
@@ -81,7 +84,7 @@ craft::ui::words! {
         properties: "glyphcraftFeaturesPlace.properties" = "Properties";
         text: "glyphcraftFeaturesPlace.text" = "Sample text";
         size: "glyphcraftFeaturesPlace.size" = "Size";
-        weight: "glyphcraftFeaturesPlace.weight" = "Weight";
+        weight: "glyphcraftFeaturesPlace.weight" = "Master or instance";
         /// Shared code without a name, by what it holds.
         unnamed: "glyphcraftFeaturesPlace.unnamed" = "Code without a name";
         unnamed_files: "glyphcraftFeaturesPlace.unnamedFiles" = "Included files";
@@ -95,6 +98,13 @@ craft::ui::words! {
         /// Before the text without the feature, and before the one with it.
         off: "glyphcraftFeaturesPlace.off" = "Off";
         on: "glyphcraftFeaturesPlace.on" = "On";
+        /// Over the rules of Fractions; `{figures}` lists the figures without a numerator, or without a denominator.
+        no_numerators: "glyphcraftFeaturesPlace.noNumerators" = "No numerators for {figures}";
+        no_denominators: "glyphcraftFeaturesPlace.noDenominators" = "No denominators for {figures}";
+        no_fraction_slash: "glyphcraftFeaturesPlace.noFractionSlash" = "No fraction slash (the glyph fraction)";
+        in_masters: "glyphcraftFeaturesPlace.inMasters" = "{line} in {masters}";
+        locked_small_figures: "glyphcraftFeaturesPlace.lockedSmallFigures" = "Locked, so not made: {glyphs}";
+        make_small_figures: "glyphcraftFeaturesPlace.makeSmallFigures" = "Make Them from the Figures";
         /// Over the rules of Standard Ligatures: the glyph `{joined}` is in it only under the name `{single}`.
         rename: "glyphcraftFeaturesPlace.rename" = "Rename {joined} to {single}";
         reading: "glyphcraftFeaturesPlace.reading" = "Reading features…";
@@ -164,8 +174,6 @@ pub struct FeaturesPlace {
     woken: Trials,
     /// The document whose code was compiled for its errors.
     compiled: Option<u64>,
-    /// The document and how many features it had: one more is the one just added.
-    count: Option<(u64, usize)>,
     rules: Rules,
     files: Files,
     included: Included,
@@ -196,7 +204,6 @@ impl Default for FeaturesPlace {
             shown: None,
             woken: Trials::default(),
             compiled: None,
-            count: None,
             rules: Rules::default(),
             files: Files::default(),
             included: Included::default(),
@@ -237,7 +244,7 @@ impl FeaturesPlace {
         model
     }
 
-    /// Chooses the first feature of the list while nothing is chosen, and the one just added; compiles once, so that errors show.
+    /// Chooses the first feature of the list while nothing is chosen; compiles once, so that errors show.
     /// Later changes are compiled by themselves (`shell/feature_work.rs`).
     fn attend(&mut self, model: &FeaturesModel, cx: &mut PlaceCx<'_>) {
         let doc = cx.view.doc.id;
@@ -250,26 +257,17 @@ impl FeaturesPlace {
             self.rules.code = true;
         }
         let list = features(model);
-        let added = self.count.is_some_and(|(of, count)| of == doc && list.len() == count + 1);
-        self.count = Some((doc, list.len()));
         // With nothing chosen the model shows the first entry there is, and shared code stands before the features.
         let app = cx.old_window();
         let chosen = &app.view.font_info.features.selected;
         let none = app.session.font().is_ok_and(|f| !chosen.iter().any(|key| key.resolve(&f.features).is_some()));
         let first = none && !self.elsewhere();
-        let choose = if added { list.len().checked_sub(1) } else { first.then_some(0) };
-        if let Some(index) = choose
-            && let Some(row) = list.get(index)
-        {
-            self.choose(&[key_of(row, index)], cx);
-            // A feature without rules is there to get its first one.
-            let bare = cx.view.doc.font.features.features.get(index).is_some_and(|e| !e.automatic && e.code.trim().is_empty());
-            if added && bare && self.rules.draft.is_none() {
-                self.rules.make(to_left(cx), false);
-            }
+        if first && let Some(row) = list.first() {
+            self.show_entries(&[key_of(row, 0)], cx);
         }
         if first
             && list.is_empty()
+            && self.rules.draft.as_ref().is_none_or(|draft| draft.change.is_none())
             && self.files.known == Known::All
             && let Some(tag) = self.files.list.first().map(|filed| filed.tag.clone())
         {
@@ -278,6 +276,18 @@ impl FeaturesPlace {
         if model.stale && !model.compiling && self.compiled != Some(doc) {
             self.compiled = Some(doc);
             crate::shell::feature_work::want(cx.app);
+        }
+    }
+
+    /// Chooses the feature at `index`, which a command just added. One without rules is there to get its first one.
+    fn choose_added(&mut self, index: usize, cx: &mut PlaceCx<'_>) {
+        let Some(entry) = cx.view.doc.font.features.features.get(index) else { return };
+        let bare = !entry.automatic && entry.code.trim().is_empty();
+        let key = EntryKey { kind: EntryKind::Feature, name: entry.name.clone(), index };
+        self.pane.find.clear();
+        self.show_entries(&[key], cx);
+        if bare && self.rules.draft.is_none() {
+            self.rules.make(to_left(cx), false);
         }
     }
 
@@ -298,6 +308,16 @@ impl FeaturesPlace {
         crate::control::own(cx.old_window(), |app| self.included.follow(app));
     }
 
+    /// Reads the rules of what is chosen: a feature that stands in a file or in shared code, or the entry.
+    fn sync_rules(&mut self, model: &FeaturesModel, cx: &mut PlaceCx<'_>) {
+        if let Some(tag) = &self.files.chosen {
+            let key = EntryKey { kind: EntryKind::Feature, name: tag.clone(), index: 0 };
+            self.rules.sync(&key, false, Some(self.included.reads), cx);
+        } else if let Some(entry) = &model.entry {
+            self.rules.sync(&entry.key, entry.automatic, None, cx);
+        }
+    }
+
     /// Starts a rule for the chosen feature.
     fn make(&mut self, cx: &mut PlaceCx<'_>) {
         let model = self.model(cx);
@@ -315,8 +335,8 @@ fn to_left(cx: &PlaceCx<'_>) -> bool {
 
 /// Opens the list of all features there are.
 fn add(cx: &mut PlaceCx<'_>) {
-    use crate::shell::font_info::{InfoDialog, open_params};
-    cx.fire(CommandRef::with_params("font.info.openDialog", open_params(&InfoDialog::FeaturePicker)));
+    use crate::shell::font_info::{InfoDialog, OPEN_DIALOG, open_params};
+    cx.run_then("", CommandRef::with_params(OPEN_DIALOG, open_params(&InfoDialog::FeaturePicker)), Then::Feature);
 }
 
 impl Place for FeaturesPlace {
@@ -382,12 +402,7 @@ impl Place for FeaturesPlace {
         if std::mem::take(&mut self.rules.leaves) {
             self.files.chosen = None;
         }
-        if let Some(tag) = &self.files.chosen {
-            let key = EntryKey { kind: EntryKind::Feature, name: tag.clone(), index: 0 };
-            self.rules.sync(&key, false, Some(self.included.reads), cx);
-        } else if let Some(entry) = &model.entry {
-            self.rules.sync(&entry.key, entry.automatic, None, cx);
-        }
+        self.sync_rules(&model, cx);
         let paper = ui.max_rect();
         // Large letters leave the code half of the room.
         let top = Rect::from_min_max(paper.min, pos2(paper.right(), paper.center().y));
@@ -512,6 +527,18 @@ impl Place for FeaturesPlace {
     fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
         if !self.pane_answer(tag, out, cx) {
             self.rules.answer(tag, out);
+        }
+    }
+
+    fn follow(&mut self, _: Then, made: &follow::Made, _: &Value, cx: &mut PlaceCx<'_>) {
+        match made {
+            follow::Made::Rule(id) => {
+                let model = self.model(cx);
+                self.sync_rules(&model, cx);
+                self.rules.choose_made(id, cx);
+            }
+            follow::Made::Feature(index) => self.choose_added(*index, cx),
+            follow::Made::Master(_) | follow::Made::Style(_) | follow::Made::Axis(_) | follow::Made::Glyph(_) | follow::Made::Glyphs(_) => {}
         }
     }
 

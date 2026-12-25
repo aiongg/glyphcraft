@@ -105,6 +105,7 @@ pub mod start_window;
 pub mod status_definitions;
 mod stem_width;
 pub mod strike_properties;
+pub mod style_name;
 pub mod tt;
 pub mod typed_question;
 pub mod unsaved;
@@ -151,6 +152,7 @@ pub const ROWS: &[Row] = &[
         no_request,
         Shown::of::<feature_picker::FeaturePicker>(),
     ),
+    row("styleName", style_name::run, Whose::Own),
     kept(
         "os2Bits",
         os2_bits::run,

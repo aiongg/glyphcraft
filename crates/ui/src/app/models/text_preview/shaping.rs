@@ -23,7 +23,7 @@ pub const REBUILD_PAUSE: f64 = 0.5;
 const BUILD_POLL: f64 = 0.03;
 
 /// What a preview font is built for: the document's id and revision, and the master.
-pub type FontKey = (u64, u64, String);
+pub type FontKey = (u64, u64, String, u64);
 /// A built preview font's shaper, or why it could not be built.
 type FontResult = Result<Arc<PreviewShaper>, String>;
 /// Where a build left its result.
@@ -58,7 +58,7 @@ impl FontSlot {
         let mut wake = None;
         let fresh = self.built.as_ref().is_some_and(|(k, _)| k == key);
         let under_way = self.running.as_ref().is_some_and(|(k, _)| k == key);
-        let kept = (!fresh && !under_way && self.running.is_none()).then(|| session.preview_builds().get(key.0, key.1, &key.2)).flatten();
+        let kept = (!fresh && !under_way && self.running.is_none()).then(|| session.preview_builds().get(key.0, key.1, &key.2, key.3)).flatten();
         if let Some(kept) = kept {
             self.running = Some((key.clone(), start(host, key.clone(), Source::Kept(kept))));
             self.collect();
@@ -151,7 +151,7 @@ fn build_font(key: &FontKey, source: &Source) -> FontResult {
         Source::Kept(kept) => shaper_of(&kept.result),
         Source::Build { font, options, builds } => {
             let result = glyphcraft_engine::feature_state::build_previews(font, &key.2, options).map(Arc::new).map_err(Arc::new);
-            builds.put(SharedBuild { doc: key.0, revision: key.1, master: key.2.clone(), source_hash: None, result: result.clone() });
+            builds.put(SharedBuild { doc: key.0, revision: key.1, master: key.2.clone(), includes: key.3, result: result.clone() });
             shaper_of(&result)
         }
     }

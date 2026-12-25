@@ -1457,7 +1457,7 @@ pub fn autohint_tt(
     let Some(group) = style.group() else { return Ok(Vec::new()) };
     let zones = measured.styles.zones_of(style, &settings.tt_zones_for(font, glyph));
     let stems = measured.styles.stems_of(group, settings, settings.tt_stems_for(font, glyph));
-    let column = font.master(&settings.main_master).ok().map(|m| delta_column_key(&m.location));
+    let column = font.master(&settings.main_master).ok().map(|m| delta_column_key(&m.location.in_order(&font.axes)));
     let control = control.by_glyph(font, &mut Vec::new()).remove(glyph).unwrap_or_default();
     let input = AutoGlyph {
         glyph,

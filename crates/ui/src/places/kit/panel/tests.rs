@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use craft::behavior::Mixed;
 use craft::ui::testing::Fixture;
 use egui::{Key, Modifiers, Rect, pos2, vec2};
 
@@ -173,6 +174,16 @@ fn what_an_empty_list_says_has_a_name() {
     // The words of a label are its value, and `by_label` looks for names alone.
     let tree = fixture.tree();
     assert!(tree.keys().into_iter().any(|key| tree.value_of(key) == Some("No problems")));
+}
+
+/// A check over things that differ is heard as mixed, not as off.
+#[test]
+fn a_check_says_whether_it_is_on_off_or_between() {
+    for (on, heard) in [(Some(true), Mixed::Same(true)), (Some(false), Mixed::Same(false)), (None, Mixed::Mixed)] {
+        let (fixture, _) = shown(move |ui| check(ui, "Symbols", on, false));
+        let row = fixture.by_label("Symbols").unwrap();
+        assert_eq!(fixture.tree().toggled_of(row.node), Some(heard), "{on:?}");
+    }
 }
 
 #[test]

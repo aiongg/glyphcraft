@@ -257,3 +257,25 @@ fn revert_to_saved_gives_renamed_glyphs_their_saved_names() {
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(items(&mut s, "1"), json!(["A.two", "B.one"]));
 }
+
+/// The memory budget drops the undo steps that go back to the saved font, one of them a rename.
+#[test]
+fn revert_to_saved_gives_the_saved_names_after_the_saved_step_was_dropped() {
+    let mut s = Session::with_document();
+    s.set_undo_budget_for_tests(1);
+    run(&mut s, "glyph.rename", json!({"glyph": "A", "newName": "A.one"}));
+    run(&mut s, "spacing.setWidth", json!({"glyphs": ["C"], "value": 512}));
+    assert_eq!(s.doc().unwrap().history.undo.len(), 1, "the step back to the saved font is gone");
+    run(&mut s, "editView.setText", json!({"glyphs": ["A.one", "B", "C"]}));
+    run(&mut s, "glyph.rename", json!({"glyph": "A.one", "newName": "A.two"}));
+    run(&mut s, "glyph.rename", json!({"glyph": "B", "newName": "B.one"}));
+    assert_eq!(items(&mut s, "1"), json!(["A.two", "B.one", "C"]));
+    run(&mut s, "file.revertToSaved", json!({}));
+    assert_eq!(items(&mut s, "1"), json!(["A", "B", "C"]));
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(items(&mut s, "1"), json!(["A.two", "B.one", "C"]));
+    // Undone and changed again, the renames of before still count.
+    run(&mut s, "glyph.rename", json!({"glyph": "C", "newName": "C.one"}));
+    run(&mut s, "file.revertToSaved", json!({}));
+    assert_eq!(items(&mut s, "1"), json!(["A", "B", "C"]));
+}

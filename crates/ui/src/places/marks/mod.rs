@@ -36,6 +36,7 @@ use self::edit::Grab;
 use self::known::{Keeper, Known, at_part, live, put_on, shared};
 use self::ready::{MissingMark, Unbuilt};
 use super::edit::drawing::{change_every, several};
+use super::follow::{Made, Then};
 use super::kit::panel::{self, IconButton, Number, Slider, Turn};
 use super::kit::{self, Icon};
 use super::properties::{Of, Thing, p27_mark};
@@ -46,7 +47,6 @@ use super::tokens::{Look, part};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press, Seen};
 use crate::app::carry::Names;
 use crate::app::notices::counted;
-use crate::app::tongue::Tongue;
 
 craft::ui::words! {
     /// The words of Marks.
@@ -59,13 +59,13 @@ craft::ui::words! {
         find_glyph: "glyphcraftMarks.findGlyph" = "Find glyph";
         set_anchors: "glyphcraftMarks.setAnchors" = "Set Default Anchors";
         add_missing: "glyphcraftMarks.addMissing" = "Add Missing Marks…";
-        build: "glyphcraftMarks.build" = "Build Composed Glyphs";
+        build: "glyphcraftMarks.build" = "Create Composites";
         take_dots: "glyphcraftMarks.takeDots" = "Take the Dots Off";
         add_mark: "glyphcraftMarks.addMark" = "Add Mark…";
         delete_mark: "glyphcraftMarks.deleteMark" = "Delete Mark";
         missing_anchors: "glyphcraftMarks.missingAnchors" = "Missing anchors";
         no_anchor: "glyphcraftMarks.noAnchor" = "No anchor";
-        add_count: count "glyphcraftMarks.addCount" = "Add {n} Glyphs" | "Add {n} Glyphs";
+        add_count: count "glyphcraftMarks.addCount" = "Add {n} Glyph" | "Add {n} Glyphs";
         cancel: "glyphcraftMarks.cancel" = "Cancel";
         properties: "glyphcraftMarks.properties" = "Properties";
         all: "glyphcraftMarks.all" = "All";
@@ -87,14 +87,14 @@ craft::ui::words! {
         give_one: "glyphcraftMarks.giveOne" = "Add Anchor";
         move_anchor: "glyphcraftMarks.moveAnchor" = "Move Anchor";
         edit_cell: "glyphcraftMarks.editCell" = "Edit Glyph";
-        add_case: "glyphcraftMarks.addCase" = "Add Form for Capitals";
-        remove_anchor: "glyphcraftMarks.removeAnchor" = "Remove Anchor";
+        add_case: "glyphcraftMarks.addCase" = "Add Uppercase Form";
+        remove_anchor: "glyphcraftMarks.removeAnchor" = "Delete Anchor";
         nothing_missing: "glyphcraftMarks.nothingMissing" = "Nothing missing";
         no_font_marks: "glyphcraftMarks.noFontMarks" = "No marks";
         no_font_places: "glyphcraftMarks.noFontPlaces" = "No anchors";
         built: count "glyphcraftMarks.built" = "{n} built" | "{n} built";
         built_none: "glyphcraftMarks.builtNone" = "Nothing built";
-        /// After Add Form for Capitals: `{mark}` is the new form, and so many capitals are built with it now.
+        /// After Add Uppercase Form: `{mark}` is the new form, and so many capitals are built with it now.
         taken: count "glyphcraftMarks.taken" = "{n} glyph uses {mark}" | "{n} glyphs use {mark}";
         /// `{taken}` is the line above; so many capitals are locked and keep the plain mark.
         left_locked: count "glyphcraftMarks.leftLocked" = "{taken}, {n} locked" | "{taken}, {n} locked";
@@ -137,6 +137,11 @@ fn stem(name: &str) -> &str {
 fn for_marks(name: &str) -> bool {
     let plain = name.trim_start_matches('_');
     !(plain.is_empty() || name.starts_with(['*', '#']) || ["caret", "vcaret", "entry", "exit", "origin"].iter().any(|n| plain.starts_with(n)))
+}
+
+/// How long the list `key` of a reply is.
+fn length(reply: &Value, key: &str) -> usize {
+    reply.get(key).and_then(Value::as_array).map_or(0, Vec::len)
 }
 
 /// Edit All Masters, the switch of Edit: a change goes to every master.
@@ -200,6 +205,8 @@ pub struct Marks {
     all_masters: bool,
     /// The selected cell is to be scrolled into view.
     reveal: bool,
+    /// The row of the chosen mark is to be scrolled into view.
+    reveal_row: bool,
     keeper: Keeper,
     lacking: Lacking,
     /// What the lacking glyphs, the cells and the base glyphs were worked out from.
@@ -213,12 +220,6 @@ pub struct Marks {
     adding: Option<Adding>,
     unbuilt: Option<(Rc<Known>, WeightKey, Rc<Vec<Unbuilt>>)>,
     dots: Option<(Rc<Known>, bool)>,
-    /// The new form of a mark opens in Edit once the font has it.
-    open_next: Option<Arc<str>>,
-    /// So many glyphs were built: to be said in the next pass.
-    built: Option<usize>,
-    /// How many capitals took the new form of a mark, and how many are locked: to be said in the next pass.
-    taken: Option<(usize, usize)>,
     /// How far the glyphs of each cell reach.
     reach: Option<page::Measured>,
 }
@@ -238,6 +239,7 @@ impl Default for Marks {
             anchors: true,
             all_masters: false,
             reveal: false,
+            reveal_row: false,
             keeper: Keeper::default(),
             lacking: Lacking::default(),
             seen: None,
@@ -249,9 +251,6 @@ impl Default for Marks {
             adding: None,
             unbuilt: None,
             dots: None,
-            open_next: None,
-            built: None,
-            taken: None,
             reach: None,
         }
     }
@@ -416,7 +415,7 @@ impl Place for Marks {
 
     fn another_font(&mut self) {
         self.form = p27_mark::Form::default();
-        (self.selected, self.adding, self.open_next) = (None, None, None);
+        (self.selected, self.adding) = (None, None);
     }
 
     fn parts(&self, _: &PlaceCx<'_>) -> Parts {
@@ -470,20 +469,6 @@ impl Place for Marks {
 
     fn middle(&mut self, ui: &mut Ui, canvas: &Response, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<MarksWords>();
-        if let Some(count) = self.built.take() {
-            cx.say(if count == 0 { words.built_none.as_str().to_string() } else { counted(&cx.app.tongue, &words.built, count) });
-        }
-        if let Some(name) = self.open_next.take() {
-            cx.open_in_edit(Seen::letter(&name));
-            if let Some((count, locked)) = self.taken.take().filter(|taken| *taken != (0, 0)) {
-                let t = Tongue::of(ui);
-                let mut said = craft::i18n::fmt(&counted(&t, &words.taken, count), &[("mark", &*name)]);
-                if locked > 0 {
-                    said = craft::i18n::fmt(&counted(&t, &words.left_locked, locked), &[("taken", said.as_str())]);
-                }
-                cx.say_undo(said);
-            }
-        }
         self.page(ui, canvas, cx, &words);
     }
 
@@ -620,18 +605,39 @@ impl Place for Marks {
         self.drag = None;
     }
 
-    fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, _: &mut PlaceCx<'_>) {
-        if tag == "case"
-            && let Ok(reply) = out
-        {
-            self.open_next = reply.pointer("/glyphs/0").and_then(Value::as_str).map(Arc::from);
-            let count = |key: &str| reply.get(key).and_then(Value::as_array).map_or(0, Vec::len);
-            self.taken = Some((count("capitals"), count("skipped")));
-        }
+    fn answer(&mut self, tag: &'static str, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
         if tag == "built"
             && let Ok(reply) = out
         {
-            self.built = Some(reply.get("composed").and_then(Value::as_array).map_or(0, Vec::len));
+            let words = cx.app.tongue.words::<MarksWords>();
+            let count = length(reply, "composed");
+            cx.say(if count == 0 { words.built_none.as_str().to_string() } else { counted(&cx.app.tongue, &words.built, count) });
+        }
+    }
+
+    fn follow(&mut self, then: Then, made: &Made, reply: &Value, cx: &mut PlaceCx<'_>) {
+        match then {
+            // The new form of a mark.
+            Then::Glyph => {
+                let Made::Glyph(name) = made else { return };
+                cx.open_in_edit(Seen::letter(name));
+                let (count, locked) = (length(reply, "capitals"), length(reply, "skipped"));
+                if (count, locked) == (0, 0) {
+                    return;
+                }
+                let (words, t) = (cx.app.tongue.words::<MarksWords>(), &cx.app.tongue);
+                let mut said = craft::i18n::fmt(&counted(t, &words.taken, count), &[("mark", &**name)]);
+                if locked > 0 {
+                    said = craft::i18n::fmt(&counted(t, &words.left_locked, locked), &[("taken", said.as_str())]);
+                }
+                cx.say_undo(said);
+            }
+            Then::Mark => {
+                if let Made::Glyphs(names) = made {
+                    self.choose_first(names, cx);
+                }
+            }
+            Then::Hold(_) | Then::Master(_) | Then::Style(_) | Then::Axis(_) | Then::Rule | Then::Feature => {}
         }
     }
 

@@ -631,6 +631,26 @@ fn a_side_that_joins_the_next_letter_is_alike_only_with_those_that_join_there() 
     assert_eq!((out["groups"]["left"].as_array().unwrap().len(), out["groups"]["right"].as_array().unwrap().len()), (1, 1), "{out}");
 }
 
+/// A letter that is another one as its only component is in the group of that one, a small one drawn as a capital too.
+#[test]
+fn a_copy_of_a_letter_joins_the_group_of_that_letter() {
+    let mut s = Session::with_document();
+    draw(&mut s, "H", &[rect(50.0, 0.0, 150.0, 700.0), rect(150.0, 300.0, 400.0, 400.0), rect(400.0, 0.0, 500.0, 700.0)], 550.0);
+    draw(&mut s, "I", &[rect(50.0, 0.0, 150.0, 700.0)], 200.0);
+    s.edit("a copy", |font| {
+        font.add_glyph("palochka-cy", vec![0x4CF], 220.0)?;
+        for layer in &mut font.glyph_mut("palochka-cy")?.layers {
+            layer.shapes = vec![glyphcraft_model::Shape::Component(glyphcraft_model::Component::new("I", 10.0, 0.0))];
+        }
+        Ok(())
+    })
+    .unwrap();
+    let out = run(&mut s, "kerning.buildGroups", json!({"glyphs": ["H", "I", "palochka-cy"]}));
+    for side in ["left", "right"] {
+        assert_eq!(out["groups"][side], json!([{"name": "H", "glyphs": ["H", "I", "palochka-cy"]}]), "{side}: {out}");
+    }
+}
+
 /// Clipped to a small depth, all sides are alike. That tells nothing, so no group is made of them.
 #[test]
 fn groups_from_shapes_need_a_depth_that_tells_sides_apart() {

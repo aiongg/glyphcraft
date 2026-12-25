@@ -22,7 +22,7 @@ craft::ui::words! {
         version: "glyphcraftInfoCredits.version" = "Version";
         version_wrong: "glyphcraftInfoCredits.versionWrong" = "A number such as 1.005";
         code: "glyphcraftInfoCredits.code" = "Vendor ID";
-        code_wrong: "glyphcraftInfoCredits.codeWrong" = "Up to 4 letters or figures";
+        code_wrong: "glyphcraftInfoCredits.codeWrong" = "Up to 4 letters or digits";
         rights: "glyphcraftInfoCredits.rights" = "License";
         license: "glyphcraftInfoCredits.license" = "License";
         no_license: "glyphcraftInfoCredits.noLicense" = "None";

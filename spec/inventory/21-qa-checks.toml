@@ -140,7 +140,7 @@ scope = "source"
 fixable = false
 area = "qa"
 milestone = "M3"
-summary = "A line segment is within 0.5 degrees of horizontal or vertical without being exactly so. Skipped for italic masters and for sources with more than one master, where such lines are often intended."
+summary = "A line segment is within 0.5 degrees of horizontal or vertical without being exactly so. Skipped for glyphs with an italic angle (their script's, or their master's) and for sources with more than one master, where such lines are often intended."
 ref = "fontbakery outline_semi_vertical"
 status = "docs"
 
@@ -597,7 +597,7 @@ status = "inferred"
 notes = "Runs on the master and special layers of a source, in the profile strict; threshold `tolerance` (1 unit). Positions and width are those of components.autoAlign*. A component next to a path, or in a font with Disable Automatic Alignment on, is not reported. The fix (component.enableAutomaticAlignment) needs safeOnly: false, because the component moves and the width then follows the bases; a component aligned horizontally only is reported without a fix. Built in M12.84; tested on GlyphCraft fonts only."
 guesses = [
   "A mark whose automatic alignment was turned off by hand is reported when it is more than one unit from where its anchors put it, measured from where the glyphs before it stand; the row's source names no such exception, and the reference's own audit on a hand-placed accent would settle it.",
-  "A width is compared only where at least one component of the layer is aligned automatically; a composite with every component placed by hand keeps its own width.",
+  "A width is compared only where automatic alignment gives it, that is where the first component stands in the row (`components.autoAlignMixed`); any other composite keeps its own width.",
 ]
 
 [[check]]
@@ -1318,7 +1318,7 @@ milestone = "M12"
 summary = "A glyph's sidebearings or width no longer match the metrics key or formula stored for them. The fix recomputes the metrics from the keys."
 ref = "Editor audit convention (metrics keys out of sync)"
 status = "inferred"
-notes = "Reported through the spacing crate's out-of-sync scan (spacing.scan_glyph): out-of-sync, unlinked and unreadable keys. Only out-of-sync keys carry the update fix; an unlinked or unreadable key needs a new key first."
+notes = "Reported through the spacing crate's out-of-sync scan (spacing.scan_glyph_with): out-of-sync, unlinked and unreadable keys. As in the editor, a key on an intermediate layer reads the glyph interpolated there. Only out-of-sync keys carry the update fix; an unlinked or unreadable key needs a new key first."
 
 [[check]]
 id = "check.metrics.negativeAdvance"
@@ -2245,10 +2245,10 @@ scope = "source"
 fixable = false
 area = "qa"
 milestone = "M12"
-summary = "A node that is smooth in both masters turns into a visible corner halfway between them, because the handle length ratios differ. Sensitivity is set by `kinkiness` (default 0.5); deviations under 0.2% of the em are ignored."
+summary = "A node that is smooth in both masters turns into a visible corner halfway between them, because the handle length ratios differ. Sensitivity is set by `kinkiness` (default 0.5); deviations under 0.2% of the em are ignored. Nothing is told of a path that runs the other way in the second master, has other nodes there or clearly starts at another node: its nodes are not each other's counterparts, and the check for that fault names it."
 ref = "fontTools varLib.interpolatable kink (--kinkiness); fontbakery interpolation_issues"
 status = "docs"
-notes = "Ported from fontTools 4.66.1, with the reference's defaults (kinkiness 0.5, 0.2% of the em); the node and score equal the reference's on our test outline. Masters are compared with their neighbours in the spanning tree, as the fontTools command does; FontBakery passes no locations, so its test compares masters in list order, which can pair two that are not neighbours."
+notes = "Ported from fontTools 4.66.1, with the reference's defaults (kinkiness 0.5, 0.2% of the em); the node and score equal the reference's on our test outline. Leaving out paths that do not match is ours: the reference compares the nodes by their number whatever way the paths run. Another start counts below a start-point score of 0.5, as a letter that turns a lot between two masters can score 0.66 with the right one; paths of more than 2,000 nodes are not asked for their start. Masters are compared with their neighbours in the spanning tree, as the fontTools command does; FontBakery passes no locations, so its test compares masters in list order, which can pair two that are not neighbours."
 
 [[check]]
 id = "check.variations.underweight"
@@ -3886,7 +3886,7 @@ guesses = [
 
 [[command]]
 id = "audit.fix"
-label = "Fix Issues"
+label = "Fix Problems"
 menu = []
 shortcut = ""
 kind = "engine"
@@ -3896,7 +3896,7 @@ milestone = "M3"
 summary = "Applies the registered fix of every selected result that has one, as a single undo step, then re-runs the affected checks and returns what changed and what remains. `dryRun` reports the planned edits only; `safeOnly` (default true) skips fixes that alter the design; a fix that would leave more faults than there were is taken back; `output` or `outputDir` writes a fixed copy of a file target instead of overwriting it, an unchanged copy when there is nothing to fix."
 ref = "AFDKO checkoutlinesufo -e, -o, -w, -d, --ignore-contour-order"
 status = "docs"
-notes = "M3 fixes the open document. `results` takes ids of the kept run and cannot be combined with the filters; a result whose glyph changed since the run is skipped. The first stage runs each selected Font Info fix (syncVerticalMetrics, syncVersion, syncStyleLinking, syncFamilyValues, sortZones, clearInfoFields, and the source side of cleanNameRecords and cleanInstances) once, through its font.info or font.instance command with that command's defaults, for findings of any scope; with filters, the checks of those fixes run in full, compiling the source when they read compiled fonts. Then the glyph-data steps 1 to 6 (addMandatoryGlyphs, removeGlyphs, removeCodepoints, updateGlyphInfo, useProductionNames, setGdefClasses) run once each on the whole font, then each layer runs the steps of audit.outlineFixOrder, and last the font-wide steps 34 to 38 that read the final outlines (cleanKerning, with the stored pairs behind tabular-kerning results; renameLanguageTag, addDefaultLanguagesystem and reorderFeatures through font.features.setCode and font.features.reorder; autohint). Each font-wide step runs its checks again, compiling the source when they read compiled fonts, builds its calls from what they report now, and is undone as a whole when one of its calls fails. A call by result ids limits each of those steps to the glyphs of its own results, or gives it the whole font when one of them names no glyph. Results on the ignore list are left alone unless `results` names them. The layers of a glyph take each step together. A step is taken back, and listed in `skipped` with `takenBack`, when it leaves more faults than there were (`faults`: by the outline checks of the profile and those selected, a worse grade first), when the glyph's masters would no longer interpolate (`blending`) or, with `safeOnly`, when the glyph would show another shape (`shape`; turning a hole that runs the wrong way is meant to). With `safeOnly` the steps run again, at most four times, until nothing changes. A fix whose call audit.fix cannot build yet (the table fixes on the open document) is skipped with the reason, and its result reports `available: false`. The result cap does not hide findings from a fix. On the open document `output`, `outputDir` and `fixes` are refused. A compiled font file as target (M12.61) runs the checks on the file, then the table repairs of docs/spec/21-qa.md § 5 › Fix calls in that table's order on a temporary copy next to the output, each call reading the previous one's output; the copy replaces `output` (default FONT.fixed.EXT, or the input with `inPlace`) only when every call succeeded, and a failing call leaves nothing written. A named `output` or `outputDir` is written even when no fix changes a source or compiled font, as check outlines --fix -o does. When checking the written file again fails, the result has `remaining: null` and a warning. patchTable results pass their `table.field` to tables.recalculate (OS/2.fsType passes the project's value from the result); glyph-data and Font Info fixes are skipped with the reason. `results`, `masters`, `layers` and `keepOriginal` are refused on a file. A list of files as target (a family) runs the checks on all of them, plans each file's table repairs as for one file, and turns syncFamilyValues results into tables.recalculate `values`: for vertical-metric mismatches the widest value of the fonts the result compares (lowest descenders, highest of the rest), for underline results the value of the font the others are compared with; outputs follow outputDir or inPlace (`output` is refused), are written to temporary files, and replace their files only when every call on every file succeeded; `remaining` checks the family as written. A source file as target (M12.84: .glyphs, .glyphspackage, .glyphcraft, UFO, UFOZ; a designspace with `inPlace`) is opened in a session of its own with the user's settings and glyph data, gets the fixes of the open document as one call, and is written through the save path, each file atomically, to `output` (default FONT.fixed.EXT; another extension is another format) or over the input with `inPlace`; nothing is written when a step of the call fails, nothing changed, the file changed on disk meanwhile, or on `dryRun`; `results` is refused, and the open documents and the kept runs stay as they are. A package or a designspace holds many files: each one is replaced atomically, not all of them at once. `audit.fix` takes no `decimal` or `keepContourOrder`; audit.checkOutlines takes both. `runId` (M12.64b) refuses the call when the document no longer keeps that run, so result ids cannot reach a later run. The Font Audit panel previews a fix with dryRun before applying it. `remaining` lists each selected check that was not run again as skipped with the reason. A font-wide fix leaves out locked glyphs and lists them in `skipped`; a call that found only locked glyphs is not listed as applied. flattenComponents, decomposeComponents, realignComponents and the decomposing before removeOverlap leave locked components as they are and list each in `skipped`; the other components are still repaired."
+notes = "M3 fixes the open document. `results` takes ids of the kept run and cannot be combined with the filters; a result whose glyph changed since the run is skipped. The first stage runs each selected Font Info fix (syncVerticalMetrics, syncVersion, syncStyleLinking, syncFamilyValues, sortZones, clearInfoFields, and the source side of cleanNameRecords and cleanInstances) once, through its font.info or font.instance command with that command's defaults, for findings of any scope; with filters, the checks of those fixes run in full, compiling the source when they read compiled fonts. Then the glyph-data steps 1 to 6 (addMandatoryGlyphs, removeGlyphs, removeCodepoints, updateGlyphInfo, useProductionNames, setGdefClasses) run once each on the whole font, then each layer runs the steps of audit.outlineFixOrder, and last the font-wide steps 34 to 38 that read the final outlines (cleanKerning, with the stored pairs behind tabular-kerning results; renameLanguageTag, addDefaultLanguagesystem and reorderFeatures through font.features.setCode and font.features.reorder; autohint). Each font-wide step runs its checks again, compiling the source when they read compiled fonts, builds its calls from what they report now, and is undone as a whole when one of its calls fails. A call by result ids limits each of those steps to the glyphs of its own results, or gives it the whole font when one of them names no glyph. Results on the ignore list are left alone unless `results` names them. The layers of a glyph take each step together. A step is taken back, and listed in `skipped` with `takenBack` unless a later step settles the fault, when it leaves more problems than there were (`faults`: by the outline checks of the profile and those selected, a worse grade first), when the glyph's masters would no longer interpolate (`blending`) or, with `safeOnly`, when the glyph would show another shape (`shape`; turning a hole that runs the wrong way is meant to). With `safeOnly` the steps run again, at most four times, until nothing changes. `raised` names, of the profile's outline checks and those selected, each that finds more errors and warnings on the repaired layers of a glyph after its layer steps than before them, with both numbers; notes, layers with components and checks ignored for the glyph are not counted. An entry of `skipped` has `held` where a lock (`locked`) or, with `safeOnly`, the components beside a faulty outline (`components`) are the reason. A fix whose call audit.fix cannot build yet (the table fixes on the open document) is skipped with the reason, and its result reports `available: false`. The result cap does not hide findings from a fix. On the open document `output`, `outputDir` and `fixes` are refused. A compiled font file as target (M12.61) runs the checks on the file, then the table repairs of docs/spec/21-qa.md § 5 › Fix calls in that table's order on a temporary copy next to the output, each call reading the previous one's output; the copy replaces `output` (default FONT.fixed.EXT, or the input with `inPlace`) only when every call succeeded, and a failing call leaves nothing written. A named `output` or `outputDir` is written even when no fix changes a source or compiled font, as check outlines --fix -o does. When checking the written file again fails, the result has `remaining: null` and a warning. patchTable results pass their `table.field` to tables.recalculate (OS/2.fsType passes the project's value from the result); glyph-data and Font Info fixes are skipped with the reason. `results`, `masters`, `layers` and `keepOriginal` are refused on a file. A list of files as target (a family) runs the checks on all of them, plans each file's table repairs as for one file, and turns syncFamilyValues results into tables.recalculate `values`: for vertical-metric mismatches the widest value of the fonts the result compares (lowest descenders, highest of the rest), for underline results the value of the font the others are compared with; outputs follow outputDir or inPlace (`output` is refused), are written to temporary files, and replace their files only when every call on every file succeeded; `remaining` checks the family as written. A source file as target (M12.84: .glyphs, .glyphspackage, .glyphcraft, UFO, UFOZ; a designspace with `inPlace`) is opened in a session of its own with the user's settings and glyph data, gets the fixes of the open document as one call, and is written through the save path, each file atomically, to `output` (default FONT.fixed.EXT; another extension is another format) or over the input with `inPlace`; nothing is written when a step of the call fails, nothing changed, the file changed on disk meanwhile, or on `dryRun`; `results` is refused, and the open documents and the kept runs stay as they are. A package or a designspace holds many files: each one is replaced atomically, not all of them at once. `audit.fix` takes no `decimal` or `keepContourOrder`; audit.checkOutlines takes both. `runId` (M12.64b) refuses the call when the document no longer keeps that run, so result ids cannot reach a later run. The Font Audit panel previews a fix with dryRun before applying it. `remaining` lists each selected check that was not run again as skipped with the reason. A font-wide fix leaves out locked glyphs and lists them in `skipped`; a call that found only locked glyphs is not listed as applied. flattenComponents, decomposeComponents, realignComponents and the decomposing before removeOverlap leave locked components as they are and list each in `skipped`; the other components are still repaired."
 guesses = [
   "An outline fix on a composite glyph only reports unless `safeOnly` is false (21-qa question 4).",
   "The fixes of M12 run in the three stages and the order of docs/spec/21-qa.md § 5 › Fix calls (glyph data, then layers, then kerning, feature code and hints); no reference tool fixes all of these, so a case where the order changes the result would settle it.",
@@ -4025,7 +4025,7 @@ notes = "Built in M12.59 as one undo step. With `check` the names are that check
 
 [[command]]
 id = "audit.ignoreIssue"
-label = "Ignore Issue"
+label = "Ignore Problem"
 menu = []
 shortcut = ""
 kind = "engine"
@@ -4040,22 +4040,22 @@ guesses = ["An entry made from a result keeps table-level keys but not outline a
 
 [[command]]
 id = "audit.unignoreIssue"
-label = "Stop Ignoring Issue"
+label = "Stop Ignoring Problem"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{check: id, glyph?: name, master?: id, location?: object}"
+params = "{check: id, glyph?: name, fontWide?: bool, master?: id, location?: object}"
 area = "qa"
 milestone = "M12"
 summary = "Removes matching entries from the document's ignore list."
 ref = "Our design"
 status = "inferred"
-notes = "Built in M12.59. Keys left out match any entry; a call that matches no entry is refused."
+notes = "Built in M12.59. Keys left out match any entry; fontWide takes only entries without a glyph; a call that matches no entry is refused."
 guesses = ["A call that matches no entry is refused rather than doing nothing, so a mistyped check id is noticed."]
 
 [[command]]
 id = "audit.listIgnored"
-label = "List Ignored Issues"
+label = "List Ignored Problems"
 menu = []
 shortcut = ""
 kind = "engine"
@@ -4380,7 +4380,7 @@ guesses = ["The export row offers HTML first, as the most readable report; peopl
 
 [[command]]
 id = "audit.revealIssue"
-label = "Reveal Issue"
+label = "Reveal Problem"
 menu = []
 shortcut = ""
 kind = "ui"
@@ -4390,7 +4390,7 @@ milestone = "M12"
 summary = "Opens the glyph of a result in Edit View on the right master, selects the nodes, contours, components or anchors the result points at and zooms to them; for font-level results opens the matching Font Info field."
 ref = "Our design"
 status = "inferred"
-notes = "Built in M12.64. The result id comes from the Font Audit panel's last run, else from the document's last audit.run; `runId` (M12.64b) refuses the call unless the panel lists that run, and the reply names the run. A glyph result uses the tab already editing the glyph, else the tab holding exactly it, else a new tab, then selects the result's layer; the zoom shows the reported area at least 200 units wide. A result with a sourceField opens Font Info on the tab of the field (font, masters or exports), not on the field itself. A family result makes the first open document among its fonts active. A compiled-table result without a sourceField reveals nothing and says why. The closest thing in the reference app is the Show button of the export results dialog, which opens the glyph in a new tab (handbook, Glyph Naming Rules); documented but not yet observed."
+notes = "Built in M12.64. The result id comes from the Font Audit panel's last run, else from the document's last audit.run; `runId` (M12.64b) refuses the call unless the panel lists that run, and the reply names the run. A glyph result uses the tab already editing the glyph, else the tab holding exactly it, else a new tab, then selects the result's layer; the zoom shows the reported area at least 200 units wide, and where it is refused the result is revealed all the same. In the window with places the drawing opens in Edit where that shows, else in the place that has the keys. A result with a sourceField opens Font Info on the tab of the field (font, masters or exports), not on the field itself. A family result makes the first open document among its fonts active. A compiled-table result without a sourceField reveals nothing and says why. The closest thing in the reference app is the Show button of the export results dialog, which opens the glyph in a new tab (handbook, Glyph Naming Rules); documented but not yet observed."
 guesses = [
   "Reveal reuses a tab that already edits the glyph instead of always opening a new one as the export results dialog's Show button does, so stepping through results does not pile up tabs; watching Show in the reference app with a tab already open settles how it treats an open tab.",
   "Font Info opens on the tab that holds the field without focusing the field; a Font Info command that focuses a field would settle it.",
@@ -4401,7 +4401,7 @@ observe = [
 
 [[command]]
 id = "audit.nextIssue"
-label = "Next Issue"
+label = "Next Problem"
 menu = []
 shortcut = ""
 kind = "ui"
@@ -4416,7 +4416,7 @@ guesses = ["No menu item and no shortcut: the panel's arrow buttons and the Edit
 
 [[command]]
 id = "audit.previousIssue"
-label = "Previous Issue"
+label = "Previous Problem"
 menu = []
 shortcut = ""
 kind = "ui"

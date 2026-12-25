@@ -28,7 +28,7 @@ use glyphcraft_engine::model::glyphdata::GlyphData;
 use glyphcraft_engine::model::{Font, Glyph, Layer, LayerSide, Master};
 use glyphcraft_tools::options::Measures;
 use glyphcraft_tools::toolbox::Keyboard;
-use glyphcraft_tools::{KeyEvent, Modifiers, Overlay, OverlayKind, PointerEvent, PointerKind, Scene, Selection, ToolOptions, Toolbox};
+use glyphcraft_tools::{KeyEvent, Modifiers, Output, Overlay, OverlayKind, PointerEvent, PointerKind, Scene, Selection, ToolOptions, Toolbox};
 
 use crate::app::carry::Names;
 use crate::app::{GlyphCraftApp, ViewState};
@@ -126,6 +126,12 @@ pub struct Tools {
     pub by_tool: bool,
     /// That Backspace works now.
     pub by_key: bool,
+    /// The document the tools were last brought in line with, which what they have open belongs to.
+    document: Option<u64>,
+    /// The glyph, layer and side they were brought in line with then.
+    drawn_at: Option<Target>,
+    /// What a gesture that ended with its tab ([`Tools::park`]) finished, such as a contour drawn so far: [`apply::take_up`] adds it.
+    ended: Output,
     /// The document revision the selection was last checked against.
     checked: Option<(u64, u64)>,
     /// The selection as the last check left it: another one is looked through for what is locked.
@@ -180,6 +186,9 @@ impl Default for Tools {
             left_out: None,
             by_tool: false,
             by_key: false,
+            document: None,
+            drawn_at: None,
+            ended: Output::default(),
             checked: None,
             vetted: Selection::new(),
             shown: None,
@@ -314,7 +323,8 @@ impl Tools {
     /// previews.
     pub fn park(&mut self, session: &Session, tab: Option<u64>) -> ParkedSelection {
         self.remember();
-        let _ = self.toolbox.cancel();
+        let ended = self.toolbox.cancel();
+        self.ended.extend(ended);
         self.checked = None;
         self.before = None;
         let live = Live { selection: &mut self.selection, focus: &mut self.focus, image: &mut self.image };
@@ -332,6 +342,7 @@ impl Tools {
     /// Keeps the selection of the tab that shows on its glyph under the name it has now.
     pub(crate) fn rename_glyph(&mut self, names: &Names<'_>) {
         rename_target(&mut self.target, names);
+        rename_target(&mut self.drawn_at, names);
         self.past.rename_glyph(|name| names.new_name(name).map(str::to_string));
     }
 

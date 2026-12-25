@@ -12,9 +12,10 @@
 //!    the glyph. A letter that is to get the mark may change here: it keeps what it has through [`Giving::keep_the_rest`].
 //!    One that is refused may not, so it can cost others their anchors in turn ([`Decision::settle`]).
 //! 2. Marks. The letters that are left get the mark. One that is not as it should be, or that a glyph is built with which
-//!    changes otherwise, is refused; all that fail go at once.
-//! 3. When letters were refused in 2, the font is made and compared once more. If something is still otherwise than it
-//!    should be, the command fails as a whole.
+//!    changes otherwise, is refused.
+//! 3. The font is made and compared again without the refused ones, until it is as it should be: a glyph may be built with
+//!    other letters in each master, and what stood on a letter that is refused may go on one that is left. When that takes
+//!    more than [`ROUNDS`], the command fails as a whole.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -30,7 +31,11 @@ use super::glyph_set::fresh_glyph;
 use super::holds::{Change, layer_name, lost_hold};
 use super::mark_giving::{Giving, ROUNDING, aligning, apart, glyph_of, goes_under_another, placing};
 use super::mark_places::{Letter, Look, State};
+use crate::base_groups::{MasterMetrics, groups_of};
 use crate::{EngineError, Result, work};
+
+/// How many times the font is made and compared for one command, at most. Each time but the last refuses a letter.
+const ROUNDS: usize = 32;
 
 /// What became of the letters, in the order they were named.
 pub(super) struct Given {
@@ -48,17 +53,22 @@ pub(super) struct Given {
 pub(super) fn give(look: &Look, letters: &[&Letter]) -> Result<Given> {
     let mut decision = Decision::new(look, letters)?;
     decision.give_anchors()?;
-    let mut made = decision.make()?;
-    let (mut verdict, mut result) = decision.judge(&made)?;
-    if verdict.fails() {
+    let mut why = String::new();
+    for _ in 0..ROUNDS {
+        let (made, cannot) = decision.make()?;
+        let verdict = if cannot.is_empty() {
+            let (verdict, result) = decision.judge(&made)?;
+            if !verdict.fails() {
+                return decision.report(made, verdict, &result);
+            }
+            verdict
+        } else {
+            Verdict { letters: cannot, ..Verdict::default() }
+        };
+        why = verdict.first().unwrap_or_default();
         decision.refuse(verdict)?;
-        made = decision.make()?;
-        (verdict, result) = decision.judge(&made)?;
-        if let Some(why) = verdict.first() {
-            return Err(failed(&why));
-        }
     }
-    decision.report(made, verdict, &result)
+    Err(failed(&why))
 }
 
 fn failed(why: &str) -> EngineError {
@@ -158,7 +168,7 @@ impl<'l> Decision<'l> {
                 work::check()?;
                 let (Some(was), Some(now)) = (start.glyph(&name), result.glyph(&name)) else { continue };
                 let layers: HashSet<String> = differing(was, now).map(|(was, ..)| was.id.clone()).collect();
-                if !layers.is_empty() || lost_hold(&Change::Marks(&no_marks), start, &result, &name).map_err(internal)?.is_some() {
+                if !layers.is_empty() || lost_hold(&Change::Marks(&no_marks), start, &result, self.look.data, &name).map_err(internal)?.is_some() {
                     let of = built_of(start, &name, &|part| given.iter().any(|g| g == part));
                     self.moved.insert(name, Moved { layers, of });
                 }
@@ -221,19 +231,8 @@ impl<'l> Decision<'l> {
         Ok(())
     }
 
-    /// The font with the mark on every letter that is left. A letter on which it cannot be put is refused, and the font made
-    /// again without it.
-    fn make(&mut self) -> Result<Made<'l>> {
-        let (made, refused) = self.try_to_make()?;
-        if refused.is_empty() {
-            return Ok(made);
-        }
-        self.refuse(Verdict { letters: refused, ..Verdict::default() })?;
-        let (made, refused) = self.try_to_make()?;
-        refused.into_values().next().map_or(Ok(made), |why| Err(failed(&why)))
-    }
-
-    fn try_to_make(&self) -> Result<(Made<'l>, BTreeMap<usize, String>)> {
+    /// The font with the mark on every letter that is left, and the letters on which it cannot be put.
+    fn make(&self) -> Result<(Made<'l>, BTreeMap<usize, String>)> {
         let (look, start) = (self.look, self.look.font);
         let (mut font, anchored) = with_default_anchors(start, look.data, &self.needed()).map_err(internal)?;
         let (on, pairs) = (aligning(&font), Pairs::of(&font));
@@ -332,7 +331,7 @@ impl<'l> Decision<'l> {
                     Some(format!("{} of `{name}`, which is built with it, would change ({})", d.what(layer), layer_name(&result, layer)))
                 }
                 None => {
-                    let lost = lost_hold(&Change::Marks(&forms), start, &result, &name).map_err(internal)?;
+                    let lost = lost_hold(&Change::Marks(&forms), start, &result, self.look.data, &name).map_err(internal)?;
                     lost.map(|lost| format!("`{}` in `{name}`, which is built with it, {}", lost.part, lost.told()))
                 }
             };
@@ -363,7 +362,7 @@ impl<'l> Decision<'l> {
         let start = self.look.font;
         for (old, new, d) in differing(was, now) {
             let is_new = draws_with_empty(result, new, empty);
-            let stood = || match align_layer_cached(start, was, old, &mut AnchorCache::new()) {
+            let stood = || match align_layer_cached(start, was, old, &mut AnchorCache::new(self.look.data)) {
                 Ok(None) => true,
                 Ok(Some(aligned)) => difference(old, &aligned).is_none(),
                 Err(_) => false,
@@ -371,11 +370,11 @@ impl<'l> Decision<'l> {
             if d.shapes || !stood() {
                 return Ok(Some((new, d)));
             }
-            let held: HashSet<usize> = held_by(start, was, old).unwrap_or_default().iter().map(|h| h.shape).collect();
+            let held: HashSet<usize> = held_by(start, self.look.data, was, old).unwrap_or_default().iter().map(|h| h.shape).collect();
             let mut parts: Vec<usize> = d.parts.iter().copied().filter(|part| !held.contains(part)).collect();
             if is_new && !parts.is_empty() {
-                let holds = held_by(result, now, new).map_err(internal)?;
-                let by_hand = placed_among(start, was, old, &parts, &mut AnchorCache::new());
+                let holds = held_by(result, self.look.data, now, new).map_err(internal)?;
+                let by_hand = placed_among(start, was, old, &parts, &mut AnchorCache::new(self.look.data));
                 let on_another = |part: &usize| holds.iter().any(|h| h.shape == *part && !comes_from_empty(result, new, h, empty));
                 parts.retain(|part| by_hand.contains(part) || on_another(part));
             }
@@ -390,7 +389,9 @@ impl<'l> Decision<'l> {
     fn report(self, made: Made<'l>, verdict: Verdict, result: &Font) -> Result<Given> {
         let mut out = Given { font: made.font, added: Vec::new(), changed: Vec::new(), waiting: Vec::new(), skipped: Vec::new() };
         let mut waiting: HashMap<usize, String> = verdict.waiting.into_iter().collect();
+        let mut metrics = MasterMetrics::new();
         for (at, wanted) in self.letters.into_iter().enumerate() {
+            work::check()?;
             let letter = wanted.letter;
             if let Some(why) = wanted.refused {
                 out.skipped.push((letter.name.clone(), why));
@@ -408,7 +409,14 @@ impl<'l> Decision<'l> {
                 out.waiting.push((letter.name.clone(), what));
             }
             let there = self.look.font.glyph(&letter.name).is_some();
-            if there { out.changed.push(letter.name.clone()) } else { out.added.push(letter.name.clone()) }
+            if there {
+                out.changed.push(letter.name.clone());
+                continue;
+            }
+            if let Some(drawn) = result.glyph(&letter.name) {
+                out.font.glyph_mut(&letter.name)?.kern_groups = groups_of(result, self.look.data, drawn, &mut metrics);
+            }
+            out.added.push(letter.name.clone());
         }
         Ok(out)
     }
@@ -623,7 +631,7 @@ mod tests {
             let between = (0..3).map(|k| {
                 let mut layer = Layer::new(master.as_str(), 500.0);
                 layer.id = format!("q{at}.{k}");
-                layer.info.attrs.coordinates = vec![Some((1000 + 10 * at + k) as f64)];
+                layer.info.attrs.coordinates = glyphcraft_model::PerAxis::as_read(vec![Some((1000 + 10 * at + k) as f64)]);
                 layer
             });
             let mut out: Vec<Layer> = std::iter::once(Layer::new(master.as_str(), 500.0)).chain(between).collect();

@@ -25,7 +25,7 @@ craft::ui::words! {
         version: "glyphcraftInfoFiles.version" = "Version text";
         unique: "glyphcraftInfoFiles.unique" = "Unique name";
         menu: "glyphcraftInfoFiles.menu" = "In menus";
-        office: "glyphcraftInfoFiles.office" = "In menus of four";
+        office: "glyphcraftInfoFiles.office" = "In menus with four styles";
     }
 }
 

@@ -1,8 +1,11 @@
 //! The files colour glyphs draw from, read once per document: iColor images decoded, svg files turned into outlines,
-//! pattern images decoded. A file changed on disk shows once the document changes or the cache fills and empties.
+//! pattern images decoded. Each is kept with the version its file had and read again when that is another one, so the
+//! store that is handed in decides when the disk is asked ([`crate::kept_files`]).
 
 use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use glyphcraft_color::AssetStore;
 use glyphcraft_color::svg_draw::{self, SvgShape};
@@ -32,15 +35,54 @@ pub const PATTERN_IMAGE_KEY: &str = "patternImage";
 pub struct Bitmap {
     pub image: Arc<Rgba8>,
     pub step: (f64, f64),
+    /// Tells this image from every other one decoded ([`next_serial`]).
+    pub serial: u64,
+}
+
+/// A number for a decoded image that no other gets, unlike its place in memory, which a later image can have.
+pub fn next_serial() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+/// What was made of a file, and the version the file had before it was read; `None`: it was missing.
+struct Read<T> {
+    version: Option<u64>,
+    made: T,
 }
 
 #[derive(Default)]
 pub struct ColorFiles {
     doc: Option<u64>,
-    bitmaps: HashMap<String, Option<Bitmap>>,
-    svgs: HashMap<(String, [u64; 6]), Arc<Vec<SvgShape>>>,
-    patterns: HashMap<String, Option<Pattern>>,
+    bitmaps: HashMap<String, Read<Option<Bitmap>>>,
+    svgs: HashMap<(String, [u64; 6]), Read<Arc<Vec<SvgShape>>>>,
+    patterns: HashMap<String, Read<Option<Pattern>>>,
     bytes: usize,
+}
+
+/// What `kept` has for `key` while the file is at `version`. An entry of another version goes, and `size` of it with it.
+fn current<K: Hash + Eq, T: Clone>(
+    kept: &mut HashMap<K, Read<T>>,
+    key: &K,
+    version: Option<u64>,
+    bytes: &mut usize,
+    size: impl Fn(&T) -> usize,
+) -> Option<T> {
+    let read = kept.get(key)?;
+    if read.version == version {
+        return Some(read.made.clone());
+    }
+    *bytes = bytes.saturating_sub(size(&read.made));
+    kept.remove(key);
+    None
+}
+
+fn bitmap_size(bitmap: &Option<Bitmap>) -> usize {
+    bitmap.as_ref().map_or(0, |b| b.image.pixels.len())
+}
+
+fn pattern_size(pattern: &Option<Pattern>) -> usize {
+    pattern.as_ref().map_or(0, |p| p.image.pixels.len())
 }
 
 impl ColorFiles {
@@ -63,25 +105,26 @@ impl ColorFiles {
 
     /// The iColor image at `path`; `None` when it cannot be read or decoded.
     pub fn bitmap(&mut self, assets: &dyn AssetStore, path: &str) -> Option<Bitmap> {
-        if let Some(found) = self.bitmaps.get(path) {
-            return found.clone();
+        let (key, version) = (path.to_string(), assets.version(path));
+        if let Some(found) = current(&mut self.bitmaps, &key, version, &mut self.bytes, bitmap_size) {
+            return found;
         }
         let decoded = assets.read(path).ok().and_then(|b| imagery::decode_rgba(&b, MAX_COLOR_IMAGE_PIXELS).ok()).and_then(fit);
-        let size = decoded.as_ref().map_or(0, |b| b.image.pixels.len());
-        self.room(size);
-        self.bitmaps.insert(path.to_string(), decoded.clone());
+        self.room(bitmap_size(&decoded));
+        self.bitmaps.insert(key, Read { version, made: decoded.clone() });
         decoded
     }
 
     /// The outlines of the svg file at `path` placed by `place`; empty when it cannot be read.
     pub fn svg(&mut self, assets: &dyn AssetStore, path: &str, place: Affine) -> Arc<Vec<SvgShape>> {
         let key = (path.to_string(), place.as_coeffs().map(f64::to_bits));
-        if let Some(found) = self.svgs.get(&key) {
-            return Arc::clone(found);
+        let version = assets.version(path);
+        if let Some(found) = current(&mut self.svgs, &key, version, &mut self.bytes, |_| 0) {
+            return found;
         }
         let shapes = Arc::new(assets.read(path).ok().and_then(|b| svg_draw::shapes(&b, place).ok()).unwrap_or_default());
         self.room(0);
-        self.svgs.insert(key, Arc::clone(&shapes));
+        self.svgs.insert(key, Read { version, made: Arc::clone(&shapes) });
         shapes
     }
 
@@ -92,18 +135,17 @@ impl ColorFiles {
         if file.is_empty() {
             return None;
         }
-        if let Some(known) = self.patterns.get(file) {
-            return known.clone();
+        let (key, version) = (file.to_string(), assets.version(file));
+        if let Some(known) = current(&mut self.patterns, &key, version, &mut self.bytes, pattern_size) {
+            return known;
         }
-        let pattern = assets
-            .read(file)
-            .ok()
-            .and_then(|b| imagery::decode_rgba(&b, MAX_COLOR_IMAGE_PIXELS).ok())
-            .filter(whole)
-            .map(|image| Pattern { image: Arc::new(image), unit: 1.0 });
-        let size = pattern.as_ref().map_or(0, |p| p.image.pixels.len());
-        self.room(size);
-        self.patterns.insert(file.to_string(), pattern.clone());
+        let pattern = assets.read(file).ok().and_then(|b| imagery::decode_rgba(&b, MAX_COLOR_IMAGE_PIXELS).ok()).filter(whole).map(|image| Pattern {
+            image: Arc::new(image),
+            unit: 1.0,
+            serial: next_serial(),
+        });
+        self.room(pattern_size(&pattern));
+        self.patterns.insert(key, Read { version, made: pattern.clone() });
         pattern
     }
 }
@@ -164,7 +206,7 @@ fn fit(image: Rgba8) -> Option<Bitmap> {
     }
     let (w, h) = (image.width, image.height);
     if w <= MAX_BITMAP_SIDE && h <= MAX_BITMAP_SIDE {
-        return Some(Bitmap { image: Arc::new(image), step: (1.0, 1.0) });
+        return Some(Bitmap { image: Arc::new(image), step: (1.0, 1.0), serial: next_serial() });
     }
     let k = f64::from(w.max(h)) / f64::from(MAX_BITMAP_SIDE);
     let (nw, nh) = (((f64::from(w) / k).floor() as u32).max(1), ((f64::from(h) / k).floor() as u32).max(1));
@@ -178,5 +220,5 @@ fn fit(image: Rgba8) -> Option<Bitmap> {
         }
     }
     let step = (f64::from(w) / f64::from(nw), f64::from(h) / f64::from(nh));
-    Some(Bitmap { image: Arc::new(Rgba8 { width: nw, height: nh, pixels }), step })
+    Some(Bitmap { image: Arc::new(Rgba8 { width: nw, height: nh, pixels }), step, serial: next_serial() })
 }

@@ -248,7 +248,10 @@ fn insert(s: &mut Session, raw: &Value) -> Result<Value> {
     let start = p.opt_int("position", 0, limit)?.map_or(count, |v| v as usize);
     let end = p.opt_int("end", 0, limit)?.map_or(start, |v| v as usize);
     if start > count || end > count {
-        return Err(p.bad(format!("`position` and `end` must lie within the code's {count} characters")));
+        return Err(p.bad(format!(
+            "`position` and `end` must lie within the code's {count} {characters}",
+            characters = glyphcraft_model::noun(count, "character", "characters")
+        )));
     }
     if end < start {
         return Err(p.bad("`end` must not come before `position`"));

@@ -17,6 +17,8 @@
 //! | [`tokens`] | M7.13 | `{{{token}}}` text tokens and their expansion |
 //! | [`scale`] | M7.4 | a font scaled to a new units-per-em |
 //! | [`glyphset`] | M7.9 | the line grammar of Remove, Keep and Export Glyphs; Rename and Reencode lists |
+//! | [`family_names`] | | the names made from the family name, which follow a new one |
+//! | [`made_names`] | | the stated names an export would build itself, which follow a new style or family name |
 //! | [`warnings`] | M7.23 | the cautions about accepted values: family and style names, units per em, style linking, weight class |
 //!
 //! Who calls what: the engine's `font.customParameters.*`, `font.info.*`, `font.master.*` and
@@ -33,8 +35,10 @@ pub mod catalog;
 mod catalog_data;
 pub mod editor;
 pub mod error;
+pub mod family_names;
 pub mod fields;
 pub mod glyphset;
+pub mod made_names;
 pub mod names;
 pub mod reach;
 pub mod rows;

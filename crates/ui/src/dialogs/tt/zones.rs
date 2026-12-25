@@ -608,7 +608,7 @@ fn row(ui: &mut Ui, words: &ZonesWords, list: &List, at: usize, entry: &Entry, e
             controls.push(Control::Orientation(at));
         }
     }
-    let name = TextField::new(words.name.clone(), Bind::given(entry.name.clone())).id(editor.control(kind, at, "name")).show(ui);
+    let name = TextField::new(words.name.clone(), Bind::given(entry.name.clone())).select_on_focus().id(editor.control(kind, at, "name")).show(ui);
     if let Some(text) = name.events.committed() {
         controls.push(Control::Name(at, text.clone()));
     }

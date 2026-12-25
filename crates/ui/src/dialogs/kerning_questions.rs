@@ -46,7 +46,7 @@ craft::ui::words! {
         conflicts: "glyphcraftKerningQuestion.conflicts" = "Existing pairs";
         /// `{listed}`: how many of them the list has.
         listed_first: count "glyphcraftKerningQuestion.listedFirst" =
-            "{n} pairs exist with other values; listed: {listed}" | "{n} pairs exist with other values; listed: {listed}";
+            "{n} pair exists with another value; listed: {listed}" | "{n} pairs exist with other values; listed: {listed}";
         left: "glyphcraftKerningQuestion.left" = "Left";
         right: "glyphcraftKerningQuestion.right" = "Right";
         pasted: "glyphcraftKerningQuestion.pasted" = "Pasted";
@@ -108,7 +108,7 @@ impl StackDialog for RenameGroup {
             .extra_buttons([this_pair])
             .show(ui, |ui, _, to| {
                 Text::new(words.rename_message.clone()).show(ui);
-                TextField::new(label.clone(), Bind::bound(to)).show(ui);
+                TextField::new(label.clone(), Bind::bound(to)).select_on_focus().show(ui);
                 !to.trim().trim_start_matches('@').is_empty()
             });
         if shown.picked == Some(FIRST_EXTRA) && !self.to.trim().trim_start_matches('@').is_empty() {

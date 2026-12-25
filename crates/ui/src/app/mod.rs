@@ -449,6 +449,7 @@ impl GlyphCraftApp {
         session.set_export_outside(true);
         session.set_window_commands(shortcuts::window_commands());
         session.report_font_changes();
+        session.set_host_steps(crate::shell::commands::runs_itself);
         let root = appearance::root();
         let mut app = GlyphCraftApp {
             session,
@@ -577,6 +578,7 @@ impl GlyphCraftApp {
         carry::follow(self);
         // Before the messages: the click that closed the field may have changed what is edited.
         crate::canvas::anchor_editor::finish(self);
+        crate::canvas::annotation_editor::finish_first(self);
         let mut failed = typed::follow(self);
         // No other font can come to the front during a drag or over a dialog with a preview: answers wait for its end.
         // A change a place has open ends with the message.
@@ -625,6 +627,8 @@ impl GlyphCraftApp {
             crate::canvas::tools::apply::sync(self);
             crate::canvas::text::sync(self);
             self.tools.refresh();
+            let spacing = crate::shell::space_center::shows(self);
+            self.space_preview.end_if_hidden(spacing);
         });
         // After the tabs, which enter a name typed in the font of before.
         crate::canvas::anchor_editor::drop_stale(self);
@@ -706,7 +710,9 @@ impl GlyphCraftApp {
                 result
             });
         }
-        let command = msg.command_id().map(str::to_owned);
+        // A command that waits for a name has not run yet.
+        let waits = matches!(&msg, Msg::Ask(question) if crate::places::weights::names::open_in(&question.command).is_some());
+        let command = msg.command_id().filter(|_| !waits).map(str::to_owned);
         let watches = crate::places::frame::old_window::watch(self);
         let selects = matches!(msg, Msg::View(ViewMsg::SelectForNext(_)));
         let result = self.apply_now(msg, ask_files, origin);
@@ -744,6 +750,14 @@ impl GlyphCraftApp {
         result
     }
 
+    /// Has the window hand `out`, the reply of the command that just ran for `question`, to the place that asked.
+    pub(crate) fn reply_to(&mut self, question: crate::places::Question, out: Result<Value, String>) {
+        let ran = self.session.active().map(|doc| (doc.id, Arc::clone(&doc.font)));
+        if let Some(places) = &mut self.places {
+            places.answers.push(crate::places::follow::Answer { question, out, ran });
+        }
+    }
+
     fn apply_now(&mut self, msg: Msg, ask_files: bool, origin: Origin) -> Result<Value, String> {
         if self.change_open && ends_change(&msg) {
             self.end_change()?;
@@ -753,11 +767,26 @@ impl GlyphCraftApp {
         }
         match msg {
             Msg::Change(step) => self.change(step).map(|()| Value::Null),
+            // It comes back with the name.
+            Msg::Ask(question) if crate::places::weights::names::open_in(&question.command).is_some() => {
+                self.dialogs.naming = Some(question);
+                Ok(Value::Null)
+            }
             Msg::Ask(question) => {
                 let out = self.apply_now(GlyphCraftApp::route(question.command.clone()), ask_files, origin);
-                if let Some(places) = &mut self.places {
-                    places.answered(question, out.clone(), self.session.active().map(|doc| doc.id));
+                // The reply that counts is that of the command OK runs.
+                if out.is_ok()
+                    && question.command.id == crate::dialogs::form::OPEN
+                    && let Some(dialog) = &mut self.dialogs.open
+                {
+                    dialog.asked = Some(question);
+                    return out;
                 }
+                if out.is_ok() && question.command.id == crate::shell::font_info::OPEN_DIALOG {
+                    self.dialogs.picking = Some(question);
+                    return out;
+                }
+                self.reply_to(question, out.clone());
                 out
             }
             Msg::Show(about) => about.show(self).map(|()| Value::Null),
@@ -781,6 +810,7 @@ impl GlyphCraftApp {
             // The window runs these on its own tabs, whoever asks.
             Msg::Run(command) if crate::shell::commands::own(&command.id).is_some() => self.apply_now(Msg::Shell(command), ask_files, origin),
             Msg::Run(command) => {
+                crate::canvas::text::commands::check_tab(self, &command.id, &command.params)?;
                 // File › Open… of a module or macro installs it, as dropping it on the window does. A request that
                 // names `file.open` gets the engine's answer.
                 if origin == Origin::Person
@@ -820,7 +850,8 @@ impl GlyphCraftApp {
                 let asked = command.id.clone();
                 let command = every.map_or(command, |every| every.command);
                 let mut params = if command.params.is_null() { json!({}) } else { command.params.clone() };
-                if matches!(command.id.as_str(), "file.save" | "file.saveAs") {
+                // The new window has no tabs: it keeps its lines in a record of its own, and the texts of the file stay.
+                if self.places.is_none() && matches!(command.id.as_str(), "file.save" | "file.saveAs") {
                     crate::shell::tabs::upkeep::store_display_strings(self);
                 }
                 let refused = crate::places::frame::notes::before_command(self, &command.id, &params);
@@ -877,10 +908,9 @@ impl GlyphCraftApp {
                 if command.id == "font.features.setCode" {
                     typed::settled(self);
                 }
-                let reply = match command.id.as_str() {
-                    "view.getDisplayOptions" => crate::shell::getters::display_options(self, reply),
-                    "tabs.list" => crate::shell::getters::tabs(self),
-                    _ => reply,
+                let reply = match crate::shell::getters::completed(&command.id) {
+                    Some(complete) => complete(self, reply),
+                    None => reply,
                 };
                 crate::shell::tabs::follow_document(self);
                 carry::follow(self);
@@ -970,7 +1000,7 @@ impl GlyphCraftApp {
                 if let Some(get) = crate::shell::getters::find(&command.id) {
                     return Ok(get(self));
                 }
-                if crate::canvas::text::commands::ENGINE_TEXT.contains(&command.id.as_str()) {
+                if crate::canvas::text::commands::on_live_tab(&command.id).is_some() {
                     return self.apply_now(Msg::Run(command), ask_files, origin);
                 }
                 if crate::shell::switches::is_engines(&command.id) {
@@ -1415,6 +1445,7 @@ impl GlyphCraftApp {
             // A spacing or kerning key pressed while a button has the keyboard acts on the text as it does on the canvas.
             if by_key && let Some(id) = crate::canvas::text::input::side_shortcut(&command.id) {
                 if fired.phase != FirePhase::Release
+                    && !crate::places::frame::covered::keeps_from(self, &command, fired.source)
                     && let Err(error) = crate::canvas::text::input::shortcut(self, id)
                 {
                     self.status = error;
@@ -1431,6 +1462,7 @@ impl GlyphCraftApp {
                 && !crate::places::frame::close_page::closes_page(self, &command, fired.source)
                 && !crate::places::frame::own_print::prints_page(self, &command, fired.source)
                 && !clipboard::to_focused_list(self, &command, by_key)
+                && !crate::places::frame::covered::keeps_from(self, &command, fired.source)
                 && !(by_key && crate::places::commands::deletes_aside(self, &command))
             {
                 self.fire(command);

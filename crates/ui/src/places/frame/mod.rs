@@ -8,6 +8,7 @@
 //! | [`menu_bar`] | every menu of the app in a row at the top, where the system has no menu bar |
 //! | [`font_menu`] | the menu under the font's name: the open fonts |
 //! | [`close_page`] | Close closes a page that lies over a place before the font |
+//! | [`covered`] | no key and no menu row changes the glyph under what lies over a place |
 //! | [`top`] | the top bar: the font and the other open ones, the places, save, undo, redo, panes, search |
 //! | [`pane_switches`] | the panes on and off, from the bar, the keys and the View menu |
 //! | [`sides`] | where each side stands on the axes, and the letter it shows |
@@ -25,6 +26,7 @@
 pub mod arrange;
 pub mod blend;
 pub mod close_page;
+pub mod covered;
 pub mod finds;
 pub mod font_menu;
 pub mod menu_bar;
@@ -59,6 +61,7 @@ use craft_ext::ui::runtime::keys::gate::writes;
 use egui::{Event, Id, Key, Modifiers, Rect, Ui, pos2, vec2};
 use glyphcraft_engine::font_changes::{ChangeKind, FontChange};
 use glyphcraft_model::Font;
+use glyphcraft_tools::ViewChange;
 use serde_json::{Value, json};
 
 use self::arrange::{Arrangement, Beside, Setups, SlotSetup, Visits};
@@ -68,16 +71,17 @@ use super::edit::asked::Wish;
 use super::edit::checks::repairs::Repairs;
 use super::edit::frame::{self as edit_frame, Dock, Handed};
 use super::edit::kern::groups::GoneWords;
+use super::follow::Answer;
 use super::kit::{self, Way, field};
 use super::shared::doc::Doc;
 use super::shared::ink::Ink;
 use super::shared::languages::Chosen;
-use super::shared::pan::Move;
+use super::shared::pan::{Move, Off};
 use super::shared::rows::Rows;
 use super::shared::stand::Stand;
 use super::shared::store::{Store, View};
 use super::tokens::{Look, gap, size};
-use super::{Ask, Parts, Place, PlaceCx, PlaceDef, Press, Question, Reads, def};
+use super::{Ask, Parts, Place, PlaceCx, PlaceDef, Press, Reads, def};
 use super::{info, moved, used};
 use crate::app::about::About;
 use crate::app::carry::Names;
@@ -93,31 +97,39 @@ craft::ui::words! {
         open: "glyphcraftFrame.open" = "Open";
         redo: "glyphcraftFrame.redo" = "Redo";
         nothing_to_delete: "glyphcraftFrame.nothingToDelete" = "Nothing is selected to delete in the panel you used last";
-        panes: "glyphcraftFrame.panes" = "Panes on or off";
+        panes: "glyphcraftFrame.panes" = "Show or Hide Panels";
         search: "glyphcraftFrame.search" = "Search";
-        weights: "glyphcraftFrame.weights" = "Weights";
+        weights: "glyphcraftFrame.weights" = "Masters";
         /// The weights of a font that has no axes.
         axis: "glyphcraftFrame.axis" = "Weight";
         open_axis: "glyphcraftFrame.openAxis" = "Open Axis";
         reset: "glyphcraftFrame.reset" = "Reset";
-        add_style: "glyphcraftFrame.addStyle" = "Add Style";
+        add_style: "glyphcraftFrame.addStyle" = "Add Instance";
         animate: "glyphcraftFrame.animate" = "Animate Axes";
         width_left: "glyphcraftFrame.widthLeft" = "Width of the left pane";
         width_right: "glyphcraftFrame.widthRight" = "Width of the right pane";
-        width_second: "glyphcraftFrame.widthSecond" = "Room of the second place";
-        place: "glyphcraftFrame.place" = "Place";
-        close: "glyphcraftFrame.close" = "Close this place";
+        width_second: "glyphcraftFrame.widthSecond" = "Divider";
+        place: "glyphcraftFrame.place" = "Screen";
+        close: "glyphcraftFrame.close" = "Close This Screen";
         dismiss: "glyphcraftFrame.dismiss" = "Close this message";
         saving: "glyphcraftFrame.saving" = "Saving…";
-        linked: "glyphcraftFrame.linked" = "Shows the same glyph and weight";
+        linked: "glyphcraftFrame.linked" = "Shows the same glyph and master";
         paper: "glyphcraftFrame.paper" = "Paper";
         /// In the menu at the sign of a drawing that does not blend.
         hide_points: "glyphcraftFrame.hidePoints" = "Hide nodes";
         in_masters: "glyphcraftFrame.inMasters" = "Open in Masters";
         /// `{style}` can't be calculated, since the masters don't match; `{master}` is the one that differs, or a component.
-        style_missing: template "glyphcraftFrame.styleMissing" = "{style} is unavailable: {master} doesn't match";
+        style_missing: template "glyphcraftFrame.styleMissing" = "{style} is unavailable: {master} doesn’t match";
+        style_unpoled: template "glyphcraftFrame.styleUnpoled" = "{style} is unavailable: {part} has no drawings for its properties in {masters}";
+        /// What of a place is too large to keep, after the place's name in `tooLarge`.
+        large_scripts: "glyphcraftFrame.largeScripts" = "unsaved scripts";
+        large_own: "glyphcraftFrame.largeOwn" = "your sample texts";
+        large_canvas: "glyphcraftFrame.largeCanvas" = "texts on the canvas";
+        large_proof: "glyphcraftFrame.largeProof" = "proof texts";
+        large_recipe: "glyphcraftFrame.largeRecipe" = "Batch Edit recipe";
+        large_checked: "glyphcraftFrame.largeChecked" = "checked kerning pairs";
         /// `{place}` is a place, or several with commas.
-        too_large: template "glyphcraftFrame.tooLarge" = "{place} holds more than this computer keeps. Some of it will be missing after a restart.";
+        too_large: template "glyphcraftFrame.tooLarge" = "{place} has more texts and settings than can be remembered. Some will be gone after a restart. The font is not affected.";
     }
 }
 
@@ -291,7 +303,7 @@ pub struct Places {
     /// The repairs one pressed for in Checks.
     pub(in crate::places) repairs: Repairs,
     /// Replies on their way to the places that asked.
-    answers: Vec<Answer>,
+    pub(crate) answers: Vec<Answer>,
     /// The view models of the old window are read by something that shows, or a command from outside the places ran.
     pub old_models_due: bool,
     slots_made: u64,
@@ -406,11 +418,24 @@ impl Places {
         self.kept.borrow().work.tells()
     }
 
-    /// Says which places have more than this computer keeps, once until all of it fits again.
+    /// Says what is more than this computer keeps, once until all of it fits again.
     fn too_large(&self, ui: &Ui) -> Option<String> {
         let untold = self.kept.borrow_mut().work.untold();
-        let names: Vec<String> = untold.into_iter().filter_map(def).map(|d| (d.title)(ui)).collect();
         let words = Env::of(ui).words::<FrameWords>();
+        let name = |part: &str| {
+            let place = (def(work::place_of(part)?)?.title)(ui);
+            let what = match part {
+                work::SCRIPTS => words.large_scripts.as_str(),
+                "edit.own" => words.large_own.as_str(),
+                "edit.texts" => words.large_canvas.as_str(),
+                "proof.texts" => words.large_proof.as_str(),
+                "edit.batch" => words.large_recipe.as_str(),
+                "kern.seen" => words.large_checked.as_str(),
+                _ => return Some(place),
+            };
+            Some(format!("{place} ({what})"))
+        };
+        let names: Vec<String> = untold.into_iter().filter_map(name).collect();
         (!names.is_empty()).then(|| words.too_large.fill(&[("place", names.join(", ").as_str())]))
     }
 
@@ -730,32 +755,27 @@ impl Places {
         }
     }
 
-    /// Keeps the reply to `question` for the place that asked. `doc` is the font in front once the command had run, `None`
-    /// when it did not run.
-    pub(crate) fn answered(&mut self, question: Question, out: Result<Value, String>, doc: Option<u64>) {
-        self.answers.push(Answer { question, out, doc });
-    }
-
     /// The font `doc` can't be shown: the replies over it count as refusals.
     fn give_up(&mut self, doc: Option<u64>) {
-        for answer in self.answers.iter_mut().filter(|answer| answer.doc == doc) {
-            (answer.doc, answer.out) = (None, Err(GONE.into()));
+        for answer in self.answers.iter_mut().filter(|answer| answer.doc() == doc) {
+            (answer.ran, answer.out) = (None, Err(GONE.into()));
         }
     }
 
     /// Hands the replies that came to the places that asked for them. One over another font waits until that shows
     /// ([`left_behind`]): what it names is chosen, opened or undone there. Once that font is closed the reply counts as a
-    /// refusal, so that nothing waits for it.
+    /// refusal, so that nothing waits for it. What was to follow a command is done with its reply: nothing of that outlives
+    /// the reply ([`super::follow`]).
     fn deliver(&mut self, app: &mut GlyphCraftApp, ui: &Ui) {
         let shown = self.doc.as_ref().map(|doc| doc.id);
-        let elsewhere = |answer: &Answer| answer.doc.is_some() && answer.doc != shown;
+        let elsewhere = |answer: &Answer| answer.doc().is_some() && answer.doc() != shown;
         let is_open = |id: Option<u64>| app.session.documents().iter().any(|doc| Some(doc.id) == id);
         let (later, now): (Vec<Answer>, Vec<Answer>) =
-            std::mem::take(&mut self.answers).into_iter().partition(|answer| elsewhere(answer) && is_open(answer.doc));
+            std::mem::take(&mut self.answers).into_iter().partition(|answer| elsewhere(answer) && is_open(answer.doc()));
         self.answers = later;
         for answer in now {
             let gone = elsewhere(&answer);
-            let Answer { question, out, .. } = answer;
+            let Answer { question, out, ran } = answer;
             let out = if gone { Err(GONE.into()) } else { out };
             if let Some(gone) = question.gone {
                 if out.is_ok() {
@@ -765,8 +785,23 @@ impl Places {
                 continue;
             }
             let second = self.second.as_ref().is_some_and(|s| s.id == question.slot);
-            if second || self.first.id == question.slot {
+            // Font Info goes on in the first slot when the slots are made anew, and its answers with it: it counts them.
+            if !second && self.first.id != question.slot && question.place != info::ID {
+                continue;
+            }
+            if !question.tag.is_empty() {
                 self.with_place(app, second, question.place, |made, cx| made.answer(question.tag, &out, cx));
+            }
+            let (Some(then), Ok(reply)) = (question.then, &out) else { continue };
+            // The font that shows is the one the command left, and nobody has gone elsewhere.
+            let as_left = ran
+                .is_some_and(|(id, font)| id == question.doc && self.doc.as_ref().is_some_and(|doc| doc.id == id && Arc::ptr_eq(&doc.font, &font)));
+            let shows = self.slot(second).is_some_and(|slot| slot.place == question.place);
+            if as_left
+                && shows
+                && let Some(what) = then.made(&question.command, reply)
+            {
+                self.with_place(app, second, question.place, |made, cx| made.follow(then, &what, reply, cx));
             }
         }
     }
@@ -1119,14 +1154,6 @@ struct Now {
     passes: bool,
 }
 
-/// The reply to what a place asked, on its way there.
-struct Answer {
-    question: Question,
-    out: Result<Value, String>,
-    /// The font it is about.
-    doc: Option<u64>,
-}
-
 /// The reply over a font that shows no more.
 const GONE: &str = "the font does not show any more";
 
@@ -1170,7 +1197,7 @@ pub(crate) fn left_behind(app: &GlyphCraftApp, ctx: &egui::Context) -> Option<Ab
     if typed == Some(front) {
         return None;
     }
-    let replies = app.places.as_ref()?.answers.iter().filter_map(|answer| answer.doc);
+    let replies = app.places.as_ref()?.answers.iter().filter_map(Answer::doc);
     let open = |id: u64| app.session.documents().iter().find(|doc| doc.id == id);
     let doc = typed.into_iter().chain(replies).filter(|id| *id != front).find_map(open)?;
     Some(About::Font { id: doc.id, title: doc.title.clone() })
@@ -1707,14 +1734,49 @@ pub fn letter_open(app: &GlyphCraftApp) -> bool {
     app.places.as_ref().is_none_or(|places| places.active().place == super::edit::DEF.id)
 }
 
-/// Hands a view command of the menus to the place that has the keys. `false` when it is for the canvas of the window with
-/// panels.
-pub fn view(app: &mut GlyphCraftApp, what: Move) -> bool {
-    let Some(mut places) = app.places.take() else { return false };
-    let second = places.on_second && places.second.is_some();
-    places.with(app, second, |made, cx| made.view(what, cx));
+/// Hands a view command to the place that has the keys, one with a view in numbers to the Edit that shows. `None` when it is for
+/// the canvas of the window with panels.
+pub fn view(app: &mut GlyphCraftApp, what: Move) -> Option<Result<(), Off>> {
+    // The letter the numbers are of may have been opened earlier in the message that runs now.
+    let there = old_window::catch_up(app);
+    let mut places = app.places.take()?;
+    places.read(app);
+    let side = if matches!(what, Move::To(_)) { places.side_that_edits() } else { Some(places.active_side()) };
+    let done = match side {
+        None => Err(Off::NoView),
+        Some(_) if what.names_place() && !there => Err(Off::OtherLetter),
+        Some(second) => places.with(app, second, |made, cx| made.view(what, cx)).unwrap_or(Err(Off::NoView)),
+    };
     app.places = Some(places);
-    true
+    Some(done)
+}
+
+/// Edit opens the drawing `layer` of `glyph`, whatever place shows and whatever tool is on: where Edit shows already, else in the
+/// place that has the keys. The old window goes there too, for the commands that follow in the message that runs. The font may have
+/// come to the front in that message.
+pub(crate) fn open_drawing(app: &mut GlyphCraftApp, glyph: &str, layer: Option<&str>) {
+    let Some(mut places) = app.places.take() else { return };
+    places.read(app);
+    let second = places.side_that_edits().unwrap_or_else(|| places.active_side());
+    places.go_at(app, second, EDIT, &json!({ "glyph": glyph, "layer": layer }), None);
+    if let Some(view) = places.view_of(second) {
+        let drawn = view.doc.font.glyph(glyph).and_then(|glyph| glyph.layers.iter().find(|own| Some(own.id.as_str()) == layer));
+        let master = drawn.map(|own| own.master.as_str()).or_else(|| view.weight()?.nearest());
+        point(app, glyph, master);
+    }
+    app.places = Some(places);
+    old_window::note(app);
+}
+
+/// The hand or the zoom of the canvas one draws on moved it: the place that draws there has the view.
+pub(crate) fn view_moved(app: &mut GlyphCraftApp, change: &ViewChange) {
+    let Some(places) = &mut app.places else { return };
+    let Some(second) = places.side_that_draws() else { return };
+    if let Some(slot) = places.slot_mut(second)
+        && let Some(place) = slot.made.get_mut(slot.place)
+    {
+        place.view_moved(change);
+    }
 }
 
 /// The key `places` of `ui.inspect`, while the window with places shows.

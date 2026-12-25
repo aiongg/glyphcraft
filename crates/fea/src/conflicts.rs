@@ -20,7 +20,7 @@ use std::rc::Rc;
 use fea_rs::{Kind, Node, NodeOrToken};
 
 use crate::advice::Found;
-use crate::check::{flag_key, is_glyph_item, tag_text};
+use crate::check::{flag_key, is_glyph_item, lookup_kind, tag_text};
 use crate::{GlyphId16, GlyphOrder};
 
 /// Most conflicts reported for one compile.
@@ -134,9 +134,10 @@ impl Pass<'_> {
                 Kind::CvParametersKw => self.repeated_names(node, range),
                 Kind::BaseTableNode => self.repeated_base_lists(node, range),
                 kind if crate::check::is_rule(kind) => {
-                    if current.kind != Some(kind) {
+                    let lookup = lookup_kind(kind);
+                    if current.kind != Some(lookup) {
                         current.end();
-                        current.kind = Some(kind);
+                        current.kind = Some(lookup);
                     }
                     self.rule(node, range, current);
                 }

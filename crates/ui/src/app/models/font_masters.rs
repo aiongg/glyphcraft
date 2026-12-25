@@ -7,7 +7,6 @@
 use craft::ui::contract::PlainData;
 use glyphcraft_engine::fontinfo::rows::RowKind;
 use glyphcraft_engine::fontinfo::{MAX_MASTERS, MAX_METRIC_DEFS, MAX_STEM_DEFS, Scope};
-use glyphcraft_engine::model::axes::design_value;
 use glyphcraft_engine::model::{Font, metric};
 
 use super::font_info::{MAX_SHOWN, RowModel, builtin, rows};
@@ -131,7 +130,7 @@ pub fn project(font: &Font, doc: u64, view: &MastersTabView, exports: Option<&[u
             .iter()
             .take(MAX_SHOWN)
             .enumerate()
-            .map(|(at, a)| (a.name.clone(), shared(chosen.iter().map(|m| design_value(&m.location, at)))))
+            .map(|(at, a)| (a.name.clone(), shared(chosen.iter().map(|m| m.location.design(&font.axes, at)))))
             .collect(),
         metrics: font
             .metrics

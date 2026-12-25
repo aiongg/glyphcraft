@@ -412,7 +412,7 @@ fn location(ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Font, at: &At, name: &str,
     Section::new("master.location", words.location.as_str()).empty(font.axes.is_empty()).show(ui, cx, |ui, cx| {
         location::head(ui, font);
         for (nth, axis) in font.axes.iter().enumerate() {
-            let now = at.value(font, |m| glyphcraft_model::axes::design_value(&m.location, nth));
+            let now = at.value(font, |m| m.location.design(&font.axes, nth));
             let placed = Placed { at: now, common: &[], range: None, off: at.master.is_none(), bad: false };
             let (master, tag) = (json!([{ "id": at.master }]), axis.tag.as_str());
             location::axis_row(ui, cx, font, (nth, axis), &placed, MasterWords::english().moved.as_str(), |v| {

@@ -1,3 +1,4 @@
+// Changed for GlyphCraft: the pieces of a cubic keep its shape. See VENDORED.md.
 //! Curve comparison utilities.
 use arrayvec::ArrayVec;
 use kurbo::{CubicBez, Line, ParamCurve, PathSeg, Point, QuadBez, Shape, Vec2};
@@ -1460,11 +1461,13 @@ impl AlmostHorizontalDecomposition {
             };
 
             // Enforce y-monotonicity, from the previous curve to this one, and
-            // also for the initial and final tangents of this subsegment.
+            // also for the initial and final tangents of this subsegment. A monotonic
+            // cubic can have p1 above its end or p2 below its start, so each is limited
+            // on the side of its own tangent only.
             c.p0.y = c.p0.y.clamp(last_y, orig_c.p3.y);
-            c.p1.y = c.p1.y.clamp(c.p0.y, orig_c.p3.y);
+            c.p1.y = c.p1.y.max(c.p0.y);
             c.p3.y = c.p3.y.clamp(last_y, orig_c.p3.y);
-            c.p2.y = c.p2.y.clamp(last_y, c.p3.y);
+            c.p2.y = c.p2.y.min(c.p3.y);
             last_y = c.p3.y;
             let approx_horiz = match order {
                 Right => {

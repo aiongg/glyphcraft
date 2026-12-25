@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use glyphcraft_engine::{EngineError, Session};
-use glyphcraft_model::{Axis, Font, Glyph, GlyphTable, Instance, Layer, Master, Path, Shape};
+use glyphcraft_model::{Axis, Font, Glyph, GlyphTable, Instance, Layer, Master, Path, PerAxis, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -30,10 +30,10 @@ fn session() -> Session {
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let template = f.masters[0].clone();
     f.masters = Arc::new(vec![
-        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..template.clone() },
-        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..template },
+        Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..template.clone() },
+        Master { id: "black".into(), name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..template },
     ]);
-    let style = |name: &str, at: f64| Instance { name: name.into(), location: vec![at], ..Instance::default() };
+    let style = |name: &str, at: f64| Instance { name: name.into(), location: PerAxis::as_read(vec![at]), ..Instance::default() };
     f.instances = Arc::new(vec![style("Light", 300.0), style("Medium", 500.0), style("Bold", 700.0), style("Black", 900.0)]);
     let glyph = |name: &str, thin: Option<Path>, black: Option<Path>| {
         let mut g = Glyph::new(name);
@@ -55,7 +55,7 @@ fn session() -> Session {
 }
 
 fn places(s: &Session) -> Vec<f64> {
-    s.font().unwrap().instances.iter().map(|i| i.location[0]).collect()
+    s.font().unwrap().instances.iter().map(|i| i.location.in_order(&s.font().unwrap().axes)[0]).collect()
 }
 
 #[test]
@@ -73,6 +73,59 @@ fn a_letter_says_how_thick_it_is_and_where_it_has_a_wanted_thickness() {
     near(&bar["stems"][0]["width"], 90.0);
     assert!(refused(&mut s, "interpolation.stems", json!({"glyph": "space"})).contains("no strokes"));
     assert!(refused(&mut s, "interpolation.stems", json!({"glyph": "l", "axis": "wdth"})).contains("wdth"));
+}
+
+#[test]
+fn even_steps_leave_a_style_that_would_cross_one_off_the_line() {
+    let mut f = session().font().unwrap().clone();
+    f.axes = vec![
+        Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() },
+        Axis { name: "Width".into(), tag: "wdth".into(), ..Axis::default() },
+    ]
+    .into();
+    let width = f.axes[1].id;
+    for master in Arc::make_mut(&mut f.masters) {
+        master.location.set(width, 100.0);
+    }
+    let styles = Arc::make_mut(&mut f.instances);
+    for style in styles.iter_mut() {
+        style.location.set(width, 100.0);
+    }
+    styles.push(Instance { name: "Condensed".into(), location: PerAxis::as_read(vec![400.0, 75.0]), ..Instance::default() });
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+
+    // Medium would go from 500 to 347, past the condensed style at 400.
+    let ratio = run(&mut s, "interpolation.evenStems", json!({"glyph": "l", "by": "ratio"}));
+    assert_eq!(ratio["steps"][1]["to"], Value::Null, "{ratio}");
+    assert_eq!(ratio["moves"].as_array().unwrap().len(), 2, "{ratio}");
+    run(&mut s, "font.instance.setPlaces", json!({"axis": "wght", "moves": ratio["moves"]}));
+}
+
+/// Light would go from 300 to 199, and the point at 300 with it, past the one at 250.
+#[test]
+fn even_steps_leave_a_style_whose_point_would_pass_another_of_a_map() {
+    let points = [(100.0, 100.0), (300.0, 250.0), (400.0, 300.0), (900.0, 900.0)];
+    for of_setting in [false, true] {
+        let mut s = session();
+        s.edit("a map", |font| {
+            let params = glyphcraft_interp::params::set_axis_mappings(&font.info.params, "wght", &points).unwrap();
+            if of_setting {
+                let setting = Instance { name: "VF".into(), kind: Some("variable".into()), params, ..Instance::default() };
+                Arc::make_mut(&mut font.instances).push(setting);
+            } else {
+                Arc::make_mut(&mut font.info).params = params;
+            }
+            Ok(())
+        })
+        .unwrap();
+        let ratio = run(&mut s, "interpolation.evenStems", json!({"glyph": "l", "by": "ratio"}));
+        assert_eq!(ratio["steps"][0]["to"], Value::Null, "{ratio}");
+        assert_eq!(ratio["moves"].as_array().unwrap().len(), 2, "{ratio}");
+        let all = json!([{"from": 300, "to": 199}, {"from": 500, "to": 347}, {"from": 700, "to": 569}]);
+        assert!(refused(&mut s, "font.instance.setPlaces", json!({"axis": "wght", "moves": all})).contains("rise"));
+        run(&mut s, "font.instance.setPlaces", json!({"axis": "wght", "moves": ratio["moves"]}));
+    }
 }
 
 #[test]

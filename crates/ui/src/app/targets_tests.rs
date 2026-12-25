@@ -9,7 +9,7 @@ use craft::host::Host;
 use craft::ui::runtime::commands::CommandRef;
 use egui::{Pos2, Rect, vec2};
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::Layer;
+use glyphcraft_engine::model::{Layer, Shape};
 use glyphcraft_geom::Point;
 use glyphcraft_tools::{Item, Selection};
 use serde_json::{Value, json};
@@ -317,6 +317,25 @@ fn paths_are_joined_whatever_anchor_is_selected() {
         let layer = app.session.font().unwrap().glyph("A").unwrap().layer("m02").unwrap();
         assert_eq!((layer.shapes.len(), layer.anchors.len()), (left, 1), "{chosen:?}");
     }
+}
+
+/// A point placed with the Rotate tool in one drawing is no origin for the glyphs chosen in Font View: each turns in place.
+#[test]
+fn a_placed_point_does_not_move_the_glyphs_of_the_font_view() {
+    let mut app = app();
+    shell(&mut app, "transform.setOrigin", json!({"mode": "reference", "point": [0, 0]}));
+    shell(&mut app, "fontView.show", json!({}));
+    shell(&mut app, "fontView.setSelection", json!({"glyphs": ["C"]}));
+    let left = |app: &GlyphCraftApp| {
+        let layer = app.session.font().unwrap().glyph("C").unwrap().layer("m02").unwrap();
+        let path = layer.shapes.iter().find_map(|shape| if let Shape::Path(path) = shape { Some(path) } else { None }).unwrap();
+        path.nodes.iter().map(|node| node.x).fold(f64::INFINITY, f64::min)
+    };
+    let (at, before) = (left(&app), layers(&app));
+    app.fire(CommandRef::with_params("transform.rotateClockwise", json!({"angle": 180})));
+    app.drain();
+    assert_eq!(changed(&app, &before), pairs(&[("C", "m02")]));
+    assert_eq!(left(&app), at);
 }
 
 /// With Font View in front, Transformations and Fit Curve act on its selection; with nothing selected they have no

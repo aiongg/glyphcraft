@@ -110,9 +110,18 @@ pub fn press(ui: &Ui, rect: Rect, id: Id, name: &str, enabled: bool) -> Response
 
 /// [`press`] for something that is on or off.
 pub fn press_on(ui: &Ui, rect: Rect, id: Id, name: &str, enabled: bool, on: bool) -> Response {
+    press_check(ui, rect, id, name, enabled, Some(on))
+}
+
+/// [`press_on`] for a check, which is neither on nor off while `on` is `None`: a screen reader says so.
+pub fn press_check(ui: &Ui, rect: Rect, id: Id, name: &str, enabled: bool, on: Option<bool>) -> Response {
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let response = ui.interact(rect, id, sense);
-    response.widget_info(|| WidgetInfo::selected(Role::Button, enabled, on, name));
+    response.widget_info(|| match on {
+        Some(on) => WidgetInfo::selected(Role::Button, enabled, on, name),
+        // A check box without a state is a mixed one.
+        None => WidgetInfo::labeled(Role::CheckBox, enabled, name),
+    });
     if enabled { response.on_hover_cursor(egui::CursorIcon::PointingHand) } else { response }
 }
 

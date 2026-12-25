@@ -119,6 +119,11 @@ fn travel(doc: &mut DocState, n: usize, redoing: bool, renamed: &mut GlyphRename
         let renames = if redoing { step.renames.to_vec() } else { glyph_renames::reversed(&step.renames) };
         follow_glyphs(doc, &current, &renames);
         renamed.add(&renames);
+        if redoing {
+            doc.note_renames(&step.renames);
+        } else {
+            doc.undo_renames(&step.renames);
+        }
         let includes = doc.includes.swap(&step.includes);
         // The step's size counts against the font that now replaces it, as when it was first recorded.
         let approx_bytes = crate::unshared_bytes(&current, &doc.font)
@@ -163,7 +168,10 @@ fn step_through(s: &mut Session, p: &Value, redoing: bool) -> Result<Value> {
         return Err(EngineError::Disabled(id.into(), format!("nothing to {list}")));
     }
     if kept < n {
-        return Err(EngineError::Disabled(id.into(), format!("only {kept} {list} steps are kept, not {n}")));
+        return Err(EngineError::Disabled(
+            id.into(),
+            format!("only {kept} {list} {steps} kept, not {n}", steps = glyphcraft_model::noun(kept, "step is", "steps are")),
+        ));
     }
     let (id, mut renamed) = (doc.id, GlyphRenames::default());
     let labels = travel(doc, n, redoing, &mut renamed);
