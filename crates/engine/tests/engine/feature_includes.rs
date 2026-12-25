@@ -247,6 +247,43 @@ fn a_save_elsewhere_does_not_tell_of_a_folder_outside() {
     assert_eq!(saved(true), without);
 }
 
+/// The font lies outside, and its code names a file inside through the font's folder: the save does not tell what is at
+/// the place of that folder.
+#[cfg(unix)]
+#[test]
+fn a_save_elsewhere_does_not_tell_what_became_of_the_folder_the_font_was_in() {
+    let saved = |state: &str| {
+        let (mut s, dir) = including("includes-from-outside", "../moved/rules.fea");
+        let base = dir.parent().unwrap().to_path_buf();
+        let to = base.join("moved");
+        std::fs::create_dir_all(to.join("a")).unwrap();
+        std::fs::create_dir_all(base.join("other/font")).unwrap();
+        std::fs::write(to.join("rules.fea"), "sub a by b;\n").unwrap();
+        if state != "folder" {
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+        match state {
+            "file" => std::fs::write(&dir, "").unwrap(),
+            "link" => std::os::unix::fs::symlink(base.join("other/font"), &dir).unwrap(),
+            "link to nothing" => std::os::unix::fs::symlink(base.join("gone"), &dir).unwrap(),
+            _ => {}
+        }
+        let roots = AutomationRoots::new(Some(&to), Some(&to)).unwrap().unwrap();
+        let reply = confine(Some(&roots), || {
+            let params = json!({"path": to.join("a/Font.glyphcraft")});
+            let asked = run(&mut s, "file.questions", json!({"command": "file.saveAs", "params": params}));
+            (asked, run(&mut s, "file.saveAs", params))
+        });
+        std::fs::remove_dir_all(&base).unwrap();
+        reply
+    };
+    let before = saved("folder");
+    assert_eq!(before.1["includedFilesLeft"][0]["include"], "../moved/rules.fea", "{before:?}");
+    for state in ["nothing", "file", "link", "link to nothing"] {
+        assert_eq!(saved(state), before, "{state}");
+    }
+}
+
 /// A text changed while its file might be read waits for it still: what became of the file since is not told.
 #[test]
 fn a_request_does_not_learn_whether_a_file_it_may_not_read_changed() {

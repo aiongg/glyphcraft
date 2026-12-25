@@ -741,6 +741,9 @@ fn a_save_while_one_types_in_an_entry_has_what_is_typed() {
     assert!(saved.font().unwrap().features.features[0].code.contains("# typed"));
     run(&mut t, "edit.undo", json!({}));
     assert_eq!(code(&t), "sub h by o;");
+    t.frames(4);
+    assert_eq!((code(&t), in_field(&mut t)), ("sub h by o;".to_string(), "sub h by o;".to_string()), "the field gives nothing back");
+    assert!(t.app.view.font_info.features.drafts.is_empty());
     let _ = std::fs::remove_file(&path);
 }
 

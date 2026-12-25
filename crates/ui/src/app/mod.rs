@@ -661,6 +661,7 @@ impl GlyphCraftApp {
                 if id == close::ANSWER {
                     // Also when it failed before the question took it: the next answer may be somebody else's.
                     self.closing.from_window = None;
+                    self.closing.pressed_for = None;
                 }
                 if origin == Origin::Person
                     && result.is_ok()

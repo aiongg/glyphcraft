@@ -19,14 +19,18 @@ use crate::app::{GlyphCraftApp, Msg};
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Shown(Option<(Purpose, Item, usize)>);
 
-/// Answers the question for `whose`.
+/// Answers the question that is open now for `whose`.
 fn post(app: &mut GlyphCraftApp, answer: Answer, whose: Scope) {
     let word = match answer {
         Answer::Save => "save",
         Answer::DontSave => "dontSave",
         Answer::Cancel => "cancel",
     };
+    app.closing.pressed_for = app.closing.asked();
     app.closing.from_window = Some(whose);
+    if let Some(ctx) = &app.window {
+        ctx.request_repaint();
+    }
     app.sent.push(Msg::Shell(CommandRef::with_params("window.closePrompt", json!({ "answer": word }))));
 }
 
