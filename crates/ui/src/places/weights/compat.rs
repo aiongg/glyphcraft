@@ -67,6 +67,7 @@ craft::ui::words! {
         apart: "glyphcraftCompatibility.apart" = "Other masters don't blend";
         /// Of two weights that are drawn, and of one that would be made from the others.
         in_order: template "glyphcraftCompatibility.inOrder" = "{heavy} is no bolder than {light}";
+        part_in_order: template "glyphcraftCompatibility.partInOrder" = "In {part}, {heavy} is no bolder than {light}";
         would_be: template "glyphcraftCompatibility.wouldBe" = "{heavy} would be no bolder than {light}";
         unlike: "glyphcraftCompatibility.unlike" = "No letter shows how it should change";
         no_part: template "glyphcraftCompatibility.noPart" = "{part} is not drawn in {weight}";
@@ -132,9 +133,12 @@ fn reason(why: &Why, words: &CompatWords, name: impl Fn(&str) -> String) -> Stri
         Why::Alone => words.alone.as_str().to_string(),
         Why::Apart => words.apart.as_str().to_string(),
         Why::Unlike => words.unlike.as_str().to_string(),
-        Why::Order { light, heavy } => {
+        Why::Order { light, heavy, part } => {
             let [light, heavy] = two(light, heavy);
-            words.in_order.fill(&[("light", &light), ("heavy", &heavy)])
+            match part {
+                Some(part) => words.part_in_order.fill(&[("part", part), ("light", &light), ("heavy", &heavy)]),
+                None => words.in_order.fill(&[("light", &light), ("heavy", &heavy)]),
+            }
         }
         Why::Would { light, heavy } => {
             let [light, heavy] = two(light, heavy);

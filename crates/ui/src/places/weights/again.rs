@@ -10,6 +10,8 @@
 //! is: [`Again::Copy`], which is said before anything happens. A copy into an empty weight is made without asking: nothing
 //! is lost.
 
+use std::collections::HashSet;
+
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::cmd::special_layers::{Begins, begins_from, keeps_its_parts};
 use glyphcraft_engine::components::align::{aligned_components, is_aligned};
@@ -54,8 +56,8 @@ pub enum Why {
     Alone,
     /// The other drawings do not blend with each other.
     Apart,
-    /// Of two that are drawn, layer ids, the heavier one is not bolder.
-    Order { light: String, heavy: String },
+    /// Of two that are drawn, layer ids, the heavier one is not bolder. `part`: in the letter of this name, which it is made of.
+    Order { light: String, heavy: String, part: Option<String> },
     /// The new one would not be bolder than the one before it, or the next one not bolder than it.
     Would { light: String, heavy: String },
     /// The letters that blend say nothing of one like this.
@@ -87,8 +89,7 @@ pub fn of(doc: &Doc, glyph: &Glyph, layer: &str) -> Again {
     };
     let Some(there) = glyph.layers.iter().find(|l| l.id == layer) else { return Again::Not(Why::Apart) };
     // A sign may be as thick in every weight. A letter is not, and one that is was not drawn for its weight yet.
-    let kind = doc.order.entry(name).map(|e| e.kind.plain());
-    let sign = matches!(kind, Some(Kind::Punctuation | Kind::Symbol | Kind::Mark | Kind::Other));
+    let sign = is_sign(doc, name);
     let as_it_is = |steps| match &copied {
         Some(from) => Again::Copy { of: from.clone(), steps, asks: !there.shapes.is_empty() },
         None => match no_bolder(font, glyph, &parts).filter(|_| !sign) {
@@ -101,13 +102,18 @@ pub fn of(doc: &Doc, glyph: &Glyph, layer: &str) -> Again {
     let others = glyph.layers.iter().filter(|l| l.is_master_layer() && l.id != layer && is_drawn(l) && heavier_only(font, &l.id, layer));
     let near: Vec<String> = others.map(|l| l.id.clone()).filter(|id| in_weight && copied.as_ref().is_none_or(|from| from == id)).collect();
     let Some((from, own)) = nearest(font, &near, layer).and_then(|id| Some((id, glyph.layer(id)?))) else { return as_it_is(steps) };
+    // A bar or an accent among the parts says nothing of the weight and the room of a letter.
+    let part =
+        parts_of(font, own).find(|part| !is_sign(doc, &part.name) && !is_blank(font, part)).or_else(|| parts_of(font, own).next().filter(|_| sign));
     // Parts bring the weight of their own letters; only the room they stand in is the other drawing's.
     if !own.shapes.iter().any(|s| matches!(s, Shape::Path(_))) {
         if copied.is_some() && (!is_aligned(font, own) || keeps_its_parts(font, glyph, own)) {
             if let Some(why) = undrawn_part(font, own, from, layer) {
                 return Again::Not(why);
             }
-            let Some((_, more)) = part_changes(font, own, from, layer) else { return Again::Follows(steps) };
+            let Some(more) = part.or_else(|| parts_of(font, own).next()).and_then(|part| wider(part, from, layer)) else {
+                return Again::Follows(steps);
+            };
             steps.push(step("spacing.setWidth", json!({ "glyphs": [name], "layer": layer, "value": (own.width + more).max(0.0).round() })));
         }
         return Again::Follows(steps);
@@ -117,12 +123,14 @@ pub fn of(doc: &Doc, glyph: &Glyph, layer: &str) -> Again {
         if let Some(why) = undrawn_part(font, own, from, layer) {
             return Again::Not(why);
         }
-        let Some((thicker, more)) = part_changes(font, own, from, layer) else { return as_it_is(steps) };
-        let part = first_part(own).and_then(|part| font.glyph(part)).filter(|_| !sign);
-        if let Some(why) = part.and_then(|part| out_of_order(font, part, (from, layer), stem(font, part, layer))) {
-            return Again::Not(why);
+        let changes = part.and_then(|part| Some((part, stem(font, part, from)?, stem(font, part, layer)?, wider(part, from, layer)?)));
+        let Some((part, was, is, more)) = changes else { return as_it_is(steps) };
+        if !is_sign(doc, &part.name)
+            && let Some(Why::Order { light, heavy, .. } | Why::Would { light, heavy }) = out_of_order(font, part, (from, layer), Some(is))
+        {
+            return Again::Not(Why::Order { light, heavy, part: Some(part.name.to_string()) });
         }
-        made.around_parts(thicker.unwrap_or(0.0), (own.width + more).max(0.0));
+        made.around_parts(is - was, (own.width + more).max(0.0));
         return made.done();
     }
     let Some(aim) = aim(doc, glyph, from, layer) else { return as_it_is(steps) };
@@ -165,21 +173,57 @@ fn nearest<'a>(font: &Font, parts: &'a [String], layer: &str) -> Option<&'a str>
     parts.iter().map(String::as_str).min_by(|a, b| off(a).total_cmp(&off(b)))
 }
 
-/// How much thicker the letter that is the first part of `own` is in `to` than in `from`, and how much wider.
-fn part_changes(font: &Font, own: &Layer, from: &str, to: &str) -> Option<(Option<f64>, f64)> {
-    let part = font.glyph(first_part(own)?)?;
-    let more = part.layer(to)?.width - part.layer(from)?.width;
-    Some((stem(font, part, to).zip(stem(font, part, from)).map(|(to, from)| to - from), more))
+/// Whether `name` is a sign, whose strokes may be as thick in every weight.
+fn is_sign(doc: &Doc, name: &str) -> bool {
+    let kind = doc.order.entry(name).map(|e| e.kind.plain());
+    matches!(kind, Some(Kind::Punctuation | Kind::Symbol | Kind::Mark | Kind::Other))
 }
 
-/// The first part of `own` with nothing to show in the weight `from` or `to`, though it is drawn in some weight. A blank, which is
-/// drawn in none, lacks nothing.
+/// Whether nothing is drawn for `glyph` in any weight, as for a space.
+fn is_blank(font: &Font, glyph: &Glyph) -> bool {
+    !font.masters.iter().any(|m| shows(font, glyph, &m.id))
+}
+
+fn shows(font: &Font, glyph: &Glyph, id: &str) -> bool {
+    Drawn::of(font, glyph, id).bounds.is_some()
+}
+
+/// The names of the glyphs `layer` is made of.
+fn part_names(layer: &Layer) -> impl Iterator<Item = &str> {
+    layer.shapes.iter().filter_map(|s| if let Shape::Component(c) = s { Some(c.glyph.as_str()) } else { None })
+}
+
+/// Those of them that the font has.
+fn parts_of<'a>(font: &'a Font, layer: &'a Layer) -> impl Iterator<Item = &'a Glyph> {
+    part_names(layer).filter_map(|name| font.glyph(name))
+}
+
+/// How much wider `part` is in `to` than in `from`.
+fn wider(part: &Glyph, from: &str, to: &str) -> Option<f64> {
+    Some(part.layer(to)?.width - part.layer(from)?.width)
+}
+
+/// The first glyph `own` is made of, in however many steps, that the font lacks or that has nothing to show in the weight `from` or
+/// `to`. One that is drawn in no weight, as a space is, lacks nothing.
 fn undrawn_part(font: &Font, own: &Layer, from: &str, to: &str) -> Option<Why> {
-    let shows = |part: &Glyph, id: &str| Drawn::of(font, part, id).bounds.is_some();
-    let parts = own.shapes.iter().filter_map(|s| if let Shape::Component(c) = s { font.glyph(&c.glyph) } else { None });
-    let mut empty = parts.filter_map(|part| Some((part, [to, from].into_iter().find(|id| !shows(part, id))?)));
-    let (part, weight) = empty.find(|(part, _)| font.masters.iter().any(|m| shows(part, &m.id)))?;
-    Some(Why::Part { part: part.name.to_string(), weight: weight.to_string() })
+    let mut todo: Vec<(String, [&str; 2])> = part_names(own).map(|name| (name.to_string(), [to, from])).collect();
+    todo.reverse();
+    let mut seen = HashSet::new();
+    while let Some((name, weights)) = todo.pop() {
+        for weight in weights {
+            if !seen.insert((name.clone(), weight)) {
+                continue;
+            }
+            let missing = || Some(Why::Part { part: name.clone(), weight: weight.to_string() });
+            let Some(part) = font.glyph(&name) else { return missing() };
+            if is_blank(font, part) {
+                continue;
+            }
+            let Some(layer) = part.layer(weight).filter(|_| shows(font, part, weight)) else { return missing() };
+            todo.extend(part_names(layer).map(|name| (name.to_string(), [weight, weight])));
+        }
+    }
+    None
 }
 
 /// Of the drawings `parts`, two that differ in their weight alone and of which the heavier one is not bolder: what is carried on
@@ -189,7 +233,7 @@ fn no_bolder(font: &Font, glyph: &Glyph, parts: &[String]) -> Option<Why> {
     row.sort_by(|a, b| a.0.total_cmp(&b.0));
     row.iter().enumerate().find_map(|(i, (_, a, light))| {
         let (_, _, heavy) = row.iter().skip(i + 1).find(|(_, b, heavy)| b - a < LEAST_STEP && heavier_only(font, light, heavy))?;
-        Some(Why::Order { light: (*light).to_string(), heavy: (*heavy).to_string() })
+        Some(Why::Order { light: (*light).to_string(), heavy: (*heavy).to_string(), part: None })
     })
 }
 
@@ -208,7 +252,7 @@ fn out_of_order(font: &Font, glyph: &Glyph, (from, layer): (&str, &str), made: O
         })
     };
     if let Some((light, heavy)) = wrong(&mut row, from) {
-        return Some(Why::Order { light, heavy });
+        return Some(Why::Order { light, heavy, part: None });
     }
     row.push((number_of(font, layer)?, made?, layer));
     wrong(&mut row, layer).map(|(light, heavy)| Why::Would { light, heavy })
@@ -337,10 +381,6 @@ pub fn bolder(font: &Font, a: &str, b: &str) -> Option<bool> {
         return None;
     }
     Some(number_of(font, a)? > number_of(font, b)?)
-}
-
-fn first_part(layer: &Layer) -> Option<&str> {
-    layer.shapes.iter().find_map(|s| if let Shape::Component(c) = s { Some(c.glyph.as_str()) } else { None })
 }
 
 /// Whether two masters differ in their weight and in nothing else.

@@ -619,24 +619,72 @@ fn a_bar_across_l(l: &[i32]) -> TestApp {
     t
 }
 
-/// The l in it is as bold as l is and stays where it is; the bar across it goes along with the room, which is that of l.
-#[test]
-fn a_letter_of_another_one_and_a_path_takes_its_room_from_that_one() {
-    let mut t = a_bar_across_l(&[40, 200, 240]);
-    click(&mut t, "Redraw from Other Masters");
-    let font = t.app.session.font().unwrap();
-    let black = &font.glyph("o").unwrap().layers[2];
-    let [Shape::Path(bar), Shape::Component(l)] = black.shapes.as_slice() else { panic!("{:?}", black.shapes) };
-    let middle = bar.nodes.iter().map(|n| n.x).sum::<f64>() / bar.nodes.len() as f64;
-    assert_eq!((black.width, l.affine().as_coeffs()[4]), (480.0, 0.0));
-    assert!((middle - 396.0).abs() <= 2.0, "330 of 400 is 396 of 480, not {middle}");
+/// A glyph `name` with a path in every weight and the parts `parts`.
+fn drawn_as(t: &mut TestApp, name: &str, parts: &[&str]) {
+    let s = &mut t.app.session;
+    s.execute("glyph.newGlyph", &json!({"name": name})).unwrap();
+    for layer in masters(s) {
+        s.execute("path.addRectangle", &json!({"glyph": name, "layer": layer, "x": 50, "y": 250, "width": 100, "height": 40})).unwrap();
+    }
+    s.edit("its parts", |font| {
+        for layer in &mut font.glyph_mut(name)?.layers {
+            layer.shapes.extend(parts.iter().map(|part| Shape::Component(Component::new(part, 0.0, 0.0))));
+        }
+        Ok(())
+    })
+    .unwrap();
 }
 
-/// An l that is not drawn in Black yet, or no bolder there than in Bold, says nothing of the bar and the room.
+/// The l in it is as bold as l is and stays where it is; the bar across it goes along with the room, which is that of l. So it
+/// is with a hyphen before the l, which is as thick in every weight and says nothing of a letter.
+#[test]
+fn a_letter_of_another_one_and_a_path_takes_its_room_from_that_one() {
+    for hyphen in [false, true] {
+        let mut t = a_bar_across_l(&[40, 200, 240]);
+        if hyphen {
+            drawn_as(&mut t, "hyphen", &[]);
+            t.app
+                .session
+                .edit("a hyphen before the l", |font| {
+                    for layer in font.glyph_mut("o")?.layers.iter_mut().take(2) {
+                        layer.shapes.insert(0, Shape::Component(Component::new("hyphen", 0.0, 0.0)));
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            t.frames(4);
+        }
+        click(&mut t, "Redraw from Other Masters");
+        let font = t.app.session.font().unwrap();
+        let black = &font.glyph("o").unwrap().layers[2];
+        let shapes = black.shapes.get(usize::from(hyphen)..).unwrap();
+        let [Shape::Path(bar), Shape::Component(l)] = shapes else { panic!("{:?}", black.shapes) };
+        let middle = bar.nodes.iter().map(|n| n.x).sum::<f64>() / bar.nodes.len() as f64;
+        assert_eq!((black.width, l.affine().as_coeffs()[4]), (480.0, 0.0), "{hyphen}");
+        assert!((middle - 396.0).abs() <= 2.0, "330 of 400 is 396 of 480, not {middle}");
+    }
+}
+
+/// An l that is not drawn in Black yet, or no bolder there than in Bold, says nothing of the bar and the room. That it is not
+/// drawn counts as well where it stands in a part that has a path of its own.
 #[test]
 fn a_letter_of_another_one_waits_until_that_one_is_drawn_for_the_weight() {
-    for (drawn, why) in [(false, "l is not drawn in Black"), (true, "Black would be no bolder than Bold")] {
+    let undrawn = "l is not drawn in Black";
+    for (drawn, within, why) in [(false, false, undrawn), (false, true, undrawn), (true, false, "In l, Black is no bolder than Bold")] {
         let mut t = a_bar_across_l(&[40, 200, 200]);
+        if within {
+            drawn_as(&mut t, "lbar", &["l"]);
+            t.app
+                .session
+                .edit("the l within a part", |font| {
+                    for layer in font.glyph_mut("o")?.layers.iter_mut().take(2) {
+                        layer.shapes.pop();
+                        layer.shapes.push(Shape::Component(Component::new("lbar", 0.0, 0.0)));
+                    }
+                    Ok(())
+                })
+                .unwrap();
+        }
         if !drawn {
             let black = masters(&t.app.session)[2].clone();
             t.app.session.execute("edit.delete", &json!({"glyph": "l", "layer": black, "shapes": [0]})).unwrap();
@@ -646,7 +694,7 @@ fn a_letter_of_another_one_waits_until_that_one_is_drawn_for_the_weight() {
         let button = element(&mut t, why);
         t.call("ui.click", json!({"element": button}));
         t.frames(4);
-        assert_eq!((steps(&t), boxes_or_none(&t, "o", 2)), (before, None), "{why}");
+        assert_eq!((steps(&t), boxes_or_none(&t, "o", 2)), (before, None), "{why}, {within}");
     }
 }
 
