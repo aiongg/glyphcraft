@@ -103,7 +103,7 @@ pub fn layer_shapes(cx: &PaintCx<'_>, layer: &Layer, metrics: &Metrics, unlike: 
             if let Some(mark) = &t.hollow {
                 let (list, shape) = if node.on_curve() {
                     let begins = if Some(i) == first { direction_from(path, &screen, i, true) } else { None };
-                    let warns = Hollow { node: mark.warn, ..*mark };
+                    let warns = Hollow { node: mark.warn, smooth: mark.warn, ..*mark };
                     let mark = if begins.is_some() && elsewhere.is_some() { &warns } else { mark };
                     let ends = !path.closed && (Some(i) == first || Some(i) == last);
                     if let Some(d) = direction_from(path, &screen, i, Some(i) == first).filter(|_| ends) {
@@ -179,7 +179,7 @@ fn node_mark(at: Pos2, smooth: bool, t: &Tokens) -> Shape {
 
 /// A node as a mark with an edge, `scale` times its size; an arrowhead along `begins`, a unit vector, at the start of a path.
 fn hollow_node(at: Pos2, smooth: bool, begins: Option<Vec2>, scale: f32, t: &Tokens, mark: &Hollow) -> Shape {
-    let edge = Stroke::new(mark.node_width, mark.node);
+    let edge = Stroke::new(mark.node_width, if smooth { mark.smooth } else { mark.node });
     if let Some(d) = begins {
         return Shape::convex_polygon(start_mark(at, d, smooth, scale * t.start_arrow_size / START_SIZE), mark.inside, edge);
     }
@@ -249,7 +249,7 @@ pub fn start_direction(path: &Path, i: usize, camera: &Camera) -> Option<Vec2> {
 
 /// The mark of the selected `node` where marks have an edge; `begins` as [`start_direction`] gives it.
 pub fn selected(at: Pos2, node: &Node, begins: Option<Vec2>, t: &Tokens, mark: &Hollow) -> Shape {
-    let full = Hollow { inside: t.tools.selection, node: t.tools.selection, handle: t.tools.selection, ..*mark };
+    let full = Hollow { inside: t.tools.selection, node: t.tools.selection, smooth: t.tools.selection, handle: t.tools.selection, ..*mark };
     if !node.on_curve() {
         return hollow_handle(at, t, &full);
     }

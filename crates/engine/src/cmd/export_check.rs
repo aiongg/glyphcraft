@@ -24,7 +24,7 @@ use glyphcraft_model::glyphdata::{GlyphData, validate};
 use glyphcraft_model::{Features, Font, Target};
 use serde_json::{Map, Value, json};
 
-use super::compile::{self, Dest, Job, Report, Request, Sink};
+use super::compile::{self, Dest, FontSource, Job, Report, Request, Sink};
 use super::features_check::{CheckContext, compile_entries};
 use super::features_compile::{entry_json, group, positions, snippet_of};
 use super::features_targets::{CheckTarget, check_targets};
@@ -317,6 +317,8 @@ pub(super) struct Subject<'a> {
     pub path: Option<&'a Path>,
     pub font: &'a Font,
     pub data: Arc<GlyphData>,
+    /// The included files changed in the document and not written yet.
+    pub include_texts: glyphcraft_fea::IncludeTexts,
     pub build: Build<'a>,
     /// Files may land outside the destination ([`Session::export_outside`]).
     pub outside: bool,
@@ -338,6 +340,15 @@ struct Checked {
 }
 
 impl Subject<'_> {
+    /// What the checks of the feature code read besides the font.
+    fn check_context(&self) -> CheckContext {
+        CheckContext {
+            glyph_data: self.data.clone(),
+            include_dir: self.path.and_then(super::shared::source_feature_dir),
+            include_texts: self.include_texts.clone(),
+        }
+    }
+
     /// Adds everything that stops this export, of at most `limit` of its jobs.
     fn check(&self, found: &mut Problems, limit: usize) -> Result<Checked> {
         glyph_names(self.font, found);
@@ -347,7 +358,8 @@ impl Subject<'_> {
                 let sink = Sink::new(&req.dest, false, self.outside)?;
                 let all = jobs.len();
                 let jobs = jobs.get(..limit).unwrap_or(jobs);
-                compile::check(self.font, self.title, self.path, &self.data, jobs, req, sink, &mut report, found)?;
+                let source = FontSource { title: self.title, path: self.path, include_texts: &self.include_texts };
+                compile::check(self.font, source, &self.data, jobs, req, sink, &mut report, found)?;
                 // A font refused for its glyphs never reached its feature code.
                 if !found.is_empty() && !found.has("features") {
                     let font = crate::export_steps::linked(self.font, self.path, &mut report.warnings)?;
@@ -369,7 +381,10 @@ impl Subject<'_> {
                 let font = crate::export_steps::linked(self.font, self.path, &mut warnings)?;
                 let own = glyphcraft_compile::var::with_subspace_settings(&font)?;
                 let font = own.as_ref().unwrap_or(&font);
-                let options = Options { glyph_data: glyphcraft_compile::DataRef(Some(self.data.clone())), ..compile::source_options(self.path) };
+                let options = Options {
+                    glyph_data: glyphcraft_compile::DataRef(Some(self.data.clone())),
+                    ..compile::source_options(self.path, &self.include_texts)
+                };
                 for &setting in settings.iter().take(limit) {
                     crate::work::check()?;
                     let label = setting.and_then(|i| font.instances.get(i)).map(|i| i.name.as_str());
@@ -416,7 +431,7 @@ impl Subject<'_> {
         let raw = json!({});
         let Ok(p) = Params::new("file.exportCheck", &raw) else { return };
         let Ok(values) = glyphcraft_compile::token_values(font, &self.data, &master.id) else { return };
-        let cx = CheckContext { glyph_data: self.data.clone(), include_dir: self.path.and_then(super::shared::source_feature_dir) };
+        let cx = self.check_context();
         if let Ok(list) = compile_entries(font, &font.features, &master.id, &cx, &values, &p) {
             features(found, font, None, &list);
         }
@@ -434,7 +449,7 @@ impl Subject<'_> {
         if glyphcraft_compile::var::feature_layout(font).is_err() {
             return Ok(());
         }
-        let cx = CheckContext { glyph_data: self.data.clone(), include_dir: self.path.and_then(super::shared::source_feature_dir) };
+        let cx = self.check_context();
         let mut targets = vec![CheckTarget::Variable];
         targets.extend(font.masters.iter().map(|m| CheckTarget::Master(m.id.clone())));
         let check = check_targets(font, &font.features, &cx, targets)?;
@@ -484,6 +499,7 @@ pub(super) fn subject<'a>(s: &Session, doc: &'a crate::DocState, build: Build<'a
         path: doc.path.as_deref(),
         font: &doc.font,
         data: s.glyph_data_of(doc)?,
+        include_texts: doc.changed_includes().clone(),
         build,
         outside: s.export_outside(),
     })

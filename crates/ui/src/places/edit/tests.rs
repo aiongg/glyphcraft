@@ -84,7 +84,13 @@ fn opened(session: Session, at: serde_json::Value) -> TestApp {
     t
 }
 
-/// What stands in the texts now, the offered one last.
+/// How many texts have a label on the canvas, the offered one among them.
+fn labels(t: &mut TestApp) -> usize {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    all["elements"].as_array().unwrap().iter().filter(|e| e["label"].as_str().is_some_and(|name| name.starts_with("Move Line"))).count()
+}
+
+/// What stands in the person's texts now, without the offered one.
 fn written(t: &TestApp) -> Vec<String> {
     let state = crate::places::frame::work::whole("edit", t.app.places.as_ref().unwrap().first.made["edit"].as_ref());
     let texts = state["texts"]["texts"].clone();
@@ -849,7 +855,7 @@ fn resize(t: &mut TestApp, size: &str) {
 }
 
 /// What one has in hand stays where it is on the screen when the text gets another size or weight. That is the held letter,
-/// also after the view was brought near it. With the caret or nothing, another size keeps the beginning of the line, and
+/// also after the view was brought near it, while the line has room on the paper. With the caret or nothing, another size keeps the beginning of the line, and
 /// another weight the middle of the text.
 #[test]
 fn a_change_of_the_look_leaves_what_one_has_in_hand_in_place() {
@@ -871,6 +877,10 @@ fn a_change_of_the_look_leaves_what_one_has_in_hand_in_place() {
             if near {
                 t.ok("engine.execute", json!({"command": "view.zoomToActiveLayer", "params": {}}));
                 t.frames(3);
+            } else if hand == "letter" {
+                // Room for a larger line: the view follows one that grows out of the paper.
+                let at = foot(&t);
+                swipe(&mut t, at, vec2(0.0, 80.0));
             }
             let (before, size) = (if begins { start(&mut t) } else { foot(&t) }, stands(&t).0);
             match hand {
@@ -1587,13 +1597,11 @@ fn a_letter_no_text_has_is_offered_in_a_line_of_its_own() {
     key(&mut t, "Escape", json!({}));
     go(&mut t, json!({"place": "edit", "glyph": "H", "fit": false}));
     t.frames(4);
-    let texts = written(&t);
-    assert!(texts.len() == 2 && texts[0] == "nn" && texts[1].contains('H'), "{texts:?}");
+    assert_eq!((written(&t), labels(&mut t), held(&t)), (vec!["nn".to_string()], 2, "H".to_string()));
     go(&mut t, json!({"place": "edit", "glyph": "p", "fit": false}));
     t.frames(4);
-    let texts = written(&t);
-    assert!(texts.len() == 2 && texts[1].contains('p'), "the next one takes its place: {texts:?}");
-    assert!(saved(&mut t, "offer").contains('p'), "what shows is what the file holds");
+    assert_eq!((written(&t), labels(&mut t), held(&t)), (vec!["nn".to_string()], 2, "p".to_string()), "the next one takes its place");
+    assert!(!saved(&mut t, "offer").contains('p'), "nobody wrote it");
 }
 
 /// The word another place shows comes along, also where a text here has the letter; a text that has the word is used.
@@ -1609,12 +1617,16 @@ fn a_letter_opened_from_a_word_stands_in_that_word() {
     t.frames(6);
     let focus = |t: &TestApp| t.app.places.as_ref().unwrap().first.focus.clone();
     assert_eq!((&*focus(&t).glyph, focus(&t).weight), ("n", 2));
-    assert!(saved(&mut t, "word").contains("hon"));
-    let before = written(&t);
+    assert_eq!((written(&t), labels(&mut t)), (vec!["nn".to_string()], 2));
     go(&mut t, at);
     t.frames(6);
     assert_eq!(&*focus(&t).glyph, "n");
-    assert_eq!(written(&t), before, "nothing is offered twice");
+    assert_eq!(labels(&mut t), 2, "nothing is offered twice");
+    key(&mut t, "t", json!({}));
+    t.ok("ui.text", json!({"text": "H"}));
+    t.frames(4);
+    let texts = written(&t);
+    assert!(texts.len() == 2 && texts[0] == "nn" && texts[1].replace('H', "") == "hon", "it is the person's once it is written in: {texts:?}");
 }
 
 fn tool(t: &TestApp) -> &'static str {
@@ -2264,7 +2276,7 @@ fn all_masters_stand_over_the_word_which_stays() {
     let (before, had) = (steps(&t), named(&t));
     t.ok("engine.execute", json!({"command": "edit.showAllMasters", "params": {}}));
     t.frames(8);
-    assert_eq!((written(&t), held(&t), steps(&t)), (vec!["noh".to_string(), "o\no".to_string()], "o".to_string(), before));
+    assert_eq!((written(&t), held(&t), steps(&t)), (vec!["noh".to_string()], "o".to_string(), before));
     let focus = t.app.places.as_ref().unwrap().first.focus.clone();
     assert_eq!(named(&t), had.map(|count| count + 1), "each line has its name");
     assert_eq!((&*focus.glyph, focus.weight), ("o", 0));
@@ -2279,7 +2291,7 @@ fn all_masters_stand_over_the_word_which_stays() {
     let next = bold.center().y + up(&t, 250.0) - up(&t, ascender);
     assert!(numbers.bottom() <= next, "{numbers:?} {next}");
     press(&mut t, "Delete Line");
-    assert_eq!((written(&t), held(&t)), (vec!["noh".to_string()], "o".to_string()));
+    assert_eq!((written(&t), held(&t), labels(&mut t)), (vec!["noh".to_string()], "o".to_string(), 1));
     let bad = json!({"command": "edit.showAllMasters", "params": {"glyph": "nothing"}});
     assert!(t.error("engine.execute", bad).contains("nothing"), "a letter the font lacks");
 }
@@ -2362,14 +2374,13 @@ fn escape_lets_go_and_stays() {
 /// With Select, Escape lets go of the letter and takes no line away.
 #[test]
 fn escape_takes_no_line_away() {
-    let mut t = edit_of(with_text("no", 200.0));
+    let mut t = edit_of(with_text("no", 100.0));
     go(&mut t, json!({"place": "edit", "glyph": "H", "fit": false}));
     t.frames(4);
-    let before = written(&t);
-    assert_eq!(before.len(), 2);
+    assert_eq!(labels(&mut t), 2);
     key(&mut t, "Escape", json!({}));
     t.frames(4);
-    assert_eq!(written(&t), before);
+    assert_eq!((written(&t), labels(&mut t)), (vec!["no".to_string()], 2));
 }
 
 /// The numbers under the held letter go out of sight with it, above and below.
@@ -2416,25 +2427,165 @@ fn one_scrolls_on_past_the_held_letter_while_a_tool_draws() {
     }
 }
 
-/// A click beside the held letter leaves it open; the one next to it opens with a click on its black, or with two beside it.
+/// While a letter is open, a click in the room of another one opens that, on its black or in its white, with points selected
+/// or without. In the room of the open one, and on what belongs to it, it stays.
 #[test]
-fn the_next_letter_opens_with_a_click_on_it_or_two_beside_it() {
-    let at = |x: f64| {
-        let t = edit_of(with_text("no", 600.0));
-        let at = on_screen(&t, x, 250.0);
-        (t, at)
+fn a_click_in_the_room_of_another_letter_opens_it() {
+    // n is 480 wide with its black from 50 to 450; the black of o goes from 40 to 460 in its room.
+    for (what, x, y, points, then) in [
+        ("the white of o before its black", 500.0, 250.0, false, "o"),
+        ("the white of o over its black", 700.0, 600.0, false, "o"),
+        ("the same with points selected", 700.0, 600.0, true, "o"),
+        ("the black of o", 700.0, 250.0, true, "o"),
+        ("the white of n", 470.0, 250.0, true, "n"),
+        ("the black of n", 250.0, 250.0, false, "n"),
+    ] {
+        let mut t = edit_of(with_text("no", 400.0));
+        if points {
+            chord(&mut t, "a");
+            assert!(!t.app.tools.selection.is_empty(), "{what}");
+        }
+        let at = on_screen(&t, x, y);
+        click(&mut t, at);
+        assert_eq!(held(&t), then, "{what}");
+    }
+}
+
+/// What belongs to the open letter keeps a click also in the room of another one: a node, a side, a guide.
+#[test]
+fn what_belongs_to_the_open_letter_goes_before_the_room_of_another() {
+    // n is 300 wide and its black goes to 450, into the room of o, whose black goes from 340 to 760.
+    for (what, x, y, then) in [
+        ("a node of n", 450.0, 500.0, "n"),
+        ("a side of n", 450.0, 250.0, "n"),
+        ("a guide of n", 600.0, 650.0, "n"),
+        ("the white beside them", 600.0, 575.0, "o"),
+        ("the black of o", 700.0, 250.0, "o"),
+    ] {
+        let mut s = with_text("no", 400.0);
+        s.execute("spacing.setWidth", &json!({"glyphs": ["n"], "value": 300})).unwrap();
+        s.execute("guide.add", &json!({"glyph": "n", "x": 0, "y": 650, "angle": 0})).unwrap();
+        let mut t = edit_of(s);
+        let at = on_screen(&t, x, y);
+        click(&mut t, at);
+        assert_eq!(held(&t), then, "{what}");
+    }
+}
+
+/// Only a plain click of Select opens the letter whose white it is on: not a drag, however short, not one with Shift or Cmd,
+/// and not one of Lasso. A double click does.
+#[test]
+fn a_drag_and_a_click_with_a_key_in_the_white_of_another_letter_leave_it() {
+    let away = |by: f32| move |t: &mut TestApp, at: egui::Pos2| drag(t, egui::PointerButton::Primary, at, at + vec2(by, 0.0));
+    let with = |params: Value| {
+        move |t: &mut TestApp, at: egui::Pos2| {
+            let mut params = params.clone();
+            (params["x"], params["y"]) = (json!(at.x), json!(at.y));
+            t.ok("ui.click", params);
+            t.frames(4);
+        }
     };
-    // The room of n ends at 480, and the black of o begins 40 further on.
-    let (mut t, beside) = at(500.0);
-    click(&mut t, beside);
+    let lasso = |t: &mut TestApp, at: egui::Pos2| {
+        key(t, "l", json!({}));
+        click(t, at);
+    };
+    let ways: [(&str, &dyn Fn(&mut TestApp, egui::Pos2), &str); 8] = [
+        ("a hand that shakes", &away(1.0), "o"),
+        ("a drag of 4 points", &away(4.0), "n"),
+        ("a drag of 5 points", &away(5.0), "n"),
+        ("a long drag", &away(60.0), "n"),
+        ("Shift", &with(json!({"mods": ["shift"]})), "n"),
+        ("Cmd", &with(json!({"mods": ["cmd"]})), "n"),
+        ("Lasso", &lasso, "n"),
+        ("a double click", &with(json!({"count": 2})), "o"),
+    ];
+    for (what, does, then) in ways {
+        let mut t = edit_of(with_text("no", 400.0));
+        let at = on_screen(&t, 700.0, 600.0);
+        does(&mut t, at);
+        t.frames(4);
+        assert_eq!(held(&t), then, "{what}");
+    }
+}
+
+/// The room of a letter opens it wherever the letter stands: a second time in the line, in another line, or with nothing drawn.
+#[test]
+fn the_white_opens_the_same_letter_again_one_of_another_line_and_a_space() {
+    let mut t = edit_of(with_text("nn", 400.0));
+    let (at, second) = (on_screen(&t, 720.0, 600.0), on_screen(&t, 480.0, 0.0));
+    click(&mut t, at);
     assert_eq!(held(&t), "n");
-    let (mut t, on) = at(700.0);
-    click(&mut t, on);
-    assert_eq!(held(&t), "o");
-    let (mut t, beside) = at(500.0);
-    t.ok("ui.click", json!({"x": beside.x, "y": beside.y, "count": 2}));
-    t.frames(4);
-    assert_eq!(held(&t), "o");
+    assert!((on_screen(&t, 0.0, 0.0) - second).length() < 3.0, "the second n is open");
+
+    // The lines are at least an em apart; the black of o begins at 40.
+    let mut t = edit_of(with_text("n\no", 200.0));
+    let at = on_screen(&t, 20.0, -750.0);
+    click(&mut t, at);
+    assert_eq!(held(&t), "o", "a line below");
+
+    let mut s = with_text("n o", 400.0);
+    s.edit("a space", |font| {
+        font.add_glyph("space", Vec::new(), 300.0)?;
+        let mut layers = font.glyph("n").map(|n| n.layers.clone()).unwrap_or_default();
+        for layer in &mut layers {
+            (layer.shapes, layer.width) = (Vec::new(), 300.0);
+        }
+        font.glyph_mut("space")?.layers = layers;
+        Ok(())
+    })
+    .unwrap();
+    s.execute("glyph.setUnicodes", &json!({"glyphs": ["space"], "unicodes": ["0020"]})).unwrap();
+    let mut t = edit_of(s);
+    let at = on_screen(&t, 630.0, 250.0);
+    click(&mut t, at);
+    assert_eq!(held(&t), "space");
+}
+
+/// A number typed and not entered is kept when the click that opens another letter ends the typing.
+#[test]
+fn a_number_typed_before_the_click_on_another_letter_is_kept() {
+    let mut t = edit_of(with_text("no", 400.0));
+    let at = on_screen(&t, 700.0, 600.0);
+    let id = numbers(&mut t, "Width").remove(0);
+    t.ok("ui.click", json!({"element": id}));
+    t.frames(3);
+    t.ok("ui.text", json!({"text": "500"}));
+    click(&mut t, at);
+    assert_eq!((held(&t).as_str(), sides(&t, "n", 0).1), ("o", 500.0));
+}
+
+/// The lines of the heights that a frame paints over the whole paper in `color`.
+fn height_lines(t: &mut TestApp, color: egui::Color32) -> usize {
+    t.frames.record_paint();
+    t.frame();
+    let mut paint = t.frames.take_paint().unwrap();
+    // Nobody draws this frame; egui wants to be told that its textures are not needed.
+    paint.textures_delta.clear();
+    let wide = t.app.view.canvas.rect.width() * 0.9;
+    let is = |s: &egui::Shape| matches!(s, egui::Shape::LineSegment { points: [a, b], stroke } if a.y == b.y && (a.x - b.x).abs() > wide && stroke.color == color);
+    paint.shapes.iter().filter(|s| is(&s.shape)).count()
+}
+
+/// Edit draws the heights in the color of the theme, or in the one the person chose for this appearance.
+#[test]
+fn the_height_lines_have_the_chosen_color() {
+    let mut t = edit_of(with_text("no", 200.0));
+    let set = |t: &mut TestApp, id: &str, to: Value| {
+        t.ok("engine.execute", json!({"command": "settings.set", "params": {"id": id, "value": to}}));
+        t.frames(3);
+    };
+    let red = egui::Color32::from_rgb(0xff, 0, 0);
+    let all = height_lines(&mut t, LIGHT.level);
+    assert!(all >= 4, "{all}");
+    set(&mut t, "appearance.color.metricLines.dark", json!("#ff0000"));
+    assert_eq!((height_lines(&mut t, LIGHT.level), height_lines(&mut t, red)), (all, 0), "that is for a dark window");
+    set(&mut t, "appearance.color.metricLines.light", json!("#ff0000"));
+    assert_eq!((height_lines(&mut t, LIGHT.level), height_lines(&mut t, red)), (0, all));
+    set(&mut t, "appearance.guideOpacity", json!(50));
+    assert_eq!(height_lines(&mut t, red.gamma_multiply(0.5)), all);
+    t.ok("engine.execute", json!({"command": "settings.resetColors", "params": {}}));
+    t.frames(3);
+    assert_eq!(height_lines(&mut t, LIGHT.level.gamma_multiply(0.5)), all);
 }
 
 /// While no letter is held there are no points to let go of: one click in the room of a letter opens it, black or not.

@@ -159,7 +159,7 @@ impl FeaturesPlace {
         if let Some(wake) = setting.wake {
             ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(wake.clamp(0.01, 5.0)));
         }
-        let entry = model.entry.as_ref().filter(|e| e.key.kind == EntryKind::Feature && self.files.chosen.is_none());
+        let entry = model.entry.as_ref().filter(|e| e.key.kind == EntryKind::Feature && !self.elsewhere());
         let tag = self.files.chosen.clone().or_else(|| entry.map(|e| e.key.name.clone()));
         let left = paper.left() + SIDE + LABEL;
         let width = (paper.right() - SIDE - left).max(40.0);
