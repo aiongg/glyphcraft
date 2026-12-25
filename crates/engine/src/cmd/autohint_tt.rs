@@ -18,6 +18,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use glyphcraft_compile::Options;
+use glyphcraft_compile::export_params::exported_order;
 use glyphcraft_compile::points::outline_point_indexes;
 use glyphcraft_hinting::control::{self, ControlInstructions};
 use glyphcraft_hinting::settings::{hint_master_at, hint_masters, stated_tt_counts_differ};
@@ -114,7 +115,7 @@ fn run(s: &mut Session, v: &Value) -> Result<Value> {
         }
         runs.push((master, settings));
     }
-    let outcome = hint_masters_layers(&p, font, &glyphs, &runs, p.bool_or("hintAll", true)?)?;
+    let outcome = hint_masters_layers(&p, font, &glyphs, &runs, instance, p.bool_or("hintAll", true)?)?;
     store(s, "Autohint TrueType", runs.first().map(|(m, _)| m.as_str()), outcome)
 }
 
@@ -140,14 +141,22 @@ fn autohint_glyph_cmd(s: &mut Session, v: &Value) -> Result<Value> {
         let settings = HintSettings::for_master(font, &master).map_err(|e| p.bad(format!("the hinting parameters cannot be read: {e}")))?;
         runs.push((master, settings));
     }
-    let outcome = hint_masters_layers(&p, font, &glyphs, &runs, true)?;
+    let outcome = hint_masters_layers(&p, font, &glyphs, &runs, None, true)?;
     store(s, "Autohint", runs.first().map(|(m, _)| m.as_str()), outcome)
 }
 
 /// Hints `glyphs` on the layer of each master of `runs`, with that master's settings, without
 /// changing the font. With `hint_all` false a layer that has instructions is left. The rows of
 /// every master but the first name their layer.
-fn hint_masters_layers(p: &Params, font: &Font, glyphs: &[String], runs: &[(String, HintSettings)], hint_all: bool) -> Result<Outcome> {
+/// Control instructions name the glyphs of the export of the instance at `instance`, or of each master without one.
+fn hint_masters_layers(
+    p: &Params,
+    font: &Font,
+    glyphs: &[String],
+    runs: &[(String, HintSettings)],
+    instance: Option<usize>,
+    hint_all: bool,
+) -> Result<Outcome> {
     let mut all = Outcome::default();
     for (i, (master, settings)) in runs.iter().enumerate() {
         let has_hints = |name: &String| {
@@ -155,7 +164,8 @@ fn hint_masters_layers(p: &Params, font: &Font, glyphs: &[String], runs: &[(Stri
             !hint_all && font.glyph(name).and_then(|g| g.layer(master)).is_some_and(|l| tt_instructions(l).map_or(true, |list| !list.is_empty()))
         };
         let (kept, todo): (Vec<String>, Vec<String>) = glyphs.iter().cloned().partition(has_hints);
-        let mut out = hint_layers(p, font, &todo, master, settings)?;
+        let target = instance.map_or_else(|| Target::Master(master.clone()), Target::Instance);
+        let mut out = hint_layers(p, font, &todo, master, settings, &target)?;
         out.skipped.extend(kept.iter().map(|name| json!({"glyph": name, "reason": "the layer already has TrueType instructions"})));
         if i > 0 {
             // A locked glyph is listed once.
@@ -192,8 +202,8 @@ struct Prepared {
 
 /// Reads the TTFAutohint options and control instructions of `settings` and measures the zones of
 /// each script. Options the autohinter does not apply go to `out.ignored`, the measure's warnings
-/// to `out.warnings`.
-fn prepare(p: &Params, font: &Font, settings: &HintSettings, out: &mut Outcome) -> Result<Prepared> {
+/// to `out.warnings`. Control instructions name the glyphs of the font exported at `target`.
+fn prepare(p: &Params, font: &Font, settings: &HintSettings, target: &Target, out: &mut Outcome) -> Result<Prepared> {
     let options = match settings.tt_autohint_options.as_deref() {
         Some(text) => {
             let (o, ignored) = TtAutohintOptions::parse(text).map_err(|e| p.bad(format!("the TTFAutohint options cannot be read: {e}")))?;
@@ -207,10 +217,12 @@ fn prepare(p: &Params, font: &Font, settings: &HintSettings, out: &mut Outcome) 
         Some(text) => control::parse(text).map_err(|e| p.bad(format!("the TTFAutohint control instructions cannot be read: {e}")))?,
         None => ControlInstructions::default(),
     };
-    // Glyph indexes count in the font's export order.
-    let resolved =
-        control.resolve_glyphs(&control::font_order(font)).map_err(|e| p.bad(format!("the TTFAutohint control instructions cannot be read: {e}")))?;
-    out.warnings.extend(resolved);
+    if !control.lines.is_empty() || !control.styles.is_empty() {
+        let order = exported_order(font, target, &Options::default())
+            .map_err(|e| p.bad(format!("the TTFAutohint control instructions name glyphs of a font that cannot be exported: {e}")))?;
+        let resolved = control.resolve_exported(&order).map_err(|e| p.bad(format!("the TTFAutohint control instructions cannot be read: {e}")))?;
+        out.warnings.extend(resolved);
+    }
     let mut prepared = settings.clone();
     let measured = prepare_settings_with(font, &mut prepared, &options, &control);
     out.warnings.extend(measured.warnings.iter().cloned());
@@ -218,13 +230,13 @@ fn prepare(p: &Params, font: &Font, settings: &HintSettings, out: &mut Outcome) 
     Ok(Prepared { settings: prepared, options, by_glyph, measured })
 }
 
-/// Hints `glyphs`, but the locked ones, on their `master` layers without changing the font.
-fn hint_layers(p: &Params, font: &Font, glyphs: &[String], master: &str, settings: &HintSettings) -> Result<Outcome> {
+/// Hints `glyphs`, but the locked ones, on their `master` layers without changing the font, for its export at `target`.
+fn hint_layers(p: &Params, font: &Font, glyphs: &[String], master: &str, settings: &HintSettings, target: &Target) -> Result<Outcome> {
     if glyphs.len() > MAX_GLYPHS_PER_RUN {
         return Err(p.bad(format!("{} glyphs: one run hints at most {MAX_GLYPHS_PER_RUN}", glyphs.len())));
     }
     let mut out = Outcome::default();
-    let prep = prepare(p, font, settings, &mut out)?;
+    let prep = prepare(p, font, settings, target, &mut out)?;
     let column = font.master(master).ok().map(|m| delta_column_key(&m.location));
     crate::work::plan(glyphs.len());
     for name in glyphs {
@@ -283,7 +295,7 @@ fn hint_special_layers(p: &Params, font: &Font, glyphs: &[String], layer_id: &st
             if let Some(at) = &at {
                 interpolate_tt_values(font, &mut settings, at, &mut out.warnings);
             }
-            let prep = prepare(p, font, &settings, &mut out)?;
+            let prep = prepare(p, font, &settings, &Target::Master(layer.master.clone()), &mut out)?;
             cache.insert(key.clone(), prep);
         }
         let Some(prep) = cache.get(&key) else { continue };

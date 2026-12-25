@@ -372,3 +372,51 @@ fn hint_tt_autohint_glyph_interpolates_zones_only_between_masters_that_state_as_
         assert_eq!(hints.iter().filter(|h| h.kind() == Some("TTSnap")).count(), snaps, "{r}");
     }
 }
+
+/// An index in control instructions is a glyph's place in the exported font, whatever the parameters leave out or rename
+/// there, for the masters and for an instance with parameters of its own.
+#[test]
+fn control_instructions_count_glyphs_as_the_export_does() {
+    use glyphcraft_compile::{Flavour, Options, compile};
+    use glyphcraft_engine::model::Target;
+    use glyphcraft_engine::model::plist::Array;
+    let list = |name: &str, item: &str| Param::new(name, Plist::Array(Array { items: vec![Plist::String(item.into())], ..Array::default() }));
+    let index = |s: &Session, target: &Target, name: &str| {
+        let made = compile(s.font().unwrap(), target, Flavour::TrueType, &Options::default()).unwrap();
+        made.glyph_order.iter().position(|g| g == name).unwrap()
+    };
+    let master = Target::Master("m01".into());
+    for (param, name) in [(list("Remove Glyphs", "H"), "l"), (list("Rename Glyphs", "l=ell"), "ell"), (list("Keep Glyphs", "l"), "l")] {
+        let what = param.name.clone();
+        let mut s = session();
+        let before = index(&s, &master, "l");
+        s.edit("parameter", |font| {
+            Arc::make_mut(&mut font.info).params.0.push(param);
+            Ok(())
+        })
+        .unwrap();
+        let at = index(&s, &master, name);
+        assert!(at != before || name != "l", "{what} moves the glyph");
+        run(&mut s, "autohint.tt.run", json!({"glyphs": ["l"], "controlInstructions": format!("{at} nodir 0, 1, 2, 3")}));
+        assert_eq!(hint_count(&s, "l"), 0, "{what}: glyph {at} is `l`");
+        run(&mut s, "autohint.tt.run", json!({"glyphs": ["l"], "controlInstructions": format!("{name} nodir 0, 1, 2, 3")}));
+        assert_eq!(hint_count(&s, "l"), 0, "{what}: `{name}` is `l`");
+    }
+
+    let mut s = session();
+    let before = index(&s, &master, "l");
+    let param = list("Remove Glyphs", "H");
+    s.edit("instance", |font| {
+        let mut inst = Instance { name: "Regular".into(), location: vec![400.0], ..Instance::default() };
+        inst.params.0.push(param);
+        Arc::make_mut(&mut font.instances).push(inst);
+        Ok(())
+    })
+    .unwrap();
+    let last = s.font().unwrap().instances.len() - 1;
+    let at = index(&s, &Target::Instance(last), "l");
+    assert_ne!(at, before);
+    let control = json!({"glyphs": ["l"], "instance": "Regular", "controlInstructions": format!("{at} nodir 0, 1, 2, 3")});
+    run(&mut s, "autohint.tt.run", control);
+    assert_eq!(hint_count(&s, "l"), 0, "the instance's own parameters count");
+}
