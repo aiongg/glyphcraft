@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use craft::ui::contract::PlainData;
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_engine::cmd::every_master::LOCKED_PATH;
 use glyphcraft_engine::model::glyph_order;
 use serde_json::{Map, Value, json};
 
@@ -284,6 +285,8 @@ craft::ui::words! {
         width_kept: template "glyphcraftNotice.widthKept" = "Width left as it was: {names}";
         /// The locked glyphs a command on several glyphs left out.
         locked: template "glyphcraftNotice.locked" = "Locked, left as they were: {names}";
+        /// The glyphs whose paths were not merged, since a locked one would have changed.
+        locked_path: template "glyphcraftNotice.lockedPath" = "Not merged, a locked path would change: {names}";
         /// After a command that added glyphs.
         added: count "glyphcraftNotice.added" = "{n} added" | "{n} added";
         replaced: count "glyphcraftNotice.replaced" = "{n} replaced" | "{n} replaced";
@@ -392,7 +395,15 @@ pub(crate) fn locked_notice(t: &Tongue, font: &glyphcraft_engine::model::Font, r
     let batched = reply.get("results").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     let skipped = std::iter::once(reply).chain(batched).filter_map(|r| r.get("skipped").and_then(Value::as_array)).flatten();
     let mut seen = HashSet::new();
-    let names: Vec<&str> = skipped
+    let by_path = |entry: &&Value| entry.get("reason").and_then(Value::as_str) == Some(LOCKED_PATH);
+    let (paths, others): (Vec<&Value>, Vec<&Value>) = skipped.partition(by_path);
+    let mut names: Vec<&str> = paths.iter().filter_map(|entry| entry.get("glyph")?.as_str()).collect();
+    names.dedup();
+    if !names.is_empty() {
+        return Some(t.words::<NoticeWords>().locked_path.fill(&[("names", listed(&names).as_str())]));
+    }
+    let names: Vec<&str> = others
+        .into_iter()
         .filter_map(|entry| entry.as_str().or_else(|| entry.get("glyph").and_then(Value::as_str)))
         .filter(|name| font.glyph(name).is_some_and(|g| g.info.locked) && seen.insert(*name))
         .collect();

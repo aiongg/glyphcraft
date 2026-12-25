@@ -6,7 +6,7 @@ Each entry is a choice GlyphCraft made where no written source says what the ref
 
 To add a guess, append a sentence to the row's `guesses` list and run `cargo xtask guesses`. A live command whose status is `inferred` or `memory` must have at least one entry, unless its row says `own = true` (no counterpart in the reference app). **Live** is yes when the row is a command registered in the engine or the shell; it is – for other row kinds.
 
-**4805 guesses on 2211 rows (956 of them live commands).**
+**4806 guesses on 2211 rows (956 of them live commands).**
 
 ## `00-app-basics.toml`
 
@@ -2167,6 +2167,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `path.removeOverlap` | M3 | handbook | yes | A corner node that a coincident edge of another path leaves on a straight line counts as a point the merge left there and is dropped. |
 | `path.removeOverlap` | M3 | handbook | yes | A piece of the result narrower than one grid unit is rounded away rather than kept as a sliver. |
 | `path.removeOverlap` | M3 | handbook | yes | The result keeps the earlier contour order and start points by default (keepContourOrder): unchanged paths keep their place exactly, merged ones are placed by their top point as AFDKO's checkoutlinesufo places them. |
+| `path.removeOverlap` | M3 | handbook | yes | A glyph in which Remove Overlap or a boolean would change a locked path is left alone in every master the command runs on, with the reason; a locked path that would come through unchanged is not mentioned. Filters, the outline check's repairs, commands on files and an export merge locked paths. |
 | `filter.target.editViewTextSelection` (behavior) | M3 | handbook | – | A glyph shown twice in the selection is filtered once per layer it shows; the layer is the one each glyph's item shows. |
 | `filter.target.visibleLayerOnly` (behavior) | M3 | handbook | – | A filter changes the visible layer of each targeted glyph unless `layers` is given; the handbook says only "normally". |
 | `filter.target.headlessExplicitTargets` (behavior) | M3 | inferred | – | Filters change paths only, not components, and a run over many glyphs is one undo step (11-filters open questions). |

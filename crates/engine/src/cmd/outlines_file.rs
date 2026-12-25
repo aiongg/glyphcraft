@@ -539,7 +539,7 @@ fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputR
             return Err(EngineError::Unsupported("the outline check's repairs on a source are audit.checkOutlines".into()));
         }
         OutlineAction::RemoveOverlaps => {
-            steps.push(("path.removeOverlapForAllMasters", json!({"glyphs": glyphs, "keepContourOrder": o.keep_contour_order})))
+            steps.push(("path.removeOverlapForAllMasters", json!({"glyphs": glyphs, "keepContourOrder": o.keep_contour_order, "ignoreLocks": true})))
         }
         OutlineAction::CorrectDirection => match o.winding {
             Winding::Auto | Winding::PostScript => steps.push(("path.correctPathDirectionForAllMasters", json!({"glyphs": glyphs}))),

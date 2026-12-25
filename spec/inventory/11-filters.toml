@@ -886,7 +886,7 @@ label = "Remove Overlap"
 menu = ["Path"]
 shortcut = "Cmd+Shift+O"
 kind = "engine"
-params = "{glyph: name, layer?: id, side?, shapes?: [index]} | {glyphs: [names], layer?: id | layers?: [ids]}, keepOpenPaths?: bool = false, keepContourOrder?: bool = true → {glyphs, skipped, selection?}"
+params = "{glyph: name, layer?: id, side?, shapes?: [index]} | {glyphs: [names], layer?: id | layers?: [ids]}, keepOpenPaths?: bool = false, keepContourOrder?: bool = true, ignoreLocks?: bool = false → {glyphs, skipped, selection?}"
 area = "path-ops"
 milestone = "M3"
 summary = "Unions overlapping closed paths into non-overlapping outlines. Works on the selected paths, or on all paths of the layer when nothing is selected or when several glyphs are targeted. Filter-registry entry for the Path menu command; the shortcut is given in the Font View and Reusing Shapes chapters."
@@ -899,6 +899,7 @@ guesses = [
   "A corner node that a coincident edge of another path leaves on a straight line counts as a point the merge left there and is dropped.",
   "A piece of the result narrower than one grid unit is rounded away rather than kept as a sliver.",
   "The result keeps the earlier contour order and start points by default (keepContourOrder): unchanged paths keep their place exactly, merged ones are placed by their top point as AFDKO's checkoutlinesufo places them.",
+  "A glyph in which Remove Overlap or a boolean would change a locked path is left alone in every master the command runs on, with the reason; a locked path that would come through unchanged is not mentioned. Filters, the outline check's repairs, commands on files and an export merge locked paths.",
 ]
 observe = [
   "Draw an H of three overlapping rectangles, one of them with an extra node on a straight side, and run Remove Overlap: which points on straight sides are left, and where does the result start?",

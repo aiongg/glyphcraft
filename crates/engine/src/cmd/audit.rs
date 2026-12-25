@@ -2484,7 +2484,13 @@ fn calls_for(
             some(paths_of(layer, findings, |_| true), (straighten > 0.0).then(|| ("straighten", json!(straighten + STRAIGHTEN_MARGIN))))
         }
         "addExtremes" | "addInflections" => some(paths_of(layer, findings, |_| true), None),
-        "removeOverlap" => some(with_nested(layer, paths_of(layer, findings, |_| true)), Some(("keepOpenPaths", json!(true)))),
+        "removeOverlap" => {
+            let mut calls = some(with_nested(layer, paths_of(layer, findings, |_| true)), Some(("keepOpenPaths", json!(true))));
+            for params in calls.iter_mut().filter_map(|(_, params)| params.as_object_mut()) {
+                params.insert("ignoreLocks".into(), json!(true));
+            }
+            calls
+        }
         // Only the paths reported: shape order and start nodes stay as the other masters have them.
         "correctPathDirection" => some(paths_of(layer, findings, |p| p.closed), None),
         "roundCoordinates" => whole(),
@@ -2838,7 +2844,7 @@ fn run_step(
             let params = json!({"glyph": g, "layer": l});
             if dry {
                 report.planned.push(step("component.decompose", &params));
-                report.planned.push(step(command, &json!({"glyph": g, "layer": l, "keepOpenPaths": true})));
+                report.planned.push(step(command, &json!({"glyph": g, "layer": l, "keepOpenPaths": true, "ignoreLocks": true})));
                 return Ok(());
             }
             back_up(s, group, how, &mut layer.done)?;

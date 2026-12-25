@@ -1186,6 +1186,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: A corner node that a coincident edge of another path leaves on a straight line counts as a point the merge left there and is dropped.
   - Guess: A piece of the result narrower than one grid unit is rounded away rather than kept as a sliver.
   - Guess: The result keeps the earlier contour order and start points by default (keepContourOrder): unchanged paths keep their place exactly, merged ones are placed by their top point as AFDKO's checkoutlinesufo places them.
+  - Guess: A glyph in which Remove Overlap or a boolean would change a locked path is left alone in every master the command runs on, with the reason; a locked path that would come through unchanged is not mentioned. Filters, the outline check's repairs, commands on files and an export merge locked paths.
   - Observe: Draw an H of three overlapping rectangles, one of them with an extra node on a straight side, and run Remove Overlap: which points on straight sides are left, and where does the result start?
   - Observe: Draw a stem and a bar whose bottom edges lie on the same line, the bar reaching past the stem, and run Remove Overlap: does the stem's corner stay as a node on the bottom edge?
   - Observe: Draw an o (outer contour, then counter) and a bar over its right side drawn last, run Remove Overlap, and check in the palette or with the contour start markers whether the counter is still the second path and starts at the same node.
