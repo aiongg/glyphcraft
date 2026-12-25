@@ -132,5 +132,6 @@ mod tests {
         run(&mut host, &mut app);
         run(&mut host, &mut app);
         assert_eq!(app.view.open_report.list().map(|(doc, _)| doc), Some(second));
+        assert_eq!(host.get_mut::<OpenReportDialog>().map(|dialog| dialog.doc), Some(second));
     }
 }
