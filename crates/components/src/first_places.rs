@@ -22,6 +22,7 @@
 //! - Both act on master layers only. A layer whose drawing cannot be read, such as one with a part the font lacks, is left
 //!   as it is: no command and no letter fails for want of an anchor.
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -87,7 +88,7 @@ fn note<'p>(list: &mut Vec<&'p str>, part: &'p str) {
 /// Gives the parts of the letter `name`, which is about to be built from `parts` in `font`, the default anchors they need
 /// to meet; see the module doc. Returns the glyphs that got some.
 pub fn ready_parts(font: &mut Font, data: &GlyphData, name: &str, parts: &[String]) -> Result<Vec<String>, ComponentsError> {
-    let (next, given) = with_default_anchors(font, data, &lacking_parts(font, data, name, parts))?;
+    let (next, given) = with_default_anchors(font, data, &lacking_parts(&Pairs::of(font), data, name, parts))?;
     if given.is_empty() || moves_placed_parts(font, data, &next, &given, name) {
         return Ok(Vec::new());
     }
@@ -95,15 +96,16 @@ pub fn ready_parts(font: &mut Font, data: &GlyphData, name: &str, parts: &[Strin
     Ok(given)
 }
 
-/// Those of `parts`, of which the letter `name` is about to be built, that need default anchors to meet; see the module doc.
+/// Those of `parts`, of which the letter `name` is about to be built in the font of `pairs`, that need default anchors to meet; see the module doc.
 /// Whether they can get them, [`with_default_anchors`] says.
-pub fn lacking_parts(font: &Font, data: &GlyphData, name: &str, parts: &[String]) -> Vec<String> {
+pub fn lacking_parts(pairs: &Pairs, data: &GlyphData, name: &str, parts: &[String]) -> Vec<String> {
+    let font = pairs.font;
     let mut lacking: Vec<&str> = Vec::new();
     let marks: Vec<bool> = parts.iter().enumerate().map(|(i, p)| i > 0 && is_mark(font, data, p)).collect();
     if !marks.contains(&true) {
         return Vec::new();
     }
-    let plans = plans(font, data, name, parts, &marks);
+    let plans = plans(pairs, data, name, parts, &marks);
     for master in font.masters.iter() {
         // The letter the next mark stands on, and the anchors it and its marks offer.
         let (mut base, mut offered): (&str, Vec<String>) = ("", Vec::new());
@@ -287,29 +289,58 @@ fn middle(points: &[Point]) -> Option<Point> {
     Some(Point::new(of(|p| p.x)?.round(), of(|p| p.y)?.round()))
 }
 
-/// The letters of a font made of two components, and where they have their marks.
+/// Glyphs by the names of the two components they are made of, in both orders.
+type ByParts<'f> = BTreeMap<(&'f str, &'f str), Vec<&'f Glyph>>;
+
+/// The glyphs of a font that are made of two components. Finding them takes a walk through the font, made once when they
+/// are first asked for: a command that builds many letters in one font keeps them for all of these.
+pub struct Pairs<'f> {
+    pub(crate) font: &'f Font,
+    found: OnceCell<ByParts<'f>>,
+}
+
+impl<'f> Pairs<'f> {
+    pub fn of(font: &'f Font) -> Self {
+        Self { font, found: OnceCell::new() }
+    }
+
+    fn all(&self) -> &ByParts<'f> {
+        self.found.get_or_init(|| {
+            let mut pairs: ByParts<'f> = BTreeMap::new();
+            let first = self.font.masters.first().map_or("", |m| m.id.as_str());
+            for glyph in self.font.glyphs.iter() {
+                if let Some([Shape::Component(a), Shape::Component(b)]) = glyph.layer(first).map(|l| l.shapes.as_slice()) {
+                    pairs.entry((a.glyph.as_str(), b.glyph.as_str())).or_default().push(glyph.as_ref());
+                    pairs.entry((b.glyph.as_str(), a.glyph.as_str())).or_default().push(glyph.as_ref());
+                }
+            }
+            pairs
+        })
+    }
+}
+
+/// The letters of a font made of two components but the one that is being built, and where they have their marks.
 struct Letters<'f> {
     font: &'f Font,
     data: &'f GlyphData,
-    /// By the names of the two, in both orders.
-    pairs: BTreeMap<(&'f str, &'f str), Vec<&'f Glyph>>,
+    pairs: &'f ByParts<'f>,
+    /// The letter that is being built.
+    name: &'f str,
     said: HashMap<(&'f str, &'f str), Option<Said>>,
     sides: HashMap<&'f str, Option<String>>,
     cache: AnchorCache,
 }
 
 impl<'f> Letters<'f> {
-    /// Those of `font` but `name`, the letter that is being built.
-    fn new(font: &'f Font, data: &'f GlyphData, name: &str) -> Self {
-        let mut pairs: BTreeMap<(&'f str, &'f str), Vec<&'f Glyph>> = BTreeMap::new();
-        let first = font.masters.first().map_or("", |m| m.id.as_str());
-        for glyph in font.glyphs.iter().filter(|g| g.name != name) {
-            if let Some([Shape::Component(a), Shape::Component(b)]) = glyph.layer(first).map(|l| l.shapes.as_slice()) {
-                pairs.entry((a.glyph.as_str(), b.glyph.as_str())).or_default().push(glyph.as_ref());
-                pairs.entry((b.glyph.as_str(), a.glyph.as_str())).or_default().push(glyph.as_ref());
-            }
-        }
-        Self { font, data, pairs, said: HashMap::new(), sides: HashMap::new(), cache: AnchorCache::new() }
+    fn new(pairs: &'f Pairs<'_>, data: &'f GlyphData, name: &'f str) -> Self {
+        Self { font: pairs.font, data, pairs: pairs.all(), name, said: HashMap::new(), sides: HashMap::new(), cache: AnchorCache::new() }
+    }
+
+    /// What the letters have beside `part`, in the order of the names.
+    fn beside(&self, part: &'f str) -> impl Iterator<Item = &'f str> + use<'f> {
+        let (pairs, name) = (self.pairs, self.name);
+        let of_part = pairs.range((part, "")..).take_while(move |((a, _), _)| *a == part);
+        of_part.filter(move |(_, letters)| letters.iter().any(|g| g.name != name)).map(|((_, b), _)| *b)
     }
 
     fn side(&mut self, mark: &'f str) -> Option<String> {
@@ -324,22 +355,22 @@ impl<'f> Letters<'f> {
         }
         let side = self.side(mark);
         let letters = self.pairs.get(&(base, mark)).map(Vec::as_slice).unwrap_or_default();
-        let (font, cache) = (self.font, &mut self.cache);
-        let found = letters.iter().take(MAX_ASKED).find_map(|glyph| said_in(font, glyph, base, mark, side.as_deref(), cache));
+        let (font, name, cache) = (self.font, self.name, &mut self.cache);
+        let found =
+            letters.iter().filter(|g| g.name != name).take(MAX_ASKED).find_map(|glyph| said_in(font, glyph, base, mark, side.as_deref(), cache));
         self.said.insert((base, mark), found.clone());
         found
     }
 
     /// The letters that `mark` stands on, without marks made of marks.
-    fn under(&self, mark: &str) -> Vec<&'f str> {
-        let on = self.pairs.keys().filter(|(_, m)| *m == mark).map(|(base, _)| *base);
-        on.filter(|base| !is_mark(self.font, self.data, base)).take(MAX_ASKED).collect()
+    fn under(&self, mark: &'f str) -> Vec<&'f str> {
+        self.beside(mark).filter(|base| !is_mark(self.font, self.data, base)).take(MAX_ASKED).collect()
     }
 
     /// Where `mark` goes on `base` by the other marks of its side there: as far from each as on a letter that has both.
     fn by_other_marks(&mut self, base: &'f str, mark: &'f str) -> Option<Said> {
         let side = Some(self.side(mark)?);
-        let others = self.pairs.keys().filter(|(on, other)| *on == base && *other != mark).map(|(_, other)| *other);
+        let others = self.beside(base).filter(|other| *other != mark);
         let others: Vec<&'f str> = others.filter(|other| is_mark(self.font, self.data, other)).take(MAX_ASKED).collect();
         let under = self.under(mark);
         let mut found: Vec<Said> = Vec::new();
@@ -409,8 +440,9 @@ fn agrees(font: &Font, data: &GlyphData, base: &str, mark: &str, said: &Said) ->
 }
 
 /// How each of `parts` of the letter `name` gets its place; see the module doc.
-fn plans(font: &Font, data: &GlyphData, name: &str, parts: &[String], marks: &[bool]) -> Vec<Plan> {
-    let mut letters = Letters::new(font, data, name);
+fn plans(pairs: &Pairs, data: &GlyphData, name: &str, parts: &[String], marks: &[bool]) -> Vec<Plan> {
+    let font = pairs.font;
+    let mut letters = Letters::new(pairs, data, name);
     let mut out: Vec<Plan> = Vec::with_capacity(parts.len());
     // The letter the next mark stands on, the sides that are taken, and the anchors on offer in each master.
     let mut base = "";
@@ -458,14 +490,15 @@ fn plans(font: &Font, data: &GlyphData, name: &str, parts: &[String], marks: &[b
 
 /// Which of `parts` of the letter `name` are marks that stand where the other letters of the font say, not on an anchor
 /// ([`plans`]): there [`crate::compose::composite_glyph`] puts them in every master.
-pub fn said_marks(font: &Font, data: &GlyphData, name: &str, parts: &[String]) -> Vec<bool> {
+pub fn said_marks(pairs: &Pairs, data: &GlyphData, name: &str, parts: &[String]) -> Vec<bool> {
+    let font = pairs.font;
     let marks: Vec<bool> = parts.iter().enumerate().map(|(i, p)| i > 0 && is_mark(font, data, p)).collect();
     if !marks.contains(&true) {
         return marks;
     }
     let mut base = "";
     let mut out = Vec::with_capacity(parts.len());
-    for ((part, mark), plan) in parts.iter().zip(&marks).zip(plans(font, data, name, parts, &marks)) {
+    for ((part, mark), plan) in parts.iter().zip(&marks).zip(plans(pairs, data, name, parts, &marks)) {
         if !mark {
             base = part.as_str();
         }
@@ -481,16 +514,17 @@ pub fn said_marks(font: &Font, data: &GlyphData, name: &str, parts: &[String]) -
 /// `glyph`, just built from `parts` and aligned, with the marks where the other letters of the font have them ([`plans`]). Where
 /// alignment would move them again, the layer keeps its components in place, as the letters of an opened font do.
 pub(crate) fn as_in_other_letters(
-    font: &Font,
+    pairs: &Pairs,
     data: &GlyphData,
     mut glyph: Glyph,
     parts: &[String],
     marks: &[bool],
 ) -> Result<Glyph, ComponentsError> {
+    let font = pairs.font;
     if !marks.contains(&true) {
         return Ok(glyph);
     }
-    let plans = plans(font, data, &glyph.name, parts, marks);
+    let plans = plans(pairs, data, &glyph.name, parts, marks);
     if plans.iter().all(|plan| matches!(plan, Plan::Anchors)) {
         return Ok(glyph);
     }
