@@ -771,7 +771,7 @@ mod tests {
         {
             let mut n = f.glyph_mut("n").unwrap();
             for l in &mut n.layers {
-                l.shapes.insert(0, Shape::Raw(RawShape { family: Family::Ufo, value: Value::String("kept".into()) }));
+                l.shapes.insert(0, Shape::Raw(RawShape::new(Family::Ufo, Value::String("kept".into()))));
             }
             n.layers[1].info.hints.push(CornerHint::new("_corner.a", 2, 3).to_hint());
         }

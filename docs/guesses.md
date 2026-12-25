@@ -6,7 +6,7 @@ Each entry is a choice GlyphCraft made where no written source says what the ref
 
 To add a guess, append a sentence to the row's `guesses` list and run `cargo xtask guesses`. A live command whose status is `inferred` or `memory` must have at least one entry, unless its row says `own = true` (no counterpart in the reference app). **Live** is yes when the row is a command registered in the engine or the shell; it is – for other row kinds.
 
-**4803 guesses on 2210 rows (956 of them live commands).**
+**4805 guesses on 2211 rows (956 of them live commands).**
 
 ## `00-app-basics.toml`
 
@@ -1156,8 +1156,8 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `font.instance.add` | M7 | handbook | yes | The new instance has Weight Class 400, Width Class 5, the first master's axis coordinates, Active on and no style linking; adding an instance in the reference app settles the defaults. |
 | `font.instance.add` | M7 | handbook | yes | A new instance goes behind the last one that differs from it in weight alone and is not heavier, before the first of those when all are heavier, and to the end of the list when there is none, so that a family stays in the order check.variations.instancesInOrder wants; adding a light instance to a font with a bold one in the reference app settles the position. |
 | `font.instance.add` | M7 | handbook | yes | A new instance outside the range a designspace states for an axis, but within the masters' reach, widens that range, as font.instance.setAxisLocation does. No source describes this. |
-| `font.instance.duplicate` | M7 | inferred | yes | A copy is named after its original with ` copy`, then ` copy 2`; where the style name is a property, its default language is renamed and other languages stay. |
-| `font.instance.duplicate` | M7 | inferred | yes | A copy keeps its original's PostScript name and file name, with a warning. |
+| `font.instance.duplicate` | M7 | inferred | yes | A copy is named after its original with ` copy`, then ` copy 2`; where the style name is a property, its default language is renamed, and another language that says the same goes along. |
+| `font.instance.duplicate` | M7 | inferred | yes | A stated name of the copy that an export would build itself becomes the one it builds for the copy's name; every other name and the file name stay, with a warning that names them. |
 | `font.instance.duplicate` | M7 | inferred | yes | A copy of a style with a Link Style or a styleMapFamilyNames field comes without them, and is bold only when its own name says Bold: with them its family would have two bolds. Duplicating a linked bold in the running app would settle it. |
 | `font.instance.addForEachMaster` | M9 | handbook | yes | Every chosen master gets an instance even when one already sits at its location, with no weight or width class of its own; settle by running the command twice on F1 in the reference app. |
 | `font.instance.toMaster` | M9 | handbook | yes | The new master goes to the end of the master list; settle with F1 in the reference app. |
@@ -1256,6 +1256,9 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `fontInfo.unitsPerEm.limits` (behavior) | M7 | handbook | – | The Font tab shows each units-per-em warning under the Units per Em field while the value stands, not only right after an edit; typing 6000 in the reference app and reopening Font Info settles it. |
 | `fontInfo.version.headAndNameId5` (behavior) | M7 | handbook | – | The suffix is `;GlyphCraft <version>`, without a build number while GlyphCraft has none; an export from the reference app shows only its own form. |
 | `fontInfo.axes.predefinedNameSetsTag` (behavior) | M9 | handbook | – | A predefined name is recognised without regard to case (`weight` sets wght); settle by typing a lowercase predefined name in the reference app's axis name field. |
+| `fontInfo.customParameters.precedence` (behavior) | M7 | handbook | – | A master's codePageRangesUnsupportedBits without codePageRanges takes the place of the font's other bits alone. |
+| `fontInfo.customParameters.precedence` (behavior) | M7 | handbook | – | A selection flag added to a master of a UFO or designspace leaves the font's other flags as they are; turning one off there turns it off for that master. |
+| `fontInfo.customParameters.precedence` (behavior) | M7 | handbook | – | In a UFO or designspace the first Name Table Entry added to a master, or the first other language of one of its names, hides all of the font's name records, with a warning; the first Prevent Name ID row hides the font's rows of that name. |
 | `fontInfo.customParameters.masterInterpolation` (behavior) | M9 | handbook | – | A parameter interpolates when its value is a number, or a list of numbers of the same length, on every master; other values are taken from the origin master. Settle with a parameter that is text on one master in the reference app. |
 | `fontInfo.customParameters.masterInterpolation` (behavior) | M9 | handbook | – | A parameter that is a whole number on every weighted master stays whole, rounded half up as fontmake rounds font info; the origin master's parameters are the ones the instance has, so one missing from the origin is left out. Settle with a parameter set only on the second master in the reference app. |
 | `fontInfo.masters.multipleValues` (behavior) | M7 | handbook | – | A parameter only some of the selected masters hold is listed after the first one's rows with a count such as 1/2, and a new value for it is set on all of them; selecting two masters of which one has a parameter settles it. |
@@ -4173,7 +4176,6 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `compile.instanceInterpolation` (behavior) | M9 | docs | – | Manual master factors: the factors of masters a glyph has no layer for, or only an empty one, go to its other masters in proportion, so that the glyph keeps its size. Settle by exporting an instance with manual factors that has such a glyph. |
 | `compile.instancePublicFontInfo` (behavior) | M9 | docs | – | Values of a wrong type, and master design values (blue values, stem snaps, guidelines), are left out with a warning; ufo2ft sets whatever it is given. |
 | `compile.instancePublicFontInfo` (behavior) | M9 | docs | – | The designspace's styleName and style-map names never replace an instance's: an instance here always has a style name of its own. |
-| `compile.instancePublicFontInfo` (behavior) | M9 | docs | – | openTypeOS2Selection does not turn off Use Typo Metrics or Has WWS Names when the sources turn them on. |
 | `compile.instanceLayoutInterpolation` (behavior) | M9 | docs | – | A glyph whose kerning group was edited since the designspace was read has the new group in every UFO master; for the other glyphs each UFO master keeps the groups of its own groups.plist, as the UFOs are then written. |
 | `compile.instanceLayoutInterpolation` (behavior) | M9 | docs | – | An anchor missing in one master varies over the layers that have it, with a warning, instead of failing the export; an anchor the default master lacks is left out of the font, with a warning. An export from the reference app of such a font would settle it. |
 | `compile.instanceLayoutInterpolation` (behavior) | M9 | docs | – | A named instance that lies on a UFO master compiles that master's own feature file, so it agrees with the variable font there; fontmake's instancer would give it the default source's. |

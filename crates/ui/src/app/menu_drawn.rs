@@ -12,6 +12,7 @@ use super::GlyphCraftApp;
 use super::menus_dynamic::SHOW_REPORTER;
 use super::tongue::Tongue;
 use super::{document_menu, plain_text};
+use crate::places::make;
 use crate::shell::every_master;
 
 /// The keys that reach the drawn bar.
@@ -104,6 +105,9 @@ craft::ui::words! {
 
 /// The label of a row that has a name out of a font or a module beside words of ours.
 fn with_name(item: &Item, t: &Tongue) -> Option<String> {
+    if item.command.id == make::MAKE {
+        return Some(make::label_drawn(t, &item.label));
+    }
     if item.command.id == SHOW_REPORTER {
         let name = item.label.strip_prefix("Show ")?;
         return Some(t.words::<DrawnMenuWords>().show_reporter.fill(&[("name", name)]));

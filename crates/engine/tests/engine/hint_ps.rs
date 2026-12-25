@@ -28,16 +28,16 @@ fn session() -> Session {
         let notched = Path::new(true, vec![n(500.0, 0.0), n(600.0, 0.0), n(600.0, 350.0), n(600.0, 700.0), n(500.0, 700.0)]);
         font.glyph_mut("I")?.layer_mut("m01").unwrap().shapes =
             vec![Shape::Path(Path::rect(100.0, 0.0, 180.0, 700.0)), Shape::Path(Path::rect(300.0, 0.0, 380.0, 700.0)), Shape::Path(notched)];
-        Arc::make_mut(&mut font.stems).extend([
+        font.stems.edit().extend([
             StemDef { name: "crossbar".into(), horizontal: true, ..StemDef::default() },
             StemDef { name: "stem".into(), ..StemDef::default() },
         ]);
         for m in Arc::make_mut(&mut font.masters).iter_mut() {
-            for v in &mut m.metric_values {
+            for v in m.metric_values.values_mut() {
                 v.over = 0.0;
             }
             m.zones = vec![AlignmentZone { pos: 0.0, size: -10.0 }, AlignmentZone { pos: 700.0, size: 10.0 }];
-            m.stem_values = vec![30.0, 80.0];
+            m.stem_values = glyphcraft_engine::model::Keyed::as_read(vec![30.0, 80.0]);
         }
         Ok(())
     })
@@ -149,9 +149,9 @@ fn add_vertical_hint_refuses_one_node_and_centres_an_unlinked_hint() {
 fn a_new_hint_skips_a_stem_without_a_width() {
     let mut s = session();
     s.edit("setup", |font| {
-        Arc::make_mut(&mut font.stems).push(StemDef { name: "capital".into(), ..StemDef::default() });
+        font.stems.edit().push(StemDef { name: "capital".into(), ..StemDef::default() });
         for m in Arc::make_mut(&mut font.masters).iter_mut() {
-            m.stem_values = vec![30.0, 0.0, 100.0];
+            m.stem_values = glyphcraft_engine::model::Keyed::as_read(vec![30.0, 0.0, 100.0]);
         }
         Ok(())
     })

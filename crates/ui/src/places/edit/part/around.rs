@@ -1,0 +1,207 @@
+//! The letter around what is open in it: pale and without the copy that is open, in color where it has colors. And coming near to
+//! what was opened.
+
+use std::rc::Rc;
+use std::sync::Arc;
+
+use craft::behavior::kurbo::{Affine, BezPath, Rect as Area};
+use egui::{Painter, Pos2};
+use glyphcraft_engine::cmd::stroke::shown_layer_outline;
+use glyphcraft_engine::color::AssetStore;
+use glyphcraft_engine::components::placed::At;
+use glyphcraft_model::{Font, Glyph, Path, Shape};
+
+use super::{Host, Part, walk};
+use crate::canvas::color::{ColorArt, paint as color_paint, swatch};
+use crate::places::PlaceCx;
+use crate::places::edit::color::UNDER;
+use crate::places::edit::outline::AIM;
+use crate::places::edit::{Canvas, NEAR};
+use crate::places::shared::ink::Ink;
+use crate::places::shared::store::Drawn;
+use crate::places::tokens::Look;
+
+/// What is opened comes so near that its longer side has at least this many points on the screen.
+const CLOSE: f64 = 150.0;
+
+/// What an [`Around`] was found for.
+#[derive(PartialEq)]
+struct Key {
+    /// The font, the palette and the files ([`crate::places::edit::color::paint::Art::turn`]).
+    turn: u64,
+    root: Arc<str>,
+    master: String,
+    part: Part,
+    /// The text shows its letters without colors.
+    black: bool,
+}
+
+/// The letter, and each glyph on the way to what is open, without the copy in it that is open.
+pub(super) struct Around {
+    key: Key,
+    /// Those without colors, in one outline in the units of the letter.
+    plain: Rc<Drawn>,
+    /// Those with colors, and their units to those of the letter.
+    colors: Vec<(Affine, Arc<ColorArt>)>,
+}
+
+fn is_copy_of(shape: &Shape, base: &str) -> bool {
+    matches!(shape, Shape::Component(component) if component.glyph == base)
+}
+
+/// `glyph` without the copy at `at`, out of every drawing of it: a color layer has one of its own, and a font made of layers shows
+/// several masters at once. An empty path takes its place, since hints name the shapes by their numbers. A copy on a node is a piece
+/// of the outline there and stays.
+fn without(host: &Host<'_>) -> Glyph {
+    let mut glyph = host.glyph.clone();
+    let At::Shape(shape) = host.at else { return glyph };
+    let Some(Shape::Component(open)) = host.layer.shapes.get(shape) else { return glyph };
+    for layer in &mut glyph.layers {
+        let mut same = layer.shapes.iter().enumerate().filter(|(_, shape)| is_copy_of(shape, &open.glyph)).map(|(nth, _)| nth);
+        let nth = if layer.shapes.get(shape).is_some_and(|shape| is_copy_of(shape, &open.glyph)) {
+            Some(shape)
+        } else {
+            // In another order it is the only one there, or nobody knows which.
+            same.next().filter(|_| same.next().is_none())
+        };
+        if let Some(there) = nth.and_then(|nth| layer.shapes.get_mut(nth)) {
+            *there = Shape::Path(Path::new(false, Vec::new()));
+        }
+    }
+    glyph
+}
+
+/// What `changed`, the glyph of `host` made by [`without`], draws where `host` does, in the units of the letter.
+fn outline(font: &Font, host: &Host<'_>, changed: &Glyph) -> BezPath {
+    let nth = host.glyph.layers.iter().position(|layer| std::ptr::eq(layer, host.layer));
+    let drawn = nth.and_then(|nth| changed.layers.get(nth)).and_then(|layer| shown_layer_outline(font, changed, layer).ok());
+    let mut drawn = drawn.unwrap_or_default();
+    drawn.apply_affine(host.by);
+    // A mirrored one keeps the direction of its contours: where it lies over another one both stay filled.
+    if host.by.determinant() < 0.0 { drawn.reverse_subpaths() } else { drawn }
+}
+
+impl Canvas {
+    /// Finds the letter without what is open in it, while the canvas draws that (`draws`). Else the letter shows whole. The colors
+    /// of the pass are to be found before ([`Canvas::find_colors`]).
+    pub(in crate::places::edit) fn find_around(&mut self, draws: bool, cx: &mut PlaceCx<'_>) {
+        let before = self.part_view.around.take();
+        if draws {
+            self.part_view.around = self.around(before, cx);
+        }
+    }
+
+    fn around(&mut self, before: Option<Around>, cx: &mut PlaceCx<'_>) -> Option<Around> {
+        let part = self.part.clone()?;
+        let (line, letter) = self.held()?;
+        let (root, master, width) = (Arc::clone(&letter.name), line.view.weight()?.drawn.clone()?, letter.drawn.width);
+        let black = self.stack.get(line.text).is_some_and(|text| text.black);
+        let art = self.layers.color.art();
+        let key = Key { turn: art.turn(), root, master, part, black };
+        if let Some(before) = before.as_ref()
+            && before.key == key
+        {
+            return Some(Around { key, plain: Rc::clone(&before.plain), colors: before.colors.clone() });
+        }
+        let font = Arc::clone(&cx.view.doc.font);
+        let assets: Arc<dyn AssetStore> = cx.old_window().session.files_seen();
+        let way = walk(&key.part, &font, &key.root, &key.master, None);
+        if way.steps.len() != key.part.steps.len() {
+            return None;
+        }
+        let (mut plain, mut colors) = (BezPath::new(), Vec::new());
+        for host in &way.hosts {
+            let changed = without(host);
+            // Colors are those of the master. Another drawing, such as a version, has none.
+            let colored = !black && host.layer.is_master_layer();
+            match colored.then(|| art.changed(&changed, &host.layer.master, assets.as_ref())).flatten() {
+                Some(found) => colors.push((host.by, found)),
+                None => plain.extend(outline(&font, host, &changed)),
+            }
+        }
+        // While one draws in it the letter around stays as it is, and so does its mesh ([`Ink`]).
+        let same = before.map(|before| before.plain).filter(|before| before.outline == plain && before.width == width);
+        Some(Around { key, plain: same.unwrap_or_else(|| Rc::new(Drawn::new(plain, width))), colors })
+    }
+
+    /// Paints the held letter without what is open in it, with its origin at `at`, `scale` points to a unit: pale, and in full while
+    /// only the letters show. `false` where nothing is open in it that the canvas draws.
+    pub(in crate::places::edit) fn paint_around(&self, painter: &Painter, look: &Look, ink: &Ink, (at, scale): (Pos2, f32)) -> bool {
+        let Some(around) = &self.part_view.around else { return false };
+        let (color, tint) = if self.clean { (look.ink, 1.0) } else { (look.pale, UNDER) };
+        ink.letter(painter, &around.plain, at, scale, color);
+        let to_screen = Affine::new([f64::from(scale), 0.0, 0.0, -f64::from(scale), f64::from(at.x), f64::from(at.y)]);
+        for (by, art) in &around.colors {
+            color_paint::draw_tinted(painter, art, to_screen * *by, swatch::text(look.ink), swatch::faint(tint));
+        }
+        true
+    }
+
+    /// Where what is open lies on the canvas; `None` where it has nothing drawn, and between two drawings.
+    fn open_area(&self, cx: &PlaceCx<'_>) -> Option<Area> {
+        let (line, letter) = self.held()?;
+        let placed = self.placed(&cx.view.doc.font)?;
+        let room = placed.by.transform_rect_bbox(cx.view.get(&placed.glyph).bounds?);
+        let (x, y) = (|x: f64| line.left + (letter.x + x) * line.scale, |y: f64| line.base - (letter.y + y) * line.scale);
+        let area = Area::new(x(room.x0), y(room.y1), x(room.x1), y(room.y0));
+        Some(area).filter(|area| area.is_finite() && area.width().max(area.height()) > 0.0)
+    }
+
+    /// Comes near to what was opened, around its middle, until its longer side is [`CLOSE`] and points and handles show; larger
+    /// already, it only comes into view. Where nothing is drawn yet one comes near to the letter.
+    pub(super) fn come_near(&mut self, cx: &PlaceCx<'_>) {
+        let area = self.open_area(cx);
+        let Some((area, points)) = area.zip(self.held().map(|(line, _)| self.points(line))) else {
+            self.approach();
+            return;
+        };
+        let near = CLOSE / (area.width().max(area.height()) * self.eye.zoom);
+        let by = if points * near.max(1.0) < AIM { NEAR / points } else { near };
+        if by.is_finite() && by > 1.0 {
+            let middle = self.eye.to_screen(area.center());
+            self.eye.grow(by, middle);
+            // As a view of its own ([`Canvas::frame`]): the line does not come back into view by itself.
+            self.zoomed = self.eye.zoom;
+        }
+        self.reveal(area);
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+mod tests {
+    use glyphcraft_model::{Component, Layer};
+
+    use super::*;
+    use crate::places::testing::{font, masters};
+
+    /// The copy goes out of every drawing, wherever it stands there; the other shapes keep their numbers, and what is left is drawn
+    /// as it was.
+    #[test]
+    fn the_letter_without_the_copy_keeps_the_rest_in_its_place() {
+        let session = font();
+        let (font, master) = (session.font().unwrap(), masters(&session).remove(0));
+        let part = |name: &str, x: f64| Shape::Component(Component::new(name, x, 0.0));
+        let mut glyph = Glyph::clone(font.glyph("n").unwrap());
+        let shapes = [vec![part("h", 900.0), part("o", 0.0)], vec![part("o", 0.0), part("n", 0.0), part("h", 900.0)], vec![part("h", 0.0); 2]];
+        glyph.layers = shapes.into_iter().map(|shapes| Layer { shapes, ..Layer::new(master.as_str(), 500.0) }).collect();
+        let host = Host { glyph: &glyph, layer: &glyph.layers[0], at: At::Shape(0), by: Affine::translate((10.0, 0.0)) };
+        let changed = without(&host);
+        let names = |layer: &Layer| -> Vec<Option<String>> {
+            layer.shapes.iter().map(|shape| if let Shape::Component(c) = shape { Some(c.glyph.clone()) } else { None }).collect()
+        };
+        let some = |name: &str| Some(name.to_string());
+        assert_eq!(names(&changed.layers[0]), [None, some("o")]);
+        assert_eq!(names(&changed.layers[1]), [some("o"), some("n"), None]);
+        assert_eq!(names(&changed.layers[2]), [None, some("h")], "the one with the same number");
+        assert_eq!(outline(font, &host, &changed).bounding_box(), Area::new(50.0, 0.0, 470.0, 500.0), "the o alone, moved");
+    }
+
+    #[test]
+    fn a_copy_on_a_node_stays_a_piece_of_the_outline() {
+        let session = font();
+        let glyph = session.font().unwrap().glyph("n").unwrap();
+        let host = Host { glyph, layer: &glyph.layers[0], at: At::Hint(0), by: Affine::IDENTITY };
+        assert_eq!(without(&host), **glyph);
+    }
+}

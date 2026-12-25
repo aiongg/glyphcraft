@@ -42,9 +42,9 @@ pub struct Rulers {
     pub corner: Rect,
     /// The paper beside them.
     paper: Rect,
-    /// Where zero is on screen, and the points a unit takes there.
+    /// Where zero is on screen, and the points a unit takes there to the right and upwards.
     zero: Point,
-    scale: f64,
+    scale: [f64; 2],
 }
 
 impl Rulers {
@@ -57,22 +57,29 @@ impl Rulers {
             corner: Rect::from_min_max(room.min, inner),
             paper: Rect::from_min_max(inner, room.max),
             zero,
-            scale,
+            scale: [scale; 2],
         }
+    }
+
+    /// These with `scale` points to a unit to the right and upwards. Less than none counts the other way.
+    pub fn with_scale(self, scale: [f64; 2]) -> Rulers {
+        Rulers { scale, ..self }
     }
 
     /// The ticks of the top ruler: the value, where it stands on screen, its rank.
     fn across(&self) -> Vec<(f64, f32, TickRank)> {
-        let value = |x: f32| (f64::from(x) - self.zero.x) / self.scale;
-        let ticks = ticks(value(self.top.left()), value(self.top.right()), self.scale);
-        ticks.into_iter().map(|(v, rank)| (v, (self.zero.x + v * self.scale) as f32, rank)).collect()
+        let [scale, _] = self.scale;
+        let value = |x: f32| (f64::from(x) - self.zero.x) / scale;
+        let ticks = ticks(value(self.top.left()), value(self.top.right()), scale);
+        ticks.into_iter().map(|(v, rank)| (v, (self.zero.x + v * scale) as f32, rank)).collect()
     }
 
     /// The ticks of the left ruler, which counts upwards.
     fn up(&self) -> Vec<(f64, f32, TickRank)> {
-        let value = |y: f32| (self.zero.y - f64::from(y)) / self.scale;
-        let ticks = ticks(value(self.left.bottom()), value(self.left.top()), self.scale);
-        ticks.into_iter().map(|(v, rank)| (v, (self.zero.y - v * self.scale) as f32, rank)).collect()
+        let [_, scale] = self.scale;
+        let value = |y: f32| (self.zero.y - f64::from(y)) / scale;
+        let ticks = ticks(value(self.left.bottom()), value(self.left.top()), scale);
+        ticks.into_iter().map(|(v, rank)| (v, (self.zero.y - v * scale) as f32, rank)).collect()
     }
 
     /// Draws them over the paper.
@@ -140,9 +147,11 @@ fn length(rank: TickRank) -> f32 {
     }
 }
 
-/// The ticks from `low` to `high` and one number past each end, at `scale` points to a unit: whole units only, which is
-/// what letters are drawn in. None when a value is no number or too far away.
-fn ticks(low: f64, high: f64, scale: f64) -> Vec<(f64, TickRank)> {
+/// The ticks from `from` to `to` and one number past each end, at `scale` points to a unit: whole units only, which is
+/// what letters are drawn in. With a scale less than none the values fall on the way. None when a value is no number or too
+/// far away.
+fn ticks(from: f64, to: f64, scale: f64) -> Vec<(f64, TickRank)> {
+    let (low, high, scale) = if scale < 0.0 { (to, from, -scale) } else { (from, to, scale) };
     let sound = scale.is_finite() && scale > 0.0 && low.abs() <= FAR && high.abs() <= FAR && low <= high;
     if !sound {
         return Vec::new();
@@ -174,6 +183,19 @@ mod tests {
     }
 
     #[test]
+    fn a_mirrored_axis_counts_to_the_left_and_each_has_its_own_scale() {
+        let room = Rect::from_min_size(pos2(100.0, 50.0), vec2(600.0, 400.0));
+        let rulers = Rulers::new(room, Point::new(300.0, 350.0), 0.5).with_scale([-0.5, 1.0]);
+        let (across, up) = (numbers(&rulers.across()), numbers(&rulers.up()));
+        for (value, x) in [(0.0, 300.0), (200.0, 200.0), (-200.0, 400.0)] {
+            assert!(across.contains(&(value, x)), "{value}: {across:?}");
+        }
+        for (value, y) in [(0.0, 350.0), (200.0, 150.0)] {
+            assert!(up.contains(&(value, y)), "{value}: {up:?}");
+        }
+    }
+
+    #[test]
     fn numbers_have_room_and_ticks_are_whole_units_at_every_size() {
         for scale in [0.01, 0.07, 0.25, 0.5, 1.0, 1.7, 3.0, 8.0, 25.0, 100.0] {
             let ticks = ticks(-3.0 / scale, 900.0 / scale, scale);
@@ -189,6 +211,7 @@ mod tests {
         for (low, high, scale) in [
             (0.0, 10.0, 0.0),
             (0.0, 10.0, -1.0),
+            (10.0, 0.0, 0.0),
             (0.0, 10.0, f64::NAN),
             (f64::NAN, 10.0, 1.0),
             (0.0, f64::INFINITY, 1.0),

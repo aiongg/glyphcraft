@@ -3,10 +3,12 @@
 //! The skeleton reports the tool, the shown glyph, the panels, the canvas view, the status line and the input
 //! still waiting. A package whose state agents need adds a function to [`INSPECT`] that sets its own keys.
 
+use glyphcraft_engine::components::placed::At;
 use serde_json::{Map, Value, json};
 
 use super::Method;
 use crate::app::GlyphCraftApp;
+use crate::canvas::camera::Placed;
 use crate::shell::dock::PanelId;
 
 pub const METHODS: &[(&str, Method)] = &[("ui.inspect", inspect)];
@@ -46,7 +48,7 @@ pub const INSPECT: &[Inspect] = &[
     super::window_input::inspect,
 ];
 
-/// `{}` → `{tool, glyph, panels, canvas: {zoom, center, rect}, status, closing, unsaved, pendingInput}`, plus
+/// `{}` → `{tool, glyph, panels, canvas: {zoom, center, rect}, placed, status, closing, unsaved, pendingInput}`, plus
 /// the keys of [`INSPECT`].
 fn inspect(app: &mut GlyphCraftApp, _: &Value) -> Result<Value, String> {
     let status = super::status(app);
@@ -60,6 +62,7 @@ fn inspect(app: &mut GlyphCraftApp, _: &Value) -> Result<Value, String> {
     state.insert("glyph".into(), json!(app.models.glyph_metrics.glyph));
     state.insert("panels".into(), json!(panels));
     state.insert("canvas".into(), json!({"zoom": canvas.zoom, "center": [canvas.center.x, canvas.center.y], "rect": rect}));
+    state.insert("placed".into(), app.view.stands().map_or(Value::Null, place_of));
     state.insert("status".into(), json!(status));
     state.insert("closing".into(), json!(format!("{:?}", app.closing)));
     state.insert("unsaved".into(), json!(app.has_unsaved_changes()));
@@ -68,6 +71,16 @@ fn inspect(app: &mut GlyphCraftApp, _: &Value) -> Result<Value, String> {
         add(app, &mut state);
     }
     Ok(Value::Object(state))
+}
+
+/// Where the edited glyph stands in the letter of the line: the copies on the way to it, each by its index among the shapes or
+/// the hints of the glyph before.
+fn place_of(placed: &Placed) -> Value {
+    let path = placed.path.iter().map(|at| match at {
+        At::Shape(shape) => json!({ "shape": shape }),
+        At::Hint(hint) => json!({ "hint": hint }),
+    });
+    json!({ "in": placed.root, "path": path.collect::<Vec<_>>(), "glyph": placed.glyph, "by": placed.by.as_coeffs() })
 }
 
 /// Whether `panel` shows in the dock.

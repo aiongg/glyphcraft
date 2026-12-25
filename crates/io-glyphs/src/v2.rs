@@ -46,9 +46,9 @@
 use std::sync::Arc;
 
 use glyphcraft_model::{
-    AlignmentZone, Anchor, Axes, Axis, Component, Extra, Family, Font, FontInfo, Glyph, GlyphTable, Guide, Instance, Layer, MAX_COORDINATE, Master,
-    MetricDef, MetricValue, NameParts, Node, NodeInfo, NodeKind, Param, Params, Path, PathInfo, PerAxis, Properties, RawShape, Settings, Shape,
-    Source, SourceFormat, StemDef, Transform, guide_data, guide_follow, metric,
+    AlignmentZone, Anchor, Axes, Axis, Component, Extra, Family, Font, FontInfo, Glyph, GlyphTable, Guide, Instance, Keyed, Layer, MAX_COORDINATE,
+    Master, MetricDef, MetricValue, NameParts, Node, NodeInfo, NodeKind, Param, Params, Path, PathInfo, PerAxis, Properties, RawShape, Settings,
+    Shape, Source, SourceFormat, StemDef, Transform, guide_data, guide_follow, metric,
 };
 use glyphcraft_plist::openstep::Dialect;
 use glyphcraft_plist::openstep::canonical_number;
@@ -412,7 +412,8 @@ pub(crate) fn read_font(mut root: Dict) -> Result<Font> {
     let masters: Vec<Master> = read
         .into_iter()
         .map(|(mut m, _)| {
-            m.metric_values = m.metric_values.into_iter().zip(&keep).filter(|(_, k)| **k).map(|(v, _)| v).collect();
+            // Just read, so they are in the order of the kinds.
+            m.metric_values = Keyed::as_read(m.metric_values.values().zip(&keep).filter(|(_, k)| **k).map(|(v, _)| *v).collect());
             guide_data::renumber_lines(&mut m, |i| keep.get(i).filter(|k| **k).map(|_| keep.iter().take(i).filter(|k| **k).count()));
             m
         })
@@ -423,7 +424,7 @@ pub(crate) fn read_font(mut root: Dict) -> Result<Font> {
             let def = |horizontal| StemDef { horizontal, ..Default::default() };
             std::iter::repeat_n(def(true), h).chain(std::iter::repeat_n(def(false), v)).collect()
         }
-        None => Vec::new(),
+        None => Default::default(),
     };
     let glyphs = match take(&mut root, "glyphs") {
         Some(v) => as_items(v, "glyphs")?
@@ -447,9 +448,9 @@ pub(crate) fn read_font(mut root: Dict) -> Result<Font> {
         version_minor,
         axes,
         instances: Arc::new(instances),
-        metrics: Arc::new(KINDS.iter().zip(&keep).filter(|(_, k)| **k).map(|(kind, _)| MetricDef::new(kind)).collect()),
-        stems: Arc::new(stems),
-        numbers: Arc::default(),
+        metrics: KINDS.iter().zip(&keep).filter(|(_, k)| **k).map(|(kind, _)| MetricDef::new(kind)).collect(),
+        stems,
+        numbers: Default::default(),
         masters: Arc::new(masters),
         glyphs: GlyphTable::from_glyphs(glyphs),
         info: Arc::new(font_info),
@@ -544,11 +545,11 @@ fn read_master(v: Value, at: &str, axes: usize, stems: bool) -> Result<(Master, 
         id,
         name,
         location: PerAxis::as_read(location),
-        metric_values: values,
+        metric_values: Keyed::as_read(values),
         icon,
         visible,
         name_parts,
-        stem_values,
+        stem_values: Keyed::as_read(stem_values),
         zones,
         guides,
         properties,
@@ -680,7 +681,7 @@ pub(crate) fn read_layer(v: Value, at: &str) -> Result<Layer> {
 }
 
 fn raw(value: Value) -> Shape {
-    Shape::Raw(RawShape { family: Family::Glyphs, value })
+    Shape::Raw(RawShape::new(Family::Glyphs, value))
 }
 
 /// The key under which a node keeps its string as read, when the writer would write another one.
@@ -800,7 +801,7 @@ pub(crate) fn read_path(v: Value) -> Option<Shape> {
     } else {
         glyphcraft_model::Rare::new(PathInfo { locked: crate::layer::take_flag(&mut d, "locked", 2), ..Default::default() })
     };
-    let path = Path { closed, nodes, info, extra: into_extra(d) };
+    let path = Path { id: Default::default(), closed, nodes, info, extra: into_extra(d) };
     path.to_bez().ok()?;
     Some(Shape::Path(path))
 }
@@ -822,7 +823,7 @@ fn read_component(v: Value) -> Option<Shape> {
     };
     let info =
         if d.is_empty() { glyphcraft_model::Rare::default() } else { glyphcraft_model::Rare::new(crate::shape::take_component_info(&mut d, 2)) };
-    Some(Shape::Component(Component { glyph, transform: Transform::Matrix(m), info, extra: into_extra(d) }))
+    Some(Shape::Component(Component { id: Default::default(), glyph, transform: Transform::Matrix(m), info, extra: into_extra(d) }))
 }
 
 fn read_anchor(v: Value, at: &str) -> Result<Anchor> {
@@ -909,7 +910,7 @@ fn write_master(font: &Font, m: &Master) -> Result<Value> {
     }
     push_slots(&mut e, &m.extra, &MASTER_SLOTS, &m.location.in_order(&font.axes), font.axes.len())?;
     let (mut h, mut v) = (Vec::new(), Vec::new());
-    for (def, x) in font.stems.iter().zip(&m.stem_values) {
+    for (def, x) in font.stems.iter().zip(m.stem_values.in_order(&font.stems).iter()) {
         if def.horizontal { &mut h } else { &mut v }.push(num(*x, &at)?);
     }
     for (key, stems) in [("horizontalStems", h), ("verticalStems", v)] {

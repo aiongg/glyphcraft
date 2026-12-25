@@ -206,8 +206,7 @@ impl FeatureAxes {
                 numbers: font
                     .numbers
                     .iter()
-                    .enumerate()
-                    .map(|(i, n)| (n.name.clone(), m.number_values.get(i).copied().filter(|v| v.is_finite()).unwrap_or(0.0)))
+                    .map(|n| (n.name.clone(), m.number_values.on(n.id).copied().filter(|v| v.is_finite()).unwrap_or(0.0)))
                     .collect(),
             })
             .collect();

@@ -31,10 +31,10 @@ fn session(tt: &[TtInstruction]) -> (Session, String) {
     let second = out["masters"][0]["id"].as_str().unwrap().to_string();
     s.edit("setup", |font| {
         let def = |name: &str, horizontal: bool| StemDef { name: name.into(), horizontal, ..StemDef::default() };
-        font.stems = Arc::new(vec![def("lc bar", true), def("uc bar", true), def("lc stem", false), def("uc stem", false)]);
+        font.stems = vec![def("lc bar", true), def("uc bar", true), def("lc stem", false), def("uc stem", false)].into();
         for (i, m) in Arc::make_mut(&mut font.masters).iter_mut().enumerate() {
             let k = i as f64 * 10.0;
-            m.stem_values = vec![60.0 + k, 70.0 + k, 80.0 + k, 90.0 + k];
+            m.stem_values = glyphcraft_engine::model::Keyed::as_read(vec![60.0 + k, 70.0 + k, 80.0 + k, 90.0 + k]);
         }
         let mut g = font.glyph_mut("I")?;
         let layer = g.layer_mut("m01").unwrap();

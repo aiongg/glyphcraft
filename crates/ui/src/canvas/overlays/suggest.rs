@@ -99,11 +99,10 @@ mod tests {
     /// `suggestDistance` of 40 across and 25 up; shown at one point per unit.
     fn app() -> GlyphCraftApp {
         let mut font = Font::new("Suggest");
-        Arc::make_mut(&mut font.stems).push(StemDef { name: "lc".into(), ..Default::default() });
-        let count = font.stems.len();
+        font.stems.edit().push(StemDef { name: "lc".into(), ..Default::default() });
+        let id = font.stems.last().unwrap().id;
         let master = Arc::make_mut(&mut font.masters).first_mut().unwrap();
-        master.stem_values.resize(count, 0.0);
-        *master.stem_values.last_mut().unwrap() = 80.0;
+        master.stem_values.set(id, 80.0);
         let mut d = Dict::new();
         d.insert("x", Plist::Number(Number::int(40)));
         d.insert("y", Plist::Number(Number::int(25)));

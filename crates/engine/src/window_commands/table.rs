@@ -1199,7 +1199,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Edit Base Glyph",
         &[],
         None,
-        "{component?: index, glyph?: name} edit a base glyph: `glyph` names it, else it is the base of component `component` of the edited layer, else of the only selected component",
+        "{component?: index, glyph?: name, in?: name (default the edited glyph), layer?: id (default the layer shown), side?: \"foreground\" | \"background\" (default the side that is edited)} edit a base glyph. `in`, `layer` and `side` name the drawing that has the component. `component` is an index among its shapes; `glyph` names the base instead, for the selected component of that base, else the first; without both it is the only selected component. In Edit of the window with places the base opens where the component stands when it is a mark, but not a spacing combining one, or neither exported nor encoded; any other base, one the layer has no component of, and one scaled to nothing open as a letter of the text",
     ),
     window(
         "cornerComponent.editGlyph",
@@ -1571,6 +1571,28 @@ pub(super) const ROWS: &[WindowSpec] = &[
     )
     .switch("splitWindow", false),
     window(
+        "view.oneGlyph",
+        "One Glyph",
+        &["View"],
+        None,
+        "{on?: bool (default: the other one)} show one glyph of the line in use alone in Edit, or the lines of text again; the tools Text, Spacing and Kerning give way to Select; refused while Edit does not show",
+    )
+    .switch("oneGlyph", false),
+    window(
+        "view.previousGlyphInLine",
+        "Previous Glyph in Line",
+        &["View"],
+        None,
+        "{} go to the glyph before the held one in its line in Edit, spaces left out; refused at the start of the line and while Edit does not show",
+    ),
+    window(
+        "view.nextGlyphInLine",
+        "Next Glyph in Line",
+        &["View"],
+        None,
+        "{} go to the glyph after the held one in its line in Edit, spaces left out; refused at the end of the line and while Edit does not show",
+    ),
+    window(
         "view.resetWindow",
         "Reset Window",
         &["View"],
@@ -1583,6 +1605,13 @@ pub(super) const ROWS: &[WindowSpec] = &[
         &["Path", "Transform"],
         None,
         "{} bring the panel Transform to the front, with its tab Transform; with several glyphs selected in Glyphs, the panel Batch Edit with a step that scales them; refused while the window with panels shows",
+    ),
+    window(
+        "places.makeShape",
+        "Make Shape",
+        &["Glyph"],
+        None,
+        "{} makes a shared part of the drawing selected in Edit and selects it there: a corner shape of nodes at a corner, a stroke end of nodes across the end of a stroke, a component of whole paths; equal drawings of the glyph become the same part, in every master that matches, and the glyph looks as before. glyph.shapeFromSelection says beforehand what it gives; the three commands it names take the drawing as parameters. Refused with the reason where nothing can be made, and while the window with panels shows",
     ),
     window(
         "places.addToOthers",

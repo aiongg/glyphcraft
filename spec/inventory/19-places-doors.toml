@@ -2,6 +2,21 @@
 # Date:   2026-12-25
 
 [[command]]
+id = "places.makeShape"
+label = "Make Shape"
+menu = ["Glyph"]
+context = ["canvas.path", "canvas.node", "canvas.segment", "canvas.component"]
+shortcut = ""
+kind = "ui"
+params = "{}"
+area = "components"
+milestone = "M6"
+summary = "Makes a shared part from the drawing that is selected in Edit. The name of the row follows the selection: Make Corner Shape for nodes at a corner, Make Stroke End for nodes across the end of a stroke, Make Component for whole paths, with the count where equal drawings of the glyph become the same part in the step, as in Make Corner Shape for 4 Corners. It asks nothing: the glyph looks as before in every master, the font gets the part under a name of its own or uses one that draws the same, and the part is selected, so that Add to Other Glyphs is next. The count is worked out beside the window; until it is known the name stands without it. The row stands before Add to Other Glyphs in Glyph, in the right click on the selection, in the menu of Properties, and in Search. It is greyed out with the reason while nothing is selected or the selection can't become a part, while the glyph is locked, and while the background is edited. It runs `cornerComponent.fromSelection`, `capComponent.fromSelection` or `glyph.componentFromSelection`, whichever `glyph.shapeFromSelection` names. The window with panels has no such row."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+own = true
+
+[[command]]
 id = "places.addToOthers"
 label = "Add to Other Glyphs"
 menu = ["Glyph"]

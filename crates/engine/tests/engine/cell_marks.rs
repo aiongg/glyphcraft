@@ -66,8 +66,16 @@ fn badges_colours_the_unicode_mark_and_the_note_of_each_cell() {
     let mut kanji = glyph("uni5B57", vec![rect(0.0, 100.0)], vec![rect(0.0, 300.0)]);
     kanji.unicodes = vec![0x5B57];
     let mut noted = glyph("c", vec![rect(40.0, 100.0)], vec![rect(40.0, 300.0)]);
-    noted.layers[0].info.annotations =
-        vec![Annotation { kind: "Text".into(), x: 0.0, y: 0.0, angle: 0.0, text: Some("x".into()), width: 0.0, extra: Default::default() }];
+    noted.layers[0].info.annotations = vec![Annotation {
+        id: Default::default(),
+        kind: "Text".into(),
+        x: 0.0,
+        y: 0.0,
+        angle: 0.0,
+        text: Some("x".into()),
+        width: 0.0,
+        extra: Default::default(),
+    }];
     noted.layers[0].info.color = Some(ColorLabel::Rgba([1.0, 0.0, 0.5, 1.0]));
     let mut lonely = glyph("d", vec![rect(0.0, 100.0)], vec![rect(0.0, 300.0)]);
     lonely.layers.truncate(1);

@@ -78,7 +78,7 @@ fn corpus_hints_parse_and_write_back_unchanged() {
         // Values alone, without their layers: the read and write convert node indexes alike.
         let order = NodeOrder::default();
         for value in found {
-            let hint = Hint { family: Family::Glyphs, value: value.clone() };
+            let hint = Hint::new(Family::Glyphs, value.clone());
             let at = format!("{}: {}", path.display(), text(value).replace('\n', " "));
             if let Some(r) = PsHint::from_hint(0, &hint, &order) {
                 ps += 1;

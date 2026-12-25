@@ -1,6 +1,6 @@
 //! The glyph status tint behind the edited glyph: the advance box, from the descender to the ascender, filled with
 //! the colour of the status the glyph is in (its stored status, or the font's default status). Glyphs in no defined
-//! status get no tint.
+//! status get no tint, and neither does a glyph that is open inside a letter: its box would lie over that one.
 
 use egui::{Color32, Rect};
 use glyphcraft_geom::Point;
@@ -12,6 +12,9 @@ use super::super::layers::PaintCx;
 const TINT_OPACITY: f64 = 0.25;
 
 pub fn paint(cx: &PaintCx<'_>) {
+    if cx.camera.by.is_some() {
+        return;
+    }
     let Some(glyph) = cx.glyph() else { return };
     let Some(color) = glyph.status else { return };
     let width = if glyph.width.is_finite() { glyph.width.max(0.0) } else { 0.0 };

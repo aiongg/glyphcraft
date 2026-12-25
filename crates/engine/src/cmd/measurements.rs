@@ -182,12 +182,7 @@ fn direction_name(d: StemDirection) -> &'static str {
 /// values left out.
 fn common_widths(font: &Font, master: &Master, d: StemDirection) -> Vec<f64> {
     let horizontal = d == StemDirection::Horizontal;
-    font.stems
-        .iter()
-        .zip(master.stem_values.iter())
-        .filter(|(def, v)| def.horizontal == horizontal && v.is_finite() && **v > 0.0)
-        .map(|(_, v)| *v)
-        .collect()
+    font.stems.with(&master.stem_values).filter(|(def, v)| def.horizontal == horizontal && v.is_finite() && **v > 0.0).map(|(_, v)| *v).collect()
 }
 
 /// The stem value nearest to `width`, if any.
@@ -983,29 +978,21 @@ fn recalculate(s: &mut Session, v: &Value) -> Result<Value> {
                 match w {
                     NewValue::Pos(k, v) => font.set_metric_pos(master, k, *v).map_err(|e| p.bad(e.to_string()))?,
                     NewValue::Over(k, v) => {
-                        let Some(i) = font.metrics.iter().position(|d| d.kind == *k && d.name.is_none() && d.filter.is_none()) else { continue };
+                        let Some(id) = font.metrics.iter().find(|d| d.is_plain(k)).map(|d| d.id) else { continue };
                         let Some(m) = Arc::make_mut(&mut font.masters).iter_mut().find(|m| m.id == *master) else { continue };
-                        if m.metric_values.len() <= i {
-                            m.metric_values.resize(i + 1, MetricValue::default());
-                        }
-                        if let Some(slot) = m.metric_values.get_mut(i) {
+                        if let Some(slot) = m.metric_values.entry(&font.metrics, id) {
                             slot.over = *v;
                         }
                     }
                     NewValue::Stem(i, v) => {
-                        let count = font.stems.len();
+                        let Some(id) = font.stems.get(*i).map(|d| d.id) else { continue };
                         let Some(m) = Arc::make_mut(&mut font.masters).iter_mut().find(|m| m.id == *master) else { continue };
-                        if m.stem_values.len() < count {
-                            m.stem_values.resize(count, 0.0);
-                        }
-                        if let Some(slot) = m.stem_values.get_mut(*i) {
-                            *slot = *v;
-                        }
+                        m.stem_values.put(&font.stems, id, *v);
                     }
                 }
             }
         }
-        hints.follow(&p, font, &Some::<usize>, &Some::<usize>)
+        hints.follow(&p, font)
     })?;
     Ok(json!({"masters": report, "skipped": skipped}))
 }

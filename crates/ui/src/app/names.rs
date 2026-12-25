@@ -19,6 +19,7 @@ pub const NAMES: &[(&str, &str)] = &[
     ("dialog.auditKerningExceptions", "Check Kerning Exceptions"),
     ("file.listVersions", "Earlier Versions of the File"),
     ("font.info.set", "Font Info"),
+    ("glyph.componentFromSelection", "Make Component"),
     ("kerning.auditExceptions", "Check Kerning Exceptions"),
     ("layers.addBackupLayer", "New Version"),
     ("layers.setAlternate", "Alternate for Some Weights"),

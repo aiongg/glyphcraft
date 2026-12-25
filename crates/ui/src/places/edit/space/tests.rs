@@ -473,7 +473,7 @@ fn a_width_and_a_multiple_of_a_side_follow_a_letter_until_a_number_is_typed() {
     hold(&mut t, "o");
     enter(&mut t, "Left of ", "=n*1.2");
     enter(&mut t, "Left of ", "60");
-    let links = links::Links::read(t.app.session.font().unwrap());
+    let links = links::Links::read(t.app.session.font().unwrap(), None);
     assert!(links.of("o", Side::Left).is_none(), "the number it came to lets it go as well");
 }
 
@@ -500,7 +500,7 @@ fn letters_whose_links_cross_change_in_one_step() {
     let names = |all: [&str; 2]| all.map(Arc::<str>::from);
     let base = |s: &glyphcraft_engine::Session| {
         let font = s.font().unwrap().clone();
-        rules::Base { links: std::rc::Rc::new(links::Links::read(&font)), font: Arc::new(font), data: s.glyph_data().ok() }
+        rules::Base { links: std::rc::Rc::new(links::Links::read(&font, None)), font: Arc::new(font), data: s.glyph_data().ok() }
     };
 
     let mut s = keyed(&[(LEFT, "h", "=o"), (RIGHT, "h", "=n"), (WIDTH, "o", "=n")]);
@@ -538,7 +538,7 @@ fn letters_whose_links_cross_change_in_one_step() {
 #[test]
 fn a_side_and_a_width_cannot_follow_each_other() {
     let loops = |keys: &[(&str, &str, &str)], name: &str, side: Option<Side>, to: (&str, Side)| {
-        links::Links::read(keyed(keys).font().unwrap()).loops(name, side, &(to.0.into(), to.1))
+        links::Links::read(keyed(keys).font().unwrap(), None).loops(name, side, &(to.0.into(), to.1))
     };
     let wide = [(WIDTH, "o", "=n")];
     assert!(loops(&wide, "n", Some(Side::Right), ("o", Side::Right)));
@@ -555,7 +555,7 @@ fn a_side_and_a_width_cannot_follow_each_other() {
         Ok(())
     })
     .unwrap();
-    let links = links::Links::read(s.font().unwrap());
+    let links = links::Links::read(s.font().unwrap(), None);
     let following = |links: &links::Links| links.following("o", Side::Left).iter().any(|(name, _)| &**name == "n");
     assert!(following(&links) && !following(&links.without("n", Side::Left)));
 }
@@ -581,7 +581,7 @@ fn a_drawing_moves_inside_a_width_that_follows() {
         s.execute("spacing.setWidth", &json!({"glyphs": ["o"], "layer": id, "value": "=n"})).unwrap();
     }
     let font = s.font().unwrap().clone();
-    let base = rules::Base { links: std::rc::Rc::new(links::Links::read(&font)), font: Arc::new(font), data: s.glyph_data().ok() };
+    let base = rules::Base { links: std::rc::Rc::new(links::Links::read(&font, None)), font: Arc::new(font), data: s.glyph_data().ok() };
     let command = rules::slide(&base, &Kind::Free, &weight(&ids[0]), "o", 7.0, "Space of o");
     s.execute(&command.id, &command.params).unwrap();
     let font = s.font().unwrap();
@@ -589,7 +589,7 @@ fn a_drawing_moves_inside_a_width_that_follows() {
     let layer = o.layer(&ids[0]).unwrap();
     let left = glyphcraft_spacing::glyph_metric(font, o, layer, Field::Left).unwrap();
     assert_eq!((left, layer.width), (Some(47.0), 480.0));
-    assert!(links::Links::read(font).width("o").is_some());
+    assert!(links::Links::read(font, None).width("o").is_some());
 }
 
 /// At a weight of its own, only that drawing changes.
@@ -686,7 +686,7 @@ fn a_drawing_without_a_key_is_left_alone() {
     let font = s.font().unwrap();
     assert_eq!(links::keyed(font, "h", Side::Left), [ids[0].as_str()]);
     let bold = weight(&ids[1]);
-    assert_eq!((agree::asked(font, &weight(&ids[0]), "h", Side::Left), agree::asked(font, &bold, "h", Side::Left)), (Some(80.0), None));
+    assert_eq!((agree::asked(font, None, &weight(&ids[0]), "h", Side::Left), agree::asked(font, None, &bold, "h", Side::Left)), (Some(80.0), None));
 }
 
 /// A key of one drawing links that drawing alone.
@@ -701,7 +701,7 @@ fn a_key_of_one_drawing_is_no_link_of_another() {
     .unwrap();
     s.execute("spacing.setLeftSidebearing", &json!({"glyphs": ["h"], "layer": ids[0], "value": "==n"})).unwrap();
     let font = s.font().unwrap();
-    let followed = |master: &str| links::Links::read_at(font, Some(master)).root("h", Side::Left).0;
+    let followed = |master: &str| links::Links::read_at(font, None, Some(master)).root("h", Side::Left).0;
     assert_eq!((&*followed(&ids[0]), &*followed(&ids[1])), ("n", "h"));
 }
 
@@ -773,7 +773,7 @@ fn a_drag_changes_each_drawing_by_its_own_key() {
                 let before = [left(&s, &ids[0]), left(&s, &ids[1])];
 
                 let font = s.font().unwrap();
-                let found = links::Links::read_at(font, weight.nearest());
+                let found = links::Links::read_at(font, None, weight.nearest());
                 let change = links::shift(font, &found, &weight, "h", Side::Left, 10.0, "drag");
                 s.execute("command.batch", &change.params).unwrap();
 
@@ -804,7 +804,7 @@ fn a_side_that_stands_alone_is_only_moved() {
     let first = masters(&s)[0].clone();
     let before = left(&s, &first);
     let font = s.font().unwrap();
-    let found = links::Links::read_at(font, Some(&first)).without("h", Side::Left);
+    let found = links::Links::read_at(font, None, Some(&first)).without("h", Side::Left);
     let change = links::shift(font, &found, &weight(&first), "h", Side::Left, 10.0, "drag");
     s.execute("command.batch", &change.params).unwrap();
     assert_eq!((left(&s, &first), left_key(s.font().unwrap(), &first)), (before + 10.0, Some((Scope::Local, "same"))));
@@ -1100,7 +1100,7 @@ fn a_number_of_the_bar_is_dragged_as_one_step() {
 
 fn based(s: &Session) -> rules::Base {
     let font = s.font().unwrap().clone();
-    rules::Base { links: std::rc::Rc::new(links::Links::read(&font)), font: Arc::new(font), data: s.glyph_data().ok() }
+    rules::Base { links: std::rc::Rc::new(links::Links::read(&font, None)), font: Arc::new(font), data: s.glyph_data().ok() }
 }
 
 /// The drawing of `name` that the export calculates at `location`, and its left side, right side and width.
@@ -1238,7 +1238,7 @@ fn a_followed_side_at_an_intermediate_layer_is_not_out_of_step() {
     intermediate(&mut s, "i", &[600.0], true, &["n", "h"]);
     for place in [500.0, 600.0] {
         let weight = between_masters(&s, &[place]);
-        assert_eq!(agree::asked(s.font().unwrap(), &weight, "h", Side::Left), None, "{place}");
+        assert_eq!(agree::asked(s.font().unwrap(), None, &weight, "h", Side::Left), None, "{place}");
     }
 }
 

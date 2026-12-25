@@ -117,6 +117,9 @@ const COMMANDS: &[(&str, &str)] = &[
     ("font.info", "family name, font properties, metadata, copyright, version, units per em, upm, custom parameters, name table, font settings"),
     ("edit.pasteSpecial", "paste components, paste layers"),
     ("edit.copyMetrics", "copy sidebearings, copy width"),
+    ("view.oneGlyph", "single glyph, glyph alone, solo, isolate, focus, only this glyph, hide neighbors, lines of text"),
+    ("view.previousGlyphInLine", "glyph before, letter before, back in the line, left"),
+    ("view.nextGlyphInLine", "glyph after, letter after, forward in the line, right"),
     ("view.splitWindow", "second screen, second place, second view, two screens, side by side, beside, split view, split screen"),
     ("edit.storeSelection", "save selection, selection set, selection groups"),
     ("edit.find", "search glyphs, filter, select by"),
@@ -154,6 +157,10 @@ const COMMANDS: &[(&str, &str)] = &[
     ("glyph.addComponent", "insert reference, add part, add a part, link glyph, element reference"),
     ("glyph.componentFromSelection", "make reference, make part, symbol"),
     ("glyph.decomposeGlyph", "unlink reference, expand component, flatten component, break link"),
+    (
+        "places.makeShape",
+        "make corner shape, make stroke end, make component, make serif, shared serif, corner component, cap component, component from selection, make reference, make part, symbol",
+    ),
     ("places.addToOthers", "many glyphs, serifs everywhere, add serifs, add a serif to all, copy to other glyphs, add accents, propagate, batch"),
     (
         "places.replacePart",
@@ -215,6 +222,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("view.showNodesInForeground", "show points, show nodes"),
     ("view.showIndexes", "point numbers, node numbers"),
     ("view.showMetrics", "metric lines, height lines, vertical metrics, zones"),
+    ("view.showAlignmentZones", "overshoot, blue values, blue zones"),
     ("view.showGuides", "guidelines, helper lines, rulers"),
     ("view.showBackground", "show mask, show sketch"),
     ("view.fillPreview", "filled outline, black preview, fill glyph"),
