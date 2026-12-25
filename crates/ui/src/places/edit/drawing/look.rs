@@ -17,7 +17,9 @@ pub fn tokens(from: &Tokens, look: &Look, rulers: bool) -> Tokens {
     t.canvas = own(from.canvas, plain.canvas, look.paper);
     t.outline = own(from.outline, plain.outline, look.ink);
     t.zone_fill = own(from.zone_fill, plain.zone_fill, look.hair.gamma_multiply(0.5));
-    t.metric_line = look.hair.gamma_multiply(from.guide_opacity);
+    // Under this look a node has the accent, of whatever kind it is, until the person chooses a colour for the kind.
+    t.node_corner = own(from.node_corner, plain.node_corner, look.hold);
+    t.node_smooth = own(from.node_smooth, plain.node_smooth, look.hold);
     t.metric_name = look.quiet.gamma_multiply(from.guide_opacity);
     t.label_size = size::CAPTION;
     t.metric_name_inset = if rulers { crate::places::shared::rulers::band() } else { 0.0 };
@@ -41,7 +43,8 @@ pub fn tokens(from: &Tokens, look: &Look, rulers: bool) -> Tokens {
     t.handle_radius *= 1.2;
     t.hollow = Some(Hollow {
         inside: look.paper,
-        node: look.hold,
+        node: t.node_corner,
+        smooth: t.node_smooth,
         handle: look.between,
         node_width: 1.2,
         handle_width: 1.1,
@@ -154,5 +157,28 @@ pub fn under_hints(t: &mut Tokens, look: &Look) {
     (t.component_aligned, t.component_manual, t.component_shiftable) = (look.pale, look.pale, look.pale);
     if let Some(hollow) = &mut t.hollow {
         hollow.glyph = look.pale;
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::places::tokens::{DARK, LIGHT};
+
+    /// The nodes have the accent until the person chooses a colour for a kind, in the appearance it was chosen for.
+    #[test]
+    fn a_chosen_colour_of_nodes_shows_in_edit() {
+        let mut settings = UserSettings::new();
+        let edges = |settings: &UserSettings, look: &Look| {
+            let mark = tokens(&Tokens::in_look(settings, look), look, false).hollow.unwrap();
+            (mark.node, mark.smooth)
+        };
+        assert_eq!(edges(&settings, &LIGHT), (LIGHT.hold, LIGHT.hold));
+        settings.set("appearance.color.smoothNodes.light", json!("#ff0000")).unwrap();
+        assert_eq!(edges(&settings, &LIGHT), (LIGHT.hold, Color32::from_rgb(0xff, 0, 0)));
+        assert_eq!(edges(&settings, &DARK), (DARK.hold, DARK.hold));
     }
 }

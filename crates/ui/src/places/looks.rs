@@ -180,6 +180,7 @@ fn mixed(tokens: &Tokens, mode: Mode, contrast: Contrast) -> Look {
         soft: colour(soft),
         on_hold: colour(on_hold),
         hair: colour(shade(0.093)),
+        level: colour(shade(0.205)),
         pale: colour(shade(pale)),
         between: colour(between),
         side: colour(accent(if dark { 0.34 } else { 0.28 })),
@@ -242,6 +243,11 @@ mod tests {
                 check("words under the pointer", l.text, l.hover, 3.5);
                 check("words of what is held", l.text, l.soft, 3.5);
                 check("the accent of what is held", l.hold, l.soft, BETWEEN);
+                // The heights show more than the lines beside them, on the paper and on the band of the line in use, and less than
+                // a letter nobody drew.
+                let seen = |c: Color32, on: Color32| contrast_ratio(rgba(c), rgba(on));
+                assert!(seen(l.level, l.paper) > seen(l.hair, l.paper), "{} {mode:?} {contrast:?}", def.name);
+                assert!(seen(l.level, l.pane) > 1.1 && seen(l.level, l.paper) < seen(l.between, l.paper), "{} {mode:?} {contrast:?}", def.name);
                 assert!(l.pale != l.paper && l.hair != l.paper && l.side != l.side_rest, "{}", def.name);
             }
         }
