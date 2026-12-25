@@ -7,20 +7,21 @@
 //!
 //! - Only paths the run itself wrote, created or removed are touched. Whatever else is in the same folders stays, also
 //!   what another program added there meanwhile.
-//! - No original is destroyed before the run around it has succeeded. A small file is kept in memory, a larger one and a
-//!   folder that was replaced as a whole under another name on the disk. A change whose original cannot be kept is refused.
+//! - No original is destroyed before the run around it has succeeded. A file and a folder that was replaced as a whole
+//!   are kept under a second name on the disk. A file that can get none is kept in memory, a large one as a copy. A
+//!   change whose original cannot be kept is refused.
 //! - A path is put back only while it holds what the run left there, or nothing. Any other path stays as it is, and so
 //!   does one that cannot be written. [`Left`] names it, and where its original is.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
-use std::io;
+use std::io::{self, Write as _};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::SystemTime;
 
-/// Most bytes of earlier files kept in memory by one journal; further ones are kept on the disk.
+/// Most bytes of earlier files kept in memory by one journal, on a disk without second names; further ones are copied.
 pub const MAX_BACKUP_BYTES: usize = 256 << 20;
 /// Most files and folders looked at in one folder put in place.
 const MAX_TREE: usize = 1 << 20;
@@ -316,6 +317,9 @@ impl State {
             && self.entries.last().is_some_and(unchanged)
             && let Some(entry) = self.entries.pop()
         {
+            if let Was::Aside(aside) = &entry.was {
+                discard(aside);
+            }
             self.last.remove(&entry.place);
         }
     }
@@ -332,6 +336,13 @@ impl State {
         if !meta.is_file() {
             return Err(io::Error::other("it is no plain file"));
         }
+        // Every writer puts a new file in the place of the old one, so a second name keeps the old one as it is. It is on
+        // the same disk: what takes the disk away or fills it takes no original with it.
+        if let Ok(aside) = free_name(place)
+            && second_name(place, &aside)
+        {
+            return Ok(Was::Aside(aside));
+        }
         if self.bytes.saturating_add(size) <= self.limit
             && let Ok(bytes) = std::fs::read(place)
         {
@@ -339,10 +350,7 @@ impl State {
             return Ok(Was::File { bytes, mode: meta.permissions() });
         }
         let aside = free_name(place)?;
-        // Every writer puts a new file in the place of the old one, so a second name keeps the old one as it is.
-        if std::fs::hard_link(place, &aside).is_err()
-            && let Err(e) = std::fs::copy(place, &aside)
-        {
+        if let Err(e) = std::fs::copy(place, &aside) {
             let _ = std::fs::remove_file(&aside);
             return Err(e);
         }
@@ -465,15 +473,50 @@ impl Entry {
         }
     }
 
-    /// The path as one that was left, its original on the disk.
+    /// The path as one that was left, its original on the disk. A second name is given also when it cannot be looked at:
+    /// a disk that is away comes back with it.
     fn left(&self) -> Left {
         let kept = match &self.was {
-            Was::Aside(aside) => std::fs::symlink_metadata(aside).is_ok().then(|| aside.clone()),
-            Was::File { bytes, .. } => free_name(&self.place).ok().filter(|name| std::fs::write(name, bytes).inspect_err(|_| discard(name)).is_ok()),
+            Was::Aside(aside) => Some(aside.clone()),
+            Was::File { bytes, mode } => write_original(&self.place, bytes, mode).or_else(|| write_in_temp(&self.place, bytes, mode)),
             Was::Nothing | Was::Folder(_) | Was::Link(_) => None,
         };
         Left { path: self.shown.clone(), kept }
     }
+}
+
+/// Writes an original that was in memory only under a free name for `place`, and answers that name.
+fn write_original(place: &Path, bytes: &[u8], mode: &std::fs::Permissions) -> Option<PathBuf> {
+    let name = free_name(place).ok()?;
+    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&name).ok()?;
+    if file.write_all(bytes).and_then(|()| file.sync_all()).is_err() {
+        discard(&name);
+        return None;
+    }
+    // The content is safe, whatever becomes of its mode.
+    let _ = set_mode(&name, mode);
+    Some(name)
+}
+
+/// [`write_original`] in the folder for temporary files, for when the folder of `place` takes nothing.
+#[cfg(not(target_arch = "wasm32"))]
+fn write_in_temp(place: &Path, bytes: &[u8], mode: &std::fs::Permissions) -> Option<PathBuf> {
+    write_original(&std::env::temp_dir().join(place.file_name()?), bytes, mode)
+}
+
+/// The browser has no such folder.
+#[cfg(target_arch = "wasm32")]
+fn write_in_temp(_: &Path, _: &[u8], _: &std::fs::Permissions) -> Option<PathBuf> {
+    None
+}
+
+/// Gives the file at `place` the second name `aside`; `false` where the disk has no such thing.
+fn second_name(place: &Path, aside: &Path) -> bool {
+    #[cfg(test)]
+    if tests::NO_SECOND_NAMES.get() {
+        return false;
+    }
+    std::fs::hard_link(place, aside).is_ok()
 }
 
 fn set_mode(place: &Path, mode: &std::fs::Permissions) -> io::Result<()> {
@@ -515,7 +558,10 @@ fn discard(aside: &Path) {
 /// are all read.
 fn free_name(place: &Path) -> io::Result<PathBuf> {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let font = |a: &&Path| a.extension().is_some_and(|e| e.eq_ignore_ascii_case("ufo") || e.eq_ignore_ascii_case("glyphspackage"));
+    // A UFO need not be named as one.
+    let font = |a: &&Path| {
+        a.extension().is_some_and(|e| e.eq_ignore_ascii_case("ufo") || e.eq_ignore_ascii_case("glyphspackage")) || a.join("metainfo.plist").is_file()
+    };
     let beside = place.ancestors().skip(1).filter(font).last().unwrap_or(place);
     let name: String = place.file_name().unwrap_or_default().to_string_lossy().chars().take(MAX_NAME).collect();
     for _ in 0..MAX_TRIES {

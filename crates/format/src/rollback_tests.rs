@@ -1,6 +1,11 @@
 use super::*;
 use crate::{output, write_atomic};
 
+thread_local! {
+    /// Stands for a disk that gives no file a second name.
+    pub(super) static NO_SECOND_NAMES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// An empty folder for one test.
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("glyphcraft-rollback-{name}-{}", std::process::id()));
@@ -271,14 +276,16 @@ const CASES: &[Case] = &[
     },
 ];
 
-/// With originals kept in memory and, past the limit, on the disk.
+/// With second names for the originals and, on a disk without them, with originals in memory and, past the limit,
+/// copied.
 #[test]
 fn undo_takes_back_what_the_run_did_and_nothing_else() {
     let base = scratch("cases");
     let (dir, expected) = (base.join("run"), base.join("expected"));
-    for limit in [MAX_BACKUP_BYTES, 0] {
+    for (none, limit) in [(false, MAX_BACKUP_BYTES), (true, MAX_BACKUP_BYTES), (true, 0)] {
+        NO_SECOND_NAMES.set(none);
         for case in CASES {
-            let name = format!("{}, {limit} bytes in memory", case.name);
+            let name = format!("{}, no second names: {none}, {limit} bytes in memory", case.name);
             set_up(&dir);
             let (_, left) = atomic_within(limit, || {
                 (case.run)(&dir);
@@ -304,6 +311,54 @@ fn undo_takes_back_what_the_run_did_and_nothing_else() {
             assert_eq!(kept, left.iter().filter(|l| l.kept.is_some()).count(), "{name}: only originals that are needed stay");
         }
     }
+    NO_SECOND_NAMES.set(false);
+    std::fs::remove_dir_all(&base).unwrap();
+}
+
+/// Whatever stops the undo, an original is at its place or at the path that is named.
+#[cfg(unix)]
+#[test]
+fn an_original_is_at_its_place_or_at_the_path_that_is_named() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let set_mode = |path: &Path, mode: u32| std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    let base = scratch("stopped");
+    let (folder, file) = (base.join("fonts"), base.join("fonts/plain.txt"));
+    let (ufo, glyph) = (base.join("fonts/a.ufo"), base.join("fonts/a.ufo/glyphs/a.glif"));
+    // The original: a small file, one past the limit, a folder. What is made read-only once the run is through.
+    for (what, limit, whole) in [("small", MAX_BACKUP_BYTES, false), ("large", 0, false), ("folder", MAX_BACKUP_BYTES, true)] {
+        let (path, inside) = if whole { (&ufo, &glyph) } else { (&file, &file) };
+        for stopped in [None, Some(path), Some(&folder)] {
+            for none in [false, true] {
+                let name = format!("{what}, read-only: {stopped:?}, no second names: {none}");
+                other(inside, "original");
+                NO_SECOND_NAMES.set(none);
+                let ((), journal) = collect_within(limit, || if whole { swap(&ufo, "changed") } else { write(&file, "changed") });
+                NO_SECOND_NAMES.set(false);
+                let mode = stopped.map(|path| (path, std::fs::metadata(path).unwrap().permissions()));
+                if let Some(path) = stopped {
+                    set_mode(path, if path.is_dir() { 0o555 } else { 0o444 });
+                }
+                let left = journal.undo();
+                if let Some((path, mode)) = mode {
+                    std::fs::set_permissions(path, mode).unwrap();
+                }
+                let at = |original: &Path| {
+                    let within = inside.strip_prefix(path).unwrap();
+                    let file = if within.as_os_str().is_empty() { original.to_path_buf() } else { original.join(within) };
+                    std::fs::read_to_string(file).ok()
+                };
+                match left.as_slice() {
+                    [] => assert_eq!(at(path).as_deref(), Some("original"), "{name}"),
+                    [Left { kept: Some(kept), .. }] => {
+                        assert_eq!(at(kept).as_deref(), Some("original"), "{name}: {}", kept.display());
+                        if kept.is_dir() { std::fs::remove_dir_all(kept).unwrap() } else { std::fs::remove_file(kept).unwrap() }
+                    }
+                    _ => panic!("{name}: {left:?}"),
+                }
+                std::fs::remove_dir_all(&folder).unwrap();
+            }
+        }
+    }
     std::fs::remove_dir_all(&base).unwrap();
 }
 
@@ -314,6 +369,8 @@ fn a_finished_run_leaves_nothing_behind_and_is_taken_back_by_the_one_around_it()
     let run = || {
         atomic_within(0, || {
             write(&dir.join("plain.txt"), "changed");
+            write(&dir.join("a.ufo/lib.plist"), "changed");
+            write(&dir.join("a.ufo/glyphs.back/x.glif"), "changed");
             swap(&dir.join("a.ufo"), "new");
             Ok::<(), ()>(())
         })
@@ -329,6 +386,9 @@ fn a_finished_run_leaves_nothing_behind_and_is_taken_back_by_the_one_around_it()
     assert_eq!(run(), Ok(()));
     let left: Vec<String> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     assert!(!left.iter().any(|name| name.ends_with(".old") || name.ends_with(".tmp")), "{left:?}");
+    write_atomic(&dir.join("empty/in.txt"), b"one").unwrap();
+    assert_eq!(atomic(|| write_atomic(&dir.join("empty/in.txt"), b"two")).map_err(|_| ()), Ok(()));
+    assert_eq!(std::fs::read_dir(dir.join("empty")).unwrap().count(), 1);
     assert_eq!(std::fs::read(dir.join("a.ufo/glyphs/a.glif")).unwrap(), b"new");
     std::fs::remove_dir_all(&dir).unwrap();
 }
