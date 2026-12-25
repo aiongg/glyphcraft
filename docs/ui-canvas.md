@@ -317,7 +317,7 @@ styles changed, never during a drag or while a path is open. `Told::distorts` sa
 come out broken, since a path begins elsewhere, runs the other way or stands in another order in a master (`breaks` of
 the cause). Read what it found with `shared::missing::of(ctx, slot, glyph)`; the words are `MissingWords` (`styles`,
 `why`, `style`, `repair`) and, for a part of a glyph, `shared::part_names`. The row lies over the lowest part of the
-paper, so the view does not move.
+paper, so the view does not move; the numbers under a line and Add Line stand above it (`Canvas::uncovered`).
 
 **Checks** (`edit/checks/`) sorts the results of `audit.run` by the place that repairs them (`Repair::of`, by the group of
 the check). A run works on a copy of the font in a thread of its own (`Checked` in `release/work.rs`) and gives its

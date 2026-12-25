@@ -121,6 +121,8 @@ pub struct Draw {
     fresh: bool,
     /// Space is held: only the letters show.
     clean: bool,
+    /// How much of the lower part of the paper a row lies over.
+    covered: f32,
     /// The Text tool is on: letters type.
     types: bool,
     /// What has the keyboard while the canvas does.
@@ -224,8 +226,8 @@ impl Draw {
 impl Draw {
     /// The canvas of today with its tools, and over it the numbers, the stems and the rulers, inside a text of Edit. The
     /// canvas is opaque: what Edit painted (the other letters, the height lines) comes in [`Layers::below`]. While Space is
-    /// held (`clean`) only the letters show.
-    pub fn drawing(&mut self, ui: &mut Ui, paper: Id, clean: bool, cx: &mut PlaceCx<'_>, layers: &mut Layers) {
+    /// held (`clean`) only the letters show. The numbers stay over what is `covered` of the lower part of the paper.
+    pub fn drawing(&mut self, ui: &mut Ui, paper: Id, (clean, covered): (bool, f32), cx: &mut PlaceCx<'_>, layers: &mut Layers) {
         let look = Look::of(ui);
         self.over = false;
         let room = ui.max_rect();
@@ -234,6 +236,7 @@ impl Draw {
         let app = cx.old_window();
         self.types = canvas::text::text_mode(&app.view);
         self.clean = clean && !self.types;
+        self.covered = covered;
         // Delete is the canvas's only while it is what was used last, in the slot one works in, and no menu or popover is open
         // over it.
         let covered = used::menu_open(ui.ctx());

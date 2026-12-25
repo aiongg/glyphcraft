@@ -6,7 +6,7 @@ use serde_json::json;
 
 use super::*;
 use crate::places::shared::part_names::{Outline, Sort};
-use crate::places::testing::{found, go, masters, press, rect, started, steps};
+use crate::places::testing::{found, go, masters, press, rect, show, started, steps};
 use crate::testing::TestApp;
 
 /// Changes o, the letter in hand, as one step.
@@ -52,6 +52,19 @@ fn what_the_window_says_stands_above_the_row() {
     t.frames(4);
     let (cross, row) = (rect(&mut t, "Close this message"), rect(&mut t, ORDER));
     assert!(cross.bottom() <= row.top(), "{cross} over {row}");
+}
+
+/// The numbers under the letter and Add Line can be pressed while the row lies over the lower part of the paper.
+#[test]
+fn what_stands_under_the_line_moves_over_the_row() {
+    let mut t = window();
+    show(&mut t, "view.showInfo");
+    change(&mut t, |o| o.layers[1].shapes.swap(0, 1));
+    let row = rect(&mut t, ORDER);
+    for name in ["Width 490", "Add Line"] {
+        let place = rect(&mut t, name);
+        assert!(place.bottom() <= row.top(), "{name}: {place} over {row}");
+    }
 }
 
 #[test]

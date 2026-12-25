@@ -323,7 +323,8 @@ impl Edit {
         if rect.top() < desk.top() || rect.bottom() > desk.bottom() {
             return None;
         }
-        let rect = beside(ui.ctx(), cx.slot, rect);
+        let top = self.canvas.uncovered(rect.top(), rect.height() + gap::XS);
+        let rect = beside(ui.ctx(), cx.slot, rect.translate(vec2(0.0, top - rect.top())));
         self.canvas.labelled.push(rect);
         let words = Env::of(ui).words::<EditWords>();
         let pressed = kit::part(ui, rect, "add line", Layout::left_to_right(Align::Center), |ui| {
