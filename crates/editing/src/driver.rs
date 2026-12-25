@@ -277,7 +277,6 @@ impl ToolSession {
             // Another glyph, layer or side: a gesture in progress ends without touching the new one.
             let _ = self.toolbox.cancel();
             self.handles.reset();
-            self.image_sizes.clear();
             if self.before.take().is_some() && session.interaction().is_some() {
                 let _ = session.cancel();
             }
@@ -340,6 +339,11 @@ impl ToolSession {
     pub fn select_tool(&mut self, session: &mut Session, id: &str) -> Result<Report, String> {
         let before = self.seen();
         self.sync(session);
+        // The tool that is left adds what it has drawn to the layer as it is now. Without an edited glyph there is no layer.
+        let _ = self.run_tool(session, |toolbox, _, cx| {
+            toolbox.follow(cx.scene);
+            Output::default()
+        });
         let switch = self.toolbox.select(id)?;
         // A drag on the image or a gradient knob ends with the tool.
         let stale = self.handles.cancel();

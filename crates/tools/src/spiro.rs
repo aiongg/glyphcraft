@@ -28,6 +28,7 @@ use crate::geometry::{dist, finite};
 use crate::output::{Invocation, Output, Overlay, OverlayKind};
 use crate::pencil::nodes_of;
 use crate::rapid::{lines, node_value, preview_lines};
+use crate::scene::Scene;
 use crate::stroked::{self, curved};
 use crate::tool::{Context, Tool, ToolSettings};
 
@@ -90,7 +91,7 @@ pub struct SpiroTool {
     curve: Option<BezPath>,
     /// The command target, from the last event.
     target: Map<String, Value>,
-    /// The shapes of the layer, and the settings, at the last pointer event.
+    /// The shapes of the layer as last read, and the settings at the last pointer event.
     shapes: usize,
     settings: ToolSettings,
     /// Where the pointer rests while a click there would add a point, and the curve that would lead to it.
@@ -233,7 +234,12 @@ impl Tool for SpiroTool {
         }
     }
 
-    fn key(&mut self, _cx: &Context<'_>, ev: &KeyEvent) -> Output {
+    fn follow(&mut self, scene: &Scene<'_>) {
+        (self.target, self.shapes) = (scene.target(), scene.layer.shapes.len());
+    }
+
+    fn key(&mut self, cx: &Context<'_>, ev: &KeyEvent) -> Output {
+        self.follow(cx.scene);
         if !ev.pressed || self.points.is_empty() {
             return Output::default();
         }
@@ -295,11 +301,11 @@ impl Tool for SpiroTool {
 
 #[cfg(test)]
 mod tests {
-    use glyphcraft_model::Layer;
+    use glyphcraft_model::{Component, Layer, Shape};
 
     use super::*;
+    use crate::options::ToolOptions;
     use crate::output::Action;
-    use crate::scene::Scene;
     use crate::{Selection, ToolSettings, View};
 
     fn event(tool: &mut SpiroTool, layer: &Layer, kind: PointerKind, x: f64, y: f64, mods: Modifiers) -> Output {
@@ -326,6 +332,28 @@ mod tests {
             [Action::Run { invocation }] if invocation.id == "path.addPath" => invocation.params.clone(),
             other => panic!("expected path.addPath, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn the_stroke_goes_to_the_new_path_also_when_the_layer_changed_since_the_last_click() {
+        let mut three = Layer::new("m01", 600.0);
+        three.shapes = vec![Shape::Component(Component::new("a", 0.0, 0.0)); 3];
+        let mut two = three.clone();
+        two.shapes.pop();
+        let options = ToolOptions { as_stroke: true, stroke: 80.0, ..ToolOptions::default() };
+        let settings = ToolSettings { options, ..ToolSettings::default() };
+        let selection = Selection::new();
+        let mut tool = SpiroTool::default();
+        let scene = Scene::new("A", "m01", &three);
+        let cx = Context { scene: &scene, view: View::default(), selection: &selection, settings };
+        for (x, y) in [(0.0, 0.0), (100.0, 100.0), (200.0, 0.0)] {
+            for kind in [PointerKind::Down, PointerKind::Up] {
+                tool.pointer(&cx, &PointerEvent::new(kind, x, y, Modifiers::NONE));
+            }
+        }
+        let out = key(&mut tool, &two, Key::Return);
+        let Some(Action::Run { invocation }) = out.actions.first() else { panic!("{:?}", out.actions) };
+        assert_eq!(invocation.params["steps"][1]["params"]["shapes"], json!([2]));
     }
 
     #[test]
