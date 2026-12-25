@@ -558,7 +558,7 @@ fn insert_subfont(s: &mut Session, p: &Params, mut state: CidFont) -> Result<Val
         glyphs.push(g);
     }
     if font.glyphs.len().saturating_add(glyphs.len()) > MAX_GLYPHS {
-        return Err(p.bad(format!("the font would hold more than {MAX_GLYPHS} glyphs")));
+        return Err(p.bad(glyphcraft_model::ModelError::TooManyGlyphs.to_string()));
     }
     let first = state.max_cid().map_or(1, |m| m.saturating_add(1)).max(1);
     let mut sub = SubFont::new(name);

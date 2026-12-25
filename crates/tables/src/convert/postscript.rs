@@ -29,7 +29,6 @@ use glyphcraft_decompile::bare_cff::{is_bare_cff, read_cff_with_ops};
 use glyphcraft_decompile::type1::{PrivateDict, PsFont, PsGlyph, PsOp, StemKind, TopDict, is_type1, read_type1_with};
 use read_fonts::ps::encoding::PredefinedEncoding;
 use read_fonts::ps::string::STANDARD_STRINGS;
-use write_fonts::tables::cmap::Cmap;
 use write_fonts::tables::name::{Name, NameRecord};
 use write_fonts::tables::os2::{Os2, SelectionFlags};
 use write_fonts::types::{GlyphId, NameId, Tag as WTag};
@@ -680,7 +679,7 @@ fn wrap(ps: &PsFont, cff: Vec<u8>, glyphs: &[GlyphInfo]) -> Result<SfntFont> {
     post.extend_from_slice(&u32::from(top.is_fixed_pitch).to_be_bytes());
     post.extend_from_slice(&[0u8; 16]);
 
-    let cmap = Cmap::from_mappings(mappings).map_err(|e| TablesError::invalid(format!("the cmap table cannot be written: {e}")))?;
+    let cmap = glyphcraft_compile::cmap::table(mappings, &mut Vec::new()).map_err(|e| TablesError::invalid(e.to_string()))?;
     let mut font = SfntFont::new(Flavour::Cff);
     font.insert(*b"CFF ", cff);
     font.insert(*b"head", head);

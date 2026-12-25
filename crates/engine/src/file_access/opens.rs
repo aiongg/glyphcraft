@@ -51,6 +51,7 @@ const OPENS: &[&str] = &[
     "OpenOptions::new(",
     "Command::new(",
     "craft_atomic::",
+    "glyphcraft_format::stage(",
 ];
 
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {

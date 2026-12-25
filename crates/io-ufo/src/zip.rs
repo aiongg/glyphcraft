@@ -11,7 +11,7 @@ use crate::{Files, Result, UfoError, bad};
 /// Most entries one archive may hold.
 pub const MAX_ENTRIES: usize = 200_000;
 /// Most bytes all entries may inflate to, together.
-pub const MAX_TOTAL: usize = 512 << 20;
+pub const MAX_TOTAL: usize = if cfg!(target_pointer_width = "32") { 512 << 20 } else { 2 << 30 };
 
 const EOCD: u32 = 0x0605_4b50;
 const EOCD64_LOCATOR: u32 = 0x0706_4b50;

@@ -27,6 +27,27 @@ fn master(font: &Font) -> String {
     font.masters.first().map(|m| m.id.clone()).unwrap_or_default()
 }
 
+/// A large font whose glyph ids do not rise with the code points has more than one format 4 subtable holds; it is shaped all the same.
+#[test]
+fn a_font_with_tens_of_thousands_of_codes_in_no_order_has_a_preview() {
+    let mut font = Font::new("Large");
+    let id = master(&font);
+    let glyphs = (0..40_000u32).map(|i| {
+        let mut g = Glyph::new(format!("g{i}"));
+        g.unicodes = vec![0x3400 + 39_999 - i];
+        g.layers.push(Layer::new(&id, 1000.0));
+        Arc::new(g)
+    });
+    font.glyphs = glyphcraft_model::GlyphTable::from_glyphs(glyphs.collect());
+    let built = layout_font(&font, &id, PreviewKind::Full).unwrap();
+    let f = FontRef::new(&built.bytes).unwrap();
+    for code in [0x3400u32, 0x4E00, 0x9F8D, 0x3400 + 39_999] {
+        let name = format!("g{}", 0x3400 + 39_999 - code);
+        let gid = f.charmap().map(code).and_then(|g| built.glyph_order.get(g.to_u32() as usize).cloned());
+        assert_eq!(gid, Some(name), "U+{code:04X}");
+    }
+}
+
 /// The Edit View font has the substitutions and no positioning; the unencoded glyphs are reached
 /// through private-use code points of plane 15 that stay out of `cmap`.
 #[test]

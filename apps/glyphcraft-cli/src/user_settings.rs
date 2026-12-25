@@ -107,7 +107,8 @@ fn options(given: Option<&str>) -> Options {
 fn say(notice: &Notice) {
     match notice {
         Notice::Settings(problem) => io::warn(&format!("settings: {problem}")),
-        Notice::Recovery(problem) => io::warn(&format!("recovery: {problem}")),
+        Notice::Recovery(problem) => io::warn(&format!("recovery: unsaved work has no copy: {problem}")),
+        Notice::Copies(problem) => io::warn(&format!("recovery: the folder of copies could not be put in order: {problem}")),
         Notice::Extensions(problem) => io::warn(&format!("extensions: {problem}")),
         Notice::ChangedOnDisk { title, .. } => io::warn(&format!("{title}: another program changed its file (file.reviewExternalChanges)")),
         Notice::ChangedUnreadable { title, problem, .. } => {
