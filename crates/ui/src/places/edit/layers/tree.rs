@@ -267,7 +267,7 @@ impl Layers {
         let held = Arc::clone(&cx.glyph);
         let Some(own) = glyph.layer(master) else { return out };
         let space = if reaches.is_empty() { None } else { Designspace::new(font).ok() };
-        let between = |layer: &Layer| source_use(space.as_ref()?, glyph, layer);
+        let between = |layer: &Layer| source_use(font, space.as_ref()?, glyph, layer);
 
         let mut top = Item::new(Key::Drawing, 0, cx.view.doc.show(&held));
         top.fold = (!own.shapes.is_empty()).then(|| self.open(&Key::Drawing));

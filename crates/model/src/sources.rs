@@ -1,8 +1,9 @@
 //! Which drawings of a glyph the calculation between the masters leaves out: those marked in the layer's user data, but never
-//! the one every calculation starts from.
+//! one that a calculation starts from. There is one such master for each value of an axis with listed values, since such an
+//! axis has nothing between its values.
 
 use crate::alternates::normal_layer;
-use crate::axes::named_origin;
+use crate::axes::{named_origin, same_continuous_values, same_discrete_values};
 use crate::fc_keys::SOURCE_INACTIVE;
 use crate::plist::Value;
 use crate::{Font, Glyph, Layer, Master};
@@ -17,14 +18,36 @@ pub fn is_inactive(layer: &Layer) -> bool {
     }
 }
 
-/// The master interpolation starts from: the one the origin parameters name, else the first.
+/// The master interpolation of the whole font starts from: the one the origin parameters name, else the first.
 /// [`crate::axes::origin`] goes by the masters' names instead of the first.
 pub fn start(font: &Font) -> Option<&Master> {
     named_origin(font).or_else(|| font.masters.first())
 }
 
-/// Whether `layer` of `glyph` has no part in the calculation: it is marked, and is not the normal drawing at [`start`].
+/// The master the calculation starts from at the values that the design location `at` has on the axes with listed values. A
+/// variable font holds one of these values, and starts from the master that stands there like [`start`] on every other axis.
+/// `None` where none does: nothing is calculated at these values.
+pub fn start_at<'f>(font: &'f Font, at: &[f64]) -> Option<&'f Master> {
+    let whole = start(font)?;
+    let from = whole.location.in_order(&font.axes);
+    if same_discrete_values(font, &from, at) {
+        return Some(whole);
+    }
+    font.masters.iter().find(|m| {
+        let own = m.location.in_order(&font.axes);
+        same_discrete_values(font, &own, at) && same_continuous_values(font, &own, &from)
+    })
+}
+
+/// Whether the master with the id `master` is the one the calculation starts from where it stands ([`start_at`]).
+pub fn is_start(font: &Font, master: &str) -> bool {
+    let own = font.masters.iter().find(|m| m.id == master);
+    own.and_then(|m| start_at(font, &m.location.in_order(&font.axes))).is_some_and(|start| start.id == master)
+}
+
+/// Whether `layer` of `glyph` has no part in the calculation: it is marked, and is not the normal drawing of a master the
+/// calculation starts from ([`is_start`]).
 pub fn is_left_out(font: &Font, glyph: &Glyph, layer: &Layer) -> bool {
-    let starts = || start(font).and_then(|m| normal_layer(glyph, &m.id)).is_some_and(|main| main.id == layer.id);
+    let starts = || is_start(font, &layer.master) && normal_layer(glyph, &layer.master).is_some_and(|main| main.id == layer.id);
     is_inactive(layer) && !starts()
 }
