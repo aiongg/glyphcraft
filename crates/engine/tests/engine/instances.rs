@@ -1057,6 +1057,27 @@ fn a_merge_keeps_the_style_linked_families_unless_it_takes_everything() {
         assert_eq!(families(&mut s), wanted, "renamed here: {renamed}");
     }
 
+    // The family name and the styles of that program, without its drawings: the names the styles state go with the family too.
+    let path = dir.join("Partly.glyphcraft");
+    let mut stated = three("Test Sans", "Bold", false);
+    Arc::make_mut(&mut stated.instances)[2].properties.set("postscriptFontName", "TestSans-Light", false);
+    run(&mut opened(stated), "file.saveAs", json!({"path": path}));
+    let (mut s, mut other) = (Session::new(), Session::new());
+    run(&mut s, "file.open", json!({"path": path}));
+    run(&mut other, "file.open", json!({"path": path}));
+    other
+        .edit("Another program", |font| {
+            font.family_name = "Port".into();
+            Arc::make_mut(&mut font.instances)[2].is_italic = true;
+            font.glyph_mut("space").unwrap().layers[0].width += 10.0;
+            Ok(())
+        })
+        .unwrap();
+    run(&mut other, "file.save", json!({}));
+    run(&mut s, "file.reviewExternalChanges", json!({"accept": [{"part": "info"}, {"part": "instances"}]}));
+    let light = &s.font().unwrap().instances[2];
+    assert_eq!((light.is_italic, light.properties.value("postscriptFontName")), (true, Some("Port-Light")));
+
     // The new name of the regular without the new link of its bold.
     let mut book = opened(three("Test Sans", "Bold", false));
     rename(&mut book, "Regular", "Book");
