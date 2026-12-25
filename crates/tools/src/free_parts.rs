@@ -7,6 +7,7 @@
 use std::collections::BTreeSet;
 
 use glyphcraft_components::align::{Standing, standing};
+use glyphcraft_model::signature::signature;
 use glyphcraft_model::{Glyph, Layer, LayerSide, Shape};
 use serde_json::{Value, json};
 
@@ -25,7 +26,7 @@ pub(crate) struct Freed {
 }
 
 impl Freed {
-    /// What moving `selection` frees, with `every` also on the other layers of the glyph that hold the same shapes;
+    /// What moving `selection` frees, with `every` also on the other layers of the glyph that are built the same;
     /// `None` when that is nothing.
     pub fn of(scene: &Scene, selection: &Selection, every: bool) -> Option<Self> {
         if scene.side != LayerSide::Foreground || selection.shapes.is_empty() {
@@ -41,7 +42,10 @@ impl Freed {
         }
         let mut steps = vec![step(glyph, layer, &shapes)];
         if every && crate::all_layers::reaches_others(scene) {
-            for other in glyph.layers.iter().filter(|l| l.id != layer.id && l.is_source_layer() && same_shapes(l, layer)) {
+            // Only the layers the move itself reaches: the same shapes and node types.
+            let built = signature(layer.parts(LayerSide::Foreground));
+            let matched = |l: &&Layer| l.id != layer.id && l.is_source_layer() && signature(l.parts(LayerSide::Foreground)) == built;
+            for other in glyph.layers.iter().filter(matched) {
                 let mut there = beside(scene, glyph, other);
                 there.retain(|shape| shapes.contains(shape));
                 if !there.is_empty() {
@@ -75,14 +79,4 @@ fn beside(scene: &Scene, glyph: &Glyph, layer: &Layer) -> BTreeSet<usize> {
 
 fn step(glyph: &Glyph, layer: &Layer, shapes: &BTreeSet<usize>) -> Value {
     json!({ "command": "component.disableAutomaticAlignment", "params": { "glyph": glyph.name, "layer": layer.id, "components": shapes } })
-}
-
-/// Whether two layers have paths and the same components in the same places of their lists.
-fn same_shapes(a: &Layer, b: &Layer) -> bool {
-    a.shapes.len() == b.shapes.len()
-        && a.shapes.iter().zip(&b.shapes).all(|(a, b)| match (a, b) {
-            (Shape::Component(a), Shape::Component(b)) => a.glyph == b.glyph,
-            (Shape::Component(_), _) | (_, Shape::Component(_)) => false,
-            _ => true,
-        })
 }

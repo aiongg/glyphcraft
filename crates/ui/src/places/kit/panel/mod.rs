@@ -33,7 +33,9 @@ pub mod rows;
 #[cfg(test)]
 mod tests;
 
-pub use choose::{Choice, List, Segment, Tag, Text, check, check_at, check_in_row, chips, labels, reference, segments, swatch, switch, tags};
+pub use choose::{
+    Choice, List, Segment, Tag, Text, check, check_at, check_in_row, chips, labels, reference, segments, swatch, switch, switch_noted, tags,
+};
 pub use form::{Position, linked, long, long_row, one, pair, position, row, sides, three};
 pub use frame::{HeadIcon, Kind, Section, banner, body, body_and_foot, flow, foot, tabs, tabs_over, what};
 pub use number::{Number, Slider};
