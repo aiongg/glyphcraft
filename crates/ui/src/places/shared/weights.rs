@@ -329,7 +329,7 @@ pub fn of(font: &Font, designspace: Option<&Designspace>, beside: &Beside, held:
             }
         }
     }
-    let stands = font.axes.get(axis).and_then(|a| beside.get(&a.tag)).copied().filter(|v| between(&list, *v, axis));
+    let stands = font.axes.get(axis).filter(|_| held.is_none()).and_then(|a| beside.get(&a.tag)).copied().filter(|v| between(&list, *v, axis));
     if let Some(v) = stands {
         let mut location = home.clone();
         if let Some(slot) = location.get_mut(axis) {

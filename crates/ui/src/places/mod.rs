@@ -270,7 +270,7 @@ pub trait Place {
         false
     }
 
-    /// The window read the font `doc`. The place that shows on a side makes ready here what it keeps for each font, before
+    /// The window read the font `doc`. Each place that shows makes ready here what it keeps for each font, before
     /// anybody asks for it. It is called whenever the window reads, also for a font that another one takes the place of before
     /// the place shows it, so nothing of the font before may be lost here.
     fn read(&mut self, doc: &Rc<Doc>, with: &Reads<'_>) {

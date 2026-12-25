@@ -879,3 +879,47 @@ fn the_lines_of_a_font_are_there_before_edit_shows_them() {
     assert_eq!((edit.font, edit.left.iter().map(|left| left.font).collect::<Vec<_>>()), (Some(second), vec![first]));
     assert_ne!(ids(&edit), waited);
 }
+
+/// The word a font is shown with is that of the letters, the languages and the word lists it has when Edit shows, whatever was
+/// made ready before.
+#[test]
+fn the_word_that_shows_is_chosen_for_the_font_as_it_is_then() {
+    let few: Vec<u32> = "ante".chars().map(u32::from).collect();
+    let more: Vec<u32> = "anterisoldcuhmpg".chars().map(u32::from).collect();
+    let font_of = |drawn: &[u32]| glyphcraft_model::Font::clone(&crate::places::testing::font_of(drawn, &[]).active().unwrap().font);
+    let word = |canvas: &Canvas| super::texts::spell(canvas.stack.mine()[0].items.items());
+    let ready = |t: &mut TestApp, edit: &mut Edit, languages: Option<&[String]>| {
+        pass(t, |cx| {
+            let doc = Rc::clone(&cx.view.doc);
+            edit.read(&doc, &Reads { settings: cx.app.session.settings(), languages, weight: cx.view.weight() });
+        });
+        edit.arrived.as_ref().map(|waits| (word(&waits.canvas), waits.canvas.stack.mine()[0].id))
+    };
+    let mut t = crate::places::testing::started();
+    let mut edit = Edit::default();
+    pass(&mut t, |cx| edit.begin(cx));
+    t.app.session.add_document(font_of(&few), None).unwrap();
+    let before = ready(&mut t, &mut edit, None).unwrap();
+    assert_eq!(ready(&mut t, &mut edit, None), Some(before.clone()), "nothing changed");
+    assert_ne!(ready(&mut t, &mut edit, Some(&["latin/de".to_string()])).unwrap().1, before.1, "other languages");
+    // The font before shows again, and this one gets more letters meanwhile.
+    ready(&mut t, &mut edit, None);
+    t.app.session.execute("document.activate", &json!({"index": 0})).unwrap();
+    assert_eq!(ready(&mut t, &mut edit, None), None);
+    t.app.session.execute("document.activate", &json!({"index": 1})).unwrap();
+    let all = font_of(&more);
+    t.app
+        .session
+        .edit("more letters", |font| {
+            *font = all;
+            Ok(())
+        })
+        .unwrap();
+    let mut other = Edit::default();
+    pass(&mut t, |cx| {
+        edit.begin(cx);
+        other.begin(cx);
+    });
+    assert_eq!(word(&edit.canvas), word(&other.canvas));
+    assert_ne!(word(&edit.canvas), before.0);
+}

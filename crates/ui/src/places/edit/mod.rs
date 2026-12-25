@@ -1973,10 +1973,23 @@ struct Left {
 /// The texts of a font that came and did not show yet. The canvas is still that of the font before, with all its steps, in case
 /// that one comes back.
 struct Arrived {
-    /// What they were made of.
+    of: MadeOf,
+    canvas: Canvas,
+}
+
+/// What [`Edit::bring`] makes texts of, beside what the canvas itself noted, whose change ends what waits.
+struct MadeOf {
     font: Arc<Font>,
     weight: Option<At>,
-    canvas: Canvas,
+    /// The revision of the settings, which have the lists of words.
+    settings: u64,
+    languages: Option<Vec<String>>,
+}
+
+impl MadeOf {
+    fn is(&self, other: &MadeOf) -> bool {
+        Arc::ptr_eq(&self.font, &other.font) && (&self.weight, self.settings, &self.languages) == (&other.weight, other.settings, &other.languages)
+    }
 }
 
 /// The room of a letter on the canvas: its advance, as high as its line.
@@ -2216,6 +2229,8 @@ impl Edit {
         }
         canvas.fresh = left.is_none().then_some(Fresh { size: None, eye: None });
         if canvas.stack.mine().is_empty() {
+            // Chosen for the font as it is now: nobody saw one that was chosen before.
+            self.words.forget_first();
             let word = self.words.first_in(doc, with);
             let text = Text::new(doc.items(&word, MAX_TEXT), with.weight.map(At::of).unwrap_or_default(), FIRST);
             canvas.stack.words(&json!({ "texts": [text.saved()] }), doc);
@@ -2272,17 +2287,17 @@ impl Edit {
         }
     }
 
-    /// Has the texts of `doc` wait here, made anew where the font or the weight they were made with is another one by now.
+    /// Has the texts of `doc` wait here, made anew where anything they were made of is another by now.
     fn arrive_with(&mut self, doc: &Rc<Doc>, with: &Reads<'_>) {
-        let weight = with.weight.map(At::of);
-        if let Some(there) = &self.arrived {
-            if there.weight == weight && Arc::ptr_eq(&there.font, &doc.font) {
-                return;
-            }
-            // The word was chosen for a font that nobody saw.
-            self.words.forget_first();
+        let of = MadeOf {
+            font: Arc::clone(&doc.font),
+            weight: with.weight.map(At::of),
+            settings: with.settings.revision(),
+            languages: with.languages.map(<[String]>::to_vec),
+        };
+        if !self.arrived.as_ref().is_some_and(|there| there.of.is(&of)) {
+            self.arrived = Some(Arrived { of, canvas: self.bring(doc, with) });
         }
-        self.arrived = Some(Arrived { font: Arc::clone(&doc.font), weight, canvas: self.bring(doc, with) });
     }
 
     /// Whether Escape leads back to the place one came from: with Select, and with the tool one was led to. From another
@@ -3054,6 +3069,7 @@ impl Place for Edit {
     }
 
     fn hidden(&mut self) {
+        self.arrived = None;
         self.checks.stop();
     }
 

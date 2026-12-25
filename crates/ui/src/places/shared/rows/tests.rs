@@ -172,6 +172,15 @@ fn a_place_is_never_answered_with_another_one() {
     }
 }
 
+/// The place on the second axis called wght is no weight of the row.
+#[test]
+fn an_axis_with_the_tag_of_the_row_leads_no_weight_into_it() {
+    let mut desk = Desk::new(font_at(&["wght", "wght"], &[&[400.0, 0.0], &[700.0, 0.0], &[400.0, 500.0]]));
+    let view = desk.at(&[400.0, 500.0], None);
+    assert_eq!((place(&view), view.doc.passing), ((vec![400.0, 500.0], Some("m2".into())), None));
+    assert!(view.doc.weights.iter().all(|weight| weight.location[0] != 500.0));
+}
+
 /// Only a place between two others that has no name of its own is there in passing: the strip leaves it out of its stops.
 #[test]
 fn a_place_with_a_drawing_or_past_the_ends_is_a_stop_of_the_row() {

@@ -1065,7 +1065,10 @@ impl Places {
         let old = std::mem::replace(&mut self.doc, doc);
         let file = app.session.active().and_then(|d| d.path.as_ref()).map(|p| p.to_string_lossy().into_owned());
         self.start_or_go_on(other, file.as_deref());
-        let Some(doc) = self.doc.clone() else { return };
+        let Some(doc) = self.doc.clone() else {
+            self.rows = Rows::default();
+            return;
+        };
         if other {
             self.store = Rc::default();
         }
@@ -1091,7 +1094,8 @@ impl Places {
     fn bring(&mut self, app: &GlyphCraftApp, doc: &Rc<Doc>) {
         self.rows.go_on(doc);
         let with = Reads { settings: app.session.settings(), languages: self.languages.now(), weight: doc.weights.get(doc.start) };
-        for slot in std::iter::once(&mut self.first).chain(&mut self.second) {
+        let two = self.two();
+        for slot in std::iter::once(&mut self.first).chain(self.second.as_mut().filter(|_| two)) {
             if let Some(place) = slot.made.get_mut(slot.place) {
                 place.read(doc, &with);
             }

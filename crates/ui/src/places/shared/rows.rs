@@ -41,9 +41,13 @@ impl Rows {
         let stand = stand.clone().fitted(&now.font);
         let beside = now.beside(stand.values());
         let of = |doc: Rc<Doc>, weight: usize| View { doc, weight, store: Rc::clone(store) };
-        let row = self.row(now, &beside, None, &space);
-        if let Some(weight) = weight_at(&row, &stand) {
-            return of(row, weight);
+        // Where another axis has the tag of the row's own, `beside` says nothing of either.
+        let own = now.along.and_then(|along| now.font.axes.get(along));
+        if !own.is_some_and(|axis| beside.contains_key(&axis.tag)) {
+            let row = self.row(now, &beside, None, &space);
+            if let Some(weight) = weight_at(&row, &stand) {
+                return of(row, weight);
+            }
         }
         let held = Held { place: stand.values().to_vec(), master: stand.master().map(str::to_string) };
         let row = self.row(now, &beside, Some(&held), &space);
@@ -52,7 +56,8 @@ impl Rows {
         of(row, weight)
     }
 
-    /// The window read the font `now`: what is of another font or of this one as it was before goes.
+    /// The window read the font `now`: the rows of another one go, and so do the letters of this one as they were before. A row
+    /// of masters from before may serve again, when a step is taken back.
     pub fn go_on(&self, now: &Rc<Doc>) {
         let kept = &mut *self.kept.borrow_mut();
         kept.docs.retain(|doc| doc.is_state_of(now));
