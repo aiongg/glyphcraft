@@ -3565,6 +3565,9 @@ impl Place for Edit {
             self.lacks.answer(out, cx);
             return;
         }
+        if tag == panels::batch::ADDED {
+            return self.panels.batch.added(out, cx);
+        }
         if tag == super::change::TAG {
             self.panels.batch.batch.answer(out, cx);
             return;

@@ -10,6 +10,7 @@
 //! | [`skipped`] | the glyphs a run leaves as they are, and why |
 //! | [`trial`] | the run that shows what the button will do |
 
+pub mod export;
 pub mod plan;
 pub mod recipe;
 pub mod run;
@@ -119,6 +120,10 @@ craft::ui::words! {
         result: "glyphcraftBatch.result" = "Result";
         change_glyphs: "glyphcraftBatch.changeGlyphs" = "Change glyphs";
         new_glyphs: "glyphcraftBatch.newGlyphs" = "New glyphs";
+        // The steps as filters of the instances.
+        add_export: "glyphcraftBatch.addExport" = "Add to Export";
+        all_instances: "glyphcraftBatch.allInstances" = "All Instances";
+        added_export: "glyphcraftBatch.addedExport" = "Added to export";
         kind: "glyphcraftBatch.kind" = "Kind";
         copies: "glyphcraftBatch.copies" = "Copies";
         small_caps: "glyphcraftBatch.smallCaps" = "Small Caps";
@@ -626,6 +631,17 @@ impl Batch {
                 }
             }
         }
+    }
+
+    /// The glyphs the recipe is for, without those switched off; `None` where that is every glyph of the font.
+    pub fn kept(&self, cx: &mut PlaceCx<'_>) -> Option<Vec<String>> {
+        if self.who == Who::All && self.turned.values().all(|on| *on) {
+            return None;
+        }
+        let doc = Rc::clone(&cx.view.doc);
+        let given = self.given(cx).into_owned();
+        let on = |name: &Arc<str>| self.turned.get(name) != Some(&false);
+        Some(self.names(&given, &doc).into_iter().filter(on).map(|name| name.to_string()).collect())
     }
 
     /// The one master that changes; `None` when all of them do.
