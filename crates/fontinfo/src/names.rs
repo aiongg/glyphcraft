@@ -37,6 +37,22 @@ pub(crate) fn list_items<'a>(param: &str, text: &'a str) -> Vec<&'a str> {
     items.map(str::trim).filter(|item| !item.is_empty()).collect()
 }
 
+/// The text an editor of one item per line shows for `value`, of the list parameter `param`: the items of a list, or the
+/// names the export reads in a text. `None` for a value that holds something other than text.
+pub fn editor_lines(param: &str, value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) if splits_text(param, ',') => Some(list_items(param, text.as_str()).join("\n")),
+        _ => lines(value).map(|items| items.join("\n")),
+    }
+}
+
+/// The items typed in that editor as the names they are, where the text would not be read so ([`list_items`]): the name
+/// of a feature code prefix may hold a comma, so a line of Remove Prefixes is one name. `None` where the text can be
+/// stored as it stands.
+pub fn whole_lines<'a>(param: &str, text: &'a str) -> Option<Vec<&'a str>> {
+    (param == "Remove Prefixes").then(|| text.lines().map(str::trim).filter(|line| !line.is_empty()).collect())
+}
+
 /// Whether `c` stands between two names of one line of the glyph parameter `param`. The readers of Instance Preview
 /// split the items of a list too.
 fn separates(param: &str, c: char) -> bool {
@@ -47,9 +63,10 @@ fn separates(param: &str, c: char) -> bool {
     }
 }
 
-/// The glyph names one line of a glyph parameter's text mentions, as the export reads it: the old name of a Rename
-/// Glyphs pair, the glyph of a Reencode Glyphs entry, the glyphs after `include:` of Local Interpolation, each name of a
-/// text of separated names, else the line itself. A line with a wildcard, a `key=value` query or a class names no glyph.
+/// The glyph names one line of a glyph parameter's text mentions, as the export reads it: the old name of each Rename
+/// Glyphs pair (the export refuses a line of several), the glyph of a Reencode Glyphs entry, the glyphs after `include:`
+/// of Local Interpolation, each name of a text of separated names, else the line itself. A line with a wildcard, a
+/// `key=value` query or a class names no glyph.
 pub fn glyph_names<'a>(param: &str, line: &'a str) -> Vec<&'a str> {
     let names: Vec<&str> = match param {
         "Rename Glyphs" => line.split(',').filter_map(|pair| pair.split_once('=')).map(|(old, _)| old).collect(),
@@ -173,6 +190,29 @@ mod tests {
         assert_eq!((listed.len(), count), (MAX_LISTED, 20));
     }
 
+    /// A stored value, shown one item per line and stored again with a line more, keeps every name it had.
+    #[test]
+    fn a_line_typed_in_the_editor_leaves_the_other_names_as_they_are() {
+        let list = |items: &[&str]| {
+            let items = items.iter().map(|i| Value::String(Str::new(*i))).collect();
+            Value::Array(glyphcraft_model::plist::Array { items, ..Default::default() })
+        };
+        let text = |s: &str| Value::String(Str::new(s));
+        for (param, stored, after) in [
+            ("Remove Prefixes", list(&["Languages, old"]), &["Languages, old", "mark"][..]),
+            ("Remove Prefixes", text("Languages, old"), &["Languages", "old", "mark"]),
+            ("Remove Features", text("liga, kern"), &["liga", "kern", "mark"]),
+            ("Remove Features", list(&["liga"]), &["liga", "mark"]),
+            ("Decompose Glyphs", text("a e"), &["a", "e", "mark"]),
+            ("Remove Glyphs", text("a,e\no"), &["a,e", "o", "mark"]),
+        ] {
+            let typed = format!("{}\nmark ", editor_lines(param, &stored).unwrap());
+            let sent = whole_lines(param, &typed).map_or_else(|| text(&typed), |items| list(&items));
+            let value = crate::value::check(catalog::lookup(param).unwrap(), &sent).unwrap();
+            assert_eq!(lines(&value).unwrap(), after, "{param}");
+        }
+    }
+
     #[test]
     fn the_picker_adds_and_removes_a_glyph_in_each_form() {
         for (param, before, on, after) in [
@@ -216,6 +256,10 @@ mod tests {
             // Stored again as it stands, nothing changes.
             assert_eq!(crate::value::check(spec, &value).unwrap(), value, "{param}");
         }
+        // An item of several tags is one tag each: a tag holds no comma.
+        let spec = catalog::lookup("Remove Features").unwrap();
+        let tags = crate::value::from_json("Remove Features", &serde_json::json!(["liga", "calt, ss01"])).unwrap();
+        assert_eq!(lines(&crate::value::check(spec, &tags).unwrap()).unwrap(), ["liga", "calt", "ss01"]);
         // A list from a file is names as they stand.
         let spec = catalog::lookup("Decompose Glyphs").unwrap();
         let list = Value::Array(glyphcraft_model::plist::Array { items: vec![Value::String(Str::new("a, e"))], ..Default::default() });

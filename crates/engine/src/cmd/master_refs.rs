@@ -20,12 +20,12 @@ fn names_a_master(prm: &Param) -> bool {
     matches!(names_of(&prm.name), Names::Master)
 }
 
-/// The names in a Disable Masters value, a list or one text with commas, as
+/// The names in a Disable Masters value, a list or one text with commas or line breaks, as
 /// [`glyphcraft_interp::params::disabled_masters`] reads them.
 fn listed(value: &Plist) -> Vec<&str> {
     let names: Vec<&str> = match value {
         Plist::Array(a) => a.items.iter().filter_map(Plist::as_str).collect(),
-        Plist::String(s) => s.as_str().split(',').collect(),
+        Plist::String(s) => s.as_str().split([',', '\n', '\r']).collect(),
         _ => Vec::new(),
     };
     names.into_iter().map(str::trim).filter(|n| !n.is_empty()).collect()
