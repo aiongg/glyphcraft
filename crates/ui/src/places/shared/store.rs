@@ -153,8 +153,8 @@ fn key(weight: &Weight) -> At {
     }
 }
 
-/// `glyph` and every glyph it is made of, in any of its layers, with the corners, caps and brushes on them.
-fn parts(font: &Font, glyph: &Glyph) -> Vec<Arc<Glyph>> {
+/// `glyph`, then every glyph it is made of, in any of its layers, with the corners, caps and brushes on them.
+pub fn parts(font: &Font, glyph: &Glyph) -> Vec<Arc<Glyph>> {
     parts_read(font, std::slice::from_ref(&glyph.name)).iter().filter_map(|name| font.glyphs.get(name).cloned()).collect()
 }
 
