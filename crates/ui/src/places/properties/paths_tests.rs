@@ -70,12 +70,13 @@ fn says(t: &TestApp, words: &str) -> bool {
     t.frames.texts().iter().any(|run| run.text == words)
 }
 
-/// The highest control called `name` right of `from`, scrolled to where it shows; `field` asks for a number.
+/// The highest control called `name` right of `from`, scrolled to where it shows; `field` asks for a number,
+/// which Properties and the panel over the canvas can both have.
 fn control(t: &mut TestApp, name: &str, field: bool, from: f64) -> Value {
     let all = t.ok("ui.elements", json!({"limit": 2000}));
     let at = |e: &Value, side: usize| e["rect"][side].as_f64().unwrap_or(f64::MIN);
     let kind = |e: &Value| if field { e["role"] == "spinButton" } else { !["spinButton", "slider", "label"].iter().any(|role| e["role"] == *role) };
-    let fits = |e: &&Value| e["label"] == name && at(e, 0) > from && kind(e);
+    let fits = |e: &&Value| e["label"] == name && at(e, 0) > from && (!field || from >= PROPERTIES || at(e, 0) < PROPERTIES) && kind(e);
     let found = all["elements"].as_array().unwrap().iter().filter(fits).min_by(|a, b| at(a, 1).total_cmp(&at(b, 1)));
     let id = found.unwrap_or_else(|| panic!("no `{name}` in {all}"))["id"].clone();
     reveal(t, &id);
@@ -91,7 +92,11 @@ fn tap(t: &mut TestApp, name: &str) {
 }
 
 fn enter(t: &mut TestApp, name: &str, text: &str) {
-    let id = control(t, name, true, PROPERTIES);
+    enter_from(t, name, text, PROPERTIES);
+}
+
+fn enter_from(t: &mut TestApp, name: &str, text: &str, from: f64) {
+    let id = control(t, name, true, from);
     t.ok("ui.click", json!({"element": id}));
     t.frames(4);
     t.ok("ui.text", json!({"text": text}));
@@ -235,10 +240,101 @@ fn a_turn_without_a_selection_goes_to_the_whole_glyph_and_down_takes_back_up() {
     let mut t = panel("Transform");
     let before = steps(&t);
     tap(&mut t, "Scale Up");
-    assert_eq!(boxed(&t, 0, 0), (50.0, 0.0, 440.0, 550.0), "10 % from the reference point");
+    assert_eq!(boxed(&t, 0, 0), (30.0, -25.0, 440.0, 550.0), "10 % from the center, whatever the point in Properties is");
     assert_eq!(steps(&t), before + 1);
     tap(&mut t, "Scale Down");
     assert_eq!(boxed(&t, 0, 0), (50.0, 0.0, 400.0, 500.0));
+}
+
+/// The nine points of Transform are the origin of its buttons and of the menu, and X is of them there. Those of Properties are a
+/// setting of their own. A point placed with a tool leaves none marked, and a press on one goes back to the box.
+#[test]
+fn the_nine_points_of_transform_are_the_origin() {
+    let nine = |nth: usize| format!("Center for Rotate, Scale, Slant and Reflect {nth}");
+    let mut t = panel("Transform");
+    let origin = |t: &TestApp| t.app.view.palette.transform.at_box_point().map(str::to_string);
+    hold(&mut t, [Item::Shape(0)]);
+    enter_from(&mut t, "Horizontal position", "300", OPENED);
+    assert_eq!(boxed(&t, 0, 0), (100.0, 0.0, 400.0, 500.0), "the center is at 300");
+    enter_from(&mut t, "Horizontal position", "250", OPENED);
+
+    tap(&mut t, &nine(7));
+    assert_eq!(origin(&t).as_deref(), Some("bottomLeft"));
+    tap(&mut t, "Scale Up");
+    assert_eq!(boxed(&t, 0, 0), (50.0, 0.0, 440.0, 550.0));
+    tap(&mut t, "Scale Down");
+    tap(&mut t, "Slant Right");
+    assert_eq!(boxed(&t, 0, 0), (50.0, 0.0, 488.0, 500.0));
+    tap(&mut t, "Slant Left");
+    t.ok("ui.menu.invoke", json!({"command": "transform.rotateClockwise", "params": {"angle": 180}}));
+    t.frames(6);
+    assert_eq!(boxed(&t, 0, 0), (-350.0, -500.0, 400.0, 500.0));
+    t.ok("ui.menu.invoke", json!({"command": "transform.rotateClockwise", "params": {"angle": 180}}));
+    t.frames(6);
+
+    run(&mut t, "infoBox.setReferencePoint", json!({"point": "topRight"}));
+    assert_eq!(origin(&t).as_deref(), Some("bottomLeft"));
+
+    run(&mut t, "transform.setOrigin", json!({"mode": "reference", "point": [0, 0]}));
+    assert_eq!(origin(&t), None);
+    let before = boxed(&t, 0, 0);
+    tap(&mut t, "Scale Up");
+    let (left, low, ..) = boxed(&t, 0, 0);
+    assert_eq!((left, low), ((before.0 * 1.1).round(), (before.1 * 1.1).round()));
+    tap(&mut t, &nine(5));
+    assert_eq!((origin(&t).as_deref(), t.app.view.palette.transform.point), (Some("center"), None));
+    assert_eq!(t.app.view.palette.reference_point, "topRight");
+}
+
+/// Drags on the canvas with the tool in use, from one point of the glyph to another.
+fn pull(t: &mut TestApp, from: (i32, i32), to: (i32, i32)) {
+    let event = |kind: &str, (x, y): (i32, i32)| json!({"kind": kind, "x": x, "y": y});
+    let done = t.ok("ui.pointer", json!({"events": [event("down", from), event("drag", to), event("up", to)]}));
+    assert_eq!(done["errors"], json!([]), "{done}");
+    t.frames(4);
+}
+
+/// The ring of the Rotate and Scale tools, a drag with them and the buttons of the panel go about one point: a point of the box, a
+/// placed point, and a point of the box again.
+#[test]
+fn the_ring_a_drag_and_the_buttons_share_the_origin() {
+    let nine = |nth: usize| format!("Center for Rotate, Scale, Slant and Reflect {nth}");
+    let ring = |t: &TestApp| t.app.tools.view.marks.origin.map(|o| (o.at.x, o.at.y, o.active));
+    let mut t = panel("Transform");
+    t.ok("ui.tool.select", json!({"tool": "scale"}));
+    hold(&mut t, [Item::Shape(0)]);
+    assert_eq!(ring(&t), Some((250.0, 250.0, true)), "the center at first");
+
+    tap(&mut t, &nine(7));
+    assert_eq!(ring(&t), Some((50.0, 0.0, true)));
+    pull(&mut t, (150, 100), (250, 200));
+    assert_eq!(boxed(&t, 0, 0), (50.0, 0.0, 800.0, 1000.0));
+    pull(&mut t, (250, 200), (150, 100));
+    tap(&mut t, "Scale Up");
+    assert_eq!(boxed(&t, 0, 0), (50.0, 0.0, 440.0, 550.0));
+    tap(&mut t, "Scale Down");
+
+    pull(&mut t, (450, 500), (450, 500));
+    assert_eq!(ring(&t), Some((450.0, 500.0, true)), "a click places the point");
+    pull(&mut t, (350, 400), (250, 300));
+    assert_eq!(boxed(&t, 0, 0), (-350.0, -500.0, 800.0, 1000.0));
+    pull(&mut t, (250, 300), (350, 400));
+    tap(&mut t, "Scale Up");
+    assert_eq!(boxed(&t, 0, 0), (10.0, -50.0, 440.0, 550.0));
+    tap(&mut t, "Scale Down");
+
+    tap(&mut t, &nine(9));
+    t.ok("ui.tool.select", json!({"tool": "rotate"}));
+    hold(&mut t, [Item::Shape(0)]);
+    assert_eq!(ring(&t), Some((450.0, 0.0, true)));
+    pull(&mut t, (350, 0), (450, -100));
+    let turned = (-50.0, -400.0, 500.0, 400.0);
+    assert_eq!(boxed(&t, 0, 0), turned);
+    assert_eq!(ring(&t), Some((450.0, -400.0, true)), "the bottom right of the turned box");
+    run(&mut t, "edit.undo", json!({}));
+    hold(&mut t, [Item::Shape(0)]);
+    tap(&mut t, "Rotate Counterclockwise");
+    assert_eq!(boxed(&t, 0, 0), turned);
 }
 
 #[test]
@@ -299,20 +395,43 @@ fn the_place_and_the_size_go_to_every_master_with_the_switch_on() {
     assert_eq!(steps(&t), before + 2);
 }
 
-/// The rows of Path > Transform turn about the reference point, and Transform Again has Cmd+D while one edits.
+/// The rows of Path > Transform and the buttons of the panel flip and turn a path where it stands, in every master, whatever the
+/// reference point is. Transform Again has Cmd+D while one edits.
 #[test]
-fn the_menu_turns_what_is_selected_and_turns_it_again() {
-    let mut t = edit();
-    add_box(&mut t, 500.0, 0.0);
+fn a_flip_and_a_turn_leave_a_path_where_it_stands() {
+    let mut t = panel("Transform");
+    run(&mut t, "edit.toggleMatchWhenEditing", json!({"on": true}));
+    for (nth, master) in masters(&t.app.session).into_iter().enumerate() {
+        let wide = 100 + 100 * nth;
+        run(&mut t, "path.addRectangle", json!({"glyph": "n", "layer": master, "x": 500, "y": 100, "width": wide, "height": 300}));
+    }
+    let both = |t: &TestApp| [boxed(t, 0, 1), boxed(t, 1, 1)];
+    let (upright, lying) =
+        ([(500.0, 100.0, 100.0, 300.0), (500.0, 100.0, 200.0, 300.0)], [(400.0, 200.0, 300.0, 100.0), (450.0, 150.0, 300.0, 200.0)]);
     hold(&mut t, [Item::Shape(1)]);
+    for (id, params) in
+        [("transform.rotateClockwise", json!({"angle": 180})), ("transform.mirrorHorizontal", json!({})), ("transform.mirrorVertical", json!({}))]
+    {
+        t.ok("ui.menu.invoke", json!({"command": id, "params": params}));
+        t.frames(6);
+        assert_eq!(both(&t), upright, "{id}");
+    }
     t.ok("ui.menu.invoke", json!({"command": "transform.rotateClockwise", "params": {"angle": 90}}));
     t.frames(6);
-    // About its lower left corner, a turn to the right brings it below.
-    assert_eq!(boxed(&t, 0, 1), (500.0, -100.0, 100.0, 100.0));
+    assert_eq!(both(&t), lying);
     t.ok("ui.key", json!({"key": "d", "cmd": true}));
     t.frames(6);
-    assert_eq!(boxed(&t, 0, 1), (500.0, -200.0, 100.0, 100.0));
+    assert_eq!(both(&t), upright);
     assert!(t.app.session.font().unwrap().glyph("n.001").is_none(), "Cmd+D copies glyphs in Glyphs alone");
+    // The angle of the panel is a quarter at first.
+    hold(&mut t, [Item::Shape(1)]);
+    tap(&mut t, "Rotate Counterclockwise");
+    assert_eq!(both(&t), lying);
+    // A drag with the tool turns the path of each master about the center of its own box as well.
+    t.ok("ui.tool.select", json!({"tool": "rotate"}));
+    hold(&mut t, [Item::Shape(1)]);
+    pull(&mut t, (650, 250), (550, 350));
+    assert_eq!(both(&t), upright);
 }
 
 /// Transform Again and Duplicate Glyph have one key. It stands with the row it runs in the place that shows, in the menus and

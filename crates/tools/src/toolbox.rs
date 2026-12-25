@@ -149,6 +149,11 @@ impl Toolbox {
         self.active.id()
     }
 
+    /// Whether a tool in use turns or scales about the origin of the transformations.
+    pub fn goes_about_origin(&self) -> bool {
+        [self.base_id(), self.active_id()].iter().any(|id| matches!(*id, "rotate" | "scale"))
+    }
+
     /// `tool.select`: makes `id` the active tool. A gesture in progress is cancelled.
     pub fn select(&mut self, id: &str) -> Result<Switch, String> {
         let Some(tool) = make_tool(id) else {

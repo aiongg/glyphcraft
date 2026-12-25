@@ -358,8 +358,8 @@ gesture. Without parameters it reads the state.
 `showHints`, `showImage`, `masterCompatibility` and the four of `suggest` follow the session's view switches
 (`view.lockOutline` and the rest of `view.getDisplayOptions`) until one is given here: true or false holds for these
 tools alone, and null follows the session again. `lockOutline`, `tunniLines` and `boundingBox` are off in a new session. `reference` is the
-Rotate and Scale tools' reference point, `[x, y]` in font units, or null; it is the session's, the same value as
-`transform.setOrigin`'s `point`. `ttDirection` is `vertical` or
+point placed for the Rotate and Scale tools, `[x, y]` in font units, or null; it is the session's, the same value as
+`transform.setOrigin`'s `point`, and giving it makes it the origin. Those tools go about the session's origin, whatever its mode. `ttDirection` is `vertical` or
 `horizontal`, the TrueType Instructor's direction; it and `hoiAxis` follow the session (`hint.tt.toggleDirection`,
 `hoi.selectAxis`) until one is given here, and null follows it again. `showImage` (true at the start) is View › Show Image: while it is
 off, a placed image takes presses only on a side with no paths and no components. `masterCompatibility` (false at
@@ -380,8 +380,8 @@ in `options`.
 `origin` (`[x, y]`, where the font origin sits on screen), `size` (`[width, height]` of the canvas in screen points;
 the Zoom tool's rectangle needs it, and without it that zoom does nothing) and `display` (the same switches as
 `options`). The tools measure their hit distance (6 points), snap distance (4 points) and drag threshold (3 points)
-on screen at that scale. A click with the Rotate or Scale tool places the reference point (`options.reference`), as
-the window's Palette does.
+on screen at that scale. A click with the Rotate or Scale tool places the reference point (`options.reference`) and
+makes it the origin, as in the window.
 
 Before the tool, the pointer reaches the edited side's placed image and the gradient knobs of selected full-colour
 paths, as in the window: a Select-tool press on a knob drags it (`attributes.setGradientPosition`); a press on the

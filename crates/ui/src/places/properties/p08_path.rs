@@ -88,7 +88,7 @@ pub(super) fn the_path(hand: &Hand) -> Option<(usize, &Path)> {
 /// The section Position of what is selected.
 pub(super) fn place(ui: &mut Ui, hand: &Hand, cx: &mut PlaceCx<'_>) {
     let words = Env::of(ui).words::<ArrangeWords>();
-    Section::new("selected.position", words.position.as_str()).show(ui, cx, |ui, cx| arrange::position(ui, Some(hand), cx));
+    Section::new("selected.position", words.position.as_str()).show(ui, cx, |ui, cx| arrange::position(ui, Some(hand), cx, arrange::Nine::Place));
 }
 
 /// The section Align of what is selected.
