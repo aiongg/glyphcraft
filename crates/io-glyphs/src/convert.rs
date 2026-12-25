@@ -9,6 +9,8 @@
 //!
 //! An instance's weight and width classes are names in version 2 (`weightClass = Bold`) and numbers
 //! from version 3 on (`700`); [`convert`] rewrites those the format documents name.
+//!
+//! What the reader kept without reading it cannot be rewritten: [`convert`] names each such value.
 
 use std::sync::Arc;
 
@@ -44,14 +46,14 @@ const WIDTHS: [(&str, f64); 10] = [
 ];
 
 /// Prepares `font`, read from a file of format version `from`, for writing in the version its
-/// `source.glyphs_version` names (3 when it names none). Returns one line per kind of value left
-/// out, for the loss report.
+/// `source.glyphs_version` names (3 when it names none). Returns the lines for the loss report: one
+/// for each value the file had that no field holds, and one per kind of value left out.
 pub fn convert(font: &mut Font, from: u32) -> Vec<String> {
     let to = font.source.glyphs_version.unwrap_or(3);
     if from == to {
         return Vec::new();
     }
-    let mut out = Vec::new();
+    let mut out = crate::unread::not_read(font, from, to);
     if (from == 2) != (to == 2) {
         out.extend(convert_classes(font, to));
     }

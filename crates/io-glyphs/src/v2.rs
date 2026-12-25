@@ -176,9 +176,9 @@ const INSTANCE_ORDER: &[&str] = &[
 /// How many axes version 2 can hold.
 const SLOTS: usize = 6;
 /// A master's axis values, axis by axis.
-const MASTER_SLOTS: [&str; SLOTS] = ["weightValue", "widthValue", "customValue", "customValue1", "customValue2", "customValue3"];
+pub(crate) const MASTER_SLOTS: [&str; SLOTS] = ["weightValue", "widthValue", "customValue", "customValue1", "customValue2", "customValue3"];
 /// An instance's axis values, axis by axis.
-const INSTANCE_SLOTS: [&str; SLOTS] =
+pub(crate) const INSTANCE_SLOTS: [&str; SLOTS] =
     ["interpolationWeight", "interpolationWidth", "interpolationCustom", "interpolationCustom1", "interpolationCustom2", "interpolationCustom3"];
 /// The value an axis has when its key is left out.
 const SLOT_DEFAULTS: [f64; SLOTS] = [100.0, 100.0, 0.0, 0.0, 0.0, 0.0];
