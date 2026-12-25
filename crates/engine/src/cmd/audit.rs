@@ -1191,7 +1191,7 @@ fn compile_sources(t: &mut Target, run: &Run, ex: &mut Examined) {
     let options = |s: &Src| super::compile::source_options(path(s.font).as_deref(), &s.include_texts);
     let sources: Vec<(Arc<Font>, glyphcraft_compile::Options)> = t.srcs.iter().filter(|s| s.source).map(|s| (s.model.clone(), options(s))).collect();
     for (font, options) in sources {
-        let (instances, notes) = EngineServices::default().compile_all(&font, &options, &flavours);
+        let (instances, notes) = EngineServices::with_glyph_data(run.data.clone()).compile_all(&font, &options, &flavours);
         t.notes.extend(notes);
         for flavour in &flavours {
             let (reads, reason) = match flavour {
