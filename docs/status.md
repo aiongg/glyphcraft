@@ -33,6 +33,8 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
   - Eight screens in one frame: Start, Glyphs, Edit, Marks, Features, Masters, Proof and Export. Edit has the lines of text, the
     drawing tools, Spacing, Kerning and Hint on one canvas, with docked panels (Glyphs, Kerning, Properties, Layers and a column of
     icons). How a screen or a panel is built: `docs/ui-places.md`; how the canvas behaves: `docs/ui-canvas.md`.
+  - One glyph of a line shows alone after a double click (`crates/ui/src/places/edit/alone.rs`, `docs/ui-canvas.md` › One glyph
+    alone).
   - Rules the code keeps: a value typed in a field goes to the thing it was typed for, so a press on the canvas reaches the tool
     after every field was drawn (`Place::after`); Escape belongs to what is open over the window before it is the canvas's.
   - Delete and Backspace belong to the part of the window used last (`crates/ui/src/places/used.rs`): in a panel they take only

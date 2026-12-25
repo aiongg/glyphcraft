@@ -282,6 +282,7 @@ How each row is known. `handbook` and `docs` come from public documentation, `in
 | `view.showPathDirection` | Path Direction | M3 | `spec/inventory/03b-edit-view-display.toml` |
 | `view.showMetrics` | Show Metrics | M3 | `spec/inventory/03b-edit-view-display.toml` |
 | `view.showMetricsNames` | Show Metrics Names | M3 | `spec/inventory/03b-edit-view-display.toml` |
+| `view.showAlignmentZones` | Show Alignment Zones | M3 | `spec/inventory/03b-edit-view-display.toml` |
 | `view.showHints` | Show Hints | M10 | `spec/inventory/03b-edit-view-display.toml` |
 | `view.showAnchors` | Show Anchors | M6 | `spec/inventory/03b-edit-view-display.toml` |
 | `view.showInfo` | Show Info | M3 | `spec/inventory/03b-edit-view-display.toml` |
