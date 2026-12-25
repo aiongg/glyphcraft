@@ -15,7 +15,7 @@ use crate::{AxisRule, Font, Glyph, GlyphTable, Layer, Shape};
 
 /// Whether `layer` has a range with at least one bound.
 pub fn has_range(layer: &Layer) -> bool {
-    layer.info.attrs.axis_rules.iter().any(|r| r.min.is_some() || r.max.is_some())
+    layer.info.attrs.axis_rules.values().any(|r| r.min.is_some() || r.max.is_some())
 }
 
 /// The least part of an axis a range counts as covering in [`coverage`].
@@ -89,7 +89,7 @@ const SWITCH_GLYPHS: usize = 1_000;
 pub fn switches_at(font: &Font, glyph: &Glyph, location: &[f64]) -> bool {
     let holds = |layer: &Layer| {
         let within = |(rule, at): (&AxisRule, &f64)| rule.min.is_none_or(|min| *at >= min) && rule.max.is_none_or(|max| *at <= max);
-        !layer.is_master_layer() && has_range(layer) && layer.info.attrs.axis_rules.iter().zip(location).all(within)
+        !layer.is_master_layer() && has_range(layer) && layer.info.attrs.axis_rules.in_order(&font.axes).iter().zip(location).all(within)
     };
     if location.is_empty() {
         return false;
@@ -155,6 +155,7 @@ fn turned(g: &Glyph, others: bool) -> Glyph {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::PerAxis;
 
     /// (layer id, master, bounds of each axis); the width tells the drawings apart.
     type Row<'a> = (&'a str, &'a str, &'a [(Option<f64>, Option<f64>)]);
@@ -167,7 +168,7 @@ mod tests {
             .map(|((id, master, rules), width)| {
                 let mut l = Layer::new(*master, width);
                 l.id = (*id).into();
-                l.info.attrs.axis_rules = rules.iter().map(|&(min, max)| AxisRule { min, max }).collect();
+                l.info.attrs.axis_rules = PerAxis::as_read(rules.iter().map(|&(min, max)| AxisRule { min, max }).collect());
                 l
             })
             .collect();
@@ -304,11 +305,11 @@ mod tests {
         let pair = || glyph(&[("M1", "M1", &[(Some(100.0), None)]), ("B1", "M1", &[(None, None)])]);
         assert_eq!(normal_layer(&pair(), "M1").map(|l| l.width), Some(200.0));
         let mut brace = pair();
-        brace.layers[1].info.attrs.coordinates = vec![Some(75.0)];
+        brace.layers[1].info.attrs.coordinates = PerAxis::as_read(vec![Some(75.0)]);
         let mut color = pair();
         color.layers[1].info.attrs.full_color = true;
         let mut second_axis = pair();
-        second_axis.layers[1].info.attrs.axis_rules.push(AxisRule { min: Some(1.0), max: None });
+        second_axis.layers[1].info.attrs.axis_rules = PerAxis::as_read(vec![AxisRule::default(), AxisRule { min: Some(1.0), max: None }]);
         for (name, g) in [("intermediate", brace), ("colour", color), ("bounded second axis", second_axis)] {
             assert!(partner(&g, "M1").is_none(), "{name}");
             assert_eq!(normal_layer(&g, "M1").map(|l| l.width), Some(100.0), "{name}");

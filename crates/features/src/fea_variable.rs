@@ -156,7 +156,7 @@ impl FeatureAxes {
             .iter()
             .map(|m| FeatureMaster {
                 name: font.master_label(m).to_string(),
-                location: (0..axes.len()).map(|i| glyphcraft_model::axes::design_value(&m.location, i)).collect(),
+                location: (0..axes.len()).map(|i| m.location.design(&font.axes, i)).collect(),
                 numbers: font
                     .numbers
                     .iter()
@@ -181,7 +181,13 @@ impl FeatureAxes {
                 .axes
                 .iter()
                 .enumerate()
-                .map(|(i, a)| format!("{}={}", a.tag, number_text(user_coordinate(a, master.location.get(i).copied().unwrap_or(a.internal.default)))))
+                .map(|(i, a)| {
+                    format!(
+                        "{}={}",
+                        a.tag,
+                        number_text(user_coordinate(a, master.location.in_order(&font.axes).get(i).copied().unwrap_or(a.internal.default)))
+                    )
+                })
                 .collect::<Vec<_>>()
                 .join(",");
             match seen.iter().find(|(l, _, _)| *l == location) {

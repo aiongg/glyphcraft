@@ -591,11 +591,13 @@ pub(crate) fn copy_glyphs(s: &Session, p: &Params) -> Result<Value> {
                 ClipMetrics { layer: l.id.clone(), lsb: b.map(|b| b.min_x()), rsb: b.map(|b| l.width - b.max_x()) }
             })
             .collect();
-        glyphs.push(ClipGlyph { glyph: Glyph::clone(g), metrics });
+        let mut glyph = Glyph::clone(g);
+        glyph.layers.iter_mut().for_each(|l| l.leave_axes(&font.axes));
+        glyphs.push(ClipGlyph { glyph, metrics });
     }
     let clip_master = |m: &Master| {
         let label = Some(font.master_label(m)).filter(|label| *label != m.name).map(str::to_string);
-        ClipMaster { id: m.id.clone(), name: m.name.clone(), label, location: m.location.clone() }
+        ClipMaster { id: m.id.clone(), name: m.name.clone(), label, location: m.location.in_order(&font.axes).into_owned() }
     };
     let clip = GlyphClip {
         format: GLYPHS_FORMAT.into(),
@@ -690,8 +692,13 @@ pub(super) fn drawing(text: &str) -> std::result::Result<Option<(Fragment, Optio
     if let Some(axes) = clip.axes.as_ref().filter(|axes| axes.len() <= MAX_AXES) {
         // What a copy asks of a font is where its masters stand.
         let mut font = Font::new("");
-        font.axes = Arc::new(axes.iter().map(|tag| Axis { tag: tag.clone(), ..Axis::default() }).collect());
-        let master = |m: &ClipMaster| Master { id: m.id.clone(), name: m.name.clone(), location: m.location.clone(), ..Master::default() };
+        font.axes = axes.iter().map(|tag| Axis { tag: tag.clone(), ..Axis::default() }).collect();
+        let master = |m: &ClipMaster| Master {
+            id: m.id.clone(),
+            name: m.name.clone(),
+            location: font.axes.at(m.location.iter().copied()),
+            ..Master::default()
+        };
         font.masters = Arc::new(clip.masters.iter().map(master).collect());
         let from = CopiedFrom { document: clip.document, session: clip.session.clone() };
         fragment.masters = super::clipboard_masters::others((&font, from), glyph, layer, (&t, &fragment), Most::READ).masters;
@@ -705,6 +712,13 @@ fn keep_clip_masks(clip: &mut GlyphClip, font: &Font) {
     for l in clip.glyphs.iter_mut().flat_map(|c| c.glyph.layers.iter_mut()) {
         glyphcraft_io_glyphs::keep_layer_mask_modes(l, from, paste_scale::mask_version(font));
     }
+}
+
+/// Puts the layers of the copied glyphs on the axes of `font`: those with the tags the text names, or in their order when it names
+/// none.
+fn join_axes(clip: &mut GlyphClip, font: &Font) {
+    let axes = clip.axes.as_ref().filter(|tags| tags.len() <= MAX_AXES).map_or_else(|| font.axes.clone(), |tags| font.axes_by_tags(tags));
+    clip.glyphs.iter_mut().flat_map(|c| &mut c.glyph.layers).for_each(|l| l.join_axes(&axes));
 }
 
 /// Scales the copied glyphs, and the side bearings measured on them, to the units per em of
@@ -756,7 +770,7 @@ fn master_map(clip: &GlyphClip, font: &Font) -> HashMap<String, String> {
     map
 }
 
-/// The glyph's layers moved to the target's masters. Layers of masters without a counterpart
+/// The layers of a copied glyph moved to the target's masters. Layers of masters without a counterpart
 /// are dropped; with `fill` (the glyph data), a target master the glyph has no layer for gets an
 /// empty one as wide as the glyph's first layer, or as a new layer when it has none, and an
 /// intermediate layer that stands where another source of the glyph does becomes a backup layer:
@@ -808,6 +822,7 @@ pub(crate) fn paste_glyphs(s: &mut Session, p: &Params, text: &str) -> Result<Va
     let mut clip = decode(p, text)?;
     let font = s.font()?;
     keep_clip_masks(&mut clip, font);
+    join_axes(&mut clip, font);
     let scale = scale_clip(p, &mut clip, font)?;
     let map = master_map(&clip, font);
     let mut out = add_pasted_glyphs(s, clip.glyphs.into_iter().map(|c| c.glyph).collect(), &map, "glyphs")?;
@@ -818,7 +833,7 @@ pub(crate) fn paste_glyphs(s: &mut Session, p: &Params, text: &str) -> Result<Va
 }
 
 /// Adds pasted glyphs as new glyphs, their layers moved to the target's masters by `map`
-/// (pasted master id → target master id), in one undo step. A name the font has already is
+/// (pasted master id → target master id) and on its axes already, in one undo step. A name the font has already is
 /// given the first free counter suffix, and the renamed glyph drops its code points.
 pub(crate) fn add_pasted_glyphs(s: &mut Session, pasted: Vec<Glyph>, map: &HashMap<String, String>, flavour: &str) -> Result<Value> {
     let data = s.glyph_data()?;
@@ -1156,6 +1171,7 @@ fn paste_special(s: &mut Session, v: &Value) -> Result<Value> {
     let data = s.glyph_data()?;
     let font = s.font()?;
     keep_clip_masks(&mut clip, font);
+    join_axes(&mut clip, font);
     // A component takes nothing from the copied outline but its name.
     let scale = if mode == "asComponents" { None } else { scale_clip(&p, &mut clip, font)? };
     let shown = match p.opt_str("master")? {

@@ -14,6 +14,7 @@
 //! | `glyph` | the glyph name; compares the master layer's width, shapes and anchors, the glyph's code points, category and subcategory, export flag and metrics keys, the master layer's metrics keys and guides, and which special layers (intermediate, alternate, colour, smart) the master has |
 //! | `kerning` | `<first> <second>` (a tab between them when `<first>` has a space), the left-to-right pairs of the master; each row also has `first` and `second` |
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -512,6 +513,8 @@ fn diff(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let (mut lf, mut rf) = (font_at(s, left.index)?, font_at(s, right.index)?);
     super::paste_scale::comparable_masks(&mut lf, &mut rf);
+    // The places of layers are compared as lists, in the order of the axes of each.
+    let (lf, rf) = (lf.as_file(), rf.as_file());
     let mut rows = Rows::default();
     for c in categories {
         if rows.truncated {
@@ -571,6 +574,10 @@ fn use_side(s: &mut Session, p: &Value, command: &'static str, from_left: bool) 
         let receiving = font_at(s, to.index)?;
         if super::paste_scale::mask_version(&source) != super::paste_scale::mask_version(&receiving) {
             super::paste_scale::keep_masks(Arc::make_mut(&mut source), &receiving);
+        }
+        let numbered = source.with_ids_of(&[&receiving]);
+        if let Cow::Owned(numbered) = numbered {
+            source = Arc::new(numbered);
         }
     }
     let (giving_folder, folder) = (image_folder(s, from.index), image_folder(s, to.index));

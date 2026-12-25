@@ -102,8 +102,8 @@ pub fn influence(font: &Font, designspace: &Designspace, glyph: &str, location: 
             continue;
         }
         // Sources at another value of a discrete axis have no part in this location.
-        let master_at = font.masters.iter().find(|m| m.id == source.master).map_or(&[][..], |m| m.location.as_slice());
-        if !glyphcraft_interp::regions::same_sub_space(font, &location.0, master_at) {
+        let master_at = font.masters.iter().find(|m| m.id == source.master).map(|m| m.location.in_order(&font.axes)).unwrap_or_default();
+        if !glyphcraft_interp::regions::same_sub_space(font, &location.0, &master_at) {
             continue;
         }
         let Some(layer) = g.layers.iter().find(|l| l.id == source.layer_id) else { continue };

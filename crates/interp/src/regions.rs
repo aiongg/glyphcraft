@@ -247,7 +247,7 @@ fn document_subsets(font: &Font, setting: usize) -> Result<Option<DocumentSubset
 /// What the variable font setting at `setting` takes of each axis of `font`; `None` when it
 /// takes every axis whole.
 pub(crate) fn setting_limits(font: &Font, setting: usize) -> Result<Option<Vec<AxisLimit>>, InterpError> {
-    let location = font.instances.get(setting).map(|i| i.location.clone()).unwrap_or_default();
+    let location = font.instances.get(setting).map(|i| i.location.in_order(&font.axes).into_owned()).unwrap_or_default();
     let Some((subsets, added)) = document_subsets(font, setting)? else {
         return if has_discrete_axes(font) { discrete_limits(font, &location).map(Some) } else { Ok(None) };
     };

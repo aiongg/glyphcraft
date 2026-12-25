@@ -35,7 +35,7 @@ use glyphcraft_color::palette::{self, COLOR_PALETTES_PARAM, Change, Palettes, Rg
 use glyphcraft_fontinfo::{MAX_MASTERS, target};
 use glyphcraft_geom::Affine;
 use glyphcraft_model::{
-    Anchor, Font, Glyph, GlyphTable, KernContext, KernGroups, Kerning, Layer, LayerAttrs, MAX_COORDINATE, MAX_GLYPHS, PaletteEntry, Shape,
+    Anchor, Font, Glyph, GlyphTable, KernContext, KernGroups, Kerning, Layer, LayerAttrs, MAX_COORDINATE, MAX_GLYPHS, PaletteEntry, PerAxis, Shape,
 };
 use serde_json::{Value, json};
 
@@ -323,14 +323,14 @@ fn copy_kerning(from: &Kerning, from_master: &str, to: &mut Kerning, to_master: 
 fn base_font(src: &Source) -> Result<Font> {
     let mut font = Font::clone(&src.font);
     let mut master = src.font.master(&src.master)?.clone();
-    master.location.clear();
+    master.location = PerAxis::default();
     master.params.remove(COLOR_PALETTES_PARAM);
     for v in &mut master.metric_values {
         v.pos *= src.k;
         v.over *= src.k;
     }
     font.masters = Arc::new(vec![master]);
-    font.axes = Arc::default();
+    font.axes = Default::default();
     font.instances = Arc::default();
     let mut kerning = Kerning::default();
     copy_kerning(&src.font.kerning, &src.master, &mut kerning, &src.master, src.k);

@@ -102,6 +102,9 @@ the revision their font had; `edit.history` lists the steps with what each chang
 finds the changed glyphs. The plain fields (`family_name`, `units_per_em`, the version, `note`, `source`) compare
 by value. The interpolation cache does this (`crates/engine/src/interp_cache.rs`, `changed_glyphs`).
 
+Axes in a new order change `axes` alone: masters, styles and glyphs name their axes and stay as they are. A view that lists values
+in the order of the axes looks at `axes` too.
+
 `glyphcraft_engine::changes::between(old, new)` does this comparison once for every command and puts the result in
 its event: `changes: {areas, glyphs, glyphsTruncated?, glyphOrder?}`.
 

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use glyphcraft_model::{Axis, ColorStop, Extend, GradientKind, Node, NodeKind, Path, Transform};
+use glyphcraft_model::{Axis, ColorStop, Extend, GradientKind, Node, NodeKind, Path, PerAxis, Transform};
 use glyphcraft_plist::Num;
 
 use super::*;
@@ -579,10 +579,10 @@ fn master_layers_with_fills_of_their_own_come_back_from_a_designspace() {
     for (light, dark, dark_master) in cases {
         let what = format!("{light:?} and {dark:?}, the second on its master layer: {dark_master}");
         let mut font = Font::new("Painted");
-        font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
-        Arc::make_mut(&mut font.masters)[0].location = vec![400.0];
+        font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
+        Arc::make_mut(&mut font.masters)[0].location = PerAxis::as_read(vec![400.0]);
         let mut bold = font.masters[0].clone();
-        (bold.id, bold.name, bold.location) = ("m02".into(), "Bold".into(), vec![700.0]);
+        (bold.id, bold.name, bold.location) = ("m02".into(), "Bold".into(), PerAxis::as_read(vec![700.0]));
         Arc::make_mut(&mut font.masters).push(bold);
         for name in font.glyphs.iter().map(|g| g.name.clone()).collect::<Vec<_>>() {
             let mut g = font.glyph_mut(&name).unwrap();

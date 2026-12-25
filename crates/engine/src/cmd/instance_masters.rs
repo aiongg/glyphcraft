@@ -198,12 +198,12 @@ fn add_for_each_master(s: &mut Session, v: &Value) -> Result<Value> {
     for &i in &indices {
         let m = font.masters.get(i).ok_or_else(|| p.bad(format!("there is no master #{i}")))?;
         let name = if m.name.trim().is_empty() { m.id.clone() } else { m.name.clone() };
-        let location: Vec<f64> = (0..axis_count).map(|a| design_value(&m.location, a)).collect();
+        let location: Vec<f64> = (0..axis_count).map(|a| m.location.design(&font.axes, a)).collect();
         if font.instances.iter().any(|inst| !is_variable_setting(inst) && target::instance_name(inst) == name) {
             warnings.push(format!("another instance is already called `{name}`"));
         }
         made.push((name.clone(), m.id.clone()));
-        added.push(Instance { name, location, ..Instance::default() });
+        added.push(Instance { name, location: font.axes.at(location), ..Instance::default() });
     }
     let places = s.edit("Add Instance for Each Master", |font| {
         let mut places: Vec<usize> = Vec::with_capacity(added.len());
@@ -239,7 +239,7 @@ fn instance_to_master(s: &mut Session, v: &Value) -> Result<Value> {
     // sub-space of the discrete axes.
     let whole = Designspace::new(font).map_err(|e| interp_error(&p, e))?;
     let full = whole.instance_location(font, index).map_err(|e| interp_error(&p, e))?;
-    let (designspace, _) = Designspace::for_static(font, &inst.location).map_err(|e| interp_error(&p, e))?;
+    let (designspace, _) = Designspace::for_static(font, &inst.location.in_order(&font.axes)).map_err(|e| interp_error(&p, e))?;
     let location = designspace.instance_location(font, index).map_err(|e| interp_error(&p, e))?;
     if let Some(m) = designspace.masters().iter().find(|m| same_location(&m.location.0, &location.0)) {
         return Err(p.bad(format!("master `{}` already sits at the location of instance `{name}`", m.label)));
@@ -263,7 +263,7 @@ fn instance_to_master(s: &mut Session, v: &Value) -> Result<Value> {
     let mut master = interpolated.clone();
     master.id = id.clone();
     master.name = name.clone();
-    master.location = full.0.clone();
+    master.location = font.axes.at(full.0.iter().copied());
     master.icon = None;
     crate::linked::unmark(&mut master.user_data);
     let origin_id = interpolated.id.clone();
@@ -409,13 +409,13 @@ fn imported_master(font: &Font, other: &Font, m: &Master, id: &str) -> Result<Ma
         .axes
         .iter()
         .map(|a| match other.axes.iter().position(|o| o.tag == a.tag) {
-            Some(j) => design_value(&m.location, j),
+            Some(j) => m.location.design(&other.axes, j),
             None => 0.0,
         })
         .collect();
     let mut out = m.clone();
     out.id = id.to_string();
-    out.location = location;
+    out.location = font.axes.at(location);
     out.metric_values = metric_values;
     out.stem_values = stem_values;
     out.number_values = number_values;
@@ -521,6 +521,7 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
         let mut left_out = Vec::new();
         for (other, from, _, master, kerning) in plan {
             let id = master.id.clone();
+            let other = other.with_ids_of(&[&*font]);
             let mut copies = Copies::new(&other, font);
             Arc::make_mut(&mut font.masters).push(master);
             for gi in 0..font.glyphs.len() {

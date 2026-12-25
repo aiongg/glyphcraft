@@ -11,7 +11,7 @@ use glyphcraft_compile::Options;
 use glyphcraft_compile::exported::ExportedNames;
 use glyphcraft_engine::{EngineError, Session};
 use glyphcraft_model::plist::{Str, Value as Plist};
-use glyphcraft_model::{Axis, Font, Instance, Master, SourceFormat};
+use glyphcraft_model::{Axis, Font, Instance, Master, PerAxis, SourceFormat};
 use glyphcraft_testkit::temp_dir;
 use serde_json::{Value, json};
 use skrifa::MetadataProvider;
@@ -33,9 +33,9 @@ fn refused(s: &mut Session, id: &str, p: Value) -> String {
 /// "Test Sans" with a weight axis and its one master at weight 400, plus `instances`.
 fn font(instances: Vec<Instance>) -> Session {
     let mut f = Font::new("Test Sans");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     for m in Arc::make_mut(&mut f.masters) {
-        m.location = vec![400.0];
+        m.location = PerAxis::as_read(vec![400.0]);
     }
     f.instances = Arc::new(instances);
     let mut s = Session::new();
@@ -44,7 +44,7 @@ fn font(instances: Vec<Instance>) -> Session {
 }
 
 fn instance(name: &str) -> Instance {
-    Instance { name: name.into(), location: vec![400.0], ..Instance::default() }
+    Instance { name: name.into(), location: PerAxis::as_read(vec![400.0]), ..Instance::default() }
 }
 
 fn list(s: &mut Session) -> Vec<Value> {
@@ -99,7 +99,7 @@ fn font_instance_add_list_and_get() {
 /// "Test Sans" with the axes `tags` and a master at each of the `places`, and no instances.
 fn family(tags: &[&str], places: &[(&str, &[f64])]) -> Session {
     let mut f = Font::new("Test Sans");
-    f.axes = Arc::new(tags.iter().map(|tag| Axis { name: (*tag).into(), tag: (*tag).into(), ..Axis::default() }).collect());
+    f.axes = tags.iter().map(|tag| Axis { name: (*tag).into(), tag: (*tag).into(), ..Axis::default() }).collect();
     let first = f.masters[0].clone();
     let master = |(i, (name, at)): (usize, &(&str, &[f64]))| Master {
         id: format!("m{:02}", i + 1),
@@ -156,7 +156,7 @@ fn font_instance_add_puts_every_weight_in_its_place() {
 
 #[test]
 fn font_instance_add_keeps_to_the_styles_that_differ_in_weight_alone() {
-    let at = |name: &str, wght: f64, wdth: f64| Instance { name: name.into(), location: vec![wght, wdth], ..Instance::default() };
+    let at = |name: &str, wght: f64, wdth: f64| Instance { name: name.into(), location: PerAxis::as_read(vec![wght, wdth]), ..Instance::default() };
     let setting = || Instance { kind: Some("variable".into()), ..at("VF", 100.0, 100.0) };
     let bold = || at("Bold", 700.0, 100.0);
     let narrow = || at("Narrow Bold", 700.0, 75.0);
@@ -354,7 +354,7 @@ fn font_instance_queries_carry_the_edit_warnings() {
 fn font_instance_duplicate_names_each_copy_and_undoes_in_one_step() {
     let mut bold = instance("Bold");
     bold.id = Some("i-bold".into());
-    bold.location = vec![700.0];
+    bold.location = PerAxis::as_read(vec![700.0]);
     bold.is_bold = true;
     // Its name is taken, so the copy of Bold is the second.
     let mut s = font(vec![instance("Regular"), bold, instance("Bold copy")]);

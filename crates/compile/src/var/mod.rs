@@ -177,7 +177,12 @@ pub fn with_subspace_settings(font: &Font) -> Result<Option<Font>, CompileError>
                 suffix.push_str(&format!("-{}{value}", axis.tag));
             }
         }
-        let mut setting = glyphcraft_model::Instance { name: suffix.clone(), location, kind: Some("variable".into()), ..Default::default() };
+        let mut setting = glyphcraft_model::Instance {
+            name: suffix.clone(),
+            location: font.axes.at(location),
+            kind: Some("variable".into()),
+            ..Default::default()
+        };
         let file = format!("{}-{suffix}", font.family_name).replace(' ', "");
         setting.params.set(names::VARIABLE_FILE_NAME, glyphcraft_model::plist::Value::String(glyphcraft_model::plist::Str::new(file)));
         instances.push(setting);
@@ -491,7 +496,7 @@ fn font_at(
 ) -> Result<Font, CompileError> {
     let origin =
         designspace.origin().and_then(|o| font.masters.get(o.index)).ok_or(CompileError::NotYetImplemented("a designspace without an origin"))?;
-    let mut at = origin.location.clone();
+    let mut at = origin.location.in_order(&font.axes).into_owned();
     for (axis, v) in designspace.axes().iter().zip(&location.0) {
         if at.len() <= axis.font_axis {
             at.resize(axis.font_axis + 1, 0.0);
@@ -512,7 +517,7 @@ fn font_at(
     }
     std::sync::Arc::make_mut(&mut probe.instances).push(glyphcraft_model::Instance {
         name: "intermediate".into(),
-        location: at,
+        location: font.axes.at(at),
         exports: false,
         ..Default::default()
     });

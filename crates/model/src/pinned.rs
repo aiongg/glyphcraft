@@ -169,8 +169,12 @@ fn at_layer(font: &Font, c: &Component, layer: &Layer) -> Option<Component> {
     if coordinates.is_empty() {
         return None;
     }
-    let location =
-        font.axes.iter().zip(coordinates).filter_map(|(a, v)| v.filter(|v| v.is_finite()).map(|v| (a.tag.clone(), v))).collect::<BTreeMap<_, _>>();
+    let location = font
+        .axes
+        .iter()
+        .zip(&*coordinates.in_order(&font.axes))
+        .filter_map(|(a, v)| v.filter(|v| v.is_finite()).map(|v| (a.tag.clone(), v)))
+        .collect::<BTreeMap<_, _>>();
     let mut c = c.clone();
     c.set_location(&location);
     Some(c)
@@ -340,8 +344,8 @@ pub fn intermediate_location(font: &Font, layer: &Layer) -> Option<Vec<f64>> {
         return None;
     }
     let master = font.master(&layer.master).ok()?;
-    let own = |i: usize| coords.get(i).copied().flatten().filter(|v| v.is_finite());
-    Some((0..font.axes.len()).map(|i| own(i).unwrap_or_else(|| axes::design_value(&master.location, i))).collect())
+    let own = |i: usize| coords.at_place(&font.axes, i).filter(|v| v.is_finite());
+    Some((0..font.axes.len()).map(|i| own(i).unwrap_or_else(|| master.location.design(&font.axes, i))).collect())
 }
 
 impl<'a> LocationSources<'a> {
@@ -352,7 +356,7 @@ impl<'a> LocationSources<'a> {
         if count > MAX_AXES {
             return Err(format!("the font has more than {MAX_AXES} axes"));
         }
-        let place = |m: &crate::Master| (0..count).map(|i| axes::design_value(&m.location, i)).collect::<Vec<f64>>();
+        let place = |m: &crate::Master| (0..count).map(|i| m.location.design(&font.axes, i)).collect::<Vec<f64>>();
         let origin = axes::origin(font).ok_or("the font has no masters")?;
         let home = font.master(master).unwrap_or(origin);
         let masters: Vec<(&str, Vec<f64>)> = font.masters.iter().map(|m| (m.id.as_str(), place(m))).collect();

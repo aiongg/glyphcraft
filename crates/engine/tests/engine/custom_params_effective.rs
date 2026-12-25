@@ -3,6 +3,7 @@
 //! (`font.customParameters.move`).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::sync::Arc;
 
 use base64::Engine as _;
@@ -50,19 +51,24 @@ fn family(rows: Rows, format: SourceFormat) -> Session {
     };
     let mut f = Font::new("Effective");
     f.source.format = format;
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let template = f.masters[0].clone();
     let master = |id: &str, name: &str, at: f64, rows| Master {
         id: id.into(),
         name: name.into(),
-        location: vec![at],
+        location: PerAxis::as_read(vec![at]),
         params: params(rows),
         ..template.clone()
     };
     f.masters = Arc::new(vec![master("thin", "Thin", 100.0, rows.thin), master("black", "Black", 900.0, rows.black)]);
     Arc::make_mut(&mut f.info).params = params(rows.font);
-    let instance =
-        |name: &str, at: f64, rows| Instance { name: name.into(), location: vec![at], params: params(rows), exports: true, ..Instance::default() };
+    let instance = |name: &str, at: f64, rows| Instance {
+        name: name.into(),
+        location: PerAxis::as_read(vec![at]),
+        params: params(rows),
+        exports: true,
+        ..Instance::default()
+    };
     f.instances = Arc::new(vec![
         instance("Thin", 100.0, Vec::new()),
         instance("Medium", 500.0, rows.medium),

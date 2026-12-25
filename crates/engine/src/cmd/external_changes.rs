@@ -28,7 +28,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use glyphcraft_model::{Font, Glyph, GlyphTable, Layer};
+use glyphcraft_model::{AxisId, Font, Glyph, GlyphTable, Layer};
 use serde_json::{Value, json};
 
 use super::{CommandSpec, cmd};
@@ -102,7 +102,10 @@ fn file_base(s: &Session, doc: &DocState, path: &std::path::Path) -> Option<Arc<
     match doc.ext::<FileBase>()? {
         FileBase::Read(font) => Some(Arc::clone(font)),
         // Files that do not read back leave the document's own font to compare with.
-        FileBase::Written { font, format, left } => written_base(s, path, font, *format, left).ok().flatten().map(Arc::new),
+        FileBase::Written { font, format, left } => written_base(s, path, font, *format, left)
+            .ok()
+            .flatten()
+            .map(|base| Arc::new(doc.ids.of_document(&base, &[&doc.saved, &doc.font]).into_owned())),
     }
 }
 
@@ -263,15 +266,19 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
     }
     // Taken before the read: a change made while reading shows on the next check.
     let stamp = doc.stamp_now();
-    let (disk, mut warnings) = read_disk(s, &path, doc.collection_face(), doc.ext::<crate::OpenedThrough>())?;
+    let (read, mut warnings) = read_disk(s, &path, doc.collection_face(), doc.ext::<crate::OpenedThrough>())?;
     let doc = s.documents().get(i).ok_or(EngineError::NoDocument)?;
     let (title, was_modified) = (doc.title.clone(), doc.modified());
     let (saved, cur) = (doc.saved.clone(), doc.font.clone());
     use super::kerning_group_edits::{Along, Version, keep_all_own_values};
     use crate::font_record::same_font_but_notes;
     let alike = crate::stated_placement::comparable;
+    let base = file_base(s, doc, &path);
+    // The file names its axes by its own numbers. In those of the document its places can be compared and taken.
+    let states: Vec<&Font> = base.as_deref().into_iter().chain([&*saved, &*cur]).collect();
+    let disk = doc.ids.of_document(&read, &states).into_owned();
     let (saved_read, cur_read, disk_read) = (alike(&saved), alike(&cur), alike(&disk));
-    let base_read = file_base(s, doc, &path).map(|base| alike(&base));
+    let base_read = base.map(|base| alike(&base));
     let base_read = base_read.as_ref().unwrap_or(&saved_read);
     let diff = compare(base_read, &saved_read, &cur_read, &disk_read);
     let text = match p.opt_str("glyph")? {
@@ -306,7 +313,13 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
         // The saved font takes what the file changed and keeps the rest, so the document's unsaved edits stay the only
         // difference between the two.
         let since = compare(base_read, &saved_read, &saved_read, &disk_read);
-        let followed = if since.is_empty() { saved } else { Arc::new(merge(&saved, &disk, &since, &Picks::all(&since))) };
+        let followed = if since.is_empty() {
+            saved
+        } else {
+            let mut merged = merge(&saved, &disk, &since, &Picks::all(&since));
+            doc.ids.number_state(&mut merged, &doc.font);
+            Arc::new(merged)
+        };
         doc.saved = if same || same_font_but_notes(&followed, &doc.font) { doc.font.clone() } else { followed };
         doc.recovered &= !same;
         let saved_is_file = if Arc::ptr_eq(&doc.saved, &doc.font) { same } else { same_font_but_notes(&alike(&doc.saved), &disk_read) };
@@ -588,7 +601,7 @@ fn part_differs(a: &Font, b: &Font, part: &str) -> bool {
                 || a.version_minor != b.version_minor
                 || ne(&a.info, &b.info) && !crate::font_record::same_but_notes(&a.info, &b.info)
         }
-        "axes" => ne(&a.axes, &b.axes),
+        "axes" => a.axes != b.axes,
         "masters" => ne(&a.masters, &b.masters) || ne(&a.metrics, &b.metrics) || ne(&a.stems, &b.stems) || ne(&a.numbers, &b.numbers),
         "instances" => ne(&a.instances, &b.instances),
         "kerning" => ne(&a.kerning, &b.kerning),
@@ -837,6 +850,8 @@ fn merge(cur: &Font, disk: &Font, diff: &Diff, picks: &Picks) -> Font {
             take_part(&mut next, disk, part);
         }
     }
+    let gone: Vec<AxisId> = cur.axes.iter().map(|axis| axis.id).filter(|id| next.axes.place(*id).is_none()).collect();
+    gone.into_iter().for_each(|axis| next.forget_axis(axis));
     next
 }
 
@@ -884,12 +899,13 @@ fn merge_glyph(mine: &Glyph, theirs: &Glyph, attributes: bool, layers: &BTreeSet
 /// Puts `next` in place of document `i`'s font as one undo step, with the checks
 /// [`Session::edit`] makes (locked glyphs, the model's checks). The glyphs keep the file's
 /// last-change stamps: nothing here was edited in this app.
-fn replace_font(s: &mut Session, i: usize, label: &str, next: Font) -> Result<()> {
+fn replace_font(s: &mut Session, i: usize, label: &str, mut next: Font) -> Result<()> {
     let (id, before, revision) = {
         let doc = s.docs_mut().get_mut(i).ok_or(EngineError::NoDocument)?;
         if next.same_as(&doc.font) {
             return Ok(());
         }
+        doc.ids.number(&mut next, Some(&doc.font));
         if let Some(name) = crate::locked_glyph_changed(&next, &doc.font) {
             return Err(EngineError::Locked(name));
         }
@@ -918,7 +934,11 @@ fn replace_font(s: &mut Session, i: usize, label: &str, next: Font) -> Result<()
 fn glyph_text(p: &Params, cur: &Font, disk: &Font, name: &str) -> Result<(Vec<(char, String)>, bool)> {
     let text = |f: &Font| -> Result<String> {
         match f.glyphs.get(name) {
-            Some(g) => serde_json::to_string_pretty(&**g).map_err(|e| EngineError::Internal(e.to_string())),
+            Some(g) => {
+                let mut glyph = Glyph::clone(g);
+                glyph.layers.iter_mut().for_each(|layer| layer.leave_axes(&f.axes));
+                serde_json::to_string_pretty(&glyph).map_err(|e| EngineError::Internal(e.to_string()))
+            }
             None => Ok(String::new()),
         }
     };

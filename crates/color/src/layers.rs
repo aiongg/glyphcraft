@@ -180,13 +180,14 @@ mod tests {
 
     #[test]
     fn with_kind_sets_one_colour_attribute_and_keeps_the_rest() {
-        let mut attrs = LayerAttrs { coordinates: vec![Some(400.0)], full_color: true, svg: true, ..LayerAttrs::default() };
+        let mut attrs =
+            LayerAttrs { coordinates: glyphcraft_model::PerAxis::as_read(vec![Some(400.0)]), full_color: true, svg: true, ..LayerAttrs::default() };
         attrs.sbix_size = Some(32);
         let out = with_kind(&attrs, Some(ColorLayerKind::IColor(128)));
         assert_eq!(out.sbix_size, Some(128));
         assert!(!out.full_color && !out.svg && out.color_palette.is_none());
         assert_eq!(out.coordinates, vec![Some(400.0)], "an intermediate layer stays intermediate");
         let cleared = with_kind(&out, None);
-        assert_eq!(cleared, LayerAttrs { coordinates: vec![Some(400.0)], ..LayerAttrs::default() });
+        assert_eq!(cleared, LayerAttrs { coordinates: glyphcraft_model::PerAxis::as_read(vec![Some(400.0)]), ..LayerAttrs::default() });
     }
 }

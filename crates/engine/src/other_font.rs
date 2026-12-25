@@ -147,7 +147,7 @@ impl What {
 pub fn masters(now: &Font, then: &Font) -> Vec<(String, String)> {
     let axes_alike = !now.axes.is_empty() && now.axes.len() == then.axes.len() && now.axes.iter().zip(then.axes.iter()).all(|(a, b)| a.tag == b.tag);
     let place = |a: &Master, b: &Master| {
-        axes_alike && (0..now.axes.len()).all(|i| (axes::design_value(&a.location, i) - axes::design_value(&b.location, i)).abs() < EXACT)
+        axes_alike && (0..now.axes.len()).all(|i| (a.location.design(&now.axes, i) - b.location.design(&then.axes, i)).abs() < EXACT)
     };
     let name = |a: &Master, b: &Master| now.master_name(a).eq_ignore_ascii_case(then.master_name(b));
     let mut used: HashSet<&str> = HashSet::new();
@@ -499,7 +499,8 @@ impl Matched<'_> {
         plan.along.iter().chain(&plan.letters).filter(|n| self.here(n).is_none()).cloned().collect()
     }
 
-    /// Takes the letters of `plan` over into `font`, the font [`Matched::now`] on its way to change: at the drawing `only`
+    /// Takes the letters of `plan` over into `font`, the font [`Matched::now`] on its way to change, whose numbers the axes of
+    /// [`Matched::then`] have: at the drawing `only`
     /// of it, or at all of them. `kin` says that both are the same font at different times, so that everything else a
     /// letter holds comes back with it. Returns the layers whose hints came with them, and the letters with a layer that
     /// comes back where another source of the letter stands by now: that layer is left out of interpolation.

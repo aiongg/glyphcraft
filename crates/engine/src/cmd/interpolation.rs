@@ -305,8 +305,12 @@ fn sub_spaces_json(font: &Font, warnings: &mut Vec<String>) -> Vec<Value> {
     let mut out = Vec::with_capacity(combinations.len());
     for (values, at) in combinations.iter().zip(&locations) {
         let values: Map<String, Value> = values.iter().filter_map(|&(i, v)| Some((font.axes.get(i)?.tag.clone(), json!(v)))).collect();
-        let masters: Vec<&str> =
-            font.masters.iter().filter(|m| glyphcraft_interp::regions::same_sub_space(font, at, &m.location)).map(|m| m.id.as_str()).collect();
+        let masters: Vec<&str> = font
+            .masters
+            .iter()
+            .filter(|m| glyphcraft_interp::regions::same_sub_space(font, at, &m.location.in_order(&font.axes)))
+            .map(|m| m.id.as_str())
+            .collect();
         out.push(json!({"values": values, "masters": masters}));
     }
     out
