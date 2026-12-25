@@ -457,7 +457,9 @@ fn anchors_to_keep(font: &Font, data: &GlyphData, rewrites: &[Rewrite], names: &
     let changed: HashSet<&str> = wanted
         .iter()
         .zip(before.anchors.iter().zip(&after.anchors))
-        .filter(|((glyph, id), (was, is))| has_parts(glyph, id) && !(same_anchors(was, is) && matches!(align_layer(&trial, glyph, id), Ok(None))))
+        .filter(|((glyph, id), (was, is))| {
+            has_parts(glyph, id) && !(same_anchors(was, is) && matches!(align_layer(&trial, data, glyph, id), Ok(None)))
+        })
         .map(|((glyph, _), _)| *glyph)
         .collect();
     let moved = wanted

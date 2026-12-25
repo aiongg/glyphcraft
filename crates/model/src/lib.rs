@@ -13,6 +13,7 @@
 #![forbid(unsafe_code)]
 
 mod address;
+pub mod aligned_row;
 pub mod alternates;
 pub mod attach;
 pub mod axes;
@@ -21,6 +22,7 @@ pub mod cid;
 pub mod corner;
 mod corner_join;
 pub mod curve_type;
+pub mod drawing;
 mod extra;
 pub mod fc_keys;
 pub mod feature_text;
@@ -31,6 +33,7 @@ mod glyph_info;
 mod glyph_props;
 pub mod guide_data;
 pub mod guide_follow;
+pub mod hint_place;
 pub mod hoi;
 pub mod ids;
 mod info;

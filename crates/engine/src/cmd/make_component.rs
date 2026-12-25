@@ -514,7 +514,7 @@ fn give_anchors(font: &mut Font, old: &Font, data: &GlyphData, glyph: &str, part
 
     // The layers on which an anchor holds the accent.
     let held = |font: &Font| -> HashSet<String> {
-        at.iter().filter(|(id, shape)| matches!(anchored_place(font, glyph, id, *shape), Ok(Some(_)))).map(|(id, _)| id.clone()).collect()
+        at.iter().filter(|(id, shape)| matches!(anchored_place(font, data, glyph, id, *shape), Ok(Some(_)))).map(|(id, _)| id.clone()).collect()
     };
     let before = held(font);
     if before.len() < at.len() {
@@ -537,7 +537,7 @@ fn give_anchors(font: &mut Font, old: &Font, data: &GlyphData, glyph: &str, part
         return Ok(());
     }
     for (id, shape) in at {
-        let Ok(Some(place)) = anchored_place(font, glyph, id, *shape) else { continue };
+        let Ok(Some(place)) = anchored_place(font, data, glyph, id, *shape) else { continue };
         let is_given = |a: &Anchor| given.contains(&(id.clone(), a.name.clone()));
         if let Some(layer) = font.glyph_mut(name)?.layers.iter_mut().find(|l| l.id == *id)
             && layer.anchors.iter().filter(|a| is_attaching(a)).all(is_given)
@@ -553,9 +553,9 @@ fn give_anchors(font: &mut Font, old: &Font, data: &GlyphData, glyph: &str, part
 
 /// Turns automatic alignment off on the components of `glyph`'s layers `ids` that it would move by more than `tol`, or on all
 /// of a layer that would get another width. Adds the layers, with how many components that are, to `off`.
-fn settle(font: &mut Font, glyph: &str, ids: &[String], tol: f64, off: &mut Vec<String>) -> Result<()> {
+fn settle(font: &mut Font, data: &GlyphData, glyph: &str, ids: &[String], tol: f64, off: &mut Vec<String>) -> Result<()> {
     let Some(now) = font.glyph(glyph).map(|g| Glyph::clone(g)) else { return Ok(()) };
-    let mut cache = AnchorCache::new();
+    let mut cache = AnchorCache::new(data);
     for layer in now.layers.iter().filter(|l| ids.contains(&l.id)) {
         let is_on = |s: &Shape| matches!(s, Shape::Component(c) if c.info.alignment != Alignment::Disabled);
         let on: Vec<usize> = layer.shapes.iter().enumerate().filter(|(_, s)| is_on(s)).map(|(i, _)| i).collect();
@@ -593,9 +593,9 @@ fn keep_look(
             if part.make != Make::Known {
                 // What is taken out keeps its place in the new glyph exactly, since the letter adds what it is off.
                 let all: Vec<String> = next.glyph(&part.name).map(|g| g.layers.iter().map(|l| l.id.clone()).collect()).unwrap_or_default();
-                settle(&mut next, &part.name, &all, 0.0, &mut off)?;
+                settle(&mut next, data, &part.name, &all, 0.0, &mut off)?;
             }
-            settle(&mut next, glyph, ids, tol, &mut off)?;
+            settle(&mut next, data, glyph, ids, tol, &mut off)?;
         }
         let done = match followed(old, &next, data) {
             Ok(done) => done,
@@ -636,8 +636,8 @@ fn keep_look(
 
 /// The letters of `new` that show the new drawing of the accent `name` where no anchor holds it; the layers `ids` of `glyph`
 /// are left out.
-fn astray(new: &Font, name: &str, glyph: &str, ids: &[String]) -> Vec<String> {
-    let mut cache = AnchorCache::new();
+fn astray(new: &Font, data: &GlyphData, name: &str, glyph: &str, ids: &[String]) -> Vec<String> {
+    let mut cache = AnchorCache::new(data);
     let mut is_off = |user: &Glyph, layer: &Layer| {
         let parts = layer.shapes.iter().enumerate().filter_map(|(i, s)| if let Shape::Component(c) = s { Some((i, c)) } else { None });
         let shown: Vec<(usize, &Component)> = parts.filter(|(_, c)| c.glyph == name).collect();
@@ -846,7 +846,7 @@ fn make(font: &mut Font, data: &GlyphData, p: &Params, t: &Targets, own: bool, d
     let ids: Vec<String> = taken.iter().map(|t| t.layer.id.clone()).collect();
     let settled = keep_look(font, &old, data, &glyph.name, &part, &ids, &mut warnings)?.map_err(|why| p.bad(why))?;
     if part.accent && part.make != Make::Known {
-        let letters = astray(&settled, &part.name, &glyph.name, &ids);
+        let letters = astray(&settled, data, &part.name, &glyph.name, &ids);
         if !letters.is_empty() {
             warnings.push(format!("`{}` shows where no anchor holds it in {}", part.name, some_of(&letters)));
         }

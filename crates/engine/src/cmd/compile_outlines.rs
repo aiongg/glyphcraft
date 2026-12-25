@@ -381,9 +381,8 @@ fn with_lines_repaired(font: &Font, warnings: &mut Vec<String>) -> Result<Font> 
             shapes = glyphcraft_model::noun(repairs.len() - MAX_REPAIR_NOTES, "more shape", "more shapes")
         ));
     }
-    let (repaired, hints) =
-        glyphcraft_hinting::remap_after_edit(font, repaired, glyphcraft_hinting::RemapMode::Edit, &glyphcraft_hinting::Renumbered::default())
-            .map_err(|e| EngineError::Internal(format!("moving the hints of the repaired glyphs: {e}")))?;
+    let (repaired, hints) = glyphcraft_hinting::remap_after_edit(font, repaired, &glyphcraft_hinting::Renumbered::default())
+        .map_err(|e| EngineError::Internal(format!("moving the hints of the repaired glyphs: {e}")))?;
     warnings.extend(hints.removed);
     Ok(repaired)
 }

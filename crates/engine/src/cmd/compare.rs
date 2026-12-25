@@ -19,8 +19,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use glyphcraft_hinting::Renumbered;
 use glyphcraft_interp::places::Places;
-use glyphcraft_model::{Font, Glyph, Image, Layer, MAX_GLYPHS, MetricDef, MetricValue, Param, Shape};
+use glyphcraft_model::{Font, Glyph, Image, Layer, LayerSide, MAX_GLYPHS, MetricDef, MetricValue, Param, Shape};
 use serde_json::json;
 
 use super::merged_layers::{leave_out_crowded, left_out};
@@ -576,6 +577,7 @@ fn use_side(s: &mut Session, p: &Value, command: &'static str, from_left: bool) 
     let before = s.documents().get(to.index).map(|d| d.revision);
     let label = if from_left { "Use Left" } else { "Use Right" };
     let names = if from_left { ("left", "right") } else { ("right", "left") };
+    let mut done = Renumbered::default();
     let warnings: Vec<String> = edit_document(s, to.index, label, |font| {
         let copy = Transfer { p: &p, source: &source, from: &from.master, to: &to.master, names };
         match category {
@@ -586,10 +588,22 @@ fn use_side(s: &mut Session, p: &Value, command: &'static str, from_left: bool) 
                 Ok(links.map(|links| links.follow(font, &[])).unwrap_or_default())
             }
             Category::MasterMetrics => copy.master_metric(font, key).map(|()| Vec::new()),
-            Category::Glyph => copy.glyph(font, key).map(|warning| warning.into_iter().collect()),
+            Category::Glyph => {
+                let warning = copy.glyph(font, key)?;
+                // The master's drawing comes with its guides and keeps the hints it has here, the special layers come whole. A copy
+                // of one can have the id of the copy it replaces.
+                done.insert_guided(key, &to.master, LayerSide::Foreground);
+                if let Some(glyph) = font.glyph(key) {
+                    special_layers(glyph, &to.master).for_each(|layer| done.insert_replaced(key, &layer.id));
+                }
+                Ok(warning.into_iter().collect())
+            }
             Category::Kerning => copy.kerning(font, key, sides.clone()).map(|()| Vec::new()),
         }
     })?;
+    if let Some(doc) = s.documents().get(to.index).map(|d| d.id) {
+        s.hints_renumbered_in(doc, done);
+    }
     let changed = s.documents().get(to.index).map(|d| d.revision) != before;
     let out = json!({ "changed": changed, "document": to.index, "master": to.master, "category": category.name(), "key": key });
     Ok(with_warnings(out, warnings))

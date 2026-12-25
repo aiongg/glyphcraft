@@ -679,7 +679,8 @@ fn placed(r: &Path, t: Affine, step: f64, like: Option<&Path>) -> std::result::R
         if !in_range(q.x) || !in_range(q.y) {
             return Err("the replacement would fall outside the coordinate range".into());
         }
-        (n.x, n.y) = (q.x, q.y);
+        n.map(t);
+        n.move_to(q);
     }
     if t.determinant() < 0.0 {
         path.reverse();

@@ -13,6 +13,7 @@ use glyphcraft_components::{compose, first_places};
 use glyphcraft_fontinfo::ScaleError;
 use glyphcraft_geom::variation::MAX_AXES;
 use glyphcraft_geom::{Rect, Shape as _};
+use glyphcraft_hinting::Renumbered;
 use glyphcraft_interp::places::Places;
 use glyphcraft_io_svg::clipboard::{Fragment, check};
 use glyphcraft_model::glyphdata::{GlyphData, items, validate};
@@ -1298,6 +1299,8 @@ fn paste_special(s: &mut Session, v: &Value) -> Result<Value> {
     let added: Vec<String> = new_glyphs.iter().map(|g| g.name.clone()).collect();
     with_backups.retain(|n| added.contains(n));
     with_backups.extend(writes.iter().filter(|o| parts.all && o.whole.1).map(|o| o.target.clone()));
+    // The hints and guides of a pasted layer come with its drawing, so they are on their nodes as they are.
+    let mut done = Renumbered::default();
     let notes = s.edit("Paste Special", |font| {
         let both = BothGuides::of(font);
         let before = font.clone();
@@ -1307,11 +1310,15 @@ fn paste_special(s: &mut Session, v: &Value) -> Result<Value> {
             for reason in apply(&mut g, o, &parts, background, &shown, both) {
                 notes.push(json!({"glyph": o.target, "reason": reason}));
             }
+            for layer in g.layers.iter().filter(|l| parts.all || (parts.active_layer && l.id == shown)) {
+                done.insert_replaced(&o.target, &layer.id);
+            }
         }
         insert_by_sort_key(font, &data, new_glyphs)?;
         keep_all_own_values(p.command(), font, &before, &Along::Nothing)?;
         Ok(notes)
     })?;
+    s.hints_renumbered(done);
     skipped.extend(notes);
     let mut out = json!({"mode": mode, "glyphs": changed, "added": added, "skipped": skipped});
     warn(&mut out, set_aside(&with_backups).into_iter().collect());

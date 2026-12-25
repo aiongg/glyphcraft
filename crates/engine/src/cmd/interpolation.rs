@@ -495,6 +495,7 @@ fn check_compatibility(s: &mut Session, p: &Value) -> Result<Value> {
     // The start points need none of the facts an audit surveys the outlines for.
     let audit = p.bool_or("startPoints", false)?.then(|| AuditContext::with_facts(font, None, None, true));
     let leaders = audit.as_ref().and_then(|_| Leaders::new(font));
+    let data = s.glyph_data()?;
     let ds = designspace_for(&p, font, None)?;
     let mut scope = compat::scope(font, &ds);
     if let Some(raw) = p.get("masters") {
@@ -561,6 +562,7 @@ fn check_compatibility(s: &mut Session, p: &Value) -> Result<Value> {
             let starts = begun.as_ref().map(Vec::as_slice).unwrap_or_default();
             super::match_causes::causes(
                 font,
+                &data,
                 leaders,
                 glyph,
                 &Told { starts, crossings: &crossings, mismatches: &mismatches, astray: &astray },

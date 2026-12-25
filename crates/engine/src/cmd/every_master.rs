@@ -53,7 +53,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_hinting::Renumbered;
 use glyphcraft_interp::labels::layer_title;
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use serde_json::{Map, Value, json};
@@ -550,7 +549,7 @@ impl EveryMaster {
         let reply = s.execute(id, params)?;
         let changes = !s.font()?.same_as(font);
         put_font(s, font)?;
-        s.renumbered = Renumbered::default();
+        s.renumbered.clear();
         self.reasons.clear();
         Ok(if changes { json!({ "glyphs": [], "skipped": [], "locked": true }) } else { reply })
     }
@@ -560,7 +559,7 @@ impl EveryMaster {
         let left = marks.take_off(s)?;
         self.twisted.extend(left.twisted);
         for (glyph, layer) in left.unsure {
-            s.renumbered.forget(&glyph, &layer);
+            s.hints_as_before(&glyph, &layer);
             self.keep_reason(&glyph, &layer, UNSURE);
         }
         Ok(())
@@ -665,12 +664,12 @@ impl EveryMaster {
                 }
             }
         }
-        // What the step says of hints it renumbered is not so for a layer that is as it was.
+        // What the step says of hints it renumbered and paths it combined is not so for a layer that is as it was.
         let undone: Vec<&Part> = if left { back.clone() } else { parts.iter().collect() };
         for part in undone {
-            part.take.iter().for_each(|layer| s.renumbered.forget(&part.glyph, layer));
+            part.take.iter().for_each(|layer| s.hints_as_before(&part.glyph, layer));
             if !left {
-                s.renumbered.forget(&part.glyph, &part.own);
+                s.hints_as_before(&part.glyph, &part.own);
             }
         }
         if back.is_empty() {
@@ -1161,14 +1160,13 @@ fn put_font(s: &mut Session, font: &Arc<Font>) -> Result<()> {
     Ok(())
 }
 
-/// Runs `step`, one that builds, with a list of its own for the layers whose hints it renumbers itself
-/// ([`Session::hints_renumbered`]), and adds that list to the one of the steps before: a layer that gets its drawing back comes
-/// off the step's own. Such a step renames no glyph.
+/// Runs `step`, one that builds, with lists of its own for the layers whose hints it renumbers itself and those whose paths it
+/// combines ([`Session::hints_renumbered`]), and adds them to those of the steps before: a layer that gets its drawing back
+/// comes off the step's own. Such a step renames no glyph.
 fn with_own_numbers<T>(s: &mut Session, step: impl FnOnce(&mut Session) -> Result<T>) -> Result<T> {
-    let earlier = std::mem::take(&mut s.renumbered);
+    let earlier = s.begin_hint_step();
     let out = step(s);
-    let own = std::mem::replace(&mut s.renumbered, earlier);
-    s.hints_renumbered(own);
+    s.end_hint_step(earlier, true);
     out
 }
 

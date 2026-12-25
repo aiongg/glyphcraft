@@ -459,7 +459,10 @@ pub(super) fn run_steps(s: &mut Session, steps: &[Step], refs: &[Vec<StepRef>], 
         let params = filled.as_deref().unwrap_or(&step.params);
         s.note_target(&step.command, params);
         let ran_step = match &filled {
-            Ok(params) => match host_steps::refuse(s, &step.command, params).and_then(|()| s.execute(&step.command, params)) {
+            Ok(params) => match host_steps::refuse(s, &step.command, params)
+                .and_then(|()| s.execute(&step.command, params))
+                .and_then(|v| s.keep_hints(&step.command).map(|()| v))
+            {
                 // A cancel stays a cancel, so the caller can tell it from a step that failed.
                 Err(EngineError::Cancelled) => return Err(EngineError::Cancelled),
                 Ok(v) => macros::hold_result(s.extensions_mut(), &v).map(|()| v),

@@ -27,6 +27,7 @@ use std::time::Duration;
 
 use glyphcraft_geom::fit::smoothing_accuracy;
 use glyphcraft_geom::{BezPath, CubicBez, ParamCurve as _, Point, Rect, Shape as _, Vec2, cubics_to_quadratic_splines, round_point, round_to_grid};
+use glyphcraft_hinting::Renumbered;
 use glyphcraft_model::{Font, Layer, LayerPartsMut, LayerSide, MAX_COORDINATE, Master, Node, NodeKind, Path, Shape, Transform};
 use glyphcraft_pathops::{self as po, BoolOp, OpenPaths, OrderRule, OverlapOptions, PathOpError, TIME_LIMIT, run_with_time_limit};
 use serde_json::{Value, json};
@@ -290,6 +291,8 @@ pub fn specs() -> Vec<CommandSpec> {
 struct Picked {
     points: Vec<(usize, usize)>,
     shapes: Vec<usize>,
+    /// The paths were combined with each other, and that changed them ([`note_merged`]).
+    merged: bool,
 }
 
 /// The paths of one layer side that take part in an operation, as contours whose nodes are tagged
@@ -333,19 +336,21 @@ struct Done {
     contours: Vec<(Option<usize>, po::Contour)>,
     /// Nodes to select, as (result contour, node).
     selection: Vec<(usize, usize)>,
+    /// The contours were combined with each other: nodes that another one covers went, and crossings came.
+    merged: bool,
 }
 
 impl Done {
     fn merged(contours: Vec<po::Contour>) -> Self {
-        Self { contours: contours.into_iter().map(|c| (None, c)).collect(), selection: Vec::new() }
+        Self { contours: contours.into_iter().map(|c| (None, c)).collect(), selection: Vec::new(), merged: true }
     }
 
     fn in_place(contours: Vec<po::Contour>) -> Self {
-        Self { contours: contours.into_iter().enumerate().map(|(i, c)| (Some(i), c)).collect(), selection: Vec::new() }
+        Self { contours: contours.into_iter().enumerate().map(|(i, c)| (Some(i), c)).collect(), selection: Vec::new(), merged: false }
     }
 
     fn rewired(r: po::Rewired) -> Self {
-        Self { contours: r.sources.into_iter().map(Some).zip(r.contours).collect(), selection: r.selection }
+        Self { contours: r.sources.into_iter().map(Some).zip(r.contours).collect(), selection: r.selection, merged: false }
     }
 }
 
@@ -495,11 +500,12 @@ fn apply_ordered<T: Send + 'static>(
     if keep_order {
         paths = in_earlier_order(&input, paths);
     }
+    let merged = done.merged && !paths.iter().map(|(_, path)| path).eq(&input.paths);
     let index = place(shapes, &input, paths);
     let points = done.selection.iter().filter_map(|&(r, k)| index.get(r).map(|&s| (s, k))).collect();
     let mut made = index;
     made.sort_unstable();
-    Ok(Some((Picked { points, shapes: made }, more)))
+    Ok(Some((Picked { points, shapes: made, merged }, more)))
 }
 
 /// Paths with their slots in the layer's path order.
@@ -608,6 +614,13 @@ fn form(p: &Params, font: &Font) -> Result<Form> {
     Ok(Form::Many(scope(p, font)?))
 }
 
+/// Lists `side` of `layer` in `done` when `picked` says that its paths were combined.
+fn note_merged(done: &mut Renumbered, glyph: &str, layer: &str, side: LayerSide, picked: Option<&Picked>) {
+    if picked.is_some_and(|picked| picked.merged) {
+        done.insert_merged(glyph, layer, side);
+    }
+}
+
 /// Runs `op` on the addressed layers and returns `{glyphs, skipped, selection?}`. `op` gets the
 /// layer, the side, and the target object when one glyph is addressed with `glyph`; it returns
 /// what to select (`None`: nothing to do), or why it leaves the layer alone. `lists` are the
@@ -632,18 +645,26 @@ fn run_layers(
                     op(l, t.side, Some(&t)).map_err(|m| p.bad(m))
                 })
             })?;
+            let mut done = Renumbered::default();
+            note_merged(&mut done, &t.glyph, &layer, t.side, picked.as_ref());
+            s.hints_renumbered(done);
             let selection = selection_json(p, &t, &layer, picked);
             Ok(json!({"glyphs": [t.glyph], "skipped": [], "selection": selection}))
         }
         Form::Many(scope) => {
             let single = scope.single;
+            let mut done = Renumbered::default();
             let out = s.edit(label, |font| {
-                each_layer(font, &scope, p.command(), |_, layer| match op(layer, LayerSide::Foreground, None) {
-                    Ok(_) => Ok(None),
+                each_layer(font, &scope, p.command(), |name, layer| match op(layer, LayerSide::Foreground, None) {
+                    Ok(picked) => {
+                        note_merged(&mut done, name, &layer.id, LayerSide::Foreground, picked.as_ref());
+                        Ok(None)
+                    }
                     Err(why) if single => Err(p.bad(why)),
                     Err(why) => Ok(Some(why)),
                 })
             })?;
+            s.hints_renumbered(done);
             Ok(out.to_json())
         }
     }
@@ -706,18 +727,23 @@ fn run_all_masters(
     op: impl Fn(&mut Layer, LayerSide, Option<&Targets>) -> Op<Option<Picked>>,
 ) -> Result<Value> {
     let (glyphs, single) = all_masters_glyphs(p, s.font()?)?;
+    let mut done = Renumbered::default();
     let out = s.edit(label, |font| {
         each_glyph(font, &glyphs, single, which, |name, layers, out| {
             let mut changed = false;
             for layer in layers {
                 match op(layer, LayerSide::Foreground, None) {
-                    Ok(_) => changed = true,
+                    Ok(picked) => {
+                        note_merged(&mut done, name, &layer.id, LayerSide::Foreground, picked.as_ref());
+                        changed = true;
+                    }
                     Err(why) => out.skip(name, Some(layer.id.as_str()), why),
                 }
             }
             Ok(changed)
         })
     })?;
+    s.hints_renumbered(done);
     Ok(out.to_json())
 }
 
@@ -1334,7 +1360,7 @@ fn open_corners_in(shapes: &mut Vec<Shape>, corners: &Corners, overlap: Vec2, st
         slots.iter().map(|s| if let Some(Shape::Path(path)) = shapes.get(*s) { Some(path.clone()) } else { None }).collect();
     let lists: Vec<Vec<usize>> = slots.iter().map(|s| corners.get(s).map(|n| n.iter().copied().collect()).unwrap_or_default()).collect();
     let done = apply_with(shapes, input, TIME_LIMIT, move |contours| {
-        let mut done = Done { contours: Vec::new(), selection: Vec::new() };
+        let mut done = Done { contours: Vec::new(), selection: Vec::new(), merged: false };
         let mut open = Vec::new();
         for (i, (c, nodes)) in contours.iter().zip(&lists).enumerate() {
             let opened = po::open_corners(c, nodes, overlap, step)?;
@@ -1557,7 +1583,7 @@ fn erase_in(
     if !erased.changed {
         return Ok(None);
     }
-    let done = Done { contours: erased.contours.into_iter().map(|(from, c)| (Some(from), c)).collect(), selection: Vec::new() };
+    let done = Done { contours: erased.contours.into_iter().map(|(from, c)| (Some(from), c)).collect(), selection: Vec::new(), merged: false };
     let paths = to_paths(&input, &done)?;
     let mut left = place(shapes, &input, paths);
     left.sort_unstable();
@@ -1613,7 +1639,7 @@ fn erase(s: &mut Session, v: &Value) -> Result<Value> {
     // What was selected stays selected; the indices of the other shapes may have moved.
     let changed = left.is_some();
     let shapes = if t.shapes.is_empty() { Vec::new() } else { left.unwrap_or_else(|| t.shapes.clone()) };
-    let selection = selection_json(&p, &t, &layer, Some(Picked { points: Vec::new(), shapes }));
+    let selection = selection_json(&p, &t, &layer, Some(Picked { shapes, ..Picked::default() }));
     Ok(with_matched(json!({ "changed": changed, "selection": selection }), plan))
 }
 

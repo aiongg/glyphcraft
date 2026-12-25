@@ -12,6 +12,10 @@ use crate::propagate::{
 };
 use crate::{ComponentsError, MAX_COMPONENT_DEPTH};
 
+fn built_in() -> glyphcraft_glyphdata::GlyphData {
+    glyphcraft_glyphdata::GlyphData::new().unwrap()
+}
+
 const M: &str = "m01";
 const ID: [f64; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
@@ -406,7 +410,7 @@ fn the_whole_master_matches_single_glyph_results() {
 #[test]
 fn the_cache_reuses_results_until_a_reached_glyph_changes() {
     let mut f = with(vec![letter("aacute", &[], &[("a", ID, None), ("acutecomb", at(150.0, 0.0), None)])]);
-    let mut cache = AnchorCache::new();
+    let mut cache = AnchorCache::new(&built_in());
     let first = cache.get(&f, "aacute", M).unwrap();
     let again = cache.get(&f, "aacute", M).unwrap();
     assert!(Arc::ptr_eq(&first, &again));

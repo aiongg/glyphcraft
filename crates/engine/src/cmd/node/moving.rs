@@ -25,15 +25,18 @@
 //! else that moves, the command fails with a message naming the components.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::convert::Infallible;
 use std::sync::Arc;
 
 use glyphcraft_components::align::{AlignMode, aligned_components};
-use glyphcraft_geom::{Point, Vec2, round_point, round_to_grid};
+use glyphcraft_geom::{Affine, Point, Vec2, round_point, round_to_grid};
 use glyphcraft_model::attach::{is_attachment, is_cap};
 use glyphcraft_model::corner::is_corner;
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::guide_follow::{Holder, can_place, place_x, placed_x};
 use glyphcraft_model::{
-    Component, Font, Guide, Hint, LayerParts, LayerPartsMut, LayerSide, MAX_COORDINATE, MAX_LAYER_HINTS, Node, NodeKind, Path, Shape, Transform,
+    Component, Font, Guide, Hint, Layer, LayerParts, LayerPartsMut, LayerSide, MAX_COORDINATE, MAX_LAYER_HINTS, Node, NodeKind, Path, Shape,
+    Transform, hint_place,
 };
 
 use super::matching::Plan;
@@ -172,8 +175,7 @@ pub(super) fn move_path(path: &mut Path, selected: &BTreeSet<usize>, d: Vec2, mo
     }
     for ((node, p), m) in path.nodes.iter_mut().zip(&new).zip(&moved) {
         if *m {
-            let r = round_point(*p, step);
-            (node.x, node.y) = (r.x, r.y);
+            node.move_to(round_point(*p, step));
         }
     }
     if mode != Mode::PointsOnly {
@@ -335,8 +337,7 @@ fn mirror(path: &Path, j: usize, old: &[Point], new: &mut [Point], moved: &mut [
 
 fn translate_path(path: &mut Path, d: Vec2, step: f64) {
     for n in &mut path.nodes {
-        let r = round_point(n.point() + d, step);
-        (n.x, n.y) = (r.x, r.y);
+        n.move_to(round_point(n.point() + d, step));
     }
 }
 
@@ -406,11 +407,11 @@ impl Held {
 
 /// The components among the target's shapes that do not move freely, by shape index. Alignment
 /// applies to the foreground only; a background component is held only by its lock.
-fn held_components(font: &Font, t: &Targets, r: &ResolvedTargets<'_>) -> BTreeMap<usize, Held> {
+fn held_components(font: &Font, data: &GlyphData, t: &Targets, r: &ResolvedTargets<'_>) -> BTreeMap<usize, Held> {
     let mut out = BTreeMap::new();
     // Read once: each look at the alignment reads the whole layer.
     let aligned: BTreeMap<usize, AlignMode> = if t.side == LayerSide::Foreground && !t.shapes.is_empty() {
-        aligned_components(font, r.layer).into_iter().collect()
+        aligned_components(font, data, r.layer).into_iter().collect()
     } else {
         BTreeMap::new()
     };
@@ -467,10 +468,10 @@ fn check_guides_fit(t: &Targets, local: &[Guide], global: &[Guide], width: f64, 
 /// `d`. Returns the selection afterwards: the same targets, or the copies. A move leaves locked
 /// and automatically aligned components where they are (see the module notes); `alone` says the
 /// target lists are all the command moves, so that it fails when none of them can move.
-pub(super) fn apply(font: &mut Font, t: &Targets, d: Vec2, mode: Mode, duplicate: bool, step: f64, alone: bool) -> Result<Targets> {
+pub(super) fn apply(font: &mut Font, data: &GlyphData, t: &Targets, d: Vec2, mode: Mode, duplicate: bool, step: f64, alone: bool) -> Result<Targets> {
     let (master, width, points, held) = {
         let r = t.resolve(font)?;
-        let held = if duplicate { BTreeMap::new() } else { held_components(font, t, &r) };
+        let held = if duplicate { BTreeMap::new() } else { held_components(font, data, t, &r) };
         check_guides_fit(t, &r.parts.guides, &r.master.guides, r.layer.width, d, step)?;
         (r.master.id.clone(), r.layer.width, points_by_shape(t, r.parts), held)
     };
@@ -479,6 +480,7 @@ pub(super) fn apply(font: &mut Font, t: &Targets, d: Vec2, mode: Mode, duplicate
     }
     let mut out = t.clone();
     let layer_part = t.edit_layer(font, |layer| {
+        let all = !duplicate && moves_every_path(t, &points, layer.parts(t.side));
         let mut parts = layer.parts_mut(t.side);
         if duplicate {
             let copies = duplicate_in(&mut parts, t, &points, d, step);
@@ -487,7 +489,11 @@ pub(super) fn apply(font: &mut Font, t: &Targets, d: Vec2, mode: Mode, duplicate
             }
             Ok(Some(copies))
         } else {
-            move_in(&mut parts, t, &points, &held, d, mode, step).map(|()| None)
+            move_in(&mut parts, t, &points, &held, d, mode, step)?;
+            if all {
+                move_stored_hints(layer, t.side, d, step);
+            }
+            Ok(None)
         }
     })?;
     let global: Vec<usize> = t.guides.iter().filter(|g| g.scope == GuideScope::Global).map(|g| g.index).collect();
@@ -521,27 +527,69 @@ pub(super) fn apply(font: &mut Font, t: &Targets, d: Vec2, mode: Mode, duplicate
 /// The move of `t` repeated on the layers `plan` matched (`matchLayers`), after it was made on the
 /// edited layer: the same nodes, whole shapes and anchors by the same addresses and offset. Each
 /// layer runs the mode's rules on its own outline, so its handles follow its own smooth nodes;
-/// components keep the rule the edited layer's components follow. Guides and annotations belong
-/// to one layer and stay.
-pub(super) fn apply_matched(font: &mut Font, plan: &Plan, p: &Params, t: &Targets, d: Vec2, mode: Mode, step: f64) -> Result<()> {
+/// components keep the rule the edited layer's components follow. A layer's stored hints go along
+/// when every path of it moves. Guides and annotations belong to one layer and stay.
+pub(super) fn apply_matched(font: &mut Font, data: &GlyphData, plan: &Plan, p: &Params, t: &Targets, d: Vec2, mode: Mode, step: f64) -> Result<()> {
     let (points, held) = {
         let r = t.resolve(font)?;
-        (points_by_shape(t, r.parts), held_components(font, t, &r))
+        (points_by_shape(t, r.parts), held_components(font, data, t, &r))
     };
     let mut outline = t.clone();
     outline.guides.clear();
     outline.annotations.clear();
-    plan.apply(font, p, |_, parts| move_in(parts, &outline, &points, &held, d, mode, step).map_err(|e| e.to_string()))
+    plan.apply_layers(font, p, |layer| {
+        let all = moves_every_path(&outline, &points, layer.parts(outline.side));
+        move_in(&mut layer.parts_mut(outline.side), &outline, &points, &held, d, mode, step).map_err(|e| e.to_string())?;
+        if all {
+            move_stored_hints(layer, outline.side, d, step);
+        }
+        Ok(())
+    })
 }
 
 /// The copy of `t` repeated on the layers `plan` matched, after it was made on the edited layer: the same nodes, whole
 /// shapes and anchors, with the attachments that sit on them. Guides and annotations are copied on the edited layer only.
-pub(super) fn duplicate_matched(font: &mut Font, plan: &Plan, p: &Params, t: &Targets, d: Vec2, step: f64) -> Result<()> {
+pub(super) fn duplicate_matched(font: &mut Font, data: &GlyphData, plan: &Plan, p: &Params, t: &Targets, d: Vec2, step: f64) -> Result<()> {
     let mut outline = t.clone();
     outline.guides.clear();
     outline.annotations.clear();
-    plan.apply_targets(font, p, &outline, |font, at| apply(font, at, d, Mode::Normal, true, step, false).map(|_| ()))?;
+    plan.apply_targets(font, p, &outline, |font, at| apply(font, data, at, d, Mode::Normal, true, step, false).map(|_| ()))?;
     plan.check(font, p)
+}
+
+/// Whether the move takes every path of the side with it: named whole, or by all its on-curve nodes (all its nodes when
+/// none is on the curve). A path without nodes draws nothing and does not count.
+fn moves_every_path(t: &Targets, points: &BTreeMap<usize, BTreeSet<usize>>, parts: LayerParts) -> bool {
+    let paths = || {
+        parts
+            .shapes
+            .iter()
+            .enumerate()
+            .filter_map(|(i, shape)| if let Shape::Path(path) = shape { (!path.nodes.is_empty()).then_some((i, path)) } else { None })
+    };
+    let moves = |i: usize, path: &Path| {
+        let named = |k: usize| points.get(&i).is_some_and(|set| set.contains(&k));
+        let anchored = path.nodes.iter().any(Node::on_curve);
+        t.shapes.contains(&i) || path.nodes.iter().enumerate().all(|(k, n)| named(k) || (anchored && !n.on_curve()))
+    };
+    paths().next().is_some() && paths().all(|(i, path)| moves(i, path))
+}
+
+/// Moves the hints of a side that are stored as positions ([`hint_place`]), which go along with the
+/// whole outline.
+fn move_stored_hints(layer: &mut Layer, side: LayerSide, d: Vec2, step: f64) {
+    // Writing through an empty box would allocate one.
+    if layer.info.is_default() {
+        return;
+    }
+    let hints = match side {
+        LayerSide::Foreground => Some(&mut layer.info.hints),
+        LayerSide::Background => layer.info.background.as_mut().map(|b| &mut b.hints),
+    };
+    for hint in hints.into_iter().flatten() {
+        // A move keeps every hint.
+        let Ok(_) = hint_place::map(hint, Affine::translate(d), |v| Ok::<f64, Infallible>(round_to_grid(v, step)));
+    }
 }
 
 fn move_in(

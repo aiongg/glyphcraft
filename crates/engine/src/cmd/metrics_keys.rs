@@ -18,6 +18,7 @@ use std::collections::HashSet;
 
 use glyphcraft_interp::instance::{InterpOptions, ModelKind, interpolate_layer_in};
 use glyphcraft_interp::{Designspace, GlyphSources, Location};
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::guide_follow::{BothGuides, follow_width};
 use glyphcraft_model::{Font, Glyph, Layer, Master};
 use glyphcraft_spacing::{
@@ -301,7 +302,7 @@ fn apply(layer: &mut Layer, change: &Change, both: BothGuides) -> std::result::R
 
 /// Sets one metric to its key's value; with `keep`, glyphs that hold a shape of this one keep their drawing
 /// ([`hold_parts`]). `Ok(None)`: no key applies, or the metric is in sync. An error leaves `font` as it was.
-fn update_slot(font: &mut Font, slot: &Slot, keep: bool) -> std::result::Result<Option<(f64, f64)>, String> {
+fn update_slot(font: &mut Font, data: &GlyphData, slot: &Slot, keep: bool) -> std::result::Result<Option<(f64, f64)>, String> {
     let value = match glyphcraft_spacing::evaluate_with(font, Some(&KeyInterp::default()), &slot.glyph, &slot.layer, slot.field) {
         Ok(Some(v)) => v,
         Ok(None) => return Ok(None),
@@ -331,7 +332,7 @@ fn update_slot(font: &mut Font, slot: &Slot, keep: bool) -> std::result::Result<
     apply(layer, &change, both)?;
     drop(g);
     if let Some(before) = before
-        && let Err(e) = hold_parts(font, &slot.glyph, &slot.layer, moved)
+        && let Err(e) = hold_parts(font, data, &slot.glyph, &slot.layer, moved)
     {
         *font = before;
         return Err(e);
@@ -358,8 +359,9 @@ fn update_metrics_key(s: &mut Session, v: &Value) -> Result<Value> {
     let slot = Slot { glyph: g.name.clone(), layer: l.id.clone(), field };
     let current = glyph_metric(font, g, l, field).ok().flatten();
     let keep = p.bool_or("keepComposites", false)?;
+    let data = s.glyph_data()?;
     let done = s.edit("Update Metrics Key", |font| {
-        update_slot(font, &slot, keep).map_err(|m| EngineError::BadParams { command: "spacing.updateMetricsKey".into(), message: m })
+        update_slot(font, &data, &slot, keep).map_err(|m| EngineError::BadParams { command: "spacing.updateMetricsKey".into(), message: m })
     })?;
     let (previous, value) = match done {
         Some(pair) => pair,
@@ -452,6 +454,7 @@ fn run_update(s: &mut Session, p: &Params, label: &str, which: Layers) -> Result
         }
     }
     let batches = glyphcraft_spacing::update_batches_with(font, &slots, Some(&KeyInterp::default()));
+    let data = s.glyph_data()?;
     let (updated, changed, failed) = s.edit(label, |font| {
         let mut updated = Vec::new();
         let mut changed: Vec<String> = Vec::new();
@@ -461,13 +464,13 @@ fn run_update(s: &mut Session, p: &Params, label: &str, which: Layers) -> Result
         for (n, batch) in batches.iter().enumerate() {
             // The keys of a later batch read composites that follow what the batches before it changed.
             if n > 0 {
-                *font = glyphcraft_components::expressions::follow_changes(&aligned, font.clone()).map_err(|e| {
+                *font = glyphcraft_components::expressions::follow_changes(&aligned, font.clone(), &data).map_err(|e| {
                     EngineError::Disabled(label.to_string(), format!("the composites that follow this change cannot be aligned: {e}"))
                 })?;
                 aligned = font.clone();
             }
             for slot in batch {
-                match update_slot(font, slot, keep) {
+                match update_slot(font, &data, slot, keep) {
                     Ok(None) => {}
                     Ok(Some((from, to))) => {
                         updated.push(json!({"glyph": slot.glyph, "layer": slot.layer, "field": slot.field.name(), "from": from, "to": to}));

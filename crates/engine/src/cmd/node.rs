@@ -17,12 +17,13 @@ mod moving;
 mod ops;
 mod refit;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_components::align::released_components;
 use glyphcraft_geom::{Point, Rect, Shape as _, Vec2, round_point};
 use glyphcraft_model::guide_follow::placed_x;
-use glyphcraft_model::{Font, Layer, LayerPartsMut, LayerSide, MAX_COORDINATE, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Alignment, Font, Layer, LayerPartsMut, LayerSide, MAX_COORDINATE, Node, NodeKind, Path, Shape};
 use serde_json::{Map, Value, json};
 
 pub use self::added::{Takers, takers};
@@ -44,7 +45,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Move",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index], image?: bool, dx: number, dy: number, mode?: \"normal\" | \"pointsOnly\" | \"nudge\" | \"mirror\" (default normal), duplicate?: bool, matchLayers?: bool or [master id] (a move reaches only those masters), others?: [{layer: id, points?, segments?, shapes?, anchors?}]} moves what the targets name by (dx, dy) font units, within ±2,000,000. `image: true` moves the layer's placed image on that side too, unrounded; a locked image, or none, refuses it, and it cannot be duplicated. normal: the handles of moved nodes go with them, and the opposite handle of a smooth node turns to stay in line with a moved handle. In every mode but pointsOnly, the handle of a smooth node next to a line turns onto the line when the node or the line's other end moves. pointsOnly: only the named points move, and a handle alone keeps its angle. nudge: the handles of each segment with one moved end are scaled between its ends. mirror: as normal, but the opposite handle of a smooth node takes the same length as a moved handle, at the opposite angle. A segment moves its two end nodes. A locked component, or one aligned automatically, stays; one aligned only horizontally takes only dy; when nothing named moves, the command fails with a message naming the components. duplicate: the original stays and a copy moves (part of a path is copied as open paths of its selected segments), with the corner, cap and segment components and brushes that sit on it. Moved points are rounded to the grid. matchLayers: the same nodes, segments, shapes and anchors move (with duplicate, are copied) by the same offset on every other master, intermediate and alternate layer whose side has this layer's shapes and node types, in the same undo step; each layer's handles follow its own smooth nodes by the mode's rules; guides, annotations and the image move on this layer only; the master and intermediate layers that differ are listed in `skipped` and left alone. others: these things of other layers of the glyph move by the same offset, in the same undo step, each layer's by its own lists, on its foreground; at most 1024 layers, each once and none this one, and not with duplicate or matchLayers → {selection, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index], image?: bool, dx: number, dy: number, mode?: \"normal\" | \"pointsOnly\" | \"nudge\" | \"mirror\" (default normal), duplicate?: bool, matchLayers?: bool or [master id] (a move reaches only those masters), others?: [{layer: id, points?, segments?, shapes?, anchors?}]} moves what the targets name by (dx, dy) font units, within ±2,000,000. `image: true` moves the layer's placed image on that side too, unrounded; a locked image, or none, refuses it, and it cannot be duplicated. normal: the handles of moved nodes go with them, and the opposite handle of a smooth node turns to stay in line with a moved handle. In every mode but pointsOnly, the handle of a smooth node next to a line turns onto the line when the node or the line's other end moves. pointsOnly: only the named points move, and a handle alone keeps its angle. nudge: the handles of each segment with one moved end are scaled between its ends. mirror: as normal, but the opposite handle of a smooth node takes the same length as a moved handle, at the opposite angle. A segment moves its two end nodes. A locked component, or one aligned automatically, stays; one aligned only horizontally takes only dy; when nothing named moves, the command fails with a message naming the components. duplicate: the original stays and a copy moves (part of a path is copied as open paths of its selected segments), with the corner, cap and segment components and brushes that sit on it. Moved points are rounded to the grid. The intermediate interpolation point of a moved node moves with it, and the hints stored as positions move when every path of the side does. matchLayers: the same nodes, segments, shapes and anchors move (with duplicate, are copied) by the same offset on every other master, intermediate and alternate layer whose side has this layer's shapes and node types, in the same undo step; each layer's handles follow its own smooth nodes by the mode's rules; guides, annotations and the image move on this layer only; the master and intermediate layers that differ are listed in `skipped` and left alone. others: these things of other layers of the glyph move by the same offset, in the same undo step, each layer's by its own lists, on its foreground; at most 1024 layers, each once and none this one, and not with duplicate or matchLayers → {selection, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             selection_move
         )
@@ -217,7 +218,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Lock Path",
             [],
             None,
-            "{glyph: name, layer?: id, side?, shapes?: [index], points?: [[shape, node]] (their paths)} locks the paths and components: the pointer tools leave them alone; commands still change them → {selection}",
+            "{glyph: name, layer?: id, side?, shapes?: [index], points?: [[shape, node]] (their paths)} locks the paths and components: the pointer tools leave them alone; commands still change them. A component that only another placed by hand keeps from being aligned has its alignment turned off, as component.lock does → {selection}",
             has_doc,
             lock_path
         )
@@ -372,17 +373,18 @@ fn selection_move(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let step = grid(s.font()?);
     let plan = if t.has_lists() { Plan::of(s.font()?, &p, &t)? } else { None };
+    let data = s.glyph_data()?;
     let sel = s.edit(if duplicate { "Duplicate" } else { "Move" }, |font| {
-        let sel = if t.has_lists() { moving::apply(font, &t, d, mode, duplicate, step, !image)? } else { none_selected(&t) };
+        let sel = if t.has_lists() { moving::apply(font, &data, &t, d, mode, duplicate, step, !image)? } else { none_selected(&t) };
         if let Some(plan) = &plan {
             if duplicate {
-                moving::duplicate_matched(font, plan, &p, &t, d, step)?;
+                moving::duplicate_matched(font, &data, plan, &p, &t, d, step)?;
             } else {
-                moving::apply_matched(font, plan, &p, &t, d, mode, step)?;
+                moving::apply_matched(font, &data, plan, &p, &t, d, mode, step)?;
             }
         }
         for other in &others {
-            moving::apply(font, other, d, mode, false, step, false)?;
+            moving::apply(font, &data, other, d, mode, false, step, false)?;
         }
         if image {
             t.edit_layer(font, |l| super::image::move_by(&p, &t, l, d))?;
@@ -543,9 +545,10 @@ fn set_position(s: &mut Session, v: &Value) -> Result<Value> {
         (Vec2::new(x.map_or(0.0, |x| x - at.x), y.map_or(0.0, |y| y - at.y)), grid(font))
     };
     let plan = Plan::of(s.font()?, &p, &t)?;
+    let data = s.glyph_data()?;
     s.edit("Set Position", |font| {
-        moving::apply(font, &t, d, Mode::Normal, false, step, true)?;
-        plan.as_ref().map_or(Ok(()), |plan| moving::apply_matched(font, plan, &p, &t, d, Mode::Normal, step))
+        moving::apply(font, &data, &t, d, Mode::Normal, false, step, true)?;
+        plan.as_ref().map_or(Ok(()), |plan| moving::apply_matched(font, &data, plan, &p, &t, d, Mode::Normal, step))
     })?;
     Ok(with_matched(json!({ "dx": d.x, "dy": d.y, "selection": t.to_json() }), plan))
 }
@@ -1351,13 +1354,22 @@ fn set_lock(s: &mut Session, v: &Value, command: &'static str, locked: bool) -> 
     if shapes.is_empty() {
         return Err(p.bad("give the paths in `shapes` (or `points` on them)"));
     }
+    let data = s.glyph_data()?;
     s.edit(if locked { "Lock Path" } else { "Unlock Path" }, |font| {
+        // Alignment would lay these out once no component is placed by hand any more.
+        let released =
+            if locked && t.side == LayerSide::Foreground { released_components(font, &data, t.resolve(font)?.layer) } else { HashSet::new() };
         t.edit_layer(font, |layer| {
             let parts = layer.parts_mut(t.side);
             for &i in &shapes {
                 match parts.shapes.get_mut(i) {
                     Some(Shape::Path(path)) if path.info.locked != locked => path.info.locked = locked,
-                    Some(Shape::Component(c)) if c.info.locked != locked => c.info.locked = locked,
+                    Some(Shape::Component(c)) if c.info.locked != locked => {
+                        if released.contains(&i) {
+                            c.info.alignment = Alignment::Disabled;
+                        }
+                        c.info.locked = locked;
+                    }
                     _ => {}
                 }
             }

@@ -8,6 +8,10 @@ use crate::compose::composite_glyph;
 use crate::first_places::{drawn_now, follow_drawings, ready_parts};
 use crate::metrics::realign;
 
+fn built_in() -> glyphcraft_glyphdata::GlyphData {
+    glyphcraft_glyphdata::GlyphData::new().unwrap()
+}
+
 const MASTER: &str = "m01";
 
 type Box4 = (f64, f64, f64, f64);
@@ -58,7 +62,7 @@ fn shapes(font: &mut Font, glyph: &str, shapes: Vec<Shape>) {
 fn after(old: &Font, new: Font) -> Font {
     let drawn = drawn_now(old, &new);
     let new = follow_drawings(old, &new, &data(), &drawn).unwrap_or(new);
-    realign(old, new).unwrap()
+    realign(old, new, &built_in()).unwrap()
 }
 
 fn anchors(font: &Font, glyph: &str) -> Vec<(String, f64, f64)> {

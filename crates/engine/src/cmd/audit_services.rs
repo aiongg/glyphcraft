@@ -176,7 +176,7 @@ impl AuditServices for EngineServices {
     }
 
     fn alignment(&self, font: &Font, glyph: &Glyph, layer: &Layer) -> std::result::Result<LayerAlignment, Unavailable> {
-        let found = align::layer_alignment(font, glyph, layer, &mut AnchorCache::new()).map_err(unavailable)?;
+        let found = align::layer_alignment(font, glyph, layer, &mut AnchorCache::new(&self.glyph_data()?)).map_err(unavailable)?;
         Ok(LayerAlignment {
             attachments: found
                 .attachments

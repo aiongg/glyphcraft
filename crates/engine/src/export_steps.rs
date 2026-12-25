@@ -128,8 +128,8 @@ pub(crate) struct StepContext<'a> {
 /// `font` with its linked sources read from their files, once for a whole export: every job
 /// shares the result. `path` is the document's file, which relative paths start from; `None` for
 /// a document never saved.
-pub(crate) fn linked<'f>(font: &'f Font, path: Option<&Path>, warnings: &mut Vec<String>) -> Result<Cow<'f, Font>> {
-    Ok(match crate::linked::resolve(font, path, warnings)? {
+pub(crate) fn linked<'f>(font: &'f Font, path: Option<&Path>, data: &GlyphData, warnings: &mut Vec<String>) -> Result<Cow<'f, Font>> {
+    Ok(match crate::linked::resolve(font, path, data, warnings)? {
         Some(linked) => Cow::Owned(linked),
         None => Cow::Borrowed(font),
     })

@@ -819,8 +819,7 @@ fn place(f: &mut Fragment, dx: f64, dy: f64, step: f64, width: f64) -> bool {
         match shape {
             FragmentShape::Path(path) => {
                 for n in &mut path.nodes {
-                    n.x = r(n.x, dx);
-                    n.y = r(n.y, dy);
+                    n.move_to(Point::new(r(n.x, dx), r(n.y, dy)));
                 }
             }
             FragmentShape::Component(c) => match &mut c.transform {

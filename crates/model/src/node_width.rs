@@ -76,14 +76,9 @@ pub fn path_sides(width: f64, position: f64) -> [f64; 2] {
 /// stroke (no width, a width of 0 or less, or one that is not a plain number). No stored position
 /// is centred.
 pub fn path_stroke(path: &Path) -> Option<(f64, f64)> {
-    let number = |d: &Option<Dimension>| match d {
-        Some(Dimension::Number(n)) => Some(*n),
-        Some(Dimension::Expression(e)) => e.trim().parse::<f64>().ok(),
-        None => None,
-    };
     let attrs = &path.info.attrs;
-    let width = number(&attrs.stroke_width).filter(|w| w.is_finite() && *w > 0.0)?;
-    let position = number(&attrs.stroke_pos).filter(|p| p.is_finite()).unwrap_or(0.0);
+    let width = attrs.stroke_width.as_ref().and_then(Dimension::number).filter(|w| *w > 0.0)?;
+    let position = attrs.stroke_pos.as_ref().and_then(Dimension::number).unwrap_or(0.0);
     Some((width, position.clamp(-1.0, 1.0)))
 }
 
