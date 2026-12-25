@@ -144,7 +144,7 @@ convert curves.
      split.
 2. **Overlaps.** Removed for static output by default, kept for variable output
    (`compile.removeOverlapsStatic`); variable TrueType glyphs get the overlap flags
-   (`compile.overlapFlags`, our choice: simple glyphs only). Before this step, a layer with strokes or masks is
+   (`compile.overlapFlags`, our choice: simple glyphs and composites). Before this step, a layer with strokes or masks is
    replaced by the composite of its shapes (`compositing.shapesCombineInOrder`): strokes
    expanded, masks applied in shape order. Details in § 3.8.
 3. **Curves** (TrueType only). Cubic to quadratic at 0.001 em tolerance (`compile.cu2quTolerance`),
@@ -865,7 +865,7 @@ all five.
 |---|---|---|---|---|
 | Output flavours | TTF, CFF, CFF2, variable TTF and CFF2 | TrueType-flavoured static or variable only | CFF from one source; CFF2 by merging masters | all four |
 | Overlap removal | on for static, off for variable; two backends | never | not part of makeotf | on for static, off for variable; off in a project compile |
-| Overlap flag bits | never set | never set | n/a | `OVERLAP_SIMPLE` on variable TTF glyphs, `OVERLAP_COMPOUND` never |
+| Overlap flag bits | never set | never set | n/a | on every glyph of a variable TTF: `OVERLAP_SIMPLE`, and `OVERLAP_COMPOUND` on the first component of a composite |
 | cu2qu tolerance | 0.001 em, `-e` to change | upm/1000, fixed | n/a | 0.001 em, option |
 | Curve modes | cu2qu, mixed, keep-quad, keep-cubic | cu2qu only | n/a | cu2qu; the other three as options |
 | Contour direction | reversed for TTF | reversed for TTF | source direction | reversed for TTF |
@@ -984,7 +984,7 @@ table says otherwise. Each row is also on `crates/oracle/allow.toml` with the so
 | Feature code on such an axis (a condition or variable value between the end of the range and the end of the map) | not reached: the axis is refused | the same reading of the map as `fvar`, `avar` and `gvar`, so a condition starts to hold at the user value it names. Pinned by `a_condition_past_the_end_of_the_axis_map_holds_from_its_user_value` | one font has one reading of its axis |
 | A map with a flat piece (user 200 and 300 are both design 30) read backwards, for `fvar` defaults, named instances and `STAT` | the lowest user value for the shared design value; the next piece starts at the highest | the same, as fontTools' `map_backward`, but not where the design values fall as the user values rise | There GlyphCraft takes the highest user value for the shared design value, so that each piece still starts at its own end; fontTools takes the lowest, and a design value just above the flat piece jumps across it. glyphsLib takes the last user value for the default of a `.glyphs` source, so fontmake can place that default at the other end of the piece. Pinned by `a_flat_piece_read_backwards_keeps_both_its_ends` |
 | Rounding of `gvar` deltas | each delta rounded on its own, so a source's coordinates can come back one unit off | region by region, each later region taken from the rounded earlier ones, as fontmake's varLib rounds them | every master and intermediate layer comes back exactly as `glyf` would store it; fontmake gives the same font (`compile.gvarIupOptimisation`) |
-| Overlap flags in a variable font | never set | `OVERLAP_SIMPLE` on every simple glyph | a variable font keeps its overlaps, and some rasterizers need the flag to draw them (`compile.overlapFlags`) |
+| Overlap flags in a variable font | never set | `OVERLAP_SIMPLE` on every simple glyph, `OVERLAP_COMPOUND` on the first component of every composite | a variable font keeps its overlaps, also those between the components of a letter, and some rasterizers need the flag to draw them. Parts can meet at one place of the axes and not at the masters, so every glyph has the flag, as fontTools' instancer sets it (`compile.overlapFlags`) |
 | Stroked glyphs in a variable font or interpolatable masters whose outlines differ between the sources | not compared | written as overlapping contours, one per segment, join, cap and fill, the same points in every source | united outlines do not share points (`stroke.variableFonts`, `docs/spec/03a-edit-view-drawing.md` § 17) |
 | Vertical phantom points of the drawn `.notdef` at an intermediate location | unchanged, as GlyphCraft; fontmake moves them by the ascender (−800), because the temporary font it builds for a sparse master has no OS/2 table | vary with the masters' metrics only | an artefact of fontmake's build: `.notdef` has no layer there (`compile.gvarPhantomPoints`) |
 | Vertical origins (VVAR) of a CFF2 font with intermediate layers | no CFF2; fontmake gives every glyph without a layer at the intermediate location that sparse master's default vertical origin | interpolated from the glyph's own sources | the default belongs to other glyphs (`VVAR`) |
@@ -1504,8 +1504,8 @@ the binary only; compilation never changes the source.
 ## Open questions
 
 1. **Overlap flags in fontmake.** Answered (M9.38): neither fontc 1.0.0 nor fontmake 3.12.1 sets
-   OVERLAP_SIMPLE or OVERLAP_COMPOUND in a variable font; `compile.overlapFlags` keeps
-   OVERLAP_SIMPLE as our choice.
+   OVERLAP_SIMPLE or OVERLAP_COMPOUND in a variable font; `compile.overlapFlags` sets
+   both as our choice.
 2. **Mac names and Mac cmap.** Answered for the project compile (H.out.4): it writes what makeotf
    writes, Mac name records unless `--no-mac-names` and a Mac Roman `cmap` subtable (§ 4a,
    Project compile against makeotf). The ordinary export keeps neither unless asked.

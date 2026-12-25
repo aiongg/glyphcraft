@@ -897,10 +897,10 @@ guesses = [
 id = "compile.overlapFlags"
 area = "compile"
 milestone = "M9"
-summary = "write-fonts can set OVERLAP_SIMPLE (first point of the first contour) and OVERLAP_COMPOUND, but fontc's backend never sets either (no use of those fields in fontbe), and neither does fontmake (ufo2ft and fontTools' varLib). Our choice: OVERLAP_SIMPLE on every simple glyph of a variable TrueType font, where overlaps are kept; OVERLAP_COMPOUND on no composite; neither on static fonts."
+summary = "write-fonts can set OVERLAP_SIMPLE (first point of the first contour) and OVERLAP_COMPOUND, but fontc's backend never sets either (no use of those fields in fontbe), and neither does fontmake (ufo2ft and fontTools' varLib). Our choice: in a variable TrueType font, where overlaps are kept, OVERLAP_SIMPLE on every simple glyph and OVERLAP_COMPOUND on the first component of every composite; neither on static fonts, but where the source states public.truetype.overlap."
 ref = "write-fonts src/tables/glyf/simple.rs, glyf/composite.rs; fontc fontbe/src/glyphs.rs"
 status = "observed"
-notes = "M9.5 sets OVERLAP_SIMPLE on every simple glyph of a variable font. M9.38 ran fontc 1.0.0 and fontmake 3.12.1 on a two-master source with a composite: simple flags 0x01 and component flags 0x0004 in both, so no oracle sets either overlap bit and OVERLAP_COMPOUND stays off."
+notes = "M9.5 sets OVERLAP_SIMPLE on every simple glyph of a variable font. M9.38 ran fontc 1.0.0 and fontmake 3.12.1 on a two-master source with a composite: simple flags 0x01 and component flags 0x0004 in both, so no oracle sets either overlap bit. OVERLAP_COMPOUND is set all the same: the components of a composite can overlap in a variable font as contours do, and a rasterizer that needs the flag would draw the shared area wrong. fontTools' instancer sets both flags in the same way (varLib/instancer, setMacOverlapFlags)."
 
 [[behavior]]
 id = "compile.cu2quTolerance"
