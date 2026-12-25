@@ -8,7 +8,7 @@ use std::sync::Arc;
 use glyphcraft_engine::cmd::stroke::shown_outline;
 use glyphcraft_engine::other_font::{BLACK, Matched, What, lacking, parts, same_black};
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Axis, Font, Glyph, Instance, KernTable, Snippet, axes};
+use glyphcraft_model::{Axis, Font, Glyph, Instance, KernTable, Snippet};
 use glyphcraft_spacing::kerning::{Direction, Position, Side};
 
 /// Most pairs and other differences that are listed.

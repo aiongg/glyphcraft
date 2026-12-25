@@ -28,7 +28,7 @@ use glyphcraft_engine::model::glyphdata::GlyphData;
 use glyphcraft_engine::model::{Font, Glyph, Layer, LayerSide, Master};
 use glyphcraft_tools::options::Measures;
 use glyphcraft_tools::toolbox::Keyboard;
-use glyphcraft_tools::{KeyEvent, Modifiers, Overlay, OverlayKind, PointerEvent, PointerKind, Scene, Selection, ToolOptions, Toolbox};
+use glyphcraft_tools::{KeyEvent, Modifiers, Output, Overlay, OverlayKind, PointerEvent, PointerKind, Scene, Selection, ToolOptions, Toolbox};
 
 use crate::app::{GlyphCraftApp, ViewState};
 use crate::shell::masters;

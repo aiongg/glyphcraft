@@ -776,7 +776,7 @@ fn a_style_gets_a_name_a_class_and_a_place() {
     enter(&mut t, "Weight class", "550");
     enter(&mut t, "Weight", "600");
     let style = t.app.session.font().unwrap().instances[0].clone();
-    assert_eq!((style.name.as_str(), &style.location), ("Middle", &vec![600.0]));
+    assert_eq!((style.name.as_str(), &style.location), ("Middle", &PerAxis::as_read(vec![600.0])));
     assert_eq!(glyphcraft_model::axes::instance_class_value(&style, "wght"), 550.0);
     assert_eq!((steps(&t), looks_at(&t).0), (before + 3, vec![600.0]));
     // It lies between the masters.
@@ -1102,7 +1102,7 @@ fn every_letter_gets_as_much_wider_as_the_others() {
         s.execute("glyph.newGlyph", &json!({"name": "space"})).unwrap();
         s.execute("spacing.setWidth", &json!({"glyphs": ["space"], "value": 250})).unwrap();
         s.edit("a part", |font| {
-            let width = font.glyph("n")?.layers[0].width;
+            let width = font.glyph("n").unwrap().layers[0].width;
             let mut glyph = font.glyph_mut("y")?;
             glyph.layers[0].shapes.push(Shape::Component(Component::new("n", 0.0, 0.0)));
             glyph.layers[0].width = width;
