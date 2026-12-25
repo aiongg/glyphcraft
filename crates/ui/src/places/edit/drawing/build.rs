@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use craft::ui::runtime::env::WordSet as _;
-use egui::Ui;
 use egui::text::{LayoutJob, TextFormat};
+use egui::{Ui, pos2};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::components::compose;
 use glyphcraft_model::{Font, Glyph, Shape};
@@ -14,6 +14,7 @@ use super::DrawWords;
 use super::pane::{batch, step, wide};
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
+use crate::places::kit;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::scripts::is_drawn;
 use crate::places::tokens::{Look, font, gap, size};
@@ -95,9 +96,12 @@ fn quiet(ui: &mut Ui, text: &str) {
     let look = Look::of(ui);
     let mut job = LayoutJob::single_section(text.to_string(), TextFormat::simple(font(size::SMALL), look.quiet));
     job.wrap.max_width = ui.available_width();
-    let galley = ui.painter().layout_job(job);
+    let galley = ui.painter().layout_job(kit::text::directed(job));
+    let line = ui.available_rect_before_wrap();
     let rect = ui.allocate_space(galley.size()).1;
-    ui.painter().galley(rect.min, galley, look.quiet);
+    // Several lines are as wide as the longest of them, which ends where the room does.
+    let at = if kit::way::from_right() { line.right() - rect.width() } else { rect.left() };
+    ui.painter().galley(pos2(at, rect.top()), galley, look.quiet);
     ui.add_space(gap::XS);
 }
 

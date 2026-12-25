@@ -13,7 +13,7 @@ use super::faults::{Fault, What};
 use super::{Weights, WeightsWords, edit, fill, step_name};
 use crate::app::tongue::Tongue;
 use crate::places::kit::controls::shortcut;
-use crate::places::kit::{self, number, press, say};
+use crate::places::kit::{self, Way, number, press, say, way};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::heading;
 use crate::places::shared::order::Kind;
@@ -178,7 +178,9 @@ impl Weights {
             let look = Look::of(ui);
             let head = ui.allocate_space(vec2(ui.available_width(), 20.0)).1;
             let cell = (head.width() - 40.0) / shown.len() as f32;
-            let right = |rect: Rect, i: usize| rect.left() + 40.0 + (i + 1) as f32 * cell;
+            // The letter stands where one begins to read. The drawings stand along the axis in every language.
+            let before = if way::from_right() { 0.0 } else { 40.0 };
+            let right = |rect: Rect, i: usize| rect.left() + before + (i + 1) as f32 * cell;
             for (i, weight) in shown.iter().filter_map(|i| doc.weights.get(*i)).enumerate() {
                 let galley = kit::text::lay_in(ui.painter(), &weight.name, font(size::SMALL), look.quiet, cell - 6.0);
                 ui.painter().galley(Align2::RIGHT_CENTER.anchor_size(pos2(right(head, i), head.center().y), galley.size()).min, galley, look.quiet);
@@ -193,7 +195,8 @@ impl Weights {
                 let letter = cx.view.get(name);
                 let scale = 26.0 / cx.view.em() as f32;
                 let clip = ui.painter().with_clip_rect(ui.clip_rect().intersect(rect));
-                cx.ink.letter(&clip, &letter, pos2(rect.left() + 2.0, rect.bottom() - 11.0), scale, look.ink);
+                let x = if way::from_right() { rect.right() - 2.0 - letter.width as f32 * scale } else { rect.left() + 2.0 };
+                cx.ink.letter(&clip, &letter, pos2(x, rect.bottom() - 11.0), scale, look.ink);
                 let own = *name == held;
                 for (i, weight) in shown.iter().enumerate() {
                     let stem = self.stems.of(&cx.view.at(*weight).get(name), cx.view.em());
@@ -217,5 +220,6 @@ impl Weights {
 fn heading(ui: &mut Ui, words: &str) {
     let look = Look::of(ui);
     let rect = ui.allocate_space(vec2(ui.available_width(), size::line(24.0))).1;
-    say(ui, pos2(rect.left(), rect.top() + 9.0), Align2::LEFT_CENTER, words, bold(size::TEXT), look.text);
+    let way = Way::of(rect);
+    say(ui, way.pos(pos2(rect.left(), rect.top() + 9.0)), way.anchor(Align2::LEFT_CENTER), words, bold(size::TEXT), look.text);
 }

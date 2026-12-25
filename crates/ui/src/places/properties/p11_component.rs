@@ -14,10 +14,10 @@ use super::Of;
 use super::hand::{Hand, batch, step};
 use crate::app::models::component_state::{ComponentState, component_state};
 use crate::app::models::components::{ComponentBox, component_box};
-use crate::places::kit::Icon;
 use crate::places::kit::panel::{
     Button, Choice, HeadIcon, IconButton, Kind, List, MenuRow, Number, Section, Turn, follow, one, pair, row, salted, switch, what,
 };
+use crate::places::kit::{Icon, Way};
 use crate::places::shared::axis_names;
 use crate::places::tokens::{Look, part};
 use crate::places::{PlaceCx, glyphs};
@@ -249,6 +249,7 @@ impl Parts {
                 let room = row(ui, &name);
                 let field = Rect::from_min_max(room.min, pos2(room.right() - part::slot() - part::XS, room.bottom()));
                 let slot = Rect::from_min_max(pos2(room.right() - part::slot(), room.top()), room.max);
+                let (field, slot) = (Way::of(room).rect(field), Way::of(room).rect(slot));
                 let others = || -> Map<String, Value> {
                     source.axes.iter().filter(|a| a.tag != axis.tag).filter_map(|a| Some((a.tag.clone(), json!(a.value?)))).collect()
                 };

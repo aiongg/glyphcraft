@@ -24,6 +24,24 @@ use set::ICONS;
 /// What each name's id starts with, which keeps the set apart from craft's own icons.
 const PREFIX: &str = "gc-";
 const BOXED_PREFIX: &str = "gc-boxed-";
+const TURNED_PREFIX: &str = "gc-turned-";
+
+/// The icons that point along the way one reads, or show the window or lines of text: from the right they are drawn the
+/// other way around (docs/decisions/0011-interface-languages.md, "From the right").
+const TURN: &[&str] = &[
+    "becomes",
+    "beside",
+    "chevron-right",
+    "line-add",
+    "open-glyph",
+    "pane-left",
+    "pane-right",
+    "setup",
+    "sort",
+    "view-lines",
+    "view-list",
+    "view-table",
+];
 
 /// The grid every document of the set is drawn on, and the same grid with a margin for the box of the tool rail.
 const GRID: &str = "viewBox=\"0 0 16 16\"";
@@ -31,10 +49,18 @@ const BOXED_GRID: &str = "viewBox=\"-2 -2 20 20\"";
 
 static SET: AppIcons = AppIcons::new("glyphcraft", None, ICONS);
 
-/// The ids of a name: the drawing, and the drawing in its box.
+/// The ids of a name: the drawing, the drawing in its box, and the drawing turned around where it is one of [`TURN`].
 struct Ids {
     plain: &'static str,
     boxed: &'static str,
+    turned: Option<&'static str>,
+}
+
+/// The document `text` of the set with its drawing the other way around.
+fn turned_around(text: &str) -> Option<String> {
+    let (head, rest) = text.split_once('>')?;
+    let drawing = rest.trim_end().strip_suffix("</svg>")?;
+    Some(format!("{head}><g transform=\"matrix(-1 0 0 1 16 0)\">{drawing}</g></svg>"))
 }
 
 /// The ids by name. The first call registers the set with craft; it is built once and kept for the life of the program.
@@ -43,15 +69,22 @@ fn ids() -> &'static HashMap<&'static str, Ids> {
     IDS.get_or_init(|| {
         let mut ids = HashMap::with_capacity(ICONS.len());
         let mut boxes: Vec<(&'static str, &'static [u8])> = Vec::with_capacity(ICONS.len());
+        let mut turns: Vec<(&'static str, &'static [u8])> = Vec::with_capacity(TURN.len());
         for &(plain, svg) in ICONS {
             let (Some(name), Ok(text)) = (plain.strip_prefix(PREFIX), std::str::from_utf8(svg)) else { continue };
             let boxed: &'static str = Box::leak(format!("{BOXED_PREFIX}{name}").into_boxed_str());
             let document: &'static [u8] = Box::leak(text.replacen(GRID, BOXED_GRID, 1).into_bytes().into_boxed_slice());
             boxes.push((boxed, document));
-            ids.insert(name, Ids { plain, boxed });
+            let turned = TURN.contains(&name).then(|| turned_around(text)).flatten().map(|text| {
+                let id: &'static str = Box::leak(format!("{TURNED_PREFIX}{name}").into_boxed_str());
+                turns.push((id, Box::leak(text.into_bytes().into_boxed_slice())));
+                id
+            });
+            ids.insert(name, Ids { plain, boxed, turned });
         }
         register_app_icons(&SET);
         register_app_icons(Box::leak(Box::new(AppIcons::new("glyphcraft-boxed", None, Box::leak(boxes.into_boxed_slice())))));
+        register_app_icons(Box::leak(Box::new(AppIcons::new("glyphcraft-turned", None, Box::leak(turns.into_boxed_slice())))));
         ids
     })
 }
@@ -67,6 +100,12 @@ pub fn id(name: &str) -> IconId {
     #[cfg(test)]
     assert!(known.is_some(), "no icon {name:?} in assets/icons");
     known.map_or_else(|| IconId::from(Cow::Owned(format!("{PREFIX}{name}"))), IconId::new)
+}
+
+/// [`id`] for the window as it reads: turned around from the right where the icon is one of [`TURN`].
+pub fn id_as_read(name: &str) -> IconId {
+    let turned = ids().get(name).and_then(|ids| ids.turned).filter(|_| crate::places::kit::way::from_right());
+    turned.map_or_else(|| id(name), IconId::new)
 }
 
 /// The id of the icon `name` in the box of the tool rail.
@@ -88,7 +127,7 @@ pub fn button(name: &str) -> IconButton<'static> {
 pub fn paint(painter: &Painter, centre: Pos2, name: &str, side: f32, colour: Color32) {
     let square = on_pixels(centre, side, painter.ctx().pixels_per_point());
     let env = Env::of_root(painter.ctx());
-    paint_icon(painter, &env.tokens, Direction::Ltr, square, &IconSpec::svg(id(name)).data_color(DataColor::new(colour)));
+    paint_icon(painter, &env.tokens, Direction::Ltr, square, &IconSpec::svg(id_as_read(name)).data_color(DataColor::new(colour)));
 }
 
 /// The square of `side` points around `centre`, moved by less than a pixel so that it covers whole pixels: craft fits a
@@ -150,7 +189,10 @@ mod tests {
         for (name, ids) in ids() {
             assert!(has_icon(&IconId::new(ids.plain)), "{name}");
             assert!(has_icon(&IconId::new(ids.boxed)), "{name} in its box");
+            assert_eq!(ids.turned.is_some(), TURN.contains(name), "{name}");
+            assert!(ids.turned.is_none_or(|turned| has_icon(&IconId::new(turned))), "{name} the other way around");
         }
+        assert!(TURN.iter().all(|name| ids().contains_key(name)));
         for (id, svg) in ICONS {
             assert!(std::str::from_utf8(svg).is_ok_and(|text| text.contains(GRID)), "{id} is not on the grid of 16");
         }

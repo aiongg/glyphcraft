@@ -20,6 +20,7 @@ use super::nodes::{NodeWords, is_still, matched};
 use crate::places::PlaceCx;
 use crate::places::kit::Icon;
 use crate::places::kit::panel::{Number, Section, Segment, Slider, Turn, follow, one, segments};
+use crate::places::kit::way::as_it_is;
 use crate::shell::every_master::for_chosen;
 
 /// A round corner begins with this part of the em as its radius.
@@ -130,7 +131,8 @@ impl Corners {
             let kinds = KINDS.map(|kind| Segment::icon(Some(kind), icon(kind), name(Some(kind), &words)).off(still));
             let segs: Vec<Segment<'_, Option<CornerKind>>> = std::iter::once(sharp).chain(kinds).collect();
             let rect = one(ui);
-            if let Some(kind) = segments(ui, rect, now, &segs).filter(|kind| now != Some(*kind)) {
+            // Pictures of a corner of the drawing, from left to right in every language.
+            if let Some(kind) = as_it_is(|| segments(ui, rect, now, &segs)).filter(|kind| now != Some(*kind)) {
                 let size = kind.map(|kind| self.size(kind, hand));
                 cx.edit(command(hand, std::slice::from_ref(&hand.layer_id), nodes, (kind, size)));
                 select(cx, hand, nodes, kind, size);

@@ -1,6 +1,6 @@
 //! The large view of a group over the canvas (cards K4 and K10): a bar with its name, its part Members, Overlay or Pairs,
 //! and a bottom row that adds, moves and takes out glyphs. The list of the groups is that of the panel Kerning beside it;
-//! where that panel does not show the groups, the view has the list at its left end.
+//! where that panel does not show the groups, the view has the list where one begins to read.
 
 use craft::ui::runtime::env::Env;
 use egui::{Align, Layout, Rect, Sense, Ui, pos2, vec2};
@@ -14,7 +14,7 @@ use super::{GroupWords, Page, Part, SIZE, SIZES, count, overlay, pairs};
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, Button, IconButton, Number, Segment, Slider, Text, Turn};
 use crate::places::kit::text::lay_in;
-use crate::places::kit::{self, Icon, say};
+use crate::places::kit::{self, Icon, Way, say};
 use crate::places::properties::p28_groups::{Both, Pick};
 use crate::places::shared::line::Side;
 use crate::places::shared::pan;
@@ -50,9 +50,11 @@ impl Kern {
         if !beside && whole.width() >= LEAST {
             let list = Rect::from_min_size(whole.min, vec2(part::LEAST, whole.height()));
             view.min.x = list.right() + 1.0;
-            ui.painter().rect_filled(list, 0.0, look.pane);
-            ui.painter().vline(list.right() + 0.5, whole.y_range(), egui::Stroke::new(1.0, look.split));
-            act = self.group_list(ui, list, 0.0, &all, cx, &words);
+            let way = Way::of(whole);
+            ui.painter().rect_filled(way.rect(list), 0.0, look.pane);
+            ui.painter().vline(way.x(list.right() + 0.5), whole.y_range(), egui::Stroke::new(1.0, look.split));
+            view = way.rect(view);
+            act = self.group_list(ui, way.rect(list), 0.0, &all, cx, &words);
         }
         let bar = Rect::from_min_size(view.min, vec2(view.width(), BAR.min(view.height())));
         let foot = Rect::from_min_max(pos2(view.left(), (view.bottom() - part::foot()).max(bar.bottom())), view.max);
@@ -104,16 +106,17 @@ impl Page {
     fn bar(&mut self, ui: &mut Ui, all: &Both, cx: &mut PlaceCx<'_>, words: &GroupWords) -> bool {
         let look = Look::of(ui);
         let line = ui.max_rect().shrink2(vec2(part::M, 0.0));
+        let way = Way::of(line);
         let at = |left: f32, wide: f32, high: f32| Rect::from_min_size(pos2(left, line.center().y - high / 2.0), vec2(wide, high));
         let close = at(line.right() - part::icon(), part::icon(), part::icon());
-        let closes = IconButton::new(Icon::Close, words.close_large.as_str()).key("Esc").show(ui, close).clicked();
+        let closes = IconButton::new(Icon::Close, words.close_large.as_str()).key("Esc").show(ui, way.rect(close)).clicked();
         let mut right = close.left() - part::M;
         if self.part == Part::Members {
             // The button that resets it stands out over its end.
             let slider = at(right - part::OUT - SLIDER, SLIDER, part::field());
             right = slider.left() - part::L;
             let number = Number::new(words.glyph_size.as_str(), Some(self.size)).range(SIZES).decimals(0).common(&COMMON);
-            match Slider::new(number).usual(SIZE, words.reset.as_str()).log().show_in(ui, slider) {
+            match Slider::new(number).usual(SIZE, words.reset.as_str()).log().show_in(ui, way.rect(slider)) {
                 Some(Turn::Begin) => self.sized = self.size,
                 Some(Turn::Back) => self.size = self.sized,
                 Some(Turn::To(size) | Turn::Done(size) | Turn::Put(size)) => self.size = size,
@@ -126,7 +129,7 @@ impl Page {
         let segments = at((right - 3.0 * widest).max(line.left()), 3.0 * widest, part::field());
         let segments = Rect::from_min_max(segments.min, pos2(right.max(segments.left()), segments.bottom()));
         let choices = parts.map(|(part, words)| Segment::words(part, words.as_str()).off(group.is_none() && part != Part::Members));
-        if let Some(part) = panel::segments(ui, segments, Some(self.part), &choices) {
+        if let Some(part) = panel::segments(ui, way.rect(segments), Some(self.part), &choices) {
             self.part = part;
         }
 
@@ -137,7 +140,9 @@ impl Page {
                 let field = at(line.left(), NAME.min(room.max(0.0)), part::field());
                 let naming = std::mem::take(&mut self.naming);
                 let entered = ui
-                    .push_id(("group name", name), |ui| Text::new(words.group_name.as_str(), Some(name.as_str())).take(naming).show(ui, field))
+                    .push_id(("group name", name), |ui| {
+                        Text::new(words.group_name.as_str(), Some(name.as_str())).take(naming).show(ui, way.rect(field))
+                    })
                     .inner;
                 if let Some(to) = entered.map(|to| to.trim().to_string()).filter(|to| !to.is_empty() && to != name) {
                     self.rename(all, name, &to, cx);
@@ -148,18 +153,14 @@ impl Page {
                 let name = lay_in(ui.painter(), words.no_group.as_str(), bold(part::TEXT), look.text, room.max(0.0));
                 let start = line.left() + part::XS;
                 let end = start + name.size().x;
-                ui.painter().galley(pos2(start, line.center().y - name.size().y / 2.0), name, look.text);
+                let at = way.rect(Rect::from_min_size(pos2(start, line.center().y - name.size().y / 2.0), name.size())).min;
+                ui.painter().galley(at, name, look.text);
                 end + part::M
             }
         };
-        kit::lay_line(
-            ui,
-            pos2(left, line.center().y),
-            &count(&cx.app.tongue, words, many),
-            font(part::TEXT),
-            look.quiet,
-            (segments.left() - part::M - left).max(0.0),
-        );
+        let wide = (segments.left() - part::M - left).max(0.0);
+        let from = way.rect(Rect::from_min_size(pos2(left, line.center().y), vec2(wide, 0.0))).min;
+        kit::lay_line(ui, from, &count(&cx.app.tongue, words, many), font(part::TEXT), look.quiet, wide);
         closes
     }
 
@@ -178,18 +179,19 @@ impl Page {
     fn below(&mut self, ui: &mut Ui, all: &Both, cx: &mut PlaceCx<'_>, words: &GroupWords) {
         let look = Look::of(ui);
         let (line, side) = (ui.max_rect(), part::slot());
+        let way = Way::of(line);
         let square = |x: f32| Rect::from_min_size(pos2(x, line.center().y - side / 2.0), vec2(side, side));
         let grouped = self.shown().is_some();
-        let adds = IconButton::new(Icon::Plus, words.add_glyph.as_str()).off(!grouped).show(ui, square(line.left() + part::S));
+        let adds = IconButton::new(Icon::Plus, words.add_glyph.as_str()).off(!grouped).show(ui, way.rect(square(line.left() + part::S)));
         self.add(ui, &adds, all, cx, words);
 
         let none = self.glyphs.is_empty();
         let trash = square(line.right() - part::S - side);
-        let removes = IconButton::new(Icon::Trash, words.remove.as_str()).key("Del").off(none || !grouped).show(ui, trash).clicked();
+        let removes = IconButton::new(Icon::Trash, words.remove.as_str()).key("Del").off(none || !grouped).show(ui, way.rect(trash)).clicked();
         let button = Button::new(words.move_to.as_str()).off(none);
         let wide = button.width(ui);
         let at = Rect::from_min_size(pos2(trash.left() - part::XS - wide, line.center().y - part::field() / 2.0), vec2(wide, part::field()));
-        let opener = button.show(ui, at);
+        let opener = button.show(ui, way.rect(at));
         if !none {
             let selected = self.glyphs.clone();
             let glyphs = self.along(&cx.view, &selected);
@@ -203,15 +205,16 @@ impl Page {
         let mut right = at.left() - part::L;
         if !none {
             let text = words.selected.text(self.glyphs.len() as u64, &cx.app.tongue.count(self.glyphs.len()));
-            right = say(ui, pos2(right, line.center().y), egui::Align2::RIGHT_CENTER, &text, font(part::TEXT), look.quiet).left() - part::L;
+            let (end, anchor) = (way.pos(pos2(right, line.center().y)), way.anchor(egui::Align2::RIGHT_CENTER));
+            right = way.rect(say(ui, end, anchor, &text, font(part::TEXT), look.quiet)).left() - part::L;
         }
         let left = square(line.left() + part::S).right() + part::M;
-        ui.painter().vline(left, egui::Rangef::new(line.center().y - 9.0, line.center().y + 9.0), look.rule());
+        ui.painter().vline(way.x(left), egui::Rangef::new(line.center().y - 9.0, line.center().y + 9.0), look.rule());
         let check = Rect::from_min_max(
             pos2(left + part::L, line.center().y - part::check() / 2.0),
             pos2(right.max(left + part::L), line.center().y + part::check() / 2.0),
         );
-        part_of(ui, check, "kerning groups accents", |ui| {
+        part_of(ui, way.rect(check), "kerning groups accents", |ui| {
             if let Some(on) = panel::check(ui, words.with_accents.as_str(), Some(self.accents), false) {
                 self.accents = on;
             }

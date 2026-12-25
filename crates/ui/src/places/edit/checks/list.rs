@@ -16,7 +16,7 @@ use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::controls::focus_ring;
 use crate::places::kit::panel::{self, HeadIcon, RowTurn, Section, Segment, Strip, StripPick};
-use crate::places::kit::{self, Icon, lay, press_on, say};
+use crate::places::kit::{self, Icon, Way, lay, press_on, say};
 use crate::places::release::work::Checked;
 use crate::places::shared::cell::{self, Cell};
 use crate::places::tokens::{Look, bold, font, part, size};
@@ -304,7 +304,8 @@ impl Checks {
     fn strip(&self, ui: &mut Ui, cx: &PlaceCx<'_>, row: &Row, acts: &mut Vec<Act>) {
         let room = ui.available_rect_before_wrap();
         let corner = pos2(room.left() + size::icon() + part::S, room.top() + part::XS);
-        let mut child = ui.new_child(UiBuilder::new().max_rect(Rect::from_min_max(corner, room.max)).id_salt(("checks.strip", row.kind.key())));
+        let under = Way::of(room).rect(Rect::from_min_max(corner, room.max));
+        let mut child = ui.new_child(UiBuilder::new().max_rect(under).id_salt(("checks.strip", row.kind.key())));
         let t = Tongue::of(ui);
         let more = || Act::Grid(self.label(&row.kind, &t).into_owned(), glyphs([row], &cx.view.doc.font));
         if row.kind.about == About::Pairs {
@@ -332,6 +333,7 @@ fn pairs(ui: &mut Ui, cx: &PlaceCx<'_>, row: &Row) -> Option<Option<usize>> {
     let scale = part::STRIP_GLYPH / view.em() as f32;
     let high = part::strip();
     let area = ui.available_rect_before_wrap().expand2(vec2(part::XS, 0.0));
+    let way = Way::of(area);
     let face = font(part::OVER_LIST);
     let number = |left: usize| format!("+{left}");
     let number_wide =
@@ -353,11 +355,11 @@ fn pairs(ui: &mut Ui, cx: &PlaceCx<'_>, row: &Row) -> Option<Option<usize>> {
         if !stand.is_empty() && left + wide + after > area.right() {
             break;
         }
-        stand.push((i, names, wides, title, Rect::from_min_size(pos2(left, area.top()), vec2(wide, high))));
+        stand.push((i, names, wides, title, way.rect(Rect::from_min_size(pos2(left, area.top()), vec2(wide, high)))));
         left += wide;
     }
     let rest = row.letters.len().saturating_sub(stand.len());
-    let more = Rect::from_min_size(pos2(left, area.top()), vec2(number_wide(rest), high));
+    let more = way.rect(Rect::from_min_size(pos2(left, area.top()), vec2(number_wide(rest), high)));
     ui.allocate_space(vec2(ui.available_width(), high));
 
     let mut pick = None;
@@ -368,6 +370,7 @@ fn pairs(ui: &mut Ui, cx: &PlaceCx<'_>, row: &Row) -> Option<Option<usize>> {
         }
         focus_ring(ui, &response, rect, look);
         if let Some(wides) = wides {
+            // The first letter of a pair is the left one in every language.
             let mut x = rect.left() + part::XS;
             for (name, wide) in names.into_iter().zip(wides) {
                 let room = Rect::from_min_size(pos2(x, rect.top()), vec2(wide, high));

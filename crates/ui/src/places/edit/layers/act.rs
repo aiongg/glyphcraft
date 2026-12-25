@@ -19,8 +19,8 @@ use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::edit::Edit;
 use crate::places::edit::color::gaps;
-use crate::places::kit::Icon;
 use crate::places::kit::panel::{self, Edge, IconButton, MenuRow, RowTurn, Strip, StripPick, Text};
+use crate::places::kit::{Icon, Way};
 use crate::places::properties::Thing as Chosen;
 use crate::places::tokens::{Look, part};
 use crate::places::used::{self, Thing};
@@ -618,12 +618,12 @@ impl Layers {
         }
     }
 
-    /// The row of buttons: at the left what goes behind and the color layers, at the right versions, layers and the trash.
+    /// The row of buttons: first what goes behind and the color layers, at the end versions, layers and the trash.
     pub(super) fn foot(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, here: Option<(&Glyph, &str)>, words: &PaneWords) {
         let lists_styles = std::mem::take(&mut self.lists_styles);
         let line = ui.available_rect_before_wrap();
         let side = part::slot();
-        let square = |x: f32| Rect::from_min_size(pos2(x, line.center().y - side / 2.0), vec2(side, side));
+        let square = |x: f32| Way::of(line).rect(Rect::from_min_size(pos2(x, line.center().y - side / 2.0), vec2(side, side)));
         let none = here.is_none();
         let mut x = line.left() + part::S;
         let add = IconButton::new(Icon::Behind, words.add_glyph.as_str()).flies().off(none).show(ui, square(x));

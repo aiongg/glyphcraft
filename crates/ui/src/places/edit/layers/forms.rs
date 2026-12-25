@@ -16,8 +16,8 @@ use crate::canvas::color::swatch;
 use crate::canvas::images::DEFAULT_ALPHA;
 use crate::places::PlaceCx;
 use crate::places::edit::color::{Here, Paint, gaps};
-use crate::places::kit::Icon;
 use crate::places::kit::panel::{self, Button, Choice, HeadIcon, IconButton, Kind, List, Number, Section, Segment, Slider, Text, Turn, follow, what};
+use crate::places::kit::{Icon, way};
 use crate::places::tokens::{Look, part};
 
 craft::ui::words! {
@@ -208,7 +208,8 @@ impl Layers {
                 Segment::icon(Edge::Center, Icon::AlignAcross, words.align_centers.as_str()),
                 Segment::icon(Edge::Right, Icon::AlignRight, words.align_right.as_str()),
             ];
-            if let Some(edge) = panel::segments(ui, field, Some(entry.edge), &sides) {
+            // The left side is the left segment in every language.
+            if let Some(edge) = way::as_it_is(|| panel::segments(ui, field, Some(entry.edge), &sides)) {
                 entry.edge = edge;
             }
             let field = panel::row(ui, words.offset.as_str());
@@ -229,6 +230,7 @@ impl Layers {
                     pos2(field.left() + f32::from(tint) * (part::SWATCH + part::M), field.top()),
                     vec2(part::SWATCH, field.height()),
                 );
+                let cell = way::Way::of(field).rect(cell);
                 if panel::swatch(ui, cell, name.as_str(), behind::color(tint, look), entry.tint % 4 == tint).clicked() {
                     entry.tint = tint;
                 }
@@ -301,7 +303,7 @@ impl Layers {
                     if at.x + step_by > field.right() {
                         break;
                     }
-                    let cell = Rect::from_min_size(at, vec2(part::SWATCH, field.height()));
+                    let cell = way::Way::of(field).rect(Rect::from_min_size(at, vec2(part::SWATCH, field.height())));
                     if panel::swatch(ui, cell, &words.palette_color.fill(&[("number", (row + 1).to_string().as_str())]), color, now == Some(row))
                         .clicked()
                     {
@@ -309,7 +311,7 @@ impl Layers {
                     }
                     at.x += step_by;
                 }
-                let place = Rect::from_min_size(at, vec2(field.height(), field.height()));
+                let place = way::Way::of(field).rect(Rect::from_min_size(at, vec2(field.height(), field.height())));
                 more = Some(IconButton::new(Icon::Plus, words.add_color.as_str()).show(ui, place));
             });
             Section::new("color.opacity", words.opacity.as_str()).show(ui, cx, |ui, _| {

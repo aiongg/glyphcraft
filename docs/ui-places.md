@@ -164,6 +164,11 @@ spacing. At the left are a search over every field and the pages; a sign stands 
   - With nothing picked, or with a trash can that is off, the key does nothing and never goes on to the canvas; the command
     Delete says so. Don't read Delete in a panel yourself. A command that names what it deletes, as Delete in All Masters,
     always runs on the canvas from a menu or Search.
+- **From the right.** In Arabic and Hebrew the window mirrors. Parts of the kit do so by themselves. Where you lay out by
+  hand, count from the left and take each rect, point and anchor through `kit::Way::of(room)` as you draw it or let it be
+  pressed; rows beside each other are `kit::from_start` and `kit::from_end`, and Left and Right in a list go through
+  `kit::way::key`. The canvas, letters, sidebearings, axes, numbers and code stay as they are
+  ([decision 0011](decisions/0011-interface-languages.md#from-the-right)).
 - **All masters.** A command that changes how a glyph is built goes to every master that matches by itself: send it for the
   layer in hand and no more. For one master alone send `matchLayers: false` with it. A button for such a command takes
   `IconButton::reach` or `HeadIcon::only`, so that Alt and a right click offer the master in use. A new command that builds gets

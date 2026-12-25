@@ -32,7 +32,7 @@ use crate::panels::font_info::rows::{self, RowAction};
 use crate::panels::font_info::{font_lists as lists_view, tools_menu};
 use crate::places::frame::finds::{Thing, Typed, field_of};
 use crate::places::kit::panel::{self, Button, Choice, FindPick, IconButton, List, Number, Row, Section, Segment, Text, Turn};
-use crate::places::kit::{self, Icon};
+use crate::places::kit::{self, Icon, Way};
 use crate::places::tokens::{Look, font, part};
 use crate::places::{PlaceCx, inset};
 use crate::shell::font_info::Target;
@@ -293,6 +293,7 @@ impl More {
     /// Whose parameters show, the button that adds one, and the menu of what cleans up. Gives what was picked to be added.
     fn bar(&mut self, ui: &mut Ui, scope: Scope, shown: Option<&Rows>, words: &MoreWords, sent: &mut Vec<Msg>) -> Option<FindPick<usize>> {
         let row = panel::one(ui);
+        let way = Way::of(row);
         let side = part::icon();
         let tools = Rect::from_center_size(pos2(row.right() - side / 2.0, row.center().y), Vec2::splat(side));
         let button = Button::new(words.add.as_str()).icon(Icon::Plus).off(shown.is_none());
@@ -304,13 +305,13 @@ impl More {
             Segment::words(Scope::Master, words.master.as_str()),
             Segment::words(Scope::Instance, words.style.as_str()),
         ];
-        if let Some(picked) = panel::segments(ui, whose, Some(scope), &choices) {
+        if let Some(picked) = panel::segments(ui, way.rect(whose), Some(scope), &choices) {
             self.scope = Some(picked);
             self.turned();
         }
-        let opener = button.show(ui, Rect::from_min_max(pos2(start, row.top()), pos2(end, row.bottom())));
+        let opener = button.show(ui, way.rect(Rect::from_min_max(pos2(start, row.top()), pos2(end, row.bottom()))));
         let shown = shown?;
-        kit::part(ui, tools, "tools", Layout::left_to_right(Align::Center), |ui| match scope {
+        kit::part(ui, way.rect(tools), "tools", Layout::left_to_right(Align::Center), |ui| match scope {
             Scope::Font => tools_menu::font(ui, &shown.rows, sent),
             Scope::Master => tools_menu::masters(ui, sent),
             Scope::Instance => tools_menu::exports(ui, shown.own_profiles, sent),
@@ -403,8 +404,10 @@ impl More {
         let name = words.add_named.fill(&[("name", add.name.as_str())]);
         let button = Button::new(&name);
         let at = Rect::from_min_max(pos2((row.right() - button.width(ui)).max(row.center().x), row.top()), row.max);
-        kit::lay_line(ui, row.left_center(), &add.name, font(part::TEXT), look.text, at.left() - row.left() - part::M);
-        let pressed = button.show(ui, at).clicked();
+        let (way, wide) = (Way::of(row), at.left() - row.left() - part::M);
+        let before = way.rect(Rect::from_min_max(row.min, pos2(row.left() + wide, row.bottom())));
+        kit::lay_line(ui, before.left_center(), &add.name, font(part::TEXT), look.text, wide);
+        let pressed = button.show(ui, way.rect(at)).clicked();
         if !add.about.is_empty() {
             fields::lines(ui, &add.about, look.quiet);
         }
@@ -469,17 +472,19 @@ impl RowsOf<'_> {
         let wide = if short { (line.width() * SHARE).max(FIELD).min(line.width() / 2.0) } else { 0.0 };
         let end = slot.left() - part::XS;
         let field = Rect::from_min_max(pos2(end - wide, line.top()), pos2(end, line.bottom()));
+        let way = Way::of(line);
         let mut action = None;
         let mut left = line.left();
         if row.sort == RowSort::Param {
             let at = Rect::from_min_size(line.min, vec2(part::BOX, line.height()));
             let name = self.words.used.fill(&[("name", label)]);
-            action = panel::check_at(ui, at, &name, Some(row.enabled), false).map(RowAction::SetEnabled);
+            action = panel::check_at(ui, way.rect(at), &name, Some(row.enabled), false).map(RowAction::SetEnabled);
             left = at.right() + part::M;
         }
         // How many of the chosen masters or styles have it, when some lack it.
         let some = if row.holders.is_empty() { String::new() } else { format!(" ({}/{})", row.holders.len(), self.target.indices.len()) };
         let name = Rect::from_min_max(pos2(left, line.top()), pos2((field.left() - part::M).max(left), line.bottom()));
+        let [name, field, slot] = [name, field, slot].map(|at| way.rect(at));
         kit::lay_line(ui, name.left_center(), &format!("{label}{some}"), font(part::TEXT), look.text, name.width());
         kit::tip(ui, "name", name, label);
         // The minus of the last language of a text takes the field away.
@@ -519,9 +524,10 @@ impl RowsOf<'_> {
         match &row.editor {
             Editor::Bool(on) => {
                 let at = Rect::from_min_size(rect.min, vec2(part::BOX, rect.height()));
-                let words = pos2(at.right() + part::INSET, rect.center().y);
-                kit::say(ui, words, egui::Align2::LEFT_CENTER, self.words.on.as_str(), font(part::TEXT), Look::of(ui).text);
-                panel::check_at(ui, at, label, (!row.mixed).then_some(*on), false).map(|on| Edit::Value(json!(on)))
+                let way = Way::of(rect);
+                let words = way.pos(pos2(at.right() + part::INSET, rect.center().y));
+                kit::say(ui, words, way.anchor(egui::Align2::LEFT_CENTER), self.words.on.as_str(), font(part::TEXT), Look::of(ui).text);
+                panel::check_at(ui, way.rect(at), label, (!row.mixed).then_some(*on), false).map(|on| Edit::Value(json!(on)))
             }
             Editor::Number(value) => {
                 let number = Number::new(label, value.filter(|_| !row.mixed)).decimals(4);

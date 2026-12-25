@@ -13,7 +13,7 @@ use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::places::edit::checks::blending::{self, BlendingWords};
 use crate::places::kit::panel::{self, Button, Section};
-use crate::places::kit::{self, Chip, Icon, say};
+use crate::places::kit::{self, Chip, Icon, Way, say};
 use crate::places::release::parts;
 use crate::places::shared::doc::Doc;
 use crate::places::tokens::{Look, font, part, size};
@@ -317,10 +317,11 @@ pub(super) fn head(ui: &mut Ui, sign: Icon, words: &str) {
     let look = Look::of(ui);
     let (colour, ink) = if sign == Icon::Fault { (look.bad, look.bad) } else { (look.warn, look.text) };
     let lead = size::icon() + part::S;
-    let galley = ui.painter().layout(words.to_string(), font(part::TEXT), ink, (ui.available_width() - lead).max(0.0));
+    let galley = kit::lay_lines(ui.painter(), words, font(part::TEXT), ink, (ui.available_width() - lead).max(0.0));
     let rect = ui.allocate_space(vec2(ui.available_width(), galley.size().y.max(size::icon()))).1;
-    kit::icon::paint(ui.painter(), Rect::from_min_size(rect.min, Vec2::splat(size::icon())), sign, size::icon(), colour);
-    ui.painter().galley(rect.min + vec2(lead, 0.0), galley, ink);
+    let way = Way::of(rect);
+    kit::icon::paint(ui.painter(), way.rect(Rect::from_min_size(rect.min, Vec2::splat(size::icon()))), sign, size::icon(), colour);
+    ui.painter().galley(way.rect(Rect::from_min_size(rect.min + vec2(lead, 0.0), galley.size())).min, galley, ink);
     let response = ui.interact(rect, ui.scope_id().with("stops"), Sense::hover());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, words));
 }
@@ -334,20 +335,21 @@ fn glyphs(ui: &mut Ui, cx: &PlaceCx<'_>, letters: &[Arc<str>], words: &FilesWord
         if letters.len() > GLYPHS {
             let more = words.more.fill(&[("n", Tongue::of(ui).count(letters.len() - GLYPHS).as_str())]);
             let room = ui.allocate_space(vec2(48.0, GLYPH)).1;
-            say(ui, room.left_center(), Align2::LEFT_CENTER, &more, font(part::TEXT), look.quiet);
+            let way = Way::of(room);
+            say(ui, way.pos(room.left_center()), way.anchor(Align2::LEFT_CENTER), &more, font(part::TEXT), look.quiet);
         }
     })
 }
 
-/// Buttons beside each other from the left, each as wide as its words, with its tooltip. Gives the place of the one that was
-/// pressed.
+/// Buttons beside each other from where one begins to read, each as wide as its words, with its tooltip. Gives the place of
+/// the one that was pressed.
 pub(super) fn buttons(ui: &mut Ui, all: &[(Button<'_>, &str)]) -> Option<usize> {
     let row = panel::one(ui);
     let (mut left, mut pressed) = (row.left(), None);
     for (nth, (button, tip)) in all.iter().enumerate() {
         let at = Rect::from_min_size(pos2(left, row.top()), vec2(button.width(ui), row.height()));
         left = at.right() + part::S;
-        let mut response = button.show(ui, at);
+        let mut response = button.show(ui, Way::of(row).rect(at));
         if !tip.is_empty() {
             response = response.on_hover_text(*tip);
         }

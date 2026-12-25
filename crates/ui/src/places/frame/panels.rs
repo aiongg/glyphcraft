@@ -24,6 +24,7 @@ use crate::app::{GlyphCraftApp, ViewState, names};
 use crate::dialogs::windows;
 use crate::places::Press;
 use crate::places::edit::frame::panels::{shows_old, standing};
+use crate::places::kit::Way;
 use crate::places::tokens::size;
 use crate::shell::dock::{self, PanelId, PanelWords};
 
@@ -232,6 +233,7 @@ fn window(ui: &mut Ui, app: &mut GlyphCraftApp, panel: PanelId, nth: usize) -> (
     } else {
         (screen.center() + Vec2::splat(step), Align2::CENTER_CENTER)
     };
+    let (at, corner) = (Way::of(screen).pos(at), Way::of(screen).anchor(corner));
     dialog = windows::panel(ui, &format!("panel.{}", panel.id()), dialog.first_place(at, corner), corner.anchor_size(at, body + AROUND));
     let mut apart = false;
     let shown = dialog.show(ui, |ui, cx| {

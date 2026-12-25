@@ -218,7 +218,7 @@ impl Kern {
         for (icon, note, colour) in notes {
             let at = pos2(x, at.y + ROW);
             let stands = match icon {
-                Some(icon) => kit::mark(ui, at, icon, &note, colour),
+                Some(icon) => kit::way::as_it_is(|| kit::mark(ui, at, icon, &note, colour)),
                 None => say(ui, at, Align2::LEFT_CENTER, &note, font(size::SMALL), colour),
             };
             x = stands.right() + gap::S;

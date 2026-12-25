@@ -33,7 +33,7 @@ use crate::panels::font_info::code_editor::paint_numbers;
 use crate::places::kit::panel::{
     Button, HeadIcon, IconButton, MenuRow, Row, RowTurn, Text, body_and_foot, empty, list, long_list, one, popover, shut,
 };
-use crate::places::kit::{self, Icon, bare_scroll, lay_line};
+use crate::places::kit::{self, Icon, Way, bare_scroll, lay_line, way};
 use crate::places::tokens::{Look, font, part, size};
 use crate::places::{PlaceCx, inset};
 use crate::shell::dock::PanelId;
@@ -563,7 +563,8 @@ fn mono() -> FontId {
     FontId::new(font(part::TEXT).size, FontFamily::Monospace)
 }
 
-/// The text of `on` with the numbers of its lines. Gives the lines its last selection touches.
+/// The text of `on` with the numbers of its lines, which stand at its left in every language, as code does. Gives the lines its
+/// last selection touches.
 fn code(ui: &mut Ui, words: &ConsoleWords, model: &ConsoleModel, on: &Which, sent: &mut Vec<Msg>) -> Option<(usize, usize)> {
     let look = Look::of(ui);
     let count = line_count(&model.editor).max(1);
@@ -608,7 +609,8 @@ fn log(ui: &mut Ui, lines: &[String]) {
                 let response = ui.interact(rect, ui.scope_id().with(nth), Sense::hover());
                 let line: String = line.chars().take(DRAWN).collect();
                 response.widget_info(|| WidgetInfo::labeled(Role::Label, true, line.as_str()));
-                lay_line(ui, rect.left_center(), &line, face.clone(), look.quiet, rect.width());
+                // Lines of code begin at the left.
+                way::as_it_is(|| lay_line(ui, rect.left_center(), &line, face.clone(), look.quiet, rect.width()));
             }
         });
     });
@@ -618,7 +620,7 @@ fn log(ui: &mut Ui, lines: &[String]) {
 fn below(ui: &mut Ui, words: &ScriptWords, state: &State, on: &Which, name: &mut String) -> Option<Act> {
     let line = ui.available_rect_before_wrap();
     let side = part::slot();
-    let square = |x: f32| Rect::from_min_size(pos2(x, line.center().y - side / 2.0), vec2(side, side));
+    let square = |x: f32| Way::of(line).rect(Rect::from_min_size(pos2(x, line.center().y - side / 2.0), vec2(side, side)));
     let left = line.left() + part::S;
     let mut act = None;
     let plus = IconButton::new(Icon::Plus, words.new.as_str()).show(ui, square(left));

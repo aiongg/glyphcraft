@@ -15,7 +15,7 @@ use super::{FeaturesPlace, FeaturesWords, features};
 use crate::app::models::font_features::FeaturesModel;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::banner;
-use crate::places::kit::{self, Icon, lay_line, say};
+use crate::places::kit::{self, Icon, Way, lay_line, say};
 use crate::places::proof::lacking::{self, Lacking};
 use crate::places::proof::set::{self, Letter, Room, SetLine, Setting};
 use crate::places::proof::{Page, ProofWords, effects, texts};
@@ -148,6 +148,7 @@ impl FeaturesPlace {
         let tag = self.files.chosen.clone().or_else(|| entry.map(|e| e.key.name.clone()));
         let left = paper.left() + SIDE + LABEL;
         let width = (paper.right() - SIDE - left).max(40.0);
+        let left = Way::of(paper).rect(Rect::from_min_size(pos2(left, paper.top()), vec2(width, 0.0))).left();
         let text = self.line_text(cx, tag.as_deref());
         // The font has a feature that is not exported only in a copy.
         let asleep = entry.filter(|e| self.rules.draft.is_none() && features(model).get(e.key.index).is_some_and(|row| row.disabled));
@@ -247,14 +248,16 @@ impl Drawing<'_> {
         let scale = size_ / self.view.em() as f32;
         let end = (y + (HEIGHT * size_).max(part::field())).round();
         let middle = (y + end) / 2.0;
-        say(ui, pos2(self.left - LABEL, middle), Align2::LEFT_CENTER, word, bold(part::TEXT), tint);
+        let area = Rect::from_min_size(pos2(self.left, y), vec2(self.shown.width, end - y));
+        // The word stands beside the room of the text. The text begins where its script does.
+        let way = Way::of(area);
+        say(ui, way.pos(pos2(self.left - LABEL, middle)), way.anchor(Align2::LEFT_CENTER), word, bold(part::TEXT), tint);
         // Named by its glyphs, so that tests, agents and screen readers read what the feature does.
         let names = line.letters.iter().take(NAMED).map(|letter| match &letter.source {
             Source::Glyph(name) => name.to_string(),
             Source::Fallback(c) => c.to_string(),
         });
         let name = kit::named(ui, word, &names.collect::<Vec<String>>().join(" "));
-        let area = Rect::from_min_size(pos2(self.left, y), vec2(self.shown.width, end - y));
         let response = ui.interact(area, ui.scope_id().with(("features line", kit::key(ui, word))), Sense::hover());
         response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &name));
         let mut lacking = Lacking::default();

@@ -13,7 +13,7 @@ use super::{Format, LEAD, POINTS, Page, Paper, Proof, ProofWords, To, Wording, l
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, Button, Choice, List, MenuRow, Number, Row, Section, Segment, Text, Turn};
-use crate::places::kit::{self, Icon, say};
+use crate::places::kit::{self, Icon, Way, say};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::mine::Shelf;
 use crate::places::shared::store::View;
@@ -36,15 +36,17 @@ pub fn track(ui: &Ui, rect: Rect, on: bool) {
     ui.painter().rect_filled(rect, rect.height() / 2.0, if on { look.hold } else { look.track });
     let radius = rect.height() / 2.0;
     let knob = pos2(if on { rect.right() - radius } else { rect.left() + radius }, rect.center().y);
-    ui.painter().circle_filled(knob, radius - 2.0, look.paper);
+    ui.painter().circle_filled(Way::of(rect).pos(knob), radius - 2.0, look.paper);
 }
 
 /// The size of [`track`].
 pub const TRACK: egui::Vec2 = vec2(26.0, 16.0);
 
-/// Draws an example from `at` on, the middle of its left end, no wider than `most`; returns how wide it is.
-pub fn example(ui: &Ui, view: &View, ink: &Ink, sample: &Sample, at: egui::Pos2, (letters, most): (f32, f32), colour: Color32) -> f32 {
+/// Draws an example at the end of `room` one begins to read at, no wider than the room: the letters before a feature and,
+/// after an arrow, what they become. The letters of each side stand as the font sets them.
+pub fn example(ui: &Ui, view: &View, ink: &Ink, sample: &Sample, room: Rect, letters: f32, colour: Color32) {
     let look = Look::of(ui);
+    let (at, most, way) = (room.left_center(), room.width(), Way::of(room));
     let arrow = if sample.after.is_empty() { 0.0 } else { 26.0 };
     let one = letters / view.em() as f32;
     let [before, after] = sample.standing(&view.doc.order);
@@ -53,12 +55,16 @@ pub fn example(ui: &Ui, view: &View, ink: &Ink, sample: &Sample, at: egui::Pos2,
     let scale = one * ((most - arrow) / wide.max(1.0)).clamp(0.2, 1.0);
     let y = at.y + letters * 0.33;
     let painter = ui.painter().clone();
-    let x = effects::draw(&painter, view, ink, &before, (at.x, y), scale, colour);
+    // Where letters that begin at `x`, counted from the left, begin on the screen.
+    let begins = |x: f32, names: &[Arc<str>]| if way.turns() { way.x(x) - effects::width(view, names, scale) } else { x };
+    let first = begins(at.x, &before);
+    let end = effects::draw(&painter, view, ink, &before, (first, y), scale, colour);
     if sample.after.is_empty() {
-        return x - at.x;
+        return;
     }
-    say(ui, pos2(x + arrow / 2.0, at.y), Align2::CENTER_CENTER, "→", font(size::SMALL), look.quiet);
-    effects::draw(&painter, view, ink, &after, (x + arrow, y), scale, colour) - at.x
+    let (x, sign) = if way.turns() { (way.x(first), "←") } else { (end, "→") };
+    say(ui, way.pos(pos2(x + arrow / 2.0, at.y)), Align2::CENTER_CENTER, sign, font(size::SMALL), look.quiet);
+    effects::draw(&painter, view, ink, &after, (begins(x + arrow, &after), y), scale, colour);
 }
 
 /// Follows `turn` in a number that is no part of the font. `from` keeps what it was, for a drag that is given up.
@@ -77,8 +83,9 @@ fn foot(ui: &mut Ui, words: &ProofWords) -> Option<usize> {
     let wide = ((line.width() - 3.0 * part::S) / 2.0).max(0.0);
     let first = Rect::from_min_size(pos2(line.left() + part::S, line.center().y - part::field() / 2.0), vec2(wide, part::field()));
     let second = first.translate(vec2(wide + part::S, 0.0));
-    let print = Button::new(words.print.as_str()).icon(Icon::Print).key("Ctrl P").show(ui, first).clicked();
-    let pdf = Button::new(words.pdf.as_str()).show(ui, second).clicked();
+    let way = Way::of(line);
+    let print = Button::new(words.print.as_str()).icon(Icon::Print).key("Ctrl P").show(ui, way.rect(first)).clicked();
+    let pdf = Button::new(words.pdf.as_str()).show(ui, way.rect(second)).clicked();
     if print { Some(0) } else { pdf.then_some(1) }
 }
 
@@ -330,7 +337,7 @@ impl Proof {
                 let name = effects::title_in(&t, &view.doc, tag);
                 let paint = |ui: &Ui, rect: Rect| {
                     if let Some(sample) = self.effects.of(tag) {
-                        example(ui, &view, ink, sample, rect.left_center(), (LETTERS, rect.width()), look.ink);
+                        example(ui, &view, ink, sample, rect, LETTERS, look.ink);
                     }
                 };
                 // A press anywhere on the row switches it.

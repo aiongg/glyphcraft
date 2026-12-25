@@ -15,6 +15,7 @@ use glyphcraft_model::glyphdata::signs::{SIGNS, also_called};
 use glyphcraft_model::glyphdata::{GlyphData, sets};
 
 use crate::app::tongue::Tongue;
+use crate::places::kit::way;
 
 craft::ui::words! {
     /// The words of the lists of sets and languages.
@@ -191,7 +192,7 @@ pub fn seen_rows(ui: &mut Ui, high: f32, count: usize, mut add: impl FnMut(&mut 
     let row = |y: f32| ((y - room.top()) / step).clamp(0.0, count as f32);
     let (first, last) = (row(clip.top()).floor() as usize, row(clip.bottom()).ceil() as usize);
     let seen = Rect::from_x_y_ranges(room.x_range(), room.top() + first as f32 * step..=room.top() + last as f32 * step);
-    let mut rows = ui.new_child(egui::UiBuilder::new().max_rect(seen).layout(Layout::top_down(egui::Align::Min)));
+    let mut rows = ui.new_child(egui::UiBuilder::new().max_rect(seen).layout(way::layout(Layout::top_down(egui::Align::Min))));
     for at in first..last {
         add(&mut rows, at);
     }

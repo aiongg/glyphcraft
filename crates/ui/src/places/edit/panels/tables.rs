@@ -15,7 +15,7 @@ use crate::app::models::table_viewer::{TableItem, TableViewerModel, TextPane, Tr
 use crate::app::tongue::Tongue;
 use crate::panels::table_viewer::{TableViewerWords, status_text};
 use crate::places::kit::panel::{HeadIcon, MenuRow, Row, RowTurn, Section, banner, body_and_foot, empty, foot, one, over_list};
-use crate::places::kit::{self, Icon, bare_scroll, lay, lay_line};
+use crate::places::kit::{self, Icon, Way, bare_scroll, lay, lay_line};
 use crate::places::tokens::{Look, font, part, size};
 use crate::places::{PlaceCx, inset};
 use crate::shell::dock::PanelId;
@@ -148,13 +148,14 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         let look = Look::of(ui);
         ui.painter().hline(room.x_range(), room.top() + 0.5, look.rule());
         let split = (room.left() + TAGS).min(room.right());
-        ui.painter().vline(split + 0.5, room.y_range(), look.rule());
+        let way = Way::of(room);
+        ui.painter().vline(way.x(split + 0.5), room.y_range(), look.rule());
         let left = Rect::from_min_max(pos2(room.left(), room.top() + 1.0), pos2(split, room.bottom()));
         let right = Rect::from_min_max(pos2(split + 1.0, room.top() + 1.0), room.max);
         let layout = Layout::top_down(Align::Min);
         if left.height() > part::row() && right.is_positive() {
-            let table = kit::part(ui, left, "tables.tags", layout, |ui| tags(ui, &viewer, model));
-            let field = kit::part(ui, right, "tables.fields", layout, |ui| content(ui, &words, &viewer, model, selected));
+            let table = kit::part(ui, way.rect(left), "tables.tags", layout, |ui| tags(ui, &viewer, model));
+            let field = kit::part(ui, way.rect(right), "tables.fields", layout, |ui| content(ui, &words, &viewer, model, selected));
             asked = table.or(field).or(asked.take());
         }
         ui.allocate_space(room.size());
@@ -166,6 +167,7 @@ fn show(edit: &mut Edit, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
         if !model.font.is_empty() {
             let left = line.left() + 2.0 * part::S + part::slot();
             let rect = Rect::from_min_max(pos2(left, line.top()), pos2((line.right() - part::SIDE).max(left), line.bottom()));
+            let rect = Way::of(line).rect(rect);
             lay_line(ui, rect.left_center(), &file(&model.font), font(part::TEXT), Look::of(ui).quiet, rect.width());
             kit::tip(ui, "tables.file", rect, &model.font);
         }
@@ -311,7 +313,7 @@ fn record(ui: &mut Ui, row: &TreeRow, on: bool, digit: f32) -> Option<Value> {
     if row.has_children {
         shows = shows.icon(if row.open { Icon::Down } else { Icon::Fold });
     }
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inside).id_salt(("tables.record", row.id)));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(Way::of(rect).rect(inside)).id_salt(("tables.record", row.id)));
     child.set_clip_rect(ui.clip_rect().intersect(rect));
     let (response, turn) = shows.show(&mut child);
     if cut.len() != value.len() {
@@ -342,6 +344,9 @@ fn text(ui: &mut Ui, words: &TableViewerWords, pane: &TextPane, marked: Option<(
     let tall = size::line(LINE);
     let digits = text.len().max(1).ilog10() as usize + 1;
     bare_scroll(ui);
+    // Bytes and the text of a table are code: their lines begin at the left in every language, and so does what one scrolls.
+    let mut lines = ui.new_child(egui::UiBuilder::new().layout(Layout::top_down(Align::Min)).id_salt("tables.lines"));
+    let ui = &mut lines;
     let mut scroll = ScrollArea::both().id_salt("tables.text").auto_shrink([false, false]);
     let key = ui.scope_id().with("tables.marked");
     if let Some((first, _)) = marked

@@ -18,7 +18,7 @@ use crate::app::notices::counted;
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, Button, DialogPress, Row, RowTurn, Segment, Text};
-use crate::places::kit::{self, Icon, press_on, say};
+use crate::places::kit::{self, Icon, Way, press_on, say};
 use crate::places::shared::language_list::{Finder, Row as Listed};
 use crate::places::shared::languages::MAX_FOLLOWED;
 use crate::places::shared::ready_sets::{self, ReadySet, ReadyWords, SetRow};
@@ -256,8 +256,11 @@ impl Glyphs {
                 done.leave = preview(ui, &lacks, without, if asks { glyphs.nothing_missing.as_str() } else { "" });
                 let line = ui.allocate_space(vec2(ui.available_width(), size::line(18.0))).1;
                 let look = Look::of(ui);
-                let first = say(ui, line.left_center(), Align2::LEFT_CENTER, &built, font(part::TEXT), look.quiet);
-                say(ui, pos2(first.right() + 2.0 * part::M, line.center().y), Align2::LEFT_CENTER, &empty, font(part::TEXT), look.quiet);
+                let way = Way::of(line);
+                let anchor = way.anchor(Align2::LEFT_CENTER);
+                let first = way.rect(say(ui, way.pos(line.left_center()), anchor, &built, font(part::TEXT), look.quiet));
+                let next = way.pos(pos2(first.right() + 2.0 * part::M, line.center().y));
+                say(ui, next, anchor, &empty, font(part::TEXT), look.quiet);
             });
             let other = (from == Source::Languages).then(|| Button::new(glyphs.follow.as_str()).off(!new));
             done.press = panel::dialog_foot(ui, other, Button::new(words.cancel.as_str()), Button::new(&main).off(count == 0));
@@ -511,7 +514,7 @@ fn preview(ui: &mut Ui, lacks: &Plan, without: &HashSet<Arc<str>>, nothing: &str
             for line in seen {
                 let row = ui.allocate_space(vec2(ui.available_width(), CELL.y)).1;
                 for (nth, wish) in lacks.wishes.iter().skip(line * columns).take(columns).enumerate() {
-                    let rect = egui::Rect::from_min_size(pos2(row.left() + nth as f32 * CELL.x, row.top()), CELL);
+                    let rect = Way::of(row).rect(egui::Rect::from_min_size(pos2(row.left() + nth as f32 * CELL.x, row.top()), CELL));
                     let out = is_out(without, &wish.name);
                     let response = press_on(ui, rect, ui.scope_id().with(("lacks", &wish.name)), &wish.name, true, !out);
                     if response.hovered() {

@@ -12,7 +12,8 @@ use egui::{
 use super::super::controls::focus_ring;
 use super::super::field::{Shape as FieldShape, typed_in, typing_ended};
 use super::super::icon::{self, Icon};
-use super::super::text::{lay, lay_in, lay_line, say};
+use super::super::text::{lay, lay_in, lay_line, lay_lines, say};
+use super::super::way::Way;
 use super::super::{part as room, press_on};
 use super::{HeadIcon, check_at, faded, salted, tip};
 use crate::places::shared::cell::{self, Cell};
@@ -99,13 +100,13 @@ impl<'a> Row<'a> {
         }
     }
 
-    /// The quiet words at its right end.
+    /// The quiet words at its end.
     #[must_use]
     pub fn quiet(self, quiet: &'a str) -> Self {
         Row { quiet, ..self }
     }
 
-    /// At its right end stands what `paint` draws, `width` points wide: the glyph it is about.
+    /// At its end stands what `paint` draws, `width` points wide: the glyph it is about.
     #[must_use]
     pub fn end(self, width: f32, paint: Paint<'a>) -> Self {
         Row { end: Some((width, paint)), ..self }
@@ -134,7 +135,7 @@ impl<'a> Row<'a> {
         Row { high, ..self }
     }
 
-    /// Icons at its right end, which show while the pointer is on the row or the row is selected.
+    /// Icons at its end, which show while the pointer is on the row or the row is selected.
     #[must_use]
     pub fn icons(self, icons: Vec<HeadIcon<'a>>) -> Self {
         Row { icons, ..self }
@@ -192,27 +193,27 @@ impl<'a> Row<'a> {
         focus_ring(ui, &response, rect.shrink(3.0), look);
         let mut turn = pressed(ui, &response);
 
-        let middle = rect.center().y;
+        let (way, middle) = (Way::of(rect), rect.center().y);
         let mut left = rect.left() + if self.plain { part::M } else { part::SIDE };
         if self.grip {
             let at = Rect::from_center_size(pos2(left + part::CHEVRON / 2.0, middle), Vec2::splat(part::L));
-            icon::paint(ui.painter(), at, Icon::Grip, part::L, faded(look.quiet, self.off));
+            icon::paint(ui.painter(), way.rect(at), Icon::Grip, part::L, faded(look.quiet, self.off));
             left += part::L + part::XS;
         }
         if let Some(on) = self.check {
             let at = Rect::from_min_size(pos2(left, rect.top()), vec2(part::BOX, rect.height()));
-            if let Some(on) = salted(ui, self.id, |ui| check_at(ui, at, self.name, on, self.off)) {
+            if let Some(on) = salted(ui, self.id, |ui| check_at(ui, way.rect(at), self.name, on, self.off)) {
                 turn = Some(RowTurn::Check(on));
             }
             left = at.right() + part::M;
         }
         if let Some(icon) = self.icon {
             let at = Rect::from_center_size(pos2(left + size::icon() / 2.0, middle), Vec2::splat(size::icon()));
-            icon::paint(ui.painter(), at, icon, size::icon(), faded(if self.on { look.hold } else { look.icon }, self.off));
+            icon::paint(ui.painter(), way.rect(at), icon, size::icon(), faded(if self.on { look.hold } else { look.icon }, self.off));
             left = at.right() + part::S;
         }
         if let Some((width, paint)) = self.paint {
-            paint(ui, Rect::from_min_max(pos2(left, rect.top()), pos2(left + width, rect.bottom())));
+            paint(ui, way.rect(Rect::from_min_max(pos2(left, rect.top()), pos2(left + width, rect.bottom()))));
             left += width + part::S;
         }
 
@@ -225,33 +226,34 @@ impl<'a> Row<'a> {
             for icon in self.icons.into_iter().rev().filter(|_| shows) {
                 let at = Rect::from_min_size(pos2(right - side, middle - side / 2.0), Vec2::splat(side));
                 right = at.left();
-                chosen = icon.show(ui, at).or(chosen);
+                chosen = icon.show(ui, way.rect(at)).or(chosen);
             }
             chosen
         });
         turn = icon.map(RowTurn::Icon).or(turn);
         if let Some((sign, colour, name)) = self.sign {
             let at = Rect::from_min_size(pos2(right - size::icon(), middle - size::icon() / 2.0), Vec2::splat(size::icon()));
-            icon::paint(ui.painter(), at, sign, size::icon(), faded(colour, self.off));
-            super::super::tip(ui, ("row.sign", self.id), at, name);
+            icon::paint(ui.painter(), way.rect(at), sign, size::icon(), faded(colour, self.off));
+            super::super::tip(ui, ("row.sign", self.id), way.rect(at), name);
             right = at.left() - part::S;
         }
         if let Some((width, paint)) = self.end {
-            paint(ui, Rect::from_min_max(pos2(right - width, rect.top()), pos2(right, rect.bottom())));
+            paint(ui, way.rect(Rect::from_min_max(pos2(right - width, rect.top()), pos2(right, rect.bottom()))));
             right -= width + part::S;
         }
         if !self.quiet.is_empty() {
             let at = pos2(right - part::XS, middle);
-            right = say(ui, at, Align2::RIGHT_CENTER, self.quiet, font(part::TEXT), faded(look.quiet, self.off)).left() - part::S;
+            let said = say(ui, way.pos(at), way.anchor(Align2::RIGHT_CENTER), self.quiet, font(part::TEXT), faded(look.quiet, self.off));
+            right = way.rect(said).left() - part::S;
         }
         if let Some(paint) = self.drawn {
-            paint(ui, Rect::from_min_max(pos2(left, rect.top()), pos2(right.max(left), rect.bottom())));
+            paint(ui, way.rect(Rect::from_min_max(pos2(left, rect.top()), pos2(right.max(left), rect.bottom()))));
             return (tip(ui, response, self.name, ""), turn);
         }
         let ink = faded(look.text, self.off);
         let laid = lay_in(ui.painter(), self.name, font(part::TEXT), ink, right - left);
         let cut = laid.elided;
-        ui.painter().galley(Align2::LEFT_CENTER.anchor_size(pos2(left, middle), laid.size()).min, laid, ink);
+        ui.painter().galley(way.rect(Align2::LEFT_CENTER.anchor_size(pos2(left, middle), laid.size())).min, laid, ink);
         (if cut { tip(ui, response, self.name, "") } else { response }, turn)
     }
 }
@@ -297,18 +299,19 @@ fn pressed(ui: &Ui, response: &Response) -> Option<RowTurn> {
     }
 }
 
-/// The small quiet words over a list: what its columns are, or how many it has.
+/// The small quiet words over a list: what its columns are, or how many it has. `left` stands where one begins to read.
 pub fn over_list(ui: &mut Ui, left: &str, right: &str) {
     let look = Look::of(ui);
     let rect = ui.allocate_space(vec2(ui.available_width(), part::over_list())).1;
     let rect = over_margins(ui, rect).shrink2(vec2(part::SIDE, 0.0));
-    let face = font(part::OVER_LIST);
+    let (way, face) = (Way::of(rect), font(part::OVER_LIST));
     let end = if right.is_empty() {
         rect.right()
     } else {
-        say(ui, rect.right_center(), Align2::RIGHT_CENTER, right, face.clone(), look.quiet).left() - part::M
+        way.rect(say(ui, way.pos(rect.right_center()), way.anchor(Align2::RIGHT_CENTER), right, face.clone(), look.quiet)).left() - part::M
     };
-    lay_line(ui, rect.left_center(), left, face, look.quiet, end - rect.left());
+    let room = way.rect(Rect::from_min_max(rect.min, pos2(end.max(rect.left()), rect.bottom())));
+    lay_line(ui, room.left_center(), left, face, look.quiet, room.width());
 }
 
 /// Where something that is dragged goes, beside or into the row under it.
@@ -498,11 +501,12 @@ impl<'a> LayerRow<'a> {
             Some(RowTurn::Press(keys)) => Some(LayerTurn::Press(keys)),
             _ => None,
         };
-        let middle = rect.center().y;
+        let (way, middle) = (Way::of(rect), rect.center().y);
         ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, look.rule());
 
         let eye = Rect::from_min_size(rect.min, vec2(part::EYE, rect.height()));
-        ui.painter().vline(eye.right() - 0.5, rect.y_range(), look.rule());
+        ui.painter().vline(way.x(eye.right() - 0.5), rect.y_range(), look.rule());
+        let (eye, after) = (way.rect(eye), eye.right());
         let seen = self.eye.is_none_or(|(on, _)| on);
         if let Some((on, name)) = self.eye {
             // No eye says that it is hidden: only the pointer brings a pale one.
@@ -512,9 +516,11 @@ impl<'a> LayerRow<'a> {
             }
         }
 
-        let mut left = eye.right() + self.depth.min(DEEPEST) as f32 * part::STEP;
+        let mut left = after + self.depth.min(DEEPEST) as f32 * part::STEP;
         let fold = Rect::from_min_size(pos2(left, rect.top()), vec2(part::FOLD, rect.height()));
+        left = fold.right();
         if let Some(open) = self.fold {
+            let fold = way.rect(fold);
             let chevron = press_on(ui, fold, ui.scope_id().with("fold"), self.name, true, open);
             icon::paint(ui.painter(), fold, if open { Icon::Down } else { Icon::Fold }, part::CHEVRON, look.quiet);
             focus_ring(ui, &chevron, fold.shrink(3.0), look);
@@ -522,10 +528,11 @@ impl<'a> LayerRow<'a> {
                 turn = Some(LayerTurn::Fold);
             }
         }
-        left = fold.right();
         if let Some(paint) = self.thumb {
             let [wide, high] = part::THUMBNAIL;
             let at = Rect::from_min_size(pos2(left, middle - high / 2.0), vec2(wide, high));
+            left = at.right() + part::INSET;
+            let at = way.rect(at);
             let mut picture = ui.new_child(UiBuilder::new().max_rect(at).id_salt("thumb"));
             if !seen {
                 picture.multiply_opacity(part::HIDDEN);
@@ -533,7 +540,6 @@ impl<'a> LayerRow<'a> {
             picture.painter().rect(at, part::BOX_CORNER, look.paper, look.rule(), StrokeKind::Inside);
             picture.set_clip_rect(ui.clip_rect().intersect(at.shrink(1.0)));
             paint(&picture, at.shrink(2.0));
-            left = at.right() + part::INSET;
         }
 
         let mut right = rect.right() - part::XS;
@@ -543,35 +549,34 @@ impl<'a> LayerRow<'a> {
                 (_, true) => Some((Icon::Unlocked, look.quiet)),
                 _ => None,
             };
-            if toggle(ui, end(&mut right, middle), "lock", (shown, on, name)) {
+            if toggle(ui, way.rect(end(&mut right, middle)), "lock", (shown, on, name)) {
                 turn = Some(LayerTurn::Lock(!on));
             }
         }
         if let Some((on, name)) = self.export {
             let shown = Some(if on { (Icon::Export, look.hold) } else { (Icon::ExportOff, look.quiet) });
-            if toggle(ui, end(&mut right, middle), "export", (shown, on, name)) {
+            if toggle(ui, way.rect(end(&mut right, middle)), "export", (shown, on, name)) {
                 turn = Some(LayerTurn::Export(!on));
             }
         }
         if !self.value.is_empty() {
-            right = say(ui, pos2(right - part::XS, middle), Align2::RIGHT_CENTER, self.value, font(part::TEXT), look.quiet).left() - part::S;
+            let at = way.pos(pos2(right - part::XS, middle));
+            right = way.rect(say(ui, at, way.anchor(Align2::RIGHT_CENTER), self.value, font(part::TEXT), look.quiet)).left() - part::S;
         }
         let shows = !self.renaming && (self.on || over || (!self.icons.is_empty() && stays(ui, response.id)));
         for icon in std::mem::take(&mut self.icons).into_iter().rev().filter(|_| shows) {
-            if let Some(id) = icon.show(ui, end(&mut right, middle)) {
+            if let Some(id) = icon.show(ui, way.rect(end(&mut right, middle))) {
                 turn = Some(LayerTurn::Icon(id));
             }
         }
 
-        let name = Rect::from_min_max(pos2(left, rect.top()), pos2(right.max(left), rect.bottom()));
+        let name = way.rect(Rect::from_min_max(pos2(left, rect.top()), pos2(right.max(left), rect.bottom())));
         let mut cut = false;
         if self.renaming {
             turn = rename(ui, name, self.name).or(turn);
         } else {
             let ink = if seen { look.text } else { look.text.gamma_multiply(part::HIDDEN) };
-            let laid = lay_in(ui.painter(), self.name, font(part::TEXT), ink, name.width());
-            cut = laid.elided;
-            ui.painter().galley(Align2::LEFT_CENTER.anchor_size(name.left_center(), laid.size()).min, laid, ink);
+            cut = super::super::write_line(ui, name.left_center(), self.name, font(part::TEXT), ink, name.width());
         }
         self.dropped(ui, rect);
         (if cut || !self.key.is_empty() { tip(ui, response, self.name, self.key) } else { response }, turn)
@@ -580,7 +585,7 @@ impl<'a> LayerRow<'a> {
     /// The mark of where something goes.
     fn dropped(&self, ui: &Ui, rect: Rect) {
         let line = Stroke::new(2.0, Look::of(ui).hold);
-        let across = (rect.left() + part::EYE)..=rect.right();
+        let across = Way::of(rect).rect(rect.with_min_x(rect.left() + part::EYE)).x_range();
         match self.drop {
             Some(Edge::Above) => ui.painter().hline(across, rect.top() + 1.0, line),
             Some(Edge::Below) => ui.painter().hline(across, rect.bottom() - 1.0, line),
@@ -590,7 +595,7 @@ impl<'a> LayerRow<'a> {
     }
 }
 
-/// The next room for an icon at the end of a row; `right` goes before it.
+/// The next room for an icon at the end of a row, counted from the left; `right` goes before it.
 fn end(right: &mut f32, middle: f32) -> Rect {
     let side = part::row_icon();
     let at = Rect::from_min_size(pos2(*right - side, middle - side / 2.0), Vec2::splat(side));
@@ -733,6 +738,7 @@ impl<'a> Strip<'a> {
         let high = part::strip();
         // The glyphs stand out over the margin, so that the first drawing begins on it.
         let area = ui.available_rect_before_wrap().expand2(vec2(part::XS, 0.0));
+        let way = Way::of(area);
         let number = |left: usize| format!("+{left}");
         let number_wide = |left: usize| lay(ui.painter(), &number(left), bold(part::OVER_LIST), look.quiet).size().x.ceil() + 2.0 * part::XS;
         let kept = number_wide(self.names.len()).max(part::STRIP_LEAST);
@@ -752,13 +758,13 @@ impl<'a> Strip<'a> {
             }
             let rect = Rect::from_min_size(at, vec2(wide, high));
             at.x = rect.right() + GAP;
-            cells.push((name, rect));
+            cells.push((name, way.rect(rect)));
         }
         let rest = self.names.len().saturating_sub(cells.len());
         if rest > 0 && self.wrap && at.x > area.left() && at.x + kept > area.right() {
             at = pos2(area.left(), at.y + high + GAP);
         }
-        let more = Rect::from_min_size(at, vec2(number_wide(rest).max(part::STRIP_LEAST), high));
+        let more = way.rect(Rect::from_min_size(at, vec2(number_wide(rest).max(part::STRIP_LEAST), high)));
         ui.allocate_space(vec2(ui.available_width(), at.y + high - area.top()));
 
         let (mut pick, mut dragged) = (None, None);
@@ -810,12 +816,12 @@ pub fn empty(ui: &mut Ui, words: &str) {
     let look = Look::of(ui);
     let line = Rect::from_min_size(ui.available_rect_before_wrap().min, vec2(ui.available_width(), part::row()));
     let line = over_margins(ui, line).shrink2(vec2(part::SIDE, 0.0));
-    let laid = ui.painter().layout(words.to_string(), font(part::TEXT), look.quiet, line.width());
+    let laid = lay_lines(ui.painter(), words, font(part::TEXT), look.quiet, line.width());
     let high = laid.size().y.max(part::row());
     let response = ui.allocate_response(vec2(ui.available_width(), high), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, words));
     let rect = Rect::from_min_size(line.min, vec2(line.width(), high));
-    ui.painter().galley(Align2::LEFT_CENTER.anchor_size(rect.left_center(), laid.size()).min, laid, look.quiet);
+    ui.painter().galley(Way::of(rect).rect(Align2::LEFT_CENTER.anchor_size(rect.left_center(), laid.size())).min, laid, look.quiet);
 }
 
 /// The room to drop something in. A press on it does the same by a dialog.
@@ -834,7 +840,9 @@ pub fn drop_zone(ui: &mut Ui, icon: Icon, words: &str) -> Response {
     let laid = lay_in(ui.painter(), words, font(part::TEXT), look.quiet, rect.width() - size::icon() - 3.0 * part::M);
     let left = rect.center().x - (size::icon() + part::M + laid.size().x) / 2.0;
     let sign = Rect::from_center_size(pos2(left + size::icon() / 2.0, rect.center().y), Vec2::splat(size::icon()));
-    icon::paint(ui.painter(), sign, icon, size::icon(), look.icon);
-    ui.painter().galley(Align2::LEFT_CENTER.anchor_size(pos2(sign.right() + part::M, rect.center().y), laid.size()).min, laid, look.quiet);
+    let way = Way::of(rect);
+    icon::paint(ui.painter(), way.rect(sign), icon, size::icon(), look.icon);
+    let words = way.rect(Align2::LEFT_CENTER.anchor_size(pos2(sign.right() + part::M, rect.center().y), laid.size()));
+    ui.painter().galley(words.min, laid, look.quiet);
     response
 }

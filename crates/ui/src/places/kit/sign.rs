@@ -9,6 +9,7 @@ use egui::{Align2, Color32, Id, Pos2, Rect, Response, Role, Sense, StrokeKind, U
 use super::controls::focus_ring;
 use super::icon::{self, Icon};
 use super::text::{lay, say};
+use super::way::Way;
 use super::{KitWords, key, named, press};
 use crate::places::tokens::{Look, font, gap, size};
 
@@ -23,15 +24,18 @@ pub fn mark_width(ui: &Ui, text: &str) -> f32 {
     size::icon() + BETWEEN + lay(ui.painter(), text, font(size::SMALL), Look::of(ui).text).size().x
 }
 
-/// Draws `icon` and `text` from `at`, the middle of their left end; returns where they stand.
+/// Draws `icon` and `text` in the room [`mark_width`] wide from `at`, the middle of its left end; returns where they stand. The
+/// icon comes first as one reads.
 pub fn mark(ui: &Ui, at: Pos2, icon: Icon, text: &str, colour: Color32) -> Rect {
     let side = size::icon();
     let square = Rect::from_min_size(pos2(at.x, at.y - side / 2.0), Vec2::splat(side));
+    let way = Way::of(Rect::from_min_size(square.min, vec2(mark_width(ui, text), side)));
+    let (words, square) = (way.pos(pos2(square.right() + BETWEEN, at.y)), way.rect(square));
     icon::paint(ui.painter(), square, icon, side, colour);
     if text.is_empty() {
         return square;
     }
-    square.union(say(ui, pos2(square.right() + BETWEEN, at.y), Align2::LEFT_CENTER, text, font(size::SMALL), colour))
+    square.union(say(ui, words, way.anchor(Align2::LEFT_CENTER), text, font(size::SMALL), colour))
 }
 
 /// [`mark`] in a row, called `name`.
@@ -41,7 +45,8 @@ pub fn sign(ui: &mut Ui, icon: Icon, text: &str, name: &str, colour: Color32) ->
     let response = ui.interact(rect, ui.scope_id().with(("sign", key(ui, name))), Sense::hover());
     let label = if text.is_empty() { name.to_string() } else { named(ui, name, text) };
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &label));
-    mark(ui, rect.left_center(), icon, text, colour);
+    let drawn = Rect::from_min_size(rect.min, vec2(wide - gap::S, rect.height()));
+    mark(ui, Way::of(rect).rect(drawn).left_center(), icon, text, colour);
     response.on_hover_text(name)
 }
 

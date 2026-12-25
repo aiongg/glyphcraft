@@ -11,6 +11,7 @@ use serde_json::Value;
 use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::places::kit::panel::{self, Button, List, Number, Text, Turn, follow};
+use crate::places::kit::{self, Way};
 use crate::places::tokens::{Look, font, part};
 use crate::places::{Ask, PlaceCx};
 
@@ -200,7 +201,7 @@ impl Fields {
 
 /// Words over as many lines as they need: what is wrong with the fields above them.
 pub fn lines(ui: &mut Ui, words: &str, colour: Color32) {
-    let galley = ui.painter().layout(words.to_string(), font(part::TEXT), colour, ui.available_width());
+    let galley = kit::lay_lines(ui.painter(), words, font(part::TEXT), colour, ui.available_width());
     let rect = ui.allocate_space(galley.size()).1;
     ui.painter().galley(rect.min, galley, colour);
 }
@@ -209,7 +210,7 @@ pub fn lines(ui: &mut Ui, words: &str, colour: Color32) {
 pub fn button(ui: &mut Ui, button: Button<'_>) -> Response {
     let row = panel::one(ui);
     let rect = Rect::from_min_size(row.min, vec2(button.width(ui).min(row.width()), row.height()));
-    button.show(ui, rect)
+    button.show(ui, Way::of(row).rect(rect))
 }
 
 #[cfg(test)]

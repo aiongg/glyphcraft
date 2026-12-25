@@ -39,8 +39,8 @@ use crate::canvas::{hinting, hoi};
 use crate::places::PlaceCx;
 use crate::places::edit::Canvas;
 use crate::places::edit::bar::{self, act, build, builder, grid, icon, icons, label, line, number, option, set, shown};
-use crate::places::kit::Icon;
 use crate::places::kit::panel::{Button, Choice, IconButton, List, Number, Segment, Slider, Turn, follow};
+use crate::places::kit::{Icon, way};
 use crate::places::properties::arrange;
 use crate::places::properties::hand::Hand;
 use crate::places::shared::axis_names;
@@ -188,6 +188,15 @@ fn transformation(cx: &mut PlaceCx<'_>, id: &str, mut extra: Value) -> Option<Ms
     model.targets.as_ref().map(|targets| targets.run(id, extra))
 }
 
+/// `buttons`, which name sides of the drawing, in the order the bar takes them so that they stand from the left in every
+/// language.
+fn from_the_left<T>(mut buttons: [T; 2]) -> [T; 2] {
+    if way::from_right() {
+        buttons.reverse();
+    }
+    buttons
+}
+
 fn select(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     let on = shown(cx, "view.showBoundingBox");
     if icon(ui, IconButton::new(Icon::Bbox, words.bbox.as_str()).key("Ctrl Alt Shift B").on(on)) {
@@ -198,10 +207,10 @@ fn select(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     let (none, one) = (model.targets.is_none(), model.boolean.is_none());
     let only = every_master::at_hand(cx.old_window())
         .map(|(_, name)| craft::i18n::fmt(Env::of(ui).words::<EveryMasterWords>().only_in.as_str(), &[("master", name.as_str())]));
-    for (sign, name, id) in [
+    for (sign, name, id) in from_the_left([
         (Icon::MirrorAcross, words.flip_across.as_str(), "transform.mirrorHorizontal"),
         (Icon::MirrorDown, words.flip_down.as_str(), "transform.mirrorVertical"),
-    ] {
+    ]) {
         if let Some(reach) = builder(ui, IconButton::new(sign, name).off(none), only.as_deref()) {
             // Selected corner components flip where they are.
             let corners = cx.old_window().models.palette.transform.corners.as_ref().map(|corners| Msg::run(id, corners.with(json!({}))));
@@ -424,7 +433,8 @@ fn thickness(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
         Segment::icon(Edges::Both, Icon::StrokeCenter, words.both_sides.as_str()),
         Segment::icon(Edges::Right, Icon::StrokeRight, words.right_side.as_str()),
     ];
-    if let Some(to) = icons(ui, Some(now.edges), &edges) {
+    // The left side is the left segment in every language.
+    if let Some(to) = way::as_it_is(|| icons(ui, Some(now.edges), &edges)) {
         set(cx, "edges", json!(to));
     }
 }
@@ -500,10 +510,10 @@ fn rotate(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     let (angle, none) = (model.rotate, model.targets.is_none());
     let field = Number::new(words.angle.as_str(), Some(angle)).icon(Icon::Angle).unit("°").range(-MAX_ANGLE..=MAX_ANGLE);
     setting(ui, cx, field.common(&[15.0, 30.0, 45.0, 90.0]), angle, |to| json!({ "rotate": to }));
-    for (sign, name, id) in [
+    for (sign, name, id) in from_the_left([
         (Icon::RotateCcw, words.turn_left.as_str(), "transform.rotateCounterclockwise"),
         (Icon::RotateCw, words.turn_right.as_str(), "transform.rotateClockwise"),
-    ] {
+    ]) {
         if icon(ui, IconButton::new(sign, name).off(none)) {
             transform(cx, id, json!({ "angle": angle }));
         }

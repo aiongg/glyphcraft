@@ -18,10 +18,10 @@ use crate::app::tongue::Tongue;
 use crate::places::compare::other::With;
 use crate::places::compare::rows::{Lead, PICTURES, weight_there};
 use crate::places::compare::{Answer, Compare, CompareWords, DISK, Item, VERSIONS};
-use crate::places::kit::Icon;
 use crate::places::kit::panel::{
     Button, Choice, HeadIcon, List, MenuRow, Row, RowTurn, Section, banner, body_and_foot, context_menu, empty, foot, long_list, one, row,
 };
+use crate::places::kit::{Icon, Way};
 use crate::places::shared::pan;
 use crate::places::tokens::{Look, part};
 use crate::places::{PlaceCx, Press, Seen, features, inset, weights};
@@ -244,7 +244,7 @@ fn stop(ui: &mut Ui, words: &CompareWords) -> Option<&'static str> {
     let right = line.right() - part::S;
     let wide = button.width(ui).min((right - line.left() - part::S).max(0.0));
     let rect = Rect::from_center_size(pos2(right - wide / 2.0, line.center().y), vec2(wide, part::field()));
-    button.show(ui, rect).clicked().then_some(STOP)
+    button.show(ui, Way::of(line).rect(rect)).clicked().then_some(STOP)
 }
 
 /// The list of what differs.

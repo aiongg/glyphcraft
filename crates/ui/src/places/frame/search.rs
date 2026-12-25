@@ -18,7 +18,7 @@ use crate::icons;
 use crate::places::edit::frame::panels;
 use crate::places::edit::tool::TOOLS;
 use crate::places::glyphs::data::own_of;
-use crate::places::kit::{self, Icon, lay_line, say};
+use crate::places::kit::{self, Icon, Way, lay_line, say};
 use crate::places::shared::language_list::key_of;
 use crate::places::shared::ready_sets::{Ready, ReadyWords};
 use crate::places::tokens::{Look, font, part, size};
@@ -468,10 +468,11 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
             }
             let first = turn(ui, &mut places.search, lines.len());
             if list.is_empty() {
+                let way = Way::of(sheet);
                 say(
                     ui,
-                    sheet.min + vec2(part::S + part::M, head() + size::row(ROW) / 2.0),
-                    Align2::LEFT_CENTER,
+                    way.pos(sheet.min + vec2(part::S + part::M, head() + size::row(ROW) / 2.0)),
+                    way.anchor(Align2::LEFT_CENTER),
                     words.nothing.as_str(),
                     font(part::TEXT),
                     look.quiet,
@@ -485,8 +486,9 @@ pub fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
                 let i = match *line {
                     Line::Answer(i) => i,
                     Line::Head(group) => {
-                        let at = rect.left_center() + vec2(part::M, 0.0);
-                        say(ui, at, Align2::LEFT_CENTER, group.title(&words), font(part::OVER_LIST), look.quiet);
+                        let way = Way::of(rect);
+                        let at = way.pos(rect.left_center() + vec2(part::M, 0.0));
+                        say(ui, at, way.anchor(Align2::LEFT_CENTER), group.title(&words), font(part::OVER_LIST), look.quiet);
                         continue;
                     }
                 };
@@ -559,8 +561,9 @@ fn row(ui: &Ui, rect: Rect, answer: &Answer, words: &SearchWords, look: &Look) {
     let faint = |colour: Color32| if answer.off { look.quiet } else { colour };
     let side = size::icon();
     let icon = Rect::from_min_size(pos2(rect.left() + part::M, rect.center().y - side / 2.0), vec2(side, side));
+    let way = Way::of(rect);
     if let Some(name) = drawing(&answer.goal) {
-        icons::paint(ui.painter(), icon.center(), name, side, faint(look.icon));
+        icons::paint(ui.painter(), way.pos(icon.center()), name, side, faint(look.icon));
     }
     let (left, right) = (icon.right() + part::M, rect.right() - part::M);
     let colour = faint(look.text);
@@ -569,8 +572,9 @@ fn row(ui: &Ui, rect: Rect, answer: &Answer, words: &SearchWords, look: &Look) {
     // The name keeps at least half of the row.
     let whole = end;
     let end = kit::text::lay_in(ui.painter(), whole, font(part::TEXT), look.quiet, (room - name).max(room / 2.0));
-    lay_line(ui, pos2(left, rect.center().y), &answer.words, font(part::TEXT), colour, room - end.size().x);
-    let at = Align2::RIGHT_CENTER.anchor_size(pos2(right, rect.center().y), end.size());
+    let line = way.rect(Rect::from_min_size(pos2(left, rect.top()), vec2((room - end.size().x).max(0.0), rect.height())));
+    lay_line(ui, line.left_center(), &answer.words, font(part::TEXT), colour, line.width());
+    let at = way.rect(Align2::RIGHT_CENTER.anchor_size(pos2(right, rect.center().y), end.size()));
     kit::tell_cut(ui, at, &end, whole);
     ui.painter().galley(at.min, end, look.quiet);
 }

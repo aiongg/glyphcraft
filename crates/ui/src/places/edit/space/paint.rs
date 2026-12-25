@@ -335,7 +335,8 @@ pub(super) fn numbers(tool: &mut Space, ui: &mut Ui, canvas: &mut Canvas, cx: &m
         }
     }
     if tool.drag.is_some_and(|drag| drag.every) {
-        kit::mark(ui, pos2(own.min + INSIDE, foot + HIGH / 2.0), Icon::Weights, words.every_weight.as_str(), look.hold);
+        let at = pos2(own.min + INSIDE, foot + HIGH / 2.0);
+        kit::way::as_it_is(|| kit::mark(ui, at, Icon::Weights, words.every_weight.as_str(), look.hold));
     }
     let under = widened(own, SIGNS);
     let mut agreed = None;

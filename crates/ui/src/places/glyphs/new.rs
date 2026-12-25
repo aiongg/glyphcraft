@@ -13,7 +13,7 @@ use super::dialog;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::places::frame::Places;
 use crate::places::kit::panel::{self, Button, DialogPress, Text};
-use crate::places::kit::say;
+use crate::places::kit::{Way, say};
 use crate::places::properties::p02_glyph::shown_code;
 use crate::places::shared::cell::{self, Cell};
 use crate::places::shared::store::View;
@@ -138,20 +138,22 @@ pub(crate) fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
             window.begun |= typed.has_focus;
             typed_enter = enter && typed.has_focus;
             let line = ui.allocate_space(vec2(ui.available_width(), LINE)).1;
-            let look = Look::of(ui);
+            let (look, way) = (Look::of(ui), Way::of(line));
             if let Ok(What::New { name, code } | What::There { name, code }) = &what {
                 // Pale while the font does not have it.
                 let color = if matches!(what, Ok(What::There { .. })) { ui.visuals().text_color() } else { look.quiet.gamma_multiply(0.5) };
                 if let (Ok(What::There { name, .. }), Some(view)) = (&what, &view) {
                     // The font's own drawing.
-                    let room = Rect::from_min_size(line.min, vec2(LINE, LINE));
+                    let room = way.rect(Rect::from_min_size(line.min, vec2(LINE, LINE)));
                     let at = Cell { room, base: room.center().y + SHOWN * 0.35, scale: SHOWN / (view.em() as f32).max(1.0) };
                     cell::letter(ui.painter(), look, view, ink, name, at, color);
                 } else if let Some(c) = code.and_then(char::from_u32) {
-                    say(ui, line.left_center() + vec2(LINE / 2.0, 0.0), Align2::CENTER_CENTER, &c.to_string(), font(SHOWN), color);
+                    let at = way.pos(line.left_center() + vec2(LINE / 2.0, 0.0));
+                    say(ui, at, Align2::CENTER_CENTER, &c.to_string(), font(SHOWN), color);
                 }
                 let code = code.map(|c| format!("  U+{c:04X}")).unwrap_or_default();
-                say(ui, line.left_center() + vec2(LINE + part::M, 0.0), Align2::LEFT_CENTER, &format!("{name}{code}"), font(part::TEXT), look.quiet);
+                let at = way.pos(line.left_center() + vec2(LINE + part::M, 0.0));
+                say(ui, at, way.anchor(Align2::LEFT_CENTER), &format!("{name}{code}"), font(part::TEXT), look.quiet);
             }
             if let Some(why) = &reason {
                 dialog::refusal(ui, why);

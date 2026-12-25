@@ -26,6 +26,7 @@ use super::line::{Line, Stage};
 use super::order::{self, Kind};
 use super::scripts::is_drawn;
 use super::store::{Drawn, View};
+use crate::places::kit::Way;
 use crate::places::kit::text::{lay, number};
 use crate::places::properties::p02_glyph::shown_code;
 use crate::places::tokens::{Look, font, gap, size};
@@ -355,8 +356,8 @@ pub fn fitted(painter: &Painter, look: &Look, view: &View, ink: &Ink, name: &str
     ink.letter(painter, &drawn, origin, scale, colour);
 }
 
-/// Draws the glyphs `names` beside each other, `size` points to the em, from the left end of `room` on and around its
-/// middle: as many as fit, then an ellipsis for the others.
+/// Draws the glyphs `names` beside each other, `size` points to the em, from the end of `room` where one begins to read and
+/// around its middle: as many as fit, then an ellipsis for the others. They are a list; [`line`] draws a text.
 pub fn row<'n>(
     painter: &Painter,
     look: &Look,
@@ -371,17 +372,19 @@ pub fn row<'n>(
     let apart = size * APART;
     let dots = lay(painter, "\u{2026}", font(size), colour);
     let mut names = names.into_iter().peekable();
+    let way = Way::of(room);
     let mut left = room.left();
     while let Some(name) = names.next() {
         let wide = width(painter, look, view, name, size, scale);
         let after = if names.peek().is_some() { apart + dots.size().x } else { 0.0 };
         if left + wide + after > room.right() {
             if left + dots.size().x <= room.right() {
-                painter.galley(pos2(left, room.center().y - dots.size().y / 2.0), dots, colour);
+                let at = way.rect(Rect::from_min_size(pos2(left, room.center().y - dots.size().y / 2.0), dots.size()));
+                painter.galley(at.min, dots, colour);
             }
             return;
         }
-        let cell = Rect::from_min_max(pos2(left, room.top()), pos2(left + wide, room.bottom()));
+        let cell = way.rect(Rect::from_min_max(pos2(left, room.top()), pos2(left + wide, room.bottom())));
         letter(painter, look, view, ink, name, Cell { room: cell, base, scale }, colour);
         left += wide + apart;
     }

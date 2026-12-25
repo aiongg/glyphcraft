@@ -16,7 +16,7 @@ use crate::panels::font_info::code_editor::{self, Room};
 use crate::places::PlaceCx;
 use crate::places::glyphs::data::STANDARD;
 use crate::places::kit::panel::{Button, IconButton, Segment, segments};
-use crate::places::kit::{self, Icon, lay_line, say};
+use crate::places::kit::{self, Icon, Way, lay_line, say, way};
 use crate::places::proof::effects;
 use crate::places::shared::doc::Doc;
 use crate::places::tokens::{Look, bold, font, part};
@@ -61,7 +61,7 @@ impl FeaturesPlace {
             top += part::S;
             let name = says(&words, joined, &single);
             let button = Button::new(&name).icon(Icon::Joined);
-            let rect = Rect::from_min_size(pos2(room.left() + part::L, top), vec2(button.width(ui), part::field()));
+            let rect = Way::of(room).rect(Rect::from_min_size(pos2(room.left() + part::L, top), vec2(button.width(ui), part::field())));
             if button.show(ui, rect).clicked() {
                 self.rules.cancel();
                 let command = renamed(&cx.view.doc.font.features, &entry.key, (joined, single.as_str()));
@@ -98,25 +98,29 @@ impl FeaturesPlace {
     /// The choice between the rules and the code, and the lock of what the app writes.
     fn entry_head(&mut self, ui: &mut Ui, entry: &EntryPane, rect: Rect, cx: &mut PlaceCx<'_>, (words, rule_words): (&FeaturesWords, &RuleWords)) {
         let look = Look::of(ui);
-        let y = rect.center().y;
+        let (way, y) = (Way::of(rect), rect.center().y);
         let mut left = rect.left() + part::L;
         if entry.key.kind == EntryKind::Class {
-            left = say(ui, pos2(left, y), Align2::LEFT_CENTER, &format!("@{}", entry.key.name), bold(part::TITLE), look.text).right();
+            let (at, anchor) = (way.pos(pos2(left, y)), way.anchor(Align2::LEFT_CENTER));
+            left = way.rect(say(ui, at, anchor, &format!("@{}", entry.key.name), bold(part::TITLE), look.text)).right();
         } else {
             let at = Rect::from_min_size(pos2(left, y - part::field() / 2.0), vec2(VIEWS, part::field()));
             let making = self.rules.draft.is_some();
-            let views = [Segment::words(false, words.rules.as_str()).key("→"), Segment::words(true, words.code.as_str()).key("C").off(making)];
-            if let Some(code) = segments(ui, at, Some(self.rules.code && !making), &views) {
+            let key = if way.turns() { "←" } else { "→" };
+            let views = [Segment::words(false, words.rules.as_str()).key(key), Segment::words(true, words.code.as_str()).key("C").off(making)];
+            if let Some(code) = segments(ui, way.rect(at), Some(self.rules.code && !making), &views) {
                 self.rules.code = code;
             }
             left = at.right();
         }
         if self.rules.book.cut {
-            lay_line(ui, pos2(left + part::L, y), rule_words.cut.as_str(), font(part::TEXT), look.quiet, rect.right() - left - 60.0);
+            let wide = rect.right() - left - 60.0;
+            let at = way.rect(Rect::from_min_size(pos2(left + part::L, y), vec2(wide, 0.0))).left_center();
+            lay_line(ui, at, rule_words.cut.as_str(), font(part::TEXT), look.quiet, wide);
         }
         if entry.automatic {
             let at = Rect::from_center_size(pos2(rect.right() - part::L - part::slot() / 2.0, y), Vec2::splat(part::slot()));
-            if IconButton::new(Icon::Lock, words.by_hand.as_str()).show(ui, at).clicked() {
+            if IconButton::new(Icon::Lock, words.by_hand.as_str()).show(ui, way.rect(at)).clicked() {
                 cx.run("font.features.setAutomatic", entry.key.with(&[("automatic", json!(false))]));
             }
         }
@@ -126,16 +130,18 @@ impl FeaturesPlace {
     /// A feature that is no entry of the font: where it is written, and the way there.
     fn filed(&mut self, ui: &mut Ui, filed: &Filed, head: Rect, cx: &mut PlaceCx<'_>, words: &FeaturesWords) {
         let look = Look::of(ui);
-        let (left, y) = (head.left() + part::L, head.center().y);
+        let (way, left, y) = (Way::of(head), head.left() + part::L, head.center().y);
         let title = effects::name_in(&cx.app.tongue, &filed.tag);
-        let end = say(ui, pos2(left, y), Align2::LEFT_CENTER, &title, bold(part::TITLE), look.text).right();
+        let end = way.rect(say(ui, way.pos(pos2(left, y)), way.anchor(Align2::LEFT_CENTER), &title, bold(part::TITLE), look.text)).right();
         let mark = if filed.file { &words.in_file } else { &words.in_shared };
         let button = Button::new(words.go_shared.as_str());
         let wide = button.width(ui);
         let at = Rect::from_min_size(pos2(head.right() - part::L - wide, y - part::field() / 2.0), vec2(wide, part::field()));
-        lay_line(ui, pos2(end + part::M, y), mark.as_str(), font(part::TEXT), look.quiet, at.left() - end - 2.0 * part::M);
+        let room = at.left() - end - 2.0 * part::M;
+        let from = way.rect(Rect::from_min_size(pos2(end + part::M, y), vec2(room, 0.0))).left_center();
+        lay_line(ui, from, mark.as_str(), font(part::TEXT), look.quiet, room);
         ui.painter().hline(head.x_range(), head.bottom() - 0.5, look.rule());
-        if button.show(ui, at).clicked() {
+        if button.show(ui, way.rect(at)).clicked() {
             self.files.chosen = None;
             self.rules.code = true;
             cx.edit(select_entries(std::slice::from_ref(&filed.entry)));
@@ -146,9 +152,12 @@ impl FeaturesPlace {
     fn code(&mut self, ui: &mut Ui, entry: &EntryPane, rect: Rect, cx: &mut PlaceCx<'_>) {
         let chosen = self.rules.chosen.as_ref().filter(|c| c.rule.entry == entry.key);
         let mark = chosen.map(|c| c.rule.range);
-        let out = kit::part(ui, rect, "code", Layout::top_down(egui::Align::Min), |ui| {
-            let room = Room { top: ui.cursor().min.y, height: rect.height(), under: 0.0, mark };
-            code_editor::view(ui, entry, room)
+        // Code is written from the left in every language.
+        let out = way::as_it_is(|| {
+            kit::part(ui, rect, "code", Layout::top_down(egui::Align::Min), |ui| {
+                let room = Room { top: ui.cursor().min.y, height: rect.height(), under: 0.0, mark };
+                code_editor::view(ui, entry, room)
+            })
         });
         cx.old_window().sent.extend(out.sent);
         let caret = out.selection.map(|s| s.caret);

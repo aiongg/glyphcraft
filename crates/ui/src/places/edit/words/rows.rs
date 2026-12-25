@@ -18,7 +18,7 @@ use super::super::texts::spell;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::IconButton;
 use crate::places::kit::text::say_on;
-use crate::places::kit::{Icon, press_on};
+use crate::places::kit::{Icon, Way, press_on};
 use crate::places::shared::cell;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::order::Flow;
@@ -107,6 +107,7 @@ impl Lines {
             }
             crate::places::kit::controls::focus_ring(ui, &response, area, look);
             let line = self.kept.get(spelled).or_else(|| self.before.get(spelled)).cloned().unwrap_or_else(|| Rc::new(plain(&cx.view, items)));
+            // A text stands where its script begins, whatever the language of the window.
             let left = if line.rtl { row.right() - line.length as f32 * scale } else { row.left() };
             let base = row.center().y + LETTERS * BASE;
             let painter = ui.painter().with_clip_rect(clip.intersect(area));
@@ -147,6 +148,8 @@ impl Lines {
             if over {
                 let side = part::slot();
                 let end = Rect::from_center_size(pos2(area.right() - part::S - side / 2.0, area.center().y), vec2(side, side));
+                // Away from where the text begins.
+                let end = if line.rtl { Way::of(area).rect(end) } else { end };
                 ui.painter().rect_filled(end, 0.0, if on { look.soft } else { look.hover });
                 added = ui.push_id(("add text", id, *at), |ui| IconButton::new(Icon::LineAdd, dress.add).show(ui, end).clicked()).inner;
             }

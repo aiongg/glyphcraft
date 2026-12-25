@@ -21,7 +21,7 @@ use std::sync::Arc;
 use craft::ui::dialog::{DialogHost, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
-use egui::{Rect, ScrollArea, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
+use egui::{Align, Layout, Rect, ScrollArea, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use glyphcraft_engine::cmd::import_drawings::{Drawings, Existing, Item, Kind, MAX_IMPORT_FILES, Part, Plan, Settings, Size, Width, room_in};
 use glyphcraft_engine::cmd::stroke::shown_layer_outline;
 use glyphcraft_engine::model::glyphdata::GlyphData;
@@ -34,8 +34,8 @@ use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::canvas::tools;
 use crate::places::glyphs::dialog;
-use crate::places::kit;
 use crate::places::kit::panel::{self, Button, Choice, DialogPress, List, Number, Segment, Text, Turn};
+use crate::places::kit::{self, Way, way};
 use crate::places::shared::ink::Ink;
 use crate::places::shared::store::Drawn;
 use crate::places::tokens::{Look, font, part};
@@ -357,11 +357,12 @@ fn view(ui: &mut Ui, work: &mut Work, words: &ImportOutlinesWords) -> Done {
         let left = SETTINGS.min(ui.available_width() / 2.0);
         ui.spacing_mut().item_spacing.x = part::DIALOG_SIDE;
         ui.horizontal_top(|ui| {
-            ui.vertical(|ui| {
+            let column = way::layout(Layout::top_down(Align::Min));
+            ui.with_layout(column, |ui| {
                 ui.set_width(left);
                 form(ui, work, words, &mut done);
             });
-            ui.vertical(|ui| pictures(ui, work, words, &mut done));
+            ui.with_layout(column, |ui| pictures(ui, work, words, &mut done));
         });
     });
     let count = work.plan.count();
@@ -476,6 +477,7 @@ fn pictures(ui: &mut Ui, work: &mut Work, words: &ImportOutlinesWords, done: &mu
                     break;
                 }
                 let rect = Rect::from_min_size(pos2(row.left() + nth as f32 * (cell + GAP), row.top()), vec2(cell, high - GAP));
+                let rect = Way::of(row).rect(rect);
                 panel::salted(ui, ("importOutlines.file", at), |ui| file(ui, rect, at, work, words, done));
             }
         }

@@ -407,7 +407,7 @@ impl Place for Marks {
         if IconButton::new(Icon::AllMasters, words.every_master.as_str()).key("Ctrl Shift E").on(every).off(!many).next(ui, 28.0).clicked() {
             change_every(cx);
         }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.with_layout(kit::from_end(egui::Align::Center), |ui| {
             let width = ui.available_width().min(250.0);
             let rect = ui.allocate_space(vec2(width, part::field())).1;
             let number = Number::new(words.size.as_str(), Some(f64::from(self.size)))

@@ -20,7 +20,7 @@ use super::words::{KINDS, RuleWords};
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{Button, Choice, List};
-use crate::places::kit::{self, Icon, lay_line, press, say};
+use crate::places::kit::{self, Icon, Way, lay_line, press, say, way};
 use crate::places::proof::set::Setting;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::language_list::Listing;
@@ -131,8 +131,12 @@ fn offer(ui: &mut Ui, view: &View, cx: &PlaceCx<'_>, (id, name): (Id, &str), let
     ui.painter().rect(rect, look.radius, ground, look.control_edge(response.hovered()), egui::StrokeKind::Inside);
     let pen = Pen { painter: ui.painter().with_clip_rect(ui.clip_rect().intersect(rect)), view, ink: cx.ink, look, size: SMALL_LETTERS };
     let set = super::book::Set { text: String::new(), class: None, count: letters.len(), glyphs: letters.to_vec() };
-    let end = pen.set(&set, (rect.left() + gap::S, rect.center().y), FEW, look.ink);
-    say(ui, pos2(rect.left() + gap::S + end + gap::S, rect.center().y), Align2::LEFT_CENTER, label, font(size::SMALL), look.quiet);
+    let y = rect.center().y;
+    let from = pen.begin(rect.shrink2(vec2(gap::S, 0.0)), |pen| pen.set(&set, (0.0, y), FEW, look.ink));
+    let end = pen.set(&set, (from, y), FEW, look.ink);
+    let way = Way::of(rect);
+    let after = way.pos(pos2(rect.left() + gap::S + end + gap::S, y));
+    say(ui, after, way.anchor(Align2::LEFT_CENTER), label, font(size::SMALL), look.quiet);
     Some(response.on_hover_text(name))
 }
 
@@ -258,7 +262,8 @@ impl Rules {
         if draft.change.is_some() {
             // The command that changes a rule leaves its kind as it is.
             let rect = ui.allocate_space(vec2(ui.available_width(), size::control())).1;
-            say(ui, rect.left_center(), Align2::LEFT_CENTER, words.kind(now), bold(size::TEXT), look.text);
+            let way = Way::of(rect);
+            say(ui, way.pos(rect.left_center()), way.anchor(Align2::LEFT_CENTER), words.kind(now), bold(size::TEXT), look.text);
             return None;
         }
         let kinds: Vec<Choice<(What, bool)>> = KINDS.iter().map(|k| Choice::new(*k, words.kind(*k))).collect();
@@ -286,35 +291,46 @@ impl Rules {
         for part in draft.parts().into_iter().filter(|p| *p != Part::Results) {
             order.extend((0..draft.slots(part).len()).map(|at| (part, at)));
         }
-        if draft.to_left {
+        // The places stand as the letters do in a text, and the row turns as a whole.
+        if draft.to_left != way::from_right() {
             order.reverse();
         }
         let results = if draft.what == What::Not { 0 } else { draft.results.len() };
-        order.extend((0..results).map(|at| (Part::Results, at)));
+        order.extend((0..results).map(|at| (Part::Results, if way::from_right() { results - 1 - at } else { at })));
         let arrow = if results > 0 { ARROW } else { 0.0 };
         let count = order.len().max(1) as f32;
         let width = ((ui.available_width() - arrow - gap::S * (count - 1.0)) / count).clamp(*SLOT.start(), *SLOT.end());
         let height = CAPTION + size::row(FIELD) + PICTURE;
         let mut act = None;
         let mut typing = false;
-        egui::ScrollArea::horizontal().id_salt("slots").auto_shrink([false, true]).max_height(height).show(ui, |ui| {
+        let scroll = egui::ScrollArea::horizontal().id_salt("slots").auto_shrink([false, true]).max_height(height);
+        // It begins at the end where one begins to read. egui scrolls to what goes over the right end of its layout only.
+        let scroll = scroll.stick_to_right(way::from_right());
+        let least = if way::from_right() { ui.available_width() } else { 0.0 };
+        let show = |ui: &mut Ui| {
             let look = Look::of(ui);
-            let all = ui.allocate_space(vec2(width * count + gap::S * (count - 1.0) + arrow, height)).1;
+            let all = ui.allocate_space(vec2((width * count + gap::S * (count - 1.0) + arrow).max(least), height)).1;
+            let way = Way::of(all);
             let mut x = all.left();
             for (i, (part, at)) in order.iter().copied().enumerate() {
                 if part == Part::Results && i + results == order.len() {
                     let middle = pos2(x + arrow / 2.0 - gap::S / 2.0, all.top() + CAPTION + size::row(FIELD) / 2.0);
                     let at = Rect::from_center_size(middle, egui::Vec2::splat(size::icon()));
-                    kit::icon::paint(ui.painter(), at, Icon::Becomes, size::icon(), look.icon);
+                    kit::icon::paint(ui.painter(), way.rect(at), Icon::Becomes, size::icon(), look.icon);
                     x += arrow;
                 }
                 let rect = Rect::from_min_size(pos2(x, all.top()), vec2(width, height));
                 x += width + gap::S;
-                let (found, has) = self.slot(ui, rect, draft, (part, at), view, cx, words);
+                let (found, has) = self.slot(ui, way.rect(rect), draft, (part, at), view, cx, words);
                 act = found.or(act.take());
                 typing |= has;
             }
-        });
+        };
+        if way::from_right() {
+            ui.with_layout(Layout::top_down(Align::Min), |ui| scroll.show(ui, show));
+        } else {
+            scroll.show(ui, show);
+        }
         let enter = ui.input(|i| i.key_pressed(Key::Enter));
         if enter && (typing || self.typing) && self.want.is_some() {
             act = Some(Act::Keep);
@@ -351,10 +367,13 @@ impl Rules {
         let field = Rect::from_min_size(pos2(rect.left(), top.bottom()), vec2(rect.width(), size::row(FIELD)));
         let below = Rect::from_min_max(pos2(rect.left(), field.bottom()), rect.max);
         let colour = if held { look.hold } else { look.quiet };
-        lay_line(ui, top.left_center(), caption, font(size::SMALL), colour, top.width() - if more { size::icon_button() } else { 0.0 });
+        let way = Way::of(rect);
+        let wide = top.width() - if more { size::icon_button() } else { 0.0 };
+        let from = way.rect(Rect::from_min_max(top.min, pos2(top.left() + wide, top.bottom()))).left_center();
+        lay_line(ui, from, caption, font(size::SMALL), colour, wide);
         let id = ui.scope_id().with(("slot", part, at));
         if more {
-            let end = Rect::from_min_max(pos2(top.right() - 22.0, top.top()), top.max);
+            let end = way.rect(Rect::from_min_max(pos2(top.right() - 22.0, top.top()), top.max));
             let response = press(ui, end, id.with("more"), &kit::named(ui, words.more_beside.as_str(), caption), true);
             let ink = if response.hovered() { look.hold } else { look.quiet };
             kit::icon::paint(ui.painter(), end, Icon::Plus, size::icon(), ink);
@@ -364,8 +383,11 @@ impl Rules {
         }
         if let Some(fixed) = &slot.fixed {
             ui.painter().rect_filled(field, look.radius, look.hover);
-            lay_line(ui, field.left_center() + vec2(gap::S, 0.0), &fixed.set.says(), font(size::TEXT), look.text, field.width() - 36.0);
-            let end = Rect::from_min_max(pos2(field.right() - 28.0, field.top()), field.max);
+            let wide = field.width() - 36.0;
+            let left = field.left() + gap::S;
+            let from = way.rect(Rect::from_min_max(pos2(left, field.top()), pos2(left + wide, field.bottom()))).left_center();
+            lay_line(ui, from, &fixed.set.says(), font(size::TEXT), look.text, wide);
+            let end = way.rect(Rect::from_min_max(pos2(field.right() - 28.0, field.top()), field.max));
             let response = press(ui, end, id.with("clear"), &kit::named(ui, words.clear.as_str(), caption), true);
             kit::icon::paint(ui.painter(), end, Icon::Close, size::icon(), if response.hovered() { look.hold } else { look.quiet });
             if response.on_hover_text(words.clear.as_str()).clicked() {
@@ -385,7 +407,7 @@ impl Rules {
         }
         let pen = Pen { painter: ui.painter().with_clip_rect(ui.clip_rect().intersect(below)), view, ink: cx.ink, look, size: LETTERS };
         let run = slot.run;
-        pen.sets(&slot.shown(&view.doc), to_left && run, (below.left() + gap::XS, below.center().y), 5, look.ink);
+        pen.sets(&slot.shown(&view.doc), to_left && run, below.shrink2(vec2(gap::XS, 0.0)), 5, look.ink);
         (act, has)
     }
 
@@ -475,7 +497,7 @@ impl Rules {
         if let Some(answer) = &self.refused {
             refused = Some(says_refused(answer, words, &cx.app.tongue));
         }
-        ui.allocate_ui_with_layout(vec2(ui.available_width(), size::control() + 2.0), Layout::left_to_right(Align::Center), |ui| {
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), size::control() + 2.0), kit::from_start(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = gap::S;
             let keep = if draft.change.is_some() { &words.keep_change } else { &words.keep };
             if press_words(ui, Button::new(keep.as_str()).main().key("Enter").off(command.is_err() || refused.is_some())) {

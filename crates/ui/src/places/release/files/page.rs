@@ -15,7 +15,7 @@ use super::{FOLDERS, Files, FilesWords, Outcome, label, listed, plan, steps, var
 use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::places::kit::panel::{self, Button, Row, Section};
-use crate::places::kit::{self, Chip, Icon};
+use crate::places::kit::{self, Chip, Icon, Way};
 use crate::places::release::parts;
 use crate::places::release::work::Running;
 use crate::places::shared::line::Line;
@@ -210,7 +210,7 @@ fn chip(cx: &PlaceCx<'_>, name: &Arc<str>) -> Chip {
     Chip { name: Arc::clone(name), under: cx.view.doc.show(name), loose: true, tip: name.to_string(), ..Chip::default() }
 }
 
-/// `letters` at `weight`, from the left of `room`.
+/// `letters` at `weight`, at the start of `room`.
 fn sample(ui: &Ui, cx: &PlaceCx<'_>, weight: &Weight, letters: &[Arc<str>], room: Rect, colour: Color32) {
     parts::set(ui, cx, &Line::at(&cx.view, weight, letters), room, SAMPLE_SIZE, colour);
 }
@@ -224,14 +224,15 @@ fn weigh(ui: &Ui, bytes: u64, words: &FilesWords) -> String {
     unit.fill(&[("n", n.unwrap_or_else(|| format!("{size:.decimals$}")).as_str())])
 }
 
-/// Buttons beside each other from the left, each as wide as its words. Gives the place of the one that was pressed.
+/// Buttons beside each other from where one begins to read, each as wide as its words. Gives the place of the one that was
+/// pressed.
 fn side_by_side<'a>(ui: &mut Ui, all: impl Iterator<Item = Button<'a>>) -> Option<usize> {
     let row = panel::one(ui);
     let (mut left, mut pressed) = (row.left(), None);
     for (nth, button) in all.enumerate() {
         let at = Rect::from_min_size(pos2(left, row.top()), vec2(button.width(ui), row.height()));
         left = at.right() + part::S;
-        if button.show(ui, at).clicked() {
+        if button.show(ui, Way::of(row).rect(at)).clicked() {
             pressed = Some(nth);
         }
     }
@@ -255,13 +256,13 @@ fn left_out(ui: &mut Ui, styles: &[String], words: &FilesWords) {
 fn came_of(ui: &mut Ui, out: &Outcome, ended: &str, words: &FilesWords) {
     let t = Tongue::of(ui);
     parts::told(ui, "head", ended, font(part::TEXT), Look::of(ui).text);
-    for error in out.errors.iter().take(MESSAGES) {
-        head(ui, Icon::Fault, &plain_text::refusal(&t, error, None));
+    for (nth, error) in out.errors.iter().take(MESSAGES).enumerate() {
+        ui.push_id(("error", nth), |ui| head(ui, Icon::Fault, &plain_text::refusal(&t, error, None)));
     }
     and_more(ui, out.errors.len(), MESSAGES, words);
     left_out(ui, &out.left_out, words);
-    for warning in out.warnings.iter().take(MESSAGES) {
-        head(ui, Icon::Warning, &plain_text::refusal(&t, warning, None));
+    for (nth, warning) in out.warnings.iter().take(MESSAGES).enumerate() {
+        ui.push_id(("warning", nth), |ui| head(ui, Icon::Warning, &plain_text::refusal(&t, warning, None)));
     }
     and_more(ui, out.warnings.len(), MESSAGES, words);
 }

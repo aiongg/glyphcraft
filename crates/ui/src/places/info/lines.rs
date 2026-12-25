@@ -17,9 +17,8 @@ use glyphcraft_model::{Font, Master, Metrics, metric};
 use serde_json::{Value, json};
 
 use super::fields::{self, Fields};
-use crate::places::kit;
-use crate::places::kit::Icon;
 use crate::places::kit::panel::{self, Button, HeadIcon, Number, Section, Strip, StripPick};
+use crate::places::kit::{self, Icon, Way};
 use crate::places::release::work::{Checked, Desk};
 use crate::places::shared::line::{Line, Stage};
 use crate::places::tokens::{Look, font as face, part};
@@ -256,11 +255,13 @@ fn value_row(
 ) {
     let row = panel::one(ui);
     let rect = Rect::from_min_max(pos2((row.right() - FIELD).max(row.center().x), row.top()), row.max);
-    kit::lay_line(ui, row.left_center(), name, face(part::TEXT), Look::of(ui).quiet, rect.left() - row.left() - part::M);
+    let (way, wide) = (Way::of(row), rect.left() - row.left() - part::M);
+    let before = way.rect(Rect::from_min_max(row.min, pos2(row.left() + wide, row.bottom())));
+    kit::lay_line(ui, before.left_center(), name, face(part::TEXT), Look::of(ui).quiet, wide);
     let first = all.first().map(|(lines, _)| (of.get)(lines));
     let now = first.filter(|first| all.iter().all(|(lines, _)| (of.get)(lines) == *first));
     let number = Number::new(name, now).range(of.range.0..=of.range.1).decimals(0);
-    if let Some(turn) = fields.number(ui, of.key, number, rect, words.wrong.as_str()) {
+    if let Some(turn) = fields.number(ui, of.key, number, way.rect(rect), words.wrong.as_str()) {
         fields.turn(cx, of.key, LinesWords::english().step.as_str(), turn, |to| change(font, |lines| (of.put)(lines, to)));
     }
     fields.fault(ui, of.key);

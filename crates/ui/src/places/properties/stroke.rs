@@ -16,10 +16,10 @@ use super::hand::Hand;
 use super::nodes::every;
 use crate::app::models::palette::StrokeModel;
 use crate::places::PlaceCx;
-use crate::places::kit::Icon;
 use crate::places::kit::panel::{
     Button, Choice, HeadIcon, IconButton, List, Number, Section, Segment, Turn, follow, one, row, salted, segments, switch,
 };
+use crate::places::kit::{Icon, Way, way};
 use crate::places::tokens::part;
 
 craft::ui::words! {
@@ -140,7 +140,8 @@ fn plain(ui: &mut Ui, cx: &mut PlaceCx<'_>, lines: &Lines<'_>, stroke: &StrokeMo
         Segment::icon(100, Icon::StrokeRight, words.right.as_str()).off(colored),
     ];
     let now = stroke.position.and_then(|now| [-100, 0, 100].into_iter().find(|side| (f64::from(*side) - now).abs() < 1e-6));
-    if let Some(side) = segments(ui, rect, now, &sides) {
+    // The left and the right of the line, as they are drawn.
+    if let Some(side) = way::as_it_is(|| segments(ui, rect, now, &sides)) {
         act = Some(lines.set(json!({ "position": side })));
     }
     if stroke.any_open {
@@ -180,6 +181,7 @@ fn advanced(ui: &mut Ui, cx: &mut PlaceCx<'_>, lines: &Lines<'_>, stroke: &Strok
     let rect = row(ui, words.height.as_str());
     let slot = Rect::from_center_size(pos2(rect.right() + part::OUT - part::slot() / 2.0, rect.center().y), vec2(part::slot(), part::slot()));
     let field = Rect::from_min_max(rect.min, pos2(slot.left() - part::XS, rect.bottom()));
+    let (field, slot) = (Way::of(rect).rect(field), Way::of(rect).rect(slot));
     let height = Number::new(words.height.as_str(), stroke.height.or(stroke.width)).range(THICK.0..=THICK.1);
     if let Some(turn) = height.show(ui, field) {
         lines.number(cx, "height", turn);

@@ -47,7 +47,7 @@ use crate::canvas;
 use crate::canvas::camera::Camera;
 use crate::canvas::text;
 use crate::canvas::tools::{ToolInput, bridge};
-use crate::places::kit;
+use crate::places::kit::{self, way};
 use crate::places::shared::missing;
 use crate::places::tokens::Look;
 use crate::places::weights::stem::Stems;
@@ -346,7 +346,8 @@ impl Draw {
             aside,
             under: &under,
         };
-        let id = kit::part(ui, room, "canvas", Layout::top_down(egui::Align::Min), |ui| time("canvas", || canvas::show(ui, &mut props, sent)));
+        let layout = Layout::top_down(egui::Align::Min);
+        let id = way::as_it_is(|| kit::part(ui, room, "canvas", layout, |ui| time("canvas", || canvas::show(ui, &mut props, sent))));
         self.canvas = Some(id);
         used::reads_keys(ui.ctx(), cx.slot, id);
         if !(self.clean || self.types) {
