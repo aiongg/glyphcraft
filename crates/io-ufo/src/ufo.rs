@@ -1980,7 +1980,13 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
     let default_now = if is_default { BTreeMap::new() } else { info_entries(font, default, &read_info).0 };
     // What the master itself states, without the font's.
     let own = Info { properties: master.properties.clone(), params: master.params.clone(), ..Default::default() };
-    let own_now = fontinfo::write(&own, f64::from(font.units_per_em), Some(&read_info)).0;
+    let mut own_now = fontinfo::write(&own, f64::from(font.units_per_em), Some(&read_info)).0;
+    // A name of which the master states another language alone still has the font's text.
+    for p in master.properties.0.iter().filter(|p| !glyphcraft_model::master_lists::states_default(p)) {
+        if let Some((key, ..)) = glyphcraft_model::ufo_instance::NAMES.iter().find(|(_, property, ..)| *property == p.key) {
+            own_now.remove(*key);
+        }
+    }
     // What the reader made of the two files. A font that an older version saved holds each list by the parts that differ.
     let mut as_read = Vec::new();
     if !is_default && from_ufo {

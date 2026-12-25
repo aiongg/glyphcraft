@@ -858,7 +858,7 @@ pub(crate) fn split(font: &Info, mine: Info, whole: bool) -> Info {
         whole_lists(font, &mine, &mut params);
         whole_names(font, &mine, &mut params)
     } else {
-        mine.properties.0.iter().filter(|p| font.properties.get(&p.key) != Some(p)).cloned().collect()
+        mine.properties.0.iter().filter(|p| font.properties.get(&p.key) != Some(*p)).cloned().collect()
     };
     if let Some(d) = mine.date.as_ref().filter(|d| font.date.as_ref() != Some(d))
         && let Some(t) = model_date_to_ufo(d)

@@ -6,7 +6,7 @@
 //! designspace's own dictionary goes over the interpolated values and under the instance's names;
 //! the instance's goes over everything, the OS/2 classes its location gives included.
 
-use glyphcraft_model::master_lists::{NAME_ENTRY, state_records};
+use glyphcraft_model::master_lists::{Laying, NAME_ENTRY};
 use glyphcraft_model::plist::{Dict, Value};
 use glyphcraft_model::{DEFAULT_LANGUAGE, Font, Instance, Localized, Param, Property, PropertyValue, is_ufo_family, metric};
 
@@ -42,20 +42,21 @@ pub fn apply(source: &Font, instance: usize, made: &mut Font, on_instance: Optio
         return;
     }
     let Some(inst) = source.instances.get(instance) else { return };
+    // Names and records go in beside those the master has.
+    let info = std::sync::Arc::clone(&made.info);
+    let laying = std::sync::Arc::make_mut(&mut made.masters).first_mut().map(|m| Laying::begin(&info, &mut m.properties, &m.params));
     if let Some(root) = dict(source.info.user_data.get(KEY)) {
         let mut root = root.clone();
         root.entries.retain(|(k, _)| !overridden_by_instance(k.as_str(), inst));
-        lay(&root, made, None, "the designspace's", warnings);
+        lay(&root, made, None, laying, "the designspace's", warnings);
     }
     if let Some(own) = dict(inst.user_data.get(KEY)) {
-        lay(own, made, on_instance, "the instance's", warnings);
+        lay(own, made, on_instance, laying, "the instance's", warnings);
     }
-    // Names and records went in beside the font's.
-    let info = std::sync::Arc::clone(&made.info);
-    if is_ufo_family(made.source.format)
+    if let Some(laying) = laying
         && let Some(master) = std::sync::Arc::make_mut(&mut made.masters).first_mut()
     {
-        state_records(&info, &master.properties, &mut master.params);
+        laying.end(&info, &mut master.properties, &mut master.params);
     }
 }
 
@@ -66,10 +67,10 @@ fn overridden_by_instance(key: &str, inst: &Instance) -> bool {
         || (key == "postscriptFontName" && has(&["postscriptFontName"]))
 }
 
-fn lay(dict: &Dict, made: &mut Font, on_instance: Option<usize>, whose: &str, warnings: &mut Vec<String>) {
+fn lay(dict: &Dict, made: &mut Font, on_instance: Option<usize>, laying: Option<Laying>, whose: &str, warnings: &mut Vec<String>) {
     let upm = f64::from(made.units_per_em);
     let (info, mut left_out) = fontinfo::overrides(dict, upm);
-    fields(dict, made, on_instance, &info, &mut left_out);
+    fields(dict, made, on_instance, laying, &info, &mut left_out);
     let more = left_out.len().saturating_sub(MAX_WARNINGS);
     warnings.extend(left_out.into_iter().take(MAX_WARNINGS).map(|w| format!("{whose} {KEY}: {w}; it was left out")));
     if more > 0 {
@@ -78,7 +79,7 @@ fn lay(dict: &Dict, made: &mut Font, on_instance: Option<usize>, whose: &str, wa
 }
 
 /// The keys the model holds in fields of its own, then the properties and parameters of `info`.
-fn fields(dict: &Dict, made: &mut Font, on_instance: Option<usize>, info: &Info, left_out: &mut Vec<String>) {
+fn fields(dict: &Dict, made: &mut Font, on_instance: Option<usize>, laying: Option<Laying>, info: &Info, left_out: &mut Vec<String>) {
     let wrong = |key: &str| format!("`{key}` has a value of the wrong type");
     let number = |key: &str| dict.get(key).and_then(Value::as_num).map(|n| n.as_f64()).filter(|n| n.is_finite());
     let text = |key: &str| dict.get(key).and_then(Value::as_str);
@@ -160,13 +161,20 @@ fn fields(dict: &Dict, made: &mut Font, on_instance: Option<usize>, info: &Info,
         std::sync::Arc::make_mut(&mut made.info).date = Some(date.clone());
     }
     let shared = std::sync::Arc::clone(&made.info);
+    let of_font = |key: &str| match laying {
+        Some(laying) => laying.from_font(&shared, key),
+        None => shared.properties.get(key).cloned(),
+    };
+    let mut of_master = Vec::new();
     if let Some(master) = std::sync::Arc::make_mut(&mut made.masters).first_mut() {
-        put(&mut master.properties.0, &mut master.params.0, &properties, info, |key| shared.properties.0.iter().find(|p| p.key == key).cloned());
+        put(&mut master.properties.0, &mut master.params.0, &properties, info, of_font);
+        of_master = master.properties.0.clone();
     }
     if let Some(i) = on_instance
         && let Some(inst) = std::sync::Arc::make_mut(&mut made.instances).get_mut(i)
     {
-        put(&mut inst.properties.0, &mut inst.params.0, &properties, info, |key| shared.properties.0.iter().find(|p| p.key == key).cloned());
+        // The master has each of these names by now, in the languages it goes out in.
+        put(&mut inst.properties.0, &mut inst.params.0, &properties, info, |key| of_master.iter().find(|p| p.key == key).cloned());
     }
 }
 

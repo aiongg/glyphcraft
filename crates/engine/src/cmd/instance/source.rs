@@ -36,7 +36,7 @@ use glyphcraft_format::output;
 use glyphcraft_interp::compat::{self, MasterPairs};
 use glyphcraft_interp::{Designspace, GlyphSources, UserLocation, doc_rules};
 use glyphcraft_model::attach::used_glyph;
-use glyphcraft_model::master_lists::{ADDED_PARAMS, SELECTION_FLAGS, state_records};
+use glyphcraft_model::master_lists::{ADDED_PARAMS, Laying, SELECTION_FLAGS};
 use glyphcraft_model::plist::xml;
 use glyphcraft_model::plist::{Number, Value as PValue};
 use glyphcraft_model::{Family, Font, Instance, Shape, SourceFormat};
@@ -862,6 +862,7 @@ fn custom_params(made: &mut Font, inst: &Instance, label: &str, warnings: &mut V
         ufo && SELECTION_FLAGS.contains(&p.name.as_str()) && !is_on(&p.value) && info.params.get(&p.name).is_some_and(is_on)
     };
     if let Some(master) = std::sync::Arc::make_mut(&mut made.masters).first_mut() {
+        let laying = ufo.then(|| Laying::begin(&info, &mut master.properties, &master.params));
         for p in params.iter().filter(|p| !NOT_CARRIED.contains(&p.name.as_str()) && !stays_on(p)) {
             // Every row counts.
             if ADDED_PARAMS.contains(&p.name.as_str()) {
@@ -879,8 +880,8 @@ fn custom_params(made: &mut Font, inst: &Instance, label: &str, warnings: &mut V
                 None => master.properties.0.push(prop.clone()),
             }
         }
-        if ufo {
-            state_records(&info, &master.properties, &mut master.params);
+        if let Some(laying) = laying {
+            laying.end(&info, &mut master.properties, &mut master.params);
         }
     }
     let mut renames = Renames::default();
@@ -1355,6 +1356,17 @@ mod tests {
         }
         let info: String = info.split_whitespace().collect();
         assert!(info.contains("<key>openTypeOS2Selection</key><array><integer>7</integer></array>"), "{info}");
+
+        // A master with records of its own has hidden the font's, which an entry does not bring back.
+        f = Font::new("Rows");
+        f.source.format = SourceFormat::Ufo;
+        let prevent = |id: &str| Param::new("Prevent Name ID", PValue::String(id.into()));
+        std::sync::Arc::make_mut(&mut f.info).params.0.extend([row("300; Font"), prevent("16")]);
+        std::sync::Arc::make_mut(&mut f.masters)[0].params.0.push(row("303; Own"));
+        inst.params.0 = vec![row("301; One"), prevent("17")];
+        custom_params(&mut f, &inst, "Rows", &mut Vec::new());
+        let rows: Vec<_> = f.masters[0].params.0.iter().filter_map(|p| p.value.as_str()).collect();
+        assert_eq!(rows, ["303; Own", "301; One", "16", "17"]);
     }
 
     /// glyphsLib's `test_rename_glyphs_components` and `test_rename_glyphs_missing_glyph_warns_and_skips`.

@@ -127,13 +127,34 @@ pub fn records_of(info: &FontInfo, skip: impl Fn(&str) -> bool) -> Vec<Param> {
     out
 }
 
+/// Whether the property states a text for all languages, so that a UFO has it under the name's own key.
+pub fn states_default(p: &Property) -> bool {
+    match &p.value {
+        PropertyValue::Localized(values) => values.iter().any(is_default),
+        PropertyValue::Single(_) => true,
+    }
+}
+
 /// Makes a master, whose entries so far add up with those of the font and whose names take the place of the font's in all
-/// languages, state every record it has, as a master of a UFO does. Whether anything changed.
-pub fn state_records(info: &FontInfo, properties: &Properties, params: &mut Params) -> bool {
-    let of_font = |key: &str| info.properties.get(key).map(|p| other_languages(p).collect::<Vec<_>>()).unwrap_or_default();
-    let differs = params.0.iter().any(|p| is_on(p, NAME_ENTRY)) || properties.0.iter().any(|p| other_languages(p).ne(of_font(&p.key)));
-    if !differs {
+/// languages, state its records as a master of a UFO does: all of them, or none where they are the font's. Whether anything
+/// changed.
+pub fn state_records(info: &FontInfo, properties: &mut Properties, params: &mut Params) -> bool {
+    if params.0.iter().any(|p| is_on(p, NAME_RECORDS)) {
         return false;
+    }
+    let of_font = |key: &str| info.properties.get(key).map(|p| other_languages(p).collect::<Vec<_>>()).unwrap_or_default();
+    let has_rows = params.0.iter().any(|p| is_on(p, NAME_ENTRY));
+    if !has_rows && properties.0.iter().all(|p| other_languages(p).eq(of_font(&p.key))) {
+        let mut changed = false;
+        for p in &mut properties.0 {
+            if let PropertyValue::Localized(values) = &mut p.value {
+                let before = values.len();
+                values.retain(is_default);
+                changed |= values.len() != before;
+            }
+        }
+        properties.0.retain(|p| !matches!(&p.value, PropertyValue::Localized(values) if values.is_empty()));
+        return changed;
     }
     let ids = |p: &Param| p.value.as_str().and_then(|text| text.split_once(';')).map(|(ids, _)| ids.trim().to_string());
     let own: Vec<Option<String>> = params.0.iter().filter(|p| is_on(p, NAME_ENTRY)).map(ids).collect();
@@ -147,6 +168,62 @@ pub fn state_records(info: &FontInfo, properties: &Properties, params: &mut Para
         changed = true;
     }
     changed
+}
+
+/// Makes a master state the `Prevent Name ID` rows of the font before its own, which so far add up with them. Whether
+/// anything changed.
+pub fn state_prevented(info: &FontInfo, params: &mut Params) -> bool {
+    let Some(at) = params.0.iter().position(|p| is_on(p, PREVENT_NAME)) else { return false };
+    let rows: Vec<Param> = info.params.0.iter().filter(|p| is_on(p, PREVENT_NAME)).cloned().collect();
+    let changed = !rows.is_empty();
+    params.0.splice(at..at, rows);
+    changed
+}
+
+/// A master of a UFO or a designspace over which the names, rows and flags of an entry are laid. An entry's rows add up with
+/// what the master has and its names take the place of the master's in all languages, while the records of such a master stand
+/// by themselves. So [`Laying::begin`] first gives each name of the master all the languages it has, and [`Laying::end`] makes
+/// the master state all its records again.
+#[derive(Clone, Copy, Debug)]
+pub struct Laying {
+    /// The master had records of its own, so the font's do not count.
+    own_records: bool,
+    own_prevented: bool,
+}
+
+impl Laying {
+    pub fn begin(info: &FontInfo, properties: &mut Properties, params: &Params) -> Self {
+        let out = Self { own_records: states_records(properties, params), own_prevented: params.0.iter().any(|p| is_on(p, PREVENT_NAME)) };
+        if !out.own_records {
+            let all = merged_names(&info.properties, properties, false);
+            for p in &mut properties.0 {
+                if let Some(q) = all.get(&p.key) {
+                    *p = q.clone();
+                }
+            }
+        }
+        out
+    }
+
+    /// The font's property `key` with the languages that count for the master.
+    pub fn from_font(self, info: &FontInfo, key: &str) -> Option<Property> {
+        let p = info.properties.get(key)?;
+        if !self.own_records {
+            return Some(p.clone());
+        }
+        merged_names(&Properties(vec![p.clone()]), &Properties::default(), true).0.pop()
+    }
+
+    pub fn end(self, info: &FontInfo, properties: &mut Properties, params: &mut Params) {
+        if !self.own_records {
+            state_records(info, properties, params);
+        } else if !states_records(properties, params) {
+            params.0.push(Param::new(NAME_RECORDS, Value::Array(Array::default())));
+        }
+        if !self.own_prevented {
+            state_prevented(info, params);
+        }
+    }
 }
 
 /// Which parameters of the font give way to the lists that a more specific level states, beside those of the same name.
@@ -232,13 +309,9 @@ pub fn into_ufo(font: &mut Font) -> bool {
     for i in 0..font.masters.len() {
         // A copy of the masters is made only for one that changes.
         let Some(m) = font.masters.get(i) else { continue };
-        let mut params = m.params.clone();
-        let mut differs = state_records(&info, &m.properties, &mut params);
-        if let Some(at) = params.0.iter().position(|p| is_on(p, PREVENT_NAME)) {
-            let rows: Vec<Param> = info.params.0.iter().filter(|p| is_on(p, PREVENT_NAME)).cloned().collect();
-            differs |= !rows.is_empty();
-            params.0.splice(at..at, rows);
-        }
+        let (mut properties, mut params) = (m.properties.clone(), m.params.clone());
+        let mut differs = state_records(&info, &mut properties, &mut params);
+        differs |= state_prevented(&info, &mut params);
         for name in SELECTION_FLAGS {
             if info.params.get(name).and_then(param_flag) == Some(true) {
                 let before = params.0.len();
@@ -247,7 +320,7 @@ pub fn into_ufo(font: &mut Font) -> bool {
             }
         }
         if differs && let Some(m) = Arc::make_mut(&mut font.masters).get_mut(i) {
-            m.params = params;
+            (m.properties, m.params) = (properties, params);
             changed = true;
         }
     }
