@@ -61,7 +61,7 @@ pub const SELECTION: &str = "openTypeOS2Selection";
 /// Languages whose value is a name's default rather than a record.
 const DEFAULT_LANGUAGES: [&str; 3] = [DEFAULT_LANGUAGE, "default", "ENG"];
 /// The family name's other languages have a property of their own.
-const FAMILY_NAMES: &str = "familyNames";
+pub const FAMILY_NAMES: &str = "familyNames";
 const FAMILY_NAME_ID: u16 = 1;
 
 fn is_on(p: &Param, name: &str) -> bool {
@@ -132,6 +132,26 @@ pub fn states_default(p: &Property) -> bool {
     match &p.value {
         PropertyValue::Localized(values) => values.iter().any(is_default),
         PropertyValue::Single(_) => true,
+    }
+}
+
+/// The text of a name that an export takes for all languages, where it states one.
+pub fn default_text(p: &Property) -> Option<&str> {
+    let text = match &p.value {
+        PropertyValue::Localized(values) => {
+            DEFAULT_LANGUAGES.iter().find_map(|language| values.iter().rev().find(|l| l.language == *language)).map(|l| l.value.as_str())
+        }
+        PropertyValue::Single(text) => Some(text.as_str()),
+    };
+    text.filter(|text| !text.is_empty())
+}
+
+/// Leaves a name its other languages alone; none for one that is the same in all.
+pub fn remove_default(p: &mut Property) {
+    if let PropertyValue::Localized(values) = &mut p.value {
+        values.retain(|l| !is_default(l));
+    } else {
+        p.value = PropertyValue::Localized(Vec::new());
     }
 }
 

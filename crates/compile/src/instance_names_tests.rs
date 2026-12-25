@@ -305,3 +305,42 @@ fn style_flags_of_a_master_do_not_reach_its_instances() {
     Arc::make_mut(&mut f.masters)[0].params.remove(STYLE_FLAGS);
     assert_eq!(build(&f, &master).selection().bits(), 0x40, "the font's own row is not read");
 }
+
+/// The family name of an export is the one stated nearest to it, in a property or a parameter, whatever version the file has:
+/// version 4 keeps the font's own name in `familyNames`, versions 2 and 3 in a key of its own.
+#[test]
+fn the_nearest_family_name_counts_in_every_version_of_a_file() {
+    for version in [2, 3, 4] {
+        for (stated, want) in [("font", "Slice Sans"), ("master", "Of Master"), ("instance", "Of Entry"), ("both", "Of Entry")] {
+            for as_param in [true, false] {
+                let mut f = font();
+                f.source.format = glyphcraft_model::SourceFormat::Glyphs;
+                f.source.glyphs_version = Some(version);
+                let own = if version == 4 { vec![("dflt", "Slice Sans"), ("FRA", "Tranche")] } else { vec![("FRA", "Tranche")] };
+                Arc::make_mut(&mut f.info).properties.0.push(localized("familyNames", &own));
+                let state = |properties: &mut glyphcraft_model::Properties, params: &mut glyphcraft_model::Params, name: &str| {
+                    if as_param {
+                        params.0.push(param("familyName", text(name)));
+                    } else {
+                        properties.set("familyNames", name, true);
+                    }
+                };
+                if ["master", "both"].contains(&stated) {
+                    let m = &mut Arc::make_mut(&mut f.masters)[0];
+                    state(&mut m.properties, &mut m.params, "Of Master");
+                }
+                let mut inst = instance("Regular");
+                if ["instance", "both"].contains(&stated) {
+                    state(&mut inst.properties, &mut inst.params, "Of Entry");
+                }
+                let target = add(&mut f, inst);
+                let out = build(&f, &target);
+                let of = format!("version {version}, stated by {stated}, as a parameter: {as_param}");
+                assert_eq!(out.name(1).as_deref(), Some(want), "{of}");
+                if as_param {
+                    assert_eq!(out.name_in(1, 0x40c).as_deref(), Some("Tranche"), "the other languages stay, {of}");
+                }
+            }
+        }
+    }
+}
