@@ -594,9 +594,12 @@ the held letter alone, and paints every other letter itself.
   the hand and the zoom of today's canvas do arrives after the pass and goes to the eye (`Place::view_moved`); so do all
   view commands (`Place::view`), those with numbers too: `view.setZoom`, `view.zoomToRect` and `view.scrollTo` are
   `Move::To`. A command that comes while a letter that was opened is still on its way waits for it (`Canvas::turn`), since that
-  letter gets a view of its own first; the next letter or press of the person ends the wait.
+  letter gets a view of its own first. A press, a key and a request for another letter drop what waits; another master, another
+  tool or a change of the font leaves it.
 - A command that goes to another letter or master in the `ViewState` leads Edit there, as soon as the outermost message is over
-  (`frame/old_window.rs`): the line in use goes to the master, and the letter is held or offered. Edit never reads the
+  (`frame/old_window.rs`): the line in use goes to the master, and the letter is held or offered. To a letter it goes with
+  every tool, to a master while one draws. A result of Font Audit opens its drawing in Edit from any place
+  (`frame::open_drawing`). Edit never reads the
   `ViewState` to learn where it stands. Between two masters the letter leads and a master does not.
 - `Tool::draws` says that the held letter is left out of the painted ones.
 - At a weight between two drawings the letters stay filled under the drawing tools too. A press or a drag on the held
