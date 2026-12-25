@@ -1110,18 +1110,11 @@ pub(super) struct Stage {
     outside_allowed: bool,
     /// (temporary, final) paths.
     staged: Vec<(std::path::PathBuf, std::path::PathBuf)>,
-    /// Index into `staged` by [`output_key`] of the final path, so a repeated name is found
+    /// Index into `staged` by [`same_file_key`](super::file_io::same_file_key) of the final path, so a repeated name is found
     /// without comparing it with every staged file.
     by_output: std::collections::HashMap<String, usize>,
     /// Folders this stage created, outermost first.
     made: Vec<std::path::PathBuf>,
-}
-
-/// The key under which two output paths that can name the same file meet: some file systems
-/// ignore case.
-#[cfg(not(target_arch = "wasm32"))]
-fn output_key(path: &std::path::Path) -> String {
-    path.to_string_lossy().to_lowercase()
 }
 
 /// `path` from the root of the file system, with `.` dropped and `..` taking off the folder before
@@ -1230,7 +1223,7 @@ impl Stage {
         // The names are compared as text above; a folder link on the way can still lead out of
         // the automation write root.
         crate::file_access::check_write(&target).map_err(|e| EngineError::Io(format!("cannot write {}: {e}", target.display())))?;
-        let key = output_key(&target);
+        let key = super::file_io::same_file_key(&target);
         let earlier = self.by_output.get(&key).copied();
         if let Some((tmp, _)) = earlier.and_then(|i| self.staged.get(i)) {
             if !output::diverted(&target) {
@@ -1283,7 +1276,7 @@ impl Stage {
 
     /// Rebuilds [`Self::by_output`] after `staged` changed other than at its end.
     fn reindex(&mut self) {
-        self.by_output = self.staged.iter().enumerate().map(|(i, (_, target))| (output_key(target), i)).collect();
+        self.by_output = self.staged.iter().enumerate().map(|(i, (_, target))| (super::file_io::same_file_key(target), i)).collect();
     }
 
     /// Creates `dir` and the folders above it that are missing, remembering each.

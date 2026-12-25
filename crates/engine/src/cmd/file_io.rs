@@ -8,6 +8,7 @@
 //! path is in the memory store (`files.put`), which reading and writing go through; staging a
 //! temporary file beside a target is refused there.
 
+use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 
 use glyphcraft_format::output;
@@ -355,6 +356,21 @@ pub fn create_output_dir(req: &OutputRequest) -> Result<Vec<PathBuf>> {
         return Err(EngineError::Io(format!("cannot create {}: {e}", dir.display())));
     }
     Ok(missing)
+}
+
+/// The key under which two output paths that can name the same file meet: some file systems
+/// ignore case.
+pub fn same_file_key(path: &Path) -> String {
+    path.to_string_lossy().to_lowercase()
+}
+
+/// Notes `out` among the outputs of a command that names a file after each of its `what`. The
+/// reason to refuse it when another of them goes to the same file ([`same_file_key`]).
+pub fn claim_output(claimed: &mut HashSet<String>, out: &Path, what: &str) -> std::result::Result<(), String> {
+    if claimed.insert(same_file_key(&resolved(out))) {
+        return Ok(());
+    }
+    Err(format!("two {what} would both be written to {} (names that differ only in upper and lower case count as one file)", out.display()))
 }
 
 /// `path` made absolute, with its longest existing part canonicalized (links followed) and the
