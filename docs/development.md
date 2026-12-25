@@ -23,9 +23,10 @@ Shipping builds use `--release`.
 
 ## Languages of the interface
 
-The window can show in the languages of [craft-i18n](https://github.com/storytold/craft-i18n) that
-have a `glyphcraft.tsv`. A build embeds them only when it is told where they are; without them the
-window is in English:
+The window can show in every language with a catalog in [`i18n/locales`](../i18n/README.md); a build
+embeds them. The texts that the Craft apps share, and the interface faces of other scripts, come from
+checkouts of [craft-i18n](https://github.com/storytold/craft-i18n) and craft-fonts, when the build is
+told where they are:
 
 ```sh
 CRAFT_I18N_DIR=/abs/craft-i18n CRAFT_FONTS_DIR=/abs/craft-fonts cargo build --release -p glyphcraft
