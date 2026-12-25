@@ -218,6 +218,20 @@ pub(crate) fn stamp_unread(path: &Path) -> Option<Stamp> {
     Some(s)
 }
 
+/// What the font or source at `path` looks like now, for one kept after it is read: taken before the read, it differs
+/// from a later one once the files changed. `None` when there is nothing there, and on the web, which reads no files.
+pub fn source_stamp(path: &Path) -> Option<Stamp> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        stamp_unread(path)
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = path;
+        None
+    }
+}
+
 /// The files and folders [`stamp_with`] looks at: the document's own file first.
 pub(crate) fn stamped_files(path: &Path, font: &Font, format: SourceFormat, written: &[String]) -> Vec<PathBuf> {
     let ufos = if format == SourceFormat::Designspace { designspace_ufos(path, font, written) } else { Vec::new() };
