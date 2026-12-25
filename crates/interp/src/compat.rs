@@ -597,16 +597,17 @@ pub fn scope(font: &Font, designspace: &Designspace) -> MasterPairs {
     };
     let settings: HashSet<usize> = variable_settings(font).into_iter().collect();
     let model = master_model(designspace);
-    // Settings that disable the same masters and carry the same Axis Mappings have the same
-    // masters: each such designspace is built once.
-    let mut setting_masters: HashMap<(Vec<String>, Option<String>), Vec<String>> = HashMap::new();
+    // Settings that disable the same masters, carry the same Axis Mappings and take the same of each axis have the
+    // same masters: each such designspace is built once.
+    let mut setting_masters: HashMap<(Vec<String>, Option<String>, String), Vec<String>> = HashMap::new();
     for i in 0..font.instances.len().min(MAX_INSTANCES) {
         if settings.contains(&i) {
             let key = font.instances.get(i).map(|inst| {
                 let mut disabled = params::disabled_masters(inst);
                 disabled.sort();
                 disabled.dedup();
-                (disabled, inst.params.get(params::AXIS_MAPPINGS).map(|v| format!("{v:?}")))
+                let mappings = inst.params.get(params::AXIS_MAPPINGS).map(|v| format!("{v:?}"));
+                (disabled, mappings, format!("{:?}", regions::setting_limits(font, i)))
             });
             let cached = key.as_ref().and_then(|k| setting_masters.get(k)).cloned();
             let masters: Vec<String> = match cached {
@@ -1010,6 +1011,27 @@ mod tests {
         let setting = Arc::make_mut(&mut font.instances).last_mut().unwrap();
         setting.params.set(crate::params::DISABLE_MASTERS, Value::String(glyphcraft_model::plist::Str::new("black")));
         assert_eq!(scope(&font, &ds).masters, ["thin", "regular"], "a master disabled by its id is not needed");
+    }
+
+    /// Two settings without parameters, one for each value of a discrete axis, need the masters of both.
+    #[test]
+    fn settings_at_other_values_of_a_discrete_axis_have_masters_of_their_own() {
+        let at = |id: &str, weight: f64, italic: f64| master(id, id, &[weight, italic]);
+        let masters = vec![at("thin", 100.0, 0.0), at("bold", 700.0, 0.0), at("thin italic", 100.0, 1.0), at("bold italic", 700.0, 1.0)];
+        let setting = |italic: f64| Instance {
+            name: format!("VF {italic}"),
+            kind: Some("variable".into()),
+            location: vec![100.0, italic],
+            ..Instance::default()
+        };
+        let all = ["thin", "bold", "thin italic", "bold italic"];
+        for (settings, needed) in [(vec![0.0, 1.0], &all[..]), (vec![1.0, 0.0], &all[..]), (vec![0.0], &all[..2]), (vec![1.0], &all[2..])] {
+            let instances = settings.iter().map(|italic| setting(*italic)).collect();
+            let mut font = font_with(&[("Weight", "wght"), ("Italic", "ital")], masters.clone(), instances, Vec::new());
+            font.axes[1].values = vec![0.0, 1.0];
+            let ds = Designspace::new(&font).unwrap();
+            assert_eq!(scope(&font, &ds).masters, needed, "{settings:?}");
+        }
     }
 
     #[test]
