@@ -326,6 +326,8 @@ impl Place for FeaturesPlace {
 
     fn another_font(&mut self) {
         self.properties = Properties::default();
+        self.rules.another_font();
+        self.pane.another_font();
     }
 
     fn parts(&self, _: &PlaceCx<'_>) -> Parts {

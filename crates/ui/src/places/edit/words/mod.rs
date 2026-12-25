@@ -226,6 +226,11 @@ fn spelled(doc: &Doc, row: &str, held: Option<&Held>) -> String {
 }
 
 impl Panel {
+    /// Another font is in front, which may keep the same text.
+    pub fn another_font(&mut self) {
+        self.on = None;
+    }
+
     fn show(&mut self, ui: &mut Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
         let words = Env::of(ui).words::<TextPanelWords>();
         self.says = Some(Arc::clone(&words));

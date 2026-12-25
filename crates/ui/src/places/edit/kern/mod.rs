@@ -1078,6 +1078,7 @@ impl Tool for Kern {
     fn another_font(&mut self) {
         (self.typing, self.picked) = (None, None);
         self.list.another_font();
+        self.group.another_font();
     }
 
     /// `pair` names the letters in the order one reads, as commands take them.

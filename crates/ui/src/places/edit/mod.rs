@@ -3070,7 +3070,9 @@ impl Place for Edit {
 
     fn another_font(&mut self) {
         self.panels.properties.another_font();
-        self.panels.palettes = panels::palettes::State::default();
+        self.panels.palettes = Default::default();
+        self.panels.history.another_font();
+        self.text_panel.another_font();
         self.lacks.another_font();
         self.tools.iter_mut().for_each(|tool| tool.another_font());
     }

@@ -119,6 +119,12 @@ pub struct Pane {
 }
 
 impl Pane {
+    /// Another font is in front, which may have entries with the same names in the same places.
+    pub fn another_font(&mut self) {
+        (self.edit, self.drag, self.reveal, self.menu) = (None, None, None, None);
+        self.ask_menu = false;
+    }
+
     pub fn searching(&self) -> bool {
         !self.find.trim().is_empty()
     }
