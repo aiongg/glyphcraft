@@ -24,7 +24,7 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::stroke::shown_outline;
 use glyphcraft_engine::interp_cache::{SessionInterpExt as _, parts_read, unblended};
 use glyphcraft_model::alternates::switches_at;
-use glyphcraft_model::{Font, Glyph, axes, metric};
+use glyphcraft_model::{Font, Glyph, Master, axes, metric};
 
 use super::doc::Doc;
 use super::weights::Weight;
@@ -109,8 +109,10 @@ impl WeightKey {
 struct Kept {
     drawn: Rc<Drawn>,
     made_of: Parts,
-    /// The masters it was read with.
-    masters: usize,
+    /// The masters it was read with, and the em its [`Drawn::id`] is measured in: what is worked out from a letter is kept
+    /// by that id, so another em is another letter.
+    masters: Arc<Vec<Master>>,
+    em: f64,
 }
 
 /// A letter to make at a place on the axes. At a drawn weight, `master` is what draws it when it cannot be made there.
@@ -140,7 +142,7 @@ pub struct Store {
 impl Kept {
     /// Whether the letter is still as `font` has it.
     fn holds(&self, font: &Font) -> bool {
-        self.masters == masters_of(font) && self.made_of.stand_in(font)
+        Arc::ptr_eq(&self.masters, &font.masters) && self.em == f64::from(font.units_per_em) && self.made_of.stand_in(font)
     }
 }
 
@@ -200,10 +202,6 @@ fn gone_on(location: &[f64], from: &[f64], to: &[f64]) -> Option<Vec<f64>> {
     }
     let there: Vec<f64> = location.iter().zip(from.iter().zip(to)).map(|(at, (from, to))| if at == from { *to } else { *at }).collect();
     (there != location).then_some(there)
-}
-
-fn masters_of(font: &Font) -> usize {
-    Arc::as_ptr(&font.masters) as usize
 }
 
 impl Store {
@@ -311,7 +309,7 @@ impl Store {
         if kept.len() > MAX_KEPT {
             kept.clear();
         }
-        kept.insert((at, Arc::clone(name)), Kept { drawn, made_of, masters: masters_of(font) });
+        kept.insert((at, Arc::clone(name)), Kept { drawn, made_of, masters: Arc::clone(&font.masters), em: f64::from(font.units_per_em) });
     }
 
     fn get(&self, font: &Font, weight: &Weight, name: &str) -> Rc<Drawn> {
@@ -340,7 +338,7 @@ impl Store {
         }
         let drawn = Rc::new(own(font, glyph, master));
         let made_of = Parts::of(font, glyph);
-        kept.insert(at, Kept { drawn: Rc::clone(&drawn), made_of, masters: masters_of(font) });
+        kept.insert(at, Kept { drawn: Rc::clone(&drawn), made_of, masters: Arc::clone(&font.masters), em: f64::from(font.units_per_em) });
         drawn
     }
 
@@ -601,9 +599,13 @@ mod tests {
         let kept = Kept {
             drawn: Rc::new(Drawn::new(BezPath::new(), 0.0)),
             made_of: Parts::of(&font, font.glyph("letter").unwrap()),
-            masters: masters_of(&font),
+            masters: Arc::clone(&font.masters),
+            em: f64::from(font.units_per_em),
         };
         assert!(kept.holds(&font));
+        let mut finer = font.clone();
+        finer.units_per_em *= 2;
+        assert!(!kept.holds(&finer), "what is measured in the em goes by the letter");
         for (name, holds) in [("letter", false), ("part", false), ("_corner.letter", false), ("_corner.part", false), ("other", true)] {
             let mut edited = font.clone();
             edited.glyph_mut(name).unwrap().layers[0].width += 10.0;
