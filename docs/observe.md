@@ -4441,7 +4441,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `font.features.complete` (M8, inferred, live): Complete Feature Code
   - Guess: Completion offers glyphs in rules, classes after @, lookups after `lookup`, number values after $ and inside ${…}, registered feature tags after `feature` and statement keywords (then glyphs) at the start of a statement, exact-case matches first; typing in each of these places in the reference app would settle its lists.
 - [ ] `font.features.previewName` (M8, handbook, live): Preview Glyph or Class
-  - Guess: A class entry wins over a class of the same name defined in code, and the first definition in code wins over later ones.
+  - Guess: An enabled class entry wins over a class of the same name defined in code, and the first definition in code wins over later ones.
   - Guess: Alt-clicking a lookup name shows its first 50 rules, whitespace collapsed and each cut at 300 characters.
   - Observe: In F1 (Latin features), Alt-click a class defined in the prefix, a markClass class and a lookup name in the code editor: note what each popover shows.
 - [ ] `font.features.highlight` (M8, inferred, live): Color Feature Code

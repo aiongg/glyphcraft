@@ -244,6 +244,36 @@ fn complete_offers_glyphs_classes_lookups_and_numbers_by_position() {
 }
 
 #[test]
+fn complete_offers_no_name_that_only_a_disabled_entry_defines() {
+    let mut s = Session::with_document();
+    run(&mut s, "font.features.addClass", json!({"name": "Upper", "code": "A B"}));
+    run(&mut s, "font.features.addPrefix", json!({"code": "lookup Smallcaps { sub a by A; } Smallcaps;"}));
+    run(&mut s, "font.features.addFeature", json!({"tag": "liga", "code": "sub f by f;"}));
+    let labels = |s: &mut Session, kind: &str, code: &str| -> Vec<String> {
+        let name = if kind == "feature" { "liga" } else { "" };
+        let p = json!({"kind": kind, "name": name, "index": 0, "position": code.len(), "code": code});
+        let r = run(s, "font.features.complete", p);
+        r["completions"].as_array().unwrap().iter().map(|c| c["label"].as_str().unwrap().to_string()).collect()
+    };
+    let prefix = s.font().unwrap().features.prefixes[0].name.clone();
+    let entries = json!([{"kind": "class", "name": "Upper"}, {"kind": "prefix", "name": prefix}]);
+    run(&mut s, "font.features.setDisabled", json!({"entries": entries, "disabled": true}));
+    assert!(labels(&mut s, "feature", "sub @Up").is_empty());
+    assert!(labels(&mut s, "feature", "lookup Sm").is_empty());
+}
+
+#[test]
+fn preview_name_shows_a_disabled_class_only_when_nothing_else_has_its_name() {
+    let mut s = Session::with_document();
+    run(&mut s, "font.features.addClass", json!({"name": "Upper", "code": "A B"}));
+    run(&mut s, "font.features.setDisabled", json!({"entries": [{"kind": "class", "name": "Upper"}], "disabled": true}));
+    let preview = |s: &mut Session| run(s, "font.features.previewName", json!({"name": "@Upper"}))["glyphs"].clone();
+    assert_eq!(preview(&mut s), json!(["A", "B"]));
+    run(&mut s, "font.features.addPrefix", json!({"code": "@Upper = [c];"}));
+    assert_eq!(preview(&mut s), json!(["c"]));
+}
+
+#[test]
 fn preview_name_lists_a_glyph_or_the_members_of_a_class() {
     let mut s = Session::with_document();
     run(&mut s, "font.features.addClass", json!({"name": "Lower", "code": "a b"}));

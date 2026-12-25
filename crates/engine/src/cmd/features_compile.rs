@@ -888,7 +888,8 @@ impl Names {
     fn of(font: &Font, replace: Option<(EntryRef, &str)>) -> Self {
         let glyphs = font.glyphs.as_arcs().iter().map(|g| g.name.clone()).collect();
         let mut definitions = Definitions::default();
-        for class in &font.features.classes {
+        // As the compiler reads them, a disabled entry defines nothing, save in the text being edited.
+        for class in font.features.classes.iter().filter(|c| !c.disabled) {
             definitions.add_class(&class.name);
         }
         let mut budget = MAX_NAME_SCAN_BYTES;
@@ -897,6 +898,7 @@ impl Names {
             for (index, e) in list.iter().enumerate() {
                 let code = match replace {
                     Some((entry, text)) if entry == (EntryRef { kind, index }) => text,
+                    _ if e.disabled => continue,
                     _ => e.code.as_str(),
                 };
                 if code.is_empty() || code.len() > budget {
@@ -1292,12 +1294,12 @@ enum ClassSource<'a> {
     Mark(&'a [(String, String)]),
 }
 
-/// The classes the name previews resolve, by name: the class entries (the first where names
-/// repeat), then the classes the code of prefix and feature entries defines, then its mark
-/// classes.
+/// The classes the name previews resolve, by name: the enabled class entries (the first where
+/// names repeat), then the classes the code of prefix and feature entries defines, then its mark
+/// classes, and last the disabled class entries, which compile to nothing but can be looked at.
 fn class_sources<'a>(features: &'a Features, bodies: &'a Bodies) -> HashMap<&'a str, ClassSource<'a>> {
     let mut out: HashMap<&str, ClassSource<'_>> = HashMap::new();
-    for c in &features.classes {
+    for c in features.classes.iter().filter(|c| !c.disabled) {
         out.entry(c.name.as_str()).or_insert(ClassSource::Entry(c));
     }
     for (name, body) in &bodies.classes {
@@ -1305,6 +1307,9 @@ fn class_sources<'a>(features: &'a Features, bodies: &'a Bodies) -> HashMap<&'a 
     }
     for (name, statements) in &bodies.mark_classes {
         out.entry(name.as_str()).or_insert(ClassSource::Mark(statements.as_slice()));
+    }
+    for c in &features.classes {
+        out.entry(c.name.as_str()).or_insert(ClassSource::Entry(c));
     }
     out
 }

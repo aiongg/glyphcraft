@@ -176,7 +176,11 @@ craft::ui::words! {
         by_ratio: "glyphcraftWeights.byRatio" = "Same ratio";
         by_ratio_tip: "glyphcraftWeights.byRatioTip" = "From style to style the stem grows by the same part of itself";
         steps_even: "glyphcraftWeights.stepsEven" = "The steps are even already";
-        steps_none: "glyphcraftWeights.stepsNone" = "This glyph has no even steps between the drawings";
+        steps_none: "glyphcraftWeights.stepsNone" =
+            "The styles stay: there is no place for even steps, or something on the axis is in the way";
+        /// Said when the other styles go to even steps.
+        steps_some: "glyphcraftWeights.stepsSome" =
+            "Some styles stay: there is no place for an even step, or something on the axis is in the way";
         take_places: "glyphcraftWeights.takePlaces" = "Take these places";
         leave_places: "glyphcraftWeights.leavePlaces" = "Leave them as they are";
         start_stays: "glyphcraftWeights.startStays" = "The font starts from this drawing, so it stays";

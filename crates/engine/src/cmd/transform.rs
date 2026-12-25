@@ -173,7 +173,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Transform Again",
             ["Path", "Transform"],
             Some("Cmd+D"),
-            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, matchLayers?: bool} runs the last flip, turn, scaling or slant of the session (transform.mirrorHorizontal to transform.slantUp, by itself or as a step of command.batch) again, by the same amount and about the same origin, on these targets, and on one master alone when that one was kept to it with `matchLayers: false` → that command's result with {repeated: {command, params}}",
+            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, matchLayers?: bool} runs the last flip, turn, scaling or slant of the session (transform.mirrorHorizontal to transform.slantUp, by itself or as a step of command.batch) again, by the same amount and about the same origin, on these targets, and on one master alone when that one was kept to it with `matchLayers: false` A mirror of `corners` or `caps` in place is passed over → that command's result with {repeated: {command, params}}",
             can_turn_again,
             again
         )
@@ -1030,6 +1030,11 @@ struct Ran {
     freed: Vec<Value>,
 }
 
+/// Whether a job changes the placed image only: it is given without target lists.
+fn image_alone(image: bool, t: &Targets) -> bool {
+    image && !t.has_lists()
+}
+
 /// Runs `lin` about `origin`, then `shift`, on every job, as one undo step. A `lin` that mirrors
 /// flips the corners and caps of the paths it moves whole ([`mirror_attached`]).
 ///
@@ -1056,9 +1061,8 @@ fn run_jobs(
     let step = if settings.is_some_and(|t| t.exact) { 0.0 } else { grid(s.font()?) };
     let data = if matches!(origin, Origin::Metric(_)) { s.glyph_data().ok() } else { None };
     s.edit(label, |font| {
-        // The image alone, when it is given without target lists.
         let chosen = |t: &Targets, r: &ResolvedTargets<'_>| -> Result<Selection> {
-            if image.is_some() && !t.has_lists() { Ok(Selection::default()) } else { movable(t, r.parts, r.master) }
+            if image_alone(image.is_some(), t) { Ok(Selection::default()) } else { movable(t, r.parts, r.master) }
         };
         let mut maps = Vec::with_capacity(jobs.len());
         let several_glyphs = jobs.windows(2).any(|pair| matches!(pair, [a, b] if a.glyph != b.glyph));
@@ -1244,7 +1248,7 @@ fn palette(s: &mut Session, v: &Value, id: &'static str, label: &str, lin: impl 
     let step = PaletteStep { doc, revision: 0, before, jobs, image: image.is_some(), origin, lin, origins: Vec::new() };
     let ran = match undone_layers(s, &step)? {
         Some((layers, origins)) => {
-            restore(s, &p, label, &step.jobs, layers, mirror_attached::mirrors(lin))?;
+            restore(s, &p, label, &step.jobs, layers, step.image, mirror_attached::mirrors(lin))?;
             Ran { origins, inexact: Vec::new(), freed: Vec::new() }
         }
         None => run_jobs(s, &p, label, &step.jobs, origin, lin, Vec2::ZERO, image, None)?,
@@ -1273,11 +1277,16 @@ const TOLD: [&str; 4] = ["angle", "x", "y", "origin"];
 /// How many commands back Transform Again looks: a window asks whether there is one at each change.
 const MOST_BACK: usize = 1_000;
 
-/// The last of [`TURNS`] that ran, by itself or as a step of a batch, with what it was told beside its targets. One that was
-/// kept to a single master (`matchLayers: false`) says so.
+/// The last of [`TURNS`] that ran, by itself or as a step of a batch, with what it was told beside its targets. A mirror
+/// of corners or caps in place is none of them. One that was kept to a single master (`matchLayers: false`) says so.
 pub fn last_turn(s: &Session) -> Option<(&'static str, Map<String, Value>)> {
     let turn = |id: &str, params: &Value| {
         let id = TURNS.into_iter().find(|turn| *turn == id)?;
+        // A mirror of `corners` or `caps` flips them where they sit, as their scale does, and names them by their
+        // places in one layer: repeated without them it would mirror a whole layer.
+        if params.get("corners").is_some() || params.get("caps").is_some() {
+            return None;
+        }
         let mut told: Map<String, Value> = TOLD.iter().filter_map(|key| Some(((*key).to_string(), params.get(*key)?.clone()))).collect();
         if params.get("matchLayers") == Some(&Value::Bool(false)) {
             told.insert("matchLayers".into(), Value::Bool(false));
@@ -1384,13 +1393,13 @@ fn undoes(last: Affine, next: Affine) -> bool {
 
 /// Puts back each job's layer from before the transformation being undone, and the master's
 /// global guides where a job moved some, as one undo step. `mirrored`: that transformation
-/// mirrored, so it reversed the paths of a layer with corners on them.
-fn restore(s: &mut Session, p: &Params, label: &str, jobs: &[Targets], layers: Vec<Layer>, mirrored: bool) -> Result<()> {
+/// mirrored, so it reversed the paths of a layer with corners on them; with `image` alone it moved no path.
+fn restore(s: &mut Session, p: &Params, label: &str, jobs: &[Targets], layers: Vec<Layer>, image: bool, mirrored: bool) -> Result<()> {
     let before = s.slot::<LastPalette>().and_then(|l| l.0.as_ref()).map(|l| l.before.clone()).ok_or_else(|| p.bad("nothing to undo exactly"))?;
     s.edit(label, |font| {
         let mut relinks = mirror_attached::Relinks::default();
         for (t, old) in jobs.iter().zip(layers) {
-            let turns = if mirrored && t.side == LayerSide::Foreground {
+            let turns = if mirrored && t.side == LayerSide::Foreground && !image_alone(image, t) {
                 let r = t.resolve(font)?;
                 mirror_attached::turns(r.layer, &whole_paths(r.parts, &selection(t, r.parts)))
             } else {
