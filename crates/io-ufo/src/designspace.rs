@@ -2899,8 +2899,7 @@ mod tests {
         String::from_utf8(out.ufos[&format!("Duo-{style}.ufo")]["fontinfo.plist"].clone()).unwrap().split_whitespace().collect()
     }
 
-    /// A key that several parameters or records make up: a master takes the parts it does not state from the font, so its
-    /// value in the model is neither file's, and its file stays as it is.
+    /// A key that several parameters or records make up: an unedited file keeps it as it is, in its own order.
     #[test]
     fn a_list_made_of_several_parts_stays_as_each_file_has_it() {
         let ints = |key: &str, list: &[u8]| {

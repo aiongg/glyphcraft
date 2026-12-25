@@ -339,4 +339,11 @@ fn the_first_record_of_a_master_is_announced() {
         run(&mut s, "edit.undo", json!({}));
     }
     assert_eq!(names(&s), ["300 Font"]);
+
+    // The checkbox of a row says the same.
+    run(&mut s, "edit.redo", json!({}));
+    let mut check =
+        |on: bool| run(&mut s, "font.customParameters.set", json!({"scope": "master", "targets": "bold", "name": NAME_ENTRY, "enabled": on}));
+    assert_eq!(check(false)["warnings"], Value::Null);
+    assert!(check(true)["warnings"][0].as_str().unwrap().contains("take the place of the font's"));
 }

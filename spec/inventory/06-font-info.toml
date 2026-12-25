@@ -1154,7 +1154,12 @@ milestone = "M7"
 summary = "When one parameter exists at several levels the most specific wins: an export's value overrides the master's and the font's, and a master's value overrides the font's."
 ref = "Font Info › Masters › Custom Parameters; Font Info › Exports › Custom Parameters"
 status = "handbook"
-notes = "Documented, not yet observed. Implemented in the model's resolution (font, then master, then instance values of the same name, in any spelling of customParameters.shortAndLongNames). M7 plan § 4: M7.2 (test). font.customParameters.effective shows which level's value one export takes and what it replaces."
+notes = "Documented, not yet observed. Implemented in the model's resolution (font, then master, then instance values of the same name, in any spelling of customParameters.shortAndLongNames). M7 plan § 4: M7.2 (test). font.customParameters.effective shows which level's value one export takes and what it replaces. Lists made of several parameters (`crates/model/src/master_lists.rs`): a master's codePageRanges takes the place of the whole list, codePageRangesUnsupportedBits included, in every format (glyphsLib OS2CodePageRangesParamHandler). In a `.glyphs` font the fsSelection flags, Name Table Entry and Prevent Name ID rows of the levels add up, and a flag that is off clears none (glyphsLib OS2SelectionParamHandler, NameRecordParamHandler). In a UFO or designspace each fontinfo.plist stands by itself, so the selection bits and the name records a master states take the place of the font's, and one its file leaves out is the font's; an instance has those lists from the default source (ufo2ft instantiator UFO_INFO_ATTRIBUTES_TO_COPY). A master that differs holds every part of its list, a flag that is off and an empty list included; a native file saved before that holds only the parts that differ, and an export names a part of the font's list that gives way."
+guesses = [
+  "A master's codePageRangesUnsupportedBits without codePageRanges takes the place of the font's other bits alone.",
+  "A selection flag added to a master of a UFO or designspace leaves the font's other flags as they are; turning one off there turns it off for that master.",
+  "The first Name Table Entry or Prevent Name ID row added to a master of a UFO or designspace hides all of the font's, with a warning.",
+]
 
 [[behavior]]
 id = "fontInfo.customParameters.masterInterpolation"

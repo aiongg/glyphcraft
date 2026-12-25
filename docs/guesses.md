@@ -6,7 +6,7 @@ Each entry is a choice GlyphCraft made where no written source says what the ref
 
 To add a guess, append a sentence to the row's `guesses` list and run `cargo xtask guesses`. A live command whose status is `inferred` or `memory` must have at least one entry, unless its row says `own = true` (no counterpart in the reference app). **Live** is yes when the row is a command registered in the engine or the shell; it is – for other row kinds.
 
-**4733 guesses on 2187 rows (941 of them live commands).**
+**4736 guesses on 2188 rows (941 of them live commands).**
 
 ## `00-app-basics.toml`
 
@@ -1253,6 +1253,9 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `fontInfo.unitsPerEm.limits` (behavior) | M7 | handbook | – | The Font tab shows each units-per-em warning under the Units per Em field while the value stands, not only right after an edit; typing 6000 in the reference app and reopening Font Info settles it. |
 | `fontInfo.version.headAndNameId5` (behavior) | M7 | handbook | – | The suffix is `;GlyphCraft <version>`, without a build number while GlyphCraft has none; an export from the reference app shows only its own form. |
 | `fontInfo.axes.predefinedNameSetsTag` (behavior) | M9 | handbook | – | A predefined name is recognised without regard to case (`weight` sets wght); settle by typing a lowercase predefined name in the reference app's axis name field. |
+| `fontInfo.customParameters.precedence` (behavior) | M7 | handbook | – | A master's codePageRangesUnsupportedBits without codePageRanges takes the place of the font's other bits alone. |
+| `fontInfo.customParameters.precedence` (behavior) | M7 | handbook | – | A selection flag added to a master of a UFO or designspace leaves the font's other flags as they are; turning one off there turns it off for that master. |
+| `fontInfo.customParameters.precedence` (behavior) | M7 | handbook | – | The first Name Table Entry or Prevent Name ID row added to a master of a UFO or designspace hides all of the font's, with a warning. |
 | `fontInfo.customParameters.masterInterpolation` (behavior) | M9 | handbook | – | A parameter interpolates when its value is a number, or a list of numbers of the same length, on every master; other values are taken from the origin master. Settle with a parameter that is text on one master in the reference app. |
 | `fontInfo.customParameters.masterInterpolation` (behavior) | M9 | handbook | – | A parameter that is a whole number on every weighted master stays whole, rounded half up as fontmake rounds font info; the origin master's parameters are the ones the instance has, so one missing from the origin is left out. Settle with a parameter set only on the second master in the reference app. |
 | `fontInfo.masters.multipleValues` (behavior) | M7 | handbook | – | A parameter only some of the selected masters hold is listed after the first one's rows with a count such as 1/2, and a new value for it is set on all of them; selecting two masters of which one has a parameter settles it. |

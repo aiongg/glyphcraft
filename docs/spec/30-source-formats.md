@@ -407,6 +407,7 @@ instance's UFO is built, not kept, and gets none of these keys.
 |---|---|
 | Font-info fields with no Glyphs property or parameter (WOFF metadata, FOND, `year`, PostScript legacy fields, family blues) | custom parameters under the UFO key name (the reference already accepts many UFO spellings as parameter names) or font `userData` |
 | Font-info values that differ per master where Glyphs has one font-level value | master custom parameter or master `properties[]` override |
+| Code pages, selection bits and name records that a master states otherwise than the default source | parameters of each master, since the levels of a `.glyphs` file add up (implemented, `crates/model/src/master_lists.rs`) |
 | Float `unitsPerEm` | rounded value in `unitsPerEm`, exact value in `userData` (loss report) |
 | Point `name`, object libs | a point's name as the node's `name`; object libs in `userData`/`attr` of the object |
 | Point, contour, component and anchor `identifier` | not written; the loss report counts them |
