@@ -25,6 +25,7 @@ use craft::keymap::Chord;
 use craft::menu::{Gate, Item, ItemRole, Layout, LayoutOptions, MenuBar, MenuRole, ModalRules, Node, mac_layout};
 use craft::ui::runtime::commands::{CommandRef, FireSource, chord, fire, holder, keymap_generation};
 use craft::ui::runtime::windows::WindowHost;
+use craft_ext::ui::runtime::keys::drafts;
 use egui::Context;
 
 use super::tongue::Tongue;
@@ -120,10 +121,18 @@ pub fn run_clicks(app: &mut GlyphCraftApp, ctx: &Context) {
     let Some(native) = app.native_menu.as_mut() else { return };
     native.set_gate(gate);
     let opened = native.take_opened();
-    let clicks = native.take_clicks(ctx);
+    let mut clicks = std::mem::take(&mut app.control.menu_waits);
+    clicks.extend(native.take_clicks(ctx));
     if opened {
         // The rows must speak of the letter the window with places shows.
         crate::places::frame::outside_command(app);
+    }
+    let for_text = clicks.iter().all(|command| super::clipboard::is_for_text(&command.id));
+    if !clicks.is_empty() && !(for_text && WindowHost::of(ctx).typing()) && (drafts::stand(ctx) || drafts::entering(ctx)) {
+        // What an agent typed is entered first, or the command would enter it as the person's.
+        drafts::enter(ctx);
+        app.control.menu_waits = clicks;
+        return;
     }
     if !clicks.is_empty() {
         // The keys of an item never reach the window: what is typed after them waits for the field it may open.

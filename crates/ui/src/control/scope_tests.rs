@@ -20,16 +20,16 @@ use crate::places::testing::{drag, go, numbers, open_beside, sides_of, started};
 use crate::testing::TestApp;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Who {
+pub(super) enum Who {
     Request,
     Person,
 }
 
 /// `outside` beside `root`, the folder of both automation roots.
-struct Folders(PathBuf);
+pub(super) struct Folders(PathBuf);
 
 impl Folders {
-    fn new(name: &str) -> Folders {
+    pub(super) fn new(name: &str) -> Folders {
         let base = std::env::temp_dir().join(format!("glyphcraft-ui-scope-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         for folder in ["root", "outside"] {
@@ -38,11 +38,11 @@ impl Folders {
         Folders(base)
     }
 
-    fn outside(&self, name: &str) -> PathBuf {
+    pub(super) fn outside(&self, name: &str) -> PathBuf {
         self.0.join("outside").join(name)
     }
 
-    fn confine(&self, t: &mut TestApp) {
+    pub(super) fn confine(&self, t: &mut TestApp) {
         let root = self.0.join("root");
         t.app.control.roots = AutomationRoots::new(Some(&root), Some(&root)).unwrap();
     }
@@ -76,7 +76,7 @@ fn button(t: &mut TestApp, name: &str) -> (egui::Pos2, String) {
     (egui::pos2((x0 + x1) / 2.0, (y0 + y1) / 2.0), found["id"].as_str().unwrap().to_string())
 }
 
-fn press(t: &mut TestApp, who: Who, name: &str) {
+pub(super) fn press(t: &mut TestApp, who: Who, name: &str) {
     let (at, element) = button(t, name);
     match who {
         Who::Request => _ = t.ok("ui.click", json!({"element": element})),
@@ -274,6 +274,7 @@ fn what_is_pressed_in_settings_is_the_persons_beside_a_busy_agent() {
         super::post_pressed(&mut t.app, vec![Msg::run("file.saveAs", json!({"path": file}))]);
         t.frames(12);
         assert_eq!(file.exists(), acts && !clicks, "{name}: {}", t.app.status);
+        assert_eq!(t.app.status.contains("make the change again"), acts && clicks, "{name}: {}", t.app.status);
     }
 }
 
@@ -550,7 +551,7 @@ fn no_menu_opens_while_settings_are_open() {
     assert!(t.app.context_menus.canvas.is_none());
 }
 
-fn press_at(pressed: bool) -> egui::Event {
+pub(super) fn press_at(pressed: bool) -> egui::Event {
     egui::Event::PointerButton { pos: egui::pos2(5.0, 5.0), button: PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE }
 }
 

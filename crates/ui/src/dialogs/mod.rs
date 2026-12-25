@@ -69,6 +69,7 @@ pub mod kerning_questions;
 pub mod languages;
 mod late_text;
 pub mod layers;
+pub(crate) mod lent;
 pub mod loss_question;
 pub mod macros;
 pub mod master_color;

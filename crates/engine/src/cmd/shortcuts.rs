@@ -665,6 +665,11 @@ fn import(s: &mut Session, v: &Value) -> Result<Value> {
             }
         }
         if let Some(gone) = known.filter(|a| a.gone) {
+            // The person would run what the name comes to mean later.
+            if crate::file_access::current().is_some() {
+                note(&mut problems, format!("{id}: `{}` is not installed; its shortcut is left out", gone.label));
+                continue;
+            }
             note(&mut problems, gone_problem(gone));
         }
         if let Some(chord) = chord {

@@ -14,12 +14,13 @@
 use craft::host::{PickId, PickRequest, Picked};
 use glyphcraft_engine::cmd::every_master::Open;
 use glyphcraft_engine::doc_ref;
-use glyphcraft_engine::file_access::Reader;
+use glyphcraft_engine::file_access::{self, Reader, Scope};
 use serde_json::{Map, Value, json};
 
 use std::collections::{HashMap, HashSet};
 
 use super::fields::{self, Field, Kind, Needed, format_value, lock_key};
+use super::lent::{self, Lent};
 use super::spec::{Action, DialogSpec, Fields, Mode, Shaped, Tab, TargetedFields, Third};
 use crate::app::GlyphCraftApp;
 use crate::app::about::About;
@@ -91,8 +92,10 @@ pub struct OpenDialog {
     /// Why the last preview failed (OK waits until a preview succeeds), or, in [`Mode::RunOnOk`], why OK's run failed
     /// (until a field changes).
     pub error: Option<String>,
-    /// Who gave it its values, which can name files ([`mine`]). A tab shown is whose showed it.
+    /// Whose it is: who may look at its values, which can name files, and change them ([`mine`]). A tab shown is whose showed it.
     reader: Reader,
+    /// The values that requests gave it, which nobody changed since: it runs with their rights.
+    lent: Lent,
     pub actions: &'static [Action],
     /// How the field values become the command's parameters, for a [`Fields::Shaped`] dialog.
     pub shaped: Option<Shaped>,
@@ -143,6 +146,8 @@ pub struct Editing {
     pub text: String,
     /// Typing replaces the text: the field's text is selected when Tab or a click brings the keyboard to it.
     pub replace: bool,
+    /// Who types it.
+    by: Reader,
 }
 
 /// A key a dialog takes.
@@ -205,15 +210,43 @@ impl OpenDialog {
         crate::app::targets::batch(spec, sets)
     }
 
-    /// Gives the field `key` the checked `value` and brings linked fields in step.
+    /// Gives the field `key` the checked `value`, for the one this thread works for, and brings linked fields in step.
     fn put(&mut self, key: &str, value: Value) {
+        let before = self.values.clone();
         self.values.insert(key.to_string(), value);
         self.take_file(key);
         if let Some(s) = &self.shaped {
             (s.link)(&mut self.values, key);
         }
         self.sync_locks();
+        self.lent.given(&self.id, key, &before, &self.values);
+        // A field with a closed lock is a copy of this one.
+        let copies: Vec<String> =
+            self.fields.iter().filter(|f| f.same_as.as_deref() == Some(key) && self.locked(&f.key)).map(|f| f.key.clone()).collect();
+        for copy in &copies {
+            self.lent.given(&self.id, copy, &before, &self.values);
+        }
         self.revision += 1;
+    }
+
+    /// Whether the value of `key` goes into what OK runs.
+    fn counts(&self, key: &str) -> bool {
+        self.fields.iter().any(|f| f.key == key && !f.only_shows())
+    }
+
+    /// The scope in which it runs for the one this thread works for ([`Lent::scope`]).
+    fn scope(&self) -> Scope {
+        self.lent.scope(&self.id, |key| self.counts(key))
+    }
+
+    /// `error` of a run in [`Self::scope`]. The person is told what of the dialog is an agent's.
+    fn explained(&self, error: String) -> String {
+        if !file_access::is_refusal(&error) || !Reader::here().is_free() || self.lent.reader(&self.id, |key| self.counts(key)).is_none() {
+            return error;
+        }
+        let labels: Vec<String> =
+            self.fields.iter().filter(|f| self.counts(&f.key) && self.lent.keys(&self.id).any(|key| key == f.key)).map(|f| f.label.clone()).collect();
+        lent::explained(&error, &labels, self.lent.is_beyond())
     }
 
     /// A file given in the field `key` is what OK takes: the list of sources the field belongs to goes to its file.
@@ -224,6 +257,9 @@ impl OpenDialog {
         // A text field that stands in for the file keeps its text.
         if given && self.fields.iter().any(|f| f.key == source && !f.is_text()) {
             self.values.insert(source.to_string(), json!(is));
+            if Reader::here().is_free() {
+                self.lent.free(&self.id, source);
+            }
         }
     }
 
@@ -375,19 +411,26 @@ fn open_tab(
     open_tab_as(app, list, index, given, saved, None)
 }
 
+/// The dialog of which another tab shows.
+struct Goes {
+    serial: u64,
+    reader: Reader,
+    lent: Lent,
+}
+
 fn open_tab_as(
     app: &mut GlyphCraftApp,
     list: &'static [Tab],
     index: usize,
     given: &Map<String, Value>,
     saved: &Map<String, Value>,
-    serial: Option<u64>,
+    goes_on: Option<Goes>,
 ) -> Result<Value, String> {
     let tab = list.get(index).ok_or_else(|| format!("the dialog has no tab {index}"))?;
     if let Fields::Tabs(_) = tab.dialog.fields {
         return Err(format!("the tab `{}` holds tabs of its own", tab.id));
     }
-    open_one(app, &tab.dialog, given, Some(Tabs { list, active: index, saved: saved.clone() }), serial)
+    open_one(app, &tab.dialog, given, Some(Tabs { list, active: index, saved: saved.clone() }), goes_on)
 }
 
 /// The key of [`Tabs::saved`] that holds the values of the tab shown last, for a tab shown for the first time.
@@ -398,13 +441,14 @@ fn open_one(
     spec: &DialogSpec,
     given: &Map<String, Value>,
     tabs: Option<Tabs>,
-    serial: Option<u64>,
+    goes_on: Option<Goes>,
 ) -> Result<Value, String> {
     if let Some(d) = &app.dialogs.open {
         return Err(format!("the dialog `{}` is open: confirm or cancel it first", d.title));
     }
     let mut shaped = None;
     let mut listed = None;
+    let asked: Vec<String> = given.iter().filter(|(_, value)| !value.is_null()).map(|(key, _)| key.clone()).collect();
     let mut given = given.clone();
     if let Some(window) = spec.window {
         for (key, value) in window(app) {
@@ -495,10 +539,19 @@ fn open_one(
             app.session.doc().map_err(|e| e.to_string())?;
         }
     }
-    let serial = serial.unwrap_or_else(|| {
+    let Goes { serial, reader, mut lent } = goes_on.unwrap_or_else(|| {
         app.dialogs.opened += 1;
-        app.dialogs.opened
+        let mut lent = Lent::default();
+        for key in &asked {
+            // A shaped dialog has other keys than the command: what became of the parameter is not known.
+            if values.contains_key(key) && shaped.is_none() { lent.given(&id, key, &Map::new(), &Map::new()) } else { lent.given_beyond() }
+        }
+        Goes { serial: app.dialogs.opened, reader: Reader::here(), lent }
     });
+    if spec.command == "script.saveActionSet" {
+        // Its steps come from the Actions window.
+        app.view.actions.rights_of_set().run(|| lent.given_beyond());
+    }
     let mut dialog = OpenDialog {
         id,
         listed,
@@ -515,7 +568,8 @@ fn open_one(
         also,
         editing: None,
         error: None,
-        reader: Reader::here(),
+        reader,
+        lent,
         actions: spec.actions,
         shaped,
         tabs,
@@ -562,14 +616,21 @@ pub fn switch_tab(app: &mut GlyphCraftApp, index: usize) -> Result<Value, String
     saved.insert(CARRY.into(), Value::Object(d.values.clone()));
     // Several sets of targets are read from the selection again.
     let given = if d.also.is_empty() { d.targets.clone() } else { Map::new() };
-    match open_tab_as(app, list, index, &given, &saved, Some(d.serial)) {
-        Ok(shown) => {
+    let mut lent = d.lent.clone();
+    if let Some(tab) = list.get(index).filter(|tab| d.tabs.as_ref().is_none_or(|tabs| !tabs.saved.contains_key(tab.dialog.id))) {
+        lent.carry(&d.id, tab.dialog.id);
+    }
+    // The fields of the tab may be read from the files that the values name.
+    let scope = lent.scope(list.get(index).map_or("", |tab| tab.dialog.id), |_| true);
+    let goes_on = Goes { serial: d.serial, reader: d.reader.clone(), lent };
+    match crate::control::for_reader(app, &scope, |app| open_tab_as(app, list, index, &given, &saved, Some(goes_on))) {
+        Ok(_) => {
             // The window draws a dialog anew when its revision moves, and a tab's dialog starts at zero.
             if let Some(tab) = app.dialogs.open.as_mut() {
                 tab.revision += d.revision + 1;
                 tab.asked = d.asked;
             }
-            Ok(shown)
+            Ok(inspect(app))
         }
         Err(e) => {
             // The tab showing stays, unless putting its preview away already closed it.
@@ -613,9 +674,24 @@ fn selection_targets(app: &mut GlyphCraftApp, command: &str) -> Vec<Map<String, 
     vec![m]
 }
 
-/// Runs the dialog's command on the font as it was when the dialog opened. A dialog that runs on OK only forgets the
-/// failure of the last OK.
+/// Runs the dialog's command on the font as it was when the dialog opened, with the rights of who gave the values. A dialog
+/// that runs on OK only forgets the failure of the last OK.
 fn preview(app: &mut GlyphCraftApp) {
+    let scope = app.dialogs.open.as_ref().map_or_else(file_access::scope, OpenDialog::scope);
+    crate::control::for_reader(app, &scope, preview_in);
+    if scope == file_access::scope() {
+        return;
+    }
+    if let Some(d) = app.dialogs.open.as_mut()
+        && let Some(error) = d.error.take()
+    {
+        let error = d.explained(error);
+        app.status.clone_from(&error);
+        d.error = Some(error);
+    }
+}
+
+fn preview_in(app: &mut GlyphCraftApp) {
     let alone = app.dialogs.open.as_ref().is_some_and(|d| every_weight::says_alone(app, &d.command));
     let Some(d) = app.dialogs.open.as_mut() else { return };
     d.revision += 1;
@@ -697,7 +773,7 @@ fn for_every_weight(app: &GlyphCraftApp, run: CommandRef) -> (CommandRef, Option
 pub const NOT_YOURS: &str = "the open dialog is the person's at the computer: they confirm it, and ui.dialog.cancel puts it away";
 
 /// Whether this thread may work on the open dialog: the person on any, which makes it theirs, a confined request on its own.
-/// Whatever reads or changes its values asks here first. Anybody may cancel it.
+/// The values a request gave stay the request's until they are changed ([`Lent`]). Whatever reads or changes its values asks here first. Anybody may cancel it.
 pub fn mine(app: &mut GlyphCraftApp) -> Result<(), String> {
     let Some(d) = app.dialogs.open.as_mut() else { return Ok(()) };
     if !d.reader.tells_here() {
@@ -734,7 +810,8 @@ fn commit_edit(app: &mut GlyphCraftApp) -> Result<(), String> {
         return Ok(());
     }
     let value = field.check(&json!(editing.text)).inspect_err(|e| app.status = e.clone())?;
-    d.put(&editing.field, value);
+    // Whoever ends the typing: the text is whose typed it.
+    editing.by.scope().run(|| d.put(&editing.field, value));
     preview(app);
     Ok(())
 }
@@ -787,14 +864,32 @@ fn confirm_by(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
         return Err("no dialog is open".into());
     }
     mine(app)?;
-    let reply = accept(app, person);
+    let reply = accept_as_lent(app, person);
     released(app);
     reply
 }
 
-fn accept(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
+/// OK with the rights of who gave the values.
+fn accept_as_lent(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
     own_font(app)?;
     commit_edit(app)?;
+    let scope = app.dialogs.open.as_ref().map_or_else(file_access::scope, OpenDialog::scope);
+    if scope == file_access::scope() {
+        return accept(app, person);
+    }
+    let shown = app.dialogs.open.clone();
+    crate::control::for_reader(app, &scope, |app| accept(app, person)).map_err(|error| {
+        let error = shown.map_or(error.clone(), |d| d.explained(error));
+        if let Some(d) = app.dialogs.open.as_mut().filter(|d| d.error.is_some()) {
+            d.error = Some(error.clone());
+            d.revision += 1;
+        }
+        app.status.clone_from(&error);
+        error
+    })
+}
+
+fn accept(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
     let Some(d) = &app.dialogs.open else { return Err("no dialog is open".into()) };
     if let Some(label) = d.missing_file() {
         return Err(format!("{}: choose a file for {label} first", d.title));
@@ -887,7 +982,7 @@ fn run_on_ok(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
     let missing = d.fields.iter().find(|f| f.needs_destination(d.values.get(&f.key).unwrap_or(&Value::Null))).map(|f| f.key.clone());
     if let Some(key) = missing {
         if person {
-            choose(app, &key, true)?;
+            ask_path(app, &key, true)?;
             return Ok(inspect(app));
         }
         let message = format!("`{key}` needs a folder: set it with ui.dialog.set");
@@ -945,6 +1040,7 @@ fn run_on_ok(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
             app.dialogs.remember(id, values);
         }
         app.dialogs.open = None;
+        app.view.file_questions.lend();
         return Ok(asked);
     }
     crate::places::frame::notes::before_command(app, &command, &params);
@@ -1008,6 +1104,10 @@ fn run_on_ok(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
 /// OK follows the path chosen.
 pub fn choose(app: &mut GlyphCraftApp, key: &str, then_ok: bool) -> Result<(), String> {
     mine(app)?;
+    ask_path(app, key, then_ok)
+}
+
+fn ask_path(app: &mut GlyphCraftApp, key: &str, then_ok: bool) -> Result<(), String> {
     let d = app.dialogs.open.as_ref().ok_or("no dialog is open")?;
     let field = d.field(key)?;
     let title = fields::shown(&app.tongue, &field.label).into_owned();
@@ -1070,8 +1170,10 @@ pub fn run_action(app: &mut GlyphCraftApp, id: &str) -> Result<Value, String> {
     let action = *d.actions.iter().find(|a| a.id == id).ok_or_else(|| format!("the dialog has no action `{id}`"))?;
     own_font(app)?;
     commit_edit(app)?;
-    let params = app.dialogs.open.as_ref().map_or(Value::Null, OpenDialog::params);
-    let result = app.session.query(action.command, &params).map_err(|e| e.to_string())?;
+    let d = app.dialogs.open.as_ref().ok_or("no dialog is open")?;
+    let (scope, params) = (d.scope(), d.params());
+    let ran = crate::control::for_reader(app, &scope, |app| app.session.query(action.command, &params).map_err(|e| e.to_string()));
+    let result = ran.map_err(|e| app.dialogs.open.as_ref().map_or(e.clone(), |d| d.explained(e)))?;
     let text = result.get("text").and_then(Value::as_str).map(str::to_string);
     if let Some(t) = &text {
         app.dialogs.clipboard = Some(t.clone());
@@ -1219,7 +1321,7 @@ pub fn click(app: &mut GlyphCraftApp, id: &str) -> Result<Value, String> {
 fn focus(app: &mut GlyphCraftApp, key: &str) {
     if let Some(d) = app.dialogs.open.as_mut() {
         let text = d.values.get(key).map(format_value).unwrap_or_default();
-        d.editing = Some(Editing { field: key.to_string(), text, replace: true });
+        d.editing = Some(Editing { field: key.to_string(), text, replace: true, by: Reader::here() });
         d.revision += 1;
     }
 }
@@ -1287,6 +1389,7 @@ pub fn type_text(app: &mut GlyphCraftApp, text: &str) -> bool {
     let Some(d) = app.dialogs.open.as_mut() else { return false };
     let max = d.editing.as_ref().and_then(|e| d.fields.iter().find(|f| f.key == e.field)).map_or(fields::MAX_FIELD_TEXT, Field::max_text);
     let Some(editing) = d.editing.as_mut() else { return false };
+    editing.by = Reader::here();
     if editing.replace {
         editing.text.clear();
         editing.replace = false;

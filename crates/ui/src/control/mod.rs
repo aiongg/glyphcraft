@@ -47,6 +47,9 @@ mod audit_tests;
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 mod features_tests;
 #[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod lent_tests;
+#[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod rows_crawl_tests;
 #[cfg(test)]
@@ -67,7 +70,7 @@ use std::time::Duration;
 use craft::ui::runtime::commands::{CommandRef, FirePhase, FireSource, Fired};
 use craft::ui::runtime::motion;
 use craft::ui::runtime::windows::WindowHost;
-use craft_ext::ui::runtime::keys::gate;
+use craft_ext::ui::runtime::keys::{drafts, gate};
 #[cfg(test)]
 pub(crate) use glyphcraft_engine::file_access::TO_THE_PERSON;
 pub(crate) use glyphcraft_engine::file_access::as_told;
@@ -145,6 +148,15 @@ const SETTINGS_SHOW: &str = "Settings are open, or the window has yet to be draw
 /// What a request gets that would close or turn over Settings of the person's.
 const SETTINGS_IN_USE: &str = "the person at the computer has Settings open: only they close them or change what they show";
 
+/// Why something of a dialog that an agent filled in was refused, for the person who pressed OK.
+const LEFT: &str = "An agent gave what this works on, so it reaches only the agent's folders";
+
+/// Why what was pressed in Settings was refused, when the person may have pressed it.
+const AGAIN: &str = "An agent was using the window at that moment: make the change again";
+
+/// How a refusal begins that no folder brings about ([`agents`]).
+const PERSONS_ALONE: &str = "only the person at the computer";
+
 /// Methods whose window input is the pointer's. No key of theirs fires a command, unless they hold modifiers.
 const POINTS: &[&str] = &["ui.click", "ui.drag", "ui.move", "ui.wheel"];
 
@@ -160,6 +172,14 @@ const MOST_DRAINS: usize = 8;
 
 /// A hidden or minimized window draws no frames. There it has settled after as many passes without one, and this long.
 const UNDRAWN: Duration = Duration::from_millis(250);
+
+/// Messages that run with the rights of an agent though the person may have caused them.
+struct Given {
+    scope: Scope,
+    msgs: Vec<crate::app::Msg>,
+    /// What the person is told beside the refusal when one of them is refused.
+    why: &'static str,
+}
 
 /// Who acted last. What the window does on its own account until somebody acts again (a dialog's answer that comes a frame
 /// later, the questions on closing, a command that a command posts) is theirs.
@@ -203,6 +223,8 @@ pub struct Control {
     queued: usize,
     /// The window the last window input went to.
     queued_in: Option<egui::ViewportId>,
+    /// The windows the request being answered sent input to.
+    queued_to: Vec<egui::ViewportId>,
     /// A `ui.set` whose next round runs once frames have been drawn.
     stage: Option<elements::Stage>,
     /// Where the window input requests queued stands.
@@ -213,6 +235,15 @@ pub struct Control {
     presses: bool,
     /// A request sent window input since the person last did something: a text of its may stand in a field.
     pressed_since: bool,
+    /// The folders of the last confined request that typed or pressed in a window, while a text of its may stand in a field.
+    typed: Option<Arc<AutomationRoots>>,
+    /// That text is entered in these frames, for the person goes on elsewhere ([`drafts::entering`]).
+    entering: bool,
+    /// What the person chose in the Mac's menu bar while a request's text stood in a field: it runs once that is entered.
+    pub(crate) menu_waits: Vec<CommandRef>,
+    /// What was posted while a dialog ran with the rights of an agent ([`for_reader`]), and what was pressed in Settings while
+    /// an agent's window input was at work ([`post_pressed`]).
+    lent: Vec<Given>,
     /// What the person chose in the Mac's menu bar since the last frame.
     pub(crate) chosen: Vec<CommandRef>,
     /// What the person pressed in Settings while a request acted last ([`post_pressed`]).
@@ -257,6 +288,7 @@ impl Control {
     fn queue(&mut self, steps: usize, window: egui::ViewportId) {
         self.queued += steps;
         self.queued_in = Some(window);
+        self.queued_to.push(window);
     }
 
     /// Answers requests from a listener on `127.0.0.1:port`, bound earlier; `ctx` is woken when one arrives.
@@ -276,8 +308,17 @@ impl Control {
     /// The scope of whoever acted last. Without automation roots only the frames that carry a request's window input are
     /// the request's: its exports stay inside their destination.
     fn scope(&self) -> Scope {
+        // Whoever acted last: what a field enters now, a request typed. Its folders are known also when agents were turned off.
+        if self.entering && self.typed.is_some() {
+            return Scope::request(self.typed.clone());
+        }
         let request = if self.roots.is_some() { self.by == By::Request } else { self.input != Input::Idle };
         if request { Scope::request(self.roots.clone()) } else { Scope::PERSON }
+    }
+
+    /// What waits to run with the rights of an agent.
+    pub(crate) fn given(&self) -> impl Iterator<Item = &crate::app::Msg> {
+        self.lent.iter().flat_map(|given| &given.msgs)
     }
 
     /// Whether replies wait for frames (window input or a screenshot).
@@ -365,6 +406,7 @@ fn with_id(reply: Value, id: &Value) -> Value {
 /// names, whatever the app allows the user.
 fn answer(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Answer {
     app.control.queued = 0;
+    app.control.queued_to.clear();
     note_status(app);
     request_acts(app, method, params);
     if method.starts_with("engine.") {
@@ -439,6 +481,7 @@ pub(crate) fn unfinished(app: &GlyphCraftApp) -> bool {
 /// Runs a request [`answer`] put off, in the scope of a request.
 fn run(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<Value, String> {
     app.control.queued = 0;
+    app.control.queued_to.clear();
     note_status(app);
     request_acts(app, method, params);
     let scope = Scope::request(app.control.roots.clone());
@@ -462,6 +505,12 @@ fn run_method(app: &mut GlyphCraftApp, method: &str, params: &Value) -> Result<V
     if app.control.queued > 0 {
         app.control.input = Input::InFlight;
         (app.control.presses, app.control.pressed_since) = (true, true);
+        let to = std::mem::take(&mut app.control.queued_to);
+        // The pointer alone and the wheel leave nothing in a field that is not entered.
+        if let Some((ctx, roots)) = app.window.as_ref().zip(app.control.roots.clone()).filter(|_| !matches!(method, "ui.move" | "ui.wheel")) {
+            to.into_iter().for_each(|window| drafts::typed(ctx, window));
+            app.control.typed = Some(roots);
+        }
         app.control.keys |= !POINTS.contains(&method) || !window_input::modifiers(method, params).is_ok_and(|mods| mods == Modifiers::NONE);
     }
     match result {
@@ -573,6 +622,7 @@ pub fn logic(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     let now = now(app);
     if app.control.drawn.is_some_and(|drawn| drawn.frame == now.frame) {
         app.control.undrawn = app.control.undrawn.saturating_add(1);
+        drafts::undrawn(ctx);
     } else {
         app.control.drawn = Some(now);
     }
@@ -679,6 +729,14 @@ fn note(app: &mut GlyphCraftApp) {
     let now = now(app);
     let control = &mut app.control;
     stop_letting_go(control, now);
+    control.entering = drafts::entering(&ctx);
+    if control.entering {
+        return;
+    }
+    // One in a hidden window is entered when the window shows again.
+    if !drafts::any(&ctx) {
+        control.typed = None;
+    }
     if control.by == By::Person {
         return;
     }
@@ -688,6 +746,12 @@ fn note(app: &mut GlyphCraftApp) {
     if control.request_at.is_none_or(|at| at.settled(now)) {
         (control.keys, control.presses) = (false, false);
         if control.person_waits {
+            // From here on what a field enters would count as the person's.
+            if drafts::stand(&ctx) {
+                drafts::enter(&ctx);
+                control.entering = true;
+                return;
+            }
             (control.by, control.person_waits) = (By::Person, false);
         }
     } else if control.roots.is_some() {
@@ -710,7 +774,7 @@ pub(crate) fn fired(app: &mut GlyphCraftApp, fired: Vec<Fired>, take: fn(&mut Gl
     note(app);
     run_pressed(app);
     let chosen = std::mem::take(&mut app.control.chosen);
-    if app.control.roots.is_none() || !app.control.scope().is_request() {
+    if app.control.roots.is_none() && !app.control.entering || !app.control.scope().is_request() {
         // The menu bar takes some keys before the window sees them, so they are not among `gate::acts`.
         if fired.iter().any(|fired| fired.source == FireSource::Key && fired.phase == FirePhase::Press) {
             person_acts(app);
@@ -770,7 +834,7 @@ fn may_answer(app: &mut GlyphCraftApp) -> bool {
         return true;
     }
     note(app);
-    !app.control.person_waits && app.control.person_at.is_none_or(|at| at.settled(now(app)))
+    !app.control.entering && !app.control.person_waits && app.control.person_at.is_none_or(|at| at.settled(now(app)))
 }
 
 /// The drain of each frame, in the scope of whoever acted last.
@@ -822,19 +886,64 @@ fn persons_press(app: &mut GlyphCraftApp) -> bool {
     note(app);
     let holds = !app.control.pressed_since && app.window.as_ref().is_some_and(gate::holding);
     let acts = app.control.person_waits || holds;
-    app.control.scope().is_request() && acts && app.control.input == Input::Idle && !app.control.presses
+    app.control.scope().is_request() && acts && !app.control.entering && app.control.input == Input::Idle && !app.control.presses
+}
+
+/// Runs `f`, a press in a dialog and not what a field entered, for whoever did it. The person's own Enter in a field with a
+/// request's text enters that text as the request's, and what else it does is the person's.
+pub(crate) fn pressed_beside<T>(app: &mut GlyphCraftApp, f: impl FnOnce(&mut GlyphCraftApp) -> T) -> T {
+    if app.window.as_ref().is_some_and(drafts::entering_by_key) { persons(app, f) } else { pressed(app, f) }
+}
+
+/// Who typed the text that a field of the window gave in this pass. The person's typing ends a request's draft before the field
+/// sees it, also while the request that acted last has not settled.
+pub(crate) fn typist(ctx: &egui::Context) -> Reader {
+    if drafts::stand(ctx) || drafts::entering(ctx) { Reader::here() } else { Reader::PERSON }
+}
+
+/// Runs `f`, which the one this thread works for did, with the rights of `scope`: of the agent that gave what it uses. What it
+/// posts runs with the same rights.
+pub(crate) fn for_reader<T>(app: &mut GlyphCraftApp, scope: &Scope, f: impl FnOnce(&mut GlyphCraftApp) -> T) -> T {
+    if *scope == file_access::scope() {
+        return f(app);
+    }
+    let before = std::mem::take(&mut app.sent);
+    let out = within(app, scope, f);
+    let posted = std::mem::replace(&mut app.sent, before);
+    if !posted.is_empty() {
+        lend(app, Given { scope: scope.clone(), msgs: posted, why: LEFT });
+    }
+    out
+}
+
+/// Posts `msgs` to run with the rights of `scope`, whoever acted last by then.
+pub(crate) fn post_for(app: &mut GlyphCraftApp, scope: Scope, msgs: Vec<crate::app::Msg>) {
+    if scope == app.control.scope() { app.sent.extend(msgs) } else { lend(app, Given { scope, msgs, why: LEFT }) }
+}
+
+/// Has `given` run in the next frame, which a window at rest would not draw.
+fn lend(app: &mut GlyphCraftApp, given: Given) {
+    app.control.lent.push(given);
+    if let Some(ctx) = &app.window {
+        ctx.request_repaint();
+    }
 }
 
 /// Posts `msgs`, what was pressed or entered in Settings, for whoever did it, as [`pressed`] has it. They are for the window,
-/// whichever font is in front. In the window with panels a request may type in Settings too, and a press of the person's can
-/// enter that text: there they are for whoever acted last.
+/// whichever font is in front.
 pub(crate) fn post_pressed(app: &mut GlyphCraftApp, msgs: Vec<crate::app::Msg>) {
     if msgs.is_empty() {
         return;
     }
-    if app.places.is_some() && persons_press(app) {
+    if persons_press(app) {
         person_acts(app);
         app.control.pressed.extend(msgs);
+        return;
+    }
+    let scope = app.control.scope();
+    // It is taken for the agent's, but the person may have pressed it.
+    if scope.is_request() && (app.control.person_waits || app.window.as_ref().is_some_and(gate::holding)) {
+        lend(app, Given { scope, msgs, why: AGAIN });
     } else {
         app.sent.extend(msgs);
     }
@@ -842,6 +951,21 @@ pub(crate) fn post_pressed(app: &mut GlyphCraftApp, msgs: Vec<crate::app::Msg>) 
 
 /// Runs what [`post_pressed`] kept as the person's, after what the request posted before it.
 fn run_pressed(app: &mut GlyphCraftApp) {
+    for Given { scope, msgs, why } in std::mem::take(&mut app.control.lent) {
+        // What was posted before is for whoever acted, and what is left of it would run with these rights.
+        let own = app.control.scope();
+        if run_sent(app, &own) {
+            let before = app.status.clone();
+            app.sent.extend(msgs);
+            run_sent(app, &scope);
+            if app.status != before && (file_access::is_refusal(&app.status) || app.status.contains(PERSONS_ALONE)) {
+                let said = format!("{}. {why}", app.status);
+                within(app, &Scope::PERSON, |app| app.status = said);
+            }
+        } else {
+            app.control.lent.push(Given { scope, msgs, why });
+        }
+    }
     let msgs = std::mem::take(&mut app.control.pressed);
     if msgs.is_empty() {
         return;

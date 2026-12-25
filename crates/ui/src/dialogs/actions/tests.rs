@@ -221,6 +221,40 @@ fn the_preview_of_a_request_reads_as_the_request() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// Parameters a request left in the window read no file outside for the person who presses Run, nor do the steps they add to the
+/// set, until the person gives them. The message says which.
+#[test]
+fn what_an_agent_left_in_the_window_runs_with_its_rights() {
+    use glyphcraft_engine::file_access::{AutomationRoots, Scope};
+    let base = std::env::temp_dir().join(format!("glyphcraft-ui-actions-lent-{}", std::process::id()));
+    let inside = base.join("in");
+    std::fs::create_dir_all(&inside).unwrap();
+    let request = Scope::request(AutomationRoots::new(Some(&inside), Some(&inside)).unwrap());
+    let list = base.join("list.nam");
+    std::fs::write(&list, "0x0041 A\n").unwrap();
+    let mut app = app_with_outlines();
+    let mut drive = |asks: &Scope, params: Value| {
+        let command = CommandRef::with_params("dialog.actions", params);
+        asks.run(|| crate::shell::commands::run(&mut app, &command))
+    };
+    let person = Scope::PERSON;
+    let given = json!({"namelist": list});
+    drive(&request, json!({"command": "font.renameGlyphsByNamelist", "params": given.clone(), "scope": "font"})).unwrap();
+    let why = drive(&person, json!({"run": true})).unwrap_err();
+    assert!(why.contains("An agent filled in"), "{why}");
+
+    // The step keeps whose it is, also when the person gives the parameters afterwards.
+    drive(&person, json!({"add": true})).unwrap();
+    drive(&person, json!({"params": given})).unwrap();
+    drive(&person, json!({"run": true})).unwrap();
+    let why = drive(&person, json!({"runSet": true})).unwrap_err();
+    assert!(why.contains("An agent put steps in the action set"), "{why}");
+    drive(&person, json!({"clear": true})).unwrap();
+    drive(&person, json!({"add": true})).unwrap();
+    drive(&person, json!({"runSet": true})).unwrap();
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 /// A saved set gives the same font from the Script menu and from Run Action Set as Run Set gives in the window, whatever
 /// letters and layers it was made for.
 #[test]
