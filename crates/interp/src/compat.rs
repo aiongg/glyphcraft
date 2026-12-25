@@ -576,12 +576,16 @@ struct SettingMasters {
 impl SettingMasters {
     fn of(font: &Font) -> Self {
         let mut out = Self::default();
+        let settings = variable_settings(font);
+        if settings.is_empty() {
+            return out;
+        }
         let document = regions::kept_document(font);
         let limits = SettingLimits::new(font, document.as_ref());
         // Settings that disable the same masters, carry the same Axis Mappings and take the same of each axis have the
         // same masters: each such designspace is built once.
         let mut built: HashSet<(Vec<String>, Option<String>, String)> = HashSet::new();
-        for i in variable_settings(font).into_iter().filter(|i| *i < MAX_INSTANCES) {
+        for i in settings.into_iter().filter(|i| *i < MAX_INSTANCES) {
             let Some(inst) = font.instances.get(i) else { continue };
             let Ok(taken) = limits.of(i) else {
                 out.all = true;
@@ -1082,9 +1086,16 @@ mod tests {
     #[test]
     fn many_settings_of_a_document_finish_quickly() {
         let at = |id: &str, weight: f64, italic: f64| master(id, id, &[weight, italic]);
-        let masters = vec![at("thin", 100.0, 0.0), at("bold", 700.0, 0.0), at("thin italic", 100.0, 1.0), at("bold italic", 700.0, 1.0)];
+        let masters = vec![
+            at("thin", 100.0, 0.0),
+            at("bold", 700.0, 0.0),
+            at("thin italic", 100.0, 1.0),
+            at("bold italic", 700.0, 1.0),
+            at("thin steep", 100.0, 2.0),
+            at("bold steep", 700.0, 2.0),
+        ];
         let mut elements = String::new();
-        // The upright instances alone need no italic master.
+        // The upright instances alone need no italic master, and nothing needs the steep ones.
         let mut instances: Vec<Instance> =
             (0..2_000).map(|k| Instance { name: format!("Light {k}"), location: vec![250.0, 0.0], ..Instance::default() }).collect();
         for k in 0..2_000 {
@@ -1095,7 +1106,7 @@ mod tests {
             );
         }
         let mut font = font_with(&[("Weight", "wght"), ("Italic", "ital")], masters, instances, Vec::new());
-        Arc::make_mut(&mut font.axes)[1].values = vec![0.0, 1.0];
+        Arc::make_mut(&mut font.axes)[1].values = vec![0.0, 1.0, 2.0];
         let document = format!(r#"<designspace format="5.0"><variable-fonts>{elements}</variable-fonts></designspace>"#);
         Arc::make_mut(&mut font.extra).push(Family::Designspace, "document", Value::String(document.as_str().into()));
         let ds = Designspace::new(&font).unwrap();

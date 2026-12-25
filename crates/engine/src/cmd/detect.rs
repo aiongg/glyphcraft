@@ -895,6 +895,8 @@ const MAX_FUSED_GROUPS: usize = 4;
 const MAX_FUSED_BASES: usize = 4;
 /// Attachments checked against one placed base.
 const MAX_FUSED_TRIES: usize = 8;
+/// How many bases that are not worked out yet [`fused`] asks about before it is done over.
+const MAX_ASKED_AT_ONCE: usize = 32;
 /// Most bases one edge may name and still propose attachments: an edge that many glyphs share
 /// costs more to follow than it tells.
 const MAX_EDGE_BUCKET: usize = 4_096;
@@ -1116,9 +1118,11 @@ fn fused(
             .collect();
         tries.sort_by(|x, y| x.0.cmp(&y.0).then(pref_cmp(&x.1, &y.1)));
         // Working out whether a base is a composite is dear, so only those that would be checked are asked about.
-        let tries: Vec<(usize, Vec2)> =
-            tries.into_iter().map(|(_, _, m, s)| (m, s)).filter(|(m, _)| !bases.composite_for(*m, own.0)).take(MAX_FUSED_TRIES).collect();
+        let mut usable = tries.into_iter().map(|(_, _, m, s)| (m, s)).filter(|(m, _)| !bases.composite_for(*m, own.0));
+        let tries: Vec<(usize, Vec2)> = usable.by_ref().take(MAX_FUSED_TRIES).collect();
         if bases.waits() {
+            // More of them at once: each of these rounds searches the glyph again from the start.
+            usable.take_while(|_| bases.asked.borrow().len() < MAX_ASKED_AT_ONCE).for_each(drop);
             return None;
         }
         for (m, s) in tries {

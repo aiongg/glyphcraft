@@ -223,7 +223,8 @@ fn rerun(s: &mut Session, p: Params) -> Result<Value> {
 }
 
 /// The macro `spec` names: one of the Macros folder, a macro file, or the macro itself. Inside a
-/// run, each named macro is read once and kept in the run's [`MacroRun`], until it is saved anew.
+/// run, each named macro is read once and kept in the run's [`MacroRun`], until it is saved anew or the listing of the
+/// Macros folder changes.
 fn load(s: &mut Session, p: &Params, spec: &Value) -> Result<Loaded> {
     match spec {
         Value::String(name) => {
@@ -577,7 +578,10 @@ fn save_in_folder(s: &mut Session, p: &Params, name: &str, m: &Macro, replace: b
     let target = macros_dir(s, p)?.join(&file);
     work::seal()?;
     write_macro(p, &target, m, replace)?;
-    s.extensions_mut().put_macro(file, m.clone());
+    let ext = s.extensions_mut();
+    // A run may have read it by its path, through a link to a file elsewhere too.
+    ext.forget_loaded(&file_key(&target));
+    ext.put_macro(file, m.clone());
     Ok(target)
 }
 
@@ -604,13 +608,11 @@ fn save_action_set(s: &mut Session, value: &Value) -> Result<Value> {
     let target = match p.opt_str("path")? {
         Some(path) => {
             let target = PathBuf::from(path);
-            // Writing can put a file in the place of a link, which had the key of what it led to.
-            let before = file_key(&target);
             write_macro(&p, &target, &m, replace)?;
             let listed = s.extensions().macros_dir.as_ref().and_then(|dir| macros::path_in_folder(dir, &target));
             let ext = s.extensions_mut();
-            ext.forget_loaded(&before);
             ext.forget_loaded(&file_key(&target));
+            // A file outside the folder that a link in it leads to is listed anew at the next poll only.
             if let Some(listed) = listed {
                 ext.put_macro(listed, m);
             }
