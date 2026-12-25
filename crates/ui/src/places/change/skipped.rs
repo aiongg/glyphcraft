@@ -15,7 +15,7 @@ use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 
 /// Most characters of a reason in the row of a glyph; its tooltip has all of it.
-const BRIEF: usize = 24;
+const BRIEF: usize = 25;
 
 /// Why something stays as it is.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
