@@ -128,16 +128,23 @@ pub struct Planned {
     pub skipped: Vec<Skipped>,
 }
 
-/// Whether a drawing of `glyph`, or its background, uses `part` as a component, a corner, a cap, a segment or a brush.
+/// The glyphs the drawings of `glyph` and their backgrounds use as a component, a corner, a cap, a segment or a brush, each as
+/// often as it is used.
+pub fn parts(glyph: &Glyph) -> impl Iterator<Item = &str> {
+    glyph.layers.iter().flat_map(|layer| {
+        let behind = layer.info.background.iter().flat_map(|b| drawn_with(&b.shapes, &b.hints));
+        drawn_with(&layer.shapes, &layer.info.hints).chain(behind)
+    })
+}
+
+fn drawn_with<'g>(shapes: &'g [Shape], hints: &'g [Hint]) -> impl Iterator<Item = &'g str> {
+    let components = shapes.iter().filter_map(|shape| if let Shape::Component(c) = shape { Some(c.glyph.as_str()) } else { None });
+    components.chain(hints.iter().filter_map(|hint| used_glyph(hint).map(|(_, name)| name)))
+}
+
+/// Whether a drawing of `glyph`, or its background, uses `part`.
 pub fn uses(glyph: &Glyph, part: &str) -> bool {
-    let draws = |shapes: &[Shape], hints: &[Hint]| {
-        shapes.iter().any(|shape| matches!(shape, Shape::Component(c) if c.glyph == part))
-            || hints.iter().any(|hint| used_glyph(hint).is_some_and(|(_, name)| name == part))
-    };
-    glyph
-        .layers
-        .iter()
-        .any(|layer| draws(&layer.shapes, &layer.info.hints) || layer.info.background.as_ref().is_some_and(|b| draws(&b.shapes, &b.hints)))
+    parts(glyph).any(|name| name == part)
 }
 
 /// Why a glyph somebody chose is not possible when the answer to `step` does not name it.

@@ -20,7 +20,7 @@ const LEAST_WEIGHT: f64 = 0.5;
 /// Most characters of a glyph name in a step.
 const MAX_NAME: usize = 64;
 /// What the name of a corner shape begins with.
-const CORNER: &str = "_corner.";
+pub const CORNER: &str = "_corner.";
 
 /// What a step does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

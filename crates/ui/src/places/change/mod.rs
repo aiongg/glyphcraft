@@ -81,7 +81,24 @@ craft::ui::words! {
         offset_step: "glyphcraftBatch.offsetStep" = "Offset Curve";
         hatch_step: "glyphcraftBatch.hatchStep" = "Hatch Outline";
         extrude_step: "glyphcraftBatch.extrudeStep" = "Extrude";
-        // Their numbers.
+        // What they are given.
+        shape: "glyphcraftBatch.shape" = "Shape";
+        find_shape: "glyphcraftBatch.findShape" = "Find Shape";
+        no_shapes: "glyphcraftBatch.noShapes" = "No shapes";
+        accent: "glyphcraftBatch.accent" = "Accent";
+        find_accent: "glyphcraftBatch.findAccent" = "Find Accent";
+        no_accents: "glyphcraftBatch.noAccents" = "No accents";
+        from: "glyphcraftBatch.from" = "From";
+        to: "glyphcraftBatch.to" = "To";
+        find_component: "glyphcraftBatch.findComponent" = "Find Component";
+        no_components: "glyphcraftBatch.noComponents" = "No components";
+        find_glyph: "glyphcraftBatch.findGlyph" = "Find Glyph";
+        baseline: "glyphcraftBatch.baseline" = "Baseline";
+        cap_height: "glyphcraftBatch.capHeight" = "Cap height";
+        ascender: "glyphcraftBatch.ascender" = "Ascender";
+        descender: "glyphcraftBatch.descender" = "Descender";
+        side: "glyphcraftBatch.side" = "Side";
+        both: "glyphcraftBatch.both" = "Both";
         amount: "glyphcraftBatch.amount" = "Amount";
         reset: "glyphcraftBatch.reset" = "Reset";
         left: "glyphcraftBatch.left" = "Left";
@@ -151,6 +168,12 @@ craft::ui::words! {
         no_accent: "glyphcraftBatch.noAccent" = "Doesn't take the accent";
         unused: "glyphcraftBatch.unused" = "Doesn't use it";
         unsearched: "glyphcraftBatch.unsearched" = "Not searched";
+        // How far the search for the glyphs of the steps is.
+        searching: "glyphcraftBatch.searching" = "Searching…";
+        /// The glyph at which the search became more work than one run may take.
+        search_ended: template "glyphcraftBatch.searchEnded" = "Search stopped at {glyph}";
+        /// A glyph a step names and the font lacks.
+        lacking: template "glyphcraftBatch.lacking" = "Not in the font: {glyph}";
         // The groups of glyphs that are off at first.
         other_shape: "glyphcraftBatch.otherShape" = "Other Shape";
         other_accent: "glyphcraftBatch.otherAccent" = "Other Accent";

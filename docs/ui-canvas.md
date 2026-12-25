@@ -418,12 +418,30 @@ held one. The run works on a copy of the font on a thread of its own and lands w
 compatible are counted in the message, which opens them. A recipe is kept on this computer, and Save Recipe writes it as
 JSON.
 
-While there is a step, or new glyphs are to be made, a view over the canvas shows every glyph as the button would leave it
-(`edit/panels/batch/view.rs`). It draws the font of a trial run on a copy (`change/trial.rs`), and when nothing changed since,
-that run is what the button puts into the font. Grid has a cell for each glyph, and the glyphs nothing can come of under Not
-Possible, with the reason in the tooltip. Text has the line in use or a sample text, small as it is and large as it will be;
-the view begins with it when a step changes the spacing. What stays is in the color of letters, what is added blue, what is
-gone pale, also a glyph of which nothing stays, unless Show Changes is off. A press on a glyph leaves it out, and the number in the button follows.
+Three steps find their glyphs themselves, among those chosen under Glyphs (`change/plan.rs`): Add Shape, Add Accent and
+Replace Component, which is called Replace Shape once From is a corner shape or a cap. Their fields are lists with a search
+(`edit/panels/batch/lists.rs`), worked out once for each state of the font. Shape has the corner shapes and caps, Accent the
+marks, From the parts in use with the number of glyphs that use each, and To what can take the place of From: a glyph of the
+same sort, never From itself. Another From clears a To that does not fit it. A new step begins with what can only be one
+thing, and otherwise empty. A field says so when the font has nothing for it. A name the font lacks, or of a glyph that does
+not fit, has a red edge, and the button is off. Side is there only for a corner shape: both sides at first, the left one at
+the x-height and the ascender. Add Accent and Replace Component work on every master, so Masters is not there with them. Add
+Accent makes the letters themselves, so it does not go with New glyphs.
+
+The engine looks for the glyphs on a thread of its own. Until it answers, the list of before stays, the bottom row says
+Searching… and the button is off. A line over the sections says why the engine refused, or at which glyph the search ended
+because it became too much work for one run; the glyphs after that one are not possible.
+
+While there is a step, or new glyphs are to be made, a view over the canvas shows every glyph as the button would leave
+it (`edit/panels/batch/view.rs`). It draws the font of a trial run on a copy (`change/trial.rs`), and when nothing
+changed since, that run is what the button puts into the font. Grid has a cell for each glyph, and the glyphs nothing
+can come of under Not Possible, with the reason in the tooltip. Text has the line in use or a sample text, small as it
+is and large as it will be; the view begins with it when a step changes the spacing. With a step that finds its glyphs,
+Grid has them in groups: the ones that change, followed by the letters that are made, with a plus; then Other Shape,
+Other Accent and Other Glyphs, which are off at first. Each of these has a line with a check for all of its glyphs,
+which shows a line while only some take part. What stays is in the color of letters, what is added blue, what is gone
+pale, also a glyph of which nothing stays, unless Show Changes is off. A press on a glyph leaves it out, or takes in one
+that is off, and the number in the button follows. A glyph that is off is pale in Text.
 
 The view opens when the panel is opened with a recipe and when somebody changes the recipe, not for a panel that is there
 when the app starts, and not for coming back to Edit from another place. Escape, its cross and Close close it with the panel;
