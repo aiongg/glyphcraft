@@ -533,16 +533,24 @@ fn a_save_into_another_layer_leaves_the_places_in_the_file_and_in_the_saved_stat
         (places, layers)
     };
     let expected = on_disk(&path);
-    let mut s = read(&path);
-    run(&mut s, "font.axes.reorder", json!({"order": [1, 0]}));
-    let before = (axes(&s), styles(&s));
-    run(&mut s, "file.save", json!({"layer": "drafts"}));
-    assert_eq!((axes(&s), styles(&s)), before);
-    assert_eq!(but_drafts(on_disk(&path)), but_drafts(expected.clone()), "the file");
-    run(&mut s, "file.revertToSaved", json!({}));
-    assert_eq!(but_drafts((places(&s), special(&s))), but_drafts(expected), "the saved state");
-    assert_eq!(which(&before.0, &axes(&s)), [Some(1), Some(0)]);
-    assert_eq!(styles(&s), before.1);
+    let changes: [(&[(&str, Value)], [Option<usize>; 2]); 2] = [
+        (&[("font.axes.reorder", json!({"order": [1, 0]}))], [Some(1), Some(0)]),
+        (&[("font.axes.remove", json!({"axis": 1})), ("font.axes.add", json!({"tag": "wdth"}))], [Some(0), Some(1)]),
+    ];
+    for (steps, stand) in changes {
+        let mut s = read(&path);
+        for (id, params) in steps {
+            run(&mut s, id, params.clone());
+        }
+        let before = (axes(&s), styles(&s));
+        run(&mut s, "file.save", json!({"layer": "drafts"}));
+        assert_eq!((axes(&s), styles(&s)), before);
+        assert_eq!(but_drafts(on_disk(&path)), but_drafts(expected.clone()), "the file, {steps:?}");
+        run(&mut s, "file.revertToSaved", json!({}));
+        assert_eq!(but_drafts((places(&s), special(&s))), but_drafts(expected.clone()), "the saved state, {steps:?}");
+        assert_eq!(which(&before.0, &axes(&s)), stand, "{steps:?}");
+        assert_eq!(styles(&s), before.1, "{steps:?}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -567,4 +575,40 @@ fn the_text_of_a_glyph_in_a_review_has_the_values_as_a_file_has_them() {
     assert_eq!(side("+"), stored(&kept), "the document");
     assert_ne!(side("-"), side("+"));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// An axis that was removed and added again is another one than that of the saved state, and what comes from the file stands on it.
+#[test]
+fn what_is_accepted_from_disk_stands_on_an_axis_that_was_added_again() {
+    for accept in [json!("all"), json!([{"part": "masters"}, {"part": "instances"}, {"glyph": LETTER}])] {
+        let mut font = one_master("First", ("Regular", [400.0, 90.0]), ("Light", [300.0, 110.0]), Axes::Read);
+        let letter = letter(&font, Axes::Read);
+        font.glyphs.push(letter);
+        let dir = std::env::temp_dir().join(format!("glyphcraft-ids-again-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Test.glyphcraft");
+        let mut s = Session::new();
+        s.add_document(font, None).unwrap();
+        run(&mut s, "file.saveAs", json!({ "path": path }));
+
+        let mut other = read(&path).font().unwrap().clone();
+        Arc::make_mut(&mut other.masters)[0].name = "Book".into();
+        Arc::make_mut(&mut other.instances)[0].name = "Thin".into();
+        other.glyphs.get_mut(LETTER).unwrap().layers.iter_mut().for_each(|layer| layer.width += 1.0);
+        std::fs::write(&path, glyphcraft_engine::recovery::encode(&other).unwrap()).unwrap();
+
+        run(&mut s, "font.axes.remove", json!({"axis": 1}));
+        run(&mut s, "font.axes.add", json!({"tag": "wdth"}));
+        let before = axes(&s);
+        run(&mut s, "file.reviewExternalChanges", json!({"accept": accept}));
+        let there = read(&path);
+        assert_eq!((places(&s), special(&s)), (places(&there), special(&there)), "{accept}");
+        assert_eq!(axes(&s), before, "{accept}");
+        let kept = dir.join("Kept.glyphcraft");
+        run(&mut s, "file.saveAs", json!({ "path": kept }));
+        let again = read(&kept);
+        assert_eq!((places(&again), special(&again)), (places(&there), special(&there)), "{accept}, saved");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -53,7 +53,7 @@ fn width() -> (&'static str, Value) {
 fn writes() -> Vec<(&'static str, Vec<Msg>)> {
     let (id, params) = width();
     let command = CommandRef::with_params(id, params);
-    let question = Question { slot: egui::Id::new("slot"), place: "edit", doc: 0, tag: "", command: command.clone(), then: None, gone: None };
+    let question = Question { slot: egui::Id::unique("slot"), place: "edit", doc: 0, tag: "", command: command.clone(), then: None, gone: None };
     vec![
         ("a command", vec![Msg::Run(command.clone())]),
         ("a question of a place", vec![Msg::Ask(question)]),
