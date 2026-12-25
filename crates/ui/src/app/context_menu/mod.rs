@@ -451,11 +451,11 @@ pub fn open_canvas(app: &mut GlyphCraftApp, at: Point, space: Space) -> Result<(
     let view = apply::tools_view(&camera);
     let (pos, screen) = match space {
         Space::Screen => {
-            let p = camera.to_font(egui::pos2(at.x as f32, at.y as f32));
+            let p = camera.under(egui::pos2(at.x as f32, at.y as f32))?;
             (Point::new(p.x, p.y), [at.x as f32, at.y as f32])
         }
         Space::Font => {
-            let s = camera.to_screen(craft::behavior::kurbo::Point::new(at.x, at.y));
+            let s = camera.place(craft::behavior::kurbo::Point::new(at.x, at.y))?;
             (at, [s.x, s.y])
         }
     };

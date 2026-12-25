@@ -82,7 +82,7 @@ fn pointer(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
         let (x, y) = (coord("x")?, coord("y")?);
         let pos = match e.get("space").and_then(Value::as_str) {
             None | Some("font") => Point::new(x, y),
-            Some("screen") => camera.to_font(egui::pos2(x as f32, y as f32)),
+            Some("screen") => camera.under(egui::pos2(x as f32, y as f32)).map_err(|e| format!("{M}: event {i}: {e}"))?,
             Some(_) => return Err(format!("{M}: event {i}: `space` must be font or screen")),
         };
         let mods = modifiers(M, e.get("mods"))?;
