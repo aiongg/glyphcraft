@@ -28,9 +28,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_model::axes::{AXIS_MAPPINGS, ORIGIN, ORIGIN_BY_NAME, ORIGIN_READ, design_value, named_origin};
-use glyphcraft_model::{PerAxis, 
+use glyphcraft_model::{
     Family, Font, Glyph, GlyphTable, Instance, KernContext, KernFirst, KernTable, Master, MasterKerning, MetricDef, MetricValue, NumberDef, Param,
-    Property, StemDef, metric, side_group, ufo_side,
+    PerAxis, Property, StemDef, metric, side_group, ufo_side,
 };
 use glyphcraft_plist::{Dict, Str, Value};
 

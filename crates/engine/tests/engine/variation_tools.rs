@@ -130,9 +130,9 @@ fn set_master_locations_moves_every_source_on_the_axis_through_one_map() {
     let r = run(&mut s, "font.setMasterLocations", json!({"axis": "wght", "map": [{"from": 160, "to": 900}, {"from": 40, "to": 100}]}));
     assert_eq!((r["masters"].clone(), r["layers"].clone()), (json!(["m01", "m02"]), json!(2)));
     let f = s.font().unwrap();
-    let locations: Vec<f64> = f.masters.iter().map(|m| m.location[0]).collect();
+    let locations: Vec<f64> = f.masters.iter().map(|m| m.location.as_written()[0]).collect();
     assert_eq!(locations, [100.0, 900.0]);
-    assert_eq!(f.instances[0].location, [500.0], "halfway between the masters before and after");
+    assert_eq!(*f.instances[0].location.as_written(), [500.0], "halfway between the masters before and after");
     let layers = &f.glyph("I").unwrap().layers;
     let layer = |id: &str| layers.iter().find(|l| l.id == id).unwrap();
     assert_eq!(layer("brace").info.attrs.coordinates, [Some(500.0)]);
@@ -142,9 +142,9 @@ fn set_master_locations_moves_every_source_on_the_axis_through_one_map() {
     // A list moves only what it names.
     run(&mut s, "font.setMasterLocations", json!({"axis": "Weight", "scale": 2, "masters": ["Bold"]}));
     let f = s.font().unwrap();
-    let locations: Vec<f64> = f.masters.iter().map(|m| m.location[0]).collect();
+    let locations: Vec<f64> = f.masters.iter().map(|m| m.location.as_written()[0]).collect();
     assert_eq!(locations, [100.0, 1800.0]);
-    assert_eq!(f.instances[0].location, [500.0]);
+    assert_eq!(*f.instances[0].location.as_written(), [500.0]);
     assert_eq!(f.glyph("I").unwrap().layers.iter().find(|l| l.id == "brace").unwrap().info.attrs.coordinates, [Some(500.0)]);
 
     let e = refused(
@@ -248,7 +248,7 @@ fn add_variation_copies_a_master_onto_a_new_axis_in_one_undo_step() {
     let f = s.font().unwrap();
     assert_eq!(f.axes.iter().map(|a| a.tag.as_str()).collect::<Vec<_>>(), ["wdth"]);
     let copy = f.master(&id).unwrap();
-    assert_eq!((f.masters[0].location.clone(), copy.location.clone()), (vec![0.0], vec![75.0]));
+    assert_eq!((f.masters[0].location.as_written().into_owned(), copy.location.as_written().into_owned()), (vec![0.0], vec![75.0]));
     assert_eq!(f.metric_pos(copy, "x-height", 0.0), 450.0, "the command ran on the copy");
     assert_eq!(f.metric_pos(&f.masters[0], "x-height", 0.0), 500.0);
     assert!(f.glyphs.iter().all(|g| g.layer(&id).is_some()), "every glyph has a layer for the copy");
@@ -274,8 +274,9 @@ fn add_variation_places_the_other_masters_and_makes_the_copy_a_style() {
     let wdth = json!({"axis": {"tag": "wdth", "name": "Width"}, "start": 100, "location": 75, "name": "Condensed", "style": true});
     run(&mut s, "font.addVariation", wdth.clone());
     let f = s.font().unwrap();
-    assert_eq!(f.masters.iter().map(|m| m.location[1]).collect::<Vec<_>>(), [100.0, 75.0, 100.0]);
-    let styles: Vec<_> = f.instances.iter().map(|i| (i.name.as_str(), i.location.clone(), instance_class_value(i, "wght"))).collect();
+    assert_eq!(f.masters.iter().map(|m| m.location.as_written()[1]).collect::<Vec<_>>(), [100.0, 75.0, 100.0]);
+    let styles: Vec<_> =
+        f.instances.iter().map(|i| (i.name.as_str(), i.location.as_written().into_owned(), instance_class_value(i, "wght"))).collect();
     assert_eq!(styles, [("Regular", vec![40.0, 100.0], 350.0), ("Condensed", vec![40.0, 75.0], 350.0)]);
     assert_eq!(instance_class_value(&f.instances[1], "wdth"), 75.0);
     assert_eq!(s.doc().unwrap().history.undo.len(), undo + 1);

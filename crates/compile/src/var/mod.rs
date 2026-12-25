@@ -177,7 +177,12 @@ pub fn with_subspace_settings(font: &Font) -> Result<Option<Font>, CompileError>
                 suffix.push_str(&format!("-{}{value}", axis.tag));
             }
         }
-        let mut setting = glyphcraft_model::Instance { name: suffix.clone(), location: font.axes.at(location), kind: Some("variable".into()), ..Default::default() };
+        let mut setting = glyphcraft_model::Instance {
+            name: suffix.clone(),
+            location: font.axes.at(location),
+            kind: Some("variable".into()),
+            ..Default::default()
+        };
         let file = format!("{}-{suffix}", font.family_name).replace(' ', "");
         setting.params.set(names::VARIABLE_FILE_NAME, glyphcraft_model::plist::Value::String(glyphcraft_model::plist::Str::new(file)));
         instances.push(setting);

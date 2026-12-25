@@ -976,9 +976,9 @@ fn line_query(s: &mut Session, v: &Value) -> Result<Value> {
     let forwarded = Value::Object(forwarded);
     let fp = Params::new("preview.line", &forwarded)?;
     let located: Vec<f64> = match (shows, instance) {
-        (Shows::Instance, Some(i)) => font.instances.get(i).map(|x| x.location.clone()).unwrap_or_default(),
+        (Shows::Instance, Some(i)) => font.instances.get(i).map(|x| x.location.in_order(&font.axes).into_owned()).unwrap_or_default(),
         (Shows::Location, _) => location(&fp, &font)?.unwrap_or_default(),
-        _ => master_of(&p, &font)?.location.clone(),
+        _ => master_of(&p, &font)?.location.in_order(&font.axes).into_owned(),
     };
 
     let (color, dark) = color_of(&p)?;
@@ -1082,8 +1082,8 @@ fn previewed_location(s: &mut Session, v: &Value) -> Result<Value> {
     let shows = shows_of(&p, "shows")?.unwrap_or(Shows::Master);
     let instance = static_instance(&p, &font, shows)?;
     let base: Vec<f64> = match instance.and_then(|i| font.instances.get(i)) {
-        Some(i) => i.location.clone(),
-        None => master_of(&p, &font)?.location.clone(),
+        Some(i) => i.location.in_order(&font.axes).into_owned(),
+        None => master_of(&p, &font)?.location.in_order(&font.axes).into_owned(),
     };
     let mut out: Vec<f64> = (0..font.axes.len()).map(|i| glyphcraft_model::axes::design_value(&base, i)).collect();
     let sliders = p.opt_object("sliders")?;

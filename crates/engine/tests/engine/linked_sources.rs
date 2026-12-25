@@ -203,7 +203,7 @@ fn import_master_adds_the_named_master_with_its_layers_and_saving_leaves_it_out(
 
     let font = s.doc().unwrap().font.clone();
     let bold = font.masters.get(1).unwrap();
-    assert_eq!((bold.id.as_str(), bold.name.as_str(), bold.location.as_slice()), ("m02", "Bold", [700.0].as_slice()));
+    assert_eq!((bold.id.as_str(), bold.name.as_str(), &*bold.location.as_written()), ("m02", "Bold", [700.0].as_slice()));
     let widths = |name: &str| -> Vec<(String, f64)> { font.glyphs.get(name).unwrap().layers.iter().map(|l| (l.master.clone(), l.width)).collect() };
     assert_eq!(widths("A"), [("m01".to_string(), 600.0), ("m02".to_string(), 650.0)]);
     assert_eq!(widths("B"), [("m01".to_string(), 600.0)], "B is not in the linked file");

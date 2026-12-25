@@ -18,7 +18,7 @@ use std::collections::{HashMap, HashSet};
 
 use glyphcraft_fontinfo::{MAX_FIELD_BYTES, MAX_INSTANCES, WEIGHT_CLASS_RANGE, WIDTH_CLASS_RANGE, target, value, warnings as warn};
 use glyphcraft_model::axes::{design_value, mapping};
-use glyphcraft_model::{Font, Instance, PropertyValue, StyleClass};
+use glyphcraft_model::{Font, Instance, PerAxis, PropertyValue, StyleClass};
 use serde_json::{Map, json};
 
 use super::masters::moved_order;

@@ -366,7 +366,7 @@ fn instance_inputs<T>(
         // Without tokens the code reads nothing of the instance but its location.
         Cow::Borrowed(font) => {
             let location = font.instances.get(index).filter(|_| !away).map(|inst| &inst.location);
-            location.and_then(|l| font.master_at(l)).or(font.masters.first())
+            location.and_then(|l| font.master_at(&l.in_order(&font.axes))).or(font.masters.first())
         }
     };
     let master = master.map(|m| m.id.clone()).ok_or("the font has no master")?;
@@ -455,11 +455,11 @@ pub(crate) fn targets_key(font: &Font) -> Option<u64> {
     }
     for m in font.masters.iter() {
         (&m.id, &m.name).hash(&mut hasher);
-        m.location.iter().chain(&m.number_values).for_each(|v| v.to_bits().hash(&mut hasher));
+        m.location.in_order(&font.axes).iter().chain(&m.number_values).for_each(|v| v.to_bits().hash(&mut hasher));
     }
     for inst in font.instances.iter() {
         (&inst.name, inst.exports, inst.kind.is_some()).hash(&mut hasher);
-        inst.location.iter().for_each(|v| v.to_bits().hash(&mut hasher));
+        inst.location.in_order(&font.axes).iter().for_each(|v| v.to_bits().hash(&mut hasher));
         // A parameter may add, replace or remove entries.
         format!("{:?}", inst.params).hash(&mut hasher);
     }

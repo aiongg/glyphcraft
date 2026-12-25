@@ -8,9 +8,9 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use glyphcraft_model::axes::design_value;
-use glyphcraft_model::{PerAxis, 
+use glyphcraft_model::{
     AlignmentZone, Axis, AxisLabel, AxisRange, Extra, Family, Instance, KernFirst, LangName, Localized, MetricDef, MetricValue, NumberDef, Param,
-    Property, PropertyValue, Settings, StemDef, StyleClass, StyleMapStated, UserData,
+    PerAxis, Property, PropertyValue, Settings, StemDef, StyleClass, StyleMapStated, UserData,
 };
 use glyphcraft_plist::{Array, Dict, Str, Value};
 

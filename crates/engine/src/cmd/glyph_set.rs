@@ -595,7 +595,7 @@ pub(crate) fn copy_glyphs(s: &Session, p: &Params) -> Result<Value> {
     }
     let clip_master = |m: &Master| {
         let label = Some(font.master_label(m)).filter(|label| *label != m.name).map(str::to_string);
-        ClipMaster { id: m.id.clone(), name: m.name.clone(), label, location: m.location.clone() }
+        ClipMaster { id: m.id.clone(), name: m.name.clone(), label, location: m.location.in_order(&font.axes).into_owned() }
     };
     let clip = GlyphClip {
         format: GLYPHS_FORMAT.into(),
@@ -691,7 +691,12 @@ pub(super) fn drawing(text: &str) -> std::result::Result<Option<(Fragment, Optio
         // What a copy asks of a font is where its masters stand.
         let mut font = Font::new("");
         font.axes = axes.iter().map(|tag| Axis { tag: tag.clone(), ..Axis::default() }).collect();
-        let master = |m: &ClipMaster| Master { id: m.id.clone(), name: m.name.clone(), location: m.location.clone(), ..Master::default() };
+        let master = |m: &ClipMaster| Master {
+            id: m.id.clone(),
+            name: m.name.clone(),
+            location: font.axes.at(m.location.iter().copied()),
+            ..Master::default()
+        };
         font.masters = Arc::new(clip.masters.iter().map(master).collect());
         let from = CopiedFrom { document: clip.document, session: clip.session.clone() };
         fragment.masters = super::clipboard_masters::others((&font, from), glyph, layer, (&t, &fragment), Most::READ).masters;

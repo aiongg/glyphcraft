@@ -16,7 +16,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use glyphcraft_format::project::Project as StoredProject;
-use glyphcraft_model::{Font, Instance};
+use glyphcraft_model::{Font, Instance, PerAxis};
 use serde_json::{Map, Value, json};
 
 use crate::{EngineError, Result, Session};

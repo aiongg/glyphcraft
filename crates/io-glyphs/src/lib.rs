@@ -19,9 +19,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use glyphcraft_model::{PerAxis, 
+use glyphcraft_model::{
     Anchor, Axis, Extra, Family, Features, Font, FontInfo, Glyph, GlyphTable, Instance, KernContext, KernFirst, KernGroups, KernTable, Kerning,
-    Layer, Master, MasterKerning, MetricDef, MetricValue, ModelError, PropertyValue, RawShape, Shape, Snippet, Source, SourceFormat,
+    Layer, Master, MasterKerning, MetricDef, MetricValue, ModelError, PerAxis, PropertyValue, RawShape, Shape, Snippet, Source, SourceFormat,
 };
 use glyphcraft_plist::openstep::{self, Dialect};
 use glyphcraft_plist::{Array, Dict, Layout, Num, Number, Str, Value};

@@ -284,7 +284,7 @@ fn a_project_edits_fields_and_coordinates_and_survives_a_removed_axis() {
     let edited = run(&mut s, "project.editInstance", json!({"instance": "Medium", "changes": {"axes": {"wght": 600}, "fields": fields}}));
     assert_eq!(edited["changed"].as_array().unwrap().len(), 2, "{edited}");
     let medium = |s: &Session| s.projects()[0].data.instances.iter().find(|i| i.name == "Medium").unwrap().clone();
-    assert_eq!(medium(&s).location, [600.0]);
+    assert_eq!(*medium(&s).location.as_written(), [600.0]);
     let project_path = dir.join("p.glyphcraftproject");
     run(&mut s, "project.save", json!({"path": project_path.to_string_lossy()}));
     run(&mut s, "project.close", json!({}));
@@ -292,7 +292,7 @@ fn a_project_edits_fields_and_coordinates_and_survives_a_removed_axis() {
     std::fs::rename(saved_font(&dir), &font_path).unwrap();
     let opened = run(&mut s, "project.open", json!({"path": project_path.to_string_lossy()}));
     assert!(opened["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().contains("more axes")), "{opened}");
-    assert_eq!(medium(&s).location, [600.0], "the coordinates are kept");
+    assert_eq!(*medium(&s).location.as_written(), [600.0], "the coordinates are kept");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -413,10 +413,10 @@ fn instance_coordinates_follow_the_axes_by_tag_when_the_font_reorders_them() {
     let opened = run(&mut s, "project.open", json!({"path": project_path.to_string_lossy()}));
     assert_eq!(opened["project"]["modified"], false, "{opened}");
     let narrow = |s: &Session| s.projects()[0].data.instances.iter().find(|i| i.name == "Narrow Bold").unwrap().clone();
-    assert_eq!(narrow(&s).location, [80.0, 700.0]);
+    assert_eq!(*narrow(&s).location.as_written(), [80.0, 700.0]);
     // Editing by tag lands on the right position.
     run(&mut s, "project.editInstance", json!({"instance": "Narrow Bold", "changes": {"axes": {"wght": 650}}}));
-    assert_eq!(narrow(&s).location, [80.0, 650.0]);
+    assert_eq!(*narrow(&s).location.as_written(), [80.0, 650.0]);
     run(&mut s, "project.save", json!({}));
     assert_eq!(stored_instance(&project_path)["axes"], json!(["wdth", "wght"]));
     run(&mut s, "project.close", json!({}));
@@ -426,7 +426,7 @@ fn instance_coordinates_follow_the_axes_by_tag_when_the_font_reorders_them() {
     file.as_object_mut().unwrap().remove("axes");
     std::fs::write(&project_path, serde_json::to_string(&file).unwrap()).unwrap();
     run(&mut s, "project.open", json!({"path": project_path.to_string_lossy()}));
-    assert_eq!(narrow(&s).location, [80.0, 650.0]);
+    assert_eq!(*narrow(&s).location.as_written(), [80.0, 650.0]);
     run(&mut s, "project.save", json!({"path": dir.join("q.glyphcraftproject").to_string_lossy()}));
     assert_eq!(stored_instance(&dir.join("q.glyphcraftproject"))["axes"], json!(["wdth", "wght"]));
     let _ = std::fs::remove_dir_all(&dir);

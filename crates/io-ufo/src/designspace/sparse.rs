@@ -38,15 +38,7 @@ pub(crate) fn comes_back(font: &Font, l: &Layer) -> bool {
 fn location(font: &Font, l: &Layer) -> Vec<f64> {
     let master = font.masters.iter().find(|m| m.id == l.master);
     (0..font.axes.len())
-        .map(|i| {
-            l.info
-                .attrs
-                .coordinates
-                .get(i)
-                .copied()
-                .flatten()
-                .unwrap_or_else(|| master.map_or(0.0, |m| m.location.design(&font.axes, i)))
-        })
+        .map(|i| l.info.attrs.coordinates.get(i).copied().flatten().unwrap_or_else(|| master.map_or(0.0, |m| m.location.design(&font.axes, i))))
         .collect()
 }
 

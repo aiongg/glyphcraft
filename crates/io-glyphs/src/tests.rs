@@ -662,7 +662,10 @@ fn version_2_axis_values_name_parts_stems_and_instances_are_fields() {
     assert_eq!(m.zones, [glyphcraft_model::AlignmentZone { pos: 400.0, size: 8.0 }]);
     let i = &font.instances[0];
     assert!(!i.exports && i.is_bold);
-    assert_eq!((i.location.as_written().into_owned(), i.weight_class.clone()), (vec![180.0, 100.0, 12.0], Some(glyphcraft_model::StyleClass::Name("Bold".into()))));
+    assert_eq!(
+        (i.location.as_written().into_owned(), i.weight_class.clone()),
+        (vec![180.0, 100.0, 12.0], Some(glyphcraft_model::StyleClass::Name("Bold".into())))
+    );
     assert!(m.extra.get(Family::Glyphs, "alignmentZones").is_none() && font.extra.get(Family::Glyphs, "instances").is_none());
     assert_eq!(write(&font).unwrap(), text);
 }

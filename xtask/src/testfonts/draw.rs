@@ -7,8 +7,8 @@
 
 use std::sync::Arc;
 
-use glyphcraft_engine::model::{PerAxis, 
-    Anchor, Axis, Component, Font, GlyphTable, Hint, Instance, Layer, Master, MetricDef, MetricValue, Node, NodeKind, Param, Path, Shape,
+use glyphcraft_engine::model::{
+    Anchor, Axis, Component, Font, GlyphTable, Hint, Instance, Layer, Master, MetricDef, MetricValue, Node, NodeKind, Param, Path, PerAxis, Shape,
     SourceFormat, Transform, metric,
 };
 use glyphcraft_plist::{Value, openstep};

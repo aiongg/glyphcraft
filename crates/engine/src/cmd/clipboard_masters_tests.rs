@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use glyphcraft_model::{Alignment, Anchor, Axis, AxisRule, Background, Component, Glyph, Guide, Layer, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Alignment, Anchor, Axis, AxisRule, Background, Component, Glyph, Guide, Layer, Node, NodeKind, Path, PerAxis, Shape};
 use serde_json::{Value, json};
 
 use super::super::node::differs;
@@ -41,7 +41,7 @@ fn font(at: &[f64]) -> Session {
         let first = font.default_master()?.clone();
         let master = |(nth, at): (usize, &f64)| {
             let mut master = first.clone();
-            (master.id, master.name, master.location) = (format!("m{:02}", nth + 1), format!("Master {}", nth + 1), vec![*at]);
+            (master.id, master.name, master.location) = (format!("m{:02}", nth + 1), format!("Master {}", nth + 1), PerAxis::as_read(vec![*at]));
             master
         };
         *Arc::make_mut(&mut font.masters) = at.iter().enumerate().map(master).collect();
