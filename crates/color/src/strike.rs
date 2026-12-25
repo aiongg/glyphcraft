@@ -24,7 +24,7 @@ use glyphcraft_model::{Font, Transform};
 
 use crate::MAX_STRIKES;
 use crate::export::{Problem, ProblemKind};
-use crate::layers::{ColorLayerKind, ICOLOR_SIZES, color_layers};
+use crate::layers::{ColorLayerKind, ICOLOR_SIZES, color_layers, is_intermediate};
 
 /// The pixels per inch every `sbix` strike states.
 pub const SBIX_PPI: u16 = 72;
@@ -78,6 +78,9 @@ pub fn strike_problems(font: &Font, master_id: &str) -> Vec<Problem> {
             }
             Entry::NoImage { glyph, ppem } => (glyph, format!("its iColor {ppem} layer has no image, so nothing is exported for it")),
             Entry::SecondOfSize { glyph, ppem } => (glyph, format!("it has more than one iColor {ppem} layer; only the first is exported")),
+            Entry::Intermediate { glyph, ppem } => {
+                (glyph, format!("its intermediate iColor {ppem} layer is not exported, since images do not interpolate"))
+            }
             Entry::BadSize { glyph, ppem } => {
                 (glyph, format!("its iColor layer has a size of {ppem} pixels per em, outside {} to {}", ICOLOR_SIZES.start(), ICOLOR_SIZES.end()))
             }
@@ -101,6 +104,7 @@ enum Entry {
     NoImage { glyph: String, ppem: u16 },
     SecondOfSize { glyph: String, ppem: u16 },
     BadSize { glyph: String, ppem: u16 },
+    Intermediate { glyph: String, ppem: u16 },
 }
 
 /// Every iColor layer of `master_id`, glyph by glyph in the font's order, each glyph's layers in
@@ -112,6 +116,10 @@ fn icolor_entries(font: &Font, master_id: &str) -> Vec<Entry> {
         for (layer, kind) in color_layers(glyph, master_id) {
             let ColorLayerKind::IColor(ppem) = kind else { continue };
             let name = glyph.name.clone();
+            if is_intermediate(layer) {
+                out.push(Entry::Intermediate { glyph: name, ppem });
+                continue;
+            }
             if !ICOLOR_SIZES.contains(&ppem) {
                 out.push(Entry::BadSize { glyph: name, ppem });
                 continue;
@@ -212,6 +220,9 @@ mod tests {
         let master = font.masters.first().unwrap().id.clone();
         {
             let mut a = font.glyph_mut("A").unwrap();
+            let mut between = icolor("between", &master, 64, Some("A light.png"));
+            between.info.attrs.coordinates = vec![Some(50.0)];
+            a.layers.push(between);
             a.layers.push(icolor("a128", &master, 128, Some("A 128.png")));
             a.layers.push(icolor("a64", &master, 64, Some("A 64.png")));
             a.layers.push(icolor("a64b", &master, 64, Some("A 64 again.png")));
@@ -229,7 +240,8 @@ mod tests {
 
         let problems = strike_problems(&font, &master);
         let messages: Vec<String> = problems.iter().map(|p| format!("{}: {}", p.glyph.as_deref().unwrap_or("-"), p.message)).collect();
-        assert_eq!(messages.len(), 2, "{messages:?}");
+        assert_eq!(messages.len(), 3, "{messages:?}");
+        assert!(messages.iter().any(|m| m.starts_with("A: its intermediate iColor 64 layer")), "{messages:?}");
         assert!(messages.iter().any(|m| m.starts_with("A: it has more than one iColor 64 layer")), "{messages:?}");
         assert!(messages.iter().any(|m| m.starts_with("A: its iColor 32 layer has no image")), "{messages:?}");
         assert!(problems.iter().all(|p| p.kind == ProblemKind::Warning));
