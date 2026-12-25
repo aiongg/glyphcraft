@@ -546,19 +546,24 @@ fn several_layers_show_in_smart_glyph_settings() {
     assert!(shown >= 5, "{shown} of {LAYERS} layers show");
 }
 
+/// The middle of the list `name` that stands at `value`. The caption over the list has the same name, and its own words as its
+/// value.
+fn list_at(t: &NativeApp, id: ViewportId, name: &str, value: &str) -> Pos2 {
+    t.window(id, |window| {
+        let tree = window.tree.as_ref().unwrap();
+        let is = |key: &_| tree.name_of(*key) == Some(name) && tree.value_of(*key) == Some(value);
+        let key = tree.keys().into_iter().find(is).unwrap_or_else(|| panic!("no list `{name}` at `{value}`"));
+        tree.bounds_of(key).unwrap().center()
+    })
+}
+
 /// The list Source of Assign Background shows every source inside the low window of that dialog.
 #[test]
 fn every_source_shows_in_assign_background() {
     let mut t = NativeApp::on_a_screen();
     let window = opened(&mut t, "dialog.open", json!({"command": "path.assignBackground", "params": {"glyphs": ["A"]}}));
     t.frames(20);
-    let list = t.window(window, |window| {
-        let tree = window.tree.as_ref().unwrap();
-        // The caption over the list has the same name, and its own words as its value.
-        let is = |key: &_| tree.name_of(*key) == Some("Source") && tree.value_of(*key) == Some("This Font");
-        let key = tree.keys().into_iter().find(is).expect("a list called Source");
-        tree.bounds_of(key).unwrap().center()
-    });
+    let list = list_at(&t, window, "Source", "This Font");
     click(&mut t, window, list);
     t.frames(20);
     assert!(names(&t, window, "Find"), "the list opens");
@@ -571,6 +576,28 @@ fn every_source_shows_in_assign_background() {
     click(&mut t, window, file);
     t.frames(8);
     assert_eq!(t.ok("ui.dialog.inspect", json!({}))["fields"][0]["value"], "file");
+}
+
+/// The list Pixels of Bitmap Strikes shows all it offers inside the low window of that dialog, over its field.
+#[test]
+fn every_depth_shows_in_bitmap_strikes() {
+    let mut t = NativeApp::on_a_screen();
+    let window = opened(&mut t, "dialog.open", json!({"command": "bitmap.setStrikes", "params": {}}));
+    t.frames(20);
+    let list = list_at(&t, window, "Pixels", "Black and White");
+    click(&mut t, window, list);
+    t.frames(20);
+    let inside = Rect::from_min_size(Pos2::ZERO, t.place(window).size());
+    for depth in ["Black and White", "4 Grays", "16 Grays", "256 Grays"] {
+        let at = bounds(&t, window, depth);
+        assert!(inside.contains_rect(at), "{depth}: {at} in {inside}");
+    }
+    let last = middle(&t, window, "256 Grays");
+    click(&mut t, window, last);
+    t.frames(8);
+    let fields = t.ok("ui.dialog.inspect", json!({}))["fields"].clone();
+    let depth = fields.as_array().unwrap().iter().find(|field| field["id"] == "depth").cloned();
+    assert_eq!(depth.unwrap()["value"], "8");
 }
 
 /// The Layers tab opens at the layer the glyph shows and not at its first one.

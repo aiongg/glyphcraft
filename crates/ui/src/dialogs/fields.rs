@@ -544,7 +544,8 @@ impl Field {
             Kind::Choice { choices, labels } => {
                 let text = |i: usize, word: &str| Label::from(self.shown_choice(t, word, choice_label(labels, i, word)).into_owned());
                 let options = choices.iter().enumerate().map(|(i, word)| (word.clone(), text(i, word))).collect();
-                Param::new(self.key.clone(), label, ParamKind::choice(options, self.default.as_str().map(str::to_string)))
+                // The window of a dialog is low: a share of its height, craft's rule, is a row or two.
+                Param::new(self.key.clone(), label, ParamKind::choice(options, self.default.as_str().map(str::to_string))).lists_every_option()
             }
             Kind::Folder => Param::new(self.key.clone(), label, ParamKind::text("")).browse(PathKind::Folder),
             Kind::File { save: true, .. } => Param::new(self.key.clone(), label, ParamKind::text("")).browse(PathKind::SaveFile),
