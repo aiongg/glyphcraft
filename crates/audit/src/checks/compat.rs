@@ -1129,6 +1129,16 @@ fn prepare<'a>(audit: &'a crate::AuditContext<'a>, glyph: &'a Glyph) -> Result<O
     Ok(Some(prep))
 }
 
+/// The segments of the contour halfway between two. `None` when there is none, because they run opposite ways or their
+/// segments differ in number or kind: no test says anything of what lies between two such contours.
+fn halfway(c0: &Item, c1: &Item) -> Option<Vec<Op>> {
+    let same_way = (c0.green[0] < 0.0) == (c1.green[0] < 0.0);
+    if !same_way || c0.ops.len() != c1.ops.len() {
+        return None;
+    }
+    c0.ops.iter().zip(&c1.ops).map(|(a, b)| a.lerp(*b)).collect()
+}
+
 /// Runs `test` on every compared pair of the glyph's parts.
 fn compare_pairs(font: &Font, prep: &Prepared<'_>, test: Test, tolerance: f64, kinkiness: f64) -> Vec<Found> {
     let mut out = Vec::new();
@@ -1182,11 +1192,7 @@ fn compare_pair(
                 }
                 continue;
             }
-            // The weight tests: the halfway contour of two contours that run the same way.
-            if (c0.green[0] < 0.0) != (c1.green[0] < 0.0) || c0.ops.len() != c1.ops.len() {
-                continue;
-            }
-            let Some(ops) = c0.ops.iter().zip(&c1.ops).map(|(x, y)| x.lerp(*y)).collect::<Option<Vec<Op>>>() else { continue };
+            let Some(ops) = halfway(c0, c1) else { continue };
             let mut mid = Stats::new(c0.start.midpoint(c1.start));
             for op in ops {
                 mid.op(op);
@@ -1214,7 +1220,17 @@ fn compare_pair(
         for ix in 0..g0.len() {
             let Some(j) = matching.get(ix).copied() else { continue };
             let (Some(c0), Some(c1)) = (g0.get(ix), g1.get(j)) else { continue };
-            for (i, score) in kinks(&c0.points, &c1.points, tolerance, kinkiness, threshold) {
+            if halfway(c0, c1).is_none() {
+                continue;
+            }
+            let corners = kinks(&c0.points, &c1.points, tolerance, kinkiness, threshold);
+            // Of a path that starts at another node, the nodes compared are not each other's counterparts. The start-point
+            // test takes quadratic time, so only a path with corners is asked.
+            let start = || start_point(g0, g1, ix, TOLERANCE.default, &matching);
+            if corners.is_empty() || start().is_some_and(|(score, ..)| score < TOLERANCE.default) {
+                continue;
+            }
+            for (i, score) in corners {
                 out.push(found(Test::Kink, Some(j), c1.nodes.get(i).copied(), score));
             }
         }
