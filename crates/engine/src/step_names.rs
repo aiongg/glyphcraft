@@ -18,6 +18,7 @@ pub fn label(id: &str, params: &Value) -> Option<&'static str> {
         "glyph.setAutoLayerRecipe" => way("auto", "Set Auto Layer Recipe", "Remove Auto Layer Recipe"),
         "glyph.setExport" => way("export", "Include Glyph in Export", "Leave Glyph Out of Export"),
         "glyph.setSourceActive" => way("active", "Use Source in Interpolation", "Leave Source Out of Interpolation"),
+        "glyph.reorder" => params.get("glyphs").and_then(Value::as_array).map(|names| if names.len() == 1 { "Move Glyph" } else { "Move Glyphs" }),
         "glyph.toggleLocked" => way("locked", "Lock Glyph", "Unlock Glyph"),
         "guide.addMarkers" => way("clear", "Clear Guide Markers", "Add Guide Markers"),
         "guide.toggleMeasurement" => way("on", "Show Guide Measurements", "Hide Guide Measurements"),

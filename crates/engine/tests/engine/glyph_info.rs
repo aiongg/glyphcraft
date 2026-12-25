@@ -713,3 +713,97 @@ fn a_swap_gives_the_other_glyph_the_code_points_that_are_given_up() {
     refused(&mut s, "glyph.swapUnicodes", json!({"glyph": "nothing", "unicodes": ["0061"]}));
     refused(&mut s, "glyph.swapUnicodes", json!({"glyph": "k"}));
 }
+
+/// The glyphs of the exported font in their order, without `.notdef`, which must be the first.
+fn exported(s: &Session) -> String {
+    let order = compile_ttf(s.font().unwrap(), &Options::default()).unwrap().glyph_order;
+    assert_eq!(order.first().map(String::as_str), Some(".notdef"));
+    order[1..].join(" ")
+}
+
+/// `.notdef`, `A`, `B`, `C`, `D` and `E`, with this value of the glyphOrder parameter.
+fn five(order: Option<Plist>) -> Session {
+    let mut s = Session::with_document();
+    s.edit("five glyphs", |f| {
+        f.glyphs.retain(|g| [".notdef", "A", "B", "C", "D", "E"].contains(&g.name.as_str()));
+        if let Some(order) = order {
+            Arc::make_mut(&mut f.info).params.set(GLYPH_ORDER_PARAM, order);
+        }
+        Ok(())
+    })
+    .unwrap();
+    s
+}
+
+fn plist_lines(lines: &[&str]) -> Plist {
+    Plist::Array(Array { items: lines.iter().map(|n| Plist::String(Str::new(*n))).collect(), ..Default::default() })
+}
+
+fn order_param(s: &Session) -> Option<Plist> {
+    s.font().unwrap().info.params.get(GLYPH_ORDER_PARAM).cloned()
+}
+
+#[test]
+fn glyphs_move_beside_another_one_in_the_list_and_in_the_export() {
+    let mut s = five(None);
+    assert_eq!(exported(&s), "A B C D E");
+    let before = s.doc().unwrap().font.clone();
+    let r = run(&mut s, "glyph.reorder", json!({"glyphs": ["D", "B"], "after": "E"}));
+    assert_eq!(r["glyphs"], json!(["B", "D"]), "in the order they have");
+    assert_eq!((exported(&s).as_str(), order_param(&s)), ("A C E B D", None));
+    assert_eq!(s.doc().unwrap().history.undo.last().unwrap().label.to_string(), "Move Glyphs");
+    run(&mut s, "edit.undo", json!({}));
+    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "one step");
+    run(&mut s, "edit.redo", json!({}));
+    assert_eq!(exported(&s), "A C E B D");
+
+    // Nothing goes before .notdef, and .notdef does not move.
+    run(&mut s, "glyph.reorder", json!({"glyphs": ["B"], "before": ".notdef"}));
+    assert_eq!(names(&s).first().map(String::as_str), Some(".notdef"));
+    run(&mut s, "glyph.reorder", json!({"glyphs": [".notdef", "D"], "after": "B"}));
+    assert_eq!(exported(&s), "B D A C E");
+    assert_eq!(names(&s).first().map(String::as_str), Some(".notdef"));
+
+    let steps = s.doc().unwrap().history.undo.len();
+    run(&mut s, "glyph.reorder", json!({"glyphs": ["D"], "before": "A"}));
+    assert_eq!(s.doc().unwrap().history.undo.len(), steps, "a glyph put where it stands is no step");
+    for bad in [
+        json!({"glyphs": ["A"]}),
+        json!({"glyphs": ["A"], "before": "B", "after": "C"}),
+        json!({"glyphs": ["A", "B"], "before": "B"}),
+        json!({"glyphs": ["A"], "before": "nothing"}),
+        json!({"glyphs": ["nothing"], "before": "A"}),
+        json!({"glyphs": [], "before": "A"}),
+        json!({"glyphs": [".notdef"], "after": "A"}),
+    ] {
+        refused(&mut s, "glyph.reorder", bad);
+    }
+}
+
+#[test]
+fn glyphs_move_in_a_glyph_order_parameter_and_out_of_it() {
+    let first = plist_lines(&["**Upper**", "B", "gone", "A", "**Rest**"]);
+    let mut s = five(Some(first.clone()));
+    assert_eq!(exported(&s), "B A C D E");
+    let steps = [
+        // Beside a glyph the parameter names, a glyph is written into it.
+        (json!({"glyphs": ["D"], "before": "A"}), vec!["**Upper**", "B", "gone", "D", "A", "**Rest**"], "B D A C E"),
+        // Beside one it does not name, a glyph leaves it.
+        (json!({"glyphs": ["B"], "after": "C"}), vec!["**Upper**", "gone", "D", "A", "**Rest**"], "D A C B E"),
+        (json!({"glyphs": ["E"], "after": ".notdef"}), vec!["**Upper**", "gone", "E", "D", "A", "**Rest**"], "E D A C B"),
+    ];
+    for (params, lines, order) in &steps {
+        run(&mut s, "glyph.reorder", params.clone());
+        assert_eq!((order_param(&s), exported(&s).as_str()), (Some(plist_lines(lines)), *order), "{params}");
+    }
+    for _ in &steps {
+        run(&mut s, "edit.undo", json!({}));
+    }
+    assert_eq!((order_param(&s), exported(&s).as_str()), (Some(first), "B A C D E"));
+
+    // The parameter as a text with a name in each line.
+    let mut s = five(Some(Plist::String(Str::new("B\n**Rest**\nA"))));
+    run(&mut s, "glyph.reorder", json!({"glyphs": ["C"], "after": "B"}));
+    assert_eq!(order_param(&s), Some(Plist::String(Str::new("B\nC\n**Rest**\nA"))));
+    assert_eq!(exported(&s), "B C A D E");
+}
