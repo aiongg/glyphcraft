@@ -75,8 +75,12 @@ the document revision they were read from (`layer.inspect` returns them):
 - An address that does not resolve is an error, and the command changes nothing. Every list is
   capped like `path.addPath`'s nodes.
 - A command that changes the structure of a layer returns `selection` in the same shape, with the
-  new indices; the shell replaces its selection with it. After undo or redo the shell drops the
-  entries that no longer resolve.
+  new indices; the shell replaces its selection with it. After any other change it looks the
+  selected things up again and drops what is gone or can't be told apart. The shell keeps
+  what was selected before and after each undo step beside the session
+  (`crates/editing/src/past.rs`): undo and redo bring the selection back only if the steps taken
+  changed the open letter or its global guides. The engine numbers the steps and lists what happened
+  to them (`crates/engine/src/undo_steps.rs`); it knows nothing of the selection.
 - A command that creates or moves points rounds them to the font's grid (spacing ÷ subdivision;
   spacing 0 means no rounding). Tools pass unrounded coordinates, so a gesture and the command
   with the same coordinates give the same result.
