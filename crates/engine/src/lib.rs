@@ -704,8 +704,8 @@ pub struct Session {
     /// The layer sides the running command renumbered the hints of itself
     /// ([`Session::hints_renumbered`]); the hint upkeep leaves them alone.
     renumbered: glyphcraft_hinting::Renumbered,
-    /// The glyphs the running command renamed so far, by document id: the hint upkeep compares each with the one it was, and
-    /// the host is told of them.
+    /// The glyphs the running command renamed so far, by document id; the hint upkeep compares each with the one
+    /// it was.
     renamed: HashMap<u64, GlyphRenames>,
     /// What the running command wrote to files or took back from them ([`Session::note_file`]).
     saves: Vec<SavedFont>,
