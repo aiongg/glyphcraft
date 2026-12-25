@@ -575,7 +575,7 @@ fn a_designspace_saves_its_ufos_and_comes_back() {
 }
 
 /// A copied master shares its original's UFO until one of them changes; the UFO the save then gives
-/// it is watched like the others, also after a save that failed halfway.
+/// it is watched like the others. A save that fails after it wrote that UFO takes it back.
 #[test]
 fn a_ufo_of_its_own_for_a_master_that_shared_one_is_not_saved_over() {
     let dir = temp("own-ufo");
@@ -599,15 +599,17 @@ fn a_ufo_of_its_own_for_a_master_that_shared_one_is_not_saved_over() {
     };
 
     // The copy's UFO is written before the save fails at Regular's.
+    let before = tree(&dir);
     let (glyphs, aside) = (dir.join("TestSans-Regular.ufo/glyphs"), dir.join("aside"));
     std::fs::rename(&glyphs, &aside).unwrap();
     std::fs::write(&glyphs, "a file").unwrap();
     assert!(s.execute("file.save", &json!({ "force": true })).is_err());
     std::fs::remove_file(&glyphs).unwrap();
     std::fs::rename(&aside, &glyphs).unwrap();
+    assert!(!own.exists() && tree(&dir) == before);
+    // Nothing is changed on the disk, so the next try needs no force.
+    run(&mut s, "file.save", json!({}));
     assert!(own.join("glyphs/B_.glif").is_file());
-    refused(&mut s, "after a save that failed halfway");
-    run(&mut s, "file.save", json!({ "force": true }));
     assert_eq!(run(&mut s, "file.save", json!({}))["filesWritten"], 0);
 
     let info = own.join("fontinfo.plist");
@@ -824,17 +826,18 @@ fn replacing_a_changed_file_stops_at_a_ufo_that_is_not_the_documents() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// The UFOs a failed save wrote are the document's: the next try is not stopped by them.
+/// A save that fails at its last file leaves none of the others.
 #[test]
-fn a_save_that_failed_after_its_ufos_can_be_tried_again() {
+fn a_designspace_that_cannot_be_written_leaves_no_ufos() {
     let dir = temp("retry");
     let out = dir.join("out");
     std::fs::create_dir_all(&out).unwrap();
     let mut s = duo(&dir);
     // No file system here takes a name this long, and the .designspace is written last.
     let long = out.join(format!("{}.designspace", "x".repeat(300)));
-    assert!(s.execute("file.saveAs", &json!({ "path": long })).is_err());
-    assert!(out.join("TestSans-Bold.ufo/metainfo.plist").is_file(), "the UFOs were written");
+    let e = s.execute("file.saveAs", &json!({ "path": long })).unwrap_err().to_string();
+    assert!(e.contains("put back as they were"), "{e}");
+    assert_eq!(std::fs::read_dir(&out).unwrap().count(), 0);
     run(&mut s, "file.saveAs", json!({ "path": out.join("Duo.designspace") }));
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -851,14 +854,15 @@ fn a_ufo_a_failed_save_did_not_get_to_is_not_the_documents() {
     run(&mut s, "font.master.set", json!({ "masters": [copied["masters"][0]["id"]], "name": "Zed" }));
     run(&mut s, "spacing.setWidth", json!({ "glyphs": ["A"], "value": 715, "layer": "m02" }));
 
-    // Bold is written, the save fails at Regular, and Zed comes after it.
+    // Bold is written, the save fails at Regular, and Zed comes after it. Bold is put back.
+    let bold = std::fs::read(dir.join("TestSans-Bold.ufo/glyphs/A_.glif")).unwrap();
     let (glyphs, aside) = (dir.join("TestSans-Regular.ufo/glyphs"), dir.join("aside"));
     std::fs::rename(&glyphs, &aside).unwrap();
     std::fs::write(&glyphs, "a file").unwrap();
     assert!(s.execute("file.save", &json!({ "force": true })).is_err());
     std::fs::remove_file(&glyphs).unwrap();
     std::fs::rename(&aside, &glyphs).unwrap();
-    assert!(std::fs::read_to_string(dir.join("TestSans-Bold.ufo/glyphs/A_.glif")).unwrap().contains("width=\"715\""));
+    assert_eq!(std::fs::read(dir.join("TestSans-Bold.ufo/glyphs/A_.glif")).unwrap(), bold);
     let zed = dir.join("TestSans-Zed.ufo");
     assert!(!zed.exists());
 
@@ -867,6 +871,92 @@ fn a_ufo_a_failed_save_did_not_get_to_is_not_the_documents() {
     std::fs::remove_dir_all(&zed).unwrap();
     run(&mut s, "file.save", json!({ "force": "changed" }));
     assert!(zed.join("metainfo.plist").is_file());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The font info of a package says how its glyph files are read: a save in another version that stops anywhere leaves
+/// every file as it was, takes back the new ones, and the package opens as before. The next try needs no force.
+#[test]
+fn a_package_save_that_fails_halfway_puts_every_file_back() {
+    let dir = temp("half-package");
+    let pkg = dir.join("Test.glyphspackage");
+    let single = dir.join("Test.glyphs");
+    std::fs::write(&single, V3).unwrap();
+    let mut first = Session::new();
+    run(&mut first, "file.open", json!({ "path": single }));
+    run(&mut first, "file.saveAs", json!({ "path": pkg }));
+    let whole = tree(&dir);
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": pkg }));
+    run(&mut s, "glyph.newGlyph", json!({ "name": "A.alt" }));
+    run(&mut s, "spacing.setWidth", json!({ "glyphs": ["A"], "value": 640 }));
+
+    let failed = |s: &mut Session, what: &str| {
+        let before = tree(&dir);
+        let e = s.execute("file.saveAs", &json!({ "path": pkg, "version": 2, "force": true })).unwrap_err().to_string();
+        assert!(e.contains("put back as they were"), "{what}: {e}");
+        assert_eq!(tree(&dir), before, "{what}");
+        assert_eq!(s.font().unwrap().source.glyphs_version, Some(3), "{what}");
+    };
+    // The font info, the new glyph and A are written before the save comes to B, where a folder is in the way.
+    let (b, aside) = (pkg.join("glyphs/B_.glyph"), dir.join("aside"));
+    std::fs::rename(&b, &aside).unwrap();
+    std::fs::create_dir(&b).unwrap();
+    std::fs::write(b.join("in the way"), "x").unwrap();
+    failed(&mut s, "in the middle");
+    std::fs::remove_dir_all(&b).unwrap();
+    std::fs::rename(&aside, &b).unwrap();
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let glyphs = pkg.join("glyphs");
+        let mode = |mode| std::fs::set_permissions(&glyphs, std::fs::Permissions::from_mode(mode)).unwrap();
+        mode(0o555);
+        // Root may write any folder.
+        if std::fs::write(glyphs.join("probe"), b"").is_err() {
+            failed(&mut s, "a folder that takes nothing");
+        } else {
+            std::fs::remove_file(glyphs.join("probe")).unwrap();
+        }
+        mode(0o755);
+    }
+    assert_eq!(tree(&dir), whole);
+    let mut again = Session::new();
+    run(&mut again, "file.open", json!({ "path": pkg }));
+    assert_eq!(again.font().unwrap().source.glyphs_version, Some(3));
+    assert_eq!(again.font().unwrap().glyph("A").unwrap().layers.first().unwrap().width, 600.0);
+
+    run(&mut s, "file.saveAs", json!({ "path": pkg, "version": 2 }));
+    let mut again = Session::new();
+    run(&mut again, "file.open", json!({ "path": pkg }));
+    assert_eq!(again.font().unwrap().source.glyphs_version, Some(2));
+    assert_eq!(again.font().unwrap().glyph("A").unwrap().layers.first().unwrap().width, 640.0);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// An export over an earlier one that fails at the second master puts the first back.
+#[test]
+fn a_ufo_export_that_fails_halfway_puts_the_first_master_back() {
+    let dir = temp("half-export");
+    let mut s = duo(&dir);
+    let out = dir.join("ufo");
+    run(&mut s, "file.exportUfo", json!({ "destination": out }));
+    for layer in ["m01", "m02"] {
+        run(&mut s, "spacing.setWidth", json!({ "glyphs": ["A"], "value": 715, "layer": layer }));
+    }
+    // Whichever master comes first, the other stops the export.
+    for blocked in ["TestSans-Regular.ufo", "TestSans-Bold.ufo"] {
+        let (glyphs, aside) = (out.join(blocked).join("glyphs"), dir.join("aside"));
+        std::fs::rename(&glyphs, &aside).unwrap();
+        std::fs::write(&glyphs, "a file").unwrap();
+        let before = tree(&dir);
+        assert!(s.execute("file.exportUfo", &json!({ "destination": out, "force": true })).is_err(), "{blocked}");
+        assert_eq!(tree(&dir), before, "{blocked}");
+        std::fs::remove_file(&glyphs).unwrap();
+        std::fs::rename(&aside, &glyphs).unwrap();
+    }
+    run(&mut s, "file.exportUfo", json!({ "destination": out }));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

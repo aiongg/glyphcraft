@@ -20,7 +20,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), FormatError> {
     // craft-atomic's errors already name the file and say whether the original was kept.
     crate::rollback::changing(path, true, || craft_atomic::atomic_write(path, bytes))?.map_err(|e| {
         crate::written::touched();
-        FormatError::Io(e.to_string())
+        FormatError::Io(unconfirmed(path, &e).unwrap_or_else(|| e.to_string()))
     })?;
     crate::written::record(path);
     Ok(())
@@ -39,7 +39,13 @@ pub fn write_atomic_with(path: &Path, write: impl FnOnce(&mut dyn Write) -> Resu
         // What cannot be read or removed stays.
         let _ = craft_atomic::sweep_temp_files(dir, LEFT_BEHIND);
     }
-    let bytes = crate::rollback::changing(path, true, || stage(path, write))?.inspect_err(|_| crate::written::touched())?;
+    let bytes = crate::rollback::changing(path, true, || stage(path, write))?.map_err(|e| {
+        crate::written::touched();
+        match &e {
+            FormatError::Write(why) => unconfirmed(path, why).map_or(e, FormatError::Io),
+            _ => e,
+        }
+    })?;
     crate::written::record(path);
     Ok(bytes)
 }
@@ -48,6 +54,14 @@ pub fn write_atomic_with(path: &Path, write: impl FnOnce(&mut dyn Write) -> Resu
 pub fn write_atomic_with(path: &Path, write: impl FnOnce(&mut dyn Write) -> Result<u64, FormatError>) -> Result<u64, FormatError> {
     // Refused before the work.
     if crate::output::diverted(path) { divert(path, write) } else { write_atomic(path, &[]).map(|()| 0) }
+}
+
+/// What to say of a file that is in place and whose folder could not be flushed, while a journal is kept: the run fails with
+/// it and puts the old file back, so it was not saved.
+#[cfg(not(target_arch = "wasm32"))]
+fn unconfirmed(path: &Path, e: &std::io::Error) -> Option<String> {
+    let undone = crate::rollback::is_kept() && craft_atomic::written_but_not_flushed(e);
+    undone.then(|| format!("cannot save {}: the disk did not confirm that the file is written", path.display()))
 }
 
 fn divert(path: &Path, write: impl FnOnce(&mut dyn Write) -> Result<u64, FormatError>) -> Result<u64, FormatError> {
