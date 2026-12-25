@@ -302,6 +302,9 @@ struct Part<'a> {
 /// The components of `layer` by their index among its shapes. Each smart component drawn takes from `draws_left`.
 fn parts_of<'a>(font: &'a Font, layer: &'a Layer, draws_left: &mut usize) -> BTreeMap<usize, Part<'a>> {
     let components = layer.shapes.iter().enumerate().filter_map(|(i, s)| if let Shape::Component(c) = s { Some((i, c)) } else { None });
+    // As many as the drawing of one layer may take.
+    let draws = (*draws_left).min(smart::MAX_SMART_DRAWS_PER_LAYER);
+    let mut left = draws;
     let mut part = |c: &'a Component| {
         let base = font.glyph(&c.glyph);
         let from = if let Some(at) = c.location() {
@@ -314,17 +317,19 @@ fn parts_of<'a>(font: &'a Font, layer: &'a Layer, draws_left: &mut usize) -> BTr
             DrawnFrom::Place
         };
         let smart = matches!(
-            smart::component_shapes(font, c, &layer.master, draws_left),
+            smart::component_shapes(font, c, &layer.master, &mut left),
             Ok(Some(shapes)) if shapes.iter().all(|s| matches!(s, Shape::Path(_)))
         );
         Part { base: &c.glyph, smart, from }
     };
-    components.map(|(i, c)| (i, part(c))).collect()
+    let parts = components.map(|(i, c)| (i, part(c))).collect();
+    *draws_left = draws_left.saturating_sub(draws.saturating_sub(left));
+    parts
 }
 
 /// The indices of the smart and redirected components of `layers`, when every layer has the same components: of the same
 /// glyphs in the same places, and a redirected one drawn from the same layer in all of them. One drawn at a location is
-/// not among them: propagation does not read the location.
+/// not among them unless it is smart: propagation does not read the location.
 fn same_parts(font: &Font, layers: &[&Layer], draws_left: &mut usize) -> Option<HashSet<usize>> {
     let (first, others) = layers.split_first()?;
     let shapes = layers.iter().flat_map(|l| l.shapes.iter().enumerate().map(move |(i, s)| (i, *l, s)));
