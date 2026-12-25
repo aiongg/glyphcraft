@@ -723,7 +723,6 @@ pub(super) fn component_from_selection(s: &mut Session, value: &Value) -> Result
     s.hints_renumbered(done);
     t.layer = Some(made.layer.clone());
     t.shapes = made.components.iter().take(1).copied().collect();
-    let not_linked: Vec<Value> = made.not_linked.iter().map(|(shapes, why)| json!({"shapes": shapes, "reason": why})).collect();
     Ok(json!({
         "name": made.name,
         "created": made.created,
@@ -732,11 +731,28 @@ pub(super) fn component_from_selection(s: &mut Session, value: &Value) -> Result
         "component": made.components.first(),
         "components": made.components,
         "linked": made.components.len().saturating_sub(1),
-        "notLinked": not_linked,
+        "notLinked": refusals(&made.not_linked),
         "skipped": made.skipped,
         "warnings": made.warnings,
         "selection": t.to_json(),
     }))
+}
+
+/// What the command would do with `t` and answer, `params` being those of the command; the font stays as it is.
+pub(super) fn trial(font: &Font, data: &GlyphData, t: &Targets, params: &Value) -> Result<Value> {
+    let p = Params::new("glyph.componentFromSelection", params)?;
+    let made = make(&mut font.clone(), data, &p, t, false, &mut Renumbered::default())?;
+    Ok(json!({
+        "name": made.name,
+        "created": made.created,
+        "linked": made.components.len().saturating_sub(1),
+        "notLinked": refusals(&made.not_linked),
+        "skipped": made.skipped,
+    }))
+}
+
+fn refusals(not_linked: &[Refused]) -> Vec<Value> {
+    not_linked.iter().map(|(shapes, why)| json!({"shapes": shapes, "reason": why})).collect()
 }
 
 /// The selected shapes of `layer`: `t`'s, or every path and component.

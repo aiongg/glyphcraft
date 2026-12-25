@@ -333,6 +333,9 @@ pub fn only_name_drawn(t: &Tongue, master: &str) -> String {
 
 /// `label`, a name of [`only_name`] or any other of a command `id`, in the language of `t`.
 pub fn label_drawn(t: &Tongue, id: &str, label: &str) -> String {
+    if id == crate::places::make::MAKE {
+        return crate::places::make::label_drawn(t, label);
+    }
     let words = EveryMasterWords::english();
     let master = words.only.as_str().split_once("{master}").filter(|_| id == ONLY);
     match master.and_then(|(before, after)| label.strip_prefix(before)?.strip_suffix(after)) {

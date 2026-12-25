@@ -117,8 +117,17 @@ pub const TRANSFORM: &str = "transform.show";
 pub const SPLIT: &str = "view.splitWindow";
 
 /// The menu rows that only the window with places has.
-pub const ROWS: &[&str] =
-    &["view.leftPane", "view.rightPane", SPLIT, "view.resetWindow", "view.showMarkCloud", TRANSFORM, super::doors::ADD, super::doors::REPLACE];
+pub const ROWS: &[&str] = &[
+    "view.leftPane",
+    "view.rightPane",
+    SPLIT,
+    "view.resetWindow",
+    "view.showMarkCloud",
+    TRANSFORM,
+    super::make::MAKE,
+    super::doors::ADD,
+    super::doors::REPLACE,
+];
 /// The menu row that only the window with panels has: Reset Window does its work here.
 pub const PANELS_ROW: &str = "window.resetLayout";
 

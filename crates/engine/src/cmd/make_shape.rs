@@ -10,6 +10,7 @@
 //!   One that would look different is left as it is and listed. A cap is not mirrored: the fitting would put its second node on
 //!   the wrong side.
 //! - Without a name, a shape of the font that draws the same is used, the nearest one of several, and no glyph is made.
+//! - `glyph.shapeFromSelection` says beforehand which of the commands a selection is for ([`drawn_as`]) and what it would do.
 //! - [`super::drawn_shape`] has the geometry.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -36,6 +37,8 @@ use super::*;
 use crate::EngineError;
 use crate::params::{Params, TargetKind, Targets};
 
+/// The query that says what a drawing would become.
+const ASK: &str = "glyph.shapeFromSelection";
 /// Work units each step of a call may spend (reading the glyph, looking for a shape that is there, making one, linking), in the
 /// measure of [`super::shape_places::MAX_PLACES_WORK`].
 const MAX_MAKE_WORK: usize = 1_000_000_000;
@@ -73,6 +76,15 @@ pub fn specs() -> Vec<CommandSpec> {
             cap_from_selection
         )
         .targets(&[TargetKind::Layer, TargetKind::Points]),
+        cmd!(
+            query "glyph.shapeFromSelection",
+            "Shape from Selection",
+            [],
+            None,
+            "{glyph: name, layer?: id (a master layer), points?: [[shape, node]], shapes?: [indices]} what a drawing can be made of and what that gives, without a change to the font. Nodes across the end of a stroke, between two sides that run alike, make a stroke end; other nodes make a corner shape; `shapes`, or all the nodes of one or more paths, make a component. An error with the reason where that command would refuse → {command: the id of the command that makes it, params: what to run it with, kind: corner|cap|component, name: the glyph it gets, created: bool (false: a glyph that draws the same is used), linked: how many equal drawings of the glyph get it too, notLinked, skipped: as in the reply of that command}",
+            has_doc,
+            shape_from_selection
+        ),
     ]
 }
 
@@ -705,6 +717,84 @@ fn corner_from_selection(s: &mut Session, v: &Value) -> Result<Value> {
     make(s, &Params::new("cornerComponent.fromSelection", v)?, Kind::Corner, "Make Corner Shape")
 }
 
+/// What the drawing on `points` of `layer` can be made: the shape its nodes make, or a component of whole paths, by their
+/// shape indices. The error is the reason why it is neither.
+pub fn drawn_as(layer: &Layer, points: &BTreeSet<(usize, usize)>, shapes: &BTreeSet<usize>) -> std::result::Result<Drawing, &'static str> {
+    let mut picked: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
+    for &(shape, node) in points {
+        picked.entry(shape).or_default().insert(node);
+    }
+    let whole = |(shape, nodes): (&usize, &BTreeSet<usize>)| match layer.shapes.get(*shape) {
+        Some(Shape::Path(path)) => path.nodes.iter().enumerate().all(|(i, n)| !n.on_curve() || nodes.contains(&i)),
+        _ => false,
+    };
+    if picked.iter().all(whole) {
+        let all: BTreeSet<usize> = picked.into_keys().chain(shapes.iter().copied()).collect();
+        return if all.is_empty() { Err("select a drawing first") } else { Ok(Drawing::Component(all)) };
+    }
+    let mut paths = picked.into_iter();
+    let (Some((shape, nodes)), None, true) = (paths.next(), paths.next(), shapes.is_empty()) else {
+        return Err("select nodes of one path, or whole paths");
+    };
+    let Some(Shape::Path(path)) = layer.shapes.get(shape) else { return Err("select nodes of one path, or whole paths") };
+    let run = Run::of(path, shape, &nodes)?;
+    Ok(match Drawn::of(path).kind(&run)? {
+        Kind::Corner => Drawing::Corner,
+        Kind::Cap => Drawing::Cap,
+    })
+}
+
+/// See [`drawn_as`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Drawing {
+    Corner,
+    Cap,
+    Component(BTreeSet<usize>),
+}
+
+impl Drawing {
+    /// The command that makes it.
+    pub fn command(&self) -> &'static str {
+        match self {
+            Drawing::Corner => "cornerComponent.fromSelection",
+            Drawing::Cap => "capComponent.fromSelection",
+            Drawing::Component(_) => "glyph.componentFromSelection",
+        }
+    }
+}
+
+fn shape_from_selection(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new(ASK, v)?;
+    let mut t = Targets::parse(&p)?;
+    let data = s.glyph_data()?;
+    let font = s.font()?;
+    let r = t.resolve(font)?;
+    if t.side != LayerSide::Foreground {
+        return Err(p.bad("works on the foreground of a layer"));
+    }
+    let drawing = drawn_as(r.layer, &t.points.iter().copied().collect(), &t.shapes.iter().copied().collect()).map_err(|why| p.bad(why))?;
+    t.layer = Some(r.layer.id.clone());
+    let (kind, word) = match &drawing {
+        Drawing::Component(shapes) => {
+            t.points = Vec::new();
+            t.shapes = shapes.iter().copied().collect();
+            let params = t.to_json();
+            let mut told = super::make_component::trial(font, &data, &t, &params)?;
+            if let Some(o) = told.as_object_mut() {
+                o.extend([("command".into(), json!(drawing.command())), ("params".into(), params), ("kind".into(), json!("component"))]);
+            }
+            return Ok(told);
+        }
+        Drawing::Corner => (Kind::Corner, "corner"),
+        Drawing::Cap => (Kind::Cap, "cap"),
+    };
+    let made = plan(&p, &t, font, &data, kind)?;
+    Ok(json!({
+        "command": drawing.command(), "params": t.to_json(), "kind": word, "name": made.name, "created": made.made.is_some(),
+        "linked": made.linked, "notLinked": made.not_linked, "skipped": made.skipped,
+    }))
+}
+
 fn cap_from_selection(s: &mut Session, v: &Value) -> Result<Value> {
     make(s, &Params::new("capComponent.fromSelection", v)?, Kind::Cap, "Make Stroke End")
 }
@@ -730,10 +820,21 @@ fn selected(p: &Params, t: &Targets, layer: &Layer) -> Result<Run> {
     Run::of(path, shape, &chosen).map_err(|why| p.bad(why))
 }
 
-fn make(s: &mut Session, p: &Params, kind: Kind, label: &str) -> Result<Value> {
-    let mut t = Targets::parse(p)?;
-    only_nodes(p, &t)?;
-    let font = s.font()?;
+/// What a command makes of a drawing, before it is in the font.
+struct Plan {
+    glyph: String,
+    layer: String,
+    name: String,
+    /// The font with the new shape; `None` when the font has one that draws the same.
+    made: Option<Font>,
+    done: Vec<Hung>,
+    linked: usize,
+    not_linked: Vec<Value>,
+    skipped: Vec<Value>,
+}
+
+fn plan(p: &Params, t: &Targets, font: &Font, data: &GlyphData, kind: Kind) -> Result<Plan> {
+    only_nodes(p, t)?;
     let wanted = wanted_name(p, font, kind)?;
     let r = t.resolve(font)?;
     crate::check_unlocked(r.glyph)?;
@@ -745,7 +846,7 @@ fn make(s: &mut Session, p: &Params, kind: Kind, label: &str) -> Result<Value> {
     if [CORNER_PREFIX, CAP_PREFIX, attach::SEGMENT_PREFIX, attach::BRUSH_PREFIX].iter().any(|prefix| glyph.name.starts_with(prefix)) {
         return Err(p.bad(format!("`{}` is a shape itself and can hold none", glyph.name)));
     }
-    let run = selected(p, &t, own)?;
+    let run = selected(p, t, own)?;
     let (layers, skipped) = taking_part(font, glyph, own);
     // Such a layer blends with the others and would no longer: the shape changes where their paths begin and can add a node.
     if let Some(turned) = skipped.iter().find(|s| s.get("why").and_then(Value::as_str) == Some(Differs::Start.word())) {
@@ -758,7 +859,6 @@ fn make(s: &mut Session, p: &Params, kind: Kind, label: &str) -> Result<Value> {
     };
     let mut making = Making::of(font, glyph, kind, &layers, run).map_err(stopped)?;
     let known = if wanted.is_none() { making.known().map_err(stopped)? } else { None };
-    let created = known.is_none();
     let (name, made, done, linked) = match known {
         Some(Known { name, whole }) => {
             let (done, linked) = making.linked(font, &name, &whole, false).map_err(stopped)?;
@@ -768,17 +868,12 @@ fn make(s: &mut Session, p: &Params, kind: Kind, label: &str) -> Result<Value> {
             let name = wanted
                 .or_else(|| free_name(font, kind, &glyph.name))
                 .ok_or_else(|| p.bad("no name of the right length is free for the shape: give `name`"))?;
-            let made = making.made(&name, &*s.glyph_data()?)?.map_err(stopped)?;
+            let made = making.made(&name, data)?.map_err(stopped)?;
             let (done, linked) = making.linked(&made.font, &name, &made.whole, true).map_err(stopped)?;
             (name, Some(made.font), done, linked)
         }
     };
-    let list = match kind {
-        Kind::Corner => "corners",
-        Kind::Cap => "caps",
-    };
-    let hints: Vec<usize> = done.first().map(|hung| (hung.first..hung.layer.info.hints.len()).collect()).unwrap_or_default();
-    let not_linked: Vec<Value> = making
+    let not_linked = making
         .not_linked
         .iter()
         .map(|(run, why)| {
@@ -790,7 +885,19 @@ fn make(s: &mut Session, p: &Params, kind: Kind, label: &str) -> Result<Value> {
             json!({"nodes": [[run.shape, run.first], [run.shape, run.last(len)]], "reason": why})
         })
         .collect();
-    let (glyph, own) = (glyph.name.clone(), own.id.clone());
+    Ok(Plan { glyph: glyph.name.clone(), layer: own.id.clone(), name, made, done, linked, not_linked, skipped })
+}
+
+fn make(s: &mut Session, p: &Params, kind: Kind, label: &str) -> Result<Value> {
+    let mut t = Targets::parse(p)?;
+    let data = s.glyph_data()?;
+    let Plan { glyph, layer: own, name, made, done, linked, not_linked, skipped } = plan(p, &t, s.font()?, &data, kind)?;
+    let created = made.is_some();
+    let list = match kind {
+        Kind::Corner => "corners",
+        Kind::Cap => "caps",
+    };
+    let hints: Vec<usize> = done.first().map(|hung| (hung.first..hung.layer.info.hints.len()).collect()).unwrap_or_default();
     let ids: Vec<String> = done.iter().map(|hung| hung.layer.id.clone()).collect();
     let renumbered = s.edit(label, |font| {
         let mut out = Renumbered::default();
