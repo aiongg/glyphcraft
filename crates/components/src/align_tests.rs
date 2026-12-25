@@ -238,7 +238,7 @@ fn painted_pixels_take_no_part_in_the_alignment() {
     assert_eq!((number.width, pos(&number, 0)), (500.0, (0.0, 300.0)), "a number alone keeps its height");
     assert!(align_layer(&f, &built_in(), "dots", M).unwrap().is_none(), "a glyph of pixels keeps its width");
     let g = f.glyph("onesuperior").unwrap();
-    assert!(standing(&f, &built_in(), g, g.layer(M).unwrap()).unwrap().is_empty());
+    assert_eq!(standing(&f, &built_in(), g, g.layer(M).unwrap()).unwrap(), [(0, Standing::Alone)]);
     assert_eq!(pos(&aligned(&f, "AAplain"), 2), pos(&with, 4), "the mark sits where it sits without the pixels");
 }
 

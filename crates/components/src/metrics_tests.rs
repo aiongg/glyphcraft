@@ -515,6 +515,8 @@ fn mixed() -> Font {
         composite("A.loose.ss01", vec![part("A.loose")]),
     ]);
     f.glyphs.get_mut("A.loose").unwrap().layers[0].width = 777.0;
+    // The glyph data has it as a symbol, and a symbol alone on its layer gives no width.
+    f.glyphs.get_mut("A.circled").unwrap().info.category = Some("Letter".into());
     let all: Vec<String> = f.glyphs.iter().map(|g| g.name.clone()).collect();
     let mut f = realign_glyphs(f, &built_in(), &all).unwrap();
     let mut second = f.masters[0].clone();
