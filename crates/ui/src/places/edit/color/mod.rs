@@ -706,7 +706,7 @@ impl Colors {
         // Between two drawings the palettes of the nearer one apply.
         let master = cx.view.weight().and_then(|w| w.nearest().map(str::to_string));
         let palette = master.and_then(|m| self.scheme(&font, &m, look)).map_or(0, |scheme| scheme.shown);
-        self.art.begin(cx.view.doc.id, &cx.view.doc.font, Setting { palette, ink: look.ink, dark: look.dark });
+        self.art.begin(cx.view.doc.id, &cx.view.doc.font, cx.view.doc.files, Setting { palette, ink: look.ink, dark: look.dark });
     }
 
     /// The drawings of letters in color.
@@ -722,7 +722,7 @@ impl Colors {
     /// What a color layer of the held letter draws by itself.
     pub fn alone(&mut self, here: &Here, layer: &Layer, look: &Look, cx: &mut PlaceCx<'_>) -> Option<Arc<ColorArt>> {
         self.begin(look, cx);
-        let assets = cx.old_window().session.assets();
+        let assets: Arc<dyn glyphcraft_engine::color::AssetStore> = cx.old_window().session.files_seen();
         self.art.alone(&here.glyph, &here.master, layer, assets.as_ref())
     }
 
@@ -736,7 +736,7 @@ impl Colors {
             return None;
         }
         self.begin(look, cx);
-        let assets = cx.old_window().session.assets();
+        let assets: Arc<dyn glyphcraft_engine::color::AssetStore> = cx.old_window().session.files_seen();
         let art = self.art.held(&here.glyph, &here.master, layer, &self.hidden, assets.as_ref())?;
         Some(Held { art, on, strong: on || clean, ink: look.ink })
     }

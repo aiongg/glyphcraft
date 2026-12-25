@@ -24,6 +24,7 @@ use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, Layer, Path, Shape};
 use serde_json::{Map, Value, json};
 
+use self::checks_run::{ChecksRun, Found, Listed};
 use self::gathered::Raw;
 use self::guard::{Faults, Guard, Harm, Raised, Seen};
 use super::audit_config_file;
@@ -142,6 +143,7 @@ const FIX_LABEL: &str = "Fix Audit Results";
 const NO_RUN: &str = "no audit has run on this document since it was opened: run audit.run first";
 
 mod cache;
+mod checks_run;
 mod file_runs;
 mod font_steps;
 mod gathered;
@@ -235,7 +237,7 @@ fn run_specs() -> Vec<CommandSpec> {
             "Get Audit Results",
             [],
             None,
-            "{checks?: [id | prefix*], exclude?: [id | prefix*], glyphs?: [names], minSeverity?: \"info\" | \"warn\" | \"fail\", fixable?: bool, includeIgnored?: bool, runId?: id (refused unless the kept run is that one), target?: \"document\" (default) | path} the result document of the last audit.run on the target, with its runId, without running anything, narrowed to the matching results. On the open document, a result whose glyph changed since the run has `stale: true`, and the ignore list applies as it is now; on a path (a source, a compiled font or a folder of them), every result is stale once the files changed on disk, and the ignore list is the one the run read. An error when no run of the target is kept (none since the document was opened, or the path is not one of the eight last audited) → the result document of audit.run, with summary.stale",
+            "{checks?: [id | prefix*], exclude?: [id | prefix*], glyphs?: [names], minSeverity?: \"info\" | \"warn\" | \"fail\", fixable?: bool, includeIgnored?: bool, runId?: id (refused unless the kept run is that one), target?: \"document\" (default) | path} the result document of the last audit.run on the target, with its runId, without running anything, narrowed to the matching results. On the open document, a result whose glyph changed since the run has `stale: true`, and the ignore list applies as it is now, also to checks and to summary.passed; on a path (a source, a compiled font or a folder of them), every result is stale once the files changed on disk, and the ignore list is the one the run read. An error when no run of the target is kept (none since the document was opened, or the path is not one of the eight last audited) → the result document of audit.run, with summary.stale",
             always,
             results
         )
@@ -1427,7 +1429,7 @@ fn result_id(i: usize) -> String {
 fn document(t: &Target, run: &Run, ex: &Examined, how: FixParams, all_results: bool) -> Result<Value> {
     let ids = t.ids();
     let mut results = Vec::with_capacity(ex.hits.len());
-    let mut per_check: HashMap<&str, (usize, Severity)> = HashMap::new();
+    let mut found = Found::new();
     let mut counts = [0usize; 3];
     let mut ignored = 0usize;
     for (i, hit) in ex.hits.iter().enumerate() {
@@ -1439,52 +1441,12 @@ fn document(t: &Target, run: &Run, ex: &Examined, how: FixParams, all_results: b
             continue;
         }
         results.push(result_json(hit, &result_id(i), &ids, how, &run.profile)?);
-        let e = per_check.entry(hit.finding.check).or_insert((0, Severity::Info));
-        e.0 += 1;
-        e.1 = e.1.min(hit.finding.severity);
+        checks_run::count(&mut found, hit.finding.check, hit.finding.severity);
         if let Some(n) = counts.get_mut(hit.finding.severity as usize) {
             *n += 1;
         }
     }
-    let (mut passed, mut skipped) = (0usize, 0usize);
-    let mut checks = Vec::new();
-    for c in &run.checks {
-        let ran = ex.tally.ran.get(c.id).copied().unwrap_or(0);
-        let skip = ex.tally.skipped.get(c.id);
-        let mut m = Map::new();
-        m.insert("id".into(), json!(c.id));
-        let status = match (per_check.get(c.id), skip) {
-            (Some((n, worst)), _) => {
-                m.insert("results".into(), json!(n));
-                worst.as_str()
-            }
-            (None, _) if ran == 0 => {
-                m.insert("results".into(), json!(0));
-                m.insert("reason".into(), json!(skip.map_or(NOTHING_TO_READ, |(_, reason)| reason.as_str())));
-                skipped += 1;
-                "skipped"
-            }
-            (None, _) => {
-                m.insert("results".into(), json!(0));
-                passed += 1;
-                "pass"
-            }
-        };
-        if let Some((n, reason)) = skip
-            && ran > 0
-        {
-            m.insert("skippedLayers".into(), json!(n));
-            m.insert("reason".into(), json!(reason));
-        }
-        m.insert("status".into(), json!(status));
-        if status != "pass" || run.include_passed {
-            checks.push(Value::Object(m));
-        }
-    }
-    let (module_checks, module_passed, module_skipped, errors) = ex.modules.entries(&run.modules, &per_check, run.include_passed);
-    passed += module_passed;
-    skipped += module_skipped;
-    checks.extend(module_checks);
+    let Listed { checks, passed, skipped, errors } = ChecksRun::new(run, ex).list(&found);
     let [fail, warn, info] = counts;
     let mut out = json!({
         "schema": SCHEMA,
@@ -1528,6 +1490,7 @@ pub struct KeptRun {
     /// The font the run examined, to tell which glyphs changed since.
     font: Arc<Font>,
     report: Value,
+    checks: ChecksRun,
     refs: Vec<ResultRef>,
     /// The registered checks that ran, those that found nothing included.
     ran: BTreeSet<&'static str>,
@@ -1612,15 +1575,17 @@ fn call_values(p: &Params, settings: &mut DocumentSettings) -> Result<()> {
 
 /// `audit.run` on files; with `keep`, the run of a single path is kept for `audit.results`.
 fn run_paths(s: &mut Session, p: &Params, paths: &[String], keep: bool) -> Result<Value> {
-    let mut t = load_paths(paths)?;
+    let one = paths.first().filter(|_| keep && paths.len() == 1);
+    let (mut t, kept) = match one {
+        Some(path) => file_runs::FileRun::around(path, || load_paths(paths)).map(|(t, run)| (t, Some(run)))?,
+        None => (load_paths(paths)?, None),
+    };
     call_values(p, &mut t.settings)?;
     let first = t.srcs.first().map(|s| s.model.clone()).unwrap_or_else(|| Arc::new(Font::new("")));
     let mut run = read_run(p, s, &first, &mut t.settings)?;
     if t.srcs.first().is_some_and(|src| src.source) {
         run.data = file_glyph_data(s, &first, paths, &mut run.warnings);
     }
-    // The stamp is taken before the checks, so a change while they run makes the results stale.
-    let kept = t.path.as_deref().filter(|_| keep).map(|path| file_runs::FileRun::new(path, &first));
     let ex = examine_target(&mut t, &run, true);
     if kept.is_some() { work::seal() } else { work::check() }?;
     let how = FixParams::Files(&t.fonts);
@@ -1630,7 +1595,7 @@ fn run_paths(s: &mut Session, p: &Params, paths: &[String], keep: bool) -> Resul
     if let Some(mut kept) = kept {
         let mut all = if run.include_ignored { report.clone() } else { document(&t, &run, &ex, how, true)? };
         set_run_id(&mut all, &id);
-        kept.set_report(all, id);
+        kept.set_report(all, ChecksRun::new(&run, &ex), id);
         file_runs::keep(s, kept);
     }
     Ok(report)
@@ -1735,9 +1700,15 @@ fn keep_run(s: &mut Session, t: &Target, run: &Run, ex: &mut Examined, font: Arc
         })
         .collect();
     let ran = ex.tally.ran.keys().copied().collect();
+    let checks = ChecksRun::new(run, ex);
     let cache = Some(Arc::new(std::mem::take(&mut ex.cache)));
-    s.doc_mut()?.keep_audit_run(KeptRun { font, report: kept, refs, ran, run_id, cache });
+    s.doc_mut()?.keep_audit_run(KeptRun { font, report: kept, checks, refs, ran, run_id, cache });
     Ok(report)
+}
+
+/// The text of `v` at `pointer`, empty without one.
+fn text_at<'v>(v: &'v Value, pointer: &str) -> &'v str {
+    v.pointer(pointer).and_then(Value::as_str).unwrap_or("")
 }
 
 /// The kept run `audit.results` reads.
@@ -1783,19 +1754,41 @@ fn results(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let ignore = settings.ignore_index();
     let mut ignored_count = 0usize;
-    let mut report = match kept {
-        KeptResults::Document(_, last) => last.report.clone(),
-        KeptResults::File(last) => last.report.clone(),
+    let (made, checks) = match kept {
+        KeptResults::Document(_, last) => (&last.report, &last.checks),
+        KeptResults::File(last) => (&last.report, &last.checks),
     };
+    let list = made.get("results").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+    let place = |r: &Value| (text_at(r, "/check").to_string(), text_at(r, "/location/glyph").to_string());
+    let severity_of = |r: &Value| Severity::parse(text_at(r, "/severity")).unwrap_or(Severity::Info);
+    let on_list = |r: &Value| match kept {
+        KeptResults::Document(..) => {
+            let (check, glyph) = (text_at(r, "/check"), text_at(r, "/location/glyph"));
+            let master = r.pointer("/location/master").and_then(Value::as_str);
+            let location = r.get("location").and_then(Value::as_object).map(super::audit_profiles::result_location).unwrap_or_default();
+            ignore.is_ignored(check, (!glyph.is_empty()).then_some(glyph), master, &location)
+        }
+        KeptResults::File(_) => r.get("ignored").and_then(Value::as_bool).unwrap_or(false),
+    };
+    // A check stands as its results do, also those the call does not ask for.
+    let mut found = Found::new();
+    let mut ignored_of = Vec::with_capacity(list.len());
+    for r in list {
+        let ignored = on_list(r);
+        if !ignored {
+            checks_run::count(&mut found, text_at(r, "/check"), severity_of(r));
+        }
+        ignored_of.push(ignored);
+    }
+    let Listed { checks, passed, skipped, .. } = checks.list(&found);
+    let mut report = made.clone();
     let file_stale = matches!(kept, KeptResults::File(last) if last.stale());
     let mut changed: HashMap<String, bool> = HashMap::new();
     let mut listed = Vec::new();
     let (mut counts, mut stale_count) = ([0usize; 3], 0usize);
-    let list = report.get("results").and_then(Value::as_array).cloned().unwrap_or_default();
-    for mut r in list {
-        let check = r.get("check").and_then(Value::as_str).unwrap_or("");
-        let glyph = r.pointer("/location/glyph").and_then(Value::as_str).unwrap_or("").to_string();
-        let severity = r.get("severity").and_then(Value::as_str).and_then(Severity::parse).unwrap_or(Severity::Info);
+    for (mut r, ignored) in list.iter().cloned().zip(ignored_of) {
+        let (check, glyph) = place(&r);
+        let (check, severity) = (check.as_str(), severity_of(&r));
         let available = r.pointer("/fix/available").and_then(Value::as_bool).unwrap_or(false);
         let wanted = (include.is_empty() || include.iter().any(|pat| audit::matches_pattern(check, pat)))
             && !exclude.iter().any(|pat| audit::matches_pattern(check, pat))
@@ -1805,12 +1798,6 @@ fn results(s: &mut Session, v: &Value) -> Result<Value> {
         if !wanted {
             continue;
         }
-        let master = r.pointer("/location/master").and_then(Value::as_str);
-        let location = r.get("location").and_then(Value::as_object).map(super::audit_profiles::result_location).unwrap_or_default();
-        let ignored = match kept {
-            KeptResults::Document(..) => ignore.is_ignored(check, (!glyph.is_empty()).then_some(glyph.as_str()), master, &location),
-            KeptResults::File(_) => r.get("ignored").and_then(Value::as_bool).unwrap_or(false),
-        };
         if let Some(o) = r.as_object_mut() {
             o.insert("ignored".into(), json!(ignored));
         }
@@ -1837,11 +1824,14 @@ fn results(s: &mut Session, v: &Value) -> Result<Value> {
     }
     if let Some(o) = report.as_object_mut() {
         o.insert("results".into(), Value::Array(listed));
+        o.insert("checks".into(), Value::Array(checks));
         if let Some(Value::Object(summary)) = o.get_mut("summary") {
             let [fail, warn, info] = counts;
             summary.insert("fail".into(), json!(fail));
             summary.insert("warn".into(), json!(warn));
             summary.insert("info".into(), json!(info));
+            summary.insert("passed".into(), json!(passed));
+            summary.insert("skipped".into(), json!(skipped));
             summary.insert("stale".into(), json!(stale_count));
             summary.insert("ignored".into(), json!(ignored_count));
         }

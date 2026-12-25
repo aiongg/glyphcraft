@@ -15,7 +15,9 @@
 //!   asks ([`ask`]; the button is busy meanwhile). The job runs all of `font.features.compile` but the keeping of its
 //!   result (`glyphcraft_engine::feature_state::compile_ahead`). When it lands on the revision it read,
 //!   `font.features.compile` runs on the window's thread and takes that result. An edit in between stops the check of the
-//!   targets before the next one and starts the compile again; so does the Compile button for another master.
+//!   targets before the next one and starts the compile again; so does the Compile button for another master. An included
+//!   file that another program changed counts as new code once the window looked at the disk again
+//!   (`glyphcraft_engine::kept_files`).
 //! - **Instance compile.** While the Exports tab shows one instance with feature-code parameters, that instance's code
 //!   is compiled the same way (`glyphcraft_engine::cmd::features_check::compile_instance`): at once for an instance not
 //!   compiled yet, after the pause when the document changed. A result of a revision or an instance no longer shown is
@@ -29,6 +31,7 @@ use glyphcraft_engine::feature_state::{AheadCompile, SessionFeaturesExt as _, co
 use glyphcraft_engine::include_files::IncludeTexts;
 use glyphcraft_engine::model::{Features, Font, Snippet};
 use glyphcraft_engine::work::{self, Token};
+use glyphcraft_engine::{DocState, Session};
 use serde_json::{Value, json};
 
 use crate::app::{GlyphCraftApp, Msg};
@@ -44,14 +47,23 @@ const POLL: f64 = 0.03;
 /// Where a job leaves its result.
 type Landing<T> = Arc<Mutex<Option<T>>>;
 
-/// What a compile job read: the document's id and revision, and the master.
-type CompileKey = (u64, u64, String);
+/// The state of a document that its code is compiled from: the revision, and what stands for the files the code includes.
+/// `None` there when they are too many to follow, for which no compile begins again.
+pub type Reads = (u64, Option<u64>);
+
+/// What a compile of `doc` reads now.
+pub fn reads(session: &Session, doc: &DocState) -> Reads {
+    (doc.revision, session.includes_seen(doc).included.as_ref().map(|included| included.key))
+}
+
+/// What a compile job read: the document's id and state, and the master.
+type CompileKey = (u64, Reads, String);
 
 /// A compile under way: what it reads, what stops it, and its result to come.
 type CompileJob = (CompileKey, Arc<Token>, Landing<Option<AheadCompile>>);
 
-/// What an instance compile reads: the document's id and revision, and the instance's index.
-type InstanceKey = (u64, u64, usize);
+/// What an instance compile reads: the document's id and state, and the instance's index.
+type InstanceKey = (u64, Reads, usize);
 
 /// An instance compile under way: what it reads, the parameters it compiles, and its result to come.
 type InstanceJob = (InstanceKey, Vec<ParamProblem>, Landing<Result<Value, String>>);
@@ -65,10 +77,11 @@ pub struct FeatureWork {
     check: Option<(FeatureDraft, Landing<Result<Value, String>>)>,
     /// New code waits for a compile.
     compile_wanted: bool,
-    /// The active document, its feature entries and the texts of its included files as last seen.
-    entries: Option<(u64, Arc<Features>, IncludeTexts)>,
-    /// The document revision last seen while a compile waits, and the time it was first seen.
-    still: Option<((u64, u64), f64)>,
+    /// The active document, its feature entries, the texts of its included files and what stands for all of these
+    /// ([`Reads`]) as last seen.
+    entries: Option<(u64, Arc<Features>, IncludeTexts, Option<u64>)>,
+    /// The document and its state last seen while a compile waits, and the time it was first seen.
+    still: Option<((u64, Reads), f64)>,
     /// The compile under way.
     compile: Option<CompileJob>,
     /// The document and master the Compile button asked for, until that compile lands.
@@ -123,13 +136,13 @@ fn same_code(a: &Features, b: &Features) -> bool {
 }
 
 /// Feature entries and included files of the document that changed since the last look are compiled in the background, however they
-/// changed: an undo, a macro or an agent's command. A document looked at for the first time is left as it is.
+/// changed: an undo, a macro, an agent's command or another program. A document looked at for the first time is left as it is.
 fn watch_entries(app: &mut GlyphCraftApp) {
-    let now = app.session.active().map(|d| (d.id, Arc::clone(&d.font.features), d.changed_includes().clone()));
+    let now = app.session.active().map(|d| (d.id, Arc::clone(&d.font.features), d.changed_includes().clone(), reads(&app.session, d).1));
     let work = &mut app.feature_work;
     let changed = match (&work.entries, &now) {
-        (Some((seen, before, read)), Some((id, entries, texts))) if seen == id => {
-            read != texts || (!Arc::ptr_eq(before, entries) && !same_code(before, entries))
+        (Some((seen, before, read, files)), Some((id, entries, texts, files_now))) if seen == id => {
+            read != texts || files != files_now || (!Arc::ptr_eq(before, entries) && !same_code(before, entries))
         }
         _ => false,
     };
@@ -145,9 +158,12 @@ pub fn want(app: &mut GlyphCraftApp) {
 }
 
 /// Compiles the active document's current master in the background now: the Features tab's Compile button. A compile
-/// of the same revision and master under way is the one asked for.
+/// of the same revision, master and included files under way is the one asked for.
 pub fn ask(app: &mut GlyphCraftApp) -> Result<(), String> {
     let doc = app.session.active().ok_or("no document is open")?;
+    // An included file may have been written a moment ago, without the window losing the focus. A compile under way that
+    // read files too many to follow is not taken then (`step_compile`).
+    app.session.look_at_all(doc);
     let id = doc.id;
     let master = crate::shell::masters::current_master_id(&doc.font, &app.view.layers).ok_or("the font has no master")?;
     check_context(&app.session).map_err(|e| e.to_string())?;
@@ -264,7 +280,7 @@ fn run_check(font: &glyphcraft_engine::model::Font, cx: &CheckContext, params: &
 }
 
 fn step_compile(app: &mut GlyphCraftApp, now: f64) -> Option<f64> {
-    let active = app.session.active().map(|d| (d.id, d.revision));
+    let active = app.session.active().map(|d| (d.id, reads(&app.session, d)));
     if app.feature_work.asked.as_ref().is_some_and(|(id, _)| active.map(|a| a.0) != Some(*id)) {
         app.feature_work.asked = None;
     }
@@ -274,7 +290,10 @@ fn step_compile(app: &mut GlyphCraftApp, now: f64) -> Option<f64> {
     {
         let (key, stopped) = (key.clone(), token.is_cancelled());
         app.feature_work.compile = None;
-        if active != Some((key.0, key.1)) || (stopped && app.feature_work.asked.is_none()) {
+        // Of files that are too many to follow, and a compile was asked for meanwhile.
+        let files = app.session.active().map(|d| app.session.includes_seen(d).key);
+        let overtaken = result.as_ref().is_some_and(|made| Some(made.state.includes) != files);
+        if active != Some((key.0, key.1)) || overtaken || (stopped && app.feature_work.asked.is_none()) {
             app.feature_work.compile_wanted = true;
         } else if !stopped {
             land_compile(app, key, result);
@@ -313,8 +332,8 @@ fn step_compile(app: &mut GlyphCraftApp, now: f64) -> Option<f64> {
 /// Stops the compile under way when its result would be dropped: the document it read changed or is no longer the active
 /// one, or the Compile button asked for another master.
 fn stop_unwanted(app: &GlyphCraftApp) {
-    let Some(((doc, revision, master), token, _)) = &app.feature_work.compile else { return };
-    let current = app.session.active().is_some_and(|d| d.id == *doc && d.revision == *revision);
+    let Some(((doc, read, master), token, _)) = &app.feature_work.compile else { return };
+    let current = app.session.active().is_some_and(|d| d.id == *doc && reads(&app.session, d) == *read);
     let other = app.feature_work.asked.as_ref().is_some_and(|(d, m)| d == doc && m != master);
     if !current || other {
         token.cancel();
@@ -340,6 +359,8 @@ fn land_compile(app: &mut GlyphCraftApp, (doc, _, master): CompileKey, result: O
     } else {
         let _ = app.session.execute("font.features.compile", &params);
     }
+    // The command may have been refused before it took it.
+    app.session.drop_ahead_compile();
 }
 
 /// Starts the background compile of the active document: of the master the Compile button asked for, else of the
@@ -357,7 +378,7 @@ fn start_compile(app: &mut GlyphCraftApp) {
     let landing: Landing<Option<AheadCompile>> = Arc::default();
     let out = Arc::clone(&landing);
     let wake = app.window.clone();
-    let key: CompileKey = (id, revision, master);
+    let key: CompileKey = (id, reads(&app.session, doc), master);
     let job_master = key.2.clone();
     let token = Token::new();
     let stop = Arc::clone(&token);
@@ -392,7 +413,7 @@ fn wanted_expansion(app: &GlyphCraftApp) -> Option<ExpandKey> {
     }
     let shown = app.view.font_info.features.expanded.as_ref()?;
     let doc = app.session.active()?;
-    Some((doc.id, doc.revision, expand_target(&doc.font, &app.view.layers, shown.target.as_ref())?, shown.generated))
+    Some((doc.id, reads(&app.session, doc), expand_target(&doc.font, &app.view.layers, shown.target.as_ref())?, shown.generated))
 }
 
 fn step_expand(app: &mut GlyphCraftApp, now: f64) -> Option<f64> {
@@ -486,7 +507,7 @@ fn shown_instance(app: &GlyphCraftApp) -> Option<InstanceKey> {
     let doc = app.session.active()?;
     let selected = crate::app::models::font_exports::shown_exports(&app.view.font_info.exports.selected, doc.id, &doc.font);
     match selected.as_slice() {
-        [one] => Some((doc.id, doc.revision, *one)),
+        [one] => Some((doc.id, reads(&app.session, doc), *one)),
         _ => None,
     }
 }
@@ -514,7 +535,7 @@ fn step_instance(app: &mut GlyphCraftApp, now: f64) -> Option<f64> {
     if app.feature_work.instance.is_some() {
         return Some(POLL);
     }
-    let known = app.view.font_info.exports.problems.as_ref().map(|p| (p.doc, p.revision, p.instance));
+    let known = app.view.font_info.exports.problems.as_ref().map(|p| (p.doc, p.reads, p.instance));
     if known == Some(wanted) {
         return None;
     }
@@ -535,8 +556,8 @@ fn step_instance(app: &mut GlyphCraftApp, now: f64) -> Option<f64> {
 }
 
 /// The Exports tab shows `params`, what the compile of `key` found.
-fn keep_problems(app: &mut GlyphCraftApp, (doc, revision, instance): InstanceKey, params: Vec<ParamProblem>) {
-    let found = Some(InstanceProblems { doc, revision, instance, params });
+fn keep_problems(app: &mut GlyphCraftApp, (doc, reads, instance): InstanceKey, params: Vec<ParamProblem>) {
+    let found = Some(InstanceProblems { doc, reads, instance, params });
     let before = app.view.font_info.exports.problems.as_ref().map(|p| &p.params);
     let changed = before != found.as_ref().map(|p| &p.params);
     app.view.font_info.exports.problems = found;

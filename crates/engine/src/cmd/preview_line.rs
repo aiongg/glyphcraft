@@ -555,7 +555,7 @@ pub(super) fn line(s: &mut Session, p: &Params, invert: bool, want_placed: bool,
         layered @ Mode::Layered { .. } => (Arc::clone(&font), layered),
         Mode::Layers { kind, .. } => (Arc::clone(&view), Mode::Layers { master: master.clone(), kind }),
     });
-    let assets = s.assets();
+    let assets: Arc<dyn glyphcraft_color::AssetStore> = s.files_seen();
     let mut files = ColorFiles::default();
     let (mut held, mut crowded) = (Held::default(), false);
     let text_color = if invert { [1.0; 4] } else { crate::color_drawing::TEXT };

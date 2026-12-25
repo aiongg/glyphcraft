@@ -264,6 +264,8 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
     if doc.stamp.is_none() && doc.stamp_now().is_some() {
         return Err(p.bad(format!("{} was not read here: save elsewhere, or pass force: true to file.save", path.display())));
     }
+    // What changed the file may have changed those beside it.
+    s.look_again();
     // Taken before the read: a change made while reading shows on the next check.
     let stamp = doc.stamp_now();
     let (read, mut warnings) = read_disk(s, &path, doc.collection_face(), doc.ext::<crate::OpenedThrough>())?;

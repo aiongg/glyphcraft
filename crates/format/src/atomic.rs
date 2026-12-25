@@ -18,7 +18,10 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), FormatError> {
         return crate::output::plan_write(path, bytes);
     }
     // craft-atomic's errors already name the file and say whether the original was kept.
-    craft_atomic::atomic_write(path, bytes).map_err(|e| FormatError::Io(e.to_string()))?;
+    craft_atomic::atomic_write(path, bytes).map_err(|e| {
+        crate::written::touched();
+        FormatError::Io(e.to_string())
+    })?;
     crate::written::record(path);
     Ok(())
 }
@@ -36,7 +39,7 @@ pub fn write_atomic_with(path: &Path, write: impl FnOnce(&mut dyn Write) -> Resu
         // What cannot be read or removed stays.
         let _ = craft_atomic::sweep_temp_files(dir, LEFT_BEHIND);
     }
-    let bytes = stage(path, write)?;
+    let bytes = stage(path, write).inspect_err(|_| crate::written::touched())?;
     crate::written::record(path);
     Ok(bytes)
 }
@@ -134,6 +137,9 @@ mod tests {
             Err(FormatError::TooLarge(1))
         });
         assert!(matches!(large, Err(FormatError::TooLarge(1))));
+        let (mark, (failed, written)) = (crate::written::mark(), crate::written::collect(|| write_atomic(&dir, b"a folder is in its place")));
+        assert!(failed.is_err() && written.count == 0);
+        assert_ne!(crate::written::mark(), mark, "a write that failed may have changed something all the same");
         assert_eq!(std::fs::read(&path).unwrap(), b"old");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
         assert_eq!(write_atomic_with(&path, |out| Ok(half(out).map(|()| 3 << 20)?)).unwrap(), 3 << 20);

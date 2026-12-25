@@ -201,8 +201,8 @@ type CachedOutline = (Vec<Arc<Glyph>>, Arc<CellArt>, [f32; 2]);
 #[derive(Default)]
 pub struct OutlineCache {
     master: String,
-    /// What the colour drawings were made with (`canvas::color::stamp`).
-    color: u64,
+    /// What the colour drawings were made with: `canvas::color::stamp`, and the state of the files they draw from.
+    color: (u64, u64),
     entries: HashMap<String, CachedOutline>,
     strikes: StrikeCache,
 }
@@ -281,7 +281,8 @@ pub fn project(model: &mut Tracked<FontViewModel>, cache: &mut OutlineCache, fil
     let order = glyph_order(&font);
     let arcs = font.glyphs.as_arcs();
     let by_name: HashMap<&str, &Arc<Glyph>> = arcs.iter().map(|g| (g.name.as_str(), g)).collect();
-    let stamp = color::stamp(&font, &master);
+    let assets: Arc<glyphcraft_engine::kept_files::FilesSeen> = cx.session.files_seen();
+    let stamp = (color::stamp(&font, &master), assets.number());
     if cache.master != master || cache.color != stamp || cache.entries.len() > MAX_CACHED {
         let strikes = std::mem::take(&mut cache.strikes);
         *cache = OutlineCache { master: master.clone(), color: stamp, entries: HashMap::new(), strikes };
@@ -293,9 +294,8 @@ pub fn project(model: &mut Tracked<FontViewModel>, cache: &mut OutlineCache, fil
         StrikeShown { ppem: s.ppem, depth: s.depth, ascent, descent, magnification }
     });
     files.follow(cx.session.active().map(|d| d.id));
-    let assets = cx.session.assets();
     let mode = color::cell_mode(&font, &master, false);
-    let mut src = color::Sources { assets: assets.as_ref(), files, text: color::TEXT, palette: 0 };
+    let mut src = color::Sources { assets: &*assets, files, text: color::TEXT, palette: 0 };
     let defs = status::definitions(&font);
     let statuses: Vec<StatusChoice> = defs.iter().map(|d| StatusChoice { code: d.code, name: d.name.clone(), color: status_rgba(d.color) }).collect();
     let mut glyphs: Vec<&Arc<Glyph>> = Vec::with_capacity(order.len());

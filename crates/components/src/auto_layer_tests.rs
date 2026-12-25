@@ -113,6 +113,36 @@ fn an_automatic_layer_is_pending_until_its_missing_part_is_added() {
     assert!(components(&waiting, "aacute").is_empty(), "removing a part makes the layer pending again");
 }
 
+/// The recipe of `x` names `p`, which holds `r`. While `r` holds `x` the layer holds nothing; it follows when `r`, which the
+/// recipe does not name, changes. A layer in the file that is not what its recipe gives stays when something else changes.
+#[test]
+fn a_layer_follows_a_cycle_that_ends_or_begins_below_its_parts() {
+    let with = |name: &str, parts: &[&str]| {
+        let mut g = glyph(name, 500.0, &[]);
+        g.layers[0].shapes = parts.iter().map(|part| Shape::Component(Component::new(*part, 0.0, 0.0))).collect();
+        g
+    };
+    let holds = |f: &Font, name: &str| components(f, name).into_iter().map(|(part, ..)| part).collect::<Vec<_>>();
+    let mut stale = with("stale", &["q"]);
+    set_layer_recipe(&mut stale.layers[0], Some("p"));
+    for order in [["x", "p", "r"], ["r", "p", "x"]] {
+        let glyphs = order.map(|name| match name {
+            "x" => with("x", &[]),
+            "p" => with("p", &["r"]),
+            _ => with("r", &["x"]),
+        });
+        let base = font(glyphs.into_iter().chain([with("q", &[]), stale.clone()]).collect());
+        let waiting = follow_changes(&base, edit(&base, "x", |l| set_layer_recipe(l, Some("p+q")))).unwrap();
+        assert!(holds(&waiting, "x").is_empty(), "{order:?}: the recipe leads back to x");
+        let free = follow_changes(&waiting, edit(&waiting, "r", |l| l.shapes.clear())).unwrap();
+        assert_eq!(holds(&free, "x"), ["p", "q"], "{order:?}: the cycle is gone");
+        assert_eq!(holds(&free, "stale"), ["q"], "{order:?}");
+        let back = Shape::Component(Component::new("x", 0.0, 0.0));
+        let again = follow_changes(&free, edit(&free, "r", |l| l.shapes.push(back))).unwrap();
+        assert!(holds(&again, "x").is_empty(), "{order:?}: the cycle is there again");
+    }
+}
+
 #[test]
 fn no_anchors_stops_anchor_inheritance() {
     let mut start = accent_font();

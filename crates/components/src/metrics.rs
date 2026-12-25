@@ -584,7 +584,7 @@ fn order_with(font: &Font, users: &Users, changed: &[String]) -> Vec<usize> {
 }
 
 /// The distinct base names of the components on every layer of `glyph`.
-fn component_names(glyph: &Glyph) -> impl Iterator<Item = &str> {
+pub(crate) fn component_names(glyph: &Glyph) -> impl Iterator<Item = &str> {
     let mut seen: HashSet<&str> = HashSet::new();
     glyph
         .layers

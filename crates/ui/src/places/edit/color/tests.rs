@@ -411,7 +411,7 @@ fn a_letter_between_two_drawings_has_its_colors_and_one_without_colors_none() {
     let assets = t.app.session.assets();
     let mut art = Art::default();
     let mut find = |t: &mut TestApp, font: &Arc<Font>| {
-        art.begin(1, font, Setting { palette: 0, ink: Color32::BLACK, dark: false });
+        art.begin(1, font, 0, Setting { palette: 0, ink: Color32::BLACK, dark: false });
         art.between(&names, &medium.location, &mut t.app.session, assets.as_ref());
         let letters = art.at(&medium).unwrap();
         (letters.art("n").map(|a| a.key), letters.art("h").map(|a| a.key))
@@ -516,7 +516,7 @@ fn a_row_shows_the_layer_of_its_own_letter() {
     let font = Arc::clone(&t.app.session.doc().unwrap().font);
     let assets = t.app.session.assets();
     let mut art = Art::default();
-    art.begin(1, &font, Setting { palette: 0, ink: Color32::BLACK, dark: false });
+    art.begin(1, &font, 0, Setting { palette: 0, ink: Color32::BLACK, dark: false });
     let [n, o] = ["n", "o"].map(|name| {
         let layer = layers(&t, name)[0][0].0.clone();
         let glyph = Arc::clone(font.glyph(name).unwrap());

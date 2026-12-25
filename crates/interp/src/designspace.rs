@@ -305,6 +305,15 @@ impl Designspace {
     /// masters all sit at one value are dropped. The setting's Axis Mappings, when it has one,
     /// replaces the font's.
     pub fn for_setting(font: &Font, setting: usize) -> Result<Designspace, InterpError> {
+        Self::for_setting_within(font, setting, || crate::regions::setting_limits(font, setting))
+    }
+
+    /// [`Designspace::for_setting`], where `limits` gives what the setting takes of each axis.
+    pub(crate) fn for_setting_within(
+        font: &Font,
+        setting: usize,
+        limits: impl FnOnce() -> Result<Option<Vec<crate::regions::AxisLimit>>, InterpError>,
+    ) -> Result<Designspace, InterpError> {
         let instance = font.instances.get(setting).ok_or(InterpError::UnknownInstance(setting))?;
         if instance.kind.as_deref() != Some("variable") {
             return Err(InterpError::NotAVariableSetting(setting));
@@ -332,7 +341,7 @@ impl Designspace {
         ds.setting = Some(setting);
         warnings.append(&mut ds.warnings);
         ds.warnings = warnings;
-        if let Some(limits) = crate::regions::setting_limits(font, setting)? {
+        if let Some(limits) = limits()? {
             ds.restrict(&lite, &limits)?;
         }
         if subset {

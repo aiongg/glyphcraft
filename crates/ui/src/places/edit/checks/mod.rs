@@ -147,8 +147,8 @@ const MAX_ENTRIES: usize = 60_000;
 const SETTLED: u8 = 3;
 const PATIENCE: u8 = 60;
 
-/// A font at a revision.
-type At = (u64, u64);
+/// A font at a revision, with what stands for the files its feature code includes. No check reads an image.
+type At = (u64, u64, u64);
 type Answer = Result<Found, String>;
 /// The font, its files when they were checked as they are now, and the letter when it is about one.
 type TryKey = (At, Option<At>, Option<Arc<str>>);
@@ -232,10 +232,10 @@ enum Act {
 pub struct Checks {
     whole: Checked<At, Answer>,
     /// The held letter of a large font, while the list is about it alone.
-    held: Checked<(u64, u64, Arc<str>), Answer>,
+    held: Checked<(At, Arc<str>), Answer>,
     files: Checked<At, Answer>,
     /// How many faults the held letter has, while the font was not looked at as it is now.
-    dot: Checked<(u64, u64, Arc<str>), Result<usize, String>>,
+    dot: Checked<(At, Arc<str>), Result<usize, String>>,
     said: Option<Said>,
     /// What Fix All does with what is known of the font and its files, or with one letter.
     tried: Checked<TryKey, Result<Tried, String>>,
@@ -268,7 +268,8 @@ pub struct Checks {
 }
 
 fn now(cx: &PlaceCx<'_>) -> At {
-    (cx.view.doc.id, cx.view.doc.revision)
+    let doc = &cx.view.doc;
+    (doc.id, doc.revision, doc.includes)
 }
 
 /// The answer about the font `id`, which may be of an earlier revision.
@@ -323,7 +324,7 @@ impl Checks {
     pub fn dot(&mut self, words: &ChecksWords, ctx: &Context, cx: &mut PlaceCx<'_>) -> Option<String> {
         let at = now(cx);
         let glyph = Arc::clone(&cx.glyph);
-        let (key, changing) = ((at.0, at.1, Arc::clone(&glyph)), cx.changing());
+        let (key, changing) = ((at, Arc::clone(&glyph)), cx.changing());
         self.dot.halt(|of| changing || *of != key);
         if let Some((_, whole)) = known(&self.whole, at.0).filter(|(of, _)| **of == at) {
             let files = known(&self.files, at.0).filter(|(of, _)| **of == at).map(|(_, found)| found);
@@ -361,7 +362,7 @@ impl Checks {
     fn look_at_held(&mut self, ctx: &Context, cx: &mut PlaceCx<'_>) {
         let at = now(cx);
         let scope = Scope::Letter(Arc::clone(&cx.glyph));
-        let key = (at.0, at.1, Arc::clone(&cx.glyph));
+        let key = (at, Arc::clone(&cx.glyph));
         self.held.keep(cx, ctx, &key, "checks of a letter", move |session: &mut Session, desk: &Desk| found::look(session, desk, &scope, None));
     }
 
@@ -378,7 +379,7 @@ impl Checks {
     /// Whether what the list is about was looked at as it is now, but for the files.
     fn looked(&self, cx: &PlaceCx<'_>) -> bool {
         let at = now(cx);
-        self.whole.fresh(&at) || (self.alone_here(cx) && self.held.fresh(&(at.0, at.1, Arc::clone(&cx.glyph))))
+        self.whole.fresh(&at) || (self.alone_here(cx) && self.held.fresh(&(at, Arc::clone(&cx.glyph))))
     }
 
     /// What the list is made of, but for the files: the last look at the font, or that at the held letter alone.
@@ -386,11 +387,11 @@ impl Checks {
         let id = cx.view.doc.id;
         if self.alone_here(cx)
             && !self.whole.fresh(&now(cx))
-            && let Some(((doc, revision, name), Ok(found))) = self.held.known()
-            && *doc == id
+            && let Some(((at, name), Ok(found))) = self.held.known()
+            && at.0 == id
             && *name == cx.glyph
         {
-            return Some(((*doc, *revision), found));
+            return Some((*at, found));
         }
         known(&self.whole, id).map(|(at, found)| (*at, found))
     }

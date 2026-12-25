@@ -50,7 +50,7 @@ impl Colors {
             return;
         }
         let palette = self.read.as_ref().and_then(|read| read.dark).filter(|_| dark).unwrap_or(0);
-        self.art.begin(cx.view.doc.id, &font, Setting { palette, ink, dark });
+        self.art.begin(cx.view.doc.id, &font, cx.view.doc.files, Setting { palette, ink, dark });
     }
 
     /// Finds the colors of the letters of `lines` at a weight.
@@ -64,7 +64,7 @@ impl Colors {
             Source::Fallback(_) => None,
         };
         let names: Vec<Arc<str>> = lines.iter().flat_map(|line| line.letters.iter().filter_map(name)).collect();
-        let assets = cx.old_window().session.assets();
+        let assets: Arc<dyn glyphcraft_engine::color::AssetStore> = cx.old_window().session.files_seen();
         match &weight.drawn {
             Some(master) => names.iter().for_each(|name| self.art.letter(name, master, assets.as_ref())),
             None => self.art.between(&names, &weight.location, &mut cx.old_window().session, assets.as_ref()),

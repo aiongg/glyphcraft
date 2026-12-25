@@ -30,6 +30,10 @@ pub struct Facts {
 pub struct Doc {
     pub id: u64,
     pub revision: u64,
+    /// Stands for the files its feature code includes, and [`Doc::files`] for its image and SVG files: another number, and
+    /// one of them changed on disk (`glyphcraft_engine::kept_files`).
+    pub includes: u64,
+    pub files: u64,
     pub font: Arc<Font>,
     pub title: String,
     pub modified: bool,
@@ -137,10 +141,11 @@ impl Doc {
         let doc = session.active()?;
         let (id, revision, font) = (doc.id, doc.revision, Arc::clone(&doc.font));
         let (title, modified) = (doc.title.clone(), doc.modified());
+        let (includes, files) = (session.includes_seen(doc).key, session.files_seen().number());
         let (can_undo, can_redo) = (!doc.history.undo.is_empty(), !doc.history.redo.is_empty());
         let old = old.filter(|o| o.id == id);
         if let Some(o) = old
-            && o.revision == revision
+            && (o.revision, o.includes, o.files) == (revision, includes, files)
             && Arc::ptr_eq(&o.font, &font)
             && (o.modified, o.can_undo, o.can_redo) == (modified, can_undo, can_redo)
             && o.title == title
@@ -174,6 +179,8 @@ impl Doc {
         Some(Rc::new(Doc {
             id,
             revision,
+            includes,
+            files,
             font,
             title,
             modified,
@@ -227,6 +234,8 @@ impl Doc {
         Doc {
             id: self.id,
             revision: self.revision,
+            includes: self.includes,
+            files: self.files,
             font: Arc::clone(&self.font),
             title: self.title.clone(),
             modified: self.modified,
@@ -261,7 +270,7 @@ impl Doc {
 
     /// Whether it is the font as `other` has it, whatever row of weights each has.
     pub fn is_state_of(&self, other: &Doc) -> bool {
-        let state = |doc: &Doc| (doc.id, doc.revision, doc.modified, doc.can_undo, doc.can_redo);
+        let state = |doc: &Doc| (doc.id, doc.revision, doc.includes, doc.files, doc.modified, doc.can_undo, doc.can_redo);
         state(self) == state(other) && Arc::ptr_eq(&self.font, &other.font) && self.title == other.title
     }
 
@@ -285,6 +294,8 @@ impl Doc {
         Doc {
             id: 0,
             revision: 0,
+            includes: 0,
+            files: 0,
             map: Rc::new(Charmap::new(&font)),
             font: Arc::new(font),
             title: String::new(),

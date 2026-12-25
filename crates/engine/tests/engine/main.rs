@@ -234,6 +234,7 @@ mod instance_preview;
 mod instances;
 mod interaction;
 mod interpolation;
+mod kept_files;
 mod kerning_audit;
 mod kerning_batch_plan;
 mod kerning_context;

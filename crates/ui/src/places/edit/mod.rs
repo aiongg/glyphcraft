@@ -216,6 +216,8 @@ const HEAD_FROM: f64 = 20.0;
 /// What [`Canvas::laid`] was made from.
 struct From {
     font: Arc<Font>,
+    /// The files the feature code includes ([`crate::places::shared::doc::Doc::includes`]).
+    includes: u64,
     texts: u64,
 }
 
@@ -1747,8 +1749,8 @@ impl Canvas {
 
     /// Lays the texts out when they or the font changed.
     fn lay(&mut self, cx: &mut PlaceCx<'_>) {
-        let font = Arc::clone(&cx.view.doc.font);
-        let of = |f: &From| Arc::ptr_eq(&f.font, &font) && f.texts == self.stack.revision;
+        let (font, includes) = (Arc::clone(&cx.view.doc.font), cx.view.doc.includes);
+        let of = |f: &From| Arc::ptr_eq(&f.font, &font) && f.includes == includes && f.texts == self.stack.revision;
         let same = self.from.as_ref().is_some_and(of);
         if same && self.whole {
             return;
@@ -1758,7 +1760,7 @@ impl Canvas {
         let made = |line: &Line| line.letters.iter().all(|letter| letter.missing.is_some() || line.view.ready(&letter.name));
         self.whole = whole && laid.lines.iter().all(made);
         self.laid = Rc::new(laid);
-        self.from = Some(From { font, texts: self.stack.revision });
+        self.from = Some(From { font, includes, texts: self.stack.revision });
         self.settle_still();
     }
 
@@ -1856,7 +1858,7 @@ impl Canvas {
     fn find_colors(&mut self, look: &Look, cx: &mut PlaceCx<'_>) {
         self.layers.color.begin(look, cx);
         let laid = Rc::clone(&self.laid);
-        let assets = cx.old_window().session.assets();
+        let assets: Arc<dyn glyphcraft_engine::color::AssetStore> = cx.old_window().session.files_seen();
         let (left, right) = (self.eye.paper.left(), self.eye.paper.right());
         for line in laid.lines.get(laid.seen(&self.eye)).unwrap_or_default() {
             let Some(weight) = line.view.weight() else { continue };
