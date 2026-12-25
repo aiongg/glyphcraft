@@ -15,10 +15,12 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use glyphcraft_engine::cmd::copy_of;
 pub(super) use glyphcraft_engine::joined_letters::joined_form as form;
 use glyphcraft_spacing::kerning::{Direction, GroupSide};
 use glyphcraft_textlayout::{Item, KerningMode, Layout, Options, Text, layout};
 
+use super::groups::base_of;
 use super::values::Pair;
 use crate::places::shared::doc::Doc;
 use crate::places::shared::order::{Entry, Flow, Kind, Reads};
@@ -334,11 +336,13 @@ pub fn around(doc: &Doc, reads: &Reads<'_>) -> (Beside, Beside) {
 }
 
 /// Whether a glyph is compared by shape with others when groups are looked for: a letter or a figure, or a joined form of a
-/// letter, that is not made of another glyph. One that is goes along with that glyph.
-pub fn has_own_shape(entry: &Entry) -> bool {
+/// letter, that is not made of another glyph. One that is goes along with that glyph, except a letter of its own that looks
+/// like it: А is a copy of A, and is compared.
+pub fn has_own_shape(doc: &Doc, entry: &Entry) -> bool {
     let plain = matches!(entry.kind, Kind::Upper | Kind::Lower | Kind::Letter | Kind::Figure);
     let joined = entry.kind == Kind::Alternate && entry.flow == Flow::ToLeft && form(&entry.name).is_some();
-    entry.base == entry.name && (plain || joined)
+    let is_copy = || doc.font.glyph(&entry.name).is_some_and(|glyph| copy_of(&doc.font, glyph).is_some());
+    if entry.base == entry.name { plain || joined } else { plain && base_of(doc, &entry.name).is_none() && is_copy() }
 }
 
 /// Whether the font has letters of `script`.
