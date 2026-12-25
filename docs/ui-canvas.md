@@ -236,8 +236,8 @@ says how each goes to the other masters.
   the added anchor already gets no second one. When corners alone are deleted, a master that lacks one of them is left alone and
   named; when nodes or shapes go with them it takes part.
 - Convert to Quadratic is worked out once for all masters that match, so they still match afterwards.
-- Correct Path Direction takes the order of the shapes and the start nodes from the master in use, and turns each path where its own
-  drawing needs it, whether the master in use has anything wrong or not. A master that differs only by the direction of a path
+- Correct Path Direction takes the order of the shapes and the start nodes from the master in use, and the paths run alike in
+  all of them afterwards, whether the master in use has anything wrong or not. A master that differs only by the direction of a path
   matches afterwards; one that is built differently is put right by itself. The message says so when there was nothing to do:
   "Nothing changed. All paths run the right way.", with "Not checked: …" for layers of another range, or "Nothing changed. There
   are no paths."
@@ -262,8 +262,8 @@ says how each goes to the other masters.
 - A command that works out on each drawing how many nodes there are (Remove Overlap, Roughen, Extrude) can leave Bold with as many
   nodes as Regular, but not the same ones. Then the message says: "The nodes in Bold no longer pair up, so weights in between are
   distorted.", with Undo.
-- Correct Path Direction turns each path as its own master needs it. Two that ran the same way still do afterwards, as in the
-  master in use: a counter that reaches over the edge in Bold only stays a counter there.
+- After Correct Path Direction the paths of masters that match run alike, as the drawing in use needs it: a counter that reaches
+  over the edge in Bold only stays a counter there. A master that is built differently goes by its own drawing.
 - Repeat Last Filter goes to all masters, but only to the one in use after a batch that ran the filter on some of the masters.
 - Backspace while a path is being drawn takes back its last node where it is drawn, and nothing is said of the masters.
 - The Knife with Edit All Masters cuts the same segments at the same share of their length, not along the same line.
