@@ -8,14 +8,15 @@
 //!    nothing: a path of another layer brings nodes with numbers that belong to others here.
 //! 2. A shape or node without such an id is looked for among those that are gone from its side of the layer: a path or a node at
 //!    the very same place where only one can be meant, or a shape at the same index that is made up alike. So the nodes keep their
-//!    ids when a command draws the outline anew, or puts that of another layer in its place. Whatever is not found is new.
+//!    ids when a command draws the outline anew, or puts that of another layer in its place. By their index in a path they are found
+//!    only when none of its nodes is known and their places don't say otherwise ([`in_step`]). Whatever is not found is new.
 //! 3. Guides, notes and hints are never looked for. One without an id of the layer is new, and what it says of nodes stands as it is.
 //!
 //! What this can't tell is a single node of another layer in a path of this one: whoever puts it there takes its id away first
 //! ([`Node::anew`]).
 
-use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -185,16 +186,18 @@ impl Numbers {
     }
 }
 
-/// Whether everything in `now` has an id and all are those of `was`, in the same order: nothing came, went or changed places.
+/// Whether everything in `now` has an id and all are those of `was`, in the same order: nothing came, went or changed places, and no
+/// node went on the curve or off it.
 fn as_before(now: &Layer, was: &Layer) -> bool {
     fn same<T: Marked>(now: &[T], was: &[T]) -> bool {
         now.len() == was.len() && now.iter().zip(was).all(|(a, b)| a.mark() == b.mark() && !a.mark().is_none())
     }
     let (now, was) = (sides(now), sides(was));
     now.iter().zip(&was).all(|(a, b)| same(a.shapes, b.shapes) && same(a.guides, b.guides) && same(a.notes, b.notes) && same(a.hints, b.hints))
-        && paths(&now)
-            .zip(paths(&was))
-            .all(|(a, b)| a.nodes.len() == b.nodes.len() && a.nodes.iter().zip(&b.nodes).all(|(m, n)| m.id == n.id && !m.id.is_none()))
+        && paths(&now).zip(paths(&was)).all(|(a, b)| {
+            a.nodes.len() == b.nodes.len()
+                && a.nodes.iter().zip(&b.nodes).all(|(m, n)| m.id == n.id && !m.id.is_none() && m.on_curve() == n.on_curve())
+        })
 }
 
 /// Whether everything in `layer` has an id, each its own, the shapes one of `document` if that is given.
@@ -299,7 +302,10 @@ impl Ids {
                 numbers.write(layer);
             }
         }
-        if font.masters.iter().any(|master| !master.guides.is_empty()) {
+        let mut guides: Vec<ShapeId> = font.masters.iter().flat_map(|master| &master.guides).map(|guide| guide.id).collect();
+        guides.sort_unstable();
+        let numbered = guides.first().is_none_or(|lowest| !lowest.is_none()) && !guides.windows(2).any(|two| two.first() == two.last());
+        if !(guides.is_empty() || alone && numbered && Arc::strong_count(&font.masters) > 1) {
             for guide in Arc::make_mut(&mut font.masters).iter_mut().flat_map(|master| &mut master.guides) {
                 guide.id = self.next_shape();
             }
@@ -736,7 +742,8 @@ impl<'n, 'a> Found<'n, 'a> {
         self.now.of_shape(new).filter_map(|new| self.stay.get(new).copied().flatten()).any(|there| old.contains(&there))
     }
 
-    /// The nodes of a path that is drawn anew: by their index where the path is made up as it was, else by their places.
+    /// The nodes of a path that is drawn anew: by their index where the path is made up as it was and none of its nodes is known,
+    /// else by their places.
     fn match_paths(&mut self, old: Place, new: Place) {
         let (old, new) = (self.was.of_shape(old), self.now.of_shape(new));
         if !new.clone().any(|new| self.is_open(new)) || !old.clone().any(|old| self.is_gone(old)) {
@@ -745,8 +752,9 @@ impl<'n, 'a> Found<'n, 'a> {
         let (were, are) = (self.was.slice(old.clone()), self.now.slice(new.clone()));
         let mut pairs = were.iter().zip(are);
         let alike = were.len() == are.len() && pairs.all(|(a, b)| a.node.on_curve() == b.node.on_curve());
-        let in_order = old.clone().zip(new.clone()).all(|(old, new)| self.stay.get(new).copied().flatten().is_none_or(|there| there == old));
-        if alike && in_order && !turned(were, are) {
+        // Whoever kept the ids of some nodes would have kept those of the others.
+        let unknown = new.clone().all(|new| self.is_open(new)) && old.clone().all(|old| self.is_gone(old));
+        if alike && unknown && in_step(were, are) {
             for (old, new) in old.zip(new) {
                 self.take(old, new);
             }
@@ -781,16 +789,19 @@ impl<'n, 'a> Found<'n, 'a> {
     }
 }
 
-/// Whether `are` has the nodes of `were` at their places, but in another order.
-fn turned(were: &[Spot<'_>], are: &[Spot<'_>]) -> bool {
-    let keys = |list: &[Spot<'_>]| list.iter().map(|spot| key(spot.node)).collect::<Vec<Key>>();
-    let (mut were, mut are) = (keys(were), keys(are));
-    if were == are {
-        return false;
+/// Whether the nodes of `are`, a path made up as `were`, can be taken for those at the same indices. They can't when half of those
+/// that moved lie where another node of the path was: then the path begins elsewhere, was reversed, or lost a node and got another
+/// one. A path that was moved as a whole is in step wherever its nodes come to lie.
+fn in_step(were: &[Spot<'_>], are: &[Spot<'_>]) -> bool {
+    let steps = || were.iter().zip(are).map(|(a, b)| (b.node.x - a.node.x, b.node.y - a.node.y));
+    let Some((dx, dy)) = steps().next() else { return true };
+    if steps().all(|(x, y)| (x - dx).abs() <= SAME && (y - dy).abs() <= SAME) {
+        return true;
     }
-    were.sort_unstable();
-    are.sort_unstable();
-    were == are
+    let places: HashSet<Key> = were.iter().map(|spot| key(spot.node)).collect();
+    let moved: Vec<Key> = were.iter().zip(are).map(|(a, b)| (key(a.node), key(b.node))).filter(|(a, b)| a != b).map(|(_, b)| b).collect();
+    let on_others = moved.iter().filter(|place| places.contains(place)).count();
+    on_others.saturating_mul(2) < moved.len().max(1)
 }
 
 fn settle(gone: &mut [bool], stay: &mut [Option<Place>], old: Place, new: usize) {

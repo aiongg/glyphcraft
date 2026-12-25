@@ -2964,7 +2964,7 @@ mod tests {
             "place",
             Value::Array(Array { items: vec![Value::Number(Number::int(pos)), Value::Number(Number::int(width))], ..Default::default() }),
         );
-        glyphcraft_model::Hint { family: Family::Glyphs, value: Value::Dict(d) }
+        glyphcraft_model::Hint::new(Family::Glyphs, Value::Dict(d))
     }
 
     fn guide(name: Option<&str>, y: f64) -> glyphcraft_model::Guide {
@@ -2972,7 +2972,16 @@ mod tests {
     }
 
     fn circle(at: f64, width: f64) -> glyphcraft_model::Annotation {
-        glyphcraft_model::Annotation { kind: "Circle".into(), x: at, y: at, angle: 0.0, text: None, width, extra: glyphcraft_model::Extra::new() }
+        glyphcraft_model::Annotation {
+            id: Default::default(),
+            kind: "Circle".into(),
+            x: at,
+            y: at,
+            angle: 0.0,
+            text: None,
+            width,
+            extra: glyphcraft_model::Extra::new(),
+        }
     }
 
     fn place(layer: &Layer, i: usize) -> Vec<f64> {

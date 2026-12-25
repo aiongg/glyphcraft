@@ -702,7 +702,6 @@ fn with_written_layer(p: &Params, doc: &crate::DocState, name: &str, format: cra
     // It becomes the saved state of the document.
     let mut ids = doc.ids;
     font = ids.of_document(&font, &[&doc.font, &doc.saved]).into_owned();
-    ids.number_state(&mut font, &doc.font);
     if name == "default" {
         return Err(p.bad("`layer` names a layer other than the default one, which a save writes anyway"));
     }
@@ -738,6 +737,7 @@ fn with_written_layer(p: &Params, doc: &crate::DocState, name: &str, format: cra
         }
         written += 1;
     }
+    ids.number_state(&mut font, &doc.font);
     Ok((font, json!({"name": wanted, "glyphs": written, "skipped": skipped})))
 }
 

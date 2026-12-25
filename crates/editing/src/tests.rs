@@ -327,7 +327,7 @@ fn change(s: &mut Session, change: impl Fn(&mut glyphcraft_engine::model::Layer)
 /// A stored hint that is neither a PostScript hint nor an attachment.
 fn other_hint() -> glyphcraft_engine::model::Hint {
     let value = glyphcraft_engine::model::plist::Value::Dict(Default::default());
-    glyphcraft_engine::model::Hint { family: glyphcraft_engine::model::Family::Glyphs, value }
+    glyphcraft_engine::model::Hint::new(glyphcraft_engine::model::Family::Glyphs, value)
 }
 
 /// Components, guides, notes and hints stay selected when their place in the list changes, move or not, and go with what

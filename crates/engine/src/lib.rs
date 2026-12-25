@@ -180,8 +180,8 @@ const MAX_DEPTH: u32 = 16;
 /// since `old` brought up to date (`glyphcraft_components::expressions::follow_changes`, which
 /// ends in `glyphcraft_components::metrics::realign`), checked as every edit is; `None` when nothing
 /// moves. `what` names the command or interaction in the error. The glyphs re-aligned get
-/// `stamp` as their last change, as edited glyphs do.
-fn realigned(what: &str, old: &Arc<Font>, new: &Arc<Font>, stamp: Option<&str>) -> Result<Option<Arc<Font>>> {
+/// `stamp` as their last change, as edited glyphs do, and what is made anew in them its numbers from `ids`.
+fn realigned(what: &str, old: &Arc<Font>, new: &Arc<Font>, ids: &mut glyphcraft_model::Ids, stamp: Option<&str>) -> Result<Option<Arc<Font>>> {
     if Arc::ptr_eq(old, new) {
         return Ok(None);
     }
@@ -190,6 +190,7 @@ fn realigned(what: &str, old: &Arc<Font>, new: &Arc<Font>, stamp: Option<&str>) 
     if next.same_as(new) {
         return Ok(None);
     }
+    ids.number(&mut next, new, &[]);
     if let Some(stamp) = stamp
         && clock::writes_last_change(&next)
     {
@@ -511,7 +512,7 @@ pub struct DocState {
     /// The font as it is on disk (for a new document: as it was created). Undoing back to it
     /// makes the document unmodified again.
     pub saved: Arc<Font>,
-    /// The numbers its axes and styles got so far. Undo leaves the count as it is.
+    /// The numbers its axes and styles and what is in its layers got so far. Undo leaves the count as it is.
     pub(crate) ids: glyphcraft_model::Ids,
     /// What the file on disk looked like when it was last read or written, so a save notices a
     /// change made by something else in between.
@@ -771,8 +772,8 @@ struct Interaction {
     doc: u64,
     /// The font when it began; every preview starts from it.
     before: Arc<Font>,
-    /// The numbers the axes and styles of the document had got then. Every preview counts on from there, so that a new axis
-    /// has the same number in each of them.
+    /// The numbers the document had given then. Every preview counts on from there, so that a new axis or path has the same
+    /// number in each of them.
     ids: glyphcraft_model::Ids,
     /// How far any of the previews counted.
     furthest: glyphcraft_model::Ids,
@@ -885,6 +886,11 @@ impl Session {
     /// [`Session::add_document`] for a font already known to be valid.
     pub(crate) fn push_document(&mut self, mut font: Font, path: Option<PathBuf>) {
         let ids = glyphcraft_model::Ids::of_opened(&mut font, self.docs.is_empty());
+        self.push_numbered_document(font, ids, path);
+    }
+
+    /// [`Session::push_document`] for the font of a document that has given the numbers `ids`.
+    pub(crate) fn push_numbered_document(&mut self, font: Font, ids: glyphcraft_model::Ids, path: Option<PathBuf>) {
         let title = match &path {
             Some(p) => p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
             None => {
@@ -1594,7 +1600,7 @@ impl Session {
         let stamp = self.stamp();
         for doc in &mut self.docs {
             let Some(old) = before.iter().find(|d| d.id == doc.id) else { continue };
-            if let Some(font) = realigned(id, &since_saves(&old.font, doc.id, &saves), &doc.font, stamp.as_deref())? {
+            if let Some(font) = realigned(id, &since_saves(&old.font, doc.id, &saves), &doc.font, &mut doc.ids, stamp.as_deref())? {
                 doc.font = font;
             }
             skip.set_renames(&renamed.get(&doc.id).map(GlyphRenames::pairs).unwrap_or_default());
@@ -1815,7 +1821,7 @@ impl Session {
         }
         // Each preview was aligned as it ran (`run_command`); this catches a font changed by
         // other means meanwhile. A failure ends the interaction as a cancel would.
-        match realigned(&it.label, &it.before, &doc.font, stamp.as_deref()) {
+        match realigned(&it.label, &it.before, &doc.font, &mut doc.ids, stamp.as_deref()) {
             Ok(Some(font)) => {
                 doc.font = font;
                 doc.bump_revision();
