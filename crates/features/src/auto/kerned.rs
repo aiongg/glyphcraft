@@ -10,7 +10,7 @@
 //! run with what it reads at export: the kerning of every master and the substitutions of the code,
 //! which tell the script of a glyph without a code point (`beh-ar.init`, `a.sc`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use glyphcraft_fea::{CompileRequest, GlyphOrder, Tag};
 use glyphcraft_model::glyphdata::GlyphData;
@@ -124,7 +124,7 @@ impl Source {
         let unusable = |d: glyphcraft_fea::Diagnostic| FeatureError::Unsupported(d.message);
         let productions = chosen.iter().zip(&props).filter_map(|(g, p)| Some((g.name.as_str(), p.production_name.value.as_deref()?)));
         let order = GlyphOrder::new(chosen.iter().map(|g| g.name.clone()).collect()).map_err(unusable)?.with_production_names(productions);
-        let order = crate::left_out::with_left_out(order, font, Some(&self.data));
+        let order = crate::left_out::with_left_out(order, font, Some(&self.data), &BTreeMap::new());
         let values = MasterValues::new(font, &self.data, &master.id)?;
         let assembly = assemble(font, &code, &Target::Master(master.id.clone()), &values)?;
         let location = StaticLocation::of_target(&values);

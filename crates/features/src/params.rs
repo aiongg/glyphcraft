@@ -38,9 +38,16 @@ pub const REPLACE_CLASS: &str = "Replace Class";
 pub const REPLACE_FEATURE: &str = "Replace Feature";
 pub const REPLACE_PREFIX: &str = "Replace Prefix";
 pub const OPTICAL_SIZE: &str = "Optical Size";
+const COMPATIBILITY_MODE: &str = "MakeOTF Compatibility Mode"; // brand-ok: the file-format key
 
 /// Most names one Remove parameter may list.
 pub const MAX_REMOVED_NAMES: usize = 100_000;
+
+/// The MakeOTF Compatibility Mode parameter is on: the feature code is compiled with
+/// [`glyphcraft_fea::CompileRequest::lookup_per_rule_type`].
+pub fn compatibility_mode(params: &Params) -> bool {
+    params.get(COMPATIBILITY_MODE).and_then(glyphcraft_model::param_flag).unwrap_or(false)
+}
 
 /// Which list of entries a parameter acts on.
 #[derive(Clone, Copy)]

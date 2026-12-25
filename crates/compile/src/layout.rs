@@ -17,8 +17,8 @@
 //!    the default source of its part of the discrete axes, and a variable font the masters' files
 //!    merged (`glyphcraft_features::per_master`).
 //! 2. Tokens, lowering and assembly into one feature file (`glyphcraft_features::assemble`). The
-//!    compiler takes out the rules that need a glyph of the source this font is made without
-//!    (`compile.rulesWithoutGlyphs`), and a warning lists them.
+//!    code may name every glyph of the source. The tables compiled from it lose those this font is made
+//!    without and the rules that need them (`compile.rulesWithoutGlyphs`), and a warning lists the rules.
 //! 3. The first pass (`glyphcraft_fea::first_pass`): `GSUB` alone, the code's language systems
 //!    and the features it declares with or without an `# Automatic Code` marker.
 //! 4. The implicit features (`glyphcraft_features::implicit`): the kern writer with the code's
@@ -292,7 +292,7 @@ pub fn tells_rules_left_out(warning: &str) -> bool {
     LEFT_OUT.iter().any(|words| warning.lines().next().is_some_and(|line| line.ends_with(words)))
 }
 
-/// One warning about `rules`, which the compiler left out: how many, then a line for each with its
+/// One warning about `rules`, which the tables do not have: how many, then a line for each with its
 /// place and what it lacks.
 fn rules_left_out(entries: &Features, map: &SourceMap, rules: &[LeftOutRule]) -> Option<String> {
     let [one, many] = LEFT_OUT;
@@ -324,10 +324,16 @@ fn rules_left_out(entries: &Features, map: &SourceMap, rules: &[LeftOutRule]) ->
     Some(text)
 }
 
-/// The warning about the rules that a font of `glyphs`, made at `resolved`'s master of `font`, loses
-/// with the other glyphs of `font` (what [`build`] warns of), without its other tables. `None` when
+/// The warning about the rules that the variable font of `glyphs`, made at `resolved`'s master of `font`,
+/// loses with the other glyphs of `font` (what [`build`] warns of), without its other tables. `None` when
 /// there are none, or when the code does not compile, which its own check reports.
-pub(crate) fn rules_left_out_of(font: &Font, resolved: &Resolved, glyphs: Vec<ResolvedGlyph>, options: &crate::Options) -> Option<String> {
+pub(crate) fn rules_left_out_of(
+    font: &Font,
+    resolved: &Resolved,
+    glyphs: Vec<ResolvedGlyph>,
+    variable: &VariableLayout<'_>,
+    options: &crate::Options,
+) -> Option<String> {
     let data = crate::compile_glyph_data(options);
     let input = LayoutInput {
         font: Some(font),
@@ -340,7 +346,7 @@ pub(crate) fn rules_left_out_of(font: &Font, resolved: &Resolved, glyphs: Vec<Re
         include_dir: options.feature_dir.as_deref(),
         include_check: options.include_check.as_ref(),
         include_texts: &options.include_texts,
-        variable: None,
+        variable: Some(variable),
         feature_axes: None,
     };
     let mut warnings = Vec::new();
@@ -369,7 +375,7 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
         _ => {}
     }
     if let Some(font) = input.whole.or(input.font) {
-        glyph_order = glyphcraft_features::left_out::with_left_out(glyph_order, font, input.data);
+        glyph_order = glyphcraft_features::left_out::with_left_out(glyph_order, font, input.data, &input.edits.renamed);
     }
 
     // Steps 1 and 2: the assembled code, when the source has any.
