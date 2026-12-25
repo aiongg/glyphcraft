@@ -33,6 +33,8 @@ use serde_json::{Value, json};
 
 use crate::app::Msg;
 use crate::app::models::designspace::{DesignspaceModel, MapPoint, PointKind};
+use crate::app::notices::counted;
+use crate::app::tongue::Tongue;
 use crate::shell::font_info_masters::select_masters;
 use crate::shell::font_info_tabs::select_exports;
 
@@ -46,7 +48,7 @@ craft::ui::words! {
         table: "glyphcraftDesignspace.table" = "Masters and instances";
         name: "glyphcraftDesignspace.name" = "Name";
         external: "glyphcraftDesignspace.external" = "External";
-        more: "glyphcraftDesignspace.more" = "more problems";
+        more: count "glyphcraftDesignspace.more" = "{n} more problems" | "{n} more problems";
         none: "glyphcraftDesignspace.none" = "The font has no master.";
     }
 }
@@ -88,10 +90,10 @@ pub fn view(ui: &mut Ui, model: &DesignspaceModel, sent: &mut Vec<Msg>) {
         map(ui, model, &words, shown, sent);
         table(ui, model, &words, sent);
         for p in &model.problems {
-            Text::new(p.message.clone()).tone(Tone::Warn).show(ui);
+            Text::new(Tongue::of(ui).message(&p.message).into_owned()).tone(Tone::Warn).show(ui);
         }
         if model.more_problems > 0 {
-            Text::new(format!("{} {}", model.more_problems, words.more.as_str())).tone(Tone::Warn).show(ui);
+            Text::new(counted(&Tongue::of(ui), &words.more, model.more_problems)).tone(Tone::Warn).show(ui);
         }
     });
 }

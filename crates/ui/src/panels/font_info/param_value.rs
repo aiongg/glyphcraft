@@ -8,10 +8,11 @@
 //! ([`long_text`]).
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use craft::ui::buttons::Button;
 use craft::ui::choice::Checkbox;
-use craft::ui::contract::{Bind, Entry, Props as _, Show as _, ShowContainer as _, Validity};
+use craft::ui::contract::{Bind, Entry, MemoKey, MemoProps, Props as _, Show as _, ShowContainer as _, Validity};
 use craft::ui::display::{Shade, Text};
 use craft::ui::layout_components::{Row, Stack};
 use craft::ui::pickers::Select;
@@ -24,6 +25,7 @@ use serde_json::{Map, Value as Json, json};
 
 use super::FontInfoWords;
 use crate::app::models::font_info::{DictEntry, Editor, RowDialog, RowModel, RowSort};
+use crate::app::tongue::Tongue;
 use crate::icons;
 
 /// Lines the list field shows.
@@ -50,10 +52,24 @@ pub enum Edit {
     RemoveLanguage(String),
 }
 
+/// The label of `row`: a field's in the language of the window, a parameter's as the font has it.
+pub(super) fn label(ui: &Ui, row: &RowModel) -> Label {
+    if row.sort == RowSort::Field { Tongue::of(ui).name(&row.label).into_owned().into() } else { row.label.clone().into() }
+}
+
+/// The language the check of a value answers in. The kept result of a check goes with a switch of the language.
+struct Speaks(Arc<Tongue>);
+
+impl MemoProps for Speaks {
+    fn key(&self, key: &mut MemoKey) {
+        key.feed_hash(self.0.generation());
+    }
+}
+
 /// Draws the editor of `row`; `masters` are the font's masters as (id, name). Returns what the user did.
 pub fn editor(ui: &mut Ui, row: &RowModel, masters: &[(String, String)], language_list: &[Entry<String>]) -> Option<Edit> {
     let words = Env::of(ui).words::<FontInfoWords>();
-    let label: Label = row.label.clone().into();
+    let label = label(ui, row);
     let name = row.key.as_str();
     let param = row.sort == RowSort::Param;
     let mixed = row.mixed;
@@ -66,7 +82,9 @@ pub fn editor(ui: &mut Ui, row: &RowModel, masters: &[(String, String)], languag
         Editor::Number(value) => {
             let shown = if mixed { None } else { *value };
             let check = param.then_some(name);
-            let bind = Bind::given(shown).check_with(check, |check, v: &Option<f64>| v.map_or(Validity::Ok, |n| validity(*check, &number_json(n))));
+            let bind = Bind::given(shown).check_with((check, Speaks(Tongue::of(ui))), |(check, t), v: &Option<f64>| {
+                v.map_or(Validity::Ok, |n| validity(t, *check, &number_json(n)))
+            });
             let out = NumberField::new(label, bind).show(ui);
             let Some(Some(n)) = out.edit.events.committed() else { return None };
             let typed = number_json(*n);
@@ -173,17 +191,18 @@ fn long_text(ui: &mut Ui, row: &RowModel, stored: &str, field: impl FnOnce(&mut 
     let place = place_of(ui, row);
     let kept = refused(ui.ctx(), |all| all.get(&place).cloned());
     // An error is shown as a refusal is, and what is typed is still handed over.
-    let bind = Bind::given(kept.clone().unwrap_or_else(|| stored.to_string())).check_with(check, |check, text: &String| {
-        match validity(*check, &Json::String(text.clone())) {
-            Validity::Refuse(why) => Validity::Error(why),
-            fine => fine,
-        }
-    });
+    let bind =
+        Bind::given(kept.clone().unwrap_or_else(|| stored.to_string())).check_with((check, Speaks(Tongue::of(ui))), |(check, t), text: &String| {
+            match validity(t, *check, &Json::String(text.clone())) {
+                Validity::Refuse(why) => Validity::Error(why),
+                fine => fine,
+            }
+        });
     let typed = field(ui, bind);
     let why = |text: &str| check.and_then(|name| refusal(name, &Json::String(text.to_string())));
     let back = typed.as_deref() == Some(stored) && !row.mixed;
     if let Some(why) = typed.as_deref().or(kept.as_deref()).filter(|_| !back).and_then(why) {
-        Text::new(why).tone(craft::theme::variant::Tone::Bad).show(ui);
+        Text::new(Tongue::of(ui).message(&why).into_owned()).tone(craft::theme::variant::Tone::Bad).show(ui);
         if let Some(typed) = typed {
             refused(ui.ctx(), |all| all.insert(place, typed));
         }
@@ -201,20 +220,23 @@ const CODE_LINES: usize = 6;
 fn code_problem(ui: &mut Ui, line: u64, message: &str, words: &FontInfoWords) {
     let env = Env::of(ui);
     let bad = egui::Color32::from(craft::theme::Srgba::from(env.tokens.color.status.bad.text));
+    let t = Tongue::of(ui);
+    let message = t.message(message);
     Row::new().show(ui, |ui, _| {
         let side = ui.text_style_height(&egui::TextStyle::Body);
         let (rect, response) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::hover());
         ui.painter().circle_filled(rect.center(), 0.4 * side, bad);
         let label = words.code_problem.as_str().to_string();
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, label.clone()));
-        let text = if line > 0 { format!("{} {line}: {message}", words.code_line.as_str()) } else { message.to_string() };
+        let text = if line > 0 { words.code_line.fill(&[("line", line.to_string().as_str()), ("problem", &message)]) } else { message.to_string() };
         Text::new(text).tone(craft::theme::variant::Tone::Bad).show(ui);
     });
 }
 
 /// A one-line text field; with a parameter `check`, the value goes through the command's check first.
 fn text_field(ui: &mut Ui, label: Label, shown: &str, check: Option<&str>, mixed: bool, multiple: &Label) -> Option<String> {
-    let bind = Bind::given(shown.to_string()).check_with(check, |check, t: &String| validity(*check, &Json::String(t.clone())));
+    let bind = Bind::given(shown.to_string())
+        .check_with((check, Speaks(Tongue::of(ui))), |(check, t), text: &String| validity(t, *check, &Json::String(text.clone())));
     let mut field = TextField::new(label, bind);
     if mixed {
         field = field.placeholder(multiple.clone());
@@ -224,9 +246,9 @@ fn text_field(ui: &mut Ui, label: Label, shown: &str, check: Option<&str>, mixed
 }
 
 /// What the command's check says about `value` for the parameter `name`; always fine without a name.
-fn validity<T>(name: Option<&str>, value: &Json) -> Validity<T> {
+fn validity<T>(t: &Speaks, name: Option<&str>, value: &Json) -> Validity<T> {
     match name.and_then(|n| refusal(n, value)) {
-        Some(message) => Validity::Refuse(Message::new(message)),
+        Some(message) => Validity::Refuse(Message::new(t.0.message(&message).into_owned())),
         None => Validity::Ok,
     }
 }
@@ -263,7 +285,9 @@ fn dict(ui: &mut Ui, name: &str, entries: &[DictEntry], mixed: bool, words: &Fon
             match &entry.text {
                 Some(text) => {
                     let bind = Bind::given(text.clone())
-                        .check_with((name, entries, at), |(name, entries, at), t: &String| validity(Some(*name), &dict_value(entries, *at, t)));
+                        .check_with((name, entries, at, Speaks(Tongue::of(ui))), |(name, entries, at, t), text: &String| {
+                            validity(t, Some(*name), &dict_value(entries, *at, text))
+                        });
                     let out = TextField::new(entry.key.clone(), bind).id_salt((name, "entry", at)).show(ui);
                     if let Some(typed) = out.events.committed() {
                         changed = Some(dict_value(entries, at, typed));
@@ -304,8 +328,9 @@ fn localized(ui: &mut Ui, name: &str, entries: &[(String, String)], mixed: bool,
     let mut changed = None;
     Stack::new().show(ui, |ui, _| {
         for (at, (language, text)) in entries.iter().enumerate() {
-            let bind = Bind::given(text.clone())
-                .check_with((name, entries, at), |(name, entries, at), t: &String| validity(Some(*name), &localized_value(entries, *at, t)));
+            let bind = Bind::given(text.clone()).check_with((name, entries, at, Speaks(Tongue::of(ui))), |(name, entries, at, t), text: &String| {
+                validity(t, Some(*name), &localized_value(entries, *at, text))
+            });
             let out = TextField::new(language.clone(), bind).id_salt((name, "language", at)).show(ui);
             if let Some(typed) = out.events.committed() {
                 changed = Some(localized_value(entries, at, typed));

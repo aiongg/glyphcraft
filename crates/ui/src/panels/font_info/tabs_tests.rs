@@ -1008,6 +1008,7 @@ fn the_clicked_name_takes_name_characters_on_both_sides() {
 fn a_preview_lists_class_members_anchors_and_lookup_rules() {
     use super::feature_previews::{PreviewWords, preview_lines};
     use crate::app::models::font_features::PreviewModel;
+    use crate::app::tongue::Tongue;
     let words = PreviewWords::default();
     let class = PreviewModel {
         name: "@Top".into(),
@@ -1017,7 +1018,7 @@ fn a_preview_lists_class_members_anchors_and_lookup_rules() {
         unknown: vec!["zz".into()],
         ..PreviewModel::default()
     };
-    assert_eq!(preview_lines(&class, &words), ["Class @Top: 600 glyphs, first drawn: 2", "Not in the font: zz"]);
+    assert_eq!(preview_lines(&class, &words, &Tongue::default()), ["Class @Top: 600 glyphs, first drawn: 2", "Not in the font: zz"]);
     let marks = PreviewModel {
         name: "@MARKS".into(),
         kind: "class".into(),
@@ -1026,10 +1027,10 @@ fn a_preview_lists_class_members_anchors_and_lookup_rules() {
         anchors: vec![("<anchor 0 500>".into(), "acutecomb".into())],
         ..PreviewModel::default()
     };
-    assert_eq!(preview_lines(&marks, &words), ["Class @MARKS: 1 glyphs", "Anchor <anchor 0 500>: acutecomb"]);
+    assert_eq!(preview_lines(&marks, &words, &Tongue::default()), ["Class @MARKS: 1 glyphs", "Anchor <anchor 0 500>: acutecomb"]);
     let lookup =
         PreviewModel { name: "Smallcaps".into(), kind: "lookup".into(), rules: vec!["sub a by a.sc;".into()], more: true, ..PreviewModel::default() };
-    assert_eq!(preview_lines(&lookup, &words), ["Lookup Smallcaps", "sub a by a.sc;", "More rules follow"]);
+    assert_eq!(preview_lines(&lookup, &words, &Tongue::default()), ["Lookup Smallcaps", "sub a by a.sc;", "More rules follow"]);
 }
 
 /// Cmd+/ comments three selected lines, and again uncomments them; Tab and Shift+Tab indent and outdent a selection;
