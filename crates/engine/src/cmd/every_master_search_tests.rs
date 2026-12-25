@@ -1,0 +1,624 @@
+//! `everyMaster` of `command.batch` on fonts that are made up from a number ([`super::made_up`]): each command that changes how a
+//! glyph is built is run on many of them, and rules that hold for every drawing are checked.
+//!
+//! A failure names its number. `GLYPHCRAFT_SYNC_SEED=<number>` runs that one alone, `GLYPHCRAFT_SYNC_CASES=<count>` more of them for
+//! each command, and `GLYPHCRAFT_SYNC_FIRST=<number>` others.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use glyphcraft_model::{Font, Glyph, Layer, NodeKind, Path, Shape};
+use serde_json::{Map, Value, json};
+
+use super::made_up::{self, Rng};
+use super::tests::{running, undo_steps};
+use super::*;
+use crate::Session;
+
+/// How many fonts each command is run on.
+const CASES: u64 = 40;
+
+/// The commands of [`goes`] that are in none of the lists. `glyph.createComposite`, which draws anew whatever was there, has tests
+/// of its own.
+const OTHERS: &[&str] = &[
+    "edit.delete",
+    "path.expandOutline",
+    "path.transformations",
+    "transform.reverseScale",
+    "transform.rotateClockwise",
+    "transform.rotateCounterclockwise",
+    "transform.scale",
+];
+
+/// The commands that work out on each drawing how many nodes there are, or which paths, so that masters may part.
+const BY_DRAWING: &[&str] = &[
+    "brush.decompose",
+    "filter.extrude",
+    "filter.hatchOutline",
+    "filter.offsetCurve",
+    "filter.roughen",
+    "filter.roundCorners",
+    "filter.roundedFont",
+    "path.addExtremes",
+    "path.addInflections",
+    "path.addNodesAtLine",
+    "path.closeOpenPaths",
+    "path.cutWithLine",
+    "path.detectComponent",
+    "path.erase",
+    "path.eraseOpenCorners",
+    "path.expandOutline",
+    "path.findIntersections",
+    "path.forceExtremes",
+    "path.insertNodeAt",
+    "path.openAtLine",
+    "path.removeOverlap",
+    "path.simplify",
+    "path.tidyUpPaths",
+    "transform.booleanExclude",
+    "transform.booleanIntersect",
+    "transform.booleanSubtract",
+    "transform.booleanUnion",
+];
+
+/// The commands that take several glyphs, and with `layers` several layers of them.
+const MANY: &[&str] = &[
+    "filter.roundCorners",
+    "glyph.decomposeGlyph",
+    "glyph.setAnchors",
+    "path.addExtremes",
+    "path.convertToQuadratic",
+    "path.correctPathDirection",
+    "path.removeOverlap",
+    "path.tidyUpPaths",
+    "transform.booleanUnion",
+];
+
+/// One step for all masters.
+#[derive(Clone)]
+struct Case {
+    font: Arc<Font>,
+    glyphs: Vec<String>,
+    /// The layer in hand.
+    hand: String,
+    steps: Vec<(String, Map<String, Value>)>,
+    listed: bool,
+}
+
+fn ids() -> Vec<&'static str> {
+    let settled = SETTLED.iter().map(|(id, _)| id);
+    settled.chain(REPEATED).chain(AT_ONCE).chain(EACH_WAY).chain(FREE).chain(OTHERS).copied().collect()
+}
+
+fn path_at(layer: &Layer, at: usize) -> Option<&Path> {
+    if let Shape::Path(path) = layer.shapes.get(at)? { Some(path) } else { None }
+}
+
+/// The steps that run the command `id` on the layer `hand`, the last of them by it; `None` when there is nothing there for it.
+fn steps(rng: &mut Rng, id: &str, hand: &Layer) -> Option<Vec<(String, Value)>> {
+    let places = |want: fn(&Shape) -> bool| -> Vec<usize> { (0..hand.shapes.len()).filter(|at| want(&hand.shapes[*at])).collect() };
+    let paths = places(|shape| matches!(shape, Shape::Path(_)));
+    let components = places(|shape| matches!(shape, Shape::Component(_)));
+    let open = places(|shape| matches!(shape, Shape::Path(path) if !path.closed));
+    let at = rng.pick(&paths);
+    let on = |at: usize| -> Vec<usize> {
+        path_at(hand, at).map_or(Vec::new(), |path| (0..path.nodes.len()).filter(|n| path.nodes[*n].on_curve()).collect())
+    };
+    // A node that has one before it and one after it, by its place among those on the curve.
+    let inner = at.map(|at| (at, 1 + rng.below(on(at).len().saturating_sub(2))));
+    let node = |by: usize| inner.and_then(|(at, nth)| Some(json!([at, on(at).get(nth + by)?])));
+    let kind = |want: fn(NodeKind) -> bool| -> Vec<Value> {
+        let all = paths.iter().flat_map(|at| on(*at).into_iter().skip(1).map(move |n| (*at, n)));
+        all.filter(|(at, n)| path_at(hand, *at).is_some_and(|path| want(path.nodes[*n].kind))).map(|(at, n)| json!([at, n])).collect()
+    };
+    // Across one of the paths, from side to side.
+    let middle = at.and_then(|at| {
+        let ys: Vec<f64> = on(at).iter().map(|n| path_at(hand, at).unwrap().nodes[*n].y).collect();
+        Some((ys.iter().copied().reduce(f64::min)? + ys.iter().copied().reduce(f64::max)?) / 2.0)
+    });
+    let line = || Some(json!({"from": [-500.0, middle?], "to": [3000.0, middle? + 10.0]}));
+    let whole = |rng: &mut Rng| if rng.one_in(3) { at.map_or(json!({}), |at| json!({"shapes": [at]})) } else { json!({}) };
+    let params = match id {
+        "anchor.add" => json!({"name": "new", "x": 100, "y": 200}),
+        "anchor.remove" => json!({"anchors": [rng.pick(&hand.anchors)?.name]}),
+        "anchor.rename" => json!({"anchor": rng.pick(&hand.anchors)?.name, "name": "new"}),
+        "brush.add" => json!({"segments": [node(0)?], "brush": "_brush.one"}),
+        "brush.decompose" => return with(rng, "brush.add", hand, (id, json!({}))),
+        "capComponent.add" => json!({"points": [node(0)?, node(1)?], "cap": "_cap.one"}),
+        "capComponent.decompose" => return with(rng, "capComponent.add", hand, (id, json!({}))),
+        "component.decompose" | "component.flatten" if rng.one_in(3) => json!({"components": [rng.pick(&components)?]}),
+        "component.decompose" | "component.flatten" | "glyph.decomposeGlyph" => rng.pick(&components).map(|_| json!({}))?,
+        "component.setBaseGlyph" => json!({"component": rng.pick(&components)?, "base": rng.pick(&["part", "nested"])?}),
+        "cornerComponent.add" => json!({"points": [node(0)?], "corner": "_corner.one"}),
+        "cornerComponent.decompose" => return with(rng, "cornerComponent.add", hand, (id, json!({}))),
+        "edit.delete" => match rng.below(4) {
+            0 => json!({"shapes": [rng.below(hand.shapes.len())]}),
+            1 => json!({"anchors": [rng.pick(&hand.anchors)?.name]}),
+            2 => json!({"points": [node(0)?, node(1)?]}),
+            _ => json!({"points": [node(0)?]}),
+        },
+        "filter.extrude" => json!({"offset": 30, "angle": 30}),
+        "filter.hatchOutline" => json!({"stepWidth": 40, "strokeWidth": 10}),
+        "filter.offsetCurve" => json!({"horizontal": 8, "vertical": 8}),
+        "filter.roughen" => json!({"segmentLength": 60, "horizontal": 5, "vertical": 5, "seed": 1}),
+        "filter.roundCorners" => json!({"radius": 10}),
+        "filter.roundedFont" | "glyph.resetAnchors" | "glyph.setAnchors" => json!({}),
+        "filter.shapeOrder" | "glyph.setShapeOrder" => json!({"order": (0..hand.shapes.len()).rev().collect::<Vec<_>>()}),
+        "glyph.addComponent" => json!({"component": rng.pick(&["part", "nested"])?}),
+        "glyph.setComponents" => json!({"components": ["part", "nested"]}),
+        "glyph.swapShapes" => json!({"a": 0, "b": hand.shapes.len() - 1}),
+        "path.addNodesAtLine" | "path.cutWithLine" | "path.openAtLine" => line()?,
+        "path.closeOpenPaths" => json!({"shapes": [rng.pick(&open)?]}),
+        "path.collapsePoints" => json!({"points": [node(0)?, node(1)?]}),
+        "path.connectNodes" => {
+            let at = rng.pick(&open)?;
+            json!({"points": [[at, 0], [at, path_at(hand, at)?.nodes.len() - 1]]})
+        }
+        "path.convertNodes" => json!({"points": [node(0)?], "to": rng.pick(&["smooth", "corner"])?}),
+        "path.convertSegmentToCurve" => json!({"segments": [rng.pick(&kind(|kind| kind == NodeKind::Line))?]}),
+        "path.convertToCubic" => return with(rng, "path.convertToQuadratic", hand, (id, json!({}))),
+        "path.convertToQuadratic" => json!({"tolerance": 1.0}),
+        "path.deleteAndBreak" if rng.one_in(2) => json!({"segments": [node(0)?]}),
+        "path.deleteAndBreak" => json!({"points": [node(0)?]}),
+        "path.detectComponent" => return with(rng, "component.decompose", hand, (id, json!({}))),
+        "path.erase" => json!({"way": [[-500.0, middle?], [3000.0, middle?]], "size": 20}),
+        "path.eraseOpenCorners" => return with(rng, "path.openCorner", hand, (id, json!({}))),
+        "path.insertNode" => json!({"segment": node(0)?, "t": 0.4}),
+        "path.insertNodeAt" => {
+            let (at, nth) = inner?;
+            let (list, path) = (on(at), path_at(hand, at)?);
+            json!({"segment": [at, list[nth]], "y": (path.nodes[list[nth - 1]].y + path.nodes[list[nth]].y) / 2.0})
+        }
+        "path.loopCorner" => json!({"points": [node(0)?], "size": 10}),
+        "path.makeArc" => json!({"segments": [rng.pick(&kind(|_| true))?]}),
+        "path.makeInkTrap" => json!({"points": [node(0)?], "width": 8}),
+        "path.makeNodeFirst" => json!({"point": node(0)?}),
+        "path.openCorner" => json!({"points": [node(0)?]}),
+        "path.reconnectNodes" => json!({"points": [node(0)?, node(1)?]}),
+        "path.replaceWithCorner" => json!({"segments": [node(0)?]}),
+        "path.reverseContours" => whole(rng),
+        "path.setCorner" => json!({"points": [node(0)?], "kind": rng.pick(&["round", "inkTrap", "open", "loop"])?, "size": 8}),
+        "path.setNodes" => {
+            json!({"shapes": [at?], "nodes": [{"x": 0, "y": 0}, {"x": 100, "y": 0}, {"x": 100, "y": 100}, {"x": 20, "y": 90}]})
+        }
+        "path.simplify" => json!({"smoothing": 30}),
+        "path.transformations" => json!({"scale": {"x": -100, "y": 100}}),
+        "segmentComponent.add" => json!({"segments": [node(0)?], "segmentGlyph": "_segment.one"}),
+        "segmentComponent.decompose" => return with(rng, "segmentComponent.add", hand, (id, json!({}))),
+        "transform.reverseScale" | "transform.scale" => json!({"x": -100, "y": 100}),
+        "transform.rotateClockwise" | "transform.rotateCounterclockwise" => json!({"angle": 90}),
+        "transform.booleanExclude" | "transform.booleanIntersect" | "transform.booleanSubtract" => json!({"shapes": [at?]}),
+        "transform.booleanUnion" | "transform.mirrorHorizontal" | "transform.mirrorVertical" => whole(rng),
+        "path.addExtremes" | "path.addInflections" | "path.correctPathDirection" | "path.expandOutline" => json!({}),
+        "path.findIntersections" | "path.forceExtremes" | "path.removeOverlap" | "path.tidyUpPaths" => json!({}),
+        _ => panic!("{id} changes how a glyph is built and is not searched: give it parameters here"),
+    };
+    Some(vec![(id.to_string(), params)])
+}
+
+/// `last` after a step by `first` that makes what it needs.
+fn with(rng: &mut Rng, first: &str, hand: &Layer, last: (&str, Value)) -> Option<Vec<(String, Value)>> {
+    let mut out = steps(rng, first, hand)?;
+    out.push((last.0.to_string(), last.1));
+    Some(out)
+}
+
+fn case(id: &str, seed: u64, blanks: &[Arc<Font>]) -> Option<Case> {
+    let mut rng = Rng(seed);
+    let blank = rng.pick(blanks)?;
+    let (font, mut glyphs) = made_up::font(&mut rng, &blank);
+    let glyph = font.glyph(&glyphs[0]).unwrap();
+    let hands: Vec<&Layer> = glyph.layers.iter().filter(|layer| layer.is_source_layer() && !layer.shapes.is_empty()).collect();
+    let hand = rng.pick(&hands)?;
+    let mut steps: Vec<(String, Value)> = steps(&mut rng, id, hand)?;
+    let hand = hand.id.clone();
+    let all = MANY.contains(&id) && steps.iter().all(|(_, params)| params == &json!({}) || !names_parts(params.as_object().unwrap()));
+    if !all {
+        glyphs.truncate(1);
+    }
+    let listed = all && !hand.starts_with("other") && rng.one_in(4);
+    let layers: Vec<&String> = glyph.layers.iter().filter(|layer| layer.is_source_layer()).map(|layer| &layer.id).collect();
+    for (_, params) in &mut steps {
+        if all {
+            params["glyphs"] = json!(glyphs);
+        } else {
+            params["glyph"] = json!(glyphs[0]);
+        }
+        if listed {
+            params["layers"] = json!(layers);
+        } else {
+            params["layer"] = json!(hand);
+        }
+    }
+    let steps = steps.into_iter().map(|(id, params)| (id, params.as_object().unwrap().clone())).collect();
+    Some(Case { font: Arc::new(font), glyphs, hand, steps, listed })
+}
+
+/// A path's nodes by name from the start node on, or what a component is; `None` for a node without a name, one that was made.
+fn names(shape: &Shape) -> Vec<Option<&str>> {
+    match shape {
+        Shape::Path(path) => path.from_start().map(|node| node.info.name.as_deref()).collect(),
+        Shape::Component(component) => vec![Some(&component.glyph), component.info.identifier.as_deref()],
+        _ => Vec::new(),
+    }
+}
+
+/// Whether the same nodes stand at the same places in two drawings. With `turned`, also where a path runs the other way in one.
+fn paired(a: &Layer, b: &Layer, turned: bool) -> bool {
+    let same = |a: &Shape, b: &Shape| {
+        let round = |shape: &Shape| {
+            let mut shape = shape.clone();
+            if let Shape::Path(path) = &mut shape {
+                path.reverse();
+            }
+            shape
+        };
+        names(a) == names(b) || (turned && names(&round(a)) == names(b))
+    };
+    a.shapes.len() == b.shapes.len() && a.shapes.iter().zip(&b.shapes).all(|(a, b)| same(a, b))
+}
+
+/// How far the nodes at the same places of two drawings are from each other, at most.
+fn distance(a: &Layer, b: &Layer) -> f64 {
+    let paths = |layer: &Layer| layer.shapes.iter().filter_map(|shape| if let Shape::Path(path) = shape { Some(path.clone()) } else { None });
+    let pairs = paths(a).zip(paths(b));
+    let far = pairs.map(|(a, b)| a.from_start().zip(b.from_start()).map(|(a, b)| a.point().distance(b.point())).fold(0.0, f64::max));
+    far.fold(0.0, f64::max)
+}
+
+fn layer<'f>(font: &'f Font, glyph: &str, id: &str) -> Option<&'f Layer> {
+    layer_of(font.glyph(glyph)?, id)
+}
+
+fn locked(shape: &Shape) -> bool {
+    Lock::Path.on(shape) || Lock::Component.on(shape)
+}
+
+/// Runs `case` and checks what holds for each. Whether it changed something, or what is wrong, a word for it first.
+fn check(s: &mut Session, case: &Case) -> std::result::Result<bool, String> {
+    s.edit("Case", |font| {
+        *font = Font::clone(&case.font);
+        Ok(())
+    })
+    .unwrap();
+    let before = Arc::clone(&s.doc().unwrap().font);
+    let undo = undo_steps(s);
+    let steps: Vec<Value> = case.steps.iter().map(|(id, params)| json!({"command": id, "params": params})).collect();
+    let every = if case.listed { json!("listed") } else { json!(true) };
+    let reply = s.execute("command.batch", &json!({"label": "Search", "steps": steps, "everyMaster": every}));
+    let after = Arc::clone(&s.doc().unwrap().font);
+
+    let changed: BTreeSet<(String, String)> = after
+        .glyphs
+        .iter()
+        .flat_map(|glyph| glyph.layers.iter().map(|layer| (glyph.name.clone(), layer.id.clone())))
+        .filter(|(glyph, id)| super::changed(&before, &after, glyph, id))
+        .collect();
+    let Ok(reply) = reply else {
+        return if Arc::ptr_eq(&before, &after) && undo_steps(s) == undo { Ok(false) } else { Err("error: it failed and changed the font".into()) };
+    };
+    if changed.is_empty() {
+        let added = after.glyphs.iter().any(|glyph| before.glyph(&glyph.name).is_none_or(|was| was.layers.len() != glyph.layers.len()));
+        if !added && (!Arc::ptr_eq(&before, &after) || undo_steps(s) != undo) {
+            return Err(format!("nothing: no layer changed, and the font counts as changed (equal {}): {reply}", after.same_as(&before)));
+        }
+    } else {
+        s.execute("edit.undo", &json!({})).unwrap();
+        if !s.font().unwrap().same_as(&before) {
+            return Err("undo: one undo does not bring everything back".into());
+        }
+        s.execute("edit.redo", &json!({})).unwrap();
+        if !s.font().unwrap().same_as(&after) {
+            return Err("redo: it does not bring everything back".into());
+        }
+    }
+
+    let list = |key: &str| -> BTreeSet<(String, String)> {
+        let text = |entry: &Value, key: &str| entry[key].as_str().unwrap_or_default().to_string();
+        reply[key].as_array().into_iter().flatten().map(|entry| (text(entry, "glyph"), text(entry, "layer"))).collect()
+    };
+    let (matched, skipped, apart) = (list("matched"), list("skipped"), list("apart"));
+    let others: BTreeSet<(String, String)> = changed.iter().filter(|(_, id)| *id != case.hand).cloned().collect();
+    if case.listed && !matched.is_subset(&changed) || !case.listed && matched != others {
+        return Err(format!("matched: {matched:?} are listed, {changed:?} changed"));
+    }
+    let id = case.steps.last().unwrap().0.as_str();
+    let each_way = EACH_WAY.contains(&id);
+    for name in &case.glyphs {
+        rules_for_one(case, name, id, each_way, (&before, &after), (&skipped, &apart))?;
+    }
+    if case.steps.len() == 1 && !case.listed {
+        locks_hold(case, (&before, &after))?;
+        alone(s, case, id, (&before, &after), &skipped)?;
+    }
+    Ok(!changed.is_empty())
+}
+
+/// What the layers of the glyph `name` are to each other afterwards.
+fn rules_for_one(
+    case: &Case,
+    name: &str,
+    id: &str,
+    each_way: bool,
+    (before, after): (&Font, &Font),
+    (skipped, apart): (&BTreeSet<(String, String)>, &BTreeSet<(String, String)>),
+) -> std::result::Result<(), String> {
+    let (Some(was), Some(now)) = (layer(before, name, &case.hand), layer(after, name, &case.hand)) else { return Ok(()) };
+    let glyph = before.glyph(name).unwrap();
+    for other_was in blends_with(glyph, was) {
+        let at = (name.to_string(), other_was.id.clone());
+        let Some(other) = layer(after, name, &other_was.id) else { return Err(format!("lost: {at:?} is gone")) };
+        let matched = differs(other_was, was, false).is_none();
+        let match_now = differs(other, now, false).is_none();
+        let known = skipped.contains(&at) || apart.contains(&at);
+        if matched && !match_now && !known {
+            return Err(format!("apart: {at:?} matched, does not now, and the reply does not say so"));
+        }
+        if apart.contains(&at) && (match_now || !matched) {
+            return Err(format!("apart: {at:?} is listed, matched before: {matched}, matches now: {match_now}"));
+        }
+        if apart.contains(&at) && !skipped.contains(&at) && !BY_DRAWING.contains(&id) && case.steps.len() == 1 {
+            return Err(format!("apart: {at:?} took part and does not match, for a command that keeps masters alike"));
+        }
+        // Built differently, and left out.
+        let left_out = !matched && !FREE.contains(&id) && !each_way && changed_layer(was, now) && *other_was == *other;
+        if left_out && !case.listed && !skipped.contains(&at) {
+            return Err(format!("skipped: {at:?} is built differently and stays as it is, and the reply does not say so"));
+        }
+        let paired_before = paired(was, other_was, each_way) && (matched || each_way);
+        if !paired_before || known || glyph.info.locked {
+            continue;
+        }
+        if !match_now {
+            return Err(format!("differs: {at:?} has the same nodes and does not match, and the reply does not say so"));
+        }
+        if !paired(now, other, false) {
+            return Err(format!("twisted: {at:?} has other nodes at the same places than the layer in hand"));
+        }
+        let (far, limit) = (distance(now, other), 2.0 * distance_of(was, other_was, each_way) + 40.0);
+        if far > limit {
+            return Err(format!("far: nodes at the same places of {at:?} and the layer in hand are {far:.0} units apart, more than {limit:.0}"));
+        }
+    }
+    Ok(())
+}
+
+fn changed_layer(was: &Layer, now: &Layer) -> bool {
+    was != now
+}
+
+/// [`distance`], of paths that run the other way round in one of the two as if they did not.
+fn distance_of(a: &Layer, b: &Layer, turned: bool) -> f64 {
+    let mut b = b.clone();
+    for (own, shape) in a.shapes.iter().zip(&mut b.shapes) {
+        if turned && names(own) != names(shape) {
+            if let Shape::Path(path) = shape {
+                path.reverse();
+            }
+        }
+    }
+    distance(a, &b)
+}
+
+/// A shape that is locked in one of the layers that take part is as it was in all of them, and no lock comes or goes.
+fn locks_hold(case: &Case, (before, after): (&Font, &Font)) -> std::result::Result<(), String> {
+    let (id, params) = case.steps.last().unwrap();
+    let Some(lock) = respects(id) else { return Ok(()) };
+    for name in &case.glyphs {
+        let part = Part::of(before, name, &case.hand, Some(names_parts(params)));
+        let ids: Vec<&String> = std::iter::once(&part.own).chain(&part.take).collect();
+        let there: Vec<(&Layer, &Layer)> = ids.iter().filter_map(|id| Some((layer(before, name, id)?, layer(after, name, id)?))).collect();
+        let places: BTreeSet<usize> =
+            there.iter().flat_map(|(was, _)| (0..was.shapes.len()).filter(|at| lock.on(&was.shapes[*at])).collect::<Vec<_>>()).collect();
+        for (was, now) in there {
+            if let Some(at) = places.iter().find(|at| was.shapes.get(**at).is_some_and(|shape| !now.shapes.contains(shape))) {
+                return Err(format!("lock: shape {at} of {name}, {} is locked in one of the layers and has changed", was.id));
+            }
+            let count = |layer: &Layer| layer.shapes.iter().filter(|shape| locked(shape)).count();
+            if count(was) != count(now) {
+                return Err(format!("lock: {name}, {} had {} locks and has {}", was.id, count(was), count(now)));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Whether each path of `layer` runs counter-clockwise, by its nodes.
+fn ways(layer: &Layer) -> BTreeMap<BTreeSet<&str>, bool> {
+    let area = |path: &Path| {
+        let next = path.nodes.iter().cycle().skip(1);
+        path.nodes.iter().zip(next).map(|(a, b)| a.x * b.y - b.x * a.y).sum::<f64>()
+    };
+    let paths = layer.shapes.iter().filter_map(|shape| if let Shape::Path(path) = shape { Some(path) } else { None });
+    paths.filter(|path| path.closed).map(|path| (path.nodes.iter().filter_map(|n| n.info.name.as_deref()).collect(), area(path) > 0.0)).collect()
+}
+
+/// Each master is as the command makes it when it is run there alone; the directions are, for a command that goes by the need of
+/// each. A second run of that changes nothing.
+fn alone(
+    s: &mut Session,
+    case: &Case,
+    id: &str,
+    (before, after): (&Font, &Font),
+    skipped: &BTreeSet<(String, String)>,
+) -> std::result::Result<(), String> {
+    let params = &case.steps[0].1;
+    let each_way = EACH_WAY.contains(&id);
+    let glyphs = case.glyphs.iter().filter_map(|name| before.glyph(name));
+    let plain = |glyph: &Glyph| glyph.layers.iter().all(|l| l.info.hints.is_empty() && !l.shapes.iter().any(locked)) && !glyph.info.locked;
+    if !(each_way || REPEATED.contains(&id)) || !glyphs.clone().all(plain) {
+        return Ok(());
+    }
+    for glyph in glyphs {
+        let name = glyph.name.as_str();
+        let Some(own) = layer_of(glyph, &case.hand) else { continue };
+        if !each_way && layer(after, name, &case.hand) == Some(own) {
+            continue;
+        }
+        for was in blends_with(glyph, own).filter(|other| each_way || differs(other, own, names_parts(params)).is_none()) {
+            if skipped.contains(&(name.to_string(), was.id.clone())) {
+                continue;
+            }
+            s.edit("Case", |font| {
+                *font = Font::clone(before);
+                Ok(())
+            })
+            .unwrap();
+            let mut params = params.clone();
+            params.insert("layer".into(), json!(was.id));
+            let ran = s.execute(id, &Value::Object(params)).is_ok();
+            let Some(now) = layer(after, name, &was.id) else { continue };
+            let want = layer(s.font().unwrap(), name, &was.id).unwrap();
+            let same = if each_way { ways(want) == ways(now) } else { want.shapes == now.shapes && want.anchors == now.anchors };
+            if ran && !same {
+                return Err(format!("alone: {name}, {} is not as the command makes it when it is run there alone", was.id));
+            }
+        }
+    }
+    if each_way {
+        s.edit("Case", |font| {
+            *font = Font::clone(after);
+            Ok(())
+        })
+        .unwrap();
+        let first = Arc::clone(&s.doc().unwrap().font);
+        s.execute("command.batch", &json!({"steps": [{"command": id, "params": params}], "everyMaster": true})).unwrap();
+        if !s.font().unwrap().same_as(&first) {
+            return Err("again: a second run changes something".into());
+        }
+    }
+    Ok(())
+}
+
+/// The word that a message of [`check`] begins with.
+fn word(message: &str) -> &str {
+    message.split(':').next().unwrap_or_default()
+}
+
+/// `case` without what is not needed for it to fail with the word `why`.
+fn smaller(s: &mut Session, mut case: Case, why: &str) -> Case {
+    let mut attempt = |case: &mut Case, change: &dyn Fn(&mut Font, &mut Vec<String>)| {
+        let mut less = case.clone();
+        let mut font = Font::clone(&less.font);
+        change(&mut font, &mut less.glyphs);
+        less.font = Arc::new(font);
+        for (_, params) in &mut less.steps {
+            if params.contains_key("glyphs") {
+                params.insert("glyphs".into(), json!(less.glyphs));
+            }
+        }
+        if !less.glyphs.is_empty() && check(s, &less).is_err_and(|message| word(&message) == why) {
+            *case = less;
+        }
+    };
+    for name in case.glyphs.clone() {
+        attempt(&mut case, &|_, glyphs| glyphs.retain(|other| *other != name));
+    }
+    for name in case.glyphs.clone() {
+        let layers: Vec<String> = case.font.glyph(&name).unwrap().layers.iter().map(|layer| layer.id.clone()).collect();
+        let hand = case.hand.clone();
+        for id in layers.iter().filter(|id| **id != hand) {
+            attempt(&mut case, &|font, _| font.glyph_mut(&name).unwrap().layers.retain(|layer| layer.id != *id));
+        }
+        for id in &layers {
+            let of = |font: &mut Font, change: &dyn Fn(&mut Layer)| {
+                font.glyph_mut(&name).unwrap().layers.iter_mut().filter(|layer| layer.id == *id).for_each(change);
+            };
+            attempt(&mut case, &|font, _| of(font, &|layer| layer.shapes.iter_mut().for_each(|shape| set_lock(shape, false))));
+            attempt(&mut case, &|font, _| of(font, &|layer| layer.info.hints.clear()));
+            attempt(&mut case, &|font, _| of(font, &|layer| layer.anchors.clear()));
+        }
+        for _ in 0..6 {
+            attempt(&mut case, &|font, _| font.glyph_mut(&name).unwrap().layers.iter_mut().for_each(|layer| _ = layer.shapes.pop()));
+        }
+    }
+    case
+}
+
+/// The glyphs of `case`, to build a test of.
+fn shown(case: &Case) -> String {
+    let mut out = format!("hand {}, listed {}, steps {}\n", case.hand, case.listed, json!(case.steps));
+    for glyph in case.glyphs.iter().filter_map(|name| case.font.glyph(name)) {
+        for layer in &glyph.layers {
+            out += &format!("  {} {} {:?}\n", glyph.name, layer.id, layer.anchors.iter().map(|a| &a.name).collect::<Vec<_>>());
+            for shape in &layer.shapes {
+                match shape {
+                    Shape::Path(path) => {
+                        let node = |n: &glyphcraft_model::Node| format!("{}:{:?}({},{})", n.info.name.as_deref().unwrap_or("-"), n.kind, n.x, n.y);
+                        let nodes: Vec<String> = path.nodes.iter().map(node).collect();
+                        out += &format!("    closed {} locked {} {}\n", path.closed, path.info.locked, nodes.join(" "));
+                    }
+                    other => out += &format!("    {}\n", json!(other)),
+                }
+            }
+        }
+    }
+    out
+}
+
+fn number(key: &str) -> Option<u64> {
+    std::env::var(key).ok()?.parse().ok()
+}
+
+/// Searches with the commands whose place in the list, by fours, is `nth`.
+fn search(nth: usize) {
+    let blank = |count: usize| {
+        let mut font = Font::clone(super::tests::font(count).font().unwrap());
+        made_up::with_parts(&mut font);
+        Arc::new(font)
+    };
+    let blanks = [blank(2), blank(3), blank(3)];
+    let (only, first, count) =
+        (number("GLYPHCRAFT_SYNC_SEED"), number("GLYPHCRAFT_SYNC_FIRST").unwrap_or(1), number("GLYPHCRAFT_SYNC_CASES").unwrap_or(CASES));
+    let seeds = only.map_or(first..first + count, |seed| seed..seed + 1);
+    let mut found: BTreeMap<(&str, String), (u64, usize, String)> = BTreeMap::new();
+    let mut idle = Vec::new();
+    for id in ids().into_iter().skip(nth).step_by(4) {
+        let mut worked = 0;
+        for some in seeds.clone().collect::<Vec<_>>().chunks(20) {
+            let mut s = Session::with_document();
+            running(&mut s);
+            for seed in some {
+                let Some(case) = case(id, *seed, &blanks) else { continue };
+                match check(&mut s, &case) {
+                    Ok(changed) => worked += usize::from(changed),
+                    Err(message) => {
+                        let why = word(&message).to_string();
+                        let entry = found.entry((id, why.clone())).or_insert_with(|| {
+                            let less = smaller(&mut s, case, &why);
+                            let message = check(&mut s, &less).err().unwrap_or(message);
+                            (*seed, 0, format!("{message}\n{}", shown(&less)))
+                        });
+                        entry.1 += 1;
+                    }
+                }
+            }
+        }
+        if worked == 0 && only.is_none() {
+            idle.push(id);
+        }
+    }
+    let list: Vec<String> = found.iter().map(|((id, _), (seed, times, text))| format!("== {id}, seed {seed}, {times} times: {text}")).collect();
+    assert!(list.is_empty() && idle.is_empty(), "{}\nnever changed anything: {idle:?}", list.join("\n"));
+}
+
+#[test]
+fn made_up_fonts_stay_in_step_1() {
+    search(0);
+}
+
+#[test]
+fn made_up_fonts_stay_in_step_2() {
+    search(1);
+}
+
+#[test]
+fn made_up_fonts_stay_in_step_3() {
+    search(2);
+}
+
+#[test]
+fn made_up_fonts_stay_in_step_4() {
+    search(3);
+}
