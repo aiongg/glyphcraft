@@ -40,10 +40,11 @@ fn undo_steps(app: &GlyphCraftApp) -> usize {
 /// 30 → 30 and 120 → 120, wdth has no entry.
 fn mapped() -> GlyphCraftApp {
     let mut f = Font::new("Axis Mappings");
-    f.axes = Arc::new(vec![
+    f.axes = vec![
         Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() },
         Axis { name: "Width".into(), tag: "wdth".into(), ..Axis::default() },
-    ]);
+    ]
+    .into();
     let template = f.masters[0].clone();
     f.masters = Arc::new(vec![
         Master { name: "Light".into(), location: vec![30.0, 100.0], ..template.clone() },

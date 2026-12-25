@@ -6,7 +6,7 @@ use craft::ui::contract::PlainData;
 use glyphcraft_engine::fontinfo::Scope;
 use glyphcraft_engine::fontinfo::rows::RowKind;
 use glyphcraft_engine::model::axes::design_value;
-use glyphcraft_engine::model::{Font, Instance, StyleClass};
+use glyphcraft_engine::model::{Font, Instance, StyleClass, StyleId};
 use serde_json::{Value, json};
 
 use super::ProjectCx;
@@ -15,6 +15,7 @@ use super::font_info::{Editor, FieldWarning, MAX_SHOWN, MAX_WARNINGS, RowModel, 
 use super::instance_preview::InstancePreview;
 use crate::shell::font_info::Target;
 use crate::shell::font_info_tabs::ParamProblem;
+use crate::shell::picked::Picked;
 
 /// Most axes the Axes Coordinates rows list.
 const MAX_AXES_SHOWN: usize = 64;
@@ -134,9 +135,10 @@ pub fn project(cx: &mut ProjectCx<'_>) -> ExportsModel {
     let placement = cx.session.query("font.instance.placement", &json!({})).unwrap_or(Value::Null);
     let listed = cx.session.query("font.instance.list", &json!({})).unwrap_or(Value::Null);
     let own_profiles = glyphcraft_engine::cmd::export_profiles::profiles(cx.session).0.iter().any(|p| !p.built_in);
-    let Ok(font) = cx.session.font() else { return ExportsModel::default() };
+    let Ok(doc) = cx.session.doc() else { return ExportsModel::default() };
+    let font = &doc.font;
     let count = font.instances.len();
-    let selected = shown_selection(&cx.view.font_info.exports.selected, count);
+    let selected = shown_exports(&cx.view.font_info.exports.selected, doc.id, font);
     let entries = font
         .instances
         .iter()
@@ -216,7 +218,7 @@ pub fn place_problems(params: &mut [ParamProblem], reply: &Value) {
     }
 }
 
-/// The entries the tab acts on: the selected ones the font has, else the first.
+/// The entries a list of `count` acts on: the `wanted` ones it has, else the first.
 pub fn shown_selection(wanted: &[usize], count: usize) -> Vec<usize> {
     let mut out: Vec<usize> = wanted.iter().copied().filter(|i| *i < count).collect();
     out.sort_unstable();
@@ -225,6 +227,11 @@ pub fn shown_selection(wanted: &[usize], count: usize) -> Vec<usize> {
         out.push(0);
     }
     out
+}
+
+/// The places of the entries the tab acts on in `font`, that of the document `doc`.
+pub fn shown_exports(selected: &Picked<StyleId>, doc: u64, font: &Font) -> Vec<usize> {
+    shown_selection(&selected.places(doc, font.instances.iter().map(|i| i.style_id)), font.instances.len())
 }
 
 /// Whether the entry is a variable font setting rather than a static instance.

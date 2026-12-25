@@ -8,8 +8,6 @@ use glyphcraft_engine::interp::{Designspace, Location};
 use glyphcraft_engine::model::Font;
 use glyphcraft_engine::model::axes::design_value;
 
-use crate::shell::font_info_masters::MastersTabView;
-
 /// Most axes shown.
 pub const MAX_AXES_SHOWN: usize = 16;
 /// Most points on the map and rows in the table.
@@ -66,7 +64,7 @@ pub struct MapProblem {
     pub message: String,
 }
 
-pub fn project(font: &Font, view: &MastersTabView, selected: &[usize], selected_instances: &[usize]) -> DesignspaceModel {
+pub fn project(font: &Font, (across, up): (usize, usize), selected: &[usize], selected_instances: &[usize]) -> DesignspaceModel {
     let count = font.axes.len().min(MAX_AXES_SHOWN);
     if count == 0 {
         return DesignspaceModel::default();
@@ -126,7 +124,6 @@ pub fn project(font: &Font, view: &MastersTabView, selected: &[usize], selected_
         })
         .collect();
     let last = count.saturating_sub(1);
-    let (across, up) = view.map_axes.unwrap_or((0, 1));
     DesignspaceModel {
         axes,
         shown: Some((across.min(last), up.min(last))),

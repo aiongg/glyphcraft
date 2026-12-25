@@ -537,7 +537,7 @@ fn a_setting_filter_reaches_the_intermediate_layers_of_a_variable_font() {
     let rect = |x1: f64| Shape::Path(Contour::rect(0.0, 0.0, x1, 700.0));
     let component = || Shape::Component(Component::new("n", 0.0, 0.0));
     let mut f = Font::new("Brace Filter");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let template = f.masters[0].clone();
     f.masters = Arc::new(vec![
         Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..template.clone() },
@@ -601,7 +601,7 @@ fn variable_session(settings: Vec<(&str, Vec<(&str, PValue)>)>) -> Session {
         l
     };
     let mut f = Font::new("Setting");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let template = f.masters[0].clone();
     f.masters = Arc::new(vec![
         Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..template.clone() },
@@ -867,7 +867,7 @@ fn a_filter_shifts_every_source_of_a_composite_by_its_bases_origin() {
     let rect = |x1: f64| Shape::Path(Contour::rect(0.0, 0.0, x1, 700.0));
     let component = || Shape::Component(Component::new("n", 0.0, 0.0));
     let mut f = Font::new("Origin Filter");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let template = f.masters[0].clone();
     f.masters = Arc::new(vec![
         Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..template.clone() },
@@ -956,7 +956,7 @@ fn between_masters(instances: Vec<Placed<'_>>) -> Session {
     part.info = GlyphInfoBox::new(GlyphInfo { parts: vec![width], ..Default::default() });
 
     let mut f = Font::new("Between");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let template = f.masters[0].clone();
     f.masters = Arc::new(vec![
         Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..template.clone() },

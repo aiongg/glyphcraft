@@ -242,7 +242,7 @@ fn hint_tt_autohint_glyph_uses_the_zones_of_the_glyphs_script() {
 fn hint_tt_autohint_glyph_hints_a_special_layer_and_leaves_the_master_layers() {
     let mut s = session();
     s.edit("special layers", |font| {
-        Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+        font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
         let masters = Arc::make_mut(&mut font.masters);
         masters[0].location = vec![100.0];
         let mut bold = masters[0].clone();
@@ -286,7 +286,7 @@ fn hint_tt_autohint_glyph_hints_a_special_layer_and_leaves_the_master_layers() {
 fn autohinting_for_an_italic_instance_hints_the_italic_hint_master() {
     let mut s = session();
     s.edit("italic", |font| {
-        font.axes = Arc::new(vec![Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Default::default() }]);
+        font.axes = vec![Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Default::default() }].into();
         let masters = Arc::make_mut(&mut font.masters);
         masters[0].location = vec![0.0];
         let mut italic = masters[0].clone();
@@ -344,7 +344,7 @@ fn hint_tt_autohint_glyph_interpolates_zones_only_between_masters_that_state_as_
     for (bold_zones, snaps, warned) in [(vec![base, bold_top], 4, 0), (vec![base, bold_top, ("extra", 300, 10)], 2, 1)] {
         let mut s = session();
         s.edit("masters", |font| {
-            Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+            font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
             let masters = Arc::make_mut(&mut font.masters);
             masters[0].location = vec![100.0];
             let mut bold = masters[0].clone();

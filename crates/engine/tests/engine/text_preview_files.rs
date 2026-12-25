@@ -36,7 +36,7 @@ fn glyph(name: &str, unicode: u32, masters: [&str; 2], widths: [f64; 2]) -> Glyp
 /// V 300 to 500, A V kerned −40 and −80 ([`open`]). The ascender is 800 and the descender −200.
 fn font(tag: &str, ends: [f64; 2]) -> Font {
     let mut f = Font::new("Preview Files");
-    f.axes = Arc::new(vec![Axis { name: "Axis".into(), tag: tag.into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Axis".into(), tag: tag.into(), ..Axis::default() }].into();
     f.masters = Arc::new(
         ["low", "high"]
             .iter()

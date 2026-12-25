@@ -136,7 +136,7 @@ pub(super) fn font_at(doc: &DocState, revision: u64) -> Option<Arc<Font>> {
 /// Whether what every outline depends on beyond the glyphs themselves is the same in both fonts.
 pub(super) fn same_frame(now: &Font, then: &Font) -> bool {
     (Arc::ptr_eq(&now.masters, &then.masters) || now.masters == then.masters)
-        && (Arc::ptr_eq(&now.axes, &then.axes) || now.axes == then.axes)
+        && (now.axes.shares(&then.axes) || now.axes == then.axes)
         && format_version(now) == format_version(then)
 }
 

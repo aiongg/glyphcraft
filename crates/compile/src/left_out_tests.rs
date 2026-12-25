@@ -33,7 +33,7 @@ fn glyph(name: &str, unicode: u32, [thin, black]: [(f64, Vec<Shape>); 2]) -> Arc
 /// `o`, and `d` made of `c`.
 fn font() -> Font {
     let mut f = Font::new("Left Out");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(vec![
         Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..Master::default() },
         Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..Master::default() },

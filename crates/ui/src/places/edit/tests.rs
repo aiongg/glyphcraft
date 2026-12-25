@@ -1252,7 +1252,7 @@ fn type_number(t: &mut TestApp, name: &str, text: &str) {
 fn an_axis_changed_at_one_label_changes_at_no_other() {
     let mut s = crate::places::testing::two_axes();
     s.edit("an axis of its own", |font| {
-        std::sync::Arc::make_mut(&mut font.axes)[1].tag = "BRED".into();
+        font.axes.edit()[1].tag = "BRED".into();
         Ok(())
     })
     .unwrap();

@@ -40,7 +40,7 @@ fn refused(s: &mut Session, id: &str, p: Value, needle: &str) {
 /// is exported.
 fn family() -> Font {
     let mut f = Font::new("Reach");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     let template = f.masters[0].clone();
     let drawn = [("light", "ExtraLight", 20.0), ("regular", "Regular", 80.0), ("bold", "Bold", 190.0)];
     f.masters = Arc::new(
@@ -180,7 +180,7 @@ fn an_axis_with_one_master_left_has_one_place() {
 #[test]
 fn every_axis_ends_where_its_own_masters_do() {
     let mut font = family();
-    Arc::make_mut(&mut font.axes).push(Axis { name: "Width".into(), tag: "wdth".into(), ..Default::default() });
+    font.axes.edit().push(Axis { name: "Width".into(), tag: "wdth".into(), ..Default::default() });
     for (m, width) in Arc::make_mut(&mut font.masters).iter_mut().zip([100.0, 100.0, 80.0]) {
         m.location.push(width);
     }
@@ -211,14 +211,14 @@ fn a_map_from_the_styles_keeps_the_values_that_stay() {
 #[test]
 fn a_stated_range_gets_smaller_and_a_falling_map_ends_on_its_own_side() {
     let mut font = family();
-    Arc::make_mut(&mut font.axes)[0].range = Some(AxisRange { minimum: 200.0, default: 400.0, maximum: 700.0 });
+    font.axes.edit()[0].range = Some(AxisRange { minimum: 200.0, default: 400.0, maximum: 700.0 });
     let mut s = open(font.clone());
     write_map(&mut s, &STYLES.map(|(_, user, design)| (user, design)));
     run(&mut s, "font.master.remove", json!({"masters": ["bold"]}));
     assert_eq!(ends(&s, 0), (200.0, 400.0, 400.0));
 
     // The heaviest drawing stands at the lowest number.
-    Arc::make_mut(&mut font.axes)[0].range = None;
+    font.axes.edit()[0].range = None;
     let mut s = open(font);
     write_map(&mut s, &[(-190.0, 190.0), (-80.0, 80.0), (-20.0, 20.0)]);
     let r = run(&mut s, "font.master.remove", json!({"masters": ["bold"]}));
@@ -328,7 +328,7 @@ fn an_end_past_the_last_master_is_brought_back_to_it() {
 #[test]
 fn an_end_typed_leaves_out_a_style_no_master_reached() {
     let mut font = family();
-    Arc::make_mut(&mut font.axes)[0].range = Some(AxisRange { minimum: 20.0, default: 80.0, maximum: 250.0 });
+    font.axes.edit()[0].range = Some(AxisRange { minimum: 20.0, default: 80.0, maximum: 250.0 });
     let more = [("Black", 220.0), ("Ultra", 300.0)];
     Arc::make_mut(&mut font.instances).extend(more.map(|(name, at)| Instance { name: name.into(), location: vec![at], ..Instance::default() }));
     let mut s = open(font);
@@ -341,7 +341,7 @@ fn an_end_typed_leaves_out_a_style_no_master_reached() {
 #[test]
 fn a_stated_range_is_typed_in_the_same_way() {
     let mut font = family();
-    Arc::make_mut(&mut font.axes)[0].range = Some(AxisRange { minimum: 20.0, default: 80.0, maximum: 190.0 });
+    font.axes.edit()[0].range = Some(AxisRange { minimum: 20.0, default: 80.0, maximum: 190.0 });
     let mut s = open(font);
     run(&mut s, "font.axes.setEnds", json!({"axis": "wght", "maximum": 100}));
     assert_eq!((ends(&s, 0), map(&s)), ((20.0, 80.0, 100.0), Vec::new()), "in design coordinates it needs no map");

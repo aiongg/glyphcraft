@@ -564,7 +564,7 @@ mod tests {
         use std::sync::Arc;
         let mut font = Font::new("Axes");
         let de = |n: &str| LangName { language: "de".into(), name: n.into() };
-        font.axes = Arc::new(vec![
+        font.axes = vec![
             Axis {
                 name: "Weight".into(),
                 tag: "wght".into(),
@@ -584,7 +584,8 @@ mod tests {
                 ..Default::default()
             },
             Axis { name: "Italic".into(), tag: "ital".into(), hidden: true, values: vec![0.0, 1.0], ..Default::default() },
-        ]);
+        ]
+        .into();
         Arc::make_mut(&mut font.masters)[0].location = vec![400.0, 0.0];
         let bytes = save(&font).unwrap();
         assert_eq!(load(&bytes).unwrap(), font);

@@ -88,7 +88,7 @@ fn a_family_is_refused_as_one_ufo_before_anything_is_asked() {
     let mut app = with_corner(Vec::new());
     app.session
         .edit("a second weight", |font| {
-            Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+            font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
             let mut bold = font.default_master()?.clone();
             bold.id = "m02".into();
             bold.name = "Bold".into();

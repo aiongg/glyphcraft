@@ -241,7 +241,7 @@ impl Watch {
     fn is_as_seen(&self, font: &Font) -> bool {
         self.font.as_ref().is_some_and(|seen| {
             Arc::ptr_eq(&seen.masters, &font.masters)
-                && Arc::ptr_eq(&seen.axes, &font.axes)
+                && seen.axes.shares(&font.axes)
                 && Arc::ptr_eq(&seen.instances, &font.instances)
                 && Arc::ptr_eq(&seen.info, &font.info)
                 && seen.glyphs.len() == font.glyphs.len()

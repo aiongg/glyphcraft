@@ -13,10 +13,11 @@ use std::sync::Arc;
 
 use craft::ui::contract::PlainData;
 use craft::ui::runtime::commands::CommandRef;
-use glyphcraft_engine::model::{Features, Snippet};
+use glyphcraft_engine::model::{Features, Snippet, StyleId};
 use serde_json::{Map, Value, json};
 
 use super::commands::{Module, UiCommand};
+use super::picked::Picked;
 use crate::app::GlyphCraftApp;
 use crate::app::clipboard::PasteKind;
 
@@ -392,12 +393,18 @@ pub struct CompletionAsk {
 /// The Exports tab's view state.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ExportsView {
-    /// Selected entries, by index into the font's instances.
-    pub selected: Vec<usize>,
+    /// The selected entries; without one the first shows.
+    pub selected: Picked<StyleId>,
     /// What the last instance compile found (`crate::shell::feature_work`).
     pub problems: Option<InstanceProblems>,
     /// What the exports write, as last computed (`crate::shell::export_names`).
     pub names: Option<ExportedNames>,
+}
+
+/// The exports at `places` in the font of the active document.
+pub(super) fn exports_at(app: &GlyphCraftApp, places: &[usize]) -> Result<Picked<StyleId>, String> {
+    let doc = app.session.doc().map_err(|e| e.to_string())?;
+    Ok(Picked::at(doc.id, doc.font.instances.iter().map(|i| i.style_id), places))
 }
 
 /// The reply of `font.instance.names` for a document revision.
@@ -458,14 +465,12 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
         }
         "font.info.exports.select" => {
             let list = params.get("instances").and_then(Value::as_array).ok_or("`instances` is required")?;
-            let mut selected: Vec<usize> = list
+            let selected: Vec<usize> = list
                 .iter()
                 .take(MAX_SELECTED)
                 .map(|v| v.as_u64().and_then(|i| usize::try_from(i).ok()).ok_or("`instances` holds indices"))
                 .collect::<Result<_, _>>()?;
-            selected.sort_unstable();
-            selected.dedup();
-            app.view.font_info.exports.selected = selected;
+            app.view.font_info.exports.selected = exports_at(app, &selected)?;
             Ok(())
         }
         PASTE_ENTRIES => {

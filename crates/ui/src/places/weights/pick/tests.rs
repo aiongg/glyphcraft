@@ -325,7 +325,7 @@ fn act(t: &mut TestApp, view: &View, step: Step) -> bool {
             .session
             .edit("twin", |font: &mut Font| {
                 let one = font.axes.last().cloned().unwrap();
-                Arc::make_mut(&mut font.axes).push(one);
+                font.axes.edit().push(one);
                 Arc::make_mut(&mut font.masters).iter_mut().for_each(|master| master.location.push(0.0));
                 Arc::make_mut(&mut font.instances).iter_mut().for_each(|style| style.location.push(0.0));
                 Ok(())
@@ -521,8 +521,8 @@ fn what_is_marked_written_opened_and_deleted_is_one_thing_after_every_step() {
         // Another row, and another font with the same axes.
         &[(Axis("opsz"), "opsz"), (Master("m02"), "m02"), (Front(Tab::Axes), NONE)],
         &[(Axis("opsz"), "opsz"), (OtherFont, NONE), (Axis("wght"), "wght"), (FirstFont, NONE), (OtherFont, NONE)],
-        // Of two that are equal nothing says which one it is once they may have changed places.
-        &[(TwinAxis, "Light"), (Axis("opsz"), "opsz"), (SwapAxes, NONE), (Undo, NONE), (Axis("wght"), "wght"), (SwapAxes, "wght")],
+        // Of two that are equal it is the one that was pressed, wherever it goes.
+        &[(TwinAxis, "Light"), (Axis("opsz"), "opsz"), (SwapAxes, "opsz"), (Undo, "opsz"), (Axis("wght"), "wght"), (SwapAxes, "wght")],
         // The other kinds, as the axes change under them.
         &[(Style("Bold"), "Bold"), (SwapAxes, "Bold"), (Undo, "Bold"), (Redo, "Bold")],
         &[(Style("Medium"), "Medium"), (SwapAxes, "Medium"), (Undo, "Medium"), (Redo, "Medium")],
@@ -674,12 +674,12 @@ fn a_drawing_goes_along_with_its_place_and_is_gone_with_it() {
         Arc::make_mut(&mut font.masters).retain(|master| !gone.contains(&master.id.as_str()));
     }
     fn swap(font: &mut Font) {
-        Arc::make_mut(&mut font.axes).reverse();
+        font.axes.edit().reverse();
         Arc::make_mut(&mut font.masters).iter_mut().for_each(|master| master.location.reverse());
     }
     fn one_axis(font: &mut Font) {
         without(font, &["m03", "m04", "m05", "m06"]);
-        Arc::make_mut(&mut font.axes).pop();
+        font.axes.edit().pop();
         Arc::make_mut(&mut font.masters).iter_mut().for_each(|master| master.location.truncate(1));
     }
     let at = |values: &[f64], master: Option<&str>| Stand::new(values.to_vec(), master.map(str::to_string));

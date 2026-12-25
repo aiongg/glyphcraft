@@ -317,15 +317,15 @@ fn placed(id: &str, reply: &Value) -> Option<Placed> {
 /// tab's list, so what is typed next goes to them. A removal leaves nothing selected, which shows the first entry.
 pub fn after_run(app: &mut GlyphCraftApp, id: &str, reply: &Value) {
     match placed(id, reply) {
-        Some(Placed::Masters(mut selected)) => {
-            selected.sort_unstable();
-            selected.dedup();
-            app.view.font_info.masters.selected = selected;
+        Some(Placed::Masters(places)) => {
+            if let Ok(selected) = super::font_info_masters::masters_at(app, &places) {
+                app.view.font_info.masters.selected = selected;
+            }
         }
-        Some(Placed::Exports(mut selected)) => {
-            selected.sort_unstable();
-            selected.dedup();
-            app.view.font_info.exports.selected = selected;
+        Some(Placed::Exports(places)) => {
+            if let Ok(selected) = super::font_info_tabs::exports_at(app, &places) {
+                app.view.font_info.exports.selected = selected;
+            }
         }
         None => {}
     }

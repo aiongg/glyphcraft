@@ -286,7 +286,7 @@ fn session_with_italic(tt: &[TtInstruction]) -> Session {
             values,
             ..Default::default()
         };
-        font.axes = Arc::new(vec![axis("Weight", "wght", vec![]), axis("Italic", "ital", vec![0.0, 1.0])]);
+        font.axes = vec![axis("Weight", "wght", vec![]), axis("Italic", "ital", vec![0.0, 1.0])].into();
         let masters = Arc::make_mut(&mut font.masters);
         masters[0].location = vec![400.0, 0.0];
         masters[1].location = vec![900.0, 0.0];

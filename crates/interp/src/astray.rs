@@ -154,7 +154,7 @@ mod tests {
     /// and a `u` made of it.
     fn font(stored: [Stored; 3]) -> Font {
         let mut f = Font::new("Astray");
-        f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+        f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         let masters = [("light", 100.0), ("regular", 400.0), ("bold", 700.0)];
         let master = |(id, at): (&str, f64)| Master { id: id.into(), name: id.into(), location: vec![at], ..Master::default() };
         f.masters = Arc::new(masters.into_iter().map(master).collect());

@@ -690,7 +690,7 @@ pub(super) fn drawing(text: &str) -> std::result::Result<Option<(Fragment, Optio
     if let Some(axes) = clip.axes.as_ref().filter(|axes| axes.len() <= MAX_AXES) {
         // What a copy asks of a font is where its masters stand.
         let mut font = Font::new("");
-        font.axes = Arc::new(axes.iter().map(|tag| Axis { tag: tag.clone(), ..Axis::default() }).collect());
+        font.axes = axes.iter().map(|tag| Axis { tag: tag.clone(), ..Axis::default() }).collect();
         let master = |m: &ClipMaster| Master { id: m.id.clone(), name: m.name.clone(), location: m.location.clone(), ..Master::default() };
         font.masters = Arc::new(clip.masters.iter().map(master).collect());
         let from = CopiedFrom { document: clip.document, session: clip.session.clone() };

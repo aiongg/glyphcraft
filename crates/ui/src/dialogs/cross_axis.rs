@@ -447,10 +447,11 @@ mod tests {
 
     fn variable_app() -> GlyphCraftApp {
         let mut font = Font::new("Cross");
-        font.axes = Arc::new(vec![
+        font.axes = vec![
             Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() },
             Axis { name: "Width".into(), tag: "wdth".into(), ..Default::default() },
-        ]);
+        ]
+        .into();
         Arc::make_mut(&mut font.masters)[0].location = vec![400.0, 100.0];
         let mut session = Session::new();
         session.add_document(font, None).unwrap();

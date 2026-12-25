@@ -627,7 +627,7 @@ fn the_language_systems_stay_on_when_a_glyph_name_turns_the_other_entries_off() 
 /// Thin (wght 100) and Black (900) with the glyphs the variable feature code below names.
 pub(crate) fn variable_source() -> Font {
     let mut f = Font::new("Variable Code");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(vec![
         Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..Master::default() },
         Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..Master::default() },

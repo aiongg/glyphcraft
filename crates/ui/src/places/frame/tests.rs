@@ -1044,7 +1044,7 @@ fn a_press_on_a_closed_head_opens_the_axis() {
     s.edit("three axes more", |font| {
         for (n, name) in more.iter().enumerate() {
             let axis = glyphcraft_model::Axis { name: (*name).into(), tag: name.to_uppercase(), ..Default::default() };
-            Arc::make_mut(&mut font.axes).push(axis);
+            font.axes.edit().push(axis);
             let masters = Arc::make_mut(&mut font.masters);
             masters.iter_mut().for_each(|master| master.location.push(0.0));
             let mut far = masters[0].clone();

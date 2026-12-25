@@ -111,7 +111,7 @@ fn outline(closed: bool, points: &[(f64, f64)]) -> Shape {
 /// PostScript hint in `A`, and a component in `B`.
 fn session() -> Session {
     let mut font = Font::new("Dialogs");
-    font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let template = font.masters[0].clone();
     font.masters = Arc::new(vec![
         Master { name: "Light".into(), location: vec![30.0], ..template.clone() },

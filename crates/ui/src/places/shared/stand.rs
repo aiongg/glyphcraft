@@ -140,7 +140,7 @@ impl Stand {
         if let Some(there) = self.master.as_ref().and_then(|id| Stand::at_master(now, id)) {
             return there;
         }
-        let values = if Arc::ptr_eq(&before.axes, &now.axes) {
+        let values = if before.axes.shares(&now.axes) {
             self.values.clone()
         } else {
             // Of several axes with one tag each goes by its number among them.
@@ -165,7 +165,7 @@ mod tests {
     /// A font with these axes and a master at each of `places`, called `m0`, `m1` …; it starts from the first.
     fn font(tags: &[&str], places: &[&[f64]]) -> Font {
         let mut font = Font::new("Stands");
-        font.axes = Arc::new(tags.iter().map(|tag| Axis { name: (*tag).into(), tag: (*tag).into(), ..Axis::default() }).collect());
+        font.axes = tags.iter().map(|tag| Axis { name: (*tag).into(), tag: (*tag).into(), ..Axis::default() }).collect();
         let one = font.masters.first().unwrap().clone();
         let masters = places.iter().enumerate().map(|(i, at)| Master { id: format!("m{i}"), location: at.to_vec(), ..one.clone() });
         font.masters = Arc::new(masters.collect());

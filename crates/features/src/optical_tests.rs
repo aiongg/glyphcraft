@@ -148,7 +148,7 @@ fn a_guide_only_glyph_and_a_slanted_guide_give_bounds() {
 #[test]
 fn variable_font_bounds_that_differ_between_masters_are_variable_values() {
     let mut f = font();
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     {
         let masters = Arc::make_mut(&mut f.masters);
         masters[0].location = vec![100.0];

@@ -76,7 +76,7 @@ fn norad_reads_a_ufo_we_wrote() {
 #[test]
 fn norad_reads_a_designspace_we_wrote() {
     let mut font = sample();
-    Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
+    font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
     let mut bold = font.masters[0].clone();
     bold.id = "bold".into();
     bold.name = "Bold".into();
