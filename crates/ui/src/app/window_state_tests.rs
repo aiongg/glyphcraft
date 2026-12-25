@@ -8,7 +8,8 @@ use crate::places::frame::arrange::Beside;
 use crate::places::testing::{font_of, go, optical};
 use crate::testing::TestApp;
 
-/// The window over [`optical`], whose first side shows the page Proof at `o`, and a font that came to the front after it.
+/// The window over [`optical`], whose first side shows the page Proof at `o`, and a font that came to the front after it. That has
+/// nothing drawn: one that has opens in Edit, and where Edit shows, a side stands as its line does in every font.
 fn behind() -> (TestApp, u64) {
     let mut t = TestApp::window(crate::Options { new_window: true, ..crate::Options::default() });
     t.app.session = optical();
@@ -16,9 +17,10 @@ fn behind() -> (TestApp, u64) {
     go(&mut t, json!({"place": "proof", "glyph": "o", "axes": {"wght": 900, "opsz": 6}}));
     t.frames(2);
     let first = t.app.session.active().unwrap().id;
-    let other = font_of(&[0x61], &[]).font().unwrap().clone();
+    let other = font_of(&[], &[0x61]).font().unwrap().clone();
     t.app.session.add_document(other, None).unwrap();
     t.frames(3);
+    go(&mut t, json!({"place": "proof"}));
     (t, first)
 }
 
