@@ -836,11 +836,7 @@ impl Kern {
         let mut names: Vec<&Arc<str>> = reach.at(side).all.iter().map(|(name, _)| name).collect();
         names.sort_by_key(|name| (place(name), Arc::clone(name)));
         let Some(at) = names.iter().position(|name| *name == own) else { return };
-        // Letters that join are typed as their letters, so that the text joins them.
-        let typed = |name: &Arc<str>| -> Arc<str> {
-            let plain = reading::plain(name);
-            if reading::form(name).is_some() && t.view.doc.font.glyph(plain).is_some() { plain.into() } else { Arc::clone(name) }
-        };
+        let typed = |name: &Arc<str>| reading::typed_as(&t.view.doc, name);
         let now = typed(own);
         let Some(new) = names.iter().cycle().skip(at + 1).take(names.len()).map(|name| typed(name)).find(|name| *name != now) else { return };
 

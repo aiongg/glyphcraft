@@ -795,6 +795,19 @@ impl Canvas {
         self.aim = before;
     }
 
+    /// Puts the letter `name` in the place of the held one, `shown`: the letters beside it stay, so a pair keeps its
+    /// partner. Where `shown` is not the held letter, or both are typed alike, `name` is opened instead.
+    pub fn stand_for(&mut self, shown: &str, name: &Arc<str>, cx: &mut PlaceCx<'_>) {
+        self.wait_no_more();
+        let doc = Rc::clone(&cx.view.doc);
+        let typed = kern::reading::typed_as(&doc, name);
+        let stands = self.held().is_some_and(|(_, letter)| &*letter.name == shown && *letter.name != *typed);
+        match self.held_spot().filter(|_| stands).and_then(|spot| self.put(spot, &typed, cx)) {
+            Some(spot) => self.hold(spot, cx),
+            None => self.open_letter(name, cx),
+        }
+    }
+
     /// Holds the letter `name` where a text has it: in the text one works in, else in the first one from the top. While
     /// something is opened at a place, only the lines that stand there count.
     pub fn go(&mut self, name: &str, cx: &mut PlaceCx<'_>) -> bool {

@@ -3058,3 +3058,14 @@ fn a_digit_holds_a_master_only_with_ctrl() {
         assert_eq!(weight(&t), 2, "{at}");
     }
 }
+
+/// A member of a group pressed in Properties takes the place of the letter it is a member for: the one beside it stays.
+#[test]
+fn a_group_member_takes_the_place_of_the_held_letter() {
+    let mut s = font();
+    s.execute("kerning.setLeftGroup", &json!({"glyphs": ["n", "h"], "group": "n"})).unwrap();
+    let mut t = opened(noted(s, "no", 200.0), json!({"place": "edit", "glyph": "n", "fit": false}));
+    press(&mut t, "h");
+    t.frames(4);
+    assert_eq!((written(&t), held(&t)), (vec!["ho".to_string()], "h".to_string()));
+}
