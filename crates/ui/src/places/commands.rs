@@ -126,6 +126,7 @@ pub fn switch(app: &mut GlyphCraftApp, on: bool) {
             frame::panels::leave(&places, &mut app.view);
             app.kept_places = Some(places.stored_value());
         }
+        app.view.between = None;
     }
     app.dress(on);
     app.view_changed();
