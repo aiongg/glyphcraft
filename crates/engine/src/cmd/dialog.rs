@@ -84,7 +84,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Confirm Dialog",
             [],
             None,
-            "{session: number, button?: \"ok\" (default) | the third button's id} OK: the preview becomes one undo step, or the command of a runOnOk dialog runs once, and the dialog closes → {confirmed: true, command, params (what ran), changed?: bool (preview: whether the font changed), result? (runOnOk: the command's), next?: dialog.open's reply (the question the result asks, now open with a session of its own), nextError?: string (why that question could not open)}. An error keeps the dialog open",
+            "{session: number, button?: \"ok\" (default) | the third button's id} OK: the preview becomes one undo step, or the command of a runOnOk dialog runs once, and the dialog closes → {confirmed: true, command, params (what ran), changed?: bool (preview: whether the font changed), result? (the command's: of a runOnOk dialog, or of a preview that ran once more for a check it had left out), next?: dialog.open's reply (the question the result asks, now open with a session of its own), nextError?: string (why that question could not open)}. An error keeps the dialog open",
             always,
             in_a_command
         ),

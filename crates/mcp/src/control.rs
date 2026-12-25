@@ -109,7 +109,7 @@ const METHOD_DOCS: &[MethodDoc] = &[
     doc("control.methods", "{}", "{methods: [{name, params, result, headless}], names: [name], later: []}"),
     doc("interaction.begin", "{label}", "{running, label, document, revision, dialog}"),
     doc("interaction.preview", "{command, params?}", "{result, running, label, document, revision, dialog}"),
-    doc("interaction.commit", "{}", "{changed, running, label, document, revision, dialog}"),
+    doc("interaction.commit", "{}", "{changed, result?, running, label, document, revision, dialog}"),
     doc("interaction.cancel", "{}", "{cancelled, running, label, document, revision, dialog}"),
     doc("interaction.state", "{}", "{running, label, document, revision, dialog}"),
     doc("edit.tool.select", "{tool}", "the tool state and previous (the tool before)"),

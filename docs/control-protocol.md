@@ -240,7 +240,7 @@ only the last value becomes an undo step.
 |---|---|---|
 | `interaction.begin` | `{label}` | starts an interaction on the active document; `label` names its undo step. One runs at a time |
 | `interaction.preview` | `{command, params?}` | runs an editing command on the font as it was at `interaction.begin`, replacing the previous preview, with no undo step: `{result}`. A failed preview changes nothing. Undo, redo and commands that open, close or switch documents, write files or change the settings or the view cannot be previewed |
-| `interaction.commit` | | ends it, keeping the last preview as one undo step: `{changed}`, false when the font ended as it began |
+| `interaction.commit` | | ends it, keeping the last preview as one undo step: `{changed, result?}`; `changed` is false when the font ended as it began. A command whose preview left out a check that takes long runs once more with it: `result` is its reply then, and can name masters that stayed as they were |
 | `interaction.cancel` | | ends it and puts the font back as it was at `interaction.begin`: `{cancelled}` |
 | `interaction.state` | | `{running, label, document, revision, dialog}` |
 
@@ -289,7 +289,7 @@ every command a dialog can run when it opens. In the running app `dialog.open` o
 | `ui.text` | `{text}` | types as the keyboard does, at most 4,096 characters: into the open dialog's field that has the keyboard, else into the text field that has it, in the window that has the keyboard (a floating panel's OS window after a `ui.click` in it), at the next frame (`{field: true}`); else nothing while a dialog waits for an answer (`{typed: false, dialog: true}`); else, in text mode, into the tab's text at the cursor (`{typed: true}`); otherwise it types nothing (`{typed: false}`) |
 | `ui.dialog.inspect` | | the open dialog: `{open, dialog, title, command, mode: "preview" \| "runOnOk", message, tabs, fields: [{id, label, kind, value, focused, min?, max?, choices?, labels?, default, doc}], editing, params, error, actions, buttons, captions: {ok, cancel}, canChooseFolder}`; a dialog with a third button lists its id in `buttons` (`["ok", "replace", "cancel"]`) and its caption in `captions`; `{open: false}` when none is. `tabs` (`[{id, tab, label, active}]`) and `actions` (`[{id, label, command}]`) are `null` when the dialog has none |
 | `ui.dialog.set` | `{field, value}` | gives a field of the open dialog a value and previews it; a number field also takes text. The `ui.dialog.inspect` reply |
-| `ui.dialog.confirm` | | OK: the preview becomes one undo step, `{confirmed, changed, command, params}`; in a `runOnOk` dialog the command runs once, `{confirmed, command, params, result}`, and a failure keeps the dialog open |
+| `ui.dialog.confirm` | | OK: the preview becomes one undo step, `{confirmed, changed, command, params, result?}`, with `result` as for `interaction.commit`; in a `runOnOk` dialog the command runs once, `{confirmed, command, params, result}`, and a failure keeps the dialog open |
 | `ui.dialog.cancel` | | Cancel: the font as it was when the dialog opened; `{cancelled}` |
 | `ui.dialog.click` | `{id}` | the same as `ui.click {id}` |
 | `ui.dialog.key` | `{key, shift?}` | a key for the open dialog (`Return`, `Escape`, `Tab`, `ArrowUp`, `ArrowDown`) as `ui.key` gives it: `{handled, open, error?}`; `handled` is false for any other key or with no dialog open |

@@ -755,6 +755,8 @@ pub struct Session {
     /// What names nodes from outside their layer follows them once from there ([`Session::with_hold`]), since a layer that is
     /// put back can't bring back the link that a guide lost to it.
     hold: Option<(u64, Arc<Font>)>,
+    /// The reply of the last commit's command ([`Session::committed`]).
+    committed: Option<Value>,
     /// What the running command wrote to files or took back from them ([`Session::note_file`]).
     saves: Vec<SavedFont>,
     untitled: u32,
@@ -858,6 +860,10 @@ struct Interaction {
     last: Option<(String, Value)>,
     /// The glyphs that preview renamed.
     renames: Arc<[Renamed]>,
+    /// That preview left out checks that take long ([`Session::leaves_out_checks`]): the commit runs it once more with them.
+    unchecked: bool,
+    /// The commit is running it.
+    in_full: bool,
     /// That preview made one edit.
     one_edit: bool,
     /// That preview named another document or project than the active one.
@@ -1939,9 +1945,12 @@ impl Session {
             revision: doc.revision,
             last: None,
             renames: Arc::default(),
+            unchecked: false,
+            in_full: false,
             one_edit: false,
             elsewhere: false,
         });
+        self.committed = None;
         self.events.interaction("begun", label, id, serde_json::Map::new());
         Ok(())
     }
@@ -1960,6 +1969,17 @@ impl Session {
     /// The font the running interaction began from, which cancelling it gives back.
     pub fn interaction_start(&self) -> Option<&Font> {
         self.interaction.as_ref().map(|i| i.before.as_ref())
+    }
+
+    /// Whether what runs is a preview, which has to be quick: then a check that takes long is left out, and the commit makes it.
+    pub(crate) fn leaves_out_checks(&mut self) -> bool {
+        match &mut self.interaction {
+            Some(it) if !it.in_full => {
+                it.unchecked = true;
+                true
+            }
+            _ => false,
+        }
     }
 
     /// Runs an editing command on the interaction's snapshot, replacing the previous preview,
@@ -1992,6 +2012,7 @@ impl Session {
         let (shown, shown_revision) = (std::mem::replace(&mut doc.font, before.clone()), doc.revision);
         doc.ids = ids;
         let count = self.docs.len();
+        let was_unchecked = self.interaction.as_mut().is_some_and(|it| std::mem::take(&mut it.unchecked));
         // The batch state keeps `edit` from recording undo steps; it is discarded afterwards.
         self.batch = Some(Batch { label: "".into(), before: Vec::new() });
         let result = self.run_command(id, params, false, |s| {
@@ -2038,14 +2059,45 @@ impl Session {
             }
             Err(e) => {
                 (doc.font, doc.revision) = (shown, shown_revision);
+                if let Some(it) = &mut self.interaction {
+                    it.unchecked = was_unchecked;
+                }
                 Err(e)
             }
         }
     }
 
+    /// Runs the last preview once more, with the checks it left out. Its reply is [`Session::committed`]. One that fails now
+    /// leaves the preview as it is shown.
+    fn check_preview(&mut self) -> Result<()> {
+        self.committed = None;
+        let Some(it) = self.interaction.as_mut().filter(|it| it.unchecked) else { return Ok(()) };
+        let Some((id, params)) = it.last.clone() else { return Ok(()) };
+        it.in_full = true;
+        let reply = self.preview_now(&id, &params);
+        if let Some(it) = &mut self.interaction {
+            it.in_full = false;
+        }
+        match reply {
+            Ok(reply) => self.committed = Some(reply),
+            Err(EngineError::Cancelled) => return Err(EngineError::Cancelled),
+            Err(e) => self.events.error(&format!("`{id}` was kept as previewed, without its last check: {e}")),
+        }
+        Ok(())
+    }
+
+    /// What the last commit's command replied, when it ran once more for the commit: with checks that its previews left out, it can
+    /// have left a layer as it was that they changed.
+    pub fn committed(&self) -> Option<&Value> {
+        self.committed.as_ref()
+    }
+
     /// Ends the interaction, keeping the last preview as one undo step labelled with the
     /// interaction's label, and journals the last previewed command. Returns whether the font
     /// changed (an interaction that changed nothing leaves no undo step and no journal entry).
+    ///
+    /// A command whose previews left out a check that takes long runs once more for it, which can change what is kept
+    /// ([`Session::committed`]). When that is cancelled, the interaction goes on with its last preview.
     ///
     /// A commit that changed the font, or failed, goes into the event log as its last previewed command. An open
     /// dialog's interaction is committed by `dialog.confirm` alone.
@@ -2056,6 +2108,7 @@ impl Session {
 
     /// [`Session::commit`], for the open dialog too.
     pub(crate) fn commit_now(&mut self) -> Result<bool> {
+        self.check_preview()?;
         let last = self.interaction.as_ref().and_then(|it| it.last.as_ref()).map(|(id, _)| id.clone());
         let before: Vec<(u64, Arc<Font>)> = self.interaction.as_ref().map(|it| vec![(it.doc, it.before.clone())]).unwrap_or_default();
         let ending = self.interaction.as_ref().map(|it| (it.label.clone(), it.doc));

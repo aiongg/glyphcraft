@@ -673,10 +673,16 @@ fn shapes_and_nodes_are_listed_by_where_they_stand() {
     }
 }
 
-/// Where as many nodes come out in both masters, but one more here and one less there, the other master is put back as it was and
-/// named.
+/// Has the nodes alone decide from here on whether masters pair up, as for a command without a check halfway. For the running test.
+fn by_nodes_alone() {
+    super::between::LIMIT.set(None);
+}
+
+/// Where as many nodes come out in both masters, but one more here and one less there, and the nodes alone decide, the other master
+/// is put back as it was and named.
 #[test]
 fn a_master_whose_nodes_may_not_pair_up_stays_as_it_was() {
+    by_nodes_alone();
     let lines = |points: &[(f64, f64)]| Path::new(true, points.iter().map(|&(x, y)| Node::new(x, y, NodeKind::Line)).collect());
     let bars =
         |bars: &[[f64; 4]]| -> Vec<Path> { bars.iter().map(|&[x, y, w, h]| lines(&[(x, y), (x + w, y), (x + w, y + h), (x, y + h)])).collect() };
@@ -722,23 +728,27 @@ fn a_master_whose_nodes_may_not_pair_up_stays_as_it_was() {
     }
 }
 
-/// An I with serifs, of five bars, whose outline Offset Curve begins at another corner in the bold master, with as many nodes: the weight
-/// halfway tells. The same without the two ends of the serif stays paired.
-#[test]
-#[ignore = "the check is off, and its limit is not measured yet"]
-fn a_master_that_is_drawn_wrong_halfway_stays_as_it_was() {
+/// A font with n as an I with serifs, of its first `count` bars, light and bold.
+fn serifs(count: usize) -> Session {
     let bars = |bars: &[[f64; 4]]| -> Vec<Shape> {
-        let bar = |&[x, y, w, h]: &[f64; 4]| [(x + w, y), (x + w, y + h), (x, y + h), (x, y)].map(|(x, y)| Node::new(x, y, NodeKind::Line));
+        let bar = |&[x, y, w, h]: &[f64; 4]| [(x, y), (x + w, y), (x + w, y + h), (x, y + h)].map(|(x, y)| Node::new(x, y, NodeKind::Line));
         bars.iter().map(|at| Shape::Path(Path::new(true, bar(at).to_vec()))).collect()
     };
     let regular =
         [[260.0, 0.0, 80.0, 700.0], [150.0, 0.0, 300.0, 80.0], [150.0, 620.0, 300.0, 80.0], [150.0, 0.0, 32.0, 120.0], [418.0, 0.0, 32.0, 120.0]];
     let bold =
         [[250.0, 0.0, 100.0, 700.0], [150.0, 0.0, 300.0, 100.0], [150.0, 604.0, 300.0, 100.0], [150.0, 0.0, 40.0, 140.0], [410.0, 0.0, 40.0, 140.0]];
-    super::between::LIMIT.set(Some(2.0));
+    let mut s = font(2);
+    each(&mut s, |nth, layer| layer.shapes = bars(&[&regular, &bold][nth][..count]));
+    s
+}
+
+/// Offset Curve begins the outline of the I of five bars at another corner in the bold master, with as many nodes: the weight halfway
+/// tells. The same without the two ends of the serif stays paired.
+#[test]
+fn a_master_that_is_drawn_wrong_halfway_stays_as_it_was() {
     for (count, wrong) in [(5, true), (3, false)] {
-        let mut s = font(2);
-        each(&mut s, |nth, layer| layer.shapes = bars(&[&regular, &bold][nth][..count]));
+        let mut s = serifs(count);
         let before = n(&s);
         let (_, skipped, reply) = every(&mut s, "filter.offsetCurve", json!({"glyph": "n", "layer": "m01", "horizontal": 10, "vertical": 10}));
         let unsure = if wrong { vec![("m02".to_string(), "unsure".to_string())] } else { Vec::new() };
@@ -746,12 +756,143 @@ fn a_master_that_is_drawn_wrong_halfway_stays_as_it_was() {
         assert!(n(&s).layers[0] != before.layers[0], "{count} bars");
         assert_eq!(n(&s).layers[1] == before.layers[1], wrong, "{count} bars");
     }
-    super::between::LIMIT.set(None);
+}
+
+/// A preview leaves the check halfway out, and the commit makes it, in the same undo step, whichever preview was the last.
+#[test]
+fn the_check_halfway_is_made_by_the_commit() {
+    let offset = |by: i32| {
+        let params = json!({"glyph": "n", "layer": "m01", "horizontal": by, "vertical": by});
+        json!({"steps": [{"command": "filter.offsetCurve", "params": params}], "everyMaster": true})
+    };
+    for (count, wrong) in [(5, true), (3, false)] {
+        let mut s = serifs(count);
+        let before = Arc::clone(&s.doc().unwrap().font);
+        let steps = s.doc().unwrap().history.undo.len();
+        let layers = n(&s);
+        s.begin("Offset Curve").unwrap();
+        for by in [4, 7, 10] {
+            let reply = s.preview("command.batch", &offset(by)).unwrap();
+            assert_eq!(reply["skipped"], json!([]), "{count} bars by {by}");
+            assert!(n(&s).layers[1] != layers.layers[1], "{count} bars by {by}");
+        }
+        // One that fails leaves the last one, with what it left out.
+        assert!(s.preview("filter.offsetCurve", &json!({"glyph": "none"})).is_err());
+        assert!(s.committed().is_none());
+        assert!(s.commit().unwrap(), "{count} bars");
+        let why = s.committed().unwrap()["skipped"][0]["why"].clone();
+        assert_eq!(why, if wrong { json!("unsure") } else { json!(null) }, "{count} bars");
+        assert!(n(&s).layers[0] != layers.layers[0]);
+        assert_eq!(n(&s).layers[1] == layers.layers[1], wrong, "{count} bars");
+        assert!(s.commit().is_err(), "nothing runs any more");
+        assert_eq!(s.doc().unwrap().history.undo.len(), steps + 1);
+        s.execute("edit.undo", &json!({})).unwrap();
+        assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));
+
+        s.begin("Offset Curve").unwrap();
+        s.preview("command.batch", &offset(10)).unwrap();
+        s.cancel().unwrap();
+        assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before) && s.committed().is_none(), "cancelled");
+
+        // Nothing was left out of the last preview, so its command runs no second time.
+        s.begin("Reverse").unwrap();
+        s.preview("command.batch", &offset(10)).unwrap();
+        s.preview("path.reverseContours", &json!({"glyph": "n", "layer": "m01"})).unwrap();
+        assert!(s.commit().unwrap() && s.committed().is_none());
+    }
+}
+
+/// The result of each command is near what it draws halfway, and far from it once the nodes of a path begin elsewhere in one master.
+#[test]
+fn a_result_whose_nodes_begin_elsewhere_is_far_from_the_drawing_halfway() {
+    use super::between::{Pair, Step, far, too_far};
+    let bar = |x: f64, y: f64, w: f64, h: f64| {
+        let corners = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)];
+        Shape::Path(Path::new(true, corners.map(|(x, y)| Node::new(x, y, NodeKind::Line)).to_vec()))
+    };
+    let drawn = [[bar(200.0, 0.0, 80.0, 700.0), bar(60.0, 300.0, 360.0, 60.0)], [bar(180.0, 0.0, 140.0, 700.0), bar(40.0, 280.0, 420.0, 110.0)]];
+    let pair = [Pair { glyph: "n".into(), own: "m01".into(), other: "m02".into() }];
+    for (id, more) in [
+        ("filter.offsetCurve", json!({"horizontal": 10, "vertical": 10})),
+        ("filter.roundCorners", json!({"radius": 15})),
+        ("filter.extrude", json!({"offset": 30, "angle": 30})),
+        ("path.removeOverlap", json!({})),
+        ("transform.booleanSubtract", json!({"shapes": [1]})),
+        ("transform.booleanIntersect", json!({"shapes": [1]})),
+    ] {
+        let mut s = font(2);
+        each(&mut s, |nth, layer| layer.shapes = drawn[nth].to_vec());
+        let before = Arc::clone(&s.doc().unwrap().font);
+        let mut params = more;
+        (params["glyph"], params["layer"]) = (json!("n"), json!("m01"));
+        let (changed, skipped, reply) = every(&mut s, id, params.clone());
+        assert_eq!((changed.len(), skipped.len()), (2, 0), "{id}: {reply}");
+        let step = Step { id: id.into(), params: params.as_object().unwrap().clone() };
+        let right = far(&mut s, &before, &step, &pair).unwrap()[0].unwrap();
+        assert!(!too_far(right), "{id}: {right}");
+        let result = Arc::clone(&s.doc().unwrap().font);
+        let mut furthest = 0.0f64;
+        for at in 0..n(&s).layers[1].shapes.len() {
+            super::put_font(&mut s, &result).unwrap();
+            each(&mut s, |nth, layer| {
+                let Shape::Path(path) = &mut layer.shapes[at] else { panic!("no path") };
+                let turned = |by: usize| {
+                    let mut turned = path.clone();
+                    turned.nodes.rotate_left(by);
+                    turned
+                };
+                if nth == 1
+                    && let Some(turned) = (1..path.nodes.len()).map(turned).find(|turned| turned.same_structure(path))
+                {
+                    *path = turned;
+                }
+            });
+            furthest = furthest.max(far(&mut s, &before, &step, &pair).unwrap()[0].unwrap());
+        }
+        assert!(too_far(furthest), "{id}: {furthest}");
+    }
+}
+
+/// The line that opens the stem in both masters misses the wider drawing halfway, where the step then does nothing: that says nothing
+/// of the pairing, and the stem is open in both.
+#[test]
+fn a_step_that_misses_the_drawing_halfway_is_not_judged_by_it() {
+    use super::between::{Pair, Step, far};
+    let mut s = font(2);
+    each(&mut s, |nth, layer| {
+        let right = [150.0, 250.0][nth];
+        let corners = [(100.0, 0.0), (right, 0.0), (right, 500.0), (100.0, 500.0)];
+        layer.shapes = vec![Shape::Path(Path::new(true, corners.map(|(x, y)| Node::new(x, y, NodeKind::Line)).to_vec()))];
+    });
+    let before = Arc::clone(&s.doc().unwrap().font);
+    let params = json!({"glyph": "n", "layer": "m01", "from": [140, 250], "to": [160, 250]});
+    let (changed, skipped, reply) = every(&mut s, "path.openAtLine", params.clone());
+    assert_eq!((changed.len(), skipped.len()), (2, 0), "{reply}");
+    for layer in &n(&s).layers {
+        assert!(matches!(&layer.shapes[..], [Shape::Path(path)] if !path.closed), "{}: {reply}", layer.id);
+    }
+    let step = Step { id: "path.openAtLine".into(), params: params.as_object().unwrap().clone() };
+    let pair = [Pair { glyph: "n".into(), own: "m01".into(), other: "m02".into() }];
+    assert_eq!(far(&mut s, &before, &step, &pair).unwrap(), [None]);
+}
+
+/// Two masters that don't pair up before a step have less ink halfway already, which is not the step's doing.
+#[test]
+fn ink_is_lost_halfway_only_where_the_nodes_do_not_pair_up() {
+    use super::between::lost_halfway;
+    let s = serifs(3);
+    let (regular, bold) = (n(&s).layers[0].clone(), n(&s).layers[1].clone());
+    assert_eq!(lost_halfway(&regular, &bold), Some(0.0));
+    let mut turned = bold;
+    let Shape::Path(stem) = &mut turned.shapes[0] else { panic!("no path") };
+    stem.nodes.rotate_left(2);
+    assert!(lost_halfway(&regular, &turned).unwrap() > 5.0);
 }
 
 /// What an earlier step of the batch did to a master that is put back stays.
 #[test]
 fn only_what_the_step_did_is_put_back() {
+    by_nodes_alone();
     let bars = |bars: &[[f64; 4]]| -> Vec<Shape> {
         let bar = |&[x, y, w, h]: &[f64; 4]| [(x, y), (x + w, y), (x + w, y + h), (x, y + h)].map(|(x, y)| Node::new(x, y, NodeKind::Line));
         bars.iter().map(|at| Shape::Path(Path::new(true, bar(at).to_vec()))).collect()
@@ -774,6 +915,7 @@ fn only_what_the_step_did_is_put_back() {
 fn a_master_that_is_put_back_keeps_what_names_its_nodes() {
     use glyphcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
     use glyphcraft_model::guide_data::{Link, links, set_links};
+    by_nodes_alone();
     let bars = |bars: &[[f64; 4]]| -> Vec<Shape> {
         let bar = |&[x, y, w, h]: &[f64; 4]| [(x, y), (x + w, y), (x + w, y + h), (x, y + h)].map(|(x, y)| Node::new(x, y, NodeKind::Line));
         bars.iter().map(|at| Shape::Path(Path::new(true, bar(at).to_vec()))).collect()

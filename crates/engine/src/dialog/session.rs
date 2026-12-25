@@ -402,12 +402,17 @@ impl Session {
             match self.commit_now() {
                 Ok(changed) => reply.insert("changed".into(), json!(changed)),
                 Err(e) => {
-                    // The interaction ended with the font put back; the open dialog needs one.
-                    d.shown = false;
-                    self.begin_now(&d.built.title)?;
+                    // Unless it goes on, the interaction ended with the font put back; the open dialog needs one.
+                    if self.interaction.is_none() {
+                        d.shown = false;
+                        self.begin_now(&d.built.title)?;
+                    }
                     return Err(e);
                 }
             };
+            if let Some(result) = self.committed() {
+                reply.insert("result".into(), result.clone());
+            }
         } else {
             let result = self.execute(&command, &params)?;
             next = super::after(&command, &params, &result);
