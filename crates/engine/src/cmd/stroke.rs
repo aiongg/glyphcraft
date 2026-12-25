@@ -537,7 +537,7 @@ fn node_kind(k: glyphcraft_pathops::NodeKind) -> NodeKind {
 /// Stroke outlines as model paths with `template`'s attributes minus the stroke, their cubics
 /// rewritten as quadratic splines when `quadratic`. Points are rounded to `grid`; a line node
 /// that lands on the node before it goes, and so does a contour left with fewer than three nodes.
-fn to_paths(outline: &[BezPath], template: &Path, grid: f64, quadratic: bool) -> std::result::Result<Vec<Path>, PathOpError> {
+pub(super) fn to_paths(outline: &[BezPath], template: &Path, grid: f64, quadratic: bool) -> std::result::Result<Vec<Path>, PathOpError> {
     let mut info = template.info.clone();
     clear_stroke(&mut info.attrs);
     info.tidy();

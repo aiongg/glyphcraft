@@ -151,15 +151,7 @@ impl AuditServices for EngineServices {
         }
         Ok(found
             .into_iter()
-            .map(|u| UndefinedFeatureGlyph {
-                glyph: u.name,
-                kind: u.kind,
-                entry: u.entry,
-                index: u.index,
-                line: u.line,
-                span: u.span,
-                not_exported: u.not_exported,
-            })
+            .map(|u| UndefinedFeatureGlyph { glyph: u.name, kind: u.kind, entry: u.entry, index: u.index, line: u.line, span: u.span })
             .collect())
     }
 
