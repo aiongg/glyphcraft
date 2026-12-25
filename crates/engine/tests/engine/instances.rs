@@ -104,7 +104,7 @@ fn family(tags: &[&str], places: &[(&str, &[f64])]) -> Session {
     let master = |(i, (name, at)): (usize, &(&str, &[f64]))| Master {
         id: format!("m{:02}", i + 1),
         name: (*name).into(),
-        location: at.to_vec(),
+        location: PerAxis::as_read(at.to_vec()),
         ..first.clone()
     };
     f.masters = Arc::new(places.iter().enumerate().map(master).collect());
