@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::cmd::export_setup::DesignFontFolder;
 use glyphcraft_engine::{EngineError, Session};
-use glyphcraft_model::{Axis, Component, Font, Instance, Master, PerAxis, Shape};
+use glyphcraft_model::{Alignment, Axis, Component, Font, Instance, Master, PerAxis, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -120,14 +120,27 @@ fn steps_are_kept_as_filters_of_the_instances() {
     assert!(filters_of(&s, 0).is_empty() && filters_of(&s, 1).is_empty(), "one undo step");
 }
 
+/// The export string scales the advance, which Transformations keeps, also where nothing is drawn to place.
+#[test]
+fn a_scale_of_empty_glyphs_keeps_their_advance() {
+    let mut s = thin_bold();
+    let scale = json!([{"command": "path.transformations", "params": {"scale": {"x": 80}}}]);
+    run(&mut s, "filter.addToExport", json!({"instances": [0], "steps": scale, "include": ["space"]}));
+    let kept = filters_of(&s, 0);
+    assert!(kept[0].contains("Width:250"), "{kept:?}");
+}
+
 /// A filter limited to some glyphs runs on drawn outlines: a glyph built from one of them is not among them.
 #[test]
 fn a_glyph_built_from_a_chosen_one_is_named_where_the_step_reshapes_it() {
     let mut s = thin_bold();
     s.edit("parts", |font| {
-        for (of, part) in [("c", "a"), ("d", "c")] {
+        // `c` takes its width from `a`; `d` is placed by hand.
+        for (of, part, alignment) in [("c", "a", Alignment::Default), ("d", "c", Alignment::Disabled)] {
             for layer in &mut font.glyph_mut(of)?.layers {
-                layer.shapes.push(Shape::Component(Component::new(part, 0.0, 0.0)));
+                let mut component = Component::new(part, 0.0, 0.0);
+                component.info.alignment = alignment;
+                layer.shapes.push(Shape::Component(component));
             }
         }
         Ok(())
@@ -139,7 +152,8 @@ fn a_glyph_built_from_a_chosen_one_is_named_where_the_step_reshapes_it() {
     assert!(warnings.contains("does not name them: c, d"), "{warnings}");
     let sides = json!([{"command": "spacing.increaseLeftSidebearing", "params": {"amount": 5}}]);
     let out = run(&mut s, "filter.addToExport", json!({"instances": [1], "steps": sides, "include": ["a"]}));
-    assert_eq!(out["warnings"], json!([]));
+    let warnings = out["warnings"].to_string();
+    assert!(warnings.contains("does not name them: c\""), "{warnings}");
 }
 
 #[test]

@@ -282,14 +282,14 @@ fn sides_only(t: &Transformations) -> bool {
     *t == Transformations { lsb: t.lsb, rsb: t.rsb, ..Transformations::default() }
 }
 
-/// The exported glyphs that are not in `include` and are built, through components, from one that is.
+/// The exported glyphs that are not in `include` and are drawn with one that is, through components or through corners,
+/// caps and other parts.
 fn built_from<'f>(font: &'f Font, include: &HashSet<&str>) -> Vec<&'f str> {
     let mut users: HashMap<&str, Vec<&str>> = HashMap::new();
     for glyph in font.glyphs.iter() {
-        for shape in glyph.layers.iter().flat_map(|layer| layer.shapes.iter()) {
-            if let Shape::Component(component) = shape {
-                users.entry(component.glyph.as_str()).or_default().push(glyph.name.as_str());
-            }
+        let drawn = glyph.layers.iter().filter(|l| l.is_master_layer() || crate::export_steps::is_special(l));
+        for part in drawn.flat_map(crate::interp_cache::parts_of) {
+            users.entry(part).or_default().push(glyph.name.as_str());
         }
     }
     let mut todo: Vec<&str> = include.iter().copied().collect();
@@ -382,14 +382,23 @@ fn add_to_export(s: &mut Session, v: &Value) -> Result<Value> {
         kept.push(translate(s, command, step.get("params").unwrap_or(&none), only.as_ref(), &mut warnings)?);
     }
     warnings.dedup();
-    // A filter limited to some glyphs runs after components are drawn out, so a glyph built from one of them keeps its
-    // shape. Sidebearings leave such glyphs as they are also where the steps are run by hand.
-    if let Some(only) = &only
-        && kept.iter().any(|one| !matches!(one, Kept::Transform(t) if sides_only(t)))
-    {
-        let left = built_from(s.font()?, only);
+    // A filter limited to some glyphs runs after components are drawn out, so a glyph built from one of them stays as
+    // it was.
+    if let Some(only) = &only {
+        let font = s.font()?;
+        let mut left = built_from(font, only);
+        // Run by hand, a change of sidebearings reaches such a glyph only where it takes its width from its parts.
+        if kept.iter().all(|one| matches!(one, Kept::Transform(t) if sides_only(t))) {
+            let data = s.glyph_data()?;
+            left.retain(|name| {
+                font.glyph(name).is_some_and(|glyph| {
+                    let mut drawn = glyph.layers.iter().filter(|l| l.is_master_layer() || crate::export_steps::is_special(l));
+                    drawn.any(|layer| glyphcraft_spacing::derives_metrics(font, &data, glyph, layer))
+                })
+            });
+        }
         if !left.is_empty() {
-            let named: Vec<&str> = left.iter().take(MAX_NAMED).copied().collect();
+            let named: Vec<String> = left.iter().take(MAX_NAMED).map(|name| name.chars().take(64).collect()).collect();
             let more = left.len().saturating_sub(named.len());
             let more = if more > 0 { format!(" and {more} more") } else { String::new() };
             warnings.push(format!("unchanged in the files, because the filter does not name them: {}{more}", named.join(", ")));
@@ -431,7 +440,7 @@ pub struct DesignFontFolder(pub Option<PathBuf>);
 
 /// Where the design apps of the best known vendor look for fonts that need no installing. Public documentation of
 /// those apps names these; none of it is current, and no app was watched.
-fn system_folder() -> Option<PathBuf> {
+pub(super) fn system_folder() -> Option<PathBuf> {
     if cfg!(target_os = "macos") {
         return Some(PathBuf::from("/Library/Application Support/Adobe/Fonts")); // brand-ok
     }

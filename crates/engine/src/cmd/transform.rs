@@ -2439,8 +2439,8 @@ pub(super) fn matching_export(s: &Session, t: &Transformations, only: Option<&Ha
             }
         }
     }
-    // Nothing drawn: there is no outline whose place could differ.
-    let Some(offset) = offset else { return as_is(None) };
+    // Nothing drawn: there is no outline whose place could differ, only the advance to keep.
+    let Some(offset) = offset.or(advance.map(|_| Vec2::ZERO)) else { return as_is(None) };
     let micro = |v: f64| (v * 1e6).round() / 1e6;
     let mut out = t.clone();
     out.translate = (micro(t.translate.0 + offset.x), micro(t.translate.1 + offset.y));
