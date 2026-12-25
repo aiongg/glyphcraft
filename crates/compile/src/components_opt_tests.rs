@@ -131,7 +131,7 @@ fn drawn(out: &Compiled, name: &str) -> Vec<(f32, f32)> {
 }
 
 #[test]
-fn overlapping_and_transformed_components_stay_components_whatever_the_keep_parameters_say() {
+fn without_overlap_removal_overlapping_and_transformed_components_stay_components_whatever_the_keep_parameters_say() {
     let default = build(&font(), ComponentOptions::default());
     let glyphs = stored(&default);
     assert_eq!(glyphs["C"], composite(&[("A", 1.0, 0, 0), ("E", 1.0, 50, -50)]));

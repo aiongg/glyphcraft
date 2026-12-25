@@ -111,7 +111,15 @@ fn diff(parsed: &Parsed, files: &[String]) -> Outcome {
             out(&paint(color, style, &change_line(c)))?;
         }
     }
-    if changes.is_empty() { Ok(()) } else { Err(Failure::Found(format!("the sources differ in {} places", changes.len()))) }
+    if changes.is_empty() {
+        Ok(())
+    } else {
+        Err(Failure::Found(format!(
+            "the sources differ in {} {places}",
+            changes.len(),
+            places = glyphcraft_engine::model::noun(changes.len(), "place", "places")
+        )))
+    }
 }
 
 /// One change as a line: id, kind, where, and short values.

@@ -114,13 +114,13 @@ fn copied_rows_paste_into_another_depth_with_darker_levels_clamped() {
     let out = run(&mut s, "bitmap.pasteRegion", paste);
     assert_eq!(out["changed"], json!(true));
     // 8 and 15 are darker than a black-and-white strike's 1.
-    assert!(out["warnings"][0].as_str().unwrap().starts_with("2 pixel(s) darker than level 1"), "{out}");
+    assert!(out["warnings"][0].as_str().unwrap().starts_with("2 pixels darker than level 1"), "{out}");
     let b = s.font().unwrap().bitmap_strikes.iter().find(|st| st.depth == 1).unwrap().glyph("B").unwrap().clone();
     assert_eq!((b.width, b.height, b.left, b.bottom, b.data), (2, 2, 3, 1, vec![0x80, 0x40]));
 
     // Without `depth`, a digit above the strike's level still clamps.
     let out = run(&mut s, "bitmap.pasteRegion", json!({"glyph": "C", "strike": {"ppem": 12, "depth": 1}, "rows": ["9"], "at": [0, 0]}));
-    assert!(out["warnings"][0].as_str().unwrap().starts_with("1 pixel(s)"), "{out}");
+    assert!(out["warnings"][0].as_str().unwrap().starts_with("1 pixel "), "{out}");
 
     // Blank rows make no bitmap.
     let out = run(&mut s, "bitmap.pasteRegion", json!({"glyph": "D", "strike": {"ppem": 12, "depth": 4}, "rows": [".."], "at": [0, 0]}));

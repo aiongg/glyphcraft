@@ -18,7 +18,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Path",
             [],
             None,
-            "{glyph: name, layer?: layer id (default: the first master's layer; a master's layer is added when the glyph has none), side?: \"foreground\" | \"background\", closed?: bool = true, curve?: \"cubic\" | \"quadratic\" (default: as the layer's own curves, else the font's: a layer that draws quadratic gets its `curve` nodes fitted as quadratic splines within one unit; \"cubic\" keeps the nodes as given), holes?: bool = false (a closed path that lies wholly inside another and crosses none runs against the smallest one around it, so that it is a hole there, or filled inside a hole; it keeps its first node), nodes: [{x, y, type?: \"line\" | \"curve\" | \"qcurve\" | \"offcurve\" (default line), smooth?: bool}]} append a path, nodes in path direction: two offcurve nodes before each curve node, one or more before a qcurve node; coordinates within ±1,000,000, rounded to the grid, at most 100,000 nodes. A locked glyph refuses it → {glyph, layer, shape: index, nodes: count of the path as stored, selection: {glyph, layer, shapes: [index]}}",
+            "{glyph: name, layer?: layer id (default: the first master's layer; a master's layer is added when the glyph has none), side?: \"foreground\" | \"background\", closed?: bool = true, curve?: \"cubic\" | \"quadratic\" (default: as the layer's own curves, else the font's: a layer that draws quadratic gets its `curve` nodes fitted as quadratic splines within one unit; \"cubic\" keeps the nodes as given), holes?: bool = false (a closed path that lies wholly inside another and crosses none runs against the smallest one around it, so that it is a hole there, or filled inside a hole; it keeps its first node), nodes: [{x, y, type?: \"line\" | \"curve\" | \"qcurve\" | \"offcurve\" (default line), smooth?: bool, superSmooth?: bool (an on-curve node between two cubic curves only, else it is left out: path.toggleSuperSmooth)}]} append a path, nodes in path direction: two offcurve nodes before each curve node, one or more before a qcurve node; coordinates within ±1,000,000, rounded to the grid, at most 100,000 nodes. A locked glyph refuses it → {glyph, layer, shape: index, nodes: count of the path as stored, selection: {glyph, layer, shapes: [index]}}",
             has_doc,
             add_path
         )
@@ -28,7 +28,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Nodes",
             [],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", shapes: [index] (one path), nodes: [{x, y, type?, smooth?}] (as path.addPath takes them), curve?: \"cubic\" | \"quadratic\" (as path.addPath)} gives a path other nodes. It stays open or closed, a closed one runs in the direction it had, and its stroke, colors and other attributes stay; what belonged to the old nodes (names, node widths) goes. A locked glyph or path refuses it → {glyph, layer, shape: index, nodes: count of the path as stored, selection: {glyph, layer, shapes: [index]}}",
+            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", shapes: [index] (one path), nodes: [{x, y, type?, smooth?, superSmooth?}] (as path.addPath takes them), curve?: \"cubic\" | \"quadratic\" (as path.addPath)} gives a path other nodes. It stays open or closed, a closed one runs in the direction it had, and its stroke, colors and other attributes stay; what belonged to the old nodes (names, node widths) goes. A locked glyph or path refuses it → {glyph, layer, shape: index, nodes: count of the path as stored, selection: {glyph, layer, shapes: [index]}}",
             has_doc,
             set_nodes
         )
@@ -52,7 +52,20 @@ fn node(p: &Params, v: &Value) -> Result<Node> {
     };
     let mut out = Node::new(coord("x")?, coord("y")?, node_kind);
     out.smooth = o.get("smooth").and_then(Value::as_bool).unwrap_or(false);
+    out.set_super_smooth(out.on_curve() && o.get("superSmooth").and_then(Value::as_bool).unwrap_or(false));
     Ok(out)
+}
+
+/// Takes the super-smooth marks off the nodes of `path` that are not between two cubic curves, as `path.toggleSuperSmooth`
+/// refuses them.
+fn keep_real_marks(path: &mut Path) {
+    let marked = path.nodes.iter().enumerate().filter(|(_, n)| n.is_super_smooth()).map(|(i, _)| i);
+    let without: Vec<usize> = marked.filter(|&i| path.joint(i).is_none()).collect();
+    for i in without {
+        if let Some(node) = path.nodes.get_mut(i) {
+            node.set_super_smooth(false);
+        }
+    }
 }
 
 /// How far a quadratic spline may lie from the cubic it replaces, in font units (as the node commands fit).
@@ -104,7 +117,8 @@ fn add_path(s: &mut Session, p: &Value) -> Result<Value> {
     let glyph = p.str("glyph")?.to_string();
     let step = super::common::grid(s.font()?);
     let nodes = nodes(&p, step)?;
-    let path = Path::new(p.bool_or("closed", true)?, nodes);
+    let mut path = Path::new(p.bool_or("closed", true)?, nodes);
+    keep_real_marks(&mut path);
     path.to_bez().map_err(|why| p.bad(why))?;
     let curve = curve_param(&p)?;
     let holes = p.bool_or("holes", false)?;
@@ -163,6 +177,7 @@ fn set_nodes(s: &mut Session, p: &Value) -> Result<Value> {
                 return Err(p.bad(format!("path {index} is locked")));
             }
             let mut path = Path { nodes, ..old.clone() };
+            keep_real_marks(&mut path);
             let area = |path: &Path| path.to_bez().map(|b| b.area()).map_err(|why| p.bad(why));
             if area(&path)? * area(old).unwrap_or(0.0) < 0.0 && path.closed {
                 path = super::node::reversed(&path).map_err(|why| p.bad(why))?;

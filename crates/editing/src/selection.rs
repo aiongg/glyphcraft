@@ -10,7 +10,7 @@ use glyphcraft_tools::{Scene, Selection};
 use serde_json::Value;
 
 use crate::past::{Live, Past};
-use crate::target::{EditTarget, SceneOptions, Target, resolve, scene};
+use crate::target::{EditTarget, SceneOptions, Target, resolve_active, scene};
 
 /// Drops from `selection` and `focus` the addresses `scene` no longer has: after an edit, undo or redo.
 pub fn retain_valid(scene: &Scene, selection: &mut Selection, focus: &mut Option<Vec<usize>>) {
@@ -50,11 +50,14 @@ pub fn revision(session: &Session) -> Option<(u64, u64)> {
     session.active().map(|d| (d.id, d.revision))
 }
 
+/// Said when what a tool had drawn cannot be added, since the document it was drawn in no longer shows.
+pub const NOT_ADDED: &str = "What the tool had drawn was not added: its font no longer shows";
+
 /// A selection with what it belongs to, kept valid as the document and the edit target change.
 #[derive(Clone, Debug, Default)]
 pub struct KeptSelection {
     pub selection: Selection,
-    /// The glyph, layer and side the selection belongs to.
+    /// The document, glyph, layer and side the selection belongs to.
     target: Option<Target>,
     /// The document revision the selection was last checked against.
     checked: Option<(u64, u64)>,
@@ -73,7 +76,7 @@ pub struct Left {
 }
 
 impl KeptSelection {
-    /// The glyph, layer and side the selection belongs to; `None` before the first [`KeptSelection::sync`].
+    /// The document, glyph, layer and side the selection belongs to; `None` before the first [`KeptSelection::sync`].
     pub fn target(&self) -> Option<&Target> {
         self.target.as_ref()
     }
@@ -83,12 +86,12 @@ impl KeptSelection {
         self.shown = None;
     }
 
-    /// Brings the selection in line with `session` and `edit`. When `edit` resolves to another glyph, layer or side,
+    /// Brings the selection in line with `session` and `edit`. When `edit` resolves to another document, glyph, layer or side,
     /// the selection and `edit`'s focus are emptied and what the selection held is returned.
     /// After an edit both name the same things as before it, and after an undo or redo that changed the open letter what was
     /// selected there then ([`Past::follow`]). What the layer no longer has and what `options` hides leave the selection.
     pub fn sync(&mut self, session: &Session, edit: &mut EditTarget, options: SceneOptions) -> Option<Left> {
-        let now = session.font().ok().and_then(|font| resolve(font, edit));
+        let now = resolve_active(session, edit);
         let mut left = None;
         if now != self.target {
             let target = std::mem::replace(&mut self.target, now);
@@ -117,7 +120,7 @@ impl KeptSelection {
     /// Brings the selection in line with the font without checking it, before and after a command. Nothing happens when
     /// `edit` resolves to another target than the last [`KeptSelection::sync`] found.
     pub fn follow(&mut self, session: &Session, edit: &mut EditTarget) {
-        let now = session.font().ok().and_then(|font| resolve(font, edit));
+        let now = resolve_active(session, edit);
         if now != self.target {
             self.past.read_steps(session, None);
             return;

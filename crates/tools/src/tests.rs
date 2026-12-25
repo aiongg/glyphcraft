@@ -624,6 +624,8 @@ fn double_clicks_toggle_a_node_or_select_a_path() {
     assert_eq!(runs(&out)[0].id, "path.toggleNodeType");
     let out = h.pointer(&mut t, DoubleClick, 0.0, 0.0, Modifiers::ALT);
     assert_eq!(runs(&out)[0].id, "path.toggleNodeTypeKeepingOutline");
+    let out = beside_a_curve.pointer(&mut t, DoubleClick, 200.0, 200.0, Modifiers::SHIFT);
+    assert_eq!(runs(&out)[0].id, "path.toggleSuperSmooth");
 }
 
 #[test]

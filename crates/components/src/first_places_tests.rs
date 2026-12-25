@@ -8,6 +8,10 @@ use crate::compose::composite_glyph;
 use crate::first_places::{drawn_now, follow_drawings, ready_parts};
 use crate::metrics::realign;
 
+fn built_in() -> glyphcraft_glyphdata::GlyphData {
+    glyphcraft_glyphdata::GlyphData::new().unwrap()
+}
+
 const MASTER: &str = "m01";
 
 type Box4 = (f64, f64, f64, f64);
@@ -58,7 +62,7 @@ fn shapes(font: &mut Font, glyph: &str, shapes: Vec<Shape>) {
 fn after(old: &Font, new: Font) -> Font {
     let drawn = drawn_now(old, &new);
     let new = follow_drawings(old, &new, &data(), &drawn).unwrap_or(new);
-    realign(old, new).unwrap()
+    realign(old, new, &built_in()).unwrap()
 }
 
 fn anchors(font: &Font, glyph: &str) -> Vec<(String, f64, f64)> {
@@ -374,6 +378,24 @@ fn a_mark_drawn_after_the_letter_was_built_gets_its_places() {
     let mut more = moved.clone();
     shapes(&mut more, "dieresiscomb", second());
     assert_eq!(anchors(&after(&moved, more), "dieresiscomb")[0], ("_top".to_string(), 120.0, 700.0));
+}
+
+/// The places a mark got while it was empty follow its first drawing, also when its width changed since. One that a person moved
+/// sideways stays, and the others with it.
+#[test]
+fn an_empty_mark_keeps_an_anchor_that_was_moved_sideways() {
+    let mut font = font(&[("A", Some(A), &[]), ("acutecomb", None, &[])]);
+    build(&mut font, "Aacute", &["A", "acutecomb"]);
+    for (case, by, follows) in [("the width changed", [40.0, 40.0], true), ("one was moved", [40.0, 0.0], false)] {
+        let mut old = font.clone();
+        for (anchor, by) in old.glyph_mut("acutecomb").unwrap().layer_mut(MASTER).unwrap().anchors.iter_mut().zip(by) {
+            anchor.x += by;
+        }
+        let was = anchors(&old, "acutecomb");
+        let mut new = old.clone();
+        shapes(&mut new, "acutecomb", vec![Shape::Path(Path::rect(100.0, 760.0, 180.0, 840.0))]);
+        assert_eq!(anchors(&after(&old, new), "acutecomb") != was, follows, "{case}");
+    }
 }
 
 /// A drawing that cannot be read, for a part the font lacks, gets no anchors and stops nothing: what else was drawn in the

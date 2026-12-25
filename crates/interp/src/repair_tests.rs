@@ -120,10 +120,39 @@ fn a_repair_reaches_every_set_a_master_layer_stands_in() {
     let off = |x: f64, y: f64| (x, y, OffCurve);
     let curved = [(0.0, 0.0, Line), off(100.0, -50.0), off(200.0, -50.0), (400.0, 0.0, Curve), (400.0, 600.0, Line)];
     let mut alternate = layer("black", "alt", vec![path(true, &curved)]);
-    alternate.info.attrs.axis_rules = vec![AxisRule { min: Some(600.0), max: None }];
+    alternate.info.attrs.axis_rules = glyphcraft_model::PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }]);
     let layers = vec![layer("thin", "thin", vec![path(true, &SQUARE)]), layer("black", "black", vec![path(true, &SQUARE)]), alternate];
     let font = two_masters(vec![glyph("a", layers)]);
     let (fixed, repairs) = repaired(&font).unwrap();
     assert!(compatible(&fixed));
     assert_eq!(repairs.iter().map(|r| r.layer.as_str()).collect::<Vec<_>>(), ["thin", "black"]);
+}
+
+/// A mark that did nothing beside a line does nothing beside the curve made of it; other layers keep theirs.
+#[test]
+fn a_super_smooth_node_beside_a_line_stays_where_it_was() {
+    let joint = |line: bool| {
+        let handles = if line { Vec::new() } else { vec![(-300.0, 250.0, OffCurve), (-40.0, 0.0, OffCurve)] };
+        let end = [(300.0, 0.0, OffCurve), (400.0, 60.0, OffCurve), (400.0, 400.0, Curve), (0.0, 600.0, Line)];
+        let mut nodes = vec![(-300.0, 300.0, Line)];
+        nodes.extend(handles);
+        nodes.push((0.0, 0.0, if line { Line } else { Curve }));
+        nodes.extend(end);
+        let Shape::Path(mut p) = path(true, &nodes) else { panic!("a path") };
+        let node = p.nodes.iter().position(|n| (n.x, n.y) == (0.0, 0.0)).unwrap();
+        p.nodes[node].set_super_smooth(true);
+        Shape::Path(p)
+    };
+    let font = pair(joint(true), joint(false));
+    let (fixed, _) = repaired(&font).unwrap();
+    assert!(compatible(&fixed));
+    let of = |font: &Font, l: usize| {
+        let Shape::Path(p) = &font.glyph("a").unwrap().layers[l].shapes[0] else { panic!("a path") };
+        p.clone()
+    };
+    let thin = of(&fixed, 0);
+    assert_eq!((thin.nodes[3].point(), thin.has_super_smooth()), (Point::new(0.0, 0.0), false));
+    // As before, the outline passes the node there.
+    assert_eq!(thin.to_bez().unwrap(), thin.to_drawn_bez().unwrap());
+    assert_eq!(of(&fixed, 1), of(&font, 1));
 }

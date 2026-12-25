@@ -21,6 +21,7 @@ use glyphcraft_pathops::{OpenCorner, find_open_corners};
 use serde_json::{Value, json};
 
 use super::common::{components_by_lock, grid};
+use super::keep_marks::Marks;
 use super::match_masters::compatible;
 use super::shared::{MAX_LAYER_SHAPES, renumber_hints};
 use super::*;
@@ -83,6 +84,12 @@ fn erase_open_corners(s: &mut Session, v: &Value) -> Result<Value> {
             Ok((erased, skipped))
         })
     })?;
+    if erased > 0 {
+        // Both nodes of a corner went and the crossing came, as when Remove Overlap erases it.
+        let mut done = Renumbered::default();
+        done.insert_merged(&t.glyph, &t.layer_id(s.font()?)?, t.side);
+        s.hints_renumbered(done);
+    }
     let mut sel = Targets::new("path.eraseOpenCorners", t.glyph.clone(), t.layer.clone());
     sel.side = t.side;
     Ok(json!({"erased": erased, "skipped": skipped, "selection": sel.to_json()}))
@@ -92,8 +99,9 @@ fn erase_open_corners(s: &mut Session, v: &Value) -> Result<Value> {
 /// unchanged path), or every one. Returns the new path, how many corners went, and the asked
 /// nodes that had none.
 fn erase_in_path(path: &Path, asked: Option<&[(usize, Point)]>, step: f64) -> Result<(Path, usize, Vec<usize>)> {
-    let mut out = path.clone();
-    let mut left: Vec<(usize, Point)> = asked.map(<[_]>::to_vec).unwrap_or_default();
+    let mut out = path.settled().into_owned();
+    let place = |(n, at): &(usize, Point)| (*n, out.nodes.get(*n).map_or(*at, Node::point));
+    let mut left: Vec<(usize, Point)> = asked.unwrap_or_default().iter().map(place).collect();
     let mut count = 0usize;
     // Each erase removes a segment, so the loop ends.
     let rounds = path.segments().len();
@@ -112,6 +120,8 @@ fn erase_in_path(path: &Path, asked: Option<&[(usize, Point)]>, step: f64) -> Re
         out = next;
         count += 1;
     }
+    // A corner that was erased beside a super-smooth node cut its curve; a path without corners stays as it is drawn.
+    Marks::of([path]).put(&mut out, step);
     Ok((out, count, left.into_iter().map(|(n, _)| n).collect()))
 }
 
@@ -298,7 +308,13 @@ fn flatten_components(s: &mut Session, v: &Value) -> Result<Value> {
                         }
                         Some(Shape::Component(_)) => {}
                         Some(_) => return Err(p.bad(format!("shape {i} is not a component"))),
-                        None => return Err(p.bad(format!("shape {i} does not resolve: the layer has {} shapes", layer.shapes.len()))),
+                        None => {
+                            return Err(p.bad(format!(
+                                "shape {i} does not resolve: the layer has {} {shapes}",
+                                layer.shapes.len(),
+                                shapes = glyphcraft_model::noun(layer.shapes.len(), "shape", "shapes")
+                            )));
+                        }
                     }
                 }
             }
@@ -372,6 +388,21 @@ pub(super) struct StepCalls {
     pub held: Vec<super::audit::Held>,
 }
 
+/// The shapes among `named` that `fix` may change: all but the locked components of `layer`, which `out` lists as held
+/// back from what the fix does (`what`). A command refuses a locked component named by its index, or takes the index as
+/// leave to change it; a refused call would undo the whole run.
+fn hold_locked(layer: &Layer, named: Vec<usize>, findings: &[&Finding], fix: &'static str, what: &'static str, out: &mut StepCalls) -> Vec<usize> {
+    let (_, locked) = components_by_lock(layer);
+    let mut free = named;
+    free.retain(|i| {
+        let Some(place) = locked.iter().position(|x| x == i) else { return true };
+        let of_it = findings.iter().find(|f| f.location.components.contains(i) || f.location.shapes.contains(i));
+        out.held.push((of_it.or(findings.first()).map(|f| f.check), fix, what, place));
+        false
+    });
+    free
+}
+
 /// The `audit.fix` calls of the layer steps this module adds (`docs/spec/21-qa.md` § 5 "Fix
 /// calls", steps 7 to 11, 14, 23, 25, 26, 28 and 30 to 33) for `findings` on one layer of
 /// `glyph`. `None` for a fix this module does not build.
@@ -394,12 +425,14 @@ pub(super) fn step_calls(fix: &str, font: &Font, glyph: &Glyph, layer: &Layer, f
     };
     match fix {
         "clearGlyph" if !layer.shapes.is_empty() => {
-            let all: Vec<usize> = (0..layer.shapes.len()).collect();
-            out.calls.push(("edit.delete", json!({"glyph": g, "layer": l, "shapes": all})));
+            let all = hold_locked(layer, (0..layer.shapes.len()).collect(), &findings, "clearGlyph", "remove", &mut out);
+            if !all.is_empty() {
+                out.calls.push(("edit.delete", json!({"glyph": g, "layer": l, "shapes": all})));
+            }
         }
         "clearGlyph" => {}
         "removeDuplicateComponents" => {
-            let list = components();
+            let list = hold_locked(layer, components(), &findings, "removeDuplicateComponents", "remove", &mut out);
             if !list.is_empty() {
                 out.calls.push(("edit.delete", json!({"glyph": g, "layer": l, "shapes": list})));
             }
@@ -410,22 +443,13 @@ pub(super) fn step_calls(fix: &str, font: &Font, glyph: &Glyph, layer: &Layer, f
                 "decomposeComponents" => ("component.decompose", "decompose"),
                 _ => ("component.enableAutomaticAlignment", "align"),
             };
-            // The commands refuse a locked component named by its index, and a refused call would undo the whole run.
-            let locked = |i: &usize| matches!(layer.shapes.get(*i), Some(Shape::Component(c)) if c.info.locked);
-            let (held, free): (Vec<usize>, Vec<usize>) = components().into_iter().partition(locked);
-            let (_, locked_ones) = components_by_lock(layer);
             // `fix` is one of the three names of this arm.
             let name = match fix {
                 "flattenComponents" => "flattenComponents",
                 "decomposeComponents" => "decomposeComponents",
                 _ => "realignComponents",
             };
-            for i in held {
-                let finding = findings.iter().find(|f| f.location.components.contains(&i) || f.location.shapes.contains(&i));
-                if let (Some(f), Some(place)) = (finding, locked_ones.iter().position(|x| *x == i)) {
-                    out.held.push((Some(f.check), name, what, place));
-                }
-            }
+            let free = hold_locked(layer, components(), &findings, name, what, &mut out);
             if !free.is_empty() {
                 out.calls.push((command, json!({"glyph": g, "layer": l, "components": free})));
             }
@@ -488,7 +512,7 @@ pub(super) fn step_calls(fix: &str, font: &Font, glyph: &Glyph, layer: &Layer, f
             for f in findings.iter().filter(|f| f.code == "contour-order") {
                 let order = &f.location.order;
                 if moved_to.is_some() || order.len() != layer.shapes.len() {
-                    out.skipped.push((f.check, "the result does not say how to make the masters compatible".to_string()));
+                    out.skipped.push((f.check, "the result does not say how to make the masters match".to_string()));
                     continue;
                 }
                 let mut inverse = vec![0; order.len()];
@@ -514,7 +538,7 @@ pub(super) fn step_calls(fix: &str, font: &Font, glyph: &Glyph, layer: &Layer, f
                     _ => None,
                 };
                 let Some((shape, node)) = start else {
-                    out.skipped.push((f.check, "the result does not say how to make the masters compatible".to_string()));
+                    out.skipped.push((f.check, "the result does not say how to make the masters match".to_string()));
                     continue;
                 };
                 let shape = moved_to.as_ref().and_then(|m| m.get(shape).copied()).unwrap_or(shape);

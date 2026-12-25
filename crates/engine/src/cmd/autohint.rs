@@ -229,7 +229,7 @@ fn hint_layers(
     fontinfo: Option<&str>,
 ) -> Result<Outcome> {
     if glyphs.len().saturating_mul(masters.len()) > MAX_LAYERS_PER_RUN {
-        return Err(p.bad(format!("{} glyphs in {} masters: one run hints at most {MAX_LAYERS_PER_RUN} layers", glyphs.len(), masters.len())));
+        return Err(p.bad(format!("one run hints at most {MAX_LAYERS_PER_RUN} layers (glyphs: {}, masters: {})", glyphs.len(), masters.len())));
     }
     let mut out = Outcome::default();
     let names: Vec<String> = if fontinfo.is_some() { font.glyphs.iter().map(|g| g.name.clone()).collect() } else { Vec::new() };
@@ -476,6 +476,7 @@ pub(super) fn overlap_free(glyph: &str, master: &str, contours: &[BezPath], warn
 
 /// The autohinter's stems as PostScript hints on `layer`.
 pub(super) fn layer_hints(layer: &Layer, hints: &GlyphHints) -> Vec<PsHint> {
+    let layer = &*layer.resolved();
     let stems = |horizontal: bool, list: &[Stem]| list.iter().map(|s| stem_hint(layer, horizontal, s.lb, s.rt)).collect::<Vec<_>>();
     let mut out = stems(true, &hints.h);
     out.extend(stems(false, &hints.v));

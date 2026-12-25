@@ -7,9 +7,11 @@
 //! | a glyph's status | the glyph's user data, [`fc_keys::GLYPH_STATUS`]: the code, an integer |
 //!
 //! `.glyphs` and UFO both keep these keys. A glyph without a stored status is in the default
-//! status, when one is defined. Redefining the list keeps every glyph's stored code, even one the
-//! new list no longer defines; such a glyph shows no tint until the code is defined again.
+//! status, when one is defined. A status given another number says which it had (`was`), and its
+//! glyphs take the new one with it. Every other stored code stays, even one the new list no longer
+//! defines; such a glyph shows no tint until the code is defined again.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use glyphcraft_model::plist::{Array, Dict, Num, Number, Str, Value as PValue};
@@ -136,7 +138,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Status Definitions…",
             ["Font"],
             None,
-            "{statuses: [{code: whole number 0..1000000, name: string, color: [r, g, b] | [r, g, b, a] (each 0..1), isDefault?: bool}] (at most 64; codes and names unique; at most one default; an empty list removes the definitions)} replaces the font's list of development statuses. Glyph statuses stay as stored → {statuses: [{code, name, color, isDefault}], undefined: number (glyphs whose stored code the list does not define)}",
+            "{statuses: [{code: whole number 0..1000000, name: string, color: [r, g, b] | [r, g, b, a] (each 0..1), isDefault?: bool, was?: the number the status had}] (at most 64; codes, names and `was` numbers unique; at most one default; an empty list removes the definitions)} replaces the font's list of development statuses. Glyphs stored under a `was` number take that entry's code, all at once and in the same undo step, locked glyphs too; other stored codes stay → {statuses: [{code, name, color, isDefault}], moved: number (glyphs given a new code), undefined: number (glyphs whose stored code the list does not define)}",
             has_doc,
             set_definitions
         ),
@@ -183,6 +185,13 @@ fn parse_definition(p: &Params, i: usize, v: &Value) -> Result<StatusDef> {
     Ok(StatusDef { code, name: name.to_string(), color, is_default })
 }
 
+/// The number a `statuses` entry says its status had.
+fn parse_was(p: &Params, i: usize, v: &Value) -> Result<Option<i64>> {
+    let Some(was) = v.get("was").filter(|was| !was.is_null()) else { return Ok(None) };
+    let code = was.as_i64().filter(|c| (0..=MAX_STATUS_CODE).contains(c));
+    code.map(Some).ok_or_else(|| p.bad(format!("`statuses[{i}]`: `was` must be a whole number from 0 to {MAX_STATUS_CODE}")))
+}
+
 fn set_definitions(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("font.setStatusDefinitions", v)?;
     let list = p.array("statuses")?;
@@ -190,8 +199,15 @@ fn set_definitions(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("`statuses` holds {} entries; at most {MAX_STATUS_DEFINITIONS} are allowed", list.len())));
     }
     let mut defs: Vec<StatusDef> = Vec::with_capacity(list.len());
+    // The code of each status that says which number it had, by that number.
+    let mut renumbered: HashMap<i64, i64> = HashMap::new();
     for (i, item) in list.iter().enumerate() {
         let def = parse_definition(&p, i, item)?;
+        if let Some(was) = parse_was(&p, i, item)?
+            && renumbered.insert(was, def.code).is_some()
+        {
+            return Err(p.bad(format!("two statuses give {was} as `was`")));
+        }
         if defs.iter().any(|d| d.code == def.code) {
             return Err(p.bad(format!("the code {} is used twice", def.code)));
         }
@@ -203,7 +219,7 @@ fn set_definitions(s: &mut Session, v: &Value) -> Result<Value> {
     if defs.iter().filter(|d| d.is_default).count() > 1 {
         return Err(p.bad("at most one status may be the default"));
     }
-    s.edit("Status Definitions", |font| {
+    let moved = s.edit("Status Definitions", |font| {
         let root = &mut Arc::make_mut(&mut font.info).user_data.0;
         if defs.is_empty() {
             if let Some(i) = root.entries.iter().position(|(k, _)| k.as_str() == fc_keys::STATUS_DEFINITIONS) {
@@ -213,7 +229,20 @@ fn set_definitions(s: &mut Session, v: &Value) -> Result<Value> {
             let items = defs.iter().map(StatusDef::to_plist).collect();
             root.insert(fc_keys::STATUS_DEFINITIONS, PValue::Array(Array { items, ..Default::default() }));
         }
-        Ok(())
+        // All are read before one is written: two statuses may change numbers with each other.
+        let moved: Vec<(String, i64)> = font
+            .glyphs
+            .iter()
+            .filter_map(|g| {
+                let code = g.info.user_data.get(fc_keys::GLYPH_STATUS).and_then(whole)?;
+                renumbered.get(&code).filter(|to| **to != code).map(|to| (g.name.clone(), *to))
+            })
+            .collect();
+        for (name, code) in &moved {
+            let mut g = font.glyph_mut(name)?;
+            g.info.user_data.0.insert(fc_keys::GLYPH_STATUS, PValue::Number(Number::int(*code)));
+        }
+        Ok(moved.len())
     })?;
     let font = s.font()?;
     let undefined = font
@@ -221,7 +250,7 @@ fn set_definitions(s: &mut Session, v: &Value) -> Result<Value> {
         .iter()
         .filter(|g| g.info.user_data.get(fc_keys::GLYPH_STATUS).and_then(whole).is_some_and(|c| !defs.iter().any(|d| d.code == c)))
         .count();
-    Ok(json!({"statuses": defs.iter().map(StatusDef::to_json).collect::<Vec<_>>(), "undefined": undefined}))
+    Ok(json!({"statuses": defs.iter().map(StatusDef::to_json).collect::<Vec<_>>(), "moved": moved, "undefined": undefined}))
 }
 
 /// The code `status` names: a defined code or a defined name. `None` for null (clear).

@@ -50,7 +50,7 @@ use glyphcraft_model::plist::{Array, Dict, Number, Str, Value};
 use glyphcraft_model::windows_language::windows_tag;
 use glyphcraft_model::{
     Axis, AxisLabel, AxisRange, Component, Font, Hint, Instance, LangName, Layer, LayerAttrs, LayerInfo, LayerInfoBox, LocationLabel,
-    MAX_AXIS_VALUES, MAX_LOCATION_LABELS, Master, MasterKerning, Node, NodeKind, Path, Shape, Transform, fc_keys, metric,
+    MAX_AXIS_VALUES, MAX_LOCATION_LABELS, Master, MasterKerning, Node, NodeKind, Path, PerAxis, Shape, Transform, fc_keys, metric,
 };
 use skrifa::MetadataProvider;
 use skrifa::metrics::GlyphMetrics;
@@ -606,7 +606,10 @@ fn cross_axis_mappings(sfnt: &FontRef, axes: &[VarAxis], warnings: &mut Vec<Stri
         items.push(Value::Dict(d));
     }
     if beyond > 0 {
-        warnings.push(format!("{beyond} cross-axis mapping values beyond the range of their axis were put at its end"));
+        warnings.push(format!(
+            "{beyond} cross-axis mapping {values} put at its end",
+            values = glyphcraft_model::noun(beyond, "value beyond the range of its axis was", "values beyond the range of their axis were")
+        ));
     }
     if items.is_empty() {
         return None;
@@ -885,8 +888,7 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
     }
     if shared_with_layers > 0 {
         d.warnings.push(format!(
-            "metrics, kerning or anchors may vary at {shared_with_layers} locations where only some glyphs have a layer; they keep their values at the masters"
-        ));
+            "metrics, kerning or anchors may vary at {shared_with_layers} {locations} where only some glyphs have a layer; they keep their values at the masters", locations = glyphcraft_model::noun(shared_with_layers, "location", "locations")));
     }
     let cross_axis = cross_axis_mappings(sfnt, &axes, &mut d.warnings);
     master_peaks.sort_by_key(|p| (p.iter().filter(|b| **b != 0).count(), p.clone()));
@@ -908,14 +910,14 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
     let mut sources = vec![Source { peak: vec![0; axis_count], coords: vec![F2Dot14::ZERO; axis_count], master: MASTER.to_string() }];
     let mut masters: Vec<Master> = d.font.masters.iter().take(1).cloned().collect();
     let Some(first) = masters.first_mut() else { return Err(DecompileError::Model(glyphcraft_model::ModelError::NoMaster)) };
-    first.location = default_design;
+    first.location = PerAxis::as_read(default_design);
     let base_master = first.clone();
     for (i, peak) in master_peaks.iter().enumerate() {
         let id = format!("m{:02}", i + 2);
         masters.push(Master {
             id: id.clone(),
             name: master_name(&axes, &instances, peak),
-            location: axes.iter().zip(peak).map(|(a, b)| a.design(norm(*b))).collect(),
+            location: PerAxis::as_read(axes.iter().zip(peak).map(|(a, b)| a.design(norm(*b))).collect()),
             metric_values: base_master.metric_values.clone(),
             ..Default::default()
         });
@@ -987,7 +989,7 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
             layer.master = nearest.to_string();
             layer.info = LayerInfoBox::new(LayerInfo {
                 name: Some(format!("{{{}}}", design.iter().map(|v| fmt_number(*v)).collect::<Vec<_>>().join(", "))),
-                attrs: LayerAttrs { coordinates: design.into_iter().map(Some).collect(), ..Default::default() },
+                attrs: LayerAttrs { coordinates: PerAxis::as_read(design.into_iter().map(Some).collect()), ..Default::default() },
                 ..Default::default()
             });
             compatible &= structure(&layer.shapes) == base_structure;
@@ -1016,7 +1018,8 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
     let location_labels = read_stat(sfnt, &mut model_axes, &mut d.warnings, &name_table);
     font.axes = model_axes.into();
     font.masters = Arc::new(masters);
-    font.instances = Arc::new(instances.into_iter().map(|i| Instance { name: i.name, location: i.design, ..Default::default() }).collect());
+    font.instances =
+        Arc::new(instances.into_iter().map(|i| Instance { name: i.name, location: PerAxis::as_read(i.design), ..Default::default() }).collect());
     let info = Arc::make_mut(&mut font.info);
     info.params.set(AXIS_MAPPINGS, mappings_value(&axes));
     info.location_labels = location_labels;
@@ -1049,7 +1052,10 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
 
     // Warnings.
     if unhinted > 0 {
-        d.warnings.push(format!("{unhinted} glyphs were opened without PostScript stem hints: the masters would hold more than {MAX_OPENED_HINTS}"));
+        d.warnings.push(format!(
+            "{unhinted} {glyphs} opened without PostScript stem hints: the masters would hold more than {MAX_OPENED_HINTS}",
+            glyphs = glyphcraft_model::noun(unhinted, "glyph was", "glyphs were")
+        ));
     }
     if let Some(w) = d.warnings.iter_mut().find(|w| w.starts_with(NOT_READ)) {
         let rest: Vec<&str> = w.get(NOT_READ.len()..).unwrap_or_default().split(", ").filter(|t| !READ_HERE.contains(t)).collect();
@@ -1057,11 +1063,20 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
     }
     d.warnings.retain(|w| !w.is_empty());
     if intermediate > 0 {
-        d.warnings.push(format!("{intermediate} intermediate layers were made for locations only some glyphs vary at"));
+        d.warnings.push(format!(
+            "{intermediate} {layers} only some glyphs vary at",
+            layers =
+                glyphcraft_model::noun(intermediate, "intermediate layer was made for a location", "intermediate layers were made for locations")
+        ));
     }
     if !incompatible.is_empty() {
         let shown: Vec<&str> = incompatible.iter().take(10).map(String::as_str).collect();
-        d.warnings.push(format!("{} glyphs have layers that do not interpolate: {}", incompatible.len(), shown.join(", ")));
+        d.warnings.push(format!(
+            "{} {glyphs} layers that do not interpolate: {}",
+            incompatible.len(),
+            shown.join(", "),
+            glyphs = glyphcraft_model::noun(incompatible.len(), "glyph has", "glyphs have")
+        ));
     }
     Ok(d)
 }
@@ -1191,7 +1206,7 @@ fn vary_kerning(sfnt: &FontRef, font: &mut Font, sources: &[Source], names: &[St
         between += usize::from(!crate::peaks::between(&store, index, masters.clone()).is_empty());
     }
     if between > 0 {
-        warnings.push(format!("{} ({between} values)", crate::peaks::KERNING_BETWEEN));
+        warnings.push(format!("{} ({between} {values})", crate::peaks::KERNING_BETWEEN, values = glyphcraft_model::noun(between, "value", "values")));
     }
 }
 

@@ -24,7 +24,8 @@ use crate::{Component, Font, Glyph, Layer, MAX_COMPONENT_DEPTH, MAX_OUTLINE_ELEM
 
 /// Most components looked at, nested ones included, while one layer's pinned components are drawn.
 pub const MAX_PINNED_VISITS: usize = 4_096;
-/// Most layers a base glyph is interpolated from.
+/// Most layers a base glyph is interpolated from. A component of one with more is not drawn at its location, and the
+/// anchors and alignment of an intermediate layer that would read it there are left as they are.
 pub const MAX_LOCATION_SOURCES: usize = 64;
 /// Most nodes drawing the pinned components of one font may add.
 pub const MAX_PINNED_NODES: usize = 5_000_000;
@@ -169,8 +170,12 @@ fn at_layer(font: &Font, c: &Component, layer: &Layer) -> Option<Component> {
     if coordinates.is_empty() {
         return None;
     }
-    let location =
-        font.axes.iter().zip(coordinates).filter_map(|(a, v)| v.filter(|v| v.is_finite()).map(|v| (a.tag.clone(), v))).collect::<BTreeMap<_, _>>();
+    let location = font
+        .axes
+        .iter()
+        .zip(&*coordinates.in_order(&font.axes))
+        .filter_map(|(a, v)| v.filter(|v| v.is_finite()).map(|v| (a.tag.clone(), v)))
+        .collect::<BTreeMap<_, _>>();
     let mut c = c.clone();
     c.set_location(&location);
     Some(c)
@@ -254,7 +259,7 @@ impl Drawing<'_> {
     fn located(&mut self, base: &Glyph, location: &BTreeMap<String, f64>, master: &str, depth: usize) -> Result<Vec<Path>, String> {
         self.visits_left = self.visits_left.checked_sub(1).ok_or_else(|| format!("drawing it visits more than {MAX_PINNED_VISITS} components"))?;
         self.count(base.layers.len().saturating_add(self.font.masters.len()).saturating_mul(self.font.axes.len().saturating_add(1)));
-        let sources = LocationSources::of(self.font, base, location, master)?;
+        let sources = LocationSources::of(self.font, base, location, master).map_err(|e| e.to_string())?;
         self.count(sources.layers.len().saturating_mul(sources.layers.len()).saturating_mul(self.font.axes.len()));
         let mut drawn: Vec<Vec<Path>> = Vec::with_capacity(sources.layers.len());
         for layer in &sources.layers {
@@ -267,7 +272,7 @@ impl Drawing<'_> {
         if let Some(first) = shapes.next()
             && shapes.any(|s| s != first)
         {
-            return Err(format!("the masters of `{}` are not compatible", base.name));
+            return Err(format!("the masters of `{}` do not match", base.name));
         }
         let rows: Vec<Vec<f64>> = drawn.iter().map(|paths| paths.iter().flat_map(|p| p.from_start().flat_map(|n| [n.x, n.y])).collect()).collect();
         let values = sources.model.interpolate(&sources.at, &rows).map_err(|e| format!("`{}` cannot be interpolated: {e}", base.name))?;
@@ -295,7 +300,7 @@ impl Drawing<'_> {
             Shape::Path(path) => {
                 self.count(path.nodes.len());
                 self.nodes_left = self.nodes_left.checked_sub(path.nodes.len()).ok_or_else(|| "the drawing would hold too many nodes".to_string())?;
-                let mut path = path.clone();
+                let mut path = path.resolved().into_owned();
                 for n in &mut path.nodes {
                     let at = affine * Point::new(n.x, n.y);
                     (n.x, n.y) = (at.x, at.y);
@@ -321,6 +326,22 @@ impl Drawing<'_> {
     }
 }
 
+/// Why a glyph cannot be interpolated at a location ([`LocationSources::of`]).
+#[derive(Clone, Debug, PartialEq, thiserror::Error)]
+pub enum LocationError {
+    /// The glyph has more sources than are read. Unlike the other cases this says nothing about its layers fitting together.
+    #[error("`{glyph}` has layers at more than {limit} locations", limit = MAX_LOCATION_SOURCES)]
+    TooManyLocations { glyph: String },
+    #[error("{0}")]
+    Unusable(String),
+}
+
+impl From<String> for LocationError {
+    fn from(message: String) -> Self {
+        Self::Unusable(message)
+    }
+}
+
 /// The layers a glyph is interpolated from, with the variation model over their locations and
 /// the wanted location in it.
 pub struct LocationSources<'a> {
@@ -340,27 +361,33 @@ pub fn intermediate_location(font: &Font, layer: &Layer) -> Option<Vec<f64>> {
         return None;
     }
     let master = font.master(&layer.master).ok()?;
-    let own = |i: usize| coords.get(i).copied().flatten().filter(|v| v.is_finite());
-    Some((0..font.axes.len()).map(|i| own(i).unwrap_or_else(|| axes::design_value(&master.location, i))).collect())
+    let own = |i: usize| coords.at_place(&font.axes, i).filter(|v| v.is_finite());
+    Some((0..font.axes.len()).map(|i| own(i).unwrap_or_else(|| master.location.design(&font.axes, i))).collect())
 }
 
 impl<'a> LocationSources<'a> {
     /// The sources of `base` and the location `location` (axis tag to design value) in them; an
     /// axis `location` does not name takes the value of the master `master`.
-    pub fn of(font: &Font, base: &'a Glyph, location: &BTreeMap<String, f64>, master: &str) -> Result<Self, String> {
+    pub fn of(font: &Font, base: &'a Glyph, location: &BTreeMap<String, f64>, master: &str) -> Result<Self, LocationError> {
         let count = font.axes.len();
         if count > MAX_AXES {
-            return Err(format!("the font has more than {MAX_AXES} axes"));
+            return Err(format!("the font has more than {MAX_AXES} axes").into());
         }
-        let place = |m: &crate::Master| (0..count).map(|i| axes::design_value(&m.location, i)).collect::<Vec<f64>>();
-        let origin = axes::origin(font).ok_or("the font has no masters")?;
+        let place = |m: &crate::Master| (0..count).map(|i| m.location.design(&font.axes, i)).collect::<Vec<f64>>();
+        let origin = axes::origin(font).ok_or_else(|| "the font has no masters".to_string())?;
         let home = font.master(master).unwrap_or(origin);
         let masters: Vec<(&str, Vec<f64>)> = font.masters.iter().map(|m| (m.id.as_str(), place(m))).collect();
         // The origin's layer first: its paths give the result its nodes' kinds.
         let mut found: Vec<(&'a Layer, Vec<f64>)> = Vec::new();
+        let mut too_many = false;
         let mut add = |layer: &'a Layer, at: Vec<f64>| {
-            if found.len() < MAX_LOCATION_SOURCES && !found.iter().any(|(_, l)| *l == at) {
+            if found.iter().any(|(_, l)| *l == at) {
+                return;
+            }
+            if found.len() < MAX_LOCATION_SOURCES {
                 found.push((layer, at));
+            } else {
+                too_many = true;
             }
         };
         let no_layer = || format!("`{}` has no layer for master `{}`", base.name, font.master_label(origin));
@@ -373,6 +400,10 @@ impl<'a> LocationSources<'a> {
         for layer in base.layers.iter().filter(|l| !l.is_master_layer() && is_outline_layer(l) && l.info.attrs.axis_rules.is_empty()) {
             let Some(at) = intermediate_location(font, layer) else { continue };
             add(layer, at);
+        }
+        // Drawn from some of its layers only, the glyph would have another shape.
+        if too_many {
+            return Err(LocationError::TooManyLocations { glyph: base.name.clone() });
         }
         let default = place(origin);
         let wanted: Vec<f64> = place(home)

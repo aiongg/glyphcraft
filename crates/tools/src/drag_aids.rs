@@ -477,6 +477,8 @@ struct Sliding {
 
 impl Sliding {
     fn of(shape: usize, path: &Path, node: usize) -> Option<Sliding> {
+        // The node slides along the outline, from where that passes it.
+        let path = &*path.settled();
         let n = path.nodes.get(node)?;
         if !n.on_curve() {
             return None;
@@ -588,7 +590,8 @@ struct SlideDrag {
 impl SlideDrag {
     fn update(&mut self, cx: &Context<'_>, pos: Point, mods: Modifiers) -> Option<Invocation> {
         let p = self.lever.apply(cx, pos, mods);
-        let from = self.path.nodes.get(self.node)?.point();
+        // The slide goes along the outline, from where that passes the node.
+        let from = self.path.settled().nodes.get(self.node)?.point();
         let target = from + (p - self.down);
         let moves = slide_moves(self.shape, &self.path, self.node, target)?;
         let inv = moves_invocation(cx.scene, "Slide", &moves)?;

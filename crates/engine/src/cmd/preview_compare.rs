@@ -81,7 +81,9 @@ fn earlier(s: &Session, p: &Params) -> Result<Earlier> {
             let back = steps.unwrap_or(1);
             let index = usize::try_from(back).ok().and_then(|b| doc.history.undo.len().checked_sub(b));
             let count = doc.history.undo.len();
-            index.and_then(|i| doc.history.undo.get(i)).map(of).ok_or_else(|| p.bad(format!("the document has {count} undo steps, not {back}")))
+            index.and_then(|i| doc.history.undo.get(i)).map(of).ok_or_else(|| {
+                p.bad(format!("the document has {count} {steps}, not {back}", steps = glyphcraft_model::noun(count, "undo step", "undo steps")))
+            })
         }
     }
 }

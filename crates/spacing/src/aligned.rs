@@ -3,11 +3,10 @@
 //! Rows: `metricsKey.autoAlignedDisplay`, `metricsKey.autoAlignedOffset`,
 //! `components.autoAlignMetricsOffsetKeys`, `components.autoAlignMetricsFromBase`.
 //!
-//! A layer that holds only components, at least one of them aligned automatically, takes its
-//! width and its left and right sidebearings from its base components. The alignment itself
-//! lives in `glyphcraft_components` (`align`, `metrics`), which this crate does not depend on;
-//! [`derives_metrics`] repeats its rule for when a layer's width is derived, and an engine test
-//! keeps the two in step.
+//! A layer that holds only components, the first of them set in the row of automatic alignment, takes
+//! its width and its left and right sidebearings from the components in that row. The alignment itself
+//! lives in `glyphcraft_components` (`align`, `metrics`), which this crate does not depend on; both
+//! ask `glyphcraft_model::aligned_row` when a layer's width is derived.
 //!
 //! On such a layer the left, right and width keys do not set the metric:
 //! - a left or right offset key (`=+18`, `=-12`) is applied by alignment itself, so it is in
@@ -17,7 +16,7 @@
 //!
 //! The top and bottom sidebearings are not derived; their keys work as on any layer.
 
-use glyphcraft_model::{Alignment, Font, Layer, Shape};
+use glyphcraft_model::{Font, Layer};
 
 use crate::Field;
 use crate::keys::{Body, Key};
@@ -28,21 +27,10 @@ pub fn alignment_off(font: &Font) -> bool {
 }
 
 /// Whether `layer`'s width and left and right sidebearings come from automatic alignment: the
-/// font option is off, the layer holds no path (nor a drawn shape kept raw), and at least one of
-/// its components is not set to Disabled.
+/// font option is off, the layer holds no path (nor a drawn shape kept raw), and its first
+/// component stands in the row ([`glyphcraft_model::aligned_row::derives_width`]).
 pub fn derives_metrics(font: &Font, layer: &Layer) -> bool {
-    if alignment_off(font) {
-        return false;
-    }
-    let mut aligned = false;
-    for shape in &layer.shapes {
-        match shape {
-            Shape::Path(_) | Shape::Raw(_) => return false,
-            Shape::Component(c) => aligned |= c.info.alignment != Alignment::Disabled,
-            Shape::Image(_) => {}
-        }
-    }
-    aligned
+    glyphcraft_model::aligned_row::derives_width(font, layer)
 }
 
 /// The fields automatic alignment derives: left, right and width.

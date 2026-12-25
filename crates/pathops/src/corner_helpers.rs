@@ -178,14 +178,14 @@ pub fn replace_with_corner(contour: &Contour, segment: Option<usize>, grid: f64)
     };
     let cross = din.cross(dout);
     if cross.abs() < MIN_REPLACE_DEGREES.to_radians().sin() {
-        return Err(bad("the neighbouring segments are nearly parallel: their extensions do not meet"));
+        return Err(bad("the neighboring segments are nearly parallel: their extensions do not meet"));
     }
     // pa + s·din = pb − t·dout, both s and t ahead of the segments.
     let d = pb - pa;
     let s = d.cross(dout) / cross;
     let t = din.cross(d) / cross;
     if s < -1e-9 || t < -1e-9 {
-        return Err(bad("the extensions of the neighbouring segments meet behind them"));
+        return Err(bad("the extensions of the neighboring segments meet behind them"));
     }
     let x = round_to_grid(pa + din * s, grid);
     if !in_range(x) {

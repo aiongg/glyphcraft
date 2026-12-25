@@ -358,3 +358,34 @@ fn a_letter_built_on_another_keeps_its_drawing_when_that_one_gets_more_room() {
     run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": ["n"], "value": 100}));
     assert_eq!(part_and_own(&s, "h"), (60.0, 50.0));
 }
+
+#[test]
+fn a_metric_whose_composites_cannot_follow_is_skipped_whole() {
+    let mut s = session();
+    // With a stem of its own neither letter is aligned automatically.
+    for name in ["h", "u"] {
+        run(&mut s, "path.addPath", json!({"glyph": name, "nodes": rect(50.0, 0.0, 120.0, 700.0)}));
+    }
+    s.edit("fixture", |f| {
+        // `h` can keep its drawing; `u`, listed after it, stands too near the limit of a coordinate to move right.
+        for (name, x) in [("h", 0.0), ("u", 999_995.0)] {
+            f.glyph_mut(name)?.layers[0].shapes.push(Shape::Component(Component::new("n", x, 0.0)));
+        }
+        f.glyph_mut("n")?.info.metrics_keys.left = Some("=40".into());
+        f.glyph_mut("o")?.info.metrics_keys.left = Some("=30".into());
+        Ok(())
+    })
+    .unwrap();
+    let before = s.font().unwrap().clone();
+    let shapes = |f: &Font, name: &str| f.glyph(name).unwrap().layers[0].shapes.clone();
+
+    let r = undo_restores(&mut s, "glyph.updateMetrics", json!({"glyphs": ["n", "o"], "keepComposites": true}));
+    assert_eq!(r["glyphs"], json!(["o"]), "{r}");
+    let skipped = r["skipped"].as_array().unwrap();
+    assert_eq!((skipped.len(), &skipped[0]["glyph"], &skipped[0]["field"]), (1, &json!("n"), &json!("left")), "{r}");
+    let after = s.font().unwrap();
+    for name in ["n", "h", "u"] {
+        assert_eq!(shapes(after, name), shapes(&before, name), "{name} is as it was");
+    }
+    assert_eq!((lrw(&s, "n").0, lrw(&s, "o").0), (50.0, 30.0));
+}

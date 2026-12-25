@@ -675,7 +675,7 @@ fn colr_paints_that_multiply_or_nest_too_deep_are_refused() {
     t.extend_from_slice(&[0, 0xFF, 0xFF]);
     font.insert(*b"COLR", t);
     let r = instantiate(&font, &limits());
-    assert!(matches!(r, Err(TablesError::TooLarge { what: "the colour stops of a COLR table", .. })));
+    assert!(matches!(r, Err(TablesError::TooLarge { what: "the color stops of a COLR table", .. })));
 }
 
 /// A condition that `axis` lies between two normalised values.

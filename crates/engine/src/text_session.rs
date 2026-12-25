@@ -8,6 +8,7 @@
 //! where a save writes them. When an edit, undo or redo renames or removes glyphs, every session follows
 //! ([`follow_glyphs`]).
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use std::sync::Arc;
@@ -203,10 +204,9 @@ impl TextSession {
         let anchor = match extent {
             Extent::Anchor(anchor) => in_text("anchor", anchor, len)?,
             Extent::None => at,
-            Extent::Length(length) => at
-                .checked_add(length)
-                .filter(|e| *e <= len)
-                .ok_or_else(|| format!("`selectionLength` reaches past the end of the text ({len} items)"))?,
+            Extent::Length(length) => at.checked_add(length).filter(|e| *e <= len).ok_or_else(|| {
+                format!("`selectionLength` reaches past the end of the text ({len} {items})", items = glyphcraft_model::noun(len, "item", "items"))
+            })?,
         };
         if let Some(glyph) = glyph
             && font.glyph(glyph).is_none()
@@ -531,6 +531,58 @@ pub fn check_tab(tab: &str) -> std::result::Result<(), String> {
         return Err(format!("a tab id holds 1 to {MAX_TAB_ID_LEN} bytes"));
     }
     Ok(())
+}
+
+/// How the ids begin under which a window hands the texts of its own tabs over for one command. No other tab has such an id,
+/// and it means nothing in another session.
+pub const WINDOW_TAB: &str = "window:";
+
+/// How deep [`without_window_tabs`] looks, as deep as JSON text is read.
+const MAX_PARAMS_DEPTH: usize = 128;
+
+/// Whether the parameter `tab` of `params` is a window's own ([`WINDOW_TAB`]).
+pub fn names_window_tab(params: &Value) -> bool {
+    params.get("tab").is_some_and(is_window_tab)
+}
+
+fn is_window_tab(tab: &Value) -> bool {
+    tab.as_str().is_some_and(|tab| tab.starts_with(WINDOW_TAB))
+}
+
+/// `params` without the tabs of a window ([`WINDOW_TAB`]), wherever they are named in it, also in the steps of a batch or
+/// macro. Only for a session with a window: elsewhere such an id is as good as any.
+pub fn without_window_tabs(params: &Value) -> Cow<'_, Value> {
+    if !holds_window_tab(params, 0) {
+        return Cow::Borrowed(params);
+    }
+    let mut kept = params.clone();
+    drop_window_tabs(&mut kept, 0);
+    Cow::Owned(kept)
+}
+
+fn holds_window_tab(value: &Value, depth: usize) -> bool {
+    match value {
+        _ if depth > MAX_PARAMS_DEPTH => false,
+        Value::Object(map) => names_window_tab(value) || map.values().any(|value| holds_window_tab(value, depth + 1)),
+        Value::Array(list) => list.iter().any(|value| holds_window_tab(value, depth + 1)),
+        _ => false,
+    }
+}
+
+fn drop_window_tabs(value: &mut Value, depth: usize) {
+    if depth > MAX_PARAMS_DEPTH {
+        return;
+    }
+    match value {
+        Value::Object(map) => {
+            if map.get("tab").is_some_and(is_window_tab) {
+                map.remove("tab");
+            }
+            map.values_mut().for_each(|value| drop_window_tabs(value, depth + 1));
+        }
+        Value::Array(list) => list.iter_mut().for_each(|value| drop_window_tabs(value, depth + 1)),
+        _ => {}
+    }
 }
 
 /// The text sessions of the active document.

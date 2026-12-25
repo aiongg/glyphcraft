@@ -53,7 +53,7 @@ const NO_NAME_ID: i64 = 0xFFFF;
 /// `Color.fromHex`: `#RRGGBB` or `#RRGGBBAA`, as blue, green, red, alpha.
 fn color(text: &str) -> Result<[u8; 4]> {
     let hex = text.strip_prefix('#').unwrap_or(text);
-    let byte = |at: usize| hex.get(at..at + 2).and_then(|h| u8::from_str_radix(h, 16).ok()).ok_or_else(|| bad(format!("'{text}' is not a colour")));
+    let byte = |at: usize| hex.get(at..at + 2).and_then(|h| u8::from_str_radix(h, 16).ok()).ok_or_else(|| bad(format!("'{text}' is not a color")));
     let alpha = if hex.len() >= 8 { byte(6)? } else { 0xFF };
     Ok([byte(4)?, byte(2)?, byte(0)?, alpha])
 }
@@ -81,7 +81,7 @@ fn cpal(element: &Element) -> Result<Vec<u8>> {
                 let colors = child
                     .children
                     .iter()
-                    .map(|c| color(c.attribute("value").ok_or_else(|| bad("a colour without a value"))?))
+                    .map(|c| color(c.attribute("value").ok_or_else(|| bad("a color without a value"))?))
                     .collect::<Result<_>>()?;
                 palettes.push(colors);
             }
@@ -131,7 +131,7 @@ fn cpal(element: &Element) -> Result<Vec<u8>> {
                 i
             }
         };
-        indices.u16(index.saturating_mul(entries), "a colour record index")?;
+        indices.u16(index.saturating_mul(entries), "a color record index")?;
     }
     let mut types_out = Out::default();
     if version >= 1 && types.iter().any(|t| *t != 0) {
@@ -202,11 +202,11 @@ fn colr_v0(element: &Element, ctx: &ReadContext) -> Result<Option<Vec<u8>>> {
         match child.name.as_str() {
             "version" => version = int_lit(child.attribute("value").ok_or_else(|| bad("the COLR version has no value"))?)?,
             "ColorGlyph" => {
-                let name = child.attribute("name").ok_or_else(|| bad("a colour glyph without a name"))?;
+                let name = child.attribute("name").ok_or_else(|| bad("a color glyph without a name"))?;
                 let mut layers = Vec::with_capacity(child.children.len());
                 for l in &child.children {
-                    let glyph = l.attribute("name").ok_or_else(|| bad("a colour layer without a glyph"))?.to_string();
-                    let id = int_lit(l.attribute("colorID").ok_or_else(|| bad("a colour layer without a colour"))?)?;
+                    let glyph = l.attribute("name").ok_or_else(|| bad("a color layer without a glyph"))?.to_string();
+                    let id = int_lit(l.attribute("colorID").ok_or_else(|| bad("a color layer without a color"))?)?;
                     layers.push((glyph, id));
                 }
                 // A glyph named twice keeps its first place and its last layers, as a dict does.

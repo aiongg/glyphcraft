@@ -63,7 +63,11 @@ fn complete_line(s: &mut Session, v: &Value) -> Result<Value> {
         None => line.len(),
     };
     let Some(before) = line.get(..caret) else {
-        return Err(p.bad(format!("`caret` {caret} is not a character boundary in the line ({} bytes)", line.len())));
+        return Err(p.bad(format!(
+            "`caret` {caret} is not a character boundary in the line ({} {bytes})",
+            line.len(),
+            bytes = glyphcraft_model::noun(line.len(), "byte", "bytes")
+        )));
     };
     let given = p.opt_strings("glyphs")?;
     if let Some(names) = &given

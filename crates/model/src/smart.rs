@@ -172,10 +172,18 @@ impl<'a> Ctx<'a> {
         let mut drawn = 0;
         for shape in source {
             self.count(1);
-            let Shape::Component(c) = shape else {
-                self.count(if let Shape::Path(p) = shape { p.nodes.len() } else { 0 });
-                out.push(shape.clone());
-                continue;
+            let c = match shape {
+                Shape::Component(c) => c,
+                // Poles are interpolated from the places the outline passes.
+                Shape::Path(p) => {
+                    self.count(p.nodes.len());
+                    out.push(Shape::Path(p.resolved().into_owned()));
+                    continue;
+                }
+                _ => {
+                    out.push(shape.clone());
+                    continue;
+                }
             };
             let Some(base) = self.font.glyphs.get(&c.glyph).filter(|g| !g.info.parts.is_empty()) else {
                 out.push(shape.clone());
@@ -270,6 +278,31 @@ impl<'a> Ctx<'a> {
         }
         Ok(Some(shapes))
     }
+}
+
+/// The smart glyphs that `glyph`'s master layers are made of and that have drawings for their properties (layers mapped
+/// to a pole) in some master but not in every one that reads them, each with those masters' ids in the font's order.
+/// Such a component cannot be drawn there.
+pub fn parts_without_poles<'f>(font: &'f Font, glyph: &Glyph) -> Vec<(&'f str, Vec<&'f str>)> {
+    let mut out: Vec<(&str, Vec<&str>)> = Vec::new();
+    for master in font.masters.iter() {
+        let Some(layer) = glyph.layer(&master.id) else { continue };
+        for shape in &layer.shapes {
+            let Shape::Component(c) = shape else { continue };
+            let Some(base) = font.glyph(&c.glyph).filter(|g| !g.info.parts.is_empty()) else { continue };
+            let read = c.pinned_layer(base).map_or(master.id.as_str(), |l| l.master.as_str());
+            let mapped = || base.layers.iter().filter(|l| !l.info.attrs.smart_poles.is_empty());
+            if mapped().next().is_none() || mapped().any(|l| l.master == read) {
+                continue;
+            }
+            match out.iter_mut().find(|(name, _)| *name == base.name.as_str()) {
+                Some((_, masters)) if masters.last() != Some(&master.id.as_str()) => masters.push(&master.id),
+                Some(_) => {}
+                None => out.push((&base.name, vec![&master.id])),
+            }
+        }
+    }
+    out
 }
 
 /// The pole layers of the smart glyph `base` for `master` (every master when it is empty), in

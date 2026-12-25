@@ -84,7 +84,7 @@ base64 = "0.22"
 # builds for wasm.
 toml = "1"
 # Curve booleans for overlap removal (MIT OR Apache-2.0). See docs/plans/M3.md › M3.6. The source
-# is the copy in vendor/linesweeper (`[patch.crates-io]` below), whose sweep has a step limit.
+# is the copy in vendor/linesweeper (`[patch.crates-io]` below), with a step limit and two repairs.
 linesweeper = "0.5"
 # Unicode compatibility decomposition (NFKD) for PostScript strings in CFF (MIT OR Apache-2.0).
 unicode-normalization = "0.1"
@@ -147,7 +147,8 @@ eframe = { version = "0.37", default-features = false }
 ureq = { version = "3.4", default-features = false, features = ["rustls"] }
 
 [patch.crates-io]
-# linesweeper 0.5.0 with a step limit in its sweep (vendor/linesweeper/VENDORED.md).
+# linesweeper 0.5.0 with a step limit in its sweep and two repairs of wrong results
+# (vendor/linesweeper/VENDORED.md).
 linesweeper = { path = "vendor/linesweeper" }
 # The egui and winit forks that craft is built with (`craft::egui_fork`).
 ecolor = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }

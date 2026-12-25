@@ -12,7 +12,7 @@ use glyphcraft_plist::Value;
 use serde::{Deserialize, Serialize};
 
 use crate::rare::{Rare, RareDefault};
-use crate::{Anchor, ColorLabel, Extra, Family, Guide, MetricsKeys, Shape, Transform, UserData};
+use crate::{Anchor, ColorLabel, Extra, Family, Guide, MetricsKeys, PerAxis, Shape, Transform, UserData};
 
 /// A layer's data beyond its id, master, width, shapes and anchors.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -70,14 +70,14 @@ pub type LayerInfoBox = Rare<LayerInfo>;
 /// colour layer.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct LayerAttrs {
-    /// An intermediate layer's location, axis by axis in the font's axis order. `None` stands for
+    /// An intermediate layer's location, axis by axis. `None`, or no entry, stands for
     /// the master's own value (version 4 writes `"-"`).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub coordinates: Vec<Option<f64>>,
-    /// An alternate layer's ranges, axis by axis: where on each axis it replaces the master
+    #[serde(default, skip_serializing_if = "PerAxis::is_empty", serialize_with = "crate::per_axis::write")]
+    pub coordinates: PerAxis<Option<f64>>,
+    /// An alternate layer's ranges, axis by axis (an axis without an entry has an open one): where on each axis it replaces the master
     /// layer.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub axis_rules: Vec<AxisRule>,
+    #[serde(default, skip_serializing_if = "PerAxis::is_empty", serialize_with = "crate::per_axis::write")]
+    pub axis_rules: PerAxis<AxisRule>,
     /// A colour palette layer's entry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color_palette: Option<PaletteEntry>,
@@ -252,14 +252,14 @@ pub(crate) fn check_layer_info(info: &LayerInfo) -> Result<(), String> {
         return Err(format!("more than {} smart-glyph poles", crate::MAX_PART_PROPERTIES));
     }
     let finite = |v: &Option<f64>| v.is_none_or(crate::in_range);
-    if !a.coordinates.iter().all(finite) || !a.axis_rules.iter().all(|r| finite(&r.min) && finite(&r.max)) {
+    if !a.coordinates.values().all(finite) || !a.axis_rules.values().all(|r| finite(&r.min) && finite(&r.max)) {
         return Err("a layer coordinate or axis rule is not a number or is out of range".into());
     }
     if !finite(&info.vert_width) || !finite(&info.vert_origin) {
         return Err("a vertical metric is not a number or is out of range".into());
     }
     if info.color.is_some_and(|c| !c.is_valid()) {
-        return Err("a layer colour component is not a number from 0 to 1".into());
+        return Err("a layer color component is not a number from 0 to 1".into());
     }
     check_content(&info.guides, &info.hints, &info.annotations, info.image.as_ref())?;
     if let Some(b) = &info.background {

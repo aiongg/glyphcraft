@@ -40,7 +40,11 @@ impl std::fmt::Display for TabError {
             TabError::NoClosedTab => write!(f, "no tab was closed"),
             TabError::FontViewCannotClose => write!(f, "Font View cannot be closed"),
             TabError::NoSuchPosition { position, positions } => {
-                write!(f, "there is no tab at position {position} (1 is Font View; {positions} positions now)")
+                write!(
+                    f,
+                    "there is no tab at position {position} (1 is Font View; {positions} {positions_word} now)",
+                    positions_word = glyphcraft_model::noun(positions, "position", "positions")
+                )
             }
             TabError::NoGlyph => write!(f, "no glyph is selected"),
         }

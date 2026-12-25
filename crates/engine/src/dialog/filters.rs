@@ -48,8 +48,7 @@ fn drawn_stem(session: &Session, targets: &Map<String, Value>) -> Option<f64> {
     let font = session.font().ok()?;
     let layer = targets.get("layer").or_else(|| targets.get("layers")?.get(0)).and_then(Value::as_str);
     let master = layer.and_then(|id| font.masters.iter().find(|m| m.id == id)).or_else(|| font.masters.first())?;
-    let own = font.stems.iter().zip(&master.stem_values).any(|(def, width)| !def.horizontal && width.is_finite() && *width > 0.0);
-    if own {
+    if font.first_stem(master, false).is_some() {
         return None;
     }
     let asked = targets.get("glyph").into_iter().chain(targets.get("glyphs").and_then(Value::as_array).into_iter().flatten());

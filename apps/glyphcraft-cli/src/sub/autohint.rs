@@ -808,7 +808,7 @@ fn hint_one(
     let mut session = Session::new();
     let opened = open(&mut session, input, parsed.value("face"))?;
     if write && opened.get("viewOnly").and_then(Value::as_bool) == Some(true) {
-        return Err(Failure::Input(format!("{input} opens view-only, so autohint can only analyse it (--report-only): autohint its source")));
+        return Err(Failure::Input(format!("{input} opens view-only, so autohint can only analyze it (--report-only): autohint its source")));
     }
     let mut params = shared.clone();
     if let Some(sel) = extra.selection {

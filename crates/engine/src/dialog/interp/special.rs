@@ -195,7 +195,7 @@ fn intermediate_given(session: &Session, given: &Map<String, Value>) -> Result<M
             }
         }
         None | Some(Value::Null) => {
-            for (tag, c) in tags.iter().zip(layers.first().map(|l| l.info.attrs.coordinates.as_slice()).unwrap_or_default()) {
+            for (tag, c) in tags.iter().zip(&*layers.first().map(|l| l.info.attrs.coordinates.in_order(&font.axes)).unwrap_or_default()) {
                 if let Some(v) = c.filter(|v| v.is_finite())
                     && !out.contains_key(tag)
                 {
@@ -233,7 +233,7 @@ fn alternate_given(session: &Session, given: &Map<String, Value>) -> Result<Map<
             }
         }
         None | Some(Value::Null) => {
-            for (tag, rule) in tags.iter().zip(layers.first().map(|l| l.info.attrs.axis_rules.as_slice()).unwrap_or_default()) {
+            for (tag, rule) in tags.iter().zip(&*layers.first().map(|l| l.info.attrs.axis_rules.in_order(&font.axes)).unwrap_or_default()) {
                 for (bound, v) in [("min", rule.min), ("max", rule.max)] {
                     let key = format!("{tag}.{bound}");
                     if let Some(v) = v.filter(|v| v.is_finite())

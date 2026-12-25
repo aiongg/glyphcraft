@@ -167,7 +167,7 @@ pub(crate) fn check_glyph_info(g: &crate::Glyph) -> Result<(), crate::ModelError
         return Err(bad("a smart-glyph property's range is not a number or is out of range".into()));
     }
     if info.color.is_some_and(|c| !c.is_valid()) {
-        return Err(bad("a colour component is not a number from 0 to 1".into()));
+        return Err(bad("a color component is not a number from 0 to 1".into()));
     }
     Ok(())
 }

@@ -15,12 +15,14 @@
 
 use std::sync::Arc;
 
+use glyphcraft_geom::round_point;
 use glyphcraft_interp::labels::layer_title;
 use glyphcraft_model::{Font, Glyph, Layer, LayerSide, Node, Path, Shape};
 use serde_json::{Map, Value, json};
 
 use super::{Sig, signature};
 use crate::cmd::common::grid;
+use crate::cmd::keep_marks::outline_place;
 use crate::cmd::widths::new_layer_width;
 use crate::params::Params;
 use crate::{Result, Session};
@@ -118,6 +120,7 @@ pub(in crate::cmd) fn carry(s: &mut Session, p: &Params, before: Before, reply: 
             was: old.shapes.clone(),
             now: now.shapes.clone(),
             anchors: now.anchors.iter().filter(|a| new_anchor(a)).cloned().collect(),
+            step: grid(font),
         };
         let Takers { layers, left_out } = takers(font, &was, &edited);
         for (id, name, why) in left_out {
@@ -127,7 +130,7 @@ pub(in crate::cmd) fn carry(s: &mut Session, p: &Params, before: Before, reply: 
             continue;
         }
         let shapes = signature(old.parts(LayerSide::Foreground));
-        let done = s.edit("Add to Every Weight", |font| {
+        let done = s.edit("Add to Every Master", |font| {
             let widths: Vec<f64> = layers.iter().map(|id| new_layer_width(font, data.as_deref(), &was.name, id)).collect();
             let mut glyph = font.glyph_mut(&was.name)?;
             let mut done = Vec::new();
@@ -167,6 +170,8 @@ struct Change {
     now: Vec<Shape>,
     origins: Vec<Origin>,
     anchors: Vec<glyphcraft_model::Anchor>,
+    /// The grid's.
+    step: f64,
 }
 
 impl Change {
@@ -195,6 +200,17 @@ impl Change {
             own.kind = new.kind;
             if (new.smooth, new.tangent) != (old.smooth, old.tangent) {
                 (own.smooth, own.tangent) = (new.smooth, new.tangent);
+            }
+            // A node the steps made ordinary stands where the outline passed it, on each layer.
+            if old.is_super_smooth() && !new.is_super_smooth() {
+                if let Some(Shape::Path(path)) = there.get(shape)
+                    && let Some(place) = outline_place(path, at)
+                {
+                    own.move_to(round_point(place, self.step));
+                }
+                own.set_super_smooth(false);
+            } else if new.is_super_smooth() {
+                own.set_super_smooth(true);
             }
             own
         };

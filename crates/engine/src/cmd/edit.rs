@@ -117,8 +117,10 @@ fn travel(doc: &mut DocState, n: usize, redoing: bool) -> Vec<Arc<str>> {
         let current = std::mem::replace(&mut doc.font, font);
         if redoing {
             follow_glyphs(doc, &current, &step.renames);
+            doc.note_renames(&step.renames);
         } else {
             follow_glyphs(doc, &current, &glyph_renames::reversed(&step.renames));
+            doc.undo_renames(&step.renames);
         }
         let includes = doc.includes.swap(&step.includes);
         // The step's size counts against the font that now replaces it, as when it was first recorded.
@@ -163,7 +165,10 @@ fn step_through(s: &mut Session, p: &Value, redoing: bool) -> Result<Value> {
         return Err(EngineError::Disabled(id.into(), format!("nothing to {list}")));
     }
     if kept < n {
-        return Err(EngineError::Disabled(id.into(), format!("only {kept} {list} steps are kept, not {n}")));
+        return Err(EngineError::Disabled(
+            id.into(),
+            format!("only {kept} {list} {steps} kept, not {n}", steps = glyphcraft_model::noun(kept, "step is", "steps are")),
+        ));
     }
     let labels = travel(doc, n, redoing);
     let mut out = serde_json::Map::new();

@@ -28,6 +28,7 @@ use glyphcraft_components::first_places::{Pairs, placed_among, said_marks, side_
 use glyphcraft_components::propagate::upright_anchors;
 use glyphcraft_components::{AnchorCache, compose};
 use glyphcraft_geom::Point;
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, Shape};
 
 use super::holds::{Change, Lost, layer_name};
@@ -168,9 +169,9 @@ impl<'l> Giving<'l> {
             }
             on_anchors.push(shape);
         }
-        put_on_anchors(aligning, glyph, layer, &on_anchors)?;
+        put_on_anchors(aligning, self.look.data, glyph, layer, &on_anchors)?;
         let moves: Vec<usize> = on_anchors.iter().copied().chain(given.iter().map(|(shape, _)| *shape)).collect();
-        settle(font, glyph, layer, &was, &moves);
+        settle(font, self.look.data, glyph, layer, &was, &moves);
         let inserted = if state == State::Bare { given.iter().map(|(shape, _)| *shape).collect() } else { Vec::new() };
         let (parts, was_empty) = (part_names(layer), state == State::Empty);
         self.filled.push(Filled { id: layer.id.clone(), parts, was_empty, given, inserted, followers });
@@ -188,7 +189,7 @@ impl<'l> Giving<'l> {
                 c.info.alignment = Alignment::Default;
             }
         }
-        let aligned = align::align_layer_cached(aligning, glyph, &alone, &mut AnchorCache::new()).map_err(|e| e.to_string())?;
+        let aligned = align::align_layer_cached(aligning, glyph, &alone, &mut AnchorCache::new(self.look.data)).map_err(|e| e.to_string())?;
         let aligned = aligned.unwrap_or(alone);
         layer.width = aligned.width;
         for (at, from) in bases.into_iter().zip(&aligned.shapes) {
@@ -203,7 +204,7 @@ impl<'l> Giving<'l> {
     fn followers(&self, glyph: &Glyph, was: &Layer, layer: &Layer) -> Vec<Hold> {
         let mut on: Vec<usize> = was.shapes.iter().zip(&layer.shapes).enumerate().filter(|(_, (a, b))| a != b).map(|(i, _)| i).collect();
         let mut out = Vec::new();
-        for hold in align::held_by(self.look.font, glyph, was).unwrap_or_default() {
+        for hold in align::held_by(self.look.font, self.look.data, glyph, was).unwrap_or_default() {
             let stands = hold.by.first().is_some_and(|step| on.contains(&step.shape));
             // Another form is given its place itself, or keeps the one it has.
             if stands && !on.contains(&hold.shape) {
@@ -234,7 +235,7 @@ impl<'l> Giving<'l> {
         let form = self.part(slot).to_string();
         let is_form = |shape: &Shape| matches!(shape, Shape::Component(c) if self.look.is_form(&c.glyph));
         let forms: Vec<usize> = layer.shapes.iter().enumerate().filter(|(_, shape)| is_form(shape)).map(|(i, _)| i).collect();
-        let by_hand = placed_among(self.look.font, glyph, layer, &forms, &mut AnchorCache::new());
+        let by_hand = placed_among(self.look.font, glyph, layer, &forms, &mut AnchorCache::new(self.look.data));
         let mut given = Vec::new();
         for i in forms {
             if let Some(Shape::Component(c)) = layer.shapes.get_mut(i) {
@@ -251,7 +252,7 @@ impl<'l> Giving<'l> {
     /// Whether the other letters say where the mark `part` goes on `layer`: they say it for the masters, not for a place
     /// between them.
     fn is_said(&self, layer: &Layer, part: usize) -> bool {
-        let between = !layer.is_master_layer() && layer.info.attrs.coordinates.iter().any(Option::is_some);
+        let between = !layer.is_master_layer() && layer.info.attrs.coordinates.values().any(Option::is_some);
         !between && self.said.get(part).copied().unwrap_or(false)
     }
 
@@ -318,7 +319,7 @@ impl<'l> Giving<'l> {
                 });
             }
             if let Some(filled) = self.filled(&layer.id) {
-                let mut on = align::holds_in_place(aligning, glyph, layer).map_err(|e| e.to_string())?;
+                let mut on = align::holds_in_place(aligning, self.look.data, glyph, layer).map_err(|e| e.to_string())?;
                 on.retain(|h| placing(layer, h.shape).is_some_and(|(at, _)| !apart(at, h.at, SAME)));
                 for &(shape, part) in &filled.given {
                     if on.iter().any(|h| h.shape == shape) {
@@ -343,9 +344,9 @@ impl<'l> Giving<'l> {
             } else if let Some(was) = old(&layer.id).filter(|was| !was.is_backup_layer() && was.shapes.len() == layer.shapes.len())
                 && let Some(before) = self.look.font.glyph(name)
             {
-                let held = align::held_by(self.look.font, before, was).unwrap_or_default();
+                let held = align::held_by(self.look.font, self.look.data, before, was).unwrap_or_default();
                 if !held.is_empty() {
-                    let on = align::holds_in_place(aligning, glyph, layer).map_err(|e| e.to_string())?;
+                    let on = align::holds_in_place(aligning, self.look.data, glyph, layer).map_err(|e| e.to_string())?;
                     if let Some(lost) = held.iter().find_map(|h| Lost::of(&change, name, h, &on, result, was, layer)) {
                         return Err(format!("`{}` {}", lost.part, lost.told()));
                     }
@@ -372,7 +373,7 @@ impl<'l> Giving<'l> {
         if self.is_said(layer, part) {
             return Some(Off::AsOthers);
         }
-        (component_alignment(font, layer, shape).is_some() && self.will_hold(font, layer, part)).then_some(Off::Waits)
+        (component_alignment(font, self.look.data, layer, shape).is_some() && self.will_hold(font, layer, part)).then_some(Off::Waits)
     }
 
     /// Whether the base of the mark `part` has no drawing yet and gets an anchor for the mark with its first outline: the
@@ -419,7 +420,7 @@ impl<'l> Giving<'l> {
 
 /// Puts those of `shapes` that find an anchor on it, each after what is before it, and leaves every other part of `layer`
 /// where it stands. `aligning` is the font with automatic alignment on.
-fn put_on_anchors(aligning: &Font, glyph: &Glyph, layer: &mut Layer, shapes: &[usize]) -> Told<()> {
+fn put_on_anchors(aligning: &Font, data: &GlyphData, glyph: &Glyph, layer: &mut Layer, shapes: &[usize]) -> Told<()> {
     let mut still = layer.clone();
     for (i, shape) in still.shapes.iter_mut().enumerate() {
         if let Shape::Component(c) = shape
@@ -429,9 +430,9 @@ fn put_on_anchors(aligning: &Font, glyph: &Glyph, layer: &mut Layer, shapes: &[u
             c.info.alignment = Alignment::Disabled;
         }
     }
-    let aligned = align::align_layer_cached(aligning, glyph, &still, &mut AnchorCache::new()).map_err(|e| e.to_string())?;
+    let aligned = align::align_layer_cached(aligning, glyph, &still, &mut AnchorCache::new(data)).map_err(|e| e.to_string())?;
     let aligned = aligned.unwrap_or(still);
-    for hold in align::held_by(aligning, glyph, &aligned).map_err(|e| e.to_string())? {
+    for hold in align::held_by(aligning, data, glyph, &aligned).map_err(|e| e.to_string())? {
         if let (Some(Shape::Component(to)), Some(Shape::Component(from))) = (layer.shapes.get_mut(hold.shape), aligned.shapes.get(hold.shape)) {
             to.transform = from.transform;
         }
@@ -489,8 +490,8 @@ pub(super) fn placing(layer: &Layer, shape: usize) -> Option<(Point, [f64; 4])> 
 
 /// Turns alignment off for the parts of `layer`, which was `was`, where it would move one, those in `moves` from the place
 /// they got, or change the width. A layer that was empty has no width of its own to keep.
-fn settle(font: &Font, glyph: &Glyph, layer: &mut Layer, was: &Layer, moves: &[usize]) {
-    let Some(aligned) = align::align_layer_cached(font, glyph, layer, &mut AnchorCache::new()).ok().flatten() else { return };
+fn settle(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &mut Layer, was: &Layer, moves: &[usize]) {
+    let Some(aligned) = align::align_layer_cached(font, glyph, layer, &mut AnchorCache::new(data)).ok().flatten() else { return };
     let changes = |shape: usize| {
         let by = if moves.contains(&shape) { SAME } else { ROUNDING };
         placing(layer, shape).zip(placing(&aligned, shape)).is_some_and(|((a, _), (b, _))| apart(a, b, by))

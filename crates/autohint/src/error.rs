@@ -37,7 +37,7 @@ pub enum AutohintError {
     #[error("`{glyph}` has a coordinate that is not a usable number")]
     BadCoordinate { glyph: String },
     /// The masters given to [`crate::hint_masters`] do not have the same path structure.
-    #[error("the masters of `{glyph}` are not compatible: {reason}")]
+    #[error("the masters of `{glyph}` do not match: {reason}")]
     Incompatible { glyph: String, reason: String },
     /// An override set or fontinfo text that cannot be read; `line` counts from 1.
     #[error("line {line} of the hinting settings: {message}")]

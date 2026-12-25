@@ -20,11 +20,21 @@
 //! keeps its links on the nodes that moved rather than on the nodes that landed on their old
 //! places.
 //!
+//! A super-smooth node has two places: where it was drawn, and where the outline passed it. An edit that
+//! splits a curve beside it, or replaces the outline, writes it at the second one. It is looked for where it
+//! was drawn when its whole path is still there as drawn, in whatever order and at whatever index. Otherwise the
+//! on-curve nodes at the two places are compared, without those of paths that are still there whole. When one
+//! node is near both, the closer place counts. Of two nodes, the one in the path at the same index decides while
+//! the paths kept their order, then the one with more of its handles, then a super-smooth one, then the place
+//! in the outline. A node at the drawn place that has none of these is not the node that was drawn.
+//!
 //! A node not found is gone. A PostScript end on a gone node becomes a number, the node's last y
 //! (horizontal hints) or x (vertical hints). A TrueType instruction on a gone node is removed and
 //! reported; with [`RemapMode::OverlapRemoval`] it moves to the nearest on-curve node the removal
 //! created, and so does an instruction on an intersection extra node (the handbook's rule for
-//! Remove Overlaps at export, `hinting.tt.export.overlapRemovalMovesHints`).
+//! Remove Overlaps at export, `hinting.tt.export.overlapRemovalMovesHints`). A command that combines
+//! the paths of a layer side with each other says so ([`Renumbered::insert_merged`]); every other
+//! side is an [`RemapMode::Edit`].
 //!
 //! Corner components (`Corner` hints) follow their nodes by the same steps. Their `origin` counts
 //! the layer's shapes, components included, and a closed path's nodes in file order, so it is
@@ -43,7 +53,8 @@
 //!
 //! Left alone: layers and backgrounds without hints, those whose stored hints the command changed
 //! (a command that edits hints keeps its own references right), those the command lists in
-//! [`Renumbered`] (it renumbered them itself, with [`renumber_side`]), references that dangled
+//! [`Renumbered`] (it renumbered them itself, with [`renumber_side`], or put them in with their
+//! drawing, [`Renumbered::insert_replaced`]), references that dangled
 //! before the edit, and hints that do not parse. A layer that needs no change keeps its value; a font
 //! that needs none comes back as given.
 //!
@@ -51,8 +62,12 @@
 //! Decompose): the old paths' new indices are given, so no node is matched by place. The other
 //! paths keep their nodes; references into a replaced path are gone, with the outcomes above.
 //!
-//! The engine runs [`remap_after_edit`] in `Session::realign_after`, after the component
-//! re-alignment, so both land in the command's undo step. Rows: `hinting.ps.manual.linkOnDrop`
+//! The engine runs [`remap_after_edit`] in `Session::keep_hints`: after each step of a batch or a
+//! macro, against the font before that step, and at the end of a command, after the component
+//! re-alignment, so all of it lands in the command's undo step. A simple step moves the outline
+//! with the hints stored as positions, which leaves the references right, or changes the nodes and
+//! leaves the hints as they are. What a step removed is gone for the steps after it, also when one
+//! of them draws the same outline again. Rows: `hinting.ps.manual.linkOnDrop`
 //! (links survive edits), `hinting.ps.masters.transferByNodeLink`,
 //! `hinting.tt.export.overlapRemovalMovesHints` (the editor half).
 
@@ -60,6 +75,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_geom::Point;
 use glyphcraft_model::attach;
 use glyphcraft_model::corner::{CornerTarget, corner_hint, is_corner};
 use glyphcraft_model::plist::Value;
@@ -89,14 +105,31 @@ impl RemapReport {
     pub fn is_empty(&self) -> bool {
         self.removed.is_empty() && self.unlinked == 0 && self.moved == 0
     }
+
+    /// Adds what `other` did to this.
+    pub fn extend(&mut self, other: RemapReport) {
+        self.removed.extend(other.removed);
+        self.unlinked += other.unlinked;
+        self.moved += other.moved;
+    }
 }
 
-/// What a command says of its own edit: the layer sides whose hint references it renumbered itself,
-/// which [`remap_after_edit`] leaves alone, with what that did, and the glyphs it renamed.
+/// A layer side: glyph, layer id, background.
+type Side = (String, String, bool);
+
+fn side_key(glyph: &str, layer: &str, side: LayerSide) -> Side {
+    (glyph.to_string(), layer.to_string(), side == LayerSide::Background)
+}
+
+/// What a command says of its own edit: the layer sides whose hint references it renumbered itself
+/// or put in with their drawing, which [`remap_after_edit`] leaves alone, with what that did, those
+/// whose paths it combined with each other, and the glyphs it renamed.
 #[derive(Clone, Debug, Default)]
 pub struct Renumbered {
-    /// (glyph, layer id, background).
-    sides: HashSet<(String, String, bool)>,
+    sides: HashSet<Side>,
+    /// The sides whose guides were put in with their drawing.
+    guided: HashSet<Side>,
+    merged: HashSet<Side>,
     /// By name after the edit, the name a renamed glyph had before it; `None` for a glyph made under a
     /// name that a renamed one gave up.
     before: HashMap<String, Option<String>>,
@@ -106,14 +139,38 @@ pub struct Renumbered {
 
 impl Renumbered {
     pub fn insert(&mut self, glyph: &str, layer: &str, side: LayerSide) {
-        self.sides.insert((glyph.to_string(), layer.to_string(), side == LayerSide::Background));
+        self.sides.insert(side_key(glyph, layer, side));
     }
 
-    /// Takes both sides of a layer off the list, for one that is as it was before the edit again. The report goes with the last
-    /// one.
+    /// Lists both sides of a layer that was put in the place of another with its own hints and guides: neither those nor the
+    /// links of its guides are followed from the drawing that went.
+    pub fn insert_replaced(&mut self, glyph: &str, layer: &str) {
+        for side in [LayerSide::Foreground, LayerSide::Background] {
+            self.insert(glyph, layer, side);
+            self.insert_guided(glyph, layer, side);
+        }
+    }
+
+    /// Lists a side that got its shapes and guides from another drawing and kept its hints: these are followed, the links of the
+    /// guides are not.
+    pub fn insert_guided(&mut self, glyph: &str, layer: &str, side: LayerSide) {
+        self.guided.insert(side_key(glyph, layer, side));
+    }
+
+    /// Lists a side whose paths were combined with each other, so that a covered node went and crossings came: what was on
+    /// such a node moves to a crossing ([`RemapMode::OverlapRemoval`]).
+    pub fn insert_merged(&mut self, glyph: &str, layer: &str, side: LayerSide) {
+        self.merged.insert(side_key(glyph, layer, side));
+    }
+
+    /// Takes both sides of a layer off the lists, for one that is as it was before the edit again. The report goes with the
+    /// last one that was renumbered.
     pub fn forget(&mut self, glyph: &str, layer: &str) {
-        for background in [false, true] {
-            self.sides.remove(&(glyph.to_string(), layer.to_string(), background));
+        for side in [LayerSide::Foreground, LayerSide::Background] {
+            let key = side_key(glyph, layer, side);
+            self.sides.remove(&key);
+            self.guided.remove(&key);
+            self.merged.remove(&key);
         }
         if self.sides.is_empty() {
             self.report = RemapReport::default();
@@ -122,26 +179,38 @@ impl Renumbered {
 
     pub fn contains(&self, glyph: &str, layer: &str, side: LayerSide) -> bool {
         // Most commands list nothing: skip building the key.
-        !self.sides.is_empty() && self.sides.contains(&(glyph.to_string(), layer.to_string(), side == LayerSide::Background))
+        !self.sides.is_empty() && self.sides.contains(&side_key(glyph, layer, side))
+    }
+
+    /// Whether the guides of a side were put in with its drawing.
+    pub(crate) fn has_own_guides(&self, glyph: &str, layer: &str, side: LayerSide) -> bool {
+        !self.guided.is_empty() && self.guided.contains(&side_key(glyph, layer, side))
+    }
+
+    /// How the hints of a side follow its nodes.
+    fn mode(&self, glyph: &str, layer: &str, side: LayerSide) -> RemapMode {
+        if !self.merged.is_empty() && self.merged.contains(&side_key(glyph, layer, side)) { RemapMode::OverlapRemoval } else { RemapMode::Edit }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.sides.is_empty() && self.report.is_empty()
+        self.sides.is_empty() && self.guided.is_empty() && self.merged.is_empty() && self.report.is_empty()
     }
 
     /// Lists the sides of the glyphs in `renames`, all renamed at once, under their new names.
     pub fn rename_sides(&mut self, renames: &[Renamed]) {
-        if self.sides.is_empty() || renames.is_empty() {
+        if (self.sides.is_empty() && self.guided.is_empty() && self.merged.is_empty()) || renames.is_empty() {
             return;
         }
         let to: HashMap<&str, &str> = renames.iter().map(|r| (r.from.as_str(), r.to.as_str())).collect();
-        self.sides = std::mem::take(&mut self.sides)
-            .into_iter()
-            .map(|(glyph, layer, back)| match to.get(glyph.as_str()) {
-                Some(new) => ((*new).to_string(), layer, back),
-                None => (glyph, layer, back),
-            })
-            .collect();
+        for sides in [&mut self.sides, &mut self.guided, &mut self.merged] {
+            *sides = std::mem::take(sides)
+                .into_iter()
+                .map(|(glyph, layer, back)| match to.get(glyph.as_str()) {
+                    Some(new) => ((*new).to_string(), layer, back),
+                    None => (glyph, layer, back),
+                })
+                .collect();
+        }
     }
 
     /// Sets the glyphs the whole edit renamed, from their names before it to their names after it.
@@ -168,9 +237,9 @@ impl Renumbered {
     /// Adds `other`'s sides and report to these.
     pub fn extend(&mut self, other: Renumbered) {
         self.sides.extend(other.sides);
-        self.report.removed.extend(other.report.removed);
-        self.report.unlinked += other.report.unlinked;
-        self.report.moved += other.report.moved;
+        self.guided.extend(other.guided);
+        self.merged.extend(other.merged);
+        self.report.extend(other.report);
     }
 }
 
@@ -180,15 +249,16 @@ pub enum RemapMode {
     /// A removed node is gone (see the module doc).
     #[default]
     Edit,
-    /// Remove Overlap: TrueType points that are gone, and intersection points, move to the
-    /// nearest on-curve node the removal created.
+    /// Paths were combined with each other (Remove Overlap, Union): TrueType points that are gone,
+    /// and intersection points, move to the nearest on-curve node that created.
     OverlapRemoval,
 }
 
 /// `new` with the hint references of every changed layer remapped against `old`, apart from the
-/// sides in `skip`; a glyph `skip` calls renamed is compared with the one it was. Returns `new`
-/// unchanged (the same `Arc`s) when no layer with hints changed its node structure.
-pub fn remap_after_edit(old: &Font, mut new: Font, mode: RemapMode, skip: &Renumbered) -> Result<(Font, RemapReport), HintingError> {
+/// sides `skip` lists as renumbered or put in with their drawing; those it lists as merged follow by [`RemapMode::OverlapRemoval`],
+/// and a glyph it calls renamed is compared with the one it was. Returns `new` unchanged (the same
+/// `Arc`s) when no layer with hints changed its node structure.
+pub fn remap_after_edit(old: &Font, mut new: Font, skip: &Renumbered) -> Result<(Font, RemapReport), HintingError> {
     let mut report = RemapReport::default();
     // Before the glyphs are compared: removing or reordering metrics changes no glyph.
     crate::remap_guides::renumber_line_links(old, &mut new, skip);
@@ -196,7 +266,8 @@ pub fn remap_after_edit(old: &Font, mut new: Font, mode: RemapMode, skip: &Renum
     if std::ptr::eq(now, before) {
         return Ok((new, report));
     }
-    // Before the hints: guide links are followed on every changed side, those in `skip` included.
+    // Before the hints: guide links are followed on the sides whose hints were renumbered too, but not on those whose guides
+    // came with their drawing.
     crate::remap_guides::remap_guide_links(old, &mut new, skip, &mut report);
     let now = new.glyphs.as_arcs();
     let mut edits: Vec<(usize, Vec<(usize, Layer)>)> = Vec::new();
@@ -211,8 +282,10 @@ pub fn remap_after_edit(old: &Font, mut new: Font, mode: RemapMode, skip: &Renum
                 continue;
             }
             let Some(was) = prev.layers.iter().find(|l| l.id == layer.id) else { continue };
-            let front = if own { remap_layer(was, layer, &g.name, mode, &mut report) } else { None };
-            let back = if back { remap_background(was, front.as_ref().unwrap_or(layer), &g.name, mode, &mut report) } else { None };
+            let mode = |side: LayerSide| skip.mode(&g.name, &layer.id, side);
+            let front = if own { remap_layer(was, layer, &g.name, mode(LayerSide::Foreground), &mut report) } else { None };
+            let back =
+                if back { remap_background(was, front.as_ref().unwrap_or(layer), &g.name, mode(LayerSide::Background), &mut report) } else { None };
             if let Some(out) = back.or(front) {
                 layers.push((li, out));
             }
@@ -258,7 +331,8 @@ pub(crate) fn node_moves(old: &[Shape], new: &[Shape], wanted: &BTreeSet<ShapeNo
     if old_slots == new_slots && old_paths.len() == new_paths.len() && old_paths.iter().zip(&new_paths).all(|(a, b)| same_nodes(a, b)) {
         return BTreeMap::new();
     }
-    let mut m = Matcher::of(old_paths, new_paths, None);
+    let old_paths = at_found_places(&old_paths, &new_paths);
+    let mut m = Matcher::of(old_paths.iter().map(|p| &**p).collect(), new_paths, None);
     wanted
         .iter()
         .filter_map(|&(shape, node)| {
@@ -279,7 +353,9 @@ pub fn certain_nodes(old: &[Shape], new: &[Shape], wanted: &BTreeSet<ShapeNode>)
         return BTreeMap::new();
     }
     let (old_slots, new_slots) = (slots(old), slots(new));
-    let mut m = Matcher::of(shape_paths(old), shape_paths(new), None);
+    let new_paths = shape_paths(new);
+    let old_paths = at_found_places(&shape_paths(old), &new_paths);
+    let mut m = Matcher::of(old_paths.iter().map(|p| &**p).collect(), new_paths, None);
     wanted
         .iter()
         .filter_map(|&(shape, node)| {
@@ -461,7 +537,8 @@ fn remap_hints(
     if refs.is_empty() {
         return None;
     }
-    let mut m = Matcher::of(old_paths, new_paths, known);
+    let old_paths = at_found_places(&old_paths, &new_paths);
+    let mut m = Matcher::of(old_paths.iter().map(|p| &**p).collect(), new_paths, known);
     // `None`: the node is gone. References that dangled before the edit are not in the map.
     let map: BTreeMap<NodeRef, Option<NodeRef>> = refs.iter().filter_map(|r| m.locate(*r).map(|found| (*r, found))).collect();
     let overlap = mode == RemapMode::OverlapRemoval;
@@ -510,6 +587,7 @@ fn remap_hints(
         local.moved += usize::from(reattached);
         edits.insert(c.index, Some(value));
     }
+    let outline = old.resolved();
     for (index, mut h) in ps {
         let horizontal = h.horizontal;
         let mut changed = reordered;
@@ -521,7 +599,7 @@ fn remap_hints(
                     changed = true;
                 }
                 Some(None) => {
-                    if let Some(node) = r.resolve(old) {
+                    if let Some(node) = r.resolve(&outline) {
                         *edge = Edge::Value(if horizontal { node.y } else { node.x });
                         local.unlinked += 1;
                         changed = true;
@@ -726,6 +804,77 @@ fn same_place(a: &Node, b: &Node) -> bool {
 
 fn same_nodes(a: &Path, b: &Path) -> bool {
     std::ptr::eq(a, b) || (a.nodes.len() == b.nodes.len() && a.nodes.iter().zip(&b.nodes).all(|(m, n)| m.kind == n.kind && same_place(m, n)))
+}
+
+/// The path of `new` that each path of `old` is, where all its nodes are at the places they were drawn at, in whatever order:
+/// the one at the same index first. Each path of `new` is used once.
+fn drawn_again(old: &[&Path], new: &[&Path]) -> Vec<Option<usize>> {
+    let (was, now): (Vec<PathKey>, Vec<PathKey>) = (old.iter().map(|p| path_key(p)).collect(), new.iter().map(|p| path_key(p)).collect());
+    let mut out: Vec<Option<usize>> = was.iter().enumerate().map(|(i, key)| (now.get(i) == Some(key)).then_some(i)).collect();
+    let mut free: HashMap<&PathKey, Vec<usize>> = HashMap::new();
+    for (i, key) in now.iter().enumerate().rev().filter(|(i, _)| out.get(*i).copied().flatten().is_none()) {
+        free.entry(key).or_default().push(i);
+    }
+    for (slot, key) in out.iter_mut().zip(&was).filter(|(slot, _)| slot.is_none()) {
+        *slot = free.get_mut(key).and_then(Vec::pop);
+    }
+    out
+}
+
+/// A node of `new` that a super-smooth node may be: how well it answers for it (in the path at the same index, with how many of
+/// its handles, super-smooth), and how far it is from the place it was looked for at.
+struct Candidate {
+    rank: (bool, usize, bool),
+    off: f64,
+    at: NodeRef,
+}
+
+/// `old` with each super-smooth node at the one of its two places where it is to be looked for in `new` (module doc).
+fn at_found_places<'a>(old: &[&'a Path], new: &[&Path]) -> Vec<Cow<'a, Path>> {
+    if !old.iter().any(|p| p.has_super_smooth()) {
+        return old.iter().map(|p| Cow::Borrowed(*p)).collect();
+    }
+    let grid = grid_of(new);
+    let again = drawn_again(old, new);
+    let others: HashSet<usize> = again.iter().flatten().copied().collect();
+    let in_order = old.len() == new.len() && again.iter().enumerate().all(|(i, now)| now.is_none_or(|now| now == i));
+    let best = |pi: usize, at: usize, place: Point| -> Option<Candidate> {
+        let handles = old.get(pi).map(|p| neighbours(p, at)).unwrap_or_default();
+        let (cx, cy) = cell(place.x, place.y);
+        let cells = (-1..=1i64).flat_map(move |dx| (-1..=1i64).map(move |dy| (cx.saturating_add(dx), cy.saturating_add(dy))));
+        let nodes = cells.filter_map(|at| grid.get(&at)).flatten().filter(|r| !others.contains(&r.path));
+        nodes
+            .filter_map(|r| {
+                let path = new.get(r.path)?;
+                let node = path.nodes.get(r.node)?;
+                let off = (node.x - place.x).abs().max((node.y - place.y).abs());
+                let beside = neighbours(path, r.node);
+                let kept = handles.iter().flatten().filter(|h| beside.iter().flatten().any(|n| same_place(n, h))).count();
+                let rank = (in_order && r.path == pi, kept, node.is_super_smooth());
+                (on_curve(node) && off <= NEAR).then_some(Candidate { rank, off, at: *r })
+            })
+            .max_by(|a, b| a.rank.cmp(&b.rank).then(b.off.total_cmp(&a.off)))
+    };
+    let placed = |(pi, path): (usize, &&'a Path)| {
+        let mut out = Cow::Borrowed(*path);
+        if again.get(pi).copied().flatten().is_some() {
+            return out;
+        }
+        for (at, node) in path.nodes.iter().enumerate().filter(|(_, n)| n.is_super_smooth()) {
+            let Ok(to) = path.effective_place(at) else { continue };
+            let stays = match (best(pi, at, node.point()), best(pi, at, to)) {
+                (Some(drawn), Some(passed)) if drawn.at == passed.at => drawn.off <= passed.off,
+                (Some(drawn), Some(passed)) => drawn.rank > passed.rank,
+                (Some(drawn), None) => drawn.rank != (false, 0, false),
+                (None, _) => false,
+            };
+            if !stays && let Some(node) = out.to_mut().nodes.get_mut(at) {
+                node.move_to(to);
+            }
+        }
+        out
+    };
+    old.iter().enumerate().map(placed).collect()
 }
 
 /// The new index of each path of `old` where `new` has more paths, those of `old` with the same nodes
