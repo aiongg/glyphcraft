@@ -15,3 +15,4 @@ would change it. Add a page when you make such a choice; never rewrite an old on
 | [0008](0008-shared-suite-libraries.md) | The Craft suite's shared libraries, pinned by git commit; craft-atomic adopted, craft-quit, craft-settings, craft-ui and craft-print through the craft facade | accepted 2026-10-13 |
 | [0009](0009-framework-gaps-staged-here.md) | Framework pieces craft lacks are built in `crates/craft-ext`, in craft-libs' layout and free of GlyphCraft code, so they can move there later | accepted 2026-11-20 |
 | [0010](0010-hosting-the-engine.md) | A second UI calls the engine in-process; shared edit state and dialogs live in the engine | accepted 2026-12-22 |
+| [0011](0011-interface-languages.md) | Interface languages: English in the app and on every wire, translated where it is drawn, from catalogs in the format of craft-i18n | accepted 2026-12-24 |

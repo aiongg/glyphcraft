@@ -70,7 +70,7 @@ or a newer glibc than the one you build on, although the `.deb` and `.rpm` alway
 
 ## Try it
 
-You need [Rust](https://rustup.rs) 1.95 or newer. The first build of the window takes several minutes.
+You need [Rust](https://rustup.rs) 1.95 or newer and a C++ compiler (`g++`, `clang++`, Xcode's or Visual Studio's). The first build of the window takes several minutes.
 
 ```sh
 git clone https://github.com/aiongg/glyphcraft.git
