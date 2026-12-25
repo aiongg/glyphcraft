@@ -266,21 +266,9 @@ fn act(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
             let fonts: Vec<u64> = app.view.extensions.external.fonts.iter().map(|f| f.doc).collect();
             let mut failed = None;
             for doc in fonts {
-                // A font closed since it was listed has nothing to take in.
-                if app.session.documents().iter().any(|d| d.id == doc)
-                    && let Err(e) = review(app, doc, json!({ "accept": "all" }))
-                {
+                if let Err(e) = take_listed(app, doc, json!("all")) {
                     failed.get_or_insert(e);
-                    continue;
                 }
-                app.view.extensions.external.fonts.retain(|f| f.doc != doc);
-            }
-            let st = &mut app.view.extensions.external;
-            if st.fonts.is_empty() {
-                close(st);
-            } else {
-                st.selected = 0;
-                refresh_lines(st);
             }
             if let Some(e) = failed {
                 return Err(e);
@@ -297,15 +285,7 @@ fn act(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
                     _ => None,
                 })
                 .collect();
-            review(app, doc, json!({ "accept": accept }))?;
-            let st = &mut app.view.extensions.external;
-            st.fonts.retain(|f| f.doc != doc);
-            if st.fonts.is_empty() {
-                close(st);
-            } else {
-                st.selected = 0;
-                refresh_lines(st);
-            }
+            take_listed(app, doc, json!(accept))?;
         }
         Some("showText") => {
             let glyph = params.get("glyph").and_then(Value::as_str).ok_or("showText needs `glyph`")?.to_string();
@@ -353,6 +333,24 @@ fn act(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
 }
 
 /// Closes the dialog.
+/// Takes the changes `accept` names into the listed document `doc`, which then leaves the list. A document closed since
+/// it was listed leaves it too: nothing can be taken into it.
+fn take_listed(app: &mut GlyphCraftApp, doc: u64, accept: Value) -> Result<(), String> {
+    let open = app.session.documents().iter().any(|d| d.id == doc);
+    if open {
+        review(app, doc, json!({ "accept": accept }))?;
+    }
+    let st = &mut app.view.extensions.external;
+    st.fonts.retain(|f| f.doc != doc);
+    if st.fonts.is_empty() {
+        close(st);
+    } else {
+        st.selected = 0;
+        refresh_lines(st);
+    }
+    Ok(())
+}
+
 fn close(st: &mut ExternalChanges) {
     *st = ExternalChanges { revision: st.revision, ..Default::default() };
 }
