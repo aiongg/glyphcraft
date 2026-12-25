@@ -137,6 +137,8 @@ struct Left {
     held: Spot,
     eye: Eye,
     view: CanvasView,
+    /// What [`Eye::to_pixels`] gave for it.
+    off: f64,
     /// Its hand or its zoom was on.
     moves: bool,
 }
@@ -240,10 +242,11 @@ impl Outline {
             return;
         }
         let app = cx.old_window();
-        let (view, top) = (app.view.canvas, app.models.canvas.glyph.as_ref().map(|g| g.ascender));
+        let (mut view, top) = (app.view.canvas, app.models.canvas.glyph.as_ref().map(|g| g.ascender));
         if view.zoom == left.view.zoom && view.center == left.view.center {
             return;
         }
+        view.center.y += left.off;
         let mut eye = canvas.eye;
         if let (Some(top), Some((line, letter))) = (top, canvas.held()) {
             eye.take_back(&view, line, letter, top);
@@ -436,7 +439,8 @@ impl Tool for Outline {
         }
         let Some(paper_id) = canvas.paper else { return };
         let Some(top) = cx.old_window().models.canvas.glyph.as_ref().map(|g| g.ascender) else { return };
-        let lent = canvas.eye.lend(line, letter, top);
+        let mut lent = canvas.eye.lend(line, letter, top);
+        let off = Eye::to_pixels(&mut lent, top, ui.pixels_per_point());
         cx.old_window().view.canvas = lent;
         canvas.layers.color.black = canvas.text().is_some_and(|text| text.black);
         canvas.layers.below = canvas.lift(ui.ctx());
@@ -445,13 +449,15 @@ impl Tool for Outline {
         let after = cx.old_window().view.canvas;
         if after.zoom != lent.zoom || after.center != lent.center {
             let before = canvas.eye;
-            canvas.eye.take_back(&after, line, letter, top);
+            let mut exact = after;
+            exact.center.y += off;
+            canvas.eye.take_back(&exact, line, letter, top);
             if after.zoom == lent.zoom {
                 canvas.stop_at_the_end(&before);
             }
             ui.ctx().request_repaint();
         }
-        self.left = Some(Left { held, eye: canvas.eye, view: after, moves: moves(cx) });
+        self.left = Some(Left { held, eye: canvas.eye, view: after, off, moves: moves(cx) });
         // Another letter of any text opens with a click ([`next_spot`], [`spot_at`]), while one selects or hints.
         let app = cx.old_window();
         if !(selects(app.view.tool) || app.view.tool == glyphcraft_tools::hint::ID) {

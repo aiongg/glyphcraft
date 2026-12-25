@@ -1,6 +1,7 @@
 //! What the canvas promises its tools, without a window.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
+use craft::behavior::CanvasView;
 use craft::behavior::kurbo::Point;
 use egui::{Event, Key, Modifiers, Rect, pos2, vec2};
 use glyphcraft_engine::Session;
@@ -12,7 +13,8 @@ use serde_json::{Value, json};
 use super::eye::Eye;
 use super::texts::{At, Offer, Own, RECORD, Stack, Text, follow, followed, joined};
 use crate::places::testing::{
-    chord, drag, drag_with_space, enter, font, found, go, kept, key, masters, numbers, press, rect, show, sides, steps, swipe, type_into, window,
+    chord, drag, drag_with_space, enter, font, found, go, kept, key, masters, numbers, pinch, press, rect, show, sides, steps, swipe, type_into,
+    window,
 };
 use crate::places::tokens::LIGHT;
 use crate::testing::TestApp;
@@ -23,6 +25,23 @@ fn items(text: &str) -> Vec<Item> {
 
 fn words(stack: &Stack) -> Vec<String> {
     stack.mine().iter().map(|t| super::texts::spell(t.items.items())).collect()
+}
+
+/// The open letter stands on a whole pixel, and a pan slower than half a pixel a pass still moves it.
+#[test]
+fn a_slow_pan_moves_a_letter_that_stands_on_whole_pixels() {
+    for pixels in [1.0, 1.5, 2.0] {
+        let mut view = CanvasView::new(Rect::from_min_size(pos2(3.0, 7.0), vec2(801.0, 603.0)), Point::new(11.0, 100.3), 0.37);
+        let base = |view: &CanvasView| f64::from(view.rect.center().y) + (800.0 - view.center.y) * view.zoom;
+        let start = base(&view);
+        for _ in 0..20 {
+            let off = Eye::to_pixels(&mut view, 800.0, pixels);
+            let at = base(&view) * f64::from(pixels);
+            assert!((at - at.round()).abs() < 1e-6, "{at}");
+            view.center.y += off - 0.2 / view.zoom;
+        }
+        assert!((base(&view) - start - 4.0).abs() < 1e-6, "{pixels}");
+    }
 }
 
 /// Undo goes back through the texts and the font in the order things happened.
@@ -573,18 +592,19 @@ fn a_small_letter_is_selected_and_not_drawn_until_a_drawing_tool_comes_near() {
 /// arrows then move that part.
 #[test]
 fn a_small_letter_opens_with_a_double_click_and_with_a_part_chosen_in_a_panel() {
-    let twice = |t: &mut TestApp| {
-        let on = on_screen(t, 250.0, 250.0);
-        t.ok("ui.click", json!({"x": on.x, "y": on.y, "count": 2}));
-    };
-    let picked = |t: &mut TestApp| press(t, "Path 1");
-    let ways: [(&str, &dyn Fn(&mut TestApp)); 2] = [("a double click", &twice), ("a row of Layers", &picked)];
+    let twice = |t: &mut TestApp, on: egui::Pos2| drop(t.ok("ui.click", json!({"x": on.x, "y": on.y, "count": 2})));
+    let picked = |t: &mut TestApp, _: egui::Pos2| press(t, "Path 1");
+    let ways: [(&str, &dyn Fn(&mut TestApp, egui::Pos2)); 2] = [("a double click", &twice), ("a row of Layers", &picked)];
     for (way, open) in ways {
-        let mut t = edit_of(with_text("no", 110.0));
+        let mut t = edit_of(with_text("no", 200.0));
+        // Under the pointer the letter stays where it is while it gets small.
+        let on = on_screen(&t, 250.0, 250.0);
+        pinch(&mut t, on, 0.5);
         let em = stands(&t).0;
-        open(&mut t);
+        assert!((em - 100.0).abs() < 2.0, "{way}: {em}");
+        open(&mut t, on);
         t.frames(4);
-        assert!(stands(&t).0 > em, "{way}");
+        assert!(stands(&t).0 > 300.0, "{way}: {} at {on:?}, {} is held", stands(&t).0, held(&t));
         if way == "a double click" {
             assert!(draws(&mut t), "{way}");
             continue;
@@ -2501,6 +2521,16 @@ fn a_drag_and_a_click_with_a_key_in_the_white_of_another_letter_leave_it() {
         t.frames(4);
         assert_eq!(held(&t), then, "{what}");
     }
+}
+
+/// A press on the black of a letter opens it also when the hand moves before it lets go, up to where the window sees a drag.
+#[test]
+fn a_shaky_click_opens_the_letter_whose_black_it_is_on() {
+    let mut t = edit_of(with_text("no", 400.0));
+    let at = on_screen(&t, 730.0, 250.0);
+    drag(&mut t, egui::PointerButton::Primary, at, at + vec2(4.0, 0.0));
+    t.frames(4);
+    assert_eq!(held(&t), "o");
 }
 
 /// The room of a letter opens it wherever the letter stands: a second time in the line, in another line, or with nothing drawn.
