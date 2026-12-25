@@ -50,7 +50,7 @@ fn above_foot(list: Rect) -> (Rect, Rect) {
 fn column(ui: &mut Ui, at: Rect, salt: &'static str, mut add: impl FnMut(&mut Ui)) {
     let inside = at.shrink2(vec2(part::DIALOG_SIDE, part::L));
     kit::part(ui, inside, salt, Layout::top_down(egui::Align::Min), |ui| {
-        ScrollArea::vertical().id_salt(salt).auto_shrink([false, false]).show(ui, |ui| {
+        ScrollArea::vertical().id_salt(kit::scroll_id(ui, salt)).auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(part::M, part::M);
             let _ = Stack::new().id_salt(salt).fill_width().gap(Gap::Stack).show(ui, |ui, _| add(ui));
         });
@@ -107,7 +107,7 @@ impl Rows<'_> {
         let total = self.count + usize::from(self.last.is_some());
         let memo = Id::unique(("prefs.rows", self.salt));
         let mut kept: Kept = ui.ctx().data(|data| data.get_temp(memo)).unwrap_or_default();
-        let mut scroll = ScrollArea::vertical().id_salt((self.salt, "rows")).auto_shrink([false, false]);
+        let mut scroll = ScrollArea::vertical().id_salt(kit::scroll_id(ui, (self.salt, "rows"))).auto_shrink([false, false]);
         if let Some(shown) = self.shown.filter(|shown| kept.shown != Some(*shown)) {
             let top = shown as f32 * one;
             let offset = if top < kept.offset { top } else { kept.offset.max(top + one - at.height()) };

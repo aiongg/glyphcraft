@@ -656,6 +656,33 @@ fn every_depth_shows_in_bitmap_strikes() {
     assert_eq!(depth.unwrap()["value"], "8");
 }
 
+/// No list of a dialog, with a search or without one, meets an id twice as it opens, while it is open and as its rows get
+/// fewer: egui would paint a warning over them.
+#[test]
+fn no_list_of_a_dialog_uses_an_id_twice() {
+    for (command, params, name, stands_at, other) in [
+        ("path.assignBackground", json!({"glyphs": ["A"]}), "Source", "This Font", "The File Below"),
+        ("bitmap.setStrikes", json!({}), "Pixels", "Black and White", "4 Grays"),
+    ] {
+        let mut t = NativeApp::on_a_screen();
+        t.ctx.options_mut(|options| options.warn_on_id_clash = true);
+        let window = opened(&mut t, "dialog.open", json!({"command": command, "params": params}));
+        t.focus(window);
+        t.frames(20);
+        let list = list_at(&t, window, name, stands_at);
+        click(&mut t, window, list);
+        t.frames(20);
+        assert!(names(&t, window, other), "{command}: the list opens");
+        if names(&t, window, "Find") {
+            t.window_frame(window, typed("file"));
+            t.frames(8);
+            assert!(names(&t, window, other) && !names(&t, window, stands_at), "{command}: the search finds one row");
+        }
+        let clashes = t.window(window, |window| window.clashes.clone());
+        assert!(clashes.is_empty(), "{command}: {clashes:?}");
+    }
+}
+
 /// The Layers tab opens at the layer the glyph shows and not at its first one.
 #[test]
 fn smart_glyph_settings_open_at_the_layer_that_shows() {

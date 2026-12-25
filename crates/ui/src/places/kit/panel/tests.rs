@@ -141,6 +141,29 @@ fn an_id_of_its_own_moves_nothing_under_a_control() {
     assert!(fixture.by_label("First").is_some());
 }
 
+/// craft measures the body of a popover or a dialog in the pass that shows it, at another place: egui would paint a warning
+/// over a list that has one id at both. Two measuring runs in a pass are apart too.
+#[test]
+fn a_list_that_is_measured_elsewhere_in_the_pass_uses_no_id_twice() {
+    let (fixture, _) = shown(|ui| {
+        ui.ctx().options_mut(|options| options.warn_on_id_clash = true);
+        for (top, measures) in [(200.0, true), (120.0, true), (0.0, false)] {
+            let at = Rect::from_min_size(ui.max_rect().min + vec2(0.0, top), vec2(200.0, 60.0));
+            // Each stands in the same scope, as the body of a popover does in every run.
+            let builder = UiBuilder::new().max_rect(at).id_salt("tests.body");
+            let mut body = ui.new_child(if measures { builder.sizing_pass().invisible() } else { builder });
+            long_list(&mut body, "tests.rows", 60.0, 9, |ui, nth| {
+                let rect = one(ui);
+                ui.painter().text(rect.min, egui::Align2::LEFT_TOP, format!("Row {nth}"), egui::FontId::default(), egui::Color32::BLACK);
+            });
+        }
+        None::<()>
+    });
+    assert!(has_text(&fixture, "Row 0"), "the list shows");
+    let clashes: Vec<&str> = fixture.texts().iter().map(|painted| painted.text.as_str()).filter(|text| text.contains(" use of ")).collect();
+    assert!(clashes.is_empty(), "{clashes:?}");
+}
+
 #[test]
 fn what_an_empty_list_says_has_a_name() {
     let (fixture, _) = shown(|ui| {
