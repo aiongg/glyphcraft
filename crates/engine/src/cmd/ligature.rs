@@ -8,19 +8,22 @@
 //! same rule again. Where no name does, as for letters of two sets, the rule is written into the feature on its own.
 
 use std::cmp::Reverse;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_components::compose::{composite_glyph, is_mark};
-use glyphcraft_features::EntryKind;
-use glyphcraft_features::auto::{AutoContext, POSITIONAL_SUFFIXES, place_of, rule_of_name};
+use glyphcraft_features::auto::{AutoContext, POSITIONAL_SUFFIXES, rule_of_name};
 use glyphcraft_features::registry::default_on;
-use glyphcraft_features::rules::edit;
+use glyphcraft_features::rules::sets::Sets as Classes;
+use glyphcraft_features::rules::{self, Build, Item, Place, Rule, RuleKind, edit};
+use glyphcraft_features::{EntryKind, EntryRef};
 use glyphcraft_model::glyphdata::{Direction as Written, GlyphData};
-use glyphcraft_model::{Alignment, Component, Font, Glyph, KernWrite, MAX_NAME_LEN, Shape, glyph_props, insert_by_sort_key};
+use glyphcraft_model::{Alignment, Component, Features, Font, Glyph, KernWrite, MAX_NAME_LEN, Shape, Snippet, glyph_props, insert_by_sort_key};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, KernIndex, Position, facing};
 use serde_json::{Value, json};
 
+use super::features_compile::snippet_of;
+use super::features_rules::{lookup_users, with_sets};
 use super::features_rules_edit::{Join, join_all};
 use super::glyph_alternate::follow;
 use super::*;
@@ -72,126 +75,132 @@ pub fn specs() -> Vec<CommandSpec> {
     ]
 }
 
+/// Glyphs any of which can stand at a place. Rules that name one class share it.
+type Set = Arc<Vec<String>>;
 /// The glyphs a rule takes at each place.
-type Sets = Vec<Vec<String>>;
+type Sets = Vec<Set>;
 
 /// A rule of the feature code, in an entry that is on.
 struct Read {
     id: String,
-    kind: String,
+    kind: RuleKind,
+    /// Empty for a rule that is neither a ligature nor one glyph for another.
     input: Sets,
     results: Sets,
     /// It changes its letters beside certain others only.
     beside: bool,
     /// It counts wherever its feature is on: for every language, and without a condition.
     everywhere: bool,
+    /// It is for one script, or for one kind of build.
+    narrow: bool,
     feature: String,
     /// The feature entry it stands in; `None` for shared code.
     entry: Option<usize>,
-    origin: String,
+    origin: &'static str,
     /// Why it can't be moved to another feature.
     why: Option<String>,
-    /// Its lookup, counted in the order they apply. Counts in a list of all rules only.
+    /// Its lookup, counted in the order they apply. Counts in a list of all [`CHANGES`] only.
     step: usize,
 }
 
 /// The kinds of rules that change letters, each of which ends the lookup before it.
-const CHANGES: [&str; 8] = ["single", "ligature", "multiple", "alternates", "delete", "contextual", "exception", "lookup"];
-
-fn strings(v: Option<&Value>) -> impl Iterator<Item = &str> {
-    v.and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str)
-}
-
-fn items<'v>(rule: &'v Value, key: &str) -> &'v [Value] {
-    rule.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default()
-}
+const CHANGES: [RuleKind; 8] = [
+    RuleKind::Single,
+    RuleKind::Ligature,
+    RuleKind::Multiple,
+    RuleKind::Alternates,
+    RuleKind::Delete,
+    RuleKind::Contextual,
+    RuleKind::Exception,
+    RuleKind::Lookup,
+];
 
 fn off(tag: &str) -> bool {
     !default_on(tag)
 }
 
-/// The rules of `kinds`, those that name `glyph` or all, in the order they apply. Those in included files are among them, those
-/// of entries that are turned off are not.
-fn read_rules(s: &mut Session, glyph: Option<&str>, kinds: &[&str]) -> Result<Vec<Read>> {
-    let mut out: Vec<Read> = Vec::new();
-    let mut lookup = String::new();
-    let mut step = 0usize;
-    let mut included = true;
-    let mut from = 0;
-    loop {
-        let mut asked = json!({
-            "kinds": kinds, "from": from, "limit": super::features_rules::MAX_PAGE, "glyphs": super::features_rules::MAX_SET_GLYPHS,
-            "included": included,
-        });
-        if let (Some(glyph), Some(asked)) = (glyph, asked.as_object_mut()) {
-            asked.insert("glyph".into(), json!(glyph));
-        }
-        let page = match s.execute("font.features.rules", &asked) {
-            // A file that can't be read leaves the code of the font.
-            Err(_) if included => {
-                included = false;
-                from = 0;
-                out.clear();
-                continue;
+/// The rules of `kinds` in the order they apply. Those in included files are among them, those of entries that are turned off
+/// are not.
+fn read_rules(s: &Session, kinds: &[RuleKind]) -> Result<Vec<Read>> {
+    let data = s.glyph_data()?;
+    let font = s.font()?;
+    let doc = s.doc()?;
+    let dir = doc.path.as_deref().and_then(super::shared::source_feature_dir);
+    let from = super::features_compile::Includes { dir: dir.as_deref(), texts: doc.changed_includes() };
+    // A file that can't be read leaves the code of the font.
+    let placed = super::features_io::with_files(&font.features, &from).ok();
+    let features: &Features = placed.as_ref().map_or(&font.features, |placed| &placed.features);
+    let read = rules::read_all(features);
+    let users = lookup_users(&read, features);
+    Ok(with_sets(font, &data, features, &read, |classes| {
+        let mut out = Vec::new();
+        let mut last: Option<(EntryRef, RuleKind, Arc<Place>)> = None;
+        let mut step = 0usize;
+        for (entry, rules) in &read {
+            let Some(snippet) = snippet_of(features, *entry).filter(|e| !e.disabled) else { continue };
+            let included = placed.as_ref().is_some_and(|placed| placed.entries.contains(entry));
+            for rule in rules.rules.iter().filter(|r| kinds.contains(&r.kind)) {
+                let same = last.as_ref().is_some_and(|(e, kind, place)| e == entry && *kind == rule.kind && *place == rule.place);
+                if !same {
+                    last = Some((*entry, rule.kind, Arc::clone(&rule.place)));
+                    step = step.saturating_add(1);
+                }
+                let used = rule.place.lookup.as_ref().and_then(|lookup| users.get(lookup));
+                out.extend(Read::of(rule, snippet, included, used, classes, step));
             }
-            page => page?,
-        };
-        for rule in items(&page, "rules").iter().filter(|rule| rule.get("disabled") != Some(&json!(true))) {
-            let of = |key: &str| rule.get(key).cloned().unwrap_or_default();
-            let entry = |key: &str| rule.pointer(key).cloned().unwrap_or_default();
-            let kind = of("kind");
-            let here =
-                json!([entry("/entry/kind"), entry("/entry/index"), kind, of("lookup"), of("flags"), of("script"), of("languages"), of("condition")]);
-            let here = here.to_string();
-            if here != lookup {
-                lookup = here;
-                step = step.saturating_add(1);
-            }
-            out.extend(Read::of(rule, step));
         }
-        match page.get("next").and_then(Value::as_u64).filter(|next| *next > from) {
-            Some(next) => from = next,
-            None => return Ok(out),
-        }
-    }
+        out
+    }))
 }
 
 impl Read {
     /// `None` for a rule no feature runs.
-    fn of(rule: &Value, step: usize) -> Option<Read> {
-        let text = |key: &str| rule.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
-        let sets = |key: &str| -> Sets { items(rule, key).iter().map(|set| strings(set.get("glyphs")).map(str::to_string).collect()).collect() };
-        let whole = items(rule, "input").iter().all(|set| {
-            let count = set.get("count").and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok());
-            set.get("complete") == Some(&json!(true)) && count == Some(items(set, "glyphs").len())
-        });
-        let languages = items(rule, "languages");
+    fn of(rule: &Rule, snippet: &Snippet, included: bool, used: Option<&BTreeSet<String>>, classes: &mut Classes<'_>, step: usize) -> Option<Read> {
+        let place = &rule.place;
         // The feature it is written in, else one that runs its lookup, first one that is on by default.
-        let used: Vec<&str> = strings(rule.get("usedIn")).collect();
-        let feature = rule.get("feature").and_then(Value::as_str).or_else(|| used.iter().find(|t| !off(t)).or_else(|| used.first()).copied())?;
-        let index = rule.pointer("/entry/index").and_then(Value::as_u64).and_then(|i| usize::try_from(i).ok());
-        let entry = index.filter(|_| rule.pointer("/entry/kind").and_then(Value::as_str) == Some("feature"));
-        let origin = text("origin");
-        let why = if rule.get("included") == Some(&json!(true)) {
+        let used = || used.into_iter().flatten().map(String::as_str);
+        let feature = place.feature.as_deref().or_else(|| used().find(|tag| !off(tag))).or_else(|| used().next())?;
+        let mut whole = true;
+        let mut sets = |items: &[Item]| -> Sets {
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                let set = classes.item(rule.entry, &snippet.code, item);
+                whole &= set.complete;
+                out.push(set.names);
+            }
+            out
+        };
+        let results = sets(&rule.results);
+        let simple = [RuleKind::Single, RuleKind::Ligature, RuleKind::Alternates].contains(&rule.kind);
+        let input = if simple { sets(&rule.pattern.input) } else { Vec::new() };
+        let entry = (rule.entry.kind == EntryKind::Feature).then_some(rule.entry.index);
+        let narrow = place.script.is_some() || place.build != Build::Every;
+        let origin = match (snippet.automatic, &rule.maker) {
+            (true, _) => "generated",
+            (false, Some(_)) => "app",
+            (false, None) => "hand",
+        };
+        let why = if included {
             Some("its rule stands in a file the feature code includes".to_string())
         } else if entry.is_none() {
             Some("its rule stands in code that features share: change it in Features".to_string())
-        } else if origin == "generated" {
+        } else if snippet.automatic {
             (!FEATURES.contains(&feature)).then(|| format!("the app writes its rule into `{feature}` because of its name"))
-        } else if rule.get("editable") != Some(&json!(true)) {
-            Some(text("why"))
+        } else if narrow {
+            Some("its rule is for one script or one kind of build: change it in Features".to_string())
         } else if !whole {
             Some("its rule names glyphs the font does not have, or too many: change it in Features".to_string())
         } else {
             None
         };
         Some(Read {
-            id: text("id"),
-            kind: text("kind"),
-            input: sets("input"),
-            results: sets("results"),
-            beside: !items(rule, "before").is_empty() || !items(rule, "after").is_empty(),
-            everywhere: rule.get("condition").is_none_or(Value::is_null) && (languages.is_empty() || languages.iter().any(|l| l == "dflt")),
+            id: rule.id.clone(),
+            kind: rule.kind,
+            input,
+            results,
+            beside: !rule.pattern.before.is_empty() || !rule.pattern.after.is_empty(),
+            everywhere: place.condition.is_none() && (place.languages.is_empty() || place.languages.iter().any(|l| l == "dflt")),
+            narrow,
             feature: feature.to_string(),
             entry,
             origin,
@@ -203,7 +212,7 @@ impl Read {
     /// The ligature it makes of the letters it takes, wherever they stand side by side.
     fn joins(&self) -> Option<&str> {
         match self.results.as_slice() {
-            [set] if self.kind == "ligature" && !self.beside && self.everywhere => match set.as_slice() {
+            [set] if self.kind == RuleKind::Ligature && !self.beside && self.everywhere => match set.as_slice() {
                 [made] => Some(made),
                 _ => None,
             },
@@ -214,7 +223,7 @@ impl Read {
     /// The glyph that becomes the alternate `made`.
     fn source(&self, made: &str) -> Option<&str> {
         let ([from], [to]) = (self.input.as_slice(), self.results.as_slice()) else { return None };
-        if !self.everywhere || !["single", "alternates"].contains(&self.kind.as_str()) {
+        if !self.everywhere || ![RuleKind::Single, RuleKind::Alternates].contains(&self.kind) {
             return None;
         }
         let at = to.iter().position(|name| name == made)?;
@@ -228,7 +237,7 @@ impl Read {
             letters,
             input: self.input.clone(),
             feature: self.feature.clone(),
-            origin: self.origin.clone(),
+            origin: self.origin,
             why: self.why.clone(),
         })
     }
@@ -241,12 +250,12 @@ struct Found {
     letters: Vec<String>,
     input: Sets,
     feature: String,
-    origin: String,
+    origin: &'static str,
     /// Why its feature can't be changed.
     why: Option<String>,
 }
 
-fn takes(input: &[Vec<String>], letters: &[String]) -> bool {
+fn takes(input: &[Set], letters: &[String]) -> bool {
     input.len() == letters.len() && input.iter().zip(letters).all(|(set, letter)| set.contains(letter))
 }
 
@@ -257,8 +266,8 @@ fn sorted(mut found: Vec<Found>) -> Vec<Found> {
 }
 
 /// The rules that join letters into `glyph`.
-fn made_of(s: &mut Session, glyph: &str) -> Result<Vec<Found>> {
-    let rules = read_rules(s, Some(glyph), &["ligature"])?;
+fn made_of(s: &Session, glyph: &str) -> Result<Vec<Found>> {
+    let rules = read_rules(s, &[RuleKind::Ligature])?;
     let first = |r: &Read| -> Vec<String> { r.input.iter().filter_map(|set| set.first().cloned()).collect() };
     Ok(sorted(rules.iter().filter(|r| r.joins() == Some(glyph)).filter_map(|r| r.found(first(r))).collect()))
 }
@@ -269,15 +278,16 @@ fn joining(rules: &[Read], letters: &[String]) -> Vec<Found> {
 }
 
 /// The rules that join exactly `letters`.
-fn made_from(s: &mut Session, letters: &[String]) -> Result<Vec<Found>> {
-    let Some(first) = letters.first() else { return Ok(Vec::new()) };
-    Ok(joining(&read_rules(s, Some(first), &["ligature"])?, letters))
+fn made_from(s: &Session, letters: &[String]) -> Result<Vec<Found>> {
+    Ok(joining(&read_rules(s, &[RuleKind::Ligature])?, letters))
 }
 
 /// The longest ligature a rule makes of the letter `at` a place of `letters` and those beside it.
-fn around(s: &mut Session, letters: &[String], at: usize) -> Result<Option<Found>> {
-    let Some(named) = letters.get(at) else { return Ok(None) };
-    let rules = read_rules(s, Some(named), &["ligature"])?;
+fn around(s: &Session, letters: &[String], at: usize) -> Result<Option<Found>> {
+    if letters.get(at).is_none() {
+        return Ok(None);
+    }
+    let rules = read_rules(s, &[RuleKind::Ligature])?;
     let there = |r: &Read| {
         let first = at.saturating_add(1).saturating_sub(r.input.len());
         let some = (first..=at).filter_map(|from| letters.get(from..from.checked_add(r.input.len())?)).find(|some| takes(&r.input, some))?;
@@ -295,7 +305,7 @@ fn auto(s: &Session, p: &Params) -> Result<(Arc<GlyphData>, AutoContext)> {
 }
 
 /// `names` with every ligature taken apart into its letters.
-fn letters_of(s: &mut Session, cx: &AutoContext, data: &GlyphData, names: Vec<String>, deep: usize) -> Result<Vec<String>> {
+fn letters_of(s: &Session, cx: &AutoContext, data: &GlyphData, names: Vec<String>, deep: usize) -> Result<Vec<String>> {
     let mut out = Vec::new();
     for name in names {
         if out.len() > MAX_LETTERS {
@@ -531,7 +541,7 @@ struct Wanted {
 
 impl Wanted {
     fn of(letters: &[String], glyph: &str) -> Wanted {
-        Wanted { input: letters.iter().map(|letter| vec![letter.clone()]).collect(), glyph: glyph.to_string() }
+        Wanted { input: letters.iter().map(|letter| Arc::new(vec![letter.clone()])).collect(), glyph: glyph.to_string() }
     }
 
     /// Its letters, where the rule takes one glyph at each place.
@@ -544,10 +554,16 @@ impl Wanted {
 /// become it: `f i` is an `fi` from then on.
 fn makers<'r>(rules: &'r [Read], font: &Font) -> HashMap<&'r str, usize> {
     let mut out: HashMap<&str, usize> = HashMap::new();
+    // A class many rules name is gone through once for an entry.
+    let mut seen = HashSet::new();
     for rule in rules.iter().filter(|r| r.everywhere) {
         let Some(entry) = rule.entry else { continue };
-        for made in rule.results.iter().flatten() {
-            if rule.kind == "ligature" || font.glyph(made).is_some_and(|g| g.unicodes.is_empty()) {
+        let joins = rule.kind == RuleKind::Ligature;
+        for set in &rule.results {
+            if !seen.insert((Arc::as_ptr(set), entry, joins)) {
+                continue;
+            }
+            for made in set.iter().filter(|made| joins || font.glyph(made).is_some_and(|g| g.unicodes.is_empty())) {
                 let last = out.entry(made.as_str()).or_insert(entry);
                 *last = (*last).max(entry);
             }
@@ -557,8 +573,8 @@ fn makers<'r>(rules: &'r [Read], font: &Font) -> HashMap<&'r str, usize> {
 }
 
 /// The entry behind which a rule that takes `input` has to stand, because a letter is made there.
-fn made_in(makers: &HashMap<&str, usize>, input: &[Vec<String>]) -> Option<usize> {
-    input.iter().flatten().filter_map(|name| makers.get(name.as_str())).max().copied()
+fn made_in(makers: &HashMap<&str, usize>, input: &[Set]) -> Option<usize> {
+    input.iter().flat_map(|set| set.iter()).filter_map(|name| makers.get(name.as_str())).max().copied()
 }
 
 /// The entry of `tag` that the app writes, and is on.
@@ -568,14 +584,16 @@ fn generated_entry(font: &Font, tag: &str) -> Option<usize> {
 
 /// Has the feature `tag` join the letters of each of `wanted`. When it fails, some of it may be written: the caller takes it back.
 fn write_rules(s: &mut Session, p: &Params, cx: &AutoContext, data: &GlyphData, tag: &str, wanted: &[Wanted]) -> Result<()> {
-    let by_hand = super::glyph_alternate::written(s, tag)?.in_prefix;
-    let mut rules = read_rules(s, None, &CHANGES)?;
+    let mut rules = read_rules(s, &CHANGES)?;
     let own = generated_entry(s.font()?, tag);
     let (generated, rest): (Vec<&Wanted>, Vec<&Wanted>) = {
         let font = s.font()?;
         let entries = &font.features.features;
-        let by_hand = by_hand || entries.iter().any(|e| e.name == tag && !e.automatic && !e.disabled);
-        let place = own.unwrap_or_else(|| place_of(entries, EntryKind::Feature, tag));
+        // Shared code can hold a block of the feature.
+        let by_hand =
+            rules.iter().any(|r| r.entry.is_none() && r.feature == tag) || entries.iter().any(|e| e.name == tag && !e.automatic && !e.disabled);
+        // A new entry comes last.
+        let place = own.unwrap_or(entries.len());
         let made = makers(&rules, font);
         wanted.iter().partition(|one| {
             (own.is_some() || !by_hand)
@@ -588,7 +606,7 @@ fn write_rules(s: &mut Session, p: &Params, cx: &AutoContext, data: &GlyphData, 
             Some(index) => s.execute("font.features.updateEntry", &json!({"kind": "feature", "name": tag, "index": index}))?,
             None => s.execute("font.features.addFeature", &json!({"tag": tag, "automatic": true}))?,
         };
-        rules = read_rules(s, None, &CHANGES)?;
+        rules = read_rules(s, &CHANGES)?;
     }
     let lacks_rule = |one: &&Wanted| !rules.iter().any(|r| r.feature == tag && r.joins() == Some(one.glyph.as_str()) && r.input == one.input);
     let new: Vec<Join> = {
@@ -605,7 +623,7 @@ fn write_rules(s: &mut Session, p: &Params, cx: &AutoContext, data: &GlyphData, 
     };
     if !new.is_empty() {
         join_all(s, p, LABEL, MAKER, &new)?;
-        rules = read_rules(s, None, &CHANGES)?;
+        rules = read_rules(s, &CHANGES)?;
     }
     let bridges = bridges(s.font()?, &rules, tag, wanted);
     join_all(s, p, LABEL, MAKER, &bridges)?;
@@ -614,8 +632,8 @@ fn write_rules(s: &mut Session, p: &Params, cx: &AutoContext, data: &GlyphData, 
 
 // ── Letters that are joined already ─────────────────────────────────────────────────────────────
 
-/// Most forms of one row of letters that get a rule, and most comparisons of rules that look for them: what is left after them
-/// stays as it is written.
+/// Most forms of one row of letters that get a rule, and most glyphs that are looked at to find them: what is left after them stays
+/// as it is written.
 const MAX_FORMS: usize = 8;
 const MAX_COMPARED: usize = 4_000_000;
 /// Rules that take more glyphs than this, all places together, are left out of it.
@@ -641,7 +659,7 @@ impl<'r> Lookups<'r> {
         let mut new = HashSet::new();
         for (i, rule) in rules.iter().enumerate() {
             let Some(glyph) = rule.joins().filter(|_| is_small(&rule.input)) else { continue };
-            for name in rule.input.first().into_iter().flatten() {
+            for name in rule.input.first().into_iter().flat_map(|set| set.iter()) {
                 first.entry(name.as_str()).or_default().push(i);
             }
             if rule.feature == tag && asked.contains(&(glyph, &rule.input)) {
@@ -655,53 +673,75 @@ impl<'r> Lookups<'r> {
         self.rules.get(i).map_or(usize::MAX, |r| r.step)
     }
 
-    /// The rules of the lookup `step` that can begin with one of `names`.
-    fn at<'a>(&'a self, step: usize, names: &'a [String]) -> impl Iterator<Item = (usize, &'r Read)> + 'a {
-        names.iter().filter_map(move |name| self.first.get(name.as_str())).flat_map(move |all| {
-            let from = all.partition_point(|i| self.step(*i) < step);
-            all.iter().skip(from).take_while(move |i| self.step(**i) == step).filter_map(move |i| Some((*i, self.rules.get(*i)?)))
-        })
+    /// The rules of the lookup `step` that can join letters of `row` from its first one on, when that is `name`: the longest ones.
+    fn longest(&mut self, step: usize, name: &str, row: &[Set]) -> Vec<(usize, &'r Read)> {
+        let rules = self.rules;
+        let all = self.first.get(name).map(Vec::as_slice).unwrap_or_default();
+        let from = all.partition_point(|i| self.step(*i) < step);
+        let here = all.iter().skip(from).filter_map(|i| Some((*i, rules.get(*i)?))).take_while(|(_, rule)| rule.step == step);
+        let mut out: Vec<(usize, &'r Read)> = Vec::new();
+        let mut looked = 0usize;
+        for (i, rule) in here {
+            looked = looked.saturating_add(size(&rule.input));
+            let many = out.first().map_or(0, |(_, longest)| longest.input.len());
+            let meets = |(a, b): (&Set, &Set)| Arc::ptr_eq(a, b) || a.iter().any(|name| b.contains(name));
+            let fits = rule.input.len() >= many && rule.input.len() <= row.len() && rule.input.iter().zip(row).skip(1).all(meets);
+            if fits {
+                if rule.input.len() > many {
+                    out.clear();
+                }
+                out.push((i, rule));
+            }
+        }
+        self.left = self.left.saturating_sub(looked);
+        out
     }
 
     /// The first lookup from `step` on that can begin with a letter of `sets`.
-    fn next(&self, step: usize, sets: &[Vec<String>]) -> Option<usize> {
+    fn next(&self, step: usize, sets: &[Set]) -> Option<usize> {
         let of = |name: &String| {
             let all = self.first.get(name.as_str())?;
             all.get(all.partition_point(|i| self.step(*i) < step)).map(|i| self.step(*i))
         };
-        sets.iter().flatten().filter_map(of).min()
+        sets.iter().flat_map(|set| set.iter()).filter_map(of).min()
     }
 
-    /// `form` after the lookup `step`, which goes from its first letter to its last and takes the longest row it can.
-    /// `None` where it joins none of them.
-    fn applied(&mut self, step: usize, (sets, by_new): &Form) -> Option<Form> {
-        let (mut out, mut by_new, mut joined, mut at) = (Vec::with_capacity(sets.len()), *by_new, false, 0usize);
-        while let Some(rest) = sets.get(at..).filter(|rest| !rest.is_empty()) {
-            let here = rest.first()?;
-            let mut longest: Option<(usize, &Read)> = None;
-            let mut compared = 0usize;
-            for (i, rule) in self.at(step, here) {
-                compared = compared.saturating_add(1);
-                let meets = |(a, b): (&Vec<String>, &Vec<String>)| a.iter().any(|name| b.contains(name));
-                let fits = rule.input.len() <= rest.len() && rule.input.iter().zip(rest).all(meets);
-                if fits && longest.is_none_or(|(_, l)| rule.input.len() > l.input.len()) {
-                    longest = Some((i, rule));
+    /// What the lookup `step` makes of `form`. It goes from the first letter to the last and takes the longest row it can; letters
+    /// of one place that become different glyphs stay together where their rows are equally long. None where it joins no letters.
+    fn applied(&mut self, step: usize, (sets, by_new): &Form) -> Vec<Form> {
+        let mut out: Vec<Form> = Vec::new();
+        // Each with how far into `sets` it is, and whether something was joined.
+        let mut open: Vec<(Form, usize, bool)> = vec![((Sets::new(), *by_new), 0, false)];
+        while let Some(((row, by_new), at, joined)) = open.pop() {
+            let rest = sets.get(at..).unwrap_or_default();
+            let Some(here) = rest.first() else {
+                if joined {
+                    out.push((row, by_new));
+                }
+                continue;
+            };
+            let mut made: BTreeMap<usize, (Vec<String>, bool)> = BTreeMap::new();
+            let mut stays = false;
+            for name in here.iter() {
+                let longest = self.longest(step, name, rest);
+                stays |= longest.is_empty();
+                for (i, rule) in longest {
+                    let (glyphs, is_new) = made.entry(rule.input.len()).or_default();
+                    *is_new |= self.new.contains(&i);
+                    glyphs.extend(rule.joins().filter(|glyph| !glyphs.iter().any(|name| name == glyph)).map(str::to_string));
                 }
             }
-            self.left = self.left.saturating_sub(compared);
-            match longest.and_then(|(i, rule)| Some((i, rule.joins()?, rule.input.len()))) {
-                Some((i, glyph, many)) => {
-                    out.push(vec![glyph.to_string()]);
-                    (by_new, joined) = (by_new || self.new.contains(&i), true);
-                    at = at.saturating_add(many.max(1));
+            let with = |set: Set| -> Sets { row.iter().cloned().chain([set]).collect() };
+            for (many, (glyphs, is_new)) in made {
+                if out.len().saturating_add(open.len()) < MAX_FORMS {
+                    open.push(((with(Arc::new(glyphs)), by_new || is_new), at.saturating_add(many.max(1)), true));
                 }
-                None => {
-                    out.push(here.clone());
-                    at = at.saturating_add(1);
-                }
+            }
+            if stays {
+                open.push(((with(Arc::clone(here)), by_new), at.saturating_add(1), joined));
             }
         }
-        joined.then_some((out, by_new))
+        out
     }
 
     /// What the lookups before `own` may have made of the letters it takes. A feature can be off, so each lookup leaves the
@@ -710,8 +750,9 @@ impl<'r> Lookups<'r> {
         let mut out: Vec<Form> = vec![(own.input.clone(), false)];
         let mut from = 0;
         while self.left > 0 {
+            self.left = self.left.saturating_sub(out.iter().map(|(sets, _)| size(sets)).fold(0, usize::saturating_add));
             let Some(step) = out.iter().filter_map(|(sets, _)| self.next(from, sets)).min().filter(|step| *step < own.step) else { break };
-            let more: Vec<Form> = out.iter().filter_map(|form| self.applied(step, form)).collect();
+            let more: Vec<Form> = out.iter().flat_map(|form| self.applied(step, form)).collect();
             for form in more {
                 if out.len() <= MAX_FORMS && form.0.len() > 1 && !out.iter().any(|(sets, _)| *sets == form.0) {
                     out.push(form);
@@ -723,8 +764,12 @@ impl<'r> Lookups<'r> {
     }
 }
 
-fn is_small(sets: &[Vec<String>]) -> bool {
-    sets.iter().map(Vec::len).fold(0, usize::saturating_add) <= MAX_TAKEN
+fn size(sets: &[Set]) -> usize {
+    sets.iter().map(|set| set.len()).fold(0, usize::saturating_add)
+}
+
+fn is_small(sets: &[Set]) -> bool {
+    size(sets) <= MAX_TAKEN
 }
 
 /// The rules a font needs beside those just written into `tag`, because a lookup that comes earlier joins some of the letters:
@@ -732,15 +777,15 @@ fn is_small(sets: &[Vec<String>]) -> bool {
 /// before.
 fn bridges(font: &Font, rules: &[Read], tag: &str, wanted: &[Wanted]) -> Vec<Join> {
     let mut lookups = Lookups::new(rules, tag, wanted);
-    let touched: HashSet<&str> = wanted.iter().flat_map(|one| one.input.iter().flatten()).map(String::as_str).collect();
+    let touched: HashSet<&str> = wanted.iter().flat_map(|one| &one.input).flat_map(|set| set.iter()).map(String::as_str).collect();
     let mut ruled: HashSet<Sets> = rules.iter().filter(|r| r.joins().is_some()).map(|r| r.input.clone()).collect();
     let made = makers(rules, font);
     let mut out = Vec::new();
     for (i, own) in rules.iter().enumerate() {
         let Some(glyph) = own.joins().filter(|_| own.input.len() > 2 && is_small(&own.input)) else { continue };
         let is_new = lookups.new.contains(&i);
-        let ours = own.why.is_none() && FEATURES.contains(&own.feature.as_str());
-        if !is_new && !(ours && own.input.iter().flatten().any(|name| touched.contains(name.as_str()))) {
+        let ours = !own.narrow && FEATURES.contains(&own.feature.as_str());
+        if !is_new && !(ours && own.input.iter().flat_map(|set| set.iter()).any(|name| touched.contains(name.as_str()))) {
             continue;
         }
         for (input, by_new) in lookups.forms(own) {
@@ -784,6 +829,20 @@ fn joined_before(rules: &[Read], font: &Font, tag: &str, letters: &[String]) -> 
     })
 }
 
+/// Rows of letters with every glyph of `input` in one of them.
+fn rows_of(input: &[Set]) -> Vec<Vec<String>> {
+    let first: Vec<String> = input.iter().filter_map(|set| set.first().cloned()).collect();
+    let mut out = vec![first.clone()];
+    if first.len() == input.len() && is_small(input) {
+        for (at, set) in input.iter().enumerate() {
+            for name in set.iter().skip(1) {
+                out.push(first.iter().enumerate().map(|(i, one)| if i == at { name.clone() } else { one.clone() }).collect());
+            }
+        }
+    }
+    out
+}
+
 /// Why the feature `tag` takes no rule, if it doesn't.
 fn turned_off(font: &Font, tag: &str) -> Option<String> {
     let mut entries = font.features.features.iter().filter(|e| e.name == tag).peekable();
@@ -802,11 +861,15 @@ pub(super) fn lead_to(s: &mut Session, p: &Params, added: &[String]) -> Result<(
         if wanted.is_empty() {
             continue;
         }
-        let rules = read_rules(s, None, &["ligature"])?;
+        let rules = read_rules(s, &CHANGES)?;
+        let font = s.font()?;
         wanted.retain(|(letters, name)| {
             let there = joining(&rules, letters);
             hidden.extend(there.first().filter(|f| f.glyph == **name && off(&f.feature)).map(|f| f.glyph.clone()));
-            there.is_empty()
+            let why = joined_before(&rules, font, tag, letters).filter(|_| there.is_empty());
+            let takes_rule = there.is_empty() && why.is_none();
+            refused.extend(why.map(|why| format!("no rule makes `{name}`: {why}")));
+            takes_rule
         });
         if wanted.is_empty() {
             continue;
@@ -889,7 +952,7 @@ fn make(s: &mut Session, v: &Value) -> Result<Value> {
     if glyph.len() > MAX_NAME_LEN {
         return Err(p.bad(format!("the name `{glyph}` is too long")));
     }
-    let rules = read_rules(s, None, &CHANGES)?;
+    let rules = read_rules(s, &CHANGES)?;
     if let Some(why) = joined_before(&rules, s.font()?, tag, &letters) {
         return Err(p.bad(why));
     }
@@ -938,16 +1001,21 @@ fn set_feature(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(why));
     }
     // One for certain places only would stay behind and go on making the glyph there.
-    let elsewhere = read_rules(s, Some(&was), &["ligature", "contextual"])?.into_iter().find(|r| {
+    let elsewhere = read_rules(s, &[RuleKind::Ligature, RuleKind::Contextual])?.into_iter().find(|r| {
         // Update writes generated rules by the name.
         let stays = r.origin != "generated" || !FEATURES.contains(&r.feature.as_str());
-        stays && r.joins().is_none() && r.results.iter().flatten().any(|name| *name == was) && from.as_ref().is_none_or(|from| r.feature == *from)
+        stays && r.joins().is_none() && r.results.iter().any(|set| set.contains(&was)) && from.as_ref().is_none_or(|from| r.feature == *from)
     });
     if let Some(rule) = elsewhere {
         return Err(p.bad(format!(
             "a rule in `{}` makes `{was}` for one language, under a condition or beside certain letters: change it in Features",
             rule.feature
         )));
+    }
+    let others: Vec<Read> = read_rules(s, &CHANGES)?.into_iter().filter(|r| r.joins() != Some(was.as_str())).collect();
+    let font = s.font()?;
+    if let Some(why) = inputs.iter().flat_map(|input| rows_of(input)).find_map(|row| joined_before(&others, font, to, &row)) {
+        return Err(p.bad(why));
     }
     // A name generated code reads as a ligature would put it back where it was.
     let glyph = match &by_name {

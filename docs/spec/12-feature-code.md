@@ -1004,10 +1004,10 @@ rules.
   is written beside the generated code.
 - **A generated entry** that can say the rule is generated again. A feature that has no entry gets a
   generated one.
-- **A written entry** gets the rule from `font.features.addRule`, and the rest of its code stays.
+- **A written entry** gets the rule among those of the app, and the rest of its code stays.
   Generated code is never taken over: a rule it can't say goes into a second, written entry of the
   same feature, behind the generated one.
-- **Alternates.** Generated `liga` and `dlig` stand before the features that make alternates, such
+- **Alternates.** Update puts generated `liga` and `dlig` before the features that make alternates, such
   as `ss01`, so a rule there for alternate letters would never apply. It goes into a written entry
   of the feature behind the one that makes the letters. Where a feature that is on joins the plain
   letters before the alternates are made, no rule can work, and the ligature is refused.
@@ -1022,7 +1022,7 @@ rules.
   the glyph where its name decides the feature (`t_t.liga` is `t_t` in `dlig`) and writes the rule
   into the new one as above. A generated entry that is left empty is taken out. A rule in shared or
   included code is not moved, and neither is a ligature that a rule of the same feature makes for
-  one language, under a condition or beside certain letters only. Every glyph a rule takes goes
+  one language, one script or one kind of build, under a condition or beside certain letters only. Every glyph a rule takes goes
   with it.
 - **A feature that is turned off** takes no rule.
 

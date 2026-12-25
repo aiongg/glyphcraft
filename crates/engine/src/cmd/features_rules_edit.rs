@@ -11,7 +11,7 @@
 //! `font.features.holdException`. Where the stored code has errors already, only an error in the
 //! edited rule refuses the edit, so broken code can be mended rule by rule.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -224,7 +224,8 @@ fn turned_on(features: &Features, entries: &[EntryRef]) -> Features {
 pub(super) fn accept(s: &Session, p: &Params, next: &Features, edits: &[EditedEntry], says: &str) -> Result<Vec<String>> {
     let font = s.font()?;
     let cx = check_context(s)?;
-    let entries: Vec<EntryRef> = edits.iter().map(|(entry, _)| *entry).collect();
+    let mut entries: Vec<EntryRef> = edits.iter().map(|(entry, _)| *entry).collect();
+    entries.dedup();
     let builds = builds(font, next, &entries)?;
     let in_rule = |d: &EntryDiagnostic| {
         edits.iter().any(|(entry, rule)| match (&d.place, rule) {
@@ -423,16 +424,17 @@ pub(super) struct Join {
     /// The feature entry it has to come after, or stand at the end of.
     pub behind: Option<usize>,
     /// The glyphs it takes at each place.
-    pub input: Vec<Vec<String>>,
+    pub input: Vec<Arc<Vec<String>>>,
     pub glyph: String,
 }
 
-/// Where `now` is not as `was`.
-fn changed(was: &str, now: &str) -> Range<usize> {
-    let same = |a: &mut dyn Iterator<Item = (u8, u8)>| a.take_while(|(a, b)| a == b).count();
-    let start = same(&mut was.bytes().zip(now.bytes()));
-    let end = same(&mut was.bytes().rev().zip(now.bytes().rev()));
-    start..now.len().saturating_sub(end.min(was.len().min(now.len()).saturating_sub(start)))
+/// Where the rules of `now`, an entry, stand that `was`, its code before, does not have.
+fn new_rules(entry: EntryRef, was: String, now: &Snippet) -> Vec<Range<usize>> {
+    let was = Snippet { name: now.name.clone(), code: was, ..Snippet::default() };
+    let before = rules::read(entry, &was, "", MAX_RULES);
+    let had: HashSet<&str> = before.rules.iter().filter_map(|r| was.code.get(r.span.clone())).collect();
+    let is_new = |span: &Range<usize>| now.code.get(span.clone()).is_some_and(|text| !had.contains(text));
+    rules::read(entry, now, "", MAX_RULES).rules.into_iter().map(|r| r.span).filter(is_new).collect()
 }
 
 /// Writes the rules `new`, made by `maker`, into code written by hand: each into the first entry of its feature that comes late
@@ -462,7 +464,7 @@ pub(super) fn join_all(s: &mut Session, p: &Params, label: &str, maker: &str, ne
         };
         let entry = EntryRef { kind: EntryKind::Feature, index };
         let snippet = snippet_mut(&mut next, entry, p.command())?;
-        let spelled = |set: &Vec<String>| match set.as_slice() {
+        let spelled = |set: &Arc<Vec<String>>| match set.as_slice() {
             [one] => edit::letter(one),
             many => Some(edit::letters(&many.iter().map(|name| edit::letter(name)).collect::<Option<Vec<_>>>()?)),
         };
@@ -479,15 +481,15 @@ pub(super) fn join_all(s: &mut Session, p: &Params, label: &str, maker: &str, ne
         let was = std::mem::replace(&mut snippet.code, edited.code);
         touched.entry(index).or_insert(was);
     }
-    let mut edits: Vec<EditedEntry> = Vec::with_capacity(touched.len());
-    for (index, was) in &touched {
-        let entry = EntryRef { kind: EntryKind::Feature, index: *index };
+    let mut edits: Vec<EditedEntry> = Vec::with_capacity(new.len());
+    for (index, was) in touched {
+        let entry = EntryRef { kind: EntryKind::Feature, index };
         settle(s, &mut next, entry, 0, &|_| false)?;
-        let now = snippet_of(&next, entry).map(|e| e.code.as_str()).unwrap_or_default();
-        if now.len() > MAX_ENTRY_BYTES {
+        let now = snippet_of(&next, entry).ok_or_else(|| p.bad("the entry is gone"))?;
+        if now.code.len() > MAX_ENTRY_BYTES {
             return Err(p.bad(format!("the code would be longer than the {MAX_ENTRY_BYTES} bytes one entry may hold")));
         }
-        edits.push((entry, Some(changed(was, now))));
+        edits.extend(new_rules(entry, was, now).into_iter().map(|rule| (entry, Some(rule))));
     }
     let says = match new {
         [one] => format!("the rule for `{}` does not compile", one.glyph),

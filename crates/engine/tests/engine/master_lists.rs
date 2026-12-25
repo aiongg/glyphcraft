@@ -206,7 +206,9 @@ fn a_list_a_master_states_takes_the_place_of_the_fonts() {
                 let mut without = font.clone();
                 let info = Arc::make_mut(&mut without.info);
                 info.params.0.retain(|p| !is_part(p));
-                ["familyNames", "designers"].map(|key| info.properties.remove(key));
+                for key in ["familyNames", "designers"] {
+                    info.properties.remove(key);
+                }
                 let left = if bold.is_some() { bolds.clone() } else { Lists::default() };
                 // A list that says the same as the font's is not stated twice.
                 if bold.map(|b| &b.1) != light.map(|l| &l.1) {
@@ -218,7 +220,9 @@ fn a_list_a_master_states_takes_the_place_of_the_fonts() {
                 let mut without = font.clone();
                 let own = &mut Arc::make_mut(&mut without.masters)[1];
                 own.params.0.retain(|p| !is_part(p));
-                ["familyNames", "designers"].map(|key| own.properties.remove(key));
+                for key in ["familyNames", "designers"] {
+                    own.properties.remove(key);
+                }
                 assert_eq!(lists(&without), (fonts.clone(), fonts.clone()), "without Bold's, {of}");
                 assert_eq!(lists(&reread(&without)), (fonts.clone(), fonts.clone()), "without Bold's, saved, {of}");
             }
