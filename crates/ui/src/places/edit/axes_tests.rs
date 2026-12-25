@@ -12,9 +12,8 @@ use serde_json::{Value, json};
 
 use super::texts::{RECORD, Spot, TextId, read_texts, reader, spell};
 use super::{Canvas, Edit, EditState, Place, PlaceCx, Reads};
-use crate::places::frame::arrange::Beside;
 use crate::places::shared::stand::Stand;
-use crate::places::testing::{OPTICAL, chord, found, go, key, masters, optical, press, sides, swipe, two_axes};
+use crate::places::testing::{OPTICAL, chord, font, found, go, key, masters, optical, press, sides, swipe, two_axes, with_edit_beside};
 use crate::testing::TestApp;
 
 /// Where the three lines of [`three`] stand, by weight and optical size, and the masters there.
@@ -831,8 +830,8 @@ fn a_label_shows_the_axes_its_own_line_stands_away_on() {
 /// The window with Masters on the first side, so that the state has no texts there but those of an [`Edit`] that is none of the
 /// window's. A font that is opened shows there too, for the window's Edit has the other side.
 fn without_edit() -> TestApp {
-    let mut t = crate::places::testing::started();
-    t.beside(Some(("edit", Beside::Right)));
+    let mut t = with_edit_beside("weights", font());
+    go(&mut t, json!({"place": "weights", "glyph": "n", "view": "letter"}));
     t.link(false);
     t
 }

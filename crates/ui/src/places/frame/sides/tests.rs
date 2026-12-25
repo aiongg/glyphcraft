@@ -8,7 +8,7 @@ use serde_json::json;
 use crate::app::GlyphCraftApp;
 use crate::places::frame::Places;
 use crate::places::frame::arrange::{Arrangement, Beside};
-use crate::places::testing::{font, font_of, go, optical, steps};
+use crate::places::testing::{font, font_of, go, optical, steps, with_edit_beside};
 use crate::testing::TestApp;
 
 fn on(session: glyphcraft_engine::Session) -> TestApp {
@@ -294,7 +294,7 @@ fn a_press_in_masters_moves_no_line_of_the_edit_beside_it() {
 /// in goes on there, with what was written in it and its undo steps.
 #[test]
 fn the_edit_one_worked_in_goes_on_in_the_only_side() {
-    let mut t = on(optical());
+    let mut t = with_edit_beside("proof", optical());
     go(&mut t, json!({"place": "proof", "glyph": "n"}));
     go(&mut t, json!({"place": "edit", "glyph": "n", "second": true}));
     t.frames(3);
