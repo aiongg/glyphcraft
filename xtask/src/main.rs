@@ -13,6 +13,7 @@ mod glyphdata;
 mod glyphdata_check;
 mod glyphsets;
 mod guesses;
+mod i18n_report;
 mod ico;
 mod layers;
 mod observe;
@@ -37,7 +38,7 @@ usage: cargo xtask <command>
 
 commands:
   ci              the gate: fmt, clippy -D warnings, test, spec, parity --check, guesses --check,
-                  observe --check, assets, brands, layers, wasm
+                  observe --check, assets, brands, layers, i18n-report, wasm
                   (stops at the first failure; run it before every commit)
   spec            check spec/*.toml and spec/inventory/*.toml against the rules in spec/README.md
   parity [--check]
@@ -68,6 +69,11 @@ commands:
   assets          check that every asset has a row in ASSETS.md and that no font binary is in the repository
   brands          check that user-visible text names no other vendor's products
   layers          enforce the crate dependency layering (docs/architecture.md)
+  i18n-report [--out DIR] [--dir CRAFT_I18N] [--test-language CODE=FILE]...
+                  list every English text of the app as a catalog without translations (default
+                  target/i18n-report), what each language of a craft-i18n checkout lacks (--dir or
+                  CRAFT_I18N_DIR), and write a catalog in a test language for the app's --language-file;
+                  always succeeds
   wasm            cargo check --target wasm32-unknown-unknown for every crate that must run in the browser
   corpus [--fetch]
                   list the pinned real-file test corpora; --fetch downloads them into corpus/ (git-ignored)
@@ -125,6 +131,10 @@ fn main() -> ExitCode {
         Some("assets") => assets::run(&root()),
         Some("brands") => brands::run(&root()),
         Some("layers") => cmd_layers(),
+        Some("i18n-report") => {
+            i18n_report::run(&root(), &rest);
+            Ok(())
+        }
         Some("wasm") => cmd_wasm(),
         Some("corpus") => corpus::run(&root(), rest.contains(&"--fetch")),
         Some("glyphdata") => glyphdata::run(&root(), &rest),
@@ -297,6 +307,13 @@ fn cmd_ci() -> Result<(), String> {
         ("assets", Box::new(|| assets::run(&root()))),
         ("brands", Box::new(|| brands::run(&root()))),
         ("layers", Box::new(cmd_layers)),
+        (
+            "i18n-report",
+            Box::new(|| {
+                i18n_report::run(&root(), &[]);
+                Ok(())
+            }),
+        ),
         ("wasm", Box::new(cmd_wasm)),
     ];
     let mut done = Vec::new();

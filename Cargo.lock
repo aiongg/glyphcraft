@@ -8978,6 +8978,8 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 name = "xtask"
 version = "0.0.0"
 dependencies = [
+ "craft",
+ "glyphcraft-audit",
  "glyphcraft-engine",
  "glyphcraft-geom",
  "glyphcraft-glyphdata",
@@ -8986,9 +8988,13 @@ dependencies = [
  "glyphcraft-oracle",
  "glyphcraft-pathops",
  "glyphcraft-plist",
+ "glyphcraft-tools",
  "glyphcraft-ui",
+ "proc-macro2",
+ "quote",
  "serde",
  "serde_json",
+ "syn 2.0.119",
  "toml",
 ]
 
