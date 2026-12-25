@@ -1311,7 +1311,7 @@ pub(crate) fn read_plain(files: &Files) -> Result<(Font, Vec<String>)> {
         units_per_em,
         version_major: r.version_major,
         version_minor: r.version_minor,
-        axes: Arc::default(),
+        axes: Default::default(),
         metrics: Arc::new(metrics),
         stems: Arc::new(stem_defs(stems)),
         numbers: Arc::default(),

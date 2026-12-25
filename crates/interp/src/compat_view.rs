@@ -710,7 +710,7 @@ mod tests {
     /// count for the masters past the list).
     fn font(masters: usize, counts: &[usize]) -> Font {
         let mut f = Font::new("Compat");
-        f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+        f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         f.masters = Arc::new(
             (0..masters).map(|i| Master { id: format!("m{i}"), name: format!("M{i}"), location: vec![i as f64], ..Master::default() }).collect(),
         );

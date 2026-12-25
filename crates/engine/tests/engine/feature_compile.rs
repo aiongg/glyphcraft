@@ -770,7 +770,7 @@ fn an_instance_compile_reports_a_broken_replace_feature_at_its_parameter() {
 fn two_masters() -> Session {
     use glyphcraft_engine::model::{Axis, Font, Glyph, GlyphTable, Instance, NumberDef};
     let mut f = Font::new("Targets Sans");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     f.numbers = Arc::new(vec![NumberDef { name: "gap".into(), ..Default::default() }]);
     let mut masters = (*f.masters).clone();
     masters[0].name = "Regular".into();

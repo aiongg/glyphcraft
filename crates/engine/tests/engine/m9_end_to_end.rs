@@ -545,8 +545,7 @@ fn built(axes: usize, masters: usize, extra: impl FnOnce(&mut Font)) -> Result<S
     let mut s = Session::with_document();
     s.edit("hostile", |font| {
         font.glyphs.retain(|g| g.name == "a");
-        *Arc::make_mut(&mut font.axes) =
-            (0..axes).map(|i| Axis { name: format!("Axis {i}"), tag: format!("X{i:03}"), ..Default::default() }).collect();
+        *font.axes.edit() = (0..axes).map(|i| Axis { name: format!("Axis {i}"), tag: format!("X{i:03}"), ..Default::default() }).collect();
         let first = font.masters[0].clone();
         let list = Arc::make_mut(&mut font.masters);
         list.clear();

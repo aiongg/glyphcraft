@@ -50,7 +50,7 @@ fn family(rows: Rows, format: SourceFormat) -> Session {
     };
     let mut f = Font::new("Effective");
     f.source.format = format;
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let template = f.masters[0].clone();
     let master = |id: &str, name: &str, at: f64, rows| Master {
         id: id.into(),

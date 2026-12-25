@@ -933,7 +933,7 @@ pub(crate) mod tests {
 
     pub(crate) fn font(axes: &[(&str, &str)], masters: &[(&str, &[f64])]) -> Font {
         let mut f = Font::new("Interp");
-        f.axes = Arc::new(axes.iter().map(|(n, t)| Axis { name: (*n).into(), tag: (*t).into(), ..Default::default() }).collect());
+        f.axes = axes.iter().map(|(n, t)| Axis { name: (*n).into(), tag: (*t).into(), ..Default::default() }).collect();
         let template = f.masters[0].clone();
         f.masters = Arc::new(
             masters
@@ -974,8 +974,8 @@ pub(crate) mod tests {
         let axes = [("weight", "wght"), ("width", "wdth"), ("italic", "ital"), ("slant", "slnt"), ("optical", "opsz"), ("Cap Height", "CPHT")];
         let mut f = font(&axes, &[("Regular", &[0.0; 6]), ("Bold", &[1.0; 6])]);
         // A label name in English wins over the standard name.
-        Arc::make_mut(&mut f.axes)[1].label_names = vec![glyphcraft_model::LangName { language: "en".into(), name: "Breadth".into() }];
-        Arc::make_mut(&mut f.axes)[5].label_names = vec![glyphcraft_model::LangName { language: "en-US".into(), name: "Capitals".into() }];
+        f.axes.edit()[1].label_names = vec![glyphcraft_model::LangName { language: "en".into(), name: "Breadth".into() }];
+        f.axes.edit()[5].label_names = vec![glyphcraft_model::LangName { language: "en-US".into(), name: "Capitals".into() }];
         let ds = Designspace::new(&f).unwrap();
         let names: Vec<&str> = ds.axes().iter().map(|a| a.name.as_str()).collect();
         assert_eq!(names, ["Weight", "Breadth", "Italic", "Slant", "Optical Size", "Capitals"]);
@@ -1184,7 +1184,7 @@ pub(crate) mod tests {
             if !map.is_empty() {
                 edit_params(&mut f, |p| params::set_axis_mappings(p, "wght", map).unwrap());
             }
-            Arc::make_mut(&mut f.axes)[0].range = stated.map(|(minimum, default, maximum)| AxisRange { minimum, default, maximum });
+            f.axes.edit()[0].range = stated.map(|(minimum, default, maximum)| AxisRange { minimum, default, maximum });
             let ds = Designspace::new(&f).unwrap();
             assert_eq!(ds.origin_gap(), None, "{what}");
             assert_eq!(range(&ds.axes()[0])[1], external, "{what}");
@@ -1236,7 +1236,7 @@ pub(crate) mod tests {
                 maps.insert("wght", Value::Dict(points));
                 Arc::make_mut(&mut f.info).params.set(params::AXIS_MAPPINGS, Value::Dict(maps));
             }
-            Arc::make_mut(&mut f.axes)[0].range = stated.map(|(minimum, default, maximum)| AxisRange { minimum, default, maximum });
+            f.axes.edit()[0].range = stated.map(|(minimum, default, maximum)| AxisRange { minimum, default, maximum });
             check(what, &Designspace::new(&f).unwrap().past_masters(&f), told);
         }
 
@@ -1317,7 +1317,7 @@ pub(crate) mod tests {
     fn a_warning_names_a_master_without_a_name_by_its_source() {
         let mut f = font(&[("Weight", "wght")], &[("", &[400.0]), ("", &[700.0])]);
         f.source.format = glyphcraft_model::SourceFormat::Designspace;
-        Arc::make_mut(&mut f.axes)[0].range = Some(AxisRange { minimum: 400.0, default: 400.0, maximum: 900.0 });
+        f.axes.edit()[0].range = Some(AxisRange { minimum: 400.0, default: 400.0, maximum: 900.0 });
         let past = Designspace::new(&f).unwrap().past_masters(&f);
         assert!(past.len() == 1 && past[0].1.contains("where the origin `m0` stands"), "{past:?}");
 
@@ -1394,7 +1394,7 @@ pub(crate) mod tests {
         let f = font(&[("Weight", "wght")], &[("A", &[2.0 * MAX_COORDINATE])]);
         assert!(matches!(Designspace::new(&f), Err(InterpError::BadNumber { .. })));
         let mut f = font(&[], &[("A", &[])]);
-        f.axes = Arc::new((0..=MAX_AXES).map(|i| Axis { name: format!("A{i}"), tag: format!("A{i:03}"), ..Default::default() }).collect());
+        f.axes = (0..=MAX_AXES).map(|i| Axis { name: format!("A{i}"), tag: format!("A{i:03}"), ..Default::default() }).collect();
         assert!(matches!(Designspace::new(&f), Err(InterpError::LimitExceeded { .. })));
     }
 }

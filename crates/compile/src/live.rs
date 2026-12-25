@@ -573,7 +573,7 @@ fn same_settings(a: &Font, b: &Font) -> bool {
     a.units_per_em == b.units_per_em
         && a.family_name == b.family_name
         && a.source == b.source
-        && same(&a.axes, &b.axes)
+        && a.axes == b.axes
         && same(&a.metrics, &b.metrics)
         && same(&a.stems, &b.stems)
         && same(&a.numbers, &b.numbers)

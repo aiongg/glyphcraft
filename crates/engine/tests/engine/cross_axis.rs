@@ -28,10 +28,11 @@ fn refused(s: &mut Session, id: &str, p: Value) -> String {
 /// Two masters on a weight and a width axis: Regular at (400, 100), Bold Condensed at (700, 75).
 fn variable_font() -> Font {
     let mut f = Font::new("Cross Sans");
-    f.axes = Arc::new(vec![
+    f.axes = vec![
         Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() },
         Axis { name: "Width".into(), tag: "wdth".into(), ..Default::default() },
-    ]);
+    ]
+    .into();
     let mut masters = (*f.masters).clone();
     masters[0].location = vec![400.0, 100.0];
     let mut bold = masters[0].clone();

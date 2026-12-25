@@ -329,7 +329,7 @@ fn base_anchors(out: &Compiled, glyph: &str) -> Vec<(i16, i16, bool, bool)> {
 fn a_variable_font_attaches_contextual_anchors_with_their_deltas() {
     use glyphcraft_model::plist::{Str, Value as PlistValue};
     let mut f = font();
-    f.axes = Arc::new(vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     let masters = Arc::make_mut(&mut f.masters);
     masters[0].location = vec![100.0];
     let mut bold = masters[0].clone();
@@ -485,7 +485,7 @@ fn an_instance_attaches_marks_at_the_parts_that_are_drawn() {
     ];
     for (case, shapes, others, want) in cases {
         let mut f = Font::new("Parts");
-        f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+        f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         f.masters = Arc::new(vec![master("thin", 100.0), master("black", 900.0)]);
         f.instances = Arc::new(vec![Instance { name: "Medium".into(), location: vec![500.0], ..Instance::default() }]);
         f.glyphs = glyphcraft_model::GlyphTable::from_glyphs(Vec::new());

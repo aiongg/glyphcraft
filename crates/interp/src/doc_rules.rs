@@ -325,7 +325,7 @@ mod tests {
 
     fn font(doc: &str) -> Font {
         let mut f = Font::new("R");
-        Arc::make_mut(&mut f.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
+        f.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
         Arc::make_mut(&mut f.extra).push(Family::Designspace, "document", Value::String(doc.into()));
         f
     }
@@ -482,7 +482,7 @@ mod tests {
         doc.push_str("</rules></designspace>");
         let mut f = font(&doc);
         for i in 1..64 {
-            Arc::make_mut(&mut f.axes).push(Axis { name: format!("A{i}"), tag: format!("A{i:03}"), ..Default::default() });
+            f.axes.edit().push(Axis { name: format!("A{i}"), tag: format!("A{i:03}"), ..Default::default() });
         }
         let rules = document_rules(&f).unwrap();
         let sets: usize = rules.rules.iter().map(|r| r.sets.len()).sum();

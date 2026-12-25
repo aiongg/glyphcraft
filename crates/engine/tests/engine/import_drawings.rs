@@ -20,7 +20,7 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 fn two_masters() -> Session {
     let mut font = Font::new("Icons");
     let light = font.masters[0].clone();
-    font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     font.masters = Arc::new(vec![
         Master { location: vec![30.0], ..light.clone() },
         Master { id: "bold".into(), name: "Bold".into(), location: vec![120.0], ..light },

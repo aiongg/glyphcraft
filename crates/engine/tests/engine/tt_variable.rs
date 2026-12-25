@@ -38,7 +38,7 @@ fn zones(top: i64) -> Param {
 fn session() -> Session {
     let mut s = Session::with_document();
     s.edit("setup", |font| {
-        font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+        font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
         let masters = Arc::make_mut(&mut font.masters);
         masters[0].location = vec![100.0];
         let mut bold = masters[0].clone();

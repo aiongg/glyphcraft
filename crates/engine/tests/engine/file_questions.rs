@@ -86,7 +86,7 @@ fn a_family_into_one_ufo_is_refused_and_asks_nothing() {
     let dir = glyphcraft_testkit::temp_dir("questions-family");
     let mut s = smart_font();
     s.edit("a second weight", |f| {
-        Arc::make_mut(&mut f.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+        f.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
         let mut bold = f.default_master()?.clone();
         bold.id = "m02".into();
         bold.name = "Bold".into();

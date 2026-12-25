@@ -44,7 +44,7 @@ fn glyph(name: &str, unicode: Option<char>, width: f64, anchors: &[(&str, f64, f
 /// and a ligature with two parts; an unkerned Cyrillic letter; a substitution, and positioning written in the code.
 fn font() -> Font {
     let mut f = Font::new("Lines");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let master = |(id, at): (&&str, f64)| Master { id: (*id).into(), name: (*id).into(), location: vec![at], ..Master::default() };
     f.masters = Arc::new(MASTERS.iter().zip([100.0, 900.0]).map(master).collect());
     f.instances = Arc::new(vec![Instance { name: "Regular".into(), location: vec![400.0], ..Instance::default() }]);

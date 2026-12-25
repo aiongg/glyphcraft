@@ -873,7 +873,7 @@ fn same<T: PartialEq>(a: &Arc<T>, b: &Arc<T>) -> bool {
 /// is the same in both fonts.
 fn same_font_level(a: &Font, b: &Font) -> bool {
     a.units_per_em == b.units_per_em
-        && same(&a.axes, &b.axes)
+        && a.axes == b.axes
         && same(&a.masters, &b.masters)
         && same(&a.instances, &b.instances)
         && same(&a.info, &b.info)
@@ -1258,7 +1258,7 @@ mod tests {
     /// Thin (100) and Black (900), an instance at 500; `a` 100 to 300 wide, `b` 200 to 600.
     fn font() -> Arc<Font> {
         let mut f = Font::new("Cache");
-        f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+        f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         f.masters = Arc::new(
             [("thin", 100.0), ("black", 900.0)]
                 .iter()

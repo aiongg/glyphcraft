@@ -128,7 +128,7 @@ fn snap() -> TtInstruction {
 /// cap-height zone.
 fn two_masters(bold_cap_height: f64) -> Font {
     let mut f = Font::new("Cvar Sans");
-    f.axes = std::sync::Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     let masters = std::sync::Arc::make_mut(&mut f.masters);
     masters[0].location = vec![100.0];
     let mut bold = masters[0].clone();

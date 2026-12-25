@@ -53,7 +53,7 @@ fn right_edge(font: &Font, glyph: &str, layer: &str) -> f64 {
 /// 300, off the straight line. x-height 500 and 540; T–o −40 and −100.
 fn thin_bold() -> Session {
     let mut f = Font::new("Test");
-    Arc::make_mut(&mut f.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
+    f.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
     {
         let masters = Arc::make_mut(&mut f.masters);
         let thin = &mut masters[0];
@@ -254,10 +254,10 @@ fn add_variable_font_setting_adds_a_variable_entry_and_warns_on_a_taken_name() {
 /// an extra glyph, x-height 530, T–o −80).
 fn two_fonts() -> Session {
     let mut sans = Font::new("Sans");
-    Arc::make_mut(&mut sans.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
+    sans.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
     Arc::make_mut(&mut sans.masters)[0].location = vec![400.0];
     let mut black = Font::new("Sans Black");
-    Arc::make_mut(&mut black.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
+    black.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
     {
         let m = &mut Arc::make_mut(&mut black.masters)[0];
         m.name = "Black".into();

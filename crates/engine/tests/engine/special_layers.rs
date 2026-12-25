@@ -43,7 +43,7 @@ fn layer(master: &str, id: &str, shapes: Vec<Shape>) -> Layer {
 /// A weight axis with `masters` (id, weight) and the glyph `e`, whose layers are `layers`.
 fn session(masters: &[(&str, f64)], layers: Vec<Layer>) -> Session {
     let mut f = Font::new("Special");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters =
         Arc::new(masters.iter().map(|(id, w)| Master { id: (*id).into(), name: (*id).into(), location: vec![*w], ..Master::default() }).collect());
     let mut e = Glyph::new("e");
@@ -125,7 +125,7 @@ fn six_masters() -> (Session, Vec<String>) {
         [75.0, 100.0].into_iter().flat_map(|wd| [100.0, 400.0, 900.0].map(|wg| (format!("m{wg}-{wd}"), wg, wd))).collect();
     let mut f = Font::new("Special");
     let axis = |name: &str, tag: &str| Axis { name: name.into(), tag: tag.into(), ..Axis::default() };
-    f.axes = Arc::new(vec![axis("Weight", "wght"), axis("Width", "wdth")]);
+    f.axes = vec![axis("Weight", "wght"), axis("Width", "wdth")].into();
     let master = |(id, wg, wd): &(String, f64, f64)| Master { id: id.clone(), name: id.clone(), location: vec![*wg, *wd], ..Master::default() };
     f.masters = Arc::new(places.iter().map(master).collect());
     let mut e = Glyph::new("e");
