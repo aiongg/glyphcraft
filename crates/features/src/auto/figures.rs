@@ -141,6 +141,10 @@ pub(super) fn figure_sets(cx: &AutoContext) -> Vec<FigureSet<'_>> {
         return Vec::new();
     }
     let positions: HashMap<&str, usize> = cx.glyphs().iter().enumerate().map(|(i, g)| (g.name.as_str(), i)).collect();
+    // What [`drawn_like`] reads.
+    if sets.iter().any(|(base, set)| cx.has(base) && set.form(Style::Lf).is_some()) {
+        cx.measures();
+    }
     let plain = *cx.plain_figures.get_or_init(|| drawn_like(cx, &sets));
     sets.into_iter()
         .map(|(base, mut set)| {

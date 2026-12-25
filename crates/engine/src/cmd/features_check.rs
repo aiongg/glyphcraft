@@ -22,24 +22,26 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use glyphcraft_compile::automatic::AutomaticCode;
 use glyphcraft_fea::{CompileRequest, Diagnostic, GlyphOrder, IncludeTexts, VirtualFiles};
 use glyphcraft_features::EntryKind;
 use glyphcraft_features::params::{ADD_CLASS, ADD_FEATURE, ADD_PREFIX, REPLACE_CLASS, REPLACE_FEATURE, REPLACE_PREFIX, apply_instance_params};
 use glyphcraft_features::var_info::StaticLocation;
-use glyphcraft_features::{EntryDiagnostic, FeatureError, MAX_ENTRY_BYTES, MasterValues};
+use glyphcraft_features::{EntryDiagnostic, FeatureError, MAX_ENTRY_BYTES, MasterValues, stored_place};
 use glyphcraft_fontinfo::target;
-use glyphcraft_model::Font;
 use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Font, Target};
 use serde_json::{Value, json};
 
 use super::features_compile::{
-    Includes, Prepared, compiler_order, counts, diagnostics_json, entry_param, feature_error, group, group_mut, master_id, prepare,
+    Entries, Includes, Prepared, compiler_order, counts, diagnostics_json, entry_param, feature_error, group, group_mut, master_id, prepare,
     request_diagnostic,
 };
 use super::features_targets::{check_targets, count, names_json, targets_json, targets_param};
 use super::*;
 use crate::feature_state::FeatureState;
 use crate::params::Params;
+use crate::prelude::*;
 use crate::{Result, Session};
 
 /// Most bytes of draft code a check reads: the most one entry may hold.
@@ -67,6 +69,8 @@ pub struct CheckContext {
     /// Stands for the included files as they were before the check ([`crate::kept_files::IncludesSeen::key`]), for a
     /// result that is kept.
     pub includes_key: u64,
+    /// The automatic code last written, which the next check takes while it still holds.
+    pub automatic: AutomaticCode,
 }
 
 impl CheckContext {
@@ -83,6 +87,7 @@ pub fn check_context(s: &Session) -> Result<CheckContext> {
         include_dir: doc.path.as_deref().and_then(super::shared::source_feature_dir),
         include_texts: doc.changed_includes().clone(),
         includes_key: s.includes_seen(doc).key,
+        automatic: s.automatic_code(),
     })
 }
 
@@ -106,8 +111,12 @@ pub fn check_font(font: &Font, cx: &CheckContext, raw: &Value) -> Result<Value> 
         return Err(p.bad("the entry is gone"));
     };
     snippet.code = code.to_string();
+    // The draft stands as it is typed, also in an entry that is generated.
+    snippet.automatic = false;
+    let drafted = Font { features: Arc::new(features), ..font.clone() };
+    let features = drafted.features.as_ref();
     if let Some((targets, _)) = targets_param(&p, font)? {
-        let check = check_targets(font, &features, cx, targets)?;
+        let check = check_targets(&drafted, features, cx, targets)?;
         let (errors, warnings) = count(check.found.iter());
         return Ok(json!({
             "targets": names_json(&check),
@@ -115,18 +124,11 @@ pub fn check_font(font: &Font, cx: &CheckContext, raw: &Value) -> Result<Value> 
             "ok": errors == 0,
             "errors": errors,
             "warnings": warnings,
-            "diagnostics": targets_json(&features, &check, check.found.iter()),
+            "diagnostics": targets_json(features, &check, check.found.iter()),
         }));
     }
-    let diagnostics: Vec<EntryDiagnostic> = match prepare(font, &features, &master, &cx.includes(), &values) {
-        Err(FeatureError::Code(found)) => found,
-        Err(e @ (FeatureError::NotYetImplemented(_) | FeatureError::Unsupported(_))) => return Err(feature_error(&p, e)),
-        Err(other) => vec![request_diagnostic(other.to_string())],
-        Ok(Prepared { map, files, .. }) => match compiler_order(font, &cx.glyph_data) {
-            Err(d) => vec![EntryDiagnostic { place: None, diagnostic: d }],
-            Ok(order) => compile_at(&files, &order, &values).into_iter().map(|d| map.map(d)).collect(),
-        },
-    };
+    let entries = Entries::exported(&drafted, &Target::Master(master.clone()), &cx.glyph_data, &cx.automatic);
+    let diagnostics = compile_entries(font, &entries, &master, cx, &values, &p)?;
     let state = FeatureState { master: master.clone(), diagnostics, ..FeatureState::default() };
     let (errors, warnings) = counts(&state);
     Ok(json!({
@@ -134,7 +136,7 @@ pub fn check_font(font: &Font, cx: &CheckContext, raw: &Value) -> Result<Value> 
         "ok": errors == 0,
         "errors": errors,
         "warnings": warnings,
-        "diagnostics": diagnostics_json(&features, &state, None, &BTreeMap::new()),
+        "diagnostics": diagnostics_json(features, &state, None, &BTreeMap::new()),
     }))
 }
 
@@ -159,16 +161,16 @@ fn compile_at(files: &VirtualFiles, order: &GlyphOrder, values: &MasterValues) -
     }
 }
 
-/// The compiled diagnostics of `features` (the font's entries as one export would hold them) for `master`.
+/// The compiled diagnostics of `entries` for `master`, placed in the entries as stored.
 pub(super) fn compile_entries(
     font: &Font,
-    features: &glyphcraft_model::Features,
+    entries: &Entries<'_>,
     master: &str,
     cx: &CheckContext,
     values: &MasterValues,
     p: &Params,
 ) -> Result<Vec<EntryDiagnostic>> {
-    Ok(match prepare(font, features, master, &cx.includes(), values) {
+    let found = match prepare(font, entries, master, &cx.includes(), values) {
         Err(FeatureError::Code(found)) => found,
         Err(e @ (FeatureError::NotYetImplemented(_) | FeatureError::Unsupported(_))) => return Err(feature_error(p, e)),
         Err(other) => vec![request_diagnostic(other.to_string())],
@@ -176,7 +178,8 @@ pub(super) fn compile_entries(
             Err(d) => vec![EntryDiagnostic { place: None, diagnostic: d }],
             Ok(order) => compile_at(&files, &order, values).into_iter().map(|d| map.map(d)).collect(),
         },
-    })
+    };
+    Ok(found.into_iter().map(|d| entries.place(d)).collect())
 }
 
 /// `font.features.compile` with `instance`: the font's feature code with the instance's parameters applied one by one,
@@ -192,7 +195,7 @@ pub fn compile_instance(font: &Font, cx: &CheckContext, raw: &Value) -> Result<V
     let instance = font.instances.get(at).ok_or_else(|| p.bad("the instance is gone"))?;
     let master = master_id(p, font, p.opt_str("master")?)?;
     let values = glyphcraft_compile::token_values(font, &cx.glyph_data, &master).map_err(|e| feature_error(p, e))?;
-    let mut features = font.features.as_ref().clone();
+    let mut features = Entries::exported(font, &Target::Instance(at), &cx.glyph_data, &cx.automatic).made().clone();
     let mut refused = Vec::new();
     let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
     // The Add and Replace parameters applied: (parameter name, index among the parameters of that name, entry name,
@@ -227,14 +230,21 @@ pub fn compile_instance(font: &Font, cx: &CheckContext, raw: &Value) -> Result<V
             origins.insert((kind_label(*kind), at), ((*param).to_string(), *index));
         }
     }
-    let diagnostics = compile_entries(font, &features, &master, cx, &values, p)?;
+    let diagnostics = compile_entries(font, &Entries::as_stored(&features), &master, cx, &values, p)?;
+    // What is in no parameter's code is placed in the entries as stored.
+    let stored = diagnostics.iter().map(|d| stored_place(&font.features, &features, d.clone())).collect();
+    let stored = FeatureState { master: master.clone(), diagnostics: stored, ..FeatureState::default() };
     let state = FeatureState { master: master.clone(), diagnostics, ..FeatureState::default() };
     let (errors, warnings) = counts(&state);
     let mut list = diagnostics_json(&features, &state, None, &BTreeMap::new());
-    for d in &mut list {
+    for (d, stored) in list.iter_mut().zip(diagnostics_json(&font.features, &stored, None, &BTreeMap::new())) {
         let entry = d.get("entry").and_then(|e| Some((e.get("kind")?.as_str()?.to_string(), usize::try_from(e.get("index")?.as_u64()?).ok()?)));
         let origin = entry.and_then(|(kind, at)| origins.iter().find(|((k, i), _)| *k == kind && *i == at).map(|(_, o)| o.clone()));
-        if let (Some((name, index)), Some(object)) = (origin, d.as_object_mut()) {
+        let Some((name, index)) = origin else {
+            *d = stored;
+            continue;
+        };
+        if let Some(object) = d.as_object_mut() {
             object.insert("param".into(), json!({ "name": name, "index": index }));
         }
     }
