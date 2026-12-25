@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use super::behind::{self, Source};
 use super::special::{self, TAG};
 use super::tree::{Item, Key, versions};
-use super::{Layers, PaneWords, Peek, StepWords, batch, edit_sketch, has_place, is_color_row, joined, name_of, note, shown, step, take, trace};
+use super::{Layers, PaneWords, Peek, StepWords, batch, edit_sketch, has_place, joined, name_of, note, shown, step, take, trace};
 use crate::app::targets::no_drawing;
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
@@ -306,7 +306,7 @@ impl Layers {
         match key {
             Key::Version(id) => self.behind.compare(id, on),
             Key::Special(id) => cx.run("layers.toggleVisibility", json!({ "glyphs": [glyph.name], "layer": id, "visible": on })),
-            Key::Colors => glyph.layers.iter().filter(|l| is_color_row(l)).for_each(|l| self.color.hide(l.id.clone(), !on)),
+            Key::Colors => glyph.layers.iter().filter(|l| is_color(l)).for_each(|l| self.color.hide(l.id.clone(), !on)),
             Key::Color(id) => self.color.hide(id.clone(), !on),
             Key::Background => self.background = on,
             Key::Group(name) => {
@@ -338,7 +338,7 @@ impl Layers {
         let own = match key {
             Key::Version(id) => self.behind.compares(id),
             Key::Special(id) => layer(glyph, id).is_some_and(|l| l.info.visible),
-            Key::Colors => glyph.layers.iter().any(|l| is_color_row(l) && !self.color.hides(&l.id)),
+            Key::Colors => glyph.layers.iter().any(|l| is_color(l) && !self.color.hides(&l.id)),
             Key::Color(id) => !self.color.hides(id),
             Key::Background => self.background,
             Key::Group(name) => self.members(glyph, name).iter().any(|member| self.seen_row(glyph, member) == Some(true)),
@@ -550,7 +550,7 @@ impl Layers {
                     Some(here) => layers.extend(here.kin(id).into_iter().map(|l| l.id.clone())),
                     None => layers.push(id.clone()),
                 },
-                Key::Colors => layers.extend(glyph.layers.iter().filter(|l| l.master == master && is_color_row(l)).map(|l| l.id.clone())),
+                Key::Colors => layers.extend(glyph.layers.iter().filter(|l| l.master == master && is_color(l)).map(|l| l.id.clone())),
                 Key::Behind(i) => entries.push(*i),
                 Key::Shape(id, i) => match shapes.iter_mut().find(|(l, _)| l == id) {
                     Some((_, list)) => list.push(*i),

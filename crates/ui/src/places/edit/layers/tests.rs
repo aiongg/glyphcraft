@@ -1500,21 +1500,27 @@ fn the_drawing_of_a_color_glyph_says_that_it_is_the_fallback() {
 }
 
 #[test]
-fn every_kind_of_layer_has_one_row_and_a_press_on_it_opens_that_drawing() {
-    type Kind = (&'static str, fn(&mut LayerAttrs));
+fn every_kind_of_layer_has_a_row_and_a_press_on_it_opens_that_drawing() {
+    // Its name, how many rows it has, its attributes.
+    type Kind = (&'static str, usize, fn(&mut LayerAttrs));
     fn between(a: &mut LayerAttrs) {
         a.coordinates = PerAxis::as_read(vec![Some(300.0)]);
     }
-    let kinds: [Kind; 9] = [
-        ("version", |_| {}),
-        ("in between", between),
-        ("range", |a| a.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }])),
-        ("palette", |a| a.color_palette = Some(PaletteEntry::Index(0))),
-        ("full color", |a| a.full_color = true),
-        ("svg", |a| a.svg = true),
-        ("bitmap", |a| a.sbix_size = Some(128)),
-        ("smart end", |a| a.smart_poles = vec![SmartPole { property: "Width".into(), top: true }]),
-        ("color in between", |a| {
+    let kinds: [Kind; 10] = [
+        ("version", 1, |_| {}),
+        ("in between", 1, between),
+        ("range", 1, |a| a.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }])),
+        ("palette", 1, |a| a.color_palette = Some(PaletteEntry::Index(0))),
+        ("full color", 1, |a| a.full_color = true),
+        ("svg", 1, |a| a.svg = true),
+        ("bitmap", 1, |a| a.sbix_size = Some(128)),
+        ("smart end", 1, |a| a.smart_poles = vec![SmartPole { property: "Width".into(), top: true }]),
+        ("color smart end", 1, |a| {
+            a.full_color = true;
+            a.smart_poles = vec![SmartPole { property: "Width".into(), top: false }];
+        }),
+        // Its colors in the one row, its place in the other.
+        ("color in between", 2, |a| {
             a.color_palette = Some(PaletteEntry::Index(1));
             between(a);
         }),
@@ -1528,7 +1534,7 @@ fn every_kind_of_layer_has_one_row_and_a_press_on_it_opens_that_drawing() {
         .edit("every kind of layer", |font| {
             let mut g = font.glyph_mut("n")?;
             let own = g.layers.first().cloned().unwrap();
-            for (name, set) in kinds {
+            for (name, _, set) in kinds {
                 let mut layer = own.clone();
                 layer.id = name.into();
                 layer.info.name = Some(name.into());
@@ -1562,6 +1568,7 @@ fn every_kind_of_layer_has_one_row_and_a_press_on_it_opens_that_drawing() {
     }
     let master = layers(&t)[0].id.clone();
     for layer in layers(&t).iter().filter(|l| l.master == master && !l.is_master_layer()) {
-        assert_eq!(opened.iter().filter(|id| **id == layer.id).count(), 1, "{}: {opened:?}", name_of(layer));
+        let rows = kinds.iter().find(|(name, ..)| *name == layer.id).map_or(1, |(_, rows, _)| *rows);
+        assert_eq!(opened.iter().filter(|id| **id == layer.id).count(), rows, "{}: {opened:?}", layer.id);
     }
 }
