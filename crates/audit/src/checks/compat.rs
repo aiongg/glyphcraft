@@ -33,7 +33,8 @@ pub const MAX_COMPAT_MASTERS: usize = 256;
 /// Most intermediate layers of one glyph taken into the comparison.
 pub(crate) const MAX_INTERMEDIATE_LAYERS: usize = 256;
 /// Most points a contour may have for the start-point and weight tests (they take quadratic
-/// time); larger contours are left out of those two tests.
+/// time); larger contours are left out of those two tests, and the kink test does not ask where
+/// they start.
 pub(crate) const MAX_START_POINT_NODES: usize = 2_000;
 
 pub(crate) const TOLERANCE: Threshold = Threshold {
@@ -54,6 +55,9 @@ const KINK_LENGTH: f64 = 0.002;
 const DEFAULT_KINKINESS: f64 = 0.5;
 /// About the sine of 6°, the kink test's angle tolerance.
 const KINK_T: f64 = 0.1;
+/// A path starts at another node beyond doubt when its start-point score is below this. Of a letter that turns a lot from
+/// one master to the next the right start can score 0.66, and its kinks are real.
+const OTHER_START: f64 = 0.5;
 
 // ---------------------------------------------------------------------------
 // Where the masters sit and which pairs are compared
@@ -1027,7 +1031,8 @@ pub(crate) const MAX_COMPAT_GLYPH_WORK: u64 = 250_000_000;
 
 /// An upper estimate of the heuristic tests' work on `parts`: the isomorphisms of every contour
 /// (quadratic in its points), and per compared pair the four contour-order matchings (cubic in
-/// the contours) and the start-point costs (quadratic in the points).
+/// the contours) and the start-point costs (quadratic in the points). The kink test asks for these once more of a path with
+/// corners, which is not counted.
 fn comparison_work(parts: &[Part<'_>]) -> u64 {
     let items = |layer: &Layer| layer.shapes.iter().filter(|s| matches!(s, Shape::Path(_) | Shape::Component(_))).count() as u64;
     let squares = |layer: &Layer| {
@@ -1220,14 +1225,16 @@ fn compare_pair(
         for ix in 0..g0.len() {
             let Some(j) = matching.get(ix).copied() else { continue };
             let (Some(c0), Some(c1)) = (g0.get(ix), g1.get(j)) else { continue };
-            if halfway(c0, c1).is_none() {
+            // Quadratic paths can have the same segments and still list other nodes, as on-curve points may be left out.
+            let same_nodes = c0.points.iter().map(|p| p.1).eq(c1.points.iter().map(|p| p.1));
+            if !same_nodes || halfway(c0, c1).is_none() {
                 continue;
             }
             let corners = kinks(&c0.points, &c1.points, tolerance, kinkiness, threshold);
             // Of a path that starts at another node, the nodes compared are not each other's counterparts. The start-point
             // test takes quadratic time, so only a path with corners is asked.
             let start = || start_point(g0, g1, ix, TOLERANCE.default, &matching);
-            if corners.is_empty() || start().is_some_and(|(score, ..)| score < TOLERANCE.default) {
+            if corners.is_empty() || start().is_some_and(|(score, ..)| score < OTHER_START) {
                 continue;
             }
             for (i, score) in corners {
