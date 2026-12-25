@@ -54,7 +54,7 @@ use serde_json::{Value, json};
 use super::features_check::CheckContext;
 use super::features_targets::{TargetDiagnostic, all_targets, check_targets, count, names_json, targets_json, targets_param};
 use super::*;
-use crate::feature_state::{AheadCompile, FeatureState, PreviewBuilds, SharedBuild};
+use crate::feature_state::{AheadCompile, FeatureState, PreviewBuilds, SharedBuild, Standing};
 use crate::params::Params;
 use crate::prelude::*;
 use crate::{EngineError, Result, Session};
@@ -626,18 +626,25 @@ pub(super) fn includes_others(files: &glyphcraft_fea::VirtualFiles) -> bool {
     files.iter().any(|(_, text)| include_names(text).any(|name| files.get(name).is_none()))
 }
 
-/// The hashes [`prepare`] gives for the document as it is now and `master`, the compiler's input and the stored code;
-/// `None` when the code does not assemble or an included file is not in the hash, or when the automatic code would have
-/// to be written to know it, which takes longer than a question of the window may: the next compile writes it.
-pub(crate) fn input_hash(s: &Session, doc: &crate::DocState, master: &str) -> Option<(u64, u64)> {
+/// Whether `state` describes the document as it is now, by the hashes [`prepare`] gives: `Outdated` also when the code
+/// does not assemble or an included file is not in the hash. Automatic code is not written for it, since that takes
+/// longer than a question of the window may.
+pub(crate) fn standing(s: &Session, doc: &crate::DocState, state: &FeatureState) -> Standing {
     let include_dir = doc.path.as_deref().and_then(super::shared::source_feature_dir);
-    let data = s.glyph_data_of(doc).ok()?;
+    let Ok(data) = s.glyph_data_of(doc) else { return Standing::Outdated };
     let font = doc.font.as_ref();
-    let values = glyphcraft_compile::token_values(font, &data, master).ok()?;
+    let Ok(values) = glyphcraft_compile::token_values(font, &data, &state.master) else { return Standing::Outdated };
     let from = Includes { dir: include_dir.as_deref(), texts: doc.changed_includes() };
-    let entries = Entries::known(font, &glyphcraft_model::Target::Master(master.to_string()), &data, &s.automatic_code())?;
-    let prepared = prepare(font, &entries, master, &from, &values).ok()?;
-    prepared.keyed.then_some((prepared.hash, prepared.code_hash))
+    let hashes = |entries: &Entries<'_>| {
+        let prepared = prepare(font, entries, &state.master, &from, &values).ok()?;
+        prepared.keyed.then_some((prepared.hash, prepared.code_hash))
+    };
+    let target = glyphcraft_model::Target::Master(state.master.clone());
+    match Entries::known(font, &target, &data, &s.automatic_code_of(doc)) {
+        Some(entries) if hashes(&entries) == Some((state.source_hash, state.code_hash)) => Standing::Current,
+        None if hashes(&Entries::as_stored(&font.features)) == Some((state.stored_hash, state.code_hash)) => Standing::Unsure,
+        _ => Standing::Outdated,
+    }
 }
 
 fn compile(s: &mut Session, raw: &Value) -> Result<Value> {
@@ -788,16 +795,29 @@ fn compile_state(
             FeatureState { master: master.to_string(), diagnostics: vec![request_diagnostic(other.to_string())], ..FeatureState::default() }
         }
         Ok(Prepared { map, files, hash, code_hash, keyed: includes_keyed }) => {
+            let stored_hash = match &entries.written {
+                Some(_) => prepare(font, &Entries::as_stored(&font.features), master, &cx.includes(), &values).map_or(0, |stored| stored.hash),
+                None => hash,
+            };
             let key = BuildKey { doc: of.doc, revision, master: of.master, includes: cx.includes_key, force: of.force };
             match previous.filter(|prev| !of.force && includes_keyed && prev.source_hash == hash && prev.master == master) {
                 Some(prev) => {
                     cached = true;
                     // The stored code may differ where the assembled code does not (a token
-                    // replaced by its value), so the places are mapped again. What had none keeps
-                    // its message, which may name an entry already.
-                    let again = |d: &EntryDiagnostic| match d.place {
-                        Some(_) if prev.code_hash != code_hash => entries.place(map.map(d.diagnostic.clone())),
-                        _ => d.clone(),
+                    // replaced by its value, an Update), so the places are mapped again. A message
+                    // about code that was not stored names its entry, which it does again only
+                    // while that is so.
+                    let again = |d: &EntryDiagnostic| {
+                        if prev.code_hash == code_hash {
+                            return d.clone();
+                        }
+                        let mut found = map.map(d.diagnostic.clone());
+                        let entry = found.place.as_ref().filter(|_| d.place.is_none()).and_then(|place| snippet_of(entries.made(), place.entry));
+                        let said = entry.and_then(|e| found.diagnostic.message.strip_prefix(&e.name)?.strip_prefix(": ")).map(str::to_string);
+                        if let Some(said) = said {
+                            found.diagnostic.message = said;
+                        }
+                        entries.place(found)
                     };
                     let diagnostics: Vec<EntryDiagnostic> = prev.diagnostics.iter().map(again).collect();
                     // The compiled features depend only on the hashed code and glyph order; the
@@ -814,13 +834,14 @@ fn compile_state(
                             Err(_) => build_preview(font, master, &preview_options, &mut preview_message),
                         }
                     };
-                    FeatureState { diagnostics, preview, code_hash, ..prev.as_ref().clone() }
+                    FeatureState { diagnostics, preview, code_hash, stored_hash, ..prev.as_ref().clone() }
                 }
                 None => match compiler_order(font, &cx.glyph_data) {
                     Err(d) => FeatureState {
                         master: master.to_string(),
                         diagnostics: vec![EntryDiagnostic { place: None, diagnostic: d }],
                         source_hash: hash,
+                        stored_hash,
                         code_hash,
                         ..FeatureState::default()
                     },
@@ -851,6 +872,7 @@ fn compile_state(
                             features,
                             diagnostics,
                             source_hash: hash,
+                            stored_hash,
                             code_hash,
                             ..FeatureState::default()
                         }

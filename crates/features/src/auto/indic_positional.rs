@@ -181,6 +181,25 @@ fn is_numbered_variant(name: &str, matra: &str) -> bool {
         .is_some_and(|digits| (1..=3).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit()))
 }
 
+/// The glyphs whose widths and anchor places [`pres`] goes by: the i-matras with numbered variants and the bases they
+/// are chosen for.
+pub(super) fn measured(cx: &AutoContext) -> Vec<&str> {
+    let mut out = Vec::new();
+    for suffix in PRE_BASE_I {
+        let matra = format!("iMatra-{suffix}");
+        let Some(default) = cx.glyph(&matra) else { continue };
+        let before = out.len();
+        let numbered = cx.glyphs().iter().filter(|g| is_numbered_variant(&g.name, &matra)).take(MAX_VARIANTS);
+        out.extend(numbered.map(|g| g.name.as_str()));
+        if out.len() == before {
+            continue;
+        }
+        out.push(default.name.as_str());
+        out.extend(indic_glyphs(cx).filter(|(g, n)| n.script.suffix == suffix && is_base(g, n)).map(|(g, _)| g.name.as_str()));
+    }
+    out
+}
+
 fn pres(cx: &AutoContext) -> Result<Code, FeatureError> {
     let mut code = Code::default();
     for suffix in PRE_BASE_I {
@@ -210,7 +229,6 @@ fn pres(cx: &AutoContext) -> Result<Code, FeatureError> {
         if !any_numbered {
             continue;
         }
-        cx.measures();
         // The bases each numbered variant fits best, in glyph order.
         let mut chosen: HashMap<&str, Vec<&str>> = HashMap::new();
         for (glyph, n) in indic_glyphs(cx) {

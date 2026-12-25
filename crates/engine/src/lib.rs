@@ -1034,6 +1034,7 @@ impl Session {
         let i = self.active.filter(|i| *i < self.docs.len()).ok_or(EngineError::NoDocument)?;
         self.docs.remove(i);
         self.active = if self.docs.is_empty() { None } else { Some(i.min(self.docs.len() - 1)) };
+        self.drop_closed_automatic_code();
         Ok(())
     }
 
