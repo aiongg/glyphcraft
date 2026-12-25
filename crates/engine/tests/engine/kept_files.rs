@@ -419,14 +419,18 @@ fn a_file_one_document_writes_counts_for_another_that_includes_it() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// A batch that fails puts back what its steps wrote: the disk is asked after that too.
+/// A batch that fails puts back what its steps wrote, which makes new files of the old ones: the disk is asked after that
+/// too. What was compiled from the included text still stands, for that is the same.
 #[test]
 fn a_file_that_a_failed_batch_wrote_and_put_back_is_looked_at() {
     let dir = folder("failed-batch");
     std::fs::write(dir.join(RULES), rules(0)).unwrap();
     let mut s = session(&dir);
-    let key = |s: &Session| s.includes_seen(s.doc().unwrap()).key;
-    let first = key(&s);
+    let seen = |s: &Session| {
+        s.files_seen().exists(RULES);
+        numbers(s)
+    };
+    let first = seen(&s);
     let text = String::from_utf8(rules(1)).unwrap();
     let steps = json!([
         {"command": "font.features.setIncluded", "params": {"include": RULES, "code": text}},
@@ -435,7 +439,8 @@ fn a_file_that_a_failed_batch_wrote_and_put_back_is_looked_at() {
     ]);
     assert!(s.execute("command.batch", &json!({"steps": steps})).is_err());
     assert_eq!(std::fs::read(dir.join(RULES)).unwrap(), rules(0));
-    assert_ne!(key(&s), first, "the file was replaced twice");
+    let after = seen(&s);
+    assert!(after.0 != first.0 && after.1 == first.1, "{first:?} {after:?}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
