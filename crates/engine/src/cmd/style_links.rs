@@ -22,7 +22,7 @@
 //! the static styles of the linked style's own family that have the name, else for those of other families,
 //! else for those that have it but for letter case.
 //!
-//! A copy of a linked style is a style of its own ([`unlink_copy`]).
+//! A copy of a linked style is a style of its own ([`unlink_copy`], [`own_families`]).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -99,6 +99,33 @@ pub(super) fn unlink_copy(copy: &mut Instance) {
     copy.link_style = None;
     clear_family(copy);
     copy.is_bold &= is_called_bold(&name_of(copy));
+}
+
+/// Gives each new copy at `copies` a style-linked family of its own where the font or its master states the one that the
+/// original's Link Style or name gives. `before` has the originals in the places of the copies.
+pub(super) fn own_families(before: &Font, font: &mut Font, copies: &[usize]) {
+    let (old, mut read) = (names_only(before), names_only(font));
+    for &i in copies {
+        let (Some(original), Some(copy)) = (old.instances.get(i), font.instances.get(i)) else { continue };
+        let (Some(was), Some(now)) = (style_family(&old, i), style_family(&read, i)) else { continue };
+        if now.linked == now.by_name || now.linked != family_by_link(original, &was) || is_unnamed(&now.family) {
+            continue;
+        }
+        let (mut by_field, mut by_param) = (copy.clone(), copy.clone());
+        by_field.properties.set(FAMILY_FIELD, &now.by_name, true);
+        by_param.params.set(FAMILY_PARAM, PlistValue::String(Str::new(&now.by_name)));
+        for new in [by_field, by_param] {
+            if let Some(place) = Arc::make_mut(&mut read.instances).get_mut(i) {
+                (place.properties, place.params) = (new.properties.clone(), new.params.clone());
+            }
+            if style_family(&read, i).is_some_and(|f| f.linked == now.by_name)
+                && let Some(copy) = Arc::make_mut(&mut font.instances).get_mut(i)
+            {
+                *copy = new;
+                break;
+            }
+        }
+    }
 }
 
 /// Takes the stated style-linked family out; its texts for single languages stay.

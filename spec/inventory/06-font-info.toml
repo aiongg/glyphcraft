@@ -1330,7 +1330,7 @@ kind = "engine"
 params = "{masters: [id|name|index], axes?: {tag: number}}"
 area = "interpolation"
 milestone = "M7"
-summary = "Copies each given master including its name, all glyph layers and its metrics. The copies keep the original names, so callers should rename them afterwards."
+summary = "Copies each given master including its name, all glyph layers and its metrics. The copies keep the original names, so callers should rename them afterwards; the names made from the style name then go with the new one."
 ref = "Font Info › Masters › Managing Masters"
 status = "handbook"
 notes = "Documented, not yet observed. M7 plan § 4: M7.5. A component that stands elsewhere than alignment would put it keeps its place in the copy, with the alignment open.alignsCompositeMetrics gives one read from a file; the others go on following their bases."
@@ -2103,8 +2103,8 @@ ref = "Import & Export › Projects › Setting up a Project (the project's copi
 status = "inferred"
 own = true
 guesses = [
-  "A copy is named after its original with ` copy`, then ` copy 2`; where the style name is a property, its default language is renamed and other languages stay.",
-  "A copy keeps its original's PostScript name and file name, with a warning.",
+  "A copy is named after its original with ` copy`, then ` copy 2`; where the style name is a property, its default language is renamed, and another language that says the same goes along.",
+  "A stated name of the copy that an export would build itself becomes the one it builds for the copy's name; every other name and the file name stay, with a warning that names them.",
   "A copy of a style with a Link Style or a styleMapFamilyNames field comes without them, and is bold only when its own name says Bold: with them its family would have two bolds. Duplicating a linked bold in the running app would settle it.",
 ]
 
