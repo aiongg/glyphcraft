@@ -4,12 +4,13 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Align, Align2, Color32, Layout, Rect, Ui, pos2, vec2};
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 
 use super::effects::{self, Sample};
 use super::{Format, LEAD, POINTS, Page, Paper, Proof, ProofWords, To, Wording, language, styles, texts};
+use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{self, Button, Choice, List, MenuRow, Number, Row, Section, Segment, Text, Turn};
 use crate::places::kit::{self, Icon, say};
@@ -278,7 +279,7 @@ impl Proof {
                 self.own.insert(key.to_string(), text.clone());
             }
             if in_font {
-                self.kept.typed(cx, key, &text, words.text.as_str());
+                self.kept.typed(cx, key, &text, ProofWords::english().text.as_str());
             }
             self.mark = None;
         }
@@ -297,6 +298,7 @@ impl Proof {
     /// The features a reader switches: first those that change something on this page.
     fn switches(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ProofWords) {
         let look = Look::of(ui);
+        let t = Tongue::of(ui);
         let weight = cx.focus.weight;
         let setting = self.shapers.of(cx, weight);
         let Some(shaper) = setting.shaper() else {
@@ -325,7 +327,7 @@ impl Proof {
         panel::list(ui, |ui| {
             let mut row = |ui: &mut Ui, tag: &String| {
                 let on = self.features.get(tag).copied().unwrap_or(effects::ON.contains(&tag.as_str()));
-                let name = effects::title(&view.doc, tag);
+                let name = effects::title_in(&t, &view.doc, tag);
                 let paint = |ui: &Ui, rect: Rect| {
                     if let Some(sample) = self.effects.of(tag) {
                         example(ui, &view, ink, sample, rect.left_center(), (LETTERS, rect.width()), look.ink);
@@ -338,7 +340,7 @@ impl Proof {
             };
             first.iter().for_each(|tag| row(ui, tag));
             if folds {
-                let (icon, count) = (if self.more { Icon::Down } else { Icon::Fold }, rest.len().to_string());
+                let (icon, count) = (if self.more { Icon::Down } else { Icon::Fold }, t.count(rest.len()));
                 fold = Row::new("more", words.more.as_str()).icon(icon).quiet(&count).show(ui).1.is_some();
             }
             if self.more || !folds {
