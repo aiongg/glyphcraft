@@ -301,7 +301,8 @@ fn away(line: &[Point], at: Point) -> f64 {
 
 /// Whether each node of the paths of `own` surely belongs to the one at its place in `other`, after the step `id`: they have the same
 /// mark, which no other node of the two layers has, or they come from the same lines of the outline before the step, where both
-/// lines meet for a command of [`CROSSINGS`]. `was` are the two layers before it.
+/// lines meet for a command of [`CROSSINGS`]. `was` are the two layers before it. Two nodes at the ends of one long line share it, and
+/// count as sure for the other commands: asking for more would put back every tenth layer whose nodes do pair up.
 pub(super) fn is_sure(id: &str, (own, other): (&Layer, &Layer), was: (&Layer, &Layer)) -> bool {
     if ALONG.contains(&id) {
         return true;

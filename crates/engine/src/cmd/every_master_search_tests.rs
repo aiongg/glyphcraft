@@ -364,7 +364,9 @@ fn rules_for_one(
         let matched = differs(other_was, was, false).is_none();
         let match_now = differs(other, now, false).is_none();
         let known = skipped.contains(&at) || apart.contains(&at) || twisted.contains(&at);
-        if twisted.contains(&at) && paired(was, other_was, false) && (!match_now || paired(now, other, false)) {
+        // Nodes that a step made have no names to tell them by.
+        let named = now.shapes.iter().all(|shape| names(shape).iter().all(Option::is_some));
+        if twisted.contains(&at) && paired(was, other_was, false) && (!match_now || (named && paired(now, other, false))) {
             return Err(format!("pairs: {at:?} is listed as twisted, matches now: {match_now}, and has the same nodes"));
         }
         if matched && !match_now && !known {
@@ -512,7 +514,9 @@ fn has_marks(font: &Font) -> bool {
 fn in_no_order(layer: &Layer) -> Vec<String> {
     let text = |shape: &Shape| {
         let Shape::Path(path) = shape else { return json!(shape).to_string() };
-        let from = |at: usize| path.nodes[at..].iter().chain(&path.nodes[..at]).map(|node: &Node| json!(node).to_string()).collect::<String>();
+        // Without the sign of a zero.
+        let node = |node: &Node| json!(Node { x: node.x + 0.0, y: node.y + 0.0, ..node.clone() }).to_string();
+        let from = |at: usize| path.nodes[at..].iter().chain(&path.nodes[..at]).map(node).collect::<String>();
         let ends = if path.closed { path.nodes.len() } else { 1 };
         format!("{} {}", path.closed, (0..ends).map(from).min().unwrap_or_default())
     };
