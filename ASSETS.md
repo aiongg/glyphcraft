@@ -51,8 +51,8 @@ Rules for fonts (the full text is in [docs/clean-room.md](docs/clean-room.md)):
 
 ## Faces of the interface
 
-A release embeds faces of craft-fonts, at the commit `craft-fonts.rev` names ([`docs/development.md`](docs/development.md) says which
-and which are still to come). The font files are not in this repository; their licence texts are, so that every release
+A release embeds faces of craft-fonts, at the commit `craft-fonts.rev` names ([`docs/development.md`](docs/development.md) says
+which). The font files are not in this repository; their licence texts are, so that every release
 carries them.
 
 | Path | What | Author | Source | Licence |
