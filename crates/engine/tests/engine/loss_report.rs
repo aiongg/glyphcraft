@@ -327,7 +327,7 @@ fn designspace_axis_labels_survive_a_glyphs_file() {
     use glyphcraft_model::{Axis, AxisLabel, LangName};
     let dir = glyphcraft_testkit::temp_dir("ds-axis-labels");
     let mut font = Font::new("Labels");
-    std::sync::Arc::make_mut(&mut font.axes).push(Axis {
+    font.axes.edit().push(Axis {
         name: "Width".into(),
         tag: "wdth".into(),
         label_names: vec![LangName { language: "de".into(), name: "Breite".into() }],

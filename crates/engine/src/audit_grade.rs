@@ -159,7 +159,7 @@ mod tests {
         let axis = Axis { tag: "wght".into(), ..Axis::default() };
         let mut bare = Font::new("Slice");
         bare.source.format = SourceFormat::Designspace;
-        bare.axes = Arc::new(vec![axis]);
+        bare.axes = vec![axis].into();
         let change = |edit: fn(&mut Font)| {
             let mut font = bare.clone();
             edit(&mut font);
@@ -167,7 +167,7 @@ mod tests {
         };
         let cases = [
             ("no labels", bare.clone(), AuditGrade::Detail),
-            ("a label of an axis", change(|f| Arc::make_mut(&mut f.axes)[0].labels.push(AxisLabel::default())), AuditGrade::Fault),
+            ("a label of an axis", change(|f| f.axes.edit()[0].labels.push(AxisLabel::default())), AuditGrade::Fault),
             ("a label of a location", change(|f| Arc::make_mut(&mut f.info).location_labels.push(LocationLabel::default())), AuditGrade::Fault),
             (
                 "no table",

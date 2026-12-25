@@ -644,7 +644,7 @@ impl LayerAt for Shifted {
 #[test]
 fn keys_on_brace_layers_read_the_interpolated_glyph_and_the_cache_follows_it() {
     let mut f = font();
-    f.axes = Arc::new(vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    f.axes = vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     for (m, w) in Arc::make_mut(&mut f.masters).iter_mut().zip([100.0, 900.0]) {
         m.location = vec![w];
     }

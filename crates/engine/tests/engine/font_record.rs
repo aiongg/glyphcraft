@@ -33,7 +33,7 @@ fn value(s: &mut Session, name: &str) -> Value {
 fn two_masters() -> Session {
     let mut s = Session::with_document();
     s.edit("setup", |font| {
-        Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+        font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
         let masters = Arc::make_mut(&mut font.masters);
         masters[0].location = vec![100.0];
         let bold = Master {

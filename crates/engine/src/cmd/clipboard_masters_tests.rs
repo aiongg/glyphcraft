@@ -37,7 +37,7 @@ fn drawing(nth: usize, by: f64) -> Layer {
 fn font(at: &[f64]) -> Session {
     let mut s = Session::with_document();
     s.edit("masters", |font| {
-        Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+        font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
         let first = font.default_master()?.clone();
         let master = |(nth, at): (usize, &f64)| {
             let mut master = first.clone();

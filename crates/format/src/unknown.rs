@@ -492,7 +492,7 @@ mod tests {
     fn file() -> Value {
         let mut font = Font::new("Future");
         std::sync::Arc::make_mut(&mut font.groups).push(Group { name: "round".into(), members: vec!["O".into()] });
-        std::sync::Arc::make_mut(&mut font.axes).push(Axis {
+        font.axes.edit().push(Axis {
             name: "Weight".into(),
             tag: "wght".into(),
             range: Some(AxisRange { minimum: 100.0, default: 400.0, maximum: 900.0 }),

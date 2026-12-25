@@ -141,7 +141,7 @@ fn sort_zones_orders_every_list_in_one_step_and_leaves_odd_lists_alone() {
 fn weight_font() -> Session {
     let mut s = Session::with_document();
     s.edit("setup", |font| {
-        Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+        font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
         Arc::make_mut(&mut font.masters)[0].location = vec![400.0];
         let list = Arc::make_mut(&mut font.instances);
         for (name, w, exports) in

@@ -314,7 +314,7 @@ mod tests {
     #[test]
     fn masters_beyond_the_limits_are_left_out_with_a_warning() {
         let mut font = Font::new("Many");
-        font.axes = std::sync::Arc::new(vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+        font.axes = vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
         let first = Master { location: vec![100.0], ..font.masters[0].clone() };
         let more = (2..5).map(|i| Master { id: format!("m{i}"), name: format!("M{i}"), location: vec![f64::from(i) * 100.0], ..first.clone() });
         font.masters = std::sync::Arc::new(std::iter::once(first.clone()).chain(more).collect());

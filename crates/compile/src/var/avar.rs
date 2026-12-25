@@ -289,7 +289,7 @@ mod tests {
 
     fn font(masters: &[f64], origin: Option<usize>, map: &[(i64, i64)]) -> Font {
         let mut f = Font::new("Avar");
-        f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+        f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         f.masters = Arc::new(
             masters
                 .iter()
@@ -316,7 +316,7 @@ mod tests {
     /// As [`designspace`], with the axis range a designspace source states.
     fn ranged(masters: &[f64], map: &[(i64, i64)], (minimum, default, maximum): (f64, f64, f64)) -> Designspace {
         let mut f = font(masters, Some(1), map);
-        if let Some(axis) = Arc::make_mut(&mut f.axes).first_mut() {
+        if let Some(axis) = f.axes.edit().first_mut() {
             axis.range = Some(AxisRange { minimum, default, maximum });
         }
         Designspace::new(&f).unwrap()

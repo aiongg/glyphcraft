@@ -44,7 +44,7 @@ fn master_ids(s: &Session) -> Vec<String> {
 fn two_masters() -> Session {
     let mut s = Session::with_document();
     s.edit("setup", |font| {
-        Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
+        font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() });
         let masters = Arc::make_mut(&mut font.masters);
         let regular = masters.get_mut(0).unwrap();
         regular.location = vec![400.0];

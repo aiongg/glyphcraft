@@ -1592,7 +1592,7 @@ mod tests {
         let mut font = Font::new("Rules");
         font.source.format = SourceFormat::Designspace;
         let axis = glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() };
-        std::sync::Arc::make_mut(&mut font.axes).push(axis);
+        font.axes.edit().push(axis);
         let document = r#"<designspace format="5.0"><rules><rule name="r"><conditionset><condition name="Weight" minimum="600" maximum="700"/></conditionset><sub name="A" with="B"/></rule></rules></designspace>"#;
         std::sync::Arc::make_mut(&mut font.extra).push(Family::Designspace, "document", PValue::String(document.into()));
         for (at, want) in [(500.0, "A"), (650.0, "B")] {

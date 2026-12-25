@@ -238,7 +238,7 @@ fn font_info_clean_names_removes_stray_white_space() {
 fn font_instance_clean_up_sorts_by_weight_and_drops_repeats() {
     let mut s = document();
     s.edit("setup", |font| {
-        Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+        font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
         Arc::make_mut(&mut font.masters)[0].location = vec![400.0];
         let list = Arc::make_mut(&mut font.instances);
         for (name, w) in [("Bold", 700.0), ("Regular", 400.0), ("Light", 300.0), ("Regular", 400.0)] {
@@ -276,7 +276,7 @@ fn font_instance_clean_up_orders_the_weights_of_each_width_where_they_stand() {
         let mut s = document();
         s.edit("setup", |font| {
             let axis = |tag: &str| Axis { name: tag.into(), tag: tag.into(), ..Axis::default() };
-            font.axes = Arc::new(vec![axis("wght"), axis("wdth")]);
+            font.axes = vec![axis("wght"), axis("wdth")].into();
             let masters = Arc::make_mut(&mut font.masters);
             let mut second = masters[0].clone();
             second.id = "second".into();
@@ -446,7 +446,7 @@ fn font_info_clean_names_reaches_every_name_parameter_and_the_linked_style() {
 fn font_instance_clean_up_sorts_instances_that_share_a_name() {
     let mut s = document();
     s.edit("setup", |font| {
-        Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+        font.axes.edit().push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
         Arc::make_mut(&mut font.masters)[0].location = vec![400.0];
         let list = Arc::make_mut(&mut font.instances);
         for w in [700.0, 400.0] {

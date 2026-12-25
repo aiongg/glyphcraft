@@ -57,7 +57,7 @@ fn font() -> Font {
     let mut font = Font::new("Test");
     // The fixture's own glyphs only: the new font's alphabet would shadow them.
     font.glyphs.retain(|_| false);
-    font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
     let masters = Arc::make_mut(&mut font.masters);
     if let Some(m) = masters.first_mut() {
         m.location = vec![400.0];
@@ -302,7 +302,7 @@ fn masters_are_compared_with_their_neighbour_toward_the_default() {
 #[test]
 fn the_master_graph_lists_every_master_after_its_neighbour_with_its_place() {
     let mut font = font();
-    Arc::make_mut(&mut font.axes).push(Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Default::default() });
+    font.axes.edit().push(Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Default::default() });
     let masters = Arc::make_mut(&mut font.masters);
     for m in masters.iter_mut() {
         m.location.push(0.0);

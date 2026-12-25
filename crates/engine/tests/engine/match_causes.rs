@@ -25,7 +25,7 @@ fn shapes(grow: f64) -> [Path; 2] {
 fn session(drawings: Vec<Vec<Shape>>) -> Session {
     let mut s = Session::with_document();
     s.edit("setup", |font| {
-        font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+        font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
         // The glyphs of a new font have layers of its first master, which goes.
         font.glyphs.retain(|_| false);
         let masters = Arc::make_mut(&mut font.masters);

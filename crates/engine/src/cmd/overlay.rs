@@ -330,7 +330,7 @@ fn base_font(src: &Source) -> Result<Font> {
         v.over *= src.k;
     }
     font.masters = Arc::new(vec![master]);
-    font.axes = Arc::default();
+    font.axes = Default::default();
     font.instances = Arc::default();
     let mut kerning = Kerning::default();
     copy_kerning(&src.font.kerning, &src.master, &mut kerning, &src.master, src.k);

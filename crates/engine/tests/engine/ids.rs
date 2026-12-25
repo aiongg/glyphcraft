@@ -19,7 +19,7 @@ fn opened() -> Session {
     let mut f = Font::new("Test Sans");
     let axis = |name: &str, tag: &str| Axis { name: name.into(), tag: tag.into(), ..Axis::default() };
     let style = |name: &str, at: f64| Instance { name: name.into(), location: vec![at, 100.0], ..Instance::default() };
-    f.axes = Arc::new(vec![axis("Weight", "wght"), axis("Width", "wdth")]);
+    f.axes = vec![axis("Weight", "wght"), axis("Width", "wdth")].into();
     for m in Arc::make_mut(&mut f.masters) {
         m.location = vec![400.0, 100.0];
     }
@@ -166,4 +166,16 @@ fn the_styles_taken_from_the_file_on_disk_are_new_ones() {
         assert_eq!((axes(&s), styles(&s)), before, "{accept}, undone");
         let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
+}
+
+/// Without numbers in the file its axes are told by their tags.
+#[test]
+fn an_axis_taken_from_the_file_on_disk_is_the_one_with_its_tag() {
+    let steps = [("font.axes.add", json!({"tag": "opsz"})), ("font.axes.reorder", json!({"order": [2, 1, 0]}))];
+    let (mut s, path) = changed_elsewhere("review-axes", &steps);
+    let before = axes(&s);
+    run(&mut s, "file.reviewExternalChanges", json!({"accept": "all"}));
+    assert_eq!(which(&before, &axes(&s)), [None, Some(1), Some(0)]);
+    assert_eq!(places(&s), places(&read(&path)));
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }

@@ -110,7 +110,7 @@ mod tests {
 
     fn font(tags: &[&str]) -> Font {
         let mut f = Font::new("Labels");
-        f.axes = Arc::new(tags.iter().map(|t| Axis { name: (*t).into(), tag: (*t).into(), ..Axis::default() }).collect());
+        f.axes = tags.iter().map(|t| Axis { name: (*t).into(), tag: (*t).into(), ..Axis::default() }).collect();
         f.masters = Arc::new(vec![Master { id: "m".into(), name: "Regular".into(), location: vec![400.0, 100.0, 12.0], ..Master::default() }]);
         f
     }

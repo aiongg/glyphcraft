@@ -48,7 +48,7 @@ fn set_glyph(font: &mut Font, name: &str, f: impl FnOnce(&mut Glyph)) {
 /// kerning group, a feature.
 fn version_a() -> Font {
     let mut f = Font::new("Sample");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let mut masters = (*f.masters).clone();
     masters[0].location = vec![400.0];
     let mut bold = masters[0].clone();
@@ -84,7 +84,7 @@ fn version_b() -> Font {
     let mut f = version_a();
     f.family_name = "Sample Pro".into();
     Arc::make_mut(&mut f.info).properties.0[0].value = PropertyValue::Single("Ann and Bo".into());
-    Arc::make_mut(&mut f.axes)[0].hidden = true;
+    f.axes.edit()[0].hidden = true;
     let masters = Arc::make_mut(&mut f.masters);
     masters[1].name = "Heavy".into();
     let mut black = masters[1].clone();

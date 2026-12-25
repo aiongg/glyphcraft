@@ -979,7 +979,7 @@ mod tests {
         let mut font = two_masters();
         let axis =
             |name: &str, tag: &str, values: Vec<f64>| glyphcraft_model::Axis { name: name.into(), tag: tag.into(), values, ..Default::default() };
-        font.axes = Arc::new(vec![axis("Weight", "wght", vec![]), axis("Italic", "ital", vec![0.0, 1.0, 2.0])]);
+        font.axes = vec![axis("Weight", "wght", vec![]), axis("Italic", "ital", vec![0.0, 1.0, 2.0])].into();
         let masters = Arc::make_mut(&mut font.masters);
         masters[0].location = vec![100.0, 0.0];
         masters[1].location = vec![200.0, 0.0];
@@ -1019,7 +1019,7 @@ mod tests {
 
         // Without a discrete axis there is the main master only.
         let mut font = roman_and_italic();
-        Arc::make_mut(&mut font.axes)[1].values.clear();
+        font.axes.edit()[1].values.clear();
         assert_eq!(hint_masters(&font), ["m01"]);
         assert_eq!(at(&font, &[100.0, 1.0]), "m01");
     }

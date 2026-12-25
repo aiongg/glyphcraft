@@ -65,7 +65,7 @@ fn warnings(out: &Value) -> Vec<String> {
 fn two_axes() -> Session {
     let mut s = Session::with_document();
     s.edit("setup", |font| {
-        *Arc::make_mut(&mut font.axes) = vec![
+        *font.axes.edit() = vec![
             Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() },
             Axis { name: "Width".into(), tag: "wdth".into(), ..Default::default() },
         ];
@@ -455,7 +455,7 @@ fn export_all_lists_the_instances_ignore_out_of_bounds_leaves_out() {
 fn shared_tag() -> Session {
     let mut s = Session::with_document();
     s.edit("setup", |font| {
-        *Arc::make_mut(&mut font.axes) = vec![
+        *font.axes.edit() = vec![
             Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() },
             Axis { name: "Weight Too".into(), tag: "wght".into(), ..Default::default() },
         ];
@@ -823,7 +823,7 @@ fn a_new_tag_replaces_what_another_axis_left_under_it() {
 fn a_tag_two_axes_share_stays_with_the_other_axis() {
     let mut s = references();
     s.edit("share", |font| {
-        Arc::make_mut(&mut font.axes)[1].tag = "wght".into();
+        font.axes.edit()[1].tag = "wght".into();
         Ok(())
     })
     .unwrap();

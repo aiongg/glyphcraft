@@ -249,7 +249,7 @@ fn check_refuses_numbers_that_are_not_finite_anywhere_in_the_font() {
     refused("number value", &|f| master(f, &|m| m.number_values = vec![nan]));
     refused("zone", &|f| master(f, &|m| m.zones = vec![AlignmentZone { pos: 0.0, size: nan }]));
     refused("global guide", &|f| master(f, &|m| m.guides = vec![Guide { angle: nan, ..Default::default() }]));
-    let axis = |a: Axis| move |f: &mut Font| f.axes = Arc::new(vec![a.clone()]);
+    let axis = |a: Axis| move |f: &mut Font| f.axes = vec![a.clone()].into();
     refused("axis range", &axis(Axis { range: Some(AxisRange { minimum: 0.0, default: 0.0, maximum: nan }), ..Default::default() }));
     refused("axis value", &axis(Axis { values: vec![nan], ..Default::default() }));
     refused("axis label", &axis(Axis { labels: vec![AxisLabel { user_maximum: Some(nan), ..Default::default() }], ..Default::default() }));

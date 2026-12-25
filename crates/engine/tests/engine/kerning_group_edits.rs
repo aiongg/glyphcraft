@@ -48,7 +48,7 @@ fn refused(s: &mut Session, id: &str, p: Value) -> String {
 fn masters(instances: &[f64]) -> Session {
     let mut s = Session::with_document();
     s.edit("masters", |font| {
-        font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+        font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         let masters = Arc::make_mut(&mut font.masters);
         masters[0].location = vec![100.0];
         let light = masters[0].id.clone();

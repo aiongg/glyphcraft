@@ -880,7 +880,7 @@ mod tests {
 
         // A variable font: the layer glyphs vary as any glyph, so the tables are written.
         let mut v = listed_font();
-        v.axes = Arc::new(vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+        v.axes = vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
         let masters = Arc::make_mut(&mut v.masters);
         masters[0].location = vec![400.0];
         let mut bold = masters[0].clone();
@@ -1100,7 +1100,7 @@ mod tests {
         let mut f = Font::new("Var Colour");
         let palettes = Palettes::new(vec![vec![Rgba::new(255, 0, 0, 255), Rgba::new(0, 0, 255, 255)]]).unwrap();
         Arc::make_mut(&mut f.info).params.0.push(to_param(&palettes));
-        f.axes = Arc::new(vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+        f.axes = vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }].into();
         let masters = Arc::make_mut(&mut f.masters);
         masters[0].location = vec![400.0];
         let mut bold = masters[0].clone();
@@ -1258,12 +1258,7 @@ mod tests {
         // The upright masters of [`variable_colour_font`], and italic ones at 1 on a discrete axis
         // whose palette layers use the other colour.
         let mut f = variable_colour_font();
-        Arc::make_mut(&mut f.axes).push(glyphcraft_model::Axis {
-            name: "Italic".into(),
-            tag: "ital".into(),
-            values: vec![0.0, 1.0],
-            ..Default::default()
-        });
+        f.axes.edit().push(glyphcraft_model::Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Default::default() });
         let italic = |id: &str| if id == "m01" { "m03" } else { "m04" };
         let masters = Arc::make_mut(&mut f.masters);
         let mut added: Vec<Master> = masters.clone();

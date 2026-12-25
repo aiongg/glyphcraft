@@ -1014,7 +1014,7 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
         })
         .collect();
     let location_labels = read_stat(sfnt, &mut model_axes, &mut d.warnings, &name_table);
-    font.axes = Arc::new(model_axes);
+    font.axes = model_axes.into();
     font.masters = Arc::new(masters);
     font.instances = Arc::new(instances.into_iter().map(|i| Instance { name: i.name, location: i.design, ..Default::default() }).collect());
     let info = Arc::make_mut(&mut font.info);
