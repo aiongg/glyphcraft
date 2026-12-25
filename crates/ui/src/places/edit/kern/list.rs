@@ -539,7 +539,8 @@ impl Kern {
     /// As Delete, only for pairs one picked in the list: a pair can be chosen because the canvas holds it. That nothing was
     /// cut is said, for the clipboard still has what it had.
     fn cut(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>, words: &KernToolWords) {
-        if self.idle_shows() {
+        // A refused Cut leaves the pick for the next one.
+        if self.idle_shows() || self.refuses_cut(cx, words) {
             return;
         }
         if !used::takes_own(ui.ctx(), self.marked(cx)) {

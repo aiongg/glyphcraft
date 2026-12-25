@@ -143,14 +143,19 @@ impl Kern {
         }
     }
 
-    /// Takes away the pairs that went to the clipboard, and no other. A text on the clipboard has the values of one master,
-    /// and a pair goes from every master the held weight is made from: between masters nothing is cut.
-    pub(super) fn cut_rows(&mut self, rows: &[Pair], cx: &mut PlaceCx<'_>, words: &KernToolWords) {
-        if cx.view.weight().is_some_and(|w| w.sources().nth(1).is_some()) {
+    /// Whether Cut is refused, which is then said. A text on the clipboard has the values of one master, and a pair goes
+    /// from every master the held weight is made from: between masters nothing is cut.
+    pub(super) fn refuses_cut(&mut self, cx: &mut PlaceCx<'_>, words: &KernToolWords) -> bool {
+        let between = cx.view.weight().is_some_and(|w| w.sources().nth(1).is_some());
+        if between {
             self.finish(cx);
             cx.say(words.cut_between.as_str());
-            return;
         }
+        between
+    }
+
+    /// Takes away the pairs that went to the clipboard, and no other.
+    pub(super) fn cut_rows(&mut self, rows: &[Pair], cx: &mut PlaceCx<'_>, words: &KernToolWords) {
         let Some(copied) = self.copy_rows(rows, cx, words) else { return };
         let way = |pair: &Pair| reading::reads(&cx.view, pair).map(|reads| reads.direction);
         let (cut, stay): (Vec<Pair>, Vec<Pair>) = rows.iter().cloned().partition(|pair| way(pair) == Some(copied));
