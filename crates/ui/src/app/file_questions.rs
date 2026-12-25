@@ -183,6 +183,12 @@ impl FileQuestions {
         self.last = self.last.saturating_add(1);
         self.waiting.push((self.last, question));
     }
+
+    /// Puts `question` in the place of the one just answered, before those asked later.
+    fn ask_again(&mut self, question: Question) {
+        self.last = self.last.saturating_add(1);
+        self.waiting.insert(0, (self.last, question));
+    }
 }
 
 /// Drops the questions about documents that were closed meanwhile. The status line says that nothing was written, and
@@ -446,6 +452,14 @@ fn save_includes(app: &mut GlyphCraftApp, q: &IncludesQuestion, font_only: bool)
 /// Save Anyway: the command as it came, with the answer, on the document it was asked about.
 fn save(app: &mut GlyphCraftApp, q: LossQuestion, smart: Option<&str>) -> Result<(), String> {
     super::close::activate(app, q.doc)?;
+    // A script can change the document while the question waits, and the answer allows only what was listed.
+    if let Some(mut now) = losses(app, &q.command).filter(|now| !now.losses.iter().all(|loss| q.losses.contains(loss))) {
+        if let Some(smart) = smart {
+            now.outlines = smart == "outlines";
+        }
+        app.view.file_questions.ask_again(Question::Losses(now));
+        return Err("nothing was written: the document changed while the question waited, and the list of what is left out is new".into());
+    }
     let mut given = params_of(&q.command);
     given.insert("strict".into(), json!(false));
     if q.smart > 0
