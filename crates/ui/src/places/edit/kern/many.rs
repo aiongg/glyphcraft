@@ -236,10 +236,9 @@ impl Kern {
                 }
             }
             // What follows does something once, however long the key is held.
-            Key::Num0 | Key::Equals | Key::Enter if press.repeat => {}
+            Key::Equals | Key::Enter if press.repeat => {}
             // It comes only when the canvas was used last, and is for the pair held there.
             Key::Delete | Key::Backspace => return false,
-            Key::Num0 => self.clear_many(&rows, cx, &words),
             Key::Equals | Key::Enter => {
                 self.finish(cx);
                 self.list.typing = !rows.is_empty();
@@ -252,8 +251,8 @@ impl Kern {
                 }
             }
             Key::Escape => self.list.keys.leave(),
-            // Another weight, with the same pairs.
-            Key::Num1 | Key::Num2 | Key::Num3 | Key::Num4 | Key::Num5 | Key::Num6 | Key::Num7 | Key::Num8 | Key::Num9 => return false,
+            // A number does nothing, and the list keeps the keyboard.
+            Key::Num0 | Key::Num1 | Key::Num2 | Key::Num3 | Key::Num4 | Key::Num5 | Key::Num6 | Key::Num7 | Key::Num8 | Key::Num9 => return false,
             _ => {
                 self.list.keys.leave();
                 return false;

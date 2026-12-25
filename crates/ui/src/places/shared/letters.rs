@@ -173,6 +173,8 @@ pub struct Letters {
     held: Option<Arc<str>>,
     /// The field wants the keyboard.
     pub focus_find: bool,
+    /// The letter that was picked last was pressed twice.
+    pub twice: bool,
     /// The size of the letters in points to the em, where it can be changed ([`Letters::panel`]).
     points: Option<f32>,
     /// How far down the list is scrolled.
@@ -208,6 +210,7 @@ impl Letters {
         // Enter takes the best of what was found.
         let first = if enter && typed.has_focus { view.doc.order.search(&self.find, 1).first().copied() } else { None };
         let first = first.and_then(|at| view.doc.order.entries.get(at)).map(|entry| Arc::clone(&entry.name));
+        self.twice &= first.is_none();
         ui.allocate_space(vec2(width, gap::M + 30.0 + gap::S));
         let line = ui.allocate_space(vec2(width, part::field())).1.shrink2(vec2(part::SIDE, 0.0));
         self.sets(ui, line, view, &words);
@@ -525,6 +528,7 @@ impl Letters {
                             }
                             if response.clicked() {
                                 picked = Some(Arc::clone(&entry.name));
+                                self.twice = response.double_clicked();
                             }
                         }
                     }

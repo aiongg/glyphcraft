@@ -239,7 +239,10 @@ impl Outline {
         if let (Some(top), Some((line, letter))) = (top, canvas.held()) {
             eye.take_back(&view, line, letter, top);
         }
-        canvas.eye = eye;
+        let before = std::mem::replace(&mut canvas.eye, eye);
+        if view.zoom == left.view.zoom {
+            canvas.stop_at_the_end(&before);
+        }
     }
 
     /// A press holds the letter, and with a tool that draws comes near to one that is too small for it. No letter is open here
@@ -343,6 +346,10 @@ impl Tool for Outline {
         self.ready
     }
 
+    fn board(&self) -> Option<egui::Id> {
+        self.draw.board()
+    }
+
     /// The field of the selected glyph: its width, as high as its line.
     fn under(&self, painter: &Painter, look: &Look, canvas: &Canvas) {
         let Some((line, letter)) = canvas.held() else { return };
@@ -379,10 +386,15 @@ impl Tool for Outline {
         cx.old_window().view.canvas = lent;
         canvas.layers.color.black = canvas.text().is_some_and(|text| text.black);
         canvas.layers.below = canvas.lift(ui.ctx());
-        self.draw.drawing(ui, paper_id, cx, &mut canvas.layers);
+        let clean = canvas.clean;
+        self.draw.drawing(ui, paper_id, clean, cx, &mut canvas.layers);
         let after = cx.old_window().view.canvas;
         if after.zoom != lent.zoom || after.center != lent.center {
+            let before = canvas.eye;
             canvas.eye.take_back(&after, line, letter, top);
+            if after.zoom == lent.zoom {
+                canvas.stop_at_the_end(&before);
+            }
             ui.ctx().request_repaint();
         }
         self.left = Some(Left { held, eye: canvas.eye, view: after, moves: moves(cx) });

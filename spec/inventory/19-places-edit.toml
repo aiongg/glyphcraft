@@ -13,7 +13,7 @@ status = "inferred"
 id = "places.edit.view"
 area = "ui-chrome"
 milestone = "M5"
-summary = "When a text gets another size, line spacing, weight, features or language, the caret one types at or the held letter stays where it is on the screen; without either, the middle of what shows of the text does. Ctrl 0 shows the held letter, then its whole line, then all texts."
+summary = "When a text gets another size, line spacing, weight, features or language, the held letter, or the caret one types at for another look, stays where it is on the screen; without either, the line stays where it begins for another size or line spacing, and else the middle of what shows of the text does. Ctrl 0 fits the held letter to the canvas, and once more goes back to the view before."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 

@@ -63,6 +63,8 @@ pub struct Number<'a> {
     off: bool,
     bad: bool,
     quiet: Option<Color32>,
+    still: bool,
+    more: &'a [&'a str],
 }
 
 impl<'a> Number<'a> {
@@ -83,6 +85,8 @@ impl<'a> Number<'a> {
             off: false,
             bad: false,
             quiet: None,
+            still: false,
+            more: &[],
         }
     }
 
@@ -155,6 +159,18 @@ impl<'a> Number<'a> {
         Number { quiet: Some(colour), ..self }
     }
 
+    /// For a field that lies over something one drags on: a drag does not change the number.
+    #[must_use]
+    pub fn still(self) -> Self {
+        Number { still: true, ..self }
+    }
+
+    /// Rows at the end of the list of common values ([`Number::show_more`]).
+    #[must_use]
+    pub fn more(self, more: &'a [&'a str]) -> Self {
+        Number { more, ..self }
+    }
+
     fn checked(&self, value: f64) -> f64 {
         let (low, high) = self.range;
         let power = 10_f64.powi(i32::try_from(self.decimals).unwrap_or(0));
@@ -182,6 +198,13 @@ impl<'a> Number<'a> {
     /// Shows it in `rect`.
     pub fn show(self, ui: &mut Ui, rect: Rect) -> Option<Turn<f64>> {
         self.show_text(ui, rect).0
+    }
+
+    /// [`Number::show`], and which row of [`Number::more`] was picked.
+    pub fn show_more(self, ui: &mut Ui, rect: Rect) -> (Option<Turn<f64>>, Option<usize>) {
+        let id = ui.scope_id().with(("panel.number", self.name)).with("more");
+        let turn = self.show(ui, rect);
+        (turn, ui.data_mut(|d| d.remove_temp::<usize>(id)))
     }
 
     /// [`Number::show`], and what was entered when it is not a number: a formula such as `= n + 10`.
@@ -272,7 +295,7 @@ impl<'a> Number<'a> {
     }
 
     fn resting(&self, ui: &mut Ui, rect: Rect, id: Id, phase: Option<Phase>) -> Option<Turn<f64>> {
-        let response = ui.interact(rect, id, Sense::click_and_drag());
+        let response = ui.interact(rect, id, if self.still { Sense::click() } else { Sense::click_and_drag() });
         let mut shown = self.value;
         let mut turn = None;
         let mut next = phase;
@@ -316,7 +339,7 @@ impl<'a> Number<'a> {
         let arrows = if over && !dragging { self.arrows_at(ui, rect) } else { None };
         self.face(ui, rect, &response, shown, (over, arrows));
         if over {
-            ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
+            ui.ctx().set_cursor_icon(if self.still { CursorIcon::Text } else { CursorIcon::ResizeHorizontal });
         }
         if let Some(at) = arrows {
             turn = self.arrows(ui, at, id).map(Turn::Put).or(turn);
@@ -429,8 +452,12 @@ impl<'a> Number<'a> {
             let words = if self.unit.is_empty() { self.written(*v) } else { format!("{} {}", self.written(*v), self.unit) };
             Entry::new(nth, words).checked(self.value == Some(*v))
         };
-        let entries: Vec<Entry<usize>> = self.common.iter().enumerate().map(entry).collect();
+        let mut entries: Vec<Entry<usize>> = self.common.iter().enumerate().map(entry).collect();
+        entries.extend(self.more.iter().enumerate().map(|(nth, words)| Entry::new(self.common.len() + nth, words.to_string())));
         let nth = picked(Menu::new(self.name.to_string()).opened_by(&response, Trigger::Click).pick(ui, &entries).picked, ui)?;
+        if let Some(more) = nth.checked_sub(self.common.len()) {
+            ui.data_mut(|d| d.insert_temp(id.with("more"), more));
+        }
         self.common.get(nth).copied().filter(|v| Some(*v) != self.value)
     }
 }
