@@ -220,6 +220,15 @@ fn into_extra(d: Dict) -> Extra {
 /// it ([`same_value`]).
 pub const LAYOUT_KEY: &str = "com.glyphcraft.glyphsLayout.";
 
+/// Whether an entry is a note of this reader about how the file spelled a value that a field holds: its layout
+/// ([`LAYOUT_KEY`]), a color in the gray form, a metric without a value. The writer spells the value so again. A format
+/// without the note loses no data.
+pub fn is_spelling(e: &glyphcraft_model::ExtraEntry) -> bool {
+    let key = e.key.as_str();
+    key.starts_with(LAYOUT_KEY)
+        || (e.family == Family::Native && [shape::paint::GRAY_KEY, lenient::METRIC_VALUES, lenient::METRIC_IDS].contains(&key))
+}
+
 /// `extra` without its `.glyphs` entry under `key` when `stale`: a spelling kept beside a field
 /// that no longer gives it, which [`finish`] would otherwise write where the field is left out.
 pub(crate) fn without_key<'a>(extra: &'a Extra, key: &str, stale: bool) -> std::borrow::Cow<'a, Extra> {

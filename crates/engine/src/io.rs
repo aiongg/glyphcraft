@@ -775,7 +775,11 @@ pub const MAX_LOSS_GLYPHS: usize = 256;
 #[derive(Default)]
 pub(crate) struct Lost {
     entries: usize,
+    /// At most [`MAX_LOSS_GLYPHS`] of them.
     glyphs: Vec<String>,
+    /// How many glyphs there are, and the last one counted.
+    in_glyphs: usize,
+    last: Option<String>,
 }
 
 impl Lost {
@@ -783,10 +787,13 @@ impl Lost {
     pub(crate) fn add(&mut self, n: usize, glyph: Option<&str>) {
         self.entries = self.entries.saturating_add(n);
         if let Some(glyph) = glyph
-            && self.glyphs.len() < MAX_LOSS_GLYPHS
-            && self.glyphs.last().is_none_or(|last| last != glyph)
+            && self.last.as_deref() != Some(glyph)
         {
-            self.glyphs.push(glyph.to_string());
+            self.last = Some(glyph.to_string());
+            self.in_glyphs = self.in_glyphs.saturating_add(1);
+            if self.glyphs.len() < MAX_LOSS_GLYPHS {
+                self.glyphs.push(glyph.to_string());
+            }
         }
     }
 
@@ -794,12 +801,16 @@ impl Lost {
         self.entries == 0
     }
 
-    /// The loss report's entry: `glyphs` is there only when glyphs lose something.
+    /// The loss report's entry: `glyphs` is there only when glyphs lose something, and `glyphCount` only when it does
+    /// not name them all.
     pub(crate) fn entry(self, family: &str, what: &str) -> Value {
         let mut entry = json!({ "family": family, "entries": self.entries, "what": what });
         if !self.glyphs.is_empty()
             && let Some(map) = entry.as_object_mut()
         {
+            if self.in_glyphs > self.glyphs.len() {
+                map.insert("glyphCount".into(), json!(self.in_glyphs));
+            }
             map.insert("glyphs".into(), json!(self.glyphs));
         }
         entry
@@ -809,7 +820,7 @@ impl Lost {
 /// What saving could not keep: extra entries and kept shapes of other format families. The UFO
 /// and designspace readers' entries are records of the files as read; only the data some of them
 /// hold is reported ([`glyphcraft_io_ufo::ufo::kept_data_losses`]), not the file layout, and
-/// neither are the layouts the .glyphs reader keeps ([`glyphcraft_io_glyphs::LAYOUT_KEY`]).
+/// neither are the .glyphs reader's notes on spelling ([`glyphcraft_io_glyphs::is_spelling`]).
 fn losses(font: &Font, targets: &[Family]) -> Vec<Value> {
     let mut counts: BTreeMap<&'static str, Lost> = BTreeMap::new();
     // The glyph whose entries are being counted; `None` for the font's own.
@@ -817,8 +828,7 @@ fn losses(font: &Font, targets: &[Family]) -> Vec<Value> {
     let record = |f: Family| matches!(f, Family::Ufo | Family::Designspace);
     // Counts the entries of `x` but for those `kept` says the format has a place for.
     let mut count = |x: &glyphcraft_model::Extra, kept: &dyn Fn(&glyphcraft_model::ExtraEntry) -> bool| {
-        let layout = |e: &glyphcraft_model::ExtraEntry| e.key.as_str().starts_with(glyphcraft_io_glyphs::LAYOUT_KEY);
-        for e in x.iter().filter(|e| !targets.contains(&e.family) && !record(e.family) && !layout(e) && !kept(e)) {
+        for e in x.iter().filter(|e| !targets.contains(&e.family) && !record(e.family) && !glyphcraft_io_glyphs::is_spelling(e) && !kept(e)) {
             counts.entry(family_name(e.family)).or_default().add(1, current.get());
         }
     };
@@ -2045,6 +2055,27 @@ mod tests {
         let (font, _) = open(&path, None).unwrap();
         assert!(font.glyphs.iter().any(|g| g.name == "A"));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The list of glyphs is cut, and the entry then says how many there are.
+    #[test]
+    fn a_loss_in_very_many_glyphs_says_in_how_many() {
+        let lost = |glyphs: usize| {
+            let mut lost = Lost::default();
+            for i in 0..glyphs {
+                let name = format!("g{i}");
+                lost.add(1, Some(&name));
+                lost.add(1, Some(&name));
+            }
+            lost.entry("glyphs", "keys")
+        };
+        let entry = lost(MAX_LOSS_GLYPHS);
+        assert_eq!((entry["glyphs"].as_array().unwrap().len(), entry.get("glyphCount")), (MAX_LOSS_GLYPHS, None));
+        let entry = lost(3000);
+        assert_eq!(
+            (entry["glyphs"].as_array().unwrap().len(), &entry["glyphCount"], &entry["entries"]),
+            (MAX_LOSS_GLYPHS, &json!(3000), &json!(6000))
+        );
     }
 
     /// A link inside a folder is not followed, whether it leads to a folder or a file, so a

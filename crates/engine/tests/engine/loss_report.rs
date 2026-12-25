@@ -54,6 +54,30 @@ fn the_report_names_what_a_ufo_keeps_to_itself_and_only_once() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// How a `.glyphs` file spells a value is no data: a gray color, a metric without a value and a line cap written as text
+/// are saved again as they were, and nothing is asked, in the version of the file and in the other that spells them so.
+#[test]
+fn the_spelling_of_a_file_is_not_reported_as_lost() {
+    let dir = glyphcraft_testkit::temp_dir("loss-spelling");
+    let text = "{\n.appVersion = \"3343\";\n.formatVersion = 3;\nfamilyName = Gray;\nfontMaster = (\n{\nid = m01;\nmetricValues = (\n{\npos = \
+                9223372036854775808;\n}\n);\nname = Regular;\n}\n);\nglyphs = (\n{\nglyphname = A;\nlayers = (\n{\nlayerId = m01;\nshapes = (\n{\nattr = \
+                {\nfillColor = (128,255);\nlineCapEnd = \"4\";\n};\nclosed = 0;\nnodes = (\n(0,0,l),\n(100,0,l)\n);\n}\n);\nwidth = 600;\n}\n);\nunicode = \
+                65;\n}\n);\nmetrics = (\n{\ntype = ascender;\n}\n);\nunitsPerEm = 1000;\nversionMajor = 1;\nversionMinor = 0;\n}\n";
+    let path = dir.join("Gray.glyphs");
+    std::fs::write(&path, text).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({"path": path}));
+    let Some(Shape::Path(p)) = s.font().unwrap().glyph("A").unwrap().layers[0].shapes.first().cloned() else { panic!() };
+    assert_eq!(p.info.attrs.line_cap_end, Some(4));
+    for (format, version) in [("glyphs", 3), ("glyphspackage", 3), ("glyphs", 4)] {
+        let r = run(&mut s, "file.lossReport", json!({"format": format, "version": version}));
+        assert_eq!((&r["losses"], &r["fresh"]), (&json!([]), &json!([])), "{format} {version}");
+    }
+    run(&mut s, "file.saveAs", json!({"path": dir.join("Again.glyphs")}));
+    assert_eq!(std::fs::read_to_string(dir.join("Again.glyphs")).unwrap(), text);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// `strict` refuses a save that leaves data out, and writes nothing.
 #[test]
 fn strict_refuses_a_lossy_save() {

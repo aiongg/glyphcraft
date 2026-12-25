@@ -257,7 +257,11 @@ fn write_dimension(d: &Dimension) -> Option<Value> {
     }
 }
 
+/// A small number, also one written as text (`"4"`), as some files have line caps.
 fn read_byte(v: &Value) -> Option<u8> {
+    if let Some(text) = v.as_str() {
+        return text.trim().parse().ok();
+    }
     match v.as_num()? {
         Num::Int(i) => u8::try_from(i).ok(),
         Num::Float(_) => None,
@@ -831,6 +835,6 @@ fn circle_note(glyphs: &[std::sync::Arc<glyphcraft_model::Glyph>]) -> Option<Str
     Some(format!("circular radial gradients, which other apps draw as ellipses of the same width: {}{more}", shown.join(", ")))
 }
 
-mod paint;
+pub(crate) mod paint;
 #[cfg(test)]
 mod tests;
