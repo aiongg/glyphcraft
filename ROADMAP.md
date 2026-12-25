@@ -548,7 +548,7 @@ Measures from this batch:
 | Transform against fontTools `scaleUpem` (M12.24) | `glyf` identical in 12 of 12; `cvt ` differs in 4 (expected), `maxp` and `head` flags differ (no `maxp` recalculation); the `avar2` item variation store is left unscaled; `.null` stays in `post`. A cubic flag dropped on rewrite was fixed |
 | Merge against fontTools merge (M12.23) | 8 pairs: `OS/2`, `cmap`, `name`, `hhea` and `loca` identical; `glyf` and `head` differ in 5 (fontTools recalculates bounds); duplicate glyph names are `#n` here and `.n` there in 2 |
 | TTX reader against fontTools `importXML` and save (M12.8) | 16 fonts: `maxp`, `OS/2`, `name`, `cmap`, `post`, `hmtx`, `CFF `, `glyf`, `loca`, `cvt `, `gasp`, `prep` and `fpgm` identical; `head` and `hhea` differ on CFF fonts (fontTools recompiles the font bounding box). The layout tables, `BASE` and `kern` are not readable yet |
-| Auto-kerning, sign agreement with the sources' kerning (X.tune1) | 85.7% to 99.2% in every master; target 80%, met |
+| Auto-kerning against the sources' stored kerning, 13 fonts (`docs/plans/M13.md`, "R21.K") | the named pairs (A V, L T, T o, P …) get the stored sign in 97 to 100% of cases in each font's worst master; 95% was the goal |
 | Auto-spacing, median error (X.tune1) | Oswald 5% to 12.5%, Inter 30% to 75%; target 10%, missed on Inter. This method's best fit to the sources' own spacing is about 60% there |
 | Space Center | a frame with 200 glyphs takes 1.40 ms (release) |
 | TrueType debugger (M13.52) | the end points of glyph programs equal the hinted preview's |
@@ -558,8 +558,8 @@ interpreter (credited in `NOTICE`), which departs from the M13 plan's rule of on
 tested against the preview's, and the copy can go if skrifa gains a stepping API. A glyph's own program wins over its
 Instructor hints at export; it is kept when the Instructor tables cannot be built and left out with a warning when it
 needs font programs that are not exported. Auto-spacing clips at 10% of the x-height and fits its depth weight on the
-control glyphs n, o and v (H, O and V); auto-kerning clips at 30% of the x-height and takes the power mean of order -2 of
-the row distances; Build Kerning Groups keeps 15%. Review fixes (X.fix29, X.fix30): shared work budgets and memoised
+control glyphs n, o and v (H, O and V); auto-kerning has a measure of its own (`docs/plans/M13.md`,
+"R21.K"); Build Kerning Groups keeps 15%. Review fixes (X.fix29, X.fix30): shared work budgets and memoised
 `maxp` values for composite chains in TTX import and the instancer; instancing capped with staged outputs; split TTX
 parts confined to the dump's folder and read-checked; a memory budget for the TTX tree; an anchor context that names an
 unknown glyph or class is left out with a warning; the TTX oracle fixtures hold a SHA-256 for each table.

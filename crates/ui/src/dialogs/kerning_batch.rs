@@ -98,6 +98,7 @@ craft::ui::words! {
         pairs_go: "glyphcraftKerningBatch.pairsGo" = "pairs are removed";
         pair_goes: "glyphcraftKerningBatch.pairGoes" = "pair is removed";
         skipped: "glyphcraftKerningBatch.skipped" = "skipped";
+        kept: "glyphcraftKerningBatch.kept" = "keep their value";
         listed: "glyphcraftKerningBatch.listed" = "listed";
         done: "glyphcraftKerningBatch.done" = "Applied.";
         stale: "glyphcraftKerningBatch.stale" = "The font changed since the preview; preview again.";
@@ -234,6 +235,8 @@ pub struct Report {
     /// The pairs that change, listed or not.
     pub count: usize,
     pub skipped: usize,
+    /// Auto Kern: the pairs that have a value already and keep it.
+    pub kept: usize,
     /// Rows left as they are.
     pub unticked: HashSet<usize>,
 }
@@ -450,6 +453,9 @@ fn changes(kind: Batch, reply: &Value) -> (Vec<Change>, usize) {
                 _ if row.get("changed").and_then(Value::as_bool) != Some(true) => return None,
                 _ => (previous, value),
             };
+            if now.is_some() && now == new {
+                return None;
+            }
             Some(Change {
                 left: text("left"),
                 right: text("right"),
@@ -509,6 +515,7 @@ impl BatchDialog {
             keep_existing: !chosen,
             chosen: Arc::new(given.pairs),
             only_chosen: chosen,
+            round: Some(app.session.font().map_or(5.0, glyphcraft_engine::cmd::autokern_default_round)),
             ..Settings::default()
         };
         BatchDialog {
@@ -553,9 +560,16 @@ impl BatchDialog {
         asked.insert("apply".into(), json!(false));
         let reply = app.session.execute(command(self.kind), &Value::Object(asked)).map_err(|e| e.to_string())?;
         let (mut rows, skipped) = changes(self.kind, &reply);
+        let kept = reply
+            .get("pairs")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|row| row.get("result").and_then(Value::as_str) == Some("kept"))
+            .count();
         let count = rows.len();
         rows.truncate(MAX_ROWS);
-        Ok(Report { settings: self.settings.clone(), document, params, rows, count, skipped, unticked: HashSet::new() })
+        Ok(Report { settings: self.settings.clone(), document, params, rows, count, skipped, kept, unticked: HashSet::new() })
     }
 
     /// Runs the command as previewed, the unticked rows left as they are.
@@ -602,6 +616,9 @@ impl BatchDialog {
             (false, false) => &words.pairs_change,
         };
         let mut line = format!("{count} {}", what.as_str());
+        if r.kept > 0 {
+            line.push_str(&format!(" · {} {}", r.kept, words.kept.as_str()));
+        }
         if r.skipped > 0 {
             line.push_str(&format!(" · {} {}", r.skipped, words.skipped.as_str()));
         }
