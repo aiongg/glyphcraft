@@ -258,6 +258,23 @@ fn a_rule_on_an_axis_whose_design_values_fall_covers_the_right_end() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The source states 200 as the default, which the map leads to the source at 100: that source is the default, and the axis
+/// begins there.
+#[test]
+fn a_stated_default_on_a_flat_piece_of_the_map_finds_its_source() {
+    let dir = temp("flat");
+    write_masters(&dir);
+    let axes = r#"<axes><axis tag="wght" name="Weight" minimum="100" default="200" maximum="900"><map input="100" output="100"/><map input="200" output="100"/><map input="900" output="900"/></axis></axes>"#;
+    let input = designspace(&dir, &[axes, SOURCES]);
+    let out = dir.join("Flat.ttf");
+    run(json!({ "input": input, "masterFinder": FINDER, "output": out }));
+    let bytes = std::fs::read(&out).unwrap();
+    let fvar = FontRef::new(&bytes).unwrap().fvar().unwrap();
+    let axis = &fvar.axes().unwrap()[0];
+    assert_eq!([axis.min_value(), axis.default_value(), axis.max_value()].map(|v| v.to_f64()), [100.0, 100.0, 900.0]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn a_run_that_fails_writes_nothing() {
     let dir = temp("fails");
