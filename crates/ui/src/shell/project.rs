@@ -86,15 +86,16 @@ pub struct ProjectWindowView {
 
 /// Has the entries that are kept by their number go along with the changes of each project's list since the last call.
 pub(crate) fn follow(app: &mut GlyphCraftApp) {
-    let now = app.session.projects().iter().map(|doc| (doc.id, Arc::clone(&doc.data.instances))).collect();
+    let now = app.session.projects().iter().map(|doc| (doc.id, (doc.edits, Arc::clone(&doc.data.instances)))).collect();
     let before = std::mem::replace(&mut app.project_lists, now);
     let view = &mut app.view.project;
-    for (id, new) in &app.project_lists {
-        let Some(old) = before.get(id).filter(|old| !Arc::ptr_eq(old, new)) else { continue };
+    for (id, (edits, new)) in &app.project_lists {
+        let Some((had, old)) = before.get(id).filter(|(_, old)| !Arc::ptr_eq(old, new)) else { continue };
+        let one_edit = edits.saturating_sub(*had) == 1;
         let kept = view.selected.get_mut(id).into_iter();
         let asked = [&mut view.picker, &mut view.adding].into_iter().flatten().filter(|(project, _)| project == id).map(|(_, rows)| rows);
         for rows in kept.chain(asked) {
-            *rows = rows.iter().filter_map(|row| row_after(old, new, *row, true)).collect();
+            *rows = rows.iter().filter_map(|row| row_after(old, new, *row, one_edit)).collect();
         }
     }
 }

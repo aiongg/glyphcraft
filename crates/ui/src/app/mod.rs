@@ -409,7 +409,7 @@ pub struct GlyphCraftApp {
     /// The changes of the fonts that [`Self::places`] was not told of yet, because it was lent out ([`carry::follow`]).
     pub(crate) for_places: Vec<glyphcraft_engine::font_changes::FontChange>,
     /// The instances of each open project as the window knew them last ([`crate::shell::project::follow`]).
-    pub(crate) project_lists: std::collections::BTreeMap<u64, Arc<Vec<glyphcraft_engine::model::Instance>>>,
+    pub(crate) project_lists: std::collections::BTreeMap<u64, (u64, Arc<Vec<glyphcraft_engine::model::Instance>>)>,
     /// What the old window showed before the message that runs now.
     pub(crate) watched: Option<crate::places::frame::old_window::Shown>,
     /// The Mac's menu bar; `None` where the menus are drawn in the window (`native_menu`).

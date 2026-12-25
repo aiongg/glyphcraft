@@ -330,6 +330,63 @@ fn a_pick_stays_with_its_thing_through_every_kind_of_change() {
     }
 }
 
+/// The last row Filter of Book is picked. When it goes and something else comes into its place in one change, that is not picked:
+/// Delete would take it.
+#[test]
+fn what_takes_the_place_of_a_picked_row_is_not_picked() {
+    let filter = |id: &str, more: Value| {
+        let mut params = json!({"scope": "instance", "targets": ["Book"], "name": "Filter"});
+        params.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        json!({"command": id, "params": params})
+    };
+    let goes = filter("font.customParameters.remove", json!({"index": 2}));
+    let comes = filter("font.customParameters.add", json!({"value": "RoundCorner;10"}));
+    let one = |step: &Value| (step["command"].as_str().unwrap().to_string(), step["params"].clone());
+    let both = || ("command.batch".to_string(), json!({"label": "Both", "steps": [goes.clone(), comes.clone()]}));
+    let of = |id: &str, params: Value| (id.to_string(), params);
+    for (what, before, change) in [
+        ("two edits in one step", vec![], both()),
+        ("their undo", vec![both()], of("edit.undo", json!({}))),
+        ("their redo", vec![both(), of("edit.undo", json!({}))], of("edit.redo", json!({}))),
+        ("the saved font", vec![one(&goes), one(&comes)], of("file.revertToSaved", json!({}))),
+        ("another style", vec![], of("font.instance.remove", json!({"instances": ["Book"]}))),
+    ] {
+        let mut session = Session::new();
+        session.add_document(font(), None).unwrap();
+        let mut app = GlyphCraftApp::with_edit_tab(session, Arc::new(Host::builder(APP).build()));
+        for (id, params) in before {
+            app.session.execute(&id, &params).unwrap();
+        }
+        app.drain();
+        let doc = app.session.doc().unwrap();
+        let (doc, book) = (doc.id, doc.font.instances[1].style_id);
+        app.view.font_info.exports.selected = Picked::new(doc, vec![book]);
+        let row = RowKey { param: true, key: "Filter".into(), index: 2 };
+        app.view.font_info.rows = RowsView { doc: Some(doc), scope: Some(Scope::Instance), rows: vec![row] };
+        app.session.execute(&change.0, &change.1).unwrap();
+        app.drain();
+        assert!(app.view.font_info.rows.rows.is_empty(), "{what}");
+    }
+}
+
+/// A glyph that takes the name of one that is removed in the same change is not picked for it.
+#[test]
+fn a_glyph_that_takes_a_removed_name_is_not_picked() {
+    let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+    for name in ["x.one", "x.two"] {
+        run(&mut app, "glyph.newGlyph", json!({"name": name}));
+    }
+    app.view.font_view.selected = vec!["x.one".into(), "a".into()];
+    app.view.shape_order.glyph = Some("x.one".into());
+    let steps = json!([
+        {"command": "glyph.removeGlyph", "params": {"glyphs": ["x.one"]}},
+        {"command": "glyph.rename", "params": {"glyph": "x.two", "newName": "x.one"}},
+    ]);
+    run(&mut app, "command.batch", json!({"label": "Both", "steps": steps}));
+    assert_eq!(app.view.font_view.selected, ["a"]);
+    assert_eq!(app.view.shape_order.glyph, None);
+}
+
 /// A dialog of Font Info writes into the row it was opened for, in the styles that are left, or nowhere.
 #[test]
 fn an_open_dialog_of_font_info_writes_where_it_was_opened_for() {

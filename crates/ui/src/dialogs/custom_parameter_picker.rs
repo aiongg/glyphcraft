@@ -231,9 +231,10 @@ pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
         }
     }
     let Some(result) = host.take::<ParameterPicker>() else { return };
-    let adding = app.view.project.adding.take();
+    // A picker that a new one took the place of is cancelled, and `adding` is of the new one by then.
     if let DialogResult::Ok((_, project, names)) = result {
         if let Some(project) = project {
+            let adding = app.view.project.adding.take();
             // The list can have changed while the picker was open.
             let rows = adding.filter(|(of, _)| *of == project).map(|(_, rows)| rows).unwrap_or_default();
             if rows.is_empty() && !names.is_empty() {

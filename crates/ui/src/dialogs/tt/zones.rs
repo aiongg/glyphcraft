@@ -442,13 +442,13 @@ pub struct Editor {
 }
 
 impl Editor {
-    /// The list was `old` and is `new`, after `one_step` or several. The selection and the sheet stay with their row, and go when it
+    /// The list was `old` and is `new`, after `one_edit` or several. The selection and the sheet stay with their row, and go when it
     /// is gone.
-    pub(crate) fn follow(&mut self, old: &[Entry], new: &[Entry], one_step: bool) {
+    pub(crate) fn follow(&mut self, old: &[Entry], new: &[Entry], one_edit: bool) {
         if old == new {
             return;
         }
-        let after = |at: usize| entry_after(old, new, at, one_step);
+        let after = |at: usize| entry_after(old, new, at, one_edit);
         self.selected = self.selected.and_then(after);
         self.sheet = self.sheet.take().and_then(|sheet| {
             Some(match sheet {
@@ -483,7 +483,7 @@ impl Editor {
 
 /// Where the entry at `at` of the list `old` stands in `new`. Commands name an entry by its name, so one name that both lists have
 /// once is the same entry; another name is told by the place ([`row_after`]).
-fn entry_after(old: &[Entry], new: &[Entry], at: usize, one_step: bool) -> Option<usize> {
+fn entry_after(old: &[Entry], new: &[Entry], at: usize, one_edit: bool) -> Option<usize> {
     let name = &old.get(at)?.name;
     let only = |list: &[Entry]| {
         let mut places = list.iter().enumerate().filter(|(_, entry)| entry.name == *name).map(|(place, _)| place);
@@ -491,7 +491,7 @@ fn entry_after(old: &[Entry], new: &[Entry], at: usize, one_step: bool) -> Optio
     };
     match (only(old), only(new)) {
         (Some(_), Some(now)) => Some(now),
-        _ => row_after(old, new, at, one_step),
+        _ => row_after(old, new, at, one_edit),
     }
 }
 
@@ -846,7 +846,7 @@ mod tests {
     #[test]
     fn the_selection_and_the_sheets_stay_with_their_entry() {
         let list = |names: &str| names.chars().map(|name| Entry { name: name.into(), ..Entry::default() }).collect::<Vec<_>>();
-        for (what, old, new, one_step, want, moved) in [
+        for (what, old, new, one_edit, want, moved) in [
             ("one before it goes", "abc", "bc", true, Some(0), true),
             ("it goes", "abc", "ac", true, None, true),
             ("one is added after it", "abc", "abcd", true, Some(1), false),
@@ -855,7 +855,7 @@ mod tests {
             ("gone, and another one there", "abc", "axc", false, None, true),
         ] {
             let mut editor = Editor { selected: Some(1), sheet: Some(Sheet::Filter { at: 1, text: "typed".into() }), turn: 0 };
-            editor.follow(&list(old), &list(new), one_step);
+            editor.follow(&list(old), &list(new), one_edit);
             assert_eq!(editor.selected, want, "{what}");
             assert_eq!(editor.sheet, want.map(|at| Sheet::Filter { at, text: "typed".into() }), "{what}");
             assert_eq!(editor.turn != 0, moved, "{what}");

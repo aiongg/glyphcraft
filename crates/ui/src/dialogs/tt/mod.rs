@@ -46,8 +46,8 @@ pub struct TtState {
     read_at: Option<(u64, u64)>,
     /// The same for the zones or stems editor.
     list_read_at: Option<(u64, u64)>,
-    /// The undo steps made, undone or redone in each font since that editor read it.
-    steps: BTreeMap<u64, usize>,
+    /// The edits made, undone or redone in each font since that editor read it, two for any number above.
+    edits: BTreeMap<u64, usize>,
 }
 
 impl TtState {
@@ -59,8 +59,8 @@ impl TtState {
 
     /// What the editor of zones or stems must know of `change` to follow its rows when it reads the font next.
     pub(crate) fn carry(&mut self, change: &FontChange) {
-        let steps = self.steps.entry(change.document).or_default();
-        *steps = steps.saturating_add(change.steps.len());
+        let edits = self.edits.entry(change.document).or_default();
+        *edits = edits.saturating_add(if change.one_edit { 1 } else { 2 }).min(2);
     }
 
     /// Only the fonts `open` lets through are still open.
@@ -236,10 +236,10 @@ pub fn run_definitions(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     app.tt.list_read_at = revision;
     if let Some(dialog) = host.get_mut::<DefinitionsDialog>() {
         if moved {
-            let steps = revision.and_then(|(doc, _)| app.tt.steps.remove(&doc)).unwrap_or(0);
+            let edits = revision.and_then(|(doc, _)| app.tt.edits.remove(&doc)).unwrap_or(0);
             let list = app.session.font().ok().and_then(|font| List::at(font, dialog.kind, &dialog.place).ok());
             if let (Some(old), Some(new)) = (&dialog.list, &list) {
-                dialog.editor.follow(&old.entries, &new.entries, steps <= 1);
+                dialog.editor.follow(&old.entries, &new.entries, edits == 1);
             }
             dialog.list = list;
         }

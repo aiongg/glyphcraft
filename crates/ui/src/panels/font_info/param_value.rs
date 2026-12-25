@@ -163,6 +163,23 @@ pub fn editor(ui: &mut Ui, row: &RowModel, masters: &[(String, String)], languag
 #[derive(Clone, Default)]
 struct Refused(HashMap<RefusedAt, String>);
 
+fn turns<R>(ctx: &Context, act: impl FnOnce(&mut HashMap<u64, u32>) -> R) -> R {
+    ctx.data_mut(|data| act(data.get_temp_mut_or_default::<HashMap<u64, u32>>(Id::unique("fontInfo.turns"))))
+}
+
+/// The fields of the rows of the document `doc` get other ids: another row can stand where one types.
+pub(crate) fn turn_fields(ctx: &Context, doc: u64) {
+    turns(ctx, |turns| {
+        let turn = turns.entry(doc).or_default();
+        *turn = turn.wrapping_add(1);
+    });
+}
+
+/// How often the fields of the row's document got other ids.
+pub(super) fn turn(ctx: &Context, row: &RowModel) -> u32 {
+    turns(ctx, |turns| turns.get(&row.of.doc).copied().unwrap_or_default())
+}
+
 /// The row a refused text was typed in. The same row of another master, or of another font, has one of its own.
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct RefusedAt {

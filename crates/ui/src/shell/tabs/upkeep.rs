@@ -19,6 +19,7 @@ use crate::app::carry::Names;
 use crate::app::{GlyphCraftApp, ViewState};
 use crate::canvas::text::TabText;
 use crate::shell::kerning_tools::EditorSide;
+use crate::shell::picked::row_after;
 
 /// The tab texts for a document's display strings, at most `room` of them, and a warning for each string that was
 /// cut to the tab item limit or could not be read, and for the strings past `room`, which are not read.
@@ -134,6 +135,7 @@ pub(crate) fn carry(app: &mut GlyphCraftApp, change: &FontChange) {
     let Some(names) = Names::of(change) else { return };
     let right = app.view.kerning_tools.groups.side == EditorSide::Left;
     if app.view.tabs.document == Some(change.document) {
+        let column = app.view.space_center.selected.map(|at| (at, space_columns(&app.view, &change.before)));
         let mut picks = Picks::default();
         picks.swap(&mut app.view);
         picks.carry(change, &names, right);
@@ -141,8 +143,16 @@ pub(crate) fn carry(app: &mut GlyphCraftApp, change: &FontChange) {
         if !names.same_glyphs() {
             carry_shown(app, &names);
         }
+        // With the names in line, which the text can ask for.
+        if let Some((at, mut old)) = column {
+            old.iter_mut().for_each(|glyph| names.glyph(glyph));
+            app.view.space_center.selected = row_after(&old, &space_columns(&app.view, &change.after), at, false);
+        }
     } else if let Some(kept) = app.view.tabs.others.get_mut(&change.document) {
         kept.picks.carry(change, &names, right);
+        if !same_characters(change) {
+            kept.picks.let_go_of_column();
+        }
         if !names.same_glyphs() {
             carry_kept(kept, &names);
         }
@@ -150,10 +160,23 @@ pub(crate) fn carry(app: &mut GlyphCraftApp, change: &FontChange) {
     app.tools.rename_remembered(change.document, &names);
 }
 
+/// The glyphs in the columns of the Space Center, as its text is set in `font`.
+fn space_columns(view: &ViewState, font: &Font) -> Vec<String> {
+    let set = crate::shell::space_center::resolved(font, view, &view.space_center);
+    set.map(|(_, set)| set.columns.into_iter().map(|column| column.glyph).collect()).unwrap_or_default()
+}
+
+/// Whether every character of a text is set as before, by as many glyphs.
+fn same_characters(change: &FontChange) -> bool {
+    let (old, new) = (change.before.glyphs.as_arcs(), change.after.glyphs.as_arcs());
+    std::ptr::eq(old, new) || (old.len() == new.len() && old.iter().zip(new).all(|(old, new)| old.name == new.name && old.unicodes == new.unicodes))
+}
+
 /// The tab set that shows. While the showing tab closes because it has no glyphs left, Font View shows.
 fn carry_shown(app: &mut GlyphCraftApp, names: &Names<'_>) {
     let view = &mut app.view;
-    view.font_view.selected.iter_mut().chain(&mut view.font_view.anchor).for_each(|name| names.glyph(name));
+    names.list(&mut view.font_view.selected);
+    names.one(&mut view.font_view.anchor);
     app.tools.rename_glyph(names);
     let live = view.tabs.live;
     let mut emptied = Vec::new();
@@ -173,7 +196,8 @@ fn carry_shown(app: &mut GlyphCraftApp, names: &Names<'_>) {
 
 /// A tab set that is put away, with the state of every tab in it.
 fn carry_kept(kept: &mut DocumentTabs, names: &Names<'_>) {
-    kept.selected.iter_mut().chain(&mut kept.anchor).for_each(|name| names.glyph(name));
+    names.list(&mut kept.selected);
+    names.one(&mut kept.anchor);
     for id in carry_parked(&mut kept.tabs, &mut kept.closed, None, names) {
         let Some(at) = kept.tabs.iter().position(|tab| tab.id == id) else { continue };
         let tab = kept.tabs.remove(at);

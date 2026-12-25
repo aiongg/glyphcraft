@@ -1039,7 +1039,7 @@ impl Places {
         let before = known.filter(|(id, _)| *id == doc.id).map_or_else(|| Arc::clone(&doc.font), |(_, font)| font);
         let kind = if app.session.interaction().is_some() { ChangeKind::Preview } else { ChangeKind::Edit };
         let after = Arc::clone(&doc.font);
-        self.carry(&FontChange { document: doc.id, before, after, renames: Arc::default(), steps: Vec::new(), kind });
+        self.carry(&FontChange { document: doc.id, before, after, renames: Arc::default(), one_edit: false, steps: Vec::new(), kind });
     }
 
     /// Reads the font again when it changed. Where every side stands goes along with it, before anything asks for that.

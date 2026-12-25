@@ -15,6 +15,7 @@ use crate::app::ViewState;
 use crate::app::carry::{Names, rows_after};
 use crate::app::models::kerning_window::AllRows;
 use crate::canvas::hinting::SelectedInstructions;
+use crate::shell::kerning_window::{row_id, split_id};
 
 /// The picks of one font. A new one goes here and into [`Picks::swap`], and one that names a glyph or a group or is the number of a
 /// row into [`Picks::carry`].
@@ -36,7 +37,7 @@ pub(super) struct Picks {
     shape_order: Option<String>,
     bitmap_glyph: Option<String>,
     bitmap_strike: Option<(u16, u8)>,
-    /// The column of the Space Center.
+    /// The column of the Space Center, which `upkeep` carries: it is one of the text that shows.
     spaced: Option<usize>,
 }
 
@@ -63,9 +64,8 @@ impl Picks {
     pub(super) fn carry(&mut self, change: &FontChange, names: &Names<'_>, right: bool) {
         self.carry_instructions(change, names);
         names.glyph(&mut self.unchecked_masters.0);
-        for glyph in [&mut self.shape_order, &mut self.bitmap_glyph].into_iter().flatten() {
-            names.glyph(glyph);
-        }
+        names.one(&mut self.shape_order);
+        names.one(&mut self.bitmap_glyph);
         if let Some(new) = self.group.as_deref().and_then(|group| names.new_group(right, group)) {
             self.group = Some(new.to_string());
         }
@@ -85,6 +85,11 @@ impl Picks {
             let (new_left, new_right) = split_id(&pair);
             (*left, *right) = (new_left.to_string(), new_right.to_string());
         }
+    }
+
+    /// The columns of a font that does not show are not worked out: its text can ask for what is selected in it.
+    pub(super) fn let_go_of_column(&mut self) {
+        self.spaced = None;
     }
 
     /// An instruction has no id: it is a place in the list of its layer.

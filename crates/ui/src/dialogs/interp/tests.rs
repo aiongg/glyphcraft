@@ -216,3 +216,26 @@ fn generate_instances_keeps_its_ticks_on_their_instances() {
         assert_eq!(dialog.params()["instances"], picked, "{steps:?}");
     }
 }
+
+/// Stem Scope limits the stem it was opened for, and none once that is gone.
+#[test]
+fn stem_scope_stays_with_its_stem() {
+    for (removed, stem) in [(0, Some(json!(0))), (1, None)] {
+        let mut app = two_masters();
+        let count = font(&app).stems.len();
+        for name in ["one", "two"] {
+            app.session.execute("font.stems.add", &json!({"name": name, "orientation": "vertical"})).unwrap();
+        }
+        // Only the two are left.
+        for _ in 0..count {
+            app.session.execute("font.stems.remove", &json!({"stem": 0})).unwrap();
+        }
+        app.drain();
+        open(&mut app, "fontInfo.stemScope", json!({"stem": 1})).unwrap();
+        app.session.execute("font.stems.remove", &json!({"stem": removed})).unwrap();
+        app.drain();
+        let dialog = app.dialogs.open.as_ref().unwrap();
+        assert_eq!(dialog.params().get("stem"), stem.as_ref(), "{removed}");
+        assert_eq!(dialog.error.is_some(), stem.is_none(), "{removed}");
+    }
+}

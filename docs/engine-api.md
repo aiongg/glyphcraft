@@ -109,7 +109,8 @@ its event: `changes: {areas, glyphs, glyphsTruncated?, glyphOrder?}`.
 
 A host that remembers something by a glyph's name or by a place in a list calls `report_font_changes()` once, and
 `take_font_changes()` after what it ran (`font_changes.rs`). Each `FontChange` names the document, the font before and after,
-the glyphs with a new name, what happened to the undo steps, and its kind: edit, undo, redo, preview, commit or cancel. A
+the glyphs with a new name, what happened to the undo steps, whether one edit made it (`one_edit`: an entry of a list with
+another value is the same entry then), and its kind: edit, undo, redo, preview, commit or cancel. A
 command is one change of each document it changed. A preview is told from the font the interaction began from, so what goes
 along with it starts from there each time. Save tells of the font as its file reads. A command that fails tells nothing.
 

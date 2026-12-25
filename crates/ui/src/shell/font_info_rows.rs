@@ -8,11 +8,13 @@ use glyphcraft_engine::font_changes::FontChange;
 use glyphcraft_engine::fontinfo::Scope;
 use glyphcraft_engine::fontinfo::rows::{Row, RowKind, rows_of};
 
-use super::font_info::{FontInfoView, RowKey, Target};
+use super::font_info::{FontInfoView, InfoDialog, RowKey, Target};
 use crate::app::GlyphCraftApp;
 use crate::app::carry::{moves_rows, row_in};
 use crate::app::models::font_exports::shown_exports;
 use crate::app::models::font_masters::shown_masters;
+
+const LOST: &str = "Nothing stored: what the dialog was open for was changed or removed meanwhile";
 
 /// What each open dialog of Font Info writes to, by the type of the dialog.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -26,18 +28,16 @@ struct Written {
     row: Option<RowKey>,
 }
 
-impl Written {
-    /// Whether something of it is left after `change`.
-    fn carry(&mut self, change: &FontChange) -> bool {
-        if let Some(row) = &mut self.row {
-            let Some(now) = RowsAfter::of(change, &self.target).row(row) else { return false };
-            *row = now;
-        }
-        let scope = self.target.scope;
-        self.target.indices = self.target.indices.iter().filter_map(|at| place_after(change, scope, *at)).collect();
-        self.target.indices.sort_unstable();
-        !self.target.below_font() || !self.target.indices.is_empty()
+/// Brings `target`, and the row of it, in line with `change`. Whether something of it is left.
+fn carry_place(change: &FontChange, target: &mut Target, row: Option<&mut RowKey>) -> bool {
+    if let Some(row) = row {
+        let Some(now) = RowsAfter::of(change, target).row(row) else { return false };
+        *row = now;
     }
+    let scope = target.scope;
+    target.indices = target.indices.iter().filter_map(|at| place_after(change, scope, *at)).collect();
+    target.indices.sort_unstable();
+    !target.below_font() || !target.indices.is_empty()
 }
 
 /// The dialog `D` opens over the font in front, for the row `row` of a parameter in `target`, by its name and number, or to add
@@ -53,7 +53,7 @@ pub(crate) fn opened<D: 'static>(app: &mut GlyphCraftApp, target: &Target, row: 
 pub(crate) fn answered<D: 'static>(app: &mut GlyphCraftApp) -> Option<(Target, usize)> {
     let to = app.view.font_info.writes_to.0.remove(&TypeId::of::<D>());
     if to.is_none() {
-        app.status = "Nothing stored: what the dialog was open for was changed or removed meanwhile".into();
+        app.status = LOST.into();
     }
     to.map(|to| (to.target, to.row.map_or(0, |row| row.index)))
 }
@@ -63,15 +63,49 @@ pub(crate) fn carry(app: &mut GlyphCraftApp, change: &FontChange) {
     if !moves_rows(change) {
         return;
     }
+    let in_front = app.session.active().is_some_and(|doc| doc.id == change.document);
     let view = &mut app.view.font_info;
-    view.writes_to.0.retain(|_, to| to.doc != change.document || to.carry(change));
+    view.writes_to.0.retain(|_, to| to.doc != change.document || carry_place(change, &mut to.target, to.row.as_mut()));
+    // A dialog that is asked for and not open yet is for the font in front.
+    if in_front
+        && let Some(asked) = &mut view.request
+        && !carry_request(change, asked)
+    {
+        view.request = None;
+        app.status = LOST.into();
+    }
     if let Some(ctx) = &app.window {
         let shown = [Scope::Master, Scope::Instance].map(|scope| shown_before(view, change, scope));
+        // What is being typed in a field stays in it only while no other row takes its place.
+        if ctx.memory(|memory| memory.focused().is_some()) && std::iter::once(&Target::font()).chain(&shown).any(|target| gives_way(change, target)) {
+            crate::panels::font_info::param_value::turn_fields(ctx, change.document);
+        }
         crate::panels::font_info::param_value::carry_refused(ctx, change, shown);
     }
     let Some(scope) = view.rows.scope.filter(|_| view.rows.doc == Some(change.document) && !view.rows.rows.is_empty()) else { return };
-    let after = RowsAfter::of(change, &shown_before(view, change, scope));
+    let shown = shown_before(view, change, scope);
+    // Once all the tab showed is gone it shows another master or style, which has rows of the same names.
+    if shown.below_font() && shown.indices.iter().all(|at| place_after(change, scope, *at).is_none()) {
+        view.rows.rows.clear();
+        return;
+    }
+    let after = RowsAfter::of(change, &shown);
     view.rows.rows = view.rows.rows.iter().filter_map(|row| after.row(row)).collect();
+}
+
+fn carry_request(change: &FontChange, asked: &mut InfoDialog) -> bool {
+    let (target, name, index) = match asked {
+        InfoDialog::FieldPicker(target) | InfoDialog::ParameterPicker(target) => return carry_place(change, target, None),
+        InfoDialog::Panose { target, index } => (target, "panose", index),
+        InfoDialog::Bits { target, name, index } | InfoDialog::Glyphs { target, name, index } | InfoDialog::Records { target, name, index } => {
+            (target, name.as_str(), index)
+        }
+        InfoDialog::FeaturePicker => return true,
+    };
+    let mut row = RowKey { param: true, key: name.into(), index: *index };
+    let left = carry_place(change, target, Some(&mut row));
+    *index = row.index;
+    left
 }
 
 /// What the rows of the tab of `scope` stood for before `change`.
@@ -107,6 +141,22 @@ pub(crate) fn target_after(change: &FontChange, target: &Target) -> Option<Targe
     // A selection goes in the order of the list.
     indices.sort_unstable();
     Some(Target { scope: target.scope, indices })
+}
+
+/// Whether a row stands now where another one of its key stood in the tab that shows `target`.
+fn gives_way(change: &FontChange, target: &Target) -> bool {
+    if target.below_font() && target.indices.iter().any(|at| place_after(change, target.scope, *at).is_none()) {
+        return true;
+    }
+    let after = RowsAfter::of(change, target);
+    let same = |list: &[Row], row: &Row| list.iter().filter(|other| other.kind == row.kind && other.key == row.key).count();
+    after.lists.iter().any(|(old, new)| {
+        old.iter().any(|row| {
+            let param = matches!(row.kind, RowKind::Param);
+            let stays = |index: usize| after.row(&RowKey { param, key: row.key.clone(), index }).is_some_and(|now| now.index == index);
+            (0..same(old, row).min(same(new, row))).any(|index| !stays(index))
+        })
+    })
 }
 
 /// The rows of a target before and after a change.

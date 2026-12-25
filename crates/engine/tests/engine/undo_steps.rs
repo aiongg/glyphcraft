@@ -568,3 +568,25 @@ fn a_host_is_told_of_every_change_of_a_font_once() {
         assert!(changes.last().is_some_and(|c| Arc::ptr_eq(&c.after, &s.doc().unwrap().font)));
     }
 }
+
+/// An entry of a list with another value is the same entry only after one edit, also when that is undone and redone.
+#[test]
+fn a_change_says_whether_one_edit_made_it() {
+    let add = |glyph: &str| json!({"command": "anchor.add", "params": {"glyph": glyph, "x": 0, "y": 0}});
+    for (command, params, one_edit) in [
+        ("anchor.add", json!({"glyph": "a", "x": 0, "y": 0}), true),
+        ("command.batch", json!({"label": "one", "steps": [add("a")]}), true),
+        ("command.batch", json!({"label": "two", "steps": [add("a"), add("b")]}), false),
+        ("file.revertToSaved", json!({}), false),
+    ] {
+        let mut s = Session::with_document();
+        run(&mut s, "anchor.add", json!({"glyph": "c", "x": 0, "y": 0}));
+        s.report_font_changes();
+        run(&mut s, command, params);
+        run(&mut s, "edit.undo", json!({}));
+        run(&mut s, "edit.redo", json!({}));
+        run(&mut s, "edit.undo", json!({"steps": 2}));
+        let told: Vec<bool> = s.take_font_changes().iter().map(|change| change.one_edit).collect();
+        assert_eq!(told, [one_edit, one_edit, one_edit, false], "{command}");
+    }
+}

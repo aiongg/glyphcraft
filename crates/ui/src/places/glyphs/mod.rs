@@ -59,7 +59,7 @@ use super::shared::mine::{self, Shelf};
 use super::tokens::{Look, bold, font, gap, part};
 use super::{Place, PlaceCx, PlaceDef, Press, Seen, put};
 use crate::app::GlyphCraftApp;
-use crate::app::carry::Names;
+use crate::app::carry::{NO_GLYPH, Names};
 use crate::app::notices::counted;
 use crate::app::tongue::Tongue;
 
@@ -649,8 +649,11 @@ impl Glyphs {
         let lists = [&mut self.picked, &mut self.to_choose, &mut self.arrived].into_iter().flatten();
         let ones = [&mut self.lead, &mut self.anchor, &mut self.held].into_iter();
         lists.chain(ones).chain(self.band.iter_mut().flatten()).chain(&mut self.grid.reveal).for_each(|name| names.shared(name));
+        for list in [&mut self.picked, &mut self.to_choose, &mut self.arrived] {
+            list.retain(|name| &**name != NO_GLYPH);
+        }
         self.on = self.picked.iter().cloned().collect();
-        self.told.iter_mut().for_each(|name| names.glyph(name));
+        names.list(&mut self.told);
         // The list as last seen too: it is the same list.
         for show in std::iter::once(&mut self.show).chain(&mut self.seen) {
             if let Set::Shown(shown) = &mut show.set {

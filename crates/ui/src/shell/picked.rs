@@ -47,23 +47,23 @@ impl<K: PartialEq> Picked<K> {
 /// Where the entry at `at` of the list `old` stands in the list `new`, for entries that have no id. `None` when it is gone, and
 /// whenever it can't be told: whoever acts on the entry next would act on another one.
 ///
-/// - In lists that are as long and differ in one place at most, after `one_step`, every entry is where it was, also the one with
+/// - In lists that are as long and differ in one place at most, after `one_edit`, every entry is where it was, also the one with
 ///   another value.
 /// - An entry that is in both lists as often as before is the same one, wherever it stands. Of equal ones the first stays
 ///   the first.
 /// - One of several equal entries of which there are fewer now can't be told.
 /// - An entry that is in the new list no more is another value of the same one when the lists are as long and what stands in its
-///   place is new too. That is said of `one_step` only: over several steps it can have been removed and another one added.
-pub fn row_after<T: PartialEq>(old: &[T], new: &[T], at: usize, one_step: bool) -> Option<usize> {
+///   place is new too. That is said of `one_edit` only: over several edits it can have been removed and another one added.
+pub fn row_after<T: PartialEq>(old: &[T], new: &[T], at: usize, one_edit: bool) -> Option<usize> {
     let entry = old.get(at)?;
-    if one_step && old.len() == new.len() && old.iter().zip(new).filter(|(old, new)| old != new).count() <= 1 {
+    if one_edit && old.len() == new.len() && old.iter().zip(new).filter(|(old, new)| old != new).count() <= 1 {
         return Some(at);
     }
     let places = |list: &[T]| list.iter().enumerate().filter(|(_, other)| *other == entry).map(|(place, _)| place).collect::<Vec<_>>();
     let (had, has) = (places(old), places(new));
     if has.is_empty() {
         let put_in = |there: &T| !old.contains(there);
-        return (one_step && old.len() == new.len() && new.get(at).is_some_and(put_in)).then_some(at);
+        return (one_edit && old.len() == new.len() && new.get(at).is_some_and(put_in)).then_some(at);
     }
     if has.len() < had.len() {
         return None;
@@ -83,7 +83,7 @@ mod tests {
     #[test]
     fn an_entry_without_an_id_is_followed_only_where_it_is_certain() {
         let list = |text: &'static str| text.chars().collect::<Vec<_>>();
-        for (old, new, one_step, want) in [
+        for (old, new, one_edit, want) in [
             ("abcd", "abcd", true, [Some(0), Some(1), Some(2), Some(3)]),
             ("abcd", "acd", true, [Some(0), None, Some(1), Some(2)]),
             ("abcd", "xabcd", true, [Some(1), Some(2), Some(3), Some(4)]),
@@ -92,7 +92,7 @@ mod tests {
             ("abcd", "aacd", true, [Some(0), Some(1), Some(2), Some(3)]),
             ("aabc", "adbc", true, [Some(0), Some(1), Some(2), Some(3)]),
             ("abcd", "axcd", true, [Some(0), Some(1), Some(2), Some(3)]),
-            // Over several steps perhaps another entry.
+            // Over several edits perhaps another entry.
             ("abcd", "axcd", false, [Some(0), None, Some(2), Some(3)]),
             // One went and another came.
             ("abcd", "bcdx", true, [None, Some(0), Some(1), Some(2)]),
@@ -102,8 +102,8 @@ mod tests {
             ("abcd", "", true, [None; 4]),
         ] {
             let (old_list, new_list) = (list(old), list(new));
-            let found: Vec<_> = (0..4).map(|at| row_after(&old_list, &new_list, at, one_step)).collect();
-            assert_eq!(found, want, "{old} to {new}, one step: {one_step}");
+            let found: Vec<_> = (0..4).map(|at| row_after(&old_list, &new_list, at, one_edit)).collect();
+            assert_eq!(found, want, "{old} to {new}, one edit: {one_edit}");
         }
         assert_eq!(row_after(&list("ab"), &list("ab"), 7, true), None);
     }

@@ -2,7 +2,7 @@
 //!
 //! The engine tells of each change once ([`FontChange`]), whoever made it: a command, undo, a script, a file read again. For
 //! each of them [`follow`] brings in line what is picked, open or remembered by a name or a place in a list, in the font it is
-//! of, whether that one is in front or not. What is kept by an id needs nothing: it is looked up where it is read
+//! of, whether that one is in front or not. Only the places keep nothing of a font that is not in front. What is kept by an id needs nothing: it is looked up where it is read
 //! ([`crate::shell::picked`]). Another font that comes to the front is no change of a font (`shell::tabs::follow_document`).
 //!
 //! - Glyphs and kerning groups that got another name keep their picks ([`Names`]).
@@ -21,6 +21,8 @@
 //! | The selected TrueType instructions | `shell::tabs::picks` |
 //! | The row and the sheet of the editor of TrueType zones and stems | `dialogs::tt::zones` |
 //! | The instances ticked in Generate Instances | `dialogs::interp::fonts` |
+//! | The metric or stem a dialog is open for | `dialogs::interp::masters` |
+//! | The column selected in the Space Center | `shell::tabs::upkeep` |
 //! | The instances selected in the panel Project, of which the engine tells no changes | `shell::project` |
 //!
 //! Nodes, shapes, guides and hints in the drawing have the record of the undo steps (`glyphcraft_editing::past`).
@@ -48,6 +50,7 @@ pub(crate) fn follow(app: &mut GlyphCraftApp) {
         crate::shell::font_info_rows::carry(app, &change);
         app.tt.carry(&change);
         crate::dialogs::interp::fonts::carry(app, &change);
+        crate::dialogs::interp::masters::carry(app, &change);
         changes.push(change);
     }
     match &mut app.places {
@@ -57,6 +60,9 @@ pub(crate) fn follow(app: &mut GlyphCraftApp) {
         None => {}
     }
 }
+
+/// What names no glyph.
+pub(crate) const NO_GLYPH: &str = "";
 
 /// The names that a change of a font gave or took.
 pub(crate) struct Names<'a> {
@@ -76,13 +82,18 @@ impl<'a> Names<'a> {
         if !moves_rows(change) || std::ptr::eq(old, new) {
             return None;
         }
-        let renamed: HashMap<&str, &str> = change.renames.iter().filter(|r| r.from != r.to).map(|r| (r.from.as_str(), r.to.as_str())).collect();
+        let mut renamed: HashMap<&str, &str> = change.renames.iter().filter(|r| r.from != r.to).map(|r| (r.from.as_str(), r.to.as_str())).collect();
         let gone = old.iter().enumerate().filter(|(at, glyph)| {
             // Most glyphs keep their place, which saves looking them up.
             let kept = new.get(*at).is_some_and(|now| now.name == glyph.name) || change.after.glyph(&glyph.name).is_some();
             !kept && !renamed.contains_key(glyph.name.as_str())
         });
-        let gone = gone.map(|(_, glyph)| glyph.name.as_str()).collect();
+        let mut gone: HashSet<&str> = gone.map(|(_, glyph)| glyph.name.as_str()).collect();
+        // Another glyph has the name of a removed one now. What named that must not come to name the other.
+        let taken = renamed.values().copied().filter(|name| !renamed.contains_key(name) && change.before.glyph(name).is_some());
+        let taken: Vec<&str> = taken.collect();
+        gone.extend(&taken);
+        renamed.extend(taken.into_iter().map(|name| (name, NO_GLYPH)));
         Some(Names { change, renamed, gone, groups: OnceCell::new() })
     }
 
@@ -91,6 +102,7 @@ impl<'a> Names<'a> {
         self.renamed.is_empty() && self.gone.is_empty()
     }
 
+    /// [`NO_GLYPH`] for a removed glyph whose name another one took.
     pub(crate) fn new_name(&self, glyph: &str) -> Option<&'a str> {
         self.renamed.get(glyph).copied()
     }
@@ -104,6 +116,17 @@ impl<'a> Names<'a> {
         if let Some(new) = self.new_name(name) {
             *name = new.to_string();
         }
+    }
+
+    /// The names of a list. One that means no glyph any more leaves it.
+    pub(crate) fn list(&self, list: &mut Vec<String>) {
+        list.iter_mut().for_each(|name| self.glyph(name));
+        list.retain(|name| name != NO_GLYPH);
+    }
+
+    pub(crate) fn one(&self, name: &mut Option<String>) {
+        name.iter_mut().for_each(|name| self.glyph(name));
+        name.take_if(|name| name == NO_GLYPH);
     }
 
     pub(crate) fn shared(&self, name: &mut Arc<str>) {
@@ -190,7 +213,7 @@ pub(crate) fn moves_rows(change: &FontChange) -> bool {
 
 /// Where the row `row` of a list stands that was `old` before `change` and is `new` after it.
 pub(crate) fn row_in<T: PartialEq>(change: &FontChange, old: &[T], new: &[T], row: usize) -> Option<usize> {
-    crate::shell::picked::row_after(old, new, row, change.steps.len() <= 1)
+    crate::shell::picked::row_after(old, new, row, change.one_edit)
 }
 
 #[cfg(test)]
