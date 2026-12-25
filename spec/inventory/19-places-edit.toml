@@ -29,7 +29,7 @@ status = "inferred"
 id = "places.edit.unavailable"
 area = "ui-chrome"
 milestone = "M5"
-summary = "While the masters of the held letter don't match, a row over the axes says which styles are unavailable and the first cause, with the part one sees first and its technical name in brackets: The accent ´ (acutecomb) is missing in Bold. It names the master that differs from most of the others, else the one changed last, else both. A button repairs that master in one undo step where the repair is certain, Show opens Compatibility at the glyph and the master, and a small window explains how weights are calculated. The row waits until a drag has ended or a path is closed, and the view does not move when it comes or goes. Anchors alone are no cause."
+summary = "While the masters of the held letter don't match, a row over the axes says which styles are unavailable and the first cause, with the part one sees first and its technical name in brackets: The accent ´ (acutecomb) is missing in Bold. It names the master that differs from most of the others, else the one changed last, else both. A button repairs that master in one undo step where the repair is certain, Show opens Compatibility at the glyph and the master, and a small window explains how weights are calculated. The row waits until a drag has ended or a path is closed, and the view does not move when it comes or goes. Where a path begins at another node or runs the other way in a master and the styles can be calculated all the same, the row calls them distorted. Anchors alone are no cause."
 ref = "docs/ui-canvas.md"
 status = "inferred"
 

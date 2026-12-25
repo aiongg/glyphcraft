@@ -18,7 +18,7 @@
 use glyphcraft_model::{Font, Glyph, Shape};
 
 use crate::designspace::{Designspace, Location};
-use crate::instance::{InterpOptions, interpolate_layer, is_drawn};
+use crate::instance::{InterpOptions, interpolate_layer, is_drawn, source_weights};
 use crate::regions::same_sub_space;
 use crate::sources::GlyphSources;
 
@@ -53,6 +53,20 @@ pub fn styles(font: &Font, designspace: &Designspace, glyph: &str) -> Vec<Missin
         }
     }
     out
+}
+
+/// The styles of `font`, by their index, in which `glyph` is calculated from a drawing of `faulty` (layer ids) together with
+/// one that is not: there is a picture, but the nodes of the two don't correspond.
+pub fn distorted(font: &Font, designspace: &Designspace, glyph: &str, faulty: &[&str]) -> Vec<usize> {
+    let Ok(sources) = GlyphSources::of(font, designspace, glyph) else { return Vec::new() };
+    let statics = font.instances.iter().enumerate().filter(|(_, style)| style.kind.as_deref() != Some("variable"));
+    let mixed = |instance: usize| {
+        let Ok(at) = designspace.instance_location(font, instance) else { return false };
+        let weights = source_weights(font, &sources, &at, &InterpOptions::default()).unwrap_or_default();
+        let has = |of_faulty: bool| weights.iter().any(|(layer, weight)| weight.abs() > APART && faulty.contains(&layer.as_str()) == of_faulty);
+        has(true) && has(false)
+    };
+    statics.take(MAX_STYLES).map(|(instance, _)| instance).filter(|instance| mixed(*instance)).collect()
 }
 
 /// The glyph because of which `glyph` has no picture at `at`, a place in internal coordinates: itself or one it is made
@@ -204,6 +218,19 @@ mod tests {
         let ds = Designspace::new(&font).unwrap();
         assert_eq!(because_of(&font, &ds, "g", &Location(vec![900.0])).as_deref(), Some("g"));
         assert_eq!(because_of(&font, &ds, "g", &Location(vec![500.0])), None);
+    }
+
+    #[test]
+    fn a_style_is_distorted_where_a_faulty_drawing_is_mixed_with_another() {
+        let one = || vec![rect(100.0)];
+        let font = font(vec![drawn("o", [one(), one(), one()])]);
+        let ds = Designspace::new(&font).unwrap();
+        let of = |faulty: &[&str]| -> Vec<String> {
+            distorted(&font, &ds, "o", faulty).into_iter().map(|i| font.instances.get(i).unwrap().name.clone()).collect()
+        };
+        assert_eq!(of(&["bold"]), ["Medium", "SemiBold"], "Bold itself is as it is drawn");
+        assert_eq!(of(&["regular"]), ["Book", "Medium", "SemiBold"]);
+        assert!(of(&[]).is_empty());
     }
 
     #[test]
