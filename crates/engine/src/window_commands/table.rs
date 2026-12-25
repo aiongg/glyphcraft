@@ -1157,7 +1157,7 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "Fix Audit Results",
         &[],
         None,
-        "{results?: [result id] (default the selected results that have a fix), safeOnly?: bool = false, preview?: bool (the results and safeOnly of the fix preview: Apply)} runs audit.fix on those results of the panel's run, then runs the audit again. When the engine's kept run is no longer the panel's, the panel's parameters run again first",
+        "{results?: [result id] (default the selected results that have a fix), safeOnly?: bool = false, preview?: bool (the results and safeOnly of the fix preview: Apply)} runs audit.fix on those results of the panel's run, then runs the audit again. When the engine's kept run is not the panel's, the panel's parameters run again first; refused when a chosen result is not in the new run",
     ),
     window(
         "audit.panel.ignore",
