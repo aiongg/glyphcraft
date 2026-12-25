@@ -660,29 +660,85 @@ fn a_part_follows_the_arrows_as_it_follows_a_drag() {
     assert_eq!((now[0].0, now[1].0), ((was[0].0.0, was[0].0.1 + 1.0), was[1].0));
 }
 
-/// A mark stays where its anchor holds it, and the pointer says so, with a way out.
+/// Edit All Masters, on or off, by its shortcut: with it the Select All Layers tool is in use.
+fn edit_all_masters(t: &mut TestApp, on: bool) {
+    if on {
+        key(t, "E", json!({"cmd": true, "shift": true}));
+    }
+    assert_eq!(t.app.view.display.match_when_editing, on);
+}
+
+/// A mark stays where its anchor holds it, and the pointer says so, with a way out: in the weight in use, and with Edit All
+/// Masters in the weights built as it is.
 #[test]
 fn a_part_held_by_a_mark_place_says_so_when_it_is_dragged() {
-    let mut t = high("n");
-    both(&mut t, "anchor.add", json!({"name": "top", "x": 200, "y": 500}));
-    t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "sign"}}));
-    for master in masters(&t.app.session) {
-        let rect = json!({"glyph": "sign", "layer": master, "x": 150, "y": 520, "width": 100, "height": 80});
-        t.ok("engine.execute", json!({"command": "path.addRectangle", "params": rect}));
-        let anchor = json!({"glyph": "sign", "layer": master, "name": "_top", "x": 200, "y": 520});
-        t.ok("engine.execute", json!({"command": "anchor.add", "params": anchor}));
+    for (every, matches) in [(false, true), (true, true), (false, false), (true, false)] {
+        let case = format!("every {every}, matches {matches}");
+        let mut t = high("n");
+        both(&mut t, "anchor.add", json!({"name": "top", "x": 200, "y": 500}));
+        t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "sign"}}));
+        for master in masters(&t.app.session) {
+            let rect = json!({"glyph": "sign", "layer": master, "x": 150, "y": 520, "width": 100, "height": 80});
+            t.ok("engine.execute", json!({"command": "path.addRectangle", "params": rect}));
+            let anchor = json!({"glyph": "sign", "layer": master, "name": "_top", "x": 200, "y": 520});
+            t.ok("engine.execute", json!({"command": "anchor.add", "params": anchor}));
+        }
+        built(&mut t, "signed", &["n", "sign"]);
+        if !matches {
+            let bold = masters(&t.app.session)[1].clone();
+            t.ok("engine.execute", json!({"command": "glyph.addComponent", "params": {"glyph": "signed", "component": "o", "layer": bold}}));
+            t.frames(4);
+        }
+        edit_all_masters(&mut t, every);
+        let (before, was) = (steps(&t), placed(&t, "signed", 1));
+        assert_eq!(was.map(|p| p.0), [(0.0, -20.0); 2], "{case}");
+        drag_from(&mut t, 175.0, 560.0);
+        assert_eq!((placed(&t, "signed", 1), steps(&t)), (was, before), "{case}");
+        assert!(found(&mut t, "Held by top.").is_some(), "{case}");
+        press(&mut t, "Move it freely");
+        let reaches = every && matches;
+        assert_eq!((placed(&t, "signed", 1).map(|p| p.1), steps(&t)), ([true, reaches], before + 1), "{case}");
+        assert!(found(&mut t, "Held by top.").is_none(), "{case}");
+        drag_from(&mut t, 175.0, 560.0);
+        let now = placed(&t, "signed", 1);
+        assert_ne!(now[0].0, was[0].0, "{case}");
+        // The other weight moves by the same distance, or not at all.
+        let moved = |w: usize| (now[w].0.0 - was[w].0.0, now[w].0.1 - was[w].0.1);
+        assert_eq!(moved(1), if reaches { moved(0) } else { (0.0, 0.0) }, "{case}");
     }
-    built(&mut t, "signed", &["n", "sign"]);
-    let (before, was) = (steps(&t), placed(&t, "signed", 1));
-    assert_eq!(was.map(|p| p.0), [(0.0, -20.0); 2]);
-    drag_from(&mut t, 175.0, 560.0);
-    assert_eq!((placed(&t, "signed", 1), steps(&t)), (was, before));
-    assert!(found(&mut t, "Held by top.").is_some());
-    press(&mut t, "Move it freely");
-    assert_eq!((placed(&t, "signed", 1).map(|p| p.1), steps(&t)), ([true, true], before + 1));
-    assert!(found(&mut t, "Held by top.").is_none());
-    drag_from(&mut t, 175.0, 560.0);
-    assert_ne!(placed(&t, "signed", 1)[0].0, was[0].0);
+}
+
+/// With Edit All Masters a drag or an arrow frees a part beside another only in the weights in which it moves it.
+#[test]
+fn a_part_beside_another_is_freed_only_where_it_is_moved() {
+    for matches in [true, false] {
+        for by_arrow in [false, true] {
+            let case = format!("matches {matches}, by arrow {by_arrow}");
+            let mut t = high("n");
+            built(&mut t, "pair", &["n", "o"]);
+            // A drawing besides the parts, of the same shape in both weights or not; the parts are aligned all the same.
+            for (weight, master) in masters(&t.app.session).into_iter().enumerate() {
+                let draw = if weight == 1 && !matches { "path.addEllipse" } else { "path.addRectangle" };
+                let at = json!({"glyph": "pair", "layer": master, "x": 1100, "y": 600, "width": 40, "height": 40});
+                t.ok("engine.execute", json!({"command": draw, "params": at}));
+                let parts = json!({"glyph": "pair", "layer": master, "components": [0, 1]});
+                t.ok("engine.execute", json!({"command": "component.enableAutomaticAlignment", "params": parts}));
+            }
+            t.frames(4);
+            edit_all_masters(&mut t, true);
+            let was = placed(&t, "pair", 1);
+            if by_arrow {
+                t.app.tools.selection = Selection::from_items([Item::Shape(1)]);
+                t.frames(2);
+                key(&mut t, "ArrowUp", json!({}));
+            } else {
+                drag_from(&mut t, 700.0, 400.0);
+            }
+            let now = placed(&t, "pair", 1);
+            assert!(now[0].1 && now[0].0 != was[0].0, "{case}: {was:?} {now:?}");
+            assert_eq!((now[1].1, now[1].0 != was[1].0), (matches, matches), "{case}: {was:?} {now:?}");
+        }
+    }
 }
 
 /// Another part in its place, and none, in both weights, as a new part comes into both.

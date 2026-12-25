@@ -1867,7 +1867,7 @@ label = "Auto Space"
 menu = ["Glyph"]
 shortcut = ""
 kind = "engine"
-params = "{glyphs?, masters?: [id], method?: 'optical' | 'tight' | 'custom' (default: spacing.autoSpaceMethod), model?: 'classes' | 'area', references?: [names], step?: number, depth?: number, area?: number, separation?: number, percentOfUpm?: number, min?: number, max?: number, beam?: number}"
+params = "{glyphs?, masters?: [id], method?: 'optical' | 'tight' | 'custom' (default: spacing.autoSpaceMethod), model?: 'classes' | 'area', references?: [names], step?: number, depth?: number, area?: number, separation?: number, distance?: number, percentOfUpm?: number, min?: number, max?: number, beam?: number}"
 area = "spacing-kerning"
 milestone = "M13"
 summary = "Computes left and right sidebearings for the given glyphs from their shapes. Method optical judges the side profiles, tight sets both to zero, custom sets a percentage of the em; parts flagged as non-spacing are ignored (FontLab key: semicolon). FontForge's Auto Width does the same per script with a target separation plus minimum and maximum bearings, and warns against running it on glyphs built from references."
@@ -1886,6 +1886,7 @@ guesses = [
   "Sidebearings are rounded to whole units, then held between `min` and `max`. Method custom defaults to the setting spacing.autoSpacePercent, 5% of the em unless set.",
   "A side whose field holds a metrics key keeps its value, and a layer with a width key or under automatic alignment is skipped, so keys stay in sync. FontLab's page does not say what auto-spacing does with its own metrics expressions.",
   "`beam` applies to tight and custom: both sidebearings are measured where the outline meets the beam. Optical refuses it, as the profiles cover the whole band.",
+  "`distance` adds the same number of units to each sidebearing from the spacing n, or H for capitals and figures, has in the master, those glyphs and the references moving along; a master with none of n, o, v, H, O and V is left out. The option is ours.",
 ]
 observe = [
   "FontLab: set Autospace to Optical, auto-space n, o, v, H, O, period and hyphen of a font of our own and write down the sidebearings; compare with ours.",

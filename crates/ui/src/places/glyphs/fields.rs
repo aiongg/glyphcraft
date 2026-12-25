@@ -140,10 +140,12 @@ fn metric(font: &Font, name: &str, master: &str, field: Field) -> Option<f64> {
 
 /// The letters whose `field` can be set at every one of `masters`: one made of parts that are aligned by themselves takes
 /// its room from them. When that is all of them they stay, and the command says why it is refused.
-fn settable(font: &Font, names: &[Arc<str>], masters: &[&str]) -> Vec<Arc<str>> {
+fn settable(font: &Font, names: &[Arc<str>], weight: &Weight) -> Vec<Arc<str>> {
     let has_own = |name: &Arc<str>| {
-        let glyph = font.glyph(name);
-        glyph.is_some_and(|g| masters.iter().all(|m| links::layer(g, m).is_none_or(|l| !derives_metrics(font, l))))
+        // At a drawn weight that is its master, which the letter may lack; between, the drawings the letter has there.
+        let drawn = links::sources(font, weight, name);
+        let own = |id: &String| font.glyph(name).and_then(|g| links::layer(g, id)).is_some_and(|l| !derives_metrics(font, l));
+        !drawn.is_empty() && drawn.iter().all(own)
     };
     let own: Vec<Arc<str>> = names.iter().filter(|n| has_own(n)).cloned().collect();
     if own.is_empty() { names.to_vec() } else { own }
@@ -208,7 +210,7 @@ impl Start {
 fn number_steps(from: &Start, weight: &Weight, names: &[Arc<str>], field: Field, value: f64) -> Vec<Value> {
     let (font, all) = (&from.view.doc.font, &from.links);
     let sources: Vec<&str> = weight.sources().collect();
-    let mut movers = settable(font, names, &sources);
+    let mut movers = settable(font, names, weight);
     let side = if field == Field::Left { Side::Left } else { Side::Right };
     if field != Field::Width {
         let set: HashSet<Edge> = movers.iter().map(|n| (Arc::clone(n), side)).collect();
@@ -226,7 +228,7 @@ fn number_steps(from: &Start, weight: &Weight, names: &[Arc<str>], field: Field,
         if !glyph.layers.iter().any(|l| own(&l.id) && effective_key(glyph, l, field).is_some()) {
             continue;
         }
-        for master in links::layers(font, name).into_iter().filter(|id| !own(id)) {
+        for master in links::writable(font, name).into_iter().filter(|id| !own(id)) {
             if let Some(now) = metric(font, name, master, field) {
                 steps.push(set(name, master, now));
             }
@@ -283,8 +285,7 @@ pub fn set_room(names: &[Arc<str>], field: Field, text: &str, cx: &mut PlaceCx<'
         return;
     }
     if let Some((to, key)) = read.as_ref().and_then(|link| link.link(side)) {
-        let sources: Vec<&str> = weight.sources().collect();
-        let mut free = settable(font, names, &sources);
+        let mut free = settable(font, names, &weight);
         // Neither a side nor a width can follow itself, nor one that follows it.
         free.retain(|name| !all.loops(name, (field != Field::Width).then_some(side), to));
         if !free.is_empty() {
@@ -324,7 +325,7 @@ pub fn set_room(names: &[Arc<str>], field: Field, text: &str, cx: &mut PlaceCx<'
     }
     // Then the intermediate layers, each the drawing of one letter.
     for name in names {
-        for id in links::layers(font, name).into_iter().filter(|id| !masters.contains(id)) {
+        for id in links::keyable(font, name, field, &sum).into_iter().filter(|id| !masters.contains(id)) {
             steps.push(set_step(field, &[name.to_string()], id, json!(sum)));
         }
     }
@@ -386,5 +387,19 @@ mod tests {
     #[test]
     fn letters_share_a_value_only_when_all_have_it() {
         assert_eq!((same([50, 50].into_iter()), same([50, 40].into_iter()), same(std::iter::empty::<i32>())), (Some(50), None, None));
+    }
+
+    /// At a master a letter without a drawing there is left out, and the others are set.
+    #[test]
+    fn a_letter_without_the_master_is_left_out() {
+        let mut s = crate::places::testing::font();
+        s.edit("o has no Bold", |font| {
+            font.glyph_mut("o")?.layers.retain(|l| l.id != "m02");
+            Ok(())
+        })
+        .unwrap();
+        let bold = crate::places::shared::weights::Weight { drawn: Some("m02".into()), blend: vec![("m02".into(), 1.0)], ..Default::default() };
+        let names: Vec<std::sync::Arc<str>> = vec!["n".into(), "o".into()];
+        assert_eq!(super::settable(s.font().unwrap(), &names, &bold), ["n".into()]);
     }
 }
