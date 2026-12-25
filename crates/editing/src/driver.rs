@@ -663,6 +663,8 @@ impl ToolSession {
             if let Some(point) = invocation.params.get("point") {
                 options.set_from(&json!({"reference": point})).map_err(|e| format!("{SET_ORIGIN}: {e}"))?;
             }
+            // The session takes the mode as well, which the options don't have.
+            session.execute(SET_ORIGIN, &invocation.params).map_err(|e| e.to_string())?;
             self.options = options;
             return Ok(());
         }
