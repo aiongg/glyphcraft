@@ -389,7 +389,10 @@ impl Placed {
     /// The blocks of the feature `tag` in the code that is compiled, one after another.
     pub fn code_of(&self, tag: &str) -> String {
         let prefixes = self.features.prefixes.iter().filter(|e| !e.disabled);
-        prefixes.flat_map(|e| blocks_of(&e.code, tag)).collect::<Vec<_>>().join("\n\n")
+        // A feature entry is compiled as a block of its own name, after the shared code.
+        let entries = self.features.features.iter().filter(|e| !e.disabled && e.name == tag);
+        let entries = entries.map(|e| format!("feature {tag} {{\n{}\n}} {tag};", e.code.trim_end()));
+        prefixes.flat_map(|e| blocks_of(&e.code, tag)).map(str::to_string).chain(entries).collect::<Vec<_>>().join("\n\n")
     }
 }
 
