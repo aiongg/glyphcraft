@@ -127,6 +127,7 @@ const WINDOW_DIALOGS: &[(&str, Answer)] = &[
     ("record_table.rs", Query("font.customParameters.editor")),
     ("rename_by_namelist.rs", Dialogs(&["dialog.renameGlyphsByNamelist"])),
     ("review_hints.rs", Query("hint.ps.reviewState")),
+    ("prefs/lists.rs", Query("settings.listLanguages")),
     ("sample_strings.rs", Query("settings.listSampleStrings")),
     ("settings.rs", Query("settings.schema")),
     ("settings_appearance.rs", Query("settings.schema")),
