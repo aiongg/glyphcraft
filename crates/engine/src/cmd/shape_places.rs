@@ -577,7 +577,10 @@ impl<'f> Planner<'f> {
             Group::OwnDrawing
         } else {
             let of_places = places.iter().filter_map(|p| if let State::No(why, _) = p.state { Some(why) } else { None }).max();
-            Group::NotPossible(of_places.or(missed).unwrap_or(Why::End(NoEnd::Nothing)))
+            let why = of_places.or(missed).unwrap_or(Why::End(NoEnd::Nothing));
+            // A stroke of its own over a letter that is a part: the stems are the letter's.
+            let parts = own.shapes.iter().any(|s| matches!(s, Shape::Component(_)));
+            Group::NotPossible(if parts && why == Why::End(NoEnd::Nothing) { Why::Parts } else { why })
         };
         Found { group, places, layers: ids, skipped }
     }

@@ -23,8 +23,11 @@ use crate::stem_filters::{Loaded, load, path_seg};
 use crate::stems::{self, Found, Ink, Side, StemDirection, StemOptions, key};
 use crate::{Contour, PathOpError};
 
-/// A stem is at least this many times as long as it is wide. The dot of an `i` is not.
-pub const LEAST_LENGTH: f64 = 1.5;
+/// Both sides of a stem run on from its end for at least this many times its width. Those of the dot of an `i`, of the bar
+/// of a `T` and of the arm of an `E` do not; those of an `i` in a very heavy weight do.
+pub const LEAST_LENGTH: f64 = 1.3;
+/// The two sides run beside each other in one piece for at least this many times the width of the stem.
+const LEAST_BESIDE: f64 = 0.4;
 /// How far a stem may lean, in degrees from upright.
 pub const MOST_LEAN: f64 = 60.0;
 /// How far a level edge may be from level, in degrees.
@@ -33,8 +36,8 @@ pub const LEVEL_DEGREES: f64 = 2.0;
 pub const LEVEL_SLACK: f64 = 1.0;
 /// How far a drawing at the end of a stem reaches up the stem, as a share of the em.
 pub const DRAWING_DEPTH: f64 = 0.2;
-/// How far it reaches sideways from the stem. The arm of an `E` reaches farther.
-pub const DRAWING_REACH: f64 = 0.13;
+/// How far it reaches sideways from the stem. The bar of a `T` reaches farther, in a narrow heavy face too.
+pub const DRAWING_REACH: f64 = 0.1;
 /// Most on-curve nodes it has.
 const DRAWING_NODES: usize = 12;
 /// Widest stem, as a share of the em.
@@ -200,9 +203,8 @@ struct Terminal {
     run: Run,
     /// The nodes from the side of the stem to the level edge: one for a plain corner.
     way: Vec<usize>,
-    /// The direction from there up or down the stem, away from the end, and how far the segment there runs.
+    /// The direction from there up or down the stem, away from the end.
     stem: Vec2,
-    side: f64,
 }
 
 /// The x of the line through `line` at height `y`; the line is not level.
@@ -227,7 +229,7 @@ pub fn stem_ends(contours: &[Contour], options: &EndOptions, work: &mut usize) -
     let joined = joined.as_deref().map(load).transpose()?;
     let shape = joined.as_ref().unwrap_or(&real);
     let wanted = StemOptions { max_width: options.em * WIDEST, ..StemOptions::default() };
-    let found = stems::find_within(&shape.parts, &shape.ink, &wanted, work);
+    let found = stems::find_short(&shape.parts, &shape.ink, &wanted, LEAST_BESIDE, work);
     let mut search = Search { shape, options, ink: Ink::new(&shape.ink, *work) };
     for stem in &found {
         if stem.stem.round || stem.stem.direction == StemDirection::Horizontal {
@@ -305,7 +307,9 @@ impl Search<'_> {
         let edge = if self.options.head { self.options.high } else { self.options.low };
         let near = if self.options.head { self.options.low } else { self.options.high };
         let mut sides: [Vec<(f64, usize, usize, bool)>; 2] = [Vec::new(), Vec::new()];
-        for (line, side) in lines.iter().zip(&mut sides) {
+        // The straight parts of each side, as the heights of their ends, the one near the end of the stem first.
+        let mut spans: [Vec<(f64, f64)>; 2] = [Vec::new(), Vec::new()];
+        for ((line, side), spans) in lines.iter().zip(&mut sides).zip(&mut spans) {
             for part in &shape.parts {
                 let (a, b) = (part.seg.start(), part.seg.end());
                 let off = |p: Point| (p.x - x_at(line, p.y)).abs();
@@ -320,6 +324,7 @@ impl Search<'_> {
                     }
                     continue;
                 }
+                spans.push((outer.y, inner.y));
                 let inside = ((near - outer.y) * out).max(0.0);
                 let Some(node) = (if ends { part.end } else { part.start }) else { continue };
                 if inside <= reach {
@@ -327,6 +332,7 @@ impl Search<'_> {
                 }
             }
             side.sort_by(|a, b| a.0.total_cmp(&b.0));
+            spans.sort_by(|a, b| (b.0 * out).total_cmp(&(a.0 * out)));
         }
         if sides.iter().all(Vec::is_empty) {
             return Some(Reached::No);
@@ -336,7 +342,6 @@ impl Search<'_> {
         let from = [first.p0.y, first.p1.y, second.p0.y, second.p1.y].iter().map(|y| y * out).fold(f64::NEG_INFINITY, f64::max) * out;
         let mut missed = None;
         let mut found: [Option<Terminal>; 2] = [None, None];
-        let mut longest = lines.iter().map(|l| l.p0.distance(l.p1)).fold(0.0, f64::max);
         for (k, (side, slot)) in sides.iter().zip(&mut found).enumerate() {
             let (own, other) = if k == 0 { (first, second) } else { (second, first) };
             for &(_, contour, node, forward) in side.iter().take(4) {
@@ -353,7 +358,6 @@ impl Search<'_> {
                             whole &= self.ink.at(middle(first, second, at))?;
                         }
                         if whole {
-                            longest = longest.max(terminal.side);
                             *slot = Some(terminal);
                             break;
                         }
@@ -361,8 +365,30 @@ impl Search<'_> {
                 }
             }
         }
-        if longest < stem.stem.width * LEAST_LENGTH {
-            return Some(Reached::No);
+        let foot = found.iter().flatten().next().and_then(|t| point(shape.rings.get(t.contour)?.as_ref()?, t.run.start)).map_or(near, |p| p.y);
+        for (line, other, spans) in [(first, second, &spans[0]), (second, first, &spans[1])] {
+            let mut to = foot;
+            for &(outer, inner) in spans {
+                // Where a crossbar joins the side there is ink beside it all the way between two parts of it. Between an `i` and
+                // its dot, and between the arms of an `E`, there is not.
+                if (to - outer) * out > ON_LINE && to != foot {
+                    let mut whole = true;
+                    for i in 0..SAMPLES {
+                        let y = to + (outer - to) * (f64::from(i) + 0.5) / f64::from(SAMPLES);
+                        whole &= self.ink.at(Point::new(x_at(line, y) * 0.9 + x_at(other, y) * 0.1, y))?;
+                    }
+                    if !whole {
+                        break;
+                    }
+                }
+                if (to - inner) * out > 0.0 {
+                    to = inner;
+                }
+            }
+            let d = line.p1 - line.p0;
+            if (to - foot).abs() * d.hypot() < stem.stem.width * LEAST_LENGTH * d.y.abs() {
+                return Some(Reached::No);
+            }
         }
         let left_first = x_at(first, near) <= x_at(second, near);
         if !left_first {
@@ -381,13 +407,12 @@ impl Search<'_> {
         let inward = (x_at(other, at.y) - x_at(own, at.y)).signum();
         let Some(up) = Way::new(ring, node, !forward) else { return Some(Err(NoEnd::NoStem)) };
         let Some(stem) = up.direction() else { return Some(Err(NoEnd::NoStem)) };
-        let side = point(ring, up.to).map_or(0.0, |p| p.distance(at));
         let within = |y: f64| (self.options.low..=self.options.high).contains(&y);
         let mut why = None;
         if within(at.y) {
             match run(ring, node, forward) {
                 Ok(run) if run.toward == inward => {
-                    let terminal = Terminal { contour, run, way: vec![node], stem, side };
+                    let terminal = Terminal { contour, run, way: vec![node], stem };
                     if self.is_corner(at, stem, inward)? {
                         return Some(Ok(terminal));
                     }
@@ -408,6 +433,13 @@ impl Search<'_> {
                 (p.x - x_at(own, p.y)).abs() <= reach && inside <= depth.min(ALONG) && -inside <= depth * 2.0
             };
             if !step.pieces.iter().all(|piece| [piece.start(), piece.end(), piece.eval(0.5)].into_iter().all(near)) || way.contains(&step.to) {
+                why = why.or(Some(match step.line() {
+                    None => NoEnd::Round,
+                    // Straight across to the other side: the stem ends at another height. Away from it: it meets a crossbar.
+                    Some(line) if is_level(&line) && (line.p1.x - line.p0.x).signum() == inward => NoEnd::NoStem,
+                    Some(line) if is_level(&line) || is_steep(line.p1 - line.p0) => NoEnd::Joined,
+                    Some(_) => NoEnd::Slanted,
+                }));
                 break;
             }
             way.push(step.to);
@@ -416,13 +448,12 @@ impl Search<'_> {
                 continue;
             }
             match run(ring, step.to, forward) {
-                Ok(run) if run.toward == inward => return Some(Ok(Terminal { contour, run, way, stem, side })),
+                Ok(run) if run.toward == inward => return Some(Ok(Terminal { contour, run, way, stem })),
                 Ok(_) => {}
                 Err(no) => why = why.or(Some(no)),
             }
         }
-        // A way that turns back up without a level edge is a round end or a cut one; one that leads elsewhere is a junction.
-        Some(Err(why.unwrap_or(NoEnd::Joined)))
+        Some(Err(why.unwrap_or(NoEnd::NoStem)))
     }
 
     /// Whether `at` is a corner with ink inside and none outside: `stem` runs up or down the stem, the level edge toward

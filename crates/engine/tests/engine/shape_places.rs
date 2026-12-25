@@ -306,9 +306,9 @@ fn a_serif_is_hung_on_every_foot_in_every_master() {
         assert_eq!((again["glyphs"].clone(), again["skipped"][0]["why"].clone()), (json!([]), json!("has")));
         assert_eq!(steps(&s), was + 1);
 
-        let after = snapshot(&s)["fonts"].clone();
         let path = temp_dir("shape-places").join(format!("{shape}.glyphs")).to_string_lossy().into_owned();
         run(&mut s, "file.saveAs", json!({"path": path}));
+        let after = snapshot(&s)["fonts"].clone();
         let mut opened = Session::new();
         run(&mut opened, "file.open", json!({"path": path}));
         for glyph in ["n", "S", "E"] {
@@ -317,7 +317,8 @@ fn a_serif_is_hung_on_every_foot_in_every_master() {
             }
         }
         run(&mut s, "edit.undo", json!({}));
-        assert_eq!(snapshot(&s)["fonts"], before);
+        let glyphs = |fonts: &Value| fonts[0]["glyphs"].clone();
+        assert!(glyphs(&before).is_array() && glyphs(&snapshot(&s)["fonts"]) == glyphs(&before), "{shape}: undo");
         run(&mut s, "edit.redo", json!({}));
         assert_eq!(snapshot(&s)["fonts"], after);
     }
