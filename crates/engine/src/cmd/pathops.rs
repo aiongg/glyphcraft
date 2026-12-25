@@ -933,12 +933,12 @@ fn bounds_of(path: &BezPath) -> Option<Rect> {
 pub(super) const PAIRING_WORK: usize = 20_000_000;
 /// Another list of a path's nodes is taken for its own only when it is nearer to those of the layer in hand by this factor, in
 /// squares of the distance: a master whose nodes pair up, but are drawn at other places, keeps them.
-const NEARER: f64 = 0.5;
+pub(super) const NEARER: f64 = 0.5;
 /// The nodes of a path that are this near to those in the layer in hand, by the mean of the squares and in a box of size 1, belong to
 /// them, when they are also well within the distance from one node to the next ([`OF_A_STEP`]).
 const NEAR: f64 = 0.0025;
 /// The part of the mean square between neighbouring nodes that counts as near: a list that is off by one node is a whole one away.
-const OF_A_STEP: f64 = 0.25;
+pub(super) const OF_A_STEP: f64 = 0.25;
 
 /// A path or component in its new place among the shapes.
 struct Put {

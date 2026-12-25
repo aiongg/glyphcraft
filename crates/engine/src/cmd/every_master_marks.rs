@@ -4,17 +4,19 @@
 //! A step that works out on each drawing how many nodes there are ([`BY_DRAWING`]) can give two masters as many nodes of the
 //! same kinds and yet not the same ones: Roughen cuts one segment more in one master and another one less. Nothing in the
 //! lists says so, and the weights between them would be twisted. So each node on the curve has its place written on it before
-//! the step, and the marks are compared afterwards. What is only listed in another order is put in that of the layer in hand.
+//! the step, and the marks are compared afterwards. What is only listed in another order is put in that of the layer in hand ([`super::order`]).
 //!
 //! The marks are in the font while a step runs, and never before or after it.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use glyphcraft_model::plist::{Num, Number, Value};
-use glyphcraft_model::{Layer, Node, Path, Shape};
+use glyphcraft_model::{Font, Layer, Node, Path, Shape};
 
 use super::super::node::differs;
 use super::super::pathops::{PAIRING_WORK, pairs_up};
+use super::order::{Guide, Order, is_as_listed, order_of, put_in_order, spots};
 use super::{Part, layer_of};
 use crate::{Result, Session};
 
@@ -57,15 +59,13 @@ pub(super) const KEY: &str = "glyphcraft.sync";
 /// A mark is the place of the path among the shapes, above this many bits for the place of the node.
 const PATH_BITS: u32 = 32;
 
-/// Most nodes a path is tried to begin at, and most shapes of a layer whose order is put right.
-const MAX_TRIES: usize = 256;
-
 /// The layers with marks: per glyph the one in hand, and those that take the step as well.
 #[derive(Default)]
-pub(super) struct Marks(Vec<(String, String, Vec<String>)>);
-
-/// Where the shapes of a layer go: for each place, the shape that comes there and by how many nodes its list is turned.
-type Order = Vec<(usize, usize)>;
+pub(super) struct Marks {
+    of: Vec<(String, String, Vec<String>)>,
+    /// The font without them, before the step.
+    before: Option<Arc<Font>>,
+}
 
 impl Marks {
     /// Marks the nodes of the layers of `parts`, for a step by the command `id`. A layer whose nodes don't pair up with those of the
@@ -89,7 +89,7 @@ impl Marks {
                     out.push((part.glyph.clone(), part.own.clone(), take));
                 }
             }
-            Marks(out)
+            Marks { of: out, before: Some(Arc::clone(&s.doc()?.font)) }
         };
         marks.on_each(s, "Mark", mark)?;
         Ok(marks)
@@ -103,14 +103,28 @@ impl Marks {
         let mut orders: Vec<(String, String, Order)> = Vec::new();
         {
             let font = s.font()?;
-            for (name, own, take) in &self.0 {
+            for (name, own, take) in &self.of {
+                let was = |id: &str| layer_of(self.before.as_ref()?.glyph(name)?, id);
                 let Some(glyph) = font.glyph(name) else { continue };
-                let Some(own) = layer_of(glyph, own) else { continue };
-                for other in take.iter().filter_map(|id| layer_of(glyph, id)).filter(|other| !same_nodes(own, other)) {
-                    match order_of(own, other).filter(|_| other.info.hints.is_empty()) {
-                        Some(order) => orders.push((name.clone(), other.id.clone(), order)),
-                        None if differs(other, own, false).is_none() => twisted.push((name.clone(), own.id.clone(), other.id.clone())),
-                        None => {}
+                let Some((own, own_was)) = layer_of(glyph, own).zip(was(own)) else { continue };
+                for other in take.iter().filter_map(|id| layer_of(glyph, id)) {
+                    let Some(other_was) = was(&other.id) else { continue };
+                    let guide = Guide::new(own_was, other_was);
+                    // Without an order the two are built differently.
+                    let Some(order) = order_of(own, other, &guide) else { continue };
+                    let fits = if is_as_listed(&order) {
+                        same_nodes(own, other, &guide)
+                    } else if other.info.hints.is_empty() {
+                        let mut ordered = other.clone();
+                        put_in_order(&mut ordered.shapes, &order);
+                        orders.push((name.clone(), other.id.clone(), order));
+                        same_nodes(own, &ordered, &guide)
+                    } else {
+                        // It counts as twisted only when it matches.
+                        differs(other, own, false).is_some()
+                    };
+                    if !fits {
+                        twisted.push((name.clone(), own.id.clone(), other.id.clone()));
                     }
                 }
             }
@@ -131,11 +145,11 @@ impl Marks {
     }
 
     fn on_each(&self, s: &mut Session, label: &str, change: fn(&mut Layer)) -> Result<()> {
-        if self.0.is_empty() {
+        if self.of.is_empty() {
             return Ok(());
         }
         s.edit(label, |font| {
-            for (name, own, take) in &self.0 {
+            for (name, own, take) in &self.of {
                 let mut glyph = font.glyph_mut(name)?;
                 glyph.layers.iter_mut().filter(|layer| layer.id == *own || take.contains(&layer.id)).for_each(change);
             }
@@ -198,7 +212,7 @@ fn unmark_in(shapes: &mut [Shape]) {
 
 /// The mark of each node on the curve from the start node on, `None` for one the step made, with its index. Of a path without such
 /// nodes, those of all.
-fn marks(path: &Path) -> Vec<(Option<i64>, usize)> {
+pub(super) fn marks(path: &Path) -> Vec<(Option<i64>, usize)> {
     let all = !path.nodes.iter().any(Node::on_curve);
     let mark = |node: &Node| match node.info.user_data.0.get(KEY)? {
         Value::Number(number) => {
@@ -216,26 +230,39 @@ fn marks(path: &Path) -> Vec<(Option<i64>, usize)> {
 
 /// Whether nothing says that other nodes stand at the same places of two layers. A step gives a new node the mark of a node that was
 /// there before, or none, as it comes, so only a mark that stands once in a layer tells which node it is. One of them at two
-/// places means other nodes, and so do two at one place, when both are of one path before the step. Those of two paths don't: where
-/// two paths meet, a corner has the mark of the one or the other, by how far each of them reaches in that master.
-fn same_nodes(own: &Layer, other: &Layer) -> bool {
+/// places means other nodes. So do two at one place, when both are of one path before the step and the node is not where `guide`
+/// says: where a path meets another, or itself, a corner has the mark of the one side or the other, by how far each of them reaches in
+/// that master.
+fn same_nodes(own: &Layer, other: &Layer, guide: &Guide) -> bool {
     if differs(other, own, false).is_some() {
         return false;
     }
     let (here, there) = (places(own), places(other));
-    here.iter().all(|(mark, at)| there.get(mark).is_none_or(|other| at.is_none() || other.is_none() || at == other)) && {
-        let by_place: HashMap<(usize, usize), i64> = there.iter().filter_map(|(mark, at)| Some(((*at)?, *mark))).collect();
-        here.iter().all(|(mark, at)| at.and_then(|at| by_place.get(&at)).is_none_or(|other| agree(*mark, *other)))
+    if here.iter().any(|(mark, at)| there.get(mark).is_some_and(|other| at.is_some() && other.is_some() && at != other)) {
+        return false;
     }
+    let by_place: HashMap<(usize, usize), i64> = there.iter().filter_map(|(mark, at)| Some(((*at)?, *mark))).collect();
+    let mut asked = here.iter().filter_map(|(mark, at)| Some((*mark, (*at)?, *by_place.get(&(*at)?)?)));
+    asked.all(|(mark, at, other_mark)| mark == other_mark || mark >> PATH_BITS != other_mark >> PATH_BITS || meets(own, other, at, guide))
 }
 
-/// Whether two marks can stand at one place: they are the same, or of two paths.
-fn agree(a: i64, b: i64) -> bool {
-    a == b || a >> PATH_BITS != b >> PATH_BITS
+/// Whether the node at the place `at` of `other` is where `guide` says that the one of `own` is, by less than half of the way to the
+/// next node.
+fn meets(own: &Layer, other: &Layer, (nth, at): (usize, usize), guide: &Guide) -> bool {
+    let of = |layer: &Layer| if let Some(Shape::Path(path)) = layer.shapes.get(nth) { spots(path) } else { Vec::new() };
+    let (own, other) = (of(own), of(other));
+    let Some((here, there)) = own.get(at).zip(other.get(at)) else { return false };
+    let last = other.len().saturating_sub(1);
+    let beside = [at.checked_sub(1).unwrap_or(last), if at == last { 0 } else { at.saturating_add(1) }];
+    let next = beside.iter().filter_map(|at| other.get(*at)).map(|spot| spot.distance(*there)).fold(f64::INFINITY, f64::min);
+    guide.at(*here).distance(*there) < next * 0.5
 }
+
+/// Where each mark of a layer stands, see [`places`].
+pub(super) type Places = HashMap<i64, Option<(usize, usize)>>;
 
 /// Where each mark of `layer` stands: the shape and the place among its nodes; `None` for one that stands more than once.
-fn places(layer: &Layer) -> Places {
+pub(super) fn places(layer: &Layer) -> Places {
     let mut out = HashMap::new();
     for (nth, shape) in layer.shapes.iter().enumerate() {
         let Shape::Path(path) = shape else { continue };
@@ -246,84 +273,6 @@ fn places(layer: &Layer) -> Places {
         }
     }
     out
-}
-
-/// The order in which the shapes of `other` are those of `own`; `None` when there is none.
-fn order_of(own: &Layer, other: &Layer) -> Option<Order> {
-    let count = own.shapes.len();
-    if other.shapes.len() != count || count > MAX_TRIES {
-        return None;
-    }
-    let single = (places(own), places(other));
-    let mut free: Vec<usize> = (0..count).collect();
-    let mut out = Order::with_capacity(count);
-    for (at, shape) in own.shapes.iter().enumerate() {
-        let turns = |place: usize, known: bool| Some((place, turn_to((at, shape), (place, other.shapes.get(place)?), known.then_some(&single))?));
-        // One with the same marks before one that is only built like it, which has to stand at the same place.
-        let same = free.iter().find_map(|place| turns(*place, true));
-        let (place, by) = same.or_else(|| turns(at, false).filter(|_| free.contains(&at)))?;
-        free.retain(|other| *other != place);
-        out.push((place, by));
-    }
-    let mut ordered = other.clone();
-    put_in_order(&mut ordered.shapes, &out);
-    same_nodes(own, &ordered).then_some(out)
-}
-
-/// Where each mark of a layer stands, see [`places`].
-type Places = HashMap<i64, Option<(usize, usize)>>;
-
-/// By how many nodes the list of `other` has to be turned to be that of `own`, each given with its place among the shapes. With
-/// `known`, the places of the marks in both layers, so that nodes with the same marks stand at the same places; else only whether the two
-/// are built the same. `None` when it is another shape.
-fn turn_to((nth, own): (usize, &Shape), (place, other): (usize, &Shape), known: Option<&(Places, Places)>) -> Option<usize> {
-    let (own, other) = match (own, other) {
-        (Shape::Path(own), Shape::Path(other)) => (own, other),
-        (Shape::Component(own), Shape::Component(other)) => return (known.is_none() && own.glyph == other.glyph).then_some(0),
-        (Shape::Image(_) | Shape::Raw(_), Shape::Image(_) | Shape::Raw(_)) => return known.is_none().then_some(0),
-        _ => return None,
-    };
-    let Some((here, there)) = known else { return own.same_structure(other).then_some(0) };
-    let (want, have) = (marks(own), marks(other));
-    if own.closed != other.closed || own.nodes.len() != other.nodes.len() || want.len() != have.len() {
-        return None;
-    }
-    let turned = |by: usize| {
-        if by == 0 && own.same_structure(other) {
-            return Some(0);
-        }
-        let (_, start) = have.get(by)?;
-        let turn = start.saturating_add(own.nodes.len()).checked_sub(own.start())?.checked_rem(own.nodes.len())?;
-        let mut turned = other.clone();
-        turned.nodes.rotate_left(turn);
-        turned.same_structure(own).then_some(turn)
-    };
-    // The first mark that stands once in both layers, and in these two paths, says it.
-    let at = |places: &Places, mark: i64, shape: usize| places.get(&mark).copied().flatten().filter(|(nth, _)| *nth == shape).map(|(_, at)| at);
-    let common = want.iter().filter_map(|(mark, _)| *mark).find_map(|mark| at(here, mark, nth).zip(at(there, mark, place)));
-    if let Some((here, there)) = common {
-        let by = there.saturating_add(have.len()).checked_sub(here)?.checked_rem(have.len())?;
-        return if own.closed || by == 0 { turned(by) } else { None };
-    }
-    let fits = |by: &usize| {
-        let pairs = || want.iter().zip(have.iter().cycle().skip(*by)).filter_map(|((a, _), (b, _))| (*a).zip(*b));
-        pairs().next().is_some() && pairs().all(|(a, b)| a == b)
-    };
-    let last = if own.closed { have.len() } else { 1 };
-    (0..last.min(MAX_TRIES)).filter(fits).find_map(turned)
-}
-
-fn put_in_order(shapes: &mut Vec<Shape>, order: &Order) {
-    let mut from: Vec<Option<Shape>> = std::mem::take(shapes).into_iter().map(Some).collect();
-    for (place, by) in order {
-        let Some(mut shape) = from.get_mut(*place).and_then(Option::take) else { continue };
-        if let Shape::Path(path) = &mut shape {
-            let by = by.checked_rem(path.nodes.len()).unwrap_or(0);
-            path.nodes.rotate_left(by);
-        }
-        shapes.push(shape);
-    }
-    shapes.extend(from.into_iter().flatten());
 }
 
 #[cfg(test)]
@@ -351,7 +300,8 @@ mod tests {
         let mut first = path_of(&mut own, 0);
         first.nodes.insert(5, added.clone());
         own.shapes.insert(0, Shape::Path(first));
-        assert!(same_nodes(&own, &own));
+        let guide = Guide::new(&own, &own);
+        assert!(same_nodes(&own, &own, &guide));
 
         for (swapped, by) in [(false, 0), (true, 0), (false, 3), (true, 4)] {
             let mut other = own.clone();
@@ -361,8 +311,8 @@ mod tests {
             if swapped {
                 other.shapes.swap(0, 2);
             }
-            assert_eq!(same_nodes(&own, &other), !swapped && by == 0, "{swapped} {by}");
-            let order = order_of(&own, &other).unwrap();
+            assert_eq!(same_nodes(&own, &other, &guide), !swapped && by == 0, "{swapped} {by}");
+            let order = order_of(&own, &other, &guide).unwrap();
             put_in_order(&mut other.shapes, &order);
             assert!(other.shapes == own.shapes, "{swapped} {by}: {order:?}");
         }
@@ -372,7 +322,7 @@ mod tests {
             let node = path.nodes.remove(5);
             path.nodes.insert(1, node);
         }
-        assert!(!same_nodes(&own, &other) && order_of(&own, &other).is_none());
+        assert!(!same_nodes(&own, &other, &guide));
 
         // A node without a mark, or with one that stands twice, says nothing.
         let mut other = own.clone();
@@ -380,7 +330,7 @@ mod tests {
             path.nodes[0].info = Default::default();
             path.nodes[1].info = path.nodes[3].info.clone();
         }
-        assert!(same_nodes(&own, &other));
+        assert!(same_nodes(&own, &other, &guide));
         unmark(&mut own);
         assert!(own.shapes.iter().all(|shape| matches!(shape, Shape::Path(path) if path.nodes.iter().all(|node| node.info == Default::default()))));
     }
