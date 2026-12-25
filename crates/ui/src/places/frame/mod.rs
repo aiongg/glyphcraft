@@ -118,6 +118,7 @@ craft::ui::words! {
         large_canvas: "glyphcraftFrame.largeCanvas" = "texts on the canvas";
         large_proof: "glyphcraftFrame.largeProof" = "proof texts";
         large_recipe: "glyphcraftFrame.largeRecipe" = "Batch Edit recipe";
+        large_checked: "glyphcraftFrame.largeChecked" = "checked kerning pairs";
         /// `{place}` is a place, or several with commas.
         too_large: template "glyphcraftFrame.tooLarge" = "{place} holds more than this computer keeps. Some of it will be missing after a restart.";
     }
@@ -417,6 +418,7 @@ impl Places {
                 "edit.texts" => words.large_canvas.as_str(),
                 "proof.texts" => words.large_proof.as_str(),
                 "edit.batch" => words.large_recipe.as_str(),
+                "kern.seen" => words.large_checked.as_str(),
                 _ => return Some(place),
             };
             Some(format!("{place} ({what})"))
