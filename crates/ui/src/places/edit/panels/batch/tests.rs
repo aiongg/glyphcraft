@@ -885,6 +885,7 @@ fn auto_space_in_the_menu_shows_what_comes_of_it_first() {
     t.frames(6);
     assert!(view_shows(&mut t) && in_view(&mut t, "Text").2);
     settles(&mut t, "Change 4 Glyphs");
+    assert!(t.frames.texts().iter().any(|run| run.text == "Distance"), "the slider has its name over it");
     enter(&mut t, "Distance", "10");
     settles(&mut t, "Change 4 Glyphs");
     assert_eq!((steps(&t), kept(&mut t)), (before, own.clone()));
