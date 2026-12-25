@@ -564,7 +564,11 @@ impl Place for Weights {
                 return;
             }
             if let Some(thing) = weights.thing(cx) {
-                weights.properties.show_in_pane(ui, &mut Of::new(&thing), cx);
+                // A master that is only selected shows its own numbers, not those of the place.
+                match weights.lists.selected(cx).filter(|_| thing == Thing::Master) {
+                    Some(at) => cx.seeing(&at, |cx| weights.properties.show_in_pane(ui, &mut Of::new(&thing), cx)),
+                    None => weights.properties.show_in_pane(ui, &mut Of::new(&thing), cx),
+                };
             }
             if weights.lists.tab == Tab::Styles {
                 weights.place_by_stem(ui, cx);

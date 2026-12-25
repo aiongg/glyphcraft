@@ -792,6 +792,15 @@ impl PlaceCx<'_> {
         rows.view(doc, store, stand, || doc.space())
     }
 
+    /// Shows something with the font at another place on its axes than this screen has. Nothing in it goes to another place.
+    fn seeing<R>(&mut self, at: &Stand, show: impl FnOnce(&mut Self) -> R) -> R {
+        let there = self.view_at(at);
+        let own = std::mem::replace(&mut self.view, there);
+        let out = show(self);
+        self.view = own;
+        out
+    }
+
     /// A section of a pane with its title, which folds it. `held` writes the title in the accent. `add` draws the
     /// section while it is open.
     pub fn section(&mut self, ui: &mut Ui, id: &'static str, head: &str, count: Option<usize>, held: bool, add: impl FnOnce(&mut Ui, &mut Self)) {

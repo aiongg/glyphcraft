@@ -696,8 +696,9 @@ fn a_number_typed_at_a_label_is_that_of_its_line() {
     type_at(&mut t, &second, "72", true);
     assert_eq!((shown(&mut t), lines(&t)), (vec![18.0, 72.0, 72.0], vec![vec![100.0, 18.0], vec![900.0, 72.0], vec![100.0, 72.0]]));
     let first = field(&mut t, 0);
-    type_at(&mut t, &first, "6", false);
+    // Found before one types: a field that is typed in is no spin button.
     let other = at_labels(&mut t, "Optical size")[2].1.center().y;
+    type_at(&mut t, &first, "6", false);
     // Between the fields and the buttons of the label.
     let x = t.app.view.canvas.rect.right() - 120.0;
     t.ok("ui.click", json!({"x": x, "y": other}));

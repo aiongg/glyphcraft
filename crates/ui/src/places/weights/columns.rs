@@ -3,7 +3,6 @@
 use std::rc::Rc;
 
 use super::axis::{APART, Axis};
-use super::faults::Fault;
 use crate::places::PlaceCx;
 use crate::places::shared::weights::Weight;
 
@@ -43,8 +42,9 @@ impl Column {
 }
 
 /// The columns to show, lightest first: with `all` one for every weight of the row, else the drawings and the weight
-/// one holds. `place` is a place between the drawings that one looks at.
-pub fn of(cx: &PlaceCx<'_>, all: bool, place: Option<f64>, fault: Option<&Fault>) -> Vec<Column> {
+/// one holds. `place` is a place between the drawings that one looks at. `also`: masters, by their id, whose drawing shows even
+/// when it lies beside the row, at another size or width.
+pub fn of(cx: &PlaceCx<'_>, all: bool, place: Option<f64>, also: &[&str]) -> Vec<Column> {
     let doc = Rc::clone(&cx.view.doc);
     let glyph = doc.font.glyph(&cx.glyph);
     let axis = Axis::of(&doc);
@@ -81,11 +81,11 @@ pub fn of(cx: &PlaceCx<'_>, all: bool, place: Option<f64>, fault: Option<&Fault>
         }
         out.sort_by(|a, b| axis.value(&a.weight).total_cmp(&axis.value(&b.weight)));
     }
-    // A drawing with a fault shows even when it lies beside the row: another size or width.
-    if let Some(fault) = fault
-        && out.iter().all(|c| c.layer() != Some(fault.layer.as_str()))
-        && let Ok(master) = doc.font.master(&fault.layer)
-    {
+    for id in also {
+        if out.iter().any(|c| c.layer() == Some(*id)) || glyph.is_none_or(|g| g.layer(id).is_none()) {
+            continue;
+        }
+        let Ok(master) = doc.font.master(id) else { continue };
         let weight = Weight {
             name: doc.font.master_name(master).to_string(),
             location: master.location.clone(),

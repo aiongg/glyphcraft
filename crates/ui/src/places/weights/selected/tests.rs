@@ -4,9 +4,10 @@
 use serde_json::json;
 
 use super::super::columns::Source;
+use super::super::lists::{Lists, Pick, Tab};
 use super::*;
 use crate::places::frame::arrange::Beside;
-use crate::places::testing::{go, optical};
+use crate::places::testing::{go, numbers, optical};
 use crate::testing::TestApp;
 
 /// Masters beside Edit, at Light 18. The letter n has a drawing of its own at 500, which is a weight of the row, and at 650,
@@ -93,7 +94,7 @@ fn what_is_marked_measured_and_opened_is_one_drawing() {
             pass(&mut t, |cx| view.select_column(column, cx));
             assert_eq!(held(&view, &mut t, &note), (there.clone(), layer.clone(), true), "{note}");
             if let Source::Only(id) = &column.source {
-                let own = t.app.session.font().unwrap().glyph("n").unwrap().layer(id).unwrap().clone();
+                let own = t.app.session.font().unwrap().glyph("n").unwrap().layers.iter().find(|layer| layer.id == *id).unwrap().clone();
                 let gone = json!({"command": "layers.delete", "params": {"glyphs": ["n"], "layers": [id]}});
                 t.ok("engine.execute", gone);
                 t.frames(2);
@@ -125,4 +126,84 @@ fn what_is_marked_measured_and_opened_is_one_drawing() {
             });
         }
     }
+}
+
+/// A drawing beside the row is no column by itself. Chosen, it is one, is marked and opens; Display Regular has no fault here.
+#[test]
+fn a_drawing_beside_the_row_shows_while_it_is_selected() {
+    let mut t = window(true);
+    let mut view = letter_view(&mut t);
+    let shows = |view: &Weights, t: &mut TestApp| pass(t, |cx| view.columns(cx).iter().any(|column| column.layer() == Some("m05")));
+    assert!(!shows(&view, &mut t));
+    pass(&mut t, |cx| view.select_master("m05", cx));
+    assert!(shows(&view, &mut t));
+    assert_eq!(held(&view, &mut t, "Display Regular"), (vec![100.0, 72.0], Some("m05".into()), true));
+    assert_eq!(pass(&mut t, |cx| cx.stand()).values(), [100.0, 18.0], "no line moved");
+}
+
+/// The row that is marked in the lists is the one that opens and that the commands act on, and each list has its own.
+#[test]
+fn what_is_marked_in_the_lists_is_what_opens() {
+    let mut t = window(false);
+    let mut view = Weights { mode: Mode::Masters, ..Weights::default() };
+    // What the left pane does in each pass.
+    let keep_up = |lists: &mut Lists, t: &mut TestApp| {
+        pass(t, |cx| {
+            let listing = lists.read(cx);
+            lists.keep_up(cx, &listing);
+        })
+    };
+    let pick = |lists: &mut Lists, t: &mut TestApp, pick: Pick| {
+        pass(t, |cx| {
+            let listing = lists.read(cx);
+            lists.pick(cx, &pick, &listing);
+        })
+    };
+    let opens = |view: &mut Weights, t: &mut TestApp| pass(t, |cx| view.as_seen(cx).place.map(|at| at.values().to_vec()));
+    let styles = t.app.session.font().unwrap().instances.iter().map(|style| style.location.clone()).collect::<Vec<_>>();
+    let light = styles.iter().position(|at| *at == [100.0, 18.0]).unwrap();
+    let bold = styles.iter().position(|at| *at == [900.0, 18.0]).unwrap();
+
+    pick(&mut view.lists, &mut t, Pick::Master("m01".into()));
+    keep_up(&mut view.lists, &mut t);
+    assert_eq!((view.lists.master.as_deref(), view.lists.style), (Some("m01"), light));
+    // A pick in one list takes the other one along, whatever was picked there before.
+    pick(&mut view.lists, &mut t, Pick::Style(bold));
+    keep_up(&mut view.lists, &mut t);
+    assert_eq!((view.lists.master.as_deref(), view.lists.style), (Some("m02"), bold));
+    pick(&mut view.lists, &mut t, Pick::Master("m01".into()));
+    keep_up(&mut view.lists, &mut t);
+    assert_eq!((view.lists.master.as_deref(), view.lists.style), (Some("m01"), light));
+    assert_eq!(opens(&mut view, &mut t), Some(vec![100.0, 18.0]));
+
+    // One that is only selected, as by a picture in Compatibility.
+    pass(&mut t, |cx| view.lists.mark("m06", cx));
+    keep_up(&mut view.lists, &mut t);
+    assert_eq!((view.lists.master.clone().as_deref(), opens(&mut view, &mut t)), (Some("m06"), Some(vec![900.0, 72.0])));
+    assert_eq!(pass(&mut t, |cx| cx.stand()).values(), [100.0, 18.0], "it moves nothing");
+    // The place counts again once one stands elsewhere.
+    pass(&mut t, |cx| cx.move_to_master("m02"));
+    keep_up(&mut view.lists, &mut t);
+    assert_eq!((view.lists.master.clone().as_deref(), opens(&mut view, &mut t)), (Some("m02"), None));
+    view.lists.tab = Tab::Styles;
+    keep_up(&mut view.lists, &mut t);
+    assert_eq!((view.lists.style, opens(&mut view, &mut t)), (bold, None));
+}
+
+/// Beside an Edit it is linked to, a master that was only selected shows its own numbers in Properties, and a number typed
+/// there is written to it and not to the master of the line.
+#[test]
+fn properties_shows_the_master_that_is_selected() {
+    let mut t = window(true);
+    let at = |t: &TestApp, id: &str| t.app.session.font().unwrap().master(id).unwrap().location.clone();
+    go(&mut t, json!({"place": "weights", "second": true, "view": "masters", "master": "m06"}));
+    t.frames(4);
+    let places = t.app.places.as_ref().unwrap();
+    assert_eq!(places.stand_of(false).unwrap().values(), [100.0, 18.0], "no line moved");
+    let field = numbers(&mut t, "Optical").pop().unwrap();
+    let all = t.ok("ui.elements", json!({"role": "spinButton", "prefix": "Optical"}));
+    let shown = all["elements"].as_array().unwrap().iter().find(|e| e["id"] == field.as_str()).unwrap()["value"].clone();
+    assert!(shown.to_string().contains("72"), "{shown} in {all}");
+    crate::places::testing::type_into(&mut t, &field, "60");
+    assert_eq!((at(&t, "m06"), at(&t, "m01")), (vec![900.0, 60.0], vec![100.0, 18.0]));
 }

@@ -5,7 +5,7 @@ use serde_json::json;
 
 use crate::places::frame::Places;
 use crate::places::frame::arrange::Beside;
-use crate::places::testing::{font, go, optical, steps};
+use crate::places::testing::{font, font_of, go, optical, steps};
 use crate::testing::TestApp;
 
 fn on(session: glyphcraft_engine::Session) -> TestApp {
@@ -106,6 +106,56 @@ fn edit_begins_where_one_stands_and_goes_on_where_it_was_left() {
         go(&mut t, to("edit", json!({"glyph": "o", "axes": {"wght": 500}})));
         t.frames(3);
         assert_eq!(stands(&t, second), (vec![500.0, 6.0], "o".to_string()), "second: {second}, a letter");
+    }
+}
+
+/// A hidden Edit stands as it was left while another font is in front, on every axis: once its own font is back nothing moved,
+/// whatever the other font showed, and also where that one lacks the letter.
+#[test]
+fn a_hidden_edit_is_as_it_was_left_after_another_font() {
+    let lines = |t: &TestApp| {
+        let edit = t.app.places.as_ref().unwrap().first.made.get("edit").unwrap();
+        let texts = crate::places::frame::work::whole("edit", edit.as_ref())["texts"].clone();
+        texts.as_array().unwrap().iter().map(|text| text["weight"]["at"].clone()).collect::<Vec<_>>()
+    };
+    // Nothing is drawn in it.
+    let other = |keeps: bool| {
+        let mut font = glyphcraft_model::Font::clone(if keeps { optical() } else { font_of(&[], &[0x61]) }.font().unwrap());
+        for name in font.glyphs.iter().map(|glyph| glyph.name.clone()).collect::<Vec<_>>() {
+            font.glyph_mut(&name).unwrap().layers.iter_mut().for_each(|layer| layer.shapes.clear());
+        }
+        font
+    };
+    for (keeps, edited) in [(true, false), (false, false), (true, true)] {
+        for axes in [json!(null), json!({"wght": 500})] {
+            let note = format!("the letter is there: {keeps}, Edit showed it: {edited}, {axes}");
+            let mut t = on(optical());
+            go(&mut t, json!({"place": "edit", "glyph": "n", "axes": {"wght": 900, "opsz": 72}}));
+            t.frames(4);
+            let (left, before) = (stands(&t, false), lines(&t));
+            t.app.session.add_document(other(keeps), None).unwrap();
+            t.frames(4);
+            assert_eq!(t.app.places.as_ref().unwrap().first.place, "glyphs", "{note}: nothing is drawn in it");
+            if edited {
+                go(&mut t, json!({"place": "edit"}));
+                t.frames(4);
+                go(&mut t, json!({"place": "glyphs"}));
+                t.frames(2);
+            }
+            t.ok("engine.execute", json!({"command": "document.activate", "params": {"index": 0}}));
+            t.frames(4);
+            let mut at = json!({"place": "edit"});
+            if !axes.is_null() && !edited {
+                at["axes"] = axes.clone();
+            }
+            go(&mut t, at.clone());
+            t.frames(4);
+            if at["axes"].is_null() {
+                assert_eq!((stands(&t, false), lines(&t)), (left, before), "{note}");
+            } else {
+                assert_eq!(stands(&t, false), (vec![500.0, 72.0], "n".to_string()), "{note}: the other axis is the line's");
+            }
+        }
     }
 }
 

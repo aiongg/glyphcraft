@@ -70,10 +70,13 @@ impl Weights {
     /// The columns of the view, as it draws them. That of a word has one for each weight of the row.
     pub(super) fn columns(&self, cx: &PlaceCx<'_>) -> Vec<Column> {
         if self.mode == Mode::Letter {
+            // The drawing with a fault, and the selected one.
             let fault = self.faults.of(&cx.glyph);
-            return columns::of(cx, self.show == Show::Every, self.place_shown(), fault.as_deref());
+            let selected = self.chosen(cx).and_then(|chosen| chosen.layer.as_deref());
+            let also: Vec<&str> = fault.as_deref().map(|fault| fault.layer.as_str()).into_iter().chain(selected).collect();
+            return columns::of(cx, self.show == Show::Every, self.place_shown(), &also);
         }
-        let mut row = columns::of(cx, true, None, None);
+        let mut row = columns::of(cx, true, None, &[]);
         row.retain(|column| column.row.is_some());
         row
     }

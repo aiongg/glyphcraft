@@ -54,8 +54,10 @@ pub struct Led {
     pub doc: Rc<Doc>,
     /// Where that row stands on the other axes of the font.
     beside: Beside,
-    /// The fonts this Edit has shown, so that it has lines of its own there, by [`Doc::id`].
-    shown: Vec<u64>,
+    /// The font whose lines this Edit has: the one it showed last, by [`Doc::id`].
+    shown: u64,
+    /// How it was left in that font, while the window has another one that Edit has not shown yet.
+    away: Option<Box<Led>>,
 }
 
 /// The font of `doc` with the row that goes through `to`, and the weight there: a master's where `to` has one.
@@ -71,7 +73,13 @@ fn row_at(doc: &Rc<Doc>, to: &Stand) -> Option<(Rc<Doc>, usize)> {
 impl Led {
     /// `nothing`: what stands for a font.
     pub fn new(nothing: Rc<Doc>) -> Led {
-        Led { focus: Focus { glyph: "".into(), weight: 0, why: Why::Weight, asked: 0 }, doc: nothing, beside: Beside::default(), shown: Vec::new() }
+        Led {
+            focus: Focus { glyph: "".into(), weight: 0, why: Why::Weight, asked: 0 },
+            doc: nothing,
+            beside: Beside::default(),
+            shown: 0,
+            away: None,
+        }
     }
 
     /// Whether it never had a font.
@@ -79,16 +87,14 @@ impl Led {
         self.doc.id == 0
     }
 
-    /// Whether Edit showed in this font: it stands where it was left then. Before that it stands nowhere of its own.
+    /// Whether the lines of Edit are those of this font: it stands where it was left. Else it stands nowhere of its own.
     pub fn has_shown(&self, doc: &Doc) -> bool {
-        self.shown.contains(&doc.id)
+        self.shown == doc.id
     }
 
     /// Edit shows in this font.
     pub fn show(&mut self, doc: &Doc) {
-        if !self.has_shown(doc) {
-            self.shown.push(doc.id);
-        }
+        (self.shown, self.away) = (doc.id, None);
     }
 
     /// Begins at a letter and a place of the font `doc`.
@@ -102,7 +108,7 @@ impl Led {
     /// No font is open any more.
     pub fn forget(&mut self, nothing: &Rc<Doc>) {
         self.turn(Rc::clone(nothing));
-        self.focus.weight = 0;
+        (self.focus.weight, self.away) = (0, None);
     }
 
     pub fn view(&self, store: &Rc<Store>) -> View {
@@ -123,8 +129,16 @@ impl Led {
         }
     }
 
-    /// The window read the font `now`: the held letter and weight stay inside it.
+    /// The window read the font `now`: the held letter and weight stay inside it. An Edit that is hidden while other fonts
+    /// come and go is as it was left once its own one is back.
     pub fn read(&mut self, now: &Rc<Doc>) {
+        if self.doc.id != now.id {
+            let left = self.away.take().or_else(|| (self.shown == self.doc.id).then(|| Box::new(self.clone())));
+            match left {
+                Some(left) if left.doc.id == now.id => *self = *left,
+                left => self.away = left,
+            }
+        }
         let old = Rc::clone(&self.doc);
         if old.id != now.id {
             self.beside.clear();
@@ -298,8 +312,7 @@ impl Places {
         }
         let Some(led) = self.slot(second).map(|slot| slot.led.clone()) else { return };
         if let Some(other) = self.slot_mut(!second) {
-            let shown = std::mem::take(&mut other.led.shown);
-            other.led = Led { shown, ..led };
+            other.led = Led { shown: other.led.shown, away: other.led.away.take(), ..led };
         }
     }
 
