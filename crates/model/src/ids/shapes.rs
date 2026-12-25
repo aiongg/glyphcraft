@@ -1009,6 +1009,10 @@ pub struct Kept<'a> {
     old: Vec<bool>,
     /// For each shape of a side before, where it is.
     shapes: Both<Vec<Option<Place>>>,
+    /// For each shape of a side now, where it was.
+    stay: Both<Vec<Option<Place>>>,
+    /// The shapes now and those before.
+    lists: [Both<&'a [Shape]>; 2],
     /// The nodes of `now` that were there before, sorted out when the first one that is gone is asked for.
     squares: OnceCell<Squares>,
 }
@@ -1022,7 +1026,7 @@ impl<'a> Kept<'a> {
         let (now, was) = (Nodes::of(&now), Nodes::of(&was));
         let ids = Found::of(&now, &was).ids;
         let found: Vec<Option<usize>> = now.list.iter().map(|spot| find(&ids, &spot.node.id).map(|(_, there)| there)).collect();
-        Kept::of(now, was, &found, &stay, old_shapes)
+        Kept::of(now, was, &found, stay, [shapes, old_shapes])
     }
 
     /// From `was` to `now`, a layer on its way through an edit: by the rules that number it at the end of that.
@@ -1034,10 +1038,11 @@ impl<'a> Kept<'a> {
             let (found, stay, _) = Found::by_rules(&now, &was, shapes, old_shapes);
             (found.stay, stay)
         };
-        Kept::of(now, was, &found, &stay, old_shapes)
+        Kept::of(now, was, &found, stay, [shapes, old_shapes])
     }
 
-    fn of(now: Nodes<'a>, was: Nodes<'a>, found: &[Option<usize>], stay: &Both<Vec<Option<Place>>>, old_shapes: Both<&[Shape]>) -> Kept<'a> {
+    fn of(now: Nodes<'a>, was: Nodes<'a>, found: &[Option<usize>], stay: Both<Vec<Option<Place>>>, lists: [Both<&'a [Shape]>; 2]) -> Kept<'a> {
+        let [_, old_shapes] = lists;
         let mut nodes = vec![None; was.list.len()];
         for (new, old) in found.iter().enumerate() {
             if let Some(slot) = old.and_then(|old| nodes.get_mut(old)) {
@@ -1052,7 +1057,7 @@ impl<'a> Kept<'a> {
                 }
             }
         }
-        Kept { now, was, nodes, old: found.iter().map(Option::is_some).collect(), shapes, squares: OnceCell::new() }
+        Kept { now, was, nodes, old: found.iter().map(Option::is_some).collect(), shapes, stay, lists, squares: OnceCell::new() }
     }
 
     /// Where the node `node` of the shape `shape` of `side` is, `None` when it is gone or never was. Two nodes that became one, as
@@ -1092,6 +1097,23 @@ impl<'a> Kept<'a> {
     /// Whether the node `node` of the shape `shape`, which `side` has now, is none of those before.
     pub fn is_new(&self, side: LayerSide, shape: usize, node: usize) -> bool {
         self.now.of_shape((nth(side), shape)).nth(node).and_then(|new| self.old.get(new)).is_some_and(|old| !old)
+    }
+
+    /// Whether the node that had these numbers is gone and a new one of the same class has them: one that was moved in a path that
+    /// also got or lost nodes looks like that, since neither its place nor its index tells which it is.
+    pub fn is_node_replaced(&self, side: LayerSide, shape: usize, node: usize) -> bool {
+        let class =
+            |nodes: &Nodes<'a>| nodes.of_shape((nth(side), shape)).nth(node).and_then(|at| nodes.list.get(at)).map(|spot| spot.node.on_curve());
+        self.is_new(side, shape, node) && class(&self.now) == class(&self.was) && self.node(side, shape, node).is_none()
+    }
+
+    /// [`Kept::is_node_replaced`] for a shape: a path for a path, a component for one of the same glyph.
+    pub fn is_shape_replaced(&self, side: LayerSide, shape: usize) -> bool {
+        let place = (nth(side), shape);
+        let [now, was] = self.lists;
+        let (Some(new), Some(old)) = (at(now, place), at(was, place)) else { return false };
+        let is_new = self.stay.get(place.0).and_then(|list| list.get(shape)).is_some_and(Option::is_none);
+        is_new && self.shape(side, shape).is_none() && (matches!((old, new), (Shape::Path(_), Shape::Path(_))) || alike(old, new))
     }
 
     /// Whether every number that names a shape or node of `was` names the same one in `now`: nothing came, went or changed places,

@@ -15,7 +15,11 @@
 //!   numbers as they are when it changes the drawing. So where the file says what it said when it was last read or written
 //!   ([`Source::base`]), the numbers are read in the drawing it had then. That is asked of a whole list: the links of all global guides
 //!   of a master, those of all its metric lines, the stored selections of a glyph. A program that knows them can give one of them the
-//!   numbers that the one beside it had, but where it leaves the whole list as it was, each number names in both drawings the same.
+//!   numbers that the one beside it had, but where it leaves the whole list as it was, each number names the same as a rule. A node that
+//!   it moved while the path got or lost another one can't be found that way. So where what a number named is gone from the file, and
+//!   something new of the same kind has the number there, it is that ([`Kept::is_node_replaced`]). Two cases can't be told apart from
+//!   those and are read wrongly: a program that knows the links gave one by hand to a node whose number another one had before, and one
+//!   that doesn't know them drew something else in the place of what a link names.
 //! - What the document has loses its node when the outline of the file takes the place of one that was drawn otherwise. Where the file
 //!   has the same thing, with the same numbers, it is read as the file's. One of the file's stands for one of the document's: it is not
 //!   there for that when another one of the document has become it by following its nodes.
@@ -23,6 +27,7 @@
 //! A drawing that is the same in both has the same numbers. A node that is not in the drawing the edit leaves is gone, with what the
 //! module above says of that. Which node of two drawings is which say the rules that give the ids ([`Kept::worked_out`]).
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::hash::Hash;
 use std::sync::Arc;
@@ -122,6 +127,8 @@ pub struct Ways<'a> {
     /// From what the file held to the document before the edit, and to the layer directly: the document may have lost what the file
     /// brings back.
     base: Option<(Option<Trail<'a>>, Trail<'a>)>,
+    /// From what the file held to what it holds, worked out when it is asked for.
+    since: OnceCell<Kept<'a>>,
 }
 
 impl<'a> Ways<'a> {
@@ -132,7 +139,22 @@ impl<'a> Ways<'a> {
             document: was.map(|was| Trail::new(was, now)),
             file: source.layer(source.file, glyph, &now.id).map(|file| Trail::new(file, now)),
             base: base.map(|base| (was.map(|was| Trail::new(base, was)), Trail::new(base, now))),
+            since: OnceCell::new(),
         }
+    }
+
+    /// The drawing whose numbers those of the file are; `unchanged` as in [`Ways::node_of_file`].
+    pub fn read_in(&self, unchanged: bool) -> Option<&'a Layer> {
+        let base = self.base.as_ref().filter(|_| unchanged).map(|(_, direct)| direct);
+        base.or(self.file.as_ref()).map(|trail| trail.from)
+    }
+
+    /// The way from the file, where `replaced` says that what a number named when the file was last read or written is gone there and
+    /// something new has the number.
+    fn since(&self, replaced: impl Fn(&Kept<'a>) -> bool) -> Option<&Trail<'a>> {
+        let (file, (_, base)) = (self.file.as_ref()?, self.base.as_ref()?);
+        let since = self.since.get_or_init(|| Kept::worked_out(base.from, file.from));
+        replaced(since).then_some(file)
     }
 
     /// The node that the document named by these numbers.
@@ -146,7 +168,8 @@ impl<'a> Ways<'a> {
     pub fn node_of_file(&self, side: LayerSide, node: (usize, usize), unchanged: bool) -> Option<Option<(usize, usize)>> {
         if let Some((base, direct)) = self.base.as_ref().filter(|_| unchanged) {
             let through = || self.document.as_ref()?.node(side, base.as_ref()?.node(side, node)?);
-            return direct.has_node(side, node).then(|| through().or_else(|| direct.node(side, node)));
+            let moved = || self.since(|since| since.is_node_replaced(side, node.0, node.1))?.node(side, node);
+            return direct.has_node(side, node).then(|| through().or_else(|| direct.node(side, node)).or_else(moved));
         }
         let file = self.file.as_ref().filter(|file| file.has_node(side, node))?;
         Some(file.node(side, node))
@@ -156,7 +179,8 @@ impl<'a> Ways<'a> {
     pub fn shape_of_file(&self, side: LayerSide, shape: usize, unchanged: bool) -> Option<Option<usize>> {
         if let Some((base, direct)) = self.base.as_ref().filter(|_| unchanged) {
             let through = || self.document.as_ref()?.shape(side, base.as_ref()?.shape(side, shape)?);
-            return direct.has_shape(side, shape).then(|| through().or_else(|| direct.shape(side, shape)));
+            let moved = || self.since(|since| since.is_shape_replaced(side, shape))?.shape(side, shape);
+            return direct.has_shape(side, shape).then(|| through().or_else(|| direct.shape(side, shape)).or_else(moved));
         }
         let file = self.file.as_ref().filter(|file| file.has_shape(side, shape))?;
         Some(file.shape(side, shape))
