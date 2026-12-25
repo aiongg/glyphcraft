@@ -15,6 +15,12 @@ unsafe_code = "forbid"
 serde = { workspace = true }
 serde_json.workspace = true
 toml = "1"
+# `i18n-report` reads the sources of the app; `span-locations` gives the line of a text.
+proc-macro2 = { version = "1", features = ["span-locations"] }
+quote = "1"
+syn = { version = "2", features = ["full", "visit"] }
+craft.workspace = true
+glyphcraft-audit.workspace = true
 glyphcraft-engine.workspace = true
 glyphcraft-geom.workspace = true
 glyphcraft-glyphdata = { workspace = true, features = ["build"] }
@@ -23,4 +29,5 @@ glyphcraft-pathops.workspace = true
 glyphcraft-plist.workspace = true
 glyphcraft-io-glyphs.workspace = true
 glyphcraft-io-ufo.workspace = true
+glyphcraft-tools.workspace = true
 glyphcraft-ui.workspace = true

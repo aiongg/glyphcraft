@@ -29,7 +29,7 @@ window is in English:
 
 ```sh
 CRAFT_I18N_DIR=/abs/craft-i18n CRAFT_FONTS_DIR=/abs/craft-fonts cargo build --release -p glyphcraft
-cargo xtask i18n-report                           # what is not translated yet; never fails
+cargo xtask i18n-report                           # every English text, what each language lacks, a test language; never fails
 glyphcraft --language-file de=/abs/glyphcraft.tsv # try a translation without a build
 ```
 
@@ -68,6 +68,7 @@ The first build of the desktop app compiles the windowing and GPU stack and take
 | `assets` | `cargo xtask assets` | an asset (an image anywhere in the tree, or any file under `assets/`) has no row in `ASSETS.md`; a row names a file that is gone; a compiled font is in the tree, whatever its extension |
 | `brands` | `cargo xtask brands` | user-visible text names another vendor's product |
 | `layers` | `cargo xtask layers` | a crate depends upward, a UI crate is used below L6, a crate is not registered |
+| `i18n-report` | `cargo xtask i18n-report` | never: it prints how many texts there are and what the languages lack |
 | `wasm` | `cargo xtask wasm` | a library crate does not build for the browser |
 
 The `test` step runs the tests in parallel, one process per test, with cargo-nextest
