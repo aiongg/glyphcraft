@@ -458,6 +458,42 @@ fn a_click_on_add_adds_the_letter_as_enter_does() {
     }
 }
 
+/// The letters behind the button take no press on it: held too long for a click it adds nothing and chooses nothing else.
+#[test]
+fn a_press_held_on_add_leaves_the_chosen_letters() {
+    let mut t = glyphs();
+    go(&mut t, json!({"place": "glyphs", "language": "latin/cs"}));
+    let cell = called(&mut t, "ccaron").remove(0);
+    click(&mut t, &cell);
+    for _ in 0..2 {
+        key(&mut t, "ArrowRight", json!({"shift": true}));
+    }
+    let button = element(&mut t, "Add 3 Glyphs");
+    let (at, before) = (rect_of(&mut t, &button).center(), steps(&t));
+    let press = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    t.frame_with(vec![Event::PointerMoved(at)]);
+    t.frame_with(vec![press(true)]);
+    t.frames.advance(1.0);
+    t.frames(3);
+    t.frame_with(vec![press(false)]);
+    t.frames(3);
+    assert_eq!(steps(&t), before);
+    let button = element(&mut t, "Add 3 Glyphs");
+    click(&mut t, &button);
+    assert_eq!((has(&t, "ccaron"), steps(&t)), (true, before + 1));
+}
+
+/// A mark stands on the ring in the name of the button, as it does in Edit.
+#[test]
+fn add_names_a_mark_on_its_ring() {
+    let mut t = glyphs();
+    let field = element(&mut t, "Find glyph");
+    click(&mut t, &field);
+    t.ok("ui.text", json!({"text": "\u{301}"}));
+    t.frames(3);
+    element(&mut t, "Add \u{25CC}\u{301}");
+}
+
 /// With the keyboard in the search the line says what the first Enter does there, whatever was chosen before.
 #[test]
 fn enter_in_the_search_does_what_the_line_says() {

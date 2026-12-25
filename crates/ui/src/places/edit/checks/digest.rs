@@ -516,7 +516,7 @@ mod tests {
                                             (false, _) => "",
                                             (true, _) if !beside.is_empty() => *beside,
                                             (true, true) => "Problems left in 1.",
-                                            (true, false) => "Not fixed in 1: Fix can’t repair that.",
+                                            (true, false) => "Not fixed in 1: no automatic fix.",
                                         };
                                         let new = if new { "New: Open paths (1)." } else { "" };
                                         [fixed, stay, new].into_iter().filter(|part| !part.is_empty()).collect::<Vec<&str>>().join(" ")
@@ -535,10 +535,10 @@ mod tests {
         let held = json!({"glyph": "o", "held": "locked"});
         for (stays, skipped, still, wanted) in [
             (false, vec![], false, "Fixed in 2 glyphs."),
-            (false, vec![], true, "Fixed in 2 glyphs. Not fixed in 1: Fix can’t repair that."),
-            (true, vec![], false, "Fixed in 1 glyph. Not fixed in 1: Fix can’t repair that."),
+            (false, vec![], true, "Fixed in 2 glyphs. Not fixed in 1: no automatic fix."),
+            (true, vec![], false, "Fixed in 1 glyph. Not fixed in 1: no automatic fix."),
             (true, vec![held.clone()], false, "Fixed in 1 glyph. Not fixed in 1: locked."),
-            (true, vec![held.clone()], true, "Fixed in 1 glyph. Not fixed in 1: locked. Not fixed in 1: Fix can’t repair that."),
+            (true, vec![held.clone()], true, "Fixed in 1 glyph. Not fixed in 1: locked. Not fixed in 1: no automatic fix."),
         ] {
             let found = |glyphs: &[&str]| kinds(&glyphs.iter().map(|glyph| (TWICE, *glyph, true)).collect::<Vec<(&str, &str, bool)>>());
             let call = |glyphs: &[&str]| json!({"checks": [TWICE], "glyphs": glyphs});
@@ -703,7 +703,7 @@ mod tests {
         let words = [
             "Fixed in 1 glyph. Problems left in 1.",
             "Not fixed in 1: that would make more problems than it solves.",
-            "Not fixed in 1: Fix can’t repair that.",
+            "Not fixed in 1: no automatic fix.",
         ];
         assert_eq!(read(&digest), words.join(" "));
         digest.settle(&after, &before);

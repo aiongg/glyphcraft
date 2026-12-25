@@ -668,7 +668,7 @@ mod tests {
         let remove = fixture.by_label("Remove Group").expect("Remove Group");
         fixture.click(&remove).settle();
         assert!(clicked.borrow().is_empty(), "Remove Group does nothing with no group");
-        assert!(fixture.texts().iter().any(|t| t.text.starts_with("No groups.")), "the empty note shows");
+        assert!(fixture.texts().iter().any(|t| t.text == "No groups"), "the empty note shows");
     }
 
     /// In the window itself the field keeps the keyboard through a click: adding a group or choosing another one still

@@ -41,7 +41,7 @@ use std::sync::Arc;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use craft::ui::runtime::windows::WindowHost;
-use egui::{Align, Key, Layout, PointerButton, Pos2, Response, Ui, pos2};
+use egui::{Align, Key, Layout, PointerButton, Pos2, Response, Sense, Ui, pos2};
 use serde_json::{Value, json};
 
 use self::add::Source;
@@ -52,10 +52,11 @@ use super::frame::one;
 use super::kit::panel::{self, Button, IconButton, List, MenuRow, Number, Segment, Slider, Turn};
 use super::kit::{self, Icon};
 use super::properties::{Of, Properties, Thing};
+use super::shared::cell;
 use super::shared::language_list::Finder;
 use super::shared::letters::LetterWords;
 use super::shared::mine::{self, Shelf};
-use super::tokens::{Look, font, gap, part};
+use super::tokens::{Look, font, gap, part, size};
 use super::{Place, PlaceCx, PlaceDef, Press, Seen, put};
 use crate::app::GlyphCraftApp;
 use crate::app::notices::counted;
@@ -553,12 +554,13 @@ impl Glyphs {
     /// What Enter adds where the keyboard is: over the letters the chosen ones, when the font lacks them all, and in the
     /// search field the sign it has ([`Glyphs::open_found`]). In any other field (`typing`) Enter adds nothing.
     fn says_adds(&mut self, typing: bool, cx: &mut PlaceCx<'_>, words: &GlyphsWords) -> Option<String> {
-        let line = |wish: &Wish| {
-            let sign = wish.sign();
-            fill(words.enter_adds.as_str(), "letter", if sign.is_empty() { &wish.name } else { &sign })
+        let line = |wish: &Wish, cx: &PlaceCx<'_>| {
+            let doc = &cx.view.doc;
+            let sign = wish.code.and_then(char::from_u32).and_then(|c| cell::sign_of(doc, doc.data.as_deref(), c));
+            fill(words.enter_adds.as_str(), "letter", sign.as_deref().unwrap_or(&wish.name))
         };
         if self.in_find {
-            return self.sought_lacks().map(|wish| line(&wish));
+            return self.sought_lacks().map(|wish| line(&wish, cx));
         }
         if typing {
             return None;
@@ -569,7 +571,7 @@ impl Glyphs {
         }
         match self.picked.as_slice() {
             [] => None,
-            [name] => self.wish(&Arc::clone(name), cx).map(|wish| line(&wish)),
+            [name] => self.wish(&Arc::clone(name), cx).map(|wish| line(&wish, cx)),
             more => Some(counted(&cx.app.tongue, &words.enter_adds_all, more.len().min(data::MAX_WISHES))),
         }
     }
@@ -1277,13 +1279,19 @@ impl Place for Glyphs {
         let hits = kit::part(ui, paper, "letters", Layout::top_down(Align::Min), |ui| {
             self.grid.show(ui, canvas, cx, &style, (&self.on, &self.lead), &extra, &words)
         });
-        self.adds_at = None;
+        let last = self.adds_at.take();
         if let Some(line) = self.enter_adds.clone() {
             let top = (paper.top() + self.grid.end()).min(paper.bottom());
             let wide = whole.width() - 2.0 * grid::SIDE;
             let room = egui::Rect::from_min_size(pos2(whole.left() + grid::SIDE + gap::XS, top), egui::vec2(wide, ADDS));
             let room = kit::Way::of(whole).rect(room);
-            let button = kit::part(ui, room, "adds", Layout::left_to_right(Align::Center), |ui| kit::button(ui, &line, false, true));
+            // A press that is held or goes away from the button would be a drag for the letters behind it, and choose others.
+            if let Some(last) = last {
+                ui.interact(last, cx.slot.with("glyphs.adds.behind"), Sense::drag());
+            }
+            let cut = kit::lay(ui.painter(), &line, font(size::TEXT), Look::of(ui).text).size().x + 2.0 * gap::M > room.width();
+            let button = kit::part(ui, room, "adds", Layout::left_to_right(Align::Center), |ui| kit::button(ui, &line, cut, true));
+            let button = if cut { button.on_hover_text(&line) } else { button };
             self.adds_at = Some(button.rect);
             if button.clicked() {
                 self.add_as_enter(cx);
