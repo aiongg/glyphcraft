@@ -186,6 +186,7 @@ const NOT_DIALOGS: &[&str] = &[
     "mod.rs",
     "path_tests.rs",
     "prefs/model.rs",
+    "prefs/preview.rs",
     "prefs/rows.rs",
     "prefs/table.rs",
     "prefs/tests.rs",

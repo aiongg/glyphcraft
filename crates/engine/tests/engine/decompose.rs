@@ -660,6 +660,11 @@ fn capitals() -> (Session, Vec<String>) {
         }
         // Its corner glyph is not in this font.
         f.remove_glyph("Aacute.alt")?;
+        // A new master's layers are empty; the box of `.notdef` has to be in both for the variable font.
+        let mut notdef = f.glyph_mut(".notdef")?;
+        let drawn = notdef.layers.iter().find(|l| l.id == ids[0]).unwrap().shapes.clone();
+        notdef.layers.iter_mut().find(|l| l.id == ids[1]).unwrap().shapes = drawn;
+        drop(notdef);
         // An `*origin` that moves the drawing of one master only.
         for (id, x) in [(&ids[0], 30.0), (&ids[1], 0.0)] {
             let mut g = f.glyph_mut("Aacute")?;
