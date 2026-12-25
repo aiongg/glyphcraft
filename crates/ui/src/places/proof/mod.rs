@@ -484,14 +484,15 @@ impl Proof {
     /// font has it back, and gone while the font's is.
     fn follow_removed(&mut self, cx: &mut PlaceCx<'_>) {
         let now = Point::now(cx);
-        let Proof { removed, own, mine, aside, .. } = self;
+        let Proof { removed, own, kept, mine, aside, .. } = self;
         if let Some(doc) = cx.old_window().session.active().filter(|_| !removed.is_empty()) {
             for one in removed.iter_mut() {
                 let By::Font { doc: of, since, step } = &mut one.by else { continue };
                 if *of != doc.id {
                     continue;
                 }
-                if step.is_none() {
+                // A removal that was refused leaves the text, and has no step.
+                if step.is_none() && kept.get(&doc.font, one.key).is_none() {
                     // The removal's own step is the first of its name since it was asked for: others can be newer by now.
                     let words = ProofWords::english();
                     let removal = |entry: &&HistoryEntry| entry.revision >= *since && *entry.label == *words.remove.as_str();
