@@ -1695,6 +1695,20 @@ fn order_of(font: &Font, master: &Master, scopes: &Scopes<'_>) -> Order {
 /// In a save's line about a value a UFO had of its own, what comes before the value written in its place.
 const REPLACED_BY: &str = ", its own when opened, replaced by ";
 
+/// The most characters of a stated value that a line of a save's report quotes.
+const MAX_QUOTED: usize = 255;
+
+/// A name or number of font information as a line of a save's report quotes it, also one the model
+/// has no place for; empty for a value that is neither.
+fn quoted(v: &Value) -> String {
+    let text = match (v.as_str(), v.as_num()) {
+        (Some(text), _) => text.trim().to_string(),
+        (None, Some(n)) => int_of(n).map_or_else(|| n.as_f64().to_string(), |i| i.to_string()),
+        (None, None) => String::new(),
+    };
+    text.chars().take(MAX_QUOTED).map(|c| if c.is_control() { ' ' } else { c }).collect()
+}
+
 /// What makes a line of a save's report the same line at the next save: the value written in place
 /// of a UFO's own follows the font, so it is no part of this.
 pub fn loss_line_identity(line: &str) -> &str {
@@ -1703,8 +1717,8 @@ pub fn loss_line_identity(line: &str) -> &str {
 
 /// What the sources of a designspace other than the default kept of their own and an edit took
 /// from them: the font has one feature code, glyph order, family name and version, so an edited one
-/// is every source's. Code and order get one line each with a count; a family name or version gets
-/// a line for each UFO, with the value it stated of its own and the one it gets.
+/// is every source's. Code and order get one line each with a count; the family name and each
+/// version number get a line for each source, with the value it stated of its own and the one it gets.
 pub(crate) fn own_files_replaced(font: &Font) -> Vec<String> {
     let Some(default) = glyphcraft_model::axes::default_source(font) else { return Vec::new() };
     let code = crate::features::write(&font.features);
@@ -1723,34 +1737,29 @@ pub(crate) fn own_files_replaced(font: &Font) -> Vec<String> {
         if kept_lib(m, GLYPH_ORDER).is_some_and(|own| Some(own) != kept_lib(&read, GLYPH_ORDER)) {
             orders += usize::from(matches!(order_of(font, m, &Scopes::new(font, m, default, true)), Order::Model { replaces_own: true, .. }));
         }
-        // A master added from another font has no file yet, so nothing in one is replaced.
-        let Some(file) = crate::designspace::ufo_of(font, m) else { continue };
+        // A save names the UFO of a master without a file name, and the font does not learn the name.
+        let place = crate::designspace::ufo_of(font, m).map_or_else(|| format!("the UFO of the master `{}`", m.name), |file| format!("`{file}`"));
         let (info, _) = kept_dict(m, FONTINFO);
         let beside = m.id != default.id;
-        let mut lines = Vec::new();
-        let family = read_family(info.get("familyName"));
-        if !family.is_empty() && family != read_family(default_info.get("familyName")) {
-            let written = family_for(font, &info, &default_info, beside);
-            let gets = read_family(written.as_ref());
-            if family != gets {
-                lines.push(format!("family name in `{file}`: `{family}`{REPLACED_BY}`{gets}`"));
+        // Each with what an absent key says. A line each, so that one lost after a save is news by itself.
+        let values = [
+            ("familyName", "family name", "", family_for(font, &info, &default_info, beside)),
+            ("versionMajor", "major version number", "0", version_for("versionMajor", font.version_major, &info, &default_info, beside)),
+            ("versionMinor", "minor version number", "0", version_for("versionMinor", font.version_minor, &info, &default_info, beside)),
+        ];
+        for (key, what, absent, written) in values {
+            let Some(had) = info.get(key).map(quoted).filter(|had| !had.is_empty()) else { continue };
+            let said = |v: Option<&Value>| v.map_or_else(|| absent.to_string(), quoted);
+            let gets = said(written.as_ref());
+            if had == gets || had == said(default_info.get(key)) {
+                continue;
+            }
+            // A copy of a master has the same file until the two differ.
+            let line = format!("{what} in {place}: `{had}`{REPLACED_BY}`{gets}`");
+            if !named.contains(&line) {
+                named.push(line);
             }
         }
-        // The numbers as stated, also one the model has no place for.
-        let number = |v: Option<&Value>| v.and_then(Value::as_num).and_then(int_of).unwrap_or(0);
-        let mut own_replaced = false;
-        let [major, minor] = [("versionMajor", font.version_major), ("versionMinor", font.version_minor)].map(|(key, model)| {
-            let had = number(info.get(key));
-            let gets = number(version_for(key, model, &info, &default_info, beside).as_ref());
-            own_replaced |= info.get(key).is_some() && had != number(default_info.get(key)) && had != gets;
-            (had, gets)
-        });
-        if own_replaced {
-            lines.push(format!("version in `{file}`: {}.{:03}{REPLACED_BY}{}.{:03}", major.0, minor.0, major.1, minor.1));
-        }
-        // A copy of a master has the same file until the two differ.
-        lines.retain(|l| !named.contains(l));
-        named.append(&mut lines);
     }
     let lines = [
         (features, "feature code of a master that differed from the default source's, which the edited code replaces"),
