@@ -51,6 +51,18 @@ Rules for fonts (the full text is in [docs/clean-room.md](docs/clean-room.md)):
 | `crates/decompile/tests/data/corpus_TestT1-ellipsis-hinted.pfa.txt` | AFDKO tx 5.0.1's dump of the corpus font `TestT1-ellipsis-hinted.pfa`, the expected output of the reader | the fontTools authors (the font); output of AFDKO tx | made with tx from fontTools `Tests/t1Lib/data/TestT1-ellipsis-hinted.pfa` (corpus) | MIT |
 | `crates/decompile/tests/data/corpus_TestSupplementEncoding.cff.txt` | AFDKO tx 5.0.1's dump of the corpus font `TestSupplementEncoding.cff`, the expected output of the reader | the fontTools authors (the font); output of AFDKO tx | made with tx from fontTools `Tests/cffLib/data/TestSupplementEncoding.cff` (corpus) | MIT |
 
+## Faces of the interface
+
+A release embeds faces of craft-fonts, at the commit `craft-fonts.rev` names ([`docs/development.md`](docs/development.md) says which
+and which are still to come). The font files are not in this repository; their licence texts are, so that every release
+carries them.
+
+| Path | What | Author | Source | Licence |
+|---|---|---|---|---|
+| `crates/ui/licenses/OFL-Noto.txt` | The licence of the embedded interface faces for Arabic, Devanagari and Hebrew | The Noto Project Authors | Noto Sans Arabic (variable) from [google/fonts@7085eb8](https://github.com/google/fonts/tree/7085eb89a950e85db5b166b7a58d414544b4140c/ofl/notosansarabic); Noto Sans Devanagari Regular from [notofonts/devanagari NotoSansDevanagari-v2.007](https://github.com/notofonts/devanagari/releases/tag/NotoSansDevanagari-v2.007); Noto Sans Hebrew Regular from [notofonts/hebrew NotoSansHebrew-v3.001](https://github.com/notofonts/hebrew/releases/tag/NotoSansHebrew-v3.001) | OFL-1.1 |
+| `crates/ui/licenses/OFL-BIZ-UDPGothic.txt` | The licence of the interface face for Japanese, BIZ UDPGothic, embedded cut to the characters of the catalogs | The BIZ UDGothic Project Authors | [googlefonts/morisawa-biz-ud-gothic](https://github.com/googlefonts/morisawa-biz-ud-gothic) through craft-fonts | OFL-1.1 |
+| `crates/ui/licenses/OFL-Noto-CJK.txt` | The licence of the interface faces for Chinese, Noto Sans SC UI and TC UI, embedded cut to the characters of the catalogs | The Noto Project Authors (Adobe, Google) | [notofonts/noto-cjk](https://github.com/notofonts/noto-cjk) through craft-fonts | OFL-1.1 |
+
 ## Icons of the interface
 
 The icon set (`crates/ui/src/icons/`): SVG on a 16-unit grid, stroke 1, in the style of DesignCraft's set

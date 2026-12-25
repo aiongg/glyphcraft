@@ -453,7 +453,7 @@ main window's elements first, then those of the panels floating in OS windows of
 window in reading order. Elements hidden from assistive technology are left out, such as those
 behind a modal dialog, and so are nameless containers.
 
-`prefix` lists only the elements whose label starts with it, `role` only those of one role (both
+`prefix` lists only the elements whose label, or its English, starts with it, `role` only those of one role (both
 in any case), `window` only those of one window (`main` or an id `ui.inspect` lists). `total`
 counts what matches; `offset` (default 0) and `limit` (default 500, at most 2,000) pick the part
 listed. At most 20,000 elements are read of a window; `truncated` says that there are more. Labels
@@ -464,7 +464,8 @@ and values are cut at 500 characters.
 | `id` | the element's id, 16 hexadecimal digits: the same from frame to frame while it shows |
 | `window` | `main`, or the OS window's id |
 | `role` | such as `button`, `textInput`, `spinButton`, `checkBox`, `tab`, `label` |
-| `label` | its name; `""` when it has none |
+| `label` | its name, in the language of the window; `""` when it has none |
+| `english` | only while the window shows in another language: the English of `label`, where it has one |
 | `value` | its text or number, when it has one |
 | `in` | the label of the nearest labelled element around it |
 | `rect` | `[x0, y0, x1, y1]` in main-window points; `null` while its window has not reported where it is |

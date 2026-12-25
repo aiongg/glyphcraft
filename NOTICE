@@ -46,6 +46,12 @@ The licence text of each bundled third-party file sits next to it, and the file 
 
   The languages of xtask/languages.toml in the same file are GlyphCraft's own work.
 
+  A release embeds the interface faces Noto Sans Arabic, Noto Sans Devanagari and Noto Sans Hebrew, Copyright 2022
+  The Noto Project Authors, from https://github.com/storytold/craft-fonts at the commit in craft-fonts.rev.
+  SIL Open Font License 1.1 (crates/ui/licenses/OFL-Noto.txt). Where that commit has them, also interface faces for
+  Japanese (BIZ UDPGothic, Copyright 2022 The BIZ UDGothic Project Authors, OFL-BIZ-UDPGothic.txt) and Chinese (from Noto Sans
+  CJK, The Noto Project Authors, OFL-Noto-CJK.txt), cut to the characters the interface uses, under the same licence.
+
 Rust dependencies (kurbo, write-fonts, read-fonts, skrifa, egui, eframe, serde, …) are fetched
 through crates.io under their own permissive licences (MIT and/or Apache-2.0 for the ones named
 here; their own dependencies also include BSD, ISC, Zlib, Unicode-3.0 and, on Windows, BSL-1.0 for

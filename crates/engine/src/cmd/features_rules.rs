@@ -120,7 +120,7 @@ fn numbers(text: &str) -> Option<Vec<i32>> {
 
 /// What one page's rules are written with.
 struct Writer<'a, 's> {
-    features: &'a Features,
+    features: &'s Features,
     sets: &'s mut Sets<'a>,
     users: &'s HashMap<String, BTreeSet<String>>,
     /// Most glyphs listed for one set.

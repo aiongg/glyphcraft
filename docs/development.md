@@ -21,9 +21,52 @@ Speed measures and oracle runs use `--profile measure` (release optimisation, no
 optimisation, 16 codegen units, incremental), which rebuilds in a fraction of the release time.
 Shipping builds use `--release`.
 
+## Languages of the interface
+
+The window can show in every language with a catalog in [`i18n/locales`](../i18n/README.md); a build
+embeds them. The texts that the Craft apps share, and the interface faces of other scripts, come from
+checkouts of [craft-i18n](https://github.com/storytold/craft-i18n) and craft-fonts, when the build is
+told where they are:
+
+```sh
+CRAFT_I18N_DIR=/abs/craft-i18n CRAFT_FONTS_DIR=/abs/craft-fonts cargo build --release -p glyphcraft
+cargo xtask i18n-report                           # every English text, what each language lacks, a test language; never fails
+glyphcraft --language-file de=/abs/glyphcraft.tsv # try a translation without a build
+```
+
+`craft-i18n.rev` and `craft-fonts.rev` name the commits a release takes. `CRAFT_I18N_REQUIRED=1`
+and `CRAFT_FONTS_REQUIRED=1` make a missing checkout an error. Settings › General › Language
+chooses the language. How to write a text that can be translated: [`ui.md`](ui.md) › Words.
+
+### Faces of other scripts
+
+The font the window is drawn with has Latin, Greek and Cyrillic. A build with `CRAFT_FONTS_DIR` embeds faces for the other
+scripts of the window's languages (`crates/ui/build.rs`):
+
+| Script | Face | Size |
+|---|---|---|
+| Arabic | Noto Sans Arabic (weights 100 to 900) | 825 KB |
+| Devanagari | Noto Sans Devanagari Regular | 271 KB |
+| Hebrew | Noto Sans Hebrew Regular | 65 KB |
+| Japanese, Chinese | craft-fonts' interface faces, cut to the characters of the catalogs: BIZ UDPGothic, Noto Sans SC UI and TC UI | grows with the catalogs |
+
+**The interface faces are not in craft-fonts yet** ([craft-fonts#46](https://github.com/storytold/craft-fonts/pull/46)). Until
+`craft-fonts.rev` names a commit that has them, the build warns and the system draws Chinese and Japanese: PingFang and Hiragino on
+macOS; Microsoft YaHei, JhengHei, Yu Gothic or Meiryo on Windows; Noto Sans CJK, WenQuanYi, IPA Gothic or Takao on Linux.
+craft looks for the system's faces by itself, also for a character that a cut face lacks and for names in any other script.
+
+A language that no face can show, such as Japanese on a Linux system without a Japanese font, is off in Settings and says
+that it needs a font; a window that would open in it is in English (`app::tongue::drawable`).
+
+Cutting the faces needs a C++ compiler for the build, and nothing in the program: craft-font-subset compiles
+HarfBuzz's subsetter from source. On Linux that is `g++` or `clang++`; Xcode's tools and Visual Studio's have one.
+
+## Requirements
+
 Rust 1.95 or newer (edition 2024), as in the sibling apps. `rustup target add
-wasm32-unknown-unknown` once, for `cargo xtask wasm`. Nothing else is needed: no system
-libraries, no Python, no network at build time beyond crates.io and github.com.
+wasm32-unknown-unknown` once, for `cargo xtask wasm`. A C++ compiler,
+for the build alone (above). Nothing else is needed: no system libraries, no Python, no network at build time
+beyond crates.io and github.com.
 
 The Craft suite's shared libraries come from git, pinned to one commit of craft-libs
 (`craft-*` in the root `Cargo.toml`; decision 0008). To bump a pin, read the upstream changes
@@ -50,6 +93,7 @@ The first build of the desktop app compiles the windowing and GPU stack and take
 | `assets` | `cargo xtask assets` | an asset (an image anywhere in the tree, or any file under `assets/`) has no row in `ASSETS.md`; a row names a file that is gone; a compiled font is in the tree, whatever its extension |
 | `brands` | `cargo xtask brands` | user-visible text names another vendor's product |
 | `layers` | `cargo xtask layers` | a crate depends upward, a UI crate is used below L6, a crate is not registered |
+| `i18n-report` | `cargo xtask i18n-report` | never: it prints how many texts there are and what the languages lack |
 | `wasm` | `cargo xtask wasm` | a library crate does not build for the browser |
 
 The `test` step runs the tests in parallel, one process per test, with cargo-nextest
