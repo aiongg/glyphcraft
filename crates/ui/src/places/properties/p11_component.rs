@@ -11,6 +11,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Rect, Ui, pos2};
 use glyphcraft_engine::cmd::all_layers::{LayerMatch, layer_match};
+use glyphcraft_engine::find_command;
 use glyphcraft_model::{Alignment, Layer, LayerSide, Shape};
 use serde_json::{Map, Value, json};
 
@@ -248,7 +249,7 @@ impl Parts {
     fn align(&self, cx: &mut PlaceCx<'_>, id: &str, list: &[usize]) {
         if !list.is_empty() {
             let step = step(id, self.hand.own(&json!({ "components": list })));
-            cx.edit(batch(ComponentWords::english().aligned.as_str(), vec![step]));
+            cx.edit(batch(find_command(id).map_or(id, |spec| spec.label), vec![step]));
         }
     }
 

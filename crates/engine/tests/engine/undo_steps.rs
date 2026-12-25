@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::plist::Value as PValue;
-use glyphcraft_engine::model::{Font, Param};
+use glyphcraft_engine::model::{Alignment, Axis, Component, Font, Glyph, GlyphTable, Image, Instance, Layer, Master, Param, Path, Shape};
 use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 
@@ -454,4 +454,125 @@ fn a_command_that_is_rolled_back_reports_no_dropped_steps() {
     assert_eq!(errors(&mut s), 0, "and nothing says they were dropped");
     run(&mut s, "spacing.setWidth", json!({"glyphs": names, "value": 700}));
     assert_eq!((s.doc().unwrap().history.undo.len(), errors(&mut s)), (1, 1), "a command that is kept says so");
+}
+
+/// A font with something for every switch: `e` in two masters with an intermediate and a backup layer, a path, an image and
+/// a guide, `part` with a component placed by hand, an instance and a feature.
+fn switches() -> Session {
+    let layer = |master: &str, id: &str, shape: Shape| {
+        let mut l = Layer::new(master, 600.0);
+        l.id = id.into();
+        l.shapes = vec![shape];
+        l
+    };
+    let path = |width: f64| Shape::Path(Path::rect(0.0, 0.0, width, 700.0));
+    let by_hand = || {
+        let mut c = Component::new("e", 10.0, 0.0);
+        c.info.alignment = Alignment::Disabled;
+        Shape::Component(c)
+    };
+    let master = |id: &str, at: f64| Master { id: id.into(), name: id.into(), location: vec![at], ..Master::default() };
+    let mut f = Font::new("Switches");
+    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.masters = Arc::new(vec![master("thin", 100.0), master("black", 900.0)]);
+    f.instances = Arc::new(vec![Instance { name: "Medium".into(), location: vec![500.0], ..Instance::default() }]);
+    let mut brace = layer("thin", "brace", path(280.0));
+    brace.info.attrs.coordinates = vec![Some(500.0)];
+    let mut thin = layer("thin", "thin", path(100.0));
+    thin.info.image = Some(Image { path: Some("e.png".into()), ..Image::default() });
+    let mut e = Glyph::new("e");
+    e.layers = vec![thin, layer("black", "black", path(300.0)), brace, layer("thin", "backup", path(90.0))];
+    let mut part = Glyph::new("part");
+    part.layers = vec![layer("thin", "thin", by_hand()), layer("black", "black", by_hand())];
+    f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(e), Arc::new(part)]);
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+    run(&mut s, "guide.add", json!({"glyph": "e", "x": 0, "y": 500}));
+    run(&mut s, "font.features.addFeature", json!({"tag": "aalt", "code": "# by hand"}));
+    s
+}
+
+/// The history says which way a thing was turned: each command here turns it over and back, given the way or left to find it.
+#[test]
+fn a_switch_names_its_step_by_the_way_it_went() {
+    let eye = "preview.toggleInstanceVisibility";
+    let (shown, measured) = ("layers.toggleVisibility", "guide.toggleMeasurement");
+    let (source, automatic) = ("glyph.setSourceActive", "font.features.setAutomatic");
+    let guide = json!({"scope": "local", "index": 0});
+    let aalt = json!([{"kind": "feature", "name": "aalt"}]);
+    let cases: Vec<[(&str, Value, &str); 2]> = vec![
+        [
+            (eye, json!({"instance": 0, "on": false}), "Hide Instance in Preview"),
+            (eye, json!({"instance": 0, "on": true}), "Show Instance in Preview"),
+        ],
+        [(eye, json!({"instance": 0}), "Hide Instance in Preview"), (eye, json!({"instance": 0}), "Show Instance in Preview")],
+        [
+            (shown, json!({"glyphs": ["e"], "layer": "backup", "visible": true}), "Show Layer"),
+            (shown, json!({"glyphs": ["e"], "layer": "backup", "visible": false}), "Hide Layer"),
+        ],
+        [(shown, json!({"glyphs": ["e"], "layer": "backup"}), "Show Layer"), (shown, json!({"glyphs": ["e"], "layer": "backup"}), "Hide Layer")],
+        [
+            (measured, json!({"glyph": "e", "guide": guide, "on": true}), "Show Guide Measurements"),
+            (measured, json!({"glyph": "e", "guide": guide, "on": false}), "Hide Guide Measurements"),
+        ],
+        [
+            (measured, json!({"glyph": "e", "guide": guide}), "Show Guide Measurements"),
+            (measured, json!({"glyph": "e", "guide": guide}), "Hide Guide Measurements"),
+        ],
+        [
+            (source, json!({"glyph": "e", "source": "brace", "active": false}), "Leave Source Out of Interpolation"),
+            (source, json!({"glyph": "e", "source": "brace", "active": true}), "Use Source in Interpolation"),
+        ],
+        [
+            (automatic, json!({"kind": "feature", "name": "aalt", "automatic": true}), "Turn On Automatic Update"),
+            (automatic, json!({"kind": "feature", "name": "aalt", "automatic": false}), "Turn Off Automatic Update"),
+        ],
+        [
+            ("font.features.setDisabled", json!({"entries": aalt, "disabled": true}), "Disable Feature Entries"),
+            ("font.features.setDisabled", json!({"entries": aalt, "disabled": false}), "Enable Feature Entries"),
+        ],
+        [
+            ("glyph.setExport", json!({"glyphs": ["e", "part"], "export": false}), "Leave Glyph Out of Export"),
+            ("glyph.setExport", json!({"glyphs": ["e", "part"], "export": true}), "Include Glyph in Export"),
+        ],
+        [
+            ("font.instance.setActive", json!({"instances": [0], "active": false}), "Leave Instance Out of Export"),
+            ("font.instance.setActive", json!({"instances": [0], "active": true}), "Include Instance in Export"),
+        ],
+        [("glyph.toggleLocked", json!({"glyph": "e"}), "Lock Glyph"), ("glyph.toggleLocked", json!({"glyph": "e"}), "Unlock Glyph")],
+        [
+            ("path.lockPath", json!({"glyph": "e", "shapes": [0]}), "Lock Path"),
+            ("path.unlockPath", json!({"glyph": "e", "shapes": [0]}), "Unlock Path"),
+        ],
+        [("image.lock", json!({"glyph": "e"}), "Lock Image"), ("image.unlock", json!({"glyph": "e"}), "Unlock Image")],
+        [
+            ("guide.lock", json!({"glyph": "e", "guides": [guide]}), "Lock Guides"),
+            ("guide.unlock", json!({"glyph": "e", "guides": [guide]}), "Unlock Guide"),
+        ],
+        [("component.lock", json!({"glyph": "part"}), "Lock Component"), ("component.unlock", json!({"glyph": "part"}), "Unlock Component")],
+        [
+            ("component.enableAutomaticAlignment", json!({"glyph": "part"}), "Enable Automatic Alignment"),
+            ("component.disableAutomaticAlignment", json!({"glyph": "part"}), "Disable Automatic Alignment"),
+        ],
+        [
+            ("path.setMask", json!({"glyph": "e", "shapes": [0], "mask": true}), "Mask"),
+            ("path.setMask", json!({"glyph": "e", "shapes": [0], "mask": false}), "Unmask"),
+        ],
+        [
+            ("path.setReversePaths", json!({"glyph": "e", "shapes": [0], "reverse": true}), "Reverse Paths"),
+            ("path.setReversePaths", json!({"glyph": "e", "shapes": [0], "reverse": false}), "Stop Reversing Paths"),
+        ],
+    ];
+    let mut s = switches();
+    let mut wrong = Vec::new();
+    for (id, params, name) in cases.into_iter().flatten() {
+        let before = s.doc().unwrap().history.undo.len();
+        run(&mut s, id, params.clone());
+        let undo = &s.doc().unwrap().history.undo;
+        let recorded = undo.last().map(|step| step.label.to_string()).unwrap_or_default();
+        if undo.len() != before + 1 || recorded != name {
+            wrong.push(format!("{id} {params}: {} steps, \"{recorded}\" and not \"{name}\"", undo.len() - before));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

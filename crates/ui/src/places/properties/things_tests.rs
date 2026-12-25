@@ -179,6 +179,8 @@ fn automatic_alignment_is_a_switch_that_reaches_the_masters_it_is_to() {
             // Where it is off in a master the switch reaches, it is aligned there; else all it reaches are placed by hand.
             let now = !(off[0] || (reaches && off[1]));
             assert_eq!((by_hand(&t), steps(&t)), ([now, if reaches { now } else { off[1] }], before + 1), "{case}");
+            let step = &t.app.session.active().unwrap().history.undo.last().unwrap().label;
+            assert!(step.starts_with(if now { "Disable Automatic Alignment" } else { "Enable Automatic Alignment" }), "{case}: {step}");
             assert_eq!(t.app.status.starts_with("Not changed: Bold"), every && !matches, "{case}: {}", t.app.status);
         }
     }
