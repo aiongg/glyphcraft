@@ -1598,3 +1598,17 @@ fn the_fonts_own_statuses_stand_at_the_left_and_filter() {
     assert!(called(&mut t, "Proofread").is_empty());
     assert_eq!(called(&mut t, "n").len(), 1);
 }
+
+/// The find field finds the words of a note too.
+#[test]
+fn the_find_field_finds_words_of_notes() {
+    let mut t = glyphs();
+    let note = json!({"command": "glyph.setNote", "params": {"glyphs": ["o"], "note": "Redraw the Bowl"}});
+    t.ok("engine.execute", note);
+    t.frames(3);
+    let field = element(&mut t, "Find glyph");
+    click(&mut t, &field);
+    t.ok("ui.text", json!({"text": "bowl redraw"}));
+    t.frames(3);
+    assert_eq!((called(&mut t, "o").len(), called(&mut t, "n").len()), (1, 0));
+}

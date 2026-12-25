@@ -3,6 +3,7 @@
 //! The rows are laid out once per change of the list's width, set, search or glyphs; drawing touches only the rows in
 //! view, so a font of tens of thousands of letters scrolls like a small one.
 
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -73,7 +74,11 @@ impl LetterWords {
 
     /// What the search for `text` finds, each part under its title. Without anything there is one, empty.
     pub fn finds(&self, doc: &Doc, text: &str, limit: usize) -> Vec<(String, Vec<usize>)> {
-        let found = doc.order.find(text, limit);
+        let mut found = doc.order.find(text, limit);
+        // Those that only the note speaks of come after the ones the text names.
+        let shown: HashSet<usize> = found.letters.iter().chain(&found.built).chain(&found.beside).copied().collect();
+        let room = limit.saturating_sub(found.letters.len());
+        found.letters.extend(doc.order.noted(&doc.font, text).into_iter().filter(|at| !shown.contains(at)).take(room));
         let title = if found.letters.is_empty() { &self.nothing } else { &self.found };
         let of = found.of.and_then(|at| doc.order.entries.get(at)).map(|e| doc.show(&e.name)).unwrap_or_default();
         let more = [(self.built.fill(&[("letter", of.as_str())]), found.built), (self.beside.as_str().to_string(), found.beside)];
