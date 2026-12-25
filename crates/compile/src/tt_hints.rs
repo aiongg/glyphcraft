@@ -1364,8 +1364,8 @@ const DELTAS: &str = "deltas";
 const TT_VALUES: &str = "TT zone and stem values (compiler)";
 
 /// `font` with [`TT_VALUES`] on every master, when a master states TTFZones or TTFStems; `None`
-/// when no master does or the values cannot be read (the instance then keeps the origin
-/// master's).
+/// when no master does or the values cannot be read (the instance then keeps those of its
+/// [`values_master`]).
 pub(crate) fn with_tt_values(font: &Font) -> Option<Font> {
     if !font.masters.iter().any(|m| m.params.get(TTF_ZONES).is_some() || m.params.get(TTF_STEMS).is_some()) {
         return None;

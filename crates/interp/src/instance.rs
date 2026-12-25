@@ -67,8 +67,8 @@ use glyphcraft_model::master_lists::is_list_part;
 use glyphcraft_model::param_names::{STYLE_FLAGS, by_name, catalogue_name};
 use glyphcraft_model::plist::{Array, Dict, Number, Value};
 use glyphcraft_model::{
-    Anchor, Family, Font, Glyph, GlyphTable, HINT_LISTS, KernContext, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning, MetricId, Param,
-    Params, Path, Shape, Transform, blue_values, hint_list, replaces_as_written, ufo_classes, ufo_kept,
+    Anchor, Family, Font, Glyph, GlyphTable, HINT_LISTS, KernContext, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning, MetricId,
+    NumberId, Param, Params, Path, Shape, StemId, Transform, blue_values, hint_list, replaces_as_written, ufo_classes, ufo_kept,
 };
 
 use crate::InterpError;
@@ -570,8 +570,9 @@ fn build_instance(
     };
     let space = Space::new(font, instance, inst, designspace, options)?;
     let Space { designspace, location, at, .. } = &space;
-    // `anchor` is the origin of the model; `origin` the declared one, which everything that does
-    // not interpolate comes from. They differ only where the declared one cannot span the axes.
+    // `anchor` is the origin of the model; `origin` the declared one, which the layers and kerning
+    // name and what does not interpolate in them comes from (for the master's own values see
+    // `values_master`). They differ only where the declared one cannot span the axes.
     let anchor = designspace.origin().ok_or_else(|| InterpError::BadMasterSetup("the font has no masters".into()))?;
     let origin_id = declared.as_deref().unwrap_or(&anchor.id);
     let origin = font.master(origin_id).map_err(|_| InterpError::UnknownMaster(origin_id.to_string()))?;
@@ -1740,7 +1741,9 @@ fn interpolate_master(
         }
         out.metric_values.set(metric, mv);
     }
-    for stem in base.stem_values.keys().copied() {
+    let beyond = base.stem_values.keys().copied().filter(|stem| font.stems.place(*stem).is_none());
+    let stems: Vec<StemId> = font.stems.iter().map(|def| def.id).chain(beyond).collect();
+    for stem in stems {
         // A horizontal stem is measured vertically.
         let horizontal = font.stems.iter().any(|s| s.id == stem && s.horizontal);
         let w = if horizontal { &weights.y } else { &weights.x };
@@ -1748,7 +1751,9 @@ fn interpolate_master(
             out.stem_values.set(stem, sum);
         }
     }
-    for number in base.number_values.keys().copied() {
+    let beyond = base.number_values.keys().copied().filter(|number| font.numbers.place(*number).is_none());
+    let numbers: Vec<NumberId> = font.numbers.iter().map(|def| def.id).chain(beyond).collect();
+    for number in numbers {
         if let Some(sum) = weighted(&weights.x, |id| get(id).and_then(|m| m.number_values.on(number).copied())) {
             out.number_values.set(number, sum);
         }
@@ -3307,5 +3312,27 @@ mod tests {
             let out = instance_font_with_notes(&font, i, &InterpOptions::default()).unwrap().0;
             assert_eq!(*out.masters[0].stem_values.in_order(&out.stems), want, "#{i}");
         }
+    }
+
+    /// Black's lists end before Thin's. The instance sits at Black, and its own weights ask for Thin.
+    #[test]
+    fn an_instance_has_the_stems_and_numbers_of_the_masters_its_weights_name() {
+        let mut font = two(&[900.0], Vec::new());
+        font.stems = vec![glyphcraft_model::StemDef::default(); 2].into();
+        font.numbers = vec![glyphcraft_model::NumberDef::default(); 2].into();
+        for (m, values) in Arc::make_mut(&mut font.masters).iter_mut().zip([vec![40.0, 50.0], vec![60.0]]) {
+            m.stem_values = glyphcraft_model::Keyed::as_read(values.clone());
+            m.number_values = glyphcraft_model::Keyed::as_read(values);
+        }
+        let values = |font: &Font| {
+            let out = instance_font(font, 0, &InterpOptions::default()).unwrap();
+            let m = &out.masters[0];
+            (m.stem_values.in_order(&out.stems).to_vec(), m.number_values.in_order(&out.numbers).to_vec())
+        };
+        assert_eq!(values(&font), (vec![60.0], vec![60.0]), "Black's own");
+        let inst = &mut Arc::make_mut(&mut font.instances)[0];
+        inst.manual_interpolation = true;
+        inst.interpolation = vec![("thin".into(), 1.0)];
+        assert_eq!(values(&font), (vec![40.0, 50.0], vec![40.0, 50.0]));
     }
 }
