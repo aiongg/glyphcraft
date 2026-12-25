@@ -218,11 +218,8 @@ fn act(t: &mut TestApp, view: &View, step: Step) -> bool {
         Step::SwapAxes => font.axes.len() > 1,
         _ => true,
     };
-    let presses = match step {
-        Step::Style(_) | Step::Master(_) | Step::Picture(_) | Step::Column(_) | Step::Drag(..) | Step::Trash | Step::Front(_) => true,
-        Step::Mode(_) | Step::Axis(_) | Step::AddAxis(_) | Step::OrderAxes(..) => true,
-        _ => false,
-    };
+    let on_list = matches!(step, Step::Style(_) | Step::Master(_) | Step::Axis(_) | Step::AddAxis(_) | Step::Drag(..) | Step::OrderAxes(..));
+    let presses = on_list || matches!(step, Step::Picture(_) | Step::Column(_) | Step::Trash | Step::Front(_) | Step::Mode(_));
     let shows = t.app.places.as_ref().unwrap().second.as_ref().unwrap().place == "weights";
     if !there || (presses && !shows) {
         return false;
@@ -660,7 +657,8 @@ fn a_drawing_goes_along_with_its_place_and_is_gone_with_it() {
     }
     let at = |values: &[f64], master: Option<&str>| Stand::new(values.to_vec(), master.map(str::to_string));
     let (bold, medium) = (at(&[900.0, 18.0], Some("m02")), at(&[500.0, 18.0], None));
-    let cases: [(&str, fn(&mut Font), &Stand, Option<Stand>); 10] = [
+    type Change = fn(&mut Font);
+    let cases: [(&str, Change, &Stand, Option<Stand>); 10] = [
         ("its master goes", |font| without(font, &["m02"]), &bold, None),
         ("another master goes", |font| without(font, &["m05"]), &bold, Some(bold.clone())),
         ("its master moves", |font| Arc::make_mut(&mut font.masters)[1].location[0] = 800.0, &bold, Some(at(&[800.0, 18.0], Some("m02")))),
