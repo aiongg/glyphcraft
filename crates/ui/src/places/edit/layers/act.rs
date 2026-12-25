@@ -867,7 +867,7 @@ pub(crate) fn menu_rows(edit: &Edit, _: &Ui) -> Vec<MenuRow> {
         MenuRow::new("version", "New Version"),
         MenuRow::new("compare", "Compare Versions\u{2026}"),
         MenuRow::Line,
-        MenuRow::new("between", "Add Intermediate Layer").off(!blends),
+        MenuRow::new("between", edit.canvas.layers.stands.as_deref().unwrap_or("Add Intermediate Layer")).off(!blends),
         MenuRow::new("range", "Add Range Layer\u{2026}").off(!blends),
         MenuRow::Line,
     ]);

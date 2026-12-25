@@ -120,6 +120,8 @@ pub struct Layers {
     users: Option<Arc<str>>,
     /// The glyph can have a range or an intermediate drawing: the masters of the font blend.
     blends: bool,
+    /// The name of the intermediate drawing that stands where a new one would go: it is shown, and none is added.
+    stands: Option<String>,
     /// What the menu of the panel was asked for, done when the panel shows.
     asked: Option<&'static str>,
     /// What is to be shown or hidden behind the glyph in the next pass.
@@ -162,6 +164,7 @@ impl Default for Layers {
             dragged: None,
             users: None,
             blends: false,
+            stands: None,
             asked: None,
             wanted: Vec::new(),
             chosen: None,
@@ -321,6 +324,8 @@ impl Layers {
         let reaches = special::reaches(&font);
         self.blends = glyph.is_some() && !reaches.is_empty();
         let between = self.blends && master.is_none();
+        let standing = glyph.as_deref().and_then(|glyph| special::standing(&font, glyph, cx, &reaches));
+        self.stands = standing.map(|layer| special::name(&font, &reaches, layer, &words));
         let here = glyph.zip(master).filter(|(g, m)| g.layer(m).is_some());
         match (self.asked.take(), &here) {
             (Some(asked), Some((glyph, master))) => self.act_menu(ui, cx, asked, glyph, master, &words),
@@ -337,7 +342,9 @@ impl Layers {
             "layers",
             |ui| {
                 let (layers, cx) = &mut *both.borrow_mut();
-                if between && panel::Section::bare(ui, "layers.between", |ui| wide(ui, Icon::Plus, words.add_between.as_str())) {
+                let stands = layers.stands.clone();
+                let (icon, name) = stands.as_deref().map_or((Icon::Plus, words.add_between.as_str()), |name| (Icon::Axis, name));
+                if between && panel::Section::bare(ui, "layers.between", |ui| wide(ui, icon, name)) {
                     layers.add_special(ui, cx, "between", &words);
                 }
                 if let Some(last) = &last {

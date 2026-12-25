@@ -629,7 +629,7 @@ milestone = "M6"
 summary = "A locked component rejects every move, from mouse, arrow keys or Info box, until it is unlocked."
 ref = "Reusing Shapes › Components › Locking Components"
 status = "handbook"
-notes = "Documented, not yet observed. `selection.move` (the arrow keys and drags) leaves a locked component where it is and moves the rest of the selection; when nothing else moves, it fails with a message naming the component. The Select tool starts no drag on a locked component. component.move and component.setTransform refuse it."
+notes = "Documented, not yet observed. `selection.move` (the arrow keys and drags) leaves a locked component where it is and moves the rest of the selection; when nothing else moves, it fails with a message naming the component. A locked component cannot be selected on the canvas, as a locked path cannot (`path.lockPath`), so neither a drag nor a key reaches it. component.move and component.setTransform refuse it."
 guesses = [
   "A lock blocks Info box position edits and the Palette's transformations as well as moves, and leaves the component's other settings editable; a locked component in the reference app settles it.",
   "Arrow keys with only locked or automatically aligned components selected change nothing and show a message naming them; pressing an arrow key on a locked component in the reference app settles whether it is silent instead.",

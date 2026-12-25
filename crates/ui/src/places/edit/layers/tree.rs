@@ -409,6 +409,7 @@ impl Layers {
     ) {
         let items = self.items(ui, cx, font, glyph, master, reaches, words);
         let lit = self.lit(cx, font, glyph, master);
+        let on_canvas = shown(font, cx, glyph).unwrap_or_default();
         let pointer = ui.input(|i| i.pointer.interact_pos());
         let released = ui.input(|i| i.pointer.any_released());
         let ink = cx.ink;
@@ -444,6 +445,7 @@ impl Layers {
                     .value(&item.value)
                     .key(item.key_name)
                     .on(lit.contains(&item.key))
+                    .drawn(super::act::layer_of(&item.key, master) == Some(on_canvas.as_str()))
                     .renaming(self.renaming.as_ref() == Some(&item.key))
                     .drop(edge)
                     .dragged(self.dragged.as_ref() == Some(&item.key))

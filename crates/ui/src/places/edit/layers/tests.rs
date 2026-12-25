@@ -323,6 +323,42 @@ fn an_intermediate_drawing_made_between_two_masters_has_its_place_in_properties(
     assert_eq!(place(&t), Some(400.0));
 }
 
+/// Where an intermediate drawing stands, Layers has it by its name and shows it, and offers no second one.
+#[test]
+fn an_intermediate_drawing_that_stands_at_a_weight_is_shown_there_and_not_added_again() {
+    let mut t = at(MEDIUM);
+    press(&mut t, "Add Intermediate Layer");
+    t.frames(8);
+    let (count, done) = (drawings(&t), steps(&t));
+    go(&mut t, json!({"place": "edit", "glyph": "n", "weight": MEDIUM}));
+    t.frames(4);
+    assert!(!elements(&mut t).iter().any(|e| e["label"] == "Add Intermediate Layer"));
+    press(&mut t, "Intermediate: Weight 500");
+    t.frames(8);
+    let on = t.app.view.layers.layers.get("n").cloned();
+    let shown = layers(&t).into_iter().find(|l| Some(&l.id) == on.as_ref()).unwrap();
+    assert!(!shown.info.attrs.coordinates.is_empty());
+    assert_eq!((drawings(&t), steps(&t)), (count, done));
+}
+
+/// The row of an intermediate drawing is not pale while one draws on it, though its eye is off.
+#[test]
+fn the_row_of_the_drawing_on_the_canvas_is_not_pale() {
+    let mut t = at(MEDIUM);
+    press(&mut t, "Add Intermediate Layer");
+    t.frames(8);
+    let pale = |t: &mut TestApp| {
+        let at = row(t, "Intermediate");
+        let color = LOOK.text.gamma_multiply(crate::places::tokens::part::HIDDEN);
+        let here = |s: &egui::Shape| matches!(s, egui::Shape::Text(text) if text.fallback_color == color && at.contains(text.visual_bounding_rect().center()));
+        paint(t).iter().any(here)
+    };
+    assert!(!layers(&t).iter().any(|l| !l.info.attrs.coordinates.is_empty() && l.info.visible));
+    assert!(!pale(&mut t));
+    choose(&mut t, "n");
+    assert!(pale(&mut t), "its eye is off");
+}
+
 #[test]
 fn a_range_on_one_axis_keeps_that_on_the_other() {
     let mut t = started();
