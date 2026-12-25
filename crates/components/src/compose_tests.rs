@@ -466,3 +466,43 @@ fn custom_anchor_lists_and_glyphs_without_anchors() {
     // A suffixed glyph takes its base glyph's custom list.
     assert_eq!(default_anchor_names(&font, &custom, "a.ss01"), names(&["top", "extra"]));
 }
+
+// ── Circled numbers and fractions ──
+
+#[test]
+fn fractions_are_built_from_the_figures_of_one_set() {
+    let font = font_with(&["one.numr", "two.dnom", "fraction", "onesuperior", "zerosuperior", "onehalf"]);
+    assert_eq!(parts(&font, "onehalf"), names(&["one.numr", "fraction", "two.dnom"]));
+    // A suffix no part has a glyph with leaves the plain parts.
+    assert_eq!(parts(&font, "onehalf.sc"), names(&["one.numr", "fraction", "two.dnom"]));
+    // One tenth, by its code point.
+    assert_eq!(components_for(&font, &data(), "uni2152"), Err(missing("uni2152", &["one.dnom", "zero.dnom"])));
+    assert_eq!(components_for(&font_with(&["fraction"]), &data(), "onehalf"), Err(missing("onehalf", &["one.numr", "two.dnom"])));
+}
+
+#[test]
+fn the_figures_of_one_number_come_from_one_set() {
+    // There is a `one.numr` and no `zero.numr`: the 10 takes both superior figures.
+    let font = font_with(&["_part.circle", "one.numr", "onesuperior", "zerosuperior"]);
+    assert_eq!(parts(&font, "one_zero.circled"), names(&["_part.circle", "onesuperior", "zerosuperior"]));
+}
+
+#[test]
+fn a_circled_number_is_its_figures_inside_the_circle() {
+    let mut font = font_with(&[]);
+    draw(&mut font, "_part.circle", 600.0, Some((0.0, 0.0, 600.0, 600.0)), &[]);
+    draw(&mut font, "one.numr", 300.0, Some((0.0, 0.0, 300.0, 400.0)), &[]);
+    draw(&mut font, "zero.numr", 300.0, Some((0.0, 0.0, 300.0, 400.0)), &[]);
+    // Not two circled figures side by side, as the parts of a ligature would be.
+    let ten = parts(&font, "one_zero.circled");
+    assert_eq!(ten, names(&["_part.circle", "one.numr", "zero.numr"]));
+    let glyph = composite_glyph(&font, &data(), "one_zero.circled", &ten).unwrap();
+    let layer = glyph.layer(MASTER).unwrap();
+    assert_eq!(layer.width, 600.0);
+    let places: Vec<Transform> = layer.shapes.iter().filter_map(|s| if let Shape::Component(c) = s { Some(c.transform) } else { None }).collect();
+    // The figures are 600 wide together and may take 420 of the circle: 0.7, and in its middle.
+    let small = |x: f64| Transform::Decomposed { pos: (x, 160.0), scale: (0.7, 0.7), angle: 0.0, slant: (0.0, 0.0) };
+    assert_eq!(places, [Transform::translate(0.0, 0.0), small(90.0), small(300.0)]);
+    let bare = font_with(&["one.numr"]);
+    assert_eq!(components_for(&bare, &data(), "one.circled"), Err(missing("one.circled", &["_part.circle"])));
+}

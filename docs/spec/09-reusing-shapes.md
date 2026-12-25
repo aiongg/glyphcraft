@@ -66,6 +66,13 @@ blocks A and B), with their suffixed variants.
 - i and j themselves compose as `idotless` / `jdotless` plus `dotaccentcomb`
   (`components.ijBuiltFromDotless`).
 
+- Circled numbers (0 to 50) and ready fractions are composed from the figures, which Unicode decomposes only for
+  compatibility (`components.figureComposites`, ours). `onehalf` is `one.numr`, `fraction`, `two.dnom`;
+  `one_zero.circled` is `_part.circle` with `one.numr` and `zero.numr` scaled into its middle. A numerator takes `.numr`,
+  superior or `.sups` figures, a denominator `.dnom`, inferior, `.sinf` or `.subs` figures, a circled number `.numr`,
+  superior or plain ones. The circle is `_part.circle`, else the glyph of U+25EF, U+20DD or U+25CB. A missing part leaves
+  the glyph empty.
+
 ### 2.2 Create Composite (`glyph.createComposite`, `glyph.createCompositeAllMasters`)
 
 - Glyph › Create Composite, Cmd+Ctrl+C. Deletes every path and component on the current layer and
