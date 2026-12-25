@@ -25,7 +25,7 @@ use crate::app::notices::counted;
 use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
-use crate::shell::external_changes::{COMMAND, ExternalChanges, Item, Line};
+use crate::shell::external_changes::{COMMAND, ExternalChanges, Item, Line, heading_drawn};
 
 craft::ui::words! {
     /// The words of the External Changes dialog.
@@ -35,8 +35,6 @@ craft::ui::words! {
         /// `{fonts}`: their names, with commas between them.
         changed_many: count "glyphcraftExternalChanges.changedMany" =
             "{n} open fonts were changed on disk by another program: {fonts}" | "{n} open fonts were changed on disk by another program: {fonts}";
-        /// A heading over changed glyphs.
-        layer: template "glyphcraftExternalChanges.layer" = "Layer {name}";
         unsaved: "glyphcraftExternalChanges.unsaved" = "Unsaved edits are kept; only the changes made on disk are offered.";
         review: "glyphcraftExternalChanges.review" = "Review…";
         reject_all: "glyphcraftExternalChanges.rejectAll" = "Reject All";
@@ -73,26 +71,6 @@ const LINE: ColumnKey = ColumnKey::new("line");
 /// What leaving the dialog posts: Reject All is an answer, Escape and the cross are none.
 fn left(picked: Option<usize>) -> Value {
     json!({ "action": if picked == Some(REJECT) { "rejectAll" } else { "close" } })
-}
-
-/// The label of `item`: the glyph or the part of the font, and in brackets what is special about it.
-fn label_of(t: &Tongue, item: &Item) -> String {
-    let label = item.label.as_str();
-    let at = item.glyph.as_ref().map(String::len).or_else(|| label.find(" (")).unwrap_or(label.len());
-    let (name, marks) = label.split_at_checked(at).unwrap_or((label, ""));
-    let name = if item.glyph.is_some() { Cow::Borrowed(name) } else { t.name(name) };
-    match marks.strip_prefix(" (").and_then(|marks| marks.strip_suffix(')')) {
-        Some(marks) => format!("{name} ({})", marks.split(", ").map(|mark| t.name(mark)).collect::<Vec<_>>().join(", ")),
-        None => name.into_owned(),
-    }
-}
-
-/// The heading `section` over `item`. That of a layer has the name of the layer in it.
-fn heading_of(t: &Tongue, words: &ExternalChangesWords, section: &str, item: &Item) -> String {
-    match section.strip_prefix("Layer ").filter(|_| item.key.starts_with("l:")) {
-        Some(name) => words.layer.fill(&[("name", name)]),
-        None => t.name(section).into_owned(),
-    }
 }
 
 /// The dialog: a copy of the app's state, the ticked rows and the actions to post.
@@ -234,16 +212,16 @@ impl ExternalDialog {
                     ColumnSpec::new(ITEM, words.item.clone(), ColumnWidth::Content),
                 ];
                 let positions: Vec<usize> = (0..list.len()).collect();
-                let source = keyed(&positions, |at| *at).with_text(|at| Cow::Owned(list.get(*at).map_or_else(String::new, |(_, i)| label_of(&t, i))));
+                let source = keyed(&positions, |at| *at).with_text(|at| Cow::Owned(list.get(*at).map_or_else(String::new, |(_, i)| i.drawn(&t))));
                 let out = Table::<usize>::new(words.items.clone(), columns).max_rows(rows).empty(words.none.clone()).show_items(
                     ui,
                     &source,
                     &mut |at, icx| {
                         let Some((section, item)) = list.get(*at) else { return ListRow::new("") };
-                        ListRow::new(heading_of(&t, words, section, item))
+                        ListRow::new(heading_drawn(&t, section))
                             .cells(icx.cells())
                             .state(icx.row.clone())
-                            .cell(ITEM, label_of(&t, item))
+                            .cell(ITEM, item.drawn(&t))
                             .toggle(ToggleCell::check(USE, ToggleState::of(ticked.contains(at)), words.accept_selected.clone()))
                     },
                 );

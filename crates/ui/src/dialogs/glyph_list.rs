@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 use super::os2_bits::stored_value;
 use super::windows;
 use crate::app::models::font_info::plain_text;
+use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::panels::font_info::param_value::refusal;
 use crate::shell::font_info::{InfoDialog, Target};
@@ -109,7 +110,7 @@ impl StackDialog for GlyphListDialog {
                 }
                 let refused = refusal(name, &Value::String(text.clone()));
                 if let Some(message) = &refused {
-                    Text::new(message.clone()).tone(craft::theme::variant::Tone::Bad).show(ui);
+                    Text::new(crate::app::plain_text::refusal(&Tongue::of(ui), message, None)).tone(craft::theme::variant::Tone::Bad).show(ui);
                 }
                 refused.is_none()
             },

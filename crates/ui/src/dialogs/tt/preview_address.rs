@@ -23,6 +23,7 @@ use glyphcraft_host::hinting_preview::{self, Export, Exported, page, summary};
 use serde_json::{Map, Value, json};
 
 use crate::app::preview_host::{Scope, Site};
+use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::dialogs::windows;
 
@@ -103,7 +104,8 @@ pub fn command(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
     }
     st.generation = st.generation.wrapping_add(1);
     if !built.warnings.is_empty() {
-        app.status = format!("{} export warning(s) for the preview font", built.warnings.len());
+        let n = built.warnings.len();
+        app.status = format!("{n} export warning(s) for the preview font");
     }
     Ok(())
 }
@@ -170,7 +172,7 @@ pub fn view(ui: &mut Ui, state: &PreviewAddressState, asked: &mut Asked) {
                 asked.copy = true;
             }
         });
-        Text::new(state.summary.clone()).shade(Shade::Muted).show(ui);
+        Text::new(Tongue::of(ui).message(&state.summary).into_owned()).shade(Shade::Muted).show(ui);
         let reach = match state.scope {
             Scope::LocalNetwork => words.network.clone(),
             Scope::ThisComputer => words.this_computer.clone(),

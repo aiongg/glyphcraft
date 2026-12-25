@@ -27,6 +27,8 @@ use craft::ui::text::{NumberField, TextField};
 use egui::{Pos2, Rect, Stroke, Ui};
 use serde_json::{Map, Value, json};
 
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 use crate::dialogs::windows;
 
@@ -94,6 +96,8 @@ craft::ui::words! {
         hinting_off: "glyphcraftTtDebugger.hintingOff" = "The font's programs turn hinting off at this size; the glyph program does not run.";
         finished: template "glyphcraftTtDebugger.finished" = "Finished at step {step}";
         next: template "glyphcraftTtDebugger.next" = "Step {step}, call depth {depth}: next {instruction} at {pc}{place}";
+        /// A heading and how many lines it has.
+        titled: template "glyphcraftTtDebugger.titled" = "{title} ({count})";
         in_program: template "glyphcraftTtDebugger.inProgram" = " in the {program} program";
     }
 }
@@ -229,7 +233,7 @@ pub fn control_id(part: &str) -> egui::Id {
 
 /// Shows the window's body over `st`; what the person did goes to `sent`.
 pub fn view(ui: &mut Ui, st: &DebuggerState, sent: &mut Vec<Msg>) {
-    let words = Env::of(ui).words::<DebuggerWords>();
+    let (words, t) = (Env::of(ui).words::<DebuggerWords>(), Tongue::of(ui));
     Stack::new().show(ui, |ui, _| {
         Row::new().show(ui, |ui, _| {
             let glyph = TextField::new(words.glyph.clone(), Bind::given(st.glyph.clone().unwrap_or_default())).id(control_id("glyph")).show(ui);
@@ -264,13 +268,13 @@ pub fn view(ui: &mut Ui, st: &DebuggerState, sent: &mut Vec<Msg>) {
             }
         });
         if let Some(error) = &st.error {
-            Text::new(error.clone()).show(ui);
+            Text::new(plain_text::refusal(&t, error, None)).show(ui);
         }
         let Some(r) = &st.result else {
             Text::new(words.idle.clone()).shade(Shade::Muted).show(ui);
             return;
         };
-        Text::new(status_line(&words, r)).show(ui);
+        Text::new(status_line(&words, &t, r)).show(ui);
         Row::new().show(ui, |ui, _| {
             instruction_list(ui, &words, r, &st.breakpoints, sent);
             glyph_pane(ui, &words, r);
@@ -279,10 +283,10 @@ pub fn view(ui: &mut Ui, st: &DebuggerState, sent: &mut Vec<Msg>) {
     });
 }
 
-fn status_line(words: &DebuggerWords, r: &Value) -> String {
+fn status_line(words: &DebuggerWords, t: &Tongue, r: &Value) -> String {
     let step = r.get("step").and_then(Value::as_u64).unwrap_or(0).to_string();
     if let Some(e) = r.get("error").and_then(Value::as_str) {
-        return words.failed.fill(&[("step", step.as_str()), ("error", e)]).to_string();
+        return words.failed.fill(&[("step", step.as_str()), ("error", &t.message(e))]).to_string();
     }
     if r.get("hinting") == Some(&Value::Bool(false)) {
         return words.hinting_off.as_str().to_string();
@@ -293,7 +297,7 @@ fn status_line(words: &DebuggerWords, r: &Value) -> String {
     let next = r.get("next").cloned().unwrap_or(Value::Null);
     let place = match next.get("program").and_then(Value::as_str) {
         Some("glyph") | None => String::new(),
-        Some(p) => words.in_program.fill(&[("program", p)]).to_string(),
+        Some(p) => words.in_program.fill(&[("program", &t.name(p))]).to_string(),
     };
     let depth = r.get("depth").map(Value::to_string).unwrap_or_default();
     let pc = next.get("pc").map(Value::to_string).unwrap_or_default();
@@ -307,6 +311,7 @@ fn status_line(words: &DebuggerWords, r: &Value) -> String {
 fn instruction_list(ui: &mut Ui, words: &DebuggerWords, r: &Value, breakpoints: &[u64], sent: &mut Vec<Msg>) {
     let next = r.get("next").filter(|n| n.get("program").and_then(Value::as_str) == Some("glyph"));
     let current = next.and_then(|n| n.get("pc")).and_then(Value::as_u64);
+    let t = Tongue::of(ui);
     Section::new(words.program.clone()).show(ui, |ui, _| {
         Stack::new().scroll(craft::ui::contract::Scroll::vertical()).show(ui, |ui, _| {
             let list = r.get("program").and_then(Value::as_array).cloned().unwrap_or_default();
@@ -318,7 +323,7 @@ fn instruction_list(ui: &mut Ui, words: &DebuggerWords, r: &Value, breakpoints: 
                 let mark = if breakpoints.contains(&pc) { "●" } else { " " };
                 let text = format!("{mark} {pc:>5}  {}", ins.get("instruction").and_then(Value::as_str).unwrap_or(""));
                 let tip = match ins.get("gloss").and_then(Value::as_str).filter(|g| !g.is_empty()) {
-                    Some(gloss) => format!("{gloss}\n{}", words.breakpoint_tip.as_str()),
+                    Some(gloss) => format!("{}\n{}", t.message(gloss), words.breakpoint_tip.as_str()),
                     None => words.breakpoint_tip.as_str().to_string(),
                 };
                 let line = Button::new(text).id(control_id(&format!("pc{pc}"))).tooltip(tip).selected(current == Some(pc));
@@ -397,6 +402,7 @@ fn inspector(ui: &mut Ui, words: &DebuggerWords, r: &Value) {
     let numbers = |key: &str| -> Vec<String> {
         r.get(key).and_then(Value::as_array).map(|a| a.iter().enumerate().map(|(i, v)| format!("{i:>5}  {v}")).collect()).unwrap_or_default()
     };
+    let t = Tongue::of(ui);
     let mut stack = numbers("stack");
     stack.reverse();
     let gs: Vec<String> = r
@@ -405,7 +411,7 @@ fn inspector(ui: &mut Ui, words: &DebuggerWords, r: &Value) {
         .map(Map::iter)
         .into_iter()
         .flatten()
-        .map(|(k, v)| format!("{}: {}", key_words(k), number_text(v)))
+        .map(|(k, v)| format!("{}: {}", t.name(&key_words(k)), number_text(v)))
         .collect();
     Stack::new().scroll(craft::ui::contract::Scroll::vertical()).show(ui, |ui, _| {
         rows(ui, words, &words.stack, &stack);
@@ -419,12 +425,13 @@ fn inspector(ui: &mut Ui, words: &DebuggerWords, r: &Value) {
 }
 
 fn rows(ui: &mut Ui, words: &DebuggerWords, title: &craft::ui::runtime::env::Label, items: &[String]) {
-    Section::new(format!("{} ({})", title.as_str(), items.len())).show(ui, |ui, _| {
+    let t = Tongue::of(ui);
+    Section::new(words.titled.fill(&[("title", title.as_str()), ("count", &t.count(items.len()))])).show(ui, |ui, _| {
         for line in items.iter().take(MAX_ROWS) {
             Text::new(line.clone()).show(ui);
         }
         if items.len() > MAX_ROWS {
-            let more = items.len().saturating_sub(MAX_ROWS).to_string();
+            let more = t.count(items.len().saturating_sub(MAX_ROWS));
             Text::new(words.more.fill(&[("count", more.as_str())])).shade(Shade::Muted).show(ui);
         }
     });

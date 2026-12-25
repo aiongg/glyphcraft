@@ -32,6 +32,8 @@ use glyphcraft_engine::model::Font;
 use serde_json::{Value, json};
 
 use crate::app::Msg;
+use crate::app::plain_text;
+use crate::app::tongue::Tongue;
 use crate::dialogs::windows;
 
 /// Rows of the text area.
@@ -279,7 +281,7 @@ pub fn control_id(part: &str) -> egui::Id {
 
 /// Shows the listing of `program`, or the text area over `draft` while it is `Some`.
 pub fn view(ui: &mut Ui, program: &Program, draft: &mut Option<String>, error: Option<&str>) -> Option<Press> {
-    let words = Env::of(ui).words::<InstructionsWords>();
+    let (words, t) = (Env::of(ui).words::<InstructionsWords>(), Tongue::of(ui));
     let mut press = None;
     Stack::new().show(ui, |ui, _| {
         if let Some(text) = draft.as_mut() {
@@ -291,7 +293,7 @@ pub fn view(ui: &mut Ui, program: &Program, draft: &mut Option<String>, error: O
                 .escape_keeps()
                 .show(ui);
             if let Some(error) = error {
-                Text::new(error.to_string()).shade(Shade::Muted).show(ui);
+                Text::new(t.message(error).into_owned()).shade(Shade::Muted).show(ui);
             }
             Row::new().show(ui, |ui, _| {
                 if Button::new(words.parse.clone()).id(control_id("parse")).tooltip(words.parse_tip.clone()).show(ui).clicked() {
@@ -304,7 +306,7 @@ pub fn view(ui: &mut Ui, program: &Program, draft: &mut Option<String>, error: O
             return;
         }
         if let Some(error) = &program.error {
-            Text::new(error.clone()).shade(Shade::Muted).show(ui);
+            Text::new(plain_text::refusal(&t, error, None)).shade(Shade::Muted).show(ui);
             return;
         }
         if program.text.is_none() {
@@ -314,7 +316,7 @@ pub fn view(ui: &mut Ui, program: &Program, draft: &mut Option<String>, error: O
             Text::new(words.stale.clone()).show(ui);
         }
         if let Some(broken) = &program.broken {
-            Text::new(words.broken.fill(&[("error", broken.as_str())])).show(ui);
+            Text::new(words.broken.fill(&[("error", &t.message(broken.as_str()))])).show(ui);
         }
         Stack::new().scroll(craft::ui::contract::Scroll::vertical()).show(ui, |ui, _| {
             for line in &program.listing {
@@ -324,7 +326,7 @@ pub fn view(ui: &mut Ui, program: &Program, draft: &mut Option<String>, error: O
                     if line.gloss.is_empty() {
                         text.show(ui)
                     } else {
-                        text.tooltip(line.gloss.clone()).show(ui)
+                        text.tooltip(t.message(&line.gloss).into_owned()).show(ui)
                     };
                 });
             }
