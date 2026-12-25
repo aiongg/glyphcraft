@@ -453,6 +453,9 @@ fn changes(kind: Batch, reply: &Value) -> (Vec<Change>, usize) {
                 _ if row.get("changed").and_then(Value::as_bool) != Some(true) => return None,
                 _ => (previous, value),
             };
+            if now.is_some() && now == new {
+                return None;
+            }
             Some(Change {
                 left: text("left"),
                 right: text("right"),

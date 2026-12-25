@@ -883,8 +883,8 @@ _Updated: 2026-12-23: the UI packages (UI.1 to UI.12 and UI.14) and plan36 round
     95%). The 200 misses are merged attachments (ogonek, cedilla, stroke letters); 241 take other bases whose
     outlines equal the source's and that no name or glyph data tells apart. The target is out of reach without
     anchor or source hints.
-  - Auto-kerning (M13.21) meets its target after X.tune1: the sign agrees with the sources' in 85.7% to 99.2% of
-    pairs in every master. Measure: `corpus_autokern::` in the same test binary.
+  - Auto-kerning (R21.K): goals and results against the stored kerning of 13 fonts in `docs/plans/M13.md` § "R21.K".
+    Measure: `corpus_autokern::` in the same test binary.
 - **Other measures:** construction rules build 196 of 200 measured glyphs and place 2,406
   of 2,442 components within 1 unit. The Instructor draws a frame in 0.52 ms and an edit in 0.53 ms; the
   Hinting Preview waterfall takes 0.024 ms. FontBakery's verdicts agree on the 44 pairs compared

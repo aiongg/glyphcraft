@@ -4,7 +4,7 @@
 //! The white is [`optical::gap`]: ink seen under [`SLOPE`], each row held to `depth` (one x-height by default), the
 //! harmonic mean from the baseline to the cap height. The value goes [`STRENGTH`] of the way from the pair's white to its
 //! target, half as far when it loosens ([`LOOSEN`]): designers take out part of a hole and leave most tight pairs alone.
-//! It never brings two glyphs closer than [`CLOSEST`] of what n n have between them. With `touching` the white is the
+//! It stops, but for the rounding, where two glyphs come as close as [`CLOSEST`] of what n n have between them. With `touching` the white is the
 //! closest approach of the two instead, and the value goes [`TOUCHING_STRENGTH`] of the way.
 //!
 //! The target is the mean of the two glyphs' references: the white of H H for a capital or figure, of n n for the rest, of
@@ -16,7 +16,8 @@
 //! # Where a value goes
 //! A pair that has a value, of its own or through its groups, is stored already. A new value replaces it where it is
 //! stored; a pair without one is stored for the groups of its glyphs. Several pairs asked for can be one stored pair: it is
-//! measured once, on one member of each group.
+//! measured once, on one member of each group. A pair with no value to give is removed; an exception is stored as 0
+//! instead, as without it the pair would take what its groups have, now or after the same call.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -88,15 +89,16 @@ struct Kind {
 fn kind_of(g: &Glyph, data: &GlyphData) -> Kind {
     let props = glyph_props(g, data, false);
     let category = props.category.as_deref();
+    let mark = if category == Some("Mark") { props.sub_category.as_deref() } else { None };
     let class = if props.case.as_deref() == Some("upper") || category == Some("Number") {
         Class::Capital
-    } else if matches!(category, Some("Punctuation" | "Symbol" | "Separator")) {
+    } else if matches!(category, Some("Punctuation" | "Symbol" | "Separator")) || mark == Some("Spacing") {
         Class::Mark
     } else {
         Class::Letter
     };
     let script = props.script.as_deref().and_then(|s| REFERENCES.iter().position(|(name, ..)| *name == s)).unwrap_or(0);
-    let combining = category == Some("Mark") && props.sub_category.as_deref() != Some("Spacing Combining");
+    let combining = matches!(mark, Some("Nonspacing" | "Enclosing"));
     Kind { class, script, refused: combining.then_some("a combining mark takes no kerning") }
 }
 
@@ -303,11 +305,27 @@ fn stored_at(stored: &Stored, own: (&Side, &Side), groups: &(Side, Side)) -> Opt
     [(f, s), (f, sg), (fg, s), (fg, sg)].into_iter().map(|(a, b)| (a.clone(), b.clone())).find(|pair| stored.contains_key(pair))
 }
 
-/// What applies to `pair` once its own value is gone; 0 when nothing does.
-fn without_own(stored: &Stored, pair: &(Side, Side), groups: &(Side, Side)) -> f64 {
-    let ((f, s), (fg, sg)) = (pair, groups);
-    let rest = [(f, sg), (fg, s), (fg, sg)].into_iter().map(|(a, b)| (a.clone(), b.clone())).filter(|other| other != pair);
-    rest.filter_map(|other| stored.get(&other)).map(|(_, _, v)| *v).next().unwrap_or(0.0)
+/// The further spellings a table stores some pairs under: the first one applies, and once it is gone the next would.
+fn other_spellings(font: &Font, direction: Direction, master: &str, stored: &Stored) -> HashMap<(Side, Side), Vec<(String, String)>> {
+    let mut out: HashMap<(Side, Side), Vec<(String, String)>> = HashMap::new();
+    for lp in stored_pairs(font, direction, master) {
+        let pair = (lp.left(), lp.right());
+        if stored.get(&pair).is_some_and(|(f, s, _)| (f.as_str(), s.as_str()) != (lp.first, lp.second)) {
+            out.entry(pair).or_default().push((lp.first.to_string(), lp.second.to_string()));
+        }
+    }
+    out
+}
+
+/// The member each group is measured on, looked up once.
+#[derive(Default)]
+struct Members(HashMap<(Position, String), Option<String>>);
+
+impl Members {
+    fn of(&mut self, index: &KernIndex, side: &Side, direction: Direction, position: Position) -> Option<String> {
+        let Side::Group(group) = side else { return representative(index, side, direction, position) };
+        self.0.entry((position, group.clone())).or_insert_with(|| representative(index, side, direction, position)).clone()
+    }
 }
 
 /// One stored pair a run judges, and the pairs asked for that it answers.
@@ -318,10 +336,11 @@ struct Place {
 }
 
 /// The stored pairs `asked` comes to in one master, in the order asked.
-fn places(asked: &[(Side, Side)], index: &KernIndex, table: &Table<'_>, stored: &Stored, direction: Direction) -> Vec<Place> {
+fn places(asked: &[(Side, Side)], index: &KernIndex, table: &Table<'_>, stored: &Stored, direction: Direction) -> Result<Vec<Place>> {
     let mut out: Vec<Place> = Vec::new();
     let mut at: HashMap<(Side, Side), usize> = HashMap::new();
     for (first, second) in asked {
+        crate::work::check()?;
         let groups = in_groups(index, direction, first, second);
         let pair = stored_at(stored, (first, second), &groups).unwrap_or(groups);
         if let Some(place) = at.get(&pair).and_then(|i| out.get_mut(*i)) {
@@ -331,7 +350,7 @@ fn places(asked: &[(Side, Side)], index: &KernIndex, table: &Table<'_>, stored: 
         at.insert(pair.clone(), out.len());
         out.push(Place { pair, asked: vec![(first.clone(), second.clone())], previous: table.value(first, second) });
     }
-    out
+    Ok(out)
 }
 
 pub(in crate::cmd) fn auto_kern(s: &mut Session, v: &Value) -> Result<Value> {
@@ -362,6 +381,7 @@ pub(in crate::cmd) fn auto_kern(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let references = reference_glyphs(font);
     let mut kinds: HashMap<String, Kind> = HashMap::new();
+    let mut members = Members::default();
     let mut skipped = Vec::new();
     let mut out = Vec::new();
     let mut targets = Map::new();
@@ -380,37 +400,38 @@ pub(in crate::cmd) fn auto_kern(s: &mut Session, v: &Value) -> Result<Value> {
             return Err(p.bad(format!("master `{}` has neither n nor H to measure the target on; give `separation`", font.master_label(m))));
         }
         let stored = stored_by_sides(font, direction, id);
+        let spellings = other_spellings(font, direction, id, &stored);
         let table = index.table(direction, id).map_err(|e| p.bad(e.to_string()))?;
-        let places = places(&pairs, &index, &table, &stored, direction);
+        let places = places(&pairs, &index, &table, &stored, direction)?;
         crate::work::plan(places.len());
         for place in places {
             crate::work::check()?;
             crate::work::advance(1, "pairs");
             let (first, second) = (&place.pair.0, &place.pair.1);
-            let j = match job(&index, first.clone(), second.clone(), direction) {
-                Ok(j) => j,
-                Err((f, sd, reason)) => {
-                    skipped.push(pair_skip(&f, &sd, id, reason));
-                    continue;
-                }
+            let (Some(f), Some(sd)) =
+                (members.of(&index, first, direction, Position::First), members.of(&index, second, direction, Position::Second))
+            else {
+                skipped.push(pair_skip(first, second, id, "a group of the pair has no members"));
+                continue;
             };
-            for name in [&j.left, &j.right] {
+            let (left, right) = if direction == Direction::Rtl { (&sd, &f) } else { (&f, &sd) };
+            for name in [left, right] {
                 if !kinds.contains_key(name)
                     && let Some(g) = font.glyph(name)
                 {
                     kinds.insert(name.clone(), kind_of(g, &data));
                 }
             }
-            let (Some(a), Some(b)) = (kinds.get(&j.left), kinds.get(&j.right)) else {
+            let (Some(a), Some(b)) = (kinds.get(left), kinds.get(right)) else {
                 skipped.push(pair_skip(first, second, id, "the pair names a glyph the font does not have"));
                 continue;
             };
-            let refused = a.refused.or(b.refused).or(join(&j.first_glyph, &j.second_glyph).then_some("the two letters join"));
+            let refused = a.refused.or(b.refused).or(join(&f, &sd).then_some("the two letters join"));
             if let Some(reason) = refused {
                 skipped.push(pair_skip(first, second, id, reason));
                 continue;
             }
-            let judged = match measure.judge((&j.left, a), (&j.right, b)) {
+            let judged = match measure.judge((left, a), (right, b)) {
                 Ok((gap, target, near)) => match separation.or(target) {
                     Some(target) => Judged { gap, target, near },
                     None => {
@@ -432,19 +453,26 @@ pub(in crate::cmd) fn auto_kern(s: &mut Session, v: &Value) -> Result<Value> {
             let left_alone = |(f, sd): &(Side, Side)| skip.contains(&(id.clone(), f.clone(), sd.clone()));
             let dropped = value == 0.0 || value.abs() < min_kern || (only_closer && value > 0.0);
             let own = stored.get(&place.pair);
-            let result = if left_alone(&place.pair) || place.asked.iter().all(left_alone) {
+            let result = if left_alone(&place.pair) || place.asked.iter().any(left_alone) {
                 "skipped"
             } else if place.previous.is_some() && keep_existing {
                 "kept"
             } else if !dropped {
                 changes.push(Change::set(&stored, direction, id, first, second, value));
                 "set"
+            } else if in_groups(&index, direction, first, second) != place.pair {
+                // An exception: without it the pair would take what its groups have.
+                changes.push(Change::set(&stored, direction, id, first, second, 0.0));
+                "set"
             } else if let Some((f, sd, _)) = own {
-                // An exception that goes would bring back what its groups have; it stays as a 0 then.
-                let back = without_own(&stored, &place.pair, &in_groups(&index, direction, first, second));
-                let value = (back != 0.0).then_some(0.0);
-                changes.push(Change { master: id.clone(), first: f.clone(), second: sd.clone(), value });
-                if value.is_some() { "set" } else { "removed" }
+                let others = spellings.get(&place.pair).into_iter().flatten().cloned();
+                changes.extend(std::iter::once((f.clone(), sd.clone())).chain(others).map(|(first, second)| Change {
+                    master: id.clone(),
+                    first,
+                    second,
+                    value: None,
+                }));
+                "removed"
             } else {
                 "dropped"
             };

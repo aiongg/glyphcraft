@@ -82,6 +82,9 @@ fn kerning_load_pair_list_and_step_pair_list_walk_the_rows() {
     assert!(run(&mut app, "kerning.loadPairList", json!({"text": "A V", "reset": true})).is_err());
     assert!(run(&mut app, "kerning.setPairListMode", json!({"mode": "words"})).is_err());
     assert_eq!(app.view.kerning_review, before);
+    // A pair without a value of its own shows what its groups give.
+    run(&mut app, "kerning.loadPairList", json!({"text": "V e\n", "list": "pairs"})).unwrap();
+    assert_eq!(app.models.pairs_phrases.rows[0].value, Some(-80.0));
     // Reset brings back the built-in list.
     run(&mut app, "kerning.loadPairList", json!({"reset": true, "list": "pairs"})).unwrap();
     assert!(app.models.pairs_phrases.rows.len() >= 20 && app.models.pairs_phrases.source.is_none());

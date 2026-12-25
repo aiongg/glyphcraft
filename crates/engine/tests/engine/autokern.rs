@@ -96,11 +96,12 @@ fn value(out: &Value, left: &str, right: &str) -> f64 {
 
 #[test]
 fn kerning_auto_kern_goes_toward_the_reference_gap_with_its_options() {
-    // n has 60 units each side, i has 20, v 30 at its top corners alone.
+    // n has 60 units each side, i has 20; v and w reach 120 and 30 from theirs at the top corners alone.
     let mut s = Session::with_document();
     draw(&mut s, "n", &[rect(60.0, 0.0, 440.0, 500.0)], 500.0);
     draw(&mut s, "i", &[rect(20.0, 0.0, 80.0, 500.0)], 100.0);
-    draw(&mut s, "v", &[v_shape(30.0)], 460.0);
+    draw(&mut s, "v", &[v_shape(120.0)], 550.0);
+    draw(&mut s, "w", &[v_shape(30.0)], 460.0);
     let pairs = json!([["n", "i"], ["n", "v"], ["n", "n"]]);
     let out = undo_restores(&mut s, "kerning.autoKern", json!({"pairs": pairs, "round": 1}));
     let targets = &out["targets"]["m01"];
@@ -130,9 +131,12 @@ fn kerning_auto_kern_goes_toward_the_reference_gap_with_its_options() {
     // Smaller than the least value: dropped.
     let out = run(&mut s, "kerning.autoKern", json!({"pairs": pairs, "minKern": 400, "keepExisting": false}));
     assert_eq!((&row(&out, "n", "v")["result"], kern(&s, "n", "v")), (&json!("removed"), None));
-    // Touching measures the closest approach under a slope: n v stand 90 apart at v's top corner, n n 120.
-    let out = run(&mut s, "kerning.autoKern", json!({"pairs": [["n", "v"]], "touching": true, "apply": false}));
-    assert!((out["pairs"][0]["gap"].as_f64().unwrap() - 90.0).abs() < 5.0 && value(&out, "n", "v") > 0.0, "{out}");
+    // n w is open as well, but its corners already stand 90 apart: it stops near 70% of the 120 of n n.
+    let near = value(&run(&mut s, "kerning.autoKern", json!({"pairs": [["n", "w"]], "round": 1, "apply": false})), "n", "w");
+    assert!((-8.0..=-5.0).contains(&near), "{near}");
+    // Touching measures the closest approach under a slope: n w stand 90 apart, n n 120.
+    let out = run(&mut s, "kerning.autoKern", json!({"pairs": [["n", "w"]], "touching": true, "apply": false}));
+    assert!((out["pairs"][0]["gap"].as_f64().unwrap() - 90.0).abs() < 5.0 && value(&out, "n", "w") > 0.0, "{out}");
     assert_eq!(kern(&s, "n", "v"), None, "a preview stores nothing");
     // Glyph lists make every pair of the two; the most one height counts, in units or x-heights.
     let lists = |more: Value| {
@@ -197,7 +201,9 @@ fn kerning_auto_kern_counts_and_stores_values_through_groups() {
     let mut s = Session::with_document();
     serif_capitals(&mut s);
     for (new, from) in [("Aacute", "A"), ("W", "V")] {
-        run(&mut s, "glyph.newGlyph", json!({"name": new}));
+        if new == "Aacute" {
+            run(&mut s, "glyph.newGlyph", json!({"name": new}));
+        }
         run(&mut s, "path.addPath", json!({"glyph": new, "nodes": [{"x": 5, "y": 0}, {"x": 695, "y": 0}, {"x": 350, "y": 700}]}));
         run(&mut s, "spacing.setWidth", json!({"glyphs": [new], "value": 700}));
         let command = if from == "A" { "kerning.setRightGroup" } else { "kerning.setLeftGroup" };
@@ -237,10 +243,48 @@ fn kerning_auto_kern_counts_and_stores_values_through_groups() {
     run(&mut s, "kerning.autoKern", json!({"pairs": [["Aacute", "W"]], "keepExisting": false, "minKern": 1000}));
     assert_eq!(applied(&mut s, "Aacute", "W"), Some(0.0));
 
-    // Pairs & Phrases reads the same values.
+    // kerning.reviewRows reads the same values.
     let rows = s.query("kerning.reviewRows", &json!({"text": "A V\nAacute W\n", "propose": {"keepExisting": false}})).unwrap();
     assert_eq!((&rows["rows"][0]["value"], &rows["rows"][1]["value"]), (&json!(-176.0), &json!(0.0)));
     assert_eq!(rows["rows"][0]["proposed"]["value"], json!(shown));
+}
+
+/// A pair without a value to give ends at 0 on the canvas whatever else is stored, before the call or by it.
+#[test]
+fn kerning_auto_kern_dropped_pairs_let_no_other_value_through() {
+    for stored in [
+        json!([["A", "@V", -10], ["@A", "V", -50]]),
+        json!([["A", "V", -10], ["@A", "@V", -50]]),
+        json!([["A", "V", -10]]),
+        json!([["@A", "@V", -50]]),
+        json!([["@A", "V", -50], ["@A", "@V", -30]]),
+    ] {
+        let mut s = Session::with_document();
+        serif_capitals(&mut s);
+        run(&mut s, "kerning.setRightGroup", json!({"glyphs": ["A", "H"], "group": "A"}));
+        run(&mut s, "kerning.setLeftGroup", json!({"glyphs": ["V"], "group": "V"}));
+        for pair in stored.as_array().unwrap() {
+            run(&mut s, "kerning.setPair", json!({"left": pair[0], "right": pair[1], "value": pair[2]}));
+        }
+        let p = json!({"pairs": [["A", "V"]], "keepExisting": false, "minKern": 1000});
+        let out = run(&mut s, "kerning.autoKern", p);
+        let now = s.query("kerning.getPair", &json!({"left": "A", "right": "V"})).unwrap()["value"].as_f64().unwrap_or(0.0);
+        assert_eq!(now, 0.0, "{stored}: {out}");
+    }
+    // The exception is dropped (it would loosen) in the call that gives its groups a value.
+    let mut s = Session::with_document();
+    serif_capitals(&mut s);
+    run(&mut s, "glyph.newGlyph", json!({"name": "Aacute"}));
+    draw(&mut s, "Aacute", &[rect(0.0, 0.0, 700.0, 700.0)], 700.0);
+    run(&mut s, "kerning.setRightGroup", json!({"glyphs": ["A", "Aacute"], "group": "A"}));
+    run(&mut s, "kerning.setPair", json!({"left": "Aacute", "right": "V", "value": -10}));
+    let p = json!({"pairs": [["A", "V"], ["Aacute", "V"]], "keepExisting": false, "onlyCloser": true});
+    let out = run(&mut s, "kerning.autoKern", p.clone());
+    assert!(value(&out, "@A", "V") < 0.0 && kern(&s, "Aacute", "V") == Some(0.0), "{out}");
+    // One of the pairs asked for skipped: the stored pair it comes to stays.
+    let mut p = p;
+    p["skip"] = json!([{"left": "A", "right": "V", "master": "m01"}]);
+    assert_eq!(row(&run(&mut s, "kerning.autoKern", p), "@A", "V")["result"], "skipped");
 }
 
 #[test]
@@ -259,7 +303,6 @@ fn kerning_auto_kern_skips_marks_and_joined_letters_and_measures_heights_the_fon
         run(&mut s, "glyph.newGlyph", json!({"name": name}));
         draw(&mut s, name, &[rect(20.0, 0.0, 180.0, 300.0)], 200.0);
     }
-    run(&mut s, "glyph.newGlyph", json!({"name": "space"}));
     let p = json!({"pairs": [["A", "acutecomb"], ["A", "space"]], "apply": false});
     let out = run(&mut s, "kerning.autoKern", p);
     assert_eq!((out["pairs"].as_array().unwrap().len(), out["skipped"].as_array().unwrap().len()), (0, 2), "{out}");
