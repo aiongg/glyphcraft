@@ -8,9 +8,12 @@
 //! |---|---|
 //! | A place that can be shown, whatever was asked for | [`Stand::fitted`] |
 //! | The same, held by the master that stands there | [`Stand::settled`] |
+//! | The same place once the masters or axes changed | [`Stand::carried`] |
 //! | The font as it is there | [`crate::places::PlaceCx::view_at`] |
 
-use glyphcraft_model::{Font, Master, axes};
+use std::sync::Arc;
+
+use glyphcraft_model::{Axis, Font, Master, axes};
 
 use super::weights::{APART, Weight};
 
@@ -122,15 +125,33 @@ impl Stand {
         }
         to
     }
+
+    /// Where one stands once the masters or the axes went from those of `before` to those of `now`. At a master one goes along
+    /// with it. Elsewhere the values stay, each with its axis whatever its place among the others is; on a new axis it is where
+    /// the font starts from.
+    pub fn carried(&self, before: &Font, now: &Font) -> Stand {
+        if let Some(there) = self.master.as_ref().and_then(|id| Stand::at_master(now, id)) {
+            return there;
+        }
+        let values = if Arc::ptr_eq(&before.axes, &now.axes) {
+            self.values.clone()
+        } else {
+            // Of several axes with one tag each goes by its number among them.
+            let old = |(i, axis): (usize, &Axis)| {
+                let nth = now.axes.iter().take(i).filter(|other| other.tag == axis.tag).count();
+                let there = before.axes.iter().zip(&self.values).filter(|(other, _)| other.tag == axis.tag).nth(nth);
+                // What is no number is fitted to where the font starts from.
+                there.map_or(f64::NAN, |(_, v)| *v)
+            };
+            now.axes.iter().enumerate().map(old).collect()
+        };
+        Stand { values, master: None }.fitted(now)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
-
-    use std::sync::Arc;
-
-    use glyphcraft_model::Axis;
 
     use super::*;
 
@@ -192,5 +213,29 @@ mod tests {
         assert_eq!(at(&[400.0], Some("m1")).fitted(&font), at(&[], Some("m1")));
         assert_eq!(at(&[], Some("gone")).fitted(&font), at(&[], Some("m0")), "where the font starts from");
         assert_eq!(at(&[], None).settled(&font), Stand::home(&font));
+    }
+
+    #[test]
+    fn a_place_goes_along_with_its_master_and_stays_elsewhere() {
+        let before = font(&["wght", "opsz"], &[&[400.0, 18.0], &[700.0, 18.0], &[400.0, 72.0]]);
+        let now = |tags: &[&str], places: &[&[f64]]| font(tags, places);
+        let bold = Stand::at_master(&before, "m1").unwrap();
+        let between = at(&[500.0, 60.0], None);
+        // Bold goes to 800, past nobody; what stands between stays.
+        let heavier = now(&["wght", "opsz"], &[&[400.0, 18.0], &[800.0, 18.0], &[400.0, 72.0]]);
+        assert_eq!(bold.carried(&before, &heavier), at(&[800.0, 18.0], Some("m1")));
+        assert_eq!(between.carried(&before, &heavier), between);
+        // A master that comes to stand where one is takes nobody along.
+        let there = now(&["wght", "opsz"], &[&[400.0, 18.0], &[500.0, 60.0], &[400.0, 72.0]]);
+        assert_eq!(between.carried(&before, &there), at(&[500.0, 60.0], None));
+        // The axes in another order, a new one, and one that is gone.
+        let turned = now(&["opsz", "wdth", "wght"], &[&[18.0, 100.0, 400.0], &[18.0, 100.0, 700.0], &[72.0, 50.0, 400.0]]);
+        assert_eq!(between.carried(&before, &turned), at(&[60.0, 100.0, 500.0], None));
+        let one = now(&["wght"], &[&[400.0], &[450.0]]);
+        assert_eq!(between.carried(&before, &one), at(&[450.0], None));
+        // The master is gone: the place stays, as far as the others reach.
+        let mut less = now(&["wght", "opsz"], &[&[400.0, 18.0], &[700.0, 18.0], &[400.0, 72.0]]);
+        Arc::make_mut(&mut less.masters).remove(1);
+        assert_eq!(bold.carried(&before, &less), at(&[400.0, 18.0], None));
     }
 }

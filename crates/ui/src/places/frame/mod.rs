@@ -54,7 +54,6 @@ use craft::ui::runtime::windows::WindowHost;
 use craft::ui::shell::{AppShell, ShellDialogsCx as _, Slot as ShellSlot};
 use craft_ext::ui::runtime::keys::gate::writes;
 use egui::{Event, Id, Key, Modifiers, Rect, Ui, pos2, vec2};
-use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_model::axes;
 use serde_json::{Value, json};
 
@@ -449,9 +448,9 @@ impl Places {
     }
 
     /// The font at any place on its axes ([`Rows::view`]). `None` while none is open.
-    pub fn view_at(&self, app: &mut GlyphCraftApp, stand: &Stand) -> Option<View> {
-        let session = RefCell::new(&mut app.session);
-        Some(self.rows.view(self.doc.as_ref()?, &self.store, stand, || session.borrow_mut().designspace().ok()))
+    pub fn view_at(&self, stand: &Stand) -> Option<View> {
+        let doc = self.doc.as_ref()?;
+        Some(self.rows.view(doc, &self.store, stand, || doc.space()))
     }
 
     /// The side whose place counts for what shows on a side, `true` for the second. A side that shows Edit has its own, that of
@@ -499,11 +498,8 @@ impl Places {
         self.part_rows();
         let Some(doc) = self.doc_of(second).cloned() else { return };
         let Some(along) = doc.along else { return };
-        let mut row = |beside: &weights::Beside| {
-            let session = &mut app.session;
-            doc.standing(beside, &[], || session.designspace().ok())
-        };
-        let Some((beside, there)) = doc.stand_at(location, &mut row) else { return };
+        let row = |beside: &weights::Beside| doc.standing(beside, &[]);
+        let Some((beside, there)) = doc.stand_at(location, row) else { return };
         let there = if *there.stands() == beside { there } else { row(&beside) };
         let Some(weight) = nearest_along(&there.weights, axes::design_value(location, along), along) else { return };
         let view = View { doc: there, weight, store: Rc::clone(&self.store) };
@@ -1074,8 +1070,7 @@ impl Places {
         }
         self.languages.show(doc.id, file);
         let own = self.apart.take().map(|Apart { beside, doc: old }| {
-            let session = &mut app.session;
-            let doc = doc.standing(&beside, std::slice::from_ref(&old), || session.designspace().ok());
+            let doc = doc.standing(&beside, std::slice::from_ref(&old));
             (Apart { beside, doc }, old)
         });
         go_on(&mut self.first.focus, old.as_ref(), &doc);

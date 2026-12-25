@@ -40,7 +40,6 @@ pub mod tokens;
 pub mod used;
 pub mod weights;
 
-use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -775,14 +774,12 @@ impl PlaceCx<'_> {
     /// The font at any place on its axes ([`Rows::view`]). It holds nothing: [`PlaceCx::view`] stays where it is.
     pub fn view_at(&mut self, stand: &Stand) -> View {
         let (rows, View { doc, store, .. }) = (self.rows, &self.view);
-        let session = RefCell::new(&mut self.app.session);
-        rows.view(doc, store, stand, || session.borrow_mut().designspace().ok())
+        rows.view(doc, store, stand, || doc.space())
     }
 
     /// The font with its row of weights at `beside` ([`Doc::standing`]), the row taken from one of `known` where it can be.
     pub fn standing(&mut self, beside: &Beside, known: &[Rc<Doc>]) -> Rc<Doc> {
-        let session = &mut self.app.session;
-        self.view.doc.standing(beside, known, || session.designspace().ok())
+        self.view.doc.standing(beside, known)
     }
 
     /// Holds the weight of `view`, whose row may stand at another place on the axes: the row of the window goes there at once.

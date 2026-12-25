@@ -46,6 +46,8 @@ pub struct Doc {
     pub passing: Option<usize>,
     /// The other axes there are drawings along, with the place of the row on each.
     pub scales: Rc<Vec<Scale>>,
+    /// What the rows are blended in, as the masters and axes are here; `None` where they give none.
+    space: Option<Arc<Designspace>>,
     beside: Beside,
     /// The place the row has whatever else is there ([`super::rows`]).
     held: Option<Held>,
@@ -158,13 +160,14 @@ impl Doc {
                 (Rc::new(Order::of(&font, &props, data.as_deref())), Rc::new(Charmap::new(&font)))
             }
         };
-        let same_weights = old.filter(|o| o.is_row(beside, None) && o.has_row_of(&font));
-        let Shared { weights, start, names, along, passing, scales } = match same_weights {
+        let same_masters = old.filter(|o| o.has_row_of(&font));
+        let space = match same_masters {
+            Some(o) => o.space.clone(),
+            None => (!font.axes.is_empty()).then(|| session.designspace().ok()).flatten(),
+        };
+        let Shared { weights, start, names, along, passing, scales } = match same_masters.filter(|o| o.is_row(beside, None)) {
             Some(o) => Shared::of(o),
-            None => {
-                let space = (!font.axes.is_empty()).then(|| session.designspace().ok()).flatten();
-                Shared::new(weights::of(&font, space.as_deref(), beside, None))
-            }
+            None => Shared::new(weights::of(&font, space.as_deref(), beside, None)),
         };
         let kerning = session.kern_index().ok();
         let facts = Facts { weights: weights.len() > 1 || !scales.is_empty() };
@@ -182,6 +185,7 @@ impl Doc {
             along,
             passing,
             scales,
+            space,
             beside: beside.clone(),
             held: None,
             order,
@@ -201,8 +205,8 @@ impl Doc {
 
     /// The same font with its row of weights at `beside`: what a line reads that stands at another place on the axes than
     /// the window. All but the row is shared. The row, and where nothing changed since the whole, is that of one of `known`
-    /// which stands there; else it is made in `space`.
-    pub fn standing(self: &Rc<Doc>, beside: &Beside, known: &[Rc<Doc>], space: impl FnOnce() -> Option<Arc<Designspace>>) -> Rc<Doc> {
+    /// which stands there; else it is made.
+    pub fn standing(self: &Rc<Doc>, beside: &Beside, known: &[Rc<Doc>]) -> Rc<Doc> {
         if self.is_row(beside, None) {
             return Rc::clone(self);
         }
@@ -210,7 +214,7 @@ impl Doc {
         if let Some(there) = there.filter(|doc| doc.is_state_of(self)) {
             return Rc::clone(there);
         }
-        let row = there.map_or_else(|| Shared::new(weights::of(&self.font, space().as_deref(), beside, None)), |doc| Shared::of(doc));
+        let row = there.map_or_else(|| Shared::new(weights::of(&self.font, self.space.as_deref(), beside, None)), |doc| Shared::of(doc));
         Rc::new(self.on(row, beside, None))
     }
 
@@ -237,6 +241,7 @@ impl Doc {
             along,
             passing,
             scales,
+            space: self.space.clone(),
             beside: beside.clone(),
             held: held.cloned(),
             order: Rc::clone(&self.order),
@@ -244,6 +249,11 @@ impl Doc {
             map: Rc::clone(&self.map),
             window: self.window.clone(),
         }
+    }
+
+    /// What a row of this font is blended in ([`Made::new`]).
+    pub fn space(&self) -> Option<Arc<Designspace>> {
+        self.space.clone()
     }
 
     /// Whether its row stands at `beside` and has `held` in it.
@@ -289,6 +299,7 @@ impl Doc {
             along: None,
             passing: None,
             scales: Rc::default(),
+            space: None,
             beside: Beside::default(),
             held: None,
             order: Rc::default(),
