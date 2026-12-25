@@ -179,7 +179,9 @@ Rules for writing one ([decision 0004](decisions/0004-commands.md)):
   `.on_showing_tab(…)` in its table, and asks `Session::shown_tab` for the tab, which knows none for a command without
   that. A window keeps its tabs itself: by itself such a command gets the window's (`ON_LIVE_TAB` in
   `crates/ui/src/canvas/text/commands.rs`, `Session::lend_tab`) or is refused with the reason (`NOT_HERE`), and as a step
-  it is refused. A new one goes on one of these two lists.
+  it is refused. A new one goes on one of these two lists. No command reads the engine's tab strip in another way
+  (`Session::showing_tab`, `edit_tabs`, `text_tabs`, `DEFAULT_TAB`) but those that a window runs itself: a test in
+  `crates/engine/tests/engine/edit_tabs.rs` holds the list of the functions that do.
 
 ## Tools (L4)
 
