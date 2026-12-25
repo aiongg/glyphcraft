@@ -1507,16 +1507,23 @@ pub(super) fn cut_with_line_as(s: &mut Session, v: &Value, command: &'static str
             let input = Input::new(shapes, |i| chosen.as_ref().is_none_or(|c| c.contains(&i)));
             apply_with(shapes, input, TIME_LIMIT, move |c| {
                 let cuts = po::find_cuts(&c, from, to)?;
-                Ok((Done::rewired(po::cut_at(&c, &cuts, step)?), cuts))
+                Ok((Done::rewired(po::cut_at(&c, &cuts, step)?), (cuts, c)))
             })
             .map_err(|m| p.bad(m))
         })?;
-        let Some((picked, cuts)) = done else { return Ok(None) };
+        let Some((picked, (cuts, here))) = done else { return Ok(None) };
         if let Some(plan) = &plan {
-            plan.apply(font, &p, |_, parts| {
-                let cuts = cuts.clone();
-                let chosen = chosen_paths(Some(&t), parts.shapes)?;
-                let input = Input::new(parts.shapes, |i| chosen.as_ref().is_none_or(|c| c.contains(&i)));
+            let input = |shapes: &[Shape]| -> Op<Input> {
+                let chosen = chosen_paths(Some(&t), shapes)?;
+                Ok(Input::new(shapes, |i| chosen.as_ref().is_none_or(|c| c.contains(&i))))
+            };
+            let carried = plan.carry_cut(font, &p, |layer| {
+                let there = input(layer.parts(t.side).shapes)?.contours;
+                cuts.carried((from, to), &here, &there, step).map_err(|e| e.to_string())
+            })?;
+            plan.apply(font, &p, |id, parts| {
+                let cuts = carried.get(id).cloned().unwrap_or_default();
+                let input = input(parts.shapes)?;
                 apply(parts.shapes, input, TIME_LIMIT, move |c| Ok(Done::rewired(po::cut_at(&c, &cuts, step)?))).map(|_| ())
             })?;
         }

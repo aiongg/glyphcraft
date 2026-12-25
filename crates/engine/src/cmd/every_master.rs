@@ -114,6 +114,10 @@ const SETTLED: &[(&str, &str)] = &[
     ("segmentComponent.add", "segmentComponent.add"),
 ];
 
+/// The settled commands that change nothing when the others can't take them, not even the layer in hand: cut in one master alone, a
+/// glyph has no weights between them.
+const ALL_OR_NONE: &[&str] = &[PASTE, "path.addNodesAtLine", "path.cutWithLine", "path.openAtLine"];
+
 /// The commands that mean the same on each master built the same way, by the same indices and values.
 const REPEATED: &[&str] = &[
     "anchor.add",
@@ -818,8 +822,8 @@ impl EveryMaster {
                 self.because(&reply);
                 Ok(reply)
             }
-            // On its own, the layer in hand would get the shape of the master that was copied.
-            Err(e) if id == PASTE => Err(e),
+            // Pasted on its own, the layer in hand would get the shape of the master that was copied.
+            Err(e) if ALL_OR_NONE.contains(&id) => Err(e),
             Err(e) => {
                 // The command cannot be done with the others in view, or not at all: then this fails as well.
                 let reply = s.execute(id, &Value::Object(alone.clone()))?;
