@@ -1603,7 +1603,7 @@ fn stub_cmap4(font: &FontRef, warnings: &mut Vec<String>) -> std::result::Result
         return write_fonts::dump_table(&cmap).map_err(|e| e.to_string());
     };
     let ch = char::from_u32(c).ok_or_else(|| format!("U+{c:04X} is not a character"))?;
-    let cmap = Cmap::from_mappings([(ch, gid)]).map_err(|e| e.to_string())?;
+    let cmap = crate::cmap::table(vec![(ch, gid)], warnings).map_err(|e| e.to_string())?;
     write_fonts::dump_table(&cmap).map_err(|e| e.to_string())
 }
 

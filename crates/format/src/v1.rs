@@ -34,6 +34,7 @@ pub struct Font {
     #[serde(default)]
     version_minor: u16,
     masters: Vec<Master>,
+    #[serde(deserialize_with = "glyphcraft_model::read_glyphs")]
     glyphs: Vec<Glyph>,
     #[serde(flatten)]
     extra: JsonExtra,

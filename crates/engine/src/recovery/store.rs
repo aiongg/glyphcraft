@@ -7,11 +7,13 @@
 //! gone. The folder is private to its owner (mode 0700 on Unix). The layout is the one the suite's other apps use.
 
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::PoisonError;
 use std::time::{Duration, SystemTime};
 
+use glyphcraft_format::FormatError;
 use glyphcraft_model::SourceFormat;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -22,8 +24,9 @@ use crate::OpenedThrough;
 pub const FOLDER: &str = "Recovery";
 /// Largest sidecar read.
 const MAX_SIDECAR: u64 = 1 << 20;
-/// A temporary file of an interrupted write is removed once it has been left this long.
-const ORPHAN_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+/// A temporary file of an interrupted write is removed, as a run starts, once nothing was written to it for this long. A
+/// write of another run goes on all the time.
+const ORPHAN_AGE: Duration = Duration::from_secs(10 * 60);
 /// Most entries of the folder looked at.
 const MAX_ENTRIES: usize = 100_000;
 
@@ -107,8 +110,9 @@ impl Store {
                 std::fs::TryLockError::WouldBlock => std::io::Error::new(std::io::ErrorKind::WouldBlock, "the lock of this run is held"),
             });
         }
-        sweep_temporary(&dir);
-        Ok(Store { dir, run, adopted: Mutex::new(HashMap::new()), instance, lock })
+        let store = Store { dir, run, adopted: Mutex::new(HashMap::new()), instance, lock };
+        sweep_temporary(&store.dir);
+        Ok(store)
     }
 
     pub fn dir(&self) -> &Path {
@@ -121,15 +125,15 @@ impl Store {
         adopted.get(&id).cloned().unwrap_or_else(|| format!("doc-{}-{id}", self.run))
     }
 
-    /// Writes document `id`'s copy in place of its last one.
-    pub fn write(&self, id: u64, meta: &Meta, bytes: &[u8]) -> std::io::Result<()> {
+    /// Writes document `id`'s copy in place of its last one, which stays until `content` has written the new one whole.
+    pub fn write(&self, id: u64, meta: &Meta, content: impl FnOnce(&mut dyn Write) -> Result<u64, FormatError>) -> Result<(), FormatError> {
         create_private_dir(&self.dir)?;
         let key = self.key(id);
         let mut meta = meta.clone();
         meta.extension = clean_extension(&meta.extension);
-        craft_atomic::atomic_write(&self.dir.join(format!("{key}.{}", meta.extension)), bytes)?;
+        glyphcraft_format::stage(&self.dir.join(format!("{key}.{}", meta.extension)), content)?;
         let json = serde_json::to_vec(&Sidecar { meta, instance: Some(self.instance.clone()) }).map_err(std::io::Error::other)?;
-        craft_atomic::atomic_write(&self.dir.join(format!("{key}.json")), &json)
+        Ok(craft_atomic::atomic_write(&self.dir.join(format!("{key}.json")), &json)?)
     }
 
     /// Removes document `id`'s copy: it was saved or closed.
@@ -294,8 +298,7 @@ fn create_private_dir(dir: &Path) -> std::io::Result<()> {
     builder.create(dir)
 }
 
-/// Removes the temporary files of interrupted writes that were last touched [`ORPHAN_AGE`] ago, far longer than any
-/// write, so a write of another run in progress is never touched.
+/// Removes the temporary files of interrupted writes that were last touched [`ORPHAN_AGE`] ago or longer.
 fn sweep_temporary(dir: &Path) {
     let Ok(read) = std::fs::read_dir(dir) else { return };
     for e in read.flatten().take(MAX_ENTRIES) {

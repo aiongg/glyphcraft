@@ -23,6 +23,7 @@ const LISTED: &[(&str, usize, &str)] = &[
     ("engine/src/external_autohint.rs", 4, "a scratch folder of its own, which no request reaches"),
     ("engine/src/glyph_data.rs", 2, CHECKED),
     ("engine/src/image_carry.rs", 1, "compares what a write that passed check_write replaces"),
+    ("engine/src/include_files.rs", 1, "opens a file that passed check_write for writing and closes it, to learn whether the system lets it"),
     ("engine/src/io.rs", 5, "stamps, and what stands where a save goes"),
     ("engine/src/macros.rs", 1, OWN),
     ("engine/src/recovery/copies.rs", 2, OWN),
@@ -50,6 +51,7 @@ const OPENS: &[&str] = &[
     "OpenOptions::new(",
     "Command::new(",
     "craft_atomic::",
+    "glyphcraft_format::stage(",
 ];
 
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
