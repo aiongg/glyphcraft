@@ -57,6 +57,7 @@ craft::ui::words! {
         loops: "glyphcraftSide.loops" = "Glyphs already linked";
         locked: "glyphcraftSide.locked" = "Sidebearing locked";
         kept: template "glyphcraftSide.kept" = "Kept as a number: {value}";
+        lacks: template "glyphcraftSide.lacks" = "{letter}: no layer at this weight";
     }
 }
 
@@ -249,7 +250,7 @@ impl Form {
                 None => {
                     let has = |name: &str, master: &str, side: Side| {
                         let glyph = base.font.glyph(name)?;
-                        glyph_metric(&base.font, glyph, glyph.layer(master)?, links::field(side)).ok().flatten()
+                        glyph_metric(&base.font, glyph, links::layer(glyph, master)?, links::field(side)).ok().flatten()
                     };
                     links::release(&base.font, &[me], has, SideWords::english().unlink_step.as_str())
                 }
@@ -262,6 +263,14 @@ impl Form {
     fn move_to(&mut self, turn: Turn<f64>, here: &Here<'_>, cx: &mut PlaceCx<'_>, words: &SideWords) {
         if !matches!(turn, Turn::To(_) | Turn::Done(_)) || self.from.is_none() {
             self.from = Some((here.base.clone(), here.now));
+        }
+        let stop = sides::stopped(&here.base, &here.kind, &here.weight, here.name, &[here.side]);
+        if let Some(stop) = stop {
+            if matches!(turn, Turn::Begin | Turn::Put(_)) {
+                say_stop(&stop, cx, words);
+            }
+            self.from = None;
+            return;
         }
         if matches!(turn, Turn::Begin | Turn::Put(_)) {
             tell_between(here, cx, words);
@@ -298,9 +307,17 @@ impl Form {
     }
 }
 
+/// Says why no change gives the number.
+fn say_stop(stop: &sides::Stop, cx: &mut PlaceCx<'_>, words: &SideWords) {
+    match stop {
+        sides::Stop::Locked => cx.say(words.locked.as_str()),
+        sides::Stop::Lacks(name) => cx.say(words.lacks.fill(&[("letter", &cx.view.doc.show(name))])),
+    }
+}
+
 /// At a place between drawings, says which of them a change goes to.
 fn tell_between(here: &Here<'_>, cx: &mut PlaceCx<'_>, words: &SideWords) {
-    let names = here.weight.between(&here.base.font).join(", ");
+    let names = links::named(&here.base.font, &here.weight, here.name).join(", ");
     if !names.is_empty() {
         cx.say(words.changed_in.fill(&[("weights", &names)]));
     }
@@ -324,6 +341,9 @@ fn enter(text: &str, here: &Here<'_>, cx: &mut PlaceCx<'_>, words: &SideWords) {
     };
     // A number takes the place of a multiple, also one that is the same.
     if delta.abs() > 1e-6 || base.links.of(name, *side).is_some_and(|link| link.scaled) {
+        if let Some(stop) = sides::stopped(base, kind, weight, name, &[*side]) {
+            return say_stop(&stop, cx, words);
+        }
         tell_between(here, cx, words);
         cx.edit(sides::shift(base, kind, weight, name, *side, delta, SideWords::english().change.as_str()));
     }
