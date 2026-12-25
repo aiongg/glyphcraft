@@ -5,10 +5,15 @@
 //! the monitors (`embed::listed_monitors`), and floating dock windows are placed against no monitor. It also keeps
 //! eframe's renderer to itself, so an app cannot name the adapter it draws with. [`run`] is the same runner over craft's
 //! public pieces with both. In craft, `app::run` would list the monitors itself and hand `make` the adapter.
+//!
+//! The files macOS asks the app to open (Finder, Open With, a drop on the Dock icon) and its request to quit reach
+//! [`ShellApp::opened`] as with craft's runner. The files of the command line do not: the app reads its own arguments.
 
 use std::error::Error;
-use std::sync::{Arc, PoisonError};
+use std::sync::{Arc, OnceLock, PoisonError};
 
+use craft::host::Wake;
+use craft::platform::open::{FileIntake, OsRequests, listen};
 use craft::ui::InstallSpec;
 use craft::ui::fonts::{I18nScripts, UiFonts};
 use craft::ui::runtime::env::SystemReader;
@@ -52,12 +57,35 @@ pub fn run<A: ShellApp + 'static>(
     }
     let options = native_options(&spec);
     let title = spec.app_id.clone();
-    eframe::run_native(&title, options, Box::new(create(spec, make)))
+    // Before the event loop starts, so that the request that launched the app is caught.
+    let requests = Requests::listen();
+    eframe::run_native(&title, options, Box::new(create(spec, requests, make)))
+}
+
+/// What the system asks of the running app. A request that arrives before the window exists is taken in its first frame.
+struct Requests {
+    intake: FileIntake,
+    ctx: Arc<OnceLock<Context>>,
+    _listening: OsRequests,
+}
+
+impl Requests {
+    fn listen() -> Requests {
+        let ctx: Arc<OnceLock<Context>> = Arc::default();
+        let woken = Arc::clone(&ctx);
+        let (intake, sender) = FileIntake::new(Wake::new(move || {
+            if let Some(ctx) = woken.get() {
+                ctx.request_repaint();
+            }
+        }));
+        Requests { intake, ctx, _listening: listen(sender) }
+    }
 }
 
 /// eframe's `App` over a `ShellApp`, as craft's own driver is.
 struct Driver<A> {
     app: A,
+    requests: Requests,
 }
 
 impl<A: ShellApp> eframe::App for Driver<A> {
@@ -71,6 +99,10 @@ impl<A: ShellApp> eframe::App for Driver<A> {
     fn logic(&mut self, ctx: &Context, frame: &mut eframe::Frame) {
         if let Some(seconds) = frame.info().cpu_usage {
             ctx.data_mut(|data| data.insert_temp(Id::unique(LAST_FRAME), seconds));
+        }
+        let requests = self.requests.intake.take();
+        if !requests.is_empty() {
+            self.app.opened(ctx, requests);
         }
         self.app.logic(ctx);
         let now = motion::now();
@@ -89,6 +121,7 @@ impl<A: ShellApp> eframe::App for Driver<A> {
 /// Installs the runtime on eframe's context, puts the root window within reach, then builds the app with `make`.
 fn create<A: ShellApp + 'static>(
     spec: AppSpec,
+    requests: Requests,
     make: impl FnOnce(&Context, Option<Adapter>) -> A + 'static,
 ) -> impl FnOnce(&eframe::CreationContext<'_>) -> Result<Box<dyn eframe::App>, Box<dyn Error + Send + Sync>> {
     move |cc| {
@@ -96,6 +129,7 @@ fn create<A: ShellApp + 'static>(
         if let (Some(window), Some(saved)) = (cc.winit_window(), &saved) {
             restore_position_with_defaults(window, saved, &spec.defaults);
         }
+        let _ = requests.ctx.set(cc.egui_ctx.clone());
         let ctx = cc.egui_ctx.clone();
         let system = SystemReader::start(move || ctx.request_repaint());
         let mut install = InstallSpec::new(spec.shell_info, embed::listed_monitors(cc)).placement(spec.placement).system(system).app_id(spec.app_id);
@@ -116,7 +150,7 @@ fn create<A: ShellApp + 'static>(
             let info = state.adapter.get_info();
             Adapter { backend: info.backend.to_str().to_owned(), name: info.name }
         });
-        Ok(Box::new(Driver { app: make(&cc.egui_ctx, adapter) }))
+        Ok(Box::new(Driver { app: make(&cc.egui_ctx, adapter), requests }))
     }
 }
 

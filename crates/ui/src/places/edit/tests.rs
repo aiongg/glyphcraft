@@ -84,7 +84,13 @@ fn opened(session: Session, at: serde_json::Value) -> TestApp {
     t
 }
 
-/// What stands in the texts now, the offered one last.
+/// How many texts have a label on the canvas, the offered one among them.
+fn labels(t: &mut TestApp) -> usize {
+    let all = t.ok("ui.elements", json!({"limit": 2000}));
+    all["elements"].as_array().unwrap().iter().filter(|e| e["label"].as_str().is_some_and(|name| name.starts_with("Move Line"))).count()
+}
+
+/// What stands in the person's texts now, without the offered one.
 fn written(t: &TestApp) -> Vec<String> {
     let state = crate::places::frame::work::whole("edit", t.app.places.as_ref().unwrap().first.made["edit"].as_ref());
     let texts = state["texts"]["texts"].clone();
@@ -849,7 +855,7 @@ fn resize(t: &mut TestApp, size: &str) {
 }
 
 /// What one has in hand stays where it is on the screen when the text gets another size or weight. That is the held letter,
-/// also after the view was brought near it. With the caret or nothing, another size keeps the beginning of the line, and
+/// also after the view was brought near it, while the line has room on the paper. With the caret or nothing, another size keeps the beginning of the line, and
 /// another weight the middle of the text.
 #[test]
 fn a_change_of_the_look_leaves_what_one_has_in_hand_in_place() {
@@ -871,6 +877,10 @@ fn a_change_of_the_look_leaves_what_one_has_in_hand_in_place() {
             if near {
                 t.ok("engine.execute", json!({"command": "view.zoomToActiveLayer", "params": {}}));
                 t.frames(3);
+            } else if hand == "letter" {
+                // Room for a larger line: the view follows one that grows out of the paper.
+                let at = foot(&t);
+                swipe(&mut t, at, vec2(0.0, 80.0));
             }
             let (before, size) = (if begins { start(&mut t) } else { foot(&t) }, stands(&t).0);
             match hand {
@@ -1587,13 +1597,11 @@ fn a_letter_no_text_has_is_offered_in_a_line_of_its_own() {
     key(&mut t, "Escape", json!({}));
     go(&mut t, json!({"place": "edit", "glyph": "H", "fit": false}));
     t.frames(4);
-    let texts = written(&t);
-    assert!(texts.len() == 2 && texts[0] == "nn" && texts[1].contains('H'), "{texts:?}");
+    assert_eq!((written(&t), labels(&mut t), held(&t)), (vec!["nn".to_string()], 2, "H".to_string()));
     go(&mut t, json!({"place": "edit", "glyph": "p", "fit": false}));
     t.frames(4);
-    let texts = written(&t);
-    assert!(texts.len() == 2 && texts[1].contains('p'), "the next one takes its place: {texts:?}");
-    assert!(saved(&mut t, "offer").contains('p'), "what shows is what the file holds");
+    assert_eq!((written(&t), labels(&mut t), held(&t)), (vec!["nn".to_string()], 2, "p".to_string()), "the next one takes its place");
+    assert!(!saved(&mut t, "offer").contains('p'), "nobody wrote it");
 }
 
 /// The word another place shows comes along, also where a text here has the letter; a text that has the word is used.
@@ -1609,12 +1617,16 @@ fn a_letter_opened_from_a_word_stands_in_that_word() {
     t.frames(6);
     let focus = |t: &TestApp| t.app.places.as_ref().unwrap().first.focus.clone();
     assert_eq!((&*focus(&t).glyph, focus(&t).weight), ("n", 2));
-    assert!(saved(&mut t, "word").contains("hon"));
-    let before = written(&t);
+    assert_eq!((written(&t), labels(&mut t)), (vec!["nn".to_string()], 2));
     go(&mut t, at);
     t.frames(6);
     assert_eq!(&*focus(&t).glyph, "n");
-    assert_eq!(written(&t), before, "nothing is offered twice");
+    assert_eq!(labels(&mut t), 2, "nothing is offered twice");
+    key(&mut t, "t", json!({}));
+    t.ok("ui.text", json!({"text": "H"}));
+    t.frames(4);
+    let texts = written(&t);
+    assert!(texts.len() == 2 && texts[0] == "nn" && texts[1].replace('H', "") == "hon", "it is the person's once it is written in: {texts:?}");
 }
 
 fn tool(t: &TestApp) -> &'static str {
@@ -2264,7 +2276,7 @@ fn all_masters_stand_over_the_word_which_stays() {
     let (before, had) = (steps(&t), named(&t));
     t.ok("engine.execute", json!({"command": "edit.showAllMasters", "params": {}}));
     t.frames(8);
-    assert_eq!((written(&t), held(&t), steps(&t)), (vec!["noh".to_string(), "o\no".to_string()], "o".to_string(), before));
+    assert_eq!((written(&t), held(&t), steps(&t)), (vec!["noh".to_string()], "o".to_string(), before));
     let focus = t.app.places.as_ref().unwrap().first.focus.clone();
     assert_eq!(named(&t), had.map(|count| count + 1), "each line has its name");
     assert_eq!((&*focus.glyph, focus.weight), ("o", 0));
@@ -2279,7 +2291,7 @@ fn all_masters_stand_over_the_word_which_stays() {
     let next = bold.center().y + up(&t, 250.0) - up(&t, ascender);
     assert!(numbers.bottom() <= next, "{numbers:?} {next}");
     press(&mut t, "Delete Line");
-    assert_eq!((written(&t), held(&t)), (vec!["noh".to_string()], "o".to_string()));
+    assert_eq!((written(&t), held(&t), labels(&mut t)), (vec!["noh".to_string()], "o".to_string(), 1));
     let bad = json!({"command": "edit.showAllMasters", "params": {"glyph": "nothing"}});
     assert!(t.error("engine.execute", bad).contains("nothing"), "a letter the font lacks");
 }
@@ -2362,14 +2374,13 @@ fn escape_lets_go_and_stays() {
 /// With Select, Escape lets go of the letter and takes no line away.
 #[test]
 fn escape_takes_no_line_away() {
-    let mut t = edit_of(with_text("no", 200.0));
+    let mut t = edit_of(with_text("no", 100.0));
     go(&mut t, json!({"place": "edit", "glyph": "H", "fit": false}));
     t.frames(4);
-    let before = written(&t);
-    assert_eq!(before.len(), 2);
+    assert_eq!(labels(&mut t), 2);
     key(&mut t, "Escape", json!({}));
     t.frames(4);
-    assert_eq!(written(&t), before);
+    assert_eq!((written(&t), labels(&mut t)), (vec!["no".to_string()], 2));
 }
 
 /// The numbers under the held letter go out of sight with it, above and below.

@@ -111,7 +111,7 @@ fn a_font_with_fewer_glyphs_shapes_the_kept_letters_as_the_full_font() {
         removed.remove_glyph(name).unwrap();
     }
     let mut kept = full.clone();
-    let items = full.glyphs.iter().filter(|g| !gone.contains(g.name.as_str())).map(|g| Plist::String(g.name.clone())).collect();
+    let items = full.glyphs.iter().filter(|g| !gone.contains(g.name.as_str())).map(|g| Plist::String(g.name.clone().into())).collect();
     Arc::make_mut(&mut kept.info).params.0.push(Param::new("Keep Glyphs", Plist::Array(Array { items, ..Default::default() })));
 
     type Make = fn(&Font) -> Compiled;

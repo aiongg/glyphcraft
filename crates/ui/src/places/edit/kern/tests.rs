@@ -697,11 +697,11 @@ fn the_walk_through_a_line_of_members_steps_over_the_pairs_turned_round() {
     let mut t = started(font(), "n", "o");
     run(&mut t, "kerning.setRightGroup", json!({"glyphs": ["n", "h"], "group": "n"}));
     press(&mut t, "Add Line with Group Members");
-    // To the last gap of the last line, then one back.
+    // The line reads h o n o. To its last gap, then one back, over the pair turned round.
     for _ in 0..40 {
         key(&mut t, "ArrowDown", json!({}));
     }
-    assert_eq!(held(&mut t), "ho");
-    key(&mut t, "ArrowUp", json!({}));
     assert_eq!(held(&mut t), "no");
+    key(&mut t, "ArrowUp", json!({}));
+    assert_eq!(held(&mut t), "ho");
 }

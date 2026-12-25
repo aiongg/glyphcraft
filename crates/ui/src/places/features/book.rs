@@ -280,7 +280,8 @@ struct Key {
     features: Arc<Features>,
     order: Rc<Order>,
     entry: EntryKey,
-    filed: bool,
+    /// The feature stands in no entry, and this counts the readings of the included files.
+    filed: Option<u64>,
 }
 
 /// What is known of a feature that is no entry, beside its rules.
@@ -309,9 +310,9 @@ pub struct Book {
 }
 
 impl Book {
-    /// Reads what is wanted of `entry`, or of the feature of that name that stands in no entry (`filed`); whether the rules
-    /// may be others than before.
-    pub fn sync(&mut self, entry: &EntryKey, filed: bool, cx: &mut PlaceCx<'_>) -> bool {
+    /// Reads what is wanted of `entry`, or of the feature of that name that stands in no entry; whether the rules may be
+    /// others than before. `filed`: how often the included files were read, for a feature that is no entry.
+    pub fn sync(&mut self, entry: &EntryKey, filed: Option<u64>, cx: &mut PlaceCx<'_>) -> bool {
         let (features, order) = (Arc::clone(&cx.view.doc.font.features), Rc::clone(&cx.view.doc.order));
         let same = self
             .key
@@ -323,7 +324,7 @@ impl Book {
             }
             return false;
         }
-        let stays = self.key.as_ref().is_some_and(|k| k.entry == *entry && k.filed == filed);
+        let stays = self.key.as_ref().is_some_and(|k| k.entry == *entry && k.filed.is_some() == filed.is_some());
         self.key = Some(Key { features, order, entry: entry.clone(), filed });
         self.beyond = Beyond::default();
         self.pages.clear();
@@ -353,12 +354,12 @@ impl Book {
             EntryKind::Prefix => params.extend(key.entry.params()),
             EntryKind::Class => return,
         }
-        if key.filed {
+        if key.filed.is_some() {
             params.insert("included".to_string(), json!(true));
         }
         // What cannot be read is an empty page, so that it is not asked for in every pass.
         let reply = cx.query(RULES, &Value::Object(params));
-        if key.filed {
+        if key.filed.is_some() {
             self.beyond = match &reply {
                 Ok(reply) => Beyond { file: optional(reply, "file"), code: text(reply, "code"), refused: None },
                 Err(message) => Beyond { refused: Some(message.to_string()), ..Beyond::default() },
