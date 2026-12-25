@@ -21,8 +21,9 @@ use crate::cmd::preview_line::Place;
 use crate::preview_shapers::{build_options, shaper_of};
 use crate::{EngineError, Result, Session};
 
-/// Builds kept: a row of weights has one each in a font whose code reads the axes.
-const MAX_BASES: usize = 16;
+/// Builds kept. In a font whose code reads the axes each place that shows has one, and a canvas has up to 40 lines, each at a
+/// place of its own: with fewer builds than places the oldest would go before all are there, and none would ever be done.
+const MAX_BASES: usize = 48;
 /// Most builds of one call: of the first master, of the place itself, and of the font as it is when a kept build of the
 /// place follows it in structure alone.
 const MAX_BUILDS: usize = 4;
