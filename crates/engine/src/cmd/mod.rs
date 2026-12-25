@@ -234,6 +234,7 @@ pub mod transform;
 mod transform_layers;
 mod transform_metrics;
 mod vertical_metrics;
+pub mod web_page;
 mod weight_kinks;
 mod weight_stems;
 mod widths;
@@ -637,6 +638,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     export_check::specs,
     export_settings::specs,
     export_setup::specs,
+    web_page::specs,
     test_install::specs,
     all_masters::specs,
     export_results::specs,

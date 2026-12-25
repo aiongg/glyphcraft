@@ -61,6 +61,17 @@ spacing. At the left are a search over every field and the pages; a sign stands 
 - The panel with tabs opens for `tab: masters`, `exports` and `features`, and from Window › More. It alone has the order of
   parameters, copying and pasting of rows, and As Exported.
 
+## The test page of an export
+
+With the option "Test page for the web", Export (`release/files.rs`) writes `Family-Test.html` beside the font files:
+`file.exportWebPage` runs last, over the files that were written, and `glyphcraft_proof::WebPage` makes the page. The page
+has no script. It links the fonts by relative paths, WOFF2 first, so it moves together with them. The button and the list
+count it like a font file. After a stop, or when no font was written, there is no new page and an older one stays. If the
+page can't be made, the fonts stay and the message stands under Last Export. The window passes the words of the page, the
+names of the features and the sample text, in the language of the app; an agent that runs the command gets English words
+and a sample from the letters of the font. "Open Test Page" goes through `Opener::open_page`, which opens only an HTML file
+that exists.
+
 ## Typed feature code
 
 What is typed in the code of an entry stays in the window until the font has it. `app/typed.rs` states the rule and has all of
