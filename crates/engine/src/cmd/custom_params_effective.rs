@@ -577,7 +577,10 @@ fn move_row(s: &mut Session, p: &Value) -> Result<Value> {
         let rows = params.0.len();
         for (key, n) in [("row", from), ("toIndex", to)] {
             if n >= rows {
-                return Err(p.bad(format!("{at} has {rows} custom parameter row(s), counted from 0; `{key}` {n} is past them")));
+                return Err(p.bad(format!(
+                    "{at} has {rows} {custom}, counted from 0; `{key}` {n} is past them",
+                    custom = glyphcraft_model::noun(rows, "custom parameter row", "custom parameter rows")
+                )));
             }
         }
         let param = params.0.remove(from);

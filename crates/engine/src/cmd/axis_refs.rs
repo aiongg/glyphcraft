@@ -271,7 +271,7 @@ pub(super) fn edit_tagged_data(font: &mut Font, edit: TagEdit, origin: f64) -> V
     if gone > 0 {
         notes.push(format!(
             "{gone} {cross} moved only the removed axis, or sat away from its default, went with it",
-            cross = glyphcraft_model::noun(gone, "cross-axis mapping that", "cross-axis mapping(s) that")
+            cross = glyphcraft_model::noun(gone, "cross-axis mapping that", "cross-axis mappings that")
         ));
     }
     if let TagEdit::Rename { tag, to } = edit {
@@ -307,7 +307,12 @@ pub(super) fn remove_location_labels(font: &mut Font, tag: &str, home: f64) -> O
         l.location.retain(|(t, _)| t != tag);
     }
     let gone = count - labels.len();
-    (gone > 0).then(|| format!("{gone} location label(s) that sat away from the removed axis's default went with it"))
+    (gone > 0).then(|| {
+        format!(
+            "{gone} {location} that sat away from the removed axis's default went with it",
+            location = glyphcraft_model::noun(gone, "location label", "location labels")
+        )
+    })
 }
 
 /// Returns how many mappings went with the axis.

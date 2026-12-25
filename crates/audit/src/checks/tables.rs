@@ -644,9 +644,10 @@ pub(crate) fn cmap_format_12(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sin
         let left_out: Vec<u32> = bmp.difference(&full).copied().collect();
         if !left_out.is_empty() {
             let msg = format!(
-                "The format 12 subtable ({platform}, {encoding}) leaves out {} code point(s) that the format 4 subtable maps: {}.",
+                "The format 12 subtable ({platform}, {encoding}) leaves out {} {code} that the format 4 subtable maps: {}.",
                 left_out.len(),
-                code_point_list(left_out.iter().copied())
+                code_point_list(left_out.iter().copied()),
+                code = glyphcraft_model::noun(left_out.len(), "code point", "code points")
             );
             sink.push(Hit::new("unmapped-from-4", msg).data("count", left_out.len() as f64).place(at()));
         }
@@ -1843,14 +1844,15 @@ pub(crate) fn points_outside_bbox(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mu
         let Some(&&(x, y)) = bad.first() else { continue };
         let name = namer.name(gid);
         let msg = format!(
-            "{name} has {} point(s) outside its stored bounding box ({}, {}, {}, {}), first at ({}, {}). Usually the outline lacks points at its extremes.",
+            "{name} has {} {point} outside its stored bounding box ({}, {}, {}, {}), first at ({}, {}). Usually the outline lacks points at its extremes.",
             bad.len(),
             num(x0),
             num(y0),
             num(x1),
             num(y1),
             num(x),
-            num(y)
+            num(y),
+            point = glyphcraft_model::noun(bad.len(), "point", "points")
         );
         sink.push(
             Hit::new("points-out-of-bounds", msg)
