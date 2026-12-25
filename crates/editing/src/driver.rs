@@ -22,18 +22,19 @@
 //! [`ToolSession::call`] is the JSON face the headless MCP backend and the control channel route: `edit.tool.select`,
 //! `edit.tool.list`, `edit.pointer`, `edit.key`, `edit.selection` and `edit.command` (`docs/control-protocol.md`).
 
+use glyphcraft_engine::cmd::transform::tool_origin;
 use glyphcraft_engine::events::HostEvent;
 use glyphcraft_engine::model::LayerSide;
 use glyphcraft_engine::shortcuts::{self, Chord, Custom, Place};
-use glyphcraft_engine::view_state::ViewSwitches;
+use glyphcraft_engine::view_state::{OriginMode, ViewSwitches};
 use glyphcraft_engine::{Session, find_command};
 use glyphcraft_geom::Point;
 use glyphcraft_tools::handles::Handles;
 use glyphcraft_tools::hint_drag::HintLayout;
 use glyphcraft_tools::toolbox::Keyboard;
 use glyphcraft_tools::{
-    Action, Context, Invocation, Key, KeyEvent, Modifiers, Output, Overlay, PointerEvent, PointerKind, Selection, TOOLS, ToolSettings, Toolbox, View,
-    ViewChange,
+    Action, Context, Invocation, Key, KeyEvent, Modifiers, Output, Overlay, PointerEvent, PointerKind, Scene, Selection, TOOLS, ToolSettings,
+    Toolbox, View, ViewChange,
 };
 use serde_json::{Value, json};
 
@@ -52,8 +53,8 @@ pub const MAX_POINTER_EVENTS: usize = 10_000;
 const MAX_MODIFIER_NAMES: usize = 8;
 /// The id of the command that makes a tool current.
 const SELECT_TOOL: &str = "tool.select";
-/// The Rotate and Scale tools' click: the window keeps the reference point in its Palette state, a headless session
-/// in [`Options::reference`].
+/// The Rotate and Scale tools' click: the window keeps the origin in its Palette state, a headless session in the engine's
+/// tool state, whose point [`Options::reference`] follows.
 const SET_ORIGIN: &str = "transform.setOrigin";
 /// The tool that puts the edit view in text mode.
 const TEXT_TOOL: &str = "text";
@@ -247,10 +248,11 @@ impl ToolSession {
     pub fn sync(&mut self, session: &mut Session) {
         let hints_shown = self.options.show_hints;
         self.options.follow(session.view_switches());
-        // The reference point is one value with `transform.setOrigin`'s.
+        // The reference point is one value with `transform.setOrigin`'s; one that is given is the origin from then on.
         if std::mem::take(&mut self.options.placed_reference) {
             let point = self.options.reference.map(|p| [p.x, p.y]);
-            if point != session.tool_state().palette.transform.point
+            let now = &session.tool_state().palette.transform;
+            if (point != now.point || (point.is_some() && now.mode != OriginMode::Reference))
                 && let Err(e) = session.execute(SET_ORIGIN, &json!({"point": point}))
             {
                 self.status = Some(e.to_string());
@@ -273,13 +275,27 @@ impl ToolSession {
                 focus: self.edit.focus.take(),
             };
         }
-        if self.kept.sync(session, &mut self.edit, self.scene_options).is_some() {
-            // Another glyph, layer or side: a gesture in progress ends without touching the new one.
-            let _ = self.toolbox.cancel();
+        if let Some(before) = self.kept.sync(session, &mut self.edit, self.scene_options) {
+            let document = session.active().map(|d| d.id);
+            let elsewhere = before.target.is_some_and(|target| target.document != document);
+            // Another font, glyph, layer or side: a gesture in progress ends without touching the new one.
+            let mut left = self.toolbox.cancel();
             self.handles.reset();
-            self.image_sizes.clear();
             if self.before.take().is_some() && session.interaction().is_some() {
                 let _ = session.cancel();
+            }
+            // What leaving finishes, such as a contour drawn so far, goes where it was drawn: its command names the
+            // glyph and the layer, but not the document.
+            left.actions.retain(|action| matches!(action, Action::Run { .. }));
+            if elsewhere && !left.actions.is_empty() {
+                self.status = Some(crate::selection::NOT_ADDED.to_string());
+            } else if !left.actions.is_empty() {
+                // What it adds is not selected where one is now.
+                let selection = self.kept.selection.clone();
+                if let Some(error) = self.apply(session, left).pop() {
+                    self.status = Some(error);
+                }
+                self.kept.selection = selection;
             }
         }
         if self.before.is_some() && session.interaction().is_none() {
@@ -339,6 +355,11 @@ impl ToolSession {
     pub fn select_tool(&mut self, session: &mut Session, id: &str) -> Result<Report, String> {
         let before = self.seen();
         self.sync(session);
+        // The tool that is left adds what it has drawn to the layer as it is now. Without an edited glyph there is no layer.
+        let _ = self.run_tool(session, |toolbox, _, cx| {
+            toolbox.follow(cx.scene);
+            Output::default()
+        });
         let switch = self.toolbox.select(id)?;
         // A drag on the image or a gradient knob ends with the tool.
         let stale = self.handles.cancel();
@@ -492,9 +513,9 @@ impl ToolSession {
         })
     }
 
-    /// The settings the tools work with: the screen distances of the canvas, arrow steps and curve tension from the
-    /// font, drag aids from the user settings.
-    fn settings(&self, session: &Session, font: &glyphcraft_engine::model::Font) -> ToolSettings {
+    /// The settings the tools work with on `scene`: the screen distances of the canvas, arrow steps and curve tension from
+    /// the font, drag aids from the user settings, and the session's origin of the transformations.
+    fn settings(&self, session: &Session, font: &glyphcraft_engine::model::Font, scene: &Scene<'_>) -> ToolSettings {
         let curve_tension = crate::target::active_master(font, &self.edit)
             .map_or(glyphcraft_tools::rapid::DEFAULT_TENSION, |m| glyphcraft_engine::cmd::tension::master_tension(font, &m.id));
         let mut settings = ToolSettings {
@@ -507,6 +528,11 @@ impl ToolSession {
         .with_font(font)
         .with_drag_aids(|id| session.settings().get(id).ok());
         self.options.apply_to(&mut settings);
+        if self.toolbox.goes_about_origin() {
+            let data = session.glyph_data().ok();
+            let origin = session.tool_state().palette.transform.origin_param();
+            settings.origin = tool_origin(&origin, font, data.as_deref(), scene, &self.kept.selection);
+        }
         settings.event_time = self.event_time;
         settings.drag_follows = self.drag_follows;
         settings
@@ -531,7 +557,7 @@ impl ToolSession {
             scene.compat_ends = compat_ends(font, &self.edit);
         }
         scene.tt_badges = badges;
-        let settings = self.settings(session, font);
+        let settings = self.settings(session, font, &scene);
         let cx = Context { scene: &scene, view: self.view, selection: &self.kept.selection, settings };
         Ok(f(&mut self.toolbox, &mut self.handles, &cx))
     }
@@ -659,12 +685,10 @@ impl ToolSession {
             return Ok(());
         }
         if invocation.id == SET_ORIGIN {
-            // `point: [x, y]` places the reference point, `point: null` removes it.
-            let mut options = self.options.clone();
-            if let Some(point) = invocation.params.get("point") {
-                options.set_from(&json!({"reference": point})).map_err(|e| format!("{SET_ORIGIN}: {e}"))?;
-            }
-            self.options = options;
+            session.execute(SET_ORIGIN, &invocation.params).map_err(|e| e.to_string())?;
+            // The session has the point, whatever the options were given before.
+            self.options.placed_reference = false;
+            self.options.follow_tools(session.tool_state());
             return Ok(());
         }
         if invocation.id == SELECT_TOOL {

@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::string_slice)]
 
+use glyphcraft_model::PerAxis;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -290,8 +291,8 @@ fn masters_missing_number_values_read_zero() {
     font.numbers =
         Arc::new(vec![NumberDef { name: "gap".into(), extra: Default::default() }, NumberDef { name: "kern".into(), extra: Default::default() }]);
     font.masters = Arc::new(vec![
-        Master { id: "a".into(), name: "A".into(), location: vec![100.0], number_values: vec![10.0], ..Master::default() },
-        Master { id: "b".into(), name: "B".into(), location: vec![900.0], number_values: vec![30.0, 4.0], ..Master::default() },
+        Master { id: "a".into(), name: "A".into(), location: PerAxis::as_read(vec![100.0]), number_values: vec![10.0], ..Master::default() },
+        Master { id: "b".into(), name: "B".into(), location: PerAxis::as_read(vec![900.0]), number_values: vec![30.0, 4.0], ..Master::default() },
     ]);
     let axes = FeatureAxes::from_font(&font);
     assert_eq!(axes.masters[0].numbers, vec![("gap".to_string(), 10.0), ("kern".to_string(), 0.0)]);
@@ -392,6 +393,118 @@ fn a_condition_past_the_axis_ends_is_cut_to_the_axis() {
     // Nothing is left of the axis: the rules never apply.
     let never = of("1000 < wght");
     assert!(!never.text.contains("sub a by b") && never.warnings.len() == 1, "{}", never.text);
+}
+
+/// The external range of a condition's limits, and the external coordinate of a variable value's place, on every kind of map.
+#[test]
+fn limits_and_places_are_read_through_every_axis_map() {
+    let axis = |map: &[(f64, f64)], (minimum, default, maximum): (f64, f64, f64)| {
+        let m = Mapping::new(map.to_vec(), default);
+        FeatureAxis {
+            tag: "wght".into(),
+            name: "Weight".into(),
+            internal: AxisRange { minimum: m.to_design(minimum), default: m.to_design(default), maximum: m.to_design(maximum) },
+            external: AxisRange { minimum, default, maximum },
+            map: map.to_vec(),
+        }
+    };
+    let rising = [(400.0, 40.0), (800.0, 160.0)];
+    let falling = [(400.0, 160.0), (800.0, 40.0)];
+    let flat_low = [(300.0, 40.0), (400.0, 40.0), (800.0, 160.0)];
+    let flat_high = [(300.0, 40.0), (700.0, 160.0), (800.0, 160.0)];
+    let flat_inside = [(100.0, 20.0), (300.0, 60.0), (500.0, 60.0), (700.0, 100.0)];
+    let falling_low = [(300.0, 160.0), (400.0, 160.0), (800.0, 40.0)];
+    let falling_high = [(300.0, 160.0), (700.0, 40.0), (800.0, 40.0)];
+    let falling_inside = [(100.0, 100.0), (300.0, 60.0), (500.0, 60.0), (700.0, 20.0)];
+    let ends = (400.0, 400.0, 800.0);
+    type Ranges<'a> = &'a [((Option<f64>, Option<f64>), (f64, f64))];
+    // The map, the user range, conditions with their range (inverted: never), and places.
+    type Case<'a> = (&'a [(f64, f64)], (f64, f64, f64), Ranges<'a>, &'a [(f64, f64)]);
+    let cases: [Case<'_>; 9] = [
+        (
+            &[],
+            ends,
+            &[
+                ((Some(600.0), None), (600.0, 800.0)),
+                ((None, Some(600.0)), (400.0, 600.0)),
+                ((Some(500.0), Some(600.0)), (500.0, 600.0)),
+                ((Some(900.0), None), (900.0, 800.0)),
+                ((Some(100.0), Some(900.0)), (400.0, 800.0)),
+            ],
+            &[(400.0, 400.0), (600.0, 600.0), (900.0, 900.0)],
+        ),
+        (
+            &rising,
+            ends,
+            &[
+                ((Some(100.0), None), (600.0, 800.0)),
+                ((None, Some(100.0)), (400.0, 600.0)),
+                ((Some(70.0), Some(100.0)), (500.0, 600.0)),
+                ((Some(100.0), Some(70.0)), (600.0, 500.0)),
+                ((None, Some(30.0)), (400.0, 390.0)),
+            ],
+            &[(40.0, 400.0), (100.0, 600.0), (170.0, 810.0)],
+        ),
+        (
+            &falling,
+            ends,
+            &[
+                ((Some(100.0), None), (400.0, 600.0)),
+                ((None, Some(100.0)), (600.0, 800.0)),
+                ((Some(70.0), Some(100.0)), (600.0, 700.0)),
+                ((Some(100.0), Some(70.0)), (700.0, 600.0)),
+                ((None, Some(30.0)), (810.0, 800.0)),
+                ((Some(170.0), None), (400.0, 390.0)),
+                ((Some(30.0), Some(170.0)), (400.0, 800.0)),
+            ],
+            &[(160.0, 400.0), (100.0, 600.0), (40.0, 800.0)],
+        ),
+        (
+            &flat_low,
+            (350.0, 350.0, 800.0),
+            &[((None, Some(40.0)), (350.0, 400.0)), ((Some(40.0), None), (350.0, 800.0)), ((None, Some(30.0)), (350.0, 290.0))],
+            &[(40.0, 350.0), (100.0, 600.0)],
+        ),
+        (
+            &flat_high,
+            (300.0, 750.0, 750.0),
+            &[((Some(160.0), None), (700.0, 750.0)), ((None, Some(160.0)), (300.0, 750.0))],
+            &[(160.0, 750.0), (100.0, 500.0)],
+        ),
+        (
+            &flat_inside,
+            (100.0, 400.0, 700.0),
+            &[((Some(60.0), None), (300.0, 700.0)), ((None, Some(60.0)), (100.0, 500.0)), ((Some(60.0), Some(60.0)), (300.0, 500.0))],
+            &[(60.0, 400.0), (40.0, 200.0), (80.0, 600.0)],
+        ),
+        (
+            &falling_low,
+            (350.0, 350.0, 800.0),
+            &[((Some(160.0), None), (350.0, 400.0)), ((None, Some(160.0)), (350.0, 800.0))],
+            &[(160.0, 350.0), (100.0, 600.0)],
+        ),
+        (
+            &falling_high,
+            (300.0, 750.0, 750.0),
+            &[((None, Some(40.0)), (700.0, 750.0)), ((Some(40.0), None), (300.0, 750.0))],
+            &[(40.0, 750.0), (100.0, 500.0)],
+        ),
+        (
+            &falling_inside,
+            (100.0, 400.0, 700.0),
+            &[((Some(60.0), None), (100.0, 500.0)), ((None, Some(60.0)), (300.0, 700.0))],
+            &[(60.0, 400.0), (80.0, 200.0), (40.0, 600.0)],
+        ),
+    ];
+    for (map, range, conditions, places) in cases {
+        let axis = axis(map, range);
+        for ((low, high), expected) in conditions {
+            assert_eq!(axis.external_range(*low, *high), *expected, "{map:?} in {range:?}: {low:?} < wght < {high:?}");
+        }
+        for (internal, external) in places {
+            assert_eq!(axis.to_external(*internal), *external, "{map:?} in {range:?}: a place at {internal}");
+        }
+    }
 }
 
 #[test]

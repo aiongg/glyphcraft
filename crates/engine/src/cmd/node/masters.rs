@@ -113,7 +113,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Cut with Line in All Masters",
             [],
             None,
-            "{glyph: name, layer?: id (whose addresses are given; default the first master's), side?, from: [x, y], to: [x, y], shapes?: [index] (default every path)} path.cutWithLine in that layer and, by the same addresses, in every master, intermediate and alternate layer of the glyph with the same shapes and node types, in one undo step; a master or intermediate layer that differs is left alone and listed in `skipped`, and an edit one of them cannot take, or that would leave one incompatible, is refused. Every layer is cut at the places on its paths where the line cuts that layer: the same segments at the same t → {selection, matched: [{glyph, layer}], skipped: [{glyph, layer, reason}]}",
+            "{glyph: name, layer?: id (whose addresses are given; default the first master's), side?, from: [x, y], to: [x, y], shapes?: [index] (default every path)} path.cutWithLine in that layer and, by the same addresses, in every master, intermediate and alternate layer of the glyph with the same shapes and node types, in one undo step; a master or intermediate layer that differs is left alone and listed in `skipped`, and an edit one of them cannot take, or that would leave one incompatible, is refused. Every layer is cut on the segments the line cuts in that layer: at the same t, or, when the cut is level or upright, where a level or upright line crosses them; a layer without such a line refuses the edit → {selection, matched: [{glyph, layer}], skipped: [{glyph, layer, reason}]}",
             has_doc,
             |s, v| pathops::cut_with_line_as(s, v, "path.cutWithLineInAllMasters")
         )

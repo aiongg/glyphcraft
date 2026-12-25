@@ -8,6 +8,7 @@
 //! path is in the memory store (`files.put`), which reading and writing go through; staging a
 //! temporary file beside a target is refused there.
 
+use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 
 use glyphcraft_format::output;
@@ -302,10 +303,7 @@ pub fn extras(kind: InputKind, bytes: &[u8]) -> glyphcraft_container::Extras {
 /// root: a derived output beside the input, or the input itself with `inPlace`, is not a
 /// parameter the command checks before it runs.
 pub fn write_output(path: &Path, bytes: &[u8], req: &OutputRequest) -> Result<()> {
-    check_write(path)?;
-    if req.no_clobber && !req.in_place && glyphcraft_format::output::exists(path) {
-        return Err(EngineError::Io(format!("{} exists and noClobber is set", path.display())));
-    }
+    check_output(path, req)?;
     let created = create_output_dir(req)?;
     let written = glyphcraft_format::write_atomic(path, bytes);
     if written.is_err() {
@@ -313,6 +311,37 @@ pub fn write_output(path: &Path, bytes: &[u8], req: &OutputRequest) -> Result<()
     }
     written?;
     Ok(())
+}
+
+/// Refuses an output file that is a folder, one outside the write root and, with `noClobber`, one
+/// that exists. A command that writes several files asks this about every one of them before it
+/// writes the first.
+pub fn check_output(path: &Path, req: &OutputRequest) -> Result<()> {
+    check_font_output(path, req)?;
+    if crate::io::is_folder(path) {
+        return Err(EngineError::Io(format!("cannot write {}: it is a folder", path.display())));
+    }
+    Ok(())
+}
+
+/// [`check_output`] for a font that can be a folder (a UFO, a `.glyphspackage`).
+pub fn check_font_output(path: &Path, req: &OutputRequest) -> Result<()> {
+    check_write(path)?;
+    if req.no_clobber && !req.in_place && output::exists(path) {
+        return Err(EngineError::Io(format!("{} exists and noClobber is set", path.display())));
+    }
+    Ok(())
+}
+
+/// Runs `write`, which writes several files that belong together. When it fails, the files it wrote,
+/// created or removed on the disk are put back as they were and the folders it made are removed; the
+/// error names any that could not be, and where its original is ([`glyphcraft_format::rollback`]).
+///
+/// What stays off the disk ([`output::diverted`]) is not taken back: a file written to a held place,
+/// which in the browser is every file, keeps the new content, and what a dry run recorded stays
+/// recorded.
+pub fn write_together<T>(write: impl FnOnce() -> Result<T>) -> Result<T> {
+    undone(glyphcraft_format::rollback::atomic(write))
 }
 
 /// Creates the request's `outputDir` when it is missing. Answers the folders this call created,
@@ -329,6 +358,29 @@ pub fn create_output_dir(req: &OutputRequest) -> Result<Vec<PathBuf>> {
         return Err(EngineError::Io(format!("cannot create {}: {e}", dir.display())));
     }
     Ok(missing)
+}
+
+/// The key under which two output paths that can name the same file meet: some file systems
+/// ignore case.
+pub fn same_file_key(path: &Path) -> String {
+    path.to_string_lossy().to_lowercase()
+}
+
+/// What two outputs of one run have in common when they can be one file. With `in_place` each is an
+/// input that exists under its own name, so names that differ only in case are two files; names a
+/// command makes up are not told apart by case ([`same_file_key`]).
+pub fn output_key(out: &Path, in_place: bool) -> PathBuf {
+    let place = resolved(out);
+    if in_place { place } else { same_file_key(&place).into() }
+}
+
+/// Notes `out` among the outputs of a command that names a file after each of its `what`. The
+/// reason to refuse it when another of them goes to the same file ([`same_file_key`]).
+pub fn claim_output(claimed: &mut HashSet<String>, out: &Path, what: &str) -> std::result::Result<(), String> {
+    if claimed.insert(same_file_key(&resolved(out))) {
+        return Ok(());
+    }
+    Err(format!("two {what} would both be written to {} (names that differ only in upper and lower case count as one file)", out.display()))
 }
 
 /// `path` made absolute, with its longest existing part canonicalized (links followed) and the
@@ -480,23 +532,20 @@ fn write_tree(root: &Path, target: &Path, files: &std::collections::BTreeMap<Str
     Ok(())
 }
 
-/// Moves every staged output into place. A staged folder is swapped in: the folder it replaces
-/// is moved aside first, then removed. If one cannot be moved, the ones after it are discarded and
-/// those before it put back as they were; the error names any that could not be.
+/// Moves every staged output into place. If one cannot be moved, the ones after it are discarded and
+/// those before it put back as they were ([`write_together`]).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn commit(staged: &[Staged]) -> Result<()> {
-    undone(glyphcraft_format::rollback::atomic(|| move_all(staged)))
+    write_together(|| move_all(staged))
 }
 
 /// The error of a failed [`glyphcraft_format::rollback::atomic`] run, naming what was not put back.
-#[cfg(not(target_arch = "wasm32"))]
-pub(super) fn undone<T>(run: std::result::Result<T, (EngineError, Vec<PathBuf>)>) -> Result<T> {
+fn undone<T>(run: std::result::Result<T, (EngineError, Vec<glyphcraft_format::rollback::Left>)>) -> Result<T> {
     run.map_err(|(e, left)| {
         if left.is_empty() {
             return e;
         }
-        let left: Vec<String> = left.iter().map(|p| p.display().to_string()).collect();
-        EngineError::Io(format!("{e}; these files were changed and could not be put back: {}", left.join(", ")))
+        EngineError::Io(format!("{e}; {}", glyphcraft_format::rollback::names(&left)))
     })
 }
 
@@ -510,31 +559,12 @@ fn move_all(staged: &[Staged]) -> Result<()> {
         if output::diverted(&s.target) {
             continue;
         }
-        let moved = if s.folder { swap_folder(s) } else { std::fs::rename(&s.temp, &s.target) };
-        if let Err(e) = moved {
+        if let Err(e) = output::put(&s.temp, &s.target) {
             discard(staged.get(i..).unwrap_or_default());
             return Err(EngineError::Io(format!("cannot write {}: {e}", s.target.display())));
         }
         glyphcraft_format::written::record(&s.target);
     }
-    Ok(())
-}
-
-/// Puts a staged folder in place of its target, which is set aside and removed once the new
-/// folder is there; when the move fails, the old folder is put back.
-#[cfg(not(target_arch = "wasm32"))]
-fn swap_folder(s: &Staged) -> std::io::Result<()> {
-    if std::fs::symlink_metadata(&s.target).is_err() {
-        return std::fs::rename(&s.temp, &s.target);
-    }
-    let name = s.target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "instance".into());
-    let aside = s.target.with_file_name(format!(".{name}.{}.old", std::process::id()));
-    std::fs::rename(&s.target, &aside)?;
-    if let Err(e) = std::fs::rename(&s.temp, &s.target) {
-        let _ = std::fs::rename(&aside, &s.target);
-        return Err(e);
-    }
-    let _ = std::fs::remove_dir_all(&aside);
     Ok(())
 }
 

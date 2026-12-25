@@ -178,7 +178,10 @@ fn read(font: &Font, shown: &str, bdf: Option<&[u8]>, record: Option<&[u8]>, war
     strike.glyphs.retain(|g| font.glyph(&g.glyph).is_some());
     let gone = had.saturating_sub(strike.glyphs.len());
     if gone > 0 {
-        warnings.push(format!("{shown}: {gone} bitmaps of glyphs the font no longer has were dropped"));
+        warnings.push(format!(
+            "{shown}: {gone} {bitmaps} dropped",
+            bitmaps = glyphcraft_model::noun(gone, "bitmap of a glyph the font no longer has was", "bitmaps of glyphs the font no longer has were")
+        ));
         let kept: HashSet<String> = strike.glyphs.iter().map(|g| g.glyph.clone()).collect();
         let mut cut = 0usize;
         for g in &mut strike.glyphs {
@@ -187,7 +190,10 @@ fn read(font: &Font, shown: &str, bdf: Option<&[u8]>, record: Option<&[u8]>, war
             cut += before.saturating_sub(g.references.len());
         }
         if cut > 0 {
-            warnings.push(format!("{shown}: {cut} references to those bitmaps were dropped"));
+            warnings.push(format!(
+                "{shown}: {cut} {references} dropped",
+                references = glyphcraft_model::noun(cut, "reference to those bitmaps was", "references to those bitmaps were")
+            ));
         }
     }
     strike.check()?;
@@ -215,7 +221,10 @@ fn from_bdf(font: &Font, shown: &str, file: &BitmapFont, warnings: &mut Vec<Stri
         }
     }
     if left_out > 0 {
-        warnings.push(format!("{shown}.bdf: {left_out} bitmaps match no glyph of their own and were dropped"));
+        warnings.push(format!(
+            "{shown}.bdf: {left_out} {bitmaps} dropped",
+            bitmaps = glyphcraft_model::noun(left_out, "bitmap matches no glyph of its own and was", "bitmaps match no glyph of their own and were")
+        ));
     }
     strike
 }

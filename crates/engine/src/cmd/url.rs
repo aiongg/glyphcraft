@@ -104,7 +104,11 @@ impl Warnings {
 
     fn finish(mut self) -> Vec<String> {
         if self.dropped > 0 {
-            self.list.push(format!("{} more warnings were left out", self.dropped));
+            self.list.push(format!(
+                "{} {warnings} left out",
+                self.dropped,
+                warnings = glyphcraft_model::noun(self.dropped, "more warning was", "more warnings were")
+            ));
         }
         self.list
     }

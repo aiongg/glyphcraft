@@ -420,7 +420,7 @@ struct Plan<'a> {
 /// Builds each job's font and stages it beside its output; answers the result entries.
 fn write_all(p: &Params<'_>, input: &Path, req: &OutputRequest, plan: &Plan<'_>, jobs: &[Job], staged: &mut Vec<Staged>) -> Result<Vec<Value>> {
     let Plan { font, ds, set, ext, stamp, dir } = *plan;
-    let mut outs: Vec<PathBuf> = Vec::new();
+    let mut claimed = std::collections::HashSet::with_capacity(jobs.len());
     let mut results = Vec::with_capacity(jobs.len());
     for job in jobs {
         let inst = font.instances.get(job.index).ok_or_else(|| p.bad("an instance is missing"))?;
@@ -444,9 +444,7 @@ fn write_all(p: &Params<'_>, input: &Path, req: &OutputRequest, plan: &Plan<'_>,
             }
             req.output_dir.clone().unwrap_or_else(|| dir.to_path_buf()).join(format!("{stem}.{ext}"))
         };
-        if outs.contains(&out) {
-            return Err(p.bad(format!("two instances would both be written to {}", out.display())));
-        }
+        file_io::claim_output(&mut claimed, &out, "instances").map_err(|e| p.bad(e))?;
         file_io::check_write(&out)?;
         if req.no_clobber && glyphcraft_format::output::exists(&out) {
             return Err(EngineError::Io(format!("{} exists and noClobber is set", out.display())));
@@ -459,7 +457,6 @@ fn write_all(p: &Params<'_>, input: &Path, req: &OutputRequest, plan: &Plan<'_>,
                 obj.insert("postscriptName".into(), json!(ps));
             }
         }
-        outs.push(out);
         results.push(entry);
     }
     Ok(results)
@@ -718,6 +715,17 @@ pub(in crate::cmd) mod tests {
         let made = glyphcraft_tables::read(&std::fs::read(&out).unwrap(), 0).unwrap();
         assert_eq!(made.get(GPOS), Some(expected.as_slice()), "layoutOnly: the interpolated GPOS");
         assert_eq!(made.get(*b"glyf"), masters[0].get(*b"glyf"), "layoutOnly: the base master's outlines");
+
+        // Two instances whose names differ only in case are one file on some file systems.
+        let regular = "{\naxesValues = (\n400\n);\nname = Regular;\n}\n";
+        let text = glyphs_source(-50, -110);
+        assert!(text.contains(regular), "{text}");
+        let two = dir.join("Two.glyphs");
+        std::fs::write(&two, text.replace(regular, &format!("{},\n{}", regular.trim_end(), regular.replace("Regular", "REGULAR")))).unwrap();
+        let params = json!({ "input": two, "all": true, "layoutOnly": true, "masterFinder": "master_ttf/{stem}.ttf", "outputDir": dir.join("two") });
+        let refused = s.execute("font.instantiate", &params).unwrap_err().to_string();
+        assert!(refused.contains("both be written to"), "{refused}");
+        assert!(!dir.join("two").exists(), "a refused run writes nothing");
 
         let out = dir.join("bin.ttf");
         s.execute(

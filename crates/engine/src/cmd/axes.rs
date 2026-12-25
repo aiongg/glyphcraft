@@ -31,9 +31,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use glyphcraft_fontinfo::target;
-use glyphcraft_model::axes::{AXIS_LOCATION, AXIS_MAPPINGS, VIRTUAL_MASTER, design_value, number_value};
+use glyphcraft_model::axes::{AXIS_LOCATION, AXIS_MAPPINGS, VIRTUAL_MASTER, number_value};
 use glyphcraft_model::plist::{Dict, Str, Value as Plist};
-use glyphcraft_model::{Axis, AxisRule, Font, Instance, MAX_AXIS_VALUES, MAX_COORDINATE, MAX_NAME_LEN, Params as ModelParams};
+use glyphcraft_model::{Axes, Axis, Font, Instance, MAX_AXIS_VALUES, MAX_COORDINATE, MAX_NAME_LEN, Params as ModelParams, PerAxis};
 use serde_json::{Map, json};
 
 use super::axis_refs::{self, TagEdit};
@@ -105,7 +105,7 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "font.axes.remove",
-            "Remove Axis",
+            "Delete Axis",
             [],
             None,
             "{axis: index|tag|name} delete an axis and its coordinate from every master, instance, virtual master, intermediate layer and alternate range, with its axis parameter entries, Local Interpolation values, cross-axis mapping values, interpolation curves and component locations. A cross-axis mapping whose input is away from the axis's default goes. An alternate layer left without ranges stays an alternate layer `[]`. Feature code is not changed: the warnings list what names the axis → {removed: {index, name, tag, hidden}, warnings: [string]}",
@@ -117,7 +117,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Reorder Axes",
             [],
             None,
-            "{order: [index|tag]} put the axes in this order, every axis once, each by its index or its tag (a tag two axes share is refused: give indexes); every location, special-layer coordinate and range list and Local Interpolation value is permuted with them, so no location changes. A Local Interpolation without a value for an axis that now comes first takes the export's coordinate there → {axes: [tag], warnings: [string]}",
+            "{order: [index|tag]} put the axes in this order, every axis once, each by its index or its tag (a tag two axes share is refused: give indexes); every location, special-layer coordinate and range list and Local Interpolation value is permuted with them, so no location changes. A Local Interpolation without a value for an axis that now comes first takes the instance's coordinate there → {axes: [tag], warnings: [string]}",
             has_doc,
             reorder
         ),
@@ -316,7 +316,11 @@ fn read_location(p: &Params, font: &Font) -> Result<Vec<(usize, f64)>> {
         Value::Object(map) => {
             let map: &Map<String, Value> = map;
             if map.len() > n {
-                return Err(p.bad(format!("`location` names {} axes; the font has {n}", map.len())));
+                return Err(p.bad(format!(
+                    "`location` names {} {axes}; the font has {n}",
+                    map.len(),
+                    axes = glyphcraft_model::noun(map.len(), "axis", "axes")
+                )));
             }
             for (tag, v) in map {
                 out.push((tag_position(p, font, tag)?, coordinate(p, &format!(".{tag}"), v)?));
@@ -324,7 +328,7 @@ fn read_location(p: &Params, font: &Font) -> Result<Vec<(usize, f64)>> {
         }
         Value::Array(list) => {
             if list.len() > n {
-                return Err(p.bad(format!("`location` has {} entries; the font has {n} axes", list.len())));
+                return Err(p.bad(format!("`location` has more entries than the font has axes: {} against {n}", list.len())));
             }
             for (i, v) in list.iter().enumerate() {
                 if !v.is_null() {
@@ -341,11 +345,11 @@ fn read_location(p: &Params, font: &Font) -> Result<Vec<(usize, f64)>> {
 }
 
 /// `old` in full (one coordinate per axis) with `values` written in.
-fn placed(old: &[f64], axis_count: usize, values: &[(usize, f64)]) -> Vec<f64> {
-    let mut next: Vec<f64> = (0..axis_count).map(|i| design_value(old, i)).collect();
+fn placed(old: &PerAxis<f64>, axes: &Axes, values: &[(usize, f64)]) -> PerAxis<f64> {
+    let mut next = axes.at((0..axes.len()).map(|i| old.design(axes, i)));
     for &(i, v) in values {
-        if let Some(slot) = next.get_mut(i) {
-            *slot = v;
+        if let Some(axis) = axes.get(i) {
+            next.set(axis.id, v);
         }
     }
     next
@@ -356,17 +360,16 @@ fn is_setting(inst: &Instance) -> bool {
 }
 
 /// The bits of a location, with −0 and 0 the same, for grouping equal locations.
-fn location_key(location: &[f64], axis_count: usize) -> Vec<u64> {
-    (0..axis_count).map(|i| design_value(location, i)).map(|v| if v == 0.0 { 0 } else { v.to_bits() }).collect()
+fn location_key(location: &PerAxis<f64>, axes: &[Axis]) -> Vec<u64> {
+    (0..axes.len()).map(|i| location.design(axes, i)).map(|v| if v == 0.0 { 0 } else { v.to_bits() }).collect()
 }
 
 /// One warning for each group of masters that share a location.
 fn shared_location_warnings(font: &Font) -> Vec<String> {
-    let n = font.axes.len();
     let mut groups: Vec<(Vec<u64>, Vec<&str>)> = Vec::new();
     let mut at: HashMap<Vec<u64>, usize> = HashMap::new();
     for m in font.masters.iter() {
-        let key = location_key(&m.location, n);
+        let key = location_key(&m.location, &font.axes);
         match at.get(&key).and_then(|&g| groups.get_mut(g)) {
             Some((_, names)) => names.push(&m.name),
             None => {
@@ -389,93 +392,22 @@ fn shared_location_warnings(font: &Font) -> Vec<String> {
 
 // ── Rewriting locations and parameters ──────────────────────────────────────────────────────────
 
-/// Where each axis of the edited list comes from: `Some(old index)`, or `None` for a new axis.
-pub(super) struct Remap(pub(super) Vec<Option<usize>>);
-
-impl Remap {
-    fn location(&self, old: &[f64]) -> Vec<f64> {
-        self.0.iter().map(|o| o.map_or(NEW_AXIS_VALUE, |i| design_value(old, i))).collect()
+/// Changes the position of every master and instance, but of a variable font setting only one it states.
+fn each_position(font: &mut Font, change: impl Fn(&mut PerAxis<f64>, &Axes)) {
+    for m in Arc::make_mut(&mut font.masters).iter_mut() {
+        change(&mut m.location, &font.axes);
     }
-
-    /// An intermediate layer's coordinates; a missing entry inherits the master's value, so
-    /// trailing ones are left out. A layer that had coordinates keeps at least one entry and so
-    /// stays an intermediate layer.
-    pub(super) fn coordinates(&self, old: &[Option<f64>]) -> Vec<Option<f64>> {
-        if old.is_empty() {
-            return Vec::new();
+    if !font.instances.is_empty() {
+        for inst in Arc::make_mut(&mut font.instances).iter_mut().filter(|inst| !is_setting(inst) || !inst.location.is_empty()) {
+            change(&mut inst.location, &font.axes);
         }
-        let mut out: Vec<Option<f64>> = self.0.iter().map(|o| o.and_then(|i| old.get(i).copied().flatten())).collect();
-        while out.len() > 1 && out.last().is_some_and(Option::is_none) {
-            out.pop();
-        }
-        if out.is_empty() {
-            out.push(None);
-        }
-        out
-    }
-
-    /// An alternate layer's ranges; a missing entry is open. A layer that had ranges keeps at
-    /// least one, so it stays an alternate layer (`[]` when every bound is gone).
-    pub(super) fn rules(&self, old: &[AxisRule]) -> Vec<AxisRule> {
-        if old.is_empty() {
-            return Vec::new();
-        }
-        let mut out: Vec<AxisRule> = self.0.iter().map(|o| o.and_then(|i| old.get(i).copied()).unwrap_or_default()).collect();
-        while out.len() > 1 && out.last().is_some_and(|r| *r == AxisRule::default()) {
-            out.pop();
-        }
-        if out.is_empty() {
-            out.push(AxisRule::default());
-        }
-        out
     }
 }
 
-/// Rewrites the master and instance locations, and with `layers` the special layers'
-/// coordinates and ranges. Glyphs whose layers do not change stay shared.
-fn apply_remap(font: &mut Font, remap: &Remap, layers: bool) {
-    for m in Arc::make_mut(&mut font.masters).iter_mut() {
-        m.location = remap.location(&m.location);
-    }
-    if !font.instances.is_empty() {
-        for inst in Arc::make_mut(&mut font.instances).iter_mut() {
-            if is_setting(inst) && inst.location.is_empty() {
-                continue;
-            }
-            inst.location = remap.location(&inst.location);
-        }
-    }
-    if !layers {
-        return;
-    }
-    for gi in 0..font.glyphs.len() {
-        let Some(g) = font.glyphs.as_arcs().get(gi) else { continue };
-        let changes: Vec<(usize, Vec<Option<f64>>, Vec<AxisRule>)> = g
-            .layers
-            .iter()
-            .enumerate()
-            .filter_map(|(li, l)| {
-                let a = &l.info.attrs;
-                if a.coordinates.is_empty() && a.axis_rules.is_empty() {
-                    return None;
-                }
-                let c = remap.coordinates(&a.coordinates);
-                let r = remap.rules(&a.axis_rules);
-                (c != a.coordinates || r != a.axis_rules).then_some((li, c, r))
-            })
-            .collect();
-        if changes.is_empty() {
-            continue;
-        }
-        if let Some(mut g) = font.glyphs.get_mut_at(gi) {
-            for (li, c, r) in changes {
-                if let Some(l) = g.layers.get_mut(li) {
-                    l.info.attrs.coordinates = c;
-                    l.info.attrs.axis_rules = r;
-                }
-            }
-        }
-    }
+/// Gives every position a value on each axis. What one that is left out stands for goes by the place of the axis, so it has to be
+/// written before the axes change places.
+fn fill_positions(font: &mut Font) {
+    each_position(font, |position, axes| *position = placed(position, axes, &[]));
 }
 
 /// An axis edit as the axis parameters see it.
@@ -676,10 +608,12 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
     let index = font.axes.len();
     let axis = Axis { name: name.clone(), tag, hidden, ..Default::default() };
     let out = axis_json(index, &axis);
-    let remap = Remap((0..index).map(Some).chain(std::iter::once(None)).collect());
     s.edit("Add Axis", |font| {
-        apply_remap(font, &remap, false);
+        fill_positions(font);
         font.axes.edit().push(axis);
+        if let Some(added) = font.axes.last().map(|axis| axis.id) {
+            each_position(font, |position, _| position.set(added, NEW_AXIS_VALUE));
+        }
         rewrite_params(font, &ParamEdit::Add { name: &name });
         Ok(())
     })?;
@@ -759,7 +693,7 @@ fn remove(s: &mut Session, v: &Value) -> Result<Value> {
     let font = s.font()?;
     let i = axis_index(&p, font)?;
     let axis = font.axes.get(i).cloned().ok_or_else(|| p.bad(format!("there is no axis #{i}")))?;
-    let remap = Remap((0..font.axes.len()).filter(|&k| k != i).map(Some).collect());
+    let from: Vec<Option<usize>> = (0..font.axes.len()).filter(|&k| k != i).map(Some).collect();
     // Intermediate layers whose only own coordinate was on this axis end up at their master's
     // location.
     let collapsed: Vec<String> = font
@@ -768,7 +702,8 @@ fn remove(s: &mut Session, v: &Value) -> Result<Value> {
         .filter(|g| {
             g.layers.iter().any(|l| {
                 let c = &l.info.attrs.coordinates;
-                c.iter().any(Option::is_some) && remap.coordinates(c).iter().all(Option::is_none)
+                let has = |axis: &Axis| c.on(axis.id).is_some_and(Option::is_some);
+                has(&axis) && !font.axes.iter().any(|other| other.id != axis.id && has(other))
             })
         })
         .map(|g| g.name.clone())
@@ -777,11 +712,12 @@ fn remove(s: &mut Session, v: &Value) -> Result<Value> {
     let code_warning = if shares.tag { None } else { axis_refs::feature_code_warning(font, &axis.tag) };
     let origin = axis_refs::origin_value(font, i);
     let user_default = glyphcraft_model::axes::mapping(font, i).default;
-    let notes = s.edit("Remove Axis", |font| {
-        let mut notes = axis_refs::move_local_interpolation(font, &remap.0);
-        apply_remap(font, &remap, true);
+    let notes = s.edit("Delete Axis", |font| {
+        let mut notes = axis_refs::move_local_interpolation(font, &from);
+        fill_positions(font);
         if i < font.axes.len() {
-            font.axes.edit().remove(i);
+            let gone = font.axes.edit().remove(i).id;
+            font.forget_axis(gone);
         }
         let (name, tag) = ((!shares.name).then_some(axis.name.as_str()), (!shares.tag).then_some(axis.tag.as_str()));
         rewrite_params(font, &ParamEdit::Remove { name, tag });
@@ -817,7 +753,7 @@ fn reorder(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let n = font.axes.len();
     if order.len() != n {
-        return Err(p.bad(format!("`order` must list each of the font's {n} axes once; it has {} entries", order.len())));
+        return Err(p.bad(format!("`order` needs one entry for each axis of the font: it has {} for {n}", order.len())));
     }
     let mut perm: Vec<usize> = Vec::with_capacity(n);
     for entry in order {
@@ -839,11 +775,11 @@ fn reorder(s: &mut Session, v: &Value) -> Result<Value> {
         return Ok(json!({"axes": tags, "warnings": []}));
     }
     let names: Vec<String> = perm.iter().filter_map(|&i| font.axes.get(i).map(|a| a.name.clone())).collect();
-    let remap = Remap(perm.iter().map(|&i| Some(i)).collect());
+    let from: Vec<Option<usize>> = perm.iter().map(|&i| Some(i)).collect();
     let warnings = s.edit("Reorder Axes", |font| {
-        let notes = axis_refs::move_local_interpolation(font, &remap.0);
+        let notes = axis_refs::move_local_interpolation(font, &from);
         let next: Vec<Axis> = perm.iter().filter_map(|&i| font.axes.get(i).cloned()).collect();
-        apply_remap(font, &remap, true);
+        fill_positions(font);
         *font.axes.edit() = next;
         rewrite_params(font, &ParamEdit::Reorder { names: &names, tags: &tags });
         Ok(notes)
@@ -858,13 +794,12 @@ fn set_master_location(s: &mut Session, v: &Value) -> Result<Value> {
     let refs = target::parse_list(raw).map_err(|e| p.bad(e.to_string()))?;
     let indices = target::masters(font, &refs).map_err(|e| p.bad(e.to_string()))?;
     let values = read_location(&p, font)?;
-    let n = font.axes.len();
     let ids: Vec<String> = indices.iter().filter_map(|&i| font.masters.get(i).map(|m| m.id.clone())).collect();
     s.edit("Set Master Axes Coordinates", |font| {
         let masters = Arc::make_mut(&mut font.masters);
         for &i in &indices {
             if let Some(m) = masters.get_mut(i) {
-                m.location = placed(&m.location, n, &values);
+                m.location = placed(&m.location, &font.axes, &values);
             }
         }
         Ok(())
@@ -880,12 +815,11 @@ fn set_instance_location(s: &mut Session, v: &Value) -> Result<Value> {
     let refs = target::parse_list(raw).map_err(|e| p.bad(e.to_string()))?;
     let indices = target::instances(font, &refs).map_err(|e| p.bad(e.to_string()))?;
     let values = read_location(&p, font)?;
-    let n = font.axes.len();
     s.edit("Set Instance Axes Coordinates", |font| {
         let instances = Arc::make_mut(&mut font.instances);
         for &i in &indices {
             if let Some(inst) = instances.get_mut(i) {
-                inst.location = placed(&inst.location, n, &values);
+                inst.location = placed(&inst.location, &font.axes, &values);
             }
         }
         Ok(())
@@ -894,7 +828,14 @@ fn set_instance_location(s: &mut Session, v: &Value) -> Result<Value> {
     if warnings.len() > MAX_NAMED_IN_WARNING {
         let more = warnings.len() - MAX_NAMED_IN_WARNING;
         warnings.truncate(MAX_NAMED_IN_WARNING);
-        warnings.push(format!("and {more} more instances lie beyond the masters; they are extrapolated"));
+        warnings.push(format!(
+            "and {more} {instances}",
+            instances = glyphcraft_model::noun(
+                more,
+                "more instance lies beyond the masters; it is extrapolated",
+                "more instances lie beyond the masters; they are extrapolated"
+            )
+        ));
     }
     Ok(json!({"instances": indices, "warnings": warnings}))
 }

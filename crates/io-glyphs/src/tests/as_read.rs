@@ -96,10 +96,11 @@ fn dictionary_keys_in_another_order_are_read() {
     let text =
         replaced(V3, "associatedMasterId = m01;\n", "associatedMasterId = m01;\nattr = {\naxisRules = (\n{\nmin = 500;\nmax = 700;\n}\n);\n};\n");
     let mut font = read(&text).unwrap();
-    let rule = |f: &Font| f.glyph("A").unwrap().layers[1].info.attrs.axis_rules.clone();
+    let rule = |f: &Font| f.glyph("A").unwrap().layers[1].info.attrs.axis_rules.values().copied().collect::<Vec<_>>();
     assert_eq!(rule(&font), [glyphcraft_model::AxisRule { min: Some(500.0), max: Some(700.0) }]);
     assert_eq!(write(&font).unwrap(), text);
-    font.glyph_mut("A").unwrap().layers[1].info.attrs.axis_rules[0].min = Some(550.0);
+    font.glyph_mut("A").unwrap().layers[1].info.attrs.axis_rules =
+        PerAxis::as_read(vec![glyphcraft_model::AxisRule { min: Some(550.0), max: Some(700.0) }]);
     assert_eq!(rule(&read(&write(&font).unwrap()).unwrap())[0].min, Some(550.0));
 }
 

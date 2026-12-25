@@ -50,6 +50,9 @@ pub fn revision(session: &Session) -> Option<(u64, u64)> {
     session.active().map(|d| (d.id, d.revision))
 }
 
+/// Said when what a tool had drawn cannot be added, since the document it was drawn in no longer shows.
+pub const NOT_ADDED: &str = "What the tool had drawn was not added: its font no longer shows";
+
 /// A selection with what it belongs to, kept valid as the document and the edit target change.
 #[derive(Clone, Debug, Default)]
 pub struct KeptSelection {

@@ -2,7 +2,7 @@
 //!
 //! | Dialog | Command | Does |
 //! |---|---|---|
-//! | `dialog.addGlyphs` (Glyph › Add Glyphs…) | `glyph.addGlyphs` | a box of names, characters, uniXXXX names and ranges; Generate runs the command with `onExisting: "ask"` |
+//! | `dialog.addGlyphs` (Glyph › Add Glyphs…) | `glyph.addGlyphs` | a box of names, characters, uniXXXX names and ranges; Generate runs the command with `onExisting: "ask"`, unless it was opened with another |
 //! | `dialog.addGlyphsExisting` | `glyph.addGlyphs` | asked when that run found names the font has: Keep Existing, Replace or Cancel, previewed live |
 //! | `dialog.removeGlyph` (Glyph › Remove Glyph) | `glyph.removeGlyph` | the confirmation; asks about components, metrics keys and feature rules that use a removed glyph |
 //! | `dialog.findAndReplaceGlyphNames` (Edit › Find › Find and Replace…) | `edit.findAndReplace` | renames the selected glyphs on Replace, all or none |
@@ -82,11 +82,13 @@ fn add_fields(_: &Session) -> Vec<Field> {
     )]
 }
 
-/// The given parameters, asking about names the font has already: `onExisting` is a target of the dialog, so the
-/// selection never becomes one.
+/// The given parameters, asking about names the font has already unless they say what becomes of those: `onExisting` is a
+/// target of the dialog, so the selection never becomes one.
 fn add_given(_: &Session, p: &Map<String, Value>) -> Result<Map<String, Value>, String> {
     let mut m = p.clone();
-    m.insert("onExisting".into(), json!("ask"));
+    if !m.get("onExisting").is_some_and(Value::is_string) {
+        m.insert("onExisting".into(), json!("ask"));
+    }
     Ok(m)
 }
 
@@ -141,16 +143,17 @@ fn remove_fields(session: &mut Session, targets: &Map<String, Value>) -> Result<
     let needs: Vec<&str> = report.get("needs").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
     let mut fields = Vec::new();
     if needs.contains(&"components") {
-        let uses = [("usedAsComponent", "a component"), ("usedAsAttachment", "a corner, cap, segment component or brush")];
-        let users: Vec<String> = uses
-            .iter()
-            .map(|(key, what)| (what, glyph_names(&report, key)))
-            .filter(|(_, names)| !names.is_empty())
-            .map(|(what, names)| format!("as {what} in {names}"))
-            .collect();
+        let (parts, hung) = (glyph_names(&report, "usedAsComponent"), glyph_names(&report, "usedAsAttachment"));
+        let label = if hung.is_empty() {
+            format!("Used as a component in {parts}")
+        } else if parts.is_empty() {
+            format!("Used as a corner, cap, segment component or brush in {hung}")
+        } else {
+            format!("Used as a component in {parts}, as a corner, cap, segment component or brush in {hung}")
+        };
         fields.push(Field::choice(
             "components",
-            &format!("Used {}", users.join(", ")),
+            &label,
             &[("decompose", "Decompose them"), ("remove", "Remove them")],
             "decompose",
             "decompose first turns every component, corner, cap, segment component and brush that uses a removed glyph into outlines; remove deletes them",
@@ -230,7 +233,7 @@ fn find_fields(_: &Session) -> Vec<Field> {
     vec![
         Field::text("find", "Find", MAX_NAME_LEN, "The text replaced in each name; empty appends Replace to every name"),
         Field::text("replace", "Replace", MAX_NAME_LEN, "What takes its place; with Regex, \\1 to \\9 name the expression's groups"),
-        Field::bool("matchCase", "Match Case", true, "Find matches only the same capitals and small letters"),
+        Field::bool("matchCase", "Match Case", true, "Find matches only the same uppercase and lowercase letters"),
         Field::bool("regex", "Regex", false, "Find is a regular expression"),
         Field::bool("updateFeatureCode", "Update Feature Code", false, "Prefixes, classes and features written by hand follow the new names"),
     ]

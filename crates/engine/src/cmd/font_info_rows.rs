@@ -9,7 +9,6 @@ use std::collections::HashSet;
 use glyphcraft_fontinfo::editor::{self, EditorKind, EditorSpec};
 use glyphcraft_fontinfo::rows::{self, Row, RowKind};
 use glyphcraft_fontinfo::{MAX_METRIC_DEFS, MAX_STEM_DEFS, Names, Scope, catalog, fields, names, value as fv, warnings as warn};
-use glyphcraft_model::axes::design_value;
 use glyphcraft_model::plist::{Num, Value as PlistValue};
 use glyphcraft_model::{Font, Instance, metric};
 use serde_json::{Map, Value, json};
@@ -464,15 +463,15 @@ fn axes(font: &Font, scope: Scope, targets: &[usize]) -> Value {
         }
     };
     let location = |at: usize| match scope {
-        Scope::Master => font.masters.get(at).map(|m| m.location.as_slice()),
-        _ => font.instances.get(at).map(|i| i.location.as_slice()),
+        Scope::Master => font.masters.get(at).map(|m| &m.location),
+        _ => font.instances.get(at).map(|i| &i.location),
     };
     font.axes
         .iter()
         .take(MAX_SHOWN)
         .enumerate()
         .map(|(i, a)| {
-            let value = shared(over.iter().filter_map(|t| location(*t)).map(|l| design_value(l, i)));
+            let value = shared(over.iter().filter_map(|t| location(*t)).map(|l| l.design(&font.axes, i)));
             json!({"name": a.name, "tag": a.tag, "value": value, "mixed": value.is_none() && !over.is_empty()})
         })
         .collect()

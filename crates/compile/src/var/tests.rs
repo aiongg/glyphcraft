@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use glyphcraft_model::{
     Axis, Component, Font, Glyph, GlyphTable, Hoi, HoiAxis, HoiCenter, HoiCurve, HoiDirection, HoiTiming, Instance, Layer, Master, Node, NodeKind,
-    Param, Path, Rare, Shape, Transform,
+    Param, Path, PerAxis, Rare, Shape, Transform,
 };
 use skrifa::instance::Size;
 use skrifa::outline::{DrawSettings, OutlinePen};
@@ -76,12 +76,12 @@ fn two_masters() -> Font {
     let mut f = Font::new("Var Test");
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(vec![
-        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..Master::default() },
-        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..Master::default() },
+        Master { id: "thin".into(), name: "Thin".into(), location: PerAxis::as_read(vec![100.0]), ..Master::default() },
+        Master { id: "black".into(), name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..Master::default() },
     ]);
     let mut brace = layer("thin", 450.0, vec![rect(250.0)]);
     brace.id = "brace".into();
-    brace.info.attrs.coordinates = vec![Some(500.0)];
+    brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
     let glyphs = vec![
         glyph("a", 0x61, vec![layer("thin", 300.0, vec![rect(100.0)]), layer("black", 500.0, vec![rect(300.0)])]),
         glyph("o", 0x6F, vec![layer("thin", 300.0, vec![bowl(200.0)]), layer("black", 700.0, vec![bowl(600.0)])]),
@@ -156,6 +156,35 @@ fn kept_tables_pass_through_a_variable_font_without_a_warning() {
     assert!(!out.warnings.iter().any(|w| w.contains("JSTF")), "{:?}", out.warnings);
 }
 
+/// Widths by size belong to the drawing at the opened font's default location: the variable font and its origin master
+/// take them, no other master does.
+#[test]
+fn kept_device_tables_go_only_into_a_build_of_the_master_they_were_made_for() {
+    let mut f = two_masters();
+    // It has no layer for the other master.
+    f.glyphs.remove("e");
+    for origin in ["thin", "black"] {
+        Arc::make_mut(&mut f.info).params.set("Variable Font Origin", glyphcraft_model::plist::Value::String(origin.into()));
+        let order = build(&f, None).compiled.glyph_order;
+        let bytes = b"twenty bytes of table".as_slice();
+        crate::extras::store_tables(&mut f, &[b"hdmx", b"JSTF"].map(|t| (Tag::new(t), bytes)), &order);
+        let options = Options { pass_through_tables: true, remove_overlap: false, ..Options::default() };
+        let kept = |out: &crate::Compiled| {
+            let font = FontRef::new(&out.bytes).unwrap();
+            [b"hdmx", b"JSTF"].map(|t| font.table_data(Tag::new(t)).is_some())
+        };
+        assert_eq!(kept(&compile_variable(&f, None, &options, &VariableOptions::default()).unwrap().compiled), [true, true], "{origin}");
+        for master in ["thin", "black"] {
+            let target = Target::Master(master.into());
+            let out = crate::compile(&f, &target, crate::Flavour::TrueType, &options).unwrap();
+            assert_eq!(kept(&out), [master == origin, true], "{master} of a font opened with {origin}");
+            assert_eq!(out.warnings.iter().any(|w| w.contains("hdmx") && w.contains("another master")), master != origin, "{:?}", out.warnings);
+            let planned = crate::plan::plan(&f, &target, crate::Flavour::TrueType, &options).unwrap();
+            assert_eq!(planned.tables.iter().any(|t| t == "hdmx"), master == origin, "the plan says what the build does");
+        }
+    }
+}
+
 #[test]
 fn two_masters_vary_outlines_and_advances() {
     let v = build(&two_masters(), None);
@@ -178,8 +207,9 @@ fn two_masters_vary_outlines_and_advances() {
 /// that it begins `turns` nodes before the first one; and the instance Half at 650.
 fn listed(closed: bool, nodes: &dyn Fn(f64) -> Vec<Node>, turns: [usize; 3]) -> Font {
     let mut f = two_masters();
-    Arc::make_mut(&mut f.masters).insert(1, Master { id: "regular".into(), name: "Regular".into(), location: vec![400.0], ..Master::default() });
-    Arc::make_mut(&mut f.instances).push(Instance { name: "Half".into(), location: vec![650.0], ..Instance::default() });
+    Arc::make_mut(&mut f.masters)
+        .insert(1, Master { id: "regular".into(), name: "Regular".into(), location: PerAxis::as_read(vec![400.0]), ..Master::default() });
+    Arc::make_mut(&mut f.instances).push(Instance { name: "Half".into(), location: PerAxis::as_read(vec![650.0]), ..Instance::default() });
     let drawn = |(master, (width, turn)): (&str, (f64, usize))| {
         let mut list = nodes(width);
         list.rotate_right(turn);
@@ -280,7 +310,11 @@ fn inactive_sources_are_left_out_of_their_glyph_and_of_its_composites() {
     // The decomposed composite draws `a` as it interpolates, not its inactive Black drawing.
     assert_eq!(at(&v, "c", &[("wght", 900.0)]).0, (0.0, 0.0, 150.0, 1050.0));
 
-    std::sync::Arc::make_mut(&mut f.instances).push(Instance { name: "Black".into(), location: vec![900.0], ..Instance::default() });
+    std::sync::Arc::make_mut(&mut f.instances).push(Instance {
+        name: "Black".into(),
+        location: PerAxis::as_read(vec![900.0]),
+        ..Instance::default()
+    });
     assert_eq!(crate::needs_instance_font(&f, &glyphcraft_model::Target::Instance(0)), Some(0), "an instance at the master interpolates too");
 }
 
@@ -309,7 +343,7 @@ fn incompatible_glyphs_block_the_export() {
     let mut f = two_masters();
     f.glyph_mut("a").unwrap().layers[1].shapes.push(rect(10.0));
     let err = compile_variable(&f, None, &Options::default(), &VariableOptions::default()).unwrap_err();
-    assert!(err.to_string().contains("not compatible") && err.to_string().contains('a'), "{err}");
+    assert!(err.to_string().contains("do not match") && err.to_string().contains('a'), "{err}");
 }
 
 /// The compatibility gate checks the glyphs the export holds after Export, Keep and Remove Glyphs.
@@ -335,14 +369,14 @@ fn incompatible_glyph_gate_uses_the_exported_glyph_set() {
     let mut kept = f.clone();
     set(&mut kept, "Keep Glyphs", &["o", "a"]);
     let err = refused(&kept).expect("a kept incompatible glyph is refused");
-    assert!(err.contains("not compatible") && err.contains('o'), "{err}");
+    assert!(err.contains("do not match") && err.contains('o'), "{err}");
 
     let mut added = f;
     added.glyph_mut("o").unwrap().export = false;
     assert!(refused(&added).is_none(), "a glyph that does not export is not checked");
     set(&mut added, "Export Glyphs", &["o"]);
     let err = refused(&added).expect("a glyph Export Glyphs adds is checked");
-    assert!(err.contains("not compatible") && err.contains('o'), "{err}");
+    assert!(err.contains("do not match") && err.contains('o'), "{err}");
     assert_eq!(incompatible_glyphs(&added, None).unwrap().first().map(|(g, _)| g.as_str()), Some("o"));
 }
 
@@ -373,7 +407,8 @@ fn advance_deltas_past_16_bits_are_refused() {
 /// disabling Black.
 fn with_settings() -> Font {
     let mut f = two_masters();
-    Arc::make_mut(&mut f.masters).insert(1, Master { id: "regular".into(), name: "Regular".into(), location: vec![400.0], ..Master::default() });
+    Arc::make_mut(&mut f.masters)
+        .insert(1, Master { id: "regular".into(), name: "Regular".into(), location: PerAxis::as_read(vec![400.0]), ..Master::default() });
     for i in 0..f.glyphs.len() {
         let mut g = f.glyphs.get_mut_at(i).unwrap();
         if let Some(thin) = g.layers.iter().find(|l| l.id == "thin").cloned()
@@ -408,6 +443,50 @@ fn a_disabled_master_does_not_shape_the_sources_at_intermediate_layers() {
     for flavour in [build as fn(&Font, Option<usize>) -> VariableFont, build_cff2] {
         assert_eq!(at(&flavour(&f, Some(1)), "mixed", &[("wght", 500.0)]), ((0.0, 0.0, 1200.0, 700.0), 400.0));
     }
+}
+
+/// Overlaps stay in a variable font, those between components too, and the flags say so.
+#[test]
+fn every_glyph_of_a_variable_font_has_its_overlap_flag() {
+    use skrifa::raw::tables::glyf::{CompositeGlyphFlags, Glyph};
+    let mut f = two_masters();
+    for layer in &mut f.glyph_mut("d").unwrap().layers {
+        layer.shapes.push(Shape::Component(Component::new("b", 40.0, 0.0)));
+    }
+    // Each component's flag, or the one flag of a simple glyph.
+    let flags = |bytes: &[u8], order: &[String], name: &str| -> Vec<bool> {
+        let font = FontRef::new(bytes).unwrap();
+        let gid = GlyphId::new(order.iter().position(|g| g == name).unwrap() as u32);
+        match font.loca(None).unwrap().get_glyf(gid, &font.glyf().unwrap()).unwrap().unwrap() {
+            Glyph::Simple(simple) => vec![simple.has_overlapping_contours()],
+            Glyph::Composite(c) => c.components().map(|c| c.flags.contains(CompositeGlyphFlags::OVERLAP_COMPOUND)).collect(),
+        }
+    };
+    let v = build(&f, None).compiled;
+    assert_eq!((flags(&v.bytes, &v.glyph_order, "a"), flags(&v.bytes, &v.glyph_order, "d")), (vec![true], vec![true, false]));
+    // In a static font the two components of `d`, which overlap, are joined, or marked where overlaps are kept.
+    let thin = |options: &Options| {
+        let out = crate::compile(&f, &Target::Master("thin".into()), Flavour::TrueType, options).unwrap();
+        (flags(&out.bytes, &out.glyph_order, "a"), flags(&out.bytes, &out.glyph_order, "d"))
+    };
+    assert_eq!(thin(&Options::default()), (vec![false], vec![false]));
+    assert_eq!(thin(&Options { remove_overlap: false, ..Options::default() }), (vec![false], vec![true, false]));
+}
+
+/// The glyph order that TTFAutohint control text reads is the one of the font it is for, a setting's too.
+#[test]
+fn the_exported_order_of_a_setting_is_the_one_of_its_variable_font() {
+    use glyphcraft_model::plist::{Array, Value};
+    let mut f = with_settings();
+    let list = Value::Array(Array { items: vec![Value::String("o".into())], ..Default::default() });
+    Arc::make_mut(&mut f.instances)[1].params.0.push(Param::new("Remove Glyphs", list));
+    let order = |setting: usize| -> Vec<String> {
+        let order = crate::export_params::exported_order(&f, &Target::Instance(setting), &Options::default()).unwrap();
+        order.into_iter().map(|(name, _)| name).collect()
+    };
+    assert_eq!(order(0), build(&f, Some(0)).compiled.glyph_order);
+    assert_eq!(order(1), build(&f, Some(1)).compiled.glyph_order);
+    assert!(order(0).iter().any(|g| g == "o") && !order(1).iter().any(|g| g == "o"));
 }
 
 #[test]
@@ -448,8 +527,8 @@ fn a_ufo_variable_font_states_the_slant_axis_default_in_post() {
     f.source.format = glyphcraft_model::SourceFormat::Ufo;
     f.axes = vec![Axis { name: "Slant".into(), tag: "slnt".into(), ..Axis::default() }].into();
     let masters = Arc::make_mut(&mut f.masters);
-    masters[0].location = vec![-12.0];
-    masters[1].location = vec![0.0];
+    masters[0].location = PerAxis::as_read(vec![-12.0]);
+    masters[1].location = PerAxis::as_read(vec![0.0]);
     // The intermediate layer's weight is no place on this axis.
     f.glyph_mut("b").unwrap().layers.retain(|l| l.id != "brace");
     let bytes = build(&f, None).compiled.bytes;
@@ -517,7 +596,7 @@ fn a_virtual_master_extends_an_axis_for_intermediate_layers() {
     let mut f = two_masters();
     f.axes.edit().push(Axis { name: "Cap".into(), tag: "CPHT".into(), ..Axis::default() });
     for m in Arc::make_mut(&mut f.masters) {
-        m.location.push(700.0);
+        m.location.set(f.axes[1].id, 700.0);
     }
     let entry = glyphcraft_interp::params::VirtualMasterEntry { coordinates: vec![("Cap".into(), 800.0)] };
     let params = glyphcraft_interp::params::set_virtual_masters(&f.info.params, &[entry]).unwrap();
@@ -528,7 +607,7 @@ fn a_virtual_master_extends_an_axis_for_intermediate_layers() {
         let mut tall = b.layers[0].clone();
         tall.id = "tall".into();
         tall.shapes = vec![Shape::Path(Path::rect(0.0, 0.0, 100.0, 800.0))];
-        tall.info.attrs.coordinates = vec![Some(100.0), Some(800.0)];
+        tall.info.attrs.coordinates = PerAxis::as_read(vec![Some(100.0), Some(800.0)]);
         b.layers.push(tall);
     }
     let v = build(&f, None);
@@ -545,7 +624,7 @@ fn with_alternates() -> Font {
     for (master, w) in [("thin", 150.0), ("black", 350.0)] {
         let mut alt = layer(master, if master == "thin" { 300.0 } else { 500.0 }, vec![rect(w)]);
         alt.id = format!("{master}-alt");
-        alt.info.attrs.axis_rules = vec![glyphcraft_model::AxisRule { min: Some(600.0), max: None }];
+        alt.info.attrs.axis_rules = PerAxis::as_read(vec![glyphcraft_model::AxisRule { min: Some(600.0), max: None }]);
         a.layers.push(alt);
     }
     f.glyphs = GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect());
@@ -695,7 +774,7 @@ fn the_narrower_of_two_overlapping_ranges_applies_as_in_a_static_font() {
             for (master, w) in [("thin", 300.0), ("black", 700.0)] {
                 let mut alt = layer(master, w + 10.0 * n as f64, vec![bowl(w - 50.0)]);
                 alt.id = format!("{master}-alt{n}");
-                alt.info.attrs.axis_rules = vec![glyphcraft_model::AxisRule { min: *min, max: *max }];
+                alt.info.attrs.axis_rules = PerAxis::as_read(vec![glyphcraft_model::AxisRule { min: *min, max: *max }]);
                 o.layers.push(alt);
             }
         }
@@ -727,7 +806,7 @@ fn touching_alternate_ranges_switch_as_the_oracles_do() {
     for (master, w) in [("thin", 300.0), ("black", 700.0)] {
         let mut alt = layer(master, w, vec![bowl(w - 50.0)]);
         alt.id = format!("{master}-alt");
-        alt.info.attrs.axis_rules = vec![glyphcraft_model::AxisRule { min: Some(300.0), max: Some(600.0) }];
+        alt.info.attrs.axis_rules = PerAxis::as_read(vec![glyphcraft_model::AxisRule { min: Some(300.0), max: Some(600.0) }]);
         o.layers.push(alt);
     }
     f.glyphs = GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect());
@@ -744,7 +823,7 @@ fn touching_alternate_ranges_switch_as_the_oracles_do() {
 fn feature_code_names_start_above_the_axis_and_instance_names() {
     use glyphcraft_model::Snippet;
     let mut f = two_masters();
-    Arc::make_mut(&mut f.instances).push(Instance { name: "Medium".into(), location: vec![500.0], ..Instance::default() });
+    Arc::make_mut(&mut f.instances).push(Instance { name: "Medium".into(), location: PerAxis::as_read(vec![500.0]), ..Instance::default() });
     let code = "featureNames { name \"Swash\"; };\nsub a by b;".to_string();
     Arc::make_mut(&mut f.features).features.push(Snippet { name: "ss01".into(), code, ..Default::default() });
     let v = build(&f, None);
@@ -792,7 +871,7 @@ fn an_axis_that_goes_on_past_its_last_master_is_not_built() {
     let family = |map: &[(f64, f64)]| {
         let mut f = Font::new("Reach");
         f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
-        let master = |id: &str, at: f64| Master { id: id.into(), name: id.into(), location: vec![at], ..Master::default() };
+        let master = |id: &str, at: f64| Master { id: id.into(), name: id.into(), location: PerAxis::as_read(vec![at]), ..Master::default() };
         f.masters = Arc::new(vec![master("regular", 80.0), master("bold", 200.0)]);
         let layers = vec![layer("regular", 200.0, vec![rect(100.0)]), layer("bold", 300.0, vec![rect(200.0)])];
         f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(glyph("a", 0x61, layers))]);
@@ -824,13 +903,13 @@ fn an_axis_that_goes_on_past_its_last_master_is_not_built() {
     let mut f = family(&MAP[1..3]);
     let range = Some(AxisRange { minimum: 50.0, default: 100.0, maximum: 150.0 });
     f.axes.edit().push(Axis { name: "Width".into(), tag: "wdth".into(), range, ..Axis::default() });
-    Arc::make_mut(&mut f.masters).iter_mut().for_each(|m| m.location.push(100.0));
+    Arc::make_mut(&mut f.masters).iter_mut().for_each(|m| m.location.set(f.axes[1].id, 100.0));
     let v = build(&f, None);
     assert_eq!(ends(&v), [(400.0, 400.0, 700.0), (50.0, 100.0, 150.0)]);
     assert_eq!([50.0, 150.0].map(|w| at(&v, "a", &[("wght", 700.0), ("wdth", w)]).1), [300.0, 300.0]);
     let warned = |v: &VariableFont| v.compiled.warnings.iter().any(|w| w.contains("nothing changes on the"));
     assert!(!warned(&v), "{:?}", v.compiled.warnings);
-    Arc::make_mut(&mut f.masters)[1].location[1] = 150.0;
+    Arc::make_mut(&mut f.masters)[1].location.set(f.axes[1].id, 150.0);
     let v = build(&f, None);
     assert_eq!([100.0, 150.0].map(|w| at(&v, "a", &[("wght", 700.0), ("wdth", w)]).1), [200.0, 300.0]);
     assert!(warned(&v), "{:?}", v.compiled.warnings);
@@ -941,7 +1020,7 @@ fn cff2_incompatible_glyphs_block_the_export() {
     f.glyph_mut("a").unwrap().layers[1].shapes.push(rect(10.0));
     let var = VariableOptions { flavour: VarFlavour::Cff2, ..VariableOptions::default() };
     let err = compile_variable(&f, None, &Options::default(), &var).unwrap_err();
-    assert!(err.to_string().contains("not compatible"), "{err}");
+    assert!(err.to_string().contains("do not match"), "{err}");
 }
 
 /// A one-axis `CFF2` font of one curve glyph whose every coordinate varies over `regions`
@@ -1220,8 +1299,8 @@ fn cff2_blends_the_hints_of_a_sparse_alternate_layer() {
     set_ps_hints(thin_alt, &[stem]).unwrap();
     let mut brace = layer("thin", 450.0, vec![rect(400.0)]);
     brace.id = "brace-alt".into();
-    brace.info.attrs.coordinates = vec![Some(750.0)];
-    brace.info.attrs.axis_rules = vec![glyphcraft_model::AxisRule { min: Some(600.0), max: None }];
+    brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(750.0)]);
+    brace.info.attrs.axis_rules = PerAxis::as_read(vec![glyphcraft_model::AxisRule { min: Some(600.0), max: None }]);
     a.layers.push(brace);
     drop(a);
     let options = Options { subroutinize: Some(false), ..Options::default() };
@@ -1534,7 +1613,7 @@ fn vertical_font() -> Font {
     };
     let brace = |mut l: Layer| {
         l.id = "brace".into();
-        l.info.attrs.coordinates = vec![Some(500.0)];
+        l.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
         l
     };
     let (thin, black) = (|| layer("thin", 600.0, vec![rect(500.0)]), || layer("black", 640.0, vec![rect(560.0)]));
@@ -1793,7 +1872,8 @@ fn a_curve_fades_along_the_other_axes_as_in_instances() {
     let mut f = two_masters();
     let axis = |name: &str, tag: &str| Axis { name: name.into(), tag: tag.into(), ..Axis::default() };
     f.axes = vec![axis("Weight", "wght"), axis("Width", "wdth")].into();
-    let master = |id: &str, location: [f64; 2]| Master { id: id.into(), name: id.into(), location: location.to_vec(), ..Master::default() };
+    let master =
+        |id: &str, location: [f64; 2]| Master { id: id.into(), name: id.into(), location: PerAxis::as_read(location.to_vec()), ..Master::default() };
     f.masters = Arc::new(vec![
         master("thin", [100.0, 0.0]),
         master("black", [900.0, 0.0]),
@@ -1888,7 +1968,7 @@ fn variable_values_in_table_blocks_vary_and_static_fonts_read_them() {
     // at another user value would make the axis map from the instances).
     let medium = Instance {
         name: "Medium".into(),
-        location: vec![500.0],
+        location: PerAxis::as_read(vec![500.0]),
         weight_class: Some(glyphcraft_model::StyleClass::Number(500.0)),
         ..Instance::default()
     };
@@ -1929,6 +2009,209 @@ fn variable_values_in_table_blocks_vary_and_static_fonts_read_them() {
     }
 }
 
+/// A range that is wider than the axis map: feature code and the font's axis go on past the end of the map alike, so a
+/// condition starts to hold at the user value it names.
+#[test]
+fn a_condition_past_the_end_of_the_axis_map_holds_from_its_user_value() {
+    use glyphcraft_model::plist::{Dict, Number, Value};
+    let mut f = two_masters();
+    // User 200 is design 40, so user 100 is -60.
+    let masters = Arc::make_mut(&mut f.masters);
+    masters[0].location = PerAxis::as_read(vec![-60.0]);
+    masters[1].location = PerAxis::as_read(vec![640.0]);
+    f.glyphs = GlyphTable::from_glyphs(f.glyphs.as_arcs().iter().filter(|g| matches!(g.name.as_str(), "a" | "o")).cloned().collect());
+    f.axes.edit()[0].range = Some(glyphcraft_model::AxisRange { minimum: 100.0, default: 100.0, maximum: 900.0 });
+    let mut points = Dict::new();
+    points.insert("200", Value::Number(Number::int(40)));
+    points.insert("900", Value::Number(Number::int(640)));
+    let mut map = Dict::new();
+    map.insert("wght", Value::Dict(points));
+    Arc::make_mut(&mut f.info).params.set("Axis Mappings", Value::Dict(map));
+    Arc::make_mut(&mut f.features).prefixes.push(glyphcraft_model::Snippet {
+        name: "Conditions".into(),
+        code: "conditionset heavy { wght 150 900; } heavy;\nvariation rvrn heavy { sub a by o; } rvrn;".into(),
+        ..Default::default()
+    });
+    let v = build(&f, None);
+    let font = FontRef::new(&v.compiled.bytes).unwrap();
+    for (user, holds) in [(100.0, false), (149.0, false), (151.0, true), (200.0, true), (900.0, true)] {
+        let place = font.axes().location([("wght", user)]).coords()[0].to_f32();
+        assert_eq!(!variation_subs(&v, place).is_empty(), holds, "at {user}, normalized {place}");
+    }
+}
+
+/// The features with rules at the normalized `place`, with and without conditions.
+fn features_at(v: &VariableFont, place: f32) -> std::collections::BTreeSet<String> {
+    let font = FontRef::new(&v.compiled.bytes).unwrap();
+    let Ok(gsub) = font.gsub() else { return Default::default() };
+    let list = gsub.feature_list().unwrap();
+    let plain = list.feature_records().iter().filter(|r| r.feature(list.offset_data()).unwrap().lookup_index_count() > 0);
+    let mut out: std::collections::BTreeSet<String> = plain.map(|r| r.feature_tag().to_string()).collect();
+    if gsub.feature_variations().is_some() {
+        out.extend(variation_subs(v, place).into_iter().map(|(tag, _, _)| tag));
+    }
+    out
+}
+
+/// A condition holds where the design values of the font's own axis (`fvar` and `avar`) lie between its limits, whichever way
+/// the axis map runs and wherever it is flat; a condition set, where the user values do.
+#[test]
+fn feature_code_holds_on_the_right_side_of_every_axis_map() {
+    use glyphcraft_model::plist::{Dict, Number, Value};
+    // The map as (user, design), the user range, and the masters' design values, the default first.
+    type Case<'a> = (&'a str, &'a [(i64, i64)], (f64, f64, f64), &'a [f64]);
+    let cases: [Case<'_>; 14] = [
+        ("no map", &[], (400.0, 400.0, 800.0), &[400.0, 800.0]),
+        ("rising", &[(400, 40), (800, 160)], (400.0, 400.0, 800.0), &[40.0, 160.0]),
+        ("rising, default inside", &[(100, 20), (400, 40), (800, 160)], (100.0, 400.0, 800.0), &[40.0, 20.0, 160.0]),
+        ("falling", &[(400, 160), (800, 40)], (400.0, 400.0, 800.0), &[160.0, 40.0]),
+        ("falling, default inside", &[(100, 200), (400, 160), (800, 40)], (100.0, 400.0, 800.0), &[160.0, 200.0, 40.0]),
+        ("falling, default at the upper end", &[(400, 160), (800, 40)], (400.0, 800.0, 800.0), &[40.0, 160.0]),
+        ("flat at the lower end", &[(300, 40), (400, 40), (800, 160)], (350.0, 350.0, 800.0), &[40.0, 160.0]),
+        ("flat at the upper end", &[(300, 40), (700, 160), (800, 160)], (300.0, 750.0, 750.0), &[160.0, 40.0]),
+        ("flat inside", &[(100, 20), (300, 60), (500, 60), (700, 100)], (100.0, 100.0, 700.0), &[20.0, 100.0]),
+        ("flat at a default inside", &[(100, 20), (300, 60), (500, 60), (700, 100)], (100.0, 400.0, 700.0), &[60.0, 20.0, 100.0]),
+        ("falling, flat at the lower end", &[(300, 160), (400, 160), (800, 40)], (350.0, 350.0, 800.0), &[160.0, 40.0]),
+        ("falling, flat at the upper end", &[(300, 160), (700, 40), (800, 40)], (300.0, 750.0, 750.0), &[40.0, 160.0]),
+        ("falling, flat at a default inside", &[(100, 100), (300, 60), (500, 60), (700, 20)], (100.0, 400.0, 700.0), &[60.0, 100.0, 20.0]),
+        ("points outside the range", &[(100, 20), (300, 40), (400, 80), (700, 150), (900, 200)], (300.0, 400.0, 700.0), &[80.0, 40.0, 150.0]),
+    ];
+    for (name, map, (minimum, default, maximum), designs) in cases {
+        let mut f = two_masters();
+        let ids = ["one", "two", "three"];
+        f.masters = Arc::new(
+            ids.iter()
+                .zip(designs)
+                .map(|(id, d)| Master { id: (*id).into(), name: (*id).into(), location: PerAxis::as_read(vec![*d]), ..Master::default() })
+                .collect(),
+        );
+        let drawn = || ids.iter().zip(designs).map(|(id, _)| layer(id, 300.0, vec![rect(100.0)])).collect::<Vec<_>>();
+        f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(glyph("a", 0x61, drawn())), Arc::new(glyph("o", 0x6F, drawn()))]);
+        f.axes.edit()[0].range = Some(glyphcraft_model::AxisRange { minimum, default, maximum });
+        if !map.is_empty() {
+            let mut points = Dict::new();
+            for (user, design) in map {
+                points.insert(user.to_string(), Value::Number(Number::int(*design)));
+            }
+            let mut axes = Dict::new();
+            axes.insert("wght", Value::Dict(points));
+            Arc::make_mut(&mut f.info).params.set("Axis Mappings", Value::Dict(axes));
+        }
+        let points: Vec<(f64, f64)> = map.iter().map(|(user, design)| (*user as f64, *design as f64)).collect();
+        let to_design = |user: f64| glyphcraft_model::axes::Mapping::new(points.clone(), default).to_design(user);
+        let users: Vec<f64> = (0..=16).map(|i| minimum + (maximum - minimum) * f64::from(i) / 16.0).chain([default]).collect();
+        let place =
+            |v: &VariableFont, user: f64| FontRef::new(&v.compiled.bytes).unwrap().axes().location([("wght", user as f32)]).coords()[0].to_f32();
+        let snippet = |name: &str, code: String| glyphcraft_model::Snippet { name: name.into(), code, ..Default::default() };
+
+        let (low, high) = (designs.iter().copied().fold(f64::MAX, f64::min), designs.iter().copied().fold(f64::MIN, f64::max));
+        let middle = (low + high) / 2.0;
+        let limits = [
+            (Some(middle), None),
+            (None, Some(middle)),
+            (Some(low), Some(middle)),
+            (Some(middle), Some(high)),
+            (Some(low), None),
+            (None, Some(low)),
+            (Some(high), None),
+            (None, Some(high)),
+            (Some(designs[0]), None),
+            (None, Some(designs[0])),
+            // Past the ends of the axis.
+            (Some(low - 10.0), Some(high + 10.0)),
+            (Some(high + 10.0), None),
+            (None, Some(low - 10.0)),
+            // Nothing is between.
+            (Some(high), Some(low)),
+        ];
+        let mut conditional = f.clone();
+        for (i, (from, to)) in limits.iter().enumerate() {
+            let from = from.map(|v| format!("{v} < ")).unwrap_or_default();
+            let to = to.map(|v| format!(" < {v}")).unwrap_or_default();
+            let code = format!("condition {from}wght{to};\nsub a by o;");
+            Arc::make_mut(&mut conditional.features).features.push(snippet(&format!("ss{:02}", i + 1), code));
+        }
+        let v = build(&conditional, None);
+        for user in &users {
+            let design = to_design(*user);
+            let found = features_at(&v, place(&v, *user));
+            for (i, (from, to)) in limits.iter().enumerate() {
+                // Beside a limit between two points of the map the 2.14 numbers of `avar` decide.
+                let exact = |l: f64| designs.contains(&l) && design == l;
+                if [from, to].into_iter().flatten().any(|l| (design - l).abs() < 0.1 && !exact(*l)) {
+                    continue;
+                }
+                let holds = from.is_none_or(|l| l <= design) && to.is_none_or(|l| design <= l);
+                assert_eq!(found.contains(&format!("ss{:02}", i + 1)), holds, "{name}: {from:?} < wght < {to:?} at {user}, design {design}");
+            }
+        }
+
+        let middle = (minimum + maximum) / 2.0;
+        for (from, to) in [(minimum, middle), (middle, maximum)] {
+            let mut set = f.clone();
+            let code = format!("conditionset part {{ wght {from} {to}; }} part;\nvariation rvrn part {{ sub a by o; }} rvrn;");
+            Arc::make_mut(&mut set.features).prefixes.push(snippet("Conditions", code));
+            let v = build(&set, None);
+            let ends = [to_design(from), to_design(to)];
+            for user in users.iter().filter(|u| (**u - middle).abs() > 1.0) {
+                // The user values of a flat piece are one place of the font.
+                let holds = (from..=to).contains(user) || ends.contains(&to_design(*user));
+                assert_eq!(features_at(&v, place(&v, *user)).contains("rvrn"), holds, "{name}: conditionset wght {from} {to} at {user}");
+            }
+        }
+    }
+}
+
+/// Where masters stand outside the range the source states, feature code goes by the axis the font gets: drawn out to the
+/// masters it keeps, not to one its setting turns off.
+#[test]
+fn feature_code_goes_by_the_masters_the_font_keeps() {
+    use glyphcraft_model::plist::{Dict, Number, Value};
+    for mapped in [false, true] {
+        let mut f = with_settings();
+        f.glyphs = GlyphTable::from_glyphs(f.glyphs.as_arcs().iter().filter(|g| matches!(g.name.as_str(), "a" | "o")).cloned().collect());
+        let masters = Arc::make_mut(&mut f.masters);
+        // No master is called Regular, so the first is the origin.
+        masters[1].name = "Middle".into();
+        if mapped {
+            for (master, design) in masters.iter_mut().zip([40.0, 100.0, 260.0]) {
+                master.location = PerAxis::as_read(vec![design]);
+            }
+            let mut points = Dict::new();
+            for (user, design) in [("100", 40), ("400", 100), ("900", 260)] {
+                points.insert(user, Value::Number(Number::int(design)));
+            }
+            let mut map = Dict::new();
+            map.insert("wght", Value::Dict(points));
+            Arc::make_mut(&mut f.info).params.set("Axis Mappings", Value::Dict(map));
+        }
+        f.axes.edit()[0].range = Some(glyphcraft_model::AxisRange { minimum: 100.0, default: 100.0, maximum: 400.0 });
+        let snippet = |name: &str, code: String| glyphcraft_model::Snippet { name: name.into(), code, ..Default::default() };
+        // The limits of a condition are design values.
+        let (at_250, at_500) = if mapped { (70, 132) } else { (250, 500) };
+        let mut set = f.clone();
+        let code = "conditionset part { wght 250 400; } part;\nvariation rvrn part { sub a by o; } rvrn;";
+        Arc::make_mut(&mut set.features).prefixes.push(snippet("Conditions", code.into()));
+        let mut conditional = f;
+        for (name, limit) in [("ss01", at_250), ("ss02", at_500)] {
+            Arc::make_mut(&mut conditional.features).features.push(snippet(name, format!("condition {limit} < wght;\nsub a by o;")));
+        }
+        // The second setting turns Black off, which stands at 900.
+        for (setting, maximum) in [(0, 900.0), (1, 400.0)] {
+            let (set, conditional) = (build(&set, Some(setting)), build(&conditional, Some(setting)));
+            let font = FontRef::new(&set.compiled.bytes).unwrap();
+            assert_eq!(font.axes().get(0).unwrap().max_value(), maximum, "setting {setting}, mapped {mapped}");
+            for user in [100.0, 200.0, 300.0, 390.0, 450.0, 600.0, 900.0].into_iter().filter(|user| *user <= maximum) {
+                let place = font.axes().location([("wght", user)]).coords()[0].to_f32();
+                let case = format!("setting {setting}, mapped {mapped}, at {user}");
+                assert_eq!(features_at(&set, place).contains("rvrn"), (250.0..=400.0).contains(&user), "{case}");
+                let found = features_at(&conditional, place);
+                assert_eq!((found.contains("ss01"), found.contains("ss02")), (user >= 250.0, user >= 500.0), "{case}");
+            }
+        }
+    }
+}
+
 /// P12.layout.1: the standard variable syntax in rules, in static fonts: a master and an instance
 /// get what the variable font has at their location.
 #[test]
@@ -1946,7 +2229,7 @@ fn static_fonts_get_variable_rules_at_their_location() {
     features.features.push(snippet("ss01", "sub o by b;"));
     let instance = |name: &str, wght: f64| Instance {
         name: name.into(),
-        location: vec![wght],
+        location: PerAxis::as_read(vec![wght]),
         weight_class: Some(glyphcraft_model::StyleClass::Number(wght)),
         ..Instance::default()
     };
@@ -2074,13 +2357,13 @@ fn brace_composites() -> Font {
     let mut f = Font::new("Brace Composites");
     f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     f.masters = Arc::new(vec![
-        Master { id: "light".into(), name: "Regular".into(), location: vec![400.0], ..Master::default() },
-        Master { id: "bold".into(), name: "Bold".into(), location: vec![900.0], ..Master::default() },
+        Master { id: "light".into(), name: "Regular".into(), location: PerAxis::as_read(vec![400.0]), ..Master::default() },
+        Master { id: "bold".into(), name: "Bold".into(), location: PerAxis::as_read(vec![900.0]), ..Master::default() },
     ]);
     let brace = |width: f64, shapes: Vec<Shape>| {
         let mut l = layer("light", width, shapes);
         l.id = "brace".into();
-        l.info.attrs.coordinates = vec![Some(700.0)];
+        l.info.attrs.coordinates = PerAxis::as_read(vec![Some(700.0)]);
         l
     };
     let at_x = |base: &str, x: f64| Shape::Component(Component::new(base, x, 0.0));
@@ -2160,7 +2443,7 @@ fn with_mixed() -> Font {
     let part = |dx: f64| Shape::Component(Component::new("a", dx, 0.0));
     let mut brace = layer("thin", 700.0, vec![Shape::Path(Path::rect(400.0, 0.0, 480.0, 100.0)), part(0.0)]);
     brace.id = "m-brace".into();
-    brace.info.attrs.coordinates = vec![Some(300.0)];
+    brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(300.0)]);
     let own = |x: f64| Shape::Path(Path::rect(400.0, 0.0, x, 100.0));
     let composite = || Shape::Component(Component::new("m", 0.0, 0.0));
     let mut glyphs: Vec<Glyph> = f.glyphs.iter().map(|g| (**g).clone()).collect();
@@ -2353,7 +2636,7 @@ fn instances_compile_the_file_of_the_master_they_lie_on() {
     use glyphcraft_features::evaluate::PairEvaluator;
     use skrifa::raw::types::Tag;
     let mut f = with_feature_files("feature kern { pos a o -40; } kern;", "feature kern { pos a o -80; } kern;");
-    let instance = |name: &str, wght: f64| Instance { name: name.into(), location: vec![wght], ..Instance::default() };
+    let instance = |name: &str, wght: f64| Instance { name: name.into(), location: PerAxis::as_read(vec![wght]), ..Instance::default() };
     Arc::make_mut(&mut f.instances).extend([instance("Medium", 500.0), instance("Black", 900.0)]);
     for (index, want) in [(0, -40), (1, -80)] {
         let compiled = crate::compile(&f, &Target::Instance(index), Flavour::TrueType, &Options::default()).unwrap();
@@ -2413,7 +2696,7 @@ fn divergent(medium: bool) -> Font {
             let items = members.iter().map(|m| Value::String((*m).into())).collect();
             dict.insert(*name, Value::Array(Array { items, ..Default::default() }));
         }
-        let mut m = Master { id: id.into(), name: id.into(), location: vec![at], ..Master::default() };
+        let mut m = Master { id: id.into(), name: id.into(), location: PerAxis::as_read(vec![at]), ..Master::default() };
         m.extra.push(glyphcraft_model::Family::Ufo, "groups.plist", Value::Dict(dict));
         m
     };
@@ -2478,6 +2761,143 @@ fn kerning_groups_that_differ_between_masters_are_read_per_master() {
     }
 }
 
+/// The English text of name ID `id`.
+fn name_text(bytes: &[u8], id: skrifa::string::StringId) -> Option<String> {
+    FontRef::new(bytes).unwrap().localized_strings(id).english_or_first().map(|s| s.to_string())
+}
+
+/// Every name of a variable font has its text tokens expanded as a static font has: for the setting, and for each named
+/// instance as that instance's own font has them, a glyph's width at the instance included.
+#[test]
+fn the_names_of_a_variable_font_have_their_tokens_expanded_as_in_a_static_font() {
+    use glyphcraft_model::plist::Value;
+    use skrifa::string::StringId;
+    let mut f = two_masters();
+    let text = |name: &str, v: &str| Param::new(name, Value::String(v.into()));
+    Arc::make_mut(&mut f.info).properties.set("designers", "Ada of {{{name}}}", true);
+    let mut mid = Instance { name: "Mid".into(), location: PerAxis::as_read(vec![500.0]), exports: true, ..Instance::default() };
+    mid.properties.set("postscriptFontName", "W{{{a:width}}}-{{{name}}}", false);
+    let mut wide = Instance { name: "Wide {{{a:width}}}".into(), location: PerAxis::as_read(vec![700.0]), exports: true, ..Instance::default() };
+    wide.properties.set("postscriptFontName", "Plain-Wide", false);
+    let mut setting = Instance { name: "Roman".into(), kind: Some("variable".into()), exports: true, ..Instance::default() };
+    setting.params.0.extend([
+        text("variablePostscriptFontName", "{{{familyName}}}PS-{{{name}}}"),
+        text("variationsPostScriptNamePrefix", "{{{familyName}}}Pre"),
+        text("Variable Font Style Name", "{{{name}}} One"),
+    ]);
+    f.instances = Arc::new(vec![mid, wide, setting]);
+    let v = build(&f, Some(2));
+    let bytes = &v.compiled.bytes;
+    assert_eq!(name_text(bytes, StringId::POSTSCRIPT_NAME).as_deref(), Some("VarTestPS-Roman"));
+    assert_eq!(name_text(bytes, StringId::VARIATIONS_POSTSCRIPT_NAME_PREFIX).as_deref(), Some("VarTestPre"));
+    assert_eq!(name_text(bytes, StringId::DESIGNER).as_deref(), Some("Ada of Roman"));
+    assert_eq!(crate::exported::variable_postscript_name(&f, Some(2)).unwrap().as_deref(), Some("VarTestPS-Roman"));
+    let font = FontRef::new(bytes).unwrap();
+    let records: Vec<String> =
+        font.name().unwrap().name_record().iter().map(|r| r.string(font.name().unwrap().string_data()).unwrap().to_string()).collect();
+    assert!(!records.iter().any(|r| r.contains("{{{") || r.contains("familyName") || r.contains("width")), "{records:?}");
+
+    let named: Vec<(Option<String>, Option<String>)> = font
+        .named_instances()
+        .iter()
+        .map(|i| (name_text(bytes, i.subfamily_name_id()), i.postscript_name_id().and_then(|id| name_text(bytes, id))))
+        .collect();
+    let some = |s: &str| Some(s.to_string());
+    assert_eq!(named, [(some("Mid"), some("W400-Mid")), (some("Wide 450"), some("Plain-Wide"))]);
+    for (index, (_, postscript)) in named.iter().enumerate() {
+        let out = crate::compile(&f, &Target::Instance(index), Flavour::TrueType, &Options::default()).unwrap();
+        assert_eq!(name_text(&out.bytes, StringId::POSTSCRIPT_NAME), *postscript, "the static font of instance {index}");
+    }
+
+    // A token that names nothing is reported once, and a PostScript name has no braces.
+    Arc::make_mut(&mut f.instances)[2].params.set("variablePostscriptFontName", Value::String("A{{{nothing}}}".into()));
+    let v = build(&f, Some(2));
+    assert_eq!(name_text(&v.compiled.bytes, StringId::POSTSCRIPT_NAME).as_deref(), Some("Anothing"));
+    assert_eq!(v.compiled.warnings.iter().filter(|w| w.contains("`nothing`")).count(), 1, "{:?}", v.compiled.warnings);
+    // So too where the font states the names, and an entry that is not exported has no name to warn of.
+    for key in ["variablePostscriptFontName", "variationsPostScriptNamePrefix"] {
+        Arc::make_mut(&mut f.instances)[2].params.remove(key);
+    }
+    let params = &mut Arc::make_mut(&mut f.info).params;
+    params.set("variablePostscriptFontName", Value::String("B{{{nothing}}}".into()));
+    params.set("variationsPostScriptNamePrefix", Value::String("C{{{nothing}}}".into()));
+    let off = Instance { name: "Off {{{absent}}}".into(), location: PerAxis::as_read(vec![450.0]), exports: false, ..Instance::default() };
+    Arc::make_mut(&mut f.instances).push(off);
+    let v = build(&f, Some(2));
+    assert_eq!(name_text(&v.compiled.bytes, StringId::VARIATIONS_POSTSCRIPT_NAME_PREFIX).as_deref(), Some("Cnothing"));
+    assert_eq!(v.compiled.warnings.iter().filter(|w| w.contains("`nothing`")).count(), 1, "{:?}", v.compiled.warnings);
+    assert!(!v.compiled.warnings.iter().any(|w| w.contains("absent")), "{:?}", v.compiled.warnings);
+    // A second parameter of the name is not read, and a prefix without a character a PostScript name can have is none: its
+    // token is reported once too.
+    let info = Arc::make_mut(&mut f.info);
+    info.params.0.push(text("variationsPostScriptNamePrefix", "D{{{nothing}}}"));
+    let v = build(&f, Some(2));
+    assert_eq!(v.compiled.warnings.iter().filter(|w| w.contains("`nothing`")).count(), 1, "{:?}", v.compiled.warnings);
+    let info = Arc::make_mut(&mut f.info);
+    info.params.remove("variationsPostScriptNamePrefix");
+    info.properties.set("variationsPostScriptNamePrefix", "{{{\u{e4}}}}", false);
+    let v = build(&f, Some(2));
+    assert_eq!(name_text(&v.compiled.bytes, StringId::VARIATIONS_POSTSCRIPT_NAME_PREFIX), None);
+    assert_eq!(v.compiled.warnings.iter().filter(|w| w.contains("`\u{e4}`")).count(), 1, "{:?}", v.compiled.warnings);
+}
+
+/// A master with *Link Metrics* counts with the width and the kerning of the master it follows, in the variable font
+/// and in a static instance at that master, beside it and beyond it.
+#[test]
+fn a_static_instance_follows_linked_metrics_as_the_variable_font_does() {
+    use glyphcraft_features::evaluate::PairEvaluator;
+    use glyphcraft_model::plist::Value;
+    let mut f = two_masters();
+    let drawn = |medium: f64| {
+        vec![layer("thin", 300.0, vec![rect(100.0)]), layer("medium", medium, vec![rect(180.0)]), layer("black", 500.0, vec![rect(300.0)])]
+    };
+    f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(glyph("a", 0x61, drawn(990.0))), Arc::new(glyph("o", 0x6F, drawn(10.0)))]);
+    let mut medium = Master { id: "medium".into(), name: "Medium".into(), location: PerAxis::as_read(vec![500.0]), ..Master::default() };
+    medium.params.0.push(Param::new("Link Metrics With Master", Value::String("Black".into())));
+    Arc::make_mut(&mut f.masters).insert(1, medium);
+    let kerning = Arc::make_mut(&mut f.kerning);
+    for (master, value) in [("thin", -100.0), ("medium", 40.0), ("black", -300.0)] {
+        kerning.ltr.set(master, "a", "o", value);
+    }
+    let places = [(300.0, 400.0, -200), (500.0, 500.0, -300), (700.0, 500.0, -300)];
+    f.instances = Arc::new(
+        places.iter().map(|(at, ..)| Instance { name: format!("W{at}"), location: PerAxis::as_read(vec![*at]), ..Instance::default() }).collect(),
+    );
+    let kern = |out: &crate::Compiled| {
+        let gid = |n: &str| out.glyph_order.iter().position(|g| g == n).unwrap() as u16;
+        PairEvaluator::new(&out.bytes).unwrap().value(skrifa::raw::types::Tag::new(b"DFLT"), gid("a"), gid("o"))
+    };
+    let v = build(&f, None);
+    for (i, (wght, width, kerned)) in places.into_iter().enumerate() {
+        let out = crate::compile(&f, &Target::Instance(i), Flavour::TrueType, &Options::default()).unwrap();
+        let gid = GlyphId::new(out.glyph_order.iter().position(|g| g == "a").unwrap() as u32);
+        let font = FontRef::new(&out.bytes).unwrap();
+        let advance = font.glyph_metrics(Size::unscaled(), skrifa::instance::LocationRef::default()).advance_width(gid).unwrap();
+        assert_eq!((advance, at(&v, "a", &[("wght", wght as f32)]).1), (width, width), "the advance at {wght}, static and variable");
+        assert_eq!(kern(&out), kerned, "the static kerning at {wght}");
+    }
+    // The variable font's kerning is read at its default: at each master in turn.
+    for (origin, kerned) in [("Thin", -100), ("Medium", -300), ("Black", -300)] {
+        let mut f = f.clone();
+        Arc::make_mut(&mut f.info).params.0.push(Param::new("Variable Font Origin", Value::String(origin.into())));
+        assert_eq!(kern(&build(&f, None).compiled), kerned, "the variable font's kerning at {origin}");
+    }
+}
+
+/// The followed master's groups come with its pairs.
+#[test]
+fn a_static_instance_reads_linked_kerning_with_the_groups_of_the_master_it_follows() {
+    use glyphcraft_model::plist::{Number, Value};
+    let mut f = divergent(false);
+    let link = Param::new("Link Metrics With First Master", Value::Number(Number::int(1)));
+    Arc::make_mut(&mut f.masters)[1].params.0.push(link);
+    f.instances = Arc::new(vec![Instance { name: "Medium".into(), location: PerAxis::as_read(vec![500.0]), ..Instance::default() }]);
+    for target in [Target::Instance(0), Target::Master("bold".into())] {
+        let out = crate::compile(&f, &target, Flavour::TrueType, &Options::default()).unwrap();
+        assert_kerning(&out.bytes, &out.glyph_order, REGULAR_GROUPS, REGULAR_PAIRS, &format!("{target:?}"));
+    }
+}
+
 /// The x of every point a `CFF2` charstring draws, at full precision.
 #[derive(Default)]
 struct PointSink(Vec<f64>);
@@ -2511,7 +2931,7 @@ fn cff2_keeps_hundredths_at_every_source_on_a_grid_finer_than_a_unit() {
         let boxed = |x: f64| vec![Shape::Path(Path::rect(x, 0.0, x + 200.0, 700.0))];
         let mut brace = layer("thin", 450.0, boxed(xs[1]));
         brace.id = "brace".into();
-        brace.info.attrs.coordinates = vec![Some(500.0)];
+        brace.info.attrs.coordinates = PerAxis::as_read(vec![Some(500.0)]);
         let a = glyph("a", 0x61, vec![layer("thin", 300.0, boxed(xs[0])), layer("black", 500.0, boxed(xs[2])), brace]);
         f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(a)]);
         Arc::make_mut(&mut f.info).settings.grid_sub_division = subdivision;

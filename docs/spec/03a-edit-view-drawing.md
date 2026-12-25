@@ -499,9 +499,9 @@ How GlyphCraft does it (our design):
 |---|---|
 | box | the box a box origin uses (`04-palette` › Transformations), drawn 6 screen points outside the selection with the knobs on it, so knobs do not cover nodes; shown with the Select tool for more than one item or a whole shape |
 | rotate band | 16 screen points around the drawn box, outside the knobs and away from any object the Select tool could hit; the side of the box the press is on names the grabbed knob |
-| drags | one interaction each; every preview runs `transform.scale` or `transform.rotateCounterclockwise` with the fixed point as `origin: [x, y]`, measured from the press |
+| drags | one interaction each; every preview runs `transform.scale` or `transform.rotateCounterclockwise` with the fixed point as `origin` (`[x, y]` for a knob and a placed point; a point of the box, a metric or the layer's centre by name for the Rotate and Scale tools), measured from the press |
 | proportional | both axes take the factor that differs more from 1 |
-| tool origin | the reference point (`transform.setOrigin {point}`, which keeps the origin mode), else the centre of the selection's box; drawn as a red ring with a crosshair |
+| tool origin | the origin of the transformations (`transform.setOrigin`, `04-palette.md`), one for the tools, the buttons and the menu: one of the nine points of the selection's box, its centre at first, or the point a click with the tool places; drawn as a red ring with a crosshair |
 | Scale tool factors | the pointer's distance from the origin over the press's, per axis; an axis on which the press lies within the drag threshold of the origin keeps its size |
 | nothing selected | the tools transform the whole layer, as the Palette does |
 - **Info box** with several nodes selected (`infoBox.selectionGeometryFields`,
@@ -942,7 +942,7 @@ guide is deleted; `guide.remove` is our inferred command for it.
 - `Tab` / `Shift+Tab` step through guides; arrow keys move (1 / 10 / 100) (`guides.keyboard`).
 - `Alt`+drag duplicates (`guides.optionDragDuplicates`).
 - `guide.makeGlobal` / `guide.makeLocal` (context menu) convert between the kinds.
-- `guide.lock` ("Lock Guides"): not selectable, lock icon instead of knob. `guide.unlock`
+- `guide.lock` ("Lock Guide"): not selectable, lock icon instead of knob. `guide.unlock`
   ("Unlock Guide") from the context menu on that icon.
 
 Info box fields for a selected guide (`guides.infoBoxFields`; headless `guide.setProperties`):

@@ -33,10 +33,10 @@
 //! which also reports the entries that cannot be used, and `propagateAnchors` where anchors are
 //! passed on. This step runs the contour filters that ask to run before decomposition.
 //!
-//! *Keep Overlapping Components* and *Keep Transformed Components* are not read: overlapping and
-//! transformed components stay components by default, as in both references
-//! (`docs/spec/40-compile.md` § 4a). CFF output decomposes every composite already, so nothing
-//! here runs for it.
+//! *Keep Transformed Components* is not read: transformed components stay components by default, as
+//! in both references (`docs/spec/40-compile.md` § 4a). Overlapping components are joined or marked
+//! when the outlines are prepared ([`crate::overlapping`], which reads *Keep Overlapping
+//! Components*). CFF output decomposes every composite already, so nothing here runs for it.
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -96,6 +96,10 @@ pub struct ComponentOptions {
     /// Glyphs [`Self::split_mixed`] leaves alone: in a variable font, those whose components do
     /// not agree in every source, which become contours.
     pub keep_mixed: HashSet<String>,
+    /// TrueType: overlapping components stay components without a test and without a mark
+    /// (`compile.overlappingComponents`), as the reference compilers write a static font. For
+    /// comparisons with them, and for fonts drawn only on screen.
+    pub leave_overlapping: bool,
     /// The contour order a `sortContours` filter with `pre` gives each glyph it reaches; in a
     /// variable font, the default master's, so that every source is sorted alike. `None`: each
     /// glyph is sorted by its own contours.

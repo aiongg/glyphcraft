@@ -229,7 +229,7 @@ fn hint_layers(
     fontinfo: Option<&str>,
 ) -> Result<Outcome> {
     if glyphs.len().saturating_mul(masters.len()) > MAX_LAYERS_PER_RUN {
-        return Err(p.bad(format!("{} glyphs in {} masters: one run hints at most {MAX_LAYERS_PER_RUN} layers", glyphs.len(), masters.len())));
+        return Err(p.bad(format!("one run hints at most {MAX_LAYERS_PER_RUN} layers (glyphs: {}, masters: {})", glyphs.len(), masters.len())));
     }
     let mut out = Outcome::default();
     let names: Vec<String> = if fontinfo.is_some() { font.glyphs.iter().map(|g| g.name.clone()).collect() } else { Vec::new() };

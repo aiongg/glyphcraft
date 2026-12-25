@@ -123,6 +123,17 @@ pub fn rename_glyphs(font: &mut Font, renames: &[(String, String)]) -> Result<Re
     Ok(report)
 }
 
+/// `glyph` with the references inside it as [`rename_glyphs`] rewrites them when the glyphs get the names `map` gives (old
+/// name → new name); its own name stays. `None` when it refers to none of them.
+pub fn with_renamed_references(glyph: &Glyph, map: &HashMap<&str, &str>) -> Option<Glyph> {
+    if !glyph_refers(glyph, map) {
+        return None;
+    }
+    let mut out = glyph.clone();
+    update_glyph(&mut out, map, &mut Vec::new());
+    Some(out)
+}
+
 // ── Glyph names inside text ──
 
 /// The byte ranges of the glyph-name tokens in `text`: runs of `A–Z a–z 0–9 _ .`, with a

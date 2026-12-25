@@ -15,6 +15,8 @@
 
 use glyphcraft_model::plist::{Num, Value};
 
+use crate::marks::{WriterKind, writer_entry};
+
 /// The largest `quantization` a writer takes: a multiple above the range of a 16-bit value would
 /// round every value to 0.
 pub const MAX_QUANTIZATION: u32 = 32_767;
@@ -203,31 +205,27 @@ fn features(value: &Value) -> Option<KernTags> {
 /// The generated features whose writer the setting puts in append mode (`mode = append`): their
 /// lookups go after every hand-written lookup, `# Automatic Code` markers ignored, and a feature
 /// the code declares does not keep them out (`compile.featureWriterModes`). A writer's
-/// `features` option limits its tags; the last entry of a writer decides.
+/// `features` option limits its tags; the last entry a writer takes decides, as in [`kern_tags`] and
+/// [`crate::marks::mark_tags`].
 pub fn append_tags(setting: Option<&Value>) -> Vec<&'static str> {
     let Some(entries) = setting.and_then(Value::as_array) else { return Vec::new() };
-    const KERN: &[&str] = &["kern", "dist", "vkrn"];
-    const MARK: &[&str] = &["mark", "mkmk", "abvm", "blwm"];
-    const CURS: &[&str] = &["curs"];
-    let mut by_writer: Vec<(&'static [&'static str], Vec<&'static str>)> = Vec::new();
+    let (mut kern, mut mark, mut curs) = (Vec::new(), Vec::new(), Vec::new());
     for entry in &entries.items {
-        let Some(dict) = entry.as_dict() else { continue };
-        let all: &'static [&'static str] = match dict.get("class").and_then(Value::as_str) {
-            Some(KERN_CLASS) => KERN,
-            Some("MarkFeatureWriter" | "ContextualMarkFeatureWriter") => MARK,
-            Some("CursFeatureWriter") => CURS,
-            _ => continue,
-        };
-        let options = dict.get("options").and_then(Value::as_dict);
-        let append = options.and_then(|o| o.get("mode")).and_then(Value::as_str) == Some("append");
-        let wanted: Option<Vec<String>> = options
-            .and_then(|o| o.get("features"))
-            .and_then(Value::as_array)
-            .map(|a| a.items.iter().filter_map(|v| v.as_str().map(str::to_string)).collect());
-        let tags: Vec<&'static str> =
-            if append { all.iter().copied().filter(|t| wanted.as_ref().is_none_or(|w| w.iter().any(|x| x == t))).collect() } else { Vec::new() };
-        by_writer.retain(|(w, _)| !std::ptr::eq(*w, all));
-        by_writer.push((all, tags));
+        let mode = entry.as_dict().and_then(|d| d.get("options")?.as_dict()?.get("mode")?.as_str());
+        let when = |tags: Vec<&'static str>| if mode == Some("append") { tags } else { Vec::new() };
+        // The entries the writers take, read as they read them: one they drop decides nothing here either.
+        if let Some(tags) = kern_entry(entry, &mut Vec::new()) {
+            kern = when([("kern", tags.kern), ("dist", tags.dist), ("vkrn", tags.vkrn)].into_iter().filter(|(_, on)| *on).map(|(t, _)| t).collect());
+        } else if let Some((writer, features, ..)) = writer_entry(entry, &mut Vec::new()) {
+            match writer {
+                WriterKind::Mark => {
+                    let wanted = |t: &&str| features.as_ref().is_none_or(|f| f.iter().any(|x| x == t));
+                    mark = when(["mark", "mkmk", "abvm", "blwm"].into_iter().filter(wanted).collect());
+                }
+                WriterKind::Curs => curs = when(vec!["curs"]),
+                WriterKind::Gdef => {}
+            }
+        }
     }
-    by_writer.into_iter().flat_map(|(_, tags)| tags).collect()
+    [kern, mark, curs].concat()
 }

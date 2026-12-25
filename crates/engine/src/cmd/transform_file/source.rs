@@ -5,7 +5,8 @@
 //! - A component takes `own ∘ component ∘ base⁻¹`, so a composite shows its transformed base
 //!   transformed once.
 //! - Points and offsets round to the font's grid, halves up as the compiled transform rounds.
-//! - Anchors, guides and annotations move; advances follow the widths policy.
+//! - Anchors, guides, annotations and the points of interpolation curves move; advance widths
+//!   follow the widths policy.
 //! - PostScript hints stay under a shift or a positive scale (numeric edges move with it) and are
 //!   removed otherwise; TrueType instructions are removed by any transform.
 //! - Kerning scales, and master guides move, only when the whole font is transformed.
@@ -14,13 +15,15 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use glyphcraft_geom::{Affine, grid_step};
-use glyphcraft_hinting::{Edge, PsHint, ps_hints, set_ps_hints};
+use glyphcraft_hinting::ps::is_ps;
+use glyphcraft_model::drawing::{self, Change, NodeAt, NoteMut, PartAt};
 use glyphcraft_model::guide_follow::{Holder, Reference, reference};
-use glyphcraft_model::{Font, GlyphTable, Guide, Layer, MAX_COORDINATE, Shape, Transform, guide_data};
+use glyphcraft_model::{Font, GlyphTable, Guide, Hint, HoiCurve, LayerSide, MAX_COORDINATE, RawShape, Shape, Transform, guide_data, hint_place};
 use glyphcraft_tables::transform::{GlyphKey, GlyphTableEntry, TransformOptions, Widths, options_matrix, settings_by_glyph};
 use serde_json::json;
 
 use crate::cmd::common::locked_entry;
+use crate::cmd::glyph::rewritten_without;
 use crate::cmd::glyph_selector::{Lists, Roster, Rules};
 use crate::params::Params;
 use crate::{EngineError, Result, Session};
@@ -115,60 +118,135 @@ impl Ctx<'_> {
         }
         Ok(())
     }
+}
 
-    fn shapes(&self, own: [f64; 6], bases: &HashMap<String, [f64; 6]>, shapes: &mut [Shape], what: &str) -> Result<usize> {
-        let mut left = 0usize;
-        for shape in shapes {
-            match shape {
-                Shape::Path(path) if own != IDENTITY => {
-                    for n in &mut path.nodes {
-                        (n.x, n.y) = self.point(own, n.x, n.y, what)?;
-                    }
-                }
-                Shape::Component(c) => {
-                    let base = bases.get(&c.glyph).copied().unwrap_or(IDENTITY);
-                    self.component(own, base, &mut c.transform, what)?;
-                }
-                Shape::Raw(_) | Shape::Image(_) if own != IDENTITY => left += 1,
-                _ => {}
-            }
+/// What the transform does with each part of a layer.
+struct Transformed<'a> {
+    ctx: &'a Ctx<'a>,
+    /// The matrix of the layer's glyph; the identity for one that only holds transformed components.
+    own: [f64; 6],
+    /// The matrix of every glyph that takes one, by name.
+    bases: &'a HashMap<String, [f64; 6]>,
+    /// The layer, in a refusal.
+    what: &'a str,
+    /// Its advance width before and after.
+    widths: (f64, f64),
+    /// Images and unread shapes left as they were.
+    left: usize,
+    hints_removed: bool,
+}
+
+impl Transformed<'_> {
+    fn point(&self, x: &mut f64, y: &mut f64) -> Result<()> {
+        if self.own != IDENTITY {
+            (*x, *y) = self.ctx.point(self.own, *x, *y, self.what)?;
         }
-        Ok(left)
+        Ok(())
     }
 
-    /// Removes the hints the matrix makes wrong; whether any was removed.
-    fn hints(&self, m: [f64; 6], layer: &mut Layer, what: &str) -> Result<bool> {
-        if m == IDENTITY || layer.info.hints.is_empty() {
-            return Ok(false);
+    fn leave(&mut self) {
+        if self.own != IDENTITY {
+            self.left += 1;
         }
-        let before = layer.info.hints.len();
-        layer.info.hints.retain(|h| !h.kind().is_some_and(|k| k.starts_with("TT")));
-        let removed = layer.info.hints.len() != before;
-        let bad = |e: glyphcraft_hinting::HintingError| self.p.bad(format!("{what}: {e}"));
-        let hints: Vec<PsHint> = match ps_hints(layer) {
-            Ok(list) => list.into_iter().map(|(_, h)| h).collect(),
-            Err(e) => return Err(bad(e)),
-        };
-        if hints.is_empty() {
-            return Ok(removed);
+    }
+}
+
+impl Change for Transformed<'_> {
+    type Error = EngineError;
+
+    fn width(&mut self, width: &mut f64) -> Result<()> {
+        *width = self.widths.1;
+        Ok(())
+    }
+
+    /// The compiled transform leaves the vertical metrics as they were.
+    fn vert_width(&mut self, _height: &mut f64) -> Result<()> {
+        Ok(())
+    }
+
+    fn vert_origin(&mut self, _origin: &mut f64) -> Result<()> {
+        Ok(())
+    }
+
+    fn node(&mut self, _at: NodeAt, x: &mut f64, y: &mut f64) -> Result<()> {
+        self.point(x, y)
+    }
+
+    fn curve(&mut self, _at: NodeAt, curve: &mut HoiCurve) -> Result<()> {
+        if let Some((x, y)) = curve.position_mut() {
+            self.point(x, y)?;
         }
-        let upright = m[1] == 0.0 && m[2] == 0.0 && m[0] > 0.0 && m[3] > 0.0;
-        if !upright {
-            set_ps_hints(layer, &[]).map_err(bad)?;
+        if Affine::new(self.own).determinant() < 0.0 {
+            curve.mirror();
+        }
+        Ok(())
+    }
+
+    /// Strokes and shadows keep their size.
+    fn node_widths(&mut self, _at: NodeAt, _widths: &mut [f64; 2]) -> Result<()> {
+        Ok(())
+    }
+
+    fn component(&mut self, _at: PartAt, base: &str, placement: &mut Transform) -> Result<()> {
+        let base = self.bases.get(base).copied().unwrap_or(IDENTITY);
+        self.ctx.component(self.own, base, placement, self.what)
+    }
+
+    /// Images stay. Only those among the shapes are counted: the placed ones are no part of the glyph.
+    fn image(&mut self, side: LayerSide, shape: Option<usize>, _placement: &mut Transform) -> Result<()> {
+        if side == LayerSide::Foreground && shape.is_some() {
+            self.leave();
+        }
+        Ok(())
+    }
+
+    fn raw(&mut self, at: PartAt, _shape: &mut RawShape) -> Result<()> {
+        if at.side == LayerSide::Foreground {
+            self.leave();
+        }
+        Ok(())
+    }
+
+    fn stroke(&mut self, _at: PartAt, _size: &mut f64) -> Result<()> {
+        Ok(())
+    }
+
+    fn shadow(&mut self, _at: PartAt, _blur: &mut f64, _offset: &mut [f64; 2]) -> Result<()> {
+        Ok(())
+    }
+
+    fn anchor(&mut self, _at: PartAt, x: &mut f64, y: &mut f64) -> Result<()> {
+        self.point(x, y)
+    }
+
+    fn guide(&mut self, _at: PartAt, guide: &mut Guide) -> Result<()> {
+        if self.own == IDENTITY { Ok(()) } else { self.ctx.guide(self.own, guide, Holder::Layer, Some(self.widths), self.what) }
+    }
+
+    /// Leaves out the hints the matrix makes wrong: every TrueType instruction, and every PostScript
+    /// hint unless the outline stays upright.
+    fn hint(&mut self, at: PartAt, hint: &mut Hint) -> Result<bool> {
+        let m = self.own;
+        if m == IDENTITY {
             return Ok(true);
         }
-        let mut moved = Vec::with_capacity(hints.len());
-        for mut h in hints {
-            let (scale, shift) = if h.horizontal { (m[3], m[5]) } else { (m[0], m[4]) };
-            for edge in std::iter::once(&mut h.origin).chain(h.other.as_mut()) {
-                if let Edge::Value(v) = edge {
-                    *v = self.value(scale * *v + shift, what)?;
-                }
+        let upright = m[1] == 0.0 && m[2] == 0.0 && m[0] > 0.0 && m[3] > 0.0;
+        let kept = if hint.kind().is_some_and(|k| k.starts_with("TT")) {
+            false
+        } else if is_ps(hint) {
+            if hint.value.as_dict().is_some_and(|d| d.get("place").is_some()) && hint_place::get(hint).is_none() {
+                return Err(self.ctx.p.bad(format!("{}: the position of hint {} is not a pair of numbers", self.what, at.index)));
             }
-            moved.push(h);
-        }
-        set_ps_hints(layer, &moved).map_err(bad)?;
-        Ok(removed)
+            upright && hint_place::map(hint, Affine::new(m), |v| self.ctx.value(v, self.what))?
+        } else {
+            true
+        };
+        self.hints_removed |= !kept;
+        Ok(kept)
+    }
+
+    fn annotation(&mut self, _at: PartAt, note: NoteMut<'_>) -> Result<()> {
+        self.point(note.x, note.y)
     }
 }
 
@@ -270,7 +348,11 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
             }
         }
         if !skipped.is_empty() {
-            warnings.push(format!("{} locked glyphs are left as they are", skipped.len()));
+            warnings.push(format!(
+                "{} {glyphs}",
+                skipped.len(),
+                glyphs = glyphcraft_model::noun(skipped.len(), "locked glyph is left as it is", "locked glyphs are left as they are")
+            ));
         }
         let whole = own.len() == font.glyphs.len() && table.is_none();
         let upem = font.units_per_em;
@@ -295,57 +377,40 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
             let mine = selected.unwrap_or(IDENTITY);
             for layer in &mut guard.layers {
                 let what = format!("glyph `{name}`, layer `{}`", layer.id);
-                left += ctx.shapes(mine, &own, &mut layer.shapes, &what)?;
-                if let Some(background) = layer.info.background.as_ref()
-                    && !background.shapes.is_empty()
-                    && let Some(bg) = layer.info.background.as_mut()
-                {
-                    ctx.shapes(mine, &own, &mut bg.shapes, &what)?;
-                }
-                if selected.is_none() {
-                    continue;
-                }
-                if mine != IDENTITY {
-                    for a in &mut layer.anchors {
-                        (a.x, a.y) = ctx.point(mine, a.x, a.y, &what)?;
-                    }
-                }
-                hints_removed |= ctx.hints(mine, layer, &what)?;
                 let before = layer.width;
-                let mut after = advances.get(&name).copied().unwrap_or_else(|| advance(o.widths, mine, before, upem));
-                if after != before {
-                    after = ctx.value(after, &what)?;
-                }
-                if after < 0.0 {
-                    negative += 1;
-                    after = 0.0;
-                }
-                let widths = Some((before, after));
-                if mine != IDENTITY && !layer.info.is_default() {
-                    let info = &mut *layer.info;
-                    for g in &mut info.guides {
-                        ctx.guide(mine, g, Holder::Layer, widths, &what)?;
+                let mut after = before;
+                if selected.is_some() {
+                    after = advances.get(&name).copied().unwrap_or_else(|| advance(o.widths, mine, before, upem));
+                    if after != before {
+                        after = ctx.value(after, &what)?;
                     }
-                    for a in &mut info.annotations {
-                        (a.x, a.y) = ctx.point(mine, a.x, a.y, &what)?;
-                    }
-                    if let Some(bg) = info.background.as_mut() {
-                        for a in &mut bg.anchors {
-                            (a.x, a.y) = ctx.point(mine, a.x, a.y, &what)?;
-                        }
-                        for g in &mut bg.guides {
-                            ctx.guide(mine, g, Holder::Layer, widths, &what)?;
-                        }
+                    if after < 0.0 {
+                        negative += 1;
+                        after = 0.0;
                     }
                 }
-                layer.width = after;
+                let mut change =
+                    Transformed { ctx: &ctx, own: mine, bases: &own, what: &what, widths: (before, after), left: 0, hints_removed: false };
+                drawing::change_layer(layer, &mut change)?;
+                left += change.left;
+                hints_removed |= change.hints_removed;
             }
         }
         if negative > 0 {
-            warnings.push(format!("{negative} advance widths would be negative and are set to 0"));
+            warnings.push(format!(
+                "{negative} {widths} set to 0",
+                widths = glyphcraft_model::noun(negative, "advance width would be negative and is", "advance widths would be negative and are")
+            ));
         }
         if left > 0 {
-            warnings.push(format!("{left} images or shapes the editor cannot read are left as they were"));
+            warnings.push(format!(
+                "{left} {images}",
+                images = glyphcraft_model::noun(
+                    left,
+                    "image or shape the editor cannot read is left as it was",
+                    "images or shapes the editor cannot read are left as they were"
+                )
+            ));
         }
         if whole && m != IDENTITY {
             let follow = matches!(o.widths, Widths::Transform) || (matches!(o.widths, Widths::Auto) && m[1] == 0.0);
@@ -365,7 +430,9 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
             }
             if unsettled > 0 {
                 warnings.push(format!(
-                    "{unsettled} of the masters' guides count from the right sidebearing or the middle of the width, which this transform moves differently in each glyph: they are placed as for a width of 0, so check them"
+                    "{unsettled} of the masters' {guides} from the right sidebearing or the middle of the width, which this transform moves differently in each glyph: {they}",
+            guides = glyphcraft_model::noun(unsettled, "guides counts", "guides count"),
+            they = glyphcraft_model::noun(unsettled, "it is placed as for a width of 0, so check it", "they are placed as for a width of 0, so check them"),
                 ));
             }
         }
@@ -385,7 +452,19 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
         font = glyphcraft_fontinfo::scale::scale_font(&font, target).map_err(|e| p.bad(e.to_string()))?;
     }
     let units_per_em = (before.units_per_em != font.units_per_em).then_some((before.units_per_em, font.units_per_em));
-    let glyphs_changed = font.glyphs.iter().filter(|g| before.glyph(&g.name).is_none_or(|old| old.layers != g.layers)).count();
+    // Counted among the glyphs that are written: a table drops the others below.
+    let written = table.map(listed_names);
+    // A listed glyph that uses one that goes is written with outlines, and without its metrics keys.
+    let rewritten = written.as_ref().map_or_else(HashSet::new, |names| {
+        let unlisted: HashSet<&str> = font.glyphs.iter().map(|g| g.name.as_str()).filter(|name| !names.contains(*name)).collect();
+        rewritten_without(&font, &unlisted)
+    });
+    let glyphs_changed = font
+        .glyphs
+        .iter()
+        .filter(|g| written.as_ref().is_none_or(|names| names.contains(g.name.as_str())))
+        .filter(|g| rewritten.contains(&g.name) || before.glyph(&g.name).is_none_or(|old| old.layers != g.layers))
+        .count();
     if let Some(entries) = table {
         font = keep_listed(font, entries)?;
     }
@@ -429,10 +508,15 @@ fn kerning(ctx: &Ctx<'_>, font: &mut Font, m: [f64; 6], widths: Widths, whole: b
     Ok(())
 }
 
+/// The glyphs a glyph table keeps, by the names they have in the source.
+fn listed_names(entries: &[GlyphTableEntry]) -> BTreeSet<&str> {
+    entries.iter().filter_map(|e| if let GlyphKey::Name(n) = &e.source { Some(n.as_str()) } else { None }).collect()
+}
+
 /// The font with only the glyphs the table lists, renamed as it says. A listed composite of a
 /// glyph that goes is turned into outlines.
 fn keep_listed(font: Font, entries: &[GlyphTableEntry]) -> Result<Font> {
-    let listed: BTreeSet<&str> = entries.iter().filter_map(|e| if let GlyphKey::Name(n) = &e.source { Some(n.as_str()) } else { None }).collect();
+    let listed = listed_names(entries);
     let unlisted: Vec<String> = font.glyphs.iter().filter(|g| !listed.contains(g.name.as_str())).map(|g| g.name.clone()).collect();
     let settings = font.info.settings.clone();
     let mut session = Session::new();

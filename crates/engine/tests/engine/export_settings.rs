@@ -114,3 +114,35 @@ fn saved_documents_keep_their_settings_in_the_settings_file() {
     assert_eq!(kept["otf"], Value::Null);
     assert_eq!(kept["problems"].as_array().unwrap().len(), 1, "{kept}");
 }
+
+#[test]
+fn an_export_leaves_kept_settings_it_cannot_read_in_the_file() {
+    let dir = temp("unread");
+    let mut s = font_with_outline();
+    let path = dir.join("Own.glyphcraft");
+    run(&mut s, "file.saveAs", json!({"path": path}));
+    // Another font's set from a newer version, one that reads, and a set of this font's other tab.
+    let newer = json!({"path": "/fonts/Newer.glyphcraft", "otf": {"outlines": "cff", "containers": ["woff3"]}, "extra": 1});
+    let good = json!({"path": "/fonts/Good.glyphcraft", "otf": {"outlines": "cff"}});
+    let variable = json!({"outlines": "varc"});
+    let list = json!([newer, good, {"path": path, "variable": variable}]);
+    s.settings_mut().set_reserved(Reserved::ExportSettings, &list).unwrap();
+
+    run(&mut s, "file.exportStatic", json!({"outlines": "cff", "destination": dir.join("out"), "timestamp": 0}));
+    let stored: Vec<Value> = s.settings().reserved(Reserved::ExportSettings).unwrap().unwrap();
+    assert_eq!(stored.len(), 3, "{stored:?}");
+    assert_eq!((&stored[0]["path"], &stored[0]["variable"]), (&json!(path), &variable));
+    assert_eq!(stored[1..], [newer, good]);
+    // What this export ran with is used, beside the set of the other tab that cannot be.
+    let kept = run(&mut s, "file.exportSettings", json!({}));
+    assert_eq!((&kept["otf"]["outlines"], &kept["variable"]), (&json!("cff"), &Value::Null), "{kept}");
+    assert_eq!(kept["problems"].as_array().unwrap().len(), 2, "{kept}");
+
+    // A value that is no list is not replaced either, and the export says that it kept nothing and what to do.
+    let other = json!({"version": 2});
+    s.settings_mut().set_reserved(Reserved::ExportSettings, &other).unwrap();
+    let r = run(&mut s, "file.exportStatic", json!({"destination": dir.join("again"), "timestamp": 0}));
+    let warnings = r["warnings"].to_string();
+    assert!(warnings.contains("were not kept") && warnings.contains("remove `export.keptSettings` from config.toml"), "{r}");
+    assert_eq!(s.settings().reserved::<Value>(Reserved::ExportSettings).unwrap(), Some(other));
+}

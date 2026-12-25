@@ -13,7 +13,7 @@ use glyphcraft_tools::{Key, Modifiers};
 use serde_json::{Value, json};
 
 use super::edit_view_layout::{apply_layers, chosen_master, item_layer, lay_out_tab};
-use super::text::tab;
+use super::text::{no_tab, tab};
 use super::*;
 use crate::params::Params;
 use crate::shortcuts::{Custom, Platform};
@@ -38,7 +38,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{tab?: id (default: the showing tab's, else \"1\"), events: [{kind: \"down\" | \"drag\" | \"up\" | \"double\", x: number, y: number, mods?: [\"shift\" | \"alt\" | \"cmd\" | \"ctrl\"]}], measurementLine?: bool (whether the measurement line shows; default: whether Show Measurement Line is on), master?, width?, layers?, origin? (as editView.layout)} the Text tool's clicks on the tab's text, in order, at points in editView.layout's coordinates: a press puts the cursor at the nearest place (editView.hit's index), a drag after it selects from the press to the pointer, a release ends the drag, Shift with a press extends the selection from its far end; a double-click on a glyph puts the cursor before it, makes it the current glyph and asks to leave text mode. Cmd+Ctrl+Alt with a press or a drag, while the line shows, moves the measurement line to the pointer's height above the baseline of the line under it. A drag keeps its start in the tab between calls → {handled, cursor, selection: [start, end], current, mode: \"edit\" | null (leave text mode), measurementHeight: number | null}",
             has_doc,
             pointer
-        ),
+        ).on_showing_tab(no_tab),
         cmd!(
             "editView.key",
             "Text Tool Key",
@@ -47,7 +47,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{tab?: id (default: the showing tab's, else \"1\"), key: key name (as ui.key spells it: a character, Left, Right, Up, Down, Return, Delete, Backspace, Tab, Escape, Space, Home, End), mods?: [\"shift\" | \"alt\" | \"cmd\" | \"ctrl\"], listed?: [names] (Shift+Home and Shift+End: the glyphs as Font View lists them; default the glyph order), master?, width?, layers? (as editView.layout)} one key pressed in text mode: a character or Space types it (Shift: upper case), Return a line break, Backspace and Delete delete, Cmd+A selects the whole text, Escape asks to leave text mode, Home and End step the current glyph (with Shift through `listed`). The arrows move the cursor along the line by writing direction (right to left: Left goes forward; top to bottom: Down does), across lines to the nearest place (Up and Down; columns with Left and Right), with Alt by word, with Cmd to the text's start or end; Shift extends the selection. An arrow, or Home or End with Cmd, Ctrl or Alt, that is a spacing or kerning shortcut of text mode (the user's own, else this platform's built-in one, as settings.listShortcuts gives it; on Windows and Linux cmd and ctrl are one key; Up and Down stand for Left and Right in top-to-bottom text) runs that command instead: a spacing key on the current glyph in its item's layer (off in locked kerning mode), a kerning key on the pair on the current glyph's left or right as the text shows it, in the master the line kerns that pair in (off without kerning). In a tab with lines of both directions (editView.setWritingDirection) the arrows keep the tab's direction and go through the text in its own order, and a kerning key takes the pair and the kerning direction of the run the current glyph stands in; between two runs there is no pair to kern. A character or Space with Cmd or Ctrl is not the Text tool's (`handled` false) → {handled, cursor, selection: [start, end], current, mode: \"edit\" | null, command: {id, params, result} | null}",
             has_doc,
             key
-        ),
+        ).on_showing_tab(no_tab),
     ]
 }
 

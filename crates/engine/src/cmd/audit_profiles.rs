@@ -106,28 +106,28 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         cmd!(
             "audit.ignoreIssue",
-            "Ignore Issue",
+            "Ignore Problem",
             [],
             None,
-            "{result?: result id (from the last audit.run), check?: id, glyph?: name, master?: id, location?: {key: text | number | [text | number]}, reason?: string} adds an entry to the open document's ignore list, as one undo step: from a result (its check, glyph, master and table-level location) or from `check` with an optional glyph, master and location. An entry without a glyph covers the check in the whole font; one without a master covers every master. Matching results are hidden and do not count toward the exit status. Ignoring the same issue again replaces its reason and date → {entry: {check, glyph?, master?, location?, reason?, date?}, added: bool, entries: count}",
+            "{result?: result id (from the last audit.run), check?: id, glyph?: name, master?: id, location?: {key: text | number | [text | number]}, reason?: string} adds an entry to the open document's ignore list, as one undo step: from a result (its check, glyph, master and table-level location) or from `check` with an optional glyph, master and location. An entry without a glyph covers the check in the whole font; one without a master covers every master. Matching results are hidden and do not count toward the exit status. Ignoring the same problem again replaces its reason and date → {entry: {check, glyph?, master?, location?, reason?, date?}, added: bool, entries: count}",
             has_doc,
             ignore_issue
         ),
         cmd!(
             "audit.unignoreIssue",
-            "Stop Ignoring Issue",
+            "Stop Ignoring Problem",
             [],
             None,
-            "{check: id, glyph?: name, master?: id, location?: object} removes from the open document's ignore list the entries of `check` that name this glyph, master and location; a key left out matches any entry. Refused when no entry matches → {removed: count, entries: count}",
+            "{check: id, glyph?: name, fontWide?: bool, master?: id, location?: object} removes from the open document's ignore list the entries of `check` that name this glyph, master and location; a key left out matches any entry. `fontWide: true` removes only entries that name no glyph. Refused when no entry matches → {removed: count, entries: count}",
             has_doc,
             unignore_issue
         ),
         cmd!(
             query "audit.listIgnored",
-            "List Ignored Issues",
+            "List Ignored Problems",
             [],
             None,
-            "{} the open document's ignore list with the reason and date of each entry and whether the issue still occurs in the last audit.run: true, false, or null when no run is kept or the run did not include the check → {entries: [{check, glyph?, master?, location?, reason?, date?, occurs: bool | null}], checkedAgainstRun: bool, problems?: [text]}",
+            "{} the open document's ignore list with the reason and date of each entry and whether the problem still occurs in the last audit.run: true, false, or null when no run is kept or the run did not include the check → {entries: [{check, glyph?, master?, location?, reason?, date?, occurs: bool | null}], checkedAgainstRun: bool, problems?: [text]}",
             has_doc,
             list_ignored
         ),
@@ -186,7 +186,7 @@ fn to_json(v: &PValue, depth: usize) -> Value {
             Num::Float(f) => json!(f),
         },
         PValue::Bool(b) => json!(b),
-        PValue::Data(d) => json!(format!("<{} bytes>", d.bytes().len())),
+        PValue::Data(d) => json!(format!("<{} {bytes}>", d.bytes().len(), bytes = glyphcraft_model::noun(d.bytes().len(), "byte", "bytes"))),
     }
 }
 
@@ -230,7 +230,13 @@ pub(crate) fn user_store(s: &Session) -> (UserStore, Vec<String>) {
     }
     if let Some(list) = o.get("profiles").and_then(Value::as_array) {
         if list.len() > prof::MAX_PROFILES {
-            problems.push(format!("{} user profiles past the first {} were dropped", list.len() - prof::MAX_PROFILES, prof::MAX_PROFILES));
+            problems.push(format!(
+                "{} {profiles} past the first {} {were}",
+                list.len() - prof::MAX_PROFILES,
+                prof::MAX_PROFILES,
+                profiles = glyphcraft_model::noun(list.len() - prof::MAX_PROFILES, "user profile", "user profiles"),
+                were = glyphcraft_model::noun(list.len() - prof::MAX_PROFILES, "was dropped", "were dropped")
+            ));
         }
         for (i, item) in list.iter().take(prof::MAX_PROFILES).enumerate() {
             let read = to_plist(item, 0)
@@ -819,7 +825,7 @@ fn ignore_issue(s: &mut Session, v: &Value) -> Result<Value> {
             true
         }
     };
-    write_settings(s, "Ignore Issue", &doc)?;
+    write_settings(s, "Ignore Problem", &doc)?;
     Ok(json!({"entry": entry_json(&entry), "added": added, "entries": doc.ignored.len()}))
 }
 
@@ -832,21 +838,27 @@ fn unignore_issue(s: &mut Session, v: &Value) -> Result<Value> {
         Some(loc) => Some(location_from_plist(&loc).map_err(|e| p.bad(e))?),
         None => None,
     };
+    let font_wide = match p.get("fontWide") {
+        None => false,
+        Some(Value::Bool(on)) => *on,
+        Some(_) => return Err(p.bad("`fontWide` must be true or false")),
+    };
     let (mut doc, doc_problems) = doc_settings(s);
     refuse_unread(&p, DOC_STORE, &doc_problems)?;
     let before = doc.ignored.len();
     doc.ignored.retain(|e| {
         let hit = e.check == check
             && glyph.is_none_or(|g| e.glyph.as_deref() == Some(g))
+            && (!font_wide || e.glyph.is_none())
             && master.is_none_or(|m| e.master.as_deref() == Some(m))
             && location.as_ref().is_none_or(|l| e.location == *l);
         !hit
     });
     let removed = before.saturating_sub(doc.ignored.len());
     if removed == 0 {
-        return Err(p.bad(format!("no ignored issue of `{check}` matches")));
+        return Err(p.bad(format!("no ignored problem of `{check}` matches")));
     }
-    write_settings(s, "Stop Ignoring Issue", &doc)?;
+    write_settings(s, "Stop Ignoring Problem", &doc)?;
     Ok(json!({"removed": removed, "entries": doc.ignored.len()}))
 }
 
