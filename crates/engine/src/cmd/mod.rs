@@ -155,7 +155,7 @@ mod language_list;
 mod layer;
 mod layer_copies;
 pub use drawing_layers::{DRAWING_GROUP, DRAWING_LAYER, drawing_group, is_drawing_layer};
-mod layers;
+pub(crate) mod layers;
 pub mod layers_menu;
 pub mod layers_rows;
 mod licences;

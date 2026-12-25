@@ -7,9 +7,15 @@ use glyphcraft_model::PerAxis;
 use std::path::{Path as FilePath, PathBuf};
 use std::sync::Arc;
 
-use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Alignment, Anchor, Axis, Component, Font, Glyph, GlyphTable, KernGroups, Kerning, Layer, Master, Path, Shape};
+use glyphcraft_engine::model::corner::CornerHint;
+use glyphcraft_engine::model::smart::component_shapes;
+use glyphcraft_engine::model::{
+    Alignment, Anchor, Axis, AxisRule, Component, ComponentInfo, ComponentInfoBox, Font, Glyph, GlyphInfo, GlyphInfoBox, GlyphTable, Hoi, HoiAxis,
+    HoiCurve, KernGroups, Kerning, Layer, LayerAttrs, LayerInfo, LayerInfoBox, Master, PaletteEntry, PartProperty, Path, Shape, SmartPole,
+    SmartValue,
+};
 use glyphcraft_engine::other_font::{Matched, What};
+use glyphcraft_engine::{Session, doc_ref};
 use glyphcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
 use glyphcraft_testkit::temp_dir;
 use serde_json::{Value, json};
@@ -73,6 +79,14 @@ fn open(font: Font) -> Session {
     let mut s = Session::new();
     s.add_document(font, None).unwrap();
     s
+}
+
+/// The document `mine` in front of the open font `there`, and the reference of that one.
+fn beside(there: Font, mine: Font) -> (Session, String) {
+    let mut s = open(there);
+    let there = doc_ref::of(s.doc().unwrap().id);
+    s.add_document(mine, None).unwrap();
+    (s, there)
 }
 
 /// `font` written to a file called `name` in a folder of the test's own.
@@ -362,8 +376,7 @@ fn a_version_and_a_file_with_other_units_are_taken_from() {
 fn an_open_font_gives_the_glyphs_the_document_lacks_and_leaves_those_it_has() {
     let mut large = open(font());
     run(&mut large, "font.info.scaleToUnitsPerEm", json!({"unitsPerEm": 2000}));
-    let mut s = open(Font::clone(large.font().unwrap()));
-    s.add_document(font(), None).unwrap();
+    let (mut s, there) = beside(Font::clone(large.font().unwrap()), font());
     run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["odieresis"]}));
     run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["dieresiscomb"]}));
     let (id, p) = width("o", "light", 700.0);
@@ -371,13 +384,206 @@ fn an_open_font_gives_the_glyphs_the_document_lacks_and_leaves_those_it_has() {
     let before = Arc::clone(&s.doc().unwrap().font);
     let had = layer(&s, "o", "light");
 
-    let reply = run(&mut s, "document.takeFrom", json!({"document": 0, "glyphs": ["odieresis"], "parts": "missing"}));
+    // What odieresis is made of differs here, and `parts` is not given.
+    let reply = run(&mut s, "document.takeFrom", json!({"sourceDocument": there, "glyphs": ["o", "odieresis"], "onExisting": "keep"}));
+    assert_eq!(reply["existing"], json!(["o"]));
     assert_eq!(reply["added"], json!(["dieresiscomb", "odieresis"]));
     assert_eq!(layer(&s, "o", "light"), had, "the font keeps its own o");
     assert_eq!(layer(&s, "dieresiscomb", "bold").anchors[0].y, 500.0, "in the units of the document");
     assert_eq!(s.font().unwrap().glyph("odieresis").unwrap().unicodes, [0xF6]);
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(s.font().unwrap().glyphs.len(), before.glyphs.len(), "one step");
+}
+
+/// A font with these masters, by id, name and weight, and these glyphs.
+fn other(masters: &[(&str, &str, f64)], glyphs: Vec<Glyph>) -> Font {
+    let mut f = Font::new("Other");
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
+    let master =
+        |&(id, name, at): &(&str, &str, f64)| Master { id: id.into(), name: name.into(), location: PerAxis::as_read(vec![at]), ..Master::default() };
+    f.masters = Arc::new(masters.iter().map(master).collect());
+    f.glyphs = GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect());
+    f
+}
+
+/// The layer `id` under `master`, with a box `wide` units wide.
+fn layer_of(id: &str, master: &str, wide: f64, attrs: LayerAttrs) -> Layer {
+    let info = LayerInfoBox::new(LayerInfo { attrs, ..LayerInfo::default() });
+    Layer { id: id.into(), info, shapes: vec![Shape::Path(Path::rect(0.0, 0.0, wide, 100.0))], ..Layer::new(master, 600.0) }
+}
+
+fn glyph_of(name: &str, layers: Vec<Layer>) -> Glyph {
+    Glyph { layers, ..Glyph::new(name) }
+}
+
+/// The other font has one master, whose id and the id of a pole say something else here.
+#[test]
+fn a_smart_glyph_of_another_font_comes_with_its_poles_to_every_master() {
+    let pole = |top: bool| LayerAttrs { smart_poles: vec![SmartPole { property: "Width".into(), top }], ..LayerAttrs::default() };
+    let mut part = glyph_of("_part.bar", vec![layer_of("one", "one", 100.0, pole(false)), layer_of("light", "one", 300.0, pole(true))]);
+    let width =
+        PartProperty { name: "Width".into(), bottom_value: 0.0, top_value: 100.0, bottom_name: None, top_name: None, extra: Default::default() };
+    part.info = GlyphInfoBox::new(GlyphInfo { parts: vec![width], ..GlyphInfo::default() });
+    let mut bar = Component::new("_part.bar", 0.0, 0.0);
+    let value = SmartValue { property: "Width".into(), value: 50.0 };
+    bar.info = ComponentInfoBox::new(ComponentInfo { smart_values: vec![value], ..ComponentInfo::default() });
+    let host = Layer { shapes: vec![Shape::Component(bar)], ..Layer::new("one", 600.0) };
+    let there = other(&[("one", "Light", 300.0)], vec![part, glyph_of("host", vec![host])]);
+    let (mut s, there) = beside(there, font());
+
+    let reply = run(&mut s, "document.takeFrom", json!({"sourceDocument": there, "glyphs": ["host"], "parts": "missing"}));
+    assert_eq!(reply["added"], json!(["_part.bar", "host"]));
+    let font = s.font().unwrap();
+    for master in MASTERS {
+        let Shape::Component(bar) = &font.glyph("host").unwrap().layer(master).unwrap().shapes[0] else { panic!("no component") };
+        let shapes = component_shapes(font, bar, master, &mut 10).unwrap().unwrap();
+        let Shape::Path(path) = &shapes[0] else { panic!("no path") };
+        assert_eq!(path.nodes.iter().map(|n| n.x).fold(0.0, f64::max), 200.0, "between its poles at {master}");
+    }
+}
+
+#[test]
+fn a_glyph_of_another_font_comes_with_the_layers_that_mean_the_same_here() {
+    let glyphs = || {
+        let place = LayerAttrs { coordinates: PerAxis::as_read(vec![Some(500.0)]), ..LayerAttrs::default() };
+        let range = LayerAttrs { axis_rules: PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }]), ..LayerAttrs::default() };
+        let color = LayerAttrs { color_palette: Some(PaletteEntry::Index(1)), ..LayerAttrs::default() };
+        let plain = LayerAttrs::default;
+        let q = vec![
+            layer_of("a", "a", 100.0, plain()),
+            layer_of("b", "b", 200.0, plain()),
+            layer_of("mid", "a", 150.0, place),
+            layer_of("wide", "b", 210.0, range),
+            layer_of("color", "a", 110.0, color),
+            layer_of("kept", "a", 120.0, plain()),
+        ];
+        // Nothing is drawn at the master the font starts from.
+        vec![glyph_of("q", q), glyph_of("r", vec![layer_of("b", "b", 200.0, plain())])]
+    };
+    let take = |bold: f64| {
+        let (mut s, there) = beside(other(&[("a", "Light", 300.0), ("b", "Bold", bold)], glyphs()), font());
+        let reply = run(&mut s, "document.takeFrom", json!({"sourceDocument": there, "glyphs": ["q", "r"], "parts": "missing"}));
+        (s, reply)
+    };
+    let beside_of = |s: &Session| -> Vec<String> {
+        let q = s.font().unwrap().glyph("q").unwrap();
+        let mut ids: Vec<String> = q.layers.iter().filter(|l| !l.is_master_layer()).map(|l| l.id.clone()).collect();
+        ids.sort();
+        ids
+    };
+    let (s, reply) = take(700.0);
+    assert_eq!(beside_of(&s), ["color", "mid", "wide"], "a kept version has no part in the font");
+    assert!(reply.get("warnings").is_none(), "{reply}");
+    let font = s.font().unwrap();
+    let mid = font.glyph("q").unwrap().layers.iter().find(|l| l.id == "mid").unwrap();
+    assert_eq!((mid.master.as_str(), mid.info.attrs.coordinates.at_place(&font.axes, 0)), ("light", Some(500.0)));
+    assert_eq!(MASTERS.map(|master| layer(&s, "r", master).shapes.len()), [1, 1], "a drawing at every master");
+
+    // The bold masters stand elsewhere, so 500 is another weight there.
+    let (s, reply) = take(900.0);
+    assert_eq!(beside_of(&s), ["color"]);
+    assert!(reply["warnings"][0].as_str().unwrap().contains("`q`"), "{reply}");
+}
+
+/// Light goes with light, bold gets the drawing of Thin, and nothing here is drawn from Black.
+#[test]
+fn a_component_of_another_font_is_drawn_from_the_layer_that_came() {
+    let masters = [("thin", "Thin", 100.0), ("a", "Light", 300.0), ("black", "Black", 900.0)];
+    let drawings = || masters.map(|(id, ..)| layer_of(id, id, 100.0, LayerAttrs::default()));
+    let mut q = glyph_of("q", drawings().into());
+    q.layers.extend([("kept", "a"), ("far", "black")].map(|(id, master)| layer_of(id, master, 50.0, LayerAttrs::default())));
+    let host = |pinned: &str| {
+        let mut layers = drawings();
+        for layer in &mut layers {
+            let mut part = Component::new("q", 0.0, 0.0);
+            part.info.master_id = Some(pinned.into());
+            layer.shapes = vec![Shape::Component(part)];
+        }
+        glyph_of(&format!("from.{pinned}"), layers.into())
+    };
+    let hosts = ["kept", "thin", "far", "black"];
+    let there = other(&masters, std::iter::once(q).chain(hosts.map(host)).collect());
+    let (mut s, there) = beside(there, font());
+
+    let glyphs = hosts.map(|pinned| format!("from.{pinned}"));
+    let reply = run(&mut s, "document.takeFrom", json!({"sourceDocument": there, "glyphs": glyphs}));
+    let pins = |glyph: &str| {
+        MASTERS.map(|master| {
+            let Some(Shape::Component(part)) = layer(&s, glyph, master).shapes.pop() else { panic!("no component") };
+            part.info.master_id.clone()
+        })
+    };
+    assert_eq!(pins("from.kept"), [Some("kept".to_string()), Some("kept".to_string())]);
+    assert_eq!(pins("from.thin"), [Some("bold".to_string()), Some("bold".to_string())]);
+    assert_eq!((pins("from.far"), pins("from.black")), ([None, None], [None, None]));
+    let warnings = reply["warnings"].as_array().unwrap();
+    assert!(warnings.len() == 1 && warnings[0].as_str().unwrap().contains("components of `from.far`, `from.black` are"), "{reply}");
+}
+
+#[test]
+fn a_location_or_a_curve_on_an_axis_that_means_something_else_here_is_left_out() {
+    let glyphs = || {
+        let drawings = || ["a", "b"].map(|id| layer_of(id, id, 100.0, LayerAttrs::default()));
+        let mut host = drawings();
+        let mut bent = drawings();
+        for (layer, curved) in host.iter_mut().zip(&mut bent) {
+            let mut part = Component::new("q", 0.0, 0.0);
+            part.set_location(&[("wght".to_string(), 900.0)].into());
+            layer.shapes = vec![Shape::Component(part)];
+            let Shape::Path(path) = &mut curved.shapes[0] else { panic!("no path") };
+            path.nodes[0].info.hoi = Hoi(vec![HoiAxis { axis: "wght".into(), curve: HoiCurve::Point { x: 10.0, y: 10.0 } }]);
+        }
+        vec![glyph_of("q", drawings().into()), glyph_of("host", host.into()), glyph_of("bent", bent.into())]
+    };
+    // The bold master here stands at 700.
+    for (bold, stays) in [(700.0, true), (900.0, false)] {
+        let (mut s, there) = beside(other(&[("a", "Light", 300.0), ("b", "Bold", bold)], glyphs()), font());
+        let reply = run(&mut s, "document.takeFrom", json!({"sourceDocument": there, "glyphs": ["host", "bent"]}));
+        for master in MASTERS {
+            let (host, bent) = (layer(&s, "host", master), layer(&s, "bent", master));
+            let (Shape::Component(part), Shape::Path(path)) = (&host.shapes[0], &bent.shapes[0]) else { panic!("not as drawn") };
+            assert_eq!(part.location().is_some(), stays, "{bold} at {master}");
+            assert_eq!(path.nodes[0].info.hoi.get("wght").is_some(), stays, "{bold} at {master}");
+        }
+        let named = reply["warnings"][0].as_str().is_some_and(|text| text.contains("curves of `host`, `bent` are"));
+        assert_eq!(named, !stays, "{reply}");
+    }
+}
+
+/// Both masters here get the layers of the one there.
+#[test]
+fn a_glyph_that_would_get_too_many_layers_is_refused() {
+    let color = || LayerAttrs { color_palette: Some(PaletteEntry::Index(1)), ..LayerAttrs::default() };
+    let mut layers = vec![layer_of("one", "one", 100.0, LayerAttrs::default())];
+    layers.extend((0..2048).map(|n| layer_of(&format!("color{n}"), "one", 100.0, color())));
+    let (mut s, there) = beside(other(&[("one", "Light", 300.0)], vec![glyph_of("q", layers)]), font());
+    let before = Arc::clone(&s.doc().unwrap().font);
+    let error = s.execute("document.takeFrom", &json!({"sourceDocument": there, "glyphs": ["q"]})).unwrap_err().to_string();
+    assert!(error.contains("`q` would have more than 4096 layers"), "{error}");
+    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));
+}
+
+/// The corner on z is named in no component.
+#[test]
+fn a_corner_comes_along_with_the_glyph_it_stands_on() {
+    let with_corner = |wide: f64| {
+        let mut f = font();
+        f.glyphs.push(glyph_of("_corner.foot", MASTERS.iter().map(|id| layer_of(id, id, wide, LayerAttrs::default())).collect()));
+        for layer in &mut f.glyph_mut("z").unwrap().layers {
+            layer.info.hints.push(CornerHint::new("_corner.foot", 0, 0).to_hint());
+        }
+        f
+    };
+    // One the font lacks, as From Font takes it.
+    let (mut s, there) = beside(with_corner(50.0), font());
+    run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["z"]}));
+    let reply = run(&mut s, "document.takeFrom", json!({"sourceDocument": there, "glyphs": ["z"], "parts": "missing"}));
+    assert_eq!(reply["added"], json!(["_corner.foot", "z"]));
+    // One that differs, as Compare takes it.
+    let (mut s, there) = beside(with_corner(50.0), with_corner(80.0));
+    let reply = run(&mut s, "document.takeFrom", json!({"sourceDocument": there, "glyphs": ["z"]}));
+    assert_eq!(reply["parts"], json!(["_corner.foot"]));
+    assert_eq!(layer(&s, "_corner.foot", "bold").shapes, vec![Shape::Path(Path::rect(0.0, 0.0, 50.0, 100.0))]);
 }
 
 #[test]
@@ -387,10 +593,13 @@ fn what_cannot_be_taken_is_refused_and_changes_nothing() {
     let (id, p) = width("n", "light", 700.0);
     run(&mut s, id, p);
     let before = Arc::clone(&s.doc().unwrap().font);
+    let own = doc_ref::of(s.doc().unwrap().id);
     for (params, why) in [
         (json!({}), "name the glyphs or the pairs"),
         (json!({"path": path, "version": "x", "glyphs": ["n"]}), "give one of"),
-        (json!({"document": 0, "glyphs": ["n"]}), "name another open one"),
+        (json!({"sourceDocument": own, "glyphs": ["n"]}), "name another open one"),
+        (json!({"sourceDocument": 0, "glyphs": ["n"]}), "`sourceDocument`"),
+        (json!({"glyphs": ["n"], "onExisting": "ask"}), "`onExisting`"),
         (json!({"glyphs": ["n"], "parts": "some"}), "`parts`"),
         (json!({"version": "x", "glyphs": ["n"]}), "no versions"),
         (json!({"path": path.with_file_name("None.ufo"), "glyphs": ["n"]}), "None.ufo"),
