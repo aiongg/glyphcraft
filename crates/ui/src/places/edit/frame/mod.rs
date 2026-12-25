@@ -63,7 +63,7 @@ craft::ui::words! {
         close_panel: "glyphcraftEditPanel.closePanel" = "Close Panel";
         collapse: "glyphcraftEditPanel.collapse" = "Collapse to Icons";
         /// The name of an icon with a dot: `{panel}` is the panel's title, `{why}` what the dot says ("Checks: 2 findings").
-        dotted: "glyphcraftEditPanel.dotted" = "{panel}: {why}";
+        dotted: template "glyphcraftEditPanel.dotted" = "{panel}: {why}";
     }
 }
 

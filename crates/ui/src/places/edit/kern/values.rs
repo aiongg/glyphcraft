@@ -113,10 +113,6 @@ pub struct Held {
     left: String,
     right: String,
     value: f64,
-    /// A pair applies there now.
-    stored: bool,
-    /// Neither side is on its own: without this pair nothing applies.
-    whole: bool,
 }
 
 impl Held {
@@ -156,8 +152,6 @@ fn opened(view: &View, pair: &Pair, only: Alone) -> Vec<Held> {
             left: left.command(),
             right: right.command(),
             value: applied.as_ref().map_or(0.0, |a| a.value),
-            stored: applied.is_some(),
-            whole: locks.first != Lock::Open && locks.second != Lock::Open,
         })
     };
     weight.sources().filter_map(of).collect()
@@ -178,23 +172,6 @@ pub fn change(held: &[Held], delta: f64, label: &str) -> CommandRef {
         step("kerning.setPair", json!({ "left": h.left, "right": h.right, "value": value, "master": h.master, "direction": h.direction.name() }))
     };
     batch(label, held.iter().map(set).collect())
-}
-
-/// The pair kerned by 0: it goes, and a letter on its own, which its group would kern, gets 0. `None` when there is nothing to
-/// take away. [`deleted_for`] is what deleting it takes.
-pub fn clear(held: &[Held], label: &str) -> Option<CommandRef> {
-    let one = |h: &Held| {
-        let mut params = json!({ "left": h.left, "right": h.right, "master": h.master, "direction": h.direction.name() });
-        if h.whole {
-            return h.stored.then(|| step("kerning.removePair", params));
-        }
-        if let Some(params) = params.as_object_mut() {
-            params.insert("value".into(), json!(0));
-        }
-        Some(step("kerning.setPair", params))
-    };
-    let steps: Vec<Value> = held.iter().filter_map(one).collect();
-    (!steps.is_empty()).then(|| batch(label, steps))
 }
 
 /// Where a change of several pairs goes at the held weight. Two pairs that share their value give one place.
@@ -226,15 +203,6 @@ pub fn set_all<'h>(held: impl IntoIterator<Item = &'h Held>, label: &str, to: im
         (h.master.clone(), h.direction, json!({ "left": h.left, "right": h.right, "value": value }))
     };
     let steps = by_table("kerning.setPairs", held.into_iter().map(pair));
-    (!steps.is_empty()).then(|| batch(label, steps))
-}
-
-/// As [`clear`] for several pairs.
-pub fn clear_all(held: &[Held], label: &str) -> Option<CommandRef> {
-    let gone = held.iter().filter(|h| h.whole && h.stored).map(|h| (h.master.clone(), h.direction, json!({ "left": h.left, "right": h.right })));
-    let nought = held.iter().filter(|h| !h.whole).map(|h| (h.master.clone(), h.direction, json!({ "left": h.left, "right": h.right, "value": 0 })));
-    let mut steps = by_table("kerning.deletePairs", gone);
-    steps.extend(by_table("kerning.setPairs", nought));
     (!steps.is_empty()).then(|| batch(label, steps))
 }
 
