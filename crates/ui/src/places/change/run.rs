@@ -44,15 +44,16 @@ pub struct Order {
 impl Order {
     /// The command of the step at `nth`, which finds its glyphs, in `font`; `to` are the glyphs the recipe is for.
     fn given(&self, nth: usize, step: &Step, font: &Font, to: &[String]) -> Option<Command> {
-        // A command that names no master goes to all of them.
-        let layer = self.masters.first().filter(|_| self.masters.len() < font.masters.len()).map(String::as_str);
-        let take = self.takes.get(&nth);
-        let glyphs: Vec<&str> = match take {
+        let other: Vec<&str> = self.takes.get(&nth).into_iter().flat_map(|take| &take.other).map(|name| &**name).collect();
+        giving(step, font, &self.taken(nth, to), &other, &self.masters)
+    }
+
+    /// The glyphs of that step.
+    fn taken<'a>(&'a self, nth: usize, to: &'a [String]) -> Vec<&'a str> {
+        match self.takes.get(&nth) {
             Some(take) => take.glyphs.iter().map(|name| &**name).collect(),
             None => to.iter().map(String::as_str).collect(),
-        };
-        let other: Vec<&str> = take.into_iter().flat_map(|take| &take.other).map(|name| &**name).collect();
-        giving(step, font, &glyphs, &other, layer)
+        }
     }
 }
 
@@ -293,6 +294,9 @@ pub fn carry_out(session: &mut Session, desk: &Desk, order: &Order, pairs: &[Pai
         if step.kind.finds() {
             if let Some((id, params)) = order.given(i, step, &font, &to) {
                 runner.run(id, params)?;
+            }
+            for (master, why) in step.leaves_masters(&font, &order.masters) {
+                order.taken(i, &to).into_iter().for_each(|name| runner.notes.add(name, master, why.clone()));
             }
             if step.kind == Kind::Accent && stems.iter().any(|(_, stem)| stem.is_none()) {
                 // Letters it made may be the first of the sample that are there.

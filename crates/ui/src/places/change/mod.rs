@@ -36,7 +36,7 @@ use self::plan::{Answer, Group, Planned, Question, Scope, Section, Take};
 use self::recipe::{MAX_FILE, Make, Pair, Pairs, Recipe};
 use self::run::Order;
 use self::skipped::{Report, Skipped, Why};
-use self::steps::Step;
+use self::steps::{Kind as Does, Step};
 use self::trial::{Trial, Wanted};
 use super::PlaceCx;
 use super::glyphs::data::Known;
@@ -73,6 +73,7 @@ craft::ui::words! {
         slant_step: "glyphcraftBatch.slantStep" = "Slant";
         scale_step: "glyphcraftBatch.scaleStep" = "Scale";
         spacing_step: "glyphcraftBatch.spacingStep" = "Change Spacing";
+        auto_space_step: "glyphcraftBatch.autoSpaceStep" = "Auto Space";
         extremes_step: "glyphcraftBatch.extremesStep" = "Add Extremes";
         overlap_step: "glyphcraftBatch.overlapStep" = "Remove Overlap";
         roughen_step: "glyphcraftBatch.roughenStep" = "Roughen";
@@ -115,6 +116,16 @@ craft::ui::words! {
         unit: "glyphcraftBatch.unit" = "Unit";
         units: "glyphcraftBatch.units" = "Units";
         of_stem: "glyphcraftBatch.ofStem" = "% of stem";
+        method: "glyphcraftBatch.method" = "Method";
+        optical: "glyphcraftBatch.optical" = "Optical";
+        tight: "glyphcraftBatch.tight" = "Tight";
+        fixed: "glyphcraftBatch.fixed" = "Fixed";
+        distance: "glyphcraftBatch.distance" = "Distance";
+        sidebearings: "glyphcraftBatch.sidebearings" = "Sidebearings";
+        /// The glyphs whose spacing the others follow.
+        spaced_like: "glyphcraftBatch.spacedLike" = "Spaced like";
+        add_glyph: "glyphcraftBatch.addGlyph" = "Add Glyph";
+        remove_glyph: "glyphcraftBatch.removeGlyph" = "Remove Glyph";
         // What comes of them.
         result: "glyphcraftBatch.result" = "Result";
         change_glyphs: "glyphcraftBatch.changeGlyphs" = "Change glyphs";
@@ -169,6 +180,12 @@ craft::ui::words! {
         no_accent: "glyphcraftBatch.noAccent" = "Not used with this accent";
         unused: "glyphcraftBatch.unused" = "Component not used";
         unsearched: "glyphcraftBatch.unsearched" = "Not searched";
+        no_width: "glyphcraftBatch.noWidth" = "No width";
+        linked: "glyphcraftBatch.linked" = "Linked sidebearings";
+        no_pattern: "glyphcraftBatch.noPattern" = "No glyph to space like";
+        other_widths: "glyphcraftBatch.otherWidths" = "Widths of another master";
+        /// None of the glyphs whose spacing the others follow is drawn.
+        not_drawn: template "glyphcraftBatch.notDrawn" = "Not drawn: {glyphs}";
         // How far the search for the glyphs of the steps is.
         searching: "glyphcraftBatch.searching" = "Searching…";
         /// The glyph at which the search became more work than one run may take.
@@ -270,6 +287,8 @@ struct Asked {
     layer: Option<String>,
     /// A glyph a step names and the font lacks.
     lacks: Option<String>,
+    /// A step has no glyph to follow and waits for a number ([`Step::waits`]).
+    waits: bool,
     /// What the engine has to answer first; `None` when there is nothing to ask.
     question: Option<Question>,
 }
@@ -428,6 +447,17 @@ pub struct Batch {
     came: Rc<Cell<Option<Result<Recipe, String>>>>,
 }
 
+/// The one master `recipe` changes; `None` when it changes all of them.
+fn one_master(recipe: &Recipe, cx: &PlaceCx<'_>) -> Option<String> {
+    let held = cx.view.weight().and_then(|w| w.nearest()).filter(|_| recipe.one_weight && !recipe.makes_new());
+    held.map(|id| id.to_string())
+}
+
+/// The masters `recipe` changes.
+pub fn masters_of(recipe: &Recipe, cx: &PlaceCx<'_>) -> Vec<String> {
+    one_master(recipe, cx).map_or_else(|| cx.view.doc.font.masters.iter().map(|m| m.id.clone()).collect(), |id| vec![id])
+}
+
 /// Carries `order` out on a copy of the font and looks at what came of it.
 fn work(session: &mut Session, desk: &Desk, order: &Order, pairs: &[Pair]) -> Result<Outcome, String> {
     let font = |session: &Session| session.doc().map(|d| Arc::clone(&d.font)).map_err(|e| e.to_string());
@@ -488,11 +518,13 @@ impl Batch {
         self.own |= self.aside.is_none();
     }
 
-    /// A command brings `step`: it is the recipe, for all glyphs, until [`Batch::end_lead`]. Somebody's own recipe and choice
-    /// of glyphs are set aside meanwhile; a second step takes the place of the first.
-    pub fn lead(&mut self, step: Step) {
-        let recipe = std::mem::replace(&mut self.recipe, Recipe { steps: vec![step], ..Recipe::default() }.sound());
-        let who = std::mem::replace(&mut self.who, Who::All);
+    /// A command brings `step`: it is the recipe, for `who`, until [`Batch::end_lead`]. Somebody's own recipe and choice of
+    /// glyphs are set aside meanwhile; a second step takes the place of the first.
+    pub fn lead(&mut self, step: Step, who: Who) {
+        // A master that is spaced already is not spaced again with the one in use.
+        let one_weight = step.kind == Does::Space;
+        let recipe = std::mem::replace(&mut self.recipe, Recipe { steps: vec![step], one_weight, ..Recipe::default() }.sound());
+        let who = std::mem::replace(&mut self.who, who);
         self.aside.get_or_insert(Aside { recipe, who });
         self.start_again();
     }
@@ -630,8 +662,7 @@ impl Batch {
 
     /// The one master that changes; `None` when all of them do.
     fn one_master(&self, cx: &PlaceCx<'_>) -> Option<String> {
-        let held = cx.view.weight().and_then(|w| w.nearest()).filter(|_| self.recipe.one_weight && !self.recipe.makes_new());
-        held.map(|id| id.to_string())
+        one_master(&self.recipe, cx)
     }
 
     /// Brings the list of glyphs in line with the choice of them, the steps and the font. The engine says which ones the steps
@@ -677,16 +708,22 @@ impl Batch {
         let at = (doc.id, doc.revision);
         let outlines = self.recipe.steps.iter().any(Step::needs_outlines);
         let finds = self.recipe.finds();
-        let steps: Vec<(usize, Step)> = if finds {
-            self.recipe.steps.iter().cloned().enumerate().filter(|(_, step)| step.kind.finds() && !step.idle()).collect()
-        } else {
-            Vec::new()
-        };
+        let masters = if finds { masters_of(&self.recipe, cx) } else { Vec::new() };
+        let mut waits = false;
+        let mut steps: Vec<(usize, Step)> = Vec::new();
+        for (nth, step) in self.recipe.steps.iter().enumerate().filter(|(_, step)| finds && step.kind.finds() && !step.idle()) {
+            if step.waits(&doc.font, &masters) {
+                waits = true;
+            } else {
+                steps.push((nth, step.asked()));
+            }
+        }
         let layer = self.one_master(cx).filter(|_| finds);
         let given = self.given(cx);
         // Whether the same is asked, if of another font.
         let alike = |a: &Asked| a.finds == finds && a.steps == steps && a.layer == layer && a.who == self.who && *a.given == *given;
-        let same = |a: &Asked| (a.doc, a.outlines, a.again) == (at, outlines, self.recipe.again) && a.make == self.recipe.make && alike(a);
+        let same =
+            |a: &Asked| (a.doc, a.outlines, a.again, a.waits) == (at, outlines, self.recipe.again, waits) && a.make == self.recipe.make && alike(a);
         if self.asked.as_ref().is_some_and(same) {
             return;
         }
@@ -711,7 +748,7 @@ impl Batch {
             layer: layer.clone(),
         });
         let (who, make, again) = (self.who.clone(), self.recipe.make.clone(), self.recipe.again);
-        self.asked = Some(Asked { doc: at, who, given, make, again, outlines, finds, steps, layer, lacks, question });
+        self.asked = Some(Asked { doc: at, who, given, make, again, outlines, finds, steps, layer, lacks, waits, question });
         if !finds {
             // Nobody waits for an answer any more, and the list is of another recipe.
             self.plan = Checked::default();
@@ -803,6 +840,11 @@ impl Batch {
     /// A glyph a step names and the font lacks: the button does nothing then.
     pub fn lacks(&self) -> Option<&str> {
         self.asked.as_ref().and_then(|asked| asked.lacks.as_deref())
+    }
+
+    /// Whether a step has no glyph to follow in the masters that change, and waits for a number.
+    pub fn waits(&self) -> bool {
+        self.asked.as_ref().is_some_and(|asked| asked.waits)
     }
 
     /// Why the engine did not say which glyphs the steps are for.
@@ -994,7 +1036,7 @@ impl Batch {
         let asked_for = listed.of.as_ref().is_none_or(|of| of.scope == Scope::Chosen);
         let skipped = if asked_for { Rc::clone(&listed.skipped) } else { Rc::default() };
         let pairs = Rc::clone(&listed.pairs);
-        let masters = self.one_master(cx).map_or_else(|| cx.view.doc.font.masters.iter().map(|m| m.id.clone()).collect(), |id| vec![id]);
+        let masters = masters_of(&self.recipe, cx);
         let order = Rc::new(Order { recipe: self.recipe.clone(), masters, sample: run::sample(&pairs), takes: Arc::clone(&listed.takes) });
         let english = BatchWords::english();
         let label = match self.recipe.steps.as_slice() {
@@ -1101,7 +1143,6 @@ impl Batch {
 mod tests {
     use std::time::Duration;
 
-    use super::steps::Kind as Does;
     use super::*;
     use crate::places::testing;
     use crate::testing::TestApp;
@@ -1209,11 +1250,11 @@ mod tests {
             ("another number", |batch, other, _| batch.set(other), false),
             ("other glyphs", |batch, _, _| batch.who = Who::All, false),
             ("a glyph is left out", |batch, _, _| batch.turn(&"n".into()), false),
-            ("a command brings a step", |batch, _, door| batch.lead(door), false),
+            ("a command brings a step", |batch, _, door| batch.lead(door, Who::All), false),
             (
                 "a step that came and went",
                 |batch, _, door| {
-                    batch.lead(door);
+                    batch.lead(door, Who::All);
                     batch.end_lead();
                 },
                 true,

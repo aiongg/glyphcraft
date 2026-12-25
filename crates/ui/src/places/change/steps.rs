@@ -1,14 +1,17 @@
 //! The steps of a recipe: what each does, its numbers, and the commands it becomes.
 
+use std::collections::HashSet;
+
+use glyphcraft_engine::settings::UserSettings;
 use glyphcraft_model::attach::{is_brush_name, is_cap_name, is_segment_name};
 use glyphcraft_model::{Font, Layer};
-use glyphcraft_spacing::derives_metrics;
+use glyphcraft_spacing::{derives_metrics, metrics_source};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::BatchWords;
 use super::plan::uses;
-use super::skipped::{Why, without_paths};
+use super::skipped::{Stop, Why, without_paths};
 
 /// Most steps in a row.
 pub const MAX_STEPS: usize = 12;
@@ -19,6 +22,14 @@ const LEAST_WEIGHT: f64 = 0.5;
 
 /// Most characters of a glyph name in a step.
 const MAX_NAME: usize = 64;
+/// Most glyphs a [`Kind::Space`] follows beside [`PATTERNS`], as many as its command takes.
+const MAX_LIKE: usize = 256;
+/// The glyphs whose spacing the others follow in [`Kind::Space`], as `spacing.autoSpace` has them: small letters the first three,
+/// capitals and figures the others.
+pub const PATTERNS: [&str; 6] = ["n", "o", "v", "H", "O", "V"];
+/// The settings a new [`Kind::Space`] begins with.
+const METHOD_SETTING: &str = "spacing.autoSpaceMethod";
+const PERCENT_SETTING: &str = "spacing.autoSpacePercent";
 /// What the name of a corner shape begins with.
 const CORNER: &str = "_corner.";
 
@@ -79,6 +90,8 @@ pub enum Kind {
     Slant,
     Size,
     Sides,
+    /// Gives glyphs their sidebearings by their shapes.
+    Space,
     Extremes,
     Overlap,
     Roughen,
@@ -91,7 +104,7 @@ pub enum Kind {
 
 impl Kind {
     /// All of them, in the order of the menu. The first ones are what one needs most.
-    pub const ALL: [Kind; 17] = [
+    pub const ALL: [Kind; 18] = [
         Kind::Shape,
         Kind::Accent,
         Kind::Replace,
@@ -101,6 +114,7 @@ impl Kind {
         Kind::Slant,
         Kind::Size,
         Kind::Sides,
+        Kind::Space,
         Kind::Extremes,
         Kind::Overlap,
         Kind::Roughen,
@@ -111,7 +125,7 @@ impl Kind {
         Kind::Extrude,
     ];
     /// How many of [`Kind::ALL`] stand over the line in the menu.
-    pub const USUAL: usize = 12;
+    pub const USUAL: usize = 13;
 
     /// Its row in the menu, and its section in what the window keeps folded.
     pub fn id(self) -> &'static str {
@@ -125,6 +139,7 @@ impl Kind {
             Kind::Slant => "batch.slant",
             Kind::Size => "batch.scale",
             Kind::Sides => "batch.spacing",
+            Kind::Space => "batch.autoSpace",
             Kind::Extremes => "batch.extremes",
             Kind::Overlap => "batch.overlap",
             Kind::Roughen => "batch.roughen",
@@ -151,6 +166,7 @@ impl Kind {
             Kind::Slant => words.slant_step.as_str(),
             Kind::Size => words.scale_step.as_str(),
             Kind::Sides => words.spacing_step.as_str(),
+            Kind::Space => words.auto_space_step.as_str(),
             Kind::Extremes => words.extremes_step.as_str(),
             Kind::Overlap => words.overlap_step.as_str(),
             Kind::Roughen => words.roughen_step.as_str(),
@@ -169,6 +185,11 @@ impl Kind {
 
     /// Whether it finds its glyphs itself, among those the recipe is for ([`super::plan`]).
     pub fn finds(self) -> bool {
+        self.names_part() || self == Kind::Space
+    }
+
+    /// Whether it is given a glyph ([`Step::part`]).
+    fn names_part(self) -> bool {
         matches!(self, Kind::Shape | Kind::Accent | Kind::Replace)
     }
 
@@ -186,7 +207,7 @@ impl Kind {
             Kind::OneWidth => (0.0, 65_535.0),
             Kind::Corners | Kind::Roughen | Kind::Extrude => (0.0, 10_000.0),
             Kind::Hatch => (1.0, 10_000.0),
-            Kind::Sides | Kind::Move | Kind::Outline => (-10_000.0, 10_000.0),
+            Kind::Sides | Kind::Space | Kind::Move | Kind::Outline => (-10_000.0, 10_000.0),
             Kind::Extremes | Kind::Overlap | Kind::Shape | Kind::Accent | Kind::Replace => (0.0, 0.0),
         }
     }
@@ -195,6 +216,8 @@ impl Kind {
     fn second(self) -> Option<((f64, f64), f64)> {
         match self {
             Kind::Sides | Kind::Move => Some(((-10_000.0, 10_000.0), 0.0)),
+            // The sidebearings of Way::Fixed.
+            Kind::Space => Some(((-100.0, 100.0), 5.0)),
             // The length of the pieces an outline is cut into.
             Kind::Roughen => Some(((1.0, 10_000.0), 50.0)),
             // Angles.
@@ -211,7 +234,8 @@ impl Kind {
         match self {
             Kind::Size | Kind::Width => Some(((25.0, 400.0), true)),
             Kind::Thickness if way == Way::Percent => Some(((-100.0, 100.0), false)),
-            Kind::Thickness | Kind::Outline => Some(((-units(100.0), units(100.0)), false)),
+            Kind::Space if way != Way::Optical => None,
+            Kind::Thickness | Kind::Outline | Kind::Space => Some(((-units(100.0), units(100.0)), false)),
             Kind::Slant => Some(((-45.0, 45.0), false)),
             Kind::Corners | Kind::Roughen => Some(((0.0, units(100.0)), false)),
             Kind::Extrude => Some(((0.0, units(200.0)), false)),
@@ -226,12 +250,13 @@ impl Kind {
             Kind::Size => &[Way::Keep, Way::Thinner, Way::Along],
             Kind::Width => &[Way::Keep, Way::Along],
             Kind::Thickness => &[Way::Units, Way::Percent],
+            Kind::Space => &[Way::Optical, Way::Tight, Way::Fixed],
             _ => &[],
         }
     }
 }
 
-/// How a step is done: what the stems do, or what its number counts.
+/// How a step is done: what the stems do, what its number counts, or by what the sidebearings are set.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Way {
@@ -245,6 +270,12 @@ pub enum Way {
     Units,
     /// Hundredths of the stem.
     Percent,
+    /// Each side gets the room that sides like it have.
+    Optical,
+    /// No sidebearings.
+    Tight,
+    /// Every sidebearing is the same part of the em.
+    Fixed,
 }
 
 impl Way {
@@ -255,6 +286,18 @@ impl Way {
             Way::Along => words.stems_along.as_str(),
             Way::Units => words.units.as_str(),
             Way::Percent => words.of_stem.as_str(),
+            Way::Optical => words.optical.as_str(),
+            Way::Tight => words.tight.as_str(),
+            Way::Fixed => words.fixed.as_str(),
+        }
+    }
+
+    /// What `spacing.autoSpace` and its setting call it.
+    fn method(self) -> &'static str {
+        match self {
+            Way::Tight => "tight",
+            Way::Fixed => "custom",
+            _ => "optical",
         }
     }
 }
@@ -307,6 +350,24 @@ pub struct Step {
     /// The glyph whose shape is the pattern: glyphs of its kind come first, and the shape is as large as in it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub source: String,
+    /// The glyphs a [`Kind::Space`] follows beside [`PATTERNS`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub like: Vec<String>,
+    /// The white beside a straight side, in units, for a [`Kind::Space`] in masters where none of the glyphs it follows is
+    /// drawn ([`Step::measures_white`]). Its first number is always a difference from what they have.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub white: Option<f64>,
+}
+
+/// The masters a [`Kind::Space`] is for, by what it finds there.
+#[derive(Debug, Default, PartialEq)]
+struct Grounds<'m> {
+    /// A glyph to follow is drawn, or the way needs none.
+    ready: Vec<&'m str>,
+    /// None of the glyphs to follow is drawn.
+    bare: Vec<&'m str>,
+    /// They take their widths from another master.
+    bound: Vec<&'m str>,
 }
 
 impl Step {
@@ -321,7 +382,18 @@ impl Step {
             height: Height::default(),
             side: Side::default(),
             source: String::new(),
+            like: Vec::new(),
+            white: None,
         }
+    }
+
+    /// A new [`Kind::Space`], with the method and the percentage of the settings.
+    pub fn space(settings: &UserSettings) -> Step {
+        let step = Step::new(Kind::Space, 0.0);
+        let method = settings.get(METHOD_SETTING).ok().and_then(|value| value.as_str().map(str::to_string));
+        let way = Kind::Space.ways().iter().copied().find(|way| Some(way.method()) == method.as_deref()).unwrap_or(step.way);
+        let b = settings.get(PERCENT_SETTING).ok().and_then(|value| value.as_f64()).unwrap_or(step.b);
+        Step { way, b, ..step }.sound()
     }
 
     /// The step a command hands in, for `font`: one that finds its glyphs, with glyphs the font has. It needs no number, and the
@@ -329,15 +401,22 @@ impl Step {
     pub fn handed(value: &Value, font: &Font) -> Result<Step, String> {
         let mut own = value.as_object().ok_or("`step` must be an object")?.clone();
         own.entry("a").or_insert_with(|| json!(0.0));
-        let step = serde_json::from_value::<Step>(Value::Object(own)).map_err(|e| format!("`step` cannot be read: {e}"))?;
+        let second = own.contains_key("b");
+        let mut step = serde_json::from_value::<Step>(Value::Object(own)).map_err(|e| format!("`step` cannot be read: {e}"))?;
+        if !second {
+            step.b = Step::new(step.kind, 0.0).b;
+        }
         // Before the names are cut to what a recipe may hold.
-        if let Some(name) = [&step.part, &step.from].into_iter().find(|name| !name.is_empty() && font.glyph(name).is_none()) {
+        if let Some(name) = [&step.part, &step.from].into_iter().chain(&step.like).find(|name| !name.is_empty() && font.glyph(name).is_none()) {
             return Err(format!("the font has no glyph `{}`", name.chars().take(64).collect::<String>()));
         }
         if !step.kind.finds() {
-            return Err("`step` must be a step that adds a shape or an accent or replaces a part".into());
+            return Err("`step` must be a step that adds a shape or an accent, replaces a part or spaces".into());
         }
         let step = step.sound();
+        if step.kind == Kind::Space {
+            return Ok(step);
+        }
         let there = |key: &str, name: &str| match name {
             "" => Err(format!("`step` needs the name of a glyph in `{key}`")),
             name if font.glyph(name).is_none() => Err(format!("the font has no glyph `{name}`")),
@@ -390,7 +469,7 @@ impl Step {
             self.way = self.kind.ways().first().copied().unwrap_or_default();
         }
         let shape = self.kind == Kind::Shape;
-        for (name, used) in [(&mut self.part, self.kind.finds()), (&mut self.from, self.kind == Kind::Replace), (&mut self.source, shape)] {
+        for (name, used) in [(&mut self.part, self.kind.names_part()), (&mut self.from, self.kind == Kind::Replace), (&mut self.source, shape)] {
             // Cut short it could be the name of another glyph.
             if !used || name.chars().nth(MAX_NAME).is_some() {
                 name.clear();
@@ -402,16 +481,119 @@ impl Step {
         if !shape || is_cap_name(&self.part) {
             self.side = Side::default();
         }
+        if self.kind == Kind::Space {
+            let mut known = HashSet::new();
+            self.like.retain(|name| {
+                let fits = !name.is_empty() && name.chars().nth(MAX_NAME).is_none() && !PATTERNS.contains(&name.as_str());
+                fits && known.insert(name.clone())
+            });
+            self.like.truncate(MAX_LIKE);
+            self.white = self.white.filter(|white| white.is_finite()).map(|white| fit(white, self.kind.range(), 0.0));
+        } else {
+            (self.like, self.white) = (Vec::new(), None);
+        }
         self
     }
 
-    /// Whether it changes nothing.
+    /// The step without the numbers and glyphs that do not matter to which glyphs it finds.
+    pub fn asked(&self) -> Step {
+        match self.kind {
+            Kind::Space => Step { way: self.way, ..Step::new(Kind::Space, 0.0) },
+            _ => self.clone(),
+        }
+    }
+
+    /// The names of the glyphs it follows, in the order they stand, the ones that were added last.
+    pub fn patterns(&self) -> impl Iterator<Item = &str> {
+        PATTERNS.into_iter().chain(self.like.iter().map(String::as_str))
+    }
+
+    fn grounds<'m>(&self, font: &Font, masters: &'m [String]) -> Grounds<'m> {
+        let drawn = |name: &str, id: &str| font.glyph(name).and_then(|glyph| glyph.layer(id)).is_some_and(|layer| !layer.shapes.is_empty());
+        let mut out = Grounds::default();
+        for id in masters {
+            let list = if metrics_source(font, id).is_some_and(|source| source.id != *id) {
+                &mut out.bound
+            } else if self.way != Way::Optical || self.patterns().any(|name| drawn(name, id)) {
+                &mut out.ready
+            } else {
+                &mut out.bare
+            };
+            list.push(id);
+        }
+        out
+    }
+
+    /// Whether it is a [`Kind::Space`] that has nothing to follow in any of `masters`, so that it is given the white itself.
+    pub fn measures_white(&self, font: &Font, masters: &[String]) -> bool {
+        if self.kind != Kind::Space || self.way != Way::Optical {
+            return false;
+        }
+        let Grounds { ready, bare, .. } = self.grounds(font, masters);
+        ready.is_empty() && !bare.is_empty()
+    }
+
+    /// Whether it does nothing in `masters` until somebody gives it the white.
+    pub fn waits(&self, font: &Font, masters: &[String]) -> bool {
+        self.white.is_none() && self.measures_white(font, masters)
+    }
+
+    /// The masters among `masters` that a [`Kind::Space`] leaves as they are, and why.
+    pub fn leaves_masters<'m>(&self, font: &Font, masters: &'m [String]) -> Vec<(&'m str, Why)> {
+        if self.kind != Kind::Space {
+            return Vec::new();
+        }
+        let Grounds { ready, mut bare, bound } = self.grounds(font, masters);
+        if ready.is_empty() && self.white.is_some() {
+            bare.clear();
+        }
+        let told = |list: Vec<&'m str>, stop: Stop| list.into_iter().map(move |id| (id, Why::Told(stop, String::new())));
+        told(bare, Stop::NoPattern).chain(told(bound, Stop::OtherWidths)).collect()
+    }
+
+    /// The parameters of `spacing.autoSpace` for `glyphs`; `None` when it can do nothing in `masters`. The method is always
+    /// named, so that a recipe does the same whatever the settings are. A distance and a white never go together: the one is a
+    /// difference, the other is not.
+    fn spacing(&self, font: &Font, glyphs: &[&str], masters: &[String]) -> Option<Value> {
+        let Grounds { ready, bare, .. } = self.grounds(font, masters);
+        let mut params = Map::new();
+        let mut put = |key: &str, value: Value| params.insert(key.to_string(), value);
+        put("glyphs", json!(glyphs));
+        put("method", json!(self.way.method()));
+        if ready.is_empty() {
+            if bare.is_empty() {
+                return None;
+            }
+            put("masters", json!(bare));
+            put("area", json!(self.white?));
+            return Some(Value::Object(params));
+        }
+        put("masters", json!(ready));
+        match self.way {
+            Way::Fixed => {
+                put("percentOfUpm", json!(self.b));
+            }
+            Way::Tight => {}
+            _ => {
+                if self.a != 0.0 {
+                    put("distance", json!(self.a));
+                }
+                let like: Vec<&String> = self.like.iter().filter(|name| font.glyph(name).is_some()).collect();
+                if !like.is_empty() {
+                    put("references", json!(like));
+                }
+            }
+        }
+        Some(Value::Object(params))
+    }
+
+    /// Whether it changes nothing, whatever the font is. A [`Kind::Space`] may still wait for a number ([`Step::waits`]).
     pub fn idle(&self) -> bool {
         match self.kind {
             Kind::Shape | Kind::Accent => self.part.is_empty(),
             Kind::Replace => self.from.is_empty() || self.part.is_empty() || self.from == self.part,
             Kind::Size | Kind::Width => self.a == 100.0,
-            Kind::OneWidth | Kind::Extremes | Kind::Overlap | Kind::Hatch => false,
+            Kind::Space | Kind::OneWidth | Kind::Extremes | Kind::Overlap | Kind::Hatch => false,
             Kind::Sides | Kind::Move => self.a == 0.0 && self.b == 0.0,
             Kind::Thickness | Kind::Corners | Kind::Slant | Kind::Roughen | Kind::Outline | Kind::Extrude => self.a == 0.0,
         }
@@ -494,9 +676,9 @@ pub type Command = (&'static str, Value);
 /// letter has a stem.
 pub type Stems = Vec<(String, Option<f64>)>;
 
-/// The command of a `step` that finds its glyphs, for `glyphs`; in those of `other` another shape gives way. `None` when it has
-/// nothing to do in `font`: the commands refuse an empty list, and a part that no glyph uses.
-pub fn giving(step: &Step, font: &Font, glyphs: &[&str], other: &[&str], layer: Option<&str>) -> Option<Command> {
+/// The command of a `step` that finds its glyphs, for `glyphs` in `masters`; in those of `other` another shape gives way. `None`
+/// when it has nothing to do in `font`: the commands refuse an empty list, and a part that no glyph uses.
+pub fn giving(step: &Step, font: &Font, glyphs: &[&str], other: &[&str], masters: &[String]) -> Option<Command> {
     if step.idle() {
         return None;
     }
@@ -505,6 +687,8 @@ pub fn giving(step: &Step, font: &Font, glyphs: &[&str], other: &[&str], layer: 
     };
     match step.kind {
         Kind::Shape => {
+            // A command that names no master goes to all of them.
+            let layer = masters.first().filter(|_| masters.len() < font.masters.len()).map(String::as_str);
             let glyphs = there(&|_| true);
             let other: Vec<&&str> = other.iter().filter(|name| glyphs.contains(name)).collect();
             let mut params = step.of_shape(font, layer);
@@ -520,6 +704,11 @@ pub fn giving(step: &Step, font: &Font, glyphs: &[&str], other: &[&str], layer: 
             let glyphs = there(&|glyph| uses(glyph, &step.from));
             let params = json!({ "from": step.from, "to": step.part, "glyphs": glyphs });
             (!glyphs.is_empty()).then_some(("component.replaceInGlyphs", params))
+        }
+        Kind::Space => {
+            let glyphs = there(&|_| true);
+            let params = step.spacing(font, &glyphs, masters).filter(|_| !glyphs.is_empty())?;
+            Some(("spacing.autoSpace", params))
         }
         _ => None,
     }
@@ -641,7 +830,7 @@ pub fn commands(step: &Step, font: &Font, glyphs: &[String], stems: &mut Stems) 
                 json!({ "glyphs": glyphs, "layers": layers, "stepWidth": step.a, "angle": step.b, "strokeWidth": line }),
             ));
         }
-        Kind::Shape | Kind::Accent | Kind::Replace => {}
+        Kind::Shape | Kind::Accent | Kind::Replace | Kind::Space => {}
         Kind::Extrude => out.push(("filter.extrude", json!({ "glyphs": glyphs, "layers": layers, "offset": step.a, "angle": step.b }))),
     }
     out
@@ -700,7 +889,7 @@ mod tests {
         let odd = Step { a: f64::NAN, b: f64::INFINITY, way: Way::Units, ..Step::new(Kind::Size, 0.0) }.sound();
         assert_eq!((odd.a, odd.b, odd.way), (100.0, 0.0, Way::Keep));
         assert_eq!(Step::new(Kind::Size, 0.0).sound().a, 1.0);
-        let acts = [Kind::OneWidth, Kind::Extremes, Kind::Overlap, Kind::Hatch];
+        let acts = [Kind::Space, Kind::OneWidth, Kind::Extremes, Kind::Overlap, Kind::Hatch];
         for kind in Kind::ALL {
             let step = Step::neutral(kind, 500.0);
             assert_eq!(step.idle(), !acts.contains(&kind), "{kind:?}");

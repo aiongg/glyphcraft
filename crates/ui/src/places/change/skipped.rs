@@ -81,6 +81,14 @@ pub enum Stop {
     Unused,
     /// The search ended before it.
     Unsearched,
+    /// It is a mark, which takes no room of its own.
+    NoWidth,
+    /// Its width or both its sidebearings are linked to those of other glyphs.
+    Linked,
+    /// The master has none of the glyphs whose spacing the others follow.
+    NoPattern,
+    /// The master takes its widths from another one.
+    OtherWidths,
 }
 
 impl Stop {
@@ -106,6 +114,10 @@ impl Stop {
             Stop::NoAccent => words.no_accent.as_str(),
             Stop::Unused => words.unused.as_str(),
             Stop::Unsearched => words.unsearched.as_str(),
+            Stop::NoWidth => words.no_width.as_str(),
+            Stop::Linked => words.linked.as_str(),
+            Stop::NoPattern => words.no_pattern.as_str(),
+            Stop::OtherWidths => words.other_widths.as_str(),
         }
     }
 }

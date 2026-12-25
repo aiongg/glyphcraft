@@ -1,4 +1,4 @@
-//! Which glyphs the steps are for that find them themselves: Add Shape, Add Accent and Replace Component. Each asks the engine
+//! Which glyphs the steps are for that find them themselves: Add Shape, Add Accent, Replace Component and Auto Space. Each asks
 //! about the glyphs the recipe is for, on a thread of its own ([`ask`]), and [`together`] makes one list of the answers.
 //!
 //! A glyph is on from the start, off until somebody switches it on, or not possible, with the reason. With several such steps
@@ -11,7 +11,8 @@ use std::sync::Arc;
 use glyphcraft_engine::Session;
 use glyphcraft_model::attach::used_glyph;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Font, Glyph, Hint, Shape};
+use glyphcraft_model::{Font, Glyph, Hint, Shape, glyph_props};
+use glyphcraft_spacing::{Field, derives_metrics, effective_key, metrics_source};
 use serde_json::{Map, Value, json};
 
 use super::BatchWords;
@@ -32,7 +33,7 @@ pub enum Group {
     OtherShape,
     /// It has another form of the accent.
     OtherAccent,
-    /// It is of another kind than the glyph the shape comes from.
+    /// It is of another kind than the glyph the shape comes from, or no letter and no figure.
     OtherGlyphs,
 }
 
@@ -102,7 +103,7 @@ pub struct Question {
     pub steps: Vec<(usize, Step)>,
     pub names: Arc<Vec<Arc<str>>>,
     pub scope: Scope,
-    /// The one master a shape is added in.
+    /// The one master that changes.
     pub layer: Option<String>,
 }
 
@@ -167,6 +168,7 @@ pub fn ask(session: &mut Session, desk: &Desk, question: &Question) -> Result<Ve
             Kind::Shape => asked.shape(step)?,
             Kind::Accent => (asked.accent(step)?, None),
             Kind::Replace => (asked.replace(step)?, None),
+            Kind::Space => (asked.space()?, None),
             _ => continue,
         };
         out.push(Answer { step: *at, found, stopped });
@@ -293,6 +295,53 @@ impl Asked<'_> {
             }
         };
         Ok(users.iter().map(|name| Found { glyph: (*name).into(), does: does(name) }).collect())
+    }
+
+    /// Letters and figures are on. The height at which the command measures does not fit the others. It has no question of its
+    /// own, and what it can't space is read off the font.
+    fn space(&mut self) -> Result<Vec<Found>, String> {
+        let data = self.session.glyph_data().map_err(|e| e.to_string())?;
+        let font = self.font;
+        let asked = font.masters.iter().filter(|master| self.question.layer.as_ref().is_none_or(|id| *id == master.id));
+        let own = |id: &str| metrics_source(font, id).is_none_or(|source| source.id == id);
+        let masters: Vec<&str> = asked.map(|master| master.id.as_str()).filter(|id| own(id)).collect();
+        let does = |glyph: &Glyph| {
+            let props = glyph_props(glyph, &data, false);
+            let (category, sub) = (props.category.as_deref(), props.sub_category.as_deref());
+            if glyph.info.locked {
+                return Does::No(Why::Locked);
+            }
+            if (category, sub) == (Some("Mark"), Some("Nonspacing")) {
+                return Does::No(Why::Told(Stop::NoWidth, String::new()));
+            }
+            // One master it can be spaced in is enough: the run tells what it left in the others.
+            let mut whys = masters.iter().map(|master| unspaced(font, glyph, master));
+            match whys.next() {
+                None => return Does::No(Why::Told(Stop::OtherWidths, String::new())),
+                Some(Some(why)) if whys.all(|why| why.is_some()) => return Does::No(why),
+                Some(_) => {}
+            }
+            let letter = glyph.export && matches!(category, Some("Letter" | "Number"));
+            Does::In(if letter { Group::On } else { Group::OtherGlyphs })
+        };
+        // Corner shapes and the like are no glyphs of a text.
+        let names = self.question.names.iter().filter(|name| self.chosen() || !name.starts_with('_'));
+        Ok(names.filter_map(|name| Some(Found { glyph: Arc::clone(name), does: does(font.glyph(name)?) })).collect())
+    }
+}
+
+/// Why no sidebearing of `glyph` can be set in `master`; `None` when one of them can, the other one being linked at most.
+fn unspaced(font: &Font, glyph: &Glyph, master: &str) -> Option<Why> {
+    let Some(layer) = glyph.layer(master) else { return Some(Why::NoDrawing) };
+    let linked = |field: Field| effective_key(glyph, layer, field).is_some();
+    if derives_metrics(font, layer) {
+        Some(Why::Aligned)
+    } else if layer.shapes.is_empty() {
+        Some(Why::Empty)
+    } else if linked(Field::Width) || (linked(Field::Left) && linked(Field::Right)) {
+        Some(Why::Told(Stop::Linked, String::new()))
+    } else {
+        None
     }
 }
 

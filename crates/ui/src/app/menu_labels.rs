@@ -30,6 +30,7 @@ const OWN_DIALOGS: &[&str] = &[
     "places.addToOthers",
     "places.replacePart",
     "settings.editShortcuts",
+    "spacing.autoSpace",
     "transform.show",
     "window.crossAxisMappings",
 ];
