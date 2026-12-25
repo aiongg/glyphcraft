@@ -33,7 +33,7 @@ use craft::ui::contract::{Bind, Props as _, ShowContainer as _};
 use craft::ui::dialog::{Dialog, DialogHost, DialogId, DialogResult, DialogStack, StackDialog, dialog_id};
 use craft::ui::runtime::env::Env;
 use craft::ui::runtime::overlay::Backdrop;
-use egui::{Align2, Layout, Rect, ScrollArea, Sense, Ui, Vec2, WidgetInfo, WidgetType, pos2, vec2};
+use egui::{Align2, Layout, Rect, Role, ScrollArea, Sense, Ui, Vec2, WidgetInfo, pos2, vec2};
 use serde_json::{Value, json};
 
 use self::model::Model;
@@ -244,7 +244,7 @@ fn sections(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, narro
             let on = page == model.page && local.find.trim().is_empty();
             let name = page.title(w);
             let response = ui.interact(row, ui.scope_id().with(("prefs.section", page)), Sense::click());
-            response.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, on, name));
+            response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, name));
             if on {
                 ui.painter().rect_filled(row, 0.0, look.soft);
             } else if response.hovered() {

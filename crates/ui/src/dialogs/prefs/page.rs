@@ -4,7 +4,7 @@ use craft::i18n::WordSet as _;
 use craft::theme::variant::Tone;
 use craft::theme_store::AppearanceAction;
 use craft::ui::buttons::Button as CraftButton;
-use craft::ui::contract::{Gap, Show as _, ShowContainer as _};
+use craft::ui::contract::{Gap, Props as _, Show as _, ShowContainer as _};
 use craft::ui::layout_components::Stack;
 use craft::ui::notices::{Notice, NoticeAction, NoticeLayout};
 use craft::ui::runtime::env::Env;
@@ -56,7 +56,7 @@ pub fn show(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords, sent:
 }
 
 /// craft's own controls, stacked as its windows stack them.
-fn family(ui: &mut Ui, salt: &'static str, add: impl FnOnce(&mut Ui)) {
+fn family(ui: &mut Ui, salt: &'static str, mut add: impl FnMut(&mut Ui)) {
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing = vec2(part::M, part::M);
         let _ = Stack::new().id_salt(salt).fill_width().gap(Gap::Stack).show(ui, |ui, _| add(ui));

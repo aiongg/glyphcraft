@@ -3,7 +3,7 @@
 
 use craft::behavior::Mixed;
 use craft::color_ui::ui::{ColorPopover, PickedColor};
-use craft::ui::contract::{Bind, Show as _};
+use craft::ui::contract::Bind;
 use craft::ui::runtime::env::Label;
 use egui::{Align2, Color32, Layout, Pos2, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
 use serde_json::json;

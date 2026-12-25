@@ -708,7 +708,7 @@ fn the_font_name_leaves_room_for_the_window_buttons_of_a_mac() {
     let decision = Decision { frame: Frame::Inset(MacInset::default()), overridden: None, desktop };
     let ctx = egui::Context::default();
     assert!(craft::ui::install(&ctx, InstallSpec::new(ShellInfo::default().os(Os::Mac), Arc::new(NoWindows)).frame(decision)).is_ok());
-    let mut app = crate::app::GlyphCraftApp::open(&ctx);
+    let mut app = crate::app::GlyphCraftApp::open(&ctx, crate::app::tongue::only(Vec::new()));
     app.session = crate::places::testing::font();
     app.native_menu = Some(craft::menu::NativeMenu::new(Box::new(Quiet)));
     crate::places::commands::switch(&mut app, true);

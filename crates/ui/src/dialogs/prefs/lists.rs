@@ -43,7 +43,7 @@ fn halves(ui: &mut Ui) -> (Rect, Rect, u16) {
 }
 
 /// One of the two sides, which scrolls by itself.
-fn column(ui: &mut Ui, at: Rect, salt: &'static str, add: impl FnOnce(&mut Ui)) {
+fn column(ui: &mut Ui, at: Rect, salt: &'static str, mut add: impl FnMut(&mut Ui)) {
     kit::part(ui, at, salt, Layout::top_down(egui::Align::Min), |ui| {
         ScrollArea::vertical().id_salt(salt).auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(part::M, part::M);

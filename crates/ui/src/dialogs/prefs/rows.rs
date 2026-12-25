@@ -1,6 +1,6 @@
 //! How a row of the window stands: the label, the control under one line with all others, and the slot for Reset.
 
-use egui::{Align2, CursorIcon, Rect, Sense, Stroke, Ui, WidgetInfo, WidgetType, pos2, vec2};
+use egui::{Align2, CursorIcon, Rect, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 use serde_json::{Value, json};
 
 use super::Asked;
@@ -58,7 +58,7 @@ pub fn label(ui: &mut Ui, at: Rect, words: &str, help: Option<&str>) {
         let x = if way.turns() { start - 10.0 } else { start + wide + 10.0 };
         let at = Rect::from_center_size(pos2(x, at.center().y), vec2(16.0, 16.0));
         let response = ui.interact(at, ui.scope_id().with(("prefs.info", words)), Sense::hover());
-        response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, help));
+        response.widget_info(|| WidgetInfo::labeled(Role::Label, true, help));
         kit::icon::paint(ui.painter(), at, Icon::Info, 16.0, look.quiet);
         response.on_hover_text(help);
     }
@@ -85,7 +85,7 @@ pub fn heading(ui: &mut Ui, words: &str) {
     let at = way.pos(pos2(rect.left(), rect.bottom() - ROW / 2.0));
     let shown = kit::say(ui, at, way.anchor(Align2::LEFT_CENTER), words, bold(part::TEXT), look.text);
     let response = ui.interact(shown, ui.scope_id().with(("prefs.heading", words)), Sense::hover());
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, words));
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, words));
 }
 
 /// The button that gives a row its default, where the value differs from it.
@@ -101,7 +101,7 @@ pub fn switch(ui: &mut Ui, at: Rect, id: egui::Id, name: &str, on: bool) -> bool
     let left = if way.turns() { at.right() - wide } else { at.left() };
     let track = Rect::from_min_size(pos2(left, at.center().y - high / 2.0), vec2(wide, high));
     let response = ui.interact(track, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
-    response.widget_info(|| WidgetInfo::selected(WidgetType::Checkbox, ui.is_enabled(), on, name));
+    response.widget_info(|| WidgetInfo::selected(Role::CheckBox, ui.is_enabled(), on, name));
     ui.painter().rect_filled(track, high / 2.0, if on { look.hold } else { look.track });
     if response.has_focus() {
         ui.painter().rect_stroke(track.expand(2.0), high / 2.0, Stroke::new(1.0, look.hold), egui::StrokeKind::Outside);

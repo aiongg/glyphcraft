@@ -3,7 +3,7 @@
 
 use craft::theme::{Appearance, Contrast, Mode, Size, TextSize, ThemeId, Variants, builtins, resolve};
 use craft::theme_store::AppearanceAction;
-use egui::{Align2, Rect, Sense, Stroke, StrokeKind, Ui, WidgetInfo, WidgetType, pos2, vec2};
+use egui::{Align2, Rect, Role, Sense, Stroke, StrokeKind, Ui, WidgetInfo, pos2, vec2};
 use serde_json::json;
 
 use super::Asked;
@@ -89,7 +89,7 @@ pub fn show(ui: &mut Ui, tiles: &Tiles, item: Item, state: &State, w: &PrefsWord
             let id = ui.scope_id().with(("prefs.theme", dark, tile.id.as_str()));
             let response = ui.interact(at, id, Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
             let chosen = *now == tile.id;
-            response.widget_info(|| WidgetInfo::selected(WidgetType::SelectableLabel, true, chosen, &name));
+            response.widget_info(|| WidgetInfo::selected(Role::Button, true, chosen, &name));
             let picture = Rect::from_min_size(at.min, vec2(WIDE, HIGH));
             paint(ui, picture, &tile.looks[usize::from(dark)], chosen, response.has_focus());
             let line = pos2(at.left(), picture.bottom() + NAME / 2.0);
