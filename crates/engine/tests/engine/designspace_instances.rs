@@ -212,6 +212,37 @@ fn the_rules_follow_renamed_glyphs_into_the_file() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A list of glyph names in the document's `<lib>` follows a renaming into the file.
+#[test]
+fn a_list_in_the_lib_follows_a_renamed_glyph_into_the_file() {
+    let dir = glyphcraft_testkit::temp_dir("lib-rename");
+    let _ = std::fs::remove_dir_all(&dir);
+    for (ufo, files) in sources() {
+        for (path, bytes) in files {
+            let path = dir.join(&ufo).join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, bytes).unwrap();
+        }
+    }
+    let list = |name: &str| {
+        format!(
+            "  <lib>\n    <dict>\n      <key>public.skipExportGlyphs</key>\n      <array>\n        <string>{name}</string>\n      </array>\n    </dict>\n  </lib>\n"
+        )
+    };
+    let file = dir.join("Slice.designspace");
+    std::fs::write(&file, DOC.replace("</designspace>", &format!("{}</designspace>", list("A.alt")))).unwrap();
+
+    let mut s = Session::new();
+    s.execute("file.open", &json!({"path": file})).unwrap();
+    let r = s.execute("glyph.rename", &json!({"glyph": "A.alt", "newName": "A.heavy", "updateInfo": false})).unwrap();
+    let place = json!({"name": "A.alt", "place": "`public.skipExportGlyphs` of the font"});
+    assert!(r["updated"].as_array().unwrap().contains(&place), "{r}");
+    s.execute("file.save", &json!({})).unwrap();
+    let saved = std::fs::read_to_string(&file).unwrap();
+    assert!(saved.contains("<string>A.heavy</string>") && !saved.contains("A.alt"), "{saved}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn style_map_names_the_element_leaves_out_are_ufo2ft_s_and_read_back_unchanged() {
     let font = designspace::read(DOC, &sources()).unwrap();

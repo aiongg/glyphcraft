@@ -22,7 +22,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
-use glyphcraft_model::{Features, Font, GlyphReference, Snippet};
+use glyphcraft_model::{Features, Font, GlyphReference, Snippet, shown_name};
 
 use crate::glyph_refs::{Form, Kind, Renamer, Rewritten, Tok, text, tokenize, words};
 use crate::per_master::{MasterCode, master_code, set_own};
@@ -127,7 +127,7 @@ pub fn rename_in_code(font: &mut Font, subject: &Subject, mut scope: Scope) -> R
         for kind in [EntryKind::Prefix, EntryKind::Class, EntryKind::Feature] {
             let form = if kind == EntryKind::Class { Form::Members } else { Form::Statements };
             for s in group_mut(&mut features, kind) {
-                let place = format!("{} `{}`", kind_name(kind), s.name);
+                let place = format!("{} `{}`", kind_name(kind), shown_name(&s.name));
                 let rewrite = match scope {
                     Scope::Nothing => false,
                     Scope::HandWritten => !s.automatic,
@@ -185,7 +185,7 @@ pub fn glyphs_in_files<'f>(
     let mut uses = CodeUses::default();
     for (name, code) in files {
         let found = renamer.rewrite(code, Form::Statements);
-        uses.note(found.renamed, found.still_used, code, &format!("included file `{name}`"), false);
+        uses.note(found.renamed, found.still_used, code, &format!("included file `{}`", shown_name(name)), false);
     }
     uses.still_used
 }
@@ -197,7 +197,7 @@ pub fn is_automatic(features: &Features, place: &str) -> bool {
     for kind in [EntryKind::Prefix, EntryKind::Class, EntryKind::Feature] {
         let Some(rest) = place.strip_prefix(kind_name(kind)).and_then(|rest| rest.strip_prefix(" `")) else { continue };
         let of_place = |s: &&Snippet| {
-            rest.strip_prefix(s.name.as_str())
+            rest.strip_prefix(shown_name(&s.name))
                 .and_then(|rest| rest.strip_prefix('`'))
                 .is_some_and(|rest| rest.is_empty() || rest.starts_with(", line"))
         };
@@ -420,7 +420,7 @@ impl Label<'_> {
         }
         for kind in [EntryKind::Prefix, EntryKind::Class, EntryKind::Feature] {
             if let Some(e) = group(features, kind).iter().find(|e| self.defines(name, &e.code)) {
-                return Some(format!("the {} `{}`", kind_name(kind), e.name));
+                return Some(format!("the {} `{}`", kind_name(kind), shown_name(&e.name)));
             }
         }
         let (index, _) = own.iter().find(|(_, code)| self.defines(name, code))?;
@@ -509,7 +509,10 @@ impl Label<'_> {
                     in_code && (!found.renamed.is_empty() || !found.still_used.is_empty())
                 };
                 if by_name || in_code() {
-                    out.push(GlyphReference { name: self.from.to_string(), place: format!("parameter `{}` of instance `{}`", p.name, i.name) });
+                    out.push(GlyphReference {
+                        name: self.from.to_string(),
+                        place: format!("parameter `{}` of instance `{}`", shown_name(&p.name), shown_name(&i.name)),
+                    });
                 }
             }
         }

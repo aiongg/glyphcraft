@@ -73,6 +73,7 @@ pub mod windows_language;
 
 pub use address::{LayerParts, LayerPartsMut, LayerSide};
 pub use axis_list::{Axes, AxesMut, Defs, DefsMut};
+pub use designspace_names::rename_in_designspace;
 pub use extra::{Extra, ExtraEntry, Family};
 pub use features::{Features, Group, Snippet};
 pub use font::{
@@ -102,7 +103,7 @@ pub use paint::{Color, ColorStop, Extend, Gradient, GradientKind, MAX_GRADIENT_S
 pub use per_axis::{Keyed, Missing, PerAxis};
 pub use props_cache::PropsCache;
 pub use rare::{Rare, RareDefault};
-pub use rename::{GlyphReference, RenameReport, Renamed, rename_glyphs, with_renamed_references};
+pub use rename::{FILTERS_KEY, GlyphReference, RenameReport, Renamed, rename_glyphs, shown_name, with_renamed_references};
 pub use resolve::{
     DONT_USE_PRODUCTION_NAMES, Metrics, ORIGIN_ANCHOR, OWN_LAYER, Resolved, ResolvedAxis, ResolvedComponent, ResolvedGlyph, StyleLinking, Target,
     blue_values, is_ufo_family, location_class, replaces_as_written, strip_instance_info, user_class,
