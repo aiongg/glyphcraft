@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
-use egui::{Align2, Color32, Layout, Rect, Ui, pos2, vec2};
+use egui::{Align2, Color32, Layout, Rect, Ui, pos2};
 use glyphcraft_engine::DocState;
 use glyphcraft_engine::features::glyph_refs::{Kind, text, tokenize};
 use glyphcraft_engine::include_files::{self, File, IncludeTexts};

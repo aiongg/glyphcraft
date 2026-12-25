@@ -81,7 +81,6 @@ mod features_find;
 mod features_highlight;
 mod features_included;
 pub mod features_io;
-mod features_io;
 mod features_rules;
 mod features_rules_edit;
 pub mod features_targets;
@@ -355,7 +354,6 @@ use serde_json::Value;
 
 pub use self::autokern::{GROUP_DEPTH_SHARE, GROUP_DIFFERENCE};
 pub(crate) use self::edit::in_document;
-pub(crate) use self::file::keep_file_notes;
 pub(crate) use self::file::{keep_file_notes, of_active};
 pub use self::file_params::{FileAccess, FileForm, FileParam};
 pub use self::image::file_pixel_size;
