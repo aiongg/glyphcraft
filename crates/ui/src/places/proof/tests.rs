@@ -776,7 +776,7 @@ fn two_files(dir: &std::path::Path) -> (TestApp, [std::path::PathBuf; 2]) {
     until(&mut t, |t| (lines(t, "ooo").len(), lines(t, "nono").len()) == (1, 1));
     t.ok("engine.execute", json!({"command": "places.arrange", "params": {"saveAs": "Both"}}));
     t.ok("engine.execute", json!({"command": "places.proofTemplate", "params": {"saveAs": "Far", "second": false}}));
-    t.app.control.roots = AutomationRoots::new(Some(&dir.join("in")), Some(&dir.join("in"))).unwrap();
+    t.confine(AutomationRoots::new(Some(&dir.join("in")), Some(&dir.join("in"))).unwrap());
     (t, files)
 }
 
