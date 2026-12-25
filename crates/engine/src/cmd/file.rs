@@ -842,14 +842,18 @@ pub(super) fn prepare(
             let v = pick(font.source.glyphs_version, 2..=4)?;
             let (current, kept) = (font.source.glyphs_version.unwrap_or(3), font.source.kept_version());
             let mut lines = glyphcraft_io_glyphs::set_format_version(font, v);
-            if kept != v || !lines.is_empty() {
+            // Of a document that has the version, two names alone can become one.
+            let changed = kept != v || (current != v && !lines.is_empty());
+            if changed {
                 lines.extend(glyphcraft_io_glyphs::convert(font, kept));
+            }
+            if changed || !lines.is_empty() {
                 version_lines = Some((if kept == v { current } else { kept }, v, lines));
             }
             if v < 4 {
                 image_lines = glyphcraft_io_glyphs::images_to_layer_images(font);
             }
-            if let Some((_, _, lines)) = &mut version_lines {
+            if let Some((_, _, lines)) = version_lines.as_mut().filter(|_| changed) {
                 lines.extend(crate::io::read_back_losses(font)?);
             }
             Some(v)

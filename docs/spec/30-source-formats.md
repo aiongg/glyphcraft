@@ -305,21 +305,27 @@ without either has its master's name.
 | 3 | `familyName`, and `familyNames` among the properties | `name`, and `styleNames` among the properties |
 | 4 | `familyNames` | `styleNames`; a `name` key counts where `styleNames` has no default value, and stays as written until a rename |
 
-- A document whose version has one place has one name, and the field and the default value both say it.
+- A document whose version has one place has one name, and the field and the default value both say it. Two kinds of document can still
+  have two: a UFO, which has both places whatever version its `.glyphs` file will get, and a native file of an earlier build. They
+  become one, by the default value, when the document is saved as a `.glyphs` file, also in the version it has (`join_names`). A line
+  names the name that goes.
 - Names and masks go by the version of the document, not by the one its kept values are in. They change when the version
   does, in Font Settings or for a save (`set_format_version`).
 - When a document gets version 2 or 4, the field takes the default value, so that an export names the same as before. A line names
   the name that goes. A version 4 document without a name takes the first one in another language, with a line.
 - When a document gets version 3, both places stay as they are.
-- In a document with one name, an edit of either place is one of both (`follow_names`). In version 3 they are two: a new name in the field
+- In a document with one name, an edit of either place is one of both (`follow_names`). A field made empty takes the default value with
+  it. An edit of the default value leaves the other languages as they are. In version 3 the places are two: a new name in the field
   leaves an export as it is where the property states another one.
+- Names taken from another document, by a merge or from the file on disk, are joined as that document exports them: where both places are
+  new, the default value is the name, with a line (`follow_merged_names`).
 - Other languages stay. Version 4 gets the field as the default value beside them.
 - Version 2 has a place for one value of any other name: the default one, else the first that says something. Every other value is
   named, and also a single one for another language, which is written as the default. An instance's `familyNames`,
   `styleMapFamilyNames` and `styleMapStyleNames` without a default value stay among its properties: as a parameter they would hold
   for all languages.
 
-**What is checked.** The document is written, read again and compared (`read_back.rs`), 200 glyphs at a time, and
+**What is checked.** When the version changes, the document is written, read again and compared (`read_back.rs`), 200 glyphs at a time, and
 every difference is a line. The cost of a check is one write and one read of the file; a loss report asked for first and the save
 after it each make one. Both can be cancelled between the parts, before anything is on disk.
 

@@ -419,11 +419,11 @@ fn from_3() -> Vec<Kind> {
                 (
                     "Bar | -",
                     &[
-                        "the family name `Test Sans`, which the familyNames field replaces with `Bar`",
+                        "the family name `Test Sans` is replaced by `Bar` from Family Names",
                         "property `familyNames`: values other than the default one (1)",
                     ],
                 ),
-                ("Bar | dflt Bar, DEU Schrift", &["the family name `Test Sans`, which the familyNames field replaces with `Bar`"]),
+                ("Bar | dflt Bar, DEU Schrift", &["the family name `Test Sans` is replaced by `Bar` from Family Names"]),
             ],
         },
         Kind {
@@ -436,11 +436,11 @@ fn from_3() -> Vec<Kind> {
                 (
                     "Bar | -",
                     &[
-                        "the family name `Test Sans`, which the familyNames field replaces with `Bar`",
+                        "the family name `Test Sans` is replaced by `Bar` from Family Names",
                         "property `familyNames`: values other than the default one (1)",
                     ],
                 ),
-                ("Bar | DEU Schrift, ENG Bar", &["the family name `Test Sans`, which the familyNames field replaces with `Bar`"]),
+                ("Bar | DEU Schrift, ENG Bar", &["the family name `Test Sans` is replaced by `Bar` from Family Names"]),
             ],
         },
         Kind {
@@ -459,25 +459,22 @@ fn from_3() -> Vec<Kind> {
             seen: family_names,
             to: [
                 (" | -", &["property `familyNames` (no key in format version 2)"]),
-                (
-                    "Schrift | DEU Schrift",
-                    &["the family name was empty and is `Schrift` in version 4, from the familyNames field in another language"],
-                ),
+                ("Schrift | DEU Schrift", &["the family name was empty and is `Schrift` in version 4, from another language in Family Names"]),
             ],
         },
         Kind {
-            what: "a familyNames field no family can have",
+            what: "a value in Family Names no family can have",
             from: 3,
             text: family(&[("dflt", "\"Bar\nTwo\"")]),
             edit: no_edit,
             seen: family_names,
             to: [
                 ("Test Sans | -", &["property `familyNames` (no key in format version 2)"]),
-                ("Test Sans | dflt Test Sans", &["the familyNames field `Bar\nTwo`, which the family name `Test Sans` replaces"]),
+                ("Test Sans | dflt Test Sans", &["the family name `Test Sans` replaces `Bar\nTwo` in Family Names"]),
             ],
         },
         Kind {
-            what: "an instance name the styleNames field replaces",
+            what: "an instance name Style Names replaces",
             from: 3,
             text: v3_instance(&format!("name = Bold;\n{}", property("styleNames", &[("dflt", "Heavy"), ("DEU", "Fett")]))),
             edit: no_edit,
@@ -486,12 +483,12 @@ fn from_3() -> Vec<Kind> {
                 (
                     "Heavy | dflt Heavy, DEU Fett",
                     &[
-                        "instance `Bold`: the name `Bold`, which the styleNames field replaces with `Heavy`",
+                        "instance `Bold`: the name `Bold` is replaced by `Heavy` from Style Names",
                         "instance `Heavy`: property `styleNames` (no parameter in format version 2)",
                     ],
                 ),
                 // The default value is the name, and the writer puts it back.
-                ("Heavy | DEU Fett", &["instance `Bold`: the name `Bold`, which the styleNames field replaces with `Heavy`"]),
+                ("Heavy | DEU Fett", &["instance `Bold`: the name `Bold` is replaced by `Heavy` from Style Names"]),
             ],
         },
         Kind {
@@ -502,7 +499,7 @@ fn from_3() -> Vec<Kind> {
             seen: style_names,
             to: [
                 (" | DEU Fett", &["property `styleNames` (no parameter in format version 2)"]),
-                ("Fett | DEU Fett", &["instance `#1`: the name was empty and is `Fett` in version 4, from the styleNames field in another language"]),
+                ("Fett | DEU Fett", &["instance `#1`: the name was empty and is `Fett` in version 4, from another language in Style Names"]),
             ],
         },
         Kind {

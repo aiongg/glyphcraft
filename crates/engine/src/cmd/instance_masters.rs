@@ -599,7 +599,10 @@ pub(super) fn generated_font(p: &Params, font: &Font, index: usize, round_kernin
     }
     let family = family_of(font, inst).to_string();
     if !family.is_empty() {
+        // The font's own Family Names stand for another family where the instance has one of its own.
+        let mut before = Font { family_name: String::new(), ..out.clone() };
         out.family_name = family;
+        glyphcraft_io_glyphs::follow_names(&mut before, &mut out);
     }
     glyphcraft_io_ufo::public_info::apply(font, index, &mut out, None, &mut notes);
     let mut kept = inst.clone();

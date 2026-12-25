@@ -53,7 +53,7 @@ mod version_keys;
 
 pub use convert::{convert, images_to_layer_images, keep_attrs_mask_mode, keep_layer_mask_modes, keep_mask_modes};
 pub use kept::without_stale_layouts;
-pub use names::{follow_names, set_format_version};
+pub use names::{follow_merged_names, follow_names, join_names, name_copy, set_format_version};
 pub use package::{Files, glyph_file_stem, read_package, read_package_reporting, write_package};
 pub use read_back::{NoComparison, read_back_losses};
 

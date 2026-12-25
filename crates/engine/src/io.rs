@@ -1092,7 +1092,11 @@ fn glyphs_info_losses(font: &Font) -> Option<Value> {
 
 /// The loss report's entry for what [`glyphcraft_io_glyphs::convert`] named; `None` for no line.
 pub(crate) fn version_loss(from: u32, to: u32, items: Vec<String>) -> Option<Value> {
-    let what = format!("values the version {from} file had that version {to} has no form for or may not read");
+    let what = if from == to {
+        format!("names of which a version {to} file has one where the document had two")
+    } else {
+        format!("values the version {from} file had that version {to} has no form for or may not read")
+    };
     (!items.is_empty()).then(|| json!({ "family": "glyphs", "entries": items.len(), "what": what, "items": items }))
 }
 
@@ -1390,10 +1394,18 @@ pub(crate) fn prepare_save(font: &Font, data: &GlyphData, path: &Path, format: S
     let stated = if format.is_ufo() { crate::stated_placement::as_stated(font, data) } else { None };
     let font: &Font = stated.as_ref().unwrap_or(font);
     // A command that saves a document prepared it, and named this; one that converts files did not.
-    let (in_version, mut named) = match format {
-        SaveFormat::Glyphs | SaveFormat::GlyphsPackage => glyphcraft_io_glyphs::in_written_version(font),
-        _ => (std::borrow::Cow::Borrowed(font), Vec::new()),
+    let mut named = Vec::new();
+    let joined = matches!(format, SaveFormat::Glyphs | SaveFormat::GlyphsPackage).then(|| {
+        let mut font = font.clone();
+        named = glyphcraft_io_glyphs::join_names(&mut font);
+        font
+    });
+    let font: &Font = joined.as_ref().unwrap_or(font);
+    let (in_version, lines) = match &joined {
+        Some(font) => glyphcraft_io_glyphs::in_written_version(font),
+        None => (std::borrow::Cow::Borrowed(font), Vec::new()),
     };
+    named.extend(lines);
     if matches!(in_version, std::borrow::Cow::Owned(_)) {
         named.extend(read_back_losses(&in_version)?);
     }

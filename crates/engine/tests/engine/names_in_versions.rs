@@ -131,13 +131,20 @@ impl Name {
         }
         let new_field = edit == Edit::Field || self.is_one(version);
         assert_eq!(self.field(&font), if new_field { NEW } else { field.as_str() }, "{case}: the field");
+        // Another language stays, but for one with the old name after a new one in the field.
+        let others = |font: &Font| -> Vec<(String, String)> {
+            self.values(font).into_iter().filter(|(language, text)| language == "DEU" && (edit == Edit::Property || *text != field)).collect()
+        };
+        let mut now = others(&font);
+        now.retain(|(_, text)| edit == Edit::Property || text != NEW);
+        assert_eq!(now, others(&before), "{case}: the other languages");
         font
     }
 
     /// Checks `after`, which `before` became with `lines` when it got the version `after` has.
     fn check(self, before: &Font, after: &Font, lines: &[String], case: &str) {
         let to = after.source.glyphs_version.unwrap();
-        let of_name = |l: &&String| l.contains(self.key()) || l.contains("the name `") || l.contains("the family name");
+        let of_name = |l: &&String| l.contains(self.key()) || l.contains("the name ") || l.contains("the family name ");
         let lines: Vec<&String> = lines.iter().filter(of_name).collect();
         let case = format!("{case}, in version {to}: {lines:?}");
         let (was, now) = (self.exported(before), self.exported(after));
@@ -287,4 +294,155 @@ fn a_new_name_goes_before_the_key_of_the_older_versions_in_a_version_4_file() {
             }
         }
     }
+}
+
+fn localized(values: &[(&str, &str)]) -> PropertyValue {
+    let one = |(language, value): &(&str, &str)| Localized { language: (*language).into(), value: (*value).into(), extra: Extra::new() };
+    PropertyValue::Localized(values.iter().map(one).collect())
+}
+
+/// A document with a family and an instance of two names each: `Foon` and `Bold` in the fields, `Anna` and `Heavy` for all
+/// languages.
+fn two_names(format: SourceFormat, version: u32) -> Font {
+    let mut font = Font::new("Foon");
+    font.source.format = format;
+    font.source.glyphs_version = Some(version);
+    Arc::make_mut(&mut font.masters)[0].name = MASTER.into();
+    let list = |key: &str, text: &str| Properties(vec![Property { key: key.into(), value: localized(&[("dflt", text)]), extra: Extra::new() }]);
+    Arc::make_mut(&mut font.info).properties = list("familyNames", "Anna");
+    font.instances = Arc::new(vec![Instance { name: "Bold".into(), properties: list("styleNames", "Heavy"), ..Instance::default() }]);
+    font
+}
+
+fn exported(font: &Font) -> (String, String) {
+    (Name::Family.exported(font), Name::Style.exported(font))
+}
+
+fn fields(font: &Font) -> (&str, &str) {
+    (Name::Family.field(font), Name::Style.field(font))
+}
+
+fn names(family: &str, style: &str) -> (String, String) {
+    (family.into(), style.into())
+}
+
+fn temp(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-names-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// The lines about names in the losses of a save.
+fn name_lines(answer: &Value) -> Vec<String> {
+    let entries = answer["losses"].as_array().into_iter().flatten();
+    let items = entries.flat_map(|e| e["items"].as_array().cloned().unwrap_or_default());
+    items.filter_map(|i| i.as_str().map(str::to_string)).filter(|l| l.contains("Family Names") || l.contains("Style Names")).collect()
+}
+
+/// A UFO keeps both places whatever its version says, and a native file of an earlier build can have two names in version 4.
+#[test]
+fn a_document_with_two_names_saved_in_its_own_version_names_what_goes() {
+    let dir = temp("same-version");
+    for format in [SourceFormat::Native, SourceFormat::Ufo] {
+        let mut s = Session::new();
+        s.add_document(two_names(format, 4), None).unwrap();
+        if format == SourceFormat::Ufo {
+            run(&mut s, "font.info.setLocalizedValue", json!({"scope": "font", "key": "familyNames", "language": "dflt", "value": "Berta"}));
+            assert_eq!(fields(s.font().unwrap()).0, "Foon", "a UFO has two places");
+        }
+        let names = exported(s.font().unwrap());
+        let path = dir.join(format!("{format:?}.glyphs"));
+        let answer = run(&mut s, "file.saveAs", json!({"path": path, "version": 4}));
+        assert_eq!(name_lines(&answer).len(), 2, "{format:?}: {answer}");
+        let mut s = Session::new();
+        run(&mut s, "file.open", json!({"path": path}));
+        let file = s.font().unwrap().clone();
+        assert_eq!(exported(&file), names, "{format:?}");
+        let again = run(&mut s, "file.saveAs", json!({"path": path, "version": 4}));
+        assert!(name_lines(&again).is_empty(), "{format:?}: {again}");
+    }
+    // Font conversion saves without a command that prepares the document.
+    let path = dir.join("converted.glyphs");
+    let losses = glyphcraft_engine::io::save(&two_names(SourceFormat::Native, 4), &path, glyphcraft_engine::io::SaveFormat::Glyphs).unwrap().losses;
+    assert_eq!(name_lines(&json!({"losses": losses})).len(), 2, "{losses:?}");
+    let file = glyphs::read(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(exported(&file), names("Anna", "Heavy"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A version 3 file has two names where the document has one.
+#[test]
+fn names_taken_from_a_font_of_another_version_are_those_it_exports_with() {
+    let dir = temp("merge");
+    let path = dir.join("Other.glyphs");
+    std::fs::write(&path, glyphs::write(&two_names(SourceFormat::Glyphs, 3)).unwrap()).unwrap();
+    // The instance is new to a document without one, and takes the place of another.
+    for instances in [0, 1] {
+        let mut font = Name::Family.document("Kin", None, 4);
+        if instances == 0 {
+            font.instances = Arc::default();
+        }
+        let mut s = Session::new();
+        s.add_document(font, None).unwrap();
+        let answer = run(&mut s, "document.mergeFromFile", json!({"path": path, "take": "all"}));
+        let merged = s.font().unwrap().clone();
+        let case = format!("{instances} instances before: {answer}");
+        assert_eq!(exported(&merged), names("Anna", "Heavy"), "{case}");
+        assert_eq!(fields(&merged), ("Anna", "Heavy"), "{case}");
+        let lines = answer["warnings"].to_string();
+        assert!(lines.contains("`Foon` is replaced by `Anna`") && lines.contains("`Bold` is replaced by `Heavy`"), "{case}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn names_another_program_changed_on_disk_are_one_in_a_version_4_document() {
+    let dir = temp("disk");
+    let path = dir.join("Test.glyphs");
+    let mut font = two_names(SourceFormat::Glyphs, 3);
+    let file = glyphs::write(&font).unwrap();
+    font.instances = Arc::new(vec![Instance { name: "Text".into(), ..Instance::default() }]);
+    Arc::make_mut(&mut font.info).properties = Properties::default();
+    for accept in [json!("all"), json!([{"part": "instances"}])] {
+        std::fs::write(&path, glyphs::write(&font).unwrap()).unwrap();
+        let mut s = Session::new();
+        run(&mut s, "file.open", json!({"path": path}));
+        run(&mut s, "font.settings.set", json!({"fileFormatVersion": 4}));
+        std::fs::write(&path, &file).unwrap();
+        let answer = run(&mut s, "file.reviewExternalChanges", json!({"accept": accept}));
+        let taken = s.font().unwrap();
+        assert_eq!((Name::Style.field(taken), Name::Style.exported(taken).as_str()), ("Heavy", "Heavy"), "{accept}: {answer}");
+        let family = if accept == json!("all") { "Anna" } else { "Foon" };
+        assert_eq!((Name::Family.field(taken), Name::Family.exported(taken).as_str()), (family, family), "{accept}: {answer}");
+        assert!(answer["warnings"].to_string().contains("`Bold` is replaced by `Heavy`"), "{accept}: {answer}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn an_instance_name_made_empty_is_empty_in_the_version_4_file() {
+    let font = Name::Style.document("Bold", Some(&localized(&[("ENG", "Bold")])), 4);
+    let mut s = Session::new();
+    s.add_document(font, None).unwrap();
+    run(&mut s, "font.info.set", json!({"scope": "instance", "targets": [0], "values": {"name": ""}}));
+    let file = glyphs::read(&glyphs::write(s.font().unwrap()).unwrap()).unwrap();
+    assert_eq!((Name::Style.field(&file), Name::Style.exported(&file).as_str()), ("", MASTER));
+}
+
+/// The copy has none of the places the original has its name in, the key of the older versions included.
+#[test]
+fn a_copy_of_an_instance_has_its_own_name_alone() {
+    let mut font = Name::Style.document("", Some(&localized(&[("dflt", "Bold"), ("dflt", "Heavy")])), 4);
+    Arc::make_mut(&mut font.instances)[0].extra.insert(Family::Glyphs, "name", Plist::String(Str::new("Bold")));
+    let mut s = Session::new();
+    s.add_document(font, None).unwrap();
+    run(&mut s, "font.instance.duplicate", json!({"instances": [0]}));
+    let mut font = s.font().unwrap().clone();
+    let copy = font.instances[1].clone();
+    assert_eq!(copy.name, "Heavy copy");
+    assert!(copy.extra.get(Family::Glyphs, "name").is_none());
+    font.instances = Arc::new(vec![copy]);
+    assert_eq!(Name::Style.exported(&font), "Heavy copy");
+    assert!(glyphs::set_format_version(&mut font, 3).is_empty());
 }

@@ -307,7 +307,9 @@ impl StyleLinks {
     /// could not stay in its family.
     #[must_use]
     pub(super) fn follow(&self, font: &mut Font, said: &[usize]) -> Vec<String> {
-        self.follow_merge(font, said, None)
+        let mut before = self.before.clone();
+        glyphcraft_io_glyphs::follow_names(&mut before, font);
+        self.follow_from(&before, font, said, None)
     }
 
     /// [`Self::follow`] after a merge. `all_of` is the other font when everything of it was taken: where the
@@ -316,14 +318,34 @@ impl StyleLinks {
     /// The stated names that are made from a style name or the family name go with a new one ([`made_names::follow`]), but
     /// not where everything of the other font was taken.
     #[must_use]
-    pub(super) fn follow_merge(&self, font: &mut Font, said: &[usize], all_of: Option<&Font>) -> Vec<String> {
-        glyphcraft_io_glyphs::follow_names(&self.before, font);
+    pub(super) fn follow_merge(mut self, font: &mut Font, all_of: Option<&Font>) -> Vec<String> {
+        let mut before = self.before.clone();
+        let mut warnings = glyphcraft_io_glyphs::follow_merged_names(&mut before, font);
+        // An added entry comes with the name it has now.
+        if !self.added.is_empty() {
+            let now = names_only(font);
+            for font in [&mut before, &mut self.before] {
+                let entries = Arc::make_mut(&mut font.instances);
+                for &i in &self.added {
+                    if let (Some(entry), Some(now)) = (entries.get_mut(i), now.instances.get(i)) {
+                        entry.clone_from(now);
+                    }
+                }
+            }
+        }
+        warnings.extend(self.follow_from(&before, font, &[], all_of));
+        warnings
+    }
+
+    /// The styles and the names made from others after the names of the font and its entries are settled. `before` is
+    /// [`Self::before`] without the names that do not follow.
+    fn follow_from(&self, before: &Font, font: &mut Font, said: &[usize], all_of: Option<&Font>) -> Vec<String> {
         if all_of.is_none() {
-            follow_style_names(&self.before, font);
+            follow_style_names(before, font);
         }
         let mut warnings = self.link(font, said, all_of);
         if all_of.is_none() {
-            warnings.extend(made_names::follow(&self.before, font));
+            warnings.extend(made_names::follow(before, font));
         }
         warnings
     }

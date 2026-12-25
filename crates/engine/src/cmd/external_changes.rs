@@ -305,14 +305,21 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
             let everything = picks.count(&diff) == diff.items();
             if picks.parts.contains("info") && !picks.parts.contains("instances") {
                 let links = super::style_links::StyleLinks::of(&cur);
-                warnings.extend(links.follow_merge(&mut next, &[], everything.then_some(&*theirs)));
-            } else if !everything {
+                warnings.extend(links.follow_merge(&mut next, everything.then_some(&*theirs)));
+            } else {
                 let mut before = (*cur).clone();
-                if picks.parts.contains("instances") {
-                    // The entries of the file can stand in another order, and their style names and stated names go together.
+                // The entries of the file can stand in another order, and their style names and stated names go together.
+                let taken = picks.parts.contains("instances");
+                if taken {
                     before.instances = next.instances.clone();
                 }
-                warnings.extend(super::made_names::follow(&before, &mut next));
+                warnings.extend(glyphcraft_io_glyphs::follow_merged_names(&mut before, &mut next));
+                if taken {
+                    before.instances = next.instances.clone();
+                }
+                if !everything {
+                    warnings.extend(super::made_names::follow(&before, &mut next));
+                }
             }
             keep_all_own_values(p.command(), &mut next, &cur, &Along::Version(&Version::of_same(&theirs)))?;
             replace_font(s, i, "Accept External Changes", next, &theirs, picks.parts.contains("masters"))?;

@@ -150,7 +150,7 @@ pub(super) fn apply(command: &'static str, a: &Font, b: &Font, diff: &Diff, chos
     if let Some(from) = styles {
         links = links.in_order(&from, &font);
     }
-    warnings.extend(links.follow_merge(&mut font, &[], (chosen.len() == diff.changes.len()).then_some(b)));
+    warnings.extend(links.follow_merge(&mut font, (chosen.len() == diff.changes.len()).then_some(b)));
     let masters = b.masters.iter().map(|m| (diff.masters.a_id(&m.id), m.id.clone())).collect();
     let version = Version { font: b, masters, names: HashMap::new() };
     keep_all_own_values(command, &mut font, a, &Along::Version(&version))?;
