@@ -390,6 +390,9 @@ fn to_paths(input: &Input, done: &Done) -> Op<Vec<(usize, Path)>> {
                 Some((t, input.paths.get(c)?.nodes.get(k)?))
             });
             if let Some((t, old)) = old {
+                if old.on_curve() == m.on_curve() {
+                    m.id = old.id;
+                }
                 m.tangent = old.tangent && m.smooth;
                 m.locked = old.locked;
                 m.orientation = old.orientation;
@@ -402,6 +405,7 @@ fn to_paths(input: &Input, done: &Done) -> Op<Vec<(usize, Path)>> {
         }
         let mut path = Path::new(contour.closed, nodes);
         if let Some(old) = input.paths.get(source) {
+            path.id = old.id;
             path.info = old.info.clone();
             path.extra = old.extra.clone();
             if !used_paths.insert(source) && path.info.identifier.is_some() {
