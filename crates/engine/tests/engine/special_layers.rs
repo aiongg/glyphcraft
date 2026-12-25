@@ -109,8 +109,8 @@ fn layers_set_alternate_and_clear_alternate() {
     let mut s = two_masters();
     let out = run(&mut s, "layers.setAlternate", json!({"glyph": "e", "layer": "b", "ranges": {"wght": {"min": 600}}}));
     assert_eq!(out["label"], "[600‹wg]");
-    let rule = e_layer(&s, "b").info.attrs.axis_rules.clone();
-    assert_eq!((rule.len(), rule[0].min, rule[0].max), (1, Some(600.0), None));
+    let rule = e_layer(&s, "b").info.attrs.axis_rules.values().map(|r| (r.min, r.max)).collect::<Vec<_>>();
+    assert_eq!(rule, [(Some(600.0), None)]);
 
     let m = refused(&mut s, "layers.setAlternate", json!({"glyph": "e", "layer": "b", "ranges": {"wght": {"min": 700, "max": 300}}}));
     assert!(m.contains("minimum"), "{m}");
