@@ -43,6 +43,11 @@ pub(crate) fn code_for<'a>(features: impl IntoIterator<Item = (&'a str, &'a str,
     Ok((!code.is_empty()).then(|| code.into_string()))
 }
 
+/// The feature a line of aalt's code lists.
+pub fn listed_feature(line: &str) -> Option<&str> {
+    line.trim().strip_prefix("feature ")?.strip_suffix(';').map(str::trim)
+}
+
 fn is_tag(tag: &str) -> bool {
     (1..=4).contains(&tag.len()) && tag.bytes().all(|b| b.is_ascii_graphic())
 }

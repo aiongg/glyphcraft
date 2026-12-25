@@ -9,14 +9,16 @@ use egui::{Align2, Rect, Ui, pos2, vec2};
 use serde_json::json;
 
 use super::columns::{self, Source};
-use super::faults::{Fault, What};
+use super::faults::{Fault, Flaw, What};
 use super::{Weights, WeightsWords, edit, fill, step_name};
 use crate::app::tongue::Tongue;
+use crate::places::edit::missing::MissingWords;
 use crate::places::kit::controls::shortcut;
 use crate::places::kit::{self, Way, number, press, say, way};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::heading;
 use crate::places::shared::order::Kind;
+use crate::places::shared::part_names::PartWords;
 use crate::places::shared::scripts;
 use crate::places::tokens::{Look, bold, font, gap, size};
 use crate::places::{PlaceCx, inset};
@@ -36,8 +38,43 @@ pub(super) fn named(words: &WeightsWords, doc: &Doc, id: &str) -> String {
     Some(called(doc, id)).filter(|n| !n.is_empty()).unwrap_or_else(|| words.single.as_str().to_string())
 }
 
-/// The fault in words.
-pub fn tell(t: &Tongue, words: &WeightsWords, doc: &Doc, fault: &Fault) -> String {
+/// The words a fault is told in: those that every place of the window has for a cause, and the own ones of Masters.
+pub struct Telling {
+    pub own: Arc<WeightsWords>,
+    pub missing: Arc<MissingWords>,
+    pub parts: Arc<PartWords>,
+    pub t: Arc<Tongue>,
+}
+
+impl Telling {
+    pub fn of(ui: &Ui) -> Telling {
+        let env = Env::of(ui);
+        Telling { own: env.words(), missing: env.words(), parts: env.words(), t: Tongue::of(ui) }
+    }
+
+    /// In English, for the names of undo steps.
+    pub fn english() -> Telling {
+        let (own, missing, parts) = (WeightsWords::english(), MissingWords::english(), PartWords::english());
+        Telling { own: Arc::new(own), missing: Arc::new(missing), parts: Arc::new(parts), t: Arc::default() }
+    }
+}
+
+/// The fault as a sentence, with the styles that come out distorted by it.
+pub fn tell(words: &Telling, doc: &Doc, fault: &Fault) -> String {
+    let why = match &fault.cause {
+        Some(cause) => words.missing.because(&words.parts, cause),
+        None => tell_own(words, doc, fault),
+    };
+    if fault.breaks.is_empty() {
+        return why;
+    }
+    // The template has the full stop between the two.
+    let why = why.trim_end_matches(['.', '\u{3002}', '\u{964}']);
+    words.own.and_distorts.fill(&[("why", why), ("styles", &words.missing.distorted(&fault.breaks))])
+}
+
+/// A fault that the engine names no cause for.
+fn tell_own(Telling { own: words, t, .. }: &Telling, doc: &Doc, fault: &Fault) -> String {
     let name = named(words, doc, &fault.layer);
     let other = named(words, doc, &fault.against);
     let say = |text: &str| craft::i18n::fmt(text, &[("weight", &name), ("other", &other)]);
@@ -59,6 +96,9 @@ pub fn tell(t: &Tongue, words: &WeightsWords, doc: &Doc, fault: &Fault) -> Strin
             let (a, b, angle) = (named(words, doc, a), named(words, doc, b), number(kink.angle.round()));
             craft::i18n::fmt(words.fault_kink.as_str(), &[("weight", &a), ("other", &b), ("angle", &angle)])
         }
+        What::Broken(Flaw::Crosses) => say(words.fault_crosses.as_str()),
+        What::Broken(Flaw::Closed) => say(words.fault_closed.as_str()),
+        What::Broken(Flaw::Handle) => say(words.fault_handle.as_str()),
         What::Said(text) => t.message(text).into_owned(),
     }
 }

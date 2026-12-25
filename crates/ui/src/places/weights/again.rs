@@ -16,6 +16,7 @@ use glyphcraft_engine::stem_width;
 use glyphcraft_model::{Font, Glyph, Layer, Shape, axes};
 use serde_json::{Value, json};
 
+use super::add::LEVEL;
 use super::axis::APART;
 use super::edit::{batch, step};
 use crate::places::edit::space::links::Links;
@@ -105,7 +106,7 @@ pub fn of(doc: &Doc, glyph: &Glyph, layer: &str) -> Again {
     let Some(change) = change(doc, glyph, &parts, layer) else { return as_it_is(steps) };
     let amount = change.stem.round().clamp(-MOST, MOST);
     if amount != 0.0 {
-        steps.push(step("filter.changeWeight", json!({ "glyph": name, "layer": layer, "amount": amount })));
+        steps.push(step("filter.changeWeight", json!({ "glyph": name, "layer": layer, "amount": amount, "horizontal": (amount * LEVEL).round() })));
     }
     // A stroke grows by half on either side, into the room beside the letter.
     let sides = [("spacing.increaseLeftSidebearing", change.left), ("spacing.increaseRightSidebearing", change.right)];

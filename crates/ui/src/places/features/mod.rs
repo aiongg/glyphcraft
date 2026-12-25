@@ -354,8 +354,14 @@ impl Place for FeaturesPlace {
         let model = self.model(cx);
         self.attend(&model, cx);
         self.read_files(cx);
-        if let Some(entry) = &model.entry {
-            self.rules.sync(&entry.key, entry.automatic, cx);
+        if std::mem::take(&mut self.rules.leaves) {
+            self.files.chosen = None;
+        }
+        if let Some(tag) = &self.files.chosen {
+            let key = EntryKey { kind: EntryKind::Feature, name: tag.clone(), index: 0 };
+            self.rules.sync(&key, false, true, cx);
+        } else if let Some(entry) = &model.entry {
+            self.rules.sync(&entry.key, entry.automatic, false, cx);
         }
         let paper = ui.max_rect();
         // Large letters leave the code half of the room.
@@ -374,8 +380,20 @@ impl Place for FeaturesPlace {
         let model = self.model(cx);
         panel::tabs(ui, cx.slot.with("features properties"), &[words.properties.as_str()], 0, ("", &[]));
         if let Some(tag) = self.files.chosen.clone() {
-            let glyphs = self.made(cx, &tag);
-            panel::flow(ui, "p31_feature.filed", |ui| p31_feature::filed(ui, &tag, &glyphs, cx));
+            let mut glyphs = self.made(cx, &tag);
+            if glyphs.is_empty() {
+                glyphs = Rc::new(self.rules.book.gives());
+            }
+            let on = !self.files.off.contains(&tag);
+            match panel::flow(ui, "p31_feature.filed", |ui| p31_feature::filed(ui, &tag, &glyphs, on, cx)) {
+                Some(true) => {
+                    self.files.off.remove(&tag);
+                }
+                Some(false) => {
+                    self.files.off.insert(tag);
+                }
+                None => {}
+            }
             return;
         }
         let Some(entry) = &model.entry else { return };
@@ -439,7 +457,7 @@ impl Place for FeaturesPlace {
         match key {
             Key::ArrowUp if chosen => self.rules.step(-1),
             Key::ArrowDown if chosen => self.rules.step(1),
-            Key::ArrowRight if !chosen && !self.rules.code && self.files.chosen.is_none() => self.rules.step(1),
+            Key::ArrowRight if !chosen && !self.rules.code => self.rules.step(1),
             Key::ArrowLeft | Key::Escape if chosen => self.rules.chosen = None,
             Key::Enter if chosen && !press.repeat => self.rules.change(cx),
             Key::Delete | Key::Backspace if chosen && !press.repeat => self.rules.take_out(cx),

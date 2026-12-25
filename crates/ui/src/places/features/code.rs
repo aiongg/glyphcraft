@@ -48,7 +48,7 @@ impl FeaturesPlace {
         ui.painter().rect_filled(room, 0.0, look.pane);
         let head = Rect::from_min_max(room.min, pos2(room.right(), room.top() + HEAD));
         if let Some(filed) = self.files.chosen.as_ref().and_then(|tag| self.files.of(tag)).cloned() {
-            self.filed(ui, &filed, head, cx, &words);
+            self.filed(ui, &filed, (head, room), cx, (&words, &rule_words));
             return;
         }
         let Some(entry) = &model.entry else {
@@ -127,24 +127,53 @@ impl FeaturesPlace {
         ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, look.rule());
     }
 
-    /// A feature that is no entry of the font: where it is written, and the way there.
-    fn filed(&mut self, ui: &mut Ui, filed: &Filed, head: Rect, cx: &mut PlaceCx<'_>, words: &FeaturesWords) {
+    /// A feature that is no entry of the font: its rules or its code to read, where it is written, and the way there.
+    fn filed(
+        &mut self,
+        ui: &mut Ui,
+        filed: &Filed,
+        (head, room): (Rect, Rect),
+        cx: &mut PlaceCx<'_>,
+        (words, rule_words): (&FeaturesWords, &RuleWords),
+    ) {
         let look = Look::of(ui);
         let (way, left, y) = (Way::of(head), head.left() + part::L, head.center().y);
+        let views = Rect::from_min_size(pos2(left, y - part::field() / 2.0), vec2(VIEWS, part::field()));
+        let key = if way.turns() { "←" } else { "→" };
+        let both = [Segment::words(false, words.rules.as_str()).key(key), Segment::words(true, words.code.as_str()).key("C")];
+        if let Some(code) = segments(ui, way.rect(views), Some(self.rules.code), &both) {
+            self.rules.code = code;
+        }
         let title = effects::name_in(&cx.app.tongue, &filed.tag);
-        let end = way.rect(say(ui, way.pos(pos2(left, y)), way.anchor(Align2::LEFT_CENTER), &title, bold(part::TITLE), look.text)).right();
-        let mark = if filed.file { &words.in_file } else { &words.in_shared };
+        let (from, anchor) = (way.pos(pos2(views.right() + part::L, y)), way.anchor(Align2::LEFT_CENTER));
+        let end = way.rect(say(ui, from, anchor, &title, bold(part::TITLE), look.text)).right();
+        let mark = match &self.rules.book.beyond.file {
+            Some(file) => file.as_str(),
+            None if filed.file => words.in_file.as_str(),
+            None => words.in_shared.as_str(),
+        };
         let button = Button::new(words.go_shared.as_str());
         let wide = button.width(ui);
         let at = Rect::from_min_size(pos2(head.right() - part::L - wide, y - part::field() / 2.0), vec2(wide, part::field()));
-        let room = at.left() - end - 2.0 * part::M;
-        let from = way.rect(Rect::from_min_size(pos2(end + part::M, y), vec2(room, 0.0))).left_center();
-        lay_line(ui, from, mark.as_str(), font(part::TEXT), look.quiet, room);
+        let free = at.left() - end - 2.0 * part::M;
+        let from = way.rect(Rect::from_min_size(pos2(end + part::M, y), vec2(free, 0.0))).left_center();
+        lay_line(ui, from, mark, font(part::TEXT), look.quiet, free);
         ui.painter().hline(head.x_range(), head.bottom() - 0.5, look.rule());
         if button.show(ui, way.rect(at)).clicked() {
             self.files.chosen = None;
             self.rules.code = true;
             cx.edit(select_entries(std::slice::from_ref(&filed.entry)));
+            return;
+        }
+        let body = Rect::from_min_max(pos2(room.left(), head.bottom()), room.max);
+        if self.rules.code && self.rules.book.beyond.refused.is_none() {
+            let inside = Rect::from_min_max(pos2(body.left() + part::L, body.top() + part::M), pos2(body.right() - part::L, body.bottom()));
+            // Code is written from the left in every language.
+            way::as_it_is(|| {
+                kit::part(ui, inside, "code of a file", Layout::top_down(egui::Align::Min), |ui| read_only(ui, &self.rules.book.beyond.code));
+            });
+        } else {
+            self.rules.list(ui, body, cx, rule_words);
         }
     }
 
@@ -153,7 +182,7 @@ impl FeaturesPlace {
         let chosen = self.rules.chosen.as_ref().filter(|c| c.rule.entry == entry.key);
         let mark = chosen.map(|c| c.rule.range);
         // Code is written from the left in every language.
-        let out = way::as_it_is(|| {
+        let out = way::way::as_it_is(|| {
             kit::part(ui, rect, "code", Layout::top_down(egui::Align::Min), |ui| {
                 let room = Room { top: ui.cursor().min.y, height: rect.height(), under: 0.0, mark };
                 code_editor::view(ui, entry, room)
@@ -172,6 +201,19 @@ impl FeaturesPlace {
             ui.ctx().request_repaint();
         }
     }
+}
+
+/// Code one can read and not change, of which only the lines in view are drawn.
+fn read_only(ui: &mut Ui, code: &str) {
+    let mono = egui::FontId::monospace(font(part::TEXT).size);
+    let high = ui.ctx().fonts_mut(|fonts| fonts.row_height(&mono));
+    let lines: Vec<&str> = code.lines().collect();
+    kit::bare_scroll(ui);
+    egui::ScrollArea::both().id_salt("lines").auto_shrink([false, false]).show_rows(ui, high, lines.len(), |ui, seen| {
+        for line in lines.get(seen).unwrap_or_default() {
+            ui.add(egui::Label::new(egui::RichText::new(*line).font(mono.clone())).selectable(true).extend());
+        }
+    });
 }
 
 /// The joined letters that Standard Ligatures would have under the name of their character, each with that name: the font

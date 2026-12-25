@@ -11,11 +11,12 @@ use glyphcraft_model::{Font, Master, MetricDef, StemDef, metric};
 use serde_json::{Value, json};
 
 use super::Of;
+use super::location::{self, Placed};
 use crate::places::kit::panel::{
-    Choice, HeadIcon, IconButton, Kind, List, MenuRow, Number, Row, Section, Text, context_menu, follow, list, one, row, salted, what,
+    Choice, HeadIcon, IconButton, Kind, List, MenuRow, Number, Row, Section, Text, context_menu, follow, list, one, row, what,
 };
 use crate::places::kit::{Icon, Way, lay_line, number};
-use crate::places::shared::{axis_names, scripts};
+use crate::places::shared::scripts;
 use crate::places::tokens::{Look, font, part};
 use crate::places::{PlaceCx, weights};
 
@@ -323,7 +324,9 @@ impl Form {
                     let (field, slot) = with_slot(room);
                     let now = at.value(font, |m| m.number_values.get(nth).copied().unwrap_or_default());
                     if let Some(turn) = Number::new(&def.name, now).decimals(3).off(at.master.is_none()).show(ui, field) {
-                        follow(cx, MasterWords::english().change_number.as_str(), turn, |v| at.set("font.master.setNumber", json!({ "number": nth, "value": v })));
+                        follow(cx, MasterWords::english().change_number.as_str(), turn, |v| {
+                            at.set("font.master.setNumber", json!({ "number": nth, "value": v }))
+                        });
                     }
                     if IconButton::new(Icon::Trash, words.delete_number.as_str()).show(ui, slot).clicked() {
                         cx.run("font.numbers.remove", json!({ "number": nth }));
@@ -390,17 +393,14 @@ fn location(ui: &mut Ui, cx: &mut PlaceCx<'_>, font: &Font, at: &At, name: &str,
     };
     let _ = what(ui, Kind::Paint(&paint), name, words.master.as_str(), Vec::new());
     Section::new("master.location", words.location.as_str()).empty(font.axes.is_empty()).show(ui, cx, |ui, cx| {
+        location::head(ui, font);
         for (nth, axis) in font.axes.iter().enumerate() {
-            let name = axis_names::called(ui, &axis.tag, &axis.name);
             let now = at.value(font, |m| glyphcraft_model::axes::design_value(&m.location, nth));
-            let room = row(ui, &name);
-            let field = Number::new(&name, now).off(at.master.is_none());
-            if let Some(turn) = salted(ui, ("axis", nth), |ui| field.show(ui, room)) {
-                let (master, tag) = (json!([{ "id": at.master }]), axis.tag.as_str());
-                follow(cx, MasterWords::english().moved.as_str(), turn, |v| {
-                    CommandRef::with_params("font.master.set", json!({ "masters": master, "axes": { tag: v } }))
-                });
-            }
+            let placed = Placed { at: now, common: &[], range: None, off: at.master.is_none(), bad: false };
+            let (master, tag) = (json!([{ "id": at.master }]), axis.tag.as_str());
+            location::axis_row(ui, cx, font, (nth, axis), &placed, MasterWords::english().moved.as_str(), |v| {
+                CommandRef::with_params("font.master.set", json!({ "masters": master, "axes": { tag: v } }))
+            });
         }
     });
 }

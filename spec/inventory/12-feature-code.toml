@@ -1329,6 +1329,7 @@ ref = "Appendix › Automatic Feature Generation"
 status = "handbook"
 guesses = [
   "The unsuffixed glyph of a figure set takes the first style no suffixed form claims, in the order lf, osf, tf, tosf, decided per base name; every form maps to the form of the other width with the same height. Update on a font with lf, tf and osf figures would settle it.",
+  "Where a figure set has an `.lf` form, the drawings say what the unsuffixed figures are: when most of the font's are drawn like the forms of one suffix, in every master, they have that height, and that width too when the widths agree. Update on a font whose tabular default figures are components of its `.lf` figures would show whether the reference then writes onum and lnum.",
 ]
 notes = "The reference's stored output in the corpus (3 sources): one `sub zero by zero.tf;` line per glyph (M8 planning pass)."
 

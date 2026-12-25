@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::axis::APART;
 use super::edit::{batch, step};
-use super::{WeightsWords, fill};
+use super::{WeightsWords, ends, fill};
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
 use crate::places::shared::doc::Doc;
@@ -239,7 +239,8 @@ pub fn rename(index: usize, name: &str, label: &str) -> CommandRef {
 /// Most weights that are named when their drawings go.
 const NAMED: usize = 3;
 
-/// What is said of the drawings that go with `command`; `None` when none does.
+/// What is said of the drawings that go with `command`, or of the axes that end elsewhere without them; `None` when
+/// no drawing goes and no axis changes.
 pub fn goes(font: &Font, command: &CommandRef, t: &Tongue) -> Option<String> {
     let steps = command.params.get("steps").and_then(Value::as_array)?;
     let removes = steps.iter().filter(|s| s.get("command").and_then(Value::as_str) == Some("font.master.remove"));
@@ -247,15 +248,18 @@ pub fn goes(font: &Font, command: &CommandRef, t: &Tongue) -> Option<String> {
     let gone: Vec<&Master> = listed.filter_map(|m| font.master(m.get("id")?.as_str()?).ok()).collect();
     let drawn = |m: &&Master| font.glyphs.iter().filter(|g| g.layer(&m.id).is_some_and(|l| !l.shapes.is_empty())).count();
     let count: usize = gone.iter().map(drawn).sum();
-    if count == 0 {
-        return None;
-    }
     let words = t.words::<WeightsWords>();
     let weights = if gone.len() > NAMED {
         words.gone_weights.text(gone.len() as u64, &t.count(gone.len()))
     } else {
         gone.iter().map(|m| font.master_name(m)).collect::<Vec<_>>().join(", ")
     };
+    if let Some(ends) = ends::after(font, command, &words) {
+        return Some(format!("{} {ends}", fill(words.deleted.as_str(), "weight", &weights)));
+    }
+    if count == 0 {
+        return None;
+    }
     Some(fill(&words.gone.text(count as u64, &t.count(count)), "weight", &weights))
 }
 

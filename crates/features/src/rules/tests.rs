@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 
 use super::edit::{self, Beside, Change, Edited, Parts, Target};
+use super::holds::Exceptions;
 use super::sets::Sets;
 use super::*;
 
@@ -311,4 +312,49 @@ fn a_letter_is_written_as_feature_code_needs_it() {
     }
     assert!(Parts { exception: true, input: names("a"), ..Parts::default() }.text().is_err());
     assert!(parts("| | > b").text().is_err());
+}
+
+/// The rules of `code` once its exceptions hold as far as they can.
+fn settled(code: &str, by_hand: bool) -> Vec<String> {
+    let mut code = code.to_string();
+    for _ in 0..20 {
+        let features = Features { features: vec![entry("calt", &code)], ..Features::default() };
+        let read = read_all(&features);
+        let (known, token) = (|_: &str| true, |_: &str| None::<Vec<String>>);
+        let mut sets = Sets::new(&features, &read, &known, &token);
+        let step = Exceptions::new(FEATURE, &code, &read[0].1, &mut sets).settle(&|_| by_hand);
+        let Some(step) = step else {
+            return rules_of(&code).rules.iter().map(|r| code[r.span.clone()].to_string()).collect();
+        };
+        code = step.code;
+    }
+    panic!("no end: {code}");
+}
+
+#[test]
+fn a_replacement_joins_the_exceptions_before_it_where_nothing_else_changes() {
+    let app = |rules: &str| format!("# GlyphCraft rules: X\n{rules}\n# GlyphCraft rules end\n");
+    let (keep, plain) = ("ignore sub a' b;", "sub a by c;");
+    let marked = [keep, "sub a' by c;"];
+    assert_eq!(settled(&app(&format!("{keep}\n{plain}")), false), marked);
+    assert_eq!(settled(&format!("lookup up {{\n{}}} up;\n", app(&format!("{keep}\n{plain}"))), false), marked);
+    let several = "ignore sub a' b;\nignore sub d' b;\nsub [a d] by [c e];";
+    assert_eq!(settled(&app(several), false)[2], "sub [a d]' by [c e];");
+    let class = format!("@Two = [a d];\nignore sub @Two' b;\n{}", app("sub d by e;"));
+    assert_eq!(settled(&class, false)[1], "sub d' by e;");
+    // Past a rule by hand for other letters, but not past one for the same.
+    let past = |between: &str| settled(&format!("{}{between}\n{}", app(keep), app(plain)), false);
+    assert_eq!(past("sub d by e;"), [keep, "sub a' by c;", "sub d by e;"]);
+    assert_eq!(past("sub a by d;"), [keep, "sub a by d;", plain]);
+    // In one lookup it would not see the letter the contextual rule makes.
+    assert_eq!(past("sub x' y by a;"), [keep, "sub x' y by a;", plain]);
+    // Another lookup, language or flag, and a rule that moves: the exception is not for them.
+    for apart in ["lookup up {\nREST} up;\n", "script latn;\nlanguage TRK;\nREST", "lookupflag IgnoreMarks;\nREST"] {
+        assert_eq!(settled(&format!("{keep}\n{}", apart.replace("REST", &app(plain))), true), [keep, plain], "{apart}");
+    }
+    assert_eq!(settled(&app(&format!("ignore pos a' b;\n{plain}")), true)[1], plain);
+    // By hand only when asked, and marks go only where the app set them.
+    let hand = format!("{keep}\n{plain}\n");
+    assert_eq!((settled(&hand, false), settled(&hand, true)), (vec![keep.to_string(), plain.to_string()], marked.map(String::from).to_vec()));
+    assert_eq!((settled(&app("sub a' by c;"), false), settled("sub a' by c;", true)), (vec![plain.to_string()], vec!["sub a' by c;".to_string()]));
 }

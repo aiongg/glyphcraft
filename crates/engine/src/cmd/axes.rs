@@ -1,7 +1,7 @@
 //! Axis commands (M9.15): list, add, set, remove and reorder axes, the predefined axes, and the
 //! axis locations of masters and instances.
 //!
-//! Rows: `font.axes.list`, `font.axes.add`, `font.axes.set`, `font.axes.remove`,
+//! Rows: `font.axes.list`, `font.axes.add`, `font.axes.set`, `font.axes.setEnds` (`axis_ends.rs`), `font.axes.remove`,
 //! `font.axes.reorder`, `font.axes.listPredefined`, `font.master.setAxisLocation`,
 //! `font.instance.setAxisLocation`, `fontInfo.axes.predefinedNameSetsTag`,
 //! `fontInfo.axes.hidden`.
@@ -93,6 +93,15 @@ pub fn specs() -> Vec<CommandSpec> {
             "{axis: index|tag|name, name?: string, tag?: string, hidden?: bool} change an axis's name, tag (one to four printable ASCII characters) or Hidden flag. A predefined name given without `tag` sets the matching tag. Everything that names the axis follows: Axis Location, Virtual Master and a designspace's rules a new name; Axis Mappings, the STAT parameters, cross-axis mappings, interpolation curves and component locations a new tag. Feature code is not changed: the warnings list what names the old tag → {axis: {index, name, tag, hidden}, warnings: [string]}",
             has_doc,
             set
+        ),
+        cmd!(
+            "font.axes.setEnds",
+            "Change Axis Range",
+            [],
+            None,
+            "{axis: index|tag|name, minimum?: number, maximum?: number} say where an axis begins and ends, in user coordinates. Up to the mapping point beside it the end stays at its design coordinate and only gets the new number. At that point or inside it the axis is cut there: the mapping points beyond go, and the static instances that lie beyond the axis then stay in the list but are switched off for export. Refused for an axis with a list of values or with a single place, and for an end that leaves out the default → {axes: [{axis: tag, minimum?: number, maximum?: number}], off: [{index, name}], start: null, range: {minimum, default, maximum}, warnings: [string]}",
+            has_doc,
+            super::axis_ends::set_ends
         ),
         cmd!(
             "font.axes.remove",
@@ -254,7 +263,7 @@ fn free_private_tag(font: &Font) -> String {
 }
 
 /// The axis `axis` names: an index, else a tag, else a name.
-fn axis_index(p: &Params, font: &Font) -> Result<usize> {
+pub(super) fn axis_index(p: &Params, font: &Font) -> Result<usize> {
     let raw = p.get("axis").ok_or_else(|| p.bad("`axis` is required"))?;
     if font.axes.is_empty() {
         return Err(p.bad("the font has no axes"));

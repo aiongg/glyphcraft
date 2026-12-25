@@ -26,13 +26,47 @@ pub fn taken(font: &Font, name: &str) -> bool {
     font.instances.iter().any(|i| i.name.eq_ignore_ascii_case(name)) || font.masters.iter().any(|m| font.master_name(m).eq_ignore_ascii_case(name))
 }
 
-/// A name for a style of the weight `class` that no other style has.
-pub fn suggest(font: &Font, class: f64) -> String {
-    let usual = USUAL.iter().find(|(c, _)| (c - class).abs() <= 25.0).map(|(_, name)| *name);
-    if let Some(name) = usual.filter(|n| !taken(font, n)) {
-        return name.to_string();
+/// The usual weight nearest to the value `value`: Medium from 450 up to 549.
+pub fn nearest(value: f64) -> (f64, &'static str) {
+    let mut best = (400.0, "Regular");
+    for (class, name) in USUAL {
+        // Halfway between two the heavier one.
+        if (value - class).abs() <= (value - best.0).abs() {
+            best = (class, name);
+        }
     }
-    let plain = format!("W{class:.0}");
-    let more = (2..=font.instances.len() + font.masters.len() + 2).map(|n| format!("{plain} {n}"));
-    std::iter::once(plain.clone()).chain(more).find(|n| !taken(font, n)).unwrap_or(plain)
+    best
+}
+
+/// `name`, or `name 2` and so on where another style has it.
+pub fn free(font: &Font, name: &str) -> String {
+    let more = (2..=font.instances.len() + font.masters.len() + 2).map(|n| format!("{name} {n}"));
+    std::iter::once(name.to_string()).chain(more).find(|n| !taken(font, n)).unwrap_or_else(|| name.to_string())
+}
+
+/// A name for a style at the value `value` that no other style has. A style is never called after its number.
+pub fn suggest(font: &Font, value: f64) -> String {
+    free(font, nearest(value).1)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use glyphcraft_model::Instance;
+
+    use super::*;
+
+    #[test]
+    fn a_style_is_called_after_the_nearest_usual_weight_and_never_after_its_number() {
+        let cases = [(20.0, "Thin"), (149.0, "Thin"), (150.0, "ExtraLight"), (449.0, "Regular"), (450.0, "Medium"), (494.0, "Medium")];
+        let heavy = [(749.0, "Bold"), (850.0, "Black"), (1000.0, "Black")];
+        for (value, name) in cases.into_iter().chain(heavy) {
+            assert_eq!(nearest(value).1, name, "{value}");
+        }
+        let mut font = Font::new("Names");
+        font.instances = Arc::new(vec![Instance { name: "Medium".into(), ..Instance::default() }]);
+        assert_eq!(suggest(&font, 494.0), "Medium 2");
+        assert_eq!(suggest(&font, 612.0), "SemiBold");
+    }
 }

@@ -147,6 +147,11 @@ impl MissingWords {
         if told.between || !told.styles.is_empty() { self.listed(&told.styles, told.distorts) } else { String::new() }
     }
 
+    /// "Light and Medium are distorted".
+    pub fn distorted(&self, styles: &[String]) -> String {
+        self.listed(styles, true)
+    }
+
     fn listed(&self, styles: &[String], distorts: bool) -> String {
         let (one, two, three, more, between) = if distorts {
             (&self.bad_one, &self.bad_two, &self.bad_three, &self.bad_more, self.bad_between.as_str())
@@ -185,6 +190,11 @@ impl MissingWords {
         }
         let cause = going_on(cause, begins_with_a_name(told), &self.of_part, "glyphcraftMissing.ofPart");
         self.of_part.fill(&[("glyph", doc.show(&told.about).as_str()), ("cause", cause.as_str())])
+    }
+
+    /// `cause` as a sentence of its own.
+    pub fn because(&self, names: &PartWords, cause: &Cause) -> String {
+        self.cause(names, cause, Signs::Written)
     }
 
     fn cause(&self, names: &PartWords, cause: &Cause, signs: Signs) -> String {
@@ -249,7 +259,8 @@ impl MissingWords {
         Some(self.repair_part.fill(&[("repair", repair.as_str()), ("glyph", doc.show(&told.about).as_str())]))
     }
 
-    fn repair_of(&self, names: &PartWords, cause: &Cause) -> Option<String> {
+    /// What puts `cause` right is called; `None` where somebody has to draw.
+    pub fn repair_of(&self, names: &PartWords, cause: &Cause) -> Option<String> {
         if cause.repair.is_empty() {
             return None;
         }

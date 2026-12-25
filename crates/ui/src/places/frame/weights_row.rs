@@ -28,7 +28,7 @@ use crate::places::shared::part_names::PartWords;
 use crate::places::shared::store::{Lacks, View};
 use crate::places::shared::weights::{self, APART, Weight};
 use crate::places::tokens::{Look, font, gap, size};
-use crate::places::weights::{WeightsWords, add, fill, names};
+use crate::places::weights::{WeightsWords, add, names};
 use crate::places::{Place, PlaceCx, edit};
 
 /// The least room of a stop at the usual size of words, and the room that is asked for it; more stops than fit scroll with
@@ -438,9 +438,9 @@ fn style_here(doc: &Doc, held: &Weight) -> Option<CommandRef> {
     // The first style brings one for every drawing, this one among them.
     let mut steps = add::of_drawings(font);
     if steps.is_empty() || held.drawn.is_none() {
-        steps.push(add::style(font, &name, add::places(font, &held.location), class));
+        steps.extend(add::named_style(font, &name, add::places(font, &held.location), class.round()));
     }
-    let label = fill(WeightsWords::english().add_step.as_str(), "name", &name);
+    let label = craft::i18n::fmt_plain(WeightsWords::english().add_step.as_str(), &[("name", &name)]);
     Some(CommandRef::with_params("command.batch", json!({ "label": label, "steps": steps })))
 }
 

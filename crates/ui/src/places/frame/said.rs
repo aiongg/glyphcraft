@@ -2,7 +2,7 @@
 //! it takes to read, or with the next press or key. Only a fault the person has to act on stays, with a cross. "Saving…"
 //! stands from before a save until it is done (`app::saving`). What tells of a step the person may not have wanted has a
 //! button that takes the step back, as long as it is the last one. What tells of letters to draw next has one that opens
-//! them.
+//! them, and what tells of something left to do one that does it.
 //!
 //! What is said belongs to the font that shows then ([`Places::tell`]). It goes when another font comes to the front; a fault
 //! that stays waits there until its font shows again, and goes with it when that is closed.
@@ -40,7 +40,7 @@ pub struct Said {
     status: Option<String>,
     since: f64,
     goes: Goes,
-    /// The step its button takes back: the font as that step left it ([`step_of`]).
+    /// The step its button takes back, or is for: the font as that step left it ([`step_of`]).
     undoes: Option<(u64, u64)>,
     /// The letters its button opens.
     opens: Vec<String>,
@@ -48,6 +48,13 @@ pub struct Said {
     runs: Option<(String, Vec<CommandRef>)>,
     /// The font it belongs to; `None`: no font was open.
     of: Option<u64>,
+}
+
+/// A button that runs a command, which was made for the font at this step ([`step_of`]).
+pub struct Does {
+    pub button: String,
+    pub command: CommandRef,
+    pub step: Option<(u64, u64)>,
 }
 
 /// The font that shows and its revision: another one after the next step.
@@ -117,6 +124,11 @@ impl Said {
         Said { opens: letters, ..Said::passing(words, now) }
     }
 
+    /// `words` with a button that does `does`, as long as the step it is for is the last.
+    pub fn doing(words: String, does: Does, now: f64) -> Said {
+        Said { undoes: does.step, runs: Some((does.button, vec![does.command])), ..Said::passing(words, now) }
+    }
+
     /// What a command did to the masters. A button that takes the step back first counts as long as `step` is the last.
     pub fn of_masters(told: crate::shell::every_master::Told, step: Option<(u64, u64)>, now: f64) -> Said {
         let undoes = told.button.as_ref().and_then(|(_, runs)| runs.first()).filter(|first| first.id == "edit.undo").and(step);
@@ -158,7 +170,8 @@ impl Said {
         self.undoes.is_some() || !self.opens.is_empty() || self.runs.is_some()
     }
 
-    /// Whether what its button takes back is no longer the last step, now that the font is at `step`.
+    /// Whether what its button takes back is no longer the last step, or what it does was made for another one, now that
+    /// the font is at `step`.
     fn is_past(&self, step: Option<(u64, u64)>) -> bool {
         self.undoes.is_some() && self.undoes != step
     }
@@ -276,7 +289,9 @@ pub fn show(ui: &mut Ui, whole: Rect, places: &mut Places, app: &mut GlyphCraftA
 
 #[cfg(test)]
 mod tests {
-    use super::{Goes, Said, Stands};
+    use craft::ui::runtime::commands::CommandRef;
+
+    use super::{Does, Goes, Said, Stands};
 
     #[test]
     fn a_message_goes_by_itself_or_with_the_next_press_but_a_lost_file_stays() {
@@ -304,7 +319,14 @@ mod tests {
         );
         let past = [Some((1, 5)), Some((1, 6)), Some((2, 5)), None].map(|step| added.is_past(step));
         assert_eq!((past, long.is_past(Some((1, 6)))), ([false, true, true, true], false), "Undo takes back only this step");
-        let button = Some(("Undo".to_string(), vec![craft::ui::runtime::commands::CommandRef::new("edit.undo")]));
+        let step = Some((1, 5));
+        let again = Said::doing("Bold is off".into(), Does { button: "Export".into(), command: CommandRef::new("edit.undo"), step }, 10.0);
+        assert_eq!(
+            [again.over(15.0, false, false), again.is_past(step), again.is_past(Some((1, 6)))],
+            [false, false, true],
+            "its command is for this step"
+        );
+        let button = Some(("Undo".to_string(), vec![CommandRef::new("edit.undo")]));
         let masters =
             |button| crate::shell::every_master::Told { words: "Flipped in 3 masters".into(), shown: "Flipped in 3 masters".into(), button };
         let (undo, plain) = (Said::of_masters(masters(button), Some((1, 5)), 10.0), Said::of_masters(masters(None), Some((1, 5)), 10.0));

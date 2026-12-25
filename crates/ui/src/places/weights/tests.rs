@@ -205,6 +205,77 @@ fn tab_holds_the_next_problem_and_the_grid_shows_them_all() {
     assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["place"], json!("glyphs"));
 }
 
+/// Whether a text with `part` in it shows once the pointer rests on `at`.
+fn tells(t: &mut TestApp, at: egui::Pos2, part: &str) -> bool {
+    hover(t, at);
+    t.frames.advance(2.0);
+    t.frames(3);
+    t.frames.texts().iter().any(|run| run.text.contains(part))
+}
+
+/// The box of o turns by half on the way to Bold, so nothing is left of it in Medium.
+#[test]
+fn a_start_that_distorts_a_style_names_the_part_the_master_and_the_style() {
+    let mut t = started();
+    let bold = masters(&t.app.session)[1].clone();
+    t.app.session.execute("path.makeNodeFirst", &json!({"glyph": "o", "layer": bold, "point": [0, 2]})).unwrap();
+    go(&mut t, json!({"place": "weights", "glyph": "n", "view": "masters"}));
+    let row = rect(&mut t, "Different start node").center();
+    assert!(tells(&mut t, row, "The outer shape (path 1) begins at another node in "));
+    assert!(tells(&mut t, row, "Medium is distorted"));
+}
+
+/// Both drawings of o have the same nodes, and the foot of its Bold crosses the stem.
+#[test]
+fn a_drawing_that_matches_and_is_torn_is_no_drawing_without_problems() {
+    let mut t = started();
+    t.app
+        .session
+        .edit("torn", |font| {
+            for (layer, foot) in font.glyph_mut("o")?.layers.iter_mut().zip([180.0, -150.0]) {
+                let nodes = [(0.0, 0.0), (foot, 0.0), (200.0, 350.0), (100.0, 500.0), (0.0, 500.0)];
+                layer.shapes = vec![Shape::Path(Path::new(true, nodes.map(|(x, y)| Node::new(x, y, NodeKind::Line)).to_vec()))];
+            }
+            Ok(())
+        })
+        .unwrap();
+    go(&mut t, json!({"place": "weights", "glyph": "n", "view": "masters"}));
+    assert!(!no_problems(&mut t));
+    let row = rect(&mut t, "Path crosses itself").center();
+    assert!(tells(&mut t, row, "A path crosses itself in Bold, and not in Regular."));
+    click(&mut t, "Path crosses itself");
+    assert!(held(&mut t) == "o" && named(&mut t, "Fix") == 1, "it can be drawn again");
+}
+
+/// Another place asks for one of two glyphs with a fault, and for the drawing to look at.
+#[test]
+fn a_place_can_ask_for_the_problems_of_some_glyphs() {
+    let mut t = started();
+    let bold = masters(&t.app.session)[1].clone();
+    for glyph in ["h", "o"] {
+        t.app.session.execute("path.makeNodeFirst", &json!({"glyph": glyph, "layer": bold, "point": [0, 2]})).unwrap();
+    }
+    go(&mut t, json!({"place": "weights", "view": "masters", "glyph": "o", "problems": ["o"], "master": bold}));
+    t.frames(20);
+    assert_eq!((held(&mut t).as_str(), named(&mut t, "Different start node")), ("o", 1));
+    assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["weight"], json!(2), "Bold is held");
+    click(&mut t, "Show All");
+    assert_eq!((named(&mut t, "Different start node"), named(&mut t, "Show All")), (2, 0));
+    // Once the glyphs that were asked for are repaired, the others are back.
+    go(&mut t, json!({"place": "weights", "view": "masters", "glyph": "o", "problems": ["o"], "master": bold}));
+    fix(&mut t);
+    t.frames(20);
+    assert_eq!((named(&mut t, "Different start node"), named(&mut t, "Show All")), (1, 0));
+}
+
+#[test]
+fn glyphs_without_room_are_found_in_the_replies_of_commands_within_commands() {
+    let one = |glyph: &str| json!({"glyph": glyph, "layer": "m02", "share": 0.5});
+    let within = json!({"master": {}, "results": [{"glyphs": ["a", "g"], "limited": [one("a"), one("g")]}, {"limited": [one("a")]}]});
+    assert_eq!(super::limited(&json!({"results": [{}, within, null]})), ["a", "g"]);
+    assert!(super::limited(&json!({"results": [{"glyphs": ["a"]}]})).is_empty());
+}
+
 /// The letters to repair are those Checks counts, and what it keeps as a detail is only looked at.
 #[test]
 fn letters_to_repair_and_to_look_at_are_parted_as_in_checks() {
@@ -467,6 +538,49 @@ fn a_calculated_style_becomes_a_master_and_is_calculated_again() {
     assert!(goes(&mut t));
     click(&mut t, "Master Regular");
     assert!(!goes(&mut t), "the font starts from it");
+}
+
+/// Bold is drawn at 900, and people see 700: the lists say 700, and Location has both.
+#[test]
+fn a_place_has_the_value_everywhere_and_the_source_value_beside_it() {
+    let mut t = list("styles", 1);
+    let set = |points: serde_json::Value| json!({"scope": "font", "name": "Axis Mappings", "value": {"wght": points}, "addMissing": true});
+    t.app.session.execute("font.customParameters.set", &set(json!({"100": 100, "700": 900}))).unwrap();
+    t.frames(4);
+    let place = |t: &TestApp| t.app.session.font().unwrap().instances[0].location[0];
+    assert!(t.frames.texts().iter().any(|run| run.text == "400"), "Medium, drawn at 500");
+    enter(&mut t, "Weight", "550");
+    assert_eq!(place(&t), 700.0, "along the map");
+    enter(&mut t, "Weight: source", "300");
+    assert_eq!(place(&t), 300.0);
+}
+
+/// The variable font has nothing to go on to past the last master, and a style there is extrapolated.
+#[test]
+fn a_style_past_the_last_master_is_not_exported_until_a_master_reaches_it_again() {
+    let mut t = list("masters", 0);
+    let exported = |t: &TestApp| t.app.session.font().unwrap().instances.iter().filter(|i| i.exports).count();
+    let before = steps(&t);
+    click(&mut t, "Master Bold");
+    click(&mut t, "Delete Master");
+    let words = said(&mut t).to_string();
+    assert!(words.contains("Bold deleted.") && words.contains("Off for export: Medium."), "{words}");
+    assert_eq!((exported(&t), steps(&t)), (0, before + 1));
+    let past = |t: &TestApp| t.frames.texts().iter().any(|run| run.text == "Beyond the last master");
+    assert!(!past(&t));
+
+    let active = |on: bool| json!({"command": "font.instance.setActive", "params": {"instances": [{"index": 0}], "active": on}});
+    t.ok("engine.execute", active(true));
+    t.frames(4);
+    assert!(past(&t));
+    t.ok("engine.execute", active(false));
+    t.frames(4);
+    t.ok("engine.execute", json!({"command": "font.master.add", "params": {"name": "Heavy", "axes": {"wght": 900}}}));
+    t.frames(4);
+    let words = said(&mut t).to_string();
+    assert!(words.contains("Within the masters again, but off for export: Medium."), "{words}");
+    click(&mut t, "Export Them");
+    assert_eq!(exported(&t), 1);
 }
 
 /// The new master is what the two beside it blend to, and is the one that is selected.
@@ -946,6 +1060,33 @@ fn a_font_with_one_weight_gets_a_second_one() {
     assert_ne!(sides(&t, "n", 0), sides(&t, "n", 1), "its strokes are thicker");
     assert_eq!(steps(&t), before + 1);
     assert_eq!(t.ok("ui.inspect", json!({}))["places"]["first"]["weight"], json!(1), "the new weight is held");
+}
+
+/// The stems of n are 100 units thick, 100 apart and 50 from either side. Bold would be 73 units thicker, and only 27 would be
+/// left of the counter.
+#[test]
+fn a_bold_leaves_the_counter_of_a_narrow_letter_open() {
+    let mut t = one_drawing();
+    let corners = [(50, 0), (150, 0), (150, 400), (250, 400), (250, 0), (350, 0), (350, 500), (50, 500)];
+    t.app
+        .session
+        .edit("stems", |font| {
+            let layer = &mut font.glyph_mut("n")?.layers[0];
+            let nodes = corners.map(|(x, y)| Node::new(f64::from(x), f64::from(y), NodeKind::Line));
+            layer.shapes = vec![Shape::Path(Path::new(true, nodes.to_vec()))];
+            layer.width = 400.0;
+            Ok(())
+        })
+        .unwrap();
+    t.frames(3);
+    pick(&mut t, "Add Master", "Heavier: Bold");
+    let font = t.app.session.font().unwrap().clone();
+    let layer = &font.glyph("n").unwrap().layers[1];
+    let [Shape::Path(path)] = layer.shapes.as_slice() else { panic!("{:?}", layer.shapes) };
+    let mut edges: Vec<f64> = path.nodes.iter().map(|n| n.x).collect();
+    edges.sort_by(f64::total_cmp);
+    edges.dedup();
+    assert_eq!((edges, layer.width), (vec![30.0, 170.0, 230.0, 370.0], 400.0));
 }
 
 #[test]

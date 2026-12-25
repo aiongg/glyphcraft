@@ -32,6 +32,8 @@ const LABEL: f32 = 46.0;
 const HEIGHT: f32 = 1.5;
 /// How far the baseline lies under the middle of a line, in ems.
 const MIDDLE: f32 = 0.35;
+/// Rules looked at for a text the feature changes.
+const LOOKED: usize = 20;
 /// Most glyphs in the name of a line.
 const NAMED: usize = 60;
 
@@ -41,6 +43,8 @@ pub struct Shown {
     setting: Setting,
     text: String,
     tag: Option<String>,
+    /// The other features that are off in both lines.
+    without: Vec<String>,
     width: f32,
     size: f32,
     /// Without the feature; `None` while no feature is chosen.
@@ -131,7 +135,18 @@ impl FeaturesPlace {
         let code = |name: &std::sync::Arc<str>| effects::character(&cx.view.doc, name);
         let sample = tag.and_then(|t| self.effects.of(t)).filter(|s| !s.here);
         let letters: String = sample.map(|s| s.before.iter().filter_map(code).collect()).unwrap_or_default();
-        if letters.is_empty() || usual.contains(&letters) { usual } else { format!("{letters} {usual}") }
+        if !letters.is_empty() {
+            return if usual.contains(&letters) { usual } else { format!("{letters} {usual}") };
+        }
+        // A feature that does nothing to its example shows on the glyphs of its first rule that has characters.
+        let of_rule = (0..self.rules.book.total.min(LOOKED)).find_map(|at| {
+            let rule = self.rules.book.rule(at)?;
+            Some(sample_of(&cx.view.doc, &rule)).filter(|own| !own.is_empty())
+        });
+        match of_rule {
+            Some(own) if tag.is_some() && !usual.contains(&own) => format!("{own} {usual}"),
+            _ => usual,
+        }
     }
 
     /// Draws the lines at the top of the paper; returns where they end.
@@ -202,8 +217,16 @@ impl FeaturesPlace {
         width: f32,
     ) {
         let doc = (cx.view.doc.id, cx.view.doc.revision);
+        let mut without: Vec<String> = self.files.off.iter().filter(|off| tag.as_ref() != Some(*off)).cloned().collect();
+        without.sort();
         let same = |s: &Shown| {
-            let one = s.doc == doc && s.setting.same(&setting) && s.text == text && s.tag == tag && s.width == width && s.size == self.size;
+            let one = s.doc == doc
+                && s.setting.same(&setting)
+                && s.text == text
+                && s.tag == tag
+                && s.without == without
+                && s.width == width
+                && s.size == self.size;
             one && s.language == language && alike(s.tried.as_ref(), tried.as_ref())
         };
         if self.shown.as_ref().is_some_and(same) {
@@ -213,6 +236,9 @@ impl FeaturesPlace {
             }
             return;
         }
+        let others: Vec<FeatureSetting> =
+            without.iter().filter_map(|tag| glyphcraft_textlayout::tag(tag)).map(|tag| FeatureSetting::global(tag, false)).collect();
+        let with = |tag, on: bool| -> Vec<FeatureSetting> { others.iter().cloned().chain([FeatureSetting::global(tag, on)]).collect() };
         let room = Room { width: f64::from(width) * cx.view.em() / f64::from(self.size.max(1.0)), wraps: false };
         let set = |setting: &Setting, features: &[FeatureSetting]| {
             if let Some(language) = language.as_ref().filter(|_| setting.shaper().is_some()) {
@@ -224,12 +250,12 @@ impl FeaturesPlace {
         let switched = tag.as_deref().and_then(glyphcraft_textlayout::tag).filter(|_| setting.shaper().is_some());
         let (off, on) = match switched {
             Some(tag) => {
-                let on = set(tried.as_ref().unwrap_or(&setting), &[FeatureSetting::global(tag, true)]);
-                (Some(set(&setting, &[FeatureSetting::global(tag, false)])), on)
+                let on = set(tried.as_ref().unwrap_or(&setting), &with(tag, true));
+                (Some(set(&setting, &with(tag, false))), on)
             }
-            None => (None, set(&setting, &[])),
+            None => (None, set(&setting, &others)),
         };
-        self.shown = Some(Shown { doc, setting, text, tag, width, size: self.size, off, on, tried, language });
+        self.shown = Some(Shown { doc, setting, text, tag, without, width, size: self.size, off, on, tried, language });
     }
 }
 

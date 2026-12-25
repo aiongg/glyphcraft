@@ -29,7 +29,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
-use glyphcraft_features::{MAX_ENTRIES, MAX_ENTRY_BYTES, Target, assemble};
+use glyphcraft_features::{EntryKind, EntryRef, MAX_ENTRIES, MAX_ENTRY_BYTES, Target, assemble};
 use glyphcraft_io_ufo::features as ufo_features;
 use glyphcraft_model::{Features, Font, Snippet};
 use glyphcraft_spacing::fea_kern;
@@ -236,8 +236,11 @@ fn canonical(path: &std::path::Path) -> std::io::Result<PathBuf> {
 
 /// Replaces include statements by the files they name.
 struct Inliner {
-    /// The imported file's folder, canonical: every included file lies inside it.
+    /// The folder names are looked up in first, canonical.
     root: PathBuf,
+    /// Every included file must lie inside `root`. Otherwise it may lie beside it, as for the compiler, which refuses
+    /// only names that begin at the top of the file system.
+    inside: bool,
     cache: HashMap<PathBuf, std::sync::Arc<str>>,
     statements: usize,
     /// The files read, relative to `root`, in the order first read.
@@ -260,10 +263,13 @@ impl Inliner {
         if raw.is_empty() {
             return Err(format!("the include on line {} names no file", line()));
         }
+        if !self.inside && (raw.starts_with(['/', '\\']) || raw.as_bytes().get(1) == Some(&b':')) {
+            return Err(format!("the included file `{}` (line {}) is not named from the folder of the font", clip(raw), line()));
+        }
         let mut found = None;
         for candidate in [self.root.join(raw), dir.join(raw)] {
             if let Ok(path) = canonical(&candidate) {
-                if !path.starts_with(&self.root) {
+                if self.inside && !path.starts_with(&self.root) {
                     return Err(format!("the included file `{}` lies outside the folder of the imported file", clip(raw)));
                 }
                 found = Some(path);
@@ -319,6 +325,85 @@ impl Inliner {
         }
         Self::push(out, text.get(copied..).unwrap_or_default())
     }
+
+    /// The file, of those read, whose own text has a block of the feature `tag`.
+    fn file_of(&self, tag: &str) -> Option<String> {
+        let path = self.cache.iter().filter(|(_, text)| !blocks_of(text, tag).is_empty()).map(|(path, _)| path).min()?;
+        Some(path.strip_prefix(&self.root).unwrap_or(path).to_string_lossy().replace('\\', "/"))
+    }
+}
+
+/// Feature code with the files it includes put in the place of the statements that name them.
+pub(super) struct Placed {
+    pub features: Features,
+    /// The entries that hold text of files: places in them are no places in the stored code.
+    pub entries: HashSet<EntryRef>,
+    inliner: Inliner,
+}
+
+impl Placed {
+    /// The files read, in the order first read.
+    pub fn files(&self) -> &[String] {
+        &self.inliner.files
+    }
+
+    pub fn file_of(&self, tag: &str) -> Option<String> {
+        self.inliner.file_of(tag)
+    }
+
+    /// The blocks of the feature `tag` in the code that is compiled, one after another.
+    pub fn code_of(&self, tag: &str) -> String {
+        let prefixes = self.features.prefixes.iter().filter(|e| !e.disabled);
+        prefixes.flat_map(|e| blocks_of(&e.code, tag)).collect::<Vec<_>>().join("\n\n")
+    }
+}
+
+/// `features` with the files that its entries include from the folder `dir`. An entry that is turned off stays as it is.
+pub(super) fn with_files(features: &Features, dir: Option<&std::path::Path>) -> std::result::Result<Placed, String> {
+    let mut inliner = Inliner { root: PathBuf::new(), inside: false, cache: HashMap::new(), statements: 0, files: Vec::new() };
+    let mut placed = features.clone();
+    let mut entries = HashSet::new();
+    let mut total = 0usize;
+    for (kind, group) in [(EntryKind::Prefix, &mut placed.prefixes), (EntryKind::Feature, &mut placed.features)] {
+        for (index, entry) in group.iter_mut().enumerate().filter(|(_, e)| !e.disabled && e.code.contains("include")) {
+            if include_paths(&entry.code)?.is_empty() {
+                continue;
+            }
+            if entries.is_empty() {
+                let dir = dir.ok_or("the files its feature code includes can't be read: save the font beside them first")?;
+                inliner.root = canonical(dir).map_err(|e| format!("cannot open {}: {e}", dir.display()))?;
+            }
+            let (mut out, root) = (String::new(), inliner.root.clone());
+            inliner.inline(&entry.code, &root, 0, &mut out)?;
+            total = total.saturating_add(out.len());
+            if total > MAX_TEXT_BYTES {
+                return Err(format!("the feature code with its included files holds more than {} MB", MAX_TEXT_BYTES >> 20));
+            }
+            entry.code = out;
+            entries.insert(EntryRef { kind, index });
+        }
+    }
+    Ok(Placed { features: placed, entries, inliner })
+}
+
+/// The `feature tag { … } tag;` blocks at the top level of `text`; those before a statement that can't be read when there
+/// is one.
+fn blocks_of<'t>(text: &'t str, tag: &str) -> Vec<&'t str> {
+    let mut lex = Lexer::new(text);
+    let mut out = Vec::new();
+    while let Ok(Some((tok, start, end))) = lex.next() {
+        if matches!(tok, Tok::Comment | Tok::Sym(_)) {
+            continue;
+        }
+        let Ok(stmt_end) = statement_end(&mut lex, tok, start, end) else { break };
+        let stmt = text.get(start..stmt_end).unwrap_or_default();
+        let head = stmt.split_once('{').map(|(head, _)| head).unwrap_or_default();
+        let mut words = head.split_whitespace();
+        if words.next() == Some("feature") && words.next() == Some(tag) {
+            out.push(stmt);
+        }
+    }
+    out
 }
 
 // ── Splitting ─────────────────────────────────────────────────────────────────────────────────
@@ -667,7 +752,7 @@ fn read_file(p: &Params, file: &str) -> Result<(String, Vec<String>)> {
     let text = read_text(path, MAX_TEXT_BYTES).map_err(|e| p.bad(e))?;
     let canonical = canonical(path).map_err(|e| p.bad(format!("cannot open {}: {e}", path.display())))?;
     let root = canonical.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
-    let mut inliner = Inliner { root: root.clone(), cache: HashMap::new(), statements: 0, files: Vec::new() };
+    let mut inliner = Inliner { root: root.clone(), inside: true, cache: HashMap::new(), statements: 0, files: Vec::new() };
     let mut out = String::new();
     inliner.inline(&text, &root, 0, &mut out).map_err(|e| p.bad(e))?;
     Ok((out, inliner.files))

@@ -197,7 +197,7 @@ const START_ROUND: f32 = 4.4;
 const ROUND_STEPS: u8 = 16;
 
 /// The corners of the arrowhead at `at` along `d`: a triangle, or for a `smooth` node a drop.
-fn start_mark(at: Pos2, d: Vec2, smooth: bool, scale: f32) -> Vec<Pos2> {
+pub fn start_mark(at: Pos2, d: Vec2, smooth: bool, scale: f32) -> Vec<Pos2> {
     let side = Vec2::new(-d.y, d.x);
     let to = |along: f32, across: f32| at + (d * along + side * across) * scale;
     let mut out = vec![to(START_TIP, 0.0)];
@@ -217,10 +217,15 @@ const RING: f32 = 8.0;
 const RING_DASH: f32 = 2.0;
 
 fn ring(at: Pos2, t: &Tokens, color: Color32) -> Vec<Shape> {
+    dashed_ring(at, RING, Stroke::new(t.hollow.map_or(t.handle_line_width, |mark| mark.node_width), color))
+}
+
+/// A ring of dashes at the node where the other masters begin a path.
+pub fn dashed_ring(at: Pos2, radius: f32, stroke: Stroke) -> Vec<Shape> {
     const STEPS: u8 = 48;
     let angle = |n: u8| f32::from(n) * std::f32::consts::TAU / f32::from(STEPS);
-    let line: Vec<Pos2> = (0..=STEPS).map(|n| at + Vec2::angled(angle(n)) * RING).collect();
-    Shape::dashed_line(&line, Stroke::new(t.hollow.map_or(t.handle_line_width, |mark| mark.node_width), color), RING_DASH, RING_DASH)
+    let line: Vec<Pos2> = (0..=STEPS).map(|n| at + Vec2::angled(angle(n)) * radius).collect();
+    Shape::dashed_line(&line, stroke, RING_DASH, RING_DASH)
 }
 
 /// The screen direction in which `path` leaves node `i`, when that is its start; `None` for any other node and for a path
