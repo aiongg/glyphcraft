@@ -91,8 +91,8 @@ pub fn acted(ctx: &Context) {
     });
 }
 
-/// Moves whenever the person pressed, typed or dropped something in one of the windows. The repeats of a held key do not
-/// count, and neither does what an automation client injects: it comes into the input behind this gate.
+/// Moves whenever the person pressed, typed or dropped something or turned the wheel in one of the windows. The repeats of a
+/// held key do not count, and neither does what an automation client injects: it comes into the input behind this gate.
 pub fn acts(ctx: &Context) -> u64 {
     ctx.data(|d| d.get_temp(acted_id())).unwrap_or_default()
 }
@@ -103,7 +103,7 @@ fn holding_id() -> Id {
 
 /// Whether the person holds down the button or key they pressed last, as in a drag. What it does goes on without another act.
 pub fn holding(ctx: &Context) -> bool {
-    ctx.data(|d| d.get_temp(holding_id())).unwrap_or_default()
+    ctx.data(|d| d.get_temp::<ViewportId>(holding_id())).is_some()
 }
 
 /// Counts the input of a pass of `window` for [`acts`] and [`holding`], as it came from the system.
@@ -119,6 +119,8 @@ pub fn count(ctx: &Context, window: ViewportId, events: &[Event], dropped: bool)
         // The letter a held key types comes with each repeat.
         Event::Text(_) => !held,
         Event::PointerButton { .. }
+        // Over a number field it changes the value.
+        | Event::MouseWheel { .. }
         | Event::Paste(_)
         | Event::Copy
         | Event::Cut
@@ -130,15 +132,21 @@ pub fn count(ctx: &Context, window: ViewportId, events: &[Event], dropped: bool)
     if dropped || events.iter().any(act) {
         acted(ctx);
     }
-    let holds = |event: &Event| match event {
-        // The Mac does not say when a key pressed with Command comes up.
-        Event::Key { pressed, modifiers, .. } => Some(*pressed && !modifiers.command),
-        Event::PointerButton { pressed, .. } => Some(*pressed),
-        Event::WindowFocused(false) => Some(false),
-        _ => None,
-    };
-    if let Some(holds) = events.iter().rev().find_map(holds) {
-        ctx.data_mut(|d| d.insert_temp(holding_id(), holds));
+    for event in events {
+        let holds = match event {
+            // The Mac does not say when a key pressed with Command comes up.
+            Event::Key { pressed, modifiers, .. } => *pressed && !modifiers.command,
+            Event::PointerButton { pressed, .. } => *pressed,
+            // A press in one window can take the keyboard from another.
+            Event::WindowFocused(false) if ctx.data(|d| d.get_temp(holding_id())) == Some(window) => false,
+            _ => continue,
+        };
+        ctx.data_mut(|d| {
+            d.remove::<ViewportId>(holding_id());
+            if holds {
+                d.insert_temp(holding_id(), window);
+            }
+        });
     }
 }
 
@@ -577,7 +585,17 @@ mod tests {
         let [press, release]: [Event; 2] = click().try_into().unwrap();
         assert!(counted(vec![press]) && holding(&ctx));
         assert!(!counted(vec![Event::PointerMoved(egui::Pos2::ZERO)]) && holding(&ctx), "a drag");
+        count(&ctx, ViewportId(egui::Id::new("another")), &[Event::WindowFocused(false)], false);
+        assert!(holding(&ctx), "the press took the keyboard from another window");
         assert!(counted(vec![release]) && !holding(&ctx));
+        let wheel = Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: egui::vec2(0.0, 1.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: NONE,
+            source: egui::MouseWheelSource::Wheel,
+        };
+        assert!(counted(vec![wheel]) && !holding(&ctx));
     }
 
     fn click() -> Vec<Event> {
