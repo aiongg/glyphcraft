@@ -588,10 +588,7 @@ fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
     let data = s.glyph_data()?;
     let (anchors, moved, mut warnings) =
         if decompose == Some(true) { anchors_to_keep(font, &data, &rewrites, &names, &doomed)? } else { Default::default() };
-    let at: HashMap<(String, String), usize> = match moved.is_empty() {
-        true => HashMap::new(),
-        false => rewrites.iter().enumerate().map(|(i, r)| ((r.0.clone(), r.1.clone()), i)).collect(),
-    };
+    let at: HashMap<(String, String), usize> = rewrites.iter().enumerate().map(|(i, r)| ((r.0.clone(), r.1.clone()), i)).collect();
     for place in &moved {
         let (glyph, id) = place;
         let Some(layer) = font.glyph(glyph).and_then(|g| g.layers.iter().find(|l| l.id == *id)) else { continue };
