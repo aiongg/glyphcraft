@@ -1667,11 +1667,11 @@ mod tests {
         };
         let read = std::fs::read_to_string(&ds).unwrap();
         let with = |instances: &str| {
-            let (start, end) = (read.find("<instances>").unwrap(), read.find("</instances>").unwrap());
-            let (head, tail) = (&read[..start], &read[end..]);
+            let (head, rest) = read.split_once("<instances>").unwrap();
+            let (_, tail) = rest.split_once("</instances>").unwrap();
             let medium =
                 r#"<source filename="Medium.ufo" name="Medium"><location><dimension name="Weight" xvalue="500"/></location></source></sources>"#;
-            std::fs::write(&ds, format!("{}<instances>{instances}{tail}", head.replace("</sources>", medium))).unwrap();
+            std::fs::write(&ds, format!("{}<instances>{instances}</instances>{tail}", head.replace("</sources>", medium))).unwrap();
         };
         let mut s = Session::new();
         let has_b = |style: &str| dir.join(format!("instances/Test-{style}.ufo/glyphs/B_.glif")).exists();

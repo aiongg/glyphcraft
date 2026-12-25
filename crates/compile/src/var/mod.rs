@@ -1120,7 +1120,8 @@ pub(crate) fn variable_designspace(font: &Font, setting: Option<usize>) -> Resul
     Ok(designspace)
 }
 
-/// The Windows names of the static tables of `resolved` in every language, its tokens as written: `fvar` and `STAT` reuse their IDs.
+/// The Windows names of the static tables of `resolved` in every language, their text as `resolved` holds it: `fvar` and `STAT` reuse
+/// their IDs.
 pub(crate) fn static_names(resolved: &glyphcraft_model::Resolved, style: &str) -> Vec<(NameId, u16, String)> {
     crate::info::derive(resolved, style, &mut Vec::new())
         .names

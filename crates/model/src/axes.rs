@@ -350,12 +350,17 @@ fn as_sorted_map(pairs: impl IntoIterator<Item = (f64, f64)>) -> Vec<(f64, f64)>
 }
 
 /// `pairs` (`(user, design)`, sorted by user value) to be read backwards by [`piecewise_linear_map`]:
-/// `(design, user)`, sorted by design value. Every user value of a design value is kept, in order, so
-/// the lowest answers for that design value, and the values on each side of a flat piece run from its
-/// own end (fontTools' `AxisDescriptor.map_backward`, fontdrasil's `PiecewiseLinearMap::reverse`).
+/// `(design, user)`, sorted by design value. Every user value of a design value is kept, in the order
+/// of the map, so the values on each side of a flat piece run from its own end, and the first answers
+/// for that design value (fontTools' `AxisDescriptor.map_backward`, fontdrasil's `PiecewiseLinearMap::reverse`).
+/// That is the lowest user value where the design values rise with the user values, and the highest where they
+/// fall. fontTools takes the lowest there too, and so runs the values beside the flat piece from its far end.
 /// Pairs that are not finite are left out.
 fn read_backwards(pairs: &[(f64, f64)]) -> Vec<(f64, f64)> {
     let mut out: Vec<(f64, f64)> = pairs.iter().map(|(u, d)| (*d, *u)).filter(|(d, u)| d.is_finite() && u.is_finite()).collect();
+    if out.first().zip(out.last()).is_some_and(|(first, last)| last.0 < first.0) {
+        out.reverse();
+    }
     out.sort_by(|a, b| (a.0 + 0.0).total_cmp(&(b.0 + 0.0)));
     out
 }
@@ -1132,6 +1137,12 @@ mod tests {
         }
         let ends_flat = Mapping::new(points[..3].to_vec(), 100.0);
         assert_eq!(ends_flat.to_user(60.0), 330.0, "past a flat end the values go on from its last point");
+        // Where the design values fall, each side of the flat piece runs from its own end too.
+        let falling = Mapping::new(vec![(100.0, 40.0), (200.0, 30.0), (300.0, 30.0), (400.0, 10.0)], 100.0);
+        for (design, user) in [(40.0, 100.0), (35.0, 150.0), (30.0, 300.0), (20.0, 350.0), (10.0, 400.0)] {
+            assert_eq!(falling.to_user(design), user, "design {design}");
+            assert_eq!(falling.to_design(user), design, "user {user}");
+        }
         // The default of the map is what the map says of the origin master.
         let mut f = font(&[("Weight", "wght")], &[("Light", &[10.0]), ("Regular", &[30.0]), ("Bold", &[40.0])]);
         Arc::make_mut(&mut f.info).params.0.push(mappings("wght", &[("100", 10.0), ("200", 30.0), ("300", 30.0), ("400", 40.0)]));
