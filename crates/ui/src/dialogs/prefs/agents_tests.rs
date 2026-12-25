@@ -1,6 +1,7 @@
 //! The section AI Agents, by the person's own mouse and keys and by those of a request.
 
 use craft::automation::agents::WhenAppClosed;
+use craft::ui::runtime::windows::WindowHost;
 use craft::ui::testing::Fixture;
 use craft::ui::testing::input::key_press;
 use egui::{Event, Key, Modifiers, PointerButton, vec2};
@@ -121,18 +122,59 @@ fn a_request_reaches_nothing_in_open_settings() {
     t.frames(8);
     assert_eq!(saved(&t), before);
 
-    settings(&mut t, json!({"open": false}));
-    t.ok("ui.move", json!({"x": 300.0, "y": 300.0}));
-    let far = json!({"id": 1, "method": "ui.drag", "params": {"x": 300.0, "y": 300.0, "toX": 500.0, "toY": 500.0, "steps": 40}});
-    assert_eq!(crate::control::handle(&mut t.app, &far)["ok"], true);
-    t.app.view.settings.open = true;
-    t.frames(2);
-    assert!(t.app.control.window.as_ref().unwrap().injected_idle(), "the drag ends as they open");
+    click(&mut t, "OK");
+    assert!(!t.app.view.settings.open);
+    let down = |t: &TestApp| t.frames.ctx.input(|i| i.pointer.any_down());
+    assert_eq!(at_once(&mut t, "ui.drag", json!({"x": 300.0, "y": 300.0, "toX": 500.0, "toY": 500.0, "steps": 40}))["ok"], true);
+    until(&mut t, "the drag is on its way", |t| down(t));
+    settings(&mut t, json!({"section": "agents"}));
+    assert!(WindowHost::of(&t.frames.ctx).injected_idle() && !down(&t), "the drag ends as they open, and the button comes up");
 }
 
-/// Cancel puts back what the person changed, so it is theirs: Settings stay open for them.
+/// The reply to a request that is answered with no frame before it, as several are in one frame.
+fn at_once(t: &mut TestApp, method: &str, params: Value) -> Value {
+    crate::control::handle(&mut t.app, &json!({"id": 1, "method": method, "params": params}))
+}
+
+/// Requests that close and open Settings between two frames find no moment in which the window takes their text.
 #[test]
-fn a_request_cannot_cancel_what_the_person_changed() {
+fn settings_that_close_and_open_within_a_frame_take_no_text() {
+    let folder = Folder::new("between");
+    let mut t = window(&folder, None);
+    settings(&mut t, json!({"section": "agents"}));
+    click(&mut t, SWITCH);
+    until(&mut t, "the server starts", |t| port(t).is_some());
+    click(&mut t, "OK");
+
+    let run = |command: &str, params: Value| json!({"command": command, "params": params});
+    let close = run("app.settings", json!({"open": false}));
+    for (away, back) in [
+        (close.clone(), run("app.settings", json!({}))),
+        (run("app.settings", json!({"cancel": true})), run("app.settings", json!({}))),
+        (run("window.newWindow", json!({"on": false})), run("window.newWindow", json!({"on": true}))),
+    ] {
+        t.frames(8);
+        // A request may close what a request opened.
+        settings(&mut t, json!({"section": "agents"}));
+        for request in [&away, &back] {
+            assert_eq!(at_once(&mut t, "engine.execute", request.clone())["ok"], true, "{request}");
+            let typed = at_once(&mut t, "ui.text", json!({"text": "/"}));
+            assert!(typed["error"].as_str().unwrap().contains("only the person"), "{request}: {typed}");
+        }
+        t.frames(4);
+        assert!(t.app.view.settings.open && t.app.places.is_some(), "{away}");
+        t.ok("engine.execute", close.clone());
+        t.frame();
+        assert_eq!(at_once(&mut t, "ui.move", json!({"x": 300.0, "y": 300.0}))["ok"], true, "the window was drawn without them");
+        settings(&mut t, json!({}));
+        assert!(t.app.view.settings.open, "the end of the window before does not close them");
+        t.ok("engine.execute", close.clone());
+    }
+}
+
+/// Cancel puts back what the person changed, so Settings are theirs: they stay as they are, and Cancel still works.
+#[test]
+fn a_request_cannot_close_settings_the_person_uses() {
     let folder = Folder::new("cancel");
     let mut t = window(&folder, None);
     settings(&mut t, json!({"section": "agents"}));
@@ -140,8 +182,19 @@ fn a_request_cannot_cancel_what_the_person_changed() {
     until(&mut t, "the server starts", |t| port(t).is_some());
     enter(&mut t, OPEN_FROM, &folder.at("outside").to_string_lossy());
     let before = saved(&t);
-    t.error("engine.execute", json!({"command": "app.settings", "params": {"cancel": true}}));
+    for (command, params) in [
+        ("app.settings", json!({"cancel": true})),
+        ("app.settings", json!({"open": false})),
+        ("app.settings", json!({"section": "canvas"})),
+        ("app.settings", json!({"newWindow": false})),
+        ("window.newWindow", json!({"on": false})),
+    ] {
+        let refused = t.error("engine.execute", json!({"command": command, "params": params}));
+        assert!(refused.contains("only they close them"), "{command} {params}: {refused}");
+    }
+    t.frames(4);
     assert_eq!((saved(&t), t.app.view.settings.open), (before, true));
+    assert_eq!((t.app.view.settings.section.as_str(), t.app.places.is_some()), ("agents", true));
     click(&mut t, "Cancel");
     assert_eq!((saved(&t), t.app.view.settings.open), (Saved::default(), false));
 }

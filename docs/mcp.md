@@ -47,8 +47,8 @@ What to know:
   page, so it can't save such a font in its place: you do that.
 - **It leaves alone what you are typing.** Feature code that is still only in its field is not saved by the agent, and the
   agent is told so. It can close the font or quit over it only by saying that it gives the text up, as with unsaved changes.
-- **It can't change these settings,** and it can't run macros or open recent files. While you have Settings open it can't press or
-  type anything in the window.
+- **It can't change these settings,** and it can't run macros or open recent files. While Settings are open it can't press or
+  type anything in the window, and it can't close Settings that you opened or used.
 - **Turning the switch off stops it at once.** Any other GlyphCraft window stops too, within about a second or
   when the agent next asks it something after that. Closing the window stops it too. Cancel in Settings puts the switch back
   to how it was when you opened them.

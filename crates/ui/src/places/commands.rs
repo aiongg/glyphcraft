@@ -157,6 +157,9 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     match command.id.as_str() {
         "window.newWindow" => {
             let on = p.get("on").and_then(Value::as_bool).unwrap_or(app.places.is_none());
+            if on != app.places.is_some() {
+                crate::control::settings_scope(app).map_err(|e| format!("window.newWindow: {e}"))?;
+            }
             app.session.settings_mut().set(SETTING, Value::Bool(on)).map_err(|e| e.to_string())?;
             switch(app, on);
             Ok(())

@@ -158,6 +158,11 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
 }
 
 fn settings(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
+    let scope = crate::control::settings_scope(app).map_err(|e| format!("app.settings: {e}"))?;
+    crate::control::within(app, &scope, |app| show(app, p))
+}
+
+fn show(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     let cancel = params::flag(p, "cancel")?.unwrap_or(false);
     let open = !cancel && params::flag(p, "open")?.unwrap_or(true);
     let section = match params::string(p, "section")? {
@@ -218,6 +223,7 @@ fn settings(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
         st.design = design.or(st.design);
         if !was_open {
             crate::control::agents::opened(app);
+            crate::control::settings_opened(app);
         }
         return Ok(());
     }

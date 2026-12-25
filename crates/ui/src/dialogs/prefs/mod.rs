@@ -198,17 +198,18 @@ pub(crate) fn pick(page: Page) -> Msg {
 }
 
 impl StackDialog for PrefsDialog {
-    /// What OK still has to post: the click on it may have ended an edit in a field.
-    type Result = Vec<Msg>;
+    /// What OK still has to post: the click on it may have ended an edit in a field. `None` when the app closed the window.
+    type Result = Option<Vec<Msg>>;
 
     fn id(&self) -> DialogId {
         self.id
     }
 
-    fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<Vec<Msg>>> {
+    fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<Self::Result>> {
         if self.close {
-            return Some(DialogResult::Cancel);
+            return Some(DialogResult::Ok(None));
         }
+        ui.data_mut(|d| d.insert_temp(drawn(), true));
         let w = Env::of(ui).words::<PrefsWords>();
         let title = if cfg!(target_os = "macos") { w.title.clone() } else { w.title_pc.clone() };
         let dialog = Dialog::new(title).id_salt("glyphcraft.prefs").opened(Bind::given(true)).roomy(true).title_rule(false);
@@ -252,10 +253,20 @@ impl StackDialog for PrefsDialog {
             None => {}
         }
         press.map(|press| match press {
-            DialogPress::Main => DialogResult::Ok(std::mem::take(outbox)),
+            DialogPress::Main => DialogResult::Ok(Some(std::mem::take(outbox))),
             _ => DialogResult::Cancel,
         })
     }
+}
+
+/// Where the window notes that it was drawn.
+fn drawn() -> egui::Id {
+    egui::Id::new("glyphcraft.prefs.drawn")
+}
+
+/// Whether the window was drawn since it was last asked.
+pub(crate) fn take_drawn(ctx: &egui::Context) -> bool {
+    ctx.data_mut(|d| d.remove_temp::<bool>(drawn())).unwrap_or_default()
 }
 
 /// Whether a drag goes on or a mouse button is still down after one.
@@ -483,11 +494,14 @@ fn title_row(ui: &mut Ui, model: &Model, w: &PrefsWords, sent: &mut Vec<Msg>) {
 /// Opens the window while the app asks for it, refreshes it, posts what the person did and closes it when the app
 /// closed it.
 pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
-    if let Some(answer) = host.take::<PrefsDialog>()
+    // Settings may have opened again since the app closed them.
+    let answer = host.take::<PrefsDialog>().filter(|answer| !matches!(answer, DialogResult::Ok(None)));
+    if let Some(answer) = answer
         && app.view.settings.open
     {
         let close = match answer {
-            DialogResult::Ok(mut edits) => {
+            DialogResult::Ok(edits) => {
+                let mut edits = edits.unwrap_or_default();
                 app.sent.append(&mut edits);
                 json!({ "open": false })
             }

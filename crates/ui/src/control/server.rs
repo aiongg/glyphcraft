@@ -454,6 +454,7 @@ fn answer_elements(app: &mut GlyphCraftApp, server: &mut Server, all: bool) {
 /// The end of a UI pass: screenshots due are issued, and replies waiting on window input go out once it has run.
 pub fn after_ui(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     let input_idle = app.control.input == Input::Idle;
+    let dropped = std::mem::take(&mut app.control.dropped);
     let Some(server) = app.control.server.as_mut() else { return };
     let host = WindowHost::of(ctx);
     server.channel.captures.note_pass();
@@ -462,7 +463,7 @@ pub fn after_ui(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     if !server.after_input.is_empty() {
         // Escape closes a dialog's window on the press: the release would wait for a pass of that window forever.
         let closed = app.control.queued_in.is_some_and(|window| window != egui::ViewportId::ROOT && !host.is_open(window));
-        if host.take_injected_withdrawn() {
+        if host.take_injected_withdrawn() || dropped {
             for (to, _) in server.after_input.drain(..) {
                 let _ = to.send(json!({"ok": false, "error": INPUT_CANCELLED}));
             }
