@@ -557,10 +557,22 @@ fn a_scale_tool_click_places_the_reference_point_the_drag_scales_about() {
     let reply = call(&mut tools, &mut s, "edit.pointer", events(&[("down", 0.0, 0.0), ("up", 0.0, 0.0)]));
     assert_eq!(reply["errors"], json!([]), "{reply}");
     assert_eq!(reply["options"]["reference"], json!([0.0, 0.0]), "{reply}");
+    let origin = s.query("transform.getSettings", &json!({})).unwrap()["origin"].clone();
+    assert_eq!((&origin["mode"], &origin["point"]), (&json!("reference"), &json!([0.0, 0.0])));
     // Twice as wide about x = 0: the left edge moves from 100 to 200 (about the box's centre it would go to -200).
     let reply = drag(&mut tools, &mut s, (300.0, 300.0), (600.0, 300.0));
     assert_eq!(reply["errors"], json!([]), "{reply}");
     assert!((min_x(&s) - 200.0).abs() < 1e-6, "{}", min_x(&s));
+
+    // A point of the box puts the placed one aside; the same point given to the tools again is the origin once more.
+    run(&mut s, "transform.setOrigin", json!({"mode": "box", "boxPoint": "left"}));
+    let reply = drag(&mut tools, &mut s, (300.0, 300.0), (400.0, 300.0));
+    assert_eq!(reply["errors"], json!([]), "{reply}");
+    assert!((min_x(&s) - 200.0).abs() < 1e-6, "the left side stays: {}", min_x(&s));
+    call(&mut tools, &mut s, "edit.selection", json!({"options": {"reference": [0, 0]}}));
+    let reply = drag(&mut tools, &mut s, (300.0, 300.0), (600.0, 300.0));
+    assert_eq!(reply["errors"], json!([]), "{reply}");
+    assert!((min_x(&s) - 400.0).abs() < 1e-6, "{}", min_x(&s));
 }
 
 #[test]

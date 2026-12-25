@@ -49,6 +49,12 @@ fn get_returns_what_set_wrote_and_a_refused_change_keeps_it() {
     assert_eq!(settings(&mut s), wrote);
     run(&mut s, "transform.setOrigin", json!({"point": null}));
     assert_eq!((&settings(&mut s)["origin"]["mode"], &settings(&mut s)["origin"]["point"]), (&json!("box"), &Value::Null));
+    run(&mut s, "transform.setOrigin", json!({"point": [1, 2]}));
+    assert_eq!(settings(&mut s)["origin"]["mode"], "reference", "a placed point is the origin");
+    run(&mut s, "transform.setOrigin", json!({"boxPoint": "top"}));
+    assert_eq!(settings(&mut s)["origin"]["mode"], "reference");
+    run(&mut s, "transform.setOrigin", json!({"mode": "box", "point": [3, 4]}));
+    assert_eq!((&settings(&mut s)["origin"]["mode"], &settings(&mut s)["origin"]["point"]), (&json!("box"), &json!([3.0, 4.0])));
     run(&mut s, "infoBox.setReferencePoint", json!({"point": "topRight"}));
     run(&mut s, "infoBox.setSizeLock", json!({}));
     assert_eq!(options(&mut s)["infoBox"], json!({"referencePoint": "topRight", "sizeLocked": true, "imageSizeLocked": true}));

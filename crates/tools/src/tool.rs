@@ -27,8 +27,8 @@ pub struct ToolSettings {
     pub increments: [f64; 3],
     /// The selection's bounding box and its knobs are showing (`view.showBoundingBox`).
     pub bounding_box: bool,
-    /// The reference point placed with the Rotate or Scale tool (`transform.setOrigin`), which the shell keeps.
-    pub reference: Option<Point>,
+    /// What the Rotate and Scale tools turn and scale about (`transform.setOrigin`), which the shell keeps.
+    pub origin: crate::bbox::FixedPoint,
     /// The lever's divisor of pointer movement (`editing.leverRatio`); 1 turns the lever off.
     pub lever_ratio: f64,
     /// Power Nudge is on (`path.togglePowerNudge`).
@@ -80,7 +80,7 @@ impl Default for ToolSettings {
             drag_threshold: 3.0,
             increments: [1.0, 10.0, 100.0],
             bounding_box: false,
-            reference: None,
+            origin: Default::default(),
             lever_ratio: crate::drag_aids::DEFAULT_LEVER_RATIO,
             power_nudge: false,
             slide: false,
