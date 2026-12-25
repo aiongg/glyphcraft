@@ -74,8 +74,13 @@ const SLIP: f32 = 48.0;
 
 /// The longest a window waits for a menu to fade, in seconds.
 const FADES: f64 = 0.5;
-/// How long after a question the window that had the keyboard before it is looked for, in seconds.
+/// How long after a question the window that had the keyboard before it is looked for, and how long after it first had
+/// the keyboard it is given it again, in seconds. craft hands the keyboard back to the main window up to 0.5 s after it
+/// shows a window again.
 const RETURNS: f64 = 1.0;
+/// How long the main window has the keyboard before it is taken from it again, in seconds: a press that gave it the keyboard
+/// has arrived by then.
+const RESTS: f64 = 0.1;
 
 type Places = Arc<Mutex<Store>>;
 
@@ -340,27 +345,47 @@ struct Before {
     /// The question that is open or fades, and since when it is answered.
     question: Option<Id>,
     answered: Option<f64>,
+    /// When `window` first had the keyboard after the question, or was given it.
+    given: Option<f64>,
+    /// Since when the main window has the keyboard, counted from the last time `window` was given it.
+    main_since: Option<f64>,
 }
 
 /// Gives the keyboard back to the window that had it when a question, or another dialog that is answered first, came up over the
-/// main one. craft takes the windows one works beside away meanwhile, and gives the main window the keyboard when the question
-/// fades under them. A press in the main window leaves the keyboard there. Returns the open question.
+/// main one. craft hides the windows one works beside meanwhile. When it shows one again it gives the keyboard to the window
+/// that has it at that moment, the main one, as soon as the shown window reports it. So the window is given it again
+/// until that is over ([`RETURNS`]). A press in the main window leaves the keyboard there. Who goes to it in that time in
+/// another way, with F6, Alt+Tab or a press on its title bar, is not told from craft and comes back to the window.
+/// Returns the open question.
 fn note_question(ctx: &Context) -> Option<Id> {
     let id = Id::unique("glyphcraft.keyboardBefore");
     let host = WindowHost::of(ctx);
     let open = if overlay::any_open(ctx, overlay::OpenFilter::AnyModal) { overlay::top(ctx) } else { None };
-    let now = Before { window: host.key_window(), question: None, answered: None };
+    let now = Before { window: host.key_window(), question: None, answered: None, given: None, main_since: None };
     let mut before = ctx.data(|data| data.get_temp::<Before>(id)).unwrap_or(now);
     if open.is_some() {
-        (before.question, before.answered) = (open, None);
+        before = Before { window: before.window, question: open, ..now };
     } else if let Some(question) = before.question {
         let (time, pressed) = ctx.input(|i| (i.time, i.pointer.any_pressed()));
-        let since = *before.answered.get_or_insert(time);
+        let since = before.given.unwrap_or(*before.answered.get_or_insert(time));
         if before.window == ViewportId::ROOT || pressed || time - since > RETURNS {
             before = now;
-        } else if overlay::entry(ctx, question).is_none() && host.is_open(before.window) && host.any_focused() {
-            host.act(before.window, WindowAction::Focus);
-            before.question = None;
+        } else if overlay::entry(ctx, question).is_none() && host.is_open(before.window) {
+            if host.key_window() == ViewportId::ROOT && host.any_focused() {
+                let rested = time - *before.main_since.get_or_insert(time) >= RESTS;
+                // Wayland lets no app take the keyboard: each try asks for the person's attention there.
+                if before.given.is_none() || (rested && host.positions_reported()) {
+                    host.act(before.window, WindowAction::Focus);
+                    before.given.get_or_insert(time);
+                    before.main_since = Some(time);
+                }
+            } else {
+                before.main_since = None;
+                if host.key_window() == before.window {
+                    before.given.get_or_insert(time);
+                }
+            }
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(RESTS));
         } else {
             ctx.request_repaint();
         }
