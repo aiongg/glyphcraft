@@ -48,8 +48,9 @@
 //!   unless it is joined to the one before it. On a layer with such a component, a base whose
 //!   alignment is `Default` is not set in the row either, only a `Forced` or `Horizontal` one.
 //! - A component that is all there is on its layer keeps its height, and stands to the right by what the italic
-//!   angle makes of that height, rounded to the grid. The width does not include it. A number whose glyph has a
-//!   width of its own ([`has_own_metrics`]) is let go.
+//!   angle makes of that height, rounded to the grid. The width does not include it. One whose alignment is
+//!   `Horizontal` stands at x = 0 at any height. A number whose glyph has a width of its own ([`has_own_metrics`]) is
+//!   let go.
 //! - A pixel of the Pixel tool ([`is_painted_pixel`]) takes no part. It is drawing on top of the
 //!   letters: it moves no pen, holds no mark, and the others are aligned as if it were not there.
 //! - The width is the end of the row, plus the `=+N` / `=-N` offsets of the layer's
@@ -129,8 +130,10 @@ pub fn aligned_components(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &
         .collect()
 }
 
-/// [`aligned_components`] by the built-in glyph data where the caller has none of a document.
-pub fn aligned_components_with(font: &Font, data: Option<&GlyphData>, glyph: &Glyph, layer: &Layer) -> Vec<(usize, AlignMode)> {
+/// [`aligned_components`] for a layer of the glyph called `glyph`, by the built-in glyph data where the caller has none of
+/// a document. None in a glyph the font does not have.
+pub fn aligned_components_with(font: &Font, data: Option<&GlyphData>, glyph: &str, layer: &Layer) -> Vec<(usize, AlignMode)> {
+    let Some(glyph) = font.glyph(glyph) else { return Vec::new() };
     match data {
         Some(data) => aligned_components(font, data, glyph, layer),
         None => GlyphData::new().map(|data| aligned_components(font, &data, glyph, layer)).unwrap_or_default(),
@@ -145,17 +148,18 @@ pub fn released_components(font: &Font, data: &GlyphData, glyph: &Glyph, layer: 
 
 /// [`released_components`] of a font that allows alignment.
 fn released(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer, facts: &LayerFacts) -> HashSet<usize> {
-    if follows_whole(font, data, glyph, layer, facts) {
+    let mut cache = AnchorCache::new(data);
+    if follows_whole(font, glyph, layer, facts, &mut cache) {
         return HashSet::new();
     }
-    let plan = layout(font, glyph, layer, &mut AnchorCache::new(data), false);
+    let plan = layout(font, glyph, layer, &mut cache, false);
     let parts = plan.ok().flatten().map(|plan| plan.parts).unwrap_or_default();
     parts.into_iter().filter(|p| p.mode.is_some() && !p.aligned).map(|p| p.shape).collect()
 }
 
 /// Whether alignment can leave no component of `layer` in its place: nothing is placed by hand and nothing can be let go.
 /// It reads no anchors, so it answers for most layers before they are laid out.
-fn follows_whole(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer, facts: &LayerFacts) -> bool {
+fn follows_whole(font: &Font, glyph: &Glyph, layer: &Layer, facts: &LayerFacts, cache: &mut AnchorCache) -> bool {
     let mut parts = layer.shapes.iter().filter_map(|s| match s {
         Shape::Component(c) if !is_painted_pixel(c) => Some(c),
         _ => None,
@@ -164,7 +168,7 @@ fn follows_whole(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer, fa
         Alignment::Disabled => false,
         Alignment::Forced | Alignment::Horizontal => true,
         Alignment::Default if facts.has_paths => false,
-        Alignment::Default => match kind_of(font, data, &c.glyph) {
+        Alignment::Default => match cache.kind(font, &c.glyph) {
             Kind::Letter => true,
             Kind::Number => !facts.is_lone() || !has_own_metrics(glyph, layer),
             Kind::Unknown | Kind::Other => false,
@@ -176,6 +180,11 @@ fn follows_whole(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer, fa
 /// and no edit of a base changes them. It does when the font allows alignment, the layer has no drawing of its own, and
 /// its first component stands in the row. A layer that cannot be laid out counts by its settings alone.
 pub fn derives_width(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer) -> bool {
+    derives_width_cached(font, glyph, layer, &mut AnchorCache::new(data))
+}
+
+/// [`derives_width`], reading anchors and categories through `cache`: for one that asks about many layers of a font.
+pub fn derives_width_cached(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache) -> bool {
     let facts = LayerFacts::of(layer);
     let first = layer.shapes.iter().find_map(|s| match s {
         Shape::Component(c) if !is_painted_pixel(c) => Some(c.info.alignment),
@@ -185,8 +194,8 @@ pub fn derives_width(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer
     if first != Alignment::Default || has_part_by_hand(layer) {
         return joins_row(first, has_part_by_hand(layer));
     }
-    follows_whole(font, data, glyph, layer, &facts)
-        || layout(font, glyph, layer, &mut AnchorCache::new(data), false).map_or(true, |plan| plan.is_some_and(|plan| plan.width.is_some()))
+    follows_whole(font, glyph, layer, &facts, cache)
+        || layout(font, glyph, layer, cache, false).map_or(true, |plan| plan.is_some_and(|plan| plan.width.is_some()))
 }
 
 /// [`derives_width`] by the built-in glyph data where the caller has none of a document.
@@ -755,7 +764,8 @@ fn lay_out(
                 Some(Kind::Letter) | None => false,
             };
         lets_go |= let_go;
-        let lean = if facts.is_lone() && mode.is_some() { lean(font, cache.data(), glyph, layer, stored_y) } else { 0.0 };
+        let leans = facts.is_lone() && matches!(c.info.alignment, Alignment::Default | Alignment::Forced);
+        let lean = if leans { lean(font, cache.data(), glyph, layer, stored_y) } else { 0.0 };
         let held = match (&attach, joined) {
             (Some((_, own, target, name)), _) => {
                 let at = Point::new(target.at.x - own.x, target.at.y - own.y);

@@ -3,10 +3,13 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_components::AnchorCache;
+use glyphcraft_components::align::derives_width_cached;
 use glyphcraft_geom::Rect;
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, Layer, MAX_COMPONENT_DEPTH, Shape};
 
-use crate::aligned::{derived_field, derives_metrics, is_derived_field};
+use crate::aligned::{derived_field, is_derived_field};
 use crate::keys::{Body, Key, KeyError, Op, Scope, parse_stored};
 use crate::measure::{at_height, bounds_with, glyph_slant, metric_from, outline};
 use crate::{Field, LayerAt, MAX_CHAIN, Referenced, key_master, metrics_source, reference, round_half_up};
@@ -82,32 +85,47 @@ pub fn centres_in_width(font: &Font, glyph: &Glyph, layer: &Layer, field: Field)
 
 /// The value of the key that applies to `field` of layer `layer` of `glyph`; `None` when no key
 /// applies, which includes a field that automatic alignment derives ([`crate::aligned`]): there
-/// alignment sets the metric, and applies an offset key itself.
-pub fn evaluate(font: &Font, glyph: &str, layer: &str, field: Field) -> Result<Option<f64>, EvalError> {
-    evaluate_with(font, None, glyph, layer, field)
+/// alignment sets the metric, and applies an offset key itself. `data` is the document's glyph data.
+pub fn evaluate(font: &Font, data: &GlyphData, glyph: &str, layer: &str, field: Field) -> Result<Option<f64>, EvalError> {
+    evaluate_with(font, data, None, glyph, layer, field)
 }
 
 /// [`evaluate`], where a key on an intermediate layer reads the referenced glyph interpolated by
 /// `interp` at that layer's location ([`crate::reference`]).
-pub fn evaluate_with(font: &Font, interp: Option<&dyn LayerAt>, glyph: &str, layer: &str, field: Field) -> Result<Option<f64>, EvalError> {
+pub fn evaluate_with(
+    font: &Font,
+    data: &GlyphData,
+    interp: Option<&dyn LayerAt>,
+    glyph: &str,
+    layer: &str,
+    field: Field,
+) -> Result<Option<f64>, EvalError> {
     let (g, l) = find(font, glyph, layer)?;
-    if derived_field(font, l, field) {
+    if derived_field(font, data, g, l, field) {
         return Ok(None);
     }
     let Some((scope, text)) = effective_key(g, l, field) else { return Ok(None) };
     let key = parse_stored(text, scope, field, |n| font.glyph(n).is_some())?;
-    Ctx::new(font).interpolating(interp).value(g, l, field, &key).map(Some)
+    Ctx::new(font, data).interpolating(interp).value(g, l, field, &key).map(Some)
 }
 
 /// The value `key` gives in `field` of layer `layer` of `glyph`, whatever key is stored there.
-pub fn evaluate_key(font: &Font, glyph: &str, layer: &str, field: Field, key: &Key) -> Result<f64, EvalError> {
-    evaluate_key_with(font, None, glyph, layer, field, key)
+pub fn evaluate_key(font: &Font, data: &GlyphData, glyph: &str, layer: &str, field: Field, key: &Key) -> Result<f64, EvalError> {
+    evaluate_key_with(font, data, None, glyph, layer, field, key)
 }
 
 /// [`evaluate_key`] with interpolation, as [`evaluate_with`].
-pub fn evaluate_key_with(font: &Font, interp: Option<&dyn LayerAt>, glyph: &str, layer: &str, field: Field, key: &Key) -> Result<f64, EvalError> {
+pub fn evaluate_key_with(
+    font: &Font,
+    data: &GlyphData,
+    interp: Option<&dyn LayerAt>,
+    glyph: &str,
+    layer: &str,
+    field: Field,
+    key: &Key,
+) -> Result<f64, EvalError> {
     let (g, l) = find(font, glyph, layer)?;
-    Ctx::new(font).interpolating(interp).value(g, l, field, key)
+    Ctx::new(font, data).interpolating(interp).value(g, l, field, key)
 }
 
 fn find<'a>(font: &'a Font, glyph: &str, layer: &str) -> Result<(&'a Glyph, &'a Layer), EvalError> {
@@ -208,6 +226,8 @@ pub(crate) struct Ctx<'a> {
     keys: HashMap<KeyAt, Result<Arc<Key>, KeyError>>,
     /// Whether alignment derives a layer's metrics, by layer address.
     derived: HashMap<usize, bool>,
+    /// The anchors and categories that decide it.
+    anchors: AnchorCache,
     /// The masters that show their own metrics.
     own_metrics: Option<Vec<&'a str>>,
     collect: Collect,
@@ -220,12 +240,12 @@ pub(crate) struct Ctx<'a> {
 }
 
 impl<'a> Ctx<'a> {
-    pub(crate) fn new(font: &'a Font) -> Self {
-        Self::with_bounds(font, LayerBounds::default())
+    pub(crate) fn new(font: &'a Font, data: &GlyphData) -> Self {
+        Self::with_bounds(font, data, LayerBounds::default())
     }
 
     /// A run that starts from the bounds of an earlier one.
-    pub(crate) fn with_bounds(font: &'a Font, bounds: LayerBounds) -> Self {
+    pub(crate) fn with_bounds(font: &'a Font, data: &GlyphData, bounds: LayerBounds) -> Self {
         Self {
             font,
             interp: None,
@@ -233,6 +253,7 @@ impl<'a> Ctx<'a> {
             bounds,
             keys: HashMap::new(),
             derived: HashMap::new(),
+            anchors: AnchorCache::new(data),
             own_metrics: None,
             collect: Collect::Nothing,
             reads: Vec::new(),
@@ -342,14 +363,15 @@ impl<'a> Ctx<'a> {
             .clone()
     }
 
-    /// [`derives_metrics`], looked up once per layer.
-    pub(crate) fn derives(&mut self, layer: &Layer) -> bool {
-        let font = self.font;
-        *self.derived.entry(address(layer)).or_insert_with(|| derives_metrics(font, layer))
-    }
-
-    fn derived_field(&mut self, layer: &Layer, field: Field) -> bool {
-        is_derived_field(field) && self.derives(layer)
+    /// Whether alignment sets `field` of `glyph`'s layer `layer` ([`crate::derives_metrics`]), looked up once per layer. The
+    /// glyphs the layer shows decide it with their categories and anchors, so the result depends on them.
+    pub(crate) fn derived_field(&mut self, glyph: &Glyph, layer: &Layer, field: Field) -> bool {
+        if !is_derived_field(field) {
+            return false;
+        }
+        self.read(glyph, layer);
+        let (font, anchors) = (self.font, &mut self.anchors);
+        *self.derived.entry(address(layer)).or_insert_with(|| derives_width_cached(font, glyph, layer, anchors))
     }
 
     /// Whether `layer`'s master shows its own metrics ([`metrics_source`]).
@@ -601,7 +623,7 @@ impl<'a> Ctx<'a> {
                 self.deps.insert(g.name.clone());
             }
             // Alignment sets this metric: the key stored there does not continue the chain.
-            if self.derived_field(l, f) {
+            if self.derived_field(g, l, f) {
                 break;
             }
             let Some((scope, text)) = effective_key(g, l, f) else { break };

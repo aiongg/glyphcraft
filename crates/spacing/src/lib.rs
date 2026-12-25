@@ -84,20 +84,20 @@
 //! profile::profiles(outline: &BezPath, band: Band, step: f64) -> Result<(SideProfile, SideProfile), ProfileError>
 //! effective_key<'a>(glyph: &'a Glyph, layer: &'a Layer, field: Field) -> Option<(Scope, &'a str)>
 //! centres_in_width(font: &Font, glyph: &Glyph, layer: &Layer, field: Field) -> bool;  key_centres_in_width(glyph, layer, field, key: &Key) -> bool
-//! evaluate(font: &Font, glyph: &str, layer: &str, field: Field) -> Result<Option<f64>, EvalError>
-//! evaluate_key(font: &Font, glyph: &str, layer: &str, field: Field, key: &Key) -> Result<f64, EvalError>
+//! evaluate(font: &Font, data: &GlyphData, glyph: &str, layer: &str, field: Field) -> Result<Option<f64>, EvalError>
+//! evaluate_key(font: &Font, data: &GlyphData, glyph: &str, layer: &str, field: Field, key: &Key) -> Result<f64, EvalError>
 //! evaluate_with / evaluate_key_with / scan_with / scan_glyph_with / update_order_with: the same, with interp: Option<&dyn LayerAt>
-//! SyncCache::update_with(&mut self, font: &Arc<Font>, interp: Option<&dyn LayerAt>)
+//! SyncCache::update_with(&mut self, font: &Arc<Font>, data: &GlyphData, interp: Option<&dyn LayerAt>)
 //! reference<'a>(font: &Font, glyph: &'a Glyph, from: &Layer, interpolating: bool) -> Option<Referenced<'a>>
 //! layer_location(font: &Font, layer: &Layer) -> Option<Vec<f64>>
-//! scan(font: &Font) -> Vec<Finding>;  scan_glyph(font: &Font, glyph: &Glyph) -> Vec<Finding>
-//! SyncCache::update(&mut self, font: &Arc<Font>);  SyncCache::glyph(&self, name: &str) -> &[Finding]
+//! scan(font: &Font, data: &GlyphData) -> Vec<Finding>;  scan_glyph(font: &Font, data: &GlyphData, glyph: &Glyph) -> Vec<Finding>
+//! SyncCache::update(&mut self, font: &Arc<Font>, data: &GlyphData);  SyncCache::glyph(&self, name: &str) -> &[Finding]
 //! SyncCache::all<'a>(&'a self, font: &'a Font) -> impl Iterator<Item = &'a Finding>
-//! update_order(font: &Font, slots: &[Slot]) -> Vec<Slot>
-//! update_batches_with(font: &Font, slots: &[Slot], interp: Option<&dyn LayerAt>) -> Vec<Vec<Slot>>
-//! in_sync_with(font, interp, glyph: &Glyph, layer: &Layer, field: Field) -> Option<bool>
+//! update_order(font: &Font, data: &GlyphData, slots: &[Slot]) -> Vec<Slot>
+//! update_batches_with(font: &Font, data: &GlyphData, slots: &[Slot], interp: Option<&dyn LayerAt>) -> Vec<Vec<Slot>>
+//! in_sync_with(font, data, interp, glyph: &Glyph, layer: &Layer, field: Field) -> Option<bool>
 //! metrics_source<'a>(font: &'a Font, master: &str) -> Option<&'a Master>
-//! derives_metrics(font: &Font, layer: &Layer) -> bool;  derived_field(font, layer, field) -> bool
+//! derives_metrics(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer) -> bool;  derived_field(font, data, glyph, layer, field) -> bool
 //! is_offset(key: &Key, field: Field) -> bool
 //! kerning_text::read(text: &str) -> Result<KerningText, ReadError>
 //! kerning_text::write(doc: &KerningText) -> Result<String, WriteError>
@@ -124,7 +124,7 @@ pub mod sync;
 #[cfg(test)]
 mod tests;
 
-pub use aligned::{derived_field, derives_metrics, is_offset};
+pub use aligned::{derived_field, derives_metrics, derives_metrics_with, is_offset};
 pub use eval::{
     EXTRA_SYNC_THRESHOLD, EvalError, MAX_EXTRA_SYNC_THRESHOLD, SYNC_TOLERANCE, SYNC_TOLERANCE_WIDTH_AND_SIDE, centres_in_width, effective_key,
     evaluate, evaluate_key, evaluate_key_with, evaluate_with, key_centres_in_width,

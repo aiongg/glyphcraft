@@ -26,7 +26,7 @@ use glyphcraft_components::{compose, first_places};
 use glyphcraft_geom::round_to_grid;
 use glyphcraft_hinting::Renumbered;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Alignment, Component, Font, Layer, LayerSide, MAX_COORDINATE, Shape, Transform};
+use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, LayerSide, MAX_COORDINATE, Shape, Transform};
 use serde_json::{Value, json};
 
 use super::common::{grid, in_range};
@@ -709,7 +709,7 @@ fn set_transform(s: &mut Session, v: &Value) -> Result<Value> {
     let edit = TransformEdit::read(&p)?;
     let step = grid(&font);
     let data = s.glyph_data()?;
-    let modes: HashMap<usize, AlignMode> = align::aligned_components(&font, &data, r.layer).into_iter().collect();
+    let modes: HashMap<usize, AlignMode> = align::aligned_components(&font, &data, r.glyph, r.layer).into_iter().collect();
     let mut skipped = Skipped::new();
     let mut next: HashMap<usize, Transform> = HashMap::new();
     for &i in &list {
@@ -726,7 +726,7 @@ fn set_transform(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(none_taken(&p, &skipped));
     }
     let mut plan = Plan::of(&font, &p, &t)?;
-    let on_layer = |layer: &Layer| matching_transforms(&font, &data, r.layer, layer, &edit, &next, step);
+    let on_layer = |layer: &Layer| matching_transforms(&font, &data, r.glyph, r.layer, layer, &edit, &next, step);
     if let Some(plan) = &mut plan {
         plan.leave_out(&font, |layer| on_layer(layer).err());
     }
@@ -790,18 +790,19 @@ fn within(t: &Transform) -> bool {
     t.numbers().iter().all(|v| in_range(*v)) && t.affine().as_coeffs().iter().all(|v| in_range(*v))
 }
 
-/// What `edit` makes of the components of `layer` when it gives those of `edited` the transforms `next`; or why one of
+/// What `edit` makes of the components of `glyph`'s layer `layer` when it gives those of `edited` the transforms `next`; or why one of
 /// them cannot take it.
 fn matching_transforms(
     font: &Font,
     data: &GlyphData,
+    glyph: &Glyph,
     edited: &Layer,
     layer: &Layer,
     edit: &TransformEdit,
     next: &HashMap<usize, Transform>,
     step: f64,
 ) -> std::result::Result<HashMap<usize, Transform>, String> {
-    let modes: HashMap<usize, AlignMode> = align::aligned_components(font, data, layer).into_iter().collect();
+    let modes: HashMap<usize, AlignMode> = align::aligned_components(font, data, glyph, layer).into_iter().collect();
     let mut out = HashMap::new();
     for (&i, now) in next {
         let (Some(was), Some(c)) = (component_at(edited, i), component_at(layer, i)) else {
@@ -864,7 +865,7 @@ fn move_components(s: &mut Session, v: &Value) -> Result<Value> {
     let list = component_indices(&p, r.layer)?;
     let data = s.glyph_data()?;
     // Read once for the layer: a layer may hold tens of thousands of components.
-    let modes: HashMap<usize, AlignMode> = align::aligned_components(&font, &data, r.layer).into_iter().collect();
+    let modes: HashMap<usize, AlignMode> = align::aligned_components(&font, &data, r.glyph, r.layer).into_iter().collect();
     // (index, dx, dy) for each component, after the lock and alignment rules.
     let mut moves = Vec::with_capacity(list.len());
     for &i in &list {
@@ -1012,7 +1013,7 @@ fn set_flags(s: &mut Session, v: &Value, id: &'static str, label: &str, flag: Fl
     let r = t.resolve(&font)?;
     let list = component_indices(&p, r.layer)?;
     let data = s.glyph_data()?;
-    let aligned: HashSet<usize> = align::aligned_components(&font, &data, r.layer).into_iter().map(|(i, _)| i).collect();
+    let aligned: HashSet<usize> = align::aligned_components(&font, &data, r.glyph, r.layer).into_iter().map(|(i, _)| i).collect();
     if let Flag::Lock(true) = flag
         && let Some(i) = list.iter().copied().find(|i| aligned.contains(i))
     {
@@ -1031,7 +1032,7 @@ fn set_flags(s: &mut Session, v: &Value, id: &'static str, label: &str, flag: Fl
     // kept as read, or another component left placed by hand turns the layer's own rule off, so the
     // component is forced there.
     let chosen: HashSet<usize> = list.iter().copied().collect();
-    let released = align::released_components(&font, &data, r.layer);
+    let released = align::released_components(&font, &data, r.glyph, r.layer);
     let forced = r.layer.shapes.iter().enumerate().any(|(i, s)| match s {
         Shape::Path(_) | Shape::Raw(_) => true,
         Shape::Component(c) => c.info.alignment == Alignment::Disabled && !chosen.contains(&i) && !align::is_painted_pixel(c),

@@ -367,7 +367,7 @@ fn a_single_number_component_aligns_horizontally_and_keeps_its_height() {
     let mut nine = composite("nine", vec![scaled("six", 7.0, 700.0, -1.0, -1.0)]);
     nine.unicodes.push(0x39);
     let f = font(vec![six, nine]);
-    assert_eq!(component_alignment(&f, &built_in(), &f.glyph("nine").unwrap().layers[0], 0), Some(AlignMode::Horizontal));
+    assert_eq!(component_alignment(&f, &built_in(), f.glyph("nine").unwrap(), &f.glyph("nine").unwrap().layers[0], 0), Some(AlignMode::Horizontal));
     let l = aligned(&f, "nine");
     assert_eq!(pos(&l, 0), (560.0, 700.0), "turned around, it is shifted by its width; the height is the designer's");
     assert_eq!(l.width, 560.0);
@@ -400,19 +400,25 @@ fn each_stored_alignment_value_decides_the_component() {
     let layer = |g: &str| f.glyph(g).unwrap().layers[0].clone();
 
     assert_eq!(
-        aligned_components(&f, &built_in(), &layer("plain")),
+        aligned_components(&f, &built_in(), f.glyph("plain").unwrap(), &layer("plain")),
         vec![(0, AlignMode::Full), (1, AlignMode::Full)],
         "default on a layer of components"
     );
-    assert!(aligned_components(&f, &built_in(), &layer("off")).is_empty(), "a component placed by hand releases the letter beside it");
-    assert_eq!(released_components(&f, &built_in(), &layer("off")), HashSet::from([0]));
-    assert!(released_components(&f, &built_in(), &layer("plain")).is_empty() && released_components(&f, &built_in(), &layer("mixed")).is_empty());
+    assert!(
+        aligned_components(&f, &built_in(), f.glyph("off").unwrap(), &layer("off")).is_empty(),
+        "a component placed by hand releases the letter beside it"
+    );
+    assert_eq!(released_components(&f, &built_in(), f.glyph("off").unwrap(), &layer("off")), HashSet::from([0]));
+    assert!(
+        released_components(&f, &built_in(), f.glyph("plain").unwrap(), &layer("plain")).is_empty()
+            && released_components(&f, &built_in(), f.glyph("mixed").unwrap(), &layer("mixed")).is_empty()
+    );
     assert_eq!(align_layer(&f, &built_in(), "off", M).unwrap(), None);
     assert_eq!(pos(&aligned(&f, "horizontal"), 1), (300.0, 5.0), "horizontal only: the height is kept");
 
     // A path turns default components off; a forced one is still placed, and the width stays.
-    assert_eq!(aligned_components(&f, &built_in(), &layer("mixed")), vec![(2, AlignMode::Full)]);
-    assert_eq!(component_alignment(&f, &built_in(), &layer("mixed"), 0), None, "a path is not a component");
+    assert_eq!(aligned_components(&f, &built_in(), f.glyph("mixed").unwrap(), &layer("mixed")), vec![(2, AlignMode::Full)]);
+    assert_eq!(component_alignment(&f, &built_in(), f.glyph("mixed").unwrap(), &layer("mixed"), 0), None, "a path is not a component");
     let l = aligned(&f, "mixed");
     assert_eq!(pos(&l, 1), (0.0, 0.0), "the default base next to a path keeps its place");
     assert_eq!(pos(&l, 2), (300.0, 200.0));
@@ -450,7 +456,7 @@ fn the_font_setting_turns_every_component_off() {
     let mut f = font(vec![letter_a(), top_mark("acutecomb"), composite("Aacute", vec![part_at("A", 9.0, 0.0), forced])]);
     Arc::make_mut(&mut f.info).settings.disables_automatic_alignment = Some(true);
     let l = f.glyph("Aacute").unwrap().layers[0].clone();
-    assert!(aligned_components(&f, &built_in(), &l).is_empty(), "the font setting wins over forced components");
+    assert!(aligned_components(&f, &built_in(), f.glyph("Aacute").unwrap(), &l).is_empty(), "the font setting wins over forced components");
     assert_eq!(align_layer(&f, &built_in(), "Aacute", M).unwrap(), None);
     assert!(aligned_placement(&f, &built_in(), "Aacute", M).unwrap().is_empty());
 }
@@ -535,9 +541,9 @@ fn a_smart_part_advances_by_its_width_at_its_values() {
 /// 777 is the stored one, the designer's.
 #[test]
 fn components_placed_by_hand_end_the_row_and_add_nothing_to_the_width() {
+    use crate::align::derives_width;
     use crate::metrics::derived_metrics;
     use Alignment::{Default as Rule, Disabled as Hand, Forced};
-    use glyphcraft_model::aligned_row::derives_width;
     let at = |c: Component, alignment| with_info(c, ComponentInfo { alignment, ..Default::default() });
     let ring = || drawn("ring", 1000.0, (10.0, 0.0, 990.0, 900.0), &[]);
     let cases: Vec<(&str, Vec<Component>, &[f64], f64)> = vec![
@@ -568,7 +574,7 @@ fn components_placed_by_hand_end_the_row_and_add_nothing_to_the_width() {
         let l = align_layer(&f, &built_in(), "mixed", M).unwrap().unwrap_or_else(|| stored.clone());
         let found: Vec<f64> = (0..places.len()).map(|i| pos(&l, i).0).collect();
         assert_eq!((found.as_slice(), l.width), (places, width), "{case}");
-        assert_eq!(derives_width(&f, &stored), width != 777.0, "{case}: who gives the width");
+        assert_eq!(derives_width(&f, &built_in(), f.glyph("mixed").unwrap(), &stored), width != 777.0, "{case}: who gives the width");
         assert_eq!(derived_metrics(&f, &built_in(), "mixed", M).unwrap().map(|m| m.width), (width != 777.0).then_some(width), "{case}");
         assert_settled(&f, "mixed", &l);
     }
@@ -593,7 +599,7 @@ fn a_letter_released_by_one_placed_by_hand_is_not_aligned() {
     let f = font(vec![letter_a(), ring, top_mark("acutecomb"), lost, composite("mixed", parts)]);
     let g = f.glyph("mixed").unwrap();
     let l = &g.layers[0];
-    assert_eq!(aligned_components(&f, &built_in(), l).into_iter().map(|(i, _)| i).collect::<Vec<_>>(), [0, 1, 5, 6]);
+    assert_eq!(aligned_components(&f, &built_in(), g, l).into_iter().map(|(i, _)| i).collect::<Vec<_>>(), [0, 1, 5, 6]);
     assert_eq!((component_alignment(&f, &built_in(), l, 2), component_alignment(&f, &built_in(), l, 1)), (None, Some(AlignMode::Full)));
     let found = layer_alignment(&f, g, l, &mut AnchorCache::new(&built_in())).unwrap();
     assert_eq!((found.aligned, found.width, found.unattached), (vec![0, 1, 5, 6], Some(600.0), vec![6]));

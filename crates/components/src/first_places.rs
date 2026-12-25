@@ -27,10 +27,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_geom::{Point, Rect, Shape as _};
-use glyphcraft_glyphdata::GlyphData;
+use glyphcraft_glyphdata::{Category, GlyphData};
 use glyphcraft_model::{Alignment, Anchor, Component, Font, Glyph, Layer, Shape};
 
-use crate::compose::is_mark;
+use crate::compose::{category_of, is_mark};
 use crate::default_anchors::{PLACED, default_anchor_names, default_anchors, usual_place};
 use crate::metrics::changed_glyphs;
 use crate::propagate::{effective_anchors_with, upright_anchors};
@@ -236,17 +236,25 @@ fn over_an_earlier(font: &Font, layer: &Layer, at: usize) -> bool {
 
 /// Whether the component `at` of `layer` stands where a person or the font put it, no anchor holding it: one alignment
 /// leaves alone, a mark without a place that was moved from the baseline, or one that lies over its letter although it
-/// only follows the advance. One that alignment put beside its letter for want of an anchor was placed by nobody.
+/// only follows the advance. One that alignment put beside its letter for want of an anchor was placed by nobody, and so
+/// was a mark without an anchor that still lies at the origin, where adding it put it.
 pub fn placed(font: &Font, glyph: &Glyph, layer: &Layer, at: usize, cache: &mut AnchorCache) -> bool {
     placed_among(font, glyph, layer, &[at], cache).contains(&at)
 }
 
 /// Those of the components `shapes` of `layer` that are [`placed`]. The layer is laid out once for all of them.
 pub fn placed_among(font: &Font, glyph: &Glyph, layer: &Layer, shapes: &[usize], cache: &mut AnchorCache) -> Vec<usize> {
-    let aligned: HashSet<usize> = align::aligned_components(font, cache.data(), layer).into_iter().map(|(at, _)| at).collect();
-    if !shapes.iter().any(|at| aligned.contains(at)) {
+    let aligned: HashSet<usize> = align::aligned_components(font, cache.data(), glyph, layer).into_iter().map(|(at, _)| at).collect();
+    let released = align::released_components(font, cache.data(), glyph, layer);
+    if !shapes.iter().any(|at| aligned.contains(at) || released.contains(at)) {
         return shapes.to_vec();
     }
+    // A mark that alignment lets go stands where it was added until somebody moves it.
+    let is_let_go = |at: usize| {
+        let Some(Shape::Component(c)) = layer.shapes.get(at).filter(|_| released.contains(&at)) else { return false };
+        category_of(font, cache.data(), &c.glyph) == Some(Category::Mark)
+    };
+    let let_go: HashSet<usize> = shapes.iter().copied().filter(|at| is_let_go(*at)).collect();
     let now = align::layer_alignment(font, glyph, layer, cache).unwrap_or_default();
     let (unattached, attached): (HashSet<usize>, HashSet<usize>) =
         (now.unattached.into_iter().collect(), now.attachments.iter().map(|a| a.shape).collect());
@@ -255,8 +263,15 @@ pub fn placed_among(font: &Font, glyph: &Glyph, layer: &Layer, shapes: &[usize],
         let [.., y] = c.affine().as_coeffs();
         y != 0.0
     };
+    let off_the_left_edge = |at: usize| {
+        let Some(Shape::Component(c)) = layer.shapes.get(at) else { return false };
+        let [.., x, _] = c.affine().as_coeffs();
+        x != 0.0
+    };
     let is_placed = |at: &usize| {
-        if !aligned.contains(at) {
+        if let_go.contains(at) {
+            off_the_baseline(*at) || (off_the_left_edge(*at) && over_an_earlier(font, layer, *at))
+        } else if !aligned.contains(at) {
             true
         } else if unattached.contains(at) {
             off_the_baseline(*at)

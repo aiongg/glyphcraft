@@ -209,7 +209,7 @@ impl<'a> Scene<'a> {
         let mut components = Vec::new();
         // Alignment reads the foreground layer; background components are not aligned.
         let modes: HashMap<usize, AlignMode> =
-            if side == LayerSide::Foreground { aligned_components_with(font, data, layer).into_iter().collect() } else { HashMap::new() };
+            if side == LayerSide::Foreground { aligned_components_with(font, data, &g.name, layer).into_iter().collect() } else { HashMap::new() };
         for (i, shape) in scene.layer.shapes.iter().enumerate() {
             let Shape::Component(c) = shape else { continue };
             let outline = font.component_outline(c, &layer.master).ok().filter(|o| !o.elements().is_empty());
