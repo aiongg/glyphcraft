@@ -213,6 +213,11 @@ fn atomic_within<T, E>(limit: usize, f: impl FnOnce() -> Result<T, E>) -> Result
     }
 }
 
+/// Whether a journal is kept: a change made now is taken back when the run around it fails.
+pub(crate) fn is_kept() -> bool {
+    with_state(|_| ()).is_some()
+}
+
 /// Runs `change`, which writes, creates or removes what is at `path`, and nothing else. `through`: it follows a link at
 /// `path`, as a write does. Refused, before `change` runs, when what is there cannot be kept.
 pub(crate) fn changing<T>(path: &Path, through: bool, change: impl FnOnce() -> T) -> io::Result<T> {
@@ -465,15 +470,33 @@ impl Entry {
             Was::Nothing => Ok(()),
             Was::File { bytes, mode } => {
                 replace(place, bytes)?;
-                set_mode(place, mode)
+                set_mode(place, mode)?;
+                self.set_date();
+                Ok(())
             }
             Was::Folder(mode) => {
                 std::fs::create_dir(place)?;
                 set_mode(place, mode)
             }
             Was::Link(target) => link(target, place),
-            Was::Aside(aside) => std::fs::rename(aside, place),
+            Was::Aside(aside) => {
+                std::fs::rename(aside, place)?;
+                self.set_date();
+                Ok(())
+            }
         }
+    }
+
+    /// Gives a file that was put back from a copy the date of the original: what remembers a file by its date takes it for
+    /// changed otherwise. Where that cannot be done the content is right all the same.
+    fn set_date(&self) {
+        let Stamp::File { modified, .. } = self.before else { return };
+        if std::fs::symlink_metadata(&self.place).and_then(|meta| meta.modified()).is_ok_and(|now| now == modified) {
+            return;
+        }
+        // One that is read-only can still get a date on some systems.
+        let open = std::fs::File::options().write(true).open(&self.place).or_else(|_| std::fs::File::open(&self.place));
+        let _ = open.and_then(|file| file.set_modified(modified));
     }
 
     /// The path as one that was left, its original on the disk. A second name is given also when it cannot be looked at:
