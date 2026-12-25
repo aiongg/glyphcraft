@@ -335,6 +335,20 @@ fn a_node_in_all_masters_goes_to_the_ones_that_are_checked() {
     assert_eq!(steps(&t), before + 1);
 }
 
+/// An agent lists the fields once. What it sets is taken as typed: a sign makes a change of it.
+#[test]
+fn an_agent_sets_both_positions_one_as_a_change() {
+    let mut t = edit();
+    hold_at(&mut t, 450.0, 0.0);
+    let Item::Point(_, node) = point(&t, 450.0, 0.0) else { panic!() };
+    let fields = ["Horizontal position", "Vertical position"].map(|name| control(&mut t, name, true));
+    for (id, value) in fields.iter().zip(["+10", "20"]) {
+        t.ok("ui.set", json!({"element": id, "value": value}));
+        t.frames(6);
+    }
+    assert_eq!(drawn(&t, 0)[node], (460.0, 20.0));
+}
+
 #[test]
 fn an_unchecked_master_keeps_its_nodes_in_a_drag_on_the_canvas() {
     let mut t = edit();

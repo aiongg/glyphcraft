@@ -1063,4 +1063,6 @@ mod from_right_tests;
 #[cfg(test)]
 pub(crate) mod panels_tests;
 #[cfg(test)]
+mod set_tests;
+#[cfg(test)]
 pub mod testing;
