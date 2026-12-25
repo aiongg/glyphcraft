@@ -83,9 +83,9 @@ impl WordListsModel {
     }
 }
 
-/// How a list is called: the language in English and in its own name, or the name the person gave it.
-pub fn title(list: &WordList) -> String {
-    if list.own_name.is_empty() || list.own_name == list.name { list.name.clone() } else { format!("{} – {}", list.name, list.own_name) }
+/// How a list is called: its language in the language of the window and in its own name, or the name the person gave it.
+pub fn title(t: &Tongue, list: &WordList) -> String {
+    super::languages::both_names(t, &list.name, &list.own_name, list.built_in)
 }
 
 /// What stands at the end of a list's row.
@@ -141,7 +141,7 @@ pub(super) fn lists(ui: &mut Ui, model: &WordListsModel, max_rows: u16, sent: &m
     let (words, t) = (Env::of(ui).words::<WordListsWords>(), Tongue::of(ui));
     let lists = &model.lists;
     let positions: Vec<usize> = (0..lists.len()).collect();
-    let source = keyed(&positions, |at| *at).with_text(|at| Cow::Owned(lists.get(*at).map_or_else(String::new, title)));
+    let source = keyed(&positions, |at| *at).with_text(|at| Cow::Owned(lists.get(*at).map_or_else(String::new, |l| title(&t, l))));
     let mut picked = Selection::single(model.shown);
     let mut rows = List::<usize>::new(words.lists.clone()).max_rows(max_rows).select(SelectMode::Single).selection(Bind::bound(&mut picked));
     // The shown list comes into view when another one shows; after that one scrolls as one likes.
@@ -152,7 +152,7 @@ pub(super) fn lists(ui: &mut Ui, model: &WordListsModel, max_rows: u16, sent: &m
     }
     let out = rows.show_items(ui, &source, &mut |at, _| {
         let Some(list) = lists.get(*at) else { return ListRow::new("") };
-        ListRow::new(title(list)).trailing(state(list, &words, &t))
+        ListRow::new(title(&t, list)).trailing(state(list, &words, &t))
     });
     for event in &out.events {
         if let CollectionEvent::Selection { change: SelectionChange::Set(keys), .. } = event
