@@ -51,7 +51,7 @@ pub(crate) fn to_newer(font: &mut Font, to: u32) -> Vec<String> {
         for p in params.0.iter_mut().filter(|p| p.name == PARAM) {
             match newer(&p.value, to) {
                 Some(v) => p.value = v,
-                None => out.push(format!("{at}parameter `{PARAM}`: a colour that could not be read, so it is written in the older version's form")),
+                None => out.push(format!("{at}parameter `{PARAM}`: a color that could not be read, so it is written in the older version's form")),
             }
         }
     };
@@ -137,26 +137,25 @@ pub(crate) fn losses(font: &Font, version: u32) -> Vec<String> {
     });
     for (at, p) in font_level.chain(masters).filter(|(_, p)| p.name == PARAM && p.value.as_dict().is_some()) {
         if to_lists(&p.value).is_none() {
-            out.push(format!("{at}parameter `{PARAM}`: a dictionary whose colours format version {version} cannot list, written as read"));
+            out.push(format!("{at}parameter `{PARAM}`: a dictionary whose colors format version {version} cannot list, written as read"));
             continue;
         }
         let finer = finer_colours(&p.value);
         if finer > 0 {
-            out.push(format!("{at}parameter `{PARAM}`: colours finer than 8 bits, rounded ({finer})"));
+            out.push(format!("{at}parameter `{PARAM}`: colors finer than 8 bits, rounded ({finer})"));
         }
         let parts = dropped(&p.value);
         if !parts.is_empty() {
-            out.push(format!("{at}parameter `{PARAM}`: {} (format version {version} stores only the colours)", parts.join(", ")));
+            out.push(format!("{at}parameter `{PARAM}`: {} (format version {version} stores only the colors)", parts.join(", ")));
         }
     }
     out
 }
 
 /// How many colours of a dictionary value have a component between two of the 256 steps the lists
-/// have. A step written with three decimals (`0.502`) is that step.
+/// have ([`crate::glyph::component_rounds`]).
 fn finer_colours(v: &Value) -> usize {
-    const STEP_AS_WRITTEN: f64 = 0.0006;
-    let between = |n: &Value| n.as_num().is_some_and(|n| (n.as_f64() - (n.as_f64() * 255.0).round() / 255.0).abs() > STEP_AS_WRITTEN);
+    let between = |n: &Value| n.as_num().is_some_and(|n| crate::glyph::component_rounds(n.as_f64()));
     let palettes = v.as_dict().and_then(|d| d.get("palettes")).and_then(Value::as_array).map_or(&[][..], |a| a.items.as_slice());
     let colours = palettes.iter().filter_map(|p| p.as_dict()?.get(COLORS)?.as_array()).flat_map(|a| a.items.iter());
     colours.filter(|c| c.as_array().is_some_and(|a| a.items.iter().any(between))).count()
@@ -191,7 +190,7 @@ fn dropped(v: &Value) -> Vec<String> {
     }
     let colour_names = top.get("names").and_then(Value::as_dict).map_or(0, |d| d.entries.len());
     if colour_names > 0 {
-        out.push(format!("colour names ({colour_names})"));
+        out.push(format!("color names ({colour_names})"));
     }
     let known = |k: &str| matches!(k, "name" | "backgroundStyle" | COLORS);
     let other_palette_keys = palettes.iter().filter_map(Value::as_dict).any(|d| d.entries.iter().any(|(k, _)| !known(k.as_str())));
