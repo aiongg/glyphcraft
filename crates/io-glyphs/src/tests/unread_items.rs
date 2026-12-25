@@ -240,6 +240,16 @@ fn a_value_list_that_cannot_be_read_is_named_before_values_replace_it() {
 }
 
 #[test]
+fn a_value_kept_whole_is_named_before_a_save_in_a_version_without_its_key() {
+    let text = replaced(V3, "name = Regular;\n", "name = Regular;\nstemValues = (\n10,\nodd\n);\n");
+    let mut font = read(&text).unwrap();
+    let named = |font: &Font| info_losses(font).iter().any(|l| l.contains("`stemValues`") && l.contains("does not read"));
+    assert!(!named(&font), "{:?}", info_losses(&font));
+    font.source.glyphs_version = Some(2);
+    assert!(named(&font), "{:?}", info_losses(&font));
+}
+
+#[test]
 fn a_value_list_that_cannot_be_read_is_named_once_a_definition_is_removed() {
     let text = replaced(V3, "name = Regular;\n", "name = Regular;\nstemValues = (\n10,\nodd\n);\n");
     let text = replaced(&text, "unitsPerEm", "stems = (\n{\nname = a;\n},\n{\nname = b;\n}\n);\nunitsPerEm");
