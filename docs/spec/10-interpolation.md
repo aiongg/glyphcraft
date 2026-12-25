@@ -593,7 +593,9 @@ master (`crates/interp/src/reach.rs`):
   axis goes past the last master or has a stated range and no mapping (its numbers are internal
   coordinates then), the axis is cut at the number, also where a master is drawn further out.
 - In both cases the exported static instances that lie beyond now are switched off for export, in the
-  same undo step. None is deleted, and one that lay beyond before stays as it was.
+  same undo step. None is deleted. One that lay beyond the masters before a master was removed, or
+  outside the axis before its end was typed, stays as it was; a typed end leaves out an instance inside
+  the axis also where no master reached it.
 - **A master placed further out** later has the axis go on to it, by the external values the instances up
   to there state, else on the line of the last two points. The instances stay switched off; the window
   offers to export them again.
