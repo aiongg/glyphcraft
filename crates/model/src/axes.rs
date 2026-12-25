@@ -593,6 +593,60 @@ pub fn mapping(font: &Font, i: usize) -> Mapping {
     mapping
 }
 
+/// How far apart two user values are at most that a person reads as one.
+const SAME_VALUE: f64 = 0.01;
+
+/// The design value of `user` by `pairs`, `(user, design)` sorted by user value. Beyond them their end segments go on.
+fn drawn_out(pairs: &[(f64, f64)], user: f64) -> f64 {
+    let end = match pairs {
+        [first, second, ..] if user < first.0 => Some((*second, *first)),
+        [.., second, last] if user > last.0 => Some((*second, *last)),
+        _ => None,
+    };
+    match end {
+        Some((from, to)) if from.0 != to.0 => to.1 + (user - to.0) * (to.1 - from.1) / (to.0 - from.0),
+        _ => piecewise_linear_map(user, pairs),
+    }
+}
+
+/// The design value on axis `i` at which `master`, once it is one of the masters of `font`, has the user value `user`. Its own
+/// value is kept where it has it there already.
+///
+/// The `Axis Mappings` parameter holds whatever masters the font has; the caller takes it as far as the new one. Every other
+/// map follows from the masters and the instances, so each place that may be right is tried with the master in the font: the
+/// others have to keep their user values too.
+pub fn design_for_user(font: &Font, i: usize, master: &Master, user: f64) -> f64 {
+    let own = design_value(&master.location, i);
+    let Some(axis) = font.axes.get(i).filter(|_| user.is_finite()) else { return own };
+    let tidy = |v: f64| (v * 100.0).round() / 100.0;
+    let map = mapping(font, i);
+    if mapping_parameter(font, &axis.tag).is_some_and(|pairs| !pairs.is_empty()) {
+        return if (map.to_user(own) - user).abs() < SAME_VALUE { own } else { tidy(drawn_out(map.pairs(), user)) };
+    }
+    let mut with = font.clone();
+    let mut off = |design: f64| {
+        let mut new = master.clone();
+        new.location = (0..font.axes.len()).map(|k| if k == i { design } else { design_value(&master.location, k) }).collect();
+        with.masters = font.masters.iter().cloned().chain([new]).collect::<Vec<_>>().into();
+        let then = mapping(&with, i);
+        let moved = |m: &Master| (then.to_user(design_value(&m.location, i)) - map.to_user(design_value(&m.location, i))).abs();
+        (then.to_user(design) - user).abs() + font.masters.iter().map(moved).sum::<f64>()
+    };
+    let instances = as_sorted_map(active_instances(font).map(|inst| (instance_user_value(font, i, inst), design_value(&inst.location, i))));
+    let by_instances = if instances.is_empty() { user } else { drawn_out(&instances, user) };
+    let mut best = (off(own), own);
+    for design in [by_instances, drawn_out(map.pairs(), user), user].map(tidy) {
+        if best.0 < SAME_VALUE {
+            break;
+        }
+        let there = off(design);
+        if there < best.0 {
+            best = (there, design);
+        }
+    }
+    best.1
+}
+
 /// Where an instance sits on axis `i` in user coordinates once the axis is mapped: its location
 /// through [`mapping`]; its own weight or width class or `Axis Location` on a weight or width axis
 /// whose map does not come from all the instances, as glyphsLib keeps those classes apart.
