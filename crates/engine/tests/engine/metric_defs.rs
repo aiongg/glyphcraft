@@ -280,6 +280,18 @@ fn truetype_instructions_follow_the_definitions_they_name() {
         run(&mut s, "edit.undo", json!({}));
         assert_eq!(kinds(&s), start, "{id}");
     }
+
+    s.edit("second master", |font| {
+        let mut m = font.default_master()?.clone();
+        (m.id, m.name) = ("m02".into(), "Bold".into());
+        Arc::make_mut(&mut font.masters).push(m);
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "font.master.setMetric", json!({"masters": ["m02"], "metric": "Cap Height", "zone": 0}));
+    assert_eq!(kinds(&s), start);
+    run(&mut s, "font.master.copyValues", json!({"from": "m02", "masters": ["m01"]}));
+    assert_eq!(kinds(&s)[..2], [zone(ZoneRef::Auto), zone(ZoneRef::Index(at(&s, "xHeight")))]);
 }
 
 /// The instructions name the main master's zones and stems, so they stay on theirs when another master becomes the main one.

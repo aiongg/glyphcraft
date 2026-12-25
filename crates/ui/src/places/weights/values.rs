@@ -96,7 +96,15 @@ fn show(ui: &mut Ui, mut state: Copying, cx: &mut PlaceCx<'_>) -> Option<Copying
     let from = picked.or_else(|| at.checked_sub(1).and_then(|i| font.masters.get(i))).or_else(|| others().next())?;
     let differ: Vec<MasterValues> = MasterValues::ALL.into_iter().filter(|kind| kind.differ(font, from, to)).collect();
     let chosen: Vec<&str> = differ.iter().filter(|kind| !state.without.contains(kind)).map(|kind| kind.name()).collect();
-    let choices: Vec<Choice<String>> = others().map(|m| Choice::new(m.id.clone(), font.master_label(m))).collect();
+    let choices: Vec<Choice<String>> = others()
+        .map(|m| {
+            let name = font.master_label(m);
+            let choice = Choice::new(m.id.clone(), name);
+            // Two of one name are told apart by their places in the list of masters.
+            let place = font.masters.iter().position(|other| other.id == m.id).unwrap_or_default() + 1;
+            if others().filter(|other| font.master_label(other) == name).count() > 1 { choice.note(place.to_string()) } else { choice }
+        })
+        .collect();
     let title = words.title.fill(&[("name", font.master_label(to))]);
 
     let (done, closed) = dialog::show(ui, "masters.values", &title, WIDE, |ui| {

@@ -129,6 +129,8 @@ pub struct More {
     offer: Option<String>,
     /// The row that a command is adding. The way leads to it once it is there, and until then nothing is offered.
     adding: Option<String>,
+    /// One was led to the names of axis values, and the font has no axes: a line says so.
+    no_axes: bool,
 }
 
 /// Everything `scope` takes, by name in the language of `t`.
@@ -225,6 +227,7 @@ impl More {
     fn turned(&mut self) {
         self.offer = None;
         self.adding = None;
+        self.no_axes = false;
     }
 
     /// The masters or styles the rows are of; `None` where the font has none.
@@ -324,9 +327,14 @@ impl More {
                     for list in FontList::ALL {
                         let sought = fields.sought() == Some(list.key());
                         if !list.shows(has_axes) {
-                            if sought {
-                                fields.found();
-                                fields.refuse(LISTS, words.no_axes.as_str());
+                            // The way led here in a font without axes.
+                            self.no_axes |= sought;
+                            if self.no_axes {
+                                let line = panel::one(ui);
+                                if fields.reach(ui, list.key(), line) {
+                                    fields.found();
+                                }
+                                kit::lay_line(ui, line.left_center(), words.no_axes.as_str(), font(part::TEXT), Look::of(ui).quiet, line.width());
                             }
                             continue;
                         }

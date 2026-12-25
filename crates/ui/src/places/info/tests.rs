@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use super::{OWN, Page, Where, asked};
 use crate::panels::font_info::font_lists::{FontList, FontListWords};
-use crate::places::testing::{chord, element, enter, found, go, key, press, started, steps};
+use crate::places::testing::{chord, element, enter, font_at, found, go, key, press, started, started_with, steps};
 use crate::testing::TestApp;
 
 fn open(params: Value) -> TestApp {
@@ -215,6 +215,16 @@ fn the_sections_of_all_parameters_are_found() {
             assert!(found(&mut t, plus).is_some(), "{typed}");
         }
     }
+}
+
+#[test]
+fn a_font_without_axes_says_why_it_has_no_names_for_their_values() {
+    let mut t = started_with(font_at(&[], &[&[]]));
+    t.ok("engine.execute", json!({"command": "font.info", "params": {}}));
+    t.frames(5);
+    enter(&mut t, "Find field", "stat");
+    t.frames(3);
+    assert!(t.frames.texts().iter().any(|run| run.text == "The font has no axes."));
 }
 
 /// A parameter is found by the name another format gives it, added to the style, and its value typed in its row.

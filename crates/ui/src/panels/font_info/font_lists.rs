@@ -12,7 +12,7 @@
 use craft::ui::contract::{Props as _, Show as _, ShowContainer as _, TooltipSpec};
 use craft::ui::display::{Shade, Text};
 use craft::ui::layout_components::Row;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, Label};
 use egui::Ui;
 use serde_json::json;
 
