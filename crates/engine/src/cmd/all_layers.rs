@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use super::layer_display::{canvas_outline, resolved};
 use super::layers::{kind, palette_order};
 use super::masters::stroke_colors;
-pub use super::node::{LayerMatch, Takers, layer_match, moves, takers};
+pub use super::node::{LayerMatch, Takers, layer_match, takers};
 use super::*;
 use crate::params::{Params, TargetKind, Targets};
 

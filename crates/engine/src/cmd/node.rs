@@ -29,8 +29,9 @@ use serde_json::{Map, Value, json};
 
 pub use self::added::{Takers, takers};
 pub(super) use self::added::{before as before_added, carry as carry_added};
+pub(super) use self::matching::moves;
 pub(super) use self::matching::{Differs, Plan, TOGETHER, differs, differs_from, is_together, undo_label};
-pub use self::matching::{LayerMatch, layer_match, moves};
+pub use self::matching::{LayerMatch, layer_match};
 use self::moving::Mode;
 pub(super) use self::ops::{close as close_open_path, coincide, join as join_open_paths, keep_tangents, reversed, segments_of_handles};
 use super::common::{grid, locked_entry, report_locked};
