@@ -36,7 +36,7 @@ const NAME_RECORDS: &str = "openTypeNameRecords";
 const FOND_NAME: &str = "macintoshFONDName";
 
 /// How a name holds the family name.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Form {
     /// A name for people.
     Plain,
@@ -88,6 +88,13 @@ fn form_of_id(id: u16) -> Option<Form> {
 /// [`form_of_id`] of a Name Table Entry with the numbers `head` before its semicolon.
 fn form_of_entry(head: &str) -> Option<Form> {
     form_of_id(crate::value::entry_number(head.split_whitespace().next()?)?)
+}
+
+/// The language of a Name Table Entry with the numbers `head`, or of a record with these numbers; `None` where it is
+/// English or not stated, so that the name stands for all languages.
+fn entry_language(platform: Option<u16>, language: Option<u16>) -> Option<String> {
+    let (platform, language) = (platform?, language?);
+    (!matches!((platform, language), (0, _) | (1, 0) | (3, 0x409))).then(|| format!("language {language}"))
 }
 
 /// The family name as names of `form` hold it.
@@ -204,6 +211,9 @@ fn each(properties: &mut Properties, params: &mut Params, user_data: &mut UserDa
             let new = if p.name == NAME_ENTRY {
                 let Some((head, name)) = text.split_once(';') else { return };
                 let Some(form) = form_of_entry(head) else { return };
+                let number = |at: usize| head.split_whitespace().nth(at).and_then(crate::value::entry_number);
+                let own = entry_language(number(1), number(3));
+                let language = language.or(own.as_deref());
                 let new = change(&Kept { form, key: NAME_ENTRY, language, text: name.trim().to_string(), off });
                 new.map(|new| format!("{head}; {new}"))
             } else {
@@ -231,25 +241,32 @@ fn each(properties: &mut Properties, params: &mut Params, user_data: &mut UserDa
         }
     }
     if let Some((_, Value::Dict(info))) = user_data.0.entries.iter_mut().find(|(key, _)| key.as_str() == PUBLIC_INFO) {
-        let mut ask = |form: Form, key: &str, value: &mut Value| {
+        let mut ask = |form: Form, key: &str, language: Option<&str>, value: &mut Value| {
             let Value::String(text) = &*value else { return };
-            let new = change(&Kept { form, key, language: None, text: text.as_str().to_string(), off: false });
+            let new = change(&Kept { form, key, language, text: text.as_str().to_string(), off: false });
             if let Some(new) = new {
                 *value = Value::String(Str::new(new));
             }
         };
         for (key, value) in &mut info.entries {
             if let Some(form) = form_of(key.as_str()) {
-                ask(form, key.as_str(), value);
+                ask(form, key.as_str(), None, value);
             } else if key.as_str() == NAME_RECORDS
                 && let Value::Array(records) = value
             {
                 for record in &mut records.items {
                     let Value::Dict(record) = record else { continue };
-                    let id = record.get("nameID").and_then(Value::as_num).map(|id| id.as_f64());
-                    let form = (0..=25).find(|known| id == Some(f64::from(*known))).and_then(form_of_id);
+                    let number = |key: &str| {
+                        let v = record.get(key).and_then(Value::as_num)?.as_f64();
+                        // Compared below, so only a value that converts exactly is taken.
+                        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                        let whole = v as u16;
+                        (f64::from(whole) == v).then_some(whole)
+                    };
+                    let form = number("nameID").and_then(form_of_id);
+                    let language = entry_language(number("platformID"), number("languageID"));
                     if let (Some(form), Some(name)) = (form, record.get_mut("string")) {
-                        ask(form, NAME_RECORDS, name);
+                        ask(form, NAME_RECORDS, language.as_deref(), name);
                     }
                 }
             }
@@ -272,14 +289,15 @@ fn look_at(properties: &Properties, params: &Params, user_data: &UserData, look:
     });
 }
 
-/// What tells a kept name from the others of its font, master or export entry: key, language and text.
-type NameId = (String, Option<String>, String);
+/// What tells a kept name from the others of its font, master or export entry: form, key, language and text. Names with one
+/// key can have several forms: the entries and records of the name table do.
+type NameId = (Form, String, Option<String>, String);
 
 /// The places [`each`] reads.
 type Places<'a> = (&'a Properties, &'a Params, &'a UserData);
 
 fn id_of(name: &Kept<'_>) -> NameId {
-    (name.key.to_string(), name.language.map(str::to_string), name.text.clone())
+    (name.form, name.key.to_string(), name.language.map(str::to_string), name.text.clone())
 }
 
 /// `language`, unless it stands for all languages.
@@ -545,6 +563,37 @@ mod tests {
         assert_eq!(font.info.properties.value(FAMILY_NAMES), Some("News Text"));
     }
 
+    /// The entries and records of the name table share a key, and a font of one style can have its family name in several of them.
+    #[test]
+    fn each_name_of_the_name_table_gets_the_family_in_its_own_form() {
+        use glyphcraft_model::plist::{Dict, Number};
+        let record = |id: i64| {
+            let mut record = Dict::new();
+            record.insert("nameID", Value::Number(Number::int(id)));
+            record.insert("string", Value::String("News".into()));
+            Value::Dict(record)
+        };
+        for ids in [[1, 6], [6, 1]] {
+            let mut before = Font { family_name: "News".into(), ..Font::default() };
+            let info = Arc::make_mut(&mut before.info);
+            for id in ids {
+                info.params.0.push(Param::new(NAME_ENTRY, Value::String(format!("{id} 3 1 1033; News").into())));
+            }
+            let mut stated = Dict::new();
+            stated.insert(NAME_RECORDS, Value::Array(Array { items: ids.map(record).to_vec(), ..Default::default() }));
+            info.user_data.0.insert(PUBLIC_INFO, Value::Dict(stated));
+            let mut font = Font { family_name: "Lector Pro".into(), ..before.clone() };
+            assert_eq!(follow(&before, &mut font), Vec::<String>::new());
+            let wanted = ids.map(|id| if id == 6 { "LectorPro" } else { "Lector Pro" });
+            let entries: Vec<&str> = font.info.params.all(NAME_ENTRY).filter_map(Value::as_str).filter_map(|e| Some(e.split_once("; ")?.1)).collect();
+            assert_eq!(entries, wanted);
+            let stated = font.info.user_data.get(PUBLIC_INFO).and_then(Value::as_dict).unwrap();
+            let records = stated.get(NAME_RECORDS).and_then(Value::as_array).unwrap();
+            let texts: Vec<&str> = records.items.iter().filter_map(|r| r.as_dict()?.get("string")?.as_str()).collect();
+            assert_eq!(texts, wanted);
+        }
+    }
+
     #[test]
     fn font_info_names_what_does_not_go_with_the_family_name() {
         let mut font = Font { family_name: "Lato Light".into(), ..Font::default() };
@@ -561,6 +610,13 @@ mod tests {
         let mut cut = long.clone();
         Arc::make_mut(&mut cut.info).properties.set("postscriptFontName", &format!("{}-Bold", "B".repeat(58)), false);
         assert_eq!(apart(&cut), None, "a family name cut short for the length of a PostScript name");
+        // Another spelling in another language is no fault; the English name is judged.
+        let mut entries = long.clone();
+        let params = &mut Arc::make_mut(&mut entries.info).params.0;
+        params.push(Param::new(NAME_ENTRY, Value::String("1 3 1 1041; ニュース".into())));
+        assert_eq!(apart(&entries), None);
+        Arc::make_mut(&mut entries.info).params.0.push(Param::new(NAME_ENTRY, Value::String("1 3 1 0x409; Other".into())));
+        assert!(apart(&entries).is_some_and(|said| said.contains("Name Table Entry `Other` of the font") && !said.contains("ニ")));
         for name in ["Other", "Latoya"] {
             Arc::make_mut(&mut font.masters)[0].properties.set("preferredFamilyNames", name, true);
             let said = apart(&font).unwrap();
