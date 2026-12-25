@@ -335,6 +335,36 @@ mod tests {
         assert_eq!(app.view.compare_fonts, before);
     }
 
+    /// An earlier font that is not compared closes while the panels show: Use Left still writes into the font shown on the
+    /// right, and a glyph of Compare Family opens in the font of its column.
+    #[test]
+    fn the_compare_panels_keep_their_fonts_when_an_earlier_one_closes() {
+        let mut session = Session::new();
+        for (family, width) in [("Decoy", 500.0), ("Left", 600.0), ("Right", 640.0), ("Last", 700.0)] {
+            let mut font = Font::new(family);
+            font.glyph_mut("A").unwrap().layer_mut("m01").unwrap().width = width;
+            session.add_document(font, None).unwrap();
+        }
+        let ids: Vec<u64> = session.documents().iter().map(|d| d.id).collect();
+        let mut app = GlyphCraftApp::with_edit_tab(session, Arc::new(Host::builder(APP).build()));
+        app.run_now(shell("edit.compareFonts", json!({"left": {"document": 1}, "right": {"document": 2}})), false).unwrap();
+        app.run_now(shell("compareFonts.setView", json!({"selected": {"category": "glyph", "key": "A"}})), false).unwrap();
+        app.run_now(shell("edit.compareFamily", json!({})), false).unwrap();
+
+        app.run_now(Msg::run("document.activate", json!({"index": 0})), false).unwrap();
+        app.run_now(Msg::run("file.close", json!({"discard": true})), false).unwrap();
+        assert_eq!(app.session.documents().iter().map(|d| d.id).collect::<Vec<_>>(), ids[1..]);
+
+        let msg = crate::panels::compare_fonts::use_command(&app.models.compare_fonts, true).expect("the row is still selected");
+        app.run_now(msg, false).unwrap();
+        let widths: Vec<f64> = app.session.documents().iter().map(|d| d.font.glyph("A").unwrap().layer("m01").unwrap().width).collect();
+        assert_eq!(widths, [600.0, 600.0, 700.0], "Right takes the width of Left, and Last keeps its own");
+
+        let column = app.models.compare_family.columns.iter().find(|c| c.document == ids[2]).expect("the column of Right").document;
+        app.run_now(shell("compareFamily.openGlyph", json!({"document": doc_ref::of(column), "glyph": "A"})), false).unwrap();
+        assert_eq!(app.session.active().unwrap().id, ids[2]);
+    }
+
     /// Window › Panels opens the compare panels on the open fonts, as their own commands do.
     #[test]
     fn the_panels_menu_starts_the_compare_panels_on_the_open_fonts() {

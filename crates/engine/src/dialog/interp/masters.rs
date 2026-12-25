@@ -9,8 +9,8 @@
 //! | `fontInfo.stemScope` | `font.stems.set`: the stem's glyph scope | `{stem: index}` |
 //!
 //! A scope is a glyph predicate, as smart filters write them (`script == "greek"`); an emptied name or scope removes
-//! it. Add Other Font's checkbox words are `<document position>/<master index>`: `ui.dialog.set {field: "sources",
-//! value: ["1/0"]}` ticks the first master of the second document.
+//! it. Add Other Font's checkbox words are the open font's reference, `/` and the master's id: `ui.dialog.set {field:
+//! "sources", value: ["document:2/m01"]}` ticks the master `m01` of the font `document:2`.
 
 use crate::cmd::masters::MASTER_ICONS;
 use crate::{Session, doc_ref};
