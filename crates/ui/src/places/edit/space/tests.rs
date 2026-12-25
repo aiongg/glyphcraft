@@ -783,10 +783,10 @@ fn a_drag_changes_each_drawing_by_its_own_key() {
                     assert_eq!(left(&s, &ids[i]), before[i] + more, "{say}");
                     let key = match drawings[i] {
                         Some("n") => Some((Scope::Local, if reached[i] { "more" } else { "same" })),
-                        Some(_) => Some((Scope::Local, "times")).filter(|_| !reached[i] || gives_way),
+                        Some(_) => (!reached[i] || gives_way).then_some((Scope::Local, "times")),
                         None => match letters {
                             Some("n") => Some((Scope::Glyph, if moves { "more" } else { "same" })),
-                            Some(_) => Some((Scope::Glyph, "times")).filter(|_| !released),
+                            Some(_) => (!released).then_some((Scope::Glyph, "times")),
                             None => None,
                         },
                     };

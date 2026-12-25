@@ -113,7 +113,7 @@ fn loop_at(x: f64, gap: f64) -> Path {
         (-200.0, 110.0),
         (-110.0, 0.0),
     ];
-    let kind = |i: usize| if i % 3 == 0 { NodeKind::Curve } else { NodeKind::OffCurve };
+    let kind = |i: usize| if i.is_multiple_of(3) { NodeKind::Curve } else { NodeKind::OffCurve };
     let mut nodes: Vec<Node> = points.iter().enumerate().map(|(i, &(px, y))| Node::new(px + x, y, kind(i))).collect();
     nodes[0].set_super_smooth(true);
     Path::new(true, nodes)

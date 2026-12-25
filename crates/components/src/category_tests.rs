@@ -56,6 +56,7 @@ fn the_category_the_alignment_and_the_anchor_decide_what_moves() {
         ("n", Some("Symbol"), false),
     ];
     // `_top` finds the `top` of `A`; nothing offers `ogonek`.
+    #[allow(clippy::type_complexity)]
     let anchors: [(&str, &[(&str, f64, f64)]); 3] = [("held", &[("_top", 10.0, 20.0)]), ("lost", &[("_ogonek", 10.0, 20.0)]), ("bare", &[])];
     for (name, category, plain) in kinds {
         for (hold, own) in anchors {

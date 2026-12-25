@@ -834,7 +834,7 @@ fn the_direction_shows_on_every_long_segment_and_a_fault_shows_by_itself() {
 /// A closed path of two curves that meet at the node 3, and a line back.
 fn bowl(marked: bool, handle: f64) -> ModelShape {
     let points = [(-300.0, 300.0), (-300.0, 120.0), (-100.0, 0.0), (0.0, 0.0), (handle, 0.0), (400.0, 150.0), (400.0, 400.0)];
-    let kind = |n: usize| if n % 3 == 0 { NodeKind::Curve } else { NodeKind::OffCurve };
+    let kind = |n: usize| if n.is_multiple_of(3) { NodeKind::Curve } else { NodeKind::OffCurve };
     let mut nodes: Vec<Node> = points.iter().enumerate().map(|(n, &(x, y))| Node::new(x, y, kind(n))).collect();
     nodes[0].kind = NodeKind::Line;
     nodes[3].smooth = true;

@@ -95,6 +95,7 @@ pub struct FeatureWork {
     /// The draft last seen with what a check of it reads, and the time the two were first seen.
     seen: Option<((FeatureDraft, CheckOn), f64)>,
     /// The check under way, and what it checks.
+    #[allow(clippy::type_complexity)]
     check: Option<((FeatureDraft, CheckOn), Landing<Result<Value, String>>)>,
     /// What the answer in `FeaturesView::checked` was read from.
     checked_on: Option<CheckOn>,

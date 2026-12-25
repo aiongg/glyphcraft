@@ -281,7 +281,7 @@ fn a_pick_stays_with_its_thing_through_every_kind_of_change() {
         }
 
         let (mut case, it) = Case::new(&thing);
-        let left = Some(it.as_str()).filter(|_| thing.waits);
+        let left = thing.waits.then_some(it.as_str());
         for command in [&thing.goes, &undo(1), &redo(1)] {
             case.run(command);
             case.is(left, &format!("it goes: {}", command.0));

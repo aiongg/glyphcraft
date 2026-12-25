@@ -306,6 +306,7 @@ pub fn lay(stack: &Stack, trial: Option<&Trial>, around: Option<&Around>, cx: &m
     {
         *slot = Some(tried(row, &trial.shaper, &row.view)).filter(|line| line.error.is_none());
     }
+    #[allow(clippy::type_complexity)]
     let mut heights: Vec<(&WeightKey, Rc<Vec<f64>>, Rc<Vec<(f64, f64)>>)> = Vec::new();
     let mut out = Laid::default();
     let mut y = 0.0;
