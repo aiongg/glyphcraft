@@ -410,6 +410,29 @@ fn a_disabled_master_does_not_shape_the_sources_at_intermediate_layers() {
     }
 }
 
+/// Overlaps stay in a variable font, those between components too, and the flags say so.
+#[test]
+fn every_glyph_of_a_variable_font_has_its_overlap_flag() {
+    use skrifa::raw::tables::glyf::{CompositeGlyphFlags, Glyph};
+    let mut f = two_masters();
+    for layer in &mut f.glyph_mut("d").unwrap().layers {
+        layer.shapes.push(Shape::Component(Component::new("b", 40.0, 0.0)));
+    }
+    // Each component's flag, or the one flag of a simple glyph.
+    let flags = |bytes: &[u8], order: &[String], name: &str| -> Vec<bool> {
+        let font = FontRef::new(bytes).unwrap();
+        let gid = GlyphId::new(order.iter().position(|g| g == name).unwrap() as u32);
+        match font.loca(None).unwrap().get_glyf(gid, &font.glyf().unwrap()).unwrap().unwrap() {
+            Glyph::Simple(simple) => vec![simple.has_overlapping_contours()],
+            Glyph::Composite(c) => c.components().map(|c| c.flags.contains(CompositeGlyphFlags::OVERLAP_COMPOUND)).collect(),
+        }
+    };
+    let v = build(&f, None).compiled;
+    assert_eq!((flags(&v.bytes, &v.glyph_order, "a"), flags(&v.bytes, &v.glyph_order, "d")), (vec![true], vec![true, false]));
+    let thin = crate::compile(&f, &Target::Master("thin".into()), Flavour::TrueType, &Options::default()).unwrap();
+    assert_eq!((flags(&thin.bytes, &thin.glyph_order, "a"), flags(&thin.bytes, &thin.glyph_order, "d")), (vec![false], vec![false, false]));
+}
+
 /// The glyph order that TTFAutohint control text reads is the one of the font it is for, a setting's too.
 #[test]
 fn the_exported_order_of_a_setting_is_the_one_of_its_variable_font() {
