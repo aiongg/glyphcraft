@@ -1105,11 +1105,9 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
         } else {
             change_params(&mut st, spec, map)?;
         }
-        match (before, &st.form) {
-            (Some(before), Some(form)) => {
-                let keys: Vec<String> = if replace { form.values.keys().cloned().collect() } else { map.keys().cloned().collect() };
-                st.give(&keys, &before);
-            }
+        let keys = st.form.as_ref().map(|form| if replace { &form.values } else { map }).map(|given| given.keys().cloned().collect::<Vec<_>>());
+        match (before, keys) {
+            (Some(before), Some(keys)) => st.give(&keys, &before),
             // The rest of a request's text stays the request's when the person changes a key in it.
             _ if replace || !Reader::here().is_free() => st.give(&[JSON_KEY.to_string()], &Map::new()),
             _ => {}

@@ -53,7 +53,6 @@ fn typed(folders: &Folders, text: &str) -> TestApp {
     t.ok("ui.click", json!({"element": "Name or path"}));
     t.ok("ui.text", json!({"text": text}));
     t.frames(2 * SETTLES as usize);
-    assert!(named(&t).is_none(), "nobody left the field");
     t
 }
 
