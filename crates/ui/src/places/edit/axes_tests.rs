@@ -480,6 +480,81 @@ fn of_several_lines_with_the_same_word_the_one_at_the_place_is_taken() {
     }
 }
 
+/// A master chosen in another place without a letter moves the line in use, whatever letter one was at there before; with none in
+/// use it moves none. A letter opened from there with a tool comes at that master.
+#[test]
+fn a_master_chosen_in_another_place_is_for_the_line_in_use() {
+    let line = |at: [f64; 2]| json!({"text": "no", "size": 30.0, "weight": {"name": "", "at": at, "axes": true}});
+    let texts = json!({"texts": PLACES.map(line)});
+    let there = |first: [f64; 2]| [first, PLACES[1], PLACES[2]].map(|at| at.to_vec()).to_vec();
+    for (none, pressed, tool) in [(false, "", ""), (false, "n", ""), (true, "", ""), (true, "", "space"), (true, "", "kern"), (false, "", "space")] {
+        let mut t = opened(optical(), &texts, json!({"glyph": "n"}));
+        if none {
+            click_empty(&mut t);
+        }
+        go(&mut t, json!({"place": "glyphs"}));
+        t.frames(4);
+        for name in ["h", pressed].iter().filter(|_| !pressed.is_empty()) {
+            go(&mut t, json!({"place": "glyphs", "glyph": name}));
+            t.frames(3);
+        }
+        go(&mut t, json!({"place": "glyphs", "axes": {"wght": PLACES[1][0], "opsz": PLACES[1][1]}}));
+        t.frames(3);
+        assert_eq!(window(&t), PLACES[1]);
+        let at = if tool.is_empty() { json!({"place": "edit"}) } else { json!({"place": "edit", "tool": tool, "glyph": "n", "fit": false}) };
+        go(&mut t, at);
+        t.frames(8);
+        let moves = !none && tool.is_empty();
+        assert_eq!(lines(&t), there(if moves { PLACES[1] } else { PLACES[0] }), "none in use: {none}, pressed: {pressed}, tool: {tool}");
+        if moves || !tool.is_empty() {
+            assert_eq!(window(&t), PLACES[1], "none in use: {none}, tool: {tool}");
+        }
+    }
+}
+
+/// A drawing at another optical size is opened as itself, though the row of weights has another one at the same place in it.
+#[test]
+fn a_drawing_beside_the_row_is_the_one_that_opens() {
+    let line = |at: [f64; 2]| json!({"text": "no", "size": 30.0, "weight": {"name": "", "at": at, "axes": true}});
+    let mut t = opened(optical(), &json!({"texts": PLACES.map(line)}), json!({"glyph": "n"}));
+    for (master, at, lines_then) in [("m05", PLACES[2], PLACES), ("m03", [100.0, 6.0], [PLACES[0], PLACES[1], [100.0, 6.0]])] {
+        let mut places = t.app.places.take().unwrap();
+        places.with(&mut t.app, false, |_, cx| {
+            cx.hold_drawing(master);
+            cx.open_in_edit(crate::places::Seen::letter(&Arc::from("n")));
+        });
+        t.app.places = Some(places);
+        t.frames(8);
+        assert_eq!((window(&t), lines(&t)), (at.to_vec(), lines_then.map(|at| at.to_vec()).to_vec()), "{master}");
+    }
+}
+
+/// A line taken into use, or a letter held, in the Edit of the other side: this one shows the letter there too, in a line of its
+/// own or in one that is offered, and moves no line. It gives the other side nothing to follow.
+#[test]
+fn a_line_taken_into_use_on_the_other_side_moves_none_here() {
+    let mut texts = three();
+    texts["texts"][2]["text"] = json!("nH");
+    let (mut t, mut canvas, ids) = canvas(&texts);
+    pass(&mut t, |cx| canvas.hold(first(ids[0]), cx));
+    for nth in [1, 2, 0, 0] {
+        pass(&mut t, |cx| {
+            let view = canvas.stands.view(&At { name: String::new(), location: PLACES[nth].to_vec() }, cx);
+            cx.hold_line(&view);
+        });
+        for _ in 0..3 {
+            pass(&mut t, |cx| {
+                let asked = cx.focus.asked;
+                canvas.follow(false, false, cx);
+                assert_eq!((here(cx).0, &*cx.focus.glyph, cx.focus.asked), (PLACES[nth].to_vec(), "n", asked), "line {nth}");
+            });
+        }
+        assert_eq!(of(&canvas)[..3], PLACES.map(|at| at.to_vec()), "line {nth}");
+        // The second line has no n.
+        assert_eq!(canvas.in_use(), if nth == 1 { canvas.strip_id() } else { Some(ids[nth]) }, "line {nth}");
+    }
+}
+
 /// Two linked sides that both show Edit hold the same letter at the same place, each in its own line there.
 #[test]
 fn two_linked_sides_with_edit_move_no_line_of_each_other() {
@@ -505,11 +580,15 @@ fn two_linked_sides_with_edit_move_no_line_of_each_other() {
 fn a_line_that_is_led_somewhere_keeps_the_held_letter() {
     let weight = |v: f64| json!({"weight": {"name": "", "at": [v, 18.0], "axes": true}});
     let mut texts = three();
-    texts["texts"][0]["text"] = json!("n\nh");
     texts["texts"][0]["lines"] = json!({"0": weight(100.0), "1": weight(900.0)});
     texts["texts"][1]["text"] = json!("hh");
-    let (mut t, mut canvas, ids) = canvas(&texts);
-    pass(&mut t, |cx| {
+    // The other row has another letter there, or the same one in another word.
+    for text in ["n\nh", "no\nnh"] {
+        texts["texts"][0]["text"] = json!(text);
+        let (mut t, mut canvas, ids) = canvas(&texts);
+        pass(&mut t, |cx| led(&mut canvas, &ids, cx));
+    }
+    fn led(canvas: &mut Canvas, ids: &[TextId], cx: &mut PlaceCx<'_>) {
         canvas.hold(first(ids[0]), cx);
         let there = canvas.stands.view(&At { name: String::new(), location: vec![900.0, 18.0] }, cx);
         canvas.lead_to(&there, cx);
@@ -522,7 +601,7 @@ fn a_line_that_is_led_somewhere_keeps_the_held_letter() {
         let here = cx.view.clone();
         assert!(canvas.go_at("h", &here, cx));
         assert_eq!(canvas.held_spot(), Some(second), "not the first h of the line");
-    });
+    }
 }
 
 /// Undo of a drawing out of sight goes to the line that stands at that drawing, and leads no other line there: not the one in use,

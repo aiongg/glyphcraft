@@ -352,7 +352,9 @@ impl Weights {
         }
         if canvas.double_clicked() {
             let layer = cell.column.layer().map(str::to_string);
-            cx.open_in_edit(Seen { layer, ..Seen::letter(&cx.focus.glyph) });
+            // A drawing that lies beside the row.
+            let place = (cell.column.row.is_none() && layer.is_some()).then(|| cell.column.weight.location.clone());
+            cx.open_in_edit(Seen { layer, place, ..Seen::letter(&cx.focus.glyph) });
         }
     }
 

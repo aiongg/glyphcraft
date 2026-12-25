@@ -374,7 +374,9 @@ impl Marks {
             match by {
                 By::Base => {
                     self.base = base;
-                    cx.hold(&self.base);
+                    if self.base != cx.focus.glyph {
+                        cx.hold(&self.base);
+                    }
                 }
                 By::Mark => self.mark = mark,
             }

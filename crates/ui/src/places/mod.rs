@@ -392,8 +392,21 @@ pub struct Focus {
     /// The place in the row of weights of this side of the window. Another row has another weight there: what is remembered
     /// of the weight goes by [`View::key`].
     pub weight: usize,
-    /// Counts up whenever somebody asks for a letter, the held one too: with another weight, that asks for the letter there.
+    /// Why the window holds this letter at this weight, for a place that has several lines to show it in.
+    pub why: Why,
+    /// Counts the times a letter was asked for or a line taken into use, also where the window had both already.
     pub asked: u64,
+}
+
+/// What last led the window to a letter or a weight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Why {
+    /// A letter was asked for, at the weight the window has since: in the Edit of this slot, or outside Edit.
+    Letter(Option<Id>),
+    /// A weight was chosen and no letter with it: on the strip, in a list of masters, in a field for an axis.
+    Weight,
+    /// A line in Edit was taken into use, which stands there.
+    Line,
 }
 
 /// What a person looked at in a place when they ask for a letter to be drawn ([`PlaceCx::open_in_edit`]).
@@ -657,7 +670,9 @@ impl PlaceCx<'_> {
         if let Some(layer) = seen.layer {
             put(&mut at, "layer", json!(layer));
         }
-        if let Some(place) = seen.place {
+        // A drawing beside the row that is held in the same pass: the row goes there first, and the place in it is another one.
+        let pending = self.asks.iter().rev().find_map(|ask| if let Ask::Stand(place) = ask { Some(place.clone()) } else { None });
+        if let Some(place) = seen.place.or(pending) {
             put(&mut at, STAND, json!(place));
         }
         self.go(edit::DEF.id, at);
@@ -705,11 +720,22 @@ impl PlaceCx<'_> {
         if self.view.doc.font.glyph(name).is_none() {
             return;
         }
-        self.focus.asked = self.focus.asked.wrapping_add(1);
+        self.note(Why::Letter((self.place == edit::DEF.id).then_some(self.slot)));
         if *self.focus.glyph != *name {
             self.end();
             self.focus.glyph = name.into();
         }
+    }
+
+    fn note(&mut self, why: Why) {
+        (self.focus.why, self.focus.asked) = (why, self.focus.asked.wrapping_add(1));
+    }
+
+    /// [`PlaceCx::hold_view`] of a line in Edit that is taken into use: nobody asked for the held letter there or chose the
+    /// weight for another line.
+    pub fn hold_line(&mut self, view: &View) {
+        self.note(Why::Line);
+        self.hold_view(view);
     }
 
     /// Holds a weight of the row, by its place there. [`PlaceCx::view`] is at that weight from then on.

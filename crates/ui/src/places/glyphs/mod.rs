@@ -379,11 +379,21 @@ impl Glyphs {
 
     /// Makes `names` the chosen letters, `lead` the one the right pane shows.
     fn choose(&mut self, names: Vec<Arc<str>>, lead: &Arc<str>, cx: &mut PlaceCx<'_>) {
+        cx.hold(lead);
+        self.mark(names, lead, cx);
+    }
+
+    /// The letter the window holds is the chosen one here too. Nobody asked for it.
+    fn take_over(&mut self, name: &Arc<str>, cx: &mut PlaceCx<'_>) {
+        self.anchor = Arc::clone(name);
+        self.mark(vec![Arc::clone(name)], name, cx);
+    }
+
+    fn mark(&mut self, names: Vec<Arc<str>>, lead: &Arc<str>, cx: &mut PlaceCx<'_>) {
         self.on = names.iter().cloned().collect();
         self.picked = names;
         self.lead = Arc::clone(lead);
         self.lead_at = self.grid.place_of(lead).unwrap_or(self.lead_at);
-        cx.hold(lead);
         self.held = Arc::clone(&cx.focus.glyph);
         self.tell(cx);
     }
@@ -689,7 +699,7 @@ impl Glyphs {
             if focus.is_empty() {
                 self.tell(cx);
             } else {
-                self.choose_one(&focus, cx);
+                self.take_over(&focus, cx);
             }
             return;
         }
@@ -701,7 +711,7 @@ impl Glyphs {
                 None => self.held = focus,
             }
         } else if focus != self.held {
-            self.choose_one(&focus, cx);
+            self.take_over(&focus, cx);
             self.reveal(&focus, width, cx, words, kinds);
             self.lead_at = self.grid.place_of(&focus).unwrap_or(0);
         }

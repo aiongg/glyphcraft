@@ -71,7 +71,7 @@ use super::shared::scripts::first_letter;
 use super::shared::store::{Store, View};
 use super::shared::weights::{self, nearest_along};
 use super::tokens::{Look, gap, size};
-use super::{Ask, Focus, Parts, Place, PlaceCx, PlaceDef, Press, Question, def};
+use super::{Ask, Focus, Parts, Place, PlaceCx, PlaceDef, Press, Question, Why, def};
 use super::{info, moved, used};
 use crate::app::{GlyphCraftApp, Msg, Preview, timing};
 
@@ -137,7 +137,7 @@ impl Slot {
             id: Id::unique(("places.slot", n)),
             place,
             made: BTreeMap::new(),
-            focus: Focus { glyph: "".into(), weight: 0, asked: 0 },
+            focus: Focus { glyph: "".into(), weight: 0, why: Why::Weight, asked: 0 },
             parts: Parts::ALL,
             blend: blend::Blend::default(),
         };
@@ -450,6 +450,9 @@ impl Places {
             if self.apart.take().is_some()
                 && let Some(second) = &mut self.second
             {
+                // Its lines go nowhere for this. Each side counted for itself.
+                let asked = self.first.focus.asked.max(second.focus.asked).wrapping_add(1);
+                (self.first.focus.why, self.first.focus.asked) = (Why::Line, asked);
                 second.focus = self.first.focus.clone();
             }
         } else if self.apart.is_none() {
@@ -830,6 +833,7 @@ impl Places {
         let mut made = slot.made.remove(place)?;
         // A linked second place reads and changes the first one's letter and weight.
         let mut focus = if second && linked { self.first.focus.clone() } else { slot.focus.clone() };
+        let (asked, weight) = (focus.asked, focus.weight);
         let mut asks = Vec::new();
         let mut change = self.change;
         let (out, ended, doc) = {
@@ -859,11 +863,17 @@ impl Places {
             (out, cx.ended, cx.view.doc)
         };
         self.change = change;
+        // The place took hold of a weight of another row.
+        let turned = self.doc_of(second).is_some_and(|now| !now.stands_as(&doc));
+        if focus.asked == asked && (turned || focus.weight != weight) {
+            focus.why = Why::Weight;
+        }
+        // A letter that was asked for in this call is asked for where the row goes after it.
+        let letter = Some(focus.why).filter(|why| focus.asked != asked && matches!(why, Why::Letter(_)));
         let slot = if second { self.second.as_mut()? } else { &mut self.first };
         slot.made.insert(place, made);
         slot.focus = focus.clone();
-        // The place took hold of a weight of another row.
-        if self.doc_of(second).is_some_and(|now| !now.stands_as(&doc)) {
+        if turned {
             self.turn_to(second, doc);
         }
         if ended {
@@ -911,7 +921,14 @@ impl Places {
                         self.back = Some((second, place));
                     }
                 }
-                Ask::Stand(location) => self.stand(app, second, &location),
+                Ask::Stand(location) => {
+                    self.stand(app, second, &location);
+                    if let Some(letter) = letter {
+                        let linked = self.linked();
+                        let sides = std::iter::once((false, &mut self.first)).chain(self.second.as_mut().map(|slot| (true, slot)));
+                        sides.filter(|(side, _)| linked || *side == second).for_each(|(_, slot)| slot.focus.why = letter);
+                    }
+                }
                 Ask::Say(words) => {
                     let now = app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time));
                     self.say(app, now, words);

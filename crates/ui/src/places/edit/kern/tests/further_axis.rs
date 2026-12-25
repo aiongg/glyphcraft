@@ -170,3 +170,17 @@ fn the_order_by_value_is_that_of_the_held_stop() {
         assert_eq!(above, first, "{stop}: {tops:?}");
     }
 }
+
+/// A pair asked for at a weight where another row of its text stands is the one that is held, and not what that row has there.
+#[test]
+fn a_pair_is_held_where_another_row_of_its_text_stands() {
+    let at = |weight: f64| json!({"weight": {"name": "", "at": [weight, 100.0], "axes": true}});
+    let line = json!({"text": "no\nnh", "size": 60.0, "weight": at(100.0)["weight"], "lines": {"0": at(100.0), "1": at(900.0)}});
+    let mut s = two_axes();
+    s.execute("font.record.note", &json!({"name": RECORD, "value": {"texts": [line]}})).unwrap();
+    let mut t = opened_in(s, json!({"tool": "kern", "pair": ["n", "o"]}));
+    assert_eq!(field(&mut t, "Properties", Rect::NOTHING).2, -30.0);
+    go(&mut t, json!({"place": "edit", "tool": "kern", "pair": ["n", "o"], "axes": {"wght": 900.0}}));
+    t.frames(8);
+    assert_eq!(field(&mut t, "Properties", Rect::NOTHING).2, -10.0);
+}
