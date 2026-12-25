@@ -823,6 +823,23 @@ fn quitting_with_discard_closes_the_window_while_one_types() {
     }
 }
 
+/// The window doesn't close under Settings, so a request that quits then is refused and gives nothing up.
+#[test]
+fn a_request_can_not_quit_under_settings() {
+    let mut t = feature("ss01", "sub n by o;");
+    type_in_code(&mut t, "# typed");
+    let ask = |command: &str, params: Value| Msg::Shell(CommandRef::with_params(command, params));
+    t.app.run_now(ask("app.settings", json!({})), false).unwrap();
+    let before = held(&t).len();
+    let error = t.app.run_request(ask("app.quit", json!({"discard": true}))).unwrap_err();
+    assert!(error.contains("Settings are open"), "{error}");
+    assert_eq!((held(&t).len(), t.app.closing.quitting()), (before, false));
+    t.app.run_now(ask("app.settings", json!({"open": false})), false).unwrap();
+    t.frames(4);
+    t.app.run_request(ask("app.quit", json!({"discard": true}))).unwrap();
+    assert!(t.app.closing.quitting());
+}
+
 /// Typed code its entry refuses is asked about also with `discard`, and the reply says so; the answer quits.
 #[test]
 fn quitting_with_discard_says_that_a_refused_text_is_asked_about() {
