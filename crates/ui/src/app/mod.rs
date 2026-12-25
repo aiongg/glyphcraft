@@ -20,6 +20,7 @@ pub mod file_questions;
 pub mod files;
 pub mod first_name;
 pub mod font_view;
+pub(crate) mod front;
 pub(crate) mod item_targets;
 pub mod kept_texts;
 pub mod menu_alternates;
@@ -322,6 +323,10 @@ pub struct GlyphCraftApp {
     pub models: Models,
     /// What views posted this frame.
     pub sent: Vec<Msg>,
+    /// What waits with the font it was posted for ([`front`]); it runs before [`Self::sent`].
+    pub(crate) posted: Vec<front::Posted>,
+    /// The font the window shows, as [`front`] saw it last.
+    pub(crate) shown: Option<Arc<about::About>>,
     /// A save that waits until the window says so, and what was posted after it.
     pub held: saving::Held,
     /// The status line: the last error or notice.
@@ -463,6 +468,8 @@ impl GlyphCraftApp {
             enabled_at: None,
             models: Models::default(),
             sent: Vec::new(),
+            posted: Vec::new(),
+            shown: None,
             held: saving::Held::default(),
             status: String::new(),
             closing: close::ClosePrompt::default(),
@@ -549,7 +556,7 @@ impl GlyphCraftApp {
     /// Runs the answer of a file window, as the person's, while a request acted last. Answers whether one came.
     pub(crate) fn take_file_answer(&mut self) -> bool {
         // What was posted before it runs first, as the request's.
-        if !self.picks.waiting() || self.held.waits() || !self.sent.is_empty() {
+        if !self.picks.waiting() || self.held.waits() || !front::is_idle(self) {
             return false;
         }
         let before = self.picks.done();
@@ -576,16 +583,21 @@ impl GlyphCraftApp {
             ctx.request_repaint();
         }
         self.sent.extend(came);
+        front::claim(self);
         saves(self);
         for error in &failed {
             self.control.events.error(error);
         }
         let taken = crate::places::frame::take_old_window(self);
         timing::time("messages", || {
-            for msg in std::mem::take(&mut self.sent) {
-                if let Err(error) = self.apply_msg(msg) {
+            let mut loan = front::Loan::default();
+            for posted in std::mem::take(&mut self.posted) {
+                if let Err(error) = loan.apply(self, posted) {
                     failed.push(error);
                 }
+            }
+            if let Err(error) = loan.give_back(self) {
+                failed.push(error);
             }
         });
         crate::places::frame::give_back(self, taken);

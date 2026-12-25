@@ -387,6 +387,7 @@ pub(crate) fn follow_document(app: &mut GlyphCraftApp) -> bool {
         }
         _ => {}
     }
+    crate::app::front::changed(app, shown);
     // The live tab's state goes back into its tab, so the set is whole while it is put away.
     let state = take_live(app);
     let selected = std::mem::take(&mut app.view.font_view.selected);

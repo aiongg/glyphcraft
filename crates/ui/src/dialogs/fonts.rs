@@ -125,6 +125,11 @@ fn kept_by(id: &str) -> impl Iterator<Item = (&'static Row, &'static Kept)> {
     })
 }
 
+/// Whether the command `id` opens a dialog that stays with its font, or works in one.
+pub(crate) fn keeps(id: &str) -> bool {
+    kept_by(id).next().is_some()
+}
+
 /// Runs the shell command `id` through `run`. A dialog it works in that is open for another font is as good as closed
 /// for it, unless it fails; afterwards the dialog is the font's in front.
 pub(crate) fn around(app: &mut GlyphCraftApp, id: &str, run: impl FnOnce(&mut GlyphCraftApp) -> Result<(), String>) -> Result<(), String> {
@@ -148,6 +153,24 @@ pub(crate) fn asked(app: &mut GlyphCraftApp, id: &str) {
         if (kept.open)(app) {
             app.dialog_fonts.ask(row.name, about.clone());
         }
+    }
+}
+
+/// The dialogs that opened by no command of their row are for the font in front.
+pub(crate) fn note_opened(app: &mut GlyphCraftApp) {
+    for row in ROWS {
+        if let Whose::Kept(kept) = &row.whose {
+            note(app, row.name, kept);
+        }
+    }
+}
+
+fn note(app: &mut GlyphCraftApp, name: &'static str, kept: &Kept) {
+    if app.dialog_fonts.about(name).is_none()
+        && (kept.open)(app)
+        && let Some(about) = About::active(&app.session)
+    {
+        app.dialog_fonts.ask(name, about);
     }
 }
 
@@ -185,12 +208,7 @@ pub(crate) fn act(app: &mut GlyphCraftApp) -> Result<(), String> {
 /// Runs the module of `row` for this pass.
 pub(super) fn run(host: &mut DialogHost, app: &mut GlyphCraftApp, row: &'static Row) {
     let Whose::Kept(kept) = &row.whose else { return (row.run)(host, app) };
-    if app.dialog_fonts.about(row.name).is_none() && (kept.open)(app) {
-        // Opened by no command of the row.
-        if let Some(about) = About::active(&app.session) {
-            app.dialog_fonts.ask(row.name, about);
-        }
-    }
+    note(app, row.name, kept);
     let Some(Asked { about, shown }) = app.dialog_fonts.of.get(row.name) else { return (row.run)(host, app) };
     let (about, shown) = (about.clone(), *shown);
     let closed = !about.is_open(&app.session);

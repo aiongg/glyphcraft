@@ -1076,7 +1076,7 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
         place: places.active().place,
         font: app.session.active().map(|doc| (doc.id, doc.revision)),
         looks: places.looks(),
-        ran: app.sent.is_empty(),
+        ran: crate::app::front::is_idle(app),
         waits: searching,
     };
     if used::begin(ui.ctx(), now) {
@@ -1127,7 +1127,7 @@ pub fn show(app: &mut GlyphCraftApp, ui: &mut Ui) {
         ctx.request_discard("letters of a weight between masters");
         ctx.request_repaint();
     }
-    if !app.sent.is_empty() {
+    if !crate::app::front::is_idle(app) {
         ctx.request_repaint();
     }
     if let (Some(a), Some(b)) = (begun, timing::clock()) {
@@ -1527,7 +1527,7 @@ pub fn menus_read(app: &mut GlyphCraftApp) {
 /// Commands are about to run. While Edit shows beside the place that has the keys, the old window shows Edit's letter;
 /// for the commands it shows what that other place has chosen. What it shows then, when that took a change.
 pub(crate) fn take_old_window(app: &mut GlyphCraftApp) -> Option<Shown> {
-    if !app.sent.iter().any(|msg| msg.command_id().is_some()) {
+    if !crate::app::front::waiting(app).any(|msg| msg.command_id().is_some()) {
         return None;
     }
     let places = app.places.take()?;

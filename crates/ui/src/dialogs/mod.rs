@@ -423,7 +423,7 @@ pub const SPECS: &[&[DialogSpec]] = &[
 
 /// Whether the command `id` waits for `GlyphCraftApp::drain`.
 fn queued(app: &GlyphCraftApp, id: &str) -> bool {
-    app.sent.iter().any(|msg| msg.command_id() == Some(id))
+    crate::app::front::waiting(app).any(|msg| msg.command_id() == Some(id))
 }
 
 /// Runs every dialog module for this pass.
