@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use glyphcraft_geom::{Point, Vec2};
 use glyphcraft_model::corner::CornerHint;
-use glyphcraft_model::{Alignment, Anchor, Axis, AxisRule, Component, Dimension, Font, Layer, Node, NodeKind, Path, Shape, Transform};
+use glyphcraft_model::{Alignment, Anchor, Axis, AxisRule, Component, Dimension, Font, Layer, Node, NodeKind, Path, PerAxis, Shape, Transform};
 
 /// SplitMix64 (Vigna, public domain).
 pub struct Rng(pub u64);
@@ -56,7 +56,8 @@ pub fn blank(count: usize) -> Arc<Font> {
     let first = font.default_master().unwrap().clone();
     let master = |(nth, id): (usize, &&str)| {
         let mut master = first.clone();
-        (master.id, master.name, master.location) = (id.to_string(), ["Regular", "Bold", "Black"][nth].into(), vec![100.0 * (nth + 1) as f64]);
+        (master.id, master.name, master.location) =
+            (id.to_string(), ["Regular", "Bold", "Black"][nth].into(), PerAxis::as_read(vec![100.0 * (nth + 1) as f64]));
         master
     };
     *Arc::make_mut(&mut font.masters) = MASTERS.iter().take(count).enumerate().map(master).collect();
