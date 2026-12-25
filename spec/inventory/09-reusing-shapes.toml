@@ -1558,7 +1558,7 @@ summary = "Makes a corner glyph of what is drawn at a corner: the drawing moves 
 ref = "Reusing Shapes › Corner Components › Creating Corner Glyphs"
 status = "inferred"
 own = true
-notes = "ENG.2: `crates/engine/src/cmd/make_shape.rs`, `drawn_shape.rs`. Every layer is fitted before and after, and more than 1 unit of difference refuses the command. The shape is stored as for a left foot, since the fitting cannot mirror one drawn for the right foot. Where the drawing ends before the corner, at the tip of a serif, the shape gets one more node on the level edge, at most 10 units ahead. An intermediate layer takes the shape of its master and refuses the command where it is drawn otherwise."
+notes = "ENG.2: `crates/engine/src/cmd/make_shape.rs`, `drawn_shape.rs`. Every layer is fitted before and after, and more than 1 unit of difference, or a curve that comes out as one of another kind, refuses the command. The shape is stored as for a left foot, since the fitting cannot mirror one drawn for the right foot. Known gap, not the wanted behaviour: the fitting (`reverse_corner_path` in `crates/model/src/corner.rs`) makes a quadratic segment cubic when it mirrors a shape, where the segment begins at the stem or at the end of a straight one, so most drawings with quadratic curves can be made from a left foot only, and right feet are not linked. Where the drawing ends before the corner, at the tip of a serif, the shape gets one more node on the level edge, at most 10 units ahead. An intermediate layer takes the shape of its master and refuses the command where it is drawn otherwise."
 
 [[command]]
 id = "capComponent.fromSelection"

@@ -18,6 +18,7 @@ use glyphcraft_geom::{Line, Piece, Point, Rect, Segment, Vec2};
 use glyphcraft_model::{Anchor, Layer, Node, NodeKind, Path, Shape};
 
 use super::node::reversed;
+use super::shape_places::spend;
 
 /// Why nodes make no shape.
 pub(super) type Reason = &'static str;
@@ -225,16 +226,15 @@ impl<'l> Drawn<'l> {
             let from = self.path.nodes.get(n)?;
             let d = from.point() - host;
             let x = d.dot(along);
-            let mut node = Node::new(part(if mirrored { -x } else { x }), part(along.cross(d)), from.kind);
-            (node.smooth, node.tangent) = (from.smooth, from.tangent);
-            nodes.push(node);
+            // The name, the data and the kind of join go along with the node.
+            nodes.push(Node { x: part(if mirrored { -x } else { x }), y: part(along.cross(d)), ..from.clone() });
         }
         let mut path = Path::new(false, nodes);
         if mirrored {
             path = reversed(&path).ok()?;
         }
         if let Some(first) = path.nodes.first_mut() {
-            (first.kind, first.smooth, first.tangent) = (NodeKind::Line, false, false);
+            first.kind = NodeKind::Line;
         }
         let anchors = match kind {
             Kind::Corner => {
@@ -361,57 +361,87 @@ fn controls(piece: &Piece) -> Vec<Point> {
     }
 }
 
-/// How far apart what the paths of `a` and `b` draw is at most: the largest distance from a point of the one to the other.
-/// Pieces that both have do not count. `None` when a point is not a number or `work` is spent, which is then 0.
-pub(super) fn distance(a: &[Shape], b: &[Shape], work: &mut usize) -> Option<f64> {
-    let pieces = |shapes: &[Shape]| -> Vec<Piece> {
-        let paths = shapes.iter().filter_map(|s| if let Shape::Path(p) = s { Some(p) } else { None });
-        paths.flat_map(|p| p.segments()).flat_map(|s| s.pieces).filter(|p| controls(p).windows(2).any(|w| w.first() != w.last())).collect()
-    };
-    let (a, b) = (pieces(a), pieces(b));
-    let left = work.checked_sub(a.len().saturating_add(b.len())).filter(|left| *left > 0);
-    *work = left.unwrap_or(0);
-    left?;
-    let key = |piece: &Piece| -> Vec<(u64, u64)> { controls(piece).iter().map(|p| ((p.x + 0.0).to_bits(), (p.y + 0.0).to_bits())).collect() };
-    let mut count: HashMap<Vec<(u64, u64)>, usize> = HashMap::new();
-    for piece in &b {
-        *count.entry(key(piece)).or_default() += 1;
-    }
-    let mut own = Vec::new();
-    for piece in a {
-        match count.get_mut(&key(&piece)) {
-            Some(n) if *n > 0 => *n -= 1,
-            _ => own.push(piece),
-        }
-    }
-    let mut others = Vec::new();
-    for piece in b {
-        match count.get_mut(&key(&piece)) {
-            Some(n) if *n > 0 => {
-                *n -= 1;
-                others.push(piece);
-            }
-            _ => {}
-        }
-    }
-    let cost = own.len().saturating_mul(others.len()).saturating_mul(2 * SAMPLES * NEAREST_WORK);
-    let left = work.checked_sub(cost).filter(|left| *left > 0);
-    *work = left.unwrap_or(0);
-    left?;
-    Some(farthest(&own, &others)?.max(farthest(&others, &own)?))
+/// What the paths of two layers draw, side by side.
+pub(super) struct Compared {
+    a: Vec<Piece>,
+    b: Vec<Piece>,
+    /// The pieces that only the one has. Those that both have are not looked at one by one.
+    only_a: Vec<Piece>,
+    only_b: Vec<Piece>,
 }
 
-/// The largest distance from a point of `from` to the nearest of `to`.
-fn farthest(from: &[Piece], to: &[Piece]) -> Option<f64> {
-    let boxes: Vec<(Rect, &Piece)> = to.iter().map(|p| Some((p.bounds()?, p))).collect::<Option<_>>()?;
+impl Compared {
+    /// `None` when `work` is spent, which is then 0, here and in the other functions.
+    pub fn of(a: &[Shape], b: &[Shape], work: &mut usize) -> Option<Compared> {
+        let pieces = |shapes: &[Shape]| -> Vec<Piece> {
+            let paths = shapes.iter().filter_map(|s| if let Shape::Path(p) = s { Some(p) } else { None });
+            paths.flat_map(|p| p.segments()).flat_map(|s| s.pieces).filter(|p| controls(p).windows(2).any(|w| w.first() != w.last())).collect()
+        };
+        let (a, b) = (pieces(a), pieces(b));
+        spend(work, a.len().saturating_add(b.len())).then_some(())?;
+        let key = |piece: &Piece| -> Vec<(u64, u64)> { controls(piece).iter().map(|p| ((p.x + 0.0).to_bits(), (p.y + 0.0).to_bits())).collect() };
+        let mut count: HashMap<Vec<(u64, u64)>, usize> = HashMap::new();
+        for piece in &b {
+            *count.entry(key(piece)).or_default() += 1;
+        }
+        let mut only_a = Vec::new();
+        for piece in &a {
+            match count.get_mut(&key(piece)) {
+                Some(n) if *n > 0 => *n -= 1,
+                _ => only_a.push(*piece),
+            }
+        }
+        let mut only_b = Vec::new();
+        for piece in &b {
+            if let Some(n) = count.get_mut(&key(piece)).filter(|n| **n > 0) {
+                *n -= 1;
+                only_b.push(*piece);
+            }
+        }
+        Some(Compared { a, b, only_a, only_b })
+    }
+
+    /// How far apart the two are at most: the largest distance from a point of the one to the other. `None` also when a point is
+    /// not a number.
+    pub fn off(&self, work: &mut usize) -> Option<f64> {
+        let every = |_: &Piece| true;
+        Some(farthest(&self.only_a, &self.b, every, work)?.max(farthest(&self.only_b, &self.a, every, work)?))
+    }
+
+    /// Whether each curve of the one lies within `limit` of curves of its own kind on the other: a quadratic one that comes out
+    /// cubic or as lines can keep its place and still is another outline.
+    pub fn same_curves(&self, limit: f64, work: &mut usize) -> Option<bool> {
+        let kinds: [fn(&Piece) -> bool; 2] = [|p| matches!(p, Piece::Quad(_)), |p| matches!(p, Piece::Cubic(_))];
+        for (from, to) in [(&self.only_a, &self.b), (&self.only_b, &self.a)] {
+            for kind in kinds {
+                if farthest(from, to, kind, work)? > limit {
+                    return Some(false);
+                }
+            }
+        }
+        Some(true)
+    }
+}
+
+/// The largest distance from a point of the pieces `from` to the nearest of `to`, by those that `takes` picks.
+fn farthest(from: &[Piece], to: &[Piece], takes: impl Fn(&Piece) -> bool, work: &mut usize) -> Option<f64> {
+    let from: Vec<&Piece> = from.iter().filter(|p| takes(p)).collect();
+    if from.is_empty() {
+        return Some(0.0);
+    }
+    let boxes: Vec<(Rect, &Piece)> = to.iter().filter(|p| takes(p)).map(|p| Some((p.bounds()?, p))).collect::<Option<_>>()?;
     let mut most = 0.0f64;
     for piece in from {
         for i in 0..=SAMPLES {
             let p = piece.eval(i as f64 / SAMPLES as f64);
+            if !(p.x.is_finite() && p.y.is_finite()) || !spend(work, boxes.len().saturating_add(1)) {
+                return None;
+            }
             let mut least = f64::INFINITY;
             for (bounds, piece) in &boxes {
                 let outside = Vec2::new((bounds.x0 - p.x).max(p.x - bounds.x1).max(0.0), (bounds.y0 - p.y).max(p.y - bounds.y1).max(0.0));
                 if outside.hypot() < least {
+                    spend(work, NEAREST_WORK).then_some(())?;
                     least = least.min(piece.nearest(p)?.0);
                 }
             }

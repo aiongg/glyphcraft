@@ -7,9 +7,10 @@
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
+use glyphcraft_hinting::{Edge, ps_hints};
 use glyphcraft_model::attach::{cap_hint, fit_layer};
 use glyphcraft_model::corner::{CornerHint, corner_hint};
-use glyphcraft_model::{Font, Glyph, Layer, MAX_LAYER_HINTS, Master, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Font, Glyph, Hoi, HoiAxis, HoiCurve, Layer, MAX_LAYER_HINTS, Master, Node, NodeKind, Path, Shape};
 use glyphcraft_testkit::{snapshot, temp_dir};
 use serde_json::{Value, json};
 
@@ -195,6 +196,53 @@ fn quadratic(m: M) -> Vec<Shape> {
     curved(&[(l, d, 'l'), (l, 0.0, 'o'), (mid, 0.0, 'q'), (r, 0.0, 'o'), (r, d, 'q'), (r, 700.0, 'l'), (l, 700.0, 'l')])
 }
 
+/// Both serifs joined to the stem by quadratic curves, 10 units large: nodes 9 to 13 and 0 on the left, 1 to 6 on the right.
+fn quadratic_feet(m: M) -> Vec<Shape> {
+    let (l, r) = (100.0, 100.0 + m.w);
+    let (a, b, h) = (l - m.reach, r + m.reach, m.high);
+    curved(&[
+        (a, 0.0, 'l'),
+        (b, 0.0, 'l'),
+        (b, h, 'l'),
+        (r + 10.0, h, 'l'),
+        (r + 5.0, h, 'o'),
+        (r, h + 5.0, 'o'),
+        (r, h + 10.0, 'q'),
+        (r, 700.0, 'l'),
+        (l, 700.0, 'l'),
+        (l, h + 10.0, 'l'),
+        (l, h + 5.0, 'o'),
+        (l - 5.0, h, 'o'),
+        (l - 10.0, h, 'q'),
+        (a, h, 'l'),
+    ])
+}
+
+/// The foot with a node that divides its level edge 10 units from the left corner: the left serif is nodes 7, 8, 0.
+fn divided(m: M) -> Vec<Shape> {
+    let mut shapes = foot(m);
+    if let Some(Shape::Path(p)) = shapes.first_mut() {
+        p.nodes.insert(1, Node::new(110.0, 0.0, NodeKind::Line));
+    }
+    shapes
+}
+
+/// The foot, drawn clockwise: the left serif is nodes 1, 0, 7.
+fn clockwise(m: M) -> Vec<Shape> {
+    let mut shapes = foot(m);
+    if let Some(Shape::Path(p)) = shapes.first_mut() {
+        p.nodes.reverse();
+    }
+    shapes
+}
+
+/// A box with a hole in it; the hole has a corner cut off, nodes 3 and 4 of shape 1.
+fn hole(m: M) -> Vec<Shape> {
+    let mut shapes = lines(&[(0.0, 0.0), (600.0, 0.0), (600.0, 700.0), (0.0, 700.0)]);
+    shapes.extend(lines(&[(100.0, 100.0), (100.0, 600.0), (500.0, 600.0), (500.0, 100.0 + m.high), (500.0 - m.reach, 100.0)]));
+    shapes
+}
+
 /// Cut at an angle: nodes 0 and 1.
 fn cut(m: M) -> Vec<Shape> {
     lines(&[(100.0, 0.0), (100.0 + m.w, 40.0), (100.0 + m.w, 700.0), (100.0, 700.0)])
@@ -242,9 +290,12 @@ fn points(nodes: &[usize]) -> Value {
     json!(nodes.iter().map(|n| [0, *n]).collect::<Vec<_>>())
 }
 
+/// The nodes of each path of a layer.
+type Outline = Vec<Vec<(f64, f64, NodeKind)>>;
+
 /// Every layer of a glyph as it is drawn: the points on the lines and curves of each path, without the nodes that only divide
 /// a line, from the least one on.
-fn outlines(s: &Session, glyph: &str) -> Vec<(String, Vec<Vec<(f64, f64, NodeKind)>>)> {
+fn outlines(s: &Session, glyph: &str) -> Vec<(String, Outline)> {
     let font = s.font().unwrap();
     let of_layer = |l: &Layer| {
         let shapes = match fit_layer(font, l).unwrap() {
@@ -423,7 +474,9 @@ fn every_drawing_becomes_a_shape_and_the_glyph_stays_as_it_was() {
 /// What makes no shape is refused with the reason, and nothing changes.
 #[test]
 fn what_is_no_corner_or_end_is_refused() {
-    let cases: &[(Drawn, &str, &[usize], &str)] = &[
+    /// The drawing, the command, the nodes, and a part of the reason.
+    type Case = (Drawn, &'static str, &'static [usize], &'static str);
+    let cases: &[Case] = &[
         (foot, CORNER, &[5], "at least two nodes"),
         (foot, CORNER, &[0, 1, 2, 3, 4, 5, 6, 7], "every node"),
         (foot, CORNER, &[6, 0], "follow each other"),
@@ -434,6 +487,10 @@ fn what_is_no_corner_or_end_is_refused() {
         (foot, CAP, &[4, 5], "plain already"),
         (foot, CORNER, &[], "as `points`"),
         (foot, CORNER, &[6, 7, 0, 99], "99"),
+        (clockwise, CORNER, &[1, 0, 7], "wrong direction"),
+        (clockwise, CAP, &[1, 0, 7, 6, 5, 4], "wrong direction"),
+        // The left one can be made and the right one not.
+        (quadratic_feet, CORNER, &[1, 2, 3, 6], "another kind"),
     ];
     for (drawn, id, nodes, why) in cases {
         let mut s = session(&[("l", *drawn)]);
@@ -457,7 +514,7 @@ fn what_is_no_corner_or_end_is_refused() {
     }
 }
 
-/// A lock on any layer, a layer without room for hints and coordinates that are no numbers refuse the whole.
+/// A lock on any layer, a layer without room for hints, and one the shape does not fit refuse the whole.
 #[test]
 fn a_layer_that_cannot_take_the_shape_refuses_it() {
     type Change = fn(&mut Glyph);
@@ -476,8 +533,13 @@ fn a_layer_that_cannot_take_the_shape_refuses_it() {
             },
             "BOLD: the layer has no room",
         ),
-        (|g| path(g, 1).nodes[7].x = f64::NAN, "BOLD: a coordinate is not a number"),
-        (|g| path(g, 0).nodes[7].y = f64::INFINITY, "LIGHT: a coordinate is not a number"),
+        (
+            |g| {
+                let curve = HoiAxis { axis: "wght".into(), curve: HoiCurve::Point { x: 70.0, y: 70.0 } };
+                path(g, 0).nodes[7].info.hoi = Hoi(vec![curve]);
+            },
+            "LIGHT: a node of the drawing moves on a curve",
+        ),
         // The serif is plain in one master.
         (|g| (6..8).for_each(|i| (path(g, 1).nodes[i].x, path(g, 1).nodes[0].x) = (100.0, 100.0)), "BOLD: nothing is drawn"),
     ];
@@ -488,20 +550,94 @@ fn a_layer_that_cannot_take_the_shape_refuses_it() {
         assert_eq!(s.doc().unwrap().history.undo.len(), 0, "{why}");
         assert!(s.font().unwrap().glyph("_corner.l").is_none(), "{why}");
     }
-    // Far out, where a unit still counts and where it does not.
-    for far in [1e6, 1e15, 1e300] {
-        let mut s = changed(&[("l", foot)], |font| {
-            font.glyph_mut("l").unwrap().layers.iter_mut().for_each(|l| {
-                let Shape::Path(p) = &mut l.shapes[0] else { panic!("no path") };
-                p.nodes.iter_mut().for_each(|n| n.x += far);
+}
+
+/// Near the largest coordinates the model takes, everything comes out the same.
+#[test]
+fn a_glyph_far_out_is_taken_as_well() {
+    for far in [999_000.0, -999_000.0] {
+        for (id, nodes, linked) in [(CORNER, &[6, 7, 0][..], 1), (CAP, &[6, 7, 0, 1, 2, 3][..], 0)] {
+            let mut s = changed(&[("l", foot)], |font| {
+                font.glyph_mut("l").unwrap().layers.iter_mut().for_each(|l| {
+                    let Shape::Path(p) = &mut l.shapes[0] else { panic!("no path") };
+                    p.nodes.iter_mut().for_each(|n| n.x += far);
+                });
             });
-        });
-        let _ = s.execute(CORNER, &json!({"glyph": "l", "points": points(&[6, 7, 0])}));
-        let _ = s.execute(CAP, &json!({"glyph": "l", "points": points(&[6, 7, 0, 1, 2, 3])}));
+            let was = outlines(&s, "l");
+            let r = run(&mut s, id, json!({"glyph": "l", "points": points(nodes)}));
+            assert_eq!(r["linked"], json!(linked), "{far}: {r}");
+            assert_eq!(outlines(&s, "l"), was, "{far}");
+        }
     }
 }
 
-/// A master that is built differently keeps its drawing and is listed; the shape is empty there.
+/// The model mirrors a shape with a quadratic curve at the stem wrongly, so only the left foot gets one.
+#[test]
+fn a_quadratic_drawing_keeps_its_curves() {
+    let mut s = session(&[("l", quadratic_feet)]);
+    let was = outlines(&s, "l");
+    let r = run(&mut s, CORNER, json!({"glyph": "l", "points": points(&[9, 12, 13, 0])}));
+    assert_eq!((&r["created"], &r["linked"], r["notLinked"].as_array().unwrap().len()), (&json!(true), &json!(0), 1), "{r}");
+    assert!(r["notLinked"][0]["reason"].as_str().unwrap().contains("another kind"), "{r}");
+    assert_eq!(outlines(&s, "l"), was);
+}
+
+/// A drawing in a hole, whose path runs clockwise as it should.
+#[test]
+fn a_corner_of_a_hole_is_no_path_in_the_wrong_direction() {
+    let mut s = session(&[("l", hole)]);
+    let was = outlines(&s, "l");
+    let r = run(&mut s, CORNER, json!({"glyph": "l", "points": [[1, 3], [1, 4]]}));
+    assert_eq!((&r["created"], &r["linked"], &r["layers"]), (&json!(true), &json!(0), &json!(["light", "bold"])), "{r}");
+    assert_eq!(outlines(&s, "l"), was);
+}
+
+/// A node that divides the level edge goes into the shape, unless a hint is on it. The right corner has none and is linked all the
+/// same.
+#[test]
+fn a_node_on_the_level_edge_is_taken_along_without_a_hint() {
+    for (hinted, ahead) in [(false, 10.0), (true, 2.0)] {
+        let mut s = session(&[("l", divided)]);
+        if hinted {
+            run(&mut s, "hint.ps.addHorizontalHint", json!({"glyph": "l", "layer": "bold", "nodes": [[0, 1], [0, 5]]}));
+        }
+        let was = outlines(&s, "l");
+        let r = run(&mut s, CORNER, json!({"glyph": "l", "points": points(&[7, 8, 0])}));
+        assert_eq!((&r["linked"], &r["notLinked"]), (&json!(1), &json!([])), "{r}");
+        assert_eq!(outlines(&s, "l"), was);
+        assert_eq!(stored(&s, "_corner.l", "light"), [(0.0, 60.0), (-40.0, 60.0), (-40.0, 0.0), (ahead, 0.0)], "hinted: {hinted}");
+        if hinted {
+            let bold = s.font().unwrap().glyph("l").unwrap().layer("bold").unwrap();
+            let (_, hint) = ps_hints(bold).unwrap().remove(0);
+            for (edge, at) in [(Some(hint.origin), (110.0, 0.0)), (hint.other, (260.0, 700.0))] {
+                let Some(Edge::Node(r)) = edge else { panic!("the hint lost its node: {edge:?}") };
+                assert_eq!(r.check(bold).map(|n| (n.x, n.y)).unwrap(), at);
+            }
+        }
+    }
+}
+
+/// The nodes of the drawing go into the shape with all they have.
+#[test]
+fn the_nodes_keep_their_names_and_joins() {
+    let mut s = changed(&[("l", bracket)], |font| {
+        for layer in &mut font.glyph_mut("l").unwrap().layers {
+            let Shape::Path(p) = &mut layer.shapes[0] else { panic!("no path") };
+            p.nodes[4].smooth = true;
+            p.nodes[4].info.name = Some("join".into());
+            p.nodes[7].info.name = Some("tip".into());
+        }
+    });
+    run(&mut s, CORNER, json!({"glyph": "l", "points": points(&[4, 7, 8, 0])}));
+    for (master, _) in MASTERS {
+        let Shape::Path(p) = &s.font().unwrap().glyph("_corner.l").unwrap().layer(master).unwrap().shapes[0] else { panic!("no path") };
+        let names: Vec<_> = p.nodes.iter().map(|n| (n.info.name.as_deref(), n.smooth)).collect();
+        assert_eq!(names, [(Some("join"), true), (None, false), (None, false), (Some("tip"), false), (None, false), (None, false), (None, false)]);
+    }
+}
+
+/// A master that is built differently keeps its drawing and is listed; the shape is empty there. One that only begins elsewhere
+/// refuses the command.
 #[test]
 fn a_master_built_differently_stays() {
     for (empty, why) in [(false, "shapes"), (true, "empty")] {
@@ -519,6 +655,13 @@ fn a_master_built_differently_stays() {
         assert_eq!(outlines(&s, "l"), was);
         assert_eq!(s.font().unwrap().glyph("_corner.l").unwrap().layer("bold").unwrap().shapes.len(), 0);
     }
+    // The same outline, listed from a handle on: it blends with the light one and would no longer.
+    let mut s = changed(&[("l", bracket)], |font| {
+        let Shape::Path(p) = &mut font.glyph_mut("l").unwrap().layers[1].shapes[0] else { panic!("no path") };
+        p.nodes.rotate_left(5);
+    });
+    let e = run_err(&mut s, CORNER, json!({"glyph": "l", "points": points(&[4, 7, 8, 0])}));
+    assert!(e.contains("BOLD") && e.contains("Make Node First"), "{e}");
 }
 
 /// An intermediate layer takes the shape of its master where it is drawn the same; else the command is refused and names it.
@@ -593,9 +736,13 @@ fn a_shape_that_draws_the_same_is_used_again() {
     assert_eq!(made(&mut s, json!({"glyph": "l", "points": left})), is("_corner.l", true));
     assert_eq!(made(&mut s, json!({"glyph": "h", "points": right})), is("_corner.l", false));
     assert_eq!(made(&mut s, json!({"glyph": "k", "points": left})), is("_corner.k", true));
-    // A unit off, which is as near as a shape has to be; the other way there is a nearer one.
+    // A unit off, which is as near as a shape has to be. The nearest one is used.
     assert_eq!(made(&mut s, json!({"glyph": "d", "points": left, "name": "_corner.a"})), is("_corner.a", true));
     assert_eq!(made(&mut s, json!({"glyph": "b", "points": left})), is("_corner.l", false));
+    let mut other = session(&[("d", close), ("b", foot)]);
+    run(&mut other, CORNER, json!({"glyph": "d", "points": left, "name": "_corner.a"}));
+    let r = run(&mut other, CORNER, json!({"glyph": "b", "points": left}));
+    assert_eq!((&r["name"], &r["created"]), (&json!("_corner.a"), &json!(false)), "{r}");
     // After Decompose, which leaves a node on the level edge, the same command is the way back.
     run(&mut s, "cornerComponent.decompose", json!({"glyph": "h", "layer": "light"}));
     run(&mut s, "cornerComponent.decompose", json!({"glyph": "h", "layer": "bold"}));

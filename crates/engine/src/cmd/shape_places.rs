@@ -639,7 +639,8 @@ pub(super) struct Planner<'f> {
     pub work: usize,
 }
 
-fn spend(work: &mut usize, units: usize) -> bool {
+/// Takes `units` off `work`; false once it is spent, which is then 0.
+pub(super) fn spend(work: &mut usize, units: usize) -> bool {
     let left = work.checked_sub(units).filter(|left| *left > 0);
     *work = left.unwrap_or(0);
     left.is_some()
