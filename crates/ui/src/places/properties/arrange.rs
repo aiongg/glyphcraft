@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Rect, Ui, pos2, vec2};
 use glyphcraft_engine::cmd::transform::moved_as_one;
 use glyphcraft_model::{LayerParts, Path, Shape};
@@ -173,6 +173,8 @@ impl Frame {
 /// The block with the reference point, X and Y, W and H, of what is selected or of the whole drawing.
 pub fn position(ui: &mut Ui, hand: Option<&Hand>, cx: &mut PlaceCx<'_>) {
     let words = Env::of(ui).words::<ArrangeWords>();
+    // Undo steps are English.
+    let names = ArrangeWords::english();
     let rooms = panel::position(ui);
     let (reference, locked) = {
         let kept = &cx.old_window().view.palette;
@@ -191,7 +193,7 @@ pub fn position(ui: &mut Ui, hand: Option<&Hand>, cx: &mut PlaceCx<'_>) {
                 let extra = json!({ key: to + off, "referencePoint": reference });
                 CommandRef::with_params("selection.setPosition", with(&frame.moves, &extra))
             };
-            turned = Some((words.moved.as_str(), turn.map(command)));
+            turned = Some((names.moved.as_str(), turn.map(command)));
         }
     }
     for (axis, (rect, letter, name, key)) in [(rooms.w, "W", &words.width, "width"), (rooms.h, "H", &words.height, "height")].into_iter().enumerate()
@@ -205,7 +207,7 @@ pub fn position(ui: &mut Ui, hand: Option<&Hand>, cx: &mut PlaceCx<'_>) {
                 let extra = json!({ key: to, "lock": locked, "referencePoint": reference });
                 CommandRef::with_params("selection.setBoxSize", with(&frame.grows, &extra))
             };
-            turned = Some((words.resized.as_str(), turn.map(command)));
+            turned = Some((names.resized.as_str(), turn.map(command)));
         }
     }
     let link = IconButton::new(if locked { Icon::Chain } else { Icon::Unchain }, words.keep.as_str()).on(locked).off(frame.is_none());

@@ -22,6 +22,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
+use craft::ui::runtime::env::WordSet as _;
 use egui::{Rect, Ui};
 use glyphcraft_model::{Glyph, Layer};
 use serde_json::{Value, json};
@@ -34,6 +35,90 @@ use crate::places::shared::doc::Doc;
 use crate::places::shared::line::Side;
 use crate::places::{PlaceCx, Seen, glyphs};
 use crate::shell::masters;
+
+craft::ui::words! {
+    /// The words of the sections of a glyph.
+    pub(crate) struct GlyphFormWords {
+        glyph: "glyphcraftGlyphForm.glyph" = "Glyph";
+        name: "glyphcraftGlyphForm.name" = "Name";
+        unicode: "glyphcraftGlyphForm.unicode" = "Unicode";
+        /// Stands in the field of the Unicode values of a glyph without any.
+        no_unicode: "glyphcraftGlyphForm.noUnicode" = "None";
+        swap: "glyphcraftGlyphForm.swap" = "Swap Unicode Values";
+        category: "glyphcraftGlyphForm.category" = "Category";
+        uppercase: "glyphcraftGlyphForm.uppercase" = "Uppercase";
+        lowercase: "glyphcraftGlyphForm.lowercase" = "Lowercase";
+        letter: "glyphcraftGlyphForm.letter" = "Letter";
+        figure: "glyphcraftGlyphForm.figure" = "Figure";
+        punctuation: "glyphcraftGlyphForm.punctuation" = "Punctuation";
+        symbol: "glyphcraftGlyphForm.symbol" = "Symbol";
+        mark: "glyphcraftGlyphForm.mark" = "Mark";
+        space: "glyphcraftGlyphForm.space" = "Space";
+        other: "glyphcraftGlyphForm.other" = "Other";
+        /// What the glyph data or the name of the glyph gives: the category, the direction, a name.
+        default: "glyphcraftGlyphForm.default" = "Default";
+        script: "glyphcraftGlyphForm.script" = "Script";
+        latin: "glyphcraftGlyphForm.latin" = "Latin";
+        cyrillic: "glyphcraftGlyphForm.cyrillic" = "Cyrillic";
+        greek: "glyphcraftGlyphForm.greek" = "Greek";
+        arabic: "glyphcraftGlyphForm.arabic" = "Arabic";
+        hebrew: "glyphcraftGlyphForm.hebrew" = "Hebrew";
+        devanagari: "glyphcraftGlyphForm.devanagari" = "Devanagari";
+        han: "glyphcraftGlyphForm.han" = "Han";
+        /// The script of what every script uses, such as figures.
+        common: "glyphcraftGlyphForm.common" = "Common";
+        /// The color label, and its colors.
+        label: "glyphcraftGlyphForm.label" = "Label";
+        no_label: "glyphcraftGlyphForm.noLabel" = "No Label";
+        orange: "glyphcraftGlyphForm.orange" = "Orange";
+        red: "glyphcraftGlyphForm.red" = "Red";
+        green: "glyphcraftGlyphForm.green" = "Green";
+        blue: "glyphcraftGlyphForm.blue" = "Blue";
+        purple: "glyphcraftGlyphForm.purple" = "Purple";
+        tags: "glyphcraftGlyphForm.tags" = "Tags";
+        add_tag: "glyphcraftGlyphForm.addTag" = "Add Tag";
+        remove_tag: "glyphcraftGlyphForm.removeTag" = "Remove Tag";
+        export: "glyphcraftGlyphForm.export" = "Export";
+        advanced: "glyphcraftGlyphForm.advanced" = "Advanced";
+        export_name: "glyphcraftGlyphForm.exportName" = "Export name";
+        sort_name: "glyphcraftGlyphForm.sortName" = "Sort name";
+        direction: "glyphcraftGlyphForm.direction" = "Direction";
+        to_right: "glyphcraftGlyphForm.toRight" = "Left to right";
+        to_left: "glyphcraftGlyphForm.toLeft" = "Right to left";
+        both_ways: "glyphcraftGlyphForm.bothWays" = "Both directions";
+        down: "glyphcraftGlyphForm.down" = "Top to bottom";
+        down_to_right: "glyphcraftGlyphForm.downToRight" = "Top to bottom, left to right";
+        note: "glyphcraftGlyphForm.note" = "Note";
+        add_note: "glyphcraftGlyphForm.addNote" = "Add note";
+        /// Parts and anchors. `add_anchor` and `delete_anchor` are also undo steps.
+        components: "glyphcraftGlyphForm.components" = "Components";
+        add_component: "glyphcraftGlyphForm.addComponent" = "Add Component";
+        delete_component: "glyphcraftGlyphForm.deleteComponent" = "Delete Component";
+        show_using: template "glyphcraftGlyphForm.showUsing" = "Show Glyphs Using {glyph}";
+        edit_base: "glyphcraftGlyphForm.editBase" = "Edit Base Glyph";
+        anchors: "glyphcraftGlyphForm.anchors" = "Anchors";
+        usual_anchors: "glyphcraftGlyphForm.usualAnchors" = "Set Default Anchors";
+        other_anchor: "glyphcraftGlyphForm.otherAnchor" = "Other…";
+        add_anchor: "glyphcraftGlyphForm.addAnchor" = "Add Anchor";
+        delete_anchor: "glyphcraftGlyphForm.deleteAnchor" = "Delete Anchor";
+        spacing: "glyphcraftGlyphForm.spacing" = "Spacing";
+        left: "glyphcraftGlyphForm.left" = "Left sidebearing";
+        width: "glyphcraftGlyphForm.width" = "Advance width";
+        right: "glyphcraftGlyphForm.right" = "Right sidebearing";
+        /// The glyphs built from this one; `using` is what their list is called in Glyphs.
+        used_in: "glyphcraftGlyphForm.usedIn" = "Used in";
+        using: template "glyphcraftGlyphForm.using" = "Using {glyph}";
+        in_grid: "glyphcraftGlyphForm.inGrid" = "Show in Grid";
+        similar: "glyphcraftGlyphForm.similar" = "Similar glyphs";
+        /// What the glyphs are similar in.
+        similar_in: "glyphcraftGlyphForm.similarIn" = "Similar in";
+        same_left: "glyphcraftGlyphForm.sameLeft" = "Same left side";
+        same_right: "glyphcraftGlyphForm.sameRight" = "Same right side";
+        same_width: "glyphcraftGlyphForm.sameWidth" = "Same width";
+        same_components: "glyphcraftGlyphForm.sameComponents" = "Same components";
+        alternates: "glyphcraftGlyphForm.alternates" = "Alternates";
+    }
+}
 
 /// The form shows. Until then the place shows what it did before.
 pub const READY: bool = true;
@@ -99,7 +184,10 @@ pub(crate) enum Way {
 impl Way {
     /// The glyphs that use `name` as a component.
     pub fn users(doc: &Doc, name: &Arc<str>) -> Way {
-        Way::Grid(format!("Using {}", doc.show(name)), glyphs::menu::users_of(&doc.font, &[&**name]))
+        Way::Grid(
+            craft::i18n::fmt_plain(GlyphFormWords::english().using.as_str(), &[("glyph", &doc.show(name))]),
+            glyphs::menu::users_of(&doc.font, &[&**name]),
+        )
     }
 
     pub fn go(self, canvas: Option<&mut Canvas>, cx: &mut PlaceCx<'_>) {

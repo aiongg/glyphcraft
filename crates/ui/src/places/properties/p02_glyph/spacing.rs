@@ -4,11 +4,12 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Rect, Ui};
 use glyphcraft_model::Font;
 use glyphcraft_spacing::Field;
 
+use super::GlyphFormWords;
 use crate::places::PlaceCx;
 use crate::places::edit::space::links::{self, Links};
 use crate::places::glyphs::GlyphsWords;
@@ -100,7 +101,8 @@ impl Spacing {
 
     /// The section for `names`. What is typed goes to `to`.
     pub fn section(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>, names: &[Arc<str>], to: &[Arc<str>]) {
-        Section::new("glyph.spacing", "Spacing").show(ui, cx, |ui, cx| {
+        let form = Env::of(ui).words::<GlyphFormWords>();
+        Section::new("glyph.spacing", form.spacing.as_str()).show(ui, cx, |ui, cx| {
             let shown = self.shown(cx, names);
             let ([left, width, right], fixed) = (shown.room, shown.fixed);
             // A drawing with nothing in it has no sides.
@@ -109,9 +111,9 @@ impl Spacing {
             // The field, its name and icon, the value, the room and whether it is off.
             type SideRow<'a> = (Field, &'a str, Icon, Option<f64>, Rect, bool);
             let rows: [SideRow<'_>; 3] = [
-                (Field::Left, "Left sidebearing", Icon::SideLeft, left, at_left, no_sides),
-                (Field::Width, "Advance width", Icon::Advance, width, at_width, fixed),
-                (Field::Right, "Right sidebearing", Icon::SideRight, right, at_right, no_sides),
+                (Field::Left, form.left.as_str(), Icon::SideLeft, left, at_left, no_sides),
+                (Field::Width, form.width.as_str(), Icon::Advance, width, at_width, fixed),
+                (Field::Right, form.right.as_str(), Icon::SideRight, right, at_right, no_sides),
             ];
             for (field, name, icon, value, rect, off) in rows {
                 let number = Number::new(name, value).icon(icon).off(off);
@@ -142,7 +144,7 @@ impl Spacing {
             (_, Some(drag)) => drag,
             (_, None) => return,
         };
-        let label = fields::label_of(&on, &cx.view.doc, &Env::of(ui).words::<GlyphsWords>());
+        let label = fields::label_of(&on, &cx.view.doc, &GlyphsWords::english());
         follow(cx, &label, turn, |value| from.put(&on, field, value, &label));
         if matches!(turn, Turn::Begin | Turn::To(_)) {
             self.drag = Some((from, on));

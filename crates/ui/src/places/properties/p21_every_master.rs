@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::Env;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Align2, Rect, Ui, pos2, vec2};
 use serde_json::json;
 
@@ -83,9 +83,9 @@ impl Form {
             for (rect, name, letter, key, now) in [(left, &words.across, "X", "x", x), (right, &words.up, "Y", "y", y)] {
                 let Some(turn) = Number::new(name.as_str(), now).letter(letter).off(still).show(ui, rect) else { continue };
                 let extra = |to: f64| json!({ "points": [[at.0, at.1]], key: to });
-                follow(cx, words.move_node.as_str(), turn, |to| {
+                follow(cx, NodeWords::english().move_node.as_str(), turn, |to| {
                     if some || now.is_none() {
-                        nodes::on_masters(&hand, words.move_node.as_str(), &ids, "selection.setPosition", &extra(to))
+                        nodes::on_masters(&hand, NodeWords::english().move_node.as_str(), &ids, "selection.setPosition", &extra(to))
                     } else {
                         CommandRef::with_params("selection.setPosition", hand.own(&extra(to)))
                     }
