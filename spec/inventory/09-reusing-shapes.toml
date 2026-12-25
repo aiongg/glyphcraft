@@ -1514,6 +1514,7 @@ guesses = [
   "A stem that joins another stroke at the height, as at the point of V, is no place, with the reason `joined`.",
   "A way of its own from the side of a stem to the level edge, up to 0.2 em along the stem and 0.1 em sideways (0.2 em where its end is less than half as thick as the stem is wide), is a drawing of its own; the bar of a very narrow T, and the corner of Z where the diagonal meets the bar, can pass for one.",
   "What a glyph draws with components is ink: a stem that a component's arm joins has no free corner there, and only the glyph's own nodes take a shape.",
+  "A corner shape needs a level edge and a side of the stem at least as long as it is, less 1 unit; where both corners of an end have or can take the shape, the level edge has to be twice as long, else both are `short`.",
   "Without `source` every letter is of the same kind; with it, glyphs of its category and case are.",
 ]
 observe = [
@@ -1537,6 +1538,7 @@ notes = "ENG.1: `crates/engine/src/cmd/add_shape.rs`, through the planner of `gl
 guesses = [
   "A corner shape turns with the level edge (alignment left where that edge begins at the node, right where it ends there), so that a serif stands flat under a leaning stem.",
   "A cap gets Fit and the alignment to both sides, so that it is as wide as each stem and square to it. With `source` it has the fit and the alignment it has there, except that one aligned to neither side is aligned to both, or it would stand upside down at the other end of a stem.",
+  "A shape that would push out another one that hangs on the layer and fits, such as a segment component on the same edge, is not added (`unfitted`).",
   "With `source`, the size the shape has there in each master is used for every glyph; its sign is not, since each corner decides whether the shape is mirrored.",
 ]
 

@@ -10,7 +10,7 @@ use std::sync::Arc;
 use glyphcraft_engine::{EngineError, Session, work};
 use glyphcraft_model::attach::{CapHint, cap_hint, fit_layer};
 use glyphcraft_model::corner::{CornerAlignment, CornerHint, corner_hint};
-use glyphcraft_model::{AxisRule, Component, Font, Glyph, Layer, MAX_LAYER_HINTS, Master, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Anchor, AxisRule, Component, Font, Glyph, Layer, MAX_LAYER_HINTS, Master, Node, NodeKind, Path, Shape};
 use glyphcraft_testkit::{snapshot, temp_dir};
 use serde_json::{Value, json};
 
@@ -417,6 +417,103 @@ fn components_and_overlaps_are_seen() {
     assert_eq!(places(&mut s, "I.stroke", "_corner.serif"), ("parts".into(), vec![]));
     assert_eq!(places(&mut s, "I.bars", "_corner.serif"), ("included".into(), free(&["left", "right"])));
     assert_eq!(places(&mut s, "I.bars", "_cap.flat"), ("twoPaths".into(), vec![]));
+}
+
+/// A component that covers a corner in one master only takes that corner, and where it has the other half of the foot, no cap
+/// goes there.
+#[test]
+fn a_component_that_covers_a_corner_is_named_with_its_layer() {
+    let mut s = with(&[
+        ("arm", |w| vec![bar(if w > 100.0 { 50.0 + w } else { 600.0 }, 300.0, 0.0, 90.0)]),
+        ("L.part", |w| vec![bar(50.0, w, 0.0, 700.0), Shape::Component(Component::new("arm", 0.0, 0.0))]),
+        ("half", |w| vec![bar(50.0 + w, 20.0, 0.0, 700.0)]),
+        ("I.half", |w| vec![bar(50.0, w, 0.0, 700.0), Shape::Component(Component::new("half", 0.0, 0.0))]),
+    ]);
+    let r = run(&mut s, "glyph.shapePlaces", json!({"shape": "_corner.serif", "height": "baseline", "glyphs": ["L.part"]}));
+    let places = r["glyphs"][0]["places"].as_array().unwrap();
+    assert_eq!(places.iter().map(|p| &p["state"]).collect::<Vec<_>>(), ["free", "no"], "{r}");
+    assert_eq!((&places[1]["why"], &places[1]["layer"]), (&json!("joined"), &json!("bold")), "{r}");
+    assert_eq!(told(&mut s, "I.half", "_corner.serif", "baseline", json!({})).0, "included");
+    assert_eq!(told(&mut s, "I.half", "_cap.flat", "baseline", json!({})).0, "parts");
+}
+
+/// Two shapes share the level edge between them only where both can be there.
+#[test]
+fn a_corner_that_gets_no_shape_takes_no_room() {
+    let mut s = with(&[
+        ("_corner.wide", |_| vec![lines(false, &[(-45.0, 0.0), (40.0, 0.0), (40.0, 60.0), (0.0, 60.0)])]),
+        ("_corner.long", |_| vec![lines(false, &[(0.0, 60.0), (-40.0, 60.0), (-40.0, 0.0), (45.0, 0.0)])]),
+        ("I.short", |w| vec![lines(true, &[(50.0, 0.0), (50.0 + w, 0.0), (50.0 + w, 30.0), (50.0 + w, 700.0), (50.0, 700.0)])]),
+    ]);
+    for (glyph, shape, wanted) in [
+        ("I", "_corner.wide", ["rightOnly", "free"]),
+        ("I.short", "_corner.long", ["free", "short"]),
+        ("I", "_corner.long", ["short", "short"]),
+        ("I", "_corner.large", ["short", "short"]),
+    ] {
+        let states: Vec<String> = told(&mut s, glyph, shape, "baseline", json!({})).1.into_iter().map(|p| p.3).collect();
+        assert_eq!(states, wanted, "{shape} on {glyph}");
+    }
+    // A shape that hangs on the other corner takes its room, whichever side is asked for.
+    run(&mut s, "cornerComponent.add", json!({"glyph": "I", "layer": "light", "points": [[0, 1]], "corner": "_corner.other"}));
+    let r = run(&mut s, "glyph.shapePlaces", json!({"shape": "_corner.long", "height": "baseline", "side": "left", "glyphs": ["I"]}));
+    let place = &r["glyphs"][0]["places"][0];
+    assert_eq!((&place["why"], &place["layer"]), (&json!("short"), &json!("light")), "{r}");
+}
+
+/// Components are paid for as they are read: many large ones that stand apart, and some that are too large to be read at all.
+/// The glyph says so, and the next one is looked at.
+#[test]
+fn large_components_that_touch_nothing_are_too_complex() {
+    let comb = |_: f64| {
+        let mut points: Vec<(f64, f64)> = (0..499).map(|i| (5000.0 + f64::from(i), f64::from(i % 2))).collect();
+        points.extend((0..501).rev().map(|i| (5000.0 + f64::from(i), 100.0)));
+        vec![lines(true, &points)]
+    };
+    let many = |name: &str, count: usize| (0..count).map(|_| Shape::Component(Component::new(name, 0.0, 0.0))).collect::<Vec<_>>();
+    let mut font =
+        with(&[("comb", comb), ("hundred", |_| vec![]), ("thousand", |_| vec![]), ("A", |_| vec![]), ("B", |_| vec![])]).font().unwrap().clone();
+    for (glyph, part, count, own) in
+        [("hundred", "comb", 100, false), ("thousand", "comb", 1000, false), ("A", "hundred", 6, true), ("B", "thousand", 6, true)]
+    {
+        let mut glyph = font.glyph_mut(glyph).unwrap();
+        for layer in glyph.layers.iter_mut() {
+            layer.shapes = Vec::from_iter(own.then(|| bar(50.0, 80.0, 0.0, 700.0)));
+            layer.shapes.extend(many(part, count));
+        }
+    }
+    let mut s = Session::new();
+    s.add_document(font, None).unwrap();
+    let r = run(&mut s, "glyph.shapePlaces", json!({"shape": "_corner.serif", "height": "baseline", "glyphs": ["A", "B", "I"]}));
+    let told: Vec<&Value> = r["glyphs"].as_array().unwrap().iter().map(|g| g.get("why").unwrap_or(&g["group"])).collect();
+    assert_eq!(told, ["tooComplex", "tooComplex", "included"]);
+    // A filter that measures the stems with the components names the glyph and changes nothing.
+    let e = run_err(&mut s, "filter.changeWeight", json!({"glyph": "A", "amount": 10}));
+    assert!(e.contains("work limit") && e.contains("`A`"), "{e}");
+}
+
+/// A shape that hung before still hangs afterwards: a cap that would take the edge of a segment component stays away.
+#[test]
+fn a_new_shape_pushes_out_none_that_fitted() {
+    let mut font = with(&[("_segment.wave", |_| vec![lines(false, &[(0.0, 0.0), (100.0, 30.0), (200.0, 0.0)])])]).font().unwrap().clone();
+    for layer in font.glyph_mut("_segment.wave").unwrap().layers.iter_mut() {
+        layer.anchors = vec![Anchor::new("start", 0.0, 0.0), Anchor::new("end", 200.0, 0.0)];
+    }
+    let mut s = Session::new();
+    s.add_document(font, None).unwrap();
+    for layer in MASTERS {
+        run(&mut s, "segmentComponent.add", json!({"glyph": "I", "layer": layer, "segments": [[0, 1]], "segmentGlyph": "_segment.wave"}));
+    }
+    let was = steps(&s);
+    let before = fitted(&s, "I", "bold");
+    let r = run(&mut s, "glyph.addShape", json!({"shape": "_cap.flat", "height": "baseline", "glyphs": ["I"]}));
+    assert_eq!((&r["glyphs"], &r["skipped"][0]["why"], &r["skipped"][0]["layer"]), (&json!([]), &json!("unfitted"), &json!("light")), "{r}");
+    assert!(r["skipped"][0]["detail"].as_str().unwrap().contains("_segment.wave"), "{r}");
+    assert_eq!((steps(&s), fitted(&s, "I", "bold")), (was, before));
+    // At the other end of the stem it is in nobody's way.
+    let r = run(&mut s, "glyph.addShape", json!({"shape": "_cap.flat", "height": "capHeight", "glyphs": ["I"]}));
+    assert_eq!(r["glyphs"], json!(["I"]), "{r}");
+    fitted(&s, "I", "bold");
 }
 
 /// What cannot be fitted or has no room is no free place, and the command says the same as the query.

@@ -1034,7 +1034,10 @@ impl Font {
         let mut tail = BezPath::new();
         for shape in shapes {
             let part = match shape {
-                Shape::Path(p) => p.to_bez().map_err(|message| bad(&message))?,
+                Shape::Path(p) => {
+                    budget.read = budget.read.saturating_add(p.nodes.len());
+                    p.to_bez().map_err(|message| bad(&message))?
+                }
                 Shape::Component(c) => {
                     if c.transform.numbers().iter().any(|v| !v.is_finite()) {
                         return Err(bad("a component transform is not a number"));
@@ -1064,7 +1067,10 @@ impl Font {
         let mut out = BezPath::new();
         for shape in shapes {
             match shape {
-                Shape::Path(p) => out.extend(p.to_bez().map_err(|message| ModelError::BadOutline { glyph: glyph.to_string(), message })?),
+                Shape::Path(p) => {
+                    budget.read = budget.read.saturating_add(p.nodes.len());
+                    out.extend(p.to_bez().map_err(|message| ModelError::BadOutline { glyph: glyph.to_string(), message })?);
+                }
                 Shape::Component(c) => out.extend(self.plain_component_outline(c, master, depth, budget, glyph)?),
                 Shape::Image(_) | Shape::Raw(_) => {}
             }
@@ -1076,11 +1082,20 @@ impl Font {
     /// component interpolated as [`Font::outline`] draws it, any other its base glyph's outline, on
     /// the master or layer the component is pinned to.
     pub fn component_outline(&self, c: &Component, master: &str) -> Result<BezPath, ModelError> {
+        self.component_outline_counted(c, master).0
+    }
+
+    /// [`Font::component_outline`], and what it took: the nodes, shapes and path elements that were read and put together. A
+    /// component that draws nothing or cannot be resolved may take as much as a large one.
+    pub fn component_outline_counted(&self, c: &Component, master: &str) -> (Result<BezPath, ModelError>, usize) {
         let mut budget = OutlineBudget::default();
-        if let Some(drawn) = crate::smart::component_shapes(self, c, master, &mut budget.smart_draws).ok().flatten() {
-            return self.shapes_outline(&drawn, master, 1, &mut budget, &c.glyph);
-        }
-        self.plain_component_outline(c, master, 1, &mut budget, &c.glyph)
+        let drawn = crate::smart::component_shapes(self, c, master, &mut budget.smart_draws).ok().flatten();
+        let out = match drawn {
+            Some(drawn) => self.shapes_outline(&drawn, master, 1, &mut budget, &c.glyph),
+            None => self.plain_component_outline(c, master, 1, &mut budget, &c.glyph),
+        };
+        let past = if matches!(out, Err(ModelError::OutlineTooLarge(_))) { MAX_OUTLINE_ELEMENTS } else { 0 };
+        (out, budget.spent().saturating_add(past))
     }
 
     /// The outline of the plain component `c` of `glyph`: its base glyph's outline, transformed.
@@ -1102,6 +1117,7 @@ impl Font {
             (Some(paths), _) => {
                 let mut out = BezPath::new();
                 for p in &paths {
+                    budget.read = budget.read.saturating_add(p.nodes.len());
                     out.extend(p.to_bez().map_err(bad)?);
                 }
                 out
@@ -1430,6 +1446,8 @@ struct OutlineBudget {
     smart_draws: usize,
     /// Components looked at while components at a location of their own are drawn.
     visits: usize,
+    /// Nodes of paths read so far. It has no limit of its own.
+    read: usize,
 }
 
 impl Default for OutlineBudget {
@@ -1439,11 +1457,25 @@ impl Default for OutlineBudget {
             shapes: MAX_OUTLINE_ELEMENTS,
             smart_draws: crate::smart::MAX_SMART_DRAWS_PER_LAYER,
             visits: crate::pinned::MAX_PINNED_VISITS,
+            read: 0,
         }
     }
 }
 
 impl OutlineBudget {
+    /// What was taken from it so far, all kinds together.
+    fn spent(&self) -> usize {
+        let full = Self::default();
+        let taken = [
+            (full.elements, self.elements),
+            (full.shapes, self.shapes),
+            (full.smart_draws, self.smart_draws),
+            (full.visits, self.visits),
+            (self.read, 0),
+        ];
+        taken.iter().fold(0, |sum, (full, left)| sum.saturating_add(full.saturating_sub(*left)))
+    }
+
     fn look(&mut self, shapes: usize, glyph: &str) -> Result<(), ModelError> {
         self.shapes = self.shapes.checked_sub(shapes).ok_or_else(|| ModelError::OutlineTooLarge(glyph.to_string()))?;
         Ok(())
