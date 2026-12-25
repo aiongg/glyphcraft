@@ -781,8 +781,9 @@ fn confirm_by(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
 }
 
 /// A dialog that runs on OK shows what OK will change, and the font and the files that was read from may have changed
-/// since (another command, a script, an edit of a name list on disk). So its lists are made again: where one comes out
-/// different, the new one is shown in its place and this returns true.
+/// since (another command, a script, an edit of a file on disk). So the lists made from them are made again: where one
+/// comes out different, the new one is shown in its place and this returns true. A list the dialog was opened with, such
+/// as Find Outline's matches, is not made from anything here and stands.
 fn list_moved(app: &mut GlyphCraftApp) -> Result<bool, String> {
     let Some(d) = app.dialogs.open.as_mut() else { return Ok(false) };
     let mut moved = false;
@@ -804,10 +805,15 @@ fn list_moved(app: &mut GlyphCraftApp) -> Result<bool, String> {
     Ok(moved)
 }
 
-/// Whether the two read the same: the same fields under the same labels, with the same rows in the lists that only show.
+/// Whether the two read the same: the same fields under the same labels, with the same rows in their lists.
 fn read_alike(shown: &[Field], now: &[Field]) -> bool {
     fn read(f: &Field) -> (&str, &str, bool, Option<&Value>) {
-        (&f.key, &f.label, f.blocks_ok, f.only_shows().then_some(&f.default))
+        let rows = match &f.kind {
+            // A list of the dialog's own drawing, as the differences to merge.
+            Kind::Custom { data, .. } => Some(data),
+            _ => f.only_shows().then_some(&f.default),
+        };
+        (&f.key, &f.label, f.blocks_ok, rows)
     }
     shown.iter().map(read).eq(now.iter().map(read))
 }
@@ -843,7 +849,8 @@ fn run_on_ok(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
             d.fail(Some(message.clone()));
             d.revision += 1;
         }
-        app.status = format!("{title}: {message}");
+        // Why the list cannot be made may name the dialog already.
+        app.status = if message.starts_with(&title) { message } else { format!("{title}: {message}") };
         return Err(app.status.clone());
     }
     let Some(d) = &app.dialogs.open else { return Err("no dialog is open".into()) };

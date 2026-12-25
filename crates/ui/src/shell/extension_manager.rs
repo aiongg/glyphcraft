@@ -337,8 +337,6 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
                 Some(other) => return Err(format!("`tab` is \"extensions\" or \"indexes\", not {other:?}")),
             };
             view.open = true;
-            // What an earlier time left is read again.
-            view.problem = None;
             view.invalidate();
             view.touch();
             let params = extension_downloads::reload_params(app);

@@ -8,8 +8,9 @@
 //! `font.dumpTables`, the marks and the Differences view `font.diff`. They are read when the command changes a
 //! parameter, which also shows the panel, and kept until the next change. An edit of a file on disk shows with the next
 //! command or Reload, and then everything held is read again, so two versions of a file never show side by side. A
-//! tree is read two levels at a time and at most [`MAX_HELD_NODES`] records are held; texts are held
-//! up to [`MAX_HELD_TEXT`] bytes.
+//! read the command asked for refuses the command where it fails. One made only because a file changed refuses
+//! nothing: what cannot be read any more goes, and the status says why. A tree is read two levels at a time and at most
+//! [`MAX_HELD_NODES`] records are held; texts are held up to [`MAX_HELD_TEXT`] bytes.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -280,14 +281,21 @@ fn show_command(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
         let shown = &app.view.table_viewer;
         seen(&shown.font) != held.0.font_seen || seen(&shown.compare_with) != held.0.compare_seen
     });
-    let reload = reload || changed || font.is_some() || face.is_some();
+    let asked = reload || font.is_some() || face.is_some();
+    let reload = asked || changed;
     if reload {
         if st.font.is_empty() {
             return Err("open a font first: give `font`".into());
         }
         let font_seen = seen(&st.font);
-        let tables = load_tables(app, &st.font, st.face)?;
-        data = Data { font_seen, tables, ..Data::default() };
+        data = match load_tables(app, &st.font, st.face) {
+            Ok(tables) => Data { font_seen, tables, ..Data::default() },
+            Err(e) if !asked => {
+                app.status = e;
+                Data::default()
+            }
+            Err(e) => return Err(e),
+        };
         clear_table(&mut st, &mut data);
     }
 
@@ -317,10 +325,21 @@ fn show_command(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
         if st.font.is_empty() {
             return Err("open a font before comparing it".into());
         }
-        data.compare_seen = seen(&st.compare_with);
-        let (compare, statuses) = load_compare(app, &st.font, st.face, &st.compare_with)?;
-        apply_compare(&mut data.tables, &statuses);
-        data.compare = Some(compare);
+        let compare_seen = seen(&st.compare_with);
+        match load_compare(app, &st.font, st.face, &st.compare_with) {
+            Ok((compare, statuses)) => {
+                apply_compare(&mut data.tables, &statuses);
+                data.compare = Some(compare);
+                data.compare_seen = compare_seen;
+            }
+            // A comparison held from before ends where it cannot be made again, so that it holds up nothing else.
+            Err(e) if given(p, "compareWith").is_none() => {
+                app.status = e;
+                stop(&mut st, &mut data);
+                apply_compare(&mut data.tables, &[]);
+            }
+            Err(e) => return Err(e),
+        }
     } else if st.compare_with.is_empty() {
         apply_compare(&mut data.tables, &[]);
     }
@@ -1261,9 +1280,12 @@ mod tests {
         let out = viewer(&mut app, json!({"view": "ttx"})).unwrap();
         assert_eq!(out["identical"], true, "the font as it is now");
         std::fs::remove_file(&second).unwrap();
-        assert!(viewer(&mut app, json!({"view": "fields"})).is_err(), "the compared file is gone");
-        let out = viewer(&mut app, json!({"compareWith": null})).unwrap();
-        assert_eq!(out["view"], "ttx");
+        let out = viewer(&mut app, json!({"view": "fields"})).unwrap();
+        assert_eq!(out["differing"], json!([]), "the comparison with a file that is gone ends");
+        std::fs::remove_file(&first).unwrap();
+        let out = viewer(&mut app, json!({})).unwrap();
+        assert_eq!(out["tables"], json!([]), "nothing is held of a file that is gone, and the panel still opens");
+        viewer(&mut app, json!({"compareWith": null})).unwrap();
         let _ = std::fs::remove_dir_all(first.parent().unwrap());
     }
 }

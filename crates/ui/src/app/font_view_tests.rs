@@ -456,7 +456,7 @@ fn an_edit_at_the_end_of_a_long_chain_of_components_redraws_the_cell() {
     let link = |font: &mut glyphcraft_engine::model::Font| {
         for pair in chain.windows(2) {
             if let [host, part] = pair
-                && let Some(mut glyph) = font.glyph_mut(host)
+                && let Ok(mut glyph) = font.glyph_mut(host)
             {
                 for layer in &mut glyph.layers {
                     layer.shapes = vec![Shape::Component(Component::new(*part, 0.0, 0.0))];

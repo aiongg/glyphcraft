@@ -284,7 +284,6 @@ fn ok_runs_only_the_list_that_is_shown() {
     let glyphs = |app: &GlyphCraftApp| font(app).glyphs.iter().map(|g| g.name.clone()).collect::<Vec<_>>();
     // The font: another glyph takes up the one to be removed.
     let mut app = square_app();
-    app.session.execute("glyph.newGlyph", &json!({"name": "B"})).unwrap();
     super::form::open_command(&mut app, &json!({"dialog": "dialog.removeGlyph", "params": {"glyphs": ["A"]}})).unwrap();
     app.session.execute("glyph.addComponent", &json!({"glyph": "B", "component": "A"})).unwrap();
     let before = font(&app);

@@ -171,7 +171,9 @@ pub fn step(app: &mut GlyphCraftApp) {
     let settings = &app.view.settings;
     let shown = app.view.extensions.manager.open || (settings.open && crate::shell::settings::current(settings) == "addons");
     if shown && app.view.extensions.manager.seen_sources.as_deref() != Some(sources_setting(app).as_str()) {
+        // Another list: what failed is tried again with it.
         clear_problem(app);
+        app.view.extensions.downloads.with(|i| i.failed.clear());
         queue_reload(app);
     }
 }

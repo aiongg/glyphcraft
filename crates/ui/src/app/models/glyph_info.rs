@@ -80,6 +80,13 @@ impl Key {
         };
         same_data && self.query == other.query && self.sort_by == other.sort_by && self.font == other.font
     }
+
+    /// Whether the two differ in the font's revision alone, if at all.
+    fn but_for_revision(&self, other: &Key) -> bool {
+        let document = |k: &Key| k.font.map(|(id, _)| id);
+        document(self) == document(other)
+            && Key { font: other.font, query: self.query.clone(), sort_by: self.sort_by, data: self.data.clone() }.is(other)
+    }
 }
 
 /// The last search: what it was run for and what it found.
@@ -103,7 +110,9 @@ pub fn project(model: &mut Tracked<GlyphInfoModel>, cache: &mut SearchCache, cx:
         font: cx.session.active().map(|d| (d.id, d.revision)),
         data: cx.session.glyph_data().ok(),
     };
-    if !cache.key.as_ref().is_some_and(|k| k.is(&key)) {
+    // A drag moves the revision at every step and adds no glyph, which is all the search reads of the font: it waits.
+    let dragging = cx.session.interaction().is_some();
+    if !cache.key.as_ref().is_some_and(|k| k.is(&key) || (dragging && k.but_for_revision(&key))) {
         match cx.session.query("glyphData.search", &search_params(&state.query, state.sort_by)) {
             Ok(v) => {
                 let rows = v.get("results").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();

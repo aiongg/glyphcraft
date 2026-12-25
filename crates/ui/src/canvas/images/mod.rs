@@ -237,7 +237,12 @@ pub fn logic(app: &mut GlyphCraftApp, ctx: &egui::Context) {
     if ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::WindowFocused(true)))) {
         app.images.files.reread();
         app.session.look_again();
-        if let Err(e) = crate::shell::reference_font::look_again(&mut app.view.reference_font) {
+        let drawn = app.view.reference_font.loaded.clone();
+        let looked = crate::shell::reference_font::look_again(&mut app.view.reference_font);
+        if app.view.reference_font.loaded != drawn {
+            app.view_changed();
+        }
+        if let Err(e) = looked {
             app.status = e;
         }
     }
