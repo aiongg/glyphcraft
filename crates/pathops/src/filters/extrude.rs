@@ -34,6 +34,8 @@ const ROOT_MARGIN: f64 = 1e-6;
 const PARALLEL: f64 = 1e-9;
 /// A ribbon or result contour with less area than this, in square units, is dropped.
 const MIN_AREA: f64 = 1e-9;
+/// How far from one line the nodes of a path may lie, in units, for a path that encloses nothing.
+const FLAT: f64 = 1e-6;
 
 pub struct Extrude;
 
@@ -67,7 +69,7 @@ const PARAMS: &[Param] = &[
     },
 ];
 
-const DOC: &str = "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), offset: units (0 to 1000000), angle: degrees (-360 to 360, counterclockwise, 0 pointing right), dontSubtract?: bool (default false)} sweeps the closed paths `offset` units in the direction `angle` and replaces them with the swept shape minus the original, which leaves the shadow only; with dontSubtract the original area stays part of the result. An offset of 0 changes nothing. Open paths and components are not changed; locked paths are, and keep their lock; new points are rounded to the grid. Extrude has no export string form: filter.apply runs it only with args as an object of parameters → {glyphs: [names], skipped: [{glyph, layer?, reason}]}";
+const DOC: &str = "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), offset: units (0 to 1000000), angle: degrees (-360 to 360, counterclockwise, 0 pointing right), dontSubtract?: bool (default false)} sweeps the closed paths `offset` units in the direction `angle` and replaces them with the swept shape minus the original, which leaves the shadow only; with dontSubtract the original area stays part of the result. An offset of 0 changes nothing. Open paths, closed paths that lie on one line and components are not changed; locked paths are, and keep their lock; new points are rounded to the grid. Extrude has no export string form: filter.apply runs it only with args as an object of parameters → {glyphs: [names], skipped: [{glyph, layer?, reason}]}";
 
 impl Filter for Extrude {
     fn id(&self) -> &'static str {
@@ -102,7 +104,8 @@ impl Filter for Extrude {
 /// Extrude on one layer's contours: the closed contours swept `offset` units in the direction
 /// `angle` (degrees, counterclockwise from the x axis), minus the original area unless
 /// `keep_original`. The sweep vector is rounded to `grid`, and so is every new point. Open
-/// contours and single nodes follow the result unchanged. See the module docs for the method.
+/// contours, single nodes and closed contours on one line follow the result unchanged. See the
+/// module docs for the method.
 pub fn extrude(contours: &[Contour], offset: f64, angle: f64, keep_original: bool, grid: f64) -> Result<Vec<Contour>, PathOpError> {
     if !(offset.is_finite() && angle.is_finite()) {
         return Err(PathOpError::NotFinite);
@@ -121,12 +124,13 @@ pub fn extrude(contours: &[Contour], offset: f64, angle: f64, keep_original: boo
     let (sin, cos) = angle.to_radians().sin_cos();
     let v = round_to_grid(Point::new(offset * cos, offset * sin), grid).to_vec2();
     let length = v.hypot();
-    if !(length.is_finite() && length > 0.0) || !contours.iter().any(takes_part) {
+    if !(length.is_finite() && length > 0.0) || !contours.iter().any(|c| takes_part(c) && !is_flat(c)) {
         return Ok(contours.to_vec());
     }
     let unit = v / length;
     let mut originals = Vec::with_capacity(contours.len());
     let mut ribbons = Vec::new();
+    let mut flat = Vec::new();
     let mut count = 0usize;
     let mut add = |n: usize| {
         count = count.saturating_add(n);
@@ -135,6 +139,10 @@ pub fn extrude(contours: &[Contour], offset: f64, angle: f64, keep_original: boo
     for (contour, ring) in contours.iter().zip(&rings) {
         if !takes_part(contour) {
             originals.push(contour.clone());
+            continue;
+        }
+        if is_flat(contour) {
+            flat.push(contour.clone());
             continue;
         }
         let steps = steps(ring, unit);
@@ -148,7 +156,17 @@ pub fn extrude(contours: &[Contour], offset: f64, angle: f64, keep_original: boo
     }
     let op = if keep_original { BoolOp::Union } else { BoolOp::Difference };
     let result = boolean(&ribbons, &originals, op, grid)?;
-    finish(result, contours, grid)
+    let mut out = finish(result, contours, grid)?;
+    out.append(&mut flat);
+    Ok(out)
+}
+
+/// Whether all nodes lie on one line: such a contour holds no ink, so it casts no shadow.
+fn is_flat(contour: &Contour) -> bool {
+    let Some(start) = contour.nodes.first().map(|n| n.point) else { return true };
+    let from_start = || contour.nodes.iter().map(move |n| n.point - start);
+    let far = from_start().max_by(|a, b| a.hypot2().total_cmp(&b.hypot2())).unwrap_or(Vec2::ZERO);
+    from_start().all(|v| v.cross(far).abs() <= FLAT * far.hypot())
 }
 
 /// One piece of a ring after splitting, or a run of whole quadratic pieces of one spline: the
@@ -468,6 +486,23 @@ mod tests {
         // An open path next to a closed one follows the result unchanged.
         let out = extrude(&[rect(0.0, 0.0, 100.0, 100.0), open.clone()], 50.0, 0.0, false, 1.0).unwrap();
         assert_eq!(out.last(), Some(&open));
+    }
+
+    #[test]
+    fn a_closed_path_on_one_line_casts_no_shadow_and_stays() {
+        let on_line = |points: &[(f64, f64)]| Contour::new(true, points.iter().map(|&(x, y)| Node::new(Point::new(x, y), NodeKind::Line)).collect());
+        let square = rect(0.0, 0.0, 100.0, 100.0);
+        for line in [on_line(&[(300.0, 0.0), (300.0, 200.0)]), on_line(&[(1062.0, 172.0), (242.0, 992.0), (652.0, 582.0)])] {
+            for keep in [false, true] {
+                assert_eq!(extrude(std::slice::from_ref(&line), 50.0, 0.0, keep, 1.0).unwrap(), std::slice::from_ref(&line));
+                let mut expected = extrude(std::slice::from_ref(&square), 50.0, 0.0, keep, 1.0).unwrap();
+                expected.push(line.clone());
+                assert_eq!(extrude(&[line.clone(), square.clone()], 50.0, 0.0, keep, 1.0).unwrap(), expected);
+            }
+        }
+        // One unit wide at one end: thin, with ink.
+        let thin = on_line(&[(300.0, 0.0), (300.0, 200.0), (301.0, 200.0)]);
+        assert_ne!(extrude(std::slice::from_ref(&thin), 50.0, 0.0, false, 1.0).unwrap(), [thin]);
     }
 
     #[test]

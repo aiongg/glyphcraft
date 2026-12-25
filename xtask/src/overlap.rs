@@ -193,6 +193,10 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
                         open_paths += 1;
                         continue;
                     }
+                    if check && overlap_check::is_damaged_test_case(&rel, &contour_of(p)) {
+                        bad_paths += 1;
+                        continue;
+                    }
                     match p.to_bez() {
                         Ok(b) if b.elements().len() > 1 && quadratic => {
                             let q = glyphcraft_geom::to_quadratic(&b, glyphcraft_geom::CUBIC_TO_QUAD_TOLERANCE);
