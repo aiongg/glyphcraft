@@ -453,6 +453,12 @@ and no dropped image changes the glyph under it or what is selected there (`Plac
 key say so. Files that were being chosen for Add Image and a paste that was being read when the view opened still arrive.
 Undo is the font's.
 
+A part that is selected leads there as well (`places/doors.rs`): Add to Other Glyphs… for an accent, a corner shape or a
+stroke end opens the view with the step that adds it, at the height and the side it has in this glyph. Replace Component…,
+Replace Corner Shape… and so on open the glyph picker, where This Glyph replaces the part here and All Glyphs… opens the view
+with the step that replaces it everywhere. The rows stand in Glyph, in the right click on the part, in the menus of
+Properties and Layers and in Search, and a row that can't work now says why. They change nothing in the font.
+
 No glyph is skipped without a word (`change/skipped.rs`). Under Result the panel counts, by their reason, the glyphs nothing
 will come of. After the run, Last Run has the number that changed or were made and the number skipped, and lists the skipped
 ones with the reason; a press on one holds it. A glyph of which only some masters were done is in both numbers, and its row
