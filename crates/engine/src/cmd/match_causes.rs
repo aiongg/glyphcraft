@@ -198,7 +198,29 @@ pub(super) fn causes(font: &Font, leaders: &Leaders<'_>, glyph: &Glyph, told: &T
         }
         found.push((kind, value));
     }
-    found.into_iter().map(|(_, value)| value).collect()
+    // What keeps a part from being drawn comes first: nothing about the outlines can be judged without it.
+    unpoled(font, glyph).into_iter().chain(found.into_iter().map(|(_, value)| value)).collect()
+}
+
+/// A cause for each master in which a smart part of `glyph` has no drawings for its properties.
+fn unpoled(font: &Font, glyph: &Glyph) -> Vec<Value> {
+    let mut out = Vec::new();
+    for (part, lacking) in glyphcraft_model::smart::parts_without_poles(font, glyph) {
+        let has = font.masters.iter().filter(|m| !lacking.contains(&m.id.as_str())).find_map(|m| glyph.layer(&m.id));
+        for master in font.masters.iter().filter(|m| lacking.contains(&m.id.as_str())) {
+            let Some(layer) = glyph.layer(&master.id) else { continue };
+            out.push(json!({
+                "cause": "smart",
+                "layer": layer.id,
+                "against": has.unwrap_or(layer).id,
+                "majority": true,
+                "stops": true,
+                "name": part,
+                "message": format!("{} has no drawings for the properties of {part}", master.name),
+            }));
+        }
+    }
+    out
 }
 
 /// The master and intermediate layers of `glyph` that are compared with each other, the one the others follow first.
