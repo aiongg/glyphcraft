@@ -3,6 +3,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use glyphcraft_model::PerAxis;
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
@@ -195,7 +196,8 @@ fn autohint_ps_list_fd_dicts_lists_the_instances_between_masters() {
 
     // An instance no master setup gives is named in a warning; the others are still listed.
     s.edit("bad", |font| {
-        Arc::make_mut(&mut font.instances).insert(0, Instance { name: "Nowhere".into(), location: PerAxis::as_read(vec![1e12]), ..Instance::default() });
+        Arc::make_mut(&mut font.instances)
+            .insert(0, Instance { name: "Nowhere".into(), location: PerAxis::as_read(vec![1e12]), ..Instance::default() });
         Ok(())
     })
     .unwrap();

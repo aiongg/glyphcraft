@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use glyphcraft_features::evaluate::PairEvaluator;
-use glyphcraft_model::{Anchor, Component, Font, Path, Shape, Snippet};
+use glyphcraft_model::{Anchor, Component, Font, Path, PerAxis, Shape, Snippet};
 use skrifa::FontRef;
 use skrifa::raw::TableProvider;
 use skrifa::raw::tables::gpos::PositionSubtables;

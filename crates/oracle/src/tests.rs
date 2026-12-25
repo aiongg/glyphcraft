@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use glyphcraft_compile::{Options, compile_ttf};
-use glyphcraft_model::{Font, Path as Contour, Shape};
+use glyphcraft_model::{Font, Path as Contour, PerAxis, Shape};
 
 use super::*;
 use crate::outline::{Match, Segment};
@@ -656,7 +656,12 @@ fn a_master_without_kerning_takes_the_interpolated_value() {
     use skrifa::raw::types::F2Dot14;
     let mut font = variable_layout_font();
     let mut masters = (*font.masters).clone();
-    masters.push(glyphcraft_model::Master { id: "mid".into(), name: "Medium".into(), location: PerAxis::as_read(vec![500.0]), ..glyphcraft_model::Master::default() });
+    masters.push(glyphcraft_model::Master {
+        id: "mid".into(),
+        name: "Medium".into(),
+        location: PerAxis::as_read(vec![500.0]),
+        ..glyphcraft_model::Master::default()
+    });
     font.masters = Arc::new(masters);
     let glyphs: Vec<Arc<glyphcraft_model::Glyph>> = font
         .glyphs

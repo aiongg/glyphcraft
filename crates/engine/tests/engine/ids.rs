@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_model::{Axis, AxisId, Font, Instance, StyleId};
+use glyphcraft_model::{Axis, AxisId, Font, Instance, PerAxis, StyleId};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {

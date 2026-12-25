@@ -1,6 +1,7 @@
 //! `font.instance.names` (M7.32): what the exports write, against the fonts they build.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -43,8 +44,13 @@ fn family() -> Font {
         })
         .collect();
     f.glyphs = GlyphTable::from_glyphs(glyphs);
-    let instance =
-        |name: &str, at: f64, bold: bool| Instance { name: name.into(), exports: true, location: PerAxis::as_read(vec![at]), is_bold: bold, ..Default::default() };
+    let instance = |name: &str, at: f64, bold: bool| Instance {
+        name: name.into(),
+        exports: true,
+        location: PerAxis::as_read(vec![at]),
+        is_bold: bold,
+        ..Default::default()
+    };
     let mut medium = instance("Medium", 550.0, false);
     medium.properties.set("descriptions", "{{{A:width}}} {{{nothing}}}", true);
     f.instances = Arc::new(vec![

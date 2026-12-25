@@ -50,7 +50,7 @@ use glyphcraft_model::plist::{Array, Dict, Number, Str, Value};
 use glyphcraft_model::windows_language::windows_tag;
 use glyphcraft_model::{
     Axis, AxisLabel, AxisRange, Component, Font, Hint, Instance, LangName, Layer, LayerAttrs, LayerInfo, LayerInfoBox, LocationLabel,
-    MAX_AXIS_VALUES, MAX_LOCATION_LABELS, Master, MasterKerning, Node, NodeKind, Path, Shape, Transform, fc_keys, metric,
+    MAX_AXIS_VALUES, MAX_LOCATION_LABELS, Master, MasterKerning, Node, NodeKind, Path, PerAxis, Shape, Transform, fc_keys, metric,
 };
 use skrifa::MetadataProvider;
 use skrifa::metrics::GlyphMetrics;

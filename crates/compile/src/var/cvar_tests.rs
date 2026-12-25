@@ -3,7 +3,7 @@
 
 use glyphcraft_hinting::settings::family_tt_zones;
 use glyphcraft_hinting::{Direction, HintSettings, NodeRef, TtInstruction, TtKind, TtPoint, ZoneRef, control_values, set_tt_instructions};
-use glyphcraft_model::{Axis, Font, Path, Shape};
+use glyphcraft_model::{Axis, Font, Path, PerAxis, Shape};
 use read_fonts::tables::cvar::Cvar;
 use read_fonts::tables::variations::Tuple;
 use read_fonts::types::F2Dot14;

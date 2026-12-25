@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use glyphcraft_model::plist::{Str, Value};
 use glyphcraft_model::{
-    AlignmentZone, ColorLabel, Component, Extra, Family, Font, Glyph, Guide, Hint, Layer, Master, MetricValue, NameParts, Path, Shape,
+    AlignmentZone, ColorLabel, Component, Extra, Family, Font, Glyph, Guide, Hint, Layer, Master, MetricValue, NameParts, Path, PerAxis, Shape,
 };
 
 use crate::ComponentsError;

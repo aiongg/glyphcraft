@@ -4,6 +4,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::string_slice)]
 
+use glyphcraft_model::PerAxis;
 use std::sync::Arc;
 
 use glyphcraft_engine::cmd::features_check::check_context;
@@ -796,7 +797,12 @@ fn two_masters() -> Session {
         })
         .collect();
     f.glyphs = GlyphTable::from_glyphs(glyphs);
-    Arc::make_mut(&mut f.instances).push(Instance { name: "Middle".into(), location: PerAxis::as_read(vec![550.0]), exports: true, ..Default::default() });
+    Arc::make_mut(&mut f.instances).push(Instance {
+        name: "Middle".into(),
+        location: PerAxis::as_read(vec![550.0]),
+        exports: true,
+        ..Default::default()
+    });
     let mut s = Session::new();
     s.add_document(f, None).unwrap();
     s

@@ -4,6 +4,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
@@ -122,7 +123,8 @@ fn instantiate_at_a_location_matches_the_interpolation_of_the_masters() {
 
     // The interpolation of the sources at the Medium instance: halfway to Bold would be 550.
     let mut with_medium = font.clone();
-    with_medium.instances = Arc::new(vec![Instance { name: "Medium".into(), exports: true, location: PerAxis::as_read(vec![550.0]), ..Default::default() }]);
+    with_medium.instances =
+        Arc::new(vec![Instance { name: "Medium".into(), exports: true, location: PerAxis::as_read(vec![550.0]), ..Default::default() }]);
     let medium = instance_font(&with_medium, 0, &InterpOptions::default()).unwrap();
     let layer = &medium.glyph("I").unwrap().layers[0];
     let source_right = match &layer.shapes[0] {

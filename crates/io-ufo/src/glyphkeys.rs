@@ -1432,7 +1432,7 @@ pub(crate) fn untyped_user_data(lib: &Dict, typed: impl Fn(&str) -> bool) -> Use
 mod tests {
     use super::*;
     use crate::{designspace, ufo};
-    use glyphcraft_model::{Background, Image, Path, Shape};
+    use glyphcraft_model::{Background, Image, Path, PerAxis, Shape};
     use std::sync::Arc;
 
     fn text(files: &crate::Files, path: &str) -> String {

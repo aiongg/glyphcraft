@@ -6,8 +6,8 @@ use std::sync::Arc;
 use glyphcraft_model::plist::{Array, Dict, Number, Value};
 use glyphcraft_model::ufo_instance::PUBLIC_FONT_INFO;
 use glyphcraft_model::{
-    Axis, AxisLabel, Family, Font, Glyph, GlyphTable, Instance, LangName, Layer, Localized, Master, Param, Path, Property, PropertyValue, Shape,
-    SourceFormat, Target, UserData,
+    Axis, AxisLabel, Family, Font, Glyph, GlyphTable, Instance, LangName, Layer, Localized, Master, Param, Path, PerAxis, Property, PropertyValue,
+    Shape, SourceFormat, Target, UserData,
 };
 use skrifa::FontRef;
 use skrifa::raw::TableProvider;

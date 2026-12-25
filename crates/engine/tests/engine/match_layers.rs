@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_model::plist::{Str, Value as Plist};
-use glyphcraft_model::{Axis, Font, Glyph, GlyphTable, Layer, Master, Node, NodeKind, Param, Path, Shape};
+use glyphcraft_model::{Axis, Font, Glyph, GlyphTable, Layer, Master, Node, NodeKind, Param, Path, PerAxis, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {

@@ -1,5 +1,5 @@
 use super::*;
-use glyphcraft_model::{Orientation, Transform};
+use glyphcraft_model::{Orientation, PerAxis, Transform};
 
 mod as_read;
 mod other_version;

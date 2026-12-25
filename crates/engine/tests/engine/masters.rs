@@ -11,7 +11,7 @@ use glyphcraft_interp::sources::is_inactive;
 use glyphcraft_interp::{Designspace, GlyphSources};
 use glyphcraft_model::fc_keys::LINKED_SOURCE;
 use glyphcraft_model::plist::{Array, Dict, Str, Value as Plist};
-use glyphcraft_model::{Axis, AxisRule, Component, Font, Instance, Layer, Master, MetricValue, Param, Shape, fc_keys};
+use glyphcraft_model::{Axis, AxisRule, Component, Font, Instance, Layer, Master, MetricValue, Param, PerAxis, Shape, fc_keys};
 use glyphcraft_testkit::temp_dir;
 use serde_json::{Value, json};
 

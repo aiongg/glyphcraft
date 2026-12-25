@@ -1,5 +1,6 @@
 //! The per-glyph stages give the same fonts, errors and refusals on any number of threads.
 
+use glyphcraft_model::PerAxis;
 use std::rc::Rc;
 
 use super::*;

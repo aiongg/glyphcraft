@@ -1,5 +1,5 @@
 use glyphcraft_compile::{Options, compile_ttf};
-use glyphcraft_model::{Font, Snippet};
+use glyphcraft_model::{Font, PerAxis, Snippet};
 
 use super::*;
 use crate::fea::layout_summary;

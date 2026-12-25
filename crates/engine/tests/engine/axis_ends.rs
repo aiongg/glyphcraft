@@ -8,7 +8,7 @@ use glyphcraft_compile::Options;
 use glyphcraft_compile::var::{VariableOptions, compile_variable};
 use glyphcraft_engine::{EngineError, Session};
 use glyphcraft_interp::reach::reached_again;
-use glyphcraft_model::{Axis, AxisRange, Font, Glyph, GlyphTable, Instance, Layer, Path, Shape, StyleClass, axes};
+use glyphcraft_model::{Axis, AxisRange, Font, Glyph, GlyphTable, Instance, Layer, Path, PerAxis, Shape, StyleClass, axes};
 use serde_json::{Value, json};
 use skrifa::instance::Size;
 use skrifa::{FontRef, MetadataProvider};
@@ -330,7 +330,11 @@ fn an_end_typed_leaves_out_a_style_no_master_reached() {
     let mut font = family();
     font.axes.edit()[0].range = Some(AxisRange { minimum: 20.0, default: 80.0, maximum: 250.0 });
     let more = [("Black", 220.0), ("Ultra", 300.0)];
-    Arc::make_mut(&mut font.instances).extend(more.map(|(name, at)| Instance { name: name.into(), location: PerAxis::as_read(vec![at]), ..Instance::default() }));
+    Arc::make_mut(&mut font.instances).extend(more.map(|(name, at)| Instance {
+        name: name.into(),
+        location: PerAxis::as_read(vec![at]),
+        ..Instance::default()
+    }));
     let mut s = open(font);
     let r = run(&mut s, "font.axes.setEnds", json!({"axis": "wght", "maximum": 150}));
     assert_eq!(ends(&s, 0), (20.0, 80.0, 150.0));

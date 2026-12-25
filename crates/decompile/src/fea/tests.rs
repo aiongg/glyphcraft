@@ -1,6 +1,6 @@
 use glyphcraft_compile::var::compile_variable;
 use glyphcraft_compile::{Options, compile_ttf};
-use glyphcraft_model::{Axis, Font, Glyph, GlyphTable, Layer, Localized, Master, Path, Shape, Snippet, Target};
+use glyphcraft_model::{Axis, Font, Glyph, GlyphTable, Layer, Localized, Master, Path, PerAxis, Shape, Snippet, Target};
 
 use super::*;
 

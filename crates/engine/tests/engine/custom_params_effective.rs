@@ -3,6 +3,7 @@
 //! (`font.customParameters.move`).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::sync::Arc;
 
 use base64::Engine as _;
@@ -61,8 +62,13 @@ fn family(rows: Rows, format: SourceFormat) -> Session {
     };
     f.masters = Arc::new(vec![master("thin", "Thin", 100.0, rows.thin), master("black", "Black", 900.0, rows.black)]);
     Arc::make_mut(&mut f.info).params = params(rows.font);
-    let instance =
-        |name: &str, at: f64, rows| Instance { name: name.into(), location: PerAxis::as_read(vec![at]), params: params(rows), exports: true, ..Instance::default() };
+    let instance = |name: &str, at: f64, rows| Instance {
+        name: name.into(),
+        location: PerAxis::as_read(vec![at]),
+        params: params(rows),
+        exports: true,
+        ..Instance::default()
+    };
     f.instances = Arc::new(vec![
         instance("Thin", 100.0, Vec::new()),
         instance("Medium", 500.0, rows.medium),

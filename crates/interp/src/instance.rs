@@ -2335,7 +2335,7 @@ mod tests {
     use glyphcraft_model::plist::{Str, Value};
     use glyphcraft_model::{
         AxisRule, Font, Glyph, Hoi, HoiAxis, HoiCurve, Instance, KernFirst, KernTable, Layer, MasterKerning, MetricValue, Node, NodeKind, Param,
-        Path, Rare, Shape,
+        Path, PerAxis, Rare, Shape,
     };
 
     use super::*;

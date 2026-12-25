@@ -809,7 +809,7 @@ pub fn build_gsub(variations: &[FeatureVariation], axes: &VarAxes, glyph_order: 
 mod tests {
     use std::sync::Arc;
 
-    use glyphcraft_model::{Axis, AxisRule, Layer, Path, Shape};
+    use glyphcraft_model::{Axis, AxisRule, Layer, Path, PerAxis, Shape};
 
     use super::*;
     use crate::var::VarAxis;

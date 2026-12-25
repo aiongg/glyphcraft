@@ -358,6 +358,7 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::panic, clippy::indexing_slicing)]
     use super::*;
     use glyphcraft_model::Family;
+    use glyphcraft_model::PerAxis;
     use glyphcraft_model::plist::{Str, Value as Plist};
 
     /// Puts the key `key` of another format on an anchor of `glyph`, where a UFO has no place for it.

@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use glyphcraft_model::plist::{Array, Value};
-use glyphcraft_model::{Axis, Component, Features, Glyph, GlyphTable, Instance, Layer, Master, Param, Path, Snippet};
+use glyphcraft_model::{Axis, Component, Features, Glyph, GlyphTable, Instance, Layer, Master, Param, Path, PerAxis, Snippet};
 
 use super::*;
 use crate::{Flavour, compile, plan};

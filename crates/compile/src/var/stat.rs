@@ -649,7 +649,7 @@ fn strip_italic(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use glyphcraft_model::plist::{Dict, Number, Value};
-    use glyphcraft_model::{Axis, AxisLabel, LocationLabel, Master, Param};
+    use glyphcraft_model::{Axis, AxisLabel, LocationLabel, Master, Param, PerAxis};
     use std::sync::Arc;
 
     use skrifa::raw::tables::stat::AxisValue as ReadAxisValue;

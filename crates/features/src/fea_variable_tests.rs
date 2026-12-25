@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing, clippy::string_slice)]
 
+use glyphcraft_model::PerAxis;
 use std::collections::HashMap;
 use std::path::Path;
 

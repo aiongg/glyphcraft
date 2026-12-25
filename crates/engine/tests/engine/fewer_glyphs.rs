@@ -12,7 +12,7 @@ use glyphcraft_compile::{CompileError, Compiled, Flavour, Options, compile};
 use glyphcraft_engine::Session;
 use glyphcraft_features::left_out::take_out;
 use glyphcraft_model::plist::{Array, Value as Plist};
-use glyphcraft_model::{Axis, Features, Font, Layer, Master, Param, Snippet, Target};
+use glyphcraft_model::{Axis, Features, Font, Layer, Master, Param, PerAxis, Snippet, Target};
 use glyphcraft_shaping::{ShapeRequest, ShapingFont, Tag, shape};
 use serde_json::{Value, json};
 

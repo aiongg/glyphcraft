@@ -665,7 +665,7 @@ mod tests {
     use glyphcraft_model::attach::{CapHint, insert_all};
     use glyphcraft_model::corner::CornerHint;
     use glyphcraft_model::plist::Value;
-    use glyphcraft_model::{Anchor, Component, Instance, Layer, Node, NodeKind, Path, Shape};
+    use glyphcraft_model::{Anchor, Component, Instance, Layer, Node, NodeKind, Path, PerAxis, Shape};
 
     use super::*;
     use crate::designspace::Location;

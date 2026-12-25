@@ -1241,7 +1241,7 @@ impl SessionInterpExt for crate::Session {
 mod tests {
     use glyphcraft_geom::Shape as _;
     use glyphcraft_model::plist::Value;
-    use glyphcraft_model::{Axis, Component, Family, PartProperty, Path, SmartPole, SmartValue, SourceFormat};
+    use glyphcraft_model::{Axis, Component, Family, PartProperty, Path, PerAxis, SmartPole, SmartValue, SourceFormat};
 
     use super::*;
 

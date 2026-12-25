@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use glyphcraft_model::{
-    Axis, Extra, Features, Font, Glyph, Instance, KernFirst, KernTable, Kerning, Layer, MasterKerning, Path as Contour, Property, PropertyValue,
-    Shape, Snippet,
+    Axis, Extra, Features, Font, Glyph, Instance, KernFirst, KernTable, Kerning, Layer, MasterKerning, Path as Contour, PerAxis, Property,
+    PropertyValue, Shape, Snippet,
 };
 use serde_json::{Value, json};
 

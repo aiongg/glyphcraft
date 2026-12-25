@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_model::plist::{Array, Number, Str, Value as Plist};
-use glyphcraft_model::{Axis, Instance};
+use glyphcraft_model::{Axis, Instance, PerAxis};
 use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 
@@ -285,7 +285,11 @@ fn font_instance_clean_up_orders_the_weights_of_each_width_where_they_stand() {
                 master.location = PerAxis::as_read(vec![at, 100.0]);
             }
             let class = |c: f64| Some(glyphcraft_engine::model::StyleClass::Number(c));
-            let one = |(name, wght, wdth, number): &Style| Instance { location: PerAxis::as_read(vec![*wght, *wdth]), weight_class: class(*number), ..instance(name) };
+            let one = |(name, wght, wdth, number): &Style| Instance {
+                location: PerAxis::as_read(vec![*wght, *wdth]),
+                weight_class: class(*number),
+                ..instance(name)
+            };
             font.instances = Arc::new(styles.iter().map(one).collect());
             Ok(())
         })

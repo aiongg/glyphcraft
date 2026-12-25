@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use glyphcraft_fea::{CompileRequest, GlyphOrder, VirtualFiles};
 use glyphcraft_model::plist::{Dict, Number, Str, Value};
-use glyphcraft_model::{Axis, Font, Guide, Layer, LayerInfo, LayerInfoBox, Master, Path, Shape, Snippet};
+use glyphcraft_model::{Axis, Font, Guide, Layer, LayerInfo, LayerInfoBox, Master, Path, PerAxis, Shape, Snippet};
 use read_fonts::tables::gpos::{Gpos, PositionLookup, SinglePos};
 use read_fonts::{FontData, FontRead};
 

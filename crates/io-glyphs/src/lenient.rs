@@ -13,7 +13,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_model::{Family, Font, Layer, MAX_UNICODES, Master, MetricDef, MetricValue, Shape};
+use glyphcraft_model::{Family, Font, Layer, MAX_UNICODES, Master, MetricDef, MetricValue, PerAxis, Shape};
 use glyphcraft_plist::{Array, Num, Value};
 
 /// 2^63: the largest 64-bit integer plus one, as the format writes a metric without a value.

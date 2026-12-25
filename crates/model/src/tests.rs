@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use glyphcraft_geom::{PathEl, Point, Shape as _};
 
+use crate::PerAxis;
 use crate::*;
 
 fn path(closed: bool, nodes: Vec<Node>) -> Path {

@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use glyphcraft_model::{
     Axis, Component, Font, Glyph, GlyphTable, Hoi, HoiAxis, HoiCenter, HoiCurve, HoiDirection, HoiTiming, Instance, Layer, Master, Node, NodeKind,
-    Param, Path, Rare, Shape, Transform,
+    Param, Path, PerAxis, Rare, Shape, Transform,
 };
 use skrifa::instance::Size;
 use skrifa::outline::{DrawSettings, OutlinePen};
@@ -178,7 +178,8 @@ fn two_masters_vary_outlines_and_advances() {
 /// that it begins `turns` nodes before the first one; and the instance Half at 650.
 fn listed(closed: bool, nodes: &dyn Fn(f64) -> Vec<Node>, turns: [usize; 3]) -> Font {
     let mut f = two_masters();
-    Arc::make_mut(&mut f.masters).insert(1, Master { id: "regular".into(), name: "Regular".into(), location: PerAxis::as_read(vec![400.0]), ..Master::default() });
+    Arc::make_mut(&mut f.masters)
+        .insert(1, Master { id: "regular".into(), name: "Regular".into(), location: PerAxis::as_read(vec![400.0]), ..Master::default() });
     Arc::make_mut(&mut f.instances).push(Instance { name: "Half".into(), location: PerAxis::as_read(vec![650.0]), ..Instance::default() });
     let drawn = |(master, (width, turn)): (&str, (f64, usize))| {
         let mut list = nodes(width);
@@ -280,7 +281,11 @@ fn inactive_sources_are_left_out_of_their_glyph_and_of_its_composites() {
     // The decomposed composite draws `a` as it interpolates, not its inactive Black drawing.
     assert_eq!(at(&v, "c", &[("wght", 900.0)]).0, (0.0, 0.0, 150.0, 1050.0));
 
-    std::sync::Arc::make_mut(&mut f.instances).push(Instance { name: "Black".into(), location: PerAxis::as_read(vec![900.0]), ..Instance::default() });
+    std::sync::Arc::make_mut(&mut f.instances).push(Instance {
+        name: "Black".into(),
+        location: PerAxis::as_read(vec![900.0]),
+        ..Instance::default()
+    });
     assert_eq!(crate::needs_instance_font(&f, &glyphcraft_model::Target::Instance(0)), Some(0), "an instance at the master interpolates too");
 }
 
@@ -373,7 +378,8 @@ fn advance_deltas_past_16_bits_are_refused() {
 /// disabling Black.
 fn with_settings() -> Font {
     let mut f = two_masters();
-    Arc::make_mut(&mut f.masters).insert(1, Master { id: "regular".into(), name: "Regular".into(), location: PerAxis::as_read(vec![400.0]), ..Master::default() });
+    Arc::make_mut(&mut f.masters)
+        .insert(1, Master { id: "regular".into(), name: "Regular".into(), location: PerAxis::as_read(vec![400.0]), ..Master::default() });
     for i in 0..f.glyphs.len() {
         let mut g = f.glyphs.get_mut_at(i).unwrap();
         if let Some(thin) = g.layers.iter().find(|l| l.id == "thin").cloned()

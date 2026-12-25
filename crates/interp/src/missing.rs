@@ -136,7 +136,7 @@ fn shows(font: &Font, designspace: &Designspace, glyph: &Glyph, sources: &GlyphS
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use glyphcraft_model::{Component, Instance, Layer};
+    use glyphcraft_model::{Component, Instance, Layer, PerAxis};
 
     use super::*;
     use crate::sources::tests::{font_with, glyph, layer, master, rect};

@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_model::plist::Value as Plist;
-use glyphcraft_model::{Anchor, Axis, Font, Glyph, GlyphTable, Layer, Master, Param, Path, Shape};
+use glyphcraft_model::{Anchor, Axis, Font, Glyph, GlyphTable, Layer, Master, Param, Path, PerAxis, Shape};
 use serde_json::{Value, json};
 
 /// Masters `m01` Regular, `m02` Bold and `m03` Linked (Link Metrics With First Master).

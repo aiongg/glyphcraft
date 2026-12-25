@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use super::*;
 use glyphcraft_geom::{Affine, BezPath, CubicBez, ParamCurve, ParamCurveNearest, PathEl, Point};
-use glyphcraft_model::{Component, Glyph, Layer, Node, NodeKind, Path, ResolvedComponent, ResolvedGlyph, Shape, Transform};
+use glyphcraft_model::{Component, Glyph, Layer, Node, NodeKind, Path, PerAxis, ResolvedComponent, ResolvedGlyph, Shape, Transform};
 use skrifa::instance::{LocationRef, Size};
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::raw::TableProvider;
@@ -541,8 +541,16 @@ fn a_target_compiles_its_own_master_and_an_instance_at_a_master() {
     assert_eq!(names(&font, StringId::SUBFAMILY_NAME), ["Bold"]);
 
     let mut f = two_masters();
-    Arc::make_mut(&mut f.instances).push(glyphcraft_model::Instance { name: "Heavy".into(), location: PerAxis::as_read(vec![200.0]), ..Default::default() });
-    Arc::make_mut(&mut f.instances).push(glyphcraft_model::Instance { name: "Semibold".into(), location: PerAxis::as_read(vec![150.0]), ..Default::default() });
+    Arc::make_mut(&mut f.instances).push(glyphcraft_model::Instance {
+        name: "Heavy".into(),
+        location: PerAxis::as_read(vec![200.0]),
+        ..Default::default()
+    });
+    Arc::make_mut(&mut f.instances).push(glyphcraft_model::Instance {
+        name: "Semibold".into(),
+        location: PerAxis::as_read(vec![150.0]),
+        ..Default::default()
+    });
     let heavy = compile(&f, &Target::Instance(0), Flavour::TrueType, &Options::default()).unwrap();
     let font = FontRef::new(&heavy.bytes).unwrap();
     let metrics = font.glyph_metrics(Size::unscaled(), LocationRef::default());
@@ -568,7 +576,11 @@ fn a_target_compiles_its_own_master_and_an_instance_at_a_master() {
     let metrics = font.glyph_metrics(Size::unscaled(), LocationRef::default());
     assert_eq!(metrics.advance_width(font.charmap().map('A').unwrap()), Some(670.0), "the manual weights");
     let mut beyond = f.clone();
-    Arc::make_mut(&mut beyond.instances).push(glyphcraft_model::Instance { name: "Black".into(), location: PerAxis::as_read(vec![300.0]), ..Default::default() });
+    Arc::make_mut(&mut beyond.instances).push(glyphcraft_model::Instance {
+        name: "Black".into(),
+        location: PerAxis::as_read(vec![300.0]),
+        ..Default::default()
+    });
     let black = compile(&beyond, &Target::Instance(2), Flavour::TrueType, &Options::default()).unwrap();
     let font = FontRef::new(&black.bytes).unwrap();
     let metrics = font.glyph_metrics(Size::unscaled(), LocationRef::default());
@@ -2223,7 +2235,11 @@ mod ps_hints_export {
         set_ps_hints(&mut a.layers[1], &[PsHint::stem(false, Edge::Value(0.0), Edge::Value(10.0))]).unwrap();
         drop(a);
         for (name, at) in [("Regular", 100.0), ("Bold", 200.0)] {
-            Arc::make_mut(&mut f.instances).push(glyphcraft_model::Instance { name: name.into(), location: PerAxis::as_read(vec![at]), ..Default::default() });
+            Arc::make_mut(&mut f.instances).push(glyphcraft_model::Instance {
+                name: name.into(),
+                location: PerAxis::as_read(vec![at]),
+                ..Default::default()
+            });
         }
         f
     }
@@ -2251,7 +2267,11 @@ mod ps_hints_export {
         // The second master's own stem is ignored: the main master's hints follow their nodes
         // to the instance halfway between the boxes.
         let mut f = hinted();
-        Arc::make_mut(&mut f.instances).push(glyphcraft_model::Instance { name: "Medium".into(), location: PerAxis::as_read(vec![150.0]), ..Default::default() });
+        Arc::make_mut(&mut f.instances).push(glyphcraft_model::Instance {
+            name: "Medium".into(),
+            location: PerAxis::as_read(vec![150.0]),
+            ..Default::default()
+        });
         let s = stems(&compile(&f, &Target::Instance(2), Flavour::Cff, &Options::default()).unwrap(), "A");
         assert_eq!((s.h, s.v), (vec![(-5, 80), (710, 690)], vec![(50, 570)]));
     }
@@ -2541,8 +2561,16 @@ fn variable_pos_values_are_resolved_at_a_static_instance() {
     let mut f = two_masters();
     let code = "pos A V -40 (wght:200) -80;\n#ifndef VARIABLE\npos A T 10 (wght:200) 30;\n#endif";
     Arc::make_mut(&mut f.features).features.push(Snippet { name: "kern".into(), code: code.into(), ..Default::default() });
-    Arc::make_mut(&mut f.instances).push(glyphcraft_model::Instance { name: "Semibold".into(), location: PerAxis::as_read(vec![150.0]), ..Default::default() });
-    Arc::make_mut(&mut f.instances).push(glyphcraft_model::Instance { name: "Heavy".into(), location: PerAxis::as_read(vec![200.0]), ..Default::default() });
+    Arc::make_mut(&mut f.instances).push(glyphcraft_model::Instance {
+        name: "Semibold".into(),
+        location: PerAxis::as_read(vec![150.0]),
+        ..Default::default()
+    });
+    Arc::make_mut(&mut f.instances).push(glyphcraft_model::Instance {
+        name: "Heavy".into(),
+        location: PerAxis::as_read(vec![200.0]),
+        ..Default::default()
+    });
     for (target, av, at) in [(Target::Master("m01".into()), -40, 10), (Target::Instance(0), -60, 20), (Target::Instance(1), -80, 30)] {
         let out = compile(&f, &target, Flavour::TrueType, &Options::default()).unwrap();
         let eval = PairEvaluator::new(&out.bytes).unwrap();

@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_model::{Alignment, Anchor, Axis, Component, Font, Glyph, GlyphTable, Layer, Master, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Alignment, Anchor, Axis, Component, Font, Glyph, GlyphTable, Layer, Master, Node, NodeKind, Path, PerAxis, Shape};
 use serde_json::{Value, json};
 
 const WEIGHTS: [(&str, f64); 2] = [("light", 300.0), ("bold", 340.0)];

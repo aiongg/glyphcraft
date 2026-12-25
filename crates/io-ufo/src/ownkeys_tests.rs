@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use glyphcraft_model::{
-    AlignmentZone, Axis, AxisLabel, AxisRange, Features, KernContext, Localized, NumberDef, Params, PropertyValue, Snippet, StyleClass, blue_values,
-    metric,
+    AlignmentZone, Axis, AxisLabel, AxisRange, Features, KernContext, Localized, NumberDef, Params, PerAxis, PropertyValue, Snippet, StyleClass,
+    blue_values, metric,
 };
 use glyphcraft_plist::{openstep, xmlplist};
 

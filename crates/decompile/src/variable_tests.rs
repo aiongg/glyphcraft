@@ -1,7 +1,7 @@
 use crate::decompile;
 use glyphcraft_compile::{Options, compile_ttf};
 use glyphcraft_geom::Shape as _;
-use glyphcraft_model::{Axis, Component, Font, Glyph, GlyphTable, Layer, Master, Path, Shape, Transform};
+use glyphcraft_model::{Axis, Component, Font, Glyph, GlyphTable, Layer, Master, Path, PerAxis, Shape, Transform};
 use skrifa::MetadataProvider;
 use skrifa::outline::DrawSettings;
 use skrifa::prelude::{LocationRef, Size};

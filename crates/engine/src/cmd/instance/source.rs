@@ -1318,6 +1318,7 @@ impl Drop for Scratch {
 #[cfg(not(target_arch = "wasm32"))]
 mod tests {
     use super::*;
+    use glyphcraft_model::PerAxis;
 
     /// glyphsLib's `test_rename_glyphs_components` and `test_rename_glyphs_missing_glyph_warns_and_skips`.
     #[test]

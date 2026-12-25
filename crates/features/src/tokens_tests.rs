@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Anchor, Font, Layer, Master, NumberDef, Path, Shape};
+use glyphcraft_model::{Anchor, Font, Layer, Master, NumberDef, Path, PerAxis, Shape};
 
 use super::{MAX_EXPRESSION_BYTES, MAX_TOKENS, TokenValue, evaluate, expand, token_ranges};
 use crate::source_map::EntryKind;

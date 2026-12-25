@@ -12,6 +12,7 @@ use glyphcraft_engine::file_access::{AutomationRoots, confine};
 use glyphcraft_engine::model::{Axis, Font, Glyph, GlyphTable, Instance, Layer, Master, PaletteEntry, Path, Shape, metric};
 use glyphcraft_engine::preview_font::target_of;
 use glyphcraft_engine::preview_shapers::PreviewPlace;
+use glyphcraft_model::PerAxis;
 use glyphcraft_model::plist::Value as PlistValue;
 use serde_json::{Value, json};
 
@@ -49,7 +50,11 @@ fn font(tag: &str, ends: [f64; 2]) -> Font {
         f.set_metric_pos(id, metric::DESCENDER, -200.0).unwrap();
     }
     f.instances = Arc::new(
-        ["Low", "High"].iter().zip(ends).map(|(name, at)| Instance { name: (*name).into(), location: PerAxis::as_read(vec![at]), ..Instance::default() }).collect(),
+        ["Low", "High"]
+            .iter()
+            .zip(ends)
+            .map(|(name, at)| Instance { name: (*name).into(), location: PerAxis::as_read(vec![at]), ..Instance::default() })
+            .collect(),
     );
     let ids = ["low", "high"];
     f.glyphs = GlyphTable::from_glyphs(vec![

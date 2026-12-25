@@ -3896,7 +3896,7 @@ pub(crate) fn write_plain(font: &Font) -> Result<Files> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glyphcraft_model::{Component, Node, NodeKind, Path, Shape, Transform};
+    use glyphcraft_model::{Component, Node, NodeKind, Path, PerAxis, Shape, Transform};
 
     fn s(b: &[u8]) -> &str {
         std::str::from_utf8(b).unwrap()

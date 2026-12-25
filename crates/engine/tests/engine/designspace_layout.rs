@@ -1,6 +1,7 @@
 //! The folders and file names `file.saveAs` gives a designspace: `masterDir` and `instanceDir`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 

@@ -10,7 +10,7 @@ use glyphcraft_compile::var::{VariableOptions, compile_variable};
 use glyphcraft_engine::Session;
 use glyphcraft_interp::instance::{InterpOptions, instance_font};
 use glyphcraft_model::plist::{Array, Dict, Value as Plist};
-use glyphcraft_model::{Axis, Family, Font, Instance, KernTable, Layer, Master};
+use glyphcraft_model::{Axis, Family, Font, Instance, KernTable, Layer, Master, PerAxis};
 use glyphcraft_shaping::{Direction as Run, ShapeRequest, ShapingFont, Tag, shape};
 use glyphcraft_spacing::kerning::{Direction, KernIndex};
 use serde_json::{Value, json};
@@ -316,7 +316,8 @@ fn joined_groups_keep_the_kerning_between_any_two_masters() {
         let mut s = masters(&[300.0, 700.0]);
         s.edit("a master in the middle", |font| {
             let light = font.masters[0].clone();
-            Arc::make_mut(&mut font.masters).insert(1, Master { id: "medium".into(), name: "Medium".into(), location: PerAxis::as_read(vec![500.0]), ..light.clone() });
+            Arc::make_mut(&mut font.masters)
+                .insert(1, Master { id: "medium".into(), name: "Medium".into(), location: PerAxis::as_read(vec![500.0]), ..light.clone() });
             for at in 0..font.glyphs.len() {
                 let mut glyph = font.glyphs.get_mut_at(at).unwrap();
                 let layer = glyph.layer_mut(&light.id).unwrap().clone();

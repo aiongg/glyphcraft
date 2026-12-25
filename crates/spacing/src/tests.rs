@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use glyphcraft_model::plist::{Str, Value};
-use glyphcraft_model::{Alignment, Component, Font, Layer, Node, NodeKind, Param, Path, Shape};
+use glyphcraft_model::{Alignment, Component, Font, Layer, Node, NodeKind, Param, Path, PerAxis, Shape};
 
 use crate::*;
 

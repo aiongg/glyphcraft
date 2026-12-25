@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use glyphcraft_compile::Options;
 use glyphcraft_compile::var::{VariableFont, VariableOptions, compile_variable};
-use glyphcraft_model::{Axis, AxisRule, Component, Font, Glyph, GlyphTable, Layer, Master, Path, Shape};
+use glyphcraft_model::{Axis, AxisRule, Component, Font, Glyph, GlyphTable, Layer, Master, Path, PerAxis, Shape};
 use skrifa::raw::tables::gsub::{SingleSubst, SubstitutionSubtables};
 use skrifa::raw::tables::layout::Condition;
 

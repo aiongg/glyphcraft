@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use glyphcraft_io_ufo::{Files, designspace, ufo};
-use glyphcraft_model::{Axis, Component, Font, Node, NodeKind, Path as Contour, Shape};
+use glyphcraft_model::{Axis, Component, Font, Node, NodeKind, Path as Contour, PerAxis, Shape};
 
 fn temp(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("glyphcraft-norad-{name}-{}", std::process::id()));

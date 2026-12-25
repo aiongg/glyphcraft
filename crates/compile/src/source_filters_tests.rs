@@ -5,7 +5,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use glyphcraft_model::plist::openstep::parse_value;
-use glyphcraft_model::{Axis, Component, Glyph, Hint, Instance, Master, SourceFormat, StyleClass, UserData};
+use glyphcraft_model::{Axis, Component, Glyph, Hint, Instance, Master, PerAxis, SourceFormat, StyleClass, UserData};
 use skrifa::instance::Size;
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::raw::TableProvider;
@@ -211,7 +211,8 @@ fn two_masters(glyphs: Vec<TwoLayers<'_>>) -> Font {
     f.glyphs = GlyphTable::from_glyphs(glyphs.collect());
     // Without its class the instance is 400, which would put wght 400 at 500.
     let class = Some(StyleClass::Number(500.0));
-    f.instances = Arc::new(vec![Instance { name: "Medium".into(), location: PerAxis::as_read(vec![500.0]), weight_class: class, ..Instance::default() }]);
+    f.instances =
+        Arc::new(vec![Instance { name: "Medium".into(), location: PerAxis::as_read(vec![500.0]), weight_class: class, ..Instance::default() }]);
     f
 }
 

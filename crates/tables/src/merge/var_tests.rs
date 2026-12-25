@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use glyphcraft_compile::Options;
 use glyphcraft_compile::var::{VarFlavour, VariableOptions, compile_variable};
-use glyphcraft_model::{Axis, Component, Font, Glyph, GlyphTable, Instance, Layer, Master, Path, Shape};
+use glyphcraft_model::{Axis, Component, Font, Glyph, GlyphTable, Instance, Layer, Master, Path, PerAxis, Shape};
 use read_fonts::tables::glyf::Glyph as RGlyph;
 use read_fonts::types::{F2Dot14, GlyphId};
 use read_fonts::{FontData, FontRead, FontRef, TableProvider};
@@ -55,7 +55,10 @@ fn weight_font(family: &str, glyphs: Vec<Arc<Glyph>>, kern: (&str, &str, f64, f6
     kerning.ltr.set("thin", kern.0, kern.1, kern.2);
     kerning.ltr.set("black", kern.0, kern.1, kern.3);
     f.instances = Arc::new(
-        instances.iter().map(|(name, w)| Instance { name: (*name).into(), location: PerAxis::as_read(vec![*w]), exports: true, ..Instance::default() }).collect(),
+        instances
+            .iter()
+            .map(|(name, w)| Instance { name: (*name).into(), location: PerAxis::as_read(vec![*w]), exports: true, ..Instance::default() })
+            .collect(),
     );
     let built = compile_variable(&f, None, &Options::default(), &VariableOptions { flavour, ..VariableOptions::default() }).unwrap();
     read(&built.compiled.bytes, 0).unwrap()

@@ -270,7 +270,7 @@ mod tests {
     use std::sync::Arc;
 
     use glyphcraft_model::plist::{Dict, Number, Str, Value};
-    use glyphcraft_model::{Axis, AxisRange, Font, Master};
+    use glyphcraft_model::{Axis, AxisRange, Font, Master, PerAxis};
     use write_fonts::dump_table;
     use write_fonts::types::Tag;
 

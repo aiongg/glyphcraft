@@ -6,6 +6,7 @@ use glyphcraft_audit::{CHECKS, CheckGroup, CheckScope};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::{Dimension, Shape};
 use glyphcraft_geom::{BezPath, Shape as _};
+use glyphcraft_model::PerAxis;
 use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 

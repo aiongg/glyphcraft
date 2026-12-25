@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use glyphcraft_model::{Anchor, Axis, Component, Font, Glyph, GlyphTable, Layer, Master, Path, Shape};
+use glyphcraft_model::{Anchor, Axis, Component, Font, Glyph, GlyphTable, Layer, Master, Path, PerAxis, Shape};
 use skrifa::raw::tables::gpos::{AnchorTable, PositionSubtables};
 use skrifa::raw::tables::layout::DeviceOrVariationIndex;
 use skrifa::raw::tables::variations::DeltaSetIndex;
