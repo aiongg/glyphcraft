@@ -63,7 +63,8 @@ fn copy_layer(s: &mut Session, v: &Value) -> Result<Value> {
     if name.as_deref().is_some_and(|n| !fits(n)) {
         return Err(p.bad(format!("`name` must be a line of at most {MAX_NAME} bytes")));
     }
-    let group = match p.get("group") {
+    // `params` reads a null as left out.
+    let group = match v.get("group") {
         None => None,
         Some(Value::Null) => Some(None),
         Some(Value::String(group)) if fits(group) => Some(Some(group.clone())),
@@ -146,7 +147,8 @@ fn copy_shapes(s: &mut Session, v: &Value) -> Result<Value> {
         .iter()
         .filter_map(|&i| source.parts.shapes.get(i))
         .map(|shape| {
-            let mut copy = shape.clone();
+            // One of its own, so that the corners and hints of the original stay with the original.
+            let mut copy = shape.clone().anew();
             if beside {
                 match &mut copy {
                     Shape::Path(path) if path.info.identifier.is_some() => path.info.identifier = None,
@@ -198,6 +200,8 @@ fn on_any(hint: &Hint, places: &HashMap<usize, usize>) -> bool {
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
+    use glyphcraft_model::{Node, NodeKind, Path};
+
     use super::*;
 
     #[test]
@@ -227,5 +231,32 @@ mod tests {
         assert_eq!((under[0].info.name.as_deref(), under[0].shapes.len()), (Some("Sketch"), 2));
         assert_eq!(super::super::drawing_group(under[0]), Some("Stems"));
         assert!(s.execute("layers.copy", &json!({"glyph": n, "layer": master})).is_err());
+
+        let out = s.execute("layers.copy", &json!({"glyph": n, "layer": copy, "group": null})).unwrap()["layer"].clone();
+        let glyph = s.font().unwrap().glyph(&n).unwrap();
+        let out = glyph.layers.iter().find(|l| l.id == out.as_str().unwrap()).unwrap();
+        assert_eq!(super::super::drawing_group(out), None, "null is out of every group");
+    }
+
+    #[test]
+    fn a_copy_before_a_path_with_a_corner_leaves_the_corner_with_the_path() {
+        let mut s = Session::with_document();
+        let n = s.font().unwrap().glyphs.first().unwrap().name.clone();
+        s.execute("path.addRectangle", &json!({"glyph": n, "x": 100, "y": 0, "width": 300, "height": 500})).unwrap();
+        s.execute("glyph.newGlyph", &json!({"name": "_corner.one"})).unwrap();
+        let master = s.font().unwrap().default_master().unwrap().id.clone();
+        let line = [(0.0, 50.0), (-50.0, 50.0), (-50.0, 0.0), (25.0, 0.0)].map(|(x, y)| Node::new(x, y, NodeKind::Line));
+        s.edit("a corner shape", |font| {
+            font.glyph_mut("_corner.one")?.layers[0].shapes = vec![Shape::Path(Path::new(false, line.to_vec()))];
+            Ok(())
+        })
+        .unwrap();
+        s.execute("cornerComponent.add", &json!({"glyph": n, "points": [[0, 0]], "corner": "_corner.one"})).unwrap();
+
+        s.execute("layers.copyShapes", &json!({"glyph": n, "layer": master, "shapes": [0], "to": master, "at": 0})).unwrap();
+        let hints = &s.font().unwrap().glyph(&n).unwrap().layers[0].info.hints;
+        let mut on: Vec<usize> = hints.iter().filter(|h| is_corner(h)).flat_map(super::super::shared::hint_shapes).collect();
+        on.sort_unstable();
+        assert_eq!(on, [0, 1], "one corner each");
     }
 }
