@@ -183,6 +183,7 @@ transform.slantLeft
 transform.slantRight
 transform.slantDown
 transform.slantUp
+transform.again
 transform.alignLeft
 transform.alignCenterHorizontal
 transform.alignRight
@@ -934,6 +935,7 @@ path.replaceWithCorner
 path.alignToMask
 path.collapsePoints
 path.scaleToSameSize
+path.setCorner
 path.findIntersections
 path.makeParallel
 path.spacePoints

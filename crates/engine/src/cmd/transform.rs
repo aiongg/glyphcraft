@@ -10,7 +10,7 @@
 //! layer's placed image to what they change (without target lists, the image alone); a box
 //! origin then includes the image's shown part.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::sync::Arc;
 
@@ -28,6 +28,7 @@ use serde_json::{Map, Value, json};
 use super::arrange::{Arrange, Edge, To};
 use super::attachment_match::{Attached, edit_matched};
 use super::common::{grid, in_range, locked_entry, master_metrics, report_locked};
+use super::corner_helpers::to_contour;
 use super::mirror_attached;
 use super::node::{Plan, undo_label, with_matched};
 use super::transform_layers::{leave_where_put, matched, report_freed};
@@ -67,7 +68,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "transform.mirrorHorizontal",
             "Mirror Horizontally",
-            [],
+            ["Path", "Transform"],
             None,
             "{glyph?: name, glyphs?: [names], layer?: id, side?: \"foreground\" | \"background\", points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index], image?: bool, origin?: origin, matchLayers?: bool} flips left to right across the vertical line through the origin. Target lists go with `glyph`; without them, or with `glyphs`, the whole layer (shapes and anchors) is changed. `image: true` (with `glyph`) changes the layer's placed image on that side too, and alone without target lists; a locked image, or none, refuses it. An on-curve node carries its handles. origin: {mode: \"box\" (default) | \"reference\" | \"metrics\" | \"layer\", boxPoint?: \"topLeft\" | \"top\" | \"topRight\" | \"left\" | \"center\" (default) | \"right\" | \"bottomLeft\" | \"bottom\" | \"bottomRight\", metric?: \"baseline\" | \"halfXHeight\" | \"xHeight\" | \"halfCapHeight\" | \"capHeight\", point?: [x, y]}, a metric name, or [x, y]. A metrics origin sits at half the advance width; the layer origin at half the width, midway between ascender and descender. For a glyph of the han, hangul, kana or bopomofo script a metrics origin is the layer origin. Points and anchors are rounded to the grid; a mirror, scale, rotation or slant that undoes the last of these on the same targets and origin, with nothing changed in between, gives back the coordinates from before it exactly. A locked component, anchor or guide named in the target lists refuses it; without lists, locked components and anchors stay. A locked `glyph` is refused; a locked one in `glyphs` is left as it is and listed in `skipped`. A component whose base glyph is in `glyphs` too is not transformed twice. With `corners?: [hint indices]` and/or `caps?: [hint indices]` (and `glyph`, `layer?`, `matchLayers?: bool`; no other target or origin) it flips those corner and cap components in place instead, as their setScale with `flip` does, in one undo step, and returns {glyph, layer, corners?, caps?, warning?, selection, matched?, skipped?}. The corner and cap components on a foreground path that is mirrored whole flip with it, so the drawing is mirrored: when one of them has a corner, those paths are reversed as well, since a corner's mirror image needs it and a counter has to stay opposite to the path around it, and hints and power-guide links stay on their nodes. `inexact` lists the attachments that are not or may not be the mirror image: segment components, brushes, corners aligned to both sides or to none, caps on a path that was reversed, and a fitted cap without alignment. A component that automatic alignment would put back elsewhere is taken out of automatic alignment, in the same undo step, and listed in `freed`; with `glyphs` alignment places it again. `matchLayers: true` makes the same change on every other master, intermediate and alternate layer of the glyph with the same shapes and node types, in the same undo step: about the same point of each layer's own box; guides, annotations and the image change on the edited layer only, and a master or intermediate layer that differs, or holds a locked component or anchor among the targets, is left alone and listed in `skipped` → {glyphs: [names], layers: count, origin?: [x, y] (with one layer), freed?: [{glyph, layer, components: [index]}], matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}], inexact?: [{glyph, layer, hints: [hint indices]}]}",
             has_doc,
@@ -77,7 +78,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "transform.mirrorVertical",
             "Mirror Vertically",
-            [],
+            ["Path", "Transform"],
             None,
             "{glyph?: name, glyphs?: [names], layer?: id, side?, points?: [[shape, node]], segments?, shapes?: [index], anchors?: [name], guides?: [{scope, index}], annotations?, image?: bool, origin?: origin, matchLayers?: bool} flips top to bottom across the horizontal line through the origin; targets, `image`, origin, `corners` and `caps`, and the attachments on mirrored paths, as for transform.mirrorHorizontal; `matchLayers` and `freed` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], freed?, matched?, skipped?, inexact?}",
             has_doc,
@@ -107,7 +108,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "transform.rotateClockwise",
             "Rotate Clockwise",
-            [],
+            ["Path", "Transform"],
             None,
             "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, angle: degrees, origin?: origin, matchLayers?: bool} rotates clockwise about the origin; multiples of 90° are exact; `matchLayers` and `freed` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], freed?, matched?, skipped?}",
             has_doc,
@@ -117,7 +118,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "transform.rotateCounterclockwise",
             "Rotate Counterclockwise",
-            [],
+            ["Path", "Transform"],
             None,
             "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, angle: degrees, origin?: origin, matchLayers?: bool} rotates counterclockwise about the origin; multiples of 90° are exact; `matchLayers` and `freed` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], freed?, matched?, skipped?}",
             has_doc,
@@ -165,11 +166,22 @@ pub fn specs() -> Vec<CommandSpec> {
         )
         .targets(TRANSFORM_TARGETS),
         cmd!(
+            "transform.again",
+            "Transform Again",
+            ["Path", "Transform"],
+            Some("Cmd+D"),
+            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, matchLayers?: bool} runs the last flip, turn, scaling or slant of the session (transform.mirrorHorizontal to transform.slantUp, by itself or as a step of command.batch) again, by the same amount and about the same origin, on these targets → that command's result with {repeated: {command, params}}",
+            can_turn_again,
+            again
+        )
+        .targets(TRANSFORM_TARGETS)
+        .when("editView"),
+        cmd!(
             "transform.alignLeft",
             "Align Left",
             [],
             None,
-            "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index], to?: \"selection\" (default) | \"glyph\" | \"heights\", matchLayers?: bool} moves each selected object so its left edge meets the left edge of the selection's box. Objects: each shape, each path whose on-curve nodes are all given (except an open path of two on-curve nodes given alone, which counts as its two ends), each other on-curve node with its handles, each lone handle, each anchor, each guide (by the point it passes through; its angle stays) and each annotation; without target lists, every shape of the layer. Ignores the transformation origin. `to` names the box the objects are brought to, here and in the other align commands: \"selection\" the box around the objects, of which fewer than two change nothing; \"glyph\" from 0 to the advance width and as high as everything drawn on the side; \"heights\" from 0 to the advance width and from the baseline to the x-height, the cap height for an uppercase glyph. A component that automatic alignment would put back elsewhere is taken out of automatic alignment, in the same undo step, and listed in `freed`. `matchLayers: true` makes the same change on every other master, intermediate and alternate layer of the glyph with the same shapes and node types, in the same undo step: each layer's objects line up with each other; guides, annotations and the image change on the edited layer only, and a master or intermediate layer that differs, or holds a locked component or anchor among the targets, is left alone and listed in `skipped` → {glyph, moved: count, message?, freed?: [{glyph, layer, components: [index]}], matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
+            "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index], to?: \"selection\" (default) | \"glyph\" | \"heights\", matchLayers?: bool} moves each selected object so its left edge meets the left edge of the selection's box. Objects: each component, each path that is given or whose on-curve nodes are all given (except an open path of two on-curve nodes given alone, which counts as its two ends) together with the outermost path it lies in and everything in that one, each other on-curve node with its handles, each lone handle, each anchor, each guide (by the point it passes through; its angle stays) and each annotation; without target lists, every shape of the layer. When only paths of one such whole are given, each of them moves by itself, so that a hole can be centred in its ring; with another `to`, only when the outermost is not among them. Ignores the transformation origin. `to` names the box the objects are brought to, here and in the other align commands: \"selection\" the box around the objects, of which fewer than two change nothing; \"glyph\" from 0 to the advance width and as high as everything drawn on the side; \"heights\" from 0 to the advance width and from the baseline to the x-height, the cap height for an uppercase glyph. A component that automatic alignment would put back elsewhere is taken out of automatic alignment, in the same undo step, and listed in `freed`. `matchLayers: true` makes the same change on every other master, intermediate and alternate layer of the glyph with the same shapes and node types, in the same undo step: each layer's objects line up with each other; guides, annotations and the image change on the edited layer only, and a master or intermediate layer that differs, or holds a locked component or anchor among the targets, is left alone and listed in `skipped` → {glyph, moved: count, message?, freed?: [{glyph, layer, components: [index]}], matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             align_left
         )
@@ -237,7 +249,7 @@ pub fn specs() -> Vec<CommandSpec> {
         cmd!(
             "path.transformations",
             "Transformations",
-            ["Path"],
+            [],
             None,
             "{glyph?: name, glyphs?: [names], layer?: id, layers?: [ids] (with glyphs; default the first master's layer), side?, points?: [[shape, node]], segments?, shapes?: [index], anchors?: [name] (target lists with glyph; without them, whole layers; lists that hold every shape of the layer take its unlocked anchors along), translate?: {x, y}, scale?: {x: percent, y?: percent (default x)}, slant?: degrees, cursivy?: bool, origin?: \"capHeight\" | \"halfCapHeight\" | \"xHeight\" | \"halfXHeight\" | \"baseline\" (default) or an origin object as for transform.mirrorHorizontal, string?: export-filter string, matchLayers?: bool (with glyph)} scales, then slants, about the origin, then translates. `string` takes the place of the other settings, e.g. \"Transformations;ScaleX:90;ScaleY:90;Slant:10;SlantCorrection:0;OffsetX:20;Origin:4;\" (Origin 0 cap height … 4 baseline; LSB, RSB or Width change the metrics after the transformation, added with a sign and set without one; include: or exclude: name the glyphs); with `string` and no glyph or glyphs, every glyph is changed. cursivy needs a horizontal and a vertical stem in the layer's master: the slant is corrected so that round strokes keep their thickness; closed paths' curves move, straight segments stay on the plain slant. Points and anchors are rounded to the grid, except with `string`, which leaves them unrounded as an export does. Locks, components, `matchLayers` and `freed` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], freed?, matched?, skipped?}",
             has_doc,
@@ -1224,6 +1236,59 @@ fn palette(s: &mut Session, v: &Value, id: &'static str, label: &str, lin: impl 
     Ok(out)
 }
 
+/// The commands that Transform Again repeats.
+const TURNS: [&str; 10] = [
+    "transform.mirrorHorizontal",
+    "transform.mirrorVertical",
+    "transform.scale",
+    "transform.reverseScale",
+    "transform.rotateClockwise",
+    "transform.rotateCounterclockwise",
+    "transform.slantLeft",
+    "transform.slantRight",
+    "transform.slantDown",
+    "transform.slantUp",
+];
+/// What they are told beside their targets.
+const TOLD: [&str; 4] = ["angle", "x", "y", "origin"];
+/// How many commands back Transform Again looks: a window asks whether there is one at each change.
+const MOST_BACK: usize = 1_000;
+
+/// The last of [`TURNS`] that ran, by itself or as a step of a batch, with what it was told beside its targets.
+pub fn last_turn(s: &Session) -> Option<(&'static str, Map<String, Value>)> {
+    let turn = |id: &str, params: &Value| {
+        let id = TURNS.into_iter().find(|turn| *turn == id)?;
+        Some((id, TOLD.iter().filter_map(|key| Some(((*key).to_string(), params.get(*key)?.clone()))).collect()))
+    };
+    s.journal().iter().rev().take(MOST_BACK).find_map(|(id, params)| {
+        turn(id, params).or_else(|| {
+            let steps = params.get("steps").filter(|_| id == "command.batch")?.as_array()?;
+            steps.iter().rev().find_map(|step| turn(step.get("command")?.as_str()?, step.get("params")?))
+        })
+    })
+}
+
+/// What Transform Again says before there is anything to repeat.
+pub const NO_TURN: &str = "nothing was flipped, turned, scaled or slanted yet";
+
+fn can_turn_again(s: &Session) -> std::result::Result<(), String> {
+    has_doc(s)?;
+    last_turn(s).map(|_| ()).ok_or_else(|| NO_TURN.into())
+}
+
+fn again(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("transform.again", v)?;
+    let (id, told) = last_turn(s).ok_or_else(|| p.bad(NO_TURN))?;
+    let mut params = v.as_object().cloned().unwrap_or_default();
+    params.extend(told);
+    let params = Value::Object(params);
+    let mut out = s.execute(id, &params)?;
+    if let Some(out) = out.as_object_mut() {
+        out.insert("repeated".into(), json!({"command": id, "params": params}));
+    }
+    Ok(out)
+}
+
 /// The last Palette transformation, kept for the one after it (`transform.oppositeButtonsExact`).
 ///
 /// A session slot is not rolled back with a failing command, so it is written only after the
@@ -1488,15 +1553,54 @@ fn paths_by_nodes(parts: LayerParts, sel: &Selection) -> BTreeSet<usize> {
     paths.filter(|&(i, path)| named(i, path) && !two_ends(i, path)).map(|(i, _)| i).collect()
 }
 
-/// The objects of a selection: each shape, named as such or by its nodes ([`paths_by_nodes`]), each on-curve node of the other paths with its
-/// handles, each lone handle, each anchor, each guide by the point it passes through, each annotation. Without target
-/// lists, every shape of the layer.
-fn align_units(font: &Font, master: &Master, parts: LayerParts, sel: &Selection) -> Vec<Unit> {
+/// For each shape of `parts` the one it goes with: a path with the outermost path it lies in, so that a ring keeps its hole,
+/// and anything else with itself.
+pub fn outer_shapes(parts: LayerParts) -> Vec<usize> {
+    let paths = parts.shapes.iter().enumerate().filter_map(|(i, s)| if let Shape::Path(path) = s { Some((i, to_contour(path))) } else { None });
+    let (at, contours): (Vec<usize>, Vec<po::Contour>) = paths.unzip();
+    let mut out: Vec<usize> = (0..parts.shapes.len()).collect();
+    for (path, outer) in po::outermost(&contours).unwrap_or_default().into_iter().enumerate() {
+        if let (Some(path), Some(outer)) = (at.get(path), at.get(outer))
+            && let Some(out) = out.get_mut(*path)
+        {
+            *out = *outer;
+        }
+    }
+    out
+}
+
+/// The shapes that move as one when those in `picked` are lined up: each goes with its outer path and all that lies in it.
+/// Within one ring the paths move by themselves, so that a hole can be centred: when the ring itself is not picked, or with
+/// `free`, which says that nothing else is lined up with them.
+pub fn moved_as_one(parts: LayerParts, picked: &BTreeSet<usize>, free: bool) -> Vec<BTreeSet<usize>> {
+    let outer = outer_shapes(parts);
+    let of = |i: usize| outer.get(i).copied().unwrap_or(i);
+    let mut wholes: BTreeMap<usize, BTreeSet<usize>> = picked.iter().map(|&i| (of(i), BTreeSet::new())).collect();
+    if wholes.len() == 1 && (free || !wholes.keys().all(|outer| picked.contains(outer))) {
+        return picked.iter().map(|&i| BTreeSet::from([i])).collect();
+    }
+    for i in 0..parts.shapes.len() {
+        if let Some(whole) = wholes.get_mut(&of(i)) {
+            whole.insert(i);
+        }
+    }
+    wholes.into_values().collect()
+}
+
+/// The objects of a selection: its shapes, named as such or by their nodes ([`paths_by_nodes`]), each with what goes with it
+/// ([`moved_as_one`]); each on-curve node of the other paths with its handles, each lone handle, each anchor, each guide by
+/// the point it passes through, each annotation. Without target lists, the shapes of the layer.
+fn align_units(font: &Font, master: &Master, parts: LayerParts, sel: &Selection, to: To) -> Vec<Unit> {
     let mut units = Vec::new();
-    let shapes: BTreeSet<usize> = sel.shapes.union(&paths_by_nodes(parts, sel)).copied().collect();
-    for &i in &shapes {
-        if let Some(bounds) = parts.shapes.get(i).and_then(|s| shape_box(font, &master.id, s)) {
-            units.push(Unit { bounds, sel: Selection { shapes: BTreeSet::from([i]), ..Selection::default() } });
+    let picked: BTreeSet<usize> = sel.shapes.union(&paths_by_nodes(parts, sel)).copied().collect();
+    let beside = sel.named_points.iter().any(|(s, _)| !picked.contains(s))
+        || !(sel.anchors.is_empty() && sel.local_guides.is_empty() && sel.global_guides.is_empty() && sel.annotations.is_empty());
+    let wholes = moved_as_one(parts, &picked, to == To::Selection && !beside && !sel.whole_layer);
+    let shapes: BTreeSet<usize> = wholes.iter().flatten().copied().collect();
+    for whole in wholes {
+        let boxes = whole.iter().filter_map(|i| parts.shapes.get(*i)).filter_map(|s| shape_box(font, &master.id, s));
+        if let Some(bounds) = boxes.reduce(|a, b| a.union(b)) {
+            units.push(Unit { bounds, sel: Selection { shapes: whole, ..Selection::default() } });
         }
     }
     if sel.whole_layer {
@@ -1548,7 +1652,7 @@ pub(super) fn arrange(s: &mut Session, p: &Params, label: &str, how: Arrange) ->
     let font = s.font()?;
     let units = {
         let r = t.resolve(font)?;
-        align_units(font, r.master, r.parts, &movable(&t, r.parts, r.master)?).len()
+        align_units(font, r.master, r.parts, &movable(&t, r.parts, r.master)?, how.to()).len()
     };
     if units == 0 {
         return Ok(json!({"glyph": t.glyph, "moved": 0, "message": "Nothing is selected to align."}));
@@ -1594,7 +1698,7 @@ fn line_up(font: &mut Font, p: &Params, t: &Targets, how: Arrange) -> Result<(us
     let step = grid(font);
     let (units, shifts, master, width) = {
         let r = t.resolve(font)?;
-        let units = align_units(font, r.master, r.parts, &movable(t, r.parts, r.master)?);
+        let units = align_units(font, r.master, r.parts, &movable(t, r.parts, r.master)?, how.to());
         let boxes: Vec<Rect> = units.iter().map(|u| u.bounds).collect();
         let Some(own) = boxes.iter().copied().reduce(|a, b| a.union(b)) else { return Ok((0, None)) };
         // A layer with fewer objects than it takes, as another master can have, stays as it is.
