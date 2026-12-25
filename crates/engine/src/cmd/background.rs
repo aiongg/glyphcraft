@@ -213,13 +213,12 @@ fn swap_with_background(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("path.swapWithBackground", p)?;
     no_lists(&p)?;
     let scope = scope(&p, s.font()?)?;
-    // Each side's hints come with its shapes, so they are on their nodes as they are.
+    // Each side's hints and guides come with its shapes, so they are on their nodes as they are.
     let mut done = Renumbered::default();
     let out = s.edit("Swap with Background", |font| {
         each_layer(font, &scope, "path.swapWithBackground", |glyph, layer| {
             swap(layer);
-            done.insert(glyph, &layer.id, LayerSide::Foreground);
-            done.insert(glyph, &layer.id, LayerSide::Background);
+            done.insert_replaced(glyph, &layer.id);
             Ok(None)
         })
     })?;

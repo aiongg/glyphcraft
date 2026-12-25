@@ -20,7 +20,7 @@ use glyphcraft_geom::{BezPath, Shape as _};
 use glyphcraft_hinting::Renumbered;
 use glyphcraft_interp::places::Places;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Font, Glyph, KernGroups, KernWrite, Layer, LayerSide, Master, Shape, SourceFormat, axes};
+use glyphcraft_model::{Font, Glyph, KernGroups, KernWrite, Layer, Master, Shape, SourceFormat, axes};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing, members};
 
 use crate::cmd::merged_layers::leave_out_crowded;
@@ -615,17 +615,11 @@ impl Taking<'_, '_> {
         }
     }
 
-    fn note(&mut self, glyph: &str, layer: &str) {
-        for side in [LayerSide::Foreground, LayerSide::Background] {
-            self.done.insert(glyph, layer, side);
-        }
-    }
-
     /// Puts the drawing `there` of `old` in the place of the drawing `here` of `glyph`.
     fn put(&mut self, glyph: &mut Glyph, old: &Glyph, here: &str, there: &str) {
         let Some(layer) = old.layer(there) else { return };
         let layer = self.layer(old, layer, here, here);
-        self.note(&glyph.name, here);
+        self.done.insert_replaced(&glyph.name, here);
         match glyph.layer_mut(here) {
             Some(mine) => *mine = layer,
             None => glyph.layers.push(layer),
@@ -638,7 +632,7 @@ impl Taking<'_, '_> {
         for layer in old.layers.iter().filter(|l| !l.is_master_layer()) {
             let Some(master) = self.master_here(&layer.master).map(str::to_string) else { continue };
             let layer = self.layer(old, layer, &layer.id, &master);
-            self.note(&glyph.name, &layer.id);
+            self.done.insert_replaced(&glyph.name, &layer.id);
             glyph.layers.push(layer);
         }
         // The layers under the other masters were there before.

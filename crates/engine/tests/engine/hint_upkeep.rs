@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::corner::{CornerHint, CornerTarget, corner_hint};
-use glyphcraft_engine::model::{Axis, Background, Component, Font, Layer, Node, NodeKind, Path, Shape};
+use glyphcraft_engine::model::guide_data::{self, Link};
+use glyphcraft_engine::model::{Axis, Background, Component, Font, Guide, Layer, Node, NodeKind, Path, Shape};
 use glyphcraft_hinting::{
     Direction, Edge, NodeOrder, NodeRef, PsHint, StemRef, TtInstruction, TtKind, TtPoint, ZoneRef, ps_hints, set_ps_hints, set_tt_instructions,
     tt_instructions,
@@ -387,44 +388,75 @@ fn references_follow_each_step_of_a_batch() {
 #[test]
 fn a_batch_reports_what_each_step_removed() {
     let mut s = stem();
+    // The same outline again: at the end every node is back where it was.
+    let nodes = json!([{"x": 100, "y": 0}, {"x": 200, "y": 0}, {"x": 200, "y": 700}, {"x": 100, "y": 700}]);
     let steps = json!([
-        {"command": "edit.delete", "params": {"glyph": "I", "points": [[0, 2]]}},
-        {"command": "path.insertNode", "params": {"glyph": "I", "segment": [0, 1]}},
-        {"command": "edit.delete", "params": {"glyph": "I", "points": [[0, 0]]}},
+        {"command": "edit.delete", "params": {"glyph": "I", "shapes": [0]}},
+        {"command": "path.addPath", "params": {"glyph": "I", "nodes": nodes, "closed": true}},
     ]);
     let out = run_undoable(&mut s, "command.batch", json!({"steps": steps}));
+    assert_eq!(layer(&s).shapes.len(), 1);
     assert_eq!(out["hintUpkeep"]["removed"].as_array().map(Vec::len), Some(1), "{out}");
-    assert_eq!(out["hintUpkeep"]["unlinked"], json!(1), "{out}");
-    assert!(tt(&s).is_empty());
+    assert!(tt(&s).is_empty(), "{out}");
 }
 
-/// A drawing that is put in place of another brings its own hints, which stay on its nodes although the hints of both read the
-/// same: nothing is followed from the drawing that went.
+/// The commands Add Variation runs on the copy are followed one by one too, although the font before it has no such layer.
+#[test]
+fn references_follow_the_commands_of_a_new_variation() {
+    let snap = TtInstruction::new(TtKind::Snap { zone: ZoneRef::Auto }, Direction::Vertical, tt_node(0, 3));
+    let mut s = session(vec![Path::rect(100.0, 0.0, 200.0, 700.0)], &[], &[snap]);
+    let commands = json!([
+        {"command": "path.insertNode", "params": {"glyph": "I", "layer": "$master", "segment": [0, 3]}},
+        {"command": "path.insertNode", "params": {"glyph": "I", "layer": "$master", "segment": [0, 1]}},
+    ]);
+    let out = run_undoable(&mut s, "font.addVariation", json!({"axis": {"tag": "wdth", "name": "Width"}, "location": 75, "commands": commands}));
+    let id = out["master"]["id"].as_str().unwrap().to_string();
+    let Shape::Path(path) = s.font().unwrap().glyph("I").unwrap().layer(&id).unwrap().shapes[0].clone() else { panic!("no path") };
+    assert_eq!(path.nodes.len(), 6);
+    assert_eq!(tt_places(&s, &id), [Some((100.0, 700.0))], "{out}");
+    assert_eq!(tt_places(&s, "m01"), [Some((100.0, 700.0))], "{out}");
+}
+
+/// A drawing that is put in place of another brings its own hints and guides, which stay on its nodes although those of both
+/// read the same: nothing is followed from the drawing that went.
 #[test]
 fn a_drawing_put_back_keeps_its_own_references() {
     let snap = TtInstruction::new(TtKind::Snap { zone: ZoneRef::Auto }, Direction::Vertical, tt_node(0, 1));
     let other = Path::new(true, [(110.0, 0.0), (210.0, 0.0), (210.0, 700.0), (160.0, 700.0), (110.0, 700.0)].map(|(x, y)| line(x, y)).to_vec());
+    let mut guide = Guide { x: 100.0, angle: 90.0, ..Guide::default() };
+    guide_data::set_links(&mut guide, &[Link::local(0, 1)]).unwrap();
     let start = || {
         let mut s = session(vec![Path::rect(100.0, 0.0, 200.0, 700.0)], &[], std::slice::from_ref(&snap));
         s.edit("the other drawing", |font| {
             let mut g = font.glyph_mut("I")?;
+            g.layer_mut("m01").unwrap().info.guides = vec![guide.clone()];
             let mut backup = g.layer_mut("m01").unwrap().clone();
             (backup.id, backup.shapes) = ("kept".into(), vec![Shape::Path(other.clone())]);
-            let background = Background { shapes: backup.shapes.clone(), hints: backup.info.hints.clone(), ..Default::default() };
+            let (shapes, info) = (backup.shapes.clone(), backup.info.clone());
+            let background = Background { shapes: shapes.clone(), hints: info.hints.clone(), guides: info.guides.clone(), ..Default::default() };
             g.layer_mut("m01").unwrap().info.background = Some(background);
             g.layers.push(backup);
+            drop(g);
+            let mut copied = font.glyph_mut("l")?;
+            let layer = copied.layer_mut("m01").unwrap();
+            (layer.shapes, layer.info) = (shapes, info);
             Ok(())
         })
         .unwrap();
         s
     };
+    let links = |s: &Session| guide_data::links(&layer(s).info.guides[0]);
     let add = json!({"command": "path.insertNode", "params": {"glyph": "I", "segment": [0, 3]}});
-    for (id, params) in
-        [("path.swapWithBackground", json!({"glyph": "I", "layer": "m01"})), ("layers.useAsMaster", json!({"glyphs": ["I"], "layer": "kept"}))]
-    {
+    let copied = start().execute("edit.copy", &json!({"glyphs": ["l"]})).unwrap()["json"].clone();
+    for (id, params) in [
+        ("path.swapWithBackground", json!({"glyph": "I", "layer": "m01"})),
+        ("layers.useAsMaster", json!({"glyphs": ["I"], "layer": "kept"})),
+        ("edit.pasteSpecial", json!({"mode": "selected", "targets": ["I"], "json": copied})),
+    ] {
         let mut s = start();
         let out = run_undoable(&mut s, id, params.clone());
         assert_eq!(tt_places(&s, "m01"), [Some((210.0, 0.0))], "{id}: {out}");
+        assert_eq!(links(&s), [Link::local(0, 1)], "{id}: {out}");
         assert!(out.get("hintUpkeep").is_none(), "{id}: {out}");
         let mut s = start();
         let out = run_undoable(&mut s, "command.batch", json!({"steps": [add, {"command": id, "params": params}]}));
@@ -435,10 +467,17 @@ fn a_drawing_put_back_keeps_its_own_references() {
     std::fs::create_dir_all(&dir).unwrap();
     let mut s = session(vec![Path::rect(100.0, 0.0, 200.0, 700.0)], &[], &[snap]);
     s.execute("file.saveAs", &json!({"path": dir.join("font.glyphcraft").to_string_lossy()})).unwrap();
-    s.execute("path.insertNode", &json!({"glyph": "I", "segment": [0, 3]})).unwrap();
-    s.execute("spacing.setLeftSidebearing", &json!({"glyphs": ["I"], "value": 110})).unwrap();
-    let out = run_undoable(&mut s, "file.revertToSaved", json!({}));
-    assert_eq!(tt_places(&s, "m01"), [Some((200.0, 0.0))], "{out}");
+    for (id, params) in [
+        ("file.revertToSaved", json!({})),
+        ("file.revertGlyph", json!({"glyphs": ["I"]})),
+        ("file.revertGlyph", json!({"glyphs": ["I"], "layers": ["m01"]})),
+    ] {
+        s.execute("path.insertNode", &json!({"glyph": "I", "segment": [0, 3]})).unwrap();
+        s.execute("spacing.setLeftSidebearing", &json!({"glyphs": ["I"], "value": 110})).unwrap();
+        let out = run_undoable(&mut s, id, params.clone());
+        assert_eq!(tt_places(&s, "m01"), [Some((200.0, 0.0))], "{id} {params}: {out}");
+        assert!(out.get("hintUpkeep").is_none(), "{id} {params}: {out}");
+    }
     // The deletion's report goes with the deletion.
     let steps = json!([{"command": "edit.delete", "params": {"glyph": "I", "points": [[0, 1]]}}, {"command": "file.revertToSaved"}, add]);
     let out = s.execute("command.batch", &json!({"steps": steps})).unwrap();

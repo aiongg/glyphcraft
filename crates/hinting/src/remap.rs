@@ -45,7 +45,8 @@
 //!
 //! Left alone: layers and backgrounds without hints, those whose stored hints the command changed
 //! (a command that edits hints keeps its own references right), those the command lists in
-//! [`Renumbered`] (it renumbered them itself, with [`renumber_side`]), references that dangled
+//! [`Renumbered`] (it renumbered them itself, with [`renumber_side`], or put them in with their
+//! drawing, [`Renumbered::insert_replaced`]), references that dangled
 //! before the edit, and hints that do not parse. A layer that needs no change keeps its value; a font
 //! that needs none comes back as given.
 //!
@@ -55,9 +56,10 @@
 //!
 //! The engine runs [`remap_after_edit`] in `Session::keep_hints`: after each step of a batch or a
 //! macro, against the font before that step, and at the end of a command, after the component
-//! re-alignment, so all of it lands in the command's undo step. A step that moves the outline and
-//! the hints stored as positions leaves the references right, and one that changes the nodes
-//! leaves the hints as they are. Rows: `hinting.ps.manual.linkOnDrop`
+//! re-alignment, so all of it lands in the command's undo step. A simple step moves the outline
+//! with the hints stored as positions, which leaves the references right, or changes the nodes and
+//! leaves the hints as they are. What a step removed is gone for the steps after it, also when one
+//! of them draws the same outline again. Rows: `hinting.ps.manual.linkOnDrop`
 //! (links survive edits), `hinting.ps.masters.transferByNodeLink`,
 //! `hinting.tt.export.overlapRemovalMovesHints` (the editor half).
 
@@ -110,12 +112,14 @@ fn side_key(glyph: &str, layer: &str, side: LayerSide) -> Side {
     (glyph.to_string(), layer.to_string(), side == LayerSide::Background)
 }
 
-/// What a command says of its own edit: the layer sides whose hint references it renumbered itself,
-/// which [`remap_after_edit`] leaves alone, with what that did, those whose paths it combined with
-/// each other, and the glyphs it renamed.
+/// What a command says of its own edit: the layer sides whose hint references it renumbered itself
+/// or put in with their drawing, which [`remap_after_edit`] leaves alone, with what that did, those
+/// whose paths it combined with each other, and the glyphs it renamed.
 #[derive(Clone, Debug, Default)]
 pub struct Renumbered {
     sides: HashSet<Side>,
+    /// Those of `sides` that were put in whole, guides included.
+    replaced: HashSet<Side>,
     merged: HashSet<Side>,
     /// By name after the edit, the name a renamed glyph had before it; `None` for a glyph made under a
     /// name that a renamed one gave up.
@@ -127,6 +131,16 @@ pub struct Renumbered {
 impl Renumbered {
     pub fn insert(&mut self, glyph: &str, layer: &str, side: LayerSide) {
         self.sides.insert(side_key(glyph, layer, side));
+    }
+
+    /// Lists both sides of a layer that was put in the place of another with its own hints and guides: neither those nor the
+    /// links of its guides are followed from the drawing that went.
+    pub fn insert_replaced(&mut self, glyph: &str, layer: &str) {
+        for side in [LayerSide::Foreground, LayerSide::Background] {
+            let key = side_key(glyph, layer, side);
+            self.sides.insert(key.clone());
+            self.replaced.insert(key);
+        }
     }
 
     /// Lists a side whose paths were combined with each other, so that a covered node went and crossings came: what was on
@@ -141,6 +155,7 @@ impl Renumbered {
         for side in [LayerSide::Foreground, LayerSide::Background] {
             let key = side_key(glyph, layer, side);
             self.sides.remove(&key);
+            self.replaced.remove(&key);
             self.merged.remove(&key);
         }
         if self.sides.is_empty() {
@@ -151,6 +166,11 @@ impl Renumbered {
     pub fn contains(&self, glyph: &str, layer: &str, side: LayerSide) -> bool {
         // Most commands list nothing: skip building the key.
         !self.sides.is_empty() && self.sides.contains(&side_key(glyph, layer, side))
+    }
+
+    /// Whether the side was put in with its own guides.
+    pub(crate) fn is_replaced(&self, glyph: &str, layer: &str, side: LayerSide) -> bool {
+        !self.replaced.is_empty() && self.replaced.contains(&side_key(glyph, layer, side))
     }
 
     /// How the hints of a side follow its nodes.
@@ -168,7 +188,7 @@ impl Renumbered {
             return;
         }
         let to: HashMap<&str, &str> = renames.iter().map(|r| (r.from.as_str(), r.to.as_str())).collect();
-        for sides in [&mut self.sides, &mut self.merged] {
+        for sides in [&mut self.sides, &mut self.replaced, &mut self.merged] {
             *sides = std::mem::take(sides)
                 .into_iter()
                 .map(|(glyph, layer, back)| match to.get(glyph.as_str()) {
@@ -203,6 +223,7 @@ impl Renumbered {
     /// Adds `other`'s sides and report to these.
     pub fn extend(&mut self, other: Renumbered) {
         self.sides.extend(other.sides);
+        self.replaced.extend(other.replaced);
         self.merged.extend(other.merged);
         self.report.extend(other.report);
     }
@@ -220,7 +241,7 @@ pub enum RemapMode {
 }
 
 /// `new` with the hint references of every changed layer remapped against `old`, apart from the
-/// sides `skip` lists as renumbered; those it lists as merged follow by [`RemapMode::OverlapRemoval`],
+/// sides `skip` lists as renumbered or put in with their drawing; those it lists as merged follow by [`RemapMode::OverlapRemoval`],
 /// and a glyph it calls renamed is compared with the one it was. Returns `new` unchanged (the same
 /// `Arc`s) when no layer with hints changed its node structure.
 pub fn remap_after_edit(old: &Font, mut new: Font, skip: &Renumbered) -> Result<(Font, RemapReport), HintingError> {
@@ -231,7 +252,7 @@ pub fn remap_after_edit(old: &Font, mut new: Font, skip: &Renumbered) -> Result<
     if std::ptr::eq(now, before) {
         return Ok((new, report));
     }
-    // Before the hints: guide links are followed on every changed side, those in `skip` included.
+    // Before the hints: guide links are followed on the sides whose hints were renumbered too, but not on those put in whole.
     crate::remap_guides::remap_guide_links(old, &mut new, skip, &mut report);
     let now = new.glyphs.as_arcs();
     let mut edits: Vec<(usize, Vec<(usize, Layer)>)> = Vec::new();
