@@ -302,6 +302,25 @@ impl Text {
         self.current = name.map(Arc::from);
     }
 
+    /// Puts what `other` answers for a glyph, by its name and the character it was entered as, in its place. The cursor, the
+    /// selection and the layers stay. Returns whether anything changed.
+    pub fn replace_glyphs(&mut self, other: impl Fn(&str, Option<char>) -> Option<Item>) -> bool {
+        let mut changed = false;
+        for item in &mut self.items {
+            if let Item::Glyph { name, typed } = item
+                && let Some(now) = other(name, *typed)
+            {
+                *item = now;
+                changed = true;
+            }
+        }
+        if let Some(Item::Glyph { name, .. }) = self.current.as_deref().and_then(|name| other(name, None)) {
+            self.current = Some(name);
+            changed = true;
+        }
+        changed
+    }
+
     fn follow_cursor(&mut self) {
         let after = self.items.get(self.cursor);
         let before = self.cursor.checked_sub(1).and_then(|i| self.items.get(i));
