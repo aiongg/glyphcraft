@@ -348,7 +348,7 @@ fn a_locked_part_is_named_with_its_master() {
     let layers_show = |t: &mut TestApp| {
         let all = t.ok("ui.elements", json!({"limit": 2000}));
         let elements = all["elements"].as_array().unwrap();
-        elements.iter().any(|e| e["label"] == "Unlock Layer") && elements.iter().any(|e| e["label"] == "o" && e["selected"] == true)
+        elements.iter().any(|e| e["label"] == "Unlock Layer") && elements.iter().any(|e| e["label"] == "o" && e["toggled"] == true)
     };
     let mut t = opened();
     lock(&mut t, 1);
@@ -545,7 +545,8 @@ fn a_batch_for_chosen_masters_goes_to_no_other() {
 fn the_right_click_keeps_a_dialog_to_the_master_in_use() {
     use glyphcraft_tools::{Item, Selection};
     let mut t = opened();
-    t.app.tools.selection = Selection::from_items([Item::Shape(1)]);
+    // A path is selected by its nodes: the click on its lower edge keeps them.
+    t.app.tools.selection = Selection::from_items((0..4).map(|node| Item::Point(1, node)));
     let before = n(&t);
     t.ok("ui.contextMenu.list", json!({"x": 480, "y": -40}));
     t.ok("ui.contextMenu.invoke", json!({"command": ONLY, "value": "glyph.componentFromSelection"}));
