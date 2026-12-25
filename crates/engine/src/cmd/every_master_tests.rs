@@ -709,7 +709,7 @@ fn a_master_whose_nodes_may_not_pair_up_stays_as_it_was() {
 #[ignore = "the check is off, and its limit is not measured yet"]
 fn a_master_that_is_drawn_wrong_halfway_stays_as_it_was() {
     let bars = |bars: &[[f64; 4]]| -> Vec<Shape> {
-        let bar = |&[x, y, w, h]: &[f64; 4]| [(x + w, y), (x + w, y + h), (x, y + h), (x, y)].map(|(x, y)| Node::new(x, y, NodeKind::Line));
+        let bar = |&[x, y, w, h]: &[f64; 4]| [(x, y), (x + w, y), (x + w, y + h), (x, y + h)].map(|(x, y)| Node::new(x, y, NodeKind::Line));
         bars.iter().map(|at| Shape::Path(Path::new(true, bar(at).to_vec()))).collect()
     };
     let regular =
