@@ -146,6 +146,28 @@ fn features_for_missing_glyphs_come_in_after_a_list_of_them() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A feature the font has too changes nothing until it was asked about, together with the glyphs the font lacks.
+#[test]
+fn a_feature_the_font_has_is_asked_about_before_the_import() {
+    let dir = temp("same-features");
+    let file = dir.join("other.fea");
+    std::fs::write(&file, "feature liga {\n  sub f i by f_i;\n  sub a by A;\n} liga;\n").unwrap();
+    let mut app = plain();
+    app.session.execute("font.features.addFeature", &json!({"tag": "liga", "code": "sub A by a;"})).unwrap();
+    let before = app.session.font().unwrap().features.clone();
+    form_open(&mut app, json!({"command": "file.importFeatures"}));
+    call(&mut app, "ui.dialog.set", json!({"field": "file", "value": file}));
+    call(&mut app, "ui.dialog.confirm", json!({}));
+    assert_eq!(app.session.font().unwrap().features, before, "nothing is imported yet");
+    let asked = call(&mut app, "ui.dialog.inspect", json!({}));
+    assert_eq!((&asked["params"]["onMissingGlyphs"], &asked["params"]["onSameTag"]), (&json!("leaveOut"), &json!("replace")));
+    call(&mut app, "ui.dialog.confirm", json!({}));
+    let codes: Vec<String> = app.session.font().unwrap().features.features.iter().map(|f| f.code.trim().to_string()).collect();
+    assert_eq!(codes, ["sub a by A;"], "one entry, the file's");
+    assert_eq!(app.status, "Import Features: replaced liga");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// OK waits for the file a dialog reads, and not for one it can do without: another source, typed rules, an optional
 /// CMap. Confirming before that names the field in plain words.
 #[test]
