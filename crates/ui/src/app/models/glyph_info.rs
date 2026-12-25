@@ -110,7 +110,7 @@ pub fn project(model: &mut Tracked<GlyphInfoModel>, cache: &mut SearchCache, cx:
         font: cx.session.active().map(|d| (d.id, d.revision)),
         data: cx.session.glyph_data().ok(),
     };
-    // A drag moves the revision at every step and adds no glyph, which is all the search reads of the font: it waits.
+    // A drag moves the revision at every step, and the rows kept of a search come from the glyph data: it waits.
     let dragging = cx.session.interaction().is_some();
     if !cache.key.as_ref().is_some_and(|k| k.is(&key) || (dragging && k.but_for_revision(&key))) {
         match cx.session.query("glyphData.search", &search_params(&state.query, state.sort_by)) {

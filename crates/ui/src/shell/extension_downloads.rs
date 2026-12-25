@@ -73,7 +73,7 @@ struct Inbox {
     done: Vec<Done>,
     /// HTTPS indexes downloaded this session, by location.
     fetched: BTreeMap<String, Vec<u8>>,
-    /// HTTPS indexes whose download failed since the last Reload; not tried again until then.
+    /// HTTPS indexes whose download failed; not tried again until Reload or a change of the index list.
     failed: BTreeSet<String>,
 }
 
@@ -131,6 +131,7 @@ fn problem(app: &mut GlyphCraftApp, text: String) {
     app.status = text.clone();
     let view = &mut app.view.extensions.manager;
     view.problem = Some(text);
+    view.reading_failed = false;
     view.touch();
 }
 
@@ -154,6 +155,11 @@ pub fn reload_params(app: &mut GlyphCraftApp) -> Value {
             .map(|s| i.fetched.get(&s.location).map_or(Value::Null, |b| json!(base64::engine::general_purpose::STANDARD.encode(b))))
             .collect()
     });
+    if app.view.extensions.manager.seen_sources.as_ref().is_some_and(|seen| *seen != text) {
+        // Another list: what failed is tried again with it.
+        clear_problem(app);
+        app.view.extensions.downloads.with(|i| i.failed.clear());
+    }
     app.view.extensions.manager.seen_sources = Some(text);
     json!({ "fetched": fetched })
 }
@@ -171,9 +177,6 @@ pub fn step(app: &mut GlyphCraftApp) {
     let settings = &app.view.settings;
     let shown = app.view.extensions.manager.open || (settings.open && crate::shell::settings::current(settings) == "addons");
     if shown && app.view.extensions.manager.seen_sources.as_deref() != Some(sources_setting(app).as_str()) {
-        // Another list: what failed is tried again with it.
-        clear_problem(app);
-        app.view.extensions.downloads.with(|i| i.failed.clear());
         queue_reload(app);
     }
 }
@@ -196,14 +199,16 @@ pub fn after_run(app: &mut GlyphCraftApp, id: &str, params: &Value, reply: &Valu
         })
         .collect();
     // Reload, and not the reading that follows a download: the person asks for everything to be tried again.
-    if params.get("fetched").is_none() {
+    if params.get("fetched").is_none() || view.reading_failed {
         view.problem = None;
+        view.reading_failed = false;
     }
     view.invalidate();
     view.touch();
     if let Some(f) = reply.get("failed").and_then(Value::as_array).and_then(|f| f.first()) {
         let text = |key: &str| f.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
         problem(app, format!("{}: {}", text("id"), text("error")));
+        app.view.extensions.manager.reading_failed = true;
     }
     // A list given in the parameters is not the user's: its indexes are not downloaded.
     if params.get("indexes").is_some() {

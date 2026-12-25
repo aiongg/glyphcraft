@@ -15,7 +15,7 @@ use craft::host::{PickId, PickRequest, Picked};
 use glyphcraft_engine::cmd::every_master::Open;
 use serde_json::{Map, Value, json};
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::fields::{self, Field, Kind, Needed, format_value, lock_key};
 use super::spec::{Action, DialogSpec, Fields, Mode, Shaped, Tab, TargetedFields, Third};
@@ -248,7 +248,16 @@ impl OpenDialog {
             values.remove(&old.key);
         }
         for f in &fields {
-            let chosen = self.values.get(&f.key).filter(|_| !f.only_shows()).and_then(|v| f.check(v).ok());
+            let chosen = self.values.get(&f.key).filter(|_| !f.only_shows()).and_then(|v| match (&f.kind, v.as_array(), f.default.as_array()) {
+                // Of a list of the dialog's own, as the differences to merge: what went takes only itself with it, and
+                // nothing is selected for the person.
+                (Kind::Custom { .. }, Some(old), Some(offered)) => {
+                    let offered: HashSet<&str> = offered.iter().filter_map(Value::as_str).collect();
+                    let kept = old.iter().filter(|id| id.as_str().is_some_and(|id| offered.contains(id))).cloned().collect();
+                    f.check(&Value::Array(kept)).ok()
+                }
+                _ => f.check(v).ok(),
+            });
             values.insert(f.key.clone(), chosen.unwrap_or_else(|| f.default.clone()));
         }
         self.fields = fields;
@@ -805,7 +814,8 @@ fn list_moved(app: &mut GlyphCraftApp) -> Result<bool, String> {
     Ok(moved)
 }
 
-/// Whether the two read the same: the same fields under the same labels, with the same rows in their lists.
+/// Whether the two read the same: the same fields under the same labels, with the same rows in the lists that only show
+/// and in those a dialog draws itself.
 fn read_alike(shown: &[Field], now: &[Field]) -> bool {
     fn read(f: &Field) -> (&str, &str, bool, Option<&Value>) {
         let rows = match &f.kind {
