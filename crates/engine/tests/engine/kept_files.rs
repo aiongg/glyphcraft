@@ -419,6 +419,26 @@ fn a_file_one_document_writes_counts_for_another_that_includes_it() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A batch that fails puts back what its steps wrote: the disk is asked after that too.
+#[test]
+fn a_file_that_a_failed_batch_wrote_and_put_back_is_looked_at() {
+    let dir = folder("failed-batch");
+    std::fs::write(dir.join(RULES), rules(0)).unwrap();
+    let mut s = session(&dir);
+    let key = |s: &Session| s.includes_seen(s.doc().unwrap()).key;
+    let first = key(&s);
+    let text = String::from_utf8(rules(1)).unwrap();
+    let steps = json!([
+        {"command": "font.features.setIncluded", "params": {"include": RULES, "code": text}},
+        {"command": "font.features.writeIncluded"},
+        {"command": "font.features.setIncluded", "params": {"include": "no such.fea", "code": ""}},
+    ]);
+    assert!(s.execute("command.batch", &json!({"steps": steps})).is_err());
+    assert_eq!(std::fs::read(dir.join(RULES)).unwrap(), rules(0));
+    assert_ne!(key(&s), first, "the file was replaced twice");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// A save that takes the included files along into another folder replaces one there that an open document reads.
 #[test]
 fn a_file_that_goes_along_with_a_save_counts_for_the_document_that_reads_the_one_it_replaced() {
