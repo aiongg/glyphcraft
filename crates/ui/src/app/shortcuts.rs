@@ -204,10 +204,9 @@ pub fn refresh(app: &mut GlyphCraftApp) {
         return;
     }
     let custom = Custom::of(app.session.settings());
-    let notice = custom.problems().first().map(|first| {
-        let more = custom.problems().len().saturating_sub(1);
-        let rest = if more == 0 { String::new() } else { format!(" (and {more} more)") };
-        format!("A stored keyboard shortcut could not be read and was left out: {first}{rest}")
+    let notice = custom.problems().first().map(|problem| match custom.problems().len().saturating_sub(1) {
+        0 => format!("A stored keyboard shortcut could not be read and was left out: {problem}"),
+        n => format!("A stored keyboard shortcut could not be read and was left out: {problem} (and {n} more)"),
     });
     let problems_changed = custom.problems() != app.catalog.custom().problems();
     app.catalog.set_custom(revision, custom);
