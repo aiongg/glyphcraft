@@ -24,7 +24,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use glyphcraft_components::propagate::{needs_layers, pass_anchors_on};
+use glyphcraft_components::propagate::{needs_layers, pass_part_anchors};
 use glyphcraft_features::tokens::{token_glyph, token_ranges};
 use glyphcraft_fontinfo::tokens::{has_tokens, keys};
 use glyphcraft_interp::astray::AstrayPath;
@@ -114,7 +114,7 @@ fn with_stand_ins(
     asked: Option<&str>,
     notes: &mut Vec<String>,
 ) -> Result<(Pair, Vec<StandIn>), CompileError> {
-    let passed = prepared.and_then(|_| anchors_passed(font, options));
+    let passed = anchors_passed(font, options);
     let (mut source, mut stand_ins) = interpolated_source(passed.as_ref().unwrap_or(font), index, notes)?;
     let mut drawn = None;
     if let Some(p) = prepared {
@@ -155,7 +155,7 @@ fn anchors_passed(font: &Font, options: &Options) -> Option<Font> {
         return None;
     }
     let mut passed = font.clone();
-    pass_anchors_on(font, crate::compile_glyph_data(options).as_deref(), &mut passed, &hosts);
+    pass_part_anchors(font, crate::compile_glyph_data(options).as_deref(), &mut passed, &hosts);
     Some(passed)
 }
 
