@@ -126,6 +126,9 @@ craft::ui::words! {
         smooth: "glyphcraftWeights.smooth" = "Smooth Node between Masters";
         repair_start: "glyphcraftWeights.repairStart" = "Match Start Node";
         repair_order: "glyphcraftWeights.repairOrder" = "Match Path Order";
+        repair_direction: "glyphcraftWeights.repairDirection" = "Match Path Direction";
+        /// Components on one side and paths on the other, or a component that is missing.
+        repair_parts: "glyphcraftWeights.repairParts" = "Match Components";
         repair_again: "glyphcraftWeights.repairAgain" = "Redraw from Other Masters";
         /// Said once a drawing began again as a copy.
         copied_lighter: "glyphcraftWeights.copiedLighter" = "Copied from {other}: make it lighter now.";

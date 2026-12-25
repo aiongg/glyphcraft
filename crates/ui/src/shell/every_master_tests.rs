@@ -222,7 +222,7 @@ fn the_window_says_which_masters_changed() {
     let before = n(&t);
     run(&mut t, decompose());
     assert_eq!(changed(&before, &n(&t)), ["m01", "m03"]);
-    assert_eq!(said(&mut t), "Glyph decomposed in 2 of 3 masters. Bold doesn't match.");
+    assert_eq!(said(&mut t), "Glyph decomposed in 2 of 3 masters. Bold doesn’t match.");
 }
 
 /// Cut and then Paste leaves every master as it was, whatever was cut and whether Edit All Masters is on or off.
@@ -331,5 +331,5 @@ fn the_knife_cuts_the_same_segments_in_every_master_with_edit_all_masters() {
     let before = n(&t);
     cut(&mut t);
     assert_eq!(changed(&before, &n(&t)), ["m01", "m03"], "{}", t.app.status);
-    assert_eq!(said(&mut t), "Paths cut in 2 of 3 masters. Bold doesn't match.");
+    assert_eq!(said(&mut t), "Paths cut in 2 of 3 masters. Bold doesn’t match.");
 }

@@ -140,6 +140,28 @@ fn a_refusal_goes_by_itself_and_a_lost_file_waits() {
     assert_eq!(said(&mut t), Value::Null);
 }
 
+/// What is said of one font does not stand over another. A file that was not saved is said again when its font shows.
+#[test]
+fn what_is_said_of_a_font_stays_with_it() {
+    let mut t = started();
+    let first = t.app.session.doc().unwrap().id;
+    let about_the_first = |t: &mut TestApp| said(t).to_string().contains("nowhere");
+    for (command, params, waits) in
+        [("glyph.removeGlyph", json!({"glyphs": ["nowhere"]}), false), ("file.saveAs", json!({"path": "/nowhere/at/all.glyphs"}), true)]
+    {
+        t.app.sent.push(crate::app::Msg::run(command, params));
+        t.frames(2);
+        assert!(about_the_first(&mut t), "{command}");
+        t.app.sent.push(crate::app::Msg::run("file.new", json!({})));
+        t.frames(2);
+        assert_ne!(t.app.session.doc().unwrap().id, first);
+        assert!(!about_the_first(&mut t), "{command}: said over the new font");
+        t.app.session.activate(first).unwrap();
+        t.frames(2);
+        assert_eq!(about_the_first(&mut t), waits, "{command}: back in its font");
+    }
+}
+
 /// Saving a large font holds the window still, so the words stand before it starts. What was done after it waits its
 /// turn, and closing the window does the save first.
 #[test]

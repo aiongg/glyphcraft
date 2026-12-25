@@ -3903,6 +3903,15 @@ observe = [
 ]
 
 [[behavior]]
+id = "smartFilter.rule.hasKerningPairs"
+area = "spacing-kerning"
+milestone = "M5"
+summary = "Rule Has Kerning Pairs is true when the glyph, or a kerning group it is in, is a side of a horizontal kerning pair in some master."
+ref = "Font View › Filtering Font View › Smart Filters"
+status = "inferred"
+notes = "Our own rule, so that the letters still without kerning can be kept in a set. Evaluated by crates/glyphquery (property `hasKerningPairs`)."
+
+[[behavior]]
 id = "smartFilter.rule.hasKerningGroups"
 area = "spacing-kerning"
 milestone = "M5"

@@ -379,7 +379,8 @@ fn find(ui: &Ui, places: &mut Places, app: &GlyphCraftApp, raw: &str) -> Vec<Ans
             let words_of = if shown == *e.name { shown } else { format!("{shown}   {}", e.name) };
             // One character means the letter; longer words more likely something else.
             let r = if raw.chars().count() == 1 || *e.name == *raw { 0 } else { 3 };
-            let code = e.code.map(|code| format!("U+{code:04X}")).unwrap_or_default();
+            let codes: Vec<u32> = e.code.into_iter().chain(e.more.iter().copied()).collect();
+            let code = crate::places::properties::p02_glyph::shown_code(&codes).map(|code| format!("U+{code:04X}")).unwrap_or_default();
             out.push(((r, 0), Answer::new(words_of, &code, Goal::Letter(e.name.clone()))));
         }
     }
@@ -558,9 +559,12 @@ fn row(ui: &Ui, rect: Rect, answer: &Answer, words: &SearchWords, look: &Look) {
     let room = right - left - part::L;
     let name = kit::lay(ui.painter(), &answer.words, font(part::TEXT), colour).size().x;
     // The name keeps at least half of the row.
-    let end = kit::text::lay_in(ui.painter(), end, font(part::TEXT), look.quiet, (room - name).max(room / 2.0));
+    let whole = end;
+    let end = kit::text::lay_in(ui.painter(), whole, font(part::TEXT), look.quiet, (room - name).max(room / 2.0));
     lay_line(ui, pos2(left, rect.center().y), &answer.words, font(part::TEXT), colour, room - end.size().x);
-    ui.painter().galley(Align2::RIGHT_CENTER.anchor_size(pos2(right, rect.center().y), end.size()).min, end, look.quiet);
+    let at = Align2::RIGHT_CENTER.anchor_size(pos2(right, rect.center().y), end.size());
+    kit::tell_cut(ui, at, &end, whole);
+    ui.painter().galley(at.min, end, look.quiet);
 }
 
 /// The ground of a sheet that floats over the window.

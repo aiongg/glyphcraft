@@ -12,7 +12,7 @@
 //! | [`lacks`] | the characters of a text that the font lacks, and the buttons that add them |
 //! | [`missing`] | the row over the axes: what is missing of a glyph whose masters don't match, and its repair |
 //! | [`undone`] | undo and redo bring what they change into view |
-//! | [`checks`] | what is wrong in the font: the panel, and the sign at the held letter |
+//! | [`checks`] | what is wrong in the font: the panel |
 //! | [`color`] | colors: the layer one draws on, the palettes, letters painted in color |
 //! | [`bar`] | the options bar: its parts, and what every tool has at the right end |
 //! | [`shows`] | the eye: what shows on the canvas |
@@ -1881,6 +1881,7 @@ fn left_by_press(ui: &Ui) -> bool {
 /// The keys under which a file that was chosen for a panel comes to [`Edit::take_file`].
 pub const IMPORT_TEXTS: &str = "importTexts";
 pub const SAVE_PICTURE: &str = "savePicture";
+pub const BACKGROUND_FONT: &str = "backgroundFont";
 
 impl Edit {
     /// Hands a file one chose to the panel that asked for it. Whether there was one: nothing else changes then.
@@ -1890,6 +1891,8 @@ impl Edit {
             self.text_panel.import(&path, cx);
         } else if let Some(path) = file(SAVE_PICTURE) {
             self.preview.write(&path, cx);
+        } else if let Some(path) = file(BACKGROUND_FONT) {
+            self.canvas.layers.choose_font(&path);
         } else {
             return false;
         }
@@ -2388,7 +2391,7 @@ impl Place for Edit {
     /// The texts are given only once they are somebody's.
     fn work(&self) -> Vec<(&'static str, Value)> {
         let mut work: Vec<(&'static str, Value)> = self.tools.iter().flat_map(|tool| tool.work()).collect();
-        if self.font.is_some() && (self.canvas.stack.made() || self.canvas.stack.strip().is_some()) {
+        if self.font.is_some() && self.canvas.stack.made() {
             work.push(("edit.texts", self.canvas.stack.kept()));
         }
         work.push(("edit.own", self.text_panel.own()));
@@ -2403,6 +2406,8 @@ impl Place for Edit {
         match part {
             // The lines are those of the font's file.
             "edit.texts" => {}
+            // The window has them, not one Edit.
+            super::frame::work::SCRIPTS => {}
             "edit.own" => self.text_panel.take_own(value),
             "edit.behind" => self.canvas.layers.restore(&json!({ "behind": value })),
             "edit.previewWeight" => self.preview.take_weight(value),

@@ -10,7 +10,7 @@ use egui::{Key, Ui};
 use glyphcraft_engine::DocState;
 use serde_json::json;
 
-use super::behind::{self, Edge, Entry, Source};
+use super::behind::{self, Edge, Entry, Source, file_name};
 use super::{Layers, PaneWords};
 use crate::places::PlaceCx;
 use crate::places::edit::frame::panels;
@@ -164,6 +164,26 @@ impl Layers {
             (entry.tint, entry.fill) = (tint, fill);
         }
         self.background = true;
+    }
+
+    /// Puts the held glyph of the font file at `path` behind in the next pass of Edit.
+    pub fn choose_font(&mut self, path: &std::path::Path) {
+        self.chosen = Some(path.to_string_lossy().into());
+    }
+
+    pub(super) fn put_chosen(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
+        let Some(path) = self.chosen.take() else { return };
+        if self.behind.file(&path).is_none() {
+            let name = file_name(&path);
+            cx.say(format!("{name} {}", Env::of(ui).words::<PaneWords>().unreadable.as_str()));
+            return;
+        }
+        let edge = behind::first_edge(cx, &cx.focus.glyph.clone());
+        if self.behind.add(Source::File(path), None, edge) {
+            self.background = true;
+        } else {
+            cx.say(Env::of(ui).words::<PaneWords>().full.as_str());
+        }
     }
 
     /// Shows and hides what was asked for since the last pass, or says why there is nothing to show.

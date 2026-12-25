@@ -4,19 +4,84 @@
 //! The engine says which letters that repairs: `matchable` in the reply of `interpolation.checkCompatibility`, and the
 //! results of [`UNMATCHED`] that have a fix. The others need somebody who draws, and get no button.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use craft::ui::runtime::env::Env;
 use egui::Ui;
+use glyphcraft_engine::Session;
 use serde_json::{Value, json};
 
 use super::recorded;
 use super::repairs::Pressed;
 use crate::places::PlaceCx;
 use crate::places::kit;
+use crate::places::release::work::Desk;
 
 /// The checks that find such letters. Which of them does depends on how the shapes differ, so a repair names them all.
 pub const UNMATCHED: [&str; 3] = ["check.variations.nodeCount", "check.variations.nodeTypeMismatch", "check.variations.componentMismatch"];
+
+/// The kinds of fault that go by their cause and not by the check that stumbled over it: a letter whose drawings match once
+/// they are in order. Each stands for all of [`UNMATCHED`].
+pub const ORDER: &str = "places.order";
+pub const DIRECTION: &str = "places.direction";
+pub const START: &str = "places.start";
+/// The checks that say of such a letter once more where its shapes and first nodes would match better.
+const AGAIN: [&str; 2] = ["check.variations.contourOrder", "check.variations.wrongStartPoint"];
+/// What a result has beside what the engine gave it: the kind it goes to.
+pub const CAUSE: &str = "cause";
+
+/// The checks of the engine behind the kind `check`.
+pub fn checks(check: &str) -> Vec<&str> {
+    if by_cause(check) { UNMATCHED.to_vec() } else { vec![check] }
+}
+
+/// Whether `check` is a kind that goes by its cause.
+pub fn by_cause(check: &str) -> bool {
+    [ORDER, DIRECTION, START].contains(&check)
+}
+
+/// The `results` of a run, each of [`UNMATCHED`] that can be repaired with its cause, and without what [`AGAIN`] says of
+/// the same letters. What can't be repaired is a fault of its nodes, paths or components, as its check says. The engine
+/// names the causes; an error only when the run was stopped.
+pub fn told(results: Option<&Value>, session: &mut Session, desk: &Desk) -> Result<Value, String> {
+    let results = results.and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let check = |r: &Value| r.get("check").and_then(Value::as_str).unwrap_or_default().to_string();
+    let glyph = |r: &Value| r.pointer("/location/glyph").and_then(Value::as_str).unwrap_or_default().to_string();
+    let mends = |r: &Value| UNMATCHED.contains(&check(r).as_str()) && r.pointer("/fix/available").and_then(Value::as_bool) == Some(true);
+    let mut causes: BTreeMap<String, &str> = results.iter().filter(|r| mends(r)).map(|r| (glyph(r), ORDER)).collect();
+    if !causes.is_empty() {
+        let names: Vec<&String> = causes.keys().collect();
+        let asked = json!({ "glyphs": names, "startPoints": true, "enforceAll": true });
+        let reply = match desk.run(session, "interpolation.checkCompatibility", &asked) {
+            Err(why) if desk.stopped() => return Err(why),
+            reply => reply.unwrap_or_default(),
+        };
+        for one in reply.get("glyphs").and_then(Value::as_array).into_iter().flatten() {
+            // The first cause is the one to repair first.
+            let kind = match one.pointer("/causes/0/cause").and_then(Value::as_str) {
+                Some("direction") => DIRECTION,
+                Some("start") => START,
+                _ => continue,
+            };
+            if let Some(cause) = one.get("glyph").and_then(Value::as_str).and_then(|name| causes.get_mut(name)) {
+                *cause = kind;
+            }
+        }
+    }
+    let left = results.iter().filter(|r| !(AGAIN.contains(&check(r).as_str()) && causes.contains_key(&glyph(r))));
+    let named = left.map(|result| {
+        let mut result = result.clone();
+        if mends(&result)
+            && let Some(cause) = causes.get(&glyph(&result))
+            && let Some(o) = result.as_object_mut()
+        {
+            o.insert(CAUSE.into(), json!(cause));
+        }
+        result
+    });
+    Ok(Value::Array(named.collect()))
+}
 
 craft::ui::words! {
     /// The words of the button.

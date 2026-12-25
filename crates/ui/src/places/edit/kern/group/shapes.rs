@@ -260,6 +260,7 @@ pub(super) fn show(page: &mut Page, ui: &mut Ui, mut state: Box<Shaping>, cx: &m
     let (done, closed) = dialog::show(ui, "kern.groups.shapes", words.shaped.as_str(), wide, |ui| {
         let mut done = Done::default();
         let high = if windows::is_apart(ui) { HIGH } else { most_high };
+        let high = panel::dialog_room(ui).map_or(high, |room| high.min(room));
         let whole = ui.allocate_space(vec2(ui.available_width(), high)).1;
         let look = Look::of(ui);
         ui.painter().hline(whole.x_range(), whole.top() + 0.5, look.rule());

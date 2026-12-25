@@ -206,6 +206,28 @@ fn assign_background_copies_from_another_file_by_glyph_name() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// What stands behind has its size in the em, whatever units per em the source counts in.
+#[test]
+fn assign_background_scales_a_source_with_other_units_per_em() {
+    let dir = temp_dir("background-assign-em");
+    let file = dir.join("source.glyphcraft");
+    let mut src = Session::with_document();
+    run(&mut src, "path.addPath", json!({"glyph": "A", "nodes": glyphcraft_testkit::rect(10.0, 0.0, 300.0, 700.0)}));
+    let small = points(&layer(&src, "A").shapes[0]);
+    run(&mut src, "font.info.scaleToUnitsPerEm", json!({"unitsPerEm": 2000}));
+    let large = points(&layer(&src, "A").shapes[0]);
+    assert_ne!(small, large);
+    save(src.font().unwrap(), &file, SaveFormat::Native).unwrap();
+    let mut s = session();
+    let assign = |s: &mut Session, scale: bool| {
+        let r = run(s, "path.assignBackground", json!({"file": file.to_string_lossy(), "glyphs": ["A"], "scale": scale}));
+        (points(layer(s, "A").parts(LayerSide::Background).shapes.last().unwrap()), r["scaled"].clone())
+    };
+    assert_eq!(assign(&mut s, true), (small, json!({"from": 2000, "to": 1000})));
+    assert_eq!(assign(&mut s, false), (large, Value::Null));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn backup_layers_are_added_listed_renamed_reordered_and_deleted() {
     let mut s = session();

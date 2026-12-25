@@ -1,4 +1,4 @@
-//! The panel Checks and the sign at the held letter, as a person uses them.
+//! The panel Checks, as a person uses it.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use std::sync::Arc;
@@ -9,7 +9,6 @@ use egui::{Rect, pos2};
 use glyphcraft_model::{Path, Shape};
 use serde_json::{Value, json};
 
-use super::clear_of;
 use super::found::large;
 use crate::app::APP;
 use crate::places::testing::{found, go, hover, press, rect, started, steps, written};
@@ -21,6 +20,8 @@ use crate::testing::TestApp;
 const FAULT: &str = "Open paths";
 /// A point on another one changes nothing in them.
 const DETAIL: &str = "Duplicate nodes";
+/// A hole that runs the same way as the shape around it is filled.
+const DIRECTION: &str = "Wrong path direction";
 
 /// Edit at `held`, with an open path in each of `letters`, in every weight.
 fn faulty(letters: &[&str], held: &str) -> TestApp {
@@ -133,7 +134,7 @@ fn held(t: &TestApp) -> Arc<str> {
 }
 
 /// Nobody is made to wait for minutes, or to lose the window for want of memory, by opening the panel. The held letter
-/// goes on having its sign.
+/// is looked at alone when the list is about it.
 #[test]
 fn a_large_font_is_checked_only_when_one_asks() {
     let mut t = faulty(&["n"], "n");
@@ -148,7 +149,6 @@ fn a_large_font_is_checked_only_when_one_asks() {
         })
         .unwrap();
     assert!(large(t.app.session.font().unwrap()));
-    assert!(wait(&mut t, |t| found(t, "Faults: ").is_some()), "the sign at the held letter");
     open(&mut t);
     let unchecked = |t: &TestApp| t.frames.texts().iter().any(|run| run.text == "Not checked");
     for segment in ["Files", "Font"] {
@@ -157,6 +157,11 @@ fn a_large_font_is_checked_only_when_one_asks() {
         assert!(unchecked(&t), "{segment}");
     }
     assert!(found(&mut t, FAULT).is_none());
+    about(&mut t, "Glyph");
+    assert!(wait(&mut t, |t| counts(t, FAULT, 2)), "the held letter was looked at");
+    about(&mut t, "Font");
+    t.frames(10);
+    assert!(found(&mut t, FAULT).is_none() && unchecked(&t), "and nothing else");
     press(&mut t, "Check Again");
     assert!(wait(&mut t, |t| found(t, FAULT).is_some()), "the font was looked at");
     t.frames(20);
@@ -206,14 +211,14 @@ fn fix_all_opens_a_hole_in_one_step_and_goes() {
     go(&mut t, json!({"place": "edit", "glyph": "o", "tool": "select"}));
     open(&mut t);
     assert!(wait(&mut t, fix_all));
-    assert!(found(&mut t, "Faults: 2").is_some(), "the sign has the number of the list");
+    assert!(counts(&mut t, DIRECTION, 2), "one in each weight");
     let before = steps(&t);
     press(&mut t, "Fix All");
     assert_eq!(steps(&t), before + 1);
     let shapes = |t: &TestApp| t.app.session.font().unwrap().glyph("o").unwrap().layers.iter().map(|l| l.shapes.len()).max();
     assert_eq!(shapes(&t), Some(2), "nothing melted");
     assert!(!fix_all(&mut t), "off until the font was looked at again, and where nothing can be repaired");
-    assert!(wait(&mut t, |t| found(t, "Faults: ").is_none()));
+    assert!(wait(&mut t, |t| found(t, DIRECTION).is_none()));
 }
 
 /// A new font has the alphabet, most of it not drawn: one row that leads to those letters.
@@ -254,44 +259,10 @@ fn a_fault_is_ignored_in_one_glyph_or_in_all_and_comes_back_with_the_ignored() {
 }
 
 #[test]
-fn the_sign_at_the_held_letter_counts_its_faults_and_opens_the_list() {
-    let mut t = faulty(&["n"], "n");
-    assert!(wait(&mut t, |t| found(t, "Faults: ").is_some()));
-    press(&mut t, "Faults: ");
-    assert!(t.app.places.as_ref().unwrap().dock.is_open(PanelId::Own("edit.checks")));
-    assert!(wait(&mut t, |t| found(t, FAULT).is_some()));
-    // The list is about the held letter: h has no such fault.
-    go(&mut t, json!({"place": "edit", "glyph": "h"}));
-    assert!(found(&mut t, FAULT).is_none());
-    about(&mut t, "Font");
-    assert!(wait(&mut t, |t| counts(t, FAULT, 2)));
-}
-
-/// The sign at the held letter stands off the boxes of parts to draw: right of them, else left, else where it was.
-#[test]
-fn the_sign_at_the_held_letter_stands_off_the_boxes_of_parts_to_draw() {
-    let room = Rect::from_min_max(pos2(0.0, 0.0), pos2(400.0, 300.0));
-    let at = |left: f32, right: f32| Rect::from_min_max(pos2(left, 100.0), pos2(right, 130.0));
-    // What is asked, the sign, the boxes, and where the sign begins.
-    for (what, sign, boxes, left) in [
-        ("no box", at(100.0, 140.0), vec![], 100.0),
-        ("a box elsewhere", at(100.0, 140.0), vec![at(200.0, 230.0)], 100.0),
-        ("a box under its left half", at(100.0, 140.0), vec![at(90.0, 120.0)], 124.0),
-        ("two boxes, the second in the way", at(100.0, 140.0), vec![at(130.0, 170.0), at(90.0, 120.0)], 174.0),
-        ("a box at the right end", at(350.0, 390.0), vec![at(340.0, 380.0)], 296.0),
-        ("a box as wide as the room", at(100.0, 140.0), vec![at(0.0, 400.0)], 100.0),
-    ] {
-        let stands = clear_of(sign, &boxes, room);
-        assert_eq!((stands.left(), stands.top(), stands.size()), (left, sign.top(), sign.size()), "{what}");
-    }
-}
-
-#[test]
-fn what_makes_no_file_wrong_shows_but_has_no_sign_and_no_part_in_fix_all() {
+fn what_makes_no_file_wrong_shows_but_has_no_part_in_fix_all() {
     let mut t = untidy(&["n"], "n");
     open(&mut t);
     assert!(wait(&mut t, |t| counts(t, DETAIL, 2)));
-    assert!(found(&mut t, "Faults: ").is_none(), "no sign at the letter");
     t.frames(20);
     assert!(!fix_all(&mut t), "although the point could be taken out");
 }

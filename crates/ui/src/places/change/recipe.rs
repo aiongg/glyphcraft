@@ -290,7 +290,10 @@ mod tests {
         font
     }
 
-    fn made(font: &Font, recipe: &Recipe, names: &[&str]) -> (Vec<(String, String)>, Vec<(String, Why)>) {
+    /// The pairs that are made, and the glyphs left out with the reason of each.
+    type Made = (Vec<(String, String)>, Vec<(String, Why)>);
+
+    fn made(font: &Font, recipe: &Recipe, names: &[&str]) -> Made {
         let names: Vec<Arc<str>> = names.iter().map(|n| Arc::from(*n)).collect();
         let out = pairs(font, None, recipe, &names);
         (

@@ -72,7 +72,9 @@ craft::ui::words! {
         composites: "glyphcraftEveryMaster.composites" = "{glyphs} composites created in {count} masters";
         empty: "glyphcraftEveryMaster.empty" = "Nothing is drawn in {master} yet.";
         start: "glyphcraftEveryMaster.start" = "A shape (path) begins at another node in {master}.";
-        differs: "glyphcraftEveryMaster.differs" = "{master} doesn't match.";
+        differs: "glyphcraftEveryMaster.differs" = "{master} doesn’t match.";
+        /// It matches, but the command can't be done with its own drawing.
+        refused: "glyphcraftEveryMaster.refused" = "It can’t be done in {master}.";
         show: "glyphcraftEveryMaster.show" = "Show {master}";
         in_all: "glyphcraftEveryMaster.inAll" = "{command} in All Masters";
         undo: "glyphcraftEveryMaster.undo" = "Undo";
@@ -403,6 +405,7 @@ pub fn message(before: &Font, font: &Font, asked: &CommandRef, reply: &Value) ->
         let why = match left.get("why").and_then(Value::as_str) {
             Some("empty") => words.empty.as_str(),
             Some("start") => words.start.as_str(),
+            Some("refused") => words.refused.as_str(),
             _ => words.differs.as_str(),
         };
         let said = format!("{} {}", put(words.some.as_str()), why.replace("{master}", who));

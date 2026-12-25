@@ -373,14 +373,22 @@ milestone = "M9"
 summary = "In Edit View a glyph whose layers are incompatible shows a red bar above its ascender line."
 ref = "Interpolation › Outline Compatibility › Identifying Incompatible Outlines"
 status = "handbook"
-notes = "Documented, not yet observed. GlyphCraft: crates/ui/src/canvas/compatibility.rs (paint_bars) from crates/ui/src/app/models/incompatibility.rs, over every glyph of the tab whose layers cannot interpolate, hidden while Enforce Compatibility Check is present and off. The first difference of each pair of layers, with the layers' names, shows beside the pointer over the bar, and in the status line while that glyph is edited and there is no error or notice to show. A click on the bar edits its glyph and turns Show Master Compatibility on, under the Select and Text tools; under the others the press is the tool's."
+notes = "Documented, not yet observed. GlyphCraft has no bar: a row over the axes says which styles can't be calculated, why, and repairs it (places.edit.unavailable, crates/ui/src/places/edit/missing.rs). While the glyph is edited, the status line gives the first difference of each pair of layers, with the layers' names, when there is no error or notice to show (crates/ui/src/app/models/incompatibility.rs). Both are hidden while Enforce Compatibility Check is present and off."
 guesses = [
-  "The bar spans the glyph's advance a few screen points above the ascender, a few points high. Settle by measuring it in a screenshot of the reference app.",
-  "The reason under the pointer, in the status line, and the click on the bar are ours; the handbook gives the bar no action. Settle by hovering and clicking the bar in the reference app.",
+  "The row over the axes in place of the bar, and the reason in the status line, are ours. Settle by hovering and clicking the bar in the reference app.",
 ]
 observe = [
   "In F5 (incompatible), hover and click the red bar: note any text or action; repeat with two incompatible glyphs in one tab.",
 ]
+
+[[behavior]]
+id = "compatibility.missingStyles"
+area = "interpolation"
+milestone = "M9"
+summary = "For one glyph: the static styles that have no picture of it, since its masters don't match or the master at that place has no drawing, the glyph each is missing because of (itself or one it is made of), and the nearest master with a drawing."
+ref = "Interpolation › Outline Compatibility › Identifying Incompatible Outlines"
+status = "inferred"
+notes = "Not documented. GlyphCraft: glyphcraft_interp::missing. A glyph nobody has drawn lacks no style. The nearest master counts every axis by its own length and stays at the same values of the discrete axes where it can."
 
 [[behavior]]
 id = "compatibility.smartFilterIncompatibleMasters"
@@ -468,12 +476,14 @@ kind = "engine"
 params = "{glyphs?: [name], masters?: [id], includeSpecialLayers?: bool, enforceAll?: bool, startPoints?: bool}"
 area = "interpolation"
 milestone = "M9"
-summary = "Query: reports per glyph whether its layers are compatible and, if not, the first mismatch per layer pair (path count, node count or segment type at path/segment index, anchor set, component count or reference, shape order), plus warnings for segments whose angle differs by more than 20° and for crossing shape correspondences. `matchable` names the incompatible glyphs whose outlines match once their shapes and first nodes stand in one order. Alternate layers are compared among themselves, not with master layers."
+summary = "Query: reports per glyph whether its layers are compatible and, if not, the first mismatch per layer pair (path count, node count or segment type at path/segment index, anchor set, component count or reference, shape order), plus warnings for segments whose angle differs by more than 20° and for crossing shape correspondences. `matchable` names the incompatible glyphs whose outlines match once their shapes and first nodes stand in one order. With startPoints, `causes` says why the masters do not match (one cause for each master that differs, with the steps that repair it where no new drawing is needed). Alternate layers are compared among themselves, not with master layers."
 ref = "Interpolation › Outline Compatibility"
 status = "inferred"
 guesses = [
   "Crossing shapes: another order is reported when its matching cost is below 0.95 of the stored order's and it keeps the layers compatible; each layer is compared with the last one before it that had no crossing, so the first layer's order is taken as right.",
   "The 20° warning measures the angle of each segment's chord from its start node to its end node; settle with the Master Compatibility view on a segment that turns by 19° and 21°.",
+  "Causes: the master at fault is the one that differs from most of the others; without a majority the first master the others follow is taken as right, and both are named.",
+  "Causes: a path runs the other way when its area has the other sign; a path of the same direction whose nodes lie nearer in reverse only begins elsewhere.",
 ]
 notes = "GlyphCraft: the command reports shape count and kind, node count, segment type, component glyph and anchor differences, the angle warnings, and crossing shape correspondences: compatible layers whose shapes match better in another order (the matching of check.variations.contourOrder, from fontTools), with that order. `startPoints` adds the paths that begin at another node or run the other way, by the test of check.variations.wrongStartPoint, with the node to begin at."
 observe = [
