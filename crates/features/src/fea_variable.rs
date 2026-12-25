@@ -2206,8 +2206,8 @@ fn number_text(v: f64) -> String {
     if v == 0.0 { "0".into() } else { format!("{v}") }
 }
 
-/// `range` (external) drawn out to `masters` (internal coordinates) outside it, as the axis of a font with these masters is
-/// (`glyphcraft_interp::designspace`).
+/// `range` (external) drawn out to `masters` (internal coordinates) outside it, as the designspace draws an axis out to
+/// its masters (`glyphcraft_interp::designspace`). Virtual masters are not among them.
 fn drawn_out(range: AxisRange, mapping: &Mapping, masters: impl Iterator<Item = f64>) -> AxisRange {
     let (a, b) = (mapping.to_design(range.minimum), mapping.to_design(range.maximum));
     let outside = |v: &f64| (*v < a.min(b) || *v > a.max(b)) && !same(*v, a) && !same(*v, b);
