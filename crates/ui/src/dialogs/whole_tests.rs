@@ -73,14 +73,18 @@ pub(crate) fn cut_off(t: &mut TestApp, window: Vec2, last: &[&str]) -> Vec<Strin
         return wrong;
     }
     let buttons = || inside.iter().filter(|part| part.role == "button");
-    let Some(row) = buttons().rev().find(|part| !part.label.is_empty() && last.contains(&part.label.as_str())).map(|part| part.rect.center().y)
-    else {
+    let Some(leaves) = buttons().rev().find(|part| !part.label.is_empty() && last.contains(&part.label.as_str())) else {
         wrong.push(format!("none of {last:?} is in it"));
         return wrong;
     };
+    let row = leaves.rect.center().y;
     for part in buttons().filter(|part| (part.rect.center().y - row).abs() < 4.0) {
         let whole = |(_, clip): &(Rect, Rect)| clip.expand(0.5).contains_rect(part.rect);
         let runs = runs(part);
+        // What is scrolled away under the row: the area it is painted in ends before the row, where the button that leaves shows.
+        if leaves.shows && !runs.is_empty() && runs.iter().all(|(_, clip)| !clip.y_range().contains(row)) {
+            continue;
+        }
         if !part.shows || !dialog.expand(0.5).contains_rect(part.rect) || (!runs.is_empty() && !runs.iter().any(whole)) {
             wrong.push(format!("the button `{}` at {} is cut off: {runs:?}", part.label, part.rect));
         }

@@ -10,8 +10,8 @@ use egui::{EventFilter, Id, Key, Layout, Modifiers, Rect, ScrollArea, Sense, Ui,
 use serde_json::json;
 
 use super::model::Model;
-use super::shell;
 use super::words::PrefsWords;
+use super::{rows, shell};
 use crate::app::Msg;
 use crate::app::tongue::Tongue;
 use crate::dialogs::languages::{self, LanguagesWords};
@@ -53,6 +53,7 @@ fn column(ui: &mut Ui, at: Rect, salt: &'static str, mut add: impl FnMut(&mut Ui
         ScrollArea::vertical().id_salt(kit::scroll_id(ui, salt)).auto_shrink([false, false]).show(ui, |ui| {
             ui.spacing_mut().item_spacing = vec2(part::M, part::M);
             let _ = Stack::new().id_salt(salt).fill_width().gap(Gap::Stack).show(ui, |ui, _| add(ui));
+            rows::follow_focus(ui);
         });
     });
 }
@@ -155,6 +156,7 @@ impl Rows<'_> {
                         held = Some(nth);
                     }
                 }
+                rows::follow_focus(ui);
             });
             kept.offset = drawn.state.clamped_offset().y;
         });
@@ -346,7 +348,10 @@ pub fn languages(ui: &mut Ui, model: &Model, sent: &mut Vec<Msg>) {
         }
         Some(Sign::Remove) => {
             if let Some(added) = added {
+                // The one before it shows next, or else the one after it.
+                let beside = shown.and_then(|at| language(at.checked_sub(1).unwrap_or(at.saturating_add(1))));
                 sent.push(Msg::run("settings.removeLanguage", json!({ "language": added.id })));
+                sent.extend(beside.map(|beside| languages::show_language(&beside.id)));
             }
         }
         None => {}

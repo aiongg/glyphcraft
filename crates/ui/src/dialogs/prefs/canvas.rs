@@ -2,8 +2,14 @@
 //! both looks, beside the fields where there is room and below them where not.
 
 use craft::behavior::Mixed;
-use craft::color_ui::ui::{ColorPopover, PickedColor};
-use craft::ui::contract::Bind;
+use craft::behavior::overlay::{Align, Side};
+use craft::color_ui::ui::{ColorPicker, ColorPickerLayout, PickedColor};
+use craft::theme::Srgba;
+use craft::ui::choice::Swatch;
+use craft::ui::contract::overlay::{Anchor, Place};
+use craft::ui::contract::{Bind, Props as _, Remember as _, Show as _, ShowContainer as _, Sizing};
+use craft::ui::layout_components::Stack;
+use craft::ui::popover::Popover;
 use craft::ui::runtime::env::Label;
 use egui::{Align2, Color32, Layout, Pos2, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
 
@@ -50,9 +56,7 @@ pub fn colors(ui: &mut Ui, model: &Model, w: &PrefsWords, sent: &mut Vec<Msg>) {
             let at = Rect::from_min_size(pos2(column(nth), row.top()), vec2(FIELD, ROW));
             let well = w.in_set.fill(&[("color", name), ("set", set_name)]);
             let picked = kit::part(ui, way.rect(at), ("prefs.color", item, dark), Layout::left_to_right(egui::Align::Center), |ui| {
-                let now = color.map_or(Mixed::Mixed, |c| Mixed::Same(PickedColor::rgb(srgba(c))));
-                let popover = ColorPopover::new(Label::from(well), Bind::given(now)).picker(|p| p.alpha(true)).show(ui);
-                popover.events.committed().map(|p| rgba8(p.color))
+                color_well(ui, well, color)
             });
             if let Some(picked) = picked.filter(|picked| Some(*picked) != color) {
                 sent.extend(write_color(&model.state, item, dark, picked, model.colors.get(item, !dark)));
@@ -66,6 +70,42 @@ pub fn colors(ui: &mut Ui, model: &Model, w: &PrefsWords, sent: &mut Vec<Msg>) {
         }
     }
     preview(ui, model, head);
+}
+
+/// Whether the picker of a swatch is open.
+#[derive(Clone, Default)]
+struct Picking {
+    open: bool,
+}
+
+/// The least room beside a swatch in which the picker stands there.
+const PICKER_BESIDE: f32 = 280.0;
+
+/// A swatch named `name` with craft's picker, as craft's `ColorPopover` but for where the picker opens: beside the
+/// swatch, where it can move up and down until all of it is in the window. Under or over a swatch high up it is cut.
+fn color_well(ui: &mut Ui, name: String, color: Option<[u8; 4]>) -> Option<[u8; 4]> {
+    let label = Label::from(name);
+    let shown = Stack::new().fill_width().show(ui, |ui, cx| {
+        let shade = color.map_or(Srgba::rgb(0.0, 0.0, 0.0), srgba);
+        let well = Swatch::new(label.clone(), shade).sizing(Sizing::FillWidth).show(ui);
+        let state = cx.memory::<Picking>();
+        if well.clicked {
+            state.open = !state.open;
+        }
+        let at = well.response.rect;
+        let window = ui.ctx().content_rect();
+        let beside = if Way::of(at).turns() { at.left() - window.left() } else { window.right() - at.right() };
+        let mut popover = Popover::new(label.clone(), Bind::bound(&mut state.open)).opened_by(&well.response);
+        if beside >= PICKER_BESIDE {
+            popover = popover.overlay(|overlay| overlay.place(Place::anchored(Anchor::Response, Side::End, Align::Start)));
+        }
+        let picker = popover.show(ui, |ui, _| {
+            let now = color.map_or(Mixed::Mixed, |c| Mixed::Same(PickedColor::rgb(srgba(c))));
+            ColorPicker::new(label.clone(), Bind::given(now)).layout(ColorPickerLayout::Compact).alpha(true).show(ui)
+        });
+        picker.inner.and_then(|picker| picker.events.committed().map(|p| rgba8(p.color)))
+    });
+    shown.inner.flatten()
 }
 
 /// A piece of a glyph as the canvas draws it, in light and in dark, for the table whose first row is `head`.
