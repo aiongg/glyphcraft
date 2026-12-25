@@ -503,6 +503,9 @@ fn a_circled_number_is_its_figures_inside_the_circle() {
     // The figures are 600 wide together and may take 420 of the circle: 0.7, and in its middle.
     let small = |x: f64| Transform::Decomposed { pos: (x, 160.0), scale: (0.7, 0.7), angle: 0.0, slant: (0.0, 0.0) };
     assert_eq!(places, [Transform::translate(0.0, 0.0), small(90.0), small(300.0)]);
+    // Where the figures go follows from the drawings: without one, nothing is built.
+    draw(&mut font, "zero.numr", 300.0, None, &[]);
+    assert!(matches!(composite_glyph(&font, &data(), "one_zero.circled", &ten), Err(ComponentsError::BadRecipe(_))));
     let bare = font_with(&["one.numr"]);
     assert_eq!(components_for(&bare, &data(), "one.circled"), Err(missing("one.circled", &[&data().nice_name(0x25EF)])));
 }

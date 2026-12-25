@@ -150,6 +150,8 @@ struct Block {
 pub fn read(code: &str) -> VariantNames {
     let mut out = VariantNames::default();
     let Ok(Some(block)) = parse(code) else { return out };
+    // Of a group given twice the first counts.
+    let (mut name, mut sample) = (None, None);
     for group in &block.groups {
         let names: Vec<Name> = group
             .records
@@ -158,12 +160,18 @@ pub fn read(code: &str) -> VariantNames {
             .filter_map(|r| Some(Name { language: r.language.clone()?, text: r.text.clone() }))
             .collect();
         match group.part {
-            Part::Name => out.name = names,
-            Part::Sample => out.sample = names,
+            Part::Name => {
+                name.get_or_insert(names);
+            }
+            Part::Sample => {
+                sample.get_or_insert(names);
+            }
             Part::Form if out.forms.len() < MAX_FORMS => out.forms.push(names),
             _ => {}
         }
     }
+    out.name = name.unwrap_or_default();
+    out.sample = sample.unwrap_or_default();
     out
 }
 
@@ -224,6 +232,14 @@ pub fn set(code: &str, field: Field, language: &str, new: &str) -> Result<String
 pub fn block(code: &str) -> Option<&str> {
     let block = parse(code).ok().flatten()?;
     code.get(block.span)
+}
+
+/// `code` without its block.
+pub fn without_block(code: &str) -> String {
+    match parse(code) {
+        Ok(Some(block)) => cut(code, block.span),
+        _ => code.to_string(),
+    }
 }
 
 /// The code Update writes, `new`, with the block that `old` holds in front of it.
@@ -351,6 +367,11 @@ fn parse(code: &str) -> Result<Option<Block>, Refusal> {
         return Err(Refusal::Unreadable);
     }
     let start = toks.get(first).map_or(0, |t| t.start);
+    // A statement ends at its `;`. A brace before it means a `;` or a `}` is missing.
+    let statement_end = |from: usize| {
+        let end = (from..toks.len()).find(|&k| punct(k, b';') || punct(k, b'{') || punct(k, b'}'));
+        end.filter(|&k| punct(k, b';')).ok_or(Refusal::Unreadable)
+    };
     let mut groups = Vec::new();
     let mut i = first + 2;
     loop {
@@ -359,12 +380,20 @@ fn parse(code: &str) -> Result<Option<Block>, Refusal> {
             let end = toks.get(i + 1).filter(|_| punct(i + 1, b';')).map_or(t.end, |semi| semi.end);
             return Ok(Some(Block { span: start..end, close: t.start, groups }));
         }
-        let part = word(i).and_then(Part::of);
-        if part != Some(Part::Character) && punct(i + 1, b'{') {
+        if punct(i, b';') {
+            i += 1;
+            continue;
+        }
+        // Anything else means the block was not closed and runs into what follows.
+        let part = word(i).and_then(Part::of).ok_or(Refusal::Unreadable)?;
+        if part != Part::Character && punct(i + 1, b'{') {
             let mut records = Vec::new();
             let mut j = i + 2;
             while !punct(j, b'}') {
-                let end = (j..toks.len()).find(|&k| punct(k, b';')).ok_or(Refusal::Unreadable)?;
+                if !punct(j, b';') && word(j) != Some("name") {
+                    return Err(Refusal::Unreadable);
+                }
+                let end = statement_end(j)?;
                 let statement = toks.get(j..=end).ok_or(Refusal::Unreadable)?;
                 if word(j) == Some("name") {
                     records.extend(as_record(code, statement));
@@ -374,16 +403,12 @@ fn parse(code: &str) -> Result<Option<Block>, Refusal> {
             let close = toks.get(j).ok_or(Refusal::Unreadable)?;
             let next = if punct(j + 1, b';') { j + 1 } else { j };
             let end = toks.get(next).map_or(close.end, |t| t.end);
-            if let Some(part) = part {
-                groups.push(Group { part, span: t.start..end, close: close.start, records });
-            }
+            groups.push(Group { part, span: t.start..end, close: close.start, records });
             i = next + 1;
         } else {
-            let end = (i..toks.len()).find(|&k| punct(k, b';')).ok_or(Refusal::Unreadable)?;
-            if let Some(part) = part {
-                let stop = toks.get(end).map_or(t.end, |semi| semi.end);
-                groups.push(Group { part, span: t.start..stop, close: stop, records: Vec::new() });
-            }
+            let end = statement_end(i)?;
+            let stop = toks.get(end).map_or(t.end, |semi| semi.end);
+            groups.push(Group { part, span: t.start..stop, close: stop, records: Vec::new() });
             i = end + 1;
         }
     }
@@ -503,6 +528,17 @@ mod tests {
     #[test]
     fn a_broken_block_is_refused_not_doubled() {
         assert_eq!(set("cvParameters { FeatUILabelNameID {", Field::Name, "dflt", "x"), Err(Refusal::Unreadable));
+        // The block or a name is not closed: what follows are rules, and no name may take them along.
+        for code in [
+            "cvParameters {\n  FeatUILabelNameID { name \"A\"; };\nlookup x { sub a by b; } x;\n",
+            "cvParameters {\n  FeatUILabelNameID { name \"A\" };\n};\nsub a by b;\n",
+            "cvParameters {\nsub a by b;\n};\n",
+        ] {
+            assert_eq!(set(code, Field::Name, "dflt", ""), Err(Refusal::Unreadable), "{code}");
+            assert_eq!(block(code), None, "{code}");
+        }
+        let twice = "cvParameters { FeatUILabelNameID { name \"A\"; }; FeatUILabelNameID { name \"B\"; }; };";
+        assert_eq!(read(twice).name, [one("dflt", "A")]);
         assert_eq!(set("", Field::Name, "Klingon", "x"), Err(Refusal::Language));
         assert_eq!(set("", Field::Form(MAX_FORMS), "dflt", "x"), Err(Refusal::TooManyForms));
         assert!(is_variant("cv01") && is_variant("cv99") && !is_variant("cv00") && !is_variant("cv1") && !is_variant("ss01"));
