@@ -179,7 +179,7 @@ impl WebFont {
         let attributes = font.attributes();
         let all: Vec<_> = font.axes().iter().take(glyphcraft_model::MAX_AXIS_VALUES).collect();
         let range = |tag: &str| {
-            let axis = all.iter().find(|axis| axis.tag().to_string() == tag)?;
+            let axis = all.iter().find(|axis| axis.tag() == tag)?;
             let (min, max) = (f64::from(axis.min_value()), f64::from(axis.max_value()));
             (min.is_finite() && max.is_finite() && min < max).then_some((min, max))
         };
