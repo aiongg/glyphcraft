@@ -50,8 +50,9 @@ The font the window is drawn with has Latin, Greek and Cyrillic. For the rest:
 | Chinese, Japanese | macOS: PingFang, Hiragino. Windows: Microsoft YaHei and JhengHei, Yu Gothic, Meiryo. Linux: Noto Sans CJK, WenQuanYi, IPA Gothic, Takao | none | the system |
 | every other script, in names out of a font or of a file | what is installed | none | the system |
 
-craft looks for the system's faces by itself. A Linux system without a Chinese or Japanese font shows boxes in those
-languages. craft-fonts has whole Chinese and Japanese fonts, 16 MB for Simplified Chinese alone, and no face
+craft looks for the system's faces by itself. A language that no face can show, such as Japanese on a Linux system
+without a Japanese font or in a browser, is off in Settings and says that it needs a font; a window that would open in it is in
+English (`app::tongue::drawable`). craft-fonts has whole Chinese and Japanese fonts, 16 MB for Simplified Chinese alone, and no face
 made for an interface, so `crates/ui/build.rs` takes none of them.
 
 ## Requirements
