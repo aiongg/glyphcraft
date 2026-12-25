@@ -612,6 +612,16 @@ fn form(p: &Params, font: &Font) -> Result<Form> {
     Ok(Form::Many(scope(p, font)?))
 }
 
+/// [`Session::edit`] for the commands here. Remove Overlap says what it is, so that an instruction or corner on a node it takes away
+/// moves to the nearest one it makes.
+fn edit<T>(s: &mut Session, p: &Params, label: &str, f: impl FnOnce(&mut Font) -> Result<T>) -> Result<T> {
+    let overlap = matches!(p.command(), "path.removeOverlap" | "path.removeOverlapForAllMasters");
+    s.edit_told(label, |font, told| {
+        told.done.overlap = overlap;
+        f(font)
+    })
+}
+
 /// Runs `op` on the addressed layers and returns `{glyphs, skipped, selection?}`. `op` gets the
 /// layer, the side, and the target object when one glyph is addressed with `glyph`; it returns
 /// what to select (`None`: nothing to do), or why it leaves the layer alone. `lists` are the
@@ -627,7 +637,7 @@ fn run_layers(
         Form::One(t) => {
             takes_only(p, &t, lists)?;
             let layer = t.layer_id(s.font()?)?;
-            let picked = s.edit(label, |font| {
+            let picked = edit(s, p, label, |font| {
                 t.edit_layer(font, |l| {
                     // Editing a background the layer does not have would add an empty one.
                     if t.side == LayerSide::Background && l.info.background.is_none() {
@@ -641,7 +651,7 @@ fn run_layers(
         }
         Form::Many(scope) => {
             let single = scope.single;
-            let out = s.edit(label, |font| {
+            let out = edit(s, p, label, |font| {
                 each_layer(font, &scope, p.command(), |_, layer| match op(layer, LayerSide::Foreground, None) {
                     Ok(_) => Ok(None),
                     Err(why) if single => Err(p.bad(why)),
@@ -710,7 +720,7 @@ fn run_all_masters(
     op: impl Fn(&mut Layer, LayerSide, Option<&Targets>) -> Op<Option<Picked>>,
 ) -> Result<Value> {
     let (glyphs, single) = all_masters_glyphs(p, s.font()?)?;
-    let out = s.edit(label, |font| {
+    let out = edit(s, p, label, |font| {
         each_glyph(font, &glyphs, single, which, |name, layers, out| {
             let mut changed = false;
             for layer in layers {

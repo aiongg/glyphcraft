@@ -1046,7 +1046,7 @@ fn run_jobs(
 ) -> Result<Ran> {
     let step = if settings.is_some_and(|t| t.exact) { 0.0 } else { grid(s.font()?) };
     let data = if matches!(origin, Origin::Metric(_)) { s.glyph_data().ok() } else { None };
-    s.edit(label, |font| {
+    s.edit_told(label, |font, told| {
         // The image alone, when it is given without target lists.
         let chosen = |t: &Targets, r: &ResolvedTargets<'_>| -> Result<Selection> {
             if image.is_some() && !t.has_lists() { Ok(Selection::default()) } else { movable(t, r.parts, r.master) }
@@ -1116,6 +1116,10 @@ fn run_jobs(
                 let whole = whole_paths(l.parts(t.side), &sel);
                 mirror_attached::mirror(p, l, &t.glyph, &whole, lin)
             })?;
+            if !mirrored.turns.is_empty() {
+                // An attachment is at the other end of its segment now, which its node's id does not say.
+                told.done.insert(&t.glyph, &t.resolve(font)?.layer.id, LayerSide::Foreground);
+            }
             relink(font, p, t, mirrored.turns, &mut relinks)?;
             // A run over `glyphs` changes the letters the components show as well, and alignment places them on those.
             if m != Affine::IDENTITY && p.get("glyph").is_some() {
