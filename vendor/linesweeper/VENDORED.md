@@ -1,11 +1,13 @@
-# linesweeper 0.5.0, with a step limit
+# linesweeper 0.5.0, with a step limit and two repairs
 
 The source of [linesweeper](https://github.com/jneem/linesweeper) 0.5.0 as published on crates.io
 (commit 824b0791a750f7b27b8edcbb6c6244d0e629875e), by Joe Neeman, under MIT OR Apache-2.0
 (`LICENSE-MIT`, `LICENSE-APACHE`). `[patch.crates-io]` in the workspace's `Cargo.toml` puts it in
 place of the published crate.
 
-## The change
+## The changes
+
+### Step limit
 
 On rare inputs the published sweep repeats itself without end and allocates while it runs
 (upstream issue 5bfec02, open on 22 December 2026, with a fix planned; the project's issues are on
@@ -20,16 +22,33 @@ Radicle, in rad:z2jbcL8tV3Fqqqk1yPyGkDTjgaTfH). Here it takes a limited number o
   instead of `NonClosedPath`. `binary_op` and `binary_op_with_eps` pass the error on.
 - `Topology::from_polylines_binary` and `sweep` have no limit.
 
-The files changed are `src/lib.rs`, `src/topology.rs` and `src/sweep/sweep_line.rs`; each says so
-in its first line. `Cargo.toml` is the published manifest without the parts that are not carried:
-examples, tests, benchmarks, their fixtures and snapshots, and the dev-dependencies. The unit
-tests inside `src/` therefore do not build here; the tests of the change are in `crates/pathops`
-(`boolean.rs`, module `hangs`).
+### Two repairs
+
+The newest upstream commit on 25 December 2026 (73b00f27984bd3d324c034729228eeb4ec7c9bfc) has
+neither. Both are tested in `crates/pathops` (`exact_fill_tests.rs`).
+
+- `AlmostHorizontalDecomposition::from_monotone_cubic` (`src/curve/mod.rs`) limited the height of
+  both off-curve points to the height of the whole curve. A cubic that rises all the way can have
+  its first off-curve point above its end or its second below its start, as in the diagonal of an S.
+  Such a curve was compared as another one, so crossings were put in the wrong place and the curves
+  beside them were bent. Each point is limited on the side of its own tangent only.
+- `Topology::can_merge` (`src/topology.rs`) joins the two pieces of a curve that was split at its
+  highest or lowest point. It also joined pieces of two different curves that meet at such a point,
+  such as a side two contours share, and lost a curve. `Topology::is_split_point` checks that both
+  pieces are the two sides of one split.
+
+### Files
+
+The files changed are `src/lib.rs`, `src/topology.rs`, `src/curve/mod.rs` and
+`src/sweep/sweep_line.rs`; each says so in its first line. `Cargo.toml` is the published manifest
+without the parts that are not carried: examples, tests, benchmarks, their fixtures and snapshots,
+and the dev-dependencies. The unit tests inside `src/` therefore do not build here; the tests of
+the step limit are in `crates/pathops` (`boolean.rs`, module `hangs`).
 
 ## Taking a new release
 
-If the release ends such a sweep by itself (run the `hangs` tests of `crates/pathops` against it),
-delete this folder and its lines in the workspace's `Cargo.toml` (`exclude` and
-`[patch.crates-io]`), and run `cargo update -p linesweeper`. If not, replace the files with the
-release's and make the change again. Measure either with `cargo xtask overlap` and the random-path
-test.
+If the release ends such a sweep by itself and has both repairs (run the `hangs` and
+`exact_fill_tests` tests of `crates/pathops` against it), delete this folder and its lines in the
+workspace's `Cargo.toml` (`exclude` and `[patch.crates-io]`), and run `cargo update -p linesweeper`.
+If not, replace the files with the release's and make the changes again. Measure either with
+`cargo xtask overlap` and the random-path test.
