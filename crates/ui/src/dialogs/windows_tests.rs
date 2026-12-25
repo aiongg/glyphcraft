@@ -6,8 +6,8 @@ use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2, ViewportId, W
 use serde_json::{Value, json};
 
 use super::onto;
-use super::prefs::table::Page;
 use crate::app::export_results::{Group, Row};
+use crate::dialogs::prefs::table::Page;
 use crate::testing::native::NativeApp;
 
 const COMMAND: Modifiers =

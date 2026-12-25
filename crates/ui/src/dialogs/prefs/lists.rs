@@ -155,7 +155,7 @@ impl Rows<'_> {
                     }
                 }
             });
-            kept.offset = drawn.state.offset.y;
+            kept.offset = drawn.state.offset().y;
         });
         if held && let Some(now) = self.shown {
             let (up, down) = ui.input_mut(|i| (i.consume_key(Modifiers::NONE, Key::ArrowUp), i.consume_key(Modifiers::NONE, Key::ArrowDown)));
