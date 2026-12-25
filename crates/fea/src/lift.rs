@@ -1741,11 +1741,13 @@ impl Lifter<'_> {
     /// leave it as it is. A value per location has `per_location` numbers at each.
     fn variable_value(&self, text: &str, inner: &[Tok], per_location: usize, scope: Scope) -> Result<Option<String>, String> {
         let records = inner.iter().any(|t| t.is(b'<'));
-        let falls = scope.info.is_some_and(crate::variations::Info::any_falls);
         let named_or_nudged = inner.iter().any(|t| {
             let coordinate = word(text, *t).split(':').next().unwrap_or("");
-            coordinate.starts_with('@') || coordinate.ends_with(['+', '-']) || (falls && coordinate.ends_with('d'))
+            coordinate.starts_with('@') || coordinate.ends_with(['+', '-'])
         });
+        // fea-rs reads a design coordinate as the axis's converter has it ([`crate::variations::Info::converter_design`]).
+        let turned = scope.info.is_some_and(crate::variations::Info::any_falls)
+            && inner.iter().any(|t| word(text, *t).split(':').next().is_some_and(|coordinate| coordinate.ends_with('d')));
         if !records && !named_or_nudged && scope.at.is_none() {
             // One that is the same everywhere is a plain number, as for feaLib; fea-rs 1.0.0 gives
             // it deltas of zero. What is wrong with a value is left for fea-rs to say.
@@ -1754,7 +1756,9 @@ impl Lifter<'_> {
                 let (_, value) = scalar.values.first()?;
                 (scalar.values.iter().all(|(_, v)| v == value) && info.resolve_scalar(&scalar).is_ok()).then(|| value.to_string())
             });
-            return Ok(same);
+            if same.is_some() || !turned {
+                return Ok(same);
+            }
         }
         let scalars =
             if records { parse_records(text, inner, per_location, &self.locations)? } else { vec![parse_scalar(text, inner, &self.locations)?] };

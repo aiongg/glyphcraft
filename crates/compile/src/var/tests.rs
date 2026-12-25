@@ -2118,6 +2118,48 @@ fn feature_code_holds_on_the_right_side_of_every_axis_map() {
     }
 }
 
+/// Where masters stand outside the range the source states, feature code goes by the axis the font gets: drawn out to the
+/// masters it keeps, not to one its setting turns off.
+#[test]
+fn feature_code_goes_by_the_masters_the_font_keeps() {
+    use glyphcraft_model::plist::{Dict, Number, Value};
+    for mapped in [false, true] {
+        let mut f = with_settings();
+        f.glyphs = GlyphTable::from_glyphs(f.glyphs.as_arcs().iter().filter(|g| matches!(g.name.as_str(), "a" | "o")).cloned().collect());
+        let masters = Arc::make_mut(&mut f.masters);
+        // No master is called Regular, so the first is the origin.
+        masters[1].name = "Middle".into();
+        if mapped {
+            for (master, design) in masters.iter_mut().zip([40.0, 100.0, 200.0]) {
+                master.location = vec![design];
+            }
+            let mut points = Dict::new();
+            for (user, design) in [("100", 40), ("400", 100), ("900", 200)] {
+                points.insert(user, Value::Number(Number::int(design)));
+            }
+            let mut map = Dict::new();
+            map.insert("wght", Value::Dict(points));
+            Arc::make_mut(&mut f.info).params.set("Axis Mappings", Value::Dict(map));
+        }
+        Arc::make_mut(&mut f.axes)[0].range = Some(glyphcraft_model::AxisRange { minimum: 100.0, default: 100.0, maximum: 400.0 });
+        Arc::make_mut(&mut f.features).prefixes.push(glyphcraft_model::Snippet {
+            name: "Conditions".into(),
+            code: "conditionset part { wght 250 400; } part;\nvariation rvrn part { sub a by o; } rvrn;".into(),
+            ..Default::default()
+        });
+        // The second setting turns Black off, which stands at 900.
+        for (setting, maximum, users) in [(0, 900.0, &[(500.0, false), (900.0, false)][..]), (1, 400.0, &[][..])] {
+            let v = build(&f, Some(setting));
+            let font = FontRef::new(&v.compiled.bytes).unwrap();
+            assert_eq!(font.axes().get(0).unwrap().max_value(), maximum, "setting {setting}, mapped {mapped}");
+            for (user, holds) in [(100.0, false), (200.0, false), (300.0, true), (390.0, true)].iter().chain(users) {
+                let place = font.axes().location([("wght", *user)]).coords()[0].to_f32();
+                assert_eq!(features_at(&v, place).contains("rvrn"), *holds, "setting {setting}, mapped {mapped}, at {user}");
+            }
+        }
+    }
+}
+
 /// P12.layout.1: the standard variable syntax in rules, in static fonts: a master and an instance
 /// get what the variable font has at their location.
 #[test]
