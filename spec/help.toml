@@ -705,7 +705,7 @@
 "path.makeNodeFirst" = "Makes the chosen node the starting point of its closed path without changing the outline."
 "path.lockPath" = "Locks paths and components so the mouse tools cannot move them. Commands can still change them."
 "path.unlockPath" = "Unlocks paths and components so the mouse tools can edit them again."
-"path.addRectangle" = "Adds a rectangle of a given size and position to the glyph."
+"path.addRectangle" = "Adds a rectangle of a given size and position to the glyph, with round corners if you like."
 "path.addEllipse" = "Adds an ellipse of a given size and position to the glyph."
 "path.toggleSuperSmooth" = "Marks nodes between two curves so that the outline passes them with the same curvature on both sides, or takes the mark away."
 "path.toggleNodeTypeInAllMasters" = "Switches nodes between smooth and corner in every matching master, intermediate and alternate layer at once."

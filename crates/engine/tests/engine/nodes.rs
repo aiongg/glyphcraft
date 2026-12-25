@@ -597,6 +597,49 @@ fn rectangles_and_ellipses() {
 }
 
 #[test]
+fn a_rectangle_has_round_corners_up_to_half_its_shorter_side() {
+    let mut s = Session::with_document();
+    let mut shape = 0;
+    let mut made = |width: i32, height: i32, radius: f64| {
+        run(&mut s, "path.addRectangle", json!({"glyph": "A", "x": 0, "y": 0, "width": width, "height": height, "radius": radius}));
+        shape += 1;
+        nodes(&mut s, "A", shape - 1)
+    };
+    let ons = |n: &[N]| xy(n).into_iter().zip(n).filter(|(_, n)| n.kind != "offcurve").map(|(at, _)| at).collect::<Vec<_>>();
+    let n = made(200, 100, 20.0);
+    assert_eq!(ons(&n), [(20.0, 0.0), (180.0, 0.0), (200.0, 20.0), (200.0, 80.0), (180.0, 100.0), (20.0, 100.0), (0.0, 80.0), (0.0, 20.0)]);
+    assert_eq!(xy(&n)[2..4], [(191.0, 0.0), (200.0, 9.0)], "handles of a quarter circle");
+    assert!(n.len() == 16 && n.iter().filter(|n| n.kind != "offcurve").all(|n| n.smooth));
+    // The short sides are used up: one node in the middle of each.
+    let n = made(200, 101, 900.0);
+    assert_eq!(ons(&n), [(51.0, 0.0), (150.0, 0.0), (200.0, 51.0), (150.0, 101.0), (51.0, 101.0), (0.0, 51.0)]);
+    assert_eq!(made(200, 100, 0.0).len(), 4);
+    assert_eq!(made(1, 100, 30.0).len(), 4, "no room for a curve on the grid");
+    assert!(s.execute("path.addRectangle", &json!({"glyph": "A", "x": 0, "y": 0, "width": 9, "height": 9, "radius": -1})).is_err());
+}
+
+/// The grid is a setting of the font and stays; only the command that says so leaves it aside, and what it repeats.
+#[test]
+fn a_command_can_leave_the_grid_of_the_font_aside() {
+    let mut s = Session::with_document();
+    add(&mut s, "A", rect(0.0, 0.0, 100.0, 50.0), true);
+    let first = |s: &mut Session| xy(&nodes(s, "A", 0))[0];
+    let grid = |s: &Session| s.font().unwrap().info.settings.grid_length;
+    let before = grid(&s);
+    let by = |snap: Value| json!({"glyph": "A", "points": [[0, 0]], "dx": 0.25, "dy": 0.5, "snapToGrid": snap});
+    run(&mut s, "selection.move", by(json!(false)));
+    assert_eq!(first(&mut s), (0.25, 0.5));
+    let steps =
+        json!({"steps": [{"command": "selection.move", "params": by(json!(false))}, {"command": "path.roundCoordinates", "params": {"glyph": "A"}}]});
+    run(&mut s, "command.batch", steps);
+    assert_eq!(first(&mut s), (1.0, 1.0), "the step after it has the grid again");
+    run(&mut s, "selection.move", json!({"glyph": "A", "points": [[0, 0]], "dx": 0.25, "dy": 0}));
+    assert_eq!(first(&mut s), (1.0, 1.0));
+    assert_eq!(grid(&s), before);
+    assert!(s.execute("selection.move", &by(json!("no"))).is_err());
+}
+
+#[test]
 fn info_box_queries_and_set_position() {
     let mut s = Session::with_document();
     add(&mut s, "A", rect(0.0, 0.0, 100.0, 50.0), true);
