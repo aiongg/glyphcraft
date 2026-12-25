@@ -5,7 +5,7 @@ use glyphcraft_geom::Point;
 use glyphcraft_model::{Annotation, Background, Extra, Guide, Layer, Path, Shape};
 use serde_json::{Value, json};
 
-use crate::annotate::{AnnotateTool, handle};
+use crate::annotate::{AnnotateTool, MIN_TEXT_POINTS, NEW_TEXT_POINTS, handle, text_box};
 use crate::event::PointerKind::{Down, Drag, Up};
 use crate::measure::MeasureTool;
 use crate::snap::{Moving, SnapKind, snap};
@@ -179,7 +179,11 @@ fn each_sub_tool_click_adds_its_type_with_the_command_defaults() {
         let runs = shell.runs();
         let [add] = runs.as_slice() else { panic!("{name}: {runs:?}") };
         assert_eq!(add.id, "annotation.add");
-        assert_eq!(add.params, json!({"glyph": "A", "layer": "m01", "type": kind, "position": [50.0, 700.0]}), "{name}");
+        let mut want = json!({"glyph": "A", "layer": "m01", "type": kind, "position": [50.0, 700.0]});
+        if kind == "text" {
+            want["width"] = json!(200.0);
+        }
+        assert_eq!(add.params, want, "{name}");
     }
     // The Selection sub-tool adds nothing; `annotation` names it.
     let mut shell = Shell::new(layer());
@@ -187,6 +191,38 @@ fn each_sub_tool_click_adds_its_type_with_the_command_defaults() {
     assert_eq!(tool.id(), "annotationSelect");
     shell.click(tool.as_mut(), 50.0, 700.0, NONE);
     assert!(shell.runs().is_empty());
+}
+
+/// A note drawn by a drag is as wide as the drag, whichever corner it began at; a slip of the hand counts as a click.
+#[test]
+fn a_drag_with_the_text_sub_tool_sets_the_width_of_the_note() {
+    for (to, position, width) in [
+        ((350.0, 650.0), [50.0, 700.0], 300.0),
+        ((-250.0, 760.0), [-250.0, 760.0], 300.0),
+        ((58.0, 696.0), [50.0, 700.0], 200.0),
+        ((52.0, 500.0), [50.0, 700.0], 200.0),
+    ] {
+        let mut shell = Shell::new(layer());
+        let mut tool = AnnotateTool::new("annotationText").unwrap();
+        shell.drag(&mut tool, (50.0, 700.0), to, NONE);
+        let runs = shell.runs();
+        let [add] = runs.as_slice() else { panic!("{to:?}: {runs:?}") };
+        assert_eq!(add.params, json!({"glyph": "A", "layer": "m01", "type": "text", "position": position, "width": width}), "{to:?}");
+    }
+}
+
+/// A note stored with a tiny width or none is drawn wide enough to read at every zoom, with its handle at the edge drawn.
+#[test]
+fn a_note_with_a_tiny_width_or_none_is_drawn_readable() {
+    for scale in [0.02, 1.0, 40.0] {
+        let view = View::new(scale, Point::ZERO);
+        for (stored, points) in [(0.0, NEW_TEXT_POINTS), (-5.0, NEW_TEXT_POINTS), (0.5, MIN_TEXT_POINTS), (100_000.0, 100_000.0 * scale)] {
+            let a = note("Text", 10.0, 20.0, 0.0, stored);
+            let (lo, hi) = text_box(&a, &view);
+            assert!(((hi.x - lo.x) * scale - points).abs() < 1e-6, "{stored} at {scale}: {}", (hi.x - lo.x) * scale);
+            assert_eq!(handle(&a, &view), Some(Point::new(hi.x, 20.0)));
+        }
+    }
 }
 
 #[test]
