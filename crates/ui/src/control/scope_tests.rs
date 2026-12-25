@@ -274,6 +274,7 @@ fn what_is_pressed_in_settings_is_the_persons_beside_a_busy_agent() {
         super::post_pressed(&mut t.app, vec![Msg::run("file.saveAs", json!({"path": file}))]);
         t.frames(12);
         assert_eq!(file.exists(), acts && !clicks, "{name}: {}", t.app.status);
+        assert_eq!(t.app.status.contains("make the change again"), acts && clicks, "{name}: {}", t.app.status);
     }
 }
 

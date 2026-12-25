@@ -357,6 +357,30 @@ mod tests {
         assert_eq!(nothing, ConsoleState::default());
     }
 
+    /// Whose a text is outlives another one in the editor and a restart, and ends with the first change.
+    #[test]
+    fn a_text_of_an_agents_stays_the_agents_until_it_is_changed() {
+        let roots = file_access::AutomationRoots::for_agents(None, None, None).unwrap();
+        let mut console = ConsoleState::default();
+        file_access::confine(Some(&roots), || {
+            console.editor = "agent".into();
+            console.lend_text();
+        });
+        assert!(console.rights_of_text().is_request());
+        console.open_text("person".into(), Macro::default()).unwrap();
+        assert!(!console.rights_of_text().is_request());
+
+        let mut again = ConsoleState::default();
+        again.take_texts(&console.note_texts().unwrap());
+        for mut console in [console, again] {
+            console.choose(&Which::Loose(1), Default::default()).unwrap();
+            assert_eq!(console.editor, "agent");
+            assert!(console.rights_of_text().is_request());
+            console.editor.push('!');
+            assert!(!console.rights_of_text().is_request());
+        }
+    }
+
     #[test]
     fn a_text_that_has_no_room_to_wait_stays_in_the_editor() {
         let mut console = ConsoleState::default();

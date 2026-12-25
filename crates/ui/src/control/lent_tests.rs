@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 use super::scope_tests::{Folders, press_at};
 use super::{SETTLES, persons};
+use crate::app::console::CONSOLE_COMMAND;
 use crate::dialogs::form;
 use crate::testing::TestApp;
 
@@ -106,4 +107,57 @@ fn a_path_an_agent_typed_opens_no_set_outside() {
     t.app.view.actions.named = None;
     drive(&mut t, json!({"openSet": path})).unwrap();
     assert_eq!(t.app.view.actions.set.len(), 1);
+}
+
+/// A command of the window that the person gives.
+fn by_person(t: &mut TestApp, command: &str, params: Value) -> Result<(), String> {
+    persons(&mut t.app, |app| crate::shell::commands::run(app, &CommandRef::with_params(command, params)))
+}
+
+/// A script that a request wrote neither runs nor is saved for the person. Once they change it, it is theirs.
+#[test]
+fn a_script_an_agent_wrote_is_the_persons_once_they_change_it() {
+    let folders = Folders::new("lent-script");
+    let file = folders.outside("Mine.fcmacro");
+    let mut t = TestApp::new();
+    folders.confine(&mut t);
+    let text = r#"glyph.newGlyph {"name":"scripted"}"#;
+    t.ok("engine.execute", json!({"command": "macroPanel.setText", "params": {"text": text}}));
+    t.by_person();
+    let has = |t: &TestApp| t.app.session.font().unwrap().glyph("scripted").is_some();
+    for (command, params) in [("macroPanel.runAll", json!({})), ("macroPanel.save", json!({"path": file}))] {
+        let why = by_person(&mut t, command, params).unwrap_err();
+        assert!(why.contains("An agent wrote this text"), "{command}: {why}");
+    }
+    assert!(!has(&t) && !file.exists());
+
+    by_person(&mut t, "macroPanel.setText", json!({"text": format!("{text}\n")})).unwrap();
+    by_person(&mut t, "macroPanel.runAll", json!({})).unwrap();
+    by_person(&mut t, "macroPanel.save", json!({"path": file})).unwrap();
+    assert!(has(&t) && file.exists());
+}
+
+/// A line that a request left in the console reaches nothing outside when the person presses Enter, and the history, which
+/// the person takes lines from, holds none of a request's. The same line written by the person runs as theirs.
+#[test]
+fn a_console_line_an_agent_left_runs_with_its_rights() {
+    let folders = Folders::new("lent-line");
+    let file = folders.outside("Line.glyphcraft");
+    let mut t = TestApp::new();
+    folders.confine(&mut t);
+    let line = format!("file.saveAs {}", json!({"path": file}));
+    let own = r#"glyph.newGlyph {"name":"asked"}"#;
+    t.call("engine.execute", json!({"command": CONSOLE_COMMAND, "params": {"line": own}}));
+    t.ok("engine.execute", json!({"command": CONSOLE_COMMAND, "params": {"input": line}}));
+    t.by_person();
+
+    let why = by_person(&mut t, CONSOLE_COMMAND, json!({"line": line})).unwrap_err();
+    assert!(why.contains("An agent wrote this line"), "{why}");
+    assert!(!file.exists());
+    assert!(t.app.view.commands.console.history.is_empty(), "{:?}", t.app.view.commands.console.history);
+
+    by_person(&mut t, CONSOLE_COMMAND, json!({"line": line})).unwrap();
+    t.frames(SETTLES as usize);
+    assert!(file.exists(), "{}", t.app.status);
+    assert_eq!(t.app.view.commands.console.history, [line]);
 }
