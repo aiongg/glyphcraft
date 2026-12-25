@@ -204,6 +204,27 @@ fn a_drag_saved_texts_and_a_cleared_history_keep_the_selection() {
     assert_eq!(held(&app), [(100.0, 100.0)]);
 }
 
+/// What is selected ahead for a command goes again when the command fails or changes nothing.
+#[test]
+fn a_selection_made_for_a_command_that_does_nothing_is_taken_back() {
+    let mut app = edit_app();
+    let ahead = || glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(1, 1)]);
+    for params in
+        [json!({"glyph": "A", "points": [[9, 9]], "dx": 5, "dy": 0}), json!({"glyph": "B", "side": "background", "points": [], "dx": 0, "dy": 0})]
+    {
+        shell(&mut app, "selection.set", json!({"points": [[0, 2]]}));
+        app.tools.select_for_next(&app.session, ahead());
+        let _ = app.apply_msg(Msg::run("selection.move", params));
+        assert_eq!(selection(&app), json!({"points": [[0, 2]]}));
+        app.status.clear();
+    }
+    app.tools.select_for_next(&app.session, ahead());
+    run(&mut app, "glyph.addComponent", json!({"glyph": "A", "component": "B"}));
+    assert_eq!(selection(&app), json!({"points": [[1, 1]]}));
+    run(&mut app, "edit.undo", json!({}));
+    assert_eq!(selection(&app), json!({"points": [[0, 2]]}));
+}
+
 /// The nodes remembered for Font View are the same nodes after the glyph was changed there.
 #[test]
 fn remembered_nodes_follow_the_glyph() {

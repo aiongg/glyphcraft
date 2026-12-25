@@ -708,8 +708,8 @@ impl ToolSession {
     }
 
     fn returned(&self, session: &Session, value: &Value) -> Option<Selection> {
-        let target = resolve(session.font().ok()?, &self.edit)?;
-        returned_selection(value, &target)
+        let font = session.font().ok()?;
+        returned_selection(font, value, &resolve(font, &self.edit)?)
     }
 
     /// Moves the tools' view as a tool asked: pans, zooms about a point, or fits a rectangle to the canvas size.

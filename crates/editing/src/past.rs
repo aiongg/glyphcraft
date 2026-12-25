@@ -5,14 +5,17 @@
 //! other change the numbers are looked for again in the new drawing ([`carried`]); what can't be told apart is dropped.
 //!
 //! A drawing is known by the glyph and the list of masters (which hold the global guides) that the font shares with the
-//! steps of its history. Nothing in the engine refers to a selection (decision 0004).
+//! steps of its history. Each tab of the window has a [`Past`] of its own. Nothing in the engine refers to a selection
+//! (decision 0004).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Weak};
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::hinting::certain_nodes;
+use glyphcraft_engine::hinting::ps::is_ps;
 use glyphcraft_engine::model::{Glyph, Guide, Hint, Layer, LayerSide, Master, Shape};
+use glyphcraft_tools::attachment::is_selectable;
 use glyphcraft_tools::{GuideRef, GuideScope, Selection};
 
 use crate::target::Target;
@@ -53,7 +56,7 @@ impl State {
 
 /// The drawing a selection's numbers are of, and the selection as it was last seen there.
 #[derive(Clone, Debug)]
-pub struct Seen {
+struct Seen {
     document: u64,
     target: Target,
     glyph: Arc<Glyph>,
@@ -65,13 +68,6 @@ pub struct Seen {
 }
 
 impl Seen {
-    /// Keeps the selection on glyph `old` after it was renamed `new`.
-    pub fn rename_glyph(&mut self, old: &str, new: &str) {
-        if self.target.glyph == old {
-            self.target.glyph = new.to_string();
-        }
-    }
-
     /// `target` as it is drawn in the active document.
     fn of(session: &Session, target: &Target, selection: &Selection, focus: Option<&Vec<usize>>) -> Option<Self> {
         let doc = session.active()?;
@@ -161,21 +157,26 @@ impl Past {
         }
     }
 
-    /// The command [`Past::expect_next`] waited for has run or failed: the next [`Past::follow`] takes the selection as it is.
-    pub fn settle(&mut self) {
+    /// The command [`Past::expect_next`] waited for has run or failed. When it made no other drawing, `selection` is again
+    /// what it was before.
+    pub fn settle(&mut self, selection: &mut Selection) {
+        if let Some(now) = &mut self.now
+            && now.next.take().is_some_and(|next| next == *selection)
+        {
+            selection.clone_from(&now.selection);
+        }
+    }
+
+    /// The selection a command returned stands, also when it made no other drawing: the next [`Past::follow`] takes it.
+    pub fn accept(&mut self) {
         if let Some(now) = &mut self.now {
             now.next = None;
         }
     }
 
-    /// Takes out what the selection is of: it goes behind another tab.
-    pub fn park(&mut self) -> Option<Seen> {
-        self.now.take()
-    }
-
-    /// Puts back what [`Past::park`] took out.
-    pub fn restore(&mut self, seen: Option<Seen>) {
-        self.now = seen;
+    /// Another target is about to be edited.
+    pub fn leave(&mut self) {
+        self.now = None;
     }
 
     /// The glyph as it was when the selection was last in line with it.
@@ -186,8 +187,12 @@ impl Past {
     /// Keeps the selection on glyph `old` after it was renamed `new`. The drawings before that keep the old name, under
     /// which undo brings them back.
     pub fn rename_glyph(&mut self, old: &str, new: &str) {
-        if let Some(now) = &mut self.now {
-            now.rename_glyph(old, new);
+        let Some(now) = &mut self.now else { return };
+        for state in self.states.iter_mut().filter(|state| state.document == now.document && state.target.glyph == old) {
+            state.newest = false;
+        }
+        if now.target.glyph == old {
+            now.target.glyph = new.to_string();
         }
     }
 
@@ -284,14 +289,13 @@ fn carried(was: &Seen, now: &Seen) -> Selection {
         places(old, new, &in_scope(scope), |_, _| true).into_values().map(move |index| GuideRef { scope, index }).collect::<Vec<_>>()
     };
     let (old_master, new_master) = (master_guides(&was.masters, old), master_guides(&now.masters, new));
-    let kind = |a: &Hint, b: &Hint| a.kind() == b.kind();
     Selection {
         points: selection.points.iter().filter_map(|at| nodes.get(at).copied()).collect(),
         shapes: places(from.shapes, to.shapes, &selection.shapes, same_kind).into_values().collect(),
         anchors: selection.anchors.clone(),
         guides: guides(GuideScope::Local, from.guides, to.guides).into_iter().chain(guides(GuideScope::Global, old_master, new_master)).collect(),
         annotations: places(from.annotations, to.annotations, &selection.annotations, |a, b| a.kind == b.kind).into_values().collect(),
-        hints: places(hints_of(old, side), hints_of(new, side), &selection.hints, kind).into_values().collect(),
+        hints: carried_hints(old, new, side, &selection.hints),
         intersections: selection.intersections.iter().filter_map(crossing).collect(),
     }
 }
@@ -307,6 +311,18 @@ fn carried_focus(was: &Seen, now: &Seen) -> Option<Vec<usize>> {
 
 fn master_guides<'m>(masters: &'m [Master], layer: &Layer) -> &'m [Guide] {
     masters.iter().find(|master| master.id == layer.master).map(|master| master.guides.as_slice()).unwrap_or_default()
+}
+
+/// Selected hints have two kinds of numbers: a corner component or another attachment its place in the layer's list, a
+/// PostScript hint its place among the PostScript hints alone. A number that names an attachment is one.
+fn carried_hints(old: &Layer, new: &Layer, side: LayerSide, wanted: &BTreeSet<usize>) -> BTreeSet<usize> {
+    let kind = |a: &&Hint, b: &&Hint| a.kind() == b.kind();
+    let (attached, ps): (BTreeSet<usize>, BTreeSet<usize>) = wanted.iter().partition(|&&i| is_selectable(old, i));
+    let all = |layer| hints_of(layer, side).iter().collect::<Vec<&Hint>>();
+    let of_ps = |layer| hints_of(layer, side).iter().filter(|hint| is_ps(hint)).collect::<Vec<&Hint>>();
+    let attached = places(&all(old), &all(new), &attached, kind).into_values().filter(|&i| is_selectable(new, i));
+    let ps = places(&of_ps(old), &of_ps(new), &ps, kind).into_values().filter(|&i| !is_selectable(new, i));
+    attached.chain(ps).collect()
 }
 
 fn hints_of(layer: &Layer, side: LayerSide) -> &[Hint] {

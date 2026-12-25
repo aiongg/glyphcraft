@@ -2,6 +2,7 @@
 //! a selection valid (`docs/spec/03a` § 6; decision 0004: commands take explicit targets).
 
 use glyphcraft_engine::Session;
+use glyphcraft_engine::model::Font;
 pub use glyphcraft_engine::selection_targets::{
     LayerParam, layer_param, selected_extra_nodes, selected_paths, selected_segments, selection_targets, takes_param,
 };
@@ -25,13 +26,14 @@ pub fn retain_shown(scene: &mut Scene, selection: &mut Selection, focus: Option<
     selection.retain_shown(scene);
 }
 
-/// The `selection` in a command's reply, when it is of `target`. A reply that names no layer is taken for the edited one.
-pub fn returned_selection(reply: &Value, target: &Target) -> Option<Selection> {
+/// The `selection` in a command's reply, when it is of `target`. A reply names no layer when the command was given none
+/// and worked on the first master's.
+pub fn returned_selection(font: &Font, reply: &Value, target: &Target) -> Option<Selection> {
     let selection = reply.get("selection")?;
     let named = |key: &str| selection.get(key).and_then(Value::as_str);
     let same = named("glyph") == Some(target.glyph.as_str())
         && named("side").unwrap_or("foreground") == target.side.as_str()
-        && named("layer").is_none_or(|layer| layer == target.layer);
+        && named("layer").or_else(|| font.masters.first().map(|master| master.id.as_str())) == Some(target.layer.as_str());
     if same { Selection::from_reply(selection).ok() } else { None }
 }
 
@@ -122,7 +124,7 @@ impl KeptSelection {
             self.selection = selection;
         }
         self.follow(session, edit);
-        self.past.settle();
+        self.past.accept();
         self.follow(session, edit);
     }
 }

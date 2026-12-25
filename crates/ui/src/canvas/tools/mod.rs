@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Weak};
 
 use craft::behavior::CursorIcon;
-use glyphcraft_editing::past::{Past, Seen, found_again};
+use glyphcraft_editing::past::{Past, found_again};
 use glyphcraft_editing::{EditTarget, SceneOptions};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::glyphdata::GlyphData;
@@ -206,13 +206,12 @@ pub struct ParkedSelection {
     selection: Selection,
     focus: Option<Vec<usize>>,
     target: Option<Target>,
-    /// The drawing its numbers are of.
-    seen: Option<Seen>,
+    past: Past,
 }
 
 impl Default for ParkedSelection {
     fn default() -> Self {
-        ParkedSelection { selection: Selection::new(), focus: None, target: None, seen: None }
+        ParkedSelection { selection: Selection::new(), focus: None, target: None, past: Past::default() }
     }
 }
 
@@ -224,9 +223,7 @@ impl ParkedSelection {
     /// Keeps the selection on glyph `old` after it was renamed `new`.
     pub fn rename_glyph(&mut self, old: &str, new: &str) {
         rename_target(&mut self.target, old, new);
-        if let Some(seen) = &mut self.seen {
-            seen.rename_glyph(old, new);
-        }
+        self.past.rename_glyph(old, new);
     }
 }
 
@@ -294,9 +291,10 @@ impl Tools {
         self.selection = selection;
     }
 
-    /// The command [`Tools::select_for_next`] selected for has run or failed.
+    /// The command [`Tools::select_for_next`] selected for has run or failed. When it changed nothing, what was selected
+    /// before is selected again.
     pub fn settle(&mut self) {
-        self.past.settle();
+        self.past.settle(&mut self.selection);
     }
 
     /// Has the next [`apply::sync`] check the selection: it was replaced by one nothing has checked.
@@ -316,7 +314,7 @@ impl Tools {
             selection: std::mem::replace(&mut self.selection, Selection::new()),
             focus: self.focus.take(),
             target: self.target.take(),
-            seen: self.past.park(),
+            past: std::mem::take(&mut self.past),
         }
     }
 
@@ -337,7 +335,7 @@ impl Tools {
         self.selection = parked.selection;
         self.focus = parked.focus;
         self.target = parked.target;
-        self.past.restore(parked.seen);
+        self.past = parked.past;
     }
 }
 

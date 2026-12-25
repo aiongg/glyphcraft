@@ -324,6 +324,12 @@ fn change(s: &mut Session, change: impl Fn(&mut glyphcraft_engine::model::Layer)
     .unwrap();
 }
 
+/// A stored hint that is neither a PostScript hint nor an attachment.
+fn other_hint() -> glyphcraft_engine::model::Hint {
+    let value = glyphcraft_engine::model::plist::Value::Dict(Default::default());
+    glyphcraft_engine::model::Hint { family: glyphcraft_engine::model::Family::Glyphs, value }
+}
+
 /// Components, guides, notes and hints stay selected when their place in the list changes, move or not, and go with what
 /// was deleted.
 #[test]
@@ -336,7 +342,9 @@ fn things_without_nodes_stay_selected_too() {
         run(&mut s, "annotation.add", note(x));
         run(&mut s, "hint.ps.addHorizontalHint", json!({"glyph": "A", "origin": x, "size": 50}));
     }
+    // An instruction before the hints: these are numbered among themselves.
     change(&mut s, |layer| {
+        layer.info.hints.insert(0, other_hint());
         layer.shapes.extend([10.0, 20.0, 30.0].map(|x| Shape::Component(Component::new("B", x, 0.0))));
         layer.info.guides = [10.0, 20.0, 30.0].map(|x| Guide { x, ..Guide::default() }).to_vec();
     });
@@ -349,12 +357,13 @@ fn things_without_nodes_stay_selected_too() {
     kept.sync(&s, &mut edit, options);
     assert_eq!(kept.selection, second);
 
-    // The first of each goes.
+    // The first of each goes, and another instruction comes.
     change(&mut s, |layer| {
         layer.shapes.remove(2);
         layer.info.guides.remove(0);
         layer.info.annotations.remove(0);
-        layer.info.hints.remove(0);
+        layer.info.hints.remove(1);
+        layer.info.hints.insert(0, other_hint());
     });
     kept.sync(&s, &mut edit, options);
     let first = Selection::from_items([Item::Shape(2), guide(0), Item::Annotation(0), Item::Hint(0)]);
@@ -372,7 +381,7 @@ fn things_without_nodes_stay_selected_too() {
         layer.shapes.remove(2);
         layer.info.guides.remove(0);
         layer.info.annotations.remove(0);
-        layer.info.hints.remove(0);
+        layer.info.hints.remove(2);
     });
     kept.sync(&s, &mut edit, options);
     assert_eq!(kept.selection, Selection::new());
@@ -413,4 +422,22 @@ fn undo_brings_back_the_selection_of_its_own_document_and_side() {
     run(&mut s, "document.activate", json!({"index": 0}));
     sync(&s, &mut kept, &mut edit);
     assert_eq!(kept.selection, points(&[(0, 1)]));
+}
+
+/// A command that was given no layer worked on the first master's: its reply is no selection for another layer.
+#[test]
+fn a_reply_without_a_layer_is_of_the_first_master() {
+    let s = session();
+    let font = s.font().unwrap();
+    let first = resolve(font, &edit_a()).unwrap();
+    let other = crate::Target { layer: "another".into(), ..first.clone() };
+    let returned = |layer: Option<&str>, target: &crate::Target| {
+        let mut selection = json!({"glyph": "A", "points": [[0, 1]]});
+        if let Some(layer) = layer {
+            selection["layer"] = json!(layer);
+        }
+        crate::selection::returned_selection(font, &json!({ "selection": selection }), target).is_some()
+    };
+    assert_eq!((returned(None, &first), returned(None, &other)), (true, false));
+    assert_eq!((returned(Some("another"), &first), returned(Some("another"), &other)), (false, true));
 }

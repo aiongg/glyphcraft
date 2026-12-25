@@ -168,7 +168,7 @@ pub fn sync(app: &mut GlyphCraftApp) {
             let _ = app.session.cancel();
         }
         app.tools.remember();
-        app.tools.past.park();
+        app.tools.past.leave();
         let old = app.tools.target.take();
         app.tools.selection = crate::shell::compatibility::carried(app, old.as_ref(), target.as_ref()).unwrap_or_default();
         app.tools.focus = None;
@@ -489,16 +489,22 @@ pub fn select_tool(app: &mut GlyphCraftApp, tool: &'static str) -> Result<(), St
 /// follows what the command did.
 pub fn adopt(app: &mut GlyphCraftApp, value: &Value) {
     let target = super::target(&app.session, &app.view);
-    let selection = target.and_then(|target| glyphcraft_editing::selection::returned_selection(value, &target));
+    let font = app.session.font().ok();
+    let selection = font.zip(target).and_then(|(font, target)| glyphcraft_editing::selection::returned_selection(font, value, &target));
     after_command(app, selection);
 }
 
 fn after_command(app: &mut GlyphCraftApp, selection: Option<Selection>) {
+    let given = selection.is_some();
     if let Some(selection) = selection {
         app.tools.expect_next(selection);
     }
     follow(app);
-    app.tools.settle();
+    if given {
+        app.tools.past.accept()
+    } else {
+        app.tools.settle()
+    }
     follow(app);
 }
 
