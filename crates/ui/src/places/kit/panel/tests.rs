@@ -329,10 +329,12 @@ fn a_relative_field_takes_a_change_and_a_part() {
         (400.0, 0.1, "105%", 420.0),
         (400.0, 0.1, "250", 250.0),
         (400.0, f64::NEG_INFINITY, "-10", -10.0),
+        (400.0, f64::NEG_INFINITY, "+-10", 390.0),
+        (400.0, 0.1, "+-5%", 380.0),
     ] {
         let (mut fixture, given) = shown(move |ui| {
             let rect = one(ui);
-            Number::new("Width", Some(now)).relative().range(low..=f64::INFINITY).show(ui, rect)
+            Number::new("Width", Some(now)).relative("").range(low..=f64::INFINITY).show(ui, rect)
         });
         let field = fixture.by_label("Width").unwrap();
         fixture.click(&field).settle();

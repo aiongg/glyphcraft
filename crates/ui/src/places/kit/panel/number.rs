@@ -64,6 +64,7 @@ pub struct Number<'a> {
     bad: bool,
     quiet: Option<Color32>,
     relative: bool,
+    how: &'a str,
     still: bool,
     more: &'a [&'a str],
 }
@@ -87,6 +88,7 @@ impl<'a> Number<'a> {
             bad: false,
             quiet: None,
             relative: false,
+            how: "",
             still: false,
             more: &[],
         }
@@ -161,10 +163,11 @@ impl<'a> Number<'a> {
         Number { quiet: Some(colour), ..self }
     }
 
-    /// One can also type how the number changes: `+10`, `+5%`, `105%`, and `-10` where no number is below zero.
+    /// One can also type how the number changes: `+10`, `+-10`, `+5%`, `105%`, and `-10` where no number is below zero.
+    /// `how` says so under the name when the pointer rests on the field.
     #[must_use]
-    pub fn relative(self) -> Self {
-        Number { relative: true, ..self }
+    pub fn relative(self, how: &'a str) -> Self {
+        Number { relative: true, how, ..self }
     }
 
     /// The number that `text` stands for.
@@ -173,10 +176,11 @@ impl<'a> Number<'a> {
         let number = |text: &str| plain(text).parse::<f64>().ok().filter(|v| v.is_finite());
         if self.relative {
             let (by, part) = text.trim().strip_suffix('%').map_or((text, false), |by| (by, true));
-            let less = plain(by).starts_with('-') && (part || self.range.0 >= 0.0);
-            let change = less || plain(by).starts_with('+');
+            let by = plain(by);
+            let more = by.strip_prefix('+');
+            let change = more.is_some() || (by.starts_with('-') && (part || self.range.0 >= 0.0));
             if part || change {
-                let (by, now) = (number(by)?, self.value?);
+                let (by, now) = (number(more.unwrap_or(&by))?, self.value?);
                 let to = match (part, change) {
                     (true, true) => now * (1.0 + by / 100.0),
                     (true, false) => now * by / 100.0,
@@ -376,7 +380,10 @@ impl<'a> Number<'a> {
             turn = self.common_values(ui, rect, id).map(Turn::Put).or(turn);
         }
         if !dragging {
-            super::tip(ui, response, self.name, self.key);
+            let response = super::tip(ui, response, self.name, self.key);
+            if !self.how.is_empty() {
+                let _ = response.on_hover_text(self.how);
+            }
         }
         turn
     }

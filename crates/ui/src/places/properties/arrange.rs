@@ -31,6 +31,9 @@ craft::ui::words! {
         y: "glyphcraftArrange.y" = "Vertical position";
         width: "glyphcraftArrange.width" = "Width";
         height: "glyphcraftArrange.height" = "Height";
+        /// Under the name of a field: what one can type beside a number.
+        moves_by: "glyphcraftArrange.movesBy" = "+10 moves it by 10, +-10 moves it back by 10";
+        grows_by: "glyphcraftArrange.growsBy" = "+10 or -10 changes it by 10, 105% makes it larger by 5%";
         keep: "glyphcraftArrange.keep" = "Keep proportions";
         /// The steps in the history.
         moved: "glyphcraftArrange.moved" = "Move";
@@ -181,7 +184,7 @@ pub fn position(ui: &mut Ui, hand: Option<&Hand>, cx: &mut PlaceCx<'_>) {
     let mut turned: Option<(&str, Turn<CommandRef>)> = None;
     for (axis, (rect, letter, name, key)) in [(rooms.x, "X", &words.x, "x"), (rooms.y, "Y", &words.y, "y")].into_iter().enumerate() {
         let now = frame.as_ref().and_then(|frame| frame.at.get(axis).copied().flatten());
-        let turn = Number::new(name.as_str(), now).letter(letter).relative().off(frame.is_none()).show(ui, rect);
+        let turn = Number::new(name.as_str(), now).letter(letter).relative(words.moves_by.as_str()).off(frame.is_none()).show(ui, rect);
         if let (Some(turn), Some(frame)) = (turn, &frame) {
             let off = frame.off.get(axis).copied().unwrap_or(0.0);
             let command = |to: f64| {
@@ -195,7 +198,8 @@ pub fn position(ui: &mut Ui, hand: Option<&Hand>, cx: &mut PlaceCx<'_>) {
     {
         let now = frame.as_ref().and_then(|frame| frame.size.get(axis).copied().flatten());
         let least = if frame.as_ref().is_some_and(|frame| frame.flat) { 0.0 } else { 0.1 };
-        let turn = Number::new(name.as_str(), now).letter(letter).relative().range(least..=LARGEST).off(now.is_none()).show(ui, rect);
+        let turn =
+            Number::new(name.as_str(), now).letter(letter).relative(words.grows_by.as_str()).range(least..=LARGEST).off(now.is_none()).show(ui, rect);
         if let (Some(turn), Some(frame)) = (turn, &frame) {
             let command = |to: f64| {
                 let extra = json!({ key: to, "lock": locked, "referencePoint": reference });

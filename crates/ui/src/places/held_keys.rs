@@ -57,6 +57,9 @@ craft::ui::words! {
         drag: "glyphcraftToolKeys.drag" = "Drag";
         new_line: "glyphcraftToolKeys.newLine" = "New line";
         done: "glyphcraftToolKeys.done" = "Done";
+        duplicate_line: "glyphcraftToolKeys.duplicateLine" = "Duplicate the line";
+        /// With the Select tool: a line has to be selected.
+        duplicate_selected: "glyphcraftToolKeys.duplicateSelected" = "Duplicate the selected line";
     }
 }
 
@@ -226,6 +229,7 @@ fn keys(id: &str) -> &'static [Row] {
             ("Ctrl \u{2190} \u{2192} \u{2191} \u{2193}", |w| &w.largest_step),
             ("Shift", |w| &w.add),
             ("Tab", |w| &w.next_node),
+            ("Ctrl D", |w| &w.duplicate_selected),
             ("Space", |w| &w.clean),
             (SPACE_DRAG, |w| &w.view),
         ],
@@ -264,7 +268,7 @@ fn keys(id: &str) -> &'static [Row] {
         "scale" => &[("Shift", |w| &w.in_proportion)],
         "measure" => &[("Shift", |w| &w.straight), (CONTROL, |w| &w.no_snapping), ("Ctrl", |w| &w.select), ("Esc", |w| &w.remove_line)],
         "note" => &[("Shift", |w| &w.add), ("Enter", |w| &w.new_line), ("Ctrl Enter", |w| &w.done)],
-        "text" => &[("Enter", |w| &w.new_line), ("Esc", |w| &w.select)],
+        "text" => &[("Enter", |w| &w.new_line), ("Ctrl D", |w| &w.duplicate_line), ("Esc", |w| &w.select)],
         "hint" | "interpolate" => &[("Shift", |w| &w.add)],
         "zoom" => &[("Alt", |w| &w.away)],
         _ => &[],

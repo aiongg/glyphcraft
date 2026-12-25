@@ -953,9 +953,14 @@ fn a_line_is_selected_as_a_whole_beside_its_letters() {
     let (foot, paper) = (on_screen(&t, 0.0, 100.0), t.app.view.canvas.rect);
     key(&mut t, "Backspace", json!({}));
     assert_eq!(written(&t), ["no"], "a held letter is no line");
+    // The same key turns a drawing again, once something was turned.
+    t.ok("engine.execute", json!({"command": "transform.mirrorHorizontal", "params": {"glyph": "n"}}));
+    t.frames(3);
     click(&mut t, pos2(paper.right() - 40.0, foot.y));
     chord(&mut t, "d");
     assert_eq!(written(&t), ["no", "no"]);
+    let turns = t.app.session.journal().iter().filter(|(id, _)| id.starts_with("transform.")).count();
+    assert_eq!(turns, 1, "the line is copied and nothing is turned");
     click(&mut t, pos2(paper.right() - 40.0, foot.y));
     key(&mut t, "Backspace", json!({}));
     assert_eq!(written(&t), ["no"]);
