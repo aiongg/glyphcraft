@@ -37,6 +37,7 @@ mod breaks;
 mod page;
 mod pane;
 mod stops;
+mod variable;
 
 pub use pane::show_checks;
 use stops::{Blocker, Why};
@@ -89,6 +90,12 @@ craft::ui::words! {
         web_woff: "glyphcraftReleaseFiles.webWoff" = "Web (WOFF)";
         web_variable: "glyphcraftReleaseFiles.webVariable" = "Variable (WOFF2)";
         variable_settings: "glyphcraftReleaseFiles.variableSettings" = "Variable Font Settings";
+        /// The fields of one setting.
+        name: "glyphcraftReleaseFiles.name" = "Name";
+        file_name: "glyphcraftReleaseFiles.fileName" = "File name";
+        outlines: "glyphcraftReleaseFiles.outlines" = "Outlines";
+        true_type: "glyphcraftReleaseFiles.trueType" = "TrueType";
+        cff2: "glyphcraftReleaseFiles.cff2" = "CFF2";
         styles: "glyphcraftReleaseFiles.styles" = "Instances";
         /// Has the checks of the styles be the switches of the font again.
         all: "glyphcraftReleaseFiles.all" = "All";
@@ -731,6 +738,10 @@ pub struct Files {
     /// font does not know of them.
     picks: BTreeMap<u64, BTreeMap<String, bool>>,
     plan: Checked<Question, Plan>,
+    /// The settings of the variable fonts, of which font at which revision.
+    variable: Option<((u64, u64), Vec<variable::Setting>)>,
+    /// The places of the settings whose fields are unfolded.
+    unfolded: BTreeSet<usize>,
     running: Option<Writing>,
     last: Option<Last>,
     /// What came of the last test copies.
@@ -774,6 +785,8 @@ impl Files {
         let open: Vec<u64> = cx.old_window().session.documents().iter().map(|doc| doc.id).collect();
         self.picks.retain(|id, _| open.contains(id));
         self.plan = Checked::default();
+        self.variable = None;
+        self.unfolded.clear();
         (self.last, self.tested) = (None, None);
         self.due = None;
         (self.asks, self.decided) = (None, None);
