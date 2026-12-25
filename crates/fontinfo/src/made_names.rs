@@ -587,7 +587,7 @@ fn follow_masters(before: &Font, font: &mut Font, build: Build<'_>, said: &mut S
 fn above_entry(font: &Font, now: &Font, i: usize) -> Stated {
     let mut out = Stated::of(&font.info.properties, &font.info.params);
     let (ufo, lone) = (is_ufo_family(font.source.format), font.masters.len() == 1);
-    let place = now.instances.get(i).and_then(|entry| now.master_at(&entry.location));
+    let place = now.instances.get(i).and_then(|entry| now.master_at(&entry.location.in_order(&now.axes)));
     if (lone || !ufo)
         && let Some(master) = place.and_then(|place| font.masters.iter().find(|m| m.id == place.id))
     {

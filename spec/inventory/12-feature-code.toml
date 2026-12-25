@@ -1423,7 +1423,7 @@ ref = "Appendix › Automatic Feature Generation"
 status = "handbook"
 guesses = [
   "The amount is 5 units per side, written `pos @Uppercase <5 0 10 0>;`; adding Capital Spacing in the reference app would settle the amount.",
-  "Without an Uppercase class entry the rule lists the capitals inline (`pos [A B] <5 0 10 0>;`); a capital is a glyph whose subcategory is Uppercase, or without category data one whose code point is an uppercase letter; adding Capital Spacing to a font without the class would settle it.",
+  "Without an Uppercase class entry the rule lists the capitals inline (`pos [A B] <5 0 10 0>;`); a capital is a glyph whose subcategory is Uppercase, or without category data one whose code point is an uppercase letter; beside an automatic Uppercase class the capitals it does not hold are named too (`pos [@Uppercase Eth] <5 0 10 0>;`); adding Capital Spacing to a font without the class would settle it.",
 ]
 notes = "Documented, not yet observed. Update writes the entry only when the font already has one."
 observe = [

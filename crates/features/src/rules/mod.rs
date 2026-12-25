@@ -30,9 +30,9 @@
 //! [`Place`] of the rules they hold for. Included files are not read: the `include` statement is a
 //! `text` rule.
 //!
-//! **Ids.** `kind:entry name:hash`, from the words of the rule, its lookup and its language. It
-//! stays the same when anything else in the code changes, the order of rules and entries included,
-//! and is another one when the rule itself changes, so an edit never hits a rule other than the one
+//! **Ids.** `kind:entry name:hash`, from the words of the rule, its lookup, its language, its lookup
+//! flags, its condition and its build. It stays the same when anything else in the code changes, the
+//! order of rules and entries included, and is another one when the rule or its place changes, so an edit never hits a rule other than the one
 //! that was read. Equal rules in one place are numbered (`.2`), entries of the same name too (`#2`).
 //!
 //! **Rules made by the app** stand between two comments, [`MARK`] with the name of their maker and
@@ -748,7 +748,7 @@ impl<'a> Reader<'a> {
         self.out.rules.len().checked_sub(1)
     }
 
-    /// FNV-1a of the rule's words, its lookup and its language: the same in every version of the app.
+    /// FNV-1a of the rule's words and its place: the same in every version of the app.
     fn hash(&self, rule: &Rule) -> u64 {
         let place = &rule.place;
         let mut hash = 0xcbf2_9ce4_8422_2325u64;
@@ -767,6 +767,17 @@ impl<'a> Reader<'a> {
         let code = self.code.get(rule.span.clone()).unwrap_or_default();
         for t in tokenize(code) {
             add(text(code, &t));
+        }
+        // Only where there are some: a rule without them keeps the id it had before they counted.
+        let build = match place.build {
+            Build::Every => "",
+            Build::Variable => "variable",
+            Build::Static => "static",
+        };
+        if !place.flags.is_empty() || !build.is_empty() {
+            add("");
+            add(&place.flags);
+            add(build);
         }
         hash
     }
