@@ -452,6 +452,8 @@ fn every_drawing_becomes_a_shape_and_the_glyph_stays_as_it_was() {
         assert_eq!(told["command"], *id, "{what}");
         let r = s.execute(id, &told["params"]).unwrap_or_else(|e| panic!("{what}: {e}"));
         as_told(&told, &r, what);
+        let list = if *id == CORNER { "corners" } else { "caps" };
+        assert_eq!(r["selection"][list], json!([r[list][0]]), "{what}: the one that was drawn there");
         let name = if *id == CORNER { "_corner.l" } else { "_cap.l" };
         assert_eq!(
             (&r["name"], &r["created"], &r["linked"], &r["layers"]),
@@ -550,8 +552,9 @@ fn asking_is_refused_as_the_command_is() {
         let (asked, refused) = (run_err(&mut s, ASK, p.clone()), run_err(&mut s, id, p.clone()));
         assert_eq!(reason(asked), reason(refused), "{p}");
     }
+    let with_segment = json!({"glyph": "l", "shapes": [0], "segments": [[0, 1]]});
     let on_back = json!({"glyph": "l", "points": serif, "side": "background"});
-    for p in [json!({"glyph": "l"}), json!({"glyph": "l", "points": serif, "shapes": [0]}), on_back] {
+    for p in [json!({"glyph": "l"}), json!({"glyph": "l", "points": serif, "shapes": [0]}), on_back, with_segment] {
         run_err(&mut s, ASK, p);
     }
 }
