@@ -183,6 +183,12 @@ pub(super) enum Why {
     RightOnly,
     Unfitted,
     Full,
+    /// A drawing cannot give way: another layer would no longer match this one.
+    Unmatched,
+    /// Or the side of the stem is a curve there.
+    Bent,
+    /// Or one of its nodes is locked.
+    LockedNode,
     LockedPath,
     LockedGlyph,
 }
@@ -212,6 +218,9 @@ impl Why {
             Why::RightOnly => "rightOnly",
             Why::Unfitted => "unfitted",
             Why::Full => "full",
+            Why::Unmatched => "unmatched",
+            Why::Bent => "bent",
+            Why::LockedNode => "lockedNode",
             Why::LockedPath => "lockedPath",
             Why::LockedGlyph => "locked",
         }
@@ -241,6 +250,9 @@ impl Why {
             Why::RightOnly => "The shape is drawn for the other side and cannot be mirrored",
             Why::Unfitted => "The shape cannot be fitted there",
             Why::Full => "The layer has no room for more hints",
+            Why::Unmatched => "What is drawn there stays, or another layer would no longer match this one",
+            Why::Bent => "What is drawn there stays: the side of the stem is not straight",
+            Why::LockedNode => "What is drawn there stays: one of its points is locked",
             Why::LockedPath => "The path is locked",
             Why::LockedGlyph => "The glyph is locked",
         }
@@ -282,13 +294,13 @@ impl Group {
 /// One place for the shape: a corner, or both corners of an end for a cap.
 pub(super) struct Place {
     /// The path, by its shape index.
-    path: usize,
+    pub path: usize,
     /// How many nodes the path has.
-    len: usize,
+    pub len: usize,
     /// The nodes in the model's order; for a cap the first one in path order comes first.
-    nodes: Vec<usize>,
+    pub nodes: Vec<usize>,
     /// The nodes of the drawing at each of them, from the one side of the corner to the other; `None` at a plain corner.
-    drawn: Vec<Option<Run>>,
+    pub drawn: Vec<Option<Run>>,
     side: &'static str,
     /// The level edge begins at the node of the corner.
     leaves: bool,
@@ -298,7 +310,7 @@ pub(super) struct Place {
     pub detail: Option<String>,
     width: f64,
     /// Where the corners lie, in each layer that takes part.
-    seats: Vec<(String, Vec<Point>)>,
+    pub seats: Vec<(String, Vec<Point>)>,
     /// The other corner of the same stem end: its path and node.
     partner: Option<(usize, usize)>,
     /// The layers where the level edge has no room for a shape on this corner and one on the partner, and whether a corner
@@ -383,7 +395,8 @@ impl Place {
         }
         let (why, reason) = match &self.state {
             State::OtherShape => ("otherShape", "Another shape sits there"),
-            State::OwnDrawing => ("ownDrawing", "It has a drawing of its own there, which cannot be replaced"),
+            State::OwnDrawing if replace => ("ownDrawing", "It has a drawing of its own there, which cannot give way"),
+            State::OwnDrawing => ("ownDrawing", "It has a drawing of its own there"),
             State::No(why, _) => (why.word(), why.reason()),
             State::Free | State::Has => return None,
         };
@@ -634,7 +647,7 @@ struct Spot {
 }
 
 pub(super) struct Planner<'f> {
-    font: &'f Font,
+    pub font: &'f Font,
     data: Arc<GlyphData>,
     pub wanted: Wanted<'f>,
     /// Category and case of the source glyph.

@@ -184,6 +184,7 @@ mod recent;
 mod recovery;
 mod reference_font;
 mod rename_code;
+mod replace_drawing;
 mod result_notice;
 mod sample_strings;
 mod scale_upm;

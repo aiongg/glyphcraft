@@ -1537,10 +1537,11 @@ summary = "Hangs a corner or cap glyph at every free place `glyph.shapePlaces` f
 ref = "Reusing Shapes › Corner Components › Using Corner Components; Reusing Shapes › Cap Components › Using Cap Components"
 status = "inferred"
 own = true
-notes = "ENG.1: `crates/engine/src/cmd/add_shape.rs`, through the planner of `glyph.shapePlaces`. A serif that is only drawn stays and is listed in `skipped`. Known gap, not the wanted behaviour: a corner shape drawn for the right foot goes only on right feet and left heads, as it cannot be mirrored (see `cornerComponent.add`); the others are listed as `rightOnly`. Its work limit has the gap named at `glyph.shapePlaces` (LIMIT.1)."
+notes = "ENG.1: `crates/engine/src/cmd/add_shape.rs`, through the planner of `glyph.shapePlaces`. With `replace` a serif that is only drawn gives way as well (`replace_drawing.rs`): it leaves the path in every layer that takes part, the plain corner comes back, and the glyph is searched again, so that the corner is held to the same rules as any other. Known gap, not the wanted behaviour: a corner shape drawn for the right foot goes only on right feet and left heads, as it cannot be mirrored (see `cornerComponent.add`); the others are listed as `rightOnly`. Its work limit has the gap named at `glyph.shapePlaces` (LIMIT.1)."
 guesses = [
   "A corner shape turns with the level edge (alignment left where that edge begins at the node, right where it ends there), so that a serif stands flat under a leaning stem.",
   "A cap gets Fit and the alignment to both sides, so that it is as wide as each stem and square to it. With `source` it has the fit and the alignment it has there, except that one aligned to neither side is aligned to both, or it would stand upside down at the other end of a stem.",
+  "The plain corner that comes back for a drawn serif is where the side of the stem, extended, meets the level edge; on a leaning stem its x is rounded to the grid.",
   "A shape that would push out another one that hangs on the layer and fits, such as a segment component on the same edge, is not added (`unfitted`).",
   "With `source`, the size the shape has there in each master is used for every glyph; its sign is not, since each corner decides whether the shape is mirrored.",
 ]
