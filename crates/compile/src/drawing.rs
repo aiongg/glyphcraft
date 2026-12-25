@@ -335,7 +335,8 @@ fn advance_layers<'a>(font: &Font, glyph: &'a Glyph, master: &str) -> Option<(&'
 }
 
 /// The layer whose width, vertical width and vertical origin a compile of `layer` uses. For a
-/// master layer that is the one of the master it takes its metrics from. Every other layer,
+/// master layer that is the one of the master it takes its metrics from, or the glyph's own where
+/// that master has none for it, each the one with the normal drawing. Every other layer,
 /// intermediate layers included, keeps its own (fontc `glyphs2fontir/src/source.rs`).
 pub fn metrics_layer<'a>(font: &Font, glyph: &'a Glyph, layer: &'a Layer) -> &'a Layer {
     if !layer.is_master_layer() {
