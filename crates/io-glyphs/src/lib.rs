@@ -41,6 +41,7 @@ mod path_attributes;
 mod replaced_lists;
 mod shape;
 mod shape_places;
+mod super_smooth;
 mod ufo_records;
 mod unread;
 mod uvs;
@@ -94,6 +95,7 @@ fn read_root(mut root: Dict) -> Result<(Font, Vec<String>)> {
     ds_axes::take(&mut font);
     path_attributes::take(&mut font, &mut warnings);
     ufo_records::take(&mut font, &mut warnings);
+    super_smooth::take(&mut font, &mut warnings);
     unread::count_definitions(&mut font);
     unread::warn(&font, &mut warnings);
     Ok((font, warnings))
@@ -168,7 +170,8 @@ fn write_root(font: &Font) -> Result<(Dict, Dialect)> {
     let font = if version == 2 { shape_places::paths_first(font) } else { std::borrow::Cow::Borrowed(font) };
     let font = replaced_lists::without(&font, version);
     let font = unread::for_version(&font, version);
-    let font = ufo_records::with_records(path_attributes::with_keys(&font, version));
+    let font = super_smooth::with_entries(path_attributes::with_keys(&font, version));
+    let font = ufo_records::with_records(font);
     let root = if version == 2 { v2::write_font(&font)? } else { write_font(&font, version)? };
     Ok((root, dialect))
 }
