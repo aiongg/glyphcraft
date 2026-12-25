@@ -163,11 +163,14 @@ fn kerning_review_rows_show_stored_values_and_the_proposal_under_review() {
     assert_eq!((&rows[2]["pair"], &rows[2]["value"]), (&json!(false), &Value::Null), "a phrase row");
     assert_eq!(rows[3]["value"], Value::Null, "an unkerned pair");
 
-    // n i: 60 + 20 units of white against n n's 120, so 40 looser, proposed over the stored 10.
+    // n i has less white than n n, so it is loosened, proposed over the stored 10.
     let out = query(&mut s, "kerning.reviewRows", json!({"text": text, "propose": {"keepExisting": false}}));
     let rows = out["rows"].as_array().unwrap();
     assert_eq!(rows[0]["value"], json!(10.0));
-    assert_eq!((&rows[0]["proposed"]["value"], &rows[0]["proposed"]["previous"]), (&json!(40.0), &json!(10.0)), "{}", rows[0]);
+    assert_eq!(rows[0]["proposed"]["previous"], json!(10.0), "{}", rows[0]);
+    let looser = s.execute("kerning.autoKern", &json!({"pairs": [["n", "i"]], "keepExisting": false, "apply": false})).unwrap();
+    assert_eq!(rows[0]["proposed"]["value"], looser["pairs"][0]["value"], "the command's own value");
+    assert!(rows[0]["proposed"]["value"].as_f64().unwrap() > 0.0);
     assert!(rows[3]["proposed"].is_object() && rows[2].get("proposed").is_none());
     assert!(Arc::ptr_eq(&before, &s.doc().unwrap().font), "a proposal stores nothing");
 

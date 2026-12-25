@@ -31,8 +31,8 @@ What to expect:
   item and dialog, but few hands have worked in it.
 - The editor follows public documentation of the leading commercial editor. It has not been
   compared with that app side by side.
-- There are no installers and no update check yet: build it from source. It has run on Linux and
-  macOS; Windows is untested. The library crates build for WebAssembly, but there is no web app yet.
+- There is no release to download and no update check yet: build it from source. It has run on
+  Linux and macOS; Windows is untested. The library crates build for WebAssembly, but there is no web app yet.
 
 A known problem that can lose work:
 
@@ -49,6 +49,24 @@ Known gaps in the window:
 - These settings are reached by command only: the stem scale of small caps, the width of ink traps,
   the size of loops, and Same Width and Same Height that keep no proportions.
 - Freezing features works on compiled fonts, from the command line.
+
+## Installing
+
+No release is out yet. The packages are prepared ([docs/releasing.md](docs/releasing.md)); this is how
+each one will install:
+
+- **macOS 11 or newer:** open the `.dmg` and drag GlyphCraft to Applications. The command line,
+  `glyphcraft-cli`, is a separate `.zip`.
+- **Windows 10 or newer:** run the `.msi`, or unpack the portable `.zip` and start `glyphcraft.exe`.
+- **Linux:** `sudo apt install ./glyphcraft-….deb`, `sudo dnf install ./glyphcraft-….rpm` or
+  `flatpak install ./glyphcraft-….flatpak`. The `.AppImage` needs no installation: make it
+  executable and start it. It and the `.tar.gz` need `libxkbcommon-x11` from your system on X11. All but the Flatpak need glibc 2.35 (Ubuntu 22.04) or newer.
+- **FreeBSD:** unpack the `.tar.gz` into `/usr/local`.
+
+Removing GlyphCraft leaves your fonts and settings alone.
+
+To build the Linux packages yourself, run `packaging/linux/package.sh`. They work on systems with the same
+or a newer glibc than the one you build on, although the `.deb` and `.rpm` always ask for 2.35.
 
 ## Try it
 

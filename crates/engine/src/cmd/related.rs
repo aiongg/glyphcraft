@@ -138,16 +138,16 @@ pub struct SubstitutionDependents {
 }
 
 /// The glyphs that substitutions lead to from `glyph`, nearest first and in font order within a
-/// depth, compiling `font`, the source at `path`, in memory at its default master. Errs with the reason when the font
+/// depth, compiling `font` with `options` in memory at its default master. Errs with the reason when the font
 /// does not compile.
-pub fn substitution_dependents(font: &Font, path: Option<&std::path::Path>, glyph: &str) -> std::result::Result<SubstitutionDependents, String> {
-    let compiled = glyphcraft_compile::compile(
-        font,
-        &font.default_target().map_err(|e| e.to_string())?,
-        glyphcraft_compile::Flavour::TrueType,
-        &super::compile::source_options(path),
-    )
-    .map_err(|e| e.to_string())?;
+pub fn substitution_dependents(
+    font: &Font,
+    options: &glyphcraft_compile::Options,
+    glyph: &str,
+) -> std::result::Result<SubstitutionDependents, String> {
+    let compiled =
+        glyphcraft_compile::compile(font, &font.default_target().map_err(|e| e.to_string())?, glyphcraft_compile::Flavour::TrueType, options)
+            .map_err(|e| e.to_string())?;
     let sfnt = glyphcraft_tables::sfnt::read(&compiled.bytes, 0).map_err(|e| e.to_string())?;
     // Input glyph → (output glyph, feature) in rule order. The font itself holds production names.
     let mut edges: HashMap<String, Vec<(String, String)>> = HashMap::new();
@@ -217,7 +217,7 @@ fn list_dependencies(s: &mut Session, v: &Value) -> Result<Value> {
         out.insert("attachments".into(), Value::Array(list));
     }
     if substitutions {
-        match substitution_dependents(font, s.doc()?.path.as_deref(), glyph) {
+        match substitution_dependents(font, &super::compile::document_options(s.doc()?), glyph) {
             Ok(found) => {
                 let list: Vec<Value> =
                     found.dependents.iter().map(|d| json!({"glyph": d.glyph, "depth": d.depth, "via": d.via, "feature": d.feature})).collect();

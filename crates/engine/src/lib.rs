@@ -48,6 +48,7 @@ pub mod glyph_data;
 pub(crate) mod glyph_renames;
 pub mod help;
 mod image_carry;
+pub mod include_files;
 pub mod interp_cache;
 pub mod io;
 pub mod joined_letters;
@@ -295,7 +296,8 @@ pub(crate) fn push_undo(
     budget: usize,
 ) -> Option<String> {
     let approx_bytes = unshared_bytes(&before, &doc.font).saturating_add(glyph_renames::approx_bytes(&renames));
-    doc.history.undo.push(HistoryEntry { label, font: before, path: doc.path.clone(), revision, renames, approx_bytes });
+    let includes = include_files::IncludeTexts::default();
+    doc.history.undo.push(HistoryEntry { label, font: before, path: doc.path.clone(), revision, renames, includes, approx_bytes });
     if doc.history.undo.len() > UNDO_LIMIT {
         let extra = doc.history.undo.len() - UNDO_LIMIT;
         doc.history.undo.drain(..extra);
@@ -403,7 +405,10 @@ pub struct HistoryEntry {
     pub revision: u64,
     /// The glyphs the step renamed, the name before the change first, in the undo and in the redo list alike.
     pub renames: Arc<[Renamed]>,
-    /// The bytes this step holds that the font which replaced it does not share ([`unshared_bytes`]), and its renames'.
+    /// The included files the step changed, as they were while `font` was current.
+    pub includes: include_files::IncludeTexts,
+    /// The bytes this step holds that the font which replaced it does not share ([`unshared_bytes`]), its renames' and
+    /// its texts'.
     pub approx_bytes: usize,
 }
 
@@ -478,6 +483,8 @@ pub struct DocState {
     pub(crate) glyph_data: glyph_data::CustomData,
     /// The `CustomFilter*.plist` files beside the source.
     pub(crate) filter_files: Arc<Vec<glyphcraft_glyphquery::FilterFile>>,
+    /// The included feature files changed here ([`include_files`]).
+    pub(crate) includes: include_files::IncludeState,
 }
 
 /// A revision number no document or project has had: the counter is shared by the whole
@@ -493,7 +500,13 @@ impl DocState {
         self.revision = next_revision();
     }
 
+    /// Whether the document holds unsaved work: a change of its font, or of the text of a file its feature code includes.
     pub fn modified(&self) -> bool {
+        self.font_modified() || !self.changed_includes().is_empty()
+    }
+
+    /// Whether the font differs from its file.
+    pub fn font_modified(&self) -> bool {
         !Arc::ptr_eq(&self.font, &self.saved)
     }
 
@@ -505,6 +518,12 @@ impl DocState {
         let name = if named { family } else { self.title.as_str() };
         let safe: String = name.chars().map(|c| if c.is_control() || r#"/\:*?"<>|"#.contains(c) { '-' } else { c }).collect();
         safe.trim_start_matches('.').to_string()
+    }
+
+    /// The texts of the included files changed here and not written yet, which every compile reads in place of the
+    /// files.
+    pub fn changed_includes(&self) -> &include_files::IncludeTexts {
+        self.includes.changed()
     }
 
     /// Where the tab strip and the tabs' texts are kept: a change of either makes a new one ([`DocState::set_ext`]).
@@ -682,6 +701,9 @@ pub struct Session {
     /// Messages about undo steps the running command dropped, for the event log once the command is kept: a command
     /// that fails gets its dropped steps back.
     dropped_steps: Vec<String>,
+    /// The running command, or a step of the batch or macro it runs, named a document or project by its id that was not
+    /// the active one then ([`Session::note_target`]).
+    elsewhere: bool,
     /// Creating a session installs the command tables.
     _tables: TablesInstalled,
 }
@@ -710,6 +732,8 @@ struct Interaction {
     last: Option<(String, Value)>,
     /// The glyphs that preview renamed.
     renames: Arc<[Renamed]>,
+    /// That preview named another document or project than the active one.
+    elsewhere: bool,
 }
 
 /// The state of a running `command.batch` (see [`Session::edit`]).
@@ -727,6 +751,8 @@ pub(crate) struct BatchDoc {
     pub(crate) revision: u64,
     /// The glyphs the batch renamed in it so far.
     pub(crate) renames: GlyphRenames,
+    /// The included files the batch changed in it so far, as they were before.
+    pub(crate) includes: include_files::IncludeTexts,
 }
 
 impl Batch {
@@ -734,7 +760,7 @@ impl Batch {
     fn changed(&mut self, doc: u64, font: Arc<Font>, revision: u64, renames: &[Renamed]) {
         match self.before.iter_mut().find(|b| b.doc == doc) {
             Some(b) => b.renames.add(renames),
-            None => self.before.push(BatchDoc { doc, font, revision, renames: GlyphRenames::of(renames) }),
+            None => self.before.push(BatchDoc { doc, font, revision, renames: GlyphRenames::of(renames), includes: Default::default() }),
         }
     }
 }
@@ -831,6 +857,7 @@ impl Session {
             exts: slots::DocExts::default(),
             glyph_data: glyph_data::CustomData::default(),
             filter_files: Arc::default(),
+            includes: Default::default(),
         });
         self.active = Some(self.docs.len() - 1);
     }
@@ -962,6 +989,14 @@ impl Session {
         }
     }
 
+    /// Remembers when `params`, of a command that is about to run for a request, name another open document or project
+    /// than the active one: a recorded macro has no word for that ([`extensions::ExtensionState::after_command`]).
+    pub(crate) fn note_target(&mut self, command: &str, params: &Value) {
+        let document = self.active().map(|doc| doc.id);
+        let project = self.active_project().map(|project| project.id);
+        self.elsewhere |= extensions::names_another(command, params, document, project);
+    }
+
     /// How many undo steps the active document has; 0 without a document.
     pub(crate) fn undo_len(&self) -> usize {
         self.active().map_or(0, |d| d.history.undo.len())
@@ -973,7 +1008,11 @@ impl Session {
     pub(crate) fn withdraw_newest_undo_steps(&mut self, n: usize) -> Result<()> {
         let doc = self.doc_mut()?;
         let keep = doc.history.undo.len().saturating_sub(n);
-        let Some(first) = doc.history.undo.drain(keep..).next() else { return Ok(()) };
+        let steps: Vec<HistoryEntry> = doc.history.undo.drain(keep..).collect();
+        for step in steps.iter().rev() {
+            doc.includes.swap(&step.includes);
+        }
+        let Some(first) = steps.into_iter().next() else { return Ok(()) };
         let ufo = glyphcraft_model::is_ufo_family(doc.file_format());
         doc.font = assets::rebased(first.font, first.path.as_deref(), doc.path.as_deref(), ufo);
         doc.bump_revision();
@@ -986,12 +1025,15 @@ impl Session {
         let doc = self.doc_mut()?;
         let keep = doc.history.undo.len().saturating_sub(n);
         let mut renames = GlyphRenames::default();
+        let mut includes = include_files::IncludeTexts::default();
         for step in doc.history.undo.iter().skip(keep.saturating_sub(1)) {
             renames.add(&step.renames);
+            include_files::keep_first(&mut includes, &step.includes);
         }
         doc.history.undo.truncate(keep);
         if let Some(step) = doc.history.undo.last_mut() {
             step.renames = renames.pairs();
+            step.includes = includes;
         }
         Ok(())
     }
@@ -1018,10 +1060,13 @@ impl Session {
             {
                 for b in batch.before {
                     let Some(i) = self.position_of(b.doc) else { continue };
-                    if let Some(doc) = self.docs.get_mut(i)
-                        && !doc.font.same_as(&b.font)
-                        && let Some(dropped) = push_undo(doc, batch.label.clone(), b.font, b.revision, b.renames.pairs(), budget)
-                    {
+                    let Some(doc) = self.docs.get_mut(i) else { continue };
+                    if doc.font.same_as(&b.font) && b.includes.is_empty() {
+                        continue;
+                    }
+                    let dropped = push_undo(doc, batch.label.clone(), b.font, b.revision, b.renames.pairs(), budget);
+                    include_files::note(doc, b.includes);
+                    if let Some(dropped) = dropped {
                         self.note_dropped(dropped);
                     }
                 }
@@ -1152,7 +1197,7 @@ impl Session {
         if *doc.font.display_strings == strings {
             return Ok(());
         }
-        let unchanged = !doc.modified();
+        let unchanged = !doc.font_modified();
         let (old, new) = (doc.font.display_strings.clone(), Arc::new(strings));
         let with = |font: &Font| {
             let mut font = Font::clone(font);
@@ -1390,6 +1435,7 @@ impl Session {
             self.depth -= 1;
             return r;
         }
+        self.docs.iter_mut().for_each(|doc| doc.includes.begin_command());
         // Read before the command runs: it may rename or remove what is chosen.
         let marked = (record && spec.journal).then(|| cmd::macro_chosen::mark(self.font().ok()?, &self.extensions, id, params)).flatten();
         // Snapshot for rollback. It copies pointers and labels, no glyph data, but it does walk
@@ -1404,6 +1450,8 @@ impl Session {
         self.renamed.clear();
         self.saves.clear();
         self.dropped_steps.clear();
+        self.elsewhere = false;
+        self.note_target(id, params);
         let (outcome, written) = glyphcraft_format::written::collect(|| guard::catch_panic_in(id, || (spec.run)(self, params)));
         self.depth = 0;
         let result = match outcome {
@@ -1428,7 +1476,10 @@ impl Session {
             Ok(v)
         });
         if record {
-            self.extensions.after_command(id, params, spec.journal, &result, marked);
+            let run = extensions::Ran { command: id, params, marked, journal: spec.journal, elsewhere: self.elsewhere };
+            if let Some(left_out) = self.extensions.after_command(run, &result) {
+                self.events.error(&left_out);
+            }
         }
         if let Ok(reply) = &result {
             cmd::note_export(self, reply, &written.files);
@@ -1554,8 +1605,15 @@ impl Session {
         }
         let doc = self.doc()?;
         let id = doc.id;
-        self.interaction =
-            Some(Interaction { label: label.into(), doc: id, before: doc.font.clone(), revision: doc.revision, last: None, renames: Arc::default() });
+        self.interaction = Some(Interaction {
+            label: label.into(),
+            doc: id,
+            before: doc.font.clone(),
+            revision: doc.revision,
+            last: None,
+            renames: Arc::default(),
+            elsewhere: false,
+        });
         self.events.interaction("begun", label, id, serde_json::Map::new());
         Ok(())
     }
@@ -1620,6 +1678,7 @@ impl Session {
                 if let Some(it) = &mut self.interaction {
                     it.last = Some((id.to_string(), params.clone()));
                     it.renames = renames.unwrap_or_default();
+                    it.elsewhere = self.elsewhere;
                 }
                 let mut fields = serde_json::Map::new();
                 fields.insert("command".into(), json!(id));
@@ -1705,7 +1764,10 @@ impl Session {
         if let Some(entry) = it.last {
             // The interaction counts as one top-level command, its last preview's: the command
             // log and a running macro recording see it once.
-            self.extensions.after_command(&entry.0, &entry.1, true, &Ok(Value::Null), marked);
+            let run = extensions::Ran { command: &entry.0, params: &entry.1, marked, journal: true, elsewhere: it.elsewhere };
+            if let Some(left_out) = self.extensions.after_command(run, &Ok(Value::Null)) {
+                self.events.error(&left_out);
+            }
             self.journal.push(entry);
             if self.journal.len() > JOURNAL_LIMIT {
                 let extra = self.journal.len() - JOURNAL_LIMIT;
