@@ -413,9 +413,7 @@ fn a_typed_sum_counts_with_the_sides_and_widths_of_letters() {
     assert_eq!(said(&mut t), "Kept as a number: 45");
     let s = font();
     let font = s.font().unwrap();
-    let ids = masters(&s);
-    let blend = vec![(ids[0].clone(), 0.5), (ids[1].clone(), 0.5)];
-    let between = Weight { drawn: None, blend, ..weight(&ids[0]) };
+    let between = between_masters(&s, &[500.0]);
     let sum = |text: &str| rules::sum(font, &between, Field::Width, text, |n| font.glyph(n).map(|g| g.name.as_str().into()));
     assert_eq!(sum("n * 2"), Some(1020.0), "480 and 540");
     for wrong in ["n + none", "n / 0", "(n", ""] {
