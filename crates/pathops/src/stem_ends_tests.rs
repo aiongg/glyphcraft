@@ -223,6 +223,16 @@ fn an_end_that_is_none_has_its_reason() {
         &[(480.0, 610.0), (420.0, 700.0), (240.0, 700.0)],
         &[(60.0, 700.0), (0.0, 610.0), (0.0, 440.0)],
     ]);
+    // Its end stands on the line, thick and far from the stem.
+    let hook = drawn(&[
+        &[(0.0, 0.0)],
+        &[(60.0, 0.0)],
+        &[(190.0, 0.0), (230.0, 60.0), (230.0, 185.0)],
+        &[(230.0, 700.0)],
+        &[(120.0, 700.0)],
+        &[(120.0, 185.0)],
+        &[(120.0, 100.0), (100.0, 80.0), (0.0, 80.0)],
+    ]);
     // Clockwise, as a counter runs.
     let counter = drawn(&[
         &[(180.0, 535.0)],
@@ -247,12 +257,13 @@ fn an_end_that_is_none_has_its_reason() {
     ]);
     // A contour of off-curve nodes alone.
     let blob: Vec<Node> = [(0.0, 0.0), (80.0, 0.0), (80.0, 700.0), (0.0, 700.0)].map(|(x, y)| Node::new(Point::new(x, y), NodeKind::OffCurve)).into();
-    let cases: [(&str, Vec<Contour>, NoEnd); 14] = [
+    let cases: [(&str, Vec<Contour>, NoEnd); 15] = [
         ("the point of a sharp V", vec![sharp_v], NoEnd::Joined),
         ("the bar of Z is no serif of the diagonal", vec![z], NoEnd::Joined),
         ("off-curve nodes only", vec![Contour::new(true, blob)], NoEnd::Round),
         ("a narrow heavy T: its bar is no serif", vec![t], NoEnd::Joined),
         ("a bowl with straight sides", vec![straight_o, turned(bar(100.0, 150.0, 220.0, 450.0))], NoEnd::Round),
+        ("the hook of J", vec![hook], NoEnd::Round),
         ("a heavy bowl with a narrow counter", vec![heavy_o, counter], NoEnd::Round),
         ("the stem of ? ends above the dot", vec![bar(0.0, 0.0, 80.0, 80.0), bar(0.0, 150.0, 80.0, 700.0)], NoEnd::NoStem),
         ("nothing there", vec![bar(0.0, 300.0, 80.0, 700.0)], NoEnd::Nothing),

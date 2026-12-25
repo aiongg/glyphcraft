@@ -468,7 +468,7 @@ impl Search<'_> {
                 Ok(run) if run.toward == inward => {
                     let thick = point(ring, last).map_or(0.0, |q| (q.y - p.y).abs());
                     if (p.x - x_at(own, p.y)).abs() > self.options.em * DRAWING_REACH && thick * 2.0 >= width {
-                        why = Some(NoEnd::Joined);
+                        why = Some(if turns { NoEnd::Round } else { NoEnd::Joined });
                         break;
                     }
                     let outward = (p.x - x_at(own, p.y)) * inward < 0.0;
