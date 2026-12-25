@@ -289,7 +289,9 @@ mod native {
         }
         for a in ds.axes() {
             let stated = font.axes.get(a.font_axis).and_then(|x| x.range).map(|r| r.default);
-            if let Some(stated) = stated.filter(|d| (d - a.external.default).abs() > SAME_DEFAULT) {
+            // Where the axis's map is flat, another user value can stand for the default source.
+            let elsewhere = |d: f64| (d - a.external.default).abs() > SAME_DEFAULT && (a.map.to_design(d) - a.internal.default).abs() > SAME_DEFAULT;
+            if let Some(stated) = stated.filter(|d| elsewhere(*d)) {
                 return Err(p.bad(format!("no source is at the default location: the axis {} has the default {stated}", a.name)));
             }
         }

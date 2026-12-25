@@ -865,23 +865,16 @@ fn axis_info(
     let mut emin = map.to_user(imin);
     let mut emax = map.to_user(imax);
     if let Some((umin, umax)) = explicit_ends {
-        // Taken from the mapping itself: reading a many-to-one map backwards loses its ends.
-        emin = emin.min(umin);
-        emax = emax.max(umax);
+        // Taken from the mapping itself: reading a many-to-one map backwards loses its ends, or gives another user value
+        // than the stated one for the same end.
+        emin = if same(map.to_design(umin), imin) { umin } else { emin.min(umin) };
+        emax = if same(map.to_design(umax), imax) { umax } else { emax.max(umax) };
     }
     usable(emin, || format!("the external minimum of axis {}", axis.name))?;
     usable(emax, || format!("the external maximum of axis {}", axis.name))?;
-    // Several external values can lead to the origin. With the origin at an end of the axis the default is that end: `avar`
-    // maps the end to -1 or 1, so a side where nothing varies would be away from the default for every condition on the axis.
-    // Else it is the one the source states; a setting's own map or origin can leave that one leading elsewhere.
-    let leads = |user: f64| same(map.to_design(user), origin);
-    let edefault = if same(imin, origin) && leads(emin) {
-        emin
-    } else if same(imax, origin) && leads(emax) {
-        emax
-    } else {
-        axis.range.map(|r| r.default).filter(|user| leads(*user)).unwrap_or_else(|| map.to_user(origin)).max(emin).min(emax)
-    };
+    // A setting's own map or origin can leave the stated default leading elsewhere.
+    let stated = axis.range.map(|r| r.default).filter(|user| same(map.to_design(*user), origin));
+    let edefault = user_default(&map, origin, [(emin, imin), (emax, imax)], stated);
     map.default = edefault;
     Ok(AxisInfo {
         tag: tag.to_string(),
@@ -892,6 +885,16 @@ fn axis_info(
         map,
         font_axis: i,
     })
+}
+
+/// The default in user values of an axis, or of a part of one, whose origin stands at the design value `origin` and whose ends
+/// are `ends`, as (user, design). Several user values can lead to the origin. Where the origin stands at an end, the default is
+/// that end: `avar` maps the end to -1 or 1, so a side where nothing varies would be away from the default for every condition
+/// on the axis. Else it is `stated`, a user value that leads to the origin, or without one what the map gives read backwards.
+pub(crate) fn user_default(map: &Mapping, origin: f64, ends: [(f64, f64); 2], stated: Option<f64>) -> f64 {
+    let at_end = ends.into_iter().find(|&(user, design)| same(design, origin) && same(map.to_design(user), origin));
+    let [(lowest, _), (highest, _)] = ends;
+    at_end.map_or_else(|| stated.unwrap_or_else(|| map.to_user(origin)).max(lowest).min(highest), |(user, _)| user)
 }
 
 /// The indices in `Font::instances` of the variable font settings, in order. A font without any
@@ -962,6 +965,12 @@ pub(crate) mod tests {
 
     fn set_origin(f: &mut Font, id: &str) {
         Arc::make_mut(&mut f.info).params.set(ORIGIN, Value::String(Str::new(id)));
+    }
+
+    /// Every way to take three of `values`, in order and with repeats.
+    fn triples<T: Copy>(values: &[T]) -> Vec<[T; 3]> {
+        let pairs: Vec<[T; 2]> = values.iter().flat_map(|a| values.iter().map(|b| [*a, *b])).collect();
+        pairs.iter().flat_map(|[a, b]| values.iter().map(|c| [*a, *b, *c])).collect()
     }
 
     fn range(a: &AxisInfo) -> [(f64, f64, f64); 2] {
@@ -1143,6 +1152,87 @@ pub(crate) mod tests {
         let ds = Designspace::for_setting(&g, 0).unwrap();
         assert_eq!(ds.axes().iter().map(|a| a.tag.as_str()).collect::<Vec<_>>(), ["CPHT"]);
         assert_eq!(ds.virtual_masters().iter().map(|v| v.location.0.clone()).collect::<Vec<_>>(), [[600.0], [800.0]]);
+    }
+
+    /// Whatever the map, the origin, the stated range and the part of the axis a variable font takes: the default leads to the
+    /// origin, an end where the origin stands is the default, so that `avar` can map -1, 0 and 1 to themselves, and the ends are
+    /// the stated ones.
+    #[test]
+    fn a_default_on_a_flat_piece_of_the_map_leaves_no_side_on_which_nothing_varies() {
+        let check = |ds: &Designspace, case: &dyn std::fmt::Debug| {
+            let Some(a) = ds.axes().first() else { return };
+            let (i, e) = (a.internal, a.external);
+            assert!(same(a.map.to_design(e.default), i.default), "the default leads elsewhere: {e:?} {case:?}");
+            assert_eq!(same(i.minimum, i.default), e.minimum == e.default, "the low side: {i:?} {e:?} {case:?}");
+            assert_eq!(same(i.maximum, i.default), e.maximum == e.default, "the high side: {i:?} {e:?} {case:?}");
+            let points = ds.avar_map(0).unwrap_or_default();
+            assert!(points.iter().all(|(k, v)| ![-1.0, 0.0, 1.0].contains(k) || k == v), "{points:?} {case:?}");
+            assert!(points.windows(2).all(|w| w[0].1 <= w[1].1), "{points:?} {case:?}");
+        };
+        let rising: [&[(f64, f64)]; 3] = [
+            &[(300.0, 40.0), (400.0, 40.0), (800.0, 160.0)],
+            &[(400.0, 40.0), (700.0, 160.0), (800.0, 160.0)],
+            &[(100.0, 10.0), (200.0, 30.0), (300.0, 30.0), (400.0, 40.0)],
+        ];
+        let falling = rising.map(|m| m.iter().map(|(u, d)| (*u, 200.0 - d)).collect::<Vec<_>>());
+        for map in rising.map(<[_]>::to_vec).into_iter().chain(falling) {
+            let mut masters: Vec<f64> = map.iter().map(|p| p.1).collect();
+            masters.dedup();
+            // Every point of the map, and one value inside its flat piece.
+            let mut users: Vec<f64> = map.iter().map(|p| p.0).collect();
+            users.extend(map.windows(2).filter(|w| w[0].1 == w[1].1).map(|w| (w[0].0 + w[1].0) / 2.0));
+            let (first, last) = (map[0].0, map[map.len() - 1].0);
+            let choices: Vec<Option<f64>> = std::iter::once(None).chain(users.iter().copied().map(Some)).collect();
+            for origin in 0..masters.len() {
+                let locations: Vec<[f64; 1]> = masters.iter().map(|d| [*d]).collect();
+                let mut f = font(&[("Weight", "wght")], &locations.iter().map(|l| ("M", &l[..])).collect::<Vec<_>>());
+                set_origin(&mut f, &format!("m{origin}"));
+                edit_params(&mut f, |p| params::set_axis_mappings(p, "wght", &map).unwrap());
+                for [minimum, default, maximum] in triples(&users) {
+                    if !(minimum <= default && default <= maximum && minimum < maximum) {
+                        continue;
+                    }
+                    Arc::make_mut(&mut f.axes)[0].range = Some(AxisRange { minimum, default, maximum });
+                    let ds = Designspace::new(&f).unwrap();
+                    let case = (&map, origin, minimum, default, maximum);
+                    check(&ds, &case);
+                    let a = &ds.axes()[0];
+                    if same(a.map.to_design(minimum), a.internal.minimum) {
+                        assert_eq!(a.external.minimum, minimum, "{case:?}");
+                    }
+                    if same(a.map.to_design(maximum), a.internal.maximum) {
+                        assert_eq!(a.external.maximum, maximum, "{case:?}");
+                    }
+                    if (minimum, maximum) != (first, last) {
+                        continue;
+                    }
+                    for [minimum, default, maximum] in triples(&choices) {
+                        let mut part = ds.clone();
+                        // Refused where no master stands at the cut or at the default.
+                        if part.restrict(&f, &[crate::regions::AxisLimit::Range { minimum, default, maximum }]).is_ok() {
+                            check(&part, &(&case, minimum, default, maximum));
+                        }
+                    }
+                }
+            }
+        }
+        // The parts of a font whose files were refused, with the ranges they get.
+        let part = |map: &[(f64, f64)], masters: &[&[f64]], origin: &str, [minimum, default, maximum]: [f64; 3], limit: [Option<f64>; 3]| {
+            let mut f = font(&[("Weight", "wght")], &masters.iter().map(|l| ("M", *l)).collect::<Vec<_>>());
+            set_origin(&mut f, origin);
+            edit_params(&mut f, |p| params::set_axis_mappings(p, "wght", map).unwrap());
+            Arc::make_mut(&mut f.axes)[0].range = Some(AxisRange { minimum, default, maximum });
+            let mut ds = Designspace::new(&f).unwrap();
+            let [minimum, default, maximum] = limit;
+            ds.restrict(&f, &[crate::regions::AxisLimit::Range { minimum, default, maximum }]).unwrap();
+            range(&ds.axes()[0])[1]
+        };
+        let [_, _, middle] = rising;
+        let three: [&[f64]; 3] = [&[10.0], &[30.0], &[40.0]];
+        assert_eq!(part(middle, &three, "m1", [100.0, 300.0, 400.0], [Some(200.0), None, None]), (200.0, 200.0, 400.0));
+        assert_eq!(part(middle, &three, "m1", [100.0, 200.0, 400.0], [None, None, Some(250.0)]), (100.0, 250.0, 250.0));
+        let low = [(400.0, 40.0), (500.0, 40.0), (800.0, 160.0)];
+        assert_eq!(part(&low, &[&[40.0], &[160.0]], "m0", [400.0, 500.0, 800.0], [None, Some(500.0), None]), (400.0, 400.0, 800.0));
     }
 
     #[test]
