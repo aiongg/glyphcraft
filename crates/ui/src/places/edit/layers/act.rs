@@ -7,6 +7,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Rect, Ui, pos2, vec2};
 use glyphcraft_engine::cmd::drawing_group;
+use glyphcraft_engine::interp::sources::is_inactive;
 use glyphcraft_model::{Font, Glyph, Layer, LayerSide, Shape};
 use glyphcraft_tools::{Item as Picked, Selection};
 use serde_json::{Value, json};
@@ -668,6 +669,12 @@ impl Layers {
         t: &Tongue,
     ) -> Vec<MenuRow> {
         let mut rows = Vec::new();
+        if let Some(between) = item.between {
+            let why = between.origin.then(|| words.always_between.as_str().to_string());
+            rows.push(MenuRow::new("used", words.use_between.as_str()).on(between.active).off_for(why));
+            rows.push(MenuRow::Line);
+        }
+        let above = rows.len();
         match key {
             Key::Drawing => {
                 rows.push(MenuRow::new("background", words.copy_to_background.as_str()).key("\u{2318}J"));
@@ -712,7 +719,7 @@ impl Layers {
             Key::Group(_) => rows.push(MenuRow::new("ungroup", words.ungroup_layers.as_str())),
             Key::Colors | Key::Color(_) | Key::Background => {}
         }
-        if !rows.is_empty() {
+        if rows.len() > above {
             rows.push(MenuRow::Line);
         }
         if item.renames {
@@ -737,6 +744,12 @@ impl Layers {
         match (picked, key) {
             ("background", _) => cx.run("path.selectionToBackground", json!({ "glyph": glyph.name, "layer": master, "side": "foreground" })),
             ("version", _) => self.keep_version(cx, &font, glyph),
+            // For this drawing of this glyph alone.
+            ("used", Key::Drawing | Key::Special(_)) => {
+                if let Some(layer) = layer(glyph, id) {
+                    cx.run("glyph.setSourceActive", json!({ "glyph": glyph.name, "source": id, "active": is_inactive(layer) }));
+                }
+            }
             ("top", _) => take::all(cx, glyph, id),
             ("duplicate", _) => {
                 let name = special::next_name(glyph);

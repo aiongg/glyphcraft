@@ -11,6 +11,8 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::{drawing_group, is_drawing_layer};
 use glyphcraft_engine::color::layers::{ColorLayerKind, kind};
 use glyphcraft_engine::imagery::{self, Rgba8};
+use glyphcraft_engine::interp::instance::{InterpOptions, instance_font};
+use glyphcraft_engine::interp::sources::is_inactive;
 use glyphcraft_model::{AxisRule, Color, Dimension, GradientKind, Layer, LayerAttrs, PaletteEntry, PerAxis, Shape, ShapeAttrs, SmartPole};
 use serde_json::{Value, json};
 
@@ -405,6 +407,62 @@ fn the_row_of_the_drawing_on_the_canvas_is_not_pale() {
     assert!(!pale(&mut t));
     choose(&mut t, "n");
     assert!(pale(&mut t), "its eye is off");
+}
+
+/// The check in the menu of a drawing leaves it out between the masters, for this glyph and this drawing alone: its row is
+/// pale, on the canvas too. The default master stays, and a version has no such row.
+#[test]
+fn a_drawing_is_left_out_between_masters_and_used_again() {
+    let out = |t: &TestApp| -> Vec<String> { layers(t).iter().filter(|l| is_inactive(l)).map(|l| l.id.clone()).collect() };
+    let width = |t: &TestApp| {
+        let font = t.app.session.font().unwrap();
+        let medium = font.instances.iter().position(|i| i.name == "Medium").unwrap();
+        instance_font(font, medium, &InterpOptions::default()).unwrap().glyph("n").unwrap().layers[0].width
+    };
+    let pale = |t: &mut TestApp, name: &str| {
+        let at = row(t, name);
+        let color = LOOK.text.gamma_multiply(crate::places::tokens::part::HIDDEN);
+        let here = |s: &egui::Shape| matches!(s, egui::Shape::Text(text) if text.fallback_color == color && at.contains(text.visual_bounding_rect().center()));
+        paint(t).iter().any(here)
+    };
+    let check = |t: &mut TestApp, name: &str| {
+        menu_of(t, name);
+        let check = elements(t).into_iter().find(|e| e["label"] == "Use Between Masters");
+        key(t, "Escape", json!({}));
+        t.frames(2);
+        check.map(|check| check["enabled"] == true)
+    };
+    let mut t = at(MEDIUM);
+    let between = width(&t);
+    press(&mut t, "Add Intermediate Layer");
+    t.frames(8);
+    t.app
+        .session
+        .edit("wider", |font| {
+            let mut n = font.glyph_mut("n")?;
+            n.layers.iter_mut().filter(|l| !l.info.attrs.coordinates.is_empty()).for_each(|l| l.width = 700.0);
+            Ok(())
+        })
+        .unwrap();
+    t.frames(4);
+    let (drawn, before) = (width(&t), steps(&t));
+    assert_ne!(drawn, between);
+    pick_in(&mut t, "Intermediate", "Use Between Masters");
+    assert_eq!((out(&t).len(), width(&t), steps(&t)), (1, between, before + 1));
+    assert!(pale(&mut t, "Intermediate"));
+    pick_in(&mut t, "Intermediate", "Use Between Masters");
+    assert_eq!((out(&t).len(), width(&t)), (0, drawn));
+    assert!(!pale(&mut t, "Intermediate"));
+
+    let mut t = at(LIGHT);
+    assert_eq!(check(&mut t, "n"), Some(false), "the default master");
+    let mut t = at(BOLD);
+    pick(&mut t, "New Version");
+    let version = layers(&t).iter().rev().find(|l| is_version(l)).map(|l| name_of(l).to_string()).unwrap();
+    assert_eq!(check(&mut t, &version), None);
+    pick_in(&mut t, "n", "Use Between Masters");
+    assert_eq!(out(&t), ["m02"]);
+    assert!(pale(&mut t, "n"));
 }
 
 #[test]
