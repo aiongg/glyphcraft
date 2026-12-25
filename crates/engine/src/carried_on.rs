@@ -28,7 +28,7 @@ pub(crate) fn nearest(weights: &[(String, f64)]) -> Option<&str> {
 /// Puts `layer`, which was carried on beyond the drawing `near`, on `grid` without the flaws that carrying on gave it. The part
 /// of the way from `near` it went: 1 for all of it, 0 where it is a copy of `near`.
 pub(crate) fn settle(near: &Layer, layer: &mut Layer, grid: f64, em: f64) -> f64 {
-    let (from, _, _) = layer_contours(near);
+    let (from, _, _) = layer_contours(&near.resolved());
     let (to, slots, _) = layer_contours(layer);
     let alike = from.len() == to.len() && from.iter().zip(&to).all(|(a, b)| a.closed == b.closed && a.nodes.len() == b.nodes.len());
     if !alike {

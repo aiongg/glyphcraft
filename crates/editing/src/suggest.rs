@@ -31,8 +31,7 @@ fn stems(session: &Session, font: &Font, glyph: Option<&Glyph>, master: &Master)
     let filtered = font.stems.iter().any(|d| d.filter.as_deref().is_some_and(|f| !f.trim().is_empty()));
     let data = if filtered { session.glyph_data().ok() } else { None };
     font.stems
-        .iter()
-        .zip(master.stem_values.iter())
+        .with(&master.stem_values)
         .filter(|(def, _)| applies(def, glyph, font, data.as_deref(), &master.id))
         .map(|(def, &width)| DeclaredStem { width, horizontal: def.horizontal })
         .collect()

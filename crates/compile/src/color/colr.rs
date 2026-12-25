@@ -140,7 +140,12 @@ pub fn build_variable(
             })
             .collect();
         if refs.len() != gids.len() {
-            return Err(table_error(format!("glyph `{}` has {} colour layers but {} layer glyphs", g.glyph, refs.len(), gids.len())));
+            return Err(table_error(format!(
+                "glyph `{}` needs one layer glyph for each color layer: it has {} for {}",
+                g.glyph,
+                gids.len(),
+                refs.len()
+            )));
         }
         layer_gids.insert(g.glyph.as_str(), gids);
     }
@@ -937,7 +942,7 @@ impl AddedColors {
             .checked_add(at)
             .filter(|&i| i < MAX_PALETTE_ROWS)
             .and_then(|i| u16::try_from(i).ok())
-            .ok_or_else(|| table_error(format!("the palettes and the colours the layers add are more than {MAX_PALETTE_ROWS} colours")))
+            .ok_or_else(|| table_error(format!("the palettes and the colors the layers add are more than {MAX_PALETTE_ROWS} colors")))
     }
 }
 

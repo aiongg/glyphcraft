@@ -2,6 +2,7 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use glyphcraft_model::PerAxis;
 use std::path::Path as FilePath;
 use std::sync::Arc;
 
@@ -20,10 +21,10 @@ fn run(s: &mut Session, id: &str, p: Value) -> Value {
 fn two_masters() -> Session {
     let mut font = Font::new("Icons");
     let light = font.masters[0].clone();
-    font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    font.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     font.masters = Arc::new(vec![
-        Master { location: vec![30.0], ..light.clone() },
-        Master { id: "bold".into(), name: "Bold".into(), location: vec![120.0], ..light },
+        Master { location: PerAxis::as_read(vec![30.0]), ..light.clone() },
+        Master { id: "bold".into(), name: "Bold".into(), location: PerAxis::as_read(vec![120.0]), ..light },
     ]);
     for (master, ascender) in [("m01", 800.0), ("bold", 900.0)] {
         for (kind, at) in [(metric::ASCENDER, ascender), (metric::DESCENDER, -200.0), (metric::CAP_HEIGHT, 700.0)] {

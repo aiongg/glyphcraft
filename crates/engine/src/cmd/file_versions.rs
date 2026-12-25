@@ -5,10 +5,13 @@
 
 use std::sync::Arc;
 
+use glyphcraft_model::{Font, Glyph, Renamed};
 use serde_json::{Value, json};
 
 use super::*;
-use crate::glyph_renames;
+use crate::HistoryEntry;
+use crate::glyph_renames::{self, GlyphRenames};
+use crate::locks::Lock;
 use crate::params::Params;
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -27,7 +30,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Revert To Version",
             ["File"],
             None,
-            "{version: string} put the version file.listVersions named in place of the active document's font, as one undo step. The document then has unsaved changes; its file is not touched until it is saved. A version that cannot be read or fails the model's checks is refused and the document stays as it was → {version, glyphs, warnings}",
+            "{version: string} put the version file.listVersions named in place of the active document's font, as one undo step. The document then has unsaved changes; its file is not touched until it is saved. A version that cannot be read or fails the model's checks, or that has a locked glyph drawn otherwise, is refused and the document stays as it was → {version, glyphs, warnings}",
             has_doc,
             revert_to
         ),
@@ -36,7 +39,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Revert to Saved",
             ["File"],
             None,
-            "{} put the document as it was last saved or opened in place of its font, as one undo step, so the font has no unsaved changes. Changed texts of included feature files stay. Refused when the font has none → {glyphs}",
+            "{} put the document as it was last saved or opened in place of its font, as one undo step, so the font has no unsaved changes. Changed texts of included feature files stay. Refused when the font has none, or when a locked glyph is drawn otherwise there → {glyphs}",
             |s: &Session| s.active().filter(|d| d.font_modified()).map(|_| ()).ok_or_else(|| "the font has no unsaved changes".into()),
             revert_to_saved
         ),
@@ -65,10 +68,12 @@ fn revert_to(s: &mut Session, v: &Value) -> Result<Value> {
     let (font, warnings) = glyphcraft_format::load_reporting(&bytes).map_err(|e| p.bad(format!("the version cannot be read: {e}")))?;
     let glyphs = font.glyphs.len();
     let before = Arc::clone(&s.doc()?.font);
-    s.edit("Revert To Version", |f| {
+    let renamed = renames_to(s.doc()?, &font);
+    s.edit_told("Revert To Version", |f, told| {
+        (told.renames, told.stands, told.lock) = (renamed, true, Lock::MayOpen);
         // The document keeps the format its file has.
         let format = f.source.clone();
-        *f = font;
+        *f = font.with_ids_of(&[f]).into_owned();
         f.source = format;
         Ok(())
     })?;
@@ -99,14 +104,52 @@ fn revert_to(_: &mut Session, _: &Value) -> Result<Value> {
     Err(crate::EngineError::Unsupported("versions of a file on disk in the browser".into()))
 }
 
+/// The glyph renames from the document's font to `earlier`, a font it had: known while the undo or redo list holds a
+/// font with the same glyphs and drawings (a version is read from its file). Names alone don't tell: another glyph
+/// may have had one of them in between.
+fn renames_to(doc: &crate::DocState, earlier: &Font) -> Vec<Renamed> {
+    let (undo, redo) = (&doc.history.undo, &doc.history.redo);
+    if undo.iter().chain(redo.iter()).all(|e| e.renames.is_empty()) {
+        return Vec::new();
+    }
+    let mut known = vec![std::ptr::null(); earlier.glyphs.len()];
+    let mut like_it = |e: &HistoryEntry| same_drawings(&e.font, earlier, &mut known);
+    let mut all = GlyphRenames::default();
+    if let Some(at) = undo.iter().rposition(&mut like_it) {
+        undo.iter().skip(at).for_each(|e| all.add(&e.renames));
+        return glyph_renames::reversed(&all.pairs());
+    }
+    if let Some(at) = redo.iter().rposition(&mut like_it) {
+        redo.iter().skip(at).rev().for_each(|e| all.add(&e.renames));
+    }
+    all.pairs().to_vec()
+}
+
+/// Whether the two have the same glyphs in the same order, drawn alike. `known` keeps, for each glyph of `b`, the last one
+/// found to be like it: the fonts of a history share most of their glyphs, so each is looked into about once.
+fn same_drawings(a: &Font, b: &Font, known: &mut [*const Glyph]) -> bool {
+    a.glyphs.len() == b.glyphs.len()
+        && a.glyphs.iter().zip(b.glyphs.iter()).zip(known).all(|((a, b), known)| {
+            if *known == Arc::as_ptr(a) {
+                return true;
+            }
+            let same = a.name == b.name && a.layers == b.layers && a.info.metrics_keys == b.info.metrics_keys;
+            if same {
+                *known = Arc::as_ptr(a);
+            }
+            same
+        })
+}
+
 fn revert_to_saved(s: &mut Session, v: &Value) -> Result<Value> {
     let _ = Params::new("file.revertToSaved", v)?;
     let (doc, before, saved) = (s.doc()?.id, Arc::clone(&s.doc()?.font), Arc::clone(&s.doc()?.saved));
     let glyphs = saved.glyphs.len();
     let renamed = glyph_renames::reversed(&s.doc()?.renames_since_saved());
-    s.edit_renaming("Revert to Saved", |f, renames| {
+    s.edit_told("Revert to Saved", |f, told| {
+        told.lock = Lock::MayOpen;
         *f = glyphcraft_model::Font::clone(&saved);
-        *renames = renamed;
+        (told.renames, told.stands) = (renamed, true);
         Ok(())
     })?;
     // The same font as the saved one, so the document counts as unchanged.

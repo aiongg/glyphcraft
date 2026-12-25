@@ -413,7 +413,7 @@ impl Session {
                 };
                 if let (Some(id), Some(host)) = (id, self.recovery.host.as_mut()) {
                     host.adopt(id, &leftover.key);
-                    // Written at once, so the copy names this run and no other run offers it.
+                    // Written at once: it is another run's copy no more, or a new one.
                     self.recovery.copied.insert(id, Copied { revision: NONE, at: f64::NEG_INFINITY, took: 0.0, failures: 0 });
                 }
                 Ok(Some(reply))

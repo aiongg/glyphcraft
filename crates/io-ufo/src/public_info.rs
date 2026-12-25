@@ -6,8 +6,9 @@
 //! designspace's own dictionary goes over the interpolated values and under the instance's names;
 //! the instance's goes over everything, the OS/2 classes its location gives included.
 
+use glyphcraft_model::master_lists::{Laying, NAME_ENTRY, name_id};
 use glyphcraft_model::plist::{Dict, Value};
-use glyphcraft_model::{DEFAULT_LANGUAGE, Font, Instance, Localized, Property, PropertyValue, is_ufo_family, metric};
+use glyphcraft_model::{DEFAULT_LANGUAGE, Font, Instance, Localized, Param, Property, PropertyValue, is_ufo_family, metric};
 
 use crate::fontinfo::{self, Info};
 
@@ -17,7 +18,6 @@ pub const KEY: &str = "public.fontInfo";
 /// Keys of the designspace's dictionary that an instance's own name stands over.
 const INSTANCE_NAMED: [&str; 3] = ["styleName", "styleMapFamilyName", "styleMapStyleName"];
 const FAMILY_PROPERTY: &str = "familyNames";
-const NAME_ENTRY: &str = "Name Table Entry";
 /// The units per em the `head` table allows.
 const UNITS_PER_EM: std::ops::RangeInclusive<f64> = 16.0..=16384.0;
 /// The most keys one dictionary's warnings name.
@@ -42,13 +42,21 @@ pub fn apply(source: &Font, instance: usize, made: &mut Font, on_instance: Optio
         return;
     }
     let Some(inst) = source.instances.get(instance) else { return };
+    // Names and records go in beside those the master has.
+    let info = std::sync::Arc::clone(&made.info);
+    let laying = std::sync::Arc::make_mut(&mut made.masters).first_mut().map(|m| Laying::begin(&info, &mut m.properties, &m.params));
     if let Some(root) = dict(source.info.user_data.get(KEY)) {
         let mut root = root.clone();
         root.entries.retain(|(k, _)| !overridden_by_instance(k.as_str(), inst));
-        lay(&root, made, None, "the designspace's", warnings);
+        lay(&root, made, None, laying, "the designspace's", warnings);
     }
     if let Some(own) = dict(inst.user_data.get(KEY)) {
-        lay(own, made, on_instance, "the instance's", warnings);
+        lay(own, made, on_instance, laying, "the instance's", warnings);
+    }
+    if let Some(laying) = laying
+        && let Some(master) = std::sync::Arc::make_mut(&mut made.masters).first_mut()
+    {
+        laying.end(&info, &mut master.properties, &mut master.params);
     }
 }
 
@@ -59,19 +67,19 @@ fn overridden_by_instance(key: &str, inst: &Instance) -> bool {
         || (key == "postscriptFontName" && has(&["postscriptFontName"]))
 }
 
-fn lay(dict: &Dict, made: &mut Font, on_instance: Option<usize>, whose: &str, warnings: &mut Vec<String>) {
+fn lay(dict: &Dict, made: &mut Font, on_instance: Option<usize>, laying: Option<Laying>, whose: &str, warnings: &mut Vec<String>) {
     let upm = f64::from(made.units_per_em);
     let (info, mut left_out) = fontinfo::overrides(dict, upm);
-    fields(dict, made, on_instance, &info, &mut left_out);
+    fields(dict, made, on_instance, laying, &info, &mut left_out);
     let more = left_out.len().saturating_sub(MAX_WARNINGS);
     warnings.extend(left_out.into_iter().take(MAX_WARNINGS).map(|w| format!("{whose} {KEY}: {w}; it was left out")));
     if more > 0 {
-        warnings.push(format!("{whose} {KEY}: {more} more entries were left out"));
+        warnings.push(format!("{whose} {KEY}: {more} more {entries} left out", entries = glyphcraft_model::noun(more, "entry was", "entries were")));
     }
 }
 
 /// The keys the model holds in fields of its own, then the properties and parameters of `info`.
-fn fields(dict: &Dict, made: &mut Font, on_instance: Option<usize>, info: &Info, left_out: &mut Vec<String>) {
+fn fields(dict: &Dict, made: &mut Font, on_instance: Option<usize>, laying: Option<Laying>, info: &Info, left_out: &mut Vec<String>) {
     let wrong = |key: &str| format!("`{key}` has a value of the wrong type");
     let number = |key: &str| dict.get(key).and_then(Value::as_num).map(|n| n.as_f64()).filter(|n| n.is_finite());
     let text = |key: &str| dict.get(key).and_then(Value::as_str);
@@ -135,14 +143,13 @@ fn fields(dict: &Dict, made: &mut Font, on_instance: Option<usize>, info: &Info,
         if kind == metric::ITALIC_ANGLE && v != 0.0 {
             v = -v;
         }
-        let at = made.metrics.iter().position(|d| d.is_plain(kind));
-        let count = made.metrics.len();
+        let at = made.metrics.iter().find(|d| d.is_plain(kind)).map(|d| d.id);
+        let last = made.metrics.last().map(|d| d.id);
         let master = std::sync::Arc::make_mut(&mut made.masters).first_mut();
-        let slot = at.zip(master).and_then(|(i, m)| {
-            if m.metric_values.len() < count {
-                m.metric_values.resize(count, Default::default());
-            }
-            m.metric_values.get_mut(i)
+        let slot = at.zip(master).and_then(|(id, m)| {
+            // Those of the font's other metrics are stated as well.
+            last.and_then(|last| m.metric_values.entry(&made.metrics, last))?;
+            m.metric_values.entry(&made.metrics, id)
         });
         match slot {
             Some(slot) => slot.pos = v,
@@ -153,26 +160,27 @@ fn fields(dict: &Dict, made: &mut Font, on_instance: Option<usize>, info: &Info,
         std::sync::Arc::make_mut(&mut made.info).date = Some(date.clone());
     }
     let shared = std::sync::Arc::clone(&made.info);
+    let of_font = |key: &str| match laying {
+        Some(laying) => laying.from_font(&shared, key),
+        None => shared.properties.get(key).cloned(),
+    };
+    let mut of_master = Vec::new();
     if let Some(master) = std::sync::Arc::make_mut(&mut made.masters).first_mut() {
-        put(&mut master.properties.0, &mut master.params.0, &properties, info, |key| shared.properties.0.iter().find(|p| p.key == key).cloned());
+        put(&mut master.properties.0, &mut master.params.0, &properties, info, of_font);
+        of_master = master.properties.0.clone();
     }
     if let Some(i) = on_instance
         && let Some(inst) = std::sync::Arc::make_mut(&mut made.instances).get_mut(i)
     {
-        put(&mut inst.properties.0, &mut inst.params.0, &properties, info, |key| shared.properties.0.iter().find(|p| p.key == key).cloned());
+        // The master has each of these names by now, in the languages it goes out in.
+        put(&mut inst.properties.0, &mut inst.params.0, &properties, info, |key| of_master.iter().find(|p| p.key == key).cloned());
     }
 }
 
 /// Puts `new` properties and the parameters of `info` in place of those of the same key, or of
 /// the same UFO key. A name keeps its other languages (`fallback` gives the property `own` does
 /// not have); a name record replaces the one with the same ids.
-fn put(
-    own: &mut Vec<Property>,
-    params: &mut Vec<glyphcraft_model::Param>,
-    new: &[Property],
-    info: &Info,
-    fallback: impl Fn(&str) -> Option<Property>,
-) {
+fn put(own: &mut Vec<Property>, params: &mut Vec<Param>, new: &[Property], info: &Info, fallback: impl Fn(&str) -> Option<Property>) {
     for p in new {
         let old = own.iter().find(|q| q.key == p.key).cloned().or_else(|| fallback(&p.key));
         let merged = old.map_or_else(|| p.clone(), |old| merge(old, p));
@@ -185,6 +193,14 @@ fn put(
     for p in &info.params.0 {
         if p.name == NAME_ENTRY {
             params.retain(|q| q.name != NAME_ENTRY || ids(&q.value) != ids(&p.value));
+            // The same record as another language of a name.
+            if let Some((id, language)) = p.value.as_str().and_then(fontinfo::localized_entry) {
+                for q in own.iter_mut().filter(|q| name_id(&q.key) == Some(id)) {
+                    if let PropertyValue::Localized(values) = &mut q.value {
+                        values.retain(|l| l.language != language);
+                    }
+                }
+            }
         } else {
             let key = fontinfo::ufo_key_of(&p.name);
             params.retain(|q| fontinfo::ufo_key_of(&q.name) != key);

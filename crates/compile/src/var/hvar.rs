@@ -37,7 +37,14 @@ pub const MAX_DELTAS: usize = glyphcraft_geom::variation::MAX_MASTERS;
 /// outside −1…1.
 pub fn variation_region(region: &Region, axis_count: u16, table: &'static str) -> Result<VariationRegion, CompileError> {
     if region.0.len() != usize::from(axis_count) {
-        return Err(CompileError::Table { table, message: format!("a region has {} axes; the font has {axis_count}", region.0.len()) });
+        return Err(CompileError::Table {
+            table,
+            message: format!(
+                "a region has {} {axes}; the font has {axis_count}",
+                region.0.len(),
+                axes = glyphcraft_model::noun(region.0.len(), "axis", "axes")
+            ),
+        });
     }
     let coord = |v: f64| {
         if v.is_finite() && (-1.0..=1.0).contains(&v) {

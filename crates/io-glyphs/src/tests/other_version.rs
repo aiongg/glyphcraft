@@ -143,7 +143,7 @@ fn a_version_2_spelling_kept_beside_a_field_is_not_written_in_a_later_version() 
             assert_eq!(back.glyph("A").unwrap().unicodes, if edited { vec![] } else { vec![0x41] });
             let a = &back.glyph("A").unwrap().layers[0].anchors[0];
             assert_eq!((a.x, a.y), (400.0, 810.0));
-            assert_eq!(back.masters[0].location, [100.0]);
+            assert_eq!(*back.masters[0].location.in_order(&back.axes), [100.0]);
         }
     }
     // And a decimal spelling is not read as hexadecimal.
@@ -267,7 +267,7 @@ fn layer_data(font: &Font) -> &glyphcraft_model::UserData {
 fn name_shapes(font: &mut Font, path: usize, component: usize) {
     use glyphcraft_model::guide_data::{self, Link, MetricLine};
     use glyphcraft_model::{Background, Guide, Hint};
-    let hint = |text: String| Hint { family: Family::Glyphs, value: glyphcraft_plist::openstep::parse(&text).unwrap().root };
+    let hint = |text: String| Hint::new(Family::Glyphs, glyphcraft_plist::openstep::parse(&text).unwrap().root);
     let corner = || hint(format!("{{name = _corner.a; origin = ({path},1); type = Corner;}}"));
     let guide = |link: Link| {
         let mut g = Guide { x: 10.0, ..Default::default() };
@@ -289,8 +289,7 @@ fn name_shapes(font: &mut Font, path: usize, component: usize) {
 
 #[test]
 fn what_names_a_shape_by_its_place_names_it_in_every_version() {
-    let raw =
-        || Shape::Raw(glyphcraft_model::RawShape { family: Family::Glyphs, value: glyphcraft_plist::openstep::parse("{odd = 1;}").unwrap().root });
+    let raw = || Shape::Raw(glyphcraft_model::RawShape::new(Family::Glyphs, glyphcraft_plist::openstep::parse("{odd = 1;}").unwrap().root));
     let image = || Shape::Image(Box::new(glyphcraft_model::Image { path: Some("a.png".into()), ..Default::default() }));
     // (from, to, what stands before the component and the path)
     let cases: [(u32, u32, Option<Shape>); 9] = [
@@ -331,7 +330,7 @@ fn what_names_a_shape_by_its_place_names_it_in_every_version() {
 #[test]
 fn what_names_a_shape_that_is_left_out_goes_with_it_and_is_named() {
     let mut font = read(V3).unwrap();
-    let raw = Shape::Raw(glyphcraft_model::RawShape { family: Family::Glyphs, value: glyphcraft_plist::openstep::parse("{odd = 1;}").unwrap().root });
+    let raw = Shape::Raw(glyphcraft_model::RawShape::new(Family::Glyphs, glyphcraft_plist::openstep::parse("{odd = 1;}").unwrap().root));
     font.glyph_mut("A").unwrap().layers[0].shapes.push(raw);
     name_shapes(&mut font, 2, 2);
     font.source.glyphs_version = Some(2);
@@ -385,7 +384,7 @@ fn a_shape_named_in_text_is_followed_and_a_removed_name_stays_away() {
             let l = &mut g.layers[0];
             l.shapes.reverse();
             let text = format!("{{name = _corner.a; origin = {origin}; type = Corner;}}");
-            l.info.hints = vec![glyphcraft_model::Hint { family: Family::Glyphs, value: glyphcraft_plist::openstep::parse(&text).unwrap().root }];
+            l.info.hints = vec![glyphcraft_model::Hint::new(Family::Glyphs, glyphcraft_plist::openstep::parse(&text).unwrap().root)];
         }
         font.source.glyphs_version = Some(2);
         let back = read(&write(&font).unwrap()).unwrap();

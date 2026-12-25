@@ -460,7 +460,7 @@ fn aligned(font: &Font, masters: &[&str]) -> Vec<Vec<(String, Vec<AxisRule>)>> {
                     order.push(l.id.as_str());
                 }
             } else if !l.is_master_layer() && masters.contains(&l.master.as_str()) && !l.info.attrs.axis_rules.is_empty() {
-                alternates.entry((l.master.as_str(), g.name.as_str())).or_default().push(l.info.attrs.axis_rules.clone());
+                alternates.entry((l.master.as_str(), g.name.as_str())).or_default().push(l.info.attrs.axis_rules.in_order(&font.axes).into_owned());
             }
         }
     }
@@ -589,7 +589,13 @@ fn lower_plain(font: &Font) -> Result<Lowered<'_>> {
     let mut alts: Vec<Alt<'_>> = Vec::new();
     for (gi, g) in font.glyphs.iter().enumerate() {
         for l in g.layers.iter().filter(|l| is_alternate(l, &masters)) {
-            alts.push(Alt { glyph: gi, layer: l, master: l.master.clone(), rules: l.info.attrs.axis_rules.clone(), copy: false });
+            alts.push(Alt {
+                glyph: gi,
+                layer: l,
+                master: l.master.clone(),
+                rules: l.info.attrs.axis_rules.in_order(&font.axes).into_owned(),
+                copy: false,
+            });
         }
         for (m, rules) in synth.get(gi).into_iter().flatten() {
             if let Some(base) = g.layer(m) {
@@ -1196,7 +1202,7 @@ pub(crate) fn raise(font: &Font, rules: &Rules) -> Option<Font> {
             {
                 let info = &mut *l.info;
                 info.name = Some(original);
-                info.attrs.axis_rules = axis_rules.clone();
+                info.attrs.axis_rules = font.axes.at(axis_rules.iter().copied());
                 if let Some(i) = info.user_data.0.entries.iter().position(|(k, _)| k.as_str() == ORIGINAL_LAYER_NAME) {
                     info.user_data.0.remove_at(i);
                 }

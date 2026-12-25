@@ -136,7 +136,7 @@ fn the_list_has_the_tables_and_no_kept_text() {
     rows.add(Kind::Message, Context::Message, "Select".into(), "a.rs:5".into(), false);
     let list = rows.finish();
     let by_source = by_source(&list);
-    for (text, old) in [("Select", false), ("File", false), ("Fix Faults", false), ("Language", false), ("Vendor ID", false), (OF_COMMAND, false)] {
+    for (text, old) in [("Select", false), ("File", false), ("Fix Problems", false), ("Language", false), ("Vendor ID", false), (OF_COMMAND, false)] {
         assert_eq!(by_source.get(text).map(|entry| (entry.old, entry.is_message())), Some((old, false)), "{text}");
     }
     let locked = by_source.get("{glyph} is locked").expect("the name most places have");
@@ -145,4 +145,53 @@ fn the_list_has_the_tables_and_no_kept_text() {
     assert_eq!(list.without.len(), 1, "a text craft cannot tell apart is listed by itself");
     let text = list.catalog();
     assert!(text.lines().filter(|line| !line.starts_with('#') && !line.is_empty()).all(|line| line.split('\t').count() == 3));
+}
+
+/// An exception is found by its template: one that is no row any more has no effect.
+#[test]
+fn every_exception_is_a_row() {
+    let root = crate::root();
+    let list = List::read(&root, &["ui", "engine"].map(|name| (format!("glyphcraft-{name}"), root.join("crates").join(name))));
+    let rows: std::collections::HashSet<&str> = list.entries.iter().flat_map(|entry| entry.source.split('|')).collect();
+    let gone: Vec<&str> = tongue::EXCEPTIONS.iter().map(|(template, ..)| *template).filter(|template| !rows.contains(template)).collect();
+    assert!(gone.is_empty(), "{gone:?}");
+}
+
+/// The words behind `{n}` in `text`, up to the first that begins with a sign; values are passed over.
+fn behind_the_number(text: &str) -> Vec<&str> {
+    let Some((_, rest)) = text.split_once("{n} ") else { return Vec::new() };
+    let words = rest.split_whitespace().filter(|word| !word.starts_with('{'));
+    words.take_while(|word| word.starts_with(char::is_alphabetic)).map(|word| word.trim_end_matches(|c: char| !c.is_alphabetic())).collect()
+}
+
+/// Whether the one text of a count word is written for several things: with one it would read "1 glyphs" or "1 keep".
+fn is_for_many(text: &str) -> bool {
+    behind_the_number(text).iter().any(|word| word.ends_with('s') || ["are", "were", "have", "keep", "exist"].contains(word))
+}
+
+/// "1 glyph", not "1 glyphs". Both sentences of a count word are alike only where no word goes with the number.
+#[test]
+fn every_count_word_has_a_singular() {
+    for (text, many) in [
+        ("{n} glyphs", true),
+        ("Add {n} Glyphs", true),
+        ("{n} of {total} glyphs are listed.", true),
+        ("Path ({n} nodes)", true),
+        ("{n} keep their value", true),
+        ("(+{n} more warnings)", true),
+        ("{n} added", false),
+        ("{names} and {n} more", false),
+        ("{n} already in the font", false),
+        ("{n} (pairs of {glyph})", false),
+        ("Add all {n}", false),
+    ] {
+        assert_eq!(is_for_many(text), many, "{text}");
+    }
+    let root = crate::root();
+    let list = List::read(&root, &["ui", "craft-ext"].map(|name| (format!("glyphcraft-{name}"), root.join("crates").join(name))));
+    let counts: Vec<(&str, &str)> =
+        list.entries.iter().filter(|entry| matches!(entry.context, Context::Plural)).filter_map(|entry| entry.source.split_once('|')).collect();
+    assert!(counts.contains(&("{n} node", "{n} nodes")), "the tables were read");
+    let wrong: Vec<&str> = counts.iter().filter(|(one, many)| one == many && is_for_many(many)).map(|(one, _)| *one).collect();
+    assert!(wrong.is_empty(), "{wrong:?}");
 }

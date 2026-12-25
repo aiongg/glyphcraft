@@ -21,6 +21,7 @@
 //!   names nodes, paths or components needs the same lists; one on the whole drawing may meet a path whose list begins
 //!   at another node.
 //! - A layer that cannot take the step is left alone too, listed with `why: "refused"`, and the others get it.
+//!   The commands of the Knife and a paste ([`ALL_OR_NONE`]) are refused as a whole instead.
 //! - Nodes, paths and components are the same by their place in the list. An anchor is found by its name, a corner, cap or
 //!   segment component or brush by its kind and the nodes it sits on ([`super::attachment_match`]). A layer that has
 //!   the anchor already which a step adds, or lacks the one it removes, is as it should be and is not listed.
@@ -52,7 +53,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_hinting::Renumbered;
+use glyphcraft_hinting::Upkeep;
 use glyphcraft_interp::labels::layer_title;
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use serde_json::{Map, Value, json};
@@ -113,6 +114,10 @@ const SETTLED: &[(&str, &str)] = &[
     ("path.reverseContours", "path.reverseContours"),
     ("segmentComponent.add", "segmentComponent.add"),
 ];
+
+/// The settled commands that change nothing when the others can't take them, not even the layer in hand: cut in one master alone, a
+/// glyph has no weights between them.
+const ALL_OR_NONE: &[&str] = &[PASTE, "path.addNodesAtLine", "path.cutWithLine", "path.openAtLine"];
 
 /// The commands that mean the same on each master built the same way, by the same indices and values.
 const REPEATED: &[&str] = &[
@@ -486,7 +491,7 @@ impl EveryMaster {
         let Some((goes, place)) = goes_now(s, id, map).and_then(|goes| Some((goes, Place::of(s.font().ok()?, map)?))) else {
             return s.execute(id, params);
         };
-        with_own_numbers(s, |s| self.on_all(s, id, map, goes, &place))
+        s.with_hold(|s| self.on_all(s, id, map, goes, &place))
     }
 
     /// Runs a step that builds on the layer it names and on those that blend with it.
@@ -545,7 +550,7 @@ impl EveryMaster {
         let reply = s.execute(id, params)?;
         let changes = !s.font()?.same_as(font);
         put_font(s, font)?;
-        s.renumbered = Renumbered::default();
+        s.upkeep = Upkeep::default();
         self.reasons.clear();
         Ok(if changes { json!({ "glyphs": [], "skipped": [], "locked": true }) } else { reply })
     }
@@ -554,10 +559,10 @@ impl EveryMaster {
     fn unmark(&mut self, s: &mut Session, marks: Marks) -> Result<()> {
         let left = marks.take_off(s)?;
         self.twisted.extend(left.twisted);
-        for (glyph, layer) in left.unsure {
-            s.renumbered.forget(&glyph, &layer);
-            self.keep_reason(&glyph, &layer, UNSURE);
+        for (glyph, layer) in &left.unsure {
+            self.keep_reason(glyph, layer, UNSURE);
         }
+        s.upkeep.forget(&left.unsure.into_iter().collect());
         Ok(())
     }
 
@@ -579,7 +584,7 @@ impl EveryMaster {
         let Some(goes) = goes.filter(|_| !layers.is_empty() && map.get("side").and_then(Value::as_str) != Some("background")) else {
             return s.execute(id, &params);
         };
-        with_own_numbers(s, |s| self.on_sets(s, id, map, goes, (layers.as_slice(), glyphs.as_slice())))
+        s.with_hold(|s| self.on_sets(s, id, map, goes, (layers.as_slice(), glyphs.as_slice())))
     }
 
     /// Runs a step that builds on the `layers` it names of `glyphs`, those that match as one set.
@@ -660,18 +665,16 @@ impl EveryMaster {
                 }
             }
         }
-        // What the step says of hints it renumbered is not so for a layer that is as it was.
+        // What the step says of hints it removed is not so for a layer that is as it was.
         let undone: Vec<&Part> = if left { back.clone() } else { parts.iter().collect() };
-        for part in undone {
-            part.take.iter().for_each(|layer| s.renumbered.forget(&part.glyph, layer));
-            if !left {
-                s.renumbered.forget(&part.glyph, &part.own);
-            }
-        }
+        let layers = |part: &&Part| {
+            part.take.iter().chain((!left).then_some(&part.own)).map(|id| (part.glyph.to_string(), id.to_string())).collect::<Vec<_>>()
+        };
+        s.upkeep.forget(&undone.iter().flat_map(layers).collect());
         if back.is_empty() {
             return Ok(());
         }
-        s.edit("Keep Layers", |font| {
+        s.edit_told("Keep Layers", |font, told| {
             for part in back {
                 let mut glyph = font.glyph_mut(&part.glyph)?;
                 glyph
@@ -680,6 +683,7 @@ impl EveryMaster {
                 for layer in glyph.layers.iter_mut().filter(|layer| part.take.contains(&layer.id)) {
                     if let Some(old) = was.glyph(&part.glyph).and_then(|g| layer_of(g, &layer.id)) {
                         *layer = old.clone();
+                        told.done.put_back(&part.glyph, &old.id);
                     }
                 }
             }
@@ -818,8 +822,8 @@ impl EveryMaster {
                 self.because(&reply);
                 Ok(reply)
             }
-            // On its own, the layer in hand would get the shape of the master that was copied.
-            Err(e) if id == PASTE => Err(e),
+            // Pasted on its own, the layer in hand would get the shape of the master that was copied.
+            Err(e) if ALL_OR_NONE.contains(&id) => Err(e),
             Err(e) => {
                 // The command cannot be done with the others in view, or not at all: then this fails as well.
                 let reply = s.execute(id, &Value::Object(alone.clone()))?;
@@ -1154,17 +1158,6 @@ fn put_font(s: &mut Session, font: &Arc<Font>) -> Result<()> {
         doc.bump_revision();
     }
     Ok(())
-}
-
-/// Runs `step`, one that builds, with a list of its own for the layers whose hints it renumbers itself
-/// ([`Session::hints_renumbered`]), and adds that list to the one of the steps before: a layer that gets its drawing back comes
-/// off the step's own. Such a step renames no glyph.
-fn with_own_numbers<T>(s: &mut Session, step: impl FnOnce(&mut Session) -> Result<T>) -> Result<T> {
-    let earlier = std::mem::take(&mut s.renumbered);
-    let out = step(s);
-    let own = std::mem::replace(&mut s.renumbered, earlier);
-    s.hints_renumbered(own);
-    out
 }
 
 /// What a lock is on.

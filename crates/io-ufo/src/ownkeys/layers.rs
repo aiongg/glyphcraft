@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 use glyphcraft_hinting::ps::is_ps;
 use glyphcraft_model::{
     Annotation, AxisRule, Background, ColorLabel, Extra, Family, Font, Glyph, Guide, Hint, Image, Layer, MetricsKeys, PaletteEntry, PartProperty,
-    SmartPole,
+    PerAxis, SmartPole,
     guide_follow::{self, Holder},
 };
 use glyphcraft_plist::Value;
@@ -134,7 +134,7 @@ fn hint_of(v: &Value) -> Option<Hint> {
         "native" => Family::Native,
         _ => return None,
     };
-    Some(Hint { family, value: d.get("value")?.without_spellings() })
+    Some(Hint::new(family, d.get("value")?.without_spellings()))
 }
 
 fn hints_value(hints: &[Hint]) -> Option<Value> {
@@ -165,6 +165,7 @@ fn annotation_of(v: &Value) -> Option<Annotation> {
         _ => return None,
     };
     Some(Annotation {
+        id: Default::default(),
         kind: string(d.get("type")?)?,
         x,
         y,
@@ -451,14 +452,14 @@ fn layer_fields(font: &Font, l: &Layer, written: &Layer, seen: &Seen<'_>, runs: 
     }
     f.opt("attributeExtra", extra_value(&a.extra));
     if !seen.alternate && !a.axis_rules.is_empty() {
-        f.put("axisRules", list(a.axis_rules.iter().map(|r| gaps([r.min, r.max])).collect()));
+        f.put("axisRules", list(a.axis_rules.in_order(&font.axes).iter().map(|r| gaps([r.min, r.max])).collect()));
     }
     f.opt("background", i.background.as_ref().and_then(background_value));
     f.opt("color", i.color.as_ref().map(color_value));
     // Else the glyph's layer mapping or the colour layer list says it.
     f.opt("colorPalette", a.color_palette.filter(|_| written.info.attrs.color_palette.is_none()).map(palette_value));
     if !a.coordinates.is_empty() && !(designspace && designspace::intermediate_comes_back(font, l)) {
-        f.put("coordinates", gaps(a.coordinates.iter().copied()));
+        f.put("coordinates", gaps(a.coordinates.in_order(&font.axes).iter().copied()));
     }
     f.opt("extra", extra_value(&l.extra));
     // Where the colour layer list paints a master layer, the list says it.
@@ -556,12 +557,12 @@ fn set_layer(l: &mut Layer, v: &Value, taken_ids: &HashSet<String>) -> Option<Va
                     [min, max] => Some(AxisRule { min: *min, max: *max }),
                     _ => None,
                 };
-                items_of(v, rule).map(|r| i.attrs.axis_rules = r).is_some()
+                items_of(v, rule).map(|r| i.attrs.axis_rules = PerAxis::as_read(r)).is_some()
             }
             "background" => set_background(i.background.as_mut(), v, width),
             "color" => color_of(v).map(|c| i.color = Some(c)).is_some(),
             "colorPalette" if !master => palette_of(v).map(|p| i.attrs.color_palette = i.attrs.color_palette.or(Some(p))).is_some(),
-            "coordinates" if !master => items_of(v, gap).map(|c| i.attrs.coordinates = c).is_some(),
+            "coordinates" if !master => items_of(v, gap).map(|c| i.attrs.coordinates = PerAxis::as_read(c)).is_some(),
             "extra" => add_extra(&mut l.extra, v),
             "fullColor" => v.as_bool().map(|b| i.attrs.full_color = b).is_some(),
             // The colour layer list was read with it.

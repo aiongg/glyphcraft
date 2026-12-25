@@ -10,8 +10,11 @@
 //! Contract (`docs/plans/M6.md` § 3 › Design decisions):
 //! - A component is aligned when the font's Disable Automatic Alignment setting is off and its
 //!   stored alignment is `Forced`, or `Default` on a layer that holds only components;
-//!   `Horizontal` aligns it horizontally only; `Disabled` never. The single Number-category
-//!   component behaves as `Horizontal` (a guess).
+//!   `Horizontal` aligns it horizontally only; `Disabled` never. The only component of a layer
+//!   behaves as `Horizontal`.
+//! - `Default` sets letters and numbers in their place. A component of any other category that no anchor holds
+//!   and none joins is *let go*: it counts as placed by hand ([`Kind`]). On an automatic layer
+//!   ([`crate::auto_layer`]) `Default` places every category, as `Forced` does.
 //! - Aligned positions are stored in the font. [`align_layer`] computes them and returns the
 //!   layer with the new transforms and width written; it reads the targets from
 //!   [`crate::propagate`]. The engine runs it through [`crate::metrics::realign`] after every
@@ -39,22 +42,40 @@
 //!   where the bases before the chain end. The next base follows the chain's rightmost box.
 //! - Anchors are read with the component's flips applied: a vertical flip swaps names containing
 //!   `top` and `bottom`, a horizontal one `left`/`right` and `entry`/`exit`.
-//! - Components that are not aligned keep their stored transform but still take part: their
-//!   anchors serve later marks, and a base among them moves the pen to where it stands and starts a
-//!   chain of its own, which is not moved: the bases joined to it stay joined.
+//! - Components that are not aligned keep their stored transform; their anchors serve later marks and
+//!   the bases joined to them.
+//! - The bases set side by side from the left edge are the *row* ([`glyphcraft_model::aligned_row`]).
+//!   A base that is not aligned or is let go ends it and adds nothing to it: a later base stays where it is,
+//!   unless it is joined to the one before it. On a layer with such a component, a base whose
+//!   alignment is `Default` is not set in the row either, only a `Forced` or `Horizontal` one.
+//! - Alignment reads no kerning. A gap that a row has between two bases, as the kerning of the app that saved the file, stays when a
+//!   base is edited: [`align_layer_after`] takes it from the font before the edit. [`align_layer`] knows no such font and
+//!   sets the bases at the sum of their advances.
+//! - A component that is all there is on its layer keeps its height, and stands to the right by what the italic
+//!   angle makes of that height, rounded to the grid. The width does not include it. One whose alignment is
+//!   `Horizontal` stands at x = 0 at any height. A number whose glyph has a width of its own ([`has_own_metrics`]) is
+//!   let go.
 //! - A pixel of the Pixel tool ([`is_painted_pixel`]) takes no part. It is drawing on top of the
 //!   letters: it moves no pen, holds no mark, and the others are aligned as if it were not there.
-//! - The width is the pen after the last base, plus the `=+N` / `=-N` offsets of the layer's
-//!   metrics keys (the left offset also shifts every component). It is written only on layers
-//!   without paths; forced components on a layer with paths are placed, and the width stays.
+//! - The width is the end of the row, plus the `=+N` / `=-N` offsets of the layer's
+//!   metrics keys (the left offset also shifts the row). It is written only on layers without paths
+//!   whose first base is in the row: any other width is the designer's. Forced components on a layer
+//!   with paths are placed, and the width stays.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_geom::Point;
+use glyphcraft_geom::{Point, grid_step, round_to_grid};
+use glyphcraft_glyphdata::{Category, GlyphData};
+pub use glyphcraft_model::aligned_row::{PIXEL_GLYPH, is_painted_pixel};
+use glyphcraft_model::aligned_row::{has_part_by_hand, joins_row};
+use glyphcraft_model::shown_metrics::glyph_italic_angle;
 use glyphcraft_model::smart::{anchor_interpolation_cost, component_width};
 use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, MAX_COORDINATE, Shape, Transform};
 
+use crate::auto_layer::layer_recipe;
+use crate::compose::category_of;
+use crate::metrics::Renamed;
 use crate::propagate::{AnchorCache, AnchorSource, BaseRead, EffectiveAnchor, base_layer, base_read, located_base};
 use crate::{ComponentsError, MAX_ALIGN_WORK, MAX_COMPONENT_DEPTH, MAX_LAYER_COMPONENTS};
 
@@ -65,13 +86,11 @@ pub(crate) const MAX_ALIGN_TARGETS: usize = 65_536;
 /// counts as a change.
 const SAME: f64 = 1e-6;
 
-/// The glyph the Pixel tool paints with.
-pub const PIXEL_GLYPH: &str = "pixel";
+/// Two bases less than this far from where their advances have them stand there: the difference comes from rounding.
+const ROUNDING: f64 = 0.5;
 
-/// Whether `c` is a pixel as the Pixel tool paints it: a component of [`PIXEL_GLYPH`] with automatic alignment off.
-pub fn is_painted_pixel(c: &Component) -> bool {
-    c.info.alignment == Alignment::Disabled && c.glyph == PIXEL_GLYPH
-}
+/// How far two bases may stand from where scaling with their letters brings them: the places and the advance are rounded each on its own.
+const SCALED: f64 = 2.0;
 
 /// How a component is placed automatically.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,72 +111,245 @@ pub struct Placement {
     pub transform: Transform,
 }
 
-/// How the component at shape index `shape` of `layer` is aligned; `None` when it is not
-/// aligned or `shape` is not a component.
-pub fn component_alignment(font: &Font, layer: &Layer, shape: usize) -> Option<AlignMode> {
+/// How the component at shape index `shape` of `layer` is aligned ([`aligned_components`]); `None` when it is not
+/// aligned or `shape` is not a component. For all of a layer ask [`aligned_components`] once.
+pub fn component_alignment(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer, shape: usize) -> Option<AlignMode> {
     if alignment_off(font) {
         return None;
     }
     let Some(Shape::Component(c)) = layer.shapes.get(shape) else { return None };
-    mode_of(font, &LayerFacts::of(layer), c)
+    let facts = LayerFacts::of(layer);
+    mode_of(&facts, c).filter(|_| !released(font, glyph, layer, &facts, &mut AnchorCache::new(data)).contains(&shape))
 }
 
-/// The aligned components of `layer` as (shape index, mode), in shape order.
-pub fn aligned_components(font: &Font, layer: &Layer) -> Vec<(usize, AlignMode)> {
+/// The aligned components of `layer`, one of `glyph`, as (shape index, mode), in shape order. One that is let go, and a
+/// letter that such a one or a component placed by hand keeps out of the row, is not among them: nothing but its stored
+/// place says where it stands.
+pub fn aligned_components(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer) -> Vec<(usize, AlignMode)> {
+    aligned_components_cached(font, glyph, layer, &mut AnchorCache::new(data))
+}
+
+/// [`aligned_components`], reading anchors and categories through `cache`: for one that asks about many layers of a font.
+pub fn aligned_components_cached(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache) -> Vec<(usize, AlignMode)> {
     if alignment_off(font) {
         return Vec::new();
     }
     let facts = LayerFacts::of(layer);
+    let released = released(font, glyph, layer, &facts, cache);
     layer
         .shapes
         .iter()
         .enumerate()
         .filter_map(|(i, s)| match s {
-            Shape::Component(c) => mode_of(font, &facts, c).map(|m| (i, m)),
+            Shape::Component(c) if !released.contains(&i) => mode_of(&facts, c).map(|m| (i, m)),
             _ => None,
         })
         .collect()
 }
 
-/// Whether any component of `layer` is aligned. Commands that move components or set a width
-/// refuse on such layers (except the vertical part of `Horizontal`).
-pub fn is_aligned(font: &Font, layer: &Layer) -> bool {
-    !aligned_components(font, layer).is_empty()
+/// [`aligned_components`] for a layer of the glyph called `glyph`, by the built-in glyph data where the caller has none of
+/// a document. None in a glyph the font does not have.
+pub fn aligned_components_with(font: &Font, data: Option<&GlyphData>, glyph: &str, layer: &Layer) -> Vec<(usize, AlignMode)> {
+    let Some(glyph) = font.glyph(glyph) else { return Vec::new() };
+    match data {
+        Some(data) => aligned_components(font, data, glyph, layer),
+        None => GlyphData::new().map(|data| aligned_components(font, &data, glyph, layer)).unwrap_or_default(),
+    }
+}
+
+/// The components of `layer`, one of `glyph`, whose alignment is on and that alignment leaves in their place all the same:
+/// those it lets go, and the letters beside one that is let go or placed by hand. None on a layer that cannot be laid out.
+pub fn released_components(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer) -> HashSet<usize> {
+    if alignment_off(font) { HashSet::new() } else { released(font, glyph, layer, &LayerFacts::of(layer), &mut AnchorCache::new(data)) }
+}
+
+/// [`released_components`] of a font that allows alignment.
+fn released(font: &Font, glyph: &Glyph, layer: &Layer, facts: &LayerFacts, cache: &mut AnchorCache) -> HashSet<usize> {
+    if follows_whole(font, glyph, layer, facts, cache) {
+        return HashSet::new();
+    }
+    let plan = layout(font, glyph, layer, cache, false);
+    let parts = plan.ok().flatten().map(|plan| plan.parts).unwrap_or_default();
+    parts.into_iter().filter(|p| p.mode.is_some() && !p.aligned).map(|p| p.shape).collect()
+}
+
+/// Whether alignment can leave no component of `layer` in its place: nothing is placed by hand and nothing can be let go.
+/// It reads no anchors, so it answers for most layers before they are laid out.
+fn follows_whole(font: &Font, glyph: &Glyph, layer: &Layer, facts: &LayerFacts, cache: &mut AnchorCache) -> bool {
+    let mut parts = layer.shapes.iter().filter_map(|s| match s {
+        Shape::Component(c) if !is_painted_pixel(c) => Some(c),
+        _ => None,
+    });
+    parts.all(|c| match facts.alignment(c) {
+        Alignment::Disabled => false,
+        Alignment::Forced | Alignment::Horizontal => true,
+        Alignment::Default if facts.has_paths => false,
+        Alignment::Default => match cache.kind(font, &c.glyph) {
+            Kind::Letter => true,
+            Kind::Number => !facts.is_lone() || !has_own_metrics(glyph, layer),
+            Kind::Unknown | Kind::Other => false,
+        },
+    })
+}
+
+/// Whether automatic alignment gives `layer`, one of `glyph`, its width and sidebearings. If not, they are the designer's
+/// and no edit of a base changes them. It does when the font allows alignment, the layer has no drawing of its own, and
+/// its first component stands in the row. A layer that cannot be laid out counts by its settings alone.
+pub fn derives_width(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer) -> bool {
+    derives_width_cached(font, glyph, layer, &mut AnchorCache::new(data))
+}
+
+/// [`derives_width`], reading anchors and categories through `cache`: for one that asks about many layers of a font.
+pub fn derives_width_cached(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache) -> bool {
+    let facts = LayerFacts::of(layer);
+    let first = facts.first(layer).filter(|_| !alignment_off(font) && !facts.has_paths);
+    let Some(first) = first else { return false };
+    if first != Alignment::Default || has_part_by_hand(layer) {
+        return joins_row(first, has_part_by_hand(layer));
+    }
+    follows_whole(font, glyph, layer, &facts, cache)
+        || layout(font, glyph, layer, cache, false).map_or(true, |plan| plan.is_some_and(|plan| plan.width.is_some()))
+}
+
+/// Whether the settings of `layer` ask alignment for its width: the font allows alignment, the layer has no drawing of its own,
+/// and the alignment of its first component is on. Where [`derives_width`] says no all the same, alignment leaves that component
+/// in its place, and an offset key (`=+10`) has no derived value to add to.
+pub fn asks_for_width(font: &Font, layer: &Layer) -> bool {
+    let facts = LayerFacts::of(layer);
+    !alignment_off(font) && !facts.has_paths && facts.first(layer).is_some_and(|first| first != Alignment::Disabled)
+}
+
+/// [`derives_width`] by the built-in glyph data where the caller has none of a document.
+pub fn derives_width_with(font: &Font, data: Option<&GlyphData>, glyph: &Glyph, layer: &Layer) -> bool {
+    match data {
+        Some(data) => derives_width(font, data, glyph, layer),
+        None => GlyphData::new().is_ok_and(|data| derives_width(font, &data, glyph, layer)),
+    }
+}
+
+/// `layer` of `glyph` with the components just added to it, those from shape index `from` on, side by side where alignment
+/// leaves them in their place. `None` when alignment places them all, and on a layer with something drawn or placed by hand.
+/// - Where alignment gives the layer its width, they join the row: their alignment is forced. The gaps that the row had in
+///   the font `before` they were added stay ([`Before`]).
+/// - Else each begins where the layer, or the one before it, ends, and the width takes them in. A mark stays with the letter
+///   added before it. Behind a row that something else has ended the width stays that of the row, and they begin where the
+///   last component ends.
+pub fn beside_the_rest(before: &Font, font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer, from: usize) -> Option<Layer> {
+    let facts = LayerFacts::of(layer);
+    if alignment_off(font) || facts.has_paths || has_part_by_hand(layer) {
+        return None;
+    }
+    let mut cache = AnchorCache::new(data);
+    let mut left = released(font, glyph, layer, &facts, &mut cache);
+    left.retain(|shape| *shape >= from);
+    if left.is_empty() {
+        return None;
+    }
+    let mut before = Before::new(before);
+    let plan = plan_layer_after(&mut before, font, glyph, layer, &mut cache).ok()??;
+    if plan.width.is_some()
+        && let Some(joined) = joined_to_row(&mut before, font, glyph, layer, &left, &mut cache)
+    {
+        return Some(joined);
+    }
+    let old = layer.shapes.iter().take(from).any(|s| matches!(s, Shape::Component(c) if !is_painted_pixel(c)));
+    let ends = plan.parts.iter().filter(|p| p.shape < from && p.attached.is_none() && !p.unattached).map(|p| {
+        let [a, b, _, _, x, _] = p.transform.affine().as_coeffs();
+        x + (a * p.advance).min(0.0) + p.advance * a.hypot(b)
+    });
+    let start = match (old, plan.width) {
+        (false, _) => 0.0,
+        (true, None) => layer.width,
+        (true, Some(width)) => ends.fold(width, f64::max),
+    };
+    let mut out = layer.clone();
+    let (mut pen, mut last, mut bases) = (start, None, 0usize);
+    for part in plan.parts.iter().filter(|p| p.shape >= from) {
+        let Some(Shape::Component(c)) = out.shapes.get_mut(part.shape) else { continue };
+        let mark = (old || bases > 0) && category_of(font, data, &c.glyph) == Some(Category::Mark);
+        let x = if mark { last } else { Some(pen) };
+        if let Some(x) = x.filter(|_| part.unattached || left.contains(&part.shape)) {
+            let [.., y] = c.affine().as_coeffs();
+            c.transform = with_translation(&c.transform, x, y);
+        }
+        if !mark && part.attached.is_none() {
+            last = Some(pen);
+            bases = bases.saturating_add(1);
+            pen += part.advance;
+        }
+    }
+    if bases == 0 || !in_range(pen) {
+        return None;
+    }
+    if plan.width.is_none() {
+        out.width = pen;
+        glyphcraft_model::guide_follow::follow_width(&mut out, layer.width, glyphcraft_model::guide_follow::BothGuides::of(font));
+    }
+    Some(out)
+}
+
+/// `layer` with the components `added` in the row that gives it its width, for good. `None` when one of them is a mark, or
+/// cannot stand in the row because something before it has ended it.
+fn joined_to_row(before: &mut Before, font: &Font, glyph: &Glyph, layer: &Layer, added: &HashSet<usize>, cache: &mut AnchorCache) -> Option<Layer> {
+    let mut out = layer.clone();
+    for shape in added {
+        let Some(Shape::Component(c)) = out.shapes.get_mut(*shape) else { continue };
+        if category_of(font, cache.data(), &c.glyph) == Some(Category::Mark) {
+            return None;
+        }
+        c.info.alignment = Alignment::Forced;
+    }
+    let plan = plan_layer(font, glyph, &out, cache).ok()??;
+    if !plan.parts.iter().filter(|p| added.contains(&p.shape)).all(|p| p.in_row) {
+        return None;
+    }
+    Some(align_layer_after(before, font, glyph, &out, cache).ok()?.unwrap_or(out))
 }
 
 /// The aligned placement of the components of `glyph`'s layer `layer`, in shape order; empty
-/// when none is aligned.
-pub fn aligned_placement(font: &Font, glyph: &str, layer: &str) -> Result<Vec<Placement>, ComponentsError> {
+/// when none is aligned. `data` is the document's glyph data, which says what a mark is.
+pub fn aligned_placement(font: &Font, data: &GlyphData, glyph: &str, layer: &str) -> Result<Vec<Placement>, ComponentsError> {
     let (g, l) = find_layer(font, glyph, layer)?;
-    let Some(plan) = plan_layer(font, g, l, &mut AnchorCache::new())? else { return Ok(Vec::new()) };
-    Ok(plan.parts.into_iter().filter_map(|p| p.mode.map(|mode| Placement { shape: p.shape, mode, transform: p.transform })).collect())
+    let Some(plan) = plan_layer(font, g, l, &mut AnchorCache::new(data))? else { return Ok(Vec::new()) };
+    Ok(plan
+        .parts
+        .into_iter()
+        .filter(|p| p.aligned)
+        .filter_map(|p| p.mode.map(|mode| Placement { shape: p.shape, mode, transform: p.transform }))
+        .collect())
 }
 
 /// Where its anchors put the component at shape index `shape` of `glyph`'s layer `layer`, aligned or not; `None` when it
 /// attaches to nothing before it.
-pub fn anchored_place(font: &Font, glyph: &str, layer: &str, shape: usize) -> Result<Option<Point>, ComponentsError> {
+pub fn anchored_place(font: &Font, data: &GlyphData, glyph: &str, layer: &str, shape: usize) -> Result<Option<Point>, ComponentsError> {
     let (g, l) = find_layer(font, glyph, layer)?;
-    let plan = layout(font, g, l, &mut AnchorCache::new(), true)?;
-    Ok(plan.and_then(|plan| plan.parts.into_iter().find(|p| p.shape == shape)).and_then(|p| p.attached))
+    Ok(anchored_places(font, g, l, &mut AnchorCache::new(data))?.into_iter().find(|(at, _)| *at == shape).map(|(_, place)| place))
 }
 
-/// Why a component aligned in both directions stands where it does.
+/// [`anchored_place`] for each component of a layer in hand that attaches to one before it, by shape index.
+pub fn anchored_places(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache) -> Result<Vec<(usize, Point)>, ComponentsError> {
+    let plan = layout(font, glyph, layer, cache, true)?;
+    Ok(plan.into_iter().flat_map(|plan| plan.parts).filter_map(|p| Some((p.shape, p.attached?))).collect())
+}
+
+/// Why an aligned component stands where it does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Standing {
     /// It has a place beside other shapes, and nothing holds it there.
     Beside,
-    /// It is all there is on the layer, which takes its width.
+    /// It is all there is on the layer, which takes its width. Its height is the designer's.
     Alone,
     /// An anchor of what stands before it holds it: the anchor's name, without the `#` of `#exit`.
     Held(String),
 }
 
-/// Why each component of `layer` that is aligned in both directions stands where it does, by shape index in shape order.
-pub fn standing(font: &Font, glyph: &Glyph, layer: &Layer) -> Result<Vec<(usize, Standing)>, ComponentsError> {
-    let Some(plan) = plan_layer(font, glyph, layer, &mut AnchorCache::new())? else { return Ok(Vec::new()) };
+/// Why each component of `layer` that is aligned in both directions, or is all there is on it, stands where it does, by
+/// shape index in shape order.
+pub fn standing(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer) -> Result<Vec<(usize, Standing)>, ComponentsError> {
+    let Some(plan) = plan_layer(font, glyph, layer, &mut AnchorCache::new(data))? else { return Ok(Vec::new()) };
     let alone = layer.shapes.iter().filter(|s| !matches!(s, Shape::Component(c) if is_painted_pixel(c))).count() < 2;
-    let full = plan.parts.into_iter().filter(|p| p.mode == Some(AlignMode::Full));
-    Ok(full
+    let told = plan.parts.into_iter().filter(|p| p.aligned && (alone || p.mode == Some(AlignMode::Full)));
+    Ok(told
         .map(|p| {
             let standing = match p.held {
                 Some(held) => Standing::Held(held.anchor),
@@ -193,8 +385,8 @@ pub struct Step {
 
 /// The anchor each aligned component of `layer` stands on (`exit` for a cursive join), in shape order: of a component
 /// aligned in both directions or across only.
-pub fn held_by(font: &Font, glyph: &Glyph, layer: &Layer) -> Result<Vec<Hold>, ComponentsError> {
-    let mut cache = AnchorCache::new();
+pub fn held_by(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer) -> Result<Vec<Hold>, ComponentsError> {
+    let mut cache = AnchorCache::new(data);
     let Some(plan) = plan_layer(font, glyph, layer, &mut cache)? else { return Ok(Vec::new()) };
     let aligned = plan.parts.into_iter().filter(|p| p.mode.is_some());
     Ok(aligned.filter_map(|p| Some(hold(font, layer, p.shape, p.held?, &mut cache))).collect())
@@ -203,7 +395,7 @@ pub fn held_by(font: &Font, glyph: &Glyph, layer: &Layer) -> Result<Vec<Hold>, C
 /// The anchor for each component of `layer`, aligned or not, that finds one among what is before it, with every component
 /// taken to stand where it is stored. One that is aligned across only keeps its height. Empty when the font turns
 /// automatic alignment off.
-pub fn holds_in_place(font: &Font, glyph: &Glyph, layer: &Layer) -> Result<Vec<Hold>, ComponentsError> {
+pub fn holds_in_place(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer) -> Result<Vec<Hold>, ComponentsError> {
     let mut still = layer.clone();
     for shape in &mut still.shapes {
         // A pixel whose alignment is off is painted, and takes no part.
@@ -213,13 +405,15 @@ pub fn holds_in_place(font: &Font, glyph: &Glyph, layer: &Layer) -> Result<Vec<H
             c.info.alignment = Alignment::Disabled;
         }
     }
-    let mut cache = AnchorCache::new();
+    let mut cache = AnchorCache::new(data);
     let Some(plan) = layout(font, glyph, &still, &mut cache, true)? else { return Ok(Vec::new()) };
+    let across: HashSet<usize> =
+        aligned_components(font, data, glyph, layer).into_iter().filter(|(_, mode)| *mode == AlignMode::Horizontal).map(|(i, _)| i).collect();
     let mut out = Vec::new();
     for p in plan.parts {
         let Some(held) = p.held else { continue };
         let mut found = hold(font, layer, p.shape, held, &mut cache);
-        if component_alignment(font, layer, p.shape) == Some(AlignMode::Horizontal)
+        if across.contains(&p.shape)
             && let Some(Shape::Component(c)) = layer.shapes.get(p.shape)
         {
             let [.., y] = c.affine().as_coeffs();
@@ -276,10 +470,10 @@ pub struct LayerAlignment {
     /// The components attached through anchors that automatic alignment applies to: the aligned
     /// ones, and on a layer of components only also those whose alignment is turned off.
     pub attachments: Vec<Attachment>,
-    /// The components aligned now, in shape order.
+    /// The components aligned now ([`aligned_components`]), in shape order.
     pub aligned: Vec<usize>,
-    /// The width the aligned components give the layer; `None` when it is not derived (none is
-    /// aligned, the layer has paths, or a component's glyph is missing).
+    /// The width the aligned components give the layer; `None` when it is not derived (the first
+    /// base is not in the row, the layer has paths, or a component's glyph is missing).
     pub width: Option<f64>,
     /// Aligned marks that found no anchor to attach to among the components before them, in shape
     /// order. They stay where they are and add nothing to the width.
@@ -295,7 +489,7 @@ pub fn layer_alignment(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut An
     let mut out = LayerAlignment::default();
     for p in &plan.parts {
         let Some(Shape::Component(c)) = layer.shapes.get(p.shape) else { continue };
-        if p.mode.is_some() {
+        if p.aligned {
             out.aligned.push(p.shape);
         }
         let applies = p.mode.is_some() || (!has_paths && c.info.alignment == Alignment::Disabled);
@@ -315,19 +509,183 @@ pub fn layer_alignment(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut An
 
 /// `glyph`'s layer `layer` with its aligned components placed and its width and sidebearings
 /// derived ([`crate::metrics::derived_metrics`]); `None` when nothing would change.
-pub fn align_layer(font: &Font, glyph: &str, layer: &str) -> Result<Option<Layer>, ComponentsError> {
+pub fn align_layer(font: &Font, data: &GlyphData, glyph: &str, layer: &str) -> Result<Option<Layer>, ComponentsError> {
     let (g, l) = find_layer(font, glyph, layer)?;
-    align_layer_cached(font, g, l, &mut AnchorCache::new())
+    align_layer_cached(font, g, l, &mut AnchorCache::new(data))
 }
 
 /// [`align_layer`] for a glyph and layer in hand, reading anchors through `cache`. The layer need
 /// not be in `font` yet: only its components' glyphs are read from there.
 pub fn align_layer_cached(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache) -> Result<Option<Layer>, ComponentsError> {
+    Ok(plan_layer(font, glyph, layer, cache)?.and_then(|plan| laid_out(font, layer, &plan)))
+}
+
+/// The font before a change, which says what gaps the rows of bases had ([`align_layer_after`]).
+pub struct Before<'a> {
+    font: &'a Font,
+    /// The glyphs that the change renamed.
+    renamed: Option<&'a Renamed>,
+    /// For the anchors of `font`; made for the first layer that asks.
+    cache: Option<AnchorCache>,
+}
+
+impl<'a> Before<'a> {
+    /// `font`, before a change that renamed no glyph.
+    pub fn new(font: &'a Font) -> Self {
+        Self { font, renamed: None, cache: None }
+    }
+
+    /// `font`, before a change that renamed the glyphs `renamed`.
+    pub(crate) fn renamed(font: &'a Font, renamed: &'a Renamed) -> Self {
+        Self { font, renamed: Some(renamed), cache: None }
+    }
+
+    /// The name that the glyph now called `name` had.
+    fn name_of<'n>(&self, name: &'n str) -> &'n str
+    where
+        'a: 'n,
+    {
+        self.renamed.and_then(|renamed| renamed.get(name)).map_or(name, String::as_str)
+    }
+
+    /// The gaps that stay in `row`, the bases in the row of `glyph`'s layer `layer`, by the shape index of the later base.
+    /// - A gap belongs to two neighbours. It stays between the same two glyphs, and only if nothing but alignment has moved
+    ///   one of them towards or away from the other since.
+    /// - It grows and shrinks with them where they and their distance were scaled alike, as when the units per em change.
+    /// - None from a layer that did not agree with itself ([`stored_gaps`]): it was out of date.
+    /// - None for a glyph that the change unlocked: its bases may have changed while it was locked, which looks like a gap.
+    fn gaps(&mut self, glyph: &Glyph, layer: &Layer, row: &[RowBase], data: &GlyphData) -> Option<BTreeMap<usize, f64>> {
+        let font = self.font;
+        let was = font.glyph(self.name_of(&glyph.name))?;
+        if was.info.locked && !glyph.info.locked {
+            return None;
+        }
+        let old = was.layers.iter().find(|l| l.id == layer.id)?;
+        let cache = self.cache.get_or_insert_with(|| AnchorCache::new(data));
+        let plan = plan_layer(font, was, old, cache).ok()??;
+        let old_row = row_of(old, &plan);
+        let gaps = stored_gaps(old, &plan, &old_row)?;
+        if gaps.iter().all(|gap| *gap == 0.0) {
+            return None;
+        }
+        let old_pairs: Vec<(&RowBase, &RowBase, f64)> =
+            old_row.iter().zip(old_row.iter().skip(1)).zip(gaps.iter().skip(1)).map(|((a, b), gap)| (a, b, *gap)).collect();
+        let mut out = BTreeMap::new();
+        let mut next = 0usize;
+        for (a, b) in row.iter().zip(row.iter().skip(1)).filter(|(_, b)| !b.joined) {
+            let names = (self.name_of(a.name), self.name_of(b.name));
+            let apart = b.stored - a.stored;
+            let gap_now = apart - (b.planned - a.planned);
+            let found = old_pairs.iter().enumerate().skip(next).find_map(|(at, (old_a, old_b, gap))| {
+                if (old_a.name, old_b.name) != names {
+                    return None;
+                }
+                let old_apart = old_b.stored - old_a.stored;
+                let unmoved = (apart - old_apart).abs() <= SAME;
+                // At the end of a drag the layer has been aligned already, once for each step of it.
+                let aligned = (gap_now - gap).abs() < ROUNDING;
+                if unmoved || aligned {
+                    return Some((at, *gap));
+                }
+                let scale = if old_a.advance > 0.0 { a.advance / old_a.advance } else { 1.0 };
+                let scaled = scale != 1.0 && (apart - old_apart * scale).abs() <= SCALED;
+                scaled.then_some((at, if *gap == 0.0 { 0.0 } else { gap_now }))
+            });
+            let Some((at, gap)) = found else { continue };
+            next = at.saturating_add(1);
+            if gap != 0.0 && gap > -a.advance {
+                out.insert(b.shape, gap);
+            }
+        }
+        Some(out)
+    }
+}
+
+/// A base in the row of a layer.
+struct RowBase<'a> {
+    shape: usize,
+    name: &'a str,
+    /// Its horizontal place in the layer, and in the layout of the layer without gaps.
+    stored: f64,
+    planned: f64,
+    /// How far it reaches along the row.
+    advance: f64,
+    /// `#exit` and `#entry` join it to the one before it.
+    joined: bool,
+}
+
+/// The bases in the row of `layer`, in shape order. `plan` is its layout without gaps.
+fn row_of<'a>(layer: &'a Layer, plan: &LayerPlan) -> Vec<RowBase<'a>> {
+    let bases = plan.parts.iter().filter(|p| p.in_row);
+    bases
+        .filter_map(|p| {
+            let Some(Shape::Component(c)) = layer.shapes.get(p.shape) else { return None };
+            let [a, b, _, _, stored, _] = c.affine().as_coeffs();
+            let [_, _, _, _, planned, _] = p.transform.affine().as_coeffs();
+            Some(RowBase { shape: p.shape, name: &c.glyph, stored, planned, advance: p.advance * a.hypot(b), joined: p.held.is_some() })
+        })
+        .collect()
+}
+
+/// The gap before each base in `row`, the row of `layer`: how much further from the base before it it stands than the advances have
+/// it, below 0 where it is closer. `None` when the layer is not what alignment and such gaps make of it: the first base
+/// stands elsewhere, a joined base is off its anchor, a base stands before the one it follows, a glyph is missing, or the
+/// width is not the end of the row.
+fn stored_gaps(layer: &Layer, plan: &LayerPlan, row: &[RowBase]) -> Option<Vec<f64>> {
+    let width = plan.width?;
+    if plan.parts.iter().any(|p| p.in_row && p.source.is_none()) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(row.len());
+    let mut before: Option<&RowBase> = None;
+    let mut off = 0.0;
+    for base in row {
+        let now = base.stored - base.planned;
+        let gap = if (now - off).abs() < ROUNDING { 0.0 } else { now - off };
+        if gap != 0.0 && (base.joined || before.is_none_or(|before| gap <= -before.advance)) {
+            return None;
+        }
+        out.push(gap);
+        (before, off) = (Some(base), now);
+    }
+    ((layer.width - width - off).abs() < ROUNDING).then_some(out)
+}
+
+/// [`align_layer_cached`] after a change: the gaps that the row of the layer had in the font `before` it stay ([`Before`]).
+pub fn align_layer_after(
+    before: &mut Before,
+    font: &Font,
+    glyph: &Glyph,
+    layer: &Layer,
+    cache: &mut AnchorCache,
+) -> Result<Option<Layer>, ComponentsError> {
+    Ok(plan_layer_after(before, font, glyph, layer, cache)?.and_then(|plan| laid_out(font, layer, &plan)))
+}
+
+/// [`plan_layer`] with the gaps that the row had in the font `before` the change.
+pub(crate) fn plan_layer_after(
+    before: &mut Before,
+    font: &Font,
+    glyph: &Glyph,
+    layer: &Layer,
+    cache: &mut AnchorCache,
+) -> Result<Option<LayerPlan>, ComponentsError> {
     let Some(plan) = plan_layer(font, glyph, layer, cache)? else { return Ok(None) };
+    if plan.parts.iter().filter(|p| p.in_row).skip(1).all(|p| p.held.is_some()) {
+        return Ok(Some(plan));
+    }
+    match before.gaps(glyph, layer, &row_of(layer, &plan), cache.data()) {
+        Some(gaps) if !gaps.is_empty() => layout_with(font, glyph, layer, cache, false, gaps),
+        _ => Ok(Some(plan)),
+    }
+}
+
+/// `layer` as `plan` lays it out; `None` when nothing would change.
+fn laid_out(font: &Font, layer: &Layer, plan: &LayerPlan) -> Option<Layer> {
     let moves = plan.parts.iter().any(|p| p.mode.is_some() && layer.shapes.get(p.shape).is_some_and(|s| !same_transform(s, &p.transform)));
     let resizes = plan.width.is_some_and(|w| w != layer.width);
     if !moves && !resizes {
-        return Ok(None);
+        return None;
     }
     let mut out = layer.clone();
     for p in plan.parts.iter().filter(|p| p.mode.is_some()) {
@@ -340,7 +698,7 @@ pub fn align_layer_cached(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut
         out.width = w;
         glyphcraft_model::guide_follow::follow_width(&mut out, before, glyphcraft_model::guide_follow::BothGuides::of(font));
     }
-    Ok(Some(out))
+    Some(out)
 }
 
 fn same_transform(shape: &Shape, t: &Transform) -> bool {
@@ -369,6 +727,9 @@ struct LayerFacts {
     components: usize,
     /// The components that are not painted pixels.
     parts: usize,
+    /// The layer is built from a recipe ([`crate::auto_layer`]) and holds components only. The recipe is all that says where
+    /// they stand, so alignment that is left to the layer places every category, as a forced one does.
+    automatic: bool,
 }
 
 impl LayerFacts {
@@ -381,32 +742,118 @@ impl LayerFacts {
                 parts += usize::from(!is_painted_pixel(c));
             }
         }
-        Self { has_paths, components, parts }
+        Self { has_paths, components, parts, automatic: !has_paths && layer_recipe(layer).is_some() }
+    }
+
+    /// The alignment of a component of the layer.
+    fn alignment(&self, c: &Component) -> Alignment {
+        if self.automatic && c.info.alignment == Alignment::Default { Alignment::Forced } else { c.info.alignment }
+    }
+
+    /// The alignment of the first component of `layer`, whose facts these are.
+    fn first(&self, layer: &Layer) -> Option<Alignment> {
+        layer.shapes.iter().find_map(|s| match s {
+            Shape::Component(c) if !is_painted_pixel(c) => Some(self.alignment(c)),
+            _ => None,
+        })
+    }
+
+    /// The layer holds one component and nothing drawn.
+    fn is_lone(&self) -> bool {
+        !self.has_paths && self.parts == 1
     }
 }
 
-fn mode_of(font: &Font, facts: &LayerFacts, c: &Component) -> Option<AlignMode> {
+/// How the settings align a component, whatever its category.
+fn mode_of(facts: &LayerFacts, c: &Component) -> Option<AlignMode> {
     match c.info.alignment {
         Alignment::Disabled => None,
-        Alignment::Forced => Some(AlignMode::Full),
-        Alignment::Horizontal => Some(AlignMode::Horizontal),
         Alignment::Default if facts.has_paths => None,
-        Alignment::Default if facts.parts == 1 && is_number(font, &c.glyph) => Some(AlignMode::Horizontal),
-        Alignment::Default => Some(AlignMode::Full),
+        Alignment::Horizontal => Some(AlignMode::Horizontal),
+        Alignment::Default | Alignment::Forced if facts.is_lone() => Some(AlignMode::Horizontal),
+        Alignment::Default | Alignment::Forced => Some(AlignMode::Full),
     }
 }
 
-/// Whether the glyph called `name` has the category Number: its stored category, else the
-/// built-in glyph data's.
-fn is_number(font: &Font, name: &str) -> bool {
-    let Some(g) = font.glyph(name) else { return false };
-    if let Some(category) = g.info.category.as_deref() {
-        return category == "Number";
+/// What a component is to alignment, by the category of its glyph.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Letter,
+    Number,
+    /// A glyph without a category. It counts as a letter, or as a mark when it has an anchor to attach with.
+    Unknown,
+    /// Punctuation, a mark, a symbol, a category of the designer's, or a part without a category: a name that begins
+    /// with an underscore.
+    Other,
+}
+
+/// The [`Kind`] of the glyph called `name`: by its category in the font, else by `data`.
+pub(crate) fn kind_of(font: &Font, data: &GlyphData, name: &str) -> Kind {
+    let stored = font.glyph(name).is_some_and(|g| g.info.category.is_some());
+    match category_of(font, data, name) {
+        Some(Category::Letter) => Kind::Letter,
+        Some(Category::Number) => Kind::Number,
+        None if !stored && !name.starts_with('_') => Kind::Unknown,
+        _ => Kind::Other,
     }
-    glyphcraft_model::glyphdata::GlyphData::new()
-        .ok()
-        .and_then(|data| data.lookup(name, &g.unicodes).category)
-        .is_some_and(|c| c.value == glyphcraft_model::glyphdata::Category::Number)
+}
+
+/// The ends of glyph names whose figures all have one width.
+const ONE_WIDTH: [&str; 4] = ["tf", "tosf", "tnum", "full"];
+
+/// Whether the number that `glyph`'s layer `layer` is made of has a width of its own there: a metrics key other than an
+/// offset, or a name that says all figures of its kind are of one width.
+fn has_own_metrics(glyph: &Glyph, layer: &Layer) -> bool {
+    glyph.name.split('.').skip(1).any(|end| ONE_WIDTH.contains(&end)) || crate::metrics::has_keys(glyph, layer)
+}
+
+/// The number that is all there is on `layer`, with its alignment left to the layer.
+fn lone_number<'a>(font: &Font, data: &GlyphData, layer: &'a Layer) -> Option<(usize, &'a Component)> {
+    let facts = LayerFacts::of(layer);
+    let mut parts = layer.shapes.iter().enumerate().filter_map(|(i, s)| match s {
+        Shape::Component(c) if !is_painted_pixel(c) => Some((i, c)),
+        _ => None,
+    });
+    let (at, c) = parts.next().filter(|_| facts.is_lone())?;
+    (facts.alignment(c) == Alignment::Default && kind_of(font, data, &c.glyph) == Kind::Number).then_some((at, c))
+}
+
+/// The number, by shape index, that is all there is on a layer in both fonts and that a width of its own ([`has_own_metrics`]) kept
+/// from being aligned in the first one but not in the second. Each font comes with the glyph and the layer. A glyph with another
+/// name counts as the same one while the place and the width are the same. None where an offset key took the other key's place:
+/// it asks alignment for the width.
+pub(crate) fn freed_number(data: &GlyphData, was: (&Font, &Glyph, &Layer), now: (&Font, &Glyph, &Layer)) -> Option<usize> {
+    if !has_own_metrics(was.1, was.2) || has_own_metrics(now.1, now.2) || crate::metrics::offsets(now.1, now.2) != (0.0, 0.0) {
+        return None;
+    }
+    let ((_, before), (at, after)) = (lone_number(was.0, data, was.2)?, lone_number(now.0, data, now.2)?);
+    let same_place = before.transform == after.transform && was.2.width == now.2.width;
+    (same_place || (was.1.name == now.1.name && before.glyph == after.glyph)).then_some(at)
+}
+
+/// How far to the right the italic angle brings the component that is all there is on `layer`; 0 where it brings nothing.
+pub(crate) fn lone_lean(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer) -> f64 {
+    if !LayerFacts::of(layer).is_lone() {
+        return 0.0;
+    }
+    let mut parts = layer.shapes.iter().filter_map(|s| match s {
+        Shape::Component(c) if matches!(c.info.alignment, Alignment::Default | Alignment::Forced) => Some(c),
+        _ => None,
+    });
+    parts.next().map_or(0.0, |c| {
+        let [.., y] = c.affine().as_coeffs();
+        lean(font, data, glyph, layer, y)
+    })
+}
+
+/// How far to the right the italic angle brings a component that stands `y` above the baseline, on the font's grid.
+fn lean(font: &Font, data: &GlyphData, glyph: &Glyph, layer: &Layer, y: f64) -> f64 {
+    let angle = font.master(&layer.master).ok().and_then(|m| glyph_italic_angle(font, m, Some(glyph), Some(data))).unwrap_or(0.0);
+    if angle == 0.0 || y == 0.0 {
+        return 0.0;
+    }
+    let grid = &font.info.settings;
+    round_to_grid(y * angle.to_radians().tan(), grid_step(grid.grid_length.unwrap_or(1.0), grid.grid_sub_division.unwrap_or(1.0)))
 }
 
 /// One component as the layout leaves it.
@@ -415,8 +862,13 @@ pub(crate) struct Planned {
     /// `None`: not aligned, the stored transform is kept.
     pub(crate) mode: Option<AlignMode>,
     pub(crate) transform: Transform,
-    /// Placed as a base (not attached through an anchor).
-    pub(crate) base: bool,
+    /// The width of its glyph there.
+    advance: f64,
+    /// Stands in the row of bases, which gives the width.
+    pub(crate) in_row: bool,
+    /// It is aligned: it stands in the row or on an anchor, or is a mark that waits for one. A mark that waits releases the
+    /// letters beside it all the same.
+    aligned: bool,
     /// A mark that found no anchor to attach to, or a painted pixel: left where it is, not a base.
     pub(crate) unattached: bool,
     /// Where the anchor pair of an attached component puts it, aligned or not.
@@ -470,32 +922,73 @@ struct Chain {
     start: f64,
     /// Where its leftmost advance box starts as laid out.
     left: f64,
-    /// Its first base is not aligned, so the chain stays with it.
+    /// Its first base is not in the row, so the chain stays with it.
     fixed: bool,
 }
 
 /// [`plan_layer`]; with `always` also for a layer none of whose components is aligned.
 fn layout(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache, always: bool) -> Result<Option<LayerPlan>, ComponentsError> {
-    let Some((plan, chains)) = lay_out(font, glyph, layer, cache, always, &[])? else { return Ok(None) };
-    // How far a chain reaches left of its start is known once it is laid out. What attaches or
-    // joins to what depends on names alone, so the second run finds the same chains.
-    let shifts: Vec<f64> = chains.iter().map(|c| if c.fixed { 0.0 } else { (c.start - c.left).max(0.0) }).collect();
-    if shifts.iter().all(|s| *s <= SAME) {
-        return Ok(Some(plan));
-    }
-    Ok(lay_out(font, glyph, layer, cache, always, &shifts)?.map(|(plan, _)| plan))
+    layout_with(font, glyph, layer, cache, always, BTreeMap::new())
 }
 
-/// One run of [`layout`], with the chains it found; the first base of chain `i` is put `shifts[i]`
-/// to the right of where the bases before it end.
-fn lay_out(
+/// [`layout`] with `gaps` in the row ([`Known::gaps`]).
+fn layout_with(
     font: &Font,
     glyph: &Glyph,
     layer: &Layer,
     cache: &mut AnchorCache,
     always: bool,
-    shifts: &[f64],
-) -> Result<Option<(LayerPlan, Vec<Chain>)>, ComponentsError> {
+    gaps: BTreeMap<usize, f64>,
+) -> Result<Option<LayerPlan>, ComponentsError> {
+    let mut known = Known { by_hand: has_part_by_hand(layer), gaps, ..Known::default() };
+    let Some(mut run) = lay_out(font, glyph, layer, cache, always, &known)? else { return Ok(None) };
+    if !run.joined_on.is_empty() {
+        known.joined_on = std::mem::take(&mut run.joined_on);
+        let Some(again) = lay_out(font, glyph, layer, cache, always, &known)? else { return Ok(None) };
+        run = again;
+    }
+    // What is let go is known once the anchors of the whole layer are; it releases the letters before it too.
+    if run.lets_go && !known.by_hand {
+        known.by_hand = true;
+        let Some(again) = lay_out(font, glyph, layer, cache, always, &known)? else { return Ok(None) };
+        run = again;
+    }
+    let Run { plan, chains, .. } = run;
+    // How far a chain reaches left of its start is known once it is laid out. What attaches or
+    // joins to what depends on names alone, so every run finds the same chains.
+    known.shifts = chains.iter().map(|c| if c.fixed { 0.0 } else { (c.start - c.left).max(0.0) }).collect();
+    if known.shifts.iter().all(|s| *s <= SAME) {
+        return Ok(Some(plan));
+    }
+    Ok(lay_out(font, glyph, layer, cache, always, &known)?.map(|run| run.plan))
+}
+
+/// What is known before one run of [`layout`]: the gaps, and what the runs before it found.
+#[derive(Default)]
+struct Known {
+    /// A component is placed by hand or let go.
+    by_hand: bool,
+    /// The components that nothing before them holds and that the next one joins by `#exit` and `#entry`: they begin a
+    /// chain, and none of them is let go.
+    joined_on: HashSet<usize>,
+    /// How far to the right of where the bases before it end the first base of each chain is put.
+    shifts: Vec<f64>,
+    /// How far from the end of the bases before it a base in the row begins, by shape index; 0 for one that is not here.
+    gaps: BTreeMap<usize, f64>,
+}
+
+/// What one run of [`layout`] gives.
+struct Run {
+    plan: LayerPlan,
+    chains: Vec<Chain>,
+    /// The components it let go that the next one joins ([`Known::joined_on`]).
+    joined_on: HashSet<usize>,
+    /// A component is let go. Anchor names and categories decide it, so every run says the same.
+    lets_go: bool,
+}
+
+/// One run of [`layout`].
+fn lay_out(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache, always: bool, known: &Known) -> Result<Option<Run>, ComponentsError> {
     if alignment_off(font) {
         return Ok(None);
     }
@@ -508,15 +1001,14 @@ fn lay_out(
         .iter()
         .enumerate()
         .filter_map(|(i, s)| match s {
-            Shape::Component(c) => Some((i, c, mode_of(font, &facts, c))),
+            Shape::Component(c) => Some((i, c, mode_of(&facts, c))),
             _ => None,
         })
         .collect();
     if !always && modes.iter().all(|(_, _, m)| m.is_none()) {
         return Ok(None);
     }
-    let derives_width = !facts.has_paths;
-    let (left, right) = if derives_width { crate::metrics::offsets(glyph, layer) } else { (0.0, 0.0) };
+    let (left, right) = if !facts.has_paths { crate::metrics::offsets(glyph, layer) } else { (0.0, 0.0) };
     let bad = || ComponentsError::BadPlacement { glyph: glyph.name.clone() };
 
     let mut anchors_of: HashMap<(&str, &str), Arc<[EffectiveAnchor]>> = HashMap::new();
@@ -526,8 +1018,13 @@ fn lay_out(
     let mut chains: Vec<Chain> = Vec::new();
     let mut targets = clusters.iter().map(HashMap::len).sum::<usize>();
     let mut work = targets;
-    let mut pen = left;
+    // The end of the row, and whether a base that is not in it has ended it.
+    let (mut pen, mut row_ended) = (left, false);
     let mut parts = Vec::with_capacity(modes.len());
+    let mut lets_go = false;
+    // The base the last cluster began with, when it is let go.
+    let mut last_let_go: Option<usize> = None;
+    let mut joined_on = HashSet::new();
     for (shape, c, mode) in modes {
         if c.transform.numbers().iter().any(|v| !v.is_finite()) {
             return Err(bad());
@@ -587,7 +1084,21 @@ fn lay_out(
             .zip(local.iter().find(|(n, _)| n == "#entry").map(|(_, p)| *p));
         // A mark after a base that offers none of its anchors is left where it is rather than set
         // after the base as another letter (`components.underscoreAnchorSnapsToPlainAnchor`).
-        let unattached = painted || (attach.is_none() && joined.is_none() && !clusters.is_empty() && is_mark(&local));
+        let loose = !painted && attach.is_none() && joined.is_none() && !known.joined_on.contains(&shape);
+        let kind = mode.filter(|_| loose).map(|_| cache.kind(font, &c.glyph));
+        let marks = is_mark(&local);
+        let unattached = painted || (loose && !clusters.is_empty() && marks && !matches!(kind, Some(Kind::Letter | Kind::Number)));
+        let alignment = facts.alignment(c);
+        let let_go = alignment == Alignment::Default
+            && match kind {
+                Some(Kind::Other) => true,
+                Some(Kind::Unknown) => marks,
+                Some(Kind::Number) => facts.is_lone() && has_own_metrics(glyph, layer),
+                Some(Kind::Letter) | None => false,
+            };
+        lets_go |= let_go;
+        let leans = facts.is_lone() && matches!(alignment, Alignment::Default | Alignment::Forced);
+        let lean = if leans { lean(font, cache.data(), glyph, layer, stored_y) } else { 0.0 };
         let held = match (&attach, joined) {
             (Some((_, own, target, name)), _) => {
                 let at = Point::new(target.at.x - own.x, target.at.y - own.y);
@@ -599,7 +1110,7 @@ fn lay_out(
             }
             (None, None) => None,
         };
-        let (tx, ty, cluster_at, is_base) = match attach {
+        let (tx, ty, cluster_at, in_row) = match attach {
             Some((cluster, own, target, _)) => {
                 let (x, y) = match mode {
                     Some(AlignMode::Full) => (target.at.x - own.x, target.at.y - own.y),
@@ -610,30 +1121,43 @@ fn lay_out(
             }
             None if unattached => (stored_x, stored_y, None, false),
             None => {
+                let in_row = !row_ended && mode.is_some() && !let_go && (joined.is_some() || joins_row(alignment, known.by_hand));
+                row_ended = !in_row;
+                if mode.is_some() && joined.is_some() {
+                    joined_on.extend(last_let_go);
+                }
+                last_let_go = let_go.then_some(shape);
+                if in_row && joined.is_none() {
+                    pen += known.gaps.get(&shape).copied().unwrap_or(0.0);
+                }
                 let x = match (mode, joined) {
-                    (None, _) => stored_x,
                     (Some(_), Some((exit, entry))) => exit.at.x - entry.x,
-                    (Some(_), None) => pen + shifts.get(chains.len()).copied().unwrap_or(0.0) + (-a * width).max(0.0),
+                    _ if !in_row => stored_x,
+                    _ => pen + known.shifts.get(chains.len()).copied().unwrap_or(0.0) + (-a * width).max(0.0) + lean,
                 };
                 let y = match (mode, joined) {
                     (Some(AlignMode::Full), Some((exit, entry))) => exit.at.y - entry.y,
-                    (Some(AlignMode::Full), None) if d >= 0.0 => 0.0,
+                    (Some(AlignMode::Full), None) if in_row && d >= 0.0 => 0.0,
                     _ => stored_y,
                 };
-                let box_start = x + (a * width).min(0.0);
+                let box_start = x - if in_row { lean } else { 0.0 } + (a * width).min(0.0);
                 let box_end = box_start + width * a.hypot(b);
                 match chains.last_mut().filter(|_| mode.is_some() && joined.is_some()) {
                     Some(chain) => {
                         chain.left = chain.left.min(box_start);
-                        pen = pen.max(box_end);
+                        if in_row {
+                            pen = pen.max(box_end);
+                        }
                     }
                     None => {
-                        chains.push(Chain { start: pen, left: box_start, fixed: mode.is_none() });
-                        pen = box_end;
+                        chains.push(Chain { start: pen, left: box_start, fixed: !in_row });
+                        if in_row {
+                            pen = box_end;
+                        }
                     }
                 }
                 clusters.push(Cluster::new());
-                (x, y, Some(clusters.len().saturating_sub(1)), true)
+                (x, y, Some(clusters.len().saturating_sub(1)), in_row)
             }
         };
         let (tx, ty) = (keep_if_same(tx, stored_x), keep_if_same(ty, stored_y));
@@ -651,10 +1175,23 @@ fn lay_out(
             }
         }
         let transform = if mode.is_some() { with_translation(&c.transform, tx, ty) } else { c.transform };
+        let aligned = mode.is_some() && (in_row || held.is_some() || unattached);
         let source = base_glyph.zip(base_layer).map(|(g, l)| (g.name.clone(), l.id.clone()));
-        parts.push(Planned { shape, mode, transform, base: is_base, unattached, attached, held, source, located: located.map(|(.., at)| at) });
+        parts.push(Planned {
+            shape,
+            mode,
+            transform,
+            advance: width,
+            in_row,
+            aligned,
+            unattached,
+            attached,
+            held,
+            source,
+            located: located.map(|(.., at)| at),
+        });
     }
-    let width = if derives_width {
+    let width = if !facts.has_paths && parts.iter().any(|p| p.in_row) {
         let w = keep_if_same(pen + right, layer.width);
         if !in_range(w) {
             return Err(bad());
@@ -663,7 +1200,7 @@ fn lay_out(
     } else {
         None
     };
-    Ok(Some((LayerPlan { parts, width }, chains)))
+    Ok(Some(Run { plan: LayerPlan { parts, width }, chains, joined_on, lets_go }))
 }
 
 /// The plain anchors stored on `layer` itself, by name.

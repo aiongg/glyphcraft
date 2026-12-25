@@ -144,6 +144,16 @@ result and the others still run. MCP's `run_queries` tool takes the same.
 method the server answers, with its params and result in one line each as this page gives them, and `names`, the
 bare names. A method the host adds beyond these has null `params` and `result`.
 
+### Naming an open font
+
+Commands that work on another open font (Compare Fonts, Overlay Fonts, Merge Fonts to Masters, Export with Profiles…)
+take it by its reference: the text `document:` and the `id` that `document.inspect` gives, such as `document:12`. A
+reference keeps meaning that font whatever is opened, closed or renamed, and is refused once the font was closed. A
+title or the path the font was opened from is taken as well, and is refused with the candidates when two open fonts have
+it; so is, where the command's params say `index`, the font's position in `document.inspect`, which moves when a font
+before it is closed. Ids count from 1 in every session, so a macro and the log hold the path or title instead; a font
+never saved is `Untitled` there, which in another session is whatever font has that title.
+
 ### Live previews without a window
 
 A client previews a command the way a dialog or a drag does: the font changes on screen with each new value, and
@@ -186,9 +196,9 @@ every command a dialog can run when it opens. In the running app `dialog.open` o
 
 | Method | Params | Result |
 |---|---|---|
-| `engine.execute` | `{command, params?}` | runs any engine or UI command; the command's own result |
+| `engine.execute` | `{command, params?}` | runs any engine or UI command; the command's own result. The steps of a `command.batch`, macro, action set, macro text or script module, and the `commands` of `font.addVariation`, are engine commands only. A run with a step that the window runs itself is refused before its first step, also when the step stands in a batch or macro among the steps, and the error names the step; send that one by itself. These are `view.selectMaster`, `layers.select`, `view.newTab`, `path.editBackground`, `preview.setInstance` and the other settings of the previews, `tabs.list`, `view.getDisplayOptions`, any UI command but the on/off switches and the sample strings, and every command that works on the tab that shows because its parameters name none: `editView.insertText`, `editView.pasteText`, `editView.layout`, `kerning.setMode` and the others that take a `tab`, sent without it, and `preview.line` and `preview.render` without the text (`text`, `glyphs`) or without what it is drawn in (`master`, `instance`, `location` …). By themselves these get the window's tab, with its text, master, layers, features and previews. Four are refused by themselves too, with the reason: `editView.pointer` and `editView.key` (send `ui.pointer` and `ui.key`), `editView.storeDisplayStrings` without `tabs` (the window stores its tabs' texts as it saves) and `editView.openDisplayStrings` (the window opens them with their file). With a `tab` the text commands work on a text that the engine keeps under that name and the window does not show, as they do by themselves. The `window:…` ids in their replies are the window's own tabs: by itself a text command takes that of the tab that shows and is refused for another, and in a run such a step is refused. A step that only shows as the run goes on (an earlier step's result names it, an earlier step writes the macro, or a script module inside the run gives it) is refused at its turn, and the run is undone |
 | `engine.commands` | `{pattern?, detail?}` | `{commands: [{id, label, menu, shortcut, params, query, enabled, disabled_reason?}]}`; UI commands carry `ui: true`. With `detail: true` each entry also has `paramKeys: [{name, optional, type, alternative?, choices?, default?}]` (`alternative: true`: a call gives one of the keys the doc joins with `|` or `or`), `resultKeys: [{name, optional}]` and `inputSchema` (JSON Schema, draft 2020-12; `required` lists the keys without `?` that have no alternative, `additionalProperties` is true) |
-| `document.inspect` | | `{documents: [{index, id, active, title, path, modified, revision, familyName, glyphs, masters, undo, redo, undoCount, redoCount, canUndo, canRedo, viewOnly, format, face}], active, interaction: {label, document} \| null, dialog: {session, id, title, document} \| null, projects, activeProject}`: `id` is the `document` of the events; `format` is `glyphcraft`, `glyphs`, `glyphspackage`, `ufo`, `ufoz`, `designspace` or `binary` (as `file.open` gives it); `undo` and `redo` hold at most the newest 100 labels, `undoCount` and `redoCount` the full numbers of steps (`edit.history` lists more); `viewOnly` is true when Save has no format to write back (a compiled font); `face` is the collection member a document was opened from, else null; `interaction` is the running live preview or drag; `projects` and `activeProject` are `project.list`'s `projects` and `active` |
+| `document.inspect` | | `{documents: [{index, id, active, title, path, modified, revision, familyName, glyphs, masters, undo, redo, undoCount, redoCount, canUndo, canRedo, viewOnly, format, face}], active, interaction: {label, document} \| null, dialog: {session, id, title, document} \| null, projects, activeProject}`: `id` is the `document` of the events, and `document:<id>` the reference that commands take ([Naming an open font](#naming-an-open-font)); `format` is `glyphcraft`, `glyphs`, `glyphspackage`, `ufo`, `ufoz`, `designspace` or `binary` (as `file.open` gives it); `undo` and `redo` hold at most the newest 100 labels, `undoCount` and `redoCount` the full numbers of steps (`edit.history` lists more); `viewOnly` is true when Save has no format to write back (a compiled font); `face` is the collection member a document was opened from, else null; `interaction` is the running live preview or drag; `projects` and `activeProject` are `project.list`'s `projects` and `active` |
 | `ui.inspect` | | the UI state: `selected_glyphs`, `tabs` (each `{id, glyphs, edited, view: {scale, center}, selection, focus, selection_glyph}`: `selection` and the path `focus` belong to the glyph `selection_glyph`), `active_tab` (an index into `tabs`; `null` while Font View shows), `editing` (the edited glyph's name), `closed_tabs`, `display` (the View toggles), `show_palette`, `canvas_size`, `status`, `pendingInput` (window input events not yet drawn), `windows` (the app's OS windows with their rects in main-window points; see [Window input](#window-input)) |
 | `ui.menu.list` | | the menu tree: `[{title, items: [{command, params?, label, path, shortcut, enabled, disabled_reason?, checked?, alternate?, alternateOf?}]}]`. `params` is there for a row that gives its command some: pass it on to `ui.menu.invoke`. A row with an Option alternate names its command in `alternate`; the alternate follows as an item of its own, with `alternateOf` naming the row: what the row reads and runs while Alt is held |
 | `ui.menu.invoke` | `{command, params?}` | runs a menu item as a click on it does, and returns the command's result: a command with a dialog fired without parameters opens the dialog on the selection and returns `{dialog}`; Close and Quit with unsaved work ask about it and return null; the follow-up question its result asks (a pasted outline outside the glyph, imported files without a glyph) opens as a dialog; an Option alternate (`alternateOf` in `ui.menu.list`) is invoked by its own id, as a click with Alt held; an id that is in no menu is an error |
@@ -198,7 +208,7 @@ every command a dialog can run when it opens. In the running app `dialog.open` o
 | `ui.tool.list` | | the pointer tools (the command `tool.list`): `{active, tools: [{id, label, shortcut, group}]}` |
 | `ui.pointer` | `{events: [{kind, x, y, space?, mods?}]}` | drives the active tool like the mouse; see below |
 | `ui.key` | `{key, shift?, alt?, cmd?, ctrl?, action?}` | a key as the keyboard gives it; see below |
-| `ui.text` | `{text}` | types as the keyboard does, at most 4,096 characters: into the open dialog's field that has the keyboard, else into the text field that has it, in the window that has the keyboard (a floating panel's OS window after a `ui.click` in it), at the next frame (`{field: true}`); else, in text mode, into the tab's text at the cursor (`{typed: true}`); otherwise it types nothing (`{typed: false}`) |
+| `ui.text` | `{text}` | types as the keyboard does, at most 4,096 characters: into the open dialog's field that has the keyboard, else into the text field that has it, in the window that has the keyboard (a floating panel's OS window after a `ui.click` in it), at the next frame (`{field: true}`); else nothing while a dialog waits for an answer (`{typed: false, dialog: true}`); else, in text mode, into the tab's text at the cursor (`{typed: true}`); otherwise it types nothing (`{typed: false}`) |
 | `ui.dialog.inspect` | | the open dialog: `{open, dialog, title, command, mode: "preview" \| "runOnOk", message, tabs, fields: [{id, label, kind, value, focused, min?, max?, choices?, labels?, default, doc}], editing, params, error, actions, buttons, captions: {ok, cancel}, canChooseFolder}`; a dialog with a third button lists its id in `buttons` (`["ok", "replace", "cancel"]`) and its caption in `captions`; `{open: false}` when none is. `tabs` (`[{id, tab, label, active}]`) and `actions` (`[{id, label, command}]`) are `null` when the dialog has none |
 | `ui.dialog.set` | `{field, value}` | gives a field of the open dialog a value and previews it; a number field also takes text. The `ui.dialog.inspect` reply |
 | `ui.dialog.confirm` | | OK: the preview becomes one undo step, `{confirmed, changed, command, params}`; in a `runOnOk` dialog the command runs once, `{confirmed, command, params, result}`, and a failure keeps the dialog open |
@@ -231,10 +241,11 @@ every command a dialog can run when it opens. In the running app `dialog.open` o
 
 | Key | Holds |
 |---|---|
-| `display` | the View toggles, by the names above: `nodes`, `nodesInBackground`, `extraNodes`, `pathDirection`, `metrics`, `metricsNames`, `info`, `background`, `guides`, `boundingBox`, `annotations`, `fillPreview`, `anchors`, `groupMembers`, `hints`, `masterCompatibility`, `keepLayerSelectionInSync`, `showImage` |
+| `display` | the View toggles, by the names above: `nodes`, `nodesInBackground`, `extraNodes`, `pathDirection`, `metrics`, `metricsNames`, `alignmentZones`, `info`, `background`, `guides`, `boundingBox`, `annotations`, `fillPreview`, `anchors`, `groupMembers`, `hints`, `masterCompatibility`, `keepLayerSelectionInSync`, `showImage` |
 | `switches` | every menu row that turns something on or off, by command id, and whether it is on (the row's check mark) |
 | `selectedGlyphs` | Font View's selection, in the order it was made |
 | `editing` | the edited glyph while an Edit View tab shows, else `null` |
+| `placed` | what is open in place inside a letter: `{in, path, glyph, by}`, the letter, the way to the component as `{shape: index}` or `{hint: index}` for each level, the glyph that is edited, and the affine (6 numbers) from its units to the letter's; else `null` |
 | `interaction` | the label of the interaction in progress (a drag, a previewing dialog), else `null` |
 | `dialog` | the open form dialog's id, else `null`; `ui.dialog.inspect` has its fields |
 | `transform` | the Transformations panel's settings, as `transform.getSettings` returns them |
@@ -243,7 +254,8 @@ every command a dialog can run when it opens. In the running app `dialog.open` o
 Five read-only commands return the same state through `engine.execute`: `editView.getText` (the `editText` reply),
 `editView.getFeatures` (the Features menu), `fontView.getState`, `transform.getSettings` and `view.getDisplayOptions`
 (every edit view switch, `metricsBeamY` and `guideOpacity`, which a session without a window answers too, with the
-window's showing tab, zoom, centre, `palette`, `direction` and `previewFeatures`). They change nothing.
+window's showing tab, zoom, centre, `palette`, `direction` and `previewFeatures`). They change nothing, and
+answer for the window by themselves only: as steps of a batch or macro they are refused.
 
 ### Pointer and keys
 
@@ -347,8 +359,8 @@ gesture. Without parameters it reads the state.
 `showHints`, `showImage`, `masterCompatibility` and the four of `suggest` follow the session's view switches
 (`view.lockOutline` and the rest of `view.getDisplayOptions`) until one is given here: true or false holds for these
 tools alone, and null follows the session again. `lockOutline`, `tunniLines` and `boundingBox` are off in a new session. `reference` is the
-Rotate and Scale tools' reference point, `[x, y]` in font units, or null; it is the session's, the same value as
-`transform.setOrigin`'s `point`. `ttDirection` is `vertical` or
+point placed for the Rotate and Scale tools, `[x, y]` in font units, or null; it is the session's, the same value as
+`transform.setOrigin`'s `point`, and giving it makes it the origin. Those tools go about the session's origin, whatever its mode. `ttDirection` is `vertical` or
 `horizontal`, the TrueType Instructor's direction; it and `hoiAxis` follow the session (`hint.tt.toggleDirection`,
 `hoi.selectAxis`) until one is given here, and null follows it again. `showImage` (true at the start) is View › Show Image: while it is
 off, a placed image takes presses only on a side with no paths and no components. `masterCompatibility` (false at
@@ -369,8 +381,8 @@ in `options`.
 `origin` (`[x, y]`, where the font origin sits on screen), `size` (`[width, height]` of the canvas in screen points;
 the Zoom tool's rectangle needs it, and without it that zoom does nothing) and `display` (the same switches as
 `options`). The tools measure their hit distance (6 points), snap distance (4 points) and drag threshold (3 points)
-on screen at that scale. A click with the Rotate or Scale tool places the reference point (`options.reference`), as
-the window's Palette does.
+on screen at that scale. A click with the Rotate or Scale tool places the reference point (`options.reference`) and
+makes it the origin, as in the window.
 
 Before the tool, the pointer reaches the edited side's placed image and the gradient knobs of selected full-colour
 paths, as in the window: a Select-tool press on a knob drags it (`attributes.setGradientPosition`); a press on the
@@ -467,13 +479,13 @@ and values are cut at 500 characters.
 
 | Key | Value |
 |---|---|
-| `id` | the element's id, 16 hexadecimal digits: the same from frame to frame while it shows |
+| `id` | the element's id, 16 hexadecimal digits: the same from frame to frame while it shows, also while a number field is typed in, which turns its role from `spinButton` to `textInput` |
 | `window` | `main`, or the OS window's id |
 | `role` | such as `button`, `textInput`, `spinButton`, `checkBox`, `tab`, `label` |
 | `label` | its name, in the language of the window; `""` when it has none |
 | `english` | only while the window shows in another language: the English of `label`, where it has one |
 | `value` | its text or number, when it has one |
-| `in` | the label of the nearest labelled element around it |
+| `in` | the label of the nearest labeled element around it |
 | `rect` | `[x0, y0, x1, y1]` in main-window points; `null` while its window has not reported where it is |
 | `visible` | whether part of it shows: `false` when it is scrolled or clipped away |
 | `enabled`, `focused`, `selected`, `expanded` | its states; the last three only where they apply |
@@ -491,7 +503,8 @@ input did takes several rounds of frames and is answered after the last:
   its text selected and replaced, and Tab commits it; a list of suggestions the typing opened is
   closed first with Escape, so the text stays as given. Nothing is typed, and the request fails,
   when the click did not give the field the keyboard. Line breaks are taken by multi-line fields
-  only; other control characters are refused.
+  only; other control characters are refused. The Tab can open the next number field for typing:
+  it is a `textInput` then, with the id it had.
 - `set: "choice"`: `value` is the label of an option, in any case where only one matches. The list
   opens and the option is clicked; one that is not in view is typed first, which brings it there.
   `{changed: false}` when it is chosen already. A label the list does not show is refused with the
@@ -521,7 +534,7 @@ without a leading `show`, `set` or `toggle`, first letter lower case.
 | Keys | Switch |
 |---|---|
 | `nodes`, `nodesInForeground`, `nodesInBackground`, `extraNodes`, `pathDirection` | Show Nodes and its submenu |
-| `metrics`, `metricsNames`, `info`, `background`, `guides`, `boundingBox`, `annotations`, `anchors`, `hints`, `image`, `groupMembers`, `masterCompatibility` | the View menu's Show items |
+| `metrics`, `metricsNames`, `alignmentZones`, `info`, `background`, `guides`, `boundingBox`, `annotations`, `anchors`, `hints`, `image`, `groupMembers`, `masterCompatibility` | the View menu's Show items |
 | `fillPreview`; `outline` | Fill Preview; `outline: true` is Fill Preview off |
 | `tunniLines`, `curveTension`, `curveLength`, `indexes`, `detailsAcrossGlyphs`, `lockOutline`, `metricsBeam`, `stemWidths`, `counterWidths`, `cornerAngles`, `quickMeasurement`, `measurementLine`, `spacingCutOff` | the editing aids |
 | `suggestHandles`, `suggestLines`, `suggestDistance`, `suggestStems` | the suggestions |

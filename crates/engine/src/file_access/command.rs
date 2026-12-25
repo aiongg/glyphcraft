@@ -244,7 +244,8 @@ impl Checker<'_> {
                 Ok(())
             }
             (FileForm::Document, Value::String(text)) => {
-                if !self.open.contains(&text.as_str()) {
+                // A reference is never a path: the command finds the font, or refuses it.
+                if crate::doc_ref::id_in(text).is_none() && !self.open.contains(&text.as_str()) {
                     *text = self.path(key, text)?;
                 }
                 Ok(())

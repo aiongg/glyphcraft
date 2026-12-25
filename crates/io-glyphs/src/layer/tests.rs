@@ -17,7 +17,11 @@ fn read(text: &str, version: u32) -> Layer {
 }
 
 fn write(l: &Layer, version: u32) -> String {
-    let v = if version == 2 { crate::v2::write_layer(l, "test").unwrap() } else { crate::write_layer(l, "test", version).unwrap() };
+    let v = if version == 2 {
+        crate::v2::write_layer(l, "test").unwrap()
+    } else {
+        crate::write_layer(l, &crate::layer::read_axes(&l.info.attrs), "test", version).unwrap()
+    };
     let mut out = String::new();
     openstep::write_value(&mut out, &v, dialect(version));
     out
@@ -122,8 +126,8 @@ fn each_field_reads_in_version_3() {
     assert!(l.extra.is_empty(), "left over: {:?}", l.extra);
     let i = &*l.info;
     assert_eq!(i.name.as_deref(), Some("Apr 1 24"));
-    assert_eq!(i.attrs.coordinates, [Some(550.0), Some(100.0)]);
-    assert_eq!(i.attrs.axis_rules, [AxisRule { min: Some(155.0), max: Some(600.0) }]);
+    assert_eq!(i.attrs.coordinates, glyphcraft_model::PerAxis::as_read(vec![Some(550.0), Some(100.0)]));
+    assert_eq!(i.attrs.axis_rules, glyphcraft_model::PerAxis::as_read(vec![AxisRule { min: Some(155.0), max: Some(600.0) }]));
     assert_eq!(i.attrs.color_palette, Some(PaletteEntry::Index(2)));
     assert_eq!(i.attrs.smart_poles, [SmartPole { property: "Width".into(), top: true }, SmartPole { property: "height".into(), top: false }]);
     assert_eq!((i.vert_width, i.vert_origin), (Some(780.0), Some(128.0)));
@@ -151,7 +155,7 @@ fn each_field_reads_in_version_3() {
 fn version_4_coordinates_may_use_the_masters_value() {
     let text = "{\nassociatedMasterId = m01;\nattr = {\ncoordinates = (\n\"-\",\n120,\n);\n};\nlayerId = L1;\nvisible = 1;\nwidth = 600;\n}";
     let (l, written) = round_trip(text, 4);
-    assert_eq!(l.info.attrs.coordinates, [None, Some(120.0)]);
+    assert_eq!(l.info.attrs.coordinates, glyphcraft_model::PerAxis::as_read(vec![None, Some(120.0)]));
     assert!(l.info.visible);
     assert_eq!(written, text);
     // A dash is not a number in version 3: the attributes stay as written.
@@ -247,7 +251,7 @@ fn version_2_spells_its_own_keys() {
     assert!(l.extra.is_empty(), "left over: {:?}", l.extra);
     let i = &*l.info;
     assert_eq!(i.name.as_deref(), Some("Bold [300]"));
-    assert_eq!(i.attrs.axis_rules, [AxisRule { min: Some(300.0), max: None }], "the bracket in the name");
+    assert_eq!(i.attrs.axis_rules, glyphcraft_model::PerAxis::as_read(vec![AxisRule { min: Some(300.0), max: None }]), "the bracket in the name");
     assert_eq!(i.attrs.smart_poles, [SmartPole { property: "Width".into(), top: false }]);
     assert_eq!(i.user_data.0.len(), 1, "the poles leave the user data");
     assert_eq!((i.metrics_keys.left.as_deref(), i.metrics_keys.width.as_deref()), (Some("H"), Some("o")));
@@ -266,12 +270,16 @@ fn version_2_spells_its_own_keys() {
 
 #[test]
 fn version_2_names_give_the_attributes() {
-    assert_eq!(v2_attrs("{120, 80}").coordinates, [Some(120.0), Some(80.0)]);
-    assert_eq!(v2_attrs("Medium {120}").coordinates, [Some(120.0)]);
+    assert_eq!(v2_attrs("{120, 80}").coordinates, glyphcraft_model::PerAxis::as_read(vec![Some(120.0), Some(80.0)]));
+    assert_eq!(v2_attrs("Medium {120}").coordinates, glyphcraft_model::PerAxis::as_read(vec![Some(120.0)]));
     assert!(v2_attrs("x {120}.background").coordinates.is_empty());
     assert!(v2_attrs("{a, b}").coordinates.is_empty());
-    assert_eq!(v2_attrs("]600]").axis_rules, [AxisRule { min: None, max: Some(600.0) }]);
-    assert_eq!(v2_attrs("Alt [ 300 ] then [400]").axis_rules, [AxisRule { min: Some(400.0), max: None }], "the last bracket");
+    assert_eq!(v2_attrs("]600]").axis_rules, glyphcraft_model::PerAxis::as_read(vec![AxisRule { min: None, max: Some(600.0) }]));
+    assert_eq!(
+        v2_attrs("Alt [ 300 ] then [400]").axis_rules,
+        glyphcraft_model::PerAxis::as_read(vec![AxisRule { min: Some(400.0), max: None }]),
+        "the last bracket"
+    );
     assert!(v2_attrs("[x]").axis_rules.is_empty());
     assert_eq!(v2_attrs("Color 3").color_palette, Some(PaletteEntry::Index(3)));
     assert_eq!(v2_attrs(" Color * ").color_palette, Some(PaletteEntry::Foreground));
@@ -311,7 +319,7 @@ fn an_edit_writes_the_new_value() {
     let mut l = read(V3_LAYER, 3);
     let i = &mut *l.info;
     i.name = Some("Renamed".into());
-    i.attrs.coordinates = vec![Some(300.0)];
+    i.attrs.coordinates = glyphcraft_model::PerAxis::as_read(vec![Some(300.0)]);
     i.attrs.smart_poles.clear();
     i.visible = false;
     i.vert_width = None;
@@ -328,7 +336,16 @@ fn an_edit_writes_the_new_value() {
     // A layer of a new document gets its fields written.
     let mut l = Layer::new("m01", 500.0);
     l.info.vert_origin = Some(10.0);
-    l.info.annotations.push(Annotation { kind: "Plus".into(), x: 1.0, y: 2.0, angle: 0.0, text: None, width: 0.0, extra: Extra::new() });
+    l.info.annotations.push(Annotation {
+        id: Default::default(),
+        kind: "Plus".into(),
+        x: 1.0,
+        y: 2.0,
+        angle: 0.0,
+        text: None,
+        width: 0.0,
+        extra: Extra::new(),
+    });
     assert_eq!(write(&l, 3), "{\nannotations = (\n{\npos = (1,2);\ntype = Plus;\n}\n);\nlayerId = m01;\nvertOrigin = 10;\nwidth = 500;\n}");
 }
 
@@ -389,7 +406,7 @@ fn hints_read_from_a_ufo_are_written_in_the_versions_form() {
     }
     let ufo = Value::Dict(d);
     let mut l = Layer::new("m01", 600.0);
-    l.info.hints = vec![Hint { family: glyphcraft_model::Family::Ufo, value: ufo.clone() }];
+    l.info.hints = vec![Hint::new(glyphcraft_model::Family::Ufo, ufo.clone())];
     let v3 = write(&l, 3);
     assert!(v3.contains("hints = (\n{\nhorizontal = 1;\norigin = (0,0);\ntarget = (0,3);\ntype = Stem;\n}\n);"), "{v3}");
     let v2 = write(&l, 2);

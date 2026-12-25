@@ -452,7 +452,7 @@ fn curved_nodes<'l>(layers: impl Iterator<Item = &'l Layer>) -> Vec<(usize, usiz
     out.into_iter().collect()
 }
 
-/// The x and y of each of `nodes` on `layer`, 0 for one it does not have.
+/// The x and y of each of `nodes` on `layer`, where the outline has them, 0 for one it does not have.
 fn coordinates(layer: &Layer, nodes: &[(usize, usize)]) -> Vec<f64> {
     // The nodes of the shape last asked for, from its start node on.
     let mut path: (Option<usize>, Vec<[f64; 2]>) = (None, Vec::new());
@@ -461,7 +461,7 @@ fn coordinates(layer: &Layer, nodes: &[(usize, usize)]) -> Vec<f64> {
         .flat_map(|&(k, i)| {
             if path.0 != Some(k) {
                 let places = match layer.shapes.get(k) {
-                    Some(Shape::Path(p)) => p.from_start().map(|n| [n.x, n.y]).collect(),
+                    Some(Shape::Path(p)) => p.resolved().from_start().map(|n| [n.x, n.y]).collect(),
                     _ => Vec::new(),
                 };
                 path = (Some(k), places);

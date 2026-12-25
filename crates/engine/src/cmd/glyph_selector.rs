@@ -462,7 +462,7 @@ pub fn unknown_warnings(unknown: &[String]) -> Vec<String> {
     let mut out: Vec<String> = unknown.iter().take(MAX_UNKNOWN_WARNINGS).map(|item| format!("`{item}` matches no glyph and was skipped")).collect();
     let more = unknown.len().saturating_sub(MAX_UNKNOWN_WARNINGS);
     if more > 0 {
-        out.push(format!("{more} more items match no glyph"));
+        out.push(format!("{more} {items} no glyph", items = glyphcraft_model::noun(more, "more item matches", "more items match")));
     }
     out
 }

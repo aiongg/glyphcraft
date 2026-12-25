@@ -9,6 +9,7 @@
 use std::collections::HashSet;
 
 use glyphcraft_components::align::aligned_components;
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Layer, MAX_COORDINATE, Shape, Transform};
 use glyphcraft_spacing::{derives_metrics, layer_location};
 
@@ -16,11 +17,11 @@ use super::common::in_range;
 
 /// Moves the components placed by hand that show `moved` on the layer `layer` back, after the outline of `moved` went `dx`
 /// units to the right there.
-pub(super) fn hold_parts(font: &mut Font, moved: &str, layer: &str, dx: f64) -> std::result::Result<(), String> {
+pub(super) fn hold_parts(font: &mut Font, data: &GlyphData, moved: &str, layer: &str, dx: f64) -> std::result::Result<(), String> {
     if dx == 0.0 {
         return Ok(());
     }
-    for (name, layer, shapes) in placed_by_hand(font, moved, layer) {
+    for (name, layer, shapes) in placed_by_hand(font, data, moved, layer) {
         let mut glyph = font.glyph_mut(&name).map_err(|e| e.to_string())?;
         let Some(layer) = glyph.layers.iter_mut().find(|l| l.id == layer) else { continue };
         for shape in shapes {
@@ -43,7 +44,7 @@ pub(super) fn hold_parts(font: &mut Font, moved: &str, layer: &str, dx: f64) -> 
 
 /// The components on `layer` that are not aligned and whose shape moves with the outline of `moved`, by glyph and place
 /// among its shapes: those of `moved`, and those of a glyph that alignment lays out from it.
-fn placed_by_hand(font: &Font, moved: &str, layer: &str) -> Vec<(String, String, Vec<usize>)> {
+fn placed_by_hand(font: &Font, data: &GlyphData, moved: &str, layer: &str) -> Vec<(String, String, Vec<usize>)> {
     // Master layers share their ids from glyph to glyph; an intermediate layer is another's by the place it stands at.
     let of = font.glyph(moved).and_then(|g| g.layers.iter().find(|l| l.id == layer)).filter(|l| !l.is_master_layer() && l.is_source_layer());
     let there = of.and_then(|of| layer_location(font, of));
@@ -76,15 +77,14 @@ fn placed_by_hand(font: &Font, moved: &str, layer: &str) -> Vec<(String, String,
             };
             let uses: Vec<usize> = l.shapes.iter().enumerate().filter(|(_, s)| shows(s)).map(|(i, _)| i).collect();
             let Some(first) = uses.first() else { continue };
-            if derives_metrics(font, l) {
+            if derives_metrics(font, data, glyph, l) {
                 // It begins with its first component, so that one moves the whole.
                 let leads = l.shapes.iter().position(|s| matches!(s, Shape::Component(_))) == Some(*first);
                 if leads && seen.insert(glyph.name.as_str()) {
                     queue.push(glyph.name.as_str());
                 }
-                continue;
             }
-            let aligned: HashSet<usize> = aligned_components(font, l).into_iter().map(|(i, _)| i).collect();
+            let aligned: HashSet<usize> = aligned_components(font, data, glyph, l).into_iter().map(|(i, _)| i).collect();
             let free: Vec<usize> = uses.into_iter().filter(|i| !aligned.contains(i)).collect();
             if !free.is_empty() {
                 out.push((glyph.name.clone(), l.id.clone(), free));

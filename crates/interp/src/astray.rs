@@ -61,7 +61,7 @@ struct Judged<'f> {
 /// `shape` of `layer` if it is a path that can be compared.
 fn path_of<'f>(font: &Font, layer: &'f Layer, shape: &Shape) -> Option<Judged<'f>> {
     let Shape::Path(path) = shape else { return None };
-    let nodes: Vec<NodePoint> = path.from_start().map(|n| NodePoint::new(n.point(), n.kind.into())).collect();
+    let nodes: Vec<NodePoint> = path.resolved().from_start().map(|n| NodePoint::new(n.point(), n.kind.into())).collect();
     (path.closed && judged(&nodes, f64::from(font.units_per_em))).then_some(Judged { layer, nodes })
 }
 
@@ -128,7 +128,7 @@ pub fn of_glyph(font: &Font, sources: &GlyphSources, scope: &MasterPairs) -> Vec
 mod tests {
     use std::sync::Arc;
 
-    use glyphcraft_model::{Axis, Component, Glyph, GlyphTable, Instance, Master, Path};
+    use glyphcraft_model::{Axis, Component, Glyph, GlyphTable, Instance, Master, Path, PerAxis};
 
     use super::*;
     use crate::instance::{InterpOptions, astray_paths};
@@ -154,12 +154,15 @@ mod tests {
     /// and a `u` made of it.
     fn font(stored: [Stored; 3]) -> Font {
         let mut f = Font::new("Astray");
-        f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+        f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
         let masters = [("light", 100.0), ("regular", 400.0), ("bold", 700.0)];
-        let master = |(id, at): (&str, f64)| Master { id: id.into(), name: id.into(), location: vec![at], ..Master::default() };
+        let master = |(id, at): (&str, f64)| Master { id: id.into(), name: id.into(), location: PerAxis::as_read(vec![at]), ..Master::default() };
         f.masters = Arc::new(masters.into_iter().map(master).collect());
-        f.instances =
-            Arc::new((1..=7).map(|i| Instance { name: format!("{i}00"), location: vec![f64::from(i) * 100.0], ..Instance::default() }).collect());
+        f.instances = Arc::new(
+            (1..=7)
+                .map(|i| Instance { name: format!("{i}00"), location: PerAxis::as_read(vec![f64::from(i) * 100.0]), ..Instance::default() })
+                .collect(),
+        );
         let mut e = Glyph::new("E");
         let mut u = Glyph::new("u");
         for ((id, at), stored) in masters.into_iter().zip(stored) {

@@ -96,10 +96,16 @@ pub(crate) fn read(font: &FontRef, names: &[String], master: &str, kerning: &mut
         kerning.ltr.0.push(MasterKerning { master: master.to_string(), firsts });
     }
     if skipped > 0 {
-        warnings.push(format!("{skipped} kern table subtables were not read (only horizontal format 0 subtables that add to the advance are)"));
+        warnings.push(format!(
+            "{skipped} kern table {subtables} not read (only horizontal format 0 subtables that add to the advance are)",
+            subtables = glyphcraft_model::noun(skipped, "subtable was", "subtables were")
+        ));
     }
     if damaged > 0 {
-        warnings.push(format!("{damaged} damaged kern table subtables were skipped"));
+        warnings.push(format!(
+            "{damaged} damaged kern table {subtables} skipped",
+            subtables = glyphcraft_model::noun(damaged, "subtable was", "subtables were")
+        ));
     }
     if capped {
         warnings.push(format!("kern table pairs were read only in part: the table lists more than {MAX_KERN_PAIRS} pairs"));

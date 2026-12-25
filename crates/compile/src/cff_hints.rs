@@ -678,10 +678,12 @@ pub fn intermediate_manual_hints(
     hints_on_layer(name, source, built, path, warnings)
 }
 
-/// The PostScript hints of `source` with their node references read on `built`.
+/// The PostScript hints of `source` with their node references read on `built`, where the outline has
+/// the nodes.
 fn hints_on_layer(name: &str, source: &Layer, built: &Layer, path: &[PathOp], warnings: &mut Vec<String>) -> Option<CharstringHints> {
     let listed = glyphcraft_hinting::listed_like(source, built);
-    let source: &Layer = &listed;
+    let (source, built) = (listed.resolved(), built.resolved());
+    let (source, built) = (&*source, &*built);
     let hints = match ps_hints(source) {
         Ok(h) => h,
         Err(e) => {

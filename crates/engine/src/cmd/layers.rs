@@ -272,7 +272,7 @@ fn toggle_visibility(s: &mut Session, p: &Value) -> Result<Value> {
         (None, Some(first)) => !current(first).ok_or_else(|| no_layer(&p, first, &id))?,
         (None, None) => false,
     };
-    s.edit("Show / Hide Layer", |font| {
+    s.edit(if visible { "Show Layer" } else { "Hide Layer" }, |font| {
         for name in &glyphs {
             let mut g = font.glyph_mut(name)?;
             let layer = g.layers.iter_mut().find(|l| l.id == id).ok_or_else(|| no_layer(&p, name, &id))?;
@@ -295,8 +295,9 @@ fn add_backup_layer(s: &mut Session, p: &Value) -> Result<Value> {
     let from = p.opt_str("from")?.map(str::to_string);
     let name = layer_name(&p, "name")?.unwrap_or_else(now_name);
     let id = fresh_id(&p, font, &glyphs, from.as_deref().unwrap_or(&master))?;
+    let data = s.glyph_data()?;
     s.edit("New Backup Layer", |font| {
-        let mut copies = Copies::new(font, font);
+        let mut copies = Copies::new(font, font, &data);
         for glyph in &glyphs {
             let mut g = font.glyph_mut(glyph)?;
             if g.layers.len() >= MAX_LAYERS {
@@ -346,7 +347,7 @@ fn delete(s: &mut Session, p: &Value) -> Result<Value> {
         let Some(g) = font.glyph(name) else { continue };
         for l in g.layers.iter().filter(|l| ids.contains(&l.id)) {
             if l.is_master_layer() {
-                return Err(p.bad(format!("layer `{}` of glyph `{name}` is a master layer: it is removed with its master", l.id)));
+                return Err(p.bad(format!("layer `{}` of glyph `{name}` is a master layer: it is deleted with its master", l.id)));
             }
             found.insert(l.id.clone());
         }
@@ -439,9 +440,11 @@ fn use_as_master(s: &mut Session, p: &Value) -> Result<Value> {
     let id = p.str("layer")?.to_string();
     let name = layer_name(&p, "name")?.unwrap_or_else(now_name);
     let backup = fresh_id(&p, font, &glyphs, &id)?;
-    let kept_any = s.edit("Use as Master", |font| {
+    let data = s.glyph_data()?;
+    // The backup's hints and guides come with its drawing, so they are on their nodes as they are.
+    let kept_any = s.edit_told("Use as Master", |font, told| {
         let mut kept_any = false;
-        let mut copies = Copies::new(font, font);
+        let mut copies = Copies::new(font, font, &data);
         for glyph in &glyphs {
             let mut g = font.glyph_mut(glyph)?;
             let li = g.layers.iter().position(|l| l.id == id).ok_or_else(|| no_layer(&p, glyph, &id))?;
@@ -454,6 +457,9 @@ fn use_as_master(s: &mut Session, p: &Value) -> Result<Value> {
             let mut restored = chosen.clone();
             copies.place(glyph, [&chosen], &mut restored);
             restored.id = master.clone();
+            // The nodes of each layer are counted by themselves: which one is which of the master's is found by where they are.
+            restored.forget_ids();
+            told.done.put_back(glyph, &master);
             match mi.and_then(|mi| g.layers.get(mi).cloned()) {
                 Some(old) => {
                     restored.info.name = old.info.name.clone();

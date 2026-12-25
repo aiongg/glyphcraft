@@ -267,13 +267,16 @@ pub fn check(spec: &ParamSpec, value: Value) -> Result<Value, String> {
             .ok_or_else(|| "the value is a percentage from 0 to below 50".to_string()),
         Rule::Tag => tag(&text()?).map(|()| value),
         Rule::TagList => {
+            // The export takes an entry as one tag, and no tag holds a comma.
+            let mut tags = Vec::new();
             for item in items(&value) {
                 let line = text_of(item).ok_or("every entry is a feature tag")?;
                 for piece in line.split(',').map(str::trim).filter(|p| !p.is_empty()) {
                     tag(piece)?;
+                    tags.push(Value::String(Str::new(piece)));
                 }
             }
-            Ok(value)
+            Ok(list_of(tags))
         }
         Rule::NameAndCode(sort) => name_and_code(&text()?, sort).map(|()| value),
         Rule::VendorId => vendor_id(&text()?).map(|()| value),
@@ -472,7 +475,7 @@ fn color(text: &str) -> Result<(), String> {
             matches!(parts.len(), 3 | 4) && parts.iter().all(|p| p.parse::<f64>().is_ok_and(|n| (0.0..=255.0).contains(&n)))
         }
     };
-    if ok { Ok(()) } else { Err(format!("`{text}` is not a colour: red, green, blue and an optional alpha from 0 to 255, separated by commas")) }
+    if ok { Ok(()) } else { Err(format!("`{text}` is not a color: red, green, blue and an optional alpha from 0 to 255, separated by commas")) }
 }
 
 /// Characters no file or folder name may hold on the common systems.
@@ -542,7 +545,12 @@ pub fn warnings(font: &Font, spec: &ParamSpec, value: &Value) -> Vec<String> {
             out.push(format!("{}: `{name}` names no master of the font; the value is kept", spec.name));
         }
         if missing.len() > MAX_WARNINGS {
-            out.push(format!("{}: {} more names name no master", spec.name, missing.len() - MAX_WARNINGS));
+            out.push(format!(
+                "{}: {} more {names} no master",
+                spec.name,
+                missing.len() - MAX_WARNINGS,
+                names = glyphcraft_model::noun(missing.len() - MAX_WARNINGS, "name names", "names name")
+            ));
         }
     }
     if NAMES_A_PALETTE.contains(&spec.name)
@@ -550,7 +558,7 @@ pub fn warnings(font: &Font, spec: &ParamSpec, value: &Value) -> Vec<String> {
     {
         let count = font.info.params.get(PALETTES).and_then(Value::as_array).map_or(0, |a| a.items.len());
         if !usize::try_from(index).is_ok_and(|i| i < count) {
-            out.push(format!("{}: palette {index} is past the {count} palette(s) of {PALETTES}; the value is kept", spec.name));
+            out.push(format!("{}: {PALETTES} has no palette {index} (palettes: {count}); the value is kept", spec.name));
         }
     }
     out
@@ -569,7 +577,7 @@ mod tests {
     use serde_json::{Value as Json, json};
 
     fn checked_json(name: &str, j: &Json) -> Result<Json, String> {
-        let spec = catalog::lookup(name).ok_or_else(|| format!("{name} is not in the catalogue"))?;
+        let spec = catalog::lookup(name).ok_or_else(|| format!("{name} is not in the catalog"))?;
         let value = from_json(spec.name, j).map_err(|e| e.to_string())?;
         check_value(spec, &value).map(|v| to_json(&v)).map_err(|e| e.to_string())
     }

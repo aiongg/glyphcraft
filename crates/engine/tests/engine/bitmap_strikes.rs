@@ -560,7 +560,11 @@ fn a_fon_opens_with_a_strike_per_size_and_a_pcf_gz_opens() {
     let fon = dir.join("pair.fon");
     let written = io::write_fon(&[small.clone(), large]).unwrap();
     // `c` has no code and the private-use glyph none in code page 1252.
-    assert!(written.warnings.iter().any(|w| w.contains("2 glyphs have no code")), "{:?}", written.warnings);
+    assert!(
+        written.warnings.iter().any(|w| w.contains("glyphs without a code in the Windows character set were left out (2)")),
+        "{:?}",
+        written.warnings
+    );
     std::fs::write(&fon, written.bytes).unwrap();
     let mut s = Session::new();
     run(&mut s, "file.open", json!({ "path": fon, "keepGlyphNames": true }));

@@ -12,10 +12,10 @@ const ASSETS: &str = include_str!("../../../../ASSETS.md");
 pub fn specs() -> Vec<CommandSpec> {
     vec![cmd!(
         query "app.licences",
-        "Get Licences",
+        "Get Licenses",
         [],
         None,
-        "{} what an About screen lists under the licences → {notice: [paragraph] (NOTICE), assets: [{path, author, licence}] (the table of ASSETS.md)}",
+        "{} what an About screen lists under the licenses → {notice: [paragraph] (NOTICE), assets: [{path, author, licence}] (the table of ASSETS.md)}",
         always,
         licences
     )]

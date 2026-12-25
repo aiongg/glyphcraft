@@ -1457,7 +1457,7 @@ pub fn autohint_tt(
     let Some(group) = style.group() else { return Ok(Vec::new()) };
     let zones = measured.styles.zones_of(style, &settings.tt_zones_for(font, glyph));
     let stems = measured.styles.stems_of(group, settings, settings.tt_stems_for(font, glyph));
-    let column = font.master(&settings.main_master).ok().map(|m| delta_column_key(&m.location));
+    let column = font.master(&settings.main_master).ok().map(|m| delta_column_key(&m.location.in_order(&font.axes)));
     let control = control.by_glyph(font, &mut Vec::new()).remove(glyph).unwrap_or_default();
     let input = AutoGlyph {
         glyph,
@@ -1623,6 +1623,7 @@ fn layer_paths(layer: &Layer, glyph: &str, points: Option<&dyn PointMap>) -> Res
             out.push(Vec::new());
             continue;
         }
+        let path = path.resolved();
         let implied = beside_implied(&path.nodes);
         let pt = |(ni, (n, implied)): (usize, (&Node, bool))| {
             let r = NodeRef::new(pi, ni);
@@ -2383,7 +2384,7 @@ mod tests {
         // 12 PPM 6.24 px (a height of 520) stays on 6, where the x-height would go up to 7.
         let top = |name: &str, height: f64, ppem: u16| {
             let mut font = one_letter(name, height);
-            for v in &mut std::sync::Arc::make_mut(&mut font.masters)[0].metric_values {
+            for v in std::sync::Arc::make_mut(&mut font.masters)[0].metric_values.values_mut() {
                 if v.pos == 500.0 {
                     v.pos = height;
                 }

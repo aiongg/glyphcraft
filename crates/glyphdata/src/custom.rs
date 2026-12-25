@@ -71,7 +71,7 @@ pub fn problems(records: &[Record], lines: &[usize]) -> Vec<Problem> {
         }
     }
     if skipped > 0 {
-        out.push(Problem { name: None, line: None, message: format!("{skipped} more problems not listed") });
+        out.push(Problem { name: None, line: None, message: format!("more problems, not listed: {skipped}") });
     }
     out
 }

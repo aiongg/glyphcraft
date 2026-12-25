@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use glyphcraft_model::{
-    Axis, Extra, Features, Font, Glyph, Instance, KernFirst, KernTable, Kerning, Layer, MasterKerning, Path as Contour, Property, PropertyValue,
-    Shape, Snippet,
+    Axis, Extra, Features, Font, Glyph, Instance, KernFirst, KernTable, Kerning, Layer, MasterKerning, MetricDef, MetricValue, NumberDef,
+    Path as Contour, PerAxis, Property, PropertyValue, Shape, Snippet, StemDef,
 };
 use serde_json::{Value, json};
 
@@ -48,13 +48,13 @@ fn set_glyph(font: &mut Font, name: &str, f: impl FnOnce(&mut Glyph)) {
 /// kerning group, a feature.
 fn version_a() -> Font {
     let mut f = Font::new("Sample");
-    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.axes = vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }].into();
     let mut masters = (*f.masters).clone();
-    masters[0].location = vec![400.0];
+    masters[0].location = PerAxis::as_read(vec![400.0]);
     let mut bold = masters[0].clone();
     bold.id = "m02".into();
     bold.name = "Bold".into();
-    bold.location = vec![700.0];
+    bold.location = PerAxis::as_read(vec![700.0]);
     masters.push(bold);
     f.masters = Arc::new(masters);
     f.instances = Arc::new(vec![instance("Regular", 400.0)]);
@@ -84,13 +84,13 @@ fn version_b() -> Font {
     let mut f = version_a();
     f.family_name = "Sample Pro".into();
     Arc::make_mut(&mut f.info).properties.0[0].value = PropertyValue::Single("Ann and Bo".into());
-    Arc::make_mut(&mut f.axes)[0].hidden = true;
+    f.axes.edit()[0].hidden = true;
     let masters = Arc::make_mut(&mut f.masters);
     masters[1].name = "Heavy".into();
     let mut black = masters[1].clone();
     black.id = "m03".into();
     black.name = "Black".into();
-    black.location = vec![900.0];
+    black.location = PerAxis::as_read(vec![900.0]);
     masters.push(black);
     Arc::make_mut(&mut f.instances).push(instance("Bold", 700.0));
     set_glyph(&mut f, "A", |g| {
@@ -218,6 +218,79 @@ fn source_merge_applies_only_the_chosen_change() {
     assert_eq!(merged.family_name, "Sample Pro");
     assert!(merged.glyph("B").is_some(), "the glyph removal was not taken");
     assert_eq!(merged.masters.len(), 2);
+}
+
+/// Version A with a stem and a number. With `more`, the font has another metric, stem and number before those it had, and its first
+/// master says 30 for the new ones and 85 for the first of the old ones.
+fn measured(more: bool) -> Font {
+    let mut f = version_a();
+    let stem = |name: &str| StemDef { name: name.into(), ..StemDef::default() };
+    let number = |name: &str| NumberDef { name: name.into(), ..NumberDef::default() };
+    f.stems = vec![stem("v")].into();
+    f.numbers = vec![number("gap")].into();
+    for (m, value) in Arc::make_mut(&mut f.masters).iter_mut().zip([80.0, 120.0]) {
+        m.stem_values = f.stems.at([value]);
+        m.number_values = f.numbers.at([value]);
+    }
+    if more {
+        f.metrics.edit().insert(0, MetricDef { name: Some("small".into()), ..MetricDef::new("x-height") });
+        f.stems.edit().insert(0, stem("h"));
+        f.numbers.edit().insert(0, number("rise"));
+        let m = &mut Arc::make_mut(&mut f.masters)[0];
+        for (place, value) in [(0, 30.0), (1, 85.0)] {
+            m.metric_values.set(f.metrics[place].id, MetricValue { pos: value, over: 0.0 });
+            m.stem_values.set(f.stems[place].id, value);
+            m.number_values.set(f.numbers[place].id, value);
+        }
+    }
+    f
+}
+
+/// What the two masters say in this field, in the order of the definitions.
+fn said(font: &Font, field: &str) -> [Vec<f64>; 2] {
+    [0, 1].map(|i| {
+        let m = &font.masters[i];
+        match field {
+            "metricValues" => m.metric_values.in_order(&font.metrics).iter().map(|v| v.pos).collect(),
+            "stem_values" => m.stem_values.in_order(&font.stems).into_owned(),
+            _ => m.number_values.in_order(&font.numbers).into_owned(),
+        }
+    })
+}
+
+/// The definitions can be taken without the values and the values without the definitions.
+#[test]
+fn source_merge_gives_a_value_to_its_metric_stem_or_number_alone() {
+    let d = dir("measured");
+    let (a, b, out) = (d.join("A.glyphcraft"), d.join("B.glyphcraft"), d.join("merged.glyphcraft"));
+    let (mine, other) = (measured(false), measured(true));
+    save(&mine, &a);
+    save(&other, &b);
+    let mut s = Session::new();
+    let diff = run(&mut s, "source.diff", json!({ "a": a, "b": b }));
+    // The first change of a field of the masters is that of the first master.
+    let change = |field: &str| diff["changes"].as_array().unwrap().iter().find(|c| c["field"] == field).unwrap()["id"].clone();
+    let mut merged = |take: Value| {
+        run(&mut s, "source.merge", json!({ "base": a, "other": b, "take": take, "output": out }));
+        crate::io::open(&out, None).unwrap().0
+    };
+    let kinds = [("metrics", "metricValues"), ("stems", "stem_values"), ("numbers", "number_values")];
+    let all = merged(json!("all"));
+    for (list, field) in kinds {
+        assert_eq!(said(&all, field), said(&other, field));
+
+        let before = said(&mine, field);
+        let font = merged(json!([change(list)]));
+        assert_eq!(said(&font, field), before.clone().map(|values| [vec![0.0], values].concat()), "{list} alone");
+        let font = merged(json!([change(field)]));
+        let [mut first, second] = before;
+        first[0] = 85.0;
+        assert_eq!(said(&font, field), [first, second], "{field} of a master alone");
+        for (_, rest) in kinds.iter().filter(|(_, rest)| *rest != field) {
+            assert_eq!(said(&font, rest), said(&mine, rest), "{rest} after {field} was taken");
+        }
+        assert_eq!(*font.masters[0].location.in_order(&font.axes), [400.0], "{field}");
+    }
 }
 
 #[test]

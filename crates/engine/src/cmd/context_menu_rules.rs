@@ -4,7 +4,7 @@
 //! |---|---|
 //! | [`visible`] | Lock Path or Unlock Path, never both; a guide's Lock or Unlock, Make Global or Make Local; Guide Properties… for one editable guide; Open Corner for a corner node that is not an open end, selected itself or as an end of a segment with a selected handle; Make Node First for nodes of closed paths; Decompose Corner on a node that holds a corner component; Add Cap Component for the two nodes of one straight segment; Add Segment Component for selected segments; Add Brush for selected segments or nodes that end one; Decompose Cap, Segment Component or Brush for one selected or on a selected node |
 //! | [`component_targets`] | the component section: Enable Automatic Alignment, Disable Automatic Alignment, Lock Component, Unlock Component and Flatten Components act on the selected components they change and hide when there are none |
-//! | [`label`] | Reverse Selected Contours while a path is selected, Reverse All Contours otherwise; Remove Anchor or Remove Anchors by how many are selected |
+//! | [`label`] | Reverse Selected Contours while a path is selected, Reverse All Contours otherwise; Delete Anchor or Delete Anchors by how many are selected |
 //! | [`ready`] | Connect Nodes needs two open ends; Close Open Paths needs an open path |
 //! | [`checked`] | Locked (the glyph), Measurement Guide |
 
@@ -15,7 +15,7 @@ use glyphcraft_tools::{GuideScope, Scene, Selection, guide_drag};
 use serde_json::Value;
 
 use crate::CommandSpec;
-use crate::components::align::aligned_components;
+use crate::components::align::aligned_components_with;
 use crate::components::describe::{caps_on_nodes, components_among, corners_on_nodes, is_nested, segments_on_nodes};
 use crate::model::{Font, LayerSide, Path, Shape};
 use crate::params::TargetKind;
@@ -153,7 +153,8 @@ pub fn component_targets(font: Option<&Font>, scene: &Scene, selection: &Selecti
     if scene.side == LayerSide::Background {
         return Some(Vec::new());
     }
-    let aligned: BTreeSet<usize> = font.map(|f| aligned_components(f, &scene.layer).into_iter().map(|(i, _)| i).collect()).unwrap_or_default();
+    let aligned: BTreeSet<usize> =
+        font.map(|f| aligned_components_with(f, scene.data(), &scene.glyph, &scene.layer).into_iter().map(|(i, _)| i).collect()).unwrap_or_default();
     let locked = |i: usize| matches!(scene.layer.shapes.get(i), Some(Shape::Component(c)) if c.info.locked);
     let alignment_off = font.is_some_and(|f| f.info.settings.disables_automatic_alignment == Some(true));
     let wanted = |i: &usize| match state {
@@ -177,7 +178,7 @@ pub fn selected_components(scene: &Scene, selection: &Selection) -> Vec<usize> {
 /// The label the item shows in place of its command's; `None` for the command's own.
 pub fn label(scene: &Scene, selection: &Selection, id: &str) -> Option<&'static str> {
     if id == "anchor.remove" {
-        return Some(if selection.anchors.len() > 1 { "Remove Anchors" } else { "Remove Anchor" });
+        return Some(if selection.anchors.len() > 1 { "Delete Anchors" } else { "Delete Anchor" });
     }
     if id != "path.reverseContours" {
         return None;

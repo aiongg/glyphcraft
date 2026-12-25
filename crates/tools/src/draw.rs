@@ -509,7 +509,7 @@ impl DrawTool {
     /// changed its path. Ends it when the path is gone.
     fn refresh(&mut self, cx: &Context<'_>) {
         let scene = cx.scene;
-        match self.drawing.and_then(|d| self.follow(scene, d)) {
+        match self.drawing.and_then(|d| self.found_again(scene, d)) {
             Some((d, end, other)) => self.resume(d, Some(end), Some(other), scene.layer.shapes.len()),
             None => self.stop(),
         }
@@ -545,7 +545,7 @@ impl DrawTool {
     /// end node; a path of another index that has the other end node and a node count the drawing
     /// had; else the path at its index with its node count (moved as a whole), in a layer with as many shapes as
     /// before: after a deletion another path has that index.
-    fn follow(&self, scene: &Scene, d: Drawing) -> Option<(Drawing, Point, Point)> {
+    fn found_again(&self, scene: &Scene, d: Drawing) -> Option<(Drawing, Point, Point)> {
         let is = |known: Option<Point>, p: Point| known.is_some_and(|q| dist(p, q) <= SAME_PLACE);
         let found = |shape: usize, (count, end, other): (usize, Point, Point)| {
             let pending = if count == d.count || is(self.end_pos, end) { d.pending } else { self.trail.get(&count).copied().flatten() };
@@ -876,6 +876,9 @@ pub const OPEN_PATH: &str = "Open Path";
 /// there; an open path is split there into two. `path.deleteAndBreak` removes the segment that ends at the node, and the
 /// same segment is added back as a path of its own and joined on, so the outline does not change. `path` is the shape `shape` of a layer with `shapes` shapes, at its on-curve
 /// node `node`, which is no open end. `base` is the address of the layer. `None` for a closed path of one node.
+///
+/// The super-smooth nodes at the ends of the segment are made ordinary first: the one that is opened where the outline passes
+/// it, for good; the other one gets its mark back at the end.
 pub fn open_steps(path: &Path, base: &Map<String, Value>, (shape, node): (usize, usize), shapes: usize) -> Option<Vec<Value>> {
     if path.closed && path.nodes.iter().filter(|n| n.on_curve()).count() < 2 {
         return None;
@@ -883,23 +886,40 @@ pub fn open_steps(path: &Path, base: &Map<String, Value>, (shape, node): (usize,
     let seg = segments(shape, path).into_iter().find(|s| s.end == node)?;
     let start = path.nodes.get(seg.start)?;
     let end = path.nodes.get(node)?;
+    let marked = |i: usize| path.nodes.get(i).is_some_and(Node::is_super_smooth);
+    let place = path.effective_place(node).ok().filter(|_| marked(node)).unwrap_or(end.point());
+    let mut steps = Vec::new();
+    let ends: Vec<Value> = [seg.start, node].into_iter().filter(|&i| marked(i)).map(|i| json!([shape, i])).collect();
+    if !ends.is_empty() {
+        steps.push(step("path.toggleSuperSmooth", base, json!({"points": ends, "on": false})));
+    }
+    let by = place - end.point();
+    if by != Vec2::ZERO {
+        steps.push(step("selection.move", base, json!({"points": [[shape, node]], "dx": by.x, "dy": by.y, "mode": "pointsOnly"})));
+    }
     let mut nodes = vec![json!({"x": start.x, "y": start.y})];
     for &i in &seg.handles {
         nodes.push(off(path.nodes.get(i)?.point()));
     }
-    nodes.push(json!({"x": end.x, "y": end.y, "type": kind_name(end.kind), "smooth": end.smooth}));
+    nodes.push(json!({"x": place.x, "y": place.y, "type": kind_name(end.kind), "smooth": end.smooth}));
     // The segment goes back with its own node kinds: "cubic" keeps the nodes as given.
     let add = step("path.addPath", base, json!({"closed": false, "nodes": nodes, "curve": "cubic"}));
-    let mut steps = vec![step("path.deleteAndBreak", base, json!({"segments": [[shape, node]]}))];
+    steps.push(step("path.deleteAndBreak", base, json!({"segments": [[shape, node]]})));
+    let mark_again = |at: usize| {
+        (marked(seg.start) && path.joint(seg.start).is_some())
+            .then(|| step("path.toggleSuperSmooth", base, json!({"points": [[shape, at]], "on": true})))
+    };
     if path.closed {
         // What is left runs from the node round to the segment's start, which is its last node.
         let last = path.nodes.len().checked_sub(seg.handles.len() + 1)?;
         steps.push(add);
         steps.push(step("path.connectNodes", base, json!({"points": [[shape, last], [shapes, 0]]})));
+        steps.extend(mark_again(last));
     } else if seg.start > 0 {
         // Two pieces are left, at `shape` and `shape + 1`; the segment goes back on the first.
         steps.push(add);
         steps.push(step("path.connectNodes", base, json!({"points": [[shape, seg.start], [shapes + 1, 0]]})));
+        steps.extend(mark_again(seg.start));
     } else {
         // The segment was the first one: it stays a path of its own.
         steps.push(add);

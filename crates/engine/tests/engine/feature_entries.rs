@@ -323,14 +323,14 @@ fn number_values_are_added_set_per_master_renamed_and_removed() {
     let list = run(&mut s, "font.numbers.list", json!({"master": "m02"}));
     assert_eq!(list["numbers"][0], json!({"index": 0, "name": "tracking", "values": {"m01": 25.0, "m02": 25.0}, "value": 25.0}));
     assert_eq!(list["numbers"][1]["value"], -4.5);
-    assert_eq!(s.font().unwrap().masters[0].number_values, [25.0, 0.0]);
+    assert_eq!(*s.font().unwrap().masters[0].number_values.in_order(&s.font().unwrap().numbers), [25.0, 0.0]);
 
     run(&mut s, "font.numbers.rename", json!({"number": "tracking", "name": "space"}));
     let r = run(&mut s, "font.numbers.remove", json!({"number": "space"}));
     assert_eq!(r, json!({"index": 0, "name": "space"}));
     let font = s.font().unwrap();
     assert_eq!(font.numbers.len(), 1);
-    assert_eq!(font.masters[1].number_values, [-4.5], "each master's value goes with its number");
+    assert_eq!(*font.masters[1].number_values.in_order(&font.numbers), [-4.5], "each master's value goes with its number");
 
     refused(&mut s, "font.numbers.add", json!({"name": ".monospace"}), "already has a number value");
     refused(&mut s, "font.numbers.add", json!({"name": "2x"}), "number value name");
@@ -419,7 +419,8 @@ fn number_values_editor_adds_free_names_and_refuses_taken_renames() {
 
     let before = Arc::clone(&s.doc().unwrap().font);
     run(&mut s, "font.master.setNumber", json!({"masters": ["m01", "m02"], "number": "value1", "value": 7}));
-    assert_eq!(s.font().unwrap().masters.iter().map(|m| m.number_values[1]).collect::<Vec<_>>(), [7.0, 7.0]);
+    let font = s.font().unwrap();
+    assert_eq!(font.masters.iter().map(|m| m.number_values.at_place(&font.numbers, 1)).collect::<Vec<_>>(), [7.0, 7.0]);
     run(&mut s, "edit.undo", json!({}));
     assert!(Arc::ptr_eq(&before, &s.doc().unwrap().font), "setting two masters is one undo step");
 

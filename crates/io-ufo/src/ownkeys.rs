@@ -28,9 +28,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_model::axes::{AXIS_MAPPINGS, ORIGIN, ORIGIN_BY_NAME, ORIGIN_READ, design_value, named_origin};
+use glyphcraft_model::master_lists::{are_stated_whole, is_list_part, merged_names, other_languages, states_records};
 use glyphcraft_model::{
-    Axis, Family, Font, Glyph, GlyphTable, Instance, KernContext, KernFirst, KernTable, Master, MasterKerning, MetricDef, MetricValue, NumberDef,
-    Param, Property, StemDef, metric, side_group, ufo_side,
+    Axis, Family, Font, FontInfo, Glyph, GlyphTable, Instance, KernContext, KernFirst, KernTable, Keyed, Master, MasterKerning, MetricDef, MetricId,
+    MetricValue, NumberDef, Param, PerAxis, Property, StemDef, StemId, metric, side_group, ufo_side,
 };
 use glyphcraft_plist::{Dict, Str, Value};
 
@@ -192,7 +193,7 @@ fn skeleton(font: &Font, doc: Doc<'_>) -> Font {
         Arc::make_mut(&mut f.extra).remove(Family::Ufo, READ_AS);
     }
     if !family {
-        f.axes = Arc::default();
+        f.axes = Default::default();
         f.instances = Arc::default();
     }
     if f.instances.iter().any(|i| i.user_data.get(INSTANCE).is_some()) {
@@ -315,6 +316,24 @@ fn comparable<'a>(ours: &[Param], back: &'a [Param], doc: Doc<'_>) -> Cow<'a, [P
     if back.iter().any(made) { Cow::Owned(back.iter().filter(|p| !made(p)).cloned().collect()) } else { Cow::Borrowed(back) }
 }
 
+/// The parameters and properties of `back`, a master read from its file, as a version before
+/// [`glyphcraft_model::master_lists`] read them: without the parts of a list that the font (`info`) has too or that say none, and
+/// with a name that differs from the font's in some language. `ours` is the document's own.
+fn as_older(info: &FontInfo, ours: &Master, back: &Master) -> (Vec<Param>, Vec<Property>) {
+    let empty = |v: &Value| glyphcraft_model::param_flag(v) == Some(false) || v.as_array().is_some_and(|a| a.items.is_empty());
+    let same = |p: &Param| info.params.all(&p.name).eq(back.params.all(&p.name));
+    let is_part = |p: &Param| is_list_part(&p.name);
+    let params = back.params.0.iter().filter(|p| !is_part(p) || !empty(&p.value) && !same(p)).cloned().collect();
+    let merged = merged_names(&info.properties, &back.properties, states_records(&back.properties, &back.params));
+    // Our names that say what the file does are the ones it was read with. A language that no record can hold is not in the file.
+    let in_file = |p: &Property| other_languages(p).all(|l| glyphcraft_model::LANGUAGES.iter().any(|(tag, _)| *tag == l.language));
+    let kept = ours.properties.0.iter().filter(|p| in_file(p) && merged.get(&p.key).is_some_and(|q| p.default_value() == q.default_value()));
+    let mut properties: Vec<Property> = kept.cloned().collect();
+    let more: Vec<Property> = back.properties.0.iter().filter(|p| !properties.iter().any(|q| q.key == p.key)).cloned().collect();
+    properties.extend(more);
+    (params, properties)
+}
+
 fn params_record(ours: &[Param], back: &[Param], doc: Doc<'_>) -> Option<Value> {
     let back = comparable(ours, back, doc);
     if same_list(ours, &back, doc.elsewhere()) { None } else { list_value(ours, &back, doc.elsewhere()) }
@@ -362,12 +381,12 @@ fn metric_defs(defs: &[MetricDef]) -> Vec<Metric> {
 
 /// A master's fields with no list of their own: its flag, and the name parts and icon a lib key
 /// reads back as not stated.
-fn master_fields(m: &Master, axes: Option<usize>) -> Fields {
+fn master_fields(m: &Master, axes: Option<&[Axis]>) -> Fields {
     let mut f = Fields::default();
     f.opt("extra", extra_value(&m.extra));
     f.opt("customName", m.name_parts.custom.as_deref().map(text));
     f.opt("iconName", m.icon.as_deref().map(text));
-    f.opt("location", axes.map(|n| location_value(&m.location, n)));
+    f.opt("location", axes.map(|axes| location_value(&m.location.in_order(axes), axes.len())));
     f.flag("visible", m.visible);
     f.opt("weight", m.name_parts.weight.as_deref().map(text));
     f.opt("width", m.name_parts.width.as_deref().map(text));
@@ -383,8 +402,8 @@ fn document_order(instances: &[Instance]) -> Vec<usize> {
 }
 
 /// An instance's entry, given what the files say of it; `None` when they say everything.
-fn instance_record(i: &Instance, back: &Instance, axes: usize, place: Option<usize>, in_element: bool) -> Option<Value> {
-    let mut mine = differing(instance_fields(i, axes), &instance_fields(back, axes));
+fn instance_record(i: &Instance, back: &Instance, (axes, whole): (&[Axis], bool), place: Option<usize>, in_element: bool) -> Option<Value> {
+    let mut mine = differing(instance_fields(i, axes, whole), &instance_fields(back, axes, whole));
     if in_element {
         // The element's lib is the user data.
         mine.0.remove("userData");
@@ -431,40 +450,52 @@ fn records(font: &Font, back: &Font, doc: Doc<'_>) -> Records {
         }
         if !font.instances.is_empty() && font.instances.len() <= MAX_LIST {
             let plain = Instance::default();
-            let items = font.instances.iter().map(|i| instance_record(i, &plain, 0, None, false).unwrap_or_else(|| Fields::default().value()));
+            let items = font
+                .instances
+                .iter()
+                .map(|i| instance_record(i, &plain, (&font.axes, false), None, false).unwrap_or_else(|| Fields::default().value()));
             out.put(default, INSTANCES, Some(list(items.collect())));
         }
     }
     // The definitions go into every lib, so that each UFO says what its values are.
     let (metrics, back_metrics) = (metric_defs(&font.metrics), metric_defs(&back.metrics));
-    let metrics_differ = !same_defs(&metrics, &back_metrics) || masters.iter().any(|(_, m, b)| m.metric_values != b.metric_values);
-    let stems_differ = !same_defs(&font.stems, &back.stems) || masters.iter().any(|(_, m, b)| m.stem_values != b.stem_values);
-    let numbers_differ = !same_defs(&font.numbers, &back.numbers) || masters.iter().any(|(_, m, b)| m.number_values != b.number_values);
+    let metrics_differ = !same_defs(&metrics, &back_metrics)
+        || masters.iter().any(|(_, m, b)| m.metric_values.in_order(&font.metrics) != b.metric_values.in_order(&back.metrics));
+    let stems_differ = !same_defs(&font.stems, &back.stems)
+        || masters.iter().any(|(_, m, b)| m.stem_values.in_order(&font.stems) != b.stem_values.in_order(&back.stems));
+    let numbers_differ = !same_defs(&font.numbers, &back.numbers)
+        || masters.iter().any(|(_, m, b)| m.number_values.in_order(&font.numbers) != b.number_values.in_order(&back.numbers));
     for (i, m, b) in masters {
-        let axes = (family || doc == Doc::Designspace).then_some(font.axes.len()).filter(|n| *n > 0);
+        let axes = (family || doc == Doc::Designspace).then_some(&*font.axes).filter(|axes| !axes.is_empty());
         let mut fields = differing(master_fields(m, axes), &master_fields(b, axes));
         // The files give no location: a UFO never, a designspace without axes neither.
         if (family || doc == Doc::Designspace) && b.location.is_empty() && !m.location.is_empty() {
-            fields.put("location", location_value(&m.location, 0));
+            fields.put("location", location_value(&m.location.in_order(&font.axes), 0));
         }
         out.put(i, MASTER, (!fields.0.is_empty()).then(|| fields.value()));
-        out.put(i, MASTER_PARAMS, params_record(&m.params.0, &b.params.0, doc));
-        out.put(i, MASTER_PROPERTIES, properties_record(&m.properties.0, &b.properties.0));
+        if are_stated_whole(font) {
+            out.put(i, MASTER_PARAMS, params_record(&m.params.0, &b.params.0, doc));
+            out.put(i, MASTER_PROPERTIES, properties_record(&m.properties.0, &b.properties.0));
+        } else {
+            let (params, properties) = as_older(&back.info, m, b);
+            out.put(i, MASTER_PARAMS, params_record(&m.params.0, &params, doc));
+            out.put(i, MASTER_PROPERTIES, properties_record(&m.properties.0, &properties));
+        }
         if metrics_differ {
-            out.put(i, METRICS, defs_value(&metrics, &m.metric_values));
+            out.put(i, METRICS, defs_value(&metrics, &m.metric_values.in_order(&font.metrics)));
         }
         if m.zones != b.zones {
             out.put(i, ZONES, zones_value(&m.zones));
         }
         if stems_differ {
-            out.put(i, STEMS, defs_value(&font.stems, &m.stem_values));
+            out.put(i, STEMS, defs_value(&font.stems, &m.stem_values.in_order(&font.stems)));
         }
         let guides = layers::guides_value(&m.guides);
         if guides != layers::guides_value(&b.guides) {
             out.put(i, GUIDES, guides);
         }
         if numbers_differ {
-            out.put(i, NUMBERS, defs_value(&font.numbers, &m.number_values));
+            out.put(i, NUMBERS, defs_value(&font.numbers, &m.number_values.in_order(&font.numbers)));
         }
     }
     if doc == Doc::Designspace {
@@ -472,7 +503,7 @@ fn records(font: &Font, back: &Font, doc: Doc<'_>) -> Records {
         let moved = order.iter().enumerate().any(|(n, i)| n != *i);
         for (n, i) in order.iter().enumerate() {
             let (Some(inst), Some(b)) = (font.instances.get(*i), back.instances.get(n)) else { continue };
-            if let Some(v) = instance_record(inst, b, font.axes.len(), moved.then_some(*i), true) {
+            if let Some(v) = instance_record(inst, b, (&font.axes, true), moved.then_some(*i), true) {
                 out.instances.insert(*i, v);
             }
         }
@@ -949,7 +980,7 @@ fn set_master_field(m: &mut Master, key: &str, v: &Value) -> bool {
         "customName" => keep(&mut m.name_parts.custom),
         "extra" => extra_of(v).map(|x| x.iter().for_each(|e| m.extra.insert(e.family, e.key.clone(), e.value.clone()))).is_some(),
         "iconName" => keep(&mut m.icon),
-        "location" => location_of(v).map(|l| m.location = l).is_some(),
+        "location" => location_of(v).map(|l| m.location = PerAxis::as_read(l)).is_some(),
         "visible" => v.as_bool().map(|b| m.visible = b).is_some(),
         "weight" => keep(&mut m.name_parts.weight),
         "width" => keep(&mut m.name_parts.width),
@@ -970,7 +1001,7 @@ fn claim_defs<T: Def>(
     key: &str,
     bad: &mut Vec<String>,
     plain: &[T],
-    values_of: fn(&Master) -> &Vec<T::Value>,
+    values_of: impl Fn(&Master) -> Vec<T::Value>,
 ) -> Option<Defs<T>> {
     let default = default_lib(font, doc)?;
     let has = |i: &usize| font.masters.get(*i).is_some_and(|m| m.user_data.get(key).is_some());
@@ -987,7 +1018,7 @@ fn claim_defs<T: Def>(
     for i in libs(font, doc).into_iter().filter(|i| *i != default) {
         let v = match claim(font, i, key, bad, read) {
             Some((d, v)) => values_for(&defs, &d, &v),
-            None => values_for(&defs, plain, font.masters.get(i).map(|m| values_of(m).as_slice()).unwrap_or_default()),
+            None => values_for(&defs, plain, &font.masters.get(i).map(&values_of).unwrap_or_default()),
         };
         values.push((i, v));
     }
@@ -1034,11 +1065,11 @@ fn restore(font: &mut Font, doc: Doc<'_>, bad: &mut Vec<String>) {
     if doc == Doc::Designspace
         && let Some(kept) = claim(font, default, AXIS_EXTRA, bad, |_, v| axes_of(v))
     {
-        give_axis_extras(Arc::make_mut(&mut font.axes).as_mut_slice(), kept);
+        give_axis_extras(&mut font.axes.edit(), kept);
     }
     if holds_family(font, doc) {
         if let Some(a) = claim(font, default, AXES, bad, |_, v| axes_of(v)) {
-            font.axes = Arc::new(a);
+            font.axes = a.into();
         }
         let read = |_: &Font, v: &Value| {
             items_of(v, |v| {
@@ -1052,30 +1083,32 @@ fn restore(font: &mut Font, doc: Doc<'_>, bad: &mut Vec<String>) {
     }
     // Metrics, stems and numbers.
     let plain = metric_defs(&read.metrics);
-    if let Some((defs, values)) = claim_defs::<Metric>(font, doc, METRICS, bad, &plain, |m| &m.metric_values) {
-        font.metrics = Arc::new(defs.into_iter().map(|d| d.0).collect());
+    if let Some((defs, values)) = claim_defs::<Metric>(font, doc, METRICS, bad, &plain, |m| m.metric_values.in_order(&read.metrics).into_owned()) {
+        font.metrics = defs.into_iter().map(|d| d.0).collect();
         let masters = Arc::make_mut(&mut font.masters);
         for (i, v) in values {
             if let Some(m) = masters.get_mut(i) {
-                m.metric_values = v;
+                m.metric_values = font.metrics.at(v);
             }
         }
     }
-    if let Some((defs, values)) = claim_defs::<StemDef>(font, doc, STEMS, bad, &read.stems, |m| &m.stem_values) {
-        font.stems = Arc::new(defs);
+    if let Some((defs, values)) = claim_defs::<StemDef>(font, doc, STEMS, bad, &read.stems, |m| m.stem_values.in_order(&read.stems).into_owned()) {
+        font.stems = defs.into();
         let masters = Arc::make_mut(&mut font.masters);
         for (i, v) in values {
             if let Some(m) = masters.get_mut(i) {
-                m.stem_values = v;
+                m.stem_values = font.stems.at(v);
             }
         }
     }
-    if let Some((defs, values)) = claim_defs::<NumberDef>(font, doc, NUMBERS, bad, &read.numbers, |m| &m.number_values) {
-        font.numbers = Arc::new(defs);
+    if let Some((defs, values)) =
+        claim_defs::<NumberDef>(font, doc, NUMBERS, bad, &read.numbers, |m| m.number_values.in_order(&read.numbers).into_owned())
+    {
+        font.numbers = defs.into();
         let masters = Arc::make_mut(&mut font.masters);
         for (i, v) in values {
             if let Some(m) = masters.get_mut(i) {
-                m.number_values = v;
+                m.number_values = font.numbers.at(v);
             }
         }
     }
@@ -1213,8 +1246,7 @@ fn take_edits(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>, moved: bo
         }
     }
     // The font's stem of each of the file's: the horizontal ones first.
-    let of_file: Vec<usize> =
-        [true, false].into_iter().flat_map(|h| stems.iter().enumerate().filter(move |(_, d)| d.horizontal == h).map(|(i, _)| i)).collect();
+    let of_file: Vec<StemId> = [true, false].into_iter().flat_map(|h| stems.iter().filter(move |d| d.horizontal == h).map(|d| d.id)).collect();
     let mut zone_edits: Vec<(usize, zones::Edit)> = Vec::new();
     for i in libs(ours, doc) {
         let (Some(m), Some(b), Some(f)) = (ours.masters.get(i), back_master(base, i, doc), file.masters.get(i)) else { continue };
@@ -1234,24 +1266,26 @@ fn take_edits(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>, moved: bo
         let properties = changed_names(&b.properties.0, &f.properties.0, &[]);
         let metrics: Vec<(MetricDef, MetricValue)> = file
             .metrics
-            .iter()
-            .enumerate()
-            .filter_map(|(k, d)| {
-                let now = f.metric_values.get(k).copied()?;
-                let was = base.metrics.iter().position(|b| b.kind == d.kind).and_then(|k| b.metric_values.get(k)).copied();
+            .with(&f.metric_values)
+            .filter_map(|(d, now)| {
+                let was = base.metrics.iter().find(|b| b.kind == d.kind).and_then(|there| b.metric_values.on(there.id));
                 // A UFO does not say where the baseline is, only that a zone lies at 0.
                 let theirs = if d.kind == metric::BASELINE { zones.adds(now.pos, now.over) } else { was.map(|v| v.pos) != Some(now.pos) };
-                theirs.then(|| (d.clone(), now))
+                theirs.then(|| (d.clone(), *now))
             })
             .collect();
         zones.moved = metrics.iter().map(|(d, _)| d.kind.clone()).filter(|k| k != metric::BASELINE).collect();
-        let stem_values: Vec<(usize, f64)> = if same_stems {
-            let was = |k: usize| b.stem_values.get(k).copied();
-            f.stem_values.iter().enumerate().filter(|(k, v)| was(*k) != Some(**v)).filter_map(|(k, v)| Some((*of_file.get(k)?, *v))).collect()
+        let stem_values: Vec<(StemId, f64)> = if same_stems {
+            let stems = file.stems.iter().zip(base_stems.iter()).zip(&of_file);
+            let edited = |((now, was), own): ((&StemDef, &StemDef), &StemId)| {
+                let now = f.stem_values.on(now.id)?;
+                (b.stem_values.on(was.id) != Some(now)).then_some((*own, *now))
+            };
+            stems.filter_map(edited).collect()
         } else {
             Vec::new()
         };
-        let moved = doc == Doc::Designspace && !same_place(&b.location, &f.location, ours.axes.len());
+        let moved = doc == Doc::Designspace && !same_place(&b.location.in_order(&ours.axes), &f.location.in_order(&ours.axes), ours.axes.len());
         // One source without stems beside others that have them.
         let unstemmed = same_stems && f.stem_values.is_empty() && !b.stem_values.is_empty();
         let lists = params.is_empty() && retaken.is_empty() && properties.is_empty() && metrics.is_empty() && stem_values.is_empty() && !unstemmed;
@@ -1263,16 +1297,13 @@ fn take_edits(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>, moved: bo
         any = true;
         for (d, v) in metrics {
             // The one whose value the file states: the plain metric of its kind.
-            let plain = ours.metrics.iter().position(|o| o.kind == d.kind && o.name.is_none() && o.filter.is_none());
-            let at = plain.unwrap_or_else(|| {
-                Arc::make_mut(&mut ours.metrics).push(MetricDef::new(&d.kind));
-                ours.metrics.len() - 1
-            });
-            let Some(m) = Arc::make_mut(&mut ours.masters).get_mut(i) else { continue };
-            if m.metric_values.len() <= at {
-                m.metric_values.resize(at + 1, MetricValue::default());
+            let plain = |o: &&MetricDef| o.kind == d.kind && o.name.is_none() && o.filter.is_none();
+            if !ours.metrics.iter().any(|o| plain(&o)) {
+                ours.metrics.edit().push(MetricDef::new(&d.kind));
             }
-            if let Some(slot) = m.metric_values.get_mut(at).filter(|_| d.kind != metric::BASELINE) {
+            let Some(own) = ours.metrics.iter().find(plain).map(|o| o.id) else { continue };
+            let Some(m) = Arc::make_mut(&mut ours.masters).get_mut(i) else { continue };
+            if let Some(slot) = m.metric_values.entry(&ours.metrics, own).filter(|_| d.kind != metric::BASELINE) {
                 slot.pos = v.pos;
             }
         }
@@ -1286,13 +1317,8 @@ fn take_edits(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>, moved: bo
         if unstemmed {
             m.stem_values.clear();
         }
-        for (k, v) in stem_values {
-            if m.stem_values.len() <= k {
-                m.stem_values.resize(k + 1, 0.0);
-            }
-            if let Some(slot) = m.stem_values.get_mut(k) {
-                *slot = v;
-            }
+        for (own, v) in stem_values {
+            m.stem_values.put(&ours.stems, own, v);
         }
         if moved {
             m.location = f.location.clone();
@@ -1316,9 +1342,9 @@ fn take_edits(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>, moved: bo
     }
     share_with_layers(ours);
     if doc == Doc::Designspace {
-        let axes = ours.axes.len();
+        let axes = ours.axes.clone();
         for (k, (b, f)) in base.instances.iter().zip(file.instances.iter()).enumerate() {
-            let (was, now) = (instance_fields(b, axes), instance_fields(f, axes));
+            let (was, now) = (instance_fields(b, &axes, true), instance_fields(f, &axes, true));
             let fields: Vec<(&str, &Value)> =
                 now.0.iter().filter(|(key, v)| **key != "userData" && was.0.get(*key) != Some(*v)).map(|(k, v)| (*k, v)).collect();
             let params = changed_names(&b.params.0, &f.params.0, &[]);
@@ -1345,13 +1371,13 @@ fn take_edits(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>, moved: bo
 /// Gives each master that is a layer of a UFO the metric values of that UFO's master.
 fn share_with_layers(font: &mut Font) {
     let file = |m: &Master| m.extra.get(Family::Designspace, "filename").and_then(Value::as_str).map(str::to_string);
-    let mut by_file: HashMap<String, Vec<MetricValue>> = HashMap::new();
+    let mut by_file: HashMap<String, Keyed<MetricId, MetricValue>> = HashMap::new();
     for m in font.masters.iter().filter(|m| !is_layer(m)) {
         if let Some(name) = file(m) {
             by_file.entry(name).or_insert_with(|| m.metric_values.clone());
         }
     }
-    let of_layers: Vec<(usize, Vec<MetricValue>)> = font
+    let of_layers: Vec<(usize, Keyed<MetricId, MetricValue>)> = font
         .masters
         .iter()
         .enumerate()
@@ -1374,8 +1400,8 @@ fn share_with_layers(font: &mut Font) {
 /// has as zones. Returns whether there were any.
 fn drop_metrics(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>) -> bool {
     let stated = |font: &Font, m: Option<&Master>, kind: &str| {
-        let k = font.metrics.iter().position(|d| d.kind == kind)?;
-        m?.metric_values.get(k).copied()
+        let def = font.metrics.iter().find(|d| d.kind == kind)?;
+        m?.metric_values.on(def.id).copied()
     };
     let mut any = false;
     for def in base.metrics.iter() {
@@ -1385,7 +1411,7 @@ fn drop_metrics(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>) -> bool
             continue;
         }
         // The files hold the plain metric of each kind.
-        let Some(at) = ours.metrics.iter().position(|o| o.is_plain(kind)) else { continue };
+        let Some(own) = ours.metrics.iter().find(|o| o.is_plain(kind)).map(|o| o.id) else { continue };
         let gone = |i: &usize| stated(base, back_master(base, *i, doc), kind).is_some() && stated(file, file.masters.get(*i), kind).is_none();
         let gone: Vec<usize> = libs(ours, doc).into_iter().filter(gone).collect();
         if gone.is_empty() {
@@ -1393,17 +1419,16 @@ fn drop_metrics(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>) -> bool
         }
         any = true;
         if file.metrics.iter().all(|d| d.kind != kind) {
-            Arc::make_mut(&mut ours.metrics).remove(at);
-            for m in Arc::make_mut(&mut ours.masters).iter_mut().filter(|m| m.metric_values.len() > at) {
-                m.metric_values.remove(at);
-            }
+            ours.metrics.edit().retain(|o| o.id != own);
+            ours.forget(own);
             continue;
         }
         for i in gone {
             let Some(m) = Arc::make_mut(&mut ours.masters).get_mut(i) else { continue };
-            if m.metric_values.len() == at + 1 {
-                m.metric_values.pop();
-            } else if let Some(v) = m.metric_values.get_mut(at) {
+            let last = ours.metrics.with(&m.metric_values).last().map(|(def, _)| def.id);
+            if last == Some(own) {
+                m.metric_values.take(own);
+            } else if let Some(v) = m.metric_values.on_mut(own) {
                 *v = MetricValue::default();
             }
         }
@@ -1616,7 +1641,7 @@ pub(crate) fn carried(font: &Font, files: FilesFrom) -> Carried {
         out.info &= !left.any(&[FONT_PARAMS, FONT_PROPERTIES, DATE, MASTER_PARAMS, MASTER_PROPERTIES]);
         out.settings &= !left.any(&[SETTINGS, FONT_EXTRA, AXIS_EXTRA, MASTER]);
         out.design &= !left.any(&[METRICS, ZONES, STEMS, NUMBERS, GUIDES]);
-        let same = |a: &Instance, b: &Instance| instance_record(a, b, bare.axes.len(), None, false).is_none();
+        let same = |a: &Instance, b: &Instance| instance_record(a, b, (&bare.axes, true), None, false).is_none();
         out.instances &= !matches!(doc, Doc::Part(_))
             && bare.instances.len() == back.instances.len()
             && bare.instances.iter().zip(back.instances.iter()).all(|(a, b)| same(a, b))

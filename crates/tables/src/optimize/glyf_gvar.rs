@@ -710,7 +710,7 @@ pub fn run(font: &SfntFont, drop_implied: bool, mode: DeltaMode) -> Result<GlyfG
                 }
                 let vecs: Vec<Vec2> = rounded.iter().map(|&(x, y)| Vec2::new(f64::from(x), f64::from(y))).collect();
                 iup_delta_optimize(vecs, coords.clone(), IUP_TOLERANCE, &ends)
-                    .map_err(|e| bad(format!("the deltas of glyph {g} cannot be optimised: {e:?}")))?
+                    .map_err(|e| bad(format!("the deltas of glyph {g} cannot be optimized: {e:?}")))?
             } else {
                 // A glyph that lost points lists every delta: IUP over the remaining points
                 // would infer others than before.
