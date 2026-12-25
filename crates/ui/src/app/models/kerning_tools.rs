@@ -384,7 +384,7 @@ pub fn project_groups(model: &mut Tracked<GroupsEditorModel>, cx: &mut ProjectCx
         super::set(model, GroupsEditorModel { side: state.side, view: state.view, max_difference: state.max_difference, ..Default::default() });
         return;
     };
-    let master = crate::shell::masters::current_master(font, &cx.view.layers).map(|m| m.id.clone()).unwrap_or_default();
+    let master = crate::shell::masters::current_master(font, cx.view.tab()).map(|m| m.id.clone()).unwrap_or_default();
     let mut next = (**model).clone();
     let side = state.side.group_side();
     let groups = group_list(font, side);

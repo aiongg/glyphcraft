@@ -181,10 +181,11 @@ pub fn slide(base: &Base, kind: &Kind, weight: &Weight, name: &str, delta: f64, 
     }
     let (font, links) = (&*base.font, &*base.links);
     let [left, right] = [Side::Left, Side::Right].map(|side| target(links, name, side));
+    let here = |edge: &Edge| links::moved(font, weight, name, &edge.0).unwrap_or_default();
     let mut steps = Vec::new();
     if links.width(name).is_some() {
         if *left.0 != *name {
-            links::free_width(font, links, &left.0, &mut steps);
+            links::free_width(font, links, &here(&left), &left.0, &mut steps);
         }
         links::shift_steps(font, links, weight, name, &left.0, left.1, delta, &mut steps);
         let on = links::reached(font, links, weight, name);
@@ -192,9 +193,9 @@ pub fn slide(base: &Base, kind: &Kind, weight: &Weight, name: &str, delta: f64, 
         links::keep_width(font, links, name, &on, &mut steps);
         return batch(label, steps);
     }
-    links::free_width(font, links, &left.0, &mut steps);
+    links::free_width(font, links, &here(&left), &left.0, &mut steps);
     if right.0 != left.0 {
-        links::free_width(font, links, &right.0, &mut steps);
+        links::free_width(font, links, &here(&right), &right.0, &mut steps);
     }
     links::shift_steps(font, links, weight, name, &left.0, left.1, delta, &mut steps);
     links::shift_steps(font, links, weight, name, &right.0, right.1, -delta, &mut steps);
@@ -238,7 +239,7 @@ pub fn take(base: &Base, weight: &Weight, name: &str, side: Option<Side>, text: 
     };
     let Some((to, key)) = entered.link(on) else { return Taken::Unknown };
     // A letter made of parts follows its base already: what is typed is the difference.
-    if let (Entered::Follow(_, extra), Some(_), Some(parts)) = (&entered, side, links::base(&base.font, base.data.as_deref(), weight, name, on))
+    if let (Entered::Follow(_, extra, _), Some(_), Some(parts)) = (&entered, side, links::base(&base.font, base.data.as_deref(), weight, name, on))
         && *parts == *to.0
         && to.1 == on
     {
@@ -259,7 +260,7 @@ pub fn take(base: &Base, weight: &Weight, name: &str, side: Option<Side>, text: 
 /// glyph for a character or a name. `None` when a letter is not in the font or has no such value, or when it is no sum.
 pub fn sum(font: &Font, weight: &Weight, field: Field, text: &str, letter: impl Fn(&str) -> Option<Arc<str>>) -> Option<f64> {
     let text = text.trim().replace(['\u{2212}', '–'], "-");
-    let sum = Expr::parse(text.strip_prefix('=').unwrap_or(&text)).ok()?;
+    let sum = Expr::parse(links::signs(&text).1).ok()?;
     let value = |name: &str| {
         let glyph = font.glyph(&letter(name)?)?;
         // Between two drawings it is made of theirs, as the letter is.

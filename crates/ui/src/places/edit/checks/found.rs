@@ -13,6 +13,7 @@ use super::dents::{self, Dent};
 use super::digest::{self, Digest};
 use super::{blending, unattached};
 use crate::app::timing;
+use crate::places::put;
 use crate::places::release::letters;
 use crate::places::release::work::Desk;
 use crate::shell::font_audit::run::{Item, MAX_CHECKS, Severity};
@@ -290,13 +291,16 @@ pub fn large(font: &Font) -> bool {
     font.glyphs.len().saturating_mul(font.masters.len().max(1)) > UNASKED
 }
 
-/// The parameters of the `audit.run` for `scope`.
+/// The parameters of the `audit.run` for `scope`. With fewer results some checks would give only the number of what they find
+/// ([`too_many`]), and the row could not lead to the glyphs.
 fn asked(scope: &Scope) -> Value {
-    match scope {
+    let mut params = match scope {
         Scope::Source => json!({ "includeIgnored": true, "scope": ["source"] }),
         Scope::Letter(name) => json!({ "includeIgnored": true, "scope": ["source"], "glyphs": [&**name], "groups": OF_A_LETTER }),
         Scope::Files => json!({ "includeIgnored": true, "scope": ["binary", "family"] }),
-    }
+    };
+    put(&mut params, "maxResults", blending::ALL_RESULTS);
+    params
 }
 
 /// How the files are written: as the last export with today's dialog left it; the page Files always removes overlaps.

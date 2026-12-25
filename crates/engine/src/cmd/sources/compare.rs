@@ -312,6 +312,15 @@ pub(super) struct Diff {
     pub changes: Vec<Change>,
     pub masters: MasterMap,
     pub pairs: HashMap<List, Pairs>,
+    /// Whether every glyph, the masters and Font Info were compared.
+    whole: bool,
+}
+
+impl Diff {
+    /// Whether `chosen`, changes of this comparison, leave nothing of B out but parts that say nothing about the glyphs.
+    pub(super) fn takes_all(&self, chosen: &[&Change]) -> bool {
+        self.whole && chosen.len() == self.changes.len()
+    }
 }
 
 /// The changes from A to B in the parts and glyphs `opts` names.
@@ -362,7 +371,8 @@ pub(super) fn diff(a: &Font, b: &Font, opts: &Options) -> Result<Diff> {
     if want(Part::Features) {
         features(&mut out, a, b, &mut pairs)?;
     }
-    Ok(Diff { changes: out.changes, masters, pairs })
+    let whole = opts.glyphs.is_none() && [Part::Glyphs, Part::Masters, Part::Info].into_iter().all(want);
+    Ok(Diff { changes: out.changes, masters, pairs, whole })
 }
 
 /// FNV-1a, 64 bits: stable across runs and platforms, unlike the standard library's hasher.
@@ -670,13 +680,13 @@ pub(super) fn map_glyph(g: &Glyph, mm: &MasterMap) -> Glyph {
     g
 }
 
-/// The shapes of each master layer and the code points: equal for a glyph that was only renamed.
+/// The shapes of the layers of the masters `ids` and the code points: equal for a glyph that was only renamed.
 /// `None` for an empty glyph without code points, which says nothing about a rename.
-fn fingerprint(g: &Glyph, ids: impl Iterator<Item = Option<String>>) -> Result<Option<String>> {
+fn fingerprint<'a>(g: &Glyph, ids: impl Iterator<Item = &'a str>) -> Result<Option<String>> {
     let mut shapes = Vec::new();
     let mut drawn = false;
     for id in ids {
-        match id.as_deref().and_then(|id| g.layer(id)) {
+        match g.layer(id) {
             Some(l) => {
                 drawn |= !l.shapes.is_empty();
                 shapes.push(to_json(&l.shapes)?);
@@ -690,7 +700,8 @@ fn fingerprint(g: &Glyph, ids: impl Iterator<Item = Option<String>>) -> Result<O
     Ok(Some(json!([g.unicodes, shapes]).to_string()))
 }
 
-/// Glyphs matched by name, then (with `renames`) the rest by unchanged outlines and code points.
+/// Glyphs matched by name, then (with `renames`) the rest by unchanged code points and outlines at the masters both
+/// fonts have: a master only one of them has says nothing about a rename.
 pub(super) fn pair_glyphs(a: &Font, b: &Font, mm: &MasterMap, renames: bool) -> Result<Pairs> {
     let ka: Vec<String> = a.glyphs.iter().map(|g| g.name.clone()).collect();
     let kb: Vec<String> = b.glyphs.iter().map(|g| g.name.clone()).collect();
@@ -698,12 +709,16 @@ pub(super) fn pair_glyphs(a: &Font, b: &Font, mm: &MasterMap, renames: bool) -> 
     if !renames {
         return Ok(pairs);
     }
-    let ids = mm.ids(a, b);
+    let shared: Vec<(&str, &str)> =
+        mm.pairs.iter().filter_map(|&(ia, ib)| Some((a.masters.get(ia?)?.id.as_str(), b.masters.get(ib?)?.id.as_str()))).collect();
+    if shared.is_empty() {
+        return Ok(pairs);
+    }
     let mut free: HashMap<String, VecDeque<usize>> = HashMap::new();
     for &(_, ib) in pairs.iter().filter(|p| p.0.is_none()) {
         let Some(j) = ib else { continue };
         let Some(g) = glyph_at(b, j) else { continue };
-        if let Some(fp) = fingerprint(g, ids.iter().map(|(_, id)| id.clone()))? {
+        if let Some(fp) = fingerprint(g, shared.iter().map(|(_, id)| *id))? {
             free.entry(fp).or_default().push_back(j);
         }
     }
@@ -713,7 +728,7 @@ pub(super) fn pair_glyphs(a: &Font, b: &Font, mm: &MasterMap, renames: bool) -> 
     let mut taken = BTreeSet::new();
     for pair in pairs.iter_mut().filter(|p| p.0.is_some() && p.1.is_none()) {
         let Some(g) = pair.0.and_then(|i| glyph_at(a, i)) else { continue };
-        let Some(fp) = fingerprint(g, ids.iter().map(|(id, _)| Some(id.clone())))? else { continue };
+        let Some(fp) = fingerprint(g, shared.iter().map(|(id, _)| *id))? else { continue };
         if let Some(j) = free.get_mut(&fp).and_then(VecDeque::pop_front) {
             pair.1 = Some(j);
             taken.insert(j);
@@ -850,7 +865,7 @@ fn glyphs(out: &mut Builder, a: &Font, b: &Font, mm: &MasterMap, pairs: &Pairs, 
 
 /// Every pair of a kerning table: (master in A's terms, first, second) → value. A pair stored
 /// twice keeps its first value, as lookups do.
-fn kern_pairs(t: &KernTable, mm: Option<&MasterMap>) -> BTreeMap<(String, String, String), f64> {
+pub(super) fn kern_pairs(t: &KernTable, mm: Option<&MasterMap>) -> BTreeMap<(String, String, String), f64> {
     let mut out = BTreeMap::new();
     for mk in &t.0 {
         let master = match mm {

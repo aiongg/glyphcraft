@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_window::tabs::TabAct;
 use serde_json::Value;
 
 use super::commands::{Module, UiCommand};
@@ -99,7 +100,7 @@ pub(crate) fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), S
         "view.editSelectedGlyphs" => {
             let glyphs = match strings(p, "glyphs", glyphcraft_textlayout::MAX_ITEMS)? {
                 Some(list) => list,
-                None => app.view.font_view.selected.iter().take(glyphcraft_textlayout::MAX_ITEMS).cloned().collect(),
+                None => app.view.tabs().selected().iter().take(glyphcraft_textlayout::MAX_ITEMS).cloned().collect(),
             };
             super::tabs::edit_glyphs(app, &glyphs)
         }
@@ -250,10 +251,9 @@ fn set_selection(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     if let Some(unknown) = names.iter().find(|n| !known.contains(n.as_str())) {
         return Err(format!("no glyph named `{unknown}`"));
     }
-    let fv = &mut app.view.font_view;
-    fv.draft = None;
-    let current = std::mem::take(&mut fv.selected);
-    fv.selected = match mode {
+    let current = app.view.tabs().selected().to_vec();
+    let mut anchor = app.view.tabs().anchor().map(str::to_string);
+    let selected: Vec<String> = match mode {
         "remove" => {
             let gone: HashSet<&str> = names.iter().map(String::as_str).collect();
             current.into_iter().filter(|n| !gone.contains(n.as_str())).collect()
@@ -268,10 +268,13 @@ fn set_selection(app: &mut GlyphCraftApp, p: &Value) -> Result<(), String> {
     if mode != "remove"
         && let Some(last) = names.last()
     {
-        fv.anchor = Some(last.clone());
+        anchor = Some(last.clone());
     }
+    let fv = &mut app.view.font_view;
+    fv.draft = None;
     if reveal {
         fv.reveal = names.first().cloned();
     }
+    app.tab(TabAct::Cells { selected, anchor });
     Ok(())
 }

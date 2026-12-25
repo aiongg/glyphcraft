@@ -9,6 +9,7 @@ use glyphcraft_engine::color::MemoryAssets;
 use glyphcraft_geom::{Affine, BezPath, Point};
 use glyphcraft_model::{Extend, Font, Glyph, Gradient, GradientKind, Image, Layer, Path, Shape};
 use glyphcraft_render::color::artwork::{Drawable, Item, Leaf};
+use glyphcraft_window::tabs::TabAct;
 use serde_json::{Value, json};
 
 use super::knobs::{End, invocation, knobs};
@@ -98,7 +99,7 @@ fn a_shown_full_colour_layer_draws_its_artwork() {
     app.project();
     assert!(app.models.canvas.color.is_none(), "the master layer is shown");
 
-    app.view.layers.layers.insert("A".into(), layer.clone());
+    app.tab(TabAct::Layers(vec![("A".into(), Some(layer.clone()))]));
     app.view_changed();
     app.project();
     let picture = app.models.canvas.color.clone().expect("the color layer is drawn");
@@ -135,13 +136,14 @@ fn the_texts_other_colour_glyphs_are_drawn_in_colour() {
     let mut app = app();
     let a = red_square_layer(&mut app, "A");
     red_square_layer(&mut app, "B");
-    app.view.layers.layers.insert("A".into(), a);
+    app.tab(TabAct::Layers(vec![("A".into(), Some(a))]));
     let mut files = ColorFiles::default();
     let placed =
         text_colors(&app.session, &app.view, &mut files, &[("B", None, [600.0, 0.0]), ("C", None, [1200.0, 0.0]), ("B", None, [1800.0, 0.0])]);
     assert_eq!(placed.iter().map(|p| p.at).collect::<Vec<_>>(), vec![[600.0, 0.0], [1800.0, 0.0]]);
     assert!(Arc::ptr_eq(&placed[0].art, &placed[1].art), "one drawing per glyph name");
-    app.view.layers.layers.clear();
+    let master = app.session.font().unwrap().masters[0].id.clone();
+    app.tab(TabAct::Layers(vec![("A".into(), Some(master))]));
     assert!(text_colors(&app.session, &app.view, &mut files, &[("B", None, [600.0, 0.0])]).is_empty(), "the master layer is shown");
 }
 

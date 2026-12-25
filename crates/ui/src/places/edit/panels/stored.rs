@@ -44,7 +44,7 @@ impl Stored {
         let doc = Rc::clone(&cx.view.doc);
         let glyph = canvas.edited_name().and_then(|name| doc.font.glyph(name));
         let app = cx.old_window();
-        let selection = &app.tools.selection;
+        let selection = &app.view.selected().selection;
         self.any = glyph.is_some() && !(selection.points.is_empty() && selection.shapes.is_empty() && selection.anchors.is_empty());
         let same = match (&self.of, glyph) {
             (Some(before), Some(now)) => Arc::ptr_eq(before, now),

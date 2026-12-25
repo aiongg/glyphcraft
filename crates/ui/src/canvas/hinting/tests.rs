@@ -106,14 +106,14 @@ fn instructor_badges_select_move_and_delete_their_instructions() {
     assert!(tt.preview.is_some() || tt.preview_error.is_some(), "the pixel preview was asked for");
 
     // A click selects, Shift+click toggles; the other direction cannot be clicked.
-    let points = app.tools.selection.clone();
+    let points = app.view.selected().selection.clone();
     let first = badge_at(&app, 0);
     click(&mut app, first, Modifiers::NONE);
     assert_eq!(selected(&app), vec![0]);
     let second = badge_at(&app, 1);
     click(&mut app, second, Modifiers::SHIFT);
     assert_eq!(selected(&app), vec![0, 1]);
-    assert_eq!(app.tools.selection, points, "the node selection stays");
+    assert_eq!(app.view.selected().selection, points, "the node selection stays");
     shell(&mut app, "hint.tt.toggleDirection", json!({}));
     assert!(selected(&app).is_empty(), "switching the direction clears the selection");
     shell(&mut app, "hint.tt.toggleDirection", json!({"direction": "vertical"}));
@@ -182,19 +182,19 @@ fn ps_hints_show_select_step_and_fill_menu_targets() {
     let view = crate::canvas::tools::apply::tools_view(&camera(&app));
     let badge = marks.badge(&view, &marks.hints[0]).expect("the badge").center();
     click(&mut app, Pos2::new(badge.x as f32, badge.y as f32), Modifiers::NONE);
-    assert_eq!(app.tools.selection.hints.iter().copied().collect::<Vec<_>>(), vec![0]);
+    assert_eq!(app.view.selected().selection.hints.iter().copied().collect::<Vec<_>>(), vec![0]);
     let info = app.models.palette.info_box.ps_hint.clone().expect("the hint's Info box");
     assert_eq!((info.index, info.count), (0, 1));
 
     shell(&mut app, "hint.ps.selectNextHint", json!({}));
-    assert_eq!(app.tools.selection.hints.iter().copied().collect::<Vec<_>>(), vec![1]);
+    assert_eq!(app.view.selected().selection.hints.iter().copied().collect::<Vec<_>>(), vec![1]);
     let targeted = app.with_targets(CommandRef::new("hint.ps.deleteHints"));
     let l = layer(&app);
     assert_eq!(targeted.params, json!({"glyph": "A", "layer": l.id, "hints": [1]}));
 
     // Hidden hints cannot be acted on.
     shell(&mut app, "view.showHints", json!({}));
-    assert!(app.tools.selection.hints.is_empty());
+    assert!(app.view.selected().selection.hints.is_empty());
 }
 
 #[test]
@@ -213,6 +213,45 @@ fn review_hints_opens_on_the_first_hint_and_steps() {
     app.sent.push(Msg::Shell(CommandRef::with_params("hint.ps.reviewHints", json!({"step": "next"}))));
     app.drain();
     assert!(app.status.contains("last"), "{}", app.status);
+}
+
+/// Edits beside the dialog leave it on its hint. When that goes, the next one is reviewed, and after the last one the one before it.
+#[test]
+fn review_hints_stays_on_its_hint_when_the_list_changes() {
+    let mut app = new_app();
+    squares(&mut app);
+    for y in [0, 340, 680, 1020] {
+        run_off_nodes(&mut app, "hint.ps.addHorizontalHint", json!({"glyph": "A", "origin": y, "size": 20}));
+    }
+    shell(&mut app, "hint.ps.reviewHints", json!({}));
+    shell(&mut app, "hint.ps.reviewHints", json!({"step": "next"}));
+    let reviewed = |app: &GlyphCraftApp| app.view.hinting.review.hint;
+    assert_eq!(reviewed(&app), Some(1));
+    // The hint that is deleted, and the one that is reviewed then.
+    let deletions = [(0, Some(0)), (0, Some(0)), (1, Some(0))];
+    let ids = |app: &GlyphCraftApp| layer(app).info.hints.iter().map(|hint| hint.id).collect::<Vec<_>>();
+    let all = ids(&app);
+    let mut on = Vec::new();
+    for (deleted, expected) in deletions {
+        run(&mut app, "hint.ps.deleteHints", json!({"glyph": "A", "hints": [deleted]}));
+        assert_eq!(reviewed(&app), expected, "after hint {deleted} went");
+        on.push(ids(&app)[0]);
+    }
+    assert_eq!(on, [all[1], all[2], all[2]]);
+    // Undo puts the others back round it.
+    for expected in [0, 1, 2] {
+        run(&mut app, "edit.undo", json!({}));
+        assert_eq!(reviewed(&app), Some(expected));
+    }
+    for (deleted, expected) in [(3, 2), (2, 1)] {
+        run(&mut app, "hint.ps.deleteHints", json!({"glyph": "A", "hints": [deleted]}));
+        assert_eq!(reviewed(&app), Some(expected), "after hint {deleted} went");
+    }
+    // Also where none was left.
+    run(&mut app, "hint.ps.deleteHints", json!({"glyph": "A", "hints": [0, 1]}));
+    assert_eq!(reviewed(&app), None);
+    run(&mut app, "edit.undo", json!({}));
+    assert_eq!(reviewed(&app), Some(0));
 }
 
 fn open_menu_at(app: &mut GlyphCraftApp, at: Pos2) -> crate::app::context_menu::CanvasMenu {
@@ -252,14 +291,14 @@ fn a_ps_hint_badge_menu_makes_ghosts_and_deletes() {
     let hint_items: Vec<&str> = menu.sections[0].items.iter().map(|i| i.command).collect();
     assert_eq!(hint_items, vec!["hint.ps.makeGhostHint", "hint.ps.deleteHints"]);
     assert!(menu.sections[0].items.iter().all(|i| i.enabled), "{menu:?}");
-    assert_eq!(app.tools.selection.hints.iter().copied().collect::<Vec<_>>(), vec![1], "the clicked hint is selected first");
+    assert_eq!(app.view.selected().selection.hints.iter().copied().collect::<Vec<_>>(), vec![1], "the clicked hint is selected first");
     pick(&mut app, "hint.ps.makeGhostHint");
     run(&mut headless, "hint.ps.makeGhostHint", json!({"glyph": "A", "hints": [1]}));
     assert_eq!(layer(&app), layer(&headless));
 
     let at = ps_badge(&app, 0);
     open_menu_at(&mut app, at);
-    assert_eq!(app.tools.selection.hints.iter().copied().collect::<Vec<_>>(), vec![0]);
+    assert_eq!(app.view.selected().selection.hints.iter().copied().collect::<Vec<_>>(), vec![0]);
     pick(&mut app, "hint.ps.deleteHints");
     run(&mut headless, "hint.ps.deleteHints", json!({"glyph": "A", "hints": [0]}));
     assert_eq!(layer(&app), layer(&headless));

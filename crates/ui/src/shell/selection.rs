@@ -132,11 +132,12 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             Err(format!("{}: open a glyph first; Font View is in front", label(&command.id)))
         }
         "path.clearFocusOnPaths" => {
-            app.tools.focus = None;
+            app.focus(None);
             Ok(())
         }
         "edit.recallSelection" => {
-            app.tools.selection = recall(app, params)?;
+            let selection = recall(app, params)?;
+            app.select(selection);
             app.tools.recheck();
             Ok(())
         }
@@ -144,17 +145,17 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             apply::sync(app);
             let change = {
                 let font = app.session.font().map_err(|e| e.to_string())?;
-                let scene = scene(font, app.session.glyph_data().ok().as_deref(), &app.view, app.tools.focus.as_ref())
+                let scene = scene(font, app.session.glyph_data().ok().as_deref(), &app.view, app.view.selected().focus.as_ref())
                     .ok_or("no glyph is being edited (open a glyph first)")?;
                 check_target(params, &scene)?;
-                change(id, params, &scene, &app.tools.selection)?
+                change(id, params, &scene, &app.view.selected().selection)?
             };
             match change {
-                Change::Select(s) => app.tools.selection = s,
-                Change::Focus(shapes) => {
-                    app.tools.selection.points.retain(|(shape, _)| shapes.contains(shape));
-                    app.tools.focus = Some(shapes);
-                }
+                Change::Select(s) => app.select(s),
+                Change::Focus(shapes) => app.edit_selected(|selected| {
+                    selected.selection.points.retain(|(shape, _)| shapes.contains(shape));
+                    selected.focus = Some(shapes);
+                }),
             }
             Ok(())
         }
@@ -168,7 +169,7 @@ fn recall(app: &mut GlyphCraftApp, params: &Value) -> Result<Selection, String> 
     apply::sync(app);
     let query = {
         let font = app.session.font().map_err(|e| e.to_string())?;
-        let scene = scene(font, app.session.glyph_data().ok().as_deref(), &app.view, app.tools.focus.as_ref())
+        let scene = scene(font, app.session.glyph_data().ok().as_deref(), &app.view, app.view.selected().focus.as_ref())
             .ok_or("no glyph is being edited (open a glyph first)")?;
         check_target(params, &scene)?;
         serde_json::json!({"glyph": scene.glyph, "layer": scene.layer_id, "side": scene.side.as_str(), "name": name})

@@ -32,13 +32,13 @@ fn finish(app: &mut GlyphCraftApp, errors: Vec<String>) -> Value {
         app.status = last.clone();
     }
     apply::sync(app);
-    app.tools.refresh();
+    app.tools.refresh(app.view.selected());
     app.project();
     json!({
         "tool": app.tools.toolbox.active_id(),
         "busy": app.tools.toolbox.busy(),
         "interaction": app.session.interaction(),
-        "selection": serde_json::to_value(&app.tools.selection).unwrap_or(Value::Null),
+        "selection": serde_json::to_value(&app.view.selected().selection).unwrap_or(Value::Null),
         "overlays": serde_json::to_value(&app.tools.view.overlays).unwrap_or(Value::Null),
         "errors": errors,
     })
@@ -146,6 +146,8 @@ fn key(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
         if reply.get("handled").and_then(Value::as_bool) == Some(true) {
             return Ok(reply);
         }
+        // What is typed into the person's dialog would become theirs once they leave the field.
+        crate::dialogs::form::mine(app).map_err(|e| format!("{M}: {e}"))?;
     }
     // An open context menu takes the window's keys before anything under it, so the key goes to the window as the
     // keyboard sends it.

@@ -549,6 +549,7 @@ pub fn set(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
         return Err(format!("{M}: `{}` does not go with `element`, which takes `value` alone", cut(key)));
     }
     let value = params.get("value").ok_or_else(|| format!("{M}: `value` is required with `element`"))?;
+    crate::dialogs::form::mine(app).map_err(|e| format!("{M}: {e}"))?;
     let (viewport, element) = find(app, M, params.get("element").unwrap_or(&Value::Null))?;
     let id = element.id;
     let earlier = earlier.filter(|stage| stage.element == id && stage.value == *value);

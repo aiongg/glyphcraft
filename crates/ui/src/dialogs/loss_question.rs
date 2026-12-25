@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use super::report_list::{self, Line};
 use super::windows;
 use crate::app::file_questions::{self, LossQuestion, Question};
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
 
@@ -99,7 +100,7 @@ impl StackDialog for LossDialog {
                 let lines: Vec<Line> = question
                     .losses
                     .iter()
-                    .map(|l| Line::new(t.message(&l.what)).cell(COUNT, count(l.entries)).cell(PLACE, l.details.clone()))
+                    .map(|l| Line::new(plain_text::refusal(&t, &l.what, None)).cell(COUNT, count(l.entries)).cell(PLACE, l.details.clone()))
                     .collect();
                 let _ = report_list::show(ui, words.list.clone(), columns, &lines, None);
                 if question.smart > 0 {

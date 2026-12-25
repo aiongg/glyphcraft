@@ -68,7 +68,7 @@ fn arrows_move_the_held_side_and_its_followers() {
 fn the_numbers_under_the_letters_have_no_decimals_between_masters() {
     let mut t = opened("n");
     go(&mut t, json!({"place": "edit", "axes": {"wght": 333}}));
-    let view = t.app.places.as_ref().unwrap().view_of(false).unwrap();
+    let view = t.app.places.as_ref().unwrap().view_of(&t.app.view.state, false).unwrap();
     let n = view.get("n");
     assert!(n.left().fract() != 0.0 || n.right().fract() != 0.0, "{} {}", n.left(), n.right());
     let said = both_sides(&view, "n");
@@ -511,14 +511,14 @@ fn letters_whose_links_cross_change_in_one_step() {
 
     let mut s = keyed(&[(WIDTH, "o", "=H")]);
     let from = base(&s);
-    let sides = links::hold(&from.font, &from.links, &[edge("o", Side::Right), edge("H", Side::Right)], "=n", "Space");
+    let sides = links::hold(&from.font, &from.links, &light, &[edge("o", Side::Right), edge("H", Side::Right)], "=n", "Space");
     s.execute(&sides.id, &sides.params).unwrap();
     let now = base(&s).links;
     assert!(["o", "H"].iter().all(|name| now.of(name, Side::Right).is_some() && now.width(name).is_none()));
 
     let mut s = keyed(&[(RIGHT, "o", "=H")]);
     let from = base(&s);
-    let widths = links::hold_width(&from.font, &from.links, &names(["o", "H"]), "=n", "Space");
+    let widths = links::hold_width(&from.font, &from.links, &light, &names(["o", "H"]), "=n", "Space");
     s.execute(&widths.id, &widths.params).unwrap();
     let now = base(&s).links;
     assert!(["o", "H"].iter().all(|name| now.width(name).is_some() && now.of(name, Side::Right).is_none()));
@@ -703,6 +703,83 @@ fn a_key_of_one_drawing_is_no_link_of_another() {
     let font = s.font().unwrap();
     let followed = |master: &str| links::Links::read_at(font, None, Some(master)).root("h", Side::Left).0;
     assert_eq!((&*followed(&ids[0]), &*followed(&ids[1])), ("n", "h"));
+}
+
+/// What `field` of o has at a master: its number and its key.
+fn field_of_o(s: &Session, master: &str, field: Field) -> (f64, Option<String>) {
+    let font = s.font().unwrap();
+    let glyph = font.glyph("o").unwrap();
+    let layer = links::layer(glyph, master).unwrap();
+    let key = effective_key(glyph, layer, field).map(|(_, text)| text.to_string());
+    (glyph_metric(font, glyph, layer, field).unwrap().unwrap(), key)
+}
+
+/// Two signs typed for a side or the width link the held weight alone, as one step; the field shows both of them.
+#[test]
+fn two_signs_link_the_weight_one_holds() {
+    let mut t = opened("o");
+    let light = masters(&t.app.session)[0].clone();
+    let bold = masters(&t.app.session)[1].clone();
+    enter(&mut t, "Left of o", "=H");
+    enter(&mut t, "Advance width", "=H");
+    chord(&mut t, "2");
+    let fields = |t: &TestApp, master: &str| [Field::Left, Field::Width].map(|field| field_of_o(&t.app.session, master, field));
+    let (at_light, at_bold, before) = (fields(&t, &light), fields(&t, &bold), steps(&t));
+    let followed = |key: &str| Some(key.to_string());
+    assert_eq!((at_light[0].clone(), at_bold[0].clone()), ((80.0, followed("=H")), (80.0, followed("=H"))));
+
+    enter(&mut t, "Left of o", "==n");
+    assert_eq!((fields(&t, &light), steps(&t)), (at_light.clone(), before + 1));
+    assert_eq!(fields(&t, &bold)[0], (50.0, followed("=n")));
+    assert!(found(&mut t, "Left of o == n").is_some(), "one sign would link every weight when it is typed again");
+    enter(&mut t, "Advance width", "==n");
+    assert_eq!((fields(&t, &light), steps(&t)), (at_light.clone(), before + 2));
+    assert_eq!(fields(&t, &bold)[1], (540.0, followed("=n")));
+
+    chord(&mut t, "z");
+    chord(&mut t, "z");
+    assert_eq!((fields(&t, &light), fields(&t, &bold)), (at_light, at_bold));
+}
+
+/// A width gives way to a right side that follows, and the other way round, at the linked weight alone: the other one keeps
+/// the letter's key and its number, also where the two are out of step. Letting the link go again leaves it alone as well.
+#[test]
+fn a_link_of_one_weight_leaves_the_other_weight_as_it_is() {
+    let one = [Arc::<str>::from("o")];
+    let base = |s: &Session, master: &str| {
+        let font = s.font().unwrap().clone();
+        let links = links::Links::read_at(&font, None, Some(master));
+        (font, links)
+    };
+    for (command, gives, takes) in [(WIDTH, Field::Width, Field::Right), (RIGHT, Field::Right, Field::Width)] {
+        let mut s = keyed(&[(command, "o", "=H")]);
+        let ids = masters(&s);
+        s.execute(RIGHT, &json!({"glyphs": ["H"], "layer": ids[0], "value": 47})).unwrap();
+        let bold = weight(&ids[1]);
+        let light = |s: &Session| [Field::Left, Field::Right, Field::Width].map(|field| field_of_o(s, &ids[0], field));
+        let before = light(&s);
+
+        let (font, links) = base(&s, &ids[1]);
+        let link = if takes == Field::Width {
+            links::hold_width(&font, &links, &bold, &one, "==n", "Space")
+        } else {
+            links::hold(&font, &links, &bold, &[(one[0].clone(), Side::Right)], "==n", "Space")
+        };
+        s.execute(&link.id, &link.params).unwrap();
+        assert_eq!(light(&s), before, "{takes:?}");
+        let n = glyph_metric(&font, font.glyph("n").unwrap(), links::layer(font.glyph("n").unwrap(), &ids[1]).unwrap(), takes).unwrap().unwrap();
+        assert_eq!(field_of_o(&s, &ids[1], takes), (n, Some("=n".to_string())), "{takes:?}");
+        assert_eq!(field_of_o(&s, &ids[1], gives).1, None, "{takes:?}");
+    }
+
+    let mut s = keyed(&[(LEFT, "o", "=H")]);
+    let ids = masters(&s);
+    s.execute(LEFT, &json!({"glyphs": ["o"], "layer": ids[1], "value": "==n"})).unwrap();
+    let (font, links) = base(&s, &ids[1]);
+    let free = links::release(&font, &links, &weight(&ids[1]), &[(one[0].clone(), Side::Left)], |_, _, _| None, "Space");
+    s.execute(&free.id, &free.params).unwrap();
+    let left = [0, 1].map(|master: usize| field_of_o(&s, &ids[master], Field::Left));
+    assert_eq!(left, [(80.0, Some("=H".to_string())), (50.0, None)]);
 }
 
 /// What a key of the left side says, as far as the tests of a drag tell keys apart.
@@ -934,7 +1011,7 @@ fn the_keys_of_the_spacing_commands_work_on_the_held_letter() {
 fn letters_stand_between_those_of_a_text_and_are_none_of_it() {
     let mut t = at_the_h_of_oho(100);
     t.frames(4);
-    let held = |t: &TestApp| t.app.places.as_ref().unwrap().glyph_of(false).to_string();
+    let held = |t: &TestApp| t.app.places.as_ref().unwrap().glyph_of(&t.app.view.state, false).to_string();
     let text = |t: &mut TestApp| t.ok("ui.inspect", json!({}))["places"]["window"]["first"]["states"]["edit"]["texts"].clone();
     let middle = |t: &mut TestApp, letter: &str| {
         let [left, right] = ["Left", "Right"].map(|side| rect(t, &format!("{side} of {letter}")));

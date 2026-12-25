@@ -14,6 +14,7 @@
 use craft::host::{PickId, PickRequest, Picked};
 use glyphcraft_engine::cmd::every_master::Open;
 use glyphcraft_engine::doc_ref;
+use glyphcraft_engine::file_access::Reader;
 use serde_json::{Map, Value, json};
 
 use std::collections::{HashMap, HashSet};
@@ -88,10 +89,10 @@ pub struct OpenDialog {
     /// The text field taking the keyboard of the control channel (`ui.dialog.click`, then `ui.text` and `ui.key`).
     pub editing: Option<Editing>,
     /// Why the last preview failed (OK waits until a preview succeeds), or, in [`Mode::RunOnOk`], why OK's run failed
-    /// (until a field changes). Set with [`Self::fail`].
+    /// (until a field changes).
     pub error: Option<String>,
-    /// It failed for the person.
-    error_persons: bool,
+    /// Who gave it its values, which can name files ([`mine`]). A tab shown is whose showed it.
+    reader: Reader,
     pub actions: &'static [Action],
     /// How the field values become the command's parameters, for a [`Fields::Shaped`] dialog.
     pub shaped: Option<Shaped>,
@@ -169,16 +170,6 @@ impl DialogKey {
 }
 
 impl OpenDialog {
-    pub(super) fn fail(&mut self, error: Option<String>) {
-        self.error = error;
-        self.error_persons = glyphcraft_engine::file_access::current().is_none();
-    }
-
-    /// [`Self::error`] as whoever asks may know it.
-    fn error_told(&self) -> Option<&str> {
-        self.error.as_deref().map(|error| crate::control::as_told(error, self.error_persons))
-    }
-
     /// The command's parameters: the targets and every field's value (shaped, for a [`Fields::Shaped`] dialog). An
     /// empty folder or file field and a list that only shows its rows are left out.
     pub fn params(&self) -> Value {
@@ -524,7 +515,7 @@ fn open_one(
         also,
         editing: None,
         error: None,
-        error_persons: false,
+        reader: Reader::here(),
         actions: spec.actions,
         shaped,
         tabs,
@@ -550,6 +541,7 @@ fn open_one(
 /// Shows the tab `index` of the open dialog: the tab showing is put away as Cancel would, and its values are kept for
 /// when it shows again.
 pub fn switch_tab(app: &mut GlyphCraftApp, index: usize) -> Result<Value, String> {
+    mine(app)?;
     let d = app.dialogs.open.as_ref().ok_or("no dialog is open")?;
     let Some(tabs) = &d.tabs else { return Err(format!("`{}` has no tabs", d.title)) };
     if index == tabs.active {
@@ -647,7 +639,7 @@ fn preview(app: &mut GlyphCraftApp) {
     if let Some(d) = app.dialogs.open.as_mut() {
         d.told = told;
         d.said = said;
-        d.fail(result.err().map(|e| e.to_string()));
+        d.error = result.err().map(|e| e.to_string());
         if let Some(e) = &d.error {
             app.status = e.clone();
         }
@@ -664,6 +656,9 @@ const ASKS_FOR_MASTERS: [&str; 2] = ["masters", "unlike"];
 
 /// Has the open dialog change the master in use alone, `master` by its id and its name, or the layers it was opened for.
 pub fn keep_to(app: &mut GlyphCraftApp, master: Option<(&str, &str)>) {
+    if mine(app).is_err() {
+        return;
+    }
     let Some(d) = app.dialogs.open.as_mut() else { return };
     for targets in std::iter::once(&mut d.targets).chain(&mut d.also).chain(d.listed.as_mut().map(|(_, from)| from)) {
         every_master::keep_params(targets, master.map(|(id, _)| id));
@@ -698,8 +693,23 @@ fn for_every_weight(app: &GlyphCraftApp, run: CommandRef) -> (CommandRef, Option
     }
 }
 
+/// Why a request may not work on the open dialog.
+pub const NOT_YOURS: &str = "the open dialog is the person's at the computer: they confirm it, and ui.dialog.cancel puts it away";
+
+/// Whether this thread may work on the open dialog: the person on any, which makes it theirs, a confined request on its own.
+/// Whatever reads or changes its values asks here first. Anybody may cancel it.
+pub fn mine(app: &mut GlyphCraftApp) -> Result<(), String> {
+    let Some(d) = app.dialogs.open.as_mut() else { return Ok(()) };
+    if !d.reader.tells_here() {
+        return Err(NOT_YOURS.into());
+    }
+    d.reader = Reader::here();
+    Ok(())
+}
+
 /// `ui.dialog.set`: gives a field a value and previews it → the `ui.dialog.inspect` reply.
 pub fn set(app: &mut GlyphCraftApp, key: &str, value: &Value) -> Result<Value, String> {
+    mine(app)?;
     let d = app.dialogs.open.as_mut().ok_or("no dialog is open")?;
     let mut one = Map::from_iter([(key.to_string(), value.clone())]);
     doc_ref::settle(&app.session, &d.command, &mut one)?;
@@ -731,6 +741,7 @@ fn commit_edit(app: &mut GlyphCraftApp) -> Result<(), String> {
 
 /// A button that answers the third button's question: gives its field `value`, then confirms.
 fn answer(app: &mut GlyphCraftApp, value: Option<&'static str>, person: bool) -> Result<Value, String> {
+    mine(app)?;
     if let Some((key, value)) = app.dialogs.open.as_ref().and_then(OpenDialog::third).zip(value).map(|(t, v)| (t.key, v)) {
         commit_edit(app)?;
         set(app, key, &json!(value))?;
@@ -775,6 +786,7 @@ fn confirm_by(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
     if app.dialogs.open.is_none() {
         return Err("no dialog is open".into());
     }
+    mine(app)?;
     let reply = accept(app, person);
     released(app);
     reply
@@ -793,7 +805,7 @@ fn accept(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
     if d.mode == Mode::RunOnOk {
         return run_on_ok(app, person);
     }
-    if let Some(e) = d.error_told() {
+    if let Some(e) = &d.error {
         return Err(format!("{}: the preview failed, so OK has nothing to keep: {e}", d.title));
     }
     let (title, mut said, mut told) = (d.title.clone(), d.said.clone(), d.told.clone());
@@ -881,7 +893,7 @@ fn run_on_ok(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
         let message = format!("`{key}` needs a folder: set it with ui.dialog.set");
         let title = d.title.clone();
         if let Some(d) = app.dialogs.open.as_mut() {
-            d.fail(Some(message.clone()));
+            d.error = Some(message.clone());
             d.revision += 1;
         }
         app.status = message.clone();
@@ -895,7 +907,7 @@ fn run_on_ok(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
     };
     if let Some(message) = refused {
         if let Some(d) = app.dialogs.open.as_mut() {
-            d.fail(Some(message.clone()));
+            d.error = Some(message.clone());
             d.revision += 1;
         }
         // Why the list cannot be made may name the dialog already.
@@ -916,7 +928,7 @@ fn run_on_ok(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
             }
             Err(e) => {
                 if let Some(d) = app.dialogs.open.as_mut() {
-                    d.fail(Some(e.clone()));
+                    d.error = Some(e.clone());
                     d.revision += 1;
                 }
                 app.status = e.clone();
@@ -983,7 +995,7 @@ fn run_on_ok(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
                 }
                 app.dialogs.open = None;
             } else if let Some(d) = app.dialogs.open.as_mut() {
-                d.fail(Some(e.clone()));
+                d.error = Some(e.clone());
                 d.revision += 1;
             }
             app.status = e.clone();
@@ -995,6 +1007,7 @@ fn run_on_ok(app: &mut GlyphCraftApp, person: bool) -> Result<Value, String> {
 /// The chooser for the folder or file field `key`; the answer arrives on a later pass ([`poll_chooser`]). `then_ok`:
 /// OK follows the path chosen.
 pub fn choose(app: &mut GlyphCraftApp, key: &str, then_ok: bool) -> Result<(), String> {
+    mine(app)?;
     let d = app.dialogs.open.as_ref().ok_or("no dialog is open")?;
     let field = d.field(key)?;
     let title = fields::shown(&app.tongue, &field.label).into_owned();
@@ -1019,8 +1032,8 @@ pub fn choose(app: &mut GlyphCraftApp, key: &str, then_ok: bool) -> Result<(), S
     Ok(())
 }
 
-/// Takes the chooser's answer: the field gets the path, and OK follows when the person pressed it. A cancelled chooser
-/// changes nothing.
+/// Takes the chooser's answer, which is the person's whoever opened it and whoever acted since: the field gets the path, and
+/// OK follows when the person pressed it. A cancelled chooser changes nothing.
 pub fn poll_chooser(app: &mut GlyphCraftApp) {
     let Some((pick, serial, key, then_ok)) = app.dialogs.choosing.take() else { return };
     let Some(answer) = app.host.files().take_answer(pick) else {
@@ -1030,10 +1043,14 @@ pub fn poll_chooser(app: &mut GlyphCraftApp) {
     if app.dialogs.open.as_ref().is_none_or(|d| d.serial != serial) {
         return;
     }
+    crate::control::persons(app, |app| take_chosen(app, answer, &key, then_ok));
+}
+
+fn take_chosen(app: &mut GlyphCraftApp, answer: Picked, key: &str, then_ok: bool) {
     let result = match crate::app::files::chosen(answer) {
         Picked::Paths(paths) => match paths.first() {
             Some(path) => own_font(app)
-                .and_then(|()| set(app, &key, &json!(path.to_string_lossy())))
+                .and_then(|()| set(app, key, &json!(path.to_string_lossy())))
                 .and_then(|_| if then_ok { confirm_by(app, true).map(drop) } else { Ok(()) }),
             None => Ok(()),
         },
@@ -1048,6 +1065,7 @@ pub fn poll_chooser(app: &mut GlyphCraftApp) {
 /// An item of the actions menu: runs its query with the dialog's parameters and puts the `text` of the result out for
 /// the system clipboard → `{action, command, text, result}`. The status line shows the result's first warning.
 pub fn run_action(app: &mut GlyphCraftApp, id: &str) -> Result<Value, String> {
+    mine(app)?;
     let d = app.dialogs.open.as_ref().ok_or("no dialog is open")?;
     let action = *d.actions.iter().find(|a| a.id == id).ok_or_else(|| format!("the dialog has no action `{id}`"))?;
     own_font(app)?;
@@ -1090,9 +1108,17 @@ pub fn close_if_gone(app: &mut GlyphCraftApp) {
     }
 }
 
-/// `ui.dialog.inspect`: the open dialog, its fields and values, and the parameters OK runs.
+/// `ui.dialog.inspect`: the open dialog, its fields and values, and the parameters OK runs. Of a dialog that is somebody
+/// else's only which one it is: its values and its lists can come from files a confined request must not know of.
 pub fn inspect(app: &GlyphCraftApp) -> Value {
     let Some(d) = &app.dialogs.open else { return json!({"open": false}) };
+    if !d.reader.tells_here() {
+        return json!({
+            "open": true, "dialog": d.id, "title": d.title, "command": d.command, "mode": d.mode.word(), "message": NOT_YOURS,
+            "tabs": null, "fields": [], "editing": null, "params": null, "error": null, "actions": null, "buttons": ["cancel"],
+            "captions": {}, "canChooseFolder": false,
+        });
+    }
     let fields: Vec<Value> = d
         .fields
         .iter()
@@ -1134,7 +1160,7 @@ pub fn inspect(app: &GlyphCraftApp) -> Value {
         "fields": fields,
         "editing": d.editing.as_ref().map(|e| json!({"field": e.field, "text": e.text})),
         "params": d.params(),
-        "error": d.error_told(),
+        "error": d.error,
         "actions": if actions.is_empty() { Value::Null } else { json!(actions) },
         "buttons": buttons,
         "captions": captions,
@@ -1146,6 +1172,9 @@ pub fn inspect(app: &GlyphCraftApp) -> Value {
 /// by its id, or a field by its key (a checkbox or lock toggles; a text field takes the keyboard with its text
 /// selected; a folder or file field opens the chooser).
 pub fn click(app: &mut GlyphCraftApp, id: &str) -> Result<Value, String> {
+    if id != "cancel" {
+        mine(app)?;
+    }
     let d = app.dialogs.open.as_ref().ok_or_else(|| format!("no control `{id}`: no dialog is open"))?;
     let third = d.third();
     match id {
@@ -1200,6 +1229,10 @@ fn focus(app: &mut GlyphCraftApp, key: &str) {
 /// by 10 with `Shift`; with no field taking the keyboard `Return` is OK and `Escape` is Cancel. `None` when no dialog is
 /// open.
 pub fn key(app: &mut GlyphCraftApp, key: DialogKey, shift: bool) -> Option<Result<Value, String>> {
+    let cancels = key == DialogKey::Escape && app.dialogs.open.as_ref()?.editing.is_none();
+    if !cancels && let Err(e) = mine(app) {
+        return Some(Err(e));
+    }
     let d = app.dialogs.open.as_mut()?;
     let editing = d.editing.clone();
     let result = match (key, editing) {
@@ -1248,6 +1281,9 @@ fn step(app: &mut GlyphCraftApp, editing: &Editing, up: bool, shift: bool) -> Re
 
 /// `ui.text` with a text field taking the keyboard: types into it. `false` when none does.
 pub fn type_text(app: &mut GlyphCraftApp, text: &str) -> bool {
+    if mine(app).is_err() {
+        return false;
+    }
     let Some(d) = app.dialogs.open.as_mut() else { return false };
     let max = d.editing.as_ref().and_then(|e| d.fields.iter().find(|f| f.key == e.field)).map_or(fields::MAX_FIELD_TEXT, Field::max_text);
     let Some(editing) = d.editing.as_mut() else { return false };

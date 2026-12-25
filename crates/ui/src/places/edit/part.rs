@@ -1,181 +1,127 @@
-//! What is open inside the held letter: the original of a copy that stands in it, as an accent in é, edited where the copy
-//! stands. The line goes on holding the letter, and its view stays the letter's; the canvas edits the original, which is what the
+//! What is open inside the held letter: the original of a copy that stands in it, as an accent in é or a serif on n, edited where
+//! the copy stands. The line goes on holding the letter, and its view stays the letter's; the canvas edits the original, which is what the
 //! window shows as the letter of this side ([`Canvas::open_name`]).
 //!
-//! [`Part`] says what is open and [`PartView`] how one looks at it. The place is worked out anew in every pass ([`walk`]) and
-//! handed to the canvas with the glyph ([`Canvas::place_view`]). A copy in what is open opens one level deeper, and Escape leads
-//! back level by level ([`Canvas::close_part`]).
+//! The state of the window says what is open ([`Part`](glyphcraft_window::part::Part)), and [`PartView`] how one looks at it. The
+//! place is worked out anew in every pass ([`walk`]) and handed to the canvas with the glyph ([`Canvas::place_view`]). A copy in what is
+//! open opens one level deeper, and Escape leads back level by level ([`Canvas::close_part`]). Which of the two ways a copy opens is
+//! asked when it is opened and at each other weight, not while one draws ([`glyphcraft_window::part`]).
+//!
+//! A copy that is no picture of its original, such as a serif that is bent to a leaning stem, can't be drawn on where it stands. Its
+//! original shows alone ([`Part::is_alone`](glyphcraft_window::part::Part::is_alone)): as it is drawn, with its origin at the node the
+//! copy is on, and without the letters.
 //!
 //! | Module | Holds |
 //! |---|---|
-//! | [`around`] | the letter pale around what is open, and coming near to that |
+//! | [`around`] | the letter pale around what is open, or the hint of its stem under what shows alone, and coming near to what is open |
 //! | [`bar`] | the bar over it: its name, how many glyphs use it, and the way back |
 
 mod around;
 mod bar;
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::behavior::kurbo::{Affine, Point, Rect as Area};
-use glyphcraft_engine::components::placed::{At, PlacedCopy, copy_at, has_inverse};
-use glyphcraft_model::{Font, Glyph, Layer, Shape};
+use craft::behavior::kurbo::{Point, Rect as Area};
+use egui::Rect;
+use glyphcraft_engine::components::placed::{At, attached_copies};
+use glyphcraft_model::{Font, Glyph, Layer};
 use glyphcraft_tools::{Item, Selection};
+use glyphcraft_window::edit::{EditAct, Waits as Awaited};
+pub use glyphcraft_window::part::PartAt;
+use glyphcraft_window::part::{Attached, Part, walk};
 
-use super::eye::Eye;
-use super::{Canvas, Edit, Opened, drawing, letter_area};
+use super::alone::Stood;
+use super::eye::{Eye, ZOOM};
+use super::texts::Spot;
+use super::{Canvas, Edit, Opened, drawing, whole_glyph};
 use crate::canvas::camera::Placed;
 use crate::canvas::tools::apply;
 use crate::places::PlaceCx;
 use crate::places::shared::pan::Aim;
 use crate::places::shared::stand::Stand;
 
-/// How many levels deep one can go: marks on marks on marks end long before.
-const MAX_DEPTH: usize = 8;
+/// The attachments of the drawings on the way, kept while the font is the same: for the place of one all those of its drawing are
+/// fitted, and each pass asks for it several times.
+#[derive(Default)]
+struct Fits(RefCell<Option<Fitted>>);
 
-/// A copy of a glyph that is asked for in place.
-#[derive(Clone, Debug, PartialEq)]
-pub struct PartAt {
-    /// The glyph the copy is in: the held letter, what is open in it, or another letter, which is brought first.
-    pub host: Arc<str>,
-    /// The layer of `host`, by its id.
-    pub layer: String,
-    pub at: At,
-    /// The original of the copy.
-    pub base: Arc<str>,
+struct Fitted {
+    font: Arc<Font>,
+    /// By the glyph and the id of the layer.
+    layers: Vec<(String, String, Attached)>,
 }
 
-/// One level: a copy in the glyph over it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Step {
-    pub at: At,
-    /// The original, by which the copy is found where the order of the shapes is another one.
-    pub base: Arc<str>,
-}
-
-impl Step {
-    /// The copy in `layer`: at its place, else the only one there of the same original. `before`: the font before the change that
-    /// is followed, which tells an original that has another name now from one that is gone.
-    fn find(&self, font: &Font, layer: &Layer, before: Option<&Font>) -> Option<(At, PlacedCopy)> {
-        let is = |copy: &PlacedCopy| *copy.glyph == *self.base;
-        let here = copy_at(font, layer, self.at);
-        if font.glyph(&self.base).is_none() {
-            let renamed = |copy: &PlacedCopy| before.is_some_and(|before| before.glyph(&copy.glyph).is_none());
-            return here.filter(renamed).map(|copy| (self.at, copy));
-        }
-        if let Some(copy) = here.filter(is) {
-            return Some((self.at, copy));
-        }
-        let all: Vec<At> = match self.at {
-            At::Shape(_) => (0..layer.shapes.len()).map(At::Shape).collect(),
-            At::Hint(_) => (0..layer.info.hints.len()).map(At::Hint).collect(),
+impl Fits {
+    fn of(&self, font: &Arc<Font>, glyph: &Glyph, layer: &Layer) -> Attached {
+        let Ok(mut kept) = self.0.try_borrow_mut() else { return Rc::new(attached_copies(font, layer)) };
+        let kept = match &mut *kept {
+            Some(kept) if Arc::ptr_eq(&kept.font, font) => kept,
+            other => other.insert(Fitted { font: Arc::clone(font), layers: Vec::new() }),
         };
-        let mut same = all.into_iter().filter_map(|at| Some((at, copy_at(font, layer, at)?))).filter(|(_, copy)| is(copy));
-        let only = same.next()?;
-        same.next().is_none().then_some(only)
+        if let Some((.., found)) = kept.layers.iter().find(|(name, id, _)| *name == glyph.name && *id == layer.id) {
+            return Rc::clone(found);
+        }
+        let found = Rc::new(attached_copies(font, layer));
+        kept.layers.push((glyph.name.clone(), layer.id.clone(), Rc::clone(&found)));
+        found
     }
 }
 
-/// What is open inside the held letter, from the copy in it on; the letter itself is what the line has. Plain data.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Part {
-    /// A drawing of the letter other than the master's that the first copy is in. It counts while the line stands at its master.
-    pub layer: Option<String>,
-    /// Never empty.
-    pub steps: Vec<Step>,
+/// A view to go back to. The lines can be laid out anew while something is open, as when Undo takes another line spacing back, and the
+/// same place on the canvas is another one of the text then. So it knows where the letter stood in it.
+#[derive(Clone, Debug)]
+struct Back {
+    eye: Eye,
+    letter: Option<Stood>,
+    /// The letter was in sight.
+    shows: bool,
 }
 
-impl Part {
-    /// The drawing of the letter `root` that the first copy is in, at the master `master`.
-    fn layer_in<'f>(&self, root: &'f Glyph, master: &str) -> Option<&'f Layer> {
-        let own = self.layer.as_deref().and_then(|id| root.layers.iter().find(|layer| layer.id == id && layer.master == master));
-        own.or_else(|| root.layer(master))
-    }
-}
-
-/// How one looks at a [`Part`]: no part of what is open.
+/// How one looks at what is open inside the held letter.
 #[derive(Default)]
 pub(super) struct PartView {
-    /// The view from before each level, to go back to.
-    eyes: Vec<Eye>,
-    /// The place as the canvas had it last. It stays while a tool drags: with an anchor the place comes from, the glyph would run
-    /// away from under the pointer.
-    still: Option<Affine>,
-    /// A copy whose letter is still on its way.
-    pub wanted: Option<PartAt>,
-    /// The letter without what is open in it, while the canvas draws that.
+    /// The view from before each level.
+    backs: Vec<Back>,
+    /// The place as the canvas had it last. It stays while a tool drags: with an anchor or an end node the place comes from, the
+    /// glyph would run away from under the pointer, and halfway a serif may fit nowhere.
+    still: Option<Placed>,
+    fits: Fits,
+    /// The letter around what is open in it, while the canvas draws that.
     around: Option<around::Around>,
     /// The glyphs that use what is open.
     users: Option<bar::Users>,
+    /// Where the bar over it stands on the screen.
+    bar: Option<Rect>,
+    /// Where the bar stood whose cross closed a level last, and until when it goes on taking presses: the second click of a double
+    /// one is on nothing that lay under it, nor on the bar of the level that is open now.
+    closed: Option<(Rect, f64)>,
 }
 
-/// A glyph on the way, with the copy in it that is open.
-struct Host<'f> {
-    glyph: &'f Glyph,
-    layer: &'f Layer,
-    at: At,
-    /// Its units to those of the letter.
-    by: Affine,
-}
-
-/// The way from a letter through the copies of a [`Part`], as far as the font has them.
-struct Walk<'f> {
-    /// The letter, then each original that has a further one open in it.
-    hosts: Vec<Host<'f>>,
-    /// Those that were found, where they are now.
-    steps: Vec<Step>,
-    /// The units of the last original to those of the letter.
-    by: Affine,
-    /// The anchors of the last original that its place comes from.
-    hangs: Vec<String>,
-    /// It ended at a glyph without a drawing at the master, which says nothing about its copies.
-    lacks: bool,
-}
-
-/// The drawing that a copy in `layer` shows of its original, which has copies of its own.
-fn drawn<'f>(font: &'f Font, layer: &Layer, at: At, original: &str) -> Option<&'f Layer> {
-    let original = font.glyph(original)?;
-    let pinned = match at {
-        At::Shape(shape) => match layer.shapes.get(shape)? {
-            Shape::Component(component) => component.pinned_layer(original),
-            _ => None,
-        },
-        At::Hint(_) => None,
-    };
-    pinned.or_else(|| original.layer(&layer.master))
-}
-
-fn walk<'f>(part: &Part, font: &'f Font, root: &str, master: &str, before: Option<&Font>) -> Walk<'f> {
-    let (hosts, steps) = (Vec::with_capacity(part.steps.len()), Vec::with_capacity(part.steps.len()));
-    let mut walk = Walk { hosts, steps, by: Affine::IDENTITY, hangs: Vec::new(), lacks: false };
-    let mut host = font.glyph(root).and_then(|root| Some((&**root, part.layer_in(root, master)?)));
-    for step in &part.steps {
-        let Some((glyph, layer)) = host else {
-            walk.lacks = true;
-            break;
-        };
-        let Some((at, copy)) = step.find(font, layer, before) else { break };
-        let by = walk.by * copy.by;
-        // Several levels can shrink to nothing where each one alone does not.
-        if !has_inverse(by) {
-            break;
+impl PartView {
+    /// The paper has another place on the screen: the views to go back to move with it.
+    pub fn shift(&mut self, moved: impl Fn(Eye) -> Eye) {
+        for back in &mut self.backs {
+            back.eye = moved(back.eye);
         }
-        walk.hosts.push(Host { glyph, layer, at, by: walk.by });
-        host = font.glyph(&copy.glyph).and_then(|original| Some((&**original, drawn(font, layer, at, &copy.glyph)?)));
-        (walk.by, walk.hangs) = (by, copy.hangs);
-        walk.steps.push(Step { at, base: Arc::from(copy.glyph) });
     }
-    walk
 }
 
 impl Canvas {
     pub(super) fn has_part(&self) -> bool {
-        self.part.is_some()
+        self.mine.part().is_some()
+    }
+
+    /// Whether what is open shows alone, or stands in a glyph that does. Where the canvas draws it, no letter shows
+    /// ([`Canvas::shows_shape_alone`]).
+    fn is_shape_alone(&self) -> bool {
+        self.mine.part().is_some_and(Part::is_alone)
     }
 
     /// The glyph that is open inside the held letter: the one the canvas edits.
     pub fn open_name(&self) -> Option<&Arc<str>> {
-        self.held_spot()?;
-        self.part.as_ref()?.steps.last().map(|step| &step.base)
+        self.mine.part()?.glyph()
     }
 
     /// The glyph one works on: what is open inside the held letter, else that letter.
@@ -184,29 +130,40 @@ impl Canvas {
     }
 
     /// Where what is open stands in the held letter; `None` also between two drawings, and where one on the way has none.
-    pub(super) fn placed(&self, font: &Font) -> Option<Placed> {
-        let part = self.part.as_ref()?;
+    pub(super) fn placed(&self, font: &Arc<Font>) -> Option<Placed> {
+        let part = self.mine.part()?;
         let (line, letter) = self.held()?;
         let master = line.view.weight()?.drawn.as_deref()?;
-        let walk = walk(part, font, &letter.name, master, None);
-        if walk.steps.len() != part.steps.len() {
+        let walk = walk(part, font, &letter.name, master, &|glyph, layer| self.part_view.fits.of(font, glyph, layer));
+        if walk.steps.len() != part.steps().len() {
             return None;
         }
         let glyph = walk.steps.last()?.base.to_string();
         Some(Placed { root: letter.name.to_string(), path: walk.steps.iter().map(|step| step.at).collect(), glyph, by: walk.by, hangs: walk.hangs })
     }
 
+    /// Whether the line stands at the weight at which what is open was asked for last. There a copy that can't be fitted for the
+    /// moment, as a shape that was emptied to be drawn again, keeps its last place.
+    fn keeps_place(&self) -> bool {
+        let drawn = self.held().and_then(|(line, _)| line.view.weight()?.drawn.as_deref());
+        drawn.is_some() && drawn == self.mine.part().map(Part::asked)
+    }
+
+    /// Whether what is open has a place in the held letter now, or had one that is kept: through a drag that goes on, and through
+    /// [`Canvas::keeps_place`].
+    pub(super) fn has_place(&self, cx: &mut PlaceCx<'_>) -> bool {
+        (self.part_view.still.is_some() && (cx.old_window().tools.changes() || self.keeps_place())) || self.placed(&cx.view.doc.font).is_some()
+    }
+
     /// Tells today's canvas where the glyph it edits stands in the held letter, or that it is the letter itself.
     pub(super) fn place_view(&mut self, cx: &mut PlaceCx<'_>) {
-        let mut placed = self.placed(&cx.view.doc.font);
-        let app = cx.old_window();
-        if app.tools.changes()
-            && let (Some(placed), Some(still)) = (placed.as_mut(), self.part_view.still)
-        {
-            placed.by = still;
-        }
-        self.part_view.still = placed.as_ref().map(|placed| placed.by);
-        app.view.placed = placed;
+        let still = self.part_view.still.take();
+        let placed = match still {
+            Some(still) if cx.old_window().tools.changes() => Some(still),
+            still => self.placed(&cx.view.doc.font).or_else(|| still.filter(|_| self.keeps_place())),
+        };
+        self.part_view.still.clone_from(&placed);
+        cx.old_window().view.placed = placed;
     }
 
     /// Points today's canvas at once at what is edited now, for the commands that follow in the same message. Nothing is selected
@@ -218,7 +175,7 @@ impl Canvas {
         self.place_view(cx);
         let app = cx.old_window();
         apply::take_up(app);
-        app.tools.selection = Selection::new();
+        app.select(Selection::new());
         crate::places::frame::old_window::note(app);
     }
 
@@ -228,119 +185,143 @@ impl Canvas {
         held.is_some_and(|(_, letter)| letter.name == wanted.host || self.open_name() == Some(&wanted.host))
     }
 
-    /// Opens the original of a copy where the copy stands. In what is open already it is one level more, else it takes the place of
-    /// that. `false`, with nothing changed, where the host is not here or has no such copy with a place at this weight.
+    /// Opens the original of a copy where the copy stands, or alone. In what is open already it is one level more, else it takes the
+    /// place of that. `false`, with nothing changed, where the host is not here or has no such copy that opens so at this weight.
     fn open_part(&mut self, wanted: &PartAt, cx: &mut PlaceCx<'_>) -> bool {
-        let Some((line, letter)) = self.held() else { return false };
-        let deeper = self.open_name() == Some(&wanted.host);
-        if !deeper && letter.name != wanted.host {
+        if !self.mine.can_open(wanted, &cx.view.doc.font, cx.view.doc.data.as_deref()) {
             return false;
         }
-        let own = line.view.weight().and_then(|weight| weight.drawn.as_deref()) != Some(wanted.layer.as_str());
-        let mut part = match &self.part {
-            Some(part) if deeper => part.clone(),
-            _ => Part { layer: own.then(|| wanted.layer.clone()), steps: Vec::new() },
-        };
-        if part.steps.len() >= MAX_DEPTH {
-            return false;
-        }
-        part.steps.push(Step { at: wanted.at, base: Arc::clone(&wanted.base) });
-        let before = self.part.replace(part);
-        if self.placed(&cx.view.doc.font).is_none() {
-            self.part = before;
-            return false;
-        }
-        let mut eye = self.eye;
-        if !deeper {
+        let mut back = self.view_now();
+        if self.open_name() != Some(&wanted.host) {
             // Another copy of the letter: from there one goes back to the letter as it was seen before the first.
-            eye = self.part_view.eyes.first().copied().unwrap_or(eye);
-            self.part_view.eyes.clear();
+            back = self.part_view.backs.first().cloned().unwrap_or(back);
+            self.part_view.backs.clear();
         }
-        self.part_view.eyes.push(eye);
+        self.part_view.backs.push(back);
         self.part_view.still = None;
-        self.tell(cx);
+        self.send(cx, EditAct::OpenPart(wanted.clone()));
         self.point_canvas(cx);
         self.come_near(cx);
         true
     }
 
+    fn view_now(&self) -> Back {
+        Back { eye: self.eye, letter: self.stood(), shows: self.glyph_shows() }
+    }
+
+    /// Looks at the canvas as in `back`, with the letter where it stood on the screen, at the same zoom. One glyph alone keeps its size
+    /// there as well ([`Canvas::settle_alone`]). A letter that was in sight is so again, also on a paper that got smaller, and so is
+    /// another one that is held in its place. `held`: the letter what closes was open in, where it stands now.
+    fn look_back(&mut self, back: Back, held: Option<Stood>) {
+        let mut eye = back.eye;
+        let mut sees = back.shows;
+        if let Some(was) = &back.letter {
+            sees |= held.as_ref().is_some_and(|held| held.name != was.name);
+            // Lines that were joined or broken in two have it at another place, and where another one is held its own place counts.
+            let same = held.clone().filter(|held| held.name == was.name);
+            let now = same.or_else(|| self.stood_at(was.spot)).or(held);
+            if let Some(now) = now.filter(|now| (now.origin, now.scale) != (was.origin, was.scale)) {
+                let zoom = if self.is_alone() { (eye.zoom * was.scale / now.scale).clamp(*ZOOM.start(), *ZOOM.end()) } else { eye.zoom };
+                let at = now.origin - (was.origin - eye.at) * eye.zoom / zoom;
+                if zoom.is_finite() && at.x.is_finite() && at.y.is_finite() {
+                    (eye.zoom, eye.at) = (zoom, at);
+                }
+            }
+        }
+        self.frame(eye);
+        if sees {
+            self.keep_in_sight();
+        }
+    }
+
+    /// So many `levels` are open now, in the letter `held`. Whatever closed the others, this is the only way the view hears of it: it is
+    /// the one from before the first of them was opened, since what was open may have been so near that nothing else is in sight there.
+    pub(super) fn close_to(&mut self, levels: usize, held: Option<Stood>) {
+        if levels == 0 {
+            self.part_view.still = None;
+        }
+        let Some(back) = self.part_view.backs.get(levels).cloned() else { return };
+        self.part_view.backs.truncate(levels);
+        self.part_view.still = None;
+        self.look_back(back, held);
+    }
+
+    /// Holds a letter that was pressed. From a glyph that is open inside another one it goes on from here, with the letter under the
+    /// pointer, and not from the view from before.
+    pub(super) fn hold_pressed(&mut self, spot: Spot, cx: &mut PlaceCx<'_>) {
+        if self.held_spot() != Some(spot) {
+            self.part_view.backs.clear();
+        }
+        self.hold(spot, cx);
+    }
+
+    /// The place on the screen that the bar over what is open takes in this pass, with that of one that was just closed. No control
+    /// of a line stands in it.
+    pub(super) fn bar_place(&self) -> Option<Rect> {
+        let closed = self.part_view.closed.map(|(bar, _)| bar);
+        self.part_view.bar.into_iter().chain(closed).reduce(Rect::union)
+    }
+
+    /// Whether the bar would cover some of `rect`.
+    pub(super) fn is_under_bar(&self, rect: Rect) -> bool {
+        self.bar_place().is_some_and(|bar| bar.intersects(rect))
+    }
+
     /// Goes back one level: the glyph over it is edited again, in the view from before, with the copy selected. `false` when
     /// nothing is open inside the held letter.
     pub(super) fn close_part(&mut self, cx: &mut PlaceCx<'_>) -> bool {
-        let Some(part) = &mut self.part else { return false };
-        let step = part.steps.pop();
-        if part.steps.is_empty() {
-            self.part = None;
-        }
-        self.part_view.still = None;
-        if let Some(eye) = self.part_view.eyes.pop() {
-            self.frame(eye);
-        }
-        self.tell(cx);
+        let Some(step) = self.mine.part().map(|part| part.steps().last().cloned()) else { return false };
+        self.act(cx, EditAct::ClosePart);
         self.point_canvas(cx);
         // The copy is no shape of the background, which the canvas may show. What is locked drops out of the selection in the next
         // pass, whoever selects it.
         let app = cx.old_window();
-        app.tools.selection = Selection::from_items(step.filter(|_| !app.view.edit_background).map(|step| match step.at {
+        let step = step.filter(|_| !app.view.edits_background());
+        app.select(Selection::from_items(step.map(|step| match step.at {
             At::Shape(shape) => Item::Shape(shape),
             At::Hint(hint) => Item::Hint(hint),
-        }));
+        })));
         true
-    }
-
-    /// Nothing is open inside the held letter any more. The view stays, and the canvas goes on in the next pass to what is held
-    /// then; [`Canvas::leave_part`] takes it to the held letter at once.
-    pub fn drop_part(&mut self) {
-        self.part = None;
-        self.part_view.eyes.clear();
-        self.part_view.still = None;
     }
 
     /// Closes what is open inside the held letter, all levels at once, and edits the letter itself.
     pub(super) fn leave_part(&mut self, cx: &mut PlaceCx<'_>) {
-        if self.part.is_some() {
-            self.drop_part();
-            self.tell(cx);
+        if self.has_part() {
+            self.act(cx, EditAct::LeavePart);
             self.point_canvas(cx);
         }
     }
 
-    /// Follows a change of the font or of the weight: keeps the levels that are still there. Where a glyph on the way has no
-    /// drawing, and between two drawings, all of them stay. `before`: as for [`Step::find`].
-    pub(super) fn tend_part(&mut self, font: &Font, before: Option<&Font>) {
-        let (Some(part), Some((line, letter))) = (&self.part, self.held()) else { return };
-        let Some(master) = line.view.weight().and_then(|weight| weight.drawn.as_deref()) else { return };
-        // The letter itself may have another name now, which the line shows in the next pass.
-        let Some(root) = font.glyph(&letter.name) else { return };
-        let walk = walk(part, font, &letter.name, master, before);
-        if walk.lacks {
-            return;
-        }
-        let layer = part.layer.clone().filter(|id| root.layers.iter().any(|layer| layer.id == *id && layer.master == master));
-        if walk.steps.is_empty() {
-            self.drop_part();
-            return;
-        }
-        self.part_view.eyes.truncate(walk.steps.len());
-        self.part = Some(Part { layer, steps: walk.steps });
+    /// Whether the held letter itself is in sight, as high as the font: its room in a line can be much higher.
+    pub(super) fn glyph_shows(&self) -> bool {
+        self.held().is_some_and(|(line, letter)| self.desk().intersects(self.on_screen(whole_glyph(line, letter))))
     }
 
-    /// Whether the held letter shows on the paper.
-    fn held_shows(&self) -> bool {
-        self.held().is_some_and(|(line, letter)| self.desk().intersects(self.on_screen(letter_area(line, letter))))
-    }
-
-    /// Undo or Redo changed what is open: it shows already, in the held letter.
-    pub(super) fn show_open(&mut self) {
-        if !self.held_shows() {
+    /// Brings the held letter into view where nothing of it shows; one alone comes to the middle.
+    pub(super) fn keep_in_sight(&mut self) {
+        if self.glyph_shows() || !self.desk().is_positive() {
+            return;
+        }
+        if !self.is_apart() {
             self.reveal_held();
+        } else if let Some(area) = self.held().map(|(line, letter)| whole_glyph(line, letter)) {
+            let eye = self.centered(area, self.eye.zoom);
+            self.frame(eye);
+        }
+    }
+
+    /// Undo or Redo changed what is open: it shows already, in the held letter. A shape alone can reach far beyond that.
+    pub(super) fn show_open(&mut self, cx: &PlaceCx<'_>) {
+        let shows = self.open_area(cx).is_some_and(|area| self.desk().intersects(self.on_screen(area)));
+        if !shows {
+            self.keep_in_sight();
         }
     }
 
     /// A view in numbers is counted in the units of the glyph that is edited: `aim` in those of the held letter. `middle`: the point
     /// of the letter in the middle of the paper.
     pub(super) fn in_letter(&self, aim: Aim, middle: Point) -> Aim {
-        let Some(by) = self.part_view.still.filter(|_| self.has_part()) else { return aim };
+        let Some(by) = self.part_view.still.as_ref().filter(|_| self.has_part()).map(|still| still.by) else { return aim };
         match aim {
             Aim::Zoom { zoom, center } => {
                 let center = center.map(|[x, y]| {
@@ -366,17 +347,18 @@ impl Canvas {
 
     /// A letter that was opened has its view now: that is the one to go back to from what is open in it.
     pub(super) fn came_whole(&mut self, cx: &PlaceCx<'_>) {
-        if let Some(eye) = self.part_view.eyes.first_mut() {
-            *eye = self.eye;
+        let now = self.view_now();
+        if let Some(back) = self.part_view.backs.first_mut() {
+            *back = now;
             self.come_near(cx);
         }
     }
 }
 
 impl Edit {
-    /// Opens the original of a copy in place, with a tool that draws. A letter that has it and is not held is brought first.
+    /// Opens the original of a copy inside its letter, with a tool that draws. A letter that has it and is not held is brought first.
     pub(super) fn open_part(&mut self, wanted: PartAt, cx: &mut PlaceCx<'_>) {
-        self.canvas.wait_no_more();
+        self.canvas.wait_no_more(cx);
         self.canvas.turns.clear();
         // With Hint one works on the letter ([`Edit::choose`]).
         if !self.draws_letters() || self.button == "hint" {
@@ -391,21 +373,17 @@ impl Edit {
             self.canvas.opened_for = Some(Arc::clone(&wanted.host));
         }
         self.canvas.aim = None;
-        self.canvas.part_view.wanted = Some(wanted);
+        self.canvas.act(cx, EditAct::Wait(Awaited::Part(wanted)));
         self.open_wanted(cx);
     }
 
     /// Opens the copy whose letter was on its way, once it is held.
     pub(super) fn open_wanted(&mut self, cx: &mut PlaceCx<'_>) {
-        let Some(wanted) = self.canvas.part_view.wanted.take() else { return };
-        if self.canvas.open_part(&wanted, cx) {
-            return;
-        }
-        if self.canvas.whole {
+        let Some(Awaited::Part(wanted)) = self.canvas.mine.waits().cloned() else { return };
+        if !self.canvas.open_part(&wanted, cx) && self.canvas.whole {
             // The letter has no such copy here any more, or one goes no deeper: the original opens as a letter of its own.
+            self.canvas.take_wait(cx);
             self.bring_letter(&wanted.base, cx);
-        } else {
-            self.canvas.part_view.wanted = Some(wanted);
         }
     }
 }

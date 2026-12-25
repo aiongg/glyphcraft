@@ -6,7 +6,8 @@
 //! note without text goes. A new note is added and typed as one undo step: keeping it undoes the bare add and adds the
 //! note again with its text, and a new note left empty is removed by that undo.
 
-use craft::ui::contract::{Bind, Show as _, ShowContainer as _};
+use craft::ui::contract::{Bind, LeastWidth, Props as _, Show as _, ShowContainer as _, Sizing};
+use craft::ui::layout_components::Stack;
 use craft::ui::popover::Popover;
 use craft::ui::runtime::env::Env;
 use craft::ui::text::TextField;
@@ -14,7 +15,7 @@ use egui::{Id, Pos2, Ui};
 use glyphcraft_engine::model::{Annotation, LayerSide};
 use glyphcraft_geom::Point;
 use glyphcraft_tools::PointerKind;
-use glyphcraft_tools::annotate::{Kind, hits};
+use glyphcraft_tools::annotate::{Kind, MIN_TEXT_POINTS, hits};
 use serde_json::{Value, json};
 
 use super::overlays::OverlayWords;
@@ -45,7 +46,7 @@ pub struct NoteEdit {
     pub new: bool,
     /// The document and its revision right after the add: undoing the add is safe only while it holds.
     pub added_at: Option<(u64, u64)>,
-    /// The note's position and box width, for adding it again with its text.
+    /// The note's position and its box width in the document, for adding it again with its text.
     pub position: [f64; 2],
     pub width: f64,
     /// The field is open; the popover writes `false` when it closes.
@@ -63,7 +64,7 @@ pub fn after_tool_run(app: &mut GlyphCraftApp, id: &str, params: &Value) {
     let Ok(font) = app.session.font() else { return };
     let Some(layer) = target.layer_in(font) else { return };
     let annotations = layer.parts(target.side).annotations;
-    let index = match app.tools.selection.annotations.iter().copied().collect::<Vec<_>>().as_slice() {
+    let index = match app.view.selected().selection.annotations.iter().copied().collect::<Vec<_>>().as_slice() {
         [one] => *one,
         _ => annotations.len().saturating_sub(1),
     };
@@ -80,7 +81,7 @@ pub fn after_tool_run(app: &mut GlyphCraftApp, id: &str, params: &Value) {
         new: true,
         added_at: app.session.active().map(|d| (d.id, d.revision)),
         position: [a.x, a.y],
-        width: glyphcraft_tools::annotate::text_width(a),
+        width: a.width,
         open: true,
         done: false,
     });
@@ -113,7 +114,7 @@ pub fn double_click(app: &mut GlyphCraftApp, pos: Point) {
         new: false,
         added_at: None,
         position: [a.x, a.y],
-        width: glyphcraft_tools::annotate::text_width(a),
+        width: a.width,
         open: true,
         done: false,
     });
@@ -172,8 +173,7 @@ fn place(app: &GlyphCraftApp, note: &NoteEdit) -> Option<(usize, [f64; 2], usize
         index
     } else {
         // Moved, not removed: the layer has as many notes as before.
-        let moved = annotations.len() == note.count
-            && annotations.get(note.index).is_some_and(|a| same(a) && glyphcraft_tools::annotate::text_width(a) == note.width);
+        let moved = annotations.len() == note.count && annotations.get(note.index).is_some_and(|a| same(a) && a.width == note.width);
         moved.then_some(note.index)?
     };
     annotations.get(index).map(|a| (index, [a.x, a.y], annotations.len()))
@@ -228,6 +228,10 @@ pub struct EditorProps<'a> {
     pub note: &'a mut NoteEdit,
     /// The note's top-left corner on screen.
     pub at: Pos2,
+    /// The width the note's box is drawn with, in screen points.
+    pub width: f32,
+    /// The width from the note's corner to the right edge of the canvas: the field takes no more.
+    pub room: f32,
 }
 
 /// Shows the field over the note.
@@ -237,10 +241,28 @@ pub fn show(ui: &mut Ui, props: EditorProps<'_>) {
     let lines = note.text.lines().count().clamp(1, MAX_LINES) + 1;
     let (text, open) = (&mut note.text, &mut note.open);
     let popover = Popover::new(words.note.clone(), Bind::bound(open)).at_point(props.at);
+    let width = props.width.min(props.room).max(MIN_TEXT_POINTS as f32).round();
+    let wide = Sizing::RoleWidth(LeastWidth::Points(width as u16));
     let mut field = |ui: &mut Ui| {
-        let edit = TextField::new(words.note.clone(), Bind::bound(&mut *text)).lines(lines).limit(MAX_TEXT).submits().keeps_on_escape().show(ui);
+        let edit = TextField::new(words.note.clone(), Bind::bound(&mut *text))
+            .lines(lines)
+            .limit(MAX_TEXT)
+            .submits()
+            .keeps_on_escape()
+            .sizing(Sizing::FillWidth)
+            .show(ui);
         edit.escaped || edit.submitted
     };
-    let out = in_window(ui, Id::unique("annotation editor"), |ui| popover.show(ui, |ui, _| field(ui)));
-    note.done |= out.inner.unwrap_or_default() || out.output.closed.is_some();
+    let out = in_window(ui, Id::unique("annotation editor"), |ui| {
+        popover.show(ui, |ui, _| {
+            Stack::new()
+                .sizing(wide)
+                .show(ui, |ui, _| {
+                    ui.set_width(width);
+                    field(ui)
+                })
+                .inner
+        })
+    });
+    note.done |= out.inner.flatten().unwrap_or_default() || out.output.closed.is_some();
 }

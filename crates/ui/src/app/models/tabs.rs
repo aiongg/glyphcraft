@@ -28,15 +28,15 @@ pub fn project(model: &mut Tracked<TabsModel>, cx: &mut ProjectCx<'_>) {
     let font = cx.session.font().ok();
     let view = cx.view;
     let tabs = view
-        .tabs
-        .tabs
+        .tabs()
+        .tabs()
         .iter()
         .map(|tab| {
-            let glyphs = crate::shell::tabs::tab_glyphs(font, view, tab);
+            let glyphs = crate::shell::tabs::tab_glyphs(font, tab);
             let first = glyphs.iter().take(TITLE_GLYPHS).map(String::as_str);
             let title = font.map(|font| glyphcraft_engine::text_session::text_of(font, first)).unwrap_or_default();
-            TabEntry { id: tab.id, title, more: glyphs.len() > TITLE_GLYPHS }
+            TabEntry { id: tab.id(), title, more: glyphs.len() > TITLE_GLYPHS }
         })
         .collect();
-    super::set(model, TabsModel { tabs, active: view.tabs.active });
+    super::set(model, TabsModel { tabs, active: view.tabs().active() });
 }

@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::glyph::shown_glyph;
 use super::{ProjectCx, Stamp};
-use crate::canvas::tools::{self, Tools};
+use crate::canvas::tools;
 use crate::shell::dock::PanelId;
 use crate::shell::masters;
 
@@ -143,25 +143,19 @@ pub struct SelectionsModel {
 /// What the Selections panel was last projected at.
 pub type SelectionsStamp = (Stamp, Selection);
 
-pub fn project_selections(
-    model: &mut Tracked<SelectionsModel>,
-    seen: &mut Option<SelectionsStamp>,
-    cx: &mut ProjectCx<'_>,
-    tools: &Tools,
-    stamp: Stamp,
-) {
-    let key = (stamp, tools.selection.clone());
+pub fn project_selections(model: &mut Tracked<SelectionsModel>, seen: &mut Option<SelectionsStamp>, cx: &mut ProjectCx<'_>, stamp: Stamp) {
+    let key = (stamp, cx.view.selected().selection.clone());
     if seen.as_ref() == Some(&key) {
         return;
     }
     *seen = Some(key);
     let (glyph, layer) = (shown_glyph(cx), shown_layer(cx));
     // Font View's cells draw the foreground, whatever the canvas behind it edits.
-    let side = if cx.view.tabs.font_view_shows() { LayerSide::Foreground } else { tools::side(cx.view) }.as_str().to_string();
+    let side = if cx.view.tabs().font_view_shows() { LayerSide::Foreground } else { tools::side(cx.view) }.as_str().to_string();
     let mut value = SelectionsModel { glyph: glyph.clone(), layer: layer.clone(), side: side.clone(), ..SelectionsModel::default() };
     if let (Some(glyph), Some(layer), true) = (glyph, layer, shows(cx, PanelId::Selections)) {
         let found = cx.session.query("edit.getStoredSelections", &json!({ "glyph": glyph, "layer": layer, "side": side })).unwrap_or(Value::Null);
-        value.selection = canvas_selection(cx, tools, &glyph, &layer).unwrap_or_default();
+        value.selection = canvas_selection(cx, &glyph, &layer).unwrap_or_default();
         let list = found.get("selections").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
         value.entries = list
             .iter()
@@ -176,8 +170,8 @@ pub fn project_selections(
 }
 
 /// The canvas selection, when the canvas edits `layer` of `glyph`.
-fn canvas_selection(cx: &ProjectCx<'_>, tools: &Tools, glyph: &str, layer: &str) -> Option<SelectionLists> {
-    if cx.view.tabs.font_view_shows() {
+fn canvas_selection(cx: &ProjectCx<'_>, glyph: &str, layer: &str) -> Option<SelectionLists> {
+    if cx.view.tabs().font_view_shows() {
         return None;
     }
     let font = cx.session.font().ok()?;
@@ -185,7 +179,7 @@ fn canvas_selection(cx: &ProjectCx<'_>, tools: &Tools, glyph: &str, layer: &str)
     if scene.glyph != glyph || scene.layer_id != layer {
         return None;
     }
-    let mut selection = tools.selection.clone();
+    let mut selection = cx.view.selected().selection.clone();
     // An undo or another edit may have taken some of it away since the canvas last drew.
     selection.retain_valid(&scene);
     Some(SelectionLists {

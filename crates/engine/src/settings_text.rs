@@ -4,9 +4,12 @@
 //! A value TOML cannot hold as it is (one with a null in it, an integer past 64 bits signed) is written as
 //! `{ json = "…" }`.
 
+use std::path::Path;
+
 use serde_json::{Map, Value};
 
-use crate::settings::{DefaultValue, Kind, MAX_DEPTH, MAX_FILE_BYTES, SETTINGS, UserSettings, setting};
+use crate::file_access;
+use crate::settings::{DefaultValue, Kind, MAX_DEPTH, MAX_FILE_BYTES, Reserved, SETTINGS, UserSettings, setting};
 
 /// The key of a value written as JSON text.
 pub const JSON_KEY: &str = "json";
@@ -88,7 +91,33 @@ fn line(id: &str, value: &Value) -> String {
     toml::to_string(&one).map(|text| text.trim_end().to_string()).unwrap_or_else(|_| format!("# {id}: this value cannot be written as TOML"))
 }
 
-/// Every preference of `settings` as TOML text: a comment above each line says what it takes and its default.
+/// The `value` of setting `id` as this thread may know it, wherever it is answered: for a confined request without the entries
+/// that name a file or folder outside its own. Those are the recent documents, the documents export settings are kept for,
+/// and lines of the preferences that are texts, such as a program's path and the extension sources.
+pub fn told(id: &str, value: Value) -> Value {
+    if file_access::current().is_none() {
+        return value;
+    }
+    let inside = |path: Option<&Value>| path.and_then(Value::as_str).is_some_and(|path| file_access::may_tell(Path::new(path)));
+    match value {
+        Value::Array(items) if id == Reserved::RecentDocuments.id() => Value::Array(items.into_iter().filter(|path| inside(Some(path))).collect()),
+        Value::Array(items) if id == Reserved::ExportSettings.id() => {
+            Value::Array(items.into_iter().filter(|item| inside(item.get("path"))).collect())
+        }
+        Value::String(text) if setting(id).is_some_and(|def| matches!(def.kind, Kind::Text)) => {
+            let stays = |line: &&str| file_access::told_error(line.to_string()) == **line;
+            if text.lines().all(|line| stays(&line)) {
+                Value::String(text)
+            } else {
+                Value::String(text.lines().filter(stays).collect::<Vec<_>>().join("\n"))
+            }
+        }
+        other => other,
+    }
+}
+
+/// Every preference of `settings` as TOML text: a comment above each line says what it takes and its default. A confined
+/// request gets it without those that name a file outside its folders.
 pub fn export_text(settings: &UserSettings) -> String {
     let mut text = String::from(
         "# GlyphCraft settings, one line per preference. Change a value and import the text to apply it.\n\
@@ -97,6 +126,10 @@ pub fn export_text(settings: &UserSettings) -> String {
     text.push_str(&format!("[{TABLE}]\n"));
     for def in SETTINGS {
         let value = settings.get(def.id).unwrap_or(Value::Null);
+        // One that names a file a request is not told of is left out whole, so that the text can be imported again.
+        if told(def.id, value.clone()) != value {
+            continue;
+        }
         text.push_str(&format!("\n# {}\n{}\n", describe(def.kind, def.default), line(def.id, &value)));
     }
     text

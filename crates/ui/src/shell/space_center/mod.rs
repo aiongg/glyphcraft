@@ -271,16 +271,16 @@ impl SpaceCenterState {
 
 /// What `/?` and `/!` stand for: the glyph the glyph panels show and the Font View selection.
 pub fn context_names(font: &Font, view: &crate::app::ViewState) -> (Option<String>, Vec<String>) {
-    let current = match &view.glyph {
+    let current = match &view.tab().glyph {
         Some(name) if font.glyph(name).is_some() => Some(name.clone()),
         _ => font.glyphs.first().map(|g| g.name.clone()),
     };
-    (current, view.font_view.selected.clone())
+    (current, view.tabs().selected().to_vec())
 }
 
 /// `state`'s text read for the master shown.
 pub fn resolved(font: &Font, view: &crate::app::ViewState, state: &SpaceCenterState) -> Option<(String, Resolved)> {
-    let master = super::masters::current_master_id(font, &view.layers)?;
+    let master = super::masters::current_master_id(font, view.tab())?;
     let (current, selection) = context_names(font, view);
     let cx = Context { current: current.as_deref(), selection: &selection };
     let r = text::resolve(font, &master, &state.input(), &cx);

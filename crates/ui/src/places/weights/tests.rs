@@ -325,9 +325,9 @@ fn another_font_shows_all_its_problems() {
 
 #[test]
 fn glyphs_without_room_are_found_in_the_replies_of_commands_within_commands() {
-    let one = |glyph: &str| json!({"glyph": glyph, "layer": "m02", "share": 0.5});
-    let within = json!({"master": {}, "results": [{"glyphs": ["a", "g"], "limited": [one("a"), one("g")]}, {"limited": [one("a")]}]});
-    assert_eq!(super::limited(&json!({"results": [{}, within, null]})), ["a", "g"]);
+    let one = |glyph: &str, share: f64| json!({"glyph": glyph, "layer": "m02", "share": share});
+    let within = json!({"master": {}, "results": [{"glyphs": ["a", "g"], "limited": [one("a", 0.5), one("g", 0.0)]}, {"limited": [one("a", 0.5)]}]});
+    assert_eq!(super::limited(&json!({"results": [{}, within, null]})), [("a".to_string(), false), ("g".to_string(), true)]);
     assert!(super::limited(&json!({"results": [{"glyphs": ["a"]}]})).is_empty());
 }
 
@@ -584,8 +584,9 @@ fn a_last_weight_of_another_width_goes_on_from_the_drawing_of_its_width() {
     with_strokes(&mut t, &[40, 200, 40, 200], &[60, 60, 60, 0]);
     let row = {
         go(&mut t, json!({"place": "weights", "glyph": "o", "axes": {"wdth": 75}}));
-        let weights = &t.app.places.as_ref().unwrap().doc.as_ref().unwrap().weights;
-        weights.iter().position(|w| w.drawn.as_deref() == Some("m04")).unwrap()
+        // The row where the window stands, not the one where the font starts from.
+        let view = t.app.places.as_ref().unwrap().view_of(false).unwrap();
+        view.doc.weights.iter().position(|w| w.drawn.as_deref() == Some("m04")).unwrap()
     };
     go(&mut t, json!({"place": "weights", "glyph": "o", "axes": {"wdth": 75}, "weight": row}));
     let before = steps(&t);
@@ -774,7 +775,7 @@ fn drawings(t: &TestApp) -> Vec<(String, Vec<f64>)> {
 /// Where one looks, and what is drawn there.
 fn looks_at(t: &TestApp) -> (Vec<f64>, Option<String>) {
     let places = t.app.places.as_ref().unwrap();
-    let view = places.view_of(false).unwrap();
+    let view = places.view_of(&t.app.view.state, false).unwrap();
     let weight = view.weight().unwrap();
     (weight.location.clone(), weight.drawn.clone())
 }
@@ -1295,7 +1296,6 @@ fn every_letter_gets_as_much_wider_as_the_others() {
             s.execute("path.addRectangle", &json!({"glyph": name, "x": x, "y": 0, "width": width, "height": 500})).unwrap();
             s.execute("spacing.setWidth", &json!({"glyphs": [name], "value": advance})).unwrap();
         }
-        s.execute("glyph.newGlyph", &json!({"name": "space"})).unwrap();
         s.execute("spacing.setWidth", &json!({"glyphs": ["space"], "value": 250})).unwrap();
         s.edit("a part", |font| {
             let width = font.glyph("n").unwrap().layers[0].width;
@@ -1450,12 +1450,13 @@ fn a_style_whose_usual_name_is_taken_waits_for_its_name() {
     let light = |font: &Font| font.instances.iter().filter(|i| i.location.design(&font.axes, 0) == 300.0).map(|i| i.name.clone()).collect::<Vec<_>>();
     let from_list = |t: &mut TestApp| pick(t, "Add Instance", "In between: Light\u{2026}");
     let any_place = |t: &mut TestApp| {
-        go(t, json!({"place": "weights", "glyph": "n", "view": "between"}));
+        go(t, json!({"place": "weights", "glyph": "n", "view": "letter"}));
+        click(t, "Any position");
         enter(t, "Position on the axis", "300");
         click(t, "Make Instance");
     };
     let in_strip = |t: &mut TestApp| {
-        go(t, json!({"place": "weights", "glyph": "n", "view": "masters", "axes": {"wght": 300}}));
+        go(t, json!({"place": "weights", "glyph": "n", "view": "letter", "axes": {"wght": 300}}));
         click(t, "Add Instance");
     };
     for (way, ask) in [("in the list", &from_list as &dyn Fn(&mut TestApp)), ("at any place", &any_place), ("in the strip", &in_strip)] {
@@ -1485,9 +1486,10 @@ fn a_style_whose_usual_name_is_taken_waits_for_its_name() {
 }
 
 /// Regular is a drawing without a style, and Medium has one: the button in the strip takes the name of the drawing and asks nothing.
+/// The strip is there beside a letter; the screen with the lists has the axes on its map.
 #[test]
 fn a_drawing_becomes_a_style_under_its_own_name() {
-    let mut t = list("masters", 0);
+    let mut t = list("letter", 0);
     let before = steps(&t);
     click(&mut t, "Add Instance");
     let font = t.app.session.font().unwrap();
@@ -1504,10 +1506,10 @@ fn a_drawing_becomes_a_style_under_its_own_name() {
 fn a_drawing_whose_name_a_style_has_waits_for_a_name() {
     let mut t = started();
     t.app.session.execute("font.instance.add", &json!({"styleName": "Regular", "axes": {"wght": 700}})).unwrap();
-    go(&mut t, json!({"place": "weights", "glyph": "n", "weight": 0, "view": "masters"}));
+    go(&mut t, json!({"place": "weights", "glyph": "n", "weight": 0, "view": "letter"}));
     let before = steps(&t);
-    click(&mut t, "Add Style");
-    assert_eq!((shows(&mut t, "Name of the New Style"), steps(&t)), (true, before));
+    click(&mut t, "Add Instance");
+    assert_eq!((shows(&mut t, "Name of the New Instance"), steps(&t)), (true, before));
     t.ok("ui.text", json!({"text": "Book"}));
     key(&mut t, "Return", json!({}));
     t.frames(3);
@@ -1650,8 +1652,10 @@ fn a_style_past_the_end_of_the_map_has_the_number_it_states() {
             ("font.instance.remove", json!({"instances": [0]})),
             ("font.master.set", json!({"masters": [{"index": 0}], "axes": {"wght": 80}})),
             ("font.master.set", json!({"masters": [{"index": 1}], "axes": {"wght": 150}})),
-            ("axisMappings.addPoint", json!({"axis": "wght", "internal": 80, "external": 400})),
-            ("axisMappings.addPoint", json!({"axis": "wght", "internal": 150, "external": 700})),
+            (
+                "font.customParameters.set",
+                json!({"scope": "font", "name": "Axis Mappings", "value": {"wght": {"400": 80, "700": 150}}, "addMissing": true}),
+            ),
             ("font.instance.add", json!({"styleName": style, "axes": {"wght": at}, "weightClass": class})),
         ] {
             t.app.session.execute(command, &params).unwrap();
@@ -1730,7 +1734,7 @@ fn a_style_that_the_row_leaves_out_is_gone_to_once_it_is_added() {
 #[test]
 fn a_zoom_is_for_the_glyph_that_shows_and_for_no_other() {
     let mut t = started();
-    t.app.places.as_mut().unwrap().beside(Some(("weights", Beside::Right)));
+    t.beside(Some(("weights", Beside::Right)));
     t.frames(3);
     let view = put(&mut t, Weights { mode: Mode::Letter, ..Weights::default() });
     let ask = |t: &mut TestApp, what: Move| {
@@ -1837,7 +1841,7 @@ fn a_master_of_another_width_is_the_drawing_that_opens_from_its_row() {
     go(&mut t, json!({"place": "weights", "glyph": "n", "weight": 0, "view": "masters"}));
     let held = |t: &TestApp| {
         let places = t.app.places.as_ref().unwrap();
-        (places.first.place, places.view_of(false).unwrap().weight().unwrap().drawn.clone())
+        (places.first.place, places.view_of(&t.app.view.state, false).unwrap().weight().unwrap().drawn.clone())
     };
     click(&mut t, "Master Narrow Regular");
     assert_eq!(held(&t), ("weights", Some("m03".into())));
@@ -1856,4 +1860,30 @@ fn the_sample_text_follows_the_typing() {
     t.frames(3);
     let kept = t.app.places.as_ref().unwrap().stored_value()["work"]["weights.text"].to_string();
     assert!(kept.contains("hon"), "{kept}");
+}
+
+/// A master gets another place in its list by dragging and by ⌥↑ ⌥↓. It is found by its id, each move is one step in Undo,
+/// and it stays selected.
+#[test]
+fn masters_are_put_in_another_order() {
+    let mut t = started();
+    go(&mut t, json!({"place": "weights", "view": "masters"}));
+    let (first, second) = ("m01".to_string(), "m02".to_string());
+    let before = (masters(&t.app.session), steps(&t));
+    assert_eq!(before.0, [first.clone(), second.clone()]);
+    let (from, to) = (row(&mut t, "Bold"), row(&mut t, "Regular"));
+    drag(&mut t, PointerButton::Primary, from.center(), pos2(to.center().x, to.top() + 2.0));
+    t.frames(4);
+    assert_eq!((masters(&t.app.session), steps(&t)), (vec![second.clone(), first.clone()], before.1 + 1));
+    // The dragged one is selected: the key moves it back.
+    key(&mut t, "ArrowDown", json!({"alt": true}));
+    t.frames(4);
+    assert_eq!((masters(&t.app.session), steps(&t)), (before.0.clone(), before.1 + 2));
+    // At the end of the list it stays.
+    key(&mut t, "ArrowDown", json!({"alt": true}));
+    assert_eq!((masters(&t.app.session), steps(&t)), (before.0.clone(), before.1 + 2));
+    key(&mut t, "ArrowUp", json!({"alt": true}));
+    assert_eq!(masters(&t.app.session), [second, first]);
+    t.app.session.execute("edit.undo", &json!({})).unwrap();
+    assert_eq!(masters(&t.app.session), before.0);
 }

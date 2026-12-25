@@ -205,13 +205,13 @@ label = "Close"
 menu = ["File"]
 shortcut = "Cmd+W"
 kind = "engine"
-params = "{discard?: bool | [document id]} → {closed: title}"
+params = "{discard?: bool | [document id]} → {closed: title, discardedTyped?: [name]}"
 area = "ui-chrome"
 milestone = "M0"
 summary = "Closes the active document. With unsaved changes the app asks Save, Don't Save or Cancel; headless, the command fails unless discard is true. With the user setting Use Versions on and a file for the document, closing saves it first without asking (`user.versionsAutosaveOnClose`)."
 ref = "platform convention"
 status = "memory"
-notes = "Window (M14.3): File › Close, Cmd+W and `ui.menu.invoke` on a modified document open window.closePrompt for it instead of failing. Save writes it (with the save chooser when it has no file) and closes it; Don't Save closes it with discard; Cancel, a cancelled chooser or a failed save keep it open. Run as a command (`engine.execute`, MCP, the CLI) it keeps refusing unsaved changes unless discard is true or a list naming the document (`app.closePlan` lists what to ask about). By key or menu it closes the window that has the keyboard, so a dialog or a panel in a window of its own closes and the font stays open (`dialogs/windows.rs`)."
+notes = "Window (M14.3): File › Close, Cmd+W and `ui.menu.invoke` on a modified document open window.closePrompt for it instead of failing. Save writes it (with the save chooser when it has no file) and closes it; Don't Save closes it with discard; Cancel, a cancelled chooser or a failed save keep it open. Run as a command (`engine.execute`, MCP, the CLI) it keeps refusing unsaved changes unless discard is true or a list naming the document (`app.closePlan` lists what to ask about). By key or menu it closes the window that has the keyboard, so a dialog or a panel in a window of its own closes and the font stays open (`dialogs/windows.rs`). For a request, feature code that is only typed in the window counts as unsaved: refused with its name, also where closing would save, or thrown away with discard and listed in discardedTyped."
 guesses = [
   "The Save, Don't Save and Cancel question and Cmd+W are recalled from the reference, not read in a source.",
 ]
@@ -263,13 +263,13 @@ label = "Quit GlyphCraft"
 menu = ["File"]
 shortcut = "Cmd+Q"
 kind = "ui"
-params = "{discard?: bool} → {quitting: true}"
+params = "{discard?: bool} → null | {discardedTyped: [name]}"
 area = "ui-chrome"
 milestone = "M14"
 summary = "Quits after asking about each document with unsaved changes. Background saves and exports finish first."
 ref = "platform convention"
 status = "inferred"
-notes = "M14.3: the menu item (File › Quit GlyphCraft in the window's menu bar), Cmd+Q and `ui.menu.invoke` open window.closePrompt when a document or project has unsaved changes, and quit at once when none has. On macOS the app menu's Quit closes the window, which asks the same question (craft-quit's app menu); a close the app lets through quits through the platform. Run as a command, it refuses unsaved work unless discard is true, naming the documents; discard leaves only the work unsaved at that moment, with what is being typed, and work changed before the window closes is asked about. Typed feature code its font can't take makes the command fail, also with discard, and opens window.fileQuestion about it: proceed quits without it. The same goes for unsaved scripts of the Macro Panel that take more room than the window keeps over a restart: in the window the question names them, also when no document has changes. Once the app decided to quit, control requests wait, so none changes a document the window then closes with. Saves and exports run on the window's thread, so none is running when the command runs."
+notes = "M14.3: the menu item (File › Quit GlyphCraft in the window's menu bar), Cmd+Q and `ui.menu.invoke` open window.closePrompt when a document or project has unsaved changes, and quit at once when none has. On macOS the app menu's Quit closes the window, which asks the same question (craft-quit's app menu); a close the app lets through quits through the platform. Run as a command, it refuses unsaved work unless discard is true, naming the documents; discard leaves only the work unsaved at that moment, with what is being typed, and work changed before the window closes is asked about. Typed feature code its font can't take makes the command fail, also with discard, and opens window.fileQuestion about it: proceed quits without it. The same goes for unsaved scripts of the Macro Panel that take more room than the window keeps over a restart: in the window the question names them, also when no document has changes. Once the app decided to quit, control requests wait, so none changes a document the window then closes with. Saves and exports run on the window's thread, so none is running when the command runs. For a request (`engine.execute`), feature code that is only typed counts as unsaved: refused with its name, or with discard thrown away and listed in discardedTyped, also code its font can't take."
 guesses = [
   "Quit is listed at the end of the File menu in the window's own menu bar on every platform; on macOS it is also in the app menu.",
 ]

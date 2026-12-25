@@ -6,7 +6,8 @@
 //!
 //! | Gesture | Result |
 //! |---|---|
-//! | click empty canvas (Text, Arrow, Circle, Plus, Minus) | `annotation.add` of that type at the pointer, with the command's defaults |
+//! | click empty canvas (Text, Arrow, Circle, Plus, Minus) | `annotation.add` of that type at the pointer, with the command's defaults; a note gets a box that is readable at the zoom |
+//! | drag over empty canvas (Text) | `annotation.add` of a note as wide as the drag; a drag narrower than a note is drawn counts as a click |
 //! | click empty canvas (Selection) | clear the selection (`Shift`: keep it) |
 //! | click an annotation | select it; `Shift` toggles it: a selected one leaves the selection at the release |
 //! | drag an annotation | `annotation.move` of the selected annotations in one interaction; `Shift` adds the pressed one first, and holds the drag to the nearer axis |
@@ -20,10 +21,11 @@
 //! the top-left corner of its box, and its handle the box's top-right corner; an arrow's position
 //! is its tip, its angle points from the tip to the tail, and its handle is the tail; a circle's
 //! position is its centre, and its handle the bottom of the circle. Arrows, plus and minus signs
-//! and a note's line height keep one size on screen at every zoom.
+//! and a note's text keep one size on screen at every zoom, so a note's box is never drawn narrower
+//! than [`MIN_TEXT_POINTS`]; the width in the file stays as it is.
 
 use glyphcraft_geom::Point;
-use glyphcraft_model::Annotation;
+use glyphcraft_model::{Annotation, MAX_COORDINATE};
 use serde_json::{Map, Value, json};
 
 use crate::event::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
@@ -40,11 +42,14 @@ pub const ARROW_LENGTH: f64 = 48.0;
 pub const MARK_RADIUS: f64 = 8.0;
 /// The height of one line of a note, in screen points.
 pub const TEXT_LINE_HEIGHT: f64 = 16.0;
-/// A note's box width when the file stores none (the `annotation.add` default).
-pub const DEFAULT_TEXT_WIDTH: f64 = 200.0;
+/// The narrowest a note's box is drawn, in screen points: room for a word or two of its text.
+pub const MIN_TEXT_POINTS: f64 = 96.0;
+/// The box width a click gives a note, in screen points at the zoom of the click, and the drawn width of a note whose file
+/// stores none.
+pub const NEW_TEXT_POINTS: f64 = 160.0;
 /// A circle's diameter when the file stores none (the `annotation.add` default).
 pub const DEFAULT_CIRCLE_DIAMETER: f64 = 100.0;
-/// Smallest box width or diameter a handle drag sets, in font units.
+/// Smallest diameter a handle drag sets, in font units.
 pub const MIN_SIZE: f64 = 1.0;
 /// Most lines of a note counted for its box; more only make the box taller than any screen.
 const MAX_LINES: usize = 1_000;
@@ -74,9 +79,10 @@ impl Kind {
     }
 }
 
-/// A note's box width in font units: the stored one, else the default.
-pub fn text_width(a: &Annotation) -> f64 {
-    if a.width.is_finite() && a.width > 0.0 { a.width } else { DEFAULT_TEXT_WIDTH }
+/// The width a note's box is drawn with, in font units: the stored one, but never narrower than [`MIN_TEXT_POINTS`] on
+/// screen; [`NEW_TEXT_POINTS`] when the file stores none.
+pub fn text_width(a: &Annotation, view: &View) -> f64 {
+    if a.width.is_finite() && a.width > 0.0 { a.width.max(view.units(MIN_TEXT_POINTS)) } else { view.units(NEW_TEXT_POINTS) }
 }
 
 /// A circle's diameter in font units: the stored one, else the default.
@@ -92,7 +98,7 @@ pub fn text_lines(a: &Annotation) -> usize {
 /// A note's box, top-left and bottom-right corners in font units.
 pub fn text_box(a: &Annotation, view: &View) -> (Point, Point) {
     let height = view.units(TEXT_LINE_HEIGHT) * text_lines(a) as f64;
-    (Point::new(a.x, a.y), Point::new(a.x + text_width(a), a.y - height))
+    (Point::new(a.x, a.y), Point::new(a.x + text_width(a, view), a.y - height))
 }
 
 /// An arrow's tail in font units: [`ARROW_LENGTH`] screen points from its tip, along its angle.
@@ -106,7 +112,7 @@ pub fn arrow_tail(a: &Annotation, view: &View) -> Point {
 /// tail, a circle's bottom. Plus, minus and unknown types have none.
 pub fn handle(a: &Annotation, view: &View) -> Option<Point> {
     match Kind::of(a) {
-        Kind::Text => Some(Point::new(a.x + text_width(a), a.y)),
+        Kind::Text => Some(Point::new(a.x + text_width(a, view), a.y)),
         Kind::Arrow => Some(arrow_tail(a, view)),
         Kind::Circle => Some(Point::new(a.x, a.y - diameter(a) / 2.0)),
         Kind::Plus | Kind::Minus | Kind::Other => None,
@@ -253,12 +259,31 @@ fn annotations_of(selection: &Selection) -> Value {
     json!(selection.annotations.iter().collect::<Vec<_>>())
 }
 
+/// The smallest box width a handle drag sets, in font units: the narrowest box drawn at this zoom, and far out, where that
+/// is many letters wide, the default of a new note.
+fn least_text_width(cx: &Context<'_>) -> f64 {
+    cx.view.units(MIN_TEXT_POINTS).min(Annotation::default_text_width(cx.settings.units_per_em))
+}
+
+/// The top-left corner and the width of the note a press at `down` and a release at `up` make. A drag gives its own width.
+/// A click gives [`NEW_TEXT_POINTS`] on screen, kept between the default width and one em, so that the note also suits the
+/// other zooms.
+fn new_text_box(cx: &Context<'_>, down: Point, up: Point) -> (Point, f64) {
+    let dragged = (up.x - down.x).abs();
+    if dragged >= cx.view.units(MIN_TEXT_POINTS) && dragged <= MAX_COORDINATE {
+        return (Point::new(down.x.min(up.x), down.y.max(up.y)), dragged);
+    }
+    let em = cx.settings.units_per_em;
+    let width = cx.view.units(NEW_TEXT_POINTS).min(f64::from(em)).max(Annotation::default_text_width(em));
+    (down, width.round())
+}
+
 /// `annotation.update` parameters for dragging the handle of `a` (index `index`) to `p`.
 fn handle_params(cx: &Context<'_>, index: usize, a: &Annotation, p: Point) -> Option<Value> {
     let mut m = layer_params(cx);
     m.insert("annotation".into(), json!(index));
     match Kind::of(a) {
-        Kind::Text => m.insert("width".into(), json!((p.x - a.x).max(MIN_SIZE))),
+        Kind::Text => m.insert("width".into(), json!((p.x - a.x).max(least_text_width(cx)))),
         Kind::Arrow => {
             let (dx, dy) = (p.x - a.x, p.y - a.y);
             if dx == 0.0 && dy == 0.0 {
@@ -329,7 +354,13 @@ impl Tool for AnnotateTool {
                         Some(kind) => {
                             let mut m = layer_params(cx);
                             m.insert("type".into(), json!(kind));
-                            m.insert("position".into(), json!([press.down.x, press.down.y]));
+                            let mut at = press.down;
+                            if kind == "text" {
+                                let (corner, width) = new_text_box(cx, press.down, ev.pos);
+                                at = corner;
+                                m.insert("width".into(), json!(width));
+                            }
+                            m.insert("position".into(), json!([at.x, at.y]));
                             Output::with(Action::Run { invocation: Invocation::new("annotation.add", Value::Object(m)) })
                         }
                         None if !press.mods.shift && !cx.selection.is_empty() => Output::with(Action::Select { selection: Selection::new() }),

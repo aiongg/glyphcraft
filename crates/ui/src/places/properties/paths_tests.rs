@@ -61,7 +61,7 @@ fn boxed(t: &TestApp, master: usize, nth: usize) -> (f64, f64, f64, f64) {
 }
 
 fn hold(t: &mut TestApp, items: impl IntoIterator<Item = Item>) {
-    t.app.tools.selection = Selection::from_items(items);
+    t.app.select(Selection::from_items(items));
     t.frames(4);
 }
 

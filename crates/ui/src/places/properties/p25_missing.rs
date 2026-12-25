@@ -319,7 +319,7 @@ mod tests {
         let hook = '\u{272}';
         let mut t = missing(hook);
         press(&mut t, "n");
-        assert_eq!(t.app.view.font_view.selected, ["n"], "Unicode calls it n with left hook");
+        assert_eq!(t.app.view.tabs().selected(), ["n"], "Unicode calls it n with left hook");
 
         let every = t.app.session.languages().unwrap();
         let most = every.iter().filter(|l| l.characters.contains(&u32::from(hook))).min_by_key(|l| Reverse(l.speakers)).unwrap();

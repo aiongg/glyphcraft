@@ -8,6 +8,7 @@ use craft::host::Host;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::Session;
 use glyphcraft_model::Font;
+use glyphcraft_window::tabs::TabAct;
 use serde_json::{Value, json};
 
 use super::{GlyphScope, actions, matching, names_param};
@@ -54,7 +55,7 @@ fn app_with_outlines() -> GlyphCraftApp {
             }
         }
     }
-    app.view.font_view.selected = vec!["A".into(), "B".into()];
+    app.tab(TabAct::Cells { selected: vec!["A".into(), "B".into()], anchor: None });
     app
 }
 
@@ -132,6 +133,92 @@ fn dialog_actions_saves_a_set_that_script_run_runs_to_the_same_font() {
     run(&mut app, "script.run", json!({"macro": path, "glyphs": ["A", "B"], "layers": layers}));
     assert_eq!(font(&app), from_set, "the saved set runs with script.run to the same font");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A set the person opened holds what stands in its file: a request sees none, and neither runs, changes nor saves it. Its
+/// own set it sees.
+#[test]
+fn the_persons_set_is_not_told_to_a_request() {
+    use glyphcraft_engine::file_access::{AutomationRoots, Scope};
+    let base = std::env::temp_dir().join(format!("glyphcraft-ui-actions-whose-{}", std::process::id()));
+    let inside = base.join("in");
+    std::fs::create_dir_all(&inside).unwrap();
+    let request = Scope::request(AutomationRoots::new(Some(&inside), Some(&inside)).unwrap());
+    let mut app = app_with_outlines();
+    let drive = |app: &mut GlyphCraftApp, asks: &Scope, params: Value| {
+        let command = CommandRef::with_params("dialog.actions", params);
+        asks.run(|| crate::shell::commands::run(app, &command))
+    };
+    let shown = |app: &GlyphCraftApp, asks: &Scope| {
+        let mut state = serde_json::Map::new();
+        asks.run(|| super::inspect(app, &mut state));
+        state["actions"].clone()
+    };
+    let file = base.join("zzsecret.fcmacro");
+    let build =
+        json!({"command": "path.removeOverlap", "scope": "category", "category": "Letter", "layers": "masters", "add": true, "title": "zzsecret"});
+    drive(&mut app, &Scope::PERSON, build).unwrap();
+    drive(&mut app, &Scope::PERSON, json!({"savePath": file})).unwrap();
+    drive(&mut app, &Scope::PERSON, json!({"clear": true, "scope": "font", "layers": "active"})).unwrap();
+    drive(&mut app, &Scope::PERSON, json!({"openSet": file})).unwrap();
+
+    let whole = shown(&app, &Scope::PERSON);
+    assert_eq!((&whole["set"]["title"], &whole["category"], &whole["status"]), (&json!("zzsecret"), &json!("Letter"), &json!("opened zzsecret")));
+    let told = shown(&app, &request);
+    assert_eq!((&told["set"]["steps"], &told["category"]), (&json!([]), &json!("")), "{told}");
+    assert!(!told.to_string().contains("zzsecret"), "{told}");
+    let copy = inside.join("copy.fcmacro");
+    for params in [json!({"runSet": true}), json!({"savePath": copy}), json!({"remove": 7}), json!({"clear": true}), json!({"title": "Mine"})] {
+        let why = drive(&mut app, &request, params.clone()).unwrap_err();
+        assert!(why.contains("the person's"), "{params}: {why}");
+    }
+    assert!(!copy.exists());
+    assert_eq!(shown(&app, &Scope::PERSON)["set"], whole["set"], "the person's set stands");
+
+    drive(&mut app, &Scope::PERSON, json!({"clear": true})).unwrap();
+    drive(&mut app, &request, json!({"command": "path.removeOverlap", "add": true})).unwrap();
+    let own = shown(&app, &request);
+    assert_eq!((own["set"]["steps"].as_array().map(Vec::len), &own["set"]["title"]), (Some(1), &json!("Action Set")), "{own}");
+    drive(&mut app, &request, json!({"savePath": copy})).unwrap();
+    assert!(!std::fs::read_to_string(&copy).unwrap().contains("Letter"), "the scope of the person's file");
+
+    // The parts of a scope came from one file: none is told once another was chosen.
+    for (part, other) in [(json!({"scope": "font"}), "category"), (json!({"category": "x"}), "layers"), (json!({"layers": "visible"}), "scope")] {
+        drive(&mut app, &Scope::PERSON, json!({"openSet": file})).unwrap();
+        let before = shown(&app, &Scope::PERSON);
+        drive(&mut app, &request, part.clone()).unwrap();
+        let told = shown(&app, &request);
+        assert_ne!(told[other], before[other], "{part}: {told}");
+        assert!(!told.to_string().contains("Letter"), "{part}: {told}");
+    }
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// The preview of what a request chose reads no file for it that it may not read, also when the person has it made again: the
+/// window shows how that went.
+#[test]
+fn the_preview_of_a_request_reads_as_the_request() {
+    use glyphcraft_engine::file_access::{AutomationRoots, Scope};
+    let base = std::env::temp_dir().join(format!("glyphcraft-ui-actions-preview-{}", std::process::id()));
+    let inside = base.join("in");
+    std::fs::create_dir_all(&inside).unwrap();
+    let request = Scope::request(AutomationRoots::new(Some(&inside), Some(&inside)).unwrap());
+    let list = base.join("list.nam");
+    let choice = json!({"command": "font.renameGlyphsByNamelist", "params": {"namelist": list}, "scope": "font", "preview": true});
+    for (who, tells) in [(&request, false), (&Scope::PERSON, true)] {
+        let mut app = app_with_outlines();
+        who.run(|| crate::shell::commands::run(&mut app, &CommandRef::with_params("dialog.actions", choice.clone()))).unwrap();
+        let mut look = |scope: &str| {
+            exec(&mut app, json!({"scope": scope}));
+            app.view.actions.shown.error.clone()
+        };
+        std::fs::write(&list, "0x0041 A\n").unwrap();
+        let there = look("selected");
+        std::fs::remove_file(&list).unwrap();
+        let gone = look("font");
+        assert_eq!((there != gone, there.is_none()), (tells, tells), "{there:?}, {gone:?}");
+    }
+    let _ = std::fs::remove_dir_all(&base);
 }
 
 /// A saved set gives the same font from the Script menu and from Run Action Set as Run Set gives in the window, whatever
@@ -218,7 +305,7 @@ fn dialog_actions_scopes_give_their_glyphs_and_layers() {
     let r = exec(&mut app, json!({"scope": "category", "category": "letter"}));
     let letters = r["glyphs"].as_u64().unwrap();
     assert!(letters >= 2 && letters < app.session.font().unwrap().glyphs.len() as u64, "{r}");
-    app.view.glyph = Some("B".into());
+    app.tab(TabAct::Glyph("B".into()));
     let r = exec(&mut app, json!({"scope": "glyph"}));
     assert_eq!(r["glyphs"], 1);
 
@@ -270,7 +357,7 @@ fn dialog_actions_window_draws_with_the_preview() {
     let mut t = crate::testing::TestApp::new();
     let master = t.app.session.font().unwrap().masters[0].id.clone();
     t.app.session.execute("path.addRectangle", &json!({"glyph": "A", "layer": master, "x": 100, "y": 100, "width": 200, "height": 200})).unwrap();
-    t.app.view.font_view.selected = vec!["A".into()];
+    t.app.tab(TabAct::Cells { selected: vec!["A".into()], anchor: None });
     t.ok(
         "engine.execute",
         json!({"command": "dialog.actions", "params": {"command": "filter.roundCorners", "set": {"radius": 30}, "preview": true}}),

@@ -71,6 +71,8 @@ pub struct Number<'a> {
     relative: bool,
     how: &'a str,
     still: bool,
+    usual: bool,
+    passed_over: bool,
     more: &'a [&'a str],
 }
 
@@ -96,6 +98,8 @@ impl<'a> Number<'a> {
             relative: false,
             how: "",
             still: false,
+            usual: false,
+            passed_over: false,
             more: &[],
         }
     }
@@ -215,6 +219,19 @@ impl<'a> Number<'a> {
         Number { still: true, ..self }
     }
 
+    /// The value is the default, which nobody set: it shows in gray.
+    #[must_use]
+    pub fn usual(self, usual: bool) -> Self {
+        Number { usual, ..self }
+    }
+
+    /// For a field that lies over something the pointer is on: it looks as it does at rest and leaves the press to that. One that is
+    /// typed in goes on.
+    #[must_use]
+    pub fn passed_over(self, passed_over: bool) -> Self {
+        Number { passed_over, ..self }
+    }
+
     /// Rows at the end of the list of common values ([`Number::show_more`]).
     #[must_use]
     pub fn more(self, more: &'a [&'a str]) -> Self {
@@ -243,6 +260,12 @@ impl<'a> Number<'a> {
         let unit = if self.unit.is_empty() { 0.0 } else { wide(self.unit) + part::XS };
         let chevron = if self.common.is_empty() { part::INSET } else { part::CHEVRON_ROOM };
         (part::INSET + sign + letter + wide(&self.value.map_or(MIXED.into(), |v| self.written(v))) + unit + chevron).ceil()
+    }
+
+    /// Whether somebody types in the field that `ui` shows under this name.
+    pub fn types(&self, ui: &Ui) -> bool {
+        let id = ui.scope_id().with(("panel.number", key(ui, self.name)));
+        matches!(ui.data(|d| d.get_temp::<Phase>(id)), Some(Phase::Types { .. }))
     }
 
     /// Shows it in `rect`.
@@ -274,6 +297,11 @@ impl<'a> Number<'a> {
         }
         if let Some(Phase::Types { since, held }) = phase {
             return self.typing(ui, rect, id, (since, held));
+        }
+        if self.passed_over && phase.is_none() {
+            let response = ui.interact(rect, id, Sense::hover());
+            self.face(ui, rect, &response, self.value, (false, None));
+            return (None, None);
         }
         let out = self.resting(ui, rect, id, phase);
         (out, None)
@@ -448,7 +476,8 @@ impl<'a> Number<'a> {
         let show_unit = !self.unit.is_empty();
         let unit = super::super::text::lay(ui.painter(), self.unit, font(part::TEXT), quiet);
         let room = right - left - if show_unit { unit.size().x + 2.0 } else { 0.0 };
-        let words = lay_in(ui.painter(), text.as_deref().unwrap_or(MIXED), font(part::TEXT), if text.is_some() { ink } else { quiet }, room);
+        let words =
+            lay_in(ui.painter(), text.as_deref().unwrap_or(MIXED), font(part::TEXT), if text.is_some() && !self.usual { ink } else { quiet }, room);
         let wide = words.size().x;
         ui.painter().galley(way.rect(Align2::LEFT_CENTER.anchor_size(pos2(left, rect.center().y), words.size())).min, words, ink);
         if show_unit {

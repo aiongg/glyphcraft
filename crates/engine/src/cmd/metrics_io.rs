@@ -44,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{master?: id (default: the first master; the dialog gives the master the toolbar shows), format: \"metrics\"|\"afm\", direction?: \"ltr\"|\"rtl\"|\"vertical\"|\"all\" (metrics only, default ltr), path?: file, destination?: folder, fileName?: name without extension (with destination; default Family-Master)} writes one master's spacing and kerning. metrics: kerning-text with the master's pairs of one direction, its kerning groups on the two sides facing that direction and a metrics line per glyph (LSB, RSB, width and their keys), which file.importMetrics reads back exactly. With direction all: the pairs of every direction that has some, the groups on all four sides. all and vertical also write a vertical metrics line (TSB, BSB, the vertical width and origin the layer stores, and their keys) for each glyph that stores a vertical width, a vertical origin or a vertical key. afm: every glyph's width and bounding box and every glyph pair the stored pairs cover with the value that applies to it, rounded half up; kerning groups and metrics keys cannot be written. A linked master gives the metrics and kerning of the master it follows. With path, or destination (the file is fileName plus .tsv or .afm), the file is written atomically; with neither, the text is returned → {master, format, direction?, directions?: those with a section, glyphs, verticalGlyphs? (vertical metrics lines), pairs, groups, bytes, path?, text?}",
             has_doc,
             export_metrics
-        ).files(const { &[FileParam::write("path"), FileParam::write("destination")] }).writes_files(),
+        ).own_text(const { &["text"] }).files(const { &[FileParam::write("path"), FileParam::write("destination")] }).writes_files(),
         cmd!(
             "file.importMetrics",
             "Metrics…",
@@ -696,11 +696,11 @@ fn plan_glyph(mode: Mode, want: &Wanted, lsb: Option<f64>, rsb: Option<f64>, wid
     }
 }
 
-/// `glyph`'s layer `master` as alignment leaves it, with the gaps between its bases that it had in `before`; `None` when
-/// nothing would change or it cannot be aligned.
-fn realigned_since(before: &Font, font: &Font, data: &GlyphData, glyph: &str, master: &str) -> Option<Layer> {
+/// The layer of `glyph` with the id `layer` as alignment leaves it, with the gaps between its bases that it had in `before`;
+/// `None` when nothing would change or it cannot be aligned.
+pub(super) fn realigned_since(before: &Font, font: &Font, data: &GlyphData, glyph: &str, layer: &str) -> Option<Layer> {
     let glyph = font.glyph(glyph)?;
-    let layer = glyph.layers.iter().find(|l| l.id == master)?;
+    let layer = glyph.layers.iter().find(|l| l.id == layer)?;
     align_layer_after(&mut Before::new(before), font, glyph, layer, &mut AnchorCache::new(data)).ok().flatten()
 }
 

@@ -103,7 +103,7 @@ pub fn project(model: &mut Tracked<SidebarModel>, cx: &mut ProjectCx<'_>) {
         super::set(model, SidebarModel { has_font: true, ..SidebarModel::default() });
         return;
     }
-    let master = crate::shell::masters::current_master(font, &cx.view.layers).map(|m| m.id.clone());
+    let master = crate::shell::masters::current_master(font, cx.view.tab()).map(|m| m.id.clone());
     let mut params = Map::new();
     params.insert("sidebar".into(), json!(true));
     // `incompatibility::scan` checks a large font in slices and projects again when it is through.

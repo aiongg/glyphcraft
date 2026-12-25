@@ -15,10 +15,11 @@
 //! | `audit.editProfile`, `audit.closeProfileDialog` | the Audit Profile dialog (`profile.rs`) |
 //!
 //! The panel keeps the result document of its last run ([`run::Run`]). The engine keeps the last run of each open
-//! document too, and its result ids are what `audit.fix` and `audit.ignoreIssue` take. Live audit and agents can
-//! replace the engine's run, so before a fix or an ignore the panel compares the two by their run ids and, when they
-//! differ, runs its own parameters again first: on an unchanged font that gives the same ids. A fix of the kept run
-//! names its run id, so the engine refuses it when another run replaced that one in between.
+//! document too, one for each reader, and its result ids are what `audit.fix` and `audit.ignoreIssue` take. Live audit
+//! can replace the engine's run, and a run an agent asked for is not kept for the person. So before a fix or an ignore the
+//! panel compares the two by their run ids and, when they differ, runs its own parameters again first and finds the chosen
+//! results in the new run by what they say ([`settle`]): ids are positions, and can name other results there. The fix
+//! names the run id, so the engine refuses it when another run replaced that one in between.
 //!
 //! A run in steps runs on the UI thread, one `audit.step` per frame ([`logic`]), so it works the same on the web.
 
@@ -34,6 +35,7 @@ use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::cmd::audit_services::outline_run_params;
+use glyphcraft_engine::file_access::{self, Reader, Scope, as_told};
 use serde_json::{Map, Value, json};
 
 use self::run::{BUILT_IN, CheckInfo, Filter, GROUP_BY, GROUPS, Item, MAX_CHECKS, MAX_FONTS, MAX_ITEMS, Run, SEVERITIES, TARGETS};
@@ -137,7 +139,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Fix Audit Results",
         menu: &[],
         shortcut: None,
-        params: "{results?: [result id] (default the selected results that have a fix), safeOnly?: bool = false, preview?: bool (the results and safeOnly of the fix preview: Apply)} runs audit.fix on those results of the panel's run, then runs the audit again. When the engine's kept run is no longer the panel's, the panel's parameters run again first",
+        params: "{results?: [result id] (default the selected results that have a fix), safeOnly?: bool = false, preview?: bool (the results and safeOnly of the fix preview: Apply)} runs audit.fix on those results of the panel's run, then runs the audit again. When the engine's kept run is not the panel's, the panel's parameters run again first; refused when a chosen result is not in the new run",
     },
     UiCommand {
         id: "audit.panel.ignore",
@@ -191,6 +193,8 @@ pub struct Progress {
     pub profile: Option<String>,
     /// The `audit.start` parameters, kept with the run's results for a run again.
     pub params: Value,
+    /// For whom it runs, whoever acts while it goes on: it reads the files the feature code includes.
+    pub scope: Scope,
 }
 
 /// What `audit.fix` would do for some results (a dry run).
@@ -261,6 +265,13 @@ impl Default for FontAuditView {
             draft: None,
         }
     }
+}
+
+const NOTHING_RAN: &str = "nothing has run in the Font Audit panel yet";
+
+/// The panel's run, for the one it ran for and for the person. Its results tell of the files the feature code includes.
+fn told_run(st: &FontAuditView) -> Option<&Arc<Run>> {
+    st.run.as_ref().filter(|run| run.reader.tells_here())
 }
 
 /// Whether the Font Audit panel shows.
@@ -423,12 +434,12 @@ pub fn refresh_profiles(app: &mut GlyphCraftApp) {
 /// The glyph the panel calls current: the shown glyph.
 pub fn current_glyph(app: &GlyphCraftApp) -> Option<String> {
     let font = app.session.font().ok()?;
-    app.view.glyph.as_ref().filter(|g| font.glyphs.get(g.as_str()).is_some()).cloned().or_else(|| font.glyphs.first().map(|g| g.name.clone()))
+    app.view.tab().glyph.as_ref().filter(|g| font.glyphs.get(g.as_str()).is_some()).cloned().or_else(|| font.glyphs.first().map(|g| g.name.clone()))
 }
 
 /// The glyphs Selected Glyphs audits: the Font View selection, else the shown glyph.
 fn selected_glyphs(app: &GlyphCraftApp) -> Vec<String> {
-    let selected: Vec<String> = app.view.font_view.selected.iter().take(glyphcraft_model::MAX_GLYPHS).cloned().collect();
+    let selected: Vec<String> = app.view.tabs().selected().iter().take(glyphcraft_model::MAX_GLYPHS).cloned().collect();
     if selected.is_empty() { current_glyph(app).into_iter().collect() } else { selected }
 }
 
@@ -490,7 +501,7 @@ fn panel_run(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), Stri
     let in_steps = flag(p, "inSteps")?.unwrap_or(false);
     let st = &app.view.font_audit;
     let (profile, target, params) = if again {
-        let run = st.run.as_ref().ok_or("nothing has run in the Font Audit panel yet")?;
+        let run = told_run(st).ok_or(NOTHING_RAN)?;
         (st.profile.clone(), run.target.clone(), run.params.clone())
     } else {
         let profile = profile_param(p)?.unwrap_or_else(|| st.profile.clone());
@@ -513,6 +524,7 @@ fn panel_run(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), Stri
             target: target.clone(),
             profile: profile.clone(),
             params,
+            scope: file_access::scope(),
         });
         st.profile = profile;
         st.target = target;
@@ -591,16 +603,17 @@ fn panel_continue(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(),
     if let Some(b) = budget {
         step.insert("budget".into(), json!(b));
     }
-    let out = match app.session.execute("audit.step", &Value::Object(step)) {
+    let scope = pr.scope.clone();
+    let out = match scope.run(|| app.session.execute("audit.step", &Value::Object(step))) {
         Ok(out) => out,
         Err(e) => {
             app.view.font_audit.progress = None;
-            return Err(e.to_string());
+            return Err(as_told(&e.to_string(), &Reader::of(&scope)).to_string());
         }
     };
     if out.get("finished").and_then(Value::as_bool) == Some(true) {
         let report = out.get("report").cloned().unwrap_or(Value::Null);
-        list_report(app, report, (pr.doc, pr.includes), pr.target, pr.params, pr.profile);
+        scope.run(|| list_report(app, report, (pr.doc, pr.includes), pr.target, pr.params, pr.profile));
     } else if let Some(p) = app.view.font_audit.progress.as_mut() {
         p.done = out.get("done").and_then(Value::as_u64).unwrap_or(p.done);
         p.total = out.get("total").and_then(Value::as_u64).unwrap_or(p.total);
@@ -612,13 +625,15 @@ fn panel_continue(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(),
 fn panel_cancel(app: &mut GlyphCraftApp) -> Result<(), String> {
     let pr = progress_of(app)?;
     app.view.font_audit.progress = None;
-    let out = app.session.execute("audit.cancel", &json!({"runId": pr.run_id})).map_err(|e| e.to_string())?;
+    let scope = pr.scope.clone();
+    let out = scope.run(|| app.session.execute("audit.cancel", &json!({"runId": pr.run_id})));
+    let out = out.map_err(|e| as_told(&e.to_string(), &Reader::of(&scope)).to_string())?;
     let mut partial = out.get("partial").cloned().unwrap_or(Value::Null);
     if let Some(o) = partial.as_object_mut() {
         let (done, total) = (out.get("done").cloned().unwrap_or(Value::Null), out.get("total").cloned().unwrap_or(Value::Null));
         o.insert("progress".into(), json!({"done": done, "total": total}));
     }
-    list_report(app, partial, (pr.doc, pr.includes), pr.target, pr.params, pr.profile);
+    scope.run(|| list_report(app, partial, (pr.doc, pr.includes), pr.target, pr.params, pr.profile));
     Ok(())
 }
 
@@ -638,7 +653,7 @@ fn step_text(v: &Value) -> String {
 
 /// The panel's run, for a command that fixes or ignores its results: refused unless the engine keeps it.
 fn kept_run(app: &GlyphCraftApp) -> Result<Arc<Run>, String> {
-    let run = app.view.font_audit.run.clone().ok_or("nothing has run in the Font Audit panel yet")?;
+    let run = told_run(&app.view.font_audit).cloned().ok_or(NOTHING_RAN)?;
     if !run.kept || run.partial {
         return Err("only results the engine keeps can be fixed or ignored: run the audit on this font".into());
     }
@@ -670,6 +685,7 @@ fn preview_fix(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), St
         return Err("no selected result has a fix".into());
     }
     bring_font(app, &run)?;
+    let (run, ids) = settle(app, run, ids)?;
     let mut fix = Map::new();
     fix.insert("results".into(), json!(ids));
     fix.insert("safeOnly".into(), json!(safe_only));
@@ -691,7 +707,7 @@ fn export_report(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), 
     if path.len() > MAX_PATH {
         return Err(format!("`path` may be at most {MAX_PATH} bytes long"));
     }
-    let run = app.view.font_audit.run.clone().ok_or("nothing has run in the Font Audit panel yet")?;
+    let run = told_run(&app.view.font_audit).cloned().ok_or(NOTHING_RAN)?;
     let mut e = Map::new();
     e.insert("path".into(), json!(path.trim()));
     if let Some(f) = string(p, "format")? {
@@ -751,6 +767,24 @@ fn again(app: &mut GlyphCraftApp) -> Result<(), String> {
     panel_run(app, &Map::from_iter([("again".to_string(), json!(true))]))
 }
 
+/// `run` and `ids` as the engine keeps them for whoever acts. Where it keeps another run, the panel's parameters run again
+/// and each result is found in the new run by what it says. The panel's selection moves along. Refused when one of `ids`
+/// is not there any more: the new run is listed, to choose from again.
+fn settle(app: &mut GlyphCraftApp, run: Arc<Run>, ids: Vec<String>) -> Result<(Arc<Run>, Vec<String>), String> {
+    if kept_matches(app, &run, &ids) {
+        return Ok((run, ids));
+    }
+    let (selected, current) = (app.view.font_audit.selected.clone(), app.view.font_audit.current.clone());
+    again(app)?;
+    let new = kept_run(app)?;
+    let moved = run.ids_in(&new);
+    let st = &mut app.view.font_audit;
+    st.selected = selected.iter().filter_map(|id| moved.get(id.as_str()).cloned()).collect();
+    st.current = current.and_then(|id| moved.get(id.as_str()).cloned());
+    let ids = ids.iter().map(|id| moved.get(id.as_str()).cloned()).collect::<Option<Vec<String>>>();
+    Ok((new, ids.ok_or("the audit ran again and no longer gives every chosen result: choose from the new results")?))
+}
+
 /// `steps` as one engine command: the command itself when there is one step, else a `command.batch`.
 fn one_step(label: &str, mut steps: Vec<(&'static str, Value)>) -> Option<Msg> {
     if steps.len() <= 1 {
@@ -780,16 +814,13 @@ fn fix(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), String> {
         return Err("no selected result has a fix".into());
     }
     bring_font(app, &run)?;
+    let (run, ids) = settle(app, run, ids)?;
     let mut params = Map::new();
     params.insert("results".into(), json!(ids));
     params.insert("safeOnly".into(), json!(safe_only));
-    if kept_matches(app, &run, &ids) {
-        // Naming the run makes the fix refuse when another run replaced it in between.
-        if let Some(id) = &run.run_id {
-            params.insert("runId".into(), json!(id));
-        }
-    } else {
-        again(app)?;
+    // Naming the run makes the fix refuse when another run replaced it in between.
+    if let Some(id) = &run.run_id {
+        params.insert("runId".into(), json!(id));
     }
     app.apply_msg(Msg::run("audit.fix", Value::Object(params)))?;
     again(app)
@@ -804,9 +835,7 @@ fn ignore(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), String>
     let reason = string(p, "reason")?.unwrap_or_else(|| app.view.font_audit.reason.clone());
     let reason: String = reason.trim().chars().take(MAX_TEXT).collect();
     bring_font(app, &run)?;
-    if !kept_matches(app, &run, &ids) {
-        again(app)?;
-    }
+    let (_, ids) = settle(app, run, ids)?;
     let steps = ids
         .into_iter()
         .map(|id| {
@@ -851,7 +880,7 @@ fn unignore_params(it: &Item) -> Value {
 }
 
 fn unignore(app: &mut GlyphCraftApp, p: &Map<String, Value>) -> Result<(), String> {
-    let run = app.view.font_audit.run.clone().ok_or("nothing has run in the Font Audit panel yet")?;
+    let run = told_run(&app.view.font_audit).cloned().ok_or(NOTHING_RAN)?;
     if !run.kept {
         return Err("results of font files are ignored in the files themselves".into());
     }
@@ -938,7 +967,9 @@ fn item_json(item: &Item) -> Value {
 pub fn panel_json(app: &GlyphCraftApp) -> Value {
     let st = &app.view.font_audit;
     let glyph = current_glyph(app);
-    let (run, listed, groups, rows) = match &st.run {
+    let told = told_run(st);
+    let hidden = st.run.is_some() && told.is_none();
+    let (run, listed, groups, rows) = match told {
         Some(run) => {
             let l = run::listing(run, &st.filter, glyph.as_deref());
             let rows: Vec<Value> = l.order().take(MAX_RETURNED).filter_map(|i| run.items.get(i)).map(item_json).collect();
@@ -963,13 +994,13 @@ pub fn panel_json(app: &GlyphCraftApp) -> Value {
         "filter": st.filter.to_json(),
         "run": run,
         "progress": st.progress.as_ref().map(|p| json!({"runId": p.run_id, "stage": p.stage, "done": p.done, "total": p.total})),
-        "preview": st.preview.as_ref().map(|p| json!({"results": p.ids, "safeOnly": p.safe_only, "planned": p.planned, "skipped": p.skipped})),
+        "preview": st.preview.as_ref().filter(|_| !hidden).map(|p| json!({"results": p.ids, "safeOnly": p.safe_only, "planned": p.planned, "skipped": p.skipped})),
         "listed": listed,
         "groups": groups,
         "more": listed > rows.len(),
         "rows": rows,
-        "selected": st.selected,
-        "current": st.current,
+        "selected": if hidden { Vec::new() } else { st.selected.clone() },
+        "current": st.current.as_ref().filter(|_| !hidden),
     })
 }
 

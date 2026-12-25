@@ -54,7 +54,7 @@ fn undo_steps(app: &GlyphCraftApp) -> usize {
 }
 
 fn selection(app: &GlyphCraftApp) -> Value {
-    serde_json::to_value(&app.tools.selection).unwrap()
+    serde_json::to_value(&app.view.selected().selection).unwrap()
 }
 
 /// Adds glyph `name` with one path of `nodes` and the anchors `anchors`.
@@ -83,7 +83,6 @@ fn attach_app() -> GlyphCraftApp {
     app.drain();
     run(&mut app, "path.addRectangle", json!({"glyph": "A", "x": 100, "y": 100, "width": 200, "height": 200}));
     run(&mut app, "capComponent.add", json!({"glyph": "A", "points": [[0, 2], [0, 3]], "cap": "_cap.flag"}));
-    run(&mut app, "capComponent.setFit", json!({"glyph": "A", "caps": [CAP], "fit": true}));
     run(&mut app, "segmentComponent.add", json!({"glyph": "A", "segments": [[0, 1]], "segmentGlyph": "_segment.wave"}));
     run(&mut app, "brush.add", json!({"glyph": "A", "segments": [[0, 2]], "brush": "_brush.bar"}));
     app.view.canvas = CanvasView::new(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 800.0)), KPoint::new(400.0, 400.0), 1.0);
@@ -173,7 +172,7 @@ fn an_extra_node_takes_a_corner_from_the_menu() {
     let scene = super::scene(font, app.session.glyph_data().ok().as_deref(), &app.view, None).unwrap();
     assert!(scene.attachments.iter().any(|m| m.hint == corner), "the corner is marked where it is drawn");
     shell(&mut app, "selection.set", json!({ "hints": [corner] }));
-    assert!(corner_box(app.session.font().unwrap(), "A", &layer(&app), &app.tools.selection).is_some());
+    assert!(corner_box(app.session.font().unwrap(), "A", &layer(&app), &app.view.selected().selection).is_some());
     run(&mut app, "cornerComponent.decompose", json!({"glyph": "A", "corners": [corner]}));
     assert_eq!(layer(&app).shapes.len(), 1, "the two paths are one");
 }
@@ -204,7 +203,7 @@ fn several_corners_share_the_info_box() {
     assert_eq!(corners.len(), 4);
     run(&mut app, "cornerComponent.setScale", json!({"glyph": "A", "corners": [corners[0]], "scaleX": 80}));
     shell(&mut app, "selection.set", json!({ "hints": corners }));
-    let shown = |app: &GlyphCraftApp| corner_box(app.session.font().unwrap(), "A", &layer(app), &app.tools.selection).unwrap();
+    let shown = |app: &GlyphCraftApp| corner_box(app.session.font().unwrap(), "A", &layer(app), &app.view.selected().selection).unwrap();
     let b = shown(&app);
     assert_eq!((b.corners, b.name.as_deref(), b.scale), (corners.clone(), Some("_corner.s"), [None, Some(100.0)]));
     let before = undo_steps(&app);
@@ -222,10 +221,10 @@ fn info_box_edits_run_the_commands_and_cancel_changes_nothing() {
     shell(&mut app, "selection.set", json!({ "hints": [SEGMENT] }));
     let font = app.session.font().unwrap();
     let l = layer(&app);
-    let b = segment_box(font, "A", &l, &app.tools.selection, false).expect("the segment part shows");
+    let b = segment_box(font, "A", &l, &app.view.selected().selection, false).expect("the segment part shows");
     assert_eq!((b.hints.as_slice(), b.name.as_deref(), b.exists, b.brush), ([SEGMENT].as_slice(), Some("_segment.wave"), true, false));
-    assert!(segment_box(font, "A", &l, &app.tools.selection, true).is_none(), "no brush is selected");
-    assert!(cap_box(font, "A", &l, &app.tools.selection).is_none(), "no cap is selected");
+    assert!(segment_box(font, "A", &l, &app.view.selected().selection, true).is_none(), "no brush is selected");
+    assert!(cap_box(font, "A", &l, &app.view.selected().selection).is_none(), "no cap is selected");
 
     shell(&mut app, crate::dialogs::glyph_picker::COMMAND, json!({"purpose": "segmentGlyph"}));
     let st = app.view.components.picker.clone().expect("the picker opens");
@@ -248,9 +247,9 @@ fn info_box_edits_run_the_commands_and_cancel_changes_nothing() {
     assert_eq!(layer(&app), before, "Cancel changes nothing");
 
     shell(&mut app, "segmentComponent.editGlyph", json!({ "segmentComponent": SEGMENT }));
-    assert_eq!(app.view.glyph.as_deref(), Some("_segment.peak"));
+    assert_eq!(app.view.tab().glyph.as_deref(), Some("_segment.peak"));
     shell(&mut app, "brush.editGlyph", json!({"glyph": "A", "brush": BRUSH}));
-    assert_eq!(app.view.glyph.as_deref(), Some("_brush.bar"));
+    assert_eq!(app.view.tab().glyph.as_deref(), Some("_brush.bar"));
 }
 
 /// The Add pickers of the three kinds each list only the glyphs of their kind, and a pick runs the kind's `add`.

@@ -66,7 +66,7 @@ pub(crate) fn refusal(app: &GlyphCraftApp, at: Option<&(Scene<'_>, &Selection)>,
         "glyph.setStatus" if status::definitions(font).is_empty() => {
             Some("the font has no statuses: add them with Font › Status Definitions… first".into())
         }
-        "filter.nonLinearTransform" if at.is_some() && app.view.edit_background => {
+        "filter.nonLinearTransform" if at.is_some() && app.view.edits_background() => {
             Some("this changes the foreground: leave the background first".into())
         }
         "glyph.setStatus" | "filter.nonLinearTransform" | "transform.rotateClockwise" | "transform.rotateCounterclockwise" => {

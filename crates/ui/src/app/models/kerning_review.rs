@@ -96,7 +96,7 @@ pub fn project(model: &mut Tracked<PairsModel>, cx: &mut ProjectCx<'_>) {
 fn values(cx: &ProjectCx<'_>, rows: &[PairListRow]) -> Vec<Option<f64>> {
     let none = || vec![None; rows.len()];
     let Ok(font) = cx.session.font() else { return none() };
-    let Some(master) = crate::shell::masters::current_master(font, &cx.view.layers) else { return none() };
+    let Some(master) = crate::shell::masters::current_master(font, cx.view.tab()) else { return none() };
     let index = KernIndex::new(font);
     let Ok(table) = index.table(Direction::Ltr, &master.id) else { return none() };
     let chars = char_map(font);

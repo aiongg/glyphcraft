@@ -82,6 +82,7 @@ use super::shared::weights::{APART, Weight};
 use super::shared::words::{Words, typed};
 use super::tokens::{gap, size};
 use super::{Parts, Place, PlaceCx, PlaceDef, Press, used};
+use crate::app::font_view::listed;
 
 craft::ui::words! {
     /// The words of Weights.
@@ -146,6 +147,8 @@ craft::ui::words! {
         smooth: "glyphcraftWeights.smooth" = "Smooth Node between Masters";
         repair_order: "glyphcraftWeights.repairOrder" = "Fix Order";
         repair_again: "glyphcraftWeights.repairAgain" = "Redraw from Other Masters";
+        /// The same for several selected glyphs, which opens Batch Edit.
+        repair_several: "glyphcraftWeights.repairSeveral" = "Redraw from Other Masters\u{2026}";
         /// Said once a drawing began again as a copy.
         copied_lighter: "glyphcraftWeights.copiedLighter" = "Copied from {other}: make it lighter now.";
         copied_bolder: "glyphcraftWeights.copiedBolder" = "Copied from {other}: make it bolder now.";
@@ -155,6 +158,8 @@ craft::ui::words! {
         limited_one: "glyphcraftWeights.limitedOne" = "{letter} had no room for the whole change. Look at it.";
         limited_many: count "glyphcraftWeights.limitedMany" =
             "{n} glyph had no room for the whole change. Look at it." | "{n} glyphs had no room for the whole change. Look at them.";
+        /// Follows one of the two above: the glyphs among them that got no part of the change.
+        unchanged: template "glyphcraftWeights.unchanged" = "Unchanged: {names}.";
         /// Said once a drawing began again as more than a copy.
         began_again: "glyphcraftWeights.beganAgain" = "{weight} is made from the other masters now.";
         /// Said once a style of the font got a master, where a new weight was asked for.
@@ -393,18 +398,19 @@ impl Default for Weights {
 }
 
 /// The glyphs that `reply`, or the reply of a command within it, calls `limited`: they got a smaller part of a change of weight
-/// than was asked for, or none. Each once, in the order of the reply.
-fn limited(reply: &Value) -> Vec<String> {
-    fn read(reply: &Value, depth: usize, out: &mut Vec<String>) {
+/// than was asked for, or none, which the second value says. Each once, in the order of the reply.
+fn limited(reply: &Value) -> Vec<(String, bool)> {
+    fn read(reply: &Value, depth: usize, out: &mut Vec<(String, bool)>) {
         let list = |key: &str| reply.get(key).and_then(Value::as_array).into_iter().flatten();
-        out.extend(list("limited").filter_map(|one| one.get("glyph")?.as_str()).map(str::to_string));
+        let one = |one: &Value| Some((one.get("glyph")?.as_str()?.to_string(), one.get("share").and_then(Value::as_f64).is_some_and(|s| s <= 0.0)));
+        out.extend(list("limited").filter_map(one));
         if depth > 0 {
             list("results").for_each(|within| read(within, depth - 1, out));
         }
     }
     let (mut out, mut seen) = (Vec::new(), HashSet::new());
     read(reply, MAX_WITHIN, &mut out);
-    out.retain(|name| seen.insert(name.clone()));
+    out.retain(|(name, _)| seen.insert(name.clone()));
     out
 }
 
@@ -603,10 +609,13 @@ impl Place for Weights {
     }
 
     fn key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
+        let lists = self.mode == Mode::Masters;
+        if lists && press.mods == egui::Modifiers::ALT && matches!(press.key, Key::ArrowUp | Key::ArrowDown) {
+            return self.nudge_master(ui, cx, press.key == Key::ArrowUp);
+        }
         if press.mods.command || press.mods.ctrl || press.mods.alt {
             return false;
         }
-        let lists = self.mode == Mode::Masters;
         if !lists && self.pan.key(press) {
             return true;
         }
@@ -733,13 +742,17 @@ impl Place for Weights {
         let names = if [ADDED, AGAIN, THICKER].contains(&tag) { limited(reply) } else { Vec::new() };
         let no_room = match names.as_slice() {
             [] => None,
-            [one] => Some(fill(words.limited_one.as_str(), "letter", &cx.view.doc.show(one))),
+            [(one, _)] => Some(fill(words.limited_one.as_str(), "letter", &cx.view.doc.show(one))),
             all => Some(words.limited_many.text(all.len() as u64, &cx.app.tongue.count(all.len()))),
         };
+        let same: Vec<String> = names.iter().filter(|(_, same)| *same).map(|(name, _)| cx.view.doc.show(name)).collect();
+        let same: Vec<&str> = same.iter().map(String::as_str).collect();
+        let no_room =
+            no_room.map(|said| if same.is_empty() { said } else { format!("{said} {}", words.unchanged.fill(&[("names", listed(&same).as_str())])) });
         match (begun, no_room) {
             (Some(begun), Some(no_room)) => cx.say_undo(format!("{begun} {no_room}")),
             (Some(begun), None) => cx.say_undo(begun),
-            (None, Some(no_room)) => cx.say_open(no_room, names.into_iter().take(MAX_OPENED).collect()),
+            (None, Some(no_room)) => cx.say_open(no_room, names.into_iter().take(MAX_OPENED).map(|(name, _)| name).collect()),
             (None, None) => {}
         }
     }

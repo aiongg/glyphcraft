@@ -459,7 +459,7 @@ pub(super) fn under(
 pub(super) fn name_of(cx: &PlaceCx<'_>, kind: EntryKind, row: &EntryRow, index: usize, words: &FeaturesWords) -> String {
     let own = || {
         let entry = kind.group(&cx.view.doc.font.features).get(index).filter(|e| e.name == row.name)?;
-        entry.labels.first().map(|l| l.value.clone()).filter(|n| !n.trim().is_empty())
+        effects::entry_name(entry).map(std::borrow::Cow::into_owned)
     };
     if kind == EntryKind::Prefix && row.name.trim().is_empty() {
         let code = kind.group(&cx.view.doc.font.features).get(index).map(|e| e.code.as_str());

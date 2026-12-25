@@ -77,10 +77,10 @@ fn a_press_on_the_row_of_the_background_leaves_no_nodes_selected() {
     let mut t = at(LIGHT);
     // The row shows once something stands behind.
     put_style_behind(&mut t, "Bold");
-    t.app.tools.selection = glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(0, 0)]);
+    t.app.select(glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(0, 0)]));
     t.frames(2);
     tap(&mut t, "Background");
-    assert!(t.app.tools.selection.is_empty());
+    assert!(t.app.view.selected().selection.is_empty());
 }
 
 /// Types a number into a field of Properties.
@@ -364,7 +364,7 @@ fn properties_leave_an_intermediate_drawing_with_the_canvas() {
     press(&mut t, "Add Intermediate Layer");
     t.frames(8);
     assert!(found(&mut t, "Position: Weight").is_some());
-    let on = t.app.view.layers.layers.get("n").cloned();
+    let on = t.app.view.tab().layers.get("n").cloned();
     let master = layers(&t).into_iter().find(|l| Some(&l.id) == on.as_ref()).unwrap().master;
     t.ok("engine.execute", json!({"command": "layers.select", "params": {"glyphs": ["n"], "layer": master}}));
     t.frames(4);
@@ -383,7 +383,7 @@ fn an_intermediate_drawing_that_stands_at_a_weight_is_shown_there_and_not_added_
     assert!(!elements(&mut t).iter().any(|e| e["label"] == "Add Intermediate Layer"));
     press(&mut t, "Intermediate: Weight 500");
     t.frames(8);
-    let on = t.app.view.layers.layers.get("n").cloned();
+    let on = t.app.view.tab().layers.get("n").cloned();
     let shown = layers(&t).into_iter().find(|l| Some(&l.id) == on.as_ref()).unwrap();
     assert!(!shown.info.attrs.coordinates.is_empty());
     assert_eq!((drawings(&t), steps(&t)), (count, done));
@@ -658,7 +658,7 @@ fn a_locked_shape_is_lit_in_its_row_and_stays() {
     assert!(trash(&mut t));
     sign(&mut t, "o", "Lock Layer");
     choose(&mut t, "o");
-    assert!(t.app.tools.selection.is_empty());
+    assert!(t.app.view.selected().selection.is_empty());
     assert!(!trash(&mut t));
     key(&mut t, "Delete", json!({}));
     assert_eq!(shapes(&t), count);
@@ -680,10 +680,10 @@ fn a_row_is_lit_from_outside_once_its_master_shows() {
     assert!(!trash(&mut t), "Light shows, whose drawing has no such row");
     t.ok("engine.execute", json!({"command": "view.selectMaster", "params": {"master": bold}}));
     t.frames(6);
-    assert!(trash(&mut t) && t.app.tools.selection.is_empty());
+    assert!(trash(&mut t) && t.app.view.selected().selection.is_empty());
 
     // What is selected on the canvas afterwards is what the trash can is for.
-    t.app.tools.selection = glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Shape(0)]);
+    t.app.select(glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Shape(0)]));
     t.frames(4);
     tap(&mut t, "Delete Layer");
     let font = t.app.session.font().unwrap();
@@ -736,8 +736,8 @@ fn the_row_of_an_accent_opens_it_over_the_letter() {
     go(&mut t, json!({"place": "edit", "glyph": "n"}));
     t.frames(6);
     pick_in(&mut t, "acutecomb", "Edit Base Glyph");
-    let line = t.app.places.as_ref().unwrap().in_use(false).unwrap();
-    assert_eq!((line.letter.as_deref(), line.glyph.as_deref()), (Some("n"), Some("acutecomb")));
+    let edit = t.edit(false);
+    assert_eq!((edit.letter().map(|name| &**name), edit.glyph().map(|name| &**name)), (Some("n"), Some("acutecomb")));
 }
 
 #[test]
@@ -813,7 +813,7 @@ fn style_box(t: &mut TestApp, name: &str) -> Option<Value> {
 
 fn held_letter(t: &TestApp) -> std::sync::Arc<str> {
     let places = t.app.places.as_ref().unwrap();
-    places.glyph_of(places.active_side())
+    places.glyph_of(&t.app.view.state, places.active_side())
 }
 
 /// Puts a first style behind the glyph, in the list that W opens.
@@ -917,9 +917,9 @@ fn both_eyes_over_a_picture_hide_it_on_the_canvas() {
     assert_eq!(there(&t), 1);
     for name in ["Picture", "Background"] {
         choose(&mut t, "Picture");
-        assert!(t.app.tools.image);
+        assert!(t.app.view.selected().image);
         sign(&mut t, name, "Hide Layer");
-        assert_eq!((there(&t), t.app.tools.image), (0, false), "{name}: hidden, and no longer to be dragged");
+        assert_eq!((there(&t), t.app.view.selected().image), (0, false), "{name}: hidden, and no longer to be dragged");
         sign(&mut t, name, "Show Layer");
         assert_eq!(there(&t), 1, "{name}");
     }
@@ -948,7 +948,56 @@ fn a_picture_gets_its_opacity_in_properties_also_while_it_is_locked() {
         chord(&mut t, "z");
     }
     t.frames(4);
-    assert!(layers(&t)[0].info.image.is_none() && !elements(&mut t).iter().any(|e| e["label"] == "Trace Image\u{2026}"));
+    assert!(layers(&t)[0].info.image.is_none() && !elements(&mut t).iter().any(|e| e["label"] == "Trace"));
+    let _ = std::fs::remove_file(file);
+}
+
+/// The section Trace shows the outline without a step of the font, by the settings, and its button adds it in one step.
+#[test]
+fn a_picture_is_looked_at_as_an_outline_before_it_is_traced() {
+    let mut t = at(LIGHT);
+    let file = picture_in_n(&mut t, "trace");
+    choose(&mut t, "Picture");
+    let shapes = layers(&t)[0].shapes.len();
+    let done = steps(&t);
+    let hold = ColorMode::Solid(LOOK.hold);
+    let line = |s: &egui::Shape| matches!(s, egui::Shape::Path(p) if p.stroke.color == hold && p.stroke.width == super::trace::LINE);
+    let traced = |t: &mut TestApp, wanted: bool| {
+        for _ in 0..200 {
+            t.frames(2);
+            if paint(t).iter().any(line) == wanted {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        false
+    };
+    assert!(traced(&mut t, false), "the section begins folded");
+    tap(&mut t, "Trace");
+    assert!(traced(&mut t, true), "the outline shows");
+    // The picture is of one color, of a darkness of about two thirds.
+    set(&mut t, "Threshold", "0.95");
+    assert!(traced(&mut t, false), "nothing is that dark");
+    let says = |t: &mut TestApp, wanted: bool| {
+        (0..200).any(|_| {
+            t.frames(2);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            elements(t).iter().any(|e| e["label"] == "Trace Image" && e["enabled"] == json!(!wanted))
+        })
+    };
+    assert!(says(&mut t, true), "the button is off while there is nothing to add");
+    set(&mut t, "Threshold", "0.3");
+    assert!(traced(&mut t, true));
+    assert_eq!((layers(&t)[0].shapes.len(), steps(&t)), (shapes, done), "only looked at");
+    tap(&mut t, "Trace Image");
+    assert_eq!((layers(&t)[0].shapes.len(), steps(&t)), (shapes + 1, done + 1));
+    assert!(layers(&t)[0].info.image.is_some(), "the picture stays");
+    tap(&mut t, "Trace");
+    assert!(traced(&mut t, false), "folding takes the outline away");
+    t.app.select(glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(0, 0)]));
+    t.frames(2);
+    pick_in(&mut t, "Picture", "Trace Image\u{2026}");
+    assert!(t.app.view.selected().selection.is_empty() && traced(&mut t, true), "the menu opens the section, whatever was selected");
     let _ = std::fs::remove_file(file);
 }
 

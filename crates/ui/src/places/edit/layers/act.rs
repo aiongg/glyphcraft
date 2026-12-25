@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use super::behind::{self, Source};
 use super::special::{self, TAG};
 use super::tree::{Item, Key, versions};
-use super::{Layers, PaneWords, Peek, StepWords, batch, edit_sketch, joined, name_of, note, shown, step, take};
+use super::{Layers, PaneWords, Peek, StepWords, batch, edit_sketch, joined, name_of, note, shown, step, take, trace};
 use crate::app::targets::no_drawing;
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
@@ -106,14 +106,15 @@ fn select_layer(cx: &mut PlaceCx<'_>, glyph: &Glyph, id: &str) {
 
 /// Runs `command`, after which nothing is selected: undo brings back what is selected now.
 fn edit_selecting_none(cx: &mut PlaceCx<'_>, command: CommandRef) {
-    cx.old_window().tools.image = false;
+    cx.old_window().select_image(false);
     cx.edit_selecting(command, Selection::new());
 }
 
 pub(super) fn select(cx: &mut PlaceCx<'_>, selection: Selection) {
-    let app = cx.old_window();
-    app.tools.image = false;
-    app.tools.selection = selection;
+    cx.old_window().edit_selected(|selected| {
+        selected.image = false;
+        selected.selection = selection;
+    });
 }
 
 fn shapes_of(glyph: &Glyph, master: &str, side_background: bool) -> Vec<usize> {
@@ -221,7 +222,7 @@ impl Layers {
                 select_layer(cx, glyph, master);
                 edit_sketch(cx, true);
             }
-            Key::Picture => cx.old_window().tools.image = true,
+            Key::Picture => crate::canvas::images::select(cx.old_window()),
             Key::Behind(_) | Key::Group(_) | Key::Colors | Key::Background => select(cx, Selection::new()),
         }
     }
@@ -619,9 +620,9 @@ impl Layers {
                 batch(cx, PaneWords::english().outline.as_str(), across(glyph, master, true, &shapes_of(glyph, master, true)));
             }
             ("trace", _) => {
-                if let Some(on) = shown(&font, cx, glyph) {
-                    cx.run("glyph.autotraceImage", json!({ "glyphs": [glyph.name], "layer": on }));
-                }
+                self.press(cx, glyph, master, &[], Key::Picture, egui::Modifiers::NONE);
+                trace::unfold(cx);
+                cx.fire(CommandRef::with_params("window.togglePanel", json!({ "panel": "edit.properties", "show": true })));
             }
             ("replace", _) => {
                 if let Some(on) = shown(&font, cx, glyph) {

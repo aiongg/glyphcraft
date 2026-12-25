@@ -60,7 +60,7 @@ fn drawn(app: &GlyphCraftApp, layer: fn(&PaintCx<'_>) -> Drawn) -> Drawn {
         model: &app.models.canvas,
         tokens: &app.models.canvas_tokens,
         display: app.view.display,
-        edit_background: app.view.edit_background,
+        edit_background: app.view.edits_background(),
         words: &words,
         tools: &app.tools.view,
         text: &app.models.text,
@@ -367,6 +367,47 @@ fn text_notes_are_typed_on_the_canvas() {
     assert_eq!(annotations(&app)[0].text.as_deref(), Some("Kern"));
 }
 
+/// A click makes a note with room for words at every zoom and size of the em, and it is drawn so at the other zooms too.
+#[test]
+fn a_note_made_by_a_click_is_wide_enough_for_words() {
+    for em in [1000_u16, 2048] {
+        for letter in [20.0, 152.0, 4000.0] {
+            let mut app = edit_app();
+            app.session
+                .edit("setup", |font| {
+                    font.units_per_em = em;
+                    Ok(())
+                })
+                .unwrap();
+            shell(&mut app, "annotation.setTool", json!({"tool": "text"}));
+            let zoom = |app: &mut GlyphCraftApp, letter: f64| {
+                let rect = Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 800.0));
+                app.view.canvas = CanvasView::new(rect, KPoint::new(400.0, 400.0), letter / f64::from(em));
+                app.drain();
+            };
+            zoom(&mut app, letter);
+            let undo = |app: &GlyphCraftApp| app.session.active().map_or(0, |d| d.history.undo.len());
+            let before = undo(&app);
+            pointer(&mut app, PointerKind::Down, 420.0, 420.0);
+            pointer(&mut app, PointerKind::Up, 420.0, 420.0);
+            let note = app.overlays.note.as_mut().expect("the field opens on the new note");
+            note.text = "hello there".into();
+            note.done = true;
+            app.drain();
+            let list = annotations(&app);
+            let [note] = list.as_slice() else { panic!("{list:?}") };
+            assert_eq!((note.x, note.y, note.text.as_deref()), (420.0, 420.0, Some("hello there")));
+            assert!(note.width >= Annotation::default_text_width(em) && note.width <= f64::from(em), "{em}, {letter}: {}", note.width);
+            assert_eq!(undo(&app), before + 1, "one undo step");
+            for other in [20.0, 152.0, 4000.0] {
+                zoom(&mut app, other);
+                let drawn = super::annotations::note_rect(note, &crate::canvas::tools::apply::camera(&app)).width();
+                assert!(drawn >= 95.9, "{em}, made at {letter}, seen at {other}: {drawn}");
+            }
+        }
+    }
+}
+
 /// A text note is typed and reopened on a backup layer too, and the guide and stem overlays read that layer.
 #[test]
 fn notes_and_overlays_work_on_a_backup_layer() {
@@ -528,9 +569,11 @@ fn escape_keeps_a_note_as_typed() {
         done: false,
     }));
     let shown = Rc::clone(&note);
-    let mut fixture = Fixture::new(move |ui| show(ui, EditorProps { note: &mut shown.borrow_mut(), at: Pos2::new(100.0, 100.0) }));
+    let mut fixture =
+        Fixture::new(move |ui| show(ui, EditorProps { note: &mut shown.borrow_mut(), at: Pos2::new(100.0, 100.0), width: 300.0, room: 500.0 }));
     fixture.settle();
     let field = fixture.by_role(Role::MULTILINE_TEXT_INPUT).remove(0);
+    assert!((270.0..=302.0).contains(&field.rect.width()), "the field is as wide as the note: {:?}", field.rect);
     fixture.click(&field).type_text("Kern this").settle();
     fixture.key(egui::Key::Escape, egui::Modifiers::NONE).settle();
     let note = note.borrow();

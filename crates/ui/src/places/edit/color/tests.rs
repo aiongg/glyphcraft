@@ -51,7 +51,7 @@ fn palettes(t: &TestApp) -> Vec<Vec<String>> {
 
 /// The layer the canvas draws on, where it is not the black drawing.
 fn drawn_on(t: &TestApp, glyph: &str) -> Option<String> {
-    let id = t.app.view.layers.layers.get(glyph)?;
+    let id = t.app.view.tab().layers.get(glyph)?;
     let glyph = font(t).glyph(glyph)?;
     glyph.layers.iter().find(|l| l.id == *id).filter(|l| !l.is_master_layer()).map(|l| l.id.clone())
 }
@@ -488,7 +488,7 @@ fn properties_leads_from_the_black_fill_to_the_color_layer_the_letter_has() {
     press(&mut t, "Color shape");
     t.frames(4);
     assert_eq!((steps(&t), drawn_on(&t, "n")), (done, Some(layers(&t, "n")[0][0].0.id.clone())), "no second layer");
-    assert!(!t.app.tools.selection.is_empty(), "the shape stays selected");
+    assert!(!t.app.view.selected().selection.is_empty(), "the shape stays selected");
 }
 
 /// Typing a whole color code does not close the window: Enter does.

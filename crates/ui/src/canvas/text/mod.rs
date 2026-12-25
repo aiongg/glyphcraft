@@ -1,10 +1,10 @@
 //! Text in the edit view: a line of glyphs around the edited glyph, and text mode, in which the Text tool types it.
 //!
-//! The edit view's text is view state ([`EditText`] in `ViewState::text`); the engine's text commands change it
-//! ([`commands`]) and never make an undo step. The edited glyph is the text's current glyph (the glyph after the cursor): a text
-//! command that moves the cursor also makes that glyph the shown one (`ViewState::glyph`), and the edited item's own
-//! layer, when it has one, the active layer ([`sync_layer`]). While another glyph is
-//! shown (picked in Font View, say), the text stays as it was and the canvas shows that glyph alone.
+//! The edit view's text is that of the live tab ([`Tab::text`]), and how it is set is view state ([`EditText`] in
+//! `ViewState::text`); the engine's text commands change both ([`commands`]) and never make an undo step. The edited glyph is
+//! the text's current glyph (the glyph after the cursor): a text command that moves the cursor also makes that glyph the shown one
+//! ([`Tab::glyph`]), and with it the edited item's own layer, when it has one, is the active layer ([`Tab::shown_layer`]). While
+//! another glyph is shown (picked in Font View, say), the text stays as it was and the canvas shows that glyph alone.
 //!
 //! | Module | Holds |
 //! |---|---|
@@ -31,20 +31,20 @@ pub mod tool;
 
 use glyphcraft_engine::model::{Font, Master};
 use glyphcraft_textlayout::{Direction, Item, KerningMode, Text};
+use glyphcraft_window::tabs::{Tab, TabAct};
 use serde_json::{Map, Value, json};
 
 use crate::app::{GlyphCraftApp, ViewState};
-use crate::shell::masters::{self, LayersView};
+use crate::shell::masters;
 
 /// The id of the Text tool (`glyphcraft_tools::TOOLS`), which stands for text mode.
 pub const TEXT_TOOL: &str = "text";
 
 pub use glyphcraft_engine::text_session::WritingDirection;
 
-/// The edit view's text and how it is laid out.
+/// How the edit view sets the text of the live tab, and what is open beside it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EditText {
-    pub text: Text,
     pub direction: WritingDirection,
     pub kerning: KerningMode,
     /// View › Show More › Show Group Members.
@@ -52,7 +52,7 @@ pub struct EditText {
     /// View › Measure › Show Measurement Line, and the line's height above the baseline (`None`: half the x-height).
     pub measurement: bool,
     pub measurement_height: Option<f64>,
-    /// Moves with every change to the text, its cursor or its layout options.
+    /// Moves with every change to the live tab's text, its cursor or its layout options, and with every other live tab.
     pub revision: u64,
     /// The cursor index where a drag that selects text began.
     pub drag: Option<usize>,
@@ -77,7 +77,6 @@ pub struct EditText {
 impl Default for EditText {
     fn default() -> Self {
         EditText {
-            text: Text::new(),
             direction: WritingDirection::Ltr,
             kerning: KerningMode::Kerning,
             group_members: false,
@@ -98,110 +97,39 @@ impl Default for EditText {
 }
 
 impl EditText {
-    /// The glyph being edited: the text's current glyph.
-    pub fn current(&self) -> Option<&str> {
-        self.text.current_glyph()
-    }
-
-    /// The glyph item `index` shows: its own, or the current glyph for a placeholder.
-    pub fn item_glyph(&self, index: usize) -> Option<&str> {
-        self.text.item_glyph(index)
-    }
-
-    /// The master item `index` shows its glyph in.
-    pub fn item_master<'f>(&self, font: &'f Font, layers: &LayersView, index: usize) -> Option<&'f Master> {
-        let tab = masters::current_master(font, layers)?;
-        glyphcraft_textlayout::item_master(font, &tab.id, &self.text, Some(&layers.layers), index)
-    }
-
-    /// The master whose kerning the line shows between the items `first` and `second`, and the kerning keys and the Info
-    /// box edit: that of both items, else the tab's.
-    pub fn pair_master<'f>(&self, font: &'f Font, layers: &LayersView, first: usize, second: usize) -> Option<&'f Master> {
-        let tab = masters::current_master(font, layers)?;
-        glyphcraft_textlayout::kerning_master(font, &tab.id, &self.text, Some(&layers.layers), first, second)
-    }
-
-    /// The glyphs the text selection shows, each once, in text order and at most `limit`; empty with only a cursor.
-    pub fn selected_glyphs(&self, limit: usize) -> Vec<String> {
-        let mut seen = std::collections::HashSet::new();
-        let mut out = Vec::new();
-        for i in self.text.selection() {
-            if out.len() >= limit {
-                break;
-            }
-            if let Some(name) = self.item_glyph(i)
-                && seen.insert(name)
-            {
-                out.push(name.to_string());
-            }
-        }
-        out
-    }
-
-    /// The index of the item that shows the current glyph: the item after the cursor, else the one before it, else
-    /// the first item that shows it.
-    pub fn edited_index(&self) -> Option<usize> {
-        self.text.edited_index()
-    }
-
     /// Records a change.
     pub fn touch(&mut self) {
         self.revision = self.revision.wrapping_add(1);
     }
 }
 
-/// The part of [`EditText`] each Edit View tab keeps for itself (`shell::tabs`): the text, its layout options and
-/// preview features, and where its edited glyph sat when the canvas last drew it.
+/// The part of [`EditText`] each Edit View tab keeps for itself (`shell::tabs`): the layout options and preview features of its
+/// text, and where its edited glyph sat when the canvas last drew it.
 #[derive(Clone, Debug, PartialEq)]
-pub struct TabText {
-    pub text: Text,
-    pub direction: WritingDirection,
-    pub kerning: KerningMode,
-    pub features: features::Features,
+pub struct TabLook {
+    direction: WritingDirection,
+    kerning: KerningMode,
+    features: features::Features,
     origin: Option<(String, [f64; 2])>,
 }
 
-impl Default for TabText {
+impl Default for TabLook {
     fn default() -> Self {
-        TabText { text: Text::new(), direction: WritingDirection::Ltr, kerning: KerningMode::Kerning, features: Default::default(), origin: None }
-    }
-}
-
-impl TabText {
-    /// A text of `items`, the cursor before the first.
-    pub fn of(items: Vec<Item>) -> Result<TabText, String> {
-        let mut text = Text::new();
-        text.replace(0..0, items).map_err(|e| e.to_string())?;
-        text.set_cursor(0);
-        Ok(TabText { text, ..TabText::default() })
-    }
-
-    /// The glyphs the tab shows: the text's when its current glyph is `shown`, else `shown` alone.
-    pub fn shown_glyphs(&self, shown: Option<&str>) -> Vec<String> {
-        shown_glyphs(&self.text, shown)
+        TabLook { direction: WritingDirection::Ltr, kerning: KerningMode::Kerning, features: Default::default(), origin: None }
     }
 }
 
 impl EditText {
     /// Takes the tab's part out, leaving a fresh one: the tab goes behind another.
-    pub fn park(&mut self) -> TabText {
-        let parked = TabText {
-            text: std::mem::take(&mut self.text),
-            direction: self.direction,
-            kerning: self.kerning,
-            features: std::mem::take(&mut self.features),
-            origin: self.origin.take(),
-        };
-        self.direction = WritingDirection::Ltr;
-        self.kerning = KerningMode::Kerning;
-        self.drag = None;
-        self.touch();
+    pub fn park(&mut self) -> TabLook {
+        let parked =
+            TabLook { direction: self.direction, kerning: self.kerning, features: std::mem::take(&mut self.features), origin: self.origin.take() };
+        self.restore(TabLook::default());
         parked
     }
 
     /// Puts a tab's part back: the tab shows again.
-    pub fn restore(&mut self, tab: TabText) {
-        self.text = tab.text;
+    pub fn restore(&mut self, tab: TabLook) {
         self.direction = tab.direction;
         self.kerning = tab.kerning;
         self.features = tab.features;
@@ -209,6 +137,44 @@ impl EditText {
         self.drag = None;
         self.touch();
     }
+}
+
+/// A text of `items`, the cursor before the first.
+pub fn text_of(items: Vec<Item>) -> Result<Text, String> {
+    let mut text = Text::new();
+    text.replace(0..0, items).map_err(|e| e.to_string())?;
+    text.set_cursor(0);
+    Ok(text)
+}
+
+/// The master item `index` of the tab's text shows its glyph in.
+pub fn item_master<'f>(font: &'f Font, tab: &Tab, index: usize) -> Option<&'f Master> {
+    let master = masters::current_master(font, tab)?;
+    glyphcraft_textlayout::item_master(font, &master.id, &tab.text, Some(&tab.layers), index)
+}
+
+/// The master whose kerning the line shows between the items `first` and `second`, and the kerning keys and the Info box edit:
+/// that of both items, else the tab's.
+pub fn pair_master<'f>(font: &'f Font, tab: &Tab, first: usize, second: usize) -> Option<&'f Master> {
+    let master = masters::current_master(font, tab)?;
+    glyphcraft_textlayout::kerning_master(font, &master.id, &tab.text, Some(&tab.layers), first, second)
+}
+
+/// The glyphs the text selection shows, each once, in text order and at most `limit`; empty with only a cursor.
+pub fn selected_glyphs(text: &Text, limit: usize) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for i in text.selection() {
+        if out.len() >= limit {
+            break;
+        }
+        if let Some(name) = text.item_glyph(i)
+            && seen.insert(name)
+        {
+            out.push(name.to_string());
+        }
+    }
+    out
 }
 
 /// The glyphs an edit view shows: the text's (placeholders as the current glyph) when the text's current glyph is
@@ -234,8 +200,7 @@ pub fn text_mode(view: &ViewState) -> bool {
 
 /// Whether the canvas shows the text around the edited glyph: the text's current glyph is the shown glyph.
 pub fn shows_text(font: &Font, view: &ViewState) -> bool {
-    let shown = crate::canvas::tools::edited_glyph(font, view);
-    shown.is_some() && view.text.current() == shown && view.text.edited_index().is_some()
+    view.tab().shows_text(font)
 }
 
 /// The display toggles the canvas paints with: text mode hides the edited glyph's nodes and anchors.
@@ -276,8 +241,7 @@ pub(crate) fn shown_alone(app: &GlyphCraftApp) -> Option<Text> {
 /// Makes the text show the shown glyph ([`shown_alone`]). Entering text mode does this.
 pub fn hold_shown_glyph(app: &mut GlyphCraftApp) {
     let Some(alone) = shown_alone(app) else { return };
-    app.view.text.text = alone;
-    app.view.text.touch();
+    app.tab(TabAct::Text { text: alone, goes: false });
 }
 
 /// After `drain`: puts the Text tool in the active-tool slot while text mode is on and the tool bridge back when it
@@ -377,70 +341,11 @@ pub fn text_rect(model: &crate::app::models::text::TextModel, ascender: f64, des
     (rect.iter().all(|v| v.is_finite()) && rect[2] > 0.0 && rect[3] > 0.0).then_some(rect)
 }
 
-/// The glyph and the own layer of the edited text item, while the canvas shows the text and the glyph has that layer.
-fn edited_item_layer(font: &Font, view: &ViewState) -> Option<(String, String)> {
-    if !shows_text(font, view) {
-        return None;
-    }
-    let at = view.text.edited_index()?;
-    let glyph = font.glyph(view.text.item_glyph(at)?)?;
-    let id = view.text.text.layer(at)?;
-    glyph.layers.iter().any(|l| l.id == id).then(|| (glyph.name.clone(), id.to_string()))
-}
-
-/// Makes the edited text item's own layer the active layer, or the glyph's shown layer again once no edited item has
-/// its own: after the cursor, the text or the shown glyph changed, before the tools read their target.
-pub fn sync_layer(app: &mut GlyphCraftApp) {
-    masters::follow_deleted(app);
-    let item = app.session.font().ok().and_then(|font| edited_item_layer(font, &app.view));
-    if app.view.layers.item != item {
-        app.view.layers.item = item;
-        app.view.layers.selection.clear();
-        app.view_changed();
-    }
-}
-
-/// Gives the edited text item its own layer (`layers.select`, `view.selectMaster` on an item that has one), or takes
-/// it away.
-pub fn set_item_layer(app: &mut GlyphCraftApp, layer: Option<&str>) {
-    if let Some(at) = app.view.text.edited_index()
-        && app.view.text.text.set_layer(at, layer)
-    {
-        app.view.text.touch();
-    }
-    sync_layer(app);
-}
-
-/// Gives items of the text their own layers (`layers.select` on a text selection).
-pub fn set_item_layers(app: &mut GlyphCraftApp, layers: &[(usize, String)]) {
-    let mut changed = false;
-    for (index, layer) in layers {
-        changed |= app.view.text.text.set_layer(*index, Some(layer));
-    }
-    if changed {
-        app.view.text.touch();
-    }
-    if !layers.is_empty() {
-        sync_layer(app);
-    }
-}
-
-/// Makes the shown glyph follow the text's current glyph, after a text command.
-pub fn follow(app: &mut GlyphCraftApp) {
-    if let Some(current) = app.view.text.current() {
-        app.view.glyph = Some(current.to_string());
-    }
-    app.view.text.touch();
-    sync_layer(app);
-    app.view_changed();
-}
-
 /// The edit view's text as agents read it (`ui.inspect` → `editText`).
 pub fn reply(app: &GlyphCraftApp) -> Value {
-    let text = &app.view.text;
+    let (text, set) = (&app.view.tab().text, &app.view.text);
     let font = app.session.font().ok();
     let items: Vec<Value> = text
-        .text
         .items()
         .iter()
         .map(|item| match item {
@@ -450,23 +355,23 @@ pub fn reply(app: &GlyphCraftApp) -> Value {
             Item::Missing(c) => json!({"missing": c.to_string()}),
         })
         .collect();
-    let selection = text.text.selection();
-    let layers: Vec<Option<&str>> = (0..text.text.len()).map(|i| text.text.layer(i)).collect();
+    let selection = text.selection();
+    let layers: Vec<Option<&str>> = (0..text.len()).map(|i| text.layer(i)).collect();
     json!({
         "items": items,
         "layers": layers.iter().any(Option::is_some).then_some(layers),
-        "text": font.map(|f| text.text.to_display_string(f)),
-        "cursor": text.text.cursor(),
+        "text": font.map(|f| text.to_display_string(f)),
+        "cursor": text.cursor(),
         "selection": [selection.start, selection.end],
-        "current": text.current(),
+        "current": text.current_glyph(),
         "textMode": text_mode(&app.view),
         "shown": font.is_some_and(|f| shows_text(f, &app.view)),
-        "direction": text.direction.name(),
-        "kerning": text.kerning.name(),
-        "groupMembers": text.group_members,
-        "measurementLine": text.measurement,
-        "measurementLineHeight": text.measurement_height,
-        "features": features::reply(&app.models.features),
+        "direction": set.direction.name(),
+        "kerning": set.kerning.name(),
+        "groupMembers": set.group_members,
+        "measurementLine": set.measurement,
+        "measurementLineHeight": set.measurement_height,
+        "features": features::told(app),
         "metricsLabels": app.models.text.labels.len(),
         "sampleStrings": crate::dialogs::sample_strings::reply(app),
         "findGlyphs": crate::dialogs::find_glyphs::reply(app),

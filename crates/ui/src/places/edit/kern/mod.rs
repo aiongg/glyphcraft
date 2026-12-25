@@ -168,7 +168,7 @@ craft::ui::words! {
         /// The undo step of a change to several pairs.
         kern_many: "glyphcraftEditKern.kernMany" = "Kern {count} pairs";
         /// Which pairs the tab Collisions shows, beside those that touch, and what it says without a held one.
-        near: "glyphcraftEditKern.near" = "Nearly touching";
+        near: "glyphcraftEditKern.near" = "Near";
         every: "glyphcraftEditKern.every" = "All";
         no_pair: "glyphcraftEditKern.noPair" = "No pair selected";
         update: "glyphcraftEditKern.update" = "Update";
@@ -829,7 +829,8 @@ impl Kern {
         let mut text = canvas.like(asked.names.iter().map(|n| item(&doc, n)).collect(), cx).standing(asked.place);
         text.plain = true;
         self.pick = None;
-        canvas.by_itself(|canvas| canvas.offer(Offer { by: "kern", name: show(&cx.view, &asked.pair), text, hold: Some(asked.at + 1) }, cx));
+        let offer = Offer { by: "kern", name: show(&cx.view, &asked.pair), text, hold: Some(asked.at + 1) };
+        canvas.by_itself(cx, |canvas, cx| canvas.offer(offer, cx));
     }
 
     /// Puts the next letter of the group in the place of the held pair's letter at `side`, in the text. After the last letter
@@ -923,6 +924,26 @@ impl Tool for Kern {
 
     fn takes_letters(&self) -> bool {
         !self.large()
+    }
+
+    /// The Edit menu is about the value of the held pair, as in the list of pairs: the drawings of its letters stay.
+    fn edit_held(&mut self, id: &str, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> bool {
+        let Some(pair) = self.target(canvas).map(|t| t.pair) else { return false };
+        // The large view of the groups covers the pair: nothing of what is out of sight changes.
+        if self.large() {
+            return true;
+        }
+        let words = cx.app.tongue.words::<KernToolWords>();
+        match id {
+            "edit.copy" => {
+                self.copy_rows(&[pair], cx, &words);
+            }
+            "edit.cut" if !self.refuses_cut(cx, &words) => self.cut_rows(&[pair], cx, &words),
+            "edit.paste" => self.paste_rows(cx, &words),
+            "edit.delete" => self.delete_rows(&[pair], false, cx, &words),
+            _ => {}
+        }
+        true
     }
 
     fn leave(&mut self, _: &mut Canvas, _: &mut PlaceCx<'_>) {

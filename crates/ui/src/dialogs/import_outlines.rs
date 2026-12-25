@@ -30,6 +30,7 @@ use glyphcraft_engine::params::codepoint;
 use serde_json::Value;
 
 use crate::app::notices::counted;
+use crate::app::plain_text;
 use crate::app::targets::no_drawing;
 use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg};
@@ -158,7 +159,7 @@ fn shut_part(app: &GlyphCraftApp) -> Option<(String, String)> {
     if app.font_view_shows() || !crate::places::frame::letter_open(app) {
         return None;
     }
-    let glyph = app.session.font().ok()?.glyph(app.view.glyph.as_deref()?)?;
+    let glyph = app.session.font().ok()?.glyph(app.view.tab().glyph.as_deref()?)?;
     let why = match app.between() {
         Some(weight) => no_drawing(&weight),
         None if glyph.info.locked => "the glyph is locked: unlock it first".to_string(),
@@ -199,7 +200,7 @@ impl Stand {
         let doc = importing.doc;
         let font = Arc::clone(&app.session.active().filter(|front| front.id == doc)?.font);
         let data = app.session.glyph_data().ok()?;
-        let (metrics, step) = room_in(&font, crate::shell::masters::current_master(&font, &app.view.layers)?);
+        let (metrics, step) = room_in(&font, crate::shell::masters::current_master(&font, app.view.tab())?);
         let part = if importing.files.files.len() == 1 { open_part(app) } else { None };
         let shut = if importing.files.files.len() == 1 && part.is_none() { shut_part(app) } else { None };
         let lines = [false, true].map(|dark| metric_line(app.session.settings(), app.view.look(dark)));
@@ -407,7 +408,7 @@ fn form(ui: &mut Ui, work: &mut Work, words: &ImportOutlinesWords, done: &mut Do
     let part = |name: &str| Choice::new(Kind::Part, words.part.fill(&[("name", name)]));
     let part = match (&work.stand.part, &work.stand.shut) {
         (Some(open), _) => Some(part(&open.glyph)),
-        (None, Some((name, why))) => Some(part(name).off_for(Tongue::of(ui).message(why).into_owned())),
+        (None, Some((name, why))) => Some(part(name).off_for(plain_text::refusal(&Tongue::of(ui), why, None))),
         (None, None) => None,
     };
     let kind = if let Some(part) = part {
@@ -521,7 +522,9 @@ fn whole_letter(ui: &Ui, rect: Rect, work: &Work) {
     left_out(ui, frame, 0, work);
     let line = Rect::from_min_max(pos2(rect.left(), frame.bottom() + part::XS), rect.max);
     match &item.problem {
-        Some(why) => kit::lay_line(ui, line.left_center(), &Tongue::of(ui).message(why), font(part::TEXT), look.bad, line.width()),
+        Some(why) => {
+            kit::lay_line(ui, line.left_center(), &plain_text::refusal(&Tongue::of(ui), why, None), font(part::TEXT), look.bad, line.width())
+        }
         None => kit::lay_line(ui, line.left_center(), &code_words(item), font(part::TEXT), look.quiet, line.width()),
     }
 }
@@ -552,7 +555,7 @@ fn file(ui: &mut Ui, rect: Rect, at: usize, work: &mut Work, words: &ImportOutli
     }
     let code = code_words(item);
     if let Some(why) = &item.problem {
-        kit::lay_line(ui, line.left_center(), &Tongue::of(ui).message(why), font(part::TEXT), look.bad, line.width());
+        kit::lay_line(ui, line.left_center(), &plain_text::refusal(&Tongue::of(ui), why, None), font(part::TEXT), look.bad, line.width());
     } else if item.taken {
         // The list stands where the code does otherwise.
         kit::lay_line(ui, frame.left_top() + vec2(part::S, part::L), &code, font(part::OVER_LIST), look.quiet, frame.width() - 2.0 * part::S);
@@ -574,14 +577,14 @@ fn left_out(ui: &Ui, frame: Rect, at: usize, work: &Work) {
     let notes = work.files.files.get(at).and_then(|one| one.outline.as_ref().ok()).and_then(|outline| outline.notes());
     let Some(notes) = notes else { return };
     let t = Tongue::of(ui);
-    let notes = t.message(notes);
+    let notes = plain_text::refusal(&t, notes, None);
     let side = size::icon();
     let sign = Rect::from_min_size(pos2(frame.right() - side - part::S, frame.top() + part::S), Vec2::splat(side));
     let sign = Way::of(frame).rect(sign);
     kit::icon::paint(ui.painter(), sign, Icon::Warning, side, Look::of(ui).warn);
     let response = ui.interact(sign, ui.scope_id().with(("importOutlines.leftOut", at)), Sense::hover());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &*notes));
-    response.on_hover_text(&*notes);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &notes));
+    response.on_hover_text(notes);
 }
 
 /// The drawing in `room` as it will stand in the font: the letter field fills the height. What the letter has already that
@@ -745,7 +748,7 @@ mod tests {
         }
         assert!(font.glyph("n.1").is_none() && drawn(&t) == n);
         assert_eq!(t.app.places.as_ref().unwrap().active().place, crate::places::glyphs::DEF.id);
-        assert_eq!(t.app.view.font_view.selected, ["home", "ring"]);
+        assert_eq!(t.app.view.tabs().selected(), ["home", "ring"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -858,7 +861,7 @@ mod tests {
         let (count, width) = before[0];
         assert_eq!((steps(&t), n(&t)), (done + 1, vec![(count + 1, width), before[1]]), "{}", t.app.status);
         assert_eq!(height(&t), 1000.0, "as high as the letters with ascender and descender");
-        assert_eq!(t.app.tools.selection.shapes.iter().copied().collect::<Vec<_>>(), [count]);
+        assert_eq!(t.app.view.selected().selection.shapes.iter().copied().collect::<Vec<_>>(), [count]);
         assert_eq!(t.app.places.as_ref().unwrap().active().place, crate::places::edit::DEF.id);
 
         show(&mut t, "part", &["home.svg"]);

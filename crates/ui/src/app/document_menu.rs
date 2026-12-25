@@ -22,6 +22,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::Env;
 use egui::Ui;
 use glyphcraft_engine::Session;
+use glyphcraft_engine::file_access::may_tell;
 use serde_json::json;
 
 use super::GlyphCraftApp;
@@ -56,6 +57,16 @@ pub struct OpenDocument {
 
 /// The open fonts in the session's order, then the open projects.
 pub fn open_documents(session: &Session) -> Vec<OpenDocument> {
+    listed(session, |_| true)
+}
+
+/// [`open_documents`] as this thread may know them: no label names a folder outside a request's.
+pub fn open_documents_told(session: &Session) -> Vec<OpenDocument> {
+    listed(session, may_tell)
+}
+
+/// The open documents, where the labels name the folders of the files `tell` takes.
+fn listed(session: &Session, tell: fn(&Path) -> bool) -> Vec<OpenDocument> {
     let active = session.active().map(|d| d.id);
     let fonts = session.documents().iter().enumerate().map(|(index, d)| {
         (CommandRef::with_params("document.activate", json!({"index": index})), &d.title, d.path.as_deref(), d.modified(), active == Some(d.id))
@@ -65,7 +76,7 @@ pub fn open_documents(session: &Session) -> Vec<OpenDocument> {
         (command, &p.title, p.path.as_deref(), p.modified(), false)
     });
     let listed: Vec<_> = fonts.chain(projects).take(MAX_DOCUMENTS).collect();
-    let names: Vec<(String, Option<&Path>)> = listed.iter().map(|(_, title, path, ..)| (title.to_string(), *path)).collect();
+    let names: Vec<(String, Option<&Path>)> = listed.iter().map(|(_, title, path, ..)| (title.to_string(), path.filter(|path| tell(path)))).collect();
     let labels = told_apart(&names);
     listed
         .into_iter()
@@ -191,6 +202,13 @@ fn recent_rows(files: &[(String, bool)]) -> Vec<Row> {
     rows.push(Row::separator(RECENT_MENU));
     rows.push(Row::new(RECENT_MENU, CommandRef::with_params(OPEN_RECENT, json!({"clear": true})), "Clear Menu"));
     rows
+}
+
+/// [`recent_rows`] as this thread may know them: made of the files inside a request's folders alone, so that neither a label,
+/// a grey row nor Clear Menu tells of another.
+pub fn recent_rows_told(app: &GlyphCraftApp) -> Vec<Row> {
+    let files = app.recent_files.files.as_deref().unwrap_or_default();
+    recent_rows(&files.iter().filter(|(path, _)| may_tell(Path::new(path))).cloned().collect::<Vec<_>>())
 }
 
 /// The window got the focus: files may have been moved meanwhile, so [`refresh`] looks for them again.

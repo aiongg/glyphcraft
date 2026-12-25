@@ -34,6 +34,7 @@ use serde_json::{Value, json};
 use crate::app::Msg;
 use crate::app::models::designspace::{DesignspaceModel, MapPoint, PointKind};
 use crate::app::notices::counted;
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::shell::font_info_masters::select_masters;
 use crate::shell::font_info_tabs::select_exports;
@@ -90,7 +91,7 @@ pub fn view(ui: &mut Ui, model: &DesignspaceModel, sent: &mut Vec<Msg>) {
         map(ui, model, &words, shown, sent);
         table(ui, model, &words, sent);
         for p in &model.problems {
-            Text::new(Tongue::of(ui).message(&p.message).into_owned()).tone(Tone::Warn).show(ui);
+            Text::new(plain_text::refusal(&Tongue::of(ui), &p.message, None)).tone(Tone::Warn).show(ui);
         }
         if model.more_problems > 0 {
             Text::new(counted(&Tongue::of(ui), &words.more, model.more_problems)).tone(Tone::Warn).show(ui);

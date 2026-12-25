@@ -204,7 +204,7 @@ fn source_row(ui: &mut Ui, words: &GlyphSourcesWords, glyph: &str, source: &Sour
         }
     }
     if !source.mismatch.is_empty() {
-        Text::new(words.incompatible.fill(&[("why", &Tongue::of(ui).message(&source.mismatch))])).show(ui);
+        Text::new(words.incompatible.fill(&[("why", &plain_text::reason(&Tongue::of(ui), &source.mismatch, None))])).show(ui);
     }
 }
 

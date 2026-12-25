@@ -43,6 +43,8 @@ use craft::ui::runtime::env::{Env, WordSet as _};
 use craft::ui::runtime::windows::WindowHost;
 use egui::{Align, Key, Layout, PointerButton, Pos2, Response, Sense, Ui, pos2};
 use glyphcraft_engine::font_changes::FontChange;
+use glyphcraft_engine::undo_steps::StepChange;
+use glyphcraft_window::tabs::TabAct;
 use serde_json::{Value, json};
 
 use self::add::Source;
@@ -62,6 +64,7 @@ use super::{Place, PlaceCx, PlaceDef, Press, Seen, put};
 use crate::app::GlyphCraftApp;
 use crate::app::carry::{NO_GLYPH, Names};
 use crate::app::notices::counted;
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 
 craft::ui::words! {
@@ -113,6 +116,8 @@ craft::ui::words! {
         new_folder: "glyphcraftGlyphs.newFolder" = "New Folder";
         my_sets: "glyphcraftGlyphs.mySets" = "My sets";
         labels: "glyphcraftGlyphs.labels" = "Labels";
+        label_head: "glyphcraftGlyphs.labelHead" = "Label";
+        no_status: "glyphcraftGlyphs.noStatus" = "No Status";
         state: "glyphcraftGlyphs.state" = "Status";
         noted: "glyphcraftGlyphs.noted" = "With note";
         changed: "glyphcraftGlyphs.changed" = "Changed";
@@ -236,6 +241,23 @@ const GOES_ON: f64 = 1.0;
 const OWN_DUE: u8 = 3;
 /// Most earlier choices kept for Undo to go back to.
 const MAX_PAST: usize = 32;
+
+/// The chosen letters, and the one the right pane shows.
+type Choice = (Vec<Arc<str>>, Arc<str>);
+
+/// An Undo or Redo that was asked for, and what was chosen when it was.
+struct Stepped {
+    redo: bool,
+    /// The chosen letters the font had.
+    had: Vec<Arc<str>>,
+    /// All that was chosen, by the names of then.
+    chosen: Choice,
+    /// The step an Undo took back.
+    step: Option<u64>,
+    /// What was chosen as an Undo took back the step this Redo made again.
+    comes: Option<Choice>,
+}
+
 /// The height of the row with the button that adds what Enter adds.
 const ADDS: f32 = 48.0;
 
@@ -262,9 +284,12 @@ pub struct Glyphs {
     /// Where a range starts.
     anchor: Arc<str>,
     /// What was chosen before, the latest last: an Undo or Redo that takes the chosen letters goes back to it.
-    past: Vec<(Vec<Arc<str>>, Arc<str>)>,
-    /// Undo or Redo was asked for: the chosen letters the font had when it was.
-    stepped: Option<Vec<Arc<str>>>,
+    past: Vec<Choice>,
+    /// What was chosen as an Undo took some of it out of the font, with the step it took back, the latest last: the Redo of
+    /// that step chooses it again. By the names of then, which that Redo gives back.
+    ahead: Vec<(u64, Choice)>,
+    /// Undo or Redo was asked for.
+    stepped: Option<Stepped>,
     /// What was chosen before the drag over the letters that is going on.
     band: Option<Vec<Arc<str>>>,
     /// The window's letter as last seen: another one came from outside.
@@ -290,6 +315,8 @@ pub struct Glyphs {
     focus_find: bool,
     /// The left pane with the search field showed in the last pass.
     left_showed: bool,
+    /// Properties shows in this pass.
+    right_shows: bool,
     /// The search field has the keyboard, and Enter was pressed in it in this pass.
     in_find: bool,
     enter_find: bool,
@@ -332,6 +359,7 @@ impl Default for Glyphs {
             lead_at: 0,
             anchor: "".into(),
             past: Vec::new(),
+            ahead: Vec::new(),
             stepped: None,
             band: None,
             held: "".into(),
@@ -347,6 +375,7 @@ impl Default for Glyphs {
             dialog: false,
             focus_find: false,
             left_showed: false,
+            right_shows: false,
             in_find: false,
             enter_find: false,
             run: None,
@@ -376,7 +405,9 @@ pub fn dialog_titles() -> [String; 3] {
 
 impl Glyphs {
     fn style(&self) -> Style {
-        Style { size: self.size, caption: self.caption, way: self.way, turn: self.table.turn, colors: self.colors }
+        // A status stands under the letters only in a font that has statuses of its own.
+        let caption = Caption { status: self.caption.status && !self.known.facts.own.is_empty(), ..self.caption };
+        Style { size: self.size, caption, way: self.way, turn: self.table.turn, colors: self.colors }
     }
 
     /// Brings what is known of the font, and the languages shown, in line with it.
@@ -453,10 +484,8 @@ impl Glyphs {
         let font = Arc::clone(&cx.view.doc.font);
         let real: Vec<String> = self.picked.iter().filter(|n| font.glyph(n).is_some()).map(|n| n.to_string()).collect();
         let app = cx.old_window();
-        if app.view.font_view.selected != real {
-            app.view.font_view.anchor = real.last().cloned();
-            app.view.font_view.selected.clone_from(&real);
-            app.view_changed();
+        if app.view.tabs().selected() != real {
+            app.tab(TabAct::Cells { anchor: real.last().cloned(), selected: real.clone() });
         }
         self.told = real;
     }
@@ -553,6 +582,11 @@ impl Glyphs {
         }
     }
 
+    /// Whether Enter adds the chosen letters, for which Properties has a button too. The sign of the search need not be chosen.
+    fn adds_chosen(&self) -> bool {
+        !self.in_find || self.sought_lacks().is_some_and(|wish| matches!(self.picked.as_slice(), [name] if *name == wish.name))
+    }
+
     /// What Enter adds where the keyboard is: over the letters the chosen ones, when the font lacks them all, and in the
     /// search field the sign it has ([`Glyphs::open_found`]). In any other field (`typing`) Enter adds nothing.
     fn says_adds(&mut self, typing: bool, cx: &mut PlaceCx<'_>, words: &GlyphsWords) -> Option<String> {
@@ -598,7 +632,7 @@ impl Glyphs {
         };
         // Such as a feature that does not lead to the new joined forms, or what a save in the font's format leaves out.
         if let Some(warning) = crate::app::notices::written(&cx.app.tongue, None, "glyph.addGlyphs", reply) {
-            line = format!("{line}. {warning}");
+            line = format!("{line}. {}", plain_text::notice(&cx.app.tongue, &warning, Some(&cx.view.doc.font)));
         }
         cx.say_undo(line);
     }
@@ -667,8 +701,8 @@ impl Glyphs {
         }
         let master = cx.view.weight().and_then(|w| w.nearest()).map(str::to_string);
         let app = cx.old_window();
-        if !app.view.tabs.font_view_shows() {
-            let opened = app.view.glyph.clone().filter(|_| self.showed);
+        if !app.view.tabs().font_view_shows() {
+            let opened = app.view.tab().glyph.clone().filter(|_| self.showed);
             self.showed = false;
             if let Some(glyph) = opened {
                 self.open_letters(&[glyph.into()], cx);
@@ -685,7 +719,7 @@ impl Glyphs {
         let ones = [&mut self.lead, &mut self.anchor, &mut self.held].into_iter();
         lists.chain(ones).chain(self.band.iter_mut().flatten()).chain(&mut self.grid.reveal).for_each(|name| names.shared(name));
         // What Undo and Redo go back to ([`Glyphs::step_back`]), which passes over what is no glyph any more.
-        self.stepped.iter_mut().flatten().for_each(|name| names.shared(name));
+        self.stepped.iter_mut().flat_map(|stepped| &mut stepped.had).for_each(|name| names.shared(name));
         for (before, lead) in &mut self.past {
             before.iter_mut().chain([lead]).for_each(|name| names.shared(name));
         }
@@ -710,13 +744,14 @@ impl Glyphs {
         if self.doc.replace(id) == Some(id) {
             return;
         }
-        self.told.clone_from(&cx.old_window().view.font_view.selected);
+        self.told = cx.old_window().view.tabs().selected().to_vec();
         self.showed = false;
         self.held = "".into();
         self.lead = "".into();
         self.picked.clear();
         self.on.clear();
         self.past.clear();
+        self.ahead.clear();
         self.stepped = None;
         self.show.find.clear();
         self.show.also.clear();
@@ -759,14 +794,27 @@ impl Glyphs {
         self.grid.reveal = Some(Arc::clone(name));
     }
 
-    /// After an Undo or Redo that took chosen letters out of the font: chooses those of them that are left, or what
-    /// was chosen before. `false` when the step took none, or nothing chosen before is left.
+    /// After a Redo that brought back what was chosen as an Undo took it: chooses that. After an Undo or Redo that took chosen
+    /// letters out of the font: chooses those of them that are left, or what was chosen before. `false` when the step did
+    /// neither, or nothing chosen before is left.
     fn step_back(&mut self, width: f32, cx: &mut PlaceCx<'_>, words: &GlyphsWords, kinds: &LetterWords) -> bool {
-        let Some(had) = self.stepped.take() else { return false };
+        let Some(Stepped { redo, had, chosen, step, comes }) = self.stepped.take() else { return false };
         let font = Arc::clone(&cx.view.doc.font);
         let there = |n: &Arc<str>| font.glyph(n).is_some();
+        if let Some((names, lead)) = comes.filter(|(names, lead)| there(lead) && names.iter().all(there)) {
+            self.reveal(&lead, width, cx, words, kinds);
+            self.anchor = Arc::clone(&lead);
+            self.choose(names, &lead, cx);
+            return true;
+        }
         if had.iter().all(there) {
             return false;
+        }
+        if let Some(step) = step.filter(|_| !redo) {
+            if self.ahead.len() >= MAX_PAST {
+                self.ahead.remove(0);
+            }
+            self.ahead.push((step, chosen));
         }
         let mut names: Vec<Arc<str>> = had.into_iter().filter(|n| there(n)).collect();
         let mut lead = names.first().cloned();
@@ -828,7 +876,7 @@ impl Glyphs {
             // Other letters show, or stand in another order.
             self.lead_at = at;
         }
-        let selected = cx.old_window().view.font_view.selected.clone();
+        let selected = cx.old_window().view.tabs().selected().to_vec();
         if selected == self.told {
             return;
         }
@@ -1034,6 +1082,7 @@ impl Glyphs {
             Set::Own(path) => self.known.own.iter().find(|o| o.path == *path).map(|o| o.name.clone()).unwrap_or_default(),
             Set::Shown(shown) => t.message(&shown.title).into_owned(),
             Set::Tag(tag) => tag.clone(),
+            Set::Status(code) => self.known.facts.own.iter().find(|(def, _)| def.code == *code).map(|(def, _)| def.name.clone()).unwrap_or_default(),
         }
     }
 
@@ -1055,6 +1104,7 @@ impl Glyphs {
         let (sort, beside, missing, colors, caption) = (self.show.sort, self.show.beside, !self.show.hide_missing, self.colors, self.caption);
         // The heads sort the table, and its columns say what stands under the letters elsewhere.
         let (table, lines) = (self.way == Way::Table, self.way == Way::Lines);
+        let statuses = !self.known.facts.own.is_empty();
         let turned = panel::popover(ui, &opener, words.display.as_str(), part::POPOVER, |ui| {
             let mut turned = (sort, beside, missing, colors, caption);
             let field = panel::row(ui, words.sort_label.as_str());
@@ -1084,6 +1134,9 @@ impl Glyphs {
             }
             if let Some(on) = panel::check(ui, words.sidebearings.as_str(), Some(caption.sides), off) {
                 turned.4.sides = on;
+            }
+            if statuses && let Some(on) = panel::check(ui, words.state.as_str(), Some(caption.status), off) {
+                turned.4.status = on;
             }
             turned
         });
@@ -1181,6 +1234,31 @@ impl Place for Glyphs {
             && !names.same_glyphs()
         {
             self.carry_names(&names);
+        }
+        if self.doc != Some(change.document) {
+            return;
+        }
+        for step in &change.steps {
+            match *step {
+                // Of several, the first one taken back is the one that led to what was chosen.
+                StepChange::Undone(step) => {
+                    if let Some(stepped) = &mut self.stepped {
+                        stepped.step.get_or_insert(step);
+                    }
+                }
+                // Also one that was asked for in another place, which leaves the choice here alone.
+                StepChange::Redone(step) => {
+                    if let Some(at) = self.ahead.iter().position(|(undone, _)| *undone == step) {
+                        let (_, choice) = self.ahead.remove(at);
+                        if let Some(stepped) = &mut self.stepped {
+                            stepped.comes = Some(choice);
+                        }
+                    }
+                }
+                // A new step leaves nothing to redo.
+                StepChange::Made(_) => self.ahead.clear(),
+                StepChange::FoldedInto(_) | StepChange::Withdrawn(_) => {}
+            }
         }
     }
 
@@ -1310,7 +1388,8 @@ impl Place for Glyphs {
         self.adds_held = !up && (self.adds_held || pressed.zip(self.adds_at).is_some_and(|(at, button)| button.contains(at)));
         if !self.adds_held || self.enter_adds.is_none() {
             self.adds_found = self.in_find;
-            self.enter_adds = self.says_adds(WindowHost::of(ui.ctx()).typing(), cx, &words);
+            let says = self.says_adds(WindowHost::of(ui.ctx()).typing(), cx, &words);
+            self.enter_adds = says.filter(|_| !(self.right_shows && self.adds_chosen()));
         }
         let extra = Extra { table: &self.table, kinds: &kinds, stale: &stale, unmatched: &unmatched };
         let whole = ui.available_rect_before_wrap();
@@ -1346,6 +1425,10 @@ impl Place for Glyphs {
         }
         self.letter_menu(ui, canvas, cx, &words);
         self.table_menus(ui, canvas, cx, &words, &kinds);
+    }
+
+    fn right_shows(&mut self, shows: bool) {
+        self.right_shows = shows;
     }
 
     fn right(&mut self, ui: &mut Ui, cx: &mut PlaceCx<'_>) {
@@ -1490,13 +1573,14 @@ impl Place for Glyphs {
     }
 
     /// The step is the font's: Glyphs only notes what was chosen before it is taken.
-    fn undo(&mut self, _: bool, cx: &mut PlaceCx<'_>) -> bool {
+    fn undo(&mut self, redo: bool, cx: &mut PlaceCx<'_>) -> bool {
         let font = Arc::clone(&cx.view.doc.font);
         let chosen = self.picked.iter().chain([&self.lead, &self.held]).filter(|n| font.glyph(n).is_some());
         let mut had: Vec<Arc<str>> = Vec::new();
         let mut seen = HashSet::new();
         had.extend(chosen.filter(|n| seen.insert(Arc::clone(n))).cloned());
-        self.stepped = Some(had);
+        let picked = if self.picked.is_empty() { vec![Arc::clone(&self.lead)] } else { self.picked.clone() };
+        self.stepped = Some(Stepped { redo, had, chosen: (picked, Arc::clone(&self.lead)), step: None, comes: None });
         false
     }
 
@@ -1565,7 +1649,13 @@ impl Place for Glyphs {
                 if name != typed
                     && let Some(words) = &self.words
                 {
-                    cx.say(fill(&fill(words.usual_name.as_str(), "name", name), "typed", typed));
+                    let usual = fill(&fill(words.usual_name.as_str(), "name", name), "typed", typed);
+                    // This stands in the place of the command's own notice.
+                    let said = match cx.app.notice("glyph.rename", reply) {
+                        Some(told) => format!("{usual} · {}", told.shown),
+                        None => usual,
+                    };
+                    cx.say(said);
                 }
             }
             "made" => {
@@ -1600,7 +1690,7 @@ impl Place for Glyphs {
         let caption = self.caption;
         json!({
             "points": self.size,
-            "below": { "name": caption.name, "code": caption.code, "width": caption.width, "sides": caption.sides },
+            "below": { "name": caption.name, "code": caption.code, "width": caption.width, "sides": caption.sides, "status": caption.status },
             "sort": sort,
             "beside": self.show.beside,
             "hideMissing": self.show.hide_missing,
@@ -1615,7 +1705,8 @@ impl Place for Glyphs {
             self.size = (size as f32).clamp(*SIZES.start(), *SIZES.end());
         }
         let below = |key: &str, else_: bool| state.get("below").and_then(|b| b.get(key)).and_then(Value::as_bool).unwrap_or(else_);
-        self.caption = Caption { name: below("name", true), code: below("code", false), width: below("width", false), sides: below("sides", false) };
+        let (name, code, width) = (below("name", true), below("code", false), below("width", false));
+        self.caption = Caption { name, code, width, sides: below("sides", false), status: below("status", false) };
         let on = |key: &str| state.get(key).and_then(Value::as_bool).unwrap_or(false);
         self.show.sort = match state.get("sort").and_then(Value::as_str) {
             Some("unicode") => Sort::Unicode,
@@ -1643,10 +1734,10 @@ impl Place for Glyphs {
 
 /// Puts Font View in front in the old window, at the master `master`: commands of the menus act on what is chosen there.
 pub(super) fn take_menus(app: &mut GlyphCraftApp, master: Option<&str>) {
-    if !app.view.tabs.font_view_shows() {
+    if !app.view.tabs().font_view_shows() {
         crate::shell::tabs::show(app, None);
     }
-    if master.is_some() && app.view.layers.master.as_deref() != master {
+    if master.is_some() && app.view.tab().master.as_deref() != master {
         if let Err(error) = crate::shell::masters::select_master(app, &json!({ "master": master })) {
             log::warn!("{error}");
         }

@@ -128,7 +128,7 @@ fn component_window(app: &GlyphCraftApp) -> Map<String, Value> {
     let Ok(font) = app.session.font() else { return out };
     let (Some(glyph), Some(layer)) = (masters::shown_glyph(font, &app.view), masters::panel_layer(font, &app.view)) else { return out };
     let all: Vec<String> = components(&app.session, &glyph.name, Some(&layer.id)).into_iter().map(|(at, _)| at.to_string()).collect();
-    let selected: Vec<&String> = all.iter().filter(|at| app.tools.selection.shapes.iter().any(|s| s.to_string() == **at)).collect();
+    let selected: Vec<&String> = all.iter().filter(|at| app.view.selected().selection.shapes.iter().any(|s| s.to_string() == **at)).collect();
     if let Some((source, others)) = selected.split_first() {
         let onto: Vec<&String> = if others.is_empty() { all.iter().filter(|at| at != source).collect() } else { others.to_vec() };
         out.insert("component".into(), json!(source));

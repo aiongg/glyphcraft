@@ -8,10 +8,62 @@ use craft::host::{Host, ScriptedFiles};
 use egui::{CursorIcon, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, Rect, TouchPhase, Vec2, pos2, vec2};
 use glyphcraft_engine::Session;
 use glyphcraft_model::{Anchor, Axis, Component, Font, Instance, Layer, Master, Node, NodeKind, Path, PerAxis, Shape};
+use glyphcraft_window::Action;
+use glyphcraft_window::edit::{Edit, EditAct};
 use serde_json::{Value, json};
 
-use crate::app::APP;
+use crate::app::{APP, GlyphCraftApp};
+use crate::places::edit::texts::Text;
+use crate::places::frame::Places;
+use crate::places::frame::arrange::Beside;
 use crate::testing::TestApp;
+
+impl TestApp {
+    /// Does something with the places, as a button of the window does.
+    pub fn with_places<R>(&mut self, act: impl FnOnce(&mut Places, &mut GlyphCraftApp) -> R) -> R {
+        let mut places = self.app.places.take().unwrap();
+        let out = act(&mut places, &mut self.app);
+        self.app.places = Some(places);
+        out
+    }
+
+    /// Puts a place beside the first one, or takes the second one away.
+    pub fn beside(&mut self, place: Option<(&'static str, Beside)>) {
+        self.with_places(|places, app| places.beside(app, place));
+    }
+
+    pub fn link(&mut self, on: bool) {
+        self.with_places(|places, app| places.link(app, on));
+    }
+
+    /// What the state has of the Edit on a side, `second` for the second one, in the font that shows.
+    pub fn edit(&self, second: bool) -> &Edit {
+        let doc = self.app.session.active().unwrap().id;
+        self.app.view.state.doc(doc).unwrap().desk(second).edit().unwrap()
+    }
+
+    /// Does something in the Edit that a side has, whatever shows there. Whether anything is another now.
+    pub fn act_edit(&mut self, second: bool, act: EditAct) -> bool {
+        let doc = self.app.session.active().unwrap().id;
+        self.act_and_see(second, &Action::Edit { doc, second, act })
+    }
+
+    /// The Edit of a side has these texts, as one that shows them for the first time.
+    pub fn give_texts(&mut self, second: bool, texts: Vec<Text>) {
+        let doc = self.app.session.active().unwrap().id;
+        self.act_and_see(second, &Action::Texts { doc, second, texts, own: None, given: false });
+    }
+
+    fn act_and_see(&mut self, second: bool, action: &Action) -> bool {
+        self.with_places(|places, app| {
+            let changed = app.act(action);
+            if let Some(edit) = places.slot_mut(second).and_then(|slot| slot.made.get_mut(crate::places::edit::DEF.id)) {
+                edit.see(&app.view.state, second);
+            }
+            changed
+        })
+    }
+}
 
 /// n, o, h and an n with a part, drawn at Light and Bold on a weight axis; h follows the left side of n. The sides
 /// differ from letter to letter and from weight to weight.

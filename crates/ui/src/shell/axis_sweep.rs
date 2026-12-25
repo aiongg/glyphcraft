@@ -114,7 +114,7 @@ pub fn location_of(font: &Font, designspace: &Designspace, view: &ViewState, tar
     let nowhere = PerAxis::default();
     let base: &PerAxis<f64> = match instance {
         Some(i) => &i.location,
-        None => super::masters::current_master(font, &view.layers).map_or(&nowhere, |m| &m.location),
+        None => super::masters::current_master(font, view.tab()).map_or(&nowhere, |m| &m.location),
     };
     let mut out: Vec<f64> = (0..font.axes.len()).map(|i| base.design(&font.axes, i)).collect();
     if *shows == Shows::Location {
@@ -148,7 +148,7 @@ pub fn followed_target(view: &ViewState) -> Target {
 /// Whether a view that follows the sweep shows.
 fn followed(view: &ViewState) -> bool {
     let front = |panel| view.panel_in_front(panel);
-    (view.preview.area_open && !view.tabs.font_view_shows()) || front(PanelId::Preview) || front(PanelId::GlyphSources)
+    (view.preview.area_open && !view.tabs().font_view_shows()) || front(PanelId::Preview) || front(PanelId::GlyphSources)
 }
 
 /// Moves the sweep once per frame and asks for the next frame.
@@ -270,7 +270,7 @@ fn animate(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> 
     let position = (here - axis.internal.minimum) / (axis.internal.maximum - axis.internal.minimum);
     app.view.preview.sweep = Some(AxisSweep::new(document, &axis.tag, position));
     if !followed(&app.view) {
-        if app.view.tabs.font_view_shows() {
+        if app.view.tabs().font_view_shows() {
             app.view.preview.sweep = None;
             return Err("open a glyph in an edit view or the Glyph Sources panel to see the animation".into());
         }

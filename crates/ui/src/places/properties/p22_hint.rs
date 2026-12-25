@@ -11,6 +11,7 @@ use super::hand::Hand;
 use super::p01_master::{StemWords, stem_name};
 use super::{Of, p01_master};
 use crate::app::models::hint_canvas::{Choice as Reference, PsHintBox, PsHintKind, ROUNDINGS, TtBox};
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::canvas::hinting::{MAX_PPM, MIN_PPM, RenderingIntent};
 use crate::dialogs::tt::deltas::{self, Outcome};
@@ -181,7 +182,7 @@ fn values(ui: &mut Ui, cx: &mut PlaceCx<'_>, hand: &Hand, hint: &PsHintBox, mark
     }
     let t = Tongue::of(ui);
     for (nth, warning) in hint.warnings.iter().enumerate() {
-        let _ = Row::new(("warning", nth), &t.message(warning)).icon(Icon::Warning).show(ui);
+        let _ = Row::new(("warning", nth), &plain_text::refusal(&t, warning, None)).icon(Icon::Warning).show(ui);
     }
 }
 

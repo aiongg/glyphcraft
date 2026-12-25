@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 
 use super::ProjectCx;
 use super::palette::Targets;
-use crate::canvas::tools::{Tools, scene};
+use crate::canvas::tools::scene;
 
 /// The keys of `guide_drag::properties` that are values, not the guide's address.
 const VALUE_KEYS: [&str; 8] = ["x", "y", "angle", "angleLocked", "relativeTo", "measurement", "name", "color"];
@@ -40,14 +40,15 @@ pub struct GuideBox {
 }
 
 /// The part for the one guide the canvas selection holds; `None` without exactly one selected guide.
-pub fn guide_box(cx: &ProjectCx<'_>, tools: &Tools) -> Option<GuideBox> {
-    if cx.view.tabs.font_view_shows() {
+pub fn guide_box(cx: &ProjectCx<'_>) -> Option<GuideBox> {
+    if cx.view.tabs().font_view_shows() {
         return None;
     }
-    let mut guides = tools.selection.guides.iter();
+    let selected = cx.view.selected();
+    let mut guides = selected.selection.guides.iter();
     let (&r, None) = (guides.next()?, guides.next()) else { return None };
     let font = cx.session.font().ok()?;
-    let scene = scene(font, cx.session.glyph_data().ok().as_deref(), cx.view, tools.focus.as_ref())?;
+    let scene = scene(font, cx.session.glyph_data().ok().as_deref(), cx.view, selected.focus.as_ref())?;
     let g = guide_drag::guide(&scene, r)?;
     let values = guide_drag::properties(&scene, r, g);
     let mut target: Map<String, Value> = values.clone();

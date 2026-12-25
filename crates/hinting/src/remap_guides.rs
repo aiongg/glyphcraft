@@ -17,8 +17,11 @@ use glyphcraft_model::{Font, Guide, Kept, Layer, LayerSide, Master, guides_befor
 
 use crate::remap::{Compare, RemapReport, Renumbered, SIDES};
 
+/// Why a link goes whose glyph stays.
+pub(crate) const NODE_GONE: &str = "the node is gone";
+
 /// Where the node of a link is after an edit.
-enum Went {
+pub(crate) enum Went {
     /// Where it was, or the edit has nothing to do with it.
     Nowhere,
     To(usize, usize),
@@ -101,7 +104,7 @@ pub(crate) fn renumber_line_links(old: &Font, new: &mut Font, done: &Renumbered)
 
 /// What holds a list of links that name their glyphs.
 #[derive(Clone, Copy)]
-enum Holder {
+pub(crate) enum Holder {
     /// The master's global guide of this index.
     Guide(usize),
     /// One of the master's metric lines or zones.
@@ -131,7 +134,7 @@ fn by_line(links: Vec<(MetricLine, Link)>) -> BTreeMap<MetricLine, Vec<Link>> {
 
 /// The links of a guide or line after an edit, `had` those before it: each that was there goes where `went` says its node is. What
 /// is there twice then is there once. With them the links whose nodes went away; `None` when all stay as they are.
-fn follow(links: &[Link], had: &[Link], went: impl Fn(&Link) -> Went) -> Option<(Vec<Link>, Vec<Link>)> {
+pub(crate) fn follow(links: &[Link], had: &[Link], went: impl Fn(&Link) -> Went) -> Option<(Vec<Link>, Vec<Link>)> {
     let all: BTreeSet<&Link> = had.iter().collect();
     // In a list as long as it was, another link at a place is one the edit wrote there.
     let was_there = |k: usize, link: &Link| if links.len() == had.len() { had.get(k) == Some(link) } else { all.contains(link) };
@@ -159,7 +162,7 @@ fn follow(links: &[Link], had: &[Link], went: impl Fn(&Link) -> Went) -> Option<
 }
 
 /// Where the node that `link` names on `from` is on `to`.
-fn went(kept: &Kept<'_>, link: &Link, from: LayerSide, to: LayerSide) -> Went {
+pub(crate) fn went(kept: &Kept<'_>, link: &Link, from: LayerSide, to: LayerSide) -> Went {
     match kept.node(from, link.shape, link.node) {
         Some((side, shape, node)) if side == to => Went::To(shape, node),
         // A link that named no node before the edit stands.
@@ -170,6 +173,36 @@ fn went(kept: &Kept<'_>, link: &Link, from: LayerSide, to: LayerSide) -> Went {
 
 fn count(n: usize) -> String {
     if n == 1 { "1 link".to_string() } else { format!("{n} links") }
+}
+
+/// The message for links of the guide `guide` of a layer side that lost their nodes.
+pub(crate) fn layer_links_gone(glyph: &str, layer: &Layer, side: LayerSide, guide: usize, gone: usize) -> String {
+    let place = if side == LayerSide::Background { "background of layer" } else { "layer" };
+    format!("glyph `{glyph}`, {place} `{}`: {} of power guide {guide} removed: {NODE_GONE}", layer.id, count(gone))
+}
+
+/// Reports the links `away` that `holder` of `master` lost, by glyph; `why` says for each glyph what became of it.
+pub(crate) fn master_links_gone(
+    font: &Font,
+    master: &Master,
+    holder: Holder,
+    away: &[Link],
+    why: impl Fn(&str) -> &'static str,
+    report: &mut RemapReport,
+) {
+    let mut gone: BTreeMap<&str, usize> = BTreeMap::new();
+    for link in away {
+        *gone.entry(link.glyph.as_deref().unwrap_or_default()).or_default() += 1;
+    }
+    for (name, gone) in gone {
+        report.removed.push(format!(
+            "glyph `{name}`: {} of {} of master `{}` removed: {}",
+            count(gone),
+            holder.describe(font),
+            font.master_label(master),
+            why(name)
+        ));
+    }
 }
 
 fn guides(layer: &Layer, side: LayerSide) -> &[Guide] {
@@ -196,12 +229,7 @@ pub(crate) fn follow_in_layer(was: &Layer, now: &Layer, kept: &Kept<'_>, glyph: 
             let local = |link: &Link| if link.glyph.is_none() { went(kept, link, from, to) } else { Went::Nowhere };
             let Some((links, gone)) = follow(&links, &had, local) else { continue };
             if !gone.is_empty() {
-                let place = if to == LayerSide::Background { "background of layer" } else { "layer" };
-                report.removed.push(format!(
-                    "glyph `{glyph}`, {place} `{}`: {} of power guide {k} removed: the node is gone",
-                    now.id,
-                    count(gone.len())
-                ));
+                report.removed.push(layer_links_gone(glyph, now, to, k, gone.len()));
             }
             let layer = out.get_or_insert_with(|| now.clone());
             let list = match to {
@@ -274,14 +302,10 @@ pub(crate) fn follow_in_masters(old: &Font, new: &mut Font, done: &Renumbered, c
             continue;
         }
         let change = |link: &Link| link.glyph.as_deref().and_then(|name| changes.get(name));
-        // Whether the number of a link whose node is gone is right all the same ([`crate::InFile`]).
-        let stands = |holder: Holder, link: &Link| {
-            let listed = match holder {
-                Holder::Guide(k) => done.in_file.guides.contains(&(master.id.clone(), k)),
-                Holder::Line(line) => done.in_file.lines.contains(&(master.id.clone(), line, link.clone())),
-            };
-            let layer = link.glyph.as_deref().and_then(|glyph| done.in_file.drawn.get(glyph)?.get(&master.id));
-            listed && layer.is_some_and(|[front, _]| front.get(link.shape) == Some(&true))
+        // Where the file has the node of a link that lost its own ([`crate::InFile`]).
+        let in_file = |holder: Holder, link: &Link| match holder {
+            Holder::Line(line) if !done.in_file.lines.is_empty() => done.in_file.lines.get(&(master.id.clone(), line, link.clone())).copied(),
+            _ => None,
         };
         let mut lists = Vec::new();
         for (holder, links, had) in &held {
@@ -289,25 +313,13 @@ pub(crate) fn follow_in_masters(old: &Font, new: &mut Font, done: &Renumbered, c
                 None => Went::Nowhere,
                 Some(Change::Removed) => Went::Away,
                 Some(Change::Drawn(kept)) => match went(kept, link, LayerSide::Foreground, LayerSide::Foreground) {
-                    Went::Away if stands(*holder, link) => Went::Nowhere,
+                    Went::Away => in_file(*holder, link).map_or(Went::Away, |(shape, node)| Went::To(shape, node)),
                     went => went,
                 },
             });
             let Some((links, away)) = found else { continue };
-            let mut gone: BTreeMap<&str, (usize, bool)> = BTreeMap::new();
-            for link in &away {
-                let entry = gone.entry(link.glyph.as_deref().unwrap_or_default()).or_default();
-                *entry = (entry.0 + 1, matches!(change(link), Some(Change::Removed)));
-            }
-            for (name, (gone, removed)) in gone {
-                let why = if removed { "the glyph is gone" } else { "the node is gone" };
-                report.removed.push(format!(
-                    "glyph `{name}`: {} of {} of master `{}` removed: {why}",
-                    count(gone),
-                    holder.describe(new),
-                    new.master_label(master)
-                ));
-            }
+            let why = |name: &str| if matches!(changes.get(name), Some(Change::Removed)) { "the glyph is gone" } else { NODE_GONE };
+            master_links_gone(new, master, *holder, &away, why, report);
             lists.push((*holder, links));
         }
         if !lists.is_empty() {

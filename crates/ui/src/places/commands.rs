@@ -3,6 +3,7 @@
 use craft::ui::runtime::commands::CommandRef;
 use craft_ext::ui::list::{EditCommand, deliver};
 use egui::Context;
+use glyphcraft_window::State;
 use serde_json::Value;
 
 use super::edit::layers::{Peek, differs_from_saved};
@@ -11,6 +12,7 @@ use super::frame::{self, Places, arrange};
 use super::{moved, used};
 use crate::app::GlyphCraftApp;
 use crate::app::clipboard::PasteKind;
+use crate::places::change::steps::Step;
 use crate::places::kit::panel::features as chips;
 use crate::places::shared::stand::Stand;
 use crate::shell::commands::{Module, UiCommand};
@@ -42,7 +44,7 @@ const COMMANDS: &[UiCommand] = &[
         label: "Go to Place",
         menu: &[],
         shortcut: None,
-        params: "{place: start | glyphs | edit | marks | features | weights | proof | release, glyph?: name, master?: id (goes to the place it is drawn at; weights: brings Masters to the front with it selected, and beside an Edit it is linked to no line moves), fit?: bool (edit: false leaves the zoom as it is, where the glyph is otherwise shown large), line?: new (edit: the glyph, or the caret, in a new line), side?: left | right (edit), weight?: index in the row of masters and instances, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (edit), pair?: [name, name] (edit), spot?: name of an anchor (marks), tool?: id of a tool (edit; the places draw, space and kern of older versions open edit with the tool select, space or kern, and change and compare open it with the panel Batch Edit or Compare), view?: masters | styles | axes | letter | word (weights), color?: shape | layers (edit: the color of the selected shapes, the list of color layers), rows?: {layer: id, shapes: [index]} (edit: the paths and components whose rows are lit in the panel Layers, once that drawing shows), checks?: font | files (edit: what the panel Checks is about), transform?: panel | batch (edit: the panel Transform shows its first tab, or Batch Edit gets a step that scales unless one scales, slants or moves; opens no panel), batch?: bool (edit, in the first place: the view of Batch Edit opens once its panel shows, where its recipe does something), step?: {kind: shape | accent | replace, part: name (shape: a corner glyph or a cap; accent: a mark; replace: the new part, which may be left open), from?: name (replace: the part it takes the place of), height?: baseline | xHeight | capHeight | ascender | descender, side?: left | right | both, source?: name of the glyph the shape comes from (all three with shape)} (place change, in the first place: Batch Edit shows this step alone for all glyphs in every master, and one's own recipe comes back when the panel closes), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), with?: saved | id of a version, or path?: a font file (edit: the panel Compare sets the font against it), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), groups?: name of a glyph (edit, with the tool kern: the kerning groups large, at that glyph), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
+        params: "{place: start | glyphs | edit | marks | features | weights | proof | release, glyph?: name, master?: id (goes to the place it is drawn at; weights: brings Masters to the front with it selected, and beside an Edit it is linked to no line moves), fit?: bool (edit: false leaves the zoom as it is, where the glyph is otherwise shown large), line?: new (edit: the glyph, or the caret, in a new line), side?: left | right (edit), weight?: index in the row of masters and instances, axes?: {tag: number} (a place on the axes), layer?: id of a drawing (edit), pair?: [name, name] (edit), spot?: name of an anchor (marks), tool?: id of a tool (edit; the places draw, space and kern of older versions open edit with the tool select, space or kern, and change and compare open it with the panel Batch Edit or Compare), view?: masters | styles | axes | letter | word (weights), color?: shape | layers (edit: the color of the selected shapes, the list of color layers), rows?: {layer: id, shapes: [index]} (edit: the paths and components whose rows are lit in the panel Layers, once that drawing shows), checks?: font | files (edit: what the panel Checks is about), transform?: panel | batch (edit: the panel Transform shows its first tab, or Batch Edit gets a step that scales unless one scales, slants or moves; opens no panel), batch?: bool (edit, in the first place: the view of Batch Edit opens once its panel shows, where its recipe does something), step?: {kind: shape | accent | replace | space, part: name (shape: a corner glyph or a cap; accent: a mark; replace: the new part, which may be left open), from?: name (replace: the part it takes the place of), height?: baseline | xHeight | capHeight | ascender | descender, side?: left | right | both, source?: name of the glyph the shape comes from (all three with shape), way?: optical | tight | fixed, a?: units added to each sidebearing (optical), white?: units beside a straight side where the master has none of n, o, v, H, O and V (optical), b?: percent of the em (fixed), like?: [names] of glyphs the others are spaced like beside n, o, v, H, O and V (all five with space)} (place change, in the first place: Batch Edit shows this step alone, for all glyphs in every master, or with space in the master in use and, where several glyphs are selected in Glyphs and the one in Edit is among them, for those; and one's own recipe comes back when the panel closes), page?: combinations | one | missing | marks (marks), letters | checks | lines | names | credits | files (release), folder?: where Release writes, write?: bool (with page files and folder: write the files there now), with?: saved | id of a version, or path?: a font file (edit: the panel Compare sets the font against it), set?: id of a ready-made set, language?: script/id, or own?: path of an own set (glyphs), groups?: name of a glyph (edit, with the tool kern: the kerning groups large, at that glyph), second?: bool (the place beside the first)} shows a place, at a letter or a page; a value the place does not know is left out",
     },
     UiCommand {
         id: "places.arrange",
@@ -197,6 +199,9 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     match command.id.as_str() {
         "window.newWindow" => {
             let on = p.get("on").and_then(Value::as_bool).unwrap_or(app.places.is_none());
+            if on != app.places.is_some() {
+                crate::control::settings_scope(app).map_err(|e| format!("window.newWindow: {e}"))?;
+            }
             app.session.settings_mut().set(SETTING, Value::Bool(on)).map_err(|e| e.to_string())?;
             switch(app, on);
             Ok(())
@@ -236,16 +241,16 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
                         return Err("Batch Edit is in the first place: `step` goes without `second`".to_string());
                     }
                     let font = &places.doc.as_ref().ok_or("no font is open")?.font;
-                    crate::places::change::steps::Step::handed(step, font)?;
+                    Step::handed(step, font)?;
                 }
-                let to = asked_place(places, p, place, second)?;
+                let to = asked_place(places, &app.view.state, p, place, second)?;
                 // A weight or a master that is named shows its own drawing, and none between the weights.
                 let own = to
                     .as_ref()
                     .filter(|_| ["weight", "master"].iter().any(|named| p.get(*named).is_some_and(|v| !v.is_null())))
                     .and_then(|to| to.master().map(str::to_string));
                 if second && places.second.is_none() {
-                    places.beside(Some((place, arrange::Beside::Right)));
+                    places.beside(app, Some((place, arrange::Beside::Right)));
                 }
                 if let Some(id) = own {
                     places.with(app, second, |_, cx| super::edit::layers::show_own(cx, &id));
@@ -323,13 +328,13 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
 
 /// The place on the axes that `axes` and `weight` of `places.go` ask for, from where the side would stand without them
 /// ([`Places::view_there`]). `weight` counts in the row that goes through the place `axes` names.
-fn asked_place(places: &Places, p: &Value, place: &str, second: bool) -> Result<Option<Stand>, String> {
+fn asked_place(places: &Places, state: &State, p: &Value, place: &str, second: bool) -> Result<Option<Stand>, String> {
     let (axes, weight, master) = (p.get("axes"), p.get("weight").and_then(Value::as_u64), string(p, "master")?);
     if axes.is_none() && weight.is_none() && master.is_none() {
         return Ok(None);
     }
-    let mut view = places.view_there(second, place, p).ok_or("no font is open")?;
-    let mut to = view.weight().map(Stand::of).ok_or("the font has no weights")?;
+    let mut view = places.view_there(state, second, place, p).ok_or("no font is open")?;
+    let mut to = view.weight().map(|weight| weight.stand()).ok_or("the font has no weights")?;
     if let Some(at) = axes {
         let at = at.as_object().ok_or("`axes` must be an object of numbers by axis tag")?;
         for (tag, v) in at {
@@ -343,7 +348,7 @@ fn asked_place(places: &Places, p: &Value, place: &str, second: bool) -> Result<
     if let Some(weight) = weight {
         let count = view.doc.weights.len();
         let there = usize::try_from(weight).ok().and_then(|weight| view.doc.weights.get(weight));
-        to = there.map(Stand::of).ok_or_else(|| format!("the row has {count} weights"))?;
+        to = there.map(|weight| weight.stand()).ok_or_else(|| format!("the row has {count} weights"))?;
     }
     if let Some(master) = master {
         to = Stand::at_master(&view.doc.font, master).ok_or("the font has no such master")?;
@@ -371,7 +376,7 @@ pub fn peek_lacks(app: &GlyphCraftApp, peek: Peek) -> Option<&'static str> {
     }
     match app.session.active() {
         Some(doc) if doc.path.is_none() => Some("save the font first"),
-        Some(doc) if differs_from_saved(doc, &places.glyph_of(second)) => None,
+        Some(doc) if differs_from_saved(doc, &places.glyph_of(&app.view.state, second)) => None,
         _ => Some("the glyph is as it was saved"),
     }
 }
@@ -439,15 +444,25 @@ const TRANSFORMATIONS: &str = "path.transformations";
 fn transform(app: &mut GlyphCraftApp) -> Result<(), String> {
     // Who is drawing already keeps the view.
     let comes = app.font_view_shows();
-    let several = comes && app.view.font_view.selected.len() > 1;
+    let several = comes && app.view.tabs().selected().len() > 1;
     let (def, what) = if several { (super::edit::panels::batch::DEF, "batch") } else { (super::edit::panels::transform::DEF, "panel") };
     with(app, |places, app| {
         places.read(app);
-        let glyph = places.doc.as_ref().map(|_| places.glyph_of(places.active_side()).to_string()).ok_or("open a font first")?;
+        let glyph = places.doc.as_ref().map(|_| places.glyph_of(&app.view.state, places.active_side()).to_string()).ok_or("open a font first")?;
         let second = places.on_second && places.second.is_some();
         places.go(app, second, super::edit::DEF.id, &serde_json::json!({ "glyph": glyph, "fit": comes, "transform": what }));
         super::edit::frame::show_panel(places, app, def.panel(), Some(true))
     })
+}
+
+/// Spaces glyphs by their shapes, for scripts. Fired without parameters it leads to Batch Edit, which shows what comes of it
+/// before anything changes.
+const AUTO_SPACE: &str = "spacing.autoSpace";
+
+/// Opens Batch Edit with the step Auto Space as the settings have it.
+fn auto_space(app: &mut GlyphCraftApp) -> Result<(), String> {
+    let step = serde_json::to_value(Step::space(app.session.settings())).map_err(|e| e.to_string())?;
+    run(app, &super::doors::batch_edit(&step))
 }
 
 const DELETE: &str = "edit.delete";
@@ -494,6 +509,11 @@ fn edits_text(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
             app.clipboard.request = Some(PasteKind::Glyphs);
         }
         return pastes;
+    }
+    // A held kerning pair comes before the drawing of its letters.
+    let held = matches!(id, "edit.copy" | "edit.cut" | "edit.paste" | DELETE) && bare(command);
+    if held && at_keys(app, |place, cx| place.edit_held(id, cx)) == Some(true) {
+        return true;
     }
     match id {
         "edit.copy" | "edit.cut" | DELETE => {
@@ -579,8 +599,8 @@ fn asked_master(app: &GlyphCraftApp, command: &CommandRef) -> Option<String> {
     master.map(|m| m.id.clone())
 }
 
-/// Hands Undo, Redo, Select All, Delete, another master and what is about a text to the place that has the keys, and shows Compare for its menu
-/// row. `false` when the command is still to run.
+/// Hands Undo, Redo, Select All, Delete, another master and what is about a text to the place that has the keys, and shows
+/// Transform, Batch Edit or Compare for the menu rows that lead there. `false` when the command is still to run.
 pub fn fired(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
     if matches!(command.id.as_str(), "edit.undo" | "edit.redo") && app.places.is_some() {
         let redo = command.id == "edit.redo";
@@ -594,8 +614,13 @@ pub fn fired(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
     if done || (app.places.is_some() && edits_text(app, command)) {
         return true;
     }
-    if command.id == TRANSFORMATIONS && bare(command) && app.places.is_some() {
-        if let Err(error) = transform(app) {
+    let door: Option<fn(&mut GlyphCraftApp) -> Result<(), String>> = match command.id.as_str() {
+        TRANSFORMATIONS => Some(transform),
+        AUTO_SPACE => Some(auto_space),
+        _ => None,
+    };
+    if let Some(open) = door.filter(|_| bare(command) && app.places.is_some()) {
+        if let Err(error) = open(app) {
             app.status = error;
         }
         return true;
@@ -614,8 +639,8 @@ pub fn fired(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
 pub fn every_weight(app: &mut GlyphCraftApp, glyph: Option<&str>) -> Result<(), String> {
     with(app, |places, app| {
         places.read(app);
-        let name = glyph.map_or_else(|| places.glyph_of(places.active_side()).to_string(), str::to_string);
-        let doc = &places.view_of(places.active_side()).ok_or("no font is open")?.doc;
+        let name = glyph.map_or_else(|| places.glyph_of(&app.view.state, places.active_side()).to_string(), str::to_string);
+        let doc = &places.view_of(&app.view.state, places.active_side()).ok_or("no font is open")?.doc;
         let there = doc.font.glyph(&name).ok_or_else(|| format!("there is no glyph `{}`", quoted(&name)))?;
         if !doc.weights.iter().any(|weight| weight.drawn.as_deref().is_some_and(|id| there.layer(id).is_some())) {
             return Err(format!("glyph `{}` has no drawing in any weight", quoted(&name)));
@@ -632,7 +657,7 @@ fn arranged(places: &mut Places, app: &mut GlyphCraftApp, p: &Value) -> Result<(
     let window = kept_workspaces(places, p).inspect_err(|_| places.setups.named = kept)?;
     places.settle(app);
     if let Some(window) = window {
-        places.arrange(window);
+        places.arrange(app, window);
         if let Some(name) = string(p, "saveAs")? {
             // As the places show it, with what the call left out. Should that be too much, the workspace stays as it was given.
             let now = places.arrangement();

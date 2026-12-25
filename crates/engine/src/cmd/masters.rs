@@ -678,7 +678,7 @@ fn duplicate(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 /// The label of a master that stands where `master` does.
-fn beside(font: &Font, master: &str) -> Option<String> {
+pub(super) fn beside(font: &Font, master: &str) -> Option<String> {
     let places = Places::of(font);
     font.masters.iter().find(|m| m.id != master && places.together(&m.id, master)).map(|m| label(font, &m.id))
 }

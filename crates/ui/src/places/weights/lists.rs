@@ -13,6 +13,7 @@ use egui::{Key, Rect, Stroke, Ui, Vec2, pos2, vec2};
 use glyphcraft_engine::cmd::variation_tools::usual_places;
 use glyphcraft_model::Font;
 use glyphcraft_model::axes::{self, Mapping};
+use glyphcraft_model::link::metrics_source;
 use glyphcraft_model::pinned::intermediate_location;
 use serde_json::{Value, json};
 
@@ -56,6 +57,9 @@ craft::ui::words! {
         delete_style: "glyphcraftMastersScreen.deleteStyle" = "Delete Instance";
         delete_axis: "glyphcraftMastersScreen.deleteAxis" = "Delete Axis";
         order_styles: "glyphcraftMastersScreen.orderStyles" = "Reorder Instances";
+        order_masters: "glyphcraftMastersScreen.orderMasters" = "Reorder Masters";
+        default_master: template "glyphcraftMastersScreen.defaultMaster" = "Default master: {name}";
+        linked_metrics: template "glyphcraftMastersScreen.linkedMetrics" = "Linked metrics: {name}";
         exported: "glyphcraftMastersScreen.exported" = "Exported";
         not_exported: "glyphcraftMastersScreen.notExported" = "Not exported";
         hide_axis: "glyphcraftMastersScreen.hideAxis" = "Hide Axis in Apps";
@@ -317,6 +321,9 @@ impl Lists {
                     row = row.sign(Icon::ExportOff, look.quiet, name);
                 }
             }
+            if let Pick::Master(_) = listed.pick {
+                row = row.grip();
+            }
             let (response, did) = row.show(ui);
             places.push(response.rect);
             if response.drag_started() {
@@ -478,7 +485,7 @@ impl Weights {
         );
         if let Some(turn) = turn {
             let picks = matches!(turn, Turn::Pick(..));
-            self.turn(cx, turn, &listing);
+            self.turn_and_tell(cx, turn, &listing, &words);
             if picks {
                 used::picks(ui.ctx(), self.thing_of_row(cx, &listing));
             }
@@ -509,6 +516,38 @@ impl Weights {
         }
     }
 
+    /// [`Weights::turn`]; for a master that gets another place the status line names what the font then does differently.
+    pub(super) fn turn_and_tell(&mut self, cx: &mut PlaceCx<'_>, turn: Turn, listing: &Listing, words: &MastersWords) {
+        let said = match &turn {
+            Turn::Order(from, to) if self.lists.tab == Tab::Masters => reordered(&cx.view.doc.font, *from, *to, words),
+            _ => None,
+        };
+        self.turn(cx, turn, listing);
+        if let Some(said) = said {
+            cx.say_undo(said);
+        }
+    }
+
+    /// Moves the selected master one row up or down in its list. `false` when the list is not the masters' or none is
+    /// selected.
+    pub(super) fn nudge_master(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>, up: bool) -> bool {
+        if self.lists.tab != Tab::Masters {
+            return false;
+        }
+        let listing = self.read_lists(cx);
+        let Some(Pick::Master(id)) = self.marked(cx, &listing) else { return false };
+        let masters = &cx.view.doc.font.masters;
+        let Some(from) = masters.iter().position(|master| master.id == id) else { return false };
+        // Past either end it stays where it is.
+        let to = if up { from.checked_sub(1) } else { Some(from + 1).filter(|to| *to < masters.len()) };
+        if let Some(to) = to {
+            let words = Env::of(ui).words::<MastersWords>();
+            self.turn_and_tell(cx, Turn::Order(from, to), &listing, &words);
+            self.lists.follow = true;
+        }
+        true
+    }
+
     pub(super) fn turn(&mut self, cx: &mut PlaceCx<'_>, turn: Turn, listing: &Listing) {
         self.finish(cx);
         match turn {
@@ -528,6 +567,14 @@ impl Weights {
                 // The dragged one is selected, and goes along to its new place.
                 self.keep(Some(&Pick::Axis(from)), cx);
                 cx.run("font.axes.reorder", json!({ "order": order }));
+            }
+            // The list of masters is in the font's own order, so its places are the font's.
+            Turn::Order(from, to) if self.lists.tab == Tab::Masters => {
+                let Some(id) = cx.view.doc.font.masters.get(from).map(|master| master.id.clone()) else { return };
+                // The dragged one is selected, and goes along to its new place.
+                self.keep(Some(&Pick::Master(id.clone())), cx);
+                let params = json!({ "masters": [{ "id": id }], "toIndex": to });
+                cx.edit(batch(MastersWords::english().order_masters.as_str(), vec![step("font.master.reorder", params)]));
             }
             Turn::Order(from, to) => {
                 let at = |nth: usize| listing.styles.get(nth).and_then(|row| if let Pick::Style(i) = row.pick { Some(i) } else { None });
@@ -764,6 +811,32 @@ impl Weights {
             self.lists.follow = true;
         }
     }
+}
+
+/// What the font does differently once its master at `from` stands at `to`, counted without it: another master is the
+/// default one, or linked masters take their widths and kerning from another. `None` when neither is so.
+fn reordered(font: &Font, from: usize, to: usize, words: &MastersWords) -> Option<String> {
+    let mut masters = font.masters.as_ref().clone();
+    if from >= masters.len() {
+        return None;
+    }
+    let moved = masters.remove(from);
+    masters.insert(to.min(masters.len()), moved);
+    let mut after = font.clone();
+    after.masters = Arc::new(masters);
+    let default = |font: &Font| axes::default_source(font).map(|master| master.id.clone());
+    let mut said = Vec::new();
+    if default(font) != default(&after)
+        && let Some(master) = axes::default_source(&after)
+    {
+        said.push(words.default_master.fill(&[("name", after.master_name(master))]));
+    }
+    let source = |font: &Font, id: &str| metrics_source(font, id).map(|master| master.id.clone());
+    let relinked = font.masters.iter().find(|master| source(font, &master.id) != source(&after, &master.id));
+    if let Some(followed) = relinked.and_then(|master| metrics_source(&after, &master.id)) {
+        said.push(words.linked_metrics.fill(&[("name", after.master_name(followed))]));
+    }
+    (!said.is_empty()).then(|| said.join("  "))
 }
 
 /// Whether a master can go: the one every other place is measured from stays, and so does the last one.

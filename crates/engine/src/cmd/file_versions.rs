@@ -46,6 +46,10 @@ pub fn specs() -> Vec<CommandSpec> {
     ]
 }
 
+/// Why a confined request gets no version of a file outside its folder.
+#[cfg(not(target_arch = "wasm32"))]
+const NOT_TOLD: &str = "the document's file lies outside the folder this request may read, and so do its earlier versions";
+
 #[cfg(not(target_arch = "wasm32"))]
 fn list(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("file.listVersions", v)?;
@@ -53,6 +57,9 @@ fn list(s: &mut Session, v: &Value) -> Result<Value> {
         Some(id) => s.documents().iter().find(|d| i64::try_from(d.id).ok() == Some(id)).ok_or_else(|| p.bad(format!("no document {id} is open")))?,
         None => s.doc()?,
     };
+    if let Some(path) = doc.path.as_deref() {
+        crate::file_access::check_read(path).map_err(|_| p.bad(NOT_TOLD))?;
+    }
     let (Some(dir), Some(path)) = (s.versions_dir_any(), doc.path.as_deref()) else { return Ok(json!({"versions": []})) };
     let versions: Vec<Value> =
         crate::versions::list(dir, path).into_iter().map(|v| json!({"version": v.id, "savedAt": v.saved, "bytes": v.bytes})).collect();
@@ -63,11 +70,23 @@ fn list(s: &mut Session, v: &Value) -> Result<Value> {
 fn revert_to(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("file.revertTo", v)?;
     let id = p.str("version")?;
+    if crate::file_access::current().is_some() {
+        // A version is a file's earlier content: a confined request gets those of the active document's own file, inside its
+        // folder.
+        let own = s.doc()?.path.as_deref().filter(|path| crate::file_access::check_read(path).is_ok()).ok_or_else(|| p.bad(NOT_TOLD))?;
+        let dir = s.versions_dir_any().ok_or_else(|| p.bad("this session keeps no versions"))?;
+        if !crate::versions::list(dir, own).iter().any(|v| v.id == id) {
+            return Err(p.bad("the active document's file has no such version"));
+        }
+    }
     let dir = s.versions_dir_any().ok_or_else(|| p.bad("this session keeps no versions"))?;
     let bytes = crate::versions::read(dir, id).map_err(|e| p.bad(e))?;
     let (font, warnings) = glyphcraft_format::load_reporting(&bytes).map_err(|e| p.bad(format!("the version cannot be read: {e}")))?;
     let glyphs = font.glyphs.len();
     let before = Arc::clone(&s.doc()?.font);
+    // The document can have another format version now than the file had then.
+    let (font, names) = glyphcraft_io_glyphs::names_in(&font, &before);
+    let warnings: Vec<String> = warnings.into_iter().chain(names.into_iter().map(|line| line.text)).collect();
     let renamed = renames_to(s.doc()?, &font);
     s.edit_told("Revert To Version", |f, told| {
         (told.renames, told.stands, told.lock) = (renamed, true, Lock::MayOpen);

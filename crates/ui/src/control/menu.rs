@@ -2,12 +2,15 @@
 
 use craft::menu::{ItemKind, Node};
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_engine::file_access;
 use glyphcraft_engine::shortcuts::read_arg;
 use serde_json::{Value, json};
 
 use super::Method;
 use super::engine::command_ref;
 use crate::app::GlyphCraftApp;
+use crate::app::document_menu::{self, OPEN_RECENT, OpenDocument};
+use crate::app::menu_needs;
 
 pub const METHODS: &[(&str, Method)] = &[("ui.menu.list", list), ("ui.menu.invoke", invoke)];
 
@@ -17,6 +20,7 @@ pub const METHODS: &[(&str, Method)] = &[("ui.menu.list", list), ("ui.menu.invok
 /// row reads and runs while Alt is held.
 fn list(app: &mut GlyphCraftApp, _: &Value) -> Result<Value, String> {
     crate::places::frame::menus_read(app);
+    let told = file_access::current().map(|_| document_menu::open_documents_told(&app.session));
     let menus: Vec<Value> = app
         .catalog
         .menu
@@ -24,7 +28,7 @@ fn list(app: &mut GlyphCraftApp, _: &Value) -> Result<Value, String> {
         .iter()
         .map(|menu| {
             let mut items = Vec::new();
-            flatten(app, &menu.children, &mut Vec::new(), &mut items);
+            flatten(app, told.as_deref(), &menu.children, &mut Vec::new(), &mut items);
             json!({"title": menu.title, "items": items})
         })
         .collect();
@@ -34,7 +38,8 @@ fn list(app: &mut GlyphCraftApp, _: &Value) -> Result<Value, String> {
 /// Most submenu levels read; the menus are built from command paths, which are short.
 const MAX_DEPTH: usize = 8;
 
-fn flatten(app: &GlyphCraftApp, nodes: &[Node], path: &mut Vec<String>, out: &mut Vec<Value>) {
+/// Lists the rows of `nodes`. `told`: for a confined request, the open documents as it may know them.
+fn flatten(app: &GlyphCraftApp, told: Option<&[OpenDocument]>, nodes: &[Node], path: &mut Vec<String>, out: &mut Vec<Value>) {
     if path.len() > MAX_DEPTH {
         return;
     }
@@ -43,7 +48,23 @@ fn flatten(app: &GlyphCraftApp, nodes: &[Node], path: &mut Vec<String>, out: &mu
             Node::Item(item) => {
                 let command = crate::app::catalog::own_command(item.command.clone());
                 let id = command.id.as_str();
-                let mut entry = menu_entry(app, &command, &item.label, path, item.enabled, item.tooltip.as_deref());
+                // The rows were made for the person. A confined request gets its own where they tell of files outside its folders: the
+                // recent ones all at once.
+                if told.is_some() && id == OPEN_RECENT {
+                    if !out.iter().any(|entry| entry.get("command").and_then(Value::as_str) == Some(OPEN_RECENT)) {
+                        let rows = document_menu::recent_rows_told(app).into_iter().filter(|row| row.command.id == OPEN_RECENT);
+                        out.extend(rows.map(|row| menu_entry(app, &row.command, &row.label, path, row.enabled, row.tooltip.as_deref())));
+                    }
+                    continue;
+                }
+                let own = told.unwrap_or_default().iter().find(|document| document.command == command);
+                let label: &str = match own {
+                    Some(document) => &document.label,
+                    None => &item.label,
+                };
+                let lacks = told.and_then(|_| menu_needs::missing_told(app, id));
+                let (enabled, tooltip) = (item.enabled && lacks.is_none(), lacks.as_deref().or(item.tooltip.as_deref()));
+                let mut entry = menu_entry(app, &command, label, path, enabled, tooltip);
                 if let ItemKind::Check(on) | ItemKind::Radio(on) = item.kind {
                     super::set(&mut entry, "checked", json!(on));
                 }
@@ -61,7 +82,7 @@ fn flatten(app: &GlyphCraftApp, nodes: &[Node], path: &mut Vec<String>, out: &mu
             }
             Node::Submenu { label, children, .. } => {
                 path.push(label.clone());
-                flatten(app, children, path, out);
+                flatten(app, told, children, path, out);
                 path.pop();
             }
             _ => {}

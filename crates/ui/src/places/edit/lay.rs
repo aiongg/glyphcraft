@@ -2,7 +2,7 @@
 //!
 //! The lines are shaped by the engine ([`PlaceCx::lines`]): joined letters, marks on their letters, both directions, the
 //! features of the line and the kerning of its weight. [`lay`] runs when the texts or the font changed, never in a pass without
-//! a change ([`super::Canvas::follow`]). Lines are in the coordinates of the canvas and
+//! a change (`Canvas::lay`). Lines are in the coordinates of the canvas and
 //! what is in them in those of the line (`eye.rs`).
 
 use std::ops::Range;
@@ -19,7 +19,7 @@ use glyphcraft_textlayout::{Item, PreviewShaper};
 
 use super::eye::Eye;
 use super::item;
-use super::texts::{MAX_LINE, Spot, Stack, Text, TextId};
+use super::texts::{MAX_LINE, Spot, Stack, Text, TextId, Trial};
 use super::zones;
 use crate::places::PlaceCx;
 use crate::places::proof::lacking;
@@ -258,10 +258,10 @@ struct Row<'a> {
 }
 
 /// Lays `stack` out, each line at its own place on the axes, whose rows of weights `stands` keeps. `around` puts letters
-/// between those of the person's texts. An offered text stays as it was offered.
+/// between those of the person's texts. An offered text stays as it was offered. `trial`: the line that shows a rule before it is kept.
 /// `false` beside it says that it has to be done again in the next pass: a font for shaping is being
 /// built, or letters between two drawings are being made.
-pub fn lay(stack: &Stack, around: Option<&Around>, cx: &mut PlaceCx<'_>) -> (Laid, bool) {
+pub fn lay(stack: &Stack, trial: Option<&Trial>, around: Option<&Around>, cx: &mut PlaceCx<'_>) -> (Laid, bool) {
     let doc = Rc::clone(&cx.view.doc);
     let puts = |text: &'_ Text, items: &Range<usize>| -> Vec<Put> {
         let own = text.items.items().get(items.clone()).unwrap_or_default();
@@ -300,7 +300,7 @@ pub fn lay(stack: &Stack, around: Option<&Around>, cx: &mut PlaceCx<'_>) -> (Lai
         let (again, ready) = shape(&rows, cx);
         (shaped, whole) = (again, whole && ready);
     }
-    if let Some(trial) = stack.trial()
+    if let Some(trial) = trial
         && let Some(at) = rows.iter().position(|row| (row.text.id, row.row) == (trial.text, trial.row))
         && let (Some(row), Some(slot)) = (rows.get(at), shaped.get_mut(at))
     {

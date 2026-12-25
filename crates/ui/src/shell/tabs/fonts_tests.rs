@@ -78,7 +78,6 @@ const PICKS: &[Pick] = &[
         is: |v| v.kerning_tools.preview.selected.is_some(),
     },
     Pick { name: "the kerning group", set: |v| v.kerning_tools.groups.group = Some("A".into()), is: |v| v.kerning_tools.groups.group.is_some() },
-    Pick { name: "homes of layers", set: |v| _ = v.layers.homes.insert("l1".into(), "m01".into()), is: |v| !v.layers.homes.is_empty() },
     Pick { name: "the glyph of Shape Order", set: |v| v.shape_order.glyph = Some("A".into()), is: |v| v.shape_order.glyph.is_some() },
     Pick { name: "the bitmap glyph", set: |v| v.bitmap_editor.glyph = Some("A".into()), is: |v| v.bitmap_editor.glyph.is_some() },
     Pick { name: "the strike", set: |v| v.bitmap_editor.strike = Some((12, 1)), is: |v| v.bitmap_editor.strike.is_some() },
@@ -198,4 +197,26 @@ fn a_menu_or_a_draft_over_a_font_closes_with_it() {
         run(&mut app, activate(1));
         assert!(app.context_menus.glyph.is_none() && app.view.font_view.draft.is_none() && app.view.layers.menu_row.is_none(), "{way}");
     }
+}
+
+/// The nodes selected in a tab are selected again when its font comes back to the front. Its image is not.
+#[test]
+fn the_nodes_of_a_tab_wait_for_their_font() {
+    let mut app = app();
+    let first = app.session.active().unwrap().id;
+    app.run_now(Msg::run("path.addRectangle", json!({"glyph": "A", "x": 0, "y": 0, "width": 100, "height": 100})), false).unwrap();
+    app.edit_selected(|selected| {
+        selected.selection = glyphcraft_tools::Selection::from_items([glyphcraft_tools::Item::Point(0, 2)]);
+        selected.image = true;
+    });
+    person(&mut app, activate(1));
+    let nodes = |app: &GlyphCraftApp| {
+        let selected = &app.view.state.doc(first).unwrap().tabs().live().selected;
+        (selected.selection.points.iter().copied().collect::<Vec<_>>(), selected.image)
+    };
+    assert!(app.view.selected().selection.is_empty(), "a font has its own");
+    assert_eq!(nodes(&app), (vec![(0, 2)], false));
+    person(&mut app, activate(0));
+    assert_eq!(nodes(&app), (vec![(0, 2)], false));
+    assert_eq!(app.view.selected().selection.points.len(), 1);
 }

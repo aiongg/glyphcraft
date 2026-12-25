@@ -81,7 +81,7 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             if app.view.display.annotations {
                 selection.annotations.extend(0..layer.parts(target.side).annotations.len());
             }
-            app.tools.selection = selection;
+            app.select(selection);
             Ok(())
         }
         other => Err(format!("no overlay command `{other}`")),

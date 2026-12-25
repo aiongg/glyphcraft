@@ -26,6 +26,7 @@ use std::path::Path;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::WordSet as _;
 use glyphcraft_engine::cmd::file_questions;
+use glyphcraft_engine::file_access::Reader;
 use glyphcraft_engine::include_files::Waiting;
 use serde_json::{Map, Value, json};
 
@@ -107,6 +108,8 @@ pub struct MembersQuestion {
     /// The collection's file name.
     pub file: String,
     pub members: Vec<Member>,
+    /// Who opens the collection.
+    reader: Reader,
 }
 
 /// The question before a save that leaves included files unwritten.
@@ -309,7 +312,7 @@ fn members(app: &mut GlyphCraftApp, command: &CommandRef) -> Option<MembersQuest
         return None;
     }
     let file = Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    Some(MembersQuestion { command: command.clone(), file, members })
+    Some(MembersQuestion { command: command.clone(), file, members, reader: Reader::here() })
 }
 
 /// What the save or export `command` would leave out that the document's file does not already.
@@ -436,6 +439,21 @@ fn params_of(command: &CommandRef) -> Map<String, Value> {
     command.params.as_object().cloned().unwrap_or_default()
 }
 
+/// Before a request answers with `command`: the names of the texts the answer throws away, for the reply. Refused while the
+/// person typed more than the question names.
+pub(super) fn thrown_by(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<Vec<String>, String> {
+    if command.params.get("answer").and_then(Value::as_str) != Some("proceed") {
+        return Ok(Vec::new());
+    }
+    let typed = super::typed::only_typed(app);
+    let Some((_, Question::Typed(q))) = app.view.file_questions.first() else { return Ok(Vec::new()) };
+    let named = |text: &Unkept| q.texts.iter().any(|t| t.is_same(text));
+    if let Some(more) = typed.iter().find(|text| q.doc.is_none_or(|doc| text.is_of(doc)) && !named(text)) {
+        return Err(format!("`{}` was typed since the question opened: answer cancel and begin again", more.name));
+    }
+    Ok(typed.iter().filter(|text| named(text)).map(|text| text.name.clone()).collect())
+}
+
 /// Go On Without It: the texts are gone, and the command runs as it was fired, on the document it was fired for. The scripts
 /// stay until the window closes: a question that comes next can still keep it open.
 fn go_on(app: &mut GlyphCraftApp, q: TypedQuestion) -> Result<(), String> {
@@ -530,7 +548,7 @@ pub fn state(app: &GlyphCraftApp) -> Value {
         None => json!({ "open": false, "kind": null, "waiting": waiting }),
         Some((_, Question::Typed(q))) => {
             let title = q.doc.and_then(|id| app.session.documents().iter().find(|d| d.id == id)).map(|d| d.title.clone());
-            let texts: Vec<Value> = q.texts.iter().map(|t| json!({ "name": t.name, "why": t.why })).collect();
+            let texts: Vec<Value> = q.texts.iter().map(|t| json!({ "name": t.name, "why": t.why_told() })).collect();
             json!({
                 "open": true, "kind": "typed", "command": q.command.id, "document": title, "texts": texts, "scripts": names(&q.scripts),
                 "waiting": waiting,
@@ -553,9 +571,11 @@ pub fn state(app: &GlyphCraftApp) -> Value {
             let members: Vec<Value> = q
                 .members
                 .iter()
+                .filter(|_| q.reader.tells_here())
                 .map(|m| json!({ "index": m.index, "family": m.family, "style": m.style, "postscriptName": m.postscript, "glyphs": m.glyphs }))
                 .collect();
-            json!({ "open": true, "kind": "collection", "command": q.command.id, "file": q.file, "members": members, "waiting": waiting })
+            let file = q.reader.tells_here().then_some(&q.file);
+            json!({ "open": true, "kind": "collection", "command": q.command.id, "file": file, "members": members, "waiting": waiting })
         }
     }
 }

@@ -20,6 +20,7 @@ use serde_json::{Map, Value, json};
 
 use super::form::{self, Built, FieldErrors, ShownTab};
 use super::spec::{DialogSpec, Fields, Mode};
+use crate::file_access::Reader;
 use crate::{EngineError, Result, Session, changes, extensions, guard, work};
 
 /// Most dialogs whose last values are kept.
@@ -40,6 +41,8 @@ pub(crate) struct Dialogs {
 
 /// A dialog that is open.
 struct OpenDialog {
+    /// Who gave it its values, which can name files. The person works on any dialog, a confined request on its own.
+    reader: Reader,
     /// The number its client names it by.
     number: u64,
     /// The document it acts on.
@@ -188,7 +191,7 @@ impl Session {
                 }
             }
         }
-        let mut d = OpenDialog { number, doc, built, also, master, saved, errors: Vec::new(), shown: false };
+        let mut d = OpenDialog { reader: Reader::here(), number, doc, built, also, master, saved, errors: Vec::new(), shown: false };
         self.settle(id, &mut d, &Map::new(), None)?;
         if d.built.needs_targets() {
             return Err(bad(id, format!("{}: select a glyph first", d.built.title)));
@@ -267,7 +270,13 @@ impl Session {
 
     /// Takes the open dialog `number` out to work on it. An error leaves a dialog whose document is open where it is.
     fn take_dialog(&mut self, number: u64) -> Result<OpenDialog> {
-        let d = self.slot_mut::<Dialogs>().open.take_if(|d| d.number == number).ok_or_else(|| no_dialog(number))?;
+        let open = &mut self.slot_mut::<Dialogs>().open;
+        if open.as_ref().is_some_and(|d| d.number == number && !d.reader.tells_here()) {
+            return Err(EngineError::Interaction("the open dialog is the person's at the computer: they confirm or cancel it".into()));
+        }
+        let mut d = open.take_if(|d| d.number == number).ok_or_else(|| no_dialog(number))?;
+        // What the person does to a request's dialog is not that request's to see.
+        d.reader = Reader::here();
         match self.position_of(d.doc) {
             Some(i) if self.active == Some(i) => Ok(d),
             Some(_) => {

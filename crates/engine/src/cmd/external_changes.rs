@@ -23,14 +23,17 @@
 //! program's.
 #![cfg_attr(target_arch = "wasm32", allow(dead_code, unused_imports))]
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use glyphcraft_hinting::Source;
 use glyphcraft_model::{AxisId, Font, Glyph, GlyphTable, Layer};
 use serde_json::{Value, json};
 
+use super::metric_defs::{JoinedReferences, ReferenceLists, first_and_more, same_but_references};
 use super::{CommandSpec, cmd};
 use crate::io::{LeftFiles, SaveFormat};
 use crate::locks::{self, Lock};
@@ -283,20 +286,53 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
     let states: Vec<&Font> = base.as_deref().into_iter().chain([&*saved, &*cur]).collect();
     let disk = doc.ids.of_document(&read, &states).into_owned();
     let (saved_read, cur_read, disk_read) = (alike(&saved), alike(&cur), alike(&disk));
-    let base_read = base.map(|base| alike(&base));
+    let base_read = base.as_deref().map(alike);
     let base_read = base_read.as_ref().unwrap_or(&saved_read);
-    let diff = compare(base_read, &saved_read, &cur_read, &disk_read);
+    // Two fonts can mean different zones and stems by one number, and the same by two: they are compared by those of the document.
+    let lists = ReferenceLists::of(&cur_read);
+    let mut references = JoinedReferences::default();
+    let mut by_lists = |font: &Font| -> Result<Font> {
+        let (own, mut font) = (ReferenceLists::of(&font.for_state(&cur_read)), font.clone());
+        references.point(&mut font, &own, &lists)?;
+        Ok(font)
+    };
+    let (base_named, saved_named, disk_named) = (by_lists(base_read)?, by_lists(&saved_read)?, by_lists(&disk_read)?);
+    let mut diff = compare(&base_named, &saved_named, &cur_read, &disk_named);
+    diff.leave_out_gone(base_read, &disk_read);
     let text = match p.opt_str("glyph")? {
-        Some(name) => Some(glyph_text(&p, &cur_read, &disk_read, name)?),
+        Some(name) => Some(glyph_text(&p, &cur_read, &disk_named, name)?),
         None => None,
     };
     let mut accept = parse_accept(&p, &diff)?;
     // `disk` counts as the saved state does. What goes into the document goes onto the axes it has now.
-    let theirs = disk.for_state(&cur);
-    let skipped = accept.as_mut().map(|picks| leave_locked(&cur, &theirs, &diff, picks)).unwrap_or_default();
+    let mut theirs = disk.for_state(&cur);
+    let skipped = accept.as_mut().map(|picks| leave_locked(&cur_read, &disk_named, &diff, picks)).unwrap_or_default();
     let (accepted, rejected) = match &accept {
         Some(picks) => {
             let mut next = merge(&cur, &theirs, &diff, picks);
+            // Each side's TrueType instructions count by its own zones and stems. Where the result has others, both are pointed at
+            // those and merged again.
+            let mut references = JoinedReferences::default();
+            let lists = ReferenceLists::of(&next);
+            let (mut mine, mut file) = ((*cur).clone(), (*theirs).clone());
+            let moved = references.point(&mut mine, &ReferenceLists::of(&cur), &lists)?;
+            let moved = references.point(&mut file, &ReferenceLists::of(&theirs), &lists)? || moved;
+            let as_before = only_references(&diff, picks, [base_read, &disk_read], &cur_read);
+            if moved || !as_before.is_empty() {
+                // The numbers of what else comes from the file are read in its own drawings, so `file` keeps those.
+                let mut taken = file.clone();
+                keep_layers(&mut taken, &mine, &as_before);
+                let left: BTreeSet<&str> = as_before.iter().filter(|one| !one.takes).map(|one| one.glyph).collect();
+                if !left.is_empty() {
+                    let of = first_and_more(left.into_iter());
+                    warnings.push(format!(
+                        "the TrueType instructions of {of} were changed here, and the file means other zones or stems by its own: those of the document stay"
+                    ));
+                }
+                next = merge(&mine, &taken, &diff, picks);
+                warnings.extend(references.finish(&mut next, &mut file)?);
+                theirs = Cow::Owned(file);
+            }
             warnings.extend(super::merged_layers::settle_places(&cur, &mut next));
             // The file does not say what another program renamed.
             warnings.extend(locks::keep(&mut next, &cur, &[]));
@@ -305,17 +341,27 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
             let everything = picks.count(&diff) == diff.items();
             if picks.parts.contains("info") && !picks.parts.contains("instances") {
                 let links = super::style_links::StyleLinks::of(&cur);
-                warnings.extend(links.follow_merge(&mut next, &[], everything.then_some(&*theirs)));
+                warnings.extend(links.follow_merge(&mut next, &theirs, everything));
             } else if !everything {
                 let mut before = (*cur).clone();
                 if picks.parts.contains("instances") {
                     // The entries of the file can stand in another order, and their style names and stated names go together.
                     before.instances = next.instances.clone();
                 }
+                glyphcraft_io_glyphs::leave_other_fields(&mut before, &next, &theirs);
                 warnings.extend(super::made_names::follow(&before, &mut next));
             }
             keep_all_own_values(p.command(), &mut next, &cur, &Along::Version(&Version::of_same(&theirs)))?;
-            replace_font(s, i, "Accept External Changes", next, &theirs, picks.parts.contains("masters"))?;
+            // What the file said when it was last read or written goes by the document's metrics as well.
+            let held = base.as_deref().unwrap_or(&saved).for_state(&cur);
+            let source = Source {
+                file: &theirs,
+                base: Some(&held),
+                masters: HashMap::new(),
+                glyphs: picks.glyphs.iter().filter(|(_, pick)| pick.whole || pick.attributes).map(|(name, _)| name.clone()).collect(),
+                lines: if picks.parts.contains("masters") { theirs.masters.iter().map(|master| master.id.clone()).collect() } else { HashSet::new() },
+            };
+            replace_font(s, i, "Accept External Changes", next, &source)?;
             let accepted = picks.count(&diff);
             (accepted, diff.items().saturating_sub(accepted))
         }
@@ -494,6 +540,22 @@ impl Diff {
 
     fn items(&self) -> usize {
         self.glyphs.iter().map(GlyphDiff::items).sum::<usize>() + self.parts.len()
+    }
+
+    /// Leaves out the glyphs and layers that the document no longer has and the file stores as before, though their instructions name other
+    /// zones or stems now: there is nothing left that could take those.
+    fn leave_out_gone(&mut self, base: &Font, disk: &Font) {
+        self.glyphs.retain_mut(|g| {
+            let name = g.name.as_str();
+            match g.change {
+                Change::Added => base.glyphs.get(name) != disk.glyphs.get(name),
+                Change::Removed => true,
+                Change::Changed => {
+                    g.layers.retain(|(id, change)| *change != Change::Added || layer_in(base, name, id) != layer_in(disk, name, id));
+                    g.attributes || !g.layers.is_empty()
+                }
+            }
+        });
     }
 
     fn glyph(&self, name: &str) -> Option<&GlyphDiff> {
@@ -801,6 +863,48 @@ fn leave_locked(cur: &Font, disk: &Font, diff: &Diff, picks: &mut Picks) -> Vec<
     skipped
 }
 
+/// A picked layer that the file stores as before, though its instructions name other zones or stems now.
+struct StoredAsBefore<'d> {
+    glyph: &'d str,
+    layer: &'d str,
+    /// Whether the document's instructions differ from the file's in the zones and stems alone, so that those of the file fit its drawing.
+    takes: bool,
+}
+
+fn layer_in<'f>(font: &'f Font, glyph: &str, id: &str) -> Option<&'f Layer> {
+    font.glyphs.get(glyph)?.layers.iter().find(|l| l.id == id)
+}
+
+/// The picked layers of which only the zones and stems may come from the file, or the document's own edits would be lost. `stored` are the
+/// base and the file as they are stored.
+fn only_references<'d>(diff: &'d Diff, picks: &Picks, stored: [&Font; 2], cur: &Font) -> Vec<StoredAsBefore<'d>> {
+    let mut out = Vec::new();
+    for g in &diff.glyphs {
+        let Some(pick) = picks.glyphs.get(&g.name) else { continue };
+        for (id, _) in g.layers.iter().filter(|(id, _)| pick.layers.contains(id)) {
+            let [base, disk] = stored.map(|font| layer_in(font, &g.name, id));
+            let (Some(base), Some(disk), Some(mine)) = (base, disk, layer_in(cur, &g.name, id)) else { continue };
+            if base == disk {
+                out.push(StoredAsBefore { glyph: &g.name, layer: id, takes: same_but_references(mine, disk) });
+            }
+        }
+    }
+    out
+}
+
+/// Puts the document's layers in place of those of `taken`, the file, for `as_before`, with the file's instructions where they fit.
+fn keep_layers(taken: &mut Font, mine: &Font, as_before: &[StoredAsBefore<'_>]) {
+    for one in as_before {
+        let Some(mut layer) = layer_in(mine, one.glyph, one.layer).cloned() else { continue };
+        let Some(mut glyph) = taken.glyphs.get_mut(one.glyph) else { continue };
+        let Some(slot) = glyph.layers.iter_mut().find(|l| l.id == one.layer) else { continue };
+        if one.takes {
+            layer.info.hints.iter_mut().zip(&slot.info.hints).for_each(|(hint, by)| hint.say(by.clone()));
+        }
+        *slot = layer;
+    }
+}
+
 /// The document with the picked items taken from the file.
 fn merge(cur: &Font, disk: &Font, diff: &Diff, picks: &Picks) -> Font {
     let mut next = cur.clone();
@@ -911,8 +1015,8 @@ fn merge_glyph(mine: &Glyph, theirs: &Glyph, attributes: bool, layers: &BTreeSet
 
 /// Puts `next` in place of document `i`'s font as one undo step, with the checks
 /// [`Session::edit`] makes (locked glyphs, the model's checks). The glyphs keep the file's
-/// last-change stamps: nothing here was edited in this app. `file` is the font read from there; `masters`: those of `next` are its own.
-fn replace_font(s: &mut Session, i: usize, label: &str, mut next: Font, file: &Font, masters: bool) -> Result<()> {
+/// last-change stamps: nothing here was edited in this app. `source` is the file with what `next` has from it.
+fn replace_font(s: &mut Session, i: usize, label: &str, mut next: Font, source: &Source<'_>) -> Result<()> {
     let mut upkeep = glyphcraft_hinting::Upkeep::default();
     let (id, before, revision) = {
         let doc = s.docs_mut().get_mut(i).ok_or(EngineError::NoDocument)?;
@@ -920,8 +1024,11 @@ fn replace_font(s: &mut Session, i: usize, label: &str, mut next: Font, file: &F
             return Ok(());
         }
         let mut done = glyphcraft_hinting::Renumbered::default();
-        let source = super::shared::Source { file, masters: HashMap::new(), with_masters: masters };
-        super::shared::note_lists_of_file(&doc.font, &mut next, &source, &[], &mut done);
+        super::shared::settle_taken(&doc.font, &mut next, source, &[], &mut done, &mut upkeep);
+        // What differed in its numbers alone is the same now.
+        if next.same_as(&doc.font) {
+            return Ok(());
+        }
         doc.ids.number(&mut next, &doc.font, &[]);
         crate::follow_nodes(&doc.font, &mut next, &done, true, &mut upkeep);
         if let Some(name) = locks::broken(&next, &doc.font, &[], Lock::Stays) {

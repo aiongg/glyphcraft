@@ -2,6 +2,7 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 
 use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_window::tabs::TabAct;
 use serde_json::{Value, json};
 
 use super::data::own_of;
@@ -135,7 +136,7 @@ fn the_buttons_of_a_dialog_stay_in_sight_in_a_small_window() {
             (0..4).for_each(|_| press(t, "Add Rule"));
         }),
         ("Rename Glyphs", |t| {
-            t.app.view.font_view.selected = ('a'..='z').map(String::from).collect();
+            t.app.tab(TabAct::Cells { selected: ('a'..='z').map(String::from).collect(), anchor: None });
             t.app.view_changed();
             t.frames(4);
             key(t, "F2", json!({}));
@@ -181,7 +182,7 @@ fn several_glyphs_are_renamed_in_one_step_and_stay_chosen() {
     let mut t = glyphs();
     t.ok("engine.execute", json!({"command": "glyph.addGlyphs", "params": {"text": "n.alt o.alt", "onExisting": "keep"}}));
     t.frames(4);
-    t.app.view.font_view.selected = vec!["n.alt".to_string(), "o.alt".to_string()];
+    t.app.tab(TabAct::Cells { selected: vec!["n.alt".to_string(), "o.alt".to_string()], anchor: None });
     t.app.view_changed();
     t.frames(4);
     let before = steps(&t);
@@ -195,7 +196,7 @@ fn several_glyphs_are_renamed_in_one_step_and_stay_chosen() {
     assert!(reads(&t, "n.ss01") && reads(&t, "o.ss01"), "the new names show before");
     press(&mut t, "Rename 2 Glyphs");
     assert!(has(&t, "n.ss01") && has(&t, "o.ss01") && !has(&t, "n.alt"));
-    assert_eq!((steps(&t), t.app.view.font_view.selected.clone()), (before + 1, vec!["n.ss01".to_string(), "o.ss01".to_string()]));
+    assert_eq!((steps(&t), t.app.view.tabs().selected().to_vec()), (before + 1, vec!["n.ss01".to_string(), "o.ss01".to_string()]));
     assert!(called(&mut t, "Replace with").is_empty(), "the dialog closes");
 }
 
@@ -209,7 +210,7 @@ fn new_glyph_asks_for_one_name_and_shows_what_it_made() {
     t.ok("ui.key", json!({"key": "Return"}));
     t.frames(4);
     assert!(has(&t, "ae"), "a character names its glyph");
-    assert_eq!((steps(&t), t.app.view.font_view.selected.clone()), (before + 1, vec!["ae".to_string()]));
+    assert_eq!((steps(&t), t.app.view.tabs().selected().to_vec()), (before + 1, vec!["ae".to_string()]));
     assert!(called(&mut t, "Add Glyph").is_empty(), "the window closes");
 }
 

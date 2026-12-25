@@ -6,7 +6,7 @@ use super::Of;
 use super::corners::{Corners, is_made};
 use super::hand::Hand;
 use super::nodes::{self, Nodes, node_of};
-use super::shapes::Shapes;
+use super::shapes::{self, Shapes};
 use crate::places::PlaceCx;
 
 /// The form shows. Until then the place shows what it did before.
@@ -31,7 +31,7 @@ impl Form {
             nodes::position(ui, cx, &hand, at, false);
             corner_and_handles(ui, cx, &hand, at, (&mut self.corners, &mut self.nodes));
         } else {
-            nodes::shape_head(ui);
+            nodes::shape_head(ui, shapes::title(ui, &hand).as_str());
         }
         self.shapes.show(ui, cx, &hand, (at, false), &mut self.nodes);
     }

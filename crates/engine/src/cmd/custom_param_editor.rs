@@ -61,7 +61,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{name: string, value?: any, scope?: 'font'|'master'|'instance', target?: id|name|index, index?: integer} the editor of the parameter `name` over `value`, or over the stored value of the `index`th row called `name` (from 0, in any spelling of it, as font.customParameters.list counts) of the font, master or export `scope` and `target` name, or over no value. bits (fsType, codePageRanges, unicodeRanges): {kind, entries: [{value, label, checked, bit?}], kept: [values no box shows], exclusive?: [values of which one at most is checked]}; code pages are listed by page with their bit. panose: {kind, digits: [{label, value, choices: [{value, label}]}]}, the names following the family kind. records (gasp Table, meta Table, Name Table Entry): {kind, table: gasp|meta|nameEntry, columns: [{key, label, kind: number|text|flag|menu, choices?}], rows: [object by column key], blank: row, single: bool (one record, no adding or removing)}; a gasp row also holds `bits`, every flag bit, and a meta row `kept`, its other entries. choice (a catalog parameter with values): {kind, entries: [{value, label, checked}]}. plain: {kind, value} → the editor",
             always,
             editor_query
-        ),
+        ).own_text(const { &["entries", "kept", "rows", "value"] }),
         cmd!(
             query "font.customParameters.encode",
             "Encode Custom Parameter Value",
@@ -70,7 +70,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{name: string, entries?: [{value, checked}], checked?: [value], kept?: [value], toggle?: {value, checked: bool}, digits?: [integer], rows?: [row], value?: any} the value an editor's state of `name` stores, checked as font.customParameters.set checks it. bits: the checked values (`entries` or `checked`) and `kept`, sorted; `toggle` checks or clears one value first, and checking an fsType usage level clears the other levels. panose: `digits`, missing ones 0. records: `rows` as the editor lists them (gasp sizes whole numbers 0–65535, each once; a Name Table Entry's words filled from the left, one word each). choice and plain: `value` → {value, checked?: [value]} or {error: text}",
             always,
             encode_query
-        ),
+        ).own_text(const { &["checked", "value"] }),
     ]
 }
 

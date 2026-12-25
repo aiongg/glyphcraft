@@ -1300,7 +1300,7 @@ guesses = [
   "Metrics are matched by kind and name, stems and numbers by name; a value the other font lacks takes the active font's first master's value. Settle with two fonts whose metrics differ in the reference app.",
   "Only each glyph's master layer comes along, not the other font's special layers of that master; settle with F7 in the reference app.",
   "An intermediate layer that is where the added master stands is left out of interpolation, with a warning, since a glyph interpolates from one source at a place. Settle by adding a master at the place of an intermediate layer in the reference app.",
-  "Glyphs missing in the imported master get an empty layer for it; glyphs only the other font has are not added; axis coordinates come from the other font's master by axis tag, 0 for tags it lacks. Settle by adding a master from a font with different glyphs in the reference app.",
+  "Glyphs missing in the imported master get an empty layer for it; glyphs only the other font has are not added; axis coordinates come from the other font's master by axis tag. On an axis it lacks its Axis Location or its weight or width class says where the master stands; without one it takes the place of the active font's default master, with a warning. A master with the name of another is called `name copy`. Settle by adding a master from a font with different glyphs and no axes in the reference app.",
   "Refused while a glyph is locked, since a new master needs a layer in every glyph. No source describes this; locking a glyph and doing so in the reference app would settle it.",
   "A new master outside the range a designspace states for an axis widens that range, as font.master.setAxisLocation does. No source describes this.",
 ]
@@ -1378,7 +1378,7 @@ kind = "engine"
 params = "{masters: [id|name|index] or master: id|name|index, toIndex: integer}"
 area = "interpolation"
 milestone = "M7"
-summary = "Moves a master to another position in the list, as dragging it in the sidebar does. Order matters: the first master supplies glyph-level hinting information unless a Get Hints From Master parameter names another."
+summary = "Moves a master to another position in the list, as dragging it in the sidebar does. Order matters: the first master supplies glyph-level hinting information unless a Get Hints From Master parameter names another. In the screen Masters a row of the list is dragged, or the selected one moved with ⌥↑ ⌥↓; when another master becomes the default one, or linked masters then take their metrics from another, the status line names it."
 ref = "Font Info › Masters › Managing Masters"
 status = "handbook"
 notes = "Documented, not yet observed. M7 plan § 4: M7.5. M7.30: several masters move together in list order, as one undo step; `toIndex` counts the masters that stay."
@@ -2106,7 +2106,7 @@ status = "inferred"
 own = true
 guesses = [
   "A copy is named after its original with ` copy`, then ` copy 2`; where the style name is a property, its default language is renamed, and another language that says the same goes along.",
-  "A stated name of the copy that an export would build itself becomes the one it builds for the copy's name; every other name and the file name stay, with a warning that names them.",
+  "A stated name of the copy that an export would build itself becomes the one it builds for the copy's name; another full name, PostScript name, unique identifier or file name gets the ending of the copy's name. Another family or style name stays, with a warning that lists the style names among them.",
   "A copy of a style with a Link Style or a styleMapFamilyNames field comes without them, and is bold only when its own name says Bold: with them its family would have two bolds. Duplicating a linked bold in the running app would settle it.",
 ]
 
@@ -3090,6 +3090,24 @@ status = "handbook"
 notes = "Documented, not yet observed."
 
 [[command]]
+id = "font.features.setVariantName"
+label = "Set Character Variant Name"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{tag: string, index?, field: 'name'|'sample'|'form', form?: integer, language?: string, name: string}"
+area = "features"
+milestone = "M8"
+summary = "Sets or takes out one text of a character variant (cv01 to cv99) in one language: what programs call it, its sample text, or the name of one of its forms. The texts are the cvParameters block of the feature's code; Update keeps the block of an automatic feature."
+ref = "Appendix › Automatic Feature Generation"
+status = "inferred"
+notes = "Ours: the handbook names no field for these texts, the OpenType feature file syntax does."
+guesses = [
+  "The texts of a character variant are kept in a cvParameters block in front of the feature's rules, also in an automatic feature; a font of the reference app with such a block in an automatic cv feature, updated there, would settle whether it keeps it.",
+  "A form without a name that stands before a named one holds a name of one space, so the later forms keep their numbers.",
+]
+
+[[command]]
 id = "font.features.complete"
 label = "Complete Feature Code"
 menu = []
@@ -3391,6 +3409,7 @@ status = "inferred"
 notes = "fileFormatVersion 4 is accepted only where M1's writer supports it, else refused with a message. M7 plan § 4: M7.3."
 guesses = [
   "Grid spacing is accepted from 0 to 10000, subdivision from 1 to 1000 and the keyboard increments above 0 up to 10000, and a value equal to the current one (stated or default) is not stored; typing the ends of each range in the reference app settles them.",
+  "Another format version gives the family and each instance the name an export takes, with a warning, where the file states two and that version has one place; switching a font with a Family Name and another familyNames text to version 2 or 4 in the reference app settles it.",
 ]
 
 [[behavior]]

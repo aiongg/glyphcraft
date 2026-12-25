@@ -251,6 +251,17 @@ pub(super) fn picked(id: &str, of: &Of<'_>, cx: &mut PlaceCx<'_>) {
     }
 }
 
+/// What the shapes that `hand` holds are called.
+pub(super) fn title(ui: &Ui, hand: &Hand) -> String {
+    let words = Env::of(ui).words::<NodeWords>();
+    title_of(&hung(hand), &words).to_owned()
+}
+
+fn title_of<'w>(hung: &[Hung], words: &'w NodeWords) -> &'w str {
+    let caps = !hung.is_empty() && hung.iter().all(|one| one.sort.list == CAP.list);
+    if caps { words.stroke_end.as_str() } else { words.shape.as_str() }
+}
+
 impl Shapes {
     /// The section of the node `at`, or of the shape that is selected where there is none. `off` while a corner is being
     /// made.
@@ -263,7 +274,7 @@ impl Shapes {
         if still || takes.is_none() {
             self.adding = false;
         }
-        let mut section = Section::new("node.shapes", words.shape.as_str())
+        let mut section = Section::new("node.shapes", title_of(&hung, &words))
             .icon(HeadIcon::new("add", Icon::Plus, words.add_shape.as_str()).on(self.adding).off(still || takes.is_none()));
         if !hung.is_empty() {
             section = section.icon(HeadIcon::new("delete", Icon::Trash, words.delete_shape.as_str()).off(still));
@@ -373,7 +384,11 @@ fn values(ui: &mut Ui, cx: &mut PlaceCx<'_>, hand: &Hand, hung: &Hung, still: bo
             ran = true;
             cx.run(hung.sort.scale, everywhere(hand, of(json!({ "flip": "horizontal" }))));
         }
-        Some(RowTurn::Icon("open") | RowTurn::Open) if hung.exists => cx.hold(glyph),
+        Some(RowTurn::Icon("open") | RowTurn::Open) if hung.exists => {
+            if let Some(hint) = hung.hints.first() {
+                cx.run("cornerComponent.editGlyph", hand.own(&json!({ "corner": hint })));
+            }
+        }
         _ => {}
     }
     let ([left, right], _) = pair(ui);

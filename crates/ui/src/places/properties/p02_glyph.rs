@@ -4,6 +4,7 @@
 //! | Module | Holds |
 //! |---|---|
 //! | [`spacing`] | the sides and the width, and what they follow |
+//! | [`tall`] | the height and the vertical origin, in the same section |
 //! | [`parts`] | components and anchors |
 //! | [`facts`] | name, Unicode values, category, script, label, tags, export; Advanced; the note |
 //! | [`kin`] | the glyphs built from it, and the similar ones |
@@ -15,6 +16,7 @@ pub(crate) mod facts;
 pub(crate) mod kin;
 pub(crate) mod parts;
 pub(crate) mod spacing;
+mod tall;
 #[cfg(test)]
 mod tests;
 
@@ -28,6 +30,7 @@ use glyphcraft_engine::components::placed::{At, Opens, copy_at, opens};
 use glyphcraft_model::{Glyph, Layer};
 use serde_json::{Value, json};
 
+use super::alternate::Alternate;
 use super::ligature::Ligature;
 use super::p28_groups::{Groups, Went, picture};
 use super::{Of, Thing};
@@ -73,6 +76,8 @@ craft::ui::words! {
         /// The color label, and its colors.
         label: "glyphcraftGlyphForm.label" = "Label";
         no_label: "glyphcraftGlyphForm.noLabel" = "No Label";
+        status: "glyphcraftGlyphForm.status" = "Status";
+        no_status: "glyphcraftGlyphForm.noStatus" = "No Status";
         orange: "glyphcraftGlyphForm.orange" = "Orange";
         red: "glyphcraftGlyphForm.red" = "Red";
         green: "glyphcraftGlyphForm.green" = "Green";
@@ -108,6 +113,10 @@ craft::ui::words! {
         left: "glyphcraftGlyphForm.left" = "Left sidebearing";
         width: "glyphcraftGlyphForm.width" = "Advance width";
         right: "glyphcraftGlyphForm.right" = "Right sidebearing";
+        /// The advance of a glyph in a line from top to bottom, and how far below the ascender it begins.
+        height: "glyphcraftGlyphForm.height" = "Height";
+        vertical_origin: "glyphcraftGlyphForm.verticalOrigin" = "Vertical origin";
+        reset_vertical: "glyphcraftGlyphForm.resetVertical" = "Reset Height and Vertical Origin";
         /// The glyphs built from this one; `using` is what their list is called in Glyphs.
         used_in: "glyphcraftGlyphForm.usedIn" = "Used in";
         using: template "glyphcraftGlyphForm.using" = "Glyphs using {glyph}";
@@ -182,14 +191,14 @@ pub(crate) enum Way {
     Member(Arc<str>, Arc<str>),
     /// It opens in Edit.
     Open(Arc<str>),
-    /// The base glyph of the component `shape` of this layer of `host`: over that one where it opens in place, else as [`Way::Open`].
+    /// The base glyph of the component `shape` of this layer of `host`: a letter as [`Way::Open`], any other inside `host`.
     Part { host: String, layer: String, shape: usize },
     /// These glyphs show in the grid, under this title.
     Grid(String, Vec<Arc<str>>),
 }
 
 impl Way {
-    /// The glyphs that use `name` as a component.
+    /// The glyphs that use `name`, as a component or attached to their outline.
     pub fn users(doc: &Doc, name: &Arc<str>) -> Way {
         Way::Grid(
             craft::i18n::fmt_plain(GlyphFormWords::english().using.as_str(), &[("glyph", &doc.show(name))]),
@@ -207,7 +216,7 @@ impl Way {
                 let (doc, at) = (Rc::clone(&cx.view.doc), At::Shape(shape));
                 let Some(drawn) = doc.font.glyph(&host).and_then(|glyph| glyph.layers.iter().find(|own| own.id == layer)) else { return };
                 let Some(copy) = copy_at(&doc.font, drawn, at) else { return };
-                if doc.data.as_deref().is_some_and(|data| opens(&doc.font, data, drawn, at) == Opens::InPlace) {
+                if doc.data.as_deref().is_some_and(|data| opens(&doc.font, data, drawn, at) != Opens::InLine) {
                     cx.run("component.editBaseGlyph", json!({ "in": host, "layer": layer, "side": "foreground", "component": shape }));
                 } else {
                     Way::Open(copy.glyph.into()).go(canvas, cx);
@@ -228,7 +237,7 @@ fn layer_of<'f>(doc: &'f Doc, glyph: &'f Glyph, on_canvas: bool, cx: &mut PlaceC
         if is_between(cx) {
             return None;
         }
-        return masters::shown_layer(&doc.font, &cx.old_window().view.layers, glyph);
+        return masters::shown_layer(&doc.font, cx.old_window().view.tab(), glyph);
     }
     let nearest = cx.view.weight().and_then(|weight| weight.nearest()).and_then(|master| glyph.layer(master));
     nearest.or_else(|| glyph.layers.first())
@@ -285,6 +294,7 @@ pub(super) struct OneGlyph {
     pub(super) facts: facts::Facts,
     kin: kin::Kin,
     ligature: Ligature,
+    alternate: Alternate,
 }
 
 impl OneGlyph {
@@ -310,6 +320,7 @@ impl OneGlyph {
         what(ui, Kind::Paint(&paint), name, &code, Vec::new());
 
         let mut way = self.ligature.of_glyph(ui, cx, name, of.canvas.as_deref_mut());
+        way = self.alternate.of_glyph(ui, cx, name, of.canvas.as_deref_mut()).or(way);
         self.spacing.section(ui, cx, &names, &to);
         match self.groups.section(ui, cx, &names) {
             Some(Went::Glyph(member)) => way = Some(Way::Member(Arc::clone(name), member)),

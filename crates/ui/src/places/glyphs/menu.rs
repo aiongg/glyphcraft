@@ -10,7 +10,8 @@ use craft::ui::menu::{Menu, entry_rows};
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Response, Ui};
-use glyphcraft_model::{Font, Glyph, Shape};
+use glyphcraft_model::attach::used_glyph;
+use glyphcraft_model::{Font, Glyph, Layer, Shape};
 use serde_json::json;
 
 use super::data::{Set, Shown, width_of};
@@ -62,9 +63,13 @@ pub fn parts_of(glyph: &Glyph) -> Vec<&str> {
     out
 }
 
-/// The letters built from one of `parts`.
+/// The letters built from one of `parts`, as a component or as a corner, cap, segment or brush.
 pub fn users_of(font: &Font, parts: &[&str]) -> Vec<Arc<str>> {
-    let uses = |g: &Glyph| g.layers.iter().flat_map(|l| &l.shapes).any(|s| matches!(s, Shape::Component(c) if parts.contains(&c.glyph.as_str())));
+    let has = |l: &Layer| {
+        l.shapes.iter().any(|s| matches!(s, Shape::Component(c) if parts.contains(&c.glyph.as_str())))
+            || l.info.hints.iter().filter_map(used_glyph).any(|(_, name)| parts.contains(&name))
+    };
+    let uses = |g: &Glyph| g.layers.iter().any(has);
     font.glyphs.iter().filter(|g| uses(g)).map(|g| Arc::from(g.name.as_str())).collect()
 }
 

@@ -52,7 +52,7 @@ fn point(t: &TestApp, x: f64, y: f64) -> Item {
 }
 
 fn hold(t: &mut TestApp, items: impl IntoIterator<Item = Item>) {
-    t.app.tools.selection = Selection::from_items(items);
+    t.app.select(Selection::from_items(items));
     t.frames(4);
 }
 
@@ -62,7 +62,7 @@ fn hold_at(t: &mut TestApp, x: f64, y: f64) {
 }
 
 fn selected(t: &TestApp, x: f64, y: f64) -> bool {
-    t.app.tools.selection == Selection::from_items([point(t, x, y)])
+    t.app.view.selected().selection == Selection::from_items([point(t, x, y)])
 }
 
 /// The highest control named `name` in the panels at the right, scrolled to where it shows; `field` asks for a number.
@@ -149,7 +149,7 @@ fn a_corner_is_cut_and_gets_another_size_later() {
     let (sharp, before) = (drawn(&t, 0), steps(&t));
     hold_at(&mut t, 450.0, 500.0);
     tap(&mut t, "Round corner");
-    assert_eq!((counts(&t), steps(&t), t.app.tools.selection.len()), ([7, 7], before + 1, 2), "both masters have it, and it is selected");
+    assert_eq!((counts(&t), steps(&t), t.app.view.selected().selection.len()), ([7, 7], before + 1, 2), "both masters have it, and it is selected");
     enter(&mut t, "Corner size", "60");
     let (large, other) = (drawn(&t, 0), drawn(&t, 1));
 
@@ -307,7 +307,7 @@ fn a_locked_handle_takes_a_length_and_an_unlocked_one_an_angle() {
 
     tap(&mut t, "Lock handle angle");
     assert!(!path(&t, 0).nodes[node].smooth);
-    assert_eq!(t.app.tools.selection, Selection::from_items([Item::Point(0, handle)]));
+    assert_eq!(t.app.view.selected().selection, Selection::from_items([Item::Point(0, handle)]));
     enter(&mut t, "Handle angle", "180");
     assert_eq!(drawn(&t, 0)[handle], (350.0, 0.0));
 }
@@ -432,14 +432,14 @@ fn a_double_click_on_a_cut_corner_selects_both_its_nodes() {
     hold_at(&mut t, 450.0, 500.0);
     tap(&mut t, "Round corner");
     enter(&mut t, "Corner size", "100");
-    let corner = t.app.tools.selection.clone();
+    let corner = t.app.view.selected().selection.clone();
     hold(&mut t, []);
     let mut twice = |x: f64, y: f64| {
         for kind in [PointerKind::Down, PointerKind::Up, PointerKind::DoubleClick] {
             let event = PointerEvent { kind, pos: Point::new(x, y), mods: Modifiers::NONE };
             crate::canvas::tools::apply::input(&mut t.app, ToolInput::Pointer(event));
         }
-        t.app.tools.selection.clone()
+        t.app.view.selected().selection.clone()
     };
     // The middle of an arc of 100 about (350, 400).
     let half = 100.0 * std::f64::consts::FRAC_1_SQRT_2;
@@ -455,10 +455,10 @@ fn super_smooth_is_a_switch_beside_the_kind_of_a_node() {
     every_master(&mut t, true);
     round(&mut t);
     let marked = |t: &TestApp| [0, 1].map(|m| layer(t, m).path(1).unwrap().nodes.iter().filter(|n| n.is_super_smooth()).count());
-    let before = (steps(&t), curve(&t, 0), t.app.tools.selection.clone());
+    let before = (steps(&t), curve(&t, 0), t.app.view.selected().selection.clone());
     tap(&mut t, "Super-smooth");
     assert_eq!((marked(&t), steps(&t)), ([1, 1], before.0 + 1));
-    assert_eq!((curve(&t, 0), t.app.tools.selection.clone()), (before.1, before.2), "no point moves and the node stays selected");
+    assert_eq!((curve(&t, 0), t.app.view.selected().selection.clone()), (before.1, before.2), "no point moves and the node stays selected");
 
     let nodes: Vec<Item> = curve(&t, 0).iter().enumerate().filter(|(_, (_, on))| *on).map(|(n, _)| Item::Point(1, n)).collect();
     hold(&mut t, nodes[..2].iter().cloned());
@@ -474,6 +474,33 @@ fn super_smooth_is_a_switch_beside_the_kind_of_a_node() {
     assert_eq!(enabled(&mut t), true);
     hold_at(&mut t, 450.0, 0.0);
     assert_eq!(enabled(&mut t), false, "a corner of the box is between two lines");
+}
+
+/// Enter goes by the modifiers it was pressed with, also when the keys are up again before the window draws: with Alt and
+/// Shift it switches super-smooth, by itself the kind of the node.
+#[test]
+fn enter_keeps_the_modifiers_of_a_quick_press() {
+    let mut t = edit();
+    round(&mut t);
+    let node = |t: &TestApp| {
+        let nodes = &layer(t, 0).path(1).unwrap().nodes;
+        let smooth = nodes.iter().filter(|n| n.smooth).count();
+        (nodes.iter().filter(|n| n.is_super_smooth()).count(), smooth)
+    };
+    let (none, smooth) = node(&t);
+    assert_eq!(none, 0);
+    let quick = |t: &mut TestApp, modifiers: egui::Modifiers| {
+        let enter = |pressed, modifiers| egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed, repeat: false, modifiers };
+        // The window's own modifiers stay as they are at the end of the pass: none.
+        t.frame_with(vec![enter(true, modifiers), enter(false, egui::Modifiers::NONE)]);
+        t.frames(3);
+    };
+    quick(&mut t, egui::Modifiers::ALT | egui::Modifiers::SHIFT);
+    assert_eq!(node(&t), (1, smooth), "{}", t.app.status);
+    quick(&mut t, egui::Modifiers::ALT | egui::Modifiers::SHIFT);
+    assert_eq!(node(&t), (0, smooth), "{}", t.app.status);
+    quick(&mut t, egui::Modifiers::NONE);
+    assert_eq!(node(&t), (0, smooth - 1), "{}", t.app.status);
 }
 
 /// A super-smooth node whose handle has no length is drawn as an ordinary one, and Properties says why.

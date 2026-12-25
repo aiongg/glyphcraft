@@ -80,7 +80,7 @@ impl Places {
         if !on.unwrap_or(place.is_some() || !self.is_split()) {
             if self.second.is_some() {
                 self.settle(app);
-                self.beside(None);
+                self.beside(app, None);
             }
             return Ok(());
         }
@@ -93,10 +93,10 @@ impl Places {
         let usual = if self.first.place == glyphs::DEF.id { edit::DEF.id } else { glyphs::DEF.id };
         let Some(place) = place.or(new.then_some(usual)) else { return Ok(()) };
         if new {
-            self.beside(Some((place, Beside::Right)));
+            self.beside(app, Some((place, Beside::Right)));
         }
-        let picked = new && place == edit::DEF.id && self.first.side.picked;
-        let at = if picked { json!({ "glyph": &*self.glyph_of(false), "fit": false }) } else { Value::Null };
+        let picked = new && place == edit::DEF.id && self.desk(&app.view.state, false).is_some_and(glyphcraft_window::Desk::picked);
+        let at = if picked { json!({ "glyph": &*self.glyph_of(&app.view.state, false), "fit": false }) } else { Value::Null };
         self.go(app, true, place, &at);
         Ok(())
     }
@@ -136,7 +136,7 @@ impl Places {
     pub fn reset(&mut self, app: &mut GlyphCraftApp) {
         self.settle(app);
         let first = SlotSetup { place: self.first.place.to_string(), ..SlotSetup::default() };
-        self.arrange(Arrangement { first, ..Arrangement::default() });
+        self.arrange(app, Arrangement { first, ..Arrangement::default() });
         self.panels.dock = dock::default_workspace();
         app.view.workspace = dock::bare_workspace();
         self.dock = Dock::default();
@@ -147,7 +147,7 @@ impl Places {
     pub fn take_setup(&mut self, app: &mut GlyphCraftApp, name: &str) {
         if let Some(window) = self.setups.find(name) {
             self.settle(app);
-            self.arrange(window);
+            self.arrange(app, window);
         }
     }
 }

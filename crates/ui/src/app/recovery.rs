@@ -11,7 +11,6 @@
 use std::time::Duration;
 
 use craft::ui::dialog::{DialogHost, DialogResult, RecoveredDocument, RecoveryAnswer, RecoveryChoice, RecoveryDialog};
-use glyphcraft_engine::file_access;
 pub use glyphcraft_engine::recovery::{INTERVAL, Leftover, MAX_DOCUMENTS, Problem, RecoveryHost, Snapshot};
 use serde_json::{Map, Value, json};
 
@@ -67,14 +66,14 @@ pub fn finish(app: &mut GlyphCraftApp) {
     app.session.recovery_finish();
 }
 
-/// `ui.inspect`'s `recovery`. A request confined to automation roots gets no path outside the read root: `original`
-/// is null there.
+/// `ui.inspect`'s `recovery`, with the copies this thread may know of.
 pub fn inspect(app: &GlyphCraftApp, out: &mut Map<String, Value>) {
-    let original = |l: &Leftover| l.original.as_ref().filter(|p| file_access::check_read(p).is_ok()).map(|p| p.to_string_lossy().into_owned());
+    let original = |l: &Leftover| l.original.as_ref().map(|p| p.to_string_lossy().into_owned());
     let pending: Vec<Value> = app
         .session
         .recovery_pending()
         .iter()
+        .filter(|l| l.told())
         .map(|l| json!({"key": l.key, "title": l.title, "original": original(l), "ageSeconds": l.age.as_secs()}))
         .collect();
     out.insert("recovery".into(), json!({ "pending": pending }));
@@ -120,6 +119,7 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::{Arc, Mutex};
 
+    use glyphcraft_engine::file_access;
     use glyphcraft_engine::model::Font;
 
     use super::*;
@@ -240,10 +240,16 @@ mod tests {
         // An agent confined to a folder answers for nothing and learns no path outside it.
         let inside = dir.join("in");
         std::fs::create_dir_all(&inside).unwrap();
-        let shown = |t: &mut TestApp| t.ok("ui.inspect", json!({}))["recovery"]["pending"][0]["original"].clone();
-        assert_eq!(shown(&mut t), json!(original.to_string_lossy()));
+        let shown = |t: &mut TestApp| {
+            let pending = t.ok("ui.inspect", json!({}))["recovery"]["pending"].clone();
+            pending.as_array().unwrap().iter().map(|copy| (copy["key"].clone(), copy["original"].clone())).collect::<Vec<_>>()
+        };
+        let never_saved = [(json!("b"), Value::Null), (json!("c"), Value::Null)];
+        let mut all = vec![(json!("a"), json!(original.to_string_lossy()))];
+        all.extend(never_saved.clone());
+        assert_eq!(shown(&mut t), all);
         t.app.control.roots = file_access::AutomationRoots::new(Some(&inside), Some(&inside)).unwrap();
-        assert_eq!(shown(&mut t), Value::Null);
+        assert_eq!(shown(&mut t), never_saved, "the work of a file outside is not named");
         for params in [json!({}), json!({"answer": "recover"}), json!({"answer": "discard"})] {
             let error = t.error("engine.execute", json!({"command": RECOVER, "params": params}));
             assert!(error.contains("confined") && !error.contains("Original"), "{error}");

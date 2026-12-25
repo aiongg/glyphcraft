@@ -9,8 +9,6 @@ use super::common::in_range;
 use super::*;
 use crate::params::{Params, TargetKind, Targets};
 
-/// A new text note's box width, in font units, when the caller gives none.
-pub const DEFAULT_TEXT_WIDTH: f64 = 200.0;
 /// A new circle's diameter, in font units, when the caller gives none.
 pub const DEFAULT_CIRCLE_DIAMETER: f64 = 100.0;
 /// A new arrow's angle, in degrees, when the caller gives none.
@@ -25,7 +23,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Annotation",
             [],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", type: \"text\" | \"arrow\" | \"circle\" | \"plus\" | \"minus\", position: [x, y], text?: string (text only), width?: number (text only; default 200), angle?: degrees (arrow only; default 45), diameter?: number (circle only; default 100)} add one annotation to the layer; positions within ±1,000,000 units, not rounded to the grid; at most 1,024 annotations per layer and 65,536 bytes of text. A locked glyph refuses it → {glyph, layer, annotation: index, selection: {glyph, layer, annotations: [index]}}",
+            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", type: \"text\" | \"arrow\" | \"circle\" | \"plus\" | \"minus\", position: [x, y], text?: string (text only), width?: number (text only; default a fifth of the units per em), angle?: degrees (arrow only; default 45), diameter?: number (circle only; default 100)} add one annotation to the layer; positions within ±1,000,000 units, not rounded to the grid; at most 1,024 annotations per layer and 65,536 bytes of text. A locked glyph refuses it → {glyph, layer, annotation: index, selection: {glyph, layer, annotations: [index]}}",
             has_doc,
             add
         )
@@ -69,7 +67,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{glyph: name, layer?: id, side?: \"foreground\" | \"background\"} the layer's annotations in list order, with the values each type uses (width 0 or diameter 0: none stored) → {glyph, layer, side, annotations: [{index, type, x, y, text?, width?, angle?, diameter?}]}",
             has_doc,
             list
-        )
+        ).own_text(const { &["text"] })
         .targets(&[TargetKind::Layer]),
     ]
 }
@@ -232,11 +230,13 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
     values.check_for(&p, Some(kind))?;
     let mut t = Targets::parse(&p)?;
     check_lists(&p, &t, false, "takes no target lists: it adds an annotation to the layer")?;
-    let layer = t.layer_id(s.font()?)?;
+    let font = s.font()?;
+    let layer = t.layer_id(font)?;
+    let text_width = Annotation::default_text_width(font.units_per_em);
     t.layer = Some(layer.clone());
     let mut note = Annotation { id: Default::default(), kind: kind.stored().into(), x, y, angle: 0.0, text: None, width: 0.0, extra: Extra::new() };
     match kind {
-        Kind::Text => note.width = DEFAULT_TEXT_WIDTH,
+        Kind::Text => note.width = text_width,
         Kind::Arrow => note.angle = DEFAULT_ARROW_ANGLE,
         Kind::Circle => note.width = DEFAULT_CIRCLE_DIAMETER,
         Kind::Plus | Kind::Minus => {}

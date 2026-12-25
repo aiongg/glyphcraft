@@ -5,6 +5,7 @@ use std::path::Path;
 use std::rc::Rc;
 
 use craft::ui::testing::Fixture;
+use glyphcraft_window::tabs::TabAct;
 use serde_json::{Value, json};
 
 use super::*;
@@ -39,26 +40,22 @@ fn the_window_menu_lists_and_shows_the_open_documents() {
 
     // The first document: an Edit View tab, and A selected in Font View.
     t.ok("engine.execute", json!({"command": "fontView.show", "params": {}}));
-    t.app.view.font_view.selected = vec!["A".into()];
+    t.app.tab(TabAct::Cells { selected: vec!["A".into()], anchor: None });
     t.ok("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "documentMenuGlyph"}}));
-    t.app.view.font_view.selected = vec!["A".into()];
+    t.app.tab(TabAct::Cells { selected: vec!["A".into()], anchor: None });
     t.frame();
     assert!(documents(&mut t)[0].0.ends_with("— Edited"));
 
     t.ok("ui.menu.invoke", json!({"command": "document.activate", "params": {"index": 1}}));
     t.frame();
-    assert!(t.app.view.font_view.selected.is_empty() && t.app.view.tabs.tabs.is_empty(), "the second document has no tabs and no selection");
+    assert!(t.app.view.tabs().selected().is_empty() && t.app.view.tabs().tabs().is_empty(), "the second document has no tabs and no selection");
     assert!(documents(&mut t)[1].1);
     t.ok("ui.key", json!({"key": "`", "cmd": true}));
     t.frame();
     assert!(documents(&mut t)[2].1, "the key shows the next document");
     t.ok("engine.execute", json!({"command": "document.showNext", "params": {}}));
     t.frame();
-    assert_eq!(
-        (t.app.view.font_view.selected.as_slice(), t.app.view.tabs.tabs.len()),
-        (["A".to_string()].as_slice(), 1),
-        "after the last comes the first"
-    );
+    assert_eq!((t.app.view.tabs().selected(), t.app.view.tabs().tabs().len()), (["A".to_string()].as_slice(), 1), "after the last comes the first");
     t.ok("engine.execute", json!({"command": "document.showPrevious", "params": {}}));
     t.frame();
     assert!(documents(&mut t)[2].1);
@@ -148,4 +145,42 @@ fn the_pop_up_runs_the_picked_documents_command() {
     let two = fixture.by_label("Two").expect("the second document");
     fixture.click(&two).settle();
     assert_eq!(*picked.borrow(), Some(documents[1].command.clone()));
+}
+
+/// Open Recent as a request gets it is made of the files in its folders alone: a file of the same name outside changes no
+/// label, and with none inside the menu says that there are none.
+#[test]
+fn open_recent_tells_a_request_of_its_own_files_only() {
+    use glyphcraft_engine::file_access::AutomationRoots;
+    let base = std::env::temp_dir().join(format!("glyphcraft-ui-recent-told-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let recent = |t: &mut TestApp| -> Vec<(Value, Value)> {
+        t.app.recent_files.look_again = true;
+        t.frame();
+        let menus = t.ok("ui.menu.list", json!({}));
+        let items = menus.as_array().unwrap().iter().flat_map(|m| m["items"].as_array().unwrap());
+        items.filter(|i| i["command"] == "file.openRecent").map(|i| (i["label"].clone(), i["enabled"].clone())).collect()
+    };
+    let mut lists = Vec::new();
+    for outside in [false, true] {
+        for folder in ["in", "none", "out"] {
+            std::fs::create_dir_all(base.join(folder)).unwrap();
+        }
+        let mut t = TestApp::new();
+        let files = [("in", true), ("out", outside)];
+        for (folder, _) in files.iter().filter(|(_, saved)| *saved) {
+            let path = base.join(folder).join("Same.glyphcraft");
+            t.ok("engine.execute", json!({"command": "file.saveAs", "params": {"path": path, "force": true}}));
+        }
+        assert_eq!(recent(&mut t).iter().filter(|(label, _)| label.to_string().contains("Same")).count(), if outside { 2 } else { 1 });
+        let mut told = Vec::new();
+        for folder in ["in", "none"] {
+            t.app.control.roots = AutomationRoots::new(Some(&base.join(folder)), None).unwrap();
+            told.push(recent(&mut t));
+        }
+        assert!(told[1].iter().all(|(label, _)| !label.to_string().contains("Same")), "{told:?}");
+        lists.push(told);
+    }
+    assert_eq!(lists[0], lists[1]);
+    let _ = std::fs::remove_dir_all(&base);
 }

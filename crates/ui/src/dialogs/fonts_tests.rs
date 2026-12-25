@@ -8,6 +8,7 @@ use std::sync::Arc;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::Session;
 use glyphcraft_model::Font;
+use glyphcraft_window::tabs::TabAct;
 use serde_json::{Value, json};
 
 use super::ROWS;
@@ -127,6 +128,8 @@ fn faults(dir: &Path, case: &str) -> (BTreeSet<&'static str>, Vec<String>) {
                     continue;
                 }
                 run(&mut t, "document.activate", json!({"index": 1}));
+                // It comes with Font View and nothing selected there, and some dialogs are about the selected glyph.
+                t.app.tab(TabAct::Cells { selected: vec!["A".into()], anchor: None });
                 (row.open)(&mut t);
                 t.frames(2 * SETTLE);
                 check(shows(&t) && open(&t) == [(name, Some(other))], "it is for the font in front now");

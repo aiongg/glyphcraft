@@ -251,3 +251,38 @@ fn options_take_their_value_with_an_equals_sign_and_come_from_a_response_file() 
     assert!(stderr.contains("--keep-going takes no value"), "{stderr}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// `--connect` names what it cannot do before it looks for a window, and never opens one.
+#[test]
+fn a_run_in_the_window_needs_one_that_takes_agents() {
+    let settings = scratch("connect");
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_glyphcraft-cli"))
+            .args(["run", "--connect", "--cmd", "glyph.newGlyph"])
+            .args(args)
+            .env("GLYPHCRAFT_SETTINGS_DIR", &settings)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    for (args, word) in [
+        (&["--session"][..], "--session"),
+        (&["--settings-dir", "x"], "--settings-dir"),
+        (&["--dry-run"], "--dry-run"),
+        (&["--no-clobber"], "--no-clobber"),
+        (&["--in", "-"], "standard input"),
+    ] {
+        let (code, stdout, stderr) = run(args);
+        assert_eq!((code, stdout.as_str()), (2, ""), "{args:?}: {stderr}");
+        assert!(stderr.contains(word), "{args:?}: {stderr}");
+    }
+    for (consent, word) in [("false", "agents may not use GlyphCraft"), ("true", "no GlyphCraft window takes agents")] {
+        std::fs::create_dir_all(&settings).unwrap();
+        std::fs::write(settings.join("agents.json"), format!("{{\"connectAgents\": {consent}}}")).unwrap();
+        let (code, stdout, stderr) = run(&["--save"]);
+        assert_eq!((code, stdout.as_str()), (4, ""), "{stderr}");
+        assert!(stderr.contains(word), "{stderr}");
+    }
+    let _ = std::fs::remove_dir_all(&settings);
+}

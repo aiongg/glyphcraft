@@ -119,9 +119,9 @@ fn selected(app: &GlyphCraftApp) -> Result<Question, String> {
         return Err(no_drawing(&weight));
     }
     let glyph = edited_glyph(font, &app.view).and_then(|name| font.glyph(name)).ok_or(SELECT)?;
-    let layer = shown_layer(font, &app.view.layers, glyph).ok_or(SELECT)?;
+    let layer = shown_layer(font, app.view.tab(), glyph).ok_or(SELECT)?;
     let side = side(&app.view);
-    let question = drawn(app, glyph, &side_view(layer, side), &app.tools.selection)?;
+    let question = drawn(app, glyph, &side_view(layer, side), &app.view.selected().selection)?;
     if side == LayerSide::Background { Err(BACKGROUND.into()) } else { Ok(question) }
 }
 
@@ -193,7 +193,7 @@ pub fn lacks(app: &GlyphCraftApp) -> Option<String> {
 
 fn refused(app: &GlyphCraftApp, question: &Question) -> Option<String> {
     let why = app.makes.answer(question)?.as_ref().err()?;
-    Some(plain_text::message(why).into_owned())
+    Some(plain_text::without_command(why).into_owned())
 }
 
 /// The name of the row for `question`, in the language of `t`.

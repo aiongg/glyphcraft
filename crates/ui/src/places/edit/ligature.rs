@@ -16,7 +16,8 @@ use glyphcraft_textlayout::Item;
 use serde_json::{Value, json};
 
 use super::lay::{Letter, Line};
-use super::texts::{Spot, TextId};
+use super::outline::spot_at;
+use super::texts::{Look, Spot, TextId};
 use super::{Canvas, Edit, font_step, item, typing};
 use crate::app::GlyphCraftApp;
 use crate::places::PlaceCx;
@@ -142,13 +143,6 @@ impl Span {
     }
 }
 
-/// How letters are called in a menu: `tt`, or their names where one has no character.
-pub fn called(doc: &Doc, letters: &[Arc<str>]) -> String {
-    let shown: Vec<String> = letters.iter().map(|name| doc.show(name)).collect();
-    let short = shown.iter().all(|one| one.chars().count() == 1);
-    shown.join(if short { "" } else { " " })
-}
-
 /// What the menus outside the canvas say of the two commands.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Offers {
@@ -190,36 +184,36 @@ fn run(app: &mut GlyphCraftApp, command: &craft::ui::runtime::commands::CommandR
 struct Asked {
     span: Span,
     before: Before,
-}
-
-/// What stood in a line before its letters were joined.
-struct Before {
     /// The font's newest step.
     step: u64,
-    button: &'static str,
-    held: Option<Spot>,
-    /// The caret and the other end of the range of letters.
-    range: Option<(usize, usize)>,
-    features: Vec<String>,
 }
 
-/// Most ligatures whose undo gives a line its letters back.
+/// What stood in a line before its letters were joined, or changed into another form.
+pub(super) struct Before {
+    pub button: &'static str,
+    pub held: Option<Spot>,
+    /// The caret and the other end of the range of letters.
+    pub range: Option<(usize, usize)>,
+    pub features: Vec<String>,
+}
+
+/// Most ligatures and alternates whose undo gives a line its letters back.
 const MAX_MADE: usize = 100;
 
-/// A ligature a step made.
-struct Made {
-    font: u64,
-    span: Span,
+/// A ligature a step made, or an alternate ([`super::alternate`]).
+pub(super) struct Made {
+    pub font: u64,
+    pub span: Span,
     /// What stood in the line at `span`.
-    items: Vec<Item>,
-    /// The letters that took its place, where a ligature of the span stood in the line by itself.
-    instead: Option<Vec<Item>>,
-    before: Before,
-    step: u64,
-    /// The features of the line with that of the ligature.
-    features: Vec<String>,
+    pub items: Vec<Item>,
+    /// The letters that took its place, where a ligature or an alternate of the span stood in the line by itself.
+    pub instead: Option<Vec<Item>>,
+    pub before: Before,
+    pub step: u64,
+    /// The features of the line with that of the new glyph.
+    pub features: Vec<String>,
     /// The step is taken back.
-    undone: bool,
+    pub undone: bool,
 }
 
 impl Made {
@@ -233,8 +227,12 @@ impl Made {
 #[derive(Default)]
 pub struct Ligatures {
     asked: Option<Asked>,
+    /// The last right click with a tool that draws was on a letter, whose menu may still be open.
+    menu: bool,
     /// The last ones, oldest first.
-    made: Vec<Made>,
+    pub(super) made: Vec<Made>,
+    /// The alternate in a line that is not laid out with it yet.
+    pub(super) doubt: Option<super::alternate::Doubt>,
 }
 
 impl Canvas {
@@ -244,12 +242,41 @@ impl Canvas {
 
     /// The letters of `items` of a text, where they are on one line.
     pub fn span(&self, doc: &Doc, id: TextId, items: Range<usize>) -> Result<Span, Why> {
-        let text = self.stack.get(id).ok_or(Why::Select)?;
+        let text = self.texts().get(id).ok_or(Why::Select)?;
         let row = text.row_of(items.start);
         if items.is_empty() || text.row_of(items.end) != row {
             return Err(Why::Select);
         }
         Span::of(doc, self.line_of(id, row).ok_or(Why::Select)?, items)
+    }
+
+    /// How the letters of `span` are called in a menu: `tto`, or their names where one has no character. A ligature goes by the
+    /// letters it joins.
+    fn called(&self, doc: &Doc, span: &Span) -> String {
+        let line = self.line_of(span.text, span.row);
+        let items = self.texts().get(span.text).map_or(&[][..], |text| text.items.items());
+        // The letters that stand in the text where the line shows `name`.
+        let typed = |name: &Arc<str>| -> Option<Vec<Arc<str>>> {
+            let there = |l: &&Letter| l.name == *name && l.items.start >= span.items.start && l.items.end <= span.items.end;
+            let letter = line?.letters.iter().find(there)?;
+            let name_of = |item: &Item| if let Item::Glyph { name, .. } = item { Some(Arc::clone(name)) } else { None };
+            items.get(letter.items.clone())?.iter().map(name_of).collect()
+        };
+        let by_name = |name: &str| name.split('.').next().unwrap_or_default().split('_').map(Arc::from).collect::<Vec<Arc<str>>>();
+        let is_one = |text: &String| text.chars().count() == 1;
+        let characters = |letters: Vec<Arc<str>>| {
+            let some: Vec<String> = letters.iter().map(|name| doc.show(name)).collect();
+            (some.len() > 1 && some.iter().all(is_one)).then(|| some.concat())
+        };
+        let mut short = true;
+        let mut shown = Vec::new();
+        for name in &span.letters {
+            let whole = doc.show(name);
+            let one = Some(whole.clone()).filter(is_one).or_else(|| typed(name).and_then(characters)).or_else(|| characters(by_name(name)));
+            short &= one.is_some();
+            shown.push(one.unwrap_or(whole));
+        }
+        shown.join(if short { "" } else { " " })
     }
 
     /// The held letter with the one after it in the order one reads, and with the one before it.
@@ -282,26 +309,24 @@ impl Canvas {
 
     /// The features of a line of a text.
     pub fn features_of(&self, (text, row): (TextId, usize)) -> &[String] {
-        self.stack.get(text).map_or(&[], |text| text.features_of(row))
+        self.texts().get(text).map_or(&[], |text| text.features_of(row))
     }
 
     /// Gives a line other features. What one has in hand stays where it is on the screen.
-    pub fn set_features(&mut self, id: TextId, row: usize, features: Vec<String>) {
-        self.look(id, |text| text.set_features_of(row, features));
+    pub fn set_features(&mut self, id: TextId, row: usize, features: Vec<String>, cx: &mut PlaceCx<'_>) {
+        self.look(id, Look::Features(row, features), cx);
     }
 
     /// Whether `items` stand from the item `start` of a text on, in its line `row`.
     fn stands(&self, (id, row): (TextId, usize), start: usize, items: &[Item]) -> bool {
         let there =
             |text: &super::texts::Text| text.row_of(start) == row && text.items.items().get(start..).is_some_and(|rest| rest.starts_with(items));
-        self.stack.get(id).is_some_and(there)
+        self.texts().get(id).is_some_and(there)
     }
 
     /// Puts `new` in the place of the items `range` of a text. It belongs to a step of the font and is none of the texts.
-    fn put_instead(&mut self, id: TextId, range: Range<usize>, new: Vec<Item>) {
-        self.look(id, |text| {
-            let _ = text.replace(range, new);
-        });
+    pub(super) fn put_instead(&mut self, id: TextId, range: Range<usize>, new: Vec<Item>, cx: &mut PlaceCx<'_>) {
+        self.look(id, Look::Instead(range, new), cx);
     }
 
     /// A ligature that was put at the place `item` of a text has its feature on in that line.
@@ -312,19 +337,19 @@ impl Canvas {
         if !FEATURES.contains(&tag) {
             return;
         }
-        let Some(row) = self.stack.get(id).map(|text| text.row_of(item)) else { return };
+        let Some(row) = self.texts().get(id).map(|text| text.row_of(item)) else { return };
         let now = self.features_of((id, row)).to_vec();
         if !is_on(&now, tag) {
-            self.set_features(id, row, with(&now, tag, true));
+            self.set_features(id, row, with(&now, tag, true), cx);
         }
     }
 
     /// Switches `tag` on in the line of the held letter.
-    pub fn feature_on(&mut self, tag: &str) {
+    pub fn feature_on(&mut self, tag: &str, cx: &mut PlaceCx<'_>) {
         let Some((id, row)) = self.held().map(|(line, _)| (line.text, line.row)) else { return };
-        let Some(now) = self.stack.get(id).map(|text| text.features_of(row).to_vec()) else { return };
+        let Some(now) = self.texts().get(id).map(|text| text.features_of(row).to_vec()) else { return };
         if !is_on(&now, tag) {
-            self.set_features(id, row, with(&now, tag, true));
+            self.set_features(id, row, with(&now, tag, true), cx);
         }
     }
 }
@@ -372,7 +397,7 @@ impl Edit {
         let doc = Rc::clone(&cx.view.doc);
         let (make, previous) = self.to_join(&doc);
         let words = Env::of(ui).words::<LigatureWords>();
-        let row = |span: &Span| words.make_of.fill(&[("letters", &called(&doc, &span.letters))]);
+        let row = |span: &Span| words.make_of.fill(&[("letters", &self.canvas.called(&doc, span))]);
         let offers = Offers { make: make.ok().as_ref().map(row), previous: previous.as_ref().map(row) };
         let now = &mut cx.old_window().view.ligatures;
         if *now != offers {
@@ -380,20 +405,47 @@ impl Edit {
         }
     }
 
-    /// The menu of a right click where a tool selects letters: over a drawing it is that of the drawing.
-    pub(super) fn letters_menu(&mut self, ui: &mut Ui, paper: &Response, cx: &mut PlaceCx<'_>) {
-        if !self.tool_on().is_some_and(|tool| tool.takes_letters()) {
+    /// The menu of a right click on letters. With a tool that draws, the drawing has a menu of its own (`draws`); this one is for
+    /// the letters it can't draw, such as those that are too small, and the right click holds the letter as a click does.
+    pub(super) fn letters_menu(&mut self, ui: &mut Ui, paper: &Response, draws: bool, cx: &mut PlaceCx<'_>) {
+        if self.draws_letters() {
+            // A letter that is large enough is drawn from the next pass on: its menu stays open all the same.
+            if paper.secondary_clicked() {
+                self.ligatures.menu = !draws && self.hold_under_pointer(ui, cx);
+            }
+            if !self.ligatures.menu {
+                return;
+            }
+        } else if !self.tool_on().is_some_and(|tool| tool.takes_letters()) {
             return;
         }
         let doc = Rc::clone(&cx.view.doc);
         let words = Env::of(ui).words::<LigatureWords>();
-        let row = match self.to_join(&doc).0 {
-            Ok(span) => MenuRow::new(MAKE, words.make_of.fill(&[("letters", &called(&doc, &span.letters))])),
-            Err(why) => MenuRow::new(MAKE, words.make.as_str()).off_for(Some(why.text(&words).to_string())),
+        let named = |id, span: &Span| MenuRow::new(id, words.make_of.fill(&[("letters", &self.canvas.called(&doc, span))])).icon(Icon::Joined);
+        let (make, previous) = self.to_join(&doc);
+        let make = match &make {
+            Ok(span) => named(MAKE, span),
+            Err(why) => MenuRow::new(MAKE, words.make.as_str()).off_for(Some(why.text(&words).to_string())).icon(Icon::Joined),
         };
-        if context_menu(ui, paper, words.menu.as_str(), &[row.icon(Icon::Joined)]) == Some(MAKE) {
-            self.make_ligature("next", cx);
+        let rows: Vec<MenuRow> = std::iter::once(make).chain(previous.as_ref().map(|span| named(WITH_PREVIOUS, span))).collect();
+        match context_menu(ui, paper, words.menu.as_str(), &rows) {
+            Some(MAKE) => self.make_ligature("next", cx),
+            Some(WITH_PREVIOUS) => self.make_ligature("previous", cx),
+            _ => {}
         }
+    }
+
+    /// Holds the letter under the pointer. `false` where there is none.
+    fn hold_under_pointer(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) -> bool {
+        let Some(at) = ui.input(|i| i.pointer.latest_pos()) else { return false };
+        if self.canvas.is_covered(at) || self.canvas.is_beside(at) {
+            return false;
+        }
+        let Some(spot) = self.canvas.hit(at).and_then(|hit| spot_at(&hit, &self.canvas, true)) else { return false };
+        if self.canvas.held_spot() != Some(spot) {
+            self.canvas.hold_pressed(spot, cx);
+        }
+        true
     }
 
     /// Asks the engine for the ligature of the selected letters.
@@ -411,25 +463,25 @@ impl Edit {
 
     /// Asks the engine for the ligature of `span`.
     fn join(&mut self, span: Span, cx: &mut PlaceCx<'_>) {
-        let Some(text) = self.canvas.stack.get(span.text) else { return };
+        let Some(text) = self.canvas.texts().get(span.text) else { return };
         let selected = text.items.selection();
         let caret = text.items.cursor();
         let range = (!selected.is_empty() && self.tool_on().is_some_and(|tool| tool.types()))
             .then_some((caret, if caret == selected.start { selected.end } else { selected.start }));
-        let before =
-            Before { step: font_step(cx), button: self.button, held: self.canvas.held_spot(), range, features: text.features_of(span.row).to_vec() };
+        let before = Before { button: self.button, held: self.canvas.held_spot(), range, features: text.features_of(span.row).to_vec() };
+        let step = font_step(cx);
         let letters: Vec<&str> = span.letters.iter().map(|name| &**name).collect();
         cx.ask(TAG, "glyph.makeLigature", json!({ "letters": letters }));
-        self.ligatures.asked = Some(Asked { span, before });
+        self.ligatures.asked = Some(Asked { span, before, step });
     }
 
     /// The engine made the ligature, or found it: it stands in the place of its letters and is held.
     pub(super) fn ligature_answer(&mut self, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
-        let Some(Asked { span, before }) = self.ligatures.asked.take() else { return };
+        let Some(Asked { span, before, step: asked }) = self.ligatures.asked.take() else { return };
         // A refusal shows at the bottom of the window.
         let Ok(reply) = out else { return };
         let Some(tag) = reply.get("feature").and_then(Value::as_str) else { return };
-        let items = self.canvas.stack.get(span.text).and_then(|text| text.items.items().get(span.items.clone())).map(<[Item]>::to_vec);
+        let items = self.canvas.texts().get(span.text).and_then(|text| text.items.items().get(span.items.clone())).map(<[Item]>::to_vec);
         let Some(items) = items else { return };
         let features = if is_on(&before.features, tag) { before.features.clone() } else { with(&before.features, tag, true) };
         let step = font_step(cx);
@@ -441,41 +493,46 @@ impl Edit {
             letters.iter().map(|name| item(&doc, &Arc::from(*name))).collect::<Vec<Item>>()
         });
         let made = Made { font: cx.view.doc.id, span, items, instead, before, step, features, undone: false };
+        self.canvas.stay_before((made.span.text, made.span.row), made.span.items.start);
         if let Some(new) = made.instead.clone() {
             let (id, range) = (made.span.text, made.span.items.clone());
-            if made.step == made.before.step {
+            if made.step == asked {
                 // Without a step of the font it is one of the texts.
-                self.canvas.write(id, cx, |text| {
-                    let _ = text.replace(range, new);
-                });
-                self.canvas.stack.rest();
+                self.canvas.write(id, range, new, cx);
+                self.canvas.rest(cx);
             } else {
-                self.canvas.put_instead(id, range, new);
+                self.canvas.put_instead(id, range, new, cx);
             }
         }
         self.show_ligature(&made, cx);
         // Without a step of the font there is nothing to take back: the feature is switched off in Properties.
-        if made.step != made.before.step {
-            // What was undone before a new step does not come back.
-            let kept = &mut self.ligatures.made;
-            kept.retain(|other| other.font != made.font || !other.undone);
-            if kept.len() >= MAX_MADE {
-                kept.remove(0);
-            }
-            kept.push(made);
+        if made.step != asked {
+            self.keep_made(made);
         }
+    }
+
+    /// Has undo and redo of the step of `made` change its line too.
+    pub(super) fn keep_made(&mut self, made: Made) {
+        // What was undone before a new step does not come back.
+        let kept = &mut self.ligatures.made;
+        kept.retain(|other| other.font != made.font || !other.undone);
+        if kept.len() >= MAX_MADE {
+            kept.remove(0);
+        }
+        kept.push(made);
     }
 
     /// The feature of a ligature changed: that one goes on in the line, so that the glyph stays in view.
-    pub(super) fn ligature_moved(&mut self, out: &Result<Value, String>) {
+    pub(super) fn ligature_moved(&mut self, out: &Result<Value, String>, cx: &mut PlaceCx<'_>) {
         if let Some(tag) = out.as_ref().ok().and_then(|reply| reply.get("feature")).and_then(Value::as_str) {
-            self.canvas.feature_on(tag);
+            self.canvas.feature_on(tag, cx);
         }
     }
 
-    fn show_ligature(&mut self, made: &Made, cx: &mut PlaceCx<'_>) {
+    pub(super) fn show_ligature(&mut self, made: &Made, cx: &mut PlaceCx<'_>) {
         let Span { text, row, items, .. } = &made.span;
-        self.canvas.set_features(*text, *row, made.features.clone());
+        self.canvas.stay_before((*text, *row), items.start);
+        self.canvas.set_features(*text, *row, made.features.clone(), cx);
         if !self.draws_letters() {
             self.choose("select", cx);
         }
@@ -503,22 +560,23 @@ impl Edit {
 
     /// Puts the line of `made` as it is with the ligature, or as it was before it once its step is undone. `false` where the line
     /// was written in since.
-    fn turn_ligature(&mut self, made: &Made, cx: &mut PlaceCx<'_>) -> bool {
+    pub(super) fn turn_ligature(&mut self, made: &Made, cx: &mut PlaceCx<'_>) -> bool {
         let (id, row, start) = (made.span.text, made.span.row, made.span.items.start);
         // A line that was written in since has other letters there.
         let (now, then) = if made.undone { (made.shown(), &*made.items) } else { (&*made.items, made.shown()) };
         if !self.canvas.stands((id, row), start, now) {
             return false;
         }
+        self.canvas.stay_before((id, row), start);
         if made.instead.is_some() {
-            self.canvas.put_instead(id, start..start.saturating_add(now.len()), then.to_vec());
+            self.canvas.put_instead(id, start..start.saturating_add(now.len()), then.to_vec(), cx);
         }
         if !made.undone {
             self.show_ligature(made, cx);
         } else {
-            let features = self.canvas.stack.get(id).map(|text| text.features_of(row).to_vec());
+            let features = self.canvas.texts().get(id).map(|text| text.features_of(row).to_vec());
             if features.as_ref() == Some(&made.features) {
-                self.canvas.set_features(id, row, made.before.features.clone());
+                self.canvas.set_features(id, row, made.before.features.clone(), cx);
             }
             if self.button != made.before.button && self.draws_letters() {
                 self.choose(made.before.button, cx);

@@ -27,7 +27,7 @@ use crate::places::PlaceCx;
 use crate::places::change::plan::{Group, Section};
 use crate::places::change::recipe::{Pair, Recipe};
 use crate::places::change::skipped::Skipped;
-use crate::places::change::steps::Kind;
+use crate::places::change::steps::{Kind, PATTERNS};
 use crate::places::change::{Batch, BatchWords, Who};
 use crate::places::kit::panel::{self, Choice, IconButton, List, Number, Segment, Slider, Turn};
 use crate::places::kit::text::lay_in;
@@ -392,6 +392,8 @@ impl<'a> Shows<'a> {
             Some((plain_text::refusal(&Tongue::of(ui), why, Some(&cx.view.doc.font)), look.bad))
         } else if let Some(name) = batch.lacks() {
             Some((words.lacking.fill(&[("glyph", name)]), look.bad))
+        } else if all.is_empty() && batch.waits() {
+            Some((words.not_drawn.fill(&[("glyphs", PATTERNS.join(", ").as_str())]), look.quiet))
         } else if all.is_empty() {
             // Until the engine answers, nobody knows that there are none.
             let words = if batch.asks() { &words.searching } else { &words.no_glyphs };
@@ -449,7 +451,7 @@ impl<'a> Shows<'a> {
 impl Show {
     /// Opens. Spacing can't be judged in single cells, so a recipe that changes it begins with a text.
     fn begin(&mut self, recipe: &Recipe, began: Began) {
-        let spaces = recipe.steps.iter().any(|step| matches!(step.kind, Kind::Sides | Kind::OneWidth));
+        let spaces = recipe.steps.iter().any(|step| matches!(step.kind, Kind::Sides | Kind::Space | Kind::OneWidth));
         self.form = if spaces && !recipe.makes_new() { Form::Text } else { Form::Grid };
         self.open = Some(began);
     }

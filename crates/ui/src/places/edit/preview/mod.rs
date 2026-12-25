@@ -29,8 +29,9 @@ use serde_json::{Value, json};
 use self::fit::Fit;
 use self::page::{Of, Page, UNIT};
 use self::picture::Sheet;
-use super::texts::{MAX_LETTERS, Own, Spot, Text, read_at, write_at};
+use super::texts::{MAX_LETTERS, Own, Spot, Text, read_at, reader, write_at};
 use super::{Canvas, Edit, refused};
+use crate::control::OWN;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::{Choice, IconButton, List, MenuRow, Number};
 use crate::places::kit::{self, Icon, Way};
@@ -213,7 +214,7 @@ impl Preview {
 
     /// The style, which is one of a font.
     pub fn work(&self) -> [(&'static str, Value); 1] {
-        let at = if let Style::At(at) = &self.style { Some(write_at(at, self.font.as_deref())) } else { self.kept.clone() };
+        let at = if let Style::At(at) = &self.style { self.font.as_deref().map(|font| write_at(at, font)) } else { self.kept.clone() };
         [("edit.previewWeight", json!(at))]
     }
 
@@ -224,14 +225,14 @@ impl Preview {
     /// The place of the style goes along with the masters and axes of the font.
     fn follow(&mut self, cx: &PlaceCx<'_>) {
         let doc = &cx.view.doc;
-        if let Some(at) = self.kept.take().and_then(|kept| read_at(&kept, doc)) {
+        if let Some(at) = self.kept.take().and_then(|kept| read_at(&kept, &reader(doc))) {
             self.style = Style::At(at);
         } else if let (Style::At(at), Some(before)) = (&mut self.style, &self.font) {
             // A change that is still open may be given up.
             if Arc::ptr_eq(before, &doc.font) || cx.changing() {
                 return;
             }
-            *at = at.carried(before, &doc.font);
+            *at = at.carried(&before.axes, &doc.font);
         }
         self.font = Some(Arc::clone(&doc.font));
     }
@@ -315,7 +316,7 @@ impl Preview {
         let picked = List::new(words.style.as_str(), Some(&now), &choices).off(weights.len() < 2).show(ui, rect);
         if let Some(nth) = picked {
             self.style = match nth.checked_sub(2) {
-                Some(nth) => weights.get(nth).map(Stand::of).map_or(Style::Current, Style::At),
+                Some(nth) => weights.get(nth).map(|weight| weight.stand()).map_or(Style::Current, Style::At),
                 None if nth == 1 => Style::Every,
                 None => Style::Current,
             };
@@ -327,7 +328,7 @@ impl Preview {
         let doc = &cx.view.doc;
         let mut text = match self.source {
             Source::Line => canvas.text()?.clone(),
-            Source::All => of_lines(canvas.stack.texts().next()?, canvas.stack.texts().flat_map(lines_of)),
+            Source::All => of_lines(canvas.texts().texts().next()?, canvas.texts().texts().flat_map(lines_of)),
             Source::Mine => {
                 let mut like = canvas.text().cloned().unwrap_or_else(|| Text::new(Vec::new(), cx.stand().clone(), UNIT));
                 (like.language, like.rtl) = (None, None);
@@ -339,12 +340,12 @@ impl Preview {
         match &self.style {
             Style::At(at) => {
                 if let Some(weight) = as_heavy(at, doc).and_then(|nth| doc.weights.get(nth)) {
-                    text = text.standing(Stand::of(weight));
+                    text = text.standing(weight.stand());
                 }
             }
             Style::Every if doc.weights.len() > 1 => {
                 let lines: Vec<Row> = lines_of(&text).collect();
-                let all = doc.weights.iter().flat_map(|weight| lines.iter().map(|line| Row { at: Some(Stand::of(weight)), ..line.clone() }));
+                let all = doc.weights.iter().flat_map(|weight| lines.iter().map(|line| Row { at: Some(weight.stand()), ..line.clone() }));
                 text = of_lines(&text, all);
             }
             Style::Every | Style::Current => {}
@@ -378,7 +379,7 @@ impl Preview {
 
         let id = canvas.text().map(|text| text.id);
         let stand = (self.source == Source::Mine && id.is_none()).then(|| cx.stand());
-        let of = Of { texts: canvas.stack.revision, text: id, source: self.source, mine, style: self.style.clone(), stand };
+        let of = Of { texts: canvas.texts().revision, text: id, source: self.source, mine, style: self.style.clone(), stand };
         let doc = Rc::clone(&cx.view.doc);
         if !self.page.is_of(&of, &doc) {
             let text = self.text(canvas, &of.mine, cx);
@@ -443,7 +444,7 @@ impl Preview {
     fn draw(&self, [wide, high]: [f32; 2], shown: Shown, look: &Look, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) -> Option<ColorImage> {
         let Shown { from, grid, points, blur, ink, paper } = shown;
         canvas.layers.color.begin(look, cx);
-        let assets: Arc<dyn glyphcraft_engine::color::AssetStore> = cx.old_window().session.files_seen();
+        let assets: Arc<dyn glyphcraft_engine::color::AssetStore> = OWN.run(|| cx.old_window().session.files_seen());
         let sheet = Sheet {
             laid: &self.page.laid,
             fit: self.pixels.then_some(&self.fit),

@@ -268,6 +268,21 @@ observe = [
 ]
 
 [[command]]
+id = "path.toggleMoveAlongSlant"
+label = "Move Along Slant"
+menu = ["Path"]
+shortcut = ""
+kind = "engine"
+params = "{on?: bool}"
+area = "drawing"
+milestone = "M13"
+summary = "Switches the up and down keys in Edit View between upright and along the italic angle of the master. Left and right stay level. Off at first."
+ref = "Edit View › Moving Selected Nodes and Paths"
+status = "inferred"
+own = true
+notes = "An engine command that flips the user setting editing.moveAlongSlant, which `edit_view_key` in tools/keymap.rs reads; the key then runs `selection.move` with `alongSlant`, so every layer it moves goes by its own master. In the window a button beside Snap to Outlines, where the master has an italic angle."
+
+[[command]]
 id = "path.setServantNode"
 label = "Set Servant Node"
 menu = ["Path", "Nodes"]
@@ -382,6 +397,19 @@ summary = "Whether Power Nudge is on; path.togglePowerNudge switches it. It last
 ref = "FontLab 8 What's new › Edit & refine › Contour tool"
 status = "docs"
 origin = "fontlab"
+
+[[setting]]
+id = "editing.moveAlongSlant"
+label = "Move Along Slant"
+section = "Editing"
+kind = "bool"
+values = "on or off"
+area = "drawing"
+milestone = "M13"
+summary = "Whether the up and down keys follow the italic angle; path.toggleMoveAlongSlant switches it. It lasts across sessions."
+ref = "Edit View › Moving Selected Nodes and Paths"
+status = "inferred"
+own = true
 
 [[tool]]
 id = "rapid"
@@ -1868,7 +1896,7 @@ label = "Auto Space"
 menu = ["Glyph"]
 shortcut = ""
 kind = "engine"
-params = "{glyphs?, masters?: [id], method?: 'optical' | 'tight' | 'custom' (default: spacing.autoSpaceMethod), model?: 'classes' | 'area', references?: [names], step?: number, depth?: number, area?: number, separation?: number, distance?: number, percentOfUpm?: number, min?: number, max?: number, beam?: number}"
+params = "{glyphs?, masters?: [id], method?: 'optical' | 'tight' | 'custom' (default: spacing.autoSpaceMethod), model?: 'classes' | 'area', references?: [names], step?: number, depth?: number, area?: number, separation?: number, distance?: number, percentOfUpm?: number, min?: number, max?: number, beam?: number, keepComposites?: bool (default false)}"
 area = "spacing-kerning"
 milestone = "M13"
 summary = "Computes left and right sidebearings for the given glyphs from their shapes. Method optical judges the side profiles, tight sets both to zero, custom sets a percentage of the em; parts flagged as non-spacing are ignored (FontLab key: semicolon). FontForge's Auto Width does the same per script with a target separation plus minimum and maximum bearings, and warns against running it on glyphs built from references."
@@ -2536,7 +2564,7 @@ summary = "Combines several open static fonts of one family into a single multi-
 ref = "FontLab 8 What's new › Families & variation › Variation (Merge Fonts to Masters)"
 status = "docs"
 origin = "fontlab"
-notes = "Documented in the secondary reference's release notes, not yet observed. Built (M9.36): a fontRef is an open document's title, path or reference, anything else is read as a font file. Each font needs one master and the same units per em. A font's place is its weight class (the weightClass parameter of its master or font, else its first static instance's class, else 400) on `wght` and its width class, as a percentage, on `wdth`; an axis is made only for a class the fonts differ in, and two fonts at the same place are refused. The new font opens as an untitled document: a copy of the first font with every font's master (metric, stem and number values matched by definition), every layer tied to that master (backgrounds and special layers included), its kerning, and one static instance at each master. The first font's Axis Mappings, Virtual Master, Local Interpolation, cross-axis mappings, location labels and kept designspace document, and every Axis Location, are left out: they speak of the fonts' own axes; a warning names a font whose designspace has rules. Intermediate coordinates, alternate ranges and component locations carry over on an axis whose tag the merged font has too, when the font's master is at the same coordinate there. A glyph has the kerning groups of the first font that has it; the kerning of a font that groups its glyphs differently becomes pairs of glyphs with the same values, with a warning. Images name their files on disk. The menu item opens its dialog (dialog.mergeFontsToMasters)."
+notes = "Documented in the secondary reference's release notes, not yet observed. Built (M9.36): a fontRef is an open document's title, path or reference, anything else is read as a font file. Each font needs one master and the same units per em. A font's place is its weight class (the weightClass parameter of its master or font, else its first static instance's class, else 400) on `wght` and its width class, as a percentage, on `wdth`; an axis is made only for a class the fonts differ in, and two fonts at the same place are refused. The new font opens as an untitled document: a copy of the first font with every font's master (metric, stem and number values matched by definition), every layer tied to that master (backgrounds and special layers included), its kerning, and one static instance at each master. The first font's Axis Mappings, Virtual Master, Local Interpolation, cross-axis mappings, location labels and kept designspace document, and every Axis Location, are left out: they speak of the fonts' own axes; a warning names a font whose designspace has rules. Intermediate coordinates, alternate ranges and component locations carry over on an axis whose tag the merged font has too, when the font's master is at the same coordinate there. A glyph has the kerning groups of the first font that has it; the kerning of a font that groups its glyphs differently becomes pairs of glyphs with the same values, with a warning. Images name their files on disk. The menu item opens its dialog (dialog.mergeFontsToMasters). A master whose name an earlier font's master has is called `name copy`."
 guesses = [
   "The axes come from the weight and width classes, with the weight class value and the width class percentage as design coordinates; the secondary reference's result on fonts with weight classes 300, 400 and 700 would settle it.",
   "Each font also becomes a static instance at its master, so the merged font still exports every input; the secondary reference's instance list after a merge would settle it.",
@@ -3876,7 +3904,7 @@ summary = "Converts the placed image of each glyph into outlines. FontForge dele
 ref = "FontForge Element menu › AutoTrace; FontLab 8 What's new › Draft & draw (Autotrace); Explore & prepare › Element menu (Optically Separate)"
 status = "docs"
 origin = "fontforge"
-notes = "Our tracer is written from published descriptions of outline tracing; GPL tracers, potrace among them, are not read. It walks the pixel boundaries, straightens staircases, finds corners on a simplified polygon and fits cubic curves between them. The image is decoded within 64 megapixels and a trace keeps at most 100,000 contours. A placed PDF is traced from its first page drawn by `glyphcraft-io-pdf` at 4 pixels per point (fewer when the page would pass 64 megapixels); its crop is in points. The traced paths land where the image is drawn (its transform, and its crop when it has one). A run whose glyphs are all locked succeeds and changes nothing. In the window the item is greyed out while no chosen glyph has an image on the layer shown."
+notes = "Our tracer is written from published descriptions of outline tracing; GPL tracers, potrace among them, are not read. It walks the pixel boundaries, straightens staircases, finds corners on a simplified polygon and fits cubic curves between them. The image is decoded within 64 megapixels and a trace keeps at most 100,000 contours. A placed PDF is traced from its first page drawn by `glyphcraft-io-pdf` at 4 pixels per point (fewer when the page would pass 64 megapixels); its crop is in points. The traced paths land where the image is drawn (its transform, and its crop when it has one). A run whose glyphs are all locked succeeds and changes nothing. In the window the item is greyed out while no chosen glyph has an image on the layer shown. In Properties of the picture the section Trace has both settings and shows the outline over the picture before one adds it, or in a line why there is none (`edit/layers/trace.rs`)."
 guesses = [
   "A pixel is ink when its darkness, laid on white, is above the threshold (default 0.5); transparent pixels count as white. Settled by tracing a grey and a semi-transparent scan in a reference app that has an autotracer.",
   "Smoothness runs from 0 to 1 (default 0.25): a vertex is a corner when the path turns by more than 30° + 120° × smoothness there, and curves stay within 0.3 + 1.2 × smoothness pixels of the boundary. Settled by comparing corner counts with a reference tracer on our own scans.",
@@ -3884,6 +3912,20 @@ guesses = [
   "Traced contours are added after the layer's existing shapes, and the image stays unless `removeImage` is true; a locked image is never removed. Settled by autotracing a glyph that already has paths in a reference app.",
   "Without `glyphs`, every glyph whose layer has an image is traced. Settled by running the reference command with no glyphs selected.",
 ]
+
+[[command]]
+id = "image.getTracedOutline"
+label = "Get Traced Outline"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: id, threshold?: number, smoothness?: number}"
+area = "drawing"
+milestone = "M13"
+summary = "Query returning the outline glyph.autotraceImage would add for the image of a layer, as SVG path data in the glyph's units, or the reason why there is none. The font stays as it is."
+ref = "FontForge Element menu › AutoTrace"
+status = "inferred"
+own = true
 
 [[tool]]
 id = "spiro"
@@ -6115,7 +6157,7 @@ summary = "Assigns one of the font's defined statuses to glyphs; a display optio
 ref = "Fontra reference › Glyph editor appearance (Development status color); Font menu › Status definitions"
 status = "docs"
 origin = "fontra"
-notes = "Verified by the M13 planning pass against Fontra's documentation (Font menu › Status definitions; Glyph editor appearance), which does not say where a status is stored. Documented, not yet observed in the running reference app. In Font View: List View's Status column (a pop-up of the defined statuses on each row), the glyph menu's Status submenu (each status with its colour, a check or a dash for the status all or some of the glyphs are in, then No Status) and a bar of the status colour along the foot of each grid cell."
+notes = "Verified by the M13 planning pass against Fontra's documentation (Font menu › Status definitions; Glyph editor appearance), which does not say where a status is stored. Documented, not yet observed in the running reference app. In Font View: List View's Status column (a pop-up of the defined statuses on each row), the glyph menu's Status submenu (each status with its colour, a check or a dash for the status all or some of the glyphs are in, then No Status) and a bar of the status colour along the foot of each grid cell. In the screen Glyphs of the new window, only in a font that has statuses: a row for each under Status at the left, with its colour and count, that shows its glyphs; a list Status in Properties for one glyph or several; a check Status under Below each glyph, off at first; a table column Status. A glyph keeps the colour of its label."
 guesses = [
   "GlyphCraft stores the status per glyph, in the glyph's user data, so `.glyphs` and UFO keep it; per-source statuses would move it to layer user data. The reference documentation does not say.",
   "A glyph without a stored status is shown in the default status; setting a status on a new glyph in the reference app would settle it.",

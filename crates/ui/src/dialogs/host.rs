@@ -6,6 +6,7 @@
 //! control channel makes.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 
 use craft::behavior::{DisplayOrder, ItemSource, SelectionChange};
 use craft::theme::variant::Tone;
@@ -177,6 +178,12 @@ pub struct SpecDialog {
     closing: bool,
     /// Text for the system clipboard, copied in the next pass.
     clipboard: Option<String>,
+    /// A button of the pointer was down in the last pass.
+    down: bool,
+    /// The pointer is still down since a change was not taken: OK under it was pressed for that change.
+    held: bool,
+    /// The fields whose rows show a value the app did not take, and why.
+    untaken: BTreeMap<String, String>,
 }
 
 impl SpecDialog {
@@ -189,6 +196,9 @@ impl SpecDialog {
             events: Vec::new(),
             closing: false,
             clipboard: None,
+            down: false,
+            held: false,
+            untaken: BTreeMap::new(),
         }
     }
 
@@ -196,6 +206,12 @@ impl SpecDialog {
     fn refresh(&mut self, view: FormView) {
         self.rows = view.rows();
         self.view = view;
+        self.untaken.clear();
+    }
+
+    /// Why OK, or an item of the actions menu, would not run what the person entered.
+    fn blocks_ok(&self) -> Option<String> {
+        if self.held { Some(NOT_TAKEN.into()) } else { self.untaken.values().next().cloned() }
     }
 
     /// What the person did since the last call.
@@ -224,6 +240,7 @@ impl StackDialog for SpecDialog {
         }
         let shown = view(ui, &self.view, &mut self.rows);
         self.events.extend(shown.events);
+        self.down = ui.input(|input| input.pointer.any_down());
         shown.cancelled.then_some(DialogResult::Cancel)
     }
 }
@@ -357,33 +374,68 @@ impl DisplayOrder<usize> for Labels<'_> {
 
 impl ItemSource<usize> for Labels<'_> {}
 
+/// Said when an agent's clicks and keys were at work in the window while the person's dialog was changed: whose the change
+/// was is not known, so it is not taken.
+const NOT_TAKEN: &str = "an agent was using the window at that moment, so the dialog keeps what it held: make the change again";
+
 /// Keeps the host's dialog in step with the app's and applies what the person did.
 pub fn run(host: &mut DialogHost, app: &mut GlyphCraftApp) {
     form::poll_chooser(app);
     form::close_if_gone(app);
     if let Some((DialogResult::Cancel, Some(key))) = host.take_keyed::<SpecDialog>()
         && app.dialogs.open.as_ref().is_some_and(|d| d.serial.to_string() == key)
-        && let Err(e) = form::cancel(app)
     {
-        app.status = e;
+        crate::control::pressed(app, |app| {
+            if let Err(e) = form::cancel(app) {
+                app.status = e;
+            }
+        });
     }
     // What the person did belongs to the dialog it was done in, not to one opened since.
     let open = app.dialogs.open.as_ref().map(|d| d.serial);
-    let shown = host.get_mut::<SpecDialog>().filter(|d| !d.closing && Some(d.view.serial) == open);
-    let events = shown.map(SpecDialog::take_events).unwrap_or_default();
+    let mut shown = host.get_mut::<SpecDialog>().filter(|d| !d.closing && Some(d.view.serial) == open);
+    let events = shown.as_mut().map(|d| d.take_events()).unwrap_or_default();
+    let mut refused = None;
     for event in events {
         if app.dialogs.open.as_ref().map(|d| d.serial) != open {
             break;
         }
-        if let Err(e) = apply(app, event) {
-            app.status = e;
+        if matches!(event, Event::Confirm | Event::Third | Event::Action(_))
+            && let Some(why) = shown.as_ref().and_then(|d| d.blocks_ok())
+        {
+            crate::control::pressed(app, |app| app.status.clone_from(&why));
+            refused = Some(why);
+            break;
+        }
+        let field = if let Event::Set(key, _) = &event { Some(key.clone()) } else { None };
+        // The status line is set in there: it says it to whoever pressed.
+        let done = crate::control::pressed(app, |app| {
+            let done = apply(app, event).map_err(|e| if e == form::NOT_YOURS { NOT_TAKEN.to_string() } else { e });
+            if let Err(e) = &done {
+                app.status.clone_from(e);
+            }
+            done
+        });
+        match (done, field, shown.as_mut()) {
+            (Err(e), _, _) if e == NOT_TAKEN => {
+                refused = Some(e);
+                break;
+            }
+            (Err(e), Some(key), Some(shown)) => _ = shown.untaken.insert(key, e),
+            (Ok(()), Some(key), Some(shown)) => _ = shown.untaken.remove(&key),
+            _ => {}
         }
     }
     let shown = host.get_mut::<SpecDialog>().filter(|d| !d.closing);
     match (app.dialogs.open.as_ref(), shown) {
         (Some(d), Some(shown)) if shown.view.serial == d.serial => {
-            if shown.view.revision != d.revision {
+            // The rows show what was not taken until they are read again, and OK would run something else than they say.
+            if refused.is_some() || shown.view.revision != d.revision {
                 shown.refresh(FormView::of(d));
+            }
+            shown.held = shown.down && (shown.held || refused.is_some());
+            if refused.is_some() {
+                shown.view.error = refused;
             }
             if let Some(text) = app.dialogs.clipboard.take() {
                 shown.clipboard = Some(text);
@@ -418,7 +470,7 @@ mod tests {
     use glyphcraft_engine::Session;
     use serde_json::json;
 
-    use super::{Event, SpecDialog, run};
+    use super::{DialogFields, Event, SpecDialog, run};
     use crate::app::{APP, GlyphCraftApp};
     use crate::dialogs::form;
 
@@ -435,5 +487,75 @@ mod tests {
         form::open_command(&mut app, &open).unwrap();
         run(&mut host, &mut app);
         assert!(app.dialogs.open.is_some());
+    }
+
+    /// What the person changes in their dialog is taken also right after a request ran a command. While an agent's clicks are
+    /// at work in the window it is not known whose the change was: the dialog keeps its value, and the row shows it again.
+    #[test]
+    fn a_change_is_taken_or_the_row_goes_back() {
+        use glyphcraft_engine::file_access::AutomationRoots;
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        app.control.roots = AutomationRoots::new(Some(&std::env::temp_dir()), None).unwrap();
+        let mut host = DialogHost::new();
+        form::open_command(&mut app, &json!({"dialog": "dialog.exportUfo"})).unwrap();
+        run(&mut host, &mut app);
+        let asks = json!({"id": 1, "method": "engine.execute", "params": {"command": "glyph.newGlyph", "params": {"name": "new"}}});
+        let mut enter = |app: &mut GlyphCraftApp, folder: &str| {
+            assert_eq!(crate::control::handle(app, &asks)["id"], 1);
+            if folder != "/nobody" {
+                crate::control::person_acts(app);
+            }
+            let shown = host.get_mut::<SpecDialog>().unwrap();
+            shown.rows = DialogFields::new();
+            shown.events.push(Event::Set("destination".into(), json!(folder)));
+            if folder == "/second" {
+                crate::control::pressing(app, true);
+                shown.down = true;
+            }
+            run(&mut host, app);
+            let shown = host.get_mut::<SpecDialog>().unwrap();
+            assert_eq!(format!("{:?}", shown.rows), format!("{:?}", shown.view.rows()), "the rows show what OK runs");
+            app.dialogs.open.as_ref().unwrap().params()["destination"].clone()
+        };
+        assert_eq!(enter(&mut app, "/first"), "/first");
+        assert_eq!(enter(&mut app, "/nobody"), "/first", "a command of the request's entered what stood in the row");
+        assert_eq!(enter(&mut app, "/second"), "/first");
+        assert_eq!(app.status, super::NOT_TAKEN);
+
+        // The button comes up once the agent's clicks have settled: OK under it was pressed for the change.
+        crate::control::pressing(&mut app, false);
+        crate::control::person_acts(&mut app);
+        app.status.clear();
+        let shown = host.get_mut::<SpecDialog>().unwrap();
+        assert_eq!(shown.view.error.as_deref(), Some(super::NOT_TAKEN));
+        shown.down = false;
+        shown.events.push(Event::Confirm);
+        run(&mut host, &mut app);
+        assert!(app.dialogs.open.is_some());
+        assert_eq!(app.status, super::NOT_TAKEN);
+        assert_eq!(host.get_mut::<SpecDialog>().unwrap().blocks_ok(), None, "the next press is for what the rows show");
+    }
+
+    /// OK does not run the value of before while the row shows one that was refused, and why it was refused is said to the
+    /// person alone, also right after a request.
+    #[test]
+    fn a_value_that_cannot_be_is_not_passed_over() {
+        use glyphcraft_engine::file_access::{AutomationRoots, Scope};
+        let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
+        app.control.roots = AutomationRoots::new(Some(&std::env::temp_dir()), None).unwrap();
+        let request = Scope::request(app.control.roots.clone());
+        let mut host = DialogHost::new();
+        form::open_command(&mut app, &json!({"dialog": "dialog.exportUfo"})).unwrap();
+        run(&mut host, &mut app);
+        let asks = json!({"id": 1, "method": "engine.execute", "params": {"command": "glyph.newGlyph", "params": {"name": "new"}}});
+        assert_eq!(crate::control::handle(&mut app, &asks)["id"], 1);
+        crate::control::person_acts(&mut app);
+        host.get_mut::<SpecDialog>().unwrap().events.extend([Event::Set("destination".into(), json!("a\0b")), Event::Confirm]);
+        crate::control::within(&mut app, &request, |app| run(&mut host, app));
+        assert!(app.status.contains("must be a folder path"), "{}", app.status);
+        assert!(crate::control::said_to(&app).is_free());
+        assert!(app.dialogs.open.is_some());
+        let shown = host.get_mut::<SpecDialog>().unwrap();
+        assert_eq!((shown.view.error.as_ref(), shown.blocks_ok()), (Some(&app.status), None));
     }
 }

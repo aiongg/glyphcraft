@@ -175,7 +175,7 @@ const ROWS: &[Row] = &[
             go(t, json!({"place": "glyphs", "choose": ["o", "h"]}));
             t.frames(3);
         },
-        is: |t| ["o", "h"].iter().all(|name| t.app.view.font_view.selected.iter().any(|chosen| chosen == name)),
+        is: |t| ["o", "h"].iter().all(|name| t.app.view.tabs().selected().iter().any(|chosen| chosen == name)),
     },
     Row {
         place: "edit",
@@ -279,7 +279,10 @@ const ROWS: &[Row] = &[
         what: "the rule that is made",
         pick: |t| {
             go(t, json!({"place": "features"}));
-            press(t, "Add Rule");
+            // It is there again with its own font.
+            if found(t, "Kind of rule").is_none() {
+                press(t, "Add Rule");
+            }
         },
         is: |t| found(t, "Kind of rule").is_some(),
     },

@@ -29,7 +29,7 @@ use std::sync::Arc;
 
 use craft::ui::contract::PlainData;
 use craft::ui::runtime::commands::CommandRef;
-use glyphcraft_engine::file_access::{self, Scope};
+use glyphcraft_engine::file_access::{self, Reader, Scope};
 use glyphcraft_model::Font;
 use glyphcraft_textlayout::{MAX_PREVIEW_ITEMS, bidi};
 use serde_json::{Map, Value, json};
@@ -508,7 +508,7 @@ pub fn shown_master(font: &Font, view: &ViewState) -> Option<String> {
     {
         return Some(entry.master);
     }
-    super::masters::current_master(font, &view.layers).map(|m| m.id.clone())
+    super::masters::current_master(font, view.tab()).map(|m| m.id.clone())
 }
 
 /// After a command changed `old` into `new`: a chosen style whose name is gone goes on with the style that draws its
@@ -987,7 +987,14 @@ pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
     let starts = find_matches(&tp.text, &tp.find.query, tp.find.ignore_case, tp.find.matching);
     let qlen = match_len(&tp.find.query);
     let model = &app.models.text_preview.view;
-    let page = model.page.as_deref();
+    // What is drawn is worked out for the person, and the exported fonts are read for whoever chose them.
+    let page = model.page.as_deref().filter(|_| Reader::PERSON.tells_here());
+    let exported: Vec<Value> = if Reader::of(&tp.reach).tells_here() {
+        model.exported.iter().map(|e| json!({"file": e.file, "error": e.error, "shown": e.shown})).collect()
+    } else {
+        Vec::new()
+    };
+    let message = model.message.as_deref().map(|message| file_access::as_told(message, &Reader::PERSON));
     state.insert(
         "textPreview".into(),
         json!({
@@ -1007,7 +1014,7 @@ pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
                 FontSource::Folder(f) => Some(f.to_string_lossy().to_string()),
                 _ => None,
             },
-            "exported": model.exported.iter().map(|e| json!({"file": e.file, "error": e.error, "shown": e.shown})).collect::<Vec<_>>(),
+            "exported": exported,
             "lastExport": tp.last_export.iter().map(|p| p.to_string_lossy().to_string()).collect::<Vec<_>>(),
             "waterfall": {
                 "on": tp.waterfall.on,
@@ -1029,7 +1036,7 @@ pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
                 "lines": page.map_or(0, |p| p.lines),
                 "shaped": page.map_or(0, |p| p.shaped),
                 "glyphs": page.map_or(0, |p| p.glyphs.len()),
-                "message": model.message,
+                "message": message,
                 "building": model.building,
             },
         }),

@@ -3,6 +3,7 @@
 //! The rows are laid out once per change of the list's width, set, search or glyphs; drawing touches only the rows in
 //! view, so a font of tens of thousands of letters scrolls like a small one.
 
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -73,7 +74,11 @@ impl LetterWords {
 
     /// What the search for `text` finds, each part under its title. Without anything there is one, empty.
     pub fn finds(&self, doc: &Doc, text: &str, limit: usize) -> Vec<(String, Vec<usize>)> {
-        let found = doc.order.find(text, limit);
+        let mut found = doc.order.find(text, limit);
+        // Those that only the note speaks of come after the ones the text names.
+        let shown: HashSet<usize> = found.letters.iter().chain(&found.built).chain(&found.beside).copied().collect();
+        let room = limit.saturating_sub(found.letters.len());
+        found.letters.extend(doc.order.noted(&doc.font, text).into_iter().filter(|at| !shown.contains(at)).take(room));
         let title = if found.letters.is_empty() { &self.nothing } else { &self.found };
         let of = found.of.and_then(|at| doc.order.entries.get(at)).map(|e| doc.show(&e.name)).unwrap_or_default();
         let more = [(self.built.fill(&[("letter", of.as_str())]), found.built), (self.beside.as_str().to_string(), found.beside)];
@@ -161,6 +166,8 @@ struct Laid {
     /// The master whose widths the rows are made from, and the em they are scaled by.
     start: Option<String>,
     em: u64,
+    /// The language the titles are in ([`Tongue::generation`]).
+    tongue: Option<u64>,
 }
 
 /// Whether every letter of `new` takes the room it took in `old`: `wide` says of an advance at the master the rows are
@@ -239,7 +246,7 @@ impl Letters {
         let line = ui.allocate_space(vec2(width, part::field())).1.shrink2(vec2(part::SIDE, 0.0));
         self.sets(ui, line, view, &words);
         ui.add_space(gap::S);
-        self.lay_out(view, width, &words, caption.is_some());
+        self.lay_out(view, width, &words, caption.is_some(), Tongue::of(ui).generation());
         if self.held.as_ref() != Some(held) {
             self.held = Some(Arc::clone(held));
             self.reveal.get_or_insert_with(|| Arc::clone(held));
@@ -423,7 +430,8 @@ impl Letters {
         }
     }
 
-    fn lay_out(&mut self, view: &View, width: f32, words: &LetterWords, captions: bool) {
+    /// `tongue`: the language of `words`.
+    fn lay_out(&mut self, view: &View, width: f32, words: &LetterWords, captions: bool, tongue: Option<u64>) {
         let marked = matches!(self.set, Set::Mark(_));
         // The advance as drawn at the weight the font starts from: reading it costs no outline, and the rows stay
         // where they are when the weight changes.
@@ -438,6 +446,7 @@ impl Letters {
             size: self.letter().to_bits(),
             start: start.clone(),
             em: view.em().to_bits(),
+            tongue,
         };
         let (scale, past) = self.measure;
         let as_wide = self.of.as_ref().is_some_and(|(font, _)| same_room(font, &view.doc.font, start.as_deref(), |w| w as f32 * scale > past));
@@ -635,18 +644,22 @@ mod tests {
 
     #[test]
     fn the_letter_that_keeps_its_height_is_told_by_its_name() {
+        // What the font calls the letters a, b and c.
+        const A: &str = "uni0061";
+        const B: &str = "uni0062";
+        const C: &str = "uni0063";
         let order = |codes: &[u32]| Rc::clone(&Doc::read(&mut font_of(codes, &[]), None).unwrap().order);
         let (all, fewer) = (order(&[0x61, 0x62, 0x63]), order(&[0x62, 0x63]));
         let kept = |shown: &[&str], nth: usize| list(&all, shown).spot(&all, nth).unwrap();
         for (shown, nth, order, now, y) in [
-            (&["a", "b", "c"][..], 1, &all, &["a", "b", "c"][..], Some(10.0)),
+            (&[A, B, C][..], 1, &all, &[A, B, C][..], Some(10.0)),
             // One before it goes, and it goes itself.
-            (&["a", "b", "c"], 2, &fewer, &["b", "c"], Some(10.0)),
-            (&["a", "b", "c"], 0, &fewer, &["b", "c"], None),
-            (&["a", "b", "c"], 1, &all, &["c", "a"], None),
+            (&[A, B, C], 2, &fewer, &[B, C], Some(10.0)),
+            (&[A, B, C], 0, &fewer, &[B, C], None),
+            (&[A, B, C], 1, &all, &[C, A], None),
             // A search shows one twice.
-            (&["b", "a", "b"], 2, &all, &["b", "a", "b"], Some(20.0)),
-            (&["b", "a", "b"], 2, &all, &["a", "b"], Some(10.0)),
+            (&[B, A, B], 2, &all, &[B, A, B], Some(20.0)),
+            (&[B, A, B], 2, &all, &[A, B], Some(10.0)),
         ] {
             assert_eq!(list(order, now).row_with(order, &kept(shown, nth)), y, "{shown:?} {nth}, now {now:?}");
         }

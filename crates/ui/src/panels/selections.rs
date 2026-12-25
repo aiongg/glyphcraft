@@ -145,7 +145,9 @@ mod tests {
         app.drain();
         assert!(app.models.selections.selection.is_empty(), "nothing is selected");
 
-        app.tools.selection.points = [(0, 0), (0, 2)].into();
+        app.edit_selected(|selected| {
+            selected.selection.points = [(0, 0), (0, 2)].into();
+        });
         app.drain();
         assert_eq!(app.models.selections.selection.points, [[0, 0], [0, 2]]);
 
@@ -166,7 +168,9 @@ mod tests {
         let found = app.session.query("edit.getStoredSelections", &json!({"glyph": "A"})).unwrap();
         assert_eq!(found["selections"][0]["points"], json!([[0, 0], [0, 2]]));
 
-        app.tools.selection.points.clear();
+        app.edit_selected(|selected| {
+            selected.selection.points.clear();
+        });
         app.drain();
         assert!(app.models.selections.selection.is_empty());
     }
@@ -181,6 +185,6 @@ mod tests {
         app.sent.push(Msg::Shell(CommandRef::with_params("edit.recallSelection", json!({"name": "corners", "glyph": "A"}))));
         app.drain();
         assert!(app.status.is_empty(), "{}", app.status);
-        assert_eq!(app.tools.selection.points.iter().copied().collect::<Vec<_>>(), [(0, 0), (0, 2)]);
+        assert_eq!(app.view.selected().selection.points.iter().copied().collect::<Vec<_>>(), [(0, 0), (0, 2)]);
     }
 }

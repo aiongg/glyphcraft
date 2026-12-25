@@ -17,6 +17,7 @@ use skrifa::{FontRef, MetadataProvider};
 
 use super::*;
 
+mod feature_axes;
 mod interpolatable;
 mod locations;
 mod strokes;

@@ -62,11 +62,12 @@ use egui::{Event, Id, Key, Modifiers, Rect, Ui, pos2, vec2};
 use glyphcraft_engine::font_changes::{ChangeKind, FontChange};
 use glyphcraft_model::Font;
 use glyphcraft_tools::ViewChange;
+use glyphcraft_window::edit::Edit;
+use glyphcraft_window::{Action, Desk, State};
 use serde_json::{Value, json};
 
 use self::arrange::{Arrangement, Beside, Setups, SlotSetup, Visits};
 use self::old_window::Shown;
-use self::sides::Side;
 use super::edit::asked::Wish;
 use super::edit::checks::repairs::Repairs;
 use super::edit::frame::{self as edit_frame, Dock, Handed};
@@ -85,8 +86,8 @@ use super::tokens::{Look, gap, part, size};
 use super::{Ask, Parts, Place, PlaceCx, PlaceDef, Press, Reads, def};
 use super::{info, moved, used};
 use crate::app::about::About;
-use crate::app::carry::Names;
 use crate::app::{GlyphCraftApp, Msg, Preview, timing};
+use crate::app::{plain_text, window_state};
 
 craft::ui::words! {
     /// The words of the window.
@@ -146,8 +147,6 @@ pub struct Slot {
     pub id: Id,
     pub place: &'static str,
     pub(in crate::places) made: BTreeMap<&'static str, Box<dyn Place>>,
-    /// Where its screens stand, and the letter they show.
-    pub(in crate::places) side: Side,
     /// What its place had beside the middle in the last pass.
     parts: Parts,
     /// Which drawings of the held letter do not blend.
@@ -158,14 +157,7 @@ impl Slot {
     /// The places of `setup` as they looked, each with its parts of the window's `work`.
     fn new(n: u64, setup: &SlotSetup, work: &work::Work) -> Slot {
         let place = def(&setup.place).map_or(super::edit::DEF.id, |d| d.id);
-        let mut slot = Slot {
-            id: Id::unique(("places.slot", n)),
-            place,
-            made: BTreeMap::new(),
-            side: Side::default(),
-            parts: Parts::ALL,
-            blend: blend::Blend::default(),
-        };
+        let mut slot = Slot { id: Id::unique(("places.slot", n)), place, made: BTreeMap::new(), parts: Parts::ALL, blend: blend::Blend::default() };
         for d in super::PLACES {
             if let Some(state) = setup.states.get(d.id) {
                 let mut made = (d.make)();
@@ -377,8 +369,8 @@ impl Places {
     }
 
     /// Shows the place `id` on a side, where that side stands. One that is made for it has the work as it is now on both sides.
-    pub(super) fn show(&mut self, second: bool, id: &'static str) {
-        self.hand_over(|places| places.show_there(second, id));
+    pub(super) fn show(&mut self, app: &mut GlyphCraftApp, second: bool, id: &'static str) {
+        self.hand_over(app, |places| places.show_there(second, id));
     }
 
     fn show_there(&mut self, second: bool, id: &'static str) {
@@ -497,11 +489,15 @@ impl Places {
 
     /// Takes an arrangement: every slot is made anew from it. The work stays as it is; what `window` has of it inside is
     /// taken only where there is none yet, or joined.
-    pub fn arrange(&mut self, window: Arrangement) {
-        self.hand_over(|places| places.arrange_there(window));
+    pub fn arrange(&mut self, app: &mut GlyphCraftApp, window: Arrangement) {
+        if self.arrange_there(window) {
+            app.act(&Action::EditGoesOver);
+        }
+        self.arranged(app, false);
     }
 
-    fn arrange_there(&mut self, mut window: Arrangement) {
+    /// Whether the Edit of the second side goes on in the first one now.
+    pub(in crate::places) fn arrange_there(&mut self, mut window: Arrangement) -> bool {
         self.note_work();
         self.kept.borrow_mut().work.take_over(work::inside_roots(work::lift(&mut window)));
         let n = self.slots_made;
@@ -514,6 +510,8 @@ impl Places {
         let mut beside = std::mem::replace(&mut self.second, second);
         self.first.keep(&mut before);
         self.leave(before);
+        let goes_on = |slot: &Slot| slot.made.get(EDIT).is_some_and(|place| place.stays());
+        let over = self.second.is_none() && !goes_on(&self.first) && beside.as_ref().is_some_and(goes_on);
         if let Some(beside) = &mut beside {
             // Without a second side, what goes on there goes on in the first one, if nothing does so there.
             self.second.as_mut().unwrap_or(&mut self.first).keep(beside);
@@ -527,11 +525,12 @@ impl Places {
         self.old_models_due = true;
         let given = self.given_work();
         self.kept.borrow_mut().begin(given);
+        over
     }
 
     /// Puts the place `id` beside the first one, or takes the second one away.
-    pub fn beside(&mut self, place: Option<(&'static str, Beside)>) {
-        self.hand_over(|places| places.beside_there(place));
+    pub fn beside(&mut self, app: &mut GlyphCraftApp, place: Option<(&'static str, Beside)>) {
+        self.hand_over(app, |places| places.beside_there(place));
     }
 
     fn beside_there(&mut self, place: Option<(&'static str, Beside)>) {
@@ -649,7 +648,7 @@ impl Places {
     }
 
     /// [`Places::go`] at the place `to` on the axes, else where the side stands. Edit opens what `at` names there, else the one
-    /// letter that was picked on the screen one comes from ([`Side::picked`]), else it shows as it was left. No line moves.
+    /// letter that was picked on the screen one comes from ([`Desk::picked`]), else it shows as it was left. No line moves.
     pub fn go_at(&mut self, app: &mut GlyphCraftApp, second: bool, place: &'static str, at: &Value, to: Option<&Stand>) {
         if self.doc.is_none() {
             // Everything but Start waits for a font.
@@ -666,18 +665,18 @@ impl Places {
         let mut at = at.clone();
         let mut to = to.cloned();
         if place == EDIT && enters {
-            if self.opens_pick(second, &at) {
+            if self.opens_pick(&app.view.state, second, &at) {
                 if !at.is_object() {
                     at = json!({});
                 }
-                super::put(&mut at, "glyph", &*self.glyph_of(second));
+                super::put(&mut at, "glyph", &*self.glyph_of(&app.view.state, second));
                 super::put(&mut at, "fit", false);
             }
             if sides::names(&at) {
-                to = to.or_else(|| self.stand_of(second));
+                to = to.or_else(|| self.stand_of(&app.view.state, second));
             }
         }
-        self.show(second, place);
+        self.show(app, second, place);
         self.old_models_due |= self.slot(second).is_some_and(Slot::uses_old_models);
         if place == EDIT {
             // Its lines may not have come from the font yet.
@@ -689,7 +688,7 @@ impl Places {
             return;
         }
         if let Some(to) = to {
-            self.stand_side(second, to);
+            self.stand_side(app, second, to);
         }
         self.with(app, second, |made, cx| {
             if let Some(name) = at.get("glyph").and_then(Value::as_str) {
@@ -744,7 +743,10 @@ impl Places {
         if let Some(told) = self.told.take().filter(|told| !failed && told.words == app.status) {
             self.status_seen.clone_from(&app.status);
             let now = app.window.as_ref().map_or(0.0, |ctx| ctx.input(|i| i.time));
-            self.tell(app, said::Said::of_masters(told, said::step_of(app), now));
+            let words = plain_text::drawn_status(&told.words, app.session.font().ok());
+            let mut said = said::Said::of_masters(told, said::step_of(app), now);
+            said.words = words;
+            self.tell(app, said);
             return;
         }
         if app.status == self.status_seen && !failed {
@@ -755,8 +757,7 @@ impl Places {
         if !failed && crate::app::open_report::first_warning(app).is_some_and(|w| app.status.starts_with(w)) {
             return;
         }
-        let words = crate::app::plain_text::status(&app.status);
-        let words = app.session.font().map_or_else(|_| words.to_string(), |font| crate::app::plain_text::with_names(&words, font).into_owned());
+        let words = plain_text::drawn_status(&app.status, app.session.font().ok());
         // A message begins with the label of its command.
         let words = match words.split_once(": ") {
             Some((head, rest)) => format!("{}: {rest}", crate::app::names::step(head)),
@@ -830,8 +831,8 @@ impl Places {
     }
 
     /// The name of the weight one holds when it lies between masters and has no drawing that is open.
-    pub fn between(&self) -> Option<String> {
-        let view = self.view_of(self.active_side())?;
+    pub fn between(&self, state: &State) -> Option<String> {
+        let view = self.view_of(state, self.active_side())?;
         let weight = view.weight()?;
         weight.drawn.is_none().then(|| weight.name.clone())
     }
@@ -840,12 +841,13 @@ impl Places {
     /// Edit while one draws, and Glyphs, keep it there themselves; beside Edit, Glyphs takes it only for the command.
     pub fn point(&self, app: &mut GlyphCraftApp) {
         let slot = self.active();
-        app.view.between = self.between();
+        app.view.between = self.between(&app.view.state);
         let side = self.active_side();
-        let Some(view) = self.view_of(side) else { return };
+        let Some(view) = self.view_of(&app.view.state, side) else { return };
         let master = view.weight().and_then(|w| w.nearest());
         if !slot.points_itself() {
-            point(app, &self.glyph_of(side), master);
+            let glyph = self.glyph_of(&app.view.state, side);
+            point(app, &glyph, master);
         } else if slot.place == super::glyphs::DEF.id && self.other(self.on_second) == Some(super::edit::DEF.id) {
             super::glyphs::take_menus(app, master);
         }
@@ -871,10 +873,19 @@ impl Places {
         // An answer goes to a place that may be hidden, and Font Info stands in the first slot, whatever that shows.
         let edits = place == EDIT || self.edits(second);
         let owner = if edits { second } else { self.owner(second) };
-        // The Edit that says where the place stands.
-        let line = if edits || self.edits(owner) { self.in_use(owner) } else { None };
-        let side = &self.slot(owner)?.side;
-        let (at, visit) = (line.as_ref().map_or(side.at(), |line| &line.at).clone(), side.visit());
+        // The Edit that says where the place stands, also one that does not show.
+        let edit = self.desk(&app.view.state, owner).and_then(Desk::edit).filter(|_| edits || self.edits(owner));
+        let line = edit.and_then(Edit::line_in_use);
+        let at = match edit.and_then(Edit::stand) {
+            Some(at) => at.clone(),
+            None => self.stand_of(&app.view.state, owner).unwrap_or_default(),
+        };
+        let has = |name: &&Arc<str>| self.doc.as_ref().is_some_and(|doc| doc.font.glyph(name).is_some());
+        let held = edit.filter(|_| edits).and_then(Edit::glyph).filter(has).cloned();
+        let visit = self.desk(&app.view.state, owner).map_or(0, Desk::visit);
+        let picked = self.desk(&app.view.state, second).is_some_and(Desk::picked);
+        let glyph = held.unwrap_or_else(|| self.glyph_of(&app.view.state, second));
+        let waited = self.letter_for(&app.view.state, !second);
         let view = match self.view_at(&at) {
             Some(view) => view,
             None => View { doc: Rc::clone(&self.nothing), weight: 0, store: Rc::clone(&self.store) },
@@ -883,11 +894,9 @@ impl Places {
         let other = self.other(second);
         let id = self.slot(second)?.id;
         let back = self.back.filter(|(slot, from)| *slot == id && *from != place).map(|(_, from)| from);
-        let slot = self.slot_mut(second)?;
-        let held = line.as_ref().filter(|_| edits).and_then(|line| line.glyph.as_ref());
-        let glyph = Arc::clone(held.unwrap_or(&slot.side.glyph));
-        let picked = slot.side.picked;
-        let mut made = slot.made.remove(place)?;
+        let mut made = self.slot_mut(second)?.made.remove(place)?;
+        made.see(&app.view.state, second);
+        let before = (Arc::clone(&glyph), picked, visit);
         let mut asks = Vec::new();
         let mut change = self.change;
         let (out, ended, now) = {
@@ -900,7 +909,7 @@ impl Places {
                 second,
                 view,
                 glyph,
-                line: line.map(|line| line.line),
+                line,
                 at,
                 visit,
                 asked: None,
@@ -924,18 +933,14 @@ impl Places {
             (out, cx.ended, Now { led: cx.line.is_some(), glyph: cx.glyph, at: cx.at, visit: cx.visit, picked: cx.picked, passes: cx.passes })
         };
         self.change = change;
-        let open = self.doc.is_some();
-        let slot = self.slot_mut(second)?;
-        slot.made.insert(place, made);
-        if open {
-            if !edits {
-                (slot.side.glyph, slot.side.picked) = (now.glyph, now.picked);
+        self.slot_mut(second)?.made.insert(place, made);
+        let open = self.doc.as_ref().map(|doc| doc.id);
+        if let Some(doc) = open {
+            if !edits && (&before.0, before.1) != (&now.glyph, now.picked) {
+                app.act(&Action::Glyph { doc, second, glyph: now.glyph, one: now.picked, passes: false });
             }
-            if !now.led {
-                self.slot_mut(owner)?.side.go(now.at, Some(now.visit));
-            }
-            if edits {
-                self.note_line(second, None, false);
+            if !now.led && now.visit != before.2 {
+                app.act(&Action::Go { doc, second: owner, to: now.at, visit: Some(now.visit) });
             }
         }
         if ended {
@@ -982,37 +987,27 @@ impl Places {
                 Ask::Fold { section, folded } => self.window.fold(place, section, folded),
             }
         }
-        if now.passes && open {
+        if now.passes && open.is_some() {
             self.pass_letter(app, second);
         }
+        self.go_with_linked(app, !second, waited);
         Some(out)
     }
 
-    /// Asks the Edit of a side for a place or a letter, right away. A place it went to has the number that was given for it.
+    /// Asks the Edit of a side for a place or a letter, right away.
     fn lead(&mut self, app: &mut GlyphCraftApp, second: bool, wish: Wish) {
-        let follows = matches!(wish, Wish::Follow(_));
-        let went = if let Wish::Move { to, visit, .. } = &wish { Some((to.clone(), *visit)) } else { None };
-        self.with_place(app, second, EDIT, |made, cx| {
-            made.lead(wish, cx);
-            // The letter came from the side that would be told of it.
-            cx.passes &= !follows;
-        });
-        if let Some((to, visit)) = went
-            && self.in_use(second).is_some_and(|line| line.at == to)
-        {
-            self.note_line(second, Some(visit), false);
-        }
+        self.with_place(app, second, EDIT, |made, cx| made.lead(wish, cx));
     }
 
     /// Without a font the window shows Start. A font that opens, `other` than the one before, shows in the place its
     /// `file` showed last, else in Edit, or in Glyphs while none of its characters is drawn. Going over to a font that was
     /// here before leaves the place.
-    fn start_or_go_on(&mut self, other: bool, file: Option<&str>) {
+    fn start_or_go_on(&mut self, app: &mut GlyphCraftApp, other: bool, file: Option<&str>) {
         let start = super::start::DEF.id;
-        let Some(doc) = &self.doc else {
+        let Some(doc) = self.doc.clone() else {
             if self.first.place != start {
                 self.before = Some(self.first.place);
-                self.show(false, start);
+                self.show(app, false, start);
             }
             self.on_second = false;
             return;
@@ -1028,7 +1023,7 @@ impl Places {
             let place = kept.map_or(first, |d| d.id);
             // It is not shown twice: beside the same place the first one stays.
             if self.first.place == start || self.other(false) != Some(place) {
-                self.show(false, place);
+                self.show(app, false, place);
             }
             self.back = None;
             self.old_models_due = true;
@@ -1042,12 +1037,12 @@ impl Places {
     }
 
     /// The glyph and the weight one looks at in the place that has the keys.
-    fn looks(&self) -> used::Looks {
+    fn looks(&self, state: &State) -> used::Looks {
         let side = self.active_side();
-        let view = self.view_of(side);
+        let view = self.view_of(state, side);
         let weight = view.as_ref().and_then(View::weight);
         let (place, drawn) = weight.map(|weight| (weight.location.clone(), weight.drawn.clone())).unwrap_or_default();
-        used::Looks { glyph: self.glyph_of(side), place, drawn }
+        used::Looks { glyph: self.glyph_of(state, side), place, drawn }
     }
 
     fn slots_mut(&mut self) -> impl Iterator<Item = &mut Slot> {
@@ -1065,23 +1060,22 @@ impl Places {
 
     /// Tells the places of a change of the font they show. One of a font behind it is none of theirs: what they pick is let go of
     /// when another font comes to the front.
-    pub(crate) fn carry(&mut self, change: &FontChange) {
+    pub(crate) fn carry(&mut self, app: &mut GlyphCraftApp, change: &FontChange) {
         if self.doc.as_ref().map(|doc| doc.id) != Some(change.document) {
             return;
         }
-        let names = Names::of(change);
-        for slot in self.slots_mut() {
-            if let Some(new) = names.as_ref().and_then(|names| names.new_name(&slot.side.glyph)) {
-                slot.side.glyph = new.into();
+        for (second, slot) in [false, true].into_iter().zip(self.slots_mut()) {
+            for place in slot.made.values_mut() {
+                place.see(&app.view.state, second);
+                place.carry(change);
             }
-            slot.made.values_mut().for_each(|place| place.carry(change));
         }
         self.carried = Some((change.document, Arc::clone(&change.after)));
     }
 
     /// Has the places at the font `doc`, which was read, where what brought it was not told: it came to the front, or only
     /// something no place shows was written into it.
-    fn catch_up(&mut self, app: &GlyphCraftApp, doc: &Doc) {
+    fn catch_up(&mut self, app: &mut GlyphCraftApp, doc: &Doc) {
         let known = self.carried.take_if(|(id, font)| *id != doc.id || !Arc::ptr_eq(font, &doc.font));
         if self.carried.is_some() {
             return;
@@ -1089,15 +1083,21 @@ impl Places {
         let before = known.filter(|(id, _)| *id == doc.id).map_or_else(|| Arc::clone(&doc.font), |(_, font)| font);
         let kind = if app.session.interaction().is_some() { ChangeKind::Preview } else { ChangeKind::Edit };
         let after = Arc::clone(&doc.font);
-        self.carry(&FontChange { document: doc.id, before, after, renames: Arc::default(), one_edit: false, steps: Vec::new(), kind });
+        let change = FontChange { document: doc.id, before, after, renames: Arc::default(), one_edit: false, steps: Vec::new(), kind };
+        window_state::changed(app, &change);
+        self.carry(app, &change);
     }
 
     /// Reads the font again when it changed. Where every side stands goes along with it, before anything asks for that.
     pub fn read(&mut self, app: &mut GlyphCraftApp) {
+        if app.view.layout != self.layout() {
+            // Another window than the one the state was told of, as when the app begins.
+            self.arranged(app, false);
+        }
         // Of the font that was read last.
         crate::app::carry::follow(app);
         for change in std::mem::take(&mut app.for_places) {
-            self.carry(&change);
+            self.carry(app, &change);
         }
         let other = self.doc.as_ref().map(|d| d.id) != app.session.active().map(|d| d.id);
         let doc = Doc::read(&mut app.session, self.doc.as_ref());
@@ -1116,14 +1116,11 @@ impl Places {
             Some(doc) => {
                 self.rows.go_on(&doc);
                 self.catch_up(app, &doc);
-                self.slots_mut().for_each(|slot| slot.side.read(old.as_ref(), &doc));
-                // A change that a place shows while it is made, whatever began it.
-                let open = app.change_open;
-                [false, true].into_iter().for_each(|second| self.note_line(second, None, open));
+                self.first_letters(app);
             }
         }
         let file = app.session.active().and_then(|d| d.path.as_ref()).map(|p| p.to_string_lossy().into_owned());
-        self.start_or_go_on(other, file.as_deref());
+        self.start_or_go_on(app, other, file.as_deref());
         let Some(doc) = self.doc.clone() else { return };
         self.languages.show(doc.id, file);
         self.bring_to(app, false);
@@ -1133,28 +1130,29 @@ impl Places {
     }
 
     /// Tells the place that shows on a side of the font that was read ([`Place::read`]).
-    fn bring_to(&mut self, app: &GlyphCraftApp, second: bool) {
+    fn bring_to(&mut self, app: &mut GlyphCraftApp, second: bool) {
         let Some(doc) = self.doc.clone() else { return };
-        let Some(at) = self.stand_of(second) else { return };
-        let glyph = self.glyph_of(second);
+        let Some(at) = self.stand_of(&app.view.state, second) else { return };
         let slot = if second { self.second.as_mut() } else { Some(&mut self.first) };
         let Some(place) = slot.and_then(|slot| slot.made.get_mut(slot.place)) else { return };
-        place.read(&doc, &Reads { settings: app.session.settings(), languages: self.languages.now(), at: &at, glyph: &glyph });
-        // The lines of a font that came begin where the side stood.
-        self.note_line(second, None, false);
+        let has_texts = app.view.state.doc(doc.id).is_some_and(|state| state.desk(second).edit().is_some());
+        let with = Reads { settings: app.session.settings(), languages: self.languages.now(), at: &at, has_texts };
+        if let Some(texts) = place.read(&doc, &with) {
+            app.act(&texts.of(doc.id, second));
+        }
     }
 
     /// The place on the axes of each side.
-    fn held_places(&self) -> Vec<Vec<f64>> {
+    fn held_places(&self, state: &State) -> Vec<Vec<f64>> {
         let sides = [false, true].into_iter().filter(|second| self.slot(*second).is_some());
-        sides.map(|second| self.stand_of(second).map(|at| at.values().to_vec()).unwrap_or_default()).collect()
+        sides.map(|second| self.stand_of(state, second).map(|at| at.values().to_vec()).unwrap_or_default()).collect()
     }
 
     /// [`Places::held_places`] once the side `moved` goes to `to`.
-    fn held_places_with(&self, moved: bool, to: &Stand) -> Vec<Vec<f64>> {
+    fn held_places_with(&self, state: &State, moved: bool, to: &Stand) -> Vec<Vec<f64>> {
         let sides = [false, true].into_iter().filter(|second| self.slot(*second).is_some());
         let goes = sides.map(|second| self.owner(second) == self.owner(moved));
-        goes.zip(self.held_places()).map(|(goes, at)| if goes { to.values().to_vec() } else { at }).collect()
+        goes.zip(self.held_places(state)).map(|(goes, at)| if goes { to.values().to_vec() } else { at }).collect()
     }
 }
 
@@ -1230,14 +1228,14 @@ fn bring(app: &mut GlyphCraftApp, about: &About) -> bool {
 fn pass(app: &mut GlyphCraftApp, ui: &mut Ui) {
     super::make::tend(app, ui.ctx());
     let Some(mut places) = app.places.take() else { return };
-    app.view.between = places.between();
+    app.view.between = places.between(&app.view.state);
     let begun = timing::clock();
     // Before a place reads the font.
     places.give_left(app);
     let repaired = timing::time("repairs", || places.repairs.poll(app, ui));
     timing::time("read", || places.read(app));
     field::shows(ui.ctx(), places.doc.as_ref().map(|doc| doc.id));
-    timing::time("renew", || places.store.renew(&mut app.session, places.held_places()));
+    timing::time("renew", || places.store.renew(&mut app.session, places.held_places(&app.view.state)));
     // What a place says of a command it asked for stands in the place of the command's own notice; a failure is said as the
     // window words it.
     if app.status_failed {
@@ -1259,7 +1257,7 @@ fn pass(app: &mut GlyphCraftApp, ui: &mut Ui) {
         slot: places.active().id,
         place: places.active().place,
         font: app.session.active().map(|doc| (doc.id, doc.revision)),
-        looks: places.looks(),
+        looks: places.looks(&app.view.state),
         ran: crate::app::front::is_idle(app),
         waits: searching,
     };
@@ -1648,13 +1646,14 @@ pub fn change_ended(app: &mut GlyphCraftApp) {
     }
 }
 
-/// A command made the letter `name` for one to draw: Edit goes to it when it has the keys.
-pub(crate) fn go_to_made(app: &mut GlyphCraftApp, name: &str) {
+/// Make Alternate made `copies` (`[{glyph, copy}]`) for one to draw: Edit shows the one of the held letter in its place, else it
+/// goes to the first, when it has the keys.
+pub(crate) fn show_alternates(app: &mut GlyphCraftApp, copies: &Value) {
     let Some(mut places) = app.places.take() else { return };
     let second = places.active_side();
     if places.edits(second) {
         places.read(app);
-        places.lead(app, second, Wish::Bring { name: name.into(), at: None });
+        places.with_place(app, second, EDIT, |made, cx| made.open(&json!({ "alternates": copies }), cx));
     }
     app.places = Some(places);
 }
@@ -1749,8 +1748,8 @@ pub(crate) fn give_back(app: &mut GlyphCraftApp, taken: Option<Shown>) {
         app.places = Some(places);
         return;
     }
-    let glyph = places.glyph_of(beside);
-    if let Some(view) = places.view_of(beside)
+    let glyph = places.glyph_of(&app.view.state, beside);
+    if let Some(view) = places.view_of(&app.view.state, beside)
         && app.session.active().is_some_and(|d| d.id == view.doc.id && d.font.glyph(&glyph).is_some())
     {
         point(app, &glyph, view.weight().and_then(|w| w.nearest()));
@@ -1788,7 +1787,7 @@ pub(crate) fn open_drawing(app: &mut GlyphCraftApp, glyph: &str, layer: Option<&
     places.read(app);
     let second = places.side_that_edits().unwrap_or_else(|| places.active_side());
     places.go_at(app, second, EDIT, &json!({ "glyph": glyph, "layer": layer }), None);
-    if let Some(view) = places.view_of(second) {
+    if let Some(view) = places.view_of(&app.view.state, second) {
         let drawn = view.doc.font.glyph(glyph).and_then(|glyph| glyph.layers.iter().find(|own| Some(own.id.as_str()) == layer));
         let master = drawn.map(|own| own.master.as_str()).or_else(|| view.weight()?.nearest());
         point(app, glyph, master);
@@ -1814,7 +1813,7 @@ pub(crate) fn open_part(app: &mut GlyphCraftApp, wanted: PartAt) {
     });
     let base = Arc::clone(&wanted.base);
     places.lead(app, second, Wish::Part(wanted));
-    if let Some(view) = places.view_of(second).filter(|view| view.doc.font.glyph(&base).is_some()) {
+    if let Some(view) = places.view_of(&app.view.state, second).filter(|view| view.doc.font.glyph(&base).is_some()) {
         // Edit did it already, unless the letter is still on its way.
         point(app, &base, view.weight().and_then(|weight| weight.nearest()));
     }
@@ -1862,15 +1861,18 @@ pub fn inspect(app: &GlyphCraftApp, state: &mut serde_json::Map<String, Value>) 
 
 /// What `ui.inspect` reports of the window: what stands where, and how long its passes took.
 fn describe(places: &Places, app: &GlyphCraftApp) -> Value {
+    let state = &app.view.state;
     let slot = |second: bool| {
         let slot = places.slot(second)?;
-        Some(json!({ "place": slot.place, "glyph": &*places.glyph_of(second), "weight": places.view_of(second).map_or(0, |view| view.weight) }))
+        Some(
+            json!({ "place": slot.place, "glyph": &*places.glyph_of(state, second), "weight": places.view_of(state, second).map_or(0, |view| view.weight) }),
+        )
     };
     let mut times: Vec<f32> = places.times.iter().copied().collect();
     times.sort_by(f32::total_cmp);
     let part = |p: f32| times.get(((times.len().saturating_sub(1)) as f32 * p) as usize);
     json!({
-        "axes": places.view_of(false).map(|view| view.doc.scales.iter().map(|s| (s.tag.clone(), json!(s.at))).collect::<serde_json::Map<_, _>>()),
+        "axes": places.view_of(state, false).map(|view| view.doc.scales.iter().map(|s| (s.tag.clone(), json!(s.at))).collect::<serde_json::Map<_, _>>()),
         "first": slot(false),
         "second": slot(true),
         "window": places.arrangement_and_work().write(),
@@ -1882,8 +1884,8 @@ fn describe(places: &Places, app: &GlyphCraftApp) -> Value {
 
 /// Shows `glyph` in the old window's edit view, in the master `master`.
 pub(super) fn point(app: &mut GlyphCraftApp, glyph: &str, master: Option<&str>) {
-    let shows = !app.view.tabs.font_view_shows() && app.view.glyph.as_deref() == Some(glyph);
-    let drawn = master.is_none() || app.view.layers.master.as_deref() == master;
+    let shows = !app.view.tabs().font_view_shows() && app.view.tab().glyph.as_deref() == Some(glyph);
+    let drawn = master.is_none() || app.view.tab().master.as_deref() == master;
     if shows && drawn {
         return;
     }

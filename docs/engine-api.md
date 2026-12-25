@@ -138,6 +138,10 @@ another value is the same entry then), and its kind: edit, undo, redo, preview, 
 command is one change of each document it changed. A preview is told from the font the interaction began from, so what goes
 along with it starts from there each time. Save tells of the font as its file reads. A command that fails tells nothing.
 
+A shape, node, guide, note or hint has the same id in both fonts (`Shape::id`, the field `id` of the others). A host that
+remembers one by its number looks up the id in the font before and finds it in the font after. `glyphcraft_tools::Held` does that for a
+whole selection. The ids of nodes count within a layer, so compare them only in the same one.
+
 ### Events
 
 The session keeps the last 1,000 events in a ring (`crates/engine/src/events.rs`). Each has a sequence number
@@ -183,6 +187,20 @@ unsaved work) are refused. Whatever opens a file asks the roots again there: rea
 read_to_string, read_dir}`, writes through `glyphcraft_format::output`. `Scope` says for whom a thread works, the person
 (`Scope::PERSON`) or a request (`Scope::request(roots)`); a host that forwards an agent's requests runs each one in the
 request's scope, and hands `file_access::scope()` to work that runs later or on another thread.
+
+An answer to a confined request may tell nothing of a file outside. A host that carries requests keeps to these rules:
+
+- Every answer and every error passes through `file_access::tell(command, result)`, and a progress message through
+  `told_error`. They leave out the paths outside the roots. They cannot know what else tells of a file, such as that it
+  exists or has changed: whatever finds that out asks `file_access::may_tell(path)` first.
+- They cut the font's own texts too, unless the command names the reply's values that hold them (`CommandSpec::own_text`).
+  A command that gives back a text it can also be given needs that mark. One that hands on the answers of other commands
+  passes each through `told` with that command's id, and marks the value that holds them.
+- What is kept for a later look knows for whom it was made: a build in a `PerReader`, which gives each reader their own,
+  and a text beside its `Reader`, shown through `as_told`. `Reader::here()` is the one the thread works for. Where
+  `Reader::tells_here()` says no, the whole answer has one shape: a count, a kind or whether there is an error tells too.
+- What the host works out to show the person runs in `Scope::PERSON`, also right after a request.
+
 Details: the module's documentation and `docs/mcp.md` § Confining file access.
 
 ## What the panels ask

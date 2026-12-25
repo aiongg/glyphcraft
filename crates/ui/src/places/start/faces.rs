@@ -165,7 +165,7 @@ impl Faces {
             *there.lock().unwrap_or_else(PoisonError::into_inner) = Some(face);
             ctx.request_repaint();
         };
-        app.control.own_scope().run(|| crate::jobs::spawn(&app.host, "start.font", run));
+        crate::control::OWN.run(|| crate::jobs::spawn(&app.host, "start.font", run));
         self.job = Some(Job { which, of, landing });
     }
 

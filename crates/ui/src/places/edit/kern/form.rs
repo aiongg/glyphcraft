@@ -5,14 +5,13 @@ use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft::behavior::kurbo::Rect as Area;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Rect, Ui, pos2, vec2};
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Side as Stored};
 use glyphcraft_textlayout::Item;
 use serde_json::json;
 
-use super::super::{Canvas, item};
+use super::super::{Canvas, NUMBERS, item};
 use super::panel::draw_pair;
 use super::reach::with;
 use super::reading::reads;
@@ -334,16 +333,16 @@ impl Kern {
             last = Some(second);
         }
         let text = canvas.like(items, cx);
-        let text = if breaks { text.with_numbers() } else { text };
-        let font_step = super::super::font_step(cx);
-        let Some(id) = canvas.stack.add(font_step, text, None) else {
+        let text = if breaks { text.with_numbers(NUMBERS) } else { text };
+        // The pair that is held stays the one the numbers are for.
+        let held = canvas.held_spot();
+        let Some(id) = canvas.add_text(text, cx) else {
             cx.say(words.no_line.as_str());
             return;
         };
         self.paired = Some((id, pairs.iter().take(SHOWN).cloned().collect()));
-        canvas.lay(cx);
-        if let Some(block) = canvas.laid.blocks.last() {
-            canvas.reveal(Area::new(0.0, canvas.top_of(block), 0.0, block.bottom));
+        if let Some(spot) = held {
+            canvas.hold(spot, cx);
         }
     }
 }

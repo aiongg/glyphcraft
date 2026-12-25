@@ -1023,7 +1023,7 @@ Renames glyphs everywhere they are referenced: outline table, post or CFF names,
 
 In a source's feature code the glyph names are rewritten by their tokens: class members, range ends, rules, `markClass` and
 GDEF statements, and the glyph of a `${glyph:…}` token. A range whose new ends no longer stand for the same glyphs is written
-out. Automatic entries are rewritten too. Comments, tags, lookup names and predicate tokens stay, and `stillUsed` lists the places that may still use an old name. Included feature files are not read.
+out. Automatic entries are rewritten too. Comments, tags, lookup names and predicate tokens stay, and `stillUsed` lists the places that may still use an old name, in included feature files too, which are not rewritten.
 
 ```
 glyphcraft-cli glyphs rename FONT (--goadb FILE | --map FILE | --production-names | OLD=NEW...) [-o OUT | --in-place]
@@ -2048,18 +2048,24 @@ glyphcraft-cli sources merge BASE OTHER (--take ID,... | --take-all) [--parts LI
 - Parts: `glyphs`, `info` (Font Info fields), `masters`, `instances`, `axes`, `kerning` (pairs and
   groups), `features` (feature code, classes, prefixes).
 - Glyphs match by name; masters and instances by axis location, then by name. A glyph whose
-  outlines and code points are unchanged under a new name is reported as renamed.
+  code points, and whose outlines at the masters both sources have, are unchanged under a new name is
+  reported as renamed.
 - Per glyph and master, `diff` reports outlines (with `--tolerance`), components, anchors,
   metrics, code points and glyph properties; for the other parts, each field with both values.
 - Every change has an id. `merge` applies the chosen ids from OTHER to BASE and writes BASE's
   format. A change whose place in BASE no longer matches what `diff` saw refuses the whole merge.
+  Kerning pairs, and components, metrics keys and hints of other glyphs, that the chosen changes leave
+  under the old name of a glyph they rename follow the glyph, except what OTHER has under the old name too.
+  Where the rename itself is not chosen, what the changes bring under the new name goes to the glyph
+  under its name in BASE.
   The merge is two-way: there is no common ancestor. BASE changes only with `--in-place`, OTHER never;
   a designspace is refused where its UFOs would replace theirs.
 - Exit status of `diff`: 1 when the sources differ.
 
 Engine commands: `source.diff` (the glyph part is `font.compareGlyphs`) and `source.merge`.
 `document.compareWithFile` and `document.mergeFromFile` do the same with the active document as
-A (BASE): the merge changes the document as one undo step and writes nothing. The window over
+A (BASE): the merge changes the document as one undo step and writes nothing. A locked glyph whose drawing
+the changes would alter takes only the name the file gives it. The window over
 them (`window.sourceDiff`) is M13.
 
 `document.takeFrom` takes glyphs and kerning pairs by name instead of by change: from a file (a
@@ -3137,7 +3143,7 @@ With `--avar` one input axis is drawn as the curve of an output; two are drawn a
 Dispatches any registered engine command by id with a JSON parameter object and prints its JSON result, which makes every editor feature scriptable from a shell. A script file runs a sequence of commands, and session mode keeps documents open while commands arrive as JSON lines on standard input. Needed from the first milestone, since it is how the vertical slice is exercised headless.
 
 ```
-glyphcraft-cli run COMMAND-ID [--params JSON | --params-file FILE | KEY=VALUE...] [--document PATH] [--save] | run --script FILE | run --session
+glyphcraft-cli run COMMAND-ID [--params JSON | --params-file FILE | KEY=VALUE...] [--document PATH] [--save] | run --connect ... | run --script FILE | run --session
 ```
 
 A script file holds one step per line: `ID {JSON}` runs an engine command on the open document, and a
@@ -3150,6 +3156,11 @@ switches. `--params-file` reads TOML when the file name ends in `.toml`. `--undo
 the engine steps as one `command.batch`: one undo step, and when a step fails none of them takes
 effect. `--session` serves the control channel's requests from standard input once the steps have
 run, on the documents the run opened, and `--save` and `--export` apply at end of input.
+
+`--connect` runs the steps in the open window instead, which must let agents in (Settings › AI Agents), inside
+the folders chosen there: on the font it shows, or on those `--in` opens. It opens no app. The person sees each step and
+can undo it. `--in`, `--save` and `--export` name files from the folder the command runs in; a relative path inside
+parameters is one of the app's own folder.
 
 `run` is the generic door; every other subcommand is a convenience in front of it. A command that is
 `kind = "ui"` (view and window state) is refused headless with exit status 2 and a message saying so.
@@ -3183,10 +3194,11 @@ Engine command: `commands.list`.
 
 ### `mcp`
 
-Runs a Model Context Protocol server that exposes the command registry as tools, one tool per engine command with its parameter schema, plus resources for open documents. Agents then drive GlyphCraft headless exactly as the CLI does.
+Runs a Model Context Protocol server that exposes the command registry as tools, one tool per engine command with its parameter schema, plus resources for open documents. Agents then drive GlyphCraft headless exactly as the CLI does, or, once the person lets them in (Settings › AI Agents), the
+window that is open.
 
 ```
-glyphcraft-cli mcp [--connect ADDR | --headless] [--transport stdio|http] [--listen ADDR] [--automation-read-root DIR] [--automation-write-root DIR] [--read-only] [--allow PATTERN]... [--deny PATTERN]...
+glyphcraft-cli mcp [--connect ADDR | --headless | --when-closed launch|headless|error] [--transport stdio|http] [--listen ADDR] [--automation-read-root DIR] [--automation-write-root DIR] [--read-only] [--allow PATTERN]... [--deny PATTERN]...
 ```
 
 ### `bench`

@@ -29,6 +29,7 @@ use craft::ui::dialog::DialogHost;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::CommandSpec;
 use glyphcraft_engine::cmd::stroke::shown_outline;
+use glyphcraft_engine::file_access::{Reader, TO_THE_PERSON, as_told};
 use glyphcraft_engine::macros::{self, MAX_MACRO_STEPS, MAX_MACRO_TEXT, Macro, Scope, Step};
 use glyphcraft_engine::params::TargetKind;
 use glyphcraft_model::{Font, MAX_GLYPHS, MAX_NAME_LEN};
@@ -70,6 +71,8 @@ pub const MAX_SCOPE_LAYERS: usize = 1_024;
 pub const MAX_SEARCH_CHARS: usize = 256;
 /// The parameters the scope supplies; the JSON editor refuses them.
 pub const SCOPE_KEYS: &[&str] = &["glyph", "glyphs", "layer", "layers", "allMasters"];
+/// Why a request may not use the action set.
+const SET_NOT_YOURS: &str = "the action set in the window is the person's at the computer: script.run and command.batch run steps without the window";
 /// The undo label of the preview's interaction (never kept).
 const PREVIEW_LABEL: &str = "Actions Preview";
 
@@ -201,6 +204,8 @@ pub struct Shown {
     pub layer_ids: Vec<String>,
     pub steps: usize,
     pub plan_error: Option<String>,
+    /// For whom it was computed.
+    reader: Reader,
 }
 
 impl PartialEq for Shown {
@@ -253,17 +258,55 @@ pub struct ActionsState {
     /// The action set in the sidebar.
     pub set: Vec<Step>,
     pub set_title: String,
+    /// Whose set it is: its steps can come from a file.
+    set_reader: Reader,
+    /// Who set the command and its parameters: the preview reads the files these name for them, whoever has it made again.
+    params_reader: Reader,
+    /// Who opened the set that `scope`, `category` and `layers` came with. They are told and used together: a request that may
+    /// not be told them starts from the default ones ([`ActionsState::own_scope`]).
+    scope_reader: Option<Reader>,
     /// The arguments and modules of the macro last opened into the set, kept when it is saved.
     pub set_args: Map<String, Value>,
     pub set_requires: Vec<String>,
     /// What the last run, save or open did.
     pub status: String,
+    /// To whom `status` was said.
+    status_reader: Reader,
     pub shown: Shown,
     /// Moves whenever anything the window shows changes.
     pub generation: u64,
 }
 
 impl ActionsState {
+    /// Whether this thread may be told of the action set.
+    pub fn tells_set(&self) -> bool {
+        self.set_reader.tells_here()
+    }
+
+    fn tells_scope(&self) -> bool {
+        self.scope_reader.as_ref().is_none_or(Reader::tells_here)
+    }
+
+    /// Puts the default scope in the place of one that this thread may not be told.
+    fn own_scope(&mut self) {
+        if !self.tells_scope() {
+            (self.scope, self.category, self.layers) = Default::default();
+            self.scope_reader = None;
+        }
+    }
+
+    /// The state as this thread runs it: a request that may not be told the scope works on the default one, and the window keeps
+    /// the person's.
+    fn for_here(&self) -> ActionsState {
+        let mut own = self.clone();
+        own.own_scope();
+        own
+    }
+
+    fn say(&mut self, status: String) {
+        (self.status, self.status_reader) = (status, Reader::here());
+    }
+
     /// The action's parameters: the form's, or the JSON editor's checked against `spec`.
     pub fn params(&self, spec: &CommandSpec) -> Result<Map<String, Value>, String> {
         match &self.form {
@@ -457,15 +500,15 @@ pub fn scope_glyphs(app: &mut GlyphCraftApp, scope: GlyphScope, category: &str) 
     let names: Vec<String> = match scope {
         GlyphScope::Glyph => {
             // The glyph behind Font View is not the shown one.
-            let shown = app.view.glyph.clone().filter(|_| !app.font_view_shows());
-            let current = shown.or_else(|| app.view.font_view.selected.first().cloned());
+            let shown = app.view.tab().glyph.clone().filter(|_| !app.font_view_shows());
+            let current = shown.or_else(|| app.view.tabs().selected().first().cloned());
             vec![current.ok_or("no glyph is shown or selected")?]
         }
         GlyphScope::Selected => {
-            if app.view.font_view.selected.is_empty() {
-                app.view.glyph.iter().filter(|_| !app.font_view_shows()).cloned().collect()
+            if app.view.tabs().selected().is_empty() {
+                app.view.tab().glyph.iter().filter(|_| !app.font_view_shows()).cloned().collect()
             } else {
-                app.view.font_view.selected.clone()
+                app.view.tabs().selected().to_vec()
             }
         }
         GlyphScope::Category => {
@@ -524,11 +567,11 @@ fn active_layer(app: &GlyphCraftApp, font: &Font, scope: GlyphScope, glyphs: &[S
     if scope == GlyphScope::Glyph
         && !app.font_view_shows()
         && let Some(glyph) = glyphs.first().and_then(|g| font.glyph(g))
-        && let Some(layer) = masters::shown_layer(font, &app.view.layers, glyph)
+        && let Some(layer) = masters::shown_layer(font, app.view.tab(), glyph)
     {
         return Some(layer.id.clone());
     }
-    masters::current_master(font, &app.view.layers).map(|m| m.id.clone())
+    masters::current_master(font, app.view.tab()).map(|m| m.id.clone())
 }
 
 /// The steps that run `spec` with `params` on `glyphs` and `layers` (values or placeholders). A command that takes
@@ -626,8 +669,11 @@ fn set_steps(app: &mut GlyphCraftApp, st: &ActionsState) -> Result<Vec<Step>, St
     Ok(steps)
 }
 
-/// The window's choice of glyphs and layers, as a saved set keeps it.
+/// The window's choice of glyphs and layers, as a saved set keeps it: the default one where this thread may not be told it.
 fn scope_of(st: &ActionsState) -> Scope {
+    if !st.tells_scope() {
+        return scope_of(&ActionsState::default());
+    }
     let glyphs = match st.scope {
         GlyphScope::Glyph => macros::GlyphScope::Shown,
         GlyphScope::Selected => macros::GlyphScope::Selection,
@@ -729,6 +775,7 @@ fn open_set(app: &GlyphCraftApp, st: &mut ActionsState, spec: &str) -> Result<()
     // One without a scope takes the window's.
     if let Some(scope) = m.scope {
         show_scope(st, scope);
+        st.scope_reader = Some(Reader::here());
     }
     Ok(())
 }
@@ -743,7 +790,7 @@ fn preview_key(app: &GlyphCraftApp) -> u64 {
     (&st.command, &st.json, st.scope, &st.category, st.layers, &st.preview_glyph, st.preview).hash(&mut h);
     app.tongue.generation().hash(&mut h);
     st.form.as_ref().map(|f| Value::Object(f.values.clone()).to_string()).hash(&mut h);
-    (&app.view.font_view.selected, &app.view.glyph, &app.view.layers.master, &app.view.layers.layers).hash(&mut h);
+    (app.view.tabs().selected(), &app.view.tab().glyph, &app.view.tab().master, &app.view.tab().layers).hash(&mut h);
     h.finish()
 }
 
@@ -766,15 +813,23 @@ pub fn refresh(app: &mut GlyphCraftApp) {
         return;
     }
     let st = app.view.actions.clone();
-    let mut shown = Shown::default();
-    match plan(app, &st) {
+    let mut shown = st.params_reader.scope().run(|| shown_for(app, &st));
+    shown.key = Some(key);
+    app.view.actions.shown = shown;
+    app.view.actions.generation += 1;
+}
+
+/// The status line and the preview of `st`, for whom this thread works for.
+fn shown_for(app: &mut GlyphCraftApp, st: &ActionsState) -> Shown {
+    let mut shown = Shown { reader: Reader::here(), ..Shown::default() };
+    match plan(app, st) {
         Ok(plan) => {
             shown.glyphs = plan.glyphs.len();
             shown.steps = plan.steps(&plan.glyphs, st.layers).len();
             shown.summary = notices::plain(summary(app, &Tongue::default(), &plan, shown.steps));
             shown.summary_shown = summary(app, &app.tongue, &plan, shown.steps);
             if st.preview {
-                compute_preview(app, &st, &plan, &mut shown);
+                compute_preview(app, st, &plan, &mut shown);
             }
             shown.layer_ids = plan.layers;
         }
@@ -787,9 +842,7 @@ pub fn refresh(app: &mut GlyphCraftApp) {
             }
         }
     }
-    shown.key = Some(key);
-    app.view.actions.shown = shown;
-    app.view.actions.generation += 1;
+    shown
 }
 
 /// The status line: `Round Corners: 2 glyphs, layers Regular and Bold (1 step)`.
@@ -877,10 +930,24 @@ pub fn preview_art(shown: &Shown) -> [Option<CellArt>; 2] {
     })
 }
 
-/// The `ui.inspect` keys: the window's state under `actions`.
+/// The `ui.inspect` keys: the window's state under `actions`. A confined request is told neither the person's action set nor
+/// the scope that came with it, and what the action would work on only where the scope is told.
 pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
-    let st = &app.view.actions;
+    let mut held = std::borrow::Cow::Borrowed(&app.view.actions);
+    if !held.tells_set() {
+        let st = held.to_mut();
+        st.set.clear();
+        st.set_title.clear();
+    }
+    if !held.tells_scope() {
+        let st = held.to_mut();
+        (st.scope, st.category, st.layers) = Default::default();
+        st.shown = Shown { summary: TO_THE_PERSON.into(), ..Shown::default() };
+    }
+    let st = &*held;
     let spec = st.command.as_deref().and_then(|id| action_spec(id).ok());
+    // What the action would work on comes from the open font alone. The preview runs the action, which may read files.
+    let told = !st.preview || st.shown.key.is_none() || st.shown.reader.tells_here();
     let mut out = json!({
         "open": st.open,
         "command": st.command,
@@ -900,14 +967,14 @@ pub fn inspect(app: &GlyphCraftApp, state: &mut Map<String, Value>) {
             "glyph": (!st.shown.glyph.is_empty()).then_some(&st.shown.glyph),
             "master": (!st.shown.master.is_empty()).then_some(&st.shown.master),
             "changed": match (&st.shown.before, &st.shown.after) {
-                (Some(b), Some(a)) => Some(!Arc::ptr_eq(a, b) && !a.same_as(b)),
+                (Some(b), Some(a)) if told => Some(!Arc::ptr_eq(a, b) && !a.same_as(b)),
                 _ => None,
             },
-            "error": st.shown.error,
+            "error": if told { st.shown.error.as_deref() } else { Some(TO_THE_PERSON) },
         },
         "set": {"title": st.set_title(), "steps": st.set},
         "summary": st.shown.summary,
-        "status": st.status,
+        "status": as_told(&st.status, &st.status_reader),
     });
     if let Value::Object(m) = &mut out {
         match &st.form {
@@ -992,6 +1059,14 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
         }
         st.json = text.to_string();
     }
+    let was = &app.view.actions;
+    if (&st.command, &st.form, &st.json) != (&was.command, &was.form, &was.json) && st.params_reader != Reader::here() {
+        // The preview of the same parameters for somebody else is another one.
+        (st.params_reader, st.shown) = (Reader::here(), Shown::default());
+    }
+    if ["scope", "category", "layers"].into_iter().any(|key| asked(params, key)) {
+        st.own_scope();
+    }
     if let Some(word) = string(params, "scope", MAX_SEARCH_CHARS)? {
         st.scope = GlyphScope::parse(word).ok_or_else(|| format!("`scope` is \"glyph\", \"selected\", \"category\" or \"font\", not {word:?}"))?;
     }
@@ -1017,9 +1092,23 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
         st.shown = Shown::default();
     }
 
+    // A set of the person's is theirs alone: what it runs, how many steps it has and what a copy of it holds would tell of
+    // the file it came from.
+    if ["add", "remove", "clear", "title", "runSet", "openSet", "save", "savePath"].into_iter().any(|key| asked(params, key)) {
+        if !st.tells_set() {
+            if !st.set.is_empty() {
+                return Err(SET_NOT_YOURS.into());
+            }
+            st.set_title.clear();
+            st.set_args.clear();
+            st.set_requires.clear();
+        }
+        st.set_reader = Reader::here();
+    }
+
     // The sidebar's edits.
     if flag(params, "add")? == Some(true) {
-        let steps = set_steps(app, &st)?;
+        let steps = set_steps(app, &st.for_here())?;
         if st.set.len() + steps.len() > MAX_MACRO_STEPS {
             return Err(format!("an action set holds at most {MAX_MACRO_STEPS} steps"));
         }
@@ -1048,21 +1137,21 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let save = string(params, "save", MAX_MACRO_TEXT)?;
     let save_path = string(params, "savePath", MAX_MACRO_TEXT)?;
     if flag(params, "run")? == Some(true) {
-        run_action(app, &st)?;
+        run_action(app, &st.for_here())?;
         let command = spec.map_or("Action", |s| s.label);
-        st.status = format!("{command}: done");
+        st.say(format!("{command}: done"));
     } else if flag(params, "runSet")? == Some(true) {
-        run_set(app, &st)?;
-        let command = st.set_title();
-        st.status = format!("{command}: done");
+        run_set(app, &st.for_here())?;
+        let said = format!("{}: done", st.set_title());
+        st.say(said);
     } else if let Some(source) = string(params, "openSet", MAX_MACRO_TEXT)? {
         open_set(app, &mut st, source)?;
-        let name = &st.set_title;
-        st.status = format!("opened {name}");
+        let said = format!("opened {}", st.set_title);
+        st.say(said);
     } else if save.is_some() || save_path.is_some() {
         let r = save_set(app, &st, save, save_path, replace)?;
         let path = r.get("path").and_then(Value::as_str).unwrap_or("");
-        st.status = format!("saved {path}");
+        st.say(format!("saved {path}"));
     }
     st.generation = app.view.actions.generation + 1;
     app.view.actions = st;

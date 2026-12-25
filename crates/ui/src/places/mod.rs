@@ -57,11 +57,13 @@ use glyphcraft_engine::font_changes::FontChange;
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_engine::settings::UserSettings;
 use glyphcraft_tools::{Selection, ViewChange};
+use glyphcraft_window::{Action, State};
 use serde_json::{Value, json};
 
 use crate::app::{GlyphCraftApp, Msg, Preview, ViewMsg};
+use crate::control::OWN;
 use crate::shell::line_work::LinesNow;
-use edit::asked::{InUse, LineRow, Wish};
+use edit::asked::{LineRow, Wish};
 use edit::checks::repairs::{Pressed, Repairs};
 use edit::kern::groups::Regrouped;
 use follow::{Made, Then};
@@ -154,6 +156,11 @@ pub trait Place {
         let _ = (ui, cx);
     }
 
+    /// Told in every pass, before the middle is drawn: whether the right pane shows. In a narrow window an open one may not.
+    fn right_shows(&mut self, shows: bool) {
+        let _ = shows;
+    }
+
     /// The least width of a right pane that is one panel: it has the whole height, scrolls by itself and can have a bottom
     /// row ([`kit::panel::body_and_foot`]). `None` for a pane the window scrolls.
     fn right_panel(&self) -> Option<f32> {
@@ -205,16 +212,21 @@ pub trait Place {
         None
     }
 
-    /// The line in use and where it stands, for the place whose lines have places of their own on the axes. It is asked before
-    /// anything is laid out, as soon as the window read the font `doc`.
-    fn line(&self, doc: &Rc<Doc>) -> Option<InUse> {
-        let _ = doc;
-        None
+    /// What the state of the window has of the side, `second` for the second one: Edit keeps it to read. It is told before every call
+    /// that hands a [`PlaceCx`], and once the font changed.
+    fn see(&mut self, state: &State, second: bool) {
+        let _ = (state, second);
     }
 
-    /// Something outside the canvas asks for a place, or for a letter ([`Place::line`]).
+    /// Something outside the canvas asks for a place, or for a letter.
     fn lead(&mut self, wish: Wish, cx: &mut PlaceCx<'_>) {
         let _ = (wish, cx);
+    }
+
+    /// The side that is linked to this one went to a letter, which the state has wait here for the texts
+    /// ([`glyphcraft_window::edit::Waits::Letter`]).
+    fn go_with_linked(&mut self, cx: &mut PlaceCx<'_>) {
+        let _ = cx;
     }
 
     /// A key was pressed. `true` when it was for this place; the window's own keys come after. Delete and Backspace come only
@@ -301,6 +313,13 @@ pub trait Place {
         None
     }
 
+    /// Copy, Cut, Paste or Delete (`id`) was asked for with nothing named. `true` when the place holds something else
+    /// than a drawing or a text that the command is about, such as a kerning pair: it has done what there is to do.
+    fn edit_held(&mut self, id: &str, cx: &mut PlaceCx<'_>) -> bool {
+        let _ = (id, cx);
+        false
+    }
+
     /// Whether Paste goes to the caret of a text ([`Place::paste_text`]).
     fn takes_text(&self) -> bool {
         false
@@ -333,9 +352,10 @@ pub trait Place {
 
     /// The window read the font `doc`. Each place that shows makes ready here what it keeps for each font, before
     /// anybody asks for it. It is called whenever the window reads, also for a font that another one takes the place of before
-    /// the place shows it, so nothing of the font before may be lost here.
-    fn read(&mut self, doc: &Rc<Doc>, with: &Reads<'_>) {
+    /// the place shows it, so nothing of the font before may be lost here. Gives what the state is to have of the font.
+    fn read(&mut self, doc: &Rc<Doc>, with: &Reads<'_>) -> Option<FirstTexts> {
         let _ = (doc, with);
+        None
     }
 
     /// The window opens the place at a thing: a letter, or a value only this place understands (`PlaceCx::open`).
@@ -426,11 +446,6 @@ pub trait Place {
         Vec::new()
     }
 
-    /// The font `doc` has `now` under `name` in the place of `before`, noted by this place or by another one of the window.
-    fn noted(&mut self, doc: u64, name: &str, before: &Value, now: &Value) {
-        let _ = (doc, name, before, now);
-    }
-
     /// The place itself tells the app which letters and which master a command of the menus acts on; the window then does
     /// not point it at the letter one holds.
     fn points_itself(&self) -> bool {
@@ -479,9 +494,26 @@ pub struct Reads<'a> {
     pub settings: &'a UserSettings,
     /// The languages the person chose for the font.
     pub languages: Option<&'a [String]>,
-    /// Where the side stands, and the letter it shows: a text begins there that has neither.
+    /// Where the side stands: a text begins there that has no place.
     pub at: &'a Stand,
-    pub glyph: &'a Arc<str>,
+    /// The state of the window has texts of the font for this side.
+    pub has_texts: bool,
+}
+
+/// The texts of a font that Edit shows for the first time on a side, as [`Action::Texts`] takes them.
+pub struct FirstTexts {
+    texts: Vec<edit::texts::Text>,
+    /// What the font itself holds, which they were read from.
+    own: Option<Value>,
+    /// They are words nobody asked for.
+    given: bool,
+}
+
+impl FirstTexts {
+    fn of(self, doc: u64, second: bool) -> Action {
+        let FirstTexts { texts, own, given } = self;
+        Action::Texts { doc, second, texts, own, given }
+    }
 }
 
 /// What a person looked at in a place when they ask for a letter to be drawn ([`PlaceCx::open_in_edit`]).
@@ -570,11 +602,11 @@ pub struct PlaceCx<'a> {
     line: Option<LineRow>,
     /// Where this place stands on the axes; `view` is the font there.
     at: Stand,
-    /// As [`frame::sides::Side::visit`].
+    /// As [`glyphcraft_window::Desk::visit`].
     visit: u64,
     /// Where somebody asked for what is opened now, for Edit ([`Place::open`]).
     asked: Option<Stand>,
-    /// As [`frame::sides::Side::picked`].
+    /// As [`glyphcraft_window::Desk::picked`].
     picked: bool,
     /// The letter goes on to the side that is linked to this one.
     passes: bool,
@@ -680,17 +712,19 @@ impl PlaceCx<'_> {
     /// What an engine query says now. Commands that change something are refused: they go through [`PlaceCx::run`].
     /// It is worked out at each call, so keep what is costly by the font.
     pub fn query(&mut self, id: &str, params: &Value) -> Result<Value, String> {
-        if glyphcraft_engine::find_command(id).is_none_or(|spec| spec.journal) {
+        let Some(spec) = glyphcraft_engine::find_command(id).filter(|spec| !spec.journal) else {
             return Err(format!("`{id}` is no query"));
-        }
-        self.app.session.execute(id, params).map_err(|e| e.to_string())
+        };
+        let mut ask = || self.app.session.execute(id, params).map_err(|e| e.to_string());
+        // What shows is the person's, whoever acted last. Writing a file is an act.
+        if spec.writes_files { ask() } else { OWN.run(ask) }
     }
 
     /// Lays out short lines at one place on the axes, shaped as the font is now (`docs/engine-api.md` › Lines of text).
     /// Never waits for a font to be built: [`LinesNow::Building`] says to draw what [`PlaceCx::lines_before`] has, else
     /// plain letters, and to ask again in the next pass, which comes by itself.
     pub fn lines(&mut self, ask: &glyphcraft_engine::cmd::text_preview_lines::LinesAsk) -> Result<LinesNow, String> {
-        crate::app::timing::time("shape", || crate::shell::line_work::lines(self.app, ask))
+        crate::app::timing::time("shape", || OWN.run(|| crate::shell::line_work::lines(self.app, ask)))
     }
 
     /// The lines of `ask` while a font is built for them, as the last one built shapes them, so that joined letters stay
@@ -699,7 +733,7 @@ impl PlaceCx<'_> {
         &mut self,
         ask: &glyphcraft_engine::cmd::text_preview_lines::LinesAsk,
     ) -> Vec<Option<glyphcraft_textlayout::strings::StringLine>> {
-        glyphcraft_engine::cmd::text_preview_lines::lines_before(&mut self.app.session, ask).unwrap_or_default()
+        OWN.run(|| glyphcraft_engine::cmd::text_preview_lines::lines_before(&mut self.app.session, ask)).unwrap_or_default()
     }
 
     /// Fires `command` the way a menu does: it may open its dialog, and it acts on the letter and weight one holds (in
@@ -916,7 +950,8 @@ impl PlaceCx<'_> {
 
     fn go_to(&mut self, to: Stand, drag: bool) {
         let to = to.settled(&self.view.doc.font);
-        self.visit = frame::sides::new_visit();
+        // The state gives this number to the going, and another one to each further going in this call.
+        self.visit = self.app.view.state.next_id().max(self.visit.saturating_add(1));
         if self.line.is_some() {
             self.asks.push(Ask::Lead(Wish::Move { line: self.line, to: to.clone(), drag, visit: self.visit }));
         }
@@ -931,19 +966,15 @@ impl PlaceCx<'_> {
         }
     }
 
-    /// The canvas of Edit says which line is in use, and where it stands: all that is read and written through this value from
-    /// now on is of that line. `glyph` is the held letter; without one the letter stays.
-    pub(in crate::places) fn stands(&mut self, now: &InUse) {
-        self.line = Some(now.line);
-        self.at_place(now.at.clone());
-        if let Some(glyph) = &now.glyph {
+    /// The state of the window has `edit` of this side: all that is read and written through this value from now on is of the line in
+    /// use there, and the letter is the glyph one works on. Without one the letter stays.
+    pub(in crate::places) fn stands(&mut self, edit: &glyphcraft_window::edit::Edit) {
+        let (Some(line), Some(at)) = (edit.line_in_use(), edit.stand()) else { return };
+        self.line = Some(line);
+        self.at_place(at.clone());
+        if let Some(glyph) = edit.glyph().filter(|name| self.view.doc.font.glyph(name).is_some()) {
             self.show_letter(glyph);
         }
-    }
-
-    /// The held letter of Edit is another one, or was picked again: the side that is linked goes over to it.
-    pub(in crate::places) fn passes_letter(&mut self) {
-        self.passes = true;
     }
 
     /// Where the thing is to be opened that Edit is asked for ([`Place::open`]). It is said once.
@@ -1069,7 +1100,7 @@ impl PlaceCx<'_> {
 
 /// Nothing is selected or under way on the canvas.
 fn at_rest(app: &GlyphCraftApp) -> bool {
-    app.session.interaction().is_none() && app.tools.selection.is_empty() && !crate::canvas::text::text_mode(&app.view)
+    app.session.interaction().is_none() && app.view.selected().selection.is_empty() && !crate::canvas::text::text_mode(&app.view)
 }
 
 /// Sets `key` of a JSON object; does nothing to a value of another kind.

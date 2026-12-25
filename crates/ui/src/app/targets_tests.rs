@@ -12,6 +12,7 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::model::{Layer, Shape};
 use glyphcraft_geom::Point;
 use glyphcraft_tools::{Item, Selection};
+use glyphcraft_window::tabs::TabAct;
 use serde_json::{Value, json};
 
 use super::BATCH;
@@ -89,7 +90,7 @@ fn select_text(app: &mut GlyphCraftApp) {
     app.sent.push(Msg::View(ViewMsg::SelectTool(TEXT_TOOL)));
     app.drain();
     shell(app, "editView.setText", json!({"glyphs": ["A", "B", "C"]}));
-    assert!(app.view.text.text.set_layer(1, Some("bk")));
+    assert!(app.tab(TabAct::ItemLayers(vec![(1, Some("bk".into()))])));
     shell(app, "editView.setCursor", json!({"index": 0, "selectionLength": 2}));
 }
 
@@ -189,7 +190,7 @@ fn a_fired_command_changes_the_font_view_selection_only() {
     }
     // Commands on nodes or on one layer have no target there, whatever the glyph behind Font View has selected.
     let mut app = app();
-    app.tools.selection = Selection::from_items([Item::Point(0, 0), Item::Point(0, 1)]);
+    app.select(Selection::from_items([Item::Point(0, 0), Item::Point(0, 1)]));
     shell(&mut app, "fontView.show", json!({}));
     shell(&mut app, "fontView.setSelection", json!({"glyphs": ["B", "C"]}));
     let before = layers(&app);
@@ -310,7 +311,7 @@ fn paths_are_joined_whatever_anchor_is_selected() {
             app.session.execute("path.addRectangle", &square).unwrap();
         }
         app.session.execute("anchor.add", &json!({"glyph": "A", "layer": "m02", "name": "top", "x": 200, "y": 500})).unwrap();
-        app.tools.selection = Selection::from_items(chosen.clone());
+        app.select(Selection::from_items(chosen.clone()));
         app.drain();
         let union = app.models.palette.transform.boolean.clone().expect("paths to join").run("transform.booleanUnion", json!({}));
         app.run_now(union, false).unwrap();
@@ -343,7 +344,7 @@ fn a_placed_point_does_not_move_the_glyphs_of_the_font_view() {
 #[test]
 fn the_palette_acts_on_the_font_view_selection() {
     let mut app = app();
-    app.tools.selection = Selection::from_items([Item::Point(0, 0), Item::Point(0, 1)]);
+    app.select(Selection::from_items([Item::Point(0, 0), Item::Point(0, 1)]));
     app.drain();
     shell(&mut app, "fontView.show", json!({}));
     assert!(app.models.palette.transform.targets.is_none() && app.models.palette.fit_curve.targets.is_none());

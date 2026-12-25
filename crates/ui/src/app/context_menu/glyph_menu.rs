@@ -168,15 +168,15 @@ fn status_items(font: &Font, glyphs: &[String]) -> Vec<StatusItem> {
 /// The layer the Alt swatches colour: in the edit view for one glyph the layer it shows (the Layers panel's pick, else its
 /// layer of the current master); for several and in Font View the current master's.
 fn menu_layer(app: &GlyphCraftApp, font: &Font, glyphs: &[String]) -> Option<String> {
-    let layers = &app.view.layers;
+    let tab = app.view.tab();
     if !app.font_view_shows()
         && let [one] = glyphs
         && let Some(glyph) = font.glyph(one)
-        && let Some(layer) = masters::shown_layer(font, layers, glyph)
+        && let Some(layer) = masters::shown_layer(font, tab, glyph)
     {
         return Some(layer.id.clone());
     }
-    masters::current_master(font, layers).map(|m| m.id.clone())
+    masters::current_master(font, tab).map(|m| m.id.clone())
 }
 
 /// The messages `action` posts for the menu's glyphs.

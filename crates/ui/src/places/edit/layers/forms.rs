@@ -31,7 +31,16 @@ craft::ui::words! {
         scale: "glyphcraftLayerForms.scale" = "Scale";
         rotation: "glyphcraftLayerForms.rotation" = "Rotation";
         opacity: "glyphcraftLayerForms.opacity" = "Opacity";
-        trace: "glyphcraftLayerForms.trace" = "Trace Image\u{2026}";
+        /// The section of the settings for a trace.
+        trace: "glyphcraftLayerForms.traceSection" = "Trace";
+        trace_image: "glyphcraftLayerForms.traceImage" = "Trace Image";
+        /// How dark a point of the picture must be to count as ink.
+        threshold: "glyphcraftLayerForms.threshold" = "Threshold";
+        smoothness: "glyphcraftLayerForms.smoothness" = "Smoothness";
+        /// Why there is no outline to add.
+        not_found: "glyphcraftLayerForms.pictureNotFound" = "Picture not found";
+        nothing_dark: "glyphcraftLayerForms.nothingDark" = "Nothing dark enough";
+        too_detailed: "glyphcraftLayerForms.tooDetailed" = "Picture too detailed";
         crop: "glyphcraftLayerForms.crop" = "Crop Picture";
         replace: "glyphcraftLayerForms.replace" = "Replace Picture\u{2026}";
         edit_glyph: "glyphcraftLayerForms.editGlyph" = "Edit Glyph";
@@ -149,13 +158,14 @@ impl Layers {
                 CommandRef::with_params("image.setOpacity", params)
             });
         }
+        if let Some(picture) = glyph.layers.iter().find(|l| l.id == layer).and_then(|l| l.info.image.as_ref()) {
+            self.trace.section(ui, cx, &layer, picture, glyph.info.locked, &words);
+        }
         let pressed = Section::bare(ui, "picture.do", |ui| {
-            panel::buttons(ui, &[Button::new(words.trace.as_str()), Button::new(words.crop.as_str()).off(true), Button::new(words.replace.as_str())])
+            panel::buttons(ui, &[Button::new(words.crop.as_str()).off(true), Button::new(words.replace.as_str())])
         });
-        match pressed {
-            Some(0) => cx.run("glyph.autotraceImage", json!({ "glyphs": [&*held], "layer": layer })),
-            Some(2) => cx.fire(CommandRef::with_params("glyph.addImage", json!({ "glyphs": [&*held], "layer": layer }))),
-            _ => {}
+        if pressed == Some(1) {
+            cx.fire(CommandRef::with_params("glyph.addImage", json!({ "glyphs": [&*held], "layer": layer })));
         }
     }
 

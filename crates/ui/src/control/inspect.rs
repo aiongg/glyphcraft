@@ -64,7 +64,7 @@ fn inspect(app: &mut GlyphCraftApp, _: &Value) -> Result<Value, String> {
     state.insert("canvas".into(), json!({"zoom": canvas.zoom, "center": [canvas.center.x, canvas.center.y], "rect": rect}));
     state.insert("placed".into(), app.view.stands().map_or(Value::Null, place_of));
     state.insert("status".into(), json!(status));
-    state.insert("closing".into(), json!(format!("{:?}", app.closing)));
+    state.insert("closing".into(), app.closing.inspect(&app.session));
     state.insert("unsaved".into(), json!(app.has_unsaved_changes()));
     state.insert("pendingInput".into(), json!(pending));
     for add in INSPECT {

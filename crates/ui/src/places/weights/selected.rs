@@ -17,7 +17,7 @@ use crate::places::shared::store::View;
 /// Where a column stands. A master that lacks the letter is no drawing of it, and still the place is that master's.
 fn place_of(column: &Column, cx: &PlaceCx<'_>) -> Stand {
     let row = column.row.and_then(|row| cx.view.doc.weights.get(row));
-    Stand::of(row.unwrap_or(&column.weight)).settled(&cx.view.doc.font)
+    row.unwrap_or(&column.weight).stand().settled(&cx.view.doc.font)
 }
 
 impl Weights {
@@ -39,7 +39,7 @@ impl Weights {
     /// Selects a weight of the row.
     pub(super) fn select_weight(&mut self, row: usize, cx: &mut PlaceCx<'_>) {
         let Some(weight) = cx.view.doc.weights.get(row) else { return };
-        let (layer, place) = (weight.drawn.clone(), Stand::of(weight).settled(&cx.view.doc.font));
+        let (layer, place) = (weight.drawn.clone(), weight.stand().settled(&cx.view.doc.font));
         self.select(What::Drawing { place: place.clone(), layer }, place, true, cx);
     }
 

@@ -71,6 +71,7 @@ Nothing below L6 may depend on a UI toolkit. Everything from L0 to L6 builds for
 | L3 | `proof` | today (M12.1a: skeleton) | proof sheets: page layout and the SVG, HTML and PDF (pdf-writer) writers. Same-layer order: uses `render` and `tables` |
 | L3 | `render` | today (M3.2) | glyph layers and lines of glyphs to RGBA images and PNG (tiny-skia, nonzero fill): `ui.render`, Edit View's filled glyphs, coverage measures |
 | L4 | `tools` | today (M3.3: Select, Lasso Select, Hand, Zoom) | pointer tools: events in, commands and overlays out; hit testing, snapping, the selection and the Edit View keys |
+| L4 | `window` | today | the state of a window: for each open font and side the place on the axes, the letter, the texts, what is held in them and open inside that; the tabs with their master and layers; the selection. The actions that change it, the one function that applies them, and the one that brings it in line with a changed font. No UI toolkit, no fonts, no shaped text. Same-layer order: keeps the selection type of `tools` |
 | L5 | `engine-core` | today | the session-free parts of the engine: `EngineError`, command parameters, user settings, the edit clock and the panic guard. Same-layer order: `engine` builds on it and re-exports each at its old path |
 | L5 | `engine` | today | sessions, history, the command registry |
 | L5 | `editing` | today (H.draw.1) | editing state without a window: the edit target (glyph, layer, side, path focus) resolved against a font, the scene the tools work on, the command targets a selection supplies, and the selection's upkeep after edits. Same-layer order: builds on `engine` |
@@ -111,6 +112,16 @@ entries tagged by format family, each a property-list value with its spelling an
   same. A layer that goes as text takes `Layer::leave_axes`, and `Layer::join_axes` on the way back.
 - A file has positions as lists: `Font::as_file` is the font numbered 1, 2, 3 in the order of its lists, and a font is always
   serialized so.
+
+**Shapes, nodes, guides, notes and hints** (`crates/model/src/ids/shapes.rs`, [decision 0012](decisions/0012-ids-of-shapes-and-nodes.md)):
+
+- Each has an id while its document is open: `ShapeId`, and `NodeId` for a node, which counts within its layer. No file has them, and
+  `==` leaves them out.
+- The end of every edit numbers what has no id. A shape or node that was drawn anew gets the id of the one it stands for, by its place
+  or its index. So most commands do nothing for this. Decision 0012 lists the exceptions, such as a node of another layer that is put
+  into a path that stays (`Node::anew`).
+- `Kept` says where each node and shape of a layer is after an edit. Hints, instructions, corner components, links of guides and metric
+  lines, and stored selections name nodes by the numbers of the file, and are rewritten with it after each edit.
 
 **Planned (M1):** the full model of [`docs/spec/30-source-formats.md`](spec/30-source-formats.md)
 § Recommended model. In short ([decision 0003](decisions/0003-source-model.md)):
@@ -214,6 +225,9 @@ the toolbox (active tool, temporary tools on Space and Cmd+Space, key routing), 
 snapping and the selection model. Events arrive in font units with the view they were measured
 in, so tolerances given in screen points hold at every zoom. A tool sees the document as a
 `Scene`: one layer, its master's guides and metric lines, and its components' outlines.
+
+A `Selection` has the numbers of one drawing. To keep one while the font changes, take a `Held` from it (`crates/tools/src/held.rs`): it
+has the ids, and gives the numbers for the drawing there is then, without what is gone.
 
 ## History
 

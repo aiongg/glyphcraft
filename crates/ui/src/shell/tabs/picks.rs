@@ -8,11 +8,11 @@ use std::mem::swap;
 use std::sync::Arc;
 
 use glyphcraft_engine::font_changes::FontChange;
-use glyphcraft_engine::hinting::{TtInstruction, tt_instructions};
-use glyphcraft_engine::model::Font;
+use glyphcraft_engine::hinting::tt_instruction_ids;
+use glyphcraft_engine::model::{Font, ShapeId};
 
 use crate::app::ViewState;
-use crate::app::carry::{Names, rows_after};
+use crate::app::carry::Names;
 use crate::app::models::kerning_window::AllRows;
 use crate::canvas::hinting::SelectedInstructions;
 use crate::shell::kerning_window::{row_id, split_id};
@@ -32,8 +32,6 @@ pub(super) struct Picks {
     previewed: Option<(String, String)>,
     opened_with: Option<(String, BTreeMap<String, f64>)>,
     group: Option<String>,
-    /// The masters of picked layers.
-    homes: BTreeMap<String, String>,
     shape_order: Option<String>,
     bitmap_glyph: Option<String>,
     bitmap_strike: Option<(u16, u8)>,
@@ -53,7 +51,6 @@ impl Picks {
         swap(&mut self.previewed, &mut view.kerning_tools.preview.selected);
         swap(&mut self.opened_with, &mut view.kerning_tools.preview.opened_with);
         swap(&mut self.group, &mut view.kerning_tools.groups.group);
-        swap(&mut self.homes, &mut view.layers.homes);
         swap(&mut self.shape_order, &mut view.shape_order.glyph);
         swap(&mut self.bitmap_glyph, &mut view.bitmap_editor.glyph);
         swap(&mut self.bitmap_strike, &mut view.bitmap_editor.strike);
@@ -92,23 +89,23 @@ impl Picks {
         self.spaced = None;
     }
 
-    /// An instruction has no id: it is a place in the list of its layer.
+    /// An instruction is picked by its place in the list of its layer, and found by its id.
     fn carry_instructions(&mut self, change: &FontChange, names: &Names<'_>) {
         let picked = &mut self.instructions;
         if picked.instructions.is_empty() {
             return;
         }
-        let list = |font: &Font, glyph: &str| -> Vec<TtInstruction> {
+        let list = |font: &Font, glyph: &str| -> Vec<ShapeId> {
             let layer = font.glyph(glyph).and_then(|glyph| glyph.layers.iter().find(|layer| layer.id == picked.layer));
-            let list = layer.and_then(|layer| tt_instructions(layer).ok()).unwrap_or_default();
-            list.into_iter().map(|(_, instruction)| instruction).collect()
+            layer.map(tt_instruction_ids).unwrap_or_default()
         };
         let old = list(&change.before, &picked.glyph);
         let name = names.new_name(&picked.glyph).unwrap_or(&picked.glyph).to_string();
         let new = list(&change.after, &name);
         picked.glyph = name;
         if old != new {
-            picked.instructions = rows_after(std::mem::take(&mut picked.instructions), change, &old, &new);
+            let ids: BTreeSet<ShapeId> = picked.instructions.iter().filter_map(|at| old.get(*at)).copied().filter(|id| !id.is_none()).collect();
+            picked.instructions = new.iter().enumerate().filter(|(_, id)| ids.contains(id)).map(|(at, _)| at).collect();
         }
     }
 }

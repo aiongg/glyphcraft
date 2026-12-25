@@ -34,8 +34,8 @@ fn window(linked: bool) -> TestApp {
         .unwrap();
     t.frames(2);
     go(&mut t, json!({"place": "edit", "glyph": "n", "axes": {"wght": 100, "opsz": 18}}));
-    t.app.places.as_mut().unwrap().beside(Some(("weights", Beside::Right)));
-    t.app.places.as_mut().unwrap().link(linked);
+    t.beside(Some(("weights", Beside::Right)));
+    t.link(linked);
     t.frames(3);
     t
 }
@@ -319,8 +319,8 @@ fn choosing_the_master_of_the_line_shows_that_one() {
     for second in [false, true] {
         let mut t = window(true);
         go(&mut t, json!({"place": "weights", "view": "masters"}));
-        t.app.places.as_mut().unwrap().beside(Some(("edit", Beside::Right)));
-        t.app.places.as_mut().unwrap().link(true);
+        t.beside(Some(("edit", Beside::Right)));
+        t.link(true);
         go(&mut t, json!({"place": "edit", "second": true, "glyph": "n", "axes": {"wght": 100, "opsz": 18}}));
         go(&mut t, json!({"place": "weights", "view": "masters", "master": "m06"}));
         t.frames(4);
@@ -335,7 +335,7 @@ fn choosing_the_master_of_the_line_shows_that_one() {
         t.frames(4);
         let sizes = sizes(&mut t);
         assert!(!sizes.is_empty() && !sizes.contains(&"72".to_string()), "second: {second}, {sizes:?}");
-        assert_eq!(t.app.places.as_ref().unwrap().stand_of(true).unwrap().values(), [100.0, 18.0]);
+        assert_eq!(t.app.places.as_ref().unwrap().stand_of(&t.app.view.state, true).unwrap().values(), [100.0, 18.0]);
     }
 }
 
@@ -346,8 +346,8 @@ fn properties_shows_the_master_that_is_selected() {
     let mut t = window(true);
     // Masters stands at the left, where its Properties shows.
     go(&mut t, json!({"place": "weights", "view": "masters"}));
-    t.app.places.as_mut().unwrap().beside(Some(("edit", Beside::Right)));
-    t.app.places.as_mut().unwrap().link(true);
+    t.beside(Some(("edit", Beside::Right)));
+    t.link(true);
     go(&mut t, json!({"place": "edit", "second": true, "glyph": "n", "axes": {"wght": 100, "opsz": 18}}));
     let at = |t: &TestApp, id: &str| {
         let font = t.app.session.font().unwrap();
@@ -357,7 +357,7 @@ fn properties_shows_the_master_that_is_selected() {
     t.frames(4);
     let places = t.app.places.as_ref().unwrap();
     assert_eq!(
-        (places.first.place, places.edits(true), places.stand_of(true).unwrap().values()),
+        (places.first.place, places.edits(true), places.stand_of(&t.app.view.state, true).unwrap().values()),
         ("weights", true, &[100.0, 18.0][..]),
         "no line moved"
     );

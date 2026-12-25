@@ -71,6 +71,7 @@ pub(crate) fn reach(msg: &Msg) -> Reach {
         Msg::View(view) => match view {
             ViewMsg::SelectForNext(_) | ViewMsg::SelectGlyph(_) => Reach::Font,
             ViewMsg::SelectTool(_)
+            | ViewMsg::Agents(_)
             | ViewMsg::ToolsLastUsed(_)
             | ViewMsg::TogglePanel(_)
             | ViewMsg::LayerMenu(None)
@@ -141,7 +142,7 @@ fn command_reach(command: &CommandRef) -> Reach {
 
 /// The messages that wait, in the order they run.
 pub(crate) fn waiting(app: &GlyphCraftApp) -> impl Iterator<Item = &Msg> {
-    app.posted.iter().map(|posted| &posted.msg).chain(&app.sent)
+    app.posted.iter().map(|posted| &posted.msg).chain(&app.sent).chain(&app.control.pressed)
 }
 
 /// Whether no message waits.

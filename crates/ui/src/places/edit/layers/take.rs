@@ -48,7 +48,7 @@ fn changed(saved: &Font, glyph: &Glyph) -> Vec<String> {
 /// The points one chose, as far as the version `from` of the drawing `own` has the same ones: the letter is made of as many
 /// shapes there, and those of the points have the same points. `None` when it has not, or nothing is chosen.
 pub fn points(cx: &mut PlaceCx<'_>, glyph: &Glyph, own: &Layer, saved: Option<&Font>, from: &str) -> Option<Points> {
-    if cx.old_window().view.edit_background {
+    if cx.old_window().view.edits_background() {
         return None;
     }
     let font = Arc::clone(&cx.view.doc.font);
@@ -57,7 +57,7 @@ pub fn points(cx: &mut PlaceCx<'_>, glyph: &Glyph, own: &Layer, saved: Option<&F
         return None;
     }
     let version = if from == SAVED { saved?.glyph(&glyph.name)?.layer(&own.id)? } else { glyph.layers.iter().find(|l| l.id == from)? };
-    let selection = &cx.old_window().tools.selection;
+    let selection = &cx.old_window().view.selected().selection;
     let path = |layer: &Layer, shape: usize| match layer.shapes.get(shape) {
         Some(Shape::Path(path)) => Some(path.clone()),
         _ => None,

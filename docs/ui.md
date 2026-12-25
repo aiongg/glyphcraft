@@ -71,8 +71,9 @@ queries through `Session::query`, which refuses edits.
    - it is whole: a value in a sentence is a placeholder (`template "…" = "{name} is locked"`, filled with `fill`), a
      count is a `count` word (`"{n} glyph" | "{n} glyphs"`). Never join a word and a value with `format!`;
    - a name from a table of the app or the engine (a command, a check, a setting, a parameter) goes through
-     `Tongue::of(ui).name(…)`, a finished message through `Tongue::of(ui).message(…)`, and the error of a command
-     through `plain_text::refusal(&tongue, …)`. Code without a `Ui` has `app.tongue`;
+     `Tongue::of(ui).name(…)`, a finished message of the window through `Tongue::of(ui).message(…)`, and an error, a
+     warning or a note of the engine through `plain_text::refusal(&tongue, …)`, inside a sentence or behind a colon
+     through `plain_text::reason(&tongue, …)`. Code without a `Ui` has `app.tongue`;
    - only what is drawn is translated. A word in a command's parameters, in the `label` of a `command.batch`, in a
      comparison, in an `Id` or in what the app keeps is the English: `KerningWords::english().pair`;
    - names out of the font, tags, keys, paths and file formats go through neither.
@@ -211,18 +212,21 @@ to a command, a projection, the close decision) is a plain test on `GlyphCraftAp
   not closable, then one tab per Edit View tab, titled by its first glyphs. The document area is Font View while its
   tab shows, else the canvas. Font View is a tab of this strip and no dock panel, as in
   the reference, where Cmd+Alt+1 shows it as the first tab; tabs in the dock would have needed a `PanelId` per tab
-  and would let a tab dock beside another, which the reference does not do. `ViewState::tabs`
-  (`shell/tabs.rs`, `EditTabs`) holds the tabs, the showing one (`None`: Font View) and the closed ones (at most
-  `MAX_CLOSED_TABS`; at most `MAX_TABS` open). The edit-view fields of `ViewState` (`glyph`, `canvas`, `text`'s text,
-  layout options and features, `layers`' master, picked layers and row selection, `edit_background`,
-  `preview.area_open`) and the selection in `GlyphCraftApp::tools` are the *live* tab's: the showing tab, or while
-  Font View shows, the tab shown last. The other tabs keep their copy in `EditTab::state`, and `tabs::show` swaps
-  the two, so projections, the canvas and the tools read the live fields and never look at tabs. Code that opens
+  and would let a tab dock beside another, which the reference does not do. What the tabs show is
+  part of the state of the window (`glyphcraft_window::tabs::Tabs`), for every open font: of each tab the glyph, the text, the
+  master, the picked layers and rows and the edited side, further the showing tab (`None`: Font View), the closed ones (at most
+  `MAX_CLOSED_TABS`; at most `MAX_TABS` open) and Font View's selected glyphs. `ViewState::tabs` reads those of the font that
+  shows and `ViewState::tab` the *live* one: the showing tab, or while Font View shows, the tab shown last.
+  `GlyphCraftApp::tab` with a `TabAct` is the only way to change them. What is selected in the drawing is part of a tab too:
+  `ViewState::selected` reads it, and `GlyphCraftApp::select`, `focus`, `select_image` and `edit_selected` change it. The state
+  holds it by ids and works the numbers out again after each change of the font. How a tab is seen is beside the state: `canvas`,
+  `text`'s layout options and features and `preview.area_open` of `ViewState`, and what `GlyphCraftApp::tools` remembers of the
+  selection around the undo steps, are the live tab's, and `TabViews` (`shell/tabs.rs`) keeps them for the others; `tabs::show_live` exchanges the two. Code that opens
   glyphs for editing calls `tabs::edit_glyphs` (the tab holding exactly those glyphs, else a new one),
   `tabs::open_glyphs` (always a new tab) or `tabs::show_glyph` (the live tab); `app.font_view_shows()` says whether
   Font View is the showing tab. Each open document has its own tab set (`tabs::follow_document`, run when a
-  command or the drain may have switched the active document): the live tab's state goes back into its tab, the set is
-  put away for its document, and the new document's set comes back with its live tab made live. A window, and each
+  command or the drain may have switched the active document): it shows the tabs of the active
+  document and exchanges what is picked beside them. A window, and each
   document opened into it, opens on Font View with no Edit View tab; a closed document's tabs are dropped. What is
   picked in a panel or window beside the tabs goes along with them: a new field of `ViewState` that names something in
   the font is one more line in `shell/tabs/picks.rs`. What is open over the canvas or half done with the pointer ends
@@ -230,9 +234,9 @@ to a command, a projection, the close decision) is a plain test on `GlyphCraftAp
   the edit view start from `GlyphCraftApp::with_edit_tab` (and `TestApp`, which uses it): the app with one Edit View tab
   showing the font's first glyph. `shell/tabs/upkeep.rs` keeps the tabs in step with the document: File › Open (and a
   URL that opens a file) adds a tab per display string behind Font View, Save and Save As write the open tabs into
-  the display strings first, and with each change of the font renamed glyphs keep their places in the tabs and removed
-  glyphs leave them (a tab left without glyphs closes and is forgotten), also in the tabs of a document that is not in front.
-  `app/carry.rs` hands it the changes, which the engine tells (`docs/engine-api.md`, "What a change did"): a command, Undo and
+  the display strings first. With each change of the font renamed glyphs keep their places in the tabs and removed
+  glyphs leave them (a tab left without glyphs closes and is forgotten), also in the tabs of a document that is not in front:
+  `Action::Changed` does that. `app/carry.rs` hands on the changes, which the engine tells (`docs/engine-api.md`, "What a change did"): a command, Undo and
   Redo, a script and a file read again are all the same to it. Cmd+Alt+2 to Cmd+Alt+9 show tabs 2 to 9 (numbered shortcuts, below).
 - **Numbered shortcuts.** A shortcut that stands for a numbered series runs one command with the number as a
   parameter: Cmd+1 to Cmd+9 run `view.selectMaster {master}`, Cmd+Alt+2 to Cmd+Alt+9 run `view.showTab {index}`.
@@ -276,14 +280,15 @@ to a command, a projection, the close decision) is a plain test on `GlyphCraftAp
   lists: `complete` puts the one selected node, segment, contour or guide into the parameters (`with_targets` calls it),
   and `refusal` says why the row is greyed out and why a shortcut refuses. A command that needs one word gets a row per
   word (`app/menu_variants.rs`: Same Width and Same Height). The status line and dialogs show a failed command's
-  message through `app/plain_text.rs`, which names the command by its label.
+  message through `app/plain_text.rs`, which names the command by its label, puts names in backticks into quotation
+  marks and begins a message of its own with a capital.
 - **Edit View controls.** While an Edit View tab shows, the status bar holds the Preview Area button after the
   Features menu and, at its end, the writing direction, kerning mode and zoom controls (`panels/edit_bar.rs`), read
   from the live tab each frame (`shell::bars::edit_state`).
 - **Tools.** The slot holds `canvas::tools::bridge::ToolBridge`. It posts the canvas's press, drags,
   hover and keys as `Msg::Tool`; `drain` runs `glyphcraft_tools::Toolbox` on them
   (`canvas/tools/apply.rs`) and applies its answer before the next message, so each event sees what
-  the one before it did. The selection lives in `GlyphCraftApp::tools` (the engine never stores it);
+  the one before it did. The selection is part of the tab in the state of the window (the engine never stores it);
   the selection and the tool's overlays paint as layers (`canvas/tools/overlays.rs`). A menu or key
   command run without parameters gets its targets from the selection (`canvas/tools/targets.rs`).
 - **Space Center preview.** `panels/space_center/preview.rs` is a second craft `Canvas` whose document is the laid-out

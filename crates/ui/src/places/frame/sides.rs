@@ -1,88 +1,26 @@
-//! Where each side of the window stands on the axes, and the letter it shows ([`Side`]).
+//! Where each side of the window stands on the axes, and the letter it shows.
 //!
-//! A side that shows Edit stands where its line in use does, and Edit itself is asked for that ([`Places::in_use`]). Every other
-//! screen of a side stands at the side's own place, unless it is linked: then the place is that of the side [`Places::owner`]
-//! names. The letter is always the side's own; linked sides follow each other by a call, never by comparing.
+//! The state of the window has both, for each font and side ([`Desk`]), and changes them by the actions that are sent from here
+//! and from [`Places::with_place`]. While a side shows Edit, they are those of its line in use, which the state has as well.
 //!
 //! | Wish | Call |
 //! |---|---|
 //! | The font where a side stands, and the letter there | [`Places::view_of`], [`Places::glyph_of`] |
-//! | Another screen, link, arrangement: nobody's place jumps | [`Places::hand_over`] |
+//! | Another screen, link, arrangement: nobody's place jumps | [`Places::arranged`] after it |
 //! | Another place, for the strip and commands | [`Places::move_to`] |
-//! | The canvas may have another line in use since | [`Places::note_line`] |
+//! | The Edit of a linked side holds the letter that was picked on the other one | [`Places::go_with_linked`] |
 
-use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
+use glyphcraft_window::edit::{Edit, Waits};
+use glyphcraft_window::{Action, Desk, Layout, Shown, State};
 use serde_json::Value;
 
-use super::{EDIT, Places, Slot};
+use super::{EDIT, Places, Slot, notes};
 use crate::app::GlyphCraftApp;
-use crate::places::edit::asked::{InUse, Wish};
-use crate::places::shared::doc::Doc;
 use crate::places::shared::scripts::first_letter;
 use crate::places::shared::stand::Stand;
 use crate::places::shared::store::View;
-
-/// A number for going to a place on the axes. None is given twice.
-pub(in crate::places) fn new_visit() -> u64 {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    NEXT.fetch_add(1, Ordering::Relaxed)
-}
-
-/// Where the screens of a side stand, and the letter they show. While Edit shows, both are what it said last
-/// ([`Places::note_line`]).
-#[derive(Clone, Debug)]
-pub struct Side {
-    /// Counts while the side owns its place ([`Places::owner`]).
-    at: Stand,
-    /// Which going to a place led there. Only [`Side::go`] changes either.
-    visit: u64,
-    pub glyph: Arc<str>,
-    /// A person picked this one letter here, so that Edit opens it when one goes there by the bar.
-    pub picked: bool,
-}
-
-impl Default for Side {
-    fn default() -> Self {
-        Side { at: Stand::default(), visit: new_visit(), glyph: "".into(), picked: false }
-    }
-}
-
-impl Side {
-    pub fn at(&self) -> &Stand {
-        &self.at
-    }
-
-    /// The number of the going there ([`new_visit`]): somebody who goes elsewhere and back gets another one. A place that is
-    /// carried along with a change of the font keeps it.
-    pub fn visit(&self) -> u64 {
-        self.visit
-    }
-
-    /// The side stands at `to`. `visit`: somebody went there; without it, the place was carried along.
-    pub(in crate::places) fn go(&mut self, to: Stand, visit: Option<u64>) {
-        (self.at, self.visit) = (to, visit.unwrap_or(self.visit));
-    }
-
-    /// The window read the font `doc` after `old`: the side stays inside it.
-    pub fn read(&mut self, old: Option<&Rc<Doc>>, doc: &Doc) {
-        match old.filter(|old| old.id == doc.id) {
-            None => {
-                self.go(Stand::home(&doc.font), Some(new_visit()));
-                self.picked = false;
-            }
-            Some(old) if !Arc::ptr_eq(&old.font.masters, &doc.font.masters) || !old.font.axes.shares(&doc.font.axes) => {
-                self.go(self.at.carried(&old.font, &doc.font), None);
-            }
-            Some(_) => {}
-        }
-        if doc.font.glyph(&self.glyph).is_none() {
-            (self.glyph, self.picked) = (first_letter(doc).unwrap_or_else(|| "".into()), false);
-        }
-    }
-}
 
 fn has(at: &Value, key: &str) -> bool {
     at.get(key).is_some_and(|value| !value.is_null())
@@ -112,149 +50,135 @@ impl Places {
         self.on_second && self.second.is_some()
     }
 
-    /// The side whose place counts for what shows on a side, `true` for the second. A side that shows Edit has its own, that of
-    /// a line. Another one that is linked has none: it stands where the other side does if that shows Edit, else where the first
-    /// one does. A side that shows nowhere for the moment (`Arrangement::bare`) counts as well, so that nothing changes hands
-    /// when it is hidden.
+    /// What the window shows where. A side that shows nowhere for the moment (`Arrangement::bare`) counts as well, so that nothing
+    /// changes hands when it is hidden.
+    pub(super) fn layout(&self) -> Layout {
+        let shown = |slot: &Slot| if slot.place == EDIT { Shown::Edit } else { Shown::Screen };
+        Layout { first: shown(&self.first), second: self.second.as_ref().map(shown), linked: self.linked() }
+    }
+
+    /// The side whose place counts for what shows on a side ([`Layout::owner`]), `true` for the second.
     pub fn owner(&self, second: bool) -> bool {
-        if self.second.is_none() {
-            return false;
-        }
-        if !self.linked() || self.edits(second) { second } else { self.edits(!second) && !second }
+        self.layout().owner(second)
     }
 
-    /// The line in use in the Edit of a side, also while that is hidden. `None` while it has no lines of this font.
-    pub(in crate::places) fn in_use(&self, second: bool) -> Option<InUse> {
-        self.slot(second)?.made.get(EDIT)?.line(self.doc.as_ref()?)
-    }
-
-    /// The line whose place a side has.
-    fn shown_line(&self, second: bool) -> Option<InUse> {
-        self.in_use(second).filter(|_| self.edits(second))
+    /// What the state has of a side in the font that shows: of the first one where there is no second. `None` while no font is open.
+    pub(in crate::places) fn desk<'a>(&self, state: &'a State, second: bool) -> Option<&'a Desk> {
+        Some(state.doc(self.doc.as_ref()?.id)?.desk(second && self.second.is_some()))
     }
 
     /// The font where a side stands. `None` while none is open.
-    pub fn view_of(&self, second: bool) -> Option<View> {
-        self.view_at(&self.stand_of(second)?)
+    pub fn view_of(&self, state: &State, second: bool) -> Option<View> {
+        self.view_at(&self.stand_of(state, second)?)
     }
 
     /// Whether a side goes to Edit from a screen to open the letter that was picked there, since `at` names nothing.
-    pub(super) fn opens_pick(&self, second: bool, at: &Value) -> bool {
-        let picked = self.slot(second).is_some_and(|slot| slot.place != EDIT && slot.side.picked);
-        picked && !names(at) && !has(at, "line")
+    pub(super) fn opens_pick(&self, state: &State, second: bool, at: &Value) -> bool {
+        let screen = self.slot(second).is_some_and(|slot| slot.place != EDIT);
+        screen && self.desk(state, second).is_some_and(Desk::picked) && !names(at) && !has(at, "line")
     }
 
     /// The font where a side stands once it shows `place` at `at` ([`Places::go_at`]) and nobody names a place on the axes. Edit
     /// goes on where it was left, unless it is to open something, or never showed in this font. A second side that is still to
     /// come begins where the first one stands.
-    pub(in crate::places) fn view_there(&self, second: bool, place: &str, at: &Value) -> Option<View> {
+    pub(in crate::places) fn view_there(&self, state: &State, second: bool, place: &str, at: &Value) -> Option<View> {
         if self.slot(second).is_none() {
-            return self.view_of(false);
+            return self.view_of(state, false);
         }
-        let left = self.in_use(second).filter(|_| place == EDIT && !names(at) && !self.opens_pick(second, at));
-        left.map_or_else(|| self.view_of(second), |line| self.view_at(&line.at))
+        let left = self.desk(state, second).and_then(Desk::edit).filter(|_| place == EDIT && !names(at) && !self.opens_pick(state, second, at));
+        left.and_then(Edit::stand).map_or_else(|| self.view_of(state, second), |at| self.view_at(at))
     }
 
     /// The place of a side on the axes.
-    pub(in crate::places) fn stand_of(&self, second: bool) -> Option<Stand> {
-        let owner = self.owner(second);
-        let line = self.shown_line(owner).map(|line| line.at);
-        line.or_else(|| Some(self.slot(owner)?.side.at.clone()))
+    pub(in crate::places) fn stand_of(&self, state: &State, second: bool) -> Option<Stand> {
+        let (at, font) = (self.desk(state, second)?.at(), &self.doc.as_ref()?.font);
+        // The font that was read last can be from before a change that the state has heard of: a master is where it stands there.
+        let there = at.master().and_then(|id| Stand::at_master(font, id));
+        Some(there.unwrap_or_else(|| at.clone()))
     }
 
     /// The letter of a side: in Edit the held one. That of the first side where there is no second.
-    pub fn glyph_of(&self, second: bool) -> Arc<str> {
-        let line = self.shown_line(second).and_then(|line| line.glyph);
-        line.unwrap_or_else(|| Arc::clone(&self.slot(second).unwrap_or(&self.first).side.glyph))
-    }
-
-    /// The letter a side passes on to the one that is linked: in Edit the one in the line, also while another glyph is open inside
-    /// it.
-    fn letter_of(&self, second: bool) -> Arc<str> {
-        self.shown_line(second).and_then(|line| line.letter).unwrap_or_else(|| self.glyph_of(second))
-    }
-
-    /// Notes what the Edit of a side says of its line in use. The side has that once another screen takes the place of Edit, and
-    /// learns here that somebody went to another place, by its number.
-    ///
-    /// `visit`: the number that was given for this going already. `carried`: only the font changed since the last time.
-    pub(super) fn note_line(&mut self, second: bool, visit: Option<u64>, carried: bool) {
-        let Some(now) = self.shown_line(second) else { return };
-        let Some(slot) = self.slot_mut(second) else { return };
-        let visit = visit.or_else(|| (!carried && now.at != slot.side.at).then(new_visit));
-        slot.side.go(now.at, visit);
-        if let Some(glyph) = now.glyph {
-            slot.side.glyph = glyph;
-        }
+    pub fn glyph_of(&self, state: &State, second: bool) -> Arc<str> {
+        self.desk(state, second).map_or_else(|| "".into(), |desk| Arc::clone(desk.glyph()))
     }
 
     /// Makes a change of what the window shows where, and has every side stand and show the letter it did before. A side that is
     /// new begins as the first one was. An Edit keeps what it had, whatever the screen in its place showed.
-    pub(in crate::places) fn hand_over<R>(&mut self, change: impl FnOnce(&mut Places) -> R) -> R {
-        let was = |places: &Places, second: bool| {
-            let slot = places.slot(second)?;
-            let visit = places.slot(places.owner(second))?.side.visit;
-            // What Edit held is no pick of the screen after it.
-            let picked = slot.side.picked && slot.place != EDIT;
-            Some(Side { at: places.stand_of(second)?, visit, glyph: places.glyph_of(second), picked })
-        };
-        let (first, other) = (was(self, false), was(self, true));
+    pub(in crate::places) fn hand_over<R>(&mut self, app: &mut GlyphCraftApp, change: impl FnOnce(&mut Places) -> R) -> R {
         let out = change(self);
-        let Some(first) = first.filter(|_| self.doc.is_some()) else { return out };
-        // By which side it is: an arrangement makes both anew.
-        if let Some(slot) = &mut self.second {
-            slot.side = other.unwrap_or_else(|| first.clone());
-        }
-        self.first.side = first;
-        for second in [false, true] {
-            self.note_line(second, None, false);
-        }
+        self.arranged(app, false);
         out
     }
 
-    /// Links the second side to the first one, or lets it stand by itself where it is. A screen takes the letter of the side it
-    /// is linked to. Of two that show Edit, [`Places::pass_letter`] leads the second one.
-    pub fn link(&mut self, on: bool) {
-        self.hand_over(|places| {
-            if let Some(setup) = &mut places.window.second {
-                setup.linked = on;
+    /// Tells the state what the window shows where now. This alone writes `app.view.layout`. `links`: somebody linked the sides.
+    pub(super) fn arranged(&mut self, app: &mut GlyphCraftApp, links: bool) {
+        let layout = self.layout();
+        let before = std::mem::replace(&mut app.view.layout, layout);
+        let second_is_new = before.second.is_none() && layout.second.is_some();
+        // The state lets go of the texts of a second side that is gone, but for those that a font refuses. That is said as the side goes
+        // and before each save, and not whenever something else shows.
+        let (refused, told) = if layout.second.is_none() { notes::give_second(app) } else { (Vec::new(), None) };
+        if let Some(told) = told.filter(|_| before.second.is_some()) {
+            notes::say(app, told);
+        }
+        app.act(&Action::Arranged { second_is_new, links, refused });
+    }
+
+    /// Links the second side to the first one, or lets it stand by itself where it is. The second side takes the letter of the first
+    /// one, unless it alone shows Edit: then the first one takes its letter.
+    pub fn link(&mut self, app: &mut GlyphCraftApp, on: bool) {
+        if let Some(setup) = &mut self.window.second {
+            setup.linked = on;
+        }
+        self.arranged(app, on);
+        if on {
+            [false, true].into_iter().for_each(|second| self.go_with_linked(app, second, None));
+        }
+    }
+
+    /// The side that is linked to the screen `from` goes over to the letter that was picked there. Edit passes on its own letter by
+    /// itself.
+    pub(super) fn pass_letter(&self, app: &mut GlyphCraftApp, from: bool) {
+        let (Some(doc), Some(desk)) = (&self.doc, self.desk(&app.view.state, from)) else { return };
+        let action = Action::Glyph { doc: doc.id, second: from, glyph: Arc::clone(desk.glyph()), one: desk.picked(), passes: true };
+        app.act(&action);
+    }
+
+    /// The letter of the linked side that waits for the texts of the Edit that a side shows.
+    pub(super) fn letter_for(&self, state: &State, second: bool) -> Option<Arc<str>> {
+        let edit = self.desk(state, second).filter(|_| self.edits(second))?.edit()?;
+        if let Some(Waits::Letter(name)) = edit.waits() { Some(Arc::clone(name)) } else { None }
+    }
+
+    /// Has the Edit of a side hold the letter that waits there, where its texts are shaped, unless it is the one that waited `before`.
+    pub(super) fn go_with_linked(&mut self, app: &mut GlyphCraftApp, second: bool, before: Option<Arc<str>>) {
+        let waits = self.letter_for(&app.view.state, second);
+        if waits.is_some() && waits != before {
+            self.with_place(app, second, EDIT, |made, cx| made.go_with_linked(cx));
+        }
+    }
+
+    /// A side whose letter the font does not have, as one of a font that shows for the first time, shows the first one. An Edit that
+    /// has a letter says itself what it shows.
+    pub(super) fn first_letters(&self, app: &mut GlyphCraftApp) {
+        let Some(doc) = &self.doc else { return };
+        for second in [false, true] {
+            let Some(desk) = app.view.state.doc(doc.id).map(|state| state.desk(second)) else { continue };
+            let named = self.edits(second) && desk.edit().and_then(Edit::glyph).is_some();
+            if !named
+                && doc.font.glyph(desk.glyph()).is_none()
+                && let Some(glyph) = first_letter(doc)
+            {
+                app.act(&Action::Glyph { doc: doc.id, second, glyph, one: false, passes: false });
             }
-        });
-        if on && self.second.is_some() {
-            self.pass_to_screen(!self.edits(false) && self.edits(true));
-        }
-    }
-
-    /// The screen on the other side goes over to the letter that the side `from` shows ([`Places::letter_of`]). `false` where that side shows Edit.
-    fn pass_to_screen(&mut self, from: bool) -> bool {
-        if self.edits(!from) {
-            return false;
-        }
-        let picked = !self.edits(from) && self.slot(from).is_some_and(|slot| slot.side.picked);
-        let glyph = self.letter_of(from);
-        if let Some(other) = self.slot_mut(!from) {
-            (other.side.glyph, other.side.picked) = (glyph, picked);
-        }
-        true
-    }
-
-    /// The other side goes over to the letter that the side `from` shows, if it is linked to it: an Edit where one of its lines
-    /// has the letter.
-    pub(super) fn pass_letter(&mut self, app: &mut GlyphCraftApp, from: bool) {
-        if self.second.is_some() && self.linked() && !self.pass_to_screen(from) {
-            self.lead(app, !from, Wish::Follow(self.letter_of(from)));
         }
     }
 
     /// The place of a side is `to` from now on. A line of Edit stays where it is.
-    pub(super) fn stand_side(&mut self, second: bool, to: Stand) {
+    pub(super) fn stand_side(&self, app: &mut GlyphCraftApp, second: bool, to: Stand) {
         let owner = self.owner(second);
-        let to = match &self.doc {
-            Some(doc) if !self.edits(owner) => to.settled(&doc.font),
-            _ => return,
-        };
-        if let Some(slot) = self.slot_mut(owner) {
-            slot.side.go(to, Some(new_visit()));
+        if let Some(doc) = self.doc.as_ref().filter(|_| !self.edits(owner)) {
+            app.act(&Action::Go { doc: doc.id, second: owner, to, visit: None });
         }
     }
 

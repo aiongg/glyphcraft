@@ -85,7 +85,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{scope: 'font'|'master'|'instance', target?: id|name|index or targets?: [id|name|index] (one of them required below the font), keys?: [string], rows?: [{key: string, kind?: 'field'|'param', index?: integer}]} the Font Info rows of one target as clipboard text: every added field and custom parameter in stored order, the single rows `rows` names (index: which of the rows of that key and kind, from 0; with several targets each row comes from the first that holds it), or the rows `keys` name (built-in fields such as familyName and unitsPerEm too; a parameter name gives every parameter of that name) in that order → {rows: [{scope, kind: 'field'|'param', key, value, enabled}], json: string, text: string (property list in the source format's spelling)}",
             has_doc,
             copy_rows
-        ),
+        ).own_text(const { &["json", "text", "value"] }),
         cmd!(
             "font.info.pasteRows",
             "Paste Rows",
@@ -145,11 +145,11 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Font Settings",
             [],
             None,
-            "{gridSpacing?: 0–10000 (0: no rounding), gridSubdivision?: integer 1–1000, keyboardIncrementShift?: above 0 to 10000, keyboardIncrementCmd?: above 0 to 10000, useCustomNaming?: bool, disableAutomaticAlignment?: bool, keepAlternatesNextToBase?: bool, fileFormatVersion?: 2|3|4, fontType?: 'default'|'variable'} change Other Settings as one undo step; no glyph is re-rounded or renamed → {changed: [keys]}",
+            "{gridSpacing?: 0–10000 (0: no rounding), gridSubdivision?: integer 1–1000, keyboardIncrementShift?: above 0 to 10000, keyboardIncrementCmd?: above 0 to 10000, useCustomNaming?: bool, disableAutomaticAlignment?: bool, keepAlternatesNextToBase?: bool, fileFormatVersion?: 2|3|4, fontType?: 'default'|'variable'} change Other Settings as one undo step; no glyph is re-rounded or renamed; another format version can replace the family's or an instance's name, which `warnings` says → {changed: [keys], warnings?: [string]}",
             has_doc,
             settings_set
         ),
-        cmd!(query "font.note.get", "Get Font Note", [], None, "{} the font note (the Notes tab; never exported) → {text}", has_doc, note_get),
+        cmd!(query "font.note.get", "Get Font Note", [], None, "{} the font note (the Notes tab; never exported) → {text}", has_doc, note_get).own_text(const { &["text"] }),
         cmd!(
             "font.note.set",
             "Set Font Note",
@@ -158,7 +158,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "{text: string (at most 4 MiB)} replace the font note, the text the note custom parameter holds in format version 2 files; never exported → {text}",
             has_doc,
             note_set
-        ),
+        ).own_text(const { &["text"] }),
     ]
 }
 
@@ -611,7 +611,8 @@ fn set_localized(s: &mut Session, p: &Value) -> Result<Value> {
     let mut plan: Vec<(usize, String, Vec<Localized>)> = Vec::with_capacity(targets.len());
     for &i in &targets {
         let (stored, mut entries) = languages_at(&p, font, scope, i, key)?;
-        let there = entries.iter().position(|l| l.language == language);
+        // Of two texts in one language an export takes the last.
+        let there = entries.iter().rposition(|l| l.language == language);
         if only_missing && there.is_some() {
             continue;
         }
@@ -1269,14 +1270,13 @@ fn settings_set(s: &mut Session, raw: &Value) -> Result<Value> {
         Some(t @ ("default" | "variable")) => Some(t),
         Some(other) => return Err(p.bad(format!("`fontType` is default or variable, got `{other}`"))),
     };
-    s.edit("Set Font Settings", |font| {
+    let warnings = s.edit("Set Font Settings", |font| {
+        let mut warnings = Vec::new();
         let from = font.source.glyphs_version.unwrap_or(3);
         if let Some(v) = version
             && from != v
         {
-            // A mask's value reads differently in version 4.
-            glyphcraft_io_glyphs::keep_mask_modes(font, from, v);
-            font.source.glyphs_version = Some(v);
+            warnings = glyphcraft_io_glyphs::set_format_version(font, v);
         }
         if alignment.is_some() {
             crate::stated_placement::option_chosen(font);
@@ -1308,9 +1308,9 @@ fn settings_set(s: &mut Session, raw: &Value) -> Result<Value> {
             Some("variable") if st.font_type.as_deref() != Some("variable") => st.font_type = Some("variable".into()),
             _ => {}
         }
-        Ok(())
+        Ok(warnings)
     })?;
-    Ok(json!({ "changed": changed }))
+    Ok(with_warnings(json!({ "changed": changed }), warnings))
 }
 
 // ---------- the note ----------

@@ -6,12 +6,14 @@
 //! variable values through the axis mapping; values resolved into a default plus deltas by the
 //! implementation; number values asked for at every master location.
 
-use std::collections::HashMap;
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 
 use fontdrasil::coords::{CoordConverter, DesignCoord, NormalizedCoord, NormalizedLocation, UserCoord};
 use write_fonts_052::tables::variations::VariationRegion;
 use write_fonts_052::types::F2Dot14;
 
+use crate::lift::{Coordinate, Coordinates, Scalar, Unit};
 use crate::{Diagnostic, MAX_AXES, MAX_DELTAS, MAX_LOCATIONS, Metric, Severity, Tag};
 
 /// One axis of the variable font, in user coordinates.
@@ -53,6 +55,22 @@ pub trait FeaVariations: Sync {
     /// error is a message for the user (values that cannot be interpolated, a location outside
     /// the axes).
     fn resolve(&self, values: &[(Location, f64)]) -> Result<Metric, String>;
+
+    /// The design the code is written for, where the font holds only a part of it.
+    fn part(&self) -> Option<Part<'_>> {
+        None
+    }
+}
+
+/// The design of which a variable font holds a part. The code's variable values and condition sets mean the design; the font
+/// gets of them what lies in its own axes.
+pub struct Part<'a> {
+    /// The axes of the design, those the font does not have among them. A value of the code can be meant in one of several
+    /// designs (all masters, or those the font keeps): it is read in the first that can take it. Only their axes and
+    /// [`FeaVariations::resolve`] are used.
+    pub designs: Vec<&'a dyn FeaVariations>,
+    /// The design's axes that the font does not have, each with the design coordinate it stands still at.
+    pub pinned: &'a [(Tag, f64)],
 }
 
 /// A static font made at a location of a variable design: the design's axes, and the location
@@ -87,6 +105,20 @@ pub(crate) struct Info<'a> {
     falls: Vec<bool>,
     masters: Vec<NormalizedLocation>,
     source: Option<&'a dyn FeaVariations>,
+    /// The designs and pinned axes of a [`Part`]; empty for a whole design.
+    designs: Vec<Info<'a>>,
+    pinned: &'a [(Tag, f64)],
+}
+
+/// What a font that holds a part of a design keeps of a condition of the design.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Kept {
+    /// It names no axis of the design, or a place past its range.
+    Unknown,
+    Nowhere,
+    Everywhere,
+    /// The user values between which it holds.
+    Between(f64, f64),
 }
 
 impl<'a> Info<'a> {
@@ -101,7 +133,15 @@ impl<'a> Info<'a> {
             if generated_axes.len() > MAX_AXES {
                 return Err(refuse(format!("a variable font may have at most {MAX_AXES} axes")));
             }
-            return Ok(Some(Self { tags: generated_axes.to_vec(), axes: Vec::new(), falls: Vec::new(), masters: Vec::new(), source: None }));
+            return Ok(Some(Self {
+                tags: generated_axes.to_vec(),
+                axes: Vec::new(),
+                falls: Vec::new(),
+                masters: Vec::new(),
+                source: None,
+                designs: Vec::new(),
+                pinned: &[],
+            }));
         };
         let given = source.axes();
         if given.is_empty() || given.len() > MAX_AXES {
@@ -124,12 +164,183 @@ impl<'a> Info<'a> {
             return Err(refuse(format!("a variable font may have at most {MAX_LOCATIONS} masters")));
         }
         let masters = locations.iter().map(|l| normalized(&tags, l)).collect::<Result<Vec<_>, _>>().map_err(refuse)?;
-        Ok(Some(Self { tags, axes, falls, masters, source: Some(source) }))
+        let (mut designs, mut pinned): (Vec<Self>, &[(Tag, f64)]) = (Vec::new(), &[]);
+        if let Some(part) = source.part() {
+            pinned = part.pinned;
+            for design in part.designs {
+                designs.extend(Self::new(Some(design), &[])?);
+            }
+        }
+        Ok(Some(Self { tags, axes, falls, masters, source: Some(source), designs, pinned }))
     }
 
     /// The axis tags in `fvar` order.
     pub(crate) fn tags(&self) -> &[Tag] {
         &self.tags
+    }
+
+    /// Whether the font holds only a part of the design the code is written for ([`Part`]).
+    pub(crate) fn is_part(&self) -> bool {
+        !self.designs.is_empty()
+    }
+
+    fn axis_named(&self, tag: Tag) -> Option<&fontdrasil::types::Axis> {
+        self.axes.iter().find(|a| a.tag == tag)
+    }
+
+    /// The first axis of the font that has a range, with its ends.
+    pub(crate) fn ranged_axis(&self) -> Option<(Tag, f64, f64)> {
+        self.axes.iter().map(|a| (a.tag, a.min.to_f64(), a.max.to_f64())).find(|(_, min, max)| min < max)
+    }
+
+    /// The design coordinate of the user value `user` on the axis `tag`.
+    fn user_to_design(&self, tag: Tag, user: f64) -> Option<f64> {
+        let axis = self.axis_named(tag)?;
+        Some(self.converter_design(tag, UserCoord::new(user).to_design(&axis.converter).to_f64()))
+    }
+
+    /// What the font keeps of the condition that the axis `tag` lies between the user values `low` and `high` of the design. The
+    /// design coordinates decide: an axis without a range in the font may count its user values otherwise.
+    pub(crate) fn kept(&self, tag: Tag, low: f64, high: f64) -> Kept {
+        let within = |a: &fontdrasil::types::Axis| low >= a.min.to_f64() && high <= a.max.to_f64();
+        let Some(design) = self.designs.iter().find(|d| d.axis_named(tag).is_some_and(within)) else { return Kept::Unknown };
+        if low > high {
+            return Kept::Nowhere;
+        }
+        let own = self.axis_named(tag).map(|a| (a.min.to_f64(), a.max.to_f64()));
+        let ends = match own {
+            Some((min, max)) => self.user_to_design(tag, min).zip(self.user_to_design(tag, max)),
+            None => self.pinned.iter().find(|(t, _)| *t == tag).map(|(_, at)| (*at, *at)),
+        };
+        let limits = design.user_to_design(tag, low).zip(design.user_to_design(tag, high));
+        let (Some((first, last)), Some((from, to))) = (ends, limits) else { return Kept::Unknown };
+        // Turned to rise with the user values.
+        let falls = design.falls.iter().zip(&design.tags).any(|(f, t)| *t == tag && *f);
+        let [first, last, from, to] = [first, last, from, to].map(|v| if falls { -v } else { v });
+        let slack = 1e-9 * (1.0 + first.abs().max(last.abs()));
+        if from > last + slack || to < first - slack {
+            return Kept::Nowhere;
+        }
+        let (all_below, all_above) = (from <= first + slack, to >= last - slack);
+        match own {
+            Some((min, max)) if !(all_below && all_above) => Kept::Between(if all_below { min } else { low }, if all_above { max } else { high }),
+            _ => Kept::Everywhere,
+        }
+    }
+
+    /// The place of the font's normalized coordinate `n` on the axis `axis` in `design`, normalized there.
+    fn in_design(&self, design: &Info, axis: &fontdrasil::types::Axis, n: f64) -> Option<f64> {
+        let own = self.converter_design(axis.tag, NormalizedCoord::new(n).to_design(&axis.converter).to_f64());
+        design.normalized_design(axis.tag, own)
+    }
+
+    /// The design coordinate `v` normalized, within -1 to 1.
+    fn normalized_design(&self, tag: Tag, v: f64) -> Option<f64> {
+        let axis = self.axis_named(tag)?;
+        Some(DesignCoord::new(self.converter_design(tag, v)).to_normalized(&axis.converter).to_f64().clamp(-1.0, 1.0))
+    }
+
+    /// `scalar`, whose locations mean the design, over the font's own axes: its value at the ends and the default of every axis
+    /// it varies on, and wherever it changes its slope between them, for axes it varies on together in every combination. The font
+    /// interpolates between those as the design does, but for rounding. As it is for the font of a whole design, and where it is
+    /// given in the font's coordinates.
+    pub(crate) fn native<'s>(&self, scalar: &'s Scalar) -> Result<Cow<'s, Scalar>, String> {
+        let own = scalar.values.iter().any(|(location, _)| location.iter().any(|c| c.unit == Unit::Font));
+        if self.designs.is_empty() || own {
+            return Ok(Cow::Borrowed(scalar));
+        }
+        let mut refused = None;
+        let mut read = None;
+        for design in &self.designs {
+            match design.resolve_scalar(scalar) {
+                Ok(metric) => {
+                    read = Some((design, metric));
+                    break;
+                }
+                Err(why) => refused = refused.or(Some(why)),
+            }
+        }
+        let Some((design, metric)) = read else { return Err(refused.unwrap_or_default()) };
+
+        // Where the design stands on the axes the font does not have.
+        let still: Vec<(Tag, f64)> = self.pinned.iter().filter_map(|(tag, at)| Some((*tag, design.normalized_design(*tag, *at)?))).collect();
+        // The axes of the font it varies on, each with the points where its slope can change.
+        let mut varying: Vec<(&fontdrasil::types::Axis, Vec<f64>)> = Vec::new();
+        for axis in &self.axes {
+            let tents = || metric.deltas.iter().flat_map(|(region, _)| &region.0).filter(|a| a.axis == axis.tag && a.peak != 0.0);
+            if tents().next().is_none() {
+                continue;
+            }
+            let mut points = vec![0.0];
+            points.extend((axis.min < axis.default).then_some(-1.0));
+            points.extend((axis.max > axis.default).then_some(1.0));
+            for v in tents().flat_map(|a| [a.start, a.peak, a.end]) {
+                let Some(there) = design.axis_named(axis.tag) else { continue };
+                let place = design.converter_design(axis.tag, NormalizedCoord::new(v).to_design(&there.converter).to_f64());
+                let n = DesignCoord::new(self.converter_design(axis.tag, place)).to_normalized(&axis.converter).to_f2dot14().to_f64();
+                if n.abs() < 1.0 && points.iter().all(|p| *p != n) && points.contains(&n.signum()) {
+                    points.push(n);
+                }
+            }
+            varying.push((axis, points));
+        }
+        // The axes that some region varies on together. The value is a sum over them, so axes that never meet need no location
+        // that names both.
+        let mut together: Vec<Vec<usize>> = Vec::with_capacity(metric.deltas.len());
+        for (region, _) in &metric.deltas {
+            let on = |(axis, points): &(&fontdrasil::types::Axis, Vec<f64>)| {
+                points.len() > 1 && region.0.iter().any(|a| a.axis == axis.tag && a.peak != 0.0)
+            };
+            together.push(varying.iter().enumerate().filter_map(|(i, v)| on(v).then_some(i)).collect());
+        }
+        together.sort_unstable();
+        together.dedup();
+        let too_many = || format!("a variable value has more than {} locations in this part of the design", crate::lift::MAX_SCALAR_LOCATIONS);
+        // The places: a point beside the default for some of the axes. The default stands first.
+        let mut places: Vec<Vec<(usize, f64)>> = vec![Vec::new()];
+        let mut seen: HashSet<Vec<(usize, u64)>> = HashSet::from([Vec::new()]);
+        for axes in &together {
+            let mut grid: Vec<Vec<(usize, f64)>> = vec![Vec::new()];
+            for i in axes {
+                let points = varying.get(*i).map(|(_, points)| points.as_slice()).unwrap_or_default();
+                if grid.len().saturating_mul(points.len()) > crate::lift::MAX_SCALAR_LOCATIONS {
+                    return Err(too_many());
+                }
+                let mut next = Vec::with_capacity(grid.len().saturating_mul(points.len()));
+                for place in &grid {
+                    for n in points {
+                        let mut place = place.clone();
+                        place.extend((*n != 0.0).then_some((*i, *n)));
+                        next.push(place);
+                    }
+                }
+                grid = next;
+            }
+            for place in grid {
+                if seen.insert(place.iter().map(|(i, n)| (*i, n.to_bits())).collect()) {
+                    places.push(place);
+                }
+            }
+            if places.len() > crate::lift::MAX_SCALAR_LOCATIONS {
+                return Err(too_many());
+            }
+        }
+        let value = |place: Vec<(usize, f64)>| {
+            let coordinate = |(i, n): &(usize, f64)| Some(Coordinate { tag: varying.get(*i)?.0.tag, value: *n, unit: Unit::Font, nudge: 0 });
+            let location: Coordinates = place.iter().filter_map(coordinate).collect();
+            // The place in the design, whose default can be another one.
+            let mut there = still.clone();
+            for (i, (axis, _)) in varying.iter().enumerate() {
+                let n = place.iter().find(|(on, _)| *on == i).map_or(0.0, |(_, n)| *n);
+                there.extend(self.in_design(design, axis, n).map(|v| (axis.tag, v)));
+            }
+            (location, metric.at(&there))
+        };
+        let mut values: Vec<(Coordinates, i16)> = places.into_iter().map(value).collect();
+        if values.iter().all(|(_, v)| values.first().is_some_and(|(_, first)| first == v)) {
+            values.truncate(1);
+        }
+        Ok(Cow::Owned(Scalar { values }))
     }
 
     /// The conditions of `block` as fea-rs writes them, without those on an axis the font does not have.
@@ -201,8 +412,7 @@ impl<'a> Info<'a> {
     }
 
     /// The normalised coordinate `c` stands for, its nudge counted on the F2Dot14 grid.
-    pub(crate) fn normalize(&self, c: &crate::lift::Coordinate) -> Result<f64, String> {
-        use crate::lift::Unit;
+    pub(crate) fn normalize(&self, c: &Coordinate) -> Result<f64, String> {
         /// The steps of an F2Dot14 number in one unit.
         const STEPS: f64 = 16_384.0;
         let axis = self.axes.iter().find(|a| a.tag == c.tag).ok_or_else(|| format!("the font has no axis `{}`", c.tag))?;
@@ -210,6 +420,9 @@ impl<'a> Info<'a> {
             Unit::User => UserCoord::new(c.value).to_normalized(&axis.converter),
             Unit::Design => DesignCoord::new(self.converter_design(c.tag, c.value)).to_normalized(&axis.converter),
             Unit::Normalized => NormalizedCoord::new(c.value),
+            // Only written for a part of a design.
+            Unit::Font if self.designs.is_empty() => return Err(format!("the coordinate on the axis `{}` has no known unit", c.tag)),
+            Unit::Font => NormalizedCoord::new(c.value),
         }
         .to_f64();
         if c.nudge == 0 {
@@ -224,8 +437,10 @@ impl<'a> Info<'a> {
 
     /// A variable value as written, turned into a default plus deltas. Of two values at one
     /// location the later holds, as fea-rs reads the values it resolves itself.
-    pub(crate) fn resolve_scalar(&self, scalar: &crate::lift::Scalar) -> Result<Metric, String> {
+    pub(crate) fn resolve_scalar(&self, scalar: &Scalar) -> Result<Metric, String> {
         let source = self.source().map_err(|e| e.0)?;
+        let native = self.native(scalar)?;
+        let scalar: &Scalar = &native;
         let mut values: Vec<(Location, f64)> = Vec::with_capacity(scalar.values.len());
         for (coordinates, value) in &scalar.values {
             let mut at = Vec::with_capacity(coordinates.len());

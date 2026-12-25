@@ -35,6 +35,7 @@ use serde_json::{Value, json};
 use crate::app::Msg;
 use crate::app::models::table_viewer::{TableItem, TableViewerModel, TextPane, TreeRow};
 use crate::app::notices::counted;
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
 use crate::shell::table_viewer::MAX_HELD_NODES;
 
@@ -233,7 +234,7 @@ fn table_list(ui: &mut Ui, words: &TableViewerWords, model: &TableViewerModel, s
         .selection(Bind::bound(&mut after))
         .show_items(ui, &Positions(tables.len()), &mut |at, icx| {
             let Some(t) = tables.get(*at) else { return ListRow::new("") };
-            let error = t.error.as_deref().map(|error| tongue.message(error).into_owned());
+            let error = t.error.as_deref().map(|error| plain_text::refusal(&tongue, error, None));
             let status = if error.is_some() { status_text(words, &TableItem { error, ..t.clone() }) } else { status_text(words, t) };
             let row = ListRow::new(t.tag.clone()).cells(icx.cells()).role(TypeRole::Mono).cell(STATUS, status);
             if t.in_font { row.cell(SIZE, t.length.to_string()).cell(CHECKSUM, t.checksum.clone()) } else { row }
@@ -302,7 +303,7 @@ impl ItemSource<u32> for Tree<'_> {}
 
 fn fields(ui: &mut Ui, words: &TableViewerWords, model: &TableViewerModel, sent: &mut Vec<Msg>) {
     if let Some(note) = &model.tree_note {
-        Text::new(Tongue::of(ui).message(note).into_owned()).shade(Shade::Muted).show(ui);
+        Text::new(plain_text::refusal(&Tongue::of(ui), note, None)).shade(Shade::Muted).show(ui);
     } else {
         record_tree(ui, words, model, sent);
     }
@@ -417,7 +418,7 @@ fn text_pane(
     marked: Option<(usize, usize)>,
 ) {
     let Some(text) = &pane.text else {
-        let note = pane.note.as_deref().map_or_else(|| words.reading.as_str().to_string(), |note| Tongue::of(ui).message(note).into_owned());
+        let note = pane.note.as_deref().map_or_else(|| words.reading.as_str().to_string(), |note| plain_text::refusal(&Tongue::of(ui), note, None));
         Text::new(note).shade(Shade::Muted).show(ui);
         return;
     };

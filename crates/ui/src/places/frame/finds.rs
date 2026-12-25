@@ -4,6 +4,8 @@
 //!
 //! The list is made once as Search opens, and again when the menus change under it.
 
+#[cfg(not(target_arch = "wasm32"))]
+use craft::automation::ui::agents::AgentsWords;
 use craft::menu::{Item, Node};
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
@@ -19,6 +21,8 @@ use super::search::{Goal, SearchWords};
 use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, menu_alternates, menu_labels, names, plain_text, shortcuts};
 use crate::canvas::text::input::TEXT_MODE;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::dialogs::prefs::agents;
 use crate::dialogs::prefs::table::{COLOR_ITEMS, Item as Row, Page, State, color_name};
 use crate::dialogs::prefs::words::PrefsWords;
 use crate::places::edit::color::ColorWords;
@@ -506,7 +510,7 @@ fn settings(ui: &Ui, app: &GlyphCraftApp, words: &SearchWords, out: &mut Vec<Thi
     let (w, english) = (Env::of(ui).words::<PrefsWords>(), PrefsWords::english());
     let state = State::of(app);
     let of_settings = words.settings.as_str();
-    for page in Page::ALL {
+    for page in Page::listed() {
         let open = || Goal::Command(CommandRef::with_params("app.settings", json!({ "section": page.id() })));
         let title = page.title(&w);
         let under = format!("{of_settings} › {title}");
@@ -538,6 +542,13 @@ fn settings(ui: &Ui, app: &GlyphCraftApp, words: &SearchWords, out: &mut Vec<Thi
                     thing = thing.called(name).called(&t.name(name));
                 }
                 out.push(thing);
+            }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if page == Page::Agents {
+            let (words, plain) = (Env::of(ui).words::<AgentsWords>(), AgentsWords::english());
+            for (name, plain) in agents::names(&w, &words).iter().zip(agents::names(&english, &plain)) {
+                out.push(near(Thing::new(name.as_str(), under.clone(), open()).in_english(&plain), "", ""));
             }
         }
         // These sections show their preferences by the names of the engine's table.

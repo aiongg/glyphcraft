@@ -13,7 +13,7 @@
 //! 2. What must last from pass to pass is a field of `Form`: an open popover, a row that is selected. Each place has forms of
 //!    its own, so nothing goes over from one place to the other.
 //! 3. Read the font from `cx.view.doc.font`, the letter from `cx.glyph`, where one stands from `cx.view`, the nodes and shapes that are
-//!    selected on the canvas from `cx.old_window().tools.selection`, and what else the thing is from [`Of::thing`]. A form
+//!    selected on the canvas from `cx.old_window().view.selected().selection`, and what else the thing is from [`Of::thing`]. A form
 //!    of a line, a side or a pair changes the canvas through [`Of::canvas`], which only Edit has.
 //! 4. Change the font by a command: `cx.run`, or `kit::panel::follow` for a number that is dragged.
 //! 5. Set `READY` to `true`, and take what the place showed before out in the same change.
@@ -22,6 +22,7 @@
 //! What follows the form of anything drawn ([`between`], [`color`]) comes by itself.
 //! Another kind of thing is a variant of [`Thing`], a file, and a line in `forms!`.
 
+pub mod alternate;
 pub mod arrange;
 pub mod between;
 pub mod color;

@@ -480,10 +480,12 @@ fn a_drawing_put_back_keeps_its_own_references() {
         assert!(out.get("hintUpkeep").is_none(), "{id} {params}: {out}");
     }
     // The deletion's report goes with the deletion.
-    let steps = json!([{"command": "edit.delete", "params": {"glyph": "I", "points": [[0, 1]]}}, {"command": "file.revertToSaved"}, add]);
-    let out = s.execute("command.batch", &json!({"steps": steps})).unwrap();
-    assert_eq!(tt_places(&s, "m01"), [Some((200.0, 0.0))], "{out}");
-    assert!(out.get("hintUpkeep").is_none(), "{out}");
+    for back in [json!({"command": "file.revertToSaved"}), json!({"command": "file.revertGlyph", "params": {"glyphs": ["I"]}})] {
+        let steps = json!([{"command": "edit.delete", "params": {"glyph": "I", "points": [[0, 1]]}}, back, add]);
+        let out = s.execute("command.batch", &json!({"steps": steps})).unwrap();
+        assert_eq!(tt_places(&s, "m01"), [Some((200.0, 0.0))], "{back}: {out}");
+        assert!(out.get("hintUpkeep").is_none(), "{back}: {out}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -563,6 +565,27 @@ fn instructions_move_to_the_crossings_whatever_combined_the_paths() {
         assert_eq!(tt_places(&s, "m01"), on(&on_first), "{id} as a step: {out}");
         assert_eq!(tt_places(&s, "m02"), on(&on_second), "{id} as a step, second master: {out}");
     }
+}
+
+/// Where only crossings make up a contour, as a counter between bars, it is none of the paths before, and nothing goes to its nodes.
+#[test]
+fn a_contour_made_of_crossings_takes_no_hint_of_a_path_that_is_gone() {
+    let bar = |x: f64| Path::rect(x, 12.0, x + 100.0, 688.0);
+    let grid = vec![bar(12.0), bar(212.0), bar(412.0), Path::rect(0.0, 0.0, 524.0, 24.0), Path::rect(0.0, 677.0, 524.0, 700.0)];
+    let mut s = session(grid, &[PsHint::stem(true, node(0, 0), node(0, 3)), PsHint::stem(true, node(3, 0), node(3, 3))], &[]);
+    let out = run_undoable(&mut s, "path.removeOverlap", json!({"glyph": "I"}));
+    let l = layer(&s);
+    assert_eq!(l.shapes.len(), 3, "an outline and two counters");
+    let hints = ps(&s);
+    assert_eq!((hints[0].origin, hints[0].other), (Edge::Value(12.0), Some(Edge::Value(688.0))), "{out}");
+    assert!(matches!((hints[1].origin, hints[1].other), (Edge::Node(_), Some(Edge::Node(_)))), "the crossbar's nodes are in the outline");
+    assert_eq!(hints[1].edges(&l).unwrap(), (0.0, 24.0));
+
+    let cross = vec![Path::rect(100.0, 0.0, 200.0, 700.0), Path::rect(0.0, 300.0, 500.0, 400.0)];
+    let mut s = session(cross, &[PsHint::stem(true, node(0, 0), node(0, 3))], &[]);
+    let out = run_undoable(&mut s, "transform.booleanIntersect", json!({"glyph": "I"}));
+    let hint = &ps(&s)[0];
+    assert_eq!((hint.origin, hint.other), (Edge::Value(0.0), Some(Edge::Value(700.0))), "{out}");
 }
 
 /// An instruction moves to a crossing only when the edit says that it combined paths.

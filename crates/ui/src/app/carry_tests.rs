@@ -9,6 +9,7 @@ use glyphcraft_engine::fontinfo::Scope;
 use glyphcraft_engine::fontinfo::rows::RowKind;
 use glyphcraft_engine::hinting::tt_instructions;
 use glyphcraft_engine::model::{Font, Instance};
+use glyphcraft_window::tabs::TabAct;
 use serde_json::{Value, json};
 
 use crate::app::models::font_exports::shown_exports;
@@ -31,10 +32,10 @@ fn a_renamed_glyph_stays_picked_whichever_way_its_name_changes() {
     let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     run(&mut app, "glyph.newGlyph", json!({"name": "x.one"}));
     crate::shell::tabs::open_glyphs(&mut app, &["x.one".into()]).unwrap();
-    app.view.font_view.selected = vec!["x.one".into()];
+    app.tab(TabAct::Cells { selected: vec!["x.one".into()], anchor: None });
     let names = |app: &GlyphCraftApp| {
-        let text = app.view.text.text.current_glyph().map(str::to_string);
-        (app.view.font_view.selected.clone(), text)
+        let text = app.view.tab().text.current_glyph().map(str::to_string);
+        (app.view.tabs().selected().to_vec(), text)
     };
     let picked = |name: &str| (vec![name.to_string()], Some(name.to_string()));
     run(&mut app, "glyph.rename", json!({"glyph": "x.one", "newName": "x.two"}));
@@ -128,8 +129,10 @@ fn things() -> [Thing; 6] {
     [
         Thing {
             what: "a glyph in Font View",
-            pick: |app, _| app.view.font_view.selected = vec!["x.two".into()],
-            seen: |app| app.view.font_view.selected.first().cloned(),
+            pick: |app, _| {
+                app.tab(TabAct::Cells { selected: vec!["x.two".into()], anchor: None });
+            },
+            seen: |app| app.view.tabs().selected().first().cloned(),
             one_before_goes: remove("x.one"),
             order: None,
             changes: Some((rename(), "x.new")),
@@ -376,14 +379,14 @@ fn a_glyph_that_takes_a_removed_name_is_not_picked() {
     for name in ["x.one", "x.two"] {
         run(&mut app, "glyph.newGlyph", json!({"name": name}));
     }
-    app.view.font_view.selected = vec!["x.one".into(), "a".into()];
+    app.tab(TabAct::Cells { selected: vec!["x.one".into(), "a".into()], anchor: None });
     app.view.shape_order.glyph = Some("x.one".into());
     let steps = json!([
         {"command": "glyph.removeGlyph", "params": {"glyphs": ["x.one"]}},
         {"command": "glyph.rename", "params": {"glyph": "x.two", "newName": "x.one"}},
     ]);
     run(&mut app, "command.batch", json!({"label": "Both", "steps": steps}));
-    assert_eq!(app.view.font_view.selected, ["a"]);
+    assert_eq!(app.view.tabs().selected(), ["a"]);
     assert_eq!(app.view.shape_order.glyph, None);
 }
 
@@ -432,12 +435,12 @@ fn glyphs_that_exchange_their_names_keep_their_picks() {
     for name in ["x.one", "x.two"] {
         run(&mut app, "glyph.newGlyph", json!({"name": name}));
     }
-    app.view.font_view.selected = vec!["x.one".into()];
+    app.tab(TabAct::Cells { selected: vec!["x.one".into()], anchor: None });
     app.view.kerning.current = Some(row_id("x.one", "x.two"));
     let steps = [("x.one", "x.three"), ("x.two", "x.one"), ("x.three", "x.two")];
     let steps = steps.map(|(from, to)| json!({"command": "glyph.rename", "params": {"glyph": from, "newName": to}}));
     run(&mut app, "command.batch", json!({"label": "Exchange", "steps": steps}));
-    assert_eq!(app.view.font_view.selected, ["x.two"]);
+    assert_eq!(app.view.tabs().selected(), ["x.two"]);
     assert_eq!(app.view.kerning.current, Some(row_id("x.two", "x.one")));
 }
 
@@ -447,15 +450,15 @@ fn a_tab_left_empty_behind_another_font_is_gone() {
     let mut app = GlyphCraftApp::with_edit_tab(Session::with_document(), Arc::new(Host::builder(APP).build()));
     let doc = app.session.doc().unwrap().id;
     run(&mut app, "glyph.newGlyph", json!({"name": "x.one"}));
-    let had = app.view.tabs.tabs.len();
+    let had = app.view.tabs().tabs().len();
     crate::shell::tabs::open_glyphs(&mut app, &["x.one".into()]).unwrap();
-    assert_eq!(app.view.tabs.tabs.len(), had + 1);
+    assert_eq!(app.view.tabs().tabs().len(), had + 1);
     app.session.add_document(font(), None).unwrap();
     app.drain();
     app.session.execute("edit.undo", &json!({"document": doc})).unwrap();
     app.drain();
     crate::app::close::activate(&mut app, doc).unwrap();
     app.drain();
-    assert_eq!(app.view.tabs.tabs.len(), had);
-    assert_ne!(app.view.text.text.current_glyph(), Some("x.one"));
+    assert_eq!(app.view.tabs().tabs().len(), had);
+    assert_ne!(app.view.tab().text.current_glyph(), Some("x.one"));
 }

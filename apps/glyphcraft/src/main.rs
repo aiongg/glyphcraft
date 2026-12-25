@@ -171,7 +171,7 @@ fn options(mut args: impl Iterator<Item = String>) -> Result<Option<glyphcraft_u
         Some(port) => control(port, read_root.as_deref(), write_root.as_deref())?,
         None => (None, None),
     };
-    Ok(Some(desktop(glyphcraft_ui::Options { control, roots, safe_mode, new_window, languages, launch, ..Default::default() })))
+    Ok(Some(desktop(glyphcraft_ui::Options { control, control_port: port, roots, safe_mode, new_window, languages, launch, ..Default::default() })))
 }
 
 /// What a command-line argument that is no option opens: a `glyphcraft:` URL, else a font file. An unknown option is

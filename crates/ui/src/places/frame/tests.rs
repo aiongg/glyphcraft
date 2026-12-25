@@ -44,7 +44,7 @@ fn a_linked_side_stands_where_edit_does_and_else_where_the_first_one_does() {
     let mut places = Places::default();
     for ((first, second, linked), owners) in cases {
         places.first.place = first;
-        places.beside(second.map(|id| (id, Beside::Right)));
+        places.beside_there(second.map(|id| (id, Beside::Right)));
         if let Some(setup) = &mut places.window.second {
             setup.linked = linked;
         }
@@ -60,7 +60,7 @@ fn an_open_change_shows_in_both_places_and_is_one_step() {
     t.app.places.as_mut().unwrap().on_second = true;
     t.frames(2);
     let before = steps(&t);
-    assert_eq!(&*t.app.places.as_ref().unwrap().glyph_of(true), "n");
+    assert_eq!(&*t.app.places.as_ref().unwrap().glyph_of(&t.app.view.state, true), "n");
     key(&mut t, "ArrowRight", json!({}));
     let shown = |t: &TestApp| {
         let places = t.app.places.as_ref().unwrap();
@@ -199,10 +199,10 @@ fn a_menu_command_acts_on_the_letter_and_the_weight_one_holds() {
     t.ok("ui.menu.invoke", json!({"command": "glyph.updateMetrics"}));
     let view = &t.app.view;
     let bold = masters(&t.app.session)[1].clone();
-    assert_eq!((view.glyph.as_deref(), view.layers.master.as_ref()), (Some("o"), Some(&bold)));
+    assert_eq!((view.tab().glyph.as_deref(), view.tab().master.as_ref()), (Some("o"), Some(&bold)));
     go(&mut t, json!({"place": "weights", "glyph": "h", "weight": 0}));
     t.ok("ui.menu.invoke", json!({"command": "glyph.updateMetrics"}));
-    assert_eq!(t.app.view.glyph.as_deref(), Some("h"));
+    assert_eq!(t.app.view.tab().glyph.as_deref(), Some("h"));
 }
 
 /// A refusal goes by itself; a file that was not saved is said until somebody closes it. Neither shows the id of a
@@ -378,12 +378,12 @@ fn the_held_weight_stays_held_when_the_row_changes() {
     t.frames(2);
     let held = |t: &TestApp| {
         let places = t.app.places.as_ref().unwrap();
-        places.view_of(false).unwrap().weight().unwrap().name.clone()
+        places.view_of(&t.app.view.state, false).unwrap().weight().unwrap().name.clone()
     };
-    assert_eq!((held(&t).as_str(), t.app.places.as_ref().unwrap().view_of(false).unwrap().weight), ("Bold", 3));
+    assert_eq!((held(&t).as_str(), t.app.places.as_ref().unwrap().view_of(&t.app.view.state, false).unwrap().weight), ("Bold", 3));
     t.ok("ui.menu.invoke", json!({"command": "edit.undo"}));
     t.frames(2);
-    assert_eq!((held(&t).as_str(), t.app.places.as_ref().unwrap().view_of(false).unwrap().weight), ("Bold", 2));
+    assert_eq!((held(&t).as_str(), t.app.places.as_ref().unwrap().view_of(&t.app.view.state, false).unwrap().weight), ("Bold", 2));
 }
 
 /// Of more weights than the row has room for, a drag along the axis reaches the last one that shows and no further, and
@@ -404,11 +404,11 @@ fn a_drag_along_the_axis_of_many_weights_stays_under_the_pointer() {
         })
         .unwrap();
     go(&mut t, json!({"place": "marks", "glyph": "n", "weight": 0}));
-    let held = |t: &TestApp| t.app.places.as_ref().unwrap().view_of(false).unwrap().weight;
+    let held = |t: &TestApp| t.app.places.as_ref().unwrap().view_of(&t.app.view.state, false).unwrap().weight;
     let track = of_axis(&mut t, "slider", "Weight").1;
     let (left, right, y) = (track.left(), track.right(), track.center().y);
     drag(&mut t, PointerButton::Primary, pos2(left + 8.0, y), pos2(right - 8.0, y));
-    let count = t.app.places.as_ref().unwrap().view_of(false).unwrap().doc.weights.len();
+    let count = t.app.places.as_ref().unwrap().view_of(&t.app.view.state, false).unwrap().doc.weights.len();
     let reached = held(&t);
     assert!(reached > 2 && reached < count - 1, "{reached} of {count}");
     // The held one stands in the middle now, so the same drag goes on from there.
@@ -588,7 +588,7 @@ fn a_second_place_opens_from_the_menu_and_from_search() {
     go(&mut t, json!({"place": "glyphs", "glyph": "o"}));
     choose(&mut t);
     assert_eq!(two(&t), ("glyphs", Some("edit")));
-    assert_eq!(&*t.app.places.as_ref().unwrap().glyph_of(true), "o", "the glyph that was picked, not the one Edit was left at");
+    assert_eq!(&*t.app.places.as_ref().unwrap().glyph_of(&t.app.view.state, true), "o", "the glyph that was picked, not the one Edit was left at");
 }
 
 /// The words of a place about its command stand in the place of the notice; those about a failure do not.
@@ -899,7 +899,7 @@ fn a_font_opens_at_the_first_drawn_letter_of_its_main_script() {
     for (drawn, name) in [("ABCกขคง", "uni0E01"), ("1жзБ", "uni0411")] {
         t.app.session = crate::places::testing::font_of(&drawn.chars().map(u32::from).collect::<Vec<u32>>(), &[]);
         t.frames(3);
-        assert_eq!(t.app.places.as_ref().unwrap().glyph_of(false).as_ref(), name);
+        assert_eq!(t.app.places.as_ref().unwrap().glyph_of(&t.app.view.state, false).as_ref(), name);
     }
 }
 
@@ -909,7 +909,7 @@ fn the_languages_chosen_for_a_font_outlive_the_window() {
     places.languages.show(1, Some("/a".into()));
     places.languages.choose(vec!["thai/th".into()]);
     let setups = super::Setups::read(&places.stored_value());
-    places.arrange(super::Arrangement::default());
+    places.arrange_there(super::Arrangement::default());
     assert_eq!(places.languages.now().map(<[String]>::len), Some(1), "another arrangement leaves them");
     let mut again = super::Places::of(super::Arrangement::default(), setups);
     again.languages.show(7, Some("/a".into()));
@@ -972,7 +972,7 @@ fn every_place_that_leads_to_drawing_opens_the_letter_in_edit_and_escape_leads_b
     t.frames(3);
     let now = |t: &TestApp| {
         let places = t.app.places.as_ref().unwrap();
-        (places.first.place, places.glyph_of(false).to_string(), places.view_of(false).unwrap().weight)
+        (places.first.place, places.glyph_of(&t.app.view.state, false).to_string(), places.view_of(&t.app.view.state, false).unwrap().weight)
     };
     let cases = [
         ("weights", json!({"glyph": "o", "view": "letter"}), Asks::Key("D"), "o"),
@@ -1027,7 +1027,7 @@ fn backspace_and_the_arrows_in_a_field_leave_the_letters_alone() {
     }
     t.frames(3);
     assert!(t.app.dialogs.open.is_none(), "no question whether to take the letter out");
-    assert_eq!((steps(&t), &*t.app.places.as_ref().unwrap().glyph_of(false)), (before, "o"));
+    assert_eq!((steps(&t), &*t.app.places.as_ref().unwrap().glyph_of(&t.app.view.state, false)), (before, "o"));
 }
 
 /// Search finds a language by its own name and a set by its name, and Glyphs shows its letters.
@@ -1060,7 +1060,7 @@ fn the_scale_of_a_second_axis_leads_to_its_drawings_and_between_them() {
     go(&mut t, json!({"place": "edit", "glyph": "n", "weight": 2}));
     let held = |t: &TestApp| {
         let places = t.app.places.as_ref().unwrap();
-        let view = places.view_of(false).unwrap();
+        let view = places.view_of(&t.app.view.state, false).unwrap();
         let weight = view.weight().unwrap();
         (weight.drawn.clone(), weight.location.clone(), view.doc.names[view.weight].clone(), view.doc.weights.len())
     };
@@ -1073,7 +1073,7 @@ fn the_scale_of_a_second_axis_leads_to_its_drawings_and_between_them() {
     drag(&mut t, PointerButton::Primary, pos2(right, y), pos2(left, y));
     t.frames(3);
     assert_eq!(held(&t), (Some("m04".into()), vec![900.0, 75.0], "Bold".into(), 2));
-    assert_eq!(t.app.view.layers.master.as_deref(), Some("m04"), "one draws there");
+    assert_eq!(t.app.view.tab().master.as_deref(), Some("m04"), "one draws there");
     let (left, middle, _, y) = ends(&mut t);
     drag(&mut t, PointerButton::Primary, pos2(left, y), pos2(middle, y));
     t.frames(3);
@@ -1097,7 +1097,7 @@ fn of_axis(t: &mut TestApp, role: &str, name: &str) -> (String, egui::Rect) {
 /// The place on the axes one looks at, and how many weights the row has.
 fn stands(t: &TestApp) -> (Vec<f64>, usize) {
     let places = t.app.places.as_ref().unwrap();
-    let view = places.view_of(false).unwrap();
+    let view = places.view_of(&t.app.view.state, false).unwrap();
     (view.weight().unwrap().location.clone(), view.doc.weights.len())
 }
 
@@ -1198,7 +1198,7 @@ fn a_condensed_drawing_is_named_as_itself_in_the_row() {
     t.app.session.execute("font.master.set", &json!({"masters": [{"id": "m03"}], "name": "Condensed"})).unwrap();
     t.frames(3);
     go(&mut t, json!({"place": "edit", "glyph": "n", "axes": {"wdth": 75}}));
-    assert_eq!(*t.app.places.as_ref().unwrap().view_of(false).unwrap().doc.names, ["Condensed", "Bold"]);
+    assert_eq!(*t.app.places.as_ref().unwrap().view_of(&t.app.view.state, false).unwrap().doc.names, ["Condensed", "Bold"]);
 }
 
 /// Bold has a shape more than Regular: in every place but Edit a sign stands at it. A press holds Bold and shows on the
@@ -1208,7 +1208,7 @@ fn a_condensed_drawing_is_named_as_itself_in_the_row() {
 fn a_sign_at_a_weight_that_does_not_blend_shows_the_points_and_leads_to_the_repair() {
     let held = |t: &TestApp| {
         let places = t.app.places.as_ref().unwrap();
-        let drawn = places.view_of(false).unwrap().weight().unwrap().drawn.clone();
+        let drawn = places.view_of(&t.app.view.state, false).unwrap().weight().unwrap().drawn.clone();
         (places.first.place, drawn)
     };
     let found = crate::places::testing::found;
@@ -1243,7 +1243,7 @@ fn the_row_goes_along_when_the_held_drawing_moves_to_another_width() {
     t.ok("engine.execute", json!({"command": "font.master.set", "params": {"masters": [{"id": "m04"}], "axes": {"wdth": 60}}}));
     t.frames(3);
     let places = t.app.places.as_ref().unwrap();
-    let view = places.view_of(false).unwrap();
+    let view = places.view_of(&t.app.view.state, false).unwrap();
     let held = view.weight().unwrap();
     assert_eq!((held.drawn.as_deref(), held.location.as_slice()), (Some("m04"), [900.0, 60.0].as_slice()));
 }

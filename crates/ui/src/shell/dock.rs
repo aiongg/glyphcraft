@@ -714,7 +714,7 @@ pub fn show(ui: &mut Ui, app: &mut GlyphCraftApp) {
     let label = words.dock.clone();
     let specs = dock_specs(held, &words);
     let preview_area = preview_area_height(view);
-    let display = canvas::text::display(view);
+    let (display, edit_background) = (canvas::text::display(view), view.edits_background());
     let mut panels = Panels {
         parts: Parts { models, space_preview, bitmap_canvas, sent },
         canvas: canvas::CanvasProps {
@@ -723,7 +723,7 @@ pub fn show(ui: &mut Ui, app: &mut GlyphCraftApp) {
             model: &models.canvas,
             tokens: &models.canvas_tokens,
             display,
-            edit_background: view.edit_background,
+            edit_background,
             tools: &tools.view,
             text: &models.text,
             compatibility: &models.compatibility,

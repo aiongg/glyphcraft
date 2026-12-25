@@ -15,6 +15,7 @@ use glyphcraft_textlayout::text::{Charmap, Item, parse_prefix};
 
 use super::order::{Kind, Order, blank};
 use super::weights::{self, Beside, Held, Row, Scale, Weight};
+use crate::control::OWN;
 use crate::places::tokens::{font, size};
 
 /// Most letters a text of a place has.
@@ -145,7 +146,7 @@ impl Doc {
         let (id, revision, font) = (doc.id, doc.revision, Arc::clone(&doc.font));
         let data = session.glyph_data_of(doc).ok();
         let (title, modified) = (doc.title.clone(), doc.modified());
-        let (includes, files) = (session.includes_seen(doc).key, session.files_seen().number());
+        let (includes, files) = OWN.run(|| (session.includes_seen(doc).key, session.files_seen().number()));
         let (can_undo, can_redo) = (!doc.history.undo.is_empty(), !doc.history.redo.is_empty());
         let old = old.filter(|o| o.id == id);
         let same_data = |o: &Rc<Doc>| o.data.as_ref().map(Arc::as_ptr) == data.as_ref().map(Arc::as_ptr);
@@ -365,6 +366,11 @@ impl Doc {
     /// font lacks stays in as [`Item::Missing`].
     pub fn items(&self, text: &str, limit: usize) -> Vec<Item> {
         parse_prefix(&self.map, text, limit).map(|(items, _)| items).unwrap_or_default()
+    }
+
+    /// The letters by their characters, for what reads a text by itself.
+    pub fn charmap(&self) -> &Charmap {
+        &self.map
     }
 
     /// The letter for one character.

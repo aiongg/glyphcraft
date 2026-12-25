@@ -32,6 +32,7 @@ use super::audit_services::EngineServices;
 use super::common::components_by_lock;
 use super::glyph_selector::{Rules, names_in, unknown_warnings};
 use super::*;
+use crate::file_access::PerReader;
 use crate::params::Params;
 use crate::{DocState, EngineError, work};
 
@@ -168,29 +169,45 @@ pub(crate) trait DocAuditExt {
     fn clear_audit_staged(&mut self);
 }
 
+/// The last run of a document, for each reader: a run compiles the feature code with the files it includes, and its results
+/// tell what stands in them.
+type KeptRuns = PerReader<Arc<KeptRun>>;
+/// The run in progress on a document, for each reader.
+type StagedRuns = PerReader<Arc<std::sync::Mutex<staged::Staged>>>;
+
 impl DocAuditExt for DocState {
     fn audit_run(&self) -> Option<&KeptRun> {
-        self.ext::<KeptRun>()
+        self.ext::<KeptRuns>()?.get().map(Arc::as_ref)
     }
 
     fn keep_audit_run(&mut self, run: KeptRun) {
-        self.set_ext(run);
+        let mut runs = self.ext::<KeptRuns>().cloned().unwrap_or_default();
+        runs.put(Arc::new(run));
+        self.set_ext(runs);
     }
 
     fn clear_audit_run(&mut self) -> bool {
-        self.remove_ext::<KeptRun>().is_some()
+        let Some(mut runs) = self.ext::<KeptRuns>().filter(|runs| runs.get().is_some()).cloned() else { return false };
+        runs.forget();
+        self.set_ext(runs);
+        true
     }
 
     fn audit_staged(&self) -> Option<Arc<std::sync::Mutex<staged::Staged>>> {
-        self.ext_arc()
+        self.ext::<StagedRuns>()?.get().cloned()
     }
 
     fn set_audit_staged(&mut self, staged: staged::Staged) {
-        self.set_ext(std::sync::Mutex::new(staged));
+        let mut runs = self.ext::<StagedRuns>().cloned().unwrap_or_default();
+        runs.put(Arc::new(std::sync::Mutex::new(staged)));
+        self.set_ext(runs);
     }
 
     fn clear_audit_staged(&mut self) {
-        self.remove_ext::<std::sync::Mutex<staged::Staged>>();
+        if let Some(mut runs) = self.ext::<StagedRuns>().cloned() {
+            runs.forget();
+            self.set_ext(runs);
+        }
     }
 }
 

@@ -11,6 +11,7 @@
 //! | [`take`] | taking a version back: the whole glyph, or the chosen nodes |
 //! | [`special`] | adding range and intermediate drawings, and where they apply (card L5) |
 //! | [`forms`] | the values of the other rows in Properties |
+//! | [`trace`] | tracing the picture, with a look at the outline first |
 //! | [`fills`] | how the paths of a full-color layer are painted |
 //!
 //! Nothing here depends on the tool that is on. [`show`] is the panel's content; [`Layers::behind`], [`Layers::glyph_under`]
@@ -24,6 +25,7 @@ mod forms;
 mod peek;
 mod special;
 mod take;
+mod trace;
 mod tree;
 
 use std::cell::{Cell, RefCell};
@@ -47,6 +49,7 @@ pub use self::special::{TAG, place_shown, show_own};
 use self::tree::Key;
 use super::color::Colors;
 use super::{Canvas, again};
+use crate::control::OWN;
 use crate::places::PlaceCx;
 use crate::places::kit::panel::Turn;
 use crate::places::kit::{Icon, panel};
@@ -229,6 +232,7 @@ pub struct Layers {
     /// What is typed into the field that finds a glyph for the background.
     find: String,
     pictures: tree::Pictures,
+    trace: trace::Trace,
     /// The row whose values Properties shows, when it has a form. `None` for what Properties reads from the canvas.
     pub selected: Option<Chosen>,
     /// The layer of [`Layers::selected`] once the canvas showed it: the canvas goes there only after the pass of the press.
@@ -270,6 +274,7 @@ impl Default for Layers {
             lists_styles: false,
             find: String::new(),
             pictures: tree::Pictures::default(),
+            trace: trace::Trace::default(),
             selected: None,
             been: None,
             before: None,
@@ -316,7 +321,7 @@ impl Layers {
         self.shape = None;
         self.turned.clear();
         (self.new, self.selected, self.renaming, self.dragged, self.users) = (None, None, None, None, None);
-        if !first && cx.old_window().view.edit_background {
+        if !first && cx.old_window().view.edits_background() {
             cx.fire(CommandRef::with_params("path.editBackground", json!({ "on": false })));
         }
     }
@@ -324,14 +329,15 @@ impl Layers {
     /// Once at the beginning of a pass of Edit, whether the panel is open or not.
     pub fn pass(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>) {
         self.follow(cx);
+        self.trace.pass();
         self.show_wanted(ui, cx);
-        self.behind.look(cx.app.session.files_seen());
+        self.behind.look(OWN.run(|| cx.app.session.files_seen()));
         self.put_chosen(ui, cx);
         if ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::WindowFocused(true)))) {
             self.behind.reread();
         }
         // What is selected on the canvas shows in Properties instead of a row.
-        if !cx.old_window().tools.selection.is_empty() {
+        if !cx.old_window().view.selected().selection.is_empty() {
             self.selected = None;
         }
         if self.selected.as_ref().is_some_and(|row| !self.stands(cx, row)) {
@@ -347,14 +353,14 @@ impl Layers {
             self.rows.retain(|row| act::layer_of(row, master).is_none_or(there));
             // A locked shape, which only its row shows as selected, gives way to what is selected on the canvas.
             let locked = |row: &Key| matches!(row, Key::Shape(..)) && act::is_locked(glyph, master, "", row);
-            if self.shape.as_ref().is_some_and(locked) && !cx.old_window().tools.selection.is_empty() {
+            if self.shape.as_ref().is_some_and(locked) && !cx.old_window().view.selected().selection.is_empty() {
                 self.shape = None;
             }
             // Nor do the rows a message lit stay once the canvas selects something or shows another layer: what one presses then,
             // such as the trash can, is for that.
             if let Some((layer, been)) = &mut self.led {
                 let on = shown(&font, cx, glyph).as_deref() == Some(layer.as_str());
-                if !cx.old_window().tools.selection.is_empty() || !there(layer) || (*been && !on) {
+                if !cx.old_window().view.selected().selection.is_empty() || !there(layer) || (*been && !on) {
                     self.rows.retain(|row| !matches!(row, Key::Shape(..)));
                     self.led = None;
                 } else {
@@ -470,6 +476,11 @@ impl Layers {
         Some(Thing::filled(drawn, look.pale))
     }
 
+    /// The outline a trace of the glyph's picture would add, while its settings are open, for [`paint`] over the picture.
+    pub fn traced(&self, cx: &PlaceCx<'_>, look: &Look) -> Option<Thing> {
+        self.trace.outline(&cx.glyph, look)
+    }
+
     /// Whether the glyph's picture is to be painted.
     pub fn picture_shows(&self) -> bool {
         self.background && self.picture
@@ -574,7 +585,7 @@ pub(super) fn name_of(layer: &Layer) -> &str {
 
 /// The id of the drawing the canvas shows for `glyph`.
 pub(super) fn shown(font: &Font, cx: &mut PlaceCx<'_>, glyph: &Glyph) -> Option<String> {
-    masters::shown_layer(font, &cx.old_window().view.layers, glyph).map(|l| l.id.clone())
+    masters::shown_layer(font, cx.old_window().view.tab(), glyph).map(|l| l.id.clone())
 }
 
 /// What one draws on in place of the glyph, when that is something in its background.
@@ -587,17 +598,17 @@ pub enum DrawsOn {
 }
 
 pub fn draws_behind(cx: &mut PlaceCx<'_>) -> Option<DrawsOn> {
-    if cx.old_window().view.edit_background {
+    if cx.old_window().view.edits_background() {
         return Some(DrawsOn::Outline);
     }
     let font = Arc::clone(&cx.view.doc.font);
     let glyph = font.glyph(&cx.glyph)?;
-    let shown = masters::shown_layer(&font, &cx.old_window().view.layers, glyph)?;
+    let shown = masters::shown_layer(&font, cx.old_window().view.tab(), glyph)?;
     is_drawing_layer(shown).then_some(DrawsOn::Layer)
 }
 
 pub(super) fn edit_sketch(cx: &mut PlaceCx<'_>, on: bool) {
-    if cx.old_window().view.edit_background != on {
+    if cx.old_window().view.edits_background() != on {
         cx.fire(CommandRef::with_params("path.editBackground", json!({ "on": on })));
     }
 }

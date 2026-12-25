@@ -195,7 +195,7 @@ pub struct Link {
 }
 
 pub fn project(model: &mut Tracked<CompatibilityModel>, cx: &mut ProjectCx<'_>) {
-    let mut value = if cx.view.display.master_compatibility && !cx.view.edit_background {
+    let mut value = if cx.view.display.master_compatibility && !cx.view.edits_background() {
         compute(cx).unwrap_or_default()
     } else {
         CompatibilityModel::default()
@@ -232,7 +232,7 @@ fn probe_of(cx: &ProjectCx<'_>, points: &BTreeSet<(usize, usize)>) -> Option<Vec
     let name = super::glyph::shown_glyph(cx)?;
     let font = cx.session.font().ok()?;
     let glyph = font.glyph(&name)?;
-    let current = crate::shell::masters::shown_layer(font, &cx.view.layers, glyph)?;
+    let current = crate::shell::masters::shown_layer(font, cx.view.tab(), glyph)?;
     let (placed, layers) = placed_layers(font, glyph, current)?;
     Some(probe_links(&placed, &layers, current, points))
 }
@@ -257,7 +257,7 @@ pub fn project_pointer(model: &mut Tracked<CompatibilityModel>, pointer: Option<
 fn compute(cx: &ProjectCx<'_>) -> Option<CompatibilityModel> {
     let font = cx.session.font().ok()?;
     let glyph = font.glyph(crate::canvas::tools::edited_glyph(font, cx.view)?)?;
-    let current = crate::shell::masters::shown_layer(font, &cx.view.layers, glyph)?;
+    let current = crate::shell::masters::shown_layer(font, cx.view.tab(), glyph)?;
     Some(model_of(font, glyph, current))
 }
 

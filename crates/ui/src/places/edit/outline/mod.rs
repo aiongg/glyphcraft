@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use craft::ui::runtime::env::{Env, Label};
 use egui::{Align, Key, Layout, Modifiers, Order, Painter, PointerButton, Pos2, Rect, Ui, pos2, vec2};
-use glyphcraft_tools::{PointerKind, Selection};
+use glyphcraft_tools::{Held, PointerKind, Selection};
 use serde_json::{Value, json};
 
 use self::bars::Pick;
@@ -27,7 +27,6 @@ use crate::canvas::tools::ToolInput;
 use crate::canvas::tools::tokens::ToolTokens;
 use crate::places::edit::drawing::{Draw, is_select, on_image, select_tool, selects, takes_press};
 use crate::places::kit::{self, Icon};
-use crate::places::shared::stand::Stand;
 use crate::places::shared::store::WeightKey;
 use crate::places::shared::weights::Weight;
 use crate::places::tokens::{Look, font, gap, size};
@@ -127,8 +126,8 @@ struct Outline {
     note: &'static str,
     /// The letter and the weight between two drawings one tried to draw at.
     tried: Option<(Arc<str>, WeightKey)>,
-    /// The held letter in the last pass, and what was selected in it.
-    parts: Option<(Spot, Selection)>,
+    /// The held letter in the last pass and its weight, and what was selected in it, by numbers and by ids.
+    parts: Option<((Spot, WeightKey), Selection, Held)>,
     /// Where the button went down last on the paper.
     pressed: Option<Pos2>,
     /// The letter the last click selected; `None` where it did something else. A second click there shows the letter alone.
@@ -165,7 +164,7 @@ fn is_drawn(ui: &Ui, letter: &str, cx: &mut PlaceCx<'_>) -> bool {
     let far = |weight: &Weight| (weight.along - held.along).abs();
     let near = doc.weights.iter().enumerate().filter(|(_, weight)| has(weight)).min_by(|a, b| far(a.1).total_cmp(&far(b.1)));
     if let Some((_, weight)) = near {
-        cx.move_to(Stand::of(weight));
+        cx.move_to(weight.stand());
         ui.ctx().request_repaint();
     }
     false
@@ -214,7 +213,7 @@ impl Outline {
         if !is_drawn(ui, &letter.name, cx) || canvas.points(line) < AIM {
             return false;
         }
-        if canvas.has_part() && canvas.placed(&cx.view.doc.font).is_none() {
+        if canvas.has_part() && !canvas.has_place(cx) {
             return false;
         }
         let shows = cx.old_window().models.canvas.glyph.as_ref().is_some_and(|g| g.name == **open);
@@ -233,17 +232,21 @@ impl Outline {
     /// Comes near to a small letter when a part of it was chosen in a panel: only a letter that is open shows which part it
     /// is, and moves it with the arrows.
     fn follow_parts(&mut self, ui: &Ui, canvas: &mut Canvas, cx: &mut PlaceCx<'_>) {
-        let Some(held) = canvas.held_spot() else {
+        // Another weight is another drawing, with ids of its own.
+        let Some(held) = canvas.held_spot().map(|spot| (spot, cx.view.key())) else {
             self.parts = None;
             return;
         };
-        let now = &cx.old_window().tools.selection;
-        let known = self.parts.as_ref().filter(|(spot, _)| *spot == held);
-        if known.is_some_and(|(_, before)| before == now) {
+        let now = &cx.old_window().view.selected().selection;
+        let known = self.parts.as_ref().filter(|(spot, ..)| *spot == held);
+        if known.is_some_and(|(_, before, _)| before == now) {
             return;
         }
-        let chosen = known.is_some() && !now.is_empty();
-        self.parts = Some((held, now.clone()));
+        let now = now.clone();
+        let ids = crate::canvas::tools::held(cx.old_window(), &now);
+        // An edit gives what is selected other numbers, and nothing was chosen then.
+        let chosen = known.is_some_and(|(.., before)| !before.is_same_choice(&ids)) && !now.is_empty();
+        self.parts = Some((held, now, ids));
         if chosen && !used::is_middle(ui.ctx(), cx.slot, cx.place) && !is_between(cx) && Self::is_small(canvas) {
             canvas.approach();
         }
@@ -255,10 +258,20 @@ impl Outline {
         if matches!(pointer.phase, Phase::Click | Phase::Double)
             && let Some(hit) = &pointer.hit
         {
-            let Some(spot) = spot_at(hit, canvas, true) else { return };
-            self.came = Some(spot).filter(|spot| canvas.held_spot() != Some(*spot));
-            canvas.hold(spot, cx);
             let selects = self.button == Some("select");
+            let held = canvas.held_spot();
+            let spot = if canvas.has_part() { ink_spot(hit, canvas).filter(|spot| held != Some(*spot)) } else { spot_at(hit, canvas, true) };
+            let Some(spot) = spot else {
+                // Beside what is open inside the letter, or on the letter around it.
+                if canvas.has_part() && !selects && Self::is_small(canvas) {
+                    canvas.approach();
+                } else if matches!(pointer.phase, Phase::Double) {
+                    canvas.close_part(cx);
+                }
+                return;
+            };
+            self.came = Some(spot).filter(|spot| canvas.held_spot() != Some(*spot));
+            canvas.hold_pressed(spot, cx);
             if selects && matches!(pointer.phase, Phase::Double) {
                 self.came = None;
                 canvas.go_alone(cx);
@@ -310,7 +323,7 @@ pub(in crate::places::edit) fn clear_of(rect: Rect, taken: &[Rect], desk: Rect) 
 
 /// The letter whose black a press was on. The one whose room it was in counts too with `room` set, when it has nothing drawn,
 /// and in another text than that of the held letter.
-fn spot_at(hit: &Hit, canvas: &Canvas, room: bool) -> Option<Spot> {
+pub(super) fn spot_at(hit: &Hit, canvas: &Canvas, room: bool) -> Option<Spot> {
     let line = canvas.laid.lines.get(hit.line)?;
     let empty = hit.letter.and_then(|at| line.letters.get(at)).is_some_and(|letter| letter.drawn.bounds.is_none());
     let room = room || empty || canvas.held_spot().is_some_and(|held| held.text != line.text);
@@ -399,8 +412,11 @@ impl Tool for Outline {
         self.draw.board()
     }
 
-    /// The field of the selected glyph: its width, as high as its line.
+    /// The field of the selected glyph: its width, as high as its line. A shape that shows alone has no letter under it.
     fn under(&self, painter: &Painter, look: &Look, canvas: &Canvas) {
+        if canvas.shows_shape_alone() {
+            return;
+        }
         let Some((line, letter)) = canvas.held() else { return };
         let area = letter_area(line, letter);
         let corner = |x, y| canvas.eye.to_screen((x, y).into());
@@ -511,6 +527,9 @@ impl Tool for Outline {
         if canvas.is_covered(at) || self.draw.takes_click(app, at) {
             return;
         }
+        if canvas.shows_shape_alone() {
+            return;
+        }
         if canvas.is_alone() {
             // What reaches out of the field of the glyph, such as a guide, keeps its clicks, and a small box what it took.
             if canvas.is_beside(at) && !takes_press(app, at) && dragged(at).is_none() {
@@ -520,7 +539,12 @@ impl Tool for Outline {
         } else if canvas.is_beside(at) {
             canvas.click_beside(at, twice, cx);
         } else if let Some(hit) = Hit::of(&laid, &canvas.eye, at) {
-            let spot = if twice || !is_select(app.view.tool) {
+            let spot = if canvas.has_part() {
+                // The white of another letter, and all of a space, is beside what is open inside this one: the first of the two
+                // clicks that lead back opens nothing there.
+                let hit = dragged(at).map_or(Some(hit), |from| Hit::of(&laid, &canvas.eye, from));
+                hit.and_then(|hit| ink_spot(&hit, canvas)).filter(|_| !takes_press(app, at))
+            } else if twice || !is_select(app.view.tool) {
                 spot_at(&hit, canvas, twice)
             } else if takes_press(app, at) {
                 None
@@ -532,7 +556,14 @@ impl Tool for Outline {
             };
             if let Some(spot) = spot.filter(|spot| *spot != held) {
                 self.came = Some(spot);
-                canvas.hold(spot, cx);
+                canvas.hold_pressed(spot, cx);
+                // Both clicks of a slow pass: the first selects the letter, the second opens it.
+                if twice && is_select(cx.old_window().view.tool) {
+                    self.came = None;
+                    drop_inside(cx);
+                    canvas.go_alone(cx);
+                    ui.ctx().request_repaint();
+                }
             }
         }
     }

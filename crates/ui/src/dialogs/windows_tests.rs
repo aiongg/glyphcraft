@@ -3,6 +3,7 @@
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::overlay;
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2, ViewportId, WindowLevel, pos2, vec2};
+use glyphcraft_window::tabs::TabAct;
 use serde_json::{Value, json};
 
 use super::onto;
@@ -307,7 +308,7 @@ fn cut_and_delete_in_a_window_reach_its_rows() {
     let panel = opened(&mut t, "font.info", json!({"tab": "exports"}));
     run(&mut t, "font.info.exports.select", json!({"instances": [at]}));
     for (nth, key) in keys.into_iter().enumerate() {
-        t.app.view.font_view.selected = vec!["A.alt".into()];
+        t.app.tab(TabAct::Cells { selected: vec!["A.alt".into()], anchor: None });
         run(&mut t, "font.info.rows.select", json!({"scope": "instance", "rows": [{"kind": "param", "key": key}]}));
         t.focus(panel);
         if nth == 0 {
@@ -572,11 +573,12 @@ fn a_window_chosen_from_a_menu_opens_after_the_menu_has_faded() {
     assert!(!taken, "the main window does not take the keyboard back");
 }
 
-/// What the control `name` of the window `id` holds.
+/// What the control `name` of the window `id` holds. The caption over it has the same name, and its own words as its value.
 fn value(t: &NativeApp, id: ViewportId, name: &str) -> Option<String> {
     t.window(id, |window| {
         let tree = window.tree.as_ref()?;
-        tree.keys().into_iter().filter(|key| tree.name_of(*key) == Some(name)).find_map(|key| tree.value_of(key).map(str::to_string))
+        let called = tree.keys().into_iter().filter(|key| tree.name_of(*key) == Some(name));
+        called.filter_map(|key| tree.value_of(key)).find(|value| *value != name).map(str::to_string)
     })
 }
 
@@ -709,8 +711,7 @@ fn smart_glyph_settings_open_at_the_layer_that_shows() {
     let mut t = NativeApp::places();
     t.ok("engine.execute", json!({"command": "layers.addBackupLayer", "params": {"glyphs": ["A"]}}));
     let layer = t.app.session.font().unwrap().glyph("A").unwrap().layers.last().unwrap().id.clone();
-    t.app.view.layers.layers.insert("A".into(), layer.clone());
-    t.app.view.layers.item = None;
+    t.app.tab(TabAct::Layers(vec![("A".into(), Some(layer.clone()))]));
     let open = CommandRef::with_params("smartGlyph.showSettings", json!({"glyph": "A"}));
     crate::shell::commands::run(&mut t.app, &open).unwrap();
     assert_eq!(t.app.view.components.smart_glyph.as_ref().and_then(|view| view.layer.clone()), Some(layer));

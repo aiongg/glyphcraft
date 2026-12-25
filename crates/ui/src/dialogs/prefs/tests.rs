@@ -222,6 +222,7 @@ fn every_preference_has_a_place_or_is_left_out_by_name() {
         "addons.alternatePluginRepos",
         // In the Path menu and in the display options of Glyphs.
         "editing.powerNudge",
+        "editing.moveAlongSlant",
         "appearance.displayUnicodeValue",
         // In the menu of a panel with chips of features, and in the right click of a chip.
         "appearance.featureCodes",

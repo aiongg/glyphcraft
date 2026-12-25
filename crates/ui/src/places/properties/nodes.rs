@@ -71,6 +71,8 @@ craft::ui::words! {
         corner_size: "glyphcraftNode.cornerSize" = "Corner size";
         /// The shapes put on a corner.
         shape: "glyphcraftNode.shape" = "Corner shape";
+        /// The shape put on the end of a stroke.
+        stroke_end: "glyphcraftNode.strokeEnd" = "Stroke end";
         add_shape: "glyphcraftNode.addShape" = "Add Corner Shape";
         flip: "glyphcraftNode.flip" = "Flip Horizontal";
         edit_shape: "glyphcraftNode.editShape" = "Edit Shape";
@@ -296,7 +298,7 @@ impl Nodes {
             Mark::Number(node) => (node < path.nodes.len()).then_some(node),
         };
         if let Some(node) = node {
-            cx.old_window().tools.selection = Selection::from_items([Item::Point(again.shape, node)]);
+            cx.old_window().select(Selection::from_items([Item::Point(again.shape, node)]));
             ui.ctx().request_repaint();
         }
     }
@@ -479,10 +481,9 @@ pub(super) fn head(ui: &mut Ui, smooth: bool) {
     what(ui, Kind::Icon(icon), name.as_str(), "", Vec::new());
 }
 
-/// The head of the form of a shape that hangs on no one node.
-pub(super) fn shape_head(ui: &mut Ui) {
-    let words = Env::of(ui).words::<NodeWords>();
-    what(ui, Kind::Icon(Icon::NodeCorner), words.shape.as_str(), "", Vec::new());
+/// The head of the form of a shape that hangs on no one node, by its `name`.
+pub(super) fn shape_head(ui: &mut Ui, name: &str) {
+    what(ui, Kind::Icon(Icon::NodeCorner), name, "", Vec::new());
 }
 
 /// Where a node or a handle stands.

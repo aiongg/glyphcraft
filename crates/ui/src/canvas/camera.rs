@@ -112,6 +112,8 @@ impl Camera {
 #[cfg(test)]
 mod tests {
     use glyphcraft_engine::components::placed::PlacedCopy;
+    use glyphcraft_model::{Font, Glyph};
+    use glyphcraft_window::tabs::TabAct;
 
     use super::*;
     use crate::app::ViewState;
@@ -188,7 +190,9 @@ mod tests {
             off: 0.4,
             hangs: vec!["origin".into()],
         };
-        let mut view = ViewState { glyph: Some(copy.glyph.clone()), canvas: plain().view, ..ViewState::default() };
+        let mut font = Font::new("Placed");
+        font.glyphs.push(Glyph::new(&*copy.glyph));
+        let mut view = ViewState { canvas: plain().view, ..ViewState::of(&font, &[TabAct::Glyph(copy.glyph.to_string())]) };
         view.placed = Some(Placed { root: "n".into(), path: vec![At::Hint(3)], glyph: copy.glyph, by: copy.by, hangs: copy.hangs });
         let camera = Camera::new(view.canvas, 800.0).placed(view.place());
         let p = Point::new(35.0, 60.0);
@@ -201,11 +205,15 @@ mod tests {
     fn the_place_of_another_glyph_counts_for_nothing() {
         let by = Affine::translate((120.0, 30.0));
         let placed = Placed { root: "eacute".into(), path: vec![At::Shape(1)], glyph: "acutecomb".into(), by, hangs: Vec::new() };
-        let mut view = ViewState { placed: Some(placed), ..ViewState::default() };
+        let mut font = Font::new("Placed");
+        font.glyphs.push(Glyph::new("a"));
+        font.glyphs.push(Glyph::new("eacute"));
+        font.glyphs.push(Glyph::new("acutecomb"));
+        let showing = |glyph: &str| ViewState { placed: Some(placed.clone()), ..ViewState::of(&font, &[TabAct::Glyph(glyph.into())]) };
+        let view = showing("a");
         assert_eq!(view.place(), None, "the font's first glyph shows");
-        view.glyph = Some("eacute".into());
-        assert_eq!(view.place(), None);
-        view.glyph = Some("acutecomb".into());
+        assert_eq!(showing("eacute").place(), None);
+        let view = showing("acutecomb");
         assert_eq!(view.place(), Some(by));
         assert_eq!(view.scale(), view.canvas.zoom);
     }

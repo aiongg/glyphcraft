@@ -9,7 +9,9 @@ use craft::menu::{Item, ItemKind, Node};
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::Font;
+use glyphcraft_model::LayerSide;
 use glyphcraft_tools::{Item as Selected, Selection};
+use glyphcraft_window::tabs::TabAct;
 use serde_json::{Value, json};
 
 use crate::app::clipboard::{self, PasteKind};
@@ -148,7 +150,7 @@ fn a_component_gives_its_transformation_to_the_others() {
     }
     app.sent.push(Msg::View(ViewMsg::SelectGlyph("B".into())));
     app.drain();
-    app.tools.selection = Selection::from_items([Selected::Shape(1)]);
+    app.select(Selection::from_items([Selected::Shape(1)]));
     app.drain();
     let shown = choose(&mut app, "component.copyTransformation");
     assert_eq!(shown["params"]["component"], 1, "the selected component is the source");
@@ -164,19 +166,19 @@ fn a_selection_is_stored_under_a_name_and_recalled_from_the_submenu() {
     assert!(greyed(&app, "edit.storeSelection").is_some());
     assert!(greyed(&app, "edit.recallSelection").is_some_and(|why| why.contains("no stored selections")));
     let nodes = Selection::from_items([Selected::Point(0, 0), Selected::Point(0, 2)]);
-    app.tools.selection = nodes.clone();
+    app.select(nodes.clone());
     app.drain();
     let shown = choose(&mut app, "edit.storeSelection");
     assert_eq!(shown["params"]["name"], "Selection 1");
     confirm(&mut app);
 
-    app.tools.selection = Selection::default();
+    app.select(Selection::default());
     app.drain();
     let row = rows(&app, "edit.recallSelection").remove(0);
     assert_eq!(row.label, "Selection 1");
     app.fire(row.command);
     app.drain();
-    assert_eq!(app.tools.selection.points, nodes.points, "{}", app.status);
+    assert_eq!(app.view.selected().selection.points, nodes.points, "{}", app.status);
 }
 
 #[test]
@@ -251,7 +253,7 @@ fn a_recorded_macro_acts_on_the_chosen_letters_from_the_menu() {
     font_view(&mut app, json!([]));
     app.fire(row.command);
     app.drain();
-    let said = crate::app::plain_text::status(&app.status).into_owned();
+    let said = crate::app::plain_text::status(&app.status, None).into_owned();
     assert_eq!(said, "Turn: nothing is chosen: choose glyphs first");
     assert_eq!(font(&app), now);
 
@@ -346,7 +348,7 @@ fn the_selected_glyphs_box_without_a_selection_changes_nothing() {
     let mut app = app();
     app.run_request(Msg::Shell(CommandRef::with_params("fontView.show", json!({})))).unwrap();
     app.drain();
-    app.view.font_view.selected.clear();
+    app.tab(TabAct::Cells { selected: Vec::new(), anchor: None });
     choose(&mut app, "audit.checkOutlines");
     set(&mut app, "selectedGlyphs", json!(true));
     let refused = super::form::confirm(&mut app).unwrap_err();
@@ -359,7 +361,7 @@ fn the_selected_glyphs_box_without_a_selection_changes_nothing() {
 #[test]
 fn foreground_commands_are_off_while_the_background_is_edited() {
     let mut app = app();
-    app.view.edit_background = true;
+    app.tab(TabAct::Side(LayerSide::Background));
     app.drain();
     for id in ["component.copyTransformation", "filter.nonLinearTransform"] {
         let why = crate::app::menu_states::greyed(&app).into_iter().find(|(row, _)| *row == id).map(|(_, why)| why);

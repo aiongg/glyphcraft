@@ -8,6 +8,8 @@ use craft::host::Host;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::{ColorLabel, Layer};
+use glyphcraft_model::LayerSide;
+use glyphcraft_window::tabs::TabAct;
 use serde_json::{Value, json};
 
 use super::context_menu::glyph_menu::{self, GlyphAction};
@@ -114,9 +116,9 @@ fn copy_on_the_canvas_names_the_shown_drawing_of_the_glyph() {
     };
     let first = first_master(&app);
     assert_eq!(copy(&mut app), json!({"glyphs": ["A"], "shown": {"layer": first}}));
-    app.view.edit_background = true;
+    app.tab(TabAct::Side(LayerSide::Background));
     assert_eq!(copy(&mut app), json!({"glyphs": ["A"], "shown": {"layer": first, "side": "background"}}));
-    app.view.edit_background = false;
+    app.tab(TabAct::Side(LayerSide::Foreground));
     shell(&mut app, "layers.select", json!({"layer": "bk"}));
     assert_eq!(copy(&mut app), json!({"glyphs": ["A"], "shown": {"layer": "bk"}}));
 }

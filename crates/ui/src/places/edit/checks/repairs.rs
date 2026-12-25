@@ -19,8 +19,9 @@ use super::ChecksWords;
 use super::digest::Digest;
 use super::found::{self, Chosen, Scope, Start};
 use super::plain::PlainWords;
+use crate::app::GlyphCraftApp;
+use crate::app::plain_text;
 use crate::app::tongue::Tongue;
-use crate::app::{GlyphCraftApp, notices};
 use crate::places::release::work::{Desk, Progress, Running};
 
 /// What the calls did, and the font after them.
@@ -137,7 +138,7 @@ impl Repairs {
         let mut repair = self.queue.remove(0);
         ui.ctx().request_repaint();
         let t = Tongue::of(ui);
-        let said = |why: String| notices::why(&t, None, &why);
+        let said = |why: String| plain_text::refusal(&t, &why, None);
         let why = match made {
             Ok((told, font)) if told.changed() => match self.put(app, &mut repair, font) {
                 Ok(()) => return Some(told.text(&words, &Env::of(ui).words::<PlainWords>(), &t)),
