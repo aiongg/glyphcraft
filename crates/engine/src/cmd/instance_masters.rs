@@ -279,8 +279,9 @@ fn instance_to_master(s: &mut Session, v: &Value) -> Result<Value> {
     let first_id = font.default_master()?.id.clone();
     let master_index = font.masters.len();
     let removed: Vec<Value> = replaced.iter().map(|(g, l)| json!({"glyph": g, "layer": l})).collect();
+    let data = s.glyph_data()?;
     let draw = |font: &mut Font| -> Result<()> {
-        let mut copies = Copies::new(font, font);
+        let mut copies = Copies::new(font, font, &data);
         Arc::make_mut(&mut font.masters).push(master);
         for gi in 0..font.glyphs.len() {
             let Some(mut g) = font.glyphs.get_mut_at(gi) else { continue };
@@ -517,11 +518,12 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
         .enumerate()
         .map(|(n, (_, from, doc, m, _))| json!({"index": start + n, "id": m.id, "name": m.name, "from": {"document": doc, "master": from}}))
         .collect();
+    let data = s.glyph_data()?;
     let left_out = s.edit("Add Other Font", |font| {
         let mut left_out = Vec::new();
         for (other, from, _, master, kerning) in plan {
             let id = master.id.clone();
-            let mut copies = Copies::new(&other, font);
+            let mut copies = Copies::new(&other, font, &data);
             Arc::make_mut(&mut font.masters).push(master);
             for gi in 0..font.glyphs.len() {
                 let Some(mut g) = font.glyphs.get_mut_at(gi) else { continue };

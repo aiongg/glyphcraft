@@ -362,7 +362,7 @@ impl Subject<'_> {
                 compile::check(self.font, source, &self.data, jobs, req, sink, &mut report, found)?;
                 // A font refused for its glyphs never reached its feature code.
                 if !found.is_empty() && !found.has("features") {
-                    let font = crate::export_steps::linked(self.font, self.path, &mut report.warnings)?;
+                    let font = crate::export_steps::linked(self.font, self.path, &self.data, &mut report.warnings)?;
                     self.feature_code(&font, found);
                 }
                 // Each job reports what preparing the font reports.
@@ -378,7 +378,7 @@ impl Subject<'_> {
                 let (mut skipped, mut files) = (Vec::new(), 0usize);
                 let mut folds = crate::astray::Folds::default();
                 let sink = Sink::new(dest, false, self.outside)?;
-                let font = crate::export_steps::linked(self.font, self.path, &mut warnings)?;
+                let font = crate::export_steps::linked(self.font, self.path, &self.data, &mut warnings)?;
                 let own = glyphcraft_compile::var::with_subspace_settings(&font)?;
                 let font = own.as_ref().unwrap_or(&font);
                 let options = Options {
@@ -586,10 +586,10 @@ pub(super) fn nothing_written(subjects: &[Subject<'_>], skipped: &[Value]) -> En
 
 /// The warnings for custom parameters without effect in the first [`MAX_JOBS`] of `builds`
 /// (`font.customParameters.effective`).
-fn idle_parameters(doc: &crate::DocState, builds: impl Iterator<Item = information::Build>) -> Result<Vec<String>> {
+fn idle_parameters(doc: &crate::DocState, data: &GlyphData, builds: impl Iterator<Item = information::Build>) -> Result<Vec<String>> {
     let builds: Vec<information::Build> = builds.take(MAX_JOBS).collect();
     // The check itself has reported what the linked files say.
-    let font = crate::export_steps::linked(&doc.font, doc.path.as_deref(), &mut Vec::new())?;
+    let font = crate::export_steps::linked(&doc.font, doc.path.as_deref(), data, &mut Vec::new())?;
     super::custom_params_effective::warnings(&font, &builds)
 }
 
@@ -618,7 +618,7 @@ fn export_check(s: &mut Session, v: &Value) -> Result<Value> {
             let mut checked = subject(s, doc, Build::Static { jobs: &plan.jobs, req: &plan.req })?.check(&mut found, MAX_JOBS)?;
             // The instances the export leaves out before it builds.
             checked.skipped.splice(0..0, plan.skipped);
-            checked.warnings.extend(idle_parameters(doc, plan.jobs.iter().map(|j| information::Build::Static(j.target.clone())))?);
+            checked.warnings.extend(idle_parameters(doc, &s.glyph_data()?, plan.jobs.iter().map(|j| information::Build::Static(j.target.clone())))?);
             checked
         }
         "variable" => {
@@ -626,7 +626,7 @@ fn export_check(s: &mut Session, v: &Value) -> Result<Value> {
             let settings = compile::picked_settings(&p, &doc.font)?;
             let dest = Dest::read(&p)?;
             let mut checked = subject(s, doc, Build::Variable { settings: &settings, dest: &dest })?.check(&mut found, MAX_JOBS)?;
-            checked.warnings.extend(idle_parameters(doc, settings.iter().map(|i| information::Build::Variable(*i)))?);
+            checked.warnings.extend(idle_parameters(doc, &s.glyph_data()?, settings.iter().map(|i| information::Build::Variable(*i)))?);
             checked
         }
         other => return Err(p.bad(format!("`tab` is \"otf\" or \"variable\", got \"{other}\""))),

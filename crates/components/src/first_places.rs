@@ -333,7 +333,7 @@ struct Letters<'f> {
 
 impl<'f> Letters<'f> {
     fn new(pairs: &'f Pairs<'_>, data: &'f GlyphData, name: &'f str) -> Self {
-        Self { font: pairs.font, data, pairs: pairs.all(), name, said: HashMap::new(), sides: HashMap::new(), cache: AnchorCache::new() }
+        Self { font: pairs.font, data, pairs: pairs.all(), name, said: HashMap::new(), sides: HashMap::new(), cache: AnchorCache::new(data) }
     }
 
     /// What the letters have beside `part`, in the order of the names.
@@ -467,7 +467,7 @@ fn plans(pairs: &Pairs, data: &GlyphData, name: &str, parts: &[String], marks: &
             _ if held => Plan::Anchors,
             _ => {
                 let itself = font.glyph(name).filter(|_| first);
-                let mut at = itself.and_then(|g| said_in(font, g, base, part, side.as_deref(), &mut AnchorCache::new())).map(Plan::At);
+                let mut at = itself.and_then(|g| said_in(font, g, base, part, side.as_deref(), &mut AnchorCache::new(data))).map(Plan::At);
                 if at.is_none() && first && lacks {
                     at = letters.by_other_marks(base, part).map(Plan::At);
                 }
@@ -528,7 +528,7 @@ pub(crate) fn as_in_other_letters(
     if plans.iter().all(|plan| matches!(plan, Plan::Anchors)) {
         return Ok(glyph);
     }
-    let mut cache = AnchorCache::new();
+    let mut cache = AnchorCache::new(data);
     for master in font.masters.iter() {
         let Some(built) = glyph.layer(&master.id).filter(|l| l.shapes.len() == parts.len()).cloned() else { continue };
         // The bases alone, since a mark without an attaching anchor counts as one more base.
@@ -619,7 +619,7 @@ fn moves_placed_parts(font: &Font, data: &GlyphData, next: &Font, given: &[Strin
     };
     let turned: Vec<&String> = given.iter().filter(at_side).collect();
     let users = ComponentIndex::new(font).dependents(given.iter().map(String::as_str));
-    let (mut before, mut after) = (AnchorCache::new(), AnchorCache::new());
+    let (mut before, mut after) = (AnchorCache::new(data), AnchorCache::new(data));
     users.iter().filter(|user| *user != name).filter_map(|user| font.glyph(user)).any(|glyph| {
         glyph.layers.iter().filter(|l| l.shapes.len() <= MAX_LAYER_COMPONENTS).any(|layer| {
             let Ok(Some(new)) = align::align_layer_cached(next, glyph, layer, &mut after) else { return false };

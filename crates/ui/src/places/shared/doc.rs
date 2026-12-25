@@ -8,6 +8,7 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::interp::Designspace;
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_engine::spacing_state::SessionSpacingExt as _;
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Axis, Font, Instance, Master, axes};
 use glyphcraft_spacing::kerning::KernIndex;
 use glyphcraft_textlayout::text::{Charmap, Item, parse_prefix};
@@ -31,6 +32,8 @@ pub struct Doc {
     pub id: u64,
     pub revision: u64,
     pub font: Arc<Font>,
+    /// The document's glyph data; `None` when it cannot be read.
+    pub data: Option<Arc<GlyphData>>,
     pub title: String,
     pub modified: bool,
     pub can_undo: bool,
@@ -136,12 +139,15 @@ impl Doc {
     pub fn read_at(session: &mut Session, old: Option<&Rc<Doc>>, beside: &Beside) -> Option<Rc<Doc>> {
         let doc = session.active()?;
         let (id, revision, font) = (doc.id, doc.revision, Arc::clone(&doc.font));
+        let data = session.glyph_data_of(doc).ok();
         let (title, modified) = (doc.title.clone(), doc.modified());
         let (can_undo, can_redo) = (!doc.history.undo.is_empty(), !doc.history.redo.is_empty());
         let old = old.filter(|o| o.id == id);
+        let same_data = |o: &Rc<Doc>| o.data.as_ref().map(Arc::as_ptr) == data.as_ref().map(Arc::as_ptr);
         if let Some(o) = old
             && o.revision == revision
             && Arc::ptr_eq(&o.font, &font)
+            && same_data(o)
             && (o.modified, o.can_undo, o.can_redo) == (modified, can_undo, can_redo)
             && o.title == title
             && o.is_row(beside, None)
@@ -150,13 +156,12 @@ impl Doc {
         }
         let kept = old.filter(|o| {
             let (a, b) = (o.font.glyphs.as_arcs(), font.glyphs.as_arcs());
-            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| Arc::ptr_eq(a, b) || Order::same(a, b))
+            same_data(o) && a.len() == b.len() && a.iter().zip(b).all(|(a, b)| Arc::ptr_eq(a, b) || Order::same(a, b))
         });
         let (order, map) = match kept {
             Some(o) => (Rc::clone(&o.order), Rc::clone(&o.map)),
             None => {
                 let props = session.effective_props().ok()?;
-                let data = session.glyph_data().ok();
                 (Rc::new(Order::of(&font, &props, data.as_deref())), Rc::new(Charmap::new(&font)))
             }
         };
@@ -175,6 +180,7 @@ impl Doc {
             id,
             revision,
             font,
+            data,
             title,
             modified,
             can_undo,
@@ -230,6 +236,7 @@ impl Doc {
             id: self.id,
             revision: self.revision,
             font: Arc::clone(&self.font),
+            data: self.data.clone(),
             title: self.title.clone(),
             modified: self.modified,
             can_undo: self.can_undo,
@@ -289,6 +296,7 @@ impl Doc {
             revision: 0,
             map: Rc::new(Charmap::new(&font)),
             font: Arc::new(font),
+            data: None,
             title: String::new(),
             modified: false,
             can_undo: false,

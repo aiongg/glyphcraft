@@ -210,6 +210,7 @@ fn placed_as_saved(copies: &mut Copies, old: &Glyph, glyph: &mut Glyph) {
 fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("file.revertGlyph", p)?;
     let saved = Arc::clone(&s.doc()?.saved);
+    let data = s.glyph_data()?;
     let font = s.font()?;
 
     let names: Vec<String> = match p.opt_strings("glyphs")? {
@@ -249,7 +250,7 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(p.bad("`points` go with one glyph in `glyphs` and one layer in `layers`"));
     }
 
-    let mut copies = Copies::new(&saved, font);
+    let mut copies = Copies::new(&saved, font, &data);
     let places = Places::of(font);
     // The glyphs with a layer that comes back to a place taken since.
     let mut crowded: Vec<String> = Vec::new();
@@ -395,7 +396,8 @@ fn copy_layer_to_layer(s: &mut Session, p: &Value) -> Result<Value> {
     let font = s.font()?;
     let names = glyph_names(&p, font)?;
 
-    let mut copies = Copies::new(font, font);
+    let data = s.glyph_data()?;
+    let mut copies = Copies::new(font, font, &data);
     // Each glyph with the id of the layer that takes the shapes.
     let mut plan: Vec<(String, String, Vec<Shape>)> = Vec::new();
     let mut skipped = Vec::new();

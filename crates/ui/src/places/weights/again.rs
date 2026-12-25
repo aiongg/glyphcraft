@@ -93,7 +93,7 @@ pub fn of(doc: &Doc, glyph: &Glyph, layer: &str) -> Again {
     // Parts bring the weight of their own letters; only the room they stand in is the other drawing's.
     if !own.shapes.iter().any(|s| matches!(s, Shape::Path(_))) {
         if let Some(from) = &copied
-            && (!is_aligned(font, own) || keeps_its_parts(font, glyph, own))
+            && (!is_aligned(font, own) || doc.data.as_deref().is_some_and(|data| keeps_its_parts(font, data, glyph, own)))
             && let Some(more) = first_part(own).and_then(|part| Some(font.glyph(part)?.layer(layer)?.width - font.glyph(part)?.layer(from)?.width))
         {
             steps.push(step("spacing.setWidth", json!({ "glyphs": [name], "layer": layer, "value": (own.width + more).max(0.0).round() })));

@@ -628,7 +628,13 @@ impl Compare {
         {
             return Some(Rc::clone(plan));
         }
-        let plan = Rc::new(Matched::of(&cx.view.doc.font, &answer.other.read.font).plan([&**there], true, None, answer.of.with.kin()));
+        let plan = Rc::new(Matched::of(&cx.view.doc.font, &answer.other.read.font).plan(
+            cx.view.doc.data.as_deref()?,
+            [&**there],
+            true,
+            None,
+            answer.of.with.kin(),
+        ));
         self.planned = Some((answer.serial, Arc::clone(there), Rc::clone(&plan)));
         Some(plan)
     }

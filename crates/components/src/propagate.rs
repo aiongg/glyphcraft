@@ -57,7 +57,8 @@
 //! - Propagated anchors are computed, never stored in the font.
 //! - [`AnchorCache`] keeps results across edits. An entry stays valid while the glyph's `Arc`
 //!   and the `Arc`s of every glyph it reaches through components are pointer-equal to those it
-//!   was computed from; the font has no revision counter, so pointers are the key.
+//!   was computed from; the font has no revision counter, so pointers are the key. A cache belongs to
+//!   the glyph database it was made with ([`AnchorCache::reads`]).
 //!
 //! The rules, for one layer with components (names are compared exactly, case included):
 //!
@@ -456,19 +457,26 @@ impl CacheEntry {
     }
 }
 
-/// A cache of [`effective_anchors`] results. See the module doc for when an entry is valid.
-#[derive(Clone, Debug, Default)]
+/// A cache of [`effective_anchors_with`] results for one glyph database. See the module doc for when an entry is valid.
+#[derive(Clone, Debug)]
 pub struct AnchorCache {
+    data: GlyphData,
     /// Keyed by (glyph, layer id).
     entries: HashMap<(String, String), CacheEntry>,
 }
 
 impl AnchorCache {
-    pub fn new() -> Self {
-        Self::default()
+    /// An empty cache that reads categories from `data`: the glyph data of the document the fonts are of.
+    pub fn new(data: &GlyphData) -> Self {
+        Self { data: data.clone(), entries: HashMap::new() }
     }
 
-    /// [`effective_anchors`], from the cache when the entry is still valid.
+    /// Whether the results are what `data` gives.
+    pub fn reads(&self, data: &GlyphData) -> bool {
+        self.data.is_same(data)
+    }
+
+    /// [`effective_anchors_with`], from the cache when the entry is still valid.
     pub fn get(&mut self, font: &Font, glyph: &str, layer: &str) -> Result<Arc<[EffectiveAnchor]>, ComponentsError> {
         let key = (glyph.to_string(), layer.to_string());
         if let Some(entry) = self.entries.get(&key)
@@ -476,8 +484,7 @@ impl AnchorCache {
         {
             return Ok(entry.anchors.clone());
         }
-        let data = GlyphData::new().ok();
-        let mut run = Run::new(font, data.as_ref());
+        let mut run = Run::new(font, Some(&self.data));
         run.reached = Some(HashMap::new());
         let anchors = run.layer_anchors(glyph, layer)?;
         let glyphs = run.reached.take().map(|m| m.into_iter().collect()).unwrap_or_default();
