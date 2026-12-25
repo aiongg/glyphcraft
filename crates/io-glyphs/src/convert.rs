@@ -68,6 +68,12 @@ pub fn convert(font: &mut Font, from: u32) -> Vec<String> {
         return Vec::new();
     }
     let mut out = crate::unread::not_read(font, from, to);
+    if from >= 4 && font.instances.iter().any(|i| has_entry(&i.extra, |key, _| key == "name")) {
+        // It says that a version 4 file has the name under this key and not among the properties.
+        for i in Arc::make_mut(&mut font.instances) {
+            drop_entries(&mut i.extra, |key, _| key == "name");
+        }
+    }
     if (from == 2) != (to == 2) {
         out.extend(convert_classes(font, to));
         drop_spellings(font, from);
@@ -100,20 +106,20 @@ pub fn convert(font: &mut Font, from: u32) -> Vec<String> {
 fn drop_spellings(font: &mut Font, from: u32) {
     let v2 = from == 2;
     if v2 {
+        // A master's name stays beside the field where its name parts give the same one.
         // A slot without an axis is in no field, and stays.
         let axes = font.axes.len();
         let slot = |keys: &[&str], key: &str, v: &Value| v.as_num().is_some() && keys.iter().take(axes).any(|k| *k == key);
         for m in Arc::make_mut(&mut font.masters) {
-            drop_entries(&mut m.extra, |key, v| slot(&crate::v2::MASTER_SLOTS, key, v));
+            drop_entries(&mut m.extra, |key, v| {
+                (key == "name" && v.as_str().is_some_and(crate::usable_name)) || slot(&crate::v2::MASTER_SLOTS, key, v)
+            });
         }
         for i in Arc::make_mut(&mut font.instances) {
             drop_entries(&mut i.extra, |key, v| matches!(key, "active" | "exports") || slot(&crate::v2::INSTANCE_SLOTS, key, v));
         }
     }
-    let unicode = |key: &str, v: &Value| {
-        let read = if v2 { crate::v2::hex_code_points } else { crate::code_points };
-        key == "unicode" && read(v).is_some()
-    };
+    let unicode = |key: &str, v: &Value| key == "unicode" && reads_as_code_points(v, from);
     // Version 2's keys of a component's transform and an anchor's position, as strings of numbers.
     let numbers = |v: &Value, n: usize| v2 && v.as_str().is_some_and(|s| crate::v2::braced_numbers(s, n).is_some());
     let transform = |key: &str, v: &Value| key == "transform" && numbers(v, 6);
@@ -147,6 +153,12 @@ fn drop_spellings(font: &mut Font, from: u32) {
             }
         }
     }
+}
+
+/// Whether a reader of version `from` takes `v` for a glyph's code points.
+pub(crate) fn reads_as_code_points(v: &Value, from: u32) -> bool {
+    let read = if from == 2 { crate::v2::hex_code_points } else { crate::code_points };
+    read(v).is_some()
 }
 
 /// Whether `extra` has a `.glyphs` entry that `is` says yes to.
