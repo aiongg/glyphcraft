@@ -538,7 +538,7 @@ fn the_first_record_of_a_master_is_announced() {
         run(s, "font.customParameters.add", json!({"scope": "master", "targets": "bold", "name": NAME_ENTRY, "value": text}))
     };
     let out = add(&mut s, "301; Bold");
-    assert!(out["warnings"][0].as_str().unwrap().contains("take the place of the font's"), "{out}");
+    assert!(out["warnings"][0].as_str().unwrap().contains("`Bold` now uses its own name records instead of the font's."), "{out}");
     assert_eq!(names(&s), ["301 Bold"]);
     let listed = run(&mut s, "font.customParameters.effective", json!({"scope": "master", "target": "bold"}));
     let entry = listed["parameters"].as_array().unwrap().iter().find(|p| p["name"] == NAME_ENTRY).unwrap();
@@ -554,7 +554,7 @@ fn the_first_record_of_a_master_is_announced() {
     let mut check =
         |on: bool| run(&mut s, "font.customParameters.set", json!({"scope": "master", "targets": "bold", "name": NAME_ENTRY, "enabled": on}));
     assert_eq!(check(false)["warnings"], Value::Null);
-    assert!(check(true)["warnings"][0].as_str().unwrap().contains("take the place of the font's"));
+    assert!(check(true)["warnings"][0].as_str().unwrap().contains("`Bold` now uses its own name records instead of the font's."));
 
     // So does another language of a name, from each of the commands that write one.
     let french = json!([{"language": "dflt", "value": "Duo"}, {"language": "FRA", "value": "Famille"}]);
@@ -569,7 +569,7 @@ fn the_first_record_of_a_master_is_announced() {
         s.add_document(read(&files("openTypeNameRecords", Some(record), None)), None).unwrap();
         (params["scope"], params["targets"]) = (json!("master"), json!(["bold"]));
         let out = run(&mut s, id, params);
-        assert!(out["warnings"].to_string().contains("take the place of the font's"), "{id}: {out}");
+        assert!(out["warnings"].to_string().contains("`Bold` now uses its own name records instead of the font's."), "{id}: {out}");
         assert_eq!(names(&s), ["1 Famille"], "{id}");
     }
 }
