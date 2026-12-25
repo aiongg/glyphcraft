@@ -55,8 +55,8 @@ use crate::outline::{Flavour, decomposed, erase_open_corners, must_decompose, un
 use crate::source_filters::OutlineFilters;
 use crate::{CompileError, Expansion, MAX_COMPONENTS, MAX_FONT_GLYPHS};
 
-/// The user-data key of ufo2ft's filter list.
-pub const FILTERS_KEY: &str = "com.github.googlei18n.ufo2ft.filters";
+pub use glyphcraft_model::FILTERS_KEY;
+
 /// The filter that erases invisible open corners, spelled as [`filter_key`] gives it.
 const ERASE_OPEN_CORNERS: &str = "eraseOpenCorners";
 /// The yes-or-no font parameter that leaves loops unfilled: every outward loop closed by a straight segment is erased,
