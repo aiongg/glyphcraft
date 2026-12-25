@@ -247,7 +247,7 @@ pub(crate) fn losses(glyphs: &[std::sync::Arc<glyphcraft_model::Glyph>], version
         ]);
     }
     if version < 4 {
-        checks.push(("the glyphs' colours, rounded to 8 bits", count(&|i| i.color.as_ref().is_some_and(color_needs_floats))));
+        checks.push(("the glyphs' colors, rounded to 8 bits", count(&|i| i.color.as_ref().is_some_and(color_needs_floats))));
     }
     checks.into_iter().filter(|(_, n)| *n > 0).map(|(what, n)| format!("{what} ({n})")).collect()
 }
@@ -356,7 +356,7 @@ mod tests {
         let mut g = glyphcraft_model::Glyph::new("a");
         g.info.color = Some(ColorLabel::Rgba([0.5, 0.0, 0.0, 1.0]));
         let glyphs = vec![std::sync::Arc::new(g)];
-        assert_eq!(losses(&glyphs, 3), ["the glyphs' colours, rounded to 8 bits (1)"]);
+        assert_eq!(losses(&glyphs, 3), ["the glyphs' colors, rounded to 8 bits (1)"]);
         assert!(losses(&glyphs, 4).is_empty());
     }
 }

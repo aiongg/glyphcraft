@@ -40,7 +40,7 @@ fn levels_log_file_and_colour_shape_the_messages() {
     let (code, _, stderr) = extract(&[]);
     assert_eq!(code, 0, "{stderr}");
     assert!(stderr.lines().any(|l| l.starts_with("glyphcraft-cli: warning: ") && l.contains("GPOS")), "the line names its level: {stderr}");
-    assert!(!stderr.contains('\x1b'), "no colour when stderr is not a terminal: {stderr}");
+    assert!(!stderr.contains('\x1b'), "no color when stderr is not a terminal: {stderr}");
 
     let (code, _, stderr) = extract(&["-q"]);
     assert_eq!(code, 0, "{stderr}");

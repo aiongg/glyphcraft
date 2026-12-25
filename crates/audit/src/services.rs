@@ -358,7 +358,7 @@ pub trait AuditServices {
     /// Rasterises one glyph of the compiled font.
     fn rasterise(&self, bytes: &[u8], request: &RasterRequest) -> Result<Raster, Unavailable> {
         let _ = (bytes, request);
-        Err(Unavailable::new("rasterising is not available here"))
+        Err(Unavailable::new("rasterizing is not available here"))
     }
 
     /// The problems of the axes, masters, variable font settings and instances of `font`.

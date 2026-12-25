@@ -153,7 +153,7 @@ impl Problem {
         match self {
             Problem::Name => "no glyph name",
             Problem::Identifier => "identifiers that are repeated or not valid, which are not used",
-            Problem::Color => "colours that are not four numbers from 0 to 1, which are not used",
+            Problem::Color => "colors that are not four numbers from 0 to 1, which are not used",
             Problem::Angle => "guideline angles that are not between 0 and 360",
             Problem::Guideline => "a guideline with a value that is not a number, which is kept as written and not used",
             Problem::Repeated => "a second advance, note, image, outline or lib, which is not used",

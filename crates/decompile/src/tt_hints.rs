@@ -292,7 +292,14 @@ fn import_glyph_programs(sfnt: &FontRef, font: &mut Font, has_tables: bool, warn
         set_imported_program(layer, text);
     }
     if found > 0 && !has_tables {
-        warnings.push(format!("{found} glyph programs were not kept: the font has no cvt, fpgm or prep table for them to work with"));
+        warnings.push(format!(
+            "{found} {programs}",
+            programs = glyphcraft_model::noun(
+                found,
+                "glyph program was not kept: the font has no cvt, fpgm or prep table for it to work with",
+                "glyph programs were not kept: the font has no cvt, fpgm or prep table for them to work with"
+            )
+        ));
     }
     if !unreadable.is_empty() {
         warnings.push(format!("the TrueType programs of these glyphs cannot be read and were not kept: {}", list(&unreadable)));

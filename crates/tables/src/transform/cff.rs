@@ -84,7 +84,14 @@ pub(super) fn scale_upem_within(data: &[u8], cff2: bool, factor: f64, upem: u16,
 
     let mut warnings = Vec::new();
     if seacs > 0 {
-        warnings.push(format!("{seacs} glyphs build an accented character from two others (seac); their character codes are kept"));
+        warnings.push(format!(
+            "{seacs} {glyphs} character codes are kept",
+            glyphs = glyphcraft_model::noun(
+                seacs,
+                "glyph builds an accented character from two others (seac); its",
+                "glyphs build an accented character from two others (seac); their"
+            )
+        ));
     }
     let mut varied = 0usize;
     let mut privates = Vec::with_capacity(table.privates.len());
