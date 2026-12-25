@@ -316,6 +316,7 @@ const PATH: &[Entry] = &[
     Line,
     Row("path.nameContour"),
     Row("path.togglePowerNudge"),
+    Row("path.toggleMoveAlongSlant"),
 ];
 
 const FILTER: &[Entry] = &[

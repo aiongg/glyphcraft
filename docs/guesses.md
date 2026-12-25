@@ -277,8 +277,8 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `move.nodesCarryHandles` (behavior) | M3 | handbook | – | Alt with an arrow key moves only the selected points (03a question 1). |
 | `move.nodesCarryHandles` (behavior) | M3 | handbook | – | Only the handle of a smooth node next to a line turns when the node moves (nodes.tangentFollowsLine); all other handles keep their offset from their node. |
 | `move.shiftConstrains` (behavior) | M3 | docs | – | A single handle is held to the axes through its node, not to the axes through its place at the press. |
-| `move.shiftConstrains` (behavior) | M3 | docs | – | In an italic master the vertical is upright; the italic angle adds no axis. |
-| `move.shiftConstrains` (behavior) | M3 | docs | – | Only horizontal and vertical; no 45° directions, unlike the Draw tool. |
+| `move.shiftConstrains` (behavior) | M3 | docs | – | In an italic master the vertical stays upright, and the italic angle is a third way the drag can take; along it only heights snap. |
+| `move.shiftConstrains` (behavior) | M3 | docs | – | No 45° directions, unlike the Draw tool. |
 | `move.nudge` (behavior) | M3 | handbook | – | Ctrl+Alt with an arrow key nudges, by the arrow increments 1, 10 and 100 (03a question 2). |
 | `move.nudge` (behavior) | M3 | handbook | – | After the handles are scaled, the handle of a smooth node next to a line turns onto the line (nodes.tangentFollowsLine); a smooth node between two curves is left as the scaling puts it. |
 | `nodes.impliedOnCurve` (behavior) | M3 | inferred | – | Grabbing the implied node moves its two handles. |

@@ -50,6 +50,8 @@ pub const LEVER_RAMP: f64 = 50.0;
 pub const LEVER_RATIO_SETTING: &str = "editing.leverRatio";
 /// The user setting that holds the Power Nudge switch.
 pub const POWER_NUDGE_SETTING: &str = "editing.powerNudge";
+/// The user setting that holds the Move Along Slant switch.
+pub const ALONG_SLANT_SETTING: &str = "editing.moveAlongSlant";
 /// Most on-curve nodes one walk passes over before it gives up (and moves no follower).
 pub const MAX_SERVANT_RUN: usize = 1_000;
 /// Most points that follow one move.
@@ -86,6 +88,9 @@ impl ToolSettings {
         }
         if let Some(on) = get(POWER_NUDGE_SETTING).and_then(|v| v.as_bool()) {
             self.power_nudge = on;
+        }
+        if let Some(on) = get(ALONG_SLANT_SETTING).and_then(|v| v.as_bool()) {
+            self.along_slant = on;
         }
         if let Some(a) = get(crate::suggestions::ACTIVATION_SETTING).and_then(|v| v.as_str().and_then(crate::suggestions::SuggestActivation::from_id))
         {

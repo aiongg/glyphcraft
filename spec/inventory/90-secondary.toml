@@ -268,6 +268,21 @@ observe = [
 ]
 
 [[command]]
+id = "path.toggleMoveAlongSlant"
+label = "Move Along Slant"
+menu = ["Path"]
+shortcut = ""
+kind = "engine"
+params = "{on?: bool}"
+area = "drawing"
+milestone = "M13"
+summary = "Switches the up and down keys in Edit View between upright and along the italic angle of the master. Left and right stay level. Off at first."
+ref = "Edit View › Moving Selected Nodes and Paths"
+status = "inferred"
+own = true
+notes = "An engine command that flips the user setting editing.moveAlongSlant, which `edit_view_key` in tools/keymap.rs reads; the key then runs `selection.move` with `alongSlant`, so every layer it moves goes by its own master. In the window a button beside Snap to Outlines, where the master has an italic angle."
+
+[[command]]
 id = "path.setServantNode"
 label = "Set Servant Node"
 menu = ["Path", "Nodes"]
@@ -382,6 +397,19 @@ summary = "Whether Power Nudge is on; path.togglePowerNudge switches it. It last
 ref = "FontLab 8 What's new › Edit & refine › Contour tool"
 status = "docs"
 origin = "fontlab"
+
+[[setting]]
+id = "editing.moveAlongSlant"
+label = "Move Along Slant"
+section = "Editing"
+kind = "bool"
+values = "on or off"
+area = "drawing"
+milestone = "M13"
+summary = "Whether the up and down keys follow the italic angle; path.toggleMoveAlongSlant switches it. It lasts across sessions."
+ref = "Edit View › Moving Selected Nodes and Paths"
+status = "inferred"
+own = true
 
 [[tool]]
 id = "rapid"

@@ -10,7 +10,7 @@
 //! | click the fitted outline of a corner, cap or segment component or of a brush, `Shift`+click | select it, toggle it; a drag from it moves nothing |
 //! | drag on empty canvas | marquee: nodes, handles and anchors inside; `Shift` toggles them, `Alt` takes on-curve nodes only and components too, `Ctrl` turns the marquee |
 //! | drag an object | `selection.move` in one interaction; snapping and magnetic guides ([`crate::magnetic`]) unless `Ctrl` is held; a badge beside the pointer gives the offset (`x:… y:…`) |
-//! | drag with `Shift` held, or pressed during the drag | the drag stays horizontal or vertical, whichever is nearer (a lone handle: on the horizontal or vertical through its node), and snaps along it only |
+//! | drag with `Shift` held, or pressed during the drag | the drag stays horizontal or vertical, whichever is nearer (a lone handle: on the horizontal or vertical through its node), and snaps along it only; in a master with an italic angle that angle is one more way (not for a lone handle) |
 //! | drag a component that automatic alignment sets beside the others | it is taken out of alignment and moved, as one step ([`crate::free_parts`]); one an anchor holds, or alone on its layer, stays |
 //! | `Alt` held at mouse-down | the drag moves a copy (`duplicate: true`) |
 //! | `Alt` held at mouse-down, with nothing to copy (lone nodes, no whole segment) | only the selected points move (`mode: pointsOnly`) |
@@ -49,7 +49,7 @@ use crate::node_facts::{change_type, locked_handle, on_lock, owner};
 use crate::output::{Action, Invocation, Output, Overlay, OverlayKind, offset_badge};
 use crate::scene::Scene;
 use crate::selection::{Item, Selection, in_region, path_points};
-use crate::snap::{HoldAxis, Moving, Snap, SnapKind, snap, snap_along};
+use crate::snap::{HoldAxis, Moving, Snap, SnapKind, nearest_to_slant, snap, snap_along, snap_on_slant};
 use crate::tool::{Context, Tool, ToolSettings};
 
 /// How a drag moves points (`selection.move`'s `mode`).
@@ -74,11 +74,23 @@ impl MoveMode {
     }
 }
 
+/// How far a move goes, in font units. `along`: it goes up or down along the slant, and the command finds the way sideways
+/// for each layer by the slant of its master.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct By {
+    pub dx: f64,
+    pub dy: f64,
+    pub along: bool,
+}
+
 /// The parameters of `selection.move` for `selection` in `scene`.
-pub fn move_params(scene: &Scene, selection: &Selection, dx: f64, dy: f64, mode: MoveMode, duplicate: bool) -> Value {
+pub fn move_params(scene: &Scene, selection: &Selection, by: By, mode: MoveMode, duplicate: bool) -> Value {
     let mut m = selection.targets(scene);
-    m.insert("dx".into(), json!(dx));
-    m.insert("dy".into(), json!(dy));
+    m.insert("dx".into(), json!(if by.along { 0.0 } else { by.dx }));
+    m.insert("dy".into(), json!(by.dy));
+    if by.along {
+        m.insert("alongSlant".into(), json!(true));
+    }
     if !matches!(mode, MoveMode::Normal | MoveMode::Free) {
         m.insert("mode".into(), json!(mode.as_str()));
     }
@@ -123,7 +135,7 @@ struct Drag {
     /// The smooth nodes of the dragged handles.
     smooth_nodes: Vec<(usize, usize)>,
     last_pos: Point,
-    last_sent: Option<(f64, f64, MoveMode)>,
+    last_sent: Option<(By, MoveMode)>,
     snap: Option<Snap>,
     /// The component nodes near the dragged point, shown as snap markers.
     component_markers: Vec<Point>,
@@ -596,10 +608,10 @@ impl SelectTool {
                 let target = drag.snap.as_ref().filter(|s| s.kind == Some(SnapKind::Node)).and_then(|s| s.node);
                 match (drag.end, target) {
                     (Some(a), Some(b)) if a != b && cx.scene.is_open_end(b.0, b.1) => {
-                        let (dx, dy, mode) = drag.last_sent.unwrap_or((0.0, 0.0, MoveMode::Normal));
-                        let moved = Invocation::new("selection.move", move_params(cx.scene, &drag.selection, dx, dy, mode, false));
+                        let (by, mode) = drag.last_sent.unwrap_or((By::default(), MoveMode::Normal));
+                        let moved = Invocation::new("selection.move", move_params(cx.scene, &drag.selection, by, mode, false));
                         // The points that followed the drag stay where it brought them.
-                        let moved = if mode == MoveMode::Normal { drag.followers.attach(cx.scene, moved, dx, dy) } else { moved };
+                        let moved = if mode == MoveMode::Normal { drag.followers.attach(cx.scene, moved, by.dx, by.dy) } else { moved };
                         let mut steps = match moved.params.get("steps").and_then(Value::as_array) {
                             Some(steps) => steps.clone(),
                             None => vec![json!({"command": moved.id, "params": moved.params})],
@@ -617,7 +629,7 @@ impl SelectTool {
                     }
                 }
                 // Back where it was: the components are not freed for nothing.
-                let nowhere = drag.freed.is_some() && drag.last_sent.is_none_or(|(dx, dy, _)| dx == 0.0 && dy == 0.0);
+                let nowhere = drag.freed.is_some() && drag.last_sent.is_none_or(|(by, _)| by.dx == 0.0 && by.dy == 0.0);
                 out.push(if nowhere { Action::Cancel } else { Action::Commit });
             }
             State::Marquee(mut m) => {
@@ -697,14 +709,20 @@ impl Drag {
         let suggesting = self.timing.ready(cx.settings.suggest_activation, cx.settings.event_time, cx.view.to_screen(pos));
         let pos = self.lever.apply(cx, pos, mods);
         let target = Point::new(self.grab.x + pos.x - self.down.x, self.grab.y + pos.y - self.down.y);
-        let axis = mods.shift.then(|| {
+        // A lone handle keeps to the axes through its node.
+        let slant = cx.scene.slant;
+        let along = mods.shift && self.handle_node.is_none() && nearest_to_slant(self.grab, target, slant);
+        let axis = (mods.shift && !along).then(|| {
             let from = self.handle_node.unwrap_or(self.grab);
             (HoldAxis::of(from, target), from)
         });
         let target = axis.map_or(target, |(axis, from)| axis.hold(from, target));
         self.component_markers =
             if mods.ctrl { Vec::new() } else { crate::snap::component_markers(cx.scene, &cx.view, target, &self.moving, cx.settings.snap_distance) };
-        self.snap = if mods.ctrl {
+        self.snap = if along {
+            let distance = if mods.ctrl { 0.0 } else { cx.settings.snap_distance };
+            Some(snap_on_slant(cx.scene, &cx.view, self.grab, target, slant, &self.moving, distance))
+        } else if mods.ctrl {
             None
         } else if let Some((axis, _)) = axis {
             Some(snap_along(cx.scene, &cx.view, target, axis, &self.moving, cx.settings.snap_distance))
@@ -712,7 +730,7 @@ impl Drag {
             let plain = snap(cx.scene, &cx.view, target, &self.moving, cx.settings.snap_distance);
             // A copy leaves the dragged points where they were.
             let shown = match self.last_sent {
-                Some((dx, dy, _)) if !self.duplicate => (dx, dy),
+                Some((by, _)) if !self.duplicate => (by.dx, by.dy),
                 _ => (0.0, 0.0),
             };
             let dragged = crate::suggestions::Dragged { selection: &self.selection, moving: &self.moving, grab: self.grab, shown };
@@ -722,7 +740,9 @@ impl Drag {
                 plain
             })
         };
-        if let Some(s) = &mut self.snap {
+        if let Some(s) = &mut self.snap
+            && !along
+        {
             self.magnetic.apply(s, target, axis.map(|a| a.0), cx.view.units(cx.settings.snap_distance));
         }
         let to = self.snap.as_ref().map_or(target, |s| s.point);
@@ -743,12 +763,13 @@ impl Drag {
         } else {
             MoveMode::Normal
         };
-        let sent = (dx, dy, mode);
+        let by = By { dx, dy, along };
+        let sent = (by, mode);
         if self.last_sent == Some(sent) {
             return None;
         }
         self.last_sent = Some(sent);
-        let inv = Invocation::new("selection.move", move_params(cx.scene, &self.selection, dx, dy, mode, self.duplicate));
+        let inv = Invocation::new("selection.move", move_params(cx.scene, &self.selection, by, mode, self.duplicate));
         let inv = if mode == MoveMode::Normal { self.followers.attach(cx.scene, inv, dx, dy) } else { inv };
         if mode == MoveMode::Free && !self.smooth_nodes.is_empty() {
             let steps: Vec<Value> =
@@ -857,8 +878,8 @@ impl Tool for SelectTool {
                     drag.component_markers.iter().map(|&at| Overlay::Marker { kind: OverlayKind::ComponentNode, at }).collect();
                 out.extend(snap_overlays(drag.snap.as_ref()));
                 // How far the selection has moved (the copy, for an Alt-drag).
-                if let Some((dx, dy, _)) = drag.last_sent {
-                    out.push(offset_badge(drag.last_pos, dx, dy));
+                if let Some((by, _)) = drag.last_sent {
+                    out.push(offset_badge(drag.last_pos, by.dx, by.dy));
                 }
                 out
             }

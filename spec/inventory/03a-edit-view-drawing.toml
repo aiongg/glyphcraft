@@ -1142,14 +1142,14 @@ guesses = [
 id = "move.shiftConstrains"
 area = "drawing"
 milestone = "M3"
-summary = "Holding Shift while dragging the selection (nodes, handles, segments, components, anchors, guides, annotations, the placed image) keeps the drag horizontal or vertical, whichever is nearer to the pointer's way; Shift can be pressed and released during the drag. A single dragged handle goes onto the horizontal or the vertical through its node. Snapping then works along the drag only. Shift+Option on a node is the sliding aid."
+summary = "Holding Shift while dragging the selection (nodes, handles, segments, components, anchors, guides, annotations, the placed image) keeps the drag horizontal or vertical, whichever is nearer to the pointer's way; Shift can be pressed and released during the drag. In a master with an italic angle that angle is one more way. A single dragged handle goes onto the horizontal or the vertical through its node. Snapping then works along the drag only. Shift+Option on a node is the sliding aid."
 ref = "Edit View › Moving Selected Nodes and Paths"
 status = "docs"
 notes = "Users of the reference app describe the constraint for dragged nodes on the public forum (forum.glyphsapp.com topics 36658, 24347, 31911 and 35615). `snap_along` in tools/snap.rs: nodes and handles count as targets only on the held line, then guides where they cross it, sidebearings or metric lines, and lining up with a node; the suggestions are off. A drag of handles with Option keeps the angle and ignores Shift. Image: ImageDrag."
 guesses = [
   "A single handle is held to the axes through its node, not to the axes through its place at the press.",
-  "In an italic master the vertical is upright; the italic angle adds no axis.",
-  "Only horizontal and vertical; no 45° directions, unlike the Draw tool.",
+  "In an italic master the vertical stays upright, and the italic angle is a third way the drag can take; along it only heights snap.",
+  "No 45° directions, unlike the Draw tool.",
 ]
 observe = [
   "Shift-drag a node, then a lone handle, then a component: note the directions each drag allows.",

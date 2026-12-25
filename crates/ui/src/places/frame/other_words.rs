@@ -210,6 +210,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("path.selectionToBackground", "copy to mask, copy to background"),
     ("path.swapWithBackground", "swap mask, exchange background"),
     ("path.togglePowerNudge", "nudge, interpolated nudge, move neighbours"),
+    ("path.toggleMoveAlongSlant", "italic nudge, slanted arrow keys, italic angle"),
     ("filter.offsetCurve", "expand path, stroke, contour, inset, outset, embolden, parallel path, outline stroke"),
     ("filter.roundCorners", "rounded corners, corner radius"),
     ("filter.roundedFont", "round stems, rounded ends, soft"),

@@ -2173,6 +2173,21 @@ fn the_bar_ends_with_the_same_buttons_for_every_tool() {
     }
 }
 
+/// The button that turns the up and down keys along the italic angle is there only in a master that has one.
+#[test]
+fn a_slanted_master_has_a_button_for_moving_along_its_slant() {
+    let mut t = edit();
+    assert!(found(&mut t, "Move Along Slant").is_none());
+    let master = t.app.session.font().unwrap().masters[0].id.clone();
+    t.app.session.edit("lean", |font| Ok(font.set_metric_pos(&master, glyphcraft_model::metric::ITALIC_ANGLE, 12.0)?)).unwrap();
+    t.frames(3);
+    let on = |t: &TestApp| t.app.session.settings().get_bool("editing.moveAlongSlant");
+    press(&mut t, "Move Along Slant");
+    assert_eq!(on(&t), Some(true));
+    press(&mut t, "Move Along Slant");
+    assert_eq!(on(&t), Some(false));
+}
+
 /// The menu calls a switch what the eye calls it, and has no rows for tabs, which this window lacks.
 #[test]
 fn the_view_menu_says_what_the_eye_says() {
