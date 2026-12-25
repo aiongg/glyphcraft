@@ -629,6 +629,32 @@ fn a_typed_name_goes_to_its_group_however_the_field_is_left() {
 }
 
 #[test]
+fn a_group_added_while_one_types_is_chosen_and_the_typing_stays_with_the_old_one() {
+    for caption in ["Name", "One text per line"] {
+        let mut t = opened(Page::SampleTexts);
+        settings(&mut t, json!({"group": 1}));
+        let count = Model::of(&t.app).groups.len();
+        press_field(&mut t, caption);
+        key(&mut t, "a", json!({"cmd": true}));
+        t.ok("ui.text", json!({"text": "Mine"}));
+        t.frames(4);
+        press(&mut t, "Add Group");
+        let now = Model::of(&t.app);
+        assert_eq!((now.groups.len(), now.group), (count + 1, count), "{caption}");
+        if caption == "Name" {
+            assert_eq!(now.groups[1].name, "Mine");
+        } else {
+            assert_eq!(now.groups[1].strings, ["Mine"]);
+        }
+        // The keyboard has left the field: what is typed next goes into no group.
+        t.ok("ui.text", json!({"text": "abc"}));
+        t.frames(4);
+        press(&mut t, "Find setting");
+        assert_eq!(Model::of(&t.app).groups, now.groups, "{caption}");
+    }
+}
+
+#[test]
 fn renaming_one_of_two_like_groups_stays_with_it() {
     let mut t = opened(Page::SampleTexts);
     post(&mut t, [0, 1].map(|_| Msg::run("settings.addSampleStringGroup", json!({}))));
@@ -690,7 +716,7 @@ fn escape_empties_the_search_field_and_cancels_in_an_empty_one() {
 
     let mut t = opened(Page::General);
     find(&mut t, "grid");
-    press(&mut t, "Paper in dark mode");
+    press_field(&mut t, "Light");
     find(&mut t, "qqq");
     key(&mut t, "Escape", json!({}));
     t.frames(3);
@@ -704,7 +730,8 @@ fn escape_empties_the_search_field_and_cancels_in_an_empty_one() {
 fn down_and_enter_go_from_the_search_field_to_what_was_found() {
     for way in ["ArrowDown", "Enter"] {
         let mut t = opened(Page::General);
-        find(&mut t, "grid");
+        // A switch is what this word finds first: Space on a choice that is already chosen changes nothing.
+        find(&mut t, "launch");
         let before = t.app.session.settings().stored().clone();
         key(&mut t, way, json!({}));
         t.frames(3);
