@@ -21,7 +21,8 @@ keyboard again. Titles that do not fit are in “…”, and in a very narrow wi
 The font's name lists the open fonts and projects, to go from one to another (`frame/font_menu.rs`); with one of them open it
 is plain words.
 
-The panes go off and on together with the button in the bar, `\` and Window › Palette, and one by one with View › Left
+The panes go off and on together with F, `\`, Window › Palette and a button, which is in the bar and in Edit in the row under
+the canvas, and one by one with View › Left
 Pane and Right Pane, which are greyed out in a place without that pane. View › Split Window shows a second place beside
 the first, whose head has a list of the places and a button that closes it. View › Reset Window puts the window back to how
 it starts and stays in the place (`frame/pane_switches.rs`). Edit has a dock with panels instead of the two panes
