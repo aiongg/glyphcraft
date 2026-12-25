@@ -674,3 +674,18 @@ fn an_index_a_confined_request_names_lists_no_file_outside() {
     assert_eq!(confine(Some(&roots), || listed(&mut s)), ["org.test.in"]);
     assert_eq!(listed(&mut s).len(), 4);
 }
+
+/// The content a confined request gives for an index of the person's list is the request's: its macros are left out too.
+#[test]
+fn a_confined_request_gives_no_index_with_macros() {
+    let (mut s, _data, shelf) = setup("indexes-confined-fetched");
+    let (program, square) = (macro_file("Mine"), module(ID, "1"));
+    let entries = [macro_entry("org.test.macro", "1", "mine.fcmacro", &program), entry(ID, "1", "square.wasm", &square, None)];
+    let index = json!({"format": "glyphcraft.extensions", "version": 1, "entries": entries});
+    let given = json!({"fetched": [base64::engine::general_purpose::STANDARD.encode(serde_json::to_vec(&index).unwrap())]});
+    https_index(&mut s);
+    let roots = AutomationRoots::new(Some(&shelf), None).unwrap().unwrap();
+    let count = |s: &mut Session| run(s, "pluginManager.reloadIndexes", given.clone())["indexes"][0]["entries"].clone();
+    assert_eq!(confine(Some(&roots), || count(&mut s)), 1);
+    assert_eq!(count(&mut s), 2);
+}

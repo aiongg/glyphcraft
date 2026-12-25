@@ -916,6 +916,11 @@ pub(crate) fn for_reader<T>(app: &mut GlyphCraftApp, scope: &Scope, f: impl FnOn
     out
 }
 
+/// Posts `msgs` to run with the rights of `scope`, whoever acted last by then.
+pub(crate) fn post_for(app: &mut GlyphCraftApp, scope: Scope, msgs: Vec<crate::app::Msg>) {
+    if scope == app.control.scope() { app.sent.extend(msgs) } else { lend(app, Given { scope, msgs, why: LEFT }) }
+}
+
 /// Has `given` run in the next frame, which a window at rest would not draw.
 fn lend(app: &mut GlyphCraftApp, given: Given) {
     app.control.lent.push(given);

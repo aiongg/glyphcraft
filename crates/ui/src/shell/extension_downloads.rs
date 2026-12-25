@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use base64::Engine as _;
 use egui::ColorImage;
 use glyphcraft_engine::extension_index::{Location, MAX_INDEX_BYTES, MAX_INDEXES, MAX_SCREENSHOT_BYTES, SOURCES_SETTING, parse_sources, redact};
+use glyphcraft_engine::file_access::{self, Scope};
 use glyphcraft_engine::imagery;
 use serde_json::{Value, json};
 
@@ -57,8 +58,9 @@ enum Job {
 /// A finished download.
 enum Done {
     Index(String, Result<Vec<u8>, String>),
-    /// `keep_off` puts back a module's off switch after the install.
+    /// `keep_off` puts back a module's off switch after the install, which has the rights of `scope`.
     Install {
+        scope: Scope,
         id: String,
         version: String,
         keep_off: bool,
@@ -164,10 +166,10 @@ pub fn reload_params(app: &mut GlyphCraftApp) -> Value {
     json!({ "fetched": fetched })
 }
 
-/// Posts a reading of the indexes with the HTTPS ones downloaded so far.
+/// Posts a reading of the indexes with the HTTPS ones downloaded so far. The list is the person's, whoever acted last.
 pub fn queue_reload(app: &mut GlyphCraftApp) {
     let params = reload_params(app);
-    app.sent.push(Msg::run("pluginManager.reloadIndexes", params));
+    crate::control::post_for(app, crate::control::OWN, vec![Msg::run("pluginManager.reloadIndexes", params)]);
 }
 
 /// Takes finished downloads, then reads the indexes again when the index list changed while a window shows it.
@@ -263,24 +265,26 @@ fn start_install(app: &mut GlyphCraftApp, id: &str, version: Option<&str>) {
             let Some(fetch) = network(app, &url) else { return };
             let max = usize::try_from(entry.size).unwrap_or(MAX_ENTRY_BYTES).min(MAX_ENTRY_BYTES);
             let (id, version) = (entry.id.clone(), entry.version.clone());
-            spawn(app, Job::Install(entry.id), move || Done::Install { id, version, keep_off, bytes: fetch(&url, max, LANGUAGE) });
+            let scope = file_access::scope();
+            spawn(app, Job::Install(entry.id), move || Done::Install { scope, id, version, keep_off, bytes: fetch(&url, max, LANGUAGE) });
         }
-        Ok(Location::Local(_)) => post_install(app, &entry.id, &entry.version, None, keep_off),
+        Ok(Location::Local(_)) => post_install(app, file_access::scope(), &entry.id, &entry.version, None, keep_off),
         Err(e) => problem(app, e),
     }
 }
 
 /// Posts the install of `id` (with the downloaded bytes when there are some) and, for a module that was off, its
-/// switch back off.
-fn post_install(app: &mut GlyphCraftApp, id: &str, version: &str, bytes: Option<Vec<u8>>, keep_off: bool) {
+/// switch back off, for whoever wanted it.
+fn post_install(app: &mut GlyphCraftApp, scope: Scope, id: &str, version: &str, bytes: Option<Vec<u8>>, keep_off: bool) {
     let mut params = json!({ "id": id, "version": version });
     if let (Some(bytes), Some(o)) = (bytes, params.as_object_mut()) {
         o.insert("dataBase64".into(), json!(base64::engine::general_purpose::STANDARD.encode(bytes)));
     }
-    app.sent.push(Msg::run("pluginManager.install", params));
+    let mut msgs = vec![Msg::run("pluginManager.install", params)];
     if keep_off {
-        app.sent.push(Msg::run("plugin.setEnabled", json!({ "id": id, "enabled": false })));
+        msgs.push(Msg::run("plugin.setEnabled", json!({ "id": id, "enabled": false })));
     }
+    crate::control::post_for(app, scope, msgs);
     app.view.extensions.manager.invalidate();
 }
 
@@ -390,8 +394,8 @@ pub fn poll(app: &mut GlyphCraftApp) -> bool {
                 app.view.extensions.downloads.with(|i| i.failed.insert(location.clone()));
                 problem(app, format!("{}: {e}", redact(&location)));
             }
-            Done::Install { id, version, keep_off, bytes } => match bytes {
-                Ok(bytes) => post_install(app, &id, &version, Some(bytes), keep_off),
+            Done::Install { scope, id, version, keep_off, bytes } => match bytes {
+                Ok(bytes) => post_install(app, scope, &id, &version, Some(bytes), keep_off),
                 Err(e) => problem(app, format!("{id}: {e}")),
             },
             Done::Screenshot(id, image) => {

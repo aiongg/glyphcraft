@@ -1466,6 +1466,7 @@ impl GlyphCraftApp {
             // A macro's or a filter module's shortcut and a numbered one fire a catalog definition of their own; the
             // id of a numbered one holds the parameters.
             let module = self.catalog.module_keys().iter().find(|key| key.is(&fired.command.id)).map(|key| (key.chord, key.command.clone()));
+            let of_shortcut = by_key || module.is_some();
             let command = match module {
                 // Another command the user gave the combination may come first.
                 Some((chord, command)) if by_key => shortcuts::pressed_command(self, &chord).unwrap_or(command),
@@ -1485,6 +1486,10 @@ impl GlyphCraftApp {
             } else {
                 command
             };
+            if let Some(why) = shortcuts::gone(self, &command).filter(|_| of_shortcut) {
+                self.status = why;
+                continue;
+            }
             // A spacing or kerning key pressed while a button has the keyboard acts on the text as it does on the canvas.
             if by_key && let Some(id) = crate::canvas::text::input::side_shortcut(&command.id) {
                 if fired.phase != FirePhase::Release

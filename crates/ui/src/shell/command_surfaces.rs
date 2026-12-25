@@ -94,7 +94,8 @@ fn console_command(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String
     }
     if let Some(input) = input {
         let console = &mut app.view.commands.console;
-        if console.input != input || !Reader::here().is_free() {
+        // The same text stays whose it is.
+        if console.input != input {
             console.input_by = Reader::here();
         }
         console.input = input.to_string();
