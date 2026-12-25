@@ -181,6 +181,7 @@ The head of `edit/panels/mod.rs` says how to fill one.
 | `replaces` | the panels of that window whose place it takes: a command that opens one of them opens this one |
 | `reads` | the panels of that window it shows in a body of its own: it draws their view models, and their commands open and close it |
 | `menu` | the rows behind the three dots at the end of the row of the tabs, over Collapse to Icons and Close Panel, and what a press on one does |
+| `dot` | why its icon in a column of icons has a dot, in a few words for the tooltip and the control channel; asked in every pass, so it must be cheap |
 
 Nothing a panel of that window could do is lost. One whose replacement lacks a part of it is also the content of an entry
 of its own in Window › More, or of one that the menu of the replacement opens; the entry goes once the new panel does all
@@ -191,18 +192,62 @@ chooses: a node, a handle, a path, a component, an anchor, a guide, a hint, and 
 After the form of anything drawn come the curve of a node between masters (`between.rs`) and the colors (`color.rs`). The
 menu of the panel has the stored selections (`edit/panels/stored.rs`).
 
-- What a thing *is* goes to every weight: line or curve, the start point, the kind of a corner, the ends of a line, the
-  component. *Numbers*, and the name of an anchor, are those of the held weight, or with Edit All Masters on of every
-  weight with the same drawing. Corner or smooth goes to every weight while points move there too.
-- An intermediate drawing, a version, a color layer and a background stand for themselves: what Properties, Transform and
-  a dialog opened for one change goes nowhere else, whatever Edit All Masters says. An intermediate drawing whose points no longer match
-  then stands in the list of Compatibility.
-- A corner is a change that stays open: another size or kind starts from the outline as it was, Sharp and Escape take it
-  back, and whatever is done elsewhere keeps it. The outline stores the points alone: a corner made earlier can be made
-  sharp, and has a size while cutting it again gives the same points. Such a round or open corner gets another size in
-  every weight that has it in the same size. A round corner beside a curve, and an ink trap, have none.
-- The size of a round corner ends with half of the shorter segment beside it, and so does the slider.
+- What a thing *is* goes to every weight that matches ("Which masters a command changes"): line or curve, the start point, the kind of a corner, the ends of a line, the
+  component, the name of an anchor. *Numbers* are those of the held weight, or with Edit All Masters on of every weight with
+  the same drawing. Corner or smooth goes to every weight while points move there too.
+- A version, a color layer and a background stand for themselves: what Properties, Transform and a dialog opened for one
+  change goes nowhere else, whatever Edit All Masters says. On an intermediate drawing numbers do the same, while what a thing
+  *is* goes to the masters too, since they are calculated together.
+- A corner that was cut stays a corner: selected by either of its nodes, or by a double click on its arc, it gets another
+  kind or size, or becomes sharp, also after the file was closed. Its first node keeps a record of the corner
+  (`corner_made.rs` of the engine), which counts while the points of the corner stand to each other as it says. A corner
+  without a record, as in a font of others, is one when cutting it again gives the same outline.
+- The slider of a round corner and of an ink trap ends with the largest size that changes something.
+- X, Y, W and H also take a change: `+10`, `+-10`, `+5%`, `105%`. `-10` is a change in W and H and a place in X and Y; the
+  tooltip of each field says what it takes.
+- Cmd+D copies the line that is selected, or has the caret; with a drawing it is Transform Again.
 - Things that differ show `–`.
+
+**Which masters a command changes**
+
+The weights between two masters are calculated from them, which works only while both are built the same way.
+`shell/every_master.rs` sends what a person does; the engine (`cmd/every_master.rs`) has the list of the commands that build and
+says how each goes to the other masters.
+
+| What one does | Goes to |
+|---|---|
+| Changes how the glyph is built: components, anchors, nodes, the order of shapes, start and direction of a path, flips, quarter turns, booleans, corners | every master that matches |
+| Draws, erases or cuts with a tool | the master in use, or with Edit All Masters every one that matches |
+| Moves, scales, turns by another angle, Center in Width, Auto Space | the same; the last two measure each master by itself, matching or not |
+| Deletes everything that is drawn | the master in use |
+| Creates a composite | every master, whatever is drawn there; the message names those whose own drawing was replaced |
+| Works on a background, a color layer or a version | that layer |
+| Works on an intermediate layer | what builds goes to the masters too; what moves stays on it |
+| Works on an alternate | what builds goes to the alternates of the same range |
+
+- A master that is built differently is left alone, and the message names it. No command takes a part of it by its place in
+  the list, which may be another shape there. A master that matches but can't take the change is left alone and named
+  too; the others get it.
+- Anchors are found by their name, corner, cap and segment components and brushes by the node they sit on. A master that has
+  the added anchor already gets no second one. When corners alone are deleted, a master that lacks one of them is left alone and
+  named; when nodes or shapes go with them it takes part.
+- Convert to Quadratic and Correct Path Direction are worked out once for all masters that match, so they still match afterwards.
+- With several glyphs the message counts those that changed in every master: "Extremes added in 10 of 12 glyphs, 3 masters. Bold
+  doesn’t match: a, b.", or "Not possible in Bold: a, b." It names three at most, then "and 14 more". Its button, "Show 2 Glyphs",
+  opens Glyphs at that master with those glyphs selected. A message with a button stays 10 seconds, and as long as the pointer is
+  over it. A command that changed nothing says nothing of the masters.
+- A path or a component that is locked in the master in use is left alone in the other masters too, unless they have locks of their
+  own. One that is locked in another master only stays as it is there, and the message says which styles become unavailable.
+- Repeat Last Filter goes to all masters, but after a Batch Edit of one chosen master to one.
+- Backspace while a path is being drawn takes back its last node where it is drawn, and nothing is said of the masters.
+- The Knife with Edit All Masters cuts the same segments at the same share of their length, not along the same line.
+- "In Regular Only", with the name of the master in use, is the second way: a submenu at the end of Glyph, Path and the
+  context menu, and Alt or a right click on a button. Its parameter is `matchLayers: false`, which a panel that repairs one
+  master sends as well. The message then has the way back to all: "Decompose Glyph in All Masters".
+- A panel in which one chooses the masters (Batch Edit, the size of a corner) sends its batch with `everyMaster: false`: the steps
+  go to the layers they name and to no other, also when that is a single one.
+- Scripts, the CLI, MCP and the control channel are not touched by this: a command there changes the layers it names, unless
+  its `command.batch` asks for `everyMaster`.
 
 **What a panel promises**
 
@@ -224,7 +269,8 @@ brings it in front, from any place, and so do the commands of the other two old 
 panel opens the Kerning Table, the list of the window with panels: it alone has the pairs of text set from top to bottom.
 
 - *Pairs* (`list.rs`): a search, which pairs and their order, and each pair with a field for its value and a check. The
-  check is a mark one sets and takes away; a pair one leaves for another gets it too. A value typed or dragged at one of
+  check is a box one presses; Return checks the chosen pair and goes to the next one (`Kern::check_next`). Previous Pair
+  and Next Pair go through the list when the pair was chosen there, else along the line (`Kern::walk`). A value typed or dragged at one of
   several chosen pairs goes to all of them. A right click also renames the group a pair has its kerning from, everywhere
   or for this pair alone. The menu of the panel has what works on the whole kerning (`tidy.rs`).
 - *Groups* (`group/`): the glyphs without a group and the groups of a side of the glyphs, found by any member, and under
@@ -235,11 +281,22 @@ panel opens the Kerning Table, the list of the window with panels: it alone has 
   *Overlay* draws the members over each other at the side they share, red where one differs by more than groups from
   shapes allow, and *Pairs* has what the group is kerned with, its exceptions, and a field for every value.
   Delete Group, Join Groups and Groups from Shapes are dialogs (`Kern::group_dialogs`). Each asks the engine what would
-  become of the font (`apply: false`) and changes nothing before its button is pressed.
-- *Collisions* (`sheet.rs`) draws the pairs that get the kerning of the held pair, the closest first and those that touch in
-  red. Two letters whose groups are kerned well can still collide when one has an accent; this is where one sees it. A
-  press holds the pair with Kerning on, and Properties makes an exception of it. A brings the tab in front. Of large groups
-  each pass measures some thousand pairs more (`Found::go_on`), and the count grows until all are measured.
+  become of the font (`apply: false`) and changes nothing before its button is pressed. Groups from Shapes and the similar
+  glyphs under Members compare letters and figures of every script and the joined forms of Arabic letters
+  (`reading::has_own_shape`).
+- *Collisions* (`sheet.rs`) draws pairs with their gaps, the closest first and those that touch in red. It looks at every
+  pair of the line in use, at the held pair with all glyphs of both groups, or at every kerned pair of the font with all
+  glyphs of their groups. Two letters whose groups are kerned well can still collide when one has an accent; this is where
+  one sees it. A press holds the pair with Kerning on, in a new line where no line at that weight has it, and Properties
+  makes an exception of it. A brings the tab in front. Of large groups each pass measures some thousand pairs more
+  (`Found::go_on`), and the count grows until all are measured. The font is measured on a thread of its own (`wide.rs`), with
+  a bar and Stop in the bottom row, and again once it stood still after a change. The 50,000 closest pairs are kept
+  (`gaps.rs`).
+
+**Kerning at the caret** (`edit/kern/caret.rs`): with the Text tool Alt and an arrow kern the pair at the caret by the
+rules of the Kerning tool, and so do the keys of the engine's kerning commands. Alt moves the letter after the caret, so
+Alt Left is closer; the commands add to the value or take from it, so Ctrl Alt Left is wider. Search and Keyboard Shortcuts
+say which of the two each does (`KernKeyWords`). The place asks it before the Text tool (`Edit::at_caret`).
 
 **The held pair, in Properties** (`edit/kern/form.rs`, called by `properties/p20_pair.rs`): its value, for each of its
 glyphs whether it is kerned with its group or as an exception, the glyphs of the group, and the exceptions of both groups.
@@ -313,8 +370,10 @@ paper, so the view does not move.
 **Checks** (`edit/checks/`) sorts the results of `audit.run` by the place that repairs them (`Repair::of`, by the group of
 the check). A run works on a copy of the font in a thread of its own (`Checked` in `release/work.rs`) and gives its
 `AuditMemory` to the next one, which examines only the glyphs that changed. The run that the engine keeps for commands and
-agents stays as it is, so Fix and Ignore name checks and letters, never result ids. Checks of the compiled files take
-long: they run from the menu of the list, and in Export, which shows the number of errors.
+agents stays as it is, so Fix and Ignore name checks and letters, never result ids. While the list is closed only the held
+letter is checked, for the dot at the icon of the panel (`Checks::dot`), and the panel opens at that letter while the dot is
+there. Checks of the compiled files take long: they run from the menu of the list, and in Export, which shows the number of
+errors.
 
 Where the system has no windows for them (a browser, full screen), floating panels stand inside the main window. craft's
 dock has no bottom edge, so the row of weights is a part of the frame, which one can only hide.
@@ -357,7 +416,7 @@ moves the hints (`tools/src/hint.rs`), and the letter shows pale and without its
 held hint or instruction, as it does with the curve of a point under Curve interpolation; the letter's sections follow.
 
 **The options bar** (`edit/bar.rs`) has the options of the tool at the left, which scroll sideways in a narrow window, and
-at the right the same five buttons for every tool: Edit All Masters, Show Stems, Snap to Grid, Snap to Outlines, the eye.
+at the right the same five buttons for every tool: Edit All Masters (with its name beside it where the window is wide), Show Stems, Snap to Grid, Snap to Outlines, the eye.
 They are settings of the window. Snap to Grid is off: every command rounds to the grid of the font (`common::grid`), which
 is set in Font Info.
 A tool writes its part in `Tool::options` with the parts of `bar.rs`; those of the drawing tools are in `outline/bars.rs`.

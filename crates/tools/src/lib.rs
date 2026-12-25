@@ -47,6 +47,7 @@ pub mod convert;
 pub mod cycling;
 pub mod drag_aids;
 pub mod draw;
+pub mod drawn;
 pub mod erase;
 pub mod event;
 pub mod extra_nodes;

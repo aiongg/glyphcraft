@@ -8,10 +8,10 @@ use glyphcraft_components::default_anchors::EMPTY_MARK;
 use glyphcraft_geom::{BezPath, CubicBez, ParamCurve, PathEl, Point, QuadBez};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::shown_metrics::{SHOULDER_HEIGHT, shown_metrics};
-use glyphcraft_model::{Component, Font, Guide, Layer, LayerSide, Node, Path, Shape, metric};
+use glyphcraft_model::{Anchor, Annotation, Component, Font, Guide, Layer, LayerSide, Node, Path, Shape, metric};
 
 use crate::geometry::{bounds, usable, winding};
-use crate::selection::GuideScope;
+use crate::selection::{GuideRef, GuideScope};
 use crate::{MAX_COMPONENT_POINTS, SmartHandle, SmartSize};
 
 /// Points sampled along each curve of a component's outline for inside tests.
@@ -72,6 +72,13 @@ pub struct Scene<'a> {
     /// a dragged point snaps only to what is showing.
     pub background_shown: bool,
     pub guides_shown: bool,
+    /// The nodes and handles are drawn, or the tool works on them whether they are drawn or not. Without them their
+    /// segments cannot be hit either.
+    pub nodes_shown: bool,
+    /// The anchors are drawn.
+    pub anchors_shown: bool,
+    /// The annotations are drawn.
+    pub annotations_shown: bool,
     /// The handles, by shape and node, that are not drawn for want of room ([`crate::apart`]): they are not hit, and a
     /// marquee takes one only with a node it belongs to.
     pub hidden_handles: BTreeSet<(usize, usize)>,
@@ -123,6 +130,9 @@ impl<'a> Scene<'a> {
             focus: None,
             background_shown: true,
             guides_shown: true,
+            nodes_shown: true,
+            anchors_shown: true,
+            annotations_shown: true,
             hidden_handles: BTreeSet::new(),
             glyphs_version: 3,
             components: Vec::new(),
@@ -401,6 +411,26 @@ impl<'a> Scene<'a> {
             Shape::Path(p) if self.shape_editable(i) => Some((i, p)),
             _ => None,
         })
+    }
+
+    /// The paths whose points are drawn, so that they can be hit and selected, with their shape indices.
+    pub fn shown_paths(&self) -> impl Iterator<Item = (usize, &Path)> + '_ {
+        self.paths().filter(|_| self.nodes_shown)
+    }
+
+    /// The anchors that are drawn.
+    pub fn shown_anchors(&self) -> &[Anchor] {
+        if self.anchors_shown { &self.layer.anchors } else { &[] }
+    }
+
+    /// The annotations that are drawn, at their indices.
+    pub fn shown_annotations(&self) -> &[Annotation] {
+        if self.annotations_shown { &self.layer.info.annotations } else { &[] }
+    }
+
+    /// Whether `guide` is drawn: guides show, and its filter lets it into this glyph.
+    pub fn guide_shown(&self, guide: GuideRef) -> bool {
+        self.guides_shown && (guide.scope == GuideScope::Local || !self.hidden_global_guides.contains(&guide.index))
     }
 
     /// Whether `[shape, node]` is an on-curve node at an end of an open path.

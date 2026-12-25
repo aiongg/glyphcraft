@@ -6,7 +6,7 @@
 //! `[column, row]` puts the component's offset at `(column × spacing, row × spacing)`, where
 //! spacing is the font's Grid Spacing. A pixel is found again by that offset alone. Pixels are
 //! written with automatic alignment off, so the re-alignment after each command leaves them
-//! where they were painted.
+//! where they were painted, and they take no part in the alignment of the glyph's other components.
 //!
 //! `pixel.setPixels` is also what the Pixel tool runs: the tool sends the pointer positions of a
 //! click or drag as `stroke` with mode `paint`, and the command finds the cells they cross.
@@ -15,6 +15,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+pub use glyphcraft_components::PIXEL_GLYPH;
 use glyphcraft_components::{ComponentIndex, MAX_LAYER_COMPONENTS};
 use glyphcraft_model::{Alignment, Component, Layer, MAX_COORDINATE, Path, Shape};
 use serde_json::{Value, json};
@@ -22,8 +23,6 @@ use serde_json::{Value, json};
 use super::*;
 use crate::params::{Params, TargetKind as K, Targets, kind};
 
-/// The glyph every pixel is a component of.
-pub const PIXEL_GLYPH: &str = "pixel";
 /// Smallest grid spacing the Pixel tool paints with.
 pub const MIN_PIXEL_GRID: f64 = 2.0;
 /// Most cells one `pixel.setPixels` may name, or a stroke may cross.
