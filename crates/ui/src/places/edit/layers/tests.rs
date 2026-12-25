@@ -6,12 +6,12 @@ use std::sync::Arc;
 
 use craft::host::{Host, Picked, ScriptedFiles};
 use egui::epaint::ColorMode;
-use egui::{Color32, PointerButton, Rect, pos2, vec2};
+use egui::{Color32, Event, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::{drawing_group, is_drawing_layer};
 use glyphcraft_engine::color::layers::{ColorLayerKind, kind};
 use glyphcraft_engine::imagery::{self, Rgba8};
-use glyphcraft_model::{Color, Dimension, GradientKind, Layer, Shape, ShapeAttrs};
+use glyphcraft_model::{AxisRule, Color, Dimension, GradientKind, Layer, LayerAttrs, PaletteEntry, PerAxis, Shape, ShapeAttrs, SmartPole};
 use serde_json::{Value, json};
 
 use super::special::version_name;
@@ -529,14 +529,23 @@ fn place(e: &Value) -> Rect {
     Rect::from_min_max(pos2(side(0), side(1)), pos2(side(2), side(3)))
 }
 
-/// The row `name` of the tree, one with an eye or a lock.
-fn row(t: &mut TestApp, name: &str) -> Rect {
+/// The rows called `name`, from the top: rows with an eye or a lock. The drawing and a version name their paths alike.
+fn lines(t: &mut TestApp, name: &str) -> Vec<Rect> {
     let all = elements(t);
     let is_sign = |e: &&Value| ["Hide Layer", "Show Layer", "Lock Layer", "Unlock Layer"].iter().any(|sign| e["label"] == *sign);
     let signs: Vec<Rect> = all.iter().filter(is_sign).map(place).collect();
     let named = all.iter().filter(|e| e["label"] == name).map(place);
-    let rows = named.filter(|r| signs.iter().any(|sign| r.y_range().contains(sign.center().y)));
-    rows.max_by(|a, b| a.width().total_cmp(&b.width())).unwrap_or_else(|| panic!("no row `{name}` in {all:?}"))
+    let mut rows: Vec<Rect> = named.filter(|r| signs.iter().any(|sign| r.y_range().contains(sign.center().y))).collect();
+    // A row and its fold have one name: the widest of a line is the row.
+    rows.sort_by(|a, b| a.center().y.total_cmp(&b.center().y).then(b.width().total_cmp(&a.width())));
+    rows.dedup_by(|a, b| (a.center().y - b.center().y).abs() < 2.0);
+    rows
+}
+
+/// The row `name` of the tree.
+fn row(t: &mut TestApp, name: &str) -> Rect {
+    let found = lines(t, name).into_iter().max_by(|a, b| a.width().total_cmp(&b.width()));
+    found.unwrap_or_else(|| panic!("no row `{name}`"))
 }
 
 /// Presses the row `name` of the tree.
@@ -1341,4 +1350,225 @@ fn a_path_moved_to_the_background_stays_in_the_other_masters() {
     let steps = super::act::across(&glyph, &glyph.layers[0].id, false, &[0]);
     assert_eq!(steps[1]["command"], "edit.delete");
     assert_eq!(steps[1]["params"]["matchLayers"], false, "Edit All Masters leaves this step as it is");
+}
+
+/// Opens or closes the row `name`, which has its name on its fold too.
+fn unfold(t: &mut TestApp, name: &str) {
+    let line = row(t, name).y_range();
+    let named = elements(t).into_iter().filter(|e| e["label"] == name && line.contains(place(e).center().y));
+    let fold = named.min_by(|a, b| place(a).width().total_cmp(&place(b).width())).unwrap()["id"].clone();
+    t.ok("ui.click", json!({"element": fold}));
+    t.frames(6);
+}
+
+/// n in Light with two paths, and the closed version `old`, of both weights, with the first of them.
+fn with_a_version() -> TestApp {
+    let mut t = at(LIGHT);
+    let [master, bold] = [0, 1].map(|i| layers(&t)[i].id.clone());
+    for weight in [&master, &bold] {
+        let params = json!({"glyphs": ["n"], "master": weight, "name": "old"});
+        t.ok("engine.execute", json!({"command": "layers.addBackupLayer", "params": params}));
+    }
+    let params = json!({"glyph": "n", "layer": master, "x": 0, "y": 600, "width": 50, "height": 50});
+    t.ok("engine.execute", json!({"command": "path.addRectangle", "params": params}));
+    t.frames(4);
+    t
+}
+
+/// The version of the Light drawing.
+fn version(t: &TestApp) -> Layer {
+    let all = layers(t);
+    let master = all[0].id.clone();
+    all.into_iter().find(|l| is_version(l) && l.master == master).unwrap()
+}
+
+/// How many paths the Light drawing and its version have.
+fn paths(t: &TestApp) -> (usize, usize) {
+    (layers(t)[0].shapes.len(), version(t).shapes.len())
+}
+
+fn drop_at(t: &mut TestApp, from: Pos2, to: Pos2) {
+    drag(t, PointerButton::Primary, from, to);
+    t.frames(4);
+}
+
+fn alt_drop(t: &mut TestApp, from: Pos2, to: Pos2) {
+    t.frames.hold(Modifiers::ALT);
+    drop_at(t, from, to);
+    t.frames.hold(Modifiers::NONE);
+    // The next press is no double click.
+    t.frames(30);
+}
+
+#[test]
+fn a_path_dragged_to_another_version_moves_there() {
+    let mut t = with_a_version();
+    unfold(&mut t, "old");
+    let new = layers(&t)[0].shapes[1].clone();
+    let done = steps(&t);
+    // Onto the upper part of the version's path: before it.
+    let from = row(&mut t, "Path 2").center();
+    let onto = lines(&mut t, "Path 1")[1];
+    drop_at(&mut t, from, onto.center() - vec2(0.0, onto.height() * 0.3));
+    assert_eq!((paths(&t), steps(&t)), ((1, 2), done + 1));
+    assert_eq!(version(&t).shapes[0], new);
+    chord(&mut t, "z");
+    t.frames(4);
+    assert_eq!(paths(&t), (2, 1));
+    // Onto the version's own row: at its end.
+    let (from, onto) = (row(&mut t, "Path 2").center(), row(&mut t, "old").center());
+    drop_at(&mut t, from, onto);
+    assert_eq!((paths(&t), steps(&t)), ((1, 2), done + 1));
+    assert_eq!(version(&t).shapes[1], new);
+}
+
+#[test]
+fn with_alt_a_drag_copies() {
+    let mut t = with_a_version();
+    let done = steps(&t);
+    let (from, onto) = (row(&mut t, "Path 2").center(), row(&mut t, "old").center());
+    alt_drop(&mut t, from, onto);
+    assert_eq!((paths(&t), steps(&t)), ((2, 2), done + 1));
+    // A version onto the lower part of the drawing's row: a second one, in every weight.
+    let versions = |t: &TestApp| layers(t).iter().filter(|l| is_version(l)).count();
+    assert_eq!(versions(&t), 2);
+    let (from, drawing) = (row(&mut t, "old").center(), row(&mut t, "n"));
+    alt_drop(&mut t, from, drawing.center() + vec2(0.0, drawing.height() * 0.3));
+    assert_eq!((versions(&t), steps(&t)), (4, done + 2));
+    chord(&mut t, "z");
+    t.frames(4);
+    assert_eq!(versions(&t), 2);
+}
+
+#[test]
+fn alt_on_an_eye_shows_that_row_alone_and_again_brings_the_others_back() {
+    let mut t = at(LIGHT);
+    for _ in 0..2 {
+        press(&mut t, "New Layer");
+        t.frames(6);
+    }
+    let shut = |t: &mut TestApp| {
+        ["Layer 1", "Layer 2"].map(|name| {
+            let line = row(t, name).y_range();
+            elements(t).iter().any(|e| e["label"] == "Show Layer" && line.contains(place(e).center().y))
+        })
+    };
+    let alt = |t: &mut TestApp, name: &str, sign: &str| {
+        let line = row(t, name).y_range();
+        let at = elements(t).iter().find(|e| e["label"] == sign && line.contains(place(e).center().y)).map(|e| place(e).center()).unwrap();
+        alt_drop(t, at, at);
+    };
+    sign(&mut t, "Layer 2", "Hide Layer");
+    assert_eq!(shut(&mut t), [false, true]);
+    let done = steps(&t);
+    alt(&mut t, "Layer 2", "Show Layer");
+    assert_eq!(shut(&mut t), [true, false]);
+    alt(&mut t, "Layer 2", "Hide Layer");
+    assert_eq!((shut(&mut t), steps(&t)), ([false, true], done), "what was on before, and nothing of the font");
+}
+
+#[test]
+fn a_closed_row_opens_under_a_drag_that_stays_over_it() {
+    let mut t = with_a_version();
+    let (from, over) = (row(&mut t, "Path 2").center(), row(&mut t, "old").center());
+    let button = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+    t.frame_with(vec![Event::PointerMoved(from)]);
+    t.frame_with(vec![button(from, true)]);
+    t.frame_with(vec![Event::PointerMoved(over)]);
+    t.frames(12);
+    assert_eq!(lines(&mut t, "Path 1").len(), 1, "not at once");
+    t.frames(40);
+    assert_eq!(lines(&mut t, "Path 1").len(), 2);
+    // What one was after is there to drop on.
+    let onto = lines(&mut t, "Path 1")[1].center();
+    t.frame_with(vec![Event::PointerMoved(onto)]);
+    t.frame_with(vec![button(onto, false)]);
+    t.frames(4);
+    assert_eq!(paths(&t), (1, 2));
+}
+
+#[test]
+fn the_drawing_of_a_color_glyph_says_that_it_is_the_fallback() {
+    let mut t = at(LIGHT);
+    let said = |t: &mut TestApp| paint(t).iter().any(|s| matches!(s, egui::Shape::Text(text) if text.galley.text() == "Fallback"));
+    assert!(!said(&mut t));
+    let master = layers(&t)[0].id.clone();
+    let params = json!({"glyph": "n", "layer": master, "index": "*", "add": true});
+    t.ok("engine.execute", json!({"command": "layer.convertToColorPalette", "params": params}));
+    t.frames(4);
+    assert!(said(&mut t));
+}
+
+#[test]
+fn every_kind_of_layer_has_a_row_and_a_press_on_it_opens_that_drawing() {
+    // Its name, how many rows it has, its attributes.
+    type Kind = (&'static str, usize, fn(&mut LayerAttrs));
+    fn between(a: &mut LayerAttrs) {
+        a.coordinates = PerAxis::as_read(vec![Some(300.0)]);
+    }
+    let kinds: [Kind; 10] = [
+        ("version", 1, |_| {}),
+        ("in between", 1, between),
+        ("range", 1, |a| a.axis_rules = PerAxis::as_read(vec![AxisRule { min: Some(600.0), max: None }])),
+        ("palette", 1, |a| a.color_palette = Some(PaletteEntry::Index(0))),
+        ("full color", 1, |a| a.full_color = true),
+        ("svg", 1, |a| a.svg = true),
+        ("bitmap", 1, |a| a.sbix_size = Some(128)),
+        ("smart end", 1, |a| a.smart_poles = vec![SmartPole { property: "Width".into(), top: true }]),
+        ("color smart end", 1, |a| {
+            a.full_color = true;
+            a.smart_poles = vec![SmartPole { property: "Width".into(), top: false }];
+        }),
+        // Its colors in the one row, its place in the other.
+        ("color in between", 2, |a| {
+            a.color_palette = Some(PaletteEntry::Index(1));
+            between(a);
+        }),
+    ];
+    let mut t = at(LIGHT);
+    // And one to draw on, which is no matter of attributes.
+    press(&mut t, "New Layer");
+    t.frames(6);
+    t.app
+        .session
+        .edit("every kind of layer", |font| {
+            let mut g = font.glyph_mut("n")?;
+            let own = g.layers.first().cloned().unwrap();
+            for (name, _, set) in kinds {
+                let mut layer = own.clone();
+                layer.id = name.into();
+                layer.info.name = Some(name.into());
+                set(&mut layer.info.attrs);
+                g.layers.push(layer);
+            }
+            Ok(())
+        })
+        .unwrap();
+    t.frames(8);
+    assert!(paint(&mut t).iter().any(|s| matches!(s, egui::Shape::Text(text) if text.galley.text() == "Width max")));
+
+    let drawing = row(&mut t, "n");
+    let mut opened = Vec::new();
+    for i in 0.. {
+        // Back to the drawing, so that a row that opens nothing counts for no layer.
+        choose(&mut t, "n");
+        t.frames(30);
+        let signs = elements(&mut t)
+            .into_iter()
+            .filter(|e| ["Hide Layer", "Show Layer", "Lock Layer", "Unlock Layer"].iter().any(|sign| e["label"] == *sign));
+        let mut lines: Vec<f32> = signs.map(|e| place(&e).center()).filter(|at| drawing.x_range().contains(at.x)).map(|at| at.y).collect();
+        lines.sort_by(f32::total_cmp);
+        lines.dedup_by(|a, b| (*a - *b).abs() < 2.0);
+        let Some(y) = lines.get(i) else { break };
+        t.ok("ui.click", json!({"x": drawing.center().x, "y": y}));
+        t.frames(6);
+        let font = t.app.session.font().unwrap();
+        let shown = crate::shell::masters::shown_layer(font, t.app.view.tab(), font.glyph("n").unwrap());
+        opened.push(shown.unwrap().id.clone());
+    }
+    let master = layers(&t)[0].id.clone();
+    for layer in layers(&t).iter().filter(|l| l.master == master && !l.is_master_layer()) {
+        let rows = kinds.iter().find(|(name, ..)| *name == layer.id).map_or(1, |(_, rows, _)| *rows);
+        assert_eq!(opened.iter().filter(|id| **id == layer.id).count(), rows, "{}: {opened:?}", layer.id);
+    }
 }

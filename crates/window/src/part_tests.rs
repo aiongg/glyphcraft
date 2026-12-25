@@ -1,5 +1,5 @@
 //! What is open inside a letter: how it opens and closes, and what becomes of it with the line and the font.
-#![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+#![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::type_complexity)]
 
 use std::sync::Arc;
 

@@ -9,6 +9,7 @@
 
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_model::MAX_COORDINATE;
+use glyphcraft_tools::ToolOptions;
 use serde_json::{Map, Value};
 
 use super::fields::Field;
@@ -46,12 +47,15 @@ pub fn for_click(params: &Value) -> Option<(DialogSpec, Map<String, Value>)> {
     Some((dialog, m))
 }
 
-/// The command that puts a shape of this size where the click was, without asking.
-pub fn sized(params: &Value, width: f64, height: f64) -> Option<CommandRef> {
+/// The command that puts a shape of the size in the options where the click was, without asking.
+pub fn sized(params: &Value, options: &ToolOptions) -> Option<CommandRef> {
     let mut m = params.as_object()?.clone();
     let ellipse = m.remove("shape").is_some_and(|shape| shape == "ellipse");
-    m.insert("width".into(), width.into());
-    m.insert("height".into(), height.into());
+    m.insert("width".into(), options.shape_width.into());
+    m.insert("height".into(), options.shape_height.into());
+    if !ellipse && options.shape_radius > 0.0 {
+        m.insert("radius".into(), options.shape_radius.into());
+    }
     Some(CommandRef::with_params(if ellipse { "path.addEllipse" } else { "path.addRectangle" }, Value::Object(m)))
 }
 

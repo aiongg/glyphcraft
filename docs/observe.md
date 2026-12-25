@@ -32,7 +32,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 
 ## Counts
 
-**1912 rows to check: 3833 guesses and 1253 observe steps.**
+**1912 rows to check: 3834 guesses and 1253 observe steps.**
 
 | Group | Place | Rows |
 |---|---|---|
@@ -1186,6 +1186,8 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: A corner node that a coincident edge of another path leaves on a straight line counts as a point the merge left there and is dropped.
   - Guess: A piece of the result narrower than one grid unit is rounded away rather than kept as a sliver.
   - Guess: The result keeps the earlier contour order and start points by default (keepContourOrder): unchanged paths keep their place exactly, merged ones are placed by their top point as AFDKO's checkoutlinesufo places them.
+  - Guess: A glyph in which Remove Overlap or a boolean would change a locked path is left alone in every master the command runs on, with the reason; a locked path that would come through unchanged is not mentioned. Filters, the outline check's repairs, commands on files and an export merge locked paths.
+  - Guess: A merge that turns a locked path round has its whole result turned, so that the locked path keeps its direction and a counter stays open; when it would turn only some of the locked paths round, the glyph stays as it is. Where there was nothing to unite and a locked path would be turned, all paths stay as they are instead.
   - Observe: Draw an H of three overlapping rectangles, one of them with an extra node on a straight side, and run Remove Overlap: which points on straight sides are left, and where does the result start?
   - Observe: Draw a stem and a bar whose bottom edges lie on the same line, the bar reaching past the stem, and run Remove Overlap: does the stem's corner stay as a node on the bottom edge?
   - Observe: Draw an o (outer contour, then counter) and a bar over its right side drawn last, run Remove Overlap, and check in the palette or with the contour start markers whether the counter is still the second path and starts at the same node.
@@ -3455,6 +3457,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: An empty location takes only the location away and an empty layerName only the pin, since omitting both takes both away; the command is our own form of a dialog.
   - Guess: A smart component is drawn by its smart values, so a location on one is refused.
   - Guess: Anchors and automatic alignment follow the layer the component reads (its pin, else its own layer), not the location; the secondary reference settles it.
+  - Guess: With Match When Editing on, a master layer, or a layer with a name or kind, goes to each master as its own one; a layer of another master, and a value on an axis where the masters stand apart, stay in the edited master. An intermediate layer keeps its own place.
   - Observe: Place a component, select an instance for it between two masters, and note where its anchors and the composite's sidebearings go.
 - [ ] `anchor.removeExpressions` (M13, docs, live): Remove Anchor Expressions
   - Guess: Without `glyph` or `glyphs` it acts on every glyph, and locked glyphs are skipped and listed; the reference acts on the selection.

@@ -344,6 +344,10 @@ fn turn_on_folder_file(s: &mut Session, p: &Params, name: &str, replace: bool) -
 /// Installs a macro's `bytes` under the file `name`. `index_version`: the version of the index entry it comes from,
 /// recorded so that its updates install without asking while the user leaves the file as it is.
 fn install_macro(s: &mut Session, p: &Params, bytes: &[u8], name: Option<&str>, replace: bool, index_version: Option<&str>) -> Result<Value> {
+    // The person runs what stands in the Macros folder as their own, wherever its steps reach.
+    if crate::file_access::current().is_some() {
+        return Err(p.bad("writes into the Macros folder, whose macros reach every folder: automation file access is confined"));
+    }
     if bytes.len() > MAX_MACRO_BYTES {
         return Err(p.bad(format!("a macro file holds at most {} MiB", MAX_MACRO_BYTES >> 20)));
     }

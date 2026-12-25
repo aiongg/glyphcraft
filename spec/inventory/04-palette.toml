@@ -330,7 +330,7 @@ notes = "The command and its state are the engine's; the window keeps its own co
 [[command]]
 id = "fitCurve.balanceHandles"
 label = "Balance Handles"
-menu = []
+menu = ["Path", "Curves"]
 shortcut = ""
 kind = "engine"
 params = "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]]} → {segments: count, selection}"
@@ -504,6 +504,40 @@ status = "inferred"
 own = true
 guesses = [
   "Groups of layers to draw on are a mark of our own in the layers' user data, and a group is there only while a layer is in it.",
+]
+
+[[command]]
+id = "layers.copy"
+label = "Copy Layer"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer: id, toIndex?: index, name?: string, group?: string | null} → {glyph, layer: id}"
+area = "layers"
+milestone = "M3"
+summary = "Adds a copy of a layer that is no master layer, with everything it has, at a chosen place among the layers of its master."
+ref = "Palette › Layers"
+status = "inferred"
+own = true
+guesses = [
+  "A layer row that is dragged with Alt is copied where it is let go, and keeps its name; a kept version is named by the time of the copy.",
+]
+
+[[command]]
+id = "layers.copyShapes"
+label = "Copy Paths to Layer"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer: id, side?: string, shapes: [indices], to: layer id, toSide?: string, at?: index} → {glyph, layer: id, shapes: [indices]}"
+area = "layers"
+milestone = "M3"
+summary = "Copies paths and components into another layer of the glyph, or again into their own, with the corner, cap and segment components and brushes on them."
+ref = "Palette › Layers"
+status = "inferred"
+own = true
+guesses = [
+  "A path row dragged onto a path of another version, or onto a version's row, moves the path there; components stay in their layer.",
 ]
 
 [[command]]
@@ -782,10 +816,10 @@ label = "Scale"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph?: name, glyphs?: [names], layer?: id, side?: foreground|background, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}], annotations?: [index] (lists with glyph; without them, the whole layer), image?: bool (with glyph: the layer's placed image too; without lists, the image alone), x: percent, y?: percent (default x), origin?: {mode: box|reference|metrics|layer, boxPoint?, metric?, point?} | metric name | [x, y] (default the box centre), matchLayers?: bool}"
+params = "{glyph?: name, glyphs?: [names], layer?: id, side?: foreground|background, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}], annotations?: [index] (lists with glyph; without them, the whole layer), image?: bool (with glyph: the layer's placed image too; without lists, the image alone), x: percent, y?: percent (default x), origin?: {mode: box|reference|metrics|layer, boxPoint?, metric?, point?} | metric name | [x, y] (default the box centre), matchLayers?: bool, copy?: bool}"
 area = "drawing"
 milestone = "M3"
-summary = "Scales the selection about the transformation origin by the horizontal and vertical percentages of the two fields. Above 100 enlarges, below 100 shrinks, 100 is a no-op; with the lock closed, both axes scale by the value of the horizontal field."
+summary = "Scales the selection about the transformation origin by the horizontal and vertical percentages of the two fields. Above 100 enlarges, below 100 shrinks, 100 is a no-op; with the lock closed, both axes scale by the value of the horizontal field. With `copy`, a duplicate is transformed and what is named stays."
 ref = "Palette › Transformations › Scaling"
 status = "handbook"
 notes = "A locked `glyph` is refused; locked glyphs among `glyphs` are skipped and listed in `skipped`."
@@ -796,10 +830,10 @@ label = "Reverse Scale"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph?: name, glyphs?: [names], layer?: id, side?: foreground|background, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}], annotations?: [index] (lists with glyph; without them, the whole layer), image?: bool (with glyph: the layer's placed image too; without lists, the image alone), x: percent, y?: percent (default x), origin?: {mode: box|reference|metrics|layer, boxPoint?, metric?, point?} | metric name | [x, y] (default the box centre), matchLayers?: bool}"
+params = "{glyph?: name, glyphs?: [names], layer?: id, side?: foreground|background, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}], annotations?: [index] (lists with glyph; without them, the whole layer), image?: bool (with glyph: the layer's placed image too; without lists, the image alone), x: percent, y?: percent (default x), origin?: {mode: box|reference|metrics|layer, boxPoint?, metric?, point?} | metric name | [x, y] (default the box centre), matchLayers?: bool, copy?: bool}"
 area = "drawing"
 milestone = "M3"
-summary = "Scales by the reciprocal of the entered percentages, undoing a Scale made with the same values: 120 percent is reversed by a factor of 100/120, not by 80 percent. It works for values below 100 as well."
+summary = "Scales by the reciprocal of the entered percentages, undoing a Scale made with the same values: 120 percent is reversed by a factor of 100/120, not by 80 percent. It works for values below 100 as well. With `copy`, a duplicate is transformed and what is named stays."
 ref = "Palette › Transformations › Scaling"
 status = "handbook"
 notes = "A locked `glyph` is refused; locked glyphs among `glyphs` are skipped and listed in `skipped`."
@@ -824,10 +858,10 @@ label = "Rotate Clockwise"
 menu = ["Path", "Transform"]
 shortcut = ""
 kind = "engine"
-params = "{glyph?: name, glyphs?: [names], layer?: id, side?: foreground|background, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}], annotations?: [index] (lists with glyph; without them, the whole layer), image?: bool (with glyph: the layer's placed image too; without lists, the image alone), angle: degrees, origin?: {mode: box|reference|metrics|layer, boxPoint?, metric?, point?} | metric name | [x, y] (default the box centre), matchLayers?: bool}"
+params = "{glyph?: name, glyphs?: [names], layer?: id, side?: foreground|background, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}], annotations?: [index] (lists with glyph; without them, the whole layer), image?: bool (with glyph: the layer's placed image too; without lists, the image alone), angle: degrees, origin?: {mode: box|reference|metrics|layer, boxPoint?, metric?, point?} | metric name | [x, y] (default the box centre), matchLayers?: bool, copy?: bool}"
 area = "drawing"
 milestone = "M3"
-summary = "Rotates the selection clockwise about the transformation origin by the angle in the rotate field. It exactly undoes Rotate Counterclockwise with the same angle."
+summary = "Rotates the selection clockwise about the transformation origin by the angle in the rotate field. It exactly undoes Rotate Counterclockwise with the same angle. With `copy`, a duplicate is transformed and what is named stays."
 ref = "Palette › Transformations › Rotating & Slanting"
 status = "handbook"
 notes = "A locked `glyph` is refused; locked glyphs among `glyphs` are skipped and listed in `skipped`."
@@ -838,10 +872,10 @@ label = "Rotate Counterclockwise"
 menu = ["Path", "Transform"]
 shortcut = ""
 kind = "engine"
-params = "{glyph?: name, glyphs?: [names], layer?: id, side?: foreground|background, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}], annotations?: [index] (lists with glyph; without them, the whole layer), image?: bool (with glyph: the layer's placed image too; without lists, the image alone), angle: degrees, origin?: {mode: box|reference|metrics|layer, boxPoint?, metric?, point?} | metric name | [x, y] (default the box centre), matchLayers?: bool}"
+params = "{glyph?: name, glyphs?: [names], layer?: id, side?: foreground|background, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}], annotations?: [index] (lists with glyph; without them, the whole layer), image?: bool (with glyph: the layer's placed image too; without lists, the image alone), angle: degrees, origin?: {mode: box|reference|metrics|layer, boxPoint?, metric?, point?} | metric name | [x, y] (default the box centre), matchLayers?: bool, copy?: bool}"
 area = "drawing"
 milestone = "M3"
-summary = "Rotates the selection counterclockwise about the transformation origin by the angle in the rotate field."
+summary = "Rotates the selection counterclockwise about the transformation origin by the angle in the rotate field. With `copy`, a duplicate is transformed and what is named stays."
 ref = "Palette › Transformations › Rotating & Slanting"
 status = "handbook"
 notes = "A locked `glyph` is refused; locked glyphs among `glyphs` are skipped and listed in `skipped`."
@@ -925,6 +959,24 @@ summary = "Runs the last flip, turn, scaling or slant again on what is selected 
 ref = "docs/ui-places.md"
 status = "inferred"
 own = true
+
+[[command]]
+id = "transform.each"
+label = "Transform Each"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: id, side?: foreground|background, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index], scaleX?: percent, scaleY?: percent, rotate?: degrees, moveX?: number, moveY?: number, matchLayers?: bool}"
+area = "drawing"
+milestone = "M3"
+summary = "Scales and turns every selected object about its own center, then moves it, in one undo step. The objects are those of the align buttons. Our own; from the menu of the panel Transform."
+ref = "docs/ui-canvas.md"
+status = "inferred"
+own = true
+guesses = [
+  "A path takes the paths inside it along, so a letter with a counter is one object; two such letters in one drawing each turn about the middle of their own box.",
+  "A node by itself stays where it is and turns or scales its handles.",
+]
 
 [[command]]
 id = "transform.alignLeft"
@@ -1033,13 +1085,13 @@ label = "Unite"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?, shapes?: [index]} | {glyphs: [names], layer?: id | layers?: [ids]} → {glyphs, skipped, selection?}"
+params = "{glyph: name, layer?: id, side?, shapes?: [index]} | {glyphs: [names], layer?: id | layers?: [ids]}, ignoreLocks?: bool = false → {glyphs, skipped, selection?}"
 area = "path-ops"
 milestone = "M3"
 summary = "Merges overlapping closed paths into their combined outline. It acts on the selected paths, or on every path of the layer when nothing is selected, and is the same operation the Remove Overlap export option applies to all glyphs."
 ref = "Palette › Transformations › Boolean Operations"
 status = "handbook"
-notes = "With `glyphs`, a locked glyph or a layer the operation cannot finish is listed in `skipped` and left as it was; with one `glyph` it is an error."
+notes = "With `glyphs`, a locked glyph or a layer the operation cannot finish is listed in `skipped` and left as it was; with one `glyph` it is an error. A glyph in which a locked path would change is refused, or skipped with `glyphs`, unless `ignoreLocks` is given (as path.removeOverlap)."
 guesses = [
   "Open paths stay as they are, unlike Remove Overlap, and components are not changed (Palette question 8).",
 ]
@@ -1050,13 +1102,13 @@ label = "Subtract"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?, shapes?: [index], among?: bool} | {glyphs: [names], layer?: id | layers?: [ids]} → {glyphs, skipped, selection?}"
+params = "{glyph: name, layer?: id, side?, shapes?: [index], among?: bool} | {glyphs: [names], layer?: id | layers?: [ids]}, ignoreLocks?: bool = false → {glyphs, skipped, selection?}"
 area = "path-ops"
 milestone = "M3"
 summary = "Cuts the selected closed paths out of the unselected ones. Each group is merged first so the result does not depend on internal overlaps. With no selection, the frontmost path is the one subtracted."
 ref = "Palette › Transformations › Boolean Operations"
 status = "handbook"
-notes = "Without closed paths on both sides the command is refused (skipped with `glyphs`)."
+notes = "Without closed paths on both sides the command is refused (skipped with `glyphs`). A glyph in which a locked path would change is refused, or skipped with `glyphs`, unless `ignoreLocks` is given (as path.removeOverlap)."
 guesses = [
   "With `among`, which the panel gives for two or more selected paths, only these take part and the other paths of the glyph stay as they are.",
   "The frontmost path is the last closed path in shape order (Palette question 8).",
@@ -1069,13 +1121,13 @@ label = "Intersect"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?, shapes?: [index], among?: bool} | {glyphs: [names], layer?: id | layers?: [ids]} → {glyphs, skipped, selection?}"
+params = "{glyph: name, layer?: id, side?, shapes?: [index], among?: bool} | {glyphs: [names], layer?: id | layers?: [ids]}, ignoreLocks?: bool = false → {glyphs, skipped, selection?}"
 area = "path-ops"
 milestone = "M3"
 summary = "Keeps only the area where the selected closed paths and the unselected ones overlap. With no selection, the frontmost path plays the role of the selected path."
 ref = "Palette › Transformations › Boolean Operations"
 status = "handbook"
-notes = "Without closed paths on both sides the command is refused (skipped with `glyphs`)."
+notes = "Without closed paths on both sides the command is refused (skipped with `glyphs`). A glyph in which a locked path would change is refused, or skipped with `glyphs`, unless `ignoreLocks` is given (as path.removeOverlap)."
 guesses = [
   "With `among`, which the panel gives for two or more selected paths, only these take part and the other paths of the glyph stay as they are.",
   "The frontmost path is the last closed path in shape order (Palette question 8).",
@@ -1088,13 +1140,13 @@ label = "Exclude"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?, shapes?: [index], among?: bool} | {glyphs: [names], layer?: id | layers?: [ids]} → {glyphs, skipped, selection?}"
+params = "{glyph: name, layer?: id, side?, shapes?: [index], among?: bool} | {glyphs: [names], layer?: id | layers?: [ids]}, ignoreLocks?: bool = false → {glyphs, skipped, selection?}"
 area = "path-ops"
 milestone = "M3"
 summary = "Keeps the area of the selected closed paths and of the others, without the area where the two overlap. With no selection, the frontmost path plays the role of the selected path."
 ref = "Palette › Transformations › Boolean Operations"
 status = "inferred"
-notes = "Our own command, beside the three the handbook describes. Without closed paths on both sides it is refused (skipped with `glyphs`)."
+notes = "Our own command, beside the three the handbook describes. Without closed paths on both sides it is refused (skipped with `glyphs`). A glyph in which a locked path would change is refused, or skipped with `glyphs`, unless `ignoreLocks` is given (as path.removeOverlap)."
 guesses = [
   "Which paths are set against which is as for transform.booleanSubtract, `among` too.",
 ]

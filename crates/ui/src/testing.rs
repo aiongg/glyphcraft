@@ -19,6 +19,7 @@ use craft::ui::runtime::frame::take_output;
 use craft::ui::runtime::windows::WindowHost;
 use craft::ui::shell::app::ShellApp;
 use craft::ui::testing::Frames;
+use craft_ext::ui::runtime::keys::drafts::{self, Hold};
 use craft_ext::ui::runtime::keys::gate::{self, Gate, Now};
 use glyphcraft_engine::Session;
 use serde_json::{Value, json};
@@ -39,6 +40,7 @@ pub struct TestApp {
     pub frames: Frames,
     /// Stands before the window's input as in the desktop app, whose runner adds it before craft's runtime.
     gate: Gate,
+    hold: Hold,
     /// The interface runs from the right, as in Arabic.
     pub right_to_left: bool,
 }
@@ -75,7 +77,7 @@ impl TestApp {
     pub(crate) fn over(mut frames: Frames, app: GlyphCraftApp) -> TestApp {
         frames.screen(egui::vec2(SCREEN[0], SCREEN[1]));
         frames.host(Arc::clone(&app.host));
-        let mut test = TestApp { app, frames, gate: Gate::default(), right_to_left: false };
+        let mut test = TestApp { app, frames, gate: Gate::default(), hold: Hold::default(), right_to_left: false };
         test.frame();
         test
     }
@@ -90,7 +92,7 @@ impl TestApp {
     /// after it in which the keys arrive that wait for a field. A press is let go at the end, with or without its release.
     pub fn frame_with(&mut self, events: Vec<egui::Event>) -> &mut Self {
         self.gated(events);
-        while self.gate.waiting() {
+        while self.gate.waiting() || self.hold.waiting() {
             self.gated(Vec::new());
         }
         self.gate.let_go();
@@ -100,7 +102,7 @@ impl TestApp {
     /// One frame with what the gate lets through of `events` and of what waited.
     fn gated(&mut self, events: Vec<egui::Event>) {
         let ctx = self.frames.ctx.clone();
-        gate::count(&ctx, egui::ViewportId::ROOT, &events, false);
+        let events = self.hold.pass(&ctx, egui::ViewportId::ROOT, events, &mut Vec::new());
         let events = self.gate.pass(events, Now::of(&ctx, egui::ViewportId::ROOT, None));
         self.app.logic(&ctx);
         let mut input = self.app.frame_input();
@@ -117,7 +119,11 @@ impl TestApp {
         self.frames.root(input.root);
         self.frames.commands(input.commands);
         let app = &mut self.app;
-        self.frames.frame(events, |ui| app.ui(ui));
+        self.frames.frame(events, |ui| {
+            drafts::begin(ui.ctx());
+            app.ui(ui);
+            drafts::end(ui.ctx());
+        });
         self.app.output(take_output(&ctx));
     }
 

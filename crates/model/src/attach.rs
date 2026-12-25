@@ -590,7 +590,7 @@ fn fit_attachments(
             _ => None,
         };
         let added = extra.len();
-        let mut note = notes.is_some().then(|| Placed { hint: *i, by: Affine::IDENTITY, off: 0.0 });
+        let mut note = notes.is_some().then_some(Placed { hint: *i, by: Affine::IDENTITY, off: 0.0 });
         let result = (|| -> Result<(), Stop> {
             let glyph = font.glyph(item.name()).ok_or_else(|| format!("there is no such {} glyph", item.noun()))?;
             charge(&mut work, reading_cost(glyph)).map_err(Stop::Layer)?;

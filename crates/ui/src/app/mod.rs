@@ -447,6 +447,8 @@ pub struct GlyphCraftApp {
     pub(crate) status_failed: bool,
     /// A place has a change open: begun, and neither committed nor cancelled.
     pub(crate) change_open: bool,
+    /// The masters the open change does not reach, said when it is kept.
+    change_left_out: Option<Told>,
     /// What is kept of the window with places between runs, as last read or shown.
     pub kept_places: Option<Value>,
     #[cfg(not(target_arch = "wasm32"))]
@@ -551,6 +553,7 @@ impl GlyphCraftApp {
             native_menu: None,
             status_failed: false,
             change_open: false,
+            change_left_out: None,
             kept_places: None,
             #[cfg(not(target_arch = "wasm32"))]
             file_panels: None,
@@ -841,6 +844,8 @@ impl GlyphCraftApp {
             Msg::Run(command) if crate::shell::commands::own(&command.id).is_some() => self.apply_now(Msg::Shell(command), ask_files, origin),
             Msg::Run(command) => {
                 crate::canvas::text::commands::check_tab(self, &command.id, &command.params)?;
+                // What it names is checked before anybody is asked: the answer may come from the person.
+                let command = if ask_files { file_questions::checked(self, command)? } else { command };
                 // File › Open… of a module or macro installs it, as dropping it on the window does. A request that
                 // names `file.open` gets the engine's answer.
                 if origin == Origin::Person
@@ -880,6 +885,9 @@ impl GlyphCraftApp {
                 let asked = command.id.clone();
                 let command = every.map_or(command, |every| every.command);
                 let mut params = if command.params.is_null() { json!({}) } else { command.params.clone() };
+                if origin == Origin::Person {
+                    crate::canvas::tools::options::off_grid(self, &command.id, &mut params);
+                }
                 // The new window has no tabs: it keeps its lines in a record of its own, and the texts of the file stay.
                 if self.places.is_none() && matches!(command.id.as_str(), "file.save" | "file.saveAs") {
                     crate::shell::tabs::upkeep::store_display_strings(self);
@@ -1100,12 +1108,16 @@ impl GlyphCraftApp {
                     return Err(error.to_string());
                 }
                 self.change_open = true;
+                self.change_left_out = None;
                 Ok(())
             }
             _ if !self.change_open => Ok(()),
             Preview::Update(command) => {
-                let command = every_weight::everywhere(self, &command).map_or(command, |every| every.command);
-                let params = if command.params.is_null() { json!({}) } else { command.params };
+                let every = every_weight::everywhere(self, &command);
+                self.change_left_out = every.as_ref().and_then(|every| every.told(&self.tongue));
+                let command = every.map_or(command, |every| every.command);
+                let mut params = if command.params.is_null() { json!({}) } else { command.params };
+                crate::canvas::tools::options::off_grid(self, &command.id, &mut params);
                 timing::time("preview", || self.session.preview(&command.id, &params)).map(drop).map_err(|e| format!("{}: {e}", command.id))
             }
             Preview::Commit => self.end_change(),
@@ -1131,6 +1143,9 @@ impl GlyphCraftApp {
         let committed = self.session.commit();
         // The step belongs to the tab that shows now, whatever the message that ended the change shows next.
         crate::canvas::tools::apply::follow(self);
+        if let Some(told) = self.change_left_out.take().filter(|_| committed.is_ok()) {
+            self.notify(told);
+        }
         committed.map(drop).map_err(|e| e.to_string())
     }
 
@@ -1467,6 +1482,7 @@ impl GlyphCraftApp {
             // A macro's or a filter module's shortcut and a numbered one fire a catalog definition of their own; the
             // id of a numbered one holds the parameters.
             let module = self.catalog.module_keys().iter().find(|key| key.is(&fired.command.id)).map(|key| (key.chord, key.command.clone()));
+            let of_shortcut = by_key || module.is_some();
             let command = match module {
                 // Another command the user gave the combination may come first.
                 Some((chord, command)) if by_key => shortcuts::pressed_command(self, &chord).unwrap_or(command),
@@ -1486,6 +1502,10 @@ impl GlyphCraftApp {
             } else {
                 command
             };
+            if let Some(why) = shortcuts::gone(self, &command).filter(|_| of_shortcut) {
+                self.status = why;
+                continue;
+            }
             // A spacing or kerning key pressed while a button has the keyboard acts on the text as it does on the canvas.
             if by_key && let Some(id) = crate::canvas::text::input::side_shortcut(&command.id) {
                 if fired.phase != FirePhase::Release

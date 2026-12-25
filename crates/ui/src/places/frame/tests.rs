@@ -132,10 +132,11 @@ fn an_arrangement_is_kept_under_a_name_and_comes_back() {
     assert_eq!(window(&mut t), two);
 }
 
-/// Escape goes back to the place one came from, but not in an arrangement that came meanwhile.
+/// Escape goes back to the place one came from, but not in an arrangement that came meanwhile: there one works in Edit as if one
+/// went there by the bar, and Escape lets go and stays.
 #[test]
 fn escape_leads_back_only_in_the_slot_one_came_from() {
-    for (arranged, leads) in [(false, "marks"), (true, "glyphs")] {
+    for (arranged, presses, leads) in [(false, 1, "marks"), (true, 3, "edit")] {
         let mut t = window();
         t.ok("engine.execute", json!({"command": "glyph.addGlyphs", "params": {"text": "acutecomb"}}));
         for (glyph, anchor) in [("acutecomb", "_top"), ("n", "top")] {
@@ -157,9 +158,12 @@ fn escape_leads_back_only_in_the_slot_one_came_from() {
             t.ok("engine.execute", json!({"command": "places.arrange", "params": {"window": window}}));
             t.frames(2);
         }
-        key(&mut t, "Escape", json!({}));
-        t.frames(2);
-        assert_eq!(shown(&mut t), json!(leads), "arranged: {arranged}");
+        // The first ones may only turn to Select and let go of the letter.
+        for _ in 0..presses {
+            key(&mut t, "Escape", json!({}));
+            t.frames(2);
+            assert_eq!(shown(&mut t), json!(leads), "arranged: {arranged}");
+        }
     }
 }
 

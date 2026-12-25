@@ -141,6 +141,14 @@ pub fn module_command(app: &GlyphCraftApp, chord: &Chord) -> Option<CommandRef> 
     pressed_command(app, chord).filter(|command| !command.params.is_null())
 }
 
+/// Why `command`, which a shortcut runs, does not run: it names a macro that the Macros folder lacks. A shortcut never runs a
+/// file from elsewhere, for the settings can have it from anybody.
+pub fn gone(app: &GlyphCraftApp, command: &CommandRef) -> Option<String> {
+    let name = command.params.get("macro").filter(|_| command.id == "script.run")?;
+    let found = name.as_str().is_some_and(|name| app.session.extensions().find_macro(name).is_some());
+    (!found).then(|| format!("the Macros folder has no macro {name}, which this shortcut is for"))
+}
+
 /// The engine command `chord` runs where the window is (`shortcuts::resolve`).
 pub fn pressed_command(app: &GlyphCraftApp, chord: &Chord) -> Option<CommandRef> {
     let place = if app.font_view_shows() {
@@ -169,6 +177,9 @@ pub fn taken(app: &GlyphCraftApp, id: &str) -> bool {
 
 /// Runs a macro or filter module as its menu row does. Returns the errors.
 pub fn run_module(app: &mut GlyphCraftApp, command: CommandRef) -> Vec<String> {
+    if let Some(why) = gone(app, &command) {
+        return vec![why];
+    }
     let result = match app.fired(command) {
         Ok(Some(msg)) => app.apply_msg(msg),
         Ok(None) => Ok(()),
@@ -353,6 +364,21 @@ mod tests {
         assert!(keys.iter().any(|key| key.command.params == json!({"macro": long})));
         let script = keys.iter().find(|key| key.command.params == json!({"module": "org.test.script"})).expect("the script module's");
         assert_eq!(script.label, "org.test.script");
+    }
+
+    /// A shortcut whose macro is no macro of the Macros folder runs nothing, also when a file has that name.
+    #[test]
+    fn a_shortcut_runs_no_macro_file_from_elsewhere() {
+        use craft::ui::runtime::commands::CommandRef;
+        let file = std::env::temp_dir().join(format!("glyphcraft-ui-shortcut-{}.fcmacro", std::process::id()));
+        let steps = json!([{"command": "glyph.newGlyph", "params": {"name": "elsewhere"}}]);
+        let program = json!({"format": "glyphcraft.macro", "version": 1, "title": "Elsewhere", "description": "", "steps": steps});
+        std::fs::write(&file, program.to_string()).unwrap();
+        let mut t = TestApp::new();
+        let errors = super::run_module(&mut t.app, CommandRef::with_params("script.run", json!({"macro": file})));
+        assert!(errors.iter().any(|e| e.contains("Macros folder")), "{errors:?}");
+        t.app.session.execute("script.run", &json!({"macro": file})).unwrap();
+        let _ = std::fs::remove_file(&file);
     }
 
     /// With nothing focused, an arrow with modifiers is the canvas's: in edit mode it moves the selected node and leaves

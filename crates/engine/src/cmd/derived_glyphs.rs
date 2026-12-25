@@ -110,6 +110,8 @@ struct Plan {
     source: String,
     /// Takes the lowercase reference stems and the x-height as its top.
     lowercase: bool,
+    /// Takes the figures' height as its top ([`MasterCx::figures`]).
+    figure: bool,
     /// Feature lines that map to it, as (tag, line).
     lines: Vec<(String, String)>,
 }
@@ -124,6 +126,8 @@ struct MasterCx {
     /// Stem changes (vertical, horizontal), in font units, for capital-like and lowercase sources.
     upper: (f64, f64),
     lower: (f64, f64),
+    /// How high the figures stand, for copies that keep that height; `None`: the cap height, as for capitals.
+    figures: Option<f64>,
 }
 
 impl MasterCx {
@@ -274,7 +278,7 @@ impl SmallCaps<'_> {
             if single(upper.to_lowercase()) == Some(lower) {
                 lines.push((upper_tag.to_string(), format!("sub {upper_name} by {derived};")));
             }
-            return Ok(Plan { name: derived, source: upper_name.clone(), lowercase: false, lines });
+            return Ok(Plan { name: derived, source: upper_name.clone(), lowercase: false, figure: false, lines });
         }
         if !is_symbol(self.data, cp) {
             return Err("not a letter with an uppercase and a lowercase form".into());
@@ -284,7 +288,7 @@ impl SmallCaps<'_> {
         }
         let derived = format!("{name}{}", self.suffix);
         let lines = vec![(lower_tag.to_string(), format!("sub {name} by {derived};")), (upper_tag.to_string(), format!("sub {name} by {derived};"))];
-        Ok(Plan { name: derived, source: name.to_string(), lowercase: false, lines })
+        Ok(Plan { name: derived, source: name.to_string(), lowercase: false, figure: false, lines })
     }
 }
 
@@ -474,7 +478,7 @@ fn derive_layer(
     font: &Font,
     src: &Layer,
     m: &MasterCx,
-    lowercase: bool,
+    plan: &Plan,
     bases: &HashMap<String, String>,
     step: f64,
     work: &mut usize,
@@ -524,8 +528,12 @@ fn derive_layer(
         layer.anchors.push(a);
     }
 
-    let (cv, ch) = if lowercase { m.lower } else { m.upper };
-    let top_metric = if lowercase { m.metrics.x_height } else { m.metrics.cap_height };
+    let (cv, ch) = if plan.lowercase { m.lower } else { m.upper };
+    let top_metric = match m.figures.filter(|_| plan.figure) {
+        Some(height) => height,
+        None if plan.lowercase => m.metrics.x_height,
+        None => m.metrics.cap_height,
+    };
     let (bottom, top) = (m.shift, m.shift + m.scale * top_metric);
     let (shapes, slots) = contours(&layer.resolved());
     let mut done = 0.0;
@@ -630,7 +638,7 @@ fn build(p: &Params, font: &Font, plans: &[Plan], masters: &[MasterCx], derived_
                 skip(&mut made.skipped, &plan.source, Some(m.id.as_str()), "its outline with the components resolved is too large");
                 continue;
             }
-            match derive_layer(font, src, m, plan.lowercase, &bases, step, &mut work, &mut made.warnings) {
+            match derive_layer(font, src, m, plan, &bases, step, &mut work, &mut made.warnings) {
                 Ok(l) => {
                     made.layers.insert((plan.name.clone(), m.id.clone()));
                     layers.push(l);
@@ -1125,7 +1133,7 @@ fn add_small_caps(s: &mut Session, v: &Value) -> Result<Value> {
             }
         };
         check_change(&p, &m.id, upper)?;
-        masters_cx.push(MasterCx { id: m.id.clone(), metrics, scale, shift: 0.0, upper, lower: upper });
+        masters_cx.push(MasterCx { id: m.id.clone(), metrics, scale, shift: 0.0, upper, lower: upper, figures: None });
     }
     // Owned copies: the closure outlives the borrow of the font.
     let cps = rules.cps.clone();
@@ -1187,16 +1195,22 @@ fn add_sub_superscripts(s: &mut Session, v: &Value) -> Result<Value> {
         "dnom" => 0.0,
         _ => DEFAULT_RAISE * em,
     };
+    let cps = by_code_point(font);
     let names: Vec<String> = match p.opt_glyphs("glyphs", font)? {
         Some(n) => n,
         None => {
-            let cps = by_code_point(font);
             let figures: Vec<String> = ('0'..='9').filter_map(|c| cps.get(&u32::from(c)).cloned()).collect();
             if figures.is_empty() {
                 return Err(p.bad("the font has no figures zero to nine: give `glyphs`"));
             }
             figures
         }
+    };
+
+    // A figure or a variant of one: `six`, `six.lf`.
+    let is_figure = |name: &str| {
+        let base = name.split_once('.').map_or(name, |(base, _)| base);
+        ('0'..='9').filter_map(|c| cps.get(&u32::from(c))).any(|own| own == name || own == base)
     };
 
     let mut made = Made::default();
@@ -1212,10 +1226,10 @@ fn add_sub_superscripts(s: &mut Session, v: &Value) -> Result<Value> {
             continue;
         }
         let lines = vec![(tag.to_string(), format!("sub {name} by {derived};"))];
-        plans.push(Plan { name: derived, source: name.clone(), lowercase: is_lowercase(font, &data, name), lines });
+        let figure = is_figure(name);
+        plans.push(Plan { name: derived, source: name.clone(), lowercase: !figure && is_lowercase(font, &data, name), figure, lines });
     }
 
-    let cps = by_code_point(font);
     let mut masters_cx = Vec::new();
     for m in masters(&p, font)? {
         let metrics = master_metrics(font, m);
@@ -1231,11 +1245,9 @@ fn add_sub_superscripts(s: &mut Session, v: &Value) -> Result<Value> {
         check_change(&p, &m.id, lower)?;
         // One raise for every numerator of a master: by each figure's own height, old-style ones
         // would stand at different heights.
-        let shift = given.unwrap_or_else(|| {
-            let figures = (tag == "numr").then(|| figure_height(font, &cps, &plans, m)).flatten();
-            figures.map_or(standard, |height| height * (1.0 - scale))
-        });
-        masters_cx.push(MasterCx { id: m.id.clone(), metrics, scale, shift, upper, lower });
+        let figures = figure_height(font, &cps, &plans, m);
+        let shift = given.unwrap_or_else(|| figures.filter(|_| tag == "numr").map_or(standard, |height| height * (1.0 - scale)));
+        masters_cx.push(MasterCx { id: m.id.clone(), metrics, scale, shift, upper, lower, figures });
     }
     let derived_name = |base: &str| format!("{base}{suffix}");
     run_plans(s, &p, "Add Subscripts / Superscripts", plans, masters_cx, &derived_name, made)

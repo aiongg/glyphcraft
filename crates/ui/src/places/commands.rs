@@ -640,6 +640,7 @@ pub fn fired(app: &mut GlyphCraftApp, command: &CommandRef) -> bool {
     if done || (app.places.is_some() && edits_text(app, command)) {
         return true;
     }
+    #[allow(clippy::type_complexity)]
     let door: Option<fn(&mut GlyphCraftApp) -> Result<(), String>> = match command.id.as_str() {
         TRANSFORMATIONS => Some(transform),
         AUTO_SPACE => Some(auto_space),

@@ -21,6 +21,7 @@ use craft::ui::style::TypeRole;
 use craft::ui::text::TextField;
 use egui::Ui;
 use glyphcraft_engine::extension_index::{IndexSource, MAX_INDEXES, SOURCES_SETTING, parse_sources, sources_text};
+use glyphcraft_engine::file_access::Reader;
 use serde_json::json;
 
 use crate::app::Msg;
@@ -52,18 +53,61 @@ craft::ui::words! {
         reload: "glyphcraftExtensionIndexes.reload" = "Reload";
         reload_tip: "glyphcraftExtensionIndexes.reloadTip" = "Read every index again and download the ones on the network again";
         full: "glyphcraftExtensionIndexes.full" = "The list is full.";
+        lent: "glyphcraftExtensionIndexes.lent" = "An agent wrote this index: change it to make it yours.";
     }
 }
 
 /// Longest text the Add field takes, in characters.
 pub const MAX_NEW_INDEX_CHARS: usize = 4_096;
 
+/// The text of the Add field. The app reads the indexes of the list by itself and installs from them, so an agent may not
+/// choose one: a text of its is not added before the person changes it.
+#[derive(Clone, Debug, Default)]
+pub struct NewIndex {
+    text: String,
+    /// Who typed it.
+    by: Reader,
+}
+
+impl NewIndex {
+    /// Draws the field with `show`, which answers whether Enter was pressed in it.
+    pub fn field(&mut self, ui: &mut Ui, show: impl FnOnce(&mut Ui, &mut String) -> bool) -> bool {
+        let before = self.text.clone();
+        let entered = show(ui, &mut self.text);
+        if self.text != before {
+            self.by = crate::control::typist(ui.ctx());
+        }
+        entered
+    }
+
+    fn is_empty(&self) -> bool {
+        self.text.trim().is_empty()
+    }
+
+    /// Whether the person has to change it first.
+    pub fn is_lent(&self) -> bool {
+        !self.is_empty() && !self.by.is_free()
+    }
+
+    pub fn can_add(&self) -> bool {
+        !self.is_empty() && self.by.is_free()
+    }
+
+    /// `sources` with what the field holds, which is empty then.
+    pub fn add_to(&mut self, sources: &[IndexSource]) -> Vec<IndexSource> {
+        let mut list = sources.to_vec();
+        list.extend(parse_sources(&std::mem::take(&mut self.text)));
+        list.truncate(MAX_INDEXES);
+        list
+    }
+}
+
 pub(crate) fn write_sources(sources: &[IndexSource], sent: &mut Vec<Msg>) {
     sent.push(Msg::run("settings.set", json!({ "id": SOURCES_SETTING, "value": sources_text(sources) })));
 }
 
-/// Shows the body. `new_index` is the Add field's text, kept by the window that shows it.
-pub fn show(ui: &mut Ui, model: &IndexesModel, new_index: &mut String, sent: &mut Vec<Msg>) {
+/// Shows the body. `new_index` is the Add field, kept by the window that shows it.
+pub fn show(ui: &mut Ui, model: &IndexesModel, new_index: &mut NewIndex, sent: &mut Vec<Msg>) {
     let (words, t) = (Env::of(ui).words::<IndexesWords>(), Tongue::of(ui));
     for (label, folder, salt) in [
         (&words.modules_folder, &model.modules_folder, "glyphcraftExtensionIndexes.showModules"),
@@ -115,18 +159,16 @@ pub fn show(ui: &mut Ui, model: &IndexesModel, new_index: &mut String, sent: &mu
         });
     }
     // Enter adds the index; without `submits` it would press the OK of the window around it.
-    let field = TextField::new(words.new_index.clone(), Bind::bound(new_index)).placeholder(words.new_index.clone()).limit(MAX_NEW_INDEX_CHARS);
-    let entered = field.submits().sizing(Sizing::FillWidth).show(ui).submitted;
+    let entered = new_index.field(ui, |ui, text| {
+        let field = TextField::new(words.new_index.clone(), Bind::bound(text)).placeholder(words.new_index.clone()).limit(MAX_NEW_INDEX_CHARS);
+        field.submits().sizing(Sizing::FillWidth).show(ui).submitted
+    });
     let room = model.sources.len() < MAX_INDEXES;
     let _ = Row::new().show(ui, |ui, _| {
-        let can_add = room && !new_index.trim().is_empty();
+        let can_add = room && new_index.can_add();
         let add = Button::new(words.add.clone()).enabled(can_add).id_salt("glyphcraftExtensionIndexes.add");
         if (add.show(ui).clicked() || entered) && can_add {
-            let mut list = model.sources.clone();
-            list.extend(parse_sources(new_index));
-            list.truncate(MAX_INDEXES);
-            new_index.clear();
-            write_sources(&list, sent);
+            write_sources(&new_index.add_to(&model.sources), sent);
         }
         let reload = Button::new(words.reload.clone()).tooltip(words.reload_tip.clone()).id_salt("glyphcraftExtensionIndexes.reload");
         if reload.show(ui).clicked() {
@@ -135,6 +177,9 @@ pub fn show(ui: &mut Ui, model: &IndexesModel, new_index: &mut String, sent: &mu
     });
     if !room {
         Text::new(words.full.clone()).shade(Shade::Muted).show(ui);
+    }
+    if new_index.is_lent() {
+        Text::new(words.lent.clone()).show(ui);
     }
     if let Some(problem) = &model.problem {
         Text::new(plain_text::refusal(&t, problem, None)).show(ui);
@@ -175,7 +220,7 @@ mod tests {
         };
         let posted = Rc::new(RefCell::new(Vec::new()));
         let seen = Rc::clone(&posted);
-        let mut new_index = String::new();
+        let mut new_index = NewIndex::default();
         let mut fixture = Fixture::new(move |ui| {
             let mut sent = Vec::new();
             show(ui, &model, &mut new_index, &mut sent);

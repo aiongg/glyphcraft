@@ -90,7 +90,7 @@ impl Places {
     }
 
     /// The place of a side on the axes.
-    pub(in crate::places) fn stand_of(&self, state: &State, second: bool) -> Option<Stand> {
+    pub fn stand_of(&self, state: &State, second: bool) -> Option<Stand> {
         let (at, font) = (self.desk(state, second)?.at(), &self.doc.as_ref()?.font);
         // The font that was read last can be from before a change that the state has heard of: a master is where it stands there.
         let there = at.master().and_then(|id| Stand::at_master(font, id));

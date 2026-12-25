@@ -24,8 +24,8 @@ fn lines(closed: bool, points: &[(f64, f64)]) -> Shape {
     Shape::Path(Outline::new(closed, points.iter().map(|&(x, y)| Node::new(x, y, NodeKind::Line)).collect()))
 }
 
-/// A new document whose `I` has a corner component.
-fn with_corner(files: Vec<Picked>) -> GlyphCraftApp {
+/// A session with a new document whose `I` has a corner component.
+fn corner() -> Session {
     let mut font = Font::new("Losses");
     font.add_glyph("_corner.one", Vec::new(), 600.0).unwrap();
     font.glyph_mut("_corner.one").unwrap().layer_mut("m01").unwrap().shapes =
@@ -34,8 +34,13 @@ fn with_corner(files: Vec<Picked>) -> GlyphCraftApp {
     let mut s = Session::new();
     s.add_document(font, None).unwrap();
     s.execute("cornerComponent.add", &json!({"glyph": "I", "points": [[0, 0]], "corner": "_corner.one"})).unwrap();
+    s
+}
+
+/// The app with [`corner`].
+fn with_corner(files: Vec<Picked>) -> GlyphCraftApp {
     let host = Host::builder(APP).files(Arc::new(ScriptedFiles::answering(files))).build();
-    GlyphCraftApp::with_edit_tab(s, Arc::new(host))
+    GlyphCraftApp::with_edit_tab(corner(), Arc::new(host))
 }
 
 fn post(app: &mut GlyphCraftApp, id: &str, params: Value) {
@@ -77,6 +82,46 @@ fn a_lossy_save_asks_before_it_writes() {
     let reply = app.run_request(Msg::run("file.saveAs", json!({"path": other}))).unwrap();
     assert!(reply.get("losses").is_some() && other.exists(), "a request runs as given: {reply}");
     assert_eq!(state(&app)["open"], false);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A file that a request names in a menu command is checked before the window asks, and the person's Save Anyway writes with
+/// the rights of the request: not outside its folders when the folder leads there by then.
+#[cfg(unix)]
+#[test]
+fn a_save_an_agent_named_is_answered_with_its_rights() {
+    let dir = temp("lent-question");
+    let (sub, outside) = (dir.join("root/sub"), dir.join("outside"));
+    std::fs::create_dir_all(&sub).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+    let mut t = TestApp::with(corner());
+    let root = dir.join("root");
+    t.app.control.roots = glyphcraft_engine::file_access::AutomationRoots::new(Some(&root), Some(&root)).unwrap();
+    let why = t.error("ui.menu.invoke", json!({"command": "file.saveAs", "params": {"path": outside.join("Font.ufo")}}));
+    assert!(why.contains("outside the write root"), "{why}");
+    assert_eq!(state(&t.app)["open"], false);
+
+    let proceed = |t: &mut TestApp| {
+        let command = CommandRef::with_params("window.fileQuestion", json!({"answer": "proceed"}));
+        crate::control::persons(&mut t.app, |app| crate::shell::commands::run(app, &command))
+    };
+    let ask = |t: &mut TestApp| {
+        t.ok("ui.menu.invoke", json!({"command": "file.saveAs", "params": {"path": sub.join("Font.ufo")}}));
+        assert_eq!(state(&t.app)["kind"], "losses", "{}", t.app.status);
+        t.by_person();
+    };
+    ask(&mut t);
+    std::fs::remove_dir(&sub).unwrap();
+    std::os::unix::fs::symlink(&outside, &sub).unwrap();
+    let why = proceed(&mut t).unwrap_err();
+    assert!(why.contains("An agent gave the file"), "{why}");
+    assert!(!outside.join("Font.ufo").exists());
+
+    std::fs::remove_file(&sub).unwrap();
+    std::fs::create_dir(&sub).unwrap();
+    ask(&mut t);
+    proceed(&mut t).unwrap();
+    assert!(sub.join("Font.ufo/metainfo.plist").is_file(), "{}", t.app.status);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -2282,15 +2282,10 @@ fn the_eye_turns_things_on_the_canvas_on_and_off() {
     assert!(open(&mut t));
 }
 
-/// The buttons at the right end are those of every tool. Snap to Grid is off, as the grid is a setting of the font.
+/// The buttons at the right end are those of every tool.
 #[test]
 fn the_bar_ends_with_the_same_buttons_for_every_tool() {
     let mut t = edit();
-    t.ok("engine.execute", json!({"command": "font.settings.set", "params": {"gridSpacing": 5}}));
-    t.frames(2);
-    let all = t.ok("ui.elements", json!({"limit": 1000}));
-    let grid = all["elements"].as_array().unwrap().iter().find(|e| e["label"] == "Snap to Grid").expect("the button");
-    assert_eq!(grid["enabled"], false, "it would change the font");
     let at = rect(&mut t, "Snap to Outlines");
     press(&mut t, "Snap to Outlines");
     assert!(!t.app.tools.options.snap);
@@ -2299,6 +2294,32 @@ fn the_bar_ends_with_the_same_buttons_for_every_tool() {
         t.frames(3);
         assert_eq!(rect(&mut t, "Snap to Outlines"), at, "{tool}");
     }
+}
+
+/// Off, Snap to Grid leaves what one draws where the pointer is; the grid of the font stays as it was, and so does its Undo.
+/// The rectangle has the corners the bar says.
+#[test]
+fn snap_to_grid_is_a_setting_of_the_window() {
+    let mut t = edit_of(with_text("n", 400.0));
+    t.ok("engine.execute", json!({"command": "font.settings.set", "params": {"gridSpacing": 50}}));
+    go(&mut t, json!({"place": "edit", "tool": "rectangle"}));
+    enter(&mut t, "Corner radius", "50");
+    press(&mut t, "Snap to Outlines");
+    let drawn = |t: &mut TestApp| {
+        let (from, to) = (on_screen(t, 33.0, 720.0), on_screen(t, 377.0, 963.0));
+        drag(t, egui::PointerButton::Primary, from, to);
+        let font = t.app.session.font().unwrap();
+        let Some(Shape::Path(path)) = font.glyph("n").unwrap().layers[0].shapes.last() else { panic!("no path") };
+        assert!(path.nodes.len() > 4, "round corners");
+        path.nodes.iter().filter(|n| n.on_curve()).all(|n| n.x % 50.0 == 0.0 && n.y % 50.0 == 0.0)
+    };
+    assert!(drawn(&mut t), "on the grid");
+    let before = steps(&t);
+    press(&mut t, "Snap to Grid");
+    assert!(steps(&t) == before && !drawn(&mut t), "where the pointer is");
+    assert_eq!(t.app.session.font().unwrap().info.settings.grid_length, Some(50.0));
+    press(&mut t, "Snap to Grid");
+    assert!(drawn(&mut t), "on the grid again");
 }
 
 /// The button that turns the up and down keys along the italic angle is there only in a master that has one.
@@ -3622,4 +3643,54 @@ fn what_typing_took_over_is_offered_again_and_a_full_canvas_takes_no_step() {
     assert!(!stack.write(&mut by.with(), blank, 0..0, items("nn")));
     assert!(stack.undo(&mut by.with()));
     assert!(stack.get(blank).is_none(), "the step back is the one that added the line");
+}
+
+/// With Transform Copy on, a button of Rotate turns a duplicate and the drawing stays.
+#[test]
+fn rotate_with_copy_leaves_the_original() {
+    let mut t = edit();
+    let shapes = |t: &TestApp| t.app.session.font().unwrap().glyph("n").unwrap().layers[0].shapes.clone();
+    let before = shapes(&t);
+    key(&mut t, "r", json!({"shift": true}));
+    press(&mut t, "Transform Copy");
+    press(&mut t, "Rotate Clockwise");
+    let now = shapes(&t);
+    assert_eq!((now.len(), &now[..1]), (2, &before[..]));
+}
+
+/// The menu of Properties folds all its sections and opens them again, those that begin folded too.
+#[test]
+fn properties_folds_and_opens_all_its_sections() {
+    let mut t = edit();
+    // What the window keeps of a section is that it is not as it began.
+    let turned = |t: &TestApp| ["glyph.spacing", "glyph.advanced"].map(|id| t.app.places.as_ref().unwrap().window.is_folded("edit", id));
+    for (row, then) in [("Collapse All Sections", [true, false]), ("Expand All Sections", [false, true])] {
+        press_in_properties(&mut t, "Panel Menu");
+        press(&mut t, row);
+        assert_eq!(turned(&t), then, "{row}");
+    }
+}
+
+/// Cmd+G gives the letter a level guide, or one through the two nodes that are selected, and selects it.
+#[test]
+fn cmd_g_adds_a_guide() {
+    use glyphcraft_tools::{Item, Selection};
+    let mut t = edit();
+    let guides = |t: &TestApp| {
+        let font = t.app.session.font().unwrap();
+        font.glyph("n").unwrap().layer(&font.masters[0].id).unwrap().info.guides.clone()
+    };
+    let before = steps(&t);
+    chord(&mut t, "g");
+    let level = guides(&t);
+    assert_eq!((level.len(), steps(&t)), (1, before + 1), "{}", t.app.status);
+    assert_eq!(level[0].angle, 0.0);
+    assert_eq!(t.app.view.selected().selection.guides.len(), 1);
+    // Two corners across the n from each other: a slanted guide.
+    t.app.select(Selection::from_items([Item::Point(0, 0), Item::Point(0, 2)]));
+    t.frames(4);
+    chord(&mut t, "g");
+    let both = guides(&t);
+    assert_eq!(both.len(), 2, "{}", t.app.status);
+    assert!(both[1].angle % 90.0 != 0.0, "{}", both[1].angle);
 }

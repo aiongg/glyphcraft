@@ -17,6 +17,7 @@ use crate::places::edit::texts::RECORD;
 use crate::places::testing::{
     choose, chord, drag, go, key, masters, numbers, open_in_bar, press, rect, reveal, sides, started, steps, two_axes, type_into,
 };
+use crate::shell::dock::PanelId;
 use crate::testing::TestApp;
 use crate::testing::native::NativeApp;
 
@@ -529,6 +530,26 @@ fn delete_takes_what_is_selected_in_the_panel_used_last() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Two presses on a color open its picker. Escape closes the picker alone: the panel stays with the color that was picked, and
+/// Delete takes that one.
+#[test]
+fn escape_closes_the_picker_of_a_color_and_not_its_panel() {
+    let mut t = colored();
+    let id = color(&mut t);
+    let state = |t: &mut TestApp| {
+        let picker = !called(t, "Hex color").is_empty();
+        (picker, t.app.places.as_ref().unwrap().dock.is_open(PanelId::Own("edit.palettes")))
+    };
+    t.ok("ui.click", json!({"element": id, "count": 2}));
+    t.frames(4);
+    assert_eq!(state(&mut t), (true, true), "picker and panel after the presses");
+    key(&mut t, "Escape", json!({}));
+    assert_eq!(state(&mut t), (false, true), "picker and panel after Escape");
+    key(&mut t, "Delete", json!({}));
+    t.frames(2);
+    assert_eq!(colors(&t), 1);
 }
 
 /// Nothing is selected in what one pressed: neither the pair nor the glyph on the canvas goes, with the key or the command.

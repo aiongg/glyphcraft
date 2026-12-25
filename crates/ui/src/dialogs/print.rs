@@ -914,6 +914,7 @@ mod printer {
 
     use super::PrintWords;
     use crate::app::GlyphCraftApp;
+    use crate::app::plain_text;
     use crate::app::print_host::PrintHost;
     use crate::app::tongue::Tongue;
 

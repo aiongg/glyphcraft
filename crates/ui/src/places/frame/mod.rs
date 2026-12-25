@@ -69,6 +69,7 @@ use serde_json::{Value, json};
 use self::arrange::{Arrangement, Beside, Setups, SlotSetup, Visits};
 use self::old_window::Shown;
 use super::edit::asked::Wish;
+use super::edit::checks::noted::Noted;
 use super::edit::checks::repairs::Repairs;
 use super::edit::frame::{self as edit_frame, Dock, Handed};
 use super::edit::kern::groups::RegroupWords;
@@ -297,6 +298,8 @@ pub struct Places {
     change: Option<Id>,
     /// The repairs one pressed for in Checks.
     pub(in crate::places) repairs: Repairs,
+    /// What Checks found last in each font.
+    pub(in crate::places) noted: Noted,
     /// Replies on their way to the places that asked.
     pub(crate) answers: Vec<Answer>,
     /// The view models of the old window are read by something that shows, or a command from outside the places ran.
@@ -356,6 +359,7 @@ impl Places {
             status_seen: String::new(),
             change: None,
             repairs: Repairs::default(),
+            noted: Noted::default(),
             answers: Vec::new(),
             old_models_due: true,
             slots_made: 2,
@@ -939,8 +943,10 @@ impl Places {
                 back,
                 asks: &mut asks,
                 folded: &folded,
+                folding: None,
                 change: &mut change,
                 repairs: &mut self.repairs,
+                noted: &mut self.noted,
                 ended: false,
                 app: &mut *app,
             };
@@ -1076,6 +1082,7 @@ impl Places {
     /// Tells the places of a change of the font they show. One of a font behind it is none of theirs: what they pick is let go of
     /// when another font comes to the front.
     pub(crate) fn carry(&mut self, app: &mut GlyphCraftApp, change: &FontChange) {
+        self.noted.carry(change);
         if self.doc.as_ref().map(|doc| doc.id) != Some(change.document) {
             return;
         }
@@ -1248,6 +1255,7 @@ fn pass(app: &mut GlyphCraftApp, ui: &mut Ui) {
     // Before a place reads the font.
     places.give_left(app);
     let repaired = timing::time("repairs", || places.repairs.poll(app, ui));
+    places.noted.poll(app, ui.ctx());
     timing::time("read", || places.read(app));
     field::shows(ui.ctx(), places.doc.as_ref().map(|doc| doc.id));
     timing::time("renew", || places.store.renew(&mut app.session, places.held_places(&app.view.state)));

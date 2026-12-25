@@ -33,7 +33,7 @@
 //! [`Place::carry`]: crate::places::Place::carry
 
 use std::cell::OnceCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_engine::font_changes::{ChangeKind, FontChange};
@@ -134,11 +134,6 @@ impl<'a> Names<'a> {
         self.renamed.get(glyph).copied()
     }
 
-    /// Whether the glyph was removed. A name the font did not have before is not gone.
-    pub(crate) fn is_gone(&self, glyph: &str) -> bool {
-        self.gone.contains(glyph)
-    }
-
     pub(crate) fn glyph(&self, name: &mut String) {
         if let Some(new) = self.new_name(name) {
             *name = new.to_string();
@@ -159,19 +154,6 @@ impl<'a> Names<'a> {
     pub(crate) fn shared(&self, name: &mut Arc<str>) {
         if let Some(new) = self.new_name(name) {
             *name = new.into();
-        }
-    }
-
-    /// The keys of `map` that name glyphs. All at once: two glyphs can have exchanged their names.
-    pub(crate) fn keys<V>(&self, map: &mut BTreeMap<String, V>) {
-        if map.keys().any(|key| self.renamed.contains_key(key.as_str())) {
-            *map = std::mem::take(map)
-                .into_iter()
-                .map(|(mut key, value)| {
-                    self.glyph(&mut key);
-                    (key, value)
-                })
-                .collect();
         }
     }
 

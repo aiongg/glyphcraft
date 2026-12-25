@@ -54,7 +54,8 @@ craft::ui::words! {
 }
 
 /// Whether the window takes typing in included files. Off, their text can be read, selected and copied. What the document
-/// already has for a file shows and is saved either way.
+/// already has for a file shows and is saved either way. Before it is turned on, such a text has to be kept with who typed it
+/// (`file_access::Reader`): the person's save would write a request's text into a file the request may not reach.
 pub const EDITS_FILES: bool = false;
 
 /// What the section of the files is called where the window keeps folded ones.

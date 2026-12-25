@@ -2,6 +2,8 @@
 //!
 //! Everything goes to what is selected, and without a selection to the whole drawing ([`arrange`]).
 
+use std::collections::BTreeSet;
+
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Rect, Response, Ui, Vec2, pos2, vec2};
@@ -127,13 +129,21 @@ struct Can {
     paths: bool,
     /// Two open ends are selected.
     join: bool,
+    /// There is a smooth node between two curves among what is selected.
+    smooth: bool,
 }
 
 impl Can {
     fn of(hand: Option<&Hand>, session: &Session) -> Can {
         let Some(hand) = hand else { return Can::default() };
         let turn = arrange::things(hand, To::Selection) > 0;
-        Can { turn, again: turn && last_turn(session).is_some(), paths: !paths(hand).is_empty(), join: two_ends(hand) }
+        Can {
+            turn,
+            again: turn && last_turn(session).is_some(),
+            paths: !paths(hand).is_empty(),
+            join: two_ends(hand),
+            smooth: nodes_to_align(hand).is_some(),
+        }
     }
 }
 
@@ -407,6 +417,23 @@ fn smooth_nodes(hand: &Hand) -> Option<Value> {
     (!points.is_empty()).then(|| hand.own(&json!({ "points": points })))
 }
 
+/// The address of the smooth nodes between two curves among the nodes and on the paths that are selected; without either
+/// that of the drawing. `None` where there is no such node.
+fn nodes_to_align(hand: &Hand) -> Option<Value> {
+    let layer = hand.layer()?.parts(hand.side);
+    let smooth = |path: &Path, node: usize| path.nodes.get(node).is_some_and(|node| node.smooth) && path.joint(node).is_some();
+    if arrange::paths(hand).is_none() {
+        let any = layer.shapes.iter().any(|shape| matches!(shape, Shape::Path(path) if (0..path.nodes.len()).any(|nth| smooth(path, nth))));
+        return any.then(|| hand.own(&json!({})));
+    }
+    let selection = &hand.selection;
+    let whole = selection.shapes.iter().filter_map(|shape| Some((*shape, hand.path(*shape)?)));
+    let mut points: BTreeSet<(usize, usize)> = whole.flat_map(|(shape, path)| (0..path.nodes.len()).map(move |nth| (shape, nth))).collect();
+    points.extend(selection.points.iter().copied());
+    points.retain(|(shape, node)| hand.path(*shape).is_some_and(|path| smooth(path, *node)));
+    (!points.is_empty()).then(|| hand.own(&json!({ "points": points })))
+}
+
 /// Two buttons side by side over the whole width, or one under the other where their words need it.
 fn beside(ui: &mut Ui, first: Button<'_>, second: Button<'_>) -> (Response, Response) {
     let rect = one(ui);
@@ -431,12 +458,11 @@ fn rows(edit: &Edit, ui: &Ui) -> Vec<MenuRow> {
     match tab {
         Tab::Transform => vec![
             row("again", words.again.as_str(), can.again),
-            // Nothing in the engine turns each thing about itself.
-            row("each", words.each.as_str(), false),
+            row("each", words.each.as_str(), can.turn),
             row("reset", words.reset_values.as_str(), true),
         ],
         Tab::Align => vec![
-            row("extremes", words.to_extremes.as_str(), false),
+            row("extremes", words.to_extremes.as_str(), can.smooth),
             MenuRow::Line,
             MenuRow::Head(words.match_sizes.as_str().to_string()),
             row("width", words.width.as_str(), can.paths),
@@ -471,6 +497,15 @@ fn picked_row(edit: &mut Edit, id: &'static str, cx: &mut PlaceCx<'_>) {
             if let Some((id, told)) = last_turn(&cx.old_window().session) {
                 let command = corners(cx, id).unwrap_or_else(|| CommandRef::with_params(id, with(&reach(&hand, cx, true), &Value::Object(told))));
                 cx.edit(command);
+            }
+        }
+        "each" => {
+            let address = reach(&hand, cx, false);
+            cx.fire(CommandRef::with_params("transform.each", address));
+        }
+        "extremes" => {
+            if let Some(address) = nodes_to_align(&hand) {
+                cx.run("path.alignNodesToExtremes", address);
             }
         }
         "width" | "height" => cx.run("path.scaleToSameSize", hand.own(&json!({ "shapes": paths(&hand), "dimension": id }))),

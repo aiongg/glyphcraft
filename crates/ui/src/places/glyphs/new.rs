@@ -37,6 +37,7 @@ craft::ui::words! {
         sign: template "glyphcraftNewGlyph.sign" = "Name can’t contain “{sign}”";
         long: "glyphcraftNewGlyph.long" = "Name too long";
         no_code: "glyphcraftNewGlyph.noCode" = "Unknown Unicode value";
+        none: "glyphcraftNewGlyph.none" = "No Unicode value";
     }
 }
 
@@ -166,9 +167,9 @@ pub(crate) fn show(ui: &mut Ui, places: &mut Places, app: &mut GlyphCraftApp) {
                     let at = way.pos(line.left_center() + vec2(LINE / 2.0, 0.0));
                     say(ui, at, Align2::CENTER_CENTER, &c.to_string(), font(SHOWN), color);
                 }
-                let code = code.map(|c| format!("  U+{c:04X}")).unwrap_or_default();
+                let code = code.map_or_else(|| words.none.as_str().to_string(), |c| format!("U+{c:04X}"));
                 let at = way.pos(line.left_center() + vec2(LINE + part::M, 0.0));
-                say(ui, at, way.anchor(Align2::LEFT_CENTER), &format!("{name}{code}"), font(part::TEXT), look.quiet);
+                say(ui, at, way.anchor(Align2::LEFT_CENTER), &format!("{name}  {code}"), font(part::TEXT), look.quiet);
             }
             if let Some(why) = &reason {
                 dialog::refusal(ui, why);

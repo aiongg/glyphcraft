@@ -101,7 +101,9 @@ mod tests {
     #[test]
     fn a_part_of_a_path_is_no_folder_for_agents() {
         let folders = |read: &str, write: &str| {
-            let settings = AgentSettings { read_root: read.into(), write_root: write.into(), ..AgentSettings::default() };
+            let mut settings = AgentSettings::default();
+            settings.read_root = read.into();
+            settings.write_root = write.into();
             settings.folders_with(None)
         };
         let whole = std::env::temp_dir().to_string_lossy().into_owned();

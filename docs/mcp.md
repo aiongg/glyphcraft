@@ -47,8 +47,10 @@ What to know:
   page, so it can't save such a font in its place: you do that.
 - **It leaves alone what you are typing.** Feature code that is still only in its field is not saved by the agent, and the
   agent is told so. It can close the font or quit over it only by saying that it gives the text up, as with unsaved changes.
-- **It can't change these settings,** and it can't run macros or open recent files. While Settings are open it can't press or
+- **It can't change these settings,** and it can't run or install macros or open recent files. While Settings are open it can't press or
   type anything in the window, and it can't close Settings that you opened or used.
+- **What it filled in stays its own until you change it.** When you press OK, Run or Export on a path, option or script of the
+  agent's, that reaches only the agent's folders, and a message says what to change to use yours.
 - **Turning the switch off stops it at once.** Any other GlyphCraft window stops too, within about a second or
   when the agent next asks it something after that. Closing the window stops it too. Cancel in Settings puts the switch back
   to how it was when you opened them.
@@ -291,6 +293,8 @@ glyphcraft-cli mcp --automation-read-root /work/fonts --automation-write-root /w
   - Commands that run steps or open files no parameter names (`script.run` and the other macro
     commands, `file.openRecent`, `url.open`, `url.show`) are refused, and `list_commands` leaves
     them out. Run the steps one by one, or with `command.batch`.
+  - `plugin.installFromFile` and `pluginManager.install` install script modules and no macros: the person would run a macro as
+    their own.
   - `app.recoverDocuments` is refused and left out too: the copies of unsaved work lie in the
     app's own folder and name the files they came from. The person at the computer answers for
     them.
@@ -304,6 +308,8 @@ glyphcraft-cli mcp --automation-read-root /work/fonts --automation-write-root /w
     `file.changedOnDisk`, a font with a file outside is saved over its own file only with `force`, whether or not it
     changed, and its versions are neither listed nor brought back. `settings.get` and
     `settings.schema` leave such places out of a setting, and `settings.exportText` leaves out the whole setting.
+  - In the desktop app, what an agent typed or set in a dialog reaches only the agent's folders, also when the person presses
+    OK, until the person changes that field.
   - In the desktop app, how the person's own exports, previews and dialogs came out is not told either: see
     [Control protocol](control-protocol.md#confining-file-access).
   - Glyphs an open font has already taken in from a linked font outside (Import Font) are part of that font, and are read

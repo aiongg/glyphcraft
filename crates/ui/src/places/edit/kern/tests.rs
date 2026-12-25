@@ -3,6 +3,7 @@
 
 use std::rc::Rc;
 
+use craft::ui::runtime::commands::CommandRef;
 use egui::{CursorIcon, PointerButton, pos2};
 use glyphcraft_engine::Session;
 use glyphcraft_model::Param;
@@ -22,6 +23,7 @@ use self::form::{choose, exception};
 use super::seen::{NOTE, Seen, State};
 use super::values::Pair;
 use super::{Kern, Target, in_steps};
+use crate::app::clipboard::PasteKind;
 use crate::places::edit::texts::RECORD;
 use crate::places::frame::work::whole;
 use crate::places::shared::doc::Doc;
@@ -84,7 +86,8 @@ fn the_arrows_go_to_the_canvas_after_a_pick_in_a_menu() {
     assert!(kern(&t, "n", "o", 0).is_some_and(|value| value < 0.0));
 }
 
-/// With a pair held, Copy, Cut, Paste and Delete are about its value: the drawings of its letters stay.
+/// With a pair held, Copy, Cut, Paste and Delete are about its value: the drawings of its letters stay. Delete has no row in
+/// the menu bar: one gives it with a key or from Search.
 #[test]
 fn the_edit_menu_leaves_the_drawings_of_a_held_pair() {
     let mut t = started(font(), "n", "o");
@@ -101,13 +104,18 @@ fn the_edit_menu_leaves_the_drawings_of_a_held_pair() {
     t.ok("engine.execute", json!({"command": "edit.undo"}));
     t.frames(2);
     assert_eq!(kern(&t, "n", "o", 0), Some(-10.0));
-    t.ok("ui.menu.invoke", json!({"command": "edit.delete"}));
+    t.app.fire(CommandRef::new("edit.delete"));
     t.frames(3);
     assert_eq!((kern(&t, "n", "o", 0), drawn(&t)), (None, before.clone()));
     // Paste asks for kerning, and never for something to draw.
     t.ok("ui.menu.invoke", json!({"command": "edit.paste"}));
-    t.frames(3);
-    assert!(t.app.clipboard.request.is_none());
+    let asked: Vec<PasteKind> = (0..3)
+        .filter_map(|_| {
+            t.frame();
+            t.app.clipboard.request
+        })
+        .collect();
+    assert!(!asked.is_empty() && asked.iter().all(|kind| *kind == PasteKind::KerningPairs), "{asked:?}");
     assert_eq!(drawn(&t), before);
 }
 

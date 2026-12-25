@@ -339,6 +339,25 @@ impl Here {
         };
         self.in_step().into_iter().filter_map(to).collect()
     }
+
+    /// The steps that put a copy of the color layer `of` where `copy` stands in `order`, the ids of the held weight's color
+    /// layers with the one on top first and `copy` for the one to come, in every weight.
+    pub fn copy(&self, order: &[String], copy: &str, of: &str) -> Vec<Value> {
+        let Some(at) = order.iter().position(|id| id == copy) else { return Vec::new() };
+        let (above, below) = (order.get(..at).unwrap_or_default(), order.get(at + 1..).unwrap_or_default());
+        let step_for = |master: &str| {
+            let of = self.twin(of, master)?.id.as_str();
+            let others = self.glyph.layers.iter().filter(|l| l.master == master && !l.is_master_layer());
+            let others: Vec<&str> = others.map(|l| l.id.as_str()).collect();
+            let place = |held: &String| {
+                let twin = self.twin(held, master)?;
+                others.iter().position(|o| *o == twin.id)
+            };
+            let to = below.iter().find_map(place).map(|i| i + 1).or_else(|| above.iter().rev().find_map(place))?;
+            Some(step("layers.copy", json!({ "glyph": &*self.name, "layer": of, "toIndex": to })))
+        };
+        self.in_step().into_iter().filter_map(step_for).collect()
+    }
 }
 
 /// What a color layer is called; `place` counts from the one painted first.

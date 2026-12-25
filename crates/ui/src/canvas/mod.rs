@@ -178,6 +178,14 @@ pub trait ActiveTool: CanvasTool {
     fn take_escape(&mut self) -> bool {
         false
     }
+
+    /// Whether a frame of Crop Picture stands on the canvas in the coming pass: Enter and Escape are for it.
+    fn set_cropping(&mut self, _cropping: bool) {}
+
+    /// Whether Enter (`true`) or Escape (`false`) came for that frame, since the last call.
+    fn take_crop_end(&mut self) -> Option<bool> {
+        None
+    }
 }
 
 impl ActiveTool for NoTool {}

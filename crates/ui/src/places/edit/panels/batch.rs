@@ -283,6 +283,8 @@ fn which(ui: &mut Ui, cx: &PlaceCx<'_>, batch: &Batch, recipe: &mut Recipe, word
     let mut glyphs = vec![
         Choice::new(Who::Selected, words.selected.as_str()),
         Choice::new(Who::All, words.all.as_str()).note(cx.app.tongue.count(doc.order.letters().count())),
+        Choice::new(Who::Set, words.current_set.as_str())
+            .note(cx.app.tongue.count(cx.app.view.tabs().set().map_or_else(|| doc.order.letters().count(), |set| set.len()))),
     ];
     glyphs.extend(
         doc.order.sections.iter().map(|(kind, range)| Choice::new(Who::Kind(*kind), kinds.kind(*kind)).note(cx.app.tongue.count(range.len()))),

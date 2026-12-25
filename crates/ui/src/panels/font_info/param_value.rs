@@ -300,7 +300,7 @@ fn code_problem(ui: &mut Ui, line: u64, message: &str, words: &FontInfoWords) {
         ui.painter().circle_filled(rect.center(), 0.4 * side, bad);
         let label = words.code_problem.as_str().to_string();
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, label.clone()));
-        let text = if line > 0 { words.code_line.fill(&[("line", line.to_string().as_str()), ("problem", &message)]) } else { message };
+        let text = if line > 0 { words.code_line.fill(&[("line", line.to_string().as_str()), ("problem", &message)]) } else { message.clone() };
         Text::new(text).tone(craft::theme::variant::Tone::Bad).show(ui);
     });
 }

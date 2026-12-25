@@ -61,7 +61,7 @@ fn has_whole_pairs(text: &str) -> bool {
     let letter = |c: char| c.is_ascii_alphanumeric();
     let last = text.matches('`').count();
     let mut around = text.split('`').enumerate().filter(|(at, _)| at % 2 == 0);
-    last % 2 == 0 && around.all(|(at, part)| (at == 0 || !part.starts_with(letter)) && (at == last || !part.ends_with(letter)))
+    last.is_multiple_of(2) && around.all(|(at, part)| (at == 0 || !part.starts_with(letter)) && (at == last || !part.ends_with(letter)))
 }
 
 /// `text` without the backticks around names: `known` writes those the app knows, `other` the rest, which stay as they are

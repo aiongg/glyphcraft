@@ -344,7 +344,8 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             view.touch();
             let params = extension_downloads::reload_params(app);
             // A failed reading leaves the window open with the reason under the list.
-            if let Err(e) = app.run_command("pluginManager.reloadIndexes", params) {
+            // The list is the person's, and so is what the window downloaded for it, whoever opened the window.
+            if let Err(e) = crate::control::own(app, |app| app.run_command("pluginManager.reloadIndexes", params)) {
                 app.view.extensions.manager.problem = Some(e);
                 app.view.extensions.manager.reading_failed = true;
             }

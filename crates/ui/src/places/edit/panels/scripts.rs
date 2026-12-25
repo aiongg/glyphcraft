@@ -14,6 +14,7 @@ use craft::ui::runtime::focus::{self, FocusRequest};
 use craft::ui::text::TextField;
 use egui::{Align, FontFamily, FontId, Key, Layout, Modifiers, Rect, Role, ScrollArea, Sense, Shape, Ui, UiBuilder, WidgetInfo, pos2, vec2};
 use glyphcraft_engine::extensions::MacroEntry;
+use glyphcraft_engine::file_access;
 use glyphcraft_engine::log::{LogEntry, LogKind};
 use glyphcraft_engine::macros::{Macro, file_stem};
 use glyphcraft_model::Font;
@@ -248,6 +249,9 @@ impl State {
         let console = &app.view.commands.console;
         let loose = script(&app.session.extensions().macros, console.scripts.on()).is_none() && line_count(&console.editor) > 0;
         let steps = if loose { macro_editor::steps(&console.editor, &console.editor_macro)? } else { Vec::new() };
+        if loose && console.rights_of_text() != file_access::scope() {
+            return Err(macro_editor::TEXT_LENT.into());
+        }
         let path = format!("{name}.{EXTENSION}");
         // One that is there already stays: the command says so.
         self.made = (!lists(app, &path)).then_some(path);
@@ -335,6 +339,7 @@ fn settle(app: &mut GlyphCraftApp) {
     });
     if let Some(typed) = typed {
         app.view.commands.console.editor = typed;
+        app.view.commands.console.lend_text();
     }
 }
 

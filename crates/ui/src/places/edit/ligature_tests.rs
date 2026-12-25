@@ -128,8 +128,10 @@ fn the_pair_with_kerning_becomes_a_ligature() {
 /// The ligature is wider than the letter that was held, and the line stays where it is, also after undo.
 #[test]
 fn the_line_stays_where_it_begins() {
+    // The o is held before Spacing is on: that tool offers a letter that is not held in a line of its own.
     let begins = |t: &mut TestApp| {
-        go(t, json!({"place": "edit", "tool": "space", "glyph": "o", "side": "left", "fit": false}));
+        go(t, json!({"place": "edit", "tool": "select", "glyph": "o", "fit": false}));
+        go(t, json!({"place": "edit", "tool": "space", "side": "left"}));
         t.frames(4);
         rect(t, "Left of o").left()
     };
@@ -139,8 +141,7 @@ fn the_line_stays_where_it_begins() {
         if kerning {
             go(&mut t, json!({"place": "edit", "tool": "kern", "pair": ["h", "n"]}));
         } else {
-            go(&mut t, json!({"place": "edit", "glyph": "h", "fit": false}));
-            key(&mut t, "v", json!({}));
+            go(&mut t, json!({"place": "edit", "tool": "select", "glyph": "h", "fit": false}));
         }
         t.frames(4);
         invoke(&mut t, MAKE);
@@ -162,7 +163,8 @@ fn a_space_an_accent_and_one_letter_make_none() {
         ("h\u{301}no", 1, 1, "An accent alone can't be part of a ligature"),
         ("hno", 0, 1, "Select letters side by side"),
         ("hno", 0, 0, "Select letters side by side"),
-        ("hzo", 0, 2, "Add the missing letters first"),
+        // A new font has the letters a to z, and no figures.
+        ("h1o", 0, 2, "Add the missing letters first"),
         ("hn\noo", 1, 2, "Select letters side by side"),
     ] {
         let mut t = at(text);

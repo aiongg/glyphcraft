@@ -1325,13 +1325,13 @@ label = "Reset"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{}"
+params = "{device?: IP address}"
 area = "proofing"
 milestone = "M13"
 summary = "Empties the list of devices that were approved for external preview, so each has to be confirmed again. The button only exists once at least one connection has been made."
 ref = "Settings › Sharing"
 status = "handbook"
-notes = "GlyphCraft: an engine command, because the trusted devices are a user setting (`sharing.trustedDevices`). Returns how many devices it forgot. Documented, not yet observed."
+notes = "GlyphCraft: an engine command, because the trusted devices are a user setting (`sharing.trustedDevices`). With `device` it forgets that one alone, as the button beside each allowed device does. Returns how many devices it forgot. Documented, not yet observed."
 
 [[command]]
 id = "sharing.status"

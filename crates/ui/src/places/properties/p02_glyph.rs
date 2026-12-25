@@ -24,19 +24,24 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use craft::ui::runtime::commands::CommandRef;
-use craft::ui::runtime::env::WordSet as _;
+use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Rect, Ui};
 use glyphcraft_engine::components::placed::{At, Opens, copy_at, opens};
+use glyphcraft_model::attach::CAP_PREFIX;
+use glyphcraft_model::smart::is_smart_glyph;
 use glyphcraft_model::{Glyph, Layer};
 use serde_json::{Value, json};
 
 use super::alternate::Alternate;
 use super::ligature::Ligature;
+use super::p12_smart::SmartWords;
 use super::p28_groups::{Groups, Went, picture};
+use super::shapes::PREFIX as CORNER_PREFIX;
 use super::{Of, Thing};
 use crate::places::edit::Canvas;
 use crate::places::edit::outline::is_between;
-use crate::places::kit::panel::{Kind, what};
+use crate::places::kit::Icon;
+use crate::places::kit::panel::{HeadIcon, Kind, Section, row, what};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::line::Side;
 use crate::places::{PlaceCx, Seen, glyphs};
@@ -277,6 +282,34 @@ pub(crate) fn shown_code(codes: &[u32]) -> Option<u32> {
     codes.iter().copied().find(|code| !is_variant(*code)).or_else(|| codes.first().copied())
 }
 
+/// The properties of a smart glyph, and of a shape that may get some: + adds one, the gear opens their settings.
+fn smart(ui: &mut Ui, cx: &mut PlaceCx<'_>, glyph: &Glyph) {
+    let shape = [CORNER_PREFIX, CAP_PREFIX].iter().any(|prefix| glyph.name.starts_with(prefix));
+    let doc = Rc::clone(&cx.view.doc);
+    let known = doc.data.as_deref().is_some_and(|data| is_smart_glyph(glyph, data));
+    let count = glyph.info.parts.len();
+    if !(shape || known || count > 0) {
+        return;
+    }
+    let words = Env::of(ui).words::<SmartWords>();
+    let mut section = Section::new("glyph.smart", words.properties.as_str()).empty(count == 0);
+    if count > 0 {
+        section = section.count(count).icon(HeadIcon::new("edit", Icon::Gear, words.edit.as_str()));
+    }
+    let section = section.icon(HeadIcon::new("add", Icon::Plus, words.add.as_str()));
+    let pressed = section.show(ui, cx, |ui, _| {
+        for property in &glyph.info.parts {
+            row(ui, &property.name);
+        }
+    });
+    let command = match pressed {
+        Some("add") => "smartGlyph.addProperty",
+        Some("edit") => "smartGlyph.showSettings",
+        _ => return,
+    };
+    cx.run(command, json!({ "glyph": glyph.name }));
+}
+
 /// The form of one glyph, with components or without.
 #[derive(Default)]
 pub(super) struct OneGlyph {
@@ -327,6 +360,7 @@ impl OneGlyph {
         }
         self.facts.section(ui, cx, &names, &to, on_canvas);
         way = self.kin.used(ui, cx, name).or(way);
+        smart(ui, cx, glyph);
         way = self.kin.similar(ui, cx, name).or(way);
         self.facts.advanced(ui, cx, &names, &to);
         self.facts.note(ui, cx, &names, &to);

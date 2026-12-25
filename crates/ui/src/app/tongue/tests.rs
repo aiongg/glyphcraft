@@ -366,9 +366,11 @@ fn every_row_of_our_catalogs_can_be_read() {
 #[test]
 fn a_language_in_settings_is_called_in_the_language_of_the_window() {
     use glyphcraft_engine::language_list::Entry;
+    use glyphcraft_engine::model::glyphdata::sets::Language;
     let t = tongue("de", "\tGerman\tDeutsch\n\tFrench\tFranz\u{f6}sisch\n");
     let called = |t: &Tongue, name: &str, own: &str, built_in: bool| {
-        crate::dialogs::languages::title(t, &Entry { name: name.into(), own_name: own.into(), built_in, ..Entry::default() })
+        let language = Language { name: name.into(), own_name: own.into(), ..Language::default() };
+        crate::dialogs::languages::title(t, &Entry { language, built_in, ..Entry::default() })
     };
     assert_eq!(called(&t, "French", "fran\u{e7}ais", true), "Franz\u{f6}sisch \u{2013} fran\u{e7}ais");
     assert_eq!(called(&t, "German", "deutsch", true), "Deutsch");

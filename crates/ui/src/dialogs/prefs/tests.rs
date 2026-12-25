@@ -11,6 +11,7 @@ use craft::theme::Variants;
 use craft::ui::testing::Fixture;
 use craft::ui::testing::input::key_press;
 use egui::{Color32, Event, Key, Layout, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
+use glyphcraft_engine::cmd::sharing::trusted_devices;
 use glyphcraft_engine::settings::{POWER_GUIDE_KINDS, SCREEN};
 use serde_json::{Value, json};
 
@@ -535,6 +536,21 @@ fn a_stored_value_shows_as_it_is() {
     post(&mut t, [set(POWER_GUIDE_KINDS, json!("Local, METRIC,zone"))]);
     let now = state(&t);
     assert_eq!([Item::LinkGlyph, Item::LinkFont, Item::LinkHeight].map(|item| item.value(&now)), [json!(true), json!(false), json!(true)]);
+}
+
+/// Each allowed device has a button of its own, which forgets that device alone.
+#[test]
+fn one_allowed_device_is_removed() {
+    let mut t = opened(Page::Devices);
+    for device in ["192.0.2.7", "192.0.2.8"] {
+        assert!(t.app.session.sharing_mut().ask(device, &[]));
+        post(&mut t, [Msg::run("sharing.answerDevice", json!({ "device": device, "trust": true }))]);
+    }
+    let area = page_area(&mut t);
+    assert_eq!(controls(&mut t, "Remove Device", area).len(), 2);
+    press(&mut t, "Remove Device");
+    assert_eq!(trusted_devices(t.app.session.settings()), ["192.0.2.8"]);
+    assert_eq!(controls(&mut t, "Remove Device", area).len(), 1);
 }
 
 /// The Keyboard Shortcuts command leads to the section while the window is open, at the command it names.

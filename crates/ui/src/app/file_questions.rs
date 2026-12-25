@@ -26,7 +26,7 @@ use std::path::Path;
 use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::WordSet as _;
 use glyphcraft_engine::cmd::file_questions;
-use glyphcraft_engine::file_access::Reader;
+use glyphcraft_engine::file_access::{self, Reader};
 use glyphcraft_engine::include_files::Waiting;
 use serde_json::{Map, Value, json};
 
@@ -152,6 +152,9 @@ pub enum Question {
 pub struct FileQuestions {
     waiting: Vec<(u64, Question)>,
     last: u64,
+    /// The questions about a command whose parameters an agent gave, and which one: their answers run it with the agent's rights,
+    /// whoever answers.
+    lent: Vec<(u64, Reader)>,
 }
 
 impl FileQuestions {
@@ -186,6 +189,22 @@ impl FileQuestions {
             let file = Waiting { name: "kern.fea".into(), conflict: false, taken: false, elsewhere: false };
             Question::Includes(IncludesQuestion { command, doc, title: String::new(), files: vec![file] })
         });
+    }
+
+    /// The question asked last is about what the one this thread works for gave.
+    pub(crate) fn lend(&mut self) {
+        let reader = Reader::here();
+        if !reader.is_free() {
+            self.lent.push((self.last, reader));
+        }
+    }
+
+    /// The same when `command`, which the question is about, has parameters. One without any acts on the font in front, and
+    /// whoever answers says what becomes of that.
+    fn lend_given(&mut self, command: &CommandRef) {
+        if command.params.as_object().is_some_and(|given| given.iter().any(|(key, value)| key != "document" && !value.is_null())) {
+            self.lend();
+        }
     }
 
     fn push(&mut self, question: Question) {
@@ -243,9 +262,22 @@ pub(super) fn ask_typed(app: &mut GlyphCraftApp, command: &CommandRef, doc: Opti
     questions.waiting.retain(|(_, q)| !matches!(q, Question::Typed(_)));
     if questions.waiting.len() < MAX_WAITING {
         questions.push(Question::Typed(TypedQuestion { command: command.clone(), doc, title, texts, scripts }));
+        questions.lend_given(command);
     }
     app.view_changed();
 }
+
+/// `command` with the files a confined request gave it checked and made absolute.
+pub(super) fn checked(app: &GlyphCraftApp, mut command: CommandRef) -> Result<CommandRef, String> {
+    if let (Some(roots), Some(spec)) = (file_access::current(), glyphcraft_engine::find_command(&command.id)) {
+        let checked = file_access::command::check_files(&app.session, spec.id, spec.files, &command.params, &roots);
+        command.params = checked.map_err(|e| format!("{}: {e}", spec.id))?;
+    }
+    Ok(command)
+}
+
+/// Why an answer was refused that ran a command of an agent's, for the person who gave it.
+const LENT: &str = "An agent gave the file and the options, so this reaches only the agent's folders: do it yourself from the File menu";
 
 /// The question the person's `command` asks, kept for its answer; `None` runs the command as given.
 pub fn ask(app: &mut GlyphCraftApp, command: &CommandRef) -> Option<Value> {
@@ -264,6 +296,7 @@ pub fn ask(app: &mut GlyphCraftApp, command: &CommandRef) -> Option<Value> {
         _ => return None,
     };
     app.view.file_questions.push(question);
+    app.view.file_questions.lend_given(command);
     app.view_changed();
     Some(json!({ "question": kind }))
 }
@@ -413,7 +446,11 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
             return Err(format!("the collection has no font number {unknown}"));
         }
     }
-    let (_, question) = app.view.file_questions.waiting.remove(0);
+    let (number, question) = app.view.file_questions.waiting.remove(0);
+    let questions = &mut app.view.file_questions;
+    let lent = questions.lent.iter().find(|(of, _)| *of == number).map(|(_, reader)| reader.clone());
+    let open: Vec<u64> = questions.waiting.iter().map(|(of, _)| *of).collect();
+    questions.lent.retain(|(of, _)| open.contains(of));
     app.view_changed();
     if !proceed {
         if matches!(question, Question::Typed(_)) {
@@ -426,12 +463,20 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
         };
         return Ok(());
     }
-    match question {
+    let go = |app: &mut GlyphCraftApp| match question {
         Question::Typed(q) => go_on(app, q),
         Question::Includes(q) => save_includes(app, &q, font_only),
         Question::Losses(q) => save(app, q, smart),
         Question::Members(q) => open_members(app, &q, &faces),
-    }
+    };
+    let Some(reader) = lent.filter(|_| Reader::here().is_free()) else { return go(app) };
+    let asked = app.view.file_questions.last;
+    let rights = reader.scope();
+    let done = crate::control::for_reader(app, &rights, go).map_err(|e| crate::dialogs::lent::because(e, &rights, LENT));
+    // It may ask what else there is to ask.
+    let questions = &mut app.view.file_questions;
+    questions.lent.extend(questions.waiting.iter().filter(|(number, _)| *number > asked).map(|(number, _)| (*number, reader.clone())));
+    done
 }
 
 /// The command's parameters as a map.

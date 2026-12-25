@@ -461,7 +461,7 @@ impl DisplayOrder<String> for Tree<'_> {
 
     fn text(&self, at: usize) -> Option<Cow<'_, str>> {
         let entry = self.entry(at)?;
-        let message = self.0.row(entry).map(|r| Cow::Owned(plain_text::reason(&self.1, &r.message, None)));
+        let message = self.0.row(entry).map(|r| Cow::Owned(plain_text::reason(self.1, &r.message, None)));
         message.or_else(|| self.0.group(entry).map(|g| if g.by == "check" { self.1.name(&g.name) } else { Cow::Borrowed(g.name.as_str()) }))
     }
 

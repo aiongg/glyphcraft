@@ -5,7 +5,7 @@ use craft::ui::runtime::env::Env;
 use craft::ui::text::TextField;
 use egui::{Layout, Rect, Ui, pos2, vec2};
 use glyphcraft_engine::cmd::sharing::ENABLE_SETTING;
-use glyphcraft_engine::extension_index::{IndexSource, MAX_INDEXES, parse_sources};
+use glyphcraft_engine::extension_index::{IndexSource, MAX_INDEXES};
 use serde_json::json;
 
 use super::model::Model;
@@ -90,6 +90,14 @@ pub fn devices(ui: &mut Ui, model: &Model, w: &PrefsWords, sent: &mut Vec<Msg>) 
         for device in &sharing.trusted {
             let cells = rows::cells(ui, rows::ROW);
             rows::label(ui, cells.label, device, None);
+            let way = Way::of(cells.control);
+            let at = way.rect(cells.control);
+            let side = rows::SLOT;
+            let trash = Rect::from_min_size(pos2(at.right() - side, at.center().y - side / 2.0), vec2(side, side));
+            let remove = panel::IconButton::new(Icon::Trash, w.remove_device.as_str());
+            if panel::salted(ui, ("prefs.trusted", device), |ui| remove.show(ui, way.rect(trash)).clicked()) {
+                sent.push(Msg::run("settings.resetTrustedDevices", json!({ "device": device })));
+            }
         }
         let cells = rows::cells(ui, rows::ROW);
         if button_at(ui, cells.control, w.remove_devices.as_str(), false) {
@@ -169,21 +177,19 @@ pub fn extensions(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords,
     let room = indexes.sources.len() < MAX_INDEXES;
     let line = ui.allocate_space(vec2(ui.available_width(), rows::ROW + part::M)).1;
     let way = Way::of(line);
-    let add = Button::new(w.add_source.as_str()).off(!room || local.new_index.trim().is_empty());
+    let add = Button::new(w.add_source.as_str()).off(!room || !local.new_index.can_add());
     let wide = add.width(ui);
     let button = Rect::from_min_size(pos2(line.right() - wide, line.center().y - part::field() / 2.0), vec2(wide, part::field()));
     let field = Rect::from_min_max(pos2(line.left(), line.top() + part::S), pos2((button.left() - part::M).max(line.left()), line.bottom()));
     let entered = kit::part(ui, way.rect(field), "prefs.source.new", Layout::top_down(egui::Align::Min), |ui| {
-        let field = TextField::new(w.source_field.clone(), Bind::bound(&mut local.new_index)).placeholder(w.source_field.clone());
-        field.limit(MAX_NEW_INDEX_CHARS).submits().sizing(Sizing::FillWidth).show(ui).submitted
+        local.new_index.field(ui, |ui, text| {
+            let field = TextField::new(w.source_field.clone(), Bind::bound(text)).placeholder(w.source_field.clone());
+            field.limit(MAX_NEW_INDEX_CHARS).submits().sizing(Sizing::FillWidth).show(ui).submitted
+        })
     });
     let pressed = add.show(ui, way.rect(button)).clicked();
-    if (pressed || entered) && room && !local.new_index.trim().is_empty() {
-        let mut list = indexes.sources.clone();
-        list.extend(parse_sources(&local.new_index));
-        list.truncate(MAX_INDEXES);
-        local.new_index.clear();
-        write_sources(&list, sent);
+    if (pressed || entered) && room && local.new_index.can_add() {
+        write_sources(&local.new_index.add_to(&indexes.sources), sent);
     }
     let line = ui.allocate_space(vec2(ui.available_width(), rows::ROW)).1;
     if button_at(ui, Rect::from_center_size(line.center(), vec2(line.width(), part::field())), w.read_sources.as_str(), false) {
@@ -191,6 +197,9 @@ pub fn extensions(ui: &mut Ui, model: &Model, local: &mut Local, w: &PrefsWords,
     }
     if !room {
         rows::note(ui, words.full.as_str());
+    }
+    if local.new_index.is_lent() {
+        rows::note(ui, words.lent.as_str());
     }
     if let Some(problem) = &indexes.problem {
         let look = Look::of(ui);

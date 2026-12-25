@@ -100,8 +100,17 @@ pub struct ToolOptions {
     /// The rectangle or ellipse that a click makes.
     pub shape_width: f64,
     pub shape_height: f64,
+    /// The radius of the corners of a rectangle that is drawn; 0 for sharp ones.
+    pub shape_radius: f64,
+    /// The Pixel tool puts round pixels instead of square ones.
+    pub pixel_round: bool,
     /// Points that are drawn or dragged snap to other points and to lines.
     pub snap: bool,
+    /// What a hand edits is rounded to the grid of the font. Off, points stay where they are put; the grid itself, a
+    /// setting of the font, does not change.
+    pub snap_grid: bool,
+    /// Rotate and Scale transform a duplicate and leave the original.
+    pub transform_copy: bool,
 }
 
 impl ToolOptions {
@@ -112,6 +121,8 @@ impl ToolOptions {
     pub const STROKE: std::ops::RangeInclusive<f64> = 1.0..=10_000.0;
     /// The sizes of a shape a click makes.
     pub const SHAPE: std::ops::RangeInclusive<f64> = 1.0..=10_000.0;
+    /// The radius of the corners of a rectangle.
+    pub const RADIUS: std::ops::RangeInclusive<f64> = 0.0..=10_000.0;
     /// The heights one can measure at.
     pub const HEIGHT: std::ops::RangeInclusive<f64> = -10_000.0..=10_000.0;
 
@@ -126,6 +137,7 @@ impl ToolOptions {
             (&mut self.measure_height, Self::HEIGHT, usual.measure_height),
             (&mut self.shape_width, Self::SHAPE, usual.shape_width),
             (&mut self.shape_height, Self::SHAPE, usual.shape_height),
+            (&mut self.shape_radius, Self::RADIUS, usual.shape_radius),
         ] {
             *value = if value.is_finite() { value.clamp(*range.start(), *range.end()) } else { usual };
         }
@@ -155,7 +167,11 @@ impl Default for ToolOptions {
             measure_height: 250.0,
             shape_width: 100.0,
             shape_height: 100.0,
+            shape_radius: 0.0,
+            pixel_round: false,
             snap: true,
+            snap_grid: true,
+            transform_copy: false,
         }
     }
 }

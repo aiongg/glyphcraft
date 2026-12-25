@@ -157,6 +157,10 @@ pub struct ToolBridge {
     pressed: bool,
     /// Escape came while something else had the pointer.
     escaped: bool,
+    /// A frame of Crop Picture stands on the canvas.
+    cropping: bool,
+    /// Enter (`true`) or Escape came for it.
+    crop_end: Option<bool>,
     /// The keys pressed in this pass that [`presses`] gives.
     presses: Vec<(Key, Modifiers)>,
 }
@@ -317,6 +321,10 @@ impl CanvasTool for ToolBridge {
             _ => false,
         };
         self.heard |= deletes;
+        if self.cropping && !self.covered && matches!(key, ToolKey::Submit | ToolKey::Cancel) {
+            self.crop_end = Some(matches!(key, ToolKey::Submit));
+            return true;
+        }
         if self.elsewhere() {
             self.escaped |= matches!(key, ToolKey::Cancel);
             return true;
@@ -442,5 +450,13 @@ impl ActiveTool for ToolBridge {
 
     fn take_escape(&mut self) -> bool {
         std::mem::take(&mut self.escaped)
+    }
+
+    fn set_cropping(&mut self, cropping: bool) {
+        self.cropping = cropping;
+    }
+
+    fn take_crop_end(&mut self) -> Option<bool> {
+        self.crop_end.take()
     }
 }

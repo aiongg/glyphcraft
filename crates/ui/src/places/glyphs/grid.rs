@@ -214,6 +214,8 @@ pub struct Grid {
     at: HashMap<Arc<str>, usize>,
     height: f32,
     laid: Option<Laid>,
+    /// Counts the times the letters were laid out.
+    version: u64,
     /// Bring this letter into view in the next pass.
     pub reveal: Option<Arc<str>>,
     /// Go to the first row in the next pass.
@@ -294,6 +296,7 @@ impl Grid {
             return;
         }
         let sections = make(cx);
+        self.version += 1;
         self.rows.clear();
         self.cells.clear();
         self.at.clear();
@@ -434,6 +437,25 @@ impl Grid {
     /// The letters from one place to another, both included.
     pub fn between(&self, a: usize, b: usize) -> impl Iterator<Item = &Item> {
         self.cells.get(a.min(b)..=a.max(b)).unwrap_or_default().iter().map(|c| &c.item)
+    }
+
+    /// Changes whenever the letters are laid out anew.
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+
+    /// How many different letters stand in the grid, those the font lacks among them.
+    pub fn letters(&self) -> usize {
+        self.at.len()
+    }
+
+    /// The letters of the font that stand in the grid, each once, in its order.
+    pub fn had(&self) -> Vec<String> {
+        let first = |(i, cell): (usize, &Cell)| match &cell.item {
+            Item::Has(name) if self.at.get(name) == Some(&i) => Some(name.to_string()),
+            _ => None,
+        };
+        self.cells.iter().enumerate().filter_map(first).collect()
     }
 
     pub fn items(&self) -> impl Iterator<Item = &Item> {

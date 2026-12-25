@@ -93,7 +93,7 @@ pub(crate) fn carry(app: &mut GlyphCraftApp, change: &FontChange) {
         }
         None => {
             dialog.targets.remove(key);
-            dialog.fail(Some(format!("The {key} was changed or removed meanwhile")));
+            dialog.error = Some(format!("The {key} was changed or removed meanwhile"));
         }
     }
     dialog.revision += 1;

@@ -48,6 +48,17 @@ impl Waits {
     }
 }
 
+/// The frame of Crop Picture, while it is being placed on the picture behind a letter.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Crop {
+    pub glyph: Arc<str>,
+    pub layer: String,
+    /// The file of the picture the frame stands on, as the layer stores it.
+    pub path: String,
+    /// `[x, y, width, height]` in the picture's pixels, from its bottom left.
+    pub rect: [f64; 4],
+}
+
 /// What a person, or the window for one, does in Edit.
 #[derive(Clone, Debug)]
 pub enum EditAct {
@@ -167,6 +178,8 @@ pub enum EditAct {
     },
     /// A side noted its texts in the font.
     Noted(Note),
+    /// The frame of Crop Picture is there or goes elsewhere; `None`: it is gone.
+    Crop(Option<Crop>),
 }
 
 impl EditAct {
@@ -185,6 +198,7 @@ impl EditAct {
                 | ForLetter(_)
                 | ForLetterShaped { .. }
                 | Noted(_)
+                | Crop(_)
         )
     }
 }
@@ -223,6 +237,7 @@ pub struct Edit {
     aside: Option<Waits>,
     /// The offered text is for this letter, and is not shaped yet ([`EditAct::ForLetter`]).
     offered_for: Option<(TextId, Arc<str>)>,
+    crop: Option<Crop>,
 }
 
 impl Edit {
@@ -253,6 +268,10 @@ impl Edit {
     /// The held letter, else the one that was held last.
     pub fn letter(&self) -> Option<&Arc<str>> {
         self.hand.letter.as_ref()
+    }
+
+    pub fn crop(&self) -> Option<&Crop> {
+        self.crop.as_ref()
     }
 
     /// What is open inside the held letter.
@@ -557,6 +576,7 @@ impl Edit {
                 }
             }
             EditAct::Noted(note) => self.texts.follow_record(with.font, note),
+            EditAct::Crop(crop) => self.crop = crop.clone(),
         }
     }
 
@@ -766,6 +786,7 @@ impl Edit {
         self.hand.part = self.hand.part.take().and_then(|part| part.renamed(names));
         self.hand.letter = self.hand.letter.take().and_then(|letter| names.follow(letter));
         self.offered_for = self.offered_for.take().and_then(|(text, glyph)| Some((text, names.follow(glyph)?)));
+        self.crop = self.crop.take().and_then(|crop| Some(Crop { glyph: names.follow(crop.glyph)?, ..crop }));
     }
 
     /// The font is `font`: the letter of the side and what waits are ones it has.
@@ -780,5 +801,6 @@ impl Edit {
             *waits = waits.take().filter(|waits| has(waits.glyph()));
         }
         self.offered_for = self.offered_for.take().filter(|(_, glyph)| has(glyph));
+        self.crop = self.crop.take().filter(|crop| has(&crop.glyph));
     }
 }

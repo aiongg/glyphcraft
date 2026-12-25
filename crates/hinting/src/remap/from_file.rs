@@ -570,7 +570,7 @@ mod tests {
         assert_eq!(stand(&all, &guides(MANY..2 * MANY), |_| Fate::Loses), 0);
         // All say the same, and half of them are found by following their nodes.
         let alike = guides(std::iter::repeat_n(3, MANY));
-        let fate = |at: usize| if at % 2 == 0 { Fate::Follows(vec![Link::global("A", 0, 3)]) } else { Fate::Loses };
+        let fate = |at: usize| if at.is_multiple_of(2) { Fate::Follows(vec![Link::global("A", 0, 3)]) } else { Fate::Loses };
         assert_eq!(stand(&alike, &alike, fate), MANY / 2);
         assert_eq!(stand(&alike, &guides(std::iter::repeat_n(3, MANY / 2)), fate), 0);
         assert!(start.elapsed().as_secs() < 10, "the work grows with the lists, not with their square");

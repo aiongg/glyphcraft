@@ -602,6 +602,7 @@ impl Place for Weights {
                     Some(at) => cx.seeing(&at, |cx| weights.properties.show_in_pane(ui, &mut Of::new(&thing), cx)),
                     None => weights.properties.show_in_pane(ui, &mut Of::new(&thing), cx),
                 };
+                cx.folding = None;
             }
             // What is dragged or typed there moves the row away from where one stands, or takes one along.
             if cx.changing() || cx.visit() != visit {

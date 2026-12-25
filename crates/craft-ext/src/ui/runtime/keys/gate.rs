@@ -20,6 +20,8 @@ use std::collections::VecDeque;
 use craft::ui::runtime::windows::WindowHost;
 use egui::{Context, Event, Id, ImeEvent, Key, Modifiers, RawInput, ViewportId, ViewportIdMap};
 
+use super::drafts::{self, Hold};
+
 /// Frames a field has until it holds the keyboard. After them the keys go where they went before.
 pub const COMES: u64 = 3;
 /// How long a key counts as held without another press of it, in seconds: longer than any delay before a key repeats.
@@ -106,19 +108,23 @@ pub fn holding(ctx: &Context) -> bool {
     ctx.data(|d| d.get_temp::<ViewportId>(holding_id())).is_some()
 }
 
-/// Counts the input of a pass of `window` for [`acts`] and [`holding`], as it came from the system.
-pub fn count(ctx: &Context, window: ViewportId, events: &[Event], dropped: bool) {
-    // The system does not say that a press repeats: egui finds out later, from the keys that are down.
-    let repeats = |event: &Event| match event {
+/// Whether `event` is a key of `window` that the person holds down, coming again.
+fn repeats(ctx: &Context, window: ViewportId, event: &Event) -> bool {
+    match event {
+        // The system does not say that a press repeats: egui finds out later, from the keys that are down.
         Event::Key { key, pressed: true, repeat, .. } => *repeat || ctx.input_for(window, |i| i.key_down(*key)),
         _ => false,
-    };
-    let held = events.iter().any(repeats);
-    let act = |event: &Event| match event {
-        Event::Key { pressed: true, .. } => !repeats(event),
-        // The letter a held key types comes with each repeat.
-        Event::Text(_) => !held,
-        Event::PointerButton { .. }
+    }
+}
+
+/// Whether the person does something with `event`, which came to `window` from the system.
+pub(super) fn is_act(ctx: &Context, window: ViewportId, event: &Event) -> bool {
+    match event {
+        Event::Key { pressed: true, .. } => !repeats(ctx, window, event),
+        // An input method says so that it is there or gone, also when a field asks for it.
+        Event::Ime(ImeEvent::Preedit { text, .. }) if text.is_empty() => false,
+        Event::Text(_)
+        | Event::PointerButton { .. }
         // Over a number field it changes the value.
         | Event::MouseWheel { .. }
         | Event::Paste(_)
@@ -128,7 +134,14 @@ pub fn count(ctx: &Context, window: ViewportId, events: &[Event], dropped: bool)
         | Event::Touch { .. }
         | Event::AccessKitActionRequest(_) => true,
         _ => false,
-    };
+    }
+}
+
+/// Counts the input of a pass of `window` for [`acts`] and [`holding`], as it came from the system.
+pub fn count(ctx: &Context, window: ViewportId, events: &[Event], dropped: bool) {
+    let held = events.iter().any(|event| repeats(ctx, window, event));
+    // The letter a held key types comes with each repeat.
+    let act = |event: &Event| is_act(ctx, window, event) && !(held && matches!(event, Event::Text(_)));
     if dropped || events.iter().any(act) {
         acted(ctx);
     }
@@ -473,11 +486,12 @@ impl Coming {
     }
 }
 
-/// A [`Gate`] before the input of every window, and what is typed while a window opens. It has to be added to the context
+/// A [`Hold`] and a [`Gate`] before the input of every window, and what is typed while a window opens. It has to be added to the context
 /// before craft's runtime, which takes the keys out of the input.
 #[derive(Default)]
 pub struct KeyGate {
     gates: ViewportIdMap<Gate>,
+    holds: ViewportIdMap<Hold>,
     coming: Option<Coming>,
 }
 
@@ -533,13 +547,21 @@ impl egui::Plugin for KeyGate {
 
     fn input_hook(&mut self, ctx: &Context, input: &mut RawInput) {
         let window = input.viewport_id;
-        count(ctx, window, &input.events, !input.dropped_files.is_empty());
+        let events = self.holds.entry(window).or_default().pass(ctx, window, std::mem::take(&mut input.events), &mut input.dropped_files);
         let now = Now::of(ctx, window, input.time);
         let focused = input.viewports.get(&window).is_some_and(|info| info.focused == Some(true));
-        input.events = self.pass(window, focused, std::mem::take(&mut input.events), now);
+        input.events = self.pass(window, focused, events, now);
         if self.gates.get(&window).is_some_and(Gate::waiting) {
             ctx.request_repaint_of(window);
         }
+    }
+
+    fn on_begin_pass(&mut self, ui: &mut egui::Ui) {
+        drafts::begin(ui.ctx());
+    }
+
+    fn on_end_pass(&mut self, ui: &mut egui::Ui) {
+        drafts::end(ui.ctx());
     }
 }
 
@@ -585,7 +607,7 @@ mod tests {
         let [press, release]: [Event; 2] = click().try_into().unwrap();
         assert!(counted(vec![press]) && holding(&ctx));
         assert!(!counted(vec![Event::PointerMoved(egui::Pos2::ZERO)]) && holding(&ctx), "a drag");
-        count(&ctx, ViewportId(egui::Id::new("another")), &[Event::WindowFocused(false)], false);
+        count(&ctx, ViewportId(egui::Id::unique("another")), &[Event::WindowFocused(false)], false);
         assert!(holding(&ctx), "the press took the keyboard from another window");
         assert!(counted(vec![release]) && !holding(&ctx));
         let wheel = Event::MouseWheel {

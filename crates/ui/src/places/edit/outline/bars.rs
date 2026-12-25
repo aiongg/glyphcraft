@@ -491,11 +491,10 @@ fn pixel(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     if let Some(turn) = number(ui, field.common(&[20.0, 25.0, 50.0, 100.0]), COMMON) {
         follow(cx, ToolBarWords::english().pixel.as_str(), turn, |to| CommandRef::with_params("font.settings.set", json!({ "gridSpacing": to })));
     }
-    let forms = [
-        Segment::icon(false, Icon::TipSquare, words.square_pixel.as_str()),
-        Segment::icon(true, Icon::TipRound, words.round_pixel.as_str()).off(true),
-    ];
-    let _ = icons(ui, Some(false), &forms);
+    let forms = [Segment::icon(false, Icon::TipSquare, words.square_pixel.as_str()), Segment::icon(true, Icon::TipRound, words.round_pixel.as_str())];
+    if let Some(to) = icons(ui, Some(bar::options(cx).pixel_round), &forms) {
+        set(cx, "pixelRound", json!(to));
+    }
 }
 
 fn shapes(ui: &mut Ui, button: &str, cx: &mut PlaceCx<'_>, words: &ToolBarWords) -> Option<Pick> {
@@ -508,8 +507,8 @@ fn shapes(ui: &mut Ui, button: &str, cx: &mut PlaceCx<'_>, words: &ToolBarWords)
     option(ui, cx, "shapeWidth", wide, set.shape_width, FIELD);
     let high = Number::new(words.height.as_str(), Some(set.shape_height)).letter("H").range(ToolOptions::SHAPE);
     option(ui, cx, "shapeHeight", high, set.shape_height, FIELD);
-    // No command draws a rectangle with round corners.
-    let _ = number(ui, Number::new(words.radius.as_str(), Some(0.0)).icon(Icon::Round).off(true), FIELD);
+    let round = Number::new(words.radius.as_str(), Some(set.shape_radius)).icon(Icon::Round).range(ToolOptions::RADIUS);
+    option(ui, cx, "shapeRadius", round.off(now == "oval"), set.shape_radius, FIELD);
     other.map(Pick::Button)
 }
 
@@ -544,16 +543,20 @@ fn setting(ui: &mut Ui, cx: &mut PlaceCx<'_>, field: Number<'_>, now: f64, param
     }
 }
 
-/// No command transforms a copy.
-fn copy(ui: &mut Ui, words: &ToolBarWords) {
+/// Whether the buttons here and a drag with the tool transform a copy.
+fn copy_switch(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     line(ui);
-    let _ = icon(ui, IconButton::new(Icon::Copy, words.copy.as_str()).on(false).off(true));
+    let on = bar::options(cx).transform_copy;
+    if icon(ui, IconButton::new(Icon::Copy, words.copy.as_str()).on(on)) {
+        set(cx, "transformCopy", json!(!on));
+    }
 }
 
 fn rotate(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     let why = why_off(ui, cx);
     let model = &cx.old_window().models.palette.transform;
     let (angle, none) = (model.rotate, model.targets.is_none());
+    let copy = bar::options(cx).transform_copy;
     let field = Number::new(words.angle.as_str(), Some(angle)).icon(Icon::Angle).unit("°").range(-MAX_ANGLE..=MAX_ANGLE);
     setting(ui, cx, field.common(&[15.0, 30.0, 45.0, 90.0]), angle, |to| json!({ "rotate": to }));
     for (sign, name, id) in from_the_left([
@@ -561,26 +564,27 @@ fn rotate(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
         (Icon::RotateCw, words.turn_right.as_str(), "transform.rotateClockwise"),
     ]) {
         if icon(ui, IconButton::new(sign, name).off(none).off_for(why.as_deref())) {
-            transform(cx, id, json!({ "angle": angle }));
+            transform(cx, id, json!({ "angle": angle, "copy": copy }));
         }
     }
-    copy(ui, words);
+    copy_switch(ui, cx, words);
 }
 
 fn scale(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     let why = why_off(ui, cx);
     let model = &cx.old_window().models.palette.transform;
     let ([by, _], none) = (model.scale, model.targets.is_none());
+    let copy = bar::options(cx).transform_copy;
     let field = Number::new(words.scale.as_str(), Some(by)).icon(Icon::Scale).unit("%").range(1.0..=MAX_SCALE);
     setting(ui, cx, field.common(&[50.0, 75.0, 90.0, 110.0, 150.0]), by, |to| json!({ "scaleX": to, "scaleY": to }));
     // Below 100 % the factor itself makes things smaller, and its reverse larger.
     let (smaller, larger) = if by < 100.0 { ("transform.scale", "transform.reverseScale") } else { ("transform.reverseScale", "transform.scale") };
     for (sign, name, id) in [(Icon::ScaleDown, words.smaller.as_str(), smaller), (Icon::ScaleUp, words.larger.as_str(), larger)] {
         if icon(ui, IconButton::new(sign, name).off(none).off_for(why.as_deref())) {
-            transform(cx, id, json!({ "x": by, "y": by }));
+            transform(cx, id, json!({ "x": by, "y": by, "copy": copy }));
         }
     }
-    copy(ui, words);
+    copy_switch(ui, cx, words);
 }
 
 fn measure(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {

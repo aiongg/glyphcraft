@@ -6,7 +6,7 @@ Each entry is a choice GlyphCraft made where no written source says what the ref
 
 To add a guess, append a sentence to the row's `guesses` list and run `cargo xtask guesses`. A live command whose status is `inferred` or `memory` must have at least one entry, unless its row says `own = true` (no counterpart in the reference app). **Live** is yes when the row is a command registered in the engine or the shell; it is – for other row kinds.
 
-**4806 guesses on 2211 rows (956 of them live commands).**
+**4807 guesses on 2211 rows (956 of them live commands).**
 
 ## `00-app-basics.toml`
 
@@ -4377,6 +4377,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `component.setInstanceLocation` | M13 | docs | yes | An empty location takes only the location away and an empty layerName only the pin, since omitting both takes both away; the command is our own form of a dialog. |
 | `component.setInstanceLocation` | M13 | docs | yes | A smart component is drawn by its smart values, so a location on one is refused. |
 | `component.setInstanceLocation` | M13 | docs | yes | Anchors and automatic alignment follow the layer the component reads (its pin, else its own layer), not the location; the secondary reference settles it. |
+| `component.setInstanceLocation` | M13 | docs | yes | With Match When Editing on, a master layer, or a layer with a name or kind, goes to each master as its own one; a layer of another master, and a value on an axis where the masters stand apart, stay in the edited master. An intermediate layer keeps its own place. |
 | `anchor.removeExpressions` | M13 | docs | yes | Without `glyph` or `glyphs` it acts on every glyph, and locked glyphs are skipped and listed; the reference acts on the selection. |
 | `anchor.setExpressions` | M13 | docs | yes | Expressions are set by a command of their own and typed into fields beside the coordinates, where the reference types them into the anchor's coordinate fields; a syntax error refuses the command. |
 | `dialog.actions` | M13 | docs | yes | Actions sits in the Script menu beside the action-set commands, without a shortcut; FontLab's menu place and shortcut are not documented in the sources read. |

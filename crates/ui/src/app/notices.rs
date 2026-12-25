@@ -6,6 +6,7 @@
 //! | `font.info.pasteRows`: `skipped` | the label, then each skipped row with its reason |
 //! | `component.setTransform`, `component.setAnchor` on several components: `skipped` | the label, then the base glyph of each skipped component with its reason |
 //! | `path.toggleSuperSmooth`: `refused`, `ordinary` | how many nodes stayed as they are and how many are drawn as ordinary ones, each with the first reason |
+//! | `path.alignNodesToExtremes`: `aligned` | that nothing changed, where it moved no node in any master |
 //! | the transformations: `freed` | that a part placed automatically is placed by hand from now on |
 //! | `color.generateDarkPalette`: `palette`, `name` | the new palette's number and name |
 //! | `kerning.buildGroups`, `font.buildFromConstructions` | how many groups or glyphs it built (`dialogs::font_questions::notice`) |
@@ -62,7 +63,8 @@ craft::ui::words! {
         removed: count "glyphcraftNotice.entriesRemoved" = "{n} removed" | "{n} removed";
         /// The letters a macro names itself.
         letters_changed: template "glyphcraftNotice.lettersChanged" = "{letters} changed";
-        /// After the name of a macro that names its letters itself, when none of them differs now.
+        /// After the name of a command that found nothing to change, or of a macro that names its letters itself, when none of
+        /// them differs now.
         nothing_changed: "glyphcraftNotice.nothingChanged" = "nothing changed";
         /// After the name of a change that turned or moved a component which had been placed automatically.
         by_hand: "glyphcraftNotice.byHand" = "the component is placed by hand from now on";
@@ -143,6 +145,7 @@ pub fn plain(text: String) -> String {
 }
 
 const SUPER_SMOOTH: &str = "path.toggleSuperSmooth";
+const TO_EXTREMES: &str = "path.alignNodesToExtremes";
 
 /// The commands whose reply lists, under `skipped`, the glyphs, layers or components they left alone.
 const REPORTS_SKIPPED: [&str; 7] = [
@@ -219,6 +222,17 @@ fn bends(t: &Tongue, id: &str, reply: &Value) -> Option<String> {
     (id == SUPER_SMOOTH && !said.is_empty()).then(|| of_command(t, id, &said.join(". ")))
 }
 
+/// `Align Nodes to Extremes: nothing changed`; in a batch, one step for each master, when that holds for all of them.
+fn none_aligned(t: &Tongue, id: &str, reply: &Value) -> Option<String> {
+    let steps = match id {
+        TO_EXTREMES => std::slice::from_ref(reply),
+        "command.batch" => reply.get("results")?.as_array()?.as_slice(),
+        _ => return None,
+    };
+    let none = |reply: &Value| reply.get("aligned").and_then(Value::as_u64) == Some(0);
+    (!steps.is_empty() && steps.iter().all(none)).then(|| of_command(t, TO_EXTREMES, t.words::<ReplyNoticeWords>().nothing_changed.as_str()))
+}
+
 /// [`bends`] beside what the window says of the masters.
 pub fn of_bends(t: &Tongue, id: &str, reply: &Value) -> Option<Told> {
     Told::of(t, |t| bends(t, id, reply))
@@ -234,6 +248,9 @@ pub fn written(t: &Tongue, font: Option<&Font>, id: &str, reply: &Value) -> Opti
     }
     if reports_skipped(id, reply) {
         return format_warning(t, font, reply);
+    }
+    if let Some(said) = none_aligned(t, id, reply) {
+        return Some(said);
     }
     if id == "font.features.compile" {
         return Some(compiled(t, reply));
@@ -510,6 +527,11 @@ mod tests {
         let reply = json!({"selection": {}, "matched": [], "skipped": [{"glyph": "A", "layer": "m2", "reason": "Bold: paths differ"}]});
         assert_eq!(notice("path.insertNodeInAllMasters", &reply).as_deref(), Some("Add Node in All Masters: skipped A (Bold: paths differ)"));
         assert_eq!(notice("color.generateDarkPalette", &json!({"palette": 1, "name": "Dark"})).as_deref(), Some("Added dark palette 1: Dark"));
+        let (none, one) = (json!({"aligned": 0}), json!({"aligned": 1}));
+        let said = Some("Align Nodes to Extremes: nothing changed");
+        assert_eq!(notice("path.alignNodesToExtremes", &none).as_deref(), said);
+        assert_eq!(notice("command.batch", &json!({"results": [none, none]})).as_deref(), said);
+        assert_eq!(notice("command.batch", &json!({"results": [none, one]})), None);
         assert_eq!(
             notice("glyph.newGlyph", &json!({"name": "a", "warnings": ["UFO drops x", "UFO drops y"]})).as_deref(),
             Some("UFO drops x (+1 more warning)")

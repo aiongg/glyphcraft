@@ -5,7 +5,7 @@
 //! | [`Follows`] | What happens |
 //! |---|---|
 //! | `Matches` | the command takes `matchLayers` and finds the other weights itself |
-//! | `Repeats` | a `command.batch` of the same command on each of those weights |
+//! | `Repeats` | a `command.batch` of the same command on each of those weights; what a component is drawn from has its counterpart in each ([`drawn_from`]) |
 //! | `Adds` | a `command.batch` that adds what the command added to each of those weights (`matchAdded`) |
 //! | `Lists` | the command takes a list of masters and changes each by its own drawing, whether they match or not |
 //! | `Itself` | it goes to every weight in any case |
@@ -36,6 +36,7 @@ use crate::app::models::component_state::component_state;
 use crate::app::notices::{Told, because, plain};
 use crate::app::tongue::Tongue;
 use crate::app::{GlyphCraftApp, Msg, Preview};
+use crate::shell::drawn_from;
 
 const BATCH: &str = "command.batch";
 const ENABLE_ALIGNMENT: &str = "component.enableAutomaticAlignment";
@@ -85,6 +86,7 @@ const REPEATED: &[&str] = &[
     "glyph.transformMetrics",
     "path.addExtremes",
     "path.addInflections",
+    "path.alignNodesToExtremes",
     "path.closeOpenPaths",
     "path.collapsePoints",
     "path.connectNodes",
@@ -486,7 +488,11 @@ fn spread(app: &GlyphCraftApp, id: &str, params: &Map<String, Value>, left_out: 
                 params.insert("layer".into(), Value::String(layer));
                 (id.to_string(), params)
             }));
-            Some(if id == ENABLE_ALIGNMENT { still_off(app, steps, left_out) } else { steps })
+            Some(match id {
+                ENABLE_ALIGNMENT => still_off(app, steps, left_out),
+                drawn_from::COMMAND => drawn_from_its_own(app, params, steps, left_out),
+                _ => steps,
+            })
         }
         Follows::Lists if stays(params) => None,
         Follows::Lists => {
@@ -534,6 +540,32 @@ fn still_off(app: &GlyphCraftApp, steps: Vec<Step>, left_out: &mut Vec<LeftOut>)
         })
     };
     steps.into_iter().filter_map(off).collect()
+}
+
+/// The steps of [`drawn_from::COMMAND`], each with what its own layer draws the component from; `edited` is what the edited layer
+/// gets. A weight that keeps something is named.
+fn drawn_from_its_own(app: &GlyphCraftApp, edited: &Map<String, Value>, steps: Vec<Step>, left_out: &mut Vec<LeftOut>) -> Vec<Step> {
+    let Some(font) = app.session.interaction_start().or_else(|| app.session.font().ok()) else { return steps };
+    let layer_of = |params: &Map<String, Value>| {
+        let id = params.get("layer")?.as_str()?;
+        font.glyph(params.get("glyph")?.as_str()?)?.layers.iter().find(|layer| layer.id == id)
+    };
+    let Some(from) = layer_of(edited) else { return steps };
+    let own = |(id, params): Step| {
+        let layer = layer_of(&params)?;
+        if layer.id == from.id {
+            return Some((id, params));
+        }
+        let own = drawn_from::for_layer(font, from, layer, edited);
+        if let Some(why) = own.left {
+            let left = (layer_title(font, layer), why.to_string());
+            if !left_out.contains(&left) {
+                left_out.push(left);
+            }
+        }
+        own.params.map(|params| (id, params))
+    };
+    steps.into_iter().filter_map(own).collect()
 }
 
 /// The glyphs that `params` name.

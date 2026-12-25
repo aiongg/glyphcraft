@@ -6,6 +6,7 @@
 //! lacks is kept over a restart too: [`ConsoleState::note_texts`] gives it to `user_store`, and
 //! [`ConsoleState::take_texts`] takes it back.
 
+use glyphcraft_engine::file_access::{self, Reader, Scope};
 use glyphcraft_engine::macros::Macro;
 use serde_json::{Value, json};
 
@@ -14,6 +15,9 @@ use crate::shell::macro_editor::MAX_EDITOR_BYTES;
 
 /// Most texts that wait beside the one in the editor.
 pub const MAX_WAITING: usize = 99;
+
+/// The key that says of a kept text that an agent wrote it.
+const BY_AGENT: &str = "byAgent";
 
 /// What a text belongs to.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -88,6 +92,9 @@ pub struct ScriptTexts {
     waiting: Vec<Waiting>,
     /// What [`ConsoleState::note_texts`] gave last.
     noted: Vec<Waiting>,
+    /// The texts that confined requests put into the editor, and who. One is the person's once they change it: it is another
+    /// text then.
+    lent: Vec<(String, Reader)>,
 }
 
 impl ScriptTexts {
@@ -110,6 +117,29 @@ impl ScriptTexts {
 }
 
 impl ConsoleState {
+    /// The one this thread works for put the text into the editor.
+    pub fn lend_text(&mut self) {
+        let here = Reader::here();
+        if !here.is_free() {
+            self.lend_text_of(here);
+        }
+    }
+
+    /// `reader` put the text into the editor that is there now.
+    pub fn lend_text_of(&mut self, reader: Reader) {
+        let (editor, waiting) = (&self.editor, &self.scripts.waiting);
+        self.scripts.lent.retain(|(text, _)| text != editor && waiting.iter().any(|one| one.text == *text));
+        if !editor.trim().is_empty() {
+            self.scripts.lent.push((editor.clone(), reader));
+        }
+    }
+
+    /// With whose rights the one this thread works for runs or saves the text in the editor.
+    pub fn rights_of_text(&self) -> Scope {
+        let given = self.scripts.lent.iter().find(|(text, _)| *text == self.editor).filter(|_| Reader::here().is_free());
+        given.map_or_else(file_access::scope, |(_, reader)| reader.scope())
+    }
+
     /// Whether the scripts folder lacks what is in the editor.
     pub fn unsaved(&self) -> bool {
         match self.scripts.on {
@@ -232,7 +262,15 @@ impl ConsoleState {
     }
 
     fn written(&self, texts: &[Waiting]) -> Vec<Value> {
-        texts.iter().map(|text| text.write(text.which == self.scripts.on)).collect()
+        let agents = |text: &Waiting| self.scripts.lent.iter().any(|(lent, _)| *lent == text.text);
+        let write = |text: &Waiting| {
+            let mut out = text.write(text.which == self.scripts.on);
+            if let Some(map) = out.as_object_mut().filter(|_| agents(text)) {
+                map.insert(BY_AGENT.into(), json!(true));
+            }
+            out
+        };
+        texts.iter().map(write).collect()
     }
 
     /// The texts a restart loses, where `fitting` says which of all the texts [`ConsoleState::note_texts`] gives are kept. One
@@ -246,6 +284,10 @@ impl ConsoleState {
     /// Takes the texts of the last run back, as the window opens: a loose text that was in the editor stands there again,
     /// and the others wait. One that cannot be read costs only itself.
     pub fn take_texts(&mut self, kept: &Value) {
+        // Which folders the agent had is not kept.
+        let agents = kept.as_array().into_iter().flatten().filter(|text| text.get(BY_AGENT).and_then(Value::as_bool) == Some(true));
+        let texts = agents.filter_map(|text| text.get("text")?.as_str()).take(MAX_WAITING + 1);
+        self.scripts.lent.extend(texts.filter_map(|text| Some((text.to_string(), crate::dialogs::lent::nobody()?))));
         let mut before = None;
         for (mut text, in_editor) in kept.as_array().into_iter().flatten().filter_map(Waiting::read).take(MAX_WAITING + 1) {
             if self.scripts.waits(&text.which) {
@@ -313,6 +355,30 @@ mod tests {
         let mut nothing = ConsoleState::default();
         nothing.take_texts(&json!("nothing"));
         assert_eq!(nothing, ConsoleState::default());
+    }
+
+    /// Whose a text is outlives another one in the editor and a restart, and ends with the first change.
+    #[test]
+    fn a_text_of_an_agents_stays_the_agents_until_it_is_changed() {
+        let roots = file_access::AutomationRoots::for_agents(None, None, None).unwrap();
+        let mut console = ConsoleState::default();
+        file_access::confine(Some(&roots), || {
+            console.editor = "agent".into();
+            console.lend_text();
+        });
+        assert!(console.rights_of_text().is_request());
+        console.open_text("person".into(), Macro::default()).unwrap();
+        assert!(!console.rights_of_text().is_request());
+
+        let mut again = ConsoleState::default();
+        again.take_texts(&console.note_texts().unwrap());
+        for mut console in [console, again] {
+            console.choose(&Which::Loose(1), Default::default()).unwrap();
+            assert_eq!(console.editor, "agent");
+            assert!(console.rights_of_text().is_request());
+            console.editor.push('!');
+            assert!(!console.rights_of_text().is_request());
+        }
     }
 
     #[test]

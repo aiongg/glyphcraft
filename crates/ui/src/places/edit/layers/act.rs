@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use super::behind::{self, Source};
 use super::special::{self, TAG};
 use super::tree::{Item, Key, versions};
-use super::{Layers, PaneWords, Peek, StepWords, batch, edit_sketch, joined, name_of, note, shown, step, take, trace};
+use super::{Layers, PaneWords, Peek, StepWords, batch, edit_sketch, has_place, joined, name_of, note, shown, step, take, trace};
 use crate::app::targets::no_drawing;
 use crate::app::tongue::Tongue;
 use crate::places::PlaceCx;
@@ -31,22 +31,52 @@ use crate::places::used::{self, Thing};
 const MASTERS: usize = 64;
 const USERS: usize = 200;
 
-/// Whether `from` can be dropped at `edge` of `to`, and where it then lands.
-pub(super) fn lands(from: &Key, to: &Key, edge: Edge) -> Option<Edge> {
+/// A second thing to drop: the version of the layer to copy that does not exist yet.
+const COMING: &str = "";
+
+/// Whether the shape `i` of the layer `id` can go to another layer: a path, and one that is locked only as a copy.
+fn leaves(glyph: &Glyph, id: &str, i: usize, copy: bool) -> bool {
+    matches!(layer(glyph, id).and_then(|l| l.shapes.get(i)), Some(Shape::Path(path)) if copy || !path.info.locked)
+}
+
+/// Whether `from` can be dropped at `edge` of `to`, and where it then lands. `copy`: it stays where it is, too.
+pub(super) fn lands(glyph: &Glyph, master: &str, from: &Key, to: &Key, edge: Edge, copy: bool) -> Option<Edge> {
     let between = if edge == Edge::Into { Edge::Below } else { edge };
+    // A glyph has one drawing of these kinds for a size: there is no second one.
+    if copy
+        && let Key::Color(id) = from
+        && layer(glyph, id).is_some_and(|l| l.info.attrs.svg || l.info.attrs.sbix_size.is_some())
+    {
+        return None;
+    }
     match (from, to) {
         _ if from == to => None,
         (Key::Version(_), Key::Version(_)) | (Key::Free(_), Key::Free(_)) | (Key::Color(_), Key::Color(_)) => Some(between),
         (Key::Version(_), Key::Drawing) => Some(between),
         (Key::Behind(_), Key::Behind(_)) => Some(between),
         (Key::Shape(a, _), Key::Shape(b, _)) if a == b => Some(between),
-        (Key::Shape(..), Key::Background) => Some(Edge::Into),
+        (Key::Shape(a, i), Key::Shape(..)) => leaves(glyph, a, *i, copy).then_some(between),
+        // Into another drawing, at its end.
+        (Key::Shape(a, i), Key::Version(b)) if a != b => leaves(glyph, a, *i, copy).then_some(Edge::Into),
+        (Key::Shape(a, i), Key::Drawing) if a != master => leaves(glyph, a, *i, copy).then_some(Edge::Into),
+        // Under the drawing's own row a locked shape stays where it is; from a version only a path leaves.
+        (Key::Shape(a, i), Key::Background | Key::Outline) => {
+            let goes = if a == master { copy || !is_locked(glyph, master, a, from) } else { leaves(glyph, a, *i, copy) };
+            goes.then_some(if *to == Key::Background { Edge::Into } else { between })
+        }
         // Into a group, or out of every group.
         (Key::Free(_) | Key::Behind(_), Key::Group(_) | Key::Background) => Some(Edge::Into),
-        (Key::Shape(..), Key::Outline) => Some(between),
         (Key::Outline, Key::Drawing) => Some(between),
         _ => None,
     }
+}
+
+/// Whether the row `to` holds places for what is dragged, so that it opens while that is over it.
+pub(super) fn holds(from: &Key, to: &Key) -> bool {
+    matches!(
+        (from, to),
+        (Key::Shape(..), Key::Drawing | Key::Version(_) | Key::Background) | (Key::Free(_) | Key::Behind(_), Key::Group(_) | Key::Background)
+    )
 }
 
 /// `list` with `from` taken out and put above or below `to`.
@@ -92,7 +122,7 @@ fn in_background(key: &Key) -> bool {
     matches!(key, Key::Group(_) | Key::Free(_) | Key::Behind(_) | Key::Outline | Key::Picture)
 }
 
-fn is_color(layer: &Layer) -> bool {
+pub(super) fn is_color(layer: &Layer) -> bool {
     let a = &layer.info.attrs;
     a.color_palette.is_some() || a.full_color || a.svg || a.sbix_size.is_some()
 }
@@ -165,6 +195,51 @@ fn stays(glyph: &Glyph, master: &str, on: &str, key: &Key) -> bool {
     }
 }
 
+/// Puts the shape `i` of the layer `from` into the layer `to`, on its side `side`, before the shape `at` (else at the
+/// end). Without `copy` it is taken away where it was, in the same step.
+#[allow(clippy::too_many_arguments)]
+fn carry_shape(cx: &mut PlaceCx<'_>, glyph: &Glyph, from: &str, i: usize, to: &str, side: &str, at: Option<usize>, copy: bool) {
+    let mut params = json!({ "glyph": glyph.name, "layer": from, "shapes": [i], "to": to, "toSide": side });
+    if let (Some(at), Some(params)) = (at, params.as_object_mut()) {
+        params.insert("at".into(), json!(at));
+    }
+    let mut steps = vec![step("layers.copyShapes", params)];
+    if !copy {
+        // Of this layer alone, also with Edit All Masters on.
+        let taken = json!({ "glyph": glyph.name, "layer": from, "side": "foreground", "shapes": [i], "matchLayers": false });
+        steps.push(step("edit.delete", taken));
+    }
+    let words = StepWords::english();
+    let label = if copy { words.copy_path.as_str() } else { words.move_path.as_str() };
+    if let Some(command) = joined(label, steps) {
+        edit_selecting_none(cx, command);
+    }
+}
+
+/// A copy of the layer to draw on `id` in the group `group`, at `to` among its master's layers, else on top.
+fn copy_layer(cx: &mut PlaceCx<'_>, glyph: &Glyph, id: &str, group: Option<&str>, to: Option<usize>) {
+    let mut params = json!({ "glyph": glyph.name, "layer": id, "group": group });
+    if let (Some(to), Some(params)) = (to, params.as_object_mut()) {
+        params.insert("toIndex".into(), json!(to));
+    }
+    cx.run("layers.copy", params);
+}
+
+/// A copy of the version `id` in every weight that has it, the one of `master` at `to` among its layers.
+fn copy_version(cx: &mut PlaceCx<'_>, glyph: &Glyph, master: &str, id: &str, to: Option<usize>) {
+    let name = special::next_name(glyph);
+    let copies = special::together(&cx.view.doc.font, glyph, id).into_iter().map(|from| {
+        let held = layer(glyph, &from).is_some_and(|l| l.master == master);
+        let mut params = json!({ "glyph": glyph.name, "layer": from, "name": name });
+        if let (Some(to), Some(params)) = (to.filter(|_| held), params.as_object_mut()) {
+            params.insert("toIndex".into(), json!(to));
+        }
+        step("layers.copy", params)
+    });
+    let steps = copies.collect();
+    batch(cx, PaneWords::english().duplicate_version.as_str(), steps);
+}
+
 impl Layers {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn press(&mut self, cx: &mut PlaceCx<'_>, glyph: &Glyph, master: &str, items: &[Item], key: Key, keys: egui::Modifiers) {
@@ -192,7 +267,7 @@ impl Layers {
         }
         self.selected = match &key {
             Key::Picture => Some(Chosen::Picture),
-            Key::Special(id) => Some(Chosen::Range(id.clone())),
+            Key::Special(id) => layer(glyph, id).is_some_and(has_place).then(|| Chosen::Range(id.clone())),
             Key::Behind(i) => Some(Chosen::Behind(i.to_string())),
             Key::Color(id) => Some(Chosen::Color(id.clone())),
             _ => None,
@@ -319,6 +394,9 @@ impl Layers {
                 for entry in self.behind.entries.iter_mut().filter(|e| e.group.as_deref() == Some(old.as_str())) {
                     entry.group = Some(Arc::clone(&name));
                 }
+                if let Some(solo) = &mut self.solo {
+                    solo.renamed(old, &name);
+                }
                 self.rows.clear();
                 let ids: Vec<&str> = glyph.layers.iter().filter(|l| drawing_group(l) == Some(old.as_str())).map(|l| l.id.as_str()).collect();
                 if !ids.is_empty() {
@@ -330,49 +408,122 @@ impl Layers {
         }
     }
 
+    /// Does what letting go of `from` at `edge` of `to` does. `copy`: a copy of it goes there, and it stays.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn drop_row(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>, glyph: &Glyph, master: &str, from: &Key, to: &Key, edge: Edge) {
+    pub(super) fn drop_row(&mut self, ui: &Ui, cx: &mut PlaceCx<'_>, glyph: &Glyph, master: &str, from: &Key, to: &Key, edge: Edge, copy: bool) {
         // The names of the steps.
         let words = PaneWords::english();
         match (from, to) {
+            (Key::Free(id), Key::Group(name)) if copy => copy_layer(cx, glyph, id, Some(name), None),
+            (Key::Free(id), Key::Background) if copy => copy_layer(cx, glyph, id, None, None),
+            (Key::Behind(a), Key::Group(name)) if copy => self.copy_behind(cx, *a, Some(name)),
+            (Key::Behind(a), Key::Background) if copy => self.copy_behind(cx, *a, None),
             (Key::Free(_) | Key::Behind(_), Key::Group(name)) => self.put_in(cx, glyph, std::slice::from_ref(from), Some(name)),
             (Key::Free(_) | Key::Behind(_), Key::Background) => self.put_in(cx, glyph, std::slice::from_ref(from), None),
+            (Key::Version(id), Key::Drawing) if edge == Edge::Above && copy => take::copy(cx, glyph, id),
             (Key::Version(id), Key::Drawing) if edge == Edge::Above => take::all(cx, glyph, id),
+            (Key::Version(id), Key::Drawing) if copy => {
+                copy_version(cx, glyph, master, id, under(glyph, master, COMING, None, edge));
+            }
             (Key::Version(id), Key::Drawing) => {
                 if let Some(to) = under(glyph, master, id, None, edge) {
                     cx.run("layers.reorder", json!({ "glyph": glyph.name, "layer": id, "toIndex": to }));
                 }
             }
-            (Key::Version(id), Key::Version(onto)) | (Key::Free(id), Key::Free(onto)) => {
+            (Key::Version(id), Key::Version(onto)) if copy => {
+                copy_version(cx, glyph, master, id, under(glyph, master, COMING, Some(onto.as_str()), edge));
+            }
+            (Key::Version(id), Key::Version(onto)) => {
                 if let Some(to) = under(glyph, master, id, Some(onto.as_str()), edge) {
                     cx.run("layers.reorder", json!({ "glyph": glyph.name, "layer": id, "toIndex": to }));
+                }
+            }
+            // A layer dropped beside one of another group goes into that group.
+            (Key::Free(id), Key::Free(onto)) => {
+                let group = layer(glyph, onto).and_then(drawing_group);
+                let what = if copy { COMING } else { id.as_str() };
+                let at = under(glyph, master, what, Some(onto.as_str()), edge);
+                if copy {
+                    copy_layer(cx, glyph, id, group, at);
+                } else if let Some(at) = at {
+                    let order = json!({ "glyph": glyph.name, "layer": id, "toIndex": at });
+                    if group == layer(glyph, id).and_then(drawing_group) {
+                        cx.run("layers.reorder", order);
+                    } else {
+                        let label = if group.is_some() { words.group_layers.as_str() } else { words.ungroup_layers.as_str() };
+                        let into = json!({ "glyph": glyph.name, "layers": [id], "group": group });
+                        batch(cx, label, vec![step("layers.setDrawingGroup", into), step("layers.reorder", order)]);
+                    }
                 }
             }
             (Key::Color(id), Key::Color(onto)) => {
                 if let Some(here) = self.color.here(cx, Look::of(ui)) {
                     let shown: Vec<String> = here.layers().iter().rev().map(|(l, _)| l.id.clone()).collect();
-                    batch(cx, words.color.as_str(), here.reorder(&moved(&shown, id, onto, edge), id));
+                    if copy {
+                        let coming = COMING.to_string();
+                        let steps = here.copy(&moved(&shown, &coming, onto, edge), COMING, id);
+                        batch(cx, StepWords::english().copy_layer.as_str(), steps);
+                    } else {
+                        batch(cx, words.color.as_str(), here.reorder(&moved(&shown, id, onto, edge), id));
+                    }
                 }
             }
             (Key::Behind(a), Key::Behind(b)) => {
+                let group = self.behind.entries.get(*b).and_then(|e| e.group.clone());
+                let a = if copy { self.behind.copy(*a) } else { Some(*a) };
+                let Some(a) = a else {
+                    cx.say(words.full.as_str());
+                    return;
+                };
+                if let Some(entry) = self.behind.entries.get_mut(a) {
+                    entry.group = group;
+                }
                 let order: Vec<usize> = (0..self.behind.entries.len()).collect();
-                self.arrange_behind(&moved(&order, a, b, edge));
+                self.arrange_behind(&moved(&order, &a, b, edge));
             }
-            (Key::Shape(id, a), Key::Shape(_, b)) => {
-                let order: Vec<usize> = (0..layer(glyph, id).map_or(0, |l| l.shapes.len())).collect();
-                let params = json!({ "glyph": glyph.name, "layer": id, "order": moved(&order, a, b, edge) });
-                edit_selecting_none(cx, CommandRef::with_params("glyph.setShapeOrder", params));
+            (Key::Shape(id, a), Key::Shape(onto, b)) => {
+                let at = if edge == Edge::Above { *b } else { b.saturating_add(1) };
+                if id != onto {
+                    carry_shape(cx, glyph, id, *a, onto, "foreground", Some(at), copy);
+                } else if copy {
+                    carry_shape(cx, glyph, id, *a, id, "foreground", Some(at), true);
+                } else {
+                    let order: Vec<usize> = (0..layer(glyph, id).map_or(0, |l| l.shapes.len())).collect();
+                    let params = json!({ "glyph": glyph.name, "layer": id, "order": moved(&order, a, b, edge) });
+                    edit_selecting_none(cx, CommandRef::with_params("glyph.setShapeOrder", params));
+                }
             }
-            (Key::Shape(id, i), Key::Background | Key::Outline) => {
-                if let Some(command) = joined(words.background.as_str(), across(glyph, id, false, &[*i])) {
+            (Key::Shape(id, i), Key::Version(onto)) => carry_shape(cx, glyph, id, *i, onto, "foreground", None, copy),
+            (Key::Shape(id, i), Key::Drawing) => carry_shape(cx, glyph, id, *i, master, "foreground", None, copy),
+            (Key::Shape(id, i), Key::Background | Key::Outline) if id == master => {
+                let mut steps = across(glyph, id, false, &[*i]);
+                // The first step puts it there, the second takes it away here.
+                steps.truncate(if copy { 1 } else { steps.len() });
+                if let Some(command) = joined(words.background.as_str(), steps) {
                     edit_selecting_none(cx, command);
                 }
             }
+            // The rows under Background are those of the drawing, also for a path of a version.
+            (Key::Shape(id, i), Key::Background | Key::Outline) => carry_shape(cx, glyph, id, *i, master, "background", None, copy),
             (Key::Outline, Key::Drawing) => {
-                batch(cx, words.outline.as_str(), across(glyph, master, true, &shapes_of(glyph, master, true)));
+                let mut steps = across(glyph, master, true, &shapes_of(glyph, master, true));
+                steps.truncate(if copy { 1 } else { steps.len() });
+                batch(cx, words.outline.as_str(), steps);
             }
             _ => {}
         }
+    }
+
+    /// Puts a second one like the thing behind at `at` into the group `name`, or into none.
+    fn copy_behind(&mut self, cx: &mut PlaceCx<'_>, at: usize, name: Option<&str>) {
+        let Some(at) = self.behind.copy(at) else {
+            cx.say(PaneWords::english().full.as_str());
+            return;
+        };
+        if let Some(entry) = self.behind.entries.get_mut(at) {
+            entry.group = name.map(Arc::from);
+        }
+        self.rows.clear();
     }
 
     /// Deletes what the rows of `keys` stand for, as one step. The drawing that is exported stays.
@@ -530,7 +681,11 @@ impl Layers {
                     rows.push(MenuRow::new("points", points.words(words, t)));
                 }
             }
-            Key::Special(_) => rows.push(MenuRow::new("turn", words.to_version.as_str())),
+            Key::Special(id) => {
+                if layer(glyph, id).is_some_and(has_place) {
+                    rows.push(MenuRow::new("turn", words.to_version.as_str()));
+                }
+            }
             Key::Shape(id, i) => {
                 if let Some(Shape::Component(c)) = layer(glyph, id).and_then(|l| l.shapes.get(*i)) {
                     rows.push(MenuRow::new("base", words.edit_base.as_str()));
@@ -952,5 +1107,29 @@ fn no_layer(cx: &PlaceCx<'_>) -> String {
             "the glyph has no drawing in this master".to_string()
         }
         _ => "select a glyph first".to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use glyphcraft_model::{Component, Node, NodeKind, Path};
+
+    use super::*;
+
+    #[test]
+    fn background_takes_no_locked_path_and_from_a_version_no_component() {
+        let mut locked = Path::new(true, vec![Node::new(0.0, 0.0, NodeKind::Line)]);
+        locked.info.locked = true;
+        let mut own = Layer::new("m", 500.0);
+        own.shapes = vec![Shape::Path(locked)];
+        let mut version = own.clone();
+        version.id = "v".into();
+        version.shapes.push(Shape::Component(Component::new("a", 0.0, 0.0)));
+        let glyph = Glyph { layers: vec![own, version], ..Glyph::new("b") };
+        let goes = |from: &str, i: usize, copy: bool| lands(&glyph, "m", &Key::Shape(from.into(), i), &Key::Background, Edge::Into, copy).is_some();
+        assert_eq!([goes("m", 0, false), goes("m", 0, true)], [false, true]);
+        assert_eq!([goes("v", 0, false), goes("v", 0, true), goes("v", 1, false), goes("v", 1, true)], [false, true, false, false]);
     }
 }

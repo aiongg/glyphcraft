@@ -476,8 +476,20 @@ pub fn inside_roots(mut found: Vec<Found>) -> Vec<Found> {
         return found;
     }
     let inside = |path: &Value, check: fn(&Path) -> Result<(), String>| path.as_str().is_some_and(|path| check(Path::new(path)).is_ok());
+    // The person would run the scripts as their own. No method gives them out either.
+    found.retain(|found| found.part.name != SCRIPTS);
     for Found { part, value } in &mut found {
         match (part.name, value) {
+            // The letters behind of each font, some from the file of another one.
+            ("edit.behind", Value::Object(fonts)) => {
+                let file = |entry: &Value| entry.pointer("/from/file").is_none_or(|file| inside(file, file_access::check_read));
+                for list in fonts.values_mut() {
+                    match list {
+                        Value::Array(entries) => entries.retain(file),
+                        other => *other = Value::Null,
+                    }
+                }
+            }
             ("release.folders", Value::Object(folders)) => folders.retain(|_, folder| inside(folder, file_access::check_write)),
             (templates::PART, Value::Object(all)) => {
                 all.retain(|_, one| one.get("file").is_none_or(|file| inside(file, file_access::check_read)));

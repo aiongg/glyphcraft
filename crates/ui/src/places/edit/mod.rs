@@ -89,7 +89,7 @@ use glyphcraft_engine::{DocState, font_record};
 use glyphcraft_model::{Font, metric};
 use glyphcraft_textlayout::Item;
 use glyphcraft_tools::{Selection, ViewChange};
-use glyphcraft_window::edit::{Edit as EditState, EditAct, Waits as Awaited};
+use glyphcraft_window::edit::{Crop, Edit as EditState, EditAct, Waits as Awaited};
 use glyphcraft_window::shared::Shared;
 use glyphcraft_window::{Action, State};
 use serde_json::{Map, Value, json};
@@ -330,6 +330,8 @@ pub struct Canvas {
     /// How deep the rulers at the left and the top of the paper are; 0 while they don't show.
     edge: f32,
     part_view: part::PartView,
+    /// This pass drew the frame of Crop Picture.
+    crop_drawn: bool,
     /// Somebody dragged the value of a line in this pass ([`Canvas::pass_over`]).
     dragged: bool,
     /// The rule that is tried in the offered text ([`Canvas::show_trial`]).
@@ -434,6 +436,42 @@ impl Canvas {
             self.turns.retain(|what| !what.names_place());
         }
         changed
+    }
+
+    /// The frame of Crop Picture, while one places it.
+    pub fn crop(&self) -> Option<&Crop> {
+        self.mine.crop()
+    }
+
+    /// The frame of Crop Picture comes. Show Image goes on, for the picture has to be in sight.
+    pub fn start_crop(&mut self, crop: Crop, cx: &mut PlaceCx<'_>) {
+        if self.crop().is_some_and(|now| now.glyph == crop.glyph && now.layer == crop.layer) {
+            return;
+        }
+        if !cx.old_window().view.display.image {
+            cx.run("view.showImage", json!({ "on": true }));
+        }
+        self.act(cx, EditAct::Crop(Some(crop)));
+    }
+
+    /// The frame goes. With `keep` the picture is cropped to it: one undo step, and none where that is the part that shows.
+    pub fn end_crop(&mut self, keep: bool, cx: &mut PlaceCx<'_>) {
+        let Some(crop) = self.crop().cloned() else { return };
+        self.act(cx, EditAct::Crop(None));
+        if !keep {
+            return;
+        }
+        let on = json!({ "glyph": &*crop.glyph, "layer": crop.layer });
+        let info = cx.query("image.getInfo", &on).unwrap_or_default();
+        let Some(image) = info.get("image") else { return };
+        if drawing::crop::frame_of(image).is_none_or(|stored| stored == crop.rect) {
+            return;
+        }
+        if drawing::crop::whole_of(image) == Some(crop.rect) {
+            cx.run("image.resetCrop", on);
+        } else {
+            cx.run("image.setCrop", json!({ "glyph": &*crop.glyph, "layer": crop.layer, "rect": crop.rect }));
+        }
     }
 
     /// [`Canvas::act`] for the answer to what waited: the view commands go on to wait for the letter that comes.
@@ -2460,6 +2498,10 @@ impl Edit {
             self.canvas.leave_part(cx);
         }
         self.on = at;
+        // The frame of Crop Picture is drawn and held with the drawing tools.
+        if !self.draws_letters() {
+            self.canvas.end_crop(false, cx);
+        }
         self.turn_to(button);
         self.tell_types(cx);
         if self.needs_lines() {
@@ -2844,6 +2886,11 @@ impl Edit {
 
     /// [`Place::key`].
     fn takes_key(&mut self, ui: &Ui, press: Press, cx: &mut PlaceCx<'_>) -> bool {
+        // While the canvas has the keyboard these come to the frame by its tool.
+        if self.canvas.crop().is_some() && press.mods == Modifiers::NONE && !press.repeat && matches!(press.key, Key::Enter | Key::Escape) {
+            self.canvas.end_crop(press.key == Key::Enter, cx);
+            return true;
+        }
         if press.key == Key::Escape && self.canvas.give_up_drag(cx) {
             return true;
         }
@@ -2861,6 +2908,10 @@ impl Edit {
         let chord = press.mods.command || press.mods.ctrl;
         if chord && press.key == Key::Z && self.canvas.undo(press.mods.shift, cx) {
             return true;
+        }
+        let guides = chord && !press.mods.shift && !press.mods.alt && press.key == Key::G;
+        if guides && !press.repeat && !self.tool_on().is_some_and(|tool| tool.types()) && !ui.input(|i| i.pointer.any_down()) {
+            return drawing::add_guide(ui, self.canvas.eye.paper, cx);
         }
         if self.panels.compare.key(press, cx) {
             return true;
@@ -2998,13 +3049,19 @@ impl Place for Edit {
             self.choose("text", cx);
             self.canvas.wait_again(aside, cx);
         }
+        // The frame of Crop Picture is drawn and held with the drawing tools.
+        if self.canvas.crop().is_some() && !self.draws_letters() {
+            self.choose("select", cx);
+        }
         if self.batch_view(ui, cx) {
+            self.canvas.end_crop(false, cx);
             self.drag_goes_on(ui, cx);
             return;
         }
         let Edit { tools, canvas, .. } = self;
         if let Some(kern) = frame::bodies::kern(tools).filter(|kern| kern.large()) {
             kern.large_view(ui, canvas, cx);
+            canvas.end_crop(false, cx);
             self.drag_goes_on(ui, cx);
             return;
         }
@@ -3129,6 +3186,10 @@ impl Place for Edit {
         let placed = (!cx.active && cx.other == Some(cx.place)).then(|| cx.old_window().view.placed.clone());
         if !space || draws {
             self.tool(|tool, canvas| tool.over(ui, canvas, cx));
+        }
+        // A frame of Crop Picture that this pass did not draw is gone: no key is for what is out of sight.
+        if !std::mem::take(&mut self.canvas.crop_drawn) {
+            self.canvas.end_crop(false, cx);
         }
         if !space {
             if let Some((kern, canvas)) = self.at_caret() {

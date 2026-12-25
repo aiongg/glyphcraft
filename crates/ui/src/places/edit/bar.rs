@@ -246,9 +246,12 @@ impl Edit {
                 }
             });
         }
-        // The grid is the font's, set in Font Info. Turning it off here would change the font.
-        let _ = icon(ui, IconButton::new(Icon::GridSnap, words.grid.as_str()).on(grid(cx) > 0.0).off(true));
-        let snap = options(cx).snap;
+        let ToolOptions { snap, snap_grid, .. } = options(cx);
+        // A font whose grid is 0 has none to snap to. The grid itself is set in Font Info.
+        let none = grid(cx) <= 0.0;
+        if icon(ui, IconButton::new(Icon::GridSnap, words.grid.as_str()).on(snap_grid && !none).off(none)) {
+            set(cx, "snapGrid", json!(!snap_grid));
+        }
         if icon(ui, IconButton::new(Icon::Magnet, words.outlines.as_str()).on(snap)) {
             set(cx, "snap", json!(!snap));
         }

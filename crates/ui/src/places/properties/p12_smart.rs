@@ -23,6 +23,7 @@ craft::ui::words! {
     pub struct SmartWords {
         properties: "glyphcraftSmartForm.properties" = "Smart properties";
         edit: "glyphcraftSmartForm.edit" = "Edit Smart Properties…";
+        add: "glyphcraftSmartForm.add" = "Add Smart Property";
         /// The step in the history.
         change: template "glyphcraftSmartForm.change" = "Change {name}";
     }

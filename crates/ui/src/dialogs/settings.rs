@@ -238,7 +238,7 @@ struct Pages<'a> {
     listed: &'a BTreeMap<&'static str, Page>,
     model: &'a mut SettingsModel,
     look: &'a mut LookGroup,
-    new_index: &'a mut String,
+    new_index: &'a mut extension_indexes::NewIndex,
     sent: &'a mut Vec<Msg>,
     shortcuts: &'a mut Option<ShortcutsEditor>,
 }
@@ -303,7 +303,7 @@ impl PreferencesDraft for Pages<'_> {
 }
 
 /// The shown section. `new_index` is the Extensions section's Add field.
-pub fn section(ui: &mut Ui, model: &SettingsModel, new_index: &mut String, sent: &mut Vec<Msg>) {
+pub fn section(ui: &mut Ui, model: &SettingsModel, new_index: &mut extension_indexes::NewIndex, sent: &mut Vec<Msg>) {
     let words = Env::of(ui).words::<SettingsWords>();
     settings_rows::show(ui, &model.section, &model.values, sent);
     match model.section.as_str() {
@@ -441,7 +441,7 @@ pub struct SettingsDialog {
     /// The picked section and the text in the search field, as craft's window keeps them.
     state: PreferencesState,
     /// The Extensions section's Add field.
-    new_index: String,
+    new_index: extension_indexes::NewIndex,
     /// The Appearance section's theme group.
     look: LookGroup,
     /// Keyboard Shortcuts, while it is open: a dialog of the main window would lie under this one's.
@@ -456,7 +456,7 @@ impl SettingsDialog {
             outbox: Vec::new(),
             close: false,
             state: PreferencesState::default(),
-            new_index: String::new(),
+            new_index: extension_indexes::NewIndex::default(),
             look: LookGroup::default(),
             shortcuts: None,
         }
@@ -637,7 +637,7 @@ mod tests {
         let seen = Rc::clone(&posted);
         let mut fixture = Fixture::new(move |ui| {
             let mut sent = Vec::new();
-            section(ui, &model, &mut String::new(), &mut sent);
+            section(ui, &model, &mut extension_indexes::NewIndex::default(), &mut sent);
             seen.borrow_mut().extend(sent);
         });
         fixture.settle();
@@ -670,7 +670,7 @@ mod tests {
         let seen = Rc::clone(&clicked);
         let mut fixture = Fixture::new(move |ui| {
             let mut sent = Vec::new();
-            section(ui, &empty, &mut String::new(), &mut sent);
+            section(ui, &empty, &mut extension_indexes::NewIndex::default(), &mut sent);
             seen.borrow_mut().extend(sent);
         });
         fixture.settle();
@@ -716,7 +716,7 @@ mod tests {
         let seen = Rc::clone(&posted);
         let mut fixture = Fixture::new(move |ui| {
             let mut sent = Vec::new();
-            section(ui, &model, &mut String::new(), &mut sent);
+            section(ui, &model, &mut extension_indexes::NewIndex::default(), &mut sent);
             seen.borrow_mut().extend(sent);
         });
         fixture.settle();
@@ -743,7 +743,7 @@ mod tests {
             t.ok("engine.execute", json!({"command": "app.settings", "params": {"section": listed.id}}));
             assert_eq!(settings_state::current(&t.app.view.settings), listed.id);
             let model = SettingsModel::of(&t.app);
-            let mut fixture = Fixture::new(move |ui| section(ui, &model, &mut String::new(), &mut Vec::new()));
+            let mut fixture = Fixture::new(move |ui| section(ui, &model, &mut extension_indexes::NewIndex::default(), &mut Vec::new()));
             fixture.room(egui::vec2(700.0, 3000.0)).settle();
             for def in SCREEN.iter().filter(|d| d.section == listed.id && d.inert.is_none()) {
                 let label = match def.id {
