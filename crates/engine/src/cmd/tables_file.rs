@@ -186,14 +186,22 @@ fn member(p: &Params<'_>, key: &str, fonts: &[SfntFont]) -> Result<usize> {
                 .and_then(|i| usize::try_from(i).ok())
                 .ok_or_else(|| p.bad(format!("`{key}` must be a member index or a PostScript name")))?;
             if index >= fonts.len() {
-                return Err(p.bad(format!("the collection has {} fonts; `{key}` {index} does not exist", fonts.len())));
+                return Err(p.bad(format!(
+                    "the collection has {} {fonts}; `{key}` {index} does not exist",
+                    fonts.len(),
+                    fonts = glyphcraft_model::noun(fonts.len(), "font", "fonts")
+                )));
             }
             Ok(index)
         }
         Some(Value::String(name)) => {
             if let Ok(index) = name.parse::<usize>() {
                 if index >= fonts.len() {
-                    return Err(p.bad(format!("the collection has {} fonts; `{key}` {index} does not exist", fonts.len())));
+                    return Err(p.bad(format!(
+                        "the collection has {} {fonts}; `{key}` {index} does not exist",
+                        fonts.len(),
+                        fonts = glyphcraft_model::noun(fonts.len(), "font", "fonts")
+                    )));
                 }
                 return Ok(index);
             }

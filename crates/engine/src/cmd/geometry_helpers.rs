@@ -513,9 +513,10 @@ fn make_parallel(s: &mut Session, v: &Value) -> Result<Value> {
                 gh::parallelogram_corner(pos(a)?, pos(opposite)?, pos(c)?)
             }
             n => {
-                return Err(
-                    p.bad(format!("found {n} straight segments between the nodes: give two separate ones or the four sides of a quadrilateral"))
-                );
+                return Err(p.bad(format!(
+                    "found {n} {segments} between the nodes: give two separate ones or the four sides of a quadrilateral",
+                    segments = glyphcraft_model::noun(n, "straight segment", "straight segments")
+                )));
             }
         };
         (moved, round_point(to, step))

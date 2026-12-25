@@ -375,7 +375,11 @@ fn with_lines_repaired(font: &Font, warnings: &mut Vec<String>) -> Result<Font> 
     let Some((repaired, repairs)) = glyphcraft_interp::repair::lines_to_curves(font, &designspace) else { return Ok(font.clone()) };
     warnings.extend(repairs.iter().take(MAX_REPAIR_NOTES).map(|r| r.describe(font)));
     if repairs.len() > MAX_REPAIR_NOTES {
-        warnings.push(format!("lines of {} more shapes became curves, as other layers have them", repairs.len() - MAX_REPAIR_NOTES));
+        warnings.push(format!(
+            "lines of {} {shapes} became curves, as other layers have them",
+            repairs.len() - MAX_REPAIR_NOTES,
+            shapes = glyphcraft_model::noun(repairs.len() - MAX_REPAIR_NOTES, "more shape", "more shapes")
+        ));
     }
     let (repaired, hints) =
         glyphcraft_hinting::remap_after_edit(font, repaired, glyphcraft_hinting::RemapMode::Edit, &glyphcraft_hinting::Renumbered::default())

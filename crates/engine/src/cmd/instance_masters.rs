@@ -450,8 +450,13 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
         let label = other.master_label(m);
         if unfiled > 0 {
             warnings.push(format!(
-                "master `{}`: {unfiled} image files of its font are in a compressed or unsaved UFO, so its images of them name no file here; save that font as a .ufo folder or a .designspace first",
-                label
+                "master `{}`: {unfiled} {files} no file here; save that font as a .ufo folder or a .designspace first",
+                label,
+                files = glyphcraft_model::noun(
+                    unfiled,
+                    "image file of its font is in a compressed or unsaved UFO, so its images of it name",
+                    "image files of its font are in a compressed or unsaved UFO, so its images of them name"
+                )
             ));
         }
         let font = s.font()?;
@@ -466,11 +471,17 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
         }
         let missing = font.glyphs.iter().filter(|g| other.glyph(&g.name).is_none()).count();
         if missing > 0 {
-            warnings.push(format!("master `{label}`: {missing} glyphs are missing in its font and got an empty layer"));
+            warnings.push(format!(
+                "master `{label}`: {missing} {glyphs} missing in its font and got an empty layer",
+                glyphs = glyphcraft_model::noun(missing, "glyph is", "glyphs are")
+            ));
         }
         let extra = other.glyphs.iter().filter(|g| font.glyph(&g.name).is_none()).count();
         if extra > 0 {
-            warnings.push(format!("master `{label}`: {extra} glyphs only its font has were not added"));
+            warnings.push(format!(
+                "master `{label}`: {extra} {glyphs} not added",
+                glyphs = glyphcraft_model::noun(extra, "glyph only its font has was", "glyphs only its font has were")
+            ));
         }
         let kerning = match super::kern_carry::kerning_for(&other, &m.id, &font.glyphs) {
             Some((kerning, flattened)) => {

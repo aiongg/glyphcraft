@@ -470,7 +470,7 @@ impl Designspace {
     /// Checks that a location has one usable value per axis.
     fn check_location(&self, values: &[f64]) -> Result<(), InterpError> {
         if values.len() != self.axes.len() {
-            return Err(InterpError::BadNumber { what: format!("a location with {} values for {} axes", values.len(), self.axes.len()) });
+            return Err(InterpError::BadNumber { what: format!("a location (values: {}, axes: {})", values.len(), self.axes.len()) });
         }
         for (v, a) in values.iter().zip(&self.axes) {
             usable(*v, || format!("the {} coordinate {v}", a.name))?;

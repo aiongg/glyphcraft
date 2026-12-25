@@ -1018,7 +1018,11 @@ fn load_paths(paths: &[String]) -> Result<Target> {
                 }
             }
             if skipped > MAX_SKIP_NOTES {
-                t.notes.push(format!("skipped {} more entries of {raw} outside the read root", skipped - MAX_SKIP_NOTES));
+                t.notes.push(format!(
+                    "skipped {} {entries} of {raw} outside the read root",
+                    skipped - MAX_SKIP_NOTES,
+                    entries = glyphcraft_model::noun(skipped - MAX_SKIP_NOTES, "more entry", "more entries")
+                ));
             }
             if files.len() == before {
                 t.notes.push(format!("the folder {raw} holds no compiled fonts"));

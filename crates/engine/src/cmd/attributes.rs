@@ -444,7 +444,10 @@ fn check_rows<'a>(p: &Params, s: &Session, t: &Targets, colors: impl IntoIterato
     let r = t.resolve(font)?;
     let rows = palette::read(font, Some(&r.layer.master)).map_err(|e| p.bad(e.to_string()))?.rows();
     if usize::from(highest) >= rows {
-        return Err(p.bad(format!("the palettes have {rows} colors, so there is no color {highest}")));
+        return Err(p.bad(format!(
+            "the palettes have {rows} {colors}, so there is no color {highest}",
+            colors = glyphcraft_model::noun(rows, "color", "colors")
+        )));
     }
     Ok(())
 }

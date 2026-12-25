@@ -459,7 +459,12 @@ fn shape_kind(s: &Shape) -> &'static str {
 /// The foreground shapes moved `t` of the way to the background's, or why they do not match.
 fn blend_shapes(fg: &[Shape], bg: &[Shape], t: f64, step: f64) -> std::result::Result<Vec<Shape>, String> {
     if fg.len() != bg.len() {
-        return Err(format!("the foreground has {} shapes and the background {}", fg.len(), bg.len()));
+        return Err(format!(
+            "the foreground has {} {shapes} and the background {}",
+            fg.len(),
+            bg.len(),
+            shapes = glyphcraft_model::noun(fg.len(), "shape", "shapes")
+        ));
     }
     let mut out = Vec::with_capacity(fg.len());
     for (i, (a, b)) in fg.iter().zip(bg).enumerate() {
@@ -469,7 +474,12 @@ fn blend_shapes(fg: &[Shape], bg: &[Shape], t: f64, step: f64) -> std::result::R
                     return Err(format!("path {i} is closed on one side and open on the other"));
                 }
                 if pa.nodes.len() != pb.nodes.len() {
-                    return Err(format!("path {i} has {} nodes in the foreground and {} in the background", pa.nodes.len(), pb.nodes.len()));
+                    return Err(format!(
+                        "path {i} has {} {nodes} in the foreground and {} in the background",
+                        pa.nodes.len(),
+                        pb.nodes.len(),
+                        nodes = glyphcraft_model::noun(pa.nodes.len(), "node", "nodes")
+                    ));
                 }
                 let mut path = pa.clone();
                 for (j, (n, m)) in pa.indices_from_start().zip(path.from_start_mut().zip(pb.from_start())) {

@@ -282,8 +282,9 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
             let change = op(&cx, drawn.as_deref().unwrap_or(&contours), &mut work)?;
             if work == 0 {
                 return Err(p.bad(format!(
-                    "the filter reached its work limit at glyph `{name}` (layer `{}`) after {done} whole glyphs; nothing was changed: run it on fewer glyphs at a time",
-                    layer.id
+                    "the filter reached its work limit at glyph `{name}` (layer `{}`) after {done} {glyphs}; nothing was changed: run it on fewer glyphs at a time",
+                    layer.id,
+            glyphs = glyphcraft_model::noun(done, "whole glyph", "whole glyphs")
                 )));
             }
             let Some(mut change) = change else { return Ok(Some("no stem matched".into())) };

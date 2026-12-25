@@ -552,7 +552,9 @@ fn layer_fragment(layer: &Layer, flavour: &'static str) -> Pasted {
     for g in &mut guides {
         relink(&mut g.guide, |shape| kept.binary_search(&shape).ok());
     }
-    let notes = (left_out > 0).then(|| format!("{left_out} images or unread shapes left out"));
+    let notes = (left_out > 0).then(|| {
+        format!("{left_out} {images} left out", images = glyphcraft_model::noun(left_out, "image or unread shape", "images or unread shapes"))
+    });
     (Fragment { shapes, anchors: layer.anchors.clone(), guides, ..Fragment::default() }, flavour, notes)
 }
 
@@ -1222,7 +1224,7 @@ fn import_outlines(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(n) = &names
         && n.len() != files.len()
     {
-        return Err(p.bad(format!("`glyphs` names {} glyphs for {} files: give one glyph per file", n.len(), files.len())));
+        return Err(p.bad(format!("`glyphs` needs one glyph for each file: it has {} for {}", n.len(), files.len())));
     }
     let add = match p.opt_str("onMissingGlyph")? {
         None | Some("skip") => false,
@@ -1323,7 +1325,11 @@ fn import_outlines(s: &mut Session, p: &Value) -> Result<Value> {
     let failed_json: Vec<Value> = failed.iter().map(|(file, error)| json!({"file": file, "error": error})).collect();
     if jobs.is_empty() {
         if let Some((file, error)) = failed.first() {
-            let more = if failed.len() > 1 { format!(" ({} more files failed)", failed.len() - 1) } else { String::new() };
+            let more = if failed.len() > 1 {
+                format!(" ({} {files} failed)", failed.len() - 1, files = glyphcraft_model::noun(failed.len() - 1, "more file", "more files"))
+            } else {
+                String::new()
+            };
             return Err(p.bad(format!("nothing was imported: {file}: {error}{more}")));
         }
         return Ok(json!({"imported": [], "added": [], "unmatched": unmatched, "failed": failed_json, "skipped": skipped}));

@@ -275,8 +275,13 @@ pub(super) fn jobs(p: &Params<'_>, font: &mut Font, ds: &Designspace, clamp: boo
         let mut out = Vec::with_capacity(indices.len());
         for v in indices {
             let i = v.as_u64().and_then(|i| usize::try_from(i).ok()).ok_or_else(|| p.bad("`indices` holds zero-based whole numbers"))?;
-            let inst =
-                font.instances.get(i).ok_or_else(|| p.bad(format!("the source has {} instances; there is no index {i}", font.instances.len())))?;
+            let inst = font.instances.get(i).ok_or_else(|| {
+                p.bad(format!(
+                    "the source has {} {instances}; there is no index {i}",
+                    font.instances.len(),
+                    instances = glyphcraft_model::noun(font.instances.len(), "instance", "instances")
+                ))
+            })?;
             if !is_static(inst) {
                 return Err(p.bad(format!("instance {i} (`{}`) is a variable font setting, not a static instance", inst.name)));
             }

@@ -74,7 +74,10 @@ fn hint_list(p: &Params, count: usize) -> Result<Option<Vec<usize>>> {
     for v in list {
         let i = v.as_u64().and_then(|i| usize::try_from(i).ok()).ok_or_else(|| p.bad(format!("`hints` must hold hint indices, found {v}")))?;
         if i >= count {
-            return Err(p.bad(format!("`hints`: {i} does not resolve: the layer has {count} hints")));
+            return Err(p.bad(format!(
+                "`hints`: {i} does not resolve: the layer has {count} {hints}",
+                hints = glyphcraft_model::noun(count, "hint", "hints")
+            )));
         }
         if !out.contains(&i) {
             out.push(i);

@@ -300,7 +300,11 @@ fn check_component(p: &Params, key: &str, layer: &Layer, i: usize) -> Result<()>
     match layer.shapes.get(i) {
         Some(Shape::Component(_)) => Ok(()),
         Some(_) => Err(p.bad(format!("`{key}`: shape {i} is not a component"))),
-        None => Err(p.bad(format!("`{key}`: {i} does not resolve: the layer has {} shapes", layer.shapes.len()))),
+        None => Err(p.bad(format!(
+            "`{key}`: {i} does not resolve: the layer has {} {shapes}",
+            layer.shapes.len(),
+            shapes = glyphcraft_model::noun(layer.shapes.len(), "shape", "shapes")
+        ))),
     }
 }
 

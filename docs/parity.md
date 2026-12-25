@@ -240,7 +240,7 @@ How each row is known. `handbook` and `docs` come from public documentation, `in
 | `view.showRulers` | Show Rulers | M13 | `spec/inventory/03a-edit-view-drawing.toml` |
 | `guide.makeGlobal` | Make Global Guide | M3 | `spec/inventory/03a-edit-view-drawing.toml` |
 | `guide.makeLocal` | Make Local Guide | M3 | `spec/inventory/03a-edit-view-drawing.toml` |
-| `guide.lock` | Lock Guides | M3 | `spec/inventory/03a-edit-view-drawing.toml` |
+| `guide.lock` | Lock Guide | M3 | `spec/inventory/03a-edit-view-drawing.toml` |
 | `guide.unlock` | Unlock Guide | M3 | `spec/inventory/03a-edit-view-drawing.toml` |
 | `guide.setProperties` | Set Properties | M3 | `spec/inventory/03a-edit-view-drawing.toml` |
 | `guide.remove` | Remove | M3 | `spec/inventory/03a-edit-view-drawing.toml` |

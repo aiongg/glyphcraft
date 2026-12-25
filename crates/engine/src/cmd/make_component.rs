@@ -815,7 +815,16 @@ fn make(font: &mut Font, data: &GlyphData, p: &Params, t: &Targets, own: bool, d
     for (k, layer) in take.iter().enumerate() {
         let out = take_out(layer, k, &picked, &glyph.name, &part, &places, done);
         if out.dropped_hints > 0 {
-            warnings.push(format!("layer `{}`: {} hints linked moved and kept shapes and were removed", layer.id, out.dropped_hints));
+            warnings.push(format!(
+                "layer `{}`: {} {hints} removed",
+                layer.id,
+                out.dropped_hints,
+                hints = glyphcraft_model::noun(
+                    out.dropped_hints,
+                    "hint linked moved and kept shapes and was",
+                    "hints linked moved and kept shapes and were"
+                )
+            ));
         }
         taken.push(out);
     }

@@ -102,12 +102,14 @@ pub enum MismatchKind {
 impl fmt::Display for MismatchKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            MismatchKind::ShapeCount { a, b } => write!(f, "{a} shapes against {b}"),
+            MismatchKind::ShapeCount { a, b } => write!(f, "{a} {shapes} against {b}", shapes = glyphcraft_model::noun(a, "shape", "shapes")),
             MismatchKind::ShapeKind { shape } => write!(f, "shape {} is a path in one and a component in the other", shape + 1),
-            MismatchKind::NodeCount { shape, a, b } => write!(f, "shape {} has {a} nodes against {b}", shape + 1),
+            MismatchKind::NodeCount { shape, a, b } => {
+                write!(f, "shape {} has {a} {nodes} against {b}", shape + 1, nodes = glyphcraft_model::noun(a, "node", "nodes"))
+            }
             MismatchKind::SegmentType { shape, node } => write!(f, "shape {} has different segments at node {}", shape + 1, node + 1),
             MismatchKind::ComponentGlyph { shape, a, b } => write!(f, "shape {} is a component of `{a}` against one of `{b}`", shape + 1),
-            MismatchKind::AnchorCount { a, b } => write!(f, "{a} anchors against {b}"),
+            MismatchKind::AnchorCount { a, b } => write!(f, "{a} {anchors} against {b}", anchors = glyphcraft_model::noun(a, "anchor", "anchors")),
             MismatchKind::AnchorName { name } => write!(f, "only one has the anchor `{name}`"),
             MismatchKind::Attachment { kind, glyph, shape, node, difference } => {
                 write!(f, "with the {kind} `{glyph}` on node {} of shape {} fitted, {difference}", node + 1, shape + 1)

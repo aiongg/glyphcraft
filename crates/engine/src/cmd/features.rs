@@ -552,7 +552,11 @@ fn remove(s: &mut Session, raw: &Value) -> Result<Value> {
     }
     let f = &s.font()?.features;
     if list.len() > entry_count(f) {
-        return Err(p.bad(format!("`entries` names {} entries, more than the font has", list.len())));
+        return Err(p.bad(format!(
+            "`entries` names {} {entries}, more than the font has",
+            list.len(),
+            entries = glyphcraft_model::noun(list.len(), "entry", "entries")
+        )));
     }
     let mut refs = Vec::new();
     for item in list {
@@ -616,7 +620,12 @@ fn reorder(s: &mut Session, raw: &Value) -> Result<Value> {
     let order = p.array("order")?;
     let entries = group(&s.font()?.features, kind);
     if order.len() != entries.len() {
-        return Err(p.bad(format!("`order` has {} entries; the group has {}, and each must be listed once", order.len(), entries.len())));
+        return Err(p.bad(format!(
+            "`order` has {} {entries}; the group has {}, and each must be listed once",
+            order.len(),
+            entries.len(),
+            entries = glyphcraft_model::noun(order.len(), "entry", "entries")
+        )));
     }
     let mut used = vec![false; entries.len()];
     let mut picked = Vec::with_capacity(order.len());

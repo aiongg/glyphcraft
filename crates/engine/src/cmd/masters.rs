@@ -345,7 +345,12 @@ fn finite_coordinate(p: &Params, what: &str, v: &Value) -> Result<f64> {
 fn read_axes(p: &Params, font: &Font) -> Result<Option<Vec<(usize, f64)>>> {
     let Some(obj) = p.opt_object("axes")? else { return Ok(None) };
     if obj.len() > font.axes.len() {
-        return Err(p.bad(format!("`axes` names {} axes; the font has {}", obj.len(), font.axes.len())));
+        return Err(p.bad(format!(
+            "`axes` names {} {axes}; the font has {}",
+            obj.len(),
+            font.axes.len(),
+            axes = glyphcraft_model::noun(obj.len(), "axis", "axes")
+        )));
     }
     let mut out = Vec::with_capacity(obj.len());
     for (tag, v) in obj {

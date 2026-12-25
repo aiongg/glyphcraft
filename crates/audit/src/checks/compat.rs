@@ -432,11 +432,25 @@ fn compare_structure(glyph: &Glyph, a: &Layer, b: &Layer, out: &mut Vec<CompatIs
     let ids = [a.id.as_str(), b.id.as_str()];
     let (pa, pb) = (paths_of(a), paths_of(b));
     if pa.len() != pb.len() {
-        out.push(issue(glyph, ids, CompatKind::PathCount, None, None, format!("{} paths against {}", pa.len(), pb.len())));
+        out.push(issue(
+            glyph,
+            ids,
+            CompatKind::PathCount,
+            None,
+            None,
+            format!("{} {paths} against {}", pa.len(), pb.len(), paths = glyphcraft_model::noun(pa.len(), "path", "paths")),
+        ));
     } else {
         for (k, (x, y)) in pa.iter().zip(&pb).enumerate() {
             if x.nodes.len() != y.nodes.len() {
-                out.push(issue(glyph, ids, CompatKind::NodeCount, Some(k), None, format!("{} nodes against {}", x.nodes.len(), y.nodes.len())));
+                out.push(issue(
+                    glyph,
+                    ids,
+                    CompatKind::NodeCount,
+                    Some(k),
+                    None,
+                    format!("{} {nodes} against {}", x.nodes.len(), y.nodes.len(), nodes = glyphcraft_model::noun(x.nodes.len(), "node", "nodes")),
+                ));
                 continue;
             }
             // From the start nodes on, wherever the lists have them; `i` is the node's index in `a`.
@@ -468,7 +482,7 @@ fn compare_structure(glyph: &Glyph, a: &Layer, b: &Layer, out: &mut Vec<CompatIs
         let detail = if ca.len() == cb.len() {
             format!("components {} against {}", ca.join(", "), cb.join(", "))
         } else {
-            format!("{} components against {}", ca.len(), cb.len())
+            format!("{} {components} against {}", ca.len(), cb.len(), components = glyphcraft_model::noun(ca.len(), "component", "components"))
         };
         out.push(issue(glyph, ids, CompatKind::ComponentMismatch, None, None, detail));
     } else if pa.len() == pb.len() {

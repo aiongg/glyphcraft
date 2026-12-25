@@ -266,7 +266,11 @@ pub(super) fn indexes(p: &Params, list: &[TtInstruction]) -> Result<Vec<usize>> 
         let i =
             v.as_u64().and_then(|i| usize::try_from(i).ok()).ok_or_else(|| p.bad(format!("`instructions` must hold indexes, found {}", kind(v))))?;
         if i >= list.len() {
-            return Err(p.bad(format!("`instructions`: {i} does not resolve: the layer has {} instructions", list.len())));
+            return Err(p.bad(format!(
+                "`instructions`: {i} does not resolve: the layer has {} {instructions}",
+                list.len(),
+                instructions = glyphcraft_model::noun(list.len(), "instruction", "instructions")
+            )));
         }
         if seen.insert(i) {
             out.push(i);
@@ -345,7 +349,11 @@ fn add_stem(s: &mut Session, v: &Value) -> Result<Value> {
     let layer = r.target.resolve(font)?.layer;
     let nodes = points(&p, layer)?;
     if nodes.len() % 2 != 0 {
-        return Err(p.bad(format!("`nodes` lists {} points: Stem instructions need an even number, one pair per instruction", nodes.len())));
+        return Err(p.bad(format!(
+            "`nodes` lists {} {points}: Stem instructions need an even number, one pair per instruction",
+            nodes.len(),
+            points = glyphcraft_model::noun(nodes.len(), "point", "points")
+        )));
     }
     let dir = direction(&p, s.tool_state().instructor.direction)?;
     let (stem_ref, horizontal, text) = match p.opt_str("stem")? {
@@ -470,7 +478,11 @@ fn make_triple(s: &mut Session, v: &Value) -> Result<Value> {
     let mut r = read(&p, font)?;
     let mut ix = indexes(&p, &r.list)?;
     if ix.len() != 3 {
-        return Err(p.bad(format!("`instructions` names {} different instructions: a triple hint links three", ix.len())));
+        return Err(p.bad(format!(
+            "`instructions` names {} {instructions}: a triple hint links three",
+            ix.len(),
+            instructions = glyphcraft_model::noun(ix.len(), "instruction", "different instructions")
+        )));
     }
     all_of(&p, &r.list, &ix, "Stem", |k| matches!(k, TtKind::Stem { .. }))?;
     let mut list = std::mem::take(&mut r.list);

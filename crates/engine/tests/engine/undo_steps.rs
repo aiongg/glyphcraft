@@ -533,9 +533,12 @@ fn switches() -> Session {
     part.layers = vec![layer("thin", "thin", by_hand()), layer("black", "black", by_hand())];
     let mut bar = Glyph::new("_part.bar");
     bar.layers = vec![layer("thin", "thin", path(200.0)), layer("black", "black", path(300.0))];
-    f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(e), Arc::new(part), Arc::new(bar)]);
+    let mut pen = Glyph::new("pen");
+    pen.layers = vec![layer("thin", "thin", path(100.0)), layer("black", "black", path(300.0))];
+    f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(e), Arc::new(part), Arc::new(bar), Arc::new(pen)]);
     let mut s = Session::new();
     s.add_document(f, None).unwrap();
+    run(&mut s, "path.setStroke", json!({"glyph": "pen", "shapes": [0], "width": 20}));
     run(&mut s, "guide.add", json!({"glyph": "e", "x": 0, "y": 500}));
     run(&mut s, "font.features.addFeature", json!({"tag": "aalt", "code": "# by hand"}));
     run(&mut s, "smartGlyph.addProperty", json!({"glyph": "_part.bar", "name": "Width", "min": 200, "max": 600}));
@@ -597,7 +600,7 @@ fn a_switch_names_its_step_by_the_way_it_went() {
         ],
         [("image.lock", json!({"glyph": "e"}), "Lock Image"), ("image.unlock", json!({"glyph": "e"}), "Unlock Image")],
         [
-            ("guide.lock", json!({"glyph": "e", "guides": [guide]}), "Lock Guides"),
+            ("guide.lock", json!({"glyph": "e", "guides": [guide]}), "Lock Guide"),
             ("guide.unlock", json!({"glyph": "e", "guides": [guide]}), "Unlock Guide"),
         ],
         [("component.lock", json!({"glyph": "part"}), "Lock Component"), ("component.unlock", json!({"glyph": "part"}), "Unlock Component")],
@@ -630,8 +633,8 @@ fn a_switch_names_its_step_by_the_way_it_went() {
             ("transform.distribute", json!({"glyph": "e", "points": three, "axis": "vertical"}), "Distribute Vertically"),
         ],
         [
-            ("path.setNodeWidths", json!({"glyph": "e", "points": [[0, 0]], "left": 30}), "Set Node Widths"),
-            ("path.setNodeWidths", json!({"glyph": "e", "points": [[0, 0]], "clear": true}), "Clear Node Widths"),
+            ("path.setNodeWidths", json!({"glyph": "pen", "points": [[0, 0]], "left": 30}), "Set Node Widths"),
+            ("path.setNodeWidths", json!({"glyph": "pen", "points": [[0, 0]], "clear": true}), "Clear Node Widths"),
         ],
         [
             ("guide.addMarkers", json!({"glyph": "e", "guide": guide, "positions": [40]}), "Add Guide Markers"),

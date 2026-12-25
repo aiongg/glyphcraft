@@ -91,7 +91,15 @@ pub(super) fn run(p: &Params<'_>, input: &Path, request: &OutputRequest, sel: &S
     let retained: Vec<&str> = font.glyphs.iter().map(|g| g.name.as_str()).collect();
     let mut warnings = report.warnings;
     if !removed.is_empty() && !font.kerning.context.is_empty() {
-        warnings.push(format!("{} contextual kerning entries are kept as they are; their contexts are not read", font.kerning.context.len()));
+        warnings.push(format!(
+            "{} {entries} not read",
+            font.kerning.context.len(),
+            entries = glyphcraft_model::noun(
+                font.kerning.context.len(),
+                "contextual kerning entry is kept as it is; its contexts are",
+                "contextual kerning entries are kept as they are; their contexts are"
+            )
+        ));
     }
     let mut out = json!({
         "output": output.display().to_string(),

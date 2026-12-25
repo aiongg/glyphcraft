@@ -240,7 +240,12 @@ fn interpolate_glyph(s: &mut Session, p: &Value) -> Result<Value> {
 
     let ds = designspace_for(&p, font, None)?;
     if given.len() > ds.axes().len() {
-        return Err(p.bad(format!("`location` names {} axes; the font has {}", given.len(), ds.axes().len())));
+        return Err(p.bad(format!(
+            "`location` names {} {axes}; the font has {}",
+            given.len(),
+            ds.axes().len(),
+            axes = glyphcraft_model::noun(given.len(), "axis", "axes")
+        )));
     }
     for tag in given.keys() {
         if ds.axis(tag).is_none() {
@@ -788,7 +793,11 @@ fn suggest_point(s: &mut Session, p: &Value) -> Result<Value> {
     let font = s.font()?;
     let MappingPoints { tag, axis, base, points, .. } = mapping_points(&p, font)?;
     if selected > 0 && selected >= points.len() {
-        return Err(p.bad(format!("there is no point {selected}: the axis has {} points", points.len())));
+        return Err(p.bad(format!(
+            "there is no point {selected}: the axis has {} {points}",
+            points.len(),
+            points = glyphcraft_model::noun(points.len(), "point", "points")
+        )));
     }
     let internal = new_point_internal(&points, selected);
     let external = glyphcraft_model::axes::mapping(&base, axis).to_user(internal);
