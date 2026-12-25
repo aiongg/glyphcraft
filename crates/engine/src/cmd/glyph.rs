@@ -372,6 +372,40 @@ type SideParts = (Vec<Shape>, Vec<Hint>);
 /// A glyph, a layer id, and the layer's new foreground and background.
 type Rewrite = (String, String, Option<SideParts>, Option<SideParts>);
 
+/// A glyph, a layer id and the anchors to add to the layer.
+type KeptAnchors = (String, String, Vec<Anchor>);
+
+/// For each layer of `rewrites` that loses a component of a `doomed` glyph from its foreground: the
+/// anchors Decompose Glyph would add there. Also says where they could not be worked out.
+fn anchors_to_keep(font: &Font, data: &GlyphData, rewrites: &[Rewrite], doomed: &HashSet<&str>) -> (Vec<KeptAnchors>, Vec<String>) {
+    let layers: Vec<(&str, &Layer)> = rewrites
+        .iter()
+        .filter_map(|(glyph, id, ..)| Some((glyph.as_str(), font.glyph(glyph)?.layers.iter().find(|l| l.id == *id)?)))
+        .filter(|(_, l)| l.shapes.iter().any(|s| matches!(s, Shape::Component(c) if doomed.contains(c.glyph.as_str()))))
+        .collect();
+    let wanted: Vec<(&str, &str)> = layers.iter().map(|(glyph, l)| (*glyph, l.id.as_str())).collect();
+    let found = effective_anchors_of_layers(font, Some(data), &wanted);
+    let warnings = found.failed.iter().map(|(glyph, e)| format!("glyph `{glyph}`: no anchors were added: {e}")).collect();
+    let anchors = layers
+        .into_iter()
+        .zip(found.anchors)
+        .map(|((glyph, l), effective)| (glyph.to_string(), l.id.clone(), super::decompose::passed_anchors(effective, l)))
+        .filter(|(.., passed)| !passed.is_empty())
+        .collect();
+    (anchors, warnings)
+}
+
+/// The feature code of `font`, which no longer has the `doomed` glyphs, with the generated entries
+/// written anew; `None` when no generated entry names one of them, or they cannot be generated.
+fn generated_without(font: &Font, data: &GlyphData, doomed: &HashSet<&str>) -> Option<Features> {
+    let named = undefined_glyphs(font, data).ok()?;
+    if !named.iter().any(|u| u.automatic && doomed.contains(u.name.as_str())) {
+        return None;
+    }
+    let cx = AutoContext::from_font(font, data, None).ok()?;
+    Some(refresh(&font.features, &cx).ok()?.features)
+}
+
 fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("glyph.removeGlyph", p)?;
     let font = s.font()?;
@@ -472,8 +506,10 @@ fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
             rewrites.push((glyph.to_string(), id.to_string(), fg, bg));
         }
     }
+    let data = s.glyph_data()?;
+    // Read on the unchanged font: what a component passed on is gone once the glyph is.
+    let (anchors, warnings) = if decompose == Some(true) { anchors_to_keep(font, &data, &rewrites, &doomed) } else { Default::default() };
     let code = if clean_code {
-        let data = s.glyph_data()?;
         Some(take_out(font, Some(&data), &doomed).map_err(|e| p.bad(format!("the feature code cannot be read: {e}")))?)
     } else {
         None
@@ -497,6 +533,19 @@ fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
                 b.hints = hints;
             }
         }
+        for (glyph, layer_id, passed) in anchors {
+            let mut g = font.glyph_mut(&glyph)?;
+            let Some(layer) = g.layers.iter_mut().find(|l| l.id == layer_id) else { continue };
+            layer.anchors.extend(passed);
+            // A component that stays is where it belongs; forced alignment would move it to the new anchors.
+            for shape in &mut layer.shapes {
+                if let Shape::Component(c) = shape
+                    && c.info.alignment == Alignment::Forced
+                {
+                    c.info.alignment = Alignment::Default;
+                }
+            }
+        }
         for k in &dissolving {
             let mut g = font.glyph_mut(&k.glyph)?;
             match &k.layer {
@@ -516,11 +565,21 @@ fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
         {
             font.features = Arc::new(features);
         }
+        if let Some(features) = generated_without(font, &data, &doomed)
+            && *font.features != features
+        {
+            font.features = Arc::new(features);
+        }
         Ok(())
     })?;
     s.hints_renumbered(done);
     let mut out =
         json!({"removed": names, "usedAsComponent": uses_json, "usedAsAttachment": attachments_json, "metricsKeys": keys_json, "needs": []});
+    if !warnings.is_empty()
+        && let Some(out) = out.as_object_mut()
+    {
+        out.insert("warnings".into(), json!(warnings));
+    }
     if clean_code && let Some(out) = out.as_object_mut() {
         let rules: Vec<Value> = rules.iter().map(|r| json!({"place": r.place, "rule": r.rule})).collect();
         out.insert("rulesRemoved".into(), json!(rules));
