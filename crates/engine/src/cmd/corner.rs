@@ -87,7 +87,7 @@ pub fn specs() -> Vec<CommandSpec> {
 // ── Parameters ──────────────────────────────────────────────────────────────────────────────────
 
 /// Refuses `name` unless it is a corner glyph of `font` other than `host`.
-fn check_corner_glyph(p: &Params, font: &Font, name: &str, host: &str) -> Result<()> {
+pub(super) fn check_corner_glyph(p: &Params, font: &Font, name: &str, host: &str) -> Result<()> {
     if name.len() <= CORNER_PREFIX.len() || !name.starts_with(CORNER_PREFIX) || name.len() > MAX_NAME_LEN {
         return Err(p.bad(format!("`{name}` is not a corner glyph: a corner glyph's name starts with {CORNER_PREFIX}")));
     }
@@ -343,7 +343,7 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
     let plan = Plan::of(s.font()?, &p, &t)?.filter(|_| !points.is_empty());
     let turn = Turn::parse(&p)?;
     // Settled on this layer and repeated on the others, as every choice of a matched edit is.
-    let leaves = turn.level_edges(&t.resolve(s.font()?)?.layer, &points);
+    let leaves = turn.level_edges(t.resolve(s.font()?)?.layer, &points);
     let (corners, added, replaced) = s.edit("Add Corner Component", |font| {
         let turns = turn.of(&p, font, &t, &name, &points, &leaves)?;
         let out = t.edit_layer(font, |l| add_corners(&p, l, &name, &points, &turns, &extra))?;

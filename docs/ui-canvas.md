@@ -5,22 +5,36 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
 ## The model
 
 - **A canvas is a stack of texts** from top to bottom. They never overlap. A text has lines (Return), a size, a line
-  spacing (1 is the font's ascender to descender), a weight, height lines on or off, features, a language and a direction. A line can
-  have a weight and features of its own (`Own`): "every weight", "without and with".
+  spacing (1 is the font's ascender to descender), a place on the axes, height lines on or off, features, a language and a
+  direction. A row can have a place and features of its own (`Own`): Show All Masters, "without and with".
 - **One letter is held** (`Canvas::held`), by what was typed (`Spot`), so it stays the same through edits and layout, also
   when its character goes to another glyph or to none. It is the letter open for drawing, the one Space moves, and Kern's
   gap is the one before it as one reads (`Line::gap_of`).
-  `cx.focus` follows: its name, and the weight of its line. After Escape no letter is held (`Canvas::let_go`) until one is
+  `cx.glyph` and `cx.stand()` follow: its name, and the place of its line on the axes. After Escape no letter is held (`Canvas::let_go`) until one is
   pressed or asked for.
-- **A weight pressed in the row** goes to the text of the held letter. If its line has a weight of its own, the line of the
-  pressed weight is held instead; without such a line, the held line goes there.
-- **The further axes of the strip** take every text along to another width or slant (`At::find`): a text keeps how heavy it is.
+- **Every line has a place of its own on every axis** (`shared::stand::Stand`): a value for each axis and the master that is
+  drawn there, if one is. No axis is special. Each line reads the font at its own place (`Rows::view`): `Line::view` is what is
+  right for a line, for its letters, sides, kerning and heights. An index into `doc.weights` counts in the row of one place
+  alone: compare weights by `View::key`. A new line, a copy, an offered text and the parts of a line that is broken in two stand
+  where the line does that they come from; a line that is joined goes where the one over it stands. A master that is moved
+  on the axes takes the lines along that stand at it, and Undo brings them back (`Stack::carry`).
+- **A line moves only when somebody moves that line**: with the strip, the key of a master, a number at its label or in
+  Properties (`Canvas::lead_line`), all of which end in `Canvas::move_to`. There is no way to lead all lines at once. Opening a
+  letter, a pair or a word at a place moves none (below).
+- **A text whose rows have places of their own** (Show All Masters): on an axis where all rows have the same value a change moves
+  all of them. Where they differ, a row that stands at the new place is held instead, and without one the held row goes there
+  (`Stack::move_to`). A drag counts at its end: until then the row shows the value and passes over the others
+  (`Stack::drag_to`), so two rows never end at one place.
+- **The window stands where the line in use does** (`Canvas::tell`), in the same pass in which the line comes into use, and after
+  Undo. The panels, Proof and Compare read `cx.view` and so the drawing of that line.
 - **One line is in use** (`Canvas::in_use`): that of the held letter, or with the caret. A band, an edge at the left and its
   label in the accent show it. (On the screen a text is called a line; Enter breaks it in two and Backspace at its beginning joins it to the one
   over it, `Stack::split` and `Stack::join`; each row of a pasted text becomes a line too, `Stack::part`, as
   far as the canvas has room.) A click beside its letters or on its
   label selects it as a whole (`Canvas::whole_line`): Backspace deletes it, Ctrl D copies it, Enter puts the caret at its end.
-  A click beside all lines deselects (`Canvas::deselect`): then none is in use.
+  A click beside all lines deselects (`Canvas::deselect`): then none is in use. The one that was last is remembered, or the
+  one that stands in its place now (`Canvas::text`): the strip shows where it stands (`Canvas::line_in_use`), a change there or a key of a
+  master moves it and takes it into use without a letter, and a new line takes its size and its place on every axis.
 - **A press in Glyphs follows one rule** with every tool, the same as typing (`Canvas::pick`): the caret takes the letter; else
   it takes the place of the held one and the view stays; with nothing selected it begins a new line.
 - **An offered text** (`Canvas::offer`) is what a tool, a panel or another place puts on the canvas: a line like the others,
@@ -36,8 +50,8 @@ Edit is the place where one types, draws, spaces and kerns on the same texts. Th
   the list and the arrow keys change them there. A drag changes no number: one that begins on the label is that of the canvas
   under it, and draws the selection box. At its left the grip moves the line, at its right it is copied and deleted; the short
   handle in the middle of the lower edge of the line in use is dragged for its line spacing, and Add Line stands under the last
-  one. The place on the other axes is that of the row at the bottom, so it is the same for all lines; of more than three axes
-  the label has those that stand away from where the font starts from. On a view that is zoomed in, the label stands as near to
+  one. Every number is that of its own line. Of more than three axes the label has those on which the line stands away from where the
+  font starts from. On a view that is zoomed in, the label stands as near to
   the first row as without a zoom, over the letters, on the ground of the line. A press on a field brings its line into use; on
   another line the arrows of the choices show while the pointer is over it.
 - **The zoom** stands at the lower left in percent, with Fit Glyph, Fit Line and Fit All Lines beside it and at the end of its
@@ -554,6 +568,18 @@ nothing while one drags. "Mark cloud" at the eye (`view.showMarkCloud`) shows al
 **A letter asked for** opens as itself: where the font's features take it apart or give it another form, the text offered
 for it shows its letters unshaped (`Text::plain`) until somebody writes in it.
 
+**A letter, a pair or a word is opened at a place on the axes**, the one asked for or else that of the line in use. A line that
+stands there and has it is taken, the row in use before others (`Canvas::away`); where none does, it comes in an offered line
+at that place. No line moves. This holds for the letter one has already, for a letter in its word (`Canvas::go_in_word`) and
+for a pair (`Kern::go_to`), whoever asks: a panel of Edit (`Canvas::open_letter`), Checks, Proof, Masters or a command. Undo of
+a change out of sight goes the same way to the drawing that changed. A master chosen without a letter, on the strip, in
+Properties or on a screen that is linked beside Edit, moves the line in use; on a screen that is not linked, or that shows
+instead of Edit, it moves none.
+
+What is outside the canvas asks with a `Wish` (`edit/asked.rs`): `Move` names the line it is meant for, `Bring` opens a letter
+at a place, `Follow` says that the linked side went over to a letter. Two linked Edits share the letter and not the place: the
+other one holds it in a line that has it, the row in use there before others, and where none has it nothing changes.
+
 **Every weight of a letter** (Show All Masters, `Canvas::offer_weights`) is an offered text too: one line for each weight of
 the row that has a drawing, with the weight's name behind it. The person's texts stay.
 
@@ -564,6 +590,9 @@ the held letter alone, and paints every other letter itself.
 - Each pass: point the old window at the letter and the drawing of its line (`frame::point`), give it a text of that one
   letter, set `view.canvas` to `Eye::lend`, show `canvas::show` with its metrics off, then `Eye::take_back`. So there is
   one view, at any size of text, and today's tools, snapping and panels work as they are.
+- A command that goes to another letter or master in the `ViewState` leads Edit there, as soon as the outermost message is over
+  (`frame/old_window.rs`): the line in use goes to the master, and the letter is held or offered. Edit never reads the
+  `ViewState` to learn where it stands. Between two masters the letter leads and a master does not.
 - `Tool::draws` says that the held letter is left out of the painted ones.
 - At a weight between two drawings the letters stay filled under the drawing tools too. A press or a drag on the held
   letter offers a drawing of it there (`Outline::offer_drawing`, `Layers::draw_between`). Space and Kern work there.

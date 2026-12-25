@@ -38,6 +38,8 @@ settings. The window without places keeps the one above.
   list is found as one row that opens it. The search of the window leads to the same sections and rows, by the names of the
   window without places too.
 - `settings.editShortcuts` while this window is open shows its section Keyboard Shortcuts, at the command it names.
+- Keyboard Shortcuts is the table the Craft apps share, as it stands: its own search field and Reset All above,
+  groups that open and close, and a reset at every row.
 - Files compressed above another size than the ones offered show it in MB, KB or bytes; Slow drag and Sidebearings show the
   decimals that are stored.
 - Theme holds mode, contrast, which apps the choice is for, the themes as pictures (one for light, one for dark) and
@@ -171,6 +173,8 @@ these strings for insertion (see the Edit View text notes).
 
 - Plus adds a group (`settings.addSampleStringGroup`), minus deletes the selected group
   (`settings.removeSampleStringGroup`).
+- The window with places names the shown group in a field above its strings
+  (`settings.renameSampleStringGroup`).
 - The text field shows the selected group, one string per line (`settings.setSampleStrings` headless).
 - Default (`settings.resetSampleStrings`) restores the built-in strings and deletes custom groups.
 

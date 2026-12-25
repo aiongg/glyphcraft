@@ -3,9 +3,11 @@
 //! number values.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use glyphcraft_features::rename::{CodeUses, Scope, Subject, rename_in_code};
-use glyphcraft_model::{Font, GlyphReference, RenameReport};
+use glyphcraft_features::{EntryKind, EntryRef};
+use glyphcraft_model::{Features, Font, GlyphReference, RenameReport};
 use serde_json::{Value, json};
 
 use crate::params::Params;
@@ -69,6 +71,29 @@ pub(super) fn named_by_hand(font: &Font, glyphs: &HashSet<&str>) -> Vec<GlyphRef
         // Code too long to rewrite is still read.
         Err(_) => rename_in_code(&mut font.clone(), &subject, Scope::Nothing).map(|uses| uses.still_used).unwrap_or_default(),
     }
+}
+
+/// Where the hand-written code of `font` names a generated class that `new`, the code written anew, no longer has; the
+/// name is the class with its `@`.
+pub(super) fn lost_classes_by_hand(font: &Font, new: &Features) -> Vec<GlyphReference> {
+    let mut out = Vec::new();
+    let lost = font.features.classes.iter().filter(|c| c.automatic && !new.classes.iter().any(|n| n.name == c.name));
+    for class in lost {
+        // The hand-written entries and this class, which is renamed in a copy to find its uses.
+        let mut probe = font.clone();
+        let features = Arc::make_mut(&mut probe.features);
+        features.classes.retain(|c| !c.automatic || c.name == class.name);
+        features.prefixes.retain(|e| !e.automatic);
+        features.features.retain(|e| !e.automatic);
+        let Some(index) = features.classes.iter().position(|c| c.name == class.name) else { continue };
+        let bare = class.name.strip_prefix('@').unwrap_or(&class.name);
+        let to = format!("{bare}.gone");
+        let subject = Subject::Entry { entry: EntryRef { kind: EntryKind::Class, index }, to: &to };
+        let Ok(uses) = rename_in_code(&mut probe, &subject, Scope::HandWritten) else { continue };
+        let found = uses.updated.into_iter().chain(uses.still_used);
+        out.extend(found.map(|u| GlyphReference { name: format!("@{bare}"), place: u.place }));
+    }
+    out
 }
 
 /// `[{name, place}]`.
