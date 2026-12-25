@@ -560,9 +560,9 @@ In this order:
 3. The tools of the rail, V P N O R T S K H Z, in every tool that does not type. No tool takes these for something else.
 4. The tool (`Tool::key`). The other keys of the rail (`Button::late`: L, E, A, I and those with Shift) come after it, but
    before it while one draws.
-5. Escape goes to Select, then lets go of the chosen points, then of the letter. It leaves Edit only
-   for the place that led here, once nothing is selected. All of it is in `Edit::let_go`: the canvas hears Escape before
-   `Place::key`, and both ask there.
+5. Escape goes to Select, then lets go of the chosen points, then closes what is open in the letter one level at a time,
+   then lets go of the letter. It leaves Edit only for the place that led here, once nothing is selected. All of it is in
+   `Edit::let_go`: the canvas hears Escape before `Place::key`, and both ask there.
    `/` goes to the search of the letters.
 6. The window: `\`, the keys of places. Digits alone do nothing; Ctrl 1 to 9 hold a master (`view.selectMaster`), in every place.
 
@@ -622,6 +622,16 @@ there (`sight::takes_press`). Then comes the black of another letter, then its i
 where a click lets go of the points, then the room of another one. A drag draws the selection box of the open letter
 wherever it begins. With Lasso and Hint the black counts, and a double click in the room (`spot_at`). Beside all lines a
 click deselects everything.
+
+**An accent is edited where it stands** (`part.rs`). `component.editBaseGlyph` (a double click on a component, Info,
+Properties, Layers, Search) opens a mark, or a glyph that is neither exported nor encoded, over the letter that has it: é
+stays in its line and the canvas edits `acutecomb`. A component that is a letter, a Spacing Combining mark and a component
+scaled to nothing open as a letter of the text (`placed::opens` in `crates/components`). The letter lies pale around what
+is open (`part/around.rs`). A bar at the top names it, says "In 89 glyphs", which shows them in Glyphs, and has × to close
+(`part/bar.rs`). A component in what is open opens one level deeper. Escape, after the chosen points, the × and a double
+click beside lead back one level, to the view one came from and with the component selected. Text, Spacing, Kerning and
+Hint close all levels; Hand and Zoom keep them. Corner shapes, stroke ends, segments and brushes open as a letter of the
+text.
 
 **Below 120 px per em** on the screen (`AIM` in `outline/mod.rs`) the held letter is not open: it stays filled, with its
 field, a click selects a letter and a drag moves nothing. A double click, a press of a tool that draws, and a part of it

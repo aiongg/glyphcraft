@@ -3543,6 +3543,35 @@ mod tests {
     }
 
     #[test]
+    fn a_save_reports_the_family_name_and_version_of_a_ufo_an_edit_replaces() {
+        let (doc, mut ufos) = two_masters();
+        for (ufo, family, major, minor) in [("Duo-Light.ufo", "Duo", 1, 5), ("Duo-Bold.ufo", "Duo Bold", 2, 10)] {
+            edit_plist(&mut ufos, ufo, "fontinfo.plist", |d| {
+                let int = |v| Some(Value::Number(glyphcraft_plist::Number::int(v)));
+                ufo::patch(d, "familyName", Some(Value::String(family.into())));
+                ufo::patch(d, "versionMajor", int(major));
+                ufo::patch(d, "versionMinor", int(minor));
+            });
+        }
+        let mut font = read(&doc, &ufos).unwrap();
+        let replaced = |font: &Font| info_losses(font).into_iter().filter(|l| l.contains("`Duo-")).collect::<Vec<_>>();
+        assert_eq!(replaced(&font), Vec::<String>::new(), "each UFO keeps its own");
+
+        font.family_name = "Trio".into();
+        font.version_major = 3;
+        let family = "family name in `Duo-Bold.ufo`: `Duo Bold`, its own when opened, replaced by `Trio`";
+        let major = "major version number in `Duo-Bold.ufo`: `2`, its own when opened, replaced by `3`";
+        // The minor number was not edited: the bold UFO keeps its own.
+        assert_eq!(replaced(&font), [family, major]);
+        let bold = String::from_utf8(write(&font).unwrap().ufos["Duo-Bold.ufo"]["fontinfo.plist"].clone()).unwrap();
+        assert!(["<string>Trio</string>", "<integer>3</integer>", "<integer>10</integer>"].iter().all(|v| bold.contains(v)), "{bold}");
+
+        font.version_minor = 7;
+        let minor = "minor version number in `Duo-Bold.ufo`: `10`, its own when opened, replaced by `7`";
+        assert_eq!(replaced(&font), [family, major, minor]);
+    }
+
+    #[test]
     fn a_new_master_gets_the_fonts_information() {
         let (doc, mut ufos) = two_masters();
         for ufo in ["Duo-Light.ufo", "Duo-Bold.ufo"] {

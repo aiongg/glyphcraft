@@ -1694,15 +1694,41 @@ fn order_of(font: &Font, master: &Master, scopes: &Scopes<'_>) -> Order {
     Order::Model { names, replaces_own }
 }
 
+/// In a save's line about a value a UFO had of its own, what comes before the value written in its place.
+const REPLACED_BY: &str = ", its own when opened, replaced by ";
+
+/// The most characters of a stated value that a line of a save's report quotes.
+const MAX_QUOTED: usize = 255;
+
+/// A name or number of font information as a line of a save's report quotes it, also one the model
+/// has no place for; empty for a value that is neither.
+fn quoted(v: &Value) -> String {
+    let text = match (v.as_str(), v.as_num()) {
+        (Some(text), _) => text.trim().to_string(),
+        (None, Some(n)) => int_of(n).map_or_else(|| n.as_f64().to_string(), |i| i.to_string()),
+        (None, None) => String::new(),
+    };
+    text.chars().take(MAX_QUOTED).map(|c| if c.is_control() { ' ' } else { c }).collect()
+}
+
+/// What makes a line of a save's report the same line at the next save: the value written in place
+/// of a UFO's own follows the font, so it is no part of this.
+pub fn loss_line_identity(line: &str) -> &str {
+    line.split_once(REPLACED_BY).map_or(line, |(own, _)| own)
+}
+
 /// What the sources of a designspace other than the default kept of their own and an edit took
-/// from them, one line per kind with a count: these files hold one text or one order for the
-/// whole font, so an edited one is every source's.
+/// from them: the font has one feature code, glyph order, family name and version, so an edited one
+/// is every source's. Code and order get one line each with a count; the family name and each
+/// version number get a line for each source, with the value it stated of its own and the one it gets.
 pub(crate) fn own_files_replaced(font: &Font) -> Vec<String> {
     let Some(default) = glyphcraft_model::axes::default_source(font) else { return Vec::new() };
     let code = crate::features::write(&font.features);
     let code = (!code.is_empty() || !font.features.is_empty()).then_some(code);
     let (mut features, mut orders) = (0, 0);
+    let mut named: Vec<String> = Vec::new();
     let read = ufo_kept::default_source(font).unwrap_or(Cow::Borrowed(default));
+    let (default_info, _) = kept_dict(&read, FONTINFO);
     let sources = font.masters.iter().filter(|m| !matches!(&read, Cow::Borrowed(d) if d.id == m.id) && read_from_ufo(m));
     for m in sources.filter(|m| m.extra.get(Family::Designspace, "layer").is_none()) {
         if let Some([theirs, own]) = ufo_get(&m.extra, FEATURES_KEY).and_then(Value::as_array).map(|a| a.items.as_slice()) {
@@ -1713,12 +1739,35 @@ pub(crate) fn own_files_replaced(font: &Font) -> Vec<String> {
         if kept_lib(m, GLYPH_ORDER).is_some_and(|own| Some(own) != kept_lib(&read, GLYPH_ORDER)) {
             orders += usize::from(matches!(order_of(font, m, &Scopes::new(font, m, default, true)), Order::Model { replaces_own: true, .. }));
         }
+        // A save names the UFO of a master without a file name, and the font does not learn the name.
+        let place = crate::designspace::ufo_of(font, m).map_or_else(|| format!("the UFO of the master `{}`", m.name), |file| format!("`{file}`"));
+        let (info, _) = kept_dict(m, FONTINFO);
+        let beside = m.id != default.id;
+        // Each with what an absent key says. A line each, so that one lost after a save is news by itself.
+        let values = [
+            ("familyName", "family name", "", family_for(font, &info, &default_info, beside)),
+            ("versionMajor", "major version number", "0", version_for("versionMajor", font.version_major, &info, &default_info, beside)),
+            ("versionMinor", "minor version number", "0", version_for("versionMinor", font.version_minor, &info, &default_info, beside)),
+        ];
+        for (key, what, absent, written) in values {
+            let Some(had) = info.get(key).map(quoted).filter(|had| !had.is_empty()) else { continue };
+            let said = |v: Option<&Value>| v.map_or_else(|| absent.to_string(), quoted);
+            let gets = said(written.as_ref());
+            if had == gets || had == said(default_info.get(key)) {
+                continue;
+            }
+            // A copy of a master has the same file until the two differ.
+            let line = format!("{what} in {place}: `{had}`{REPLACED_BY}`{gets}`");
+            if !named.contains(&line) {
+                named.push(line);
+            }
+        }
     }
     let lines = [
         (features, "feature code of a master that differed from the default source's, which the edited code replaces"),
         (orders, "glyph order of a master that differed from the default source's, which the new order replaces"),
     ];
-    lines.into_iter().filter(|(n, _)| *n > 0).map(|(n, what)| format!("{what} ({n})")).collect()
+    lines.into_iter().filter(|(n, _)| *n > 0).map(|(n, what)| format!("{what} ({n})")).chain(named).collect()
 }
 
 /// The files of the UFOs of `font` that could not be read and that a save has something to write in place of, one line
@@ -1813,6 +1862,36 @@ fn num_value(v: f64) -> Value {
 
 fn int_value(v: u16) -> Value {
     Value::Number(Number::int(i64::from(v)))
+}
+
+/// What the UFO of a master gets of a value the font has one of: what its own file states (`mine`)
+/// while the model holds what that was read as, which `same` tells, and in a source `beside` the
+/// default one also while the model holds what the default source's file states (`theirs`). Else
+/// `model`. So a value the reader took in another form (a version number out of the model's range)
+/// stays until it is edited.
+fn font_wide(mine: Option<&Value>, theirs: Option<&Value>, beside: bool, model: Option<Value>, same: impl Fn(&Value) -> bool) -> Option<Value> {
+    let unchanged = |v: Option<&Value>| v.map_or(model.is_none(), &same);
+    if unchanged(mine) || beside && unchanged(theirs) { mine.cloned() } else { model }
+}
+
+/// A family name as read from font information, empty where none is stated.
+fn read_family(v: Option<&Value>) -> &str {
+    v.and_then(Value::as_str).map_or("", stated_name)
+}
+
+/// [`font_wide`] for `familyName`, of the font information of the master and of the default source.
+/// Whether the model has a value is judged by the default source's.
+fn family_for(font: &Font, mine: &Dict, theirs: &Dict, beside: bool) -> Option<Value> {
+    let theirs = theirs.get("familyName");
+    let model = (!font.family_name.is_empty() || theirs.is_some()).then(|| str_value(&font.family_name));
+    font_wide(mine.get("familyName"), theirs, beside, model, |v| read_family(Some(v)) == font.family_name)
+}
+
+/// [`family_for`] for one of the two version numbers, `number` being the model's.
+fn version_for(key: &str, number: u16, mine: &Dict, theirs: &Dict, beside: bool) -> Option<Value> {
+    let theirs = theirs.get(key);
+    let model = (number != 0 || theirs.is_some()).then(|| int_value(number));
+    font_wide(mine.get(key), theirs, beside, model, |v| read_version(Some(v)) == number)
 }
 
 pub(crate) fn str_value(s: &str) -> Value {
@@ -1966,21 +2045,13 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
     let read_default = scopes.first().unwrap_or(default);
     let (default_info, _) = kept_dict(read_default, FONTINFO);
     let is_default = std::ptr::eq(master, default);
-    // A value the reader took in another form (a version number out of the model's range) stays
-    // while the model holds what it was read as, which `same` tells.
-    let font_wide = |key: &str, model: Option<Value>, same: &dyn Fn(&Value) -> bool| -> Option<Value> {
-        let (mine, theirs) = (info.get(key), default_info.get(key));
-        let unchanged = |v: Option<&Value>| v.map_or(model.is_none(), same);
-        if unchanged(mine) || !is_default && from_ufo && unchanged(theirs) { mine.cloned() } else { model }
-    };
+    // A source beside the default one may keep a value of its own ([`font_wide`]).
+    let beside = !is_default && from_ufo;
     let same_text = |text: &str| {
         let text = text.to_string();
         move |v: &Value| v.as_str().unwrap_or("") == text
     };
-    // Whether the model has a value is judged by the default master's file; `font_wide` then
-    // keeps this master's own where it differed.
-    let family = (!font.family_name.is_empty() || default_info.get("familyName").is_some()).then(|| str_value(&font.family_name));
-    let family = font_wide("familyName", family, &|v| v.as_str().map_or("", stated_name) == font.family_name);
+    let family = family_for(font, &info, &default_info, beside);
     let style_name = match info.get("styleName") {
         // Kept as written while the master is called what it was read as: a name the model does not hold, too.
         Some(v) if v.as_str().map_or("", stated_name) == master.name => Some(v.clone()),
@@ -1989,13 +2060,13 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
     // A UFO without unitsPerEm reads as 1000; it is not added on saving.
     let upm = (!from_ufo || font.units_per_em != 1000 || default_info.get("unitsPerEm").is_some()).then(|| num_value(f64::from(font.units_per_em)));
     // Read rounded.
-    let upm = font_wide("unitsPerEm", upm, &|v| as_f64(v).unwrap_or(1000.0).round() == f64::from(font.units_per_em));
-    let major = (font.version_major != 0 || default_info.get("versionMajor").is_some()).then(|| int_value(font.version_major));
-    let major = font_wide("versionMajor", major, &|v| read_version(Some(v)) == font.version_major);
-    let minor = (font.version_minor != 0 || default_info.get("versionMinor").is_some()).then(|| int_value(font.version_minor));
-    let minor = font_wide("versionMinor", minor, &|v| read_version(Some(v)) == font.version_minor);
+    let upm = font_wide(info.get("unitsPerEm"), default_info.get("unitsPerEm"), beside, upm, |v| {
+        as_f64(v).unwrap_or(1000.0).round() == f64::from(font.units_per_em)
+    });
+    let major = version_for("versionMajor", font.version_major, &info, &default_info, beside);
+    let minor = version_for("versionMinor", font.version_minor, &info, &default_info, beside);
     let note = (!font.note.is_empty() || default_info.get("note").is_some()).then(|| str_value(&font.note));
-    let note = font_wide("note", note, &same_text(&font.note));
+    let note = font_wide(info.get("note"), default_info.get("note"), beside, note, same_text(&font.note));
     patch(&mut info, "familyName", family);
     patch(&mut info, "styleName", style_name);
     patch(&mut info, "unitsPerEm", upm);

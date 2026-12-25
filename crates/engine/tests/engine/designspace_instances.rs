@@ -500,3 +500,33 @@ fn a_value_the_default_master_alone_stated_is_written_where_leaving_it_out_says_
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A save that writes the font's family name over one a UFO had of its own is asked about once: after it the file has
+/// lost its name, and the line about it is no news.
+#[test]
+fn a_ufos_own_family_name_is_news_until_the_file_has_lost_it() {
+    use glyphcraft_engine::Session;
+    use serde_json::json;
+
+    let dir = std::env::temp_dir().join(format!("glyphcraft-own-family-name-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    put(&dir.join("Slice-Light.ufo"), &ufo("Light", 100, ""));
+    let mut bold = ufo("Bold", 300, "");
+    let info = String::from_utf8(bold["fontinfo.plist"].clone()).unwrap().replace("<string>Slice</string>", "<string>Heavy</string>");
+    bold.insert("fontinfo.plist".to_string(), info.into_bytes());
+    put(&dir.join("Slice-Bold.ufo"), &bold);
+    let path = dir.join("Slice.designspace");
+    std::fs::write(&path, DOC).unwrap();
+    let mut s = Session::new();
+    s.execute("file.open", &json!({ "path": path })).unwrap();
+
+    for (family, news) in [("Trio", true), ("Quad", false)] {
+        s.execute("font.info.set", &json!({ "values": { "familyName": family } })).unwrap();
+        let report = s.execute("file.lossReport", &json!({})).unwrap();
+        let line = format!("family name in `Slice-Bold.ufo`: `Heavy`, its own when opened, replaced by `{family}`");
+        assert!(report["losses"].to_string().contains(&line), "{report}");
+        assert_eq!(report["fresh"].to_string().contains(&line), news, "{report}");
+        s.execute("file.save", &json!({})).unwrap();
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
