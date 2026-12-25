@@ -10,7 +10,7 @@ use glyphcraft_engine::components::align::is_aligned;
 use glyphcraft_model::{Font, Glyph, Shape};
 use serde_json::{Value, json};
 
-use super::recipe::{Make, Pair, Recipe};
+use super::recipe::{Make, Pair, Recipe, turned_on};
 use super::skipped::{Made, Notes, Why, on_outlines};
 use super::steps::{Command, Stems, commands};
 use crate::app::targets::BATCH;
@@ -222,7 +222,7 @@ fn make(runner: &mut Runner<'_>, order: &Order, pairs: &[Pair]) -> Result<(), St
         }
         Make::Small { size, stems, sets } => {
             let em = f64::from(runner.font()?.units_per_em);
-            for set in sets.iter().filter(|s| s.on) {
+            for set in turned_on(sets) {
                 let own: Vec<&Pair> = pairs.iter().filter(|p| p.to.strip_prefix(&*p.from) == Some(set.ending.as_str())).collect();
                 let from = sources(own.iter().copied());
                 if from.is_empty() {

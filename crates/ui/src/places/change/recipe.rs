@@ -30,6 +30,12 @@ pub struct Small {
     pub on: bool,
 }
 
+/// The sets of small figures that are made: an ending is one set's, the first of its sets that is on.
+pub fn turned_on(sets: &[Small]) -> impl Iterator<Item = &Small> {
+    let mut taken = HashSet::new();
+    sets.iter().filter(move |set| set.on && taken.insert(set.ending.as_str()))
+}
+
 /// What a change makes.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -219,7 +225,7 @@ pub fn pairs(font: &Font, data: Option<&GlyphData>, recipe: &Recipe, names: &[Ar
             }
         }
         Make::Small { sets, .. } => {
-            for set in sets.iter().filter(|s| s.on) {
+            for set in turned_on(sets) {
                 for name in there.iter().copied() {
                     let left = if name.ends_with(set.ending.as_str()) {
                         Some((Arc::clone(name), Why::Suffix))
@@ -278,6 +284,13 @@ mod tests {
 
     use super::super::steps::Kind;
     use super::*;
+
+    #[test]
+    fn an_ending_is_made_by_one_set() {
+        let set = |feature: &str, on| Small { ending: ".sups".into(), feature: feature.into(), up: 0.0, on };
+        let sets = [set("sups", false), set("subs", true), set("numr", true)];
+        assert_eq!(turned_on(&sets).map(|set| set.feature.as_str()).collect::<Vec<_>>(), ["subs"]);
+    }
 
     fn font(letters: &[(&str, Option<char>)]) -> Font {
         let mut font = Font::new("t");
