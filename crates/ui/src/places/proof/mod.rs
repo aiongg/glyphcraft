@@ -38,6 +38,7 @@ use craft::ui::runtime::commands::CommandRef;
 use craft::ui::runtime::env::{Env, WordSet as _};
 use egui::{Key, Response, Ui};
 use glyphcraft_engine::HistoryEntry;
+use glyphcraft_engine::file_access;
 use glyphcraft_engine::interp_cache::SessionInterpExt as _;
 use glyphcraft_model::Font;
 use serde_json::{Map, Value, json};
@@ -613,10 +614,15 @@ impl Proof {
         self.points.clear();
         self.columns.clear();
         self.features.clear();
-        if let Some(path) = template.get("file").and_then(Value::as_str).and_then(|path| text_file::path(path).ok()) {
-            self.file.choose(path);
-        }
         self.restore(template);
+        if let Some(path) = template.get("file").and_then(Value::as_str).and_then(|path| text_file::path(path).ok()) {
+            // A request confined to folders cannot bring a file from elsewhere, which the person would open later.
+            if file_access::check_read(&path).is_ok() {
+                self.file.choose(path);
+            } else if self.wording == Wording::File {
+                self.wording = Wording::Sample;
+            }
+        }
         self.read_file();
         let Some(name) = template.get("instance").and_then(Value::as_str) else { return };
         let doc = Rc::clone(&cx.view.doc);
