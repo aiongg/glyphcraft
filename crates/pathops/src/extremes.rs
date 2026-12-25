@@ -1,8 +1,9 @@
 //! Add Extremes and Force Extremes (`path.addExtremes`, `path.forceExtremes`,
-//! `extremes.definitions`, docs/spec/03a › question 17).
+//! `extremes.definitions`, docs/spec/03a › question 17), and Align Nodes to Extremes (`path.alignNodesToExtremes`).
 
 use std::collections::HashSet;
 
+use glyphcraft_geom::joint::{Joint, Unchanged};
 use glyphcraft_geom::{CubicBez, ParamCurve, Point, Vec2};
 
 use crate::PathOpError;
@@ -24,6 +25,9 @@ pub const NEAR_EXTREME_SHARE: f64 = 0.01;
 /// A node moves onto an extreme only when the two refitted curves stay within this many units of
 /// the old ones.
 pub const MAX_EXTREME_SHIFT: f64 = 0.5;
+/// Align Nodes to Extremes moves a node onto an extreme within this share of the curve from it. Less than half, so that
+/// a node halfway between two extremes, as on a circle turned by 45°, stays.
+pub const BESIDE_SHARE: f64 = 0.4;
 /// Where the node cannot move, a handle within this many degrees of horizontal or vertical, at a
 /// node within [`NEAR_EXTREME_DISTANCE`] of an extreme, is made exactly horizontal or vertical (the
 /// `almostOrthogonalHandle` thresholds).
@@ -241,9 +245,9 @@ fn cubic(ring: &Ring, j: usize) -> Option<CubicBez> {
 /// Moves node `j`, smooth between two cubics, onto the nearest extreme close to it on either of
 /// them, and refits the two. Returns whether it did.
 fn move_onto_extreme(ring: &mut Ring, j: usize, grid: f64) -> bool {
-    let Some((next, target, na, nb)) = moved_onto_extreme(ring, j, grid) else { return false };
+    let Some((next, na, nb)) = moved_onto_extreme(ring, j, grid) else { return false };
     if let Some(r) = ring.nodes.get_mut(j) {
-        r.node.point = target;
+        r.node.point = na.p3;
         r.node.smooth = true;
         for (h, p) in r.ctrl.iter_mut().zip([na.p1, na.p2]) {
             h.point = p;
@@ -257,36 +261,83 @@ fn move_onto_extreme(ring: &mut Ring, j: usize, grid: f64) -> bool {
     true
 }
 
-/// The node after `j`, where node `j` moves and its two curves after the move. The curves must stay
-/// within [`MAX_EXTREME_SHIFT`] of the old ones, and a node whose handle is horizontal or vertical is
-/// an extreme already.
-fn moved_onto_extreme(ring: &Ring, j: usize, grid: f64) -> Option<(usize, Point, CubicBez, CubicBez)> {
+/// The node after `j` and the two curves at node `j` once it has moved. The curves must stay within
+/// [`MAX_EXTREME_SHIFT`] of the old ones, and a node whose handle is horizontal or vertical is an extreme
+/// already.
+fn moved_onto_extreme(ring: &Ring, j: usize, grid: f64) -> Option<(usize, CubicBez, CubicBez)> {
     let next = ring.next(j).filter(|n| *n != j)?;
     if ring.looks_smooth(j, NEAR_EXTREME_DEGREES) != Some(true) {
         return None;
     }
     let (a, b) = (cubic(ring, j)?, cubic(ring, next)?);
-    let node = a.p3;
-    let level = |v: Vec2| v.x == 0.0 || v.y == 0.0;
     if level(a.p3 - a.p2) || level(b.p1 - b.p0) {
         return None;
     }
-    // The nearest extreme, as (distance, on the incoming curve, parameter, axis).
-    let mut best: Option<(f64, bool, f64, Axis)> = None;
+    let near = |c: CubicBez| NEAR_EXTREME_DISTANCE.max(NEAR_EXTREME_SHARE * c.p0.distance(c.p3));
+    let beside = nearest_extreme(a, b, |c, share, distance| share < 0.5 && distance <= near(c))?;
+    let (na, nb) = refit_at(a, b, beside, grid, MAX_EXTREME_SHIFT)?;
+    Some((next, na, nb))
+}
+
+/// The two curves of `j` with its node on the nearest extreme beside it, the handles there exactly
+/// horizontal or vertical, for Align Nodes to Extremes. An extreme is beside the node within
+/// [`BESIDE_SHARE`] of its curve. The curves are refitted, and stay within
+/// [`NEAR_EXTREME_DISTANCE`] units or [`NEAR_EXTREME_SHARE`] of their two chords, whichever is more,
+/// of the old ones.
+pub fn node_to_extreme(j: Joint, grid: f64) -> Result<Joint, Unchanged> {
+    let Joint { before: a, after: b } = j;
+    if !j.finite() || a.p3.distance(b.p0) > SAME_POINT {
+        return Err(Unchanged::NotAJoint);
+    }
+    let (Some(into), Some(out)) = (unit(a.p3 - a.p2), unit(b.p1 - b.p0)) else { return Err(Unchanged::NotAJoint) };
+    if level(into) && level(out) {
+        return Err(Unchanged::AtExtreme);
+    }
+    let beside = nearest_extreme(a, b, |_, share, _| share <= BESIDE_SHARE).ok_or(Unchanged::NoExtreme)?;
+    let most = NEAR_EXTREME_DISTANCE.max(NEAR_EXTREME_SHARE * (a.p0.distance(a.p3) + b.p0.distance(b.p3)));
+    let (before, after) = refit_at(a, b, beside, grid, most).ok_or(Unchanged::ShapeChanges)?;
+    let new = Joint { before, after };
+    if new.finite() { Ok(new) } else { Err(Unchanged::ShapeChanges) }
+}
+
+fn level(v: Vec2) -> bool {
+    v.x == 0.0 || v.y == 0.0
+}
+
+/// An extreme on one of the two curves at a node.
+#[derive(Clone, Copy, Debug)]
+struct Beside {
+    /// On the curve that ends at the node, not on the one that starts there.
+    incoming: bool,
+    t: f64,
+    axis: Axis,
+}
+
+/// The extreme of `a`, which ends at the node, or of `b`, which starts there, that is nearest to the
+/// node, of those `counts` takes: it gets the curve, the share of the curve's parameter between
+/// the node and the extreme, and the distance.
+fn nearest_extreme(a: CubicBez, b: CubicBez, counts: impl Fn(CubicBez, f64, f64) -> bool) -> Option<Beside> {
+    let mut best: Option<(f64, Beside)> = None;
     for (incoming, c) in [(true, a), (false, b)] {
-        let near = NEAR_EXTREME_DISTANCE.max(NEAR_EXTREME_SHARE * c.p0.distance(c.p3));
         let (qa, qb, qc) = Piece::Cubic(c).deriv_coeffs();
         for axis in [Axis::X, Axis::Y] {
             for t in unit_roots(axis.of(qa), axis.of(qb), axis.of(qc)) {
-                let d = c.eval(t).distance(node);
-                let this_end = if incoming { t > 0.5 } else { t < 0.5 };
-                if this_end && d <= near && best.is_none_or(|(e, ..)| d < e) {
-                    best = Some((d, incoming, t, axis));
+                let distance = c.eval(t).distance(a.p3);
+                let share = if incoming { 1.0 - t } else { t };
+                if counts(c, share, distance) && best.is_none_or(|(least, _)| distance < least) {
+                    best = Some((distance, Beside { incoming, t, axis }));
                 }
             }
         }
     }
-    let (_, incoming, t, axis) = best?;
+    best.map(|(_, beside)| beside)
+}
+
+/// The curves `a` and `b`, which meet at a node, with the node at the extreme `at`: the curve it is
+/// on is cut there, and one curve is fitted to the rest of it and the other curve. `None` when the
+/// new curves are more than `most` units from the old ones.
+fn refit_at(a: CubicBez, b: CubicBez, at: Beside, grid: f64, most: f64) -> Option<(CubicBez, CubicBez)> {
+    let Beside { incoming, t, axis } = at;
     let c = if incoming { a } else { b };
     let (qa, qb, qc) = Piece::Cubic(c).deriv_coeffs();
     let along = qa * (t * t) + qb * t + qc;
@@ -318,19 +369,19 @@ fn moved_onto_extreme(ring: &Ring, j: usize, grid: f64) -> Option<(usize, Point,
         Axis::Y => (na.p2.y, nb.p1.y) = (target.y, target.y),
     }
     let runs_on = (na.p3 - na.p2).dot(direction) > 0.0 && (nb.p1 - nb.p0).dot(direction) > 0.0;
-    let close = within(&[a, b], &[na, nb]) && within(&[na, nb], &[a, b]);
-    (runs_on && close).then_some((next, target, na, nb))
+    let close = within(&[a, b], &[na, nb], most) && within(&[na, nb], &[a, b], most);
+    (runs_on && close).then_some((na, nb))
 }
 
 fn unit(v: Vec2) -> Option<Vec2> {
     (v.hypot() > 1e-9).then(|| v.normalize())
 }
 
-/// Do all of `a`'s sampled points lie within [`MAX_EXTREME_SHIFT`] of `b`?
-fn within(a: &[CubicBez], b: &[CubicBez]) -> bool {
+/// Do all of `a`'s sampled points lie within `most` units of `b`?
+fn within(a: &[CubicBez], b: &[CubicBez], most: f64) -> bool {
     let points = |cs: &[CubicBez], n: usize| -> Vec<Point> { cs.iter().flat_map(|c| (0..=n).map(move |i| c.eval(i as f64 / n as f64))).collect() };
     let line = points(b, 2 * FIT_SAMPLES);
-    points(a, FIT_SAMPLES).iter().all(|p| line.windows(2).any(|w| matches!(w, [q, r] if dist_to_segment(*p, *q, *r) <= MAX_EXTREME_SHIFT)))
+    points(a, FIT_SAMPLES).iter().all(|p| line.windows(2).any(|w| matches!(w, [q, r] if dist_to_segment(*p, *q, *r) <= most)))
 }
 
 /// The cubic from the first of `points` to the last that leaves along `from` and arrives along `to`

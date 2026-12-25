@@ -15,8 +15,11 @@ use crate::params::{Params, codepoint, kind};
 const MAX_LAYER_IDS: usize = 1024;
 
 /// The font's grid step: spacing ÷ subdivision, spacing 1 when the font sets none, 0 for no
-/// rounding (`fontInfo.grid.*`).
+/// rounding (`fontInfo.grid.*`). 0 too while a command runs with `snapToGrid: false` ([`super::off_grid`]).
 pub(crate) fn grid(font: &Font) -> f64 {
+    if super::off_grid::off() {
+        return 0.0;
+    }
     let s = &font.info.settings;
     glyphcraft_geom::grid_step(s.grid_length.unwrap_or(1.0), s.grid_sub_division.unwrap_or(1.0))
 }

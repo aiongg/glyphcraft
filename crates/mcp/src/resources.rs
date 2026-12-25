@@ -215,7 +215,7 @@ pub(crate) fn read(uri: &str, resource: &Resource, r: &mut dyn Reader) -> Result
                 .into_iter()
                 .find(|c| c.get("id").and_then(Value::as_str) == Some(id))
                 .ok_or_else(|| format!("no command `{id}` (or this server does not offer it)"))?;
-            glyphcraft_engine::params_doc::add_detail(&mut entry);
+            glyphcraft_engine::cmd::add_detail(&mut entry);
             entry
         }
         Resource::Parameter(name) => {

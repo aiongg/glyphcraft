@@ -196,6 +196,7 @@ transform.slantRight
 transform.slantDown
 transform.slantUp
 transform.again
+transform.each
 transform.alignLeft
 transform.alignCenterHorizontal
 transform.alignRight
@@ -956,6 +957,7 @@ filter.changeXHeight
 path.setCurveTension
 path.harmonizeNodes
 path.harmonizeHandles
+path.alignNodesToExtremes
 path.selectTunniLines
 path.setNodeWidths
 path.makeInkTrap
