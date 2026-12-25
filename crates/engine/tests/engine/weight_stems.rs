@@ -101,6 +101,32 @@ fn even_steps_leave_a_style_that_would_cross_one_off_the_line() {
     run(&mut s, "font.instance.setPlaces", json!({"axis": "wght", "moves": ratio["moves"]}));
 }
 
+/// Light would go from 300 to 199, and the point at 300 with it, past the one at 250.
+#[test]
+fn even_steps_leave_a_style_whose_point_would_pass_another_of_a_map() {
+    let points = [(100.0, 100.0), (300.0, 250.0), (400.0, 300.0), (900.0, 900.0)];
+    for of_setting in [false, true] {
+        let mut s = session();
+        s.edit("a map", |font| {
+            let params = glyphcraft_interp::params::set_axis_mappings(&font.info.params, "wght", &points).unwrap();
+            if of_setting {
+                let setting = Instance { name: "VF".into(), kind: Some("variable".into()), params, ..Instance::default() };
+                Arc::make_mut(&mut font.instances).push(setting);
+            } else {
+                Arc::make_mut(&mut font.info).params = params;
+            }
+            Ok(())
+        })
+        .unwrap();
+        let ratio = run(&mut s, "interpolation.evenStems", json!({"glyph": "l", "by": "ratio"}));
+        assert_eq!(ratio["steps"][0]["to"], Value::Null, "{ratio}");
+        assert_eq!(ratio["moves"].as_array().unwrap().len(), 2, "{ratio}");
+        let all = json!([{"from": 300, "to": 199}, {"from": 500, "to": 347}, {"from": 700, "to": 569}]);
+        assert!(refused(&mut s, "font.instance.setPlaces", json!({"axis": "wght", "moves": all})).contains("rise"));
+        run(&mut s, "font.instance.setPlaces", json!({"axis": "wght", "moves": ratio["moves"]}));
+    }
+}
+
 #[test]
 fn even_steps_are_proposed_by_units_and_by_ratio() {
     let mut s = session();
