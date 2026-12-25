@@ -737,7 +737,9 @@ impl Places {
     pub fn point(&self, app: &mut GlyphCraftApp) {
         let slot = self.active();
         let Some(doc) = &self.doc else { return };
-        let master = doc.weights.get(slot.focus.weight).and_then(|w| w.nearest());
+        let weight = doc.weights.get(slot.focus.weight);
+        app.view.between = weight.filter(|w| w.drawn.is_none()).map(|w| w.name.clone());
+        let master = weight.and_then(|w| w.nearest());
         if !slot.points_itself() {
             point(app, &slot.focus.glyph, master);
         } else if slot.place == super::glyphs::DEF.id && self.other(self.on_second) == Some(super::edit::DEF.id) {

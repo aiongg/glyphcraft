@@ -29,6 +29,7 @@ use serde_json::{Value, json};
 use super::p28_groups::{Groups, Went, picture};
 use super::{Of, Thing};
 use crate::places::edit::Canvas;
+use crate::places::edit::outline::is_between;
 use crate::places::kit::panel::{Kind, what};
 use crate::places::shared::doc::Doc;
 use crate::places::shared::line::Side;
@@ -119,10 +120,13 @@ impl Way {
     }
 }
 
-/// The layer of `glyph` that the form is about: the one that shows on the canvas, else the drawing nearest to the held
-/// weight.
+/// The layer of `glyph` that the form is about: the one that shows on the canvas, none between two weights there, else the
+/// drawing nearest to the held weight.
 fn layer_of<'f>(doc: &'f Doc, glyph: &'f Glyph, on_canvas: bool, cx: &mut PlaceCx<'_>) -> Option<&'f Layer> {
     if on_canvas {
+        if is_between(cx) {
+            return None;
+        }
         return masters::shown_layer(&doc.font, &cx.old_window().view.layers, glyph);
     }
     let nearest = cx.view.weight().and_then(|weight| weight.nearest()).and_then(|master| glyph.layer(master));

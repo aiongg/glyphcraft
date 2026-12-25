@@ -31,10 +31,12 @@ use glyphcraft_tools::tt_instructor::TtDirection;
 use glyphcraft_tools::{Modifiers, ToolOptions};
 use serde_json::{Value, json};
 
+use super::is_between;
 use super::options::{Hints, NOTES};
 use crate::app::Msg;
 use crate::app::catalog::SELECT_TOOL;
 use crate::app::models::palette::{StrokeModel, TransformModel};
+use crate::app::targets::no_drawing;
 use crate::canvas::{hinting, hoi};
 use crate::places::PlaceCx;
 use crate::places::edit::Canvas;
@@ -171,6 +173,11 @@ pub fn show(ui: &mut Ui, button: &str, hints: Hints, canvas: &Canvas, cx: &mut P
     None
 }
 
+/// Why nothing can be changed here: the weight one holds has no drawing of its own.
+fn why_off(cx: &PlaceCx<'_>) -> Option<String> {
+    is_between(cx).then(|| cx.view.weight().map(|weight| no_drawing(&weight.name))).flatten()
+}
+
 /// What the command `id` gets to transform what is selected, or the whole layer.
 fn transform(cx: &mut PlaceCx<'_>, id: &str, mut extra: Value) {
     let model: &TransformModel = &cx.old_window().models.palette.transform;
@@ -188,13 +195,14 @@ fn select(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
         cx.run("view.showBoundingBox", json!({ "on": !on }));
     }
     line(ui);
+    let why = why_off(cx);
     let model = &cx.old_window().models.palette.transform;
     let (none, one) = (model.targets.is_none(), model.boolean.is_none());
     for (sign, name, id) in [
         (Icon::MirrorAcross, words.flip_across.as_str(), "transform.mirrorHorizontal"),
         (Icon::MirrorDown, words.flip_down.as_str(), "transform.mirrorVertical"),
     ] {
-        if icon(ui, IconButton::new(sign, name).off(none)) {
+        if icon(ui, IconButton::new(sign, name).off(none).off_for(why.as_deref())) {
             // Selected corner components flip where they are.
             let corners = cx.old_window().models.palette.transform.corners.as_ref().map(|corners| Msg::run(id, corners.with(json!({}))));
             match corners {
@@ -210,7 +218,7 @@ fn select(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
         (Icon::Intersect, words.intersect.as_str(), "transform.booleanIntersect"),
         (Icon::Exclude, words.exclude.as_str(), "transform.booleanExclude"),
     ] {
-        if icon(ui, IconButton::new(sign, name).off(one)) {
+        if icon(ui, IconButton::new(sign, name).off(one).off_for(why.as_deref())) {
             let message = cx.old_window().models.palette.transform.boolean.as_ref().map(|targets| targets.run(id, json!({})));
             act(cx, message);
         }
@@ -490,6 +498,7 @@ fn copy(ui: &mut Ui, words: &ToolBarWords) {
 }
 
 fn rotate(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
+    let why = why_off(cx);
     let model = &cx.old_window().models.palette.transform;
     let (angle, none) = (model.rotate, model.targets.is_none());
     let field = Number::new(words.angle.as_str(), Some(angle)).icon(Icon::Angle).unit("°").range(-MAX_ANGLE..=MAX_ANGLE);
@@ -498,7 +507,7 @@ fn rotate(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
         (Icon::RotateCcw, words.turn_left.as_str(), "transform.rotateCounterclockwise"),
         (Icon::RotateCw, words.turn_right.as_str(), "transform.rotateClockwise"),
     ] {
-        if icon(ui, IconButton::new(sign, name).off(none)) {
+        if icon(ui, IconButton::new(sign, name).off(none).off_for(why.as_deref())) {
             transform(cx, id, json!({ "angle": angle }));
         }
     }
@@ -506,6 +515,7 @@ fn rotate(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
 }
 
 fn scale(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
+    let why = why_off(cx);
     let model = &cx.old_window().models.palette.transform;
     let ([by, _], none) = (model.scale, model.targets.is_none());
     let field = Number::new(words.scale.as_str(), Some(by)).icon(Icon::Scale).unit("%").range(1.0..=MAX_SCALE);
@@ -513,7 +523,7 @@ fn scale(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     // Below 100 % the factor itself makes things smaller, and its reverse larger.
     let (smaller, larger) = if by < 100.0 { ("transform.scale", "transform.reverseScale") } else { ("transform.reverseScale", "transform.scale") };
     for (sign, name, id) in [(Icon::ScaleDown, words.smaller.as_str(), smaller), (Icon::ScaleUp, words.larger.as_str(), larger)] {
-        if icon(ui, IconButton::new(sign, name).off(none)) {
+        if icon(ui, IconButton::new(sign, name).off(none).off_for(why.as_deref())) {
             transform(cx, id, json!({ "x": by, "y": by }));
         }
     }
@@ -603,7 +613,7 @@ fn instructions(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
     if icons(ui, Some(now), &ways).is_some() {
         cx.fire(CommandRef::new("hint.tt.toggleDirection"));
     }
-    let none = cx.old_window().tools.selection.is_empty();
+    let none = is_between(cx) || cx.old_window().tools.selection.is_empty();
     for (name, key, id) in [
         (words.snap.as_str(), "A", "hint.tt.snapPoint"),
         (words.stem.as_str(), "S", "hint.tt.addStemHint"),
@@ -628,7 +638,8 @@ fn interpolate(ui: &mut Ui, cx: &mut PlaceCx<'_>, words: &ToolBarWords) {
         cx.run("hoi.selectAxis", json!({ "axis": tag }));
     }
     line(ui);
-    let point = cx.old_window().models.palette.info_box.hoi.as_ref().map(|curve| {
+    let open = !is_between(cx);
+    let point = cx.old_window().models.palette.info_box.hoi.as_ref().filter(|_| open).map(|curve| {
         let node = json!({ "glyph": curve.glyph, "layer": curve.layer, "points": [[curve.shape, curve.node]], "axis": curve.axis });
         (node, curve.kind == "linear")
     });

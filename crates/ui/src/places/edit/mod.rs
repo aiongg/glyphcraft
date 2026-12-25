@@ -2784,6 +2784,8 @@ impl Place for Edit {
 }
 
 #[cfg(test)]
+mod between_tests;
+#[cfg(test)]
 mod press_tests;
 #[cfg(test)]
 mod tests;
