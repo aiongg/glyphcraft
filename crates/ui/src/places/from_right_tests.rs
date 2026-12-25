@@ -282,9 +282,18 @@ fn other_side(view: &str, name: &str) -> Option<String> {
 }
 
 /// What does not turn whatever stands there: the row of weights, and in Edit the canvas.
-fn still(t: &TestApp, id: &str) -> Vec<Rect> {
+fn still(t: &TestApp, id: &str) -> [Option<Rect>; 2] {
     let weights_row = t.app.places.as_ref().unwrap().weights_row;
-    weights_row.into_iter().chain((id == "edit").then_some(t.app.view.canvas.rect)).collect()
+    [weights_row, (id == "edit").then_some(t.app.view.canvas.rect)]
+}
+
+/// Where the grip of a pane stands from the left edge of the window. One that is not there is a fault of the view `at`.
+fn grip(t: &mut TestApp, name: &str, at: &str, faults: &mut Vec<String>) -> Option<f32> {
+    if !has(t, name) {
+        faults.push(format!("{at}: no `{name}`"));
+        return None;
+    }
+    Some(rect(t, name).center().x)
 }
 
 /// Every control stands where it stands from the left, seen in a mirror, and none on another one that it leaves free there.
@@ -309,11 +318,12 @@ fn every_place_from_the_right_is_the_one_from_the_left_in_a_mirror() {
             let from_left = at_rest(&mut t);
             let stays = STAYS.iter().any(|(of, _)| *of == view);
             // The left end of the room between the panes, which change places.
-            let begins = stays.then(|| rect(&mut t, "Width of the left pane").center().x);
+            let begins = if stays { grip(&mut t, "Width of the left pane", &at, &mut faults) } else { None };
             let still_left = still(&t, id);
             let mut t = reads(t, true);
             let from_right = at_rest(&mut t);
-            let moves = begins.map(|begins| vec2(rect(&mut t, "Width of the right pane").center().x - begins, 0.0));
+            let ends = if stays { grip(&mut t, "Width of the right pane", &at, &mut faults) } else { None };
+            let moves = begins.zip(ends).map(|(begins, ends)| vec2(ends - begins, 0.0));
             let still_right = still(&t, id);
             if from_left.len() != from_right.len() {
                 faults.push(format!("{at}: {} controls from the left and {} from the right", from_left.len(), from_right.len()));
@@ -331,8 +341,8 @@ fn every_place_from_the_right_is_the_one_from_the_left_in_a_mirror() {
                         left
                     }
                 };
-                let in_room = |(from_left, from_right): (&Rect, &Rect)| from_left.contains(left.center()) && from_right.contains(right.center());
-                if still_left.iter().zip(&still_right).any(in_room) {
+                let in_room = |(from_left, from_right): (Rect, Rect)| from_left.contains(left.center()) && from_right.contains(right.center());
+                if still_left.into_iter().zip(still_right).filter_map(|(left, right)| left.zip(right)).any(in_room) {
                     both.push((name, *left, *right));
                     continue;
                 }

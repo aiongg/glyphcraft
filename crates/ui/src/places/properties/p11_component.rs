@@ -43,6 +43,8 @@ craft::ui::words! {
         decompose: "glyphcraftComponentForm.decompose" = "Decompose Component";
         flatten: "glyphcraftComponentForm.flatten" = "Flatten Component";
         lock: "glyphcraftComponentForm.lock" = "Lock Component";
+        /// Only the undo step: in the menu a tick at the row above says it.
+        unlock: "glyphcraftComponentForm.unlock" = "Unlock Component";
         reset: "glyphcraftComponentForm.reset" = "Reset Scale and Rotation";
         anchor: "glyphcraftComponentForm.anchor" = "Anchor";
         aligned: "glyphcraftComponentForm.aligned" = "Automatic alignment";
@@ -413,7 +415,7 @@ pub(super) fn picked(id: &str, of: &Of<'_>, cx: &mut PlaceCx<'_>) {
             let picker = json!({ "purpose": "baseGlyph", "title": words.replace_title.as_str(), "components": parts.unlocked() });
             cx.run(crate::dialogs::glyph_picker::COMMAND, parts.hand.own(&picker));
         }
-        "component.lock" if state.lockable.is_empty() => parts.each(cx, words.lock.as_str(), "component.unlock", |state| state.locked),
+        "component.lock" if state.lockable.is_empty() => parts.each(cx, words.unlock.as_str(), "component.unlock", |state| state.locked),
         "component.lock" => parts.each(cx, words.lock.as_str(), "component.lock", |state| state.lockable),
         "component.reset" => cx.edit(parts.set(&[("scaleX", 100.0), ("scaleY", 100.0), ("slant", 0.0), ("rotation", 0.0)])),
         "component.flatten" => parts.each(cx, words.flatten.as_str(), "component.flatten", |state| state.nested),
