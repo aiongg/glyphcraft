@@ -292,7 +292,9 @@ fn measure_between() {
         let (font, names) = made_up::font(&mut rng, &blanks[(seed % 2) as usize]);
         work.push(("made up".into(), Arc::new(font), names[0].clone(), "m01".into(), seed));
         let mut font = Font::clone(&blanks[0]);
-        font.add_glyph("I", Vec::new(), 600.0).unwrap();
+        if font.glyph("I").is_none() {
+            font.add_glyph("I", Vec::new(), 600.0).unwrap();
+        }
         for (layer, shapes) in font.glyph_mut("I").unwrap().layers.iter_mut().zip(letters(&mut rng)) {
             layer.shapes = shapes;
         }
